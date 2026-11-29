@@ -50,23 +50,18 @@ struct System::Impl {
         Mesh published       = bolt.mesh;
         published.vertexCount = bolt.state.visibleVertices;
         graphics.RegisterMesh(bolt.meshID, published);
-        auto material = graphics.FindMaterial(bolt.materialID);
-        if (!material.HasValue()) {
-            MaterialDesc desc  = MaterialDesc::Basic();
-            desc.doubleSided   = true;
-            desc.alphaBlend    = true;
-            desc.additiveBlend = true;
-            desc.alphaMode     = 2;
-            const auto built   = graphics.CreateMaterial(desc);
-            if (!built.HasValue())
-                return std::unexpected(built.error);
-            material = built.value;
-        }
-        float intensity                 = bolt.state.phase == Phase::SteppedLeader ? 15 : bolt.state.flashLuminance * bolt.config.emissiveIntensity;
-        material.value.emissiveFactor.x = .88f * intensity;
-        material.value.emissiveFactor.y = .95f * intensity;
-        material.value.emissiveFactor.z = intensity;
-        graphics.RegisterMaterial(bolt.materialID, material.value);
+        COM::MaterialConfig cfg = graphics.FindMaterial(bolt.materialID).HasValue()
+                                         ? graphics.FindMaterial(bolt.materialID).value
+                                         : COM::MaterialConfig {
+                                               .alphaMode     = 2,
+                                               .doubleSided   = true,
+                                               .alphaBlend    = true,
+                                               .additiveBlend = true,
+                                           };
+        float intensity = bolt.state.phase == Phase::SteppedLeader ? 15 : bolt.state.flashLuminance * bolt.config.emissiveIntensity;
+        cfg.emissive    = {.88f * intensity, .95f * intensity, intensity};
+        if (const auto reg = graphics.RegisterMaterial(bolt.materialID, cfg); !reg.HasValue())
+            return std::unexpected(reg.error);
         if (!entities.Attach(bolt.entity, bolt.state))
             return std::unexpected(COM::Error::InvalidArgument);
         if (auto* light = entities.Get<Components::LightComponent>(bolt.flash))
@@ -133,7 +128,7 @@ auto System::Spawn(FVec3 cloud, FVec3 ground, FVec3 camera, const ConfigInfo& cf
         .config     = cfg,
         .ribbon     = std::move(ribbon),
         .meshID     = HashAssetID("host_lightning_mesh_" + identity),
-        .materialID = HashAssetID("host_lightning_mat_" + identity),
+        .materialID = HashMaterialID("host_lightning_mat_" + identity),
         .ground     = ground
     };
     bolt.state.maxVertices = bolt.ribbon.maxVertices;

@@ -107,9 +107,9 @@ struct DescriptorHeapsParallelSuite {
                 {{1.0f, 0.9f, 0.1f, 1.0f}, {250, 230, 50}},
             }};
 
-            std::array<ZHLN::Material, 4> gpuMaterials {};
+            std::array<ZHLN::MaterialID, 4> gpuMaterials {};
             for (uint32_t m = 0; m < 4; ++m) {
-                auto matRes = rc.CreateMaterial(ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 1.0f, .baseColor = materials[m].baseColor});
+                auto matRes = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = materials[m].baseColor, .metallic = 0.0f, .roughness = 1.0f});
                 if (!matRes) {
                     return std::unexpected(DescriptorHeapsParallelTestError::MaterialCreationFailed);
                 }
@@ -131,7 +131,7 @@ struct DescriptorHeapsParallelSuite {
                     engine->Assets()->SpawnBox(
                         {halfExtent, halfExtent, halfExtent},
                         ZHLN::COM::SpawnPose {.position = {pos.x, pos.y, pos.z}},
-                        ZHLN::COM::SpawnVisualOverride {.material = gpuMaterials[matIdx]}
+                        gpuMaterials[matIdx]
                     );
                 }
             }

@@ -178,12 +178,13 @@ struct DescriptorHeapsSuite {
                     return std::unexpected(DescriptorHeapsTestError::TextureCreationFailed);
                 }
 
-                auto matRes = rc.CreateMaterial(ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 1.0f, .baseColor = {1.0f, 1.0f, 1.0f, 1.0f}});
+                auto matRes = rc.CreateMaterial(
+                    ZHLN::COM::MaterialConfig {.baseColor = {1.0f, 1.0f, 1.0f, 1.0f}, .metallic = 0.0f, .roughness = 1.0f, .albedoMap = tex}
+                );
                 if (!matRes) {
                     return std::unexpected(DescriptorHeapsTestError::MaterialCreationFailed);
                 }
-                ZHLN::Material mat = *matRes;
-                mat.albedoMap      = tex;
+                const ZHLN::MaterialID mat = *matRes;
 
                 const uint32_t  col = i % kGridCols;
                 const uint32_t  row = i / kGridCols;
@@ -192,7 +193,7 @@ struct DescriptorHeapsSuite {
                 engine->Assets()->SpawnBox(
                     {halfExtent, halfExtent, halfExtent},
                     ZHLN::COM::SpawnPose {.position = {pos.x, pos.y, pos.z}},
-                    ZHLN::COM::SpawnVisualOverride {.material = mat}
+                    mat
                 );
             }
 
@@ -457,24 +458,24 @@ struct DescriptorHeapsSuite {
             applyCameraPose(-90.0f);
 
             // Two strongly colored boxes at clearly separated positions.
-            auto redMatRes = rc.CreateMaterial(ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 1.0f, .baseColor = {1.0f, 0.1f, 0.1f, 1.0f}});
+            auto redMatRes = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {1.0f, 0.1f, 0.1f, 1.0f}, .metallic = 0.0f, .roughness = 1.0f});
             if (!redMatRes) {
                 return std::unexpected(DescriptorHeapsTestError::MaterialCreationFailed);
             }
             engine->Assets()->SpawnBox(
                 {0.8f, 0.8f, 0.8f},
                 ZHLN::COM::SpawnPose {.position = {-2.5, 1.5, 0.0}},
-                ZHLN::COM::SpawnVisualOverride {.material = *redMatRes}
+                *redMatRes
             );
 
-            auto greenMatRes = rc.CreateMaterial(ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 1.0f, .baseColor = {0.1f, 1.0f, 0.1f, 1.0f}});
+            auto greenMatRes = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.1f, 1.0f, 0.1f, 1.0f}, .metallic = 0.0f, .roughness = 1.0f});
             if (!greenMatRes) {
                 return std::unexpected(DescriptorHeapsTestError::MaterialCreationFailed);
             }
             engine->Assets()->SpawnBox(
                 {0.8f, 0.8f, 0.8f},
                 ZHLN::COM::SpawnPose {.position = {2.5, 1.5, 0.0}},
-                ZHLN::COM::SpawnVisualOverride {.material = *greenMatRes}
+                *greenMatRes
             );
 
             constexpr float dt = 1.0f / 60.0f;

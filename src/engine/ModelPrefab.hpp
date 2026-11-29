@@ -15,6 +15,7 @@
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
 #include <Zahlen/Math/Matrix.hpp>
+#include <render/Material.hpp>
 #include <cstdint>
 #include <memory>
 #include <optional>

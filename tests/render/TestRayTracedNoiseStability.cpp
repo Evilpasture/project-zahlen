@@ -104,13 +104,13 @@ struct RayTracedNoiseStabilityTestSuite {
     // Rough floor + raking sun from +Z so contact seams project directly toward
     // the camera on the floor. Every material stays rough (>= 0.70 > 0.40) and
     // SSR is off, isolating pc.enableRTR to TraceSunContactShadow in lighting.slang.
-    static auto BuildContactBaseScene(ZHLN::COM::IEngine& engine, ZHLN::Material& outBoxMat) -> bool {
+    static auto BuildContactBaseScene(ZHLN::COM::IEngine& engine, ZHLN::MaterialID& outBoxMat) -> bool {
         auto& reg = *engine.Entities();
 
         auto floorMat =
-            engine.Graphics()->CreateMaterial(ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 0.85f, .baseColor = {0.8f, 0.8f, 0.82f, 1.0f}});
+            engine.Graphics()->CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.8f, 0.8f, 0.82f, 1.0f}, .metallic = 0.0f, .roughness = 0.85f});
         auto boxMat =
-            engine.Graphics()->CreateMaterial(ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 0.75f, .baseColor = {0.25f, 0.25f, 0.28f, 1.0f}});
+            engine.Graphics()->CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.25f, 0.25f, 0.28f, 1.0f}, .metallic = 0.0f, .roughness = 0.75f});
         if (!floorMat || !boxMat) {
             return false;
         }
@@ -118,7 +118,7 @@ struct RayTracedNoiseStabilityTestSuite {
 
         engine.Assets()->SpawnPlane(
             120.0f, {0.8f, 0.8f, 0.82f, 1.0f},
-            ZHLN::COM::SpawnVisualOverride {.material = *floorMat}
+            *floorMat
         );
 
         const ZHLN::Entity sunEnt = reg.Spawn();
@@ -176,7 +176,7 @@ struct RayTracedNoiseStabilityTestSuite {
                 return {};
             }
 
-            ZHLN::Material boxMat {};
+            ZHLN::MaterialID boxMat = ZHLN::InvalidMaterialID;
             if (!RayTracedNoiseStabilityTestSuite::BuildContactBaseScene(*engine, boxMat)) {
                 return std::unexpected(NoiseStabilityError::EngineInitFailed);
             }
@@ -187,12 +187,12 @@ struct RayTracedNoiseStabilityTestSuite {
             engine->Assets()->SpawnBox(
                 {4.0f, 0.06f, 0.25f},
                 ZHLN::COM::SpawnPose {.position = {0.0, 0.06, 15.0}},
-                ZHLN::COM::SpawnVisualOverride {.material = boxMat}
+                boxMat
             );
             engine->Assets()->SpawnBox(
                 {4.0f, 0.008f, 0.012f},
                 ZHLN::COM::SpawnPose {.position = {0.0, 0.18, 16.5}},
-                ZHLN::COM::SpawnVisualOverride {.material = boxMat}
+                boxMat
             );
 
             RayTracedNoiseStabilityTestSuite::SetAA(*engine, ZHLN::AAMode::None);
@@ -238,7 +238,7 @@ struct RayTracedNoiseStabilityTestSuite {
                 return {};
             }
 
-            ZHLN::Material boxMat {};
+            ZHLN::MaterialID boxMat = ZHLN::InvalidMaterialID;
             if (!RayTracedNoiseStabilityTestSuite::BuildContactBaseScene(*engine, boxMat)) {
                 return std::unexpected(NoiseStabilityError::EngineInitFailed);
             }
@@ -252,7 +252,7 @@ struct RayTracedNoiseStabilityTestSuite {
             const ZHLN::Entity highCaster = engine->Assets()->SpawnBox(
                 {3.0f, 3.0f, 3.0f},
                 ZHLN::COM::SpawnPose {.position = {0.0, 12.0, 22.0}},
-                ZHLN::COM::SpawnVisualOverride {.material = boxMat}
+                boxMat
             );
 
             RayTracedNoiseStabilityTestSuite::SetAA(*engine, ZHLN::AAMode::None);
@@ -300,7 +300,7 @@ struct RayTracedNoiseStabilityTestSuite {
                 return {};
             }
 
-            ZHLN::Material boxMat {};
+            ZHLN::MaterialID boxMat = ZHLN::InvalidMaterialID;
             if (!RayTracedNoiseStabilityTestSuite::BuildContactBaseScene(*engine, boxMat)) {
                 return std::unexpected(NoiseStabilityError::EngineInitFailed);
             }
@@ -308,7 +308,7 @@ struct RayTracedNoiseStabilityTestSuite {
             const ZHLN::Entity curb = engine->Assets()->SpawnBox(
                 {2.2f, 0.06f, 0.25f},
                 ZHLN::COM::SpawnPose {.position = {-2.0, 0.06, 15.0}},
-                ZHLN::COM::SpawnVisualOverride {.material = boxMat}
+                boxMat
             );
 
             RayTracedNoiseStabilityTestSuite::SetAA(*engine, ZHLN::AAMode::None);

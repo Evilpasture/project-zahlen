@@ -143,8 +143,8 @@ struct MorphPosePassSuite {
         return engine;
     }
 
-    [[nodiscard]] static auto CreateMorphMaterial(ZHLN::COM::IGraphicsDevice& gfx) -> std::expected<ZHLN::Material, ZHLN::ErrorCode> {
-        return gfx.CreateMaterial(ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 0.8f, .baseColor = {0.85f, 0.45f, 0.2f, 1.0f}});
+    [[nodiscard]] static auto CreateMorphMaterial(ZHLN::COM::IGraphicsDevice& gfx) -> std::expected<ZHLN::MaterialID, ZHLN::ErrorCode> {
+        return gfx.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.85f, 0.45f, 0.2f, 1.0f}, .metallic = 0.0f, .roughness = 0.8f});
     }
 
     // One box part under one root node, `kMorphTargets` morph targets with real
@@ -177,7 +177,7 @@ struct MorphPosePassSuite {
         part.localTransform        = ZHLN::Mat4x4::Identity();
         part.mesh                  = box;
         part.meshAsset             = ZHLN::HashAssetID(degenerateClip ? "zahlen_test_morph_pose_box_mesh_deg" : "zahlen_test_morph_pose_box_mesh");
-        part.materialAsset         = ZHLN::HashAssetID("zahlen_test_morph_pose_box_material");
+        part.materialAsset         = ZHLN::HashMaterialID("zahlen_test_morph_pose_box_material");
         part.boundingRadius        = 2.0f;
         part.localMin              = ZHLN::FVec3 {-0.6f, -0.6f, -0.6f};
         part.localMax              = ZHLN::FVec3 {0.6f, 0.6f, 0.6f};
@@ -250,7 +250,7 @@ struct MorphPosePassSuite {
     // Spawns `count` instances of `prefab`, laid out in a row so the stress case
     // is not 32 meshes fighting over one world position.
     [[nodiscard]] static auto SpawnInstances(
-        ZHLN::COM::IEngine& engine, uint64_t prefabHash, const ZHLN::Material& material, uint32_t count
+        ZHLN::COM::IEngine& engine, uint64_t prefabHash, ZHLN::MaterialID material, uint32_t count
     ) -> std::vector<Instance> {
         auto& reg = *engine.Entities();
 
@@ -260,7 +260,7 @@ struct MorphPosePassSuite {
                 prefabHash,
                 ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{x, 1.0, 0.0}},
                 ZHLN::COM::SpawnAnimationDesc {},
-                ZHLN::COM::SpawnVisualOverride {.material = material}
+                material
             );
         }
 

@@ -267,6 +267,22 @@ constexpr auto DispatchOutNodeImpl(ChainOutNode& node, std::array<bool, sizeof..
 
 } // namespace TemplatedDetail
 
+template <ChainPayload T>
+[[nodiscard]] constexpr auto MakeInNode(const T& lvaluePayload, const ChainInNode* pNext = nullptr) noexcept -> ChainInNode {
+    using Bare = std::remove_cvref_t<T>;
+    return ChainInNode {
+        .sType      = ChainTypeID<Bare>(),
+        .layoutHash = Reflect::LayoutHash<Bare>(),
+        .size       = static_cast<uint32_t>(sizeof(Bare)),
+        .reserved   = 0,
+        .data       = &lvaluePayload,
+        .pNext      = pNext,
+    };
+}
+
+template <ChainPayload T>
+void MakeInNode(const T&&, const ChainInNode* = nullptr) = delete;
+
 [[nodiscard]] constexpr auto InChain() noexcept -> TemplatedDetail::EmptyChainIn {
     return {};
 }

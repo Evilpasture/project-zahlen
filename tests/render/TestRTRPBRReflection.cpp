@@ -212,24 +212,24 @@ struct RTRPBRReflectionTestSuite {
     }
 
     static auto MakeMat(ZHLN::COM::IEngine& engine, float metallic, float roughness, ZHLN::FVec4 base, ZHLN::FVec4 emissive = ZHLN::FVec4 {0.0f, 0.0f, 0.0f, 1.0f})
-        -> std::expected<ZHLN::Material, ZHLN::ErrorCode> {
+        -> std::expected<ZHLN::MaterialID, ZHLN::ErrorCode> {
         return engine.Graphics()->CreateMaterial(
-            ZHLN::MaterialDesc {.metallic = metallic, .roughness = roughness, .baseColor = base, .emissive = emissive}
+            ZHLN::COM::MaterialConfig {.baseColor = base, .emissive = emissive.XYZ(), .metallic = metallic, .roughness = roughness}
         );
     }
 
-    static ZHLN::Entity SpawnMirror(ZHLN::COM::IEngine& engine, const ZHLN::Material& mat) {
+    static ZHLN::Entity SpawnMirror(ZHLN::COM::IEngine& engine, ZHLN::MaterialID mat) {
         return engine.Assets()->SpawnPlane(
             16.0f, {0.85f, 0.85f, 0.88f, 1.0f},
-            ZHLN::COM::SpawnVisualOverride {.material = mat}
+            mat
         );
     }
 
-    static ZHLN::Entity SpawnEmitter(ZHLN::COM::IEngine& engine, const ZHLN::Material& mat, float x = 0.0f) {
+    static ZHLN::Entity SpawnEmitter(ZHLN::COM::IEngine& engine, ZHLN::MaterialID mat, float x = 0.0f) {
         return engine.Assets()->SpawnBox(
             {2.4f, 1.1f, 0.12f},
             ZHLN::COM::SpawnPose {.position = {x, 3.2, -1.2}},
-            ZHLN::COM::SpawnVisualOverride {.material = mat}
+            mat
         );
     }
 

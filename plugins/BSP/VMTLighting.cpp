@@ -173,83 +173,44 @@ auto ResolveVmtEmission(const SourceVFS& vfs, const VMTMaterial& vmt) -> VmtEmis
     return emission;
 }
 
-auto ApplyVmtLighting(const SourceVFS& vfs, const VMTMaterial& vmt, MaterialDesc& desc) -> void {
+auto ApplyVmtLighting(const SourceVFS& vfs, const VMTMaterial& vmt, ResolvedSourceMaterial& desc) -> void {
     // 0. Source materials are dielectrics: $basetexture is diffuse colour and
-    // $envmap/$phong add a specular highlight on top, not metalness. MaterialDesc
-    // defaults metallic to 1.0 and the glTF importer always writes the factor,
-    // so this path is the one that must write it too: the opaque shaders shade
-    // diffuse as albedo * (1 - metallic), and the default erased the diffuse
-    // term of every imported surface -- flat grey metal instead of painted
-    // walls. Roughness follows the material's specular vocabulary: $phong is
-    // the glossiest, $envmap the varnished-studio look, and a plain
-    // LightmappedGeneric is a matte wall.
-    desc.metallic  = 0.0f;
-    desc.roughness = vmt.Has("$phong") ? 0.45f : (vmt.Has("$envmap") ? 0.60f : 0.85f);
+    // $envmap/$phong add a specular highlight on top, not metalness.
+    desc.config.metallic  = 0.0f;
+    desc.config.roughness = vmt.Has("$phong") ? 0.45f : (vmt.Has("$envmap") ? 0.60f : 0.85f);
 
-    // Source's $envmap is a reflected environment response, not a PBR metal
-    // and not the KHR specular extension (which requires the forward path).
-    // Preserve it through the G-buffer's otherwise-unused opaque alpha lane so
-    // deferred props keep their ambient-cube lighting. The scalar projection is
-    // exact for Source's common neutral tint, including the chair's 0.25 gray.
     if (vmt.Has("$envmap")) {
-        desc.environmentReflectionEnabled          = true;
-        desc.environmentReflectionAlphaMask = vmt.baseAlphaEnvMapMask;
-        desc.environmentReflectionFactor = std::clamp((vmt.envMapTint.x + vmt.envMapTint.y + vmt.envMapTint.z) / 3.0f, 0.0f, 1.0f);
+        desc.envReflection = COM::MaterialEnvironmentReflectionDesc {
+            .environmentReflectionFactor    = std::clamp((vmt.envMapTint.x + vmt.envMapTint.y + vmt.envMapTint.z) / 3.0f, 0.0f, 1.0f),
+            .environmentReflectionEnabled   = true,
+            .environmentReflectionAlphaMask = vmt.baseAlphaEnvMapMask,
+        };
     }
 
-    // 1. Unlit by construction. UnlitGeneric and its siblings have no lighting
-    // path at all: the albedo goes straight to the framebuffer. MonitorScreen
-    // and UnlitTwoTexture belong to the same family -- a screen shows its own
-    // picture and is not lit like a wall -- and leaving them out of this list
-    // shaded every display in an imported map with the world's lightmap and
-    // then added their picture on top.
     const bool unlitByConstruction =
         ShaderNameIn(vmt.shader, {"UnlitGeneric", "UnlitTwoTexture", "MonitorScreen", "Sprite", "SpriteCard", "Cable", "Beam"});
     if (unlitByConstruction) {
-        desc.unlit = true;
-        // Source's plain UnlitGeneric panels would otherwise land at luma 1.0
-        // -- exactly the bloom threshold -- and a missing texture would fall
-        // back to the raw baseColor (usually pure white) and blow out wherever
-        // direct light reaches. A texlight keeps this dim as well: the emission
-        // below is the panel's brightness, and the albedo is the same picture.
-        desc.baseColor.x *= kUnlitDim;
-        desc.baseColor.y *= kUnlitDim;
-        desc.baseColor.z *= kUnlitDim;
+        desc.config.unlit = true;
+        desc.config.baseColor.x *= kUnlitDim;
+        desc.config.baseColor.y *= kUnlitDim;
+        desc.config.baseColor.z *= kUnlitDim;
     }
 
-    // 2. The emission term.
     const VmtEmission emission = ResolveVmtEmission(vfs, vmt);
     if (emission.strength <= kEmissiveStrengthEpsilon) {
         return;
     }
 
-    // 3. A self-illuminated surface by construction is Source's texlight:
-    // `lights/white` and friends are UnlitGeneric plus `$selfillum`, and Source
-    // draws the panel at full brightness with bloom. This path used to return
-    // here -- "their unlit path IS the emission" -- and that is where a map has
-    // the most of it: the recessed strips along gm_murder_drones' walkways came
-    // out as flat grey tiles beside the light pools they were casting, because
-    // the albedo was dimmed off the bloom threshold and nothing stood in for
-    // the emission. The term is the same one a lit $selfillum surface gets, so
-    // a lamp reads the same whichever shader class the mapper reached for.
     const float luma  = std::max(Rec709Luma(emission.tint), kEmissiveStrengthEpsilon);
     const float scale = emission.strength * kSourceEmissionHdrScale / luma;
-    desc.emissive     = {emission.tint.x * scale, emission.tint.y * scale, emission.tint.z * scale, 1.0f};
+    desc.config.emissive = {emission.tint.x * scale, emission.tint.y * scale, emission.tint.z * scale};
 
-    // The additive term carries the surface's own art whenever the material
-    // builder did not already say so: a screen glows with its picture, not
-    // with a flat wash of its average colour.
-    if (desc.emissiveMap == TextureID::Invalid && desc.albedoMap != TextureID::Invalid) {
-        desc.emissiveMap = desc.albedoMap;
+    if (desc.config.emissiveMap == TextureID::Invalid && desc.config.albedoMap != TextureID::Invalid) {
+        desc.config.emissiveMap = desc.config.albedoMap;
     }
 
-    // ...and an unlit texlight whose art does not resolve is a missing asset,
-    // not a lamp. Its factor would then apply on its own, with no texture to
-    // modulate it, painting the surface as a solid HDR blob; the albedo was
-    // already dimmed to the missing-texture grey, and that is all it should
-    // read as.
     if (unlitByConstruction && !vmt.baseTexture.empty() && !vfs.ResolveTexture(vmt.baseTexture).has_value()) {
-        desc.emissive = {0.0f, 0.0f, 0.0f, 1.0f};
+        desc.config.emissive = {0.0f, 0.0f, 0.0f};
     }
 }
 

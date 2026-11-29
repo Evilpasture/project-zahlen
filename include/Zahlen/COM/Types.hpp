@@ -52,24 +52,136 @@ struct TextureCreateInfo {
     bool                  isHDR        = false;
 };
 
-struct PbrMaterialConfig {
+struct MaterialConfig {
     ZHLN::FVec4 baseColor         {1.0f, 1.0f, 1.0f, 1.0f};
-    ZHLN::FVec4 emissive          {0.0f, 0.0f, 0.0f, 1.0f};
+    ZHLN::FVec3 emissive          {0.0f, 0.0f, 0.0f};
     float       metallic          = 0.0f;
     float       roughness         = 0.5f;
     float       normalScale       = 1.0f;
     float       occlusionStrength = 1.0f;
     float       alphaCutoff       = 0.5f;
-    uint32_t    alphaMode         = 0;
     TextureID   albedoMap         = TextureID::Invalid;
     TextureID   normalMap         = TextureID::Invalid;
     TextureID   pbrMap            = TextureID::Invalid;
     TextureID   emissiveMap       = TextureID::Invalid;
     TextureID   occlusionMap      = TextureID::Invalid;
+    uint32_t    alphaMode         = 0;
     bool        doubleSided       = false;
     bool        unlit             = false;
     bool        alphaBlend        = false;
+    bool        additiveBlend     = false;
+
+    [[nodiscard]] static constexpr auto Basic(
+        ZHLN::FVec4 color = {1.0f, 1.0f, 1.0f, 1.0f}, float roughness = 0.5f, float metallic = 0.0f, bool twoSided = false
+    ) noexcept -> MaterialConfig {
+        return {.baseColor = color, .metallic = metallic, .roughness = roughness, .doubleSided = twoSided};
+    }
+
+    [[nodiscard]] static constexpr auto Transparent(
+        ZHLN::FVec4 color = {1.0f, 1.0f, 1.0f, 1.0f}, float roughness = 0.1f, bool twoSided = false
+    ) noexcept -> MaterialConfig {
+        return {.baseColor = color, .metallic = 0.0f, .roughness = roughness, .alphaMode = 2, .doubleSided = twoSided, .alphaBlend = true};
+    }
+
+    [[nodiscard]] static constexpr auto Unlit(ZHLN::FVec4 color = {1.0f, 1.0f, 1.0f, 1.0f}) noexcept -> MaterialConfig {
+        return {.baseColor = color, .metallic = 0.0f, .roughness = 1.0f, .unlit = true};
+    }
 };
+
+// Orthogonal material extension slices chained alongside MaterialConfig in
+// IGraphicsDevice::CreateMaterial / RegisterMaterial / GetMaterial.
+struct MaterialClearcoatDesc {
+    TextureID clearcoatMap             = TextureID::Invalid;
+    TextureID clearcoatRoughnessMap    = TextureID::Invalid;
+    TextureID clearcoatNormalMap       = TextureID::Invalid;
+    float     clearcoatFactor          = 0.0f;
+    float     clearcoatRoughnessFactor = 0.0f;
+    float     clearcoatNormalScale     = 1.0f;
+};
+
+struct MaterialTransmissionDesc {
+    TextureID transmissionMap    = TextureID::Invalid;
+    TextureID volumeThicknessMap = TextureID::Invalid;
+    float     transmissionFactor = 0.0f;
+    float     volumeThicknessM   = 0.0f;
+    float     ior                = 1.5f;
+};
+
+struct MaterialIridescenceDesc {
+    TextureID iridescenceMap     = TextureID::Invalid;
+    TextureID filmThicknessMap   = TextureID::Invalid;
+    float     iridescenceFactor  = 0.0f;
+    float     filmThicknessNm    = 0.0f;
+    float     filmThicknessMinNm = 0.0f;
+};
+
+struct MaterialSheenDesc {
+    TextureID   sheenColorMap        = TextureID::Invalid;
+    TextureID   sheenRoughnessMap    = TextureID::Invalid;
+    ZHLN::FVec3 sheenColorFactor     {0.0f, 0.0f, 0.0f};
+    float       sheenRoughnessFactor = 0.0f;
+};
+
+struct MaterialAnisotropyDesc {
+    TextureID anisotropyMap      = TextureID::Invalid;
+    float     anisotropyStrength = 0.0f;
+    float     anisotropyRotation = 0.0f;
+};
+
+struct MaterialSpecularDesc {
+    TextureID   specularMap         = TextureID::Invalid;
+    ZHLN::FVec3 specularColorFactor {1.0f, 1.0f, 1.0f};
+    float       specularFactor      = 1.0f;
+    uint32_t    specularTexMode     = 0;
+    bool        specularEnabled     = true;
+};
+
+struct MaterialBakedLightingDesc {
+    TextureID bakedIrradianceMap   = TextureID::Invalid;
+    float     bakedIrradianceScale = 1.0f;
+};
+
+struct MaterialEnvironmentReflectionDesc {
+    float environmentReflectionFactor    = 1.0f;
+    bool  environmentReflectionEnabled   = true;
+    bool  environmentReflectionAlphaMask = false;
+};
+
+struct MaterialSlotSampler {
+    MaterialTextureSlot   slot    = MaterialTextureSlot::Albedo;
+    TextureSamplerAddress address {};
+};
+
+struct MaterialSlotTransform {
+    MaterialTextureSlot      slot      = MaterialTextureSlot::Albedo;
+    MaterialTextureTransform transform {};
+};
+
+struct MaterialSamplerOverrides {
+    Span<const MaterialSlotSampler> samplers {};
+};
+
+struct MaterialTransformOverrides {
+    Span<const MaterialSlotTransform> transforms {};
+};
+
+template <typename T>
+concept MaterialQuerySlice =
+    std::same_as<std::remove_cvref_t<T>, MaterialConfig> ||
+    std::same_as<std::remove_cvref_t<T>, MaterialClearcoatDesc> ||
+    std::same_as<std::remove_cvref_t<T>, MaterialTransmissionDesc> ||
+    std::same_as<std::remove_cvref_t<T>, MaterialIridescenceDesc> ||
+    std::same_as<std::remove_cvref_t<T>, MaterialSheenDesc> ||
+    std::same_as<std::remove_cvref_t<T>, MaterialAnisotropyDesc> ||
+    std::same_as<std::remove_cvref_t<T>, MaterialSpecularDesc> ||
+    std::same_as<std::remove_cvref_t<T>, MaterialBakedLightingDesc> ||
+    std::same_as<std::remove_cvref_t<T>, MaterialEnvironmentReflectionDesc>;
+
+template <typename T>
+concept MaterialDescriptorSlice =
+    MaterialQuerySlice<T> ||
+    std::same_as<std::remove_cvref_t<T>, MaterialSamplerOverrides> ||
+    std::same_as<std::remove_cvref_t<T>, MaterialTransformOverrides>;
 
 struct MeshBuildOptions {
     bool buildBLAS = false;
@@ -125,10 +237,9 @@ static_assert(std::is_standard_layout_v<ViewportRect> && std::is_trivially_copya
 static_assert(std::is_standard_layout_v<Entity> && std::is_trivially_copyable_v<Entity>);
 static_assert(std::is_standard_layout_v<BufferID> && std::is_trivially_copyable_v<BufferID>);
 static_assert(std::is_standard_layout_v<TextureID> && std::is_trivially_copyable_v<TextureID>);
+static_assert(std::is_standard_layout_v<MaterialID> && std::is_trivially_copyable_v<MaterialID>);
 static_assert(std::is_standard_layout_v<BufferUsage> && std::is_trivially_copyable_v<BufferUsage>);
 static_assert(std::is_standard_layout_v<Mesh> && std::is_trivially_copyable_v<Mesh>);
-static_assert(std::is_standard_layout_v<Material> && std::is_trivially_copyable_v<Material>);
-static_assert(std::is_standard_layout_v<MaterialDesc> && std::is_trivially_copyable_v<MaterialDesc>);
 static_assert(std::is_standard_layout_v<VertexPosition> && std::is_trivially_copyable_v<VertexPosition>);
 static_assert(std::is_standard_layout_v<VertexTangentFrame> && std::is_trivially_copyable_v<VertexTangentFrame>);
 static_assert(std::is_standard_layout_v<VertexSurface> && std::is_trivially_copyable_v<VertexSurface>);
@@ -136,7 +247,20 @@ static_assert(std::is_standard_layout_v<VertexSkin> && std::is_trivially_copyabl
 
 static_assert(std::is_standard_layout_v<BufferCreateInfo> && std::is_trivially_copyable_v<BufferCreateInfo>);
 static_assert(std::is_standard_layout_v<TextureCreateInfo> && std::is_trivially_copyable_v<TextureCreateInfo>);
-static_assert(std::is_standard_layout_v<PbrMaterialConfig> && std::is_trivially_copyable_v<PbrMaterialConfig>);
+static_assert(std::is_standard_layout_v<MaterialConfig> && std::is_trivially_copyable_v<MaterialConfig>);
+static_assert(sizeof(MaterialConfig) == 96);
+static_assert(std::is_standard_layout_v<MaterialClearcoatDesc> && std::is_trivially_copyable_v<MaterialClearcoatDesc>);
+static_assert(std::is_standard_layout_v<MaterialTransmissionDesc> && std::is_trivially_copyable_v<MaterialTransmissionDesc>);
+static_assert(std::is_standard_layout_v<MaterialIridescenceDesc> && std::is_trivially_copyable_v<MaterialIridescenceDesc>);
+static_assert(std::is_standard_layout_v<MaterialSheenDesc> && std::is_trivially_copyable_v<MaterialSheenDesc>);
+static_assert(std::is_standard_layout_v<MaterialAnisotropyDesc> && std::is_trivially_copyable_v<MaterialAnisotropyDesc>);
+static_assert(std::is_standard_layout_v<MaterialSpecularDesc> && std::is_trivially_copyable_v<MaterialSpecularDesc>);
+static_assert(std::is_standard_layout_v<MaterialBakedLightingDesc> && std::is_trivially_copyable_v<MaterialBakedLightingDesc>);
+static_assert(std::is_standard_layout_v<MaterialEnvironmentReflectionDesc> && std::is_trivially_copyable_v<MaterialEnvironmentReflectionDesc>);
+static_assert(std::is_standard_layout_v<MaterialSlotSampler> && std::is_trivially_copyable_v<MaterialSlotSampler>);
+static_assert(std::is_standard_layout_v<MaterialSlotTransform> && std::is_trivially_copyable_v<MaterialSlotTransform>);
+static_assert(std::is_standard_layout_v<MaterialSamplerOverrides> && std::is_trivially_copyable_v<MaterialSamplerOverrides>);
+static_assert(std::is_standard_layout_v<MaterialTransformOverrides> && std::is_trivially_copyable_v<MaterialTransformOverrides>);
 static_assert(std::is_standard_layout_v<MeshBuildOptions> && std::is_trivially_copyable_v<MeshBuildOptions>);
 static_assert(std::is_standard_layout_v<MeshStreamsDesc> && std::is_trivially_copyable_v<MeshStreamsDesc>);
 static_assert(std::is_standard_layout_v<BoxMeshDesc> && std::is_trivially_copyable_v<BoxMeshDesc>);

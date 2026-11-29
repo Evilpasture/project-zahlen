@@ -199,7 +199,7 @@ void BuildAoScene(ZHLN::COM::IEngine& engine) {
     engine.Assets()->SpawnPlane(120.0f, {0.55f, 0.55f, 0.58f, 1.0f});
 
     auto makeMat = [&](float gray) {
-        return rc.CreateMaterial(ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 0.75f, .baseColor = {gray, gray, gray, 1.0f}});
+        return rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {gray, gray, gray, 1.0f}, .metallic = 0.0f, .roughness = 0.75f});
     };
     auto matA = makeMat(0.85f);
     auto matB = makeMat(0.70f);
@@ -211,17 +211,17 @@ void BuildAoScene(ZHLN::COM::IEngine& engine) {
     engine.Assets()->SpawnBox(
         {0.8f, 0.8f, 0.8f},
         ZHLN::COM::SpawnPose {.position = {-2.2, 1.0, 0.0}},
-        ZHLN::COM::SpawnVisualOverride {.material = *matA}
+        *matA
     );
     engine.Assets()->SpawnBox(
         {0.7f, 0.7f, 0.7f},
         ZHLN::COM::SpawnPose {.position = {0.0, 1.0, -2.0}},
-        ZHLN::COM::SpawnVisualOverride {.material = *matB}
+        *matB
     );
     engine.Assets()->SpawnBox(
         {0.7f, 0.7f, 0.7f},
         ZHLN::COM::SpawnPose {.position = {2.2, 1.0, 1.0}},
-        ZHLN::COM::SpawnVisualOverride {.material = *matC}
+        *matC
     );
 
     const ZHLN::Entity sunEnt = reg.Spawn();

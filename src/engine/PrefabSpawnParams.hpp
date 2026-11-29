@@ -5,14 +5,17 @@
 
 // Internal resolved spawn configuration assembled inside src/engine/com/Engine.cpp
 // from orthogonal COM::InChain spawn slices (SpawnPose, SpawnPhysicsDesc,
-// SpawnVisualOverride, SpawnAnimationDesc, SpawnLightingDesc, Physics::Sensor).
-// Never crosses the COM boundary.
+// SpawnVisualOverride, SpawnAnimationDesc, SpawnLightingDesc, MaterialID,
+// MaterialConfig, Physics::Sensor, Physics::CollisionFilter). Never crosses
+// the COM boundary.
 
+#include <Zahlen/Core/AssetID.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
 #include <Zahlen/Render/Types.hpp>
+#include <render/Material.hpp>
 #include <cstdint>
 
 namespace ZHLN::PrefabFactory {
@@ -30,6 +33,7 @@ struct SpawnParams {
     bool     sensorDetectStaticBodies = false;
     bool     startAsleep              = false;
     bool     isAnimated               = false;
+    bool     hasVisualOverride        = false;
     uint32_t physicsCategory          = 0xFFFFFFFFU;
     uint32_t physicsMask              = 0xFFFFFFFFU;
 
@@ -41,7 +45,8 @@ struct SpawnParams {
     float       metallic  = 0.0f;
     ZHLN::FVec4 color     {0.8f, 0.4f, 0.2f, -1.0f};
 
-    Material materialOverride = {.pipeline = PipelineID::Invalid};
+    MaterialID materialOverrideAsset = InvalidMaterialID;
+    Material   materialOverride      = {.pipeline = PipelineID::Invalid};
 };
 
 } // namespace ZHLN::PrefabFactory

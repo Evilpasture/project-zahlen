@@ -30,6 +30,7 @@
 #include <engine/World.hpp>
 #include <optional>
 #include <physics/Physics.hpp>
+#include <render/Material.hpp>
 #include <render/Render.hpp>
 #include <render/SceneData.hpp>
 #include <span>

@@ -654,21 +654,17 @@ struct BSPMaterialsTestSuite {
                 if (!ZHLN::Test::ExpectTrue(parsed.ok)) {
                     return Fail();
                 }
-                ZHLN::MaterialDesc desc = ZHLN::MaterialDesc::Basic();
+                ZHLN::BSP::ResolvedSourceMaterial desc {};
                 ZHLN::BSP::ApplyVmtLighting(vfs, parsed.material, desc);
-                if (!ZHLN::Test::ExpectTrue(desc.environmentReflectionEnabled) || !ZHLN::Test::ExpectTrue(desc.environmentReflectionAlphaMask) ||
-                    !ZHLN::Test::ExpectEq(desc.alphaMode, uint32_t {0}) || !ZHLN::Test::ExpectFalse(desc.specularEnabled) ||
-                    !ZHLN::Test::ExpectInRange(desc.environmentReflectionFactor, 0.249f, 0.251f) ||
-                    !ZHLN::Test::ExpectInRange(desc.roughness, 0.599f, 0.601f) || !ZHLN::Test::ExpectInRange(desc.metallic, 0.0f, 0.0f)) {
+                if (!ZHLN::Test::ExpectTrue(desc.envReflection.has_value()) || !ZHLN::Test::ExpectTrue(desc.envReflection->environmentReflectionEnabled) ||
+                    !ZHLN::Test::ExpectTrue(desc.envReflection->environmentReflectionAlphaMask) ||
+                    !ZHLN::Test::ExpectEq(desc.config.alphaMode, uint32_t {0}) ||
+                    !ZHLN::Test::ExpectInRange(desc.envReflection->environmentReflectionFactor, 0.249f, 0.251f) ||
+                    !ZHLN::Test::ExpectInRange(desc.config.roughness, 0.599f, 0.601f) || !ZHLN::Test::ExpectInRange(desc.config.metallic, 0.0f, 0.0f)) {
                     return Fail();
                 }
             }
 
-            // `$selfillum 1` on VertexLitGeneric: full self-illumination scaled
-            // by the shader class (0.55) and lifted into HDR radiance so it
-            // survives PBR exposure next to a baked albedo (0.55 * 4), emitted
-            // untinted. The material is still lit: a lamp housing receives
-            // light like anything else.
             for (const std::string_view name: {"models/props/de_nuke/light_wall", "models/props/de_nuke/wall_lamp_lower"}) {
                 const Parsed parsed = parseMaterial(name);
                 if (!ZHLN::Test::ExpectTrue(parsed.ok)) {
@@ -682,41 +678,29 @@ struct BSPMaterialsTestSuite {
                     return Fail();
                 }
 
-                ZHLN::MaterialDesc desc = ZHLN::MaterialDesc::Basic();
+                ZHLN::BSP::ResolvedSourceMaterial desc {};
                 ZHLN::BSP::ApplyVmtLighting(vfs, parsed.material, desc);
-                if (!ZHLN::Test::ExpectInRange(desc.emissive.x, 2.199f, 2.201f) ||
-                    !ZHLN::Test::ExpectInRange(desc.emissive.y, 2.199f, 2.201f) ||
-                    !ZHLN::Test::ExpectInRange(desc.emissive.z, 2.199f, 2.201f) ||
-                    !ZHLN::Test::ExpectInRange(desc.emissive.w, 0.999f, 1.001f) || !ZHLN::Test::ExpectEq(desc.unlit, false)) {
+                if (!ZHLN::Test::ExpectInRange(desc.config.emissive.x, 2.199f, 2.201f) ||
+                    !ZHLN::Test::ExpectInRange(desc.config.emissive.y, 2.199f, 2.201f) ||
+                    !ZHLN::Test::ExpectInRange(desc.config.emissive.z, 2.199f, 2.201f) ||
+                    !ZHLN::Test::ExpectEq(desc.config.unlit, false)) {
                     return Fail();
                 }
             }
 
-            // An UnlitGeneric panel is a texlight: unlit (no lighting path at
-            // all), albedo dimmed off the bloom threshold, and the emission
-            // term carried at full HDR strength from its own texel luminance
-            // (1.0 here). The panel used to come out with the dim and no
-            // emission at all, which is what turned every recessed strip in an
-            // imported map into a flat grey tile.
             {
                 const Parsed parsed = parseMaterial("lights/white_panel");
                 if (!ZHLN::Test::ExpectTrue(parsed.ok)) {
                     return Fail();
                 }
-                ZHLN::MaterialDesc desc = ZHLN::MaterialDesc::Basic();
+                ZHLN::BSP::ResolvedSourceMaterial desc {};
                 ZHLN::BSP::ApplyVmtLighting(vfs, parsed.material, desc);
-                if (!ZHLN::Test::ExpectEq(desc.unlit, true) || !ZHLN::Test::ExpectInRange(desc.emissive.x, 3.99f, 4.01f) ||
-                    !ZHLN::Test::ExpectInRange(desc.baseColor.x, 0.549f, 0.551f)) {
+                if (!ZHLN::Test::ExpectEq(desc.config.unlit, true) || !ZHLN::Test::ExpectInRange(desc.config.emissive.x, 3.99f, 4.01f) ||
+                    !ZHLN::Test::ExpectInRange(desc.config.baseColor.x, 0.549f, 0.551f)) {
                     return Fail();
                 }
             }
 
-            // A texlight -- UnlitGeneric plus `$selfillum 1`, the map's own
-            // `lights/white` -- keeps the unlit path and the dimmed albedo, and
-            // now also carries the same HDR emission a lit self-illuminated
-            // surface gets. The dropped term is what left every walkway strip
-            // in an imported map as a flat grey tile beside the light pool it
-            // was casting.
             {
                 const Parsed parsed = parseMaterial("lights/walkway_strip");
                 if (!ZHLN::Test::ExpectTrue(parsed.ok)) {
@@ -726,36 +710,30 @@ struct BSPMaterialsTestSuite {
                 if (!ZHLN::Test::ExpectInRange(emission.strength, 0.999f, 1.001f)) {
                     return Fail();
                 }
-                ZHLN::MaterialDesc desc = ZHLN::MaterialDesc::Basic();
+                ZHLN::BSP::ResolvedSourceMaterial desc {};
                 ZHLN::BSP::ApplyVmtLighting(vfs, parsed.material, desc);
-                if (!ZHLN::Test::ExpectEq(desc.unlit, true) || !ZHLN::Test::ExpectInRange(desc.emissive.x, 3.99f, 4.01f) ||
-                    !ZHLN::Test::ExpectInRange(desc.emissive.y, 3.99f, 4.01f) ||
-                    !ZHLN::Test::ExpectInRange(desc.emissive.z, 3.99f, 4.01f) ||
-                    !ZHLN::Test::ExpectInRange(desc.baseColor.x, 0.549f, 0.551f)) {
+                if (!ZHLN::Test::ExpectEq(desc.config.unlit, true) || !ZHLN::Test::ExpectInRange(desc.config.emissive.x, 3.99f, 4.01f) ||
+                    !ZHLN::Test::ExpectInRange(desc.config.emissive.y, 3.99f, 4.01f) ||
+                    !ZHLN::Test::ExpectInRange(desc.config.emissive.z, 3.99f, 4.01f) ||
+                    !ZHLN::Test::ExpectInRange(desc.config.baseColor.x, 0.549f, 0.551f)) {
                     return Fail();
                 }
             }
 
-            // A texlight whose texture does not resolve emits nothing: with no
-            // picture to modulate it, the factor alone would paint a solid HDR
-            // blob where a missing asset lives.
             {
                 const Parsed parsed = parseMaterial("lights/orphan_panel");
                 if (!ZHLN::Test::ExpectTrue(parsed.ok)) {
                     return Fail();
                 }
-                ZHLN::MaterialDesc desc = ZHLN::MaterialDesc::Basic();
+                ZHLN::BSP::ResolvedSourceMaterial desc {};
                 ZHLN::BSP::ApplyVmtLighting(vfs, parsed.material, desc);
-                if (!ZHLN::Test::ExpectEq(desc.unlit, true) || !ZHLN::Test::ExpectInRange(desc.emissive.x, 0.0f, 0.0f) ||
-                    !ZHLN::Test::ExpectInRange(desc.emissive.y, 0.0f, 0.0f) ||
-                    !ZHLN::Test::ExpectInRange(desc.emissive.z, 0.0f, 0.0f)) {
+                if (!ZHLN::Test::ExpectEq(desc.config.unlit, true) || !ZHLN::Test::ExpectInRange(desc.config.emissive.x, 0.0f, 0.0f) ||
+                    !ZHLN::Test::ExpectInRange(desc.config.emissive.y, 0.0f, 0.0f) ||
+                    !ZHLN::Test::ExpectInRange(desc.config.emissive.z, 0.0f, 0.0f)) {
                     return Fail();
                 }
             }
 
-            // An ordinary lit shader (VertexLitGeneric) with a bright texture
-            // and no $selfillum does not emit: lit paint is shaded by scene
-            // lighting rather than glowing on its own.
             {
                 const Parsed parsed = parseMaterial("lights/panel_lit");
                 if (!ZHLN::Test::ExpectTrue(parsed.ok)) {
@@ -767,7 +745,6 @@ struct BSPMaterialsTestSuite {
                 }
             }
 
-            // Nothing authored and no art: no emission, and not unlit either.
             {
                 const Parsed parsed = parseMaterial("models/props/de_nuke/concrete");
                 if (!ZHLN::Test::ExpectTrue(parsed.ok)) {
@@ -778,9 +755,9 @@ struct BSPMaterialsTestSuite {
                     return Fail();
                 }
 
-                ZHLN::MaterialDesc desc = ZHLN::MaterialDesc::Basic();
+                ZHLN::BSP::ResolvedSourceMaterial desc {};
                 ZHLN::BSP::ApplyVmtLighting(vfs, parsed.material, desc);
-                if (!ZHLN::Test::ExpectInRange(desc.emissive.x, 0.0f, 0.0f) || !ZHLN::Test::ExpectEq(desc.unlit, false)) {
+                if (!ZHLN::Test::ExpectInRange(desc.config.emissive.x, 0.0f, 0.0f) || !ZHLN::Test::ExpectEq(desc.config.unlit, false)) {
                     return Fail();
                 }
             }

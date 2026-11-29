@@ -52,17 +52,17 @@ struct ReflectionsTestSuite {
                     gfx.rayTracing.enableReflections = true;   // BVH ray gate: reflection.slang only traces when wantRTR
                 });
 
-                auto mirrorMatRes = rc.CreateMaterial(ZHLN::MaterialDesc {.metallic = 1.0f, .roughness = 0.03f, .baseColor = {0.85f, 0.85f, 0.88f, 1.0f}});
+                auto mirrorMatRes = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.85f, 0.85f, 0.88f, 1.0f}, .metallic = 1.0f, .roughness = 0.03f});
                 if (!ZHLN::Test::ExpectTrue(mirrorMatRes.HasValue())) {
                     return std::unexpected(LightingRTTestError::MaterialCreationFailed);
                 }
                 engine->Assets()->SpawnPlane(
                     120.0f, {0.85f, 0.85f, 0.88f, 1.0f},
-                    ZHLN::COM::SpawnVisualOverride {.material = *mirrorMatRes}
+                    *mirrorMatRes
                 );
 
                 auto emissiveMatRes = rc.CreateMaterial(
-                    ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 0.55f, .baseColor = {1.0f, 0.06f, 0.04f, 1.0f}, .emissive = {1.0f, 0.0f, 0.0f, 1.0f}}
+                    ZHLN::COM::MaterialConfig {.baseColor = {1.0f, 0.06f, 0.04f, 1.0f}, .emissive = {1.0f, 0.0f, 0.0f}, .metallic = 0.0f, .roughness = 0.55f}
                 );
                 if (!ZHLN::Test::ExpectTrue(emissiveMatRes.HasValue())) {
                     return std::unexpected(LightingRTTestError::MaterialCreationFailed);
@@ -70,7 +70,7 @@ struct ReflectionsTestSuite {
                 engine->Assets()->SpawnBox(
                     {0.5f, 0.5f, 0.5f},
                     ZHLN::COM::SpawnPose {.position = {0.0, 3.0, 0.0}},
-                    ZHLN::COM::SpawnVisualOverride {.material = *emissiveMatRes}
+                    *emissiveMatRes
                 );
 
                 const ZHLN::Entity sunEnt = reg.Spawn();
@@ -232,14 +232,14 @@ struct ReflectionsTestSuite {
                 );
 
                 // Polished metallic mirror floor
-                auto mirrorMat = rc.CreateMaterial(ZHLN::MaterialDesc {.metallic = 1.0f, .roughness = 0.02f, .baseColor = {0.9f, 0.9f, 0.95f, 1.0f}});
+                auto mirrorMat = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.9f, 0.9f, 0.95f, 1.0f}, .metallic = 1.0f, .roughness = 0.02f});
                 if (!ZHLN::Test::ExpectTrue(mirrorMat.HasValue())) {
                     return std::unexpected(LightingRTTestError::MaterialCreationFailed);
                 }
 
                 engine->Assets()->SpawnPlane(
                     120.0f, {0.9f, 0.9f, 0.95f, 1.0f},
-                    ZHLN::COM::SpawnVisualOverride {.material = *mirrorMat}
+                    *mirrorMat
                 );
 
                 // 4 Distinct High-Luminance Emissive Geometric Emitters at Y = 3.0, Z = 0.0:
@@ -248,37 +248,37 @@ struct ReflectionsTestSuite {
                 //   Emitter 3: X = +1.5 (Pure Blue)
                 //   Emitter 4: X = +4.5 (Golden Yellow)
                 auto matEmissiveRed = rc.CreateMaterial(
-                    ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 0.5f, .baseColor = {1.0f, 0.05f, 0.05f, 1.0f}, .emissive = {6.0f, 0.0f, 0.0f, 1.0f}}
+                    ZHLN::COM::MaterialConfig {.baseColor = {1.0f, 0.05f, 0.05f, 1.0f}, .emissive = {6.0f, 0.0f, 0.0f}, .metallic = 0.0f, .roughness = 0.5f}
                 );
                 auto matEmissiveGrn = rc.CreateMaterial(
-                    ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 0.5f, .baseColor = {0.05f, 1.0f, 0.05f, 1.0f}, .emissive = {0.0f, 6.0f, 0.0f, 1.0f}}
+                    ZHLN::COM::MaterialConfig {.baseColor = {0.05f, 1.0f, 0.05f, 1.0f}, .emissive = {0.0f, 6.0f, 0.0f}, .metallic = 0.0f, .roughness = 0.5f}
                 );
                 auto matEmissiveBlu = rc.CreateMaterial(
-                    ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 0.5f, .baseColor = {0.05f, 0.05f, 1.0f, 1.0f}, .emissive = {0.0f, 0.0f, 6.0f, 1.0f}}
+                    ZHLN::COM::MaterialConfig {.baseColor = {0.05f, 0.05f, 1.0f, 1.0f}, .emissive = {0.0f, 0.0f, 6.0f}, .metallic = 0.0f, .roughness = 0.5f}
                 );
                 auto matEmissiveYel = rc.CreateMaterial(
-                    ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 0.5f, .baseColor = {1.0f, 0.9f, 0.05f, 1.0f}, .emissive = {5.0f, 4.5f, 0.0f, 1.0f}}
+                    ZHLN::COM::MaterialConfig {.baseColor = {1.0f, 0.9f, 0.05f, 1.0f}, .emissive = {5.0f, 4.5f, 0.0f}, .metallic = 0.0f, .roughness = 0.5f}
                 );
 
                 engine->Assets()->SpawnBox(
                     {0.5f, 0.5f, 0.5f},
                     ZHLN::COM::SpawnPose {.position = {-4.5, 3.0, 0.0}},
-                    ZHLN::COM::SpawnVisualOverride {.material = *matEmissiveRed}
+                    *matEmissiveRed
                 );
                 engine->Assets()->SpawnBox(
                     {0.5f, 0.5f, 0.5f},
                     ZHLN::COM::SpawnPose {.position = {-1.5, 3.0, 0.0}},
-                    ZHLN::COM::SpawnVisualOverride {.material = *matEmissiveGrn}
+                    *matEmissiveGrn
                 );
                 engine->Assets()->SpawnBox(
                     {0.5f, 0.5f, 0.5f},
                     ZHLN::COM::SpawnPose {.position = {1.5, 3.0, 0.0}},
-                    ZHLN::COM::SpawnVisualOverride {.material = *matEmissiveBlu}
+                    *matEmissiveBlu
                 );
                 engine->Assets()->SpawnBox(
                     {0.5f, 0.5f, 0.5f},
                     ZHLN::COM::SpawnPose {.position = {4.5, 3.0, 0.0}},
-                    ZHLN::COM::SpawnVisualOverride {.material = *matEmissiveYel}
+                    *matEmissiveYel
                 );
 
                 const bool camOk = engine->Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
@@ -504,23 +504,23 @@ struct ReflectionsTestSuite {
                     gfx.post.mode                    = 0;
                 });
 
-                auto floorMat = rc.CreateMaterial(ZHLN::MaterialDesc {.metallic = 0.5f, .roughness = 0.25f, .baseColor = {0.6f, 0.6f, 0.65f, 1.0f}});
+                auto floorMat = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.6f, 0.6f, 0.65f, 1.0f}, .metallic = 0.5f, .roughness = 0.25f});
                 engine->Assets()->SpawnPlane(
                     80.0f, {0.6f, 0.6f, 0.65f, 1.0f},
-                    ZHLN::COM::SpawnVisualOverride {.material = *floorMat}
+                    *floorMat
                 );
 
                 auto monolithMat = rc.CreateMaterial(
-                    ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 0.2f, .baseColor = {0.0f, 1.0f, 1.0f, 1.0f}, .emissive = {0.0f, 20.0f, 20.0f, 1.0f}}
+                    ZHLN::COM::MaterialConfig {.baseColor = {0.0f, 1.0f, 1.0f, 1.0f}, .emissive = {0.0f, 20.0f, 20.0f}, .metallic = 0.0f, .roughness = 0.2f}
                 );
                 engine->Assets()->SpawnBox(
                     {0.8f, 2.5f, 0.8f},
                     ZHLN::COM::SpawnPose {.position = {0.0, 2.5, 0.0}},
-                    ZHLN::COM::SpawnVisualOverride {.material = *monolithMat}
+                    *monolithMat
                 );
 
-                auto goldMat      = rc.CreateMaterial(ZHLN::MaterialDesc {.metallic = 1.0f, .roughness = 0.15f, .baseColor = {1.0f, 0.76f, 0.14f, 1.0f}});
-                auto roughPlastic = rc.CreateMaterial(ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 0.8f, .baseColor = {0.8f, 0.2f, 0.2f, 1.0f}});
+                auto goldMat      = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {1.0f, 0.76f, 0.14f, 1.0f}, .metallic = 1.0f, .roughness = 0.15f});
+                auto roughPlastic = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.8f, 0.2f, 0.2f, 1.0f}, .metallic = 0.0f, .roughness = 0.8f});
 
                 for (int x = -2; x <= 2; ++x) {
                     for (int z = -2; z <= 2; ++z) {
@@ -531,7 +531,7 @@ struct ReflectionsTestSuite {
                         engine->Assets()->SpawnBox(
                             {0.5f, 0.5f, 0.5f},
                             ZHLN::COM::SpawnPose {.position = {px, 0.5, pz}},
-                            ZHLN::COM::SpawnVisualOverride {.material = ((x + z) % 2 == 0) ? *goldMat : *roughPlastic}
+                            ((x + z) % 2 == 0) ? *goldMat : *roughPlastic
                         );
                     }
                 }

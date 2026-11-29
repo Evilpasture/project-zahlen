@@ -185,18 +185,23 @@ struct TextureTransformsTestSuite {
             });
 
             for (uint32_t column = 0; column < 3; ++column) {
-                ZHLN::MaterialDesc desc {
-                    .doubleSided = true, .metallic = 0.0f, .roughness = 1.0f, .albedoMap = *texture
+                const ZHLN::COM::MaterialConfig desc {
+                    .metallic = 0.0f, .roughness = 1.0f, .albedoMap = *texture, .doubleSided = true
                 };
+                const auto materialID = ZHLN::HashMaterialID(materialKeys[column]);
+                ZHLN::COM::Result<void> regMat {};
                 if (column != 2) {
-                    desc.textureTransforms[static_cast<size_t>(ZHLN::MaterialTextureSlot::Albedo)] = {
-                        .offset = {0.705f, 0.285f}, .scale = {0.35f, 0.35f}, .rotation = 1.57079637f, .texCoord = column
-                    };
+                    const std::array<ZHLN::COM::MaterialSlotTransform, 1> xforms {{
+                        {
+                            .slot      = ZHLN::MaterialTextureSlot::Albedo,
+                            .transform = {.offset = {0.705f, 0.285f}, .scale = {0.35f, 0.35f}, .rotation = 1.57079637f, .texCoord = column}
+                        }
+                    }};
+                    regMat = rc.RegisterMaterial(materialID, desc, ZHLN::COM::MaterialTransformOverrides {.transforms = xforms});
+                } else {
+                    regMat = rc.RegisterMaterial(materialID, desc);
                 }
-                const auto material = rc.CreateMaterial(desc);
-                if (!material) return std::unexpected(TextureTransformError::ResourceCreationFailed);
-                const auto materialID = ZHLN::HashAssetID(materialKeys[column]);
-                rc.RegisterMaterial(materialID, *material);
+                if (!regMat) return std::unexpected(TextureTransformError::ResourceCreationFailed);
                 registeredMaterials[registeredCount++] = materialID;
 
                 ZHLN::Mesh mesh = MakePanel(rc, column);

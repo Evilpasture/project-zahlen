@@ -147,10 +147,10 @@ auto Session::RefreshPrimitives(COM::IEngine& engine) -> std::expected<void, Err
         }
         auto material = graphics.FindMaterial(binding->materialAsset);
         if (material.HasValue()) {
-            it->second.baseColor = material.value.baseColorFactor;
-            it->second.roughness = material.value.roughnessFactor;
-            it->second.metallic  = material.value.metallicFactor;
-            it->second.emissive  = material.value.emissiveFactor.XYZ();
+            it->second.baseColor = material.value.baseColor;
+            it->second.roughness = material.value.roughness;
+            it->second.metallic  = material.value.metallic;
+            it->second.emissive  = material.value.emissive;
         }
         if (auto* pbr = entities.Get<Components::PBRComponent>(entity)) {
             it->second.roughness = pbr->roughness;
@@ -196,12 +196,19 @@ auto Session::RefreshPrimitives(COM::IEngine& engine) -> std::expected<void, Err
         }
         if (!material.HasValue()) {
             const auto& saved = it->second;
-            auto        built = graphics.CreateMaterial(
-                MaterialDesc {.metallic = saved.metallic, .roughness = saved.roughness, .baseColor = saved.baseColor, .emissive = FVec4 {saved.emissive, 1}}
+            const auto  reg   = graphics.RegisterMaterial(
+                binding->materialAsset,
+                COM::MaterialConfig {
+                    .baseColor  = saved.baseColor,
+                    .emissive   = saved.emissive,
+                    .metallic   = saved.metallic,
+                    .roughness  = saved.roughness,
+                    .alphaMode  = saved.baseColor.w < 1.0f ? 2U : 0U,
+                    .alphaBlend = saved.baseColor.w < 1.0f,
+                }
             );
-            if (!built.HasValue())
-                return std::unexpected(built.error);
-            graphics.RegisterMaterial(binding->materialAsset, built.value);
+            if (!reg.HasValue())
+                return std::unexpected(reg.error);
         }
     }
     return {};

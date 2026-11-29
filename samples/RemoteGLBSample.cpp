@@ -492,12 +492,9 @@ auto ImportSubject(ZHLN::COM::IEngine& engine, Subject& subject, std::span<const
     }
     ClearSubject(engine, subject);
 
-    const uint32_t capacity = 1U + (static_cast<uint32_t>(doc->parts.size()) * 2U) + static_cast<uint32_t>(doc->lights.size());
     subject.instances = engine.Assets()->Instantiate(
         asset->hash, ZHLN::COM::SpawnAnimationDesc {.isAnimated = !doc->animations.empty()}
     );
-    const auto written = static_cast<uint32_t>(subject.instances.size());
-    subject.instances.resize(std::min<size_t>(written, capacity));
     if (!doc->animations.empty() && !subject.instances.empty()) {
         engine.Entities()->Attach(subject.instances.front(), ZHLN::Animation::AnimatorComponent {.prefabAsset = asset->hash, .currentTrackIdx = 0, .currentLoop = true});
     }
@@ -521,7 +518,7 @@ auto ImportSubject(ZHLN::COM::IEngine& engine, Subject& subject, std::span<const
     subject.asset     = std::move(*asset);
     subject.loaded    = true;
     ZHLN::COM::Log(engine.Logger(), "Imported '{}': {} part(s), {} node(s), {} triangle(s), {} texture(s), centre ({:.3f}, {:.3f}, {:.3f}), radius {:.3f} m, {} instance(s).", virtualPath, subject.document->parts.size(), subject.document->nodes.size(), subject.triangles, subject.textures,
-        subject.center.x, subject.center.y, subject.center.z, subject.radius, written);
+        subject.center.x, subject.center.y, subject.center.z, subject.radius, subject.instances.size());
     return true;
 }
 
@@ -629,17 +626,14 @@ void BuildStudio(ZHLN::COM::IEngine& engine, Studio& studio, const Subject& subj
     //     gets white.
     //   * its own roughness and metallic are hardcoded (0.35 / 0.15) unless a
     //     material override arrives, which is what a finish this glossy needs.
-    ZHLN::MaterialDesc floorDesc;
-    floorDesc.metallic  = 0.0f;
-    floorDesc.roughness = kFloorRoughness;
-    floorDesc.baseColor = {kFloorColor.x, kFloorColor.y, kFloorColor.z, kFloorColor.w};
-    const auto floorMatRes = engine.Graphics()->CreateMaterial(floorDesc);
-    const ZHLN::Material floorMaterial = floorMatRes.HasValue() ? floorMatRes.value : ZHLN::Material {};
-
     studio.floor = engine.Assets()->SpawnPlane(
         radius * kFloorExtent, {1.0f, 1.0f, 1.0f, 1.0f},
         ZHLN::COM::SpawnPose {.position = {center.x, subject.boundsMin.y, center.z}},
-        ZHLN::COM::SpawnVisualOverride {.material = floorMaterial}
+        ZHLN::COM::MaterialConfig {
+            .baseColor = {kFloorColor.x, kFloorColor.y, kFloorColor.z, kFloorColor.w},
+            .metallic  = 0.0f,
+            .roughness = kFloorRoughness,
+        }
     );
     entities.Attach(studio.floor, ZHLN::Components::NameComponent {.name = ZHLN::String64("StudioFloor")});
     SetFloorVisible(engine, studio);

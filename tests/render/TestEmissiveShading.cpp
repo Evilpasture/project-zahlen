@@ -146,12 +146,12 @@ constexpr float kHaloBloomStrength = 0.003f;
     });
 
     const auto material =
-        renderCtx.CreateMaterial(ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 0.8f, .baseColor = kBoxBaseColor, .emissive = emissiveFactor});
+        renderCtx.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = kBoxBaseColor, .emissive = emissiveFactor.XYZ(), .metallic = 0.0f, .roughness = 0.8f});
     if (!material.HasValue()) {
         return false;
     }
 
-    engine.Assets()->SpawnBox({1.0f, 1.0f, 1.0f}, ZHLN::COM::SpawnVisualOverride {.material = *material});
+    engine.Assets()->SpawnBox({1.0f, 1.0f, 1.0f}, *material);
 
     const bool camOk = engine.Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
         auto& camera = c.camera;

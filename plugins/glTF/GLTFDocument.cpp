@@ -343,8 +343,8 @@ struct CPUPrimitiveJob {
     cgltf_image*              sheenRoughnessImage      = nullptr;
     cgltf_image*              occlusionImage           = nullptr;
     float                     occlusionStrength        = 1.0f;
-    MaterialSamplerAddresses  textureSamplers {};
-    MaterialTextureTransforms textureTransforms {};
+    std::array<TextureSamplerAddress, kMaterialTextureSlotCount>    textureSamplers {};
+    std::array<MaterialTextureTransform, kMaterialTextureSlotCount> textureTransforms {};
     float                     emissiveFactor[4] = {0.0f, 0.0f, 0.0f, 1.0f};
 
     uint32_t           morphOffset            = 0;
@@ -1349,63 +1349,96 @@ auto DecodeImpl(std::span<const uint8_t> bytes, std::string_view virtualPath, Im
         auto found = primitiveMap.find(primJob.prim);
         if (found == primitiveMap.end()) {
             PrimitiveDocument primitive;
-            primitive.material = {
-                .doubleSided              = primJob.doubleSided,
-                .unlit                    = primJob.unlit,
-                .alphaBlend               = primJob.alphaBlend,
-                .alphaMode                = primJob.alphaMode,
-                .alphaCutoff              = primJob.alphaCutoff,
-                .metallic                 = primJob.metallicFactor,
-                .roughness                = primJob.roughnessFactor,
-                .baseColor                = {primJob.baseColorFactor[0], primJob.baseColorFactor[1], primJob.baseColorFactor[2], primJob.baseColorFactor[3]},
-                .emissive                 = {primJob.emissiveFactor[0], primJob.emissiveFactor[1], primJob.emissiveFactor[2], primJob.emissiveFactor[3]},
-                .transmissionFactor       = primJob.transmissionFactor,
-                .iridescenceFactor        = primJob.iridescenceFactor,
-                .filmThicknessNm          = primJob.filmThicknessNm,
-                .filmThicknessMinNm       = primJob.filmThicknessMinNm,
-                .volumeThicknessM         = primJob.volumeThicknessM,
-                .ior                      = primJob.ior,
-                .normalScale              = primJob.normalScale,
-                .clearcoatFactor          = primJob.clearcoatFactor,
-                .clearcoatRoughnessFactor = primJob.clearcoatRoughnessFactor,
-                .clearcoatNormalScale     = primJob.clearcoatNormalScale,
-                .anisotropyStrength       = primJob.anisotropyStrength,
-                .anisotropyRotation       = primJob.anisotropyRotation,
-                .sheenColorFactor         = {primJob.sheenColorFactor[0], primJob.sheenColorFactor[1], primJob.sheenColorFactor[2]},
-                .sheenRoughnessFactor     = primJob.sheenRoughnessFactor,
-                .occlusionStrength        = primJob.occlusionStrength,
-                .specularEnabled          = primJob.specularEnabled,
-                .specularFactor           = primJob.specularFactor,
-                .specularColorFactor      = {primJob.specularColorFactor[0], primJob.specularColorFactor[1], primJob.specularColorFactor[2]},
-                // Mode 1 binds specularTexture.a from a linear image;
-                // the packed and color-only modes bind an sRGB one.
-                .specularTexMode   = primJob.specularTexMode,
-                .textureSamplers   = primJob.textureSamplers,
-                .textureTransforms = primJob.textureTransforms
+            primitive.material.config = {
+                .baseColor         = {primJob.baseColorFactor[0], primJob.baseColorFactor[1], primJob.baseColorFactor[2], primJob.baseColorFactor[3]},
+                .emissive          = {primJob.emissiveFactor[0], primJob.emissiveFactor[1], primJob.emissiveFactor[2]},
+                .metallic          = primJob.metallicFactor,
+                .roughness         = primJob.roughnessFactor,
+                .normalScale       = primJob.normalScale,
+                .occlusionStrength = primJob.occlusionStrength,
+                .alphaCutoff       = primJob.alphaCutoff,
+                .alphaMode         = primJob.alphaMode,
+                .doubleSided       = primJob.doubleSided,
+                .unlit             = primJob.unlit,
+                .alphaBlend        = primJob.alphaBlend,
             };
-            const auto bind = [&](TextureID MaterialDesc::* field, cgltf_image* image, bool srgb = false) {
+            if (primJob.clearcoatFactor > 0.0f || primJob.clearcoatRoughnessFactor > 0.0f || primJob.clearcoatImage != nullptr ||
+                primJob.clearcoatRoughnessImage != nullptr || primJob.clearcoatNormalImage != nullptr) {
+                primitive.material.clearcoat = COM::MaterialClearcoatDesc {
+                    .clearcoatFactor          = primJob.clearcoatFactor,
+                    .clearcoatRoughnessFactor = primJob.clearcoatRoughnessFactor,
+                    .clearcoatNormalScale     = primJob.clearcoatNormalScale,
+                };
+            }
+            if (primJob.transmissionFactor > 0.0f || primJob.volumeThicknessM > 0.0f || primJob.ior != 1.5f ||
+                primJob.transmissionImage != nullptr || primJob.volumeThicknessImage != nullptr) {
+                primitive.material.transmission = COM::MaterialTransmissionDesc {
+                    .transmissionFactor = primJob.transmissionFactor,
+                    .volumeThicknessM   = primJob.volumeThicknessM,
+                    .ior                = primJob.ior,
+                };
+            }
+            if (primJob.iridescenceFactor > 0.0f || primJob.filmThicknessNm > 0.0f || primJob.filmThicknessMinNm > 0.0f ||
+                primJob.iridescenceImage != nullptr || primJob.filmThicknessImage != nullptr) {
+                primitive.material.iridescence = COM::MaterialIridescenceDesc {
+                    .iridescenceFactor  = primJob.iridescenceFactor,
+                    .filmThicknessNm    = primJob.filmThicknessNm,
+                    .filmThicknessMinNm = primJob.filmThicknessMinNm,
+                };
+            }
+            if (primJob.sheenColorFactor[0] > 0.0f || primJob.sheenColorFactor[1] > 0.0f || primJob.sheenColorFactor[2] > 0.0f ||
+                primJob.sheenRoughnessFactor > 0.0f || primJob.sheenColorImage != nullptr || primJob.sheenRoughnessImage != nullptr) {
+                primitive.material.sheen = COM::MaterialSheenDesc {
+                    .sheenColorFactor     = {primJob.sheenColorFactor[0], primJob.sheenColorFactor[1], primJob.sheenColorFactor[2]},
+                    .sheenRoughnessFactor = primJob.sheenRoughnessFactor,
+                };
+            }
+            if (primJob.anisotropyStrength > 0.0f || primJob.anisotropyRotation != 0.0f || primJob.anisotropyImage != nullptr) {
+                primitive.material.anisotropy = COM::MaterialAnisotropyDesc {
+                    .anisotropyStrength = primJob.anisotropyStrength,
+                    .anisotropyRotation = primJob.anisotropyRotation,
+                };
+            }
+            if (primJob.specularEnabled) {
+                primitive.material.specular = COM::MaterialSpecularDesc {
+                    .specularColorFactor = {primJob.specularColorFactor[0], primJob.specularColorFactor[1], primJob.specularColorFactor[2]},
+                    .specularFactor      = primJob.specularFactor,
+                    .specularTexMode     = primJob.specularTexMode,
+                    .specularEnabled     = true,
+                };
+            }
+            for (size_t slotIdx = 0; slotIdx < kMaterialTextureSlotCount; ++slotIdx) {
+                const auto slot = static_cast<MaterialTextureSlot>(slotIdx);
+                if (primJob.textureSamplers[slotIdx] != TextureSamplerAddress {}) {
+                    primitive.material.samplers.push_back({.slot = slot, .address = primJob.textureSamplers[slotIdx]});
+                }
+                if (primJob.textureTransforms[slotIdx] != MaterialTextureTransform {}) {
+                    primitive.material.transforms.push_back({.slot = slot, .transform = primJob.textureTransforms[slotIdx]});
+                }
+            }
+            const auto bind = [&](MaterialTextureSlot slot, cgltf_image* image, bool srgb = false) {
                 for (size_t i = 0; i < images.size(); ++i)
                     if (images[i].image == image && images[i].srgb == srgb) {
-                        primitive.textures.push_back({field, static_cast<uint32_t>(i)});
+                        primitive.textures.push_back({.slot = slot, .hasSlot = true, .imageIndex = static_cast<uint32_t>(i)});
                         return;
                     }
             };
-            bind(&MaterialDesc::transmissionMap, primJob.transmissionImage);
-            bind(&MaterialDesc::albedoMap, primJob.albedoImage, true);
-            bind(&MaterialDesc::normalMap, primJob.normalImage);
-            bind(&MaterialDesc::pbrMap, primJob.pbrImage);
-            bind(&MaterialDesc::emissiveMap, primJob.emissiveImage, true);
-            bind(&MaterialDesc::filmThicknessMap, primJob.filmThicknessImage);
-            bind(&MaterialDesc::iridescenceMap, primJob.iridescenceImage);
-            bind(&MaterialDesc::volumeThicknessMap, primJob.volumeThicknessImage);
-            bind(&MaterialDesc::clearcoatMap, primJob.clearcoatImage);
-            bind(&MaterialDesc::clearcoatRoughnessMap, primJob.clearcoatRoughnessImage);
-            bind(&MaterialDesc::clearcoatNormalMap, primJob.clearcoatNormalImage);
-            bind(&MaterialDesc::anisotropyMap, primJob.anisotropyImage);
-            bind(&MaterialDesc::sheenColorMap, primJob.sheenColorImage, true);
-            bind(&MaterialDesc::sheenRoughnessMap, primJob.sheenRoughnessImage);
-            bind(&MaterialDesc::occlusionMap, primJob.occlusionImage);
-            bind(&MaterialDesc::specularMap, primJob.specularImage, primJob.specularTexMode != 1);
+            bind(MaterialTextureSlot::Transmission, primJob.transmissionImage);
+            bind(MaterialTextureSlot::Albedo, primJob.albedoImage, true);
+            bind(MaterialTextureSlot::Normal, primJob.normalImage);
+            bind(MaterialTextureSlot::Pbr, primJob.pbrImage);
+            bind(MaterialTextureSlot::Emissive, primJob.emissiveImage, true);
+            bind(MaterialTextureSlot::FilmThickness, primJob.filmThicknessImage);
+            bind(MaterialTextureSlot::Iridescence, primJob.iridescenceImage);
+            bind(MaterialTextureSlot::VolumeThickness, primJob.volumeThicknessImage);
+            bind(MaterialTextureSlot::Clearcoat, primJob.clearcoatImage);
+            bind(MaterialTextureSlot::ClearcoatRoughness, primJob.clearcoatRoughnessImage);
+            bind(MaterialTextureSlot::ClearcoatNormal, primJob.clearcoatNormalImage);
+            bind(MaterialTextureSlot::Anisotropy, primJob.anisotropyImage);
+            bind(MaterialTextureSlot::SheenColor, primJob.sheenColorImage, true);
+            bind(MaterialTextureSlot::SheenRoughness, primJob.sheenRoughnessImage);
+            bind(MaterialTextureSlot::Occlusion, primJob.occlusionImage);
+            bind(MaterialTextureSlot::Specular, primJob.specularImage, primJob.specularTexMode != 1);
             primitive.meshlets      = std::move(primJob.meshlets);
             primitive.positions     = std::move(primJob.positions);
             primitive.tangentFrames = std::move(primJob.tangentFrames);

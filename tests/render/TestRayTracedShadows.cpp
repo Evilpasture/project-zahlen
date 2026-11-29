@@ -52,13 +52,13 @@ struct RayTracedShadowsTestSuite {
                     gfx.rayTracing.enableReflections = true;
                 });
 
-                auto floorMatRes = rc.CreateMaterial(ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 0.85f, .baseColor = {0.55f, 0.55f, 0.55f, 1.0f}});
+                auto floorMatRes = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.55f, 0.55f, 0.55f, 1.0f}, .metallic = 0.0f, .roughness = 0.85f});
                 if (!ZHLN::Test::ExpectTrue(floorMatRes.HasValue())) {
                     return std::unexpected(LightingRTTestError::MaterialCreationFailed);
                 }
                 engine->Assets()->SpawnPlane(
                     400.0f, {0.55f, 0.55f, 0.55f, 1.0f},
-                    ZHLN::COM::SpawnVisualOverride {.material = *floorMatRes}
+                    *floorMatRes
                 );
 
                 const ZHLN::Entity sunEnt = reg.Spawn();

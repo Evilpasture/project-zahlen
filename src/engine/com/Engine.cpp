@@ -6,6 +6,7 @@
 #include <engine/SceneResources.hpp>
 #include <engine/World.hpp>
 #include <physics/Physics.hpp>
+#include <render/Material.hpp>
 #include <render/RenderContext.hpp>
 #include <render/SceneData.hpp>
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
@@ -899,64 +900,133 @@ class Engine final:
         Device().UnloadTexture(handle);
     }
 
-    Result<void> CreateMaterial(const ChainInNode* descChain, ChainOutNode* outMaterialChain) noexcept override {
-        if (descChain == nullptr || outMaterialChain == nullptr) return Error::NullArgument;
+    static void ApplyMaterialConfigSlice(MaterialBuildDesc& out, const MaterialConfig& node) noexcept {
+        out.baseColor         = node.baseColor;
+        out.emissive          = FVec4 {node.emissive.x, node.emissive.y, node.emissive.z, 1.0f};
+        out.metallic          = node.metallic;
+        out.roughness         = node.roughness;
+        out.normalScale       = node.normalScale;
+        out.occlusionStrength = node.occlusionStrength;
+        out.alphaCutoff       = node.alphaCutoff;
+        out.albedoMap         = node.albedoMap;
+        out.normalMap         = node.normalMap;
+        out.pbrMap            = node.pbrMap;
+        out.emissiveMap       = node.emissiveMap;
+        out.occlusionMap      = node.occlusionMap;
+        out.doubleSided       = node.doubleSided;
+        out.unlit             = node.unlit;
+        out.alphaBlend        = node.alphaBlend || node.alphaMode == 2U;
+        out.additiveBlend     = node.additiveBlend;
+        out.alphaMode         = (node.alphaBlend && node.alphaMode == 0U) ? 2U : node.alphaMode;
+    }
 
-        std::optional<MaterialDesc> desc;
-        uint32_t                    sourceCount = 0;
+    static auto AssembleMaterialBuildDesc(const ChainInNode* descChain) noexcept -> Result<MaterialBuildDesc> {
+        if (descChain == nullptr) return Error::NullArgument;
 
-        const Result<void> chainRes = DispatchInChain<MaterialDesc, PbrMaterialConfig>(
+        MaterialBuildDesc desc {};
+        bool              sawSlice = false;
+
+        const Result<void> chainRes = DispatchInChain<
+            MaterialConfig,
+            MaterialClearcoatDesc,
+            MaterialTransmissionDesc,
+            MaterialIridescenceDesc,
+            MaterialSheenDesc,
+            MaterialAnisotropyDesc,
+            MaterialSpecularDesc,
+            MaterialBakedLightingDesc,
+            MaterialEnvironmentReflectionDesc,
+            MaterialSamplerOverrides,
+            MaterialTransformOverrides>(
             descChain, [&]<typename NodeT>(const NodeT& node) -> Result<void> {
-                ++sourceCount;
-                if constexpr (std::is_same_v<NodeT, MaterialDesc>) {
-                    desc = node;
-                } else if constexpr (std::is_same_v<NodeT, PbrMaterialConfig>) {
-                    MaterialDesc built = node.alphaBlend
-                                             ? MaterialDesc::Transparent(node.baseColor, node.roughness, node.doubleSided)
-                                             : MaterialDesc::Basic(node.baseColor, node.roughness, node.metallic, node.doubleSided);
-                    built.unlit             = node.unlit;
-                    built.alphaMode         = node.alphaBlend ? 2U : node.alphaMode;
-                    built.alphaCutoff       = node.alphaCutoff;
-                    built.metallic          = node.metallic;
-                    built.roughness         = node.roughness;
-                    built.baseColor         = node.baseColor;
-                    built.emissive          = node.emissive;
-                    built.normalScale       = node.normalScale;
-                    built.occlusionStrength = node.occlusionStrength;
-                    built.albedoMap         = node.albedoMap;
-                    built.normalMap         = node.normalMap;
-                    built.pbrMap            = node.pbrMap;
-                    built.emissiveMap       = node.emissiveMap;
-                    built.occlusionMap      = node.occlusionMap;
-                    desc                    = built;
+                sawSlice = true;
+                if constexpr (std::is_same_v<NodeT, MaterialConfig>) {
+                    ApplyMaterialConfigSlice(desc, node);
+                } else if constexpr (std::is_same_v<NodeT, MaterialClearcoatDesc>) {
+                    desc.clearcoatMap             = node.clearcoatMap;
+                    desc.clearcoatRoughnessMap    = node.clearcoatRoughnessMap;
+                    desc.clearcoatNormalMap       = node.clearcoatNormalMap;
+                    desc.clearcoatFactor          = node.clearcoatFactor;
+                    desc.clearcoatRoughnessFactor = node.clearcoatRoughnessFactor;
+                    desc.clearcoatNormalScale     = node.clearcoatNormalScale;
+                } else if constexpr (std::is_same_v<NodeT, MaterialTransmissionDesc>) {
+                    desc.transmissionMap    = node.transmissionMap;
+                    desc.volumeThicknessMap = node.volumeThicknessMap;
+                    desc.transmissionFactor = node.transmissionFactor;
+                    desc.volumeThicknessM   = node.volumeThicknessM;
+                    desc.ior                = node.ior;
+                } else if constexpr (std::is_same_v<NodeT, MaterialIridescenceDesc>) {
+                    desc.iridescenceMap     = node.iridescenceMap;
+                    desc.filmThicknessMap   = node.filmThicknessMap;
+                    desc.iridescenceFactor  = node.iridescenceFactor;
+                    desc.filmThicknessNm    = node.filmThicknessNm;
+                    desc.filmThicknessMinNm = node.filmThicknessMinNm;
+                } else if constexpr (std::is_same_v<NodeT, MaterialSheenDesc>) {
+                    desc.sheenColorMap        = node.sheenColorMap;
+                    desc.sheenRoughnessMap    = node.sheenRoughnessMap;
+                    desc.sheenColorFactor     = node.sheenColorFactor;
+                    desc.sheenRoughnessFactor = node.sheenRoughnessFactor;
+                } else if constexpr (std::is_same_v<NodeT, MaterialAnisotropyDesc>) {
+                    desc.anisotropyMap      = node.anisotropyMap;
+                    desc.anisotropyStrength = node.anisotropyStrength;
+                    desc.anisotropyRotation = node.anisotropyRotation;
+                } else if constexpr (std::is_same_v<NodeT, MaterialSpecularDesc>) {
+                    desc.specularMap         = node.specularMap;
+                    desc.specularColorFactor = node.specularColorFactor;
+                    desc.specularFactor      = node.specularFactor;
+                    desc.specularTexMode     = node.specularTexMode;
+                    desc.specularEnabled     = node.specularEnabled;
+                } else if constexpr (std::is_same_v<NodeT, MaterialBakedLightingDesc>) {
+                    desc.bakedIrradianceMap   = node.bakedIrradianceMap;
+                    desc.bakedIrradianceScale = node.bakedIrradianceScale;
+                } else if constexpr (std::is_same_v<NodeT, MaterialEnvironmentReflectionDesc>) {
+                    desc.environmentReflectionFactor    = node.environmentReflectionFactor;
+                    desc.environmentReflectionEnabled   = node.environmentReflectionEnabled;
+                    desc.environmentReflectionAlphaMask = node.environmentReflectionAlphaMask;
+                } else if constexpr (std::is_same_v<NodeT, MaterialSamplerOverrides>) {
+                    if (!Valid(node.samplers)) return Error::NullArgument;
+                    for (const auto& entry: std::span<const MaterialSlotSampler>(node.samplers.data, node.samplers.size)) {
+                        const auto idx = static_cast<size_t>(entry.slot);
+                        if (idx >= kMaterialTextureSlotCount) return Error::InvalidArgument;
+                        desc.textureSamplers[idx] = entry.address;
+                    }
+                } else if constexpr (std::is_same_v<NodeT, MaterialTransformOverrides>) {
+                    if (!Valid(node.transforms)) return Error::NullArgument;
+                    for (const auto& entry: std::span<const MaterialSlotTransform>(node.transforms.data, node.transforms.size)) {
+                        const auto idx = static_cast<size_t>(entry.slot);
+                        if (idx >= kMaterialTextureSlotCount) return Error::InvalidArgument;
+                        desc.textureTransforms[idx] = entry.transform;
+                    }
                 }
                 return {};
             });
-        if (!chainRes.HasValue()) return chainRes;
-        if (sourceCount != 1U || !desc.has_value()) return Error::InvalidArgument;
-
-        auto matRes = Device().CreateMaterial(*desc);
-        if (!matRes) return matRes.error();
-
-        return DispatchOutChain<ZHLN::Material>(outMaterialChain, [&](ZHLN::Material& outMat) -> Result<void> {
-            outMat = *matRes;
-            return {};
-        });
+        if (!chainRes.HasValue()) return chainRes.error;
+        if (!sawSlice) return Error::InvalidArgument;
+        return desc;
     }
 
-    Result<void> RegisterMaterial(MaterialID id, const ChainInNode* materialChain) noexcept override {
-        if (materialChain == nullptr) return Error::NullArgument;
+    Result<MaterialID> CreateMaterial(const ChainInNode* descChain) noexcept override {
+        const auto desc = AssembleMaterialBuildDesc(descChain);
+        if (!desc.HasValue()) return desc.error;
 
-        std::optional<ZHLN::Material> mat;
-        const Result<void>            chainRes =
-            DispatchInChain<ZHLN::Material>(materialChain, [&](const ZHLN::Material& inMat) -> Result<void> {
-                mat = inMat;
-                return {};
-            });
-        if (!chainRes.HasValue()) return chainRes;
-        if (!mat.has_value()) return Error::InvalidArgument;
+        auto matRes = Device().CreateMaterial(desc.value);
+        if (!matRes) return matRes.error();
 
-        Device().RegisterGPUMaterial(id, *mat);
+        if (m_nextCreatedMaterialId == 0) m_nextCreatedMaterialId = 1;
+        const auto id = static_cast<MaterialID>(0xF000'0000'0000'0000ULL | m_nextCreatedMaterialId++);
+        Device().RegisterGPUMaterial(id, *matRes);
+        return id;
+    }
+
+    Result<void> RegisterMaterial(MaterialID id, const ChainInNode* descChain) noexcept override {
+        if (id == InvalidMaterialID) return Error::InvalidArgument;
+        const auto desc = AssembleMaterialBuildDesc(descChain);
+        if (!desc.HasValue()) return desc.error;
+
+        auto matRes = Device().CreateMaterial(desc.value);
+        if (!matRes) return matRes.error();
+
+        Device().RegisterGPUMaterial(id, *matRes);
         return {};
     }
 
@@ -965,10 +1035,99 @@ class Engine final:
 
         const std::optional<ZHLN::Material> found = Device().GetGPUMaterial(id);
         if (!found.has_value()) return Error::AssetNotCached;
-        return DispatchOutChain<ZHLN::Material>(outMaterialChain, [&](ZHLN::Material& outMat) -> Result<void> {
-            outMat = *found;
-            return {};
-        });
+        const ZHLN::Material& mat = *found;
+
+        return DispatchOutChain<
+            MaterialConfig,
+            MaterialClearcoatDesc,
+            MaterialTransmissionDesc,
+            MaterialIridescenceDesc,
+            MaterialSheenDesc,
+            MaterialAnisotropyDesc,
+            MaterialSpecularDesc,
+            MaterialBakedLightingDesc,
+            MaterialEnvironmentReflectionDesc>(
+            outMaterialChain, [&]<typename NodeT>(NodeT& out) -> Result<void> {
+                if constexpr (std::is_same_v<NodeT, MaterialConfig>) {
+                    out = MaterialConfig {
+                        .baseColor         = mat.baseColorFactor,
+                        .emissive          = mat.emissiveFactor.XYZ(),
+                        .metallic          = mat.metallicFactor,
+                        .roughness         = mat.roughnessFactor,
+                        .normalScale       = mat.normalScale,
+                        .occlusionStrength = mat.occlusionStrength,
+                        .alphaCutoff       = mat.alphaCutoff,
+                        .albedoMap         = mat.albedoMap,
+                        .normalMap         = mat.normalMap,
+                        .pbrMap            = mat.pbrMap,
+                        .emissiveMap       = mat.emissiveMap,
+                        .occlusionMap      = mat.occlusionMap,
+                        .alphaMode         = mat.alphaMode,
+                        .doubleSided       = mat.doubleSided,
+                        .unlit             = mat.unlit,
+                        .alphaBlend        = !mat.additiveBlend && mat.alphaMode == 2U,
+                        .additiveBlend     = mat.additiveBlend,
+                    };
+                } else if constexpr (std::is_same_v<NodeT, MaterialClearcoatDesc>) {
+                    out = MaterialClearcoatDesc {
+                        .clearcoatMap             = mat.clearcoatMap,
+                        .clearcoatRoughnessMap    = mat.clearcoatRoughnessMap,
+                        .clearcoatNormalMap       = mat.clearcoatNormalMap,
+                        .clearcoatFactor          = mat.clearcoatFactor,
+                        .clearcoatRoughnessFactor = mat.clearcoatRoughnessFactor,
+                        .clearcoatNormalScale     = mat.clearcoatNormalScale,
+                    };
+                } else if constexpr (std::is_same_v<NodeT, MaterialTransmissionDesc>) {
+                    out = MaterialTransmissionDesc {
+                        .transmissionMap    = mat.transmissionMap,
+                        .volumeThicknessMap = mat.volumeThicknessMap,
+                        .transmissionFactor = mat.transmissionFactor,
+                        .volumeThicknessM   = mat.volumeThicknessM,
+                        .ior                = mat.ior,
+                    };
+                } else if constexpr (std::is_same_v<NodeT, MaterialIridescenceDesc>) {
+                    out = MaterialIridescenceDesc {
+                        .iridescenceMap     = mat.iridescenceMap,
+                        .filmThicknessMap   = mat.filmThicknessMap,
+                        .iridescenceFactor  = mat.iridescenceFactor,
+                        .filmThicknessNm    = mat.filmThicknessNm,
+                        .filmThicknessMinNm = mat.filmThicknessMinNm,
+                    };
+                } else if constexpr (std::is_same_v<NodeT, MaterialSheenDesc>) {
+                    out = MaterialSheenDesc {
+                        .sheenColorMap        = mat.sheenColorMap,
+                        .sheenRoughnessMap    = mat.sheenRoughnessMap,
+                        .sheenColorFactor     = mat.sheenColorFactor,
+                        .sheenRoughnessFactor = mat.sheenRoughnessFactor,
+                    };
+                } else if constexpr (std::is_same_v<NodeT, MaterialAnisotropyDesc>) {
+                    out = MaterialAnisotropyDesc {
+                        .anisotropyMap      = mat.anisotropyMap,
+                        .anisotropyStrength = mat.anisotropyStrength,
+                        .anisotropyRotation = mat.anisotropyRotation,
+                    };
+                } else if constexpr (std::is_same_v<NodeT, MaterialSpecularDesc>) {
+                    out = MaterialSpecularDesc {
+                        .specularMap         = mat.specularMap,
+                        .specularColorFactor = mat.specularColorFactor,
+                        .specularFactor      = mat.specularFactor,
+                        .specularTexMode     = mat.specularTexMode,
+                        .specularEnabled     = mat.specularEnabled,
+                    };
+                } else if constexpr (std::is_same_v<NodeT, MaterialBakedLightingDesc>) {
+                    out = MaterialBakedLightingDesc {
+                        .bakedIrradianceMap   = mat.bakedIrradianceMap,
+                        .bakedIrradianceScale = mat.bakedIrradianceScale,
+                    };
+                } else if constexpr (std::is_same_v<NodeT, MaterialEnvironmentReflectionDesc>) {
+                    out = MaterialEnvironmentReflectionDesc {
+                        .environmentReflectionFactor    = mat.environmentReflectionFactor,
+                        .environmentReflectionEnabled   = mat.environmentReflectionEnabled,
+                        .environmentReflectionAlphaMask = mat.environmentReflectionAlphaMask,
+                    };
+                }
+                return {};
+            });
     }
 
     void UnregisterMaterial(MaterialID id) noexcept override {
@@ -1913,70 +2072,130 @@ class Engine final:
         return length;
     }
 
-    static constexpr void ApplySpawnSlice(PrefabFactory::SpawnParams& out, bool& sawPhysicsSlice,
+    struct SpawnUnpackState {
+        bool                              sawPhysicsSlice        = false;
+        bool                              sawFilterSlice         = false;
+        bool                              sawMaterialIdSlice     = false;
+        bool                              sawMaterialConfigSlice = false;
+        std::optional<MaterialConfig>  inlineMaterial         = std::nullopt;
+    };
+
+    static constexpr void ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
                                           const SpawnPose& pose) noexcept {
-        (void)sawPhysicsSlice;
+        (void)state;
         out.position = pose.position;
         out.rotation = pose.rotation;
         out.scale    = pose.scale;
     }
 
-    static constexpr void ApplySpawnSlice(PrefabFactory::SpawnParams& out, bool& sawPhysicsSlice,
+    static constexpr void ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
                                           const SpawnPhysicsDesc& phys) noexcept {
-        sawPhysicsSlice        = true;
+        state.sawPhysicsSlice  = true;
         out.createPhysics      = phys.createPhysics;
         out.isStaticPhysics    = phys.isStatic;
         out.isKinematicPhysics = phys.isKinematic;
         out.startAsleep        = phys.startAsleep;
         out.useBoxColliders    = phys.useBoxColliders;
-        out.physicsCategory    = phys.category;
-        out.physicsMask        = phys.mask;
+        if (!state.sawFilterSlice) {
+            out.physicsCategory = phys.category;
+            out.physicsMask     = phys.mask;
+        }
     }
 
-    static constexpr void ApplySpawnSlice(PrefabFactory::SpawnParams& out, bool& sawPhysicsSlice,
+    static constexpr void ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
+                                          const Physics::CollisionFilter& filter) noexcept {
+        state.sawFilterSlice = true;
+        out.physicsCategory  = filter.category;
+        out.physicsMask      = filter.mask;
+    }
+
+    static constexpr void ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
                                           const SpawnVisualOverride& vis) noexcept {
-        (void)sawPhysicsSlice;
-        out.color            = vis.color;
-        out.roughness        = vis.roughness;
-        out.metallic         = vis.metallic;
-        out.drawFlags        = vis.drawFlags;
-        out.materialOverride = vis.material;
+        (void)state;
+        out.hasVisualOverride = true;
+        out.color             = vis.color;
+        out.roughness         = vis.roughness;
+        out.metallic          = vis.metallic;
+        out.drawFlags         = vis.drawFlags;
     }
 
-    static constexpr void ApplySpawnSlice(PrefabFactory::SpawnParams& out, bool& sawPhysicsSlice,
+    static constexpr void ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
+                                          MaterialID matId) noexcept {
+        state.sawMaterialIdSlice  = true;
+        out.materialOverrideAsset = matId;
+    }
+
+    static constexpr void ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
+                                          const MaterialConfig& cfg) noexcept {
+        (void)out;
+        state.sawMaterialConfigSlice = true;
+        state.inlineMaterial         = cfg;
+    }
+
+    static constexpr void ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
                                           const SpawnAnimationDesc& anim) noexcept {
-        (void)sawPhysicsSlice;
+        (void)state;
         out.isAnimated = anim.isAnimated;
     }
 
-    static constexpr void ApplySpawnSlice(PrefabFactory::SpawnParams& out, bool& sawPhysicsSlice,
+    static constexpr void ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
                                           const SpawnLightingDesc& light) noexcept {
-        (void)sawPhysicsSlice;
+        (void)state;
         out.emissiveVirtualLights = light.emissiveVirtualLights;
     }
 
-    static constexpr void ApplySpawnSlice(PrefabFactory::SpawnParams& out, bool& sawPhysicsSlice,
+    static constexpr void ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
                                           const Physics::Sensor& sensor) noexcept {
         out.isSensor                 = sensor.enabled;
         out.sensorDetectStaticBodies = sensor.detectStaticBodies;
-        if (!sawPhysicsSlice && sensor.enabled) {
+        if (!state.sawPhysicsSlice && sensor.enabled) {
             out.createPhysics = true;
         }
+    }
+
+    auto FinalizeSpawnMaterialOverride(PrefabFactory::SpawnParams& params, const SpawnUnpackState& state) noexcept -> Result<void> {
+        if (state.sawMaterialIdSlice && state.sawMaterialConfigSlice) {
+            return Error::InvalidArgument;
+        }
+        if (state.sawMaterialIdSlice && params.materialOverrideAsset != InvalidMaterialID) {
+            if (const auto found = Device().GetGPUMaterial(params.materialOverrideAsset)) {
+                params.materialOverride = *found;
+            }
+            return {};
+        }
+        if (state.inlineMaterial.has_value()) {
+            MaterialBuildDesc buildDesc {};
+            ApplyMaterialConfigSlice(buildDesc, *state.inlineMaterial);
+            const MaterialID id = HashMaterialBuildDescID(buildDesc);
+            if (const auto existing = Device().GetGPUMaterial(id)) {
+                params.materialOverrideAsset = id;
+                params.materialOverride      = *existing;
+                return {};
+            }
+            auto created = Device().CreateMaterial(buildDesc);
+            if (!created) return created.error();
+            Device().RegisterGPUMaterial(id, *created);
+            params.materialOverrideAsset = id;
+            params.materialOverride      = *created;
+        }
+        return {};
     }
 
     Result<uint32_t> Instantiate(uint64_t hash, const ChainInNode* spawnChain, Entity* entities,
                                                uint32_t capacity) noexcept override {
         PrefabFactory::SpawnParams params {};
-        bool                       sawPhysicsSlice = false;
+        SpawnUnpackState           unpackState {};
         if (spawnChain != nullptr) {
             const Result<void> chainRes =
-                DispatchInChain<SpawnPose, SpawnPhysicsDesc, SpawnVisualOverride, SpawnAnimationDesc, SpawnLightingDesc, Physics::Sensor>(
+                DispatchInChain<SpawnPose, SpawnPhysicsDesc, SpawnVisualOverride, SpawnAnimationDesc, SpawnLightingDesc, MaterialID, MaterialConfig, Physics::Sensor, Physics::CollisionFilter>(
                     spawnChain, [&](const auto& slice) noexcept -> Result<void> {
-                        ApplySpawnSlice(params, sawPhysicsSlice, slice);
+                        ApplySpawnSlice(params, unpackState, slice);
                         return {};
                     }
                 );
             if (!chainRes.HasValue()) return chainRes.error;
+            const Result<void> matRes = FinalizeSpawnMaterialOverride(params, unpackState);
+            if (!matRes.HasValue()) return matRes.error;
         }
 
         const ModelPrefab* prefab = Library().BorrowCachedPrefab(hash);
@@ -1988,7 +2207,7 @@ class Engine final:
         if (primitiveChain == nullptr) return Error::NullArgument;
 
         PrefabFactory::SpawnParams      params {};
-        bool                            sawPhysicsSlice = false;
+        SpawnUnpackState                unpackState {};
         std::optional<BoxMeshDesc>      boxDesc;
         std::optional<PlaneMeshDesc>    planeDesc;
         std::optional<SphereMeshDesc>   sphereDesc;
@@ -1998,12 +2217,12 @@ class Engine final:
         MeshBuildOptions                options {.buildBLAS = true};
 
         const Result<void> chainRes =
-            DispatchInChain<MeshBuildOptions, SpawnPose, SpawnPhysicsDesc, SpawnVisualOverride, SpawnAnimationDesc, SpawnLightingDesc, Physics::Sensor, BoxMeshDesc, PlaneMeshDesc, SphereMeshDesc, CylinderMeshDesc, ConeMeshDesc>(
+            DispatchInChain<MeshBuildOptions, SpawnPose, SpawnPhysicsDesc, SpawnVisualOverride, SpawnAnimationDesc, SpawnLightingDesc, MaterialID, MaterialConfig, Physics::Sensor, Physics::CollisionFilter, BoxMeshDesc, PlaneMeshDesc, SphereMeshDesc, CylinderMeshDesc, ConeMeshDesc>(
                 primitiveChain, [&]<typename NodeT>(const NodeT& node) -> Result<void> {
                     if constexpr (std::is_same_v<NodeT, MeshBuildOptions>) {
                         options = node;
                     } else if constexpr (SpawnSlice<NodeT>) {
-                        ApplySpawnSlice(params, sawPhysicsSlice, node);
+                        ApplySpawnSlice(params, unpackState, node);
                     } else {
                         ++shapeCount;
                         if constexpr (std::is_same_v<NodeT, BoxMeshDesc>) {
@@ -2023,6 +2242,8 @@ class Engine final:
             );
         if (!chainRes.HasValue()) return chainRes.error;
         if (shapeCount != 1U) return Error::InvalidArgument;
+        const Result<void> matRes = FinalizeSpawnMaterialOverride(params, unpackState);
+        if (!matRes.HasValue()) return matRes.error;
 
         if (boxDesc.has_value()) {
             PrefabFactory::SpawnParams resolved       = params;
@@ -2254,6 +2475,8 @@ class Engine final:
                 return Error::InvalidArgument;
             if (part.hasBoxCollider && (part.boxHalfExtents.x <= 0 || part.boxHalfExtents.y <= 0 || part.boxHalfExtents.z <= 0))
                 return Error::InvalidArgument;
+            if (part.defaultMaterial != InvalidMaterialID && !Device().GetGPUMaterial(part.defaultMaterial).has_value())
+                return Error::AssetNotCached;
         }
         for (const auto& clip: std::span<const PrefabAnimationInfo>(desc.animations)) {
             if (!slice(clip.channels, desc.channels.size) || !std::isfinite(clip.duration) || clip.duration < 0) return Error::InvalidArgument;
@@ -2283,10 +2506,23 @@ class Engine final:
         prefab->maxTextureDimension = desc.maxTextureDimension;
         for (const auto& node: std::span<const PrefabNodeInfo>(desc.nodes))
             prefab->nodes.push_back({node.name, node.parentIndex, node.localTransform, node.hasMesh});
+        std::set<MaterialID> stagedDefaultMaterials;
         for (const auto& authored: std::span<const PrefabPartInfo>(desc.parts)) {
             ModelPart part;
-            part.name = authored.name; part.meshAsset = authored.meshAsset; part.materialAsset = authored.materialAsset;
-            part.mesh = authored.mesh; part.defaultMaterial = authored.defaultMaterial; part.localTransform = authored.localTransform;
+            part.name = authored.name; part.meshAsset = authored.meshAsset;
+            part.materialAsset = authored.materialAsset != InvalidMaterialID ? authored.materialAsset : authored.defaultMaterial;
+            part.mesh = authored.mesh;
+            if (authored.defaultMaterial != InvalidMaterialID) {
+                part.defaultMaterial = *Device().GetGPUMaterial(authored.defaultMaterial);
+                if (authored.defaultMaterial != part.materialAsset) {
+                    stagedDefaultMaterials.insert(authored.defaultMaterial);
+                }
+            } else if (part.materialAsset != InvalidMaterialID) {
+                if (const auto registered = Device().GetGPUMaterial(part.materialAsset)) {
+                    part.defaultMaterial = *registered;
+                }
+            }
+            part.localTransform = authored.localTransform;
             part.jointOffset = authored.jointOffset; part.isSkinned = authored.isSkinned; part.nodeIndex = authored.nodeIndex;
             part.skeletonIndex = authored.skeletonIndex; part.morphOffset = authored.morphOffset; part.activeMorphCount = authored.activeMorphCount;
             part.defaultMorphWeights = authored.defaultMorphWeights; part.boundingRadius = authored.boundingRadius;
@@ -2339,7 +2575,16 @@ class Engine final:
         if (m_nextPrefabGPURevision == 0) return Error::InvalidArgument;
         prefab->gpuRevision = m_nextPrefabGPURevision++;
         prefab->gpuDeviceGeneration = DeviceGeneration();
-        Library().UseRenderContext(Device());
+        RenderContext& gfx = Device();
+        Library().UseRenderContext(gfx);
+        for (const auto& part: prefab->parts) {
+            if (part.materialAsset != InvalidMaterialID && part.defaultMaterial.pipeline != PipelineID::Invalid) {
+                gfx.RegisterGPUMaterial(part.materialAsset, part.defaultMaterial);
+            }
+        }
+        for (const MaterialID staged: stagedDefaultMaterials) {
+            gfx.UnregisterGPUMaterial(staged);
+        }
         Library().CachePrefab(hash, std::move(prefab));
         return hash;
     }
@@ -2355,9 +2600,13 @@ class Engine final:
         if (desc.deviceGeneration != DeviceGeneration() || desc.expectedRevision != prefab->gpuRevision ||
             desc.parts.size != prefab->parts.size() || m_nextPrefabGPURevision == 0)
             return Error::InvalidArgument;
+        RenderContext& gfx = Device();
         std::set<BufferID> oldBuffers;
         std::set<PipelineID> oldPipelines;
         std::set<MaterialID> replacementMaterialKeys;
+        std::set<MaterialID> stagedMaterials;
+        std::vector<Material> nextMaterials;
+        nextMaterials.reserve(desc.parts.size);
         std::map<AssetID, const PrefabPartGPUInfo*> replacements;
         for (const auto& existing: prefab->parts) {
             for (const auto buffer: {existing.mesh.posBuffer, existing.mesh.tangentFrameBuffer, existing.mesh.surfaceBuffer,
@@ -2372,9 +2621,12 @@ class Engine final:
             const auto& part = desc.parts.data[i];
             const auto& old = prefab->parts[i];
             if (part.meshAsset == InvalidAssetID || part.materialAsset == InvalidMaterialID ||
-                part.meshAsset != old.meshAsset || part.materialAsset != old.materialAsset ||
-                part.activeMorphCount != old.activeMorphCount || part.mesh.posBuffer == BufferID::Invalid ||
-                part.material.pipeline == PipelineID::Invalid || !part.mesh.vertexCount)
+                part.material == InvalidMaterialID || part.meshAsset != old.meshAsset ||
+                part.materialAsset != old.materialAsset || part.activeMorphCount != old.activeMorphCount ||
+                part.mesh.posBuffer == BufferID::Invalid || !part.mesh.vertexCount)
+                return Error::InvalidArgument;
+            const auto resolvedMat = gfx.GetGPUMaterial(part.material);
+            if (!resolvedMat.has_value() || resolvedMat->pipeline == PipelineID::Invalid)
                 return Error::InvalidArgument;
             // New resources may be shared by new parts, never borrowed from
             // any old part: retirement must not destroy a replacement alias.
@@ -2382,11 +2634,14 @@ class Engine final:
                  part.mesh.skinBuffer, part.mesh.indexBuffer, part.mesh.meshletBuffer,
                  part.mesh.meshletVertexBuffer, part.mesh.meshletTriBuffer})
                 if (oldBuffers.contains(fresh)) return Error::InvalidArgument;
-            if (oldPipelines.contains(part.material.pipeline) || oldPipelines.contains(part.material.prePassPipeline) ||
+            if (oldPipelines.contains(resolvedMat->pipeline) || oldPipelines.contains(resolvedMat->prePassPipeline) ||
                 !replacements.emplace(part.meshAsset, &part).second || !replacementMaterialKeys.insert(part.materialAsset).second)
                 return Error::InvalidArgument;
+            nextMaterials.push_back(*resolvedMat);
+            if (part.material != part.materialAsset) {
+                stagedMaterials.insert(part.material);
+            }
         }
-        RenderContext& gfx = Device();
         Library().UseRenderContext(gfx);
         // Every subsequent operation is non-failing. Retire all aliases before
         // buffers (parts may share a primitive), then publish the complete set.
@@ -2418,10 +2673,13 @@ class Engine final:
         }
         for (size_t i = 0; i < desc.parts.size; ++i) {
             const auto& part = desc.parts.data[i]; auto& target = prefab->parts[i];
-            target.mesh = part.mesh; target.defaultMaterial = part.material;
+            target.mesh = part.mesh; target.defaultMaterial = nextMaterials[i];
             target.morphOffset = part.morphOffset;
             gfx.RegisterGPUMesh(part.meshAsset, part.mesh);
-            gfx.RegisterGPUMaterial(part.materialAsset, part.material);
+            gfx.RegisterGPUMaterial(part.materialAsset, nextMaterials[i]);
+        }
+        for (const MaterialID staged: stagedMaterials) {
+            gfx.UnregisterGPUMaterial(staged);
         }
         prefab->gpuResourcesReady = true;
         prefab->gpuDeviceGeneration = desc.deviceGeneration;
@@ -2912,6 +3170,7 @@ private:
         uint64_t nextToken = 1;
     };
     uint64_t m_nextPrefabGPURevision = 1;
+    uint64_t m_nextCreatedMaterialId = 1;
     // Declared before m_engine: members are destroyed in reverse order, so the
     // logger and registry outlive every teardown log line and error record the
     // engine and its session produce.

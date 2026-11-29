@@ -177,7 +177,7 @@ struct ChamferBinding {
     ZHLN::Mesh       mesh {};
 };
 
-auto SpawnUnlitChamfer(ZHLN::COM::IEngine& engine, float x, const ZHLN::Material& material) -> ChamferBinding {
+auto SpawnUnlitChamfer(ZHLN::COM::IEngine& engine, float x, const ZHLN::COM::MaterialConfig& material) -> ChamferBinding {
     auto& rc = *engine.Graphics();
     auto& reg = *engine.Entities();
     const ZHLN::Mesh mesh = UploadChamferedMesh(rc);
@@ -188,9 +188,13 @@ auto SpawnUnlitChamfer(ZHLN::COM::IEngine& engine, float x, const ZHLN::Material
     const ZHLN::Entity e   = reg.CreateEntity();
     const std::string  tag = std::to_string(e.index);
     const ZHLN::AssetID    meshAsset = ZHLN::HashAssetID("unlit_chamfer_mesh_" + tag);
-    const ZHLN::MaterialID matAsset  = ZHLN::HashAssetID("unlit_chamfer_mat_" + tag);
+    const ZHLN::MaterialID matAsset  = ZHLN::HashMaterialID("unlit_chamfer_mat_" + tag);
     rc.RegisterMesh(meshAsset, mesh);
-    rc.RegisterMaterial(matAsset, material);
+    if (!rc.RegisterMaterial(matAsset, material).HasValue()) {
+        rc.UnregisterMesh(meshAsset);
+        rc.DestroyMesh(mesh);
+        return {};
+    }
 
     const ZHLN::FVec3  position = {x, 0.0f, 0.0f};
     const auto worldMat = ZHLN::ComposeTransform(position, ZHLN::Quat::Identity(), {1.0f, 1.0f, 1.0f});
@@ -199,7 +203,7 @@ auto SpawnUnlitChamfer(ZHLN::COM::IEngine& engine, float x, const ZHLN::Material
         ZHLN::Components::TransformComponent {.position = position, .rotation = ZHLN::Quat::Identity(), .scale = ZHLN::FVec3::Splat(1.0f)},
         ZHLN::Components::WorldTransformComponent {.world = worldMat, .previous = worldMat},
         ZHLN::Components::MeshComponent {.meshAsset = meshAsset, .materialAsset = matAsset, .cullRadius = 2.0f},
-        ZHLN::Components::PBRComponent {.roughness = material.roughnessFactor, .metallic = material.metallicFactor}
+        ZHLN::Components::PBRComponent {.roughness = material.roughness, .metallic = material.metallic}
     );
     return {.entity = e, .meshAsset = meshAsset, .matAsset = matAsset, .mesh = mesh};
 }
@@ -235,9 +239,8 @@ struct UnlitMaterialsTestSuite {
             ConfigureUnlitCapture(*engine);
 
             auto& rc = *engine->Graphics();
-            const auto orangeMat = rc.CreateMaterial(ZHLN::MaterialDesc {.unlit = true, .baseColor = {1.0f, 0.21763764f, 0.0f, 1.0f}});
-            const auto blueMat   = rc.CreateMaterial(ZHLN::MaterialDesc {.unlit = true, .baseColor = {0.0f, 0.21763764f, 1.0f, 1.0f}});
-            if (!orangeMat || !blueMat) return std::unexpected(UnlitMaterialError::UnlitMaterialFailed);
+            const auto orangeMat = ZHLN::COM::MaterialConfig::Unlit({1.0f, 0.21763764f, 0.0f, 1.0f});
+            const auto blueMat   = ZHLN::COM::MaterialConfig::Unlit({0.0f, 0.21763764f, 1.0f, 1.0f});
             std::array<ChamferBinding, 2> chamfers {};
             ZHLN::defer cleanupChamfers([&] {
                 engine->ClearScene();
@@ -251,8 +254,8 @@ struct UnlitMaterialsTestSuite {
                     }
                 }
             });
-            chamfers[0] = SpawnUnlitChamfer(*engine, -1.2f, *orangeMat);
-            chamfers[1] = SpawnUnlitChamfer(*engine, 1.2f, *blueMat);
+            chamfers[0] = SpawnUnlitChamfer(*engine, -1.2f, orangeMat);
+            chamfers[1] = SpawnUnlitChamfer(*engine, 1.2f, blueMat);
             if (chamfers[0].entity == ZHLN::Entity::Null() || chamfers[1].entity == ZHLN::Entity::Null()) {
                 return std::unexpected(UnlitMaterialError::AssetUnavailable);
             }
@@ -264,13 +267,14 @@ struct UnlitMaterialsTestSuite {
                                                   .intensity = 0.0f, .direction = ZHLN::FVec3{0.0f, 0.0f, 1.0f}}
             );
             const auto controlMaterial = engine->Graphics()->CreateMaterial(
-                ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 1.0f, .baseColor = {0.5f, 0.5f, 0.5f, 1.0f}, .anisotropyStrength = 1.0f}
+                ZHLN::COM::MaterialConfig {.baseColor = {0.5f, 0.5f, 0.5f, 1.0f}, .metallic = 0.0f, .roughness = 1.0f},
+                ZHLN::COM::MaterialAnisotropyDesc {.anisotropyStrength = 1.0f}
             );
             if (!controlMaterial) return std::unexpected(UnlitMaterialError::MaterialCreationFailed);
             engine->Assets()->SpawnBox(
                 {0.45f, 0.45f, 0.45f},
                 ZHLN::COM::SpawnPose {.position = {0.0, -1.6, 0.0}},
-                ZHLN::COM::SpawnVisualOverride {.material = *controlMaterial}
+                *controlMaterial
             );
 
             ZHLN::Test::Headless::TickFrames(*engine, 6);
@@ -338,32 +342,40 @@ struct UnlitMaterialsTestSuite {
                 rc.UnloadTexture(*texture);
             });
 
-            const auto wall = rc.CreateMaterial(ZHLN::MaterialDesc {
-                .metallic = 0.0f, .roughness = 1.0f, .baseColor = {0.0f, 0.0f, 0.0f, 1.0f}, .emissive = {0.8f, 0.0f, 0.0f, 1.0f}
+            const auto wall = rc.CreateMaterial(ZHLN::COM::MaterialConfig {
+                .baseColor = {0.0f, 0.0f, 0.0f, 1.0f}, .emissive = {0.8f, 0.0f, 0.0f}, .metallic = 0.0f, .roughness = 1.0f
             });
-            const auto mask = rc.CreateMaterial(ZHLN::MaterialDesc {
-                .doubleSided = true, .unlit = true, .alphaMode = 1, .alphaCutoff = 0.5f,
-                .baseColor = {0.0f, 1.0f, 1.0f, 1.0f}, .albedoMap = *texture
+            const auto mask = rc.CreateMaterial(ZHLN::COM::MaterialConfig {
+                .baseColor   = {0.0f, 1.0f, 1.0f, 1.0f},
+                .alphaCutoff = 0.5f,
+                .albedoMap   = *texture,
+                .alphaMode   = 1,
+                .doubleSided = true,
+                .unlit       = true
             });
-            const auto blend = rc.CreateMaterial(ZHLN::MaterialDesc {
-                .doubleSided = true, .unlit = true, .alphaBlend = true, .alphaMode = 2,
-                .baseColor = {0.0f, 1.0f, 1.0f, 0.5f}, .albedoMap = *texture
+            const auto blend = rc.CreateMaterial(ZHLN::COM::MaterialConfig {
+                .baseColor   = {0.0f, 1.0f, 1.0f, 0.5f},
+                .albedoMap   = *texture,
+                .alphaMode   = 2,
+                .doubleSided = true,
+                .unlit       = true,
+                .alphaBlend  = true
             });
             if (!wall || !mask || !blend) return std::unexpected(UnlitMaterialError::MaterialCreationFailed);
             engine->Assets()->SpawnBox(
                 {4.0f, 3.0f, 0.04f},
                 ZHLN::COM::SpawnPose {.position = {0.0, 0.0, -1.0}},
-                ZHLN::COM::SpawnVisualOverride {.material = *wall}
+                *wall
             );
             engine->Assets()->SpawnBox(
                 {0.55f, 0.6f, 0.02f},
                 ZHLN::COM::SpawnPose {.position = {-0.7, 0.0, 0.0}},
-                ZHLN::COM::SpawnVisualOverride {.material = *mask}
+                *mask
             );
             engine->Assets()->SpawnBox(
                 {0.55f, 0.6f, 0.02f},
                 ZHLN::COM::SpawnPose {.position = {0.7, 0.0, 0.0}},
-                ZHLN::COM::SpawnVisualOverride {.material = *blend}
+                *blend
             );
 
             ZHLN::Test::Headless::TickFrames(*engine, 6);

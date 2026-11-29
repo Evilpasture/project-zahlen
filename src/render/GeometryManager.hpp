@@ -99,6 +99,19 @@ class GeometryManager {
         return _materials.Find(id);
     }
 
+    [[nodiscard]] auto ReferencesPipeline(PipelineID pipeline, MaterialID ignoreKey = InvalidMaterialID) const noexcept -> bool {
+        if (pipeline == PipelineID::Invalid) {
+            return false;
+        }
+        bool referenced = false;
+        _materials.ForEach([&](const MaterialID& key, const Material& mat) {
+            if (key != ignoreKey && (mat.pipeline == pipeline || mat.prePassPipeline == pipeline)) {
+                referenced = true;
+            }
+        });
+        return referenced;
+    }
+
     void ClearMeshes() noexcept {
         _meshes.Clear();
     }

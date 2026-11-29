@@ -103,7 +103,7 @@ struct LightningHostSuite {
             auto material = gfx.FindMaterial(binding.materialAsset);
             ExpectTrue(material.HasValue());
             if (material.HasValue())
-                ExpectTrue(material.value.emissiveFactor.z > 0);
+                ExpectTrue(material.value.emissive.z > 0);
             return {};
         }
         std::expected<void, ErrorCode> phases_expire_children_and_scene_clear_sweeps_cpu_documents() {

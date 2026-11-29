@@ -619,7 +619,7 @@ onClickAction = "editor.save_scene"
                     .rotation = ZHLN::Quat::FromEulerDegrees({{0.0f, 45.0f, 0.0f}}),
                     .scale    = FVec3{2.0f, 2.0f, 2.0f}
                 },
-                ZHLN::Components::MeshComponent {.meshAsset = 1, .materialAsset = 2, .cullRadius = 2.0f},
+                ZHLN::Components::MeshComponent {.meshAsset = 1, .materialAsset = ZHLN::MaterialID {2}, .cullRadius = 2.0f},
                 ZHLN::Components::PBRComponent {.roughness = 0.25f, .metallic = 0.75f}, ZHLN::Components::DynamicBodyComponent {},
                 ZHLN::Components::SceneSourceComponent {
                     .shape = ZHLN::Scene::ShapeKind::Box, .halfExtents = {1.5f, 0.5f, 2.5f}, .extent = 10.0f, .emissiveVirtualLights = true
@@ -672,19 +672,22 @@ onClickAction = "editor.save_scene"
             // The one thing a registry cannot answer is a material's colour:
             // that lives in the material table. Extract asks for a lookup rather
             // than a RenderContext, so this supplies one directly -- no device.
-            std::unordered_map<ZHLN::MaterialID, ZHLN::Material> materials;
-            ZHLN::Material                                       boxMaterial {};
-            boxMaterial.baseColorFactor = {0.1f, 0.6f, 0.95f, 1.0f};
-            boxMaterial.emissiveFactor.x   = 80.0f;
-            materials[2]                   = boxMaterial;
+            std::unordered_map<ZHLN::MaterialID, ZHLN::COM::MaterialConfig> materials;
+            ZHLN::COM::MaterialConfig                                       boxMaterial {};
+            boxMaterial.baseColor      = {0.1f, 0.6f, 0.95f, 1.0f};
+            boxMaterial.emissive.x     = 80.0f;
+            materials[ZHLN::MaterialID {2}] = boxMaterial;
 
             const auto scene = ZHLN::Scene::Extract(
                 camera, gfx, registry,
-                ZHLN::Scene::MaterialLookup {.userdata = &materials, .find = [](const void* userdata, ZHLN::MaterialID id) -> std::optional<ZHLN::Material> {
-                                                 const auto& table = *static_cast<const std::unordered_map<ZHLN::MaterialID, ZHLN::Material>*>(userdata);
-                                                 const auto  hit   = table.find(id);
-                                                 return hit == table.end() ? std::nullopt : std::optional<ZHLN::Material> {hit->second};
-                                             }}
+                ZHLN::Scene::MaterialLookup {
+                    .userdata = &materials,
+                    .find     = [](const void* userdata, ZHLN::MaterialID id) -> std::optional<ZHLN::COM::MaterialConfig> {
+                        const auto& table = *static_cast<const std::unordered_map<ZHLN::MaterialID, ZHLN::COM::MaterialConfig>*>(userdata);
+                        const auto  hit   = table.find(id);
+                        return hit == table.end() ? std::nullopt : std::optional<ZHLN::COM::MaterialConfig> {hit->second};
+                    }
+                }
             );
 
             // Three of the four mesh entities and one of the two lights carry

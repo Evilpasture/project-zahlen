@@ -566,11 +566,7 @@ struct ZHLN_ANNOTATION(ZHLN::Test::Priority<100> {}) ZHLN_ANNOTATION(ZHLN::Test:
             const auto rings = BuildRingLayout();
             for (uint32_t i = 0; i < kRingCount; ++i) {
                 const auto mat = rc.CreateMaterial(
-                    ZHLN::MaterialDesc {
-                        .metallic  = kMaterials[i].metallic,
-                        .roughness = kMaterials[i].roughness,
-                        .baseColor = {kMaterials[i].baseColor[0], kMaterials[i].baseColor[1], kMaterials[i].baseColor[2], 1.0f}
-                    }
+                    ZHLN::COM::MaterialConfig {.baseColor = {kMaterials[i].baseColor[0], kMaterials[i].baseColor[1], kMaterials[i].baseColor[2], 1.0f}, .metallic = kMaterials[i].metallic, .roughness = kMaterials[i].roughness}
                 );
                 if (!ZHLN::Test::ExpectTrue(mat.HasValue())) {
                     return std::unexpected(DistanceStabilityTestError::EngineInitFailed);
@@ -581,7 +577,7 @@ struct ZHLN_ANNOTATION(ZHLN::Test::Priority<100> {}) ZHLN_ANNOTATION(ZHLN::Test:
                     ZHLN::COM::SpawnPose {
                         .position = {static_cast<double>(rings[i].x), kEyeHeight, static_cast<double>(rings[i].distance)}
                     },
-                    ZHLN::COM::SpawnVisualOverride {.material = *mat}
+                    *mat
                 );
             }
 
@@ -944,7 +940,7 @@ struct ZHLN_ANNOTATION(ZHLN::Test::Priority<100> {}) ZHLN_ANNOTATION(ZHLN::Test:
                             const auto& reg = *eng.Entities();
                             const auto  meshComp       = reg.Get<ZHLN::Components::MeshComponent>(ringEntities[i]);
                             const bool  meshRegistered = meshComp && eng.Graphics()->GetMesh(meshComp->meshAsset).HasValue();
-                            const bool  matRegistered  = meshComp && eng.Graphics()->GetMaterial(meshComp->materialAsset).HasValue();
+                            const bool  matRegistered  = meshComp && eng.Graphics()->HasMaterial(meshComp->materialAsset);
                             const int cx = std::clamp((windows[i].first + windows[i].second) / 2, 0, frame.width - 1);
                             const int cy = frame.height / 2;
                             const auto sample = [&](int x, int y) -> std::array<int, 3> {

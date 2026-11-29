@@ -19,6 +19,7 @@
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
 #include <Zahlen/Render/Types.hpp>
+#include <render/Material.hpp>
 #include <cstdint>
 #include <expected>
 #include <memory>
@@ -61,6 +62,7 @@ struct ProceduralMaterialRecipe {
 [[nodiscard]] auto HashProceduralMeshID(const ProceduralMeshRecipe& recipe) noexcept -> AssetID;
 [[nodiscard]] auto HashProceduralMaterialID(const ProceduralMaterialRecipe& recipe) noexcept -> MaterialID;
 [[nodiscard]] auto HashMaterialOverrideID(const Material& material) noexcept -> MaterialID;
+[[nodiscard]] auto HashMaterialBuildDescID(const MaterialBuildDesc& desc) noexcept -> MaterialID;
 
 // No caller outside the engine names this type: a host holds an AssetLibrary
 // (Engine::Assets()), a graph node gets one from its bundle, and every public

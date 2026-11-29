@@ -182,8 +182,8 @@ auto RunGeometryTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> s
     constexpr size_t kGridCols = 40;
     constexpr size_t kGridRows = 40;
 
-    auto goldMat = rc.CreateMaterial(ZHLN::MaterialDesc {.metallic = 1.0f, .roughness = 0.2f, .baseColor = {1.0f, 0.84f, 0.0f, 1.0f}});
-    auto blueMat = rc.CreateMaterial(ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 0.5f, .baseColor = {0.1f, 0.4f, 0.9f, 1.0f}});
+    auto goldMat = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {1.0f, 0.84f, 0.0f, 1.0f}, .metallic = 1.0f, .roughness = 0.2f});
+    auto blueMat = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.1f, 0.4f, 0.9f, 1.0f}, .metallic = 0.0f, .roughness = 0.5f});
 
     for (size_t r = 0; r < kGridRows; ++r) {
         for (size_t c = 0; c < kGridCols; ++c) {
@@ -192,7 +192,7 @@ auto RunGeometryTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> s
             const ZHLN::Entity box = engine.Assets()->SpawnBox(
                 {0.5f, 0.5f, 0.5f},
                 ZHLN::COM::SpawnPose {.position = {posX, 0.5, posZ}},
-                ZHLN::COM::SpawnVisualOverride {.material = (r % 2 == 0) ? *goldMat : *blueMat}
+                (r % 2 == 0) ? *goldMat : *blueMat
             );
             // A box has three vertex streams and three meshlet buffers. Fail
             // immediately rather than timing a scene with invalid geometry.
@@ -628,15 +628,15 @@ auto RunRayTracingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) ->
         }
     );
 
-    auto mirrorMat = rc.CreateMaterial(ZHLN::MaterialDesc {.metallic = 1.0f, .roughness = 0.02f, .baseColor = {0.92f, 0.92f, 0.95f, 1.0f}});
+    auto mirrorMat = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.92f, 0.92f, 0.95f, 1.0f}, .metallic = 1.0f, .roughness = 0.02f});
     engine.Assets()->SpawnPlane(
         100.0f, {0.92f, 0.92f, 0.95f, 1.0f},
-        ZHLN::COM::SpawnVisualOverride {.material = *mirrorMat}
+        *mirrorMat
     );
 
     constexpr size_t kGridDim  = 20;
-    auto             chromeMat = rc.CreateMaterial(ZHLN::MaterialDesc {.metallic = 1.0f, .roughness = 0.05f, .baseColor = {0.95f, 0.95f, 0.95f, 1.0f}});
-    auto             goldMat   = rc.CreateMaterial(ZHLN::MaterialDesc {.metallic = 1.0f, .roughness = 0.15f, .baseColor = {1.0f, 0.76f, 0.14f, 1.0f}});
+    auto             chromeMat = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.95f, 0.95f, 0.95f, 1.0f}, .metallic = 1.0f, .roughness = 0.05f});
+    auto             goldMat   = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {1.0f, 0.76f, 0.14f, 1.0f}, .metallic = 1.0f, .roughness = 0.15f});
 
     for (size_t r = 0; r < kGridDim; ++r) {
         for (size_t c = 0; c < kGridDim; ++c) {
@@ -646,18 +646,18 @@ auto RunRayTracingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) ->
             engine.Assets()->SpawnBox(
                 {0.5f, 0.5f, 0.5f},
                 ZHLN::COM::SpawnPose {.position = {posX, 0.5, posZ}},
-                ZHLN::COM::SpawnVisualOverride {.material = (r % 2 == 0) ? *chromeMat : *goldMat}
+                (r % 2 == 0) ? *chromeMat : *goldMat
             );
         }
     }
 
     auto emissiveMat = rc.CreateMaterial(
-        ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 0.5f, .baseColor = {1.0f, 0.1f, 0.1f, 1.0f}, .emissive = {24.0f, 2.0f, 2.0f, 1.0f}}
+        ZHLN::COM::MaterialConfig {.baseColor = {1.0f, 0.1f, 0.1f, 1.0f}, .emissive = {24.0f, 2.0f, 2.0f}, .metallic = 0.0f, .roughness = 0.5f}
     );
     const ZHLN::Entity emissiveCube = engine.Assets()->SpawnBox(
         {2.0f, 2.0f, 2.0f},
         ZHLN::COM::SpawnPose {.position = {0.0, 5.0, 0.0}},
-        ZHLN::COM::SpawnVisualOverride {.material = *emissiveMat}
+        *emissiveMat
     );
 
     const bool camOk = engine.Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
@@ -718,19 +718,19 @@ auto RunGrandMasterTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -
     ZHLN::Println("    [Pipeline Configuration] Hardware Ray Tracing Available: {}", useHardwareRT ? "YES (RTR Active)" : "NO (SSR Fallback)");
 
     // 1. Scene Backdrop & Floor
-    auto floorMat = rc.CreateMaterial(ZHLN::MaterialDesc {.metallic = 0.8f, .roughness = 0.08f, .baseColor = {0.85f, 0.85f, 0.90f, 1.0f}});
+    auto floorMat = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.85f, 0.85f, 0.90f, 1.0f}, .metallic = 0.8f, .roughness = 0.08f});
     engine.Assets()->SpawnPlane(
         120.0f, {0.85f, 0.85f, 0.90f, 1.0f},
-        ZHLN::COM::SpawnVisualOverride {.material = *floorMat}
+        *floorMat
     );
 
     // 2. Geometry Population (600 Distinct PBR Meshes with RT Reflection Targets)
     constexpr size_t kCols = 25;
     constexpr size_t kRows = 24;
 
-    auto goldMat   = rc.CreateMaterial(ZHLN::MaterialDesc {.metallic = 1.0f, .roughness = 0.12f, .baseColor = {1.0f, 0.76f, 0.14f, 1.0f}});
-    auto redMat    = rc.CreateMaterial(ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 0.4f, .baseColor = {0.9f, 0.1f, 0.1f, 1.0f}});
-    auto chromeMat = rc.CreateMaterial(ZHLN::MaterialDesc {.metallic = 1.0f, .roughness = 0.02f, .baseColor = {0.98f, 0.98f, 0.98f, 1.0f}});
+    auto goldMat   = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {1.0f, 0.76f, 0.14f, 1.0f}, .metallic = 1.0f, .roughness = 0.12f});
+    auto redMat    = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.9f, 0.1f, 0.1f, 1.0f}, .metallic = 0.0f, .roughness = 0.4f});
+    auto chromeMat = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.98f, 0.98f, 0.98f, 1.0f}, .metallic = 1.0f, .roughness = 0.02f});
 
     for (size_t r = 0; r < kRows; ++r) {
         for (size_t c = 0; c < kCols; ++c) {
@@ -741,7 +741,7 @@ auto RunGrandMasterTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -
             engine.Assets()->SpawnBox(
                 {0.6f, 0.6f, 0.6f},
                 ZHLN::COM::SpawnPose {.position = {posX, 0.6, posZ}},
-                ZHLN::COM::SpawnVisualOverride {.material = mat}
+                mat
             );
         }
     }

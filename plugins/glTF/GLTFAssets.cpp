@@ -1,24 +1,115 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "GLTFAssets.hpp"
+#include <Zahlen/Core/COM/Chain.hpp>
 #include <algorithm>
+#include <array>
 #include <cmath>
 namespace ZHLN::GLTF {
 namespace {
 struct Pending {
-    COM::IGraphicsDevice&  graphics;
-    std::vector<Mesh>      meshes;
-    std::vector<TextureID> textures;
-    bool                   committed = false;
+    COM::IGraphicsDevice&   graphics;
+    std::vector<Mesh>       meshes;
+    std::vector<MaterialID> materials;
+    std::vector<TextureID>  textures;
+    bool                    committed = false;
     ~Pending() {
         if (committed)
             return;
         for (const auto& mesh: meshes)
             graphics.DestroyMesh(mesh);
+        for (const auto mat: materials)
+            graphics.UnregisterMaterial(mat);
         for (const auto texture: textures)
             graphics.UnloadTexture(texture);
     }
 };
+
+void BindMaterialSlotTexture(MaterialDocument& mat, MaterialTextureSlot slot, TextureID tex) noexcept {
+    switch (slot) {
+        case MaterialTextureSlot::Albedo:
+            mat.config.albedoMap = tex;
+            break;
+        case MaterialTextureSlot::Normal:
+            mat.config.normalMap = tex;
+            break;
+        case MaterialTextureSlot::Pbr:
+            mat.config.pbrMap = tex;
+            break;
+        case MaterialTextureSlot::Emissive:
+            mat.config.emissiveMap = tex;
+            break;
+        case MaterialTextureSlot::Occlusion:
+            mat.config.occlusionMap = tex;
+            break;
+        case MaterialTextureSlot::Clearcoat:
+            if (!mat.clearcoat) mat.clearcoat.emplace();
+            mat.clearcoat->clearcoatMap = tex;
+            break;
+        case MaterialTextureSlot::ClearcoatRoughness:
+            if (!mat.clearcoat) mat.clearcoat.emplace();
+            mat.clearcoat->clearcoatRoughnessMap = tex;
+            break;
+        case MaterialTextureSlot::ClearcoatNormal:
+            if (!mat.clearcoat) mat.clearcoat.emplace();
+            mat.clearcoat->clearcoatNormalMap = tex;
+            break;
+        case MaterialTextureSlot::Anisotropy:
+            if (!mat.anisotropy) mat.anisotropy.emplace();
+            mat.anisotropy->anisotropyMap = tex;
+            break;
+        case MaterialTextureSlot::Iridescence:
+            if (!mat.iridescence) mat.iridescence.emplace();
+            mat.iridescence->iridescenceMap = tex;
+            break;
+        case MaterialTextureSlot::FilmThickness:
+            if (!mat.iridescence) mat.iridescence.emplace();
+            mat.iridescence->filmThicknessMap = tex;
+            break;
+        case MaterialTextureSlot::VolumeThickness:
+            if (!mat.transmission) mat.transmission.emplace();
+            mat.transmission->volumeThicknessMap = tex;
+            break;
+        case MaterialTextureSlot::SheenColor:
+            if (!mat.sheen) mat.sheen.emplace();
+            mat.sheen->sheenColorMap = tex;
+            break;
+        case MaterialTextureSlot::SheenRoughness:
+            if (!mat.sheen) mat.sheen.emplace();
+            mat.sheen->sheenRoughnessMap = tex;
+            break;
+        case MaterialTextureSlot::Transmission:
+            if (!mat.transmission) mat.transmission.emplace();
+            mat.transmission->transmissionMap = tex;
+            break;
+        case MaterialTextureSlot::Specular:
+            if (!mat.specular) mat.specular.emplace();
+            mat.specular->specularMap = tex;
+            break;
+    }
+}
+
+[[nodiscard]] auto CreateGLTFMaterial(COM::IGraphicsDevice& graphics, const MaterialDocument& doc) noexcept -> COM::Result<MaterialID> {
+    const COM::MaterialSamplerOverrides   samplerView {.samplers = doc.samplers};
+    const COM::MaterialTransformOverrides transformView {.transforms = doc.transforms};
+    std::array<COM::ChainInNode, 9>       nodes {};
+    size_t                                count = 0;
+    const auto                            push  = [&]<COM::ChainPayload T>(const T& payload) noexcept {
+        nodes[count] = COM::MakeInNode(payload);
+        if (count > 0) nodes[count - 1].pNext = &nodes[count];
+        ++count;
+    };
+    push(doc.config);
+    if (doc.clearcoat) push(*doc.clearcoat);
+    if (doc.transmission) push(*doc.transmission);
+    if (doc.iridescence) push(*doc.iridescence);
+    if (doc.sheen) push(*doc.sheen);
+    if (doc.anisotropy) push(*doc.anisotropy);
+    if (doc.specular) push(*doc.specular);
+    if (!doc.samplers.empty()) push(samplerView);
+    if (!doc.transforms.empty()) push(transformView);
+    return graphics.CreateMaterial(&nodes[0]);
+}
 struct Replacement {
     uint64_t generation;
     uint64_t revision;
@@ -54,7 +145,7 @@ auto UploadImpl(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, cons
             if (index >= p.positions.size())
                 return std::unexpected(COM::Error::InvalidArgument);
         for (const auto& binding: p.textures)
-            if (!binding.field || binding.imageIndex >= document.textures.size())
+            if (!binding.hasSlot || static_cast<size_t>(binding.slot) >= kMaterialTextureSlotCount || binding.imageIndex >= document.textures.size())
                 return std::unexpected(COM::Error::InvalidArgument);
     }
     Pending                pending {graphics};
@@ -72,7 +163,6 @@ auto UploadImpl(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, cons
         if (std::find(pending.textures.begin(), pending.textures.end(), texture.value) == pending.textures.end())
             pending.textures.push_back(texture.value);
     }
-    std::vector<Material>         materials;
     std::vector<uint32_t>         morphOffsets;
     std::vector<CollisionAssetID> collisions;
     for (size_t i = 0; i < document.primitives.size(); ++i) {
@@ -86,11 +176,11 @@ auto UploadImpl(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, cons
         pending.meshes.push_back(mesh.value);
         auto desc = p.material;
         for (const auto& binding: p.textures)
-            desc.*binding.field = textures[binding.imageIndex];
-        const auto material = graphics.CreateMaterial(desc);
+            BindMaterialSlotTexture(desc, binding.slot, textures[binding.imageIndex]);
+        const auto material = CreateGLTFMaterial(graphics, desc);
         if (!material.HasValue())
             return std::unexpected(material.error);
-        materials.push_back(material.value);
+        pending.materials.push_back(material.value);
         uint32_t offset = 0;
         if (p.activeMorphCount) {
             const auto allocation = graphics.AllocateMorphDeltas(p.morphDeltas);
@@ -118,9 +208,9 @@ auto UploadImpl(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, cons
             const auto key       = path + "#part" + std::to_string(i);
             parts.push_back(
                 {.meshAsset        = assets.AssetHash(std::string_view(key)),
-                 .materialAsset    = assets.AssetHash(std::string_view(key + "_mat")),
+                 .materialAsset    = assets.MaterialHash(std::string_view(key + "_mat")),
                  .mesh             = pending.meshes[primitive],
-                 .material         = materials[primitive],
+                 .material         = pending.materials[primitive],
                  .morphOffset      = morphOffsets[primitive],
                  .activeMorphCount = document.primitives[primitive].activeMorphCount}
             );
@@ -152,9 +242,9 @@ auto UploadImpl(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, cons
         COM::PrefabPartInfo part {
             .name                = source.name,
             .meshAsset           = assets.AssetHash(std::string_view(key)),
-            .materialAsset       = assets.AssetHash(std::string_view(key + "_mat")),
+            .materialAsset       = assets.MaterialHash(std::string_view(key + "_mat")),
             .mesh                = pending.meshes[source.primitive],
-            .defaultMaterial     = materials[source.primitive],
+            .defaultMaterial     = pending.materials[source.primitive],
             .isSkinned           = source.isSkinned,
             .nodeIndex           = source.nodeIndex,
             .skeletonIndex       = source.skeletonIndex,

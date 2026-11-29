@@ -26,6 +26,7 @@ struct EntitySpawnSlices {
     COM::SpawnPhysicsDesc    physics {};
     COM::SpawnVisualOverride visuals {};
     COM::SpawnLightingDesc   lighting {};
+    MaterialID               material = InvalidMaterialID;
 };
 
 [[nodiscard]] auto MakeSpawnSlices(const Entity& entity) -> EntitySpawnSlices {
@@ -60,16 +61,18 @@ struct EntitySpawnSlices {
     return material.emissive.x > 0.0f || material.emissive.y > 0.0f || material.emissive.z > 0.0f;
 }
 
-[[nodiscard]] auto BuildMaterial(COM::IGraphicsDevice& gfx, const Material& material) -> std::expected<ZHLN::Material, ErrorCode> {
+[[nodiscard]] auto BuildMaterial(COM::IGraphicsDevice& gfx, const Material& material) -> std::expected<MaterialID, ErrorCode> {
     const auto result = gfx.CreateMaterial(
-        MaterialDesc {
-            .metallic  = material.metallic,
-            .roughness = material.roughness,
-            .baseColor = {material.baseColor.x, material.baseColor.y, material.baseColor.z, material.baseColor.w},
-            .emissive  = {material.emissive.x, material.emissive.y, material.emissive.z, 1.0f}
+        COM::MaterialConfig {
+            .baseColor  = {material.baseColor.x, material.baseColor.y, material.baseColor.z, material.baseColor.w},
+            .emissive   = {material.emissive.x, material.emissive.y, material.emissive.z},
+            .metallic   = material.metallic,
+            .roughness  = material.roughness,
+            .alphaMode  = material.baseColor.w < 1.0f ? 2U : 0U,
+            .alphaBlend = material.baseColor.w < 1.0f,
         }
     );
-    return result.HasValue() ? std::expected<ZHLN::Material, ErrorCode>(result.value) : std::unexpected(result.error);
+    return result.HasValue() ? std::expected<MaterialID, ErrorCode>(result.value) : std::unexpected(result.error);
 }
 
 auto NameEntity(COM::IEntities& entities, ZHLN::Entity entity, std::string_view name) -> bool {
@@ -179,13 +182,16 @@ auto Instantiate(
         return std::unexpected(prefabs.error());
     if (const auto valid = Validate(assets, description); !valid)
         return std::unexpected(valid.error());
-    bool  committed = false;
+    bool                     committed = false;
+    std::vector<MaterialID>  createdMaterials;
     defer rollback([&] {
         if (!committed) {
             for (auto e: instance.entities)
                 entities.Despawn(e);
             for (auto e: instance.lights)
                 entities.Despawn(e);
+            for (auto m: createdMaterials)
+                graphics.UnregisterMaterial(m);
         }
     });
     for (const Entity& entity: description.entities) {
@@ -196,7 +202,8 @@ auto Instantiate(
             if (!material) {
                 return std::unexpected(Error::MaterialCreationFailed);
             }
-            slices.visuals.material = *material;
+            createdMaterials.push_back(*material);
+            slices.material = *material;
         }
 
         switch (entity.shape) {
@@ -204,7 +211,7 @@ auto Instantiate(
                 const auto spawned = assets.SpawnPrimitive(
                     COM::InChain(
                         COM::BoxMeshDesc {entity.halfExtents, entity.material.baseColor},
-                        slices.pose, slices.physics, slices.visuals,
+                        slices.pose, slices.physics, slices.visuals, slices.material,
                         COM::MeshBuildOptions {.buildBLAS = options.buildBLAS}
                     )
                 );
@@ -223,7 +230,7 @@ auto Instantiate(
                 const auto spawned = assets.SpawnPrimitive(
                     COM::InChain(
                         COM::PlaneMeshDesc {entity.extent, entity.material.baseColor},
-                        slices.pose, slices.physics, slices.visuals,
+                        slices.pose, slices.physics, slices.visuals, slices.material,
                         COM::MeshBuildOptions {.buildBLAS = options.buildBLAS}
                     )
                 );
@@ -245,20 +252,23 @@ auto Instantiate(
                 const COM::MeshBuildOptions build {.buildBLAS = options.buildBLAS};
                 if (entity.shape == ShapeKind::Sphere)
                     spawned = assets.SpawnPrimitive(
-                        COM::InChain(COM::SphereMeshDesc {.radius = entity.extent, .color = entity.material.baseColor}, slices.pose, slices.physics, slices.visuals, build)
+                        COM::InChain(
+                            COM::SphereMeshDesc {.radius = entity.extent, .color = entity.material.baseColor},
+                            slices.pose, slices.physics, slices.visuals, slices.material, build
+                        )
                     );
                 else if (entity.shape == ShapeKind::Cylinder)
                     spawned = assets.SpawnPrimitive(
                         COM::InChain(
                             COM::CylinderMeshDesc {.radius = entity.extent, .height = entity.halfExtents.y * 2, .color = entity.material.baseColor},
-                            slices.pose, slices.physics, slices.visuals, build
+                            slices.pose, slices.physics, slices.visuals, slices.material, build
                         )
                     );
                 else
                     spawned = assets.SpawnPrimitive(
                         COM::InChain(
                             COM::ConeMeshDesc {.radius = entity.extent, .height = entity.halfExtents.y * 2, .color = entity.material.baseColor},
-                            slices.pose, slices.physics, slices.visuals, build
+                            slices.pose, slices.physics, slices.visuals, slices.material, build
                         )
                     );
                 if (!spawned.HasValue())
@@ -282,7 +292,7 @@ auto Instantiate(
                 }
 
                 const auto hash  = assets.PrefabHash(COM::StringView(entity.source));
-                auto       parts = assets.Instantiate(hash, slices.pose, slices.physics, slices.visuals, slices.lighting);
+                auto       parts = assets.Instantiate(hash, slices.pose, slices.physics, slices.visuals, slices.lighting, slices.material);
                 if (parts.empty())
                     return std::unexpected(Error::PrefabNotFound);
                 const auto recorded = static_cast<uint32_t>(parts.size());
@@ -427,9 +437,9 @@ auto Extract(COM::IEngine& engine) -> Document {
     const auto* graphics   = engine.Graphics();
     return Extract(
         cam ? cam->camera : ZHLN::Camera {}, graphics->Settings(), *engine.Entities(),
-        MaterialLookup {graphics, [](const void* ctx, MaterialID id) -> std::optional<ZHLN::Material> {
+        MaterialLookup {graphics, [](const void* ctx, MaterialID id) -> std::optional<COM::MaterialConfig> {
                             const auto material = static_cast<const COM::IGraphicsDevice*>(ctx)->FindMaterial(id);
-                            return material.HasValue() ? std::optional<ZHLN::Material>(material.value) : std::nullopt;
+                            return material.HasValue() ? std::optional<COM::MaterialConfig>(material.value) : std::nullopt;
                         }}
     );
 }

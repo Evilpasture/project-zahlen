@@ -59,7 +59,7 @@ struct System::Impl {
                 return std::unexpected(COM::Error::InvalidArgument);
             auto id    = std::to_string(resources.index) + "_" + std::to_string(resources.generation);
             meshID     = HashAssetID("host_explosion_debris_" + id);
-            materialID = HashAssetID("host_explosion_material_" + id);
+            materialID = HashMaterialID("host_explosion_material_" + id);
         }
         if (generation != engine->DeviceGeneration()) {
             DropDebrisMesh();
@@ -94,14 +94,13 @@ struct System::Impl {
             debrisMesh = built;
         }
         graphics.RegisterMesh(meshID, debrisMesh);
-        if (!graphics.FindMaterial(materialID).HasValue()) {
-            MaterialDesc desc = MaterialDesc::Basic();
-            desc.roughness    = .94f;
-            desc.baseColor    = {.28f, .22f, .16f, 1};
-            auto material     = graphics.CreateMaterial(desc);
-            if (!material.HasValue())
-                return std::unexpected(material.error);
-            graphics.RegisterMaterial(materialID, material.value);
+        if (!graphics.HasMaterial(materialID)) {
+            COM::MaterialConfig desc = COM::MaterialConfig::Basic();
+            desc.roughness              = .94f;
+            desc.baseColor              = {.28f, .22f, .16f, 1};
+            const auto registered       = graphics.RegisterMaterial(materialID, desc);
+            if (!registered.HasValue())
+                return std::unexpected(registered.error);
         }
         for (auto& crater: craters)
             if (auto* decal = entities.Get<Components::DecalComponent>(crater.entity)) {

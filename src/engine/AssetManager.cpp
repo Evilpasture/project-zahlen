@@ -138,6 +138,89 @@ auto HashMaterialOverrideID(const Material& mat) noexcept -> MaterialID {
     return id == InvalidMaterialID ? MaterialID {1} : id;
 }
 
+auto HashMaterialBuildDescID(const MaterialBuildDesc& desc) noexcept -> MaterialID {
+    std::size_t h = static_cast<std::size_t>(Hash64("ZHLN::MaterialBuildDesc::v1"));
+    HashCombine(
+        h,
+        static_cast<std::size_t>(desc.doubleSided ? 1u : 0u),
+        static_cast<std::size_t>(desc.unlit ? 1u : 0u),
+        static_cast<std::size_t>(desc.alphaBlend ? 1u : 0u),
+        static_cast<std::size_t>(desc.additiveBlend ? 1u : 0u),
+        static_cast<std::size_t>(desc.alphaMode),
+        static_cast<std::size_t>(CanonicalFloatBits(desc.alphaCutoff)),
+        static_cast<std::size_t>(CanonicalFloatBits(desc.metallic)),
+        static_cast<std::size_t>(CanonicalFloatBits(desc.roughness)),
+        static_cast<std::size_t>(CanonicalFloatBits(desc.baseColor.x)),
+        static_cast<std::size_t>(CanonicalFloatBits(desc.baseColor.y)),
+        static_cast<std::size_t>(CanonicalFloatBits(desc.baseColor.z)),
+        static_cast<std::size_t>(CanonicalFloatBits(desc.baseColor.w)),
+        static_cast<std::size_t>(CanonicalFloatBits(desc.emissive.x)),
+        static_cast<std::size_t>(CanonicalFloatBits(desc.emissive.y)),
+        static_cast<std::size_t>(CanonicalFloatBits(desc.emissive.z)),
+        static_cast<std::size_t>(CanonicalFloatBits(desc.emissive.w)),
+        static_cast<std::size_t>(CanonicalFloatBits(desc.transmissionFactor)),
+        static_cast<std::size_t>(desc.transmissionMap),
+        static_cast<std::size_t>(CanonicalFloatBits(desc.iridescenceFactor)),
+        static_cast<std::size_t>(CanonicalFloatBits(desc.filmThicknessNm)),
+        static_cast<std::size_t>(CanonicalFloatBits(desc.filmThicknessMinNm)),
+        static_cast<std::size_t>(CanonicalFloatBits(desc.volumeThicknessM)),
+        static_cast<std::size_t>(CanonicalFloatBits(desc.ior)),
+        static_cast<std::size_t>(CanonicalFloatBits(desc.normalScale)),
+        static_cast<std::size_t>(desc.albedoMap),
+        static_cast<std::size_t>(desc.normalMap),
+        static_cast<std::size_t>(desc.pbrMap),
+        static_cast<std::size_t>(desc.emissiveMap),
+        static_cast<std::size_t>(desc.bakedIrradianceMap),
+        static_cast<std::size_t>(CanonicalFloatBits(desc.bakedIrradianceScale)),
+        static_cast<std::size_t>(desc.filmThicknessMap),
+        static_cast<std::size_t>(desc.iridescenceMap),
+        static_cast<std::size_t>(desc.volumeThicknessMap),
+        static_cast<std::size_t>(CanonicalFloatBits(desc.clearcoatFactor)),
+        static_cast<std::size_t>(CanonicalFloatBits(desc.clearcoatRoughnessFactor)),
+        static_cast<std::size_t>(CanonicalFloatBits(desc.clearcoatNormalScale)),
+        static_cast<std::size_t>(desc.clearcoatMap),
+        static_cast<std::size_t>(desc.clearcoatRoughnessMap),
+        static_cast<std::size_t>(desc.clearcoatNormalMap),
+        static_cast<std::size_t>(CanonicalFloatBits(desc.anisotropyStrength)),
+        static_cast<std::size_t>(CanonicalFloatBits(desc.anisotropyRotation)),
+        static_cast<std::size_t>(desc.anisotropyMap),
+        static_cast<std::size_t>(CanonicalFloatBits(desc.sheenColorFactor.x)),
+        static_cast<std::size_t>(CanonicalFloatBits(desc.sheenColorFactor.y)),
+        static_cast<std::size_t>(CanonicalFloatBits(desc.sheenColorFactor.z)),
+        static_cast<std::size_t>(CanonicalFloatBits(desc.sheenRoughnessFactor)),
+        static_cast<std::size_t>(desc.sheenColorMap),
+        static_cast<std::size_t>(desc.sheenRoughnessMap),
+        static_cast<std::size_t>(desc.occlusionMap),
+        static_cast<std::size_t>(CanonicalFloatBits(desc.occlusionStrength)),
+        static_cast<std::size_t>(desc.specularEnabled ? 1u : 0u),
+        static_cast<std::size_t>(desc.environmentReflectionEnabled ? 1u : 0u),
+        static_cast<std::size_t>(desc.environmentReflectionAlphaMask ? 1u : 0u),
+        static_cast<std::size_t>(CanonicalFloatBits(desc.environmentReflectionFactor)),
+        static_cast<std::size_t>(CanonicalFloatBits(desc.specularFactor)),
+        static_cast<std::size_t>(CanonicalFloatBits(desc.specularColorFactor.x)),
+        static_cast<std::size_t>(CanonicalFloatBits(desc.specularColorFactor.y)),
+        static_cast<std::size_t>(CanonicalFloatBits(desc.specularColorFactor.z)),
+        static_cast<std::size_t>(desc.specularMap),
+        static_cast<std::size_t>(desc.specularTexMode)
+    );
+    for (const auto& sampler: desc.textureSamplers) {
+        HashCombine(h, static_cast<std::size_t>(sampler.s), static_cast<std::size_t>(sampler.t));
+    }
+    for (const auto& xform: desc.textureTransforms) {
+        HashCombine(
+            h,
+            static_cast<std::size_t>(CanonicalFloatBits(xform.offset.x)),
+            static_cast<std::size_t>(CanonicalFloatBits(xform.offset.y)),
+            static_cast<std::size_t>(CanonicalFloatBits(xform.scale.x)),
+            static_cast<std::size_t>(CanonicalFloatBits(xform.scale.y)),
+            static_cast<std::size_t>(CanonicalFloatBits(xform.rotation)),
+            static_cast<std::size_t>(xform.texCoord)
+        );
+    }
+    const auto id = static_cast<MaterialID>(h);
+    return id == InvalidMaterialID ? MaterialID {1} : id;
+}
+
 AssetManager::~AssetManager() {
     ClearCache();
 }

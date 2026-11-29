@@ -279,14 +279,14 @@ remaining "handle" spellings in the tree are OS/API words (`CloseHandle`,
 | Type | Home | Who names it |
 | :--- | :--- | :--- |
 | `EnumFlag`, `EnableEnumFlags<Enum>` | `Zahlen/Core/EnumFlags.hpp` | any header with a flags enum |
-| `AssetID`, `MaterialID`, `HashAssetID`, `InvalidAssetID`, `InvalidMaterialID` | `Zahlen/Core/AssetID.hpp` | asset-facing headers and the components that hold a reference |
+| `AssetID`, `MaterialID`, `HashAssetID`, `HashMaterialID`, `InvalidAssetID`, `InvalidMaterialID` | `Zahlen/Core/AssetID.hpp` | asset-facing headers and the components that hold a reference |
 | `ScissorRect`, `ViewportRect` (with `Extent2D`, `Offset2D`) | `Zahlen/Math/Geometry2D.hpp` | GUI, windowing and renderer alike |
 | `VertexPosition`, `VertexTangentFrame`, `VertexSurface`, `VertexSkin`, `PackedRGBA8`, `Packed1010102`, `PackedHalf2` | `Zahlen/Render/Vertex.hpp` | the cooker and both consumers of a vertex |
 | `VoiceID`, `AudioBus`, `AudioBusID`, `AudioAttenuationModel`, `AudioPlaybackMode`, `AudioReverbPreset`, `AudioAttenuationDesc`, `AudioOcclusionDesc`, `AudioReverbConfig`, `AudioFilterType`, `AudioWaveformType`, `AudioNoiseType` | `Zahlen/Audio/AudioTypes.hpp` | audio and its callers; no renderer is involved |
 | `UIBatch`, `UIDrawData` | `Zahlen/GUI/UIData.hpp` | GUI produces it, the renderer's `RenderUI` consumes it |
 | `GlyphMetric`, `FontAtlas` | `Zahlen/GUI/Font.hpp` | text layout and the atlas bake |
 | `TextureID`, `RenderTextureID`, `BufferID`, `PipelineID`, `ResourceGroupID`, `SystemTextures`, `FrameTarget` | `Zahlen/Render/RenderIDs.hpp` | the renderer and the components that hold a GPU resource — deliberately free of Jolt |
-| `Mesh`, `MeshletStreams`, `Material`, `DrawFlags`, `CSGOperation`, `CSGModifier` | `Zahlen/Render/Types.hpp` | the renderer |
+| `Mesh`, `MeshletStreams`, `DrawFlags`, `CSGOperation`, `CSGModifier` | `Zahlen/Render/Types.hpp` | the renderer (`Material` and `MaterialBuildDesc` stay private in `src/render/Material.hpp`) |
 | `MeshletDesc`, `MeshletBuildResult`, the `kMeshlet*` limits | `Zahlen/Render/Meshlet.hpp` | the meshlet cooker and the renderer |
 
 Two consequences are the point of the split. Editing a renderer struct
@@ -779,13 +779,13 @@ it. `Core/COM/` is the mechanism; this is the surface built on it.
 
 | header | contents |
 | :--- | :--- |
-| `Types.hpp` | GPU resource and procedural mesh chain nodes (`BufferCreateInfo`, `TextureCreateInfo`, `PbrMaterialConfig`, `MeshBuildOptions`, `MeshStreamsDesc`, `BoxMeshDesc`, ...) and static asserts keeping reused value types fixed-layout |
+| `Types.hpp` | GPU resource, orthogonal material (`MaterialConfig`, `MaterialClearcoatDesc`, `MaterialTransmissionDesc`, `MaterialIridescenceDesc`, `MaterialSheenDesc`, `MaterialAnisotropyDesc`, `MaterialSpecularDesc`, `MaterialBakedLightingDesc`, `MaterialEnvironmentReflectionDesc`, `MaterialSamplerOverrides`, `MaterialTransformOverrides`) and procedural mesh chain nodes (`BufferCreateInfo`, `TextureCreateInfo`, `MeshBuildOptions`, `MeshStreamsDesc`, `BoxMeshDesc`, ...) and static asserts keeping reused value types fixed-layout |
 | `IEngine.hpp` | lifecycle (`IsRunning`, `ProcessEvents`, `RequestClose`, `Tick`, `ClearScene`) and borrowed accessors for the seven capability interfaces |
-| `IGraphicsDevice.hpp` | resolution, viewport, chained `ApplySettings` / `GetSettings` (full `GraphicsSettings` or sub-slices), buffers, textures, PBR materials, procedural & stream meshes, mesh registries and BLAS builds |
+| `IGraphicsDevice.hpp` | resolution, viewport, chained `ApplySettings` / `GetSettings` (full `GraphicsSettings` or sub-slices), buffers, textures, `MaterialID`-keyed material lifecycle & inspection, procedural & stream meshes, mesh registries and BLAS builds |
 | `IEntities.hpp` | unified type-erased ECS operations (`IsEngineComponent`, `AttachRaw`, `GetRaw`, `DetachRaw`, `EntitiesWithRaw`), reflected fixed-layout `ZHLN::Components` with `SceneResources` retirement hooks, and consumer-side typed templates |
 | `ISimulation.hpp` | chained rigid-body (`Box`, `Sphere`, `Capsule`, `Cylinder`, `Plane`, `TriangleMesh`, `MeshAsset`, `HeightField`, `Compound` + pose/surface/filter/`Sensor`) and character creation, raycasts, shapecasts, overlaps, velocities, kinematic poses, collision filters, per-step contact/sensor/trigger event queries (`ContactEvents`, `SensorEvents`, `TriggerEvents`), `IsSensor`, `EntityForBody`, and debug geometry |
 | `IAudioDevice.hpp` | chained `PostEvent` (`AudioEvent`) and `CreateVoice` (`VoiceDesc` + encoded-bytes span) plus voice playback, volume, looping and spatial position controls |
-| `IAssetLibrary.hpp` | `AssetHash`, prefab cache interrogation, `IAssetImporter` registration (`RegisterImporter`, `UnregisterImporter`, `HasImporter`), on-demand prefab loading (`LoadPrefab`, `LoadPrefabFromBytes`, `ImporterFormatDesc`), chained `Instantiate` / `SpawnPrefab` and `SpawnPrimitive` (`SpawnBox`, `SpawnPlane`, `SpawnSphere`, `SpawnCylinder`, `SpawnCone`) over orthogonal `COM::InChain` slices (`SpawnPose`, `SpawnPhysicsDesc`, `SpawnVisualOverride`, `SpawnAnimationDesc`, `SpawnLightingDesc`, `Physics::Sensor`, `MeshBuildOptions`), and borrowed environment-image pixels |
+| `IAssetLibrary.hpp` | `AssetHash`, `MaterialHash`, prefab cache interrogation, `IAssetImporter` registration (`RegisterImporter`, `UnregisterImporter`, `HasImporter`), on-demand prefab loading (`LoadPrefab`, `LoadPrefabFromBytes`, `ImporterFormatDesc`), chained `Instantiate` / `SpawnPrefab` and `SpawnPrimitive` (`SpawnBox`, `SpawnPlane`, `SpawnSphere`, `SpawnCylinder`, `SpawnCone`) over orthogonal `COM::InChain` slices (`SpawnPose`, `SpawnPhysicsDesc`, `SpawnVisualOverride`, `SpawnAnimationDesc`, `SpawnLightingDesc`, `MaterialID`, `MaterialConfig`, `Physics::Sensor`, `Physics::CollisionFilter`, `MeshBuildOptions`), and borrowed environment-image pixels |
 | `IActionContext.hpp` | raw device injection, chained action-map / action / binding / rebind / multi-seat routing configuration, default-binding snapshots/resets, virtual actions and physical state |
 | `IState.hpp` | engine-level `CullingStats` readback, reset, and `SetCullingEnabled` / `SetFreezeFrustum` toggles |
 | `EngineFactory.hpp` | `CreateEngineRaw(const ChainInNode* configChain)` (`AppConfig`, `WindowConfig`, `RenderConfig`, `PhysicsConfig`), the single exported factory symbol, and inline `CreateEngineRaw()` / `CreateEngine()` wrappers |
@@ -918,9 +918,10 @@ subsystem behind it, the way `PhysicsValues.hpp` was split out of `Physics.hpp`:
 (`ActionID`, `ActionState`, `InputBinding`). Prefab and primitive spawning cross
 via frozen orthogonal COM slices in `COM/AssetTypes.hpp` (`SpawnPose`,
 `SpawnPhysicsDesc`, `SpawnVisualOverride`, `SpawnAnimationDesc`,
-`SpawnLightingDesc`) alongside `Physics::Sensor`, rather than a monolithic
-aggregate struct, so future spawn capabilities append new chain nodes without
-shifting existing slice layouts.
+`SpawnLightingDesc`) alongside `MaterialID`, `MaterialConfig`,
+`Physics::Sensor`, and `Physics::CollisionFilter`, rather than a monolithic
+aggregate struct, so future spawn capabilities and material evolution never
+shift existing slice layouts.
 
 ## 4. Deferred Render Graph Topology
 

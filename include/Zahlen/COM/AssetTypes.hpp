@@ -47,7 +47,7 @@ struct PrefabPartInfo {
     AssetID meshAsset = InvalidAssetID;
     MaterialID materialAsset = InvalidMaterialID;
     Mesh mesh {};
-    Material defaultMaterial {};
+    MaterialID defaultMaterial = InvalidMaterialID;
     Mat4x4 localTransform = Mat4x4::Identity();
     uint32_t jointOffset = 0;
     bool isSkinned = false;
@@ -125,7 +125,7 @@ struct PrefabPartGPUInfo {
     AssetID meshAsset = InvalidAssetID;
     MaterialID materialAsset = InvalidMaterialID;
     Mesh mesh {};
-    Material material {};
+    MaterialID material = InvalidMaterialID;
     uint32_t morphOffset = 0;
     uint32_t activeMorphCount = 0;
 };
@@ -166,9 +166,10 @@ struct PrefabRigData {
 
 // Orthogonal spawn configuration slices passed through COM::InChain to
 // IAssetLibrary::Instantiate and IAssetLibrary::SpawnPrimitive (alongside
-// ZHLN::Physics::Sensor when spawning a non-solid trigger volume). Each slice
-// is an independent fixed-layout wire struct so future capabilities append new
-// chain nodes without shifting existing slice sizes or LayoutHashes.
+// ZHLN::MaterialID, ZHLN::COM::MaterialConfig, ZHLN::Physics::Sensor, and
+// ZHLN::Physics::CollisionFilter).
+// Each slice is an independent fixed-layout wire struct so future capabilities
+// append new chain nodes without shifting existing slice sizes or LayoutHashes.
 struct SpawnPose {
     DVec3 position {};
     Quat  rotation = Quat::Identity();
@@ -190,7 +191,6 @@ struct SpawnVisualOverride {
     float     roughness = 0.5f;
     float     metallic  = 0.0f;
     DrawFlags drawFlags = DrawFlags::None;
-    Material  material  = {.pipeline = PipelineID::Invalid};
 };
 
 struct SpawnAnimationDesc {
@@ -211,4 +211,5 @@ static_assert(AssetWireValue<PrefabJointInfo> && AssetWireValue<PrefabSkeletonIn
 static_assert(AssetWireValue<PrefabAnimationInfo> && AssetWireValue<PrefabLightInfo> && AssetWireValue<PrefabRegistrationInfo>);
 static_assert(AssetWireValue<SpawnPose> && AssetWireValue<SpawnPhysicsDesc> && AssetWireValue<SpawnVisualOverride>);
 static_assert(AssetWireValue<SpawnAnimationDesc> && AssetWireValue<SpawnLightingDesc>);
+static_assert(sizeof(SpawnVisualOverride) == 28);
 }

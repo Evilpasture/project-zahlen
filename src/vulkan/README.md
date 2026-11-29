@@ -420,7 +420,7 @@ BufferID vbo = renderContext.CreateVertexBuffer(std::span {vertices});
 //    GraphicsPipeline<ShaderModules, PassContract, MaterialFlags> variants;
 //    five blend/depth variants are cached, while sidedness is dynamic cull
 //    state. Per-material factors and texture indices remain runtime data.
-MaterialDesc materialDesc = {
+MaterialBuildDesc materialDesc = {
     .doubleSided = false,
     .alphaBlend = false,
     .metallic = 1.0f,

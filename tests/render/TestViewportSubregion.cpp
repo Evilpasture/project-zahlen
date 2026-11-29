@@ -202,13 +202,13 @@ struct ViewportSubregionTestSuite {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }
 
-            auto matRes = rc.CreateMaterial(ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 0.5f, .baseColor = {1.0f, 0.0f, 0.0f, 1.0f}});
+            auto matRes = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {1.0f, 0.0f, 0.0f, 1.0f}, .metallic = 0.0f, .roughness = 0.5f});
             if (!matRes) {
                 return std::unexpected(ViewportSubregionError::EngineInitFailed);
             }
             const ZHLN::Entity box = engine->Assets()->SpawnBox(
                 ZHLN::FVec3::Splat(0.5f),
-                ZHLN::COM::SpawnVisualOverride {.material = *matRes}
+                *matRes
             );
             ZHLN::Test::ExpectTrue(reg.IsAlive(box));
 

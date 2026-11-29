@@ -362,9 +362,9 @@ auto RenderContext::UpdateBuffer(BufferID handle, std::span<const std::byte> /*b
     return {};
 }
 
-auto RenderContext::CreateMaterial(const MaterialDesc& desc) -> std::expected<Material, ErrorCode> {
+auto RenderContext::CreateMaterial(const MaterialBuildDesc& desc) -> std::expected<Material, ErrorCode> {
     const auto pipeline = static_cast<PipelineID>(_impl->nextPipelineId++);
-    const auto prePass  = (desc.alphaBlend || desc.transmissionFactor > 0.0f)
+    const auto prePass  = (desc.alphaBlend || desc.alphaMode == 2 || desc.transmissionFactor > 0.0f)
         ? static_cast<PipelineID>(_impl->nextPipelineId++)
         : PipelineID::Invalid;
 
@@ -385,6 +385,7 @@ auto RenderContext::CreateMaterial(const MaterialDesc& desc) -> std::expected<Ma
         .alphaMode                      = desc.alphaMode,
         .doubleSided                    = desc.doubleSided,
         .unlit                          = desc.unlit,
+        .additiveBlend                  = desc.additiveBlend,
         .transmissionFactor             = desc.transmissionFactor,
         .transmissionMap                = desc.transmissionMap,
         .iridescenceFactor              = desc.iridescenceFactor,

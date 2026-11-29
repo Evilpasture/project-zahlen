@@ -491,56 +491,60 @@ enum class DiagnosticCapture {
         if (!mesh) {
             return false;
         }
-        auto material = renderer.FindMaterial(mesh->materialAsset);
-        if (!material) {
+        ZHLN::COM::MaterialConfig                    config {};
+        ZHLN::COM::MaterialClearcoatDesc             clearcoat {};
+        ZHLN::COM::MaterialTransmissionDesc          transmission {};
+        ZHLN::COM::MaterialIridescenceDesc           iridescence {};
+        ZHLN::COM::MaterialSheenDesc                 sheen {};
+        ZHLN::COM::MaterialAnisotropyDesc            anisotropy {};
+        ZHLN::COM::MaterialSpecularDesc              specular {};
+        ZHLN::COM::MaterialBakedLightingDesc         baked {};
+        ZHLN::COM::MaterialEnvironmentReflectionDesc envRefl {};
+        if (!renderer
+                 .GetMaterial(
+                     mesh->materialAsset,
+                     ZHLN::COM::OutChain(config, clearcoat, transmission, iridescence, sheen, anisotropy, specular, baked, envRefl)
+                 )
+                 .HasValue()) {
             ZHLN::Log<ZHLN::LogSeverity::Warning>("Diagnostic cannot find a material for an imported mesh.");
             return false;
         }
+        const auto commitMaterial = [&]() {
+            (void)renderer.RegisterMaterial(
+                mesh->materialAsset, config, clearcoat, transmission, iridescence, sheen, anisotropy, specular, baked, envRefl
+            );
+        };
 
-        if (!material->unlit && material->transmissionFactor > 0.0f) {
+        if (!config.unlit && transmission.transmissionFactor > 0.0f) {
             ++transmitting;
             if (mode == DiagnosticCapture::OpaqueOnly || mode == DiagnosticCapture::DielectricSpecular) {
-                // Hiding the entire forward draw preserves the opaque scene and
-                // the actual occlusion of the olives; it does not pretend that
-                // zeroing transmission turns glass into a missing surface.
                 if (!entities.Patch<ZHLN::Components::MeshComponent>(e, [](auto& part) { part.flags |= ZHLN::DrawFlags::Hidden; })) {
                     return false;
                 }
             } else if (mode == DiagnosticCapture::TransmissionCoverage) {
-                // Reuse the transmitting part's forward pipeline and depth
-                // test, but output solid white instead of refracted/iridescent
-                // light. Unlit clears the instance's transmission routing bit;
-                // BLEND with alpha 1 keeps this otherwise OPAQUE mesh in the
-                // forward pass, at unchanged full coverage. Textured or
-                // alpha-covered glass needs a separate shader mask.
-                if (material->alphaMode != 0 || material->albedoMap != ZHLN::TextureID::Invalid) {
+                if (config.alphaMode != 0 || config.albedoMap != ZHLN::TextureID::Invalid) {
                     ZHLN::COM::Log(engine.Logger(), "Transmission coverage requires untextured OPAQUE glass; this material is unsupported.");
                     return false;
                 }
-                material->unlit           = true;
-                material->alphaMode       = 2;
-                material->baseColorFactor = {1.0f, 1.0f, 1.0f, 1.0f};
-                renderer.RegisterMaterial(mesh->materialAsset, *material);
+                config.unlit      = true;
+                config.alphaMode  = 2;
+                config.alphaBlend = true;
+                config.baseColor  = {1.0f, 1.0f, 1.0f, 1.0f};
+                commitMaterial();
             } else if (mode == DiagnosticCapture::TransmissionWithoutIridescence) {
-                if (material->iridescenceFactor > 0.0f) {
+                if (iridescence.iridescenceFactor > 0.0f) {
                     ++iridescent;
-                    material->iridescenceFactor = 0.0f;
-                    renderer.RegisterMaterial(mesh->materialAsset, *material);
+                    iridescence.iridescenceFactor = 0.0f;
+                    commitMaterial();
                 }
             }
-        } else if (mode == DiagnosticCapture::DielectricSpecular && !material->unlit) {
+        } else if (mode == DiagnosticCapture::DielectricSpecular && !config.unlit) {
             ++opaque;
-            // For a dielectric (the olives' ORM blue channel is identically
-            // zero), removing albedo removes diffuse SH but preserves F0=0.04,
-            // normals, roughness, AO, and specular IBL. Not a specular-only
-            // view of metallic materials: their F0 comes from base color.
-            material->baseColorFactor.x  = 0.0f;
-            material->baseColorFactor.y  = 0.0f;
-            material->baseColorFactor.z  = 0.0f;
-            material->emissiveFactor.x   = 0.0f;
-            material->emissiveFactor.y   = 0.0f;
-            material->emissiveFactor.z   = 0.0f;
-            renderer.RegisterMaterial(mesh->materialAsset, *material);
+            config.baseColor.x = 0.0f;
+            config.baseColor.y = 0.0f;
+            config.baseColor.z = 0.0f;
+            config.emissive    = {0.0f, 0.0f, 0.0f};
+            commitMaterial();
         }
     }
 

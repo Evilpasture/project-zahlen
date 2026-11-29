@@ -170,30 +170,17 @@ struct RayTracedReflectionNoiseTestSuite {
         auto& reg = *engine.Entities();
 
         auto floorMat =
-            engine.Graphics()->CreateMaterial(ZHLN::MaterialDesc {.metallic = 1.0f, .roughness = 0.8f, .baseColor = {0.05f, 0.05f, 0.06f, 1.0f}});
+            engine.Graphics()->CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.05f, 0.05f, 0.06f, 1.0f}, .metallic = 1.0f, .roughness = 0.8f});
         auto plateMat = engine.Graphics()->CreateMaterial(
-            ZHLN::MaterialDesc {.metallic = 1.0f, .roughness = kPlateRoughness, .baseColor = {0.5f, 0.5f, 0.5f, 1.0f}}
+            ZHLN::COM::MaterialConfig {.baseColor = {0.5f, 0.5f, 0.5f, 1.0f}, .metallic = 1.0f, .roughness = kPlateRoughness}
         );
         auto boxMat = engine.Graphics()->CreateMaterial(
-            ZHLN::MaterialDesc {
-                .metallic  = 0.0f,
-                .roughness = 0.5f,
+            ZHLN::COM::MaterialConfig {
                 .baseColor = {0.2f, 0.2f, 0.2f, 1.0f},
                 // Emission is radiance now, not a multiplier on incident light.
-                //
-                // This used to read 4.0. Back then basic.slang folded emission
-                // into the albedo target, so the lighting pass multiplied it by
-                // the sun: (0.2 + 4.0) / pi * 120 * NdotL, roughly 105 on the
-                // camera-facing face. With emission carried on its own GBuffer
-                // target and added after shading, the same material renders at
-                // about 9 -- the box is physically correct and twelve times
-                // dimmer, and the reflection of it stopped clearing the
-                // per-pixel change threshold, which is what collapsed the
-                // measured band to a 10x9 speck.
-                //
-                // 100 restores the radiance the scene was calibrated against,
-                // expressed the honest way: a very bright emitter.
-                .emissive = {100.0f, 100.0f, 100.0f, 1.0f}
+                .emissive = {100.0f, 100.0f, 100.0f},
+                .metallic  = 0.0f,
+                .roughness = 0.5f
             }
         );
         if (!floorMat || !plateMat || !boxMat) {
@@ -202,7 +189,7 @@ struct RayTracedReflectionNoiseTestSuite {
 
         engine.Assets()->SpawnPlane(
             120.0f, {0.05f, 0.05f, 0.06f, 1.0f},
-            ZHLN::COM::SpawnVisualOverride {.material = *floorMat}
+            *floorMat
         );
         // Just above the floor so it wins the depth test everywhere it covers.
         //
@@ -216,12 +203,12 @@ struct RayTracedReflectionNoiseTestSuite {
         engine.Assets()->SpawnPlane(
             60.0f, {0.5f, 0.5f, 0.5f, 1.0f},
             ZHLN::COM::SpawnPose {.position = {0.0, 0.02, 8.0}},
-            ZHLN::COM::SpawnVisualOverride {.material = *plateMat}
+            *plateMat
         );
         engine.Assets()->SpawnBox(
             {2.0f, 2.0f, 2.0f},
             ZHLN::COM::SpawnPose {.position = {0.0, 6.0, 6.0}},
-            ZHLN::COM::SpawnVisualOverride {.material = *boxMat}
+            *boxMat
         );
 
         const ZHLN::Entity sunEnt = reg.Spawn();

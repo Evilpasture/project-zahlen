@@ -239,7 +239,7 @@ struct SceneAssetsSuite {
             const Mesh mesh = gfx.CreateBoxMesh({1, 2, 3});
             if (!ExpectTrue(mesh.posBuffer != BufferID::Invalid && mesh.vertexCount > 0))
                 return {};
-            auto material = gfx.CreateMaterial(COM::PbrMaterialConfig {});
+            auto material = gfx.CreateMaterial(COM::MaterialConfig {});
             if (!ExpectTrue(material.HasValue())) {
                 gfx.DestroyMesh(mesh);
                 return {};
@@ -248,7 +248,7 @@ struct SceneAssetsSuite {
             for (size_t i = 0; i < parts.size(); ++i) {
                 parts[i].name            = String64(i ? "leaf2" : "leaf1");
                 parts[i].meshAsset       = assets.AssetHash(i ? "scene/mesh2" : "scene/mesh1");
-                parts[i].materialAsset   = assets.AssetHash(i ? "scene/mat2" : "scene/mat1");
+                parts[i].materialAsset   = assets.MaterialHash(i ? "scene/mat2" : "scene/mat1");
                 parts[i].mesh            = mesh;
                 parts[i].defaultMaterial = material.value;
                 parts[i].localMin        = {-1, -2, -3};
@@ -397,10 +397,9 @@ struct SceneAssetsSuite {
                     const AssetID meshID = assets->AssetHash(virtualPath);
                     graphics->RegisterMesh(meshID, mesh);
 
-                    const auto mat = graphics->CreateMaterial(COM::PbrMaterialConfig {});
+                    const auto mat = graphics->CreateMaterial(COM::MaterialConfig {});
                     if (!mat.HasValue()) return mat.error;
-                    const MaterialID matID = assets->AssetHash("scenemock://mat");
-                    graphics->RegisterMaterial(matID, mat.value);
+                    const MaterialID matID = assets->MaterialHash("scenemock://mat");
 
                     const std::array<COM::PrefabNodeInfo, 1> nodes {{
                         {.name = String64("root"), .parentIndex = -1, .localTransform = Mat4x4::Identity(), .hasMesh = false}

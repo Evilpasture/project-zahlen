@@ -95,28 +95,28 @@ struct RenderPipelinesTestSuite {
                 }
             }
             const auto cstats = engine->State()->CullingStats();
-            if (!ZHLN::Test::ExpectTrue(cstats.TotalObjects > cstats.CulledObjects && rc.GetMaterial(boxMesh->materialAsset).HasValue())) {
+            if (!ZHLN::Test::ExpectTrue(cstats.TotalObjects > cstats.CulledObjects && rc.HasMaterial(boxMesh->materialAsset))) {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }
 
             const auto validationErrors = ZHLN::Test::ValidationErrorCount();
             rc.UnregisterMaterial(boxMesh->materialAsset);
-            ZHLN::Test::ExpectFalse(rc.GetMaterial(boxMesh->materialAsset).HasValue());
+            ZHLN::Test::ExpectFalse(rc.HasMaterial(boxMesh->materialAsset));
 
-            auto transient = rc.CreateMaterial(ZHLN::MaterialDesc::Basic());
-            if (!transient) {
-                return std::unexpected(transient.error);
+            const ZHLN::MaterialID transientId = ZHLN::HashMaterialID("test_pipeline_cache_transient_material");
+            if (const auto regRes = rc.RegisterMaterial(transientId, ZHLN::COM::MaterialConfig::Basic()); !regRes) {
+                return std::unexpected(regRes.error);
             }
-            const ZHLN::MaterialID transientId = ZHLN::HashAssetID("test_pipeline_cache_transient_material");
-            rc.RegisterMaterial(transientId, *transient);
-            ZHLN::Test::ExpectTrue(rc.GetMaterial(transientId).HasValue());
+            ZHLN::Test::ExpectTrue(rc.HasMaterial(transientId));
             rc.UnregisterMaterial(transientId);
-            ZHLN::Test::ExpectFalse(rc.GetMaterial(transientId).HasValue());
-            auto recreated = rc.CreateMaterial(ZHLN::MaterialDesc::Basic());
+            ZHLN::Test::ExpectFalse(rc.HasMaterial(transientId));
+            auto recreated = rc.CreateMaterial(ZHLN::COM::MaterialConfig::Basic());
             if (!recreated) {
                 return std::unexpected(recreated.error);
             }
-            ZHLN::Test::ExpectNe(recreated->pipeline, ZHLN::PipelineID::Invalid);
+            ZHLN::Test::ExpectNe(*recreated, ZHLN::InvalidMaterialID);
+            ZHLN::Test::ExpectTrue(rc.HasMaterial(*recreated));
+            rc.UnregisterMaterial(*recreated);
             ZHLN::Test::ExpectEq(ZHLN::Test::ValidationErrorCount(), validationErrors);
             return {};
         }

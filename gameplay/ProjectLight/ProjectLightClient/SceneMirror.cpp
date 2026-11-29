@@ -239,20 +239,21 @@ void SpawnOrUpdatePartEntity(COM::IEngine& engine, SceneMirrorState& state, Repl
             .isStatic      = object.anchored,
             .mask          = object.canCollide ? 0xFFFFFFFFu : 0u,
         };
-        COM::SpawnVisualOverride visuals {
+        const COM::SpawnVisualOverride visuals {
             .color     = {1.0f, 1.0f, 1.0f, 1.0f},
             .roughness = object.roughness,
             .metallic  = object.metallic,
         };
-
-        auto material = engine.Graphics()->CreateMaterial(blendMaterial ? ZHLN::MaterialDesc::Transparent() : ZHLN::MaterialDesc::Basic());
-        if (material.HasValue()) {
-            material.value.baseColorFactor = {1.0f, 1.0f, 1.0f, 1.0f};
-            material.value.roughnessFactor = object.roughness;
-            material.value.metallicFactor  = object.metallic;
-            visuals.material               = material.value;
-        } else {
-            ZHLN::Log<ZHLN::LogSeverity::Warning>("Could not create material for '{}': {}", object.name, material.error);
+        MaterialID matOverride = object.materialId != InvalidMaterialID
+                                     ? object.materialId
+                                     : HashMaterialID("project_light_replica_mat_" + std::to_string(object.uid));
+        COM::MaterialConfig matCfg = blendMaterial ? COM::MaterialConfig::Transparent() : COM::MaterialConfig::Basic();
+        matCfg.baseColor              = {1.0f, 1.0f, 1.0f, 1.0f};
+        matCfg.roughness              = object.roughness;
+        matCfg.metallic               = object.metallic;
+        if (const auto reg = engine.Graphics()->RegisterMaterial(matOverride, matCfg); !reg.HasValue()) {
+            ZHLN::Log<ZHLN::LogSeverity::Warning>("Could not create material for '{}': {}", object.name, reg.error);
+            matOverride = InvalidMaterialID;
         }
 
         const FVec3 halfExtents = FVec3::Splat(0.5f);
@@ -260,20 +261,20 @@ void SpawnOrUpdatePartEntity(COM::IEngine& engine, SceneMirrorState& state, Repl
         switch (object.shape) {
             case PartShape::Sphere:
             case PartShape::Head:
-                entity = assets->SpawnSphere(0.5f, pose, physics, visuals);
+                entity = assets->SpawnSphere(0.5f, pose, physics, visuals, matOverride);
                 break;
             case PartShape::Cylinder:
-                entity = assets->SpawnCylinder(0.5f, 1.0f, pose, physics, visuals);
+                entity = assets->SpawnCylinder(0.5f, 1.0f, pose, physics, visuals, matOverride);
                 break;
             case PartShape::Cone:
-                entity = assets->SpawnCone(0.5f, 1.0f, pose, physics, visuals);
+                entity = assets->SpawnCone(0.5f, 1.0f, pose, physics, visuals, matOverride);
                 break;
             case PartShape::Cube:
             case PartShape::Wedge:
             case PartShape::CornerWedge:
             case PartShape::Capsule:
             default:
-                entity = assets->SpawnBox(halfExtents, pose, physics, visuals);
+                entity = assets->SpawnBox(halfExtents, pose, physics, visuals, matOverride);
                 break;
         }
 
@@ -333,12 +334,11 @@ void SpawnOrUpdatePartEntity(COM::IEngine& engine, SceneMirrorState& state, Repl
 
     if (object.visualDirty && object.materialId != InvalidMaterialID) {
         if (auto material = engine.Graphics()->FindMaterial(object.materialId); material.HasValue()) {
-            material.value.baseColorFactor = {object.color.x, object.color.y, object.color.z, 1.0f - object.transparency};
-            material.value.emissiveFactor  = {object.color.x * object.emission, object.color.y * object.emission,
-                                              object.color.z * object.emission, 1.0f};
-            material.value.roughnessFactor = object.roughness;
-            material.value.metallicFactor  = object.metallic;
-            engine.Graphics()->RegisterMaterial(object.materialId, material.value);
+            material.value.baseColor = {object.color.x, object.color.y, object.color.z, 1.0f - object.transparency};
+            material.value.emissive  = {object.color.x * object.emission, object.color.y * object.emission, object.color.z * object.emission};
+            material.value.roughness = object.roughness;
+            material.value.metallic  = object.metallic;
+            (void)engine.Graphics()->RegisterMaterial(object.materialId, material.value);
         }
         if (auto* pbr = entities.Get<Components::PBRComponent>(entity)) {
             pbr->roughness = object.roughness;

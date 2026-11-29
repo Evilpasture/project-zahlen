@@ -85,18 +85,36 @@ void RenderContext::DestroyMesh(const Mesh& mesh) noexcept {
 }
 
 void RenderContext::RegisterGPUMaterial(MaterialID id, Material mat) noexcept {
+    if (id == InvalidMaterialID) {
+        return;
+    }
+    PipelineID oldPipeline        = PipelineID::Invalid;
+    PipelineID oldPrePassPipeline = PipelineID::Invalid;
+    if (const auto existing = _impl->geometry.FindMaterial(id)) {
+        oldPipeline        = existing->pipeline;
+        oldPrePassPipeline = existing->prePassPipeline;
+    }
     _impl->geometry.RegisterMaterial(id, mat);
+    if (oldPipeline != PipelineID::Invalid && oldPipeline != mat.pipeline && !_impl->geometry.ReferencesPipeline(oldPipeline)) {
+        _impl->pipelines.Destroy(oldPipeline);
+    }
+    if (oldPrePassPipeline != PipelineID::Invalid && oldPrePassPipeline != mat.prePassPipeline &&
+        !_impl->geometry.ReferencesPipeline(oldPrePassPipeline)) {
+        _impl->pipelines.Destroy(oldPrePassPipeline);
+    }
 }
 
 void RenderContext::UnregisterGPUMaterial(MaterialID id) noexcept {
     if (const auto mat = _impl->geometry.FindMaterial(id)) {
-        if (mat->pipeline != PipelineID::Invalid) {
-            _impl->pipelines.Destroy(mat->pipeline);
-        }
-        if (mat->prePassPipeline != PipelineID::Invalid) {
-            _impl->pipelines.Destroy(mat->prePassPipeline);
-        }
+        const PipelineID oldPipeline        = mat->pipeline;
+        const PipelineID oldPrePassPipeline = mat->prePassPipeline;
         _impl->geometry.UnregisterMaterial(id);
+        if (oldPipeline != PipelineID::Invalid && !_impl->geometry.ReferencesPipeline(oldPipeline)) {
+            _impl->pipelines.Destroy(oldPipeline);
+        }
+        if (oldPrePassPipeline != PipelineID::Invalid && !_impl->geometry.ReferencesPipeline(oldPrePassPipeline)) {
+            _impl->pipelines.Destroy(oldPrePassPipeline);
+        }
     }
 }
 
@@ -538,7 +556,7 @@ static_assert(Vk::PassAttachmentFormats<Passes::ForwardPass>::color_count == 1);
 static_assert(Vk::PassAttachmentFormats<Passes::ForwardPass>::color_formats[0] == VK_FORMAT_R16G16B16A16_SFLOAT);
 static_assert(Vk::PassAttachmentFormats<Passes::ForwardPass>::depth_format == VK_FORMAT_D32_SFLOAT_S8_UINT);
 
-auto RenderContext::CreateMaterial(const MaterialDesc& desc) -> std::expected<Material, ErrorCode> {
+auto RenderContext::CreateMaterial(const MaterialBuildDesc& desc) -> std::expected<Material, ErrorCode> {
     const bool transmission  = !desc.unlit && desc.transmissionFactor > 0.0f;
     const bool hasClearcoat  = !desc.unlit && (desc.clearcoatFactor > 1.0f / 255.0f || desc.clearcoatMap != TextureID::Invalid ||
                                                desc.clearcoatRoughnessMap != TextureID::Invalid || desc.clearcoatNormalMap != TextureID::Invalid);
@@ -601,6 +619,7 @@ auto RenderContext::CreateMaterial(const MaterialDesc& desc) -> std::expected<Ma
         .alphaMode                      = transmission ? desc.alphaMode : ((desc.alphaMode != 0) ? desc.alphaMode : basicMat.alphaMode),
         .doubleSided                    = desc.doubleSided,
         .unlit                          = desc.unlit,
+        .additiveBlend                  = desc.additiveBlend,
         .transmissionFactor             = desc.transmissionFactor,
         .transmissionMap                = desc.transmissionMap,
         .iridescenceFactor              = desc.iridescenceFactor,

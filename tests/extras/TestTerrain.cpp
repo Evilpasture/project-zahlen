@@ -120,7 +120,7 @@ struct TerrainHostSuite {
             auto material = gfx.FindMaterial(binding.materialAsset);
             ExpectTrue(material.HasValue());
             if (material.HasValue())
-                ExpectTrue(std::abs(material.value.roughnessFactor - .42f) < 1e-5f);
+                ExpectTrue(std::abs(material.value.roughness - .42f) < 1e-5f);
             const auto height     = host.SampleHeightAt(0, 0);
             const auto generation = engine->DeviceGeneration();
             ExpectTrue(engine->RecreateGraphicsDevice().HasValue());
@@ -132,7 +132,7 @@ struct TerrainHostSuite {
             material = gfx.FindMaterial(binding.materialAsset);
             ExpectTrue(material.HasValue());
             if (material.HasValue())
-                ExpectTrue(std::abs(material.value.roughnessFactor - .42f) < 1e-5f);
+                ExpectTrue(std::abs(material.value.roughness - .42f) < 1e-5f);
             return {};
         }
         std::expected<void, ErrorCode> real_heightfield_body_matches_sampling_and_is_scene_owned() {

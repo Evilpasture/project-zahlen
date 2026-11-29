@@ -115,12 +115,10 @@ auto main(int argc, char* argv[]) -> int {
         return EXIT_FAILURE;
     }
 
-    const uint32_t            capacity  = 1U + (static_cast<uint32_t>(doc->parts.size()) * 2U) + static_cast<uint32_t>(doc->lights.size());
-    std::vector<ZHLN::Entity> instances = engine->Assets()->Instantiate(
+    const std::vector<ZHLN::Entity> instances = engine->Assets()->Instantiate(
         asset->hash, ZHLN::COM::SpawnAnimationDesc {.isAnimated = !doc->animations.empty()}
     );
     const auto written = static_cast<uint32_t>(instances.size());
-    instances.resize(std::min<size_t>(written, capacity));
     if (!doc->animations.empty() && !instances.empty()) {
         engine->Entities()->Attach(instances.front(), ZHLN::Animation::AnimatorComponent {.prefabAsset = asset->hash, .currentTrackIdx = 0, .currentLoop = true});
     }

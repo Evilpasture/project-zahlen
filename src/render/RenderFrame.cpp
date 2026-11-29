@@ -717,11 +717,11 @@ void RenderContext::ApplyDrawData(const SceneData& scene) noexcept {
         DrawBillboards(batch.texture, std::span<const BillboardQuad> {batch.quads.data(), batch.quads.size()}, batch.additive);
     }
     if (!scene.debugTriPositions.empty()) {
-        constexpr MaterialID kPhysicsDebugMaterialID = HashAssetID("builtin_physics_debug_solid_material");
+        constexpr MaterialID kPhysicsDebugMaterialID = HashMaterialID("builtin_physics_debug_solid_material");
         Material             mat {};
         if (auto existing = GetGPUMaterial(kPhysicsDebugMaterialID)) {
             mat = *existing;
-        } else if (auto created = CreateMaterial(MaterialDesc::Transparent({1.0f, 1.0f, 1.0f, 1.0f}, 0.1f, true))) {
+        } else if (auto created = CreateMaterial(MaterialBuildDesc::Transparent({1.0f, 1.0f, 1.0f, 1.0f}, 0.1f, true))) {
             mat = *created;
             RegisterGPUMaterial(kPhysicsDebugMaterialID, mat);
         } else {

@@ -121,15 +121,23 @@ auto InstantiateMeshPart(
     const auto baseTransform = SpawnMatrix(params);
 
     AssetID    meshAsset = part.meshAsset;
-    MaterialID matAsset  = params.materialOverride.pipeline != PipelineID::Invalid ? static_cast<uint64_t>(params.materialOverride.pipeline) :
-                                                                                     part.materialAsset;
+    const bool hasOverride = params.materialOverrideAsset != InvalidMaterialID || params.materialOverride.pipeline != PipelineID::Invalid;
+    MaterialID matAsset = params.materialOverrideAsset != InvalidMaterialID
+                              ? params.materialOverrideAsset
+                              : (params.materialOverride.pipeline != PipelineID::Invalid
+                                     ? static_cast<MaterialID>(static_cast<uint64_t>(params.materialOverride.pipeline))
+                                     : part.materialAsset);
 
-    Material activeMat = params.materialOverride.pipeline != PipelineID::Invalid ? params.materialOverride : part.defaultMaterial;
+    Material activeMat = hasOverride
+                             ? (params.materialOverride.pipeline != PipelineID::Invalid
+                                    ? params.materialOverride
+                                    : gfx.GetGPUMaterial(matAsset).value_or(part.defaultMaterial))
+                             : part.defaultMaterial;
 
     if (part.mesh.posBuffer != BufferID::Invalid) {
         gfx.RegisterGPUMesh(meshAsset, part.mesh);
     }
-    if (activeMat.pipeline != PipelineID::Invalid) {
+    if (activeMat.pipeline != PipelineID::Invalid && !gfx.GetGPUMaterial(matAsset).has_value()) {
         gfx.RegisterGPUMaterial(matAsset, activeMat);
     }
 
@@ -395,12 +403,17 @@ namespace {
     float              defaultRoughness,
     float              defaultMetallic
 ) -> std::pair<MaterialID, Material> {
+    if (params.materialOverrideAsset != InvalidMaterialID) {
+        if (const auto existing = gfx.GetGPUMaterial(params.materialOverrideAsset)) {
+            return {params.materialOverrideAsset, *existing};
+        }
+        if (params.materialOverride.pipeline != PipelineID::Invalid) {
+            gfx.RegisterGPUMaterial(params.materialOverrideAsset, params.materialOverride);
+        }
+        return {params.materialOverrideAsset, params.materialOverride};
+    }
+
     if (params.materialOverride.pipeline != PipelineID::Invalid) {
-        // Deduplicate caller-supplied overrides by full material content hash
-        // instead of allocating one ID per entity, and keep caller-owned
-        // overrides out of AssetManager's default PBR rebuild map so device-lost
-        // rebuilds cannot strip override flags (unlit, doubleSided, alphaMode,
-        // textures) into a plain opaque PBR material.
         const Material   mat      = params.materialOverride;
         const MaterialID matAsset = HashMaterialOverrideID(mat);
         if (!gfx.GetGPUMaterial(matAsset).has_value()) {
@@ -411,16 +424,15 @@ namespace {
 
     const ProceduralMaterialRecipe recipe {.color = defaultColor, .roughness = defaultRoughness, .metallic = defaultMetallic};
     const MaterialID               matAsset = HashProceduralMaterialID(recipe);
-    if (const auto cached = assets.FindProceduralMaterial(matAsset)) {
-        if (!gfx.GetGPUMaterial(matAsset).has_value()) {
-            gfx.RegisterGPUMaterial(matAsset, *cached);
+    if (assets.FindProceduralMaterial(matAsset).has_value()) {
+        if (const auto gpu = gfx.GetGPUMaterial(matAsset)) {
+            return {matAsset, *gpu};
         }
-        return {matAsset, *cached};
     }
 
     auto matRes = gfx.CreateMaterial(
-        defaultColor.w < 1.0f ? MaterialDesc::Transparent({defaultColor.x, defaultColor.y, defaultColor.z, defaultColor.w}) :
-                                MaterialDesc::Basic({defaultColor.x, defaultColor.y, defaultColor.z, defaultColor.w})
+        defaultColor.w < 1.0f ? MaterialBuildDesc::Transparent({defaultColor.x, defaultColor.y, defaultColor.z, defaultColor.w}) :
+                                MaterialBuildDesc::Basic({defaultColor.x, defaultColor.y, defaultColor.z, defaultColor.w})
     );
     Material mat        = matRes.value_or(Material {});
     mat.baseColorFactor = defaultColor;
@@ -442,7 +454,7 @@ auto CreateBoxInternal(
     const SpawnParams&              params,
     bool                            buildBLAS
 ) -> std::expected<Entity, ErrorCode> {
-    auto boxColor = params.materialOverride.baseColorFactor;
+    auto boxColor = params.color.w >= 0.0f ? params.color : params.materialOverride.baseColorFactor;
     if (!(boxColor.w >= 0.0f)) {
         boxColor = {0.8f, 0.4f, 0.2f, 1.0f};
     }
@@ -459,8 +471,10 @@ auto CreateBoxInternal(
     }
     const AssetID meshAsset = *meshAssetRes;
 
-    Entity e             = reg.Create();
-    auto [matAsset, mat] = AcquireProceduralMaterial(gfx, assets, params, boxColor, 0.3f, 0.1f);
+    Entity      e            = reg.Create();
+    const float boxRoughness = params.hasVisualOverride ? params.roughness : 0.3f;
+    const float boxMetallic  = params.hasVisualOverride ? params.metallic : 0.1f;
+    auto [matAsset, mat]     = AcquireProceduralMaterial(gfx, assets, params, boxColor, boxRoughness, boxMetallic);
     const auto worldMat  = SpawnMatrix(params);
 
     reg.Add(e, Components::NameComponent {.name = String64("Box_" + std::to_string(e.index))});
@@ -865,8 +879,8 @@ void RebuildVulkanResources(RenderContext& gfx, AssetManager& assets) {
 
     for (const auto& [matID, recipe]: assets.CopyProceduralMaterialRecipes()) {
         auto created = gfx.CreateMaterial(
-            recipe.color.w < 1.0f ? MaterialDesc::Transparent({recipe.color.x, recipe.color.y, recipe.color.z, recipe.color.w}) :
-                                    MaterialDesc::Basic({recipe.color.x, recipe.color.y, recipe.color.z, recipe.color.w})
+            recipe.color.w < 1.0f ? MaterialBuildDesc::Transparent({recipe.color.x, recipe.color.y, recipe.color.z, recipe.color.w}) :
+                                    MaterialBuildDesc::Basic({recipe.color.x, recipe.color.y, recipe.color.z, recipe.color.w})
         );
         if (!created) [[unlikely]] {
             kLog.Error("Procedural material rebuild failed (error={})", created.error());

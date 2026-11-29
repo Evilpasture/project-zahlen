@@ -122,12 +122,12 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Err
     for (size_t i = 0; i < stale.size(); ++i) {
         const auto key    = std::string("recover.gltf#part") + std::to_string(i);
         const auto meshID = assets.AssetHash(std::string_view(key));
-        const auto matID  = assets.AssetHash(std::string_view(key + "_mat"));
+        const auto matID  = assets.MaterialHash(std::string_view(key + "_mat"));
         stale[i]          = {
             .meshAsset        = meshID,
             .materialAsset    = matID,
             .mesh             = gfx.FindMesh(meshID).value,
-            .material         = gfx.FindMaterial(matID).value,
+            .material         = matID,
             .morphOffset      = morph->offset,
             .activeMorphCount = 1
         };
@@ -230,8 +230,10 @@ struct GLTFAssetsSuite {
             ExpectEq(doc->primitives[0].skins.size(), size_t(3));
             ExpectEq(doc->parts[0].defaultMorphWeights.x, .75f);
             ExpectEq(doc->textures[0].rgba.size(), size_t(4));
-            ExpectEq(doc->primitives[0].material.clearcoatFactor, .8f);
-            ExpectEq(doc->primitives[0].material.emissive.x, 20.f);
+            ExpectTrue(doc->primitives[0].material.clearcoat.has_value());
+            if (doc->primitives[0].material.clearcoat)
+                ExpectEq(doc->primitives[0].material.clearcoat->clearcoatFactor, .8f);
+            ExpectEq(doc->primitives[0].material.config.emissive.x, 20.f);
             const std::array<uint8_t, 3> invalid {1, 2, 3};
             ExpectTrue(!GLTF::Decode(invalid, "bad.glb").has_value());
             return {};

@@ -836,10 +836,14 @@ struct MeshShaderTestSuite {
                 });
 
                 auto& rc = *engine.Graphics();
-                auto material = rc.CreateMaterial(ZHLN::MaterialDesc {
-                    .doubleSided = true, .metallic = 0.0f, .roughness = 1.0f, .baseColor = {0.9f, 0.1f, 0.1f, 1.0f}
+                auto material = rc.CreateMaterial(ZHLN::COM::MaterialConfig {
+                    .baseColor = {0.9f, 0.1f, 0.1f, 1.0f}, .metallic = 0.0f, .roughness = 1.0f, .doubleSided = true
                 });
-                if (!ZHLN::Test::ExpectTrue(material.HasValue() && material->doubleSided)) {
+                if (!ZHLN::Test::ExpectTrue(material.HasValue())) {
+                    return false;
+                }
+                const auto queried = rc.FindMaterial(*material);
+                if (!ZHLN::Test::ExpectTrue(queried.HasValue() && queried.value.doubleSided)) {
                     return false;
                 }
 
@@ -862,7 +866,7 @@ struct MeshShaderTestSuite {
                     ZHLN::COM::SpawnPose {
                         .rotation = ZHLN::Quat::FromAxisAngle(ZHLN::FVec3::UnitX(), ZHLN::RadF{-std::numbers::pi_v<float> * 0.5f})
                     },
-                    ZHLN::COM::SpawnVisualOverride {.material = *material}
+                    *material
                 );
                 const auto part = reg.Get<ZHLN::Components::MeshComponent>(plane);
                 const auto mesh = part ? rc.GetMesh(part->meshAsset) : std::nullopt;

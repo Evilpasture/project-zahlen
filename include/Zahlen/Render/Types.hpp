@@ -72,7 +72,6 @@ enum class MaterialTextureSlot : uint8_t {
 // see a phantom seventeenth slot.
 inline constexpr size_t   kMaterialTextureSlotCount    = Reflect::EnumCount<MaterialTextureSlot>();
 inline constexpr uint32_t kMaterialSamplerVariantCount = 9; // Three S modes x three T modes.
-using MaterialSamplerAddresses                         = std::array<TextureSamplerAddress, kMaterialTextureSlotCount>;
 
 // glTF textureInfo, not the image, owns the UV transform and set selection.
 // Apply offset + rotation * scale to TEXCOORD_0 or TEXCOORD_1 per reference.
@@ -87,7 +86,6 @@ struct MaterialTextureTransform {
     uint32_t       texCoord                                                   = 0;
     constexpr bool operator==(const MaterialTextureTransform&) const noexcept = default;
 };
-using MaterialTextureTransforms = std::array<MaterialTextureTransform, kMaterialTextureSlotCount>;
 
 struct MeshletStreams {
     using enum BufferID;
@@ -115,77 +113,6 @@ struct Mesh {
     BufferID meshletVertexBuffer = Invalid;
     BufferID meshletTriBuffer    = Invalid;
     uint32_t meshletCount        = 0;
-};
-
-struct Material {
-    PipelineID pipeline        = PipelineID::Invalid;
-    PipelineID prePassPipeline = PipelineID::Invalid;
-    TextureID  albedoMap       = TextureID::Invalid;
-    TextureID  normalMap       = TextureID::Invalid;
-    TextureID  pbrMap          = TextureID::Invalid;
-    TextureID  emissiveMap     = TextureID::Invalid;
-    // Authoritative static diffuse irradiance (for example Source VRAD), not
-    // AO and not material emission. It is sampled with the mesh's UV1.
-    TextureID    bakedIrradianceMap       = TextureID::Invalid;
-    float        bakedIrradianceScale     = 1.0f;
-    ZHLN::FVec4 baseColorFactor          = {1.0f, 1.0f, 1.0f, 1.0f};
-    ZHLN::FVec4 emissiveFactor           = {0.0f, 0.0f, 0.0f, 1.0f};
-    float        metallicFactor           = 1.0f;
-    float        roughnessFactor          = 1.0f;
-    float        alphaCutoff              = 0.5f;
-    uint32_t     alphaMode                = 0;
-    bool         doubleSided              = false;
-    bool         unlit                    = false; // KHR_materials_unlit: base color without lighting.
-    float        transmissionFactor       = 0.0f;
-    TextureID    transmissionMap          = TextureID::Invalid;
-    float        iridescenceFactor        = 0.0f;
-    float        filmThicknessNm          = 0.0f;
-    float        filmThicknessMinNm       = 0.0f;
-    float        volumeThicknessM         = 0.0f;
-    float        ior                      = 1.5f;
-    float        normalScale              = 1.0f;
-    TextureID    filmThicknessMap         = TextureID::Invalid;
-    TextureID    iridescenceMap           = TextureID::Invalid;
-    TextureID    volumeThicknessMap       = TextureID::Invalid;
-    float        clearcoatFactor          = 0.0f;
-    float        clearcoatRoughnessFactor = 0.0f;
-    float        clearcoatNormalScale     = 1.0f;
-    TextureID    clearcoatMap             = TextureID::Invalid;
-    TextureID    clearcoatRoughnessMap    = TextureID::Invalid;
-    TextureID    clearcoatNormalMap       = TextureID::Invalid;
-    float        anisotropyStrength       = 0.0f;
-    float        anisotropyRotation       = 0.0f; // Radians about the surface normal, from the tangent.
-    TextureID    anisotropyMap            = TextureID::Invalid;
-    ZHLN::FVec3 sheenColorFactor {0.0f, 0.0f, 0.0f};
-    float        sheenRoughnessFactor = 0.0f;
-    TextureID    sheenColorMap        = TextureID::Invalid;
-    TextureID    sheenRoughnessMap    = TextureID::Invalid;
-    TextureID    occlusionMap         = TextureID::Invalid;
-    float        occlusionStrength    = 1.0f;
-    // KHR_materials_specular. Absent, the extension's defaults reproduce the
-    // engine's own 0.04 dielectric reflectance exactly, so `specularEnabled`
-    // (the extension being declared on this material) is what decides whether
-    // the authored response replaces that baseline. A specularColorFactor
-    // above 1 is clamped by the importer: the lane the opaque path carries the
-    // response in holds a multiple of the 0.04 baseline, and clamping once is
-    // what keeps every path agreeing on the same reflectance.
-    bool specularEnabled = false;
-    // Scale the deferred image-based reflection independently of the glTF
-    // specular extension; optionally gate it with base-color texture alpha.
-    bool         environmentReflectionEnabled   = false;
-    bool         environmentReflectionAlphaMask = false;
-    float        environmentReflectionFactor    = 1.0f;
-    float        specularFactor                 = 1.0f;
-    ZHLN::FVec3 specularColorFactor {1.0f, 1.0f, 1.0f};
-    TextureID    specularMap = TextureID::Invalid;
-    // Which half of the single KHR_materials_specular texture slot this
-    // material's image carries: 0 = specularColorTexture.rgb and
-    // specularTexture.a of one shared image, 1 = specularTexture.a only,
-    // 2 = specularColorTexture.rgb only. The extension has two texture
-    // references but glTF's sampler codes have exactly one nibble left.
-    uint32_t                  specularTexMode = 0;
-    MaterialSamplerAddresses  textureSamplers {}; // Repeat/Repeat for non-glTF materials.
-    MaterialTextureTransforms textureTransforms {};
 };
 
 // The lane types are the only spellings a float2/float3/float4 has in this
@@ -224,79 +151,6 @@ struct CSGModifier {
     std::string  operand_name;
 };
 
-struct MaterialDesc {
-    bool doubleSided   = false;
-    bool unlit         = false;
-    bool alphaBlend    = false;
-    bool additiveBlend = false;
-
-    uint32_t     alphaMode          = 0;
-    float        alphaCutoff        = 0.5f;
-    float        metallic           = 1.0f;
-    float        roughness          = 1.0f;
-    ZHLN::FVec4 baseColor          = {1.0f, 1.0f, 1.0f, 1.0f};
-    ZHLN::FVec4 emissive           = {0.0f, 0.0f, 0.0f, 1.0f};
-    float        transmissionFactor = 0.0f;
-    TextureID    transmissionMap    = TextureID::Invalid;
-    float        iridescenceFactor  = 0.0f;
-    float        filmThicknessNm    = 0.0f;
-    float        filmThicknessMinNm = 0.0f;
-    float        volumeThicknessM   = 0.0f;
-    float        ior                = 1.5f;
-    float        normalScale        = 1.0f;
-
-    TextureID albedoMap   = TextureID::Invalid;
-    TextureID normalMap   = TextureID::Invalid;
-    TextureID pbrMap      = TextureID::Invalid;
-    TextureID emissiveMap = TextureID::Invalid;
-    // A linear HDR baked-diffuse input. It has a separate semantic from
-    // occlusionMap because authored irradiance and ambient occlusion are not
-    // interchangeable PBR quantities.
-    TextureID    bakedIrradianceMap       = TextureID::Invalid;
-    float        bakedIrradianceScale     = 1.0f;
-    TextureID    filmThicknessMap         = TextureID::Invalid;
-    TextureID    iridescenceMap           = TextureID::Invalid;
-    TextureID    volumeThicknessMap       = TextureID::Invalid;
-    float        clearcoatFactor          = 0.0f;
-    float        clearcoatRoughnessFactor = 0.0f;
-    float        clearcoatNormalScale     = 1.0f;
-    TextureID    clearcoatMap             = TextureID::Invalid;
-    TextureID    clearcoatRoughnessMap    = TextureID::Invalid;
-    TextureID    clearcoatNormalMap       = TextureID::Invalid;
-    float        anisotropyStrength       = 0.0f;
-    float        anisotropyRotation       = 0.0f; // KHR_materials_anisotropy radians.
-    TextureID    anisotropyMap            = TextureID::Invalid;
-    ZHLN::FVec3 sheenColorFactor {0.0f, 0.0f, 0.0f};
-    float        sheenRoughnessFactor = 0.0f;
-    TextureID    sheenColorMap        = TextureID::Invalid;
-    TextureID    sheenRoughnessMap    = TextureID::Invalid;
-    TextureID    occlusionMap         = TextureID::Invalid;
-    float        occlusionStrength    = 1.0f;
-    // See Material: `specularEnabled` is the extension's presence on this
-    // material, not a deviation of the factors from their defaults.
-    bool specularEnabled = false;
-    // The reflection lane set, described once on Material above.
-    bool                      environmentReflectionEnabled   = false;
-    bool                      environmentReflectionAlphaMask = false;
-    float                     environmentReflectionFactor    = 1.0f;
-    float                     specularFactor                 = 1.0f;
-    ZHLN::FVec3              specularColorFactor {1.0f, 1.0f, 1.0f};
-    TextureID                 specularMap     = TextureID::Invalid;
-    uint32_t                  specularTexMode = 0;
-    MaterialSamplerAddresses  textureSamplers {};
-    MaterialTextureTransforms textureTransforms {};
-
-    static MaterialDesc Basic(ZHLN::FVec4 color = {1.0f, 1.0f, 1.0f, 1.0f}, float roughness = 0.5f, float metallic = 0.0f, bool twoSided = false) {
-        return MaterialDesc {.doubleSided = twoSided, .metallic = metallic, .roughness = roughness, .baseColor = color};
-    }
-    static MaterialDesc Transparent(ZHLN::FVec4 color = {1.0f, 1.0f, 1.0f, 1.0f}, float roughness = 0.1f, bool twoSided = false) {
-        return MaterialDesc {.doubleSided = twoSided, .alphaBlend = true, .alphaMode = 2, .metallic = 0.0f, .roughness = roughness, .baseColor = color};
-    }
-    static MaterialDesc Unlit(ZHLN::FVec4 color = {1.0f, 1.0f, 1.0f, 1.0f}) {
-        return MaterialDesc {.unlit = true, .baseColor = color};
-    }
-};
-
 struct DrawParams {
     ZHLN::Mat4x4  transform        = ZHLN::Mat4x4::Identity();
     ZHLN::Mat4x4  prevTransform    = ZHLN::Mat4x4::Identity();
@@ -320,23 +174,6 @@ struct DrawParams {
     // baked lightmaps. Only read when hasAmbientCube is set.
     bool                        hasAmbientCube = false;
     std::array<ZHLN::FVec4, 6> ambientCube {};
-};
-
-struct CSGCutterParams {
-    Mesh         mesh;
-    Material     material;
-    ZHLN::Mat4x4  transform           = ZHLN::Mat4x4::Identity();
-    ZHLN::Mat4x4  prevTransform       = ZHLN::Mat4x4::Identity();
-    float        cullRadius          = 1.0f;
-    CSGOperation operation           = CSGOperation::Difference;
-    uint32_t     jointOffset         = 0;
-    BufferID     skinnedVertexBuffer = BufferID::Invalid;
-    DrawFlags    flags               = DrawFlags::None;
-};
-
-struct CSGDrawParams {
-    DrawParams                   eyeParams;
-    ZHLN::Array<CSGCutterParams> cutters;
 };
 
 struct DecalParams {

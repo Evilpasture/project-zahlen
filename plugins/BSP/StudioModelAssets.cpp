@@ -35,7 +35,7 @@ auto Placeholder(COM::IAssetLibrary& assets, std::string_view path, bool collide
     if (assets.HasPrefab(hash)) return StudioAsset {.hash = hash};
     const auto key = std::string(path) + "#fallback";
     COM::PrefabPartInfo part {.name = String64("placeholder"),
-        .meshAsset = assets.AssetHash(std::string_view(key)), .materialAsset = assets.AssetHash(std::string_view(key + "_mat")),
+        .meshAsset = assets.AssetHash(std::string_view(key)), .materialAsset = assets.MaterialHash(std::string_view(key + "_mat")),
         .nodeIndex = 0, .boundingRadius = 0.433f,
         .localMin = {-0.25f, -0.25f, -0.25f}, .localMax = {0.25f, 0.25f, 0.25f},
         .hasBoxCollider = colliders, .boxHalfExtents = {0.25f, 0.25f, 0.25f}, .useBoxForMeshCollider = colliders};
@@ -89,8 +89,9 @@ auto UploadStudioAsset(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphic
                 return texture.value;
             }, vfs, source.materialName);
         if (textureError) return std::unexpected(*textureError);
-        const auto material = graphics.CreateMaterial(desc);
+        const auto material = desc.Create(graphics);
         if (!material.HasValue()) return std::unexpected(material.error);
+        upload.materials.push_back(material.value);
 
         const auto key = std::string(virtualPath) + "#part_" + std::to_string(parts.size());
         const FVec3 half {
@@ -99,7 +100,7 @@ auto UploadStudioAsset(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphic
             std::max(0.01f, (source.boundsMax.z - source.boundsMin.z) * 0.5f)
         };
         COM::PrefabPartInfo part {.name = String64(source.materialName.c_str()),
-            .meshAsset = assets.AssetHash(std::string_view(key)), .materialAsset = assets.AssetHash(std::string_view(key + "_mat")),
+            .meshAsset = assets.AssetHash(std::string_view(key)), .materialAsset = assets.MaterialHash(std::string_view(key + "_mat")),
             .mesh = uploaded.value, .defaultMaterial = material.value, .nodeIndex = 0,
             .boundingRadius = half.Length(),
             .localMin = {source.boundsMin.x, source.boundsMin.y, source.boundsMin.z},

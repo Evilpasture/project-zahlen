@@ -217,14 +217,17 @@ auto UploadAsset(
         );
         if (textureError)
             return std::unexpected(*textureError);
-        if (part.lightmapPage < lightmaps.size() && lightmaps[part.lightmapPage] != TextureID::Invalid && !desc.unlit && !desc.alphaBlend &&
-            !desc.additiveBlend && desc.alphaMode != 2u) {
-            desc.bakedIrradianceMap   = lightmaps[part.lightmapPage];
-            desc.bakedIrradianceScale = options.import.sourceLightmapScale;
+        if (part.lightmapPage < lightmaps.size() && lightmaps[part.lightmapPage] != TextureID::Invalid && !desc.config.unlit && !desc.config.alphaBlend &&
+            !desc.config.additiveBlend && desc.config.alphaMode != 2u) {
+            desc.bakedLighting = COM::MaterialBakedLightingDesc {
+                .bakedIrradianceMap   = lightmaps[part.lightmapPage],
+                .bakedIrradianceScale = options.import.sourceLightmapScale,
+            };
         }
-        const auto material = graphics.CreateMaterial(desc);
+        const auto material = desc.Create(graphics);
         if (!material.HasValue())
             return std::unexpected(material.error);
+        upload.materials.push_back(material.value);
         const auto  key = path + "#part_" + std::to_string(parts.size());
         const FVec3 half {
             std::max((part.boundsMax.x - part.boundsMin.x) * 0.5f, 0.01f), std::max((part.boundsMax.y - part.boundsMin.y) * 0.5f, 0.01f),
@@ -238,7 +241,7 @@ auto UploadAsset(
             COM::PrefabPartInfo {
                 .name            = String64(part.materialName.c_str()),
                 .meshAsset       = assets.AssetHash(std::string_view(key)),
-                .materialAsset   = assets.AssetHash(std::string_view(key + "_mat")),
+                .materialAsset   = assets.MaterialHash(std::string_view(key + "_mat")),
                 .mesh            = mesh.value,
                 .defaultMaterial = material.value,
                 .nodeIndex       = 0,

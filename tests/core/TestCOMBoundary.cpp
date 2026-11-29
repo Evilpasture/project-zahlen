@@ -197,6 +197,7 @@ static_assert(std::is_trivially_copyable_v<ZHLN::ActionState>);
 static_assert(std::is_trivially_copyable_v<ZHLN::COM::SpawnPose>);
 static_assert(std::is_trivially_copyable_v<ZHLN::COM::SpawnPhysicsDesc>);
 static_assert(std::is_trivially_copyable_v<ZHLN::COM::SpawnVisualOverride>);
+static_assert(sizeof(ZHLN::COM::SpawnVisualOverride) == 28);
 static_assert(std::is_trivially_copyable_v<ZHLN::COM::SpawnAnimationDesc>);
 static_assert(std::is_trivially_copyable_v<ZHLN::COM::SpawnLightingDesc>);
 static_assert(std::is_trivially_copyable_v<ZHLN::COM::PrefabInfo>);
@@ -295,18 +296,31 @@ void CheckGraphics(ZHLN::COM::IGraphicsDevice& graphics, ZHLN::COM::IAssetLibrar
         graphics.DestroyBuffer(buf);
     }
 
-    // Material creation, registration, lookup and unregistration.
+    // Material creation, chained extension/override slices, registration, lookup and unregistration.
+    const std::array<ZHLN::COM::MaterialSlotSampler, 1> samplerOverrides {{
+        {.slot = ZHLN::MaterialTextureSlot::Albedo, .address = {.s = ZHLN::TextureWrap::ClampToEdge, .t = ZHLN::TextureWrap::MirroredRepeat}}
+    }};
     const auto matRes = graphics.CreateMaterial(
-        ZHLN::COM::PbrMaterialConfig {
+        ZHLN::COM::MaterialConfig {
             .baseColor = {0.9F, 0.2F, 0.1F, 1.0F},
             .metallic  = 0.1F,
             .roughness = 0.4F,
-        }
+        },
+        ZHLN::COM::MaterialClearcoatDesc {.clearcoatFactor = 0.75F, .clearcoatRoughnessFactor = 0.2F},
+        ZHLN::COM::MaterialSamplerOverrides {.samplers = samplerOverrides}
     );
-    if (matRes.HasValue()) {
-        const ZHLN::MaterialID matKey = assets.AssetHash("com_boundary_mat");
-        graphics.RegisterMaterial(matKey, matRes.value);
-        const ZHLN::COM::Option<ZHLN::Material> foundMat = graphics.FindMaterial(matKey);
+    if (ZHLN::Test::ExpectTrue(matRes.HasValue() && matRes.value != ZHLN::InvalidMaterialID)) {
+        ZHLN::COM::MaterialConfig     queriedConfig {};
+        ZHLN::COM::MaterialClearcoatDesc queriedCoat {};
+        ZHLN::Test::ExpectTrue(graphics.GetMaterial(matRes.value, ZHLN::COM::OutChain(queriedConfig, queriedCoat)).HasValue());
+        ZHLN::Test::ExpectEq(queriedConfig.roughness, 0.4F);
+        ZHLN::Test::ExpectEq(queriedCoat.clearcoatFactor, 0.75F);
+        graphics.UnregisterMaterial(matRes.value);
+        ZHLN::Test::ExpectFalse(graphics.HasMaterial(matRes.value));
+
+        const ZHLN::MaterialID matKey = assets.MaterialHash("com_boundary_mat");
+        ZHLN::Test::ExpectTrue(graphics.RegisterMaterial(matKey, queriedConfig, queriedCoat).HasValue());
+        const ZHLN::COM::Option<ZHLN::COM::MaterialConfig> foundMat = graphics.FindMaterial(matKey);
         ZHLN::Test::ExpectTrue(foundMat.HasValue());
         graphics.UnregisterMaterial(matKey);
         ZHLN::Test::ExpectTrue(!graphics.FindMaterial(matKey).HasValue());
@@ -624,7 +638,7 @@ void CheckAssets(ZHLN::COM::IAssetLibrary& assets, ZHLN::COM::IEntities& entitie
                 ZHLN::COM::PrefabPartInfo {
                     .name           = ZHLN::String64("mock_box"),
                     .meshAsset      = lib.AssetHash(virtualPath),
-                    .materialAsset  = lib.AssetHash("mock://mat"),
+                    .materialAsset  = lib.MaterialHash("mock://mat"),
                     .nodeIndex      = 0,
                     .boundingRadius = 1.0F,
                     .localMin       = {-0.5F, -0.5F, -0.5F},
@@ -997,6 +1011,101 @@ struct COMBoundarySuite {
             ZHLN::Test::ExpectFalse(entities->SingletonEntity("ZHLN::Components::DebugSettingsComponent").HasValue());
             engine->ClearScene();
             ZHLN::Test::ExpectTrue(entities->SingletonEntity("ZHLN::Components::MainCameraTagComponent").HasValue());
+            return {};
+        }
+
+        std::expected<void, ZHLN::ErrorCode> spawn_slices_decouple_material_and_preserve_collision_filter_order() {
+            auto created = ZHLN::COM::CreateEngine(
+                ZHLN::COM::InChain(
+                    ZHLN::COM::AppConfig {
+                        .appName  = ZHLN::String64("COM spawn slice test"),
+                        .logLevel = ZHLN::LogLevel::Quiet,
+                    },
+                    ZHLN::COM::WindowConfig {
+                        .width    = 320,
+                        .height   = 240,
+                        .vsync    = false,
+                        .headless = true,
+                    },
+                    ZHLN::COM::RenderConfig {
+                        .validationMode = ZHLN::ValidationMode::Off,
+                    }
+                )
+            );
+            if (!created.has_value()) {
+                ZHLN::Test::ExpectTrue(created.error() != ZHLN::ErrorCode {});
+                return {};
+            }
+
+            ZHLN::COM::Ref<ZHLN::COM::IEngine> engine     = std::move(*created);
+            auto*                              assets     = engine->Assets();
+            auto*                              entities   = engine->Entities();
+            auto*                              simulation = engine->Simulation();
+            if (!ZHLN::Test::ExpectTrue(assets != nullptr && entities != nullptr && simulation != nullptr)) {
+                return {};
+            }
+
+            const auto prebuiltMat = engine->Graphics()->CreateMaterial(
+                ZHLN::COM::MaterialConfig::Basic({0.2F, 0.8F, 0.3F, 1.0F}, 0.25F, 0.5F)
+            );
+            ZHLN::Test::ExpectTrue(prebuiltMat.HasValue());
+
+            // Passing both MaterialID and MaterialConfig in one spawn chain is rejected.
+            if (prebuiltMat.HasValue()) {
+                const auto ambiguous = assets->SpawnPrimitive(
+                    ZHLN::COM::InChain(
+                        ZHLN::COM::BoxMeshDesc {},
+                        prebuiltMat.value,
+                        ZHLN::COM::MaterialConfig::Basic()
+                    )
+                );
+                ZHLN::Test::ExpectFalse(ambiguous.HasValue());
+            }
+
+            for (const bool filterFirst: {true, false}) {
+                const ZHLN::Physics::CollisionFilter customFilter {.category = 0x2U, .mask = 0x2U};
+                const ZHLN::COM::SpawnPose           filterPose {.position = {filterFirst ? 40.0 : -40.0, 0.0, 0.0}};
+                const ZHLN::COM::MaterialConfig   matSlice = ZHLN::COM::MaterialConfig::Basic({0.9F, 0.2F, 0.2F, 1.0F});
+
+                const ZHLN::Entity filteredSensor = filterFirst
+                    ? assets->SpawnBox({0.5F, 0.5F, 0.5F}, customFilter, ZHLN::Physics::Sensor {}, ZHLN::COM::SpawnPhysicsDesc {}, filterPose, matSlice)
+                    : assets->SpawnBox({0.5F, 0.5F, 0.5F}, prebuiltMat.value, ZHLN::COM::SpawnPhysicsDesc {}, ZHLN::Physics::Sensor {}, customFilter, filterPose);
+                if (!ZHLN::Test::ExpectTrue(filteredSensor != ZHLN::Entity::Null())) {
+                    continue;
+                }
+                ZHLN::Test::ExpectTrue(entities->GetRaw(filteredSensor, "ZHLN::Components::MeshComponent") != nullptr);
+
+                const ZHLN::Entity unmatchedDyn = assets->SpawnBox(
+                    {0.25F, 0.25F, 0.25F},
+                    filterPose,
+                    ZHLN::COM::SpawnPhysicsDesc {.isStatic = false},
+                    ZHLN::Physics::CollisionFilter {.category = 0x1U, .mask = 0x1U}
+                );
+                simulation->Step(1.0F / 60.0F);
+                bool sawUnmatched = false;
+                for (const auto& ev: simulation->TriggerEvents()) {
+                    if (ev.sensorEntity == filteredSensor && ev.otherEntity == unmatchedDyn) sawUnmatched = true;
+                }
+                ZHLN::Test::ExpectTrue(!sawUnmatched);
+
+                const ZHLN::Entity matchedDyn = assets->SpawnBox(
+                    {0.25F, 0.25F, 0.25F},
+                    filterPose,
+                    ZHLN::COM::SpawnPhysicsDesc {.isStatic = false},
+                    customFilter
+                );
+                simulation->Step(1.0F / 60.0F);
+                bool sawMatched = false;
+                for (const auto& ev: simulation->TriggerEvents()) {
+                    if (ev.sensorEntity == filteredSensor && ev.otherEntity == matchedDyn &&
+                        ev.type == ZHLN::Physics::ContactType::Added) {
+                        sawMatched = true;
+                    }
+                }
+                ZHLN::Test::ExpectTrue(sawMatched);
+            }
+
+            engine->ClearScene();
             return {};
         }
     };

@@ -304,14 +304,12 @@ struct BSPWorldAssetsSuite {
                 ExpectEq(bodies, 2u); // background skybox has no physics
                 const auto toolHit = engine->Simulation()->Raycast({offset + 4, 5, 0}, {0, -1, 0});
                 ExpectEq(toolHit.hasHit, !box); // tool child belongs ONLY to mesh choice
-                const auto lit = engine->Graphics()->FindMaterial(assets.AssetHash("world/test#part_1_mat"));
-                ExpectTrue(lit.HasValue());
-                if (lit.HasValue())
-                    ExpectTrue(lit.value.bakedIrradianceMap != TextureID::Invalid);
-                const auto glass = engine->Graphics()->FindMaterial(assets.AssetHash("world/test#part_2_mat"));
-                ExpectTrue(glass.HasValue());
-                if (glass.HasValue())
-                    ExpectEq(glass.value.bakedIrradianceMap, TextureID::Invalid);
+                COM::MaterialBakedLightingDesc litBaked {};
+                ExpectTrue(engine->Graphics()->GetMaterial(assets.MaterialHash("world/test#part_1_mat"), COM::OutChain(litBaked)).HasValue());
+                ExpectTrue(litBaked.bakedIrradianceMap != TextureID::Invalid);
+                COM::MaterialBakedLightingDesc glassBaked {};
+                ExpectTrue(engine->Graphics()->GetMaterial(assets.MaterialHash("world/test#part_2_mat"), COM::OutChain(glassBaked)).HasValue());
+                ExpectEq(glassBaked.bakedIrradianceMap, TextureID::Invalid);
                 for (const auto entity: entities)
                     engine->Entities()->Despawn(entity);
             }

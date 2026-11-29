@@ -144,14 +144,13 @@ const std::array<ZHLN::FVec3, 5> kCenters {
                ZHLN::Components::LightComponent {.type = ZHLN::LightType::Sun, .color = ZHLN::FVec3{1, 1, 1},
                                                  .intensity = 220.0f, .direction = ZHLN::FVec3{0, 0, 1}});
 
-    constexpr auto meshID = ZHLN::HashAssetID("negative_scale_shared_panel");
-    constexpr auto oneSidedID = ZHLN::HashAssetID("negative_scale_one_sided");
-    constexpr auto doubleSidedID = ZHLN::HashAssetID("negative_scale_double_sided");
-    const auto oneSided = rc.CreateMaterial(ZHLN::MaterialDesc {
-        .unlit = true, .metallic = 0.0f, .roughness = 1.0f, .baseColor = {0.05f, 0.9f, 0.05f, 1.0f}
+    constexpr auto meshID        = ZHLN::HashAssetID("negative_scale_shared_panel");
+    constexpr auto oneSidedID    = ZHLN::HashMaterialID("negative_scale_one_sided");
+    constexpr auto doubleSidedID = ZHLN::HashMaterialID("negative_scale_double_sided");
+    const auto oneSided = rc.RegisterMaterial(oneSidedID, ZHLN::COM::MaterialConfig {
+        .baseColor = {0.05f, 0.9f, 0.05f, 1.0f}, .metallic = 0.0f, .roughness = 1.0f, .unlit = true
     });
     if (!oneSided) return std::unexpected(NegativeScaleError::ResourceCreationFailed);
-    rc.RegisterMaterial(oneSidedID, *oneSided);
     bool hasDoubleSided = false;
     ZHLN::Mesh mesh {};
     ZHLN::defer _([&] {
@@ -163,11 +162,10 @@ const std::array<ZHLN::FVec3, 5> kCenters {
         rc.UnregisterMaterial(oneSidedID);
         if (hasDoubleSided) rc.UnregisterMaterial(doubleSidedID);
     });
-    const auto doubleSided = rc.CreateMaterial(ZHLN::MaterialDesc {
-        .doubleSided = true, .metallic = 0.0f, .roughness = 1.0f, .baseColor = {0.8f, 0.8f, 0.8f, 1.0f}
+    const auto doubleSided = rc.RegisterMaterial(doubleSidedID, ZHLN::COM::MaterialConfig {
+        .baseColor = {0.8f, 0.8f, 0.8f, 1.0f}, .metallic = 0.0f, .roughness = 1.0f, .doubleSided = true
     });
     if (!doubleSided) return std::unexpected(NegativeScaleError::ResourceCreationFailed);
-    rc.RegisterMaterial(doubleSidedID, *doubleSided);
     hasDoubleSided = true;
 
     mesh = MakePanel(rc);

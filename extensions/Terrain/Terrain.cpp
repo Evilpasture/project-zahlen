@@ -54,16 +54,13 @@ struct System::Impl {
         const float metallic  = config ? config->metallic : tile.info.metallic;
         if (!std::isfinite(roughness) || roughness < 0 || roughness > 1 || !std::isfinite(metallic) || metallic < 0 || metallic > 1)
             return std::unexpected(Error::InvalidData);
-        auto material = graphics.FindMaterial(tile.materialID);
-        if (!material.HasValue()) {
-            const auto built = graphics.CreateMaterial(MaterialDesc::Basic());
-            if (!built.HasValue())
-                return std::unexpected(built.error);
-            material = built.value;
-        }
-        material.value.roughnessFactor = roughness;
-        material.value.metallicFactor  = metallic;
-        graphics.RegisterMaterial(tile.materialID, material.value);
+        COM::MaterialConfig cfg = graphics.FindMaterial(tile.materialID).HasValue()
+                                         ? graphics.FindMaterial(tile.materialID).value
+                                         : COM::MaterialConfig::Basic();
+        cfg.roughness = roughness;
+        cfg.metallic  = metallic;
+        if (const auto reg = graphics.RegisterMaterial(tile.materialID, cfg); !reg.HasValue())
+            return std::unexpected(reg.error);
         return {};
     }
 };
@@ -117,7 +114,7 @@ auto System::Create(Geometry geometry, const CreateInfo& info) -> std::expected<
         .geometry   = std::move(geometry),
         .info       = info,
         .meshID     = HashAssetID("host_terrain_mesh_" + identity),
-        .materialID = HashAssetID("host_terrain_mat_" + identity)
+        .materialID = HashMaterialID("host_terrain_mat_" + identity)
     };
     const auto fail = [&](ErrorCode error) -> std::expected<Entity, ErrorCode> {
         _impl->ReleaseMesh(tile);

@@ -209,8 +209,8 @@ struct InstantiateOptions {
 [[nodiscard]] auto Extract(COM::IEngine& engine) -> Document;
 
 struct MaterialLookup {
-    const void* userdata                                                 = nullptr;
-    std::optional<ZHLN::Material> (*find)(const void* userdata, MaterialID id) = nullptr;
+    const void* userdata                                                            = nullptr;
+    std::optional<COM::MaterialConfig> (*find)(const void* userdata, MaterialID id) = nullptr;
 };
 
 // Snapshot at a host phase boundary. Returned document owns all its storage.

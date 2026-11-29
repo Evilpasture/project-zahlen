@@ -18,6 +18,7 @@
 #include <Zahlen/Render/FrameResult.hpp>
 #include <render/FrameScope.hpp>
 #include <render/JointRangeAllocator.hpp>
+#include <render/Material.hpp>
 #include <Zahlen/Render/Info.hpp>
 #include <Zahlen/Render/PipelineStats.hpp>
 #include <Zahlen/Render/PresentTiming.hpp>
@@ -189,7 +190,7 @@ class RenderContext {
     [[nodiscard]] auto UpdateBuffer(BufferID handle, std::span<T, SpanExtent> elements) noexcept -> std::expected<void, ErrorCode> {
         return UpdateBuffer(handle, std::span<const std::byte> {std::as_bytes(elements)});
     }
-    [[nodiscard]] std::expected<Material, ErrorCode> CreateMaterial(const MaterialDesc& desc);
+    [[nodiscard]] std::expected<Material, ErrorCode> CreateMaterial(const MaterialBuildDesc& desc);
 
     [[nodiscard]] auto AcquireTarget(const PresentationTarget& target) noexcept -> FrameOutcome<FrameTarget>;
 

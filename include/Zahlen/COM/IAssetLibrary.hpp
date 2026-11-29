@@ -46,7 +46,10 @@ concept SpawnSlice =
     std::same_as<std::remove_cvref_t<T>, SpawnVisualOverride> ||
     std::same_as<std::remove_cvref_t<T>, SpawnAnimationDesc> ||
     std::same_as<std::remove_cvref_t<T>, SpawnLightingDesc> ||
-    std::same_as<std::remove_cvref_t<T>, ZHLN::Physics::Sensor>;
+    std::same_as<std::remove_cvref_t<T>, ZHLN::MaterialID> ||
+    std::same_as<std::remove_cvref_t<T>, MaterialConfig> ||
+    std::same_as<std::remove_cvref_t<T>, ZHLN::Physics::Sensor> ||
+    std::same_as<std::remove_cvref_t<T>, ZHLN::Physics::CollisionFilter>;
 
 template <typename T>
 concept PrimitiveSpawnSlice =
@@ -147,7 +150,8 @@ struct IAssetLibrary : IObject {
     // `entities`, up to `capacity`. `spawnChain` accepts nullptr (defaults) or
     // any combination of orthogonal spawn slices (SpawnPose, SpawnPhysicsDesc,
     // SpawnVisualOverride, SpawnAnimationDesc, SpawnLightingDesc,
-    // ZHLN::Physics::Sensor) via COM::InChain.
+    // ZHLN::MaterialID, MaterialConfig, ZHLN::Physics::Sensor,
+    // ZHLN::Physics::CollisionFilter) via COM::InChain.
     //
     // `entities` controls *recording*, not spawning: calling this with a null
     // buffer still instantiates the whole prefab and discards the ids. Size the
@@ -163,7 +167,8 @@ struct IAssetLibrary : IObject {
     // node (BoxMeshDesc, PlaneMeshDesc, SphereMeshDesc, CylinderMeshDesc, or
     // ConeMeshDesc) plus optional spawn slices (SpawnPose, SpawnPhysicsDesc,
     // SpawnVisualOverride, SpawnAnimationDesc, SpawnLightingDesc,
-    // ZHLN::Physics::Sensor) and optional MeshBuildOptions (default
+    // ZHLN::MaterialID, MaterialConfig, ZHLN::Physics::Sensor,
+    // ZHLN::Physics::CollisionFilter) and optional MeshBuildOptions (default
     // buildBLAS = true).
     virtual Result<Entity> SpawnPrimitive(const ChainInNode* primitiveChain) noexcept = 0;
 
@@ -215,6 +220,10 @@ struct IAssetLibrary : IObject {
                                                                   const ChainInNode* options) noexcept = 0;
 
     // --- Ergonomics: compiled in the consumer's TU, never in the library ---
+
+    [[nodiscard]] auto MaterialHash(StringView name) const noexcept -> MaterialID {
+        return static_cast<MaterialID>(AssetHash(name));
+    }
 
     auto MountDirectory(StringView path) noexcept -> Result<void> {
         return MountDirectoryRaw(path, nullptr);

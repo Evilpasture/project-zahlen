@@ -8,8 +8,15 @@
 
 namespace ZHLN {
 
-using AssetID    = uint64_t;
-using MaterialID = uint64_t;
+using AssetID = uint64_t;
+
+// Materials have their own domain and cannot be mixed with mesh or path IDs.
+enum class MaterialID : uint64_t { Invalid = 0 };
+inline constexpr MaterialID InvalidMaterialID = MaterialID::Invalid;
+
+[[nodiscard]] constexpr auto HashMaterialID(std::string_view name) noexcept -> MaterialID {
+    return static_cast<MaterialID>(Hash64(name));
+}
 
 // Collision meshes have their own domain and cannot be mixed with render IDs.
 enum class CollisionAssetID : uint64_t { Invalid = 0 };
@@ -19,8 +26,7 @@ inline constexpr CollisionAssetID InvalidCollisionAssetID = CollisionAssetID::In
     return static_cast<CollisionAssetID>(Hash64(name));
 }
 
-inline constexpr AssetID    InvalidAssetID    = 0;
-inline constexpr MaterialID InvalidMaterialID = 0;
+inline constexpr AssetID InvalidAssetID = 0;
 
 constexpr AssetID HashAssetID(std::string_view name) noexcept {
     return Hash64(name);

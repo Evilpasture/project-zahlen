@@ -21,9 +21,9 @@ auto LoadTextureFromBytes(Upload& upload, std::string_view name, std::span<const
 }
 
 template <typename Upload>
-auto Resolve(Upload&& upload, const SourceVFS& vfs, std::string_view materialName) -> MaterialDesc {
-    MaterialDesc desc = MaterialDesc::Basic({1.0f, 1.0f, 1.0f, 1.0f}, 0.8f, 0.0f, false);
-    const auto vmtPath = vfs.ResolveMaterial(materialName);
+auto Resolve(Upload&& upload, const SourceVFS& vfs, std::string_view materialName) -> ResolvedSourceMaterial {
+    ResolvedSourceMaterial desc {.config = COM::MaterialConfig::Basic({1.0f, 1.0f, 1.0f, 1.0f}, 0.8f, 0.0f, false)};
+    const auto             vmtPath = vfs.ResolveMaterial(materialName);
     if (!vmtPath.has_value()) {
         return desc;
     }
@@ -48,15 +48,15 @@ auto Resolve(Upload&& upload, const SourceVFS& vfs, std::string_view materialNam
         return desc;
     }
 
-    const auto& vmt   = *vmtMatExp;
-    desc.baseColor   = {vmt.baseColor.x, vmt.baseColor.y, vmt.baseColor.z, vmt.baseColor.w};
-    desc.doubleSided = vmt.noCull;
+    const auto& vmt       = *vmtMatExp;
+    desc.config.baseColor    = {vmt.baseColor.x, vmt.baseColor.y, vmt.baseColor.z, vmt.baseColor.w};
+    desc.config.doubleSided  = vmt.noCull;
     if (vmt.isTranslucent) {
-        desc.alphaBlend = true;
-        desc.alphaMode  = 2;
+        desc.config.alphaBlend = true;
+        desc.config.alphaMode  = 2;
     } else if (vmt.isAlphaTest) {
-        desc.alphaMode   = 1;
-        desc.alphaCutoff = vmt.alphaCutoff;
+        desc.config.alphaMode   = 1;
+        desc.config.alphaCutoff = vmt.alphaCutoff;
     }
 
     if (!vmt.baseTexture.empty()) {
@@ -64,7 +64,7 @@ auto Resolve(Upload&& upload, const SourceVFS& vfs, std::string_view materialNam
         if (texPath.has_value()) {
             const auto texBytes = vfs.ReadFile(*texPath);
             if (texBytes.has_value()) {
-                desc.albedoMap = LoadTextureFromBytes(upload, vmt.baseTexture, *texBytes, true);
+                desc.config.albedoMap = LoadTextureFromBytes(upload, vmt.baseTexture, *texBytes, true);
             }
         }
     }
@@ -74,20 +74,11 @@ auto Resolve(Upload&& upload, const SourceVFS& vfs, std::string_view materialNam
         if (bumpPath.has_value()) {
             const auto bumpBytes = vfs.ReadFile(*bumpPath);
             if (bumpBytes.has_value()) {
-                desc.normalMap = LoadTextureFromBytes(upload, vmt.bumpMap, *bumpBytes, false, true);
+                desc.config.normalMap = LoadTextureFromBytes(upload, vmt.bumpMap, *bumpBytes, false, true);
             }
         }
     }
 
-    // ---- shader class + emission -----------------------------------------
-    // Source puts its lamps on props: a wall light, a ceiling panel, an
-    // emergency light and a floodlight are all StudioModels whose material is
-    // `VertexLitGeneric` + `$selfillum 1`, and a glowing screen or sign is
-    // usually an `UnlitGeneric` panel. This pass reads the same keyvalues
-    // through the same rules the world material pass applies
-    // (ApplyVmtLighting), so a material renders identically on a prop and on a
-    // brush face -- and so the lamp surfaces stop coming up as plain, dark,
-    // lit albedo.
     ApplyVmtLighting(vfs, vmt, desc);
 
     return desc;

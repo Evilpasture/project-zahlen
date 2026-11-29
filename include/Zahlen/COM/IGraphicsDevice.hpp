@@ -52,14 +52,19 @@ struct IGraphicsDevice : IObject {
     virtual Result<TextureID> CreateTexture(const ChainInNode* textureChain) noexcept = 0;
     virtual void                            UnloadTexture(TextureID handle) noexcept = 0;
 
-    // Material creation and registration.
-    // CreateMaterial accepts MaterialDesc or PbrMaterialConfig in `descChain`
-    // and writes ZHLN::Material into `outMaterialChain`.
-    virtual Result<void> CreateMaterial(const ChainInNode* descChain,
-                                                      ChainOutNode* outMaterialChain) noexcept = 0;
-    virtual Result<void> RegisterMaterial(MaterialID id, const ChainInNode* materialChain) noexcept = 0;
-    virtual Result<void> GetMaterial(MaterialID id, ChainOutNode* outMaterialChain) const noexcept = 0;
-    virtual void                       UnregisterMaterial(MaterialID id) noexcept = 0;
+    // Material lifecycle: builds and stores GPU pipelines behind an opaque
+    // MaterialID. CreateMaterial allocates a fresh unique MaterialID from any
+    // combination of MaterialDescriptorSlice nodes (MaterialConfig,
+    // MaterialClearcoatDesc, MaterialTransmissionDesc, MaterialIridescenceDesc,
+    // MaterialSheenDesc, MaterialAnisotropyDesc, MaterialSpecularDesc,
+    // MaterialBakedLightingDesc, MaterialEnvironmentReflectionDesc,
+    // MaterialSamplerOverrides, MaterialTransformOverrides). RegisterMaterial
+    // binds or updates a caller-chosen MaterialID from the same descriptor
+    // slices. GetMaterial queries any MaterialQuerySlice subset.
+    virtual Result<MaterialID> CreateMaterial(const ChainInNode* descChain) noexcept = 0;
+    virtual Result<void>       RegisterMaterial(MaterialID id, const ChainInNode* descChain) noexcept = 0;
+    virtual Result<void>       GetMaterial(MaterialID id, ChainOutNode* outMaterialChain) const noexcept = 0;
+    virtual void               UnregisterMaterial(MaterialID id) noexcept = 0;
 
     // Mesh creation, procedural generation, BLAS building and registration.
     // CreateMesh accepts exactly one geometry node (MeshStreamsDesc,
@@ -107,36 +112,28 @@ struct IGraphicsDevice : IObject {
             InChain(TextureCreateInfo {.name = name, .pixels = rgba, .extent = extent, .isSRGB = isSRGB}));
     }
 
-    auto CreateMaterial(const MaterialDesc& desc) noexcept -> Result<ZHLN::Material> {
-        ZHLN::Material     built {};
-        const Result<void> outcome = CreateMaterial(InChain(desc), OutChain(built));
-        if (!outcome.HasValue()) return outcome.error;
-        return built;
+    template <MaterialDescriptorSlice... Slices>
+        requires(sizeof...(Slices) >= 1)
+    [[nodiscard]] auto CreateMaterial(const Slices&... slices) noexcept -> Result<MaterialID> {
+        return CreateMaterial(InChain(slices...));
     }
 
-    auto CreateMaterial(const PbrMaterialConfig& cfg) noexcept -> Result<ZHLN::Material> {
-        ZHLN::Material     built {};
-        const Result<void> outcome = CreateMaterial(InChain(cfg), OutChain(built));
-        if (!outcome.HasValue()) return outcome.error;
-        return built;
+    template <MaterialDescriptorSlice... Slices>
+        requires(sizeof...(Slices) >= 1)
+    auto RegisterMaterial(MaterialID id, const Slices&... slices) noexcept -> Result<void> {
+        return RegisterMaterial(id, InChain(slices...));
     }
 
-    auto CreateAndRegisterMaterial(MaterialID id, const MaterialDesc& desc) noexcept -> Result<ZHLN::Material> {
-        const Result<ZHLN::Material> built = CreateMaterial(desc);
-        if (!built.HasValue()) return built.error;
-        RegisterMaterial(id, built.value);
-        return built.value;
-    }
-
-    void RegisterMaterial(MaterialID id, const ZHLN::Material& material) noexcept {
-        (void)RegisterMaterial(id, InChain(material));
-    }
-
-    [[nodiscard]] auto FindMaterial(MaterialID id) const noexcept -> Option<ZHLN::Material> {
-        ZHLN::Material     found {};
+    [[nodiscard]] auto FindMaterial(MaterialID id) const noexcept -> Option<MaterialConfig> {
+        MaterialConfig  found {};
         const Result<void> outcome = GetMaterial(id, OutChain(found));
         if (!outcome.HasValue()) return std::nullopt;
         return found;
+    }
+
+    [[nodiscard]] auto HasMaterial(MaterialID id) const noexcept -> bool {
+        MaterialConfig probe {};
+        return GetMaterial(id, OutChain(probe)).HasValue();
     }
 
     auto UploadMesh(const MeshStreamsDesc& streams, bool buildBLAS = false) noexcept
@@ -224,10 +221,8 @@ struct IGraphicsDevice : IObject {
         if (!GetMesh(id, OutChain(out)).HasValue()) return std::nullopt;
         return out;
     }
-    [[nodiscard]] auto GetMaterial(MaterialID id) const noexcept -> Option<ZHLN::Material> {
-        ZHLN::Material out {};
-        if (!GetMaterial(id, OutChain(out)).HasValue()) return std::nullopt;
-        return out;
+    [[nodiscard]] auto GetMaterial(MaterialID id) const noexcept -> Option<MaterialConfig> {
+        return FindMaterial(id);
     }
 
     template <typename Fn>

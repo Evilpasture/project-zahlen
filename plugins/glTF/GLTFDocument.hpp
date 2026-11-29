@@ -4,6 +4,7 @@
 #include "GLTFOptions.hpp"
 #include <Zahlen/COM/AssetTypes.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
+#include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Core/ErrorCode.hpp>
 #include <Zahlen/FileSystem/VFS.hpp>
 #include <Zahlen/Math/Geometry2D.hpp>
@@ -12,6 +13,7 @@
 #include <Zahlen/Render/Types.hpp>
 #include <Zahlen/Render/Vertex.hpp>
 #include <expected>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -23,10 +25,22 @@ struct TextureDocument {
     std::vector<uint8_t> rgba;
 };
 // Host-only typed binding; no synthetic GPU handle is used for a CPU image ID.
-// These member pointers never cross a capability/vtable boundary.
+// Slot-keyed so GLTFDocument carries orthogonal COM material slices.
 struct TextureBinding {
-    TextureID MaterialDesc::* field      = nullptr;
-    uint32_t                  imageIndex = 0;
+    MaterialTextureSlot slot       = MaterialTextureSlot::Albedo;
+    bool                hasSlot    = false;
+    uint32_t            imageIndex = 0;
+};
+struct MaterialDocument {
+    COM::MaterialConfig                          config {};
+    std::optional<COM::MaterialClearcoatDesc>    clearcoat {};
+    std::optional<COM::MaterialTransmissionDesc> transmission {};
+    std::optional<COM::MaterialIridescenceDesc>  iridescence {};
+    std::optional<COM::MaterialSheenDesc>        sheen {};
+    std::optional<COM::MaterialAnisotropyDesc>   anisotropy {};
+    std::optional<COM::MaterialSpecularDesc>     specular {};
+    std::vector<COM::MaterialSlotSampler>        samplers;
+    std::vector<COM::MaterialSlotTransform>      transforms;
 };
 struct PrimitiveDocument {
     std::vector<VertexPosition>     positions;
@@ -35,7 +49,7 @@ struct PrimitiveDocument {
     std::vector<VertexSkin>         skins;
     std::vector<uint32_t>           indices;
     MeshletBuildResult              meshlets;
-    MaterialDesc                    material {};
+    MaterialDocument                material {};
     std::vector<TextureBinding>     textures;
     std::vector<float>              morphDeltas;
     uint32_t                        activeMorphCount = 0;

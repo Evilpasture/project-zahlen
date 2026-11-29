@@ -54,16 +54,16 @@ template <typename Reader>
 ) -> Material {
     const auto pbr = registry.template Get<Components::PBRComponent>(entity);
 
-    std::optional<ZHLN::Material> gpu;
+    std::optional<COM::MaterialConfig> gpu;
     if (materials.find != nullptr) {
         gpu = materials.find(materials.userdata, mesh.materialAsset);
     }
     const Material defaults {};
     return Material {
-        .baseColor             = gpu.has_value() ? gpu->baseColorFactor : defaults.baseColor,
+        .baseColor             = gpu.has_value() ? gpu->baseColor : defaults.baseColor,
         .roughness             = pbr ? pbr->roughness : defaults.roughness,
         .metallic              = pbr ? pbr->metallic : defaults.metallic,
-        .emissive              = gpu.has_value() ? gpu->emissiveFactor.XYZ() : defaults.emissive,
+        .emissive              = gpu.has_value() ? gpu->emissive : defaults.emissive,
         .emissiveVirtualLights = source.emissiveVirtualLights,
     };
 }

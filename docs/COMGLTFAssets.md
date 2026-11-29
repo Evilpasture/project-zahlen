@@ -49,7 +49,7 @@ and unloaded in `OnStop`.
 bytes synchronously. The result owns node hierarchy, geometry, material
 policy, image RGBA bytes, skeletons, animation tracks, morph deltas and CSG
 metadata. It retains no cgltf pointers or input-buffer borrows. Texture
-bindings use typed host-side `TextureID MaterialDesc::*` members plus CPU image
+bindings use slot-keyed `MaterialTextureSlot` bindings plus CPU image
 indices, not fabricated GPU handles. No member pointer crosses COM.
 
 The source reader tries the asset VFS before disk. Relative external buffers

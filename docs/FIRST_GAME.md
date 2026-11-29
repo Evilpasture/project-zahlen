@@ -48,12 +48,13 @@ remain valid for the app lifetime. Layers release owned resources in `Stop`.
 
 * **Change the scene:** `SpawnBox` takes *half* extents plus any combination of
   orthogonal spawn slices (`COM::SpawnPose`, `COM::SpawnPhysicsDesc`,
-  `COM::SpawnVisualOverride`, `Physics::Sensor`). Passing `COM::SpawnPhysicsDesc{}`
-  enables physics (static by default; `.isStatic = false` makes a dynamic body) so
-  the floor and falling box interact through the simulation; omitting
-  `SpawnPhysicsDesc` creates a visual-only entity unless `Physics::Sensor{}` is
-  present. Passing `Physics::Sensor{}` creates a non-solid trigger volume
-  (`SensorComponent` when static) whose overlaps are reported per frame through
+  `COM::SpawnVisualOverride`, `MaterialID`, `COM::MaterialConfig`, `Physics::Sensor`,
+  `Physics::CollisionFilter`). Passing `COM::SpawnPhysicsDesc{}` enables physics
+  (static by default; `.isStatic = false` makes a dynamic body) so the floor and
+  falling box interact through the simulation; omitting `SpawnPhysicsDesc`
+  creates a visual-only entity unless `Physics::Sensor{}` is present. Passing
+  `Physics::Sensor{}` creates a non-solid trigger volume (`SensorComponent` when
+  static) whose overlaps are reported per frame through
   `ISimulation::TriggerEvents()`. Raycasts and shape casts skip sensor bodies;
   overlap queries still include them. The convenience spawn methods return
   `Entity::Null()` on failure; the lower-level `SpawnPrimitive` returns a result

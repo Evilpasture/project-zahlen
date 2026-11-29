@@ -94,7 +94,7 @@ enum class SceneBuild : uint8_t { Ok, Material, Camera };
         }
     );
 
-    const auto wallMat = renderCtx.CreateMaterial(ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 1.0f, .baseColor = kWallRed});
+    const auto wallMat = renderCtx.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = kWallRed, .metallic = 0.0f, .roughness = 1.0f});
     if (!wallMat.HasValue()) {
         return SceneBuild::Material;
     }
@@ -102,30 +102,31 @@ enum class SceneBuild : uint8_t { Ok, Material, Camera };
     engine.Assets()->SpawnBox(
         {4.0f, 3.0f, 0.08f},
         ZHLN::COM::SpawnPose {.position = {0.0, 0.0, -1.0}},
-        ZHLN::COM::SpawnVisualOverride {.material = *wallMat}
+        *wallMat
     );
 
     if (pane != PaneKind::None) {
         const bool glass = pane == PaneKind::Glass;
         const auto paneMat = renderCtx.CreateMaterial(
-            ZHLN::MaterialDesc {
-                .doubleSided = true,
-                .alphaBlend  = glass,
-                .alphaMode   = glass ? 2u : 0u,
+            ZHLN::COM::MaterialConfig {
+                .baseColor   = glass ? kPaneCyan : kPaneOpaqueCyan,
                 .metallic    = 0.0f,
                 .roughness   = 0.15f,
-                .baseColor   = glass ? kPaneCyan : kPaneOpaqueCyan
+                .alphaMode   = glass ? 2u : 0u,
+                .doubleSided = true,
+                .alphaBlend  = glass
             }
         );
         if (!paneMat.HasValue()) {
             return SceneBuild::Material;
         }
-        if (glass && paneMat->alphaMode != 2u) {
+        const auto queriedPane = renderCtx.FindMaterial(*paneMat);
+        if (!queriedPane.HasValue() || (glass && queriedPane.value.alphaMode != 2u)) {
             return SceneBuild::Material;
         }
 
         const ZHLN::Entity paneEnt = engine.Assets()->SpawnBox(
-            {1.0f, 1.0f, 0.04f}, ZHLN::COM::SpawnVisualOverride {.material = *paneMat}
+            {1.0f, 1.0f, 0.04f}, *paneMat
         );
         if (glass) {
             registry.Patch<ZHLN::Components::MeshComponent>(paneEnt, [](auto& mesh) { mesh.flags |= ZHLN::DrawFlags::ExcludeFromTLAS; });
@@ -319,23 +320,33 @@ struct TransparentMaterialsTestSuite {
                 rc.UnloadTexture(*transmission);
             });
 
-            const auto wallMat = rc.CreateMaterial(ZHLN::MaterialDesc {
-                .metallic = 0.0f, .roughness = 1.0f, .baseColor = {1.0f, 1.0f, 1.0f, 1.0f}, .emissive = {2.0f, 2.0f, 2.0f, 1.0f}
+            const auto wallMat = rc.CreateMaterial(ZHLN::COM::MaterialConfig {
+                .baseColor = {1.0f, 1.0f, 1.0f, 1.0f}, .emissive = {2.0f, 2.0f, 2.0f}, .metallic = 0.0f, .roughness = 1.0f
             });
-            const auto paneMat = rc.CreateMaterial(ZHLN::MaterialDesc {
-                .alphaMode = 1, .alphaCutoff = 0.5f, .metallic = 0.0f, .roughness = 0.05f,
-                .baseColor = {1.0f, 1.0f, 1.0f, 1.0f}, .transmissionFactor = 1.0f, .transmissionMap = *transmission, .albedoMap = *mask
-            });
-            if (!wallMat || !paneMat || paneMat->alphaMode != 1u) {
+            const auto paneMat = rc.CreateMaterial(
+                ZHLN::COM::MaterialConfig {
+                    .baseColor   = {1.0f, 1.0f, 1.0f, 1.0f},
+                    .metallic    = 0.0f,
+                    .roughness   = 0.05f,
+                    .alphaCutoff = 0.5f,
+                    .albedoMap   = *mask,
+                    .alphaMode   = 1
+                },
+                ZHLN::COM::MaterialTransmissionDesc {.transmissionMap = *transmission, .transmissionFactor = 1.0f}
+            );
+            ZHLN::COM::MaterialConfig        queriedPaneConfig {};
+            ZHLN::COM::MaterialTransmissionDesc queriedPaneTrans {};
+            if (!wallMat || !paneMat || !rc.GetMaterial(*paneMat, ZHLN::COM::OutChain(queriedPaneConfig, queriedPaneTrans)).HasValue() ||
+                queriedPaneConfig.alphaMode != 1u || queriedPaneTrans.transmissionMap != *transmission) {
                 return std::unexpected(TransparentMaterialError::MaterialCreationFailed);
             }
             engine->Assets()->SpawnBox(
                 {4.0f, 3.0f, 0.04f},
                 ZHLN::COM::SpawnPose {.position = {0.0, 0.0, -1.0}},
-                ZHLN::COM::SpawnVisualOverride {.material = *wallMat}
+                *wallMat
             );
             const ZHLN::Entity pane = engine->Assets()->SpawnBox(
-                {1.0f, 1.0f, 0.02f}, ZHLN::COM::SpawnVisualOverride {.material = *paneMat}
+                {1.0f, 1.0f, 0.02f}, *paneMat
             );
             reg.Patch<ZHLN::Components::MeshComponent>(pane, [](auto& mesh) { mesh.flags |= ZHLN::DrawFlags::ExcludeFromTLAS; });
             ZHLN::Test::Headless::TickFrames(*engine, 6);

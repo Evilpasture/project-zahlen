@@ -7,6 +7,7 @@
 
 #include "render/DrawCommands.hpp"
 #include "render/GenerationalPool.hpp"
+#include "render/Material.hpp"
 #include "vulkan/Rendering.hpp"
 #include "vulkan/diagnostics/GPUDiagnostics.hpp"
 #include <Zahlen/Core/Description.hpp>

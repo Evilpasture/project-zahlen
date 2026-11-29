@@ -72,8 +72,8 @@ struct CameraLookAtTestSuite {
             auto& rc = *engine->Graphics();
             DisableJitterAndVignette(*engine);
 
-            auto redMatRes   = rc.CreateMaterial(ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 0.5f, .baseColor = {1.0f, 0.0f, 0.0f, 1.0f}});
-            auto greenMatRes = rc.CreateMaterial(ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 0.5f, .baseColor = {0.0f, 1.0f, 0.0f, 1.0f}});
+            auto redMatRes   = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {1.0f, 0.0f, 0.0f, 1.0f}, .metallic = 0.0f, .roughness = 0.5f});
+            auto greenMatRes = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.0f, 1.0f, 0.0f, 1.0f}, .metallic = 0.0f, .roughness = 0.5f});
             if (!redMatRes || !greenMatRes) {
                 return std::unexpected(CameraLookAtError::EngineInitFailed);
             }
@@ -82,12 +82,12 @@ struct CameraLookAtTestSuite {
             const ZHLN::Entity target = engine->Assets()->SpawnBox(
                 {0.8f, 0.8f, 0.8f},
                 ZHLN::COM::SpawnPose {.position = {4.0, 1.0, 0.0}},
-                ZHLN::COM::SpawnVisualOverride {.material = *redMatRes}
+                *redMatRes
             );
             const ZHLN::Entity decoy = engine->Assets()->SpawnBox(
                 {0.8f, 0.8f, 0.8f},
                 ZHLN::COM::SpawnPose {.position = {0.0, 1.0, 0.0}},
-                ZHLN::COM::SpawnVisualOverride {.material = *greenMatRes}
+                *greenMatRes
             );
             ZHLN::Test::ExpectTrue(reg.IsAlive(target));
             ZHLN::Test::ExpectTrue(reg.IsAlive(decoy));

@@ -428,14 +428,13 @@ auto CreateTestHandgun(ZHLN::COM::IEngine& engine, ZHLN::Entity player, float it
 
     auto addPart = [&](std::string_view name, FVec3 halfExtents, FVec3 localPosition, Quat localRotation, FVec4 color,
                        float metallic) {
-        ZHLN::MaterialDesc materialDesc;
-        materialDesc.metallic         = metallic;
-        materialDesc.roughness        = 0.32f;
-        materialDesc.baseColor        = {color.x, color.y, color.z, color.w};
-        const ZHLN::Material material = [&]{ auto r = engine.Graphics()->CreateMaterial(materialDesc); return r.HasValue() ? r.value : ZHLN::Material{}; }();
         const ZHLN::Entity part = engine.Assets()->SpawnBox(
             FVec3{halfExtents} * scale,
-            ZHLN::COM::SpawnVisualOverride {.material = material}
+            ZHLN::COM::MaterialConfig {
+                .baseColor = {color.x, color.y, color.z, color.w},
+                .metallic  = metallic,
+                .roughness = 0.32f,
+            }
         );
         entities.AttachMany(part, ZHLN::Components::HierarchyComponent {.parent = handgun});
         entities.Patch<ZHLN::Components::TransformComponent>(part, [&](auto& transform) -> auto {
