@@ -36,6 +36,12 @@ void Release(PhysicsContext& physics, Components::CharacterBodyComponent& compon
     }
 }
 
+void Release(PhysicsContext& physics, Components::SensorComponent& component) {
+    if (const auto id = std::exchange(component.bodyID, Physics::BodyID::Null()); id != Physics::BodyID::Null()) {
+        physics.DestroyBody(id);
+    }
+}
+
 void Release(PhysicsContext& physics, Components::RagdollComponent& component) {
     component.isAddedToPhysics = false;
     if (const auto id = std::exchange(component.ragdollID, Physics::RagdollID::Invalid); id != Physics::RagdollID::Invalid) {
@@ -56,6 +62,10 @@ void Release(Engine& engine, Components::DynamicBodyComponent& component) {
 }
 
 void Release(Engine& engine, Components::CharacterBodyComponent& component) {
+    Release(engine.Physics(), component);
+}
+
+void Release(Engine& engine, Components::SensorComponent& component) {
     Release(engine.Physics(), component);
 }
 

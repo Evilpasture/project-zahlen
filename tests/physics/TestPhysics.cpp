@@ -6,6 +6,7 @@
 #include <Zahlen/COM/ILogicWorld.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/COM/LogicWorldFactory.hpp>
+#include <Zahlen/ECS/Components.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Vec3.hpp>
@@ -33,9 +34,16 @@ static_assert([]<typename B = ZHLN::Physics::Box> {
 static_assert([]<typename Sim = ZHLN::COM::ISimulation> {
     return requires(Sim& s, ZHLN::Physics::PhysicsMaterialID mat) {
         s.CreateBody(ZHLN::Physics::Box {}, ZHLN::Physics::StaticBody {}, mat, ZHLN::Physics::MovingBroadphase {});
-        s.CreateBody(ZHLN::Physics::Box {}, ZHLN::Physics::DynamicBody {}, mat);
-        s.CreateBody(ZHLN::Physics::Box {}, ZHLN::Physics::KinematicBody {}, mat);
+        s.CreateBody(ZHLN::Physics::Box {}, ZHLN::Physics::StaticBody {}, ZHLN::Physics::Sensor {});
+        s.CreateBody(ZHLN::Physics::Box {}, ZHLN::Physics::DynamicBody {}, mat, ZHLN::Physics::Sensor {});
+        s.CreateBody(ZHLN::Physics::Box {}, ZHLN::Physics::KinematicBody {}, mat, ZHLN::Physics::Sensor {});
         s.CreateBody(ZHLN::Physics::Capsule {}, ZHLN::Physics::CharacterBody {}, ZHLN::Physics::CollisionFilter {});
+    };
+}());
+
+static_assert([]<typename Sim = ZHLN::COM::ISimulation> {
+    return !requires(Sim& s) {
+        s.CreateBody(ZHLN::Physics::Capsule {}, ZHLN::Physics::CharacterBody {}, ZHLN::Physics::Sensor {});
     };
 }());
 
@@ -283,6 +291,10 @@ struct PhysicsTestSuite {
                 ZHLN::Physics::Capsule {}, ZHLN::Physics::CharacterBody {}, matID));
             ZHLN::Test::ExpectTrue(!charMat.HasValue() && charMat.error == ZHLN::ErrorCode(ZHLN::COM::Error::UnsupportedExtension));
 
+            const auto charSensor = sim.CreateCharacterRaw(ZHLN::COM::InChain(
+                ZHLN::Physics::Capsule {}, ZHLN::Physics::CharacterBody {}, ZHLN::Physics::Sensor {}));
+            ZHLN::Test::ExpectTrue(!charSensor.HasValue() && charSensor.error == ZHLN::ErrorCode(ZHLN::COM::Error::UnsupportedExtension));
+
             // Top-level and nested MeshAsset validation: Invalid ID -> InvalidArgument, uncached valid ID -> AssetNotCached.
             const auto badTopMesh = sim.CreateBody(
                 ZHLN::Physics::MeshAsset {.id = ZHLN::CollisionAssetID::Invalid}, ZHLN::Physics::StaticBody {});
@@ -501,6 +513,112 @@ struct PhysicsTestSuite {
             const auto badLimits = sim.CreateConstraint(
                 anchor.value, bob.value, ZHLN::Physics::DistanceConstraint {.minDistance = 5.0f, .maxDistance = 2.0f});
             ZHLN::Test::ExpectTrue(!badLimits.HasValue() && badLimits.error == ZHLN::ErrorCode(ZHLN::COM::Error::InvalidArgument));
+            return {};
+        }
+
+        std::expected<void, ZHLN::ErrorCode> sensors_contacts_triggers_queries_and_entity_resolution() {
+            auto  world    = MakePhysicsWorld();
+            auto& sim      = *world->Simulation();
+            auto& entities = *world->Entities();
+
+            const auto floor = sim.CreateBody(
+                ZHLN::Physics::Box {{10.0f, 0.5f, 10.0f}},
+                ZHLN::Physics::StaticBody {.position = DVec3 {0.0, -0.5, 0.0}}
+            );
+            const auto sensor = sim.CreateBody(
+                ZHLN::Physics::Box {{1.5f, 0.4f, 1.5f}},
+                ZHLN::Physics::StaticBody {.position = DVec3 {0.0, 2.0, 0.0}},
+                ZHLN::Physics::Sensor {}
+            );
+            const auto ball = sim.CreateBody(
+                ZHLN::Physics::Sphere {0.35f},
+                ZHLN::Physics::DynamicBody {.position = DVec3 {0.0, 3.5, 0.0}}
+            );
+            if (!ZHLN::Test::ExpectTrue(floor.HasValue() && sensor.HasValue() && ball.HasValue())) {
+                return {};
+            }
+
+            ZHLN::Test::ExpectFalse(sim.IsSensor(floor.value));
+            ZHLN::Test::ExpectTrue(sim.IsSensor(sensor.value));
+            ZHLN::Test::ExpectFalse(sim.IsSensor(ball.value));
+
+            const ZHLN::Entity sensorEntity = entities.Spawn(ZHLN::Components::SensorComponent {.bodyID = sensor.value});
+            const ZHLN::Entity ballEntity   = entities.Spawn(ZHLN::Components::DynamicBodyComponent {.bodyID = ball.value});
+            ZHLN::Test::ExpectTrue(sim.EntityForBody(sensor.value) == sensorEntity);
+            ZHLN::Test::ExpectTrue(sim.EntityForBody(ball.value) == ballEntity);
+            ZHLN::Test::ExpectTrue(sim.EntityForBody(floor.value) == ZHLN::Entity::Null());
+
+            // Raycasts and shapecasts pass straight through sensor volumes, while overlap queries include them.
+            const auto rayDown = sim.Raycast(DVec3 {0.0, 2.8, 0.0}, FVec3 {0.0f, -1.0f, 0.0f}, 10.0f, ball.value);
+            ZHLN::Test::ExpectTrue(rayDown.hasHit && rayDown.bodyID == floor.value);
+
+            const auto castDown = sim.Shapecast(
+                ZHLN::Physics::Sphere {0.2f}, DVec3 {0.0, 2.8, 0.0}, ZHLN::Quat::Identity(),
+                FVec3 {0.0f, -1.0f, 0.0f}, 10.0f, ball.value
+            );
+            ZHLN::Test::ExpectTrue(castDown.HasValue() && castDown.value.hasHit && castDown.value.bodyID == floor.value);
+
+            const auto overlapped = sim.Overlap(ZHLN::Physics::Sphere {0.5f}, DVec3 {0.0, 2.0, 0.0});
+            ZHLN::Test::ExpectTrue(overlapped.has_value() &&
+                                   std::ranges::find(*overlapped, ZHLN::Physics::BodyID(sensor.value)) != overlapped->end());
+
+            bool sawAdded      = false;
+            bool sawRemoved    = false;
+            bool sawFloorHit   = false;
+            for (int step = 0; step < 90; ++step) {
+                sim.Step(1.0f / 60.0f);
+                for (const auto& ev : sim.TriggerEvents()) {
+                    if (ev.sensorBody == sensor.value && ev.otherBody == ball.value) {
+                        ZHLN::Test::ExpectTrue(ev.sensorEntity == sensorEntity);
+                        ZHLN::Test::ExpectTrue(ev.otherEntity == ballEntity);
+                        if (ev.type == ZHLN::Physics::ContactType::Added) sawAdded = true;
+                        if (ev.type == ZHLN::Physics::ContactType::Removed) sawRemoved = true;
+                    }
+                }
+                for (const auto& sc : sim.SensorEvents()) {
+                    ZHLN::Test::ExpectTrue(sc.isSensor);
+                    ZHLN::Test::ExpectEq(sc.impulse, 0.0f);
+                }
+                for (const auto& c : sim.ContactEvents()) {
+                    if (!c.isSensor && (c.body1 == floor.value || c.body2 == floor.value)) {
+                        sawFloorHit = true;
+                    }
+                }
+            }
+            ZHLN::Test::ExpectTrue(sawAdded);
+            ZHLN::Test::ExpectTrue(sawRemoved);
+            ZHLN::Test::ExpectTrue(sawFloorHit);
+
+            // Ball fell unimpeded through the sensor at y = 2.0 and came to rest on the floor near y = 0.35.
+            const auto finalBallPos = sim.BodyPosition(ball.value);
+            ZHLN::Test::ExpectTrue(finalBallPos.HasValue() && finalBallPos.value.y < 0.75);
+
+            // CharacterVirtual overlapping a sensor also emits a TriggerEvent resolved to CharacterBodyComponent.
+            const auto character = sim.CreateCapsuleCharacter(
+                0.5f, 0.3f, ZHLN::Physics::CharacterBody {.position = DVec3 {0.0, 2.0, 0.0}}
+            );
+            if (ZHLN::Test::ExpectTrue(character.HasValue() && character.value != ZHLN::Physics::CharacterID::Null())) {
+                const ZHLN::Entity charEntity =
+                    entities.Spawn(ZHLN::Components::CharacterBodyComponent {.bodyID = character.value});
+                sim.SetVelocity(character.value, FVec3 {0.0f, -1.0f, 0.0f});
+                sim.Step(1.0f / 60.0f);
+                bool sawCharacterTrigger = false;
+                for (const auto& ev : sim.TriggerEvents()) {
+                    if (ev.sensorBody == sensor.value && ev.otherBody == character.value) {
+                        ZHLN::Test::ExpectTrue(ev.sensorEntity == sensorEntity);
+                        ZHLN::Test::ExpectTrue(ev.otherEntity == charEntity);
+                        sawCharacterTrigger = true;
+                    }
+                }
+                ZHLN::Test::ExpectTrue(sawCharacterTrigger);
+                entities.Despawn(charEntity);
+            }
+
+            // Despawning SensorComponent entity and flushing retires the underlying sensor body.
+            entities.Despawn(sensorEntity);
+            world->Flush();
+            ZHLN::Test::ExpectFalse(sim.BodyPosition(sensor.value).HasValue());
+            ZHLN::Test::ExpectFalse(sim.IsSensor(sensor.value));
             return {};
         }
     };

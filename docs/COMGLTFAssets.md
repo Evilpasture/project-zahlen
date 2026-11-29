@@ -18,6 +18,29 @@ auto entities = engine->Assets()->Instantiate(asset->hash);
 Core's capability boundary; the document and orchestration remain host data.
 This example omits application-specific error/texture lifetime handling.
 
+## Plugin importer registration
+
+When `zahlen_plugin_gltf` is loaded as an application plugin
+(`App::LoadPlugin("gltf")`), its `OnStart` hook registers a `COM::IAssetImporter`
+for `"gltf"` (matching `.gltf` and `.glb` paths) on `IAssetLibrary` and
+unregisters it in `OnStop`. Callers that do not need direct `GLTF::Document`
+access can load and spawn prefabs through `IAssetLibrary` without linking
+`zahlen_gltf_assets`:
+
+```cpp
+auto hash = engine->Assets()->LoadPrefab("models/crate.glb");
+if (!hash.HasValue()) return hash.error;
+Entity root = engine->Assets()->SpawnPrefab(hash.value, spawnParams);
+```
+
+`LoadPrefabFromBytes` accepts borrowed memory and an optional
+`COM::ImporterFormatDesc` chain node when `virtualPath` has no file extension;
+remaining chain nodes such as `COM::AssetImportOptions` or `GLTF::ImportOptions`
+are forwarded to the importer. `Scene::Instantiate` resolves uncached
+`ShapeKind::Prefab` entries through `IAssetLibrary::LoadPrefab` before spawning
+entities. Textures uploaded through the plugin are owned by the plugin instance
+and unloaded in `OnStop`.
+
 ## Data and source ownership
 
 `Decode(bytes, virtualPath, bytesPath, options, assets)` consumes borrowed

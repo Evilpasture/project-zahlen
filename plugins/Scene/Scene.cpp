@@ -4,6 +4,7 @@
 #include "Scene.hpp"
 #include "SceneExtraction.hpp"
 #include "SceneFields.hpp"
+#include <Zahlen/COM/IAssetImporter.hpp>
 #include <Zahlen/Core/Defer.hpp>
 #include <Zahlen/Core/Reflection/Enums.hpp>
 #include <Zahlen/ECS/Components.hpp>
@@ -86,10 +87,7 @@ auto StampSource(COM::IEntities& entities, ZHLN::Entity entity, const Entity& de
                       ) != nullptr;
 }
 
-} // namespace
-
-auto Validate(const COM::IAssetLibrary& assets, const Document& description) -> std::expected<void, ErrorCode> {
-    // Resolve dependencies before touching the world. Importers remain host-owned.
+[[nodiscard]] auto ValidateStructure(const Document& description) -> std::expected<void, ErrorCode> {
     for (const auto& entity: description.entities) {
         if (static_cast<uint8_t>(entity.shape) > static_cast<uint8_t>(ShapeKind::Cone) ||
             static_cast<uint8_t>(entity.body) > static_cast<uint8_t>(BodyKind::Kinematic))
@@ -97,15 +95,56 @@ auto Validate(const COM::IAssetLibrary& assets, const Document& description) -> 
         if ((entity.shape == ShapeKind::Sphere || entity.shape == ShapeKind::Cylinder || entity.shape == ShapeKind::Cone) &&
             (!std::isfinite(entity.extent) || entity.extent <= 0 || !std::isfinite(entity.halfExtents.y) || entity.halfExtents.y <= 0))
             return std::unexpected(COM::Error::InvalidArgument);
+    }
+    for (const auto& light: description.lights)
+        if (!Reflect::StringToEnum<LightType>(light.type))
+            return std::unexpected(Error::UnknownLightType);
+    return {};
+}
+
+[[nodiscard]] auto EnsurePrefabsLoaded(
+    COM::IAssetLibrary&       assets,
+    const Document&           description,
+    const InstantiateOptions& options
+) -> std::expected<void, ErrorCode> {
+    for (const auto& entity: description.entities) {
+        if (entity.shape != ShapeKind::Prefab)
+            continue;
+        if (entity.source.empty())
+            return std::unexpected(Error::PrefabNotFound);
+        const COM::StringView sourceView(entity.source);
+        const auto            existing = assets.DescribePrefab(assets.PrefabHash(sourceView));
+        if (existing.HasValue() && existing.value.gpuResourcesReady)
+            continue;
+
+        COM::Result<uint64_t> loaded =
+            options.buildBLAS
+                ? assets.LoadPrefab(sourceView)
+                : assets.LoadPrefab(sourceView, COM::AssetImportOptions {.buildBLAS = false, .buildColliders = true});
+        if (!options.buildBLAS && !loaded.HasValue() && loaded.error == ErrorCode(COM::Error::UnsupportedExtension)) {
+            loaded = assets.LoadPrefab(sourceView);
+        }
+        if (!loaded.HasValue())
+            return std::unexpected(Error::PrefabNotFound);
+        const auto loadedInfo = assets.DescribePrefab(loaded.value);
+        if (!loadedInfo.HasValue() || !loadedInfo.value.gpuResourcesReady)
+            return std::unexpected(Error::PrefabNotFound);
+    }
+    return {};
+}
+
+} // namespace
+
+auto Validate(const COM::IAssetLibrary& assets, const Document& description) -> std::expected<void, ErrorCode> {
+    if (const auto structure = ValidateStructure(description); !structure)
+        return structure;
+    for (const auto& entity: description.entities) {
         if (entity.shape == ShapeKind::Prefab) {
             const auto info = assets.DescribePrefab(assets.PrefabHash(COM::StringView(entity.source)));
             if (!info.HasValue() || !info.value.gpuResourcesReady)
                 return std::unexpected(Error::PrefabNotFound);
         }
     }
-    for (const auto& light: description.lights)
-        if (!Reflect::StringToEnum<LightType>(light.type))
-            return std::unexpected(Error::UnknownLightType);
     return {};
 }
 
@@ -121,6 +160,10 @@ auto Instantiate(
     instance.entities.reserve(description.entities.size());
     instance.lights.reserve(description.lights.size());
 
+    if (const auto structure = ValidateStructure(description); !structure)
+        return std::unexpected(structure.error());
+    if (const auto prefabs = EnsurePrefabsLoaded(assets, description, options); !prefabs)
+        return std::unexpected(prefabs.error());
     if (const auto valid = Validate(assets, description); !valid)
         return std::unexpected(valid.error());
     bool  committed = false;

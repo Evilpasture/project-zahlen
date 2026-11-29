@@ -57,6 +57,7 @@ struct alignas(64) BodyTable {
     AtomicBuffer<JPH::EMotionType> slotMotionTypes;
     AtomicBuffer<uint32_t>         slotBodyIDs;
     AtomicBuffer<uint32_t>         slotMaterialIDs;
+    AtomicBuffer<uint8_t>          slotIsSensor;
     AtomicBuffer<uint64_t>         joltIndexToBodyID;
     JPH::Array<const void*>        joltBodyPtrs;
 

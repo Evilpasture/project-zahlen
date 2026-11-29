@@ -8,9 +8,10 @@
 #include <Jolt/Jolt.h>
 // clang-format on
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
-#include <Jolt/Physics/Body/BodyLock.h>
+#include <Jolt/Physics/Body/BodyLockMulti.h>
 #include <Jolt/Physics/Constraints/HingeConstraint.h>
 #include <Jolt/Physics/Constraints/SliderConstraint.h>
+#include <array>
 #include <physics/Physics.hpp>
 
 namespace ZHLN::Physics {
@@ -38,9 +39,11 @@ void PhysicsWorld::ProcessCommands(std::span<Command> commands, CharacterManager
                 if (id.IsInvalid()) {
                     const MaterialData        mat = ResolveMaterial(c.materialID);
                     JPH::BodyCreationSettings settings(cmd.shape, pos, rot, c.motion, static_cast<JPH::ObjectLayer>(c.layer));
-                    settings.mUserData    = c.bodyID.Pack();
-                    settings.mFriction    = mat.friction;
-                    settings.mRestitution = mat.restitution;
+                    settings.mUserData                     = c.bodyID.Pack();
+                    settings.mFriction                     = mat.friction;
+                    settings.mRestitution                  = mat.restitution;
+                    settings.mIsSensor                     = c.isSensor;
+                    settings.mCollideKinematicVsNonDynamic = c.collideKinematicVsNonDynamic;
 
                     if (c.motion == JPH::EMotionType::Dynamic) {
                         settings.mAllowSleeping  = true;
@@ -64,6 +67,7 @@ void PhysicsWorld::ProcessCommands(std::span<Command> commands, CharacterManager
 
                 bt.slotBodyIDs[slot].store(id.GetIndexAndSequenceNumber(), std::memory_order::release);
                 bt.slotMaterialIDs[slot].store(c.materialID, std::memory_order::relaxed);
+                bt.slotIsSensor[slot].store(c.isSensor ? 1u : 0u, std::memory_order::release);
 
                 const uint32_t jIdx = id.GetIndexAndSequenceNumber() & JPH::BodyID::cMaxBodyIndex;
                 ZHLN::Assert(
@@ -214,24 +218,28 @@ void PhysicsWorld::ProcessCommands(std::span<Command> commands, CharacterManager
                     break;
                 }
 
-                JPH::BodyLockWrite lock1(system->GetBodyLockInterface(), id1);
-                JPH::BodyLockWrite lock2(system->GetBodyLockInterface(), id2);
-
-                if (lock1.Succeeded() && lock2.Succeeded()) {
-                    auto* joltConstraint = std::visit(
-                        [&](const auto& params) -> JPH::Constraint* {
-                            return CreateNativeConstraint(&lock1.GetBody(), &lock2.GetBody(), params);
-                        },
-                        c.params
-                    );
-                    if (joltConstraint != nullptr) {
-                        joltConstraint->AddRef();
-                        system->AddConstraint(joltConstraint);
-
-                        const uint32_t slot    = c.constraintID.index;
-                        constraints[slot]      = joltConstraint;
-                        constraintStates[slot] = SlotState::Alive;
+                const std::array<JPH::BodyID, 2> lockIDs {id1, id2};
+                JPH::Constraint*                 joltConstraint = nullptr;
+                {
+                    JPH::BodyLockMultiWrite lock(system->GetBodyLockInterface(), lockIDs.data(), 2);
+                    JPH::Body*              b1 = lock.GetBody(0);
+                    JPH::Body*              b2 = lock.GetBody(1);
+                    if (b1 != nullptr && b2 != nullptr) {
+                        joltConstraint = std::visit(
+                            [&](const auto& params) -> JPH::Constraint* {
+                                return CreateNativeConstraint(b1, b2, params);
+                            },
+                            c.params
+                        );
                     }
+                }
+                if (joltConstraint != nullptr) {
+                    joltConstraint->AddRef();
+                    system->AddConstraint(joltConstraint);
+
+                    const uint32_t slot    = c.constraintID.index;
+                    constraints[slot]      = joltConstraint;
+                    constraintStates[slot] = SlotState::Alive;
                 }
                 break;
             }

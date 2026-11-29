@@ -9,10 +9,18 @@
 namespace ZHLN {
 class RenderContext;
 
-// Frame-plan camera projection. The phase owner invokes it sequentially before
-// the render graph, with only the camera data and render service it needs.
+// Frame-plan camera tracking and projection. Evaluates CameraFollowComponent
+// targets first (even on headless zero-viewport runs), then projects active
+// viewports ahead of the render graph.
 class CameraSystem {
   public:
-    static void Update(ECS::Query<Components::CameraComponent&> cameras, ECS::Res<RenderContext> render);
+    using CameraQuery = ECS::Query<
+        Components::CameraComponent&,
+        Components::CameraFollowComponent&,
+        const Components::WorldTransformComponent,
+        const Components::TransformComponent,
+        const Components::PendingDestroy>;
+
+    static void Update(CameraQuery cameras, ECS::Res<RenderContext> render, FrameDt frameDt);
 };
 } // namespace ZHLN

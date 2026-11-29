@@ -18,6 +18,7 @@
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Collect.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
+#include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Math/Vec3.hpp>
@@ -30,10 +31,25 @@
 
 namespace ZHLN::COM {
 
+// Normalized sensor/trigger overlap event resolved to ECS entity handles when
+// owned by components. Either entity is Entity::Null() when the corresponding
+// body was created directly through ISimulation without an entity owner.
+struct TriggerEvent {
+    Entity               sensorEntity  = Entity::Null();
+    Entity               otherEntity   = Entity::Null();
+    Physics::BodyID      sensorBody    = Physics::BodyID::Null();
+    Physics::BodyID      otherBody     = Physics::BodyID::Null();
+    ZHLN::DVec3          contactPoint  {};
+    ZHLN::FVec3          contactNormal {};
+    Physics::ContactType type          = Physics::ContactType::Added;
+};
+
 // The physics vocabulary, checked rather than assumed.
 static_assert(std::is_standard_layout_v<Physics::BodyID> && std::is_trivially_copyable_v<Physics::BodyID>);
 static_assert(std::is_standard_layout_v<Physics::RaycastResult> && std::is_trivially_copyable_v<Physics::RaycastResult>);
 static_assert(std::is_standard_layout_v<Physics::BodyStateSnapshot> && std::is_trivially_copyable_v<Physics::BodyStateSnapshot>);
+static_assert(std::is_standard_layout_v<Physics::ContactEvent> && std::is_trivially_copyable_v<Physics::ContactEvent>);
+static_assert(std::is_standard_layout_v<TriggerEvent> && std::is_trivially_copyable_v<TriggerEvent>);
 static_assert(std::is_standard_layout_v<Physics::DebugDrawData> && std::is_trivially_copyable_v<Physics::DebugDrawData>);
 static_assert(std::is_standard_layout_v<FVec3> && std::is_trivially_copyable_v<FVec3>);
 static_assert(std::is_standard_layout_v<DVec3> && std::is_trivially_copyable_v<DVec3>);
@@ -121,6 +137,14 @@ struct ISimulation : IObject {
     // valid until the next call or the next step, and are never freed by the
     // caller -- the memory belongs to the library that allocated it.
     [[nodiscard]] virtual Physics::DebugDrawData DebugGeometry(bool shapes, bool constraints, bool wireframe) noexcept = 0;
+
+    // Sensor queries and per-frame/per-step contact and trigger event buffers.
+    // ContactEventsRaw and TriggerEventsRaw follow the count-then-fill
+    // convention used by Collect: pass (nullptr, 0) to query the total count.
+    [[nodiscard]] virtual bool     IsSensor(Physics::BodyID body) const noexcept = 0;
+    [[nodiscard]] virtual Entity   EntityForBody(Physics::BodyID body) const noexcept = 0;
+    [[nodiscard]] virtual uint32_t ContactEventsRaw(Physics::ContactEvent* events, uint32_t capacity) const noexcept = 0;
+    [[nodiscard]] virtual uint32_t TriggerEventsRaw(TriggerEvent* events, uint32_t capacity) const noexcept = 0;
 
     // --- Ergonomics: compiled in the consumer's TU, never in the library ---
 
@@ -260,6 +284,20 @@ struct ISimulation : IObject {
         -> std::expected<std::vector<Physics::BodyID>, ErrorCode> {
         const auto chain = InChain(shape);
         return Collect<&ISimulation::OverlapRaw>(*this, static_cast<const ChainInNode*>(chain), position, rotation);
+    }
+
+    [[nodiscard]] auto ContactEvents() const -> std::vector<Physics::ContactEvent> {
+        return Collect<&ISimulation::ContactEventsRaw>(*this);
+    }
+
+    [[nodiscard]] auto SensorEvents() const -> std::vector<Physics::ContactEvent> {
+        auto events = ContactEvents();
+        std::erase_if(events, [](const Physics::ContactEvent& ev) noexcept { return !ev.isSensor; });
+        return events;
+    }
+
+    [[nodiscard]] auto TriggerEvents() const -> std::vector<TriggerEvent> {
+        return Collect<&ISimulation::TriggerEventsRaw>(*this);
     }
 
 protected:

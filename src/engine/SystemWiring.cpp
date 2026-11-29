@@ -46,6 +46,7 @@ void HotReload(Engine& engine, float, FrameContext&) {
 void Physics(Engine& engine, float dt, FrameContext& ctx) {
     const auto& character = engine.GetPhysicsSubstepHooks();
     ZHLN::ScopedTimer profTimer("ECS System: Physics & Movement");
+    engine.Physics().ClearContactEvents();
     for (uint32_t step = 0; step < ctx.fixedSteps; ++step) {
         if (character.preStep != nullptr) {
             character.preStep(engine, kFixedStepDt);

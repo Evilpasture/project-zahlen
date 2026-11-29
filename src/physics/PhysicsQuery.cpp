@@ -93,7 +93,11 @@ class QueryFilter final: public JPH::BodyFilter {
         if (inBodyID == _ignoreID) {
             return false;
         }
-        return FindBodyID(_world, inBodyID).has_value();
+        const auto handle = FindBodyID(_world, inBodyID);
+        if (!handle.has_value()) {
+            return false;
+        }
+        return _world.bodyTable.slotIsSensor[handle->index].load(std::memory_order::acquire) == 0u;
     }
 };
 

@@ -6,6 +6,10 @@
 #include <Zahlen/App.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IEntities.hpp>
+#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Math/Angles.hpp>
+#include <Zahlen/Math/Camera.hpp>
+#include <Zahlen/Math/Quat.hpp>
 #include <cmath>
 #include <limits>
 
@@ -172,6 +176,92 @@ struct CameraHostsSuite {
                                     });
             ExpectTrue(result.has_value());
             ExpectTrue(ran);
+            return {};
+        }
+
+        std::expected<void, ErrorCode> camera_look_at_and_declarative_camera_follow_component() {
+            const auto cameraForward = [](const Camera& c) noexcept -> FVec3 {
+                const RadF p = c.pitch.ToRadians();
+                const RadF y = c.yaw.ToRadians();
+                return FVec3 {Cos(y) * Cos(p), Sin(p), Sin(y) * Cos(p)}.Normalized();
+            };
+
+            Camera cam {};
+            cam.position = {0.0f, 0.0f, 10.0f};
+            cam.LookAt({0.0f, 0.0f, 0.0f});
+            ExpectTrue(std::abs(cam.yaw.value - (-90.0f)) < 1e-3f);
+            ExpectTrue(std::abs(cam.pitch.value) < 1e-3f);
+            ExpectTrue((cameraForward(cam) - FVec3 {0.0f, 0.0f, -1.0f}).LengthSquared() < 1e-5f);
+
+            // Degenerate zero-distance target leaves orientation unchanged; straight-up clamps pitch to 89 deg.
+            cam.LookAt(cam.position);
+            ExpectTrue(std::abs(cam.yaw.value - (-90.0f)) < 1e-3f);
+            cam.LookAt({0.0f, 100.0f, 10.0f});
+            ExpectTrue(std::abs(cam.pitch.value - 89.0f) < 1e-3f);
+
+            auto created = CameraEngine();
+            if (!ExpectTrue(created.has_value()))
+                return {};
+            auto       engine   = std::move(*created);
+            auto&      entities = *engine->Entities();
+            const auto mainCam  = entities.SingletonEntity<Components::MainCameraTagComponent>();
+            if (!ExpectTrue(mainCam.HasValue()))
+                return {};
+
+            const Entity tracked = entities.Spawn(Components::TransformComponent {
+                .position = {4.0f, 2.0f, -6.0f},
+                .rotation = Quat::FromEulerDegrees({{0.0f, 90.0f, 0.0f}}),
+            });
+            entities.Attach(
+                mainCam.value,
+                Components::CameraFollowComponent {
+                    .target           = tracked,
+                    .offset           = {0.0f, 3.0f, 5.0f},
+                    .lookAtOffset     = {0.0f, 1.0f, 0.0f},
+                    .smoothing        = 0.0f,
+                    .localSpaceOffset = false,
+                }
+            );
+
+            ExpectTrue(engine->Tick(0.1f).HasValue());
+            const auto* afterSnap = entities.Get<Components::CameraComponent>(mainCam.value);
+            if (!ExpectTrue(afterSnap != nullptr))
+                return {};
+            ExpectTrue((afterSnap->camera.position - FVec3 {4.0f, 5.0f, -1.0f}).LengthSquared() < 1e-4f);
+            const FVec3 expectedForward = (FVec3 {4.0f, 3.0f, -6.0f} - FVec3 {4.0f, 5.0f, -1.0f}).Normalized();
+            ExpectTrue((cameraForward(afterSnap->camera) - expectedForward).LengthSquared() < 1e-4f);
+
+            entities.Patch<Components::CameraFollowComponent>(mainCam.value, [](auto& follow) {
+                follow.localSpaceOffset = true;
+            });
+            ExpectTrue(engine->Tick(0.1f).HasValue());
+            const FVec3 localPose = entities.Get<Components::CameraComponent>(mainCam.value)->camera.position;
+            // With +90 deg yaw and localSpaceOffset = true, offset (0, 3, 5) rotates away from world +Z.
+            ExpectTrue(std::abs(localPose.z - (-1.0f)) > 1.0f);
+
+            entities.Patch<Components::TransformComponent>(tracked, [](auto& tr) {
+                tr.position = {20.0f, 2.0f, -6.0f};
+            });
+            entities.Patch<Components::CameraFollowComponent>(mainCam.value, [](auto& follow) {
+                follow.localSpaceOffset = false;
+                follow.smoothing        = 4.0f;
+                follow.snapDistance     = 50.0f;
+            });
+            ExpectTrue(engine->Tick(0.1f).HasValue());
+            const FVec3 smoothedPose = entities.Get<Components::CameraComponent>(mainCam.value)->camera.position;
+            ExpectTrue(smoothedPose.x > localPose.x + 1.0f && smoothedPose.x < 19.0f);
+
+            // Teleporting beyond snapDistance (50 m) snaps immediately on the next tick.
+            entities.Patch<Components::TransformComponent>(tracked, [](auto& tr) {
+                tr.position = {200.0f, 2.0f, -6.0f};
+            });
+            ExpectTrue(engine->Tick(0.1f).HasValue());
+            ExpectTrue(std::abs(entities.Get<Components::CameraComponent>(mainCam.value)->camera.position.x - 200.0f) < 1e-3f);
+
+            // Despawning the target leaves the camera pose untouched on subsequent ticks.
+            entities.Despawn(tracked);
+            ExpectTrue(engine->Tick(0.1f).HasValue());
+            ExpectTrue(std::abs(entities.Get<Components::CameraComponent>(mainCam.value)->camera.position.x - 200.0f) < 1e-3f);
             return {};
         }
     };

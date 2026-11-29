@@ -56,6 +56,8 @@ struct CreateRigidPayload {
     JPH::EMotionType motion;
     Layers::ID       layer;
     JPH::EActivation activation;
+    bool             isSensor;
+    bool             collideKinematicVsNonDynamic;
 };
 
 struct CreateCharacterPayload {

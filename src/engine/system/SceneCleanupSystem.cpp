@@ -38,6 +38,7 @@ using PhysicsCleanupQuery = ECS::Query<
     Components::KinematicBodyComponent&,
     Components::DynamicBodyComponent&,
     Components::CharacterBodyComponent&,
+    Components::SensorComponent&,
     Components::RagdollComponent&,
     const Components::PendingDestroy>;
 
@@ -66,6 +67,7 @@ void ReleasePhysics(Engine& engine, PhysicsCleanupQuery query, bool all) {
     CollectSelectedBodies<Components::KinematicBodyComponent>(query, all, bodies);
     CollectSelectedBodies<Components::DynamicBodyComponent>(query, all, bodies);
     CollectSelectedBodies<Components::CharacterBodyComponent>(query, all, bodies);
+    CollectSelectedBodies<Components::SensorComponent>(query, all, bodies);
     if (!bodies.empty()) {
         physics.DestroyBodies(std::span<const Physics::BodyID> {bodies});
     }

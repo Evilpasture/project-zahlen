@@ -50,7 +50,7 @@ enum class ID : uint8_t { NON_MOVING = 0, MOVING = 1 };
 
 namespace Physics {
 struct PhysicsWorld;
-struct ContactEvent;
+struct RawContactRecord;
 
 struct RagdollPartParams {
     uint32_t       jointIndex;
@@ -100,11 +100,13 @@ using ConstraintVariant =
 // Not a wire type: chain dispatchers fill one and hand it to CreateBody.
 struct BodyModifiers {
     SurfaceMaterial   surface {};
-    PhysicsMaterialID materialID       = PhysicsMaterialID::Default;
+    PhysicsMaterialID materialID         = PhysicsMaterialID::Default;
     CollisionFilter   filter {};
-    bool              hasSurface       = false;
-    bool              hasMaterialID    = false;
-    bool              movingBroadphase = false;
+    bool              hasSurface         = false;
+    bool              hasMaterialID      = false;
+    bool              movingBroadphase   = false;
+    bool              isSensor           = false;
+    bool              detectStaticBodies = false;
 };
 
 auto CreateMeshShape(const VertexPosition* vertices, uint32_t vertexCount, const uint32_t* indices, uint32_t indexCount) -> JPH::ShapeRefC;
@@ -257,13 +259,17 @@ class PhysicsContext {
     [[nodiscard]] auto GetCharacterGroundOffset(Physics::CharacterID handle) const -> float;
     [[nodiscard]] auto IsCharacterOnGround(Physics::CharacterID handle) const -> bool;
     [[nodiscard]] auto IsBodyDynamic(Physics::BodyID handle) const -> bool;
+    [[nodiscard]] auto IsSensor(Physics::BodyID handle) const noexcept -> bool;
     [[nodiscard]] auto GetPositionBuffer() const -> BufferView;
     auto               GetRotation(JPH::BodyID bodyID) const -> JPH::Quat;
     void               AddImpulse(Physics::DynamicBodyID handle, ZHLN::FVec3 impulse);
 
     void AddRadialImpulse(ZHLN::DVec3 center, float radius, float maxImpulse);
 
-    [[nodiscard]] auto GetContactEvents() const -> std::pair<const Physics::ContactEvent*, size_t>;
+    void               ClearContactEvents() noexcept;
+    [[nodiscard]] auto GetContactEvents() const -> std::pair<const Physics::RawContactRecord*, size_t>;
+    [[nodiscard]] auto CopyContactEvents(Physics::ContactEvent* outEvents, uint32_t capacity) const noexcept -> uint32_t;
+    [[nodiscard]] auto CopySensorContactEvents(Physics::ContactEvent* outEvents, uint32_t capacity) const noexcept -> uint32_t;
 
     // Typed constraint creation: the parameter struct names the kind, so a
     // hinge's limits can never be fed to a slider. The mailbox re-dispatches
@@ -367,6 +373,9 @@ class PhysicsContext {
     [[nodiscard]] static auto ResolveModifiers(const Physics::MovingBroadphase&) noexcept -> Physics::BodyModifiers {
         return Physics::BodyModifiers {.movingBroadphase = true};
     }
+    [[nodiscard]] static auto ResolveModifiers(const Physics::Sensor& s) noexcept -> Physics::BodyModifiers {
+        return Physics::BodyModifiers {.isSensor = s.enabled, .detectStaticBodies = s.detectStaticBodies};
+    }
     template <Physics::StaticBodyModifier First, Physics::StaticBodyModifier... Rest>
     [[nodiscard]] static auto ResolveModifiers(const First& first, const Rest&... rest) noexcept -> Physics::BodyModifiers {
         Physics::BodyModifiers out = ResolveModifiers(first);
@@ -380,8 +389,11 @@ class PhysicsContext {
                 out.hasMaterialID = true;
             } else if constexpr (std::is_same_v<Mod, Physics::CollisionFilter>) {
                 out.filter = mod;
-            } else {
+            } else if constexpr (std::is_same_v<Mod, Physics::MovingBroadphase>) {
                 out.movingBroadphase = true;
+            } else if constexpr (std::is_same_v<Mod, Physics::Sensor>) {
+                out.isSensor           = mod.enabled;
+                out.detectStaticBodies = mod.detectStaticBodies;
             }
         };
         (merge(rest), ...);
@@ -404,7 +416,8 @@ class PhysicsContext {
     [[nodiscard]] auto ResolveShape(const Physics::ShapeVariant& shape, ZHLN::FVec3 scale) -> JPH::ShapeRefC;
     [[nodiscard]] auto CreateRigidBodyCore(const JPH::ShapeRefC& pinnedShape, ZHLN::DVec3 position, ZHLN::FVec4 rotation,
                                            JPH::EMotionType motionType, Layers::ID layer, JPH::EActivation activation,
-                                           ZHLN::FVec3 velocity, uint32_t materialID, uint32_t category, uint32_t mask)
+                                           ZHLN::FVec3 velocity, uint32_t materialID, uint32_t category, uint32_t mask,
+                                           bool isSensor = false, bool collideKinematicVsNonDynamic = false)
         -> Physics::BodyID;
     [[nodiscard]] auto CreateBodyImpl(const Physics::ShapeVariant& shape, const Physics::StaticBody& role, const Physics::BodyModifiers& mods)
         -> Physics::StaticBodyID;

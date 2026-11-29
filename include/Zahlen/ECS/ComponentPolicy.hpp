@@ -9,7 +9,8 @@ inline constexpr bool IsPhysicsBodyComponent =
     std::is_same_v<T, Components::StaticBodyComponent> ||
     std::is_same_v<T, Components::KinematicBodyComponent> ||
     std::is_same_v<T, Components::DynamicBodyComponent> ||
-    std::is_same_v<T, Components::CharacterBodyComponent>;
+    std::is_same_v<T, Components::CharacterBodyComponent> ||
+    std::is_same_v<T, Components::SensorComponent>;
 
 // Shared data policy: replacing these owners requires engine-side retirement.
 // Hosts may inspect them, but reflective edits must not overwrite handles.
@@ -28,6 +29,7 @@ template <typename Reader>
     if (const auto c = reader.template Get<Components::StaticBodyComponent>(entity)) return c->bodyID;
     if (const auto c = reader.template Get<Components::KinematicBodyComponent>(entity)) return c->bodyID;
     if (const auto c = reader.template Get<Components::CharacterBodyComponent>(entity)) return c->bodyID;
+    if (const auto c = reader.template Get<Components::SensorComponent>(entity)) return c->bodyID;
     return Physics::BodyID::Null();
 }
 
@@ -36,6 +38,7 @@ template <typename Reader>
     return static_cast<bool>(reader.template Get<Components::DynamicBodyComponent>(entity)) ||
            static_cast<bool>(reader.template Get<Components::StaticBodyComponent>(entity)) ||
            static_cast<bool>(reader.template Get<Components::KinematicBodyComponent>(entity)) ||
-           static_cast<bool>(reader.template Get<Components::CharacterBodyComponent>(entity));
+           static_cast<bool>(reader.template Get<Components::CharacterBodyComponent>(entity)) ||
+           static_cast<bool>(reader.template Get<Components::SensorComponent>(entity));
 }
 } // namespace ZHLN

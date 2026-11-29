@@ -10,8 +10,10 @@
 
 #include "TestsFramework.hpp"
 #include <Zahlen/Audio/AudioValues.hpp>
+#include <Zahlen/COM/AssetTypes.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
+#include <Zahlen/COM/IAssetImporter.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/COM/IEngine.hpp>
@@ -23,16 +25,19 @@
 #include <Zahlen/Config.hpp>
 #include <Zahlen/Core/AssetID.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
+#include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/LogLevel.hpp>
 #include <Zahlen/Core/Reflection/CanonicalName.hpp>
 #include <Zahlen/Core/Reflection/LayoutHash.hpp>
 #include <Zahlen/Core/String.hpp>
+#include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Engine/SpawnParams.hpp>
 #include <Zahlen/Input/ActionValues.hpp>
 #include <Zahlen/Input/Input.hpp>
 #include <Zahlen/Math/Geometry2D.hpp>
+#include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
 #include <Zahlen/Physics/PhysicsValues.hpp>
@@ -44,6 +49,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <new>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -216,6 +222,10 @@ struct StaticBodyComponent {
     ZHLN::Physics::StaticBodyID bodyID {};
 };
 
+struct SensorComponent {
+    ZHLN::Physics::BodyID bodyID {};
+};
+
 struct KinematicBodyComponent {
     ZHLN::Physics::KinematicBodyID bodyID {};
 };
@@ -226,6 +236,17 @@ struct DynamicBodyComponent {
 
 struct CharacterBodyComponent {
     ZHLN::Physics::CharacterID bodyID {};
+};
+
+struct CameraFollowComponent {
+    ZHLN::Entity target           = ZHLN::Entity::Null();
+    ZHLN::FVec3  offset           {0.0F, 3.0F, 8.0F};
+    ZHLN::FVec3  lookAtOffset     {};
+    float        smoothing        = 0.0F;
+    float        snapDistance     = 0.0F;
+    bool         localSpaceOffset = false;
+    bool         lookAtTarget     = true;
+    bool         initialized      = false;
 };
 
 // Deliberately wrong: one extra field, so size and hash both diverge from the
@@ -385,6 +406,21 @@ void CheckSimulation(ZHLN::COM::ISimulation& simulation) {
         );
         ZHLN::Test::ExpectTrue(charRes.HasValue());
 
+        const auto sensorRes = simulation.CreateBody(
+            ZHLN::Physics::Box {.halfExtents = {1.0F, 1.0F, 1.0F}},
+            ZHLN::Physics::StaticBody {.position = {0.0, 3.9, 0.0}},
+            ZHLN::Physics::Sensor {}
+        );
+        if (ZHLN::Test::ExpectTrue(sensorRes.HasValue())) {
+            ZHLN::Test::ExpectTrue(simulation.IsSensor(sensorRes.value));
+            ZHLN::Test::ExpectFalse(simulation.IsSensor(floorRes.value));
+            ZHLN::Test::ExpectTrue(simulation.EntityForBody(sensorRes.value) == ZHLN::Entity::Null());
+            simulation.Step(1.0F / 60.0F);
+            ZHLN::Test::ExpectTrue(!simulation.SensorEvents().empty());
+            ZHLN::Test::ExpectTrue(!simulation.TriggerEvents().empty());
+            simulation.DestroyBody(sensorRes.value);
+        }
+
         const std::array<ZHLN::Physics::BodyID, 3> cleanup {
             ZHLN::Physics::BodyID(floorRes.value), ZHLN::Physics::BodyID(sphereRes.value), ZHLN::Physics::BodyID(compoundRes.value)
         };
@@ -488,6 +524,129 @@ void CheckAssets(ZHLN::COM::IAssetLibrary& assets, ZHLN::COM::IEntities& entitie
         ZHLN::Test::ExpectTrue(entities.GetRaw(dynBoxEnt, "ZHLN::Components::StaticBodyComponent") == nullptr);
         entities.Despawn(dynBoxEnt);
     }
+
+    spawnParams.isStaticPhysics = true;
+    spawnParams.isSensor        = true;
+    const ZHLN::Entity sensorBoxEnt = assets.SpawnBox({0.5F, 0.5F, 0.5F}, spawnParams);
+    if (ZHLN::Test::ExpectTrue(sensorBoxEnt != ZHLN::Entity::Null())) {
+        const auto* sensorSlot =
+            static_cast<const ConsumerSide::SensorComponent*>(entities.GetRaw(sensorBoxEnt, "ZHLN::Components::SensorComponent"));
+        ZHLN::Test::ExpectTrue(sensorSlot != nullptr);
+        ZHLN::Test::ExpectTrue(entities.GetRaw(sensorBoxEnt, "ZHLN::Components::StaticBodyComponent") == nullptr);
+        if (sensorSlot != nullptr) {
+            ZHLN::Test::ExpectTrue(simulation.IsSensor(sensorSlot->bodyID));
+            ZHLN::Test::ExpectTrue(simulation.EntityForBody(sensorSlot->bodyID) == sensorBoxEnt);
+        }
+        entities.Despawn(sensorBoxEnt);
+    }
+
+    // Consumer-implemented IAssetImporter registration, format stripping, cache short-circuit, and SpawnPrefab.
+    class MockAssetImporter final : public ZHLN::COM::Implements<MockAssetImporter, ZHLN::COM::IAssetImporter> {
+      public:
+        uint32_t loadCalls   = 0;
+        bool     sawNoBlas   = false;
+
+        auto FormatName() const noexcept -> ZHLN::COM::StringView override {
+            return ZHLN::COM::StringView("mock");
+        }
+
+        auto LoadFromBytes(
+            ZHLN::COM::IAssetLibrary*        lib,
+            ZHLN::COM::IGraphicsDevice*      gfx,
+            ZHLN::COM::Span<const std::byte> bytes,
+            ZHLN::COM::StringView            virtualPath,
+            const ZHLN::COM::ChainInNode*    options
+        ) noexcept -> ZHLN::COM::Result<uint64_t> override {
+            if (lib == nullptr || gfx == nullptr || bytes.size == 0) return ZHLN::COM::Error::NullArgument;
+            return RegisterMockPrefab(*lib, *gfx, virtualPath, options);
+        }
+
+        auto LoadFromVirtualPath(
+            ZHLN::COM::IAssetLibrary*     lib,
+            ZHLN::COM::IGraphicsDevice*   gfx,
+            ZHLN::COM::StringView         virtualPath,
+            const ZHLN::COM::ChainInNode* options
+        ) noexcept -> ZHLN::COM::Result<uint64_t> override {
+            if (lib == nullptr || gfx == nullptr) return ZHLN::COM::Error::NullArgument;
+            return RegisterMockPrefab(*lib, *gfx, virtualPath, options);
+        }
+
+        void UnloadTextures(ZHLN::COM::IGraphicsDevice*) noexcept override {}
+
+      private:
+        auto RegisterMockPrefab(
+            ZHLN::COM::IAssetLibrary&     lib,
+            ZHLN::COM::IGraphicsDevice&   gfx,
+            ZHLN::COM::StringView         virtualPath,
+            const ZHLN::COM::ChainInNode* options
+        ) noexcept -> ZHLN::COM::Result<uint64_t> {
+            (void)gfx;
+            ++loadCalls;
+            // Engine::LoadPrefab* must strip ImporterFormatDesc before forwarding options.
+            const auto optRes = ZHLN::COM::DispatchInChain<ZHLN::COM::AssetImportOptions>(
+                options, [&](const ZHLN::COM::AssetImportOptions& opt) noexcept {
+                    if (!opt.buildBLAS) sawNoBlas = true;
+                });
+            if (!optRes.HasValue()) return optRes.error;
+
+            const std::array<ZHLN::COM::PrefabNodeInfo, 1> nodes {{
+                {.name = ZHLN::String64("root"), .parentIndex = -1, .localTransform = ZHLN::Mat4x4::Identity(), .hasMesh = false}
+            }};
+            const std::array<ZHLN::COM::PrefabPartInfo, 1> parts {{
+                ZHLN::COM::PrefabPartInfo {
+                    .name           = ZHLN::String64("mock_box"),
+                    .meshAsset      = lib.AssetHash(virtualPath),
+                    .materialAsset  = lib.AssetHash("mock://mat"),
+                    .nodeIndex      = 0,
+                    .boundingRadius = 1.0F,
+                    .localMin       = {-0.5F, -0.5F, -0.5F},
+                    .localMax       = {0.5F, 0.5F, 0.5F},
+                }
+            }};
+            return lib.RegisterPrefab(ZHLN::COM::InChain(ZHLN::COM::PrefabRegistrationInfo {
+                .virtualPath         = virtualPath,
+                .emissiveFactorScale = 1.0F,
+                .nodes               = ZHLN::COM::Span<const ZHLN::COM::PrefabNodeInfo>(nodes.data(), nodes.size()),
+                .parts               = ZHLN::COM::Span<const ZHLN::COM::PrefabPartInfo>(parts.data(), parts.size()),
+            }));
+        }
+    };
+
+    ZHLN::Test::ExpectFalse(assets.HasImporter("mock"));
+    const auto unregisteredLoad = assets.LoadPrefab("mock://unregistered.mock");
+    ZHLN::Test::ExpectTrue(!unregisteredLoad.HasValue() &&
+                           unregisteredLoad.error == ZHLN::ErrorCode(ZHLN::COM::Error::NotRegistered));
+
+    auto importer = ZHLN::COM::Ref<MockAssetImporter>::Adopt(new (std::nothrow) MockAssetImporter());
+    if (ZHLN::Test::ExpectTrue(static_cast<bool>(importer))) {
+        ZHLN::Test::ExpectTrue(assets.RegisterImporter(importer.Get()).HasValue());
+        ZHLN::Test::ExpectTrue(assets.HasImporter("mock"));
+        ZHLN::Test::ExpectTrue(assets.HasImporter("scenes/item.MOCK"));
+
+        const std::array<std::byte, 4> payload {std::byte {1}, std::byte {2}, std::byte {3}, std::byte {4}};
+        const auto                     fromBytes = assets.LoadPrefabFromBytes(
+            ZHLN::COM::Span<const std::byte>(payload.data(), payload.size()),
+            "mock://extensionless_blob",
+            ZHLN::COM::ImporterFormatDesc {.format = "mock"},
+            ZHLN::COM::AssetImportOptions {.buildBLAS = false, .buildColliders = false}
+        );
+        ZHLN::Test::ExpectTrue(fromBytes.HasValue());
+        ZHLN::Test::ExpectTrue(importer->sawNoBlas);
+
+        const auto firstLoad = assets.LoadPrefab("mock://cached.mock");
+        const uint32_t callsAfterFirst = importer->loadCalls;
+        const auto secondLoad = assets.LoadPrefab("mock://cached.mock");
+        ZHLN::Test::ExpectTrue(firstLoad.HasValue() && secondLoad.HasValue());
+        ZHLN::Test::ExpectEq(importer->loadCalls, callsAfterFirst);
+
+        const ZHLN::Entity spawnedRoot = assets.SpawnPrefab("mock://auto_spawn.mock");
+        if (ZHLN::Test::ExpectTrue(spawnedRoot != ZHLN::Entity::Null())) {
+            entities.Despawn(spawnedRoot);
+        }
+
+        ZHLN::Test::ExpectTrue(assets.UnregisterImporter(importer.Get()));
+        ZHLN::Test::ExpectFalse(assets.HasImporter("mock"));
+    }
 }
 
 void CheckActions(ZHLN::COM::IActionContext& actions) {
@@ -567,9 +726,11 @@ void CheckEngineComponents(ZHLN::COM::IEntities& entities, ZHLN::COM::ISimulatio
     ZHLN::Test::ExpectTrue(entities.IsEngineComponent("ZHLN::Components::PBRComponent"));
     ZHLN::Test::ExpectTrue(entities.IsEngineComponent("ZHLN::Components::LightComponent"));
     ZHLN::Test::ExpectTrue(entities.IsEngineComponent("ZHLN::Components::StaticBodyComponent"));
+    ZHLN::Test::ExpectTrue(entities.IsEngineComponent("ZHLN::Components::SensorComponent"));
     ZHLN::Test::ExpectTrue(entities.IsEngineComponent("ZHLN::Components::KinematicBodyComponent"));
     ZHLN::Test::ExpectTrue(entities.IsEngineComponent("ZHLN::Components::DynamicBodyComponent"));
     ZHLN::Test::ExpectTrue(entities.IsEngineComponent("ZHLN::Components::CharacterBodyComponent"));
+    ZHLN::Test::ExpectTrue(entities.IsEngineComponent("ZHLN::Components::CameraFollowComponent"));
     ZHLN::Test::ExpectTrue(entities.IsEngineComponent("ZHLN::Components::CSGCutterComponent"));
     ZHLN::Test::ExpectTrue(!entities.IsEngineComponent("ZHLN::Components::PhysicsComponent"));
     ZHLN::Test::ExpectTrue(entities.IsEngineComponent("ZHLN::Components::AudioSourceComponent"));
@@ -606,8 +767,8 @@ void CheckEngineComponents(ZHLN::COM::IEntities& entities, ZHLN::COM::ISimulatio
         ZHLN::Test::ExpectTrue(!entities.EntitiesWith("ZHLN::Components::WorldTransformComponent").empty());
     }
 
-    // SceneResources ownership safety: detaching DynamicBodyComponent over COM must
-    // destroy the underlying Jolt body rather than leaking it.
+    // SceneResources ownership safety: detaching DynamicBodyComponent or SensorComponent
+    // over COM must destroy the underlying Jolt body rather than leaking it.
     const auto sphereBody = simulation.CreateSphereBody(0.5F, ZHLN::Physics::DynamicBody {.position = {0.0, 8.0, 0.0}});
     if (ZHLN::Test::ExpectTrue(sphereBody.HasValue())) {
         void* physSlot = entities.AttachRaw(
@@ -619,6 +780,33 @@ void CheckEngineComponents(ZHLN::COM::IEntities& entities, ZHLN::COM::ISimulatio
             ZHLN::Test::ExpectTrue(entities.DetachRaw(entity, "ZHLN::Components::DynamicBodyComponent"));
             ZHLN::Test::ExpectTrue(!simulation.BodyPosition(sphereBody.value).HasValue());
         }
+    }
+
+    const auto sensorBody = simulation.CreateBody(
+        ZHLN::Physics::Box {.halfExtents = {0.5F, 0.5F, 0.5F}},
+        ZHLN::Physics::StaticBody {.position = {0.0, 12.0, 0.0}},
+        ZHLN::Physics::Sensor {}
+    );
+    if (ZHLN::Test::ExpectTrue(sensorBody.HasValue())) {
+        void* sensorSlot = entities.AttachRaw(
+            entity, "ZHLN::Components::SensorComponent", sizeof(ConsumerSide::SensorComponent), alignof(ConsumerSide::SensorComponent),
+            ZHLN::Reflect::LayoutHash<ConsumerSide::SensorComponent>()
+        );
+        if (ZHLN::Test::ExpectTrue(sensorSlot != nullptr)) {
+            *static_cast<ConsumerSide::SensorComponent*>(sensorSlot) =
+                ConsumerSide::SensorComponent {.bodyID = ZHLN::Physics::BodyID(sensorBody.value)};
+            ZHLN::Test::ExpectTrue(entities.DetachRaw(entity, "ZHLN::Components::SensorComponent"));
+            ZHLN::Test::ExpectTrue(!simulation.BodyPosition(sensorBody.value).HasValue());
+        }
+    }
+
+    void* followSlot = entities.AttachRaw(
+        entity, "ZHLN::Components::CameraFollowComponent", sizeof(ConsumerSide::CameraFollowComponent), alignof(ConsumerSide::CameraFollowComponent),
+        ZHLN::Reflect::LayoutHash<ConsumerSide::CameraFollowComponent>()
+    );
+    if (ZHLN::Test::ExpectTrue(followSlot != nullptr)) {
+        *static_cast<ConsumerSide::CameraFollowComponent*>(followSlot) = ConsumerSide::CameraFollowComponent {};
+        ZHLN::Test::ExpectTrue(entities.DetachRaw(entity, "ZHLN::Components::CameraFollowComponent"));
     }
 
     // Mismatched size or hash is refused closed.

@@ -70,7 +70,8 @@ template <typename Reader>
 
 template <typename Reader>
 [[nodiscard]] auto ExtractBodyKind(const Reader& registry, ZHLN::Entity entity) noexcept -> BodyKind {
-    if (registry.template Get<Components::StaticBodyComponent>(entity)) {
+    if (registry.template Get<Components::StaticBodyComponent>(entity) ||
+        registry.template Get<Components::SensorComponent>(entity)) {
         return BodyKind::Static;
     }
     if (registry.template Get<Components::KinematicBodyComponent>(entity)) {

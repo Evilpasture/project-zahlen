@@ -31,7 +31,13 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, COM::IAppLayer, COM:
 
     // --- COM::IAppLayer ------------------------------------------------------
 
-    auto OnStart(COM::IEngine*) noexcept -> COM::Result<void> override {
+    auto OnStart(COM::IEngine* engine) noexcept -> COM::Result<void> override {
+        if (engine != nullptr && engine->Assets() != nullptr) {
+            if (const auto reg = engine->Assets()->RegisterImporter(static_cast<COM::IAssetImporter*>(this));
+                !reg.HasValue()) {
+                return reg.error;
+            }
+        }
         return {};
     }
 
@@ -48,8 +54,13 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, COM::IAppLayer, COM:
     }
 
     void OnStop(COM::IEngine* engine) noexcept override {
-        if (engine != nullptr && engine->Graphics() != nullptr) {
-            UnloadTextures(engine->Graphics());
+        if (engine != nullptr) {
+            if (engine->Assets() != nullptr) {
+                (void)engine->Assets()->UnregisterImporter(static_cast<COM::IAssetImporter*>(this));
+            }
+            if (engine->Graphics() != nullptr) {
+                UnloadTextures(engine->Graphics());
+            }
         }
     }
 

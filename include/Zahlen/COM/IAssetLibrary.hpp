@@ -36,6 +36,8 @@
 
 namespace ZHLN::COM {
 
+struct IAssetImporter;
+
 static_assert(std::is_standard_layout_v<PrefabFactory::SpawnParams> &&
                   std::is_trivially_copyable_v<PrefabFactory::SpawnParams>,
               "SpawnParams crosses via ChainInNode and must stay a fixed-layout value.");
@@ -48,6 +50,16 @@ struct MountDirectoryOptions {
 
 static_assert(std::is_standard_layout_v<MountDirectoryOptions> &&
               std::is_trivially_copyable_v<MountDirectoryOptions>);
+
+// Optional COM::InChain payload for LoadPrefab / LoadPrefabFromBytes overriding
+// extension-based importer selection (e.g. "gltf", "bsp"). Stripped before the
+// remaining options chain is forwarded to the matched IAssetImporter.
+struct ImporterFormatDesc {
+    StringView format = {};
+};
+
+static_assert(std::is_standard_layout_v<ImporterFormatDesc> &&
+              std::is_trivially_copyable_v<ImporterFormatDesc>);
 
 // Refcounted read-only virtual file view returned by IAssetLibrary::OpenVirtualFile.
 // Uncompressed .pak entries pin the underlying mapped archive for zero-copy reads.
@@ -177,6 +189,17 @@ struct IAssetLibrary : IObject {
     // joint palette offsets are retained. Returns the new monotonic revision.
     virtual Result<uint64_t> ReplacePrefabGPUResources(const ChainInNode* chain) noexcept = 0;
 
+    // Format importer registration and high-level prefab loading. Format
+    // plugins (such as glTF and BSP) register themselves in OnStart and
+    // unregister in OnStop so callers can load and instantiate virtual paths
+    // without linking format-specific libraries directly.
+    virtual Result<void> RegisterImporter(IAssetImporter* importer) noexcept = 0;
+    virtual bool         UnregisterImporter(IAssetImporter* importer) noexcept = 0;
+    [[nodiscard]] virtual bool HasImporter(StringView formatOrPath) const noexcept = 0;
+    [[nodiscard]] virtual Result<uint64_t> LoadPrefabRaw(StringView virtualPath, const ChainInNode* options) noexcept = 0;
+    [[nodiscard]] virtual Result<uint64_t> LoadPrefabFromBytesRaw(Span<const std::byte> bytes, StringView virtualPath,
+                                                                  const ChainInNode* options) noexcept = 0;
+
     // --- Ergonomics: compiled in the consumer's TU, never in the library ---
 
     auto MountDirectory(StringView path) noexcept -> Result<void> {
@@ -233,6 +256,27 @@ struct IAssetLibrary : IObject {
         return hash;
     }
 
+    auto LoadPrefab(StringView virtualPath) noexcept -> Result<uint64_t> {
+        return LoadPrefabRaw(virtualPath, nullptr);
+    }
+
+    template <ChainPayload... OptionTs>
+        requires (sizeof...(OptionTs) > 0)
+    auto LoadPrefab(StringView virtualPath, const OptionTs&... options) noexcept -> Result<uint64_t> {
+        return LoadPrefabRaw(virtualPath, InChain(options...));
+    }
+
+    auto LoadPrefabFromBytes(Span<const std::byte> bytes, StringView virtualPath) noexcept -> Result<uint64_t> {
+        return LoadPrefabFromBytesRaw(bytes, virtualPath, nullptr);
+    }
+
+    template <ChainPayload... OptionTs>
+        requires (sizeof...(OptionTs) > 0)
+    auto LoadPrefabFromBytes(Span<const std::byte> bytes, StringView virtualPath,
+                             const OptionTs&... options) noexcept -> Result<uint64_t> {
+        return LoadPrefabFromBytesRaw(bytes, virtualPath, InChain(options...));
+    }
+
     [[nodiscard]] auto PrefabVirtualPath(uint64_t hash) const -> std::string {
         return Collect<&IAssetLibrary::PrefabVirtualPathRaw>(*this, hash);
     }
@@ -250,6 +294,22 @@ struct IAssetLibrary : IObject {
         const uint32_t recorded = outcome.value;
         entities.resize(recorded < bound ? recorded : bound);
         return entities;
+    }
+
+    auto Instantiate(StringView virtualPath, const PrefabFactory::SpawnParams& params = {}) -> std::vector<Entity> {
+        const Result<uint64_t> loaded = LoadPrefab(virtualPath);
+        if (!loaded.HasValue()) return {};
+        return Instantiate(loaded.value, params);
+    }
+
+    auto SpawnPrefab(uint64_t hash, const PrefabFactory::SpawnParams& params = {}) -> Entity {
+        const std::vector<Entity> spawned = Instantiate(hash, params);
+        return spawned.empty() ? Entity::Null() : spawned.front();
+    }
+
+    auto SpawnPrefab(StringView virtualPath, const PrefabFactory::SpawnParams& params = {}) -> Entity {
+        const std::vector<Entity> spawned = Instantiate(virtualPath, params);
+        return spawned.empty() ? Entity::Null() : spawned.front();
     }
 
     auto SpawnBox(ZHLN::FVec3 halfExtents, const PrefabFactory::SpawnParams& params = {}) noexcept -> Entity {

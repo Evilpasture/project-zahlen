@@ -210,6 +210,7 @@ auto InstantiateMeshPart(
             std::visit(
                 [&]<typename S>(const S& shape) {
                     const Physics::CollisionFilter filter {.category = params.physicsCategory, .mask = params.physicsMask};
+                    const Physics::Sensor          sensor {.enabled = params.isSensor};
                     const Physics::StaticBody      staticRole {
                         .position = prep.translation.Cast<double>(), .rotation = prep.rotation, .scale = prep.scale};
                     const Physics::KinematicBody   kinematicRole {
@@ -221,9 +222,13 @@ auto InstantiateMeshPart(
                         .startAsleep = params.startAsleep};
                     if constexpr (Physics::StaticShape<S>) {
                         if (params.isStaticPhysics && !params.isKinematicPhysics) {
-                            const auto body = pc.CreateBody(shape, staticRole, filter);
+                            const auto body = pc.CreateBody(shape, staticRole, filter, sensor);
                             if (body != Physics::StaticBodyID::Null()) {
-                                reg.Add(e, Components::StaticBodyComponent {.bodyID = body});
+                                if (params.isSensor) {
+                                    reg.Add(e, Components::SensorComponent {.bodyID = body});
+                                } else {
+                                    reg.Add(e, Components::StaticBodyComponent {.bodyID = body});
+                                }
                                 hasPhysicsBody = true;
                             }
                             return;
@@ -231,7 +236,7 @@ auto InstantiateMeshPart(
                     }
                     if constexpr (Physics::DynamicShape<S>) {
                         if (params.isStaticPhysics && params.isKinematicPhysics) {
-                            const auto body = pc.CreateBody(shape, kinematicRole, filter);
+                            const auto body = pc.CreateBody(shape, kinematicRole, filter, sensor);
                             if (body != Physics::KinematicBodyID::Null()) {
                                 reg.Add(e, Components::KinematicBodyComponent {.bodyID = body});
                                 hasPhysicsBody = true;
@@ -239,7 +244,7 @@ auto InstantiateMeshPart(
                             return;
                         }
                         if (!params.isStaticPhysics) {
-                            const auto body = pc.CreateBody(shape, dynamicRole, filter);
+                            const auto body = pc.CreateBody(shape, dynamicRole, filter, sensor);
                             if (body != Physics::DynamicBodyID::Null()) {
                                 reg.Add(e, Components::DynamicBodyComponent {.bodyID = body});
                                 hasPhysicsBody = true;
@@ -468,19 +473,24 @@ auto CreateBoxInternal(
     if (params.createPhysics && pc) {
         const Physics::Box             shape {FVec3 {halfExtents.x * params.scale.x, halfExtents.y * params.scale.y, halfExtents.z * params.scale.z}};
         const Physics::CollisionFilter filter {.category = params.physicsCategory, .mask = params.physicsMask};
+        const Physics::Sensor          sensor {.enabled = params.isSensor};
         if (params.isStaticPhysics && !params.isKinematicPhysics) {
             const auto body = pc->CreateBody(
-                shape, Physics::StaticBody {.position = params.position, .rotation = params.rotation}, filter);
-            reg.Add(e, Components::StaticBodyComponent {.bodyID = body});
+                shape, Physics::StaticBody {.position = params.position, .rotation = params.rotation}, filter, sensor);
+            if (params.isSensor) {
+                reg.Add(e, Components::SensorComponent {.bodyID = body});
+            } else {
+                reg.Add(e, Components::StaticBodyComponent {.bodyID = body});
+            }
         } else if (params.isStaticPhysics) {
             const auto body = pc->CreateBody(
-                shape, Physics::KinematicBody {.position = params.position, .rotation = params.rotation}, filter);
+                shape, Physics::KinematicBody {.position = params.position, .rotation = params.rotation}, filter, sensor);
             reg.Add(e, Components::KinematicBodyComponent {.bodyID = body});
         } else {
             const auto body = pc->CreateBody(
                 shape,
                 Physics::DynamicBody {.position = params.position, .rotation = params.rotation, .startAsleep = params.startAsleep},
-                filter);
+                filter, sensor);
             reg.Add(e, Components::DynamicBodyComponent {.bodyID = body});
         }
     }
@@ -519,19 +529,24 @@ auto SpawnPrimitive(
 
     if (params.createPhysics && pc) {
         const Physics::CollisionFilter filter {.category = params.physicsCategory, .mask = params.physicsMask};
+        const Physics::Sensor          sensor {.enabled = params.isSensor};
         if (params.isStaticPhysics && !params.isKinematicPhysics) {
             const auto body = pc->CreateBody(
-                physicsShape, Physics::StaticBody {.position = params.position, .rotation = params.rotation}, filter);
-            reg.Add(e, Components::StaticBodyComponent {.bodyID = body});
+                physicsShape, Physics::StaticBody {.position = params.position, .rotation = params.rotation}, filter, sensor);
+            if (params.isSensor) {
+                reg.Add(e, Components::SensorComponent {.bodyID = body});
+            } else {
+                reg.Add(e, Components::StaticBodyComponent {.bodyID = body});
+            }
         } else if (params.isStaticPhysics) {
             const auto body = pc->CreateBody(
-                physicsShape, Physics::KinematicBody {.position = params.position, .rotation = params.rotation}, filter);
+                physicsShape, Physics::KinematicBody {.position = params.position, .rotation = params.rotation}, filter, sensor);
             reg.Add(e, Components::KinematicBodyComponent {.bodyID = body});
         } else {
             const auto body = pc->CreateBody(
                 physicsShape,
                 Physics::DynamicBody {.position = params.position, .rotation = params.rotation, .startAsleep = params.startAsleep},
-                filter);
+                filter, sensor);
             reg.Add(e, Components::DynamicBodyComponent {.bodyID = body});
         }
     }
@@ -660,9 +675,14 @@ auto CreatePlaneInternal(
     if (params.createPhysics && pc) {
         const Physics::Plane           shape {};
         const Physics::CollisionFilter filter {.category = params.physicsCategory, .mask = params.physicsMask};
+        const Physics::Sensor          sensor {.enabled = params.isSensor};
         const auto                     body = pc->CreateBody(
-            shape, Physics::StaticBody {.position = params.position, .rotation = params.rotation}, filter);
-        reg.Add(e, Components::StaticBodyComponent {.bodyID = body});
+            shape, Physics::StaticBody {.position = params.position, .rotation = params.rotation}, filter, sensor);
+        if (params.isSensor) {
+            reg.Add(e, Components::SensorComponent {.bodyID = body});
+        } else {
+            reg.Add(e, Components::StaticBodyComponent {.bodyID = body});
+        }
     }
 
     return e;

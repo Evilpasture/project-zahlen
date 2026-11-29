@@ -90,6 +90,9 @@ World::~World() {
         for (auto& component: registry.GetRawArray<Components::CharacterBodyComponent>()) {
             bodies.push_back(std::exchange(component.bodyID, Physics::CharacterID::Null()));
         }
+        for (auto& component: registry.GetRawArray<Components::SensorComponent>()) {
+            bodies.push_back(std::exchange(component.bodyID, Physics::BodyID::Null()));
+        }
         if (!bodies.empty()) {
             _impl->physicsContext->DestroyBodies(bodies);
         }

@@ -112,6 +112,16 @@ struct CollisionFilter {
 // are already there, so the marker changes nothing for them.
 struct MovingBroadphase {};
 
+// Marks a static, kinematic, or dynamic rigid body as a non-solid trigger
+// volume: contacts are recorded without collision impulses, and raycasts/shape
+// casts skip the slot while overlap queries still include it. Set
+// detectStaticBodies on an active kinematic sensor to report overlaps against
+// static geometry as well.
+struct Sensor {
+    bool enabled            = true;
+    bool detectStaticBodies = false;
+};
+
 // Registered materials are identified by a wire-safe handle; Default (0) is
 // Jolt friction 0.2 / restitution 0.0.
 enum class PhysicsMaterialID : uint32_t { Default = 0 };
@@ -124,13 +134,26 @@ concept CharacterModifier = std::same_as<T, CollisionFilter>;
 
 template <typename T>
 concept RigidBodyModifier =
-    std::same_as<T, SurfaceMaterial> || std::same_as<T, PhysicsMaterialID> || std::same_as<T, CollisionFilter>;
+    std::same_as<T, SurfaceMaterial> || std::same_as<T, PhysicsMaterialID> || std::same_as<T, CollisionFilter> ||
+    std::same_as<T, Sensor>;
 
 template <typename T>
 concept StaticBodyModifier = RigidBodyModifier<T> || std::same_as<T, MovingBroadphase>;
 
 // --- Jolt-free query results ----------------------------------------------------
 // ZHLN value types only: ISimulation can return these across the boundary.
+
+enum class ContactType : uint8_t { Added = 0, Persisted = 1, Removed = 2 };
+
+struct ContactEvent {
+    BodyID      body1         = BodyID::Null();
+    BodyID      body2         = BodyID::Null();
+    ZHLN::DVec3 contactPoint  {};
+    ZHLN::FVec3 contactNormal {};
+    float       impulse       = 0.0f;
+    ContactType type          = ContactType::Added;
+    bool        isSensor      = false;
+};
 
 struct RaycastPenetrationResult {
     BodyID            bodyID;
@@ -226,6 +249,8 @@ static_assert(std::is_standard_layout_v<CharacterBody> && std::is_trivially_copy
 static_assert(std::is_standard_layout_v<SurfaceMaterial> && std::is_trivially_copyable_v<SurfaceMaterial>);
 static_assert(std::is_standard_layout_v<CollisionFilter> && std::is_trivially_copyable_v<CollisionFilter>);
 static_assert(std::is_standard_layout_v<MovingBroadphase> && std::is_trivially_copyable_v<MovingBroadphase>);
+static_assert(std::is_standard_layout_v<Sensor> && std::is_trivially_copyable_v<Sensor>);
+static_assert(std::is_standard_layout_v<ContactEvent> && std::is_trivially_copyable_v<ContactEvent>);
 static_assert(std::is_standard_layout_v<RaycastPenetrationResult> && std::is_trivially_copyable_v<RaycastPenetrationResult>);
 static_assert(std::is_standard_layout_v<ShapeCastResult> && std::is_trivially_copyable_v<ShapeCastResult>);
 static_assert(std::is_standard_layout_v<MotorSettings> && std::is_trivially_copyable_v<MotorSettings>);

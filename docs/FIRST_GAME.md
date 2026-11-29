@@ -7,8 +7,9 @@ It adds game logic as an application layer.
 
 Copy [`samples/FirstGameSample.cpp`](../samples/FirstGameSample.cpp) from the
 release tag matching your installed engine to your game directory as `main.cpp`.
-The sample positions the camera, creates a floor and a falling box, and closes
-on Escape.
+The sample creates a floor, a falling box, and a static sensor volume, attaches
+`CameraFollowComponent` to track the box, logs when the box enters the trigger
+volume, and closes on Escape.
 
 Rebuild and run:
 
@@ -37,7 +38,8 @@ and stop in reverse order while the engine still exists. See
 for supported signatures and error returns.
 
 The separate capability headers are needed where their methods are called:
-`IEntities` manages entities and components, `IAssetLibrary` spawns assets,
+`IEntities` manages entities and components, `IAssetLibrary` loads and spawns
+assets, `ISimulation` runs physics queries and reads contact/trigger events,
 `IGraphicsDevice` controls graphics settings, and `IActionContext` reads input.
 `IEngine` provides the capability accessors. Borrowed engine/capability pointers
 remain valid for the app lifetime. Layers release owned resources in `Stop`.
@@ -46,10 +48,12 @@ remain valid for the app lifetime. Layers release owned resources in `Stop`.
 
 * **Change the scene:** `SpawnBox` takes *half* extents; its spawn parameters set
   position, color and physics. With `createPhysics = true`, a static floor and
-  dynamic box interact through the simulation. The convenience spawn methods
-  return `Entity::Null()` on failure; the lower-level `SpawnPrimitive` returns
-  a result with an error. Use the simulation capability for physics-driven
-  motion of dynamic bodies.
+  dynamic box interact through the simulation. Setting `isSensor = true` creates
+  a non-solid trigger volume (`SensorComponent` when static) whose overlaps are
+  reported per frame through `ISimulation::TriggerEvents()`. Raycasts and shape
+  casts skip sensor bodies; overlap queries still include them. The convenience
+  spawn methods return `Entity::Null()` on failure; the lower-level
+  `SpawnPrimitive` returns a result with an error.
 * **Keep game state:** add fields to `Game`, such as elapsed time or an entity
   handle, set them in `Start`, and use them in `Tick`. Before using a retained
   handle, check `engine.Entities()->IsAlive(handle)`. Use `Get<T>`, `Patch<T>`,
@@ -62,13 +66,21 @@ remain valid for the app lifetime. Layers release owned resources in `Stop`.
   bindings, see `IActionContext.hpp` and
   [runtime controls](COMRuntimeControls.md). Headless capture is not an
   interactive input test.
-* **Try a movable camera:** append `.TryLoadPlugin("freecam")` before `.Main`.
-  It is optional and silently skipped if absent; when installed, the sandbox
-  uses WASD, right mouse look and Shift sprint. See [plugin loading](COMApp.md#layers-and-dynamic-comiapplayer-plugins)
-  for search paths and required plugins.
-* **Load assets:** for glTF, see [glTF CPU documents and capability authoring](COMGLTFAssets.md),
-  including its upload and texture ownership rules. Optional modules need their
-  own installed packages and CMake dependencies.
+* **Control the camera:** `Camera::LookAt` aims a camera at a world-space point
+  and clamps pitch to `[-89, 89]` degrees. Attaching `CameraFollowComponent` to
+  a camera entity updates its position and orientation each frame from the
+  target entity's transform without loading an input plugin. For interactive fly
+  controls, append `.TryLoadPlugin("freecam")` before `.Main`; when installed,
+  it uses WASD, right mouse look and Shift sprint. See
+  [plugin loading](COMApp.md#layers-and-dynamic-comiapplayer-plugins) for search
+  paths and required plugins.
+* **Load assets:** append `.LoadPlugin("gltf")` before `.Main` so the glTF
+  importer plugin registers with `IAssetLibrary` on startup, then call
+  `engine.Assets()->SpawnPrefab("models/crate.glb", params)` or
+  `engine.Assets()->LoadPrefab("models/crate.glb")`. For explicit CPU document
+  inspection and GPU recovery, see
+  [glTF CPU documents and capability authoring](COMGLTFAssets.md). Optional
+  modules need their own installed packages and CMake dependencies.
 
 For a larger working example with camera, physics, input and audio, read
 [`app/main.cpp`](../app/main.cpp). The [documentation index](README.md) lists

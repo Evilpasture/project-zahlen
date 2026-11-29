@@ -3,13 +3,18 @@
 #include "helpers/StudioGraphicsProbe.hpp"
 #include <Scene/Scene.hpp>
 #include <TestsFramework.hpp>
+#include <Zahlen/COM/AssetTypes.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
+#include <Zahlen/COM/IAssetImporter.hpp>
+#include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/ECS/Components.hpp>
 #include <Zahlen/Math/Camera.hpp>
+#include <Zahlen/Math/Matrix.hpp>
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <new>
 #include <toml/SceneTOML.hpp>
 #if defined(ZHLN_TEST_SCENE_DOCUMENTS)
 #include <SceneDocument.hpp>
@@ -348,6 +353,111 @@ struct SceneAssetsSuite {
             const auto pending = engine->Entities()->EntitiesWith<Components::PendingDestroy>();
             ExpectTrue(!pending.empty());
             ExpectEq(Scene::Extract(*engine.Get()).camera.position.x, camera.position.x);
+            return {};
+        }
+
+        std::expected<void, ZHLN::ErrorCode> scene_instantiate_autoloads_uncached_prefab_through_registered_importer() {
+            using namespace ZHLN;
+            using Test::ExpectEq;
+            using Test::ExpectTrue;
+
+            class SceneMockImporter final : public COM::Implements<SceneMockImporter, COM::IAssetImporter> {
+              public:
+                uint32_t loadCount    = 0;
+                bool     forwardedOpt = false;
+
+                auto FormatName() const noexcept -> COM::StringView override {
+                    return COM::StringView("scenemock");
+                }
+
+                auto LoadFromBytes(
+                    COM::IAssetLibrary*, COM::IGraphicsDevice*, COM::Span<const std::byte>, COM::StringView, const COM::ChainInNode*
+                ) noexcept -> COM::Result<uint64_t> override {
+                    return COM::Error::UnsupportedExtension;
+                }
+
+                auto LoadFromVirtualPath(
+                    COM::IAssetLibrary*     assets,
+                    COM::IGraphicsDevice*   graphics,
+                    COM::StringView         virtualPath,
+                    const COM::ChainInNode* options
+                ) noexcept -> COM::Result<uint64_t> override {
+                    if (assets == nullptr || graphics == nullptr) return COM::Error::NullArgument;
+                    ++loadCount;
+                    const auto optRes = COM::DispatchInChain<COM::AssetImportOptions>(
+                        options, [&](const COM::AssetImportOptions& opt) noexcept {
+                            if (!opt.buildBLAS) forwardedOpt = true;
+                        });
+                    if (!optRes.HasValue()) return optRes.error;
+
+                    Mesh       mesh {};
+                    const auto created = graphics->CreateMesh(
+                        COM::InChain(COM::BoxMeshDesc {}, COM::MeshBuildOptions {.buildBLAS = false}), COM::OutChain(mesh));
+                    if (!created.HasValue()) return created.error;
+                    const AssetID meshID = assets->AssetHash(virtualPath);
+                    graphics->RegisterMesh(meshID, mesh);
+
+                    const auto mat = graphics->CreateMaterial(COM::PbrMaterialConfig {});
+                    if (!mat.HasValue()) return mat.error;
+                    const MaterialID matID = assets->AssetHash("scenemock://mat");
+                    graphics->RegisterMaterial(matID, mat.value);
+
+                    const std::array<COM::PrefabNodeInfo, 1> nodes {{
+                        {.name = String64("root"), .parentIndex = -1, .localTransform = Mat4x4::Identity(), .hasMesh = false}
+                    }};
+                    const std::array<COM::PrefabPartInfo, 1> parts {{
+                        COM::PrefabPartInfo {
+                            .name            = String64("mock_box"),
+                            .meshAsset       = meshID,
+                            .materialAsset   = matID,
+                            .mesh            = mesh,
+                            .defaultMaterial = mat.value,
+                            .nodeIndex       = 0,
+                            .boundingRadius  = 1.0f,
+                            .localMin        = {-0.5f, -0.5f, -0.5f},
+                            .localMax        = {0.5f, 0.5f, 0.5f},
+                        }
+                    }};
+                    return assets->RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {
+                        .virtualPath         = virtualPath,
+                        .emissiveFactorScale = 1.0f,
+                        .nodes               = COM::Span<const COM::PrefabNodeInfo>(nodes.data(), nodes.size()),
+                        .parts               = COM::Span<const COM::PrefabPartInfo>(parts.data(), parts.size()),
+                    }));
+                }
+
+                void UnloadTextures(COM::IGraphicsDevice*) noexcept override {}
+            };
+
+            auto created = SceneEngine();
+            if (!ExpectTrue(created.has_value()))
+                return {};
+            auto engine = std::move(*created);
+
+            auto importer = COM::Ref<SceneMockImporter>::Adopt(new (std::nothrow) SceneMockImporter());
+            if (!ExpectTrue(static_cast<bool>(importer)))
+                return {};
+            ExpectTrue(engine->Assets()->RegisterImporter(importer.Get()).HasValue());
+
+            Scene::Document doc;
+            doc.entities.push_back({
+                .name      = "autoloaded_prop",
+                .shape     = Scene::ShapeKind::Prefab,
+                .source    = "props/crate.scenemock",
+                .transform = {.position = {2.0f, 1.0f, -3.0f}},
+                .body      = Scene::BodyKind::None,
+            });
+
+            const auto inst = Scene::Instantiate(*engine.Get(), doc, {.buildBLAS = false});
+            ExpectTrue(inst.has_value());
+            ExpectEq(importer->loadCount, uint32_t {1});
+            ExpectTrue(importer->forwardedOpt);
+            if (inst.has_value() && ExpectTrue(!inst->entities.empty())) {
+                const auto* name = engine->Entities()->Get<Components::NameComponent>(inst->entities[0]);
+                ExpectTrue(name != nullptr && std::string_view(name->name) == "autoloaded_prop");
+            }
+
+            ExpectTrue(engine->Assets()->UnregisterImporter(importer.Get()));
             return {};
         }
     };

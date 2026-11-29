@@ -19,6 +19,7 @@ void Release(PhysicsContext& physics, Components::StaticBodyComponent& component
 void Release(PhysicsContext& physics, Components::KinematicBodyComponent& component);
 void Release(PhysicsContext& physics, Components::DynamicBodyComponent& component);
 void Release(PhysicsContext& physics, Components::CharacterBodyComponent& component);
+void Release(PhysicsContext& physics, Components::SensorComponent& component);
 void Release(PhysicsContext& physics, Components::RagdollComponent& component);
 void Release(AudioContext& audio, Components::AudioSourceComponent& component);
 
@@ -26,6 +27,7 @@ void Release(Engine& engine, Components::StaticBodyComponent& component);
 void Release(Engine& engine, Components::KinematicBodyComponent& component);
 void Release(Engine& engine, Components::DynamicBodyComponent& component);
 void Release(Engine& engine, Components::CharacterBodyComponent& component);
+void Release(Engine& engine, Components::SensorComponent& component);
 void Release(Engine& engine, Components::RagdollComponent& component);
 void Release(Engine& engine, Components::AudioSourceComponent& component);
 void Release(Engine& engine, Components::SkeletalMeshComponent& component);

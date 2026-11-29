@@ -7,7 +7,9 @@
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
+#include <algorithm>
 #include <array>
+#include <cmath>
 
 namespace ZHLN {
 
@@ -82,6 +84,21 @@ struct Camera {
 
     [[nodiscard]] auto GetProjectionMatrix(float aspectRatio) const -> Mat4x4 {
         return CreatePerspective(fov.ToRadians(), aspectRatio, nearZ, farZ);
+    }
+
+    void LookAt(FVec3 target) noexcept {
+        const FVec3 delta = target - position;
+        const float lenSq = delta.LengthSquared();
+        if (lenSq <= 1e-12F) {
+            return;
+        }
+        const FVec3 dir = delta / std::sqrt(lenSq);
+        const DegF  rawPitch = RadF {std::asin(std::clamp(dir.y, -1.0F, 1.0F))}.ToDegrees();
+        pitch                = DegF {std::clamp(rawPitch.value, -89.0F, 89.0F)};
+        const float horizSq  = (dir.x * dir.x) + (dir.z * dir.z);
+        if (horizSq > 1e-12F) {
+            yaw = RadF {std::atan2(dir.z, dir.x)}.ToDegrees();
+        }
     }
 };
 

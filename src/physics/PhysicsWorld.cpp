@@ -228,6 +228,7 @@ void BodyTable::Init(uint32_t maxBodies) {
     slotMotionTypes.resize(slotCapacity);
     slotBodyIDs.resize(slotCapacity);
     slotMaterialIDs.resize(slotCapacity);
+    slotIsSensor.resize(slotCapacity);
 
     joltIndexToBodyID.resize(slotCapacity + 1);
     joltBodyPtrs.resize(slotCapacity + 1, nullptr);
@@ -255,6 +256,7 @@ void BodyTable::Init(uint32_t maxBodies) {
         slotMotionTypes[i].store(JPH::EMotionType::Static, std::memory_order::relaxed);
         slotBodyIDs[i].store(JPH::BodyID::cInvalidBodyID, std::memory_order::relaxed);
         slotMaterialIDs[i].store(0u, std::memory_order::relaxed);
+        slotIsSensor[i].store(0u, std::memory_order::relaxed);
         freeSlots[i] = (maxBodies - 1u) - i;
     }
 
@@ -268,6 +270,7 @@ void BodyTable::Shutdown() noexcept {
     slotMotionTypes.clear();
     slotBodyIDs.clear();
     slotMaterialIDs.clear();
+    slotIsSensor.clear();
     joltIndexToBodyID.clear();
     joltBodyPtrs.clear();
     slotToDense.clear();
@@ -301,6 +304,7 @@ auto BodyTable::ReserveSlot(SlotState pendingState, JPH::EMotionType motion, JPH
     slotMotionTypes[slot].store(motion, std::memory_order::relaxed);
     slotBodyIDs[slot].store(JPH::BodyID::cInvalidBodyID, std::memory_order::relaxed);
     slotMaterialIDs[slot].store(0u, std::memory_order::relaxed);
+    slotIsSensor[slot].store(0u, std::memory_order::relaxed);
     StoreSlotState(slot, pendingState);
 
     return BodyID {.index = slot, .generation = gen};
@@ -350,6 +354,7 @@ void BodyTable::RemoveDenseAndReleaseSlot(uint32_t slot, TransformFrame& backFra
     }
 
     slotBodyIDs[slot].store(JPH::BodyID::cInvalidBodyID, std::memory_order::release);
+    slotIsSensor[slot].store(0u, std::memory_order::relaxed);
     StoreSlotState(slot, SlotState::Empty);
     generations[slot].fetch_add(1u, std::memory_order::acq_rel);
     count.fetch_sub(1u, std::memory_order::release);

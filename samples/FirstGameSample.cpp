@@ -6,25 +6,20 @@
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
+#include <Zahlen/COM/ILogger.hpp>
+#include <Zahlen/COM/ISimulation.hpp>
+#include <Zahlen/COM/LoggerView.hpp>
 #include <Zahlen/ECS/Components.hpp>
 #include <Zahlen/Log.hpp>
-#include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Vec3.hpp>
-#include <Zahlen/COM/ILogger.hpp>
-#include <Zahlen/COM/LoggerView.hpp>
 
 
 struct Game {
+    ZHLN::Entity box     = ZHLN::Entity::Null();
+    ZHLN::Entity trigger = ZHLN::Entity::Null();
+
     void Start(ZHLN::COM::IEngine& engine) {
         auto& entities = *engine.Entities();
-        const auto cameras = entities.EntitiesWith<ZHLN::Components::CameraComponent>();
-        if (!cameras.empty()) {
-            entities.Patch<ZHLN::Components::CameraComponent>(cameras.front(), [](auto& camera) {
-                camera.camera.position = {0.0f, 3.0f, 11.0f};
-                camera.camera.yaw = ZHLN::DegF{-90.0f};
-                camera.camera.pitch = ZHLN::DegF{-10.0f};
-            });
-        }
 
         auto graphics = engine.Graphics()->Settings();
         graphics.environment.ambientExposure = 3.0f;
@@ -35,11 +30,16 @@ struct Game {
         const auto floor = engine.Assets()->SpawnPlane(
             30.0f, {0.25f, 0.29f, 0.34f, 1.0f},
             {.createPhysics = true, .isStaticPhysics = true});
-        const auto box = engine.Assets()->SpawnBox(
+        box = engine.Assets()->SpawnBox(
             {0.55f, 0.55f, 0.55f},
-            {.position = {0.0, 3.0, 0.0},
+            {.position = {0.0, 4.0, 0.0},
              .createPhysics = true, .isStaticPhysics = false,
              .color = {0.35f, 0.6f, 0.9f, 1.0f}});
+        trigger = engine.Assets()->SpawnBox(
+            {1.5f, 0.25f, 1.5f},
+            {.position = {0.0, 0.75, 0.0},
+             .createPhysics = true, .isStaticPhysics = true, .isSensor = true,
+             .color = {0.9f, 0.75f, 0.25f, 1.0f}});
         const auto sun = entities.Spawn(
             ZHLN::Components::SunTagComponent{},
             ZHLN::Components::LightComponent{
@@ -49,14 +49,36 @@ struct Game {
                 .direction = ZHLN::FVec3{0.45f, 1.0f, 0.30f}.Normalized(),
                 .castsShadow = true});
         if (floor == ZHLN::Entity::Null() || box == ZHLN::Entity::Null() ||
-            sun == ZHLN::Entity::Null()) {
+            trigger == ZHLN::Entity::Null() || sun == ZHLN::Entity::Null()) {
             ZHLN::COM::LoggerView{engine.Logger()}.Error("Could not create the example scene");
             engine.RequestClose();
+            return;
+        }
+
+        const auto cameras = entities.EntitiesWith<ZHLN::Components::CameraComponent>();
+        if (!cameras.empty()) {
+            entities.Patch<ZHLN::Components::CameraComponent>(cameras.front(), [](auto& camera) {
+                camera.camera.position = {0.0f, 4.0f, 11.0f};
+                camera.camera.LookAt({0.0f, 1.5f, 0.0f});
+            });
+            entities.Attach(
+                cameras.front(),
+                ZHLN::Components::CameraFollowComponent{
+                    .target = box,
+                    .offset = {0.0f, 3.0f, 11.0f},
+                    .lookAtOffset = {0.0f, 0.5f, 0.0f},
+                    .smoothing = 6.0f});
         }
     }
 
     void Tick(ZHLN::COM::IEngine& engine, float dt) {
         (void)dt; // seconds since the previous frame; use for time-based logic
+        for (const auto& ev : engine.Simulation()->TriggerEvents()) {
+            if (ev.type == ZHLN::Physics::ContactType::Added &&
+                ev.sensorEntity == trigger && ev.otherEntity == box) {
+                ZHLN::COM::LoggerView{engine.Logger()}.Info("Box entered trigger volume");
+            }
+        }
         if (engine.Actions()->KeyPressed(ZHLN::KeyCode::Escape, ZHLN::kPrimarySeat)) {
             engine.RequestClose();
         }

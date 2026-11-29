@@ -23,6 +23,7 @@
 
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
+#include <Zahlen/COM/IAssetImporter.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/COM/IDebugDraw.hpp>
@@ -61,6 +62,7 @@
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <Zahlen/Render/Meshlet.hpp>
 #include "LogBridge.hpp"
+#include "SimulationTriggerBridge.hpp"
 #include "RawSinkLogger.hpp"
 #include "engine/EngineLog.hpp"
 #include <render/RenderContext.hpp>
@@ -156,12 +158,42 @@ void PublishEngineComponents(ZHLN::Engine& engine) {
         Components::KinematicBodyComponent,
         Components::DynamicBodyComponent,
         Components::CharacterBodyComponent,
+        Components::SensorComponent,
         Components::RagdollComponent,
         Components::AudioSourceComponent,
         Components::SkeletalMeshComponent,
         Components::MorphTargetComponent>(registry, engine);
 }
 
+[[nodiscard]] constexpr auto AsciiLower(char c) noexcept -> char {
+    return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
+}
+
+[[nodiscard]] constexpr auto EqualsIgnoreCase(std::string_view a, std::string_view b) noexcept -> bool {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i) {
+        if (AsciiLower(a[i]) != AsciiLower(b[i])) return false;
+    }
+    return true;
+}
+
+[[nodiscard]] constexpr auto ExtractFormatToken(std::string_view formatOrPath) noexcept -> std::string_view {
+    if (const size_t cut = formatOrPath.find_first_of("#?"); cut != std::string_view::npos) {
+        formatOrPath = formatOrPath.substr(0, cut);
+    }
+    const size_t slash    = formatOrPath.find_last_of("/\\");
+    const auto   filename = (slash == std::string_view::npos) ? formatOrPath : formatOrPath.substr(slash + 1);
+    if (const size_t dot = filename.rfind('.'); dot != std::string_view::npos) {
+        return filename.substr(dot + 1);
+    }
+    return filename;
+}
+
+[[nodiscard]] constexpr auto ImporterMatchesToken(std::string_view importerFormat, std::string_view token) noexcept -> bool {
+    if (importerFormat.empty() || token.empty()) return false;
+    if (EqualsIgnoreCase(importerFormat, token)) return true;
+    return EqualsIgnoreCase(importerFormat, "gltf") && EqualsIgnoreCase(token, "glb");
+}
 
 // Parses one shape node of a creation chain into `built`, applying the
 // validation the creation path used to perform inline. Exactly one
@@ -1382,6 +1414,7 @@ class Engine final:
     }
 
     void Step(float deltaTime) noexcept override {
+        Sim().ClearContactEvents();
         Sim().Step(deltaTime);
     }
 
@@ -1397,7 +1430,7 @@ class Engine final:
             DispatchInChain<Physics::Box, Physics::Sphere, Physics::Capsule, Physics::Cylinder, Physics::Plane,
                             Physics::TriangleMesh, Physics::MeshAsset, Physics::HeightField, Physics::Compound,
                             Physics::StaticBody, Physics::SurfaceMaterial, Physics::PhysicsMaterialID,
-                            Physics::CollisionFilter, Physics::MovingBroadphase>(
+                            Physics::CollisionFilter, Physics::MovingBroadphase, Physics::Sensor>(
                 shapeChain, [&]<typename NodeT>(const NodeT& node) -> Result<void> {
                     if constexpr (std::is_same_v<NodeT, Physics::StaticBody>) {
                         role = node;
@@ -1413,6 +1446,9 @@ class Engine final:
                         mods.filter = node;
                     } else if constexpr (std::is_same_v<NodeT, Physics::MovingBroadphase>) {
                         mods.movingBroadphase = true;
+                    } else if constexpr (std::is_same_v<NodeT, Physics::Sensor>) {
+                        mods.isSensor           = node.enabled;
+                        mods.detectStaticBodies = node.detectStaticBodies;
                     } else {
                         ++shapeNodeCount;
                         return ParseShapeNode(node, builtShape);
@@ -1463,7 +1499,7 @@ class Engine final:
         const Result<void> chainRes =
             DispatchInChain<Physics::Box, Physics::Sphere, Physics::Capsule, Physics::Cylinder, Physics::Compound,
                             Physics::KinematicBody, Physics::SurfaceMaterial, Physics::PhysicsMaterialID,
-                            Physics::CollisionFilter>(
+                            Physics::CollisionFilter, Physics::Sensor>(
                 shapeChain, [&]<typename NodeT>(const NodeT& node) -> Result<void> {
                     if constexpr (std::is_same_v<NodeT, Physics::KinematicBody>) {
                         role = node;
@@ -1477,6 +1513,9 @@ class Engine final:
                         mods.hasMaterialID = true;
                     } else if constexpr (std::is_same_v<NodeT, Physics::CollisionFilter>) {
                         mods.filter = node;
+                    } else if constexpr (std::is_same_v<NodeT, Physics::Sensor>) {
+                        mods.isSensor           = node.enabled;
+                        mods.detectStaticBodies = node.detectStaticBodies;
                     } else {
                         ++shapeNodeCount;
                         return ParseShapeNode(node, builtShape);
@@ -1517,7 +1556,7 @@ class Engine final:
         const Result<void> chainRes =
             DispatchInChain<Physics::Box, Physics::Sphere, Physics::Capsule, Physics::Cylinder, Physics::Compound,
                             Physics::DynamicBody, Physics::SurfaceMaterial, Physics::PhysicsMaterialID,
-                            Physics::CollisionFilter>(
+                            Physics::CollisionFilter, Physics::Sensor>(
                 shapeChain, [&]<typename NodeT>(const NodeT& node) -> Result<void> {
                     if constexpr (std::is_same_v<NodeT, Physics::DynamicBody>) {
                         role = node;
@@ -1531,6 +1570,9 @@ class Engine final:
                         mods.hasMaterialID = true;
                     } else if constexpr (std::is_same_v<NodeT, Physics::CollisionFilter>) {
                         mods.filter = node;
+                    } else if constexpr (std::is_same_v<NodeT, Physics::Sensor>) {
+                        mods.isSensor           = node.enabled;
+                        mods.detectStaticBodies = node.detectStaticBodies;
                     } else {
                         ++shapeNodeCount;
                         return ParseShapeNode(node, builtShape);
@@ -1613,6 +1655,22 @@ class Engine final:
 
     [[nodiscard]] Physics::DebugDrawData DebugGeometry(bool shapes, bool constraints, bool wireframe) noexcept override {
         return Sim().GetDebugDrawData(shapes, constraints, wireframe);
+    }
+
+    [[nodiscard]] bool IsSensor(Physics::BodyID body) const noexcept override {
+        return Sim().IsSensor(body);
+    }
+
+    [[nodiscard]] Entity EntityForBody(Physics::BodyID body) const noexcept override {
+        return SimulationTriggerBridge::ResolveBodyEntity(m_engine->Registry(), body);
+    }
+
+    [[nodiscard]] uint32_t ContactEventsRaw(Physics::ContactEvent* events, uint32_t capacity) const noexcept override {
+        return Sim().CopyContactEvents(events, capacity);
+    }
+
+    [[nodiscard]] uint32_t TriggerEventsRaw(TriggerEvent* events, uint32_t capacity) const noexcept override {
+        return SimulationTriggerBridge::CollectSimulationTriggerEvents(Sim(), m_engine->Registry(), events, capacity);
     }
 
     // ------------------------------------------------------------ IAudioDevice
@@ -2310,6 +2368,96 @@ class Engine final:
         return prefab->gpuRevision;
     }
 
+    Result<void> RegisterImporter(IAssetImporter* importer) noexcept override {
+        if (importer == nullptr) return Error::NullArgument;
+        const StringView format = importer->FormatName();
+        if (!Valid(format)) return Error::NullArgument;
+        if (format.size == 0) return Error::InvalidArgument;
+        for (const auto& existing: m_importers) {
+            if (existing.Get() == importer) return {};
+        }
+        m_importers.emplace_back(importer);
+        return {};
+    }
+
+    bool UnregisterImporter(IAssetImporter* importer) noexcept override {
+        if (importer == nullptr) return false;
+        for (auto it = m_importers.begin(); it != m_importers.end(); ++it) {
+            if (it->Get() == importer) {
+                m_importers.erase(it);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    [[nodiscard]] bool HasImporter(StringView formatOrPath) const noexcept override {
+        if (!Valid(formatOrPath) || formatOrPath.size == 0) return false;
+        return FindImporter(SafeView(formatOrPath)) != nullptr;
+    }
+
+    [[nodiscard]] Result<uint64_t> LoadPrefabRaw(StringView virtualPath, const ChainInNode* options) noexcept override {
+        if (!Valid(virtualPath)) return Error::NullArgument;
+        if (virtualPath.size == 0 || virtualPath.size >= 256) return Error::InvalidArgument;
+
+        std::array<ChainInNode, TemplatedDetail::kMaxChainDepth> filteredStorage {};
+        std::optional<std::string_view>                          formatOverride;
+        const ChainInNode*                                       forwardedOptions = options;
+        if (options != nullptr) {
+            const Result<const ChainInNode*> splitRes =
+                SplitImporterFormatChain(options, filteredStorage, formatOverride);
+            if (!splitRes.HasValue()) return splitRes.error;
+            forwardedOptions = splitRes.value;
+        }
+
+        if (forwardedOptions == nullptr) {
+            const uint64_t hash = PrefabHash(virtualPath);
+            if (const auto* cached = Library().BorrowCachedPrefab(hash);
+                cached != nullptr && cached->gpuResourcesReady) {
+                return hash;
+            }
+        }
+
+        const std::string_view key      = formatOverride.value_or(SafeView(virtualPath));
+        IAssetImporter*        importer = FindImporter(key);
+        if (importer == nullptr) return Error::NotRegistered;
+
+        return importer->LoadFromVirtualPath(
+            static_cast<IAssetLibrary*>(this),
+            static_cast<IGraphicsDevice*>(this),
+            virtualPath,
+            forwardedOptions
+        );
+    }
+
+    [[nodiscard]] Result<uint64_t> LoadPrefabFromBytesRaw(Span<const std::byte> bytes, StringView virtualPath,
+                                                          const ChainInNode* options) noexcept override {
+        if (!Valid(bytes) || !Valid(virtualPath)) return Error::NullArgument;
+        if (bytes.size == 0 || virtualPath.size == 0 || virtualPath.size >= 256) return Error::InvalidArgument;
+
+        std::array<ChainInNode, TemplatedDetail::kMaxChainDepth> filteredStorage {};
+        std::optional<std::string_view>                          formatOverride;
+        const ChainInNode*                                       forwardedOptions = options;
+        if (options != nullptr) {
+            const Result<const ChainInNode*> splitRes =
+                SplitImporterFormatChain(options, filteredStorage, formatOverride);
+            if (!splitRes.HasValue()) return splitRes.error;
+            forwardedOptions = splitRes.value;
+        }
+
+        const std::string_view key      = formatOverride.value_or(SafeView(virtualPath));
+        IAssetImporter*        importer = FindImporter(key);
+        if (importer == nullptr) return Error::NotRegistered;
+
+        return importer->LoadFromBytes(
+            static_cast<IAssetLibrary*>(this),
+            static_cast<IGraphicsDevice*>(this),
+            bytes,
+            virtualPath,
+            forwardedOptions
+        );
+    }
+
     // --------------------------------------------------------- IActionContext
     //
     // Every override below is written against the same three capability values
@@ -2591,9 +2739,62 @@ private:
       IFramePipeline>;
 
   ~Engine() {
+      m_importers.clear();
       for (const auto& [window, subscription]: m_dropSubscriptions)
           Session().SetWindowFileDropHandler(window, nullptr, nullptr);
   }
+    [[nodiscard]] auto FindImporter(std::string_view formatOrPath) const noexcept -> IAssetImporter* {
+        const std::string_view token = ExtractFormatToken(formatOrPath);
+        if (token.empty()) return nullptr;
+        for (auto it = m_importers.rbegin(); it != m_importers.rend(); ++it) {
+            IAssetImporter* candidate = it->Get();
+            if (candidate == nullptr) continue;
+            const StringView fmt = candidate->FormatName();
+            if (Valid(fmt) && ImporterMatchesToken(SafeView(fmt), token)) {
+                return candidate;
+            }
+        }
+        return nullptr;
+    }
+
+    [[nodiscard]] static auto SplitImporterFormatChain(
+        const ChainInNode*                                        options,
+        std::array<ChainInNode, TemplatedDetail::kMaxChainDepth>& storage,
+        std::optional<std::string_view>&                          outFormat
+    ) noexcept -> Result<const ChainInNode*> {
+        constexpr uint64_t kFormatType       = ChainTypeID<ImporterFormatDesc>();
+        constexpr uint64_t kFormatLayoutHash = Reflect::LayoutHash<ImporterFormatDesc>();
+
+        size_t outCount = 0;
+        size_t depth    = 0;
+        bool   sawOverride = false;
+
+        for (const ChainInNode* cur = options; cur != nullptr; cur = cur->pNext) {
+            if (++depth > TemplatedDetail::kMaxChainDepth) return Error::InvalidArgument;
+            if (cur->data == nullptr) return Error::NullArgument;
+            if (cur->sType == kFormatType) {
+                if (sawOverride) return Error::DuplicateExtension;
+                if (cur->size != sizeof(ImporterFormatDesc) || cur->layoutHash != kFormatLayoutHash) {
+                    return Error::LayoutMismatch;
+                }
+                const auto* desc = static_cast<const ImporterFormatDesc*>(cur->data);
+                if (!Valid(desc->format)) return Error::NullArgument;
+                if (desc->format.size == 0) return Error::InvalidArgument;
+                outFormat   = SafeView(desc->format);
+                sawOverride = true;
+            } else {
+                storage[outCount]       = *cur;
+                storage[outCount].pNext = nullptr;
+                if (outCount > 0) {
+                    storage[outCount - 1].pNext = &storage[outCount];
+                }
+                ++outCount;
+            }
+        }
+
+        if (!sawOverride) return options;
+        return outCount == 0 ? nullptr : &storage[0];
+    }
     [[nodiscard]] bool WindowExists(WindowID window) const noexcept {
         const auto ids = m_engine->WindowIDs();
         return std::ranges::find(ids, window) != ids.end();
@@ -2657,6 +2858,7 @@ private:
     Ref<IErrorRegistry> m_errors;
     std::unique_ptr<ZHLN::Engine> m_engine;
     std::shared_ptr<DeviceLostListeners> m_deviceLostListeners;
+    std::vector<Ref<IAssetImporter>> m_importers;
 };
 
 void Engine::TraceDiagnostics() const noexcept {

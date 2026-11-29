@@ -7,6 +7,7 @@
 #include <Zahlen/ECS/ComponentPolicy.hpp>
 #include <Zahlen/ECS/Components.hpp>
 #include "LogBridge.hpp"
+#include "SimulationTriggerBridge.hpp"
 #include <ecs/ECS.hpp>
 #include <engine/PublishedComponents.hpp>
 #include <engine/SceneResources.hpp>
@@ -51,6 +52,7 @@ void PublishLogicComponents(PhysicsContext& physics, ECS::Registry& registry) {
     });
     BindRetireHooks<
         Components::StaticBodyComponent,
+        Components::SensorComponent,
         Components::KinematicBodyComponent,
         Components::DynamicBodyComponent,
         Components::CharacterBodyComponent,
@@ -235,6 +237,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
         if (!std::isfinite(dt) || dt <= 0)
             return Error::InvalidArgument;
         Flush();
+        Sim().ClearContactEvents();
         Sim().Step(dt);
         return {};
     }
@@ -253,6 +256,8 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
         std::vector<Physics::BodyID> bodies;
         for (auto& p: r.GetRawArray<Components::StaticBodyComponent>())
             bodies.push_back(std::exchange(p.bodyID, Physics::StaticBodyID::Null()));
+        for (auto& p: r.GetRawArray<Components::SensorComponent>())
+            bodies.push_back(std::exchange(p.bodyID, Physics::BodyID::Null()));
         for (auto& p: r.GetRawArray<Components::KinematicBodyComponent>())
             bodies.push_back(std::exchange(p.bodyID, Physics::KinematicBodyID::Null()));
         for (auto& p: r.GetRawArray<Components::DynamicBodyComponent>())
@@ -262,6 +267,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
         if (!bodies.empty()) {
             Sim().DestroyBodies(bodies);
         }
+        Sim().ClearContactEvents();
         r.Clear();
     }
     Entity CreateEntity() noexcept override {
@@ -455,6 +461,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
     }
 
     void Step(float deltaTime) noexcept override {
+        Sim().ClearContactEvents();
         Sim().Step(deltaTime);
     }
 
@@ -469,7 +476,8 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
         const Result<void> chainRes = DispatchInChain<
             Physics::Box, Physics::Sphere, Physics::Capsule, Physics::Cylinder, Physics::Plane, Physics::TriangleMesh,
             Physics::MeshAsset, Physics::HeightField, Physics::Compound, Physics::StaticBody,
-            Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter, Physics::MovingBroadphase>(
+            Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter, Physics::MovingBroadphase,
+            Physics::Sensor>(
             shapeChain, [&]<typename NodeT>(const NodeT& node) -> Result<void> {
                 if constexpr (std::is_same_v<NodeT, Physics::StaticBody>) {
                     role = node;
@@ -485,6 +493,9 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
                     mods.filter = node;
                 } else if constexpr (std::is_same_v<NodeT, Physics::MovingBroadphase>) {
                     mods.movingBroadphase = true;
+                } else if constexpr (std::is_same_v<NodeT, Physics::Sensor>) {
+                    mods.isSensor           = node.enabled;
+                    mods.detectStaticBodies = node.detectStaticBodies;
                 } else {
                     ++shapeNodeCount;
                     return ParseShapeNode(node, builtShape);
@@ -527,7 +538,8 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
 
         const Result<void> chainRes = DispatchInChain<
             Physics::Box, Physics::Sphere, Physics::Capsule, Physics::Cylinder, Physics::Compound,
-            Physics::KinematicBody, Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter>(
+            Physics::KinematicBody, Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter,
+            Physics::Sensor>(
             shapeChain, [&]<typename NodeT>(const NodeT& node) -> Result<void> {
                 if constexpr (std::is_same_v<NodeT, Physics::KinematicBody>) {
                     role = node;
@@ -541,6 +553,9 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
                     mods.hasMaterialID = true;
                 } else if constexpr (std::is_same_v<NodeT, Physics::CollisionFilter>) {
                     mods.filter = node;
+                } else if constexpr (std::is_same_v<NodeT, Physics::Sensor>) {
+                    mods.isSensor           = node.enabled;
+                    mods.detectStaticBodies = node.detectStaticBodies;
                 } else {
                     ++shapeNodeCount;
                     return ParseShapeNode(node, builtShape);
@@ -580,7 +595,8 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
 
         const Result<void> chainRes = DispatchInChain<
             Physics::Box, Physics::Sphere, Physics::Capsule, Physics::Cylinder, Physics::Compound,
-            Physics::DynamicBody, Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter>(
+            Physics::DynamicBody, Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter,
+            Physics::Sensor>(
             shapeChain, [&]<typename NodeT>(const NodeT& node) -> Result<void> {
                 if constexpr (std::is_same_v<NodeT, Physics::DynamicBody>) {
                     role = node;
@@ -594,6 +610,9 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
                     mods.hasMaterialID = true;
                 } else if constexpr (std::is_same_v<NodeT, Physics::CollisionFilter>) {
                     mods.filter = node;
+                } else if constexpr (std::is_same_v<NodeT, Physics::Sensor>) {
+                    mods.isSensor           = node.enabled;
+                    mods.detectStaticBodies = node.detectStaticBodies;
                 } else {
                     ++shapeNodeCount;
                     return ParseShapeNode(node, builtShape);
@@ -678,6 +697,22 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
         return Sim().GetDebugDrawData(shapes, constraints, wireframe);
     }
 
+    [[nodiscard]] bool IsSensor(Physics::BodyID body) const noexcept override {
+        return Sim().IsSensor(body);
+    }
+
+    [[nodiscard]] Entity EntityForBody(Physics::BodyID body) const noexcept override {
+        return SimulationTriggerBridge::ResolveBodyEntity(Registry(), body);
+    }
+
+    [[nodiscard]] uint32_t ContactEventsRaw(Physics::ContactEvent* events, uint32_t capacity) const noexcept override {
+        return Sim().CopyContactEvents(events, capacity);
+    }
+
+    [[nodiscard]] uint32_t TriggerEventsRaw(TriggerEvent* events, uint32_t capacity) const noexcept override {
+        return SimulationTriggerBridge::CollectSimulationTriggerEvents(Sim(), Registry(), events, capacity);
+    }
+
   private:
     friend class Implements<LogicWorld, ILogicWorld, IEntities, ISimulation>;
     ~LogicWorld() {
@@ -697,6 +732,9 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
         auto& r   = Registry();
         auto& sim = Sim();
         if (auto p = r.Get<Components::StaticBodyComponent>(e)) {
+            SceneResources::Release(sim, *p);
+        }
+        if (auto p = r.Get<Components::SensorComponent>(e)) {
             SceneResources::Release(sim, *p);
         }
         if (auto p = r.Get<Components::KinematicBodyComponent>(e)) {

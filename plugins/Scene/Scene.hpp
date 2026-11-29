@@ -194,8 +194,8 @@ struct InstantiateOptions {
 
 [[nodiscard]] auto Validate(const COM::IAssetLibrary& assets, const Document& description) -> std::expected<void, ErrorCode>;
 
-// Assets must already be decoded/uploaded by the host (glTF/BSP/etc.).
-// This operation never reads source files or installs importer callbacks.
+// Uncached prefabs are loaded on demand through any matching IAssetImporter
+// registered on the asset library before entities are spawned.
 [[nodiscard]] auto Instantiate(COM::IEngine& engine, const Document& description, InstantiateOptions options = {}) -> std::expected<Instance, ErrorCode>;
 [[nodiscard]] auto Instantiate(
     COM::IEntities&       entities,

@@ -40,13 +40,12 @@ struct WorldStateHeader {
     double                    worldTime {};
 };
 
-inline constexpr std::size_t CACHE_LINE = 64;
+inline constexpr std::size_t CACHE_LINE        = 64;
+inline constexpr uint32_t    kContactFlagSensor = 1u << 0;
 
-enum class ContactType : uint8_t { Added = 0, Persisted = 1, Removed = 2 };
-
-struct alignas(128) ContactEvent {
-    BodyID  body1;
-    BodyID  body2;
+struct alignas(128) RawContactRecord {
+    BodyID      body1;
+    BodyID      body2;
     JPH::Real   px, py, pz;
     float       nx, ny, nz;
     float       impulse;
@@ -59,8 +58,8 @@ struct alignas(128) ContactEvent {
     uint32_t sub1, sub2;
 };
 
-static_assert(sizeof(ContactEvent) == 128, "ContactEvent must be exactly 128 bytes for L1/L2 cache isolation!");
-static_assert(std::is_trivially_default_constructible_v<ContactEvent> && std::is_trivially_copyable_v<ContactEvent>);
+static_assert(sizeof(RawContactRecord) == 128, "RawContactRecord must be exactly 128 bytes for L1/L2 cache isolation!");
+static_assert(std::is_trivially_default_constructible_v<RawContactRecord> && std::is_trivially_copyable_v<RawContactRecord>);
 
 struct MaterialData {
     uint32_t id;
@@ -116,7 +115,7 @@ struct PhysicsWorld {
     TransformBuffer transforms {};
     CommandMailbox  mailbox {};
 
-    alignas(64) JPH::Array<ContactEvent> contactBuffer;
+    alignas(64) JPH::Array<RawContactRecord> contactBuffer;
     std::atomic<size_t>                  contactCount {0};
     size_t                               contactCapacity = 0;
 

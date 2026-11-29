@@ -48,6 +48,34 @@ distance/FOV convergence, exponential target smoothing and teleport snapping
 are retained. A zero delta may initialize/snap authored orbit state but does
 not consume mouse-look motion. Negative/nonfinite deltas are ignored.
 
+## Declarative follow without host layers
+
+Core also publishes `Components::CameraFollowComponent` (`Zahlen/ECS/Components.hpp`)
+and `Camera::LookAt(FVec3)` (`Zahlen/Math/Camera.hpp`) for fixed or smoothed
+target tracking that requires no input polling or extra library link:
+
+```cpp
+entities.Attach(cameraEntity, ZHLN::Components::CameraFollowComponent {
+    .target           = player,
+    .offset           = {0.0f, 3.0f, 8.0f},
+    .lookAtOffset     = {0.0f, 1.0f, 0.0f},
+    .smoothing        = 8.0f,
+    .snapDistance     = 25.0f,
+    .localSpaceOffset = false,
+    .lookAtTarget     = true,
+});
+```
+
+Each frame after transform propagation and before projection, the camera system
+resolves `target`'s world position (or local `TransformComponent` fallback),
+rotates `offset` and `lookAtOffset` when `localSpaceOffset` is set, snaps on the
+first evaluation or when target distance exceeds `snapDistance` (`> 0`), applies
+exponential convergence (`1 - exp(-smoothing * dt)`) when `smoothing > 0`, and
+calls `Camera::LookAt` toward the offset target point when `lookAtTarget` is
+true. Null, dead, or pending-destroy targets leave the camera unchanged. Use
+`zahlen_camera` or `zahlen_freecam` instead when mouse-driven orbit, zoom
+limits, or fly controls are needed.
+
 ## Same-frame target timing
 
 Application's BeforeRender seam runs after physics/interpolation, transform

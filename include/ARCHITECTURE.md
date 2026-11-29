@@ -782,10 +782,10 @@ it. `Core/COM/` is the mechanism; this is the surface built on it.
 | `Types.hpp` | GPU resource and procedural mesh chain nodes (`BufferCreateInfo`, `TextureCreateInfo`, `PbrMaterialConfig`, `MeshBuildOptions`, `MeshStreamsDesc`, `BoxMeshDesc`, ...) and static asserts keeping reused value types fixed-layout |
 | `IEngine.hpp` | lifecycle (`IsRunning`, `ProcessEvents`, `RequestClose`, `Tick`, `ClearScene`) and borrowed accessors for the seven capability interfaces |
 | `IGraphicsDevice.hpp` | resolution, viewport, chained `ApplySettings` / `GetSettings` (full `GraphicsSettings` or sub-slices), buffers, textures, PBR materials, procedural & stream meshes, mesh registries and BLAS builds |
-| `IEntities.hpp` | unified type-erased ECS operations (`IsEngineComponent`, `AttachRaw`, `GetRaw`, `DetachRaw`, `EntitiesWithRaw`), 40 published `ZHLN::Components` with `SceneResources` retirement hooks, and consumer-side typed templates |
-| `ISimulation.hpp` | chained rigid-body (`BoxShapeDesc`, `SphereShapeDesc`, `CapsuleShapeDesc`, `CylinderShapeDesc`, `PlaneShapeDesc`, `MeshShapeDesc`, `HeightFieldShapeDesc`, `CompoundShapeDesc` + pose/surface/filter) and character creation, raycasts, sphere queries, velocities, kinematic poses, collision filters and debug geometry |
+| `IEntities.hpp` | unified type-erased ECS operations (`IsEngineComponent`, `AttachRaw`, `GetRaw`, `DetachRaw`, `EntitiesWithRaw`), reflected fixed-layout `ZHLN::Components` with `SceneResources` retirement hooks, and consumer-side typed templates |
+| `ISimulation.hpp` | chained rigid-body (`Box`, `Sphere`, `Capsule`, `Cylinder`, `Plane`, `TriangleMesh`, `MeshAsset`, `HeightField`, `Compound` + pose/surface/filter/`Sensor`) and character creation, raycasts, shapecasts, overlaps, velocities, kinematic poses, collision filters, per-step contact/sensor/trigger event queries (`ContactEvents`, `SensorEvents`, `TriggerEvents`), `IsSensor`, `EntityForBody`, and debug geometry |
 | `IAudioDevice.hpp` | chained `PostEvent` (`AudioEvent`) and `CreateVoice` (`VoiceDesc` + encoded-bytes span) plus voice playback, volume, looping and spatial position controls |
-| `IAssetLibrary.hpp` | `AssetHash`, prefab cache interrogation, chained `Instantiate` (`SpawnParams`), chained `SpawnPrimitive` (`SpawnBox`, `SpawnPlane`, `SpawnSphere`, `SpawnCylinder`, `SpawnCone`), and borrowed environment-image pixels |
+| `IAssetLibrary.hpp` | `AssetHash`, prefab cache interrogation, `IAssetImporter` registration (`RegisterImporter`, `UnregisterImporter`, `HasImporter`), on-demand prefab loading (`LoadPrefab`, `LoadPrefabFromBytes`, `ImporterFormatDesc`), chained `Instantiate` / `SpawnPrefab` (`SpawnParams`), chained `SpawnPrimitive` (`SpawnBox`, `SpawnPlane`, `SpawnSphere`, `SpawnCylinder`, `SpawnCone`), and borrowed environment-image pixels |
 | `IActionContext.hpp` | raw device injection, chained action-map / action / binding / rebind / multi-seat routing configuration, default-binding snapshots/resets, virtual actions and physical state |
 | `IState.hpp` | engine-level `CullingStats` readback, reset, and `SetCullingEnabled` / `SetFreezeFrustum` toggles |
 | `EngineFactory.hpp` | `CreateEngineRaw(const ChainInNode* configChain)` (`AppConfig`, `WindowConfig`, `RenderConfig`, `PhysicsConfig`), the single exported factory symbol, and inline `CreateEngineRaw()` / `CreateEngine()` wrappers |
@@ -834,8 +834,8 @@ carries one unified set of raw operations (`IsEngineComponent`, `AttachRaw`,
 name (whose 64-bit hash matches `Reflect::TypeKey<T>()`) and recursive leaf
 `LayoutHash<T>()`, and `IEntities` rebuilds the typed API (`Attach<T>`,
 `Get<T>`, `Detach<T>`, `EntitiesWith<T>`, `SingletonEntity<T>`) from inline
-templates that compile in the consumer's own TU. Forty fixed-layout
-`ZHLN::Components` are published directly to their typed ECS slots via
+templates that compile in the consumer's own TU. Every fixed-layout struct in
+`ZHLN::Components` is published directly to its typed ECS slot via
 `Registry::SetPolicy<T>` (releasing owned Jolt/audio/GPU handles via
 `SceneResources` retirement hooks on overwrite, detach, or entity destruction);
 unpublished native components and short-name aliases are refused, while
@@ -899,13 +899,18 @@ emissive virtual lights, one per punctual light -- calls the wire method once,
 and shrinks to what came back. The virtual's comment says so in as many words,
 because the shape invites the wrong habit.
 
-**Importing is not here.** `IAssetLibrary` resolves, describes and instantiates
-cached prefabs, but cannot load one. Every importer (glTF, BSP, StudioModel)
-lives in `plugins/`, a layer *above* `libzahlen_engine.so`, and the engine's own
-`LoadModelPrefab` is a cache lookup. Giving the boundary a real load would mean
-inverting that dependency or adding an importer-registration seam; neither is
-in this increment, and a `LoadPrefab` that silently resolved from cache would
-have been a lie in the header.
+**Importer registration seam.** Every format decoder (glTF, BSP, StudioModel)
+lives in `plugins/`, a layer *above* `libzahlen_engine.so`, so the engine links
+no third-party format libraries. `IAssetLibrary` bridges that boundary without
+inverting the dependency direction: plugins register `IAssetImporter` instances
+in `OnStart` (`RegisterImporter`) and remove them in `OnStop`
+(`UnregisterImporter`). `LoadPrefab` checks the cache first when no option
+chain is supplied, selects the most recently registered matching importer by
+extension or explicit `ImporterFormatDesc` chain override, strips
+`ImporterFormatDesc` before forwarding format-specific options, and delegates
+to `IAssetImporter::LoadFromVirtualPath` (`LoadPrefabFromBytes` delegates to
+`LoadFromBytes`). `Instantiate(StringView, ...)` and `SpawnPrefab` build on top
+of `LoadPrefab` in the inline tier.
 
 Three value headers were split out so a consumer of this boundary does not
 compile the subsystem behind it, the way `PhysicsValues.hpp` was split out of

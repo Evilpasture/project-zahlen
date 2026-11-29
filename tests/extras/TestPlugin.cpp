@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "TestsFramework.hpp"
+#include "helpers/GLTFFixture.hpp"
 #include <Discord/IPresenceClient.hpp>
 #include <FreeCam/FreeCam.hpp>
 #include <HTTP/IHttpClient.hpp>
@@ -12,6 +13,7 @@
 #include <VFX/IVfxLayer.hpp>
 #include <Zahlen/App.hpp>
 #include <Zahlen/COM/IAssetImporter.hpp>
+#include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IPlugin.hpp>
@@ -846,6 +848,50 @@ void test_plugin_lua_com_virtual_machine_boundary() {
     vm = {};
     plugin = {};
     opened->layer = {};
+}
+
+void test_plugin_gltf_and_bsp_register_importers_and_spawn_prefab() {
+    bool sawGltfImporter = false;
+    bool sawGlbImporter  = false;
+    bool sawBspImporter  = false;
+    bool loadedFixture   = false;
+    bool spawnedPrefab   = false;
+
+    const auto runRes =
+        BaseHeadlessApp("PluginImporters")
+            .MaxFrames(1)
+            .LoadPlugin("gltf")
+            .LoadPlugin("bsp")
+            .OnStart([&](COM::IEngine& engine) {
+                auto* assets = engine.Assets();
+                if (assets == nullptr) return;
+                sawGltfImporter = assets->HasImporter("gltf");
+                sawGlbImporter  = assets->HasImporter("models/crate.glb");
+                sawBspImporter  = assets->HasImporter("maps/test.bsp");
+
+                const auto bytes = std::as_bytes(std::span<const char>(GLTFFixture.data(), GLTFFixture.size()));
+                const auto loaded = assets->LoadPrefabFromBytes(
+                    COM::Span<const std::byte>(bytes.data(), bytes.size()),
+                    "mem://plugin_triangle.gltf",
+                    COM::AssetImportOptions {.buildBLAS = false, .buildColliders = false}
+                );
+                loadedFixture = loaded.HasValue();
+                if (loadedFixture) {
+                    const Entity root = assets->SpawnPrefab("mem://plugin_triangle.gltf");
+                    spawnedPrefab     = (root != Entity::Null());
+                    if (spawnedPrefab) {
+                        engine.Entities()->Despawn(root);
+                    }
+                }
+            })
+            .Run();
+
+    ExpectTrue(runRes.has_value());
+    ExpectTrue(sawGltfImporter);
+    ExpectTrue(sawGlbImporter);
+    ExpectTrue(sawBspImporter);
+    ExpectTrue(loadedFixture);
+    ExpectTrue(spawnedPrefab);
 }
 
 } // namespace ZHLN::Test

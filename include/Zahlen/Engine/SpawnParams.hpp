@@ -36,6 +36,9 @@ struct SpawnParams {
     // so their pose can be teleported via SetPose(KinematicBodyID, ...) while
     // VisualInterpolationSystem leaves their TransformComponent alone.
     bool isKinematicPhysics = false;
+    // Creates the physics collider as a non-solid Jolt sensor volume; static
+    // sensors attach SensorComponent so overlaps report through TriggerEvents().
+    bool isSensor = false;
     // Dynamic bodies are added to the physics system asleep (Jolt
     // EActivation::DontActivate). They wake when an active body or an
     // impulse/velocity change disturbs them. Static/kinematic bodies are

@@ -117,6 +117,12 @@ struct Components {
         Physics::CharacterID bodyID = Physics::CharacterID::Null();
     };
 
+    // Non-solid trigger/sensor volume owner. Retired through SceneResources
+    // on Detach or Despawn identically to solid rigid-body components.
+    struct SensorComponent {
+        Physics::BodyID bodyID = Physics::BodyID::Null();
+    };
+
     struct ImpulseCommand {
         ZHLN::FVec3 linear = {};
     };
@@ -148,6 +154,7 @@ struct Components {
                   std::is_trivially_copyable_v<KinematicBodyComponent> &&
                   std::is_trivially_copyable_v<DynamicBodyComponent> &&
                   std::is_trivially_copyable_v<CharacterBodyComponent> &&
+                  std::is_trivially_copyable_v<SensorComponent> &&
                   std::is_trivially_copyable_v<RagdollComponent>);
 
     // The camera -- pose, optics, and the entity that carries them -- is world
@@ -166,6 +173,23 @@ struct Components {
     // The pose rides in the same storage as the matrices, so it must stay a pod
     // the SoA sets can memcpy -- the invariant the camera fold relies on.
     static_assert(std::is_trivially_copyable_v<CameraComponent>);
+
+    // Declarative target tracking evaluated in Phase::Camera after physics
+    // interpolation and world-transform propagation, ahead of view-projection
+    // matrix calculation. Default world-space offset keeps rolling-sphere and
+    // top-down cameras immune to target spin; set localSpaceOffset to rotate
+    // offset and lookAtOffset by the target's orientation.
+    struct CameraFollowComponent {
+        Entity       target           = Entity::Null();
+        ZHLN::FVec3  offset           = {0.0f, 3.0f, 8.0f};
+        ZHLN::FVec3  lookAtOffset     = {};
+        float        smoothing        = 0.0f;
+        float        snapDistance     = 0.0f;
+        bool         localSpaceOffset = false;
+        bool         lookAtTarget     = true;
+        bool         initialized      = false;
+    };
+    static_assert(std::is_standard_layout_v<CameraFollowComponent> && std::is_trivially_copyable_v<CameraFollowComponent>);
     struct NameComponent {
         ZHLN::String64 name;
     };

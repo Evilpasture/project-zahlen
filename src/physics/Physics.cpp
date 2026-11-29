@@ -312,7 +312,6 @@ void PhysicsContext::Step(float deltaTime) {
     }
 
     // Phase 2: Simulation (Jolt rigid-body solver + parallel CharacterVirtual integration)
-    world.contactCount.store(0u, std::memory_order::relaxed);
     world.BeginSteppingGate();
 
     _impl->physicsSystem.Update(deltaTime, 2, _impl->tempAllocator.get(), &_impl->jobSystem);
@@ -380,7 +379,8 @@ auto PhysicsContext::ResolveConvexShape(const Physics::ConvexShapeVariant& shape
 
 auto PhysicsContext::CreateRigidBodyCore(const JPH::ShapeRefC& pinnedShape, DVec3 pos, FVec4 rot, JPH::EMotionType jm,
                                           Layers::ID jl, JPH::EActivation activation, FVec3 velocity, uint32_t materialID,
-                                          uint32_t category, uint32_t mask) -> Physics::BodyID {
+                                          uint32_t category, uint32_t mask, bool isSensor,
+                                          bool collideKinematicVsNonDynamic) -> Physics::BodyID {
     if (pinnedShape == nullptr) {
         return Physics::BodyID::Null();
     }
@@ -389,6 +389,7 @@ auto PhysicsContext::CreateRigidBodyCore(const JPH::ShapeRefC& pinnedShape, DVec
     auto&                 bt    = world.bodyTable;
     const Physics::BodyID handle =
         bt.ReserveSlot(Physics::SlotState::PendingCreateRigid, jm, JPH::RVec3(pos.x, pos.y, pos.z), JPH::Quat(rot.x, rot.y, rot.z, rot.w));
+    bt.slotIsSensor[handle.index].store(isSensor ? 1u : 0u, std::memory_order::release);
 
     uint32_t precreatedBodyID = JPH::BodyID::cInvalidBodyID;
     if (world.EnterIdleJoltMutation()) {
@@ -396,9 +397,11 @@ auto PhysicsContext::CreateRigidBodyCore(const JPH::ShapeRefC& pinnedShape, DVec
         JPH::BodyCreationSettings   settings(
             pinnedShape, JPH::RVec3(pos.x, pos.y, pos.z), JPH::Quat(rot.x, rot.y, rot.z, rot.w), jm, static_cast<JPH::ObjectLayer>(jl)
         );
-        settings.mUserData    = handle.Pack();
-        settings.mFriction    = mat.friction;
-        settings.mRestitution = mat.restitution;
+        settings.mUserData                     = handle.Pack();
+        settings.mFriction                     = mat.friction;
+        settings.mRestitution                  = mat.restitution;
+        settings.mIsSensor                     = isSensor;
+        settings.mCollideKinematicVsNonDynamic = collideKinematicVsNonDynamic;
 
         if (jm == JPH::EMotionType::Dynamic) {
             settings.mAllowSleeping = true;
@@ -424,24 +427,26 @@ auto PhysicsContext::CreateRigidBodyCore(const JPH::ShapeRefC& pinnedShape, DVec
     cmd.type                = Physics::CommandType::CreateRigidBody;
     cmd.shape               = pinnedShape;
     cmd.payload.createRigid = Physics::CreateRigidPayload {
-        .bodyID           = handle,
-        .px               = static_cast<JPH::Real>(pos.x),
-        .py               = static_cast<JPH::Real>(pos.y),
-        .pz               = static_cast<JPH::Real>(pos.z),
-        .rx               = rot.x,
-        .ry               = rot.y,
-        .rz               = rot.z,
-        .rw               = rot.w,
-        .vx               = velocity.x,
-        .vy               = velocity.y,
-        .vz               = velocity.z,
-        .precreatedBodyID = precreatedBodyID,
-        .materialID       = materialID,
-        .category         = category,
-        .mask             = mask,
-        .motion           = jm,
-        .layer            = jl,
-        .activation       = activation,
+        .bodyID                       = handle,
+        .px                           = static_cast<JPH::Real>(pos.x),
+        .py                           = static_cast<JPH::Real>(pos.y),
+        .pz                           = static_cast<JPH::Real>(pos.z),
+        .rx                           = rot.x,
+        .ry                           = rot.y,
+        .rz                           = rot.z,
+        .rw                           = rot.w,
+        .vx                           = velocity.x,
+        .vy                           = velocity.y,
+        .vz                           = velocity.z,
+        .precreatedBodyID             = precreatedBodyID,
+        .materialID                   = materialID,
+        .category                     = category,
+        .mask                         = mask,
+        .motion                       = jm,
+        .layer                        = jl,
+        .activation                   = activation,
+        .isSensor                     = isSensor,
+        .collideKinematicVsNonDynamic = collideKinematicVsNonDynamic,
     };
     world.mailbox.Enqueue(std::move(cmd));
     return handle;
@@ -456,7 +461,7 @@ auto PhysicsContext::CreateBodyImpl(const Physics::ShapeVariant& shape, const Ph
     const Physics::BodyID body =
         CreateRigidBodyCore(pinned, role.position, FVec4 {role.rotation.x, role.rotation.y, role.rotation.z, role.rotation.w},
                             JPH::EMotionType::Static, layer, JPH::EActivation::DontActivate, FVec3::Zero(), materialID,
-                            mods.filter.category, mods.filter.mask);
+                            mods.filter.category, mods.filter.mask, mods.isSensor, false);
     return Physics::StaticBodyID::From(body);
 }
 
@@ -464,11 +469,13 @@ auto PhysicsContext::CreateBodyImpl(const Physics::ShapeVariant& shape, const Ph
     -> Physics::KinematicBodyID {
     const uint32_t materialID = mods.hasMaterialID ? static_cast<uint32_t>(mods.materialID) :
                                 (mods.hasSurface ? static_cast<uint32_t>(RegisterMaterial(mods.surface)) : 0u);
+    const JPH::EActivation activation = mods.isSensor ? JPH::EActivation::Activate : JPH::EActivation::DontActivate;
     const JPH::ShapeRefC pinned = ResolveShape(shape, role.scale);
     const Physics::BodyID body =
         CreateRigidBodyCore(pinned, role.position, FVec4 {role.rotation.x, role.rotation.y, role.rotation.z, role.rotation.w},
-                            JPH::EMotionType::Kinematic, Layers::ID::MOVING, JPH::EActivation::DontActivate, FVec3::Zero(),
-                            materialID, mods.filter.category, mods.filter.mask);
+                            JPH::EMotionType::Kinematic, Layers::ID::MOVING, activation, FVec3::Zero(),
+                            materialID, mods.filter.category, mods.filter.mask, mods.isSensor,
+                            mods.isSensor && mods.detectStaticBodies);
     return Physics::KinematicBodyID::From(body);
 }
 
@@ -481,7 +488,8 @@ auto PhysicsContext::CreateBodyImpl(const Physics::ShapeVariant& shape, const Ph
     const Physics::BodyID body =
         CreateRigidBodyCore(pinned, role.position, FVec4 {role.rotation.x, role.rotation.y, role.rotation.z, role.rotation.w},
                             JPH::EMotionType::Dynamic, Layers::ID::MOVING, activation, role.velocity, materialID,
-                            mods.filter.category, mods.filter.mask);
+                            mods.filter.category, mods.filter.mask, mods.isSensor,
+                            mods.isSensor && mods.detectStaticBodies);
     return Physics::DynamicBodyID::From(body);
 }
 
@@ -797,6 +805,14 @@ auto PhysicsContext::AsDynamic(Physics::BodyID body) const noexcept -> std::opti
     return Physics::DynamicBodyID::From(body);
 }
 
+auto PhysicsContext::IsSensor(Physics::BodyID handle) const noexcept -> bool {
+    const auto& bt = _impl->world.bodyTable;
+    if (!RigidSlotValid(bt, handle)) {
+        return false;
+    }
+    return bt.slotIsSensor[handle.index].load(std::memory_order::acquire) != 0u;
+}
+
 auto PhysicsContext::AsKinematic(Physics::BodyID body) const noexcept -> std::optional<Physics::KinematicBodyID> {
     const auto& bt = _impl->world.bodyTable;
     if (!RigidSlotValid(bt, body)) {
@@ -1026,10 +1042,60 @@ void PhysicsContext::AddRadialImpulse(ZHLN::DVec3 center, float radius, float ma
     }
 }
 
-auto PhysicsContext::GetContactEvents() const -> std::pair<const Physics::ContactEvent*, size_t> {
+void PhysicsContext::ClearContactEvents() noexcept {
+    _impl->world.contactCount.store(0u, std::memory_order::relaxed);
+}
+
+auto PhysicsContext::GetContactEvents() const -> std::pair<const Physics::RawContactRecord*, size_t> {
     const auto&  world = _impl->world;
     const size_t count = std::min(world.contactCount.load(std::memory_order::acquire), world.contactCapacity);
     return {world.contactBuffer.data(), count};
+}
+
+auto PhysicsContext::CopyContactEvents(Physics::ContactEvent* outEvents, uint32_t capacity) const noexcept -> uint32_t {
+    const auto [raw, count] = GetContactEvents();
+    const uint32_t total    = static_cast<uint32_t>(count);
+    if (outEvents != nullptr && capacity > 0U && total > 0U) {
+        const uint32_t n = std::min(total, capacity);
+        for (uint32_t i = 0; i < n; ++i) {
+            const Physics::RawContactRecord& src = raw[i];
+            outEvents[i] = Physics::ContactEvent {
+                .body1         = src.body1,
+                .body2         = src.body2,
+                .contactPoint  = {static_cast<double>(src.px), static_cast<double>(src.py), static_cast<double>(src.pz)},
+                .contactNormal = {src.nx, src.ny, src.nz},
+                .impulse       = src.impulse,
+                .type          = src.type,
+                .isSensor      = (src.flags & Physics::kContactFlagSensor) != 0u,
+            };
+        }
+    }
+    return total;
+}
+
+auto PhysicsContext::CopySensorContactEvents(Physics::ContactEvent* outEvents, uint32_t capacity) const noexcept -> uint32_t {
+    const auto [raw, count] = GetContactEvents();
+    const bool writeOutput  = (outEvents != nullptr && capacity > 0U);
+    uint32_t   sensorTotal  = 0U;
+    for (size_t i = 0; i < count; ++i) {
+        const Physics::RawContactRecord& src = raw[i];
+        if ((src.flags & Physics::kContactFlagSensor) == 0u) {
+            continue;
+        }
+        if (writeOutput && sensorTotal < capacity) {
+            outEvents[sensorTotal] = Physics::ContactEvent {
+                .body1         = src.body1,
+                .body2         = src.body2,
+                .contactPoint  = {static_cast<double>(src.px), static_cast<double>(src.py), static_cast<double>(src.pz)},
+                .contactNormal = {src.nx, src.ny, src.nz},
+                .impulse       = src.impulse,
+                .type          = src.type,
+                .isSensor      = true,
+            };
+        }
+        ++sensorTotal;
+    }
+    return sensorTotal;
 }
 
 auto PhysicsContext::GetInternalSystem() noexcept -> JPH::PhysicsSystem& {
