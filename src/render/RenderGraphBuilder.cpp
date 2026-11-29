@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "render/RenderGraphBuild.hpp"
+#include "render/RenderInternal.hpp"
 #include <Zahlen/Core/Reflection/Enums.hpp>
 #include <Zahlen/Core/Reflection/Structs.hpp>
 #include <render/RenderGraphDump.hpp>
 #include <string_view>
-#include <utility>
 
 namespace ZHLN {
 
@@ -70,20 +70,33 @@ struct ResourceResolver<Res_Swapchain> {
 namespace {
 
 template <AAMode Mode>
-void ExecuteSceneGraph(
-    RenderContext::Impl&                self,
-    VkCommandBuffer                     cmd,
-    const SceneView&                    view,
-    const GraphicsSettings&             settings,
-    RenderGraphDetail::SwapchainImageFn getSwapchain
-) {
+void ExecuteSceneGraph(RenderContext::Impl& self, VkCommandBuffer cmd, const SceneView& view, const GraphicsSettings& settings, SwapchainImageFn getSwapchain) {
     // The frame this graph records into: the slot it occupies in the
     // frames-in-flight storage, and the state it was settled with. It outlives
     // every pass below because it is a local of the recording, not a member of
     // the renderer.
     RenderFrame frame {self, self.presenter.frameIndex};
 
-    auto graph = RenderGraphDetail::BuildFrameGraph<Mode>(self, frame, RenderGraphDetail::AssembleScenePushConstants(self, view, settings), getSwapchain);
+    FrameGraphResources graphRes {self.meshParticles, self.culling, self.decals, self.post, self.forward, self.antiAliasing, self.csg};
+
+    auto graph = graphRes.BuildFrameGraph<Mode>(
+        frame,
+        Slang::ScenePassPushConstants {
+            .invViewProj = view.invViewProjMatrix,
+            .viewProj    = view.viewProjMatrix,
+            .camPos      = {view.worldPosition.x, view.worldPosition.y, view.worldPosition.z, view.time},
+            .giMode      = settings.post.mode,
+            .aoRadius    = settings.post.aoRadius,
+            .aoBias      = settings.post.aoBias,
+            .aoPower     = settings.post.aoPower,
+            .giIntensity = settings.post.giIntensity,
+            .giSamples   = settings.post.giSamples,
+            .enableSSR   = settings.post.enableSSR,
+            .enableRTR =
+                (self.frames.tlasAddresses[self.presenter.frameIndex] && (settings.rayTracing.enableReflections || settings.rayTracing.enableShadows)) ? 1 : 0,
+        },
+        getSwapchain
+    );
 
     typename decltype(graph)::Binder binder;
     binder.AutoBind(self);
@@ -93,12 +106,12 @@ void ExecuteSceneGraph(
 }
 
 void DispatchAAMode(
-    RenderContext::Impl&                self,
-    VkCommandBuffer                     cmd,
-    AAMode                              mode,
-    const SceneView&                    view,
-    const GraphicsSettings&             settings,
-    RenderGraphDetail::SwapchainImageFn getSwapchain
+    RenderContext::Impl&    self,
+    VkCommandBuffer         cmd,
+    AAMode                  mode,
+    const SceneView&        view,
+    const GraphicsSettings& settings,
+    SwapchainImageFn        getSwapchain
 ) {
     Reflect::DispatchEnum(mode, [&]<AAMode Val>() { ExecuteSceneGraph<Val>(self, cmd, view, settings, getSwapchain); });
 }
@@ -106,14 +119,13 @@ void DispatchAAMode(
 } // namespace
 
 void RenderContext::Impl::RecordSceneFrame(Vk::CommandBuffer<Vk::QueueType::Graphics> cmd, const SceneView& view, const GraphicsSettings& sceneSettings) {
-    auto getSwapchainImage = [&]() -> RenderGraphDetail::SwapchainImage { return sceneTarget->Assume<VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL>(); };
+    auto getSwapchainImage = [&]() -> SwapchainImage { return sceneTarget->Assume<VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL>(); };
 
     DispatchAAMode(*this, cmd, sceneSettings.antiAliasing.mode, view, sceneSettings, getSwapchainImage);
 }
 
 auto GetRenderGraphDump(AAMode currentMode) noexcept -> std::string_view {
     using enum AAMode;
-    using RenderGraphDetail::SceneGraphFor;
     using Vk::Debug::GraphVisualizer;
 
     static constexpr auto vis_smaa = GraphVisualizer<SceneGraphFor<SMAA>>::Visualize();

@@ -3,46 +3,35 @@
 
 #pragma once
 
-#include <Zahlen/Math/Vec3.hpp>
-#include <Zahlen/Math/Angles.hpp>
-#include "vulkan/VulkanHeader.hpp"
-
+#include "Zahlen/Core/BatchResult.hpp"
+#include "presentation/PresentationTarget.hpp"
 #include "render/ComputePassResources.hpp"
+#include "render/DeviceLoss.hpp"
 #include "render/DrawCommands.hpp"
 #include "render/FrameDestinations.hpp"
 #include "render/FrameResources.hpp"
-#include "render/JointRangeAllocator.hpp"
 #include "render/GeometryManager.hpp"
 #include "render/GpuLayout.hpp"
+#include "render/JointRangeAllocator.hpp"
 #include "render/PipelineRegistry.hpp"
-#include "presentation/PresentationTarget.hpp"
 #include "render/RenderDiagnostics.hpp"
 #include "render/Renderer.hpp"
-#include "vulkan/Rendering.hpp"
 #include "render/TargetManager.hpp"
 #include "render/TextureManager.hpp"
-#include "Zahlen/Core/BatchResult.hpp"
-#include "vulkan/diagnostics/GPUDiagnostics.hpp"
-#include "vulkan/diagnostics/GpuProfiler.hpp"
 #include "render/features/ShadowRenderer.hpp"
 #include "render/features/VolumetricFogSystem.hpp"
-#include "vulkan/graph/RenderPassDecl.hpp"
 #include "render/passes/SceneDrawResources.hpp"
 #include "render/passes/aa/AntiAliasingResources.hpp"
-
-#include <Zahlen/Threading/Mutex.hpp>
-#include <algorithm>
-#include <utility>
-#include <vector>
 #include "render/passes/culling/CullingResources.hpp"
 #include "render/passes/forward/ForwardResources.hpp"
 #include "render/passes/gbuffer/DecalResources.hpp"
 #include "render/passes/postprocess/PostProcessResources.hpp"
 #include "render/passes/simulation/ParticleUpdateResources.hpp"
-#include "vulkan/pipeline/ComputePass.hpp"
-#include "vulkan/pipeline/FullscreenPass.hpp"
-#include "render/pipelines/ReflectionPipeline.hpp"
 #include "render/ui/UIRenderer.hpp"
+#include "vulkan/Rendering.hpp"
+#include "vulkan/diagnostics/GPUDiagnostics.hpp"
+#include "vulkan/graph/RenderPassDecl.hpp"
+#include "vulkan/pipeline/ComputePass.hpp"
 #include <Zahlen/Core/Array.hpp>
 #include <Zahlen/Core/AssetID.hpp>
 #include <Zahlen/Core/Defer.hpp>
@@ -50,13 +39,14 @@
 #include <Zahlen/Core/MemoryPool.hpp>
 #include <Zahlen/Core/RadixSort.hpp>
 #include <Zahlen/Error.hpp>
-#include <Zahlen/Render/GraphicsSettings.hpp>
-#include "render/DeviceLoss.hpp"
 #include <Zahlen/Log.hpp>
-#include <render/Render.hpp>
+#include <Zahlen/Math/Angles.hpp>
+#include <Zahlen/Math/Vec3.hpp>
+#include <Zahlen/Render/GraphicsSettings.hpp>
 #include <Zahlen/Render/Types.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
 #include <Zahlen/Render/Vertex.hpp>
+#include <Zahlen/Threading/Mutex.hpp>
+#include <Zahlen/Threading/TaskSystem.hpp>
 #include <algorithm>
 #include <atomic>
 #include <cstddef>
@@ -65,6 +55,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <render/Render.hpp>
 #include <span>
 #include <string_view>
 #include <type_traits>
@@ -103,10 +94,10 @@ namespace Resource {
 
 struct RenderContext::Impl: Renderer {
     struct UISubmission {
-        WindowID window;
-        std::vector<UIBatch> batches;
+        WindowID                    window;
+        std::vector<UIBatch>        batches;
         std::vector<VertexPosition> positions;
-        std::vector<VertexSurface> surfaces;
+        std::vector<VertexSurface>  surfaces;
     };
     std::vector<UISubmission> submittedUI;
 
@@ -189,9 +180,9 @@ struct RenderContext::Impl: Renderer {
 
     struct EmitterStorage {
         BufferID buffer                  = BufferID::Invalid;
-        uint32_t     capacity                = 0;
-        uint64_t     lastSeenFrame           = 0;
-        bool         allocationWarningLogged = false;
+        uint32_t capacity                = 0;
+        uint64_t lastSeenFrame           = 0;
+        bool     allocationWarningLogged = false;
     };
     using EmitterStorageMap = HashMap<uint64_t, EmitterStorage>;
     EmitterStorageMap particleEmitters;
@@ -229,12 +220,12 @@ struct RenderContext::Impl: Renderer {
     Vk::Image ltcAmpImage;
 
     struct BillboardSlot {
-        uint32_t               textureIndex = 0;
-        uint32_t               blendMode    = 0;
-        uint32_t               alignment    = 0;
-        uint32_t               serial       = 0;
+        uint32_t           textureIndex = 0;
+        uint32_t           blendMode    = 0;
+        uint32_t           alignment    = 0;
+        uint32_t           serial       = 0;
         PerFrame<BufferID> buffers {};
-        PerFrame<uint32_t>     capacities {};
+        PerFrame<uint32_t> capacities {};
     };
     ZHLN::Array<BillboardSlot> billboardSlots;
     ZHLN::Array<Particle>      billboardStaging;
@@ -327,16 +318,16 @@ struct RenderContext::Impl: Renderer {
     PipelineRegistry pipelines;
 
     JointRangeAllocator jointAllocator {FrameResources::kJointPaletteCapacity};
-    uint32_t nextMorphDeltaIndex = 0;
+    uint32_t            nextMorphDeltaIndex = 0;
     // Retired morph delta ranges (offset, float count) returned by
     // FreeMorphDeltas, kept sorted and coalesced for reuse.
-    ZHLN::Mutex                _morphDeltaMutex;
+    ZHLN::Mutex                                _morphDeltaMutex;
     std::vector<std::pair<uint32_t, uint32_t>> _freeMorphDeltaRanges;
 
     float lastAspectRatio = 0.0f;
-    DegF lastFov {0.0f};
-    float lastNearZ       = 0.0f;
-    float lastFarZ        = 0.0f;
+    DegF  lastFov {0.0f};
+    float lastNearZ = 0.0f;
+    float lastFarZ  = 0.0f;
 
     ZHLN::Array<VkAccelerationStructureInstanceKHR> tlasInstancesScratch;
 
