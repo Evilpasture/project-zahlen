@@ -59,7 +59,7 @@ struct FileSystemWatcherTestSuite {
             {
                 ZHLN::FS::FileSystemWatcher watcher;
                 const auto handle = watcher.WatchFile(file, [&events](const ZHLN::FS::FileWatchEvent& event) { events.push_back(event); }, 100);
-                if (!ZHLN::Test::ExpectTrue(handle != 0)) {
+                if (!ZHLN::Test::ExpectTrue(handle.IsValid())) {
                     return std::unexpected(FileSystemWatcherTestError::ExpectedEventNotObserved);
                 }
 
@@ -139,7 +139,7 @@ struct FileSystemWatcherTestSuite {
                 const auto handle = watcher.WatchDirectory(
                     root, [&events](const ZHLN::FS::FileWatchEvent& event) { events.push_back(event); }, true, ".slang", 50
                 );
-                if (!ZHLN::Test::ExpectTrue(handle != 0)) {
+                if (!ZHLN::Test::ExpectTrue(handle.IsValid())) {
                     return std::unexpected(FileSystemWatcherTestError::ExpectedEventNotObserved);
                 }
 

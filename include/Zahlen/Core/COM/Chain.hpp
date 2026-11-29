@@ -5,19 +5,19 @@
 
 // Zahlen/Core/COM/Chain.hpp
 //
-// Non-intrusive reflected sType/pNext chains for ABI-stable configuration,
-// creation descriptors and partial state queries across the COM boundary.
+// Non-intrusive reflected sType/pNext input chains for ABI-stable
+// configuration and creation descriptors across the COM boundary.
 //
 // Plain C++ value structs stay free of sType and pNext fields (and free of base
-// classes, which would forfeit standard layout). Instead, ChainInNode and
-// ChainOutNode sit on the caller's stack, stamp each payload's canonical type
-// hash, recursive leaf LayoutHash and byte size at consteval time, and link
-// themselves into a singly linked list.
+// classes, which would forfeit standard layout). Instead, ChainInNode sits on
+// the caller's stack, stamps each payload's canonical type hash, recursive leaf
+// LayoutHash and byte size at consteval time, and links itself into a singly
+// linked list. Outputs never travel via out-chains; they return through
+// Result<T> or refcounted COM view interfaces.
 //
-// On the callee side, DispatchInChain / DispatchOutChain walk pNext, reject
-// unknown structure types, duplicate structure types, null payloads, and
-// size/layout drift with explicit Error codes rather than reading past the
-// caller's allocation.
+// On the callee side, DispatchInChain walks pNext, rejects unknown structure
+// types, duplicate structure types, null payloads, and size/layout drift with
+// explicit Error codes rather than reading past the caller's allocation.
 
 #include <Zahlen/Core/COM/Types.hpp>
 #include <Zahlen/Core/Hash.hpp>
@@ -42,17 +42,7 @@ struct ChainInNode {
     const ChainInNode* pNext      = nullptr;
 };
 
-struct ChainOutNode {
-    uint64_t      sType      = 0;
-    uint64_t      layoutHash = 0;
-    uint32_t      size       = 0;
-    uint32_t      reserved   = 0;
-    void*         data       = nullptr;
-    ChainOutNode* pNext      = nullptr;
-};
-
 static_assert(std::is_standard_layout_v<ChainInNode> && std::is_trivially_copyable_v<ChainInNode>);
-static_assert(std::is_standard_layout_v<ChainOutNode> && std::is_trivially_copyable_v<ChainOutNode>);
 
 template <typename T>
 [[nodiscard]] consteval auto ChainTypeID() noexcept -> uint64_t {
@@ -64,7 +54,6 @@ template <typename T>
 concept ChainPayload =
     !std::is_pointer_v<std::remove_cvref_t<T>> &&
     !std::is_same_v<std::remove_cvref_t<T>, ChainInNode> &&
-    !std::is_same_v<std::remove_cvref_t<T>, ChainOutNode> &&
     std::is_standard_layout_v<std::remove_cvref_t<T>> &&
     std::is_trivially_copyable_v<std::remove_cvref_t<T>>;
 
@@ -151,50 +140,6 @@ private:
     std::array<ChainInNode, sizeof...(Args)> m_nodes {};
 };
 
-template <typename... Ts>
-class ChainOutPack {
-    static_assert(sizeof...(Ts) > 0, "COM::OutChain requires at least one output target.");
-    static_assert((!std::is_const_v<Ts> && ...), "COM::OutChain targets must be mutable lvalues.");
-    static_assert((ChainPayload<Ts> && ...), "Every COM::OutChain element must be a fixed-layout value struct.");
-    static_assert(ChainTypesUnique<Ts...>(), "A COM::OutChain may not contain two nodes of the same structure type.");
-
-public:
-    explicit constexpr ChainOutPack(Ts&... targets) noexcept {
-        InitNodes(std::index_sequence_for<Ts...> {}, targets...);
-    }
-
-    ChainOutPack(const ChainOutPack&)            = delete;
-    ChainOutPack& operator=(const ChainOutPack&) = delete;
-    ChainOutPack(ChainOutPack&&)                 = delete;
-    ChainOutPack& operator=(ChainOutPack&&)      = delete;
-
-    [[nodiscard]] constexpr auto Head() const noexcept -> ChainOutNode* {
-        return &m_nodes[0];
-    }
-
-    [[nodiscard]] constexpr operator ChainOutNode*() const noexcept {
-        return &m_nodes[0];
-    }
-
-private:
-    template <std::size_t... Is>
-    constexpr void InitNodes(std::index_sequence<Is...>, Ts&... targets) noexcept {
-        constexpr std::size_t kCount = sizeof...(Ts);
-        auto                  ptrs   = std::tuple<Ts*...> {&targets...};
-        ((m_nodes[Is] = ChainOutNode {
-              .sType      = ChainTypeID<Ts>(),
-              .layoutHash = Reflect::LayoutHash<Ts>(),
-              .size       = static_cast<uint32_t>(sizeof(Ts)),
-              .reserved   = 0,
-              .data       = std::get<Is>(ptrs),
-              .pNext      = (Is + 1 < kCount) ? &m_nodes[Is + 1] : nullptr,
-          }),
-         ...);
-    }
-
-    mutable std::array<ChainOutNode, sizeof...(Ts)> m_nodes {};
-};
-
 template <typename Allowed, std::size_t Index, std::size_t Total, typename Visitor>
 constexpr auto MatchInNode(const ChainInNode& node, std::array<bool, Total>& seen, bool& matched,
                                             Visitor& visitor) noexcept -> Result<void> {
@@ -218,47 +163,12 @@ constexpr auto MatchInNode(const ChainInNode& node, std::array<bool, Total>& see
     }
 }
 
-template <typename Allowed, std::size_t Index, std::size_t Total, typename Visitor>
-constexpr auto MatchOutNode(ChainOutNode& node, std::array<bool, Total>& seen, bool& matched,
-                                             Visitor& visitor) noexcept -> Result<void> {
-    if (matched || node.sType != ChainTypeID<Allowed>()) {
-        return {};
-    }
-    matched = true;
-    if (seen[Index]) {
-        return Error::DuplicateExtension;
-    }
-    seen[Index] = true;
-    if (node.size != sizeof(Allowed) || node.layoutHash != Reflect::LayoutHash<Allowed>()) {
-        return Error::LayoutMismatch;
-    }
-    auto& typed = *static_cast<Allowed*>(node.data);
-    if constexpr (std::is_void_v<decltype(visitor(typed))>) {
-        visitor(typed);
-        return {};
-    } else {
-        return visitor(typed);
-    }
-}
-
 template <typename... AllowedTs, std::size_t... Is, typename Visitor>
 constexpr auto DispatchInNodeImpl(const ChainInNode& node, std::array<bool, sizeof...(AllowedTs)>& seen,
                                                 Visitor& visitor, std::index_sequence<Is...>) noexcept -> Result<void> {
     bool         matched = false;
     Result<void> outcome {};
     ((matched ? void() : (outcome = MatchInNode<AllowedTs, Is, sizeof...(AllowedTs)>(node, seen, matched, visitor), void())), ...);
-    if (!matched) {
-        return Error::UnsupportedExtension;
-    }
-    return outcome;
-}
-
-template <typename... AllowedTs, std::size_t... Is, typename Visitor>
-constexpr auto DispatchOutNodeImpl(ChainOutNode& node, std::array<bool, sizeof...(AllowedTs)>& seen,
-                                                 Visitor& visitor, std::index_sequence<Is...>) noexcept -> Result<void> {
-    bool         matched = false;
-    Result<void> outcome {};
-    ((matched ? void() : (outcome = MatchOutNode<AllowedTs, Is, sizeof...(AllowedTs)>(node, seen, matched, visitor), void())), ...);
     if (!matched) {
         return Error::UnsupportedExtension;
     }
@@ -300,12 +210,6 @@ template <ChainPayload... Args>
     return TemplatedDetail::ChainInPack<Args...>(tail, std::forward<Args>(args)...);
 }
 
-template <ChainPayload... Ts>
-    requires (sizeof...(Ts) > 0 && (!std::is_const_v<Ts> && ...))
-[[nodiscard]] constexpr auto OutChain(Ts&... targets) noexcept -> TemplatedDetail::ChainOutPack<Ts...> {
-    return TemplatedDetail::ChainOutPack<Ts...>(targets...);
-}
-
 template <ChainPayload... AllowedTs, typename Visitor>
     requires (sizeof...(AllowedTs) > 0)
 constexpr auto DispatchInChain(const ChainInNode* head, Visitor&& visitor) noexcept -> Result<void> {
@@ -322,32 +226,6 @@ constexpr auto DispatchInChain(const ChainInNode* head, Visitor&& visitor) noexc
         }
         const Result<void> step =
             TemplatedDetail::DispatchInNodeImpl<AllowedTs...>(*current, seen, visitor, std::index_sequence_for<AllowedTs...> {});
-        if (!step.HasValue()) {
-            return step;
-        }
-    }
-    return {};
-}
-
-template <ChainPayload... AllowedTs, typename Visitor>
-    requires (sizeof...(AllowedTs) > 0)
-constexpr auto DispatchOutChain(ChainOutNode* head, Visitor&& visitor) noexcept -> Result<void> {
-    static_assert(TemplatedDetail::ChainTypesUnique<AllowedTs...>(),
-                  "DispatchOutChain allowed type list must not contain duplicates.");
-    if (head == nullptr) {
-        return Error::NullArgument;
-    }
-    std::array<bool, sizeof...(AllowedTs)> seen {};
-    std::size_t                            depth = 0;
-    for (ChainOutNode* current = head; current != nullptr; current = current->pNext) {
-        if (++depth > TemplatedDetail::kMaxChainDepth) {
-            return Error::DuplicateExtension;
-        }
-        if (current->data == nullptr) {
-            return Error::NullArgument;
-        }
-        const Result<void> step =
-            TemplatedDetail::DispatchOutNodeImpl<AllowedTs...>(*current, seen, visitor, std::index_sequence_for<AllowedTs...> {});
         if (!step.HasValue()) {
             return step;
         }

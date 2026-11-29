@@ -57,9 +57,10 @@ auto TranslateSeatIntent(const InputSnapshot& snapshot) noexcept -> SeatIntent {
 auto ReadInput(const COM::IActionContext& input, PlayerSeat seat) -> SeatIntent {
     if (!seat.IsValid())
         return {};
-    InputRoutingConfig routing;
-    if (!input.GetRouting(COM::OutChain(routing)).HasValue())
+    const auto routingRes = input.GetRouting();
+    if (!routingRes.HasValue())
         return {};
+    const InputRoutingConfig& routing = routingRes.value;
     InputSnapshot snapshot;
     snapshot.keyboardAssigned = routing.keyboardMouseSeatMask.Contains(seat);
     if (snapshot.keyboardAssigned) {
@@ -188,7 +189,7 @@ void PushProps(COM::IEntities& entities, COM::ISimulation& physics, float dt) {
             continue;
         const auto* policy = entities.Get<ControllerComponent>(entity);
         const auto* body   = entities.Get<Components::CharacterBodyComponent>(entity);
-        if (!policy || !policy->enabled || !body || body->bodyID == Physics::CharacterID::Null())
+        if (!policy || !policy->enabled || !body || body->bodyID == Physics::CharacterID {})
             continue;
         const auto position = physics.BodyPosition(body->bodyID);
         if (!position.HasValue())
@@ -196,8 +197,10 @@ void PushProps(COM::IEntities& entities, COM::ISimulation& physics, float dt) {
         const auto velocity = physics.CharacterVelocity(body->bodyID);
         if (velocity.LengthSquared() < 0.01f)
             continue;
-        const auto overlaps = physics.BodiesInSphere(position.value, NonNegative(policy->pushRadius));
-        for (const auto other: overlaps) {
+        const auto overlapsRes = physics.BodiesInSphere(position.value, NonNegative(policy->pushRadius));
+        if (!overlapsRes.has_value())
+            continue;
+        for (const auto other: *overlapsRes) {
             if (other == body->bodyID || !physics.IsBodyDynamic(other))
                 continue;
             const auto otherPosition = physics.BodyPosition(other);

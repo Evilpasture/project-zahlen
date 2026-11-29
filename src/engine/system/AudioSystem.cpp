@@ -87,15 +87,15 @@ void AudioSystem(
             dir = -rotation.Column(2).XYZ();
         }
 
-        if (src.voiceID != VoiceID::Invalid && !device.IsVoiceValid(src.voiceID)) {
+        if (src.voiceID != VoiceID {} && !device.IsVoiceValid(src.voiceID)) {
             // A non-looping voice reached end-of-stream naturally; clear the voice ID so it does not re-trigger every frame.
-            src.voiceID = VoiceID::Invalid;
+            src.voiceID = VoiceID {};
             if (!src.isLooping) {
                 src.playOnStart = false;
             }
         }
 
-        if (src.voiceID == VoiceID::Invalid && src.playOnStart && !src.filepath.empty()) {
+        if (src.voiceID == VoiceID {} && src.playOnStart && !src.filepath.empty()) {
             const VoiceDesc desc {
                 .bus          = src.bus,
                 .playbackMode = src.playbackMode,
@@ -123,12 +123,12 @@ void AudioSystem(
                 );
             }
 
-            if (src.voiceID != VoiceID::Invalid && !src.isPaused) {
+            if (src.voiceID != VoiceID {} && !src.isPaused) {
                 device.PlayVoice(src.voiceID);
             }
         }
 
-        if (src.voiceID != VoiceID::Invalid && device.IsVoiceValid(src.voiceID)) {
+        if (src.voiceID != VoiceID {} && device.IsVoiceValid(src.voiceID)) {
             device.SetVoiceBus(src.voiceID, src.bus);
             device.SetVoiceVolume(src.voiceID, src.volume);
             device.SetVoicePitch(src.voiceID, src.pitch);

@@ -53,12 +53,7 @@ class ArticulationContext {
     friend class ArticulationSystem;
     void BindSkeleton(Physics::RagdollID id, const Skeleton& skeleton) noexcept;
 
-    struct RagdollIDHash {
-        [[nodiscard]] auto operator()(Physics::RagdollID id) const noexcept -> size_t {
-            return std::hash<uint64_t> {}(static_cast<uint64_t>(id));
-        }
-    };
-    std::unordered_map<Physics::RagdollID, RagdollJointState, RagdollIDHash> _ragdollStates;
+    std::unordered_map<Physics::RagdollID, RagdollJointState> _ragdollStates;
 };
 
 } // namespace ZHLN

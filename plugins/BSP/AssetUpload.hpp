@@ -17,7 +17,7 @@ struct Upload {
         if (committed)
             return;
         for (const auto& mesh: meshes)
-            graphics.DestroyMesh(mesh);
+            (void)graphics.DestroyMesh(mesh);
         for (const auto mat: materials)
             graphics.UnregisterMaterial(mat);
         for (const auto texture: textures)

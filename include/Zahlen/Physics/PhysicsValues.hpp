@@ -48,11 +48,11 @@ struct BodyStateSnapshot {
 };
 
 struct RaycastResult {
-    BodyID      bodyID;
-    ZHLN::FVec3 normal;
-    ZHLN::DVec3 position;
-    float       fraction;
-    bool        hasHit;
+    BodyID      bodyID {};
+    ZHLN::FVec3 normal {};
+    ZHLN::DVec3 position {};
+    float       fraction = 0.0f;
+    bool        hasHit   = false;
 };
 
 // --- Body roles ----------------------------------------------------------------
@@ -146,8 +146,8 @@ concept StaticBodyModifier = RigidBodyModifier<T> || std::same_as<T, MovingBroad
 enum class ContactType : uint8_t { Added = 0, Persisted = 1, Removed = 2 };
 
 struct ContactEvent {
-    BodyID      body1         = BodyID::Null();
-    BodyID      body2         = BodyID::Null();
+    BodyID      body1 {};
+    BodyID      body2 {};
     ZHLN::DVec3 contactPoint  {};
     ZHLN::FVec3 contactNormal {};
     float       impulse       = 0.0f;
@@ -156,24 +156,24 @@ struct ContactEvent {
 };
 
 struct RaycastPenetrationResult {
-    BodyID            bodyID;
-    ZHLN::DVec3       entryPosition;
-    ZHLN::DVec3       exitPosition;
-    ZHLN::FVec3       entryNormal;
-    ZHLN::FVec3       exitNormal;
-    float             entryFraction;
-    float             exitFraction;
-    float             thickness;
-    PhysicsMaterialID materialID;
-    bool              hasHit;
+    BodyID            bodyID {};
+    ZHLN::DVec3       entryPosition {};
+    ZHLN::DVec3       exitPosition {};
+    ZHLN::FVec3       entryNormal {};
+    ZHLN::FVec3       exitNormal {};
+    float             entryFraction = 0.0f;
+    float             exitFraction  = 0.0f;
+    float             thickness     = 0.0f;
+    PhysicsMaterialID materialID    = PhysicsMaterialID::Default;
+    bool              hasHit        = false;
 };
 
 struct ShapeCastResult {
-    BodyID      bodyID;
-    ZHLN::DVec3 contactPoint;
-    ZHLN::FVec3 contactNormal;
-    float       fraction;
-    bool        hasHit;
+    BodyID      bodyID {};
+    ZHLN::DVec3 contactPoint {};
+    ZHLN::FVec3 contactNormal {};
+    float       fraction = 0.0f;
+    bool        hasHit   = false;
 };
 
 // --- Constraint wire structs ---------------------------------------------------

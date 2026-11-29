@@ -128,7 +128,7 @@ void DisableJitterVignetteAndTargetDrive(ZHLN::COM::IEngine& engine) {
         reg.Detach<ZHLN::CameraRig::TargetComponent>(camEnt);
     }
     // AA off so the static scene is actually static.
-    engine.Graphics()->PatchSettings([](auto& gfx) {
+    (void)engine.Graphics()->PatchSettings([](auto& gfx) {
         gfx.antiAliasing.mode            = ZHLN::AAMode::None;
         gfx.environment.fullBright       = 1;
         gfx.post.vignetteIntensity       = 0.0f;
@@ -157,15 +157,15 @@ struct ViewportSubregionTestSuite {
             if (!engine.Valid()) {
                 return std::unexpected(ViewportSubregionError::EngineInitFailed);
             }
-            engine->Graphics()->PatchSettings([](auto& gfx) {
+            (void)engine->Graphics()->PatchSettings([](auto& gfx) {
                 gfx.environment.fullBright = 1;
                 gfx.environment.ambientExposure = 7.0f;
                 gfx.post.exposure = 3.0f;
                 gfx.antiAliasing.mode = ZHLN::AAMode::None;
             });
-            ZHLN::Test::ExpectFalse(engine->Graphics()->Settings().ConfigEquals(ZHLN::GraphicsSettings {}));
+            ZHLN::Test::ExpectFalse(engine->Graphics()->Settings().ValueOr(ZHLN::GraphicsSettings {}).ConfigEquals(ZHLN::GraphicsSettings {}));
             ZHLN::Test::Headless::ResetScene(*engine);
-            ZHLN::Test::ExpectTrue(engine->Graphics()->Settings().ConfigEquals(ZHLN::GraphicsSettings {}));
+            ZHLN::Test::ExpectTrue(engine->Graphics()->Settings().ValueOr(ZHLN::GraphicsSettings {}).ConfigEquals(ZHLN::GraphicsSettings {}));
             return {};
         }
 
@@ -183,7 +183,7 @@ struct ViewportSubregionTestSuite {
             struct ViewportRestore {
                 ZHLN::COM::IGraphicsDevice& rc;
                 ZHLN::ViewportRect   full;
-                ~ViewportRestore() { rc.SetViewport(full); }
+                ~ViewportRestore() { (void)rc.SetViewport(full); }
             } restore {rc, rc.Viewport()};
 
             DisableJitterVignetteAndTargetDrive(*engine);
@@ -225,7 +225,7 @@ struct ViewportSubregionTestSuite {
             const Band     bandB {160, 640};
 
             auto renderBand = [&](const Band& band, std::string_view ppmPath) -> std::expected<RgbImage, ZHLN::ErrorCode> {
-                rc.SetViewport(ZHLN::ViewportRect {.x = band.x, .y = 0, .width = band.w, .height = H});
+                (void)rc.SetViewport(ZHLN::ViewportRect {.x = band.x, .y = 0, .width = band.w, .height = H});
                 ZHLN::Test::Headless::TickFrames(*engine, 3);
                 ZHLN::Screenshot::CaptureBuffer capBuf;
                 const auto captured = capBuf.Read(rc, ZHLN::Extent2D {.width = 960u, .height = H});

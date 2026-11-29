@@ -13,7 +13,7 @@ namespace ZHLN::COM {
 // Phase 2 COM naming: *Info for chain and nested descriptor values;
 // *View for borrowed callback payloads. AssetSlice is an offset/count helper.
 struct CollisionMeshInfo {
-    CollisionAssetID id = CollisionAssetID::Invalid;
+    CollisionAssetID id {};
     Span<const FVec3> vertices {};
     Span<const uint32_t> indices {};
 };
@@ -44,10 +44,10 @@ struct PrefabBoundsInfo {
 
 struct PrefabPartInfo {
     String64 name;
-    AssetID meshAsset = InvalidAssetID;
-    MaterialID materialAsset = InvalidMaterialID;
+    AssetID meshAsset {};
+    MaterialID materialAsset {};
     Mesh mesh {};
-    MaterialID defaultMaterial = InvalidMaterialID;
+    MaterialID defaultMaterial {};
     Mat4x4 localTransform = Mat4x4::Identity();
     uint32_t jointOffset = 0;
     bool isSkinned = false;
@@ -59,7 +59,7 @@ struct PrefabPartInfo {
     float boundingRadius = 1.0f;
     FVec3 localMin {};
     FVec3 localMax {};
-    CollisionAssetID collision = CollisionAssetID::Invalid;
+    CollisionAssetID collision {};
     bool hasBoxCollider = false;
     FVec3 boxHalfExtents {0.5f, 0.5f, 0.5f};
     FVec3 boxCenter {};
@@ -71,7 +71,7 @@ struct PrefabPartInfo {
     // Optional second mesh child, e.g. BSP invisible-but-solid tool faces.
     // Combined with the selected mesh/box fallback as an engine-owned compound;
     // does not enlarge or replace the independent box-collider choice.
-    CollisionAssetID additionalMeshCollision = CollisionAssetID::Invalid;
+    CollisionAssetID additionalMeshCollision {};
     DrawFlags drawFlags = DrawFlags::None;
     AssetSlice csgModifiers {};
 };
@@ -122,10 +122,10 @@ struct PrefabRegistrationInfo {
 // One entry per cached part, in the original order. Mesh ownership transfers
 // only on success; caller owns everything on failure. Call between frames.
 struct PrefabPartGPUInfo {
-    AssetID meshAsset = InvalidAssetID;
-    MaterialID materialAsset = InvalidMaterialID;
+    AssetID meshAsset {};
+    MaterialID materialAsset {};
     Mesh mesh {};
-    MaterialID material = InvalidMaterialID;
+    MaterialID material {};
     uint32_t morphOffset = 0;
     uint32_t activeMorphCount = 0;
 };
@@ -141,27 +141,6 @@ struct PrefabPartBoundsInfo {
     Mat4x4  localTransform = Mat4x4::Identity();
     FVec3   localMin       {};
     FVec3   localMax       {};
-};
-struct PrefabRigCounts {
-    uint64_t revision       = 0;
-    uint32_t nodeCount      = 0;
-    uint32_t partCount      = 0;
-    uint32_t skeletonCount  = 0;
-    uint32_t jointCount     = 0;
-    uint32_t animationCount = 0;
-    uint32_t channelCount   = 0;
-    uint32_t keyTimeCount   = 0;
-    uint32_t keyValueCount  = 0;
-};
-struct PrefabRigData {
-    Span<PrefabNodeInfo>       nodes      {};
-    Span<PrefabPartBoundsInfo> parts      {};
-    Span<PrefabSkeletonInfo>   skeletons  {};
-    Span<PrefabJointInfo>      joints     {};
-    Span<PrefabAnimationInfo>  animations {};
-    Span<PrefabChannelInfo>    channels   {};
-    Span<float>                keyTimes   {};
-    Span<float>                keyValues  {};
 };
 
 // Orthogonal spawn configuration slices passed through COM::InChain to
@@ -202,7 +181,7 @@ struct SpawnLightingDesc {
 };
 
 template <typename T> inline constexpr bool AssetWireValue = std::is_standard_layout_v<T> && std::is_trivially_copyable_v<T>;
-static_assert(AssetWireValue<PrefabBoundsInfo> && AssetWireValue<PrefabPartBoundsInfo> && AssetWireValue<PrefabRigCounts> && AssetWireValue<PrefabRigData>);
+static_assert(AssetWireValue<PrefabBoundsInfo> && AssetWireValue<PrefabPartBoundsInfo>);
 static_assert(AssetWireValue<PrefabCSGModifierInfo>);
 static_assert(AssetWireValue<PrefabPartGPUInfo> && AssetWireValue<PrefabGPUReplacementInfo>);
 static_assert(AssetWireValue<CollisionMeshInfo> && AssetWireValue<EnvironmentImageCacheInfo>);

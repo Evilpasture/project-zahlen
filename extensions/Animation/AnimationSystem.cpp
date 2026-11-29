@@ -20,7 +20,7 @@ namespace {
 void SeedAnimatedPrefabRoots(COM::IEntities& entities) {
     for (const Entity entity : entities.EntitiesWith<Components::PrefabInstanceComponent>()) {
         const auto* inst = entities.Get<Components::PrefabInstanceComponent>(entity);
-        if (inst == nullptr || !inst->animated || inst->prefabAsset == InvalidAssetID) continue;
+        if (inst == nullptr || !inst->animated || inst->prefabAsset == AssetID {}) continue;
         if (inst->animationCount == 0 && inst->skeletonCount == 0) continue;
         if (entities.Has<AnimatorComponent>(entity)) continue;
         entities.Attach(entity, AnimatorComponent {
@@ -57,7 +57,7 @@ void Sync(COM::IEntities& entities, Context& anim) {
     if (animatorEntities.size() == 0) return;
 
     struct RootBindings {
-        Entity                       root = Entity::Null();
+        Entity                       root {};
         AnimationID                  animationID {};
         bool                         rootRagdoll = false;
         std::vector<SkeletonBinding> list;
@@ -81,7 +81,7 @@ void Sync(COM::IEntities& entities, Context& anim) {
             }
         }
 
-        if (animComp->prefabAsset == InvalidAssetID) continue;
+        if (animComp->prefabAsset == AssetID {}) continue;
         if (!animComp->animationID.IsValid() || !anim.Valid(animComp->animationID)) {
             animComp->animationID = anim.Create(animComp->prefabAsset);
             anim.Manage(animComp->animationID);
@@ -114,7 +114,7 @@ void Sync(COM::IEntities& entities, Context& anim) {
 
     for (const Entity skelEntity : entities.EntitiesWith<Components::SkeletalMeshComponent>()) {
         const auto* hier = entities.Get<Components::HierarchyComponent>(skelEntity);
-        if (hier == nullptr || hier->parent == Entity::Null()) continue;
+        if (hier == nullptr || hier->parent == Entity {}) continue;
         const auto* childSkel = entities.Get<Components::SkeletalMeshComponent>(skelEntity);
         if (childSkel == nullptr || childSkel->skeletonIndex < 0) continue;
         auto it = std::ranges::find(perRoot, hier->parent, &RootBindings::root);
@@ -162,7 +162,7 @@ void PublishResults(
 
     for (const Entity childEnt : entities.EntitiesWith<Components::MeshComponent>()) {
         const auto* hier = entities.Get<Components::HierarchyComponent>(childEnt);
-        if (hier == nullptr || hier->parent == Entity::Null()) continue;
+        if (hier == nullptr || hier->parent == Entity {}) continue;
         const auto* parentAnim = entities.Get<AnimatorComponent>(hier->parent);
         if (parentAnim == nullptr || !parentAnim->animationID.IsValid()) continue;
         const auto* mesh = entities.Get<Components::MeshComponent>(childEnt);

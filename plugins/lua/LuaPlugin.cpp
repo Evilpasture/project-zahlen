@@ -60,13 +60,8 @@ class VirtualMachineObject final: public COM::Implements<VirtualMachineObject, L
         return ToCom(_vm.ExecuteString(std::string_view(code), std::string_view(chunkName)));
     }
 
-    auto LastErrorDetailRaw(char* buffer, uint32_t capacity) const noexcept -> uint32_t override {
-        const auto detail = _vm.LastErrorDetail();
-        const auto count  = static_cast<uint32_t>(detail.size());
-        if (buffer != nullptr && capacity > 0u && !detail.empty()) {
-            std::copy_n(detail.data(), std::min<size_t>(capacity, detail.size()), buffer);
-        }
-        return count;
+    auto LastErrorDetailRaw() const noexcept -> COM::Result<COM::IArrayView<char>*> override {
+        return COM::MakeCharArrayView(_vm.LastErrorDetail());
     }
 
   private:

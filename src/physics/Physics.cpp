@@ -382,7 +382,7 @@ auto PhysicsContext::CreateRigidBodyCore(const JPH::ShapeRefC& pinnedShape, DVec
                                           uint32_t category, uint32_t mask, bool isSensor,
                                           bool collideKinematicVsNonDynamic) -> Physics::BodyID {
     if (pinnedShape == nullptr) {
-        return Physics::BodyID::Null();
+        return Physics::BodyID {};
     }
 
     auto&                 world = _impl->world;
@@ -498,7 +498,7 @@ auto PhysicsContext::CreateBodyImpl(const Physics::ShapeVariant& shape, const Ph
     const JPH::ShapeRefC charShape =
         std::visit([this](const auto& variant) -> JPH::ShapeRefC { return _impl->shapeCache.Resolve(variant); }, shape);
     if (charShape == nullptr) {
-        return Physics::CharacterID::Null();
+        return Physics::CharacterID {};
     }
     // Jolt's plane is X . Normal + Constant = 0, so the supporting half-space
     // is n.p + c <= 0. An explicit CharacterBody::supportingVolume ships its
@@ -595,7 +595,7 @@ auto PhysicsContext::CreateCharacterBody(const JPH::ShapeRefC& pinnedShape, cons
     auto& world = impl->world;
 
     if (pinnedShape == nullptr) {
-        return Physics::BodyID::Null();
+        return Physics::BodyID {};
     }
 
     // Cache centre-to-feet ground offset once at creation so gameplay never
@@ -854,19 +854,19 @@ auto PhysicsContext::GetRotation(JPH::BodyID bodyID) const -> JPH::Quat {
 
 auto PhysicsContext::GetBodyID(JPH::BodyID bodyID) const -> Physics::BodyID {
     if (bodyID.IsInvalid()) {
-        return Physics::BodyID::Null();
+        return Physics::BodyID {};
     }
     const auto&    bt   = _impl->world.bodyTable;
     const uint32_t jIdx = bodyID.GetIndexAndSequenceNumber() & JPH::BodyID::cMaxBodyIndex;
     if (jIdx >= bt.joltIndexToBodyID.size()) {
-        return Physics::BodyID::Null();
+        return Physics::BodyID {};
     }
     const uint64_t rawData = bt.joltIndexToBodyID[jIdx].load(std::memory_order::acquire);
-    return rawData != 0u ? Physics::BodyID::Unpack(rawData) : Physics::BodyID::Null();
+    return rawData != 0u ? Physics::BodyID::Unpack(rawData) : Physics::BodyID {};
 }
 
 auto PhysicsContext::RegisterRagdoll(JPH::Ref<JPH::Ragdoll>) -> Physics::RagdollID {
-    return Physics::RagdollID::Invalid;
+    return Physics::RagdollID {};
 }
 
 auto PhysicsContext::CreateSkeletalRagdoll(JPH::Ref<JPH::Skeleton> skeleton, std::span<const Physics::RagdollPartParams> parts) -> Physics::RagdollID {

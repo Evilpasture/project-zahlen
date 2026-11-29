@@ -286,13 +286,14 @@ struct BSPWorldAssetsSuite {
             // Registration copied the documents and collision data.
             document.geometry = {};
             for (const bool box: {false, true}) {
-                const double offset   = box ? 20.0 : 0.0;
-                const auto   entities = assets.Instantiate(
+                const double offset      = box ? 20.0 : 0.0;
+                const auto   entitiesRes = assets.Instantiate(
                     imported->hash,
                     COM::SpawnPose {.position = {offset, 0, 0}},
                     COM::SpawnPhysicsDesc {.useBoxColliders = box}
                 );
-                ExpectTrue(!entities.empty());
+                if (!ExpectTrue(entitiesRes.has_value() && !entitiesRes->empty())) continue;
+                const auto& entities = *entitiesRes;
                 uint32_t bodies = 0;
                 for (const auto entity: entities) {
                     if (engine->Entities()->Get<Components::StaticBodyComponent>(entity) ||
@@ -304,12 +305,16 @@ struct BSPWorldAssetsSuite {
                 ExpectEq(bodies, 2u); // background skybox has no physics
                 const auto toolHit = engine->Simulation()->Raycast({offset + 4, 5, 0}, {0, -1, 0});
                 ExpectEq(toolHit.hasHit, !box); // tool child belongs ONLY to mesh choice
-                COM::MaterialBakedLightingDesc litBaked {};
-                ExpectTrue(engine->Graphics()->GetMaterial(assets.MaterialHash("world/test#part_1_mat"), COM::OutChain(litBaked)).HasValue());
-                ExpectTrue(litBaked.bakedIrradianceMap != TextureID::Invalid);
-                COM::MaterialBakedLightingDesc glassBaked {};
-                ExpectTrue(engine->Graphics()->GetMaterial(assets.MaterialHash("world/test#part_2_mat"), COM::OutChain(glassBaked)).HasValue());
-                ExpectEq(glassBaked.bakedIrradianceMap, TextureID::Invalid);
+                const auto litView = engine->Graphics()->InspectMaterial(assets.MaterialHash("world/test#part_1_mat"));
+                ExpectTrue(litView.has_value());
+                if (litView.has_value()) {
+                    ExpectTrue((*litView)->BakedLighting().bakedIrradianceMap != TextureID {});
+                }
+                const auto glassView = engine->Graphics()->InspectMaterial(assets.MaterialHash("world/test#part_2_mat"));
+                ExpectTrue(glassView.has_value());
+                if (glassView.has_value()) {
+                    ExpectEq((*glassView)->BakedLighting().bakedIrradianceMap, TextureID {});
+                }
                 for (const auto entity: entities)
                     engine->Entities()->Despawn(entity);
             }

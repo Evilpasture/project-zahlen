@@ -109,7 +109,7 @@ struct Context::Impl {
     }
 
     Impl() noexcept {
-        fontAtlas = BuildFontAtlas(GetDefaultBakedFont(), TextureID::Invalid);
+        fontAtlas = BuildFontAtlas(GetDefaultBakedFont(), TextureID {});
         if (fontAtlas.glyphCount == 0) {
             fontAtlas.firstCodepoint = 32;
             fontAtlas.glyphCount     = 96;
@@ -612,7 +612,7 @@ auto Frame::End() && noexcept -> UIDrawData {
                 EmitQuad(bb.x, bb.y, bb.x + bb.width, bb.y + bb.height, color);
 
                 batches.push_back(
-                    {.texture     = TextureID::Invalid,
+                    {.texture     = TextureID {},
                      .vertexStart = startIdx,
                      .vertexCount = 6,
                      .useScissor  = useScissor,
@@ -642,7 +642,7 @@ auto Frame::End() && noexcept -> UIDrawData {
                      .vertexStart = static_cast<uint32_t>(startIdx),
                      .vertexCount = written,
                      .useScissor  = useScissor,
-                     .isSDF       = (font.texture != TextureID::Invalid) && font.isSDF,
+                     .isSDF       = (font.texture != TextureID {}) && font.isSDF,
                      .scissorRect = activeScissor}
                 );
                 break;

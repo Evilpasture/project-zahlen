@@ -39,7 +39,7 @@ struct System::Impl {
         if (bolt.deviceGeneration != gen) {
             bolt.mesh = {};
         }
-        if (bolt.mesh.posBuffer == BufferID::Invalid) {
+        if (bolt.mesh.posBuffer == BufferID {}) {
             const auto& r     = bolt.ribbon;
             auto        built = graphics.UploadMesh({.positions = r.positions, .tangentFrames = r.frames, .surfaces = r.surfaces}, false);
             if (!built.HasValue())
@@ -49,7 +49,8 @@ struct System::Impl {
         }
         Mesh published       = bolt.mesh;
         published.vertexCount = bolt.state.visibleVertices;
-        graphics.RegisterMesh(bolt.meshID, published);
+        if (const auto reg = graphics.RegisterMesh(bolt.meshID, published); !reg.HasValue())
+            return std::unexpected(reg.error);
         COM::MaterialConfig cfg = graphics.FindMaterial(bolt.materialID).HasValue()
                                          ? graphics.FindMaterial(bolt.materialID).value
                                          : COM::MaterialConfig {
@@ -73,9 +74,9 @@ struct System::Impl {
     void Release(Bolt& bolt) {
         auto& entities = *engine->Entities();
         auto& graphics = *engine->Graphics();
-        if (bolt.mesh.posBuffer != BufferID::Invalid && bolt.deviceGeneration == engine->DeviceGeneration()) {
+        if (bolt.mesh.posBuffer != BufferID {} && bolt.deviceGeneration == engine->DeviceGeneration()) {
             graphics.UnregisterMesh(bolt.meshID);
-            graphics.DestroyMesh(bolt.mesh);
+            (void)graphics.DestroyMesh(bolt.mesh);
         }
         bolt.mesh = {};
         entities.Despawn(bolt.flash);
@@ -118,13 +119,13 @@ auto System::Spawn(FVec3 cloud, FVec3 ground, FVec3 camera, const ConfigInfo& cf
     if (ribbon.positions.empty())
         return std::unexpected(COM::Error::InvalidArgument);
     Entity entity = entities.Spawn(Components::NameComponent {.name = String64("HostLightning")}, Components::TransformComponent {});
-    if (entity == Entity::Null())
+    if (entity == Entity {})
         return std::unexpected(COM::Error::InvalidArgument);
     auto       identity = std::to_string(entity.index) + "_" + std::to_string(entity.generation);
     Impl::Bolt bolt {
         .entity     = entity,
-        .flash      = Entity::Null(),
-        .impact     = Entity::Null(),
+        .flash      = Entity {},
+        .impact     = Entity {},
         .config     = cfg,
         .ribbon     = std::move(ribbon),
         .meshID     = HashAssetID("host_lightning_mesh_" + identity),
@@ -144,7 +145,7 @@ auto System::Spawn(FVec3 cloud, FVec3 ground, FVec3 camera, const ConfigInfo& cf
         _impl->Release(bolt);
         return std::unexpected(error);
     };
-    if (bolt.flash == Entity::Null() || bolt.impact == Entity::Null())
+    if (bolt.flash == Entity {} || bolt.impact == Entity {})
         return fail(COM::Error::InvalidArgument);
     if (auto result = _impl->Refresh(bolt); !result)
         return fail(result.error());
@@ -182,7 +183,7 @@ auto System::BeforeRender(COM::IEngine& engine, float dt) -> std::expected<void,
                     state.phase           = Phase::ReturnStroke;
                     state.phaseTime       = 0;
                     // Best effort missing-content audio, matching the native demo.
-                    engine.Audio()->PostEvent(
+                    (void)engine.Audio()->PostEvent(
                         {.type     = AudioEventType::OneShot3D,
                          .filepath = "resources/assets/audio/lightning.wav",
                          .position = bolt.ground,

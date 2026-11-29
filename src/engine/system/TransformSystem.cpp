@@ -25,22 +25,22 @@ using ScratchStorage = TransformSystem::ScratchStorage;
 // The hop bound also makes malformed transformless cycles harmless.
 [[nodiscard]] auto FindNearestTransformAncestor(const TransformQuery& query, Entity entity, size_t maxHierarchyHops) noexcept -> Entity {
     const auto hierarchy = query.Get<Components::HierarchyComponent>(entity);
-    Entity     parent    = hierarchy ? hierarchy->parent : Entity::Null();
+    Entity     parent    = hierarchy ? hierarchy->parent : Entity {};
 
-    for (size_t hop = 0; parent != Entity::Null() && hop <= maxHierarchyHops; ++hop) {
+    for (size_t hop = 0; parent != Entity {} && hop <= maxHierarchyHops; ++hop) {
         if (!query.IsAlive(parent)) {
-            return Entity::Null();
+            return Entity {};
         }
         if (query.Get<Components::TransformComponent>(parent)) {
             return parent;
         }
         const auto parentHierarchy = query.Get<Components::HierarchyComponent>(parent);
         if (!parentHierarchy) {
-            return Entity::Null();
+            return Entity {};
         }
         parent = parentHierarchy->parent;
     }
-    return Entity::Null();
+    return Entity {};
 }
 
 } // namespace
@@ -177,14 +177,14 @@ void TransformSystem::Update(TransformQuery query, ECS::EntityCommandBuffer& ecb
     const size_t maxHierarchyHops = hierarchyEntities.size() + 1;
     for (auto& node: state.nodes) {
         node.parent = FindNearestTransformAncestor(query, node.entity, maxHierarchyHops);
-        if (node.parent != Entity::Null() && node.parent.index < state.nodeIndices.size()) {
+        if (node.parent != Entity {} && node.parent.index < state.nodeIndices.size()) {
             const ScratchStorage::NodeIndex parentSlot = state.nodeIndices[node.parent.index];
             if (parentSlot.generation == node.parent.generation && parentSlot.node != ScratchStorage::NoNode) {
                 node.parentIndex = parentSlot.node;
             } else {
                 // A live Transform ancestor must have been indexed above. If it
                 // was not, treat it as a root rather than retaining a bad index.
-                node.parent = Entity::Null();
+                node.parent = Entity {};
             }
         }
 
@@ -229,7 +229,7 @@ void TransformSystem::Update(TransformQuery query, ECS::EntityCommandBuffer& ecb
         if (snapshot.active && snapshot.lastSeenEpoch != state.epoch) {
             snapshot.active      = false;
             snapshot.initialized = false;
-            snapshot.parent      = Entity::Null();
+            snapshot.parent      = Entity {};
         }
     }
     state.activeTransformIndices.swap(state.nextActiveTransformIndices);

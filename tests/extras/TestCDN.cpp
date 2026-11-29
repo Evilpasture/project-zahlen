@@ -118,10 +118,11 @@ struct CDNTestSuite {
             auto registry = ZHLN::COM::CreateErrorRegistry();
             ZHLN::Test::ExpectTrue(static_cast<bool>(registry));
             (void) ZHLN::COM::RegisterEnum<ZHLN::CDN::Error>(**registry);
-            ZHLN::COM::ErrorDescription desc;
-            auto descPack = ZHLN::COM::OutChain(desc);
-            (void) registry.value()->Describe(code, descPack.Head());
-            ZHLN::Test::ExpectEq(std::string(std::string_view(desc.message)), std::string("the CDN has no asset at '{}' (HTTP 404)."));
+            const auto desc = registry.value()->Describe(code);
+            ZHLN::Test::ExpectTrue(desc.HasValue());
+            if (desc.HasValue()) {
+                ZHLN::Test::ExpectEq(std::string(std::string_view(desc.value.message)), std::string("the CDN has no asset at '{}' (HTTP 404)."));
+            }
 
             // FormatEnumMessage fills the template with the failure site's context, as Wire does.
             ZHLN::Test::ExpectEq(

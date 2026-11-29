@@ -20,7 +20,7 @@ void EnvironmentSunSystem::Update(SunEnvQuery query, ECS::EntityCommandBuffer& e
     using SunTagComponent = Components::SunTagComponent;
     using PendingDestroy = Components::PendingDestroy;
     const auto ownedSpan = query.Entities<EnvironmentSunTagComponent>();
-    const Entity owned = ownedSpan.empty() ? Entity::Null() : ownedSpan.front();
+    const Entity owned = ownedSpan.empty() ? Entity {} : ownedSpan.front();
 
     bool authoredSun = false;
     for (const Entity entity: query.Entities<LightComponent>()) {
@@ -41,8 +41,8 @@ void EnvironmentSunSystem::Update(SunEnvQuery query, ECS::EntityCommandBuffer& e
     }
 
     const auto envEntities = query.Entities<EnvironmentMapComponent>();
-    const Entity envEntity = envEntities.empty() ? Entity::Null() : envEntities.front();
-    const auto   env       = envEntity != Entity::Null() ? query.Get<EnvironmentMapComponent>(envEntity) : Optional<const EnvironmentMapComponent&> {};
+    const Entity envEntity = envEntities.empty() ? Entity {} : envEntities.front();
+    const auto   env       = envEntity != Entity {} ? query.Get<EnvironmentMapComponent>(envEntity) : Optional<const EnvironmentMapComponent&> {};
     const auto   pixels    = env && !env->source.empty() && !query.Get<PendingDestroy>(envEntity)
         ? assets->FindEnvironmentImage(std::string_view(env->source)) : std::nullopt;
     const EnvironmentSun* sun = pixels && pixels->sun ? &*pixels->sun : nullptr;
@@ -68,7 +68,7 @@ void EnvironmentSunSystem::Update(SunEnvQuery query, ECS::EntityCommandBuffer& e
         .intensity = 1.0f,
         .direction = FVec3{dir[0], dir[1], dir[2]}.Normalized(),
     };
-    if (owned == Entity::Null()) {
+    if (owned == Entity {}) {
         ecb.CreateEntity(EnvironmentSunTagComponent {}, baked);
     } else if (auto existingLight = query.Get<LightComponent>(owned)) {
         *existingLight = baked;

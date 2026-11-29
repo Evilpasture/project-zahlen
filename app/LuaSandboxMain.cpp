@@ -103,7 +103,7 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
         env.ambientExposure = 3.0f;
         env.skyZenith       = {0.08f, 0.18f, 0.34f, 1.0f};
         env.skyHorizon      = {0.40f, 0.55f, 0.72f, 1.0f};
-        engine.Graphics()->ApplySettings(env);
+        (void)engine.Graphics()->ApplySettings(env);
 
         engine.Assets()->SpawnPlane(30.0f, {0.25f, 0.29f, 0.34f, 1.0f}, ZHLN::COM::SpawnPhysicsDesc {});
         SpawnCubeGrid(engine);
@@ -129,7 +129,7 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
             engine.RequestClose();
             return;
         }
-        if (auto& reg = *engine.Entities(); _lamp != ZHLN::Entity::Null() && reg.IsAlive(_lamp)) {
+        if (auto& reg = *engine.Entities(); _lamp != ZHLN::Entity {} && reg.IsAlive(_lamp)) {
             reg.Patch<ZHLN::Components::TransformComponent>(_lamp, [&](auto& transform) { transform.position = state.lampPos; });
         }
         if (state.out.resetCamera) {
@@ -141,7 +141,7 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
     }
 
     void OnStop(ZHLN::COM::IEngine&) override {
-        _lamp = ZHLN::Entity::Null();
+        _lamp = ZHLN::Entity {};
     }
 
     // Deliberately empty. The layer already logs the same Failure on its own
@@ -178,15 +178,15 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
             ZHLN::COM::SpawnPhysicsDesc {.isStatic = false},
             ZHLN::COM::SpawnVisualOverride {.color = FVec4 {1.0f, 0.75f, 0.28f, 1.0f}}
         );
-        if (cube == ZHLN::Entity::Null()) {
+        if (cube == ZHLN::Entity {}) {
             return;
         }
         if (auto body = reg.Get<ZHLN::Components::DynamicBodyComponent>(cube);
-            body != nullptr && body->bodyID != ZHLN::Physics::DynamicBodyID::Null()) {
+            body != nullptr && body->bodyID != ZHLN::Physics::DynamicBodyID {}) {
             engine.Simulation()->AddImpulse(body->bodyID, forward * launchSpeed);
         }
         if (engine.Audio()->Initialized()) {
-            engine.Audio()->PostEvent(ZHLN::AudioEvent {
+            (void)engine.Audio()->PostEvent(ZHLN::AudioEvent {
                 .type = ZHLN::AudioEventType::ProceduralBeep, .volume = 0.22f, .param1 = 620.0f, .duration = 0.10f,
             });
         }
@@ -232,7 +232,7 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
     }
 
     const GameLaunchConfig* _launch = nullptr;
-    ZHLN::Entity            _lamp   = ZHLN::Entity::Null();
+    ZHLN::Entity            _lamp {};
 };
 
 } // namespace

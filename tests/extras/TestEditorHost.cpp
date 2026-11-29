@@ -55,7 +55,7 @@ struct EditorHostSuite {
             Editor::State state;
             state.selectedEntity = root;
             Editor::DestroySelected(*engine.Get(), state);
-            ExpectTrue(state.selectedEntity == Entity::Null());
+            ExpectTrue(state.selectedEntity == Entity {});
             auto pipeline = engine.cast<COM::IFramePipeline>();
             ExpectTrue(pipeline->AdvanceFrame(0).HasValue());
             ExpectTrue(pipeline->CancelFrame().HasValue());
@@ -165,8 +165,8 @@ struct EditorHostSuite {
             Editor::Session session;
             ExpectTrue(session.Start(*engine.Get(), false).has_value());
             ExpectTrue(session.Pick(*engine.Get(), camera->camera, {260, 0, 220, 480}, 370, 240) == instance->entities[0]);
-            ExpectTrue(session.Pick(*engine.Get(), camera->camera, {260, 0, 220, 480}, 100, 240) == Entity::Null());
-            ExpectTrue(session.Pick(*engine.Get(), camera->camera, {}, 370, 240) == Entity::Null());
+            ExpectTrue(session.Pick(*engine.Get(), camera->camera, {260, 0, 220, 480}, 100, 240) == Entity {});
+            ExpectTrue(session.Pick(*engine.Get(), camera->camera, {}, 370, 240) == Entity {});
             session.Stop(*engine.Get());
             return {};
         }
@@ -226,7 +226,7 @@ struct EditorHostSuite {
             ExpectTrue(binding != nullptr);
             if (binding) {
                 const auto gpuMesh = engine->Graphics()->FindMesh(binding->meshAsset);
-                ExpectTrue(gpuMesh.HasValue() && gpuMesh.value.posBuffer != BufferID::Invalid);
+                ExpectTrue(gpuMesh.HasValue() && gpuMesh.value.posBuffer != BufferID {});
             }
             for (auto entity: engine->Entities()->EntitiesWith<Components::SceneSourceComponent>()) {
                 const auto* mesh = engine->Entities()->Get<Components::MeshComponent>(entity);

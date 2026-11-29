@@ -116,8 +116,8 @@ auto DefaultPreset::IsActive() const noexcept -> bool {
 void DefaultPreset::ClearFallback() noexcept {
     _active     = false;
     _owner      = {};
-    _emblem     = Entity::Null();
-    _pointLight = Entity::Null();
+    _emblem     = Entity {};
+    _pointLight = Entity {};
     _time       = 0.0f;
     _popup      = true;
     _animate    = true;
@@ -195,7 +195,7 @@ void DefaultPreset::Update(COM::IEngine& engine, float dt) {
 auto DefaultPreset::DrawUI(COM::IEngine& engine, HostUI& hostUI, float dt) -> COM::Result<void> {
     if (!_active || _owner.Get() != &engine)
         return {};
-    const auto info = engine.Graphics()->Info();
+    const auto info = engine.Graphics()->Info().ValueOr(COM::GraphicsDeviceInfo {});
     // 2. IMMEDIATE-MODE CLAY 2D UI EVALUATION
     if (_popup) {
         GUI::Frame ui = hostUI.Context().BeginFrame(hostUI.ConsumeInput(dt));

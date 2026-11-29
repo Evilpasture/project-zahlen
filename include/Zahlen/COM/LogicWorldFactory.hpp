@@ -5,14 +5,23 @@
 #include <Zahlen/COM/ErrorTypes.hpp>
 #include <Zahlen/COM/LoggerTypes.hpp>
 #include <Zahlen/Config.hpp>
+#include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
+#include <Zahlen/Core/COM/Reflect.hpp>
 namespace ZHLN::COM {
+[[nodiscard]] consteval auto LogicWorldContractHash() noexcept -> uint64_t {
+    return CombinedContractHash<ILogicWorld, IEntities, ISimulation, ILogger, ILoggerHub, IErrorRegistry>();
+}
 // Accepts PhysicsConfig, LoggerConfig and ErrorConfig in one chain -- any
 // subset of them, or nullptr for defaults -- the same slices CreateEngineRaw
 // takes. Acquires Jolt registration through the engine runtime, but never
 // initializes a window, GPU or audio.
-ZHLN_API auto CreateLogicWorldRaw(const ChainInNode* config = nullptr) noexcept -> Result<ILogicWorld*>;
-[[nodiscard]] inline auto   CreateLogicWorld(const ChainInNode* config = nullptr) noexcept -> std::expected<Ref<ILogicWorld>, ErrorCode> {
+ZHLN_API auto CreateLogicWorldRaw(
+    const ChainInNode* config       = nullptr,
+    uint64_t           contractHash = LogicWorldContractHash()
+) noexcept -> Result<ILogicWorld*>;
+static_assert(AuditFunctionABI<&CreateLogicWorldRaw>(), "CreateLogicWorldRaw violates the COM ABI rules.");
+[[nodiscard]] inline auto CreateLogicWorld(const ChainInNode* config = nullptr) noexcept -> std::expected<Ref<ILogicWorld>, ErrorCode> {
     auto created = CreateLogicWorldRaw(config);
     if (!created.HasValue())
         return std::unexpected(created.error);

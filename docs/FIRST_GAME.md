@@ -56,8 +56,8 @@ remain valid for the app lifetime. Layers release owned resources in `Stop`.
   `Physics::Sensor{}` creates a non-solid trigger volume (`SensorComponent` when
   static) whose overlaps are reported per frame through
   `ISimulation::TriggerEvents()`. Raycasts and shape casts skip sensor bodies;
-  overlap queries still include them. The convenience spawn methods return
-  `Entity::Null()` on failure; the lower-level `SpawnPrimitive` returns a result
+  overlap queries still include them. The convenience spawn methods return an
+  invalid `Entity{}` on failure; the lower-level `SpawnPrimitive` returns a result
   with an error.
 * **Keep game state:** add fields to `Game`, such as elapsed time or an entity
   handle, set them in `Start`, and use them in `Tick`. Before using a retained

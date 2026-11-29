@@ -23,9 +23,9 @@ struct System::Impl {
     std::vector<Emitter>   emitters;
     std::vector<Crater>    craters;
     Policy                 policy;
-    Entity                 resources  = Entity::Null();
-    AssetID                meshID     = InvalidAssetID;
-    MaterialID             materialID = InvalidMaterialID;
+    Entity                 resources {};
+    AssetID                meshID {};
+    MaterialID             materialID {};
     Mesh                   debrisMesh {};
     uint64_t               generation = 0;
     std::mt19937           rng {std::random_device {}()};
@@ -34,17 +34,17 @@ struct System::Impl {
                                           &policy.s_GroundRingID, &policy.s_CraterTexID, &policy.s_CraterNormalTexID};
     }
     void DropDebrisMesh() {
-        if (debrisMesh.posBuffer != BufferID::Invalid && generation == engine->DeviceGeneration()) {
+        if (debrisMesh.posBuffer != BufferID {} && generation == engine->DeviceGeneration()) {
             engine->Graphics()->UnregisterMesh(meshID);
-            engine->Graphics()->DestroyMesh(debrisMesh);
+            (void)engine->Graphics()->DestroyMesh(debrisMesh);
         }
         debrisMesh = {};
     }
     void DropTextures() {
         for (auto* texture: Textures()) {
-            if (*texture != TextureID::Invalid && generation == engine->DeviceGeneration())
+            if (*texture != TextureID {} && generation == engine->DeviceGeneration())
                 engine->Graphics()->UnloadTexture(*texture);
-            *texture = TextureID::Invalid;
+            *texture = TextureID {};
         }
     }
     auto Ensure() -> std::expected<void, ErrorCode> {
@@ -55,7 +55,7 @@ struct System::Impl {
             DropTextures();
             graphics.UnregisterMaterial(materialID);
             resources = entities.Spawn(Components::NameComponent {.name = String64("HostExplosionResources")});
-            if (resources == Entity::Null())
+            if (resources == Entity {})
                 return std::unexpected(COM::Error::InvalidArgument);
             auto id    = std::to_string(resources.index) + "_" + std::to_string(resources.generation);
             meshID     = HashAssetID("host_explosion_debris_" + id);
@@ -71,7 +71,7 @@ struct System::Impl {
         const std::array<Generator, 6> generators {GenerateFireTexture,       GenerateSoilTexture,   GenerateShockwaveRingTexture,
                                                    GenerateGroundRingTexture, GenerateCraterTexture, GenerateCraterNormalTexture};
         for (size_t i = 0; i < textures.size(); ++i) {
-            if (*textures[i] != TextureID::Invalid)
+            if (*textures[i] != TextureID {})
                 continue;
             uint32_t size   = (i == 2 || i == 3) ? 512 : 256;
             auto     pixels = generators[i](size);
@@ -83,17 +83,16 @@ struct System::Impl {
             }
             *textures[i] = built.value;
         }
-        if (debrisMesh.posBuffer == BufferID::Invalid) {
-            Mesh built {};
+        if (debrisMesh.posBuffer == BufferID {}) {
             auto result = graphics.CreateMesh(
-                COM::InChain(COM::BoxMeshDesc {.halfExtents = {.5f, .5f, .5f}, .color = {.28f, .22f, .16f, 1}}, COM::MeshBuildOptions {.buildBLAS = false}),
-                COM::OutChain(built)
+                COM::InChain(COM::BoxMeshDesc {.halfExtents = {.5f, .5f, .5f}, .color = {.28f, .22f, .16f, 1}}, COM::MeshBuildOptions {.buildBLAS = false})
             );
             if (!result.HasValue())
                 return std::unexpected(result.error);
-            debrisMesh = built;
+            debrisMesh = result.value;
         }
-        graphics.RegisterMesh(meshID, debrisMesh);
+        if (const auto reg = graphics.RegisterMesh(meshID, debrisMesh); !reg.HasValue())
+            return std::unexpected(reg.error);
         if (!graphics.HasMaterial(materialID)) {
             COM::MaterialConfig desc = COM::MaterialConfig::Basic();
             desc.roughness              = .94f;
@@ -123,7 +122,7 @@ struct System::Impl {
             Components::DecalComponent {.albedoMap = policy.s_CraterTexID, .normalMap = policy.s_CraterNormalTexID, .roughness = .96f, .metallic = 0},
             CraterState {}
         );
-        if (entity == Entity::Null())
+        if (entity == Entity {})
             return std::unexpected(COM::Error::InvalidArgument);
         craters.push_back({entity, {.baseRadius = radius, .baseDepth = depth, .origin = exp.origin, .rotation = rotation}});
         exp.craterSpawned = true;
@@ -180,9 +179,9 @@ auto System::Spawn(const SpawnInfo& info) -> std::expected<Entity, ErrorCode> {
             .fireParticles = uint32_t(exp.fireball.size()), .smokeParticles = uint32_t(exp.soilSmoke.size()), .shockwaves = uint32_t(exp.shockwaves.size())
         }
     );
-    if (root == Entity::Null())
+    if (root == Entity {})
         return std::unexpected(COM::Error::InvalidArgument);
-    Entity debris = Entity::Null();
+    Entity debris {};
     if (info.kind == Kind::ArtilleryMortar) {
         float scale = info.scale;
         debris      = entities.Spawn(
@@ -210,14 +209,14 @@ auto System::Spawn(const SpawnInfo& info) -> std::expected<Entity, ErrorCode> {
                 }
             }
         );
-        if (debris == Entity::Null()) {
+        if (debris == Entity {}) {
             entities.Despawn(root);
             return std::unexpected(COM::Error::InvalidArgument);
         }
     }
     _impl->emitters.push_back({root, debris, std::move(exp)});
     auto* audio = _impl->engine->Audio();
-    audio->PostEvent(
+    (void)audio->PostEvent(
         {.type       = AudioEventType::NoiseBurst3D,
          .position   = info.origin,
          .volume     = 1,
@@ -227,7 +226,7 @@ auto System::Spawn(const SpawnInfo& info) -> std::expected<Entity, ErrorCode> {
          .filterType = AudioFilterType::LowPass,
          .noiseType  = AudioNoiseType::Brownian}
     );
-    audio->PostEvent(
+    (void)audio->PostEvent(
         {.type     = AudioEventType::ToneSweep3D,
          .position = info.origin,
          .volume   = .85f,
@@ -236,7 +235,7 @@ auto System::Spawn(const SpawnInfo& info) -> std::expected<Entity, ErrorCode> {
          .duration = .45f,
          .waveType = AudioWaveformType::Sawtooth}
     );
-    audio->PostEvent(
+    (void)audio->PostEvent(
         {.type       = AudioEventType::NoiseBurst3D,
          .position   = info.origin,
          .volume     = .65f,
@@ -338,7 +337,7 @@ void System::Clear() {
     _impl->emitters.clear();
     _impl->craters.clear();
     _impl->engine->Entities()->Despawn(_impl->resources);
-    _impl->resources = Entity::Null();
+    _impl->resources = Entity {};
     _impl->engine->Graphics()->UnregisterMaterial(_impl->materialID);
     _impl->DropDebrisMesh();
     _impl->DropTextures();

@@ -88,10 +88,10 @@ can call their `Step`/`Apply` entry points explicitly.
 
 ## Copied graphics diagnostics
 
-`GetSettings` accepts `GraphicsDeviceInfo` alongside `GraphicsSettings`.
+`GetDeviceInfo` (and its `Info` alias) returns `Result<GraphicsDeviceInfo>`
+alongside `GetSettings` (`Settings`) returning `Result<GraphicsSettings>`.
 Renderer and GPU names are copied into fixed-capacity `String64` and `String256`
-values. The `Info` convenience method returns the copied node. Copies remain
-valid after renderer recreation.
+values. Copies remain valid after renderer recreation.
 
 Before graph resources have an extent, `GetViewport` uses the framebuffer
 extent and clamps the requested subregion.

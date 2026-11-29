@@ -32,7 +32,7 @@ class Session {
 
   private:
     struct FallbackMesh {
-        AssetID  assetID    = InvalidAssetID;
+        AssetID  assetID {};
         Mesh     mesh {};
         uint64_t generation = 0;
     };

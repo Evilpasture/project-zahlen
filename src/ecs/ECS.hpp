@@ -429,7 +429,7 @@ class Registry {
         requires CompleteType<T>
     [[nodiscard]] auto SingletonEntity() const noexcept -> Entity {
         auto entities = GetEntitiesWith<T>();
-        return entities.empty() ? Entity::Null() : entities[0];
+        return entities.empty() ? Entity {} : entities[0];
     }
 
     template <typename T>

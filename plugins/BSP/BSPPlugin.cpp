@@ -185,7 +185,7 @@ class BSPPlugin final : public COM::Implements<BSPPlugin, COM::IAppLayer, COM::I
                 primaryHash = uploaded->hash;
             }
             for (const TextureID tex: uploaded->textures) {
-                if (tex != TextureID::Invalid &&
+                if (tex != TextureID {} &&
                     std::find(_ownedTextures.begin(), _ownedTextures.end(), tex) == _ownedTextures.end()) {
                     _ownedTextures.push_back(tex);
                 }

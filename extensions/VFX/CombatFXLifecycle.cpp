@@ -17,7 +17,7 @@ auto System::SpawnImpact(COM::IEngine& engine, const FVec3& point, const FVec3& 
     std::uniform_real_distribution<float> dis(-1.0f, 1.0f);
 
     // 1. Spawn Decal via ECS DecalComponent (Heightmap & Geometry Agnostic)
-    if (cfg.spawnDecal && cfg.decalTexture != TextureID::Invalid) {
+    if (cfg.spawnDecal && cfg.decalTexture != TextureID {}) {
         FVec3 zAxis = -normal.Normalized();
         FVec3 up    = (std::abs(zAxis.y) > 0.95f) ? FVec3::UnitX() : FVec3::UnitY();
         FVec3 xAxis = Cross(up, zAxis).Normalized();
@@ -35,7 +35,7 @@ auto System::SpawnImpact(COM::IEngine& engine, const FVec3& point, const FVec3& 
             Components::WorldTransformComponent {.world = worldMat, .previous = worldMat},
             Components::DecalComponent {.albedoMap = cfg.decalTexture, .normalMap = cfg.normalTexture, .roughness = cfg.decalRoughness, .metallic = 0.0f}
         );
-        if (decalEnt == Entity::Null())
+        if (decalEnt == Entity {})
             return std::unexpected(COM::Error::InvalidArgument);
         m_decals.push_back({decalEnt, cfg.decalLifetime, cfg.decalTexture == m_defaultHoleTex});
     }
@@ -61,7 +61,7 @@ auto System::SpawnImpact(COM::IEngine& engine, const FVec3& point, const FVec3& 
 
     // 3. Acoustic Audio Feedback via Unified Fire-and-Forget Event Queue
     if (cfg.hasAudio) {
-        engine.Audio()->PostEvent(
+        (void)engine.Audio()->PostEvent(
             {.type       = AudioEventType::NoiseBurst3D,
              .position   = point,
              .volume     = 0.65f,

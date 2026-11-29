@@ -86,8 +86,8 @@ auto TextureManager::UploadUnnamed(const void* pixels, uint32_t width, uint32_t 
 
 auto TextureManager::Upload(std::string_view identifier, const void* pixels, uint32_t width, uint32_t height, VkFormat format, bool generateMips)
     -> std::expected<TextureID, ErrorCode> {
-    const uint64_t id         = HashAssetID(identifier);
-    const auto     handle     = static_cast<TextureID>(id);
+    const uint64_t id         = HashAssetID(identifier).raw;
+    const auto     handle     = TextureID {id};
     const size_t   texelBytes = TextureTexelBytes(format);
     const size_t   pixelBytes = static_cast<size_t>(width) * static_cast<size_t>(height) * texelBytes;
 
@@ -96,7 +96,7 @@ auto TextureManager::Upload(std::string_view identifier, const void* pixels, uin
         kLog.Warn("Refusing upload '{}': {}x{} with {} pixel data.", identifier, width, height, pixels == nullptr ? "no" : "empty");
         return std::unexpected(TextureUploadError::NoPixelData);
     }
-    if (id <= static_cast<uint64_t>(SystemTextures::FlatNormal)) {
+    if (id <= SystemTextures::FlatNormal.raw) {
         return std::unexpected(TextureUploadError::HandleCollision);
     }
 
@@ -175,20 +175,20 @@ auto TextureManager::RegisterAnonymous(uint32_t bindlessIndex, VkFormat format, 
         uint64_t id = 0;
         do {
             id = _nextAnonymousID++;
-        } while (id <= static_cast<uint64_t>(SystemTextures::FlatNormal) || _textures.Find(id).has_value());
+        } while (id <= SystemTextures::FlatNormal.raw || _textures.Find(id).has_value());
 
-        const auto handle = static_cast<TextureID>(id);
+        const auto handle = TextureID {id};
         _textures.Insert(id, TextureRecord {.textureID = handle, .format = format, .width = width, .height = height, .gpuBindlessIndex = bindlessIndex});
         return handle;
     });
 }
 
 uint32_t TextureManager::GetBindlessIndex(TextureID handle) const noexcept {
-    if (handle == TextureID::Invalid) {
+    if (!handle) {
         return kFallbackWhiteTextureIndex;
     }
 
-    const auto id = static_cast<uint64_t>(handle);
+    const auto id = handle.raw;
     return Lock(_mutex, [&]() -> uint32_t {
         if (const auto record = _textures.Find(id)) {
             return record->gpuBindlessIndex;
@@ -209,11 +209,11 @@ uint32_t TextureManager::GetBindlessIndex(TextureID handle) const noexcept {
 }
 
 void TextureManager::Unload(TextureID handle) {
-    if (handle == TextureID::Invalid) {
+    if (!handle) {
         return;
     }
 
-    const uint64_t id       = static_cast<uint64_t>(handle);
+    const uint64_t id       = handle.raw;
     const auto     released = Lock(_mutex, [&]() -> std::optional<uint32_t> {
         const auto record = _textures.Find(id);
         if (!record) {

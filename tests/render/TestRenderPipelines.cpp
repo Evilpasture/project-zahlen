@@ -60,7 +60,7 @@ struct RenderPipelinesTestSuite {
                     .rotation = ZHLN::Quat::Identity(),
                 }
             );
-            ZHLN::Test::ExpectTrue(body.HasValue() && *body != ZHLN::Physics::BodyID::Null());
+            ZHLN::Test::ExpectTrue(body.HasValue() && *body != ZHLN::Physics::BodyID {});
             physics.Step(1.0f / 60.0f);
             const auto hit = physics.Raycast(ZHLN::DVec3 {0.2, 0.2, 5.0}, ZHLN::FVec3 {0.0f, 0.0f, -1.0f}, 10.0f, ZHLN::Physics::BodyID {});
             ZHLN::Test::ExpectTrue(hit.hasHit && hit.bodyID == *body);
@@ -114,7 +114,7 @@ struct RenderPipelinesTestSuite {
             if (!recreated) {
                 return std::unexpected(recreated.error);
             }
-            ZHLN::Test::ExpectNe(*recreated, ZHLN::InvalidMaterialID);
+            ZHLN::Test::ExpectNe(*recreated, ZHLN::MaterialID {});
             ZHLN::Test::ExpectTrue(rc.HasMaterial(*recreated));
             rc.UnregisterMaterial(*recreated);
             ZHLN::Test::ExpectEq(ZHLN::Test::ValidationErrorCount(), validationErrors);
@@ -144,9 +144,8 @@ struct RenderPipelinesTestSuite {
             ZHLN::Test::ExpectTrue(!engine->Entities()->EntitiesWith<ZHLN::Components::MainCameraTagComponent>().empty());
 
             const auto errorsBefore = ZHLN::Test::ValidationErrorCount();
-            ZHLN::COM::CaptureInfo info {};
-            const auto emptyCapture = engine->Graphics()->CaptureFrame(ZHLN::COM::OutChain(info), ZHLN::COM::Span<uint8_t> {});
-            ZHLN::Test::ExpectFalse(emptyCapture.HasValue());
+            const auto emptyCapture = engine->Graphics()->CaptureFrame();
+            ZHLN::Test::ExpectFalse(emptyCapture.has_value());
             ZHLN::Test::ExpectEq(ZHLN::Test::ValidationErrorCount(), errorsBefore);
             return {};
         }
@@ -171,14 +170,14 @@ struct RenderPipelinesTestSuite {
             ZHLN::Test::ExpectEq(meshComp->meshAsset, secComp->meshAsset);
             const auto id      = meshComp->meshAsset;
             const auto initial = rc.GetMesh(id);
-            if (!ZHLN::Test::ExpectTrue(initial.HasValue() && initial->posBuffer != ZHLN::BufferID::Invalid)) {
+            if (!ZHLN::Test::ExpectTrue(initial.HasValue() && initial->posBuffer != ZHLN::BufferID {})) {
                 return {};
             }
             const auto handle = initial->posBuffer;
 
             rc.UnregisterMesh(id);
             ZHLN::Test::ExpectFalse(rc.GetMesh(id).HasValue());
-            rc.RegisterMesh(id, *initial);
+            ZHLN::Test::ExpectTrue(rc.RegisterMesh(id, *initial).HasValue());
             const auto rebound = rc.GetMesh(id);
             ZHLN::Test::ExpectTrue(rebound.HasValue());
             if (rebound) {
@@ -197,8 +196,8 @@ struct RenderPipelinesTestSuite {
                 .size   = 3 * sizeof(ZHLN::VertexPosition),
                 .stride = sizeof(ZHLN::VertexPosition),
             }));
-            const auto scratch = scratchRes.HasValue() ? scratchRes.value : ZHLN::BufferID::Invalid;
-            if (ZHLN::Test::ExpectNe(scratch, ZHLN::BufferID::Invalid)) {
+            const auto scratch = scratchRes.HasValue() ? scratchRes.value : ZHLN::BufferID {};
+            if (ZHLN::Test::ExpectNe(scratch, ZHLN::BufferID {})) {
                 const auto skinned = reg.Spawn(ZHLN::Components::SkeletalMeshComponent {
                     .skinnedScratch     = scratch,
                     .scratchVertexCount = 3,
@@ -255,7 +254,7 @@ struct RenderPipelinesTestSuite {
             const auto eyeSkeleton = reg.Get<ZHLN::Components::SkeletalMeshComponent>(box);
             if (!ZHLN::Test::ExpectTrue(rebound && eyeSkeleton)) return {};
             ZHLN::Test::ExpectEq(rebound->posBuffer, ownerMesh.posBuffer);
-            ZHLN::Test::ExpectTrue(eyeSkeleton->skinnedScratch != ZHLN::BufferID::Invalid);
+            ZHLN::Test::ExpectTrue(eyeSkeleton->skinnedScratch != ZHLN::BufferID {});
             ZHLN::Test::ExpectEq(eyeSkeleton->scratchVertexCount, ownerMesh.vertexCount);
 
             const auto oldEye = eyeSkeleton->skinnedScratch;
@@ -274,9 +273,10 @@ struct RenderPipelinesTestSuite {
             }
             auto& rc     = *engine->Graphics();
             auto& assets = *engine->Assets();
-            const auto mesh = rc.CreatePlaneMesh(1.0f);
-            if (!ZHLN::Test::ExpectTrue(mesh.posBuffer != ZHLN::BufferID::Invalid)) {
-                rc.DestroyMesh(mesh);
+            const auto meshRes = rc.CreatePlaneMesh(1.0f);
+            const auto mesh    = meshRes.ValueOr(ZHLN::Mesh {});
+            if (!ZHLN::Test::ExpectTrue(mesh.posBuffer != ZHLN::BufferID {})) {
+                (void)rc.DestroyMesh(mesh);
                 return {};
             }
 
@@ -287,8 +287,8 @@ struct RenderPipelinesTestSuite {
             parts[0].mesh      = mesh;
             parts[1].meshAsset = secondID;
             parts[1].mesh      = mesh;
-            rc.RegisterMesh(firstID, mesh);
-            rc.RegisterMesh(secondID, mesh);
+            ZHLN::Test::ExpectTrue(rc.RegisterMesh(firstID, mesh).HasValue());
+            ZHLN::Test::ExpectTrue(rc.RegisterMesh(secondID, mesh).HasValue());
             ZHLN::Test::ExpectTrue(assets.RegisterPrefab(ZHLN::COM::InChain(ZHLN::COM::PrefabRegistrationInfo {
                 .virtualPath = "test_prefab_mesh_shared",
                 .parts       = ZHLN::COM::Span<const ZHLN::COM::PrefabPartInfo>(parts.data(), parts.size()),
@@ -301,7 +301,7 @@ struct RenderPipelinesTestSuite {
                 .usage = ZHLN::BufferUsage::Storage,
                 .size  = 64,
             }));
-            ZHLN::Test::ExpectTrue(nextRes.HasValue() && *nextRes != ZHLN::BufferID::Invalid);
+            ZHLN::Test::ExpectTrue(nextRes.HasValue() && *nextRes != ZHLN::BufferID {});
             if (nextRes) rc.DestroyBuffer(*nextRes);
             return {};
         }
@@ -393,7 +393,7 @@ struct RenderPipelinesTestSuite {
             ZHLN::HostUI           hostUI(*engine);
             const ZHLN::FontAtlas& firstFont = hostUI.GetFontAtlas();
             const ZHLN::TextureID  atlas     = firstFont.texture;
-            ZHLN::Test::ExpectTrue(atlas != ZHLN::TextureID::Invalid);
+            ZHLN::Test::ExpectTrue(atlas != ZHLN::TextureID {});
             const ZHLN::GlyphMetric glyphA = firstFont.GlyphFor('A');
             ZHLN::Test::ExpectGt(glyphA.x1, glyphA.x0);
             ZHLN::Test::ExpectGt(firstFont.glyphCount, 0u);
@@ -429,8 +429,8 @@ struct RenderPipelinesTestSuite {
                 const auto  trans = reg.Get<ZHLN::Components::TransformComponent>(box);
                 const auto  phys  = reg.Get<ZHLN::Components::DynamicBodyComponent>(box);
                 const auto  stat  = reg.Get<ZHLN::Components::StaticBodyComponent>(box);
-                const char* body  = phys ? (phys->bodyID == ZHLN::Physics::DynamicBodyID::Null() ? "null ID" : "dynamic")
-                                         : (stat ? (stat->bodyID == ZHLN::Physics::StaticBodyID::Null() ? "null ID" : "static") : "no body component");
+                const char* body  = phys ? (phys->bodyID == ZHLN::Physics::DynamicBodyID {} ? "null ID" : "dynamic")
+                                         : (stat ? (stat->bodyID == ZHLN::Physics::StaticBodyID {} ? "null ID" : "static") : "no body component");
                 const auto  hit   = eng.Simulation()->Raycast(ZHLN::DVec3 {0.0, 15.0, 0.0}, ZHLN::FVec3 {0.0f, -1.0f, 0.0f}, 30.0f, ZHLN::Physics::BodyID {});
 
                 ZHLN::Println(
@@ -464,7 +464,7 @@ struct RenderPipelinesTestSuite {
                 ZHLN::COM::SpawnPose {.position = ZHLN::DVec3 {0.0, 8.0, 0.0}},
                 ZHLN::COM::SpawnPhysicsDesc {.isStatic = false}
             );
-            ZHLN::Test::ExpectTrue(falling != ZHLN::Entity::Null());
+            ZHLN::Test::ExpectTrue(falling != ZHLN::Entity {});
 
             constexpr float dt = 1.0f / 60.0f;
             for (uint32_t frame = 0; frame < 60; ++frame) {

@@ -98,15 +98,14 @@ struct RenderAnimatedMeshTestSuite {
             if (!decodedUzi) return std::unexpected(AnimatedMeshTestError::PrefabLoadFailed);
             auto uploadedUzi = ZHLN::GLTF::Upload(*engine->Assets(), *engine->Graphics(), *decodedUzi);
             if (!uploadedUzi) return std::unexpected(AnimatedMeshTestError::PrefabLoadFailed);
-            std::vector<ZHLN::Entity> spawnedParts = engine->Assets()->Instantiate(
+            const auto spawnedRes = engine->Assets()->Instantiate(
                 uploadedUzi->hash,
                 ZHLN::COM::SpawnAnimationDesc {}
             );
-            const uint32_t count = static_cast<uint32_t>(spawnedParts.size());
-
-            if (count == 0 || spawnedParts.empty()) {
+            if (!spawnedRes.has_value() || spawnedRes->empty()) {
                 return std::unexpected(AnimatedMeshTestError::PrefabLoadFailed);
             }
+            const auto& spawnedParts = *spawnedRes;
 
             ZHLN::Animation::Context animCtx;
             ZHLN::Animation::Sync(reg, animCtx);
@@ -147,7 +146,7 @@ struct RenderAnimatedMeshTestSuite {
                         return std::unexpected(AnimatedMeshTestError::MeshDeformationExplosion);
                     }
                     if (const auto skin = reg.Get<ZHLN::Components::SkeletalMeshComponent>(e);
-                        skin && skin->skinnedScratch != ZHLN::BufferID::Invalid) {
+                        skin && skin->skinnedScratch != ZHLN::BufferID {}) {
                         skinnedScratch.emplace_back(e, skin->skinnedScratch);
                     }
                 }

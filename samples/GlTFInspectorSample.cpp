@@ -57,7 +57,7 @@ struct InspectorState {
     std::optional<ZHLN::GLTF::Document> document;
     ZHLN::GLTF::Asset             asset {};
     std::vector<ZHLN::Entity>     spawned;
-    ZHLN::Entity                  orbitPivot = ZHLN::Entity::Null();
+    ZHLN::Entity                  orbitPivot {};
     std::string                   pendingDrop;
     std::string                   mountedHostDir;
     std::string                   status = "Drop a .glb / .gltf file onto the window";
@@ -72,7 +72,7 @@ struct InspectorState {
         spawned.clear();
         if (asset.ownsResources) {
             for (ZHLN::TextureID tex : asset.textures) {
-                if (tex != ZHLN::TextureID::Invalid) engine->Graphics()->UnloadTexture(tex);
+                if (tex != ZHLN::TextureID {}) engine->Graphics()->UnloadTexture(tex);
             }
         }
         asset = {};
@@ -117,30 +117,31 @@ struct InspectorState {
         }
         ClearModel();
         const bool animated = !doc->animations.empty();
-        spawned = engine->Assets()->Instantiate(uploaded->hash, ZHLN::COM::SpawnAnimationDesc {.isAnimated = animated});
-        if (spawned.empty()) {
+        auto spawnedRes = engine->Assets()->Instantiate(uploaded->hash, ZHLN::COM::SpawnAnimationDesc {.isAnimated = animated});
+        if (!spawnedRes.has_value() || spawnedRes->empty()) {
             status = "Failed to instantiate: " + std::string(path);
             return;
         }
+        spawned = std::move(*spawnedRes);
         if (animated && !spawned.empty()) {
-            engine->Entities()->Attach(spawned.front(), ZHLN::Animation::AnimatorComponent {.prefabAsset = uploaded->hash, .currentTrackIdx = 0, .currentLoop = true});
+            engine->Entities()->Attach(spawned.front(), ZHLN::Animation::AnimatorComponent {.prefabAsset = ZHLN::AssetID {uploaded->hash}, .currentTrackIdx = 0, .currentLoop = true});
         }
 
         ZHLN::FVec3 bmin {-1.0f, -1.0f, -1.0f};
         ZHLN::FVec3 bmax {1.0f, 1.0f, 1.0f};
-        { ZHLN::COM::PrefabBoundsInfo b{}; if (engine->Assets()->GetPrefabBounds(uploaded->hash, ZHLN::COM::OutChain(b)).HasValue() && b.hasParts) { bmin = b.min; bmax = b.max; } }
+        if (const auto b = engine->Assets()->GetPrefabBounds(uploaded->hash); b.HasValue() && b.value.hasParts) { bmin = b.value.min; bmax = b.value.max; }
         const ZHLN::FVec3 center = (bmin + bmax) * 0.5f;
         const float radius = std::max((bmax - bmin).Length() * 0.5f, 0.5f);
 
         auto& ents = *engine->Entities();
-        if (orbitPivot == ZHLN::Entity::Null() || !ents.IsAlive(orbitPivot)) {
+        if (orbitPivot == ZHLN::Entity {} || !ents.IsAlive(orbitPivot)) {
             orbitPivot = ents.Spawn(ZHLN::Components::TransformComponent {.position = center});
         } else {
             ents.Patch<ZHLN::Components::TransformComponent>(orbitPivot, [&](auto& t) { t.position = center; });
         }
         const auto camOpt = ents.SingletonEntity<ZHLN::Components::MainCameraTagComponent>();
         const ZHLN::Entity cam = camOpt.HasValue() ? camOpt.value : ZHLN::Entity{};
-        if (cam != ZHLN::Entity::Null()) {
+        if (cam != ZHLN::Entity {}) {
             ZHLN::CameraRig::TargetComponent rig {};
             rig.target         = orbitPivot;
             rig.targetOffset   = ZHLN::FVec3::Zero();

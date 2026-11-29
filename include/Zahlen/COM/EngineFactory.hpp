@@ -25,14 +25,28 @@
 // site.
 
 #include <Zahlen/COM/Types.hpp>
+#include <Zahlen/COM/IActionContext.hpp>
+#include <Zahlen/COM/IAssetImporter.hpp>
+#include <Zahlen/COM/IAssetLibrary.hpp>
+#include <Zahlen/COM/IAudioDevice.hpp>
+#include <Zahlen/COM/IDebugDraw.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IEntities.hpp>
+#include <Zahlen/COM/IErrorRegistry.hpp>
+#include <Zahlen/COM/IFramePipeline.hpp>
+#include <Zahlen/COM/IGraphicsDevice.hpp>
+#include <Zahlen/COM/ILogger.hpp>
+#include <Zahlen/COM/ISimulation.hpp>
+#include <Zahlen/COM/IState.hpp>
 #include <Zahlen/COM/LoggerTypes.hpp>
 #include <Zahlen/COM/ErrorTypes.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <Zahlen/Common.h>
 #include <Zahlen/Config.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
+#include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
+#include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/LogLevel.hpp>
 #include <Zahlen/Core/String.hpp>
 
@@ -41,6 +55,28 @@
 #include <type_traits>
 
 namespace ZHLN::COM {
+
+[[nodiscard]] consteval auto EngineContractHash() noexcept -> uint64_t {
+    return CombinedContractHash<
+        IEngine,
+        IGraphicsDevice,
+        ICapturedFrame,
+        IMaterialView,
+        IEntities,
+        ISimulation,
+        IAudioDevice,
+        IAssetLibrary,
+        IVirtualFile,
+        IPrefabRig,
+        IAssetImporter,
+        IActionContext,
+        IState,
+        IDebugDraw,
+        IFramePipeline,
+        ILogger,
+        ILoggerHub,
+        IErrorRegistry>();
+}
 
 struct AppConfig {
     String64 appName            {"Zahlen Engine"};
@@ -74,10 +110,20 @@ static_assert(std::is_standard_layout_v<PhysicsConfig> && std::is_trivially_copy
 // the boundary by value and so requires a trivially copyable T, which a
 // reference-counting handle is not. The reference is already taken -- adopt
 // it, do not AddRef it. Pass nullptr (or COM::InChain()) for defaults.
-ZHLN_API auto CreateEngineRaw(const ChainInNode* configChain) noexcept -> Result<IEngine*>;
+// `contractHash` stamps the caller's compile-time view of every engine COM
+// interface and inline Result<T>/Option<T> return layout; mismatches fail
+// cleanly with Error::LayoutMismatch before any engine state is created.
+ZHLN_API auto CreateEngineRaw(
+    const ChainInNode* configChain,
+    uint64_t           contractHash = EngineContractHash()
+) noexcept -> Result<IEngine*>;
+
+using CreateEngineRawFn = Result<IEngine*> (*)(const ChainInNode*, uint64_t) noexcept;
+static_assert(AuditFunctionABI<static_cast<CreateEngineRawFn>(&CreateEngineRaw)>(),
+              "CreateEngineRaw violates the COM ABI rules.");
 
 inline auto CreateEngineRaw() noexcept -> Result<IEngine*> {
-    return CreateEngineRaw(nullptr);
+    return CreateEngineRaw(nullptr, EngineContractHash());
 }
 
 // Inline, so std::expected is built and consumed in the consumer's own

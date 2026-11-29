@@ -139,7 +139,7 @@ struct FileSystemWatcher::Impl {
     };
 
     struct SubscriptionSnapshot {
-        FileWatchID watchID = 0;
+        FileWatchID watchID {};
         WatchDescriptor descriptor;
     };
 
@@ -150,7 +150,7 @@ struct FileSystemWatcher::Impl {
     };
 
     struct StagedEvent {
-        FileWatchID watchID = 0;
+        FileWatchID watchID {};
         FileWatchEvent  event;
     };
 
@@ -160,7 +160,7 @@ struct FileSystemWatcher::Impl {
 
     Mutex                                   subscriptionMutex {};
     std::map<FileWatchID, Subscription> subscriptions;
-    FileWatchID                         nextID = 1;
+    uint64_t                            nextID = 1;
 
     Mutex                    readyMutex {};
     std::vector<StagedEvent> readyEvents;
@@ -321,12 +321,12 @@ FileSystemWatcher::~FileSystemWatcher() {
 
 auto FileSystemWatcher::Watch(WatchDescriptor descriptor, FileWatchCallback callback) -> FileWatchID {
     if (descriptor.path.empty() || !callback) {
-        return 0;
+        return {};
     }
 
     descriptor.path = descriptor.path.lexically_normal();
     const std::lock_guard<Mutex> lock(_impl->subscriptionMutex);
-    const FileWatchID        handle = _impl->nextID++;
+    const FileWatchID        handle {_impl->nextID++};
     _impl->subscriptions.emplace(handle, Impl::Subscription {.descriptor = std::move(descriptor), .callback = std::move(callback)});
     return handle;
 }
@@ -349,7 +349,7 @@ auto FileSystemWatcher::WatchDirectory(
 }
 
 auto FileSystemWatcher::Unwatch(FileWatchID handle) -> bool {
-    if (handle == 0) {
+    if (!handle) {
         return false;
     }
 

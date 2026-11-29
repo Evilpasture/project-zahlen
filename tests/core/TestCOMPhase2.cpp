@@ -59,7 +59,7 @@ struct COMPhase2Suite {
             ExpectTrue(!debug->SubmitParticles(nullptr).HasValue());
             ExpectTrue(!debug->SubmitParticles(ParticleEmitterSubmission {}).HasValue());
             ExpectTrue(!debug->SubmitMeshParticles(MeshParticleEmitterSubmission {}).HasValue());
-            ExpectTrue(!debug->AddBillboards(TextureID::Invalid, {nullptr, 1}, false).HasValue());
+            ExpectTrue(!debug->AddBillboards(TextureID {}, {nullptr, 1}, false).HasValue());
             ExpectTrue(!debug->AddDebugTriangles({nullptr, 1}, {}).HasValue());
             ExpectTrue(debug->AddDebugTriangles({}, {}).HasValue());
             debug->AddLine({}, {1, 2, 3}, {1, 1, 1, 1});
@@ -67,23 +67,29 @@ struct COMPhase2Suite {
 
             ExpectTrue(!engine->AddWindow(WindowCreateInfo {.title = {nullptr, 2}}).HasValue());
             ExpectTrue(!engine->SetClipboardText({nullptr, 1}).HasValue());
-            ExpectTrue(!engine->ClipboardTextRaw(nullptr, 1).HasValue());
-            // Collect delegates agree with the raw count-then-fill seam.
-            ExpectEq(engine->Windows().size(), static_cast<size_t>(engine->WindowsRaw(nullptr, 0)));
-            if (const auto rawClip = engine->ClipboardTextRaw(nullptr, 0); rawClip.HasValue()) {
-                const auto clip = engine->ClipboardText();
-                ExpectTrue(clip.has_value() && clip->size() == static_cast<size_t>(rawClip.value));
+            // IArrayView seam agrees with Collect helpers.
+            const auto rawWindows = engine->WindowsRaw();
+            const auto windows    = engine->Windows();
+            ExpectTrue(rawWindows.HasValue() && windows.has_value());
+            if (rawWindows.HasValue() && windows.has_value()) {
+                const auto winView = Ref<IArrayView<WindowID>>::Adopt(rawWindows.value);
+                ExpectTrue(static_cast<bool>(winView));
+                if (winView) ExpectEq(windows->size(), winView->Items().size);
+            }
+            if (const auto rawClip = engine->ClipboardTextRaw(); rawClip.HasValue()) {
+                const auto clipView = Ref<IArrayView<char>>::Adopt(rawClip.value);
+                const auto clip     = engine->ClipboardText();
+                ExpectTrue(clipView && clip.has_value() && clip->size() == clipView->Items().size);
             } else {
                 ExpectTrue(!engine->ClipboardText().has_value());
             }
-            ExpectTrue(!engine->SetFileDropCallback(static_cast<WindowID>(0x7fffffffu), nullptr, nullptr).HasValue());
+            ExpectTrue(!engine->SetFileDropCallback(WindowID {0x7fffffffu}, nullptr, nullptr).HasValue());
             ExpectTrue(engine->SetFileDropCallback(WindowID::Primary, nullptr, nullptr).HasValue());
             ExpectTrue(!engine->SubmitUI(WindowID::Primary, UISubmitInfo {.positions = {nullptr, 1}}).HasValue());
             ExpectTrue(engine->SubmitUI(WindowID::Primary, UISubmitInfo {}).HasValue());
             ExpectTrue(!graphics->CreateTextureCube(InChain(TextureCubeCreateInfo {})).HasValue());
             ExpectTrue(!graphics->CreateRenderTexture(InChain(RenderTextureCreateInfo {})).HasValue());
             ExpectTrue(!graphics->SetEnvironmentRadiance(InChain(EnvironmentRadianceInfo {})).HasValue());
-            ExpectTrue(!graphics->CaptureFrame(nullptr, {}).HasValue());
             ExpectTrue(!graphics->AllocateJoints(0).HasValue());
             ExpectTrue(!graphics->AllocateJoints(UINT32_MAX).HasValue());
             const auto joints = graphics->AllocateJoints(2);
@@ -93,18 +99,13 @@ struct COMPhase2Suite {
             const std::array<float, 3> malformedMorph {};
             ExpectTrue(!graphics->AllocateMorphDeltas(malformedMorph).HasValue());
 
-            ExpectTrue(!actions->SerializeBindingsRaw(nullptr, 1).HasValue());
             ExpectTrue(!actions->DeserializeBindings({nullptr, 1}).HasValue());
-            const auto size = actions->SerializeBindingsRaw(nullptr, 0);
-            if (ExpectTrue(size.HasValue() && size.value > 1)) {
-                char sentinel = 'Q';
-                const auto shortCopy = actions->SerializeBindingsRaw(&sentinel, 1);
-                ExpectTrue(shortCopy.HasValue() && shortCopy.value == size.value && sentinel == 'Q');
-                std::vector<char> text(size.value);
-                ExpectTrue(actions->SerializeBindingsRaw(text.data(), size.value).HasValue());
-                ExpectTrue(actions->DeserializeBindings({text.data(), text.size()}).HasValue());
+            const auto serializedView = AdoptArrayView<char>(actions->SerializeBindingsRaw());
+            if (ExpectTrue(serializedView.has_value() && (*serializedView)->Items().size > 1)) {
+                const auto items = (*serializedView)->Items();
+                ExpectTrue(actions->DeserializeBindings({items.data, items.size}).HasValue());
                 const auto collectedText = actions->SerializeBindings();
-                ExpectTrue(collectedText.has_value() && collectedText->size() == static_cast<size_t>(size.value));
+                ExpectTrue(collectedText.has_value() && collectedText->size() == items.size);
             }
             actions->BeginBindingCapture(kPrimarySeat, false, KeyCode::Escape);
             actions->CancelBindingCapture();
@@ -155,19 +156,23 @@ struct COMPhase2Suite {
             ExpectTrue(!assets->OpenVirtualFile("__phase2_missing_file__").has_value());
             const std::array<FVec3, 3> vertices {{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}}};
             const std::array<uint32_t, 3> indices {0, 1, 2};
-            const auto collisionID = static_cast<CollisionAssetID>(0xabcdef0123456ULL);
+            const CollisionAssetID collisionID {0xabcdef0123456ULL};
             ExpectTrue(assets->CacheCollisionMesh(InChain(CollisionMeshInfo {collisionID, vertices, indices})).HasValue());
-            CollisionMeshInfo collisionOut;
-            ExpectTrue(assets->GetCollisionMesh(collisionID, OutChain(collisionOut)).HasValue());
-            ExpectEq(collisionOut.vertices.size, size_t {3});
-            ExpectEq(collisionOut.indices.size, size_t {3});
+            const auto collisionOut = assets->GetCollisionMesh(collisionID);
+            ExpectTrue(collisionOut.HasValue());
+            if (collisionOut.HasValue()) {
+                ExpectEq(collisionOut.value.vertices.size, size_t {3});
+                ExpectEq(collisionOut.value.indices.size, size_t {3});
+            }
             ExpectTrue(!assets->CacheEnvironmentImage(InChain(EnvironmentImageCacheInfo {})).HasValue());
             const std::array<float, 4> rgba {1, 0.5f, 0.25f, 1};
             ExpectTrue(assets->CacheEnvironmentImage(InChain(EnvironmentImageCacheInfo {.key = "phase2/environment", .extent = {1, 1}, .rgba = rgba})).HasValue());
-            EnvironmentImageCacheInfo environmentOut;
-            ExpectTrue(assets->GetEnvironmentImage("phase2/environment", OutChain(environmentOut)).HasValue());
-            ExpectEq(environmentOut.rgba.size, size_t {4});
-            if (environmentOut.rgba.size == 4) ExpectEq(environmentOut.rgba.data[1], 0.5f);
+            const auto environmentOut = assets->GetEnvironmentImage("phase2/environment");
+            ExpectTrue(environmentOut.HasValue());
+            if (environmentOut.HasValue()) {
+                ExpectEq(environmentOut.value.rgba.size, size_t {4});
+                if (environmentOut.value.rgba.size == 4) ExpectEq(environmentOut.value.rgba.data[1], 0.5f);
+            }
 
             std::array<PrefabNodeInfo, 1> nodes {};
             nodes[0].parentIndex = 0;
@@ -202,8 +207,8 @@ struct COMPhase2Suite {
             // Exhaustion must stay exhausted, never wrap back onto live joints.
             ExpectTrue(!graphics->AllocateJoints(1).HasValue());
             assets->ClearCache();
-            ExpectTrue(!assets->GetCollisionMesh(collisionID, OutChain(collisionOut)).HasValue());
-            ExpectTrue(!assets->GetEnvironmentImage("phase2/environment", OutChain(environmentOut)).HasValue());
+            ExpectTrue(!assets->GetCollisionMesh(collisionID).HasValue());
+            ExpectTrue(!assets->GetEnvironmentImage("phase2/environment").HasValue());
             return {};
         }
     };

@@ -53,14 +53,14 @@ namespace {
 namespace {
 
 [[nodiscard]] auto EnsureSkinnedScratch(RenderContext& rc, Components::SkeletalMeshComponent& skeleton, uint32_t vertexCount) -> BufferID {
-    if (skeleton.skinnedScratch != BufferID::Invalid && skeleton.scratchVertexCount != vertexCount) {
+    if (skeleton.skinnedScratch != BufferID {} && skeleton.scratchVertexCount != vertexCount) {
         rc.DestroyBuffer(skeleton.skinnedScratch);
-        skeleton.skinnedScratch     = BufferID::Invalid;
+        skeleton.skinnedScratch     = BufferID {};
         skeleton.scratchVertexCount = 0;
     }
-    if (skeleton.skinnedScratch == BufferID::Invalid && vertexCount != 0) {
+    if (skeleton.skinnedScratch == BufferID {} && vertexCount != 0) {
         skeleton.skinnedScratch = rc.CreateBuffer<BufferUsage::SkinScratch>(vertexCount);
-        if (skeleton.skinnedScratch != BufferID::Invalid) {
+        if (skeleton.skinnedScratch != BufferID {}) {
             skeleton.scratchVertexCount = vertexCount;
         }
     }
@@ -260,7 +260,7 @@ void SubmitVisibleMeshes(
             morphWeights = morphComp->weights;
         }
 
-        BufferID scratchVbo = BufferID::Invalid;
+        BufferID scratchVbo {};
         if (isSkinned) {
             scratchVbo = EnsureSkinnedScratch(rc, *skelMesh, gpuMesh.vertexCount);
         }
@@ -322,7 +322,7 @@ void SubmitVisibleMeshes(
                                 cutPrevMat  = cutWorldTrans->previous;
                             }
 
-                            BufferID cutScratchVbo = BufferID::Invalid;
+                            BufferID cutScratchVbo {};
                             if (cutSkelMesh) {
                                 cutScratchVbo = EnsureSkinnedScratch(rc, *cutSkelMesh, cutGpuMeshOpt->vertexCount);
                             }
@@ -381,7 +381,7 @@ using ViewCameraQuery = ECS::Query<const Components::CameraComponent, const Comp
         return std::nullopt;
     }
     Camera extra = main->camera;
-    if (cameraEnt == Entity::Null() || !query.IsAlive(cameraEnt)) {
+    if (cameraEnt == Entity {} || !query.IsAlive(cameraEnt)) {
         return extra;
     }
     if (auto world = query.Get<Components::WorldTransformComponent>(cameraEnt)) {

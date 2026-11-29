@@ -30,7 +30,7 @@ struct ISimulation;
 namespace Animation {
 
 struct PlaybackConfig {
-    AssetID prefabAsset   = InvalidAssetID;
+    AssetID prefabAsset {};
     int32_t trackIndex    = -1;
     float   trackTime     = 0.0f;
     float   playbackSpeed = 1.0f;

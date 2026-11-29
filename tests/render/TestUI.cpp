@@ -331,10 +331,12 @@ struct UITestSuite {
             }
 
             const ZHLN::WindowID win = engine->PrimaryWindow();
-            ZHLN::COM::HostInputInfo inputState {};
-            ZHLN::Test::ExpectTrue(engine->ReadHostInput(win, ZHLN::COM::OutChain(inputState), false).HasValue());
-            ZHLN::Test::ExpectEq(inputState.mouseX, 0.0f);
-            ZHLN::Test::ExpectEq(inputState.mouseY, 0.0f);
+            const auto inputState = engine->ReadHostInput(win, false);
+            ZHLN::Test::ExpectTrue(inputState.HasValue());
+            if (inputState.HasValue()) {
+                ZHLN::Test::ExpectEq(inputState.value.mouseX, 0.0f);
+                ZHLN::Test::ExpectEq(inputState.value.mouseY, 0.0f);
+            }
 
             const auto isCustomCursor = [&] {
                 return engine->GetCursorMode(win) == ZHLN::CursorMode::Custom && !engine->IsMouseCaptured(win);

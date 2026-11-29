@@ -154,7 +154,7 @@ auto ShapeCache::Resolve(const TriangleMesh& shape) -> JPH::ShapeRefC {
 }
 
 auto ShapeCache::Resolve(const MeshAsset& shape) -> JPH::ShapeRefC {
-    if (shape.id == CollisionAssetID::Invalid) return nullptr;
+    if (shape.id == CollisionAssetID {}) return nullptr;
     CollisionAssetResolver lookup;
     void* context;
     {

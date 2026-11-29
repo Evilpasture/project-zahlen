@@ -194,7 +194,7 @@ auto Engine::HandleDeviceLost(const bool drainDevice) noexcept -> std::expected<
     // replacement renderer is created after that. Component authoring data survives.
     auto& reg = _impl->world->GetRegistry();
     for (auto& skeleton: reg.GetRawArray<Components::SkeletalMeshComponent>()) {
-        skeleton.skinnedScratch     = BufferID::Invalid;
+        skeleton.skinnedScratch     = BufferID {};
         skeleton.scratchVertexCount = 0;
     }
 

@@ -95,6 +95,16 @@ struct Span {
 
 static_assert(std::is_standard_layout_v<Span<const std::byte>> && std::is_trivially_copyable_v<Span<const std::byte>>);
 
+// Safe fallback value stored inside disengaged Option<T> and failed Result<T>
+// payloads. All IDs, pointers and query results self-initialize to their
+// invalid/null state via T {}.
+template <typename T>
+struct SafeSentinel {
+    [[nodiscard]] static constexpr auto Value() noexcept -> T {
+        return T {};
+    }
+};
+
 // Presence as a value, not as a protocol. A `bool` return plus a `T*`
 // out-parameter is a C habit that survives into C++ only because the ABI
 // forbids std::optional: it makes the caller declare storage before it knows
@@ -112,7 +122,7 @@ struct Option {
     static_assert(std::is_standard_layout_v<T> && std::is_trivially_copyable_v<T>,
                   "COM::Option<T> carries T by value across the boundary; T must be a fixed-layout value.");
 
-    T    value {};
+    T    value   = SafeSentinel<T>::Value();
     bool engaged = false;
 
     constexpr Option() noexcept = default;
@@ -151,7 +161,7 @@ struct [[nodiscard]] Result {
     static_assert(std::is_standard_layout_v<T> && std::is_trivially_copyable_v<T>,
                   "COM::Result<T> carries T by value across the boundary; T must be a fixed-layout value.");
 
-    T         value {};
+    T         value = SafeSentinel<T>::Value();
     ErrorCode error {};
     bool      ok = true;
 
@@ -178,6 +188,10 @@ struct [[nodiscard]] Result {
     [[nodiscard]] constexpr const T* operator->() const noexcept { return &value; }
     [[nodiscard]] constexpr T& operator*() noexcept { return value; }
     [[nodiscard]] constexpr const T& operator*() const noexcept { return value; }
+
+    [[nodiscard]] constexpr T ValueOr(T fallback) const noexcept {
+        return ok ? value : fallback;
+    }
 
     [[nodiscard]] constexpr operator std::expected<T, ErrorCode>() const {
         if (ok) return value;

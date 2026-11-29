@@ -16,8 +16,8 @@
 #include <Zahlen/COM/AssetTypes.hpp>
 #include <Zahlen/Render/EnvironmentImage.hpp>
 #include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Core/COM/ArrayView.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
-#include <Zahlen/Core/COM/Collect.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
@@ -91,6 +91,26 @@ struct IVirtualFile : IObject {
 
 static_assert(AuditInterfaceABI<IVirtualFile>(), "IVirtualFile violates the COM ABI rules.");
 
+// Refcounted read-only snapshot of a cached prefab's node hierarchy, part
+// bounds, skeletons, and animation clips owned by the engine DSO.
+struct IPrefabRig : IObject {
+    [[nodiscard]] virtual uint64_t                         Revision() const noexcept = 0;
+    [[nodiscard]] virtual StringView                       VirtualPath() const noexcept = 0;
+    [[nodiscard]] virtual Span<const PrefabNodeInfo>       Nodes() const noexcept = 0;
+    [[nodiscard]] virtual Span<const PrefabPartBoundsInfo> Parts() const noexcept = 0;
+    [[nodiscard]] virtual Span<const PrefabSkeletonInfo>   Skeletons() const noexcept = 0;
+    [[nodiscard]] virtual Span<const PrefabJointInfo>      Joints() const noexcept = 0;
+    [[nodiscard]] virtual Span<const PrefabAnimationInfo>  Animations() const noexcept = 0;
+    [[nodiscard]] virtual Span<const PrefabChannelInfo>    Channels() const noexcept = 0;
+    [[nodiscard]] virtual Span<const float>                KeyTimes() const noexcept = 0;
+    [[nodiscard]] virtual Span<const float>                KeyValues() const noexcept = 0;
+
+  protected:
+    ~IPrefabRig() = default;
+};
+
+static_assert(AuditInterfaceABI<IPrefabRig>(), "IPrefabRig violates the COM ABI rules.");
+
 // What a cached prefab contains, without handing over the prefab. Enough to
 // size a scene, drive an asset browser or assert in a test.
 struct PrefabInfo {
@@ -136,40 +156,29 @@ struct IAssetLibrary : IObject {
 
     [[nodiscard]] virtual Option<PrefabInfo> DescribePrefab(uint64_t hash) const noexcept = 0;
 
-    virtual Result<void> GetPrefabBounds(uint64_t hash, ChainOutNode* bounds) const noexcept = 0;
-    // Exports cached prefab nodes, part bounds, skeletons and animation clips
-    // into PrefabRigCounts and/or PrefabRigData output chain nodes.
-    virtual Result<void> ReadPrefabRig(uint64_t hash, ChainOutNode* out) const noexcept = 0;
+    [[nodiscard]] virtual Result<PrefabBoundsInfo> GetPrefabBounds(uint64_t hash) const noexcept = 0;
+    [[nodiscard]] virtual Result<uint64_t>         PrefabRevision(uint64_t hash) const noexcept = 0;
+    [[nodiscard]] virtual Result<IPrefabRig*>      ReadPrefabRigRaw(uint64_t hash) const noexcept = 0;
 
-    // Copies the prefab's virtual path into `buffer` and null-terminates it
-    // when there is room. Returns the length the path actually needs, which
-    // may exceed `capacity`; zero means nothing is cached under that hash.
-    [[nodiscard]] virtual uint32_t PrefabVirtualPathRaw(uint64_t hash, char* buffer, uint32_t capacity) const noexcept = 0;
+    // Returns a refcounted view over the prefab's cached virtual path bytes
+    // (or Error::AssetNotCached when nothing is cached under `hash`).
+    [[nodiscard]] virtual Result<IArrayView<char>*> PrefabVirtualPathRaw(uint64_t hash) const noexcept = 0;
 
-    // Spawns the cached prefab and records the entities it created into
-    // `entities`, up to `capacity`. `spawnChain` accepts nullptr (defaults) or
-    // any combination of orthogonal spawn slices (SpawnPose, SpawnPhysicsDesc,
-    // SpawnVisualOverride, SpawnAnimationDesc, SpawnLightingDesc,
-    // ZHLN::MaterialID, MaterialConfig, ZHLN::Physics::Sensor,
-    // ZHLN::Physics::CollisionFilter) via COM::InChain.
-    //
-    // `entities` controls *recording*, not spawning: calling this with a null
-    // buffer still instantiates the whole prefab and discards the ids. Size the
-    // buffer first from PrefabInfo (the inline overload below does this) and
-    // call once. Zero inside Result means nothing is cached under `hash`.
-    virtual Result<uint32_t> Instantiate(uint64_t hash, const ChainInNode* spawnChain, Entity* entities,
-                                                       uint32_t capacity) noexcept = 0;
+    // Spawns the cached prefab and returns a refcounted view of the entities
+    // it created (root first, followed by part and light entities).
+    // `spawnChain` accepts nullptr (defaults) or any combination of orthogonal
+    // spawn slices (SpawnPose, SpawnPhysicsDesc, SpawnVisualOverride,
+    // SpawnAnimationDesc, SpawnLightingDesc, ZHLN::MaterialID, MaterialConfig,
+    // ZHLN::Physics::Sensor, ZHLN::Physics::CollisionFilter) via COM::InChain.
+    [[nodiscard]] virtual Result<IArrayView<Entity>*> InstantiateRaw(uint64_t hash,
+                                                                     const ChainInNode* spawnChain) noexcept = 0;
 
     // Spawns a procedural primitive entity (mesh, material, transforms, and
     // optional role-typed body component). Its procedural mesh and default
     // material are cached by deterministic AssetID in the asset library and
     // automatically rebuilt across device resets. Accepts exactly one shape
     // node (BoxMeshDesc, PlaneMeshDesc, SphereMeshDesc, CylinderMeshDesc, or
-    // ConeMeshDesc) plus optional spawn slices (SpawnPose, SpawnPhysicsDesc,
-    // SpawnVisualOverride, SpawnAnimationDesc, SpawnLightingDesc,
-    // ZHLN::MaterialID, MaterialConfig, ZHLN::Physics::Sensor,
-    // ZHLN::Physics::CollisionFilter) and optional MeshBuildOptions (default
-    // buildBLAS = true).
+    // ConeMeshDesc) plus optional spawn slices and optional MeshBuildOptions.
     virtual Result<Entity> SpawnPrimitive(const ChainInNode* primitiveChain) noexcept = 0;
 
     [[nodiscard]] virtual Option<EnvironmentImageInfo> FindEnvironmentImage(StringView key) const noexcept = 0;
@@ -195,9 +204,9 @@ struct IAssetLibrary : IObject {
     virtual Result<void> CacheCollisionMesh(const ChainInNode* chain) noexcept = 0;
     // Borrowed collision spans remain valid until cache replacement/clear or
     // destruction; never retain them across those operations.
-    virtual Result<void> GetCollisionMesh(CollisionAssetID id, ChainOutNode* out) const noexcept = 0;
+    [[nodiscard]] virtual Result<CollisionMeshInfo> GetCollisionMesh(CollisionAssetID id) const noexcept = 0;
     virtual Result<void> CacheEnvironmentImage(const ChainInNode* chain) noexcept = 0;
-    virtual Result<void> GetEnvironmentImage(StringView key, ChainOutNode* out) const noexcept = 0;
+    [[nodiscard]] virtual Result<EnvironmentImageCacheInfo> GetEnvironmentImage(StringView key) const noexcept = 0;
     // Copies flat data. Cached prefab GPU resources become cache-owned.
     // Do not destroy transferred mesh resources independently after success.
     virtual Result<uint64_t> RegisterPrefab(const ChainInNode* chain) noexcept = 0;
@@ -222,7 +231,11 @@ struct IAssetLibrary : IObject {
     // --- Ergonomics: compiled in the consumer's TU, never in the library ---
 
     [[nodiscard]] auto MaterialHash(StringView name) const noexcept -> MaterialID {
-        return static_cast<MaterialID>(AssetHash(name));
+        return MaterialID {AssetHash(name).raw};
+    }
+
+    [[nodiscard]] auto CollisionAssetHash(StringView name) const noexcept -> CollisionAssetID {
+        return CollisionAssetID {AssetHash(name).raw};
     }
 
     auto MountDirectory(StringView path) noexcept -> Result<void> {
@@ -237,6 +250,13 @@ struct IAssetLibrary : IObject {
         const Result<IVirtualFile*> opened = OpenVirtualFileRaw(path);
         if (!opened.HasValue()) return std::unexpected(opened.error);
         return Ref<IVirtualFile>::Adopt(opened.value);
+    }
+
+    [[nodiscard]] auto ReadPrefabRig(uint64_t hash) const noexcept -> std::expected<Ref<IPrefabRig>, ErrorCode> {
+        const Result<IPrefabRig*> rig = ReadPrefabRigRaw(hash);
+        if (!rig.HasValue()) return std::unexpected(rig.error);
+        if (rig.value == nullptr) return std::unexpected(Error::NullArgument);
+        return Ref<IPrefabRig>::Adopt(rig.value);
     }
 
     template <typename Fn>
@@ -300,51 +320,38 @@ struct IAssetLibrary : IObject {
         return LoadPrefabFromBytesRaw(bytes, virtualPath, InChain(options...));
     }
 
-    [[nodiscard]] auto PrefabVirtualPath(uint64_t hash) const -> std::string {
-        return Collect<&IAssetLibrary::PrefabVirtualPathRaw>(*this, hash);
+    [[nodiscard]] auto PrefabVirtualPath(uint64_t hash) const -> std::expected<std::string, ErrorCode> {
+        return CollectStringView(PrefabVirtualPathRaw(hash));
     }
 
     template <SpawnSlice... Slices>
-    auto Instantiate(uint64_t hash, const Slices&... slices) -> std::vector<Entity> {
-        const Option<PrefabInfo> info = DescribePrefab(hash);
-        if (!info.HasValue()) return {};
-
-        bool emissiveLights = false;
-        (([&] {
-            if constexpr (std::same_as<std::remove_cvref_t<Slices>, SpawnLightingDesc>) {
-                emissiveLights = slices.emissiveVirtualLights;
-            }
-        }()), ...);
-
-        const size_t perPart = emissiveLights ? 2U : 1U;
-        const size_t bound   = 1U + (static_cast<size_t>(info.value.partCount) * perPart) + info.value.lightCount;
-
-        std::vector<Entity>    entities(bound);
-        const Result<uint32_t> outcome =
-            Instantiate(hash, InChain(slices...), entities.data(), static_cast<uint32_t>(bound));
-        if (!outcome.HasValue()) return {};
-        const uint32_t recorded = outcome.value;
-        entities.resize(recorded < bound ? recorded : bound);
-        return entities;
+    [[nodiscard]] auto Instantiate(uint64_t hash, const Slices&... slices) -> std::expected<std::vector<Entity>, ErrorCode> {
+        const auto chain = InChain(slices...);
+        return CollectArrayView<Entity>(InstantiateRaw(hash, chain));
     }
 
     template <SpawnSlice... Slices>
-    auto Instantiate(StringView virtualPath, const Slices&... slices) -> std::vector<Entity> {
+    [[nodiscard]] auto Instantiate(StringView virtualPath, const Slices&... slices)
+        -> std::expected<std::vector<Entity>, ErrorCode> {
         const Result<uint64_t> loaded = LoadPrefab(virtualPath);
-        if (!loaded.HasValue()) return {};
+        if (!loaded.HasValue()) return std::unexpected(loaded.error);
         return Instantiate(loaded.value, slices...);
     }
 
     template <SpawnSlice... Slices>
-    auto SpawnPrefab(uint64_t hash, const Slices&... slices) -> Entity {
-        const std::vector<Entity> spawned = Instantiate(hash, slices...);
-        return spawned.empty() ? Entity::Null() : spawned.front();
+    auto SpawnPrefab(uint64_t hash, const Slices&... slices) noexcept -> Entity {
+        const auto chain   = InChain(slices...);
+        auto       adopted = AdoptArrayView<Entity>(InstantiateRaw(hash, chain));
+        if (!adopted) return {};
+        const Span<const Entity> items = (*adopted)->Items();
+        return items.empty() ? Entity {} : items[0];
     }
 
     template <SpawnSlice... Slices>
-    auto SpawnPrefab(StringView virtualPath, const Slices&... slices) -> Entity {
-        const std::vector<Entity> spawned = Instantiate(virtualPath, slices...);
-        return spawned.empty() ? Entity::Null() : spawned.front();
+    auto SpawnPrefab(StringView virtualPath, const Slices&... slices) noexcept -> Entity {
+        const Result<uint64_t> loaded = LoadPrefab(virtualPath);
+        if (!loaded.HasValue()) return {};
+        return SpawnPrefab(loaded.value, slices...);
     }
 
     template <PrimitiveSpawnSlice... Slices>
@@ -352,12 +359,12 @@ struct IAssetLibrary : IObject {
         const Result<Entity> spawned = SpawnPrimitive(
             InChain(BoxMeshDesc {.halfExtents = halfExtents, .color = {0.8F, 0.4F, 0.2F, -1.0F}}, slices...)
         );
-        return spawned.HasValue() ? spawned.value : Entity::Null();
+        return spawned.HasValue() ? spawned.value : Entity {};
     }
 
     auto SpawnPlane(float extent = 10.0F, ZHLN::FVec4 color = {0.6F, 0.6F, 0.6F, 1.0F}) noexcept -> Entity {
         const Result<Entity> spawned = SpawnPrimitive(InChain(PlaneMeshDesc {.extent = extent, .color = color}));
-        return spawned.HasValue() ? spawned.value : Entity::Null();
+        return spawned.HasValue() ? spawned.value : Entity {};
     }
 
     template <PrimitiveSpawnSlice... Slices>
@@ -365,7 +372,7 @@ struct IAssetLibrary : IObject {
     auto SpawnPlane(float extent, ZHLN::FVec4 color, const Slices&... slices) noexcept -> Entity {
         const Result<Entity> spawned =
             SpawnPrimitive(InChain(PlaneMeshDesc {.extent = extent, .color = color}, slices...));
-        return spawned.HasValue() ? spawned.value : Entity::Null();
+        return spawned.HasValue() ? spawned.value : Entity {};
     }
 
     template <PrimitiveSpawnSlice... Slices>
@@ -377,7 +384,7 @@ struct IAssetLibrary : IObject {
     auto SpawnSphere(float radius = 0.5F) noexcept -> Entity {
         const Result<Entity> spawned =
             SpawnPrimitive(InChain(SphereMeshDesc {.radius = radius, .color = {0.8F, 0.4F, 0.2F, -1.0F}}));
-        return spawned.HasValue() ? spawned.value : Entity::Null();
+        return spawned.HasValue() ? spawned.value : Entity {};
     }
 
     template <PrimitiveSpawnSlice... Slices>
@@ -385,14 +392,14 @@ struct IAssetLibrary : IObject {
     auto SpawnSphere(float radius, const Slices&... slices) noexcept -> Entity {
         const Result<Entity> spawned =
             SpawnPrimitive(InChain(SphereMeshDesc {.radius = radius, .color = {0.8F, 0.4F, 0.2F, -1.0F}}, slices...));
-        return spawned.HasValue() ? spawned.value : Entity::Null();
+        return spawned.HasValue() ? spawned.value : Entity {};
     }
 
     auto SpawnCylinder(float radius = 0.5F, float height = 1.0F) noexcept -> Entity {
         const Result<Entity> spawned = SpawnPrimitive(
             InChain(CylinderMeshDesc {.radius = radius, .height = height, .color = {0.8F, 0.4F, 0.2F, -1.0F}})
         );
-        return spawned.HasValue() ? spawned.value : Entity::Null();
+        return spawned.HasValue() ? spawned.value : Entity {};
     }
 
     template <PrimitiveSpawnSlice... Slices>
@@ -401,13 +408,13 @@ struct IAssetLibrary : IObject {
         const Result<Entity> spawned = SpawnPrimitive(
             InChain(CylinderMeshDesc {.radius = radius, .height = height, .color = {0.8F, 0.4F, 0.2F, -1.0F}}, slices...)
         );
-        return spawned.HasValue() ? spawned.value : Entity::Null();
+        return spawned.HasValue() ? spawned.value : Entity {};
     }
 
     auto SpawnCone(float radius = 0.5F, float height = 1.0F) noexcept -> Entity {
         const Result<Entity> spawned =
             SpawnPrimitive(InChain(ConeMeshDesc {.radius = radius, .height = height, .color = {0.8F, 0.4F, 0.2F, -1.0F}}));
-        return spawned.HasValue() ? spawned.value : Entity::Null();
+        return spawned.HasValue() ? spawned.value : Entity {};
     }
 
     template <PrimitiveSpawnSlice... Slices>
@@ -416,7 +423,7 @@ struct IAssetLibrary : IObject {
         const Result<Entity> spawned = SpawnPrimitive(
             InChain(ConeMeshDesc {.radius = radius, .height = height, .color = {0.8F, 0.4F, 0.2F, -1.0F}}, slices...)
         );
-        return spawned.HasValue() ? spawned.value : Entity::Null();
+        return spawned.HasValue() ? spawned.value : Entity {};
     }
 
     auto CacheEnvironmentImage(StringView key, const EnvironmentImage& img) noexcept -> Result<void> {
@@ -433,5 +440,7 @@ struct IAssetLibrary : IObject {
 protected:
     ~IAssetLibrary() = default;
 };
+
+static_assert(AuditInterfaceABI<IAssetLibrary>(), "IAssetLibrary violates the COM ABI rules.");
 
 } // namespace ZHLN::COM

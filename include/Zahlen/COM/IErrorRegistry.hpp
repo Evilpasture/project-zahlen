@@ -17,8 +17,10 @@
 #include <Zahlen/COM/ErrorTypes.hpp>
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/COM/Chain.hpp>
+#include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
+#include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/COM/Types.hpp>
 #include <Zahlen/Core/ErrorCode.hpp>
 #include <Zahlen/Core/Hash.hpp>
@@ -45,18 +47,24 @@ struct IErrorRegistry : IObject {
     // inside a known category -- was never registered, so callers can fall back
     // to the raw code (COM::DescribeError does exactly that) instead of
     // printing a description that says nothing.
-    virtual auto Describe(ErrorCode code, ChainOutNode* outDesc) const noexcept -> Result<void>          = 0;
+    [[nodiscard]] virtual auto Describe(ErrorCode code) const noexcept -> Result<ErrorDescription>       = 0;
     // Attaches human context to a code that is being returned. `source` and
     // `detail` are borrowed for the duration of the call only: the registry
     // copies what it keeps, because the caller is typically a plugin that is
     // about to be unloaded.
     virtual void RecordDetail(ErrorCode code, LogSource source, StringView detail) noexcept              = 0;
     // Fails with Error::NotRegistered until this registry has recorded a detail.
-    virtual auto LastError(ChainOutNode* outRecord) const noexcept -> Result<void>                       = 0;
+    [[nodiscard]] virtual auto LastError() const noexcept -> Result<ErrorRecord>                         = 0;
 
   protected:
     ~IErrorRegistry() = default;
 };
+
+static_assert(AuditInterfaceABI<IErrorRegistry>(), "IErrorRegistry violates the COM ABI rules.");
+
+[[nodiscard]] consteval auto ErrorRegistryContractHash() noexcept -> uint64_t {
+    return InterfaceContractHash<IErrorRegistry>();
+}
 
 // Builds the wire table for an annotated enum in the caller's translation
 // unit; only the finished table crosses the boundary.
@@ -90,27 +98,22 @@ template <typename E>
 
 // Exported by libzahlen_engine. The returned registry has one reference,
 // already taken -- adopt it, do not AddRef it.
-//
-// With no ErrorConfig (or a node naming a null registry) this builds a fresh
-// registry and pre-registers every category the engine itself can return.
-//
-// With an ErrorConfig naming an existing registry, the new registry is seeded
-// from it: the last code that registry recorded (with its detail and source) is
-// carried over, so a caller that creates an engine *because* its previous one
-// failed can still read why through the registry it just obtained. The category
-// table itself is process-wide and engine-owned, so it never needed copying --
-// every registry in the process describes the same set of categories.
-ZHLN_API auto CreateErrorRegistryRaw(const ChainInNode* config = nullptr) noexcept -> Result<IErrorRegistry*>;
+ZHLN_API auto CreateErrorRegistryRaw(
+    const ChainInNode* config       = nullptr,
+    uint64_t           contractHash = ErrorRegistryContractHash()
+) noexcept -> Result<IErrorRegistry*>;
+
+static_assert(AuditFunctionABI<&CreateErrorRegistryRaw>(), "CreateErrorRegistryRaw violates the COM ABI rules.");
 
 // One-shot human-readable rendering of an ErrorCode for CLI tools and
 // test reports: "Category::Name: message", falling back to the raw code
 // when the category is not registered. Prefer IErrorRegistry::Describe
 // when a description struct is needed.
 [[nodiscard]] inline auto DescribeError(const IErrorRegistry& registry, const ErrorCode code) -> std::string {
-    ErrorDescription desc;
-    auto             pack = OutChain(desc);
-    if (registry.Describe(code, pack.Head()).HasValue()) {
-        return std::format("{}::{}: {}", std::string_view(desc.category), std::string_view(desc.name), std::string_view(desc.message));
+    const Result<ErrorDescription> desc = registry.Describe(code);
+    if (desc.HasValue()) {
+        return std::format("{}::{}: {}", std::string_view(desc.value.category),
+                           std::string_view(desc.value.name), std::string_view(desc.value.message));
     }
     return std::format("error {:#010x}:{}", code.CategoryHash(), code.Value());
 }

@@ -91,7 +91,7 @@ template <typename NodeT>
         }
         built = node;
     } else if constexpr (std::is_same_v<NodeT, Physics::MeshAsset>) {
-        if (node.id == CollisionAssetID::Invalid) return Error::InvalidArgument;
+        if (node.id == CollisionAssetID {}) return Error::InvalidArgument;
         // A standalone logic world binds no asset resolver, so a
         // cached-collider node can never resolve here.
         return Error::AssetNotCached;
@@ -225,13 +225,11 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
     ISimulation* Simulation() noexcept override {
         return this;
     }
-    Result<void> GetInfo(ChainOutNode* output) const noexcept override {
-        if (!output)
-            return Error::NullArgument;
-        return DispatchOutChain<LogicWorldInfo>(output, [&](LogicWorldInfo& out) -> Result<void> {
-            out = {m_config, m_world->GetPhysics().GetActiveBodyCount()};
-            return {};
-        });
+    Result<LogicWorldInfo> GetInfo() const noexcept override {
+        return LogicWorldInfo {
+            .physics             = m_config,
+            .activePhysicsBodies = m_world->GetPhysics().GetActiveBodyCount(),
+        };
     }
     Result<void> Advance(float dt) noexcept override {
         if (!std::isfinite(dt) || dt <= 0)
@@ -255,15 +253,15 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
         auto&                        r = Registry();
         std::vector<Physics::BodyID> bodies;
         for (auto& p: r.GetRawArray<Components::StaticBodyComponent>())
-            bodies.push_back(std::exchange(p.bodyID, Physics::StaticBodyID::Null()));
+            bodies.push_back(std::exchange(p.bodyID, Physics::StaticBodyID {}));
         for (auto& p: r.GetRawArray<Components::SensorComponent>())
-            bodies.push_back(std::exchange(p.bodyID, Physics::BodyID::Null()));
+            bodies.push_back(std::exchange(p.bodyID, Physics::BodyID {}));
         for (auto& p: r.GetRawArray<Components::KinematicBodyComponent>())
-            bodies.push_back(std::exchange(p.bodyID, Physics::KinematicBodyID::Null()));
+            bodies.push_back(std::exchange(p.bodyID, Physics::KinematicBodyID {}));
         for (auto& p: r.GetRawArray<Components::DynamicBodyComponent>())
-            bodies.push_back(std::exchange(p.bodyID, Physics::DynamicBodyID::Null()));
+            bodies.push_back(std::exchange(p.bodyID, Physics::DynamicBodyID {}));
         for (auto& p: r.GetRawArray<Components::CharacterBodyComponent>())
-            bodies.push_back(std::exchange(p.bodyID, Physics::CharacterID::Null()));
+            bodies.push_back(std::exchange(p.bodyID, Physics::CharacterID {}));
         if (!bodies.empty()) {
             Sim().DestroyBodies(bodies);
         }
@@ -292,12 +290,9 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
     void* GetRaw(Entity e, StringView name) const noexcept override {
         return Registry().GetRaw(e, SafeView(name));
     }
-    uint32_t EntitiesWithRaw(StringView name, Entity* output, uint32_t capacity) const noexcept override {
+    Result<IArrayView<Entity>*> EntitiesWithRaw(StringView name) const noexcept override {
         const auto matching = Registry().EntitiesWithRaw(SafeView(name));
-        if (output != nullptr && capacity > 0 && !matching.empty()) {
-            std::copy_n(matching.begin(), std::min<size_t>(matching.size(), capacity), output);
-        }
-        return static_cast<uint32_t>(matching.size());
+        return MakeArrayViewCopy<Entity>(matching);
     }
     // ------------------------------------------------------------ ISimulation
     [[nodiscard]] Physics::RaycastResult Raycast(DVec3 origin, FVec3 direction, float maxDistance, Physics::BodyID ignore) const noexcept override {
@@ -314,29 +309,16 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
         return Sim().ShapecastVariant(parsed.value, position, rotation, direction, maxDistance, ignore);
     }
 
-    // The facade's std::vector is built and destroyed entirely inside this
-    // library; what crosses is scalars into the caller's own storage.
-    [[nodiscard]] uint32_t BodiesInSphereRaw(DVec3 center, float radius, Physics::BodyID* bodies, uint32_t capacity) const noexcept override {
-        const std::vector<Physics::BodyID> found = Sim().OverlapSphere(center, radius);
-        const auto                         total = static_cast<uint32_t>(found.size());
-        if (bodies != nullptr && capacity > 0) {
-            std::copy_n(found.begin(), std::min(total, capacity), bodies);
-        }
-        return total;
+    [[nodiscard]] Result<IArrayView<Physics::BodyID>*> BodiesInSphereRaw(DVec3 center, float radius) const noexcept override {
+        return MakeArrayView<Physics::BodyID>(Sim().OverlapSphere(center, radius));
     }
 
-    [[nodiscard]] Result<uint32_t> OverlapRaw(
-        const ChainInNode* shapeChain, DVec3 position, Quat rotation, Physics::BodyID* bodies, uint32_t capacity
+    [[nodiscard]] Result<IArrayView<Physics::BodyID>*> OverlapRaw(
+        const ChainInNode* shapeChain, DVec3 position, Quat rotation
     ) const noexcept override {
-        if (bodies == nullptr && capacity > 0U) return Error::NullArgument;
         const auto parsed = ParseConvexShapeChain(shapeChain);
         if (!parsed.HasValue()) return parsed.error;
-        const std::vector<Physics::BodyID> found = Sim().OverlapVariant(parsed.value, position, rotation);
-        const auto                         total = static_cast<uint32_t>(found.size());
-        if (bodies != nullptr && capacity > 0U) {
-            std::copy_n(found.begin(), std::min(total, capacity), bodies);
-        }
-        return total;
+        return MakeArrayView<Physics::BodyID>(Sim().OverlapVariant(parsed.value, position, rotation));
     }
 
     [[nodiscard]] Option<DVec3> BodyPosition(Physics::BodyID body) const noexcept override {
@@ -415,11 +397,11 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
     ) noexcept override {
         const auto parsed = ParseConstraintChain(constraintChain);
         if (!parsed.HasValue()) return parsed.error;
-        if (body1 == Physics::BodyID::Null() || body2 == Physics::BodyID::Null() || body1 == body2) {
+        if (body1 == Physics::BodyID {} || body2 == Physics::BodyID {} || body1 == body2) {
             return Error::InvalidArgument;
         }
         const auto created = Sim().CreateConstraintVariant(body1, body2, parsed.value);
-        if (created == Physics::ConstraintID::Null()) return Error::InvalidArgument;
+        if (created == Physics::ConstraintID {}) return Error::InvalidArgument;
         return created;
     }
 
@@ -518,7 +500,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
                         if (!assetCheck.HasValue()) return assetCheck.error;
                     }
                     const auto created = Sim().CreateBody(shape, role, mods);
-                    if (created == Physics::StaticBodyID::Null()) return Error::InvalidArgument;
+                    if (created == Physics::StaticBodyID {}) return Error::InvalidArgument;
                     return created;
                 } else {
                     return Error::InvalidArgument;
@@ -575,7 +557,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
                         }
                     }
                     const auto created = Sim().CreateBody(shape, role, mods);
-                    if (created == Physics::KinematicBodyID::Null()) return Error::InvalidArgument;
+                    if (created == Physics::KinematicBodyID {}) return Error::InvalidArgument;
                     return created;
                 } else {
                     return Error::InvalidArgument;
@@ -632,7 +614,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
                         }
                     }
                     const auto created = Sim().CreateBody(shape, role, mods);
-                    if (created == Physics::DynamicBodyID::Null()) return Error::InvalidArgument;
+                    if (created == Physics::DynamicBodyID {}) return Error::InvalidArgument;
                     return created;
                 } else {
                     return Error::InvalidArgument;
@@ -647,7 +629,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
             // Historical default: capsule hull at the origin.
             const auto created = Sim().CreateBody(
                 Physics::Capsule {.halfHeight = 0.5F, .radius = 0.3F}, Physics::CharacterBody {}, Physics::BodyModifiers {});
-            if (created == Physics::CharacterID::Null()) return Error::InvalidArgument;
+            if (created == Physics::CharacterID {}) return Error::InvalidArgument;
             return created;
         }
 
@@ -683,7 +665,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
                         }
                     }
                     const auto created = Sim().CreateBody(shape, role, mods);
-                    if (created == Physics::CharacterID::Null()) return Error::InvalidArgument;
+                    if (created == Physics::CharacterID {}) return Error::InvalidArgument;
                     return created;
                 } else {
                     return Error::InvalidArgument;
@@ -705,12 +687,16 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
         return SimulationTriggerBridge::ResolveBodyEntity(Registry(), body);
     }
 
-    [[nodiscard]] uint32_t ContactEventsRaw(Physics::ContactEvent* events, uint32_t capacity) const noexcept override {
-        return Sim().CopyContactEvents(events, capacity);
+    [[nodiscard]] Result<IArrayView<Physics::ContactEvent>*> ContactEventsRaw() const noexcept override {
+        const uint32_t count = Sim().CopyContactEvents(nullptr, 0U);
+        if (count == 0U) return MakeEmptyArrayView<Physics::ContactEvent>();
+        std::vector<Physics::ContactEvent> out(count);
+        out.resize(Sim().CopyContactEvents(out.data(), count));
+        return MakeArrayView<Physics::ContactEvent>(std::move(out));
     }
 
-    [[nodiscard]] uint32_t TriggerEventsRaw(TriggerEvent* events, uint32_t capacity) const noexcept override {
-        return SimulationTriggerBridge::CollectSimulationTriggerEvents(Sim(), Registry(), events, capacity);
+    [[nodiscard]] Result<IArrayView<TriggerEvent>*> TriggerEventsRaw() const noexcept override {
+        return SimulationTriggerBridge::CollectSimulationTriggerEvents(Sim(), Registry());
     }
 
   private:
@@ -758,7 +744,10 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
 IEntities* LogicWorld::Entities() noexcept {
     return this;
 }
-auto CreateLogicWorldRaw(const ChainInNode* config) noexcept -> Result<ILogicWorld*> {
+auto CreateLogicWorldRaw(const ChainInNode* config, uint64_t contractHash) noexcept -> Result<ILogicWorld*> {
+    if (contractHash != LogicWorldContractHash()) {
+        return Error::LayoutMismatch;
+    }
     PhysicsConfig physics {};
     LoggerConfig  loggerNode {};
     ErrorConfig   errorNode {};

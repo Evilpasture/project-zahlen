@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "Zahlen/Core/ResourceID.hpp"
 #include "Zahlen/Core/String.hpp"
 #include <array>
 #include <atomic>
@@ -298,6 +299,8 @@ constexpr auto AppendValue(char* buf, size_t max_len, const T& val) noexcept -> 
         std::is_same_v<std::decay_t<T>, unsigned long long> || std::is_same_v<std::decay_t<T>, unsigned short> || std::is_same_v<std::decay_t<T>, unsigned char>
     ) {
         return FormatUInt(buf, max_len, static_cast<uint64_t>(val));
+    } else if constexpr (IsResourceID<std::decay_t<T>>) {
+        return FormatUInt(buf, max_len, val.raw);
     } else if constexpr (std::is_same_v<std::decay_t<T>, double> || std::is_same_v<std::decay_t<T>, float>) {
         return FormatDouble(buf, max_len, static_cast<double>(val));
     } else if constexpr (std::is_same_v<std::decay_t<T>, bool>) {
@@ -566,6 +569,10 @@ constexpr auto FormatTo(char* buf, size_t max_len, std::string_view fmt, Args&&.
                     if constexpr (std::is_integral_v<DecayedT> && !std::is_same_v<DecayedT, bool> && !std::is_same_v<DecayedT, char>) {
                         if (opts.hex) {
                             return TemplatedDetail::FormatUInt(b, len, static_cast<uint64_t>(*static_cast<const T*>(ptr)), 16, opts.uppercase);
+                        }
+                    } else if constexpr (IsResourceID<DecayedT>) {
+                        if (opts.hex) {
+                            return TemplatedDetail::FormatUInt(b, len, static_cast<const T*>(ptr)->raw, 16, opts.uppercase);
                         }
                     }
                     return TemplatedDetail::AppendValue(b, len, *static_cast<const T*>(ptr));

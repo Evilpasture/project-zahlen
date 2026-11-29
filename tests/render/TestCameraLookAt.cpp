@@ -31,7 +31,7 @@ enum class CameraLookAtError : uint8_t {
 namespace {
 
 void DisableJitterAndVignette(ZHLN::COM::IEngine& engine) {
-    engine.Graphics()->PatchSettings([](auto& gfx) {
+    (void)engine.Graphics()->PatchSettings([](auto& gfx) {
         gfx.antiAliasing.mode            = ZHLN::AAMode::None;
         gfx.environment.fullBright       = 1;
         gfx.post.vignetteIntensity       = 0.0f;

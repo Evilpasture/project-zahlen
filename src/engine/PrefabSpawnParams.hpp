@@ -45,8 +45,8 @@ struct SpawnParams {
     float       metallic  = 0.0f;
     ZHLN::FVec4 color     {0.8f, 0.4f, 0.2f, -1.0f};
 
-    MaterialID materialOverrideAsset = InvalidMaterialID;
-    Material   materialOverride      = {.pipeline = PipelineID::Invalid};
+    MaterialID materialOverrideAsset {};
+    Material   materialOverride      = {.pipeline = PipelineID {}};
 };
 
 } // namespace ZHLN::PrefabFactory

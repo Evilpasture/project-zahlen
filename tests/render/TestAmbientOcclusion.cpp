@@ -183,7 +183,7 @@ void BuildAoScene(ZHLN::COM::IEngine& engine) {
     auto& reg = *engine.Entities();
     auto& rc = *engine.Graphics();
 
-    engine.Graphics()->PatchSettings([](auto& gfx) {
+    (void)engine.Graphics()->PatchSettings([](auto& gfx) {
         gfx.environment.fullBright       = 0;
         gfx.environment.ambientExposure  = 50.0f;
         gfx.post.enableSSR               = 0;
@@ -246,11 +246,11 @@ void BuildAoScene(ZHLN::COM::IEngine& engine) {
 }
 
 void SetGiMode(ZHLN::COM::IEngine& engine, int mode) {
-    engine.Graphics()->PatchSettings([mode](auto& gfx) { gfx.post.mode = mode; });
+    (void)engine.Graphics()->PatchSettings([mode](auto& gfx) { gfx.post.mode = mode; });
 }
 
 void SetAoRadius(ZHLN::COM::IEngine& engine, float radius) {
-    engine.Graphics()->PatchSettings([radius](auto& gfx) { gfx.post.aoRadius = radius; });
+    (void)engine.Graphics()->PatchSettings([radius](auto& gfx) { gfx.post.aoRadius = radius; });
 }
 
 } // namespace

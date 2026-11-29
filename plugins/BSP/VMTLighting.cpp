@@ -205,7 +205,7 @@ auto ApplyVmtLighting(const SourceVFS& vfs, const VMTMaterial& vmt, ResolvedSour
     const float scale = emission.strength * kSourceEmissionHdrScale / luma;
     desc.config.emissive = {emission.tint.x * scale, emission.tint.y * scale, emission.tint.z * scale};
 
-    if (desc.config.emissiveMap == TextureID::Invalid && desc.config.albedoMap != TextureID::Invalid) {
+    if (desc.config.emissiveMap == TextureID {} && desc.config.albedoMap != TextureID {}) {
         desc.config.emissiveMap = desc.config.albedoMap;
     }
 

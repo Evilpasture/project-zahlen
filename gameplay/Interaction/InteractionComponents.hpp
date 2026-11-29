@@ -48,9 +48,9 @@ struct UsableComponent {
 // (16 slots), not engine substrate.
 struct ContainerComponent {
     static constexpr size_t       MAX_SLOTS = 16;
-    std::array<Entity, MAX_SLOTS> slots     = {Entity::Null(), Entity::Null(), Entity::Null(), Entity::Null(), Entity::Null(), Entity::Null(),
-                                               Entity::Null(), Entity::Null(), Entity::Null(), Entity::Null(), Entity::Null(), Entity::Null(),
-                                               Entity::Null(), Entity::Null(), Entity::Null(), Entity::Null()};
+    std::array<Entity, MAX_SLOTS> slots     = {Entity {}, Entity {}, Entity {}, Entity {}, Entity {}, Entity {},
+                                               Entity {}, Entity {}, Entity {}, Entity {}, Entity {}, Entity {},
+                                               Entity {}, Entity {}, Entity {}, Entity {}};
     uint32_t                      count     = 0;
     uint32_t                      _padding  = 0;
 };

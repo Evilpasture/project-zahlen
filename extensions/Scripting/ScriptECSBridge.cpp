@@ -49,7 +49,7 @@ void Stamp(ScriptVal& value, Entity entity, std::string_view component, std::vec
 }
 } // namespace
 auto ScriptECSBridge::ResolveBoxedPointer(const BoxedObject& obj) const -> std::expected<void*, ErrorCode> {
-    if (obj.ownerEntity == Entity::Null()) {
+    if (obj.ownerEntity == Entity {}) {
         if (!obj.rawPtr)
             return std::unexpected(ScriptError::ComponentNotFound);
         return obj.rawPtr;
@@ -138,7 +138,7 @@ auto ScriptECSBridge::GetProperty(Entity entity, std::string_view compName, std:
 auto ScriptECSBridge::GetPropertyOf(const ScriptVal& parentVal, std::string_view propName) const -> std::expected<ScriptVal, ErrorCode> {
     void*            parentPtr = nullptr;
     std::string_view typeName;
-    Entity           ownerEnt = Entity::Null();
+    Entity           ownerEnt {};
     std::string_view rootComp;
 
     if (const auto* boxed = std::get_if<BoxedObject>(&parentVal)) {
@@ -171,7 +171,7 @@ auto ScriptECSBridge::GetPropertyOf(const ScriptVal& parentVal, std::string_view
     }
 
     ScriptVal outVal = res.value();
-    if (ownerEnt != Entity::Null()) {
+    if (ownerEnt != Entity {}) {
         auto path = std::get<BoxedObject>(parentVal).path;
         path.push_back({std::string(propName), SIZE_MAX});
         Stamp(outVal, ownerEnt, rootComp, std::move(path), m_inspection);
@@ -224,7 +224,7 @@ auto ScriptECSBridge::SetPropertyOf(ScriptVal& parentVal, std::string_view propN
         if (!resolved) {
             return std::unexpected(resolved.error());
         }
-        if (boxed->ownerEntity != Entity::Null() && !m_inspection.CanWrite(boxed->compName))
+        if (boxed->ownerEntity != Entity {} && !m_inspection.CanWrite(boxed->compName))
             return std::unexpected(ScriptError::UnsupportedConversion);
         parentPtr = resolved.value();
         typeName  = boxed->typeName;

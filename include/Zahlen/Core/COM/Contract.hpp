@@ -17,74 +17,21 @@
 
 namespace ZHLN::COM {
 
-// Hash inline values recursively. Pointer fields have a wire representation
-// and a declared type, but do not recursively own the pointed-to object.
-template <typename T>
-[[nodiscard]] consteval auto WireContractHash() -> uint64_t {
-    using Bare       = std::remove_cvref_t<T>;
-    std::size_t hash = Hash64(Reflect::CanonicalTypeName<T>());
-    HashCombine(hash, static_cast<std::size_t>(std::is_const_v<std::remove_reference_t<T>>),
-                      static_cast<std::size_t>(std::is_volatile_v<std::remove_reference_t<T>>),
-                      static_cast<std::size_t>(std::is_lvalue_reference_v<T>),
-                      static_cast<std::size_t>(std::is_rvalue_reference_v<T>));
-    if constexpr (!std::is_void_v<Bare>) {
-        HashCombine(hash, Reflect::LayoutHash<Bare>());
-        if constexpr (std::is_enum_v<Bare>) {
-            HashCombine(hash, WireContractHash<std::underlying_type_t<Bare>>());
-        } else if constexpr (std::is_bounded_array_v<Bare>) {
-            HashCombine(hash, WireContractHash<std::remove_extent_t<Bare>>());
-        } else if constexpr (std::is_class_v<Bare> && std::is_standard_layout_v<Bare>) {
-            Reflect::ForEachBase<Bare>([&]<typename Base>() consteval { HashCombine(hash, WireContractHash<Base>()); });
-            Reflect::ForEachDeclaredFieldType<Bare>([&]<typename Field>(std::string_view name) consteval {
-                HashCombine(hash, Hash64(name), WireContractHash<Field>());
-            });
-        }
-    }
-    return hash;
-}
-
-// Hash the declared base graph and virtual methods, not a guessed physical
-// vtable layout. Pointers in virtual signatures are nominal; following them
-// into other interfaces would make cycles and incidental includes affect ABI.
+// Audited contract hash of an interface (delegates signature + recursive wire
+// layout hashing to InterfaceSignatureHash in IObject.hpp after enforcing ABI
+// compliance).
 template <typename Interface>
 [[nodiscard]] consteval auto InterfaceContractHash() -> uint64_t {
     static_assert(AuditInterfaceABI<Interface>());
     static_assert(!Reflect::HasVirtualBases<Interface>());
-    std::size_t hash = Hash64(Reflect::CanonicalTypeName<Interface>());
-    HashCombine(hash, sizeof(Interface), alignof(Interface));
-    std::size_t bases = 0;
-    Reflect::ForEachBase<Interface>([&]<typename Base>() consteval {
-        ++bases;
-        HashCombine(hash, InterfaceContractHash<Base>());
-    });
-    HashCombine(hash, bases);
-    std::size_t methods = 0;
-    Reflect::ForEachNamedVirtualMethodSignature<Interface>([&]<typename Signature, typename DeclaredType>(std::string_view name) consteval {
-        ++methods;
-        HashCombine(hash, Hash64(name), Signature::IsNoexcept,
-                      WireContractHash<typename Signature::ReturnType>());
-        [&]<typename... Args>(std::type_identity<std::tuple<Args...>>) consteval {
-            using Return                  = typename Signature::ReturnType;
-            constexpr bool     nt         = Signature::IsNoexcept;
-            constexpr unsigned qualifiers = std::is_same_v<DeclaredType, Return(Args...) noexcept(nt)> * 1u +
-                                                std::is_same_v<DeclaredType, Return(Args...) const noexcept(nt)> * 2u +
-                                                std::is_same_v<DeclaredType, Return(Args...) volatile noexcept(nt)> * 3u +
-                                                std::is_same_v<DeclaredType, Return(Args...) const volatile noexcept(nt)> * 4u +
-                                                std::is_same_v<DeclaredType, Return(Args...) & noexcept(nt)> * 5u +
-                                                std::is_same_v<DeclaredType, Return(Args...) const & noexcept(nt)> * 6u +
-                                                std::is_same_v<DeclaredType, Return(Args...) volatile & noexcept(nt)> * 7u +
-                                                std::is_same_v<DeclaredType, Return(Args...) const volatile & noexcept(nt)> * 8u + std::is_same_v <
-                                            DeclaredType,
-                               Return(Args...) && noexcept(nt) > *9u + std::is_same_v < DeclaredType,
-                               Return(Args...) const && noexcept(nt) > *10u + std::is_same_v < DeclaredType,
-                               Return(Args...) volatile && noexcept(nt) > *11u + std::is_same_v < DeclaredType,
-                               Return(Args...) const volatile && noexcept(nt) > *12u;
-            static_assert(qualifiers != 0, "Unsupported virtual method type in COM contract.");
-            HashCombine(hash, qualifiers, sizeof...(Args));
-            (HashCombine(hash, WireContractHash<Args>()), ...);
-        }(std::type_identity<typename Signature::ParameterTypes> {});
-    });
-    HashCombine(hash, methods);
+    return InterfaceSignatureHash<Interface>();
+}
+
+template <typename... Interfaces>
+    requires (sizeof...(Interfaces) >= 1)
+[[nodiscard]] consteval auto CombinedContractHash() -> uint64_t {
+    std::size_t hash = 0;
+    (HashCombine(hash, InterfaceContractHash<Interfaces>()), ...);
     return hash;
 }
 

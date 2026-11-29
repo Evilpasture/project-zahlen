@@ -6,13 +6,14 @@
 // Zahlen/COM/Types.hpp
 //
 // The vocabulary the public API speaks. Everything here is standard layout
-// and trivially copyable, so it travels as plain bytes in registers or via
-// reflected ChainInNode / ChainOutNode headers and never asks the two sides to
-// agree on a container layout, an allocator or an exception table.
+// and trivially copyable, so it travels as plain bytes in registers, inside
+// Result<T> / Option<T> return values, or via reflected ChainInNode input
+// headers and never asks the two sides to agree on a container layout, an
+// allocator or an exception table.
 //
 // The engine's own fixed-layout value types (Extent2D, BufferID, Entity, ...)
 // are reused rather than mirrored. Where a struct holds growing configuration
-// or asset state, vtable methods accept ChainInNode* / ChainOutNode* so size
+// or creation descriptors, vtable methods accept const ChainInNode* so size
 // and layout drift is caught at the boundary rather than assumed.
 
 #include <Zahlen/Core/AssetID.hpp>
@@ -60,11 +61,11 @@ struct MaterialConfig {
     float       normalScale       = 1.0f;
     float       occlusionStrength = 1.0f;
     float       alphaCutoff       = 0.5f;
-    TextureID   albedoMap         = TextureID::Invalid;
-    TextureID   normalMap         = TextureID::Invalid;
-    TextureID   pbrMap            = TextureID::Invalid;
-    TextureID   emissiveMap       = TextureID::Invalid;
-    TextureID   occlusionMap      = TextureID::Invalid;
+    TextureID   albedoMap {};
+    TextureID   normalMap {};
+    TextureID   pbrMap {};
+    TextureID   emissiveMap {};
+    TextureID   occlusionMap {};
     uint32_t    alphaMode         = 0;
     bool        doubleSided       = false;
     bool        unlit             = false;
@@ -91,45 +92,45 @@ struct MaterialConfig {
 // Orthogonal material extension slices chained alongside MaterialConfig in
 // IGraphicsDevice::CreateMaterial / RegisterMaterial / GetMaterial.
 struct MaterialClearcoatDesc {
-    TextureID clearcoatMap             = TextureID::Invalid;
-    TextureID clearcoatRoughnessMap    = TextureID::Invalid;
-    TextureID clearcoatNormalMap       = TextureID::Invalid;
+    TextureID clearcoatMap {};
+    TextureID clearcoatRoughnessMap {};
+    TextureID clearcoatNormalMap {};
     float     clearcoatFactor          = 0.0f;
     float     clearcoatRoughnessFactor = 0.0f;
     float     clearcoatNormalScale     = 1.0f;
 };
 
 struct MaterialTransmissionDesc {
-    TextureID transmissionMap    = TextureID::Invalid;
-    TextureID volumeThicknessMap = TextureID::Invalid;
+    TextureID transmissionMap {};
+    TextureID volumeThicknessMap {};
     float     transmissionFactor = 0.0f;
     float     volumeThicknessM   = 0.0f;
     float     ior                = 1.5f;
 };
 
 struct MaterialIridescenceDesc {
-    TextureID iridescenceMap     = TextureID::Invalid;
-    TextureID filmThicknessMap   = TextureID::Invalid;
+    TextureID iridescenceMap {};
+    TextureID filmThicknessMap {};
     float     iridescenceFactor  = 0.0f;
     float     filmThicknessNm    = 0.0f;
     float     filmThicknessMinNm = 0.0f;
 };
 
 struct MaterialSheenDesc {
-    TextureID   sheenColorMap        = TextureID::Invalid;
-    TextureID   sheenRoughnessMap    = TextureID::Invalid;
+    TextureID   sheenColorMap {};
+    TextureID   sheenRoughnessMap {};
     ZHLN::FVec3 sheenColorFactor     {0.0f, 0.0f, 0.0f};
     float       sheenRoughnessFactor = 0.0f;
 };
 
 struct MaterialAnisotropyDesc {
-    TextureID anisotropyMap      = TextureID::Invalid;
+    TextureID anisotropyMap {};
     float     anisotropyStrength = 0.0f;
     float     anisotropyRotation = 0.0f;
 };
 
 struct MaterialSpecularDesc {
-    TextureID   specularMap         = TextureID::Invalid;
+    TextureID   specularMap {};
     ZHLN::FVec3 specularColorFactor {1.0f, 1.0f, 1.0f};
     float       specularFactor      = 1.0f;
     uint32_t    specularTexMode     = 0;
@@ -137,7 +138,7 @@ struct MaterialSpecularDesc {
 };
 
 struct MaterialBakedLightingDesc {
-    TextureID bakedIrradianceMap   = TextureID::Invalid;
+    TextureID bakedIrradianceMap {};
     float     bakedIrradianceScale = 1.0f;
 };
 
@@ -270,7 +271,7 @@ static_assert(std::is_standard_layout_v<CylinderMeshDesc> && std::is_trivially_c
 static_assert(std::is_standard_layout_v<ConeMeshDesc> && std::is_trivially_copyable_v<ConeMeshDesc>);
 static_assert(std::is_standard_layout_v<TetrahedronMeshDesc> && std::is_trivially_copyable_v<TetrahedronMeshDesc>);
 
-// Pipeline configuration crosses via ChainInNode / ChainOutNode, either as a
+// Pipeline configuration crosses via ChainInNode, either as a
 // whole GraphicsSettings or as individual sub-slices.
 static_assert(std::is_standard_layout_v<GraphicsSettings> && std::is_trivially_copyable_v<GraphicsSettings>);
 static_assert(std::is_standard_layout_v<GISettings> && std::is_trivially_copyable_v<GISettings>);

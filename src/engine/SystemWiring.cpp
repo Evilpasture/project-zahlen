@@ -176,7 +176,7 @@ void BuildSystemGraphs(Engine& engine) {
 }
 
 void SeedBaselineScene(ECS::Registry& reg) {
-    if (reg.SingletonEntity<Components::MainCameraTagComponent>() == Entity::Null()) {
+    if (reg.SingletonEntity<Components::MainCameraTagComponent>() == Entity {}) {
         reg.Create(Components::MainCameraTagComponent {}, Components::CameraComponent {});
     }
 }

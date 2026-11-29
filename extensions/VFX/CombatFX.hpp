@@ -24,8 +24,8 @@ namespace ZHLN::CombatFX {
  * @brief Configurable response when a projectile or beam impacts a surface.
  */
 struct SurfaceResponse {
-    TextureID decalTexture   = TextureID::Invalid;
-    TextureID normalTexture  = TextureID::Invalid;
+    TextureID decalTexture {};
+    TextureID normalTexture {};
     float     decalSize      = 0.28f;
     float     decalLifetime  = 15.0f;
     float     decalRoughness = 0.90f;
@@ -397,19 +397,19 @@ class System {
         if (m_engine) {
             for (const auto& decal: m_decals)
                 m_engine->Entities()->Despawn(decal.entity);
-            if (m_generation == m_engine->DeviceGeneration() && m_defaultHoleTex != TextureID::Invalid)
+            if (m_generation == m_engine->DeviceGeneration() && m_defaultHoleTex != TextureID {})
                 m_engine->Graphics()->UnloadTexture(m_defaultHoleTex);
         }
         Clear();
         m_decals.clear();
         m_surfaces.clear();
-        m_defaultHoleTex = TextureID::Invalid;
+        m_defaultHoleTex = TextureID {};
         m_initialized    = false;
         m_generation     = 0;
         m_engine         = {};
     }
     bool                                          m_initialized    = false;
-    TextureID                                     m_defaultHoleTex = TextureID::Invalid;
+    TextureID                                     m_defaultHoleTex {};
     std::mt19937                                  m_random {std::random_device {}()};
     std::unordered_map<uint32_t, SurfaceResponse> m_surfaces;
 

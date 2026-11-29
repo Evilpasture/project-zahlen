@@ -26,7 +26,7 @@ struct EntitySpawnSlices {
     COM::SpawnPhysicsDesc    physics {};
     COM::SpawnVisualOverride visuals {};
     COM::SpawnLightingDesc   lighting {};
-    MaterialID               material = InvalidMaterialID;
+    MaterialID               material {};
 };
 
 [[nodiscard]] auto MakeSpawnSlices(const Entity& entity) -> EntitySpawnSlices {
@@ -76,15 +76,15 @@ struct EntitySpawnSlices {
 }
 
 auto NameEntity(COM::IEntities& entities, ZHLN::Entity entity, std::string_view name) -> bool {
-    if (name.empty() || entity == ZHLN::Entity::Null()) {
-        return entity != ZHLN::Entity::Null();
+    if (name.empty() || entity == ZHLN::Entity {}) {
+        return entity != ZHLN::Entity {};
     }
     return entities.Attach(entity, Components::NameComponent {.name = String64(name)}) != nullptr;
 }
 
 auto StampSource(COM::IEntities& entities, ZHLN::Entity entity, const Entity& description) -> bool {
-    if (entity == ZHLN::Entity::Null()) {
-        return entity != ZHLN::Entity::Null();
+    if (entity == ZHLN::Entity {}) {
+        return entity != ZHLN::Entity {};
     }
     const auto* stamped = entities.Attach(
         entity, Components::SceneSourceComponent {
@@ -218,7 +218,7 @@ auto Instantiate(
                 if (!spawned.HasValue())
                     return std::unexpected(spawned.error);
                 const ZHLN::Entity created = spawned.value;
-                if (created == ZHLN::Entity::Null())
+                if (created == ZHLN::Entity {})
                     return std::unexpected(Error::EntityCreationFailed);
                 instance.entities.push_back(created);
                 if (!NameEntity(entities, created, entity.name) || !StampSource(entities, created, entity))
@@ -237,7 +237,7 @@ auto Instantiate(
                 if (!spawned.HasValue())
                     return std::unexpected(spawned.error);
                 const ZHLN::Entity created = spawned.value;
-                if (created == ZHLN::Entity::Null())
+                if (created == ZHLN::Entity {})
                     return std::unexpected(Error::EntityCreationFailed);
                 instance.entities.push_back(created);
                 if (!NameEntity(entities, created, entity.name) || !StampSource(entities, created, entity))
@@ -273,7 +273,7 @@ auto Instantiate(
                     );
                 if (!spawned.HasValue())
                     return std::unexpected(spawned.error);
-                if (spawned.value == ZHLN::Entity::Null())
+                if (spawned.value == ZHLN::Entity {})
                     return std::unexpected(Error::EntityCreationFailed);
                 instance.entities.push_back(spawned.value);
                 if (!NameEntity(entities, spawned.value, entity.name) || !StampSource(entities, spawned.value, entity))
@@ -291,10 +291,11 @@ auto Instantiate(
                     slices.physics.createPhysics = false;
                 }
 
-                const auto hash  = assets.PrefabHash(COM::StringView(entity.source));
-                auto       parts = assets.Instantiate(hash, slices.pose, slices.physics, slices.visuals, slices.lighting, slices.material);
-                if (parts.empty())
+                const auto hash     = assets.PrefabHash(COM::StringView(entity.source));
+                auto       partsExp = assets.Instantiate(hash, slices.pose, slices.physics, slices.visuals, slices.lighting, slices.material);
+                if (!partsExp.has_value() || partsExp->empty())
                     return std::unexpected(Error::PrefabNotFound);
+                auto&      parts    = *partsExp;
                 const auto recorded = static_cast<uint32_t>(parts.size());
                 instance.entities.insert(instance.entities.end(), parts.begin(), parts.end());
                 if (!NameEntity(entities, parts[0], entity.name) || !StampSource(entities, parts[0], entity))
@@ -311,10 +312,9 @@ auto Instantiate(
                     // Collider extent: union of the prefab's part bounds when
                     // available (correct for BSP submodel prefabs and .mdl
                     // props alike), otherwise the description's halfExtents.
-                    FVec3                 half {entity.halfExtents.x, entity.halfExtents.y, entity.halfExtents.z};
-                    COM::PrefabBoundsInfo bounds {};
-                    if (assets.GetPrefabBounds(hash, COM::OutChain(bounds)).HasValue() && bounds.hasParts) {
-                        half = (bounds.max - bounds.min) * 0.5f *
+                    FVec3 half {entity.halfExtents.x, entity.halfExtents.y, entity.halfExtents.z};
+                    if (const auto bounds = assets.GetPrefabBounds(hash); bounds.HasValue() && bounds.value.hasParts) {
+                        half = (bounds.value.max - bounds.value.min) * 0.5f *
                                std::max({slices.pose.scale.x, slices.pose.scale.y, slices.pose.scale.z});
                     }
                     half = {std::max(half.x, 0.05f), std::max(half.y, 0.05f), std::max(half.z, 0.05f)};
@@ -343,7 +343,7 @@ auto Instantiate(
                     Components::TransformComponent {.position = position, .rotation = rotation, .scale = scale},
                     Components::WorldTransformComponent {.world = world, .previous = world}
                 );
-                if (created == ZHLN::Entity::Null())
+                if (created == ZHLN::Entity {})
                     return std::unexpected(Error::EntityCreationFailed);
                 instance.entities.push_back(created);
                 if (!NameEntity(entities, created, entity.name) || !StampSource(entities, created, entity))
@@ -387,7 +387,7 @@ auto Instantiate(
             Components::SceneLightTagComponent {}
         );
 
-        if (created == ZHLN::Entity::Null())
+        if (created == ZHLN::Entity {})
             return std::unexpected(Error::EntityCreationFailed);
         instance.lights.push_back(created);
     }
@@ -395,11 +395,11 @@ auto Instantiate(
     // Ensure a main camera entity exists in the world, creating one when a
     // caller despawned it before instantiating this description.
     const auto camera       = entities.SingletonEntity<Components::MainCameraTagComponent>();
-    ZHLN::Entity     cameraEntity = camera.HasValue() ? camera.value : ZHLN::Entity::Null();
-    if (cameraEntity == ZHLN::Entity::Null()) {
+    ZHLN::Entity     cameraEntity = camera.HasValue() ? camera.value : ZHLN::Entity {};
+    if (cameraEntity == ZHLN::Entity {}) {
         cameraEntity = entities.Spawn(Components::MainCameraTagComponent {}, Components::CameraComponent {});
     }
-    if (cameraEntity == ZHLN::Entity::Null())
+    if (cameraEntity == ZHLN::Entity {})
         return std::unexpected(Error::EntityCreationFailed);
     if (!entities.Get<Components::CameraComponent>(cameraEntity) && !entities.Attach(cameraEntity, Components::CameraComponent {}))
         return std::unexpected(Error::EntityCreationFailed);
@@ -414,11 +414,11 @@ auto Instantiate(
     // them to the graphics device and keeps no copy.
     const Environment& environment = description.environment;
     {
-        GraphicsSettings gfx = graphics.Settings();
+        GraphicsSettings gfx = graphics.Settings().ValueOr(GraphicsSettings {});
         CopySharedFields(gfx.post, environment);
         CopySharedFields(gfx.environment, environment);
         gfx.rayTracing.enableReflections = environment.enableRTR;
-        graphics.ApplySettings(gfx);
+        (void)graphics.ApplySettings(gfx);
     }
 
     committed = true;
@@ -436,7 +436,7 @@ auto Extract(COM::IEngine& engine) -> Document {
     const auto* cam        = mainCamera.HasValue() ? engine.Entities()->Get<Components::CameraComponent>(mainCamera.value) : nullptr;
     const auto* graphics   = engine.Graphics();
     return Extract(
-        cam ? cam->camera : ZHLN::Camera {}, graphics->Settings(), *engine.Entities(),
+        cam ? cam->camera : ZHLN::Camera {}, graphics->Settings().ValueOr(GraphicsSettings {}), *engine.Entities(),
         MaterialLookup {graphics, [](const void* ctx, MaterialID id) -> std::optional<COM::MaterialConfig> {
                             const auto material = static_cast<const COM::IGraphicsDevice*>(ctx)->FindMaterial(id);
                             return material.HasValue() ? std::optional<COM::MaterialConfig>(material.value) : std::nullopt;

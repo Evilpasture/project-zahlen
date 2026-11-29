@@ -12,6 +12,7 @@ auto asset = ZHLN::GLTF::Upload(*engine->Assets(), *engine->Graphics(),
                               *document, {.buildBLAS = true});
 if (!asset) return asset.error();
 auto entities = engine->Assets()->Instantiate(asset->hash);
+if (!entities) return entities.error();
 ```
 
 `engine` above is a host-held `COM::Ref<COM::IEngine>`. Instantiation uses

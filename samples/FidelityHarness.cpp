@@ -297,9 +297,13 @@ uint32_t ImportModel(ZHLN::COM::IEngine& engine, std::span<const uint8_t> bytes,
         ownedTextures.insert(ownedTextures.end(), asset->textures.begin(), asset->textures.end());
     }
 
-    const std::vector<ZHLN::Entity> instances = engine.Assets()->Instantiate(
+    const auto instancesRes = engine.Assets()->Instantiate(
         asset->hash, ZHLN::COM::SpawnAnimationDesc {.isAnimated = !doc->animations.empty()}
     );
+    if (!instancesRes.has_value()) {
+        return 0;
+    }
+    const std::vector<ZHLN::Entity>& instances = *instancesRes;
     const auto written = static_cast<uint32_t>(instances.size());
     if (written == 0) {
         return 0;
@@ -421,7 +425,7 @@ void SetFidelityCamera(ZHLN::Camera& camera, const FidelityScenario& scenario) {
 // Hands the conformance settings to the device that owns them: one transition,
 // no per-field write-back.
 void ApplyGraphicsSettings(ZHLN::COM::IEngine& engine, const ZHLN::GraphicsSettings& gfx) {
-    engine.Graphics()->ApplySettings(gfx);
+    (void)engine.Graphics()->ApplySettings(gfx);
 }
 
 // Khronos fidelity is the environment and nothing else. Copy the handles
@@ -491,24 +495,20 @@ enum class DiagnosticCapture {
         if (!mesh) {
             return false;
         }
-        ZHLN::COM::MaterialConfig                    config {};
-        ZHLN::COM::MaterialClearcoatDesc             clearcoat {};
-        ZHLN::COM::MaterialTransmissionDesc          transmission {};
-        ZHLN::COM::MaterialIridescenceDesc           iridescence {};
-        ZHLN::COM::MaterialSheenDesc                 sheen {};
-        ZHLN::COM::MaterialAnisotropyDesc            anisotropy {};
-        ZHLN::COM::MaterialSpecularDesc              specular {};
-        ZHLN::COM::MaterialBakedLightingDesc         baked {};
-        ZHLN::COM::MaterialEnvironmentReflectionDesc envRefl {};
-        if (!renderer
-                 .GetMaterial(
-                     mesh->materialAsset,
-                     ZHLN::COM::OutChain(config, clearcoat, transmission, iridescence, sheen, anisotropy, specular, baked, envRefl)
-                 )
-                 .HasValue()) {
+        auto matView = renderer.InspectMaterial(mesh->materialAsset);
+        if (!matView.has_value()) {
             ZHLN::Log<ZHLN::LogSeverity::Warning>("Diagnostic cannot find a material for an imported mesh.");
             return false;
         }
+        ZHLN::COM::MaterialConfig                    config       = (*matView)->Config();
+        ZHLN::COM::MaterialClearcoatDesc             clearcoat    = (*matView)->Clearcoat();
+        ZHLN::COM::MaterialTransmissionDesc          transmission = (*matView)->Transmission();
+        ZHLN::COM::MaterialIridescenceDesc           iridescence  = (*matView)->Iridescence();
+        ZHLN::COM::MaterialSheenDesc                 sheen        = (*matView)->Sheen();
+        ZHLN::COM::MaterialAnisotropyDesc            anisotropy   = (*matView)->Anisotropy();
+        ZHLN::COM::MaterialSpecularDesc              specular     = (*matView)->Specular();
+        ZHLN::COM::MaterialBakedLightingDesc         baked        = (*matView)->BakedLighting();
+        ZHLN::COM::MaterialEnvironmentReflectionDesc envRefl      = (*matView)->EnvironmentReflection();
         const auto commitMaterial = [&]() {
             (void)renderer.RegisterMaterial(
                 mesh->materialAsset, config, clearcoat, transmission, iridescence, sheen, anisotropy, specular, baked, envRefl
@@ -522,7 +522,7 @@ enum class DiagnosticCapture {
                     return false;
                 }
             } else if (mode == DiagnosticCapture::TransmissionCoverage) {
-                if (config.alphaMode != 0 || config.albedoMap != ZHLN::TextureID::Invalid) {
+                if (config.alphaMode != 0 || config.albedoMap != ZHLN::TextureID {}) {
                     ZHLN::COM::Log(engine.Logger(), "Transmission coverage requires untextured OPAQUE glass; this material is unsupported.");
                     return false;
                 }

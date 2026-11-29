@@ -105,7 +105,7 @@ struct CombatFXTestSuite {
                 ZHLN::Test::ExpectEq(transComp->position.x, hitPos1.x);
                 ZHLN::Test::ExpectEq(transComp->position.y, hitPos1.y);
                 ZHLN::Test::ExpectEq(transComp->position.z, hitPos1.z);
-                ZHLN::Test::ExpectTrue(decalComp->albedoMap != ZHLN::TextureID::Invalid);
+                ZHLN::Test::ExpectTrue(decalComp->albedoMap != ZHLN::TextureID {});
             }
 
             return {};
@@ -220,7 +220,7 @@ struct CombatFXTestSuite {
             Test::ExpectTrue(engine->RecreateGraphicsDevice().HasValue());
             Test::ExpectTrue(engine->DeviceGeneration() > generation);
             Test::ExpectTrue(first.Init(*engine.Get()).has_value());
-            Test::ExpectTrue(engine->Entities()->Get<Components::DecalComponent>(decals[0])->albedoMap != TextureID::Invalid);
+            Test::ExpectTrue(engine->Entities()->Get<Components::DecalComponent>(decals[0])->albedoMap != TextureID {});
             first.Clear();
             Test::ExpectTrue(first.SpawnImpact(*engine.Get(), {}, FVec3::UnitY(), 7).has_value());
             Test::ExpectEq(first.ParticleCount(), size_t(1));

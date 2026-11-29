@@ -117,16 +117,16 @@ auto main(int argc, char* argv[]) -> int {
 
     const std::vector<ZHLN::Entity> instances = engine->Assets()->Instantiate(
         asset->hash, ZHLN::COM::SpawnAnimationDesc {.isAnimated = !doc->animations.empty()}
-    );
+    ).value_or(std::vector<ZHLN::Entity> {});
     const auto written = static_cast<uint32_t>(instances.size());
     if (!doc->animations.empty() && !instances.empty()) {
-        engine->Entities()->Attach(instances.front(), ZHLN::Animation::AnimatorComponent {.prefabAsset = asset->hash, .currentTrackIdx = 0, .currentLoop = true});
+        engine->Entities()->Attach(instances.front(), ZHLN::Animation::AnimatorComponent {.prefabAsset = ZHLN::AssetID {asset->hash}, .currentTrackIdx = 0, .currentLoop = true});
     }
     ZHLN::COM::Log(engine->Logger(), "Spawned {} instance(s), {} part(s).", written, doc->parts.size());
 
     FVec3 boundsMin {-1.0f, -1.0f, -1.0f};
     FVec3 boundsMax {1.0f, 1.0f, 1.0f};
-    { ZHLN::COM::PrefabBoundsInfo b{}; if (engine->Assets()->GetPrefabBounds(asset->hash, ZHLN::COM::OutChain(b)).HasValue() && b.hasParts) { boundsMin = b.min; boundsMax = b.max; } }
+    if (const auto b = engine->Assets()->GetPrefabBounds(asset->hash); b.HasValue() && b.value.hasParts) { boundsMin = b.value.min; boundsMax = b.value.max; }
     const FVec3 center    = (boundsMin + boundsMax) * 0.5f;
     const float radius    = std::max((boundsMax - boundsMin).Length() * 0.5f, 1.0f);
     const float moveSpeed = std::clamp(radius * 0.35f, 8.0f, 400.0f);
@@ -135,13 +135,13 @@ auto main(int argc, char* argv[]) -> int {
 
     {
         auto& entities = *engine->Entities();
-        ZHLN::GraphicsSettings gfx      = engine->Graphics()->Settings();
+        ZHLN::GraphicsSettings gfx      = engine->Graphics()->Settings().ValueOr(ZHLN::GraphicsSettings {});
         gfx.post.exposure               = 0.12f;
         gfx.post.tonemapper             = 1;
         gfx.environment.ambientExposure = 2.0f;
         gfx.shadows.width               = std::clamp(radius * 8.0f, 32.0f, 4000.0f);
         gfx.shadows.resolution          = 2048;
-        engine->Graphics()->ApplySettings(gfx);
+        (void)engine->Graphics()->ApplySettings(gfx);
 
         const FVec3        sunPos = center + FVec3(radius * 4.0f, radius * 8.0f, radius * 3.0f);
         const ZHLN::Mat4x4 world  = ZHLN::ComposeTransform(sunPos, ZHLN::Quat::Identity(), FVec3::One());
@@ -157,8 +157,8 @@ auto main(int argc, char* argv[]) -> int {
             }
         );
 
-        const ZHLN::Entity camera = entities.SingletonEntity<ZHLN::Components::MainCameraTagComponent>().ValueOr(ZHLN::Entity::Null());
-        if (camera != ZHLN::Entity::Null()) {
+        const ZHLN::Entity camera = entities.SingletonEntity<ZHLN::Components::MainCameraTagComponent>().ValueOr(ZHLN::Entity {});
+        if (camera != ZHLN::Entity {}) {
             const FVec3 eye   = center + FVec3(radius * 0.9f, std::max(radius * 0.35f, 8.0f), radius * 0.9f);
             const FVec3 dir   = (center - eye).Normalized();
             const float yaw   = ZHLN::RadF {std::atan2(dir.z, dir.x)}.ToDegrees().value;
@@ -204,7 +204,7 @@ auto main(int argc, char* argv[]) -> int {
     }
     if (asset->ownsResources) {
         for (ZHLN::TextureID tex : asset->textures) {
-            if (tex != ZHLN::TextureID::Invalid) engine->Graphics()->UnloadTexture(tex);
+            if (tex != ZHLN::TextureID {}) engine->Graphics()->UnloadTexture(tex);
         }
     }
     return EXIT_SUCCESS;

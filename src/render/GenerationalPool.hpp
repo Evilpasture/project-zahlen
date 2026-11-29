@@ -4,6 +4,7 @@
 #pragma once
 #include <Zahlen/Core/Array.hpp>
 #include <Zahlen/Core/MemoryPool.hpp>
+#include <Zahlen/Core/ResourceID.hpp>
 #include <Zahlen/Log.hpp>
 #include <array>
 #include <cstdint>
@@ -39,7 +40,7 @@ class GenerationalPool {
     IDType Create(Args&&... args) {
         if (_freeIndices.empty()) [[unlikely]] {
             kRenderLog.Error("GenerationalPool exhausted ({} live objects); Create returns a null handle.", MaxObjects);
-            return static_cast<IDType>(0);
+            return IDType {};
         }
         uint32_t index = _freeIndices.back();
         _freeIndices.pop_back();
@@ -48,7 +49,11 @@ class GenerationalPool {
         _pointers[index] = _pool.Create(std::forward<Args>(args)...);
 
         uint64_t packed = (static_cast<uint64_t>(gen) << 32) | index;
-        return static_cast<IDType>(packed);
+        if constexpr (IsResourceID<IDType>) {
+            return IDType {packed};
+        } else {
+            return static_cast<IDType>(packed);
+        }
     }
 
     template <typename Fn>
@@ -72,7 +77,13 @@ class GenerationalPool {
     }
 
     void Destroy(IDType handle) {
-        auto rawID = static_cast<uint64_t>(handle);
+        const uint64_t rawID = [&]() noexcept -> uint64_t {
+            if constexpr (IsResourceID<IDType>) {
+                return handle.raw;
+            } else {
+                return static_cast<uint64_t>(handle);
+            }
+        }();
         auto index     = static_cast<uint32_t>(rawID & 0xFFFFFFFF);
         auto gen       = static_cast<uint32_t>(rawID >> 32);
 
@@ -87,7 +98,13 @@ class GenerationalPool {
     }
 
     [[nodiscard]] auto Resolve(IDType handle) const noexcept -> T* {
-        const auto rawID = static_cast<uint64_t>(handle);
+        const uint64_t rawID = [&]() noexcept -> uint64_t {
+            if constexpr (IsResourceID<IDType>) {
+                return handle.raw;
+            } else {
+                return static_cast<uint64_t>(handle);
+            }
+        }();
         if (rawID == 0) [[unlikely]] {
             return nullptr;
         }

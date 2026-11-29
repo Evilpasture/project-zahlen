@@ -76,7 +76,7 @@ struct MeanRgb {
 
 void ConfigureUnlitCapture(ZHLN::COM::IEngine& engine) {
     ZHLN::Test::Headless::DisableAA(engine);
-    engine.Graphics()->PatchSettings([](auto& gfx) {
+    (void)engine.Graphics()->PatchSettings([](auto& gfx) {
         gfx.environment.fullBright       = 0; // fullBright bypasses all shading: it cannot detect an unlit regression.
         gfx.post.mode                    = 0;
         gfx.post.enableSSR               = 0;
@@ -171,9 +171,9 @@ void ConfigureUnlitCapture(ZHLN::COM::IEngine& engine) {
 }
 
 struct ChamferBinding {
-    ZHLN::Entity     entity    = ZHLN::Entity::Null();
-    ZHLN::AssetID    meshAsset = ZHLN::InvalidAssetID;
-    ZHLN::MaterialID matAsset  = ZHLN::InvalidMaterialID;
+    ZHLN::Entity     entity {};
+    ZHLN::AssetID    meshAsset {};
+    ZHLN::MaterialID matAsset {};
     ZHLN::Mesh       mesh {};
 };
 
@@ -181,7 +181,7 @@ auto SpawnUnlitChamfer(ZHLN::COM::IEngine& engine, float x, const ZHLN::COM::Mat
     auto& rc = *engine.Graphics();
     auto& reg = *engine.Entities();
     const ZHLN::Mesh mesh = UploadChamferedMesh(rc);
-    if (mesh.posBuffer == ZHLN::BufferID::Invalid || mesh.indexBuffer == ZHLN::BufferID::Invalid) {
+    if (mesh.posBuffer == ZHLN::BufferID {} || mesh.indexBuffer == ZHLN::BufferID {}) {
         return {};
     }
 
@@ -189,10 +189,10 @@ auto SpawnUnlitChamfer(ZHLN::COM::IEngine& engine, float x, const ZHLN::COM::Mat
     const std::string  tag = std::to_string(e.index);
     const ZHLN::AssetID    meshAsset = ZHLN::HashAssetID("unlit_chamfer_mesh_" + tag);
     const ZHLN::MaterialID matAsset  = ZHLN::HashMaterialID("unlit_chamfer_mat_" + tag);
-    rc.RegisterMesh(meshAsset, mesh);
+    (void)rc.RegisterMesh(meshAsset, mesh);
     if (!rc.RegisterMaterial(matAsset, material).HasValue()) {
         rc.UnregisterMesh(meshAsset);
-        rc.DestroyMesh(mesh);
+        (void)rc.DestroyMesh(mesh);
         return {};
     }
 
@@ -245,18 +245,18 @@ struct UnlitMaterialsTestSuite {
             ZHLN::defer cleanupChamfers([&] {
                 engine->ClearScene();
                 for (const auto& c: chamfers) {
-                    if (c.mesh.posBuffer != ZHLN::BufferID::Invalid) {
+                    if (c.mesh.posBuffer != ZHLN::BufferID {}) {
                         rc.UnregisterMesh(c.meshAsset);
-                        rc.DestroyMesh(c.mesh);
+                        (void)rc.DestroyMesh(c.mesh);
                     }
-                    if (c.matAsset != ZHLN::InvalidMaterialID) {
+                    if (c.matAsset != ZHLN::MaterialID {}) {
                         rc.UnregisterMaterial(c.matAsset);
                     }
                 }
             });
             chamfers[0] = SpawnUnlitChamfer(*engine, -1.2f, orangeMat);
             chamfers[1] = SpawnUnlitChamfer(*engine, 1.2f, blueMat);
-            if (chamfers[0].entity == ZHLN::Entity::Null() || chamfers[1].entity == ZHLN::Entity::Null()) {
+            if (chamfers[0].entity == ZHLN::Entity {} || chamfers[1].entity == ZHLN::Entity {}) {
                 return std::unexpected(UnlitMaterialError::AssetUnavailable);
             }
 

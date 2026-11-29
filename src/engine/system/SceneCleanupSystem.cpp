@@ -52,7 +52,7 @@ void CollectSelectedBodies(PhysicsCleanupQuery& query, bool all, std::vector<Phy
     for (size_t i = 0; i < owners.size(); ++i) {
         if (all || query.template Get<Components::PendingDestroy>(owners[i]).has_value()) {
             using Handle = decltype(T::bodyID);
-            bodies.push_back(std::exchange(components[i].bodyID, Handle::Null()));
+            bodies.push_back(std::exchange(components[i].bodyID, Handle {}));
         }
     }
 }
@@ -80,7 +80,7 @@ void ReleasePhysics(Engine& engine, PhysicsCleanupQuery query, bool all) {
         for (size_t i = 0; i < ragdollOwners.size(); ++i) {
             if (all || query.Get<Components::PendingDestroy>(ragdollOwners[i]).has_value()) {
                 engine.GetWorld().GetArticulationContext().RemoveJointState(components[i].ragdollID);
-                ragdolls.push_back(std::exchange(components[i].ragdollID, Physics::RagdollID::Invalid));
+                ragdolls.push_back(std::exchange(components[i].ragdollID, Physics::RagdollID {}));
                 components[i].isAddedToPhysics = false;
             }
         }

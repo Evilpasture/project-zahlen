@@ -13,7 +13,7 @@ struct IActionContext;
 } // namespace ZHLN::COM
 namespace ZHLN::CameraRig {
 struct TargetComponent {
-    Entity    target         = Entity::Null();
+    Entity    target {};
     float     distance       = 4.5f;
     float     targetDistance = 4.5f;
     float     yaw            = -90.0f;

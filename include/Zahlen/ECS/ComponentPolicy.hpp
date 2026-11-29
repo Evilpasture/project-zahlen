@@ -30,7 +30,7 @@ template <typename Reader>
     if (const auto c = reader.template Get<Components::KinematicBodyComponent>(entity)) return c->bodyID;
     if (const auto c = reader.template Get<Components::CharacterBodyComponent>(entity)) return c->bodyID;
     if (const auto c = reader.template Get<Components::SensorComponent>(entity)) return c->bodyID;
-    return Physics::BodyID::Null();
+    return {};
 }
 
 template <typename Reader>

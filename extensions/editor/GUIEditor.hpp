@@ -73,13 +73,13 @@ enum class TransformInput : uint16_t {
 // editor window). The panels read and update it every frame; nothing else in
 // the engine sees it.
 struct State {
-    // Entity shown in the inspector. Entity::Null() = nothing selected.
-    ZHLN::Entity selectedEntity = ZHLN::Entity::Null();
+    // Entity shown in the inspector. Entity {} = nothing selected.
+    ZHLN::Entity selectedEntity {};
 
     // Root of the editor's own widget subtree. Entities at or below this
     // node are hidden from the hierarchy so the editor never lists (or
     // lets you select) its own chrome. Null = no filtering.
-    ZHLN::Entity editorRoot = ZHLN::Entity::Null();
+    ZHLN::Entity editorRoot {};
 
     // --- Blender-style modal transform (UpdateTransformMode) -----------------
     // G/R/S enter Move/Rotate/Scale on the selection; X/Y/Z constrain the axis;
@@ -95,7 +95,7 @@ struct State {
 
     // Entity the running mode acts on. Captured at mode entry, so a selection
     // change mid-mode does not redirect the manipulation.
-    ZHLN::Entity transformEntity = ZHLN::Entity::Null();
+    ZHLN::Entity transformEntity {};
 
     // Captures taken at mode entry; cancel writes them back.
     FVec3 transformStartPosition = FVec3::Zero();

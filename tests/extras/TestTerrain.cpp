@@ -106,7 +106,7 @@ struct TerrainHostSuite {
             auto&      gfx      = *engine->Graphics();
             const auto binding  = *entities.Get<Components::MeshComponent>(*tile);
             const auto initial  = gfx.FindMesh(binding.meshAsset);
-            if (!ExpectTrue(initial.HasValue() && initial.value.posBuffer != BufferID::Invalid))
+            if (!ExpectTrue(initial.HasValue() && initial.value.posBuffer != BufferID {}))
                 return {};
             gfx.UnregisterMesh(binding.meshAsset);
             gfx.UnregisterMaterial(binding.materialAsset);
@@ -128,7 +128,7 @@ struct TerrainHostSuite {
             ExpectTrue(host.BeforeRender(*engine.Get(), 0).has_value());
             ExpectEq(host.SampleHeightAt(0, 0), height);
             const auto recovered = gfx.FindMesh(binding.meshAsset);
-            ExpectTrue(recovered.HasValue() && recovered.value.posBuffer != BufferID::Invalid);
+            ExpectTrue(recovered.HasValue() && recovered.value.posBuffer != BufferID {});
             material = gfx.FindMaterial(binding.materialAsset);
             ExpectTrue(material.HasValue());
             if (material.HasValue())
@@ -154,7 +154,7 @@ struct TerrainHostSuite {
             if (!ExpectTrue(physics != nullptr))
                 return {};
             const auto body = physics->bodyID;
-            const auto hit  = engine->Simulation()->Raycast({0, 20, 0}, {0, -1, 0}, 40, Physics::BodyID::Null());
+            const auto hit  = engine->Simulation()->Raycast({0, 20, 0}, {0, -1, 0}, 40, Physics::BodyID {});
             ExpectTrue(hit.hasHit);
             if (hit.hasHit)
                 ExpectTrue(std::abs(hit.position.y - host.SampleHeightAt(0, 0)) < .1f);

@@ -28,7 +28,7 @@ struct ParticleEmitterSubmission {
     uint64_t             emitterId    = 0;
     uint32_t             maxParticles = 0;
     ParticleEmitterDesc  desc {};
-    TextureID        texture  = TextureID::Invalid;
+    TextureID            texture {};
     bool                 additive = false;
 };
 
@@ -36,8 +36,8 @@ struct MeshParticleEmitterSubmission {
     uint64_t                 emitterId    = 0;
     uint32_t                 maxParticles = 0;
     MeshParticleEmitterDesc  desc {};
-    AssetID                  mesh = InvalidAssetID;
-    MaterialID               mat  = InvalidMaterialID;
+    AssetID                  mesh {};
+    MaterialID               mat {};
 };
 
 } // namespace ZHLN

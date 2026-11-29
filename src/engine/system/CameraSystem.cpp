@@ -30,7 +30,7 @@ void ApplyFollowTarget(CameraSystem::CameraQuery& cameras, Entity camEntity, Com
         return;
     }
     const Entity target = follow->target;
-    if (target == Entity::Null() || !cameras.IsAlive(target) || cameras.Get<Components::PendingDestroy>(target).has_value()) {
+    if (target == Entity {} || !cameras.IsAlive(target) || cameras.Get<Components::PendingDestroy>(target).has_value()) {
         return;
     }
 

@@ -8,6 +8,7 @@
 // Engine-level state and culling diagnostics across the COM boundary.
 
 #include <Zahlen/Core/COM/IObject.hpp>
+#include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/Profiler.hpp>
 
 #include <type_traits>
@@ -29,5 +30,7 @@ struct IState : IObject {
 protected:
     ~IState() = default;
 };
+
+static_assert(AuditInterfaceABI<IState>(), "IState violates the COM ABI rules.");
 
 } // namespace ZHLN::COM

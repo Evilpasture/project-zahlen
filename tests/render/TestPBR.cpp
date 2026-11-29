@@ -86,7 +86,7 @@ struct PBRTestSuite {
             // scene's proven-sane combo; the INFO means below confirm red
             // reads red -- if a future grade pushes faces back toward clip,
             // re-level here, never in the gates.
-            engine->Graphics()->PatchSettings([](auto& gfx) {
+            (void)engine->Graphics()->PatchSettings([](auto& gfx) {
                 gfx.environment.fullBright      = 0;
                 gfx.environment.ambientExposure = 2.0f;
             });
@@ -225,17 +225,17 @@ struct PBRTestSuite {
             auto& rc = *engine->Graphics();
 
             for (ZHLN::Entity camEnt: reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>()) {
-                engine->Graphics()->PatchSettings([](auto& gfx) { gfx.antiAliasing.mode = ZHLN::AAMode::None; });
+                (void)engine->Graphics()->PatchSettings([](auto& gfx) { gfx.antiAliasing.mode = ZHLN::AAMode::None; });
             }
 
-            engine->Graphics()->PatchSettings([](auto& gfx) {
+            (void)engine->Graphics()->PatchSettings([](auto& gfx) {
                 gfx.environment.fullBright       = 0;
                 gfx.environment.ambientExposure  = 12.0f;
                 gfx.post.vignetteIntensity       = 0.0f;
                 gfx.post.enableSSR               = 0;
                 gfx.rayTracing.enableReflections = false;
             });
-            engine->Graphics()->PatchSettings([](auto& gfx) {
+            (void)engine->Graphics()->PatchSettings([](auto& gfx) {
                 gfx.shadows.width   = 400.0f;
                 gfx.shadows.sunSize = 0.001f;
             });
@@ -420,7 +420,7 @@ struct PBRTestSuite {
             auto& reg = *engine->Entities();
             auto& rc = *engine->Graphics();
             ZHLN::Test::Headless::DisableAA(*engine);
-            engine->Graphics()->PatchSettings([](auto& gfx) {
+            (void)engine->Graphics()->PatchSettings([](auto& gfx) {
                 gfx.post.mode                    = 0;
                 gfx.environment.fullBright       = 0;
                 gfx.environment.ambientExposure  = 1.0f;
@@ -563,7 +563,7 @@ struct PBRTestSuite {
             auto& reg = *engine->Entities();
             auto& rc = *engine->Graphics();
             ZHLN::Test::Headless::DisableAA(*engine);
-            engine->Graphics()->PatchSettings([](auto& gfx) {
+            (void)engine->Graphics()->PatchSettings([](auto& gfx) {
                 gfx.post.mode                    = 0;
                 gfx.environment.ambientExposure  = 1.0f;
                 gfx.post.exposure                = 0.1f;
@@ -574,7 +574,7 @@ struct PBRTestSuite {
                 gfx.post.enableSSR               = 0;
                 gfx.rayTracing.enableReflections = false; // Exercise the CSM path, not ambient/RTR.
             });
-            engine->Graphics()->PatchSettings([](auto& gfx) {
+            (void)engine->Graphics()->PatchSettings([](auto& gfx) {
                 gfx.shadows.width      = 16.0f;
                 gfx.shadows.resolution = 2048;
                 gfx.shadows.sunSize    = 0.001f;
@@ -665,7 +665,7 @@ struct PBRTestSuite {
             ZHLN::Test::Headless::DisableAA(*engine);
             auto& reg = *engine->Entities();
             auto& rc = *engine->Graphics();
-            engine->Graphics()->PatchSettings([](auto& gfx) {
+            (void)engine->Graphics()->PatchSettings([](auto& gfx) {
                 gfx.post.mode                    = 0;
                 gfx.environment.fullBright       = 0;
                 gfx.environment.ambientExposure  = 2.0f;
@@ -753,7 +753,7 @@ struct PBRTestSuite {
             auto& rc = *engine->Graphics();
 
             // Set Fullbright ON: Disables direct lighting/shadows and outputs raw G-buffer albedo directly
-            engine->Graphics()->PatchSettings([](auto& gfx) { gfx.environment.fullBright = 1; });
+            (void)engine->Graphics()->PatchSettings([](auto& gfx) { gfx.environment.fullBright = 1; });
 
             // Create explicit bright green material
             auto greenMatRes = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.0f, 1.0f, 0.0f, 1.0f}, .metallic = 0.0f, .roughness = 0.5f});

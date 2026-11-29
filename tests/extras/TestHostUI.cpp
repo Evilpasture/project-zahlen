@@ -20,7 +20,7 @@ void test_explicit_host_ui_owns_atlas_and_renders() {
         void Tick(COM::IEngine& engine, float dt) {
             ui->BeginFrame();
             const auto& atlas = ui->GetFontAtlas();
-            Expect(atlas.texture != TextureID::Invalid);
+            Expect(atlas.texture != TextureID {});
             auto gui = ui->Context().BeginFrame(ui->ConsumeInput(dt > 0.0f ? dt : 1.0f / 60.0f));
             gui.Text("Explicit HostUI extension");
             const auto data = std::move(gui).End();
@@ -53,7 +53,7 @@ void test_explicit_host_ui_injected_input_owns_spans() {
             ui.SubmitInput(GUI::UIInput {.pressedKeys = keys, .characterStream = chars});
             keys.assign(1, KeyCode::Z);
             chars.assign(1, U'z');
-            (void)ui.ConsumeInput(0, static_cast<WindowID>(0x7fffffffu));
+            (void)ui.ConsumeInput(0, WindowID {0x7fffffffu});
             const auto consumed = ui.ConsumeInput(0.01f);
             ExpectEq(consumed.pressedKeys.size(), size_t {2});
             ExpectEq(consumed.characterStream.size(), size_t {2});

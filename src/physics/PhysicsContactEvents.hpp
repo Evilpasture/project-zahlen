@@ -64,7 +64,7 @@ class ContactListener final: public JPH::ContactListener {
     PhysicsWorld* _world;
 
     static auto DecodeBodyID(uint64_t raw) noexcept -> BodyID {
-        return raw != 0 ? BodyID::Unpack(raw) : BodyID::Null();
+        return raw != 0 ? BodyID::Unpack(raw) : BodyID {};
     }
 
     auto IsSlotSensor(BodyID handle) const noexcept -> bool {
@@ -180,8 +180,8 @@ class CharacterListener final: public JPH::CharacterContactListener {
         const uint32_t jIdx2 = inBodyID2.GetIndexAndSequenceNumber() & JPH::BodyID::cMaxBodyIndex;
         const uint64_t r2    = _world->bodyTable.joltIndexToBodyID[jIdx2].load(std::memory_order::relaxed);
 
-        const BodyID h1 = r1 != 0 ? BodyID::Unpack(r1) : BodyID::Null();
-        const BodyID h2 = r2 != 0 ? BodyID::Unpack(r2) : BodyID::Null();
+        const BodyID h1 = r1 != 0 ? BodyID::Unpack(r1) : BodyID {};
+        const BodyID h2 = r2 != 0 ? BodyID::Unpack(r2) : BodyID {};
 
         RawContactRecord& ev = _world->contactBuffer[idx];
         ev                   = RawContactRecord {};
@@ -219,12 +219,12 @@ class CharacterListener final: public JPH::CharacterContactListener {
         ev                   = RawContactRecord {};
         ev.type              = type;
         if (r1 > r2) {
-            ev.body1 = r2 != 0 ? BodyID::Unpack(r2) : BodyID::Null();
-            ev.body2 = r1 != 0 ? BodyID::Unpack(r1) : BodyID::Null();
+            ev.body1 = r2 != 0 ? BodyID::Unpack(r2) : BodyID {};
+            ev.body2 = r1 != 0 ? BodyID::Unpack(r1) : BodyID {};
             n        = -n;
         } else {
-            ev.body1 = r1 != 0 ? BodyID::Unpack(r1) : BodyID::Null();
-            ev.body2 = r2 != 0 ? BodyID::Unpack(r2) : BodyID::Null();
+            ev.body1 = r1 != 0 ? BodyID::Unpack(r1) : BodyID {};
+            ev.body2 = r2 != 0 ? BodyID::Unpack(r2) : BodyID {};
         }
         ev.px    = inContact.mPosition.GetX();
         ev.py    = inContact.mPosition.GetY();

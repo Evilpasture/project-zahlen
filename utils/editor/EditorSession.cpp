@@ -107,9 +107,9 @@ void Session::ReleaseFallbackMeshes(COM::IEngine& engine) {
     const uint64_t gen      = engine.DeviceGeneration();
     for (auto& [key, entry]: _fallbackMeshes) {
         (void)key;
-        if (entry.mesh.posBuffer != BufferID::Invalid && entry.generation == gen) {
+        if (entry.mesh.posBuffer != BufferID {} && entry.generation == gen) {
             graphics.UnregisterMesh(entry.assetID);
-            graphics.DestroyMesh(entry.mesh);
+            (void)graphics.DestroyMesh(entry.mesh);
         }
     }
     _fallbackMeshes.clear();
@@ -125,9 +125,9 @@ auto Session::RefreshPrimitives(COM::IEngine& engine) -> std::expected<void, Err
         const Entity entity = Entity::Unpack(entry.first);
         if (entities.IsAlive(entity) && !entities.Get<Components::PendingDestroy>(entity))
             return false;
-        if (entry.second.mesh.posBuffer != BufferID::Invalid && entry.second.generation == gen) {
+        if (entry.second.mesh.posBuffer != BufferID {} && entry.second.generation == gen) {
             graphics.UnregisterMesh(entry.second.assetID);
-            graphics.DestroyMesh(entry.second.mesh);
+            (void)graphics.DestroyMesh(entry.second.mesh);
         }
         return true;
     });
@@ -161,38 +161,38 @@ auto Session::RefreshPrimitives(COM::IEngine& engine) -> std::expected<void, Err
             if (fallback.generation != gen) {
                 fallback.mesh = {};
             }
-            if (fallback.mesh.posBuffer == BufferID::Invalid) {
-                Mesh                        built {};
-                COM::Result<void>           result = COM::Error::InvalidArgument;
+            if (fallback.mesh.posBuffer == BufferID {}) {
+                COM::Result<Mesh>           result = COM::Error::InvalidArgument;
                 const COM::MeshBuildOptions options {.buildBLAS = _buildBLAS};
                 const FVec4                 color = it->second.baseColor;
                 switch (source.shape) {
                     case Scene::ShapeKind::Box:
-                        result = graphics.CreateMesh(COM::InChain(COM::BoxMeshDesc {source.halfExtents, color}, options), COM::OutChain(built));
+                        result = graphics.CreateMesh(COM::InChain(COM::BoxMeshDesc {source.halfExtents, color}, options));
                         break;
                     case Scene::ShapeKind::Plane:
-                        result = graphics.CreateMesh(COM::InChain(COM::PlaneMeshDesc {source.extent, color}, options), COM::OutChain(built));
+                        result = graphics.CreateMesh(COM::InChain(COM::PlaneMeshDesc {source.extent, color}, options));
                         break;
                     case Scene::ShapeKind::Sphere:
-                        result = graphics.CreateMesh(COM::InChain(COM::SphereMeshDesc {source.extent, color}, options), COM::OutChain(built));
+                        result = graphics.CreateMesh(COM::InChain(COM::SphereMeshDesc {source.extent, color}, options));
                         break;
                     case Scene::ShapeKind::Cylinder:
                         result = graphics.CreateMesh(
-                            COM::InChain(COM::CylinderMeshDesc {source.extent, source.halfExtents.y * 2, color}, options), COM::OutChain(built)
+                            COM::InChain(COM::CylinderMeshDesc {source.extent, source.halfExtents.y * 2, color}, options)
                         );
                         break;
                     case Scene::ShapeKind::Cone:
                         result =
-                            graphics.CreateMesh(COM::InChain(COM::ConeMeshDesc {source.extent, source.halfExtents.y * 2, color}, options), COM::OutChain(built));
+                            graphics.CreateMesh(COM::InChain(COM::ConeMeshDesc {source.extent, source.halfExtents.y * 2, color}, options));
                         break;
                     default:
                         break;
                 }
                 if (!result.HasValue())
                     return std::unexpected(result.error);
-                fallback = {.assetID = binding->meshAsset, .mesh = built, .generation = gen};
+                fallback = {.assetID = binding->meshAsset, .mesh = result.value, .generation = gen};
             }
-            graphics.RegisterMesh(binding->meshAsset, fallback.mesh);
+            if (const auto reg = graphics.RegisterMesh(binding->meshAsset, fallback.mesh); !reg.HasValue())
+                return std::unexpected(reg.error);
         }
         if (!material.HasValue()) {
             const auto& saved = it->second;
@@ -297,16 +297,16 @@ auto Session::Save(COM::IEngine& engine, const std::filesystem::path& path) -> s
 auto Session::Pick(COM::IEngine& engine, const Camera& camera, const ViewportRect& viewport, float mouseX, float mouseY) -> Entity {
     if (!viewport.width || !viewport.height || !std::isfinite(mouseX) || !std::isfinite(mouseY) || mouseX < float(viewport.x) || mouseY < float(viewport.y) ||
         double(mouseX) >= double(viewport.x) + viewport.width || double(mouseY) >= double(viewport.y) + viewport.height)
-        return Entity::Null();
+        return Entity {};
     float x       = 2 * (mouseX - float(viewport.x)) / float(viewport.width) - 1;
     float y       = 2 * (mouseY - float(viewport.y)) / float(viewport.height) - 1;
     auto  inverse = (camera.GetProjectionMatrix(float(viewport.width) / float(viewport.height)) * camera.GetViewMatrix()).Inversed();
     auto  near = inverse * FVec4 {x, y, 0, 1}, far = inverse * FVec4 {x, y, 1, 1};
     if (std::abs(near.w) < 1e-8f || std::abs(far.w) < 1e-8f)
-        return Entity::Null();
+        return Entity {};
     FVec3 origin {near.x / near.w, near.y / near.w, near.z / near.w};
     FVec3 end {far.x / far.w, far.y / far.w, far.z / far.w};
-    auto  hit = engine.Simulation()->Raycast(origin.Cast<double>(), (end - origin).Normalized(), 1000, Physics::BodyID::Null());
+    auto  hit = engine.Simulation()->Raycast(origin.Cast<double>(), (end - origin).Normalized(), 1000, Physics::BodyID {});
     if (hit.hasHit) {
         auto& entities = *engine.Entities();
         auto  findRole = [&]<typename CompT>() -> Entity {
@@ -315,18 +315,18 @@ auto Session::Pick(COM::IEngine& engine, const Camera& camera, const ViewportRec
                 if (body && body->bodyID == hit.bodyID && !entities.Get<Components::PendingDestroy>(entity))
                     return entity;
             }
-            return Entity::Null();
+            return Entity {};
         };
-        if (const Entity e = findRole.template operator()<Components::StaticBodyComponent>(); e != Entity::Null())
+        if (const Entity e = findRole.template operator()<Components::StaticBodyComponent>(); e != Entity {})
             return e;
-        if (const Entity e = findRole.template operator()<Components::KinematicBodyComponent>(); e != Entity::Null())
+        if (const Entity e = findRole.template operator()<Components::KinematicBodyComponent>(); e != Entity {})
             return e;
-        if (const Entity e = findRole.template operator()<Components::DynamicBodyComponent>(); e != Entity::Null())
+        if (const Entity e = findRole.template operator()<Components::DynamicBodyComponent>(); e != Entity {})
             return e;
-        if (const Entity e = findRole.template operator()<Components::CharacterBodyComponent>(); e != Entity::Null())
+        if (const Entity e = findRole.template operator()<Components::CharacterBodyComponent>(); e != Entity {})
             return e;
     }
-    return Entity::Null();
+    return Entity {};
 }
 auto Session::Frame(COM::IEngine& engine, HostUI& hostUI, float dt) -> std::expected<void, ErrorCode> {
     if (!_started || _engine.Get() != &engine)
@@ -336,10 +336,10 @@ auto Session::Frame(COM::IEngine& engine, HostUI& hostUI, float dt) -> std::expe
     if (auto ready = RefreshPrimitives(engine); !ready)
         return ready;
     hostUI.BeginFrame();
-    COM::HostInputInfo input;
-    auto               read = engine.ReadHostInput(engine.PrimaryWindow(), COM::OutChain(input), false);
+    auto read = engine.ReadHostInput(engine.PrimaryWindow(), false);
     if (!read.HasValue())
         return std::unexpected(read.error);
+    const COM::HostInputInfo& input = read.value;
     auto& entities     = *engine.Entities();
     auto& gui          = hostUI.Context();
     auto  cameraEntity = entities.SingletonEntity<Components::MainCameraTagComponent>();
@@ -354,13 +354,14 @@ auto Session::Frame(COM::IEngine& engine, HostUI& hostUI, float dt) -> std::expe
     if (auto box = gui.GetLastFrameRect("InspectorPanel"))
         right = std::clamp(box->x, left, float(extent.width));
     ViewportRect viewport {.x = uint32_t(left), .y = 0, .width = uint32_t(right - left), .height = extent.height};
-    engine.Graphics()->SetViewport(viewport);
+    if (const auto vp = engine.Graphics()->SetViewport(viewport); !vp.HasValue())
+        return std::unexpected(vp.error);
     bool keyboard        = gui.IsTextInputFocused();
     bool transformActive = state.transformMode != State::TransformMode::None;
     UpdateTransformMode(entities, input, state, camera, SceneViewport {viewport.x, viewport.y, viewport.width, viewport.height}, keyboard);
     bool escape = input.IsKeyDown(KeyCode::Escape);
     if (escape && !_escapeDown && !keyboard && !transformActive)
-        state.selectedEntity = Entity::Null();
+        state.selectedEntity = Entity {};
     _escapeDown = escape;
     bool save   = (input.IsKeyDown(KeyCode::LControl) || input.IsKeyDown(KeyCode::RControl)) && input.IsKeyDown(KeyCode::S);
     if (save && !_saveDown && !keyboard)
@@ -404,7 +405,7 @@ void Session::Stop(COM::IEngine& engine) {
         return;
     if (auto pipeline = COM::Ref<COM::IFramePipeline>::Adopt(engine.Query<COM::IFramePipeline>()); pipeline && pipeline->FramePending())
         (void) pipeline->CancelFrame();
-    engine.Graphics()->SetViewport(_previousViewport);
+    (void)engine.Graphics()->SetViewport(_previousViewport);
     ReleaseFallbackMeshes(engine);
     _started = false;
     _materials.clear();

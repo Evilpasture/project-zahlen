@@ -23,7 +23,7 @@ namespace {
 
 void PostBeep(COM::IAudioDevice* audio, float volume, float frequency, float duration) noexcept {
     if (audio != nullptr && audio->Initialized()) {
-        audio->PostEvent(AudioEvent {
+        (void)audio->PostEvent(AudioEvent {
             .type     = AudioEventType::ProceduralBeep,
             .volume   = volume,
             .param1   = frequency,
@@ -386,7 +386,7 @@ void InitializeBSPEntities(COM::IEntities& entities, const BSP::Map& map, const 
         }
 
         const Entity e = record.entity;
-        if (e == Entity::Null()) {
+        if (e == Entity {}) {
             continue;
         }
 

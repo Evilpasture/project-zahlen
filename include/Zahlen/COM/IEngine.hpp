@@ -15,8 +15,9 @@
 
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/COM/HostTypes.hpp>
-#include <Zahlen/Core/COM/Collect.hpp>
+#include <Zahlen/Core/COM/ArrayView.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
+#include <Zahlen/Core/COM/Reflect.hpp>
 
 namespace ZHLN::COM {
 
@@ -91,16 +92,12 @@ struct IEngine : IObject {
     // the rest are minted by AddWindow.
     [[nodiscard]] virtual WindowID PrimaryWindow() const noexcept = 0;
 
-    // Writes up to `capacity` ids in window order (primary first) and returns
-    // the total count, so a caller sizes its buffer from the first answer. Same
-    // shape as IEntities::EntitiesWithRaw; nothing is allocated on either side
-    // of the boundary.
-    [[nodiscard]] virtual uint32_t WindowsRaw(WindowID* outWindows, uint32_t capacity) const noexcept = 0;
+    // Returns a refcounted view over all active window IDs in window order
+    // (primary first).
+    [[nodiscard]] virtual Result<IArrayView<WindowID>*> WindowsRaw() const noexcept = 0;
 
-    // Owning wrapper over the count-then-fill seam above (see Collect):
-    // application-facing code just writes `for (WindowID w : engine->Windows())`.
-    [[nodiscard]] auto Windows() const -> std::vector<WindowID> {
-        return Collect<&IEngine::WindowsRaw>(*this);
+    [[nodiscard]] auto Windows() const -> std::expected<std::vector<WindowID>, ErrorCode> {
+        return CollectArrayView<WindowID>(WindowsRaw());
     }
 
     // The drawable extent of a window. A zero extent means the window is
@@ -121,17 +118,17 @@ struct IEngine : IObject {
     virtual void CaptureMouse(WindowID window, bool captured) noexcept = 0;
     [[nodiscard]] virtual bool IsMouseCaptured(WindowID window) const noexcept = 0;
     virtual Result<void> SetClipboardText(StringView text) noexcept = 0;
-    // Exact bytes, no NUL. Null/zero queries size; short buffers are untouched.
-    virtual Result<uint32_t> ClipboardTextRaw(char* buffer, uint32_t capacity) const noexcept = 0;
+    // Exact UTF-8 bytes, no trailing NUL.
+    [[nodiscard]] virtual Result<IArrayView<char>*> ClipboardTextRaw() const noexcept = 0;
 
     [[nodiscard]] auto ClipboardText() const -> std::expected<std::string, ErrorCode> {
-        return Collect<&IEngine::ClipboardTextRaw>(*this);
+        return CollectStringView(ClipboardTextRaw());
     }
     // Views and their nested spans live only during callback. Null clears it.
     virtual Result<void> SetFileDropCallback(WindowID window, FileDropCallback callback, void* userdata) noexcept = 0;
-    // Physical snapshot; consume clears only this window's queued UI keys/text
-    // after successful chain validation. Mouse/button state is never consumed.
-    virtual Result<void> ReadHostInput(WindowID window, ChainOutNode* output, bool consume) noexcept = 0;
+    // Physical snapshot; consume clears only this window's queued UI keys/text.
+    // Mouse/button state is never consumed.
+    [[nodiscard]] virtual Result<HostInputInfo> ReadHostInput(WindowID window, bool consume) noexcept = 0;
     // Supported chain: UISubmitInfo. Validates and copies all geometry now.
     virtual Result<void> SubmitUI(WindowID window, const ChainInNode* uiChain) noexcept = 0;
 
@@ -141,5 +138,7 @@ struct IEngine : IObject {
 protected:
     ~IEngine() = default;
 };
+
+static_assert(AuditInterfaceABI<IEngine>(), "IEngine violates the COM ABI rules.");
 
 } // namespace ZHLN::COM

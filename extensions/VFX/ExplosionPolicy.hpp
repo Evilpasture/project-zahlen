@@ -95,7 +95,7 @@ struct Component {
     std::vector<Particle> soilSmoke;
     std::vector<ShockwaveParticle> shockwaves;
 
-    Entity debrisEntity  = Entity::Null();
+    Entity debrisEntity {};
     bool   craterSpawned = false;
 
     // No GPU storage: the particles above are the simulation's own state, and
@@ -590,11 +590,11 @@ struct Policy {
         }
     }
 
-    TextureID s_FireTexID         = TextureID::Invalid;
-    TextureID s_SoilTexID         = TextureID::Invalid;
-    TextureID s_ShockwaveTexID    = TextureID::Invalid;
-    TextureID s_GroundRingID      = TextureID::Invalid;
-    TextureID s_CraterTexID       = TextureID::Invalid;
-    TextureID s_CraterNormalTexID = TextureID::Invalid;
+    TextureID s_FireTexID {};
+    TextureID s_SoilTexID {};
+    TextureID s_ShockwaveTexID {};
+    TextureID s_GroundRingID {};
+    TextureID s_CraterTexID {};
+    TextureID s_CraterNormalTexID {};
 };
 } // namespace ZHLN::Explosion

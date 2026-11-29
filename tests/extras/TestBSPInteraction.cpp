@@ -176,7 +176,7 @@ struct BSPInteractionTestSuite {
                 ZHLN::Components::SceneSourceComponent {.source = ZHLN::String256 {"maps/example.bsp#model_2"}});
                         ZHLN::Test::ExpectTrue(ZHLN::BSP::FindMatchingEntity(reg, "shared", "*2") == second);
             ZHLN::Test::ExpectTrue(ZHLN::BSP::FindMatchingEntity(reg, "shared", "") == first);
-            ZHLN::Test::ExpectTrue(ZHLN::BSP::FindMatchingEntity(reg, "absent", "*99") == ZHLN::Entity::Null());
+            ZHLN::Test::ExpectTrue(ZHLN::BSP::FindMatchingEntity(reg, "absent", "*99") == ZHLN::Entity {});
             return {};
         }
 

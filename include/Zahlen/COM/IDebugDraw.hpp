@@ -4,6 +4,7 @@
 
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
+#include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Render/DebugDrawTypes.hpp>
 
 namespace ZHLN::COM {
@@ -40,4 +41,7 @@ struct IDebugDraw : IObject {
 protected:
     ~IDebugDraw() = default;
 };
+
+static_assert(AuditInterfaceABI<IDebugDraw>(), "IDebugDraw violates the COM ABI rules.");
+
 } // namespace ZHLN::COM

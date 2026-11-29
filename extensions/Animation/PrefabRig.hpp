@@ -18,7 +18,7 @@ namespace ZHLN::Animation {
 
 struct PrefabRig {
     std::string                            virtualPath;
-    uint64_t                               hash     = InvalidAssetID;
+    AssetID                                hash {};
     uint64_t                               revision = 0;
     std::vector<COM::PrefabNodeInfo>       nodes;
     std::vector<COM::PrefabPartBoundsInfo> parts;

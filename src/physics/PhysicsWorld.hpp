@@ -59,7 +59,7 @@ struct alignas(128) RawContactRecord {
 };
 
 static_assert(sizeof(RawContactRecord) == 128, "RawContactRecord must be exactly 128 bytes for L1/L2 cache isolation!");
-static_assert(std::is_trivially_default_constructible_v<RawContactRecord> && std::is_trivially_copyable_v<RawContactRecord>);
+static_assert(std::is_standard_layout_v<RawContactRecord> && std::is_trivially_copyable_v<RawContactRecord>);
 
 struct MaterialData {
     uint32_t id;

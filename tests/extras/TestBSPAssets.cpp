@@ -88,8 +88,9 @@ struct BSPAssetsSuite {
                 const auto info = assets.DescribePrefab((*imported)->hash);
                 ExpectTrue(info.HasValue() && info.value.partCount == 1);
                 auto instances = assets.Instantiate((*imported)->hash);
-                ExpectTrue(!instances.empty());
-                for (const auto entity: instances) engine->Entities()->Despawn(entity);
+                if (ExpectTrue(instances.has_value() && !instances->empty())) {
+                    for (const auto entity: *instances) engine->Entities()->Despawn(entity);
+                }
             }
             assets.ClearCache();
             if (disk) for (const auto texture: disk->textures) graphics.UnloadTexture(texture);
@@ -168,9 +169,9 @@ struct BSPAssetsSuite {
                     COM::SpawnPose {.position = {box ? 4.0 : 0.0, 0, 0}},
                     COM::SpawnPhysicsDesc {.useBoxColliders = box}
                 );
-                ExpectTrue(!instances.empty());
+                if (!ExpectTrue(instances.has_value() && !instances->empty())) continue;
                 bool body = false;
-                for (const auto entity: instances) {
+                for (const auto entity: *instances) {
                     if (const auto* physics = engine->Entities()->Get<Components::StaticBodyComponent>(entity))
                         body |= engine->Simulation()->BodyPosition(physics->bodyID).HasValue();
                     if (const auto* physics = engine->Entities()->Get<Components::KinematicBodyComponent>(entity))
@@ -179,7 +180,7 @@ struct BSPAssetsSuite {
                         body |= engine->Simulation()->BodyPosition(physics->bodyID).HasValue();
                 }
                 ExpectTrue(body);
-                for (const auto entity: instances) engine->Entities()->Despawn(entity);
+                for (const auto entity: *instances) engine->Entities()->Despawn(entity);
             }
             const auto mesh = engine->Graphics()->FindMesh(assets.AssetHash("studio/triangle#part_0"));
             ExpectTrue(mesh.HasValue());

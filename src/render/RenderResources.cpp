@@ -85,20 +85,20 @@ void RenderContext::DestroyMesh(const Mesh& mesh) noexcept {
 }
 
 void RenderContext::RegisterGPUMaterial(MaterialID id, Material mat) noexcept {
-    if (id == InvalidMaterialID) {
+    if (id == MaterialID {}) {
         return;
     }
-    PipelineID oldPipeline        = PipelineID::Invalid;
-    PipelineID oldPrePassPipeline = PipelineID::Invalid;
+    PipelineID oldPipeline {};
+    PipelineID oldPrePassPipeline {};
     if (const auto existing = _impl->geometry.FindMaterial(id)) {
         oldPipeline        = existing->pipeline;
         oldPrePassPipeline = existing->prePassPipeline;
     }
     _impl->geometry.RegisterMaterial(id, mat);
-    if (oldPipeline != PipelineID::Invalid && oldPipeline != mat.pipeline && !_impl->geometry.ReferencesPipeline(oldPipeline)) {
+    if (oldPipeline != PipelineID {} && oldPipeline != mat.pipeline && !_impl->geometry.ReferencesPipeline(oldPipeline)) {
         _impl->pipelines.Destroy(oldPipeline);
     }
-    if (oldPrePassPipeline != PipelineID::Invalid && oldPrePassPipeline != mat.prePassPipeline &&
+    if (oldPrePassPipeline != PipelineID {} && oldPrePassPipeline != mat.prePassPipeline &&
         !_impl->geometry.ReferencesPipeline(oldPrePassPipeline)) {
         _impl->pipelines.Destroy(oldPrePassPipeline);
     }
@@ -109,10 +109,10 @@ void RenderContext::UnregisterGPUMaterial(MaterialID id) noexcept {
         const PipelineID oldPipeline        = mat->pipeline;
         const PipelineID oldPrePassPipeline = mat->prePassPipeline;
         _impl->geometry.UnregisterMaterial(id);
-        if (oldPipeline != PipelineID::Invalid && !_impl->geometry.ReferencesPipeline(oldPipeline)) {
+        if (oldPipeline != PipelineID {} && !_impl->geometry.ReferencesPipeline(oldPipeline)) {
             _impl->pipelines.Destroy(oldPipeline);
         }
-        if (oldPrePassPipeline != PipelineID::Invalid && !_impl->geometry.ReferencesPipeline(oldPrePassPipeline)) {
+        if (oldPrePassPipeline != PipelineID {} && !_impl->geometry.ReferencesPipeline(oldPrePassPipeline)) {
             _impl->pipelines.Destroy(oldPrePassPipeline);
         }
     }
@@ -122,16 +122,16 @@ auto RenderContext::Impl::EnsureEmitterStorage(EmitterStorageMap& emitters, cons
     -> BufferID {
     if (maxParticles == 0) {
         if (auto storage = emitters.Find(emitterId)) {
-            if (storage->buffer != BufferID::Invalid) {
+            if (storage->buffer != BufferID {}) {
                 geometry.Destroy(storage->buffer);
             }
             emitters.Erase(emitterId);
         }
-        return BufferID::Invalid;
+        return BufferID {};
     }
     if (particleStride == 0 || static_cast<size_t>(maxParticles) > std::numeric_limits<size_t>::max() / particleStride) {
         kRenderLog.Warn("Emitter {} requested an overflowing particle buffer (count={}, stride={}).", emitterId, maxParticles, particleStride);
-        return BufferID::Invalid;
+        return BufferID {};
     }
 
     if (!emitters.Find(emitterId)) {
@@ -139,18 +139,18 @@ auto RenderContext::Impl::EnsureEmitterStorage(EmitterStorageMap& emitters, cons
     }
     auto storage = emitters.Find(emitterId);
     if (!storage) {
-        return BufferID::Invalid;
+        return BufferID {};
     }
 
     storage->lastSeenFrame = frameSerial;
-    if (storage->buffer != BufferID::Invalid && storage->capacity == maxParticles) {
+    if (storage->buffer != BufferID {} && storage->capacity == maxParticles) {
         storage->allocationWarningLogged = false;
         return storage->buffer;
     }
 
     const size_t allocationSize = static_cast<size_t>(maxParticles) * particleStride;
     auto         created        = geometry.CreateBuffer({.allocationSize = allocationSize}, Vk::BufferUsage::Storage | Vk::BufferUsage::Vertex);
-    if (!created || *created == BufferID::Invalid) {
+    if (!created || *created == BufferID {}) {
         if (!storage->allocationWarningLogged) {
             if (!created) {
                 kRenderLog.Warn("Could not allocate particle storage for emitter {} ({} particles): {}", emitterId, maxParticles, created.error());
@@ -160,10 +160,10 @@ auto RenderContext::Impl::EnsureEmitterStorage(EmitterStorageMap& emitters, cons
             }
             storage->allocationWarningLogged = true;
         }
-        return BufferID::Invalid;
+        return BufferID {};
     }
 
-    if (storage->buffer != BufferID::Invalid) {
+    if (storage->buffer != BufferID {}) {
         geometry.Destroy(storage->buffer);
     }
     storage->buffer                  = *created;
@@ -183,7 +183,7 @@ void RenderContext::Impl::EvictInactiveEmitters() noexcept {
 
         for (const uint64_t emitterId: idleEmitters) {
             if (auto storage = emitters.Find(emitterId)) {
-                if (storage->buffer != BufferID::Invalid) {
+                if (storage->buffer != BufferID {}) {
                     geometry.Destroy(storage->buffer);
                 }
                 emitters.Erase(emitterId);
@@ -197,7 +197,7 @@ void RenderContext::Impl::EvictInactiveEmitters() noexcept {
 void RenderContext::Impl::ClearEmitterBuffers() noexcept {
     const auto destroy = [this](EmitterStorageMap& emitters) {
         emitters.ForEach([this](const uint64_t&, EmitterStorage& storage) {
-            if (storage.buffer != BufferID::Invalid) {
+            if (storage.buffer != BufferID {}) {
                 geometry.Destroy(storage.buffer);
             }
         });
@@ -207,10 +207,10 @@ void RenderContext::Impl::ClearEmitterBuffers() noexcept {
     destroy(meshParticleEmitters);
     for (auto& slot: billboardSlots) {
         for (uint32_t f = 0; f < Vk::kFramesInFlight; ++f) {
-            if (slot.buffers[f] != BufferID::Invalid) {
+            if (slot.buffers[f] != BufferID {}) {
                 geometry.Destroy(slot.buffers[f]);
             }
-            slot.buffers[f]    = BufferID::Invalid;
+            slot.buffers[f]    = BufferID {};
             slot.capacities[f] = 0;
         }
     }
@@ -245,12 +245,12 @@ auto RenderContext::CreateBuffer(BufferDesc desc) -> BufferID {
         .allocationSize = desc.data.empty() ? desc.size : 0,
         .stride         = desc.stride,
     };
-    return _impl->geometry.CreateBuffer(source, vkUsage).value_or(BufferID::Invalid);
+    return _impl->geometry.CreateBuffer(source, vkUsage).value_or(BufferID {});
 }
 
 auto RenderContext::CreateMeshletBuffer(std::span<const MeshletDesc> meshlets) -> BufferID {
     if (meshlets.empty()) {
-        return BufferID::Invalid;
+        return BufferID {};
     }
     std::vector<GPUMeshlet> packed(meshlets.size());
     for (size_t i = 0; i < meshlets.size(); ++i) {
@@ -267,7 +267,7 @@ auto RenderContext::UploadMeshlets(const MeshletBuildResult& built) -> MeshletSt
     const BufferID meshlets  = CreateMeshletBuffer(built.meshlets);
     const BufferID vertices  = CreateBuffer<BufferUsage::Storage>(std::span {built.vertices});
     const BufferID triangles = CreateBuffer<BufferUsage::Storage>(std::span {built.triangles});
-    if (meshlets == BufferID::Invalid || vertices == BufferID::Invalid || triangles == BufferID::Invalid) {
+    if (meshlets == BufferID {} || vertices == BufferID {} || triangles == BufferID {}) {
         DestroyBuffer(meshlets);
         DestroyBuffer(vertices);
         DestroyBuffer(triangles);
@@ -290,7 +290,7 @@ void RenderContext::SubmitParticleEmitter(
     const bool                 additive
 ) {
     const BufferID gpuBuffer = _impl->EnsureEmitterStorage(_impl->particleEmitters, emitterId, maxParticles, sizeof(Particle));
-    if (gpuBuffer == BufferID::Invalid) {
+    if (gpuBuffer == BufferID {}) {
         return;
     }
 
@@ -308,7 +308,7 @@ void RenderContext::SubmitMeshParticleEmitter(
     const MaterialID               mat
 ) {
     const BufferID gpuBuffer = _impl->EnsureEmitterStorage(_impl->meshParticleEmitters, emitterId, maxParticles, sizeof(Particle3D));
-    if (gpuBuffer == BufferID::Invalid) {
+    if (gpuBuffer == BufferID {}) {
         return;
     }
 
@@ -366,16 +366,16 @@ void RenderContext::DrawBillboards(TextureID texture, std::span<const BillboardQ
         uint32_t&      slotCap   = group->capacities[frameSlot];
 
         if (slotCap < count) {
-            if (slotBuf != BufferID::Invalid) {
+            if (slotBuf != BufferID {}) {
                 DestroyBuffer(slotBuf);
             }
             const auto created = _impl->geometry.CreateUninitializedBuffer(
                 static_cast<size_t>(count) * sizeof(Particle), Vk::BufferUsage::Storage | Vk::BufferUsage::Vertex, count
             );
-            slotBuf = created.value_or(BufferID::Invalid);
-            slotCap = slotBuf != BufferID::Invalid ? count : 0;
+            slotBuf = created.value_or(BufferID {});
+            slotCap = slotBuf != BufferID {} ? count : 0;
         }
-        if (slotBuf == BufferID::Invalid) {
+        if (slotBuf == BufferID {}) {
             continue;
         }
 
@@ -558,12 +558,12 @@ static_assert(Vk::PassAttachmentFormats<Passes::ForwardPass>::depth_format == VK
 
 auto RenderContext::CreateMaterial(const MaterialBuildDesc& desc) -> std::expected<Material, ErrorCode> {
     const bool transmission  = !desc.unlit && desc.transmissionFactor > 0.0f;
-    const bool hasClearcoat  = !desc.unlit && (desc.clearcoatFactor > 1.0f / 255.0f || desc.clearcoatMap != TextureID::Invalid ||
-                                               desc.clearcoatRoughnessMap != TextureID::Invalid || desc.clearcoatNormalMap != TextureID::Invalid);
-    const bool hasAnisotropy = !desc.unlit && (desc.anisotropyStrength > 1.0f / 255.0f || desc.anisotropyMap != TextureID::Invalid);
+    const bool hasClearcoat  = !desc.unlit && (desc.clearcoatFactor > 1.0f / 255.0f || desc.clearcoatMap != TextureID {} ||
+                                               desc.clearcoatRoughnessMap != TextureID {} || desc.clearcoatNormalMap != TextureID {});
+    const bool hasAnisotropy = !desc.unlit && (desc.anisotropyStrength > 1.0f / 255.0f || desc.anisotropyMap != TextureID {});
     const bool hasSheen      = !desc.unlit &&
                                (desc.sheenColorFactor.x > 1.0f / 255.0f || desc.sheenColorFactor.y > 1.0f / 255.0f || desc.sheenColorFactor.z > 1.0f / 255.0f ||
-                                desc.sheenColorMap != TextureID::Invalid || desc.sheenRoughnessMap != TextureID::Invalid);
+                                desc.sheenColorMap != TextureID {} || desc.sheenRoughnessMap != TextureID {});
     // These paths previously serialized their data through the discarded
     // attachments. Keep their full material evaluation in ForwardPass instead.
     // Emission is deliberately not a forward-only feature: lit emitters retain
@@ -881,8 +881,8 @@ void RenderContext::DrawDebugTriangles(std::span<const VertexPosition> positions
     Mesh               debugMesh {
         .posBuffer     = buffer,
         .surfaceBuffer = buffer,
-        .skinBuffer    = BufferID::Invalid,
-        .indexBuffer   = BufferID::Invalid,
+        .skinBuffer    = BufferID {},
+        .indexBuffer   = BufferID {},
         .vertexCount   = nativeMesh->vertexCount,
         .indexCount    = 0
     };
@@ -1058,7 +1058,7 @@ auto RenderContext::BuildMeshBLAS(Mesh& mesh) noexcept -> RenderResult {
     if (posMesh == nullptr) {
         return std::unexpected(RenderFeatureError::UnresolvedMeshID);
     }
-    auto* indexMesh = mesh.indexBuffer != BufferID::Invalid ? impl.geometry.Resolve(mesh.indexBuffer) : nullptr;
+    auto* indexMesh = mesh.indexBuffer != BufferID {} ? impl.geometry.Resolve(mesh.indexBuffer) : nullptr;
 
     const auto geometry = Vk::GeometryView::Triangles<VertexPosition>(posMesh->vboAddress, mesh.vertexCount)
                               .MaybeIndexed((indexMesh != nullptr) ? indexMesh->vboAddress : nullptr, mesh.indexCount);
@@ -1138,12 +1138,12 @@ auto RenderContext::CreateProceduralTexture(std::string_view name, Extent2D exte
     const uint64_t expectedPixels = static_cast<uint64_t>(extent.width) * extent.height;
     if (expectedPixels == 0 || expectedPixels != pixels.size()) {
         kRenderLog.Warn("Procedural texture '{}' has an invalid extent or texel count.", name);
-        return TextureID::Invalid;
+        return TextureID {};
     }
     const auto uploaded = CreateTexture(name, std::as_bytes(pixels), extent, isSRGB, generateMips);
     if (!uploaded) {
         kRenderLog.Warn("Procedural texture '{}' ({}x{}) failed to upload: {}", name, extent.width, extent.height, uploaded.error());
-        return TextureID::Invalid;
+        return TextureID {};
     }
     return *uploaded;
 }

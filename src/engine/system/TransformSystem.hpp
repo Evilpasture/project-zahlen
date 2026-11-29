@@ -35,7 +35,7 @@ class TransformSystem {
             // The last propagated output detects direct writes to public `world`
             // matrices, so a changed parent can invalidate its whole subtree.
             std::array<uint32_t, 16> worldBits {};
-            Entity                   parent            = Entity::Null();
+            Entity                   parent {};
             uint64_t                 lastSeenEpoch     = 0;
             uint32_t                 generation        = 0;
             bool                     initialized       = false;
@@ -50,8 +50,8 @@ class TransformSystem {
 
         struct Node {
             Mat4x4 resolvedWorld    = Mat4x4::Identity();
-            Entity     entity           = Entity::Null();
-            Entity     parent           = Entity::Null();
+            Entity     entity {};
+            Entity     parent {};
             uint32_t   parentIndex      = NoNode;
             bool       dirty            = false;
             bool       preserveWorld    = false;

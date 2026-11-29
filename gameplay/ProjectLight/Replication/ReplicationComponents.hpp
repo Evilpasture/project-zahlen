@@ -68,7 +68,7 @@ struct ProjectLightRemovalPending {};
 // uid -> entity for every live replicated instance.
 //
 // Bind on spawn, Take on despawn. Find on a uid that has no entity returns
-// Entity::Null(); that is the normal answer for an instance the mirror knows
+// Entity {}; that is the normal answer for an instance the mirror knows
 // about whose entity has not been created yet (or has just been destroyed).
 class ReplicationIndex {
   public:
@@ -85,7 +85,7 @@ class ReplicationIndex {
 
     [[nodiscard]] auto Find(InstanceId uid) const noexcept -> Entity {
         const auto it = m_entities.find(uid);
-        return it == m_entities.end() ? Entity::Null() : it->second;
+        return it == m_entities.end() ? Entity {} : it->second;
     }
 
     // Unbind and hand back what was bound, so the caller can despawn the entity
@@ -93,7 +93,7 @@ class ReplicationIndex {
     [[nodiscard]] auto Take(InstanceId uid) noexcept -> Entity {
         const auto it = m_entities.find(uid);
         if (it == m_entities.end()) {
-            return Entity::Null();
+            return Entity {};
         }
         const Entity entity = it->second;
         m_entities.erase(it);

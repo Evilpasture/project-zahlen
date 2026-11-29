@@ -15,7 +15,7 @@ void PhysicsSystem::CommitImpulses(ImpulseQuery query, ECS::EntityCommandBuffer&
         const Entity e = entities[i - 1];
         const auto cmd  = query.Get<Components::ImpulseCommand>(e);
         const auto phys = query.Get<Components::DynamicBodyComponent>(e);
-        if (cmd && phys && phys->bodyID != Physics::DynamicBodyID::Null() && cmd->linear.LengthSquared() > 0.0f) {
+        if (cmd && phys && phys->bodyID != Physics::DynamicBodyID {} && cmd->linear.LengthSquared() > 0.0f) {
             physics->AddImpulse(phys->bodyID, cmd->linear);
         }
         commands.RemoveComponent<Components::ImpulseCommand>(e);

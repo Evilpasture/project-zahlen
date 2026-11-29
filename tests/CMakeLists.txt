@@ -28,6 +28,7 @@ set(ZHLN_CPU_TEST_SOURCES
     core/TestError.cpp
     core/TestFileSystem.cpp
     core/TestFileSystemWatcher.cpp
+    core/TestIDSemantics.cpp
     core/TestUIData.cpp
     core/TestGraphicsSettings.cpp
     core/TestInputLive.cpp

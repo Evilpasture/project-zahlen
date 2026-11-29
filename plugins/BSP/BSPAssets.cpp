@@ -160,7 +160,7 @@ auto UploadAsset(
     }
 
     AssetAuthoring::Upload upload {graphics};
-    std::vector<TextureID> lightmaps(geometry.lightmaps.pages.size(), TextureID::Invalid);
+    std::vector<TextureID> lightmaps(geometry.lightmaps.pages.size(), TextureID {});
     for (size_t i = 0; i < lightmaps.size(); ++i) {
         const auto& page = geometry.lightmaps.pages[i];
         if (page.rgba16f.empty())
@@ -202,12 +202,12 @@ auto UploadAsset(
         auto                     desc = BSPMaterial::Resolve(
             [&](std::string_view name, std::span<const std::byte> pixels, Extent2D extent, bool srgb) -> TextureID {
                 if (textureError)
-                    return TextureID::Invalid;
+                    return TextureID {};
                 const auto key     = path + "#source_" + std::string(name) + (srgb ? "#srgb" : "#linear");
                 const auto texture = graphics.CreateTexture(std::string_view(key), pixels, extent, srgb);
                 if (!texture.HasValue()) {
                     textureError = texture.error;
-                    return TextureID::Invalid;
+                    return TextureID {};
                 }
                 if (std::find(upload.textures.begin(), upload.textures.end(), texture.value) == upload.textures.end())
                     upload.textures.push_back(texture.value);
@@ -217,7 +217,7 @@ auto UploadAsset(
         );
         if (textureError)
             return std::unexpected(*textureError);
-        if (part.lightmapPage < lightmaps.size() && lightmaps[part.lightmapPage] != TextureID::Invalid && !desc.config.unlit && !desc.config.alphaBlend &&
+        if (part.lightmapPage < lightmaps.size() && lightmaps[part.lightmapPage] != TextureID {} && !desc.config.unlit && !desc.config.alphaBlend &&
             !desc.config.additiveBlend && desc.config.alphaMode != 2u) {
             desc.bakedLighting = COM::MaterialBakedLightingDesc {
                 .bakedIrradianceMap   = lightmaps[part.lightmapPage],
@@ -251,7 +251,7 @@ auto UploadAsset(
                 ),
                 .localMin              = part.boundsMin,
                 .localMax              = part.boundsMax,
-                .collision             = collider && HasTriangles(part) ? HashCollisionAssetID(key + "#collision") : CollisionAssetID::Invalid,
+                .collision             = collider && HasTriangles(part) ? HashCollisionAssetID(key + "#collision") : CollisionAssetID {},
                 .hasBoxCollider        = collider,
                 .boxHalfExtents        = half,
                 .boxCenter             = center,
@@ -266,7 +266,7 @@ auto UploadAsset(
     // Collisions are committed only after all GPU allocation/material work has
     // succeeded. CacheCollisionMesh copies each stream; no caller memory escapes.
     for (size_t i = 0; i < parts.size(); ++i) {
-        if (parts[i].collision == CollisionAssetID::Invalid)
+        if (parts[i].collision == CollisionAssetID {})
             continue;
         const auto cached = CacheStreams(assets, parts[i].collision, *authored[i]);
         if (!cached.HasValue())

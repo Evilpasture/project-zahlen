@@ -111,20 +111,20 @@ struct FramePipelineSuite {
             auto created = StagedEngine();
             if (!ExpectTrue(created.has_value()))
                 return {};
-            auto                    engine = std::move(*created);
-            COM::GraphicsDeviceInfo info {};
-            GraphicsSettings        settings {};
-            const auto              read = engine->Graphics()->GetSettings(COM::OutChain(info, settings));
-            ExpectTrue(read.HasValue());
-            const std::string copiedName(std::string_view(info.gpuName));
+            auto       engine   = std::move(*created);
+            const auto info     = engine->Graphics()->GetDeviceInfo();
+            const auto settings = engine->Graphics()->GetSettings();
+            ExpectTrue(info.HasValue() && settings.HasValue());
+            const std::string copiedName(info.HasValue() ? std::string_view(info.value.gpuName) : std::string_view {});
             ExpectTrue(!copiedName.empty());
-            ExpectTrue(!std::string_view(info.rendererName).empty());
+            if (info.HasValue()) ExpectTrue(!std::string_view(info.value.rendererName).empty());
             const auto generation = engine->DeviceGeneration();
             ExpectTrue(engine->RecreateGraphicsDevice().HasValue());
             ExpectTrue(engine->DeviceGeneration() > generation);
-            ExpectEq(std::string(std::string_view(info.gpuName)), copiedName);
+            if (info.HasValue()) ExpectEq(std::string(std::string_view(info.value.gpuName)), copiedName);
             const auto current = engine->Graphics()->Info();
-            ExpectEq(std::string(std::string_view(current.gpuName)), copiedName);
+            ExpectTrue(current.HasValue());
+            if (current.HasValue()) ExpectEq(std::string(std::string_view(current.value.gpuName)), copiedName);
             return {};
         }
         std::expected<void, ErrorCode> query_and_strict_frame_protocol_preserve_clock_and_projection() {
@@ -286,7 +286,7 @@ struct FramePipelineSuite {
                     ++*observations;
                 }
             };
-            Entity     target       = Entity::Null();
+            Entity     target {};
             int        observations = 0;
             const auto result =
                 App(EngineConfig {.appName = "Current frame orbit", .width = 160, .height = 120, .validationMode = ValidationMode::Off, .headless = true})

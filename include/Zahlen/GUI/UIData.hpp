@@ -13,7 +13,7 @@
 namespace ZHLN {
 
 struct UIBatch {
-    TextureID texture              = TextureID::Invalid;
+    TextureID texture {};
     uint32_t      bindlessTextureIndex = 0;
     uint32_t      vertexStart          = 0;
     uint32_t      vertexCount          = 0;
@@ -88,7 +88,7 @@ class CustomCursor {
         emitDisc(style.innerRadius, style.innerColor);
 
         _batches[0] = UIBatch {
-            .texture     = TextureID::Invalid,
+            .texture     = {},
             .vertexStart = 0,
             .vertexCount = static_cast<uint32_t>(kVertexCount),
             .useScissor  = false,

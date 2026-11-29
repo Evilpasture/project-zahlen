@@ -180,7 +180,7 @@ class PipelineRegistry {
         }
 
         const PipelineID handle = _materials.Create();
-        if (handle == PipelineID::Invalid) {
+        if (handle == PipelineID {}) {
             return std::unexpected(MaterialCreationError::MaterialSlotsExhausted);
         }
 

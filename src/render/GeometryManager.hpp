@@ -99,8 +99,8 @@ class GeometryManager {
         return _materials.Find(id);
     }
 
-    [[nodiscard]] auto ReferencesPipeline(PipelineID pipeline, MaterialID ignoreKey = InvalidMaterialID) const noexcept -> bool {
-        if (pipeline == PipelineID::Invalid) {
+    [[nodiscard]] auto ReferencesPipeline(PipelineID pipeline, MaterialID ignoreKey = MaterialID {}) const noexcept -> bool {
+        if (pipeline == PipelineID {}) {
             return false;
         }
         bool referenced = false;
@@ -134,7 +134,7 @@ class GeometryManager {
 
     struct PendingBufferCopy {
         VkBuffer     srcBuffer = VK_NULL_HANDLE;
-        BufferID dstID = BufferID::Invalid;
+        BufferID dstID {};
         VkDeviceSize srcOffset = 0;
         VkDeviceSize size      = 0;
     };

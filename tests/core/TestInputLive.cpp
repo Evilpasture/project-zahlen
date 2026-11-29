@@ -50,11 +50,9 @@ struct InputLiveTestSuite {
             actions.SnapshotDefaults();
 
             // Serialize, clear, deserialize, and verify round-trip.
-            const auto sizeRes = actions.SerializeBindingsRaw(nullptr, 0);
-            ZHLN::Test::ExpectTrue(sizeRes.HasValue() && sizeRes.value > 0u);
-            std::string json(sizeRes.value, '\0');
-            const auto writeRes = actions.SerializeBindingsRaw(json.data(), static_cast<uint32_t>(json.size()));
-            ZHLN::Test::ExpectTrue(writeRes.HasValue() && writeRes.value == sizeRes.value);
+            const auto jsonRes = actions.SerializeBindings();
+            ZHLN::Test::ExpectTrue(jsonRes.has_value() && !jsonRes->empty());
+            const std::string json = jsonRes.value_or(std::string {});
 
             ZHLN::Test::ExpectTrue(actions.ClearBindings("Gameplay", jumpRes.value));
             ZHLN::Test::ExpectTrue(actions.DeserializeBindings(std::string_view(json)).HasValue());

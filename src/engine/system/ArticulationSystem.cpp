@@ -66,7 +66,7 @@ void ArticulationSystem::Update(ECS::Query<Components::RagdollComponent&, const 
         Components::RagdollComponent& ragComp = ragdolls[i];
         auto                          phys    = query.Get<Components::CharacterBodyComponent>(e);
 
-        if (ragComp.ragdollID == Physics::RagdollID::Invalid) {
+        if (ragComp.ragdollID == Physics::RagdollID {}) {
             continue;
         }
         auto ragdoll = pc.GetRagdoll(ragComp.ragdollID);
@@ -121,7 +121,7 @@ void ArticulationSystem::Update(ECS::Query<Components::RagdollComponent&, const 
         const JPH::Skeleton* skel = ragdoll->GetRagdollSettings()->GetSkeleton();
 
         auto capsuleWorldPos = JPH::RVec3::sZero();
-        if (phys && phys->bodyID != Physics::CharacterID::Null()) {
+        if (phys && phys->bodyID != Physics::CharacterID {}) {
             if (const auto bodyPos = pc.BodyPosition(phys->bodyID)) {
                 capsuleWorldPos = Physics::ToJoltPosition(*bodyPos);
             }
@@ -160,7 +160,7 @@ void ArticulationSystem::Update(ECS::Query<Components::RagdollComponent&, const 
             if (ragComp.state == RagdollState::Dynamic || ragComp.state == RagdollState::Kinematic || ragComp.state == RagdollState::PartialBlend) {
                 if (!ragComp.isAddedToPhysics) {
                     auto initialVelocity = FVec3::Zero();
-                    if (phys && phys->bodyID != Physics::CharacterID::Null()) {
+                    if (phys && phys->bodyID != Physics::CharacterID {}) {
                         const auto velocity = pc.GetCharacterVelocity(phys->bodyID);
                         initialVelocity     = {velocity.GetX(), velocity.GetY(), velocity.GetZ()};
                     }

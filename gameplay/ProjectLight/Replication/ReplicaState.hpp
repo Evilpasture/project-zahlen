@@ -204,7 +204,7 @@ struct ReplicatedObject : ProjectLightInstanceComponent {
     // components are the scene state; these exist so a pass can tell "the server
     // changed something that needs a rebuild" from "nothing to do", and they are
     // refreshed from the entity on every spawn.
-    MaterialID  materialId        = InvalidMaterialID;
+    MaterialID  materialId {};
     FVec3   spawnedSize       = FVec3::Zero();
     PartShape   spawnedShape      = PartShape::Cube;
     uint64_t    spawnedOwnerUid   = 0u;
@@ -215,7 +215,7 @@ struct ReplicatedObject : ProjectLightInstanceComponent {
     bool        visualDirty       = true;
     bool        transformDirty    = true;
     bool        removalPending    = false;
-    VoiceID audioID       = VoiceID::Invalid;
+    VoiceID audioID {};
 };
 
 // Walks the parent chain from a part to a character. Depth-capped because the

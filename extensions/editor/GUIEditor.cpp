@@ -81,7 +81,7 @@ constexpr auto kComponentKinds = MakeComponentKinds<Comp::NameComponent, Comp::T
 // from `e`; anything that reaches `editorRoot` is the editor's own.
 // Bounded so a corrupted parent cycle cannot hang the frame.
 [[nodiscard]] auto IsEditorEntity(ZHLN::Entity e, const ZHLN::COM::IEntities& reg, ZHLN::Entity editorRoot) -> bool {
-    if (editorRoot == ZHLN::Entity::Null()) {
+    if (editorRoot == ZHLN::Entity {}) {
         return false;
     }
     ZHLN::Entity cur = e;
@@ -90,7 +90,7 @@ constexpr auto kComponentKinds = MakeComponentKinds<Comp::NameComponent, Comp::T
             return true;
         }
         const auto hierarchy = reg.Get<Comp::HierarchyComponent>(cur);
-        if (!hierarchy || hierarchy->parent == ZHLN::Entity::Null()) {
+        if (!hierarchy || hierarchy->parent == ZHLN::Entity {}) {
             return false;
         }
         cur = hierarchy->parent;
@@ -149,7 +149,7 @@ constexpr auto kComponentKinds = MakeComponentKinds<Comp::NameComponent, Comp::T
             gui.Text(sv, 12.0f, {0.7f, 0.7f, 0.7f, 1.0f});
         } else if constexpr (std::is_same_v<FT, TextureID>) {
             std::array<char, 64> buf {};
-            auto                 sv = ZHLN::FormatTo(buf, "{}: Texture({})", name, static_cast<uint64_t>(field));
+            auto                 sv = ZHLN::FormatTo(buf, "{}: Texture({})", name, field.raw);
             gui.Text(sv, 12.0f, {0.7f, 0.7f, 0.7f, 1.0f});
         } else if constexpr (std::is_same_v<FT, FVec4>) {
             float v[4] = {field.x, field.y, field.z, field.w};
@@ -215,13 +215,13 @@ auto CreateEntity(ZHLN::COM::IEntities& reg, std::string_view name) -> ZHLN::Ent
     // it on the same frame does not depend on a system having run.
     const auto local = Mat4x4::Identity();
 
-    if (entity == Entity::Null())
+    if (entity == Entity {})
         return entity;
     if (!reg.Attach(entity, Comp::NameComponent {.name = String64 {label}}) || !reg.Attach(entity, Comp::TransformComponent {}) ||
         !reg.Attach(entity, Comp::WorldTransformComponent {.world = local, .previous = local}) ||
         !reg.Attach(entity, Comp::SceneSourceComponent {.shape = Scene::ShapeKind::Empty})) {
         reg.Despawn(entity);
-        return Entity::Null();
+        return Entity {};
     }
 
     return entity;
@@ -233,9 +233,9 @@ void DestroySelected(ZHLN::COM::IEngine& engine, State& state) noexcept {
 
     // Cleared first: if the handle turns out to be stale the editor must not be
     // left holding it, and the inspector's own IsAlive check reads this.
-    state.selectedEntity = ZHLN::Entity::Null();
+    state.selectedEntity = ZHLN::Entity {};
 
-    if (victim == ZHLN::Entity::Null() || !reg.IsAlive(victim)) {
+    if (victim == ZHLN::Entity {} || !reg.IsAlive(victim)) {
         return;
     }
     reg.Despawn(victim);
@@ -394,7 +394,7 @@ void UpdateTransformMode(
         // Enter a mode only on a live selection. Plain S starts Scale, but a
         // Ctrl+S is the save chord and must never grab the object.
         State::TransformMode mode = State::TransformMode::None;
-        if (state.selectedEntity != ZHLN::Entity::Null() && reg.IsAlive(state.selectedEntity)) {
+        if (state.selectedEntity != ZHLN::Entity {} && reg.IsAlive(state.selectedEntity)) {
             if ((pressed & TransformInput::G) != TransformInput::None) {
                 mode = State::TransformMode::Move;
             } else if ((pressed & TransformInput::R) != TransformInput::None) {
@@ -542,7 +542,7 @@ void DrawHierarchyPanel(GUI::Frame& gui, ZHLN::COM::IEngine& engine, State& stat
         ZHLN::Entity cur   = e;
         for (int guard = 0; guard < 128; ++guard) {
             const auto hierarchy = reg.Get<Comp::HierarchyComponent>(cur);
-            if (!hierarchy || hierarchy->parent == ZHLN::Entity::Null()) {
+            if (!hierarchy || hierarchy->parent == ZHLN::Entity {}) {
                 break;
             }
             ++depth;
@@ -566,7 +566,7 @@ void DrawHierarchyPanel(GUI::Frame& gui, ZHLN::COM::IEngine& engine, State& stat
     if (gui.Button("New Entity", {0.16f, 0.30f, 0.20f, 0.95f})) {
         state.selectedEntity = CreateEntity(reg);
     }
-    if (state.selectedEntity != ZHLN::Entity::Null() && reg.IsAlive(state.selectedEntity) && gui.Button("Delete", {0.42f, 0.16f, 0.16f, 0.95f})) {
+    if (state.selectedEntity != ZHLN::Entity {} && reg.IsAlive(state.selectedEntity) && gui.Button("Delete", {0.42f, 0.16f, 0.16f, 0.95f})) {
         DestroySelected(engine, state);
     }
     gui.EndRow();
@@ -633,7 +633,7 @@ void DrawInspectorPanel(GUI::Frame& gui, ZHLN::COM::IEntities& reg, State& state
     gui.Text(id, 14.0f, {0.6f, 0.7f, 0.8f, 1.0f});
 
     const ZHLN::Entity sel = state.selectedEntity;
-    if (sel == ZHLN::Entity::Null() || !reg.IsAlive(sel)) {
+    if (sel == ZHLN::Entity {} || !reg.IsAlive(sel)) {
         gui.Text("No selection", 12.0f, {0.5f, 0.5f, 0.5f, 1.0f});
         gui.EndColumn();
         return;

@@ -464,14 +464,14 @@ struct Subject {
 void ClearSubject(ZHLN::COM::IEngine& engine, Subject& subject) {
     auto& entities = *engine.Entities();
     for (const ZHLN::Entity entity: subject.instances) {
-        if (entity != ZHLN::Entity::Null() && entities.IsAlive(entity)) {
+        if (entity != ZHLN::Entity {} && entities.IsAlive(entity)) {
             entities.Despawn(entity);
         }
     }
     subject.instances.clear();
     if (subject.asset.ownsResources) {
         for (ZHLN::TextureID tex : subject.asset.textures) {
-            if (tex != ZHLN::TextureID::Invalid) engine.Graphics()->UnloadTexture(tex);
+            if (tex != ZHLN::TextureID {}) engine.Graphics()->UnloadTexture(tex);
         }
     }
     subject.asset = {};
@@ -494,14 +494,14 @@ auto ImportSubject(ZHLN::COM::IEngine& engine, Subject& subject, std::span<const
 
     subject.instances = engine.Assets()->Instantiate(
         asset->hash, ZHLN::COM::SpawnAnimationDesc {.isAnimated = !doc->animations.empty()}
-    );
+    ).value_or(std::vector<ZHLN::Entity> {});
     if (!doc->animations.empty() && !subject.instances.empty()) {
-        engine.Entities()->Attach(subject.instances.front(), ZHLN::Animation::AnimatorComponent {.prefabAsset = asset->hash, .currentTrackIdx = 0, .currentLoop = true});
+        engine.Entities()->Attach(subject.instances.front(), ZHLN::Animation::AnimatorComponent {.prefabAsset = ZHLN::AssetID {asset->hash}, .currentTrackIdx = 0, .currentLoop = true});
     }
 
     subject.boundsMin = FVec3(-1.0f, -1.0f, -1.0f);
     subject.boundsMax = FVec3(1.0f, 1.0f, 1.0f);
-    { ZHLN::COM::PrefabBoundsInfo b{}; if (engine.Assets()->GetPrefabBounds(asset->hash, ZHLN::COM::OutChain(b)).HasValue() && b.hasParts) { subject.boundsMin = b.min; subject.boundsMax = b.max; } }
+    if (const auto b = engine.Assets()->GetPrefabBounds(asset->hash); b.HasValue() && b.value.hasParts) { subject.boundsMin = b.value.min; subject.boundsMax = b.value.max; }
     subject.center = (subject.boundsMin + subject.boundsMax) * 0.5f;
     subject.radius = std::max((subject.boundsMax - subject.boundsMin).Length() * 0.5f, 0.01f);
 
@@ -527,10 +527,10 @@ auto ImportSubject(ZHLN::COM::IEngine& engine, Subject& subject, std::span<const
 // ============================================================================
 
 struct Studio {
-    ZHLN::Entity sun   = ZHLN::Entity::Null();
-    ZHLN::Entity fill  = ZHLN::Entity::Null();
-    ZHLN::Entity rim   = ZHLN::Entity::Null();
-    ZHLN::Entity floor = ZHLN::Entity::Null();
+    ZHLN::Entity sun {};
+    ZHLN::Entity fill {};
+    ZHLN::Entity rim {};
+    ZHLN::Entity floor {};
     bool         floorOn  = true;
     bool         ssrOn    = true;
     bool         subjectOn = true;
@@ -559,14 +559,14 @@ struct Studio {
 void ClearStudio(ZHLN::COM::IEngine& engine, Studio& studio) {
     auto& entities = *engine.Entities();
     for (const ZHLN::Entity entity: {studio.sun, studio.fill, studio.rim, studio.floor}) {
-        if (entity != ZHLN::Entity::Null() && entities.IsAlive(entity)) {
+        if (entity != ZHLN::Entity {} && entities.IsAlive(entity)) {
             entities.Despawn(entity);
         }
     }
-    studio.sun   = ZHLN::Entity::Null();
-    studio.fill  = ZHLN::Entity::Null();
-    studio.rim   = ZHLN::Entity::Null();
-    studio.floor = ZHLN::Entity::Null();
+    studio.sun   = ZHLN::Entity {};
+    studio.fill  = ZHLN::Entity {};
+    studio.rim   = ZHLN::Entity {};
+    studio.floor = ZHLN::Entity {};
 }
 
 void SetFloorVisible(ZHLN::COM::IEngine& engine, const Studio& studio) {
@@ -744,7 +744,7 @@ void BuildStudio(ZHLN::COM::IEngine& engine, Studio& studio, const Subject& subj
 // across in one call, so the renderer sees one transition rather than a field
 // at a time -- which is also the honest way to show what a preset is.
 void ApplyGraphicsSettings(ZHLN::COM::IEngine& engine, const ZHLN::GraphicsSettings& gfx) {
-    engine.Graphics()->ApplySettings(gfx);
+    (void)engine.Graphics()->ApplySettings(gfx);
 }
 
 [[nodiscard]] constexpr auto FrameFarPlane(float orbitDistance, float maxDistance, float subjectRadius) noexcept -> float {
@@ -763,9 +763,9 @@ void ApplyGraphicsSettings(ZHLN::COM::IEngine& engine, const ZHLN::GraphicsSetti
 // be noise.
 void UpdateShadowExtent(ZHLN::COM::IEngine& engine, float orbitDistance, float maxOrbitDistance, float subjectRadius) {
     const float wanted = ShadowBoxExtent(orbitDistance, maxOrbitDistance, subjectRadius);
-    { ZHLN::GraphicsSettings gfx = engine.Graphics()->Settings(); if (std::abs(gfx.shadows.width - wanted) > (wanted * 0.02f)) {
+    { ZHLN::GraphicsSettings gfx = engine.Graphics()->Settings().ValueOr(ZHLN::GraphicsSettings {}); if (std::abs(gfx.shadows.width - wanted) > (wanted * 0.02f)) {
             gfx.shadows.width = wanted;
-        } engine.Graphics()->ApplySettings(gfx); }
+        } (void)engine.Graphics()->ApplySettings(gfx); }
 }
 
 // QualityLevel and AAMode log as integers, so the HUD spells them out.
@@ -1108,7 +1108,7 @@ void HandleInput(ZHLN::COM::IEngine& engine, SampleState& state) {
         FrameSubject(state.orbit, state.subject);
         ZHLN::COM::Log(engine.Logger(), "Re-framed: {:.3f} m from ({:.2f}, {:.2f}, {:.2f}).", state.orbit.distance, state.subject.center.x, state.subject.center.y, state.subject.center.z);
     }
-    if (KeyPressed(state, *input, ZHLN::KeyCode::G) && state.studio.floor != ZHLN::Entity::Null()) {
+    if (KeyPressed(state, *input, ZHLN::KeyCode::G) && state.studio.floor != ZHLN::Entity {}) {
         state.studio.floorOn = !state.studio.floorOn;
         SetFloorVisible(engine, state.studio);
     }
@@ -1118,7 +1118,7 @@ void HandleInput(ZHLN::COM::IEngine& engine, SampleState& state) {
     // that says whether the shimmer is the reflection or the sun shadow.
     if (KeyPressed(state, *input, ZHLN::KeyCode::S)) {
         state.studio.ssrOn = !state.studio.ssrOn;
-        { ZHLN::GraphicsSettings gfx = engine.Graphics()->Settings(); gfx.post.enableSSR = state.studio.ssrOn ? 1 : 0; engine.Graphics()->ApplySettings(gfx); }
+        { ZHLN::GraphicsSettings gfx = engine.Graphics()->Settings().ValueOr(ZHLN::GraphicsSettings {}); gfx.post.enableSSR = state.studio.ssrOn ? 1 : 0; (void)engine.Graphics()->ApplySettings(gfx); }
         ZHLN::COM::Log(engine.Logger(), "Screen-space reflections {}.", state.studio.ssrOn ? "on" : "off");
     }
     // H — hide the subject itself, shadow casters and reflections with it: the
@@ -1226,7 +1226,7 @@ void DrawHUD(ZHLN::COM::IEngine& engine, SampleState& state) {
     state.gui.SetFontAtlas(state.hostUI->GetFontAtlas());
     ZHLN::GUI::Frame ui = state.gui.BeginFrame(state.hostUI->ConsumeInput(state.dt));
 
-    const ZHLN::COM::GraphicsDeviceInfo info = engine.Graphics()->Info();
+    const ZHLN::COM::GraphicsDeviceInfo info = engine.Graphics()->Info().ValueOr(ZHLN::COM::GraphicsDeviceInfo {});
     const std::string      subject = state.subject.loaded ?
                                      std::format("{} part(s), {} triangle(s), {} texture(s), radius {:.3f} m", state.subject.document->parts.size(),
                                                  state.subject.triangles, state.subject.textures, state.subject.radius) :

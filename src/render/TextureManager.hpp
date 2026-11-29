@@ -106,7 +106,7 @@ class TextureManager {
 
   private:
     struct TextureRecord {
-        TextureID textureID = TextureID::Invalid;
+        TextureID textureID {};
         std::string   identifier;
         bool          named            = false;
         VkFormat      format           = VK_FORMAT_UNDEFINED;

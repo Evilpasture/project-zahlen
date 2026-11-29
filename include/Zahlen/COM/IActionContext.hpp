@@ -8,7 +8,7 @@
 // Input as the COM API sees it: action-map setup, virtual actions and physical
 // state out. Configuration descriptors (ActionMapConfig, ActionConfig,
 // InputBinding, ActionRebindConfig, InputRoutingConfig) travel via reflected
-// ChainInNode / ChainOutNode lists so future input options extend by chaining
+// ChainInNode lists so future input options extend by chaining
 // rather than changing vtable slots.
 //
 // What is NOT here, and will not be: BeginFrame / RefreshActions /
@@ -19,9 +19,10 @@
 // the host instead of the engine.
 
 #include <Zahlen/COM/Types.hpp>
+#include <Zahlen/Core/COM/ArrayView.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
-#include <Zahlen/Core/COM/Collect.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
+#include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Input/ActionValues.hpp>
 #include <Zahlen/Input/Input.hpp>
 
@@ -63,8 +64,8 @@ struct IActionContext : IObject {
     virtual void ResetAllToDefaults() noexcept = 0;
 
     // Multi-seat routing configuration. Supported node: InputRoutingConfig.
-    virtual Result<void> ConfigureRouting(const ChainInNode* routingChain) noexcept = 0;
-    virtual Result<void> GetRouting(ChainOutNode* routingChain) const noexcept = 0;
+    virtual Result<void>                         ConfigureRouting(const ChainInNode* routingChain) noexcept = 0;
+    [[nodiscard]] virtual Result<InputRoutingConfig> GetRouting() const noexcept = 0;
 
     // --- Virtual actions ----------------------------------------------------
 
@@ -114,14 +115,12 @@ struct IActionContext : IObject {
     [[nodiscard]] virtual Option<InputBinding> TakeCapturedBinding() noexcept = 0;
     [[nodiscard]] virtual BindingCaptureStatus CaptureStatus() const noexcept = 0;
 
-    // Returns required byte count, excluding any terminator. Null/zero queries
-    // size. A short buffer is left untouched; pass the returned size to retry.
-    // Successful copies are exact bytes with no trailing NUL. No allocator or
-    // std::string crosses the boundary. Null with nonzero capacity is invalid.
-    virtual Result<uint32_t> SerializeBindingsRaw(char* buffer, uint32_t capacity) const noexcept = 0;
+    // Exact serialized UTF-8 bytes (no trailing NUL) returned as a refcounted
+    // array view owned by the engine DSO.
+    [[nodiscard]] virtual Result<IArrayView<char>*> SerializeBindingsRaw() const noexcept = 0;
 
     [[nodiscard]] auto SerializeBindings() const -> std::expected<std::string, ErrorCode> {
-        return Collect<&IActionContext::SerializeBindingsRaw>(*this);
+        return CollectStringView(SerializeBindingsRaw());
     }
     virtual Result<void> DeserializeBindings(StringView text) noexcept = 0;
 
@@ -158,29 +157,29 @@ struct IActionContext : IObject {
         return BindAction(mapName, action, InChain(ActionRebindConfig {.slotIndex = slotIndex, .binding = binding}));
     }
 
-    void SetRoutingPolicy(SeatRoutingPolicy policy) noexcept {
-        InputRoutingConfig current {};
-        (void)GetRouting(OutChain(current));
-        current.policy = policy;
-        (void)ConfigureRouting(InChain(current));
+    auto SetRoutingPolicy(SeatRoutingPolicy policy) noexcept -> Result<void> {
+        Result<InputRoutingConfig> current = GetRouting();
+        if (!current.HasValue()) return current.error;
+        current.value.policy = policy;
+        return ConfigureRouting(InChain(current.value));
     }
 
-    [[nodiscard]] auto RoutingPolicy() const noexcept -> SeatRoutingPolicy {
-        InputRoutingConfig current {};
-        (void)GetRouting(OutChain(current));
-        return current.policy;
+    [[nodiscard]] auto RoutingPolicy() const noexcept -> Result<SeatRoutingPolicy> {
+        const Result<InputRoutingConfig> current = GetRouting();
+        if (!current.HasValue()) return current.error;
+        return current.value.policy;
     }
 
     auto SetKeyboardMouseSeat(PlayerSeat seat, bool enabled) noexcept -> Result<void> {
         if (!seat.IsValid()) return Error::InvalidArgument;
-        InputRoutingConfig current {};
-        (void)GetRouting(OutChain(current));
+        Result<InputRoutingConfig> current = GetRouting();
+        if (!current.HasValue()) return current.error;
         if (enabled) {
-            current.keyboardMouseSeatMask.Set(seat);
+            current.value.keyboardMouseSeatMask.Set(seat);
         } else {
-            current.keyboardMouseSeatMask.Clear(seat);
+            current.value.keyboardMouseSeatMask.Clear(seat);
         }
-        return ConfigureRouting(InChain(current));
+        return ConfigureRouting(InChain(current.value));
     }
 
     [[nodiscard]] auto ActionDown(ActionID id, PlayerSeat seat = kPrimarySeat) const noexcept -> bool {
@@ -210,5 +209,7 @@ struct IActionContext : IObject {
 protected:
     ~IActionContext() = default;
 };
+
+static_assert(AuditInterfaceABI<IActionContext>(), "IActionContext violates the COM ABI rules.");
 
 } // namespace ZHLN::COM

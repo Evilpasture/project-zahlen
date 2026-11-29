@@ -15,9 +15,10 @@
 // role-agnostic queries narrow through AsDynamic / AsKinematic / AsCharacter.
 
 #include <Zahlen/COM/Types.hpp>
+#include <Zahlen/Core/COM/ArrayView.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
-#include <Zahlen/Core/COM/Collect.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
+#include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Matrix.hpp>
@@ -26,19 +27,20 @@
 #include <Zahlen/Physics/PhysicsValues.hpp>
 
 #include <cstdint>
+#include <expected>
 #include <type_traits>
 #include <vector>
 
 namespace ZHLN::COM {
 
 // Normalized sensor/trigger overlap event resolved to ECS entity handles when
-// owned by components. Either entity is Entity::Null() when the corresponding
+// owned by components. Either entity is default-invalid when the corresponding
 // body was created directly through ISimulation without an entity owner.
 struct TriggerEvent {
-    Entity               sensorEntity  = Entity::Null();
-    Entity               otherEntity   = Entity::Null();
-    Physics::BodyID      sensorBody    = Physics::BodyID::Null();
-    Physics::BodyID      otherBody     = Physics::BodyID::Null();
+    Entity               sensorEntity {};
+    Entity               otherEntity {};
+    Physics::BodyID      sensorBody {};
+    Physics::BodyID      otherBody {};
     ZHLN::DVec3          contactPoint  {};
     ZHLN::FVec3          contactNormal {};
     Physics::ContactType type          = Physics::ContactType::Added;
@@ -63,15 +65,10 @@ struct ISimulation : IObject {
         const ChainInNode* shapeChain, DVec3 position, Quat rotation, FVec3 direction, float maxDistance,
         Physics::BodyID ignore) const noexcept = 0;
 
-    // Writes up to `capacity` ids and returns how many bodies are actually in
-    // the volume, which may be more. A caller that wants them all sizes its
-    // buffer from the first answer and asks again; nothing is allocated on
-    // either side of the boundary.
-    [[nodiscard]] virtual uint32_t BodiesInSphereRaw(DVec3 center, float radius, Physics::BodyID* bodies,
-                                                     uint32_t capacity) const noexcept = 0;
+    [[nodiscard]] virtual Result<IArrayView<Physics::BodyID>*> BodiesInSphereRaw(DVec3 center, float radius) const noexcept = 0;
 
-    [[nodiscard]] virtual Result<uint32_t> OverlapRaw(const ChainInNode* shapeChain, DVec3 position, Quat rotation,
-                                                      Physics::BodyID* bodies, uint32_t capacity) const noexcept = 0;
+    [[nodiscard]] virtual Result<IArrayView<Physics::BodyID>*> OverlapRaw(const ChainInNode* shapeChain, DVec3 position,
+                                                                          Quat rotation) const noexcept = 0;
 
     // COM::Option is the boundary's spelling of the facade's std::optional:
     // a fixed layout of the value plus a flag, returned by value, with an
@@ -138,22 +135,18 @@ struct ISimulation : IObject {
     // caller -- the memory belongs to the library that allocated it.
     [[nodiscard]] virtual Physics::DebugDrawData DebugGeometry(bool shapes, bool constraints, bool wireframe) noexcept = 0;
 
-    // Sensor queries and per-frame/per-step contact and trigger event buffers.
-    // ContactEventsRaw and TriggerEventsRaw follow the count-then-fill
-    // convention used by Collect: pass (nullptr, 0) to query the total count.
+    // Sensor queries and per-frame/per-step contact and trigger event views.
     [[nodiscard]] virtual bool     IsSensor(Physics::BodyID body) const noexcept = 0;
     [[nodiscard]] virtual Entity   EntityForBody(Physics::BodyID body) const noexcept = 0;
-    [[nodiscard]] virtual uint32_t ContactEventsRaw(Physics::ContactEvent* events, uint32_t capacity) const noexcept = 0;
-    [[nodiscard]] virtual uint32_t TriggerEventsRaw(TriggerEvent* events, uint32_t capacity) const noexcept = 0;
+    [[nodiscard]] virtual Result<IArrayView<Physics::ContactEvent>*> ContactEventsRaw() const noexcept = 0;
+    [[nodiscard]] virtual Result<IArrayView<TriggerEvent>*>          TriggerEventsRaw() const noexcept = 0;
 
     // --- Ergonomics: compiled in the consumer's TU, never in the library ---
 
     // Default capsule hull (0.5 half-height, 0.3 radius), role defaults.
-    [[nodiscard]] auto CreateCharacter(DVec3 position) noexcept -> Physics::CharacterID {
-        const Result<Physics::CharacterID> created =
-            CreateCharacterRaw(InChain(Physics::Capsule {.halfHeight = 0.5f, .radius = 0.3f},
-                                       Physics::CharacterBody {.position = position}));
-        return created.HasValue() ? created.value : Physics::CharacterID::Null();
+    [[nodiscard]] auto CreateCharacter(DVec3 position) noexcept -> Result<Physics::CharacterID> {
+        return CreateCharacterRaw(InChain(Physics::Capsule {.halfHeight = 0.5f, .radius = 0.3f},
+                                          Physics::CharacterBody {.position = position}));
     }
 
     [[nodiscard]] auto CreateCapsuleCharacter(float halfHeight, float radius,
@@ -254,16 +247,16 @@ struct ISimulation : IObject {
     }
 
     [[nodiscard]] auto Raycast(DVec3 origin, FVec3 direction) const noexcept -> Physics::RaycastResult {
-        return Raycast(origin, direction, 1000.0F, Physics::BodyID::Null());
+        return Raycast(origin, direction, 1000.0F, {});
     }
 
     [[nodiscard]] auto Raycast(DVec3 origin, FVec3 direction, float maxDistance) const noexcept -> Physics::RaycastResult {
-        return Raycast(origin, direction, maxDistance, Physics::BodyID::Null());
+        return Raycast(origin, direction, maxDistance, {});
     }
 
     template <Physics::ConvexShape S>
     [[nodiscard]] auto Shapecast(const S& shape, DVec3 position, Quat rotation, FVec3 direction,
-                                 float maxDistance = 1000.0F, Physics::BodyID ignore = Physics::BodyID::Null()) const noexcept
+                                 float maxDistance = 1000.0F, Physics::BodyID ignore = {}) const noexcept
         -> Result<Physics::ShapeCastResult> {
         return ShapecastRaw(InChain(shape), position, rotation, direction, maxDistance, ignore);
     }
@@ -272,36 +265,37 @@ struct ISimulation : IObject {
         return DebugGeometry(true, true, true);
     }
 
-    // Count, then fill (see Collect). Safe to ask twice because this is a
-    // pure query: the vector is allocated by the caller's allocator, the
-    // library writes through the bare pointer, and the caller's allocator frees it.
-    [[nodiscard]] auto BodiesInSphere(DVec3 center, float radius) const -> std::vector<Physics::BodyID> {
-        return Collect<&ISimulation::BodiesInSphereRaw>(*this, center, radius);
+    [[nodiscard]] auto BodiesInSphere(DVec3 center, float radius) const
+        -> std::expected<std::vector<Physics::BodyID>, ErrorCode> {
+        return CollectArrayView<Physics::BodyID>(BodiesInSphereRaw(center, radius));
     }
 
     template <Physics::ConvexShape S>
     [[nodiscard]] auto Overlap(const S& shape, DVec3 position, Quat rotation = Quat::Identity()) const
         -> std::expected<std::vector<Physics::BodyID>, ErrorCode> {
         const auto chain = InChain(shape);
-        return Collect<&ISimulation::OverlapRaw>(*this, static_cast<const ChainInNode*>(chain), position, rotation);
+        return CollectArrayView<Physics::BodyID>(OverlapRaw(static_cast<const ChainInNode*>(chain), position, rotation));
     }
 
-    [[nodiscard]] auto ContactEvents() const -> std::vector<Physics::ContactEvent> {
-        return Collect<&ISimulation::ContactEventsRaw>(*this);
+    [[nodiscard]] auto ContactEvents() const -> std::expected<std::vector<Physics::ContactEvent>, ErrorCode> {
+        return CollectArrayView<Physics::ContactEvent>(ContactEventsRaw());
     }
 
-    [[nodiscard]] auto SensorEvents() const -> std::vector<Physics::ContactEvent> {
+    [[nodiscard]] auto SensorEvents() const -> std::expected<std::vector<Physics::ContactEvent>, ErrorCode> {
         auto events = ContactEvents();
-        std::erase_if(events, [](const Physics::ContactEvent& ev) noexcept { return !ev.isSensor; });
+        if (!events) return events;
+        std::erase_if(*events, [](const Physics::ContactEvent& ev) noexcept { return !ev.isSensor; });
         return events;
     }
 
-    [[nodiscard]] auto TriggerEvents() const -> std::vector<TriggerEvent> {
-        return Collect<&ISimulation::TriggerEventsRaw>(*this);
+    [[nodiscard]] auto TriggerEvents() const -> std::expected<std::vector<TriggerEvent>, ErrorCode> {
+        return CollectArrayView<TriggerEvent>(TriggerEventsRaw());
     }
 
 protected:
     ~ISimulation() = default;
 };
+
+static_assert(AuditInterfaceABI<ISimulation>(), "ISimulation violates the COM ABI rules.");
 
 } // namespace ZHLN::COM

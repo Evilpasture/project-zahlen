@@ -36,8 +36,8 @@ auto HashProceduralMeshID(const ProceduralMeshRecipe& recipe) noexcept -> AssetI
         static_cast<std::size_t>(CanonicalFloatBits(recipe.color.w)),
         static_cast<std::size_t>(recipe.buildBLAS ? 1u : 0u)
     );
-    const auto id = static_cast<AssetID>(h);
-    return id == InvalidAssetID ? AssetID {1} : id;
+    const AssetID id {static_cast<uint64_t>(h)};
+    return id ? id : AssetID {1};
 }
 
 auto HashProceduralMaterialID(const ProceduralMaterialRecipe& recipe) noexcept -> MaterialID {
@@ -51,21 +51,21 @@ auto HashProceduralMaterialID(const ProceduralMaterialRecipe& recipe) noexcept -
         static_cast<std::size_t>(CanonicalFloatBits(recipe.roughness)),
         static_cast<std::size_t>(CanonicalFloatBits(recipe.metallic))
     );
-    const auto id = static_cast<MaterialID>(h);
-    return id == InvalidMaterialID ? MaterialID {1} : id;
+    const MaterialID id {static_cast<uint64_t>(h)};
+    return id ? id : MaterialID {1};
 }
 
 auto HashMaterialOverrideID(const Material& mat) noexcept -> MaterialID {
     std::size_t h = static_cast<std::size_t>(Hash64("ZHLN::MaterialOverride::v1"));
     HashCombine(
         h,
-        static_cast<std::size_t>(mat.pipeline),
-        static_cast<std::size_t>(mat.prePassPipeline),
-        static_cast<std::size_t>(mat.albedoMap),
-        static_cast<std::size_t>(mat.normalMap),
-        static_cast<std::size_t>(mat.pbrMap),
-        static_cast<std::size_t>(mat.emissiveMap),
-        static_cast<std::size_t>(mat.bakedIrradianceMap),
+        static_cast<std::size_t>(mat.pipeline.raw),
+        static_cast<std::size_t>(mat.prePassPipeline.raw),
+        static_cast<std::size_t>(mat.albedoMap.raw),
+        static_cast<std::size_t>(mat.normalMap.raw),
+        static_cast<std::size_t>(mat.pbrMap.raw),
+        static_cast<std::size_t>(mat.emissiveMap.raw),
+        static_cast<std::size_t>(mat.bakedIrradianceMap.raw),
         static_cast<std::size_t>(CanonicalFloatBits(mat.bakedIrradianceScale)),
         static_cast<std::size_t>(CanonicalFloatBits(mat.baseColorFactor.x)),
         static_cast<std::size_t>(CanonicalFloatBits(mat.baseColorFactor.y)),
@@ -82,32 +82,32 @@ auto HashMaterialOverrideID(const Material& mat) noexcept -> MaterialID {
         static_cast<std::size_t>(mat.doubleSided ? 1u : 0u),
         static_cast<std::size_t>(mat.unlit ? 1u : 0u),
         static_cast<std::size_t>(CanonicalFloatBits(mat.transmissionFactor)),
-        static_cast<std::size_t>(mat.transmissionMap),
+        static_cast<std::size_t>(mat.transmissionMap.raw),
         static_cast<std::size_t>(CanonicalFloatBits(mat.iridescenceFactor)),
         static_cast<std::size_t>(CanonicalFloatBits(mat.filmThicknessNm)),
         static_cast<std::size_t>(CanonicalFloatBits(mat.filmThicknessMinNm)),
         static_cast<std::size_t>(CanonicalFloatBits(mat.volumeThicknessM)),
         static_cast<std::size_t>(CanonicalFloatBits(mat.ior)),
         static_cast<std::size_t>(CanonicalFloatBits(mat.normalScale)),
-        static_cast<std::size_t>(mat.filmThicknessMap),
-        static_cast<std::size_t>(mat.iridescenceMap),
-        static_cast<std::size_t>(mat.volumeThicknessMap),
+        static_cast<std::size_t>(mat.filmThicknessMap.raw),
+        static_cast<std::size_t>(mat.iridescenceMap.raw),
+        static_cast<std::size_t>(mat.volumeThicknessMap.raw),
         static_cast<std::size_t>(CanonicalFloatBits(mat.clearcoatFactor)),
         static_cast<std::size_t>(CanonicalFloatBits(mat.clearcoatRoughnessFactor)),
         static_cast<std::size_t>(CanonicalFloatBits(mat.clearcoatNormalScale)),
-        static_cast<std::size_t>(mat.clearcoatMap),
-        static_cast<std::size_t>(mat.clearcoatRoughnessMap),
-        static_cast<std::size_t>(mat.clearcoatNormalMap),
+        static_cast<std::size_t>(mat.clearcoatMap.raw),
+        static_cast<std::size_t>(mat.clearcoatRoughnessMap.raw),
+        static_cast<std::size_t>(mat.clearcoatNormalMap.raw),
         static_cast<std::size_t>(CanonicalFloatBits(mat.anisotropyStrength)),
         static_cast<std::size_t>(CanonicalFloatBits(mat.anisotropyRotation)),
-        static_cast<std::size_t>(mat.anisotropyMap),
+        static_cast<std::size_t>(mat.anisotropyMap.raw),
         static_cast<std::size_t>(CanonicalFloatBits(mat.sheenColorFactor.x)),
         static_cast<std::size_t>(CanonicalFloatBits(mat.sheenColorFactor.y)),
         static_cast<std::size_t>(CanonicalFloatBits(mat.sheenColorFactor.z)),
         static_cast<std::size_t>(CanonicalFloatBits(mat.sheenRoughnessFactor)),
-        static_cast<std::size_t>(mat.sheenColorMap),
-        static_cast<std::size_t>(mat.sheenRoughnessMap),
-        static_cast<std::size_t>(mat.occlusionMap),
+        static_cast<std::size_t>(mat.sheenColorMap.raw),
+        static_cast<std::size_t>(mat.sheenRoughnessMap.raw),
+        static_cast<std::size_t>(mat.occlusionMap.raw),
         static_cast<std::size_t>(CanonicalFloatBits(mat.occlusionStrength)),
         static_cast<std::size_t>(mat.specularEnabled ? 1u : 0u),
         static_cast<std::size_t>(mat.environmentReflectionEnabled ? 1u : 0u),
@@ -117,7 +117,7 @@ auto HashMaterialOverrideID(const Material& mat) noexcept -> MaterialID {
         static_cast<std::size_t>(CanonicalFloatBits(mat.specularColorFactor.x)),
         static_cast<std::size_t>(CanonicalFloatBits(mat.specularColorFactor.y)),
         static_cast<std::size_t>(CanonicalFloatBits(mat.specularColorFactor.z)),
-        static_cast<std::size_t>(mat.specularMap),
+        static_cast<std::size_t>(mat.specularMap.raw),
         static_cast<std::size_t>(mat.specularTexMode)
     );
     for (const auto& sampler: mat.textureSamplers) {
@@ -134,8 +134,8 @@ auto HashMaterialOverrideID(const Material& mat) noexcept -> MaterialID {
             static_cast<std::size_t>(xform.texCoord)
         );
     }
-    const auto id = static_cast<MaterialID>(h);
-    return id == InvalidMaterialID ? MaterialID {1} : id;
+    const MaterialID id {static_cast<uint64_t>(h)};
+    return id ? id : MaterialID {1};
 }
 
 auto HashMaterialBuildDescID(const MaterialBuildDesc& desc) noexcept -> MaterialID {
@@ -159,38 +159,38 @@ auto HashMaterialBuildDescID(const MaterialBuildDesc& desc) noexcept -> Material
         static_cast<std::size_t>(CanonicalFloatBits(desc.emissive.z)),
         static_cast<std::size_t>(CanonicalFloatBits(desc.emissive.w)),
         static_cast<std::size_t>(CanonicalFloatBits(desc.transmissionFactor)),
-        static_cast<std::size_t>(desc.transmissionMap),
+        static_cast<std::size_t>(desc.transmissionMap.raw),
         static_cast<std::size_t>(CanonicalFloatBits(desc.iridescenceFactor)),
         static_cast<std::size_t>(CanonicalFloatBits(desc.filmThicknessNm)),
         static_cast<std::size_t>(CanonicalFloatBits(desc.filmThicknessMinNm)),
         static_cast<std::size_t>(CanonicalFloatBits(desc.volumeThicknessM)),
         static_cast<std::size_t>(CanonicalFloatBits(desc.ior)),
         static_cast<std::size_t>(CanonicalFloatBits(desc.normalScale)),
-        static_cast<std::size_t>(desc.albedoMap),
-        static_cast<std::size_t>(desc.normalMap),
-        static_cast<std::size_t>(desc.pbrMap),
-        static_cast<std::size_t>(desc.emissiveMap),
-        static_cast<std::size_t>(desc.bakedIrradianceMap),
+        static_cast<std::size_t>(desc.albedoMap.raw),
+        static_cast<std::size_t>(desc.normalMap.raw),
+        static_cast<std::size_t>(desc.pbrMap.raw),
+        static_cast<std::size_t>(desc.emissiveMap.raw),
+        static_cast<std::size_t>(desc.bakedIrradianceMap.raw),
         static_cast<std::size_t>(CanonicalFloatBits(desc.bakedIrradianceScale)),
-        static_cast<std::size_t>(desc.filmThicknessMap),
-        static_cast<std::size_t>(desc.iridescenceMap),
-        static_cast<std::size_t>(desc.volumeThicknessMap),
+        static_cast<std::size_t>(desc.filmThicknessMap.raw),
+        static_cast<std::size_t>(desc.iridescenceMap.raw),
+        static_cast<std::size_t>(desc.volumeThicknessMap.raw),
         static_cast<std::size_t>(CanonicalFloatBits(desc.clearcoatFactor)),
         static_cast<std::size_t>(CanonicalFloatBits(desc.clearcoatRoughnessFactor)),
         static_cast<std::size_t>(CanonicalFloatBits(desc.clearcoatNormalScale)),
-        static_cast<std::size_t>(desc.clearcoatMap),
-        static_cast<std::size_t>(desc.clearcoatRoughnessMap),
-        static_cast<std::size_t>(desc.clearcoatNormalMap),
+        static_cast<std::size_t>(desc.clearcoatMap.raw),
+        static_cast<std::size_t>(desc.clearcoatRoughnessMap.raw),
+        static_cast<std::size_t>(desc.clearcoatNormalMap.raw),
         static_cast<std::size_t>(CanonicalFloatBits(desc.anisotropyStrength)),
         static_cast<std::size_t>(CanonicalFloatBits(desc.anisotropyRotation)),
-        static_cast<std::size_t>(desc.anisotropyMap),
+        static_cast<std::size_t>(desc.anisotropyMap.raw),
         static_cast<std::size_t>(CanonicalFloatBits(desc.sheenColorFactor.x)),
         static_cast<std::size_t>(CanonicalFloatBits(desc.sheenColorFactor.y)),
         static_cast<std::size_t>(CanonicalFloatBits(desc.sheenColorFactor.z)),
         static_cast<std::size_t>(CanonicalFloatBits(desc.sheenRoughnessFactor)),
-        static_cast<std::size_t>(desc.sheenColorMap),
-        static_cast<std::size_t>(desc.sheenRoughnessMap),
-        static_cast<std::size_t>(desc.occlusionMap),
+        static_cast<std::size_t>(desc.sheenColorMap.raw),
+        static_cast<std::size_t>(desc.sheenRoughnessMap.raw),
+        static_cast<std::size_t>(desc.occlusionMap.raw),
         static_cast<std::size_t>(CanonicalFloatBits(desc.occlusionStrength)),
         static_cast<std::size_t>(desc.specularEnabled ? 1u : 0u),
         static_cast<std::size_t>(desc.environmentReflectionEnabled ? 1u : 0u),
@@ -200,7 +200,7 @@ auto HashMaterialBuildDescID(const MaterialBuildDesc& desc) noexcept -> Material
         static_cast<std::size_t>(CanonicalFloatBits(desc.specularColorFactor.x)),
         static_cast<std::size_t>(CanonicalFloatBits(desc.specularColorFactor.y)),
         static_cast<std::size_t>(CanonicalFloatBits(desc.specularColorFactor.z)),
-        static_cast<std::size_t>(desc.specularMap),
+        static_cast<std::size_t>(desc.specularMap.raw),
         static_cast<std::size_t>(desc.specularTexMode)
     );
     for (const auto& sampler: desc.textureSamplers) {
@@ -217,8 +217,8 @@ auto HashMaterialBuildDescID(const MaterialBuildDesc& desc) noexcept -> Material
             static_cast<std::size_t>(xform.texCoord)
         );
     }
-    const auto id = static_cast<MaterialID>(h);
-    return id == InvalidMaterialID ? MaterialID {1} : id;
+    const MaterialID id {static_cast<uint64_t>(h)};
+    return id ? id : MaterialID {1};
 }
 
 AssetManager::~AssetManager() {
@@ -285,7 +285,7 @@ void AssetManager::ReleaseCachedMeshBuffers() noexcept {
     // for duplicate generational IDs.
     _prefabCache.ForEach([this](ModelPrefab& prefab) {
         for (const auto& part: prefab.parts) {
-            if (part.meshAsset != InvalidAssetID) {
+            if (part.meshAsset != AssetID {}) {
                 _renderContext->UnregisterGPUMesh(part.meshAsset);
             }
         }
@@ -299,20 +299,20 @@ void AssetManager::ReleaseCachedMeshBuffers() noexcept {
     {
         ZHLN::MutexGuard guard(_proceduralMutex);
         for (auto& [id, entry]: _proceduralMeshes) {
-            if (id != InvalidAssetID) {
+            if (id != AssetID {}) {
                 _renderContext->UnregisterGPUMesh(id);
             }
-            if (entry.mesh.posBuffer != BufferID::Invalid) {
+            if (entry.mesh.posBuffer != BufferID {}) {
                 _renderContext->DestroyMesh(entry.mesh);
                 entry.mesh = {};
             }
         }
         for (auto& [id, entry]: _proceduralMaterials) {
-            if (id != InvalidMaterialID) {
+            if (id != MaterialID {}) {
                 _renderContext->UnregisterGPUMaterial(id);
             }
-            entry.material.pipeline        = PipelineID::Invalid;
-            entry.material.prePassPipeline = PipelineID::Invalid;
+            entry.material.pipeline        = PipelineID {};
+            entry.material.prePassPipeline = PipelineID {};
         }
     }
 }
@@ -324,8 +324,8 @@ void AssetManager::InvalidateGPUMeshes() noexcept {
         prefab.gpuResourcesReady = false;
         for (auto& part: prefab.parts) {
             part.mesh                            = {};
-            part.defaultMaterial.pipeline        = PipelineID::Invalid;
-            part.defaultMaterial.prePassPipeline = PipelineID::Invalid;
+            part.defaultMaterial.pipeline        = PipelineID {};
+            part.defaultMaterial.prePassPipeline = PipelineID {};
         }
     });
     {
@@ -336,58 +336,58 @@ void AssetManager::InvalidateGPUMeshes() noexcept {
         }
         for (auto& [id, entry]: _proceduralMaterials) {
             (void)id;
-            entry.material.pipeline        = PipelineID::Invalid;
-            entry.material.prePassPipeline = PipelineID::Invalid;
+            entry.material.pipeline        = PipelineID {};
+            entry.material.prePassPipeline = PipelineID {};
         }
     }
     _renderContext = nullptr;
 }
 
 auto AssetManager::FindProceduralMesh(AssetID id) const noexcept -> std::optional<Mesh> {
-    if (id == InvalidAssetID) {
+    if (id == AssetID {}) {
         return std::nullopt;
     }
     ZHLN::MutexGuard guard(_proceduralMutex);
     const auto       it = _proceduralMeshes.find(id);
-    if (it == _proceduralMeshes.end() || it->second.mesh.posBuffer == BufferID::Invalid) {
+    if (it == _proceduralMeshes.end() || it->second.mesh.posBuffer == BufferID {}) {
         return std::nullopt;
     }
     return it->second.mesh;
 }
 
 void AssetManager::CacheProceduralMesh(AssetID id, const ProceduralMeshRecipe& recipe, const Mesh& mesh) {
-    if (id == InvalidAssetID) {
+    if (id == AssetID {}) {
         return;
     }
     Mesh replaced {};
     {
         ZHLN::MutexGuard guard(_proceduralMutex);
         auto&            entry = _proceduralMeshes[id];
-        if (entry.mesh.posBuffer != BufferID::Invalid && entry.mesh.posBuffer != mesh.posBuffer) {
+        if (entry.mesh.posBuffer != BufferID {} && entry.mesh.posBuffer != mesh.posBuffer) {
             replaced = entry.mesh;
         }
         entry.recipe = recipe;
         entry.mesh   = mesh;
     }
-    if (replaced.posBuffer != BufferID::Invalid && _renderContext != nullptr) {
+    if (replaced.posBuffer != BufferID {} && _renderContext != nullptr) {
         _renderContext->DestroyMesh(replaced);
     }
 }
 
 auto AssetManager::FindProceduralMaterial(MaterialID id) const noexcept -> std::optional<Material> {
-    if (id == InvalidMaterialID) {
+    if (id == MaterialID {}) {
         return std::nullopt;
     }
     ZHLN::MutexGuard guard(_proceduralMutex);
     const auto       it = _proceduralMaterials.find(id);
-    if (it == _proceduralMaterials.end() || it->second.material.pipeline == PipelineID::Invalid) {
+    if (it == _proceduralMaterials.end() || it->second.material.pipeline == PipelineID {}) {
         return std::nullopt;
     }
     return it->second.material;
 }
 
 void AssetManager::CacheProceduralMaterial(MaterialID id, const ProceduralMaterialRecipe& recipe, const Material& material) {
-    if (id == InvalidMaterialID) {
+    if (id == MaterialID {}) {
         return;
     }
     ZHLN::MutexGuard guard(_proceduralMutex);
@@ -417,7 +417,7 @@ auto AssetManager::CopyProceduralMaterialRecipes() const -> std::vector<std::pai
 }
 
 auto AssetManager::CacheCollisionMesh(CollisionAssetID id, Physics::MeshGeometry geometry) -> bool {
-    if (id == CollisionAssetID::Invalid || geometry.vertices.size() < 3 || geometry.indices.size() < 3 ||
+    if (id == CollisionAssetID {} || geometry.vertices.size() < 3 || geometry.indices.size() < 3 ||
         geometry.indices.size() % 3 != 0 || geometry.vertices.size() > UINT32_MAX || geometry.indices.size() > UINT32_MAX) return false;
     for (const auto& v: geometry.vertices) {
         if (!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z)) return false;
@@ -431,7 +431,7 @@ auto AssetManager::CacheCollisionMesh(CollisionAssetID id, Physics::MeshGeometry
     if (!anyTriangle) return false;
     auto snapshot = std::make_shared<const Physics::MeshGeometry>(std::move(geometry));
     ZHLN::MutexGuard guard(_collisionMutex);
-    const auto rawID = static_cast<uint64_t>(id);
+    const auto rawID = id.raw;
     if (!_collisionMeshes.With(rawID, [&](auto& current) { current = snapshot; })) {
         _collisionMeshes.Insert(rawID, std::make_unique<std::shared_ptr<const Physics::MeshGeometry>>(std::move(snapshot)));
     }
@@ -439,8 +439,8 @@ auto AssetManager::CacheCollisionMesh(CollisionAssetID id, Physics::MeshGeometry
 }
 
 auto AssetManager::FindCollisionMesh(CollisionAssetID id) const noexcept -> std::shared_ptr<const Physics::MeshGeometry> {
-    if (id == CollisionAssetID::Invalid) return {};
-    return _collisionMeshes.With(static_cast<uint64_t>(id), [](const auto& current) { return current; }).value_or(nullptr);
+    if (!id) return {};
+    return _collisionMeshes.With(id.raw, [](const auto& current) { return current; }).value_or(nullptr);
 }
 
 void AssetManager::ClearCache() noexcept {

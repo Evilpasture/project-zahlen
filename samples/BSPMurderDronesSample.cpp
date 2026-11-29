@@ -148,7 +148,7 @@ struct CrosshairPick {
     FVec3    normal    = FVec3::UnitY();
     float        distance  = 0.0f;
     uint32_t     bodyIndex = 0;
-    ZHLN::Entity entity    = ZHLN::Entity::Null();
+    ZHLN::Entity entity {};
 };
 
 CrosshairPick g_pick;
@@ -221,8 +221,8 @@ void UpdateCrosshairPick(ZHLN::COM::IEngine& engine) {
     g_pick = CrosshairPick {};
 
     auto&              reg    = *engine.Entities();
-    const ZHLN::Entity camEnt = reg.SingletonEntity<ZHLN::Components::MainCameraTagComponent>().ValueOr(ZHLN::Entity::Null());
-    if (camEnt == ZHLN::Entity::Null()) {
+    const ZHLN::Entity camEnt = reg.SingletonEntity<ZHLN::Components::MainCameraTagComponent>().ValueOr(ZHLN::Entity {});
+    if (camEnt == ZHLN::Entity {}) {
         return;
     }
     // Registry::Get returns ZHLN::Optional<T&>, not a raw pointer, so it cannot
@@ -259,7 +259,7 @@ void UpdateCrosshairPick(ZHLN::COM::IEngine& engine) {
     auto matchRole = [&]<typename CompT>() -> bool {
         for (const ZHLN::Entity e: reg.EntitiesWith<CompT>()) {
             const auto phys = reg.Get<CompT>(e);
-            if (!phys || static_cast<ZHLN::Physics::BodyID>(phys->bodyID) == ZHLN::Physics::BodyID::Null()) {
+            if (!phys || !phys->bodyID.IsValid()) {
                 continue;
             }
             if (phys->bodyID == hit.bodyID) {
@@ -324,7 +324,7 @@ void DrawCrosshairHUD(ZHLN::COM::IEngine& engine, ZHLN::GUI::Context& hudGui, ZH
     // the same 2.5 m use range; keeping the HUD behind that gate means it never
     // advertises an action which pressing E cannot perform.
     std::string_view prompt;
-    if (g_pick.entity != ZHLN::Entity::Null() && g_pick.distance <= 2.5f) {
+    if (g_pick.entity != ZHLN::Entity {} && g_pick.distance <= 2.5f) {
         auto& reg = *engine.Entities();
         if (const auto door = reg.Get<ZHLN::Interaction::DoorComponent>(g_pick.entity)) {
             if ((door->flags & ZHLN::Interaction::DoorFlags::Locked) != ZHLN::Interaction::DoorFlags::None) {
@@ -403,7 +403,7 @@ inline constexpr float kFlySpeedMeters = 8.0f;
 
 // One sample process, one main camera and one player: the rig state is
 // file-static for the lifetime of this sample.
-ZHLN::Entity g_player = ZHLN::Entity::Null();
+ZHLN::Entity g_player {};
 
 // The player's glTF rig is spawned outside the BSP importer, so its parts get no
 // ambient cube from the importer. These globals let the frame loop sample the
@@ -414,7 +414,7 @@ const ZHLN::BSP::Map*        g_rigCubeMap = nullptr;
 ZHLN::BSP::ImportOptions        g_rigImportOpts {};
 
 void UpdatePlayerRigAmbientCube(ZHLN::COM::IEngine& engine) {
-    if (g_rigCubeMap == nullptr || g_player == ZHLN::Entity::Null() || g_playerRigParts.empty()) {
+    if (g_rigCubeMap == nullptr || g_player == ZHLN::Entity {} || g_playerRigParts.empty()) {
         return;
     }
     auto& reg = *engine.Entities();
@@ -857,7 +857,7 @@ auto AttachCharacterRig(
         // can emit one root, one entity per part, and at most one emissive VPL
         // per part. Size the output dynamically: InstantiatePrefab returns the
         // total number spawned even when the caller's output span is smaller.
-        const std::vector<ZHLN::Entity> parts = engine.Assets()->Instantiate(prefabHash, ZHLN::COM::SpawnAnimationDesc {});
+        const std::vector<ZHLN::Entity> parts = engine.Assets()->Instantiate(prefabHash, ZHLN::COM::SpawnAnimationDesc {}).value_or(std::vector<ZHLN::Entity> {});
         const auto writtenCount = static_cast<uint32_t>(parts.size());
 
         // Re-parent every returned visual mesh part directly under the player
@@ -885,7 +885,7 @@ auto AttachCharacterRig(
         reg.AttachMany(
             player,
             ZHLN::Animation::AnimatorComponent {
-                .prefabAsset     = prefabHash,
+                .prefabAsset     = ZHLN::AssetID {prefabHash},
                 .currentTrackIdx = idleTrack,
                 .currentLoop     = true,
             },
@@ -929,7 +929,7 @@ auto AttachCharacterRig(
  */
 void SetFirstPersonView(ZHLN::COM::IEngine& engine, bool enabled) {
     auto& entities = *engine.Entities();
-    if (g_player == ZHLN::Entity::Null() || !entities.IsAlive(g_player)) {
+    if (g_player == ZHLN::Entity {} || !entities.IsAlive(g_player)) {
         return;
     }
     entities.Patch<ZHLN::FirstPersonVisibilityComponent>(g_player, [enabled](auto& firstPerson) -> auto {
@@ -951,11 +951,11 @@ void SetFirstPersonView(ZHLN::COM::IEngine& engine, bool enabled) {
  */
 void ApplyProceduralView(ZHLN::COM::IEngine& engine, bool firstPerson) {
     auto& registry = *engine.Entities();
-    if (g_player == ZHLN::Entity::Null() || !registry.IsAlive(g_player)) {
+    if (g_player == ZHLN::Entity {} || !registry.IsAlive(g_player)) {
         return;
     }
-    const ZHLN::Entity camEnt   = registry.SingletonEntity<ZHLN::Components::MainCameraTagComponent>().ValueOr(ZHLN::Entity::Null());
-    if (camEnt == ZHLN::Entity::Null()) {
+    const ZHLN::Entity camEnt   = registry.SingletonEntity<ZHLN::Components::MainCameraTagComponent>().ValueOr(ZHLN::Entity {});
+    if (camEnt == ZHLN::Entity {}) {
         return;
     }
 
@@ -1040,16 +1040,16 @@ void SyncViewLookFromCamera(ZHLN::COM::IEntities& registry, ZHLN::Entity camEnt)
 // the matrices are projected -- otherwise the view would sit wherever the body
 // happens to be facing.
 void FirstPersonCameraStep(ZHLN::COM::IEngine& engine) {
-    if (g_player == ZHLN::Entity::Null()) {
+    if (g_player == ZHLN::Entity {}) {
         return;
     }
     auto& reg = *engine.Entities();
     if (!reg.IsAlive(g_player)) {
-        g_player = ZHLN::Entity::Null();
+        g_player = ZHLN::Entity {};
         return;
     }
-    const ZHLN::Entity camEnt = reg.SingletonEntity<ZHLN::Components::MainCameraTagComponent>().ValueOr(ZHLN::Entity::Null());
-    if (camEnt == ZHLN::Entity::Null()) {
+    const ZHLN::Entity camEnt = reg.SingletonEntity<ZHLN::Components::MainCameraTagComponent>().ValueOr(ZHLN::Entity {});
+    if (camEnt == ZHLN::Entity {}) {
         return;
     }
 
@@ -1203,7 +1203,7 @@ struct VoidPropTracker {
         for (const ZHLN::Entity e : reg.EntitiesWith<ZHLN::Components::DynamicBodyComponent>()) {
             if (reported.contains(e.index)) continue;
             const auto phys = reg.Get<ZHLN::Components::DynamicBodyComponent>(e);
-            if (!phys || phys->bodyID == ZHLN::Physics::DynamicBodyID::Null() || e == g_player) continue;
+            if (!phys || phys->bodyID == ZHLN::Physics::DynamicBodyID {} || e == g_player) continue;
             const auto tr = reg.Get<ZHLN::Components::TransformComponent>(e);
             if (!tr || tr->position.y > thresholdY) continue;
             reported.insert(e.index);
@@ -1396,7 +1396,7 @@ auto main(int argc, char* argv[]) -> int {
             continue;
         }
         if (i == 0) worldPrefabHash = uploaded->hash;
-        if (uploaded->hash != ZHLN::InvalidAssetID) {
+        if (uploaded->hash != 0) {
             ownedTextures.insert(ownedTextures.end(), uploaded->textures.begin(), uploaded->textures.end());
         }
     }
@@ -1405,7 +1405,7 @@ auto main(int argc, char* argv[]) -> int {
     for (const std::string& propModel : prepared->studioModels) {
         if (auto propAsset = ZHLN::BSP::LoadStudioAsset(*engine->Assets(), *engine->Graphics(), prepared->source, propModel, {.import = importOpts, .buildBLAS = true})) {
             ++preloadedProps;
-            if (propAsset->hash != ZHLN::InvalidAssetID) {
+            if (propAsset->hash != 0) {
                 ownedTextures.insert(ownedTextures.end(), propAsset->textures.begin(), propAsset->textures.end());
             }
         }
@@ -1430,7 +1430,7 @@ auto main(int argc, char* argv[]) -> int {
 
     FVec3 boundsMin {-50.0f, -10.0f, -50.0f};
     FVec3 boundsMax {50.0f, 50.0f, 50.0f};
-    { ZHLN::COM::PrefabBoundsInfo b{}; if (engine->Assets()->GetPrefabBounds(worldPrefabHash, ZHLN::COM::OutChain(b)).HasValue() && b.hasParts) { boundsMin = b.min; boundsMax = b.max; } }
+    if (const auto b = engine->Assets()->GetPrefabBounds(worldPrefabHash); b.HasValue() && b.value.hasParts) { boundsMin = b.value.min; boundsMax = b.value.max; }
     const float mapRadius = std::max((boundsMax - boundsMin).Length() * 0.5f, 10.0f);
     g_voidTracker.Arm(boundsMin);
 
@@ -1472,7 +1472,7 @@ auto main(int argc, char* argv[]) -> int {
         if (!u) return false;
         rigDoc   = std::move(*d);
         rigAsset = std::move(*u);
-        rigInfo  = ZHLN::Animation::LoadPrefabRig(*engine->Assets(), rigAsset.hash);
+        rigInfo  = ZHLN::Animation::LoadPrefabRig(*engine->Assets(), ZHLN::AssetID {rigAsset.hash});
         if (rigAsset.ownsResources) {
             ownedTextures.insert(ownedTextures.end(), rigAsset.textures.begin(), rigAsset.textures.end());
         }
@@ -1499,7 +1499,7 @@ auto main(int argc, char* argv[]) -> int {
                 .maxSlopeAngle    = ZHLN::RadF {(std::numbers::pi_v<float> / 180.0f) * 50.0f},
                 .supportingVolume = ZHLN::Physics::Plane {{0.0f, 1.0f, 0.0f}, -playerHull.GetLifterOffsetY()},
             });
-        if (!bodyRes.HasValue() || bodyRes.value == ZHLN::Physics::CharacterID::Null()) {
+        if (!bodyRes.HasValue() || bodyRes.value == ZHLN::Physics::CharacterID {}) {
             ZHLN::Log<ZHLN::LogSeverity::Error>("Failed to create the player CharacterVirtual body.");
             return EXIT_FAILURE;
         }
@@ -1517,8 +1517,8 @@ auto main(int argc, char* argv[]) -> int {
         );
         ZHLN::Character::Attach(reg, g_player, {.speed = kWalkSpeedMeters, .jumpForce = kJumpForceMeters});
 
-        const ZHLN::Entity camEnt = reg.SingletonEntity<ZHLN::Components::MainCameraTagComponent>().ValueOr(ZHLN::Entity::Null());
-        if (camEnt != ZHLN::Entity::Null()) {
+        const ZHLN::Entity camEnt = reg.SingletonEntity<ZHLN::Components::MainCameraTagComponent>().ValueOr(ZHLN::Entity {});
+        if (camEnt != ZHLN::Entity {}) {
             reg.Patch<ZHLN::Components::CameraComponent>(camEnt, [](auto& cc) {
                 g_view.yaw      = cc.camera.yaw.value;
                 g_view.pitch    = cc.camera.pitch.value;
@@ -1537,7 +1537,7 @@ auto main(int argc, char* argv[]) -> int {
 
     // 9. Lighting & Post-Processing Setup
     {
-        ZHLN::GraphicsSettings gfx       = engine->Graphics()->Settings();
+        ZHLN::GraphicsSettings gfx       = engine->Graphics()->Settings().ValueOr(ZHLN::GraphicsSettings {});
         gfx.post.exposure                = 0.18f;
         gfx.post.tonemapper              = 1;
         gfx.environment.ambientExposure  = 1.2f;
@@ -1550,7 +1550,7 @@ auto main(int argc, char* argv[]) -> int {
         gfx.rayTracing.denoiserPasses    = 0;
         gfx.shadows.width                = std::clamp(mapRadius * 2.5f, 64.0f, 2048.0f);
         gfx.shadows.resolution           = 2048;
-        engine->Graphics()->ApplySettings(gfx);
+        (void)engine->Graphics()->ApplySettings(gfx);
     }
 
     PrintControlsBanner(virtualPath);
@@ -1580,8 +1580,8 @@ auto main(int argc, char* argv[]) -> int {
         {
             const bool freeCamKeyDown = input.KeyDown(ZHLN::KeyCode::V, ZHLN::kPrimarySeat);
             if (freeCamKeyDown && !freeCamKeyWasDown) {
-                const ZHLN::Entity camEnt = reg.SingletonEntity<ZHLN::Components::MainCameraTagComponent>().ValueOr(ZHLN::Entity::Null());
-                const bool flying = camEnt != ZHLN::Entity::Null() && static_cast<bool>(reg.Get<ZHLN::FreeCam::TagComponent>(camEnt));
+                const ZHLN::Entity camEnt = reg.SingletonEntity<ZHLN::Components::MainCameraTagComponent>().ValueOr(ZHLN::Entity {});
+                const bool flying = camEnt != ZHLN::Entity {} && static_cast<bool>(reg.Get<ZHLN::FreeCam::TagComponent>(camEnt));
                 if (flying) {
                     ZHLN::FreeCam::Detach(reg);
                     SetFirstPersonView(*engine, g_view.firstPerson);
@@ -1645,8 +1645,8 @@ auto main(int argc, char* argv[]) -> int {
         { static bool wasUseDown = false; ZHLN::Interaction::Step(*engine, dt, wasUseDown); }
         procAnimLayer.Tick(*engine, dt);
         {
-            const ZHLN::Entity camEnt = reg.SingletonEntity<ZHLN::Components::MainCameraTagComponent>().ValueOr(ZHLN::Entity::Null());
-            if (camEnt != ZHLN::Entity::Null() && reg.Get<ZHLN::FreeCam::TagComponent>(camEnt)) {
+            const ZHLN::Entity camEnt = reg.SingletonEntity<ZHLN::Components::MainCameraTagComponent>().ValueOr(ZHLN::Entity {});
+            if (camEnt != ZHLN::Entity {} && reg.Get<ZHLN::FreeCam::TagComponent>(camEnt)) {
                 ZHLN::FreeCam::Step(*engine, dt);
             } else {
                 ZHLN::CameraRig::Step(*engine, dt);
@@ -1677,7 +1677,7 @@ auto main(int argc, char* argv[]) -> int {
     procAnimLayer.Stop(*engine);
     engine->ClearScene();
     for (ZHLN::TextureID tex : ownedTextures) {
-        if (tex != ZHLN::TextureID::Invalid) engine->Graphics()->UnloadTexture(tex);
+        if (tex != ZHLN::TextureID {}) engine->Graphics()->UnloadTexture(tex);
     }
     ZHLN::COM::Log(engine->Logger(), "Exiting cleanly.");
     return EXIT_SUCCESS;

@@ -47,17 +47,20 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Err
     if (ExpectTrue(hit.has_value()))
         ExpectTrue(!GLTF::RebuildGPUResources(*engine.Get(), *doc, *hit, {.buildBLAS = false}).has_value());
     ExpectTrue(gfx.AllocateJoints(7).HasValue()); // force a nonzero live palette offset
-    auto   entities = assets.Instantiate(asset->hash, COM::SpawnAnimationDesc {});
-    Entity root = Entity::Null(), part = Entity::Null();
+    const auto entitiesRes = assets.Instantiate(asset->hash, COM::SpawnAnimationDesc {});
+    if (!ExpectTrue(entitiesRes.has_value()))
+        return {};
+    const auto& entities = *entitiesRes;
+    Entity root = Entity {}, part = Entity {};
     for (const auto e: entities) {
         if (const auto* inst = ecs.Get<Components::PrefabInstanceComponent>(e); inst != nullptr && inst->animated)
             root = e;
         if (ecs.Get<Components::MorphTargetComponent>(e))
             part = e;
     }
-    if (!ExpectTrue(root != Entity::Null() && part != Entity::Null()))
+    if (!ExpectTrue(root != Entity {} && part != Entity {}))
         return {};
-    auto* animator                 = ecs.Attach(root, Animation::AnimatorComponent {.prefabAsset = asset->hash});
+    auto* animator                 = ecs.Attach(root, Animation::AnimatorComponent {.prefabAsset = AssetID {asset->hash}});
     if (!ExpectTrue(animator != nullptr))
         return {};
     animator->currentTrackTime     = .375f;
@@ -83,7 +86,10 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Err
         return {};
     }
     const std::array<float, 12> scratchData {};
-    const auto                  scratch = gfx.CreateBuffer(BufferUsage::SkinScratch, std::as_bytes(std::span(scratchData)), sizeof(float));
+    const auto                  scratchRes = gfx.CreateBuffer(BufferUsage::SkinScratch, std::as_bytes(std::span(scratchData)), sizeof(float));
+    if (!ExpectTrue(scratchRes.HasValue() && scratchRes.value != BufferID {}))
+        return {};
+    const BufferID scratch = scratchRes.value;
     ecs.Get<Components::SkeletalMeshComponent>(part)->skinnedScratch     = scratch;
     ecs.Get<Components::SkeletalMeshComponent>(part)->scratchVertexCount = 3;
     const auto oldOffset                                                 = morph->offset;
@@ -112,7 +118,7 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Err
     ExpectEq(ecs.Get<Components::SkeletalMeshComponent>(part)->jointOffset, jointOffset);
     ExpectTrue(gfx.FindMesh(meshKey).value.posBuffer != original.value.posBuffer);
     ExpectTrue(gfx.FindMaterial(materialKey).HasValue());
-    ExpectEq(ecs.Get<Components::SkeletalMeshComponent>(part)->skinnedScratch, BufferID::Invalid);
+    ExpectEq(ecs.Get<Components::SkeletalMeshComponent>(part)->skinnedScratch, BufferID {});
     const std::array<std::byte, 4> bytes {};
     ExpectTrue(!gfx.UpdateBuffer(original.value.posBuffer, bytes).HasValue());
     ExpectTrue(!gfx.UpdateBuffer(scratch, bytes).HasValue());
@@ -186,14 +192,16 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Err
         ExpectTrue(engine->Tick(1.0f / 60.0f).HasValue());
     Println("    [recovery] checking future instances and cleanup");
     const auto liveOffset = ecs.Get<Components::MorphTargetComponent>(part)->offset;
-    auto       future     = assets.Instantiate(asset->hash, COM::SpawnAnimationDesc {});
-    for (const auto e: future)
-        if (const auto other = ecs.Get<Components::MorphTargetComponent>(e)) {
-            ExpectEq(other->offset, liveOffset);
-            ExpectEq(other->weights.x, .75f);
-        }
-    for (const auto e: future)
-        ecs.Despawn(e);
+    const auto futureRes  = assets.Instantiate(asset->hash, COM::SpawnAnimationDesc {});
+    if (ExpectTrue(futureRes.has_value())) {
+        for (const auto e: *futureRes)
+            if (const auto other = ecs.Get<Components::MorphTargetComponent>(e)) {
+                ExpectEq(other->offset, liveOffset);
+                ExpectEq(other->weights.x, .75f);
+            }
+        for (const auto e: *futureRes)
+            ecs.Despawn(e);
+    }
     for (const auto e: entities)
         ecs.Despawn(e);
     assets.ClearCache();
@@ -270,9 +278,10 @@ struct GLTFAssetsSuite {
             if (!ExpectTrue(uploaded.has_value()))
                 return {};
             auto entities = engine->Assets()->Instantiate(uploaded->hash);
-            ExpectTrue(!entities.empty());
-            for (const auto entity: entities)
-                engine->Entities()->Despawn(entity);
+            if (ExpectTrue(entities.has_value() && !entities->empty())) {
+                for (const auto entity: *entities)
+                    engine->Entities()->Despawn(entity);
+            }
             engine->Assets()->ClearCache();
             for (const auto texture: uploaded->textures)
                 engine->Graphics()->UnloadTexture(texture);
@@ -314,8 +323,8 @@ struct GLTFAssetsSuite {
             ExpectEq(info.value.animationCount, 1u);
             ExpectEq(info.value.partCount, 1u);
             auto entities = assets.Instantiate(uploaded->hash);
-            if (ExpectTrue(!entities.empty()))
-                for (const auto entity: entities)
+            if (ExpectTrue(entities.has_value() && !entities->empty()))
+                for (const auto entity: *entities)
                     engine->Entities()->Despawn(entity);
             const auto root = std::filesystem::temp_directory_path() /
                               ("zahlen-gltf-vfs-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));

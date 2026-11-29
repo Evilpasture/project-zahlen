@@ -55,7 +55,7 @@ ZHLN_STATIC_API void               UninstallBakedFontLoader() noexcept;
 
 ZHLN_STATIC_API void SetDefaultBakedFont(BakedFontAsset font) noexcept;
 
-[[nodiscard]] ZHLN_STATIC_API auto BuildFontAtlas(const BakedFontAsset& asset, TextureID texture = TextureID::Invalid) noexcept -> FontAtlas;
+[[nodiscard]] ZHLN_STATIC_API auto BuildFontAtlas(const BakedFontAsset& asset, TextureID texture = TextureID {}) noexcept -> FontAtlas;
 
 [[nodiscard]] ZHLN_STATIC_API auto DecodeCookedFont(std::span<const std::byte> blob) -> std::expected<BakedFontAsset, ErrorCode>;
 

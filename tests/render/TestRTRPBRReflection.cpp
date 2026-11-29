@@ -166,13 +166,13 @@ struct RTRPBRReflectionTestSuite {
     static void DisableAAAndFreeCam(ZHLN::COM::IEngine& engine) {
         auto& reg = *engine.Entities();
         for (const ZHLN::Entity e: reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>()) {
-            engine.Graphics()->PatchSettings([](auto& gfx) { gfx.antiAliasing.mode        = ZHLN::AAMode::None; });
+            (void)engine.Graphics()->PatchSettings([](auto& gfx) { gfx.antiAliasing.mode        = ZHLN::AAMode::None; });
         }
-        engine.Graphics()->SetAntiAliasing(ZHLN::AAState {.mode = ZHLN::AAMode::None});
+        (void)engine.Graphics()->SetAntiAliasing(ZHLN::AAState {.mode = ZHLN::AAMode::None});
     }
 
     static void SetReflectionFlags(ZHLN::COM::IEngine& engine, int enableSSR, int enableRTR) {
-        engine.Graphics()->PatchSettings([enableSSR, enableRTR](auto& gfx) {
+        (void)engine.Graphics()->PatchSettings([enableSSR, enableRTR](auto& gfx) {
             gfx.environment.fullBright       = 0;
             gfx.environment.ambientExposure  = 6.0f;
             gfx.post.vignetteIntensity       = 0.0f;
@@ -273,7 +273,7 @@ struct RTRPBRReflectionTestSuite {
         if (!s.engine) {
             return std::unexpected(RTRPBRError::EngineInitFailed);
         }
-        if (!s.engine->Graphics()->Info().rayTracingSupported) {
+        if (!s.engine->Graphics()->Info().ValueOr(ZHLN::COM::GraphicsDeviceInfo {}).rayTracingSupported) {
             ZHLN::Println("    [SKIP] Device has no raytracing; RTR PBR colour checks are not applicable.");
             s.engine = {};
             return s;

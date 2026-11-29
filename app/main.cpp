@@ -32,7 +32,7 @@ struct GameLaunchConfig {
 
 struct SandboxGame {
     GameLaunchConfig& launch;
-    ZHLN::Entity      lamp    = ZHLN::Entity::Null();
+    ZHLN::Entity      lamp {};
     float             elapsed = 0.0f;
 
     void Start(ZHLN::COM::IEngine& engine) {
@@ -46,11 +46,11 @@ struct SandboxGame {
             });
         }
 
-        ZHLN::GraphicsSettings gfx      = engine.Graphics()->Settings();
+        ZHLN::GraphicsSettings gfx      = engine.Graphics()->Settings().ValueOr(ZHLN::GraphicsSettings {});
         gfx.environment.ambientExposure = 3.0f;
         gfx.environment.skyZenith       = {0.08f, 0.18f, 0.34f, 1.0f};
         gfx.environment.skyHorizon      = {0.40f, 0.55f, 0.72f, 1.0f};
-        engine.Graphics()->ApplySettings(gfx);
+        (void)engine.Graphics()->ApplySettings(gfx);
 
         engine.Assets()->SpawnPlane(30.0f, {0.25f, 0.29f, 0.34f, 1.0f}, ZHLN::COM::SpawnPhysicsDesc {});
 
@@ -98,7 +98,7 @@ struct SandboxGame {
     void Tick(ZHLN::COM::IEngine& engine, float dt) {
         auto& reg = *engine.Entities();
         elapsed += dt;
-        if (lamp != ZHLN::Entity::Null() && reg.IsAlive(lamp)) {
+        if (lamp != ZHLN::Entity {} && reg.IsAlive(lamp)) {
             reg.Patch<ZHLN::Components::TransformComponent>(lamp, [&](auto& transform) {
                 transform.position = {3.0f * std::cos(elapsed), 4.0f, 3.0f * std::sin(elapsed)};
             });
@@ -138,14 +138,14 @@ struct SandboxGame {
             ZHLN::COM::SpawnPhysicsDesc {.isStatic = false},
             ZHLN::COM::SpawnVisualOverride {.color = FVec4 {1.0f, 0.75f, 0.28f, 1.0f}}
         );
-        if (cube != ZHLN::Entity::Null()) {
+        if (cube != ZHLN::Entity {}) {
             if (auto body = reg.Get<ZHLN::Components::DynamicBodyComponent>(cube);
-                body && body->bodyID != ZHLN::Physics::DynamicBodyID::Null()) {
+                body && body->bodyID != ZHLN::Physics::DynamicBodyID {}) {
                 engine.Simulation()->AddImpulse(body->bodyID, forward * 12.0f);
             }
         }
         if (engine.Audio()->Initialized()) {
-            engine.Audio()->PostEvent(ZHLN::AudioEvent {
+            (void)engine.Audio()->PostEvent(ZHLN::AudioEvent {
                 .type     = ZHLN::AudioEventType::ProceduralBeep,
                 .volume   = 0.22f,
                 .param1   = 620.0f,

@@ -32,7 +32,7 @@ void ApplyTwoBone(const COM::IEntities& entities, Animation::Context& anim) {
             FVec3 targetPosModel = src.targetPosition;
             auto  targetRotModel = src.targetRotation;
 
-            if (src.targetEntity != Entity::Null()) {
+            if (src.targetEntity != Entity {}) {
                 if (const auto* targetTr = entities.Get<Components::TransformComponent>(src.targetEntity)) {
                     const auto targetInModel = invEntityLocal * ComposeTransform(targetTr->position, targetTr->rotation, targetTr->scale);
                     targetPosModel           = (targetInModel * FVec4 {src.targetOffset.x, src.targetOffset.y, src.targetOffset.z, 1.0f}).XYZ();

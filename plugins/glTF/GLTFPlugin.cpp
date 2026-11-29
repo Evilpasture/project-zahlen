@@ -178,7 +178,7 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, COM::IAppLayer, COM:
             return;
         }
         for (const TextureID tex: asset.textures) {
-            if (tex != TextureID::Invalid &&
+            if (tex != TextureID {} &&
                 std::find(_ownedTextures.begin(), _ownedTextures.end(), tex) == _ownedTextures.end()) {
                 _ownedTextures.push_back(tex);
             }

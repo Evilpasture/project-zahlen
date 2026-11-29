@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "TestsFramework.hpp"
+#include <Zahlen/Core/COM/ArrayView.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
+#include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
@@ -11,6 +13,8 @@
 #include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Core/Reflection/Class.hpp>
 #include <Zahlen/Core/Reflection/LayoutHash.hpp>
+#include <Zahlen/ECS/Entity.hpp>
+#include <Zahlen/Render/RenderIDs.hpp>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -21,6 +25,7 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace COMIdentityTest {
 
@@ -190,11 +195,30 @@ struct LateViolationParamInterface {
     virtual void Write(int32_t slot, std::string payload) noexcept = 0;
 };
 
+using TestCallback = void (*)(int32_t, void*) noexcept;
+
 struct CompliantParamInterface {
     virtual void Apply(const TestTransform& transform, int32_t count) noexcept = 0;
-    virtual void Store(TestTransform value, const char* label, void* opaque) noexcept = 0;
-    virtual void Configure(const ZHLN::COM::ChainInNode* inChain, ZHLN::COM::ChainOutNode* outChain) noexcept = 0;
+    virtual void Store(TestTransform value, const char* label, ZHLN::COM::IObject* object) noexcept = 0;
+    virtual void Subscribe(TestCallback cb, void* cookie) noexcept = 0;
+    virtual void Configure(const ZHLN::COM::ChainInNode* inChain) noexcept = 0;
     virtual void Nothing() noexcept = 0;
+};
+
+struct OutPointerParamInterface {
+    virtual void Read(TestTransform* out) noexcept = 0;
+};
+
+struct OutRefParamInterface {
+    virtual void Read(TestTransform& out) noexcept = 0;
+};
+
+struct DoublePointerParamInterface {
+    virtual void Read(ZHLN::COM::IObject** out) noexcept = 0;
+};
+
+struct BareVoidPtrParamInterface {
+    virtual void BadCookie(int32_t slot, void* cookie) noexcept = 0;
 };
 
 struct VirtualDtorInterface {
@@ -205,22 +229,32 @@ struct VirtualDtorInterface {
 static_assert(ZHLN::COM::AuditInterfaceABI<ITestMath>());
 static_assert(ZHLN::COM::AuditInterfaceABI<ITestExtended>());
 static_assert(ZHLN::COM::AuditInterfaceABI<ITestBuffer>());
+static_assert(ZHLN::COM::AuditInterfaceABI<ZHLN::COM::IArrayView<uint32_t>>());
 static_assert(!ZHLN::COM::InterfaceLayoutCompliant<ThrowingInterface>());
 static_assert(!ZHLN::COM::InterfaceLayoutCompliant<VirtualDtorInterface>());
 static_assert(!ZHLN::COM::InterfaceLayoutCompliant<StringValueParamInterface>());
 static_assert(!ZHLN::COM::InterfaceLayoutCompliant<StringRefParamInterface>());
 static_assert(!ZHLN::COM::InterfaceLayoutCompliant<LateViolationParamInterface>());
+static_assert(!ZHLN::COM::InterfaceLayoutCompliant<OutPointerParamInterface>());
+static_assert(!ZHLN::COM::InterfaceLayoutCompliant<OutRefParamInterface>());
+static_assert(!ZHLN::COM::InterfaceLayoutCompliant<DoublePointerParamInterface>());
+static_assert(!ZHLN::COM::InterfaceLayoutCompliant<BareVoidPtrParamInterface>());
 static_assert(ZHLN::COM::InterfaceLayoutCompliant<CompliantParamInterface>());
 
-// The parameter rule itself: pointers are opaque, references are audited as
-// what they refer to, values must be fixed-layout.
+// The parameter rule itself: zero out-parameters; const pointers/references to
+// fixed-layout values, IObject pointers, function pointers, and callback cookies pass.
 static_assert(ZHLN::COM::ParameterCompliant<int32_t>());
 static_assert(ZHLN::COM::ParameterCompliant<const TestTransform&>());
+static_assert(ZHLN::COM::ParameterCompliant<const TestTransform*>());
 static_assert(ZHLN::COM::ParameterCompliant<TestTransform>());
-static_assert(ZHLN::COM::ParameterCompliant<void*>());
+static_assert(ZHLN::COM::ParameterCompliant<ZHLN::COM::IObject*>());
 static_assert(ZHLN::COM::ParameterCompliant<const ZHLN::COM::ChainInNode*>());
-static_assert(ZHLN::COM::ParameterCompliant<ZHLN::COM::ChainOutNode*>());
-static_assert(ZHLN::COM::ParameterCompliant<const std::string*>());
+static_assert(!ZHLN::COM::ParameterCompliant<TestTransform*>());
+static_assert(!ZHLN::COM::ParameterCompliant<TestTransform&>());
+static_assert(!ZHLN::COM::ParameterCompliant<ZHLN::COM::IObject**>());
+static_assert(!ZHLN::COM::ParameterAudit<std::tuple<void*>>::kCompliant);
+static_assert(ZHLN::COM::ParameterAudit<std::tuple<void (*)(void*) noexcept, void*>>::kCompliant);
+static_assert(!ZHLN::COM::ParameterCompliant<const std::string*>());
 static_assert(!ZHLN::COM::ParameterCompliant<std::string>());
 static_assert(!ZHLN::COM::ParameterCompliant<const std::string&>());
 
@@ -236,6 +270,7 @@ static_assert(ZHLN::Reflect::MethodSignature<void, true, int32_t, float>::Parame
 static_assert(std::is_same_v<ZHLN::Reflect::MethodSignature<void, true, int32_t>::ParameterTypes,
                              std::tuple<int32_t>>);
 static_assert(ZHLN::COM::InterfaceIdOf<ITestMath>() == ZHLN::COM::InterfaceIdOf<ITestMath>());
+static_assert(ZHLN::COM::InterfaceIdOf<ITestMath>().low == ZHLN::COM::InterfaceSignatureHash<ITestMath>());
 static_assert(ZHLN::COM::InterfaceIdOf<ITestMath>() != ZHLN::COM::InterfaceIdOf<ITestBuffer>());
 static_assert(std::is_standard_layout_v<ZHLN::COM::InterfaceID>);
 static_assert(std::is_standard_layout_v<ZHLN::COM::StringView>);
@@ -243,7 +278,6 @@ static_assert(std::is_standard_layout_v<ZHLN::COM::Span<const std::byte>>);
 static_assert(std::is_standard_layout_v<ZHLN::COM::Result<int32_t>>);
 static_assert(std::is_standard_layout_v<ZHLN::COM::Result<void>>);
 static_assert(std::is_standard_layout_v<ZHLN::COM::ChainInNode>);
-static_assert(std::is_standard_layout_v<ZHLN::COM::ChainOutNode>);
 static_assert(sizeof(ZHLN::COM::InterfaceID) == 2 * sizeof(uint64_t));
 static_assert(sizeof(ZHLN::COM::StringView) == sizeof(const char*) + sizeof(size_t));
 static_assert(sizeof(ZHLN::COM::Span<const std::byte>) == sizeof(const std::byte*) + sizeof(size_t));
@@ -496,31 +530,48 @@ struct COMTestSuite {
                 &driftedNode, [&](const ChainNodeA&) -> ZHLN::COM::Result<void> { return {}; });
             ZHLN::Test::ExpectFalse(nullData.HasValue());
             ZHLN::Test::ExpectTrue(nullData.error == ZHLN::COM::Error::NullArgument);
+            return {};
+        }
 
-            // Output chain rejects null head and populates caller-owned nodes in place.
-            const ZHLN::COM::Result<void> nullOutHead = ZHLN::COM::DispatchOutChain<ChainNodeA>(
-                nullptr, [&](ChainNodeA&) -> ZHLN::COM::Result<void> { return {}; });
-            ZHLN::Test::ExpectFalse(nullOutHead.HasValue());
-            ZHLN::Test::ExpectTrue(nullOutHead.error == ZHLN::COM::Error::NullArgument);
+        std::expected<void, ZHLN::ErrorCode> safe_sentinels_array_views_and_signature_query_ids_work() {
+            // SafeSentinel guarantees error/empty payloads initialize to nullptr / Invalid / Null, never slot 0.
+            const ZHLN::COM::Result<ZHLN::COM::IObject*> failedPtr = ZHLN::COM::Error::NullArgument;
+            ZHLN::Test::ExpectFalse(failedPtr.HasValue());
+            ZHLN::Test::ExpectTrue(failedPtr.value == nullptr);
 
-            ChainNodeA outA {};
-            ChainNodeB outB {};
-            const ZHLN::COM::Result<void> outOutcome = ZHLN::COM::DispatchOutChain<ChainNodeA, ChainNodeB>(
-                ZHLN::COM::OutChain(outA, outB), [&]<typename NodeT>(NodeT& dst) -> ZHLN::COM::Result<void> {
-                    if constexpr (std::is_same_v<NodeT, ChainNodeA>) {
-                        dst.width  = 2560;
-                        dst.height = 1440;
-                    } else if constexpr (std::is_same_v<NodeT, ChainNodeB>) {
-                        dst.exposure = 0.75F;
-                        dst.hdr      = true;
-                    }
-                    return {};
-                });
-            ZHLN::Test::ExpectTrue(outOutcome.HasValue());
-            ZHLN::Test::ExpectEq(outA.width, uint32_t {2560});
-            ZHLN::Test::ExpectEq(outA.height, uint32_t {1440});
-            ZHLN::Test::ExpectEq(outB.exposure, 0.75F);
-            ZHLN::Test::ExpectTrue(outB.hdr);
+            const ZHLN::COM::Option<ZHLN::Entity> emptyEntity {};
+            ZHLN::Test::ExpectFalse(emptyEntity.HasValue());
+            ZHLN::Test::ExpectTrue(emptyEntity.value == ZHLN::Entity {});
+
+            const ZHLN::COM::Result<ZHLN::TextureID> failedTex = ZHLN::COM::Error::AssetNotCached;
+            ZHLN::Test::ExpectFalse(failedTex.HasValue());
+            ZHLN::Test::ExpectTrue(failedTex.value == ZHLN::TextureID {});
+
+            // IArrayView<T> owns elements on producer heap and copies cleanly via CollectArrayView / CollectStringView.
+            const auto emptyView = ZHLN::COM::AdoptArrayView<uint32_t>(ZHLN::COM::MakeEmptyArrayView<uint32_t>());
+            ZHLN::Test::ExpectTrue(emptyView.has_value() && (*emptyView)->Items().size == 0U);
+
+            const auto collectedNums = ZHLN::COM::CollectArrayView<uint32_t>(
+                ZHLN::COM::MakeArrayView<uint32_t>(std::vector<uint32_t> {10U, 20U, 30U})
+            );
+            ZHLN::Test::ExpectTrue(collectedNums.has_value() && collectedNums->size() == 3U);
+            if (collectedNums.has_value() && collectedNums->size() == 3U) {
+                ZHLN::Test::ExpectEq((*collectedNums)[1], uint32_t {20U});
+            }
+
+            const auto collectedStr = ZHLN::COM::CollectStringView(ZHLN::COM::MakeCharArrayView("zahlen-view"));
+            ZHLN::Test::ExpectTrue(collectedStr.has_value() && *collectedStr == "zahlen-view");
+
+            // QueryRaw enforces InterfaceSignatureHash in InterfaceID::low: tampering with .low rejects the cast.
+            auto obj = ZHLN::COM::Ref<ITestBuffer>::Adopt(static_cast<ITestBuffer*>(new TestObject()));
+            const ZHLN::COM::InterfaceID exactId = ZHLN::COM::InterfaceIdOf<ITestMath>();
+            void* matched = obj->QueryRaw(exactId);
+            ZHLN::Test::ExpectTrue(matched != nullptr);
+            if (matched != nullptr) {
+                static_cast<ITestMath*>(matched)->Release();
+            }
+            const ZHLN::COM::InterfaceID driftedId {.high = exactId.high, .low = exactId.low ^ 0x1ULL};
+            ZHLN::Test::ExpectTrue(obj->QueryRaw(driftedId) == nullptr);
             return {};
         }
     };

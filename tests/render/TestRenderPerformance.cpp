@@ -147,7 +147,7 @@ void PrepareEngineForTest(ZHLN::COM::IEngine& engine) {
 
     // 4. Reset the main camera framing to defaults.
     auto& camReg = *engine.Entities();
-    const auto camEntity = camReg.SingletonEntity<ZHLN::Components::MainCameraTagComponent>().ValueOr(ZHLN::Entity::Null());
+    const auto camEntity = camReg.SingletonEntity<ZHLN::Components::MainCameraTagComponent>().ValueOr(ZHLN::Entity {});
     camReg.Patch<ZHLN::Components::CameraComponent>(camEntity, [](ZHLN::Components::CameraComponent& c) { c.camera = ZHLN::Camera {}; });
     engine.State()->ResetCullingStats();
 }
@@ -177,7 +177,7 @@ auto RunGeometryTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> s
     auto& reg = *engine.Entities();
     auto& rc = *engine.Graphics();
 
-    engine.Graphics()->PatchSettings([](auto& gfx) { gfx.environment.fullBright = 1; });
+    (void)engine.Graphics()->PatchSettings([](auto& gfx) { gfx.environment.fullBright = 1; });
 
     constexpr size_t kGridCols = 40;
     constexpr size_t kGridRows = 40;
@@ -205,12 +205,12 @@ auto RunGeometryTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> s
                 return std::unexpected(RenderPerfTestError::GeometryThroughputFailed);
             }
             const auto& mesh = meshOpt.value;
-            if (!ZHLN::Test::ExpectNe(mesh.posBuffer, ZHLN::BufferID::Invalid) ||
-                !ZHLN::Test::ExpectNe(mesh.tangentFrameBuffer, ZHLN::BufferID::Invalid) ||
-                !ZHLN::Test::ExpectNe(mesh.surfaceBuffer, ZHLN::BufferID::Invalid) ||
-                !ZHLN::Test::ExpectNe(mesh.meshletBuffer, ZHLN::BufferID::Invalid) ||
-                !ZHLN::Test::ExpectNe(mesh.meshletVertexBuffer, ZHLN::BufferID::Invalid) ||
-                !ZHLN::Test::ExpectNe(mesh.meshletTriBuffer, ZHLN::BufferID::Invalid)) {
+            if (!ZHLN::Test::ExpectNe(mesh.posBuffer, ZHLN::BufferID {}) ||
+                !ZHLN::Test::ExpectNe(mesh.tangentFrameBuffer, ZHLN::BufferID {}) ||
+                !ZHLN::Test::ExpectNe(mesh.surfaceBuffer, ZHLN::BufferID {}) ||
+                !ZHLN::Test::ExpectNe(mesh.meshletBuffer, ZHLN::BufferID {}) ||
+                !ZHLN::Test::ExpectNe(mesh.meshletVertexBuffer, ZHLN::BufferID {}) ||
+                !ZHLN::Test::ExpectNe(mesh.meshletTriBuffer, ZHLN::BufferID {})) {
                 return std::unexpected(RenderPerfTestError::GeometryThroughputFailed);
             }
         }
@@ -273,7 +273,7 @@ auto RunLightingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> s
 
     auto& reg = *engine.Entities();
 
-    engine.Graphics()->PatchSettings([](auto& gfx) {
+    (void)engine.Graphics()->PatchSettings([](auto& gfx) {
         gfx.environment.fullBright      = 0;
         gfx.environment.ambientExposure = 8.0f;
     });
@@ -349,7 +349,7 @@ auto RunParticlesTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> 
     auto& rc = *engine.Graphics();
 
     constexpr uint32_t  kMaxParticles = 20000;
-    ZHLN::TextureID fireTex       = rc.CreateProceduralTexture("vfx_perf_spark", ZHLN::Extent2D{64, 64}, GenerateProceduralDecalTexture(64, 255, 200, 50), true);
+    ZHLN::TextureID fireTex       = rc.CreateProceduralTexture("vfx_perf_spark", ZHLN::Extent2D{64, 64}, GenerateProceduralDecalTexture(64, 255, 200, 50), true).ValueOr(ZHLN::TextureID {});
 
     reg.Spawn(
         ZHLN::Components::TransformComponent {.position = ZHLN::FVec3{0.0f, 0.0f, 0.0f}}, ZHLN::Components::ParticleEmitterComponent {
@@ -465,7 +465,7 @@ auto RunDecalsTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> std
     );
 
     auto decalPixels = GenerateProceduralDecalTexture(64, 255, 40, 20);
-    auto decalTex    = rc.CreateProceduralTexture("vfx_perf_decal", ZHLN::Extent2D{64, 64}, decalPixels, true);
+    auto decalTex    = rc.CreateProceduralTexture("vfx_perf_decal", ZHLN::Extent2D{64, 64}, decalPixels, true).ValueOr(ZHLN::TextureID {});
 
     constexpr size_t kDecalCount = 100;
     for (size_t i = 0; i < kDecalCount; ++i) {
@@ -569,10 +569,10 @@ auto RunPostProcessingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode
     auto& reg = *engine.Entities();
 
     for (ZHLN::Entity camEnt: reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>()) {
-        engine.Graphics()->PatchSettings([](auto& gfx) { gfx.antiAliasing.mode        = ZHLN::AAMode::SMAA; });
+        (void)engine.Graphics()->PatchSettings([](auto& gfx) { gfx.antiAliasing.mode        = ZHLN::AAMode::SMAA; });
     }
 
-    engine.Graphics()->PatchSettings([](auto& gfx) {
+    (void)engine.Graphics()->PatchSettings([](auto& gfx) {
         gfx.environment.fullBright      = 0;
         gfx.environment.ambientExposure = 10.0f;
         gfx.post.vignetteIntensity      = 1.2f;
@@ -604,7 +604,7 @@ auto RunRayTracingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) ->
     ZHLN::Println("\n  {}--- GPU Subsystem 8: Hardware Ray Tracing (RTR / RT Shadows) [{}] ---{}", ZHLN::Color::Cyan, GetModeLabel(mode), ZHLN::Color::Reset);
 
     auto& rc = *engine.Graphics();
-    if (!rc.Info().rayTracingSupported) {
+    if (!rc.Info().ValueOr(ZHLN::COM::GraphicsDeviceInfo {}).rayTracingSupported) {
         ZHLN::Println("    [SKIP] Device does not support Hardware Ray Tracing (VK_KHR_ray_tracing / VK_KHR_ray_query).");
         return {};
     }
@@ -613,7 +613,7 @@ auto RunRayTracingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) ->
 
     auto& reg = *engine.Entities();
 
-    engine.Graphics()->PatchSettings([](auto& gfx) {
+    (void)engine.Graphics()->PatchSettings([](auto& gfx) {
         gfx.environment.fullBright       = 0;
         gfx.environment.ambientExposure  = 6.0f;
         gfx.post.enableSSR               = 0;
@@ -714,7 +714,7 @@ auto RunGrandMasterTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -
     auto& reg = *engine.Entities();
     auto& rc = *engine.Graphics();
 
-    const bool useHardwareRT = rc.Info().rayTracingSupported;
+    const bool useHardwareRT = rc.Info().ValueOr(ZHLN::COM::GraphicsDeviceInfo {}).rayTracingSupported;
     ZHLN::Println("    [Pipeline Configuration] Hardware Ray Tracing Available: {}", useHardwareRT ? "YES (RTR Active)" : "NO (SSR Fallback)");
 
     // 1. Scene Backdrop & Floor
@@ -773,7 +773,7 @@ auto RunGrandMasterTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -
     }
 
     // 4. GPU Particle Emitter (10,000 Particles)
-    auto sparkTex = rc.CreateProceduralTexture("vfx_perf_spark", ZHLN::Extent2D{64, 64}, GenerateProceduralDecalTexture(64, 255, 180, 40), true);
+    auto sparkTex = rc.CreateProceduralTexture("vfx_perf_spark", ZHLN::Extent2D{64, 64}, GenerateProceduralDecalTexture(64, 255, 180, 40), true).ValueOr(ZHLN::TextureID {});
     reg.Spawn(
         ZHLN::Components::TransformComponent {.position = ZHLN::FVec3{0.0f, 1.0f, 0.0f}}, ZHLN::Components::ParticleEmitterComponent {
                                                                                             .params =
@@ -864,10 +864,10 @@ auto RunGrandMasterTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -
 
     // 8. Configure Post-Processing
     for (ZHLN::Entity camEnt: reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>()) {
-        engine.Graphics()->PatchSettings([](auto& gfx) { gfx.antiAliasing.mode        = ZHLN::AAMode::SMAA; });
+        (void)engine.Graphics()->PatchSettings([](auto& gfx) { gfx.antiAliasing.mode        = ZHLN::AAMode::SMAA; });
     }
 
-    engine.Graphics()->PatchSettings([useHardwareRT](auto& gfx) {
+    (void)engine.Graphics()->PatchSettings([useHardwareRT](auto& gfx) {
         gfx.environment.fullBright       = 0;
         gfx.environment.ambientExposure  = 10.0f;
         gfx.post.vignetteIntensity       = 1.15f;

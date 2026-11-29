@@ -94,7 +94,7 @@ void LightingSystem::Update(ECS::Query<const Components::LightComponent, const C
     // first, then nearest-and-brightest.
     struct RankedLight {
         LightDesc desc;
-        Entity    entity   = Entity::Null();
+        Entity    entity {};
         float     score    = 0.0f;
         bool      pinned   = false;
         bool      isRanged = false;

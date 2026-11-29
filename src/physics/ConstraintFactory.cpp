@@ -135,8 +135,8 @@ auto CreateNativeConstraint(JPH::Body* b1, JPH::Body* b2, const ConeConstraint& 
 
 auto PhysicsContext::CreateConstraintVariant(Physics::BodyID b1, Physics::BodyID b2, const Physics::ConstraintVariant& params)
     -> Physics::ConstraintID {
-    if (b1 == Physics::BodyID::Null() || b2 == Physics::BodyID::Null() || b1 == b2) {
-        return Physics::ConstraintID::Null();
+    if (b1 == Physics::BodyID {} || b2 == Physics::BodyID {} || b1 == b2) {
+        return Physics::ConstraintID {};
     }
     auto&                       world  = GetInternalWorld();
     const Physics::ConstraintID handle = world.AllocateConstraintID();

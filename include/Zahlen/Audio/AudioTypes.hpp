@@ -5,14 +5,19 @@
 
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Core/Reflection/Enums.hpp>
+#include <Zahlen/Core/ResourceID.hpp>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <type_traits>
 #include <utility>
 
 namespace ZHLN {
 
-enum class VoiceID : uint64_t { Invalid = 0 };
+struct VoiceTag {};
+using VoiceID = ResourceID<VoiceTag, 0>;
+static_assert(sizeof(VoiceID) == 8 && std::is_standard_layout_v<VoiceID> && std::is_trivially_copyable_v<VoiceID>);
 
 enum class AudioBus : uint8_t {
     Master   = 0,
@@ -26,19 +31,19 @@ inline constexpr size_t kAudioBusCount  = 6;
 inline constexpr size_t kMaxAudioBuses  = 16;
 
 struct AudioBusID {
-    uint8_t index = std::to_underlying(AudioBus::SFX);
+    uint8_t index = 0xFFu;
 
     constexpr AudioBusID() noexcept = default;
     // Implicit from built-in AudioBus so callers can pass AudioBus::Music / AudioBus::SFX directly.
     constexpr AudioBusID(AudioBus builtin) noexcept : index(std::to_underlying(builtin)) {}
     explicit constexpr AudioBusID(uint8_t rawIndex) noexcept : index(rawIndex) {}
 
-    [[nodiscard]] static constexpr auto Invalid() noexcept -> AudioBusID { return AudioBusID(0xFFu); }
-    [[nodiscard]] constexpr auto        IsValid() const noexcept -> bool { return index < kMaxAudioBuses; }
-    [[nodiscard]] constexpr auto        SlotIndex() const noexcept -> size_t { return static_cast<size_t>(index); }
-    constexpr auto                      operator==(const AudioBusID&) const noexcept -> bool = default;
+    [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return index < kMaxAudioBuses; }
+    [[nodiscard]] constexpr explicit operator bool() const noexcept { return IsValid(); }
+    [[nodiscard]] constexpr auto SlotIndex() const noexcept -> size_t { return static_cast<size_t>(index); }
+    constexpr auto               operator<=>(const AudioBusID&) const noexcept = default;
 };
-static_assert(std::is_trivially_copyable_v<AudioBusID>);
+static_assert(std::is_standard_layout_v<AudioBusID> && std::is_trivially_copyable_v<AudioBusID>);
 
 enum class AudioAttenuationModel : uint8_t {
     None            = 0,
@@ -152,3 +157,10 @@ struct AudioReverbConfig {
 static_assert(std::is_trivially_copyable_v<AudioReverbConfig>);
 
 } // namespace ZHLN
+
+template <>
+struct std::hash<ZHLN::AudioBusID> {
+    [[nodiscard]] constexpr auto operator()(ZHLN::AudioBusID id) const noexcept -> std::size_t {
+        return std::hash<uint8_t> {}(id.index);
+    }
+};

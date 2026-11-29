@@ -4,6 +4,7 @@
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/COM/FrameTypes.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
+#include <Zahlen/Core/COM/Reflect.hpp>
 
 namespace ZHLN::COM {
 // Optional queryable capability; IEngine's existing vtable stays unchanged.
@@ -25,4 +26,7 @@ struct IFramePipeline: IObject {
   protected:
     ~IFramePipeline() = default;
 };
+
+static_assert(AuditInterfaceABI<IFramePipeline>(), "IFramePipeline violates the COM ABI rules.");
+
 } // namespace ZHLN::COM

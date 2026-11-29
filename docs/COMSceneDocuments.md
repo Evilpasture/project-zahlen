@@ -35,8 +35,9 @@ are applied through components/graphics. Lights retain spot cones, pinned and
 baked ownership flags. Prefabs use cached identity and composable COM spawn
 slices (`SpawnPose`, `SpawnPhysicsDesc`, `SpawnVisualOverride`, `SpawnLightingDesc`);
 kinematic prefabs receive one root box body, not a body per visual part.
-`GetPrefabBounds(hash, OutChain(PrefabBoundsInfo))` copies the union of part-local
-AABBs needed to preserve that existing collider policy. No prefab is borrowed.
+`GetPrefabBounds(hash)` returns `Result<PrefabBoundsInfo>` with the union of
+part-local AABBs needed to preserve that existing collider policy. No prefab is
+borrowed.
 
 `Instance` owns entity-ID vectors, not GPU resources. Core still owns scene
 cleanup. On an instantiation failure, newly recorded entities are Despawned

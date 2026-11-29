@@ -81,9 +81,9 @@ auto UploadStudioAsset(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphic
         std::optional<ErrorCode> textureError;
         const auto desc = StudioMaterial::Resolve(
             [&](std::string_view name, std::span<const std::byte> bytes, Extent2D extent, bool srgb) -> TextureID {
-                if (textureError) return TextureID::Invalid;
+                if (textureError) return TextureID {};
                 const auto texture = graphics.CreateTexture(std::string_view(std::string(virtualPath) + "#studio_" + std::string(name)), bytes, extent, srgb);
-                if (!texture.HasValue()) { textureError = texture.error; return TextureID::Invalid; }
+                if (!texture.HasValue()) { textureError = texture.error; return TextureID {}; }
                 if (std::find(upload.textures.begin(), upload.textures.end(), texture.value) == upload.textures.end())
                     upload.textures.push_back(texture.value);
                 return texture.value;

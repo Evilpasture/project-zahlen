@@ -13,7 +13,7 @@ auto EnsureAnimator(COM::IEntities& entities, Entity entity) -> const Animation:
     if (const auto* existing = entities.Get<Animation::AnimatorComponent>(entity))
         return existing;
     const auto* inst = entities.Get<Components::PrefabInstanceComponent>(entity);
-    if (inst == nullptr || !inst->animated || inst->prefabAsset == InvalidAssetID)
+    if (inst == nullptr || !inst->animated || inst->prefabAsset == AssetID {})
         return nullptr;
     if (inst->animationCount == 0 && inst->skeletonCount == 0)
         return nullptr;
@@ -84,7 +84,7 @@ bool SetIK(COM::IEntities& entities, Entity entity, const IK::TwoBoneComponent& 
             chain.weight > 1 || !std::isfinite(chain.targetPosition.LengthSquared()) || !std::isfinite(chain.targetRotation.LengthSquared()) ||
             !std::isfinite(chain.poleVector.LengthSquared()) || !std::isfinite(chain.targetOffset.LengthSquared()))
             return false;
-        if (chain.targetEntity != Entity::Null() && !entities.IsAlive(chain.targetEntity))
+        if (chain.targetEntity != Entity {} && !entities.IsAlive(chain.targetEntity))
             return false;
     }
     return entities.Attach(entity, ik) != nullptr;

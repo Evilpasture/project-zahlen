@@ -131,8 +131,8 @@ inline void AppendPrefabCollider(OwnedCompound& compound, const ModelCollider& s
 
 struct ModelPart {
     String64   name;
-    AssetID    meshAsset     = InvalidAssetID;
-    MaterialID materialAsset = InvalidMaterialID;
+    AssetID    meshAsset {};
+    MaterialID materialAsset {};
     Mesh       mesh;
     Material   defaultMaterial;
 

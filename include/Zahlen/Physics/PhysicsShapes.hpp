@@ -67,7 +67,7 @@ struct TriangleMesh {
 // A pre-cached collision mesh resolved through CollisionAssetResolver at
 // body-creation time; the cache keeps its own snapshot.
 struct MeshAsset {
-    CollisionAssetID id = CollisionAssetID::Invalid;
+    CollisionAssetID id {};
 };
 
 struct HeightField {
@@ -172,7 +172,7 @@ template <typename... Shapes>
                     }
                 }
             } else if constexpr (std::is_same_v<S, MeshAsset>) {
-                valid = child.shape.id != CollisionAssetID::Invalid;
+                valid = child.shape.id.IsValid();
             } else if constexpr (std::is_same_v<S, Compound>) {
                 valid = ValidateCompound<Shapes...>(child.shape, depth + 1U);
             }

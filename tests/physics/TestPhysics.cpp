@@ -162,7 +162,7 @@ struct PhysicsTestSuite {
             );
             ZHLN::Test::ExpectTrue(target.HasValue());
 
-            const auto hit = sim.Raycast(DVec3 {0.0, 0.0, 0.0}, FVec3 {0.0f, 0.0f, 1.0f}, 20.0f, ZHLN::Physics::BodyID::Null());
+            const auto hit = sim.Raycast(DVec3 {0.0, 0.0, 0.0}, FVec3 {0.0f, 0.0f, 1.0f}, 20.0f, ZHLN::Physics::BodyID {});
             ZHLN::Test::ExpectTrue(hit.hasHit);
             ZHLN::Test::ExpectEq(hit.bodyID, target.value);
             ZHLN::Test::ExpectTrue(std::abs(hit.position.z - 4.0) < 0.05);
@@ -172,7 +172,7 @@ struct PhysicsTestSuite {
             ZHLN::Test::ExpectFalse(ignored.hasHit);
 
             const auto nearby = sim.BodiesInSphere(DVec3 {0.0, 0.0, 5.0}, 2.5f);
-            ZHLN::Test::ExpectEq(nearby.size(), 1u);
+            ZHLN::Test::ExpectTrue(nearby.has_value() && nearby->size() == 1u);
 
             const std::array<ZHLN::Physics::BodyID, 1> toDestroy {ZHLN::Physics::BodyID(target.value)};
             sim.DestroyBodies(ZHLN::COM::Span<const ZHLN::Physics::BodyID>(toDestroy.data(), toDestroy.size()));
@@ -218,7 +218,7 @@ struct PhysicsTestSuite {
             ZHLN::Test::ExpectTrue(teleported.HasValue() && std::abs(teleported.value.x - (-4.0)) < 1e-3);
 
             const auto capsuleChar = sim.CreateCapsuleCharacter(0.6f, 0.3f, ZHLN::Physics::CharacterBody {.position = DVec3 {2.0, 1.5, 0.0}});
-            ZHLN::Test::ExpectTrue(capsuleChar.HasValue() && capsuleChar.value != ZHLN::Physics::CharacterID::Null());
+            ZHLN::Test::ExpectTrue(capsuleChar.HasValue() && capsuleChar.value != ZHLN::Physics::CharacterID {});
             return {};
         }
 
@@ -252,7 +252,7 @@ struct PhysicsTestSuite {
             meshDesc.indices  = {idx, 6};
             const auto meshBody = sim.CreateBody(meshDesc, ZHLN::Physics::StaticBody {});
             ZHLN::Test::ExpectTrue(meshBody.HasValue());
-            const auto hit = sim.Raycast({0.0, 4.0, 0.0}, {0.0f, -1.0f, 0.0f}, 10.0f, ZHLN::Physics::BodyID::Null());
+            const auto hit = sim.Raycast({0.0, 4.0, 0.0}, {0.0f, -1.0f, 0.0f}, 10.0f, ZHLN::Physics::BodyID {});
             ZHLN::Test::ExpectTrue(hit.hasHit && hit.bodyID == meshBody.value);
             sim.ClearMeshShapeCache();
             return {};
@@ -297,21 +297,21 @@ struct PhysicsTestSuite {
 
             // Top-level and nested MeshAsset validation: Invalid ID -> InvalidArgument, uncached valid ID -> AssetNotCached.
             const auto badTopMesh = sim.CreateBody(
-                ZHLN::Physics::MeshAsset {.id = ZHLN::CollisionAssetID::Invalid}, ZHLN::Physics::StaticBody {});
+                ZHLN::Physics::MeshAsset {.id = {}}, ZHLN::Physics::StaticBody {});
             ZHLN::Test::ExpectTrue(!badTopMesh.HasValue() && badTopMesh.error == ZHLN::ErrorCode(ZHLN::COM::Error::InvalidArgument));
 
             const auto uncachedTopMesh = sim.CreateBody(
-                ZHLN::Physics::MeshAsset {.id = static_cast<ZHLN::CollisionAssetID>(99u)}, ZHLN::Physics::StaticBody {});
+                ZHLN::Physics::MeshAsset {.id = ZHLN::CollisionAssetID {99u}}, ZHLN::Physics::StaticBody {});
             ZHLN::Test::ExpectTrue(!uncachedTopMesh.HasValue() && uncachedTopMesh.error == ZHLN::ErrorCode(ZHLN::COM::Error::AssetNotCached));
 
             const auto invalidNestedCompound = ZHLN::Physics::MakeCompound(
-                ZHLN::Physics::Placed {ZHLN::Physics::MeshAsset {.id = ZHLN::CollisionAssetID::Invalid}});
+                ZHLN::Physics::Placed {ZHLN::Physics::MeshAsset {.id = {}}});
             const auto badNestedRes = sim.CreateBody(invalidNestedCompound, ZHLN::Physics::StaticBody {});
             ZHLN::Test::ExpectTrue(!badNestedRes.HasValue() && badNestedRes.error == ZHLN::ErrorCode(ZHLN::COM::Error::InvalidArgument));
 
             const auto uncachedNestedCompound = ZHLN::Physics::MakeCompound(
                 ZHLN::Physics::Placed {ZHLN::Physics::Box {{0.5f, 0.5f, 0.5f}}},
-                ZHLN::Physics::Placed {ZHLN::Physics::MeshAsset {.id = static_cast<ZHLN::CollisionAssetID>(77u)}});
+                ZHLN::Physics::Placed {ZHLN::Physics::MeshAsset {.id = ZHLN::CollisionAssetID {77u}}});
             const auto uncachedNestedRes = sim.CreateBody(uncachedNestedCompound, ZHLN::Physics::StaticBody {});
             ZHLN::Test::ExpectTrue(!uncachedNestedRes.HasValue() && uncachedNestedRes.error == ZHLN::ErrorCode(ZHLN::COM::Error::AssetNotCached));
             return {};
@@ -331,7 +331,7 @@ struct PhysicsTestSuite {
             static_assert(ZHLN::Physics::CharacterShape<decltype(outer)>);
 
             const auto nestedDyn = sim.CreateBody(outer, ZHLN::Physics::DynamicBody {.position = {0.0, 5.0, 0.0}});
-            ZHLN::Test::ExpectTrue(nestedDyn.HasValue() && nestedDyn.value != ZHLN::Physics::DynamicBodyID::Null());
+            ZHLN::Test::ExpectTrue(nestedDyn.HasValue() && nestedDyn.value != ZHLN::Physics::DynamicBodyID {});
 
             // Runtime CompoundBuilder with nested Compound child.
             const auto                        innerNodes = inner.MakeNodes();
@@ -340,7 +340,7 @@ struct PhysicsTestSuite {
             builder.Add(ZHLN::Physics::Box {{0.5f, 0.5f, 0.5f}}, {0.0f, 0.0f, 2.0f});
             builder.Add(ZHLN::Physics::Compound {.children = innerNodes}, {0.0f, 2.0f, 0.0f});
             const auto builtBody = sim.CreateBody(builder.View(scratch), ZHLN::Physics::StaticBody {.position = {10.0, 0.0, 0.0}});
-            ZHLN::Test::ExpectTrue(builtBody.HasValue() && builtBody.value != ZHLN::Physics::StaticBodyID::Null());
+            ZHLN::Test::ExpectTrue(builtBody.HasValue() && builtBody.value != ZHLN::Physics::StaticBodyID {});
 
             // Raycast hits the nested inner sphere at world (10 + 1, 0 + 2, 0) = (11, 2, 0).
             const auto hit = sim.Raycast(DVec3 {11.0, 6.0, 0.0}, FVec3 {0.0f, -1.0f, 0.0f}, 10.0f);
@@ -435,7 +435,7 @@ struct PhysicsTestSuite {
                     .maxAngle    = ZHLN::RadF {std::numbers::pi_v<float> * 0.5f},
                     .limitEnabled = true,
                 });
-            ZHLN::Test::ExpectTrue(hinge.HasValue() && hinge.value != ZHLN::Physics::HingeConstraintID::Null());
+            ZHLN::Test::ExpectTrue(hinge.HasValue() && hinge.value != ZHLN::Physics::HingeConstraintID {});
             sim.SetTargetAngle(hinge.value, ZHLN::RadF {-0.5f});
 
             // Slider along +X at world (0, 6, 0) driven to targetPosition = +1.5m.
@@ -454,7 +454,7 @@ struct PhysicsTestSuite {
                     .limitEnabled   = true,
                     .targetPosition = 1.5f,
                 });
-            ZHLN::Test::ExpectTrue(slider.HasValue() && slider.value != ZHLN::Physics::SliderConstraintID::Null());
+            ZHLN::Test::ExpectTrue(slider.HasValue() && slider.value != ZHLN::Physics::SliderConstraintID {});
             sim.SetTargetPosition(slider.value, 1.5f);
 
             // Cone constraint at (0, 10, 4) and DistanceConstraint holding distBody within 3.2m of anchor.
@@ -507,7 +507,7 @@ struct PhysicsTestSuite {
             const auto selfConstraint = sim.CreateConstraint(anchor.value, anchor.value, ZHLN::Physics::FixedConstraint {});
             ZHLN::Test::ExpectTrue(!selfConstraint.HasValue() && selfConstraint.error == ZHLN::ErrorCode(ZHLN::COM::Error::InvalidArgument));
 
-            const auto nullBodyConstraint = sim.CreateConstraint(ZHLN::Physics::BodyID::Null(), bob.value, ZHLN::Physics::PointConstraint {});
+            const auto nullBodyConstraint = sim.CreateConstraint(ZHLN::Physics::BodyID {}, bob.value, ZHLN::Physics::PointConstraint {});
             ZHLN::Test::ExpectTrue(!nullBodyConstraint.HasValue() && nullBodyConstraint.error == ZHLN::ErrorCode(ZHLN::COM::Error::InvalidArgument));
 
             const auto badLimits = sim.CreateConstraint(
@@ -546,7 +546,7 @@ struct PhysicsTestSuite {
             const ZHLN::Entity ballEntity   = entities.Spawn(ZHLN::Components::DynamicBodyComponent {.bodyID = ball.value});
             ZHLN::Test::ExpectTrue(sim.EntityForBody(sensor.value) == sensorEntity);
             ZHLN::Test::ExpectTrue(sim.EntityForBody(ball.value) == ballEntity);
-            ZHLN::Test::ExpectTrue(sim.EntityForBody(floor.value) == ZHLN::Entity::Null());
+            ZHLN::Test::ExpectTrue(sim.EntityForBody(floor.value) == ZHLN::Entity {});
 
             // Raycasts and shapecasts pass straight through sensor volumes, while overlap queries include them.
             const auto rayDown = sim.Raycast(DVec3 {0.0, 2.8, 0.0}, FVec3 {0.0f, -1.0f, 0.0f}, 10.0f, ball.value);
@@ -567,21 +567,27 @@ struct PhysicsTestSuite {
             bool sawFloorHit   = false;
             for (int step = 0; step < 90; ++step) {
                 sim.Step(1.0f / 60.0f);
-                for (const auto& ev : sim.TriggerEvents()) {
-                    if (ev.sensorBody == sensor.value && ev.otherBody == ball.value) {
-                        ZHLN::Test::ExpectTrue(ev.sensorEntity == sensorEntity);
-                        ZHLN::Test::ExpectTrue(ev.otherEntity == ballEntity);
-                        if (ev.type == ZHLN::Physics::ContactType::Added) sawAdded = true;
-                        if (ev.type == ZHLN::Physics::ContactType::Removed) sawRemoved = true;
+                if (const auto trig = sim.TriggerEvents(); trig.has_value()) {
+                    for (const auto& ev : *trig) {
+                        if (ev.sensorBody == sensor.value && ev.otherBody == ball.value) {
+                            ZHLN::Test::ExpectTrue(ev.sensorEntity == sensorEntity);
+                            ZHLN::Test::ExpectTrue(ev.otherEntity == ballEntity);
+                            if (ev.type == ZHLN::Physics::ContactType::Added) sawAdded = true;
+                            if (ev.type == ZHLN::Physics::ContactType::Removed) sawRemoved = true;
+                        }
                     }
                 }
-                for (const auto& sc : sim.SensorEvents()) {
-                    ZHLN::Test::ExpectTrue(sc.isSensor);
-                    ZHLN::Test::ExpectEq(sc.impulse, 0.0f);
+                if (const auto sens = sim.SensorEvents(); sens.has_value()) {
+                    for (const auto& sc : *sens) {
+                        ZHLN::Test::ExpectTrue(sc.isSensor);
+                        ZHLN::Test::ExpectEq(sc.impulse, 0.0f);
+                    }
                 }
-                for (const auto& c : sim.ContactEvents()) {
-                    if (!c.isSensor && (c.body1 == floor.value || c.body2 == floor.value)) {
-                        sawFloorHit = true;
+                if (const auto cont = sim.ContactEvents(); cont.has_value()) {
+                    for (const auto& c : *cont) {
+                        if (!c.isSensor && (c.body1 == floor.value || c.body2 == floor.value)) {
+                            sawFloorHit = true;
+                        }
                     }
                 }
             }
@@ -597,17 +603,19 @@ struct PhysicsTestSuite {
             const auto character = sim.CreateCapsuleCharacter(
                 0.5f, 0.3f, ZHLN::Physics::CharacterBody {.position = DVec3 {0.0, 2.0, 0.0}}
             );
-            if (ZHLN::Test::ExpectTrue(character.HasValue() && character.value != ZHLN::Physics::CharacterID::Null())) {
+            if (ZHLN::Test::ExpectTrue(character.HasValue() && character.value != ZHLN::Physics::CharacterID {})) {
                 const ZHLN::Entity charEntity =
                     entities.Spawn(ZHLN::Components::CharacterBodyComponent {.bodyID = character.value});
                 sim.SetVelocity(character.value, FVec3 {0.0f, -1.0f, 0.0f});
                 sim.Step(1.0f / 60.0f);
                 bool sawCharacterTrigger = false;
-                for (const auto& ev : sim.TriggerEvents()) {
-                    if (ev.sensorBody == sensor.value && ev.otherBody == character.value) {
-                        ZHLN::Test::ExpectTrue(ev.sensorEntity == sensorEntity);
-                        ZHLN::Test::ExpectTrue(ev.otherEntity == charEntity);
-                        sawCharacterTrigger = true;
+                if (const auto trig = sim.TriggerEvents(); trig.has_value()) {
+                    for (const auto& ev : *trig) {
+                        if (ev.sensorBody == sensor.value && ev.otherBody == character.value) {
+                            ZHLN::Test::ExpectTrue(ev.sensorEntity == sensorEntity);
+                            ZHLN::Test::ExpectTrue(ev.otherEntity == charEntity);
+                            sawCharacterTrigger = true;
+                        }
                     }
                 }
                 ZHLN::Test::ExpectTrue(sawCharacterTrigger);

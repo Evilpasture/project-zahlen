@@ -67,8 +67,8 @@ struct ResolvedMeshMaterial {
 };
 
 [[nodiscard]] inline bool MeshletsUsable(const Mesh& mesh, BufferID skinnedVertexBuffer) noexcept {
-    return mesh.meshletCount > 0 && mesh.meshletBuffer != BufferID::Invalid && mesh.meshletVertexBuffer != BufferID::Invalid &&
-           mesh.meshletTriBuffer != BufferID::Invalid && skinnedVertexBuffer == BufferID::Invalid;
+    return mesh.meshletCount > 0 && mesh.meshletBuffer != BufferID {} && mesh.meshletVertexBuffer != BufferID {} &&
+           mesh.meshletTriBuffer != BufferID {} && skinnedVertexBuffer == BufferID {};
 }
 
 struct BindlessIndices {
@@ -81,7 +81,7 @@ struct BindlessIndices {
 constexpr uint32_t kNoFilmTexture = 0xFFFFu;
 
 [[nodiscard]] uint32_t OptionalTextureIndex(RenderContext::Impl* impl, TextureID handle) noexcept {
-    if (handle == TextureID::Invalid) {
+    if (handle == TextureID {}) {
         return kNoFilmTexture;
     }
     return impl->textureManager.GetBindlessIndex(handle) & kNoFilmTexture;
@@ -89,10 +89,10 @@ constexpr uint32_t kNoFilmTexture = 0xFFFFu;
 
 [[nodiscard]] BindlessIndices ResolveMaterialTextures(RenderContext::Impl* impl, const Material& material) noexcept {
     return {
-        .albedo   = (material.albedoMap != TextureID::Invalid) ? impl->textureManager.GetBindlessIndex(material.albedoMap) : 1,
-        .normal   = (material.normalMap != TextureID::Invalid) ? impl->textureManager.GetBindlessIndex(material.normalMap) : 2,
-        .pbr      = (material.pbrMap != TextureID::Invalid) ? impl->textureManager.GetBindlessIndex(material.pbrMap) : 1,
-        .emissive = (material.emissiveMap != TextureID::Invalid) ? impl->textureManager.GetBindlessIndex(material.emissiveMap) : 1
+        .albedo   = (material.albedoMap != TextureID {}) ? impl->textureManager.GetBindlessIndex(material.albedoMap) : 1,
+        .normal   = (material.normalMap != TextureID {}) ? impl->textureManager.GetBindlessIndex(material.normalMap) : 2,
+        .pbr      = (material.pbrMap != TextureID {}) ? impl->textureManager.GetBindlessIndex(material.pbrMap) : 1,
+        .emissive = (material.emissiveMap != TextureID {}) ? impl->textureManager.GetBindlessIndex(material.emissiveMap) : 1
     };
 }
 
@@ -298,15 +298,13 @@ struct InstanceDataDesc {
 
 [[nodiscard]] std::optional<ResolvedMeshMaterial>
     ResolveDrawInputs(RenderContext::Impl* impl, const Material& material, const Mesh& mesh, BufferID skinnedVertexBuffer) noexcept {
-    using enum BufferID;
-
     auto* posMesh        = impl->geometry.Resolve(mesh.posBuffer);
     auto* frameMesh      = impl->geometry.Resolve(mesh.tangentFrameBuffer);
     auto* surfaceMesh    = impl->geometry.Resolve(mesh.surfaceBuffer);
     auto* nativeMaterial = impl->pipelines.Resolve(material.pipeline);
 
-    if (posMesh == nullptr || surfaceMesh == nullptr || (mesh.tangentFrameBuffer != Invalid && frameMesh == nullptr) ||
-        (skinnedVertexBuffer != Invalid && frameMesh == nullptr) || nativeMaterial == nullptr) [[unlikely]] {
+    if (posMesh == nullptr || surfaceMesh == nullptr || (mesh.tangentFrameBuffer.IsValid() && frameMesh == nullptr) ||
+        (skinnedVertexBuffer.IsValid() && frameMesh == nullptr) || nativeMaterial == nullptr) [[unlikely]] {
         return std::nullopt;
     }
 
@@ -316,19 +314,19 @@ struct InstanceDataDesc {
     res.surfaceMesh = surfaceMesh;
     res.material    = nativeMaterial;
 
-    if (material.prePassPipeline != PipelineID::Invalid) {
+    if (material.prePassPipeline.IsValid()) {
         res.prePassMaterial = impl->pipelines.Resolve(material.prePassPipeline);
     }
 
-    res.skinMesh  = (mesh.skinBuffer != Invalid) ? impl->geometry.Resolve(mesh.skinBuffer) : nullptr;
-    res.indexMesh = (mesh.indexBuffer != Invalid) ? impl->geometry.Resolve(mesh.indexBuffer) : nullptr;
+    res.skinMesh  = mesh.skinBuffer.IsValid() ? impl->geometry.Resolve(mesh.skinBuffer) : nullptr;
+    res.indexMesh = mesh.indexBuffer.IsValid() ? impl->geometry.Resolve(mesh.indexBuffer) : nullptr;
 
-    res.finalPosMesh = (skinnedVertexBuffer != Invalid) ? impl->geometry.Resolve(skinnedVertexBuffer) : res.posMesh;
+    res.finalPosMesh = skinnedVertexBuffer.IsValid() ? impl->geometry.Resolve(skinnedVertexBuffer) : res.posMesh;
 
     if (res.finalPosMesh == nullptr) [[unlikely]] {
         return std::nullopt;
     }
-    if (skinnedVertexBuffer != Invalid && (res.finalPosMesh->vertexCount < posMesh->vertexCount ||
+    if (skinnedVertexBuffer.IsValid() && (res.finalPosMesh->vertexCount < posMesh->vertexCount ||
                                            res.finalPosMesh->buffer.Size() < static_cast<size_t>(res.finalPosMesh->vertexCount) *
                                                                                  (sizeof(VertexPosition) + sizeof(VertexTangentFrame)))) [[unlikely]] {
         return std::nullopt;
@@ -355,7 +353,7 @@ struct InstanceDataDesc {
     if (res.posMesh == res.surfaceMesh) {
         res.surfaceAddr = Vk::DeviceAddress<VertexSurface>::Cast(res.posAddr + static_cast<std::ptrdiff_t>(RenderContext::Impl::kMaxDebugVertices));
     }
-    if (skinnedVertexBuffer != Invalid) {
+    if (skinnedVertexBuffer.IsValid()) {
         res.frameAddr = Vk::DeviceAddress<VertexTangentFrame>::Cast(res.posAddr + static_cast<std::ptrdiff_t>(res.finalPosMesh->vertexCount));
     }
 
@@ -387,7 +385,6 @@ struct DrawAddressPack {
 
 void RenderContext::Draw(const Material& material, const Mesh& mesh, const DrawParams& params) noexcept {
     using enum DrawFlags;
-    using enum BufferID;
 
     auto resolved = ResolveDrawInputs(_impl.get(), material, mesh, params.skinnedVertexBuffer);
     if (!resolved) [[unlikely]] {
@@ -397,15 +394,15 @@ void RenderContext::Draw(const Material& material, const Mesh& mesh, const DrawP
         return;
     }
 
-    if (params.skinnedVertexBuffer != Invalid) {
+    if (params.skinnedVertexBuffer.IsValid()) {
         _impl->frameState.hasSkinned = true;
     }
 
     auto tex = ResolveMaterialTextures(_impl.get(), material);
 
     uint32_t isViewmodel      = ((params.flags & DrawFlags::Viewmodel) != DrawFlags::None) ? 1u : 0u;
-    uint32_t isSkinned        = (params.skinnedVertexBuffer == Invalid && (params.flags & Skinned) != None) ? 1u : 0u;
-    uint32_t activeMorphCount = (params.skinnedVertexBuffer != Invalid) ? 0 : params.activeMorphCount;
+    uint32_t isSkinned        = (!params.skinnedVertexBuffer && (params.flags & Skinned) != None) ? 1u : 0u;
+    uint32_t activeMorphCount = params.skinnedVertexBuffer.IsValid() ? 0 : params.activeMorphCount;
 
     const auto addr = AddressesOf(*resolved);
     _impl->queues.Draws().push_back(
@@ -428,7 +425,7 @@ void RenderContext::Draw(const Material& material, const Mesh& mesh, const DrawP
                  .isSkinned                      = isSkinned != 0u,
                  .doubleSided                    = material.doubleSided,
                  .unlit                          = material.unlit,
-                 .hasEmissive                    = material.bakedIrradianceMap != TextureID::Invalid || material.emissiveMap != TextureID::Invalid ||
+                 .hasEmissive                    = material.bakedIrradianceMap != TextureID {} || material.emissiveMap != TextureID {} ||
                                                    material.emissiveFactor.x > 0.0f || material.emissiveFactor.y > 0.0f || material.emissiveFactor.z > 0.0f ||
                                                    params.hasAmbientCube,
                  .vertexCount                    = resolved->posMesh->vertexCount,
@@ -507,7 +504,7 @@ void RenderContext::DrawCSG(const Material& eyeMaterial, const Mesh& eyeMesh, co
 
         auto tex = ResolveMaterialTextures(_impl.get(), material);
 
-        uint32_t isSkinned = (skinnedVertexBuffer == BufferID::Invalid && (flags & DrawFlags::Skinned) != DrawFlags::None) ? 1u : 0u;
+        uint32_t isSkinned = (skinnedVertexBuffer == BufferID {} && (flags & DrawFlags::Skinned) != DrawFlags::None) ? 1u : 0u;
 
         const auto addr = AddressesOf(*resolved);
         return DrawCommand {
@@ -527,7 +524,7 @@ void RenderContext::DrawCSG(const Material& eyeMaterial, const Mesh& eyeMesh, co
                     .isSkinned                      = isSkinned != 0u,
                     .doubleSided                    = material.doubleSided,
                     .unlit                          = material.unlit,
-                    .hasEmissive                    = material.bakedIrradianceMap != TextureID::Invalid || material.emissiveMap != TextureID::Invalid ||
+                    .hasEmissive                    = material.bakedIrradianceMap != TextureID {} || material.emissiveMap != TextureID {} ||
                                                       material.emissiveFactor.x > 0.0f || material.emissiveFactor.y > 0.0f || material.emissiveFactor.z > 0.0f,
                     .vertexCount                    = resolved->posMesh->vertexCount,
                     .indexCount                     = mesh.indexCount,
@@ -621,8 +618,8 @@ void RenderContext::DrawDecal(const DecalParams& params) noexcept {
     _impl->queues.Decals().push_back(
         {.transform    = params.transform,
          .invTransform = params.invTransform,
-         .albedoIndex  = params.albedoMap != TextureID::Invalid ? _impl->textureManager.GetBindlessIndex(params.albedoMap) : 1,
-         .normalIndex  = params.normalMap != TextureID::Invalid ? _impl->textureManager.GetBindlessIndex(params.normalMap) : 2,
+         .albedoIndex  = params.albedoMap != TextureID {} ? _impl->textureManager.GetBindlessIndex(params.albedoMap) : 1,
+         .normalIndex  = params.normalMap != TextureID {} ? _impl->textureManager.GetBindlessIndex(params.normalMap) : 2,
          .roughness    = params.roughness,
          .metallic     = params.metallic}
     );

@@ -71,10 +71,7 @@ class ErrorRegistry final: public Implements<ErrorRegistry, IErrorRegistry> {
         return _registry.UnregisterCategory(categoryHash);
     }
 
-    auto Describe(const ErrorCode code, ChainOutNode* outDesc) const noexcept -> Result<void> override {
-        if (outDesc == nullptr) {
-            return Error::NullArgument;
-        }
+    auto Describe(const ErrorCode code) const noexcept -> Result<ErrorDescription> override {
         // An unknown code is a failure, not a description that says "Unknown":
         // reporting success here made the caller's raw-code fallback (see
         // COM::DescribeError) unreachable, so every unregistered enumerator
@@ -85,15 +82,11 @@ class ErrorRegistry final: public Implements<ErrorRegistry, IErrorRegistry> {
         if (!_registry.Describe(code, category, name, message)) {
             return Error::NotRegistered;
         }
-        const ErrorDescription desc {
+        return ErrorDescription {
             .category = String64(std::string_view(category)),
             .name     = String64(std::string_view(name)),
             .message  = String256(std::string_view(message)),
         };
-        return DispatchOutChain<ErrorDescription>(outDesc, [&](ErrorDescription& out) -> Result<void> {
-            out = desc;
-            return {};
-        });
     }
 
     void RecordDetail(const ErrorCode code, const LogSource source, const StringView detail) noexcept override {
@@ -118,15 +111,12 @@ class ErrorRegistry final: public Implements<ErrorRegistry, IErrorRegistry> {
         );
     }
 
-    auto LastError(ChainOutNode* outRecord) const noexcept -> Result<void> override {
-        if (outRecord == nullptr) {
-            return Error::NullArgument;
-        }
+    auto LastError() const noexcept -> Result<ErrorRecord> override {
         const auto last = _registry.LastDetail();
         if (!last.has_value()) {
             return Error::NotRegistered;
         }
-        const ErrorRecord record {
+        return ErrorRecord {
             .code     = last->code,
             .detail   = String256(std::string_view(last->detail)),
             .file     = String64(std::string_view(last->file)),
@@ -134,10 +124,6 @@ class ErrorRegistry final: public Implements<ErrorRegistry, IErrorRegistry> {
             .line     = last->line,
             .channel  = last->channel,
         };
-        return DispatchOutChain<ErrorRecord>(outRecord, [&](ErrorRecord& out) -> Result<void> {
-            out = record;
-            return {};
-        });
     }
 
   private:
@@ -146,7 +132,10 @@ class ErrorRegistry final: public Implements<ErrorRegistry, IErrorRegistry> {
 
 } // namespace
 
-auto CreateErrorRegistryRaw(const ChainInNode* config) noexcept -> Result<IErrorRegistry*> {
+auto CreateErrorRegistryRaw(const ChainInNode* config, const uint64_t contractHash) noexcept -> Result<IErrorRegistry*> {
+    if (contractHash != ErrorRegistryContractHash()) {
+        return Error::LayoutMismatch;
+    }
     // The chain can seed the new registry from one the caller already holds --
     // typically the one that recorded why their previous engine failed.
     IErrorRegistry* seed = nullptr;
@@ -184,15 +173,13 @@ auto CreateErrorRegistryRaw(const ChainInNode* config) noexcept -> Result<IError
         // process-wide and engine-owned, so it is already shared; what a new
         // registry would otherwise lose is the one record that says why the
         // caller is creating a second one.
-        ErrorRecord record {};
-        auto        pack = OutChain(record);
-        if (seed->LastError(pack.Head()).HasValue()) {
+        if (const Result<ErrorRecord> record = seed->LastError(); record.HasValue()) {
             LogSource source;
-            source.file     = StringView(std::string_view(record.file));
-            source.function = StringView(std::string_view(record.function));
-            source.line     = record.line;
-            source.channel  = std::string_view(record.channel);
-            registry->RecordDetail(record.code, source, StringView(std::string_view(record.detail)));
+            source.file     = StringView(std::string_view(record.value.file));
+            source.function = StringView(std::string_view(record.value.function));
+            source.line     = record.value.line;
+            source.channel  = std::string_view(record.value.channel);
+            registry->RecordDetail(record.value.code, source, StringView(std::string_view(record.value.detail)));
         }
     }
     return static_cast<IErrorRegistry*>(registry);

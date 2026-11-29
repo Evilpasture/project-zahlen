@@ -55,7 +55,7 @@ struct BoxedPathStep {
 
 struct BoxedObject {
     std::string_view typeName;
-    Entity           ownerEntity  = Entity::Null();
+    Entity           ownerEntity {};
     std::string      compName;
     std::string      propName;
     size_t           elementIndex = SIZE_MAX;
@@ -126,7 +126,7 @@ auto ToScriptVal(const T& val) -> ScriptVal {
     } else if constexpr (std::is_class_v<Decayed>) {
         return BoxedObject {
             .typeName     = ZHLN::Reflect::TypeName<Decayed>(),
-            .ownerEntity  = Entity::Null(),
+            .ownerEntity  = Entity {},
             .compName     = {},
             .propName     = {},
             .elementIndex = SIZE_MAX,

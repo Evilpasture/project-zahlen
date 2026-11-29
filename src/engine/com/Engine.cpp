@@ -125,6 +125,217 @@ class VirtualFileCOM final : public Implements<VirtualFileCOM, IVirtualFile> {
     FS::VirtualFile _file;
 };
 
+class CapturedFrameCOM final : public Implements<CapturedFrameCOM, ICapturedFrame> {
+  public:
+    explicit CapturedFrameCOM(ZHLN::CapturedFrame frame) noexcept : _frame(std::move(frame)) {}
+
+    [[nodiscard]] CaptureInfo Info() const noexcept override {
+        return CaptureInfo {
+            .extent    = _frame.extent,
+            .format    = _frame.format,
+            .metrics   = _frame.metrics,
+            .byteCount = _frame.pixels.size(),
+        };
+    }
+
+    [[nodiscard]] Span<const uint8_t> Pixels() const noexcept override {
+        return Span<const uint8_t>(_frame.pixels.data(), _frame.pixels.size());
+    }
+
+  private:
+    ZHLN::CapturedFrame _frame;
+};
+
+[[nodiscard]] constexpr auto MaterialToConfig(const ZHLN::Material& mat) noexcept -> MaterialConfig {
+    return MaterialConfig {
+        .baseColor         = mat.baseColorFactor,
+        .emissive          = mat.emissiveFactor.XYZ(),
+        .metallic          = mat.metallicFactor,
+        .roughness         = mat.roughnessFactor,
+        .normalScale       = mat.normalScale,
+        .occlusionStrength = mat.occlusionStrength,
+        .alphaCutoff       = mat.alphaCutoff,
+        .albedoMap         = mat.albedoMap,
+        .normalMap         = mat.normalMap,
+        .pbrMap            = mat.pbrMap,
+        .emissiveMap       = mat.emissiveMap,
+        .occlusionMap      = mat.occlusionMap,
+        .alphaMode         = mat.alphaMode,
+        .doubleSided       = mat.doubleSided,
+        .unlit             = mat.unlit,
+        .alphaBlend        = !mat.additiveBlend && mat.alphaMode == 2U,
+        .additiveBlend     = mat.additiveBlend,
+    };
+}
+
+class MaterialViewCOM final : public Implements<MaterialViewCOM, IMaterialView> {
+  public:
+    explicit MaterialViewCOM(const ZHLN::Material& mat) noexcept : _mat(mat) {
+        for (size_t i = 0; i < kMaterialTextureSlotCount; ++i) {
+            const auto slot  = static_cast<MaterialTextureSlot>(i);
+            _samplers[i]     = MaterialSlotSampler {.slot = slot, .address = _mat.textureSamplers[i]};
+            _transforms[i]   = MaterialSlotTransform {.slot = slot, .transform = _mat.textureTransforms[i]};
+        }
+    }
+
+    [[nodiscard]] MaterialConfig Config() const noexcept override {
+        return MaterialToConfig(_mat);
+    }
+
+    [[nodiscard]] MaterialClearcoatDesc Clearcoat() const noexcept override {
+        return MaterialClearcoatDesc {
+            .clearcoatMap             = _mat.clearcoatMap,
+            .clearcoatRoughnessMap    = _mat.clearcoatRoughnessMap,
+            .clearcoatNormalMap       = _mat.clearcoatNormalMap,
+            .clearcoatFactor          = _mat.clearcoatFactor,
+            .clearcoatRoughnessFactor = _mat.clearcoatRoughnessFactor,
+            .clearcoatNormalScale     = _mat.clearcoatNormalScale,
+        };
+    }
+
+    [[nodiscard]] MaterialTransmissionDesc Transmission() const noexcept override {
+        return MaterialTransmissionDesc {
+            .transmissionMap    = _mat.transmissionMap,
+            .volumeThicknessMap = _mat.volumeThicknessMap,
+            .transmissionFactor = _mat.transmissionFactor,
+            .volumeThicknessM   = _mat.volumeThicknessM,
+            .ior                = _mat.ior,
+        };
+    }
+
+    [[nodiscard]] MaterialIridescenceDesc Iridescence() const noexcept override {
+        return MaterialIridescenceDesc {
+            .iridescenceMap     = _mat.iridescenceMap,
+            .filmThicknessMap   = _mat.filmThicknessMap,
+            .iridescenceFactor  = _mat.iridescenceFactor,
+            .filmThicknessNm    = _mat.filmThicknessNm,
+            .filmThicknessMinNm = _mat.filmThicknessMinNm,
+        };
+    }
+
+    [[nodiscard]] MaterialSheenDesc Sheen() const noexcept override {
+        return MaterialSheenDesc {
+            .sheenColorMap        = _mat.sheenColorMap,
+            .sheenRoughnessMap    = _mat.sheenRoughnessMap,
+            .sheenColorFactor     = _mat.sheenColorFactor,
+            .sheenRoughnessFactor = _mat.sheenRoughnessFactor,
+        };
+    }
+
+    [[nodiscard]] MaterialAnisotropyDesc Anisotropy() const noexcept override {
+        return MaterialAnisotropyDesc {
+            .anisotropyMap      = _mat.anisotropyMap,
+            .anisotropyStrength = _mat.anisotropyStrength,
+            .anisotropyRotation = _mat.anisotropyRotation,
+        };
+    }
+
+    [[nodiscard]] MaterialSpecularDesc Specular() const noexcept override {
+        return MaterialSpecularDesc {
+            .specularMap         = _mat.specularMap,
+            .specularColorFactor = _mat.specularColorFactor,
+            .specularFactor      = _mat.specularFactor,
+            .specularTexMode     = _mat.specularTexMode,
+            .specularEnabled     = _mat.specularEnabled,
+        };
+    }
+
+    [[nodiscard]] MaterialBakedLightingDesc BakedLighting() const noexcept override {
+        return MaterialBakedLightingDesc {
+            .bakedIrradianceMap   = _mat.bakedIrradianceMap,
+            .bakedIrradianceScale = _mat.bakedIrradianceScale,
+        };
+    }
+
+    [[nodiscard]] MaterialEnvironmentReflectionDesc EnvironmentReflection() const noexcept override {
+        return MaterialEnvironmentReflectionDesc {
+            .environmentReflectionFactor    = _mat.environmentReflectionFactor,
+            .environmentReflectionEnabled   = _mat.environmentReflectionEnabled,
+            .environmentReflectionAlphaMask = _mat.environmentReflectionAlphaMask,
+        };
+    }
+
+    [[nodiscard]] Span<const MaterialSlotSampler> Samplers() const noexcept override {
+        return Span<const MaterialSlotSampler>(_samplers.data(), _samplers.size());
+    }
+
+    [[nodiscard]] Span<const MaterialSlotTransform> Transforms() const noexcept override {
+        return Span<const MaterialSlotTransform>(_transforms.data(), _transforms.size());
+    }
+
+  private:
+    ZHLN::Material                                               _mat {};
+    std::array<MaterialSlotSampler, kMaterialTextureSlotCount>   _samplers {};
+    std::array<MaterialSlotTransform, kMaterialTextureSlotCount> _transforms {};
+};
+
+class PrefabRigCOM final : public Implements<PrefabRigCOM, IPrefabRig> {
+  public:
+    PrefabRigCOM(
+        uint64_t                          revision,
+        std::string                       virtualPath,
+        std::vector<PrefabNodeInfo>       nodes,
+        std::vector<PrefabPartBoundsInfo> parts,
+        std::vector<PrefabSkeletonInfo>   skeletons,
+        std::vector<PrefabJointInfo>      joints,
+        std::vector<PrefabAnimationInfo>  animations,
+        std::vector<PrefabChannelInfo>    channels,
+        std::vector<float>                keyTimes,
+        std::vector<float>                keyValues
+    ) noexcept
+        : _revision(revision)
+        , _virtualPath(std::move(virtualPath))
+        , _nodes(std::move(nodes))
+        , _parts(std::move(parts))
+        , _skeletons(std::move(skeletons))
+        , _joints(std::move(joints))
+        , _animations(std::move(animations))
+        , _channels(std::move(channels))
+        , _keyTimes(std::move(keyTimes))
+        , _keyValues(std::move(keyValues)) {}
+
+    [[nodiscard]] uint64_t Revision() const noexcept override { return _revision; }
+    [[nodiscard]] StringView VirtualPath() const noexcept override {
+        return StringView(_virtualPath.data(), _virtualPath.size());
+    }
+    [[nodiscard]] Span<const PrefabNodeInfo> Nodes() const noexcept override {
+        return Span<const PrefabNodeInfo>(_nodes.data(), _nodes.size());
+    }
+    [[nodiscard]] Span<const PrefabPartBoundsInfo> Parts() const noexcept override {
+        return Span<const PrefabPartBoundsInfo>(_parts.data(), _parts.size());
+    }
+    [[nodiscard]] Span<const PrefabSkeletonInfo> Skeletons() const noexcept override {
+        return Span<const PrefabSkeletonInfo>(_skeletons.data(), _skeletons.size());
+    }
+    [[nodiscard]] Span<const PrefabJointInfo> Joints() const noexcept override {
+        return Span<const PrefabJointInfo>(_joints.data(), _joints.size());
+    }
+    [[nodiscard]] Span<const PrefabAnimationInfo> Animations() const noexcept override {
+        return Span<const PrefabAnimationInfo>(_animations.data(), _animations.size());
+    }
+    [[nodiscard]] Span<const PrefabChannelInfo> Channels() const noexcept override {
+        return Span<const PrefabChannelInfo>(_channels.data(), _channels.size());
+    }
+    [[nodiscard]] Span<const float> KeyTimes() const noexcept override {
+        return Span<const float>(_keyTimes.data(), _keyTimes.size());
+    }
+    [[nodiscard]] Span<const float> KeyValues() const noexcept override {
+        return Span<const float>(_keyValues.data(), _keyValues.size());
+    }
+
+  private:
+    uint64_t                          _revision = 0;
+    std::string                       _virtualPath;
+    std::vector<PrefabNodeInfo>       _nodes;
+    std::vector<PrefabPartBoundsInfo> _parts;
+    std::vector<PrefabSkeletonInfo>   _skeletons;
+    std::vector<PrefabJointInfo>      _joints;
+    std::vector<PrefabAnimationInfo>  _animations;
+    std::vector<PrefabChannelInfo>    _channels;
+    std::vector<float>                _keyTimes;
+    std::vector<float>                _keyValues;
+};
+
 // Validate boundary views before forming any std view or doing pointer arithmetic.
 template <typename T> bool Valid(Span<T> value) noexcept { return value.size == 0 || value.data != nullptr; }
 bool Valid(StringView value) noexcept { return value.size == 0 || value.data != nullptr; }
@@ -227,7 +438,7 @@ template <typename NodeT>
         }
         built = node;
     } else if constexpr (std::is_same_v<NodeT, Physics::MeshAsset>) {
-        if (node.id == CollisionAssetID::Invalid) return Error::InvalidArgument;
+        if (node.id == CollisionAssetID {}) return Error::InvalidArgument;
         built = node;
     } else if constexpr (std::is_same_v<NodeT, Physics::HeightField>) {
         if (node.sampleCount < 2U || node.worldSize <= 0.0F) return Error::InvalidArgument;
@@ -504,7 +715,7 @@ class Engine final:
         if (!Valid(info.value.title)) return Error::NullArgument;
         if (info.value.width == 0 || info.value.height == 0 || info.value.title.size >= 32) return Error::InvalidArgument;
         const auto id = m_engine->AddWindow(String32(Text(info.value.title)), info.value.width, info.value.height, info.value.fullscreen);
-        if (id == WindowID::Invalid) return Error::InvalidArgument;
+        if (id == WindowID {}) return Error::InvalidArgument;
         return id;
     }
     void RemoveWindow(WindowID window) noexcept override {
@@ -525,12 +736,9 @@ class Engine final:
         Session().SetClipboard(Text(text));
         return {};
     }
-    Result<uint32_t> ClipboardTextRaw(char* buffer, uint32_t capacity) const noexcept override {
-        if (buffer == nullptr && capacity != 0) return Error::NullArgument;
+    Result<IArrayView<char>*> ClipboardTextRaw() const noexcept override {
         const auto text = Session().Clipboard();
-        if (text.size() > UINT32_MAX) return Error::InvalidArgument;
-        if (buffer && capacity >= text.size() && !text.empty()) std::memcpy(buffer, text.data(), text.size());
-        return static_cast<uint32_t>(text.size());
+        return MakeCharArrayView(text);
     }
     Result<void> SetFileDropCallback(WindowID window, FileDropCallback callback, void* userdata) noexcept override {
         if (!WindowExists(window)) return Error::InvalidArgument;
@@ -558,11 +766,8 @@ class Engine final:
         const auto value = Device().GetPacedDeltaTime();
         return value ? Option<float>(*value) : Option<float> {};
     }
-    Result<void> ReadHostInput(WindowID window, ChainOutNode* output, bool consume) noexcept override {
-        if (!output) return Error::NullArgument;
+    Result<HostInputInfo> ReadHostInput(WindowID window, bool consume) noexcept override {
         if (!WindowExists(window)) return Error::InvalidArgument;
-        const auto checked = DispatchOutChain<HostInputInfo>(output, [](HostInputInfo&) -> Result<void> { return {}; });
-        if (!checked.HasValue()) return checked;
         const auto state = consume ? Session().InputFor(window).ConsumePhysicalInput() : Session().InputFor(window).SeatKeyboardMouse();
         HostInputInfo info;
         info.mouseX = state.mouseX; info.mouseY = state.mouseY; info.mouseWheel = state.mouseWheel;
@@ -573,7 +778,7 @@ class Engine final:
             if (event.isChar) { if (info.characterCount < 64) info.characters[info.characterCount++] = event.codepoint; }
             else if (info.pressedKeyCount < 64) info.pressedKeys[info.pressedKeyCount++] = event.key;
         }
-        return DispatchOutChain<HostInputInfo>(output, [&](HostInputInfo& out) -> Result<void> { out = info; return {}; });
+        return info;
     }
     Result<void> SubmitUI(WindowID window, const ChainInNode* chain) noexcept override {
         const auto info = ReadNode<UISubmitInfo>(chain);
@@ -652,21 +857,12 @@ class Engine final:
         if (!result) return result.error();
         return {};
     }
-    Result<uint64_t> CaptureFrame(ChainOutNode* info, Span<uint8_t> pixels) noexcept override {
-        if (!Valid(pixels)) return Error::NullArgument;
-        if (!info) return Error::NullArgument;
-        const auto checked = DispatchOutChain<CaptureInfo>(info, [](CaptureInfo&) -> Result<void> { return {}; });
-        if (!checked.HasValue()) return checked.error;
-        const auto frame = Device().CaptureFrame();
+    Result<ICapturedFrame*> CaptureFrameRaw() noexcept override {
+        auto frame = Device().CaptureFrame();
         if (!frame) return frame.error();
-        const auto written = DispatchOutChain<CaptureInfo>(info, [&](CaptureInfo& out) -> Result<void> {
-            out = {frame->extent, frame->format, frame->metrics, frame->pixels.size()};
-            return {};
-        });
-        if (!written.HasValue()) return written.error;
-        if (pixels.data && pixels.size >= frame->pixels.size() && !frame->pixels.empty())
-            std::memcpy(pixels.data, frame->pixels.data(), frame->pixels.size());
-        return static_cast<uint64_t>(frame->pixels.size());
+        auto* obj = new (std::nothrow) CapturedFrameCOM(std::move(*frame));
+        if (obj == nullptr) return Error::AllocationFailed;
+        return static_cast<ICapturedFrame*>(obj);
     }
 
     // ------------------------------------------------------------- IDebugDraw
@@ -718,10 +914,8 @@ class Engine final:
         return WindowID::Primary;
     }
 
-    [[nodiscard]] uint32_t WindowsRaw(WindowID* outWindows, uint32_t capacity) const noexcept override {
-        const auto windows = m_engine->WindowIDs();
-        if (outWindows) std::copy_n(windows.begin(), std::min<size_t>(capacity, windows.size()), outWindows);
-        return static_cast<uint32_t>(windows.size());
+    [[nodiscard]] Result<IArrayView<WindowID>*> WindowsRaw() const noexcept override {
+        return MakeArrayViewCopy<WindowID>(m_engine->WindowIDs());
     }
     [[nodiscard]] Extent2D WindowExtent(WindowID window) const noexcept override { return Session().WindowExtent(window); }
     [[nodiscard]] bool IsWindowFocused(WindowID window) const noexcept override { return Session().WindowFocused(window); }
@@ -805,38 +999,22 @@ class Engine final:
         return {};
     }
 
-    Result<void> GetSettings(ChainOutNode* settingsChain) const noexcept override {
-        const GraphicsSettings& current = Device().GetSettings();
-        return DispatchOutChain<GraphicsSettings, AAState, GISettings, ShadowSettings, RayTracingConfig, EnvironmentSettings, GraphicsDeviceInfo>(
-            settingsChain, [&]<typename NodeT>(NodeT& out) -> Result<void> {
-                if constexpr (std::is_same_v<NodeT, GraphicsDeviceInfo>) {
-                    const auto info = Device().GetInfo();
-                    out             = {
-                        .rendererName         = String64(info.rendererName),
-                        .gpuName              = String256(info.gpuName),
-                        .deviceType           = info.deviceType,
-                        .presentationMode     = info.presentationMode,
-                        .pacingPolicy         = info.pacingPolicy,
-                        .meshShadingSupported = info.meshShadingSupported,
-                        .meshShadingActive    = info.meshShadingActive,
-                        .rayTracingSupported  = info.rayTracingSupported
-                    };
-                } else if constexpr (std::is_same_v<NodeT, GraphicsSettings>) {
-                    out = current;
-                } else if constexpr (std::is_same_v<NodeT, AAState>) {
-                    out = current.antiAliasing;
-                } else if constexpr (std::is_same_v<NodeT, GISettings>) {
-                    out = current.post;
-                } else if constexpr (std::is_same_v<NodeT, ShadowSettings>) {
-                    out = current.shadows;
-                } else if constexpr (std::is_same_v<NodeT, RayTracingConfig>) {
-                    out = current.rayTracing;
-                } else if constexpr (std::is_same_v<NodeT, EnvironmentSettings>) {
-                    out = current.environment;
-                }
-                return {};
-            }
-        );
+    Result<GraphicsSettings> GetSettings() const noexcept override {
+        return Device().GetSettings();
+    }
+
+    Result<GraphicsDeviceInfo> GetDeviceInfo() const noexcept override {
+        const auto info = Device().GetInfo();
+        return GraphicsDeviceInfo {
+            .rendererName         = String64(info.rendererName),
+            .gpuName              = String256(info.gpuName),
+            .deviceType           = info.deviceType,
+            .presentationMode     = info.presentationMode,
+            .pacingPolicy         = info.pacingPolicy,
+            .meshShadingSupported = info.meshShadingSupported,
+            .meshShadingActive    = info.meshShadingActive,
+            .rayTracingSupported  = info.rayTracingSupported,
+        };
     }
 
     Result<BufferID> CreateBuffer(const ChainInNode* bufferChain) noexcept override {
@@ -1013,13 +1191,13 @@ class Engine final:
         if (!matRes) return matRes.error();
 
         if (m_nextCreatedMaterialId == 0) m_nextCreatedMaterialId = 1;
-        const auto id = static_cast<MaterialID>(0xF000'0000'0000'0000ULL | m_nextCreatedMaterialId++);
+        const MaterialID id {0xF000'0000'0000'0000ULL | m_nextCreatedMaterialId++};
         Device().RegisterGPUMaterial(id, *matRes);
         return id;
     }
 
     Result<void> RegisterMaterial(MaterialID id, const ChainInNode* descChain) noexcept override {
-        if (id == InvalidMaterialID) return Error::InvalidArgument;
+        if (!id) return Error::InvalidArgument;
         const auto desc = AssembleMaterialBuildDesc(descChain);
         if (!desc.HasValue()) return desc.error;
 
@@ -1030,112 +1208,26 @@ class Engine final:
         return {};
     }
 
-    Result<void> GetMaterial(MaterialID id, ChainOutNode* outMaterialChain) const noexcept override {
-        if (outMaterialChain == nullptr) return Error::NullArgument;
-
+    Result<MaterialConfig> GetMaterial(MaterialID id) const noexcept override {
         const std::optional<ZHLN::Material> found = Device().GetGPUMaterial(id);
         if (!found.has_value()) return Error::AssetNotCached;
-        const ZHLN::Material& mat = *found;
+        return MaterialToConfig(*found);
+    }
 
-        return DispatchOutChain<
-            MaterialConfig,
-            MaterialClearcoatDesc,
-            MaterialTransmissionDesc,
-            MaterialIridescenceDesc,
-            MaterialSheenDesc,
-            MaterialAnisotropyDesc,
-            MaterialSpecularDesc,
-            MaterialBakedLightingDesc,
-            MaterialEnvironmentReflectionDesc>(
-            outMaterialChain, [&]<typename NodeT>(NodeT& out) -> Result<void> {
-                if constexpr (std::is_same_v<NodeT, MaterialConfig>) {
-                    out = MaterialConfig {
-                        .baseColor         = mat.baseColorFactor,
-                        .emissive          = mat.emissiveFactor.XYZ(),
-                        .metallic          = mat.metallicFactor,
-                        .roughness         = mat.roughnessFactor,
-                        .normalScale       = mat.normalScale,
-                        .occlusionStrength = mat.occlusionStrength,
-                        .alphaCutoff       = mat.alphaCutoff,
-                        .albedoMap         = mat.albedoMap,
-                        .normalMap         = mat.normalMap,
-                        .pbrMap            = mat.pbrMap,
-                        .emissiveMap       = mat.emissiveMap,
-                        .occlusionMap      = mat.occlusionMap,
-                        .alphaMode         = mat.alphaMode,
-                        .doubleSided       = mat.doubleSided,
-                        .unlit             = mat.unlit,
-                        .alphaBlend        = !mat.additiveBlend && mat.alphaMode == 2U,
-                        .additiveBlend     = mat.additiveBlend,
-                    };
-                } else if constexpr (std::is_same_v<NodeT, MaterialClearcoatDesc>) {
-                    out = MaterialClearcoatDesc {
-                        .clearcoatMap             = mat.clearcoatMap,
-                        .clearcoatRoughnessMap    = mat.clearcoatRoughnessMap,
-                        .clearcoatNormalMap       = mat.clearcoatNormalMap,
-                        .clearcoatFactor          = mat.clearcoatFactor,
-                        .clearcoatRoughnessFactor = mat.clearcoatRoughnessFactor,
-                        .clearcoatNormalScale     = mat.clearcoatNormalScale,
-                    };
-                } else if constexpr (std::is_same_v<NodeT, MaterialTransmissionDesc>) {
-                    out = MaterialTransmissionDesc {
-                        .transmissionMap    = mat.transmissionMap,
-                        .volumeThicknessMap = mat.volumeThicknessMap,
-                        .transmissionFactor = mat.transmissionFactor,
-                        .volumeThicknessM   = mat.volumeThicknessM,
-                        .ior                = mat.ior,
-                    };
-                } else if constexpr (std::is_same_v<NodeT, MaterialIridescenceDesc>) {
-                    out = MaterialIridescenceDesc {
-                        .iridescenceMap     = mat.iridescenceMap,
-                        .filmThicknessMap   = mat.filmThicknessMap,
-                        .iridescenceFactor  = mat.iridescenceFactor,
-                        .filmThicknessNm    = mat.filmThicknessNm,
-                        .filmThicknessMinNm = mat.filmThicknessMinNm,
-                    };
-                } else if constexpr (std::is_same_v<NodeT, MaterialSheenDesc>) {
-                    out = MaterialSheenDesc {
-                        .sheenColorMap        = mat.sheenColorMap,
-                        .sheenRoughnessMap    = mat.sheenRoughnessMap,
-                        .sheenColorFactor     = mat.sheenColorFactor,
-                        .sheenRoughnessFactor = mat.sheenRoughnessFactor,
-                    };
-                } else if constexpr (std::is_same_v<NodeT, MaterialAnisotropyDesc>) {
-                    out = MaterialAnisotropyDesc {
-                        .anisotropyMap      = mat.anisotropyMap,
-                        .anisotropyStrength = mat.anisotropyStrength,
-                        .anisotropyRotation = mat.anisotropyRotation,
-                    };
-                } else if constexpr (std::is_same_v<NodeT, MaterialSpecularDesc>) {
-                    out = MaterialSpecularDesc {
-                        .specularMap         = mat.specularMap,
-                        .specularColorFactor = mat.specularColorFactor,
-                        .specularFactor      = mat.specularFactor,
-                        .specularTexMode     = mat.specularTexMode,
-                        .specularEnabled     = mat.specularEnabled,
-                    };
-                } else if constexpr (std::is_same_v<NodeT, MaterialBakedLightingDesc>) {
-                    out = MaterialBakedLightingDesc {
-                        .bakedIrradianceMap   = mat.bakedIrradianceMap,
-                        .bakedIrradianceScale = mat.bakedIrradianceScale,
-                    };
-                } else if constexpr (std::is_same_v<NodeT, MaterialEnvironmentReflectionDesc>) {
-                    out = MaterialEnvironmentReflectionDesc {
-                        .environmentReflectionFactor    = mat.environmentReflectionFactor,
-                        .environmentReflectionEnabled   = mat.environmentReflectionEnabled,
-                        .environmentReflectionAlphaMask = mat.environmentReflectionAlphaMask,
-                    };
-                }
-                return {};
-            });
+    Result<IMaterialView*> InspectMaterialRaw(MaterialID id) const noexcept override {
+        const std::optional<ZHLN::Material> found = Device().GetGPUMaterial(id);
+        if (!found.has_value()) return Error::AssetNotCached;
+        auto* view = new (std::nothrow) MaterialViewCOM(*found);
+        if (view == nullptr) return Error::AllocationFailed;
+        return static_cast<IMaterialView*>(view);
     }
 
     void UnregisterMaterial(MaterialID id) noexcept override {
         Device().UnregisterGPUMaterial(id);
     }
 
-    Result<void> CreateMesh(const ChainInNode* buildChain, ChainOutNode* outMeshChain) noexcept override {
-        if (buildChain == nullptr || outMeshChain == nullptr) return Error::NullArgument;
+    Result<ZHLN::Mesh> CreateMesh(const ChainInNode* buildChain) noexcept override {
+        if (buildChain == nullptr) return Error::NullArgument;
 
         MeshBuildOptions                   options {};
         std::optional<MeshStreamsDesc>     rawStreams;
@@ -1173,7 +1265,7 @@ class Engine final:
                     }
                     return {};
                 });
-        if (!chainRes.HasValue()) return chainRes;
+        if (!chainRes.HasValue()) return chainRes.error;
         if (geometryNodeCount != 1U) return Error::InvalidArgument;
 
         RenderContext& gfx = Device();
@@ -1294,10 +1386,7 @@ class Engine final:
             createdMesh = std::move(*built);
         }
 
-        return DispatchOutChain<ZHLN::Mesh>(outMeshChain, [&](ZHLN::Mesh& outMesh) -> Result<void> {
-            outMesh = createdMesh;
-            return {};
-        });
+        return createdMesh;
     }
 
     Result<void> RegisterMesh(AssetID id, const ChainInNode* meshChain) noexcept override {
@@ -1316,15 +1405,10 @@ class Engine final:
         return {};
     }
 
-    Result<void> GetMesh(AssetID id, ChainOutNode* outMeshChain) const noexcept override {
-        if (outMeshChain == nullptr) return Error::NullArgument;
-
+    Result<ZHLN::Mesh> GetMesh(AssetID id) const noexcept override {
         const std::optional<ZHLN::Mesh> found = Device().GetGPUMesh(id);
         if (!found.has_value()) return Error::AssetNotCached;
-        return DispatchOutChain<ZHLN::Mesh>(outMeshChain, [&](ZHLN::Mesh& outMesh) -> Result<void> {
-            outMesh = *found;
-            return {};
-        });
+        return *found;
     }
 
     void UnregisterMesh(AssetID id) noexcept override {
@@ -1347,8 +1431,8 @@ class Engine final:
         return {};
     }
 
-    Result<void> BuildMeshBLAS(const ChainInNode* inMeshChain, ChainOutNode* outMeshChain) noexcept override {
-        if (inMeshChain == nullptr || outMeshChain == nullptr) return Error::NullArgument;
+    Result<ZHLN::Mesh> BuildMeshBLAS(const ChainInNode* inMeshChain) noexcept override {
+        if (inMeshChain == nullptr) return Error::NullArgument;
 
         std::optional<ZHLN::Mesh> mesh;
         const Result<void>        chainRes =
@@ -1356,16 +1440,13 @@ class Engine final:
                 mesh = inMesh;
                 return {};
             });
-        if (!chainRes.HasValue()) return chainRes;
+        if (!chainRes.HasValue()) return chainRes.error;
         if (!mesh.has_value()) return Error::InvalidArgument;
 
         auto blasRes = Device().BuildMeshBLAS(*mesh);
         if (!blasRes) return blasRes.error();
 
-        return DispatchOutChain<ZHLN::Mesh>(outMeshChain, [&](ZHLN::Mesh& outMesh) -> Result<void> {
-            outMesh = *mesh;
-            return {};
-        });
+        return *mesh;
     }
 
     // -------------------------------------------------------------- IEntities
@@ -1398,14 +1479,9 @@ class Engine final:
         return m_engine->Registry().GetRaw(entity, SafeView(typeName));
     }
 
-    [[nodiscard]] uint32_t EntitiesWithRaw(StringView typeName, Entity* outEntities,
-                                           uint32_t capacity) const noexcept override {
+    [[nodiscard]] Result<IArrayView<Entity>*> EntitiesWithRaw(StringView typeName) const noexcept override {
         const std::span<const Entity> matching = m_engine->Registry().EntitiesWithRaw(SafeView(typeName));
-        const auto                    total    = static_cast<uint32_t>(matching.size());
-        if (outEntities != nullptr && capacity > 0 && total > 0) {
-            std::copy_n(matching.begin(), std::min(total, capacity), outEntities);
-        }
-        return total;
+        return MakeArrayViewCopy<Entity>(matching);
     }
 
     // ------------------------------------------------------------ ISimulation
@@ -1426,28 +1502,16 @@ class Engine final:
 
     // The facade's std::vector is built and destroyed entirely inside this
     // library; what crosses is scalars into the caller's own storage.
-    [[nodiscard]] uint32_t BodiesInSphereRaw(DVec3 center, float radius, Physics::BodyID* bodies,
-                                          uint32_t capacity) const noexcept override {
-        const std::vector<Physics::BodyID> found = Sim().OverlapSphere(center, radius);
-        const auto                         total = static_cast<uint32_t>(found.size());
-        if (bodies != nullptr && capacity > 0) {
-            std::copy_n(found.begin(), std::min(total, capacity), bodies);
-        }
-        return total;
+    [[nodiscard]] Result<IArrayView<Physics::BodyID>*> BodiesInSphereRaw(DVec3 center, float radius) const noexcept override {
+        return MakeArrayView<Physics::BodyID>(Sim().OverlapSphere(center, radius));
     }
 
-    [[nodiscard]] Result<uint32_t> OverlapRaw(
-        const ChainInNode* shapeChain, DVec3 position, Quat rotation, Physics::BodyID* bodies, uint32_t capacity
+    [[nodiscard]] Result<IArrayView<Physics::BodyID>*> OverlapRaw(
+        const ChainInNode* shapeChain, DVec3 position, Quat rotation
     ) const noexcept override {
-        if (bodies == nullptr && capacity > 0U) return Error::NullArgument;
         const auto parsed = ParseConvexShapeChain(shapeChain);
         if (!parsed.HasValue()) return parsed.error;
-        const std::vector<Physics::BodyID> found = Sim().OverlapVariant(parsed.value, position, rotation);
-        const auto                         total = static_cast<uint32_t>(found.size());
-        if (bodies != nullptr && capacity > 0U) {
-            std::copy_n(found.begin(), std::min(total, capacity), bodies);
-        }
-        return total;
+        return MakeArrayView<Physics::BodyID>(Sim().OverlapVariant(parsed.value, position, rotation));
     }
 
     [[nodiscard]] Option<DVec3> BodyPosition(Physics::BodyID body) const noexcept override {
@@ -1527,11 +1591,11 @@ class Engine final:
     ) noexcept override {
         const auto parsed = ParseConstraintChain(constraintChain);
         if (!parsed.HasValue()) return parsed.error;
-        if (body1 == Physics::BodyID::Null() || body2 == Physics::BodyID::Null() || body1 == body2) {
+        if (body1 == Physics::BodyID {} || body2 == Physics::BodyID {} || body1 == body2) {
             return Error::InvalidArgument;
         }
         const auto created = Sim().CreateConstraintVariant(body1, body2, parsed.value);
-        if (created == Physics::ConstraintID::Null()) return Error::InvalidArgument;
+        if (created == Physics::ConstraintID {}) return Error::InvalidArgument;
         return created;
     }
 
@@ -1637,7 +1701,7 @@ class Engine final:
                         if (!assetCheck.HasValue()) return assetCheck.error;
                     }
                     const auto created = Sim().CreateBody(shape, role, mods);
-                    if (created == Physics::StaticBodyID::Null()) return Error::InvalidArgument;
+                    if (created == Physics::StaticBodyID {}) return Error::InvalidArgument;
                     return created;
                 } else {
                     return Error::InvalidArgument;
@@ -1694,7 +1758,7 @@ class Engine final:
                         }
                     }
                     const auto created = Sim().CreateBody(shape, role, mods);
-                    if (created == Physics::KinematicBodyID::Null()) return Error::InvalidArgument;
+                    if (created == Physics::KinematicBodyID {}) return Error::InvalidArgument;
                     return created;
                 } else {
                     return Error::InvalidArgument;
@@ -1751,7 +1815,7 @@ class Engine final:
                         }
                     }
                     const auto created = Sim().CreateBody(shape, role, mods);
-                    if (created == Physics::DynamicBodyID::Null()) return Error::InvalidArgument;
+                    if (created == Physics::DynamicBodyID {}) return Error::InvalidArgument;
                     return created;
                 } else {
                     return Error::InvalidArgument;
@@ -1766,7 +1830,7 @@ class Engine final:
             // Historical default: capsule hull at the origin.
             const auto created = Sim().CreateBody(
                 Physics::Capsule {.halfHeight = 0.5F, .radius = 0.3F}, Physics::CharacterBody {}, Physics::BodyModifiers {});
-            if (created == Physics::CharacterID::Null()) return Error::InvalidArgument;
+            if (created == Physics::CharacterID {}) return Error::InvalidArgument;
             return created;
         }
 
@@ -1802,7 +1866,7 @@ class Engine final:
                         }
                     }
                     const auto created = Sim().CreateBody(shape, role, mods);
-                    if (created == Physics::CharacterID::Null()) return Error::InvalidArgument;
+                    if (created == Physics::CharacterID {}) return Error::InvalidArgument;
                     return created;
                 } else {
                     return Error::InvalidArgument;
@@ -1824,12 +1888,16 @@ class Engine final:
         return SimulationTriggerBridge::ResolveBodyEntity(m_engine->Registry(), body);
     }
 
-    [[nodiscard]] uint32_t ContactEventsRaw(Physics::ContactEvent* events, uint32_t capacity) const noexcept override {
-        return Sim().CopyContactEvents(events, capacity);
+    [[nodiscard]] Result<IArrayView<Physics::ContactEvent>*> ContactEventsRaw() const noexcept override {
+        const uint32_t count = Sim().CopyContactEvents(nullptr, 0U);
+        if (count == 0U) return MakeEmptyArrayView<Physics::ContactEvent>();
+        std::vector<Physics::ContactEvent> out(count);
+        out.resize(Sim().CopyContactEvents(out.data(), count));
+        return MakeArrayView<Physics::ContactEvent>(std::move(out));
     }
 
-    [[nodiscard]] uint32_t TriggerEventsRaw(TriggerEvent* events, uint32_t capacity) const noexcept override {
-        return SimulationTriggerBridge::CollectSimulationTriggerEvents(Sim(), m_engine->Registry(), events, capacity);
+    [[nodiscard]] Result<IArrayView<TriggerEvent>*> TriggerEventsRaw() const noexcept override {
+        return SimulationTriggerBridge::CollectSimulationTriggerEvents(Sim(), m_engine->Registry());
     }
 
     // ------------------------------------------------------------ IAudioDevice
@@ -1927,9 +1995,7 @@ class Engine final:
         };
     }
 
-    Result<void> GetPrefabBounds(uint64_t hash, ChainOutNode* out) const noexcept override {
-        if (!out)
-            return Error::NullArgument;
+    Result<PrefabBoundsInfo> GetPrefabBounds(uint64_t hash) const noexcept override {
         const auto* prefab = Library().BorrowCachedPrefab(hash);
         if (!prefab)
             return Error::AssetNotCached;
@@ -1944,14 +2010,16 @@ class Engine final:
                 bounds.max = {std::max(bounds.max.x, part.localMax.x), std::max(bounds.max.y, part.localMax.y), std::max(bounds.max.z, part.localMax.z)};
             }
         }
-        return DispatchOutChain<PrefabBoundsInfo>(out, [&](PrefabBoundsInfo& value) -> Result<void> {
-            value = bounds;
-            return {};
-        });
+        return bounds;
     }
 
-    Result<void> ReadPrefabRig(uint64_t hash, ChainOutNode* out) const noexcept override {
-        if (out == nullptr) return Error::NullArgument;
+    Result<uint64_t> PrefabRevision(uint64_t hash) const noexcept override {
+        const ModelPrefab* prefab = Library().BorrowCachedPrefab(hash);
+        if (prefab == nullptr) return Error::AssetNotCached;
+        return prefab->gpuRevision;
+    }
+
+    Result<IPrefabRig*> ReadPrefabRigRaw(uint64_t hash) const noexcept override {
         const ModelPrefab* prefabPtr = Library().BorrowCachedPrefab(hash);
         if (prefabPtr == nullptr) return Error::AssetNotCached;
         const ModelPrefab& prefab = *prefabPtr;
@@ -1969,107 +2037,97 @@ class Engine final:
             }
         }
 
-        return DispatchOutChain<PrefabRigCounts, PrefabRigData>(
-            out, [&]<typename Node>(Node& node) -> Result<void> {
-                if constexpr (std::is_same_v<Node, PrefabRigCounts>) {
-                    node = PrefabRigCounts {
-                        .revision       = prefab.gpuRevision,
-                        .nodeCount      = static_cast<uint32_t>(prefab.nodes.size()),
-                        .partCount      = static_cast<uint32_t>(prefab.parts.size()),
-                        .skeletonCount  = static_cast<uint32_t>(prefab.skeletons.size()),
-                        .jointCount     = static_cast<uint32_t>(totalJoints),
-                        .animationCount = static_cast<uint32_t>(prefab.animations.size()),
-                        .channelCount   = static_cast<uint32_t>(totalChannels),
-                        .keyTimeCount   = static_cast<uint32_t>(totalKeyTimes),
-                        .keyValueCount  = static_cast<uint32_t>(totalKeyValues),
-                    };
-                    return {};
-                } else {
-                    PrefabRigData& data = node;
-                    if (data.nodes.size < prefab.nodes.size() || data.parts.size < prefab.parts.size() ||
-                        data.skeletons.size < prefab.skeletons.size() || data.joints.size < totalJoints ||
-                        data.animations.size < prefab.animations.size() || data.channels.size < totalChannels ||
-                        data.keyTimes.size < totalKeyTimes || data.keyValues.size < totalKeyValues) {
-                        return Error::InvalidArgument;
-                    }
-                    for (size_t i = 0; i < prefab.nodes.size(); ++i) {
-                        const auto& n      = prefab.nodes[i];
-                        data.nodes.data[i] = PrefabNodeInfo {
-                            .name           = String64(std::string_view(n.name)),
-                            .parentIndex    = n.parentIndex,
-                            .localTransform = PrefabMatrixToNative(n.localTransform),
-                            .hasMesh        = n.hasMesh,
-                        };
-                    }
-                    for (size_t i = 0; i < prefab.parts.size(); ++i) {
-                        const auto& p      = prefab.parts[i];
-                        data.parts.data[i] = PrefabPartBoundsInfo {
-                            .nodeIndex      = p.nodeIndex,
-                            .isSkinned      = p.isSkinned,
-                            .localTransform = PrefabMatrixToNative(p.localTransform),
-                            .localMin       = p.localMin,
-                            .localMax       = p.localMax,
-                        };
-                    }
-                    uint32_t jointCursor = 0;
-                    for (size_t i = 0; i < prefab.skeletons.size(); ++i) {
-                        const auto&    s     = prefab.skeletons[i];
-                        const uint32_t first = jointCursor;
-                        for (const auto& j : s.joints) {
-                            data.joints.data[jointCursor++] = PrefabJointInfo {
-                                .name              = String64(std::string_view(j.name)),
-                                .parentIndex       = j.parentIndex,
-                                .nodeIndex         = j.nodeIndex,
-                                .inverseBindMatrix = j.inverseBindMatrix,
-                            };
-                        }
-                        data.skeletons.data[i] = PrefabSkeletonInfo {
-                            .name   = String64(std::string_view(s.name)),
-                            .joints = {.first = first, .count = static_cast<uint32_t>(s.joints.size())},
-                        };
-                    }
-                    uint32_t chCursor   = 0;
-                    uint32_t timeCursor = 0;
-                    uint32_t valCursor  = 0;
-                    for (size_t i = 0; i < prefab.animations.size(); ++i) {
-                        const auto&    a       = prefab.animations[i];
-                        const uint32_t chFirst = chCursor;
-                        for (const auto& ch : a.channels) {
-                            const uint32_t tFirst = timeCursor;
-                            for (float t : ch.keyTimes) data.keyTimes.data[timeCursor++] = t;
-                            const uint32_t vFirst = valCursor;
-                            for (float v : ch.keyValues) data.keyValues.data[valCursor++] = v;
-                            data.channels.data[chCursor++] = PrefabChannelInfo {
-                                .targetNodeIndex = ch.targetNodeIndex,
-                                .path            = ch.path,
-                                .interpolation   = ch.interpolation,
-                                .keyTimes        = {.first = tFirst, .count = static_cast<uint32_t>(ch.keyTimes.size())},
-                                .keyValues       = {.first = vFirst, .count = static_cast<uint32_t>(ch.keyValues.size())},
-                            };
-                        }
-                        data.animations.data[i] = PrefabAnimationInfo {
-                            .name     = String64(std::string_view(a.name)),
-                            .duration = a.duration,
-                            .channels = {.first = chFirst, .count = static_cast<uint32_t>(a.channels.size())},
-                        };
-                    }
-                    return {};
-                }
-            });
+        std::vector<PrefabNodeInfo>       nodes(prefab.nodes.size());
+        std::vector<PrefabPartBoundsInfo> parts(prefab.parts.size());
+        std::vector<PrefabSkeletonInfo>   skeletons(prefab.skeletons.size());
+        std::vector<PrefabJointInfo>      joints(totalJoints);
+        std::vector<PrefabAnimationInfo>  animations(prefab.animations.size());
+        std::vector<PrefabChannelInfo>    channels(totalChannels);
+        std::vector<float>                keyTimes(totalKeyTimes);
+        std::vector<float>                keyValues(totalKeyValues);
+
+        for (size_t i = 0; i < prefab.nodes.size(); ++i) {
+            const auto& n = prefab.nodes[i];
+            nodes[i]      = PrefabNodeInfo {
+                .name           = String64(std::string_view(n.name)),
+                .parentIndex    = n.parentIndex,
+                .localTransform = PrefabMatrixToNative(n.localTransform),
+                .hasMesh        = n.hasMesh,
+            };
+        }
+        for (size_t i = 0; i < prefab.parts.size(); ++i) {
+            const auto& p = prefab.parts[i];
+            parts[i]      = PrefabPartBoundsInfo {
+                .nodeIndex      = p.nodeIndex,
+                .isSkinned      = p.isSkinned,
+                .localTransform = PrefabMatrixToNative(p.localTransform),
+                .localMin       = p.localMin,
+                .localMax       = p.localMax,
+            };
+        }
+        uint32_t jointCursor = 0;
+        for (size_t i = 0; i < prefab.skeletons.size(); ++i) {
+            const auto&    s     = prefab.skeletons[i];
+            const uint32_t first = jointCursor;
+            for (const auto& j : s.joints) {
+                joints[jointCursor++] = PrefabJointInfo {
+                    .name              = String64(std::string_view(j.name)),
+                    .parentIndex       = j.parentIndex,
+                    .nodeIndex         = j.nodeIndex,
+                    .inverseBindMatrix = j.inverseBindMatrix,
+                };
+            }
+            skeletons[i] = PrefabSkeletonInfo {
+                .name   = String64(std::string_view(s.name)),
+                .joints = {.first = first, .count = static_cast<uint32_t>(s.joints.size())},
+            };
+        }
+        uint32_t chCursor   = 0;
+        uint32_t timeCursor = 0;
+        uint32_t valCursor  = 0;
+        for (size_t i = 0; i < prefab.animations.size(); ++i) {
+            const auto&    a       = prefab.animations[i];
+            const uint32_t chFirst = chCursor;
+            for (const auto& ch : a.channels) {
+                const uint32_t tFirst = timeCursor;
+                for (float t : ch.keyTimes) keyTimes[timeCursor++] = t;
+                const uint32_t vFirst = valCursor;
+                for (float v : ch.keyValues) keyValues[valCursor++] = v;
+                channels[chCursor++] = PrefabChannelInfo {
+                    .targetNodeIndex = ch.targetNodeIndex,
+                    .path            = ch.path,
+                    .interpolation   = ch.interpolation,
+                    .keyTimes        = {.first = tFirst, .count = static_cast<uint32_t>(ch.keyTimes.size())},
+                    .keyValues       = {.first = vFirst, .count = static_cast<uint32_t>(ch.keyValues.size())},
+                };
+            }
+            animations[i] = PrefabAnimationInfo {
+                .name     = String64(std::string_view(a.name)),
+                .duration = a.duration,
+                .channels = {.first = chFirst, .count = static_cast<uint32_t>(a.channels.size())},
+            };
+        }
+
+        auto* rig = new (std::nothrow) PrefabRigCOM(
+            prefab.gpuRevision,
+            std::string(std::string_view(prefab.virtualPath)),
+            std::move(nodes),
+            std::move(parts),
+            std::move(skeletons),
+            std::move(joints),
+            std::move(animations),
+            std::move(channels),
+            std::move(keyTimes),
+            std::move(keyValues)
+        );
+        if (rig == nullptr) return Error::AllocationFailed;
+        return static_cast<IPrefabRig*>(rig);
     }
 
-    [[nodiscard]] uint32_t PrefabVirtualPathRaw(uint64_t hash, char* buffer, uint32_t capacity) const noexcept override {
+    [[nodiscard]] Result<IArrayView<char>*> PrefabVirtualPathRaw(uint64_t hash) const noexcept override {
         const ModelPrefab* prefab = Library().BorrowCachedPrefab(hash);
-        if (prefab == nullptr) return 0;
-
-        const std::string_view path   = std::string_view(prefab->virtualPath);
-        const auto             length = static_cast<uint32_t>(path.size());
-        if (buffer != nullptr && capacity > 0) {
-            const uint32_t copied = std::min(length, capacity - 1);
-            std::memcpy(buffer, path.data(), copied);
-            buffer[copied] = '\0';
-        }
-        return length;
+        if (prefab == nullptr) return Error::AssetNotCached;
+        return MakeCharArrayView(std::string_view(prefab->virtualPath));
     }
 
     struct SpawnUnpackState {
@@ -2157,7 +2215,7 @@ class Engine final:
         if (state.sawMaterialIdSlice && state.sawMaterialConfigSlice) {
             return Error::InvalidArgument;
         }
-        if (state.sawMaterialIdSlice && params.materialOverrideAsset != InvalidMaterialID) {
+        if (state.sawMaterialIdSlice && params.materialOverrideAsset != MaterialID {}) {
             if (const auto found = Device().GetGPUMaterial(params.materialOverrideAsset)) {
                 params.materialOverride = *found;
             }
@@ -2181,8 +2239,7 @@ class Engine final:
         return {};
     }
 
-    Result<uint32_t> Instantiate(uint64_t hash, const ChainInNode* spawnChain, Entity* entities,
-                                               uint32_t capacity) noexcept override {
+    Result<IArrayView<Entity>*> InstantiateRaw(uint64_t hash, const ChainInNode* spawnChain) noexcept override {
         PrefabFactory::SpawnParams params {};
         SpawnUnpackState           unpackState {};
         if (spawnChain != nullptr) {
@@ -2199,8 +2256,15 @@ class Engine final:
         }
 
         const ModelPrefab* prefab = Library().BorrowCachedPrefab(hash);
-        if (prefab == nullptr) return uint32_t {0};
-        return PrefabFactory::InstantiatePrefab(*m_engine, *prefab, params, entities, capacity);
+        if (prefab == nullptr) return Error::AssetNotCached;
+
+        const size_t perPart = params.emissiveVirtualLights ? 2U : 1U;
+        const size_t bound   = 1U + (prefab->parts.size() * perPart) + prefab->lights.size();
+        std::vector<Entity> spawned(bound);
+        const uint32_t recorded =
+            PrefabFactory::InstantiatePrefab(*m_engine, *prefab, params, spawned.data(), static_cast<uint32_t>(bound));
+        spawned.resize(std::min<size_t>(recorded, bound));
+        return MakeArrayView<Entity>(std::move(spawned));
     }
 
     Result<Entity> SpawnPrimitive(const ChainInNode* primitiveChain) noexcept override {
@@ -2250,7 +2314,7 @@ class Engine final:
             const FVec4                effectiveColor = params.color.w >= 0.0F ? params.color : boxDesc->color;
             if (effectiveColor.w >= 0.0F) {
                 resolved.color = effectiveColor;
-                if (resolved.materialOverride.pipeline == PipelineID::Invalid) {
+                if (resolved.materialOverride.pipeline == PipelineID {}) {
                     resolved.materialOverride.baseColorFactor = effectiveColor;
                 }
             }
@@ -2379,7 +2443,7 @@ class Engine final:
         if (!info.HasValue()) return info.error;
         const auto& mesh = info.value;
         if (!Valid(mesh.vertices) || !Valid(mesh.indices)) return Error::NullArgument;
-        if (mesh.id == CollisionAssetID::Invalid || mesh.vertices.size < 3 || mesh.vertices.size > UINT32_MAX ||
+        if (mesh.id == CollisionAssetID {} || mesh.vertices.size < 3 || mesh.vertices.size > UINT32_MAX ||
             mesh.indices.size < 3 || mesh.indices.size % 3 != 0) return Error::InvalidArgument;
         for (const auto i: std::span<const uint32_t>(mesh.indices)) if (i >= mesh.vertices.size) return Error::InvalidArgument;
         Physics::MeshGeometry geometry;
@@ -2388,14 +2452,10 @@ class Engine final:
         if (!Library().CacheCollisionMesh(mesh.id, std::move(geometry))) return Error::InvalidArgument;
         return {};
     }
-    Result<void> GetCollisionMesh(CollisionAssetID id, ChainOutNode* out) const noexcept override {
-        if (!out) return Error::NullArgument;
+    Result<CollisionMeshInfo> GetCollisionMesh(CollisionAssetID id) const noexcept override {
         const auto mesh = Library().FindCollisionMesh(id);
         if (!mesh) return Error::AssetNotCached;
-        return DispatchOutChain<CollisionMeshInfo>(out, [&](CollisionMeshInfo& info) -> Result<void> {
-            info = {id, mesh->vertices, mesh->indices};
-            return {};
-        });
+        return CollisionMeshInfo {.id = id, .vertices = mesh->vertices, .indices = mesh->indices};
     }
     Result<void> CacheEnvironmentImage(const ChainInNode* chain) noexcept override {
         const auto info = ReadNode<EnvironmentImageCacheInfo>(chain);
@@ -2413,16 +2473,19 @@ class Engine final:
         if (!Library().CacheEnvironmentImage(Text(desc.key), std::move(image))) return Error::InvalidArgument;
         return {};
     }
-    Result<void> GetEnvironmentImage(StringView key, ChainOutNode* out) const noexcept override {
-        if (!Valid(key) || !out) return Error::NullArgument;
+    Result<EnvironmentImageCacheInfo> GetEnvironmentImage(StringView key) const noexcept override {
+        if (!Valid(key)) return Error::NullArgument;
         const auto image = Library().FindEnvironmentImage(Text(key));
         if (!image) return Error::AssetNotCached;
-        return DispatchOutChain<EnvironmentImageCacheInfo>(out, [&](EnvironmentImageCacheInfo& desc) -> Result<void> {
-            desc = {.key = {}, .extent = {image->width, image->height}, .rgba = image->rgba,
-                    .lightingRgba = image->lightingRgba, .sun = image->sun ? Option<EnvironmentSun>(*image->sun) : Option<EnvironmentSun> {}, .contentHash = image->contentHash};
-            // The queried key is caller-owned; do not return a borrow of it.
-            return {};
-        });
+        // The queried key is caller-owned; do not return a borrow of it.
+        return EnvironmentImageCacheInfo {
+            .key          = {},
+            .extent       = {image->width, image->height},
+            .rgba         = image->rgba,
+            .lightingRgba = image->lightingRgba,
+            .sun          = image->sun ? Option<EnvironmentSun>(*image->sun) : Option<EnvironmentSun> {},
+            .contentHash  = image->contentHash,
+        };
     }
     Result<uint64_t> RegisterPrefab(const ChainInNode* chain) noexcept override {
         const auto info = ReadNode<PrefabRegistrationInfo>(chain);
@@ -2466,16 +2529,16 @@ class Engine final:
             if (!index(part.nodeIndex, desc.nodes.size) || !index(part.skeletonIndex, desc.skeletons.size) ||
                 (part.isSkinned && part.skeletonIndex < 0) || part.activeMorphCount > 4 ||
                 !slice(part.csgModifiers, desc.csgModifiers.size)) return Error::InvalidArgument;
-            if (part.collision != CollisionAssetID::Invalid && !Library().FindCollisionMesh(part.collision)) return Error::AssetNotCached;
-            if (part.additionalMeshCollision != CollisionAssetID::Invalid) {
-                if (part.collision == CollisionAssetID::Invalid && !part.useBoxForMeshCollider) return Error::InvalidArgument;
+            if (part.collision != CollisionAssetID {} && !Library().FindCollisionMesh(part.collision)) return Error::AssetNotCached;
+            if (part.additionalMeshCollision != CollisionAssetID {}) {
+                if (part.collision == CollisionAssetID {} && !part.useBoxForMeshCollider) return Error::InvalidArgument;
                 if (!Library().FindCollisionMesh(part.additionalMeshCollision)) return Error::AssetNotCached;
             }
-            if (part.useBoxForMeshCollider && (!part.hasBoxCollider || part.collision != CollisionAssetID::Invalid))
+            if (part.useBoxForMeshCollider && (!part.hasBoxCollider || part.collision != CollisionAssetID {}))
                 return Error::InvalidArgument;
             if (part.hasBoxCollider && (part.boxHalfExtents.x <= 0 || part.boxHalfExtents.y <= 0 || part.boxHalfExtents.z <= 0))
                 return Error::InvalidArgument;
-            if (part.defaultMaterial != InvalidMaterialID && !Device().GetGPUMaterial(part.defaultMaterial).has_value())
+            if (part.defaultMaterial != MaterialID {} && !Device().GetGPUMaterial(part.defaultMaterial).has_value())
                 return Error::AssetNotCached;
         }
         for (const auto& clip: std::span<const PrefabAnimationInfo>(desc.animations)) {
@@ -2510,14 +2573,14 @@ class Engine final:
         for (const auto& authored: std::span<const PrefabPartInfo>(desc.parts)) {
             ModelPart part;
             part.name = authored.name; part.meshAsset = authored.meshAsset;
-            part.materialAsset = authored.materialAsset != InvalidMaterialID ? authored.materialAsset : authored.defaultMaterial;
+            part.materialAsset = authored.materialAsset != MaterialID {} ? authored.materialAsset : authored.defaultMaterial;
             part.mesh = authored.mesh;
-            if (authored.defaultMaterial != InvalidMaterialID) {
+            if (authored.defaultMaterial != MaterialID {}) {
                 part.defaultMaterial = *Device().GetGPUMaterial(authored.defaultMaterial);
                 if (authored.defaultMaterial != part.materialAsset) {
                     stagedDefaultMaterials.insert(authored.defaultMaterial);
                 }
-            } else if (part.materialAsset != InvalidMaterialID) {
+            } else if (part.materialAsset != MaterialID {}) {
                 if (const auto registered = Device().GetGPUMaterial(part.materialAsset)) {
                     part.defaultMaterial = *registered;
                 }
@@ -2532,11 +2595,11 @@ class Engine final:
                 for (uint32_t k = 0; k < authored.csgModifiers.count; ++k)
                     part.csgModifiers.push_back({first[k].operation, std::string(std::string_view(first[k].operandName))});
             }
-            if (authored.collision != CollisionAssetID::Invalid)
+            if (authored.collision != CollisionAssetID {})
                 part.meshCollider = OwnedMesh {Library().FindCollisionMesh(authored.collision)};
             if (authored.hasBoxCollider) part.boxCollider = MakePrefabBoxCollider(authored.boxHalfExtents, authored.boxCenter);
             if (authored.useBoxForMeshCollider) part.meshCollider = part.boxCollider;
-            if (authored.additionalMeshCollision != CollisionAssetID::Invalid) {
+            if (authored.additionalMeshCollision != CollisionAssetID {}) {
                 OwnedCompound combined;
                 if (part.meshCollider) AppendPrefabCollider(combined, *part.meshCollider);
                 const auto extra = Library().FindCollisionMesh(authored.additionalMeshCollision);
@@ -2578,7 +2641,7 @@ class Engine final:
         RenderContext& gfx = Device();
         Library().UseRenderContext(gfx);
         for (const auto& part: prefab->parts) {
-            if (part.materialAsset != InvalidMaterialID && part.defaultMaterial.pipeline != PipelineID::Invalid) {
+            if (part.materialAsset != MaterialID {} && part.defaultMaterial.pipeline != PipelineID {}) {
                 gfx.RegisterGPUMaterial(part.materialAsset, part.defaultMaterial);
             }
         }
@@ -2612,21 +2675,21 @@ class Engine final:
             for (const auto buffer: {existing.mesh.posBuffer, existing.mesh.tangentFrameBuffer, existing.mesh.surfaceBuffer,
                  existing.mesh.skinBuffer, existing.mesh.indexBuffer, existing.mesh.meshletBuffer,
                  existing.mesh.meshletVertexBuffer, existing.mesh.meshletTriBuffer})
-                if (buffer != BufferID::Invalid) oldBuffers.insert(buffer);
-            if (existing.defaultMaterial.pipeline != PipelineID::Invalid) oldPipelines.insert(existing.defaultMaterial.pipeline);
-            if (existing.defaultMaterial.prePassPipeline != PipelineID::Invalid) oldPipelines.insert(existing.defaultMaterial.prePassPipeline);
+                if (buffer != BufferID {}) oldBuffers.insert(buffer);
+            if (existing.defaultMaterial.pipeline != PipelineID {}) oldPipelines.insert(existing.defaultMaterial.pipeline);
+            if (existing.defaultMaterial.prePassPipeline != PipelineID {}) oldPipelines.insert(existing.defaultMaterial.prePassPipeline);
         }
         // Complete validation precedes any publication or resource retirement.
         for (size_t i = 0; i < desc.parts.size; ++i) {
             const auto& part = desc.parts.data[i];
             const auto& old = prefab->parts[i];
-            if (part.meshAsset == InvalidAssetID || part.materialAsset == InvalidMaterialID ||
-                part.material == InvalidMaterialID || part.meshAsset != old.meshAsset ||
+            if (part.meshAsset == AssetID {} || part.materialAsset == MaterialID {} ||
+                part.material == MaterialID {} || part.meshAsset != old.meshAsset ||
                 part.materialAsset != old.materialAsset || part.activeMorphCount != old.activeMorphCount ||
-                part.mesh.posBuffer == BufferID::Invalid || !part.mesh.vertexCount)
+                part.mesh.posBuffer == BufferID {} || !part.mesh.vertexCount)
                 return Error::InvalidArgument;
             const auto resolvedMat = gfx.GetGPUMaterial(part.material);
-            if (!resolvedMat.has_value() || resolvedMat->pipeline == PipelineID::Invalid)
+            if (!resolvedMat.has_value() || resolvedMat->pipeline == PipelineID {})
                 return Error::InvalidArgument;
             // New resources may be shared by new parts, never borrowed from
             // any old part: retirement must not destroy a replacement alias.
@@ -2667,7 +2730,7 @@ class Engine final:
                 // Engine::HandleDeviceLost already invalidates scratch on
                 // generation changes; this also handles same-device refresh.
                 gfx.DestroyBuffer(skin->skinnedScratch);
-                skin->skinnedScratch = BufferID::Invalid;
+                skin->skinnedScratch = BufferID {};
                 skin->scratchVertexCount = 0;
             }
         }
@@ -2925,19 +2988,18 @@ class Engine final:
         return {};
     }
 
-    Result<void> GetRouting(ChainOutNode* routingChain) const noexcept override {
-        return DispatchOutChain<InputRoutingConfig>(routingChain, [&](InputRoutingConfig& outCfg) -> Result<void> {
-            outCfg.policy = Reader().RoutingPolicy();
-            SeatMask mask = SeatMask::None();
-            for (size_t seatIdx = 0; seatIdx < kMaxPlayerSeats; ++seatIdx) {
-                const PlayerSeat seat {static_cast<uint8_t>(seatIdx)};
-                if (Reader().SeatReceivesKeyboardMouse(seat)) {
-                    mask.Set(seat);
-                }
+    Result<InputRoutingConfig> GetRouting() const noexcept override {
+        SeatMask mask = SeatMask::None();
+        for (size_t seatIdx = 0; seatIdx < kMaxPlayerSeats; ++seatIdx) {
+            const PlayerSeat seat {static_cast<uint8_t>(seatIdx)};
+            if (Reader().SeatReceivesKeyboardMouse(seat)) {
+                mask.Set(seat);
             }
-            outCfg.keyboardMouseSeatMask = mask;
-            return {};
-        });
+        }
+        return InputRoutingConfig {
+            .policy                = Reader().RoutingPolicy(),
+            .keyboardMouseSeatMask = mask,
+        };
     }
 
     [[nodiscard]] ActionState Action(ActionID id, PlayerSeat seat) const noexcept override {
@@ -3028,13 +3090,9 @@ class Engine final:
         return *captured;
     }
     [[nodiscard]] BindingCaptureStatus CaptureStatus() const noexcept override { return Inputs().CaptureStatus(); }
-    Result<uint32_t> SerializeBindingsRaw(char* buffer, uint32_t capacity) const noexcept override {
-        if (buffer == nullptr && capacity != 0) return Error::NullArgument;
+    Result<IArrayView<char>*> SerializeBindingsRaw() const noexcept override {
         const auto text = Inputs().SerializeBindings();
-        if (text.size() > std::numeric_limits<uint32_t>::max()) return Error::InvalidArgument;
-        const auto needed = static_cast<uint32_t>(text.size());
-        if (buffer != nullptr && capacity >= needed && needed != 0) std::memcpy(buffer, text.data(), needed);
-        return needed;
+        return MakeCharArrayView(text);
     }
     Result<void> DeserializeBindings(StringView text) noexcept override {
         if (text.data == nullptr && text.size != 0) return Error::NullArgument;
@@ -3187,7 +3245,10 @@ void Engine::TraceDiagnostics() const noexcept {
 
 // --- Factory ----------------------------------------------------------------
 
-auto CreateEngineRaw(const ChainInNode* configChain) noexcept -> Result<IEngine*> {
+auto CreateEngineRaw(const ChainInNode* configChain, uint64_t contractHash) noexcept -> Result<IEngine*> {
+    if (contractHash != EngineContractHash()) {
+        return Error::LayoutMismatch;
+    }
     EngineConfig config {};
     uint32_t     maxFramesPerSecond = 0;
     LoggerConfig loggerNode {};

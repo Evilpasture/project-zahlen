@@ -72,26 +72,26 @@ World::~World() {
     if (!registry.GetEntitiesWith<Components::RagdollComponent>().empty()) {
         std::vector<Physics::RagdollID> ragdolls;
         for (auto& component: registry.GetRawArray<Components::RagdollComponent>()) {
-            ragdolls.push_back(std::exchange(component.ragdollID, Physics::RagdollID::Invalid));
+            ragdolls.push_back(std::exchange(component.ragdollID, Physics::RagdollID {}));
         }
         _impl->physicsContext->DestroyRagdolls(ragdolls);
     }
     {
         std::vector<Physics::BodyID> bodies;
         for (auto& component: registry.GetRawArray<Components::StaticBodyComponent>()) {
-            bodies.push_back(std::exchange(component.bodyID, Physics::StaticBodyID::Null()));
+            bodies.push_back(std::exchange(component.bodyID, Physics::StaticBodyID {}));
         }
         for (auto& component: registry.GetRawArray<Components::KinematicBodyComponent>()) {
-            bodies.push_back(std::exchange(component.bodyID, Physics::KinematicBodyID::Null()));
+            bodies.push_back(std::exchange(component.bodyID, Physics::KinematicBodyID {}));
         }
         for (auto& component: registry.GetRawArray<Components::DynamicBodyComponent>()) {
-            bodies.push_back(std::exchange(component.bodyID, Physics::DynamicBodyID::Null()));
+            bodies.push_back(std::exchange(component.bodyID, Physics::DynamicBodyID {}));
         }
         for (auto& component: registry.GetRawArray<Components::CharacterBodyComponent>()) {
-            bodies.push_back(std::exchange(component.bodyID, Physics::CharacterID::Null()));
+            bodies.push_back(std::exchange(component.bodyID, Physics::CharacterID {}));
         }
         for (auto& component: registry.GetRawArray<Components::SensorComponent>()) {
-            bodies.push_back(std::exchange(component.bodyID, Physics::BodyID::Null()));
+            bodies.push_back(std::exchange(component.bodyID, Physics::BodyID {}));
         }
         if (!bodies.empty()) {
             _impl->physicsContext->DestroyBodies(bodies);

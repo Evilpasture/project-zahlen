@@ -75,10 +75,10 @@ struct LightningHostSuite {
                 return {};
             auto& entities = *engine->Entities();
             auto& gfx      = *engine->Graphics();
-            float exposure = gfx.Settings().environment.ambientExposure;
+            float exposure = gfx.Settings().ValueOr(GraphicsSettings {}).environment.ambientExposure;
             auto  binding  = *entities.Get<Components::MeshComponent>(*bolt);
             auto  initial  = gfx.FindMesh(binding.meshAsset);
-            if (!ExpectTrue(initial.HasValue() && initial.value.posBuffer != BufferID::Invalid))
+            if (!ExpectTrue(initial.HasValue() && initial.value.posBuffer != BufferID {}))
                 return {};
             ExpectTrue(host.BeforeRender(*engine.Get(), .02f).has_value());
             auto state = *entities.Get<Lightning::BoltState>(*bolt);
@@ -95,7 +95,7 @@ struct LightningHostSuite {
             ExpectTrue(gfx.FindMesh(binding.meshAsset).HasValue());
             ExpectTrue(gfx.FindMaterial(binding.materialAsset).HasValue());
             ExpectEq(entities.Get<Lightning::BoltState>(*bolt)->visibleVertices, state.visibleVertices);
-            ExpectEq(gfx.Settings().environment.ambientExposure, exposure);
+            ExpectEq(gfx.Settings().ValueOr(GraphicsSettings {}).environment.ambientExposure, exposure);
             ExpectTrue(host.BeforeRender(*engine.Get(), .03f).has_value());
             ExpectTrue(host.BeforeRender(*engine.Get(), .05f).has_value());
             auto* live = entities.Get<Lightning::BoltState>(*bolt);

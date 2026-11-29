@@ -10,11 +10,11 @@
 namespace ZHLN::ALife {
 
 SpatialGrid::SpatialGrid(uint32_t w, uint32_t h, float cell_size): _width(w), _height(h), _cellSize(cell_size) {
-    _cellHeads.resize(static_cast<size_t>(w) * h, Entity::Null());
+    _cellHeads.resize(static_cast<size_t>(w) * h, Entity {});
 }
 
 void SpatialGrid::Clear() noexcept {
-    std::ranges::fill(_cellHeads, Entity::Null());
+    std::ranges::fill(_cellHeads, Entity {});
 }
 
 auto SpatialGrid::GetCellIndex(DVec3 pos) const noexcept -> int32_t {
@@ -29,7 +29,7 @@ auto SpatialGrid::GetCellIndex(DVec3 pos) const noexcept -> int32_t {
 void SpatialGrid::UpdateEntity(COM::IEntities& entities, Entity handle, DVec3 old_pos) {
     auto* comp = entities.Get<ALifeComponent>(handle);
     if (comp == nullptr) return;
-    if (comp->self_entity == Entity::Null()) comp->self_entity = handle;
+    if (comp->self_entity == Entity {}) comp->self_entity = handle;
 
     const int32_t old_idx = GetCellIndex(old_pos);
     const int32_t new_idx = GetCellIndex(comp->position);
@@ -37,7 +37,7 @@ void SpatialGrid::UpdateEntity(COM::IEntities& entities, Entity handle, DVec3 ol
 
     if (old_idx != -1) {
         Entity* curr = &_cellHeads[old_idx];
-        while (*curr != Entity::Null()) {
+        while (*curr != Entity {}) {
             if (*curr == handle) {
                 *curr = comp->next_in_grid;
                 break;
@@ -48,7 +48,7 @@ void SpatialGrid::UpdateEntity(COM::IEntities& entities, Entity handle, DVec3 ol
         }
     }
 
-    comp->next_in_grid = Entity::Null();
+    comp->next_in_grid = Entity {};
     if (new_idx != -1) {
         comp->next_in_grid  = _cellHeads[new_idx];
         _cellHeads[new_idx] = handle;
@@ -62,10 +62,10 @@ void SpatialGrid::RemoveEntity(COM::IEntities& entities, Entity handle) {
     const int32_t idx = GetCellIndex(comp->position);
     if (idx != -1) {
         Entity* curr = &_cellHeads[idx];
-        while (*curr != Entity::Null()) {
+        while (*curr != Entity {}) {
             if (*curr == handle) {
                 *curr              = comp->next_in_grid;
-                comp->next_in_grid = Entity::Null();
+                comp->next_in_grid = Entity {};
                 break;
             }
             auto* curr_comp = entities.Get<ALifeComponent>(*curr);
@@ -89,7 +89,7 @@ auto SpatialGrid::Query(const COM::IEntities& entities, DVec3 pos, float radius,
         for (int32_t x = min_x; x <= max_x; ++x) {
             if (x < 0 || x >= static_cast<int32_t>(_width) || z < 0 || z >= static_cast<int32_t>(_height)) continue;
             Entity current = _cellHeads[(z * static_cast<int32_t>(_width)) + x];
-            while (current != Entity::Null()) {
+            while (current != Entity {}) {
                 const auto* comp = entities.Get<ALifeComponent>(current);
                 if (comp == nullptr) break;
                 if ((comp->position - pos).LengthSquared() <= radius_sq) {

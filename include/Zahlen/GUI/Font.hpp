@@ -15,7 +15,7 @@ struct GlyphMetric {
 struct FontAtlas {
     static constexpr uint32_t kMaxGlyphs = 256;
 
-    TextureID texture = TextureID::Invalid;
+    TextureID texture {};
     float         atlasWidth  = 1024.0f;
     float         atlasHeight = 1024.0f;
     float         fontSize    = 32.0f;

@@ -179,7 +179,7 @@ struct RenderContext::Impl: Renderer {
     ComputePassResources compute;
 
     struct EmitterStorage {
-        BufferID buffer                  = BufferID::Invalid;
+        BufferID buffer {};
         uint32_t capacity                = 0;
         uint64_t lastSeenFrame           = 0;
         bool     allocationWarningLogged = false;

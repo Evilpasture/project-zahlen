@@ -759,12 +759,12 @@ void test_plugin_capability_isolators_com_abi() {
                     ExpectTrue(std::fabs(size.value.width - 4.0f) < 1e-3f);
                     ExpectTrue(std::fabs(size.value.height - 4.0f) < 1e-3f);
                 }
-                std::vector<uint8_t> rgba(4 * 4 * 4, 0);
-                const auto written = svg->RasterizeData(
-                    bytes, 4, 4, SVG::FitMode::Contain, SVG::AlphaMode::Straight, COM::Span<uint8_t>(rgba)
+                const auto rasterized = svg->RasterizeData(
+                    bytes, 4, 4, SVG::FitMode::Contain, SVG::AlphaMode::Straight
                 );
-                if (ExpectTrue(written.HasValue())) {
-                    ExpectEq(written.value, uint64_t {64});
+                if (ExpectTrue(rasterized.has_value())) {
+                    const auto& rgba = *rasterized;
+                    ExpectEq(rgba.size(), size_t {64});
                     ExpectEq(rgba[0], uint8_t {255});
                     ExpectEq(rgba[1], uint8_t {0});
                     ExpectEq(rgba[2], uint8_t {0});
@@ -832,18 +832,20 @@ void test_plugin_lua_com_virtual_machine_boundary() {
 
     ExpectTrue((*vm)->IsValid());
     ExpectTrue((*vm)->ExecuteString("return 1 + 1", "com_boundary.lua").has_value());
-    ExpectTrue((*vm)->LastErrorDetail().empty());
+    const auto initialErr = (*vm)->LastErrorDetail();
+    ExpectTrue(initialErr.has_value() && initialErr->empty());
 
-    // The Raw seam follows COM's count-fill contract: a short buffer reports
-    // the full length and COM::Collect can allocate exactly that many bytes.
+    // The Raw seam returns a refcounted IArrayView<char>, and LastErrorDetail()
+    // collects the exact message into a caller-owned std::string.
     ExpectFalse((*vm)->ExecuteString("this is not lua", "bad.lua").has_value());
-    const auto detail = ZHLN::COM::Collect<&ZHLN::Lua::IVirtualMachine::LastErrorDetailRaw>(**vm);
-    ExpectTrue(!detail.empty());
-    char prefix[8] {};
-    const auto needed = (*vm)->LastErrorDetailRaw(prefix, static_cast<uint32_t>(sizeof(prefix)));
-    ExpectEq(needed, static_cast<uint32_t>(detail.size()));
-    if (detail.size() >= sizeof(prefix)) {
-        ExpectEq(std::string_view(prefix, sizeof(prefix)), std::string_view(detail).substr(0, sizeof(prefix)));
+    const auto detail = (*vm)->LastErrorDetail();
+    ExpectTrue(detail.has_value() && !detail->empty());
+    const auto detailView = ZHLN::COM::AdoptArrayView<char>((*vm)->LastErrorDetailRaw());
+    ExpectTrue(detailView.has_value());
+    if (detail.has_value() && detailView.has_value()) {
+        const auto items = (*detailView)->Items();
+        ExpectEq(items.size, detail->size());
+        ExpectEq(std::string_view(items.data, items.size), std::string_view(*detail));
     }
     vm = {};
     plugin = {};
@@ -878,7 +880,7 @@ void test_plugin_gltf_and_bsp_register_importers_and_spawn_prefab() {
                 loadedFixture = loaded.HasValue();
                 if (loadedFixture) {
                     const Entity root = assets->SpawnPrefab("mem://plugin_triangle.gltf");
-                    spawnedPrefab     = (root != Entity::Null());
+                    spawnedPrefab     = (root != Entity {});
                     if (spawnedPrefab) {
                         engine.Entities()->Despawn(root);
                     }

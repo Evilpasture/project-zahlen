@@ -19,12 +19,15 @@
 // auto-register dynamic raw byte storage on first AttachRaw.
 
 #include <Zahlen/COM/Types.hpp>
-#include <Zahlen/Core/COM/Collect.hpp>
+#include <Zahlen/Core/COM/ArrayView.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
+#include <Zahlen/Core/COM/Ref.hpp>
+#include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/Reflection/CanonicalName.hpp>
 #include <Zahlen/Core/Reflection/LayoutHash.hpp>
 
 #include <cstdint>
+#include <expected>
 #include <new>
 #include <type_traits>
 #include <vector>
@@ -57,11 +60,10 @@ struct IEntities : IObject {
     virtual bool                DetachRaw(Entity entity, StringView typeName) noexcept = 0;
     [[nodiscard]] virtual void* GetRaw(Entity entity, StringView typeName) const noexcept = 0;
 
-    // Writes up to `capacity` entities owning `typeName` (published engine
-    // component or dynamic consumer component) and returns the total count in
-    // storage. Pass nullptr / 0 to query the count first.
-    [[nodiscard]] virtual uint32_t EntitiesWithRaw(StringView typeName, Entity* outEntities,
-                                                   uint32_t capacity) const noexcept = 0;
+    // Returns a refcounted view over all entities owning `typeName` (published
+    // engine component or dynamic consumer component). Empty component pools
+    // return a static zero-allocation view.
+    [[nodiscard]] virtual Result<IArrayView<Entity>*> EntitiesWithRaw(StringView typeName) const noexcept = 0;
 
     // Compiled in the consumer's TU; not part of the vtable. The audit ignores
     // templates, and these never cross the boundary as symbols.
@@ -82,8 +84,21 @@ struct IEntities : IObject {
         return DetachRaw(entity, ComponentName<T>());
     }
 
+    [[nodiscard]] auto EntitiesWithView(StringView typeName) const noexcept
+        -> std::expected<Ref<IArrayView<Entity>>, ErrorCode> {
+        return AdoptArrayView<Entity>(EntitiesWithRaw(typeName));
+    }
+
+    template <Component T>
+    [[nodiscard]] auto EntitiesWithView() const noexcept -> std::expected<Ref<IArrayView<Entity>>, ErrorCode> {
+        return EntitiesWithView(ComponentName<T>());
+    }
+
     [[nodiscard]] auto EntitiesWith(StringView typeName) const -> std::vector<Entity> {
-        return Collect<&IEntities::EntitiesWithRaw>(*this, typeName);
+        auto adopted = AdoptArrayView<Entity>(EntitiesWithRaw(typeName));
+        if (!adopted) return {};
+        const Span<const Entity> items = (*adopted)->Items();
+        return std::vector<Entity>(items.begin(), items.end());
     }
 
     template <Component T>
@@ -92,9 +107,11 @@ struct IEntities : IObject {
     }
 
     [[nodiscard]] auto SingletonEntity(StringView typeName) const noexcept -> Option<Entity> {
-        Entity first {};
-        if (EntitiesWithRaw(typeName, &first, 1) == 0) return std::nullopt;
-        return first;
+        auto adopted = AdoptArrayView<Entity>(EntitiesWithRaw(typeName));
+        if (!adopted) return std::nullopt;
+        const Span<const Entity> items = (*adopted)->Items();
+        if (items.empty()) return std::nullopt;
+        return items[0];
     }
 
     template <Component T>
@@ -131,7 +148,7 @@ struct IEntities : IObject {
     template <Component... T>
     auto Spawn(const T&... components) noexcept -> Entity {
         const auto entity = CreateEntity();
-        if (!((Attach<T>(entity, components) != nullptr) && ...)) { Despawn(entity); return Entity::Null(); }
+        if (!((Attach<T>(entity, components) != nullptr) && ...)) { Despawn(entity); return {}; }
         return entity;
     }
 
@@ -143,5 +160,7 @@ struct IEntities : IObject {
 protected:
     ~IEntities() = default;
 };
+
+static_assert(AuditInterfaceABI<IEntities>(), "IEntities violates the COM ABI rules.");
 
 } // namespace ZHLN::COM

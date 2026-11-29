@@ -66,8 +66,9 @@ struct RuntimeControlsSuite {
                 return {};
             auto       engine   = std::move(*made);
             auto&      entities = *engine->Entities();
-            const auto body     = engine->Simulation()->CreateCharacter(DVec3 {0, 10, 0});
-            ExpectTrue(body != Physics::CharacterID::Null());
+            const auto bodyRes  = engine->Simulation()->CreateCharacter(DVec3 {0, 10, 0});
+            ExpectTrue(bodyRes.HasValue() && bodyRes.value != Physics::CharacterID {});
+            const auto body   = bodyRes.ValueOr(Physics::CharacterID {});
             const auto entity = entities.Spawn(
                 Components::CharacterBodyComponent {.bodyID = body}, Components::TransformComponent {},
                 Components::CharacterMotorComponent {.desiredVelocity = {4, 0, 0}}
@@ -111,9 +112,10 @@ struct RuntimeControlsSuite {
             auto asset = GLTF::Upload(*engine->Assets(), *engine->Graphics(), *document, {.buildBLAS = false, .buildColliders = false});
             if (!ExpectTrue(asset.has_value()))
                 return {};
-            const auto parts = engine->Assets()->Instantiate(asset->hash, COM::SpawnAnimationDesc {});
-            if (!ExpectTrue(!parts.empty()))
+            const auto partsRes = engine->Assets()->Instantiate(asset->hash, COM::SpawnAnimationDesc {});
+            if (!ExpectTrue(partsRes.has_value() && !partsRes->empty()))
                 return {};
+            const auto& parts   = *partsRes;
             auto&      entities = *engine->Entities();
             const auto root     = parts.front();
             if (auto* camera = entities.GetSingleton<Components::CameraComponent>()) {
@@ -135,7 +137,7 @@ struct RuntimeControlsSuite {
             bool skinningUploaded = false;
             for (const auto entity: parts) {
                 if (const auto* skeleton = entities.Get<Components::SkeletalMeshComponent>(entity))
-                    skinningUploaded |= skeleton->skinnedScratch != BufferID::Invalid && skeleton->scratchVertexCount > 0;
+                    skinningUploaded |= skeleton->skinnedScratch != BufferID {} && skeleton->scratchVertexCount > 0;
                 if (const auto* mesh = entities.Get<Components::MeshComponent>(entity))
                     ExpectTrue(std::isfinite(mesh->cullRadius) && mesh->cullRadius < 20.0f);
             }
@@ -153,7 +155,7 @@ struct RuntimeControlsSuite {
             // Reuse the retained cache after scene reset; the old generational
             // animation must not be reused by the newly created instance.
             const auto recreated = engine->Assets()->Instantiate(asset->hash, COM::SpawnAnimationDesc {});
-            ExpectTrue(!recreated.empty());
+            ExpectTrue(recreated.has_value() && !recreated->empty());
             Animation::Step(*engine, animCtx, 1.0f / 60.0f); ExpectTrue(engine->Tick(1.0f / 60.0f).HasValue());
             return {};
         }
@@ -174,10 +176,10 @@ struct RuntimeControlsSuite {
             if (!ExpectTrue(asset.has_value()))
                 return {};
             auto&      entities = *engine->Entities();
-            const auto parts    = engine->Assets()->Instantiate(asset->hash, COM::SpawnAnimationDesc {});
-            if (!ExpectTrue(!parts.empty()))
+            const auto partsRes = engine->Assets()->Instantiate(asset->hash, COM::SpawnAnimationDesc {});
+            if (!ExpectTrue(partsRes.has_value() && !partsRes->empty()))
                 return {};
-            const auto root = parts.front();
+            const auto root = partsRes->front();
             Animation::Context animCtx {};
             const int32_t track = FirstTimedTrack(*document);
             ExpectTrue(Animator::Play(entities, root, track));
@@ -206,11 +208,11 @@ struct RuntimeControlsSuite {
             Animation::Sync(*engine->Entities(), animCtx);
             ExpectTrue(!entities.IsAlive(root));
             const auto recreated = engine->Assets()->Instantiate(asset->hash, COM::SpawnAnimationDesc {});
-            if (!ExpectTrue(!recreated.empty()))
+            if (!ExpectTrue(recreated.has_value() && !recreated->empty()))
                 return {};
-            ExpectTrue(Animator::Play(entities, recreated.front(), track));
+            ExpectTrue(Animator::Play(entities, recreated->front(), track));
             advance();
-            runtime = entities.Get<Animation::AnimatorComponent>(recreated.front());
+            runtime = entities.Get<Animation::AnimatorComponent>(recreated->front());
             ExpectTrue(runtime && runtime->animationID.IsValid() && runtime->animationID != firstHandle);
             // This is a separate simulation-stage gate, not a replacement for
             // the retained full rendered skinning workload above.

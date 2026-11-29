@@ -23,21 +23,16 @@ auto ZHLN::Screenshot::CaptureBuffer::Read(COM::IGraphicsDevice& graphics, Exten
     _frame.metrics = {};
     const uint64_t texels = uint64_t(extent.width) * extent.height;
     if (!texels || texels > _frame.pixels.max_size() / 8) return std::unexpected(COM::Error::InvalidArgument);
-    const size_t initial = static_cast<size_t>(texels * 8);
-    // Keep high-water storage after a resize; never do a null size query.
-    _frame.pixels.resize(std::max(initial, _frame.pixels.size()));
-    COM::CaptureInfo info;
-    auto copied = graphics.CaptureFrame(COM::OutChain(info), _frame.pixels);
-    if (!copied.HasValue()) return std::unexpected(copied.error);
-    if (copied.value > _frame.pixels.size()) {
-        if (copied.value > _frame.pixels.max_size()) return std::unexpected(COM::Error::InvalidArgument);
-        _frame.pixels.resize(static_cast<size_t>(copied.value));
-        copied = graphics.CaptureFrame(COM::OutChain(info), _frame.pixels);
-        if (!copied.HasValue()) return std::unexpected(copied.error);
-    }
-    if (copied.value > _frame.pixels.size() || copied.value != info.byteCount)
+    auto captured = graphics.CaptureFrame();
+    if (!captured.has_value()) return std::unexpected(captured.error());
+    const COM::CaptureInfo     info   = (*captured)->Info();
+    const COM::Span<const uint8_t> pixels = (*captured)->Pixels();
+    if (pixels.size != info.byteCount || pixels.size > _frame.pixels.max_size())
         return std::unexpected(COM::Error::InvalidArgument);
-    _frame.pixels.resize(static_cast<size_t>(copied.value));
+    _frame.pixels.resize(pixels.size);
+    if (pixels.size != 0 && pixels.data != nullptr) {
+        std::memcpy(_frame.pixels.data(), pixels.data, pixels.size);
+    }
     _frame.extent = info.extent;
     _frame.format = info.format;
     _frame.metrics = info.metrics;

@@ -92,11 +92,10 @@ struct SceneAssetsSuite {
             auto&      graphics  = *engine->Graphics();
             auto&      assets    = *engine->Assets();
             const auto checkMesh = [&](const auto& shape) {
-                Mesh       mesh {};
-                const auto result = graphics.CreateMesh(COM::InChain(shape, COM::MeshBuildOptions {.buildBLAS = false}), COM::OutChain(mesh));
+                const auto result = graphics.CreateMesh(COM::InChain(shape, COM::MeshBuildOptions {.buildBLAS = false}));
                 if (ExpectTrue(result.HasValue())) {
-                    ExpectTrue(mesh.posBuffer != BufferID::Invalid && mesh.vertexCount > 0);
-                    graphics.DestroyMesh(mesh);
+                    ExpectTrue(result.value.posBuffer != BufferID {} && result.value.vertexCount > 0);
+                    ExpectTrue(graphics.DestroyMesh(result.value).HasValue());
                 }
             };
             checkMesh(COM::BoxMeshDesc {});
@@ -132,7 +131,7 @@ struct SceneAssetsSuite {
                 ExpectTrue(mesh != nullptr);
                 if (mesh) {
                     const auto gpuMesh = engine->Graphics()->FindMesh(mesh->meshAsset);
-                    ExpectTrue(gpuMesh.HasValue() && gpuMesh.value.posBuffer != BufferID::Invalid);
+                    ExpectTrue(gpuMesh.HasValue() && gpuMesh.value.posBuffer != BufferID {});
                 }
             }
             // Actual renderer recreation, but no draw is submitted by this state test.
@@ -236,12 +235,13 @@ struct SceneAssetsSuite {
             auto& gfx    = *engine->Graphics();
             auto& assets = *engine->Assets();
             Println("    [scene prefab] creating mesh/material");
-            const Mesh mesh = gfx.CreateBoxMesh({1, 2, 3});
-            if (!ExpectTrue(mesh.posBuffer != BufferID::Invalid && mesh.vertexCount > 0))
+            const auto meshRes = gfx.CreateBoxMesh({1, 2, 3});
+            if (!ExpectTrue(meshRes.HasValue() && meshRes.value.posBuffer != BufferID {} && meshRes.value.vertexCount > 0))
                 return {};
+            const Mesh mesh = meshRes.value;
             auto material = gfx.CreateMaterial(COM::MaterialConfig {});
             if (!ExpectTrue(material.HasValue())) {
-                gfx.DestroyMesh(mesh);
+                (void)gfx.DestroyMesh(mesh);
                 return {};
             }
             std::array<COM::PrefabPartInfo, 2> parts {};
@@ -258,16 +258,17 @@ struct SceneAssetsSuite {
             Println("    [scene prefab] registering two parts");
             const auto cached = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {.virtualPath = "scene/cached", .parts = parts}));
             if (!ExpectTrue(cached.HasValue())) {
-                gfx.DestroyMesh(mesh);
+                (void)gfx.DestroyMesh(mesh);
                 return {};
             }
-            COM::PrefabBoundsInfo bounds {};
-            ExpectTrue(assets.GetPrefabBounds(cached.value, COM::OutChain(bounds)).HasValue());
-            ExpectTrue(bounds.hasParts);
-            ExpectEq(bounds.min.y, -2.f);
-            ExpectEq(bounds.max.z, 3.f);
-            ExpectTrue(!assets.GetPrefabBounds(cached.value, nullptr).HasValue());
-            ExpectTrue(!assets.GetPrefabBounds(0, COM::OutChain(bounds)).HasValue());
+            const auto bounds = assets.GetPrefabBounds(cached.value);
+            ExpectTrue(bounds.HasValue());
+            if (bounds.HasValue()) {
+                ExpectTrue(bounds.value.hasParts);
+                ExpectEq(bounds.value.min.y, -2.f);
+                ExpectEq(bounds.value.max.z, 3.f);
+            }
+            ExpectTrue(!assets.GetPrefabBounds(0).HasValue());
             Scene::Document doc;
             doc.entities.push_back(
                 {.name           = "door",
@@ -305,7 +306,7 @@ struct SceneAssetsSuite {
             const auto* physics = engine->Entities()->Get<Components::KinematicBodyComponent>(root);
             if (ExpectTrue(physics != nullptr)) {
                 ExpectTrue(!engine->Simulation()->IsBodyDynamic(physics->bodyID));
-                const auto hit = engine->Simulation()->Raycast({1.5, 4, 20}, {0, 0, -1}, 40, Physics::BodyID::Null());
+                const auto hit = engine->Simulation()->Raycast({1.5, 4, 20}, {0, 0, -1}, 40, Physics::BodyID {});
                 // A fallback .5-unit description collider would miss this ray.
                 ExpectTrue(hit.hasHit && hit.bodyID == physics->bodyID);
                 ExpectTrue(std::abs(hit.position.z - 6.0) < .05);
@@ -390,12 +391,12 @@ struct SceneAssetsSuite {
                         });
                     if (!optRes.HasValue()) return optRes.error;
 
-                    Mesh       mesh {};
                     const auto created = graphics->CreateMesh(
-                        COM::InChain(COM::BoxMeshDesc {}, COM::MeshBuildOptions {.buildBLAS = false}), COM::OutChain(mesh));
+                        COM::InChain(COM::BoxMeshDesc {}, COM::MeshBuildOptions {.buildBLAS = false}));
                     if (!created.HasValue()) return created.error;
+                    const Mesh    mesh   = created.value;
                     const AssetID meshID = assets->AssetHash(virtualPath);
-                    graphics->RegisterMesh(meshID, mesh);
+                    if (const auto reg = graphics->RegisterMesh(meshID, mesh); !reg.HasValue()) return reg.error;
 
                     const auto mat = graphics->CreateMaterial(COM::MaterialConfig {});
                     if (!mat.HasValue()) return mat.error;

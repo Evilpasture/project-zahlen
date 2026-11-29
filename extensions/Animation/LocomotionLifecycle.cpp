@@ -43,12 +43,12 @@ namespace {
         .supportingVolume = Physics::Plane {{0.0f, 1.0f, 0.0f}, -config.GetLifterOffsetY()},
     };
     const auto res = sim.CreateBody(MakeDualCollider(config), role);
-    return res.HasValue() ? res.value : Physics::CharacterID::Null();
+    return res.HasValue() ? res.value : Physics::CharacterID {};
 }
 
 [[nodiscard]] auto FindActiveCamera(const COM::IEntities& entities) -> Entity {
     const auto cameras = entities.EntitiesWith<Components::MainCameraTagComponent>();
-    return cameras.size() > 0 ? cameras[0] : Entity::Null();
+    return cameras.size() > 0 ? cameras[0] : Entity {};
 }
 
 void DespawnHierarchy(COM::IEntities& entities, Entity root) {
@@ -84,8 +84,8 @@ auto SpawnCharacter(
     auto* sim      = engine.Simulation();
     if (entities == nullptr || assets == nullptr || sim == nullptr) return {};
 
-    if (prefabHash == InvalidAssetID) {
-        prefabHash = assets->PrefabHash(COM::StringView {modelVirtualPath.data(), modelVirtualPath.size()});
+    if (!prefabHash) {
+        prefabHash = AssetID {assets->PrefabHash(COM::StringView {modelVirtualPath.data(), modelVirtualPath.size()})};
     }
     const auto rigOpt = Animation::LoadPrefabRig(*assets, prefabHash);
     if (!rigOpt.has_value()) {
@@ -106,7 +106,7 @@ auto SpawnCharacter(
     const auto         rotation       = Quat::FromAxisAngle(FVec3::UnitY(), initialYaw.ToRadians());
 
     const auto spawned = assets->Instantiate(
-        prefabHash,
+        prefabHash.raw,
         COM::SpawnPose {
             .position = entityPosition.Cast<double>(),
             .rotation = rotation,
@@ -114,11 +114,11 @@ auto SpawnCharacter(
         },
         COM::SpawnAnimationDesc {}
     );
-    if (spawned.empty() || spawned.front() == Entity::Null()) {
+    if (!spawned.has_value() || spawned->empty() || !spawned->front().IsValid()) {
         ZHLN::COM::LoggerView{engine.Logger()}.Error("Failed to spawn character entity for '{}'.", modelVirtualPath);
         return {};
     }
-    const Entity entity = spawned.front();
+    const Entity entity = spawned->front();
 
     const DualShape            shapeConfig = FitDualShapeToBounds(scaledBounds, setup);
     const Physics::CharacterID characterID = CreateCharacterBody(*sim, spawnFootPosition, shapeConfig);
@@ -167,7 +167,7 @@ auto SpawnCharacter(
         ZHLN::COM::LoggerView{engine.Logger()}.Error("Prefab '{}' is not cached (import it first).", modelVirtualPath);
         return {};
     }
-    return SpawnCharacter(engine, hashRes.value, modelVirtualPath, spawnFootPosition, initialYaw, setup);
+    return SpawnCharacter(engine, AssetID {hashRes.value}, modelVirtualPath, spawnFootPosition, initialYaw, setup);
 }
 
 void DestroyCharacter(COM::IEngine& engine, Entity characterEntity) {
@@ -180,7 +180,7 @@ void DestroyCharacter(COM::IEngine& engine, Entity characterEntity) {
         entities->Detach<CameraRig::TargetComponent>(activeCam);
     }
     if (const auto* physicsComp = entities->Get<Components::CharacterBodyComponent>(characterEntity);
-        physicsComp != nullptr && physicsComp->bodyID != Physics::CharacterID::Null()) {
+        physicsComp != nullptr && physicsComp->bodyID != Physics::CharacterID {}) {
         if (auto* sim = engine.Simulation()) {
             const Physics::BodyID id = physicsComp->bodyID;
             sim->DestroyBodies(COM::Span<const Physics::BodyID> {&id, 1});

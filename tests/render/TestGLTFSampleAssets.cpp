@@ -151,8 +151,7 @@ struct GLTFSampleAssetsTestSuite {
             if (!uploaded) {
                 return std::unexpected(SampleAssetsError::ImportFailed);
             }
-            ZHLN::COM::PrefabBoundsInfo bounds {};
-            (void) assets.GetPrefabBounds(uploaded->hash, ZHLN::COM::OutChain(bounds));
+            const ZHLN::COM::PrefabBoundsInfo bounds = assets.GetPrefabBounds(uploaded->hash).ValueOr(ZHLN::COM::PrefabBoundsInfo {});
 
             // Empty-scene baseline first: the model-visibility check below is
             // a differential A/B, so exposure and sky changes cancel out.
@@ -167,8 +166,8 @@ struct GLTFSampleAssetsTestSuite {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }
 
-            const std::vector<ZHLN::Entity> instances = assets.Instantiate(uploaded->hash);
-            const uint32_t                  spawned   = static_cast<uint32_t>(instances.size());
+            const auto instancesRes = assets.Instantiate(uploaded->hash);
+            const uint32_t spawned  = instancesRes.has_value() ? static_cast<uint32_t>(instancesRes->size()) : 0u;
             if (!ZHLN::Test::ExpectGt(spawned, 0u)) {
                 return std::unexpected(SampleAssetsError::SpawnFailed);
             }

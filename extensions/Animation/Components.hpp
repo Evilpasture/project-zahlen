@@ -6,8 +6,8 @@
 #include <type_traits>
 namespace ZHLN::Animation {
 struct AnimatorComponent {
-    AnimationID animationID          = AnimationID::Null();
-    AssetID     prefabAsset          = InvalidAssetID;
+    AnimationID animationID {};
+    AssetID     prefabAsset {};
     int32_t     currentTrackIdx      = -1;
     float       currentTrackTime     = 0.0f;
     float       currentPlaybackSpeed = 1.0f;

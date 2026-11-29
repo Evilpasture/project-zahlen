@@ -78,7 +78,7 @@ struct CullResult {
 };
 
 static_assert(
-    (std::is_trivially_default_constructible_v<RaycastResult> && std::is_trivially_copyable_v<RaycastResult>) &&
+    (std::is_standard_layout_v<RaycastResult> && std::is_trivially_copyable_v<RaycastResult>) &&
     (std::is_trivially_default_constructible_v<CullResult> && std::is_trivially_copyable_v<CullResult>)
 );
 

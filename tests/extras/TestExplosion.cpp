@@ -108,7 +108,7 @@ struct ExplosionHostSuite {
             ExpectTrue(engine->Graphics()->FindMesh(binding.meshAsset).HasValue());
             ExpectTrue(engine->Graphics()->FindMaterial(binding.materialAsset).HasValue());
             auto* decal = engine->Entities()->Get<Components::DecalComponent>(decals[0]);
-            ExpectTrue(decal && decal->albedoMap != TextureID::Invalid && decal->normalMap != TextureID::Invalid);
+            ExpectTrue(decal && decal->albedoMap != TextureID {} && decal->normalMap != TextureID {});
             ExpectEq(engine->Entities()->Get<Explosion::EmitterState>(*root)->age, .25f);
             return {};
         }

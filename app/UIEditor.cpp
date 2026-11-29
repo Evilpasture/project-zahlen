@@ -176,7 +176,7 @@ struct Session {
     // Only the id is held. The Window is engine-owned and looked up per use
     // (Engine::WindowFor): a host must not keep a Window& across a frame, and a
     // preview window that was closed underneath it would leave a dangling one.
-    ZHLN::WindowID                previewID = ZHLN::WindowID::Invalid;
+    ZHLN::WindowID                previewID {};
     GUI::Context                  editorGui;
     GUI::Context                  previewGui;
     GUI::UIInput                 editorInput {};
@@ -587,16 +587,16 @@ auto DrawPreview(ZHLN::COM::IEngine& engine, Session& session) -> ZHLN::COM::Res
 }
 
 [[nodiscard]] auto PreviewIsRunning(ZHLN::COM::IEngine& engine, const Session& session) -> bool {
-    if (session.previewID == ZHLN::WindowID::Invalid) {
+    if (session.previewID == ZHLN::WindowID {}) {
         return false;
     }
     return engine.IsWindowRunning(session.previewID);
 }
 
 void StopPreview(ZHLN::COM::IEngine& engine, Session& session) {
-    if (session.previewID != ZHLN::WindowID::Invalid) {
+    if (session.previewID != ZHLN::WindowID {}) {
         engine.RemoveWindow(session.previewID);
-        session.previewID = ZHLN::WindowID::Invalid;
+        session.previewID = ZHLN::WindowID {};
     }
 }
 
@@ -607,7 +607,7 @@ void OpenPreview(ZHLN::COM::IEngine& engine, Session& session);
 // window's life, and actions queued by the previous host UI composition.
 void UpdateEditor(ZHLN::COM::IEngine& engine, Session& session, float dt) {
     session.dt = dt;
-    if (session.previewID != ZHLN::WindowID::Invalid && !PreviewIsRunning(engine, session)) {
+    if (session.previewID != ZHLN::WindowID {} && !PreviewIsRunning(engine, session)) {
         StopPreview(engine, session);
     }
     if (session.openPreviewRequested) {
@@ -682,8 +682,10 @@ void LoadTree(Session& session, std::string_view path) {
 // does not touch a FrameScope: it runs in the UI phase, before any frame is
 // acquired.
 auto SubmitEditorUI(ZHLN::COM::IEngine& engine, Session& session) -> ZHLN::COM::Result<void> {
-    ZHLN::COM::HostInputInfo state;
-    (void)engine.ReadHostInput(engine.PrimaryWindow(), ZHLN::COM::OutChain(state), false);
+    ZHLN::COM::HostInputInfo state {};
+    if (const auto read = engine.ReadHostInput(engine.PrimaryWindow(), false); read.HasValue()) {
+        state = read.value;
+    }
     const bool uiOwnsKeyboard = session.editorGui.IsTextInputFocused() || session.editorCaptureKeyboard;
 
     const bool xformWasActive = session.xform != XformMode::None;

@@ -4,6 +4,7 @@
 #pragma once
 
 #include <Zahlen/Common.h>
+#include <Zahlen/Core/ResourceID.hpp>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -31,7 +32,8 @@ struct FileWatchEvent {
     FileWatchAction       action = FileWatchAction::Modified;
 };
 
-using FileWatchID       = uint64_t;
+struct FileWatchTag {};
+using FileWatchID       = ZHLN::ResourceID<FileWatchTag, 0>;
 using FileWatchCallback = std::function<void(const FileWatchEvent&)>;
 
 class ZHLN_API FileSystemWatcher {

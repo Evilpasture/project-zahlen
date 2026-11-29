@@ -14,10 +14,10 @@
 namespace ZHLN::Physics {
 
 auto RagdollManager::FindSlotUnlocked(RagdollID handle) noexcept -> RagdollSlot* {
-    if (handle == RagdollID::Invalid) {
+    if (!handle) {
         return nullptr;
     }
-    const auto     raw   = static_cast<uint64_t>(handle);
+    const auto     raw   = handle.raw;
     const auto     index = static_cast<uint32_t>(raw);
     const uint32_t gen   = static_cast<uint32_t>(raw >> 32);
     if (index >= slots.size()) {
@@ -28,10 +28,10 @@ auto RagdollManager::FindSlotUnlocked(RagdollID handle) noexcept -> RagdollSlot*
 }
 
 auto RagdollManager::FindSlotUnlocked(RagdollID handle) const noexcept -> const RagdollSlot* {
-    if (handle == RagdollID::Invalid) {
+    if (!handle) {
         return nullptr;
     }
-    const auto     raw   = static_cast<uint64_t>(handle);
+    const auto     raw   = handle.raw;
     const auto     index = static_cast<uint32_t>(raw);
     const uint32_t gen   = static_cast<uint32_t>(raw >> 32);
     if (index >= slots.size()) {
@@ -125,7 +125,7 @@ auto RagdollManager::CreateSkeletalRagdoll(
     ZHLN::MutexGuard       guard(mutex);
     JPH::Ref<JPH::Ragdoll> createdRagdoll {settings->CreateRagdoll(0, 0, &joltSystem)};
     if (createdRagdoll == nullptr) {
-        return RagdollID::Invalid;
+        return {};
     }
 
     uint32_t index = 0;
@@ -141,7 +141,7 @@ auto RagdollManager::CreateSkeletalRagdoll(
     auto& slot    = slots[index];
     slot.instance = std::move(createdRagdoll);
     slot.active   = false;
-    return static_cast<RagdollID>((static_cast<uint64_t>(slot.generation) << 32) | index);
+    return RagdollID {(static_cast<uint64_t>(slot.generation) << 32) | index};
 }
 
 void RagdollManager::DestroyRagdolls(std::span<const RagdollID> handles) noexcept {
@@ -160,7 +160,7 @@ void RagdollManager::DestroyRagdolls(std::span<const RagdollID> handles) noexcep
         }
         slot->instance = nullptr;
         ++slot->generation;
-        freeSlots.push_back(static_cast<uint32_t>(static_cast<uint64_t>(handle)));
+        freeSlots.push_back(static_cast<uint32_t>(handle.raw));
     }
 }
 

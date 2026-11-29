@@ -118,7 +118,7 @@ auto RenderContext::Impl::DispatchSkinningPasses(VkCommandBuffer cmd) -> BatchRe
     ZHLN::ScopedTimer profTimer("GPU Compute Skinning");
 
     for (const auto& drawCmd: queues.Draws()) {
-        if (drawCmd.skinnedVertexBuffer != BufferID::Invalid) {
+        if (drawCmd.skinnedVertexBuffer != BufferID {}) {
             auto* scratchMesh = geometry.Resolve(drawCmd.skinnedVertexBuffer);
 
             const uint32_t vertexCount = drawCmd.instanceData.vertexCount;
@@ -171,7 +171,7 @@ auto RenderContext::Impl::DispatchSkinningPasses(VkCommandBuffer cmd) -> BatchRe
     if (ctx.RayTracingSupported()) {
         ZHLN::ScopedTimer profTimerBLAS("GPU Skinned BLAS Rebuilds");
         for (const auto& drawCmd: queues.Draws()) {
-            if (drawCmd.skinnedVertexBuffer == BufferID::Invalid) {
+            if (drawCmd.skinnedVertexBuffer == BufferID {}) {
                 continue;
             }
 
@@ -212,7 +212,7 @@ void RenderContext::Impl::BuildTLAS(VkCommandBuffer cmd, std::span<const Skinned
         const auto& drawCmd = queues.Draws()[i];
 
         Vk::DeviceAddress<> blasAddress = drawCmd.blasAddress;
-        if (drawCmd.skinnedVertexBuffer != BufferID::Invalid) {
+        if (drawCmd.skinnedVertexBuffer != BufferID {}) {
             blasAddress = nullptr;
             for (const auto& entry: skinnedBlas) {
                 if (entry.scratch == drawCmd.skinnedVertexBuffer) {

@@ -154,7 +154,7 @@ auto LimbPoseAngle(std::string_view partName, HumanoidState state, float time, f
 // pass: if it has a body it belongs to the engine, and if it does not it belongs
 // to the mirror.
 void DespawnEntity(COM::IEngine& engine, Entity entity) noexcept {
-    if (auto* entities = engine.Entities(); entities != nullptr && entity != Entity::Null() && entities->IsAlive(entity)) {
+    if (auto* entities = engine.Entities(); entities != nullptr && entity != Entity {} && entities->IsAlive(entity)) {
         entities->Despawn(entity);
     }
 }
@@ -166,7 +166,7 @@ void WriteTransform(COM::IEngine& engine, ReplicatedObject& object, Entity entit
     object.renderRotation = object.rotationQuat;
     object.rotationEulerDeg = object.rotationQuat.EulerAnglesDegrees();
     object.transformDirty   = true;
-    if (entity == Entity::Null())
+    if (entity == Entity {})
         return;
     if (auto* transform = engine.Entities()->Get<Components::TransformComponent>(entity)) {
         transform->position = object.position;
@@ -180,7 +180,7 @@ void WriteInterpolatedTransform(COM::IEngine& engine, ReplicatedObject& object, 
     object.renderPosition = position;
     object.renderRotation = rotation.Normalized();
     object.transformDirty = true;
-    if (entity == Entity::Null()) return;
+    if (entity == Entity {}) return;
     if (auto* transform = engine.Entities()->Get<Components::TransformComponent>(entity)) {
         transform->position   = object.renderPosition;
         transform->rotation   = object.renderRotation;
@@ -206,14 +206,14 @@ void SpawnOrUpdatePartEntity(COM::IEngine& engine, SceneMirrorState& state, Repl
     const bool createPhysics = ShouldCreatePhysics(state, object);
     const bool blendMaterial = object.transparency > 0.001f;
     Entity     entity        = state.index.Find(object.uid);
-    const bool liveEntity    = entity != Entity::Null() && entities.IsAlive(entity)
+    const bool liveEntity    = entity != Entity {} && entities.IsAlive(entity)
                             && !entities.Has<Components::PendingDestroy>(entity);
     // A dead or half-destroyed entity is stale bookkeeping, not a scene object:
     // drop the binding so the mirror cannot hand out an entity the registry has
     // already retired.
-    if (!liveEntity && entity != Entity::Null()) {
+    if (!liveEntity && entity != Entity {}) {
         state.index.Unbind(object.uid);
-        entity = Entity::Null();
+        entity = Entity {};
     }
 
     const bool rebuild = !liveEntity || !SameVec3(object.spawnedSize, size) || object.spawnedShape != object.shape
@@ -224,7 +224,7 @@ void SpawnOrUpdatePartEntity(COM::IEngine& engine, SceneMirrorState& state, Repl
         if (liveEntity) {
             DespawnEntity(engine, entity);
             state.index.Unbind(object.uid);
-            entity = Entity::Null();
+            entity = Entity {};
         }
 
         // Physics bodies must start from the latest authoritative pose, not a
@@ -244,7 +244,7 @@ void SpawnOrUpdatePartEntity(COM::IEngine& engine, SceneMirrorState& state, Repl
             .roughness = object.roughness,
             .metallic  = object.metallic,
         };
-        MaterialID matOverride = object.materialId != InvalidMaterialID
+        MaterialID matOverride = object.materialId != MaterialID {}
                                      ? object.materialId
                                      : HashMaterialID("project_light_replica_mat_" + std::to_string(object.uid));
         COM::MaterialConfig matCfg = blendMaterial ? COM::MaterialConfig::Transparent() : COM::MaterialConfig::Basic();
@@ -253,7 +253,7 @@ void SpawnOrUpdatePartEntity(COM::IEngine& engine, SceneMirrorState& state, Repl
         matCfg.metallic               = object.metallic;
         if (const auto reg = engine.Graphics()->RegisterMaterial(matOverride, matCfg); !reg.HasValue()) {
             ZHLN::Log<ZHLN::LogSeverity::Warning>("Could not create material for '{}': {}", object.name, reg.error);
-            matOverride = InvalidMaterialID;
+            matOverride = MaterialID {};
         }
 
         const FVec3 halfExtents = FVec3::Splat(0.5f);
@@ -278,8 +278,8 @@ void SpawnOrUpdatePartEntity(COM::IEngine& engine, SceneMirrorState& state, Repl
                 break;
         }
 
-        if (entity == Entity::Null() || !entities.IsAlive(entity)) {
-            object.materialId = InvalidMaterialID;
+        if (entity == Entity {} || !entities.IsAlive(entity)) {
+            object.materialId = MaterialID {};
             object.hasPhysicsBody = false;
             return;
         }
@@ -315,7 +315,7 @@ void SpawnOrUpdatePartEntity(COM::IEngine& engine, SceneMirrorState& state, Repl
         object.transformDirty  = false;
     }
 
-    if (entity == Entity::Null() || !entities.IsAlive(entity)) return;
+    if (entity == Entity {} || !entities.IsAlive(entity)) return;
 
     // Ownership moves without a rebuild in the mirror's view (the rebuild above
     // covers the geometry case), so the component is refreshed on every pass.
@@ -332,7 +332,7 @@ void SpawnOrUpdatePartEntity(COM::IEngine& engine, SceneMirrorState& state, Repl
         object.transformDirty = false;
     }
 
-    if (object.visualDirty && object.materialId != InvalidMaterialID) {
+    if (object.visualDirty && object.materialId != MaterialID {}) {
         if (auto material = engine.Graphics()->FindMaterial(object.materialId); material.HasValue()) {
             material.value.baseColor = {object.color.x, object.color.y, object.color.z, 1.0f - object.transparency};
             material.value.emissive  = {object.color.x * object.emission, object.color.y * object.emission, object.color.z * object.emission};
@@ -357,7 +357,7 @@ void SpawnOrUpdateLightEntity(COM::IEngine& engine, SceneMirrorState& state, Rep
         : ResolvedDirectionalLight {.direction = object.direction, .color = object.color, .intensity = object.intensity};
     const float rendererIntensity = object.enabled ? resolved.intensity * (directional ? 180.0f : 1.0f) : 0.0f;
     Entity      entity            = state.index.Find(object.uid);
-    if (entity == Entity::Null() || !entities.IsAlive(entity) || entities.Has<Components::PendingDestroy>(entity)) {
+    if (entity == Entity {} || !entities.IsAlive(entity) || entities.Has<Components::PendingDestroy>(entity)) {
         entity            = entities.CreateEntity();
         const auto matrix = ComposeTransform(object.position, object.rotationQuat, {1.0f, 1.0f, 1.0f});
         entities.Attach(entity, ProjectLightInstanceComponent {.uid = object.uid});
@@ -434,7 +434,7 @@ void SyncEnvironment(COM::IEngine& engine, SceneMirrorState& state) {
     // highlight-to-shade separation -- is still `exposure`, not this.
     constexpr float kProjectLightSkyScale = 20.0f;
 
-    GraphicsSettings gfx            = engine.Graphics()->Settings();
+    GraphicsSettings gfx            = engine.Graphics()->Settings().ValueOr(GraphicsSettings {});
     gfx.environment.ambientExposure = ambientExposure;
     gfx.post.exposure               = kProjectLightExposure;
     if (lighting->proceduralSky) {
@@ -446,7 +446,7 @@ void SyncEnvironment(COM::IEngine& engine, SceneMirrorState& state) {
         gfx.environment.skyHorizon = {0.0f, 0.0f, 0.0f, 1.0f};
         gfx.environment.skyGround  = {0.0f, 0.0f, 0.0f, 1.0f};
     }
-    engine.Graphics()->ApplySettings(gfx);
+    (void)engine.Graphics()->ApplySettings(gfx);
 }
 void UpdateRemoteCharacterParts(COM::IEngine& engine, SceneMirrorState& state, float dt) {
     (void)dt;
@@ -502,12 +502,12 @@ void UpdateSoundVoices(COM::IEngine& engine, SceneMirrorState& state) {
         if (object.className != "Sound") continue;
         auto& audio = *engine.Audio();
         if (object.playing) {
-            if (object.audioID == VoiceID::Invalid || !audio.IsVoiceValid(object.audioID)) {
+            if (object.audioID == VoiceID {} || !audio.IsVoiceValid(object.audioID)) {
                 if (object.soundId.empty()) continue;
                 if (auto bytes = ReadVirtualAsset(engine, object.soundId); !bytes.empty()) {
-                    object.audioID = audio.CreateVoice(COM::Span<const uint8_t>(bytes.data(), bytes.size()), true, object.loops, object.volume);
+                    object.audioID = audio.CreateVoice(COM::Span<const uint8_t>(bytes.data(), bytes.size()), true, object.loops, object.volume).ValueOr(VoiceID {});
                 }
-                if (object.audioID == VoiceID::Invalid) {
+                if (object.audioID == VoiceID {}) {
                     continue; // asset may not be present in the local Zahlen installation
                 }
                 audio.PlayVoice(object.audioID);
@@ -518,9 +518,9 @@ void UpdateSoundVoices(COM::IEngine& engine, SceneMirrorState& state) {
             const ReplicatedObject* parent = FindObject(state, object.parentUid);
             if (parent != nullptr)
                 audio.SetVoicePosition(object.audioID, parent->position);
-        } else if (object.audioID != VoiceID::Invalid) {
+        } else if (object.audioID != VoiceID {}) {
             audio.StopVoice(object.audioID, 0.0f);
-            object.audioID = VoiceID::Invalid;
+            object.audioID = VoiceID {};
         }
     }
 }
@@ -533,12 +533,12 @@ void SceneMirror::SyncSceneEntities(COM::IEngine& engine, SceneMirrorState& stat
         auto found = state.objects.find(uid);
         if (found == state.objects.end()) continue;
         ReplicatedObject& object = found->second;
-        if (object.audioID != VoiceID::Invalid) {
+        if (object.audioID != VoiceID {}) {
             engine.Audio()->StopVoice(object.audioID, 0.0f);
-            object.audioID = VoiceID::Invalid;
+            object.audioID = VoiceID {};
         }
         const Entity entity = state.index.Take(uid);
-        if (entity != Entity::Null() && entities.IsAlive(entity)) {
+        if (entity != Entity {} && entities.IsAlive(entity)) {
             // The instance is gone as of this frame, so say so on the entity
             // before it dies: anything running later in the frame (and the
             // socket-free mirror test) can read the removal off the registry
@@ -585,7 +585,7 @@ void SceneMirror::SyncSceneEntities(COM::IEngine& engine, SceneMirrorState& stat
             if (IsPartClass(object.className)) ++partCount;
             if (IsLightClass(object.className)) ++lightCount;
             const Entity bound = state.index.Find(uid);
-            if (bound != Entity::Null()) {
+            if (bound != Entity {}) {
                 ++boundEntityCount;
                 if (entities.IsAlive(bound)) ++liveEntityCount;
             }
@@ -617,7 +617,7 @@ void SceneMirror::SyncSceneEntities(COM::IEngine& engine, SceneMirrorState& stat
 void SceneMirror::UpdateLocalController(COM::IEngine& engine, SceneMirrorState& state) {
     auto& entities = *engine.Entities();
     auto bindCamera = [&](Entity target) -> void {
-        if (target == Entity::Null()) return;
+        if (target == Entity {}) return;
         for (Entity camera: entities.EntitiesWith<Components::MainCameraTagComponent>()) {
             if (auto* rig = entities.Get<CameraRig::TargetComponent>(camera)) {
                 if (rig->target != target) {
@@ -628,31 +628,31 @@ void SceneMirror::UpdateLocalController(COM::IEngine& engine, SceneMirrorState& 
         }
     };
     auto destroyController = [&]() -> void {
-        if (state.localControllerBody != Physics::CharacterID::Null()) {
+        if (state.localControllerBody != Physics::CharacterID {}) {
             engine.Simulation()->DestroyBody(state.localControllerBody);
-            state.localControllerBody = Physics::CharacterID::Null();
+            state.localControllerBody = Physics::CharacterID {};
         }
-        if (state.localController != Entity::Null() && entities.IsAlive(state.localController)) {
+        if (state.localController != Entity {} && entities.IsAlive(state.localController)) {
             DespawnEntity(engine, state.localController);
         }
-        state.localController = Entity::Null();
+        state.localController = Entity {};
         state.controllerForRootUid = 0;
     };
 
     if (state.serverAuthority) {
-        if (state.localController != Entity::Null() || state.localControllerBody != Physics::CharacterID::Null()) destroyController();
+        if (state.localController != Entity {} || state.localControllerBody != Physics::CharacterID {}) destroyController();
         // The server drives the character, so the camera follows the root part's
         // entity; the mirror is only consulted for the uid, never for the entity.
         const Entity rootEntity = state.index.Find(state.localRootPartUid);
-        if (rootEntity != Entity::Null() && entities.IsAlive(rootEntity)) bindCamera(rootEntity);
+        if (rootEntity != Entity {} && entities.IsAlive(rootEntity)) bindCamera(rootEntity);
         return;
     }
     if (state.localRootPartUid == 0) {
-        if (state.localController != Entity::Null() || state.localControllerBody != Physics::CharacterID::Null()) destroyController();
+        if (state.localController != Entity {} || state.localControllerBody != Physics::CharacterID {}) destroyController();
         return;
     }
-    if (state.controllerForRootUid == state.localRootPartUid && state.localController != Entity::Null()
-        && entities.IsAlive(state.localController) && state.localControllerBody != Physics::CharacterID::Null()) {
+    if (state.controllerForRootUid == state.localRootPartUid && state.localController != Entity {}
+        && entities.IsAlive(state.localController) && state.localControllerBody != Physics::CharacterID {}) {
         const ReplicatedObject* humanoid = FindObject(state, state.localHumanoidUid);
         if (humanoid != nullptr) {
             if (auto* move = entities.Get<Character::MovementComponent>(state.localController)) {
@@ -675,8 +675,8 @@ void SceneMirror::UpdateLocalController(COM::IEngine& engine, SceneMirrorState& 
         .maxSlopeAngle = RadF {std::numbers::pi_v<float> / 4.0f},
     };
     const auto charRes        = sim.CreateBody(capsule, charRole);
-    state.localControllerBody = charRes.HasValue() ? charRes.value : Physics::CharacterID::Null();
-    if (state.localControllerBody == Physics::CharacterID::Null()) {
+    state.localControllerBody = charRes.HasValue() ? charRes.value : Physics::CharacterID {};
+    if (state.localControllerBody == Physics::CharacterID {}) {
         ZHLN::COM::LoggerView{engine.Logger()}.Warn("Could not create the local player CharacterVirtual body.");
         return;
     }
@@ -699,7 +699,7 @@ void SceneMirror::UpdateLocalController(COM::IEngine& engine, SceneMirrorState& 
     bindCamera(controller);
 }
 void SceneMirror::UpdateLocalCharacterParts(COM::IEngine& engine, SceneMirrorState& state, float dt) {
-    if (state.localController == Entity::Null() || state.localControllerBody == Physics::CharacterID::Null()) return;
+    if (state.localController == Entity {} || state.localControllerBody == Physics::CharacterID {}) return;
     auto& entities = *engine.Entities();
     auto movement = entities.Get<Character::MovementComponent>(state.localController);
     if (!movement) return;

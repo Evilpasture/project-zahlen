@@ -37,10 +37,8 @@ auto DescribeName(const ZHLN::ErrorCode code) -> std::string {
     auto registry = ZHLN::COM::CreateErrorRegistry();
     if (!registry) return {};
     (void) ZHLN::COM::RegisterEnum<ZHLN::AssetCooking::RadianceAssetError>(**registry);
-    ZHLN::COM::ErrorDescription desc;
-    auto pack = ZHLN::COM::OutChain(desc);
-    (void) registry.value()->Describe(code, pack.Head());
-    return std::string(std::string_view(desc.name));
+    const auto desc = registry.value()->Describe(code);
+    return desc.HasValue() ? std::string(std::string_view(desc.value.name)) : std::string {};
 }
 
 using ZHLN::Test::BinaryWriter;

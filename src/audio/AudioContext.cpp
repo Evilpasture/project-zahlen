@@ -712,7 +712,7 @@ const ma_data_source_vtable g_tone_sweep_vtable = {
 struct BusSlot {
     bool           allocated = false;
     String32       name {};
-    AudioBusID     parent        = AudioBusID::Invalid();
+    AudioBusID     parent        {};
     ma_sound_group group {};
     BusFilterNode  lpfNode {};
 
@@ -1390,7 +1390,7 @@ AudioContext::AudioContext(const AudioConfig& cfg) : _impl(std::make_unique<Impl
     _impl->channels   = ma_engine_get_channels(&_impl->engine);
 
     const bool busesOk =
-        _impl->InitBusSlotLocked(AudioBus::Master, "Master", AudioBusID::Invalid()) &&
+        _impl->InitBusSlotLocked(AudioBus::Master, "Master", AudioBusID {}) &&
         _impl->InitBusSlotLocked(AudioBus::Music, "Music", AudioBus::Master) &&
         _impl->InitBusSlotLocked(AudioBus::SFX, "SFX", AudioBus::Master) &&
         _impl->InitBusSlotLocked(AudioBus::Dialogue, "Dialogue", AudioBus::Master) &&
@@ -1546,12 +1546,12 @@ void AudioContext::FlushEvents() noexcept {
 
 auto AudioContext::CreateSubBus(const String32& name, AudioBusID parent) -> AudioBusID {
     if (!_impl->initialized || name.empty()) {
-        return AudioBusID::Invalid();
+        return {};
     }
 
     return Lock(_impl->busMutex, [&]() -> AudioBusID {
         if (!parent.IsValid() || !_impl->Bus(parent).allocated) {
-            return AudioBusID::Invalid();
+            return {};
         }
         for (uint8_t i = 0; i < kMaxAudioBuses; ++i) {
             const AudioBusID id(i);
@@ -1563,19 +1563,19 @@ auto AudioContext::CreateSubBus(const String32& name, AudioBusID parent) -> Audi
             const AudioBusID id(i);
             if (!_impl->Bus(id).allocated) {
                 if (!_impl->InitBusSlotLocked(id, name, parent)) {
-                    return AudioBusID::Invalid();
+                    return {};
                 }
                 _impl->RefreshAllBusGainsLocked();
                 return id;
             }
         }
-        return AudioBusID::Invalid();
+        return {};
     });
 }
 
 auto AudioContext::FindBus(std::string_view name) const noexcept -> AudioBusID {
     if (!_impl->initialized || name.empty()) {
-        return AudioBusID::Invalid();
+        return {};
     }
     return Lock(_impl->busMutex, [&]() noexcept -> AudioBusID {
         for (uint8_t i = 0; i < kMaxAudioBuses; ++i) {
@@ -1584,7 +1584,7 @@ auto AudioContext::FindBus(std::string_view name) const noexcept -> AudioBusID {
                 return id;
             }
         }
-        return AudioBusID::Invalid();
+        return {};
     });
 }
 
@@ -1606,10 +1606,10 @@ auto AudioContext::GetBusName(AudioBusID bus) const noexcept -> std::string_view
 
 auto AudioContext::GetBusParent(AudioBusID bus) const noexcept -> AudioBusID {
     if (!_impl->initialized || !bus.IsValid()) {
-        return AudioBusID::Invalid();
+        return {};
     }
     return Lock(_impl->busMutex, [&]() noexcept -> AudioBusID {
-        return _impl->Bus(bus).allocated ? _impl->Bus(bus).parent : AudioBusID::Invalid();
+        return _impl->Bus(bus).allocated ? _impl->Bus(bus).parent : AudioBusID {};
     });
 }
 
@@ -1891,7 +1891,7 @@ auto AudioContext::CreateStreamVoice(
 
 auto AudioContext::CreateVoice(std::span<const uint8_t> encodedBytes, const VoiceDesc& desc) -> VoiceID {
     if (!_impl->initialized || encodedBytes.empty()) {
-        return VoiceID::Invalid;
+        return {};
     }
 
     const AudioBusID resolvedBus = Lock(_impl->busMutex, [&]() noexcept -> AudioBusID { return _impl->ResolveBusLocked(desc.bus); });
@@ -1905,7 +1905,7 @@ auto AudioContext::CreateVoice(std::span<const uint8_t> encodedBytes, const Voic
                 ma_decoder_config decCfg = ma_decoder_config_init(ma_format_f32, 0, _impl->sampleRate);
                 if (ma_decoder_init_memory(slot.encodedBytes.data(), slot.encodedBytes.size(), &decCfg, &slot.memoryDecoder) != MA_SUCCESS) {
                     slot.encodedBytes.clear();
-                    return VoiceID::Invalid;
+                    return {};
                 }
                 slot.hasMemoryDecoder = true;
 
@@ -1913,7 +1913,7 @@ auto AudioContext::CreateVoice(std::span<const uint8_t> encodedBytes, const Voic
                     ma_decoder_uninit(&slot.memoryDecoder);
                     slot.hasMemoryDecoder = false;
                     slot.encodedBytes.clear();
-                    return VoiceID::Invalid;
+                    return {};
                 }
 
                 ma_sound_config soundCfg                = ma_sound_config_init_2(&_impl->engine);
@@ -1929,20 +1929,20 @@ auto AudioContext::CreateVoice(std::span<const uint8_t> encodedBytes, const Voic
                     ma_decoder_uninit(&slot.memoryDecoder);
                     slot.hasMemoryDecoder = false;
                     slot.encodedBytes.clear();
-                    return VoiceID::Invalid;
+                    return {};
                 }
 
                 _impl->FinalizeVoiceSlotStateLocked(slot, i, resolvedBus, desc);
                 const uint32_t gen = slot.generation.load(std::memory_order::relaxed);
-                return static_cast<VoiceID>(PackID(i, gen));
+                return VoiceID {PackID(i, gen)};
             }
         }
-        return VoiceID::Invalid;
+        return {};
     });
 }
 
 void AudioContext::PlayVoice(VoiceID handle) {
-    const auto [idx, gen] = UnpackID(static_cast<uint64_t>(handle));
+    const auto [idx, gen] = UnpackID(handle.raw);
     if (idx >= MAX_VOICE_SLOTS) return;
 
     Lock(_impl->voiceMutex, [&]() -> void {
@@ -1961,7 +1961,7 @@ void AudioContext::PlayVoice(VoiceID handle) {
 }
 
 void AudioContext::PauseVoice(VoiceID handle) {
-    const auto [idx, gen] = UnpackID(static_cast<uint64_t>(handle));
+    const auto [idx, gen] = UnpackID(handle.raw);
     if (idx >= MAX_VOICE_SLOTS) return;
 
     Lock(_impl->voiceMutex, [&]() -> void {
@@ -1975,7 +1975,7 @@ void AudioContext::PauseVoice(VoiceID handle) {
 }
 
 void AudioContext::ResumeVoice(VoiceID handle) {
-    const auto [idx, gen] = UnpackID(static_cast<uint64_t>(handle));
+    const auto [idx, gen] = UnpackID(handle.raw);
     if (idx >= MAX_VOICE_SLOTS) return;
 
     Lock(_impl->voiceMutex, [&]() -> void {
@@ -1992,7 +1992,7 @@ void AudioContext::ResumeVoice(VoiceID handle) {
 }
 
 void AudioContext::StopVoice(VoiceID handle, float fadeOutSeconds) {
-    const auto [idx, gen] = UnpackID(static_cast<uint64_t>(handle));
+    const auto [idx, gen] = UnpackID(handle.raw);
     if (idx >= MAX_VOICE_SLOTS) return;
 
     Lock(_impl->voiceMutex, [&]() -> void {
@@ -2012,7 +2012,7 @@ void AudioContext::StopVoice(VoiceID handle, float fadeOutSeconds) {
 }
 
 auto AudioContext::SeekVoiceSeconds(VoiceID handle, float seconds) -> bool {
-    const auto [idx, gen] = UnpackID(static_cast<uint64_t>(handle));
+    const auto [idx, gen] = UnpackID(handle.raw);
     if (idx >= MAX_VOICE_SLOTS) return false;
 
     return Lock(_impl->voiceMutex, [&]() -> bool {
@@ -2029,7 +2029,7 @@ auto AudioContext::SeekVoiceSeconds(VoiceID handle, float seconds) -> bool {
 }
 
 auto AudioContext::IsVoicePlaying(VoiceID handle) const noexcept -> bool {
-    const auto [idx, gen] = UnpackID(static_cast<uint64_t>(handle));
+    const auto [idx, gen] = UnpackID(handle.raw);
     if (idx >= MAX_VOICE_SLOTS) return false;
 
     return Lock(_impl->voiceMutex, [&]() noexcept -> bool {
@@ -2042,7 +2042,7 @@ auto AudioContext::IsVoicePlaying(VoiceID handle) const noexcept -> bool {
 }
 
 auto AudioContext::IsVoicePaused(VoiceID handle) const noexcept -> bool {
-    const auto [idx, gen] = UnpackID(static_cast<uint64_t>(handle));
+    const auto [idx, gen] = UnpackID(handle.raw);
     if (idx >= MAX_VOICE_SLOTS) return false;
 
     return Lock(_impl->voiceMutex, [&]() noexcept -> bool {
@@ -2054,7 +2054,7 @@ auto AudioContext::IsVoicePaused(VoiceID handle) const noexcept -> bool {
 }
 
 auto AudioContext::IsVoiceStreamed(VoiceID handle) const noexcept -> bool {
-    const auto [idx, gen] = UnpackID(static_cast<uint64_t>(handle));
+    const auto [idx, gen] = UnpackID(handle.raw);
     if (idx >= MAX_VOICE_SLOTS) return false;
 
     return Lock(_impl->voiceMutex, [&]() noexcept -> bool {
@@ -2066,15 +2066,15 @@ auto AudioContext::IsVoiceStreamed(VoiceID handle) const noexcept -> bool {
 }
 
 auto AudioContext::IsVoiceValid(VoiceID handle) const noexcept -> bool {
-    if (handle == VoiceID::Invalid) return false;
-    const auto [idx, gen] = UnpackID(static_cast<uint64_t>(handle));
+    if (!handle) return false;
+    const auto [idx, gen] = UnpackID(handle.raw);
     if (idx >= MAX_VOICE_SLOTS) return false;
     const auto& slot = _impl->voiceSlots[idx];
     return slot.inUse.load(std::memory_order::acquire) && slot.generation.load(std::memory_order::relaxed) == gen;
 }
 
 auto AudioContext::GetVoiceCursorSeconds(VoiceID handle) const noexcept -> float {
-    const auto [idx, gen] = UnpackID(static_cast<uint64_t>(handle));
+    const auto [idx, gen] = UnpackID(handle.raw);
     if (idx >= MAX_VOICE_SLOTS) return 0.0f;
 
     return Lock(_impl->voiceMutex, [&]() noexcept -> float {
@@ -2088,7 +2088,7 @@ auto AudioContext::GetVoiceCursorSeconds(VoiceID handle) const noexcept -> float
 }
 
 auto AudioContext::GetVoiceDurationSeconds(VoiceID handle) const noexcept -> float {
-    const auto [idx, gen] = UnpackID(static_cast<uint64_t>(handle));
+    const auto [idx, gen] = UnpackID(handle.raw);
     if (idx >= MAX_VOICE_SLOTS) return 0.0f;
 
     return Lock(_impl->voiceMutex, [&]() noexcept -> float {
@@ -2102,7 +2102,7 @@ auto AudioContext::GetVoiceDurationSeconds(VoiceID handle) const noexcept -> flo
 }
 
 void AudioContext::SetVoiceBus(VoiceID handle, AudioBusID bus) {
-    const auto [idx, gen] = UnpackID(static_cast<uint64_t>(handle));
+    const auto [idx, gen] = UnpackID(handle.raw);
     if (idx >= MAX_VOICE_SLOTS) return;
 
     const AudioBusID targetBus = Lock(_impl->busMutex, [&]() noexcept -> AudioBusID { return _impl->ResolveBusLocked(bus); });
@@ -2121,20 +2121,20 @@ void AudioContext::SetVoiceBus(VoiceID handle, AudioBusID bus) {
 }
 
 auto AudioContext::GetVoiceBus(VoiceID handle) const noexcept -> AudioBusID {
-    const auto [idx, gen] = UnpackID(static_cast<uint64_t>(handle));
-    if (idx >= MAX_VOICE_SLOTS) return AudioBusID::Invalid();
+    const auto [idx, gen] = UnpackID(handle.raw);
+    if (idx >= MAX_VOICE_SLOTS) return {};
 
     return Lock(_impl->voiceMutex, [&]() noexcept -> AudioBusID {
         const auto& slot = _impl->voiceSlots[idx];
         if (!slot.inUse.load(std::memory_order::acquire) || slot.generation.load(std::memory_order::relaxed) != gen) {
-            return AudioBusID::Invalid();
+            return {};
         }
         return slot.bus;
     });
 }
 
 void AudioContext::SetVoicePosition(VoiceID handle, ZHLN::FVec3 position) {
-    const auto [idx, gen] = UnpackID(static_cast<uint64_t>(handle));
+    const auto [idx, gen] = UnpackID(handle.raw);
     if (idx >= MAX_VOICE_SLOTS) return;
 
     Lock(_impl->voiceMutex, [&]() noexcept -> void {
@@ -2151,7 +2151,7 @@ void AudioContext::SetVoicePosition(VoiceID handle, ZHLN::FVec3 position) {
 }
 
 void AudioContext::SetVoiceVelocity(VoiceID handle, ZHLN::FVec3 velocity) {
-    const auto [idx, gen] = UnpackID(static_cast<uint64_t>(handle));
+    const auto [idx, gen] = UnpackID(handle.raw);
     if (idx >= MAX_VOICE_SLOTS) return;
 
     Lock(_impl->voiceMutex, [&]() noexcept -> void {
@@ -2165,7 +2165,7 @@ void AudioContext::SetVoiceVelocity(VoiceID handle, ZHLN::FVec3 velocity) {
 }
 
 void AudioContext::SetVoiceDirection(VoiceID handle, ZHLN::FVec3 direction) {
-    const auto [idx, gen] = UnpackID(static_cast<uint64_t>(handle));
+    const auto [idx, gen] = UnpackID(handle.raw);
     if (idx >= MAX_VOICE_SLOTS) return;
 
     Lock(_impl->voiceMutex, [&]() noexcept -> void {
@@ -2179,7 +2179,7 @@ void AudioContext::SetVoiceDirection(VoiceID handle, ZHLN::FVec3 direction) {
 }
 
 void AudioContext::SetVoiceVolume(VoiceID handle, float volume) {
-    const auto [idx, gen] = UnpackID(static_cast<uint64_t>(handle));
+    const auto [idx, gen] = UnpackID(handle.raw);
     if (idx >= MAX_VOICE_SLOTS) return;
 
     Lock(_impl->voiceMutex, [&]() noexcept -> void {
@@ -2193,7 +2193,7 @@ void AudioContext::SetVoiceVolume(VoiceID handle, float volume) {
 }
 
 auto AudioContext::GetVoiceVolume(VoiceID handle) const noexcept -> float {
-    const auto [idx, gen] = UnpackID(static_cast<uint64_t>(handle));
+    const auto [idx, gen] = UnpackID(handle.raw);
     if (idx >= MAX_VOICE_SLOTS) return 0.0f;
 
     return Lock(_impl->voiceMutex, [&]() noexcept -> float {
@@ -2205,7 +2205,7 @@ auto AudioContext::GetVoiceVolume(VoiceID handle) const noexcept -> float {
 }
 
 void AudioContext::SetVoicePitch(VoiceID handle, float pitch) {
-    const auto [idx, gen] = UnpackID(static_cast<uint64_t>(handle));
+    const auto [idx, gen] = UnpackID(handle.raw);
     if (idx >= MAX_VOICE_SLOTS) return;
 
     Lock(_impl->voiceMutex, [&]() noexcept -> void {
@@ -2219,7 +2219,7 @@ void AudioContext::SetVoicePitch(VoiceID handle, float pitch) {
 }
 
 auto AudioContext::GetVoicePitch(VoiceID handle) const noexcept -> float {
-    const auto [idx, gen] = UnpackID(static_cast<uint64_t>(handle));
+    const auto [idx, gen] = UnpackID(handle.raw);
     if (idx >= MAX_VOICE_SLOTS) return 1.0f;
 
     return Lock(_impl->voiceMutex, [&]() noexcept -> float {
@@ -2231,7 +2231,7 @@ auto AudioContext::GetVoicePitch(VoiceID handle) const noexcept -> float {
 }
 
 void AudioContext::SetVoicePan(VoiceID handle, float pan) {
-    const auto [idx, gen] = UnpackID(static_cast<uint64_t>(handle));
+    const auto [idx, gen] = UnpackID(handle.raw);
     if (idx >= MAX_VOICE_SLOTS) return;
 
     Lock(_impl->voiceMutex, [&]() noexcept -> void {
@@ -2245,7 +2245,7 @@ void AudioContext::SetVoicePan(VoiceID handle, float pan) {
 }
 
 auto AudioContext::GetVoicePan(VoiceID handle) const noexcept -> float {
-    const auto [idx, gen] = UnpackID(static_cast<uint64_t>(handle));
+    const auto [idx, gen] = UnpackID(handle.raw);
     if (idx >= MAX_VOICE_SLOTS) return 0.0f;
 
     return Lock(_impl->voiceMutex, [&]() noexcept -> float {
@@ -2257,7 +2257,7 @@ auto AudioContext::GetVoicePan(VoiceID handle) const noexcept -> float {
 }
 
 void AudioContext::SetVoiceLooping(VoiceID handle, bool looping) {
-    const auto [idx, gen] = UnpackID(static_cast<uint64_t>(handle));
+    const auto [idx, gen] = UnpackID(handle.raw);
     if (idx >= MAX_VOICE_SLOTS) return;
 
     Lock(_impl->voiceMutex, [&]() noexcept -> void {
@@ -2271,7 +2271,7 @@ void AudioContext::SetVoiceLooping(VoiceID handle, bool looping) {
 }
 
 auto AudioContext::IsVoiceLooping(VoiceID handle) const noexcept -> bool {
-    const auto [idx, gen] = UnpackID(static_cast<uint64_t>(handle));
+    const auto [idx, gen] = UnpackID(handle.raw);
     if (idx >= MAX_VOICE_SLOTS) return false;
 
     return Lock(_impl->voiceMutex, [&]() noexcept -> bool {
@@ -2283,7 +2283,7 @@ auto AudioContext::IsVoiceLooping(VoiceID handle) const noexcept -> bool {
 }
 
 void AudioContext::SetVoiceAttenuation(VoiceID handle, const AudioAttenuationDesc& desc) {
-    const auto [idx, gen] = UnpackID(static_cast<uint64_t>(handle));
+    const auto [idx, gen] = UnpackID(handle.raw);
     if (idx >= MAX_VOICE_SLOTS) return;
 
     Lock(_impl->voiceMutex, [&]() noexcept -> void {
@@ -2301,7 +2301,7 @@ void AudioContext::SetVoiceAttenuation(VoiceID handle, const AudioAttenuationDes
 }
 
 auto AudioContext::GetVoiceAttenuation(VoiceID handle) const noexcept -> AudioAttenuationDesc {
-    const auto [idx, gen] = UnpackID(static_cast<uint64_t>(handle));
+    const auto [idx, gen] = UnpackID(handle.raw);
     if (idx >= MAX_VOICE_SLOTS) return {};
 
     return Lock(_impl->voiceMutex, [&]() noexcept -> AudioAttenuationDesc {
@@ -2313,7 +2313,7 @@ auto AudioContext::GetVoiceAttenuation(VoiceID handle) const noexcept -> AudioAt
 }
 
 void AudioContext::SetVoiceOcclusion(VoiceID handle, const AudioOcclusionDesc& desc) {
-    const auto [idx, gen] = UnpackID(static_cast<uint64_t>(handle));
+    const auto [idx, gen] = UnpackID(handle.raw);
     if (idx >= MAX_VOICE_SLOTS) return;
 
     Lock(_impl->voiceMutex, [&]() noexcept -> void {
@@ -2330,7 +2330,7 @@ void AudioContext::SetVoiceOcclusion(VoiceID handle, const AudioOcclusionDesc& d
 }
 
 void AudioContext::SetVoiceOcclusionFactor(VoiceID handle, float occlusion) {
-    const auto [idx, gen] = UnpackID(static_cast<uint64_t>(handle));
+    const auto [idx, gen] = UnpackID(handle.raw);
     if (idx >= MAX_VOICE_SLOTS) return;
 
     Lock(_impl->voiceMutex, [&]() noexcept -> void {
@@ -2348,7 +2348,7 @@ void AudioContext::SetVoiceOcclusionFactor(VoiceID handle, float occlusion) {
 }
 
 auto AudioContext::GetVoiceOcclusion(VoiceID handle) const noexcept -> AudioOcclusionDesc {
-    const auto [idx, gen] = UnpackID(static_cast<uint64_t>(handle));
+    const auto [idx, gen] = UnpackID(handle.raw);
     if (idx >= MAX_VOICE_SLOTS) return {};
 
     return Lock(_impl->voiceMutex, [&]() noexcept -> AudioOcclusionDesc {
@@ -2360,7 +2360,7 @@ auto AudioContext::GetVoiceOcclusion(VoiceID handle) const noexcept -> AudioOccl
 }
 
 void AudioContext::SetVoiceReverbSend(VoiceID handle, float sendLevel) {
-    const auto [idx, gen] = UnpackID(static_cast<uint64_t>(handle));
+    const auto [idx, gen] = UnpackID(handle.raw);
     if (idx >= MAX_VOICE_SLOTS) return;
 
     Lock(_impl->voiceMutex, [&]() noexcept -> void {
@@ -2378,7 +2378,7 @@ void AudioContext::SetVoiceReverbSend(VoiceID handle, float sendLevel) {
 }
 
 auto AudioContext::GetVoiceReverbSend(VoiceID handle) const noexcept -> float {
-    const auto [idx, gen] = UnpackID(static_cast<uint64_t>(handle));
+    const auto [idx, gen] = UnpackID(handle.raw);
     if (idx >= MAX_VOICE_SLOTS) return 0.0f;
 
     return Lock(_impl->voiceMutex, [&]() noexcept -> float {

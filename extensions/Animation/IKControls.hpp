@@ -23,7 +23,7 @@ struct TwoBoneChain {
     Quat  targetRotation = Quat::Identity();
     FVec3 poleVector     = {0.0f, -1.0f, 0.0f};
 
-    Entity targetEntity = Entity::Null();
+    Entity targetEntity {};
     FVec3  targetOffset = FVec3::Zero();
 
     float weight            = 1.0f;

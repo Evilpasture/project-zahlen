@@ -40,7 +40,7 @@ auto Resolve(Upload&& upload, const SourceVFS& vfs, const MaterialStreams& part,
                 desc.config.albedoMap = StudioMaterial::LoadTextureFromBytes(upload, material.baseTexture, *texBytes, true);
             }
         }
-        if (desc.config.albedoMap == TextureID::Invalid) {
+        if (desc.config.albedoMap == TextureID {}) {
             desc.config.baseColor.x *= 0.25f;
             desc.config.baseColor.y *= 0.25f;
             desc.config.baseColor.z *= 0.25f;

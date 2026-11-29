@@ -344,7 +344,7 @@ void Instance::Destroy() {
 }
 
 void Instance::BindEntity(Entity entity) noexcept {
-    if (m_destroyed || entity == Entity::Null()) {
+    if (m_destroyed || entity == Entity {}) {
         m_backingEntity.reset();
     } else {
         m_backingEntity = entity;

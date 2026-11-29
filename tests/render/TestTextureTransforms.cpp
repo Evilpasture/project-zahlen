@@ -145,7 +145,7 @@ struct TextureTransformsTestSuite {
             auto& reg = *engine->Entities();
             ZHLN::Test::Headless::DisableAA(*engine);
 
-            engine->Graphics()->PatchSettings([](auto& gfx) {
+            (void)engine->Graphics()->PatchSettings([](auto& gfx) {
                 gfx.environment.fullBright = 1;
                 gfx.post.vignetteIntensity = 0.0f;
                 gfx.post.glowIntensity     = 0.0f;
@@ -176,7 +176,7 @@ struct TextureTransformsTestSuite {
                 engine->ClearScene();
                 for (size_t i = 0; i < meshCount; ++i) {
                     rc.UnregisterMesh(registeredMeshes[i].first);
-                    rc.DestroyMesh(registeredMeshes[i].second);
+                    (void)rc.DestroyMesh(registeredMeshes[i].second);
                 }
                 for (size_t i = 0; i < registeredCount; ++i) {
                     rc.UnregisterMaterial(registeredMaterials[i]);
@@ -205,13 +205,13 @@ struct TextureTransformsTestSuite {
                 registeredMaterials[registeredCount++] = materialID;
 
                 ZHLN::Mesh mesh = MakePanel(rc, column);
-                if (mesh.posBuffer == ZHLN::BufferID::Invalid || mesh.tangentFrameBuffer == ZHLN::BufferID::Invalid ||
-                    mesh.surfaceBuffer == ZHLN::BufferID::Invalid || mesh.indexBuffer == ZHLN::BufferID::Invalid) {
-                    rc.DestroyMesh(mesh);
+                if (mesh.posBuffer == ZHLN::BufferID {} || mesh.tangentFrameBuffer == ZHLN::BufferID {} ||
+                    mesh.surfaceBuffer == ZHLN::BufferID {} || mesh.indexBuffer == ZHLN::BufferID {}) {
+                    (void)rc.DestroyMesh(mesh);
                     return std::unexpected(TextureTransformError::ResourceCreationFailed);
                 }
                 const auto meshID = ZHLN::HashAssetID(meshKeys[column]);
-                rc.RegisterMesh(meshID, mesh);
+                (void)rc.RegisterMesh(meshID, mesh);
                 registeredMeshes[meshCount++] = {meshID, mesh};
                 const ZHLN::FVec3 offset{kPanelX[column], 0.0f, 0.0f};
                 const auto world = ZHLN::CreateTranslation(offset);

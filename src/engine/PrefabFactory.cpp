@@ -121,23 +121,23 @@ auto InstantiateMeshPart(
     const auto baseTransform = SpawnMatrix(params);
 
     AssetID    meshAsset = part.meshAsset;
-    const bool hasOverride = params.materialOverrideAsset != InvalidMaterialID || params.materialOverride.pipeline != PipelineID::Invalid;
-    MaterialID matAsset = params.materialOverrideAsset != InvalidMaterialID
+    const bool hasOverride = params.materialOverrideAsset.IsValid() || params.materialOverride.pipeline.IsValid();
+    MaterialID matAsset = params.materialOverrideAsset.IsValid()
                               ? params.materialOverrideAsset
-                              : (params.materialOverride.pipeline != PipelineID::Invalid
-                                     ? static_cast<MaterialID>(static_cast<uint64_t>(params.materialOverride.pipeline))
+                              : (params.materialOverride.pipeline.IsValid()
+                                     ? MaterialID {params.materialOverride.pipeline.raw}
                                      : part.materialAsset);
 
     Material activeMat = hasOverride
-                             ? (params.materialOverride.pipeline != PipelineID::Invalid
+                             ? (params.materialOverride.pipeline.IsValid()
                                     ? params.materialOverride
                                     : gfx.GetGPUMaterial(matAsset).value_or(part.defaultMaterial))
                              : part.defaultMaterial;
 
-    if (part.mesh.posBuffer != BufferID::Invalid) {
+    if (part.mesh.posBuffer.IsValid()) {
         gfx.RegisterGPUMesh(meshAsset, part.mesh);
     }
-    if (activeMat.pipeline != PipelineID::Invalid && !gfx.GetGPUMaterial(matAsset).has_value()) {
+    if (activeMat.pipeline.IsValid() && !gfx.GetGPUMaterial(matAsset).has_value()) {
         gfx.RegisterGPUMaterial(matAsset, activeMat);
     }
 
@@ -149,12 +149,12 @@ auto InstantiateMeshPart(
             // Every part sharing this skeleton holds one allocator ref, so
             // SceneResources releasing per-component cannot double-free.
             if (!gfx.RetainJoints(assignedJointOffset)) {
-                return Entity::Null();
+                return Entity {};
             }
         } else {
             assignedJointOffset = gfx.AllocateJoints(static_cast<uint32_t>(prefab.skeletons[part.skeletonIndex].joints.size()));
             if (assignedJointOffset == UINT32_MAX) {
-                return Entity::Null();
+                return Entity {};
             }
             allocatedSkeletons[part.skeletonIndex] = assignedJointOffset;
         }
@@ -232,7 +232,7 @@ auto InstantiateMeshPart(
                     if constexpr (Physics::StaticShape<S>) {
                         if (params.isStaticPhysics && !params.isKinematicPhysics) {
                             const auto body = pc.CreateBody(shape, staticRole, filter, sensor);
-                            if (body != Physics::StaticBodyID::Null()) {
+                            if (body != Physics::StaticBodyID {}) {
                                 if (params.isSensor) {
                                     reg.Add(e, Components::SensorComponent {.bodyID = body});
                                 } else {
@@ -246,7 +246,7 @@ auto InstantiateMeshPart(
                     if constexpr (Physics::DynamicShape<S>) {
                         if (params.isStaticPhysics && params.isKinematicPhysics) {
                             const auto body = pc.CreateBody(shape, kinematicRole, filter, sensor);
-                            if (body != Physics::KinematicBodyID::Null()) {
+                            if (body != Physics::KinematicBodyID {}) {
                                 reg.Add(e, Components::KinematicBodyComponent {.bodyID = body});
                                 hasPhysicsBody = true;
                             }
@@ -254,7 +254,7 @@ auto InstantiateMeshPart(
                         }
                         if (!params.isStaticPhysics) {
                             const auto body = pc.CreateBody(shape, dynamicRole, filter, sensor);
-                            if (body != Physics::DynamicBodyID::Null()) {
+                            if (body != Physics::DynamicBodyID {}) {
                                 reg.Add(e, Components::DynamicBodyComponent {.bodyID = body});
                                 hasPhysicsBody = true;
                             }
@@ -319,7 +319,7 @@ auto InstantiateMeshPart(
 }
 
 // Conditional policy lives in the call site (whether to spawn at all); the
-// optional is whether a light was created -- no Entity::Null() sentinel.
+// optional is whether a light was created -- no Entity {} sentinel.
 auto SpawnEmissiveVPL(ECS::Registry& reg, const ModelPart& part, Entity parentEntity, float scaleMult, float emissiveFactorScale) -> std::optional<Entity> {
     if (part.defaultMaterial.unlit)
         return std::nullopt; // KHR_materials_unlit ignores emissive factors.
@@ -403,17 +403,17 @@ namespace {
     float              defaultRoughness,
     float              defaultMetallic
 ) -> std::pair<MaterialID, Material> {
-    if (params.materialOverrideAsset != InvalidMaterialID) {
+    if (params.materialOverrideAsset != MaterialID {}) {
         if (const auto existing = gfx.GetGPUMaterial(params.materialOverrideAsset)) {
             return {params.materialOverrideAsset, *existing};
         }
-        if (params.materialOverride.pipeline != PipelineID::Invalid) {
+        if (params.materialOverride.pipeline != PipelineID {}) {
             gfx.RegisterGPUMaterial(params.materialOverrideAsset, params.materialOverride);
         }
         return {params.materialOverrideAsset, params.materialOverride};
     }
 
-    if (params.materialOverride.pipeline != PipelineID::Invalid) {
+    if (params.materialOverride.pipeline != PipelineID {}) {
         const Material   mat      = params.materialOverride;
         const MaterialID matAsset = HashMaterialOverrideID(mat);
         if (!gfx.GetGPUMaterial(matAsset).has_value()) {
@@ -727,14 +727,14 @@ auto InstantiatePrefabInternal(
     void* rootUserdata
 ) -> uint32_t {
     uint32_t spawnedCount = 0;
-    Entity   rootEntity   = Entity::Null();
+    Entity   rootEntity {};
     uint32_t startIndex   = 0;
 
     if (!params.createPhysics) {
         rootEntity = SpawnPrefabRoot(reg, prefab.virtualPath.c_str(), params);
         reg.Add(
             rootEntity, Components::PrefabInstanceComponent {
-                            .prefabAsset    = HashAssetPath(std::string_view {prefab.virtualPath.c_str()}),
+                            .prefabAsset    = AssetID {HashAssetPath(std::string_view {prefab.virtualPath.c_str()})},
                             .animationCount = static_cast<uint32_t>(prefab.animations.size()),
                             .skeletonCount  = static_cast<uint32_t>(prefab.skeletons.size()),
                             .animated       = params.isAnimated,
@@ -762,7 +762,7 @@ auto InstantiatePrefabInternal(
     for (size_t i = 0; i < prefab.parts.size(); ++i) {
         Entity meshEnt = InstantiateMeshPart(gfx, reg, pc, prefab, prefab.parts[i], preparedParts[i], params, rootEntity, allocatedSkeletons);
 
-        if (meshEnt == Entity::Null())
+        if (meshEnt == Entity {})
             continue;
         instantiatedParts[prefab.parts[i].name.c_str()] = meshEnt;
 
@@ -825,7 +825,7 @@ auto InstantiatePrefabInternal(
             Entity lightEnt = reg.Create();
             reg.Add(lightEnt, Components::NameComponent {.name = light.name});
 
-            if (rootEntity != Entity::Null()) {
+            if (rootEntity != Entity {}) {
                 reg.Add(lightEnt, Components::TransformComponent {.position = localTRS.translation, .rotation = localTRS.rotation, .scale = localTRS.scale});
                 reg.Add(lightEnt, Components::HierarchyComponent {.parent = rootEntity});
             } else {

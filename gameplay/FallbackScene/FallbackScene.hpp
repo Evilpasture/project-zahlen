@@ -28,8 +28,8 @@ class DefaultPreset {
   private:
     bool                   _active = false;
     COM::Ref<COM::IEngine> _owner;
-    Entity                 _emblem     = Entity::Null();
-    Entity                 _pointLight = Entity::Null();
+    Entity                 _emblem {};
+    Entity                 _pointLight {};
     float                  _time       = 0;
     bool                   _animate    = true;
     bool                   _popup      = true;

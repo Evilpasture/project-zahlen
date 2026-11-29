@@ -66,7 +66,7 @@ bool ArticulationContext::AttachRagdoll(
     joltSkel->CalculateParentJointIndices();
 
     const auto ragdollID = pc.CreateSkeletalRagdoll(joltSkel, authoredParts);
-    if (ragdollID == Physics::RagdollID::Invalid) {
+    if (ragdollID == Physics::RagdollID {}) {
         return false;
     }
 
@@ -75,7 +75,7 @@ bool ArticulationContext::AttachRagdoll(
     SceneResources::Attach(
         pc, reg, rootEntity, Components::RagdollComponent {
                         .ragdollID    = ragdollID,
-                        .skeletonAsset    = InvalidAssetID,
+                        .skeletonAsset    = AssetID {},
                         .state            = RagdollState::Inactive,
                         .prevState        = RagdollState::Inactive,
                         .jointOffset      = jointOffset,

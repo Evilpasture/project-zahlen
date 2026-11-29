@@ -33,7 +33,7 @@ class PresentationTarget;
 class Window {
   public:
     Window(const String32& title, uint32_t width, uint32_t height, bool fullscreen, const WindowInputReceiver& receiver,
-           WindowID id = WindowID::Invalid);
+           WindowID id = WindowID {});
     ~Window();
 
     // Stable for the window's lifetime, and never reused within one session: a

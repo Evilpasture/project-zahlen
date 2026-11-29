@@ -9,7 +9,7 @@
 
 namespace ZHLN {
 struct Window::Impl {
-    WindowID                           id               = WindowID::Invalid;
+    WindowID                           id {};
     GLFWwindow*                        handle           = nullptr;
     WindowInputReceiver                receiver         = {};
     CursorMode                         cursorMode       = CursorMode::System;

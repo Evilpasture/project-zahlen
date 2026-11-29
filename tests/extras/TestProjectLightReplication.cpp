@@ -161,7 +161,7 @@ struct TestProjectLightReplicationSuite {
         std::expected<void, ZHLN::ErrorCode> replication_index_binds_takes_and_forgets() {
             ReplicationIndex index;
             ZHLN::Test::ExpectEq(index.Count(), size_t {0});
-            ZHLN::Test::ExpectEq(index.Find(kTorsoUid), Entity::Null());
+            ZHLN::Test::ExpectEq(index.Find(kTorsoUid), Entity {});
 
             auto worldRes = ZHLN::COM::CreateLogicWorld(); auto& registry = *(*worldRes)->Entities();
             const Entity torso = registry.CreateEntity();
@@ -174,8 +174,8 @@ struct TestProjectLightReplicationSuite {
 
             // Take hands the entity back once, then the uid is unknown again.
             ZHLN::Test::ExpectEq(index.Take(kTorsoUid), torso);
-            ZHLN::Test::ExpectEq(index.Find(kTorsoUid), Entity::Null());
-            ZHLN::Test::ExpectEq(index.Take(kTorsoUid), Entity::Null());
+            ZHLN::Test::ExpectEq(index.Find(kTorsoUid), Entity {});
+            ZHLN::Test::ExpectEq(index.Take(kTorsoUid), Entity {});
 
             index.Clear();
             ZHLN::Test::ExpectTrue(index.Empty());

@@ -88,31 +88,29 @@ struct MaterialTextureTransform {
 };
 
 struct MeshletStreams {
-    using enum BufferID;
-    BufferID meshlets  = Invalid;
-    BufferID vertices  = Invalid;
-    BufferID triangles = Invalid;
-    uint32_t count     = 0;
+    BufferID meshlets {};
+    BufferID vertices {};
+    BufferID triangles {};
+    uint32_t count = 0;
 
     [[nodiscard]] constexpr auto Valid() const noexcept -> bool {
-        return count != 0 && meshlets != Invalid && vertices != Invalid && triangles != Invalid;
+        return count != 0 && meshlets.IsValid() && vertices.IsValid() && triangles.IsValid();
     }
 };
 
 struct Mesh {
-    using enum BufferID;
-    BufferID posBuffer          = Invalid;
-    BufferID tangentFrameBuffer = Invalid;
-    BufferID surfaceBuffer      = Invalid;
-    BufferID skinBuffer         = Invalid;
-    BufferID indexBuffer        = Invalid;
-    uint32_t vertexCount        = 0;
-    uint32_t indexCount         = 0;
+    BufferID posBuffer {};
+    BufferID tangentFrameBuffer {};
+    BufferID surfaceBuffer {};
+    BufferID skinBuffer {};
+    BufferID indexBuffer {};
+    uint32_t vertexCount = 0;
+    uint32_t indexCount  = 0;
 
-    BufferID meshletBuffer       = Invalid;
-    BufferID meshletVertexBuffer = Invalid;
-    BufferID meshletTriBuffer    = Invalid;
-    uint32_t meshletCount        = 0;
+    BufferID meshletBuffer {};
+    BufferID meshletVertexBuffer {};
+    BufferID meshletTriBuffer {};
+    uint32_t meshletCount = 0;
 };
 
 // The lane types are the only spellings a float2/float3/float4 has in this
@@ -162,7 +160,7 @@ struct DrawParams {
     ZHLN::FVec4 morphWeights     = {};
     DrawFlags    flags            = DrawFlags::None;
 
-    BufferID skinnedVertexBuffer = BufferID::Invalid;
+    BufferID skinnedVertexBuffer {};
 
     float roughness = -1.0f;
     float metallic  = -1.0f;
@@ -179,10 +177,10 @@ struct DrawParams {
 struct DecalParams {
     ZHLN::Mat4x4 transform    = ZHLN::Mat4x4::Identity();
     ZHLN::Mat4x4 invTransform = ZHLN::Mat4x4::Identity();
-    TextureID   albedoMap    = TextureID::Invalid;
-    TextureID   normalMap    = TextureID::Invalid;
-    float       roughness    = 0.5f;
-    float       metallic     = 0.0f;
+    TextureID    albedoMap {};
+    TextureID    normalMap {};
+    float        roughness    = 0.5f;
+    float        metallic     = 0.0f;
 };
 
 } // namespace ZHLN

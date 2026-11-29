@@ -138,7 +138,7 @@ struct DescriptorHeapsSuite {
             auto& rc = *engine->Graphics();
 
             // Fullbright: raw albedo stamping so texture color is the output.
-            engine->Graphics()->PatchSettings([](auto& gfx) { gfx.environment.fullBright = 1; });
+            (void)engine->Graphics()->PatchSettings([](auto& gfx) { gfx.environment.fullBright = 1; });
 
             // Camera centered on the 8x8 grid, looking down -Z.
             if (!ZHLN::Test::ExpectTrue(engine->Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
@@ -173,8 +173,8 @@ struct DescriptorHeapsSuite {
                 texelBlock.fill(texel);
 
                 const std::string   texName = std::format("dheap_tex_{:02}", i);
-                ZHLN::TextureID tex     = rc.CreateProceduralTexture(texName, ZHLN::Extent2D{8, 8}, texelBlock, true);
-                if (tex == ZHLN::TextureID::Invalid) {
+                ZHLN::TextureID tex     = rc.CreateProceduralTexture(texName, ZHLN::Extent2D{8, 8}, texelBlock, true).ValueOr(ZHLN::TextureID {});
+                if (tex == ZHLN::TextureID {}) {
                     return std::unexpected(DescriptorHeapsTestError::TextureCreationFailed);
                 }
 
@@ -280,15 +280,15 @@ struct DescriptorHeapsSuite {
             std::array<uint32_t, 16 * 16> texels {};
             texels.fill(0xFF3366CCu);
 
-            const ZHLN::TextureID first = rc.CreateProceduralTexture("dheap_slot_reuse", ZHLN::Extent2D{16, 16}, texels, false);
-            if (first == ZHLN::TextureID::Invalid) {
+            const ZHLN::TextureID first = rc.CreateProceduralTexture("dheap_slot_reuse", ZHLN::Extent2D{16, 16}, texels, false).ValueOr(ZHLN::TextureID {});
+            if (first == ZHLN::TextureID {}) {
                 return std::unexpected(DescriptorHeapsTestError::TextureCreationFailed);
             }
             // Byte-identical re-creation, ten times over: same handle, same
             // slot, no new upload. Before the guard each of these consumed a
             // fresh globalTextures[] index and leaked the previous image.
             for (uint32_t attempt = 0; attempt < 10; ++attempt) {
-                const ZHLN::TextureID again = rc.CreateProceduralTexture("dheap_slot_reuse", ZHLN::Extent2D{16, 16}, texels, false);
+                const ZHLN::TextureID again = rc.CreateProceduralTexture("dheap_slot_reuse", ZHLN::Extent2D{16, 16}, texels, false).ValueOr(ZHLN::TextureID {});
                 ZHLN::Test::ExpectTrue(again == first);
             }
 
@@ -296,7 +296,7 @@ struct DescriptorHeapsSuite {
             // the dedupe is by asset id and content, not a blanket refusal.
             std::array<uint32_t, 16 * 16> otherTexels {};
             otherTexels.fill(0xFF22AA55u);
-            const ZHLN::TextureID other = rc.CreateProceduralTexture("dheap_slot_reuse_other", ZHLN::Extent2D{16, 16}, otherTexels, false);
+            const ZHLN::TextureID other = rc.CreateProceduralTexture("dheap_slot_reuse_other", ZHLN::Extent2D{16, 16}, otherTexels, false).ValueOr(ZHLN::TextureID {});
             ZHLN::Test::ExpectTrue(other != first);
             // The slot still samples: one frame with the reused texture on a
             // box has to render rather than trip a validation error.
@@ -325,7 +325,7 @@ struct DescriptorHeapsSuite {
             if (!ZHLN::Test::ExpectTrue(first.HasValue() && second.HasValue())) {
                 return std::unexpected(DescriptorHeapsTestError::TextureCreationFailed);
             }
-            ZHLN::Test::ExpectNe(*first, ZHLN::TextureID::Invalid);
+            ZHLN::Test::ExpectNe(*first, ZHLN::TextureID {});
             ZHLN::Test::ExpectNe(*first, *second);
             // Neither handle is a built-in fallback texture: each creation
             // owns a real upload. (Which descriptor slot that is stays an
@@ -360,7 +360,7 @@ struct DescriptorHeapsSuite {
             // the new image migrates to is internal, but the identity the
             // caller holds must not move.
             ZHLN::Test::ExpectEq(*updated, *named);
-            ZHLN::Test::ExpectEq(rc.CreateProceduralTexture("dheap_named_upload", ZHLN::Extent2D{4, 4}, texels, false), *named);
+            ZHLN::Test::ExpectEq(rc.CreateProceduralTexture("dheap_named_upload", ZHLN::Extent2D{4, 4}, texels, false).ValueOr(ZHLN::TextureID {}), *named);
             ZHLN::Test::ExpectTrue(!rc.CreateTexture("dheap_named_upload", std::span {texels}, {5, 5}).HasValue());
 
             std::array<std::array<std::byte, 4 * 4 * 4>, 6> faces {};
@@ -388,7 +388,7 @@ struct DescriptorHeapsSuite {
             // Unloading is per-handle: the surviving texture keeps its
             // identity (and renders through it below); nothing about the
             // retired handles can be observed -- or resurrected -- out here.
-            ZHLN::Test::ExpectNe(*second, ZHLN::TextureID::Invalid);
+            ZHLN::Test::ExpectNe(*second, ZHLN::TextureID {});
             ZHLN::Test::Headless::TickFrames(*engine, 1);
 
             const auto newer = rc.CreateTexture(std::span {texels}, {4, 4}, false);
@@ -423,7 +423,7 @@ struct DescriptorHeapsSuite {
             auto& reg = *engine->Entities();
             auto& rc = *engine->Graphics();
 
-            engine->Graphics()->PatchSettings([](auto& gfx) { gfx.environment.fullBright = 1; });
+            (void)engine->Graphics()->PatchSettings([](auto& gfx) { gfx.environment.fullBright = 1; });
 
             if (!ZHLN::Test::ExpectTrue(reg.PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
                     c.camera.position = {0.0f, 1.5f, 6.0f};
@@ -447,7 +447,7 @@ struct DescriptorHeapsSuite {
                     reg.AttachMany(
                         camEnts[0],
                         ZHLN::CameraRig::TargetComponent {
-                            .target      = ZHLN::Entity::Null(),
+                            .target      = ZHLN::Entity {},
                             .yaw         = yaw,
                             .pitch       = 0.0f,
                             .stiffness   = 0.0f

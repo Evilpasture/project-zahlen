@@ -1389,7 +1389,7 @@ bool BuildBoneMap(const Animation::PrefabRig& prefab, const Skeleton& skeleton, 
     outMap.Reset();
 
     const std::string_view vPath = std::string_view(prefab.virtualPath);
-    outMap.sourcePrefabAsset     = vPath.empty() ? InvalidAssetID : HashAssetPath(vPath);
+    outMap.sourcePrefabAsset     = vPath.empty() ? AssetID {} : AssetID {HashAssetPath(vPath)};
     outMap.nodeCount             = std::min(prefab.nodes.size(), kMaxRigNodes);
     outMap.jointCount            = static_cast<uint32_t>(std::min(skeleton.joints.size(), kMaxRigNodes));
 
@@ -1895,8 +1895,8 @@ void ProceduralAnimation::Evaluate(
         }
 
         auto                        animator    = entities.Get<Animation::AnimatorComponent>(entity);
-        const AssetID               prefabAsset = (animator && animator->prefabAsset != InvalidAssetID) ? animator->prefabAsset : boneMap->sourcePrefabAsset;
-        const Animation::PrefabRig* prefab      = prefabAsset != InvalidAssetID ? animContext.ResolveRig(assets, prefabAsset) : nullptr;
+        const AssetID               prefabAsset = (animator && animator->prefabAsset != AssetID {}) ? animator->prefabAsset : boneMap->sourcePrefabAsset;
+        const Animation::PrefabRig* prefab      = prefabAsset != AssetID {} ? animContext.ResolveRig(assets, prefabAsset) : nullptr;
         SkinBinding                 skin        = FindSkinBinding(entities, entity, prefab);
 
         if ((!boneMap->initialized || boneMap->sourcePrefabAsset != prefabAsset) && prefab != nullptr && skin.skeleton != nullptr) {
@@ -1942,7 +1942,7 @@ void ProceduralAnimation::Evaluate(
         const bool locomotionSyncEnabled = animator && tracks && tracks->synchronizeToStrideWheel;
 
         FVec3 velocityWorld = FVec3::Zero();
-        if (physicsComponent && physicsComponent->bodyID != Physics::CharacterID::Null() && physics != nullptr) {
+        if (physicsComponent && physicsComponent->bodyID != Physics::CharacterID {} && physics != nullptr) {
             velocityWorld = physics->CharacterVelocity(physicsComponent->bodyID);
         }
         const Quat  entityRotation {transform->rotation};
@@ -2158,7 +2158,7 @@ void ProceduralAnimation::Evaluate(
                 const Mat4x4 worldItem = rootWorld * itemHandling->itemModelTransform;
                 Mat4x4       localItem = worldItem;
                 if (const auto hierarchy = entities.Get<Components::HierarchyComponent>(itemHandling->itemEntity);
-                    hierarchy && hierarchy->parent != Entity::Null() && entities.IsAlive(hierarchy->parent)) {
+                    hierarchy && hierarchy->parent != Entity {} && entities.IsAlive(hierarchy->parent)) {
                     if (hierarchy->parent == entity) {
                         localItem = itemHandling->itemModelTransform;
                     } else if (const auto parentWorld = entities.Get<Components::WorldTransformComponent>(hierarchy->parent)) {
@@ -2321,7 +2321,7 @@ void ProceduralAnimation::Evaluate(
                 // component: the engine owns no camera, so there is no service
                 // to reach through.
                 const auto   cameraEntities = entities.EntitiesWith<Components::MainCameraTagComponent>();
-                const Entity mainCamera     = cameraEntities.size() == 0 ? Entity::Null() : cameraEntities[0];
+                const Entity mainCamera     = cameraEntities.size() == 0 ? Entity {} : cameraEntities[0];
                 if (auto cameraComp = entities.Get<Components::CameraComponent>(mainCamera)) {
                     Camera&     camera         = cameraComp->camera;
                     const FVec3 entityPosition = transform->position;

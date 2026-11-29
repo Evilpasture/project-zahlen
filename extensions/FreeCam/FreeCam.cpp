@@ -14,7 +14,7 @@ struct HostFreeCamOptOutComponent {};
 namespace {
 auto MainCamera(COM::IEntities& entities) -> Entity {
     const auto camera = entities.SingletonEntity<Components::MainCameraTagComponent>();
-    return camera.HasValue() ? camera.value : Entity::Null();
+    return camera.HasValue() ? camera.value : Entity {};
 }
 }
 auto ReadInput(const COM::IActionContext& input) -> InputSnapshot {
@@ -56,7 +56,7 @@ void Apply(COM::IEntities& entities, const InputSnapshot& input, float dt) {
 }
 bool Attach(COM::IEntities& entities, const Component& config) {
     const auto camera = MainCamera(entities);
-    if (camera == Entity::Null() || entities.Get<Components::PendingDestroy>(camera))
+    if (camera == Entity {} || entities.Get<Components::PendingDestroy>(camera))
         return false;
     if (!entities.Get<TagComponent>(camera) && !entities.Attach(camera, TagComponent {}))
         return false;
@@ -71,7 +71,7 @@ bool Attach(COM::IEntities& entities, const Component& config) {
 bool Attach(COM::IEntities& entities, float speed, bool lookRequiresButton) {
     const auto camera = MainCamera(entities);
     Component config {.speed = speed, .lookRequiresButton = lookRequiresButton};
-    if (camera != Entity::Null()) {
+    if (camera != Entity {}) {
         if (const auto* existing = entities.Get<Component>(camera)) {
             config                    = *existing;
             config.speed              = speed;
@@ -82,7 +82,7 @@ bool Attach(COM::IEntities& entities, float speed, bool lookRequiresButton) {
 }
 void Detach(COM::IEntities& entities) {
     const auto camera = MainCamera(entities);
-    if (camera == Entity::Null())
+    if (camera == Entity {})
         return;
     // If allocation fails, retain the old state rather than immediately reseed.
     if (!entities.Get<HostFreeCamOptOutComponent>(camera) && !entities.Attach(camera, HostFreeCamOptOutComponent {}))
@@ -93,7 +93,7 @@ void Detach(COM::IEntities& entities) {
 void Step(COM::IEngine& engine, float dt) {
     auto&      entities = *engine.Entities();
     const auto camera   = MainCamera(entities);
-    if (camera != Entity::Null() && !entities.Get<HostFreeCamOptOutComponent>(camera) && !entities.Get<Components::PendingDestroy>(camera)) {
+    if (camera != Entity {} && !entities.Get<HostFreeCamOptOutComponent>(camera) && !entities.Get<Components::PendingDestroy>(camera)) {
         // Seed independently: a caller may intentionally attach only the tag.
         if (!entities.Get<TagComponent>(camera))
             entities.Attach(camera, TagComponent {});

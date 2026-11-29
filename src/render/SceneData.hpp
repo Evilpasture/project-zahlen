@@ -22,7 +22,7 @@
 namespace ZHLN {
 
 struct BillboardBatch {
-    TextureID         texture  = TextureID::Invalid;
+    TextureID         texture {};
     Array<BillboardQuad>  quads;
     bool                  additive = false;
 };

@@ -960,7 +960,7 @@ void ClientSession::PollNetwork(COM::IEngine& engine) {
         for (const auto& [uid, object]: m_objects) {
             if (IsPartClass(object.className)) ++partCount;
             if (IsLightClass(object.className)) ++lightCount;
-            if (m_index.Find(uid) != Entity::Null()) ++boundEntityCount;
+            if (m_index.Find(uid) != Entity {}) ++boundEntityCount;
         }
         const std::string_view realtimeMode = !m_realtimeModeReceived ? "awaiting server mode"
                                                                        : (m_realtimeOverTcp ? "TCP" : "UDP");
@@ -1211,7 +1211,7 @@ void ClientSession::SendRealtimeFrame(COM::IEngine& engine) {
     MsgPackValue owned = MsgPackValue::Map();
     MsgPackValue ownedTransforms = MsgPackValue::Map();
     auto& physics = *engine.Simulation();
-    if (m_localController != Entity::Null() && m_localControllerBody != Physics::CharacterID::Null()) {
+    if (m_localController != Entity {} && m_localControllerBody != Physics::CharacterID {}) {
         const auto movement = entities.Get<Character::MovementComponent>(m_localController);
         if (const auto bodyState = physics.BodyState(m_localControllerBody); bodyState.HasValue() && bodyState.value.valid) {
             const auto& state    = bodyState.value;
@@ -1238,8 +1238,8 @@ void ClientSession::SendRealtimeFrame(COM::IEngine& engine) {
         bool haveState = false;
         if (IsLocalCharacterPart(uid)) {
             haveState = true;
-        } else if (const Entity entity = m_index.Find(uid); entity != Entity::Null() && entities.IsAlive(entity)) {
-            if (const Physics::BodyID bodyID = EntityPhysicsBodyID(entities, entity); bodyID != Physics::BodyID::Null()) {
+        } else if (const Entity entity = m_index.Find(uid); entity != Entity {} && entities.IsAlive(entity)) {
+            if (const Physics::BodyID bodyID = EntityPhysicsBodyID(entities, entity); bodyID != Physics::BodyID {}) {
                 if (const auto bodyState = physics.BodyState(bodyID); bodyState.HasValue() && bodyState.value.valid) {
                     const auto& snapshot = bodyState.value;
                     transform.position   = snapshot.currentPosition.Cast<float>();
@@ -1294,24 +1294,24 @@ void ClientSession::PostPhysicsTick(COM::IEngine& engine, float dt) {
 void ClientSession::ResetSceneBindings(COM::IEngine& engine) noexcept {
     for (auto& [uid, object]: m_objects) {
         (void)uid;
-        if (object.audioID != VoiceID::Invalid) {
+        if (object.audioID != VoiceID {}) {
             engine.Audio()->StopVoice(object.audioID, 0.0f);
-            object.audioID = VoiceID::Invalid;
+            object.audioID = VoiceID {};
         }
         // The whole scene is going away, so every binding in it is stale by
         // definition; the mirror keeps its records and re-spawns from them.
-        object.materialId = InvalidMaterialID;
+        object.materialId = MaterialID {};
         object.hasPhysicsBody = false;
         object.spawnedSize = FVec3::Zero();
         object.visualDirty = true;
         object.transformDirty = true;
     }
     m_index.Clear();
-    if (m_localControllerBody != Physics::CharacterID::Null()) {
+    if (m_localControllerBody != Physics::CharacterID {}) {
         engine.Simulation()->DestroyBody(m_localControllerBody);
-        m_localControllerBody = Physics::CharacterID::Null();
+        m_localControllerBody = Physics::CharacterID {};
     }
-    m_localController = Entity::Null();
+    m_localController = Entity {};
     m_controllerForRootUid = 0;
     m_playerControllerStates.clear();
 }

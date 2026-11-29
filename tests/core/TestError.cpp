@@ -97,10 +97,7 @@ auto MakeTestRegistry() -> ZHLN::COM::Ref<ZHLN::COM::IErrorRegistry> {
 }
 
 auto Describe(ZHLN::COM::IErrorRegistry& registry, const ZHLN::ErrorCode code) -> ZHLN::COM::ErrorDescription {
-    ZHLN::COM::ErrorDescription desc;
-    auto pack = ZHLN::COM::OutChain(desc);
-    (void) registry.Describe(code, pack.Head());
-    return desc;
+    return registry.Describe(code).ValueOr(ZHLN::COM::ErrorDescription {});
 }
 
 struct ErrorTestSuite {
@@ -241,9 +238,7 @@ struct ErrorTestSuite {
             if (foreign.get<CodecError>()) {
                 return std::unexpected(CodecError::CorruptedStream);
             }
-            ZHLN::COM::ErrorDescription desc;
-            auto                           pack = ZHLN::COM::OutChain(desc);
-            const auto                     described = registry->Describe(foreign, pack.Head());
+            const auto described = registry->Describe(foreign);
             if (described.HasValue()) {
                 return std::unexpected(CodecError::CorruptedStream);
             }
@@ -252,7 +247,7 @@ struct ErrorTestSuite {
             }
             // Nothing was written into the payload, so an ignored result cannot
             // masquerade as a description.
-            if (!std::string_view(desc.category).empty() || !std::string_view(desc.name).empty()) {
+            if (!std::string_view(described.value.category).empty() || !std::string_view(described.value.name).empty()) {
                 return std::unexpected(CodecError::CorruptedStream);
             }
             // ... and the one-shot rendering falls back to the raw words.
@@ -273,9 +268,7 @@ struct ErrorTestSuite {
                 return std::unexpected(CodecError::CorruptedStream);
             }
             // LastError before anything was recorded is a miss, not an empty record.
-            ZHLN::COM::ErrorRecord empty {};
-            auto                    emptyPack = ZHLN::COM::OutChain(empty);
-            if (registry->LastError(emptyPack.Head()).HasValue()) {
+            if (registry->LastError().HasValue()) {
                 return std::unexpected(CodecError::CorruptedStream);
             }
 
@@ -301,12 +294,11 @@ struct ErrorTestSuite {
             channel.clear();
             detail.clear();
 
-            ZHLN::COM::ErrorRecord record {};
-            auto                    pack = ZHLN::COM::OutChain(record);
-            const auto              read = registry->LastError(pack.Head());
+            const auto read = registry->LastError();
             if (!read.HasValue()) {
                 return std::unexpected(CodecError::CorruptedStream);
             }
+            const ZHLN::COM::ErrorRecord& record = read.value;
             if (record.code != ZHLN::ErrorCode(CodecError::CorruptedStream)) {
                 return std::unexpected(CodecError::CorruptedStream);
             }
@@ -344,11 +336,11 @@ struct ErrorTestSuite {
             if (!seeded) {
                 return std::unexpected(CodecError::CorruptedStream);
             }
-            ZHLN::COM::ErrorRecord record {};
-            auto                    pack = ZHLN::COM::OutChain(record);
-            if (!(*seeded)->LastError(pack.Head()).HasValue()) {
+            const auto seededLast = (*seeded)->LastError();
+            if (!seededLast.HasValue()) {
                 return std::unexpected(CodecError::CorruptedStream);
             }
+            const ZHLN::COM::ErrorRecord& record = seededLast.value;
             if (record.code != ZHLN::ErrorCode(NetworkError::HostUnreachable) || std::string_view(record.detail) != "connect timed out") {
                 return std::unexpected(CodecError::CorruptedStream);
             }
@@ -392,12 +384,11 @@ struct ErrorTestSuite {
             }
             // After UnregisterCategory the code is a miss again: the payload is
             // left untouched rather than stamped "Unknown".
-            ZHLN::COM::ErrorDescription afterUnregister;
-            auto                        afterPack = ZHLN::COM::OutChain(afterUnregister);
-            if (registry->Describe(ZHLN::ErrorCode {hash, 3u}, afterPack.Head()).HasValue()) {
+            const auto afterUnregister = registry->Describe(ZHLN::ErrorCode {hash, 3u});
+            if (afterUnregister.HasValue()) {
                 return std::unexpected(CodecError::CorruptedStream);
             }
-            if (!std::string_view(afterUnregister.category).empty()) {
+            if (!std::string_view(afterUnregister.value.category).empty()) {
                 return std::unexpected(CodecError::CorruptedStream);
             }
             return {};

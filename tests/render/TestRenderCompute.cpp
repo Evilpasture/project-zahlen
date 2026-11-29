@@ -43,7 +43,7 @@ struct RenderComputeTestSuite {
                 return std::unexpected(RenderComputeTestError::ProceduralBakeFailed);
             }
 
-            if (!ZHLN::Test::ExpectNe(*bakeRes, ZHLN::TextureID::Invalid)) {
+            if (!ZHLN::Test::ExpectNe(*bakeRes, ZHLN::TextureID {})) {
                 return std::unexpected(RenderComputeTestError::ProceduralBakeFailed);
             }
             ZHLN::Test::ExpectTrue(*bakeRes != ZHLN::SystemTextures::Black && *bakeRes != ZHLN::SystemTextures::White &&

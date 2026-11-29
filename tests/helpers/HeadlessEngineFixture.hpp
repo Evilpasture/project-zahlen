@@ -96,7 +96,7 @@ static_assert(std::is_trivially_copyable_v<EngineView> && std::is_trivially_dest
 
 inline void ResetScene(ZHLN::COM::IEngine& engine) {
     engine.ClearScene();
-    engine.Graphics()->ApplySettings(ZHLN::GraphicsSettings {});
+    (void)engine.Graphics()->ApplySettings(ZHLN::GraphicsSettings {});
     auto&      camReg    = *engine.Entities();
     const auto camEntity = camReg.SingletonEntity<ZHLN::Components::MainCameraTagComponent>();
     if (camEntity) camReg.Patch<ZHLN::Components::CameraComponent>(*camEntity, [](ZHLN::Components::CameraComponent& c) { c.camera = ZHLN::Camera {}; });
@@ -234,10 +234,10 @@ class ZHLN_ANNOTATION(ZHLN::Test::FunctionFixture {}) PooledEngine {
 };
 
 inline void DisableAA(ZHLN::COM::IEngine& engine) {
-    ZHLN::GraphicsSettings gfx = engine.Graphics()->Settings();
+    ZHLN::GraphicsSettings gfx = engine.Graphics()->Settings().ValueOr(ZHLN::GraphicsSettings {});
     gfx.antiAliasing.mode      = ZHLN::AAMode::None;
-    engine.Graphics()->ApplySettings(gfx);
-    engine.Graphics()->SetAntiAliasing(ZHLN::AAMode::None);
+    (void)engine.Graphics()->ApplySettings(gfx);
+    (void)engine.Graphics()->SetAntiAliasing(ZHLN::AAMode::None);
 }
 
 [[nodiscard]] inline auto ToRgbImage(const ZHLN::CapturedFrame& frame) -> Image::RgbImage {

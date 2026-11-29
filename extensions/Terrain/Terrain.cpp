@@ -26,10 +26,10 @@ struct System::Impl {
     COM::Ref<COM::IEngine> engine;
     std::vector<Tile>      tiles;
     void                   ReleaseMesh(Tile& tile) {
-        if (engine && tile.mesh.posBuffer != BufferID::Invalid && tile.deviceGeneration == engine->DeviceGeneration()) {
+        if (engine && tile.mesh.posBuffer != BufferID {} && tile.deviceGeneration == engine->DeviceGeneration()) {
             auto& graphics = *engine->Graphics();
             graphics.UnregisterMesh(tile.meshID);
-            graphics.DestroyMesh(tile.mesh);
+            (void)graphics.DestroyMesh(tile.mesh);
         }
         tile.mesh = {};
     }
@@ -40,7 +40,7 @@ struct System::Impl {
         if (tile.deviceGeneration != gen) {
             tile.mesh = {};
         }
-        if (tile.mesh.posBuffer == BufferID::Invalid) {
+        if (tile.mesh.posBuffer == BufferID {}) {
             const auto& g     = tile.geometry;
             const auto  built = graphics.UploadMesh({.positions = g.positions, .tangentFrames = g.frames, .surfaces = g.surfaces}, tile.info.buildBLAS);
             if (!built.HasValue())
@@ -48,7 +48,8 @@ struct System::Impl {
             tile.mesh             = built.value;
             tile.deviceGeneration = gen;
         }
-        graphics.RegisterMesh(tile.meshID, tile.mesh);
+        if (const auto reg = graphics.RegisterMesh(tile.meshID, tile.mesh); !reg.HasValue())
+            return std::unexpected(reg.error);
         const auto* config    = entities.Get<TileComponent>(tile.entity);
         const float roughness = config ? config->roughness : tile.info.roughness;
         const float metallic  = config ? config->metallic : tile.info.metallic;
@@ -106,7 +107,7 @@ auto System::Create(Geometry geometry, const CreateInfo& info) -> std::expected<
         Components::NameComponent {.name = String64("HostTerrain")}, Components::TransformComponent {.position = info.position},
         Components::WorldTransformComponent {.world = world, .previous = world}, TileComponent {.roughness = info.roughness, .metallic = info.metallic}
     );
-    if (entity == Entity::Null())
+    if (entity == Entity {})
         return std::unexpected(COM::Error::InvalidArgument);
     const auto identity = std::to_string(entity.index) + "_" + std::to_string(entity.generation);
     Impl::Tile tile {

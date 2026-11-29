@@ -87,9 +87,8 @@ struct CaptureResult {
 }
 
 [[nodiscard]] auto Complete(const ZHLN::Mesh& mesh) noexcept -> bool {
-    using enum ZHLN::BufferID;
-    return mesh.posBuffer != Invalid && mesh.tangentFrameBuffer != Invalid && mesh.surfaceBuffer != Invalid && mesh.indexBuffer != Invalid &&
-           mesh.meshletBuffer != Invalid && mesh.meshletVertexBuffer != Invalid && mesh.meshletTriBuffer != Invalid && mesh.meshletCount != 0;
+    return mesh.posBuffer.IsValid() && mesh.tangentFrameBuffer.IsValid() && mesh.surfaceBuffer.IsValid() && mesh.indexBuffer.IsValid() &&
+           mesh.meshletBuffer.IsValid() && mesh.meshletVertexBuffer.IsValid() && mesh.meshletTriBuffer.IsValid() && mesh.meshletCount != 0;
 }
 
 constexpr float kCameraDistance = 5.0f;
@@ -109,11 +108,11 @@ const std::array<ZHLN::FVec3, 5> kCenters {
 
     auto& rc = *engine->Graphics();
     auto& reg = *engine->Entities();
-    const auto info = rc.Info();
+    const auto info = rc.Info().ValueOr(ZHLN::COM::GraphicsDeviceInfo {});
     if (meshShading && !info.meshShadingActive) return std::unexpected(NegativeScaleError::MeshPathInactive);
 
     ZHLN::Test::Headless::DisableAA(*engine);
-    engine->Graphics()->PatchSettings([](auto& gfx) {
+    (void)engine->Graphics()->PatchSettings([](auto& gfx) {
         gfx.environment.fullBright       = 0; // Must exercise front/back normal orientation.
         gfx.post.mode                    = 0;
         gfx.post.enableSSR               = 0;
@@ -155,9 +154,9 @@ const std::array<ZHLN::FVec3, 5> kCenters {
     ZHLN::Mesh mesh {};
     ZHLN::defer _([&] {
         engine->ClearScene();
-        if (mesh.posBuffer != ZHLN::BufferID::Invalid) {
+        if (mesh.posBuffer != ZHLN::BufferID {}) {
             rc.UnregisterMesh(meshID);
-            rc.DestroyMesh(mesh);
+            (void)rc.DestroyMesh(mesh);
         }
         rc.UnregisterMaterial(oneSidedID);
         if (hasDoubleSided) rc.UnregisterMaterial(doubleSidedID);
@@ -170,11 +169,11 @@ const std::array<ZHLN::FVec3, 5> kCenters {
 
     mesh = MakePanel(rc);
     if (!Complete(mesh)) {
-        rc.DestroyMesh(mesh);
+        (void)rc.DestroyMesh(mesh);
         mesh = {};
         return std::unexpected(NegativeScaleError::ResourceCreationFailed);
     }
-    rc.RegisterMesh(meshID, mesh);
+    (void)rc.RegisterMesh(meshID, mesh);
 
     for (size_t i = 0; i < kCenters.size(); ++i) {
         // Panel 2 reverses its surface direction with a *proper* rotation;

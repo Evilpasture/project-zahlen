@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
+#include <Zahlen/Core/ResourceID.hpp>
 #include <cstdint>
 #include <type_traits>
 
@@ -11,38 +12,54 @@ namespace ZHLN {
 // owns the windows, and a caller that has a WindowID can address one without
 // holding a `Window&` across a frame (which device loss, AddWindow and
 // RemoveWindow all invalidate). Engines that draw one window use Primary.
-enum class WindowID : uint64_t {
-    Invalid = 0,
-    Primary = 1,
+struct WindowTag {};
+
+template <>
+struct ResourceID<WindowTag, 0> {
+    uint64_t raw = 0;
+
+    [[nodiscard]] constexpr auto IsValid() const noexcept -> bool {
+        return raw != 0;
+    }
+    [[nodiscard]] constexpr explicit operator bool() const noexcept {
+        return IsValid();
+    }
+    constexpr auto operator<=>(const ResourceID&) const noexcept = default;
+
+    static const ResourceID Primary;
 };
+
+inline constexpr ResourceID<WindowTag, 0> ResourceID<WindowTag, 0>::Primary {1};
+
+using WindowID = ResourceID<WindowTag, 0>;
 
 // Naming taxonomy for the four concepts that used to share the word "Handle":
 //
-//   1. inert numeric key         -> *ID   (the enums/structs in this header)
+//   1. inert numeric key         -> *ID   (the structs in this header)
 //   2. non-owning domain facade  -> a noun (GraphicsDevice, Simulation, DebugDraw)
 //   3. scoped begin/end token    -> *Scope (FrameScope, SessionScope, FrameTarget)
 //   4. owning allocation         -> std::unique_ptr<T> / *Instance
 //
 // Nothing below owns GPU memory or has methods that act on a resource: these are
 // opaque keys you hand *to* an API. The renderer resolves them to real objects.
-//
-// NOLINTBEGIN(performance-enum-size)
-enum class TextureID : uint64_t { Invalid = 0 };
-enum class BufferID : uint64_t { Invalid = 0 };
-enum class PipelineID : uint64_t { Invalid = 0 };
-// NOLINTEND(performance-enum-size)
+struct TextureTag {};
+struct BufferTag {};
+struct PipelineTag {};
 
-static_assert(sizeof(WindowID) == 8);
-static_assert(sizeof(BufferID) == 8);
-static_assert(sizeof(PipelineID) == 8);
-static_assert(sizeof(TextureID) == 8);
+using TextureID  = ResourceID<TextureTag, 0>;
+using BufferID   = ResourceID<BufferTag, 0>;
+using PipelineID = ResourceID<PipelineTag, 0>;
+
+static_assert(sizeof(WindowID) == 8 && std::is_standard_layout_v<WindowID> && std::is_trivially_copyable_v<WindowID>);
+static_assert(sizeof(BufferID) == 8 && std::is_standard_layout_v<BufferID> && std::is_trivially_copyable_v<BufferID>);
+static_assert(sizeof(PipelineID) == 8 && std::is_standard_layout_v<PipelineID> && std::is_trivially_copyable_v<PipelineID>);
+static_assert(sizeof(TextureID) == 8 && std::is_standard_layout_v<TextureID> && std::is_trivially_copyable_v<TextureID>);
 
 namespace SystemTextures {
-inline constexpr TextureID Invalid    = TextureID(0);
-inline constexpr TextureID Black      = TextureID(1);
-inline constexpr TextureID White      = TextureID(2);
-inline constexpr TextureID FlatNormal = TextureID(3);
-}
+inline constexpr TextureID Black      = TextureID {1};
+inline constexpr TextureID White      = TextureID {2};
+inline constexpr TextureID FlatNormal = TextureID {3};
+} // namespace SystemTextures
 
 class RenderContext;
 
@@ -65,7 +82,7 @@ class FrameTarget {
     // same TextureID used for bindless sampling, with the attachment
     // side looked up in the render-texture registry at resolve time.
     [[nodiscard]] constexpr auto ForTexture(TextureID texture) const noexcept -> FrameTarget {
-        if (!Valid() || texture == TextureID::Invalid) {
+        if (!Valid() || !texture) {
             return {};
         }
         FrameTarget result = *this;
@@ -81,13 +98,13 @@ class FrameTarget {
     constexpr FrameTarget(uint64_t renderer, uint64_t frame, uint64_t window, uint64_t acquisition) noexcept:
         _renderer(renderer), _frame(frame), _window(window), _acquisition(acquisition) {}
 
-    uint64_t            _renderer    = 0;
-    uint64_t            _frame       = 0;
-    uint64_t            _window      = 0;
-    uint64_t            _acquisition = 0;
-    TextureID          _texture     = TextureID::Invalid;
+    uint64_t  _renderer    = 0;
+    uint64_t  _frame       = 0;
+    uint64_t  _window      = 0;
+    uint64_t  _acquisition = 0;
+    TextureID _texture {};
 };
 
 static_assert(std::is_trivially_copyable_v<FrameTarget>);
 
-}
+} // namespace ZHLN

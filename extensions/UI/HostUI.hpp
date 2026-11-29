@@ -28,7 +28,7 @@ private:
     COM::IEngine& _engine; // borrowed from the owning host's Ref
     FontAtlas _font {};
     GUI::BakedFontAsset _baked;
-    TextureID _texture = TextureID::Invalid;
+    TextureID _texture {};
     GUI::Context _gui;
     uint64_t _fontGeneration = ~uint64_t {0};
     std::optional<GUI::UIInput> _supplied;

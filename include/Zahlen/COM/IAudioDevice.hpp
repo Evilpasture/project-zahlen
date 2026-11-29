@@ -13,6 +13,7 @@
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
+#include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 
 #include <type_traits>
@@ -32,7 +33,7 @@ struct IAudioDevice : IObject {
     virtual Result<void> PostEvent(const ChainInNode* eventChain) noexcept = 0;
 
     // Supported node: VoiceDesc (nullptr uses default VoiceDesc). Returns
-    // VoiceID::Invalid inside the Result when the encoded bytes are empty or
+    // VoiceID {} inside the Result when the encoded bytes are empty or
     // every voice slot is taken; returns a Error on chain validation failure.
     virtual Result<VoiceID> CreateVoice(Span<const uint8_t> encodedBytes, const ChainInNode* voiceChain) noexcept = 0;
 
@@ -48,17 +49,16 @@ struct IAudioDevice : IObject {
 
     // --- Ergonomics: compiled in the consumer's TU, never in the library ---
 
-    void PostEvent(const AudioEvent& event) noexcept {
-        (void)PostEvent(InChain(event));
+    auto PostEvent(const AudioEvent& event) noexcept -> Result<void> {
+        return PostEvent(InChain(event));
     }
 
-    [[nodiscard]] auto CreateVoice(Span<const uint8_t> encodedBytes, const VoiceDesc& desc) noexcept -> VoiceID {
-        const Result<VoiceID> created = CreateVoice(encodedBytes, InChain(desc));
-        return created.HasValue() ? created.value : VoiceID::Invalid;
+    [[nodiscard]] auto CreateVoice(Span<const uint8_t> encodedBytes, const VoiceDesc& desc) noexcept -> Result<VoiceID> {
+        return CreateVoice(encodedBytes, InChain(desc));
     }
 
     [[nodiscard]] auto CreateVoice(Span<const uint8_t> encodedBytes, bool spatialized, bool looping = false,
-                                   float volume = 1.0F, float pitch = 1.0F) noexcept -> VoiceID {
+                                   float volume = 1.0F, float pitch = 1.0F) noexcept -> Result<VoiceID> {
         VoiceDesc desc {};
         desc.spatialized = spatialized;
         desc.looping     = looping;
@@ -70,5 +70,7 @@ struct IAudioDevice : IObject {
 protected:
     ~IAudioDevice() = default;
 };
+
+static_assert(AuditInterfaceABI<IAudioDevice>(), "IAudioDevice violates the COM ABI rules.");
 
 } // namespace ZHLN::COM

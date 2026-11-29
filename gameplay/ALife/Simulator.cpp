@@ -290,7 +290,7 @@ auto Simulator::Load(COM::IEntities& entities, const char* filename) -> bool {
         if (!file) return false;
         const Entity fresh = entities.CreateEntity();
         rec.comp.self_entity  = fresh;
-        rec.comp.next_in_grid = Entity::Null();
+        rec.comp.next_in_grid = Entity {};
         entities.Attach(fresh, rec.comp);
         _grid.UpdateEntity(entities, fresh, DVec3 {-1.0, -1.0, -1.0});
     }

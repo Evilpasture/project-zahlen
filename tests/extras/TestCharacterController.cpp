@@ -28,7 +28,7 @@ auto Body(COM::IEngine& engine, FVec3 halfSize, DVec3 position, bool isStatic = 
         const auto body = engine.Simulation()->CreateBody(
             Physics::Box {halfSize}, Physics::StaticBody {.position = position});
         if (!ExpectTrue(body.HasValue()))
-            return Physics::BodyID::Null();
+            return Physics::BodyID {};
         engine.Entities()->Spawn(Components::StaticBodyComponent {.bodyID = body.value});
         return body.value;
     }
@@ -36,14 +36,14 @@ auto Body(COM::IEngine& engine, FVec3 halfSize, DVec3 position, bool isStatic = 
         const auto body = engine.Simulation()->CreateBody(
             Physics::Box {halfSize}, Physics::KinematicBody {.position = position});
         if (!ExpectTrue(body.HasValue()))
-            return Physics::BodyID::Null();
+            return Physics::BodyID {};
         engine.Entities()->Spawn(Components::KinematicBodyComponent {.bodyID = body.value});
         return body.value;
     }
     const auto body = engine.Simulation()->CreateBody(
         Physics::Box {halfSize}, Physics::DynamicBody {.position = position});
     if (!ExpectTrue(body.HasValue()))
-        return Physics::BodyID::Null();
+        return Physics::BodyID {};
     engine.Entities()->Spawn(Components::DynamicBodyComponent {.bodyID = body.value});
     return body.value;
 }
@@ -88,7 +88,7 @@ struct CharacterHostSuite {
                 return {};
             auto  engine   = std::move(*made);
             auto& entities = *engine->Entities();
-            ExpectTrue(!Character::Attach(entities, Entity::Null()));
+            ExpectTrue(!Character::Attach(entities, Entity {}));
             const auto entity = entities.CreateEntity();
             ExpectTrue(Character::Attach(entities, entity));
             ExpectTrue(entities.Attach(entity, Components::CharacterMotorStateComponent {.grounded = true}) != nullptr);
@@ -125,8 +125,9 @@ struct CharacterHostSuite {
             auto& entities = *engine->Entities();
             Body(*engine.Get(), {20, .5f, 20}, {0, -.5, 0});
             Body(*engine.Get(), {.25f, 3, 12}, {3, 3, 0});
-            const auto body = engine->Simulation()->CreateCharacter(DVec3 {0, 1.5, 0});
-            ExpectTrue(body != Physics::CharacterID::Null());
+            const auto bodyRes = engine->Simulation()->CreateCharacter(DVec3 {0, 1.5, 0});
+            ExpectTrue(bodyRes.HasValue() && bodyRes.value != Physics::CharacterID {});
+            const auto body = bodyRes.ValueOr(Physics::CharacterID {});
             const auto player = entities.Spawn(Components::CharacterBodyComponent {.bodyID = body}, Components::TransformComponent {});
             ExpectTrue(Character::Attach(entities, player, Character::MovementComponent {.speed = 4}));
             const auto step = [&](Character::SeatIntent input, float yaw = 0) {
@@ -179,7 +180,8 @@ struct CharacterHostSuite {
             if (!ExpectTrue(bool(pipeline)))
                 return {};
             auto&      entities = *engine->Entities();
-            const auto body     = engine->Simulation()->CreateCharacter(DVec3 {0, 5, 0});
+            const auto bodyRes  = engine->Simulation()->CreateCharacter(DVec3 {0, 5, 0});
+            const auto body     = bodyRes.ValueOr(Physics::CharacterID {});
             const auto player   = entities.Spawn(Components::CharacterBodyComponent {.bodyID = body});
             ExpectTrue(Character::Attach(entities, player, Character::MovementComponent {.speed = 4}, Character::ControllerComponent {.gravity = 0}));
             const auto advance = [&] {
@@ -214,7 +216,8 @@ struct CharacterHostSuite {
             const auto run = [&](int hz) -> double {
                 engine->ClearScene();
                 auto&      entities = *engine->Entities();
-                const auto body     = engine->Simulation()->CreateCharacter(DVec3 {0, 5, 0});
+                const auto bodyRes  = engine->Simulation()->CreateCharacter(DVec3 {0, 5, 0});
+                const auto body     = bodyRes.ValueOr(Physics::CharacterID {});
                 const auto player   = entities.Spawn(Components::CharacterBodyComponent {.bodyID = body});
                 ExpectTrue(Character::Attach(entities, player));
                 for (int i = 0; i < hz; ++i) {
@@ -236,12 +239,12 @@ struct CharacterHostSuite {
             struct CreateCharacter {
                 Entity* player;
                 void    Start(COM::IEngine& engine) {
-                    const auto body = engine.Simulation()->CreateCharacter(DVec3 {0, 5, 0});
-                    *player         = engine.Entities()->Spawn(Components::CharacterBodyComponent {.bodyID = body});
+                    const auto bodyRes = engine.Simulation()->CreateCharacter(DVec3 {0, 5, 0});
+                    *player            = engine.Entities()->Spawn(Components::CharacterBodyComponent {.bodyID = bodyRes.ValueOr(Physics::CharacterID {})});
                     ExpectTrue(Character::Attach(*engine.Entities(), *player));
                 }
             };
-            Entity     player = Entity::Null();
+            Entity     player {};
             const auto result =
                 App(EngineConfig {.appName = "Character layer", .width = 160, .height = 120, .validationMode = ValidationMode::Off, .headless = true})
                     .AddLayer(CreateCharacter {&player})

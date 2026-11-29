@@ -120,13 +120,13 @@ struct ButtonFlags {
 // One interactive lump entity, decoded and resolved.
 //
 // `entity` is the spawned ECS entity the lump entry refers to, found by
-// targetname or by the model-source fallback; Entity::Null() means the lump
+// targetname or by the model-source fallback; Entity {} means the lump
 // entry exists but nothing in the scene answers to it, and the caller skips it.
 // The scalar fields are optional because "the map did not set it" and "the map
 // set it to zero" are different answers, and only the consumer knows the
 // default (a door's 100 unit/s is a game rule, not a file format).
 struct EntityRecord {
-    ZHLN::Entity          entity = ZHLN::Entity::Null();
+    ZHLN::Entity          entity {};
     InteractiveKind kind   = InteractiveKind::None;
 
     std::string className;
@@ -171,7 +171,7 @@ struct EntityRecord {
 [[nodiscard]] auto DescribeInteractiveEntities(const COM::IEntities& entities, const Map& map, const ImportOptions& options = {}) -> std::vector<EntityRecord>;
 
 // The entity the lump entry @p matchName / @p modelSource refers to, or
-// Entity::Null(). A model source ("*12") is matched against the scene's brush
+// Entity {}. A model source ("*12") is matched against the scene's brush
 // submodels first, because a targetname is explicitly not an identity: Source
 // lets many brush entities share one so an input can address the whole group,
 // and matching by name alone attaches every member of a named door bank to the

@@ -274,7 +274,7 @@ struct UploadSlice {
 };
 
 struct InstanceState {
-    AssetID prefabAsset = InvalidAssetID;
+    AssetID prefabAsset {};
 
     int32_t activeTrack       = -1;
     float   activeTime        = 0.0f;
@@ -702,16 +702,16 @@ void Context::InvalidateRigs() noexcept {
 }
 
 auto Context::ResolveRig(const COM::IAssetLibrary* assets, AssetID id) -> const PrefabRig* {
-    if (id == InvalidAssetID) return nullptr;
+    if (!id) return nullptr;
     auto it = _impl->rigCache.find(id);
     if (it != _impl->rigCache.end()) {
         if (assets == nullptr) return &it->second;
-        COM::PrefabRigCounts counts {};
-        if (!assets->ReadPrefabRig(id, COM::OutChain(counts)).HasValue()) {
+        const auto rev = assets->PrefabRevision(id.raw);
+        if (!rev.HasValue()) {
             _impl->rigCache.erase(it);
             return nullptr;
         }
-        if (counts.revision == it->second.revision) {
+        if (rev.value == it->second.revision) {
             return &it->second;
         }
     }
@@ -1016,41 +1016,32 @@ auto Context::ModelPose(AnimationID handle) const noexcept -> std::span<const Ma
 namespace ZHLN::Animation {
 
 std::optional<PrefabRig> LoadPrefabRig(const COM::IAssetLibrary& assets, AssetID hash) {
-    if (hash == InvalidAssetID) return std::nullopt;
-    COM::PrefabRigCounts counts {};
-    if (!assets.ReadPrefabRig(hash, COM::OutChain(counts)).HasValue()) {
+    if (!hash) return std::nullopt;
+    auto loaded = assets.ReadPrefabRig(hash.raw);
+    if (!loaded.has_value()) {
         return std::nullopt;
     }
+    const auto& view = *loaded;
 
     PrefabRig rig;
-    rig.hash        = hash;
-    rig.revision    = counts.revision;
-    rig.virtualPath = assets.PrefabVirtualPath(hash);
+    rig.hash      = hash;
+    rig.revision  = view->Revision();
+    const auto vp = view->VirtualPath();
+    rig.virtualPath.assign(vp.data, vp.size);
 
-    rig.nodes.resize(counts.nodeCount);
-    rig.parts.resize(counts.partCount);
-    std::vector<COM::PrefabSkeletonInfo>  skelInfos(counts.skeletonCount);
-    std::vector<COM::PrefabJointInfo>     jointInfos(counts.jointCount);
-    std::vector<COM::PrefabAnimationInfo> animInfos(counts.animationCount);
-    std::vector<COM::PrefabChannelInfo>   chanInfos(counts.channelCount);
-    std::vector<float>                    keyTimes(counts.keyTimeCount);
-    std::vector<float>                    keyValues(counts.keyValueCount);
+    const auto nodes      = view->Nodes();
+    const auto parts      = view->Parts();
+    const auto skelInfos  = view->Skeletons();
+    const auto jointInfos = view->Joints();
+    const auto animInfos  = view->Animations();
+    const auto chanInfos  = view->Channels();
+    const auto keyTimes   = view->KeyTimes();
+    const auto keyValues  = view->KeyValues();
 
-    COM::PrefabRigData data {
-        .nodes      = rig.nodes,
-        .parts      = rig.parts,
-        .skeletons  = skelInfos,
-        .joints     = jointInfos,
-        .animations = animInfos,
-        .channels   = chanInfos,
-        .keyTimes   = keyTimes,
-        .keyValues  = keyValues,
-    };
-    if (!assets.ReadPrefabRig(hash, COM::OutChain(data)).HasValue()) {
-        return std::nullopt;
-    }
+    rig.nodes.assign(nodes.begin(), nodes.end());
+    rig.parts.assign(parts.begin(), parts.end());
 
-    rig.skeletons.reserve(skelInfos.size());
+    rig.skeletons.reserve(skelInfos.size);
     for (const auto& s : skelInfos) {
         Skeleton skel;
         skel.name = std::string_view(s.name);
@@ -1067,7 +1058,7 @@ std::optional<PrefabRig> LoadPrefabRig(const COM::IAssetLibrary& assets, AssetID
         rig.skeletons.push_back(std::move(skel));
     }
 
-    rig.animations.reserve(animInfos.size());
+    rig.animations.reserve(animInfos.size);
     for (const auto& a : animInfos) {
         AnimationClip clip;
         clip.name     = std::string_view(a.name);

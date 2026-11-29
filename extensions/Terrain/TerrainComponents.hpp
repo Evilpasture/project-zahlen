@@ -8,12 +8,15 @@
 #pragma once
 
 #include <Zahlen/Core/Array.hpp>
+#include <Zahlen/Core/ResourceID.hpp>
 #include <cstdint>
+#include <type_traits>
 
 namespace ZHLN::Terrain {
 
-enum class TerrainID : uint64_t { Invalid = 0 };
-static_assert(sizeof(TerrainID) == 8);
+struct TerrainTag {};
+using TerrainID = ZHLN::ResourceID<TerrainTag, 0>;
+static_assert(sizeof(TerrainID) == 8 && std::is_standard_layout_v<TerrainID> && std::is_trivially_copyable_v<TerrainID>);
 
 enum class Type : uint8_t { Default = 0, Snow = 1, Desert = 2 };
 
@@ -30,12 +33,12 @@ struct Data {
 };
 
 struct Component {
-    uint32_t      sampleCount   = 128;
-    float         worldSize     = 280.0f;
-    float         maxHeight     = 35.0f;
-    float         roughness     = 0.85f;
-    float         metallic      = 0.05f;
-    TerrainID terrainID = TerrainID::Invalid;
+    uint32_t  sampleCount = 128;
+    float     worldSize   = 280.0f;
+    float     maxHeight   = 35.0f;
+    float     roughness   = 0.85f;
+    float     metallic    = 0.05f;
+    TerrainID terrainID {};
 };
 
 } // namespace ZHLN::Terrain

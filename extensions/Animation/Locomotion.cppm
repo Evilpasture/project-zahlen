@@ -71,7 +71,7 @@ struct CharacterSetup {
 };
 
 struct CharacterSpawnResult {
-    Entity                   entity        = Entity::Null();
+    Entity                   entity {};
     FVec3                    scale         = FVec3::One();
     FVec3                    boundsSize    = FVec3::Zero();
     float                    height        = 0.0f;

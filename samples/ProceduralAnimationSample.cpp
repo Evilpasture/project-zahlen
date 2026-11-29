@@ -83,7 +83,7 @@ struct FirstPersonViewState {
     bool                                    enabled                 = false;
     bool                                    toggleKeyWasDown        = false;
     bool                                    thirdPersonSaved        = false;
-    ZHLN::Entity                            cameraEntity            = ZHLN::Entity::Null();
+    ZHLN::Entity                            cameraEntity {};
     float                                   thirdPersonNearZ        = 0.1f;
     float                                   lookYawOffset           = 0.0f;
     float                                   lookPitchOffset         = 0.0f;
@@ -329,12 +329,12 @@ void SetFirstPersonMode(ZHLN::COM::IEngine& engine, ZHLN::Entity player, FirstPe
 auto BuildProceduralArena(ZHLN::COM::IEngine& engine, ZHLN::Terrain::System& terrain) -> void {
     auto& entities = *engine.Entities();
 
-    ZHLN::GraphicsSettings gfx      = engine.Graphics()->Settings();
+    ZHLN::GraphicsSettings gfx      = engine.Graphics()->Settings().ValueOr(ZHLN::GraphicsSettings {});
     gfx.environment.ambientExposure = kAmbientExposure;
     gfx.environment.skyZenith       = kSkyZenith;
     gfx.environment.skyHorizon      = kSkyHorizon;
     gfx.environment.skyGround       = kSkyGround;
-    engine.Graphics()->ApplySettings(gfx);
+    (void)engine.Graphics()->ApplySettings(gfx);
 
     if (auto geom = ZHLN::Terrain::Generate({.sampleCount = 128, .worldSize = 220.0f, .maxHeight = 12.0f, .type = ZHLN::Terrain::Type::Default})) {
         (void)terrain.Create(std::move(*geom), {.position = {0.0f, 0.0f, 0.0f}, .roughness = 0.80f, .createPhysics = true});
@@ -591,10 +591,10 @@ auto AttachCharacterRig(
         // per part. Size the output dynamically: InstantiatePrefab returns the
         // total number spawned even when the caller's output span is smaller.
         const std::vector<ZHLN::Entity> parts = engine.Assets()->Instantiate(
-            prefabHash,
+            prefabHash.raw,
             ZHLN::COM::SpawnPose {.position = {0.0, 1.20, 0.0}},
             ZHLN::COM::SpawnAnimationDesc {}
-        );
+        ).value_or(std::vector<ZHLN::Entity> {});
         const auto writtenCount = static_cast<uint32_t>(parts.size());
 
         // Re-parent every returned visual mesh part directly under the player
@@ -707,7 +707,7 @@ auto main(int argc, char* argv[]) -> int {
         if (auto uploaded = ZHLN::GLTF::Upload(*engine->Assets(), *engine->Graphics(), *decoded)) {
             prefabDoc   = std::move(*decoded);
             prefabAsset = std::move(*uploaded);
-            rigInfo     = ZHLN::Animation::LoadPrefabRig(*engine->Assets(), prefabAsset.hash);
+            rigInfo     = ZHLN::Animation::LoadPrefabRig(*engine->Assets(), ZHLN::AssetID {prefabAsset.hash});
         }
     }
 
@@ -746,7 +746,7 @@ auto main(int argc, char* argv[]) -> int {
     FirstPersonViewState viewState;
     viewState.eyeUpOffset      = std::clamp(characterHeight * 0.045f, 0.04f, 0.11f);
     viewState.eyeForwardOffset = std::clamp(characterHeight * 0.040f, 0.04f, 0.10f);
-    AttachCharacterRig(*engine, player, rigPath, prefabDoc, rigInfo, prefabAsset.hash, BuildTestHandgunHandling(handgun, handgunScale), viewState);
+    AttachCharacterRig(*engine, player, rigPath, prefabDoc, rigInfo, ZHLN::AssetID {prefabAsset.hash}, BuildTestHandgunHandling(handgun, handgunScale), viewState);
     SetHandgunVisibility(*engine->Entities(), handgun, false);
 
     ZHLN::ProceduralAnimation::Layer procAnimLayer {};
@@ -867,7 +867,7 @@ auto main(int argc, char* argv[]) -> int {
     terrain.Stop(*engine);
     if (prefabAsset.ownsResources) {
         for (ZHLN::TextureID tex : prefabAsset.textures) {
-            if (tex != ZHLN::TextureID::Invalid) engine->Graphics()->UnloadTexture(tex);
+            if (tex != ZHLN::TextureID {}) engine->Graphics()->UnloadTexture(tex);
         }
     }
     return EXIT_SUCCESS;

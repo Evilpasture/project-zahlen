@@ -23,10 +23,12 @@ struct LogicWorldSuite {
             auto made = COM::CreateLogicWorld();
             if (!ExpectTrue(made.has_value()))
                 return {};
-            COM::LogicWorldInfo info {};
-            ExpectTrue((*made)->GetInfo(COM::OutChain(info)).HasValue());
-            ExpectEq(info.physics.maxBodies, PhysicsConfig {}.maxBodies);
-            ExpectEq(info.activePhysicsBodies, uint32_t(0));
+            const auto info = (*made)->GetInfo();
+            ExpectTrue(info.HasValue());
+            if (info.HasValue()) {
+                ExpectEq(info.value.physics.maxBodies, PhysicsConfig {}.maxBodies);
+                ExpectEq(info.value.activePhysicsBodies, uint32_t(0));
+            }
             ExpectTrue(!(*made)->Advance(0).HasValue());
             ExpectTrue(!(*made)->Advance(-1).HasValue());
             ExpectTrue(!(*made)->Advance(std::numeric_limits<float>::quiet_NaN()).HasValue());
@@ -101,7 +103,8 @@ struct LogicWorldSuite {
             auto* fetched = static_cast<uint64_t*>(e->GetRaw(entity, "bench.counter"));
             if (ExpectTrue(fetched != nullptr))
                 ExpectEq(*fetched, uint64_t(42));
-            ExpectEq(e->EntitiesWithRaw("bench.counter", nullptr, 0), uint32_t(1));
+            const auto benchView = e->EntitiesWithView("bench.counter");
+            ExpectTrue(benchView.has_value() && (*benchView)->Items().size == size_t(1));
             ExpectTrue(e->DetachRaw(entity, "bench.counter"));
             (*made)->Clear();
             ExpectTrue(!e->IsAlive(entity));
@@ -153,11 +156,13 @@ struct LogicWorldSuite {
             ExpectEq(benchmark.GetMetrics().totalTicks, uint64_t(0));
             if (!ExpectTrue(benchmark.Initialize(64, PhysicsConfig {.maxBodies = 1})))
                 return {};
-            auto*               world = benchmark.GetWorld();
-            COM::LogicWorldInfo info {};
-            ExpectTrue(world->GetInfo(COM::OutChain(info)).HasValue());
-            ExpectTrue(info.physics.maxBodies >= 64 + Bench::LogicBenchmark::kBodyReserve);
-            ExpectTrue(info.physics.maxBodyPairs >= 4 * (64 + Bench::LogicBenchmark::kBodyReserve));
+            auto*      world = benchmark.GetWorld();
+            const auto info  = world->GetInfo();
+            ExpectTrue(info.HasValue());
+            if (info.HasValue()) {
+                ExpectTrue(info.value.physics.maxBodies >= 64 + Bench::LogicBenchmark::kBodyReserve);
+                ExpectTrue(info.value.physics.maxBodyPairs >= 4 * (64 + Bench::LogicBenchmark::kBodyReserve));
+            }
             auto entities = world->Entities()->EntitiesWith<Components::TransformComponent>();
             ExpectEq(entities.size(), size_t(64));
             if (entities.empty())

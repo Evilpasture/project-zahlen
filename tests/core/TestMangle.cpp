@@ -131,16 +131,20 @@ static_assert(!CreateLayerTraits::isGlobalScope);
 static_assert(!CreateLayerTraits::isTemplateSpecialization);
 
 // Positive COM free-function ABI audit checks (including by-value Result<T>).
-using CreateEngineChainFn = COM::Result<COM::IEngine*> (*)(const COM::ChainInNode*) noexcept;
+using CreateEngineChainFn = COM::Result<COM::IEngine*> (*)(const COM::ChainInNode*, uint64_t) noexcept;
 static_assert(COM::EntryPointContract<static_cast<CreateEngineChainFn>(&COM::CreateEngineRaw)>() != 0);
 
 static_assert(
     COM::MangleFunction<static_cast<CreateEngineChainFn>(&COM::CreateEngineRaw)>() ==
-    "_ZN4ZHLN3COM15CreateEngineRawEPKNS0_11ChainInNodeE"
+    (std::is_same_v<uint64_t, unsigned long>
+         ? std::string_view("_ZN4ZHLN3COM15CreateEngineRawEPKNS0_11ChainInNodeEm")
+         : std::string_view("_ZN4ZHLN3COM15CreateEngineRawEPKNS0_11ChainInNodeEy"))
 );
 static_assert(COM::AuditFunctionABI<&COM::CreateAppLayerRaw>());
 static_assert(COM::AuditFunctionABI<static_cast<CreateEngineChainFn>(&COM::CreateEngineRaw)>());
 static_assert(COM::AuditFunctionABI<&COM::CreateLogicWorldRaw>());
+static_assert(COM::AuditFunctionABI<&COM::CreateErrorRegistryRaw>());
+static_assert(COM::AuditFunctionABI<&COM::CreateLoggerRaw>());
 static_assert(COM::AuditFunctionABI<&COM::RenderGraphDump>());
 static_assert(COM::AuditFunctionABI<&Mangle::CreateValue>());
 static_assert(COM::AuditFunctionABI<&Mangle::StaticHost::Entry>());
@@ -151,6 +155,7 @@ static_assert(COM::AuditFunctionABI<&Mangle::StaticHost::Entry>());
 [[maybe_unused]] auto SmartPtrReturn() noexcept -> COM::Ref<COM::IAppLayer> { return {}; }
 [[maybe_unused]] void NonComValueParam(std::string) noexcept {}
 [[maybe_unused]] void NonComRefParam(const std::string&) noexcept {}
+[[maybe_unused]] void OutParamFn(int32_t*) noexcept {}
 [[maybe_unused]] auto VariadicFn(int, ...) noexcept -> int { return 0; }
 
 static_assert(!COM::AuditFunctionABI<&ThrowingFactory>());
@@ -158,6 +163,8 @@ static_assert(!COM::AuditFunctionABI<&NonComReturn>());
 static_assert(!COM::AuditFunctionABI<&SmartPtrReturn>());
 static_assert(!COM::AuditFunctionABI<&NonComValueParam>());
 static_assert(!COM::AuditFunctionABI<&NonComRefParam>());
+static_assert(!COM::AuditFunctionABI<&OutParamFn>());
+static_assert(!COM::AuditFunctionABI<&ZHLN_MangleGlobalSubst>());
 static_assert(!COM::AuditFunctionABI<&VariadicFn>());
 static_assert(!COM::FunctionTypeCompliant<int>());
 static_assert(!COM::FunctionTypeCompliant<void*>());

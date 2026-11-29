@@ -27,7 +27,7 @@ namespace {
 
 void PostBeep(COM::IAudioDevice* audio, float volume, float frequency, float duration) noexcept {
     if (audio != nullptr && audio->Initialized()) {
-        audio->PostEvent(
+        (void)audio->PostEvent(
             AudioEvent {
                 .type     = AudioEventType::ProceduralBeep,
                 .volume   = volume,
@@ -48,7 +48,7 @@ void PostBeep(COM::IAudioDevice* audio, float volume, float frequency, float dur
     if (const auto tagged = entities.SingletonEntity<Components::PlayerTagComponent>(); tagged.HasValue()) {
         return tagged.value;
     }
-    return Entity::Null();
+    return Entity {};
 }
 
 void TeleportPlayer(COM::IEntities& entities, COM::ISimulation* physics, Entity playerEnt, std::string_view destination, COM::IAudioDevice* audio) {
@@ -56,11 +56,11 @@ void TeleportPlayer(COM::IEntities& entities, COM::ISimulation* physics, Entity 
         return;
     }
     const auto* playerPhys = entities.Get<Components::CharacterBodyComponent>(playerEnt);
-    if (playerPhys == nullptr || playerPhys->bodyID == Physics::CharacterID::Null()) {
+    if (playerPhys == nullptr || playerPhys->bodyID == Physics::CharacterID {}) {
         return;
     }
 
-    Entity destEnt = Entity::Null();
+    Entity destEnt {};
     for (const Entity e: entities.EntitiesWith<TeleportDestinationComponent>()) {
         const auto* nameComp = entities.Get<Components::NameComponent>(e);
         if (nameComp != nullptr && std::string_view(nameComp->name) == destination) {
@@ -68,7 +68,7 @@ void TeleportPlayer(COM::IEntities& entities, COM::ISimulation* physics, Entity 
             break;
         }
     }
-    if (destEnt == Entity::Null()) {
+    if (destEnt == Entity {}) {
         return;
     }
     const auto* destTrans = entities.Get<Components::TransformComponent>(destEnt);
@@ -101,7 +101,7 @@ void TeleportPlayer(COM::IEntities& entities, COM::ISimulation* physics, Entity 
 
 void InteractionSystem::Update(COM::IEntities& entities, UseIntent useIntent, COM::ISimulation* physics, COM::IAudioDevice* audio) {
     const Entity playerEnt = FindPlayerEntity(entities);
-    if (playerEnt == Entity::Null()) {
+    if (playerEnt == Entity {}) {
         return;
     }
     const auto* playerTrans = entities.Get<Components::TransformComponent>(playerEnt);
@@ -328,7 +328,7 @@ void DoorMovementSystem::Update(COM::IEntities& entities, float dt, COM::ISimula
 
         if (physics != nullptr) {
             if (const auto* phys = entities.Get<Components::KinematicBodyComponent>(e);
-                phys != nullptr && phys->bodyID != Physics::KinematicBodyID::Null()) {
+                phys != nullptr && phys->bodyID != Physics::KinematicBodyID {}) {
                 physics->SetPose(phys->bodyID, trans->position.Cast<double>(), trans->rotation);
             }
         }
@@ -396,7 +396,7 @@ void ButtonMovementSystem::Update(COM::IEntities& entities, float dt, COM::ISimu
             trans->position = button->unpressedPosition + (button->pressedPosition - button->unpressedPosition) * button->progress;
             if (physics != nullptr) {
                 if (const auto* phys = entities.Get<Components::KinematicBodyComponent>(e);
-                    phys != nullptr && phys->bodyID != Physics::KinematicBodyID::Null()) {
+                    phys != nullptr && phys->bodyID != Physics::KinematicBodyID {}) {
                     physics->SetPose(phys->bodyID, trans->position.Cast<double>(), trans->rotation);
                 }
             }

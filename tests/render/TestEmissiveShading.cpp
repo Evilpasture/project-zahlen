@@ -127,7 +127,7 @@ constexpr float kHaloBloomStrength = 0.003f;
 ) {
     auto& renderCtx = *engine.Graphics();
 
-    engine.Graphics()->PatchSettings([glowIntensity, bloomStrength](auto& gfx) {
+    (void)engine.Graphics()->PatchSettings([glowIntensity, bloomStrength](auto& gfx) {
         if (glowIntensity.has_value()) {
             gfx.post.glowIntensity = *glowIntensity;
         }

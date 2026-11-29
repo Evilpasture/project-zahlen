@@ -104,17 +104,17 @@ struct RenderContext::Impl {
     [[nodiscard]] auto AllocateTexture() -> TextureID {
         const uint64_t id = nextTextureId++;
         liveTextures.insert(id);
-        return static_cast<TextureID>(id);
+        return TextureID {id};
     }
 
     [[nodiscard]] auto AllocateNamedTexture(std::string_view name) -> TextureID {
         if (!name.empty()) {
             const std::string key {name};
             if (const auto it = namedTextures.find(key); it != namedTextures.end()) {
-                return static_cast<TextureID>(it->second);
+                return TextureID {it->second};
             }
             const TextureID handle = AllocateTexture();
-            namedTextures.emplace(key, static_cast<uint64_t>(handle));
+            namedTextures.emplace(key, handle.raw);
             return handle;
         }
         return AllocateTexture();
@@ -270,7 +270,7 @@ auto RenderContext::GetGPUMaterial(MaterialID id) const noexcept -> std::optiona
 }
 
 void RenderContext::RegisterGPUMesh(AssetID id, Mesh mesh) noexcept {
-    if (id != InvalidAssetID) {
+    if (id != AssetID {}) {
         _impl->gpuMeshes.insert_or_assign(id, mesh);
     }
 }
@@ -291,7 +291,7 @@ void RenderContext::DestroyMesh(const Mesh& mesh) noexcept {
 }
 
 void RenderContext::RegisterGPUMaterial(MaterialID id, Material mat) noexcept {
-    if (id != InvalidMaterialID) {
+    if (id != MaterialID {}) {
         _impl->gpuMaterials.insert_or_assign(id, mat);
     }
 }
@@ -310,20 +310,20 @@ void RenderContext::ClearGPUCaches() noexcept {
 auto RenderContext::CreateBuffer(BufferDesc desc) -> BufferID {
     const size_t byteSize = !desc.data.empty() ? desc.data.size_bytes() : desc.size;
     if (byteSize == 0) {
-        return BufferID::Invalid;
+        return {};
     }
     const uint64_t id = _impl->nextBufferId++;
     _impl->liveBuffers.insert(id);
-    return static_cast<BufferID>(id);
+    return BufferID {id};
 }
 
 auto RenderContext::CreateMeshletBuffer(std::span<const MeshletDesc> meshlets) -> BufferID {
     if (meshlets.empty()) {
-        return BufferID::Invalid;
+        return {};
     }
     const uint64_t id = _impl->nextBufferId++;
     _impl->liveBuffers.insert(id);
-    return static_cast<BufferID>(id);
+    return BufferID {id};
 }
 
 auto RenderContext::UploadMeshlets(const MeshletBuildResult& built) -> MeshletStreams {
@@ -334,7 +334,7 @@ auto RenderContext::UploadMeshlets(const MeshletBuildResult& built) -> MeshletSt
     const BufferID meshlets  = CreateMeshletBuffer(built.meshlets);
     const BufferID vertices  = CreateBuffer<BufferUsage::Storage>(std::span {built.vertices});
     const BufferID triangles = CreateBuffer<BufferUsage::Storage>(std::span {built.triangles});
-    if (meshlets == BufferID::Invalid || vertices == BufferID::Invalid || triangles == BufferID::Invalid) {
+    if (!meshlets || !vertices || !triangles) {
         DestroyBuffer(meshlets);
         DestroyBuffer(vertices);
         DestroyBuffer(triangles);
@@ -350,23 +350,23 @@ auto RenderContext::UploadMeshlets(const MeshletBuildResult& built) -> MeshletSt
 }
 
 void RenderContext::DestroyBuffer(BufferID handle) {
-    if (handle != BufferID::Invalid) {
-        _impl->liveBuffers.erase(static_cast<uint64_t>(handle));
+    if (handle) {
+        _impl->liveBuffers.erase(handle.raw);
     }
 }
 
 auto RenderContext::UpdateBuffer(BufferID handle, std::span<const std::byte> /*bytes*/) noexcept -> std::expected<void, ErrorCode> {
-    if (handle == BufferID::Invalid || !_impl->liveBuffers.contains(static_cast<uint64_t>(handle))) {
+    if (!handle || !_impl->liveBuffers.contains(handle.raw)) {
         return std::unexpected(RenderFeatureError::UnresolvedMeshID);
     }
     return {};
 }
 
 auto RenderContext::CreateMaterial(const MaterialBuildDesc& desc) -> std::expected<Material, ErrorCode> {
-    const auto pipeline = static_cast<PipelineID>(_impl->nextPipelineId++);
+    const auto pipeline = PipelineID {_impl->nextPipelineId++};
     const auto prePass  = (desc.alphaBlend || desc.alphaMode == 2 || desc.transmissionFactor > 0.0f)
-        ? static_cast<PipelineID>(_impl->nextPipelineId++)
-        : PipelineID::Invalid;
+        ? PipelineID {_impl->nextPipelineId++}
+        : PipelineID {};
 
     return Material {
         .pipeline                       = pipeline,
@@ -460,20 +460,20 @@ auto RenderContext::ReleaseTarget(const PresentationTarget& target) noexcept -> 
 
 auto RenderContext::CreateRenderTexture(uint32_t width, uint32_t height, bool /*hdr*/) -> std::expected<TextureID, ErrorCode> {
     if (width == 0 || height == 0) {
-        return TextureID::Invalid;
+        return TextureID {};
     }
     return _impl->AllocateTexture();
 }
 
 void RenderContext::DestroyRenderTexture(TextureID handle) noexcept {
-    if (static_cast<uint64_t>(handle) > 3) {
-        _impl->liveTextures.erase(static_cast<uint64_t>(handle));
+    if (handle.raw > 3) {
+        _impl->liveTextures.erase(handle.raw);
     }
 }
 
 auto RenderContext::CreateTexture(std::span<const std::byte> rgba, Extent2D extent, bool /*isSRGB*/) -> std::expected<TextureID, ErrorCode> {
     if (rgba.empty() || extent.width == 0 || extent.height == 0) {
-        return TextureID::Invalid;
+        return TextureID {};
     }
     return _impl->AllocateTexture();
 }
@@ -482,14 +482,14 @@ auto RenderContext::CreateTexture(
     std::string_view name, std::span<const std::byte> rgba, Extent2D extent, bool /*isSRGB*/, bool /*generateMips*/
 ) -> std::expected<TextureID, ErrorCode> {
     if (rgba.empty() || extent.width == 0 || extent.height == 0) {
-        return TextureID::Invalid;
+        return TextureID {};
     }
     return _impl->AllocateNamedTexture(name);
 }
 
 auto RenderContext::CreateTextureCube(std::array<std::span<const std::byte>, 6> faces, uint32_t faceSize) -> std::expected<TextureID, ErrorCode> {
     if (faceSize == 0 || faces[0].empty()) {
-        return TextureID::Invalid;
+        return TextureID {};
     }
     return _impl->AllocateTexture();
 }
@@ -498,14 +498,14 @@ auto RenderContext::CreateTextureHDR(
     std::string_view name, std::span<const std::byte> rgba16f, Extent2D extent, bool /*generateMips*/
 ) -> std::expected<TextureID, ErrorCode> {
     if (rgba16f.empty() || extent.width == 0 || extent.height == 0) {
-        return TextureID::Invalid;
+        return TextureID {};
     }
     return _impl->AllocateNamedTexture(name);
 }
 
 void RenderContext::UnloadTexture(TextureID handle) {
-    if (static_cast<uint64_t>(handle) > 3) {
-        _impl->liveTextures.erase(static_cast<uint64_t>(handle));
+    if (handle.raw > 3) {
+        _impl->liveTextures.erase(handle.raw);
     }
 }
 
@@ -577,7 +577,7 @@ auto RenderContext::CapturePipelineStats() noexcept -> PipelineStatsCapture {
 }
 
 auto RenderContext::BuildMeshBLAS(Mesh& mesh) noexcept -> RenderResult {
-    if (mesh.posBuffer == BufferID::Invalid || !_impl->liveBuffers.contains(static_cast<uint64_t>(mesh.posBuffer))) {
+    if (!mesh.posBuffer || !_impl->liveBuffers.contains(mesh.posBuffer.raw)) {
         return std::unexpected(RenderFeatureError::UnresolvedMeshID);
     }
     return std::unexpected(RenderFeatureError::FeatureNotSupported);
@@ -599,7 +599,7 @@ auto RenderContext::BakeProceduralTexture(
     uint32_t width, uint32_t height, uint32_t /*variantIdx*/, float /*scale*/, float /*randomness*/
 ) -> std::expected<TextureID, ErrorCode> {
     if (width == 0 || height == 0) {
-        return TextureID::Invalid;
+        return TextureID {};
     }
     return _impl->AllocateTexture();
 }
@@ -608,7 +608,7 @@ auto RenderContext::CreateProceduralTexture(
     std::string_view name, Extent2D extent, std::span<const uint32_t> pixels, bool /*isSRGB*/, bool /*generateMips*/
 ) -> TextureID {
     if (pixels.empty() || extent.width == 0 || extent.height == 0) {
-        return TextureID::Invalid;
+        return TextureID {};
     }
     return _impl->AllocateNamedTexture(name);
 }

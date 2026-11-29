@@ -17,7 +17,7 @@ struct Pending {
         if (committed)
             return;
         for (const auto& mesh: meshes)
-            graphics.DestroyMesh(mesh);
+            (void)graphics.DestroyMesh(mesh);
         for (const auto mat: materials)
             graphics.UnregisterMaterial(mat);
         for (const auto texture: textures)
@@ -149,7 +149,7 @@ auto UploadImpl(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, cons
                 return std::unexpected(COM::Error::InvalidArgument);
     }
     Pending                pending {graphics};
-    std::vector<TextureID> textures(document.textures.size(), TextureID::Invalid);
+    std::vector<TextureID> textures(document.textures.size(), TextureID {});
     for (size_t i = 0; i < textures.size(); ++i) {
         const auto& image = document.textures[i];
         if (image.rgba.empty())
@@ -189,9 +189,9 @@ auto UploadImpl(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, cons
             offset = allocation.value;
         }
         morphOffsets.push_back(offset);
-        CollisionAssetID collision = CollisionAssetID::Invalid;
+        CollisionAssetID collision {};
         if (!replacement && options.buildColliders && p.wantsMeshCollider && !p.indices.empty()) {
-            collision = static_cast<CollisionAssetID>(assets.AssetHash(std::string_view(path + "#collision_" + std::to_string(i))));
+            collision = assets.CollisionAssetHash(std::string_view(path + "#collision_" + std::to_string(i)));
             std::vector<FVec3> vertices;
             for (const auto& v: p.positions)
                 vertices.push_back({v.position[0], v.position[1], v.position[2]});

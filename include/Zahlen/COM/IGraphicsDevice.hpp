@@ -6,21 +6,25 @@
 // Zahlen/COM/IGraphicsDevice.hpp
 //
 // The renderer as the public API sees it. Every virtual is noexcept, fixed
-// layout, and traffics multi-field descriptors/results (settings, buffers,
-// textures, materials, meshes) through reflected ChainInNode / ChainOutNode
-// lists so struct growth happens by chaining new nodes rather than freezing or
-// breaking vtable slots. Inline non-virtual overloads provide one-line C++
-// ergonomics in the consumer's own translation unit.
+// layout, and free of out-parameters: creation/configuration descriptors travel
+// through reflected const ChainInNode* lists, fixed-layout queries return
+// Result<T> / Option<T> directly, and multi-slice or variable-length snapshots
+// return refcounted COM view interfaces (IMaterialView, ICapturedFrame). Inline
+// non-virtual overloads provide one-line C++ ergonomics in the consumer's own
+// translation unit without discarding ErrorCode.
 
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/COM/GraphicsTypes.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
+#include <Zahlen/Core/COM/Ref.hpp>
+#include <Zahlen/Core/COM/Reflect.hpp>
 
-#include <cstddef>
 #include <concepts>
-#include <span>
+#include <cstddef>
 #include <cstdint>
+#include <expected>
+#include <span>
 
 namespace ZHLN::COM {
 
@@ -30,84 +34,125 @@ concept GraphicsSettingsSlice =
     std::same_as<T, ShadowSettings> || std::same_as<T, RayTracingConfig> || std::same_as<T, EnvironmentSettings> ||
     std::same_as<T, ViewportInfo>;
 
+// Refcounted snapshot of a captured frame owned by the engine DSO.
+struct ICapturedFrame : IObject {
+    [[nodiscard]] virtual CaptureInfo         Info() const noexcept = 0;
+    [[nodiscard]] virtual Span<const uint8_t> Pixels() const noexcept = 0;
+
+protected:
+    ~ICapturedFrame() = default;
+};
+
+static_assert(AuditInterfaceABI<ICapturedFrame>(), "ICapturedFrame violates the COM ABI rules.");
+
+// Refcounted read-only snapshot of a registered material's core config, PBR
+// extension slices, and texture sampler / UV-transform overrides.
+struct IMaterialView : IObject {
+    [[nodiscard]] virtual MaterialConfig                    Config() const noexcept = 0;
+    [[nodiscard]] virtual MaterialClearcoatDesc             Clearcoat() const noexcept = 0;
+    [[nodiscard]] virtual MaterialTransmissionDesc          Transmission() const noexcept = 0;
+    [[nodiscard]] virtual MaterialIridescenceDesc           Iridescence() const noexcept = 0;
+    [[nodiscard]] virtual MaterialSheenDesc                 Sheen() const noexcept = 0;
+    [[nodiscard]] virtual MaterialAnisotropyDesc            Anisotropy() const noexcept = 0;
+    [[nodiscard]] virtual MaterialSpecularDesc              Specular() const noexcept = 0;
+    [[nodiscard]] virtual MaterialBakedLightingDesc         BakedLighting() const noexcept = 0;
+    [[nodiscard]] virtual MaterialEnvironmentReflectionDesc EnvironmentReflection() const noexcept = 0;
+    [[nodiscard]] virtual Span<const MaterialSlotSampler>   Samplers() const noexcept = 0;
+    [[nodiscard]] virtual Span<const MaterialSlotTransform> Transforms() const noexcept = 0;
+
+protected:
+    ~IMaterialView() = default;
+};
+
+static_assert(AuditInterfaceABI<IMaterialView>(), "IMaterialView violates the COM ABI rules.");
+
 struct IGraphicsDevice : IObject {
     virtual void SetResolution(Extent2D resolution) noexcept = 0;
 
     [[nodiscard]] virtual ViewportRect Viewport() const noexcept = 0;
     [[nodiscard]] virtual uint32_t     FrameIndex() const noexcept = 0;
 
-    // Partial or full pipeline configuration via COM::InChain / COM::OutChain.
+    // Partial or full pipeline configuration via COM::InChain.
     // Supported nodes: GraphicsSettings, AAState, GISettings, ShadowSettings,
     // RayTracingConfig, EnvironmentSettings, ViewportInfo.
     virtual Result<void> ApplySettings(const ChainInNode* settingsChain) noexcept = 0;
-    // Read-only queries additionally accept GraphicsDeviceInfo.
-    virtual Result<void> GetSettings(ChainOutNode* settingsChain) const noexcept = 0;
+
+    [[nodiscard]] virtual Result<GraphicsSettings>   GetSettings() const noexcept = 0;
+    [[nodiscard]] virtual Result<GraphicsDeviceInfo> GetDeviceInfo() const noexcept = 0;
 
     // Supported node: BufferCreateInfo.
     virtual Result<BufferID> CreateBuffer(const ChainInNode* bufferChain) noexcept = 0;
-    virtual void                           DestroyBuffer(BufferID handle) noexcept = 0;
+    virtual void             DestroyBuffer(BufferID handle) noexcept = 0;
     virtual Result<void>     UpdateBuffer(BufferID handle, Span<const std::byte> data) noexcept = 0;
 
     // Supported node: TextureCreateInfo.
     virtual Result<TextureID> CreateTexture(const ChainInNode* textureChain) noexcept = 0;
-    virtual void                            UnloadTexture(TextureID handle) noexcept = 0;
+    virtual void              UnloadTexture(TextureID handle) noexcept = 0;
 
     // Material lifecycle: builds and stores GPU pipelines behind an opaque
     // MaterialID. CreateMaterial allocates a fresh unique MaterialID from any
-    // combination of MaterialDescriptorSlice nodes (MaterialConfig,
-    // MaterialClearcoatDesc, MaterialTransmissionDesc, MaterialIridescenceDesc,
-    // MaterialSheenDesc, MaterialAnisotropyDesc, MaterialSpecularDesc,
-    // MaterialBakedLightingDesc, MaterialEnvironmentReflectionDesc,
-    // MaterialSamplerOverrides, MaterialTransformOverrides). RegisterMaterial
-    // binds or updates a caller-chosen MaterialID from the same descriptor
-    // slices. GetMaterial queries any MaterialQuerySlice subset.
-    virtual Result<MaterialID> CreateMaterial(const ChainInNode* descChain) noexcept = 0;
-    virtual Result<void>       RegisterMaterial(MaterialID id, const ChainInNode* descChain) noexcept = 0;
-    virtual Result<void>       GetMaterial(MaterialID id, ChainOutNode* outMaterialChain) const noexcept = 0;
-    virtual void               UnregisterMaterial(MaterialID id) noexcept = 0;
+    // combination of MaterialDescriptorSlice nodes. RegisterMaterial binds or
+    // updates a caller-chosen MaterialID from the same slices. GetMaterial
+    // returns the core MaterialConfig; InspectMaterialRaw returns a refcounted
+    // IMaterialView exposing every PBR extension slice and sampler/UV override.
+    virtual Result<MaterialID>            CreateMaterial(const ChainInNode* descChain) noexcept = 0;
+    virtual Result<void>                  RegisterMaterial(MaterialID id, const ChainInNode* descChain) noexcept = 0;
+    [[nodiscard]] virtual Result<MaterialConfig> GetMaterial(MaterialID id) const noexcept = 0;
+    [[nodiscard]] virtual Result<IMaterialView*> InspectMaterialRaw(MaterialID id) const noexcept = 0;
+    virtual void                          UnregisterMaterial(MaterialID id) noexcept = 0;
 
     // Mesh creation, procedural generation, BLAS building and registration.
     // CreateMesh accepts exactly one geometry node (MeshStreamsDesc,
     // BoxMeshDesc, PlaneMeshDesc, SphereMeshDesc, CylinderMeshDesc,
     // ConeMeshDesc, or TetrahedronMeshDesc) plus optional MeshBuildOptions in
-    // `buildChain`, and writes ZHLN::Mesh into `outMeshChain`.
-    virtual Result<void> CreateMesh(const ChainInNode* buildChain, ChainOutNode* outMeshChain) noexcept = 0;
-    virtual Result<void> RegisterMesh(AssetID id, const ChainInNode* meshChain) noexcept = 0;
-    virtual Result<void> GetMesh(AssetID id, ChainOutNode* outMeshChain) const noexcept = 0;
-    virtual void                       UnregisterMesh(AssetID id) noexcept = 0;
-    virtual Result<void> DestroyMesh(const ChainInNode* meshChain) noexcept = 0;
-    virtual Result<void> BuildMeshBLAS(const ChainInNode* inMeshChain,
-                                                     ChainOutNode* outMeshChain) noexcept = 0;
+    // `buildChain`, and returns the uploaded ZHLN::Mesh by value.
+    [[nodiscard]] virtual Result<ZHLN::Mesh> CreateMesh(const ChainInNode* buildChain) noexcept = 0;
+    virtual Result<void>                     RegisterMesh(AssetID id, const ChainInNode* meshChain) noexcept = 0;
+    [[nodiscard]] virtual Result<ZHLN::Mesh> GetMesh(AssetID id) const noexcept = 0;
+    virtual void                             UnregisterMesh(AssetID id) noexcept = 0;
+    virtual Result<void>                     DestroyMesh(const ChainInNode* meshChain) noexcept = 0;
+    [[nodiscard]] virtual Result<ZHLN::Mesh> BuildMeshBLAS(const ChainInNode* inMeshChain) noexcept = 0;
+
+    // Allocations share the renderer-owned joint palette.
+    // Exhaustion fails without wrapping; allocations last for the engine lifetime.
+    virtual Result<uint32_t> AllocateJoints(uint32_t count) noexcept = 0;
+    virtual Result<void>     UpdateJointMatrices(uint32_t offset, Span<const Mat4x4> matrices) noexcept = 0;
+    virtual Result<uint32_t> AllocateMorphDeltas(Span<const float> deltas) noexcept = 0;
+    // Supported chains: TextureCubeCreateInfo / RenderTextureCreateInfo.
+    virtual Result<TextureID> CreateTextureCube(const ChainInNode* chain) noexcept = 0;
+    virtual Result<TextureID> CreateRenderTexture(const ChainInNode* chain) noexcept = 0;
+    virtual void              DestroyRenderTexture(TextureID texture) noexcept = 0;
+    virtual Result<void>      SetEnvironmentRadiance(const ChainInNode* chain) noexcept = 0;
+
+    // Captures the last rendered frame into an engine-owned refcounted snapshot
+    // (one GPU readback, carrying both CaptureInfo metadata and RGBA/HDR bytes).
+    [[nodiscard]] virtual Result<ICapturedFrame*> CaptureFrameRaw() noexcept = 0;
+
+    [[nodiscard]] virtual Option<float> PacedDeltaTime() const noexcept = 0;
 
     // --- Ergonomics: compiled in the consumer's TU, never in the library ---
 
     template <GraphicsSettingsSlice... Slices>
         requires(sizeof...(Slices) >= 1)
-    void ApplySettings(const Slices&... slices) noexcept {
-        (void)ApplySettings(InChain(slices...));
+    auto ApplySettings(const Slices&... slices) noexcept -> Result<void> {
+        return ApplySettings(InChain(slices...));
     }
 
-    [[nodiscard]] auto Info() const noexcept -> GraphicsDeviceInfo {
-        GraphicsDeviceInfo info {};
-        (void) GetSettings(OutChain(info));
-        return info;
+    [[nodiscard]] auto Info() const noexcept -> Result<GraphicsDeviceInfo> {
+        return GetDeviceInfo();
     }
 
-    [[nodiscard]] auto Settings() const noexcept -> GraphicsSettings {
-        GraphicsSettings settings {};
-        (void)GetSettings(OutChain(settings));
-        return settings;
+    [[nodiscard]] auto Settings() const noexcept -> Result<GraphicsSettings> {
+        return GetSettings();
     }
 
     [[nodiscard]] auto CreateBuffer(BufferUsage usage, Span<const std::byte> data, uint32_t stride = 1) noexcept
-        -> BufferID {
-        const Result<BufferID> created =
-            CreateBuffer(InChain(BufferCreateInfo {.usage = usage, .data = data, .size = data.size, .stride = stride}));
-        return created.HasValue() ? created.value : BufferID::Invalid;
+        -> Result<BufferID> {
+        return CreateBuffer(InChain(BufferCreateInfo {.usage = usage, .data = data, .size = data.size, .stride = stride}));
     }
 
     auto CreateTexture(StringView name, Span<const std::byte> rgba, Extent2D extent,
-                                     bool isSRGB = true) noexcept -> Result<TextureID> {
+                       bool isSRGB = true) noexcept -> Result<TextureID> {
         return CreateTexture(
             InChain(TextureCreateInfo {.name = name, .pixels = rgba, .extent = extent, .isSRGB = isSRGB}));
     }
@@ -124,163 +169,134 @@ struct IGraphicsDevice : IObject {
         return RegisterMaterial(id, InChain(slices...));
     }
 
-    [[nodiscard]] auto FindMaterial(MaterialID id) const noexcept -> Option<MaterialConfig> {
-        MaterialConfig  found {};
-        const Result<void> outcome = GetMaterial(id, OutChain(found));
-        if (!outcome.HasValue()) return std::nullopt;
-        return found;
+    [[nodiscard]] auto FindMaterial(MaterialID id) const noexcept -> Result<MaterialConfig> {
+        return GetMaterial(id);
+    }
+
+    [[nodiscard]] auto InspectMaterial(MaterialID id) const noexcept -> std::expected<Ref<IMaterialView>, ErrorCode> {
+        const Result<IMaterialView*> inspected = InspectMaterialRaw(id);
+        if (!inspected.HasValue()) return std::unexpected(inspected.error);
+        if (inspected.value == nullptr) return std::unexpected(Error::NullArgument);
+        return Ref<IMaterialView>::Adopt(inspected.value);
     }
 
     [[nodiscard]] auto HasMaterial(MaterialID id) const noexcept -> bool {
-        MaterialConfig probe {};
-        return GetMaterial(id, OutChain(probe)).HasValue();
+        return GetMaterial(id).HasValue();
     }
 
-    auto UploadMesh(const MeshStreamsDesc& streams, bool buildBLAS = false) noexcept
+    [[nodiscard]] auto UploadMesh(const MeshStreamsDesc& streams, bool buildBLAS = false) noexcept
         -> Result<ZHLN::Mesh> {
-        ZHLN::Mesh         built {};
-        const Result<void> outcome =
-            CreateMesh(InChain(streams, MeshBuildOptions {.buildBLAS = buildBLAS}), OutChain(built));
-        if (!outcome.HasValue()) return outcome.error;
-        return built;
+        return CreateMesh(InChain(streams, MeshBuildOptions {.buildBLAS = buildBLAS}));
     }
 
     [[nodiscard]] auto CreateBoxMesh(ZHLN::FVec3 halfExtents, ZHLN::FVec4 color = {0.8f, 0.4f, 0.2f, 1.0f}) noexcept
-        -> ZHLN::Mesh {
-        ZHLN::Mesh built {};
-        (void)CreateMesh(InChain(BoxMeshDesc {.halfExtents = halfExtents, .color = color}), OutChain(built));
-        return built;
+        -> Result<ZHLN::Mesh> {
+        return CreateMesh(InChain(BoxMeshDesc {.halfExtents = halfExtents, .color = color}));
     }
 
     [[nodiscard]] auto CreatePlaneMesh(float extent = 10.0f, ZHLN::FVec4 color = {0.6f, 0.6f, 0.6f, 1.0f}) noexcept
-        -> ZHLN::Mesh {
-        ZHLN::Mesh built {};
-        (void)CreateMesh(InChain(PlaneMeshDesc {.extent = extent, .color = color}), OutChain(built));
-        return built;
+        -> Result<ZHLN::Mesh> {
+        return CreateMesh(InChain(PlaneMeshDesc {.extent = extent, .color = color}));
     }
 
     [[nodiscard]] auto CreateSphereMesh(float radius = 0.5f, ZHLN::FVec4 color = {0.8f, 0.4f, 0.2f, 1.0f}) noexcept
-        -> ZHLN::Mesh {
-        ZHLN::Mesh built {};
-        (void)CreateMesh(InChain(SphereMeshDesc {.radius = radius, .color = color}), OutChain(built));
-        return built;
+        -> Result<ZHLN::Mesh> {
+        return CreateMesh(InChain(SphereMeshDesc {.radius = radius, .color = color}));
     }
 
     [[nodiscard]] auto CreateCylinderMesh(float radius = 0.5f, float height = 1.0f,
-                                          ZHLN::FVec4 color = {0.8f, 0.4f, 0.2f, 1.0f}) noexcept -> ZHLN::Mesh {
-        ZHLN::Mesh built {};
-        (void)CreateMesh(InChain(CylinderMeshDesc {.radius = radius, .height = height, .color = color}), OutChain(built));
-        return built;
+                                          ZHLN::FVec4 color = {0.8f, 0.4f, 0.2f, 1.0f}) noexcept
+        -> Result<ZHLN::Mesh> {
+        return CreateMesh(InChain(CylinderMeshDesc {.radius = radius, .height = height, .color = color}));
     }
 
     [[nodiscard]] auto CreateConeMesh(float radius = 0.5f, float height = 1.0f,
-                                      ZHLN::FVec4 color = {0.8f, 0.4f, 0.2f, 1.0f}) noexcept -> ZHLN::Mesh {
-        ZHLN::Mesh built {};
-        (void)CreateMesh(InChain(ConeMeshDesc {.radius = radius, .height = height, .color = color}), OutChain(built));
-        return built;
+                                      ZHLN::FVec4 color = {0.8f, 0.4f, 0.2f, 1.0f}) noexcept
+        -> Result<ZHLN::Mesh> {
+        return CreateMesh(InChain(ConeMeshDesc {.radius = radius, .height = height, .color = color}));
     }
 
-    void RegisterMesh(AssetID id, const ZHLN::Mesh& mesh) noexcept {
-        (void)RegisterMesh(id, InChain(mesh));
+    auto RegisterMesh(AssetID id, const ZHLN::Mesh& mesh) noexcept -> Result<void> {
+        return RegisterMesh(id, InChain(mesh));
     }
 
-    [[nodiscard]] auto FindMesh(AssetID id) const noexcept -> Option<ZHLN::Mesh> {
-        ZHLN::Mesh         found {};
-        const Result<void> outcome = GetMesh(id, OutChain(found));
-        if (!outcome.HasValue()) return std::nullopt;
-        return found;
+    [[nodiscard]] auto FindMesh(AssetID id) const noexcept -> Result<ZHLN::Mesh> {
+        return GetMesh(id);
     }
 
-    void DestroyMesh(const ZHLN::Mesh& mesh) noexcept {
-        (void)DestroyMesh(InChain(mesh));
+    auto DestroyMesh(const ZHLN::Mesh& mesh) noexcept -> Result<void> {
+        return DestroyMesh(InChain(mesh));
     }
 
-    auto BuildMeshBLAS(ZHLN::Mesh& mesh) noexcept -> Result<void> {
-        return BuildMeshBLAS(InChain(mesh), OutChain(mesh));
+    [[nodiscard]] auto BuildMeshBLAS(const ZHLN::Mesh& mesh) noexcept -> Result<ZHLN::Mesh> {
+        return BuildMeshBLAS(InChain(mesh));
     }
 
-    // Allocations share the renderer-owned joint palette.
-    // Exhaustion fails without wrapping; allocations last for the engine lifetime.
-    virtual Result<uint32_t> AllocateJoints(uint32_t count) noexcept = 0;
-    virtual Result<void> UpdateJointMatrices(uint32_t offset, Span<const Mat4x4> matrices) noexcept = 0;
-    virtual Result<uint32_t> AllocateMorphDeltas(Span<const float> deltas) noexcept = 0;
-    // Supported chains: TextureCubeCreateInfo / RenderTextureCreateInfo.
-    virtual Result<TextureID> CreateTextureCube(const ChainInNode* chain) noexcept = 0;
-    virtual Result<TextureID> CreateRenderTexture(const ChainInNode* chain) noexcept = 0;
-    virtual void DestroyRenderTexture(TextureID texture) noexcept = 0;
-    virtual Result<void> SetEnvironmentRadiance(const ChainInNode* chain) noexcept = 0;
-    // Captures the last rendered frame on every call. Metadata is CaptureInfo.
-    // Returns required byte count; short buffers are untouched. Do not Tick
-    // between a size query and a copy if the same snapshot is required.
-    virtual Result<uint64_t> CaptureFrame(ChainOutNode* info, Span<uint8_t> pixels) noexcept = 0;
-
-    [[nodiscard]] virtual Option<float> PacedDeltaTime() const noexcept = 0;
-
-    [[nodiscard]] auto GetMesh(AssetID id) const noexcept -> Option<ZHLN::Mesh> {
-        ZHLN::Mesh out {};
-        if (!GetMesh(id, OutChain(out)).HasValue()) return std::nullopt;
-        return out;
-    }
-    [[nodiscard]] auto GetMaterial(MaterialID id) const noexcept -> Option<MaterialConfig> {
-        return FindMaterial(id);
+    [[nodiscard]] auto CaptureFrame() noexcept -> std::expected<Ref<ICapturedFrame>, ErrorCode> {
+        const Result<ICapturedFrame*> captured = CaptureFrameRaw();
+        if (!captured.HasValue()) return std::unexpected(captured.error);
+        if (captured.value == nullptr) return std::unexpected(Error::NullArgument);
+        return Ref<ICapturedFrame>::Adopt(captured.value);
     }
 
     template <typename Fn>
-    void PatchSettings(Fn&& fn) noexcept {
-        GraphicsSettings current = Settings();
-        fn(current);
-        ApplySettings(current);
+    auto PatchSettings(Fn&& fn) noexcept -> Result<void> {
+        Result<GraphicsSettings> current = GetSettings();
+        if (!current.HasValue()) return current.error;
+        fn(current.value);
+        return ApplySettings(current.value);
     }
 
-    void SetAntiAliasing(AAMode mode) noexcept {
-        ApplySettings(AAState {.mode = mode});
+    auto SetAntiAliasing(AAMode mode) noexcept -> Result<void> {
+        return ApplySettings(AAState {.mode = mode});
     }
-    void SetAntiAliasing(const AAState& aa) noexcept {
-        ApplySettings(aa);
+    auto SetAntiAliasing(const AAState& aa) noexcept -> Result<void> {
+        return ApplySettings(aa);
     }
 
     auto CreateProceduralTexture(StringView name, Span<const std::byte> rgba, Extent2D extent,
-                                               bool isSRGB = true) noexcept -> Result<TextureID> {
+                                 bool isSRGB = true) noexcept -> Result<TextureID> {
         return CreateTexture(name, rgba, extent, isSRGB);
     }
     auto CreateProceduralTexture(Span<const std::byte> rgba, Extent2D extent,
-                                               bool isSRGB = true) noexcept -> Result<TextureID> {
+                                 bool isSRGB = true) noexcept -> Result<TextureID> {
         return CreateTexture(StringView {}, rgba, extent, isSRGB);
     }
     auto CreateTexture(std::string_view name, std::span<const uint32_t> rgba, Extent2D extent,
-                                     bool isSRGB = true) noexcept -> Result<TextureID> {
+                       bool isSRGB = true) noexcept -> Result<TextureID> {
         const auto bytes = std::as_bytes(rgba);
         return CreateTexture(StringView(name.data(), name.size()),
                              Span<const std::byte>(bytes.data(), bytes.size()), extent, isSRGB);
     }
 
-    void SetViewport(ZHLN::ViewportRect rect) noexcept {
-        ApplySettings(ViewportInfo {.viewport = rect});
+    auto SetViewport(ZHLN::ViewportRect rect) noexcept -> Result<void> {
+        return ApplySettings(ViewportInfo {.viewport = rect});
     }
     [[nodiscard]] auto CreateProceduralTexture(std::string_view name, Extent2D extent, std::span<const uint32_t> rgba,
-                                               bool isSRGB = true) noexcept -> TextureID {
-        const auto bytes   = std::as_bytes(rgba);
-        const auto created = CreateTexture(StringView(name.data(), name.size()),
-                                           Span<const std::byte>(bytes.data(), bytes.size()), extent, isSRGB);
-        return created.HasValue() ? created.value : TextureID::Invalid;
+                                               bool isSRGB = true) noexcept -> Result<TextureID> {
+        const auto bytes = std::as_bytes(rgba);
+        return CreateTexture(StringView(name.data(), name.size()),
+                             Span<const std::byte>(bytes.data(), bytes.size()), extent, isSRGB);
     }
     auto CreateTexture(std::span<const uint8_t> rgba, Extent2D extent,
-                                     bool isSRGB = true) noexcept -> Result<TextureID> {
+                       bool isSRGB = true) noexcept -> Result<TextureID> {
         const auto bytes = std::as_bytes(rgba);
         return CreateTexture(StringView {}, Span<const std::byte>(bytes.data(), bytes.size()), extent, isSRGB);
     }
     auto CreateTexture(std::span<const uint32_t> rgba, Extent2D extent,
-                                     bool isSRGB = true) noexcept -> Result<TextureID> {
+                       bool isSRGB = true) noexcept -> Result<TextureID> {
         const auto bytes = std::as_bytes(rgba);
         return CreateTexture(StringView {}, Span<const std::byte>(bytes.data(), bytes.size()), extent, isSRGB);
     }
     auto CreateTexture(std::span<const std::byte> rgba, Extent2D extent,
-                                     bool isSRGB = true) noexcept -> Result<TextureID> {
+                       bool isSRGB = true) noexcept -> Result<TextureID> {
         return CreateTexture(StringView {}, Span<const std::byte>(rgba.data(), rgba.size()), extent, isSRGB);
     }
 
 protected:
     ~IGraphicsDevice() = default;
 };
+
+static_assert(AuditInterfaceABI<IGraphicsDevice>(), "IGraphicsDevice violates the COM ABI rules.");
 
 } // namespace ZHLN::COM

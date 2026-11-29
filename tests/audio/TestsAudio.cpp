@@ -33,7 +33,7 @@ struct AudioTestSuite {
 
     struct Tests {
         std::expected<void, ZHLN::ErrorCode> voice_id_sentinel_and_audio_value_defaults() {
-            ZHLN::Test::ExpectEq(ZHLN::VoiceID::Invalid, ZHLN::VoiceID::Invalid);
+            ZHLN::Test::ExpectEq(ZHLN::VoiceID {}, ZHLN::VoiceID {});
             const ZHLN::AudioEvent evt {};
             ZHLN::Test::ExpectTrue(evt.volume >= 0.0f);
             const ZHLN::VoiceDesc desc {};
@@ -50,17 +50,18 @@ struct AudioTestSuite {
             ZHLN::Test::ExpectFalse(audio.PostEvent(nullptr).HasValue());
 
             // Valid AudioEvent is queued or safely dropped on a headless device.
-            audio.PostEvent(ZHLN::AudioEvent {
+            (void)audio.PostEvent(ZHLN::AudioEvent {
                 .type     = ZHLN::AudioEventType::ProceduralBeep,
                 .volume   = 0.25f,
                 .param1   = 440.0f,
                 .duration = 0.05f,
             });
 
-            // Empty data returns VoiceID::Invalid without crashing; mutators on invalid voice are safe no-ops.
-            const ZHLN::VoiceID missing = audio.CreateVoice(ZHLN::COM::Span<const uint8_t> {}, true, false, 0.5f);
-            ZHLN::Test::ExpectEq(missing, ZHLN::VoiceID::Invalid);
-            ZHLN::Test::ExpectFalse(audio.IsVoiceValid(ZHLN::VoiceID::Invalid));
+            // Empty data fails cleanly without crashing; mutators on invalid voice are safe no-ops.
+            const auto missingRes = audio.CreateVoice(ZHLN::COM::Span<const uint8_t> {}, true, false, 0.5f);
+            const ZHLN::VoiceID missing = missingRes.ValueOr(ZHLN::VoiceID {});
+            ZHLN::Test::ExpectEq(missing, ZHLN::VoiceID {});
+            ZHLN::Test::ExpectFalse(audio.IsVoiceValid(ZHLN::VoiceID {}));
             audio.PlayVoice(missing);
             audio.SetVoiceVolume(missing, 0.3f);
             audio.SetVoiceLooping(missing, true);

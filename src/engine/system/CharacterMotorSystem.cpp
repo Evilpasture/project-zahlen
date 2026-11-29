@@ -25,7 +25,7 @@ void PreStep(Engine& engine, float dt) {
     for (const Entity entity: registry.GetEntitiesWith<Components::CharacterMotorComponent>()) {
         auto motor = registry.Get<Components::CharacterMotorComponent>(entity);
         auto body  = registry.Get<Components::CharacterBodyComponent>(entity);
-        if (!motor || !body || body->bodyID == Physics::CharacterID::Null() || registry.Get<Components::PendingDestroy>(entity))
+        if (!motor || !body || body->bodyID == Physics::CharacterID {} || registry.Get<Components::PendingDestroy>(entity))
             continue;
         auto ragdoll = registry.Get<Components::RagdollComponent>(entity);
         if (ragdoll && ragdoll->state != RagdollState::Inactive)
@@ -65,7 +65,7 @@ void PostStep(Engine& engine) {
     for (const Entity entity: registry.GetEntitiesWith<Components::CharacterMotorComponent>()) {
         auto body  = registry.Get<Components::CharacterBodyComponent>(entity);
         auto state = registry.Get<Components::CharacterMotorStateComponent>(entity);
-        if (!body || body->bodyID == Physics::CharacterID::Null() || !state || registry.Get<Components::PendingDestroy>(entity))
+        if (!body || body->bodyID == Physics::CharacterID {} || !state || registry.Get<Components::PendingDestroy>(entity))
             continue;
         const auto characterID = body->bodyID;
         registry.Patch<Components::CharacterMotorStateComponent>(entity, [&](auto& output) {

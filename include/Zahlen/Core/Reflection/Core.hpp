@@ -146,6 +146,11 @@ consteval auto Expand(R&& range) {
 }
 
 template <typename T>
+consteval auto IsCompleteType() noexcept -> bool {
+    return std::meta::is_complete_type(std::meta::dealias(^^T));
+}
+
+template <typename T>
 consteval auto TypeName() -> std::string_view {
     return TemplatedDetail::TypeReflector<std::remove_cvref_t<T>>::name();
 }

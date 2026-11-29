@@ -126,17 +126,17 @@ auto GeometryManager::CreateUninitializedBuffer(size_t allocationSize, Vk::Buffe
 
 auto GeometryManager::Adopt(Vk::Buffer buffer, uint32_t vertexCount, Vk::DeviceAddress<> address) -> BufferID {
     const BufferID handle = _buffers.Create(std::move(buffer), vertexCount, address);
-    if (handle == BufferID::Invalid) {
+    if (!handle) {
         _allocator.DestroyBuffer(buffer);
 
     } else if (NativeMesh* mesh = _buffers.Resolve(handle)) {
-        Vk::Debug::SetBufferName(_ctx, mesh->buffer.Handle(), std::format("GeometryBuffer#{}", static_cast<uint64_t>(handle)));
+        Vk::Debug::SetBufferName(_ctx, mesh->buffer.Handle(), std::format("GeometryBuffer#{}", handle.raw));
     }
     return handle;
 }
 
 auto GeometryManager::Update(BufferID handle, const void* data, size_t size) noexcept -> std::expected<void, ErrorCode> {
-    if (handle == BufferID::Invalid) {
+    if (!handle) {
         return std::unexpected(BufferUpdateError::InvalidBufferID);
     }
     if (data == nullptr) {
@@ -267,7 +267,7 @@ auto GeometryManager::CreateSkinnedScratchBuffer(uint32_t vertexCount) -> Buffer
             const Vk::DeviceAddress<> address {_ctx.BufferAddress(gpu_buf.Handle())};
             return Adopt(std::forward<decltype(gpu_buf)>(gpu_buf), vertexCount, address);
         })
-        .value_or(BufferID::Invalid);
+        .value_or(BufferID {});
 }
 
 void GeometryManager::Retire(NativeMesh& mesh) noexcept {

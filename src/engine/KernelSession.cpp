@@ -155,14 +155,14 @@ struct KernelSession::Impl {
     // Own the bytes backing config.initialPipelineBinaryData across renderer
     // recreation. Only persist cache data loaded by the kernel itself.
     std::vector<uint8_t> pipelineBinaryData;
-    FS::FileWatchID      shaderDirectoryWatch    = 0;
+    FS::FileWatchID      shaderDirectoryWatch {};
     bool                 persistPipelineBinaries = false;
     bool                 glfwAcquired            = false;
-    WindowID             nextWindowID            = WindowID(2); // 1 is Primary
+    WindowID             nextWindowID {2}; // 1 is Primary
 
     void BeginShaderObservation() {
         if constexpr (isDev) {
-            if (fileSystemWatcher != nullptr && renderContext != nullptr && shaderDirectoryWatch == 0) {
+            if (fileSystemWatcher != nullptr && renderContext != nullptr && !shaderDirectoryWatch) {
                 shaderDirectoryWatch = fileSystemWatcher->WatchDirectory(
                     "resources/shaders",
                     [this](const FS::FileWatchEvent& event) {
@@ -178,9 +178,9 @@ struct KernelSession::Impl {
 
     void StopShaderObservation() noexcept {
         if constexpr (isDev) {
-            if (fileSystemWatcher != nullptr && shaderDirectoryWatch != 0) {
+            if (fileSystemWatcher != nullptr && shaderDirectoryWatch) {
                 fileSystemWatcher->Unwatch(shaderDirectoryWatch);
-                shaderDirectoryWatch = 0;
+                shaderDirectoryWatch = {};
             }
         }
     }
@@ -353,12 +353,12 @@ void KernelSession::ProcessEvents() {
 
 auto KernelSession::AddWindow(const String32& title, uint32_t width, uint32_t height, bool fullscreen) -> WindowID {
     if (!_impl->primaryHost.Valid() || !_impl->primaryHost.AsWindow() || !_impl->glfwAcquired ||
-        _impl->nextWindowID == WindowID::Invalid) return WindowID::Invalid;
+        !_impl->nextWindowID) return {};
     const WindowID id = _impl->nextWindowID;
-    _impl->nextWindowID = WindowID(static_cast<uint64_t>(id) + 1);
+    _impl->nextWindowID = WindowID {id.raw + 1};
     auto input = std::make_unique<InputContext>();
     auto window = std::make_unique<Window>(title, width, height, fullscreen, MakeInputReceiver(*input), id);
-    if (window->GetNativeHandle() == nullptr) return WindowID::Invalid;
+    if (window->GetNativeHandle() == nullptr) return {};
     _impl->secondaryInputs.emplace(id, std::move(input));
     _impl->secondaryWindows.push_back(std::move(window));
     _impl->windowIDs.push_back(id);

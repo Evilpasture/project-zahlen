@@ -12,12 +12,15 @@
 #include "SVGTypes.hpp"
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
+#include <Zahlen/Core/COM/ArrayView.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/COM/Types.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <cstdint>
+#include <expected>
 #include <type_traits>
+#include <vector>
 
 namespace ZHLN::SVG {
 
@@ -52,26 +55,45 @@ struct ISvgRasterizer : COM::IObject {
         COM::StringView     virtualPath
     ) const noexcept = 0;
 
-    // Rasterizes into caller-owned `outPixels` (RGBA8888, width * height * 4
-    // bytes) and returns the number of bytes written.
-    [[nodiscard]] virtual COM::Result<uint64_t> RasterizeData(
+    // Rasterizes RGBA8888 (width * height * 4 bytes) and returns a refcounted
+    // view over the plugin-owned pixel buffer.
+    [[nodiscard]] virtual COM::Result<COM::IArrayView<uint8_t>*> RasterizeDataRaw(
         COM::Span<const uint8_t> svg,
         uint32_t                 width,
         uint32_t                 height,
         FitMode                  fit,
-        AlphaMode                alpha,
-        COM::Span<uint8_t>       outPixels
+        AlphaMode                alpha
     ) const noexcept = 0;
 
-    [[nodiscard]] virtual COM::Result<uint64_t> RasterizeVirtualFile(
+    [[nodiscard]] virtual COM::Result<COM::IArrayView<uint8_t>*> RasterizeVirtualFileRaw(
         COM::IAssetLibrary* assets,
         COM::StringView     virtualPath,
         uint32_t            width,
         uint32_t            height,
         FitMode             fit,
-        AlphaMode           alpha,
-        COM::Span<uint8_t>  outPixels
+        AlphaMode           alpha
     ) const noexcept = 0;
+
+    [[nodiscard]] auto RasterizeData(
+        COM::Span<const uint8_t> svg,
+        uint32_t                 width,
+        uint32_t                 height,
+        FitMode                  fit,
+        AlphaMode                alpha
+    ) const -> std::expected<std::vector<uint8_t>, ErrorCode> {
+        return COM::CollectArrayView<uint8_t>(RasterizeDataRaw(svg, width, height, fit, alpha));
+    }
+
+    [[nodiscard]] auto RasterizeVirtualFile(
+        COM::IAssetLibrary* assets,
+        COM::StringView     virtualPath,
+        uint32_t            width,
+        uint32_t            height,
+        FitMode             fit,
+        AlphaMode           alpha
+    ) const -> std::expected<std::vector<uint8_t>, ErrorCode> {
+        return COM::CollectArrayView<uint8_t>(RasterizeVirtualFileRaw(assets, virtualPath, width, height, fit, alpha));
+    }
 
     // Rasterizes straight-alpha RGBA8888 and uploads directly to `graphics`.
     [[nodiscard]] virtual COM::Result<TextureID> UploadDataTexture(

@@ -16,10 +16,10 @@ void EntityCommandBuffer::Playback() {
 
     const size_t tempCount = _tempIndexCounter;
     if (tempCount <= kStackTempLimit) {
-        std::fill_n(stackTemps.begin(), tempCount, Entity::Null());
+        std::fill_n(stackTemps.begin(), tempCount, Entity {});
         tempToReal = stackTemps.data();
     } else {
-        heapTemps.resize(tempCount, Entity::Null());
+        heapTemps.resize(tempCount, Entity {});
         tempToReal = heapTemps.data();
     }
 

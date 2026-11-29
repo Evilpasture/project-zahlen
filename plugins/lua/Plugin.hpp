@@ -12,8 +12,8 @@
 // the Lua error enum carried inside COM::ErrorCode.
 
 #include <Zahlen/Common.h>
+#include <Zahlen/Core/COM/ArrayView.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
-#include <Zahlen/Core/COM/Collect.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
@@ -59,16 +59,13 @@ static_assert(std::is_standard_layout_v<Error> && std::is_trivially_copyable_v<E
 // Native VM wrapped behind a stable vtable. `VirtualMachine` in Lua.hpp is
 // the owning C++ wrapper; consumers normally use it rather than this pointer.
 struct IVirtualMachine: COM::IObject {
-    [[nodiscard]] virtual auto IsValid() const noexcept -> bool                                          = 0;
+    [[nodiscard]] virtual auto IsValid() const noexcept -> bool                                                               = 0;
     [[nodiscard]] virtual auto ExecuteStringRaw(COM::StringView code, COM::StringView chunkName) noexcept -> COM::Result<void> = 0;
-    // Count-fill seam: query with (nullptr, 0), then fill a buffer of the
-    // reported size. Always returns the full detail length, not the number
-    // of bytes copied, so COM::Collect works without truncation surprises.
-    [[nodiscard]] virtual auto LastErrorDetailRaw(char* buffer, uint32_t capacity) const noexcept -> uint32_t = 0;
+    [[nodiscard]] virtual auto LastErrorDetailRaw() const noexcept -> COM::Result<COM::IArrayView<char>*>                      = 0;
 
     // Ergonomic wrapper compiled in the consumer TU, never on the wire.
-    [[nodiscard]] auto LastErrorDetail() const noexcept -> std::string {
-        return COM::Collect<&IVirtualMachine::LastErrorDetailRaw>(*this);
+    [[nodiscard]] auto LastErrorDetail() const -> std::expected<std::string, ErrorCode> {
+        return COM::CollectStringView(LastErrorDetailRaw());
     }
 
     [[nodiscard]] auto ExecuteString(std::string_view code, std::string_view chunkName) noexcept -> std::expected<void, ErrorCode> {

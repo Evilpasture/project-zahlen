@@ -279,7 +279,8 @@ remaining "handle" spellings in the tree are OS/API words (`CloseHandle`,
 | Type | Home | Who names it |
 | :--- | :--- | :--- |
 | `EnumFlag`, `EnableEnumFlags<Enum>` | `Zahlen/Core/EnumFlags.hpp` | any header with a flags enum |
-| `AssetID`, `MaterialID`, `HashAssetID`, `HashMaterialID`, `InvalidAssetID`, `InvalidMaterialID` | `Zahlen/Core/AssetID.hpp` | asset-facing headers and the components that hold a reference |
+| `ResourceID` | `Zahlen/Core/ResourceID.hpp` | self-initializing opaque ID wrapper (`IsValid()`, `explicit operator bool()`, `<=>`, `std::hash`) |
+| `AssetID`, `MaterialID`, `CollisionAssetID`, `HashAssetID`, `HashMaterialID`, `HashCollisionAssetID` | `Zahlen/Core/AssetID.hpp` | asset-facing headers and the components that hold a reference |
 | `ScissorRect`, `ViewportRect` (with `Extent2D`, `Offset2D`) | `Zahlen/Math/Geometry2D.hpp` | GUI, windowing and renderer alike |
 | `VertexPosition`, `VertexTangentFrame`, `VertexSurface`, `VertexSkin`, `PackedRGBA8`, `Packed1010102`, `PackedHalf2` | `Zahlen/Render/Vertex.hpp` | the cooker and both consumers of a vertex |
 | `VoiceID`, `AudioBus`, `AudioBusID`, `AudioAttenuationModel`, `AudioPlaybackMode`, `AudioReverbPreset`, `AudioAttenuationDesc`, `AudioOcclusionDesc`, `AudioReverbConfig`, `AudioFilterType`, `AudioWaveformType`, `AudioNoiseType` | `Zahlen/Audio/AudioTypes.hpp` | audio and its callers; no renderer is involved |
@@ -704,28 +705,30 @@ container object, allocator or exception crosses the boundary.
 
 | header | contents |
 | :--- | :--- |
-| `Types.hpp` | `Error`, `StringView`, `Span<T>`, `Option<T>`, `Result<T>` / `Result<void>` -- fixed-layout values that convert to and from `std::string_view`, `std::span`, `std::optional` and `std::expected`. `Result<T>` requires a standard-layout, trivially copyable `T`; both variants keep the original `ErrorCode` on failure. |
-| `Chain.hpp` | `ChainInNode` / `ChainOutNode`, `ChainTypeID<T>()`, caller-side `COM::InChain(...)` / `COM::OutChain(...)`, and callee-side `COM::DispatchInChain` / `COM::DispatchOutChain`. Non-intrusive `sType`/`layoutHash`/`size`/`pNext` linked lists keep plain value structs standard-layout while allowing configuration and resource descriptors to evolve without shifting vtable slots or reading past caller-owned structs. |
-| `IObject.hpp` | `InterfaceID` and the three virtuals (`AddRef`, `Release`, `QueryRaw`). `InterfaceIdOf<T>()` is a compile-time 128-bit hash of the canonical type name, so there is no GUID registry and no IDL. `Query<T>()` is a caller-side template. |
+| `Types.hpp` | `Error`, `StringView`, `Span<T>`, `Option<T>`, `Result<T>` / `Result<void>` -- fixed-layout values that convert to and from `std::string_view`, `std::span`, `std::optional` and `std::expected`, using `SafeSentinel<T>` (`nullptr` or `T{}`) on empty/error states. `Result<T>` requires a standard-layout, trivially copyable `T`; both variants keep the original `ErrorCode` on failure. |
+| `ArrayView.hpp` | `IArrayView<T> : IObject`, a refcounted immutable span view (`Items() -> Span<const T>`), plus `MakeArrayView`, `MakeCharArrayView`, `AdoptArrayView`, `CollectArrayView`, and `CollectStringView` so variable-length sequences cross the boundary without two-pass size-probe out-parameters. |
+| `Chain.hpp` | `ChainInNode`, `ChainTypeID<T>()`, caller-side `COM::InChain(...)`, and callee-side `COM::DispatchInChain`. Non-intrusive `sType`/`layoutHash`/`size`/`pNext` input linked lists keep plain value structs standard-layout while allowing configuration and resource descriptors to evolve without shifting vtable slots or reading past caller-owned structs. |
+| `IObject.hpp` | `InterfaceID` and the three virtuals (`AddRef`, `Release`, `QueryRaw`). `InterfaceIdOf<T>()` combines the 64-bit hash of the canonical type name with the 64-bit `InterfaceSignatureHash<T>()` of its virtual method signatures and fixed-value layouts, so there is no GUID registry, no IDL, and no silent vtable drift across `QueryRaw`. `Query<T>()` is a caller-side template. |
+| `Contract.hpp` | `InterfaceSignatureHash<I>()`, `CombinedContractHash<Interfaces...>()`, and `EntryPointWitness<Fn>::Seal` for compile-time and runtime contract verification across factory entry points and DSO symbols. |
 | `Reflect.hpp` | `Implements<Derived, Interfaces...>` and `AuditInterfaceABI<I>()`. Reflection walks the whole base graph to build `QueryRaw`'s dispatch; there is no interface map, no switch and no macro. |
 | `Ref.hpp` | `Ref<T>`, an owning reference. `Adopt` takes a reference `QueryRaw` already added; the explicit constructor adds one. Assignment acquires before it releases. |
 
 An interface is a pure abstract class deriving **non-virtually** from `IObject`,
 with no virtual destructor and `noexcept` methods. `AuditInterfaceABI<I>()`
-enforces that at compile time, and it audits the **whole** signature, because
-`void SetTitle(std::string) noexcept` is noexcept and returns void yet still
-drags a `std::string` across the boundary:
+enforces that at compile time, and it audits the **whole** signature, forbidding
+all out-parameters (only `IObject`-derived pointers, `const T*`, `const T&` to
+fixed-layout `T`, fixed-layout values, and callback `void*` cookies following a
+function pointer may appear in parameters):
 
 | position | rule | why |
 | :--- | :--- | :--- |
-| return | `void`, any pointer, or standard-layout **and** trivially copyable | a reference return is rejected: the boundary cannot say how long the referent lives, which is what refcounting a pointer is for |
-| parameter | any pointer, or standard-layout **and** trivially copyable, applied to the referred-to type for references | a parameter lives only for the call, so `const Transform&` is just an address; `const std::string&` is still rejected, for the real reason -- `std::string` is not trivially copyable, so both sides would have to agree on its layout and allocator |
+| return | `void`, any pointer, or standard-layout **and** trivially copyable | a reference return is rejected: the boundary cannot say how long the referent lives, which is what refcounting a pointer is for; fixed outputs return `Result<T>` and variable-length or multi-slice outputs return refcounted `IObject` views |
+| parameter | fixed-layout value, `const T&` / `const T*` to fixed-layout `T`, `IObject`-derived pointer, function pointer, or `void*` cookie immediately following a function pointer | COM methods have zero out-parameters (`T*` / `T&` / `void**` outputs are rejected at compile time by `AuditInterfaceABI`), eliminating two-pass size-probe TOCTOU races and uninitialized caller scratch buffers |
 
-A pointer parameter is accepted whatever it points at. That is deliberate: an
-opaque handle (`IObject*`, a `void*` cookie) is the one thing the boundary
-cannot audit and must allow. The rule catches the accident -- a container
-passed by value or by reference -- not a caller who deliberately smuggles a
-pointer. With no
+An `IObject`-derived pointer parameter (`const` or mutable) and a `void*`
+userdata cookie paired with a callback function pointer are accepted; raw
+mutable pointers to value structs (`T*`) and double pointers (`void**`) are
+rejected so every output travels through the return value. With no
 virtual inheritance each interface branch has its own `IObject` subobject, so
 `Implements` aggregates the interface branches itself: one declaration of the
 three virtuals is then the final overrider for every branch. Interfaces are
@@ -781,41 +784,44 @@ it. `Core/COM/` is the mechanism; this is the surface built on it.
 | :--- | :--- |
 | `Types.hpp` | GPU resource, orthogonal material (`MaterialConfig`, `MaterialClearcoatDesc`, `MaterialTransmissionDesc`, `MaterialIridescenceDesc`, `MaterialSheenDesc`, `MaterialAnisotropyDesc`, `MaterialSpecularDesc`, `MaterialBakedLightingDesc`, `MaterialEnvironmentReflectionDesc`, `MaterialSamplerOverrides`, `MaterialTransformOverrides`) and procedural mesh chain nodes (`BufferCreateInfo`, `TextureCreateInfo`, `MeshBuildOptions`, `MeshStreamsDesc`, `BoxMeshDesc`, ...) and static asserts keeping reused value types fixed-layout |
 | `IEngine.hpp` | lifecycle (`IsRunning`, `ProcessEvents`, `RequestClose`, `Tick`, `ClearScene`) and borrowed accessors for the seven capability interfaces |
-| `IGraphicsDevice.hpp` | resolution, viewport, chained `ApplySettings` / `GetSettings` (full `GraphicsSettings` or sub-slices), buffers, textures, `MaterialID`-keyed material lifecycle & inspection, procedural & stream meshes, mesh registries and BLAS builds |
+| `IGraphicsDevice.hpp` | resolution, viewport, chained `ApplySettings` (full `GraphicsSettings` or sub-slices), `GetSettings` / `GetDeviceInfo`, buffers, textures, `MaterialID`-keyed material lifecycle & inspection (`GetMaterial`, `InspectMaterialRaw` -> `IMaterialView`), procedural & stream meshes, mesh registries, BLAS builds, and `CaptureFrameRaw` -> `ICapturedFrame` |
 | `IEntities.hpp` | unified type-erased ECS operations (`IsEngineComponent`, `AttachRaw`, `GetRaw`, `DetachRaw`, `EntitiesWithRaw`), reflected fixed-layout `ZHLN::Components` with `SceneResources` retirement hooks, and consumer-side typed templates |
 | `ISimulation.hpp` | chained rigid-body (`Box`, `Sphere`, `Capsule`, `Cylinder`, `Plane`, `TriangleMesh`, `MeshAsset`, `HeightField`, `Compound` + pose/surface/filter/`Sensor`) and character creation, raycasts, shapecasts, overlaps, velocities, kinematic poses, collision filters, per-step contact/sensor/trigger event queries (`ContactEvents`, `SensorEvents`, `TriggerEvents`), `IsSensor`, `EntityForBody`, and debug geometry |
 | `IAudioDevice.hpp` | chained `PostEvent` (`AudioEvent`) and `CreateVoice` (`VoiceDesc` + encoded-bytes span) plus voice playback, volume, looping and spatial position controls |
-| `IAssetLibrary.hpp` | `AssetHash`, `MaterialHash`, prefab cache interrogation, `IAssetImporter` registration (`RegisterImporter`, `UnregisterImporter`, `HasImporter`), on-demand prefab loading (`LoadPrefab`, `LoadPrefabFromBytes`, `ImporterFormatDesc`), chained `Instantiate` / `SpawnPrefab` and `SpawnPrimitive` (`SpawnBox`, `SpawnPlane`, `SpawnSphere`, `SpawnCylinder`, `SpawnCone`) over orthogonal `COM::InChain` slices (`SpawnPose`, `SpawnPhysicsDesc`, `SpawnVisualOverride`, `SpawnAnimationDesc`, `SpawnLightingDesc`, `MaterialID`, `MaterialConfig`, `Physics::Sensor`, `Physics::CollisionFilter`, `MeshBuildOptions`), and borrowed environment-image pixels |
+| `IAssetLibrary.hpp` | `AssetHash`, `MaterialHash`, prefab cache interrogation (`GetPrefabBounds`, `PrefabRevision`, `ReadPrefabRigRaw` -> `IPrefabRig`), `IAssetImporter` registration (`RegisterImporter`, `UnregisterImporter`, `HasImporter`), on-demand prefab loading (`LoadPrefab`, `LoadPrefabFromBytes`, `ImporterFormatDesc`), chained `Instantiate` / `SpawnPrefab` and `SpawnPrimitive` (`SpawnBox`, `SpawnPlane`, `SpawnSphere`, `SpawnCylinder`, `SpawnCone`) over orthogonal `COM::InChain` slices (`SpawnPose`, `SpawnPhysicsDesc`, `SpawnVisualOverride`, `SpawnAnimationDesc`, `SpawnLightingDesc`, `MaterialID`, `MaterialConfig`, `Physics::Sensor`, `Physics::CollisionFilter`, `MeshBuildOptions`), and borrowed environment-image pixels |
 | `IActionContext.hpp` | raw device injection, chained action-map / action / binding / rebind / multi-seat routing configuration, default-binding snapshots/resets, virtual actions and physical state |
 | `IState.hpp` | engine-level `CullingStats` readback, reset, and `SetCullingEnabled` / `SetFreezeFrustum` toggles |
-| `EngineFactory.hpp` | `CreateEngineRaw(const ChainInNode* configChain)` (`AppConfig`, `WindowConfig`, `RenderConfig`, `PhysicsConfig`), the single exported factory symbol, and inline `CreateEngineRaw()` / `CreateEngine()` wrappers |
+| `EngineFactory.hpp` | `CreateEngineRaw(const ChainInNode* configChain, uint64_t contractHash)` (`AppConfig`, `WindowConfig`, `RenderConfig`, `PhysicsConfig`), the single exported factory symbol verified against `EngineContractHash()`, and inline `CreateEngineRaw()` / `CreateEngine()` wrappers |
 
 One `Engine` implements all eight interfaces, so `engine->Graphics()` and
 `engine.cast<IGraphicsDevice>()` reach the same subobject of one allocation. The
 accessors are **borrows** and must not be released; `Query` / `As` take a
 reference the way COM expects.
 
-**Extensible descriptors via non-intrusive reflected chains.** Raw aggregate
+**Extensible input descriptors via non-intrusive reflected chains.** Raw aggregate
 descriptors passed directly in vtable slots freeze forever or break binary
 callers when fields are appended, while append-only builder vtables accumulate
 combinatorial setter debt. Instead, configuration and descriptor-taking vtable
-slots accept `const ChainInNode*` / `ChainOutNode*`. Callers pass plain
-standard-layout structs (`COM::InChain(appCfg, winCfg, renderCfg)` or
-`COM::OutChain(aaOut, shadowOut)`), and the engine validates each node's
+slots accept `const ChainInNode*`. Callers pass plain standard-layout structs
+(`COM::InChain(appCfg, winCfg, renderCfg)`), and the engine validates each node's
 `sType` (`CanonicalTypeName<T>()`), `size`, and leaf-recursive
-`Reflect::LayoutHash<T>()` before reading or writing it. Shipped node structs
-remain frozen -- new fields ship in new extension structs chained via `pNext` --
-while `LayoutHash<T>()` catches accidental inner-struct drift with
+`Reflect::LayoutHash<T>()` before reading it. Shipped node structs remain
+frozen -- new fields ship in new extension structs chained via `pNext` -- while
+`LayoutHash<T>()` catches accidental inner-struct drift with
 `Error::LayoutMismatch` and unknown extensions with
-`Error::UnsupportedExtension`. Single-struct ergonomics remain inline
-methods compiled in the consumer's own TU.
+`Error::UnsupportedExtension`. Fixed outputs return `Result<T>` directly, while
+multi-slice or variable-length outputs return refcounted immutable COM view
+objects (`IArrayView<T>`, `IMaterialView`, `ICapturedFrame`, `IPrefabRig`,
+`IVirtualFile`). Single-struct ergonomics remain inline methods compiled in the
+consumer's own TU.
 
 There is no `extern "C"`, no IDL and no dispatch struct. GCC and Clang both
 implement the Itanium C++ ABI, so the mangled name, the vtable layout and the
 calling convention already agree:
-`CreateEngineRaw(const ChainInNode*)` is defined in the shared
-library and undefined in every consumer. What the boundary refuses to carry is
-the *standard library*, not C++ itself.
+`CreateEngineRaw(const ChainInNode*, uint64_t)` is defined in the shared
+library and undefined in every consumer, and validates the caller's compiled
+`EngineContractHash()` before touching any vtable. What the boundary refuses to
+carry is the *standard library*, not C++ itself.
 
 `CreateEngineRaw` returns `Result<IEngine*>`, not `Result<Ref<IEngine>>`:
 `Result<T>` carries `T` by value and therefore requires a trivially copyable
@@ -842,25 +848,28 @@ unpublished native components and short-name aliases are refused, while
 consumer-defined components auto-register dynamic raw byte storage -- hence the
 `Component` constraint.
 
-Interface IDs are a hash of the qualified type name, so adding a capability
-interface needs no GUID and no registry.
+Interface IDs combine the 64-bit hash of the qualified type name with the
+64-bit `InterfaceSignatureHash` of the interface's virtual methods and fixed
+struct layouts, so adding or evolving a capability interface needs no GUID and
+no registry while rejecting mismatched vtable contracts at `QueryRaw` time.
 
 **Two tiers: the wire and the header.** An interface here has a virtual tier
 and a non-virtual tier, and they answer to different masters. The virtuals are
 the wire protocol: vtable slots that two separately compiled binaries must
-agree on byte for byte, restricted to pointers and fixed-layout values. The
-non-virtual members above them are ordinary inline code that the *consumer*
-compiles from this header into its own TU. They may allocate, they may name
-`std::optional`, `std::vector` and `std::string`, and none of it reaches the
-library -- the vector is born in the caller's TU, the library is handed a bare
-`BodyID*` and a count, and the caller's allocator frees it.
+agree on byte for byte, restricted to pointers and fixed-layout values with
+zero out-parameters. The non-virtual members above them are ordinary inline
+code that the *consumer* compiles from this header into its own TU. They may
+allocate, they may name `std::expected`, `std::optional`, `std::vector` and
+`std::string`, and none of it reaches the library -- variable-length results
+arrive as a refcounted `IArrayView<T>*` whose `Items()` span is copied into the
+caller's `std::vector` or `std::string` before `Ref` releases the view on the
+producer's allocator.
 
-So the restatement that the ABI forces is a wire detail, not the API. A
-`std::vector` return becomes a caller-owned buffer plus a count on the wire,
-and comes back as a `std::vector` in the header (`BodiesInSphere`,
-`PrefabVirtualPath`, `Instantiate`). Both spellings stay public there: the
-buffer form is for a caller who already owns storage or refuses to allocate,
-the inline form is for everyone else. `GamepadState` is the one thing that
+So the restatement that the ABI forces is a wire detail, not the API. Variable
+sequences cross once via `Result<IArrayView<T>*>` (`WindowsRaw`,
+`EntitiesWithRaw`, `BodiesInSphereRaw`, `PrefabVirtualPathRaw`,
+`InstantiateRaw`) and surface in the header as `std::expected<std::vector<T>,
+ErrorCode>` or zero-copy `Ref<IArrayView<T>>` (`EntitiesWithView`). `GamepadState` is the one thing that
 genuinely does not cross, because `std::bitset` is built out of a base class
 in libstdc++ and is therefore not standard layout -- the scalar queries answer
 the same questions.

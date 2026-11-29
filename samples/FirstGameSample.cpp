@@ -15,17 +15,17 @@
 
 
 struct Game {
-    ZHLN::Entity box     = ZHLN::Entity::Null();
-    ZHLN::Entity trigger = ZHLN::Entity::Null();
+    ZHLN::Entity box {};
+    ZHLN::Entity trigger {};
 
     void Start(ZHLN::COM::IEngine& engine) {
         auto& entities = *engine.Entities();
 
-        auto graphics = engine.Graphics()->Settings();
+        auto graphics = engine.Graphics()->Settings().ValueOr(ZHLN::GraphicsSettings {});
         graphics.environment.ambientExposure = 3.0f;
         graphics.environment.skyZenith = {0.08f, 0.18f, 0.34f, 1.0f};
         graphics.environment.skyHorizon = {0.40f, 0.55f, 0.72f, 1.0f};
-        engine.Graphics()->ApplySettings(graphics);
+        (void)engine.Graphics()->ApplySettings(graphics);
 
         const auto floor = engine.Assets()->SpawnPlane(
             30.0f, {0.25f, 0.29f, 0.34f, 1.0f},
@@ -49,8 +49,8 @@ struct Game {
                 .intensity = 32.0f,
                 .direction = ZHLN::FVec3{0.45f, 1.0f, 0.30f}.Normalized(),
                 .castsShadow = true});
-        if (floor == ZHLN::Entity::Null() || box == ZHLN::Entity::Null() ||
-            trigger == ZHLN::Entity::Null() || sun == ZHLN::Entity::Null()) {
+        if (floor == ZHLN::Entity {} || box == ZHLN::Entity {} ||
+            trigger == ZHLN::Entity {} || sun == ZHLN::Entity {}) {
             ZHLN::COM::LoggerView{engine.Logger()}.Error("Could not create the example scene");
             engine.RequestClose();
             return;
@@ -74,10 +74,12 @@ struct Game {
 
     void Tick(ZHLN::COM::IEngine& engine, float dt) {
         (void)dt; // seconds since the previous frame; use for time-based logic
-        for (const auto& ev : engine.Simulation()->TriggerEvents()) {
-            if (ev.type == ZHLN::Physics::ContactType::Added &&
-                ev.sensorEntity == trigger && ev.otherEntity == box) {
-                ZHLN::COM::LoggerView{engine.Logger()}.Info("Box entered trigger volume");
+        if (const auto events = engine.Simulation()->TriggerEvents(); events.has_value()) {
+            for (const auto& ev : *events) {
+                if (ev.type == ZHLN::Physics::ContactType::Added &&
+                    ev.sensorEntity == trigger && ev.otherEntity == box) {
+                    ZHLN::COM::LoggerView{engine.Logger()}.Info("Box entered trigger volume");
+                }
             }
         }
         if (engine.Actions()->KeyPressed(ZHLN::KeyCode::Escape, ZHLN::kPrimarySeat)) {

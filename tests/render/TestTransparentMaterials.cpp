@@ -71,7 +71,7 @@ enum class SceneBuild : uint8_t { Ok, Material, Camera };
     auto& registry = *engine.Entities();
     auto& renderCtx = *engine.Graphics();
 
-    engine.Graphics()->PatchSettings([](auto& gfx) {
+    (void)engine.Graphics()->PatchSettings([](auto& gfx) {
         gfx.environment.fullBright       = 1;
         gfx.post.vignetteIntensity       = 0.0f;
         gfx.post.glowIntensity           = 0.0f;
@@ -275,7 +275,7 @@ struct TransparentMaterialsTestSuite {
             auto& rc = *engine->Graphics();
             auto& reg = *engine->Entities();
 
-            engine->Graphics()->PatchSettings([](auto& gfx) {
+            (void)engine->Graphics()->PatchSettings([](auto& gfx) {
                 gfx.environment.fullBright       = 0;
                 gfx.environment.ambientExposure  = 1.0f;
                 gfx.post.mode                    = 0;
@@ -334,10 +334,12 @@ struct TransparentMaterialsTestSuite {
                 },
                 ZHLN::COM::MaterialTransmissionDesc {.transmissionMap = *transmission, .transmissionFactor = 1.0f}
             );
-            ZHLN::COM::MaterialConfig        queriedPaneConfig {};
-            ZHLN::COM::MaterialTransmissionDesc queriedPaneTrans {};
-            if (!wallMat || !paneMat || !rc.GetMaterial(*paneMat, ZHLN::COM::OutChain(queriedPaneConfig, queriedPaneTrans)).HasValue() ||
-                queriedPaneConfig.alphaMode != 1u || queriedPaneTrans.transmissionMap != *transmission) {
+            if (!wallMat || !paneMat) {
+                return std::unexpected(TransparentMaterialError::MaterialCreationFailed);
+            }
+            const auto paneView = rc.InspectMaterial(*paneMat);
+            if (!paneView.has_value() ||
+                (*paneView)->Config().alphaMode != 1u || (*paneView)->Transmission().transmissionMap != *transmission) {
                 return std::unexpected(TransparentMaterialError::MaterialCreationFailed);
             }
             engine->Assets()->SpawnBox(

@@ -22,7 +22,7 @@ struct ALifeComponent {
     uint32_t     target_node  = ALife::INVALID_GRAPH_NODE;
     float        travel_speed = 0.0f;
     uint32_t     faction_id   = 0;
-    Entity       self_entity  = Entity::Null();
+    Entity       self_entity {};
 
     uint32_t path[ALife::MAX_PATH_LENGTH] {};
     uint32_t path_count = 0;
@@ -32,7 +32,7 @@ struct ALifeComponent {
     bool    is_thinking = false;
 
     // Full handle: an ECS slot can be reused with a different generation.
-    Entity next_in_grid = Entity::Null();
+    Entity next_in_grid {};
 
     uint32_t        class_id      = 0;
     int32_t         health        = 100;

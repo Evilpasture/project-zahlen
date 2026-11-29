@@ -67,8 +67,8 @@ struct Components {
     };
 
     struct MeshComponent {
-        AssetID      meshAsset     = InvalidAssetID;
-        MaterialID   materialAsset = InvalidMaterialID;
+        AssetID      meshAsset {};
+        MaterialID   materialAsset {};
         float        cullRadius    = 1.0f;
         ZHLN::FVec3 localCenter   = {};
         DrawFlags    flags         = DrawFlags::None;
@@ -76,11 +76,11 @@ struct Components {
     };
 
     struct SkeletalMeshComponent {
-        uint32_t     jointOffset        = 0;
-        uint32_t     jointCount         = 0; // number of palette joints allocated for this mesh
-        int32_t      skeletonIndex      = -1;
-        BufferID skinnedScratch     = BufferID::Invalid;
-        uint32_t     scratchVertexCount = 0;
+        uint32_t jointOffset        = 0;
+        uint32_t jointCount         = 0; // number of palette joints allocated for this mesh
+        int32_t  skeletonIndex      = -1;
+        BufferID skinnedScratch {};
+        uint32_t scratchVertexCount = 0;
     };
 
     struct MorphTargetComponent {
@@ -93,7 +93,7 @@ struct Components {
     struct LODComponent {
         static constexpr size_t MAX_LODS = 4;
         struct Level {
-            AssetID meshAsset = InvalidAssetID;
+            AssetID meshAsset {};
             float   distance  = 0.0f;
         };
         std::array<Level, MAX_LODS> levels;
@@ -102,25 +102,25 @@ struct Components {
     };
 
     struct StaticBodyComponent {
-        Physics::StaticBodyID bodyID = Physics::StaticBodyID::Null();
+        Physics::StaticBodyID bodyID {};
     };
 
     struct KinematicBodyComponent {
-        Physics::KinematicBodyID bodyID = Physics::KinematicBodyID::Null();
+        Physics::KinematicBodyID bodyID {};
     };
 
     struct DynamicBodyComponent {
-        Physics::DynamicBodyID bodyID = Physics::DynamicBodyID::Null();
+        Physics::DynamicBodyID bodyID {};
     };
 
     struct CharacterBodyComponent {
-        Physics::CharacterID bodyID = Physics::CharacterID::Null();
+        Physics::CharacterID bodyID {};
     };
 
     // Non-solid trigger/sensor volume owner. Retired through SceneResources
     // on Detach or Despawn identically to solid rigid-body components.
     struct SensorComponent {
-        Physics::BodyID bodyID = Physics::BodyID::Null();
+        Physics::BodyID bodyID {};
     };
 
     struct ImpulseCommand {
@@ -139,8 +139,8 @@ struct Components {
     };
 
     struct RagdollComponent {
-        Physics::RagdollID ragdollID = Physics::RagdollID::Invalid;
-        AssetID                skeletonAsset = InvalidAssetID;
+        Physics::RagdollID ragdollID {};
+        AssetID            skeletonAsset {};
 
         RagdollState state     = RagdollState::Inactive;
         RagdollState prevState = RagdollState::Inactive;
@@ -180,7 +180,7 @@ struct Components {
     // top-down cameras immune to target spin; set localSpaceOffset to rotate
     // offset and lookAtOffset by the target's orientation.
     struct CameraFollowComponent {
-        Entity       target           = Entity::Null();
+        Entity       target {};
         ZHLN::FVec3  offset           = {0.0f, 3.0f, 8.0f};
         ZHLN::FVec3  lookAtOffset     = {};
         float        smoothing        = 0.0f;
@@ -194,14 +194,14 @@ struct Components {
         ZHLN::String64 name;
     };
     struct HierarchyComponent {
-        Entity parent = Entity::Null();
+        Entity parent {};
     };
 
     // Identifies the cached prefab instantiated on a root entity. Optional host
 // layers (e.g. Animation::Layer) observe this published POD without coupling
 // the engine to any extension runtime.
 struct PrefabInstanceComponent {
-    AssetID  prefabAsset    = InvalidAssetID;
+    AssetID  prefabAsset {};
     uint32_t animationCount = 0;
     uint32_t skeletonCount  = 0;
     bool     animated       = false;
@@ -273,7 +273,7 @@ struct SceneSourceComponent {
         AudioAttenuationDesc attenuation {};
         AudioOcclusionDesc   occlusion {};
 
-        VoiceID voiceID = VoiceID::Invalid;
+        VoiceID voiceID {};
     };
     static_assert(std::is_trivially_copyable_v<AudioSourceComponent>);
     struct PlayerSeatComponent {
@@ -314,7 +314,7 @@ struct SceneSourceComponent {
     // buffers are renderer-owned and keyed by the emitter entity's packed ID.
     struct ParticleEmitterComponent {
         ParticleEmitterDesc params;
-        TextureID       textureAsset   = TextureID::Invalid;
+        TextureID           textureAsset {};
         uint32_t            maxParticles   = 65536;
         bool                active         = true;
         bool                attachToCamera = false;
@@ -324,25 +324,25 @@ struct SceneSourceComponent {
     };
 
     struct MeshParticleEmitterComponent {
-        AssetID                 meshAsset     = InvalidAssetID;
-        MaterialID              materialAsset = InvalidMaterialID;
+        AssetID                 meshAsset {};
+        MaterialID              materialAsset {};
         uint32_t                maxParticles  = 128;
         bool                    active        = true;
         MeshParticleEmitterDesc params;
     };
 
     struct DecalComponent {
-        TextureID albedoMap = TextureID::Invalid;
-        TextureID normalMap = TextureID::Invalid;
-        float         roughness = 0.5f;
-        float         metallic  = 0.0f;
+        TextureID albedoMap {};
+        TextureID normalMap {};
+        float     roughness = 0.5f;
+        float     metallic  = 0.0f;
     };
 
     // Attached to a cutter entity (typically DrawFlags::Hidden) that applies
     // a boolean CSG operation against `target` using this entity's own
     // MeshComponent / WorldTransformComponent / SkeletalMeshComponent.
     struct CSGCutterComponent {
-        Entity       target    = Entity::Null();
+        Entity       target {};
         CSGOperation operation = CSGOperation::Difference;
     };
 

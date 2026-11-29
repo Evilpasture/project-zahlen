@@ -49,11 +49,11 @@ struct ConsoleHostSuite {
             if (auto built = Scene::Instantiate(*engine.Get(), scene, {.buildBLAS = false}); !built)
                 return std::unexpected(built.error());
             auto   names  = engine->Entities()->EntitiesWith<Components::NameComponent>();
-            Entity target = Entity::Null();
+            Entity target {};
             for (auto e: names)
                 if (std::string_view(engine->Entities()->Get<Components::NameComponent>(e)->name) == "ConsoleTarget")
                     target = e;
-            if (!ExpectTrue(target != Entity::Null()))
+            if (!ExpectTrue(target != Entity {}))
                 return {};
             GameConsole console;
             ConsoleDebugger::Execute(*engine.Get(), console, "find ConsoleTarget");

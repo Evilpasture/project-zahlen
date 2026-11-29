@@ -114,7 +114,7 @@ auto LogicBenchmark::SpawnFloor() -> void {
     Physics::Box        slab {.halfExtents = {kFloorHalfExtent, kFloorHalfHeight, kFloorHalfExtent}};
     Physics::StaticBody role {.position = {0.0, -static_cast<double>(kFloorHalfHeight), 0.0}};
     auto                body = physics->CreateBody(slab, role);
-    if (!body.HasValue() || body.value == Physics::StaticBodyID::Null())
+    if (!body.HasValue() || body.value == Physics::StaticBodyID {})
         return;
     auto*        entities = m_world->Entities();
     const Entity e        = entities->CreateEntity();
@@ -143,7 +143,7 @@ void LogicBenchmark::SpawnWorkload(size_t count) {
         const FVec3          position = LatticePosition(m_spawnedCubes);
         Physics::DynamicBody role {.position = position.Cast<double>()};
         auto                 body = physics->CreateBody(cube, role);
-        if (!body.HasValue() || body.value == Physics::DynamicBodyID::Null())
+        if (!body.HasValue() || body.value == Physics::DynamicBodyID {})
             break;
         const Entity entity = registry->CreateEntity();
         registry->Attach(entity, Components::TransformComponent {.position = position});
@@ -178,7 +178,7 @@ void LogicBenchmark::Step(float fixedDt) {
     size_t bodies = 0;
     for (const Entity entity: m_entities) {
         const auto physicsComponent = registry->Get<Components::DynamicBodyComponent>(entity);
-        if (!physicsComponent || physicsComponent->bodyID == Physics::DynamicBodyID::Null()) {
+        if (!physicsComponent || physicsComponent->bodyID == Physics::DynamicBodyID {}) {
             continue;
         }
         ++bodies;
@@ -203,10 +203,8 @@ void LogicBenchmark::Step(float fixedDt) {
     m_metrics.avgTickTimeMs += (tickMilliseconds - m_metrics.avgTickTimeMs) / static_cast<float>(m_metrics.totalTicks);
     m_metrics.totalTimeSec        = m_clock.WallTimeSinceStart() - m_runStartSeconds;
     m_metrics.entityCount         = bodies;
-    COM::LogicWorldInfo info {};
-    auto                output = COM::OutChain(info);
-    if (m_world->GetInfo(output.Head()).HasValue())
-        m_metrics.activePhysicsBodies = info.activePhysicsBodies;
+    if (const auto info = m_world->GetInfo(); info.HasValue())
+        m_metrics.activePhysicsBodies = info.value.activePhysicsBodies;
 
     if (m_history.size() == kHistoryCapacity) {
         m_history.erase(m_history.begin());

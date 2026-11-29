@@ -162,7 +162,7 @@ struct MorphPosePassSuite {
         }
 
         auto& rc = *engine.Graphics();
-        const ZHLN::Mesh box = rc.CreateBoxMesh({0.6f, 0.6f, 0.6f}, {0.85f, 0.45f, 0.2f, 1.0f});
+        const ZHLN::Mesh box = rc.CreateBoxMesh({0.6f, 0.6f, 0.6f}, {0.85f, 0.45f, 0.2f, 1.0f}).ValueOr(ZHLN::Mesh {});
 
         std::vector<float> deltas(static_cast<size_t>(box.vertexCount) * kMorphTargets * 4, 0.0f);
         for (uint32_t vertex = 0; vertex < box.vertexCount; ++vertex) {
@@ -225,7 +225,8 @@ struct MorphPosePassSuite {
         }));
         if (!reg.HasValue()) return 0u;
         if (degenerateClip) {
-            auto rig = ZHLN::Animation::LoadPrefabRig(*engine.Assets(), reg.value);
+            const ZHLN::AssetID prefabAsset {reg.value};
+            auto rig = ZHLN::Animation::LoadPrefabRig(*engine.Assets(), prefabAsset);
             if (!rig.has_value()) return 0u;
             ZHLN::AnimationClip badClip {};
             badClip.name     = ZHLN::String64("MorphWeightsNoKeys");
@@ -237,14 +238,14 @@ struct MorphPosePassSuite {
             badChan.keyValues       = {0.25f, 0.75f};
             badClip.channels.push_back(std::move(badChan));
             rig->animations.push_back(std::move(badClip));
-            s_animCtx.CacheRig(reg.value, std::move(*rig));
+            s_animCtx.CacheRig(prefabAsset, std::move(*rig));
         }
         return reg.value;
     }
 
     struct Instance {
-        ZHLN::Entity root = ZHLN::Entity::Null();
-        ZHLN::Entity mesh = ZHLN::Entity::Null();
+        ZHLN::Entity root {};
+        ZHLN::Entity mesh {};
     };
 
     // Spawns `count` instances of `prefab`, laid out in a row so the stress case
@@ -256,7 +257,7 @@ struct MorphPosePassSuite {
 
         for (uint32_t i = 0; i < count; ++i) {
             const float x = (static_cast<float>(i) - (static_cast<float>(count) - 1.0f) * 0.5f) * 1.5f;
-            engine.Assets()->Instantiate(
+            (void)engine.Assets()->Instantiate(
                 prefabHash,
                 ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{x, 1.0, 0.0}},
                 ZHLN::COM::SpawnAnimationDesc {},
@@ -265,12 +266,12 @@ struct MorphPosePassSuite {
         }
 
         ZHLN::Animation::Sync(reg, s_animCtx);
-        const std::string   vPath         = engine.Assets()->PrefabVirtualPath(prefabHash);
-        const ZHLN::AssetID expectedAsset = ZHLN::HashAssetPath(std::string_view(vPath));
+        const std::string   vPath         = engine.Assets()->PrefabVirtualPath(prefabHash).value_or(std::string {});
+        const ZHLN::AssetID expectedAsset {ZHLN::HashAssetPath(std::string_view(vPath))};
         std::vector<Instance> instances;
         for (ZHLN::Entity mesh: reg.EntitiesWith<ZHLN::Components::MeshComponent>()) {
             auto hier = reg.Get<ZHLN::Components::HierarchyComponent>(mesh);
-            if (!hier || hier->parent == ZHLN::Entity::Null()) {
+            if (!hier || hier->parent == ZHLN::Entity {}) {
                 continue;
             }
             auto animator = reg.Get<ZHLN::Animation::AnimatorComponent>(hier->parent);

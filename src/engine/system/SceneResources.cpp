@@ -13,38 +13,38 @@
 namespace ZHLN::SceneResources {
 
 void Release(PhysicsContext& physics, Components::StaticBodyComponent& component) {
-    if (const auto id = std::exchange(component.bodyID, Physics::StaticBodyID::Null()); id != Physics::StaticBodyID::Null()) {
+    if (const auto id = std::exchange(component.bodyID, Physics::StaticBodyID {}); id != Physics::StaticBodyID {}) {
         physics.DestroyBody(id);
     }
 }
 
 void Release(PhysicsContext& physics, Components::KinematicBodyComponent& component) {
-    if (const auto id = std::exchange(component.bodyID, Physics::KinematicBodyID::Null()); id != Physics::KinematicBodyID::Null()) {
+    if (const auto id = std::exchange(component.bodyID, Physics::KinematicBodyID {}); id != Physics::KinematicBodyID {}) {
         physics.DestroyBody(id);
     }
 }
 
 void Release(PhysicsContext& physics, Components::DynamicBodyComponent& component) {
-    if (const auto id = std::exchange(component.bodyID, Physics::DynamicBodyID::Null()); id != Physics::DynamicBodyID::Null()) {
+    if (const auto id = std::exchange(component.bodyID, Physics::DynamicBodyID {}); id != Physics::DynamicBodyID {}) {
         physics.DestroyBody(id);
     }
 }
 
 void Release(PhysicsContext& physics, Components::CharacterBodyComponent& component) {
-    if (const auto id = std::exchange(component.bodyID, Physics::CharacterID::Null()); id != Physics::CharacterID::Null()) {
+    if (const auto id = std::exchange(component.bodyID, Physics::CharacterID {}); id != Physics::CharacterID {}) {
         physics.DestroyBody(id);
     }
 }
 
 void Release(PhysicsContext& physics, Components::SensorComponent& component) {
-    if (const auto id = std::exchange(component.bodyID, Physics::BodyID::Null()); id != Physics::BodyID::Null()) {
+    if (const auto id = std::exchange(component.bodyID, Physics::BodyID {}); id != Physics::BodyID {}) {
         physics.DestroyBody(id);
     }
 }
 
 void Release(PhysicsContext& physics, Components::RagdollComponent& component) {
     component.isAddedToPhysics = false;
-    if (const auto id = std::exchange(component.ragdollID, Physics::RagdollID::Invalid); id != Physics::RagdollID::Invalid) {
+    if (const auto id = std::exchange(component.ragdollID, Physics::RagdollID {}); id != Physics::RagdollID {}) {
         physics.DestroyRagdoll(id);
     }
 }
@@ -74,14 +74,14 @@ void Release(Engine& engine, Components::RagdollComponent& component) {
     // Invalid so repeated retirement (e.g. SceneCleanup followed by Registry::Clear)
     // is a guaranteed no-op.
     component.isAddedToPhysics = false;
-    if (const auto id = std::exchange(component.ragdollID, Physics::RagdollID::Invalid); id != Physics::RagdollID::Invalid) {
+    if (const auto id = std::exchange(component.ragdollID, Physics::RagdollID {}); id != Physics::RagdollID {}) {
         engine.GetWorld().GetArticulationContext().RemoveJointState(id);
         engine.Physics().DestroyRagdoll(id);
     }
 }
 
 void Release(AudioContext& audio, Components::AudioSourceComponent& component) {
-    if (const auto id = std::exchange(component.voiceID, VoiceID::Invalid); id != VoiceID::Invalid) {
+    if (const auto id = std::exchange(component.voiceID, VoiceID {}); id != VoiceID {}) {
         audio.StopVoice(id, component.fadeOut);
     }
 }
@@ -96,7 +96,7 @@ void Release(Engine& engine, Components::SkeletalMeshComponent& component) {
         component.jointOffset = 0;
         component.jointCount  = 0;
     }
-    if (const auto scratch = std::exchange(component.skinnedScratch, BufferID::Invalid); scratch != BufferID::Invalid) {
+    if (const auto scratch = std::exchange(component.skinnedScratch, BufferID {}); scratch != BufferID {}) {
         engine.Render().DestroyBuffer(scratch);
     }
     component.scratchVertexCount = 0;

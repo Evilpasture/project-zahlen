@@ -105,44 +105,34 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
         return doc->NativeSize();
     }
 
-    auto RasterizeData(
+    auto RasterizeDataRaw(
         COM::Span<const uint8_t> svg,
         uint32_t                 width,
         uint32_t                 height,
         SVG::FitMode             fit,
-        SVG::AlphaMode           alpha,
-        COM::Span<uint8_t>       outPixels
-    ) const noexcept -> COM::Result<uint64_t> override {
-        if ((svg.size > 0 && svg.data == nullptr) || (outPixels.size > 0 && outPixels.data == nullptr)) {
+        SVG::AlphaMode           alpha
+    ) const noexcept -> COM::Result<COM::IArrayView<uint8_t>*> override {
+        if (svg.size > 0 && svg.data == nullptr) {
             return COM::Error::NullArgument;
         }
-        const uint64_t requiredBytes = static_cast<uint64_t>(width) * static_cast<uint64_t>(height) * 4ULL;
         if (width == 0 || height == 0) {
             return SVG::Error::InvalidDimensions;
         }
-        if (outPixels.size < requiredBytes || outPixels.data == nullptr) {
-            return COM::Error::InvalidArgument;
-        }
-        const auto raster = _rasterizer.RasterizeData(std::span<const uint8_t>(svg.data, svg.size), width, height, fit, alpha);
+        auto raster = _rasterizer.RasterizeData(std::span<const uint8_t>(svg.data, svg.size), width, height, fit, alpha);
         if (!raster) {
             return raster.error();
         }
-        if (raster->pixels.size() > outPixels.size) {
-            return COM::Error::InvalidArgument;
-        }
-        std::memcpy(outPixels.data, raster->pixels.data(), raster->pixels.size());
-        return static_cast<uint64_t>(raster->pixels.size());
+        return COM::MakeArrayView<uint8_t>(std::move(raster->pixels));
     }
 
-    auto RasterizeVirtualFile(
+    auto RasterizeVirtualFileRaw(
         COM::IAssetLibrary* assets,
         COM::StringView     virtualPath,
         uint32_t            width,
         uint32_t            height,
         SVG::FitMode        fit,
-        SVG::AlphaMode      alpha,
-        COM::Span<uint8_t>  outPixels
-    ) const noexcept -> COM::Result<uint64_t> override {
+        SVG::AlphaMode      alpha
+    ) const noexcept -> COM::Result<COM::IArrayView<uint8_t>*> override {
         if (assets == nullptr) {
             return COM::Error::NullArgument;
         }
@@ -152,19 +142,11 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
         if (width == 0 || height == 0) {
             return SVG::Error::InvalidDimensions;
         }
-        const uint64_t requiredBytes = static_cast<uint64_t>(width) * static_cast<uint64_t>(height) * 4ULL;
-        if (outPixels.size < requiredBytes || outPixels.data == nullptr) {
-            return COM::Error::InvalidArgument;
-        }
-        const auto raster = _rasterizer.RasterizeVirtual(*assets, std::string_view(virtualPath.data, virtualPath.size), width, height, fit, alpha);
+        auto raster = _rasterizer.RasterizeVirtual(*assets, std::string_view(virtualPath.data, virtualPath.size), width, height, fit, alpha);
         if (!raster) {
             return raster.error();
         }
-        if (raster->pixels.size() > outPixels.size) {
-            return COM::Error::InvalidArgument;
-        }
-        std::memcpy(outPixels.data, raster->pixels.data(), raster->pixels.size());
-        return static_cast<uint64_t>(raster->pixels.size());
+        return COM::MakeArrayView<uint8_t>(std::move(raster->pixels));
     }
 
     auto UploadDataTexture(

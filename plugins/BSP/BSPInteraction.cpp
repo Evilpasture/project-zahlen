@@ -206,7 +206,7 @@ auto FindMatchingEntity(const COM::IEntities& entities, std::string_view matchNa
             return e;
         }
     }
-    return ZHLN::Entity::Null();
+    return ZHLN::Entity {};
 }
 
 // --- The describe pass ------------------------------------------------------
@@ -336,7 +336,7 @@ auto DescribeInteractiveEntities(const COM::IEntities& entities, const Map& map,
 
         record.matchName = record.targetName.empty() ? FallbackMatchName(className, record.model) : record.targetName;
         record.entity    = FindMatchingEntity(entities, record.matchName, record.model);
-        if (record.entity == ZHLN::Entity::Null()) {
+        if (record.entity == ZHLN::Entity {}) {
             continue;
         }
 

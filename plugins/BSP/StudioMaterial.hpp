@@ -17,7 +17,7 @@ auto LoadTextureFromBytes(Upload& upload, std::string_view name, std::span<const
         return upload(name, rgba, Extent2D {image->width, image->height}, isSRGB);
     }
 
-    return TextureID::Invalid;
+    return TextureID {};
 }
 
 template <typename Upload>

@@ -256,6 +256,12 @@ class HashMap {
             }
             uint64_t scrambled = Mix64(val);
             return static_cast<size_t>(scrambled >> (64 - std::countr_zero(_capacity)));
+        } else if constexpr (sizeof(Key) == 8 && std::is_trivially_copyable_v<Key> && std::has_unique_object_representations_v<Key>) {
+            uint64_t scrambled = Mix64(std::bit_cast<uint64_t>(key));
+            return static_cast<size_t>(scrambled >> (64 - std::countr_zero(_capacity)));
+        } else if constexpr (sizeof(Key) == 4 && std::is_trivially_copyable_v<Key> && std::has_unique_object_representations_v<Key>) {
+            uint64_t scrambled = Mix64(static_cast<uint64_t>(std::bit_cast<uint32_t>(key)));
+            return static_cast<size_t>(scrambled >> (64 - std::countr_zero(_capacity)));
         } else if constexpr (requires {
                                  key.data();
                                  key.length();

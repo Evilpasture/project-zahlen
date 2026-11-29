@@ -1090,8 +1090,8 @@ struct StubEngine final: ZHLN::COM::Implements<StubEngine, ZHLN::COM::IEngine> {
     ZHLN::WindowID PrimaryWindow() const noexcept override {
         return {};
     }
-    uint32_t WindowsRaw(ZHLN::WindowID*, uint32_t) const noexcept override {
-        return 0;
+    ZHLN::COM::Result<ZHLN::COM::IArrayView<ZHLN::WindowID>*> WindowsRaw() const noexcept override {
+        return ZHLN::COM::MakeEmptyArrayView<ZHLN::WindowID>();
     }
     ZHLN::Extent2D WindowExtent(ZHLN::WindowID) const noexcept override {
         return {};
@@ -1124,14 +1124,14 @@ struct StubEngine final: ZHLN::COM::Implements<StubEngine, ZHLN::COM::IEngine> {
     ZHLN::COM::Result<void> SetClipboardText(ZHLN::COM::StringView) noexcept override {
         return {};
     }
-    ZHLN::COM::Result<uint32_t> ClipboardTextRaw(char*, uint32_t) const noexcept override {
-        return uint32_t {0};
+    ZHLN::COM::Result<ZHLN::COM::IArrayView<char>*> ClipboardTextRaw() const noexcept override {
+        return ZHLN::COM::MakeEmptyArrayView<char>();
     }
     ZHLN::COM::Result<void> SetFileDropCallback(ZHLN::WindowID, ZHLN::COM::FileDropCallback, void*) noexcept override {
         return {};
     }
-    ZHLN::COM::Result<void> ReadHostInput(ZHLN::WindowID, ZHLN::COM::ChainOutNode*, bool) noexcept override {
-        return {};
+    ZHLN::COM::Result<ZHLN::COM::HostInputInfo> ReadHostInput(ZHLN::WindowID, bool) noexcept override {
+        return ZHLN::COM::HostInputInfo {};
     }
     ZHLN::COM::Result<void> SubmitUI(ZHLN::WindowID, const ZHLN::COM::ChainInNode*) noexcept override {
         return {};
@@ -1140,11 +1140,11 @@ struct StubEngine final: ZHLN::COM::Implements<StubEngine, ZHLN::COM::IEngine> {
 
 // The detail the layer attached to the last recorded error code.
 [[nodiscard]] auto RecordedDetail(ZHLN::COM::IErrorRegistry& registry) -> std::string {
-    ZHLN::COM::ErrorRecord record {};
-    if (!registry.LastError(ZHLN::COM::OutChain(record).Head()).HasValue()) {
+    const auto record = registry.LastError();
+    if (!record.HasValue()) {
         return {};
     }
-    return std::string(std::string_view(record.detail));
+    return std::string(std::string_view(record.value.detail));
 }
 
 struct HostState {

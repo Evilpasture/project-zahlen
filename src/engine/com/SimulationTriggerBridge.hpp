@@ -24,51 +24,48 @@ template <typename CompT>
             return e;
         }
     }
-    return Entity::Null();
+    return Entity {};
 }
 
 [[nodiscard]] inline auto ResolveBodyEntity(const ECS::Registry& registry, Physics::BodyID id) noexcept -> Entity {
-    if (id == Physics::BodyID::Null()) return Entity::Null();
-    if (const Entity e = FindEntityWithBodyInPool<Components::SensorComponent>(registry, id); e != Entity::Null()) {
+    if (id == Physics::BodyID {}) return Entity {};
+    if (const Entity e = FindEntityWithBodyInPool<Components::SensorComponent>(registry, id); e != Entity {}) {
         return e;
     }
-    if (const Entity e = FindEntityWithBodyInPool<Components::CharacterBodyComponent>(registry, id); e != Entity::Null()) {
+    if (const Entity e = FindEntityWithBodyInPool<Components::CharacterBodyComponent>(registry, id); e != Entity {}) {
         return e;
     }
-    if (const Entity e = FindEntityWithBodyInPool<Components::DynamicBodyComponent>(registry, id); e != Entity::Null()) {
+    if (const Entity e = FindEntityWithBodyInPool<Components::DynamicBodyComponent>(registry, id); e != Entity {}) {
         return e;
     }
-    if (const Entity e = FindEntityWithBodyInPool<Components::KinematicBodyComponent>(registry, id); e != Entity::Null()) {
+    if (const Entity e = FindEntityWithBodyInPool<Components::KinematicBodyComponent>(registry, id); e != Entity {}) {
         return e;
     }
     return FindEntityWithBodyInPool<Components::StaticBodyComponent>(registry, id);
 }
 
 [[nodiscard]] inline auto CollectSimulationTriggerEvents(
-    const PhysicsContext& sim, const ECS::Registry& registry, TriggerEvent* events, uint32_t capacity
-) noexcept -> uint32_t {
+    const PhysicsContext& sim, const ECS::Registry& registry
+) noexcept -> Result<IArrayView<TriggerEvent>*> {
     const uint32_t sensorCount = sim.CopySensorContactEvents(nullptr, 0U);
-    if (sensorCount == 0U) return 0U;
+    if (sensorCount == 0U) return MakeEmptyArrayView<TriggerEvent>();
 
     std::vector<Physics::ContactEvent> sensorContacts(sensorCount);
-    const uint32_t                     copied      = sim.CopySensorContactEvents(sensorContacts.data(), sensorCount);
-    const bool                         writeOutput = (events != nullptr && capacity > 0U);
-    uint32_t                           total       = 0U;
+    const uint32_t                     copied = sim.CopySensorContactEvents(sensorContacts.data(), sensorCount);
+    std::vector<TriggerEvent>          events;
+    events.reserve(copied * 2U);
 
     const auto emit = [&](Physics::BodyID sensorBody, Physics::BodyID otherBody, const Physics::ContactEvent& src,
                           float normalSign) noexcept {
-        if (writeOutput && total < capacity) {
-            events[total] = TriggerEvent {
-                .sensorEntity  = ResolveBodyEntity(registry, sensorBody),
-                .otherEntity   = ResolveBodyEntity(registry, otherBody),
-                .sensorBody    = sensorBody,
-                .otherBody     = otherBody,
-                .contactPoint  = src.contactPoint,
-                .contactNormal = src.contactNormal * normalSign,
-                .type          = src.type,
-            };
-        }
-        ++total;
+        events.push_back(TriggerEvent {
+            .sensorEntity  = ResolveBodyEntity(registry, sensorBody),
+            .otherEntity   = ResolveBodyEntity(registry, otherBody),
+            .sensorBody    = sensorBody,
+            .otherBody     = otherBody,
+            .contactPoint  = src.contactPoint,
+            .contactNormal = src.contactNormal * normalSign,
+            .type          = src.type,
+        });
     };
 
     for (uint32_t i = 0; i < copied; ++i) {
@@ -85,15 +82,15 @@ template <typename CompT>
         } else {
             const Entity e1 = ResolveBodyEntity(registry, src.body1);
             const Entity e2 = ResolveBodyEntity(registry, src.body2);
-            if (e2 != Entity::Null() && registry.Get<Components::SensorComponent>(e2) &&
-                (e1 == Entity::Null() || !registry.Get<Components::SensorComponent>(e1))) {
+            if (e2 != Entity {} && registry.Get<Components::SensorComponent>(e2) &&
+                (e1 == Entity {} || !registry.Get<Components::SensorComponent>(e1))) {
                 emit(src.body2, src.body1, src, -1.0f);
             } else {
                 emit(src.body1, src.body2, src, 1.0f);
             }
         }
     }
-    return total;
+    return MakeArrayView<TriggerEvent>(std::move(events));
 }
 
 } // namespace ZHLN::COM::SimulationTriggerBridge

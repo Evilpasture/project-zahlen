@@ -120,7 +120,10 @@ class LoggerHub final: public Implements<LoggerHub, ILoggerHub> {
 
 } // namespace
 
-auto CreateLoggerRaw(const ChainInNode* config) noexcept -> Result<ILoggerHub*> {
+auto CreateLoggerRaw(const ChainInNode* config, const uint64_t contractHash) noexcept -> Result<ILoggerHub*> {
+    if (contractHash != LoggerContractHash()) {
+        return Error::LayoutMismatch;
+    }
     auto* hub = new (std::nothrow) LoggerHub();
     if (hub == nullptr) {
         return Error::AllocationFailed;

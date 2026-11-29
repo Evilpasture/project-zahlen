@@ -35,7 +35,7 @@ struct ReflectionsTestSuite {
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(LightingRTTestError::EngineInitFailed);
             }
-            if (!engine->Graphics()->Info().rayTracingSupported) {
+            if (!engine->Graphics()->Info().ValueOr(ZHLN::COM::GraphicsDeviceInfo {}).rayTracingSupported) {
                 return {};
             }
 
@@ -45,7 +45,7 @@ struct ReflectionsTestSuite {
                 auto& reg = *engine->Entities();
                 auto& rc = *engine->Graphics();
 
-                engine->Graphics()->PatchSettings([](auto& gfx) {
+                (void)engine->Graphics()->PatchSettings([](auto& gfx) {
                     gfx.environment.fullBright       = 0;
                     gfx.environment.ambientExposure  = 6.0f;
                     gfx.post.enableSSR               = 1;
@@ -138,10 +138,10 @@ struct ReflectionsTestSuite {
                         return false;
                     }
 
-                    eng.Graphics()->PatchSettings([](auto& gfx) { gfx.rayTracing.enableReflections = false; });
+                    (void)eng.Graphics()->PatchSettings([](auto& gfx) { gfx.rayTracing.enableReflections = false; });
                     TickFrames(eng, 2);
                     const RgbImage off = Capture(eng, "headless_lighting_rt_reflect_rtr_off.ppm");
-                    eng.Graphics()->PatchSettings([](auto& gfx) { gfx.rayTracing.enableReflections = true; });
+                    (void)eng.Graphics()->PatchSettings([](auto& gfx) { gfx.rayTracing.enableReflections = true; });
                     if (!ZHLN::Test::ExpectTrue(off.Valid())) {
                         captureFailed = true;
                         return false;
@@ -198,7 +198,7 @@ struct ReflectionsTestSuite {
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(LightingRTTestError::EngineInitFailed);
             }
-            if (!engine->Graphics()->Info().rayTracingSupported) {
+            if (!engine->Graphics()->Info().ValueOr(ZHLN::COM::GraphicsDeviceInfo {}).rayTracingSupported) {
                 return {};
             }
 
@@ -208,7 +208,7 @@ struct ReflectionsTestSuite {
                 auto& reg = *engine->Entities();
                 auto& rc = *engine->Graphics();
 
-                engine->Graphics()->PatchSettings([](auto& gfx) {
+                (void)engine->Graphics()->PatchSettings([](auto& gfx) {
                     gfx.environment.fullBright       = 0;
                     gfx.environment.ambientExposure  = 6.0f;
                     gfx.post.enableSSR               = 1;
@@ -316,10 +316,10 @@ struct ReflectionsTestSuite {
                         return false;
                     }
 
-                    eng.Graphics()->PatchSettings([](auto& gfx) { gfx.rayTracing.enableReflections = false; });
+                    (void)eng.Graphics()->PatchSettings([](auto& gfx) { gfx.rayTracing.enableReflections = false; });
                     TickFrames(eng, 2);
                     const RgbImage off = Capture(eng, "headless_lighting_multi_emissive_rtr_off.ppm");
-                    eng.Graphics()->PatchSettings([](auto& gfx) { gfx.rayTracing.enableReflections = true; });
+                    (void)eng.Graphics()->PatchSettings([](auto& gfx) { gfx.rayTracing.enableReflections = true; });
                     if (!ZHLN::Test::ExpectTrue(off.Valid())) {
                         captureFailed = true;
                         return false;
@@ -495,7 +495,7 @@ struct ReflectionsTestSuite {
                 auto& reg = *engine->Entities();
                 auto& rc = *engine->Graphics();
 
-                engine->Graphics()->PatchSettings([](auto& gfx) {
+                (void)engine->Graphics()->PatchSettings([](auto& gfx) {
                     gfx.environment.fullBright       = 0;
                     gfx.post.exposure                = 0.015f;
                     gfx.environment.ambientExposure  = 6.0f;

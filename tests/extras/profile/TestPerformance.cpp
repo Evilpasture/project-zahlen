@@ -66,13 +66,13 @@ struct PerformanceTestSuite {
                 const auto b = sim.CreateBoxBody({0.25f, 0.25f, 0.25f}, {.position = {static_cast<double>(i % 16) - 8.0, 2.0 + (i / 16), 0.0}});
                 spawned.push_back(ents.Spawn(
                     ZHLN::Components::TransformComponent {.position = {static_cast<float>(i), 1.0f, 0.0f}},
-                    ZHLN::Components::DynamicBodyComponent {.bodyID = b.HasValue() ? b.value : ZHLN::Physics::DynamicBodyID::Null()}
+                    ZHLN::Components::DynamicBodyComponent {.bodyID = b.HasValue() ? b.value : ZHLN::Physics::DynamicBodyID {}}
                 ));
             }
             for (int step = 0; step < 15; ++step) {
                 ZHLN::Test::ExpectTrue(world.Advance(1.0f / 60.0f).HasValue());
             }
-            const auto hit = sim.Raycast({0.0, 5.0, 0.0}, {0.0f, -1.0f, 0.0f}, 20.0f, ZHLN::Physics::BodyID::Null());
+            const auto hit = sim.Raycast({0.0, 5.0, 0.0}, {0.0f, -1.0f, 0.0f}, 20.0f, ZHLN::Physics::BodyID {});
             ZHLN::Test::ExpectTrue(hit.hasHit);
             world.Clear();
             return {};

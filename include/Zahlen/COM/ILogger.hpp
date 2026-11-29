@@ -33,8 +33,10 @@
 #include <Zahlen/Common.h>
 #include <Zahlen/Config.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
+#include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
+#include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/COM/Types.hpp>
 #include <cstdint>
 #include <expected>
@@ -59,6 +61,13 @@ struct ILoggerHub : ILogger {
   protected:
     ~ILoggerHub() = default;
 };
+
+static_assert(AuditInterfaceABI<ILogger>(), "ILogger violates the COM ABI rules.");
+static_assert(AuditInterfaceABI<ILoggerHub>(), "ILoggerHub violates the COM ABI rules.");
+
+[[nodiscard]] consteval auto LoggerContractHash() noexcept -> uint64_t {
+    return CombinedContractHash<ILogger, ILoggerHub>();
+}
 
 // ---- Consumer-TU logging (never in the vtable) -----------------------------
 // Formats one line and hands it over. Deliberately COM-shaped: COM::LogSeverity,
@@ -102,7 +111,12 @@ inline void Log(ILogger* logger, const LogContext ctx, Args&&... args) noexcept 
 // ConsoleSinkConfig and FileSinkConfig chain nodes; with no sink nodes the
 // hub gets one console sink. The returned hub has one reference, already
 // taken -- adopt it, do not AddRef it.
-ZHLN_API auto CreateLoggerRaw(const ChainInNode* config = nullptr) noexcept -> Result<ILoggerHub*>;
+ZHLN_API auto CreateLoggerRaw(
+    const ChainInNode* config       = nullptr,
+    uint64_t           contractHash = LoggerContractHash()
+) noexcept -> Result<ILoggerHub*>;
+
+static_assert(AuditFunctionABI<&CreateLoggerRaw>(), "CreateLoggerRaw violates the COM ABI rules.");
 
 [[nodiscard]] inline auto CreateLogger(const ChainInNode* config = nullptr) noexcept
     -> std::expected<Ref<ILoggerHub>, ErrorCode> {

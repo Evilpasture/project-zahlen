@@ -16,6 +16,7 @@
 // branch, so one declaration is the final overrider for all of them.
 
 #include <Zahlen/Core/COM/IObject.hpp>
+#include <Zahlen/Core/COM/Types.hpp>
 #include <Zahlen/Core/Reflection/Class.hpp>
 
 #include <atomic>
@@ -67,19 +68,66 @@ template <typename Return>
     }
 }
 
-// A parameter lives only for the duration of the call, so a reference is
-// just an address the callee reads and carries no lifetime question. It is
-// therefore audited as the type referred to, which keeps `const Transform&`
-// usable while still rejecting `const std::string&` for the real reason:
-// std::string is not trivially copyable, so its layout and its allocator
-// would have to match on both sides.
+template <typename T>
+struct IsMutableSpan : std::false_type {};
+
+template <typename E>
+struct IsMutableSpan<Span<E>> : std::bool_constant<!std::is_const_v<E>> {};
+
+// Parameters are strictly inputs: outputs must travel through the return slot
+// (Result<T>, Option<T>, or a refcounted COM interface pointer). Mutable
+// references, rvalue references, mutable Span<T> views, and non-const data
+// pointers are rejected at compile time. `const T&` and `const T*` borrows of
+// fixed-layout values remain allowed, along with function pointers, COM
+// interface pointers (`IObject` descendants), and `void*` callback cookies
+// (paired with a function pointer in CallbackCookieRule).
 template <typename Parameter>
 [[nodiscard]] consteval bool ParameterCompliant() noexcept {
+    if constexpr (std::is_rvalue_reference_v<Parameter>) {
+        return false;
+    } else if constexpr (std::is_lvalue_reference_v<Parameter> &&
+                         !std::is_const_v<std::remove_reference_t<Parameter>>) {
+        return false;
+    }
+
     using Bare = std::remove_cvref_t<Parameter>;
+
+    if constexpr (IsMutableSpan<Bare>::value) {
+        return false;
+    }
+
     if constexpr (std::is_pointer_v<Bare>) {
-        return true;
+        using Pointee = std::remove_pointer_t<Bare>;
+        using Clean   = std::remove_cv_t<Pointee>;
+        if constexpr (std::is_function_v<Pointee>) {
+            return true;
+        } else if constexpr (std::is_void_v<Pointee>) {
+            return true;
+        } else if constexpr (std::is_class_v<Clean> && !Reflect::IsCompleteType<Clean>()) {
+            constexpr std::string_view name = Reflect::TypeName<Clean>();
+            return name.size() >= 2 && name[0] == 'I' && (name[1] >= 'A' && name[1] <= 'Z');
+        } else if constexpr (std::is_base_of_v<IObject, Clean>) {
+            return true;
+        } else {
+            return std::is_const_v<Pointee> &&
+                   std::is_standard_layout_v<Clean> &&
+                   std::is_trivially_copyable_v<Clean>;
+        }
     } else {
         return std::is_standard_layout_v<Bare> && std::is_trivially_copyable_v<Bare>;
+    }
+}
+
+template <typename... Params>
+[[nodiscard]] consteval bool CallbackCookieRule() noexcept {
+    constexpr bool hasMutableVoidPtr =
+        (std::is_same_v<std::remove_cvref_t<Params>, void*> || ...);
+    if constexpr (!hasMutableVoidPtr) {
+        return true;
+    } else {
+        return ((std::is_pointer_v<std::remove_cvref_t<Params>> &&
+                 std::is_function_v<std::remove_pointer_t<std::remove_cvref_t<Params>>>) ||
+                ...);
     }
 }
 
@@ -88,7 +136,9 @@ struct ParameterAudit;
 
 template <typename... Parameters>
 struct ParameterAudit<std::tuple<Parameters...>> {
-    static constexpr bool kCompliant = (... && ParameterCompliant<Parameters>());
+    static constexpr bool kCompliant =
+        (... && ParameterCompliant<Parameters>()) &&
+        CallbackCookieRule<Parameters...>();
 };
 
 // A method that takes std::string by value is noexcept and returns void, so
