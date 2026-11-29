@@ -277,7 +277,7 @@ my @SKIP_PREFIXES = ('src/vulkan/');
 # be found by looking for the names that exist, so a leftover
 # `#include "Types.hpp"` resolves nowhere and is indistinguishable from an
 # external header by spelling alone.
-my %RETIRED_HEADERS = map { $_ => 1 } ('Types.hpp', 'COMTypes.hpp', 'ExplosionHost.hpp', 'LightningHost.hpp', 'TerrainHost.hpp', 'AnimationContext.hpp', 'CrashState.hpp', 'CrashObservers.hpp', 'Pair.hpp', 'NativeSurfaceInternal.hpp', 'ValueTypes.hpp');
+my %RETIRED_HEADERS = map { $_ => 1 } ('Types.hpp', 'COMTypes.hpp', 'ExplosionHost.hpp', 'LightningHost.hpp', 'TerrainHost.hpp', 'AnimationContext.hpp', 'CrashState.hpp', 'CrashObservers.hpp', 'Pair.hpp', 'NativeSurfaceInternal.hpp', 'ValueTypes.hpp', 'SpawnParams.hpp');
 
 # Every tracked name in one alternation, so a file is scanned once for all of
 # them rather than once per symbol. Longest first: with word boundaries a

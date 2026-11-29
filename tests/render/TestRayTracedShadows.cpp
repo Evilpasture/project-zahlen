@@ -6,7 +6,6 @@
 // Split out of TestLightingRayTraced.cpp; the shared error enum, frame I/O
 // and engine fixture live in LightingRTCommon.hpp.
 
-#include <Zahlen/Engine/SpawnParams.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Vec3.hpp>
@@ -57,8 +56,10 @@ struct RayTracedShadowsTestSuite {
                 if (!ZHLN::Test::ExpectTrue(floorMatRes.HasValue())) {
                     return std::unexpected(LightingRTTestError::MaterialCreationFailed);
                 }
-                engine->Assets()->SpawnPlane(400.0f, {0.55f, 0.55f, 0.55f, 1.0f},
-                    ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 0.0, 0.0}, .createPhysics = false, .materialOverride = *floorMatRes});
+                engine->Assets()->SpawnPlane(
+                    400.0f, {0.55f, 0.55f, 0.55f, 1.0f},
+                    ZHLN::COM::SpawnVisualOverride {.material = *floorMatRes}
+                );
 
                 const ZHLN::Entity sunEnt = reg.Spawn();
                 reg.AttachMany(
@@ -97,8 +98,11 @@ struct RayTracedShadowsTestSuite {
                     captureFailed = false;
                     auto& reg = *eng.Entities();
 
-                    const ZHLN::Entity occluder = eng.Assets()->SpawnBox({0.5f, 3.0f, 4.0f},
-                        ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 3.0, -8.0}, .createPhysics = false, .color = {0.7f, 0.7f, 0.7f, 1.0f}});
+                    const ZHLN::Entity occluder = eng.Assets()->SpawnBox(
+                        {0.5f, 3.0f, 4.0f},
+                        ZHLN::COM::SpawnPose {.position = {0.0, 3.0, -8.0}},
+                        ZHLN::COM::SpawnVisualOverride {.color = {0.7f, 0.7f, 0.7f, 1.0f}}
+                    );
 
                     TickFrames(eng, 2);
 

@@ -8,7 +8,6 @@
 // Split out of TestLightingRayTraced.cpp; the shared error enum, frame I/O
 // and engine fixture live in LightingRTCommon.hpp.
 
-#include <Zahlen/Engine/SpawnParams.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Vec3.hpp>
@@ -57,8 +56,10 @@ struct ReflectionsTestSuite {
                 if (!ZHLN::Test::ExpectTrue(mirrorMatRes.HasValue())) {
                     return std::unexpected(LightingRTTestError::MaterialCreationFailed);
                 }
-                engine->Assets()->SpawnPlane(120.0f, {0.85f, 0.85f, 0.88f, 1.0f},
-                    ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 0.0, 0.0}, .createPhysics = false, .materialOverride = *mirrorMatRes});
+                engine->Assets()->SpawnPlane(
+                    120.0f, {0.85f, 0.85f, 0.88f, 1.0f},
+                    ZHLN::COM::SpawnVisualOverride {.material = *mirrorMatRes}
+                );
 
                 auto emissiveMatRes = rc.CreateMaterial(
                     ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 0.55f, .baseColor = {1.0f, 0.06f, 0.04f, 1.0f}, .emissive = {1.0f, 0.0f, 0.0f, 1.0f}}
@@ -66,8 +67,11 @@ struct ReflectionsTestSuite {
                 if (!ZHLN::Test::ExpectTrue(emissiveMatRes.HasValue())) {
                     return std::unexpected(LightingRTTestError::MaterialCreationFailed);
                 }
-                engine->Assets()->SpawnBox({0.5f, 0.5f, 0.5f},
-                    ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 3.0, 0.0}, .createPhysics = false, .materialOverride = *emissiveMatRes});
+                engine->Assets()->SpawnBox(
+                    {0.5f, 0.5f, 0.5f},
+                    ZHLN::COM::SpawnPose {.position = {0.0, 3.0, 0.0}},
+                    ZHLN::COM::SpawnVisualOverride {.material = *emissiveMatRes}
+                );
 
                 const ZHLN::Entity sunEnt = reg.Spawn();
                 reg.AttachMany(
@@ -233,8 +237,10 @@ struct ReflectionsTestSuite {
                     return std::unexpected(LightingRTTestError::MaterialCreationFailed);
                 }
 
-                engine->Assets()->SpawnPlane(120.0f, {0.9f, 0.9f, 0.95f, 1.0f},
-                    ZHLN::PrefabFactory::SpawnParams {.position = {0, 0, 0}, .createPhysics = false, .materialOverride = *mirrorMat});
+                engine->Assets()->SpawnPlane(
+                    120.0f, {0.9f, 0.9f, 0.95f, 1.0f},
+                    ZHLN::COM::SpawnVisualOverride {.material = *mirrorMat}
+                );
 
                 // 4 Distinct High-Luminance Emissive Geometric Emitters at Y = 3.0, Z = 0.0:
                 //   Emitter 1: X = -4.5 (Pure Red)
@@ -254,14 +260,26 @@ struct ReflectionsTestSuite {
                     ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 0.5f, .baseColor = {1.0f, 0.9f, 0.05f, 1.0f}, .emissive = {5.0f, 4.5f, 0.0f, 1.0f}}
                 );
 
-                engine->Assets()->SpawnBox({0.5f, 0.5f, 0.5f},
-                    ZHLN::PrefabFactory::SpawnParams {.position = {-4.5, 3.0, 0.0}, .createPhysics = false, .materialOverride = *matEmissiveRed});
-                engine->Assets()->SpawnBox({0.5f, 0.5f, 0.5f},
-                    ZHLN::PrefabFactory::SpawnParams {.position = {-1.5, 3.0, 0.0}, .createPhysics = false, .materialOverride = *matEmissiveGrn});
-                engine->Assets()->SpawnBox({0.5f, 0.5f, 0.5f},
-                    ZHLN::PrefabFactory::SpawnParams {.position = {1.5, 3.0, 0.0}, .createPhysics = false, .materialOverride = *matEmissiveBlu});
-                engine->Assets()->SpawnBox({0.5f, 0.5f, 0.5f},
-                    ZHLN::PrefabFactory::SpawnParams {.position = {4.5, 3.0, 0.0}, .createPhysics = false, .materialOverride = *matEmissiveYel});
+                engine->Assets()->SpawnBox(
+                    {0.5f, 0.5f, 0.5f},
+                    ZHLN::COM::SpawnPose {.position = {-4.5, 3.0, 0.0}},
+                    ZHLN::COM::SpawnVisualOverride {.material = *matEmissiveRed}
+                );
+                engine->Assets()->SpawnBox(
+                    {0.5f, 0.5f, 0.5f},
+                    ZHLN::COM::SpawnPose {.position = {-1.5, 3.0, 0.0}},
+                    ZHLN::COM::SpawnVisualOverride {.material = *matEmissiveGrn}
+                );
+                engine->Assets()->SpawnBox(
+                    {0.5f, 0.5f, 0.5f},
+                    ZHLN::COM::SpawnPose {.position = {1.5, 3.0, 0.0}},
+                    ZHLN::COM::SpawnVisualOverride {.material = *matEmissiveBlu}
+                );
+                engine->Assets()->SpawnBox(
+                    {0.5f, 0.5f, 0.5f},
+                    ZHLN::COM::SpawnPose {.position = {4.5, 3.0, 0.0}},
+                    ZHLN::COM::SpawnVisualOverride {.material = *matEmissiveYel}
+                );
 
                 const bool camOk = engine->Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
                     auto& cam = c.camera;
@@ -487,14 +505,19 @@ struct ReflectionsTestSuite {
                 });
 
                 auto floorMat = rc.CreateMaterial(ZHLN::MaterialDesc {.metallic = 0.5f, .roughness = 0.25f, .baseColor = {0.6f, 0.6f, 0.65f, 1.0f}});
-                engine->Assets()->SpawnPlane(80.0f, {0.6f, 0.6f, 0.65f, 1.0f},
-                    ZHLN::PrefabFactory::SpawnParams {.position = {0, 0, 0}, .createPhysics = false, .materialOverride = *floorMat});
+                engine->Assets()->SpawnPlane(
+                    80.0f, {0.6f, 0.6f, 0.65f, 1.0f},
+                    ZHLN::COM::SpawnVisualOverride {.material = *floorMat}
+                );
 
                 auto monolithMat = rc.CreateMaterial(
                     ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 0.2f, .baseColor = {0.0f, 1.0f, 1.0f, 1.0f}, .emissive = {0.0f, 20.0f, 20.0f, 1.0f}}
                 );
-                engine->Assets()->SpawnBox({0.8f, 2.5f, 0.8f},
-                    ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 2.5, 0.0}, .createPhysics = false, .materialOverride = *monolithMat});
+                engine->Assets()->SpawnBox(
+                    {0.8f, 2.5f, 0.8f},
+                    ZHLN::COM::SpawnPose {.position = {0.0, 2.5, 0.0}},
+                    ZHLN::COM::SpawnVisualOverride {.material = *monolithMat}
+                );
 
                 auto goldMat      = rc.CreateMaterial(ZHLN::MaterialDesc {.metallic = 1.0f, .roughness = 0.15f, .baseColor = {1.0f, 0.76f, 0.14f, 1.0f}});
                 auto roughPlastic = rc.CreateMaterial(ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 0.8f, .baseColor = {0.8f, 0.2f, 0.2f, 1.0f}});
@@ -505,10 +528,11 @@ struct ReflectionsTestSuite {
                             continue;
                         float px = static_cast<float>(x) * 3.5f;
                         float pz = static_cast<float>(z) * 3.5f;
-                        engine->Assets()->SpawnBox({0.5f, 0.5f, 0.5f},
-                            ZHLN::PrefabFactory::SpawnParams {
-                                .position = {px, 0.5, pz}, .createPhysics = false, .materialOverride = ((x + z) % 2 == 0) ? *goldMat : *roughPlastic
-                            });
+                        engine->Assets()->SpawnBox(
+                            {0.5f, 0.5f, 0.5f},
+                            ZHLN::COM::SpawnPose {.position = {px, 0.5, pz}},
+                            ZHLN::COM::SpawnVisualOverride {.material = ((x + z) % 2 == 0) ? *goldMat : *roughPlastic}
+                        );
                     }
                 }
 

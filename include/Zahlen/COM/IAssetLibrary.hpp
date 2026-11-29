@@ -21,10 +21,11 @@
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
-#include <Zahlen/Engine/SpawnParams.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
+#include <Zahlen/Physics/PhysicsValues.hpp>
 
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -38,9 +39,18 @@ namespace ZHLN::COM {
 
 struct IAssetImporter;
 
-static_assert(std::is_standard_layout_v<PrefabFactory::SpawnParams> &&
-                  std::is_trivially_copyable_v<PrefabFactory::SpawnParams>,
-              "SpawnParams crosses via ChainInNode and must stay a fixed-layout value.");
+template <typename T>
+concept SpawnSlice =
+    std::same_as<std::remove_cvref_t<T>, SpawnPose> ||
+    std::same_as<std::remove_cvref_t<T>, SpawnPhysicsDesc> ||
+    std::same_as<std::remove_cvref_t<T>, SpawnVisualOverride> ||
+    std::same_as<std::remove_cvref_t<T>, SpawnAnimationDesc> ||
+    std::same_as<std::remove_cvref_t<T>, SpawnLightingDesc> ||
+    std::same_as<std::remove_cvref_t<T>, ZHLN::Physics::Sensor>;
+
+template <typename T>
+concept PrimitiveSpawnSlice =
+    SpawnSlice<T> || std::same_as<std::remove_cvref_t<T>, MeshBuildOptions>;
 
 // Optional COM::InChain payload for IAssetLibrary::MountDirectoryRaw.
 struct MountDirectoryOptions {
@@ -135,7 +145,9 @@ struct IAssetLibrary : IObject {
 
     // Spawns the cached prefab and records the entities it created into
     // `entities`, up to `capacity`. `spawnChain` accepts nullptr (defaults) or
-    // PrefabFactory::SpawnParams via COM::InChain.
+    // any combination of orthogonal spawn slices (SpawnPose, SpawnPhysicsDesc,
+    // SpawnVisualOverride, SpawnAnimationDesc, SpawnLightingDesc,
+    // ZHLN::Physics::Sensor) via COM::InChain.
     //
     // `entities` controls *recording*, not spawning: calling this with a null
     // buffer still instantiates the whole prefab and discards the ids. Size the
@@ -149,8 +161,10 @@ struct IAssetLibrary : IObject {
     // material are cached by deterministic AssetID in the asset library and
     // automatically rebuilt across device resets. Accepts exactly one shape
     // node (BoxMeshDesc, PlaneMeshDesc, SphereMeshDesc, CylinderMeshDesc, or
-    // ConeMeshDesc) plus optional PrefabFactory::SpawnParams and optional
-    // MeshBuildOptions (default buildBLAS = true).
+    // ConeMeshDesc) plus optional spawn slices (SpawnPose, SpawnPhysicsDesc,
+    // SpawnVisualOverride, SpawnAnimationDesc, SpawnLightingDesc,
+    // ZHLN::Physics::Sensor) and optional MeshBuildOptions (default
+    // buildBLAS = true).
     virtual Result<Entity> SpawnPrimitive(const ChainInNode* primitiveChain) noexcept = 0;
 
     [[nodiscard]] virtual Option<EnvironmentImageInfo> FindEnvironmentImage(StringView key) const noexcept = 0;
@@ -281,67 +295,118 @@ struct IAssetLibrary : IObject {
         return Collect<&IAssetLibrary::PrefabVirtualPathRaw>(*this, hash);
     }
 
-    auto Instantiate(uint64_t hash, const PrefabFactory::SpawnParams& params = {}) -> std::vector<Entity> {
+    template <SpawnSlice... Slices>
+    auto Instantiate(uint64_t hash, const Slices&... slices) -> std::vector<Entity> {
         const Option<PrefabInfo> info = DescribePrefab(hash);
         if (!info.HasValue()) return {};
 
-        const size_t perPart = params.emissiveVirtualLights ? 2U : 1U;
+        bool emissiveLights = false;
+        (([&] {
+            if constexpr (std::same_as<std::remove_cvref_t<Slices>, SpawnLightingDesc>) {
+                emissiveLights = slices.emissiveVirtualLights;
+            }
+        }()), ...);
+
+        const size_t perPart = emissiveLights ? 2U : 1U;
         const size_t bound   = 1U + (static_cast<size_t>(info.value.partCount) * perPart) + info.value.lightCount;
 
         std::vector<Entity>    entities(bound);
-        const Result<uint32_t> outcome = Instantiate(hash, InChain(params), entities.data(), static_cast<uint32_t>(bound));
+        const Result<uint32_t> outcome =
+            Instantiate(hash, InChain(slices...), entities.data(), static_cast<uint32_t>(bound));
         if (!outcome.HasValue()) return {};
         const uint32_t recorded = outcome.value;
         entities.resize(recorded < bound ? recorded : bound);
         return entities;
     }
 
-    auto Instantiate(StringView virtualPath, const PrefabFactory::SpawnParams& params = {}) -> std::vector<Entity> {
+    template <SpawnSlice... Slices>
+    auto Instantiate(StringView virtualPath, const Slices&... slices) -> std::vector<Entity> {
         const Result<uint64_t> loaded = LoadPrefab(virtualPath);
         if (!loaded.HasValue()) return {};
-        return Instantiate(loaded.value, params);
+        return Instantiate(loaded.value, slices...);
     }
 
-    auto SpawnPrefab(uint64_t hash, const PrefabFactory::SpawnParams& params = {}) -> Entity {
-        const std::vector<Entity> spawned = Instantiate(hash, params);
+    template <SpawnSlice... Slices>
+    auto SpawnPrefab(uint64_t hash, const Slices&... slices) -> Entity {
+        const std::vector<Entity> spawned = Instantiate(hash, slices...);
         return spawned.empty() ? Entity::Null() : spawned.front();
     }
 
-    auto SpawnPrefab(StringView virtualPath, const PrefabFactory::SpawnParams& params = {}) -> Entity {
-        const std::vector<Entity> spawned = Instantiate(virtualPath, params);
+    template <SpawnSlice... Slices>
+    auto SpawnPrefab(StringView virtualPath, const Slices&... slices) -> Entity {
+        const std::vector<Entity> spawned = Instantiate(virtualPath, slices...);
         return spawned.empty() ? Entity::Null() : spawned.front();
     }
 
-    auto SpawnBox(ZHLN::FVec3 halfExtents, const PrefabFactory::SpawnParams& params = {}) noexcept -> Entity {
-        const Result<Entity> spawned =
-            SpawnPrimitive(InChain(BoxMeshDesc {.halfExtents = halfExtents, .color = params.color}, params));
+    template <PrimitiveSpawnSlice... Slices>
+    auto SpawnBox(ZHLN::FVec3 halfExtents, const Slices&... slices) noexcept -> Entity {
+        const Result<Entity> spawned = SpawnPrimitive(
+            InChain(BoxMeshDesc {.halfExtents = halfExtents, .color = {0.8F, 0.4F, 0.2F, -1.0F}}, slices...)
+        );
         return spawned.HasValue() ? spawned.value : Entity::Null();
     }
 
-    auto SpawnPlane(float extent = 10.0F, ZHLN::FVec4 color = {0.6F, 0.6F, 0.6F, 1.0F},
-                    const PrefabFactory::SpawnParams& params = {}) noexcept -> Entity {
-        const Result<Entity> spawned =
-            SpawnPrimitive(InChain(PlaneMeshDesc {.extent = extent, .color = color}, params));
+    auto SpawnPlane(float extent = 10.0F, ZHLN::FVec4 color = {0.6F, 0.6F, 0.6F, 1.0F}) noexcept -> Entity {
+        const Result<Entity> spawned = SpawnPrimitive(InChain(PlaneMeshDesc {.extent = extent, .color = color}));
         return spawned.HasValue() ? spawned.value : Entity::Null();
     }
 
-    auto SpawnSphere(float radius = 0.5F, const PrefabFactory::SpawnParams& params = {}) noexcept -> Entity {
+    template <PrimitiveSpawnSlice... Slices>
+        requires (sizeof...(Slices) >= 1)
+    auto SpawnPlane(float extent, ZHLN::FVec4 color, const Slices&... slices) noexcept -> Entity {
         const Result<Entity> spawned =
-            SpawnPrimitive(InChain(SphereMeshDesc {.radius = radius, .color = params.color}, params));
+            SpawnPrimitive(InChain(PlaneMeshDesc {.extent = extent, .color = color}, slices...));
         return spawned.HasValue() ? spawned.value : Entity::Null();
     }
 
-    auto SpawnCylinder(float radius = 0.5F, float height = 1.0F,
-                       const PrefabFactory::SpawnParams& params = {}) noexcept -> Entity {
+    template <PrimitiveSpawnSlice... Slices>
+        requires (sizeof...(Slices) >= 1)
+    auto SpawnPlane(float extent, const Slices&... slices) noexcept -> Entity {
+        return SpawnPlane(extent, ZHLN::FVec4 {0.6F, 0.6F, 0.6F, 1.0F}, slices...);
+    }
+
+    auto SpawnSphere(float radius = 0.5F) noexcept -> Entity {
         const Result<Entity> spawned =
-            SpawnPrimitive(InChain(CylinderMeshDesc {.radius = radius, .height = height, .color = params.color}, params));
+            SpawnPrimitive(InChain(SphereMeshDesc {.radius = radius, .color = {0.8F, 0.4F, 0.2F, -1.0F}}));
         return spawned.HasValue() ? spawned.value : Entity::Null();
     }
 
-    auto SpawnCone(float radius = 0.5F, float height = 1.0F,
-                   const PrefabFactory::SpawnParams& params = {}) noexcept -> Entity {
+    template <PrimitiveSpawnSlice... Slices>
+        requires (sizeof...(Slices) >= 1)
+    auto SpawnSphere(float radius, const Slices&... slices) noexcept -> Entity {
         const Result<Entity> spawned =
-            SpawnPrimitive(InChain(ConeMeshDesc {.radius = radius, .height = height, .color = params.color}, params));
+            SpawnPrimitive(InChain(SphereMeshDesc {.radius = radius, .color = {0.8F, 0.4F, 0.2F, -1.0F}}, slices...));
+        return spawned.HasValue() ? spawned.value : Entity::Null();
+    }
+
+    auto SpawnCylinder(float radius = 0.5F, float height = 1.0F) noexcept -> Entity {
+        const Result<Entity> spawned = SpawnPrimitive(
+            InChain(CylinderMeshDesc {.radius = radius, .height = height, .color = {0.8F, 0.4F, 0.2F, -1.0F}})
+        );
+        return spawned.HasValue() ? spawned.value : Entity::Null();
+    }
+
+    template <PrimitiveSpawnSlice... Slices>
+        requires (sizeof...(Slices) >= 1)
+    auto SpawnCylinder(float radius, float height, const Slices&... slices) noexcept -> Entity {
+        const Result<Entity> spawned = SpawnPrimitive(
+            InChain(CylinderMeshDesc {.radius = radius, .height = height, .color = {0.8F, 0.4F, 0.2F, -1.0F}}, slices...)
+        );
+        return spawned.HasValue() ? spawned.value : Entity::Null();
+    }
+
+    auto SpawnCone(float radius = 0.5F, float height = 1.0F) noexcept -> Entity {
+        const Result<Entity> spawned =
+            SpawnPrimitive(InChain(ConeMeshDesc {.radius = radius, .height = height, .color = {0.8F, 0.4F, 0.2F, -1.0F}}));
+        return spawned.HasValue() ? spawned.value : Entity::Null();
+    }
+
+    template <PrimitiveSpawnSlice... Slices>
+        requires (sizeof...(Slices) >= 1)
+    auto SpawnCone(float radius, float height, const Slices&... slices) noexcept -> Entity {
+        const Result<Entity> spawned = SpawnPrimitive(
+            InChain(ConeMeshDesc {.radius = radius, .height = height, .color = {0.8F, 0.4F, 0.2F, -1.0F}}, slices...)
+        );
         return spawned.HasValue() ? spawned.value : Entity::Null();
     }
 

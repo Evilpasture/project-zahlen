@@ -6,7 +6,7 @@
 #include <Zahlen/Core/ErrorCode.hpp>
 #include <Zahlen/Core/Optional.hpp>
 #include <Zahlen/ECS/Entity.hpp>
-#include <Zahlen/Engine/SpawnParams.hpp>
+#include <engine/PrefabSpawnParams.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
 #include <Zahlen/Render/Types.hpp>

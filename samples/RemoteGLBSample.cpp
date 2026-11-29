@@ -108,7 +108,6 @@
 #include <Zahlen/ECS/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Engine/Clock.hpp>
-#include <Zahlen/Engine/SpawnParams.hpp>
 #include <UI/GUI.hpp>
 #include <UI/HostUI.hpp>
 #ifdef ZHLN_HAS_FONTS
@@ -494,13 +493,9 @@ auto ImportSubject(ZHLN::COM::IEngine& engine, Subject& subject, std::span<const
     ClearSubject(engine, subject);
 
     const uint32_t capacity = 1U + (static_cast<uint32_t>(doc->parts.size()) * 2U) + static_cast<uint32_t>(doc->lights.size());
-    subject.instances.resize(capacity);
-    const ZHLN::PrefabFactory::SpawnParams spawnParams {
-        .position      = {0.0, 0.0, 0.0},
-        .createPhysics = false,
-        .isAnimated    = !doc->animations.empty(),
-    };
-    subject.instances = engine.Assets()->Instantiate(asset->hash, spawnParams);
+    subject.instances = engine.Assets()->Instantiate(
+        asset->hash, ZHLN::COM::SpawnAnimationDesc {.isAnimated = !doc->animations.empty()}
+    );
     const auto written = static_cast<uint32_t>(subject.instances.size());
     subject.instances.resize(std::min<size_t>(written, capacity));
     if (!doc->animations.empty() && !subject.instances.empty()) {
@@ -643,11 +638,8 @@ void BuildStudio(ZHLN::COM::IEngine& engine, Studio& studio, const Subject& subj
 
     studio.floor = engine.Assets()->SpawnPlane(
         radius * kFloorExtent, {1.0f, 1.0f, 1.0f, 1.0f},
-        ZHLN::PrefabFactory::SpawnParams {
-            .position         = {center.x, subject.boundsMin.y, center.z},
-            .createPhysics    = false,
-            .materialOverride = floorMaterial,
-        }
+        ZHLN::COM::SpawnPose {.position = {center.x, subject.boundsMin.y, center.z}},
+        ZHLN::COM::SpawnVisualOverride {.material = floorMaterial}
     );
     entities.Attach(studio.floor, ZHLN::Components::NameComponent {.name = ZHLN::String64("StudioFloor")});
     SetFloorVisible(engine, studio);

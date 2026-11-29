@@ -10,7 +10,6 @@
 #include <Animation/Components.hpp>
 #include <Zahlen/ECS/Components.hpp>
 #include <Zahlen/COM/IEngine.hpp>
-#include <Zahlen/Engine/SpawnParams.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Math/Quat.hpp>
@@ -101,12 +100,7 @@ struct RenderAnimatedMeshTestSuite {
             if (!uploadedUzi) return std::unexpected(AnimatedMeshTestError::PrefabLoadFailed);
             std::vector<ZHLN::Entity> spawnedParts = engine->Assets()->Instantiate(
                 uploadedUzi->hash,
-                ZHLN::PrefabFactory::SpawnParams {
-                    .position        = ZHLN::DVec3 {0.0, 0.0, 0.0},
-                    .createPhysics   = false,
-                    .isStaticPhysics = true,
-                    .isAnimated      = true,
-                }
+                ZHLN::COM::SpawnAnimationDesc {}
             );
             const uint32_t count = static_cast<uint32_t>(spawnedParts.size());
 

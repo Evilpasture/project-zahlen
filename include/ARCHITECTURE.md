@@ -785,7 +785,7 @@ it. `Core/COM/` is the mechanism; this is the surface built on it.
 | `IEntities.hpp` | unified type-erased ECS operations (`IsEngineComponent`, `AttachRaw`, `GetRaw`, `DetachRaw`, `EntitiesWithRaw`), reflected fixed-layout `ZHLN::Components` with `SceneResources` retirement hooks, and consumer-side typed templates |
 | `ISimulation.hpp` | chained rigid-body (`Box`, `Sphere`, `Capsule`, `Cylinder`, `Plane`, `TriangleMesh`, `MeshAsset`, `HeightField`, `Compound` + pose/surface/filter/`Sensor`) and character creation, raycasts, shapecasts, overlaps, velocities, kinematic poses, collision filters, per-step contact/sensor/trigger event queries (`ContactEvents`, `SensorEvents`, `TriggerEvents`), `IsSensor`, `EntityForBody`, and debug geometry |
 | `IAudioDevice.hpp` | chained `PostEvent` (`AudioEvent`) and `CreateVoice` (`VoiceDesc` + encoded-bytes span) plus voice playback, volume, looping and spatial position controls |
-| `IAssetLibrary.hpp` | `AssetHash`, prefab cache interrogation, `IAssetImporter` registration (`RegisterImporter`, `UnregisterImporter`, `HasImporter`), on-demand prefab loading (`LoadPrefab`, `LoadPrefabFromBytes`, `ImporterFormatDesc`), chained `Instantiate` / `SpawnPrefab` (`SpawnParams`), chained `SpawnPrimitive` (`SpawnBox`, `SpawnPlane`, `SpawnSphere`, `SpawnCylinder`, `SpawnCone`), and borrowed environment-image pixels |
+| `IAssetLibrary.hpp` | `AssetHash`, prefab cache interrogation, `IAssetImporter` registration (`RegisterImporter`, `UnregisterImporter`, `HasImporter`), on-demand prefab loading (`LoadPrefab`, `LoadPrefabFromBytes`, `ImporterFormatDesc`), chained `Instantiate` / `SpawnPrefab` and `SpawnPrimitive` (`SpawnBox`, `SpawnPlane`, `SpawnSphere`, `SpawnCylinder`, `SpawnCone`) over orthogonal `COM::InChain` slices (`SpawnPose`, `SpawnPhysicsDesc`, `SpawnVisualOverride`, `SpawnAnimationDesc`, `SpawnLightingDesc`, `Physics::Sensor`, `MeshBuildOptions`), and borrowed environment-image pixels |
 | `IActionContext.hpp` | raw device injection, chained action-map / action / binding / rebind / multi-seat routing configuration, default-binding snapshots/resets, virtual actions and physical state |
 | `IState.hpp` | engine-level `CullingStats` readback, reset, and `SetCullingEnabled` / `SetFreezeFrustum` toggles |
 | `EngineFactory.hpp` | `CreateEngineRaw(const ChainInNode* configChain)` (`AppConfig`, `WindowConfig`, `RenderConfig`, `PhysicsConfig`), the single exported factory symbol, and inline `CreateEngineRaw()` / `CreateEngine()` wrappers |
@@ -912,12 +912,15 @@ to `IAssetImporter::LoadFromVirtualPath` (`LoadPrefabFromBytes` delegates to
 `LoadFromBytes`). `Instantiate(StringView, ...)` and `SpawnPrefab` build on top
 of `LoadPrefab` in the inline tier.
 
-Three value headers were split out so a consumer of this boundary does not
-compile the subsystem behind it, the way `PhysicsValues.hpp` was split out of
-`Physics.hpp`: `Audio/AudioValues.hpp` (`AudioEvent`, `VoiceDesc`),
-`Input/ActionValues.hpp` (`ActionID`, `ActionState`, `InputBinding`) and
-`Engine/SpawnParams.hpp`. Each original header includes its new one, so no
-existing spelling moved.
+Value headers were split out so a consumer of this boundary does not compile the
+subsystem behind it, the way `PhysicsValues.hpp` was split out of `Physics.hpp`:
+`Audio/AudioValues.hpp` (`AudioEvent`, `VoiceDesc`) and `Input/ActionValues.hpp`
+(`ActionID`, `ActionState`, `InputBinding`). Prefab and primitive spawning cross
+via frozen orthogonal COM slices in `COM/AssetTypes.hpp` (`SpawnPose`,
+`SpawnPhysicsDesc`, `SpawnVisualOverride`, `SpawnAnimationDesc`,
+`SpawnLightingDesc`) alongside `Physics::Sensor`, rather than a monolithic
+aggregate struct, so future spawn capabilities append new chain nodes without
+shifting existing slice layouts.
 
 ## 4. Deferred Render Graph Topology
 

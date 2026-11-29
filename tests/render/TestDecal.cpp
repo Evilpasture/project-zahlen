@@ -11,7 +11,6 @@
 #include "helpers/TargetCameraFixture.hpp"
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/ECS/Components.hpp>
-#include <Zahlen/Engine/SpawnParams.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
@@ -169,10 +168,11 @@ struct DecalTestSuite {
             }
 
             // 2. Dark Neutral Wall in front of camera (at Z = -2.0m, dimensions 8x8m)
-            const ZHLN::Entity wall = engine->Assets()->SpawnBox({4.0f, 4.0f, 0.2f},
-                ZHLN::PrefabFactory::SpawnParams {
-                    .position = {0.0, 1.5, -2.0}, .createPhysics = false, .color = {0.15f, 0.15f, 0.15f, 1.0f} // Dark gray background (RGB: ~38)
-                });
+            const ZHLN::Entity wall = engine->Assets()->SpawnBox(
+                {4.0f, 4.0f, 0.2f},
+                ZHLN::COM::SpawnPose {.position = {0.0, 1.5, -2.0}},
+                ZHLN::COM::SpawnVisualOverride {.color = {0.15f, 0.15f, 0.15f, 1.0f}} // Dark gray background (RGB: ~38)
+            );
             ZHLN::Test::ExpectTrue(reg.IsAlive(wall));
 
             // 3. Create solid red procedural decal texture (R=255, G=0, B=0, A=255)
@@ -262,12 +262,18 @@ struct DecalTestSuite {
             }
 
             // 1. Front Wall at Z = -2.0m (Inside decal projection volume)
-            engine->Assets()->SpawnBox({2.0f, 2.0f, 0.1f},
-                ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 1.5, -2.0}, .createPhysics = false, .color = {0.1f, 0.1f, 0.1f, 1.0f}});
+            engine->Assets()->SpawnBox(
+                {2.0f, 2.0f, 0.1f},
+                ZHLN::COM::SpawnPose {.position = {0.0, 1.5, -2.0}},
+                ZHLN::COM::SpawnVisualOverride {.color = {0.1f, 0.1f, 0.1f, 1.0f}}
+            );
 
             // 2. Far Object at Z = -15.0m (Completely outside decal projection depth)
-            engine->Assets()->SpawnBox({4.0f, 4.0f, 0.1f},
-                ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 1.5, -15.0}, .createPhysics = false, .color = {0.1f, 0.1f, 0.1f, 1.0f}});
+            engine->Assets()->SpawnBox(
+                {4.0f, 4.0f, 0.1f},
+                ZHLN::COM::SpawnPose {.position = {0.0, 1.5, -15.0}},
+                ZHLN::COM::SpawnVisualOverride {.color = {0.1f, 0.1f, 0.1f, 1.0f}}
+            );
 
             // 3. Small decal positioned tightly around the front wall (depth extent = 1.0m)
             auto                bluePixels   = GenerateCircularDecalTexture(64, 0, 120, 255);

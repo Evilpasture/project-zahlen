@@ -286,9 +286,12 @@ struct BSPWorldAssetsSuite {
             // Registration copied the documents and collision data.
             document.geometry = {};
             for (const bool box: {false, true}) {
-                const double offset = box ? 20.0 : 0.0;
-                const auto   entities =
-                    assets.Instantiate(imported->hash, PrefabFactory::SpawnParams {.position = {offset, 0, 0}, .createPhysics = true, .useBoxColliders = box});
+                const double offset   = box ? 20.0 : 0.0;
+                const auto   entities = assets.Instantiate(
+                    imported->hash,
+                    COM::SpawnPose {.position = {offset, 0, 0}},
+                    COM::SpawnPhysicsDesc {.useBoxColliders = box}
+                );
                 ExpectTrue(!entities.empty());
                 uint32_t bodies = 0;
                 for (const auto entity: entities) {

@@ -23,7 +23,6 @@
 #include "helpers/HeadlessEngineFixture.hpp"
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/ECS/Components.hpp>
-#include <Zahlen/Engine/SpawnParams.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Math3D.hpp>
@@ -220,12 +219,18 @@ struct RTRPBRReflectionTestSuite {
     }
 
     static ZHLN::Entity SpawnMirror(ZHLN::COM::IEngine& engine, const ZHLN::Material& mat) {
-        return engine.Assets()->SpawnPlane(16.0f, {0.85f, 0.85f, 0.88f, 1.0f},
-            ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 0.0, 0.0}, .createPhysics = false, .materialOverride = mat});
+        return engine.Assets()->SpawnPlane(
+            16.0f, {0.85f, 0.85f, 0.88f, 1.0f},
+            ZHLN::COM::SpawnVisualOverride {.material = mat}
+        );
     }
 
     static ZHLN::Entity SpawnEmitter(ZHLN::COM::IEngine& engine, const ZHLN::Material& mat, float x = 0.0f) {
-        return engine.Assets()->SpawnBox({2.4f, 1.1f, 0.12f}, ZHLN::PrefabFactory::SpawnParams {.position = {x, 3.2, -1.2}, .createPhysics = false, .materialOverride = mat});
+        return engine.Assets()->SpawnBox(
+            {2.4f, 1.1f, 0.12f},
+            ZHLN::COM::SpawnPose {.position = {x, 3.2, -1.2}},
+            ZHLN::COM::SpawnVisualOverride {.material = mat}
+        );
     }
 
     static bool TickFrames(ZHLN::COM::IEngine& engine, uint32_t frames, uint32_t lostBefore) {

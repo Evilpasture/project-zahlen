@@ -47,7 +47,7 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Err
     if (ExpectTrue(hit.has_value()))
         ExpectTrue(!GLTF::RebuildGPUResources(*engine.Get(), *doc, *hit, {.buildBLAS = false}).has_value());
     ExpectTrue(gfx.AllocateJoints(7).HasValue()); // force a nonzero live palette offset
-    auto   entities = assets.Instantiate(asset->hash, {.isAnimated = true});
+    auto   entities = assets.Instantiate(asset->hash, COM::SpawnAnimationDesc {});
     Entity root = Entity::Null(), part = Entity::Null();
     for (const auto e: entities) {
         if (const auto* inst = ecs.Get<Components::PrefabInstanceComponent>(e); inst != nullptr && inst->animated)
@@ -186,7 +186,7 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Err
         ExpectTrue(engine->Tick(1.0f / 60.0f).HasValue());
     Println("    [recovery] checking future instances and cleanup");
     const auto liveOffset = ecs.Get<Components::MorphTargetComponent>(part)->offset;
-    auto       future     = assets.Instantiate(asset->hash, {.isAnimated = true});
+    auto       future     = assets.Instantiate(asset->hash, COM::SpawnAnimationDesc {});
     for (const auto e: future)
         if (const auto other = ecs.Get<Components::MorphTargetComponent>(e)) {
             ExpectEq(other->offset, liveOffset);

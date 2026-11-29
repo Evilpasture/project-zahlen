@@ -210,7 +210,8 @@ auto InstantiateMeshPart(
             std::visit(
                 [&]<typename S>(const S& shape) {
                     const Physics::CollisionFilter filter {.category = params.physicsCategory, .mask = params.physicsMask};
-                    const Physics::Sensor          sensor {.enabled = params.isSensor};
+                    const Physics::Sensor          sensor {
+                        .enabled = params.isSensor, .detectStaticBodies = params.sensorDetectStaticBodies};
                     const Physics::StaticBody      staticRole {
                         .position = prep.translation.Cast<double>(), .rotation = prep.rotation, .scale = prep.scale};
                     const Physics::KinematicBody   kinematicRole {
@@ -467,13 +468,17 @@ auto CreateBoxInternal(
     reg.Add(e, Components::WorldTransformComponent {.world = worldMat, .previous = worldMat});
 
     float maxExtent = std::max({halfExtents.x, halfExtents.y, halfExtents.z});
-    reg.Add(e, Components::MeshComponent {.meshAsset = meshAsset, .materialAsset = matAsset, .cullRadius = maxExtent * 2.0f});
+    reg.Add(
+        e, Components::MeshComponent {
+               .meshAsset = meshAsset, .materialAsset = matAsset, .cullRadius = maxExtent * 2.0f, .flags = params.drawFlags}
+    );
     reg.Add(e, Components::PBRComponent {.roughness = mat.roughnessFactor, .metallic = mat.metallicFactor});
 
     if (params.createPhysics && pc) {
         const Physics::Box             shape {FVec3 {halfExtents.x * params.scale.x, halfExtents.y * params.scale.y, halfExtents.z * params.scale.z}};
         const Physics::CollisionFilter filter {.category = params.physicsCategory, .mask = params.physicsMask};
-        const Physics::Sensor          sensor {.enabled = params.isSensor};
+        const Physics::Sensor          sensor {
+            .enabled = params.isSensor, .detectStaticBodies = params.sensorDetectStaticBodies};
         if (params.isStaticPhysics && !params.isKinematicPhysics) {
             const auto body = pc->CreateBody(
                 shape, Physics::StaticBody {.position = params.position, .rotation = params.rotation}, filter, sensor);
@@ -524,12 +529,16 @@ auto SpawnPrimitive(
     reg.Add(e, Components::NameComponent {.name = String64(std::string(shapeName) + "_" + std::to_string(e.index))});
     reg.Add(e, SpawnLocalTransform(params));
     reg.Add(e, Components::WorldTransformComponent {.world = worldMat, .previous = worldMat});
-    reg.Add(e, Components::MeshComponent {.meshAsset = meshAsset, .materialAsset = matAsset, .cullRadius = cullRadius});
+    reg.Add(
+        e, Components::MeshComponent {
+               .meshAsset = meshAsset, .materialAsset = matAsset, .cullRadius = cullRadius, .flags = params.drawFlags}
+    );
     reg.Add(e, Components::PBRComponent {.roughness = mat.roughnessFactor, .metallic = mat.metallicFactor});
 
     if (params.createPhysics && pc) {
         const Physics::CollisionFilter filter {.category = params.physicsCategory, .mask = params.physicsMask};
-        const Physics::Sensor          sensor {.enabled = params.isSensor};
+        const Physics::Sensor          sensor {
+            .enabled = params.isSensor, .detectStaticBodies = params.sensorDetectStaticBodies};
         if (params.isStaticPhysics && !params.isKinematicPhysics) {
             const auto body = pc->CreateBody(
                 physicsShape, Physics::StaticBody {.position = params.position, .rotation = params.rotation}, filter, sensor);
@@ -669,13 +678,17 @@ auto CreatePlaneInternal(
     reg.Add(e, SpawnLocalTransform(params));
     reg.Add(e, Components::WorldTransformComponent {.world = worldMat, .previous = worldMat});
 
-    reg.Add(e, Components::MeshComponent {.meshAsset = meshAsset, .materialAsset = matAsset, .cullRadius = extent * 2.0f});
+    reg.Add(
+        e, Components::MeshComponent {
+               .meshAsset = meshAsset, .materialAsset = matAsset, .cullRadius = extent * 2.0f, .flags = params.drawFlags}
+    );
     reg.Add(e, Components::PBRComponent {.roughness = mat.roughnessFactor, .metallic = mat.metallicFactor});
 
     if (params.createPhysics && pc) {
         const Physics::Plane           shape {};
         const Physics::CollisionFilter filter {.category = params.physicsCategory, .mask = params.physicsMask};
-        const Physics::Sensor          sensor {.enabled = params.isSensor};
+        const Physics::Sensor          sensor {
+            .enabled = params.isSensor, .detectStaticBodies = params.sensorDetectStaticBodies};
         const auto                     body = pc->CreateBody(
             shape, Physics::StaticBody {.position = params.position, .rotation = params.rotation}, filter, sensor);
         if (params.isSensor) {

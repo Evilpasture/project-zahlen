@@ -53,7 +53,6 @@
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/ECS/Components.hpp>
 #include <Zahlen/Engine/Clock.hpp>
-#include <Zahlen/Engine/SpawnParams.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Camera.hpp>
@@ -298,14 +297,9 @@ uint32_t ImportModel(ZHLN::COM::IEngine& engine, std::span<const uint8_t> bytes,
         ownedTextures.insert(ownedTextures.end(), asset->textures.begin(), asset->textures.end());
     }
 
-    const size_t              capacity = 1u + doc->parts.size();
-    std::vector<ZHLN::Entity> instances(capacity);
-    const ZHLN::PrefabFactory::SpawnParams   params {
-        .position      = {0.0, 0.0, 0.0},
-        .createPhysics = false,
-        .isAnimated    = !doc->animations.empty(),
-    };
-    instances = engine.Assets()->Instantiate(asset->hash, params);
+    const std::vector<ZHLN::Entity> instances = engine.Assets()->Instantiate(
+        asset->hash, ZHLN::COM::SpawnAnimationDesc {.isAnimated = !doc->animations.empty()}
+    );
     const auto written = static_cast<uint32_t>(instances.size());
     if (written == 0) {
         return 0;

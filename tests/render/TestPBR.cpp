@@ -12,7 +12,6 @@
 #include <AssetCooking/EnvironmentPreparation.hpp>
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/ECS/Components.hpp>
-#include <Zahlen/Engine/SpawnParams.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Render/EnvironmentImage.hpp>
@@ -125,8 +124,11 @@ struct PBRTestSuite {
                 return std::unexpected(PBRTestError::MaterialCreationFailed);
             }
 
-            const ZHLN::Entity goldCube = engine->Assets()->SpawnBox({0.8f, 0.8f, 0.8f},
-                ZHLN::PrefabFactory::SpawnParams {.position = ZHLN::DVec3{-1.2, 1.0, 0.0}, .createPhysics = false, .materialOverride = *goldMatRes});
+            const ZHLN::Entity goldCube = engine->Assets()->SpawnBox(
+                {0.8f, 0.8f, 0.8f},
+                ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{-1.2, 1.0, 0.0}},
+                ZHLN::COM::SpawnVisualOverride {.material = *goldMatRes}
+            );
             ZHLN::Test::ExpectTrue(reg.IsAlive(goldCube));
 
             // 4. Construct PBR Plastic Red Dielectric Material (metallic = 0.0, roughness = 0.25)
@@ -135,8 +137,11 @@ struct PBRTestSuite {
                 return std::unexpected(PBRTestError::MaterialCreationFailed);
             }
 
-            const ZHLN::Entity redCube = engine->Assets()->SpawnBox({0.8f, 0.8f, 0.8f},
-                ZHLN::PrefabFactory::SpawnParams {.position = ZHLN::DVec3{1.2, 1.0, 0.0}, .createPhysics = false, .materialOverride = *redMatRes});
+            const ZHLN::Entity redCube = engine->Assets()->SpawnBox(
+                {0.8f, 0.8f, 0.8f},
+                ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{1.2, 1.0, 0.0}},
+                ZHLN::COM::SpawnVisualOverride {.material = *redMatRes}
+            );
             ZHLN::Test::ExpectTrue(reg.IsAlive(redCube));
 
             // 5. Render 15 frames of PBR lighting evaluation
@@ -276,11 +281,17 @@ struct PBRTestSuite {
                 return std::unexpected(PBRTestError::MaterialCreationFailed);
             }
 
-            const ZHLN::Entity smoothBox = engine->Assets()->SpawnBox({0.7f, 0.7f, 0.7f},
-                ZHLN::PrefabFactory::SpawnParams {.position = ZHLN::DVec3{-1.15, 1.0, 0.0}, .createPhysics = false, .materialOverride = *smoothMatRes});
+            const ZHLN::Entity smoothBox = engine->Assets()->SpawnBox(
+                {0.7f, 0.7f, 0.7f},
+                ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{-1.15, 1.0, 0.0}},
+                ZHLN::COM::SpawnVisualOverride {.material = *smoothMatRes}
+            );
 
-            const ZHLN::Entity roughBox = engine->Assets()->SpawnBox({0.7f, 0.7f, 0.7f},
-                ZHLN::PrefabFactory::SpawnParams {.position = ZHLN::DVec3{1.15, 1.0, 0.0}, .createPhysics = false, .materialOverride = *roughMatRes});
+            const ZHLN::Entity roughBox = engine->Assets()->SpawnBox(
+                {0.7f, 0.7f, 0.7f},
+                ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{1.15, 1.0, 0.0}},
+                ZHLN::COM::SpawnVisualOverride {.material = *roughMatRes}
+            );
 
             ZHLN::Test::ExpectTrue(reg.IsAlive(smoothBox));
             ZHLN::Test::ExpectTrue(reg.IsAlive(roughBox));
@@ -434,8 +445,11 @@ struct PBRTestSuite {
             if (!ZHLN::Test::ExpectTrue(camOk)) {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }
-            engine->Assets()->SpawnBox({1.5f, 1.5f, 0.2f},
-                ZHLN::PrefabFactory::SpawnParams {.position = ZHLN::DVec3{0.0, 1.0, 0.0}, .createPhysics = false, .materialOverride = *material});
+            engine->Assets()->SpawnBox(
+                {1.5f, 1.5f, 0.2f},
+                ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{0.0, 1.0, 0.0}},
+                ZHLN::COM::SpawnVisualOverride {.material = *material}
+            );
 
             // Flat HDR vs. the same sky with a single-pixel point-like
             // hotspot at N dot L ~= -0.53 on the +Z face. The 9-coefficient SH
@@ -581,7 +595,11 @@ struct PBRTestSuite {
                 .metallic = 0.0f, .roughness = 1.0f, .baseColor = {0.75f, 0.75f, 0.75f, 1.0f}
             });
             if (!mat) return std::unexpected(PBRTestError::MaterialCreationFailed);
-            engine->Assets()->SpawnBox({3.0f, 3.0f, 0.07f}, {.position = ZHLN::DVec3{0.0, 1.0, 0.0}, .createPhysics = false, .materialOverride = *mat});
+            engine->Assets()->SpawnBox(
+                {3.0f, 3.0f, 0.07f},
+                ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{0.0, 1.0, 0.0}},
+                ZHLN::COM::SpawnVisualOverride {.material = *mat}
+            );
 
             constexpr uint32_t w = 128, h = 64;
             ZHLN::EnvironmentImage env;
@@ -612,10 +630,13 @@ struct PBRTestSuite {
             const auto lit = ZHLN::Test::Headless::Capture(*engine, "headless_pbr_hdr_unoccluded.ppm");
 
             const double distance = 1.5;
-            engine->Assets()->SpawnBox({0.32f, 0.32f, 0.32f},
-                {.position = ZHLN::DVec3{sunDirection[0] * distance, 1.0 + sunDirection[1] * distance, sunDirection[2] * distance},
-                 .createPhysics    = false,
-                 .materialOverride = *mat});
+            engine->Assets()->SpawnBox(
+                {0.32f, 0.32f, 0.32f},
+                ZHLN::COM::SpawnPose {
+                    .position = ZHLN::DVec3{sunDirection[0] * distance, 1.0 + sunDirection[1] * distance, sunDirection[2] * distance}
+                },
+                ZHLN::COM::SpawnVisualOverride {.material = *mat}
+            );
             ZHLN::Test::Headless::TickFrames(*engine, 6, 1.0f / 60.0f);
             const auto shadowed = ZHLN::Test::Headless::Capture(*engine, "headless_pbr_hdr_occluded.ppm");
             if (!lit.Valid() || !shadowed.Valid() || lit.width != shadowed.width || lit.height != shadowed.height)
@@ -699,8 +720,16 @@ struct PBRTestSuite {
                 })) {
                 return std::unexpected(PBRTestError::EngineInitFailed);
             }
-            engine->Assets()->SpawnBox(ZHLN::FVec3{1.0f, 1.0f, 1.0f}, ZHLN::PrefabFactory::SpawnParams{.position = ZHLN::DVec3{-0.95, 1.0, 0.0}, .createPhysics = false, .materialOverride = *control});
-            engine->Assets()->SpawnBox(ZHLN::FVec3{1.0f, 1.0f, 1.0f}, ZHLN::PrefabFactory::SpawnParams{.position = ZHLN::DVec3{0.95, 1.0, 0.0}, .createPhysics = false, .materialOverride = *mapped});
+            engine->Assets()->SpawnBox(
+                ZHLN::FVec3{1.0f, 1.0f, 1.0f},
+                ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{-0.95, 1.0, 0.0}},
+                ZHLN::COM::SpawnVisualOverride {.material = *control}
+            );
+            engine->Assets()->SpawnBox(
+                ZHLN::FVec3{1.0f, 1.0f, 1.0f},
+                ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{0.95, 1.0, 0.0}},
+                ZHLN::COM::SpawnVisualOverride {.material = *mapped}
+            );
             ZHLN::Test::Headless::TickFrames(*engine, 8);
             if (!reg.EntitiesWith<ZHLN::Components::LightComponent>().empty())
                 return std::unexpected(PBRTestError::EnvironmentBakeFailed);
@@ -746,8 +775,11 @@ struct PBRTestSuite {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }
 
-            engine->Assets()->SpawnBox({2.0f, 2.0f, 0.1f},
-                ZHLN::PrefabFactory::SpawnParams {.position = ZHLN::DVec3{0.0, 1.0, 0.0}, .createPhysics = false, .materialOverride = *greenMatRes});
+            engine->Assets()->SpawnBox(
+                {2.0f, 2.0f, 0.1f},
+                ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{0.0, 1.0, 0.0}},
+                ZHLN::COM::SpawnVisualOverride {.material = *greenMatRes}
+            );
 
             // Tick 5 frames
             constexpr float dt = 1.0f / 60.0f;

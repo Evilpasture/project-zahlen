@@ -29,17 +29,18 @@ struct Game {
 
         const auto floor = engine.Assets()->SpawnPlane(
             30.0f, {0.25f, 0.29f, 0.34f, 1.0f},
-            {.createPhysics = true, .isStaticPhysics = true});
+            ZHLN::COM::SpawnPhysicsDesc{});
         box = engine.Assets()->SpawnBox(
             {0.55f, 0.55f, 0.55f},
-            {.position = {0.0, 4.0, 0.0},
-             .createPhysics = true, .isStaticPhysics = false,
-             .color = {0.35f, 0.6f, 0.9f, 1.0f}});
+            ZHLN::COM::SpawnPose{.position = {0.0, 4.0, 0.0}},
+            ZHLN::COM::SpawnPhysicsDesc{.isStatic = false},
+            ZHLN::COM::SpawnVisualOverride{.color = {0.35f, 0.6f, 0.9f, 1.0f}});
         trigger = engine.Assets()->SpawnBox(
             {1.5f, 0.25f, 1.5f},
-            {.position = {0.0, 0.75, 0.0},
-             .createPhysics = true, .isStaticPhysics = true, .isSensor = true,
-             .color = {0.9f, 0.75f, 0.25f, 1.0f}});
+            ZHLN::COM::SpawnPose{.position = {0.0, 0.75, 0.0}},
+            ZHLN::COM::SpawnPhysicsDesc{.isStatic = true},
+            ZHLN::Physics::Sensor{},
+            ZHLN::COM::SpawnVisualOverride{.color = {0.9f, 0.75f, 0.25f, 1.0f}});
         const auto sun = entities.Spawn(
             ZHLN::Components::SunTagComponent{},
             ZHLN::Components::LightComponent{

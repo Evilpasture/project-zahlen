@@ -6,7 +6,6 @@
 #include "helpers/HeadlessEngineFixture.hpp"
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/ECS/Components.hpp>
-#include <Zahlen/Engine/SpawnParams.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
@@ -122,8 +121,11 @@ struct ViewmodelTestSuite {
             ZHLN::Material vmMat;
             vmMat.baseColorFactor    = {0.0f, 1.0f, 0.5f, 1.0f};
 
-            const ZHLN::Entity vmGun = engine->Assets()->SpawnBox({0.08f, 0.08f, 0.35f},
-                ZHLN::PrefabFactory::SpawnParams {.position = {0.2, 1.35, 1.5}, .createPhysics = false, .materialOverride = vmMat});
+            const ZHLN::Entity vmGun = engine->Assets()->SpawnBox(
+                {0.08f, 0.08f, 0.35f},
+                ZHLN::COM::SpawnPose {.position = {0.2, 1.35, 1.5}},
+                ZHLN::COM::SpawnVisualOverride {.material = vmMat}
+            );
 
             // Flag as Viewmodel
             reg.Patch<ZHLN::Components::MeshComponent>(vmGun, [](auto& mc) { mc.flags |= ZHLN::DrawFlags::Viewmodel; });
@@ -178,15 +180,22 @@ struct ViewmodelTestSuite {
             ZHLN::Material wallMat;
             wallMat.baseColorFactor    = {0.15f, 0.15f, 0.15f, 1.0f};
 
-            const ZHLN::Entity darkWall = engine->Assets()->SpawnBox({4.0f, 4.0f, 0.2f},
-                ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 1.5, -2.0}, .createPhysics = false, .materialOverride = wallMat});
+            const ZHLN::Entity darkWall = engine->Assets()->SpawnBox(
+                {4.0f, 4.0f, 0.2f},
+                ZHLN::COM::SpawnPose {.position = {0.0, 1.5, -2.0}},
+                ZHLN::COM::SpawnVisualOverride {.material = wallMat}
+            );
             ZHLN::Test::ExpectTrue(reg.IsAlive(darkWall));
 
             // 3. Vibrant Cyan Viewmodel Object placed in front of camera (Z = +1.2m in world, 0.8m from camera)
             ZHLN::Material vmMat;
             vmMat.baseColorFactor    = {0.0f, 1.0f, 1.0f, 1.0f};
 
-            const ZHLN::Entity vmObject = engine->Assets()->SpawnBox({0.3f, 0.3f, 0.3f}, ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 1.5, 1.2}, .createPhysics = false, .materialOverride = vmMat});
+            const ZHLN::Entity vmObject = engine->Assets()->SpawnBox(
+                {0.3f, 0.3f, 0.3f},
+                ZHLN::COM::SpawnPose {.position = {0.0, 1.5, 1.2}},
+                ZHLN::COM::SpawnVisualOverride {.material = vmMat}
+            );
             reg.Patch<ZHLN::Components::MeshComponent>(vmObject, [](auto& mc) { mc.flags |= ZHLN::DrawFlags::Viewmodel; });
 
             // 4. Render 15 frames to stabilize G-buffer and Viewmodel pass

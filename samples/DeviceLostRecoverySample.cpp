@@ -21,7 +21,6 @@
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/ECS/Components.hpp>
 #include <Zahlen/Engine/Clock.hpp>
-#include <Zahlen/Engine/SpawnParams.hpp>
 #include <Zahlen/Error.hpp>
 #include <Zahlen/FileSystem/Paths.hpp>
 #include <Zahlen/Input/Input.hpp>
@@ -108,11 +107,31 @@ void ClearArena(ZHLN::COM::IEngine& engine, std::span<const ZHLN::Entity> entiti
         if (entity != ZHLN::Entity::Null()) entities.push_back(entity);
     };
 
-    pushSpawned(assets.SpawnPlane(24.0f, {0.32f, 0.34f, 0.38f, 1.0f}, {.position = {0.0, 0.0, 0.0}, .createPhysics = true, .isStaticPhysics = true}));
-    pushSpawned(assets.SpawnBox({1.5f, 1.5f, 1.5f}, {.position = {-3.0, 1.5, 0.0}, .createPhysics = true, .isStaticPhysics = true, .roughness = 0.35f, .color = {0.85f, 0.35f, 0.20f, 1.0f}}));
-    pushSpawned(assets.SpawnSphere(1.25f, {.position = {3.0, 1.25, 0.0}, .createPhysics = true, .isStaticPhysics = true, .roughness = 0.20f, .metallic = 0.80f, .color = {0.20f, 0.55f, 0.85f, 1.0f}}));
-    pushSpawned(assets.SpawnCylinder(0.70f, 3.0f, {.position = {0.0, 1.5, -4.0}, .createPhysics = true, .isStaticPhysics = true, .roughness = 0.45f, .color = {0.30f, 0.70f, 0.40f, 1.0f}}));
-    pushSpawned(assets.SpawnCone(1.10f, 2.4f, {.position = {0.0, 1.2, 4.0}, .createPhysics = true, .isStaticPhysics = true, .roughness = 0.40f, .color = {0.90f, 0.75f, 0.20f, 1.0f}}));
+    pushSpawned(assets.SpawnPlane(24.0f, {0.32f, 0.34f, 0.38f, 1.0f}, ZHLN::COM::SpawnPhysicsDesc {}));
+    pushSpawned(assets.SpawnBox(
+        {1.5f, 1.5f, 1.5f},
+        ZHLN::COM::SpawnPose {.position = {-3.0, 1.5, 0.0}},
+        ZHLN::COM::SpawnPhysicsDesc {},
+        ZHLN::COM::SpawnVisualOverride {.color = {0.85f, 0.35f, 0.20f, 1.0f}, .roughness = 0.35f}
+    ));
+    pushSpawned(assets.SpawnSphere(
+        1.25f,
+        ZHLN::COM::SpawnPose {.position = {3.0, 1.25, 0.0}},
+        ZHLN::COM::SpawnPhysicsDesc {},
+        ZHLN::COM::SpawnVisualOverride {.color = {0.20f, 0.55f, 0.85f, 1.0f}, .roughness = 0.20f, .metallic = 0.80f}
+    ));
+    pushSpawned(assets.SpawnCylinder(
+        0.70f, 3.0f,
+        ZHLN::COM::SpawnPose {.position = {0.0, 1.5, -4.0}},
+        ZHLN::COM::SpawnPhysicsDesc {},
+        ZHLN::COM::SpawnVisualOverride {.color = {0.30f, 0.70f, 0.40f, 1.0f}, .roughness = 0.45f}
+    ));
+    pushSpawned(assets.SpawnCone(
+        1.10f, 2.4f,
+        ZHLN::COM::SpawnPose {.position = {0.0, 1.2, 4.0}},
+        ZHLN::COM::SpawnPhysicsDesc {},
+        ZHLN::COM::SpawnVisualOverride {.color = {0.90f, 0.75f, 0.20f, 1.0f}, .roughness = 0.40f}
+    ));
 
     entities.push_back(ents.Spawn(
         ZHLN::Components::NameComponent {.name = ZHLN::String64("SunLight")},

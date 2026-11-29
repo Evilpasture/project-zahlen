@@ -8,7 +8,6 @@
 // Split out of TestLightingRayTraced.cpp; the shared error enum, frame I/O
 // and engine fixture live in LightingRTCommon.hpp.
 
-#include <Zahlen/Engine/SpawnParams.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Vec4.hpp>
@@ -53,7 +52,7 @@ struct ClusteredLightingTestSuite {
                     gfx.rayTracing.enableReflections = false;
                 });
 
-                engine->Assets()->SpawnPlane(120.0f, {0.55f, 0.55f, 0.58f, 1.0f}, ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 0.0, 0.0}, .createPhysics = false});
+                engine->Assets()->SpawnPlane(120.0f, {0.55f, 0.55f, 0.58f, 1.0f});
 
                 auto grayMatRes = rc.CreateMaterial(ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 0.65f, .baseColor = {0.8f, 0.8f, 0.8f, 1.0f}});
                 auto redMatRes  = rc.CreateMaterial(ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 0.7f, .baseColor = {0.9f, 0.1f, 0.1f, 1.0f}});
@@ -64,12 +63,21 @@ struct ClusteredLightingTestSuite {
                     return std::unexpected(LightingRTTestError::MaterialCreationFailed);
                 }
 
-                engine->Assets()->SpawnBox({0.8f, 0.8f, 0.8f},
-                    ZHLN::PrefabFactory::SpawnParams {.position = {-2.2, 1.0, 0.0}, .createPhysics = false, .materialOverride = *grayMatRes});
-                engine->Assets()->SpawnBox({0.7f, 0.7f, 0.7f},
-                    ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 1.0, -2.0}, .createPhysics = false, .materialOverride = *redMatRes});
-                engine->Assets()->SpawnBox({0.7f, 0.7f, 0.7f},
-                    ZHLN::PrefabFactory::SpawnParams {.position = {2.2, 1.0, 1.0}, .createPhysics = false, .materialOverride = *blueMatRes});
+                engine->Assets()->SpawnBox(
+                    {0.8f, 0.8f, 0.8f},
+                    ZHLN::COM::SpawnPose {.position = {-2.2, 1.0, 0.0}},
+                    ZHLN::COM::SpawnVisualOverride {.material = *grayMatRes}
+                );
+                engine->Assets()->SpawnBox(
+                    {0.7f, 0.7f, 0.7f},
+                    ZHLN::COM::SpawnPose {.position = {0.0, 1.0, -2.0}},
+                    ZHLN::COM::SpawnVisualOverride {.material = *redMatRes}
+                );
+                engine->Assets()->SpawnBox(
+                    {0.7f, 0.7f, 0.7f},
+                    ZHLN::COM::SpawnPose {.position = {2.2, 1.0, 1.0}},
+                    ZHLN::COM::SpawnVisualOverride {.material = *blueMatRes}
+                );
 
                 const ZHLN::Entity sunEnt = reg.Spawn();
                 reg.AttachMany(
@@ -238,10 +246,15 @@ struct ClusteredLightingTestSuite {
                     return std::unexpected(LightingRTTestError::MaterialCreationFailed);
                 }
 
-                engine->Assets()->SpawnPlane(120.0f, {0.5f, 0.5f, 0.52f, 1.0f},
-                    ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 0.0, 0.0}, .createPhysics = false, .materialOverride = *diffuseMatRes});
-                engine->Assets()->SpawnBox({0.7f, 0.7f, 0.7f},
-                    ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 0.7, 5.0}, .createPhysics = false, .materialOverride = *diffuseMatRes});
+                engine->Assets()->SpawnPlane(
+                    120.0f, {0.5f, 0.5f, 0.52f, 1.0f},
+                    ZHLN::COM::SpawnVisualOverride {.material = *diffuseMatRes}
+                );
+                engine->Assets()->SpawnBox(
+                    {0.7f, 0.7f, 0.7f},
+                    ZHLN::COM::SpawnPose {.position = {0.0, 0.7, 5.0}},
+                    ZHLN::COM::SpawnVisualOverride {.material = *diffuseMatRes}
+                );
 
                 const ZHLN::Entity sunEnt = reg.Spawn();
                 reg.AttachMany(
@@ -467,10 +480,15 @@ struct ClusteredLightingTestSuite {
                 if (!ZHLN::Test::ExpectTrue(diffuseMatRes.HasValue())) {
                     return std::unexpected(LightingRTTestError::MaterialCreationFailed);
                 }
-                engine->Assets()->SpawnPlane(120.0f, {0.5f, 0.5f, 0.52f, 1.0f},
-                    ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 0.0, 0.0}, .createPhysics = false, .materialOverride = *diffuseMatRes});
-                engine->Assets()->SpawnBox({0.7f, 0.7f, 0.7f},
-                    ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 0.7, 5.0}, .createPhysics = false, .materialOverride = *diffuseMatRes});
+                engine->Assets()->SpawnPlane(
+                    120.0f, {0.5f, 0.5f, 0.52f, 1.0f},
+                    ZHLN::COM::SpawnVisualOverride {.material = *diffuseMatRes}
+                );
+                engine->Assets()->SpawnBox(
+                    {0.7f, 0.7f, 0.7f},
+                    ZHLN::COM::SpawnPose {.position = {0.0, 0.7, 5.0}},
+                    ZHLN::COM::SpawnVisualOverride {.material = *diffuseMatRes}
+                );
 
                 const ZHLN::Entity sunEnt = reg.Spawn();
                 reg.AttachMany(
@@ -610,12 +628,17 @@ struct ClusteredLightingTestSuite {
                     return std::unexpected(LightingRTTestError::MaterialCreationFailed);
                 }
 
-                engine->Assets()->SpawnPlane(80.0f, {0.8f, 0.8f, 0.8f, 1.0f},
-                    ZHLN::PrefabFactory::SpawnParams {.position = {0, 0, 0}, .createPhysics = false, .materialOverride = *neutralMat});
+                engine->Assets()->SpawnPlane(
+                    80.0f, {0.8f, 0.8f, 0.8f, 1.0f},
+                    ZHLN::COM::SpawnVisualOverride {.material = *neutralMat}
+                );
 
                 // Central pedestal at quadrant boundary to test additive color mixing
-                engine->Assets()->SpawnBox({1.0f, 0.6f, 1.0f},
-                    ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 0.6, 0.0}, .createPhysics = false, .materialOverride = *neutralMat});
+                engine->Assets()->SpawnBox(
+                    {1.0f, 0.6f, 1.0f},
+                    ZHLN::COM::SpawnPose {.position = {0.0, 0.6, 0.0}},
+                    ZHLN::COM::SpawnVisualOverride {.material = *neutralMat}
+                );
 
                 // 64 Point Lights partitioned into 4 chromatic quadrants (perspective-aligned for yaw=+90 look along +Z):
                 //   World X > 0, Z > 0 -> Screen Top-Left:     Pure Red   (1.0, 0.02, 0.02)
@@ -859,8 +882,10 @@ struct ClusteredLightingTestSuite {
                     return std::unexpected(LightingRTTestError::MaterialCreationFailed);
                 }
 
-                engine->Assets()->SpawnPlane(80.0f, {0.8f, 0.8f, 0.8f, 1.0f},
-                    ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 0.0, 0.0}, .createPhysics = false, .materialOverride = *matRes});
+                engine->Assets()->SpawnPlane(
+                    80.0f, {0.8f, 0.8f, 0.8f, 1.0f},
+                    ZHLN::COM::SpawnVisualOverride {.material = *matRes}
+                );
 
                 const ZHLN::Entity sunEnt = reg.Spawn();
                 reg.AttachMany(

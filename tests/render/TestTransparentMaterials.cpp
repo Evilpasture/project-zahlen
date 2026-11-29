@@ -23,7 +23,6 @@
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/ECS/Components.hpp>
 #include <Zahlen/Core/Defer.hpp>
-#include <Zahlen/Engine/SpawnParams.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
@@ -100,7 +99,11 @@ enum class SceneBuild : uint8_t { Ok, Material, Camera };
         return SceneBuild::Material;
     }
 
-    engine.Assets()->SpawnBox({4.0f, 3.0f, 0.08f}, ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 0.0, -1.0}, .createPhysics = false, .materialOverride = *wallMat});
+    engine.Assets()->SpawnBox(
+        {4.0f, 3.0f, 0.08f},
+        ZHLN::COM::SpawnPose {.position = {0.0, 0.0, -1.0}},
+        ZHLN::COM::SpawnVisualOverride {.material = *wallMat}
+    );
 
     if (pane != PaneKind::None) {
         const bool glass = pane == PaneKind::Glass;
@@ -121,7 +124,9 @@ enum class SceneBuild : uint8_t { Ok, Material, Camera };
             return SceneBuild::Material;
         }
 
-        const ZHLN::Entity paneEnt = engine.Assets()->SpawnBox({1.0f, 1.0f, 0.04f}, ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 0.0, 0.0}, .createPhysics = false, .materialOverride = *paneMat});
+        const ZHLN::Entity paneEnt = engine.Assets()->SpawnBox(
+            {1.0f, 1.0f, 0.04f}, ZHLN::COM::SpawnVisualOverride {.material = *paneMat}
+        );
         if (glass) {
             registry.Patch<ZHLN::Components::MeshComponent>(paneEnt, [](auto& mesh) { mesh.flags |= ZHLN::DrawFlags::ExcludeFromTLAS; });
         }
@@ -324,9 +329,14 @@ struct TransparentMaterialsTestSuite {
             if (!wallMat || !paneMat || paneMat->alphaMode != 1u) {
                 return std::unexpected(TransparentMaterialError::MaterialCreationFailed);
             }
-            engine->Assets()->SpawnBox({4.0f, 3.0f, 0.04f},
-                ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 0.0, -1.0}, .createPhysics = false, .materialOverride = *wallMat});
-            const ZHLN::Entity pane = engine->Assets()->SpawnBox({1.0f, 1.0f, 0.02f}, ZHLN::PrefabFactory::SpawnParams {.createPhysics = false, .materialOverride = *paneMat});
+            engine->Assets()->SpawnBox(
+                {4.0f, 3.0f, 0.04f},
+                ZHLN::COM::SpawnPose {.position = {0.0, 0.0, -1.0}},
+                ZHLN::COM::SpawnVisualOverride {.material = *wallMat}
+            );
+            const ZHLN::Entity pane = engine->Assets()->SpawnBox(
+                {1.0f, 1.0f, 0.02f}, ZHLN::COM::SpawnVisualOverride {.material = *paneMat}
+            );
             reg.Patch<ZHLN::Components::MeshComponent>(pane, [](auto& mesh) { mesh.flags |= ZHLN::DrawFlags::ExcludeFromTLAS; });
             ZHLN::Test::Headless::TickFrames(*engine, 6);
             const auto frame = ZHLN::Test::Headless::Capture(*engine, "masked_transmission.ppm");

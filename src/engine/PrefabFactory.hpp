@@ -8,7 +8,7 @@
 #include <Zahlen/ECS/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <engine/ModelPrefab.hpp>
-#include <Zahlen/Engine/SpawnParams.hpp>
+#include <engine/PrefabSpawnParams.hpp>
 #include <Zahlen/Error.hpp>
 #include <expected>
 #include <Zahlen/Math/Vec3.hpp>

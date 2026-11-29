@@ -34,7 +34,6 @@
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <Zahlen/Math/Math3D.hpp>
-#include <Zahlen/Engine/SpawnParams.hpp>
 #include <Zahlen/Render/GpuEnums.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
 #include <cstdint>
@@ -117,8 +116,10 @@ struct RayTracedNoiseStabilityTestSuite {
         }
         outBoxMat = *boxMat;
 
-        engine.Assets()->SpawnPlane(120.0f, {0.8f, 0.8f, 0.82f, 1.0f},
-            ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 0.0, 0.0}, .createPhysics = false, .materialOverride = *floorMat});
+        engine.Assets()->SpawnPlane(
+            120.0f, {0.8f, 0.8f, 0.82f, 1.0f},
+            ZHLN::COM::SpawnVisualOverride {.material = *floorMat}
+        );
 
         const ZHLN::Entity sunEnt = reg.Spawn();
         reg.AttachMany(
@@ -183,10 +184,16 @@ struct RayTracedNoiseStabilityTestSuite {
             // Low grounded curb (12 cm tall) + thin suspended contact bar (1.6 cm
             // thick at y = 0.18m, t ~ 0.4m < 1.2m along L_sun) right inside the
             // CSM normal/depth-bias Peter-Panning zone.
-            engine->Assets()->SpawnBox({4.0f, 0.06f, 0.25f},
-                ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 0.06, 15.0}, .createPhysics = false, .materialOverride = boxMat});
-            engine->Assets()->SpawnBox({4.0f, 0.008f, 0.012f},
-                ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 0.18, 16.5}, .createPhysics = false, .materialOverride = boxMat});
+            engine->Assets()->SpawnBox(
+                {4.0f, 0.06f, 0.25f},
+                ZHLN::COM::SpawnPose {.position = {0.0, 0.06, 15.0}},
+                ZHLN::COM::SpawnVisualOverride {.material = boxMat}
+            );
+            engine->Assets()->SpawnBox(
+                {4.0f, 0.008f, 0.012f},
+                ZHLN::COM::SpawnPose {.position = {0.0, 0.18, 16.5}},
+                ZHLN::COM::SpawnVisualOverride {.material = boxMat}
+            );
 
             RayTracedNoiseStabilityTestSuite::SetAA(*engine, ZHLN::AAMode::None);
 
@@ -242,8 +249,11 @@ struct RayTracedNoiseStabilityTestSuite {
                 c.camera.position = {0.0f, 10.0f, 30.0f};
                 c.camera.pitch    = ZHLN::DegF{-18.0f};
             });
-            const ZHLN::Entity highCaster = engine->Assets()->SpawnBox({3.0f, 3.0f, 3.0f},
-                ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 12.0, 22.0}, .createPhysics = false, .materialOverride = boxMat});
+            const ZHLN::Entity highCaster = engine->Assets()->SpawnBox(
+                {3.0f, 3.0f, 3.0f},
+                ZHLN::COM::SpawnPose {.position = {0.0, 12.0, 22.0}},
+                ZHLN::COM::SpawnVisualOverride {.material = boxMat}
+            );
 
             RayTracedNoiseStabilityTestSuite::SetAA(*engine, ZHLN::AAMode::None);
 
@@ -295,8 +305,11 @@ struct RayTracedNoiseStabilityTestSuite {
                 return std::unexpected(NoiseStabilityError::EngineInitFailed);
             }
 
-            const ZHLN::Entity curb = engine->Assets()->SpawnBox({2.2f, 0.06f, 0.25f},
-                ZHLN::PrefabFactory::SpawnParams {.position = {-2.0, 0.06, 15.0}, .createPhysics = false, .materialOverride = boxMat});
+            const ZHLN::Entity curb = engine->Assets()->SpawnBox(
+                {2.2f, 0.06f, 0.25f},
+                ZHLN::COM::SpawnPose {.position = {-2.0, 0.06, 15.0}},
+                ZHLN::COM::SpawnVisualOverride {.material = boxMat}
+            );
 
             RayTracedNoiseStabilityTestSuite::SetAA(*engine, ZHLN::AAMode::None);
 

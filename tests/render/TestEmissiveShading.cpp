@@ -22,7 +22,6 @@
 #include "helpers/ImageTesting.hpp"
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/ECS/Components.hpp>
-#include <Zahlen/Engine/SpawnParams.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
@@ -152,7 +151,7 @@ constexpr float kHaloBloomStrength = 0.003f;
         return false;
     }
 
-    engine.Assets()->SpawnBox({1.0f, 1.0f, 1.0f}, ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 0.0, 0.0}, .createPhysics = false, .materialOverride = *material});
+    engine.Assets()->SpawnBox({1.0f, 1.0f, 1.0f}, ZHLN::COM::SpawnVisualOverride {.material = *material});
 
     const bool camOk = engine.Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
         auto& camera = c.camera;

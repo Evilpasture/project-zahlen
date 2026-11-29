@@ -53,7 +53,6 @@
 // clang-format on
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/ECS/Components.hpp>
-#include <Zahlen/Engine/SpawnParams.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Core/Profiler.hpp>
@@ -523,20 +522,21 @@ struct ZHLN_ANNOTATION(ZHLN::Test::Priority<100> {}) ZHLN_ANNOTATION(ZHLN::Test:
             });
 
             // Ground plane gives the shadow catch + distance reference.
-            engine->Assets()->SpawnPlane(220.0f, {0.55f, 0.55f, 0.58f, 1.0f}, ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 0.0, 0.0}, .createPhysics = false});
+            engine->Assets()->SpawnPlane(220.0f, {0.55f, 0.55f, 0.58f, 1.0f});
 
             // Far-field ramp probe: large red surface crossing the cascade
             // seam at a grazing sun angle (see the constants block). Width
             // scaled so its window avoids every ring window; matte roughness
             // so the glossy floor streak cannot pollute its region.
-            engine->Assets()->SpawnPlane(140.0f, {0.90f, 0.10f, 0.08f, 1.0f},
-                ZHLN::PrefabFactory::SpawnParams {
-                    .position      = {0.0, 0.05, 250.0},
-                    .rotation      = ZHLN::Quat::FromEulerDegrees({{-24.0f, 0.0f, 0.0f}}),
-                    .scale         = {0.34f, 1.0f, 1.0f},
-                    .createPhysics = false,
-                    .roughness     = 0.65f
-                });
+            engine->Assets()->SpawnPlane(
+                140.0f, {0.90f, 0.10f, 0.08f, 1.0f},
+                ZHLN::COM::SpawnPose {
+                    .position = {0.0, 0.05, 250.0},
+                    .rotation = ZHLN::Quat::FromEulerDegrees({{-24.0f, 0.0f, 0.0f}}),
+                    .scale    = {0.34f, 1.0f, 1.0f},
+                },
+                ZHLN::COM::SpawnVisualOverride {.roughness = 0.65f}
+            );
 
             // One material per ring: alternating dielectric / metallic branches
             // of the PBR model, all hue-distinct after shading.
@@ -576,12 +576,13 @@ struct ZHLN_ANNOTATION(ZHLN::Test::Priority<100> {}) ZHLN_ANNOTATION(ZHLN::Test:
                     return std::unexpected(DistanceStabilityTestError::EngineInitFailed);
                 }
 
-                ringEntities[i] = engine->Assets()->SpawnBox({rings[i].size, rings[i].size, rings[i].size},
-                    ZHLN::PrefabFactory::SpawnParams {
-                        .position         = {static_cast<double>(rings[i].x), kEyeHeight, static_cast<double>(rings[i].distance)},
-                        .createPhysics    = false,
-                        .materialOverride = *mat
-                    });
+                ringEntities[i] = engine->Assets()->SpawnBox(
+                    {rings[i].size, rings[i].size, rings[i].size},
+                    ZHLN::COM::SpawnPose {
+                        .position = {static_cast<double>(rings[i].x), kEyeHeight, static_cast<double>(rings[i].distance)}
+                    },
+                    ZHLN::COM::SpawnVisualOverride {.material = *mat}
+                );
             }
 
             // Sun (cascade shadows) + two point lights anchored at mid/far depth

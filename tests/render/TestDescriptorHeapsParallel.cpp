@@ -15,7 +15,6 @@
 #include "TestsFramework.hpp"
 #include "helpers/HeadlessEngineFixture.hpp"
 #include <Zahlen/ECS/Components.hpp>
-#include <Zahlen/Engine/SpawnParams.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
@@ -129,10 +128,11 @@ struct DescriptorHeapsParallelSuite {
                 for (uint32_t col = 0; col < kGridCols; ++col) {
                     const uint32_t  matIdx = (row * kGridCols + col) % 4;
                     const ZHLN::FVec3 pos{firstCol + static_cast<float>(col) * spacing, 0.6f + static_cast<float>(row) * spacing, 0.0f};
-                    engine->Assets()->SpawnBox({halfExtent, halfExtent, halfExtent},
-                        ZHLN::PrefabFactory::SpawnParams {
-                            .position = {pos.x, pos.y, pos.z}, .createPhysics = false, .materialOverride = gpuMaterials[matIdx]
-                        });
+                    engine->Assets()->SpawnBox(
+                        {halfExtent, halfExtent, halfExtent},
+                        ZHLN::COM::SpawnPose {.position = {pos.x, pos.y, pos.z}},
+                        ZHLN::COM::SpawnVisualOverride {.material = gpuMaterials[matIdx]}
+                    );
                 }
             }
 

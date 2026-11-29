@@ -16,7 +16,6 @@
 // clang-format on
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/ECS/Components.hpp>
-#include <Zahlen/Engine/SpawnParams.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Core/Profiler.hpp>
@@ -190,8 +189,11 @@ auto RunGeometryTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> s
         for (size_t c = 0; c < kGridCols; ++c) {
             float posX = (static_cast<float>(c) - kGridCols * 0.5f) * 2.0f;
             float posZ = (static_cast<float>(r) - kGridRows * 0.5f) * 2.0f;
-            const ZHLN::Entity box  = engine.Assets()->SpawnBox({0.5f, 0.5f, 0.5f},
-                ZHLN::PrefabFactory::SpawnParams {.position = {posX, 0.5, posZ}, .createPhysics = false, .materialOverride = (r % 2 == 0) ? *goldMat : *blueMat});
+            const ZHLN::Entity box = engine.Assets()->SpawnBox(
+                {0.5f, 0.5f, 0.5f},
+                ZHLN::COM::SpawnPose {.position = {posX, 0.5, posZ}},
+                ZHLN::COM::SpawnVisualOverride {.material = (r % 2 == 0) ? *goldMat : *blueMat}
+            );
             // A box has three vertex streams and three meshlet buffers. Fail
             // immediately rather than timing a scene with invalid geometry.
             const auto meshComp = reg.Get<ZHLN::Components::MeshComponent>(box);
@@ -276,8 +278,10 @@ auto RunLightingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> s
         gfx.environment.ambientExposure = 8.0f;
     });
 
-    engine.Assets()->SpawnPlane(100.0f, {0.6f, 0.6f, 0.65f, 1.0f},
-        ZHLN::PrefabFactory::SpawnParams {.position = {0, 0, 0}, .createPhysics = false, .roughness = 0.5f, .metallic = 0.0f});
+    engine.Assets()->SpawnPlane(
+        100.0f, {0.6f, 0.6f, 0.65f, 1.0f},
+        ZHLN::COM::SpawnVisualOverride {.roughness = 0.5f, .metallic = 0.0f}
+    );
 
     constexpr size_t          kLightCount = 64;
     std::vector<ZHLN::Entity> lightEntities;
@@ -422,7 +426,7 @@ auto RunVolumetricsTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -
         }
     );
 
-    engine.Assets()->SpawnPlane(80.0f, {0.3f, 0.3f, 0.35f, 1.0f}, ZHLN::PrefabFactory::SpawnParams {.position = {0, 0, 0}, .createPhysics = false});
+    engine.Assets()->SpawnPlane(80.0f, {0.3f, 0.3f, 0.35f, 1.0f});
 
     const bool camOk = engine.Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
         auto& cam = c.camera;
@@ -454,7 +458,11 @@ auto RunDecalsTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> std
     auto& reg = *engine.Entities();
     auto& rc = *engine.Graphics();
 
-    engine.Assets()->SpawnBox({25.0f, 15.0f, 0.5f}, ZHLN::PrefabFactory::SpawnParams {.position = {0, 7.5, 0}, .createPhysics = false, .color = {0.2f, 0.2f, 0.2f, 1.0f}});
+    engine.Assets()->SpawnBox(
+        {25.0f, 15.0f, 0.5f},
+        ZHLN::COM::SpawnPose {.position = {0, 7.5, 0}},
+        ZHLN::COM::SpawnVisualOverride {.color = {0.2f, 0.2f, 0.2f, 1.0f}}
+    );
 
     auto decalPixels = GenerateProceduralDecalTexture(64, 255, 40, 20);
     auto decalTex    = rc.CreateProceduralTexture("vfx_perf_decal", ZHLN::Extent2D{64, 64}, decalPixels, true);
@@ -572,7 +580,11 @@ auto RunPostProcessingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode
         gfx.post.enableSSR              = 1;
     });
 
-    engine.Assets()->SpawnBox({2.0f, 2.0f, 2.0f}, ZHLN::PrefabFactory::SpawnParams {.position = {0, 2, 0}, .createPhysics = false, .roughness = 0.3f, .metallic = 0.8f});
+    engine.Assets()->SpawnBox(
+        {2.0f, 2.0f, 2.0f},
+        ZHLN::COM::SpawnPose {.position = {0, 2, 0}},
+        ZHLN::COM::SpawnVisualOverride {.roughness = 0.3f, .metallic = 0.8f}
+    );
 
     constexpr uint32_t         kFrames = 60;
     ZHLN::Test::BenchmarkTimer timer;
@@ -617,8 +629,10 @@ auto RunRayTracingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) ->
     );
 
     auto mirrorMat = rc.CreateMaterial(ZHLN::MaterialDesc {.metallic = 1.0f, .roughness = 0.02f, .baseColor = {0.92f, 0.92f, 0.95f, 1.0f}});
-    engine.Assets()->SpawnPlane(100.0f, {0.92f, 0.92f, 0.95f, 1.0f},
-        ZHLN::PrefabFactory::SpawnParams {.position = {0, 0, 0}, .createPhysics = false, .materialOverride = *mirrorMat});
+    engine.Assets()->SpawnPlane(
+        100.0f, {0.92f, 0.92f, 0.95f, 1.0f},
+        ZHLN::COM::SpawnVisualOverride {.material = *mirrorMat}
+    );
 
     constexpr size_t kGridDim  = 20;
     auto             chromeMat = rc.CreateMaterial(ZHLN::MaterialDesc {.metallic = 1.0f, .roughness = 0.05f, .baseColor = {0.95f, 0.95f, 0.95f, 1.0f}});
@@ -629,17 +643,22 @@ auto RunRayTracingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) ->
             float posX = (static_cast<float>(c) - kGridDim * 0.5f) * 2.5f;
             float posZ = (static_cast<float>(r) - kGridDim * 0.5f) * 2.5f;
 
-            engine.Assets()->SpawnBox({0.5f, 0.5f, 0.5f},
-                ZHLN::PrefabFactory::SpawnParams {
-                    .position = {posX, 0.5, posZ}, .createPhysics = false, .materialOverride = (r % 2 == 0) ? *chromeMat : *goldMat
-                });
+            engine.Assets()->SpawnBox(
+                {0.5f, 0.5f, 0.5f},
+                ZHLN::COM::SpawnPose {.position = {posX, 0.5, posZ}},
+                ZHLN::COM::SpawnVisualOverride {.material = (r % 2 == 0) ? *chromeMat : *goldMat}
+            );
         }
     }
 
     auto emissiveMat = rc.CreateMaterial(
         ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 0.5f, .baseColor = {1.0f, 0.1f, 0.1f, 1.0f}, .emissive = {24.0f, 2.0f, 2.0f, 1.0f}}
     );
-    const ZHLN::Entity emissiveCube = engine.Assets()->SpawnBox({2.0f, 2.0f, 2.0f}, ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 5.0, 0.0}, .createPhysics = false, .materialOverride = *emissiveMat});
+    const ZHLN::Entity emissiveCube = engine.Assets()->SpawnBox(
+        {2.0f, 2.0f, 2.0f},
+        ZHLN::COM::SpawnPose {.position = {0.0, 5.0, 0.0}},
+        ZHLN::COM::SpawnVisualOverride {.material = *emissiveMat}
+    );
 
     const bool camOk = engine.Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
         auto& cam = c.camera;
@@ -700,8 +719,10 @@ auto RunGrandMasterTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -
 
     // 1. Scene Backdrop & Floor
     auto floorMat = rc.CreateMaterial(ZHLN::MaterialDesc {.metallic = 0.8f, .roughness = 0.08f, .baseColor = {0.85f, 0.85f, 0.90f, 1.0f}});
-    engine.Assets()->SpawnPlane(120.0f, {0.85f, 0.85f, 0.90f, 1.0f},
-        ZHLN::PrefabFactory::SpawnParams {.position = {0, 0, 0}, .createPhysics = false, .materialOverride = *floorMat});
+    engine.Assets()->SpawnPlane(
+        120.0f, {0.85f, 0.85f, 0.90f, 1.0f},
+        ZHLN::COM::SpawnVisualOverride {.material = *floorMat}
+    );
 
     // 2. Geometry Population (600 Distinct PBR Meshes with RT Reflection Targets)
     constexpr size_t kCols = 25;
@@ -717,7 +738,11 @@ auto RunGrandMasterTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -
             float posZ = (static_cast<float>(r) - kRows * 0.5f) * 3.0f;
             auto  mat  = (c % 3 == 0) ? *goldMat : ((c % 3 == 1) ? *redMat : *chromeMat);
 
-            engine.Assets()->SpawnBox({0.6f, 0.6f, 0.6f}, ZHLN::PrefabFactory::SpawnParams {.position = {posX, 0.6, posZ}, .createPhysics = false, .materialOverride = mat});
+            engine.Assets()->SpawnBox(
+                {0.6f, 0.6f, 0.6f},
+                ZHLN::COM::SpawnPose {.position = {posX, 0.6, posZ}},
+                ZHLN::COM::SpawnVisualOverride {.material = mat}
+            );
         }
     }
 

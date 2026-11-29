@@ -22,7 +22,6 @@
 // The shared error enum, frame I/O and engine fixture live in
 // LightingRTCommon.hpp.
 
-#include <Zahlen/Engine/SpawnParams.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Vec3.hpp>
@@ -197,7 +196,7 @@ void BuildAoScene(ZHLN::COM::IEngine& engine) {
         gfx.post.giIntensity             = 1.2f;
     });
 
-    engine.Assets()->SpawnPlane(120.0f, {0.55f, 0.55f, 0.58f, 1.0f}, ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 0.0, 0.0}, .createPhysics = false});
+    engine.Assets()->SpawnPlane(120.0f, {0.55f, 0.55f, 0.58f, 1.0f});
 
     auto makeMat = [&](float gray) {
         return rc.CreateMaterial(ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 0.75f, .baseColor = {gray, gray, gray, 1.0f}});
@@ -209,9 +208,21 @@ void BuildAoScene(ZHLN::COM::IEngine& engine) {
         return; // the caller's capture checks surface this as a blank frame
     }
 
-    engine.Assets()->SpawnBox({0.8f, 0.8f, 0.8f}, ZHLN::PrefabFactory::SpawnParams {.position = {-2.2, 1.0, 0.0}, .createPhysics = false, .materialOverride = *matA});
-    engine.Assets()->SpawnBox({0.7f, 0.7f, 0.7f}, ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 1.0, -2.0}, .createPhysics = false, .materialOverride = *matB});
-    engine.Assets()->SpawnBox({0.7f, 0.7f, 0.7f}, ZHLN::PrefabFactory::SpawnParams {.position = {2.2, 1.0, 1.0}, .createPhysics = false, .materialOverride = *matC});
+    engine.Assets()->SpawnBox(
+        {0.8f, 0.8f, 0.8f},
+        ZHLN::COM::SpawnPose {.position = {-2.2, 1.0, 0.0}},
+        ZHLN::COM::SpawnVisualOverride {.material = *matA}
+    );
+    engine.Assets()->SpawnBox(
+        {0.7f, 0.7f, 0.7f},
+        ZHLN::COM::SpawnPose {.position = {0.0, 1.0, -2.0}},
+        ZHLN::COM::SpawnVisualOverride {.material = *matB}
+    );
+    engine.Assets()->SpawnBox(
+        {0.7f, 0.7f, 0.7f},
+        ZHLN::COM::SpawnPose {.position = {2.2, 1.0, 1.0}},
+        ZHLN::COM::SpawnVisualOverride {.material = *matC}
+    );
 
     const ZHLN::Entity sunEnt = reg.Spawn();
     reg.AttachMany(

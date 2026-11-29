@@ -26,7 +26,6 @@
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Render/Meshlet.hpp>
-#include <Zahlen/Engine/SpawnParams.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
 #include <Zahlen/Render/Types.hpp>
 #include <Zahlen/Render/Vertex.hpp>
@@ -268,7 +267,11 @@ struct UnlitMaterialsTestSuite {
                 ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 1.0f, .baseColor = {0.5f, 0.5f, 0.5f, 1.0f}, .anisotropyStrength = 1.0f}
             );
             if (!controlMaterial) return std::unexpected(UnlitMaterialError::MaterialCreationFailed);
-            engine->Assets()->SpawnBox({0.45f, 0.45f, 0.45f}, {.position = {0.0, -1.6, 0.0}, .createPhysics = false, .materialOverride = *controlMaterial});
+            engine->Assets()->SpawnBox(
+                {0.45f, 0.45f, 0.45f},
+                ZHLN::COM::SpawnPose {.position = {0.0, -1.6, 0.0}},
+                ZHLN::COM::SpawnVisualOverride {.material = *controlMaterial}
+            );
 
             ZHLN::Test::Headless::TickFrames(*engine, 6);
             const auto dark = ZHLN::Test::Headless::Capture(*engine, "authored_unlit_dark.ppm");
@@ -347,9 +350,21 @@ struct UnlitMaterialsTestSuite {
                 .baseColor = {0.0f, 1.0f, 1.0f, 0.5f}, .albedoMap = *texture
             });
             if (!wall || !mask || !blend) return std::unexpected(UnlitMaterialError::MaterialCreationFailed);
-            engine->Assets()->SpawnBox({4.0f, 3.0f, 0.04f}, {.position = {0.0, 0.0, -1.0}, .createPhysics = false, .materialOverride = *wall});
-            engine->Assets()->SpawnBox({0.55f, 0.6f, 0.02f}, {.position = {-0.7, 0.0, 0.0}, .createPhysics = false, .materialOverride = *mask});
-            engine->Assets()->SpawnBox({0.55f, 0.6f, 0.02f}, {.position = {0.7, 0.0, 0.0}, .createPhysics = false, .materialOverride = *blend});
+            engine->Assets()->SpawnBox(
+                {4.0f, 3.0f, 0.04f},
+                ZHLN::COM::SpawnPose {.position = {0.0, 0.0, -1.0}},
+                ZHLN::COM::SpawnVisualOverride {.material = *wall}
+            );
+            engine->Assets()->SpawnBox(
+                {0.55f, 0.6f, 0.02f},
+                ZHLN::COM::SpawnPose {.position = {-0.7, 0.0, 0.0}},
+                ZHLN::COM::SpawnVisualOverride {.material = *mask}
+            );
+            engine->Assets()->SpawnBox(
+                {0.55f, 0.6f, 0.02f},
+                ZHLN::COM::SpawnPose {.position = {0.7, 0.0, 0.0}},
+                ZHLN::COM::SpawnVisualOverride {.material = *blend}
+            );
 
             ZHLN::Test::Headless::TickFrames(*engine, 6);
             const auto frame = ZHLN::Test::Headless::Capture(*engine, "unlit_alpha_coverage.ppm");

@@ -111,7 +111,7 @@ struct RuntimeControlsSuite {
             auto asset = GLTF::Upload(*engine->Assets(), *engine->Graphics(), *document, {.buildBLAS = false, .buildColliders = false});
             if (!ExpectTrue(asset.has_value()))
                 return {};
-            const auto parts = engine->Assets()->Instantiate(asset->hash, {.isAnimated = true});
+            const auto parts = engine->Assets()->Instantiate(asset->hash, COM::SpawnAnimationDesc {});
             if (!ExpectTrue(!parts.empty()))
                 return {};
             auto&      entities = *engine->Entities();
@@ -152,7 +152,7 @@ struct RuntimeControlsSuite {
             ExpectTrue(!entities.IsAlive(root));
             // Reuse the retained cache after scene reset; the old generational
             // animation must not be reused by the newly created instance.
-            const auto recreated = engine->Assets()->Instantiate(asset->hash, {.isAnimated = true});
+            const auto recreated = engine->Assets()->Instantiate(asset->hash, COM::SpawnAnimationDesc {});
             ExpectTrue(!recreated.empty());
             Animation::Step(*engine, animCtx, 1.0f / 60.0f); ExpectTrue(engine->Tick(1.0f / 60.0f).HasValue());
             return {};
@@ -174,7 +174,7 @@ struct RuntimeControlsSuite {
             if (!ExpectTrue(asset.has_value()))
                 return {};
             auto&      entities = *engine->Entities();
-            const auto parts    = engine->Assets()->Instantiate(asset->hash, {.isAnimated = true});
+            const auto parts    = engine->Assets()->Instantiate(asset->hash, COM::SpawnAnimationDesc {});
             if (!ExpectTrue(!parts.empty()))
                 return {};
             const auto root = parts.front();
@@ -205,7 +205,7 @@ struct RuntimeControlsSuite {
             engine->ClearScene();
             Animation::Sync(*engine->Entities(), animCtx);
             ExpectTrue(!entities.IsAlive(root));
-            const auto recreated = engine->Assets()->Instantiate(asset->hash, {.isAnimated = true});
+            const auto recreated = engine->Assets()->Instantiate(asset->hash, COM::SpawnAnimationDesc {});
             if (!ExpectTrue(!recreated.empty()))
                 return {};
             ExpectTrue(Animator::Play(entities, recreated.front(), track));

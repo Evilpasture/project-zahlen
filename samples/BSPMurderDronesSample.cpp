@@ -41,7 +41,6 @@
 #include <Zahlen/ECS/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Engine/Clock.hpp>
-#include <Zahlen/Engine/SpawnParams.hpp>
 #include <Zahlen/FileSystem/Paths.hpp>
 #include <UI/GUI.hpp>
 #include <UI/HostUI.hpp>
@@ -858,9 +857,7 @@ auto AttachCharacterRig(
         // can emit one root, one entity per part, and at most one emissive VPL
         // per part. Size the output dynamically: InstantiatePrefab returns the
         // total number spawned even when the caller's output span is smaller.
-        const size_t              outputCapacity = 1 + prefab->parts.size() * 2;
-        std::vector<ZHLN::Entity> parts(outputCapacity);
-        parts = engine.Assets()->Instantiate(prefabHash, ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 0.0, 0.0}, .createPhysics = false, .isAnimated = true});
+        const std::vector<ZHLN::Entity> parts = engine.Assets()->Instantiate(prefabHash, ZHLN::COM::SpawnAnimationDesc {});
         const auto writtenCount = static_cast<uint32_t>(parts.size());
 
         // Re-parent every returned visual mesh part directly under the player

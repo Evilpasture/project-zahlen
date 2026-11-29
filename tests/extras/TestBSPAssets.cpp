@@ -163,8 +163,11 @@ struct BSPAssetsSuite {
             // Both collider selection modes retain the original Studio box,
             // including the mesh/static choice (not triangulated substitutes).
             for (const bool box: {false, true}) {
-                auto instances = assets.Instantiate(uploaded->hash, PrefabFactory::SpawnParams {
-                    .position = {box ? 4.0 : 0.0, 0, 0}, .createPhysics = true, .useBoxColliders = box});
+                auto instances = assets.Instantiate(
+                    uploaded->hash,
+                    COM::SpawnPose {.position = {box ? 4.0 : 0.0, 0, 0}},
+                    COM::SpawnPhysicsDesc {.useBoxColliders = box}
+                );
                 ExpectTrue(!instances.empty());
                 bool body = false;
                 for (const auto entity: instances) {

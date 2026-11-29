@@ -56,7 +56,6 @@
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/IEngine.hpp>
-#include <Zahlen/Engine/SpawnParams.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
@@ -259,7 +258,9 @@ struct MorphPosePassSuite {
             const float x = (static_cast<float>(i) - (static_cast<float>(count) - 1.0f) * 0.5f) * 1.5f;
             engine.Assets()->Instantiate(
                 prefabHash,
-                ZHLN::PrefabFactory::SpawnParams {.position = ZHLN::DVec3{x, 1.0, 0.0}, .createPhysics = false, .isAnimated = true, .materialOverride = material}
+                ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{x, 1.0, 0.0}},
+                ZHLN::COM::SpawnAnimationDesc {},
+                ZHLN::COM::SpawnVisualOverride {.material = material}
             );
         }
 

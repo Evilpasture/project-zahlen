@@ -18,7 +18,6 @@
 #include <Zahlen/ECS/ComponentPolicy.hpp>
 #include <Zahlen/ECS/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
-#include <Zahlen/Engine/SpawnParams.hpp>
 #include <Zahlen/Error.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Angles.hpp>
@@ -228,25 +227,30 @@ void SpawnOrUpdatePartEntity(COM::IEngine& engine, SceneMirrorState& state, Repl
             entity = Entity::Null();
         }
 
-        PrefabFactory::SpawnParams params;
         // Physics bodies must start from the latest authoritative pose, not a
         // delayed render sample. This matters when NetworkOwner changes.
-        params.position = (createPhysics ? object.position : object.renderPosition).Cast<double>();
-        params.rotation = (createPhysics ? object.rotationQuat : object.renderRotation).Normalized();
-        params.scale            = size;
-        params.createPhysics    = createPhysics;
-        params.isStaticPhysics  = object.anchored;
-        params.physicsMask      = object.canCollide ? 0xFFFFFFFFu : 0u;
-        params.color            = {1.0f, 1.0f, 1.0f, 1.0f};
-        params.roughness        = object.roughness;
-        params.metallic         = object.metallic;
+        const COM::SpawnPose pose {
+            .position = (createPhysics ? object.position : object.renderPosition).Cast<double>(),
+            .rotation = (createPhysics ? object.rotationQuat : object.renderRotation).Normalized(),
+            .scale    = size,
+        };
+        const COM::SpawnPhysicsDesc physics {
+            .createPhysics = createPhysics,
+            .isStatic      = object.anchored,
+            .mask          = object.canCollide ? 0xFFFFFFFFu : 0u,
+        };
+        COM::SpawnVisualOverride visuals {
+            .color     = {1.0f, 1.0f, 1.0f, 1.0f},
+            .roughness = object.roughness,
+            .metallic  = object.metallic,
+        };
 
         auto material = engine.Graphics()->CreateMaterial(blendMaterial ? ZHLN::MaterialDesc::Transparent() : ZHLN::MaterialDesc::Basic());
         if (material.HasValue()) {
             material.value.baseColorFactor = {1.0f, 1.0f, 1.0f, 1.0f};
             material.value.roughnessFactor = object.roughness;
             material.value.metallicFactor  = object.metallic;
-            params.materialOverride        = material.value;
+            visuals.material               = material.value;
         } else {
             ZHLN::Log<ZHLN::LogSeverity::Warning>("Could not create material for '{}': {}", object.name, material.error);
         }
@@ -256,20 +260,20 @@ void SpawnOrUpdatePartEntity(COM::IEngine& engine, SceneMirrorState& state, Repl
         switch (object.shape) {
             case PartShape::Sphere:
             case PartShape::Head:
-                entity = assets->SpawnSphere(0.5f, params);
+                entity = assets->SpawnSphere(0.5f, pose, physics, visuals);
                 break;
             case PartShape::Cylinder:
-                entity = assets->SpawnCylinder(0.5f, 1.0f, params);
+                entity = assets->SpawnCylinder(0.5f, 1.0f, pose, physics, visuals);
                 break;
             case PartShape::Cone:
-                entity = assets->SpawnCone(0.5f, 1.0f, params);
+                entity = assets->SpawnCone(0.5f, 1.0f, pose, physics, visuals);
                 break;
             case PartShape::Cube:
             case PartShape::Wedge:
             case PartShape::CornerWedge:
             case PartShape::Capsule:
             default:
-                entity = assets->SpawnBox(halfExtents, params);
+                entity = assets->SpawnBox(halfExtents, pose, physics, visuals);
                 break;
         }
 

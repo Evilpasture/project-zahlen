@@ -105,7 +105,7 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
         env.skyHorizon      = {0.40f, 0.55f, 0.72f, 1.0f};
         engine.Graphics()->ApplySettings(env);
 
-        engine.Assets()->SpawnPlane(30.0f, {0.25f, 0.29f, 0.34f, 1.0f}, {.createPhysics = true, .isStaticPhysics = true});
+        engine.Assets()->SpawnPlane(30.0f, {0.25f, 0.29f, 0.34f, 1.0f}, ZHLN::COM::SpawnPhysicsDesc {});
         SpawnCubeGrid(engine);
         SpawnLights(engine, state.lampPos);
 
@@ -174,8 +174,9 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
         const FVec3 forward = FVec3 {std::cos(yaw) * std::cos(pitch), std::sin(pitch), std::sin(yaw) * std::cos(pitch)}.Normalized();
         const auto  cube    = engine.Assets()->SpawnBox(
             {0.30f, 0.30f, 0.30f},
-            {.position = (camera->camera.position + forward * 2.0f).Cast<double>(),
-             .createPhysics = true, .isStaticPhysics = false, .color = FVec4 {1.0f, 0.75f, 0.28f, 1.0f}}
+            ZHLN::COM::SpawnPose {.position = (camera->camera.position + forward * 2.0f).Cast<double>()},
+            ZHLN::COM::SpawnPhysicsDesc {.isStatic = false},
+            ZHLN::COM::SpawnVisualOverride {.color = FVec4 {1.0f, 0.75f, 0.28f, 1.0f}}
         );
         if (cube == ZHLN::Entity::Null()) {
             return;
@@ -203,8 +204,9 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
             const float  stripe = static_cast<float>(i % 5);
             engine.Assets()->SpawnBox(
                 {0.55f, 0.55f, 0.55f},
-                {.position = {x, 2.5 + static_cast<double>(stripe) * 0.35, z}, .createPhysics = true, .isStaticPhysics = false,
-                 .color = FVec4 {0.35f + stripe * 0.10f, 0.6f, 0.9f - stripe * 0.10f, 1.0f}}
+                ZHLN::COM::SpawnPose {.position = {x, 2.5 + static_cast<double>(stripe) * 0.35, z}},
+                ZHLN::COM::SpawnPhysicsDesc {.isStatic = false},
+                ZHLN::COM::SpawnVisualOverride {.color = FVec4 {0.35f + stripe * 0.10f, 0.6f, 0.9f - stripe * 0.10f, 1.0f}}
             );
         }
     }

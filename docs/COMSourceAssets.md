@@ -13,8 +13,7 @@ BSP::StudioAssetOptions options;         // native import defaults, BLAS enabled
 auto asset = BSP::LoadStudioAsset(*engine.Assets(), *engine.Graphics(), source,
                                  "models/props/chair.mdl", options);
 if (!asset) return std::unexpected(asset.error());
-auto entities = engine.Assets()->Instantiate(asset->hash,
-    PrefabFactory::SpawnParams {.createPhysics = true});
+auto entities = engine.Assets()->Instantiate(asset->hash, COM::SpawnPhysicsDesc {});
 ```
 
 `LoadStudioAssetFromMemory` accepts caller byte spans; `UploadStudioAsset`

@@ -21,7 +21,6 @@
 #include "helpers/HeadlessEngineFixture.hpp"
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/ECS/Components.hpp>
-#include <Zahlen/Engine/SpawnParams.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Math/Math3D.hpp>
@@ -168,7 +167,7 @@ struct GLTFSampleAssetsTestSuite {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }
 
-            const std::vector<ZHLN::Entity> instances = assets.Instantiate(uploaded->hash, ZHLN::PrefabFactory::SpawnParams {});
+            const std::vector<ZHLN::Entity> instances = assets.Instantiate(uploaded->hash);
             const uint32_t                  spawned   = static_cast<uint32_t>(instances.size());
             if (!ZHLN::Test::ExpectGt(spawned, 0u)) {
                 return std::unexpected(SampleAssetsError::SpawnFailed);

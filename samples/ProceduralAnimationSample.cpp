@@ -27,7 +27,6 @@
 #include <Zahlen/ECS/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Engine/Clock.hpp>
-#include <Zahlen/Engine/SpawnParams.hpp>
 #include <Zahlen/FileSystem/Paths.hpp>
 #include <Zahlen/Input/Input.hpp>
 #include <Zahlen/Log.hpp>
@@ -342,35 +341,34 @@ auto BuildProceduralArena(ZHLN::COM::IEngine& engine, ZHLN::Terrain::System& ter
     }
 
     // 3. Center Platform
-    engine.Assets()->SpawnBox({10.0f, 0.50f, 10.0f},
-        ZHLN::PrefabFactory::SpawnParams {
-            .position = {0.0, 0.50, 0.0}, .createPhysics = true, .isStaticPhysics = true, .roughness = 0.50f, .color = {0.32f, 0.34f, 0.38f, 1.0f}
-        }
+    engine.Assets()->SpawnBox(
+        {10.0f, 0.50f, 10.0f},
+        ZHLN::COM::SpawnPose {.position = {0.0, 0.50, 0.0}},
+        ZHLN::COM::SpawnPhysicsDesc {},
+        ZHLN::COM::SpawnVisualOverride {.color = {0.32f, 0.34f, 0.38f, 1.0f}, .roughness = 0.50f}
     );
 
     // 4. 30-Degree Grounding Test Ramp
-    engine.Assets()->SpawnBox({4.5f, 0.18f, 2.2f},
-        ZHLN::PrefabFactory::SpawnParams {
-            .position        = {-14.0, 2.75, 5.0},
-            .rotation        = Quat::FromAxisAngle(FVec3::UnitZ(), ZHLN::DegF{30.0f}.ToRadians()),
-            .createPhysics   = true,
-            .isStaticPhysics = true,
-            .roughness       = 0.55f,
-            .color           = {0.25f, 0.50f, 0.72f, 1.0f}
-        }
+    engine.Assets()->SpawnBox(
+        {4.5f, 0.18f, 2.2f},
+        ZHLN::COM::SpawnPose {
+            .position = {-14.0, 2.75, 5.0},
+            .rotation = Quat::FromAxisAngle(FVec3::UnitZ(), ZHLN::DegF{30.0f}.ToRadians()),
+        },
+        ZHLN::COM::SpawnPhysicsDesc {},
+        ZHLN::COM::SpawnVisualOverride {.color = {0.25f, 0.50f, 0.72f, 1.0f}, .roughness = 0.55f}
     );
 
     // 5. Stepping Stones
     for (int i = 0; i < 6; ++i) {
         float stepHeight = 0.20f + (static_cast<float>(i) * 0.10f);
-        engine.Assets()->SpawnBox({1.0f, stepHeight * 0.5f, 1.0f},
-            ZHLN::PrefabFactory::SpawnParams {
-                .position        = {12.0 + (static_cast<double>(i) * 2.5), static_cast<double>(stepHeight * 0.5f), -4.0},
-                .createPhysics   = true,
-                .isStaticPhysics = true,
-                .roughness       = 0.45f,
-                .color           = {0.65f, 0.40f, 0.20f, 1.0f}
-            }
+        engine.Assets()->SpawnBox(
+            {1.0f, stepHeight * 0.5f, 1.0f},
+            ZHLN::COM::SpawnPose {
+                .position = {12.0 + (static_cast<double>(i) * 2.5), static_cast<double>(stepHeight * 0.5f), -4.0}
+            },
+            ZHLN::COM::SpawnPhysicsDesc {},
+            ZHLN::COM::SpawnVisualOverride {.color = {0.65f, 0.40f, 0.20f, 1.0f}, .roughness = 0.45f}
         );
     }
 
@@ -386,13 +384,13 @@ auto BuildProceduralArena(ZHLN::COM::IEngine& engine, ZHLN::Terrain::System& ter
          {.x = 14.0f, .z = -16.0f, .width = 2.0f, .height = 8.0f, .color = {0.28f, 0.38f, 0.52f, 1.0f}}}
     };
     for (const auto& p: pillars) {
-        engine.Assets()->SpawnBox({p.width * 0.5f, p.height * 0.5f, p.width * 0.5f},
-            ZHLN::PrefabFactory::SpawnParams {
-                .position        = {static_cast<double>(p.x), static_cast<double>(p.height * 0.5f), static_cast<double>(p.z)},
-                .createPhysics   = true,
-                .isStaticPhysics = true,
-                .color           = p.color
-            }
+        engine.Assets()->SpawnBox(
+            {p.width * 0.5f, p.height * 0.5f, p.width * 0.5f},
+            ZHLN::COM::SpawnPose {
+                .position = {static_cast<double>(p.x), static_cast<double>(p.height * 0.5f), static_cast<double>(p.z)}
+            },
+            ZHLN::COM::SpawnPhysicsDesc {},
+            ZHLN::COM::SpawnVisualOverride {.color = p.color}
         );
     }
 
@@ -437,7 +435,7 @@ auto CreateTestHandgun(ZHLN::COM::IEngine& engine, ZHLN::Entity player, float it
         const ZHLN::Material material = [&]{ auto r = engine.Graphics()->CreateMaterial(materialDesc); return r.HasValue() ? r.value : ZHLN::Material{}; }();
         const ZHLN::Entity part = engine.Assets()->SpawnBox(
             FVec3{halfExtents} * scale,
-            ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 0.0, 0.0}, .createPhysics = false, .materialOverride = material}
+            ZHLN::COM::SpawnVisualOverride {.material = material}
         );
         entities.AttachMany(part, ZHLN::Components::HierarchyComponent {.parent = handgun});
         entities.Patch<ZHLN::Components::TransformComponent>(part, [&](auto& transform) -> auto {
@@ -593,9 +591,11 @@ auto AttachCharacterRig(
         // can emit one root, one entity per part, and at most one emissive VPL
         // per part. Size the output dynamically: InstantiatePrefab returns the
         // total number spawned even when the caller's output span is smaller.
-        const size_t              outputCapacity = 1 + prefab->parts.size() * 2;
-        std::vector<ZHLN::Entity> parts(outputCapacity);
-        parts = engine.Assets()->Instantiate(prefabHash, ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 1.20, 0.0}, .createPhysics = false, .isAnimated = true});
+        const std::vector<ZHLN::Entity> parts = engine.Assets()->Instantiate(
+            prefabHash,
+            ZHLN::COM::SpawnPose {.position = {0.0, 1.20, 0.0}},
+            ZHLN::COM::SpawnAnimationDesc {}
+        );
         const auto writtenCount = static_cast<uint32_t>(parts.size());
 
         // Re-parent every returned visual mesh part directly under the player

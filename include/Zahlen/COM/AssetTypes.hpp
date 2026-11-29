@@ -4,6 +4,7 @@
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Math/Matrix.hpp>
+#include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Render/EnvironmentImage.hpp>
 #include <Zahlen/Render/SkeletalAnimation.hpp>
 #include <Zahlen/Render/GpuEnums.hpp>
@@ -162,6 +163,44 @@ struct PrefabRigData {
     Span<float>                keyTimes   {};
     Span<float>                keyValues  {};
 };
+
+// Orthogonal spawn configuration slices passed through COM::InChain to
+// IAssetLibrary::Instantiate and IAssetLibrary::SpawnPrimitive (alongside
+// ZHLN::Physics::Sensor when spawning a non-solid trigger volume). Each slice
+// is an independent fixed-layout wire struct so future capabilities append new
+// chain nodes without shifting existing slice sizes or LayoutHashes.
+struct SpawnPose {
+    DVec3 position {};
+    Quat  rotation = Quat::Identity();
+    FVec3 scale    {1.0f, 1.0f, 1.0f};
+};
+
+struct SpawnPhysicsDesc {
+    bool     createPhysics   = true;
+    bool     isStatic        = true;
+    bool     isKinematic     = false;
+    bool     startAsleep     = false;
+    bool     useBoxColliders = false;
+    uint32_t category        = 0xFFFFFFFFU;
+    uint32_t mask            = 0xFFFFFFFFU;
+};
+
+struct SpawnVisualOverride {
+    FVec4     color     {0.8f, 0.4f, 0.2f, -1.0f};
+    float     roughness = 0.5f;
+    float     metallic  = 0.0f;
+    DrawFlags drawFlags = DrawFlags::None;
+    Material  material  = {.pipeline = PipelineID::Invalid};
+};
+
+struct SpawnAnimationDesc {
+    bool isAnimated = true;
+};
+
+struct SpawnLightingDesc {
+    bool emissiveVirtualLights = true;
+};
+
 template <typename T> inline constexpr bool AssetWireValue = std::is_standard_layout_v<T> && std::is_trivially_copyable_v<T>;
 static_assert(AssetWireValue<PrefabBoundsInfo> && AssetWireValue<PrefabPartBoundsInfo> && AssetWireValue<PrefabRigCounts> && AssetWireValue<PrefabRigData>);
 static_assert(AssetWireValue<PrefabCSGModifierInfo>);
@@ -170,4 +209,6 @@ static_assert(AssetWireValue<CollisionMeshInfo> && AssetWireValue<EnvironmentIma
 static_assert(AssetWireValue<AssetSlice> && AssetWireValue<PrefabNodeInfo> && AssetWireValue<PrefabPartInfo>);
 static_assert(AssetWireValue<PrefabJointInfo> && AssetWireValue<PrefabSkeletonInfo> && AssetWireValue<PrefabChannelInfo>);
 static_assert(AssetWireValue<PrefabAnimationInfo> && AssetWireValue<PrefabLightInfo> && AssetWireValue<PrefabRegistrationInfo>);
+static_assert(AssetWireValue<SpawnPose> && AssetWireValue<SpawnPhysicsDesc> && AssetWireValue<SpawnVisualOverride>);
+static_assert(AssetWireValue<SpawnAnimationDesc> && AssetWireValue<SpawnLightingDesc>);
 }

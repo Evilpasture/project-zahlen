@@ -34,7 +34,6 @@
 #include "helpers/HeadlessEngineFixture.hpp"
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/ECS/Components.hpp>
-#include <Zahlen/Engine/SpawnParams.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
@@ -201,8 +200,10 @@ struct RayTracedReflectionNoiseTestSuite {
             return false;
         }
 
-        engine.Assets()->SpawnPlane(120.0f, {0.05f, 0.05f, 0.06f, 1.0f},
-            ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 0.0, 0.0}, .createPhysics = false, .materialOverride = *floorMat});
+        engine.Assets()->SpawnPlane(
+            120.0f, {0.05f, 0.05f, 0.06f, 1.0f},
+            ZHLN::COM::SpawnVisualOverride {.material = *floorMat}
+        );
         // Just above the floor so it wins the depth test everywhere it covers.
         //
         // Size matters: the mirror image of the box crosses the floor plane
@@ -212,9 +213,16 @@ struct RayTracedReflectionNoiseTestSuite {
         // delta measured zero. Cover the whole near/mid floor instead; the
         // rough floor then survives only past z~90, which is exactly the
         // far strip inside the top probe rows.
-        engine.Assets()->SpawnPlane(60.0f, {0.5f, 0.5f, 0.5f, 1.0f},
-            ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 0.02, 8.0}, .createPhysics = false, .materialOverride = *plateMat});
-        engine.Assets()->SpawnBox({2.0f, 2.0f, 2.0f}, ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 6.0, 6.0}, .createPhysics = false, .materialOverride = *boxMat});
+        engine.Assets()->SpawnPlane(
+            60.0f, {0.5f, 0.5f, 0.5f, 1.0f},
+            ZHLN::COM::SpawnPose {.position = {0.0, 0.02, 8.0}},
+            ZHLN::COM::SpawnVisualOverride {.material = *plateMat}
+        );
+        engine.Assets()->SpawnBox(
+            {2.0f, 2.0f, 2.0f},
+            ZHLN::COM::SpawnPose {.position = {0.0, 6.0, 6.0}},
+            ZHLN::COM::SpawnVisualOverride {.material = *boxMat}
+        );
 
         const ZHLN::Entity sunEnt = reg.Spawn();
         reg.AttachMany(

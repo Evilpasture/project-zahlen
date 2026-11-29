@@ -46,14 +46,18 @@ remain valid for the app lifetime. Layers release owned resources in `Stop`.
 
 ## 3. Make it yours
 
-* **Change the scene:** `SpawnBox` takes *half* extents; its spawn parameters set
-  position, color and physics. With `createPhysics = true`, a static floor and
-  dynamic box interact through the simulation. Setting `isSensor = true` creates
-  a non-solid trigger volume (`SensorComponent` when static) whose overlaps are
-  reported per frame through `ISimulation::TriggerEvents()`. Raycasts and shape
-  casts skip sensor bodies; overlap queries still include them. The convenience
-  spawn methods return `Entity::Null()` on failure; the lower-level
-  `SpawnPrimitive` returns a result with an error.
+* **Change the scene:** `SpawnBox` takes *half* extents plus any combination of
+  orthogonal spawn slices (`COM::SpawnPose`, `COM::SpawnPhysicsDesc`,
+  `COM::SpawnVisualOverride`, `Physics::Sensor`). Passing `COM::SpawnPhysicsDesc{}`
+  enables physics (static by default; `.isStatic = false` makes a dynamic body) so
+  the floor and falling box interact through the simulation; omitting
+  `SpawnPhysicsDesc` creates a visual-only entity unless `Physics::Sensor{}` is
+  present. Passing `Physics::Sensor{}` creates a non-solid trigger volume
+  (`SensorComponent` when static) whose overlaps are reported per frame through
+  `ISimulation::TriggerEvents()`. Raycasts and shape casts skip sensor bodies;
+  overlap queries still include them. The convenience spawn methods return
+  `Entity::Null()` on failure; the lower-level `SpawnPrimitive` returns a result
+  with an error.
 * **Keep game state:** add fields to `Game`, such as elapsed time or an entity
   handle, set them in `Start`, and use them in `Tick`. Before using a retained
   handle, check `engine.Entities()->IsAlive(handle)`. Use `Get<T>`, `Patch<T>`,
@@ -76,7 +80,7 @@ remain valid for the app lifetime. Layers release owned resources in `Stop`.
   paths and required plugins.
 * **Load assets:** append `.LoadPlugin("gltf")` before `.Main` so the glTF
   importer plugin registers with `IAssetLibrary` on startup, then call
-  `engine.Assets()->SpawnPrefab("models/crate.glb", params)` or
+  `engine.Assets()->SpawnPrefab("models/crate.glb", COM::SpawnPose{.position = {0.0, 1.0, 0.0}})` or
   `engine.Assets()->LoadPrefab("models/crate.glb")`. For explicit CPU document
   inspection and GPU recovery, see
   [glTF CPU documents and capability authoring](COMGLTFAssets.md). Optional

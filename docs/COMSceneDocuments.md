@@ -32,7 +32,8 @@ auto saved = ZHLN::Scene::Extract(engine);
 
 Boxes/planes use IAssetLibrary::SpawnPrimitive. Camera and environment settings
 are applied through components/graphics. Lights retain spot cones, pinned and
-baked ownership flags. Prefabs use cached identity and ordinary SpawnParams;
+baked ownership flags. Prefabs use cached identity and composable COM spawn
+slices (`SpawnPose`, `SpawnPhysicsDesc`, `SpawnVisualOverride`, `SpawnLightingDesc`);
 kinematic prefabs receive one root box body, not a body per visual part.
 `GetPrefabBounds(hash, OutChain(PrefabBoundsInfo))` copies the union of part-local
 AABBs needed to preserve that existing collider policy. No prefab is borrowed.

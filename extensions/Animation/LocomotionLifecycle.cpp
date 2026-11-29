@@ -14,7 +14,6 @@ module;
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/ECS/Components.hpp>
-#include <Zahlen/Engine/SpawnParams.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Physics/PhysicsValues.hpp>
@@ -106,14 +105,15 @@ auto SpawnCharacter(
     const FVec3        entityPosition = spawnFootPosition + FVec3 {0.0f, groundOffset, 0.0f};
     const auto         rotation       = Quat::FromAxisAngle(FVec3::UnitY(), initialYaw.ToRadians());
 
-    const PrefabFactory::SpawnParams spawnParams {
-        .position      = entityPosition.Cast<double>(),
-        .rotation      = rotation,
-        .scale         = scale,
-        .createPhysics = false,
-        .isAnimated    = true,
-    };
-    const auto spawned = assets->Instantiate(prefabHash, spawnParams);
+    const auto spawned = assets->Instantiate(
+        prefabHash,
+        COM::SpawnPose {
+            .position = entityPosition.Cast<double>(),
+            .rotation = rotation,
+            .scale    = scale,
+        },
+        COM::SpawnAnimationDesc {}
+    );
     if (spawned.empty() || spawned.front() == Entity::Null()) {
         ZHLN::COM::LoggerView{engine.Logger()}.Error("Failed to spawn character entity for '{}'.", modelVirtualPath);
         return {};

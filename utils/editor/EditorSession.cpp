@@ -231,26 +231,25 @@ auto Session::SpawnShape(COM::IEngine& engine, int kind, FVec3 position) -> std:
         return std::unexpected(SessionError::NotStarted);
     if (kind < 0 || kind > 4 || !std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z))
         return std::unexpected(COM::Error::InvalidArgument);
-    PrefabFactory::SpawnParams params;
-    params.position                    = position.Cast<double>();
+    const COM::SpawnPose        pose {.position = position.Cast<double>()};
     auto&                       assets = *engine.Assets();
     const COM::MeshBuildOptions options {.buildBLAS = _buildBLAS};
     COM::Result<Entity>         created = COM::Error::InvalidArgument;
     switch (kind) {
         case 0:
-            created = assets.SpawnPrimitive(COM::InChain(COM::BoxMeshDesc {.halfExtents = {.5f, .5f, .5f}}, params, options));
+            created = assets.SpawnPrimitive(COM::InChain(COM::BoxMeshDesc {.halfExtents = {.5f, .5f, .5f}}, pose, options));
             break;
         case 1:
-            created = assets.SpawnPrimitive(COM::InChain(COM::PlaneMeshDesc {.extent = 2}, params, options));
+            created = assets.SpawnPrimitive(COM::InChain(COM::PlaneMeshDesc {.extent = 2}, pose, options));
             break;
         case 2:
-            created = assets.SpawnPrimitive(COM::InChain(COM::SphereMeshDesc {.radius = .5f}, params, options));
+            created = assets.SpawnPrimitive(COM::InChain(COM::SphereMeshDesc {.radius = .5f}, pose, options));
             break;
         case 3:
-            created = assets.SpawnPrimitive(COM::InChain(COM::CylinderMeshDesc {.radius = .5f, .height = 1}, params, options));
+            created = assets.SpawnPrimitive(COM::InChain(COM::CylinderMeshDesc {.radius = .5f, .height = 1}, pose, options));
             break;
         case 4:
-            created = assets.SpawnPrimitive(COM::InChain(COM::ConeMeshDesc {.radius = .5f, .height = 1}, params, options));
+            created = assets.SpawnPrimitive(COM::InChain(COM::ConeMeshDesc {.radius = .5f, .height = 1}, pose, options));
             break;
     }
     if (!created.HasValue())

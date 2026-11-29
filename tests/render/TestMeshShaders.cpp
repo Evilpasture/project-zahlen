@@ -21,7 +21,6 @@
 #include "helpers/HeadlessEngineFixture.hpp"
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/ECS/Components.hpp>
-#include <Zahlen/Engine/SpawnParams.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Render/Meshlet.hpp>
@@ -478,7 +477,7 @@ struct MeshShaderTestSuite {
                 // rejected by the task shader's normal cone, and partial overlap.
                 const std::array<ZHLN::DVec3, 3> spawnPoints = {ZHLN::DVec3{-1.3, 1.0, 0.0}, ZHLN::DVec3{0.0, 1.0, -1.0}, ZHLN::DVec3{1.3, 1.2, 0.4}};
                 for (const auto& p: spawnPoints) {
-                    engine.Assets()->SpawnBox({0.6f, 0.6f, 0.6f}, ZHLN::PrefabFactory::SpawnParams {.position = p, .createPhysics = false});
+                    engine.Assets()->SpawnBox({0.6f, 0.6f, 0.6f}, ZHLN::COM::SpawnPose {.position = p});
                 }
                 return {};
             };
@@ -669,16 +668,15 @@ struct MeshShaderTestSuite {
 
                 // Camera 0.1-0.2m off the surface it is aimed at, the regime
                 // where the apex formulation used to cull what it was facing.
-                const ZHLN::PrefabFactory::SpawnParams atOrigin {.position = {0, 0, 0}, .createPhysics = false};
                 ZHLN::FVec3 closeupPos {};
                 if (subject.sphere) {
                     // Radius 0.5: surface at z = +0.5, camera 0.20 in front of it.
                     closeupPos = {0.0f, 0.0f, 0.70f};
-                    engine.Assets()->SpawnSphere(0.5f, atOrigin);
+                    engine.Assets()->SpawnSphere(0.5f);
                 } else {
                     // Half-extents 0.5: front face at z = +0.5, camera 0.10 in front of it.
                     closeupPos = {0.0f, 0.0f, 0.60f};
-                    engine.Assets()->SpawnBox({0.5f, 0.5f, 0.5f}, atOrigin);
+                    engine.Assets()->SpawnBox({0.5f, 0.5f, 0.5f});
                 }
                 const bool camOk = engine.Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([closeupPos](auto& c) {
                     auto& cam = c.camera;
@@ -859,10 +857,13 @@ struct MeshShaderTestSuite {
                 // CreatePlaneMesh winds toward +Y. Rotate -90 degrees about X
                 // to make it face -Z, away from the camera; leave room for the
                 // black background around the quad when checking its silhouette.
-                const ZHLN::Entity plane = engine.Assets()->SpawnPlane(1.0f, {1, 1, 1, 1},
-                    ZHLN::PrefabFactory::SpawnParams {
-                        .rotation = ZHLN::Quat::FromAxisAngle(ZHLN::FVec3::UnitX(), ZHLN::RadF{-std::numbers::pi_v<float> * 0.5f}), .materialOverride = *material
-                    });
+                const ZHLN::Entity plane = engine.Assets()->SpawnPlane(
+                    1.0f, {1, 1, 1, 1},
+                    ZHLN::COM::SpawnPose {
+                        .rotation = ZHLN::Quat::FromAxisAngle(ZHLN::FVec3::UnitX(), ZHLN::RadF{-std::numbers::pi_v<float> * 0.5f})
+                    },
+                    ZHLN::COM::SpawnVisualOverride {.material = *material}
+                );
                 const auto part = reg.Get<ZHLN::Components::MeshComponent>(plane);
                 const auto mesh = part ? rc.GetMesh(part->meshAsset) : std::nullopt;
                 return ZHLN::Test::ExpectTrue(mesh.HasValue() && mesh->meshletCount > 0);

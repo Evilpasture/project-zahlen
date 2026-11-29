@@ -1913,15 +1913,69 @@ class Engine final:
         return length;
     }
 
+    static constexpr void ApplySpawnSlice(PrefabFactory::SpawnParams& out, bool& sawPhysicsSlice,
+                                          const SpawnPose& pose) noexcept {
+        (void)sawPhysicsSlice;
+        out.position = pose.position;
+        out.rotation = pose.rotation;
+        out.scale    = pose.scale;
+    }
+
+    static constexpr void ApplySpawnSlice(PrefabFactory::SpawnParams& out, bool& sawPhysicsSlice,
+                                          const SpawnPhysicsDesc& phys) noexcept {
+        sawPhysicsSlice        = true;
+        out.createPhysics      = phys.createPhysics;
+        out.isStaticPhysics    = phys.isStatic;
+        out.isKinematicPhysics = phys.isKinematic;
+        out.startAsleep        = phys.startAsleep;
+        out.useBoxColliders    = phys.useBoxColliders;
+        out.physicsCategory    = phys.category;
+        out.physicsMask        = phys.mask;
+    }
+
+    static constexpr void ApplySpawnSlice(PrefabFactory::SpawnParams& out, bool& sawPhysicsSlice,
+                                          const SpawnVisualOverride& vis) noexcept {
+        (void)sawPhysicsSlice;
+        out.color            = vis.color;
+        out.roughness        = vis.roughness;
+        out.metallic         = vis.metallic;
+        out.drawFlags        = vis.drawFlags;
+        out.materialOverride = vis.material;
+    }
+
+    static constexpr void ApplySpawnSlice(PrefabFactory::SpawnParams& out, bool& sawPhysicsSlice,
+                                          const SpawnAnimationDesc& anim) noexcept {
+        (void)sawPhysicsSlice;
+        out.isAnimated = anim.isAnimated;
+    }
+
+    static constexpr void ApplySpawnSlice(PrefabFactory::SpawnParams& out, bool& sawPhysicsSlice,
+                                          const SpawnLightingDesc& light) noexcept {
+        (void)sawPhysicsSlice;
+        out.emissiveVirtualLights = light.emissiveVirtualLights;
+    }
+
+    static constexpr void ApplySpawnSlice(PrefabFactory::SpawnParams& out, bool& sawPhysicsSlice,
+                                          const Physics::Sensor& sensor) noexcept {
+        out.isSensor                 = sensor.enabled;
+        out.sensorDetectStaticBodies = sensor.detectStaticBodies;
+        if (!sawPhysicsSlice && sensor.enabled) {
+            out.createPhysics = true;
+        }
+    }
+
     Result<uint32_t> Instantiate(uint64_t hash, const ChainInNode* spawnChain, Entity* entities,
                                                uint32_t capacity) noexcept override {
         PrefabFactory::SpawnParams params {};
+        bool                       sawPhysicsSlice = false;
         if (spawnChain != nullptr) {
-            const Result<void> chainRes = DispatchInChain<PrefabFactory::SpawnParams>(
-                spawnChain, [&](const PrefabFactory::SpawnParams& inParams) -> Result<void> {
-                    params = inParams;
-                    return {};
-                });
+            const Result<void> chainRes =
+                DispatchInChain<SpawnPose, SpawnPhysicsDesc, SpawnVisualOverride, SpawnAnimationDesc, SpawnLightingDesc, Physics::Sensor>(
+                    spawnChain, [&](const auto& slice) noexcept -> Result<void> {
+                        ApplySpawnSlice(params, sawPhysicsSlice, slice);
+                        return {};
+                    }
+                );
             if (!chainRes.HasValue()) return chainRes.error;
         }
 
@@ -1934,6 +1988,7 @@ class Engine final:
         if (primitiveChain == nullptr) return Error::NullArgument;
 
         PrefabFactory::SpawnParams      params {};
+        bool                            sawPhysicsSlice = false;
         std::optional<BoxMeshDesc>      boxDesc;
         std::optional<PlaneMeshDesc>    planeDesc;
         std::optional<SphereMeshDesc>   sphereDesc;
@@ -1943,12 +1998,12 @@ class Engine final:
         MeshBuildOptions                options {.buildBLAS = true};
 
         const Result<void> chainRes =
-            DispatchInChain<MeshBuildOptions, PrefabFactory::SpawnParams, BoxMeshDesc, PlaneMeshDesc, SphereMeshDesc, CylinderMeshDesc, ConeMeshDesc>(
+            DispatchInChain<MeshBuildOptions, SpawnPose, SpawnPhysicsDesc, SpawnVisualOverride, SpawnAnimationDesc, SpawnLightingDesc, Physics::Sensor, BoxMeshDesc, PlaneMeshDesc, SphereMeshDesc, CylinderMeshDesc, ConeMeshDesc>(
                 primitiveChain, [&]<typename NodeT>(const NodeT& node) -> Result<void> {
                     if constexpr (std::is_same_v<NodeT, MeshBuildOptions>) {
                         options = node;
-                    } else if constexpr (std::is_same_v<NodeT, PrefabFactory::SpawnParams>) {
-                        params = node;
+                    } else if constexpr (SpawnSlice<NodeT>) {
+                        ApplySpawnSlice(params, sawPhysicsSlice, node);
                     } else {
                         ++shapeCount;
                         if constexpr (std::is_same_v<NodeT, BoxMeshDesc>) {
@@ -1970,11 +2025,12 @@ class Engine final:
         if (shapeCount != 1U) return Error::InvalidArgument;
 
         if (boxDesc.has_value()) {
-            PrefabFactory::SpawnParams resolved = params;
-            if (boxDesc->color.w >= 0.0F) {
-                resolved.color = boxDesc->color;
+            PrefabFactory::SpawnParams resolved       = params;
+            const FVec4                effectiveColor = params.color.w >= 0.0F ? params.color : boxDesc->color;
+            if (effectiveColor.w >= 0.0F) {
+                resolved.color = effectiveColor;
                 if (resolved.materialOverride.pipeline == PipelineID::Invalid) {
-                    resolved.materialOverride.baseColorFactor = boxDesc->color;
+                    resolved.materialOverride.baseColorFactor = effectiveColor;
                 }
             }
             const auto spawned = PrefabFactory::CreateBoxConfigured(*m_engine, boxDesc->halfExtents, resolved, options.buildBLAS);
@@ -1982,28 +2038,33 @@ class Engine final:
             return *spawned;
         }
         if (planeDesc.has_value()) {
-            const FVec4 planeColor = planeDesc->color.w >= 0.0F ? planeDesc->color : FVec4 {0.6F, 0.6F, 0.6F, 1.0F};
+            const FVec4 planeColor = params.color.w >= 0.0F
+                ? params.color
+                : (planeDesc->color.w >= 0.0F ? planeDesc->color : FVec4 {0.6F, 0.6F, 0.6F, 1.0F});
             const auto spawned = PrefabFactory::CreatePlaneConfigured(*m_engine, planeDesc->extent, planeColor, params, options.buildBLAS);
             if (!spawned) return spawned.error();
             return *spawned;
         }
         if (sphereDesc.has_value()) {
-            PrefabFactory::SpawnParams resolved = params;
-            if (sphereDesc->color.w >= 0.0F) resolved.color = sphereDesc->color;
+            PrefabFactory::SpawnParams resolved       = params;
+            const FVec4                effectiveColor = params.color.w >= 0.0F ? params.color : sphereDesc->color;
+            if (effectiveColor.w >= 0.0F) resolved.color = effectiveColor;
             const auto spawned = PrefabFactory::CreateSphereConfigured(*m_engine, sphereDesc->radius, resolved, options.buildBLAS);
             if (!spawned) return spawned.error();
             return *spawned;
         }
         if (cylinderDesc.has_value()) {
-            PrefabFactory::SpawnParams resolved = params;
-            if (cylinderDesc->color.w >= 0.0F) resolved.color = cylinderDesc->color;
+            PrefabFactory::SpawnParams resolved       = params;
+            const FVec4                effectiveColor = params.color.w >= 0.0F ? params.color : cylinderDesc->color;
+            if (effectiveColor.w >= 0.0F) resolved.color = effectiveColor;
             const auto spawned = PrefabFactory::CreateCylinderConfigured(*m_engine, cylinderDesc->radius, cylinderDesc->height, resolved, options.buildBLAS);
             if (!spawned) return spawned.error();
             return *spawned;
         }
         if (coneDesc.has_value()) {
-            PrefabFactory::SpawnParams resolved = params;
-            if (coneDesc->color.w >= 0.0F) resolved.color = coneDesc->color;
+            PrefabFactory::SpawnParams resolved       = params;
+            const FVec4                effectiveColor = params.color.w >= 0.0F ? params.color : coneDesc->color;
+            if (effectiveColor.w >= 0.0F) resolved.color = effectiveColor;
             const auto spawned = PrefabFactory::CreateConeConfigured(*m_engine, coneDesc->radius, coneDesc->height, resolved, options.buildBLAS);
             if (!spawned) return spawned.error();
             return *spawned;

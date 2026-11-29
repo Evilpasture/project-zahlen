@@ -27,7 +27,6 @@
 #include "helpers/TargetCameraFixture.hpp"
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/ECS/Components.hpp>
-#include <Zahlen/Engine/SpawnParams.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
@@ -207,8 +206,10 @@ struct ViewportSubregionTestSuite {
             if (!matRes) {
                 return std::unexpected(ViewportSubregionError::EngineInitFailed);
             }
-            const ZHLN::Entity box = engine->Assets()->SpawnBox(ZHLN::FVec3::Splat(0.5f),
-                ZHLN::PrefabFactory::SpawnParams {.position = ZHLN::DVec3::Zero(), .createPhysics = false, .materialOverride = *matRes});
+            const ZHLN::Entity box = engine->Assets()->SpawnBox(
+                ZHLN::FVec3::Splat(0.5f),
+                ZHLN::COM::SpawnVisualOverride {.material = *matRes}
+            );
             ZHLN::Test::ExpectTrue(reg.IsAlive(box));
 
             // The engine is pooled across suites; force one target recreate so

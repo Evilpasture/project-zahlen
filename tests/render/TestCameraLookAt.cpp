@@ -8,7 +8,6 @@
 #include "helpers/TargetCameraFixture.hpp"
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/ECS/Components.hpp>
-#include <Zahlen/Engine/SpawnParams.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
@@ -80,10 +79,16 @@ struct CameraLookAtTestSuite {
             }
 
             // Default camera looks toward the origin. Put the subject well off that axis.
-            const ZHLN::Entity target = engine->Assets()->SpawnBox({0.8f, 0.8f, 0.8f},
-                ZHLN::PrefabFactory::SpawnParams {.position = {4.0, 1.0, 0.0}, .createPhysics = false, .materialOverride = *redMatRes});
-            const ZHLN::Entity decoy = engine->Assets()->SpawnBox({0.8f, 0.8f, 0.8f},
-                ZHLN::PrefabFactory::SpawnParams {.position = {0.0, 1.0, 0.0}, .createPhysics = false, .materialOverride = *greenMatRes});
+            const ZHLN::Entity target = engine->Assets()->SpawnBox(
+                {0.8f, 0.8f, 0.8f},
+                ZHLN::COM::SpawnPose {.position = {4.0, 1.0, 0.0}},
+                ZHLN::COM::SpawnVisualOverride {.material = *redMatRes}
+            );
+            const ZHLN::Entity decoy = engine->Assets()->SpawnBox(
+                {0.8f, 0.8f, 0.8f},
+                ZHLN::COM::SpawnPose {.position = {0.0, 1.0, 0.0}},
+                ZHLN::COM::SpawnVisualOverride {.material = *greenMatRes}
+            );
             ZHLN::Test::ExpectTrue(reg.IsAlive(target));
             ZHLN::Test::ExpectTrue(reg.IsAlive(decoy));
 

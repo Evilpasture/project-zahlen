@@ -33,7 +33,6 @@
 #include <Zahlen/Core/Reflection/LayoutHash.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/ECS/Entity.hpp>
-#include <Zahlen/Engine/SpawnParams.hpp>
 #include <Zahlen/Input/ActionValues.hpp>
 #include <Zahlen/Input/Input.hpp>
 #include <Zahlen/Math/Geometry2D.hpp>
@@ -195,7 +194,11 @@ static_assert(std::is_trivially_copyable_v<ZHLN::Physics::RaycastResult>);
 static_assert(std::is_trivially_copyable_v<ZHLN::VoiceDesc>);
 static_assert(std::is_trivially_copyable_v<ZHLN::AudioEvent>);
 static_assert(std::is_trivially_copyable_v<ZHLN::ActionState>);
-static_assert(std::is_trivially_copyable_v<ZHLN::PrefabFactory::SpawnParams>);
+static_assert(std::is_trivially_copyable_v<ZHLN::COM::SpawnPose>);
+static_assert(std::is_trivially_copyable_v<ZHLN::COM::SpawnPhysicsDesc>);
+static_assert(std::is_trivially_copyable_v<ZHLN::COM::SpawnVisualOverride>);
+static_assert(std::is_trivially_copyable_v<ZHLN::COM::SpawnAnimationDesc>);
+static_assert(std::is_trivially_copyable_v<ZHLN::COM::SpawnLightingDesc>);
 static_assert(std::is_trivially_copyable_v<ZHLN::COM::PrefabInfo>);
 static_assert(ZHLN::COM::IEntities::ComponentName<ClientTransform>().size > 0);
 
@@ -501,14 +504,14 @@ void CheckAssets(ZHLN::COM::IAssetLibrary& assets, ZHLN::COM::IEntities& entitie
         simulation.DestroyBody(afterCache.value);
     }
 
-    // Spawn procedural box primitives with static and dynamic physics over COM and
-    // verify the exact role-typed body components are attached and queryable.
-    ZHLN::PrefabFactory::SpawnParams spawnParams {};
-    spawnParams.position        = {1.0, 3.0, -2.0};
-    spawnParams.color           = {0.2F, 0.7F, 0.9F, 1.0F};
-    spawnParams.createPhysics   = true;
-    spawnParams.isStaticPhysics = true;
-    const ZHLN::Entity staticBoxEnt = assets.SpawnBox({0.5F, 0.5F, 0.5F}, spawnParams);
+    // Spawn procedural box primitives with granular COM slices and verify the exact
+    // role-typed body components, order-independence, and chain validation.
+    const ZHLN::COM::SpawnPose           poseSlice {.position = {1.0, 3.0, -2.0}};
+    const ZHLN::COM::SpawnVisualOverride visSlice {.color = {0.2F, 0.7F, 0.9F, 1.0F}};
+
+    const ZHLN::Entity staticBoxEnt = assets.SpawnBox(
+        {0.5F, 0.5F, 0.5F}, poseSlice, ZHLN::COM::SpawnPhysicsDesc {}, visSlice
+    );
     if (ZHLN::Test::ExpectTrue(staticBoxEnt != ZHLN::Entity::Null())) {
         ZHLN::Test::ExpectTrue(entities.IsAlive(staticBoxEnt));
         ZHLN::Test::ExpectTrue(entities.GetRaw(staticBoxEnt, "ZHLN::Components::MeshComponent") != nullptr);
@@ -517,17 +520,19 @@ void CheckAssets(ZHLN::COM::IAssetLibrary& assets, ZHLN::COM::IEntities& entitie
         entities.Despawn(staticBoxEnt);
     }
 
-    spawnParams.isStaticPhysics = false;
-    const ZHLN::Entity dynBoxEnt = assets.SpawnBox({0.5F, 0.5F, 0.5F}, spawnParams);
+    const ZHLN::Entity dynBoxEnt = assets.SpawnBox(
+        {0.5F, 0.5F, 0.5F}, visSlice, ZHLN::COM::SpawnPhysicsDesc {.isStatic = false}, poseSlice
+    );
     if (ZHLN::Test::ExpectTrue(dynBoxEnt != ZHLN::Entity::Null())) {
         ZHLN::Test::ExpectTrue(entities.GetRaw(dynBoxEnt, "ZHLN::Components::DynamicBodyComponent") != nullptr);
         ZHLN::Test::ExpectTrue(entities.GetRaw(dynBoxEnt, "ZHLN::Components::StaticBodyComponent") == nullptr);
         entities.Despawn(dynBoxEnt);
     }
 
-    spawnParams.isStaticPhysics = true;
-    spawnParams.isSensor        = true;
-    const ZHLN::Entity sensorBoxEnt = assets.SpawnBox({0.5F, 0.5F, 0.5F}, spawnParams);
+    // Standalone Physics::Sensor{} enables a static sensor body without needing SpawnPhysicsDesc{}.
+    const ZHLN::Entity sensorBoxEnt = assets.SpawnBox(
+        {0.5F, 0.5F, 0.5F}, poseSlice, ZHLN::Physics::Sensor {}, visSlice
+    );
     if (ZHLN::Test::ExpectTrue(sensorBoxEnt != ZHLN::Entity::Null())) {
         const auto* sensorSlot =
             static_cast<const ConsumerSide::SensorComponent*>(entities.GetRaw(sensorBoxEnt, "ZHLN::Components::SensorComponent"));
@@ -538,6 +543,29 @@ void CheckAssets(ZHLN::COM::IAssetLibrary& assets, ZHLN::COM::IEntities& entitie
             ZHLN::Test::ExpectTrue(simulation.EntityForBody(sensorSlot->bodyID) == sensorBoxEnt);
         }
         entities.Despawn(sensorBoxEnt);
+    }
+
+    // Explicit SpawnPhysicsDesc{.createPhysics = false} wins over Physics::Sensor{} regardless of slice order.
+    for (const bool sensorFirst: {true, false}) {
+        const ZHLN::Entity noBodyEnt = sensorFirst
+            ? assets.SpawnBox({0.5F, 0.5F, 0.5F}, ZHLN::Physics::Sensor {}, ZHLN::COM::SpawnPhysicsDesc {.createPhysics = false})
+            : assets.SpawnBox({0.5F, 0.5F, 0.5F}, ZHLN::COM::SpawnPhysicsDesc {.createPhysics = false}, ZHLN::Physics::Sensor {});
+        if (ZHLN::Test::ExpectTrue(noBodyEnt != ZHLN::Entity::Null())) {
+            ZHLN::Test::ExpectTrue(entities.GetRaw(noBodyEnt, "ZHLN::Components::SensorComponent") == nullptr);
+            ZHLN::Test::ExpectTrue(entities.GetRaw(noBodyEnt, "ZHLN::Components::StaticBodyComponent") == nullptr);
+            ZHLN::Test::ExpectTrue(entities.GetRaw(noBodyEnt, "ZHLN::Components::DynamicBodyComponent") == nullptr);
+            entities.Despawn(noBodyEnt);
+        }
+    }
+
+    // Unknown chain node types must be rejected at the raw COM boundary.
+    {
+        const auto badPrim =
+            assets.SpawnPrimitive(ZHLN::COM::InChain(ZHLN::COM::BoxMeshDesc {}, COMIdentityTest::UnknownEngineSlice {}));
+        ZHLN::Test::ExpectTrue(!badPrim.HasValue() && badPrim.error == ZHLN::COM::Error::UnsupportedExtension);
+        const auto badInst =
+            assets.Instantiate(hash, ZHLN::COM::InChain(COMIdentityTest::UnknownEngineSlice {}), nullptr, 0);
+        ZHLN::Test::ExpectTrue(!badInst.HasValue() && badInst.error == ZHLN::COM::Error::UnsupportedExtension);
     }
 
     // Consumer-implemented IAssetImporter registration, format stripping, cache short-circuit, and SpawnPrefab.

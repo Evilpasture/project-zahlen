@@ -12,7 +12,6 @@
 #include <Zahlen/COM/IState.hpp>
 #include <Zahlen/Core/AssetID.hpp>
 #include <Zahlen/ECS/Components.hpp>
-#include <Zahlen/Engine/SpawnParams.hpp>
 #include <UI/GUI.hpp>
 #include <UI/HostUI.hpp>
 #include <Zahlen/Math/Angles.hpp>
@@ -78,7 +77,7 @@ struct RenderPipelinesTestSuite {
             auto& reg = *engine->Entities();
             auto& rc  = *engine->Graphics();
             const auto box =
-                engine->Assets()->SpawnBox(ZHLN::FVec3 {1.0f, 1.0f, 1.0f}, ZHLN::PrefabFactory::SpawnParams {.position = ZHLN::DVec3 {0, 3, 0}, .createPhysics = false});
+                engine->Assets()->SpawnBox(ZHLN::FVec3 {1.0f, 1.0f, 1.0f}, ZHLN::COM::SpawnPose {.position = ZHLN::DVec3 {0, 3, 0}});
             const auto boxMesh = reg.Get<ZHLN::Components::MeshComponent>(box);
             if (!ZHLN::Test::ExpectTrue(boxMesh != nullptr && reg.PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
                     c.camera.position = {0.0f, 5.0f, 10.0f};
@@ -229,7 +228,7 @@ struct RenderPipelinesTestSuite {
             auto& reg = *engine->Entities();
             auto& rc  = *engine->Graphics();
             const auto box = engine->Assets()->SpawnBox(
-                ZHLN::FVec3 {1.0f, 1.0f, 1.0f}, ZHLN::PrefabFactory::SpawnParams {.position = ZHLN::DVec3 {0, 3, 0}, .createPhysics = false}
+                ZHLN::FVec3 {1.0f, 1.0f, 1.0f}, ZHLN::COM::SpawnPose {.position = ZHLN::DVec3 {0, 3, 0}}
             );
             auto camera = reg.GetSingleton<ZHLN::Components::CameraComponent>();
             auto mesh   = reg.Get<ZHLN::Components::MeshComponent>(box);
@@ -462,7 +461,8 @@ struct RenderPipelinesTestSuite {
 
             const ZHLN::Entity falling = first->Assets()->SpawnBox(
                 ZHLN::FVec3 {0.5f, 0.5f, 0.5f},
-                ZHLN::PrefabFactory::SpawnParams {.position = ZHLN::DVec3 {0.0, 8.0, 0.0}, .createPhysics = true, .isStaticPhysics = false}
+                ZHLN::COM::SpawnPose {.position = ZHLN::DVec3 {0.0, 8.0, 0.0}},
+                ZHLN::COM::SpawnPhysicsDesc {.isStatic = false}
             );
             ZHLN::Test::ExpectTrue(falling != ZHLN::Entity::Null());
 
@@ -486,7 +486,8 @@ struct RenderPipelinesTestSuite {
 
             const ZHLN::Entity fallingB = second->Assets()->SpawnBox(
                 ZHLN::FVec3 {0.5f, 0.5f, 0.5f},
-                ZHLN::PrefabFactory::SpawnParams {.position = ZHLN::DVec3 {0.0, 8.0, 0.0}, .createPhysics = true, .isStaticPhysics = false}
+                ZHLN::COM::SpawnPose {.position = ZHLN::DVec3 {0.0, 8.0, 0.0}},
+                ZHLN::COM::SpawnPhysicsDesc {.isStatic = false}
             );
             for (uint32_t frame = 0; frame < 60; ++frame) {
                 second->ProcessEvents();

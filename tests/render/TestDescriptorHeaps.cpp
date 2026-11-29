@@ -17,7 +17,6 @@
 #include "helpers/HeadlessEngineFixture.hpp"
 #include "helpers/TargetCameraFixture.hpp"
 #include <Zahlen/ECS/Components.hpp>
-#include <Zahlen/Engine/SpawnParams.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
@@ -190,8 +189,11 @@ struct DescriptorHeapsSuite {
                 const uint32_t  row = i / kGridCols;
                 const ZHLN::FVec3 pos{firstCol + static_cast<float>(col) * spacing, firstRow + static_cast<float>(row) * spacing, 0.0f};
 
-                engine->Assets()->SpawnBox({halfExtent, halfExtent, halfExtent},
-                    ZHLN::PrefabFactory::SpawnParams {.position = {pos.x, pos.y, pos.z}, .createPhysics = false, .materialOverride = mat});
+                engine->Assets()->SpawnBox(
+                    {halfExtent, halfExtent, halfExtent},
+                    ZHLN::COM::SpawnPose {.position = {pos.x, pos.y, pos.z}},
+                    ZHLN::COM::SpawnVisualOverride {.material = mat}
+                );
             }
 
             // Render enough frames for culling + lighting to settle.
@@ -459,15 +461,21 @@ struct DescriptorHeapsSuite {
             if (!redMatRes) {
                 return std::unexpected(DescriptorHeapsTestError::MaterialCreationFailed);
             }
-            engine->Assets()->SpawnBox({0.8f, 0.8f, 0.8f},
-                ZHLN::PrefabFactory::SpawnParams {.position = {-2.5, 1.5, 0.0}, .createPhysics = false, .materialOverride = *redMatRes});
+            engine->Assets()->SpawnBox(
+                {0.8f, 0.8f, 0.8f},
+                ZHLN::COM::SpawnPose {.position = {-2.5, 1.5, 0.0}},
+                ZHLN::COM::SpawnVisualOverride {.material = *redMatRes}
+            );
 
             auto greenMatRes = rc.CreateMaterial(ZHLN::MaterialDesc {.metallic = 0.0f, .roughness = 1.0f, .baseColor = {0.1f, 1.0f, 0.1f, 1.0f}});
             if (!greenMatRes) {
                 return std::unexpected(DescriptorHeapsTestError::MaterialCreationFailed);
             }
-            engine->Assets()->SpawnBox({0.8f, 0.8f, 0.8f},
-                ZHLN::PrefabFactory::SpawnParams {.position = {2.5, 1.5, 0.0}, .createPhysics = false, .materialOverride = *greenMatRes});
+            engine->Assets()->SpawnBox(
+                {0.8f, 0.8f, 0.8f},
+                ZHLN::COM::SpawnPose {.position = {2.5, 1.5, 0.0}},
+                ZHLN::COM::SpawnVisualOverride {.material = *greenMatRes}
+            );
 
             constexpr float dt = 1.0f / 60.0f;
             for (uint32_t frame = 0; frame < 6; ++frame) {
