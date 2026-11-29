@@ -3,19 +3,9 @@
 
 #pragma once
 
-// The format tags and the concepts that describe one, with no dependency on the
-// graph. FormatTags.hpp is the list over these (AllFormats, Visit, AsVkFormats)
-// and it needs TypeList, which lives in graph/RenderPassDecl.hpp; this header is
-// what a lower layer can include -- GraphImage.hpp and the attachment plumbing
-// both need to name IsFormat and Format::Undefined, and neither can reach
-// FormatTags.hpp without closing a cycle.
-//
-// Vulkan comes from VulkanHeader.hpp -> <volk.h>, included below: no header in
-// this tree needs another one included before it, and none includes
-// <vulkan/vulkan.h>.
+#include "vulkan/VulkanHeader.hpp"
 #include <concepts>
 #include <cstdint>
-#include "vulkan/VulkanHeader.hpp"
 
 namespace ZHLN::Vk::Format {
 
@@ -87,9 +77,9 @@ concept SelfConsistentFormat = IsFormat<T> && TemplatedDetail::IsSelfConsistent<
 // but has no compile-time format. It is a real VkFormat value
 // (VK_FORMAT_UNDEFINED) so it projects into value space like any other tag.
 struct Undefined {
-    static constexpr VkFormat           vk              = VK_FORMAT_UNDEFINED;
-    static constexpr VkImageAspectFlags aspect          = 0;
-    static constexpr uint32_t           bytes_per_pixel = 0;
+    static constexpr VkFormat           vk               = VK_FORMAT_UNDEFINED;
+    static constexpr VkImageAspectFlags aspect           = 0;
+    static constexpr uint32_t           bytes_per_pixel  = 0;
     static constexpr bool               is_depth_stencil = false;
 };
 
