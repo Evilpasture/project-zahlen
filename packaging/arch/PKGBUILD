@@ -3,7 +3,7 @@
 pkgname=zpkg
 _commit=e3de01b9f4c3b5cef6b00ca7ae5bf812936b987c
 
-pkgver=2026.11.28
+pkgver=2026.11.30
 pkgrel=1
 pkgdesc='Per-user package manager for Zahlen engine packages'
 arch=('x86_64' 'aarch64')
