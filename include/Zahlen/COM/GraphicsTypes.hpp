@@ -3,6 +3,8 @@
 #pragma once
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Core/Hash.hpp>
+#include <Zahlen/Core/Reflection/Class.hpp>
+#include <Zahlen/Core/Reflection/Core.hpp>
 #include <Zahlen/Core/Reflection/Structs.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Math/Matrix.hpp>
@@ -12,6 +14,8 @@
 #include <array>
 #include <bit>
 #include <concepts>
+#include <cstddef>
+#include <cstdint>
 #include <span>
 #include <string_view>
 #include <type_traits>
@@ -36,312 +40,307 @@ struct SettingEntry {
 };
 static_assert(std::is_standard_layout_v<SettingEntry> && std::is_trivially_copyable_v<SettingEntry>);
 
-namespace TemplatedDetail {
-
-template <typename T>
-consteval auto IsSettingLeaf() noexcept -> bool {
-    using U = std::remove_cvref_t<T>;
-    if constexpr (std::same_as<U, bool> || std::same_as<U, int32_t> || std::same_as<U, uint32_t> ||
-                  std::same_as<U, float> || std::same_as<U, FVec3> || std::same_as<U, FVec4>) {
-        return true;
-    } else if constexpr (std::is_enum_v<U>) {
-        return sizeof(std::underlying_type_t<U>) <= sizeof(uint32_t);
-    } else {
-        return false;
-    }
-}
-
-template <typename T>
-consteval auto IsSettingAggregate() noexcept -> bool {
-    using U = std::remove_cvref_t<T>;
-    return std::is_class_v<U> && std::is_aggregate_v<U> && !IsSettingLeaf<U>();
-}
-
 extern void SETTING_KEY_EXCEEDS_CAPACITY();
 
-template <typename T>
-consteval auto AllSettingFieldsSupported() noexcept -> bool {
-    bool                   allSupported = true;
-    bool                   sawAny       = false;
-    std::remove_cvref_t<T> probe {};
-    Reflect::ForEachDataMemberWithMeta(probe, [&]<auto, typename FieldType>(std::string_view, const FieldType&) {
-        sawAny = true;
-        if constexpr (IsSettingLeaf<FieldType>()) {
-            // Supported leaf scalar, enum, or vector.
-        } else if constexpr (IsSettingAggregate<FieldType>()) {
-            if (!AllSettingFieldsSupported<FieldType>()) {
-                allSupported = false;
-            }
-        } else {
-            allSupported = false;
-        }
-    });
-    return sawAny && allSupported;
-}
-
-template <typename T>
-consteval auto CountSettingLeaves() noexcept -> std::size_t {
-    std::size_t count = 0;
-    std::remove_cvref_t<T> probe {};
-    Reflect::ForEachDataMemberWithMeta(probe, [&]<auto, typename FieldType>(std::string_view, const FieldType&) {
-        if constexpr (IsSettingLeaf<FieldType>()) {
-            ++count;
-        } else if constexpr (IsSettingAggregate<FieldType>()) {
-            count += CountSettingLeaves<FieldType>();
-        }
-    });
-    return count;
-}
-
 template <typename Slice>
-consteval auto SettingSlicePrefix() noexcept -> std::string_view {
+[[nodiscard]] consteval auto IsValidGraphicsSettingsSlice() noexcept -> bool {
     using S = std::remove_cvref_t<Slice>;
-    if constexpr (std::same_as<S, GraphicsSettings>) {
-        return "";
-    } else {
-        std::string_view found {};
-        std::size_t      matches = 0;
-        GraphicsSettings probe {};
-        Reflect::ForEachDataMemberWithMeta(probe, [&]<auto, typename FieldType>(std::string_view name, const FieldType&) {
-            if constexpr (std::same_as<std::remove_cvref_t<FieldType>, S>) {
-                found = name;
-                ++matches;
-            }
-        });
-        return matches == 1 ? found : std::string_view {};
-    }
-}
 
-template <typename Slice>
-consteval auto IsValidSettingSlice() noexcept -> bool {
-    using S = std::remove_cvref_t<Slice>;
-    if constexpr (!std::is_class_v<S> || !std::is_aggregate_v<S>) {
+    if constexpr (!std::is_class_v<S> || !std::is_aggregate_v<S> || !std::is_default_constructible_v<S> ||
+                  std::same_as<S, FVec3> || std::same_as<S, FVec4>) {
         return false;
-    } else if constexpr (!AllSettingFieldsSupported<S>() || !AllSettingFieldsSupported<GraphicsSettings>()) {
-        return false;
-    } else if constexpr (std::same_as<S, GraphicsSettings>) {
-        return CountSettingLeaves<S>() > 0;
     } else {
-        return !SettingSlicePrefix<S>().empty() && CountSettingLeaves<S>() > 0;
-    }
-}
+        const auto inspect = []<typename U>(auto&& self) consteval -> std::pair<bool, std::size_t> {
+            bool        allSupported = true;
+            bool        sawAny       = false;
+            std::size_t leafCount    = 0;
 
-struct SettingKeyRecord {
-    char        chars[64] {};
-    std::size_t size = 0;
-    uint64_t    hash = 0;
+            Reflect::ForEachDeclaredFieldType<U>([&]<typename Field>(std::string_view) consteval {
+                sawAny = true;
+                if constexpr (std::is_reference_v<Field> || std::is_const_v<Field>) {
+                    allSupported = false;
+                } else {
+                    using F = std::remove_cvref_t<Field>;
+                    if constexpr (std::same_as<F, bool> || std::same_as<F, int32_t> || std::same_as<F, uint32_t> ||
+                                  std::same_as<F, float> || std::same_as<F, FVec3> || std::same_as<F, FVec4>) {
+                        ++leafCount;
+                    } else if constexpr (std::is_enum_v<F>) {
+                        if constexpr (sizeof(std::underlying_type_t<F>) <= sizeof(uint32_t)) {
+                            ++leafCount;
+                        } else {
+                            allSupported = false;
+                        }
+                    } else if constexpr (std::is_class_v<F> && std::is_aggregate_v<F> && std::is_default_constructible_v<F>) {
+                        const auto [subOk, subCount] = self.template operator()<F>(self);
+                        if (!subOk) {
+                            allSupported = false;
+                        }
+                        leafCount += subCount;
+                    } else {
+                        allSupported = false;
+                    }
+                }
+            });
 
-    [[nodiscard]] constexpr auto View() const noexcept -> StringView {
-        return StringView {chars, size};
-    }
-};
+            return {sawAny && allSupported, leafCount};
+        };
 
-consteval auto MakeSettingKeyRecord(std::string_view prefix, std::string_view name) noexcept -> SettingKeyRecord {
-    const std::size_t needed = prefix.size() + (prefix.empty() ? 0u : 1u) + name.size();
-    if (needed >= sizeof(SettingKeyRecord {}.chars)) {
-        SETTING_KEY_EXCEEDS_CAPACITY();
-    }
-    SettingKeyRecord rec {};
-    std::size_t      pos = 0;
-    if (!prefix.empty()) {
-        for (char ch : prefix) {
-            rec.chars[pos++] = ch;
+        const auto [sliceOk, sliceLeaves] = inspect.template operator()<S>(inspect);
+        const auto [rootOk, rootLeaves]   = inspect.template operator()<GraphicsSettings>(inspect);
+        if (!sliceOk || !rootOk || sliceLeaves == 0 || rootLeaves == 0) {
+            return false;
         }
-        rec.chars[pos++] = '.';
-    }
-    for (char ch : name) {
-        rec.chars[pos++] = ch;
-    }
-    rec.chars[pos] = '\0';
-    rec.size       = pos;
-    rec.hash       = ZHLN::Hash64(std::string_view(rec.chars, rec.size));
-    return rec;
-}
 
-template <typename T, std::size_t N>
-consteval void PopulateSettingKeys(std::string_view prefix, std::array<SettingKeyRecord, N>& out, std::size_t& index) noexcept {
-    std::remove_cvref_t<T> probe {};
-    Reflect::ForEachDataMemberWithMeta(probe, [&]<auto, typename FieldType>(std::string_view name, const FieldType&) {
-        if constexpr (IsSettingLeaf<FieldType>()) {
-            out[index++] = MakeSettingKeyRecord(prefix, name);
-        } else if constexpr (IsSettingAggregate<FieldType>()) {
-            const SettingKeyRecord subPrefix = MakeSettingKeyRecord(prefix, name);
-            PopulateSettingKeys<FieldType>(std::string_view(subPrefix.chars, subPrefix.size), out, index);
-        }
-    });
-}
-
-template <typename Slice>
-consteval auto BuildSettingKeyTable() noexcept -> std::array<SettingKeyRecord, CountSettingLeaves<Slice>()> {
-    std::array<SettingKeyRecord, CountSettingLeaves<Slice>()> table {};
-    std::size_t                                               index = 0;
-    PopulateSettingKeys<Slice>(SettingSlicePrefix<Slice>(), table, index);
-    return table;
-}
-
-template <typename Slice>
-inline constexpr auto kSettingKeyTable = BuildSettingKeyTable<std::remove_cvref_t<Slice>>();
-
-template <typename FieldType>
-constexpr auto PackSettingLeaf(const SettingKeyRecord& key, const FieldType& value) noexcept -> SettingEntry {
-    using U = std::remove_cvref_t<FieldType>;
-    SettingEntry entry {
-        .key     = key.View(),
-        .keyHash = key.hash,
-    };
-    if constexpr (std::same_as<U, bool>) {
-        entry.kind   = SettingKind::Bool;
-        entry.raw[0] = value ? 1u : 0u;
-    } else if constexpr (std::same_as<U, int32_t>) {
-        entry.kind   = SettingKind::Int32;
-        entry.raw[0] = std::bit_cast<uint32_t>(value);
-    } else if constexpr (std::same_as<U, uint32_t>) {
-        entry.kind   = SettingKind::UInt32;
-        entry.raw[0] = value;
-    } else if constexpr (std::is_enum_v<U>) {
-        using Underlying = std::underlying_type_t<U>;
-        if constexpr (std::is_signed_v<Underlying>) {
-            entry.kind   = SettingKind::Int32;
-            entry.raw[0] = std::bit_cast<uint32_t>(static_cast<int32_t>(std::to_underlying(value)));
+        if constexpr (std::same_as<S, GraphicsSettings>) {
+            return true;
         } else {
-            entry.kind   = SettingKind::UInt32;
-            entry.raw[0] = static_cast<uint32_t>(std::to_underlying(value));
+            std::size_t matches = 0;
+            Reflect::ForEachDeclaredFieldType<GraphicsSettings>([&]<typename Field>(std::string_view) consteval {
+                if constexpr (std::same_as<std::remove_cvref_t<Field>, S>) {
+                    ++matches;
+                }
+            });
+            return matches == 1;
         }
-    } else if constexpr (std::same_as<U, float>) {
-        entry.kind   = SettingKind::Float;
-        entry.raw[0] = std::bit_cast<uint32_t>(value);
-    } else if constexpr (std::same_as<U, FVec3>) {
-        entry.kind   = SettingKind::Vec3;
-        entry.raw[0] = std::bit_cast<uint32_t>(value.x);
-        entry.raw[1] = std::bit_cast<uint32_t>(value.y);
-        entry.raw[2] = std::bit_cast<uint32_t>(value.z);
-    } else if constexpr (std::same_as<U, FVec4>) {
-        entry.kind   = SettingKind::Vec4;
-        entry.raw[0] = std::bit_cast<uint32_t>(value.x);
-        entry.raw[1] = std::bit_cast<uint32_t>(value.y);
-        entry.raw[2] = std::bit_cast<uint32_t>(value.z);
-        entry.raw[3] = std::bit_cast<uint32_t>(value.w);
-    }
-    return entry;
-}
-
-template <typename FieldType>
-constexpr auto UnpackSettingLeaf(FieldType& dst, const SettingEntry& entry) noexcept -> bool {
-    using U = std::remove_cvref_t<FieldType>;
-    if constexpr (std::same_as<U, bool>) {
-        if (entry.kind != SettingKind::Bool) return false;
-        dst = (entry.raw[0] != 0u);
-        return true;
-    } else if constexpr (std::same_as<U, int32_t>) {
-        if (entry.kind != SettingKind::Int32 && entry.kind != SettingKind::UInt32) return false;
-        dst = std::bit_cast<int32_t>(entry.raw[0]);
-        return true;
-    } else if constexpr (std::same_as<U, uint32_t>) {
-        if (entry.kind != SettingKind::UInt32 && entry.kind != SettingKind::Int32) return false;
-        dst = entry.raw[0];
-        return true;
-    } else if constexpr (std::is_enum_v<U>) {
-        if (entry.kind != SettingKind::UInt32 && entry.kind != SettingKind::Int32) return false;
-        using Underlying = std::underlying_type_t<U>;
-        if constexpr (std::is_signed_v<Underlying>) {
-            dst = static_cast<U>(static_cast<Underlying>(std::bit_cast<int32_t>(entry.raw[0])));
-        } else {
-            dst = static_cast<U>(static_cast<Underlying>(entry.raw[0]));
-        }
-        return true;
-    } else if constexpr (std::same_as<U, float>) {
-        if (entry.kind != SettingKind::Float) return false;
-        dst = std::bit_cast<float>(entry.raw[0]);
-        return true;
-    } else if constexpr (std::same_as<U, FVec3>) {
-        if (entry.kind != SettingKind::Vec3) return false;
-        dst.x = std::bit_cast<float>(entry.raw[0]);
-        dst.y = std::bit_cast<float>(entry.raw[1]);
-        dst.z = std::bit_cast<float>(entry.raw[2]);
-        return true;
-    } else if constexpr (std::same_as<U, FVec4>) {
-        if (entry.kind != SettingKind::Vec4) return false;
-        dst.x = std::bit_cast<float>(entry.raw[0]);
-        dst.y = std::bit_cast<float>(entry.raw[1]);
-        dst.z = std::bit_cast<float>(entry.raw[2]);
-        dst.w = std::bit_cast<float>(entry.raw[3]);
-        return true;
-    } else {
-        return false;
     }
 }
-
-[[nodiscard]] constexpr auto SettingRawEquals(const SettingEntry& a, const SettingEntry& b) noexcept -> bool {
-    return a.kind == b.kind && a.raw[0] == b.raw[0] && a.raw[1] == b.raw[1] && a.raw[2] == b.raw[2] && a.raw[3] == b.raw[3];
-}
-
-template <typename RootSlice, typename T>
-constexpr void PackSettingsWalk(const T& obj, SettingEntry* out, std::size_t& index) noexcept {
-    Reflect::ForEachDataMemberWithMeta(obj, [&]<auto, typename FieldType>(std::string_view, const FieldType& field) {
-        if constexpr (IsSettingLeaf<FieldType>()) {
-            out[index] = PackSettingLeaf(kSettingKeyTable<RootSlice>[index], field);
-            ++index;
-        } else if constexpr (IsSettingAggregate<FieldType>()) {
-            PackSettingsWalk<RootSlice>(field, out, index);
-        }
-    });
-}
-
-template <typename RootSlice, typename T>
-constexpr void UnpackSingleSettingWalk(T& obj, const SettingEntry& entry, std::size_t& index, bool& applied) noexcept {
-    const uint64_t targetHash = entry.keyHash != 0
-                                    ? entry.keyHash
-                                    : ZHLN::Hash64(std::string_view(entry.key.data, entry.key.size));
-    Reflect::ForEachDataMemberWithMeta(obj, [&]<auto, typename FieldType>(std::string_view, FieldType& field) {
-        if constexpr (IsSettingLeaf<FieldType>()) {
-            const auto& key = kSettingKeyTable<RootSlice>[index++];
-            if (!applied && key.hash == targetHash &&
-                (entry.key.size == 0 || std::string_view(entry.key) == std::string_view(key.View()))) {
-                applied = UnpackSettingLeaf(field, entry);
-            }
-        } else if constexpr (IsSettingAggregate<FieldType>()) {
-            UnpackSingleSettingWalk<RootSlice>(field, entry, index, applied);
-        }
-    });
-}
-
-template <typename RootSlice, typename T>
-constexpr void FindSettingWalk(const T& obj, uint64_t keyHash, std::size_t& index, Option<SettingEntry>& found) noexcept {
-    Reflect::ForEachDataMemberWithMeta(obj, [&]<auto, typename FieldType>(std::string_view, const FieldType& field) {
-        if constexpr (IsSettingLeaf<FieldType>()) {
-            const auto& key = kSettingKeyTable<RootSlice>[index++];
-            if (!found.HasValue() && key.hash == keyHash) {
-                found = PackSettingLeaf(key, field);
-            }
-        } else if constexpr (IsSettingAggregate<FieldType>()) {
-            FindSettingWalk<RootSlice>(field, keyHash, index, found);
-        }
-    });
-}
-
-} // namespace TemplatedDetail
 
 template <typename Slice>
-concept ValidGraphicsSettingsSlice = TemplatedDetail::IsValidSettingSlice<Slice>();
+concept ValidGraphicsSettingsSlice = IsValidGraphicsSettingsSlice<Slice>();
 
 static_assert(ValidGraphicsSettingsSlice<GraphicsSettings>, "GraphicsSettings contains a field type unsupported by SettingEntry.");
 
 template <ValidGraphicsSettingsSlice Slice>
+[[nodiscard]] consteval auto SliceSettingsLeafCount() noexcept -> std::size_t {
+    using S = std::remove_cvref_t<Slice>;
+
+    const auto countWalk = []<typename U>(auto&& self) consteval -> std::size_t {
+        std::size_t count = 0;
+        Reflect::ForEachDeclaredFieldType<U>([&]<typename Field>(std::string_view) consteval {
+            using F = std::remove_cvref_t<Field>;
+            if constexpr (std::same_as<F, bool> || std::same_as<F, int32_t> || std::same_as<F, uint32_t> ||
+                          std::same_as<F, float> || std::same_as<F, FVec3> || std::same_as<F, FVec4>) {
+                ++count;
+            } else if constexpr (std::is_enum_v<F>) {
+                if constexpr (sizeof(std::underlying_type_t<F>) <= sizeof(uint32_t)) {
+                    ++count;
+                }
+            } else if constexpr (std::is_class_v<F> && std::is_aggregate_v<F>) {
+                count += self.template operator()<F>(self);
+            }
+        });
+        return count;
+    };
+
+    return countWalk.template operator()<S>(countWalk);
+}
+
+template <ValidGraphicsSettingsSlice Slice>
+[[nodiscard]] consteval auto SliceSettingsSchema() noexcept
+    -> std::array<SettingEntry, SliceSettingsLeafCount<Slice>()> {
+    using S = std::remove_cvref_t<Slice>;
+
+    struct PrefixBuf {
+        char        chars[64] {};
+        std::size_t size = 0;
+    };
+
+    const auto appendPrefix = [](const PrefixBuf& pfx, std::string_view name) consteval -> PrefixBuf {
+        if (pfx.size + (pfx.size == 0u ? 0u : 1u) + name.size() >= sizeof(PrefixBuf {}.chars)) {
+            SETTING_KEY_EXCEEDS_CAPACITY();
+        }
+        PrefixBuf out = pfx;
+        if (out.size != 0u) {
+            out.chars[out.size++] = '.';
+        }
+        for (char ch : name) {
+            out.chars[out.size++] = ch;
+        }
+        out.chars[out.size] = '\0';
+        return out;
+    };
+
+    PrefixBuf rootPrefix {};
+    if constexpr (!std::same_as<S, GraphicsSettings>) {
+        Reflect::ForEachDeclaredFieldType<GraphicsSettings>([&]<typename Field>(std::string_view name) consteval {
+            if constexpr (std::same_as<std::remove_cvref_t<Field>, S>) {
+                rootPrefix = appendPrefix(PrefixBuf {}, name);
+            }
+        });
+    }
+
+    std::array<SettingEntry, SliceSettingsLeafCount<Slice>()> schema {};
+    std::size_t                                               index = 0;
+
+    const auto populate = [&]<typename U>(auto&& self, const PrefixBuf& pfx) consteval -> void {
+        Reflect::ForEachDeclaredFieldType<U>([&]<typename Field>(std::string_view name) consteval {
+            using F              = std::remove_cvref_t<Field>;
+            const PrefixBuf next = appendPrefix(pfx, name);
+
+            if constexpr (std::same_as<F, bool> || std::same_as<F, int32_t> || std::same_as<F, uint32_t> ||
+                          std::same_as<F, float> || std::same_as<F, FVec3> || std::same_as<F, FVec4> ||
+                          (std::is_enum_v<F> && sizeof(std::conditional_t<std::is_enum_v<F>, F, uint32_t>) <= sizeof(uint32_t))) {
+                const std::string_view stored =
+                    Reflect::DefineStaticString(std::string_view(next.chars, next.size + 1u));
+                const std::string_view view = stored.substr(0, next.size);
+
+                SettingKind kind = SettingKind::Bool;
+                if constexpr (std::same_as<F, bool>) {
+                    kind = SettingKind::Bool;
+                } else if constexpr (std::same_as<F, int32_t>) {
+                    kind = SettingKind::Int32;
+                } else if constexpr (std::same_as<F, uint32_t>) {
+                    kind = SettingKind::UInt32;
+                } else if constexpr (std::is_enum_v<F>) {
+                    kind = std::is_signed_v<std::underlying_type_t<F>> ? SettingKind::Int32 : SettingKind::UInt32;
+                } else if constexpr (std::same_as<F, float>) {
+                    kind = SettingKind::Float;
+                } else if constexpr (std::same_as<F, FVec3>) {
+                    kind = SettingKind::Vec3;
+                } else if constexpr (std::same_as<F, FVec4>) {
+                    kind = SettingKind::Vec4;
+                }
+
+                schema[index++] = SettingEntry {
+                    .key     = StringView(view),
+                    .keyHash = ZHLN::Hash64(view),
+                    .kind    = kind,
+                };
+            } else if constexpr (std::is_class_v<F> && std::is_aggregate_v<F>) {
+                self.template operator()<F>(self, next);
+            }
+        });
+    };
+
+    populate.template operator()<S>(populate, rootPrefix);
+    return schema;
+}
+
+template <ValidGraphicsSettingsSlice Slice>
 [[nodiscard]] constexpr auto PackSliceSettings(const Slice& slice) noexcept
-    -> std::array<SettingEntry, TemplatedDetail::CountSettingLeaves<Slice>()> {
-    std::array<SettingEntry, TemplatedDetail::CountSettingLeaves<Slice>()> packed {};
-    std::size_t                                                            index = 0;
-    TemplatedDetail::PackSettingsWalk<Slice>(slice, packed.data(), index);
+    -> std::array<SettingEntry, SliceSettingsLeafCount<Slice>()> {
+    std::array<SettingEntry, SliceSettingsLeafCount<Slice>()> packed = SliceSettingsSchema<Slice>();
+    std::size_t                                               index  = 0;
+
+    const auto packWalk = [&](auto&& self, const auto& obj) noexcept -> void {
+        Reflect::ForEachFieldWithName(obj, [&](std::string_view, const auto& field) noexcept {
+            using U = std::remove_cvref_t<decltype(field)>;
+            if constexpr (std::same_as<U, bool>) {
+                packed[index++].raw[0] = field ? 1u : 0u;
+            } else if constexpr (std::same_as<U, int32_t>) {
+                packed[index++].raw[0] = std::bit_cast<uint32_t>(field);
+            } else if constexpr (std::same_as<U, uint32_t>) {
+                packed[index++].raw[0] = field;
+            } else if constexpr (std::is_enum_v<U>) {
+                if constexpr (sizeof(std::underlying_type_t<U>) <= sizeof(uint32_t)) {
+                    using Underlying = std::underlying_type_t<U>;
+                    if constexpr (std::is_signed_v<Underlying>) {
+                        packed[index++].raw[0] = std::bit_cast<uint32_t>(static_cast<int32_t>(std::to_underlying(field)));
+                    } else {
+                        packed[index++].raw[0] = static_cast<uint32_t>(std::to_underlying(field));
+                    }
+                }
+            } else if constexpr (std::same_as<U, float>) {
+                packed[index++].raw[0] = std::bit_cast<uint32_t>(field);
+            } else if constexpr (std::same_as<U, FVec3>) {
+                SettingEntry& dst = packed[index++];
+                dst.raw[0]        = std::bit_cast<uint32_t>(field.x);
+                dst.raw[1]        = std::bit_cast<uint32_t>(field.y);
+                dst.raw[2]        = std::bit_cast<uint32_t>(field.z);
+            } else if constexpr (std::same_as<U, FVec4>) {
+                SettingEntry& dst = packed[index++];
+                dst.raw[0]        = std::bit_cast<uint32_t>(field.x);
+                dst.raw[1]        = std::bit_cast<uint32_t>(field.y);
+                dst.raw[2]        = std::bit_cast<uint32_t>(field.z);
+                dst.raw[3]        = std::bit_cast<uint32_t>(field.w);
+            } else if constexpr (std::is_class_v<U> && std::is_aggregate_v<U>) {
+                self(self, field);
+            }
+        });
+    };
+
+    packWalk(packWalk, slice);
     return packed;
 }
 
 template <ValidGraphicsSettingsSlice Slice>
 constexpr auto UnpackSliceSettings(Slice& dst, std::span<const SettingEntry> entries) noexcept -> bool {
-    bool anyApplied = false;
+    constexpr auto kSchema    = SliceSettingsSchema<Slice>();
+    bool           anyApplied = false;
+
     for (const SettingEntry& entry : entries) {
+        const uint64_t targetHash = entry.keyHash != 0
+                                        ? entry.keyHash
+                                        : ZHLN::Hash64(std::string_view(entry.key.data, entry.key.size));
         std::size_t index   = 0;
         bool        applied = false;
-        TemplatedDetail::UnpackSingleSettingWalk<Slice>(dst, entry, index, applied);
+
+        const auto unpackWalk = [&](auto&& self, auto& obj) noexcept -> void {
+            Reflect::ForEachFieldWithName(obj, [&](std::string_view, auto& field) noexcept {
+                using U = std::remove_cvref_t<decltype(field)>;
+                constexpr bool kIsLeaf =
+                    std::same_as<U, bool> || std::same_as<U, int32_t> || std::same_as<U, uint32_t> ||
+                    std::same_as<U, float> || std::same_as<U, FVec3> || std::same_as<U, FVec4> ||
+                    (std::is_enum_v<U> && sizeof(std::conditional_t<std::is_enum_v<U>, U, uint32_t>) <= sizeof(uint32_t));
+
+                if constexpr (kIsLeaf) {
+                    const SettingEntry& schema = kSchema[index++];
+                    if (!applied && schema.keyHash == targetHash &&
+                        (entry.key.size == 0 || std::string_view(entry.key) == std::string_view(schema.key))) {
+                        if constexpr (std::same_as<U, bool>) {
+                            if (entry.kind == SettingKind::Bool) {
+                                field   = (entry.raw[0] != 0u);
+                                applied = true;
+                            }
+                        } else if constexpr (std::same_as<U, int32_t>) {
+                            if (entry.kind == SettingKind::Int32 || entry.kind == SettingKind::UInt32) {
+                                field   = std::bit_cast<int32_t>(entry.raw[0]);
+                                applied = true;
+                            }
+                        } else if constexpr (std::same_as<U, uint32_t>) {
+                            if (entry.kind == SettingKind::UInt32 || entry.kind == SettingKind::Int32) {
+                                field   = entry.raw[0];
+                                applied = true;
+                            }
+                        } else if constexpr (std::is_enum_v<U>) {
+                            if (entry.kind == SettingKind::UInt32 || entry.kind == SettingKind::Int32) {
+                                using Underlying = std::underlying_type_t<U>;
+                                if constexpr (std::is_signed_v<Underlying>) {
+                                    field = static_cast<U>(static_cast<Underlying>(std::bit_cast<int32_t>(entry.raw[0])));
+                                } else {
+                                    field = static_cast<U>(static_cast<Underlying>(entry.raw[0]));
+                                }
+                                applied = true;
+                            }
+                        } else if constexpr (std::same_as<U, float>) {
+                            if (entry.kind == SettingKind::Float) {
+                                field   = std::bit_cast<float>(entry.raw[0]);
+                                applied = true;
+                            }
+                        } else if constexpr (std::same_as<U, FVec3>) {
+                            if (entry.kind == SettingKind::Vec3) {
+                                field.x = std::bit_cast<float>(entry.raw[0]);
+                                field.y = std::bit_cast<float>(entry.raw[1]);
+                                field.z = std::bit_cast<float>(entry.raw[2]);
+                                applied = true;
+                            }
+                        } else if constexpr (std::same_as<U, FVec4>) {
+                            if (entry.kind == SettingKind::Vec4) {
+                                field.x = std::bit_cast<float>(entry.raw[0]);
+                                field.y = std::bit_cast<float>(entry.raw[1]);
+                                field.z = std::bit_cast<float>(entry.raw[2]);
+                                field.w = std::bit_cast<float>(entry.raw[3]);
+                                applied = true;
+                            }
+                        }
+                    }
+                } else if constexpr (std::is_class_v<U> && std::is_aggregate_v<U>) {
+                    self(self, field);
+                }
+            });
+        };
+
+        unpackWalk(unpackWalk, dst);
         anyApplied = anyApplied || applied;
     }
     return anyApplied;
@@ -349,9 +348,69 @@ constexpr auto UnpackSliceSettings(Slice& dst, std::span<const SettingEntry> ent
 
 template <ValidGraphicsSettingsSlice Slice>
 [[nodiscard]] constexpr auto FindSliceSetting(const Slice& src, uint64_t keyHash) noexcept -> Option<SettingEntry> {
-    std::size_t          index = 0;
+    constexpr auto kSchema     = SliceSettingsSchema<Slice>();
+    std::size_t    targetIndex = kSchema.size();
+    for (std::size_t i = 0; i < kSchema.size(); ++i) {
+        if (kSchema[i].keyHash == keyHash) {
+            targetIndex = i;
+            break;
+        }
+    }
+    if (targetIndex == kSchema.size()) {
+        return {};
+    }
+
     Option<SettingEntry> found {};
-    TemplatedDetail::FindSettingWalk<Slice>(src, keyHash, index, found);
+    std::size_t          index = 0;
+
+    const auto findWalk = [&](auto&& self, const auto& obj) noexcept -> void {
+        Reflect::ForEachFieldWithName(obj, [&](std::string_view, const auto& field) noexcept {
+            if (found.HasValue()) {
+                return;
+            }
+            using U = std::remove_cvref_t<decltype(field)>;
+            constexpr bool kIsLeaf =
+                std::same_as<U, bool> || std::same_as<U, int32_t> || std::same_as<U, uint32_t> ||
+                std::same_as<U, float> || std::same_as<U, FVec3> || std::same_as<U, FVec4> ||
+                (std::is_enum_v<U> && sizeof(std::conditional_t<std::is_enum_v<U>, U, uint32_t>) <= sizeof(uint32_t));
+
+            if constexpr (kIsLeaf) {
+                if (index++ == targetIndex) {
+                    SettingEntry entry = kSchema[targetIndex];
+                    if constexpr (std::same_as<U, bool>) {
+                        entry.raw[0] = field ? 1u : 0u;
+                    } else if constexpr (std::same_as<U, int32_t>) {
+                        entry.raw[0] = std::bit_cast<uint32_t>(field);
+                    } else if constexpr (std::same_as<U, uint32_t>) {
+                        entry.raw[0] = field;
+                    } else if constexpr (std::is_enum_v<U>) {
+                        using Underlying = std::underlying_type_t<U>;
+                        if constexpr (std::is_signed_v<Underlying>) {
+                            entry.raw[0] = std::bit_cast<uint32_t>(static_cast<int32_t>(std::to_underlying(field)));
+                        } else {
+                            entry.raw[0] = static_cast<uint32_t>(std::to_underlying(field));
+                        }
+                    } else if constexpr (std::same_as<U, float>) {
+                        entry.raw[0] = std::bit_cast<uint32_t>(field);
+                    } else if constexpr (std::same_as<U, FVec3>) {
+                        entry.raw[0] = std::bit_cast<uint32_t>(field.x);
+                        entry.raw[1] = std::bit_cast<uint32_t>(field.y);
+                        entry.raw[2] = std::bit_cast<uint32_t>(field.z);
+                    } else if constexpr (std::same_as<U, FVec4>) {
+                        entry.raw[0] = std::bit_cast<uint32_t>(field.x);
+                        entry.raw[1] = std::bit_cast<uint32_t>(field.y);
+                        entry.raw[2] = std::bit_cast<uint32_t>(field.z);
+                        entry.raw[3] = std::bit_cast<uint32_t>(field.w);
+                    }
+                    found = entry;
+                }
+            } else if constexpr (std::is_class_v<U> && std::is_aggregate_v<U>) {
+                self(self, field);
+            }
+        });
+    };
+
+    findWalk(findWalk, src);
     return found;
 }
 

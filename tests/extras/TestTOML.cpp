@@ -18,16 +18,16 @@
 
 #include "TestsFramework.hpp"
 #include <Zahlen/Math/Angles.hpp>
-#include <Zahlen/Math/Vec4.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Vec3.hpp>
+#include <Zahlen/Math/Vec4.hpp>
 // clang-format off
 // clang-format on
 #include <Scene/Scene.hpp>
-#include <Zahlen/ECS/Components.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/ILogicWorld.hpp>
 #include <Zahlen/COM/LogicWorldFactory.hpp>
+#include <Zahlen/ECS/Components.hpp>
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 #include <array>
@@ -615,11 +615,9 @@ onClickAction = "editor.save_scene"
             registry.Spawn(
                 ZHLN::Components::NameComponent {.name = ZHLN::String64 {"SavedBox"}},
                 ZHLN::Components::TransformComponent {
-                    .position = FVec3{1.0f, 2.0f, 3.0f},
-                    .rotation = ZHLN::Quat::FromEulerDegrees({{0.0f, 45.0f, 0.0f}}),
-                    .scale    = FVec3{2.0f, 2.0f, 2.0f}
+                    .position = FVec3 {1.0f, 2.0f, 3.0f}, .rotation = ZHLN::Quat::FromEulerDegrees({{0.0f, 45.0f, 0.0f}}), .scale = FVec3 {2.0f, 2.0f, 2.0f}
                 },
-                ZHLN::Components::MeshComponent {.meshAsset = 1, .materialAsset = ZHLN::MaterialID {2}, .cullRadius = 2.0f},
+                ZHLN::Components::MeshComponent {.meshAsset = {1}, .materialAsset = {2}, .cullRadius = 2.0f},
                 ZHLN::Components::PBRComponent {.roughness = 0.25f, .metallic = 0.75f}, ZHLN::Components::DynamicBodyComponent {},
                 ZHLN::Components::SceneSourceComponent {
                     .shape = ZHLN::Scene::ShapeKind::Box, .halfExtents = {1.5f, 0.5f, 2.5f}, .extent = 10.0f, .emissiveVirtualLights = true
@@ -644,15 +642,13 @@ onClickAction = "editor.save_scene"
 
             registry.Spawn(
                 ZHLN::Components::NameComponent {.name = ZHLN::String64 {"SavedSun"}},
-                ZHLN::Components::TransformComponent {
-                    .position = FVec3{4.0f, 5.0f, 6.0f}, .rotation = ZHLN::Quat::FromEulerDegrees({{50.0f, -35.0f, 0.0f}})
-                },
+                ZHLN::Components::TransformComponent {.position = FVec3 {4.0f, 5.0f, 6.0f}, .rotation = ZHLN::Quat::FromEulerDegrees({{50.0f, -35.0f, 0.0f}})},
                 ZHLN::Components::LightComponent {
                     .type        = ZHLN::LightType::Sun,
-                    .color       = FVec3{1.0f, 0.5f, 0.25f},
+                    .color       = FVec3 {1.0f, 0.5f, 0.25f},
                     .intensity   = 180.0f,
                     .radius      = 0.0f,
-                    .direction   = FVec3{0.4f, 1.0f, 0.3f},
+                    .direction   = FVec3 {0.4f, 1.0f, 0.3f},
                     .range       = 0.0f,
                     .castsShadow = true
                 },
@@ -665,24 +661,23 @@ onClickAction = "editor.save_scene"
 
             ZHLN::Camera camera;
             camera.position = {0.0f, 3.8f, 7.5f};
-            camera.yaw      = ZHLN::DegF{-90.0f};
-            camera.pitch    = ZHLN::DegF{-14.0f};
-            camera.fov      = ZHLN::DegF{52.0f};
+            camera.yaw      = ZHLN::DegF {-90.0f};
+            camera.pitch    = ZHLN::DegF {-14.0f};
+            camera.fov      = ZHLN::DegF {52.0f};
 
             // The one thing a registry cannot answer is a material's colour:
             // that lives in the material table. Extract asks for a lookup rather
             // than a RenderContext, so this supplies one directly -- no device.
             std::unordered_map<ZHLN::MaterialID, ZHLN::COM::MaterialConfig> materials;
             ZHLN::COM::MaterialConfig                                       boxMaterial {};
-            boxMaterial.baseColor      = {0.1f, 0.6f, 0.95f, 1.0f};
-            boxMaterial.emissive.x     = 80.0f;
+            boxMaterial.baseColor           = {0.1f, 0.6f, 0.95f, 1.0f};
+            boxMaterial.emissive.x          = 80.0f;
             materials[ZHLN::MaterialID {2}] = boxMaterial;
 
             const auto scene = ZHLN::Scene::Extract(
                 camera, gfx, registry,
                 ZHLN::Scene::MaterialLookup {
-                    .userdata = &materials,
-                    .find     = [](const void* userdata, ZHLN::MaterialID id) -> std::optional<ZHLN::COM::MaterialConfig> {
+                    .userdata = &materials, .find = [](const void* userdata, ZHLN::MaterialID id) -> std::optional<ZHLN::COM::MaterialConfig> {
                         const auto& table = *static_cast<const std::unordered_map<ZHLN::MaterialID, ZHLN::COM::MaterialConfig>*>(userdata);
                         const auto  hit   = table.find(id);
                         return hit == table.end() ? std::nullopt : std::optional<ZHLN::COM::MaterialConfig> {hit->second};

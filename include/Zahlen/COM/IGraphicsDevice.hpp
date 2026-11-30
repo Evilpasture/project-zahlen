@@ -138,7 +138,7 @@ struct IGraphicsDevice : IObject {
     template <GraphicsSettingsSlice... Slices>
         requires(sizeof...(Slices) >= 1)
     void Apply(const Slices&... slices) noexcept {
-        constexpr std::size_t kTotal = (TemplatedDetail::CountSettingLeaves<Slices>() + ...);
+        constexpr std::size_t kTotal = (SliceSettingsLeafCount<Slices>() + ...);
         std::array<SettingEntry, kTotal> entries {};
         std::size_t                      cursor = 0;
         auto appendSlice = [&]<typename S>(const S& slice) {
@@ -192,10 +192,15 @@ struct IGraphicsDevice : IObject {
         const auto beforePacked = PackSliceSettings(before);
         const auto afterPacked  = PackSliceSettings(after);
 
+        auto rawEquals = [](const SettingEntry& a, const SettingEntry& b) noexcept -> bool {
+            return a.kind == b.kind && a.raw[0] == b.raw[0] && a.raw[1] == b.raw[1] &&
+                   a.raw[2] == b.raw[2] && a.raw[3] == b.raw[3];
+        };
+
         std::array<SettingEntry, beforePacked.size()> changed {};
         std::size_t                                   changedCount = 0;
         for (std::size_t i = 0; i < beforePacked.size(); ++i) {
-            if (!TemplatedDetail::SettingRawEquals(beforePacked[i], afterPacked[i])) {
+            if (!rawEquals(beforePacked[i], afterPacked[i])) {
                 changed[changedCount++] = afterPacked[i];
             }
         }
