@@ -18,7 +18,9 @@ namespace ZHLN::Animation {
 namespace {
 
 void SeedAnimatedPrefabRoots(COM::IEntities& entities) {
-    for (const Entity entity : entities.EntitiesWith<Components::PrefabInstanceComponent>()) {
+    const auto roots = entities.EntitiesWith<Components::PrefabInstanceComponent>();
+    if (!roots) return;
+    for (const Entity entity : *roots) {
         const auto* inst = entities.Get<Components::PrefabInstanceComponent>(entity);
         if (inst == nullptr || !inst->animated || inst->prefabAsset == AssetID {}) continue;
         if (inst->animationCount == 0 && inst->skeletonCount == 0) continue;
@@ -45,16 +47,17 @@ void AppendUniqueBinding(std::vector<SkeletonBinding>& bindings, SkeletonBinding
 void Sync(COM::IEntities& entities, Context& anim) {
     SeedAnimatedPrefabRoots(entities);
 
-    const auto               animatorEntities = entities.EntitiesWith<AnimatorComponent>();
+    const auto animatorEntities = entities.EntitiesWith<AnimatorComponent>();
+    if (!animatorEntities) return;
     std::vector<AnimationID> retained;
-    retained.reserve(animatorEntities.size());
-    for (const Entity e : animatorEntities) {
+    retained.reserve(animatorEntities->size());
+    for (const Entity e : *animatorEntities) {
         if (const auto* comp = entities.Get<AnimatorComponent>(e)) {
             retained.push_back(comp->animationID);
         }
     }
     anim.CollectManaged(retained);
-    if (animatorEntities.size() == 0) return;
+    if (animatorEntities->empty()) return;
 
     struct RootBindings {
         Entity                       root {};
@@ -63,9 +66,9 @@ void Sync(COM::IEntities& entities, Context& anim) {
         std::vector<SkeletonBinding> list;
     };
     std::vector<RootBindings> perRoot;
-    perRoot.reserve(animatorEntities.size());
+    perRoot.reserve(animatorEntities->size());
 
-    for (const Entity entity : animatorEntities) {
+    for (const Entity entity : *animatorEntities) {
         auto* animComp = entities.Get<AnimatorComponent>(entity);
         if (animComp == nullptr) continue;
 
@@ -112,7 +115,8 @@ void Sync(COM::IEntities& entities, Context& anim) {
         perRoot.push_back(std::move(entry));
     }
 
-    for (const Entity skelEntity : entities.EntitiesWith<Components::SkeletalMeshComponent>()) {
+    if (const auto skelEntities = entities.EntitiesWith<Components::SkeletalMeshComponent>())
+        for (const Entity skelEntity : *skelEntities) {
         const auto* hier = entities.Get<Components::HierarchyComponent>(skelEntity);
         if (hier == nullptr || hier->parent == Entity {}) continue;
         const auto* childSkel = entities.Get<Components::SkeletalMeshComponent>(skelEntity);
@@ -138,9 +142,9 @@ void PublishResults(
     const Context& anim,
     bool (*skipRigidNodes)(const COM::IEntities&, Entity)) {
     const auto animatorEntities = entities.EntitiesWith<AnimatorComponent>();
-    if (animatorEntities.size() == 0) return;
+    if (!animatorEntities || animatorEntities->empty()) return;
 
-    for (const Entity root : animatorEntities) {
+    for (const Entity root : *animatorEntities) {
         auto* animComp = entities.Get<AnimatorComponent>(root);
         if (animComp == nullptr || !animComp->animationID.IsValid()) continue;
         const AnimationID handle = animComp->animationID;
@@ -160,7 +164,8 @@ void PublishResults(
         }
     }
 
-    for (const Entity childEnt : entities.EntitiesWith<Components::MeshComponent>()) {
+    if (const auto meshEntities = entities.EntitiesWith<Components::MeshComponent>())
+        for (const Entity childEnt : *meshEntities) {
         const auto* hier = entities.Get<Components::HierarchyComponent>(childEnt);
         if (hier == nullptr || hier->parent == Entity {}) continue;
         const auto* parentAnim = entities.Get<AnimatorComponent>(hier->parent);

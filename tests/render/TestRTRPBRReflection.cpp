@@ -165,8 +165,11 @@ struct RTRPBRReflectionTestSuite {
 
     static void DisableAAAndFreeCam(ZHLN::COM::IEngine& engine) {
         auto& reg = *engine.Entities();
-        for (const ZHLN::Entity e: reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>()) {
-            (void)engine.Graphics()->PatchSettings([](auto& gfx) { gfx.antiAliasing.mode        = ZHLN::AAMode::None; });
+        if (const auto cams = reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>()) {
+            for (const ZHLN::Entity e: *cams) {
+                (void)e;
+                (void)engine.Graphics()->PatchSettings([](auto& gfx) { gfx.antiAliasing.mode        = ZHLN::AAMode::None; });
+            }
         }
         (void)engine.Graphics()->SetAntiAliasing(ZHLN::AAState {.mode = ZHLN::AAMode::None});
     }
@@ -222,7 +225,7 @@ struct RTRPBRReflectionTestSuite {
         return engine.Assets()->SpawnPlane(
             16.0f, {0.85f, 0.85f, 0.88f, 1.0f},
             mat
-        );
+        ).ValueOr(ZHLN::Entity {});
     }
 
     static ZHLN::Entity SpawnEmitter(ZHLN::COM::IEngine& engine, ZHLN::MaterialID mat, float x = 0.0f) {
@@ -230,7 +233,7 @@ struct RTRPBRReflectionTestSuite {
             {2.4f, 1.1f, 0.12f},
             ZHLN::COM::SpawnPose {.position = {x, 3.2, -1.2}},
             mat
-        );
+        ).ValueOr(ZHLN::Entity {});
     }
 
     static bool TickFrames(ZHLN::COM::IEngine& engine, uint32_t frames, uint32_t lostBefore) {

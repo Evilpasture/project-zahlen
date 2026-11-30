@@ -128,7 +128,7 @@ struct PBRTestSuite {
                 {0.8f, 0.8f, 0.8f},
                 ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{-1.2, 1.0, 0.0}},
                 *goldMatRes
-            );
+            ).ValueOr(ZHLN::Entity {});
             ZHLN::Test::ExpectTrue(reg.IsAlive(goldCube));
 
             // 4. Construct PBR Plastic Red Dielectric Material (metallic = 0.0, roughness = 0.25)
@@ -141,7 +141,7 @@ struct PBRTestSuite {
                 {0.8f, 0.8f, 0.8f},
                 ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{1.2, 1.0, 0.0}},
                 *redMatRes
-            );
+            ).ValueOr(ZHLN::Entity {});
             ZHLN::Test::ExpectTrue(reg.IsAlive(redCube));
 
             // 5. Render 15 frames of PBR lighting evaluation
@@ -224,8 +224,11 @@ struct PBRTestSuite {
             auto& reg = *engine->Entities();
             auto& rc = *engine->Graphics();
 
-            for (ZHLN::Entity camEnt: reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>()) {
-                (void)engine->Graphics()->PatchSettings([](auto& gfx) { gfx.antiAliasing.mode = ZHLN::AAMode::None; });
+            if (const auto cams = reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>()) {
+                for (ZHLN::Entity camEnt: *cams) {
+                    (void)camEnt;
+                    (void)engine->Graphics()->PatchSettings([](auto& gfx) { gfx.antiAliasing.mode = ZHLN::AAMode::None; });
+                }
             }
 
             (void)engine->Graphics()->PatchSettings([](auto& gfx) {
@@ -285,13 +288,13 @@ struct PBRTestSuite {
                 {0.7f, 0.7f, 0.7f},
                 ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{-1.15, 1.0, 0.0}},
                 *smoothMatRes
-            );
+            ).ValueOr(ZHLN::Entity {});
 
             const ZHLN::Entity roughBox = engine->Assets()->SpawnBox(
                 {0.7f, 0.7f, 0.7f},
                 ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{1.15, 1.0, 0.0}},
                 *roughMatRes
-            );
+            ).ValueOr(ZHLN::Entity {});
 
             ZHLN::Test::ExpectTrue(reg.IsAlive(smoothBox));
             ZHLN::Test::ExpectTrue(reg.IsAlive(roughBox));
@@ -443,7 +446,7 @@ struct PBRTestSuite {
             if (!ZHLN::Test::ExpectTrue(camOk)) {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }
-            engine->Assets()->SpawnBox(
+            (void)engine->Assets()->SpawnBox(
                 {1.5f, 1.5f, 0.2f},
                 ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{0.0, 1.0, 0.0}},
                 *material
@@ -511,7 +514,7 @@ struct PBRTestSuite {
             }
             // The sun must be scene-owned now, not packed into ambient SH.
             const auto generated = reg.EntitiesWith<ZHLN::Components::EnvironmentSunTagComponent>();
-            const auto light     = generated.size() == 1 ? reg.Get<ZHLN::Components::LightComponent>(generated[0]) : nullptr;
+            const auto light     = (generated && generated->size() == 1) ? reg.Get<ZHLN::Components::LightComponent>((*generated)[0]) : nullptr;
             if (!light || light->type != ZHLN::LightType::Sun ||
                 std::abs(light->direction.x - expectedSun.direction[0]) > 0.01f ||
                 std::abs(light->color.x - 3.14159265f * expectedSun.irradiance[0]) > 0.02f) {
@@ -535,7 +538,7 @@ struct PBRTestSuite {
                 .intensity = 0.0f, .direction = ZHLN::FVec3{0.0f, 0.0f, 1.0f}
             });
             ZHLN::Test::Headless::TickFrames(*engine, 3, 1.0f / 60.0f);
-            if (!reg.EntitiesWith<ZHLN::Components::EnvironmentSunTagComponent>().empty())
+            if (const auto envSuns = reg.EntitiesWith<ZHLN::Components::EnvironmentSunTagComponent>(); !envSuns || !envSuns->empty())
                 return std::unexpected(PBRTestError::CookedSunPolicyFailed);
             const auto overridden = ZHLN::Test::Headless::Capture(*engine, "headless_pbr_hdr_authored_override.ppm");
             if (!overridden.Valid() || overridden.width != baseline.width || overridden.height != baseline.height)
@@ -548,11 +551,11 @@ struct PBRTestSuite {
             reg.Despawn(authored); // data-only light, no external handles
             engine;
             ZHLN::Test::Headless::TickFrames(*engine, 2, 1.0f / 60.0f);
-            if (reg.EntitiesWith<ZHLN::Components::EnvironmentSunTagComponent>().size() != 1u)
+            if (const auto envSuns = reg.EntitiesWith<ZHLN::Components::EnvironmentSunTagComponent>(); !envSuns || envSuns->size() != 1u)
                 return std::unexpected(PBRTestError::CookedSunPolicyFailed);
             reg.Patch<ZHLN::Components::EnvironmentMapComponent>(settings, [](auto& env) { env.source.assign("pbr_flat_hdr"); });
             ZHLN::Test::Headless::TickFrames(*engine, 2, 1.0f / 60.0f);
-            if (!reg.EntitiesWith<ZHLN::Components::EnvironmentSunTagComponent>().empty())
+            if (const auto envSuns = reg.EntitiesWith<ZHLN::Components::EnvironmentSunTagComponent>(); !envSuns || !envSuns->empty())
                 return std::unexpected(PBRTestError::CookedSunPolicyFailed);
             return {};
         }
@@ -591,7 +594,7 @@ struct PBRTestSuite {
 
             auto mat = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.75f, 0.75f, 0.75f, 1.0f}, .metallic = 0.0f, .roughness = 1.0f});
             if (!mat) return std::unexpected(PBRTestError::MaterialCreationFailed);
-            engine->Assets()->SpawnBox(
+            (void)engine->Assets()->SpawnBox(
                 {3.0f, 3.0f, 0.07f},
                 ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{0.0, 1.0, 0.0}},
                 *mat
@@ -626,7 +629,7 @@ struct PBRTestSuite {
             const auto lit = ZHLN::Test::Headless::Capture(*engine, "headless_pbr_hdr_unoccluded.ppm");
 
             const double distance = 1.5;
-            engine->Assets()->SpawnBox(
+            (void)engine->Assets()->SpawnBox(
                 {0.32f, 0.32f, 0.32f},
                 ZHLN::COM::SpawnPose {
                     .position = ZHLN::DVec3{sunDirection[0] * distance, 1.0 + sunDirection[1] * distance, sunDirection[2] * distance}
@@ -717,18 +720,18 @@ struct PBRTestSuite {
                 })) {
                 return std::unexpected(PBRTestError::EngineInitFailed);
             }
-            engine->Assets()->SpawnBox(
+            (void)engine->Assets()->SpawnBox(
                 ZHLN::FVec3{1.0f, 1.0f, 1.0f},
                 ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{-0.95, 1.0, 0.0}},
                 *control
             );
-            engine->Assets()->SpawnBox(
+            (void)engine->Assets()->SpawnBox(
                 ZHLN::FVec3{1.0f, 1.0f, 1.0f},
                 ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{0.95, 1.0, 0.0}},
                 *mapped
             );
             ZHLN::Test::Headless::TickFrames(*engine, 8);
-            if (!reg.EntitiesWith<ZHLN::Components::LightComponent>().empty())
+            if (const auto lights = reg.EntitiesWith<ZHLN::Components::LightComponent>(); !lights || !lights->empty())
                 return std::unexpected(PBRTestError::EnvironmentBakeFailed);
             const auto image = ZHLN::Test::Headless::Capture(*engine, "headless_pbr_black_emissive_ibl.ppm");
             if (!image.Valid()) return std::unexpected(PBRTestError::RenderOutputBlank);
@@ -772,7 +775,7 @@ struct PBRTestSuite {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }
 
-            engine->Assets()->SpawnBox(
+            (void)engine->Assets()->SpawnBox(
                 {2.0f, 2.0f, 0.1f},
                 ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{0.0, 1.0, 0.0}},
                 *greenMatRes

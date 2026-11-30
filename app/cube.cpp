@@ -7,6 +7,6 @@
 int main(int argc, char* argv[]) {
     return ZHLN::App()
         .Title("Zahlen COM Cube")
-        .OnStart([](ZHLN::COM::IEngine& e) { e.Assets()->SpawnBox({1, 1, 1}); })
+        .OnStart([](ZHLN::COM::IEngine& e) { (void)e.Assets()->SpawnBox({1, 1, 1}); })
         .Main(argc, argv);
 }

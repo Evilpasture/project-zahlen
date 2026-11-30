@@ -227,7 +227,7 @@ auto main(int argc, char* argv[]) -> int {
 #endif
 
     // Default studio sun + floor so any dropped model reads immediately.
-    engine->Assets()->SpawnPlane(24.0f, {0.22f, 0.24f, 0.28f, 1.0f});
+    (void)engine->Assets()->SpawnPlane(24.0f, {0.22f, 0.24f, 0.28f, 1.0f});
     engine->Entities()->Spawn(
         ZHLN::Components::SunTagComponent {},
         ZHLN::Components::LightComponent {

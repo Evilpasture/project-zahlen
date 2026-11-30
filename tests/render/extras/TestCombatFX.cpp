@@ -89,13 +89,16 @@ struct CombatFXTestSuite {
 
             // The host owns this authoring phase; COM attaches synchronously.
             const auto decalEntities = reg.EntitiesWith<ZHLN::Components::DecalComponent>();
+            if (!ZHLN::Test::ExpectTrue(decalEntities.has_value())) {
+                return {};
+            }
 
             // Invariant: Exactly 1 decal entity spawned (from Preset 0)
-            ZHLN::Test::ExpectEq(decalEntities.size(), 1u);
+            ZHLN::Test::ExpectEq(decalEntities->size(), 1u);
 
-            if (!decalEntities.empty()) {
-                const auto decalComp = reg.Get<ZHLN::Components::DecalComponent>(decalEntities[0]);
-                const auto transComp = reg.Get<ZHLN::Components::TransformComponent>(decalEntities[0]);
+            if (!decalEntities->empty()) {
+                const auto decalComp = reg.Get<ZHLN::Components::DecalComponent>((*decalEntities)[0]);
+                const auto transComp = reg.Get<ZHLN::Components::TransformComponent>((*decalEntities)[0]);
 
                 if (!(ZHLN::Test::ExpectTrue(decalComp != nullptr) && ZHLN::Test::ExpectTrue(transComp != nullptr))) {
                     return std::unexpected(CombatFXTestError::DecalSpawnMismatch);
@@ -205,7 +208,7 @@ struct CombatFXTestSuite {
             Test::ExpectTrue(first.SpawnImpact(*engine.Get(), {}, FVec3::UnitY(), 0).has_value());
             Test::ExpectEq(first.DecalCount(), size_t(1));
             const auto decals = engine->Entities()->EntitiesWith<Components::DecalComponent>();
-            if (!Test::ExpectEq(decals.size(), size_t(1)))
+            if (!Test::ExpectTrue(decals.has_value()) || !Test::ExpectEq(decals->size(), size_t(1)))
                 return {};
             Test::ExpectTrue(!first.SpawnImpact(*engine.Get(), {}, {}, 0));
             Test::ExpectTrue(!first.Update(*engine.Get(), -1));
@@ -220,14 +223,14 @@ struct CombatFXTestSuite {
             Test::ExpectTrue(engine->RecreateGraphicsDevice().HasValue());
             Test::ExpectTrue(engine->DeviceGeneration() > generation);
             Test::ExpectTrue(first.Init(*engine.Get()).has_value());
-            Test::ExpectTrue(engine->Entities()->Get<Components::DecalComponent>(decals[0])->albedoMap != TextureID {});
+            Test::ExpectTrue(engine->Entities()->Get<Components::DecalComponent>((*decals)[0])->albedoMap != TextureID {});
             first.Clear();
             Test::ExpectTrue(first.SpawnImpact(*engine.Get(), {}, FVec3::UnitY(), 7).has_value());
             Test::ExpectEq(first.ParticleCount(), size_t(1));
             Test::ExpectTrue(first.Update(*engine.Get(), 20).has_value());
             Test::ExpectEq(first.DecalCount(), size_t(0));
             Test::ExpectEq(first.ParticleCount(), size_t(0));
-            Test::ExpectTrue(engine->Entities()->Get<Components::PendingDestroy>(decals[0]) != nullptr);
+            Test::ExpectTrue(engine->Entities()->Get<Components::PendingDestroy>((*decals)[0]) != nullptr);
             first.Stop(*engine.Get());
             independent.Stop(*engine.Get());
             return {};

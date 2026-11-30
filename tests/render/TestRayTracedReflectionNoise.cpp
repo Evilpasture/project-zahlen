@@ -122,8 +122,11 @@ struct RayTracedReflectionNoiseTestSuite {
 
     static void SetAA(ZHLN::COM::IEngine& engine, ZHLN::AAMode mode) {
         auto& reg = *engine.Entities();
-        for (const ZHLN::Entity e: reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>()) {
-            (void)engine.Graphics()->PatchSettings([mode](auto& gfx) { gfx.antiAliasing.mode        = mode; });
+        if (const auto cams = reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>()) {
+            for (const ZHLN::Entity e: *cams) {
+                (void)e;
+                (void)engine.Graphics()->PatchSettings([mode](auto& gfx) { gfx.antiAliasing.mode        = mode; });
+            }
         }
         (void)engine.Graphics()->SetAntiAliasing(ZHLN::AAState {.mode = mode});
     }
@@ -187,7 +190,7 @@ struct RayTracedReflectionNoiseTestSuite {
             return false;
         }
 
-        engine.Assets()->SpawnPlane(
+        (void)engine.Assets()->SpawnPlane(
             120.0f, {0.05f, 0.05f, 0.06f, 1.0f},
             *floorMat
         );
@@ -200,12 +203,12 @@ struct RayTracedReflectionNoiseTestSuite {
         // delta measured zero. Cover the whole near/mid floor instead; the
         // rough floor then survives only past z~90, which is exactly the
         // far strip inside the top probe rows.
-        engine.Assets()->SpawnPlane(
+        (void)engine.Assets()->SpawnPlane(
             60.0f, {0.5f, 0.5f, 0.5f, 1.0f},
             ZHLN::COM::SpawnPose {.position = {0.0, 0.02, 8.0}},
             *plateMat
         );
-        engine.Assets()->SpawnBox(
+        (void)engine.Assets()->SpawnBox(
             {2.0f, 2.0f, 2.0f},
             ZHLN::COM::SpawnPose {.position = {0.0, 6.0, 6.0}},
             *boxMat

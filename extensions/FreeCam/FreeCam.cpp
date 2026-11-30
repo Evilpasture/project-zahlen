@@ -46,7 +46,10 @@ void Drive(Camera& cam, const Component& knobs, const InputSnapshot& input, floa
         cam.position += move.Normalized() * knobs.speed * (input.sprint ? knobs.sprintMultiplier : 1.0f) * dt;
 }
 void Apply(COM::IEntities& entities, const InputSnapshot& input, float dt) {
-    for (const auto entity: entities.EntitiesWith<TagComponent>()) {
+    const auto tagged = entities.EntitiesWith<TagComponent>();
+    if (!tagged)
+        return;
+    for (const auto entity: *tagged) {
         if (entities.Get<Components::PendingDestroy>(entity))
             continue;
         const auto* knobs  = entities.Get<Component>(entity);

@@ -38,8 +38,8 @@ struct SandboxGame {
     void Start(ZHLN::COM::IEngine& engine) {
         auto&      reg     = *engine.Entities();
         const auto cameras = reg.EntitiesWith<ZHLN::Components::CameraComponent>();
-        if (!cameras.empty()) {
-            reg.Patch<ZHLN::Components::CameraComponent>(cameras.front(), [](auto& camera) {
+        if (cameras && !cameras->empty()) {
+            reg.Patch<ZHLN::Components::CameraComponent>(cameras->front(), [](auto& camera) {
                 camera.camera.position = {0.0f, 3.0f, 11.0f};
                 camera.camera.yaw      = ZHLN::DegF {-90.0f};
                 camera.camera.pitch    = ZHLN::DegF {-10.0f};
@@ -52,7 +52,7 @@ struct SandboxGame {
         gfx.environment.skyHorizon      = {0.40f, 0.55f, 0.72f, 1.0f};
         (void)engine.Graphics()->ApplySettings(gfx);
 
-        engine.Assets()->SpawnPlane(30.0f, {0.25f, 0.29f, 0.34f, 1.0f}, ZHLN::COM::SpawnPhysicsDesc {});
+        (void)engine.Assets()->SpawnPlane(30.0f, {0.25f, 0.29f, 0.34f, 1.0f}, ZHLN::COM::SpawnPhysicsDesc {});
 
         const uint32_t seed   = launch.seed;
         uint32_t       random = seed;
@@ -64,7 +64,7 @@ struct SandboxGame {
             const float x      = (static_cast<float>(i % 8) - 2.0f) * 1.65f + (seed ? jitter() : 0.0f);
             const float z      = static_cast<float>(i / 8) * 1.65f + (seed ? jitter() : 0.0f);
             const float stripe = static_cast<float>(i % 5);
-            engine.Assets()->SpawnBox(
+            (void)engine.Assets()->SpawnBox(
                 {0.55f, 0.55f, 0.55f},
                 ZHLN::COM::SpawnPose {.position = {x, 2.5f + stripe * 0.35f, z}},
                 ZHLN::COM::SpawnPhysicsDesc {.isStatic = false},
@@ -115,8 +115,8 @@ struct SandboxGame {
         }
         if (input.KeyPressed(ZHLN::KeyCode::R, ZHLN::kPrimarySeat)) {
             const auto cameras = reg.EntitiesWith<ZHLN::Components::CameraComponent>();
-            if (!cameras.empty()) {
-                reg.Patch<ZHLN::Components::CameraComponent>(cameras.front(), [](auto& cc) {
+            if (cameras && !cameras->empty()) {
+                reg.Patch<ZHLN::Components::CameraComponent>(cameras->front(), [](auto& cc) {
                     cc.camera.position = {0.0f, 3.0f, 11.0f};
                     cc.camera.yaw      = ZHLN::DegF {-90.0f};
                     cc.camera.pitch    = ZHLN::DegF {-10.0f};
@@ -137,7 +137,7 @@ struct SandboxGame {
             ZHLN::COM::SpawnPose {.position = (cam.position + forward * 2.0f).Cast<double>()},
             ZHLN::COM::SpawnPhysicsDesc {.isStatic = false},
             ZHLN::COM::SpawnVisualOverride {.color = FVec4 {1.0f, 0.75f, 0.28f, 1.0f}}
-        );
+        ).ValueOr(ZHLN::Entity {});
         if (cube != ZHLN::Entity {}) {
             if (auto body = reg.Get<ZHLN::Components::DynamicBodyComponent>(cube);
                 body && body->bodyID != ZHLN::Physics::DynamicBodyID {}) {

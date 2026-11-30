@@ -184,7 +184,10 @@ void PushProps(COM::IEntities& entities, COM::ISimulation& physics, float dt) {
     // Native policy applied an impulse each fixed tick. Scale by elapsed host
     // time here so the same policy is not frame-rate dependent at 30/60/144 Hz.
     const float stepScale = dt * 60.0f;
-    for (const auto entity: entities.EntitiesWith<ControllerComponent>()) {
+    const auto  controllers = entities.EntitiesWith<ControllerComponent>();
+    if (!controllers)
+        return;
+    for (const auto entity: *controllers) {
         if (!Usable(entities, entity))
             continue;
         const auto* policy = entities.Get<ControllerComponent>(entity);
@@ -234,16 +237,20 @@ void Step(COM::IEngine& engine, float dt) {
         return;
     const auto yaw    = camera->camera.yaw.value;
     const bool freeze = entities.Get<FreeCam::TagComponent>(main.value) != nullptr;
-    for (const auto entity: entities.EntitiesWith<ControllerComponent>()) {
-        const auto* seated = entities.Get<Components::PlayerSeatComponent>(entity);
-        const auto  seat   = seated ? seated->seat : kPrimarySeat;
-        Apply(entities, entity, ReadInput(*engine.Actions(), seat), yaw, dt, freeze);
+    if (const auto controllers = entities.EntitiesWith<ControllerComponent>()) {
+        for (const auto entity: *controllers) {
+            const auto* seated = entities.Get<Components::PlayerSeatComponent>(entity);
+            const auto  seat   = seated ? seated->seat : kPrimarySeat;
+            Apply(entities, entity, ReadInput(*engine.Actions(), seat), yaw, dt, freeze);
+        }
     }
     PushProps(entities, *engine.Simulation(), dt);
 }
 void Layer::Stop(COM::IEngine& engine) {
     auto& entities = *engine.Entities();
-    for (const auto entity: entities.EntitiesWith<ControllerComponent>())
-        Detach(entities, entity);
+    if (const auto controllers = entities.EntitiesWith<ControllerComponent>()) {
+        for (const auto entity: *controllers)
+            Detach(entities, entity);
+    }
 }
 } // namespace ZHLN::Character

@@ -51,14 +51,12 @@ struct System::Impl {
         published.vertexCount = bolt.state.visibleVertices;
         if (const auto reg = graphics.RegisterMesh(bolt.meshID, published); !reg.HasValue())
             return std::unexpected(reg.error);
-        COM::MaterialConfig cfg = graphics.FindMaterial(bolt.materialID).HasValue()
-                                         ? graphics.FindMaterial(bolt.materialID).value
-                                         : COM::MaterialConfig {
-                                               .alphaMode     = 2,
-                                               .doubleSided   = true,
-                                               .alphaBlend    = true,
-                                               .additiveBlend = true,
-                                           };
+        COM::MaterialConfig cfg = graphics.FindMaterial(bolt.materialID).ValueOr(COM::MaterialConfig {
+            .alphaMode     = 2,
+            .doubleSided   = true,
+            .alphaBlend    = true,
+            .additiveBlend = true,
+        });
         float intensity = bolt.state.phase == Phase::SteppedLeader ? 15 : bolt.state.flashLuminance * bolt.config.emissiveIntensity;
         cfg.emissive    = {.88f * intensity, .95f * intensity, intensity};
         if (const auto reg = graphics.RegisterMaterial(bolt.materialID, cfg); !reg.HasValue())

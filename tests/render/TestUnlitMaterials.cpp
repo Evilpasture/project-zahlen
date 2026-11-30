@@ -271,7 +271,7 @@ struct UnlitMaterialsTestSuite {
                 ZHLN::COM::MaterialAnisotropyDesc {.anisotropyStrength = 1.0f}
             );
             if (!controlMaterial) return std::unexpected(UnlitMaterialError::MaterialCreationFailed);
-            engine->Assets()->SpawnBox(
+            (void)engine->Assets()->SpawnBox(
                 {0.45f, 0.45f, 0.45f},
                 ZHLN::COM::SpawnPose {.position = {0.0, -1.6, 0.0}},
                 *controlMaterial
@@ -362,17 +362,17 @@ struct UnlitMaterialsTestSuite {
                 .alphaBlend  = true
             });
             if (!wall || !mask || !blend) return std::unexpected(UnlitMaterialError::MaterialCreationFailed);
-            engine->Assets()->SpawnBox(
+            (void)engine->Assets()->SpawnBox(
                 {4.0f, 3.0f, 0.04f},
                 ZHLN::COM::SpawnPose {.position = {0.0, 0.0, -1.0}},
                 *wall
             );
-            engine->Assets()->SpawnBox(
+            (void)engine->Assets()->SpawnBox(
                 {0.55f, 0.6f, 0.02f},
                 ZHLN::COM::SpawnPose {.position = {-0.7, 0.0, 0.0}},
                 *mask
             );
-            engine->Assets()->SpawnBox(
+            (void)engine->Assets()->SpawnBox(
                 {0.55f, 0.6f, 0.02f},
                 ZHLN::COM::SpawnPose {.position = {0.7, 0.0, 0.0}},
                 *blend

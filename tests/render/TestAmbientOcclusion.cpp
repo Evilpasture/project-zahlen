@@ -196,7 +196,7 @@ void BuildAoScene(ZHLN::COM::IEngine& engine) {
         gfx.post.giIntensity             = 1.2f;
     });
 
-    engine.Assets()->SpawnPlane(120.0f, {0.55f, 0.55f, 0.58f, 1.0f});
+    (void)engine.Assets()->SpawnPlane(120.0f, {0.55f, 0.55f, 0.58f, 1.0f});
 
     auto makeMat = [&](float gray) {
         return rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {gray, gray, gray, 1.0f}, .metallic = 0.0f, .roughness = 0.75f});
@@ -208,17 +208,17 @@ void BuildAoScene(ZHLN::COM::IEngine& engine) {
         return; // the caller's capture checks surface this as a blank frame
     }
 
-    engine.Assets()->SpawnBox(
+    (void)engine.Assets()->SpawnBox(
         {0.8f, 0.8f, 0.8f},
         ZHLN::COM::SpawnPose {.position = {-2.2, 1.0, 0.0}},
         *matA
     );
-    engine.Assets()->SpawnBox(
+    (void)engine.Assets()->SpawnBox(
         {0.7f, 0.7f, 0.7f},
         ZHLN::COM::SpawnPose {.position = {0.0, 1.0, -2.0}},
         *matB
     );
-    engine.Assets()->SpawnBox(
+    (void)engine.Assets()->SpawnBox(
         {0.7f, 0.7f, 0.7f},
         ZHLN::COM::SpawnPose {.position = {2.2, 1.0, 1.0}},
         *matC

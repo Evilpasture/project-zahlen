@@ -29,18 +29,18 @@ struct Game {
 
         const auto floor = engine.Assets()->SpawnPlane(
             30.0f, {0.25f, 0.29f, 0.34f, 1.0f},
-            ZHLN::COM::SpawnPhysicsDesc{});
+            ZHLN::COM::SpawnPhysicsDesc{}).ValueOr(ZHLN::Entity {});
         box = engine.Assets()->SpawnBox(
             {0.55f, 0.55f, 0.55f},
             ZHLN::COM::SpawnPose{.position = {0.0, 4.0, 0.0}},
             ZHLN::COM::SpawnPhysicsDesc{.isStatic = false},
-            ZHLN::COM::SpawnVisualOverride{.color = {0.35f, 0.6f, 0.9f, 1.0f}});
+            ZHLN::COM::SpawnVisualOverride{.color = {0.35f, 0.6f, 0.9f, 1.0f}}).ValueOr(ZHLN::Entity {});
         trigger = engine.Assets()->SpawnBox(
             {1.5f, 0.25f, 1.5f},
             ZHLN::COM::SpawnPose{.position = {0.0, 0.75, 0.0}},
             ZHLN::COM::SpawnPhysicsDesc{.isStatic = true},
             ZHLN::Physics::Sensor{},
-            ZHLN::COM::SpawnVisualOverride{.color = {0.9f, 0.75f, 0.25f, 1.0f}});
+            ZHLN::COM::SpawnVisualOverride{.color = {0.9f, 0.75f, 0.25f, 1.0f}}).ValueOr(ZHLN::Entity {});
         const auto sun = entities.Spawn(
             ZHLN::Components::SunTagComponent{},
             ZHLN::Components::LightComponent{
@@ -57,13 +57,13 @@ struct Game {
         }
 
         const auto cameras = entities.EntitiesWith<ZHLN::Components::CameraComponent>();
-        if (!cameras.empty()) {
-            entities.Patch<ZHLN::Components::CameraComponent>(cameras.front(), [](auto& camera) {
+        if (cameras && !cameras->empty()) {
+            entities.Patch<ZHLN::Components::CameraComponent>(cameras->front(), [](auto& camera) {
                 camera.camera.position = {0.0f, 4.0f, 11.0f};
                 camera.camera.LookAt({0.0f, 1.5f, 0.0f});
             });
             entities.Attach(
-                cameras.front(),
+                cameras->front(),
                 ZHLN::Components::CameraFollowComponent{
                     .target = box,
                     .offset = {0.0f, 3.0f, 11.0f},

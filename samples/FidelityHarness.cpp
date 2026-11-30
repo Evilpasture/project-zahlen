@@ -433,11 +433,9 @@ void ApplyGraphicsSettings(ZHLN::COM::IEngine& engine, const ZHLN::GraphicsSetti
 // normally data-only lights, but the Engine path also safely releases any
 // owners attached to a light entity.
 void StripSceneLights(ZHLN::COM::IEngine& engine) {
-    auto&      entities  = *engine.Entities();
-    const auto lightSpan = entities.EntitiesWith<ZHLN::Components::LightComponent>();
-    const auto sunSpan   = entities.EntitiesWith<ZHLN::Components::SunTagComponent>();
-    const auto lights    = std::vector<ZHLN::Entity>(lightSpan.begin(), lightSpan.end());
-    const auto suns      = std::vector<ZHLN::Entity>(sunSpan.begin(), sunSpan.end());
+    auto&      entities = *engine.Entities();
+    const auto lights   = entities.EntitiesWith<ZHLN::Components::LightComponent>().value_or(std::vector<ZHLN::Entity> {});
+    const auto suns     = entities.EntitiesWith<ZHLN::Components::SunTagComponent>().value_or(std::vector<ZHLN::Entity> {});
     for (const ZHLN::Entity e: lights) {
         engine.Entities()->Despawn(e);
     }
@@ -490,7 +488,11 @@ enum class DiagnosticCapture {
     uint32_t opaque       = 0;
     uint32_t iridescent   = 0;
 
-    for (const ZHLN::Entity e: entities.EntitiesWith<ZHLN::Components::MeshComponent>()) {
+    const auto meshEntities = entities.EntitiesWith<ZHLN::Components::MeshComponent>();
+    if (!meshEntities) {
+        return false;
+    }
+    for (const ZHLN::Entity e: *meshEntities) {
         const auto mesh = entities.Get<ZHLN::Components::MeshComponent>(e);
         if (!mesh) {
             return false;

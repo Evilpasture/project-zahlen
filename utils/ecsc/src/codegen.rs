@@ -143,7 +143,7 @@ impl<'a> CXXModuleGenerator<'a> {
                 &sys_def.reads[0]
             };
             code.push_str(&format!(
-                "    for (ZHLN::Entity e : entities.EntitiesWith<{}>()) {{\n",
+                "    const auto _matched = entities.EntitiesWith<{}>();\n    if (!_matched) return;\n    for (ZHLN::Entity e : *_matched) {{\n",
                 query_comp
             ));
 

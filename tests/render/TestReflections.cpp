@@ -56,7 +56,7 @@ struct ReflectionsTestSuite {
                 if (!ZHLN::Test::ExpectTrue(mirrorMatRes.HasValue())) {
                     return std::unexpected(LightingRTTestError::MaterialCreationFailed);
                 }
-                engine->Assets()->SpawnPlane(
+                (void)engine->Assets()->SpawnPlane(
                     120.0f, {0.85f, 0.85f, 0.88f, 1.0f},
                     *mirrorMatRes
                 );
@@ -67,7 +67,7 @@ struct ReflectionsTestSuite {
                 if (!ZHLN::Test::ExpectTrue(emissiveMatRes.HasValue())) {
                     return std::unexpected(LightingRTTestError::MaterialCreationFailed);
                 }
-                engine->Assets()->SpawnBox(
+                (void)engine->Assets()->SpawnBox(
                     {0.5f, 0.5f, 0.5f},
                     ZHLN::COM::SpawnPose {.position = {0.0, 3.0, 0.0}},
                     *emissiveMatRes
@@ -237,7 +237,7 @@ struct ReflectionsTestSuite {
                     return std::unexpected(LightingRTTestError::MaterialCreationFailed);
                 }
 
-                engine->Assets()->SpawnPlane(
+                (void)engine->Assets()->SpawnPlane(
                     120.0f, {0.9f, 0.9f, 0.95f, 1.0f},
                     *mirrorMat
                 );
@@ -260,22 +260,22 @@ struct ReflectionsTestSuite {
                     ZHLN::COM::MaterialConfig {.baseColor = {1.0f, 0.9f, 0.05f, 1.0f}, .emissive = {5.0f, 4.5f, 0.0f}, .metallic = 0.0f, .roughness = 0.5f}
                 );
 
-                engine->Assets()->SpawnBox(
+                (void)engine->Assets()->SpawnBox(
                     {0.5f, 0.5f, 0.5f},
                     ZHLN::COM::SpawnPose {.position = {-4.5, 3.0, 0.0}},
                     *matEmissiveRed
                 );
-                engine->Assets()->SpawnBox(
+                (void)engine->Assets()->SpawnBox(
                     {0.5f, 0.5f, 0.5f},
                     ZHLN::COM::SpawnPose {.position = {-1.5, 3.0, 0.0}},
                     *matEmissiveGrn
                 );
-                engine->Assets()->SpawnBox(
+                (void)engine->Assets()->SpawnBox(
                     {0.5f, 0.5f, 0.5f},
                     ZHLN::COM::SpawnPose {.position = {1.5, 3.0, 0.0}},
                     *matEmissiveBlu
                 );
-                engine->Assets()->SpawnBox(
+                (void)engine->Assets()->SpawnBox(
                     {0.5f, 0.5f, 0.5f},
                     ZHLN::COM::SpawnPose {.position = {4.5, 3.0, 0.0}},
                     *matEmissiveYel
@@ -505,7 +505,7 @@ struct ReflectionsTestSuite {
                 });
 
                 auto floorMat = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.6f, 0.6f, 0.65f, 1.0f}, .metallic = 0.5f, .roughness = 0.25f});
-                engine->Assets()->SpawnPlane(
+                (void)engine->Assets()->SpawnPlane(
                     80.0f, {0.6f, 0.6f, 0.65f, 1.0f},
                     *floorMat
                 );
@@ -513,7 +513,7 @@ struct ReflectionsTestSuite {
                 auto monolithMat = rc.CreateMaterial(
                     ZHLN::COM::MaterialConfig {.baseColor = {0.0f, 1.0f, 1.0f, 1.0f}, .emissive = {0.0f, 20.0f, 20.0f}, .metallic = 0.0f, .roughness = 0.2f}
                 );
-                engine->Assets()->SpawnBox(
+                (void)engine->Assets()->SpawnBox(
                     {0.8f, 2.5f, 0.8f},
                     ZHLN::COM::SpawnPose {.position = {0.0, 2.5, 0.0}},
                     *monolithMat
@@ -528,7 +528,7 @@ struct ReflectionsTestSuite {
                             continue;
                         float px = static_cast<float>(x) * 3.5f;
                         float pz = static_cast<float>(z) * 3.5f;
-                        engine->Assets()->SpawnBox(
+                        (void)engine->Assets()->SpawnBox(
                             {0.5f, 0.5f, 0.5f},
                             ZHLN::COM::SpawnPose {.position = {px, 0.5, pz}},
                             ((x + z) % 2 == 0) ? *goldMat : *roughPlastic

@@ -61,6 +61,8 @@ static_assert(std::is_standard_layout_v<Error> && std::is_trivially_copyable_v<E
 struct IVirtualMachine: COM::IObject {
     [[nodiscard]] virtual auto IsValid() const noexcept -> bool                                                               = 0;
     [[nodiscard]] virtual auto ExecuteStringRaw(COM::StringView code, COM::StringView chunkName) noexcept -> COM::Result<void> = 0;
+    // Release any adopted Ref<IArrayView<char>> before unloading libzahlen_plugin_lua
+    // (LastErrorDetail() copies and releases immediately).
     [[nodiscard]] virtual auto LastErrorDetailRaw() const noexcept -> COM::Result<COM::IArrayView<char>*>                      = 0;
 
     // Ergonomic wrapper compiled in the consumer TU, never on the wire.

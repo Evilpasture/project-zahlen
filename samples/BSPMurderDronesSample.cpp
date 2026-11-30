@@ -257,7 +257,11 @@ void UpdateCrosshairPick(ZHLN::COM::IEngine& engine) {
     // is a direct handle comparison. GetEntitiesWith returns a span, not a
     // vector, so this walk allocates nothing.
     auto matchRole = [&]<typename CompT>() -> bool {
-        for (const ZHLN::Entity e: reg.EntitiesWith<CompT>()) {
+        const auto roleEntities = reg.EntitiesWith<CompT>();
+        if (!roleEntities) {
+            return false;
+        }
+        for (const ZHLN::Entity e: *roleEntities) {
             const auto phys = reg.Get<CompT>(e);
             if (!phys || !phys->bodyID.IsValid()) {
                 continue;
@@ -1200,7 +1204,9 @@ struct VoidPropTracker {
 
     void Poll(ZHLN::COM::IEntities& reg) {
         if (!armed) return;
-        for (const ZHLN::Entity e : reg.EntitiesWith<ZHLN::Components::DynamicBodyComponent>()) {
+        const auto dynamicEntities = reg.EntitiesWith<ZHLN::Components::DynamicBodyComponent>();
+        if (!dynamicEntities) return;
+        for (const ZHLN::Entity e : *dynamicEntities) {
             if (reported.contains(e.index)) continue;
             const auto phys = reg.Get<ZHLN::Components::DynamicBodyComponent>(e);
             if (!phys || phys->bodyID == ZHLN::Physics::DynamicBodyID {} || e == g_player) continue;

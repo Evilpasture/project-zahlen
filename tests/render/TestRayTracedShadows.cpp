@@ -56,7 +56,7 @@ struct RayTracedShadowsTestSuite {
                 if (!ZHLN::Test::ExpectTrue(floorMatRes.HasValue())) {
                     return std::unexpected(LightingRTTestError::MaterialCreationFailed);
                 }
-                engine->Assets()->SpawnPlane(
+                (void)engine->Assets()->SpawnPlane(
                     400.0f, {0.55f, 0.55f, 0.55f, 1.0f},
                     *floorMatRes
                 );
@@ -102,7 +102,7 @@ struct RayTracedShadowsTestSuite {
                         {0.5f, 3.0f, 4.0f},
                         ZHLN::COM::SpawnPose {.position = {0.0, 3.0, -8.0}},
                         ZHLN::COM::SpawnVisualOverride {.color = {0.7f, 0.7f, 0.7f, 1.0f}}
-                    );
+                    ).ValueOr(ZHLN::Entity {});
 
                     TickFrames(eng, 2);
 

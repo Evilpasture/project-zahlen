@@ -253,11 +253,13 @@ struct BSPInteractionTestSuite {
 
             ZHLN::Interaction::InitializeBSPEntities(reg, map, ZHLN::Scene::Instance {}, options);
             const auto entities = reg.EntitiesWith<ZHLN::Interaction::TeleportDestinationComponent>();
-            ZHLN::Test::ExpectEq(entities.size(), size_t {1});
-            if (entities.size() == 1) {
-                const auto transform = reg.Get<ZHLN::Components::TransformComponent>(entities[0]);
-                ZHLN::Test::ExpectTrue(transform != nullptr);
-                if (transform) ZHLN::Test::ExpectTrue(transform->rotation == actual);
+            if (ZHLN::Test::ExpectTrue(entities.has_value())) {
+                ZHLN::Test::ExpectEq(entities->size(), size_t {1});
+                if (entities->size() == 1) {
+                    const auto transform = reg.Get<ZHLN::Components::TransformComponent>((*entities)[0]);
+                    ZHLN::Test::ExpectTrue(transform != nullptr);
+                    if (transform) ZHLN::Test::ExpectTrue(transform->rotation == actual);
+                }
             }
             return {};
         }

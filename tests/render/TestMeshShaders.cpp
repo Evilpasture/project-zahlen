@@ -477,7 +477,7 @@ struct MeshShaderTestSuite {
                 // rejected by the task shader's normal cone, and partial overlap.
                 const std::array<ZHLN::DVec3, 3> spawnPoints = {ZHLN::DVec3{-1.3, 1.0, 0.0}, ZHLN::DVec3{0.0, 1.0, -1.0}, ZHLN::DVec3{1.3, 1.2, 0.4}};
                 for (const auto& p: spawnPoints) {
-                    engine.Assets()->SpawnBox({0.6f, 0.6f, 0.6f}, ZHLN::COM::SpawnPose {.position = p});
+                    (void)engine.Assets()->SpawnBox({0.6f, 0.6f, 0.6f}, ZHLN::COM::SpawnPose {.position = p});
                 }
                 return {};
             };
@@ -672,11 +672,11 @@ struct MeshShaderTestSuite {
                 if (subject.sphere) {
                     // Radius 0.5: surface at z = +0.5, camera 0.20 in front of it.
                     closeupPos = {0.0f, 0.0f, 0.70f};
-                    engine.Assets()->SpawnSphere(0.5f);
+                    (void)engine.Assets()->SpawnSphere(0.5f);
                 } else {
                     // Half-extents 0.5: front face at z = +0.5, camera 0.10 in front of it.
                     closeupPos = {0.0f, 0.0f, 0.60f};
-                    engine.Assets()->SpawnBox({0.5f, 0.5f, 0.5f});
+                    (void)engine.Assets()->SpawnBox({0.5f, 0.5f, 0.5f});
                 }
                 const bool camOk = engine.Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([closeupPos](auto& c) {
                     auto& cam = c.camera;
@@ -867,7 +867,7 @@ struct MeshShaderTestSuite {
                         .rotation = ZHLN::Quat::FromAxisAngle(ZHLN::FVec3::UnitX(), ZHLN::RadF{-std::numbers::pi_v<float> * 0.5f})
                     },
                     *material
-                );
+                ).ValueOr(ZHLN::Entity {});
                 const auto part = reg.Get<ZHLN::Components::MeshComponent>(plane);
                 const auto mesh = part ? rc.GetMesh(part->meshAsset) : ZHLN::COM::Result<ZHLN::Mesh>(ZHLN::COM::Error::AssetNotCached);
                 return ZHLN::Test::ExpectTrue(mesh.HasValue() && mesh->meshletCount > 0);

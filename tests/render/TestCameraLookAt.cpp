@@ -83,17 +83,17 @@ struct CameraLookAtTestSuite {
                 {0.8f, 0.8f, 0.8f},
                 ZHLN::COM::SpawnPose {.position = {4.0, 1.0, 0.0}},
                 *redMatRes
-            );
+            ).ValueOr(ZHLN::Entity {});
             const ZHLN::Entity decoy = engine->Assets()->SpawnBox(
                 {0.8f, 0.8f, 0.8f},
                 ZHLN::COM::SpawnPose {.position = {0.0, 1.0, 0.0}},
                 *greenMatRes
-            );
+            ).ValueOr(ZHLN::Entity {});
             ZHLN::Test::ExpectTrue(reg.IsAlive(target));
             ZHLN::Test::ExpectTrue(reg.IsAlive(decoy));
 
-            auto cameras  = reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>();
-            if (!ZHLN::Test::ExpectTrue(!cameras.empty())) {
+            auto cameras = reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>();
+            if (!ZHLN::Test::ExpectTrue(cameras.has_value() && !cameras->empty())) {
                 return std::unexpected(CameraLookAtError::NoCameraFound);
             }
 
@@ -101,7 +101,7 @@ struct CameraLookAtTestSuite {
             // re-seeds the boot camera's defaults when the component is
             // missing, so this survives the first tick).
             reg.AttachMany(
-                cameras[0],
+                (*cameras)[0],
                 ZHLN::CameraRig::TargetComponent {
                     .target              = target,
                     .distance            = 5.0f,

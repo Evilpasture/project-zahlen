@@ -94,15 +94,12 @@ struct IEntities : IObject {
         return EntitiesWithView(ComponentName<T>());
     }
 
-    [[nodiscard]] auto EntitiesWith(StringView typeName) const -> std::vector<Entity> {
-        auto adopted = AdoptArrayView<Entity>(EntitiesWithRaw(typeName));
-        if (!adopted) return {};
-        const Span<const Entity> items = (*adopted)->Items();
-        return std::vector<Entity>(items.begin(), items.end());
+    [[nodiscard]] auto EntitiesWith(StringView typeName) const -> std::expected<std::vector<Entity>, ErrorCode> {
+        return CollectArrayView<Entity>(EntitiesWithRaw(typeName));
     }
 
     template <Component T>
-    [[nodiscard]] auto EntitiesWith() const -> std::vector<Entity> {
+    [[nodiscard]] auto EntitiesWith() const -> std::expected<std::vector<Entity>, ErrorCode> {
         return EntitiesWith(ComponentName<T>());
     }
 

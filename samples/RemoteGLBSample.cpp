@@ -640,7 +640,7 @@ void BuildStudio(ZHLN::COM::IEngine& engine, Studio& studio, const Subject& subj
             .metallic  = 0.0f,
             .roughness = kFloorRoughness,
         }
-    );
+    ).ValueOr(ZHLN::Entity {});
     entities.Attach(studio.floor, ZHLN::Components::NameComponent {.name = ZHLN::String64("StudioFloor")});
     SetFloorVisible(engine, studio);
 }

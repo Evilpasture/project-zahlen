@@ -164,10 +164,12 @@ struct LogicWorldSuite {
                 ExpectTrue(info.value.physics.maxBodyPairs >= 4 * (64 + Bench::LogicBenchmark::kBodyReserve));
             }
             auto entities = world->Entities()->EntitiesWith<Components::TransformComponent>();
-            ExpectEq(entities.size(), size_t(64));
-            if (entities.empty())
+            if (!ExpectTrue(entities.has_value()))
                 return {};
-            const auto first  = entities.front();
+            ExpectEq(entities->size(), size_t(64));
+            if (entities->empty())
+                return {};
+            const auto first  = entities->front();
             const auto before = world->Entities()->Get<Components::TransformComponent>(first)->position.y;
             benchmark.Step(1.f / 60);
             auto after = world->Entities()->Get<Components::TransformComponent>(first)->position.y;

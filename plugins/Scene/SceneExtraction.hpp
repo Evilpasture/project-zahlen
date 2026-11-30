@@ -88,33 +88,41 @@ template <typename Reader>
 [[nodiscard]] auto ExtractEntities(const Reader& registry, MaterialLookup materials) -> std::vector<Entity> {
     std::vector<Entity> entities;
 
-    for (const ZHLN::Entity entity: registry.template EntitiesWith<Components::SceneSourceComponent>()) {
-        const auto source = registry.template Get<Components::SceneSourceComponent>(entity);
-        if (!source || registry.template Get<Components::PendingDestroy>(entity))
-            continue;
-        const auto mesh = registry.template Get<Components::MeshComponent>(entity);
+    const auto found = registry.template EntitiesWith<Components::SceneSourceComponent>();
+    const auto visit = [&](const auto& range) {
+        for (const ZHLN::Entity entity: range) {
+            const auto source = registry.template Get<Components::SceneSourceComponent>(entity);
+            if (!source || registry.template Get<Components::PendingDestroy>(entity))
+                continue;
+            const auto mesh = registry.template Get<Components::MeshComponent>(entity);
 
-        const auto authored  = registry.template Get<AuthoringComponent>(entity);
-        const auto ambient   = registry.template Get<Components::AmbientCubeComponent>(entity);
-        const auto name      = registry.template Get<Components::NameComponent>(entity);
-        const auto transform = registry.template Get<Components::TransformComponent>(entity);
+            const auto authored  = registry.template Get<AuthoringComponent>(entity);
+            const auto ambient   = registry.template Get<Components::AmbientCubeComponent>(entity);
+            const auto name      = registry.template Get<Components::NameComponent>(entity);
+            const auto transform = registry.template Get<Components::TransformComponent>(entity);
 
-        entities.push_back(
-            Entity {
-                .name           = name ? std::string {std::string_view {name->name}} : std::string {},
-                .shape          = source->shape,
-                .halfExtents    = source->halfExtents,
-                .extent         = source->extent,
-                .source         = std::string {std::string_view {source->source}},
-                .transform      = transform ? ToDescriptionTransform(*transform) : Transform {},
-                .body           = authored ? authored->body : ExtractBodyKind(registry, entity),
-                .startsAsleep   = authored ? authored->startsAsleep : false,
-                .material       = mesh ? ExtractMaterial(registry, entity, *mesh, *source, materials) : (authored ? authored->material : Material {}),
-                .drawFlags      = mesh ? mesh->flags : (authored ? authored->drawFlags : DrawFlags::None),
-                .hasAmbientCube = ambient || (authored && authored->hasAmbientCube),
-                .ambientCube    = ambient ? ambient->cube : (authored ? authored->ambientCube : std::array<FVec4, 6> {}),
-            }
-        );
+            entities.push_back(
+                Entity {
+                    .name           = name ? std::string {std::string_view {name->name}} : std::string {},
+                    .shape          = source->shape,
+                    .halfExtents    = source->halfExtents,
+                    .extent         = source->extent,
+                    .source         = std::string {std::string_view {source->source}},
+                    .transform      = transform ? ToDescriptionTransform(*transform) : Transform {},
+                    .body           = authored ? authored->body : ExtractBodyKind(registry, entity),
+                    .startsAsleep   = authored ? authored->startsAsleep : false,
+                    .material       = mesh ? ExtractMaterial(registry, entity, *mesh, *source, materials) : (authored ? authored->material : Material {}),
+                    .drawFlags      = mesh ? mesh->flags : (authored ? authored->drawFlags : DrawFlags::None),
+                    .hasAmbientCube = ambient || (authored && authored->hasAmbientCube),
+                    .ambientCube    = ambient ? ambient->cube : (authored ? authored->ambientCube : std::array<FVec4, 6> {}),
+                }
+            );
+        }
+    };
+    if constexpr (requires { found.has_value(); }) {
+        if (found) visit(*found);
+    } else {
+        visit(found);
     }
 
     return entities;
@@ -124,38 +132,46 @@ template <typename Reader>
 [[nodiscard]] auto ExtractLights(const Reader& registry) -> std::vector<Light> {
     std::vector<Light> lights;
 
-    for (const ZHLN::Entity entity: registry.template EntitiesWith<Components::LightComponent>()) {
-        // A light nobody attributed to the scene (or one already being torn
-        // down) is not part of the snapshot. This used to count them for a log
-        // line; the count had no other reader.
-        if (!registry.template Get<Components::SceneLightTagComponent>(entity) || registry.template Get<Components::PendingDestroy>(entity)) {
-            continue;
-        }
-        const auto& light = *registry.template Get<Components::LightComponent>(entity);
-
-        const auto name      = registry.template Get<Components::NameComponent>(entity);
-        const auto transform = registry.template Get<Components::TransformComponent>(entity);
-
-        const Light defaults {};
-
-        lights.push_back(
-            Light {
-                .name             = name ? std::string {std::string_view {name->name}} : std::string {},
-                .type             = std::string {ZHLN::Reflect::EnumToString(light.type)},
-                .position         = transform ? ToDescriptionFloat3(transform->position) : defaults.position,
-                .rotation         = transform ? ToDescriptionFloat3(transform->rotation.EulerAnglesDegrees().value) : defaults.rotation,
-                .direction        = ToDescriptionFloat3(light.direction),
-                .color            = ToDescriptionFloat3(light.color),
-                .intensity        = light.intensity,
-                .radius           = light.radius,
-                .range            = light.range,
-                .castsShadow      = light.castsShadow,
-                .innerConeRadians = light.innerConeRadians,
-                .outerConeRadians = light.outerConeRadians,
-                .pinned           = light.pinned,
-                .baked            = light.baked,
+    const auto found = registry.template EntitiesWith<Components::LightComponent>();
+    const auto visit = [&](const auto& range) {
+        for (const ZHLN::Entity entity: range) {
+            // A light nobody attributed to the scene (or one already being torn
+            // down) is not part of the snapshot. This used to count them for a log
+            // line; the count had no other reader.
+            if (!registry.template Get<Components::SceneLightTagComponent>(entity) || registry.template Get<Components::PendingDestroy>(entity)) {
+                continue;
             }
-        );
+            const auto& light = *registry.template Get<Components::LightComponent>(entity);
+
+            const auto name      = registry.template Get<Components::NameComponent>(entity);
+            const auto transform = registry.template Get<Components::TransformComponent>(entity);
+
+            const Light defaults {};
+
+            lights.push_back(
+                Light {
+                    .name             = name ? std::string {std::string_view {name->name}} : std::string {},
+                    .type             = std::string {ZHLN::Reflect::EnumToString(light.type)},
+                    .position         = transform ? ToDescriptionFloat3(transform->position) : defaults.position,
+                    .rotation         = transform ? ToDescriptionFloat3(transform->rotation.EulerAnglesDegrees().value) : defaults.rotation,
+                    .direction        = ToDescriptionFloat3(light.direction),
+                    .color            = ToDescriptionFloat3(light.color),
+                    .intensity        = light.intensity,
+                    .radius           = light.radius,
+                    .range            = light.range,
+                    .castsShadow      = light.castsShadow,
+                    .innerConeRadians = light.innerConeRadians,
+                    .outerConeRadians = light.outerConeRadians,
+                    .pinned           = light.pinned,
+                    .baked            = light.baked,
+                }
+            );
+        }
+    };
+    if constexpr (requires { found.has_value(); }) {
+        if (found) visit(*found);
+    } else {
+        visit(found);
     }
 
     return lights;

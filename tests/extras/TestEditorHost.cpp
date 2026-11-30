@@ -148,7 +148,8 @@ struct EditorHostSuite {
             }
             engine->ClearScene();
             ExpectTrue(Scene::Instantiate(*engine.Get(), *document, {.buildBLAS = false}).has_value());
-            ExpectEq(engine->Entities()->EntitiesWith<Components::SceneSourceComponent>().size(), size_t(6));
+            if (const auto sources = engine->Entities()->EntitiesWith<Components::SceneSourceComponent>(); ExpectTrue(sources.has_value()))
+                ExpectEq(sources->size(), size_t(6));
             session.Stop(*engine.Get());
             std::filesystem::remove(path);
             return {};
@@ -228,10 +229,12 @@ struct EditorHostSuite {
                 const auto gpuMesh = engine->Graphics()->FindMesh(binding->meshAsset);
                 ExpectTrue(gpuMesh.HasValue() && gpuMesh.value.posBuffer != BufferID {});
             }
-            for (auto entity: engine->Entities()->EntitiesWith<Components::SceneSourceComponent>()) {
-                const auto* mesh = engine->Entities()->Get<Components::MeshComponent>(entity);
-                if (mesh)
-                    ExpectTrue(engine->Graphics()->FindMesh(mesh->meshAsset).HasValue());
+            if (const auto sources = engine->Entities()->EntitiesWith<Components::SceneSourceComponent>(); ExpectTrue(sources.has_value())) {
+                for (auto entity: *sources) {
+                    const auto* mesh = engine->Entities()->Get<Components::MeshComponent>(entity);
+                    if (mesh)
+                        ExpectTrue(engine->Graphics()->FindMesh(mesh->meshAsset).HasValue());
+                }
             }
             auto moving = engine->Simulation()->BodyPosition(body);
             if (paused.HasValue() && moving.HasValue())

@@ -28,8 +28,7 @@ auto SceneEngine() {
     return COM::CreateEngine(
         COM::InChain(
             COM::AppConfig {.appName = String64("COM scene"), .logLevel = LogLevel::Quiet},
-            COM::WindowConfig {.width = 160, .height = 120, .vsync = false, .headless = true},
-            COM::RenderConfig {.validationMode = ValidationMode::Off}
+            COM::WindowConfig {.width = 160, .height = 120, .vsync = false, .headless = true}, COM::RenderConfig {.validationMode = ValidationMode::Off}
         )
     );
 }
@@ -43,9 +42,9 @@ struct SceneAssetsSuite {
             auto created = SceneEngine();
             if (!ExpectTrue(created.has_value()))
                 return {};
-            auto         engine = std::move(*created);
-            const auto   path   = std::filesystem::temp_directory_path() /
-                                  ("zahlen-scene-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".toml");
+            auto            engine = std::move(*created);
+            const auto      path   = std::filesystem::temp_directory_path() /
+                                     ("zahlen-scene-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".toml");
             Scene::Document doc;
             doc.entities.push_back({.name = "logic", .shape = Scene::ShapeKind::Empty});
             doc.entities.push_back({.name = "document_box", .shape = Scene::ShapeKind::Box});
@@ -59,22 +58,26 @@ struct SceneAssetsSuite {
                 ExpectEq(parsed->entities[0].name, std::string("logic"));
             ExpectTrue(Tools::LoadSceneDocument(*engine.Get(), path, {.buildBLAS = false}));
             const auto saved = engine->Entities()->EntitiesWith<Components::SceneSourceComponent>();
-            ExpectEq(saved.size(), size_t(2));
+            if (!ExpectTrue(saved.has_value()))
+                return {};
+            ExpectEq(saved->size(), static_cast<size_t>(2));
             doc.entities.push_back({.shape = Scene::ShapeKind::Prefab, .source = "not/prepared.glb"});
             {
                 std::ofstream out(path);
                 out << ReflectTOML::Serialize(doc);
             }
             ExpectTrue(!Tools::LoadSceneDocument(*engine.Get(), path, {.buildBLAS = false}));
-            if (!saved.empty())
-                ExpectTrue(engine->Entities()->IsAlive(saved[0]));
+            if (!saved->empty()) {
+                ExpectTrue(engine->Entities()->IsAlive((*saved)[0]));
+            }
             {
                 std::ofstream out(path);
                 out << "not = [ valid";
             }
             ExpectTrue(!Tools::LoadSceneDocument(*engine.Get(), path, {.buildBLAS = false}));
-            if (!saved.empty())
-                ExpectTrue(engine->Entities()->IsAlive(saved[0]));
+            if (!saved->empty()) {
+                ExpectTrue(engine->Entities()->IsAlive((*saved)[0]));
+            }
             std::filesystem::remove(path);
             ExpectTrue(!Tools::ReadSceneDocument(path).has_value());
             ExpectTrue(!Tools::ReadSceneDocument("unsupported.xyz").has_value());
@@ -144,7 +147,7 @@ struct SceneAssetsSuite {
             auto created = SceneEngine();
             if (!ExpectTrue(created.has_value()))
                 return {};
-            auto         engine = std::move(*created);
+            auto            engine = std::move(*created);
             Scene::Document doc;
             doc.camera.position         = {3, 4, 8};
             doc.camera.fov              = 72;
@@ -238,10 +241,10 @@ struct SceneAssetsSuite {
             const auto meshRes = gfx.CreateBoxMesh({1, 2, 3});
             if (!ExpectTrue(meshRes.HasValue() && meshRes.value.posBuffer != BufferID {} && meshRes.value.vertexCount > 0))
                 return {};
-            const Mesh mesh = meshRes.value;
-            auto material = gfx.CreateMaterial(COM::MaterialConfig {});
+            const Mesh mesh     = meshRes.value;
+            auto       material = gfx.CreateMaterial(COM::MaterialConfig {});
             if (!ExpectTrue(material.HasValue())) {
-                (void)gfx.DestroyMesh(mesh);
+                (void) gfx.DestroyMesh(mesh);
                 return {};
             }
             std::array<COM::PrefabPartInfo, 2> parts {};
@@ -258,7 +261,7 @@ struct SceneAssetsSuite {
             Println("    [scene prefab] registering two parts");
             const auto cached = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {.virtualPath = "scene/cached", .parts = parts}));
             if (!ExpectTrue(cached.HasValue())) {
-                (void)gfx.DestroyMesh(mesh);
+                (void) gfx.DestroyMesh(mesh);
                 return {};
             }
             const auto bounds = assets.GetPrefabBounds(cached.value);
@@ -289,10 +292,8 @@ struct SceneAssetsSuite {
                 return {};
             size_t bodies = 0, meshes = 0;
             for (auto e: instance->entities) {
-                if (engine->Entities()->Get<Components::StaticBodyComponent>(e) ||
-                    engine->Entities()->Get<Components::KinematicBodyComponent>(e) ||
-                    engine->Entities()->Get<Components::DynamicBodyComponent>(e) ||
-                    engine->Entities()->Get<Components::CharacterBodyComponent>(e))
+                if (engine->Entities()->Get<Components::StaticBodyComponent>(e) || engine->Entities()->Get<Components::KinematicBodyComponent>(e) ||
+                    engine->Entities()->Get<Components::DynamicBodyComponent>(e) || engine->Entities()->Get<Components::CharacterBodyComponent>(e))
                     ++bodies;
                 if (engine->Entities()->Get<Components::MeshComponent>(e)) {
                     ++meshes;
@@ -326,23 +327,28 @@ struct SceneAssetsSuite {
             auto created = SceneEngine();
             if (!ExpectTrue(created.has_value()))
                 return {};
-            auto         engine = std::move(*created);
-            const auto   before = engine->Entities()->EntitiesWith<Components::SceneSourceComponent>().size();
-            const auto   camera = Scene::Extract(*engine.Get()).camera;
+            auto       engine       = std::move(*created);
+            const auto beforeResult = engine->Entities()->EntitiesWith<Components::SceneSourceComponent>();
+            if (!ExpectTrue(beforeResult.has_value()))
+                return {};
+            const auto      before = beforeResult->size();
+            const auto      camera = Scene::Extract(*engine.Get()).camera;
             Scene::Document doc;
             doc.camera.position = {99, 99, 99};
             doc.entities.push_back({.name = "would_spawn", .shape = Scene::ShapeKind::Empty});
             doc.lights.push_back({.type = "NotALightType"});
             auto bad = Scene::Instantiate(*engine.Get(), doc, {.buildBLAS = false});
             ExpectTrue(!bad.has_value());
-            ExpectEq(engine->Entities()->EntitiesWith<Components::SceneSourceComponent>().size(), before);
+            if (const auto sources = engine->Entities()->EntitiesWith<Components::SceneSourceComponent>(); ExpectTrue(sources.has_value()))
+                ExpectEq(sources->size(), before);
             ExpectEq(Scene::Extract(*engine.Get()).camera.position.x, camera.position.x);
             doc.lights.clear();
             doc.entities.push_back({.shape = Scene::ShapeKind::Prefab, .source = "missing/not-loaded.glb"});
             bad = Scene::Instantiate(*engine.Get(), doc, {.buildBLAS = false});
             ExpectTrue(!bad.has_value());
             ExpectTrue(!engine->Assets()->HasPrefab(engine->Assets()->PrefabHash("missing/not-loaded.glb")));
-            ExpectEq(engine->Entities()->EntitiesWith<Components::SceneSourceComponent>().size(), before);
+            if (const auto sources = engine->Entities()->EntitiesWith<Components::SceneSourceComponent>(); ExpectTrue(sources.has_value()))
+                ExpectEq(sources->size(), before);
             // A GPU-stage failure after one entity was spawned rolls it back.
             doc.entities.pop_back();
             doc.entities.push_back({.shape = Scene::ShapeKind::Box, .material = {.emissive = {3, 2, 1}}});
@@ -352,7 +358,7 @@ struct SceneAssetsSuite {
             ExpectTrue(!bad.has_value());
             // Despawn is intentionally deferred by IEntities; cleanup remains Core-owned.
             const auto pending = engine->Entities()->EntitiesWith<Components::PendingDestroy>();
-            ExpectTrue(!pending.empty());
+            ExpectTrue(pending.has_value() && !pending->empty());
             ExpectEq(Scene::Extract(*engine.Get()).camera.position.x, camera.position.x);
             return {};
         }
@@ -362,7 +368,7 @@ struct SceneAssetsSuite {
             using Test::ExpectEq;
             using Test::ExpectTrue;
 
-            class SceneMockImporter final : public COM::Implements<SceneMockImporter, COM::IAssetImporter> {
+            class SceneMockImporter final: public COM::Implements<SceneMockImporter, COM::IAssetImporter> {
               public:
                 uint32_t loadCount    = 0;
                 bool     forwardedOpt = false;
@@ -371,9 +377,8 @@ struct SceneAssetsSuite {
                     return COM::StringView("scenemock");
                 }
 
-                auto LoadFromBytes(
-                    COM::IAssetLibrary*, COM::IGraphicsDevice*, COM::Span<const std::byte>, COM::StringView, const COM::ChainInNode*
-                ) noexcept -> COM::Result<uint64_t> override {
+                auto LoadFromBytes(COM::IAssetLibrary*, COM::IGraphicsDevice*, COM::Span<const std::byte>, COM::StringView, const COM::ChainInNode*) noexcept
+                    -> COM::Result<uint64_t> override {
                     return COM::Error::UnsupportedExtension;
                 }
 
@@ -383,50 +388,57 @@ struct SceneAssetsSuite {
                     COM::StringView         virtualPath,
                     const COM::ChainInNode* options
                 ) noexcept -> COM::Result<uint64_t> override {
-                    if (assets == nullptr || graphics == nullptr) return COM::Error::NullArgument;
+                    if (assets == nullptr || graphics == nullptr)
+                        return COM::Error::NullArgument;
                     ++loadCount;
-                    const auto optRes = COM::DispatchInChain<COM::AssetImportOptions>(
-                        options, [&](const COM::AssetImportOptions& opt) noexcept {
-                            if (!opt.buildBLAS) forwardedOpt = true;
-                        });
-                    if (!optRes.HasValue()) return optRes.error;
+                    const auto optRes = COM::DispatchInChain<COM::AssetImportOptions>(options, [&](const COM::AssetImportOptions& opt) noexcept {
+                        if (!opt.buildBLAS)
+                            forwardedOpt = true;
+                    });
+                    if (!optRes.HasValue())
+                        return optRes.error;
 
-                    const auto created = graphics->CreateMesh(
-                        COM::InChain(COM::BoxMeshDesc {}, COM::MeshBuildOptions {.buildBLAS = false}));
-                    if (!created.HasValue()) return created.error;
+                    const auto created = graphics->CreateMesh(COM::InChain(COM::BoxMeshDesc {}, COM::MeshBuildOptions {.buildBLAS = false}));
+                    if (!created.HasValue())
+                        return created.error;
                     const Mesh    mesh   = created.value;
                     const AssetID meshID = assets->AssetHash(virtualPath);
-                    if (const auto reg = graphics->RegisterMesh(meshID, mesh); !reg.HasValue()) return reg.error;
+                    if (const auto reg = graphics->RegisterMesh(meshID, mesh); !reg.HasValue())
+                        return reg.error;
 
                     const auto mat = graphics->CreateMaterial(COM::MaterialConfig {});
-                    if (!mat.HasValue()) return mat.error;
+                    if (!mat.HasValue())
+                        return mat.error;
                     const MaterialID matID = assets->MaterialHash("scenemock://mat");
 
-                    const std::array<COM::PrefabNodeInfo, 1> nodes {{
-                        {.name = String64("root"), .parentIndex = -1, .localTransform = Mat4x4::Identity(), .hasMesh = false}
-                    }};
-                    const std::array<COM::PrefabPartInfo, 1> parts {{
-                        COM::PrefabPartInfo {
-                            .name            = String64("mock_box"),
-                            .meshAsset       = meshID,
-                            .materialAsset   = matID,
-                            .mesh            = mesh,
-                            .defaultMaterial = mat.value,
-                            .nodeIndex       = 0,
-                            .boundingRadius  = 1.0f,
-                            .localMin        = {-0.5f, -0.5f, -0.5f},
-                            .localMax        = {0.5f, 0.5f, 0.5f},
-                        }
-                    }};
-                    return assets->RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {
-                        .virtualPath         = virtualPath,
-                        .emissiveFactorScale = 1.0f,
-                        .nodes               = COM::Span<const COM::PrefabNodeInfo>(nodes.data(), nodes.size()),
-                        .parts               = COM::Span<const COM::PrefabPartInfo>(parts.data(), parts.size()),
-                    }));
+                    const std::array<COM::PrefabNodeInfo, 1> nodes {
+                        {{.name = String64("root"), .parentIndex = -1, .localTransform = Mat4x4::Identity(), .hasMesh = false}}
+                    };
+                    const std::array<COM::PrefabPartInfo, 1> parts {{COM::PrefabPartInfo {
+                        .name            = String64("mock_box"),
+                        .meshAsset       = meshID,
+                        .materialAsset   = matID,
+                        .mesh            = mesh,
+                        .defaultMaterial = mat.value,
+                        .nodeIndex       = 0,
+                        .boundingRadius  = 1.0f,
+                        .localMin        = {-0.5f, -0.5f, -0.5f},
+                        .localMax        = {0.5f, 0.5f, 0.5f},
+                    }}};
+                    return assets->RegisterPrefab(
+                        COM::InChain(
+                            COM::PrefabRegistrationInfo {
+                                .virtualPath         = virtualPath,
+                                .emissiveFactorScale = 1.0f,
+                                .nodes               = COM::Span<const COM::PrefabNodeInfo>(nodes.data(), nodes.size()),
+                                .parts               = COM::Span<const COM::PrefabPartInfo>(parts.data(), parts.size()),
+                            }
+                        )
+                    );
                 }
 
-                void UnloadTextures(COM::IGraphicsDevice*) noexcept override {}
+                void UnloadTextures(COM::IGraphicsDevice*) noexcept override {
+                }
             };
 
             auto created = SceneEngine();

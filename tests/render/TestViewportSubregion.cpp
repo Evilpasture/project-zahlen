@@ -119,7 +119,8 @@ struct BBox {
 
 void DisableJitterVignetteAndTargetDrive(ZHLN::COM::IEngine& engine) {
     auto& reg = *engine.Entities();
-    for (ZHLN::Entity camEnt: reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>()) {
+    if (const auto cams = reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>())
+        for (ZHLN::Entity camEnt: *cams) {
         // The test drives the main camera through the registry; the target-orbit lerp
         // would fight it. The rig component is an extras component
         // (extensions/Camera); removing it is inert when no sibling suite
@@ -188,7 +189,8 @@ struct ViewportSubregionTestSuite {
 
             DisableJitterVignetteAndTargetDrive(*engine);
 
-            if (!ZHLN::Test::ExpectTrue(!reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>().empty())) {
+            const auto mainCams = reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>();
+            if (!ZHLN::Test::ExpectTrue(mainCams.has_value() && !mainCams->empty())) {
                 return std::unexpected(ViewportSubregionError::NoCameraFound);
             }
 
@@ -209,7 +211,7 @@ struct ViewportSubregionTestSuite {
             const ZHLN::Entity box = engine->Assets()->SpawnBox(
                 ZHLN::FVec3::Splat(0.5f),
                 *matRes
-            );
+            ).ValueOr(ZHLN::Entity {});
             ZHLN::Test::ExpectTrue(reg.IsAlive(box));
 
             // The engine is pooled across suites; force one target recreate so

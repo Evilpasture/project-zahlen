@@ -61,7 +61,8 @@ void TeleportPlayer(COM::IEntities& entities, COM::ISimulation* physics, Entity 
     }
 
     Entity destEnt {};
-    for (const Entity e: entities.EntitiesWith<TeleportDestinationComponent>()) {
+    if (const auto dests = entities.EntitiesWith<TeleportDestinationComponent>())
+        for (const Entity e: *dests) {
         const auto* nameComp = entities.Get<Components::NameComponent>(e);
         if (nameComp != nullptr && std::string_view(nameComp->name) == destination) {
             destEnt = e;
@@ -113,7 +114,8 @@ void InteractionSystem::Update(COM::IEntities& entities, UseIntent useIntent, CO
     const bool  interactJustPressed = useIntent.JustPressed();
 
     // 1. Trigger volumes (AABB or sphere)
-    for (const Entity triggerEnt: entities.EntitiesWith<TriggerComponent>()) {
+    if (const auto triggers = entities.EntitiesWith<TriggerComponent>())
+        for (const Entity triggerEnt: *triggers) {
         auto* trigger = entities.Get<TriggerComponent>(triggerEnt);
         if (trigger == nullptr) {
             continue;
@@ -209,7 +211,8 @@ void InteractionSystem::Update(COM::IEntities& entities, UseIntent useIntent, CO
     }
 
     // 2. Door proximity & use interaction
-    for (const Entity doorEnt: entities.EntitiesWith<DoorComponent>()) {
+    if (const auto doors = entities.EntitiesWith<DoorComponent>())
+        for (const Entity doorEnt: *doors) {
         auto*       door  = entities.Get<DoorComponent>(doorEnt);
         const auto* trans = entities.Get<Components::TransformComponent>(doorEnt);
         if (door == nullptr || trans == nullptr) {
@@ -235,7 +238,8 @@ void InteractionSystem::Update(COM::IEntities& entities, UseIntent useIntent, CO
     }
 
     // 3. Button proximity & use interaction
-    for (const Entity buttonEnt: entities.EntitiesWith<ButtonComponent>()) {
+    if (const auto buttons = entities.EntitiesWith<ButtonComponent>())
+        for (const Entity buttonEnt: *buttons) {
         auto*       button = entities.Get<ButtonComponent>(buttonEnt);
         const auto* trans  = entities.Get<Components::TransformComponent>(buttonEnt);
         if (button == nullptr || trans == nullptr) {
@@ -261,7 +265,10 @@ void InteractionSystem::Update(COM::IEntities& entities, UseIntent useIntent, CO
 }
 
 void DoorMovementSystem::Update(COM::IEntities& entities, float dt, COM::ISimulation* physics, COM::IAudioDevice* audio) {
-    for (const Entity e: entities.EntitiesWith<DoorComponent>()) {
+    const auto doors = entities.EntitiesWith<DoorComponent>();
+    if (!doors)
+        return;
+    for (const Entity e: *doors) {
         auto* door  = entities.Get<DoorComponent>(e);
         auto* trans = entities.Get<Components::TransformComponent>(e);
         if (door == nullptr || trans == nullptr) {
@@ -336,7 +343,10 @@ void DoorMovementSystem::Update(COM::IEntities& entities, float dt, COM::ISimula
 }
 
 void ButtonMovementSystem::Update(COM::IEntities& entities, float dt, COM::ISimulation* physics, COM::IAudioDevice* audio) {
-    for (const Entity e: entities.EntitiesWith<ButtonComponent>()) {
+    const auto buttons = entities.EntitiesWith<ButtonComponent>();
+    if (!buttons)
+        return;
+    for (const Entity e: *buttons) {
         auto* button = entities.Get<ButtonComponent>(e);
         auto* trans  = entities.Get<Components::TransformComponent>(e);
         if (button == nullptr || trans == nullptr) {

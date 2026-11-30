@@ -190,7 +190,7 @@ struct DescriptorHeapsSuite {
                 const uint32_t  row = i / kGridCols;
                 const ZHLN::FVec3 pos{firstCol + static_cast<float>(col) * spacing, firstRow + static_cast<float>(row) * spacing, 0.0f};
 
-                engine->Assets()->SpawnBox(
+                (void)engine->Assets()->SpawnBox(
                     {halfExtent, halfExtent, halfExtent},
                     ZHLN::COM::SpawnPose {.position = {pos.x, pos.y, pos.z}},
                     mat
@@ -443,9 +443,9 @@ struct DescriptorHeapsSuite {
                 // The engine renders from the registry's copy: the pan is written back
                 // every time the pose changes, not once at setup.
                 auto camEnts = reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>();
-                if (!camEnts.empty()) {
+                if (camEnts && !camEnts->empty()) {
                     reg.AttachMany(
-                        camEnts[0],
+                        (*camEnts)[0],
                         ZHLN::CameraRig::TargetComponent {
                             .target      = ZHLN::Entity {},
                             .yaw         = yaw,
@@ -462,7 +462,7 @@ struct DescriptorHeapsSuite {
             if (!redMatRes) {
                 return std::unexpected(DescriptorHeapsTestError::MaterialCreationFailed);
             }
-            engine->Assets()->SpawnBox(
+            (void)engine->Assets()->SpawnBox(
                 {0.8f, 0.8f, 0.8f},
                 ZHLN::COM::SpawnPose {.position = {-2.5, 1.5, 0.0}},
                 *redMatRes
@@ -472,7 +472,7 @@ struct DescriptorHeapsSuite {
             if (!greenMatRes) {
                 return std::unexpected(DescriptorHeapsTestError::MaterialCreationFailed);
             }
-            engine->Assets()->SpawnBox(
+            (void)engine->Assets()->SpawnBox(
                 {0.8f, 0.8f, 0.8f},
                 ZHLN::COM::SpawnPose {.position = {2.5, 1.5, 0.0}},
                 *greenMatRes

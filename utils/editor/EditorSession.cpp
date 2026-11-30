@@ -131,7 +131,8 @@ auto Session::RefreshPrimitives(COM::IEngine& engine) -> std::expected<void, Err
         }
         return true;
     });
-    for (auto entity: entities.EntitiesWith<Components::SceneSourceComponent>()) {
+    if (const auto sources = entities.EntitiesWith<Components::SceneSourceComponent>())
+        for (auto entity: *sources) {
         auto source = *entities.Get<Components::SceneSourceComponent>(entity);
         if (source.shape == Scene::ShapeKind::Prefab || source.shape == Scene::ShapeKind::Empty || entities.Get<Components::PendingDestroy>(entity))
             continue;
@@ -310,10 +311,12 @@ auto Session::Pick(COM::IEngine& engine, const Camera& camera, const ViewportRec
     if (hit.hasHit) {
         auto& entities = *engine.Entities();
         auto  findRole = [&]<typename CompT>() -> Entity {
-            for (auto entity: entities.EntitiesWith<CompT>()) {
-                auto* body = entities.Get<CompT>(entity);
-                if (body && body->bodyID == hit.bodyID && !entities.Get<Components::PendingDestroy>(entity))
-                    return entity;
+            if (const auto matched = entities.EntitiesWith<CompT>()) {
+                for (auto entity: *matched) {
+                    auto* body = entities.Get<CompT>(entity);
+                    if (body && body->bodyID == hit.bodyID && !entities.Get<Components::PendingDestroy>(entity))
+                        return entity;
+                }
             }
             return Entity {};
         };

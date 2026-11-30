@@ -41,14 +41,19 @@
 #include <Zahlen/COM/LoggerTypes.hpp>
 #include <Zahlen/COM/ErrorTypes.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
+#include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Common.h>
 #include <Zahlen/Config.hpp>
+#include <Zahlen/Core/COM/ArrayView.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/LogLevel.hpp>
 #include <Zahlen/Core/String.hpp>
+#include <Zahlen/ECS/Entity.hpp>
+#include <Zahlen/Physics/PhysicsIDs.hpp>
+#include <Zahlen/Physics/PhysicsValues.hpp>
 
 #include <cstdint>
 #include <expected>
@@ -75,7 +80,13 @@ namespace ZHLN::COM {
         IFramePipeline,
         ILogger,
         ILoggerHub,
-        IErrorRegistry>();
+        IErrorRegistry,
+        IArrayView<WindowID>,
+        IArrayView<char>,
+        IArrayView<Entity>,
+        IArrayView<Physics::BodyID>,
+        IArrayView<Physics::ContactEvent>,
+        IArrayView<TriggerEvent>>();
 }
 
 struct AppConfig {

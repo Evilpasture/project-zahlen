@@ -315,7 +315,8 @@ void ConsoleDebugger::Execute(ScriptComponentAccess inspection, GameConsole& con
         }
 
         bool found = false;
-        for (Entity e: inspection.EntitiesWith<Components::NameComponent>()) {
+        if (const auto named = inspection.EntitiesWith<Components::NameComponent>())
+            for (Entity e: *named) {
             if (const auto nameComp = inspection.Read<Components::NameComponent>(e)) {
                 if (std::string_view(nameComp->name) == tokens[1]) {
                     console.Log(std::format("Found Entity: {} (ID: {})", nameComp->name.c_str(), e.Pack()), {.r = 0.3f, .g = 1.0f, .b = 0.3f, .a = 1.0f});

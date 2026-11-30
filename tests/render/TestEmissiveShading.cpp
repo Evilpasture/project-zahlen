@@ -151,7 +151,7 @@ constexpr float kHaloBloomStrength = 0.003f;
         return false;
     }
 
-    engine.Assets()->SpawnBox({1.0f, 1.0f, 1.0f}, *material);
+    (void)engine.Assets()->SpawnBox({1.0f, 1.0f, 1.0f}, *material);
 
     const bool camOk = engine.Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
         auto& camera = c.camera;

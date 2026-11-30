@@ -116,14 +116,17 @@ struct LightningHostSuite {
             auto bolt = host.Spawn({0, 30, 0}, {}, {0, 10, 30});
             if (!ExpectTrue(bolt.has_value()))
                 return {};
-            auto before = engine->Entities()->EntitiesWith<Components::LightComponent>().size();
-            ExpectEq(before, size_t(2));
+            auto beforeLights = engine->Entities()->EntitiesWith<Components::LightComponent>();
+            if (!ExpectTrue(beforeLights.has_value()))
+                return {};
+            ExpectEq(beforeLights->size(), size_t(2));
             for (int i = 0; i < 30; ++i)
                 ExpectTrue(host.BeforeRender(*engine.Get(), .05f).has_value());
             ExpectEq(host.Size(), size_t(0));
             ExpectTrue(engine.cast<COM::IFramePipeline>()->AdvanceFrame(0).HasValue());
             ExpectTrue(engine.cast<COM::IFramePipeline>()->CancelFrame().HasValue());
-            ExpectEq(engine->Entities()->EntitiesWith<Components::LightComponent>().size(), size_t(0));
+            if (const auto afterLights = engine->Entities()->EntitiesWith<Components::LightComponent>(); ExpectTrue(afterLights.has_value()))
+                ExpectEq(afterLights->size(), size_t(0));
             ExpectTrue(host.Spawn({0, 30, 0}, {}, {0, 10, 30}).has_value());
             engine->ClearScene();
             ExpectTrue(host.BeforeRender(*engine.Get(), 0).has_value());

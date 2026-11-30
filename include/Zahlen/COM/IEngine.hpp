@@ -9,15 +9,14 @@
 // interface, so Graphics() and Query<IGraphicsDevice>() reach the same
 // subobject of the same allocation and a capability costs nothing to obtain.
 
-#include <cstdint>
-#include <expected>
-#include <vector>
-
-#include <Zahlen/COM/Types.hpp>
 #include <Zahlen/COM/HostTypes.hpp>
+#include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Core/COM/ArrayView.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
+#include <cstdint>
+#include <expected>
+#include <vector>
 
 namespace ZHLN::COM {
 
@@ -38,15 +37,15 @@ struct IActionContext;
 struct IState;
 struct IDebugDraw;
 
-struct IEngine : IObject {
+struct IEngine: IObject {
     [[nodiscard]] virtual bool IsRunning() const noexcept = 0;
-    virtual void               ProcessEvents() noexcept = 0;
+    virtual void               ProcessEvents() noexcept   = 0;
     // Asks the platform host to close. IsRunning() reports false from the
     // next ProcessEvents(); nothing else a consumer can call ever made it
     // false, so without this no COM-driven loop could terminate.
-    virtual void               RequestClose() noexcept = 0;
+    virtual void         RequestClose() noexcept = 0;
     virtual Result<void> Tick(float dt) noexcept = 0;
-    virtual void                       ClearScene() noexcept = 0;
+    virtual void         ClearScene() noexcept   = 0;
 
     // Borrowed, not retained. These are the same object as this IEngine, so
     // they live exactly as long as the reference you already hold and must not
@@ -54,24 +53,24 @@ struct IEngine : IObject {
     // independently; that path adds a reference the way COM expects.
     // Borrowed: owned by whoever created the engine (or by the engine
     // itself when the factory made defaults). Valid while the engine lives.
-    [[nodiscard]] virtual ILogger*      Logger() noexcept = 0;
-    [[nodiscard]] virtual IErrorRegistry* Errors() noexcept = 0;
-    [[nodiscard]] virtual IGraphicsDevice* Graphics() noexcept = 0;
-    [[nodiscard]] virtual IEntities*       Entities() noexcept = 0;
+    [[nodiscard]] virtual ILogger*         Logger() noexcept     = 0;
+    [[nodiscard]] virtual IErrorRegistry*  Errors() noexcept     = 0;
+    [[nodiscard]] virtual IGraphicsDevice* Graphics() noexcept   = 0;
+    [[nodiscard]] virtual IEntities*       Entities() noexcept   = 0;
     [[nodiscard]] virtual ISimulation*     Simulation() noexcept = 0;
-    [[nodiscard]] virtual IAudioDevice*    Audio() noexcept = 0;
-    [[nodiscard]] virtual IAssetLibrary*   Assets() noexcept = 0;
-    [[nodiscard]] virtual IActionContext*  Actions() noexcept = 0;
-    [[nodiscard]] virtual IState*          State() noexcept = 0;
+    [[nodiscard]] virtual IAudioDevice*    Audio() noexcept      = 0;
+    [[nodiscard]] virtual IAssetLibrary*   Assets() noexcept     = 0;
+    [[nodiscard]] virtual IActionContext*  Actions() noexcept    = 0;
+    [[nodiscard]] virtual IState*          State() noexcept      = 0;
 
     [[nodiscard]] virtual IDebugDraw* Debug() noexcept = 0;
 
     // Zero FPS means uncapped. The frame and generation counters are reads,
     // not a way for a host to advance engine or device state.
-    virtual void SetMaxFramesPerSecond(uint32_t fps) noexcept = 0;
-    [[nodiscard]] virtual uint32_t MaxFramesPerSecond() const noexcept = 0;
-    [[nodiscard]] virtual uint64_t CurrentFrame() const noexcept = 0;
-    [[nodiscard]] virtual uint64_t DeviceGeneration() const noexcept = 0;
+    virtual void                   SetMaxFramesPerSecond(uint32_t fps) noexcept = 0;
+    [[nodiscard]] virtual uint32_t MaxFramesPerSecond() const noexcept          = 0;
+    [[nodiscard]] virtual uint64_t CurrentFrame() const noexcept                = 0;
+    [[nodiscard]] virtual uint64_t DeviceGeneration() const noexcept            = 0;
     // Explicit, synchronous renderer recreation between frames (also useful
     // for controlled resets). CPU scene state survives. Host assets must poll
     // DeviceGeneration and re-upload before ticking/rendering their next frame.
@@ -82,7 +81,7 @@ struct IEngine : IObject {
     // caller's thread. Registrations added during notification wait until the
     // next recovery; removals take effect before any later callback runs.
     virtual Result<uint64_t> AddDeviceLostCallback(void (*callback)(void*), void* userdata) noexcept = 0;
-    virtual void RemoveDeviceLostCallback(uint64_t token) noexcept = 0;
+    virtual void             RemoveDeviceLostCallback(uint64_t token) noexcept                       = 0;
 
     // --- windows -----------------------------------------------------------
     //
@@ -108,16 +107,16 @@ struct IEngine : IObject {
     // decide whether its own input belongs to this window.
     [[nodiscard]] virtual bool IsWindowFocused(WindowID window) const noexcept = 0;
 
-    virtual Result<WindowID> AddWindow(const ChainInNode* windowChain) noexcept = 0;
-    virtual void RemoveWindow(WindowID window) noexcept = 0;
-    [[nodiscard]] virtual bool IsWindowRunning(WindowID window) const noexcept = 0;
-    virtual void CloseWindow(WindowID window) noexcept = 0;
-    virtual void FocusWindow(WindowID window) noexcept = 0;
-    virtual void SetCursorMode(WindowID window, CursorMode mode) noexcept = 0;
-    [[nodiscard]] virtual CursorMode GetCursorMode(WindowID window) const noexcept = 0;
-    virtual void CaptureMouse(WindowID window, bool captured) noexcept = 0;
-    [[nodiscard]] virtual bool IsMouseCaptured(WindowID window) const noexcept = 0;
-    virtual Result<void> SetClipboardText(StringView text) noexcept = 0;
+    virtual Result<WindowID>         AddWindow(const ChainInNode* windowChain) noexcept       = 0;
+    virtual void                     RemoveWindow(WindowID window) noexcept                   = 0;
+    [[nodiscard]] virtual bool       IsWindowRunning(WindowID window) const noexcept          = 0;
+    virtual void                     CloseWindow(WindowID window) noexcept                    = 0;
+    virtual void                     FocusWindow(WindowID window) noexcept                    = 0;
+    virtual void                     SetCursorMode(WindowID window, CursorMode mode) noexcept = 0;
+    [[nodiscard]] virtual CursorMode GetCursorMode(WindowID window) const noexcept            = 0;
+    virtual void                     CaptureMouse(WindowID window, bool captured) noexcept    = 0;
+    [[nodiscard]] virtual bool       IsMouseCaptured(WindowID window) const noexcept          = 0;
+    virtual Result<void>             SetClipboardText(StringView text) noexcept               = 0;
     // Exact UTF-8 bytes, no trailing NUL.
     [[nodiscard]] virtual Result<IArrayView<char>*> ClipboardTextRaw() const noexcept = 0;
 
@@ -132,10 +131,14 @@ struct IEngine : IObject {
     // Supported chain: UISubmitInfo. Validates and copies all geometry now.
     virtual Result<void> SubmitUI(WindowID window, const ChainInNode* uiChain) noexcept = 0;
 
-    auto AddWindow(const WindowCreateInfo& info) noexcept -> Result<WindowID> { return AddWindow(InChain(info)); }
-    auto SubmitUI(WindowID window, const UISubmitInfo& info) noexcept -> Result<void> { return SubmitUI(window, InChain(info)); }
+    auto AddWindow(const WindowCreateInfo& info) noexcept -> Result<WindowID> {
+        return AddWindow(InChain(info));
+    }
+    auto SubmitUI(WindowID window, const UISubmitInfo& info) noexcept -> Result<void> {
+        return SubmitUI(window, InChain(info));
+    }
 
-protected:
+  protected:
     ~IEngine() = default;
 };
 

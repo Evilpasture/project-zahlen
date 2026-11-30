@@ -56,14 +56,14 @@ void Simulator::Update(COM::IEntities& world, float dt, DVec3 observer_pos) {
     const float dist_sq_threshold = _tuning.switch_distance * _tuning.switch_distance;
 
     const auto entities = world.EntitiesWith<ALifeComponent>();
-    if (entities.empty()) {
+    if (!entities || entities->empty()) {
         return;
     }
 
     // --- PHASE 1: MOVEMENT & STATE SWITCHING (Parallel) ---
-    TaskSystem::ParallelFor(entities.size(), 256, [&](uint32_t start, uint32_t end, uint32_t) -> void {
+    TaskSystem::ParallelFor(entities->size(), 256, [&](uint32_t start, uint32_t end, uint32_t) -> void {
         for (uint32_t i = start; i < end; ++i) {
-            Entity          e    = entities[i];
+            Entity          e    = (*entities)[i];
             auto* compPtr = world.Get<ALifeComponent>(e);
             if (compPtr == nullptr) continue;
             ALifeComponent& comp = *compPtr;
@@ -147,18 +147,18 @@ void Simulator::Update(COM::IEntities& world, float dt, DVec3 observer_pos) {
     // --- PHASE 2: SPATIAL GRID REBUILD (Serial) ---
     // Fast O(N) re-indexing of all entities into the spatial grid
     _grid.Clear();
-    for (auto entitie: entities) {
+    for (auto entitie: *entities) {
         _grid.UpdateEntity(world, entitie, DVec3{-1, -1, -1}); // -1 forces fresh insertion
     }
 
     // --- PHASE 3: OFFLINE INTERACTIONS (Parallel) ---
     if (on_interaction) {
-        TaskSystem::ParallelFor(entities.size(), 256, [&](uint32_t start, uint32_t end, uint32_t) -> void {
+        TaskSystem::ParallelFor(entities->size(), 256, [&](uint32_t start, uint32_t end, uint32_t) -> void {
             std::vector<Entity> neighbors;
             neighbors.reserve(8);
 
             for (uint32_t i = start; i < end; ++i) {
-                Entity          e    = entities[i];
+                Entity          e    = (*entities)[i];
                 auto* compPtr = world.Get<ALifeComponent>(e);
             if (compPtr == nullptr) continue;
             ALifeComponent& comp = *compPtr;
@@ -262,9 +262,10 @@ auto Simulator::Save(const COM::IEntities& entities, const char* filename) const
     std::ofstream file(filename, std::ios::binary);
     if (!file.is_open()) return false;
     const auto list = entities.EntitiesWith<ALifeComponent>();
+    if (!list) return false;
     std::vector<SaveRecord> records;
-    records.reserve(list.size());
-    for (const Entity e : list) {
+    records.reserve(list->size());
+    for (const Entity e : *list) {
         if (const auto* c = entities.Get<ALifeComponent>(e)) {
             records.push_back(SaveRecord {.entity = e, .comp = *c});
         }

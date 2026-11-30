@@ -56,7 +56,9 @@ struct ISvgRasterizer : COM::IObject {
     ) const noexcept = 0;
 
     // Rasterizes RGBA8888 (width * height * 4 bytes) and returns a refcounted
-    // view over the plugin-owned pixel buffer.
+    // view over the plugin-owned pixel buffer. Release any adopted Ref before
+    // unloading libzahlen_plugin_svg (RasterizeData / RasterizeVirtualFile copy
+    // and release immediately).
     [[nodiscard]] virtual COM::Result<COM::IArrayView<uint8_t>*> RasterizeDataRaw(
         COM::Span<const uint8_t> svg,
         uint32_t                 width,

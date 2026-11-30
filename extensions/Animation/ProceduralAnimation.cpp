@@ -1341,7 +1341,8 @@ struct SkinBinding {
     };
 
     consider(root);
-    for (const Entity entity: entities.EntitiesWith<Components::SkeletalMeshComponent>()) {
+    if (const auto skelEntities = entities.EntitiesWith<Components::SkeletalMeshComponent>())
+        for (const Entity entity: *skelEntities) {
         const auto* hierarchy = entities.Get<Components::HierarchyComponent>(entity);
         if (hierarchy && hierarchy->parent == root) {
             consider(entity);
@@ -1661,7 +1662,8 @@ void ProceduralAnimation::Step(
     Animation::PoseUploadCallback sink
 ) {
     Animation::Sync(entities, anim);
-    for (const Entity entity: entities.EntitiesWith<ProceduralLocomotionComponent>()) {
+    if (const auto locoEntities = entities.EntitiesWith<ProceduralLocomotionComponent>())
+        for (const Entity entity: *locoEntities) {
         if (const auto* animator = entities.Get<Animation::AnimatorComponent>(entity); animator != nullptr && animator->animationID.IsValid()) {
             anim.SuppressPaletteUpload(animator->animationID);
         }
@@ -1870,7 +1872,11 @@ void ProceduralAnimation::Evaluate(
     ZHLN::ScopedTimer timer("ECS System: Procedural Animation");
     auto*             mutablePhysics = const_cast<COM::ISimulation*>(physics);
 
-    for (const Entity entity: entities.EntitiesWith<ProceduralLocomotionComponent>()) {
+    const auto locoEntities = entities.EntitiesWith<ProceduralLocomotionComponent>();
+    if (!locoEntities) {
+        return;
+    }
+    for (const Entity entity: *locoEntities) {
         // Everything between the loop entry and the first stage below: the
         // component fetches, FindSkinBinding, the rig rebuild, and the
         // velocity/rotation math. Held in an optional so it can be stopped where
@@ -2321,7 +2327,7 @@ void ProceduralAnimation::Evaluate(
                 // component: the engine owns no camera, so there is no service
                 // to reach through.
                 const auto   cameraEntities = entities.EntitiesWith<Components::MainCameraTagComponent>();
-                const Entity mainCamera     = cameraEntities.size() == 0 ? Entity {} : cameraEntities[0];
+                const Entity mainCamera     = (!cameraEntities || cameraEntities->empty()) ? Entity {} : (*cameraEntities)[0];
                 if (auto cameraComp = entities.Get<Components::CameraComponent>(mainCamera)) {
                     Camera&     camera         = cameraComp->camera;
                     const FVec3 entityPosition = transform->position;
@@ -2411,7 +2417,8 @@ void ProceduralAnimation::Evaluate(
             if (auto selfMesh = entities.Get<Components::SkeletalMeshComponent>(entity)) {
                 uploadSkin(&*selfMesh);
             }
-            for (const Entity childEntity: entities.EntitiesWith<Components::SkeletalMeshComponent>()) {
+            if (const auto skelEntities = entities.EntitiesWith<Components::SkeletalMeshComponent>())
+                for (const Entity childEntity: *skelEntities) {
                 const auto hierarchy = entities.Get<Components::HierarchyComponent>(childEntity);
                 if (hierarchy && hierarchy->parent == entity) {
                     if (auto childMesh = entities.Get<Components::SkeletalMeshComponent>(childEntity)) {

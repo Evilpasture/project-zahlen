@@ -100,6 +100,10 @@ private:
 
 } // namespace TemplatedDetail
 
+// Process-static empty singleton compiled into the calling DSO. When returned
+// across a dynamically loaded plugin boundary (e.g. SVG or Lua), callers must
+// drop any Ref<IArrayView<T>> before unloading that plugin (SharedLibrary::Close),
+// as ~Ref() dispatches Release() through the producer DSO's vtable.
 template <typename T>
 [[nodiscard]] auto MakeEmptyArrayView() noexcept -> IArrayView<T>* {
     static_assert(AuditInterfaceABI<IArrayView<T>>(), "IArrayView<T> violates the COM ABI rules.");

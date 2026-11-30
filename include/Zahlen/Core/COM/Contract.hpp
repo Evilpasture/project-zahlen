@@ -17,22 +17,42 @@
 
 namespace ZHLN::COM {
 
-// Audited contract hash of an interface (delegates signature + recursive wire
-// layout hashing to InterfaceSignatureHash in IObject.hpp after enforcing ABI
-// compliance).
+namespace TemplatedDetail {
+
 template <typename Interface>
-[[nodiscard]] consteval auto InterfaceContractHash() -> uint64_t {
+[[nodiscard]] consteval auto ComputeInterfaceContractHash() -> uint64_t {
     static_assert(AuditInterfaceABI<Interface>());
     static_assert(!Reflect::HasVirtualBases<Interface>());
     return InterfaceSignatureHash<Interface>();
 }
 
+template <typename Interface>
+inline constexpr uint64_t kInterfaceContractHash = ComputeInterfaceContractHash<Interface>();
+
+template <typename... Interfaces>
+[[nodiscard]] consteval auto ComputeCombinedContractHash() -> uint64_t {
+    std::size_t hash = 0;
+    (HashCombine(hash, kInterfaceContractHash<Interfaces>), ...);
+    return hash;
+}
+
+template <typename... Interfaces>
+inline constexpr uint64_t kCombinedContractHash = ComputeCombinedContractHash<Interfaces...>();
+
+} // namespace TemplatedDetail
+
+// Audited contract hash of an interface (delegates signature + recursive wire
+// layout hashing to InterfaceSignatureHash in IObject.hpp after enforcing ABI
+// compliance).
+template <typename Interface>
+[[nodiscard]] consteval auto InterfaceContractHash() -> uint64_t {
+    return TemplatedDetail::kInterfaceContractHash<Interface>;
+}
+
 template <typename... Interfaces>
     requires (sizeof...(Interfaces) >= 1)
 [[nodiscard]] consteval auto CombinedContractHash() -> uint64_t {
-    std::size_t hash = 0;
-    (HashCombine(hash, InterfaceContractHash<Interfaces>()), ...);
-    return hash;
+    return TemplatedDetail::kCombinedContractHash<Interfaces...>;
 }
 
 template <auto Fn>

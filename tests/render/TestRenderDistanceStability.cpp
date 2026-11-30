@@ -522,13 +522,13 @@ struct ZHLN_ANNOTATION(ZHLN::Test::Priority<100> {}) ZHLN_ANNOTATION(ZHLN::Test:
             });
 
             // Ground plane gives the shadow catch + distance reference.
-            engine->Assets()->SpawnPlane(220.0f, {0.55f, 0.55f, 0.58f, 1.0f});
+            (void)engine->Assets()->SpawnPlane(220.0f, {0.55f, 0.55f, 0.58f, 1.0f});
 
             // Far-field ramp probe: large red surface crossing the cascade
             // seam at a grazing sun angle (see the constants block). Width
             // scaled so its window avoids every ring window; matte roughness
             // so the glossy floor streak cannot pollute its region.
-            engine->Assets()->SpawnPlane(
+            (void)engine->Assets()->SpawnPlane(
                 140.0f, {0.90f, 0.10f, 0.08f, 1.0f},
                 ZHLN::COM::SpawnPose {
                     .position = {0.0, 0.05, 250.0},
@@ -578,7 +578,7 @@ struct ZHLN_ANNOTATION(ZHLN::Test::Priority<100> {}) ZHLN_ANNOTATION(ZHLN::Test:
                         .position = {static_cast<double>(rings[i].x), kEyeHeight, static_cast<double>(rings[i].distance)}
                     },
                     *mat
-                );
+                ).ValueOr(ZHLN::Entity {});
             }
 
             // Sun (cascade shadows) + two point lights anchored at mid/far depth

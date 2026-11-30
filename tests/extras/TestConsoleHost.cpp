@@ -49,8 +49,10 @@ struct ConsoleHostSuite {
             if (auto built = Scene::Instantiate(*engine.Get(), scene, {.buildBLAS = false}); !built)
                 return std::unexpected(built.error());
             auto   names  = engine->Entities()->EntitiesWith<Components::NameComponent>();
+            if (!ExpectTrue(names.has_value()))
+                return {};
             Entity target {};
-            for (auto e: names)
+            for (auto e: *names)
                 if (std::string_view(engine->Entities()->Get<Components::NameComponent>(e)->name) == "ConsoleTarget")
                     target = e;
             if (!ExpectTrue(target != Entity {}))

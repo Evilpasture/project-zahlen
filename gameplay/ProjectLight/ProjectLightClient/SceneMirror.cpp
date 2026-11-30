@@ -261,20 +261,20 @@ void SpawnOrUpdatePartEntity(COM::IEngine& engine, SceneMirrorState& state, Repl
         switch (object.shape) {
             case PartShape::Sphere:
             case PartShape::Head:
-                entity = assets->SpawnSphere(0.5f, pose, physics, visuals, matOverride);
+                entity = assets->SpawnSphere(0.5f, pose, physics, visuals, matOverride).ValueOr(Entity {});
                 break;
             case PartShape::Cylinder:
-                entity = assets->SpawnCylinder(0.5f, 1.0f, pose, physics, visuals, matOverride);
+                entity = assets->SpawnCylinder(0.5f, 1.0f, pose, physics, visuals, matOverride).ValueOr(Entity {});
                 break;
             case PartShape::Cone:
-                entity = assets->SpawnCone(0.5f, 1.0f, pose, physics, visuals, matOverride);
+                entity = assets->SpawnCone(0.5f, 1.0f, pose, physics, visuals, matOverride).ValueOr(Entity {});
                 break;
             case PartShape::Cube:
             case PartShape::Wedge:
             case PartShape::CornerWedge:
             case PartShape::Capsule:
             default:
-                entity = assets->SpawnBox(halfExtents, pose, physics, visuals, matOverride);
+                entity = assets->SpawnBox(halfExtents, pose, physics, visuals, matOverride).ValueOr(Entity {});
                 break;
         }
 
@@ -618,7 +618,8 @@ void SceneMirror::UpdateLocalController(COM::IEngine& engine, SceneMirrorState& 
     auto& entities = *engine.Entities();
     auto bindCamera = [&](Entity target) -> void {
         if (target == Entity {}) return;
-        for (Entity camera: entities.EntitiesWith<Components::MainCameraTagComponent>()) {
+        if (const auto cameras = entities.EntitiesWith<Components::MainCameraTagComponent>())
+            for (Entity camera: *cameras) {
             if (auto* rig = entities.Get<CameraRig::TargetComponent>(camera)) {
                 if (rig->target != target) {
                     rig->target              = target;

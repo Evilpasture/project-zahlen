@@ -102,12 +102,12 @@ struct HiZTestSuite {
             // Spawn ground plane and multiple scatter cubes
             const ZHLN::Entity ground = engine->Assets()->SpawnPlane(
                 60.0f, {0.2f, 0.2f, 0.25f, 1.0f}, ZHLN::COM::SpawnPhysicsDesc {}
-            );
+            ).ValueOr(ZHLN::Entity {});
             ZHLN::Test::ExpectTrue(reg.IsAlive(ground));
 
             for (int x = -3; x <= 3; ++x) {
                 for (int z = 1; z <= 4; ++z) {
-                    engine->Assets()->SpawnBox(
+                    (void)engine->Assets()->SpawnBox(
                         {0.5f, 0.5f, 0.5f},
                         ZHLN::COM::SpawnPose {.position = {static_cast<double>(x * 4), 1.0, static_cast<double>(z * 6)}},
                         ZHLN::COM::SpawnPhysicsDesc {},
@@ -160,7 +160,7 @@ struct HiZTestSuite {
                 ZHLN::COM::SpawnPose {.position = {0.0, 4.0, 5.0}},
                 ZHLN::COM::SpawnPhysicsDesc {},
                 ZHLN::COM::SpawnVisualOverride {.color = {0.15f, 0.15f, 0.15f, 1.0f}}
-            );
+            ).ValueOr(ZHLN::Entity {});
 
             // 2. Small Target Box occluded completely behind the wall (Z = 18m)
             const ZHLN::Entity hiddenTarget = engine->Assets()->SpawnBox(
@@ -168,7 +168,7 @@ struct HiZTestSuite {
                 ZHLN::COM::SpawnPose {.position = {0.0, 4.0, 18.0}},
                 ZHLN::COM::SpawnPhysicsDesc {},
                 ZHLN::COM::SpawnVisualOverride {.color = {1.0f, 0.0f, 0.0f, 1.0f}}
-            );
+            ).ValueOr(ZHLN::Entity {});
 
             // 3. Visible Target Box placed to the side (Z = 5m, X = 15m - outside wall footprint)
             const ZHLN::Entity visibleTarget = engine->Assets()->SpawnBox(
@@ -176,7 +176,7 @@ struct HiZTestSuite {
                 ZHLN::COM::SpawnPose {.position = {15.0, 4.0, 5.0}},
                 ZHLN::COM::SpawnPhysicsDesc {},
                 ZHLN::COM::SpawnVisualOverride {.color = {0.0f, 1.0f, 0.0f, 1.0f}}
-            );
+            ).ValueOr(ZHLN::Entity {});
 
             const bool camOk = engine->Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
                 auto& cam = c.camera;

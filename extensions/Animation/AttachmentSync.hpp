@@ -25,7 +25,8 @@ namespace AttachmentMath {
 template <typename RigMap>
 size_t SyncNonSkinnedAttachments(COM::IEntities& entities, Entity rootEntity, const RigMap& boneMap) noexcept {
     size_t count = 0;
-    for (const Entity child : entities.EntitiesWith<Components::MeshComponent>()) {
+    if (const auto meshEntities = entities.EntitiesWith<Components::MeshComponent>())
+        for (const Entity child : *meshEntities) {
         const auto* hierarchy = entities.Get<Components::HierarchyComponent>(child);
         if (hierarchy == nullptr || hierarchy->parent != rootEntity) continue;
         const auto* mesh = entities.Get<Components::MeshComponent>(child);

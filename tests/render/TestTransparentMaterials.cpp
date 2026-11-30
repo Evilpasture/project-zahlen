@@ -99,7 +99,7 @@ enum class SceneBuild : uint8_t { Ok, Material, Camera };
         return SceneBuild::Material;
     }
 
-    engine.Assets()->SpawnBox(
+    (void)engine.Assets()->SpawnBox(
         {4.0f, 3.0f, 0.08f},
         ZHLN::COM::SpawnPose {.position = {0.0, 0.0, -1.0}},
         *wallMat
@@ -127,7 +127,7 @@ enum class SceneBuild : uint8_t { Ok, Material, Camera };
 
         const ZHLN::Entity paneEnt = engine.Assets()->SpawnBox(
             {1.0f, 1.0f, 0.04f}, *paneMat
-        );
+        ).ValueOr(ZHLN::Entity {});
         if (glass) {
             registry.Patch<ZHLN::Components::MeshComponent>(paneEnt, [](auto& mesh) { mesh.flags |= ZHLN::DrawFlags::ExcludeFromTLAS; });
         }
@@ -342,14 +342,14 @@ struct TransparentMaterialsTestSuite {
                 (*paneView)->Config().alphaMode != 1u || (*paneView)->Transmission().transmissionMap != *transmission) {
                 return std::unexpected(TransparentMaterialError::MaterialCreationFailed);
             }
-            engine->Assets()->SpawnBox(
+            (void)engine->Assets()->SpawnBox(
                 {4.0f, 3.0f, 0.04f},
                 ZHLN::COM::SpawnPose {.position = {0.0, 0.0, -1.0}},
                 *wallMat
             );
             const ZHLN::Entity pane = engine->Assets()->SpawnBox(
                 {1.0f, 1.0f, 0.02f}, *paneMat
-            );
+            ).ValueOr(ZHLN::Entity {});
             reg.Patch<ZHLN::Components::MeshComponent>(pane, [](auto& mesh) { mesh.flags |= ZHLN::DrawFlags::ExcludeFromTLAS; });
             ZHLN::Test::Headless::TickFrames(*engine, 6);
             const auto frame = ZHLN::Test::Headless::Capture(*engine, "masked_transmission.ppm");

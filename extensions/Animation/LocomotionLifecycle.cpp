@@ -50,7 +50,7 @@ namespace {
 
 [[nodiscard]] auto FindActiveCamera(const COM::IEntities& entities) -> Entity {
     const auto cameras = entities.EntitiesWith<Components::MainCameraTagComponent>();
-    return cameras.size() > 0 ? cameras[0] : Entity {};
+    return (cameras && !cameras->empty()) ? (*cameras)[0] : Entity {};
 }
 
 void DespawnHierarchy(COM::IEntities& entities, Entity root) {
@@ -60,7 +60,8 @@ void DespawnHierarchy(COM::IEntities& entities, Entity root) {
         const Entity current = stack.back();
         stack.pop_back();
         order.push_back(current);
-        for (const Entity child : entities.EntitiesWith<Components::HierarchyComponent>()) {
+        if (const auto children = entities.EntitiesWith<Components::HierarchyComponent>())
+            for (const Entity child : *children) {
             if (const auto* hier = entities.Get<Components::HierarchyComponent>(child);
                 hier != nullptr && hier->parent == current) {
                 stack.push_back(child);

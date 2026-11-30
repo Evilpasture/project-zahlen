@@ -52,7 +52,7 @@ struct ClusteredLightingTestSuite {
                     gfx.rayTracing.enableReflections = false;
                 });
 
-                engine->Assets()->SpawnPlane(120.0f, {0.55f, 0.55f, 0.58f, 1.0f});
+                (void)engine->Assets()->SpawnPlane(120.0f, {0.55f, 0.55f, 0.58f, 1.0f});
 
                 auto grayMatRes = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.8f, 0.8f, 0.8f, 1.0f}, .metallic = 0.0f, .roughness = 0.65f});
                 auto redMatRes  = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.9f, 0.1f, 0.1f, 1.0f}, .metallic = 0.0f, .roughness = 0.7f});
@@ -63,17 +63,17 @@ struct ClusteredLightingTestSuite {
                     return std::unexpected(LightingRTTestError::MaterialCreationFailed);
                 }
 
-                engine->Assets()->SpawnBox(
+                (void)engine->Assets()->SpawnBox(
                     {0.8f, 0.8f, 0.8f},
                     ZHLN::COM::SpawnPose {.position = {-2.2, 1.0, 0.0}},
                     *grayMatRes
                 );
-                engine->Assets()->SpawnBox(
+                (void)engine->Assets()->SpawnBox(
                     {0.7f, 0.7f, 0.7f},
                     ZHLN::COM::SpawnPose {.position = {0.0, 1.0, -2.0}},
                     *redMatRes
                 );
-                engine->Assets()->SpawnBox(
+                (void)engine->Assets()->SpawnBox(
                     {0.7f, 0.7f, 0.7f},
                     ZHLN::COM::SpawnPose {.position = {2.2, 1.0, 1.0}},
                     *blueMatRes
@@ -246,11 +246,11 @@ struct ClusteredLightingTestSuite {
                     return std::unexpected(LightingRTTestError::MaterialCreationFailed);
                 }
 
-                engine->Assets()->SpawnPlane(
+                (void)engine->Assets()->SpawnPlane(
                     120.0f, {0.5f, 0.5f, 0.52f, 1.0f},
                     *diffuseMatRes
                 );
-                engine->Assets()->SpawnBox(
+                (void)engine->Assets()->SpawnBox(
                     {0.7f, 0.7f, 0.7f},
                     ZHLN::COM::SpawnPose {.position = {0.0, 0.7, 5.0}},
                     *diffuseMatRes
@@ -480,11 +480,11 @@ struct ClusteredLightingTestSuite {
                 if (!ZHLN::Test::ExpectTrue(diffuseMatRes.HasValue())) {
                     return std::unexpected(LightingRTTestError::MaterialCreationFailed);
                 }
-                engine->Assets()->SpawnPlane(
+                (void)engine->Assets()->SpawnPlane(
                     120.0f, {0.5f, 0.5f, 0.52f, 1.0f},
                     *diffuseMatRes
                 );
-                engine->Assets()->SpawnBox(
+                (void)engine->Assets()->SpawnBox(
                     {0.7f, 0.7f, 0.7f},
                     ZHLN::COM::SpawnPose {.position = {0.0, 0.7, 5.0}},
                     *diffuseMatRes
@@ -628,13 +628,13 @@ struct ClusteredLightingTestSuite {
                     return std::unexpected(LightingRTTestError::MaterialCreationFailed);
                 }
 
-                engine->Assets()->SpawnPlane(
+                (void)engine->Assets()->SpawnPlane(
                     80.0f, {0.8f, 0.8f, 0.8f, 1.0f},
                     *neutralMat
                 );
 
                 // Central pedestal at quadrant boundary to test additive color mixing
-                engine->Assets()->SpawnBox(
+                (void)engine->Assets()->SpawnBox(
                     {1.0f, 0.6f, 1.0f},
                     ZHLN::COM::SpawnPose {.position = {0.0, 0.6, 0.0}},
                     *neutralMat
@@ -882,7 +882,7 @@ struct ClusteredLightingTestSuite {
                     return std::unexpected(LightingRTTestError::MaterialCreationFailed);
                 }
 
-                engine->Assets()->SpawnPlane(
+                (void)engine->Assets()->SpawnPlane(
                     80.0f, {0.8f, 0.8f, 0.8f, 1.0f},
                     *matRes
                 );

@@ -101,7 +101,10 @@ struct ALifeTestSuite {
             auto& reg2 = *(*world2Res)->Entities();
             Simulator sim2 {};
             Test::ExpectTrue(sim2.Load(reg2, savePath.c_str()));
-            Test::ExpectEq(reg2.EntitiesWith<ALifeComponent>().size(), size_t {2});
+            const auto loaded = reg2.EntitiesWith<ALifeComponent>();
+            if (Test::ExpectTrue(loaded.has_value())) {
+                Test::ExpectEq(loaded->size(), size_t {2});
+            }
             return {};
         }
     };

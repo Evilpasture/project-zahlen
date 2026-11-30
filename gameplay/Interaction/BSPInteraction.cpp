@@ -327,7 +327,11 @@ void FireEntityInput(COM::IEntities& entities, std::string_view targetname, std:
     if (targetname.empty()) {
         return;
     }
-    for (const Entity e : entities.EntitiesWith<Components::NameComponent>()) {
+    const auto named = entities.EntitiesWith<Components::NameComponent>();
+    if (!named) {
+        return;
+    }
+    for (const Entity e : *named) {
         const auto* nameComp = entities.Get<Components::NameComponent>(e);
         if (nameComp == nullptr) {
             continue;

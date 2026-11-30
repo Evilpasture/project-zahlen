@@ -193,7 +193,7 @@ auto RunGeometryTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> s
                 {0.5f, 0.5f, 0.5f},
                 ZHLN::COM::SpawnPose {.position = {posX, 0.5, posZ}},
                 (r % 2 == 0) ? *goldMat : *blueMat
-            );
+            ).ValueOr(ZHLN::Entity {});
             // A box has three vertex streams and three meshlet buffers. Fail
             // immediately rather than timing a scene with invalid geometry.
             const auto meshComp = reg.Get<ZHLN::Components::MeshComponent>(box);
@@ -278,7 +278,7 @@ auto RunLightingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> s
         gfx.environment.ambientExposure = 8.0f;
     });
 
-    engine.Assets()->SpawnPlane(
+    (void)engine.Assets()->SpawnPlane(
         100.0f, {0.6f, 0.6f, 0.65f, 1.0f},
         ZHLN::COM::SpawnVisualOverride {.roughness = 0.5f, .metallic = 0.0f}
     );
@@ -426,7 +426,7 @@ auto RunVolumetricsTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -
         }
     );
 
-    engine.Assets()->SpawnPlane(80.0f, {0.3f, 0.3f, 0.35f, 1.0f});
+    (void)engine.Assets()->SpawnPlane(80.0f, {0.3f, 0.3f, 0.35f, 1.0f});
 
     const bool camOk = engine.Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
         auto& cam = c.camera;
@@ -458,7 +458,7 @@ auto RunDecalsTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> std
     auto& reg = *engine.Entities();
     auto& rc = *engine.Graphics();
 
-    engine.Assets()->SpawnBox(
+    (void)engine.Assets()->SpawnBox(
         {25.0f, 15.0f, 0.5f},
         ZHLN::COM::SpawnPose {.position = {0, 7.5, 0}},
         ZHLN::COM::SpawnVisualOverride {.color = {0.2f, 0.2f, 0.2f, 1.0f}}
@@ -568,8 +568,11 @@ auto RunPostProcessingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode
 
     auto& reg = *engine.Entities();
 
-    for (ZHLN::Entity camEnt: reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>()) {
-        (void)engine.Graphics()->PatchSettings([](auto& gfx) { gfx.antiAliasing.mode        = ZHLN::AAMode::SMAA; });
+    if (const auto cams = reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>()) {
+        for (ZHLN::Entity camEnt: *cams) {
+            (void)camEnt;
+            (void)engine.Graphics()->PatchSettings([](auto& gfx) { gfx.antiAliasing.mode        = ZHLN::AAMode::SMAA; });
+        }
     }
 
     (void)engine.Graphics()->PatchSettings([](auto& gfx) {
@@ -580,7 +583,7 @@ auto RunPostProcessingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode
         gfx.post.enableSSR              = 1;
     });
 
-    engine.Assets()->SpawnBox(
+    (void)engine.Assets()->SpawnBox(
         {2.0f, 2.0f, 2.0f},
         ZHLN::COM::SpawnPose {.position = {0, 2, 0}},
         ZHLN::COM::SpawnVisualOverride {.roughness = 0.3f, .metallic = 0.8f}
@@ -629,7 +632,7 @@ auto RunRayTracingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) ->
     );
 
     auto mirrorMat = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.92f, 0.92f, 0.95f, 1.0f}, .metallic = 1.0f, .roughness = 0.02f});
-    engine.Assets()->SpawnPlane(
+    (void)engine.Assets()->SpawnPlane(
         100.0f, {0.92f, 0.92f, 0.95f, 1.0f},
         *mirrorMat
     );
@@ -643,7 +646,7 @@ auto RunRayTracingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) ->
             float posX = (static_cast<float>(c) - kGridDim * 0.5f) * 2.5f;
             float posZ = (static_cast<float>(r) - kGridDim * 0.5f) * 2.5f;
 
-            engine.Assets()->SpawnBox(
+            (void)engine.Assets()->SpawnBox(
                 {0.5f, 0.5f, 0.5f},
                 ZHLN::COM::SpawnPose {.position = {posX, 0.5, posZ}},
                 (r % 2 == 0) ? *chromeMat : *goldMat
@@ -658,7 +661,7 @@ auto RunRayTracingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) ->
         {2.0f, 2.0f, 2.0f},
         ZHLN::COM::SpawnPose {.position = {0.0, 5.0, 0.0}},
         *emissiveMat
-    );
+    ).ValueOr(ZHLN::Entity {});
 
     const bool camOk = engine.Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
         auto& cam = c.camera;
@@ -719,7 +722,7 @@ auto RunGrandMasterTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -
 
     // 1. Scene Backdrop & Floor
     auto floorMat = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.85f, 0.85f, 0.90f, 1.0f}, .metallic = 0.8f, .roughness = 0.08f});
-    engine.Assets()->SpawnPlane(
+    (void)engine.Assets()->SpawnPlane(
         120.0f, {0.85f, 0.85f, 0.90f, 1.0f},
         *floorMat
     );
@@ -738,7 +741,7 @@ auto RunGrandMasterTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -
             float posZ = (static_cast<float>(r) - kRows * 0.5f) * 3.0f;
             auto  mat  = (c % 3 == 0) ? *goldMat : ((c % 3 == 1) ? *redMat : *chromeMat);
 
-            engine.Assets()->SpawnBox(
+            (void)engine.Assets()->SpawnBox(
                 {0.6f, 0.6f, 0.6f},
                 ZHLN::COM::SpawnPose {.position = {posX, 0.6, posZ}},
                 mat
@@ -863,8 +866,11 @@ auto RunGrandMasterTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -
     };
 
     // 8. Configure Post-Processing
-    for (ZHLN::Entity camEnt: reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>()) {
-        (void)engine.Graphics()->PatchSettings([](auto& gfx) { gfx.antiAliasing.mode        = ZHLN::AAMode::SMAA; });
+    if (const auto cams = reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>()) {
+        for (ZHLN::Entity camEnt: *cams) {
+            (void)camEnt;
+            (void)engine.Graphics()->PatchSettings([](auto& gfx) { gfx.antiAliasing.mode        = ZHLN::AAMode::SMAA; });
+        }
     }
 
     (void)engine.Graphics()->PatchSettings([useHardwareRT](auto& gfx) {

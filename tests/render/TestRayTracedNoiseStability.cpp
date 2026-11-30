@@ -80,8 +80,11 @@ struct RayTracedNoiseStabilityTestSuite {
 
     static void SetAA(ZHLN::COM::IEngine& engine, ZHLN::AAMode mode) {
         auto& reg = *engine.Entities();
-        for (const ZHLN::Entity e: reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>()) {
-            (void)engine.Graphics()->PatchSettings([mode](auto& gfx) { gfx.antiAliasing.mode        = mode; });
+        if (const auto cams = reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>()) {
+            for (const ZHLN::Entity e: *cams) {
+                (void)e;
+                (void)engine.Graphics()->PatchSettings([mode](auto& gfx) { gfx.antiAliasing.mode        = mode; });
+            }
         }
         (void)engine.Graphics()->SetAntiAliasing(ZHLN::AAState {.mode = mode});
     }
@@ -116,7 +119,7 @@ struct RayTracedNoiseStabilityTestSuite {
         }
         outBoxMat = *boxMat;
 
-        engine.Assets()->SpawnPlane(
+        (void)engine.Assets()->SpawnPlane(
             120.0f, {0.8f, 0.8f, 0.82f, 1.0f},
             *floorMat
         );
@@ -184,12 +187,12 @@ struct RayTracedNoiseStabilityTestSuite {
             // Low grounded curb (12 cm tall) + thin suspended contact bar (1.6 cm
             // thick at y = 0.18m, t ~ 0.4m < 1.2m along L_sun) right inside the
             // CSM normal/depth-bias Peter-Panning zone.
-            engine->Assets()->SpawnBox(
+            (void)engine->Assets()->SpawnBox(
                 {4.0f, 0.06f, 0.25f},
                 ZHLN::COM::SpawnPose {.position = {0.0, 0.06, 15.0}},
                 boxMat
             );
-            engine->Assets()->SpawnBox(
+            (void)engine->Assets()->SpawnBox(
                 {4.0f, 0.008f, 0.012f},
                 ZHLN::COM::SpawnPose {.position = {0.0, 0.18, 16.5}},
                 boxMat
@@ -253,7 +256,7 @@ struct RayTracedNoiseStabilityTestSuite {
                 {3.0f, 3.0f, 3.0f},
                 ZHLN::COM::SpawnPose {.position = {0.0, 12.0, 22.0}},
                 boxMat
-            );
+            ).ValueOr(ZHLN::Entity {});
 
             RayTracedNoiseStabilityTestSuite::SetAA(*engine, ZHLN::AAMode::None);
 
@@ -309,7 +312,7 @@ struct RayTracedNoiseStabilityTestSuite {
                 {2.2f, 0.06f, 0.25f},
                 ZHLN::COM::SpawnPose {.position = {-2.0, 0.06, 15.0}},
                 boxMat
-            );
+            ).ValueOr(ZHLN::Entity {});
 
             RayTracedNoiseStabilityTestSuite::SetAA(*engine, ZHLN::AAMode::None);
 

@@ -155,9 +155,9 @@ struct DecalTestSuite {
             // framing: author the rig state directly (the frame step only
             // re-seeds defaults when the component is missing).
             auto camEnts = reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>();
-            if (!camEnts.empty()) {
+            if (camEnts && !camEnts->empty()) {
                 reg.AttachMany(
-                    camEnts[0],
+                    (*camEnts)[0],
                     ZHLN::CameraRig::TargetComponent {
                         .target  = ZHLN::Entity {},
                         .yaw     = -90.0f,
@@ -172,7 +172,7 @@ struct DecalTestSuite {
                 {4.0f, 4.0f, 0.2f},
                 ZHLN::COM::SpawnPose {.position = {0.0, 1.5, -2.0}},
                 ZHLN::COM::SpawnVisualOverride {.color = {0.15f, 0.15f, 0.15f, 1.0f}} // Dark gray background (RGB: ~38)
-            );
+            ).ValueOr(ZHLN::Entity {});
             ZHLN::Test::ExpectTrue(reg.IsAlive(wall));
 
             // 3. Create solid red procedural decal texture (R=255, G=0, B=0, A=255)
@@ -262,14 +262,14 @@ struct DecalTestSuite {
             }
 
             // 1. Front Wall at Z = -2.0m (Inside decal projection volume)
-            engine->Assets()->SpawnBox(
+            (void)engine->Assets()->SpawnBox(
                 {2.0f, 2.0f, 0.1f},
                 ZHLN::COM::SpawnPose {.position = {0.0, 1.5, -2.0}},
                 ZHLN::COM::SpawnVisualOverride {.color = {0.1f, 0.1f, 0.1f, 1.0f}}
             );
 
             // 2. Far Object at Z = -15.0m (Completely outside decal projection depth)
-            engine->Assets()->SpawnBox(
+            (void)engine->Assets()->SpawnBox(
                 {4.0f, 4.0f, 0.1f},
                 ZHLN::COM::SpawnPose {.position = {0.0, 1.5, -15.0}},
                 ZHLN::COM::SpawnVisualOverride {.color = {0.1f, 0.1f, 0.1f, 1.0f}}

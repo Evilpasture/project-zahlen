@@ -269,7 +269,8 @@ struct MorphPosePassSuite {
         const std::string   vPath         = engine.Assets()->PrefabVirtualPath(prefabHash).value_or(std::string {});
         const ZHLN::AssetID expectedAsset {ZHLN::HashAssetPath(std::string_view(vPath))};
         std::vector<Instance> instances;
-        for (ZHLN::Entity mesh: reg.EntitiesWith<ZHLN::Components::MeshComponent>()) {
+        if (const auto meshes = reg.EntitiesWith<ZHLN::Components::MeshComponent>())
+            for (ZHLN::Entity mesh: *meshes) {
             auto hier = reg.Get<ZHLN::Components::HierarchyComponent>(mesh);
             if (!hier || hier->parent == ZHLN::Entity {}) {
                 continue;

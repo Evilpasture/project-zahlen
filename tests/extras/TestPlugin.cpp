@@ -770,9 +770,20 @@ void test_plugin_capability_isolators_com_abi() {
                     ExpectEq(rgba[2], uint8_t {0});
                     ExpectEq(rgba[3], uint8_t {255});
                 }
+                // Any adopted IArrayView<uint8_t> from RasterizeDataRaw must release
+                // before the SVG plugin DSO closes so Release() resolves against a live vtable.
+                {
+                    const auto rawView = COM::AdoptArrayView<uint8_t>(
+                        svg->RasterizeDataRaw(bytes, 4, 4, SVG::FitMode::Contain, SVG::AlphaMode::Straight)
+                    );
+                    if (ExpectTrue(rawView.has_value())) {
+                        ExpectEq((*rawView)->Items().size, size_t {64});
+                    }
+                }
             }
             svg              = {};
             svgPlugin->layer = {};
+            svgPlugin->library.Close();
         }
     }
 #endif
@@ -834,22 +845,32 @@ void test_plugin_lua_com_virtual_machine_boundary() {
     ExpectTrue((*vm)->ExecuteString("return 1 + 1", "com_boundary.lua").has_value());
     const auto initialErr = (*vm)->LastErrorDetail();
     ExpectTrue(initialErr.has_value() && initialErr->empty());
+    {
+        const auto emptyDetailView = ZHLN::COM::AdoptArrayView<char>((*vm)->LastErrorDetailRaw());
+        if (ExpectTrue(emptyDetailView.has_value())) {
+            ExpectEq((*emptyDetailView)->Items().size, size_t {0});
+        }
+    }
 
     // The Raw seam returns a refcounted IArrayView<char>, and LastErrorDetail()
-    // collects the exact message into a caller-owned std::string.
+    // collects the exact message into a caller-owned std::string. Any adopted
+    // Ref<IArrayView<char>> must release before the Lua plugin DSO closes.
     ExpectFalse((*vm)->ExecuteString("this is not lua", "bad.lua").has_value());
     const auto detail = (*vm)->LastErrorDetail();
     ExpectTrue(detail.has_value() && !detail->empty());
-    const auto detailView = ZHLN::COM::AdoptArrayView<char>((*vm)->LastErrorDetailRaw());
-    ExpectTrue(detailView.has_value());
-    if (detail.has_value() && detailView.has_value()) {
-        const auto items = (*detailView)->Items();
-        ExpectEq(items.size, detail->size());
-        ExpectEq(std::string_view(items.data, items.size), std::string_view(*detail));
+    {
+        const auto detailView = ZHLN::COM::AdoptArrayView<char>((*vm)->LastErrorDetailRaw());
+        ExpectTrue(detailView.has_value());
+        if (detail.has_value() && detailView.has_value()) {
+            const auto items = (*detailView)->Items();
+            ExpectEq(items.size, detail->size());
+            ExpectEq(std::string_view(items.data, items.size), std::string_view(*detail));
+        }
     }
     vm = {};
     plugin = {};
     opened->layer = {};
+    opened->library.Close();
 }
 
 void test_plugin_gltf_and_bsp_register_importers_and_spawn_prefab() {
@@ -879,10 +900,10 @@ void test_plugin_gltf_and_bsp_register_importers_and_spawn_prefab() {
                 );
                 loadedFixture = loaded.HasValue();
                 if (loadedFixture) {
-                    const Entity root = assets->SpawnPrefab("mem://plugin_triangle.gltf");
-                    spawnedPrefab     = (root != Entity {});
+                    const auto root = assets->SpawnPrefab("mem://plugin_triangle.gltf");
+                    spawnedPrefab   = root.HasValue() && (root.value != Entity {});
                     if (spawnedPrefab) {
-                        engine.Entities()->Despawn(root);
+                        engine.Entities()->Despawn(root.value);
                     }
                 }
             })

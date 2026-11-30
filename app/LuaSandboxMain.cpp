@@ -105,7 +105,7 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
         env.skyHorizon      = {0.40f, 0.55f, 0.72f, 1.0f};
         (void)engine.Graphics()->ApplySettings(env);
 
-        engine.Assets()->SpawnPlane(30.0f, {0.25f, 0.29f, 0.34f, 1.0f}, ZHLN::COM::SpawnPhysicsDesc {});
+        (void)engine.Assets()->SpawnPlane(30.0f, {0.25f, 0.29f, 0.34f, 1.0f}, ZHLN::COM::SpawnPhysicsDesc {});
         SpawnCubeGrid(engine);
         SpawnLights(engine, state.lampPos);
 
@@ -177,7 +177,7 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
             ZHLN::COM::SpawnPose {.position = (camera->camera.position + forward * 2.0f).Cast<double>()},
             ZHLN::COM::SpawnPhysicsDesc {.isStatic = false},
             ZHLN::COM::SpawnVisualOverride {.color = FVec4 {1.0f, 0.75f, 0.28f, 1.0f}}
-        );
+        ).ValueOr(ZHLN::Entity {});
         if (cube == ZHLN::Entity {}) {
             return;
         }
@@ -202,7 +202,7 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
             const double x      = (static_cast<double>(i % 8) - 2.0) * 1.65 + (_launch->seed != 0 ? static_cast<double>(jitter()) : 0.0);
             const double z      = (static_cast<double>(i / 8) * 1.65) + (_launch->seed != 0 ? static_cast<double>(jitter()) : 0.0);
             const float  stripe = static_cast<float>(i % 5);
-            engine.Assets()->SpawnBox(
+            (void)engine.Assets()->SpawnBox(
                 {0.55f, 0.55f, 0.55f},
                 ZHLN::COM::SpawnPose {.position = {x, 2.5 + static_cast<double>(stripe) * 0.35, z}},
                 ZHLN::COM::SpawnPhysicsDesc {.isStatic = false},

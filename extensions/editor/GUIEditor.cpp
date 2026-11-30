@@ -534,7 +534,8 @@ void DrawHierarchyPanel(GUI::Frame& gui, ZHLN::COM::IEngine& engine, State& stat
     // parent walks; sibling order is the entity index so the list is
     // deterministic without a private UI layout stamp.
     std::vector<Row> rows;
-    for (const ZHLN::Entity e: reg.EntitiesWith<Comp::NameComponent>()) {
+    if (const auto named = reg.EntitiesWith<Comp::NameComponent>())
+        for (const ZHLN::Entity e: *named) {
         if (IsEditorEntity(e, reg, state.editorRoot)) {
             continue;
         }

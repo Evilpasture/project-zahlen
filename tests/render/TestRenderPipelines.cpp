@@ -77,7 +77,8 @@ struct RenderPipelinesTestSuite {
             auto& reg = *engine->Entities();
             auto& rc  = *engine->Graphics();
             const auto box =
-                engine->Assets()->SpawnBox(ZHLN::FVec3 {1.0f, 1.0f, 1.0f}, ZHLN::COM::SpawnPose {.position = ZHLN::DVec3 {0, 3, 0}});
+                engine->Assets()->SpawnBox(ZHLN::FVec3 {1.0f, 1.0f, 1.0f}, ZHLN::COM::SpawnPose {.position = ZHLN::DVec3 {0, 3, 0}})
+                    .ValueOr(ZHLN::Entity {});
             const auto boxMesh = reg.Get<ZHLN::Components::MeshComponent>(box);
             if (!ZHLN::Test::ExpectTrue(boxMesh != nullptr && reg.PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
                     c.camera.position = {0.0f, 5.0f, 10.0f};
@@ -141,7 +142,8 @@ struct RenderPipelinesTestSuite {
 
             auto engine = std::move(engineRes.value());
             ZHLN::Test::ExpectTrue(static_cast<bool>(engine));
-            ZHLN::Test::ExpectTrue(!engine->Entities()->EntitiesWith<ZHLN::Components::MainCameraTagComponent>().empty());
+            const auto mainCams = engine->Entities()->EntitiesWith<ZHLN::Components::MainCameraTagComponent>();
+            ZHLN::Test::ExpectTrue(mainCams.has_value() && !mainCams->empty());
 
             const auto errorsBefore = ZHLN::Test::ValidationErrorCount();
             const auto emptyCapture = engine->Graphics()->CaptureFrame();
@@ -159,8 +161,8 @@ struct RenderPipelinesTestSuite {
             auto& reg    = *engine->Entities();
             auto& assets = *engine->Assets();
 
-            const auto entity   = assets.SpawnBox(ZHLN::FVec3 {0.5f, 0.5f, 0.5f});
-            const auto second   = assets.SpawnBox(ZHLN::FVec3 {0.5f, 0.5f, 0.5f});
+            const auto entity   = assets.SpawnBox(ZHLN::FVec3 {0.5f, 0.5f, 0.5f}).ValueOr(ZHLN::Entity {});
+            const auto second   = assets.SpawnBox(ZHLN::FVec3 {0.5f, 0.5f, 0.5f}).ValueOr(ZHLN::Entity {});
             const auto meshComp = reg.Get<ZHLN::Components::MeshComponent>(entity);
             const auto secComp  = reg.Get<ZHLN::Components::MeshComponent>(second);
             if (!ZHLN::Test::ExpectTrue(meshComp != nullptr && secComp != nullptr)) {
@@ -209,7 +211,7 @@ struct RenderPipelinesTestSuite {
                 ZHLN::Test::Headless::TickFrames(*engine, 1);
             }
 
-            const auto sphere     = assets.SpawnSphere(0.5f);
+            const auto sphere     = assets.SpawnSphere(0.5f).ValueOr(ZHLN::Entity {});
             const auto sphereMesh = reg.Get<ZHLN::Components::MeshComponent>(sphere);
             if (ZHLN::Test::ExpectTrue(sphereMesh != nullptr)) {
                 const auto sphereID = sphereMesh->meshAsset;
@@ -228,7 +230,7 @@ struct RenderPipelinesTestSuite {
             auto& rc  = *engine->Graphics();
             const auto box = engine->Assets()->SpawnBox(
                 ZHLN::FVec3 {1.0f, 1.0f, 1.0f}, ZHLN::COM::SpawnPose {.position = ZHLN::DVec3 {0, 3, 0}}
-            );
+            ).ValueOr(ZHLN::Entity {});
             auto camera = reg.GetSingleton<ZHLN::Components::CameraComponent>();
             auto mesh   = reg.Get<ZHLN::Components::MeshComponent>(box);
             if (!ZHLN::Test::ExpectTrue(camera && mesh)) return {};
@@ -463,7 +465,7 @@ struct RenderPipelinesTestSuite {
                 ZHLN::FVec3 {0.5f, 0.5f, 0.5f},
                 ZHLN::COM::SpawnPose {.position = ZHLN::DVec3 {0.0, 8.0, 0.0}},
                 ZHLN::COM::SpawnPhysicsDesc {.isStatic = false}
-            );
+            ).ValueOr(ZHLN::Entity {});
             ZHLN::Test::ExpectTrue(falling != ZHLN::Entity {});
 
             constexpr float dt = 1.0f / 60.0f;
@@ -488,7 +490,7 @@ struct RenderPipelinesTestSuite {
                 ZHLN::FVec3 {0.5f, 0.5f, 0.5f},
                 ZHLN::COM::SpawnPose {.position = ZHLN::DVec3 {0.0, 8.0, 0.0}},
                 ZHLN::COM::SpawnPhysicsDesc {.isStatic = false}
-            );
+            ).ValueOr(ZHLN::Entity {});
             for (uint32_t frame = 0; frame < 60; ++frame) {
                 second->ProcessEvents();
                 ZHLN::Test::ExpectTrue(second->Tick(dt).HasValue());

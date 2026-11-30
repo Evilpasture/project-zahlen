@@ -29,7 +29,15 @@ namespace ZHLN::COM {
 // Hash inline values recursively. Pointer fields have a wire representation
 // and a declared type, but do not recursively own the pointed-to object.
 template <typename T>
-[[nodiscard]] consteval auto WireContractHash() -> uint64_t {
+[[nodiscard]] consteval auto WireContractHash() -> uint64_t;
+
+template <typename Iface>
+[[nodiscard]] consteval auto InterfaceSignatureHash() -> uint64_t;
+
+namespace TemplatedDetail {
+
+template <typename T>
+[[nodiscard]] consteval auto ComputeWireContractHash() -> uint64_t {
     using Bare       = std::remove_cvref_t<T>;
     std::size_t hash = Hash64(Reflect::CanonicalTypeName<T>());
     HashCombine(hash, static_cast<std::size_t>(std::is_const_v<std::remove_reference_t<T>>),
@@ -52,12 +60,11 @@ template <typename T>
     return hash;
 }
 
-// Hash the declared base graph and virtual method signatures (including
-// recursive leaf layout hashes of inline return values such as Result<T> and
-// Option<T>). Pointers in virtual signatures remain nominal so cyclic
-// forward-declared capability interfaces stay order-independent.
+template <typename T>
+inline constexpr uint64_t kWireContractHash = ComputeWireContractHash<T>();
+
 template <typename Iface>
-[[nodiscard]] consteval auto InterfaceSignatureHash() -> uint64_t {
+[[nodiscard]] consteval auto ComputeInterfaceSignatureHash() -> uint64_t {
     static_assert(!Reflect::HasVirtualBases<Iface>());
     std::size_t hash = Hash64(Reflect::CanonicalTypeName<Iface>());
     HashCombine(hash, sizeof(Iface), alignof(Iface));
@@ -96,6 +103,25 @@ template <typename Iface>
         });
     HashCombine(hash, methods);
     return hash;
+}
+
+template <typename Iface>
+inline constexpr uint64_t kInterfaceSignatureHash = ComputeInterfaceSignatureHash<Iface>();
+
+} // namespace TemplatedDetail
+
+template <typename T>
+[[nodiscard]] consteval auto WireContractHash() -> uint64_t {
+    return TemplatedDetail::kWireContractHash<T>;
+}
+
+// Hash the declared base graph and virtual method signatures (including
+// recursive leaf layout hashes of inline return values such as Result<T> and
+// Option<T>). Pointers in virtual signatures remain nominal so cyclic
+// forward-declared capability interfaces stay order-independent.
+template <typename Iface>
+[[nodiscard]] consteval auto InterfaceSignatureHash() -> uint64_t {
+    return TemplatedDetail::kInterfaceSignatureHash<Iface>;
 }
 
 struct InterfaceID {

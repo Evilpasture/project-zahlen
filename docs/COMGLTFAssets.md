@@ -31,9 +31,11 @@ access can load and spawn prefabs through `IAssetLibrary` without linking
 ```cpp
 auto hash = engine->Assets()->LoadPrefab("models/crate.glb");
 if (!hash.HasValue()) return hash.error;
-Entity root = engine->Assets()->SpawnPrefab(
+auto spawned = engine->Assets()->SpawnPrefab(
     hash.value, COM::SpawnPose {.position = {0.0, 1.0, 0.0}}, COM::SpawnPhysicsDesc {}
 );
+if (!spawned.HasValue()) return spawned.error;
+Entity root = spawned.value;
 ```
 
 `LoadPrefabFromBytes` accepts borrowed memory and an optional
