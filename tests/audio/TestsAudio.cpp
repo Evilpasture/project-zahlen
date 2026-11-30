@@ -46,11 +46,11 @@ struct AudioTestSuite {
             if (!engine) return {};
             auto& audio = *engine->Audio();
 
-            // Null chain is rejected cleanly across COM.
-            ZHLN::Test::ExpectFalse(audio.PostEvent(nullptr).HasValue());
+            // Null chain is ignored cleanly across COM.
+            audio.PostEvent(nullptr);
 
             // Valid AudioEvent is queued or safely dropped on a headless device.
-            (void)audio.PostEvent(ZHLN::AudioEvent {
+            audio.PostEvent(ZHLN::AudioEvent {
                 .type     = ZHLN::AudioEventType::ProceduralBeep,
                 .volume   = 0.25f,
                 .param1   = 440.0f,
@@ -58,8 +58,7 @@ struct AudioTestSuite {
             });
 
             // Empty data fails cleanly without crashing; mutators on invalid voice are safe no-ops.
-            const auto missingRes = audio.CreateVoice(ZHLN::COM::Span<const uint8_t> {}, true, false, 0.5f);
-            const ZHLN::VoiceID missing = missingRes.ValueOr(ZHLN::VoiceID {});
+            const ZHLN::VoiceID missing = audio.CreateVoice(ZHLN::COM::Span<const uint8_t> {}, true, false, 0.5f);
             ZHLN::Test::ExpectEq(missing, ZHLN::VoiceID {});
             ZHLN::Test::ExpectFalse(audio.IsVoiceValid(ZHLN::VoiceID {}));
             audio.PlayVoice(missing);

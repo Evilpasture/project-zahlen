@@ -61,7 +61,7 @@ struct CaptureResult {
 
 // Indices and meshlets both use these CCW (+Z) faces. Each entity below uses
 // this *same* mesh. No parity-dependent copies of its indices or pipelines.
-[[nodiscard]] auto MakePanel(ZHLN::COM::IGraphicsDevice& rc) -> ZHLN::Mesh {
+[[nodiscard]] auto MakePanel(ZHLN::COM::IGraphicsDevice& rc) -> ZHLN::MeshID {
     const std::array<ZHLN::VertexPosition, 4> positions {{
         {{-0.45f, 0.45f, 0.0f}},
         {{-0.45f, -0.45f, 0.0f}},
@@ -83,12 +83,11 @@ struct CaptureResult {
         .surfaces      = ZHLN::COM::Span<const ZHLN::VertexSurface>(surfaces.data(), surfaces.size()),
         .indices32     = ZHLN::COM::Span<const uint32_t>(indices.data(), indices.size()),
     });
-    return built ? *built : ZHLN::Mesh {};
+    return built ? *built : ZHLN::MeshID {};
 }
 
-[[nodiscard]] auto Complete(const ZHLN::Mesh& mesh) noexcept -> bool {
-    return mesh.posBuffer.IsValid() && mesh.tangentFrameBuffer.IsValid() && mesh.surfaceBuffer.IsValid() && mesh.indexBuffer.IsValid() &&
-           mesh.meshletBuffer.IsValid() && mesh.meshletVertexBuffer.IsValid() && mesh.meshletTriBuffer.IsValid() && mesh.meshletCount != 0;
+[[nodiscard]] auto Complete(const ZHLN::MeshID& mesh) noexcept -> bool {
+    return mesh.IsValid();
 }
 
 constexpr float kCameraDistance = 5.0f;
@@ -108,11 +107,11 @@ const std::array<ZHLN::FVec3, 5> kCenters {
 
     auto& rc = *engine->Graphics();
     auto& reg = *engine->Entities();
-    const auto info = rc.Info().ValueOr(ZHLN::COM::GraphicsDeviceInfo {});
+    const auto info = rc.Info();
     if (meshShading && !info.meshShadingActive) return std::unexpected(NegativeScaleError::MeshPathInactive);
 
     ZHLN::Test::Headless::DisableAA(*engine);
-    (void)engine->Graphics()->PatchSettings([](auto& gfx) {
+    engine->Graphics()->PatchSettings([](auto& gfx) {
         gfx.environment.fullBright       = 0; // Must exercise front/back normal orientation.
         gfx.post.mode                    = 0;
         gfx.post.enableSSR               = 0;
@@ -151,12 +150,12 @@ const std::array<ZHLN::FVec3, 5> kCenters {
     });
     if (!oneSided) return std::unexpected(NegativeScaleError::ResourceCreationFailed);
     bool hasDoubleSided = false;
-    ZHLN::Mesh mesh {};
+    ZHLN::MeshID mesh {};
     ZHLN::defer _([&] {
         engine->ClearScene();
-        if (mesh.posBuffer != ZHLN::BufferID {}) {
+        if (mesh.IsValid()) {
             rc.UnregisterMesh(meshID);
-            (void)rc.DestroyMesh(mesh);
+            rc.DestroyMesh(mesh);
         }
         rc.UnregisterMaterial(oneSidedID);
         if (hasDoubleSided) rc.UnregisterMaterial(doubleSidedID);
@@ -169,7 +168,7 @@ const std::array<ZHLN::FVec3, 5> kCenters {
 
     mesh = MakePanel(rc);
     if (!Complete(mesh)) {
-        (void)rc.DestroyMesh(mesh);
+        rc.DestroyMesh(mesh);
         mesh = {};
         return std::unexpected(NegativeScaleError::ResourceCreationFailed);
     }

@@ -20,16 +20,16 @@ struct System::Impl {
         CreateInfo info;
         AssetID    meshID;
         MaterialID materialID;
-        Mesh       mesh {};
+        MeshID     mesh {};
         uint64_t   deviceGeneration = 0;
     };
     COM::Ref<COM::IEngine> engine;
     std::vector<Tile>      tiles;
     void                   ReleaseMesh(Tile& tile) {
-        if (engine && tile.mesh.posBuffer != BufferID {} && tile.deviceGeneration == engine->DeviceGeneration()) {
+        if (engine && tile.mesh != MeshID {} && tile.deviceGeneration == engine->DeviceGeneration()) {
             auto& graphics = *engine->Graphics();
             graphics.UnregisterMesh(tile.meshID);
-            (void)graphics.DestroyMesh(tile.mesh);
+            graphics.DestroyMesh(tile.mesh);
         }
         tile.mesh = {};
     }
@@ -40,7 +40,7 @@ struct System::Impl {
         if (tile.deviceGeneration != gen) {
             tile.mesh = {};
         }
-        if (tile.mesh.posBuffer == BufferID {}) {
+        if (tile.mesh == MeshID {}) {
             const auto& g     = tile.geometry;
             const auto  built = graphics.UploadMesh({.positions = g.positions, .tangentFrames = g.frames, .surfaces = g.surfaces}, tile.info.buildBLAS);
             if (!built.HasValue())

@@ -187,7 +187,10 @@ void SubmitVisibleMeshes(
             // Explicit cache clears discard GPU lookups, not AssetManager-owned
             // procedural buffers. Rebind the cached view without reallocating.
             if (const auto cached = assets.FindProceduralMesh(meshAsset)) {
-                rc.RegisterGPUMesh(meshAsset, *cached);
+                const MeshID handle = assets.FindProceduralMeshHandle(meshAsset);
+                if (handle == MeshID {} || !rc.RegisterGPUMeshID(meshAsset, handle)) {
+                    rc.RegisterGPUMesh(meshAsset, *cached);
+                }
                 opt = *cached;
             }
         }

@@ -133,6 +133,7 @@ struct ModelPart {
     String64   name;
     AssetID    meshAsset {};
     MaterialID materialAsset {};
+    MeshID     meshHandle {};
     Mesh       mesh;
     Material   defaultMaterial;
 

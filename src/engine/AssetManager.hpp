@@ -20,6 +20,7 @@
 #include <Zahlen/Math/Vec4.hpp>
 #include <Zahlen/Render/Types.hpp>
 #include <render/Material.hpp>
+#include <render/Mesh.hpp>
 #include <cstdint>
 #include <expected>
 #include <memory>
@@ -146,7 +147,8 @@ class AssetManager {
     // RebuildVulkanResources can recreate their GPU buffers without storing
     // mesh handles on ECS components.
     [[nodiscard]] auto FindProceduralMesh(AssetID id) const noexcept -> std::optional<Mesh>;
-    void               CacheProceduralMesh(AssetID id, const ProceduralMeshRecipe& recipe, const Mesh& mesh);
+    [[nodiscard]] auto FindProceduralMeshHandle(AssetID id) const noexcept -> MeshID;
+    void               CacheProceduralMesh(AssetID id, const ProceduralMeshRecipe& recipe, const Mesh& mesh, MeshID meshHandle = {});
     [[nodiscard]] auto FindProceduralMaterial(MaterialID id) const noexcept -> std::optional<Material>;
     void               CacheProceduralMaterial(MaterialID id, const ProceduralMaterialRecipe& recipe, const Material& material);
     [[nodiscard]] auto CopyProceduralMeshRecipes() const -> std::vector<std::pair<AssetID, ProceduralMeshRecipe>>;
@@ -180,6 +182,7 @@ class AssetManager {
     struct ProceduralMeshEntry {
         ProceduralMeshRecipe recipe {};
         Mesh                 mesh {};
+        MeshID               meshHandle {};
     };
     struct ProceduralMaterialEntry {
         ProceduralMaterialRecipe recipe {};

@@ -466,7 +466,7 @@ void test_layer_tick_precedes_update_and_stops_on_host_error() {
         void Start(COM::IEngine&) { calls->push_back("start"); }
         void Tick(COM::IEngine& engine, float) {
             ExpectEq(engine.CurrentFrame(), uint64_t {0});
-            Expect(engine.SubmitUI(engine.PrimaryWindow(), COM::UISubmitInfo {}).HasValue());
+            engine.SubmitUI(engine.PrimaryWindow(), COM::UISubmitInfo {});
             calls->push_back("tick");
         }
         void Stop(COM::IEngine&) { calls->push_back("stop"); }
@@ -494,7 +494,7 @@ void test_layer_tick_errors_stop_entered_layers_in_reverse() {
             return std::unexpected(PreparationFailure::Refused);
         }
         void Stop(COM::IEngine& engine) {
-            Expect(engine.SubmitUI(engine.PrimaryWindow(), COM::UISubmitInfo {}).HasValue());
+            engine.SubmitUI(engine.PrimaryWindow(), COM::UISubmitInfo {});
             calls->push_back(-id);
         }
     };

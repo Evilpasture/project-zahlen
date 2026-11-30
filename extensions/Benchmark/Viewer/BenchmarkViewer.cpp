@@ -1089,11 +1089,10 @@ void Viewer::Tick(ZHLN::COM::IEngine& engine) {
     // actually appears, so a host that ticked before its device was up is still
     // matched on the frame it comes up.
     if (!m_impl->gpuNameTaken) {
-        if (const auto graphicsInfo = engine.Graphics()->Info(); graphicsInfo.HasValue()) {
-            if (const std::string_view device = graphicsInfo.value.gpuName; !device.empty()) {
-                m_impl->gpuNameTaken = true;
-                m_impl->telemetry.SetGpuNameHint(device);
-            }
+        const auto graphicsInfo = engine.Graphics()->Info();
+        if (const std::string_view device = graphicsInfo.gpuName; !device.empty()) {
+            m_impl->gpuNameTaken = true;
+            m_impl->telemetry.SetGpuNameHint(device);
         }
     }
 

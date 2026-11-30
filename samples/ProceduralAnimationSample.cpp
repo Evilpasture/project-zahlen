@@ -239,10 +239,10 @@ struct FirstPersonViewState {
 void SetFirstPersonMode(ZHLN::COM::IEngine& engine, ZHLN::Entity player, FirstPersonViewState& state, bool enabled) {
     auto& entities      = *engine.Entities();
     auto cameraEntities = entities.EntitiesWith<ZHLN::Components::MainCameraTagComponent>();
-    if (!cameraEntities || cameraEntities->empty()) {
+    if (cameraEntities.empty()) {
         return;
     }
-    state.cameraEntity = (*cameraEntities)[0];
+    state.cameraEntity = cameraEntities[0];
 
     if (enabled) {
         auto targetCamera = entities.Get<ZHLN::CameraRig::TargetComponent>(state.cameraEntity);
@@ -329,19 +329,19 @@ void SetFirstPersonMode(ZHLN::COM::IEngine& engine, ZHLN::Entity player, FirstPe
 auto BuildProceduralArena(ZHLN::COM::IEngine& engine, ZHLN::Terrain::System& terrain) -> void {
     auto& entities = *engine.Entities();
 
-    ZHLN::GraphicsSettings gfx      = engine.Graphics()->Settings().ValueOr(ZHLN::GraphicsSettings {});
+    ZHLN::GraphicsSettings gfx      = engine.Graphics()->Settings();
     gfx.environment.ambientExposure = kAmbientExposure;
     gfx.environment.skyZenith       = kSkyZenith;
     gfx.environment.skyHorizon      = kSkyHorizon;
     gfx.environment.skyGround       = kSkyGround;
-    (void)engine.Graphics()->ApplySettings(gfx);
+    engine.Graphics()->ApplySettings(gfx);
 
     if (auto geom = ZHLN::Terrain::Generate({.sampleCount = 128, .worldSize = 220.0f, .maxHeight = 12.0f, .type = ZHLN::Terrain::Type::Default})) {
         (void)terrain.Create(std::move(*geom), {.position = {0.0f, 0.0f, 0.0f}, .roughness = 0.80f, .createPhysics = true});
     }
 
     // 3. Center Platform
-    (void)engine.Assets()->SpawnBox(
+    engine.Assets()->SpawnBox(
         {10.0f, 0.50f, 10.0f},
         ZHLN::COM::SpawnPose {.position = {0.0, 0.50, 0.0}},
         ZHLN::COM::SpawnPhysicsDesc {},
@@ -349,7 +349,7 @@ auto BuildProceduralArena(ZHLN::COM::IEngine& engine, ZHLN::Terrain::System& ter
     );
 
     // 4. 30-Degree Grounding Test Ramp
-    (void)engine.Assets()->SpawnBox(
+    engine.Assets()->SpawnBox(
         {4.5f, 0.18f, 2.2f},
         ZHLN::COM::SpawnPose {
             .position = {-14.0, 2.75, 5.0},
@@ -362,7 +362,7 @@ auto BuildProceduralArena(ZHLN::COM::IEngine& engine, ZHLN::Terrain::System& ter
     // 5. Stepping Stones
     for (int i = 0; i < 6; ++i) {
         float stepHeight = 0.20f + (static_cast<float>(i) * 0.10f);
-        (void)engine.Assets()->SpawnBox(
+        engine.Assets()->SpawnBox(
             {1.0f, stepHeight * 0.5f, 1.0f},
             ZHLN::COM::SpawnPose {
                 .position = {12.0 + (static_cast<double>(i) * 2.5), static_cast<double>(stepHeight * 0.5f), -4.0}
@@ -384,7 +384,7 @@ auto BuildProceduralArena(ZHLN::COM::IEngine& engine, ZHLN::Terrain::System& ter
          {.x = 14.0f, .z = -16.0f, .width = 2.0f, .height = 8.0f, .color = {0.28f, 0.38f, 0.52f, 1.0f}}}
     };
     for (const auto& p: pillars) {
-        (void)engine.Assets()->SpawnBox(
+        engine.Assets()->SpawnBox(
             {p.width * 0.5f, p.height * 0.5f, p.width * 0.5f},
             ZHLN::COM::SpawnPose {
                 .position = {static_cast<double>(p.x), static_cast<double>(p.height * 0.5f), static_cast<double>(p.z)}
@@ -404,11 +404,7 @@ auto BuildProceduralArena(ZHLN::COM::IEngine& engine, ZHLN::Terrain::System& ter
 }
 
 void SetHandgunVisibility(ZHLN::COM::IEntities& entities, ZHLN::Entity handgunRoot, bool visible) {
-    const auto meshes = entities.EntitiesWith<ZHLN::Components::MeshComponent>();
-    if (!meshes) {
-        return;
-    }
-    for (ZHLN::Entity e: *meshes) {
+    for (ZHLN::Entity e: entities.EntitiesWith<ZHLN::Components::MeshComponent>()) {
         const auto hier = entities.Get<ZHLN::Components::HierarchyComponent>(e);
         if (hier && hier->parent == handgunRoot) {
             entities.Patch<ZHLN::Components::MeshComponent>(e, [visible](auto& mesh) {
@@ -432,7 +428,7 @@ auto CreateTestHandgun(ZHLN::COM::IEngine& engine, ZHLN::Entity player, float it
 
     auto addPart = [&](std::string_view name, FVec3 halfExtents, FVec3 localPosition, Quat localRotation, FVec4 color,
                        float metallic) {
-        const auto partRes = engine.Assets()->SpawnBox(
+        const ZHLN::Entity part = engine.Assets()->SpawnBox(
             FVec3{halfExtents} * scale,
             ZHLN::COM::MaterialConfig {
                 .baseColor = {color.x, color.y, color.z, color.w},
@@ -440,10 +436,9 @@ auto CreateTestHandgun(ZHLN::COM::IEngine& engine, ZHLN::Entity player, float it
                 .roughness = 0.32f,
             }
         );
-        if (!partRes.HasValue()) {
+        if (!part.IsValid()) {
             return;
         }
-        const ZHLN::Entity part = partRes.value;
         entities.AttachMany(part, ZHLN::Components::HierarchyComponent {.parent = handgun});
         entities.Patch<ZHLN::Components::TransformComponent>(part, [&](auto& transform) -> auto {
             transform.position = FVec3{localPosition} * scale;

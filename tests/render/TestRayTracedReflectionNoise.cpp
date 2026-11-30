@@ -122,13 +122,11 @@ struct RayTracedReflectionNoiseTestSuite {
 
     static void SetAA(ZHLN::COM::IEngine& engine, ZHLN::AAMode mode) {
         auto& reg = *engine.Entities();
-        if (const auto cams = reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>()) {
-            for (const ZHLN::Entity e: *cams) {
-                (void)e;
-                (void)engine.Graphics()->PatchSettings([mode](auto& gfx) { gfx.antiAliasing.mode        = mode; });
-            }
+        for (const ZHLN::Entity e: reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>()) {
+            (void)e;
+            engine.Graphics()->PatchSettings([mode](auto& gfx) { gfx.antiAliasing.mode        = mode; });
         }
-        (void)engine.Graphics()->SetAntiAliasing(ZHLN::AAState {.mode = mode});
+        engine.Graphics()->SetAntiAliasing(ZHLN::AAState {.mode = mode});
     }
 
     // Same switch the shadow suite drives: rayTracing.enableReflections is the
@@ -136,7 +134,7 @@ struct RayTracedReflectionNoiseTestSuite {
     // form pc.enableRTR and to select the RTR pipeline variants for lighting
     // and reflection.
     static void SetRTR(ZHLN::COM::IEngine& engine, int enableSSR, int enableRTR) {
-        (void)engine.Graphics()->PatchSettings([enableSSR, enableRTR](auto& gfx) {
+        engine.Graphics()->PatchSettings([enableSSR, enableRTR](auto& gfx) {
             gfx.environment.fullBright       = 0;
             gfx.post.enableSSR               = enableSSR;
             gfx.rayTracing.enableReflections = enableRTR != 0;
@@ -277,7 +275,7 @@ struct RayTracedReflectionNoiseTestSuite {
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(ReflectionNoiseError::EngineInitFailed);
             }
-            if (!engine->Graphics()->Info().ValueOr(ZHLN::COM::GraphicsDeviceInfo {}).rayTracingSupported) {
+            if (!engine->Graphics()->Info().rayTracingSupported) {
                 ZHLN::Println("    [SKIP] Device has no ray tracing support; RTR checks are not applicable.");
                 return {};
             }
@@ -398,7 +396,7 @@ struct RayTracedReflectionNoiseTestSuite {
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(ReflectionNoiseError::EngineInitFailed);
             }
-            if (!engine->Graphics()->Info().ValueOr(ZHLN::COM::GraphicsDeviceInfo {}).rayTracingSupported) {
+            if (!engine->Graphics()->Info().rayTracingSupported) {
                 ZHLN::Println("    [SKIP] Device has no ray tracing support; reflection coherence checks are not applicable.");
                 return {};
             }
@@ -452,7 +450,7 @@ struct RayTracedReflectionNoiseTestSuite {
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(ReflectionNoiseError::EngineInitFailed);
             }
-            if (!engine->Graphics()->Info().ValueOr(ZHLN::COM::GraphicsDeviceInfo {}).rayTracingSupported) {
+            if (!engine->Graphics()->Info().rayTracingSupported) {
                 ZHLN::Println("    [SKIP] Device has no ray tracing support; convergence check is not applicable.");
                 return {};
             }
@@ -499,7 +497,7 @@ struct RayTracedReflectionNoiseTestSuite {
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(ReflectionNoiseError::EngineInitFailed);
             }
-            if (!engine->Graphics()->Info().ValueOr(ZHLN::COM::GraphicsDeviceInfo {}).rayTracingSupported) {
+            if (!engine->Graphics()->Info().rayTracingSupported) {
                 ZHLN::Println("    [SKIP] Device has no ray tracing support; debris check is not applicable.");
                 return {};
             }

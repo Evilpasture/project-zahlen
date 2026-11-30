@@ -20,9 +20,10 @@ the engine-independent Quat vocabulary rather than Jolt types.
   installed in Core. ProcessScope and FramePacer remain above COM.
 - The actual panel rectangles determine the centre viewport. Picking and modal
   unprojection use that same rectangle and Vulkan Y-down NDC convention.
-- `COM::ViewportInfo {viewport}` is a reflected ApplySettings chain node.
-  It extends no vtable; the whole settings/viewport chain validates before any
-  settings or viewport is committed. The existing Viewport() reads it back.
+- `IGraphicsDevice::SetViewport(viewport)` updates the active render viewport
+  via a reflected `SettingKind::Viewport` entry in `ApplySettingsRaw`; the
+  whole settings slice validates before any settings or viewport is committed,
+  and `Viewport()` reads it back.
 - The five Add Shape requests use IAssetLibrary's procedural capabilities,
   honouring the host's buildBLAS policy. Empty objects receive source provenance.
   Document extraction preserves that provenance.

@@ -227,7 +227,7 @@ auto main(int argc, char* argv[]) -> int {
 #endif
 
     // Default studio sun + floor so any dropped model reads immediately.
-    (void)engine->Assets()->SpawnPlane(24.0f, {0.22f, 0.24f, 0.28f, 1.0f});
+    engine->Assets()->SpawnPlane(24.0f, {0.22f, 0.24f, 0.28f, 1.0f});
     engine->Entities()->Spawn(
         ZHLN::Components::SunTagComponent {},
         ZHLN::Components::LightComponent {
@@ -240,7 +240,7 @@ auto main(int argc, char* argv[]) -> int {
     );
 
     InspectorState state {.engine = engine.Get(), .lastGeneration = engine->DeviceGeneration()};
-    (void)engine->SetFileDropCallback(primary, &OnFileDrop, &state);
+    engine->SetFileDropCallback(primary, &OnFileDrop, &state);
     if (!initialModel.empty()) {
         state.LoadPath(initialModel);
     }
@@ -276,7 +276,7 @@ auto main(int argc, char* argv[]) -> int {
                 const auto uiInput = hostUI.ConsumeInput(dt, primary);
                 auto frame = hostUI.Context().BeginFrame(uiInput);
                 frame.Text(state.status, 15.0f, {0.92f, 0.94f, 0.98f, 1.0f});
-                (void)hostUI.Submit(std::move(frame).End(), primary);
+                hostUI.Submit(std::move(frame).End(), primary);
             }
         }
 
@@ -288,7 +288,7 @@ auto main(int argc, char* argv[]) -> int {
         }
     }
 
-    (void)engine->SetFileDropCallback(primary, nullptr, nullptr);
+    engine->SetFileDropCallback(primary, nullptr, nullptr);
     state.ClearModel();
     return EXIT_SUCCESS;
 }

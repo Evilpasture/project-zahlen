@@ -86,7 +86,8 @@ namespace ZHLN::COM {
         IArrayView<Entity>,
         IArrayView<Physics::BodyID>,
         IArrayView<Physics::ContactEvent>,
-        IArrayView<TriggerEvent>>();
+        IArrayView<TriggerEvent>,
+        IArrayView<SettingEntry>>();
 }
 
 struct AppConfig {

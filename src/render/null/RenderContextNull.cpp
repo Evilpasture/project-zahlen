@@ -88,7 +88,9 @@ struct RenderContext::Impl {
     std::unordered_set<uint64_t>              liveBuffers;
     std::unordered_set<uint64_t>              liveTextures {1, 2, 3};
     std::unordered_map<std::string, uint64_t> namedTextures;
+    std::unordered_map<MeshID, Mesh>          meshPool;
     std::unordered_map<AssetID, Mesh>         gpuMeshes;
+    std::unordered_map<AssetID, MeshID>       meshAliases;
     std::unordered_map<MaterialID, Material>  gpuMaterials;
     std::unordered_map<uintptr_t, FrameTarget> acquiredTargets;
 
@@ -269,14 +271,78 @@ auto RenderContext::GetGPUMaterial(MaterialID id) const noexcept -> std::optiona
     return std::nullopt;
 }
 
-void RenderContext::RegisterGPUMesh(AssetID id, Mesh mesh) noexcept {
-    if (id != AssetID {}) {
-        _impl->gpuMeshes.insert_or_assign(id, mesh);
+auto RenderContext::CreateMeshID(Mesh mesh) noexcept -> MeshID {
+    static std::atomic<uint64_t> s_nextNullMeshId {1};
+    const MeshID                 id {s_nextNullMeshId.fetch_add(1, std::memory_order_relaxed)};
+    _impl->meshPool.insert_or_assign(id, mesh);
+    return id;
+}
+
+auto RenderContext::ResolveMeshID(MeshID id) const noexcept -> std::optional<Mesh> {
+    if (const auto it = _impl->meshPool.find(id); it != _impl->meshPool.end()) {
+        return it->second;
     }
+    return std::nullopt;
+}
+
+auto RenderContext::GetGPUMeshID(AssetID id) const noexcept -> std::optional<MeshID> {
+    if (const auto it = _impl->meshAliases.find(id); it != _impl->meshAliases.end()) {
+        return it->second;
+    }
+    return std::nullopt;
+}
+
+auto RenderContext::RegisterGPUMeshID(AssetID id, MeshID meshId) noexcept -> bool {
+    if (id == AssetID {} || meshId == MeshID {}) {
+        return false;
+    }
+    const auto it = _impl->meshPool.find(meshId);
+    if (it == _impl->meshPool.end()) {
+        return false;
+    }
+    _impl->gpuMeshes.insert_or_assign(id, it->second);
+    _impl->meshAliases.insert_or_assign(id, meshId);
+    return true;
+}
+
+void RenderContext::DestroyMeshID(MeshID id) noexcept {
+    if (const auto it = _impl->meshPool.find(id); it != _impl->meshPool.end()) {
+        const Mesh copy = it->second;
+        _impl->meshPool.erase(it);
+        DestroyMesh(copy);
+    }
+}
+
+void RenderContext::SetMeshVertexCount(MeshID id, uint32_t vertexCount) noexcept {
+    const auto it = _impl->meshPool.find(id);
+    if (it == _impl->meshPool.end()) {
+        return;
+    }
+    it->second.vertexCount = vertexCount;
+    for (const auto& [assetId, boundId]: _impl->meshAliases) {
+        if (boundId == id) {
+            _impl->gpuMeshes[assetId].vertexCount = vertexCount;
+        }
+    }
+}
+
+void RenderContext::RegisterGPUMesh(AssetID id, Mesh mesh) noexcept {
+    if (id == AssetID {}) {
+        return;
+    }
+    if (const auto existing = _impl->meshAliases.find(id); existing != _impl->meshAliases.end()) {
+        _impl->meshPool.insert_or_assign(existing->second, mesh);
+        _impl->gpuMeshes.insert_or_assign(id, mesh);
+        return;
+    }
+    const MeshID meshId = CreateMeshID(mesh);
+    _impl->gpuMeshes.insert_or_assign(id, mesh);
+    _impl->meshAliases.insert_or_assign(id, meshId);
 }
 
 void RenderContext::UnregisterGPUMesh(AssetID id) noexcept {
     _impl->gpuMeshes.erase(id);
+    _impl->meshAliases.erase(id);
 }
 
 void RenderContext::DestroyMesh(const Mesh& mesh) noexcept {
@@ -301,7 +367,9 @@ void RenderContext::UnregisterGPUMaterial(MaterialID id) noexcept {
 }
 
 void RenderContext::ClearGPUCaches() noexcept {
+    _impl->meshPool.clear();
     _impl->gpuMeshes.clear();
+    _impl->meshAliases.clear();
     _impl->gpuMaterials.clear();
     _impl->namedTextures.clear();
     _impl->liveTextures = {1, 2, 3};
@@ -581,6 +649,14 @@ auto RenderContext::BuildMeshBLAS(Mesh& mesh) noexcept -> RenderResult {
         return std::unexpected(RenderFeatureError::UnresolvedMeshID);
     }
     return std::unexpected(RenderFeatureError::FeatureNotSupported);
+}
+
+auto RenderContext::BuildMeshBLAS(MeshID id) noexcept -> RenderResult {
+    const auto it = _impl->meshPool.find(id);
+    if (it == _impl->meshPool.end()) {
+        return std::unexpected(RenderFeatureError::UnresolvedMeshID);
+    }
+    return BuildMeshBLAS(it->second);
 }
 
 auto RenderContext::SetShadowResolution(uint32_t resolution) -> std::expected<void, ErrorCode> {

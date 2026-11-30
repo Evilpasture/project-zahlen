@@ -56,25 +56,30 @@ struct COMPhase2Suite {
             engine->RemoveDeviceLostCallback(0);
             engine->RemoveDeviceLostCallback(UINT64_MAX);
 
-            ExpectTrue(!debug->SubmitParticles(nullptr).HasValue());
-            ExpectTrue(!debug->SubmitParticles(ParticleEmitterSubmission {}).HasValue());
-            ExpectTrue(!debug->SubmitMeshParticles(MeshParticleEmitterSubmission {}).HasValue());
-            ExpectTrue(!debug->AddBillboards(TextureID {}, {nullptr, 1}, false).HasValue());
-            ExpectTrue(!debug->AddDebugTriangles({nullptr, 1}, {}).HasValue());
-            ExpectTrue(debug->AddDebugTriangles({}, {}).HasValue());
+            debug->SubmitParticles(nullptr);
+            ExpectEq(engine->Errors()->LastError().value.code, ErrorCode(Error::NullArgument));
+            debug->SubmitParticles(ParticleEmitterSubmission {});
+            ExpectEq(engine->Errors()->LastError().value.code, ErrorCode(Error::InvalidArgument));
+            debug->SubmitMeshParticles(MeshParticleEmitterSubmission {});
+            ExpectEq(engine->Errors()->LastError().value.code, ErrorCode(Error::InvalidArgument));
+            debug->AddBillboards(TextureID {}, {nullptr, 1}, false);
+            ExpectEq(engine->Errors()->LastError().value.code, ErrorCode(Error::NullArgument));
+            debug->AddDebugTriangles({nullptr, 1}, {});
+            ExpectEq(engine->Errors()->LastError().value.code, ErrorCode(Error::NullArgument));
+            debug->AddDebugTriangles({}, {});
             debug->AddLine({}, {1, 2, 3}, {1, 1, 1, 1});
             debug->Clear();
 
             ExpectTrue(!engine->AddWindow(WindowCreateInfo {.title = {nullptr, 2}}).HasValue());
             ExpectTrue(!engine->SetClipboardText({nullptr, 1}).HasValue());
             // IArrayView seam agrees with Collect helpers.
-            const auto rawWindows = engine->WindowsRaw();
+            auto*      rawWindows = engine->WindowsRaw();
             const auto windows    = engine->Windows();
-            ExpectTrue(rawWindows.HasValue() && windows.has_value());
-            if (rawWindows.HasValue() && windows.has_value()) {
-                const auto winView = Ref<IArrayView<WindowID>>::Adopt(rawWindows.value);
+            ExpectTrue(rawWindows != nullptr);
+            if (rawWindows != nullptr) {
+                const auto winView = Ref<IArrayView<WindowID>>::Adopt(rawWindows);
                 ExpectTrue(static_cast<bool>(winView));
-                if (winView) ExpectEq(windows->size(), winView->Items().size);
+                if (winView) ExpectEq(windows.size(), winView->Items().size);
             }
             if (const auto rawClip = engine->ClipboardTextRaw(); rawClip.HasValue()) {
                 const auto clipView = Ref<IArrayView<char>>::Adopt(rawClip.value);
@@ -83,10 +88,11 @@ struct COMPhase2Suite {
             } else {
                 ExpectTrue(!engine->ClipboardText().has_value());
             }
-            ExpectTrue(!engine->SetFileDropCallback(WindowID {0x7fffffffu}, nullptr, nullptr).HasValue());
-            ExpectTrue(engine->SetFileDropCallback(WindowID::Primary, nullptr, nullptr).HasValue());
-            ExpectTrue(!engine->SubmitUI(WindowID::Primary, UISubmitInfo {.positions = {nullptr, 1}}).HasValue());
-            ExpectTrue(engine->SubmitUI(WindowID::Primary, UISubmitInfo {}).HasValue());
+            engine->SetFileDropCallback(WindowID {0x7fffffffu}, nullptr, nullptr);
+            engine->SetFileDropCallback(WindowID::Primary, nullptr, nullptr);
+            engine->SubmitUI(WindowID::Primary, UISubmitInfo {.positions = {nullptr, 1}});
+            ExpectEq(engine->Errors()->LastError().value.code, ErrorCode(Error::NullArgument));
+            engine->SubmitUI(WindowID::Primary, UISubmitInfo {});
             ExpectTrue(!graphics->CreateTextureCube(InChain(TextureCubeCreateInfo {})).HasValue());
             ExpectTrue(!graphics->CreateRenderTexture(InChain(RenderTextureCreateInfo {})).HasValue());
             ExpectTrue(!graphics->SetEnvironmentRadiance(InChain(EnvironmentRadianceInfo {})).HasValue());
@@ -101,11 +107,11 @@ struct COMPhase2Suite {
 
             ExpectTrue(!actions->DeserializeBindings({nullptr, 1}).HasValue());
             const auto serializedView = AdoptArrayView<char>(actions->SerializeBindingsRaw());
-            if (ExpectTrue(serializedView.has_value() && (*serializedView)->Items().size > 1)) {
-                const auto items = (*serializedView)->Items();
+            if (ExpectTrue(static_cast<bool>(serializedView) && serializedView->Items().size > 1)) {
+                const auto items = serializedView->Items();
                 ExpectTrue(actions->DeserializeBindings({items.data, items.size}).HasValue());
                 const auto collectedText = actions->SerializeBindings();
-                ExpectTrue(collectedText.has_value() && collectedText->size() == items.size);
+                ExpectEq(collectedText.size(), items.size);
             }
             actions->BeginBindingCapture(kPrimarySeat, false, KeyCode::Escape);
             actions->CancelBindingCapture();

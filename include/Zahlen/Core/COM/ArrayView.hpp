@@ -15,6 +15,7 @@
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/COM/Types.hpp>
+#include <Zahlen/Core/Platform.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -112,38 +113,47 @@ template <typename T>
 }
 
 template <typename T>
-[[nodiscard]] auto MakeArrayView(std::vector<T>&& items) noexcept -> Result<IArrayView<T>*> {
+[[nodiscard]] auto MakeArrayView(std::vector<T>&& items) noexcept -> IArrayView<T>* {
     static_assert(AuditInterfaceABI<IArrayView<T>>(), "IArrayView<T> violates the COM ABI rules.");
     if (items.empty()) {
         return MakeEmptyArrayView<T>();
     }
     auto* obj = new (std::nothrow) TemplatedDetail::OwnedArrayView<T>(std::move(items));
-    if (obj == nullptr) {
-        return Error::AllocationFailed;
+    if (obj == nullptr) [[unlikely]] {
+        DebugBreak();
+        return MakeEmptyArrayView<T>();
     }
     return static_cast<IArrayView<T>*>(obj);
 }
 
 template <typename T>
-[[nodiscard]] auto MakeArrayViewCopy(std::span<const T> items) noexcept -> Result<IArrayView<T>*> {
+[[nodiscard]] auto MakeArrayViewCopy(std::span<const T> items) noexcept -> IArrayView<T>* {
     static_assert(AuditInterfaceABI<IArrayView<T>>(), "IArrayView<T> violates the COM ABI rules.");
     if (items.empty()) {
         return MakeEmptyArrayView<T>();
     }
-    std::unique_ptr<T[]> copy(new (std::nothrow) T[items.size()]);
-    if (!copy) {
-        return Error::AllocationFailed;
+    T* raw = new (std::nothrow) T[items.size()];
+    if (raw == nullptr) [[unlikely]] {
+        DebugBreak();
+        return MakeEmptyArrayView<T>();
     }
+    std::unique_ptr<T[]> copy(raw);
     std::copy_n(items.data(), items.size(), copy.get());
     auto* obj = new (std::nothrow) TemplatedDetail::CopiedArrayView<T>(std::move(copy), items.size());
-    if (obj == nullptr) {
-        return Error::AllocationFailed;
+    if (obj == nullptr) [[unlikely]] {
+        DebugBreak();
+        return MakeEmptyArrayView<T>();
     }
     return static_cast<IArrayView<T>*>(obj);
 }
 
-[[nodiscard]] inline auto MakeCharArrayView(std::string_view text) noexcept -> Result<IArrayView<char>*> {
+[[nodiscard]] inline auto MakeCharArrayView(std::string_view text) noexcept -> IArrayView<char>* {
     return MakeArrayViewCopy<char>(std::span<const char>(text.data(), text.size()));
+}
+
+template <typename T>
+[[nodiscard]] auto AdoptArrayView(IArrayView<T>* raw) noexcept -> Ref<IArrayView<T>> {
+    return Ref<IArrayView<T>>::Adopt(raw != nullptr ? raw : MakeEmptyArrayView<T>());
 }
 
 template <typename T>
@@ -158,6 +168,13 @@ template <typename T>
 }
 
 template <typename T>
+[[nodiscard]] auto CollectArrayView(IArrayView<T>* raw) -> std::vector<T> {
+    const Ref<IArrayView<T>> adopted = AdoptArrayView<T>(raw);
+    const Span<const T>      items   = adopted->Items();
+    return std::vector<T>(items.begin(), items.end());
+}
+
+template <typename T>
 [[nodiscard]] auto CollectArrayView(Result<IArrayView<T>*> raw) -> std::expected<std::vector<T>, ErrorCode> {
     auto adopted = AdoptArrayView<T>(raw);
     if (!adopted) {
@@ -165,6 +182,12 @@ template <typename T>
     }
     const Span<const T> items = (*adopted)->Items();
     return std::vector<T>(items.begin(), items.end());
+}
+
+[[nodiscard]] inline auto CollectStringView(IArrayView<char>* raw) -> std::string {
+    const Ref<IArrayView<char>> adopted = AdoptArrayView<char>(raw);
+    const Span<const char>      chars   = adopted->Items();
+    return std::string(chars.data, chars.size);
 }
 
 [[nodiscard]] inline auto CollectStringView(Result<IArrayView<char>*> raw) -> std::expected<std::string, ErrorCode> {

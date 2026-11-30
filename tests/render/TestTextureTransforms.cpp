@@ -92,7 +92,7 @@ constexpr std::array kSampleUV {
     return rgba;
 }
 
-[[nodiscard]] auto MakePanel(ZHLN::COM::IGraphicsDevice& rc, uint32_t column) -> ZHLN::Mesh {
+[[nodiscard]] auto MakePanel(ZHLN::COM::IGraphicsDevice& rc, uint32_t column) -> ZHLN::MeshID {
     std::array<ZHLN::VertexPosition, 4> positions {{
         {{-0.45f, 0.45f, 0.0f}}, {{-0.45f, -0.45f, 0.0f}},
         {{0.45f, -0.45f, 0.0f}}, {{0.45f, 0.45f, 0.0f}}
@@ -115,7 +115,7 @@ constexpr std::array kSampleUV {
         .surfaces      = ZHLN::COM::Span<const ZHLN::VertexSurface>(surfaces.data(), surfaces.size()),
         .indices32     = ZHLN::COM::Span<const uint32_t>(indices.data(), indices.size()),
     });
-    return built ? *built : ZHLN::Mesh {};
+    return built ? *built : ZHLN::MeshID {};
 }
 
 [[nodiscard]] auto PixelAt(const ZHLN::Test::Image::RgbImage& image, float x, float y) -> std::array<int, 3> {
@@ -145,7 +145,7 @@ struct TextureTransformsTestSuite {
             auto& reg = *engine->Entities();
             ZHLN::Test::Headless::DisableAA(*engine);
 
-            (void)engine->Graphics()->PatchSettings([](auto& gfx) {
+            engine->Graphics()->PatchSettings([](auto& gfx) {
                 gfx.environment.fullBright = 1;
                 gfx.post.vignetteIntensity = 0.0f;
                 gfx.post.glowIntensity     = 0.0f;
@@ -170,13 +170,13 @@ struct TextureTransformsTestSuite {
             constexpr std::array<std::string_view, 3> materialKeys {"uv_transform_0_mat", "uv_transform_1_mat", "uv_transform_sample_mat"};
             std::array<ZHLN::MaterialID, 3> registeredMaterials {};
             size_t registeredCount = 0;
-            std::array<std::pair<ZHLN::AssetID, ZHLN::Mesh>, 3> registeredMeshes {};
+            std::array<std::pair<ZHLN::AssetID, ZHLN::MeshID>, 3> registeredMeshes {};
             size_t meshCount = 0;
             ZHLN::defer _([&] {
                 engine->ClearScene();
                 for (size_t i = 0; i < meshCount; ++i) {
                     rc.UnregisterMesh(registeredMeshes[i].first);
-                    (void)rc.DestroyMesh(registeredMeshes[i].second);
+                    rc.DestroyMesh(registeredMeshes[i].second);
                 }
                 for (size_t i = 0; i < registeredCount; ++i) {
                     rc.UnregisterMaterial(registeredMaterials[i]);
@@ -204,10 +204,9 @@ struct TextureTransformsTestSuite {
                 if (!regMat) return std::unexpected(TextureTransformError::ResourceCreationFailed);
                 registeredMaterials[registeredCount++] = materialID;
 
-                ZHLN::Mesh mesh = MakePanel(rc, column);
-                if (mesh.posBuffer == ZHLN::BufferID {} || mesh.tangentFrameBuffer == ZHLN::BufferID {} ||
-                    mesh.surfaceBuffer == ZHLN::BufferID {} || mesh.indexBuffer == ZHLN::BufferID {}) {
-                    (void)rc.DestroyMesh(mesh);
+                ZHLN::MeshID mesh = MakePanel(rc, column);
+                if (!mesh.IsValid()) {
+                    rc.DestroyMesh(mesh);
                     return std::unexpected(TextureTransformError::ResourceCreationFailed);
                 }
                 const auto meshID = ZHLN::HashAssetID(meshKeys[column]);

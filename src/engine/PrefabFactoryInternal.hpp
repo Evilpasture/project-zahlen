@@ -10,6 +10,7 @@
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
 #include <Zahlen/Render/Types.hpp>
+#include <render/Mesh.hpp>
 #include <cstdint>
 #include <expected>
 #include <optional>

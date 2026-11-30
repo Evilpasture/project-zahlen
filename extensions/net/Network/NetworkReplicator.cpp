@@ -87,11 +87,7 @@ void Step(COM::IEntities& entities, float dt) noexcept {
     ZHLN::ScopedTimer timer("Network: Interpolation");
 
     const float clampedDt = std::max(0.0f, dt);
-    const auto  interpEntities = entities.EntitiesWith<InterpolationComponent>();
-    if (!interpEntities) {
-        return;
-    }
-    for (const Entity e : *interpEntities) {
+    for (const Entity e : entities.EntitiesWith<InterpolationComponent>()) {
         if (const auto* ident = entities.Get<IdentityComponent>(e); ident != nullptr && ident->isLocalOwner) {
             continue;
         }

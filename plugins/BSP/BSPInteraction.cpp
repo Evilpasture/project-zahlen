@@ -189,25 +189,21 @@ auto FindMatchingEntity(const COM::IEntities& entities, std::string_view matchNa
         if (modelSource.starts_with('*')) {
             modelSuffix = "#model_" + std::string(modelSource.substr(1));
         }
-        if (const auto found = entities.EntitiesWith<Components::SceneSourceComponent>()) {
-            for (const ZHLN::Entity e: *found) {
-                const auto srcComp = entities.Get<Components::SceneSourceComponent>(e);
-                if (!srcComp) {
-                    continue;
-                }
-                const std::string_view source(srcComp->source);
-                if (source == modelSource || (!modelSuffix.empty() && source.ends_with(modelSuffix))) {
-                    return e;
-                }
+        for (const ZHLN::Entity e: entities.EntitiesWith<Components::SceneSourceComponent>()) {
+            const auto srcComp = entities.Get<Components::SceneSourceComponent>(e);
+            if (!srcComp) {
+                continue;
+            }
+            const std::string_view source(srcComp->source);
+            if (source == modelSource || (!modelSuffix.empty() && source.ends_with(modelSuffix))) {
+                return e;
             }
         }
     }
-    if (const auto found = entities.EntitiesWith<Components::NameComponent>()) {
-        for (const ZHLN::Entity e: *found) {
-            const auto nameComp = entities.Get<Components::NameComponent>(e);
-            if (nameComp && std::string_view(nameComp->name) == matchName) {
-                return e;
-            }
+    for (const ZHLN::Entity e: entities.EntitiesWith<Components::NameComponent>()) {
+        const auto nameComp = entities.Get<Components::NameComponent>(e);
+        if (nameComp && std::string_view(nameComp->name) == matchName) {
+            return e;
         }
     }
     return ZHLN::Entity {};

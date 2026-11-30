@@ -292,7 +292,12 @@ void AssetManager::ReleaseCachedMeshBuffers() noexcept {
     });
     _prefabCache.ForEach([this](ModelPrefab& prefab) {
         for (auto& part: prefab.parts) {
-            _renderContext->DestroyMesh(part.mesh);
+            if (part.meshHandle != MeshID {}) {
+                _renderContext->DestroyMeshID(part.meshHandle);
+                part.meshHandle = {};
+            } else if (part.mesh.posBuffer != BufferID {}) {
+                _renderContext->DestroyMesh(part.mesh);
+            }
             part.mesh = {};
         }
     });
@@ -302,7 +307,11 @@ void AssetManager::ReleaseCachedMeshBuffers() noexcept {
             if (id != AssetID {}) {
                 _renderContext->UnregisterGPUMesh(id);
             }
-            if (entry.mesh.posBuffer != BufferID {}) {
+            if (entry.meshHandle != MeshID {}) {
+                _renderContext->DestroyMeshID(entry.meshHandle);
+                entry.meshHandle = {};
+                entry.mesh       = {};
+            } else if (entry.mesh.posBuffer != BufferID {}) {
                 _renderContext->DestroyMesh(entry.mesh);
                 entry.mesh = {};
             }
@@ -324,6 +333,7 @@ void AssetManager::InvalidateGPUMeshes() noexcept {
         prefab.gpuResourcesReady = false;
         for (auto& part: prefab.parts) {
             part.mesh                            = {};
+            part.meshHandle                      = {};
             part.defaultMaterial.pipeline        = PipelineID {};
             part.defaultMaterial.prePassPipeline = PipelineID {};
         }
@@ -332,7 +342,8 @@ void AssetManager::InvalidateGPUMeshes() noexcept {
         ZHLN::MutexGuard guard(_proceduralMutex);
         for (auto& [id, entry]: _proceduralMeshes) {
             (void)id;
-            entry.mesh = {};
+            entry.mesh       = {};
+            entry.meshHandle = {};
         }
         for (auto& [id, entry]: _proceduralMaterials) {
             (void)id;
@@ -355,22 +366,42 @@ auto AssetManager::FindProceduralMesh(AssetID id) const noexcept -> std::optiona
     return it->second.mesh;
 }
 
-void AssetManager::CacheProceduralMesh(AssetID id, const ProceduralMeshRecipe& recipe, const Mesh& mesh) {
+auto AssetManager::FindProceduralMeshHandle(AssetID id) const noexcept -> MeshID {
+    if (id == AssetID {}) {
+        return {};
+    }
+    ZHLN::MutexGuard guard(_proceduralMutex);
+    const auto       it = _proceduralMeshes.find(id);
+    if (it == _proceduralMeshes.end()) {
+        return {};
+    }
+    return it->second.meshHandle;
+}
+
+void AssetManager::CacheProceduralMesh(AssetID id, const ProceduralMeshRecipe& recipe, const Mesh& mesh, MeshID meshHandle) {
     if (id == AssetID {}) {
         return;
     }
-    Mesh replaced {};
+    Mesh   replaced {};
+    MeshID replacedHandle {};
     {
         ZHLN::MutexGuard guard(_proceduralMutex);
         auto&            entry = _proceduralMeshes[id];
-        if (entry.mesh.posBuffer != BufferID {} && entry.mesh.posBuffer != mesh.posBuffer) {
+        if (entry.meshHandle != MeshID {} && entry.meshHandle != meshHandle) {
+            replacedHandle = entry.meshHandle;
+        } else if (entry.mesh.posBuffer != BufferID {} && entry.mesh.posBuffer != mesh.posBuffer) {
             replaced = entry.mesh;
         }
-        entry.recipe = recipe;
-        entry.mesh   = mesh;
+        entry.recipe     = recipe;
+        entry.mesh       = mesh;
+        entry.meshHandle = meshHandle;
     }
-    if (replaced.posBuffer != BufferID {} && _renderContext != nullptr) {
-        _renderContext->DestroyMesh(replaced);
+    if (_renderContext != nullptr) {
+        if (replacedHandle != MeshID {}) {
+            _renderContext->DestroyMeshID(replacedHandle);
+        } else if (replaced.posBuffer != BufferID {}) {
+            _renderContext->DestroyMesh(replaced);
+        }
     }
 }
 

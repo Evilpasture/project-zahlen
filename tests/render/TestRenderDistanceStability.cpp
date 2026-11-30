@@ -341,8 +341,8 @@ void TickFrames(ZHLN::COM::IEngine& engine, uint32_t frames, float dt = 1.0f / 6
 // alone gets overwritten. Both remaining AA modes are spatial filters that
 // would perturb the frame-to-frame comparison at high-contrast edges.
 void DisableAA(ZHLN::COM::IEngine& engine) {
-    (void)engine.Graphics()->PatchSettings([](auto& gfx) { gfx.antiAliasing.mode        = ZHLN::AAMode::None; });
-    (void)engine.Graphics()->SetAntiAliasing(ZHLN::AAState {.mode = ZHLN::AAMode::None});
+    engine.Graphics()->PatchSettings([](auto& gfx) { gfx.antiAliasing.mode        = ZHLN::AAMode::None; });
+    engine.Graphics()->SetAntiAliasing(ZHLN::AAState {.mode = ZHLN::AAMode::None});
 }
 
 // Captures through Engine::GetRenderContext() so the call always uses the
@@ -512,7 +512,7 @@ struct ZHLN_ANNOTATION(ZHLN::Test::Priority<100> {}) ZHLN_ANNOTATION(ZHLN::Test:
             // opt-in and covered by its own suites.
             DisableAA(*engine);
 
-            (void)engine->Graphics()->PatchSettings([](auto& gfx) {
+            engine->Graphics()->PatchSettings([](auto& gfx) {
                 gfx.environment.fullBright       = 0;
                 gfx.post.exposure                = 0.015f;
                 gfx.environment.ambientExposure  = 10.0f;
@@ -578,7 +578,7 @@ struct ZHLN_ANNOTATION(ZHLN::Test::Priority<100> {}) ZHLN_ANNOTATION(ZHLN::Test:
                         .position = {static_cast<double>(rings[i].x), kEyeHeight, static_cast<double>(rings[i].distance)}
                     },
                     *mat
-                ).ValueOr(ZHLN::Entity {});
+                );
             }
 
             // Sun (cascade shadows) + two point lights anchored at mid/far depth
@@ -969,7 +969,7 @@ struct ZHLN_ANNOTATION(ZHLN::Test::Priority<100> {}) ZHLN_ANNOTATION(ZHLN::Test:
                                 "    [INFO] ring {}: CPU main {}, shadow {}; GPU mesh {}, material {}; mesh shading {}; projected center ({},{}): RGB ({},{},{}), above ({},{},{}); patch mean ({},{},{}), cyan-leaning {}/{}, max chroma {}",
                                 i, cullingStats.TotalObjects - cullingStats.CulledObjects,
                                 cullingStats.RenderedTriangles,
-                                meshRegistered, matRegistered, eng.Graphics()->Info().ValueOr(ZHLN::COM::GraphicsDeviceInfo {}).meshShadingActive,
+                                meshRegistered, matRegistered, eng.Graphics()->Info().meshShadingActive,
                                 cx, cy, center[0], center[1], center[2], above[0], above[1], above[2],
                                 sum[0] / n, sum[1] / n, sum[2] / n, cyanLeaning, n, maxChroma
                             );

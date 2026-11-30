@@ -58,7 +58,7 @@ struct EditorHostSuite {
             ExpectTrue(state.selectedEntity == Entity {});
             auto pipeline = engine.cast<COM::IFramePipeline>();
             ExpectTrue(pipeline->AdvanceFrame(0).HasValue());
-            ExpectTrue(pipeline->CancelFrame().HasValue());
+            pipeline->CancelFrame();
             ExpectTrue(!entities.IsAlive(root));
             ExpectTrue(!entities.IsAlive(child));
             return {};
@@ -148,8 +148,7 @@ struct EditorHostSuite {
             }
             engine->ClearScene();
             ExpectTrue(Scene::Instantiate(*engine.Get(), *document, {.buildBLAS = false}).has_value());
-            if (const auto sources = engine->Entities()->EntitiesWith<Components::SceneSourceComponent>(); ExpectTrue(sources.has_value()))
-                ExpectEq(sources->size(), size_t(6));
+            ExpectEq(engine->Entities()->EntitiesWith<Components::SceneSourceComponent>().size(), size_t(6));
             session.Stop(*engine.Get());
             std::filesystem::remove(path);
             return {};
@@ -177,11 +176,19 @@ struct EditorHostSuite {
                 return {};
             auto  engine   = std::move(*made);
             auto& graphics = *engine->Graphics();
-            auto  before   = graphics.Viewport();
-            ExpectTrue(!graphics.ApplySettings(COM::InChain(COM::ViewportInfo {{20, 0, 300, 240}}, COM::WindowConfig {})).HasValue());
-            ExpectEq(graphics.Viewport().x, before.x);
-            ExpectEq(graphics.Viewport().width, before.width);
-            ExpectTrue(graphics.ApplySettings(COM::InChain(COM::ViewportInfo {{20, 0, 300, 240}})).HasValue());
+            const float beforeExposure = graphics.Get<GISettings>().exposure;
+            const std::array<COM::SettingEntry, 1> mismatchedEntries {
+                COM::SettingEntry {
+                    .key     = "post.exposure",
+                    .keyHash = Hash64("post.exposure"),
+                    .kind    = COM::SettingKind::Vec4,
+                },
+            };
+            graphics.ApplySettings(COM::Span<const COM::SettingEntry>(mismatchedEntries));
+            ExpectEq(graphics.Get<GISettings>().exposure, beforeExposure);
+            graphics.Apply(GISettings {.exposure = 2.25f});
+            ExpectEq(graphics.Get<GISettings>().exposure, 2.25f);
+            graphics.SetViewport(ViewportRect {20, 0, 300, 240});
             ExpectEq(graphics.Viewport().x, uint32_t(20));
             ExpectEq(graphics.Viewport().width, uint32_t(300));
             return {};
@@ -227,14 +234,12 @@ struct EditorHostSuite {
             ExpectTrue(binding != nullptr);
             if (binding) {
                 const auto gpuMesh = engine->Graphics()->FindMesh(binding->meshAsset);
-                ExpectTrue(gpuMesh.HasValue() && gpuMesh.value.posBuffer != BufferID {});
+                ExpectTrue(gpuMesh.HasValue() && gpuMesh.value.IsValid());
             }
-            if (const auto sources = engine->Entities()->EntitiesWith<Components::SceneSourceComponent>(); ExpectTrue(sources.has_value())) {
-                for (auto entity: *sources) {
-                    const auto* mesh = engine->Entities()->Get<Components::MeshComponent>(entity);
-                    if (mesh)
-                        ExpectTrue(engine->Graphics()->FindMesh(mesh->meshAsset).HasValue());
-                }
+            for (auto entity: engine->Entities()->EntitiesWith<Components::SceneSourceComponent>()) {
+                const auto* mesh = engine->Entities()->Get<Components::MeshComponent>(entity);
+                if (mesh)
+                    ExpectTrue(engine->Graphics()->FindMesh(mesh->meshAsset).HasValue());
             }
             auto moving = engine->Simulation()->BodyPosition(body);
             if (paused.HasValue() && moving.HasValue())

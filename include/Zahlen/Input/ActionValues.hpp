@@ -43,6 +43,14 @@ struct ActionID {
         return value != 0;
     }
 
+    [[nodiscard]] constexpr auto IsValid() const noexcept -> bool {
+        return value != 0;
+    }
+
+    [[nodiscard]] constexpr explicit operator bool() const noexcept {
+        return value != 0;
+    }
+
     constexpr auto operator==(const ActionID&) const noexcept -> bool = default;
 };
 

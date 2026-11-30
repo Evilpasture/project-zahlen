@@ -414,11 +414,11 @@ auto Instantiate(
     // them to the graphics device and keeps no copy.
     const Environment& environment = description.environment;
     {
-        GraphicsSettings gfx = graphics.Settings().ValueOr(GraphicsSettings {});
+        GraphicsSettings gfx = graphics.Settings();
         CopySharedFields(gfx.post, environment);
         CopySharedFields(gfx.environment, environment);
         gfx.rayTracing.enableReflections = environment.enableRTR;
-        (void)graphics.ApplySettings(gfx);
+        graphics.ApplySettings(gfx);
     }
 
     committed = true;
@@ -436,7 +436,7 @@ auto Extract(COM::IEngine& engine) -> Document {
     const auto* cam        = mainCamera.HasValue() ? engine.Entities()->Get<Components::CameraComponent>(mainCamera.value) : nullptr;
     const auto* graphics   = engine.Graphics();
     return Extract(
-        cam ? cam->camera : ZHLN::Camera {}, graphics->Settings().ValueOr(GraphicsSettings {}), *engine.Entities(),
+        cam ? cam->camera : ZHLN::Camera {}, graphics->Settings(), *engine.Entities(),
         MaterialLookup {graphics, [](const void* ctx, MaterialID id) -> std::optional<COM::MaterialConfig> {
                             const auto material = static_cast<const COM::IGraphicsDevice*>(ctx)->FindMaterial(id);
                             return material.HasValue() ? std::optional<COM::MaterialConfig>(material.value) : std::nullopt;

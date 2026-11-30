@@ -87,32 +87,6 @@ struct MaterialTextureTransform {
     constexpr bool operator==(const MaterialTextureTransform&) const noexcept = default;
 };
 
-struct MeshletStreams {
-    BufferID meshlets {};
-    BufferID vertices {};
-    BufferID triangles {};
-    uint32_t count = 0;
-
-    [[nodiscard]] constexpr auto Valid() const noexcept -> bool {
-        return count != 0 && meshlets.IsValid() && vertices.IsValid() && triangles.IsValid();
-    }
-};
-
-struct Mesh {
-    BufferID posBuffer {};
-    BufferID tangentFrameBuffer {};
-    BufferID surfaceBuffer {};
-    BufferID skinBuffer {};
-    BufferID indexBuffer {};
-    uint32_t vertexCount = 0;
-    uint32_t indexCount  = 0;
-
-    BufferID meshletBuffer {};
-    BufferID meshletVertexBuffer {};
-    BufferID meshletTriBuffer {};
-    uint32_t meshletCount = 0;
-};
-
 // The lane types are the only spellings a float2/float3/float4 has in this
 // header. A std::array<float, N> here would be a second spelling of the same
 // bytes, and every crossing into the GPU layout -- the one place these values

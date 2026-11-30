@@ -24,11 +24,8 @@ struct LogicWorldSuite {
             if (!ExpectTrue(made.has_value()))
                 return {};
             const auto info = (*made)->GetInfo();
-            ExpectTrue(info.HasValue());
-            if (info.HasValue()) {
-                ExpectEq(info.value.physics.maxBodies, PhysicsConfig {}.maxBodies);
-                ExpectEq(info.value.activePhysicsBodies, uint32_t(0));
-            }
+            ExpectEq(info.physics.maxBodies, PhysicsConfig {}.maxBodies);
+            ExpectEq(info.activePhysicsBodies, uint32_t(0));
             ExpectTrue(!(*made)->Advance(0).HasValue());
             ExpectTrue(!(*made)->Advance(-1).HasValue());
             ExpectTrue(!(*made)->Advance(std::numeric_limits<float>::quiet_NaN()).HasValue());
@@ -104,7 +101,7 @@ struct LogicWorldSuite {
             if (ExpectTrue(fetched != nullptr))
                 ExpectEq(*fetched, uint64_t(42));
             const auto benchView = e->EntitiesWithView("bench.counter");
-            ExpectTrue(benchView.has_value() && (*benchView)->Items().size == size_t(1));
+            ExpectTrue(static_cast<bool>(benchView) && benchView->Items().size == size_t(1));
             ExpectTrue(e->DetachRaw(entity, "bench.counter"));
             (*made)->Clear();
             ExpectTrue(!e->IsAlive(entity));
@@ -158,18 +155,13 @@ struct LogicWorldSuite {
                 return {};
             auto*      world = benchmark.GetWorld();
             const auto info  = world->GetInfo();
-            ExpectTrue(info.HasValue());
-            if (info.HasValue()) {
-                ExpectTrue(info.value.physics.maxBodies >= 64 + Bench::LogicBenchmark::kBodyReserve);
-                ExpectTrue(info.value.physics.maxBodyPairs >= 4 * (64 + Bench::LogicBenchmark::kBodyReserve));
-            }
+            ExpectTrue(info.physics.maxBodies >= 64 + Bench::LogicBenchmark::kBodyReserve);
+            ExpectTrue(info.physics.maxBodyPairs >= 4 * (64 + Bench::LogicBenchmark::kBodyReserve));
             auto entities = world->Entities()->EntitiesWith<Components::TransformComponent>();
-            if (!ExpectTrue(entities.has_value()))
+            ExpectEq(entities.size(), size_t(64));
+            if (entities.empty())
                 return {};
-            ExpectEq(entities->size(), size_t(64));
-            if (entities->empty())
-                return {};
-            const auto first  = entities->front();
+            const auto first  = entities.front();
             const auto before = world->Entities()->Get<Components::TransformComponent>(first)->position.y;
             benchmark.Step(1.f / 60);
             auto after = world->Entities()->Get<Components::TransformComponent>(first)->position.y;

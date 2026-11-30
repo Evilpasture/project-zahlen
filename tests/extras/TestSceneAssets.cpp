@@ -58,25 +58,23 @@ struct SceneAssetsSuite {
                 ExpectEq(parsed->entities[0].name, std::string("logic"));
             ExpectTrue(Tools::LoadSceneDocument(*engine.Get(), path, {.buildBLAS = false}));
             const auto saved = engine->Entities()->EntitiesWith<Components::SceneSourceComponent>();
-            if (!ExpectTrue(saved.has_value()))
-                return {};
-            ExpectEq(saved->size(), static_cast<size_t>(2));
+            ExpectEq(saved.size(), static_cast<size_t>(2));
             doc.entities.push_back({.shape = Scene::ShapeKind::Prefab, .source = "not/prepared.glb"});
             {
                 std::ofstream out(path);
                 out << ReflectTOML::Serialize(doc);
             }
             ExpectTrue(!Tools::LoadSceneDocument(*engine.Get(), path, {.buildBLAS = false}));
-            if (!saved->empty()) {
-                ExpectTrue(engine->Entities()->IsAlive((*saved)[0]));
+            if (!saved.empty()) {
+                ExpectTrue(engine->Entities()->IsAlive(saved[0]));
             }
             {
                 std::ofstream out(path);
                 out << "not = [ valid";
             }
             ExpectTrue(!Tools::LoadSceneDocument(*engine.Get(), path, {.buildBLAS = false}));
-            if (!saved->empty()) {
-                ExpectTrue(engine->Entities()->IsAlive((*saved)[0]));
+            if (!saved.empty()) {
+                ExpectTrue(engine->Entities()->IsAlive(saved[0]));
             }
             std::filesystem::remove(path);
             ExpectTrue(!Tools::ReadSceneDocument(path).has_value());
@@ -97,8 +95,8 @@ struct SceneAssetsSuite {
             const auto checkMesh = [&](const auto& shape) {
                 const auto result = graphics.CreateMesh(COM::InChain(shape, COM::MeshBuildOptions {.buildBLAS = false}));
                 if (ExpectTrue(result.HasValue())) {
-                    ExpectTrue(result.value.posBuffer != BufferID {} && result.value.vertexCount > 0);
-                    ExpectTrue(graphics.DestroyMesh(result.value).HasValue());
+                    ExpectTrue(result.value.IsValid());
+                    graphics.DestroyMesh(result.value);
                 }
             };
             checkMesh(COM::BoxMeshDesc {});
@@ -134,7 +132,7 @@ struct SceneAssetsSuite {
                 ExpectTrue(mesh != nullptr);
                 if (mesh) {
                     const auto gpuMesh = engine->Graphics()->FindMesh(mesh->meshAsset);
-                    ExpectTrue(gpuMesh.HasValue() && gpuMesh.value.posBuffer != BufferID {});
+                    ExpectTrue(gpuMesh.HasValue() && gpuMesh.value.IsValid());
                 }
             }
             // Actual renderer recreation, but no draw is submitted by this state test.
@@ -239,12 +237,12 @@ struct SceneAssetsSuite {
             auto& assets = *engine->Assets();
             Println("    [scene prefab] creating mesh/material");
             const auto meshRes = gfx.CreateBoxMesh({1, 2, 3});
-            if (!ExpectTrue(meshRes.HasValue() && meshRes.value.posBuffer != BufferID {} && meshRes.value.vertexCount > 0))
+            if (!ExpectTrue(meshRes.HasValue() && meshRes.value.IsValid()))
                 return {};
-            const Mesh mesh     = meshRes.value;
-            auto       material = gfx.CreateMaterial(COM::MaterialConfig {});
+            const MeshID mesh     = meshRes.value;
+            auto         material = gfx.CreateMaterial(COM::MaterialConfig {});
             if (!ExpectTrue(material.HasValue())) {
-                (void) gfx.DestroyMesh(mesh);
+                gfx.DestroyMesh(mesh);
                 return {};
             }
             std::array<COM::PrefabPartInfo, 2> parts {};
@@ -261,7 +259,7 @@ struct SceneAssetsSuite {
             Println("    [scene prefab] registering two parts");
             const auto cached = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {.virtualPath = "scene/cached", .parts = parts}));
             if (!ExpectTrue(cached.HasValue())) {
-                (void) gfx.DestroyMesh(mesh);
+                gfx.DestroyMesh(mesh);
                 return {};
             }
             const auto bounds = assets.GetPrefabBounds(cached.value);
@@ -329,26 +327,22 @@ struct SceneAssetsSuite {
                 return {};
             auto       engine       = std::move(*created);
             const auto beforeResult = engine->Entities()->EntitiesWith<Components::SceneSourceComponent>();
-            if (!ExpectTrue(beforeResult.has_value()))
-                return {};
-            const auto      before = beforeResult->size();
-            const auto      camera = Scene::Extract(*engine.Get()).camera;
+            const auto before       = beforeResult.size();
+            const auto camera       = Scene::Extract(*engine.Get()).camera;
             Scene::Document doc;
             doc.camera.position = {99, 99, 99};
             doc.entities.push_back({.name = "would_spawn", .shape = Scene::ShapeKind::Empty});
             doc.lights.push_back({.type = "NotALightType"});
             auto bad = Scene::Instantiate(*engine.Get(), doc, {.buildBLAS = false});
             ExpectTrue(!bad.has_value());
-            if (const auto sources = engine->Entities()->EntitiesWith<Components::SceneSourceComponent>(); ExpectTrue(sources.has_value()))
-                ExpectEq(sources->size(), before);
+            ExpectEq(engine->Entities()->EntitiesWith<Components::SceneSourceComponent>().size(), before);
             ExpectEq(Scene::Extract(*engine.Get()).camera.position.x, camera.position.x);
             doc.lights.clear();
             doc.entities.push_back({.shape = Scene::ShapeKind::Prefab, .source = "missing/not-loaded.glb"});
             bad = Scene::Instantiate(*engine.Get(), doc, {.buildBLAS = false});
             ExpectTrue(!bad.has_value());
             ExpectTrue(!engine->Assets()->HasPrefab(engine->Assets()->PrefabHash("missing/not-loaded.glb")));
-            if (const auto sources = engine->Entities()->EntitiesWith<Components::SceneSourceComponent>(); ExpectTrue(sources.has_value()))
-                ExpectEq(sources->size(), before);
+            ExpectEq(engine->Entities()->EntitiesWith<Components::SceneSourceComponent>().size(), before);
             // A GPU-stage failure after one entity was spawned rolls it back.
             doc.entities.pop_back();
             doc.entities.push_back({.shape = Scene::ShapeKind::Box, .material = {.emissive = {3, 2, 1}}});
@@ -358,7 +352,7 @@ struct SceneAssetsSuite {
             ExpectTrue(!bad.has_value());
             // Despawn is intentionally deferred by IEntities; cleanup remains Core-owned.
             const auto pending = engine->Entities()->EntitiesWith<Components::PendingDestroy>();
-            ExpectTrue(pending.has_value() && !pending->empty());
+            ExpectTrue(!pending.empty());
             ExpectEq(Scene::Extract(*engine.Get()).camera.position.x, camera.position.x);
             return {};
         }
@@ -401,7 +395,7 @@ struct SceneAssetsSuite {
                     const auto created = graphics->CreateMesh(COM::InChain(COM::BoxMeshDesc {}, COM::MeshBuildOptions {.buildBLAS = false}));
                     if (!created.HasValue())
                         return created.error;
-                    const Mesh    mesh   = created.value;
+                    const MeshID  mesh   = created.value;
                     const AssetID meshID = assets->AssetHash(virtualPath);
                     if (const auto reg = graphics->RegisterMesh(meshID, mesh); !reg.HasValue())
                         return reg.error;

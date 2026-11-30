@@ -22,7 +22,7 @@ public:
     auto Context() -> GUI::Context& { _gui.SetFontAtlas(GetFontAtlas()); return _gui; }
     auto ConsumeInput(float dt, WindowID window = WindowID::Primary) -> GUI::UIInput;
     void SubmitInput(GUI::UIInput input);
-    auto Submit(UIDrawData data, WindowID window = WindowID::Primary) -> COM::Result<void>;
+    void Submit(UIDrawData data, WindowID window = WindowID::Primary);
     void BeginFrame();
 private:
     COM::IEngine& _engine; // borrowed from the owning host's Ref

@@ -65,7 +65,7 @@ struct ISimulation : IObject {
         const ChainInNode* shapeChain, DVec3 position, Quat rotation, FVec3 direction, float maxDistance,
         Physics::BodyID ignore) const noexcept = 0;
 
-    [[nodiscard]] virtual Result<IArrayView<Physics::BodyID>*> BodiesInSphereRaw(DVec3 center, float radius) const noexcept = 0;
+    [[nodiscard]] virtual IArrayView<Physics::BodyID>* BodiesInSphereRaw(DVec3 center, float radius) const noexcept = 0;
 
     [[nodiscard]] virtual Result<IArrayView<Physics::BodyID>*> OverlapRaw(const ChainInNode* shapeChain, DVec3 position,
                                                                           Quat rotation) const noexcept = 0;
@@ -136,10 +136,10 @@ struct ISimulation : IObject {
     [[nodiscard]] virtual Physics::DebugDrawData DebugGeometry(bool shapes, bool constraints, bool wireframe) noexcept = 0;
 
     // Sensor queries and per-frame/per-step contact and trigger event views.
-    [[nodiscard]] virtual bool     IsSensor(Physics::BodyID body) const noexcept = 0;
-    [[nodiscard]] virtual Entity   EntityForBody(Physics::BodyID body) const noexcept = 0;
-    [[nodiscard]] virtual Result<IArrayView<Physics::ContactEvent>*> ContactEventsRaw() const noexcept = 0;
-    [[nodiscard]] virtual Result<IArrayView<TriggerEvent>*>          TriggerEventsRaw() const noexcept = 0;
+    [[nodiscard]] virtual bool                          IsSensor(Physics::BodyID body) const noexcept = 0;
+    [[nodiscard]] virtual Entity                        EntityForBody(Physics::BodyID body) const noexcept = 0;
+    [[nodiscard]] virtual IArrayView<Physics::ContactEvent>* ContactEventsRaw() const noexcept = 0;
+    [[nodiscard]] virtual IArrayView<TriggerEvent>*          TriggerEventsRaw() const noexcept = 0;
 
     // --- Ergonomics: compiled in the consumer's TU, never in the library ---
 
@@ -265,30 +265,48 @@ struct ISimulation : IObject {
         return DebugGeometry(true, true, true);
     }
 
-    [[nodiscard]] auto BodiesInSphere(DVec3 center, float radius) const
-        -> std::expected<std::vector<Physics::BodyID>, ErrorCode> {
+    [[nodiscard]] auto BodiesInSphereView(DVec3 center, float radius) const noexcept
+        -> Ref<IArrayView<Physics::BodyID>> {
+        return AdoptArrayView<Physics::BodyID>(BodiesInSphereRaw(center, radius));
+    }
+
+    [[nodiscard]] auto BodiesInSphere(DVec3 center, float radius) const -> std::vector<Physics::BodyID> {
         return CollectArrayView<Physics::BodyID>(BodiesInSphereRaw(center, radius));
     }
 
     template <Physics::ConvexShape S>
-    [[nodiscard]] auto Overlap(const S& shape, DVec3 position, Quat rotation = Quat::Identity()) const
+    [[nodiscard]] auto TryOverlap(const S& shape, DVec3 position, Quat rotation = Quat::Identity()) const
         -> std::expected<std::vector<Physics::BodyID>, ErrorCode> {
         const auto chain = InChain(shape);
         return CollectArrayView<Physics::BodyID>(OverlapRaw(static_cast<const ChainInNode*>(chain), position, rotation));
     }
 
-    [[nodiscard]] auto ContactEvents() const -> std::expected<std::vector<Physics::ContactEvent>, ErrorCode> {
+    template <Physics::ConvexShape S>
+    [[nodiscard]] auto Overlap(const S& shape, DVec3 position, Quat rotation = Quat::Identity()) const
+        -> std::vector<Physics::BodyID> {
+        auto hits = TryOverlap(shape, position, rotation);
+        return hits ? std::move(*hits) : std::vector<Physics::BodyID> {};
+    }
+
+    [[nodiscard]] auto ContactEventsView() const noexcept -> Ref<IArrayView<Physics::ContactEvent>> {
+        return AdoptArrayView<Physics::ContactEvent>(ContactEventsRaw());
+    }
+
+    [[nodiscard]] auto ContactEvents() const -> std::vector<Physics::ContactEvent> {
         return CollectArrayView<Physics::ContactEvent>(ContactEventsRaw());
     }
 
-    [[nodiscard]] auto SensorEvents() const -> std::expected<std::vector<Physics::ContactEvent>, ErrorCode> {
+    [[nodiscard]] auto SensorEvents() const -> std::vector<Physics::ContactEvent> {
         auto events = ContactEvents();
-        if (!events) return events;
-        std::erase_if(*events, [](const Physics::ContactEvent& ev) noexcept { return !ev.isSensor; });
+        std::erase_if(events, [](const Physics::ContactEvent& ev) noexcept { return !ev.isSensor; });
         return events;
     }
 
-    [[nodiscard]] auto TriggerEvents() const -> std::expected<std::vector<TriggerEvent>, ErrorCode> {
+    [[nodiscard]] auto TriggerEventsView() const noexcept -> Ref<IArrayView<TriggerEvent>> {
+        return AdoptArrayView<TriggerEvent>(TriggerEventsRaw());
+    }
+
+    [[nodiscard]] auto TriggerEvents() const -> std::vector<TriggerEvent> {
         return CollectArrayView<TriggerEvent>(TriggerEventsRaw());
     }
 

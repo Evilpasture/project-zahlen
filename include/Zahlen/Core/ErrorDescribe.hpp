@@ -38,9 +38,8 @@ namespace ZHLN {
 // for enums that are formatted before any ErrorCode is constructed.
 template <typename E>
     requires std::is_enum_v<E>
-inline auto RegisterStaticErrorCategory() noexcept -> bool {
+inline void RegisterStaticErrorCategory() noexcept {
     TemplatedDetail::AnchorEnumCategory<E>();
-    return true;
 }
 
 // Human-readable rendering with no registry instance: "Category::Name:

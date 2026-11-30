@@ -121,7 +121,7 @@ struct UITestSuite {
                     }
                 );
 
-                (void) hostUI.Submit(std::move(ui).End());
+                hostUI.Submit(std::move(ui).End());
             };
 
             constexpr float dt = 1.0f / 60.0f;
@@ -226,7 +226,7 @@ struct UITestSuite {
                     }
                 );
 
-                (void) hostUI.Submit(std::move(ui).End());
+                hostUI.Submit(std::move(ui).End());
             };
 
             constexpr float dt = 1.0f / 60.0f;
@@ -332,11 +332,8 @@ struct UITestSuite {
 
             const ZHLN::WindowID win = engine->PrimaryWindow();
             const auto inputState = engine->ReadHostInput(win, false);
-            ZHLN::Test::ExpectTrue(inputState.HasValue());
-            if (inputState.HasValue()) {
-                ZHLN::Test::ExpectEq(inputState.value.mouseX, 0.0f);
-                ZHLN::Test::ExpectEq(inputState.value.mouseY, 0.0f);
-            }
+            ZHLN::Test::ExpectEq(inputState.mouseX, 0.0f);
+            ZHLN::Test::ExpectEq(inputState.mouseY, 0.0f);
 
             const auto isCustomCursor = [&] {
                 return engine->GetCursorMode(win) == ZHLN::CursorMode::Custom && !engine->IsMouseCaptured(win);
@@ -353,7 +350,7 @@ struct UITestSuite {
                 for (uint32_t i = 0; i < 2; ++i) {
                     engine->ProcessEvents();
                     hostUI.BeginFrame();
-                    (void) hostUI.Submit({});
+                    hostUI.Submit({});
                     ZHLN::Test::ExpectTrue(engine->Tick(1.0f / 60.0f).HasValue());
                 }
             };

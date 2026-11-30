@@ -47,8 +47,7 @@ struct ExplosionHostSuite {
                 ExpectEq(fireball->smokeParticles, uint32_t(80));
                 ExpectEq(fireball->shockwaves, uint32_t(0));
             }
-            if (const auto emitters = engine->Entities()->EntitiesWith<Components::MeshParticleEmitterComponent>(); ExpectTrue(emitters.has_value()))
-                ExpectEq(emitters->size(), size_t(1));
+            ExpectEq(engine->Entities()->EntitiesWith<Components::MeshParticleEmitterComponent>().size(), size_t(1));
             first.Clear();
             ExpectEq(first.Size(), size_t(0));
             ExpectEq(second.Size(), size_t(1));
@@ -71,9 +70,9 @@ struct ExplosionHostSuite {
             ExpectTrue(host.BeforeRender(*engine.Get(), .25f).has_value());
             ExpectEq(host.CraterCount(), size_t(1));
             auto decals = engine->Entities()->EntitiesWith<Explosion::CraterState>();
-            if (!ExpectTrue(decals.has_value()) || !ExpectEq(decals->size(), size_t(1)))
+            if (!ExpectEq(decals.size(), size_t(1)))
                 return {};
-            Entity crater = (*decals)[0];
+            Entity crater = decals[0];
             auto   scale  = engine->Entities()->Get<Components::TransformComponent>(crater)->scale;
             ExpectTrue(host.BeforeRender(*engine.Get(), 4).has_value());
             ExpectEq(host.Size(), size_t(0));
@@ -98,9 +97,9 @@ struct ExplosionHostSuite {
             ExpectTrue(host.BeforeRender(*engine.Get(), .25f).has_value());
             auto emitters = engine->Entities()->EntitiesWith<Components::MeshParticleEmitterComponent>();
             auto decals   = engine->Entities()->EntitiesWith<Explosion::CraterState>();
-            if (!ExpectTrue(emitters.has_value() && decals.has_value() && emitters->size() == 1 && decals->size() == 1))
+            if (!ExpectTrue(emitters.size() == 1 && decals.size() == 1))
                 return {};
-            auto binding = *engine->Entities()->Get<Components::MeshParticleEmitterComponent>((*emitters)[0]);
+            auto binding = *engine->Entities()->Get<Components::MeshParticleEmitterComponent>(emitters[0]);
             engine->Graphics()->UnregisterMesh(binding.meshAsset);
             engine->Graphics()->UnregisterMaterial(binding.materialAsset);
             ExpectTrue(host.BeforeRender(*engine.Get(), 0).has_value());
@@ -108,7 +107,7 @@ struct ExplosionHostSuite {
             ExpectTrue(host.BeforeRender(*engine.Get(), 0).has_value());
             ExpectTrue(engine->Graphics()->FindMesh(binding.meshAsset).HasValue());
             ExpectTrue(engine->Graphics()->FindMaterial(binding.materialAsset).HasValue());
-            auto* decal = engine->Entities()->Get<Components::DecalComponent>((*decals)[0]);
+            auto* decal = engine->Entities()->Get<Components::DecalComponent>(decals[0]);
             ExpectTrue(decal && decal->albedoMap != TextureID {} && decal->normalMap != TextureID {});
             ExpectEq(engine->Entities()->Get<Explosion::EmitterState>(*root)->age, .25f);
             return {};

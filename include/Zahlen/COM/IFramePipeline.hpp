@@ -19,9 +19,10 @@ struct IFramePipeline: IObject {
     // Exactly once per successful advance; CurrentFrame advances on completion.
     virtual Result<void> FinishFrame() noexcept = 0;
     // No render, input re-evaluation or physics replay. Preserves presentation
-    // history and counts the consumed simulation frame. Not a simulation rollback.
-    virtual Result<void> CancelFrame() noexcept        = 0;
-    [[nodiscard]] virtual bool         FramePending() const noexcept = 0;
+    // history and counts the consumed simulation frame when a frame is pending;
+    // idempotent no-op otherwise. Not a simulation rollback.
+    virtual void               CancelFrame() noexcept        = 0;
+    [[nodiscard]] virtual bool FramePending() const noexcept = 0;
 
   protected:
     ~IFramePipeline() = default;

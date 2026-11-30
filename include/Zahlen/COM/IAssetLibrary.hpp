@@ -157,7 +157,7 @@ struct IAssetLibrary : IObject {
     [[nodiscard]] virtual Option<PrefabInfo> DescribePrefab(uint64_t hash) const noexcept = 0;
 
     [[nodiscard]] virtual Result<PrefabBoundsInfo> GetPrefabBounds(uint64_t hash) const noexcept = 0;
-    [[nodiscard]] virtual Result<uint64_t>         PrefabRevision(uint64_t hash) const noexcept = 0;
+    [[nodiscard]] virtual Option<uint64_t>         PrefabRevision(uint64_t hash) const noexcept = 0;
     [[nodiscard]] virtual Result<IPrefabRig*>      ReadPrefabRigRaw(uint64_t hash) const noexcept = 0;
 
     // Returns a refcounted view over the prefab's cached virtual path bytes
@@ -356,39 +356,72 @@ struct IAssetLibrary : IObject {
     }
 
     template <PrimitiveSpawnSlice... Slices>
-    [[nodiscard]] auto SpawnBox(ZHLN::FVec3 halfExtents, const Slices&... slices) noexcept -> Result<Entity> {
+    [[nodiscard]] auto TrySpawnBox(ZHLN::FVec3 halfExtents, const Slices&... slices) noexcept -> Result<Entity> {
         return SpawnPrimitive(
             InChain(BoxMeshDesc {.halfExtents = halfExtents, .color = {0.8F, 0.4F, 0.2F, -1.0F}}, slices...)
         );
     }
 
-    [[nodiscard]] auto SpawnPlane(float extent = 10.0F, ZHLN::FVec4 color = {0.6F, 0.6F, 0.6F, 1.0F}) noexcept -> Result<Entity> {
+    template <PrimitiveSpawnSlice... Slices>
+    auto SpawnBox(ZHLN::FVec3 halfExtents, const Slices&... slices) noexcept -> Entity {
+        return TrySpawnBox(halfExtents, slices...).ValueOr(Entity {});
+    }
+
+    [[nodiscard]] auto TrySpawnPlane(float extent = 10.0F, ZHLN::FVec4 color = {0.6F, 0.6F, 0.6F, 1.0F}) noexcept
+        -> Result<Entity> {
         return SpawnPrimitive(InChain(PlaneMeshDesc {.extent = extent, .color = color}));
     }
 
     template <PrimitiveSpawnSlice... Slices>
         requires (sizeof...(Slices) >= 1)
-    [[nodiscard]] auto SpawnPlane(float extent, ZHLN::FVec4 color, const Slices&... slices) noexcept -> Result<Entity> {
+    [[nodiscard]] auto TrySpawnPlane(float extent, ZHLN::FVec4 color, const Slices&... slices) noexcept
+        -> Result<Entity> {
         return SpawnPrimitive(InChain(PlaneMeshDesc {.extent = extent, .color = color}, slices...));
     }
 
     template <PrimitiveSpawnSlice... Slices>
         requires (sizeof...(Slices) >= 1)
-    [[nodiscard]] auto SpawnPlane(float extent, const Slices&... slices) noexcept -> Result<Entity> {
-        return SpawnPlane(extent, ZHLN::FVec4 {0.6F, 0.6F, 0.6F, 1.0F}, slices...);
+    [[nodiscard]] auto TrySpawnPlane(float extent, const Slices&... slices) noexcept -> Result<Entity> {
+        return TrySpawnPlane(extent, ZHLN::FVec4 {0.6F, 0.6F, 0.6F, 1.0F}, slices...);
     }
 
-    [[nodiscard]] auto SpawnSphere(float radius = 0.5F) noexcept -> Result<Entity> {
+    auto SpawnPlane(float extent = 10.0F, ZHLN::FVec4 color = {0.6F, 0.6F, 0.6F, 1.0F}) noexcept -> Entity {
+        return TrySpawnPlane(extent, color).ValueOr(Entity {});
+    }
+
+    template <PrimitiveSpawnSlice... Slices>
+        requires (sizeof...(Slices) >= 1)
+    auto SpawnPlane(float extent, ZHLN::FVec4 color, const Slices&... slices) noexcept -> Entity {
+        return TrySpawnPlane(extent, color, slices...).ValueOr(Entity {});
+    }
+
+    template <PrimitiveSpawnSlice... Slices>
+        requires (sizeof...(Slices) >= 1)
+    auto SpawnPlane(float extent, const Slices&... slices) noexcept -> Entity {
+        return TrySpawnPlane(extent, slices...).ValueOr(Entity {});
+    }
+
+    [[nodiscard]] auto TrySpawnSphere(float radius = 0.5F) noexcept -> Result<Entity> {
         return SpawnPrimitive(InChain(SphereMeshDesc {.radius = radius, .color = {0.8F, 0.4F, 0.2F, -1.0F}}));
     }
 
     template <PrimitiveSpawnSlice... Slices>
         requires (sizeof...(Slices) >= 1)
-    [[nodiscard]] auto SpawnSphere(float radius, const Slices&... slices) noexcept -> Result<Entity> {
+    [[nodiscard]] auto TrySpawnSphere(float radius, const Slices&... slices) noexcept -> Result<Entity> {
         return SpawnPrimitive(InChain(SphereMeshDesc {.radius = radius, .color = {0.8F, 0.4F, 0.2F, -1.0F}}, slices...));
     }
 
-    [[nodiscard]] auto SpawnCylinder(float radius = 0.5F, float height = 1.0F) noexcept -> Result<Entity> {
+    auto SpawnSphere(float radius = 0.5F) noexcept -> Entity {
+        return TrySpawnSphere(radius).ValueOr(Entity {});
+    }
+
+    template <PrimitiveSpawnSlice... Slices>
+        requires (sizeof...(Slices) >= 1)
+    auto SpawnSphere(float radius, const Slices&... slices) noexcept -> Entity {
+        return TrySpawnSphere(radius, slices...).ValueOr(Entity {});
+    }
+
+    [[nodiscard]] auto TrySpawnCylinder(float radius = 0.5F, float height = 1.0F) noexcept -> Result<Entity> {
         return SpawnPrimitive(
             InChain(CylinderMeshDesc {.radius = radius, .height = height, .color = {0.8F, 0.4F, 0.2F, -1.0F}})
         );
@@ -396,22 +429,42 @@ struct IAssetLibrary : IObject {
 
     template <PrimitiveSpawnSlice... Slices>
         requires (sizeof...(Slices) >= 1)
-    [[nodiscard]] auto SpawnCylinder(float radius, float height, const Slices&... slices) noexcept -> Result<Entity> {
+    [[nodiscard]] auto TrySpawnCylinder(float radius, float height, const Slices&... slices) noexcept -> Result<Entity> {
         return SpawnPrimitive(
             InChain(CylinderMeshDesc {.radius = radius, .height = height, .color = {0.8F, 0.4F, 0.2F, -1.0F}}, slices...)
         );
     }
 
-    [[nodiscard]] auto SpawnCone(float radius = 0.5F, float height = 1.0F) noexcept -> Result<Entity> {
+    auto SpawnCylinder(float radius = 0.5F, float height = 1.0F) noexcept -> Entity {
+        return TrySpawnCylinder(radius, height).ValueOr(Entity {});
+    }
+
+    template <PrimitiveSpawnSlice... Slices>
+        requires (sizeof...(Slices) >= 1)
+    auto SpawnCylinder(float radius, float height, const Slices&... slices) noexcept -> Entity {
+        return TrySpawnCylinder(radius, height, slices...).ValueOr(Entity {});
+    }
+
+    [[nodiscard]] auto TrySpawnCone(float radius = 0.5F, float height = 1.0F) noexcept -> Result<Entity> {
         return SpawnPrimitive(InChain(ConeMeshDesc {.radius = radius, .height = height, .color = {0.8F, 0.4F, 0.2F, -1.0F}}));
     }
 
     template <PrimitiveSpawnSlice... Slices>
         requires (sizeof...(Slices) >= 1)
-    [[nodiscard]] auto SpawnCone(float radius, float height, const Slices&... slices) noexcept -> Result<Entity> {
+    [[nodiscard]] auto TrySpawnCone(float radius, float height, const Slices&... slices) noexcept -> Result<Entity> {
         return SpawnPrimitive(
             InChain(ConeMeshDesc {.radius = radius, .height = height, .color = {0.8F, 0.4F, 0.2F, -1.0F}}, slices...)
         );
+    }
+
+    auto SpawnCone(float radius = 0.5F, float height = 1.0F) noexcept -> Entity {
+        return TrySpawnCone(radius, height).ValueOr(Entity {});
+    }
+
+    template <PrimitiveSpawnSlice... Slices>
+        requires (sizeof...(Slices) >= 1)
+    auto SpawnCone(float radius, float height, const Slices&... slices) noexcept -> Entity {
+        return TrySpawnCone(radius, height, slices...).ValueOr(Entity {});
     }
 
     auto CacheEnvironmentImage(StringView key, const EnvironmentImage& img) noexcept -> Result<void> {

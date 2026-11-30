@@ -64,8 +64,8 @@ struct IActionContext : IObject {
     virtual void ResetAllToDefaults() noexcept = 0;
 
     // Multi-seat routing configuration. Supported node: InputRoutingConfig.
-    virtual Result<void>                         ConfigureRouting(const ChainInNode* routingChain) noexcept = 0;
-    [[nodiscard]] virtual Result<InputRoutingConfig> GetRouting() const noexcept = 0;
+    virtual void                               ConfigureRouting(const ChainInNode* routingChain) noexcept = 0;
+    [[nodiscard]] virtual InputRoutingConfig   GetRouting() const noexcept = 0;
 
     // --- Virtual actions ----------------------------------------------------
 
@@ -117,16 +117,20 @@ struct IActionContext : IObject {
 
     // Exact serialized UTF-8 bytes (no trailing NUL) returned as a refcounted
     // array view owned by the engine DSO.
-    [[nodiscard]] virtual Result<IArrayView<char>*> SerializeBindingsRaw() const noexcept = 0;
+    [[nodiscard]] virtual IArrayView<char>* SerializeBindingsRaw() const noexcept = 0;
 
-    [[nodiscard]] auto SerializeBindings() const -> std::expected<std::string, ErrorCode> {
+    [[nodiscard]] auto SerializeBindingsView() const noexcept -> Ref<IArrayView<char>> {
+        return AdoptArrayView<char>(SerializeBindingsRaw());
+    }
+
+    [[nodiscard]] auto SerializeBindings() const -> std::string {
         return CollectStringView(SerializeBindingsRaw());
     }
     virtual Result<void> DeserializeBindings(StringView text) noexcept = 0;
 
     // --- Ergonomics & derived reads: not in the vtable ----------------------
 
-    auto CreateActionMap(StringView name, int32_t priority = 0, bool enabled = true) noexcept
+    [[nodiscard]] auto TryCreateActionMap(StringView name, int32_t priority = 0, bool enabled = true) noexcept
         -> Result<void> {
         return ConfigureActionMap(InChain(ActionMapConfig {
             .name     = String64(std::string_view(name)),
@@ -135,8 +139,12 @@ struct IActionContext : IObject {
         }));
     }
 
-    auto AddAction(StringView mapName, StringView actionName, ActionKind kind = ActionKind::Digital,
-                                 Span<const InputBinding> bindings = {}) noexcept -> Result<ActionID> {
+    auto CreateActionMap(StringView name, int32_t priority = 0, bool enabled = true) noexcept -> bool {
+        return TryCreateActionMap(name, priority, enabled).HasValue();
+    }
+
+    [[nodiscard]] auto TryAddAction(StringView mapName, StringView actionName, ActionKind kind = ActionKind::Digital,
+                                    Span<const InputBinding> bindings = {}) noexcept -> Result<ActionID> {
         return ConfigureAction(InChain(ActionConfig {
             .mapName         = String64(std::string_view(mapName)),
             .actionName      = String64(std::string_view(actionName)),
@@ -147,39 +155,50 @@ struct IActionContext : IObject {
         }));
     }
 
-    auto AddBinding(StringView mapName, ActionID action, const InputBinding& binding) noexcept
+    auto AddAction(StringView mapName, StringView actionName, ActionKind kind = ActionKind::Digital,
+                   Span<const InputBinding> bindings = {}) noexcept -> ActionID {
+        return TryAddAction(mapName, actionName, kind, bindings).ValueOr(ActionID {});
+    }
+
+    [[nodiscard]] auto TryAddBinding(StringView mapName, ActionID action, const InputBinding& binding) noexcept
         -> Result<void> {
         return BindAction(mapName, action, InChain(binding));
     }
 
-    auto Rebind(StringView mapName, ActionID action, uint32_t slotIndex,
-                              const InputBinding& binding) noexcept -> Result<void> {
+    auto AddBinding(StringView mapName, ActionID action, const InputBinding& binding) noexcept -> bool {
+        return TryAddBinding(mapName, action, binding).HasValue();
+    }
+
+    [[nodiscard]] auto TryRebind(StringView mapName, ActionID action, uint32_t slotIndex,
+                                 const InputBinding& binding) noexcept -> Result<void> {
         return BindAction(mapName, action, InChain(ActionRebindConfig {.slotIndex = slotIndex, .binding = binding}));
     }
 
-    auto SetRoutingPolicy(SeatRoutingPolicy policy) noexcept -> Result<void> {
-        Result<InputRoutingConfig> current = GetRouting();
-        if (!current.HasValue()) return current.error;
-        current.value.policy = policy;
-        return ConfigureRouting(InChain(current.value));
+    auto Rebind(StringView mapName, ActionID action, uint32_t slotIndex,
+                const InputBinding& binding) noexcept -> bool {
+        return TryRebind(mapName, action, slotIndex, binding).HasValue();
     }
 
-    [[nodiscard]] auto RoutingPolicy() const noexcept -> Result<SeatRoutingPolicy> {
-        const Result<InputRoutingConfig> current = GetRouting();
-        if (!current.HasValue()) return current.error;
-        return current.value.policy;
+    void SetRoutingPolicy(SeatRoutingPolicy policy) noexcept {
+        InputRoutingConfig current = GetRouting();
+        current.policy             = policy;
+        ConfigureRouting(InChain(current));
     }
 
-    auto SetKeyboardMouseSeat(PlayerSeat seat, bool enabled) noexcept -> Result<void> {
-        if (!seat.IsValid()) return Error::InvalidArgument;
-        Result<InputRoutingConfig> current = GetRouting();
-        if (!current.HasValue()) return current.error;
+    [[nodiscard]] auto RoutingPolicy() const noexcept -> SeatRoutingPolicy {
+        return GetRouting().policy;
+    }
+
+    auto SetKeyboardMouseSeat(PlayerSeat seat, bool enabled) noexcept -> bool {
+        if (!seat.IsValid()) return false;
+        InputRoutingConfig current = GetRouting();
         if (enabled) {
-            current.value.keyboardMouseSeatMask.Set(seat);
+            current.keyboardMouseSeatMask.Set(seat);
         } else {
-            current.value.keyboardMouseSeatMask.Clear(seat);
+            current.keyboardMouseSeatMask.Clear(seat);
         }
-        return ConfigureRouting(InChain(current.value));
+        ConfigureRouting(InChain(current));
+        return true;
     }
 
     [[nodiscard]] auto ActionDown(ActionID id, PlayerSeat seat = kPrimarySeat) const noexcept -> bool {

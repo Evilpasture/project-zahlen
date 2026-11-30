@@ -239,8 +239,8 @@ static_assert(std::is_standard_layout_v<Entity> && std::is_trivially_copyable_v<
 static_assert(std::is_standard_layout_v<BufferID> && std::is_trivially_copyable_v<BufferID>);
 static_assert(std::is_standard_layout_v<TextureID> && std::is_trivially_copyable_v<TextureID>);
 static_assert(std::is_standard_layout_v<MaterialID> && std::is_trivially_copyable_v<MaterialID>);
+static_assert(std::is_standard_layout_v<MeshID> && std::is_trivially_copyable_v<MeshID>);
 static_assert(std::is_standard_layout_v<BufferUsage> && std::is_trivially_copyable_v<BufferUsage>);
-static_assert(std::is_standard_layout_v<Mesh> && std::is_trivially_copyable_v<Mesh>);
 static_assert(std::is_standard_layout_v<VertexPosition> && std::is_trivially_copyable_v<VertexPosition>);
 static_assert(std::is_standard_layout_v<VertexTangentFrame> && std::is_trivially_copyable_v<VertexTangentFrame>);
 static_assert(std::is_standard_layout_v<VertexSurface> && std::is_trivially_copyable_v<VertexSurface>);
@@ -270,14 +270,5 @@ static_assert(std::is_standard_layout_v<SphereMeshDesc> && std::is_trivially_cop
 static_assert(std::is_standard_layout_v<CylinderMeshDesc> && std::is_trivially_copyable_v<CylinderMeshDesc>);
 static_assert(std::is_standard_layout_v<ConeMeshDesc> && std::is_trivially_copyable_v<ConeMeshDesc>);
 static_assert(std::is_standard_layout_v<TetrahedronMeshDesc> && std::is_trivially_copyable_v<TetrahedronMeshDesc>);
-
-// Pipeline configuration crosses via ChainInNode, either as a
-// whole GraphicsSettings or as individual sub-slices.
-static_assert(std::is_standard_layout_v<GraphicsSettings> && std::is_trivially_copyable_v<GraphicsSettings>);
-static_assert(std::is_standard_layout_v<GISettings> && std::is_trivially_copyable_v<GISettings>);
-static_assert(std::is_standard_layout_v<ShadowSettings> && std::is_trivially_copyable_v<ShadowSettings>);
-static_assert(std::is_standard_layout_v<RayTracingConfig> && std::is_trivially_copyable_v<RayTracingConfig>);
-static_assert(std::is_standard_layout_v<EnvironmentSettings> && std::is_trivially_copyable_v<EnvironmentSettings>);
-static_assert(std::is_standard_layout_v<AAState> && std::is_trivially_copyable_v<AAState>);
 
 } // namespace ZHLN::COM

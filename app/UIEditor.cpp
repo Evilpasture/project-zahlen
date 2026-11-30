@@ -562,9 +562,9 @@ void SaveTree(const GUI::UINode& tree, std::string_view path);
 void LoadTree(Session& session, std::string_view path);
 
 // Explicit host composition: both windows submit copied geometry before Tick.
-auto DrawPreview(ZHLN::COM::IEngine& engine, Session& session) -> ZHLN::COM::Result<void> {
+void DrawPreview(ZHLN::COM::IEngine& engine, Session& session) {
     const auto previewSize = engine.WindowExtent(session.previewID);
-    if (!previewSize.width || !previewSize.height) return {};
+    if (!previewSize.width || !previewSize.height) return;
     session.previewGui.SetFontAtlas(session.fontAtlas);
     GUI::Frame gui = session.previewGui.BeginFrame(
         session.previewInput = session.hostUI->ConsumeInput(session.dt, session.previewID)
@@ -583,7 +583,7 @@ auto DrawPreview(ZHLN::COM::IEngine& engine, Session& session) -> ZHLN::COM::Res
         }
     );
     const ZHLN::UIDrawData uiData = std::move(gui).End();
-    return session.hostUI->Submit(uiData, session.previewID);
+    session.hostUI->Submit(uiData, session.previewID);
 }
 
 [[nodiscard]] auto PreviewIsRunning(ZHLN::COM::IEngine& engine, const Session& session) -> bool {
@@ -681,11 +681,8 @@ void LoadTree(Session& session, std::string_view path) {
 // published for a window into that window's acquired target, which is why this
 // does not touch a FrameScope: it runs in the UI phase, before any frame is
 // acquired.
-auto SubmitEditorUI(ZHLN::COM::IEngine& engine, Session& session) -> ZHLN::COM::Result<void> {
-    ZHLN::COM::HostInputInfo state {};
-    if (const auto read = engine.ReadHostInput(engine.PrimaryWindow(), false); read.HasValue()) {
-        state = read.value;
-    }
+void SubmitEditorUI(ZHLN::COM::IEngine& engine, Session& session) {
+    const ZHLN::COM::HostInputInfo state = engine.ReadHostInput(engine.PrimaryWindow(), false);
     const bool uiOwnsKeyboard = session.editorGui.IsTextInputFocused() || session.editorCaptureKeyboard;
 
     const bool xformWasActive = session.xform != XformMode::None;
@@ -816,9 +813,9 @@ auto SubmitEditorUI(ZHLN::COM::IEngine& engine, Session& session) -> ZHLN::COM::
     ZHLN::UIDrawData uiData = std::move(gui).End();
     session.editorCaptureKeyboard = uiData.wantsCaptureKeyboard;
     if (uiData.Empty()) {
-        return {};
+        return;
     }
-    return session.hostUI->Submit(std::move(uiData));
+    session.hostUI->Submit(std::move(uiData));
 
 }
 
@@ -851,19 +848,16 @@ auto main(int argc, char* argv[]) -> int {
                 ZHLN::COM::LoggerView{engine.Logger()}.Warn("Font load failed ({}); using embedded default.", baked.error());
             }
         }
-        auto Tick(ZHLN::COM::IEngine& engine, float dt) -> std::expected<void, ZHLN::ErrorCode> {
+        void Tick(ZHLN::COM::IEngine& engine, float dt) {
             ui->BeginFrame();
             UpdateEditor(engine, *session, dt);
             session->fontAtlas = ui->GetFontAtlas();
             session->editorGui.SetFontAtlas(session->fontAtlas);
             session->previewGui.SetFontAtlas(session->fontAtlas);
-            const auto submitted = SubmitEditorUI(engine, *session);
-            if (!submitted.HasValue()) return std::unexpected(submitted.error);
+            SubmitEditorUI(engine, *session);
             if (PreviewIsRunning(engine, *session)) {
-                const auto preview = DrawPreview(engine, *session);
-                if (!preview.HasValue()) return std::unexpected(preview.error);
+                DrawPreview(engine, *session);
             }
-            return {};
         }
         void Stop(ZHLN::COM::IEngine& engine) {
             StopPreview(engine, *session);

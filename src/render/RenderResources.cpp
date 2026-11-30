@@ -68,6 +68,42 @@ auto RenderContext::GetGPUMaterial(MaterialID id) const noexcept -> std::optiona
     return std::nullopt;
 }
 
+auto RenderContext::CreateMeshID(Mesh mesh) noexcept -> MeshID {
+    return _impl->geometry.AllocateMeshID(mesh);
+}
+
+auto RenderContext::ResolveMeshID(MeshID id) const noexcept -> std::optional<Mesh> {
+    if (const auto found = _impl->geometry.ResolveMeshID(id)) {
+        return *found;
+    }
+    return std::nullopt;
+}
+
+auto RenderContext::GetGPUMeshID(AssetID id) const noexcept -> std::optional<MeshID> {
+    if (const auto found = _impl->geometry.FindMeshID(id)) {
+        return *found;
+    }
+    return std::nullopt;
+}
+
+auto RenderContext::RegisterGPUMeshID(AssetID id, MeshID meshId) noexcept -> bool {
+    return _impl->geometry.RegisterMeshID(id, meshId);
+}
+
+void RenderContext::DestroyMeshID(MeshID id) noexcept {
+    if (const auto removed = _impl->geometry.EraseMeshID(id)) {
+        DestroyMesh(*removed);
+    }
+}
+
+void RenderContext::SetMeshVertexCount(MeshID id, uint32_t vertexCount) noexcept {
+    if (auto found = _impl->geometry.ResolveMeshIDMut(id)) {
+        found->vertexCount = vertexCount;
+        const Mesh updated = *found;
+        _impl->geometry.SyncMeshAliases(id, updated);
+    }
+}
+
 void RenderContext::RegisterGPUMesh(AssetID id, Mesh mesh) noexcept {
     _impl->geometry.RegisterMesh(id, mesh);
 }
@@ -1047,6 +1083,21 @@ void RenderContext::SetAAState(AAState state) {
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic pop
 #endif
+
+auto RenderContext::BuildMeshBLAS(MeshID id) noexcept -> RenderResult {
+    auto found = _impl->geometry.ResolveMeshIDMut(id);
+    if (!found) {
+        return std::unexpected(RenderFeatureError::UnresolvedMeshID);
+    }
+    Mesh updated = *found;
+    auto res     = BuildMeshBLAS(updated);
+    if (!res) {
+        return res;
+    }
+    *found = updated;
+    _impl->geometry.SyncMeshAliases(id, updated);
+    return {};
+}
 
 auto RenderContext::BuildMeshBLAS(Mesh& mesh) noexcept -> RenderResult {
     auto& impl = *_impl;

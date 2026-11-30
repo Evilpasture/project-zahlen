@@ -135,13 +135,13 @@ auto main(int argc, char* argv[]) -> int {
 
     {
         auto& entities = *engine->Entities();
-        ZHLN::GraphicsSettings gfx      = engine->Graphics()->Settings().ValueOr(ZHLN::GraphicsSettings {});
+        ZHLN::GraphicsSettings gfx      = engine->Graphics()->Settings();
         gfx.post.exposure               = 0.12f;
         gfx.post.tonemapper             = 1;
         gfx.environment.ambientExposure = 2.0f;
         gfx.shadows.width               = std::clamp(radius * 8.0f, 32.0f, 4000.0f);
         gfx.shadows.resolution          = 2048;
-        (void)engine->Graphics()->ApplySettings(gfx);
+        engine->Graphics()->ApplySettings(gfx);
 
         const FVec3        sunPos = center + FVec3(radius * 4.0f, radius * 8.0f, radius * 3.0f);
         const ZHLN::Mat4x4 world  = ZHLN::ComposeTransform(sunPos, ZHLN::Quat::Identity(), FVec3::One());

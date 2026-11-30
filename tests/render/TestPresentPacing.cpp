@@ -56,7 +56,7 @@ struct PresentPacingSuite {
             if (!ZHLN::Test::ExpectTrue(!rc.PacedDeltaTime().HasValue())) {
                 return std::unexpected(PresentPacingTestError::UnexpectedPacedDelta);
             }
-            if (!ZHLN::Test::ExpectEq(rc.Info().ValueOr(ZHLN::COM::GraphicsDeviceInfo {}).pacingPolicy, ZHLN::PacingPolicy::Decoupled)) {
+            if (!ZHLN::Test::ExpectEq(rc.Info().pacingPolicy, ZHLN::PacingPolicy::Decoupled)) {
                 return std::unexpected(PresentPacingTestError::InfoPolicyMismatch);
             }
             return {};
@@ -93,7 +93,7 @@ struct PresentPacingSuite {
             }
             auto& rc = *engine->Graphics();
 
-            const ZHLN::QualityLevel before = rc.Settings().ValueOr(ZHLN::GraphicsSettings {}).qualityPreset;
+            const ZHLN::QualityLevel before = rc.Settings().qualityPreset;
             // Past the governor's 90-frame patience: with no margin signal it
             // must never step the preset, whatever the default tier is.
             constexpr float dt = 1.0f / 60.0f;
@@ -103,7 +103,7 @@ struct PresentPacingSuite {
                     return std::unexpected(PresentPacingTestError::TickFailed);
                 }
             }
-            if (!ZHLN::Test::ExpectEq(rc.Settings().ValueOr(ZHLN::GraphicsSettings {}).qualityPreset, before)) {
+            if (!ZHLN::Test::ExpectEq(rc.Settings().qualityPreset, before)) {
                 return std::unexpected(PresentPacingTestError::GovernorSteppedDown);
             }
             return {};

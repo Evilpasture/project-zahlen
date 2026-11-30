@@ -87,7 +87,7 @@ consteval auto MakeEnumErrorTable() -> std::array<ErrorEnumEntry, Reflect::kEnum
 template <typename E>
     requires std::is_enum_v<E>
 [[nodiscard]] inline auto RegisterEnum(IErrorRegistry& registry) noexcept -> Result<void> {
-    (void) RegisterStaticErrorCategory<E>();
+    RegisterStaticErrorCategory<E>();
     static constexpr auto table = MakeEnumErrorTable<E>();
     return registry.RegisterCategory(
         Hash32(Reflect::ScopedTypeName<E>()),

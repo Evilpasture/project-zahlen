@@ -26,7 +26,7 @@ struct System::Impl {
     Entity                 resources {};
     AssetID                meshID {};
     MaterialID             materialID {};
-    Mesh                   debrisMesh {};
+    MeshID                 debrisMesh {};
     uint64_t               generation = 0;
     std::mt19937           rng {std::random_device {}()};
     auto                   Textures() {
@@ -34,9 +34,9 @@ struct System::Impl {
                                           &policy.s_GroundRingID, &policy.s_CraterTexID, &policy.s_CraterNormalTexID};
     }
     void DropDebrisMesh() {
-        if (debrisMesh.posBuffer != BufferID {} && generation == engine->DeviceGeneration()) {
+        if (debrisMesh != MeshID {} && generation == engine->DeviceGeneration()) {
             engine->Graphics()->UnregisterMesh(meshID);
-            (void)engine->Graphics()->DestroyMesh(debrisMesh);
+            engine->Graphics()->DestroyMesh(debrisMesh);
         }
         debrisMesh = {};
     }
@@ -83,7 +83,7 @@ struct System::Impl {
             }
             *textures[i] = built.value;
         }
-        if (debrisMesh.posBuffer == BufferID {}) {
+        if (debrisMesh == MeshID {}) {
             auto result = graphics.CreateMesh(
                 COM::InChain(COM::BoxMeshDesc {.halfExtents = {.5f, .5f, .5f}, .color = {.28f, .22f, .16f, 1}}, COM::MeshBuildOptions {.buildBLAS = false})
             );
@@ -216,7 +216,7 @@ auto System::Spawn(const SpawnInfo& info) -> std::expected<Entity, ErrorCode> {
     }
     _impl->emitters.push_back({root, debris, std::move(exp)});
     auto* audio = _impl->engine->Audio();
-    (void)audio->PostEvent(
+    audio->PostEvent(
         {.type       = AudioEventType::NoiseBurst3D,
          .position   = info.origin,
          .volume     = 1,
@@ -226,7 +226,7 @@ auto System::Spawn(const SpawnInfo& info) -> std::expected<Entity, ErrorCode> {
          .filterType = AudioFilterType::LowPass,
          .noiseType  = AudioNoiseType::Brownian}
     );
-    (void)audio->PostEvent(
+    audio->PostEvent(
         {.type     = AudioEventType::ToneSweep3D,
          .position = info.origin,
          .volume   = .85f,
@@ -235,7 +235,7 @@ auto System::Spawn(const SpawnInfo& info) -> std::expected<Entity, ErrorCode> {
          .duration = .45f,
          .waveType = AudioWaveformType::Sawtooth}
     );
-    (void)audio->PostEvent(
+    audio->PostEvent(
         {.type       = AudioEventType::NoiseBurst3D,
          .position   = info.origin,
          .volume     = .65f,
@@ -281,10 +281,8 @@ auto System::BeforeRender(COM::IEngine& engine, float dt) -> std::expected<void,
                 return spawned;
         Policy::UpdateGroup(exp.fireball, dt, false);
         Policy::UpdateGroup(exp.soilSmoke, dt, true);
-        Sink sink {*engine.Debug(), {}};
+        Sink sink {*engine.Debug()};
         _impl->policy.RenderBatchGPU(sink, exp);
-        if (!sink.result)
-            return sink.result;
         if (auto* state = entities.Get<EmitterState>(it->entity))
             state->age = exp.age;
         ++it;

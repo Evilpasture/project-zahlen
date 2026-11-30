@@ -165,17 +165,15 @@ struct RTRPBRReflectionTestSuite {
 
     static void DisableAAAndFreeCam(ZHLN::COM::IEngine& engine) {
         auto& reg = *engine.Entities();
-        if (const auto cams = reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>()) {
-            for (const ZHLN::Entity e: *cams) {
-                (void)e;
-                (void)engine.Graphics()->PatchSettings([](auto& gfx) { gfx.antiAliasing.mode        = ZHLN::AAMode::None; });
-            }
+        for (const ZHLN::Entity e: reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>()) {
+            (void)e;
+            engine.Graphics()->PatchSettings([](auto& gfx) { gfx.antiAliasing.mode        = ZHLN::AAMode::None; });
         }
-        (void)engine.Graphics()->SetAntiAliasing(ZHLN::AAState {.mode = ZHLN::AAMode::None});
+        engine.Graphics()->SetAntiAliasing(ZHLN::AAState {.mode = ZHLN::AAMode::None});
     }
 
     static void SetReflectionFlags(ZHLN::COM::IEngine& engine, int enableSSR, int enableRTR) {
-        (void)engine.Graphics()->PatchSettings([enableSSR, enableRTR](auto& gfx) {
+        engine.Graphics()->PatchSettings([enableSSR, enableRTR](auto& gfx) {
             gfx.environment.fullBright       = 0;
             gfx.environment.ambientExposure  = 6.0f;
             gfx.post.vignetteIntensity       = 0.0f;
@@ -225,7 +223,7 @@ struct RTRPBRReflectionTestSuite {
         return engine.Assets()->SpawnPlane(
             16.0f, {0.85f, 0.85f, 0.88f, 1.0f},
             mat
-        ).ValueOr(ZHLN::Entity {});
+        );
     }
 
     static ZHLN::Entity SpawnEmitter(ZHLN::COM::IEngine& engine, ZHLN::MaterialID mat, float x = 0.0f) {
@@ -233,7 +231,7 @@ struct RTRPBRReflectionTestSuite {
             {2.4f, 1.1f, 0.12f},
             ZHLN::COM::SpawnPose {.position = {x, 3.2, -1.2}},
             mat
-        ).ValueOr(ZHLN::Entity {});
+        );
     }
 
     static bool TickFrames(ZHLN::COM::IEngine& engine, uint32_t frames, uint32_t lostBefore) {
@@ -276,7 +274,7 @@ struct RTRPBRReflectionTestSuite {
         if (!s.engine) {
             return std::unexpected(RTRPBRError::EngineInitFailed);
         }
-        if (!s.engine->Graphics()->Info().ValueOr(ZHLN::COM::GraphicsDeviceInfo {}).rayTracingSupported) {
+        if (!s.engine->Graphics()->Info().rayTracingSupported) {
             ZHLN::Println("    [SKIP] Device has no raytracing; RTR PBR colour checks are not applicable.");
             s.engine = {};
             return s;

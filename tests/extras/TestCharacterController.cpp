@@ -133,7 +133,7 @@ struct CharacterHostSuite {
             const auto step = [&](Character::SeatIntent input, float yaw = 0) {
                 Character::Apply(entities, player, input, yaw, 1.0f / 60.0f);
                 ExpectTrue(pipeline->AdvanceFrame(1.0f / 60.0f).HasValue());
-                ExpectTrue(pipeline->CancelFrame().HasValue());
+                pipeline->CancelFrame();
             };
             for (int i = 0; i < 60; ++i)
                 step({});
@@ -187,7 +187,7 @@ struct CharacterHostSuite {
             const auto advance = [&] {
                 Character::Apply(entities, player, {.moveZ = 1}, 0, 1.0f / 60);
                 ExpectTrue(pipeline->AdvanceFrame(1.0f / 60).HasValue());
-                ExpectTrue(pipeline->CancelFrame().HasValue());
+                pipeline->CancelFrame();
             };
             for (int i = 0; i < 12; ++i)
                 advance();
@@ -223,7 +223,7 @@ struct CharacterHostSuite {
                 for (int i = 0; i < hz; ++i) {
                     Character::Apply(entities, player, {.moveZ = 1}, 0, 1.0f / hz);
                     ExpectTrue(pipeline->AdvanceFrame(1.0f / hz).HasValue());
-                    ExpectTrue(pipeline->CancelFrame().HasValue());
+                    pipeline->CancelFrame();
                 }
                 const auto position = engine->Simulation()->BodyPosition(body);
                 ExpectTrue(position.HasValue());

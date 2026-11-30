@@ -1180,14 +1180,14 @@ void ClientSession::SendRealtimeFrame(COM::IEngine& engine) {
     const auto* actions  = engine.Actions();
     m_lastControls       = {};
     const auto cameras   = entities.EntitiesWith<Components::MainCameraTagComponent>();
-    if (cameras && !cameras->empty()) {
-        if (const auto* cameraComp = entities.Get<Components::CameraComponent>((*cameras)[0])) {
+    if (!cameras.empty()) {
+        if (const auto* cameraComp = entities.Get<Components::CameraComponent>(cameras[0])) {
             m_lastControls.yaw = cameraComp->camera.yaw.value;
         }
     } else {
         const auto allCams = entities.EntitiesWith<Components::CameraComponent>();
-        if (allCams && !allCams->empty()) {
-            if (const auto* cameraComp = entities.Get<Components::CameraComponent>((*allCams)[0])) {
+        if (!allCams.empty()) {
+            if (const auto* cameraComp = entities.Get<Components::CameraComponent>(allCams[0])) {
                 m_lastControls.yaw = cameraComp->camera.yaw.value;
             }
         }

@@ -172,7 +172,7 @@ struct PhysicsTestSuite {
             ZHLN::Test::ExpectFalse(ignored.hasHit);
 
             const auto nearby = sim.BodiesInSphere(DVec3 {0.0, 0.0, 5.0}, 2.5f);
-            ZHLN::Test::ExpectTrue(nearby.has_value() && nearby->size() == 1u);
+            ZHLN::Test::ExpectEq(nearby.size(), size_t {1});
 
             const std::array<ZHLN::Physics::BodyID, 1> toDestroy {ZHLN::Physics::BodyID(target.value)};
             sim.DestroyBodies(ZHLN::COM::Span<const ZHLN::Physics::BodyID>(toDestroy.data(), toDestroy.size()));
@@ -390,12 +390,8 @@ struct PhysicsTestSuite {
             // Rotated convex Overlap query catches both crate and wall when stretched along Z.
             const ZHLN::Quat yaw90 = ZHLN::Quat::FromAxisAngle(FVec3 {0.0f, 1.0f, 0.0f}, ZHLN::RadF {std::numbers::pi_v<float> * 0.5f});
             const auto       hits  = sim.Overlap(ZHLN::Physics::Box {{4.0f, 2.0f, 1.0f}}, DVec3 {0.0, 1.5, 3.5}, yaw90);
-            ZHLN::Test::ExpectTrue(hits.has_value());
-            if (hits.has_value()) {
-                const auto& vec = *hits;
-                ZHLN::Test::ExpectTrue(std::ranges::find(vec, ZHLN::Physics::BodyID(wall.value)) != vec.end());
-                ZHLN::Test::ExpectTrue(std::ranges::find(vec, ZHLN::Physics::BodyID(crate.value)) != vec.end());
-            }
+            ZHLN::Test::ExpectTrue(std::ranges::find(hits, ZHLN::Physics::BodyID(wall.value)) != hits.end());
+            ZHLN::Test::ExpectTrue(std::ranges::find(hits, ZHLN::Physics::BodyID(crate.value)) != hits.end());
             return {};
         }
 
@@ -559,35 +555,28 @@ struct PhysicsTestSuite {
             ZHLN::Test::ExpectTrue(castDown.HasValue() && castDown.value.hasHit && castDown.value.bodyID == floor.value);
 
             const auto overlapped = sim.Overlap(ZHLN::Physics::Sphere {0.5f}, DVec3 {0.0, 2.0, 0.0});
-            ZHLN::Test::ExpectTrue(overlapped.has_value() &&
-                                   std::ranges::find(*overlapped, ZHLN::Physics::BodyID(sensor.value)) != overlapped->end());
+            ZHLN::Test::ExpectTrue(std::ranges::find(overlapped, ZHLN::Physics::BodyID(sensor.value)) != overlapped.end());
 
             bool sawAdded      = false;
             bool sawRemoved    = false;
             bool sawFloorHit   = false;
             for (int step = 0; step < 90; ++step) {
                 sim.Step(1.0f / 60.0f);
-                if (const auto trig = sim.TriggerEvents(); trig.has_value()) {
-                    for (const auto& ev : *trig) {
-                        if (ev.sensorBody == sensor.value && ev.otherBody == ball.value) {
-                            ZHLN::Test::ExpectTrue(ev.sensorEntity == sensorEntity);
-                            ZHLN::Test::ExpectTrue(ev.otherEntity == ballEntity);
-                            if (ev.type == ZHLN::Physics::ContactType::Added) sawAdded = true;
-                            if (ev.type == ZHLN::Physics::ContactType::Removed) sawRemoved = true;
-                        }
+                for (const auto& ev : sim.TriggerEvents()) {
+                    if (ev.sensorBody == sensor.value && ev.otherBody == ball.value) {
+                        ZHLN::Test::ExpectTrue(ev.sensorEntity == sensorEntity);
+                        ZHLN::Test::ExpectTrue(ev.otherEntity == ballEntity);
+                        if (ev.type == ZHLN::Physics::ContactType::Added) sawAdded = true;
+                        if (ev.type == ZHLN::Physics::ContactType::Removed) sawRemoved = true;
                     }
                 }
-                if (const auto sens = sim.SensorEvents(); sens.has_value()) {
-                    for (const auto& sc : *sens) {
-                        ZHLN::Test::ExpectTrue(sc.isSensor);
-                        ZHLN::Test::ExpectEq(sc.impulse, 0.0f);
-                    }
+                for (const auto& sc : sim.SensorEvents()) {
+                    ZHLN::Test::ExpectTrue(sc.isSensor);
+                    ZHLN::Test::ExpectEq(sc.impulse, 0.0f);
                 }
-                if (const auto cont = sim.ContactEvents(); cont.has_value()) {
-                    for (const auto& c : *cont) {
-                        if (!c.isSensor && (c.body1 == floor.value || c.body2 == floor.value)) {
-                            sawFloorHit = true;
-                        }
+                for (const auto& c : sim.ContactEvents()) {
+                    if (!c.isSensor && (c.body1 == floor.value || c.body2 == floor.value)) {
+                        sawFloorHit = true;
                     }
                 }
             }
@@ -609,13 +598,11 @@ struct PhysicsTestSuite {
                 sim.SetVelocity(character.value, FVec3 {0.0f, -1.0f, 0.0f});
                 sim.Step(1.0f / 60.0f);
                 bool sawCharacterTrigger = false;
-                if (const auto trig = sim.TriggerEvents(); trig.has_value()) {
-                    for (const auto& ev : *trig) {
-                        if (ev.sensorBody == sensor.value && ev.otherBody == character.value) {
-                            ZHLN::Test::ExpectTrue(ev.sensorEntity == sensorEntity);
-                            ZHLN::Test::ExpectTrue(ev.otherEntity == charEntity);
-                            sawCharacterTrigger = true;
-                        }
+                for (const auto& ev : sim.TriggerEvents()) {
+                    if (ev.sensorBody == sensor.value && ev.otherBody == character.value) {
+                        ZHLN::Test::ExpectTrue(ev.sensorEntity == sensorEntity);
+                        ZHLN::Test::ExpectTrue(ev.otherEntity == charEntity);
+                        sawCharacterTrigger = true;
                     }
                 }
                 ZHLN::Test::ExpectTrue(sawCharacterTrigger);

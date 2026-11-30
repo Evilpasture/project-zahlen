@@ -75,10 +75,10 @@ struct LightningHostSuite {
                 return {};
             auto& entities = *engine->Entities();
             auto& gfx      = *engine->Graphics();
-            float exposure = gfx.Settings().ValueOr(GraphicsSettings {}).environment.ambientExposure;
+            float exposure = gfx.Settings().environment.ambientExposure;
             auto  binding  = *entities.Get<Components::MeshComponent>(*bolt);
             auto  initial  = gfx.FindMesh(binding.meshAsset);
-            if (!ExpectTrue(initial.HasValue() && initial.value.posBuffer != BufferID {}))
+            if (!ExpectTrue(initial.HasValue() && initial.value.IsValid()))
                 return {};
             ExpectTrue(host.BeforeRender(*engine.Get(), .02f).has_value());
             auto state = *entities.Get<Lightning::BoltState>(*bolt);
@@ -89,13 +89,13 @@ struct LightningHostSuite {
             auto rebound = gfx.FindMesh(binding.meshAsset);
             ExpectTrue(rebound.HasValue());
             if (rebound.HasValue())
-                ExpectEq(rebound.value.posBuffer, initial.value.posBuffer);
+                ExpectEq(rebound.value, initial.value);
             ExpectTrue(engine->RecreateGraphicsDevice().HasValue());
             ExpectTrue(host.BeforeRender(*engine.Get(), 0).has_value());
             ExpectTrue(gfx.FindMesh(binding.meshAsset).HasValue());
             ExpectTrue(gfx.FindMaterial(binding.materialAsset).HasValue());
             ExpectEq(entities.Get<Lightning::BoltState>(*bolt)->visibleVertices, state.visibleVertices);
-            ExpectEq(gfx.Settings().ValueOr(GraphicsSettings {}).environment.ambientExposure, exposure);
+            ExpectEq(gfx.Settings().environment.ambientExposure, exposure);
             ExpectTrue(host.BeforeRender(*engine.Get(), .03f).has_value());
             ExpectTrue(host.BeforeRender(*engine.Get(), .05f).has_value());
             auto* live = entities.Get<Lightning::BoltState>(*bolt);
@@ -117,16 +117,13 @@ struct LightningHostSuite {
             if (!ExpectTrue(bolt.has_value()))
                 return {};
             auto beforeLights = engine->Entities()->EntitiesWith<Components::LightComponent>();
-            if (!ExpectTrue(beforeLights.has_value()))
-                return {};
-            ExpectEq(beforeLights->size(), size_t(2));
+            ExpectEq(beforeLights.size(), size_t(2));
             for (int i = 0; i < 30; ++i)
                 ExpectTrue(host.BeforeRender(*engine.Get(), .05f).has_value());
             ExpectEq(host.Size(), size_t(0));
             ExpectTrue(engine.cast<COM::IFramePipeline>()->AdvanceFrame(0).HasValue());
-            ExpectTrue(engine.cast<COM::IFramePipeline>()->CancelFrame().HasValue());
-            if (const auto afterLights = engine->Entities()->EntitiesWith<Components::LightComponent>(); ExpectTrue(afterLights.has_value()))
-                ExpectEq(afterLights->size(), size_t(0));
+            engine.cast<COM::IFramePipeline>()->CancelFrame();
+            ExpectEq(engine->Entities()->EntitiesWith<Components::LightComponent>().size(), size_t(0));
             ExpectTrue(host.Spawn({0, 30, 0}, {}, {0, 10, 30}).has_value());
             engine->ClearScene();
             ExpectTrue(host.BeforeRender(*engine.Get(), 0).has_value());

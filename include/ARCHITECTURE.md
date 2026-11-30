@@ -286,8 +286,8 @@ remaining "handle" spellings in the tree are OS/API words (`CloseHandle`,
 | `VoiceID`, `AudioBus`, `AudioBusID`, `AudioAttenuationModel`, `AudioPlaybackMode`, `AudioReverbPreset`, `AudioAttenuationDesc`, `AudioOcclusionDesc`, `AudioReverbConfig`, `AudioFilterType`, `AudioWaveformType`, `AudioNoiseType` | `Zahlen/Audio/AudioTypes.hpp` | audio and its callers; no renderer is involved |
 | `UIBatch`, `UIDrawData` | `Zahlen/GUI/UIData.hpp` | GUI produces it, the renderer's `RenderUI` consumes it |
 | `GlyphMetric`, `FontAtlas` | `Zahlen/GUI/Font.hpp` | text layout and the atlas bake |
-| `TextureID`, `RenderTextureID`, `BufferID`, `PipelineID`, `ResourceGroupID`, `SystemTextures`, `FrameTarget` | `Zahlen/Render/RenderIDs.hpp` | the renderer and the components that hold a GPU resource — deliberately free of Jolt |
-| `Mesh`, `MeshletStreams`, `DrawFlags`, `CSGOperation`, `CSGModifier` | `Zahlen/Render/Types.hpp` | the renderer (`Material` and `MaterialBuildDesc` stay private in `src/render/Material.hpp`) |
+| `TextureID`, `RenderTextureID`, `BufferID`, `PipelineID`, `MeshID`, `ResourceGroupID`, `SystemTextures`, `FrameTarget` | `Zahlen/Render/RenderIDs.hpp` | the renderer and the components that hold a GPU resource — deliberately free of Jolt |
+| `DrawFlags`, `CSGOperation`, `CSGModifier` | `Zahlen/Render/Types.hpp` | the renderer (`Mesh`, `MeshletStreams`, `Material`, and `MaterialBuildDesc` stay private in `src/render/Mesh.hpp` and `src/render/Material.hpp`) |
 | `MeshletDesc`, `MeshletBuildResult`, the `kMeshlet*` limits | `Zahlen/Render/Meshlet.hpp` | the meshlet cooker and the renderer |
 
 Two consequences are the point of the split. Editing a renderer struct
@@ -865,11 +865,14 @@ arrive as a refcounted `IArrayView<T>*` whose `Items()` span is copied into the
 caller's `std::vector` or `std::string` before `Ref` releases the view on the
 producer's allocator.
 
-So the restatement that the ABI forces is a wire detail, not the API. Variable
-sequences cross once via `Result<IArrayView<T>*>` (`WindowsRaw`,
-`EntitiesWithRaw`, `BodiesInSphereRaw`, `PrefabVirtualPathRaw`,
-`InstantiateRaw`) and surface in the header as `std::expected<std::vector<T>,
-ErrorCode>` or zero-copy `Ref<IArrayView<T>>` (`EntitiesWithView`). `GamepadState` is the one thing that
+So the restatement that the ABI forces is a wire detail, not the API. Infallible
+variable sequences cross directly via `IArrayView<T>*` (`WindowsRaw`,
+`EntitiesWithRaw`, `BodiesInSphereRaw`, `ContactEventsRaw`, `TriggerEventsRaw`,
+`SerializeBindingsRaw`, `SnapshotSettingsRaw`) and surface in the header as plain
+`std::vector<T>` / `std::string` or zero-copy `Ref<IArrayView<T>>` (`*View()`),
+while genuinely fallible variable sequences cross via `Result<IArrayView<T>*>`
+(`ReadFileRaw`, `PrefabVirtualPathRaw`, `InstantiateRaw`) and surface as
+`std::expected<std::vector<T>, ErrorCode>`. `GamepadState` is the one thing that
 genuinely does not cross, because `std::bitset` is built out of a base class
 in libstdc++ and is therefore not standard layout -- the scalar queries answer
 the same questions.

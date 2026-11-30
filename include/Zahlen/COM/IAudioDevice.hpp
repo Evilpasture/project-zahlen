@@ -29,12 +29,12 @@ struct IAudioDevice : IObject {
     [[nodiscard]] virtual bool Initialized() const noexcept = 0;
 
     // Queued, not played here: the mixer drains events on its own thread.
-    // Supported node: AudioEvent.
-    virtual Result<void> PostEvent(const ChainInNode* eventChain) noexcept = 0;
+    // Supported node: AudioEvent. No-op when uninitialized or headless.
+    virtual void PostEvent(const ChainInNode* eventChain) noexcept = 0;
 
     // Supported node: VoiceDesc (nullptr uses default VoiceDesc). Returns
     // VoiceID {} inside the Result when the encoded bytes are empty or
-    // every voice slot is taken; returns a Error on chain validation failure.
+    // every voice slot is taken; returns an Error on chain validation failure.
     virtual Result<VoiceID> CreateVoice(Span<const uint8_t> encodedBytes, const ChainInNode* voiceChain) noexcept = 0;
 
     virtual void               PlayVoice(VoiceID voice) noexcept = 0;
@@ -49,16 +49,21 @@ struct IAudioDevice : IObject {
 
     // --- Ergonomics: compiled in the consumer's TU, never in the library ---
 
-    auto PostEvent(const AudioEvent& event) noexcept -> Result<void> {
-        return PostEvent(InChain(event));
+    void PostEvent(const AudioEvent& event) noexcept {
+        PostEvent(InChain(event));
     }
 
-    [[nodiscard]] auto CreateVoice(Span<const uint8_t> encodedBytes, const VoiceDesc& desc) noexcept -> Result<VoiceID> {
+    [[nodiscard]] auto TryCreateVoice(Span<const uint8_t> encodedBytes, const VoiceDesc& desc) noexcept
+        -> Result<VoiceID> {
         return CreateVoice(encodedBytes, InChain(desc));
     }
 
-    [[nodiscard]] auto CreateVoice(Span<const uint8_t> encodedBytes, bool spatialized, bool looping = false,
-                                   float volume = 1.0F, float pitch = 1.0F) noexcept -> Result<VoiceID> {
+    auto CreateVoice(Span<const uint8_t> encodedBytes, const VoiceDesc& desc) noexcept -> VoiceID {
+        return TryCreateVoice(encodedBytes, desc).ValueOr(VoiceID {});
+    }
+
+    auto CreateVoice(Span<const uint8_t> encodedBytes, bool spatialized, bool looping = false,
+                     float volume = 1.0F, float pitch = 1.0F) noexcept -> VoiceID {
         VoiceDesc desc {};
         desc.spatialized = spatialized;
         desc.looping     = looping;

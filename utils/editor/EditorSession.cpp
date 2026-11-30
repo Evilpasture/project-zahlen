@@ -97,9 +97,7 @@ auto Session::Draw(COM::IEngine& engine, HostUI& hostUI, float dt) -> std::expec
         }
     );
 
-    auto result = hostUI.Submit(std::move(ui).End());
-    if (!result.HasValue())
-        return std::unexpected(result.error);
+    hostUI.Submit(std::move(ui).End());
     return {};
 }
 void Session::ReleaseFallbackMeshes(COM::IEngine& engine) {
@@ -107,9 +105,9 @@ void Session::ReleaseFallbackMeshes(COM::IEngine& engine) {
     const uint64_t gen      = engine.DeviceGeneration();
     for (auto& [key, entry]: _fallbackMeshes) {
         (void)key;
-        if (entry.mesh.posBuffer != BufferID {} && entry.generation == gen) {
+        if (entry.mesh != MeshID {} && entry.generation == gen) {
             graphics.UnregisterMesh(entry.assetID);
-            (void)graphics.DestroyMesh(entry.mesh);
+            graphics.DestroyMesh(entry.mesh);
         }
     }
     _fallbackMeshes.clear();
@@ -125,14 +123,13 @@ auto Session::RefreshPrimitives(COM::IEngine& engine) -> std::expected<void, Err
         const Entity entity = Entity::Unpack(entry.first);
         if (entities.IsAlive(entity) && !entities.Get<Components::PendingDestroy>(entity))
             return false;
-        if (entry.second.mesh.posBuffer != BufferID {} && entry.second.generation == gen) {
+        if (entry.second.mesh != MeshID {} && entry.second.generation == gen) {
             graphics.UnregisterMesh(entry.second.assetID);
-            (void)graphics.DestroyMesh(entry.second.mesh);
+            graphics.DestroyMesh(entry.second.mesh);
         }
         return true;
     });
-    if (const auto sources = entities.EntitiesWith<Components::SceneSourceComponent>())
-        for (auto entity: *sources) {
+    for (auto entity: entities.EntitiesWith<Components::SceneSourceComponent>()) {
         auto source = *entities.Get<Components::SceneSourceComponent>(entity);
         if (source.shape == Scene::ShapeKind::Prefab || source.shape == Scene::ShapeKind::Empty || entities.Get<Components::PendingDestroy>(entity))
             continue;
@@ -162,8 +159,8 @@ auto Session::RefreshPrimitives(COM::IEngine& engine) -> std::expected<void, Err
             if (fallback.generation != gen) {
                 fallback.mesh = {};
             }
-            if (fallback.mesh.posBuffer == BufferID {}) {
-                COM::Result<Mesh>           result = COM::Error::InvalidArgument;
+            if (fallback.mesh == MeshID {}) {
+                COM::Result<MeshID>         result = COM::Error::InvalidArgument;
                 const COM::MeshBuildOptions options {.buildBLAS = _buildBLAS};
                 const FVec4                 color = it->second.baseColor;
                 switch (source.shape) {
@@ -311,12 +308,10 @@ auto Session::Pick(COM::IEngine& engine, const Camera& camera, const ViewportRec
     if (hit.hasHit) {
         auto& entities = *engine.Entities();
         auto  findRole = [&]<typename CompT>() -> Entity {
-            if (const auto matched = entities.EntitiesWith<CompT>()) {
-                for (auto entity: *matched) {
-                    auto* body = entities.Get<CompT>(entity);
-                    if (body && body->bodyID == hit.bodyID && !entities.Get<Components::PendingDestroy>(entity))
-                        return entity;
-                }
+            for (auto entity: entities.EntitiesWith<CompT>()) {
+                auto* body = entities.Get<CompT>(entity);
+                if (body && body->bodyID == hit.bodyID && !entities.Get<Components::PendingDestroy>(entity))
+                    return entity;
             }
             return Entity {};
         };
@@ -339,10 +334,7 @@ auto Session::Frame(COM::IEngine& engine, HostUI& hostUI, float dt) -> std::expe
     if (auto ready = RefreshPrimitives(engine); !ready)
         return ready;
     hostUI.BeginFrame();
-    auto read = engine.ReadHostInput(engine.PrimaryWindow(), false);
-    if (!read.HasValue())
-        return std::unexpected(read.error);
-    const COM::HostInputInfo& input = read.value;
+    const COM::HostInputInfo input = engine.ReadHostInput(engine.PrimaryWindow(), false);
     auto& entities     = *engine.Entities();
     auto& gui          = hostUI.Context();
     auto  cameraEntity = entities.SingletonEntity<Components::MainCameraTagComponent>();
@@ -357,8 +349,7 @@ auto Session::Frame(COM::IEngine& engine, HostUI& hostUI, float dt) -> std::expe
     if (auto box = gui.GetLastFrameRect("InspectorPanel"))
         right = std::clamp(box->x, left, float(extent.width));
     ViewportRect viewport {.x = uint32_t(left), .y = 0, .width = uint32_t(right - left), .height = extent.height};
-    if (const auto vp = engine.Graphics()->SetViewport(viewport); !vp.HasValue())
-        return std::unexpected(vp.error);
+    engine.Graphics()->SetViewport(viewport);
     bool keyboard        = gui.IsTextInputFocused();
     bool transformActive = state.transformMode != State::TransformMode::None;
     UpdateTransformMode(entities, input, state, camera, SceneViewport {viewport.x, viewport.y, viewport.width, viewport.height}, keyboard);
@@ -398,7 +389,7 @@ auto Session::Frame(COM::IEngine& engine, HostUI& hostUI, float dt) -> std::expe
             FreeCam::Drive(component->camera, FreeCam::Component {.speed = 25}, FreeCam::ReadInput(*engine.Actions()), dt);
     auto finished = pipeline->FinishFrame();
     if (!finished.HasValue()) {
-        (void) pipeline->CancelFrame();
+        pipeline->CancelFrame();
         return std::unexpected(finished.error);
     }
     return {};
@@ -407,8 +398,8 @@ void Session::Stop(COM::IEngine& engine) {
     if (_engine.Get() != &engine)
         return;
     if (auto pipeline = COM::Ref<COM::IFramePipeline>::Adopt(engine.Query<COM::IFramePipeline>()); pipeline && pipeline->FramePending())
-        (void) pipeline->CancelFrame();
-    (void)engine.Graphics()->SetViewport(_previousViewport);
+        pipeline->CancelFrame();
+    engine.Graphics()->SetViewport(_previousViewport);
     ReleaseFallbackMeshes(engine);
     _started = false;
     _materials.clear();

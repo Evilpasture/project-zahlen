@@ -96,15 +96,15 @@ void ClearArena(ZHLN::COM::IEngine& engine, std::span<const ZHLN::Entity> entiti
     auto& ents   = *engine.Entities();
     auto& assets = *engine.Assets();
 
-    ZHLN::GraphicsSettings gfx      = engine.Graphics()->Settings().ValueOr(ZHLN::GraphicsSettings {});
+    ZHLN::GraphicsSettings gfx      = engine.Graphics()->Settings();
     gfx.environment.ambientExposure = kAmbientExposure;
     gfx.environment.skyZenith       = kSkyZenith;
     gfx.environment.skyHorizon      = kSkyHorizon;
     gfx.environment.skyGround       = kSkyGround;
-    (void)engine.Graphics()->ApplySettings(gfx);
+    engine.Graphics()->ApplySettings(gfx);
 
-    auto pushSpawned = [&](ZHLN::COM::Result<ZHLN::Entity> spawned) {
-        if (spawned.HasValue() && spawned.value != ZHLN::Entity {}) entities.push_back(spawned.value);
+    auto pushSpawned = [&](ZHLN::Entity spawned) {
+        if (spawned != ZHLN::Entity {}) entities.push_back(spawned);
     };
 
     pushSpawned(assets.SpawnPlane(24.0f, {0.32f, 0.34f, 0.38f, 1.0f}, ZHLN::COM::SpawnPhysicsDesc {}));
@@ -282,7 +282,7 @@ auto main(int argc, char* argv[]) -> int {
     }
 
     const uint32_t autoProvokeFrame = EnvironmentU32("ZHLN_PROVOKE_DEVICE_LOST_FRAME");
-    const auto     info             = engine->Graphics()->Info().ValueOr(ZHLN::COM::GraphicsDeviceInfo {});
+    const auto     info             = engine->Graphics()->Info();
     ZHLN::COM::Log(engine->Logger(),
         "Ready (pid={}, {}, gpu={}). F9, Ctrl+\\, or kill -USR1 {} triggers RecreateGraphicsDevice.",
         ZHLN::GetPID(), engineConfig.headless ? "headless" : "windowed", std::string_view(info.gpuName), ZHLN::GetPID());

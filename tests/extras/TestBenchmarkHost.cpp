@@ -40,7 +40,7 @@ struct BenchmarkHostSuite {
                 ExpectEq(viewer.GetFrameTelemetry().CapturedFrames(), samples);
                 auto data = std::move(ui).End();
                 ExpectTrue(!data.Empty());
-                ExpectTrue(host.Submit(std::move(data)).HasValue());
+                host.Submit(std::move(data));
                 ExpectTrue(engine->Tick(1.f / 60).HasValue());
             }
             viewer.GetFrameTelemetry().StopCapture();

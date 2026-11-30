@@ -80,17 +80,15 @@ struct RayTracedNoiseStabilityTestSuite {
 
     static void SetAA(ZHLN::COM::IEngine& engine, ZHLN::AAMode mode) {
         auto& reg = *engine.Entities();
-        if (const auto cams = reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>()) {
-            for (const ZHLN::Entity e: *cams) {
-                (void)e;
-                (void)engine.Graphics()->PatchSettings([mode](auto& gfx) { gfx.antiAliasing.mode        = mode; });
-            }
+        for (const ZHLN::Entity e: reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>()) {
+            (void)e;
+            engine.Graphics()->PatchSettings([mode](auto& gfx) { gfx.antiAliasing.mode        = mode; });
         }
-        (void)engine.Graphics()->SetAntiAliasing(ZHLN::AAState {.mode = mode});
+        engine.Graphics()->SetAntiAliasing(ZHLN::AAState {.mode = mode});
     }
 
     static void SetRayTracedShadows(ZHLN::COM::IEngine& engine, int enableRTR) {
-        (void)engine.Graphics()->PatchSettings([enableRTR](auto& gfx) {
+        engine.Graphics()->PatchSettings([enableRTR](auto& gfx) {
             gfx.environment.fullBright       = 0;
             gfx.post.enableSSR               = 0;
             gfx.rayTracing.enableReflections = enableRTR != 0;
@@ -174,7 +172,7 @@ struct RayTracedNoiseStabilityTestSuite {
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(NoiseStabilityError::EngineInitFailed);
             }
-            if (!engine->Graphics()->Info().ValueOr(ZHLN::COM::GraphicsDeviceInfo {}).rayTracingSupported) {
+            if (!engine->Graphics()->Info().rayTracingSupported) {
                 ZHLN::Println("    [SKIP] Device has no ray tracing support; RT contact shadow check is not applicable.");
                 return {};
             }
@@ -236,7 +234,7 @@ struct RayTracedNoiseStabilityTestSuite {
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(NoiseStabilityError::EngineInitFailed);
             }
-            if (!engine->Graphics()->Info().ValueOr(ZHLN::COM::GraphicsDeviceInfo {}).rayTracingSupported) {
+            if (!engine->Graphics()->Info().rayTracingSupported) {
                 ZHLN::Println("    [SKIP] Device has no ray tracing support; 3.0m cutoff check is not applicable.");
                 return {};
             }
@@ -256,7 +254,7 @@ struct RayTracedNoiseStabilityTestSuite {
                 {3.0f, 3.0f, 3.0f},
                 ZHLN::COM::SpawnPose {.position = {0.0, 12.0, 22.0}},
                 boxMat
-            ).ValueOr(ZHLN::Entity {});
+            );
 
             RayTracedNoiseStabilityTestSuite::SetAA(*engine, ZHLN::AAMode::None);
 
@@ -298,7 +296,7 @@ struct RayTracedNoiseStabilityTestSuite {
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(NoiseStabilityError::EngineInitFailed);
             }
-            if (!engine->Graphics()->Info().ValueOr(ZHLN::COM::GraphicsDeviceInfo {}).rayTracingSupported) {
+            if (!engine->Graphics()->Info().rayTracingSupported) {
                 ZHLN::Println("    [SKIP] Device has no ray tracing support; debris/motion check is not applicable.");
                 return {};
             }
@@ -312,7 +310,7 @@ struct RayTracedNoiseStabilityTestSuite {
                 {2.2f, 0.06f, 0.25f},
                 ZHLN::COM::SpawnPose {.position = {-2.0, 0.06, 15.0}},
                 boxMat
-            ).ValueOr(ZHLN::Entity {});
+            );
 
             RayTracedNoiseStabilityTestSuite::SetAA(*engine, ZHLN::AAMode::None);
 

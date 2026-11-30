@@ -63,7 +63,7 @@ struct IEntities : IObject {
     // Returns a refcounted view over all entities owning `typeName` (published
     // engine component or dynamic consumer component). Empty component pools
     // return a static zero-allocation view.
-    [[nodiscard]] virtual Result<IArrayView<Entity>*> EntitiesWithRaw(StringView typeName) const noexcept = 0;
+    [[nodiscard]] virtual IArrayView<Entity>* EntitiesWithRaw(StringView typeName) const noexcept = 0;
 
     // Compiled in the consumer's TU; not part of the vtable. The audit ignores
     // templates, and these never cross the boundary as symbols.
@@ -84,29 +84,27 @@ struct IEntities : IObject {
         return DetachRaw(entity, ComponentName<T>());
     }
 
-    [[nodiscard]] auto EntitiesWithView(StringView typeName) const noexcept
-        -> std::expected<Ref<IArrayView<Entity>>, ErrorCode> {
+    [[nodiscard]] auto EntitiesWithView(StringView typeName) const noexcept -> Ref<IArrayView<Entity>> {
         return AdoptArrayView<Entity>(EntitiesWithRaw(typeName));
     }
 
     template <Component T>
-    [[nodiscard]] auto EntitiesWithView() const noexcept -> std::expected<Ref<IArrayView<Entity>>, ErrorCode> {
+    [[nodiscard]] auto EntitiesWithView() const noexcept -> Ref<IArrayView<Entity>> {
         return EntitiesWithView(ComponentName<T>());
     }
 
-    [[nodiscard]] auto EntitiesWith(StringView typeName) const -> std::expected<std::vector<Entity>, ErrorCode> {
+    [[nodiscard]] auto EntitiesWith(StringView typeName) const -> std::vector<Entity> {
         return CollectArrayView<Entity>(EntitiesWithRaw(typeName));
     }
 
     template <Component T>
-    [[nodiscard]] auto EntitiesWith() const -> std::expected<std::vector<Entity>, ErrorCode> {
+    [[nodiscard]] auto EntitiesWith() const -> std::vector<Entity> {
         return EntitiesWith(ComponentName<T>());
     }
 
     [[nodiscard]] auto SingletonEntity(StringView typeName) const noexcept -> Option<Entity> {
-        auto adopted = AdoptArrayView<Entity>(EntitiesWithRaw(typeName));
-        if (!adopted) return std::nullopt;
-        const Span<const Entity> items = (*adopted)->Items();
+        const Ref<IArrayView<Entity>> adopted = AdoptArrayView<Entity>(EntitiesWithRaw(typeName));
+        const Span<const Entity>      items   = adopted->Items();
         if (items.empty()) return std::nullopt;
         return items[0];
     }

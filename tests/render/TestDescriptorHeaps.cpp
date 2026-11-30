@@ -138,7 +138,7 @@ struct DescriptorHeapsSuite {
             auto& rc = *engine->Graphics();
 
             // Fullbright: raw albedo stamping so texture color is the output.
-            (void)engine->Graphics()->PatchSettings([](auto& gfx) { gfx.environment.fullBright = 1; });
+            engine->Graphics()->PatchSettings([](auto& gfx) { gfx.environment.fullBright = 1; });
 
             // Camera centered on the 8x8 grid, looking down -Z.
             if (!ZHLN::Test::ExpectTrue(engine->Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
@@ -423,7 +423,7 @@ struct DescriptorHeapsSuite {
             auto& reg = *engine->Entities();
             auto& rc = *engine->Graphics();
 
-            (void)engine->Graphics()->PatchSettings([](auto& gfx) { gfx.environment.fullBright = 1; });
+            engine->Graphics()->PatchSettings([](auto& gfx) { gfx.environment.fullBright = 1; });
 
             if (!ZHLN::Test::ExpectTrue(reg.PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
                     c.camera.position = {0.0f, 1.5f, 6.0f};
@@ -443,9 +443,9 @@ struct DescriptorHeapsSuite {
                 // The engine renders from the registry's copy: the pan is written back
                 // every time the pose changes, not once at setup.
                 auto camEnts = reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>();
-                if (camEnts && !camEnts->empty()) {
+                if (!camEnts.empty()) {
                     reg.AttachMany(
-                        (*camEnts)[0],
+                        camEnts[0],
                         ZHLN::CameraRig::TargetComponent {
                             .target      = ZHLN::Entity {},
                             .yaw         = yaw,

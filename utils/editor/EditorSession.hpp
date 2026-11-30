@@ -33,7 +33,7 @@ class Session {
   private:
     struct FallbackMesh {
         AssetID  assetID {};
-        Mesh     mesh {};
+        MeshID   mesh {};
         uint64_t generation = 0;
     };
     auto                                               RefreshPrimitives(COM::IEngine&) -> std::expected<void, ErrorCode>;

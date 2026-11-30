@@ -46,7 +46,7 @@ struct PrefabPartInfo {
     String64 name;
     AssetID meshAsset {};
     MaterialID materialAsset {};
-    Mesh mesh {};
+    MeshID mesh {};
     MaterialID defaultMaterial {};
     Mat4x4 localTransform = Mat4x4::Identity();
     uint32_t jointOffset = 0;
@@ -124,7 +124,7 @@ struct PrefabRegistrationInfo {
 struct PrefabPartGPUInfo {
     AssetID meshAsset {};
     MaterialID materialAsset {};
-    Mesh mesh {};
+    MeshID mesh {};
     MaterialID material {};
     uint32_t morphOffset = 0;
     uint32_t activeMorphCount = 0;

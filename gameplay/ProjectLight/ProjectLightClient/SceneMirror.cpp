@@ -261,20 +261,20 @@ void SpawnOrUpdatePartEntity(COM::IEngine& engine, SceneMirrorState& state, Repl
         switch (object.shape) {
             case PartShape::Sphere:
             case PartShape::Head:
-                entity = assets->SpawnSphere(0.5f, pose, physics, visuals, matOverride).ValueOr(Entity {});
+                entity = assets->SpawnSphere(0.5f, pose, physics, visuals, matOverride);
                 break;
             case PartShape::Cylinder:
-                entity = assets->SpawnCylinder(0.5f, 1.0f, pose, physics, visuals, matOverride).ValueOr(Entity {});
+                entity = assets->SpawnCylinder(0.5f, 1.0f, pose, physics, visuals, matOverride);
                 break;
             case PartShape::Cone:
-                entity = assets->SpawnCone(0.5f, 1.0f, pose, physics, visuals, matOverride).ValueOr(Entity {});
+                entity = assets->SpawnCone(0.5f, 1.0f, pose, physics, visuals, matOverride);
                 break;
             case PartShape::Cube:
             case PartShape::Wedge:
             case PartShape::CornerWedge:
             case PartShape::Capsule:
             default:
-                entity = assets->SpawnBox(halfExtents, pose, physics, visuals, matOverride).ValueOr(Entity {});
+                entity = assets->SpawnBox(halfExtents, pose, physics, visuals, matOverride);
                 break;
         }
 
@@ -434,7 +434,7 @@ void SyncEnvironment(COM::IEngine& engine, SceneMirrorState& state) {
     // highlight-to-shade separation -- is still `exposure`, not this.
     constexpr float kProjectLightSkyScale = 20.0f;
 
-    GraphicsSettings gfx            = engine.Graphics()->Settings().ValueOr(GraphicsSettings {});
+    GraphicsSettings gfx            = engine.Graphics()->Settings();
     gfx.environment.ambientExposure = ambientExposure;
     gfx.post.exposure               = kProjectLightExposure;
     if (lighting->proceduralSky) {
@@ -446,7 +446,7 @@ void SyncEnvironment(COM::IEngine& engine, SceneMirrorState& state) {
         gfx.environment.skyHorizon = {0.0f, 0.0f, 0.0f, 1.0f};
         gfx.environment.skyGround  = {0.0f, 0.0f, 0.0f, 1.0f};
     }
-    (void)engine.Graphics()->ApplySettings(gfx);
+    engine.Graphics()->ApplySettings(gfx);
 }
 void UpdateRemoteCharacterParts(COM::IEngine& engine, SceneMirrorState& state, float dt) {
     (void)dt;
@@ -505,7 +505,7 @@ void UpdateSoundVoices(COM::IEngine& engine, SceneMirrorState& state) {
             if (object.audioID == VoiceID {} || !audio.IsVoiceValid(object.audioID)) {
                 if (object.soundId.empty()) continue;
                 if (auto bytes = ReadVirtualAsset(engine, object.soundId); !bytes.empty()) {
-                    object.audioID = audio.CreateVoice(COM::Span<const uint8_t>(bytes.data(), bytes.size()), true, object.loops, object.volume).ValueOr(VoiceID {});
+                    object.audioID = audio.CreateVoice(COM::Span<const uint8_t>(bytes.data(), bytes.size()), true, object.loops, object.volume);
                 }
                 if (object.audioID == VoiceID {}) {
                     continue; // asset may not be present in the local Zahlen installation
@@ -618,8 +618,7 @@ void SceneMirror::UpdateLocalController(COM::IEngine& engine, SceneMirrorState& 
     auto& entities = *engine.Entities();
     auto bindCamera = [&](Entity target) -> void {
         if (target == Entity {}) return;
-        if (const auto cameras = entities.EntitiesWith<Components::MainCameraTagComponent>())
-            for (Entity camera: *cameras) {
+        for (Entity camera: entities.EntitiesWith<Components::MainCameraTagComponent>()) {
             if (auto* rig = entities.Get<CameraRig::TargetComponent>(camera)) {
                 if (rig->target != target) {
                     rig->target              = target;

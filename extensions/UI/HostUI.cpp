@@ -45,10 +45,7 @@ auto HostUI::ConsumeInput(float dt, WindowID window) -> GUI::UIInput {
         out.pressedKeys = _suppliedKeys; out.characterStream = _suppliedChars;
         _supplied.reset(); return out;
     }
-    COM::HostInputInfo state {};
-    if (const auto read = _engine.ReadHostInput(window, true); read.HasValue()) {
-        state = read.value;
-    }
+    const COM::HostInputInfo state = _engine.ReadHostInput(window, true);
     _keys.assign(state.pressedKeys, state.pressedKeys + state.pressedKeyCount);
     _chars.assign(state.characters, state.characters + state.characterCount);
     return GUI::UIInput {
@@ -69,27 +66,21 @@ auto HostUI::ConsumeInput(float dt, WindowID window) -> GUI::UIInput {
     };
 }
 void HostUI::BeginFrame() {
-    if (auto windows = _engine.Windows(); windows.has_value()) {
-        for (const auto id: *windows) {
-            (void)_engine.SubmitUI(id, COM::UISubmitInfo {});
-        }
+    for (const auto id: _engine.Windows()) {
+        _engine.SubmitUI(id, COM::UISubmitInfo {});
     }
 }
-auto HostUI::Submit(UIDrawData data, WindowID window) -> COM::Result<void> {
-    const auto result = _engine.SubmitUI(window, COM::UISubmitInfo {
+void HostUI::Submit(UIDrawData data, WindowID window) {
+    _engine.SubmitUI(window, COM::UISubmitInfo {
         .batches = data.batches, .positions = data.positions, .surfaces = data.surfaces,
         .wantsCaptureMouse = data.wantsCaptureMouse, .wantsCaptureKeyboard = data.wantsCaptureKeyboard});
-    if (!result.HasValue()) return result;
     const auto size = _engine.WindowExtent(window);
     if (_engine.GetCursorMode(window) == CursorMode::Custom && !_engine.IsMouseCaptured(window) && size.width && size.height) {
-        const auto read = _engine.ReadHostInput(window, false);
-        if (!read.HasValue()) return read.error;
-        const auto& state = read.value;
+        const auto state = _engine.ReadHostInput(window, false);
         const CustomCursor cursor(std::clamp(state.mouseX, 0.0f, float(size.width - 1)), std::clamp(state.mouseY, 0.0f, float(size.height - 1)));
         const auto draw = cursor.DrawData();
-        return _engine.SubmitUI(window, COM::UISubmitInfo {.batches = draw.batches, .positions = draw.positions, .surfaces = draw.surfaces,
+        _engine.SubmitUI(window, COM::UISubmitInfo {.batches = draw.batches, .positions = draw.positions, .surfaces = draw.surfaces,
             .wantsCaptureMouse = data.wantsCaptureMouse, .wantsCaptureKeyboard = data.wantsCaptureKeyboard, .append = true});
     }
-    return {};
 }
 }

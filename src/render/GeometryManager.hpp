@@ -7,6 +7,7 @@
 
 #include "render/DrawCommands.hpp"
 #include "render/GenerationalPool.hpp"
+#include "render/Mesh.hpp"
 #include "vulkan/Rendering.hpp"
 #include "vulkan/core/FrameStorage.hpp"
 #include <Zahlen/Core/AssetID.hpp>
@@ -15,6 +16,7 @@
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Render/Types.hpp>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -79,11 +81,68 @@ class GeometryManager {
         return _buffers.Resolve(handle);
     }
 
-    void RegisterMesh(AssetID id, Mesh mesh) {
-        _meshes.Insert(id, mesh);
+    [[nodiscard]] auto AllocateMeshID(Mesh mesh) -> MeshID {
+        static std::atomic<uint64_t> s_nextMeshId {1};
+        const MeshID                 id {s_nextMeshId.fetch_add(1, std::memory_order_relaxed)};
+        _meshPool.Insert(id, mesh);
+        return id;
     }
+
+    [[nodiscard]] auto ResolveMeshID(MeshID id) const noexcept -> ZHLN::Optional<const Mesh&> {
+        return _meshPool.Find(id);
+    }
+
+    [[nodiscard]] auto ResolveMeshIDMut(MeshID id) noexcept -> ZHLN::Optional<Mesh&> {
+        return _meshPool.Find(id);
+    }
+
+    [[nodiscard]] auto EraseMeshID(MeshID id) noexcept -> ZHLN::Optional<Mesh> {
+        if (const auto found = _meshPool.Find(id)) {
+            const Mesh copy = *found;
+            _meshPool.Erase(id);
+            return copy;
+        }
+        return {};
+    }
+
+    void SyncMeshAliases(MeshID id, const Mesh& updated) {
+        _meshAliases.ForEach([&](const AssetID& assetId, const MeshID& boundId) {
+            if (boundId == id) {
+                _meshes.Insert(assetId, updated);
+            }
+        });
+    }
+
+    void RegisterMesh(AssetID id, Mesh mesh) {
+        if (id == AssetID {}) {
+            return;
+        }
+        if (const auto existing = _meshAliases.Find(id)) {
+            _meshPool.Insert(*existing, mesh);
+            _meshes.Insert(id, mesh);
+            return;
+        }
+        const MeshID meshId = AllocateMeshID(mesh);
+        _meshes.Insert(id, mesh);
+        _meshAliases.Insert(id, meshId);
+    }
+
+    [[nodiscard]] auto RegisterMeshID(AssetID id, MeshID meshId) -> bool {
+        if (id == AssetID {} || meshId == MeshID {}) {
+            return false;
+        }
+        const auto found = _meshPool.Find(meshId);
+        if (!found) {
+            return false;
+        }
+        _meshes.Insert(id, *found);
+        _meshAliases.Insert(id, meshId);
+        return true;
+    }
+
     void UnregisterMesh(AssetID id) {
         _meshes.Erase(id);
+        _meshAliases.Erase(id);
     }
     void RegisterMaterial(MaterialID id, Material material) {
         _materials.Insert(id, material);
@@ -94,6 +153,9 @@ class GeometryManager {
 
     [[nodiscard]] auto FindMesh(AssetID id) const noexcept -> ZHLN::Optional<const Mesh&> {
         return _meshes.Find(id);
+    }
+    [[nodiscard]] auto FindMeshID(AssetID id) const noexcept -> ZHLN::Optional<const MeshID&> {
+        return _meshAliases.Find(id);
     }
     [[nodiscard]] auto FindMaterial(MaterialID id) const noexcept -> ZHLN::Optional<const Material&> {
         return _materials.Find(id);
@@ -114,6 +176,8 @@ class GeometryManager {
 
     void ClearMeshes() noexcept {
         _meshes.Clear();
+        _meshAliases.Clear();
+        _meshPool.Clear();
     }
 
     void ClearMaterials() noexcept {
@@ -150,7 +214,9 @@ class GeometryManager {
 
     GenerationalPool<NativeMesh, 16384, BufferID> _buffers;
 
+    ZHLN::HashMap<MeshID, Mesh>         _meshPool;
     ZHLN::HashMap<AssetID, Mesh>        _meshes;
+    ZHLN::HashMap<AssetID, MeshID>      _meshAliases;
     ZHLN::HashMap<MaterialID, Material> _materials;
 
     std::array<UploadSlot, kUploadRingSize> _uploadSlots {};

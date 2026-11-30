@@ -624,26 +624,36 @@ auto App::RunConfigured(
     }
 
     engine->FocusWindow(engine->PrimaryWindow());
-    for (const auto& install: _installers) {
-        install(*engine.Get());
-    }
-
     std::optional<ErrorCode> frameError;
-    size_t                   enteredLayers = 0;
-    for (const auto& layer: layers) {
-        ++enteredLayers; // failed Start may own partial resources needing Stop
-        if (layer.start != nullptr) {
-            if (const auto started = layer.start(layer.state.get(), *engine.Get()); !started) {
-                frameError = started.error();
-                break;
-            }
+    for (const auto& install: _installers) {
+        if (const auto installed = install(*engine.Get()); !installed) {
+            frameError = installed.error();
+            break;
         }
         if (!engine->IsRunning()) {
             break;
         }
     }
+
+    size_t enteredLayers = 0;
+    if (!frameError && engine->IsRunning()) {
+        for (const auto& layer: layers) {
+            ++enteredLayers; // failed Start may own partial resources needing Stop
+            if (layer.start != nullptr) {
+                if (const auto started = layer.start(layer.state.get(), *engine.Get()); !started) {
+                    frameError = started.error();
+                    break;
+                }
+            }
+            if (!engine->IsRunning()) {
+                break;
+            }
+        }
+    }
     if (!frameError && engine->IsRunning() && _start) {
-        _start(*engine.Get());
+        if (const auto started = _start(*engine.Get()); !started) {
+            frameError = started.error();
+        }
     }
 
     FramePacer pacer(engine->MaxFramesPerSecond());
@@ -751,7 +761,7 @@ auto App::RunConfigured(
             }
         }
         if (frameError || !engine->IsRunning()) {
-            (void) pipeline->CancelFrame();
+            pipeline->CancelFrame();
             break;
         }
         if (auto finished = pipeline->FinishFrame(); !finished.HasValue()) {

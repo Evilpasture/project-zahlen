@@ -324,14 +324,9 @@ static std::vector<uint32_t> GenerateCraterNormalTexture(uint32_t size) {
 }
 
 struct Sink {
-    COM::IDebugDraw&               draw;
-    std::expected<void, ErrorCode> result;
-    void                           AddBillboards(TextureID texture, std::span<const BillboardQuad> quads, bool additive) {
-        if (!result)
-            return;
-        auto submitted = draw.AddBillboards(texture, quads, additive);
-        if (!submitted.HasValue())
-            result = std::unexpected(submitted.error);
+    COM::IDebugDraw& draw;
+    void             AddBillboards(TextureID texture, std::span<const BillboardQuad> quads, bool additive) {
+        draw.AddBillboards(texture, quads, additive);
     }
 };
 struct Policy {

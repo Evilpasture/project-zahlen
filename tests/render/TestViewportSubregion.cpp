@@ -119,8 +119,7 @@ struct BBox {
 
 void DisableJitterVignetteAndTargetDrive(ZHLN::COM::IEngine& engine) {
     auto& reg = *engine.Entities();
-    if (const auto cams = reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>())
-        for (ZHLN::Entity camEnt: *cams) {
+    for (ZHLN::Entity camEnt: reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>()) {
         // The test drives the main camera through the registry; the target-orbit lerp
         // would fight it. The rig component is an extras component
         // (extensions/Camera); removing it is inert when no sibling suite
@@ -129,7 +128,7 @@ void DisableJitterVignetteAndTargetDrive(ZHLN::COM::IEngine& engine) {
         reg.Detach<ZHLN::CameraRig::TargetComponent>(camEnt);
     }
     // AA off so the static scene is actually static.
-    (void)engine.Graphics()->PatchSettings([](auto& gfx) {
+    engine.Graphics()->PatchSettings([](auto& gfx) {
         gfx.antiAliasing.mode            = ZHLN::AAMode::None;
         gfx.environment.fullBright       = 1;
         gfx.post.vignetteIntensity       = 0.0f;
@@ -158,15 +157,15 @@ struct ViewportSubregionTestSuite {
             if (!engine.Valid()) {
                 return std::unexpected(ViewportSubregionError::EngineInitFailed);
             }
-            (void)engine->Graphics()->PatchSettings([](auto& gfx) {
+            engine->Graphics()->PatchSettings([](auto& gfx) {
                 gfx.environment.fullBright = 1;
                 gfx.environment.ambientExposure = 7.0f;
                 gfx.post.exposure = 3.0f;
                 gfx.antiAliasing.mode = ZHLN::AAMode::None;
             });
-            ZHLN::Test::ExpectFalse(engine->Graphics()->Settings().ValueOr(ZHLN::GraphicsSettings {}).ConfigEquals(ZHLN::GraphicsSettings {}));
+            ZHLN::Test::ExpectFalse(engine->Graphics()->Settings().ConfigEquals(ZHLN::GraphicsSettings {}));
             ZHLN::Test::Headless::ResetScene(*engine);
-            ZHLN::Test::ExpectTrue(engine->Graphics()->Settings().ValueOr(ZHLN::GraphicsSettings {}).ConfigEquals(ZHLN::GraphicsSettings {}));
+            ZHLN::Test::ExpectTrue(engine->Graphics()->Settings().ConfigEquals(ZHLN::GraphicsSettings {}));
             return {};
         }
 
@@ -184,13 +183,13 @@ struct ViewportSubregionTestSuite {
             struct ViewportRestore {
                 ZHLN::COM::IGraphicsDevice& rc;
                 ZHLN::ViewportRect   full;
-                ~ViewportRestore() { (void)rc.SetViewport(full); }
+                ~ViewportRestore() { rc.SetViewport(full); }
             } restore {rc, rc.Viewport()};
 
             DisableJitterVignetteAndTargetDrive(*engine);
 
             const auto mainCams = reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>();
-            if (!ZHLN::Test::ExpectTrue(mainCams.has_value() && !mainCams->empty())) {
+            if (!ZHLN::Test::ExpectTrue(!mainCams.empty())) {
                 return std::unexpected(ViewportSubregionError::NoCameraFound);
             }
 
@@ -211,7 +210,7 @@ struct ViewportSubregionTestSuite {
             const ZHLN::Entity box = engine->Assets()->SpawnBox(
                 ZHLN::FVec3::Splat(0.5f),
                 *matRes
-            ).ValueOr(ZHLN::Entity {});
+            );
             ZHLN::Test::ExpectTrue(reg.IsAlive(box));
 
             // The engine is pooled across suites; force one target recreate so
@@ -227,7 +226,7 @@ struct ViewportSubregionTestSuite {
             const Band     bandB {160, 640};
 
             auto renderBand = [&](const Band& band, std::string_view ppmPath) -> std::expected<RgbImage, ZHLN::ErrorCode> {
-                (void)rc.SetViewport(ZHLN::ViewportRect {.x = band.x, .y = 0, .width = band.w, .height = H});
+                rc.SetViewport(ZHLN::ViewportRect {.x = band.x, .y = 0, .width = band.w, .height = H});
                 ZHLN::Test::Headless::TickFrames(*engine, 3);
                 ZHLN::Screenshot::CaptureBuffer capBuf;
                 const auto captured = capBuf.Read(rc, ZHLN::Extent2D {.width = 960u, .height = H});

@@ -137,7 +137,7 @@ struct DecalTestSuite {
             auto& rc = *engine->Graphics();
 
             // Set Fullbright to test raw G-buffer decal color stamping without lighting variance
-            (void)engine->Graphics()->PatchSettings([](auto& gfx) { gfx.environment.fullBright = 1; });
+            engine->Graphics()->PatchSettings([](auto& gfx) { gfx.environment.fullBright = 1; });
 
             // 1. Camera looking along standard forward direction (-Z) from Z = 2.0m
             const bool camOk = engine->Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
@@ -155,9 +155,9 @@ struct DecalTestSuite {
             // framing: author the rig state directly (the frame step only
             // re-seeds defaults when the component is missing).
             auto camEnts = reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>();
-            if (camEnts && !camEnts->empty()) {
+            if (!camEnts.empty()) {
                 reg.AttachMany(
-                    (*camEnts)[0],
+                    camEnts[0],
                     ZHLN::CameraRig::TargetComponent {
                         .target  = ZHLN::Entity {},
                         .yaw     = -90.0f,
@@ -172,7 +172,7 @@ struct DecalTestSuite {
                 {4.0f, 4.0f, 0.2f},
                 ZHLN::COM::SpawnPose {.position = {0.0, 1.5, -2.0}},
                 ZHLN::COM::SpawnVisualOverride {.color = {0.15f, 0.15f, 0.15f, 1.0f}} // Dark gray background (RGB: ~38)
-            ).ValueOr(ZHLN::Entity {});
+            );
             ZHLN::Test::ExpectTrue(reg.IsAlive(wall));
 
             // 3. Create solid red procedural decal texture (R=255, G=0, B=0, A=255)

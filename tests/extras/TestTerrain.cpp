@@ -106,7 +106,7 @@ struct TerrainHostSuite {
             auto&      gfx      = *engine->Graphics();
             const auto binding  = *entities.Get<Components::MeshComponent>(*tile);
             const auto initial  = gfx.FindMesh(binding.meshAsset);
-            if (!ExpectTrue(initial.HasValue() && initial.value.posBuffer != BufferID {}))
+            if (!ExpectTrue(initial.HasValue() && initial.value.IsValid()))
                 return {};
             gfx.UnregisterMesh(binding.meshAsset);
             gfx.UnregisterMaterial(binding.materialAsset);
@@ -114,7 +114,7 @@ struct TerrainHostSuite {
             const auto rebound = gfx.FindMesh(binding.meshAsset);
             ExpectTrue(rebound.HasValue());
             if (rebound.HasValue())
-                ExpectEq(rebound.value.posBuffer, initial.value.posBuffer);
+                ExpectEq(rebound.value, initial.value);
             entities.Get<Terrain::TileComponent>(*tile)->roughness = .42f;
             ExpectTrue(host.BeforeRender(*engine.Get(), 0).has_value());
             auto material = gfx.FindMaterial(binding.materialAsset);
@@ -128,7 +128,7 @@ struct TerrainHostSuite {
             ExpectTrue(host.BeforeRender(*engine.Get(), 0).has_value());
             ExpectEq(host.SampleHeightAt(0, 0), height);
             const auto recovered = gfx.FindMesh(binding.meshAsset);
-            ExpectTrue(recovered.HasValue() && recovered.value.posBuffer != BufferID {});
+            ExpectTrue(recovered.HasValue() && recovered.value.IsValid());
             material = gfx.FindMaterial(binding.materialAsset);
             ExpectTrue(material.HasValue());
             if (material.HasValue())
@@ -162,7 +162,7 @@ struct TerrainHostSuite {
             ExpectEq(host.Size(), size_t(0));
             auto pipeline = engine.cast<COM::IFramePipeline>();
             ExpectTrue(pipeline->AdvanceFrame(0).HasValue());
-            ExpectTrue(pipeline->CancelFrame().HasValue());
+            pipeline->CancelFrame();
             ExpectTrue(!engine->Simulation()->BodyPosition(body).HasValue());
             return {};
         }

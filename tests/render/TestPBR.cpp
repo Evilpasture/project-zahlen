@@ -86,7 +86,7 @@ struct PBRTestSuite {
             // scene's proven-sane combo; the INFO means below confirm red
             // reads red -- if a future grade pushes faces back toward clip,
             // re-level here, never in the gates.
-            (void)engine->Graphics()->PatchSettings([](auto& gfx) {
+            engine->Graphics()->PatchSettings([](auto& gfx) {
                 gfx.environment.fullBright      = 0;
                 gfx.environment.ambientExposure = 2.0f;
             });
@@ -128,7 +128,7 @@ struct PBRTestSuite {
                 {0.8f, 0.8f, 0.8f},
                 ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{-1.2, 1.0, 0.0}},
                 *goldMatRes
-            ).ValueOr(ZHLN::Entity {});
+            );
             ZHLN::Test::ExpectTrue(reg.IsAlive(goldCube));
 
             // 4. Construct PBR Plastic Red Dielectric Material (metallic = 0.0, roughness = 0.25)
@@ -141,7 +141,7 @@ struct PBRTestSuite {
                 {0.8f, 0.8f, 0.8f},
                 ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{1.2, 1.0, 0.0}},
                 *redMatRes
-            ).ValueOr(ZHLN::Entity {});
+            );
             ZHLN::Test::ExpectTrue(reg.IsAlive(redCube));
 
             // 5. Render 15 frames of PBR lighting evaluation
@@ -224,21 +224,19 @@ struct PBRTestSuite {
             auto& reg = *engine->Entities();
             auto& rc = *engine->Graphics();
 
-            if (const auto cams = reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>()) {
-                for (ZHLN::Entity camEnt: *cams) {
-                    (void)camEnt;
-                    (void)engine->Graphics()->PatchSettings([](auto& gfx) { gfx.antiAliasing.mode = ZHLN::AAMode::None; });
-                }
+            for (ZHLN::Entity camEnt: reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>()) {
+                (void)camEnt;
+                engine->Graphics()->PatchSettings([](auto& gfx) { gfx.antiAliasing.mode = ZHLN::AAMode::None; });
             }
 
-            (void)engine->Graphics()->PatchSettings([](auto& gfx) {
+            engine->Graphics()->PatchSettings([](auto& gfx) {
                 gfx.environment.fullBright       = 0;
                 gfx.environment.ambientExposure  = 12.0f;
                 gfx.post.vignetteIntensity       = 0.0f;
                 gfx.post.enableSSR               = 0;
                 gfx.rayTracing.enableReflections = false;
             });
-            (void)engine->Graphics()->PatchSettings([](auto& gfx) {
+            engine->Graphics()->PatchSettings([](auto& gfx) {
                 gfx.shadows.width   = 400.0f;
                 gfx.shadows.sunSize = 0.001f;
             });
@@ -288,13 +286,13 @@ struct PBRTestSuite {
                 {0.7f, 0.7f, 0.7f},
                 ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{-1.15, 1.0, 0.0}},
                 *smoothMatRes
-            ).ValueOr(ZHLN::Entity {});
+            );
 
             const ZHLN::Entity roughBox = engine->Assets()->SpawnBox(
                 {0.7f, 0.7f, 0.7f},
                 ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{1.15, 1.0, 0.0}},
                 *roughMatRes
-            ).ValueOr(ZHLN::Entity {});
+            );
 
             ZHLN::Test::ExpectTrue(reg.IsAlive(smoothBox));
             ZHLN::Test::ExpectTrue(reg.IsAlive(roughBox));
@@ -423,7 +421,7 @@ struct PBRTestSuite {
             auto& reg = *engine->Entities();
             auto& rc = *engine->Graphics();
             ZHLN::Test::Headless::DisableAA(*engine);
-            (void)engine->Graphics()->PatchSettings([](auto& gfx) {
+            engine->Graphics()->PatchSettings([](auto& gfx) {
                 gfx.post.mode                    = 0;
                 gfx.environment.fullBright       = 0;
                 gfx.environment.ambientExposure  = 1.0f;
@@ -514,7 +512,7 @@ struct PBRTestSuite {
             }
             // The sun must be scene-owned now, not packed into ambient SH.
             const auto generated = reg.EntitiesWith<ZHLN::Components::EnvironmentSunTagComponent>();
-            const auto light     = (generated && generated->size() == 1) ? reg.Get<ZHLN::Components::LightComponent>((*generated)[0]) : nullptr;
+            const auto light     = (generated.size() == 1) ? reg.Get<ZHLN::Components::LightComponent>(generated[0]) : nullptr;
             if (!light || light->type != ZHLN::LightType::Sun ||
                 std::abs(light->direction.x - expectedSun.direction[0]) > 0.01f ||
                 std::abs(light->color.x - 3.14159265f * expectedSun.irradiance[0]) > 0.02f) {
@@ -538,7 +536,7 @@ struct PBRTestSuite {
                 .intensity = 0.0f, .direction = ZHLN::FVec3{0.0f, 0.0f, 1.0f}
             });
             ZHLN::Test::Headless::TickFrames(*engine, 3, 1.0f / 60.0f);
-            if (const auto envSuns = reg.EntitiesWith<ZHLN::Components::EnvironmentSunTagComponent>(); !envSuns || !envSuns->empty())
+            if (!reg.EntitiesWith<ZHLN::Components::EnvironmentSunTagComponent>().empty())
                 return std::unexpected(PBRTestError::CookedSunPolicyFailed);
             const auto overridden = ZHLN::Test::Headless::Capture(*engine, "headless_pbr_hdr_authored_override.ppm");
             if (!overridden.Valid() || overridden.width != baseline.width || overridden.height != baseline.height)
@@ -551,11 +549,11 @@ struct PBRTestSuite {
             reg.Despawn(authored); // data-only light, no external handles
             engine;
             ZHLN::Test::Headless::TickFrames(*engine, 2, 1.0f / 60.0f);
-            if (const auto envSuns = reg.EntitiesWith<ZHLN::Components::EnvironmentSunTagComponent>(); !envSuns || envSuns->size() != 1u)
+            if (reg.EntitiesWith<ZHLN::Components::EnvironmentSunTagComponent>().size() != 1u)
                 return std::unexpected(PBRTestError::CookedSunPolicyFailed);
             reg.Patch<ZHLN::Components::EnvironmentMapComponent>(settings, [](auto& env) { env.source.assign("pbr_flat_hdr"); });
             ZHLN::Test::Headless::TickFrames(*engine, 2, 1.0f / 60.0f);
-            if (const auto envSuns = reg.EntitiesWith<ZHLN::Components::EnvironmentSunTagComponent>(); !envSuns || !envSuns->empty())
+            if (!reg.EntitiesWith<ZHLN::Components::EnvironmentSunTagComponent>().empty())
                 return std::unexpected(PBRTestError::CookedSunPolicyFailed);
             return {};
         }
@@ -566,7 +564,7 @@ struct PBRTestSuite {
             auto& reg = *engine->Entities();
             auto& rc = *engine->Graphics();
             ZHLN::Test::Headless::DisableAA(*engine);
-            (void)engine->Graphics()->PatchSettings([](auto& gfx) {
+            engine->Graphics()->PatchSettings([](auto& gfx) {
                 gfx.post.mode                    = 0;
                 gfx.environment.ambientExposure  = 1.0f;
                 gfx.post.exposure                = 0.1f;
@@ -577,7 +575,7 @@ struct PBRTestSuite {
                 gfx.post.enableSSR               = 0;
                 gfx.rayTracing.enableReflections = false; // Exercise the CSM path, not ambient/RTR.
             });
-            (void)engine->Graphics()->PatchSettings([](auto& gfx) {
+            engine->Graphics()->PatchSettings([](auto& gfx) {
                 gfx.shadows.width      = 16.0f;
                 gfx.shadows.resolution = 2048;
                 gfx.shadows.sunSize    = 0.001f;
@@ -668,7 +666,7 @@ struct PBRTestSuite {
             ZHLN::Test::Headless::DisableAA(*engine);
             auto& reg = *engine->Entities();
             auto& rc = *engine->Graphics();
-            (void)engine->Graphics()->PatchSettings([](auto& gfx) {
+            engine->Graphics()->PatchSettings([](auto& gfx) {
                 gfx.post.mode                    = 0;
                 gfx.environment.fullBright       = 0;
                 gfx.environment.ambientExposure  = 2.0f;
@@ -731,7 +729,7 @@ struct PBRTestSuite {
                 *mapped
             );
             ZHLN::Test::Headless::TickFrames(*engine, 8);
-            if (const auto lights = reg.EntitiesWith<ZHLN::Components::LightComponent>(); !lights || !lights->empty())
+            if (!reg.EntitiesWith<ZHLN::Components::LightComponent>().empty())
                 return std::unexpected(PBRTestError::EnvironmentBakeFailed);
             const auto image = ZHLN::Test::Headless::Capture(*engine, "headless_pbr_black_emissive_ibl.ppm");
             if (!image.Valid()) return std::unexpected(PBRTestError::RenderOutputBlank);
@@ -756,7 +754,7 @@ struct PBRTestSuite {
             auto& rc = *engine->Graphics();
 
             // Set Fullbright ON: Disables direct lighting/shadows and outputs raw G-buffer albedo directly
-            (void)engine->Graphics()->PatchSettings([](auto& gfx) { gfx.environment.fullBright = 1; });
+            engine->Graphics()->PatchSettings([](auto& gfx) { gfx.environment.fullBright = 1; });
 
             // Create explicit bright green material
             auto greenMatRes = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.0f, 1.0f, 0.0f, 1.0f}, .metallic = 0.0f, .roughness = 0.5f});

@@ -257,11 +257,7 @@ void UpdateCrosshairPick(ZHLN::COM::IEngine& engine) {
     // is a direct handle comparison. GetEntitiesWith returns a span, not a
     // vector, so this walk allocates nothing.
     auto matchRole = [&]<typename CompT>() -> bool {
-        const auto roleEntities = reg.EntitiesWith<CompT>();
-        if (!roleEntities) {
-            return false;
-        }
-        for (const ZHLN::Entity e: *roleEntities) {
+        for (const ZHLN::Entity e: reg.EntitiesWith<CompT>()) {
             const auto phys = reg.Get<CompT>(e);
             if (!phys || !phys->bodyID.IsValid()) {
                 continue;
@@ -385,7 +381,7 @@ void DrawCrosshairHUD(ZHLN::COM::IEngine& engine, ZHLN::GUI::Context& hudGui, ZH
         }
     }
 
-    (void)hostUI.Submit(std::move(ui).End());
+    hostUI.Submit(std::move(ui).End());
 }
 
 // --- First-person rig -----------------------------------------------------------
@@ -1204,9 +1200,7 @@ struct VoidPropTracker {
 
     void Poll(ZHLN::COM::IEntities& reg) {
         if (!armed) return;
-        const auto dynamicEntities = reg.EntitiesWith<ZHLN::Components::DynamicBodyComponent>();
-        if (!dynamicEntities) return;
-        for (const ZHLN::Entity e : *dynamicEntities) {
+        for (const ZHLN::Entity e : reg.EntitiesWith<ZHLN::Components::DynamicBodyComponent>()) {
             if (reported.contains(e.index)) continue;
             const auto phys = reg.Get<ZHLN::Components::DynamicBodyComponent>(e);
             if (!phys || phys->bodyID == ZHLN::Physics::DynamicBodyID {} || e == g_player) continue;
@@ -1543,7 +1537,7 @@ auto main(int argc, char* argv[]) -> int {
 
     // 9. Lighting & Post-Processing Setup
     {
-        ZHLN::GraphicsSettings gfx       = engine->Graphics()->Settings().ValueOr(ZHLN::GraphicsSettings {});
+        ZHLN::GraphicsSettings gfx       = engine->Graphics()->Settings();
         gfx.post.exposure                = 0.18f;
         gfx.post.tonemapper              = 1;
         gfx.environment.ambientExposure  = 1.2f;
@@ -1556,7 +1550,7 @@ auto main(int argc, char* argv[]) -> int {
         gfx.rayTracing.denoiserPasses    = 0;
         gfx.shadows.width                = std::clamp(mapRadius * 2.5f, 64.0f, 2048.0f);
         gfx.shadows.resolution           = 2048;
-        (void)engine->Graphics()->ApplySettings(gfx);
+        engine->Graphics()->ApplySettings(gfx);
     }
 
     PrintControlsBanner(virtualPath);

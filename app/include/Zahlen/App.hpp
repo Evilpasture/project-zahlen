@@ -30,13 +30,37 @@
 
 namespace ZHLN {
 
+namespace TemplatedDetail {
+
+template <typename R>
+inline constexpr bool kValidAppCallbackReturn =
+    std::is_void_v<R> || std::same_as<R, std::expected<void, ErrorCode>> || std::same_as<R, COM::Result<void>>;
+
+template <typename Fn, typename... Args>
+    requires(std::invocable<Fn, Args...> && kValidAppCallbackReturn<std::invoke_result_t<Fn, Args...>>)
+auto InvokeAppCallback(Fn&& fn, Args&&... args) -> std::expected<void, ErrorCode> {
+    using Ret = std::invoke_result_t<Fn, Args...>;
+    if constexpr (std::is_void_v<Ret>) {
+        std::invoke(std::forward<Fn>(fn), std::forward<Args>(args)...);
+        return {};
+    } else if constexpr (std::same_as<Ret, COM::Result<void>>) {
+        const COM::Result<void> res = std::invoke(std::forward<Fn>(fn), std::forward<Args>(args)...);
+        if (!res.HasValue()) return std::unexpected(res.error);
+        return {};
+    } else {
+        return std::invoke(std::forward<Fn>(fn), std::forward<Args>(args)...);
+    }
+}
+
+} // namespace TemplatedDetail
+
 // A layer may implement any subset of Start, Tick, BeforeRender, AfterTick,
 // and Stop. Start runs once after engine creation; Tick runs after event/input
 // pumping and before AdvanceFrame; BeforeRender runs after physics/simulation
 // and transform propagation, before camera projection/culling/rendering;
 // AfterTick runs immediately after FinishFrame (CurrentFrame() has advanced).
-// Start, Tick, BeforeRender, and AfterTick may return void or
-// std::expected<void, ErrorCode>. Stop runs in reverse order before engine
+// Start, Tick, BeforeRender, and AfterTick may return void, COM::Result<void>,
+// or std::expected<void, ErrorCode>. Stop runs in reverse order before engine
 // teardown for all entered layers (including a partially failed Start).
 template <typename T>
 concept AppLayer =
@@ -172,10 +196,22 @@ class ZHLN_STATIC_API App {
     }
 
     // --- Lifecycle, layers, and dynamic COM plugins --------------------------
-    auto Install(std::function<void(COM::IEngine&)> installer) -> App& {
-        if (installer) {
-            _installers.push_back(std::move(installer));
+    auto Install(std::nullptr_t) -> App& { return *this; }
+
+    template <typename Installer>
+        requires(!std::same_as<std::remove_cvref_t<Installer>, std::nullptr_t> &&
+                 std::copy_constructible<std::decay_t<Installer>> &&
+                 std::invocable<std::decay_t<Installer>&, COM::IEngine&> &&
+                 TemplatedDetail::kValidAppCallbackReturn<std::invoke_result_t<std::decay_t<Installer>&, COM::IEngine&>>)
+    auto Install(Installer&& installer) -> App& {
+        using Stored = std::decay_t<Installer>;
+        if constexpr (requires(const Stored& fn) { static_cast<bool>(fn); }) {
+            if (!installer) return *this;
         }
+        _installers.push_back([fn = Stored(std::forward<Installer>(installer))](COM::IEngine& engine) mutable
+                              -> std::expected<void, ErrorCode> {
+            return TemplatedDetail::InvokeAppCallback(fn, engine);
+        });
         return *this;
     }
 
@@ -194,51 +230,36 @@ class ZHLN_STATIC_API App {
         slot.state = std::make_shared<Stored>(std::forward<Layer>(layer));
         if constexpr (requires(Stored& l, COM::IEngine& engine) { l.Start(engine); }) {
             slot.start = [](void* state, COM::IEngine& engine) -> std::expected<void, ErrorCode> {
-                if constexpr (std::is_void_v<decltype(static_cast<Stored*>(state)->Start(engine))>) {
-                    static_cast<Stored*>(state)->Start(engine);
-                    return {};
-                } else {
-                    return static_cast<Stored*>(state)->Start(engine);
-                }
+                return TemplatedDetail::InvokeAppCallback(
+                    [](Stored& l, COM::IEngine& e) -> decltype(auto) { return l.Start(e); },
+                    *static_cast<Stored*>(state), engine);
             };
         }
         if constexpr (requires(Stored& l, COM::IEngine& engine, float dt) { l.Tick(engine, dt); }) {
             slot.tick = [](void* state, COM::IEngine& engine, float dt) -> std::expected<void, ErrorCode> {
-                if constexpr (std::is_void_v<decltype(static_cast<Stored*>(state)->Tick(engine, dt))>) {
-                    static_cast<Stored*>(state)->Tick(engine, dt);
-                    return {};
-                } else {
-                    return static_cast<Stored*>(state)->Tick(engine, dt);
-                }
+                return TemplatedDetail::InvokeAppCallback(
+                    [](Stored& l, COM::IEngine& e, float step) -> decltype(auto) { return l.Tick(e, step); },
+                    *static_cast<Stored*>(state), engine, dt);
             };
         }
         if constexpr (requires(Stored& l, COM::IEngine& engine, float dt) { l.BeforeRender(engine, dt); }) {
             slot.beforeRender = [](void* state, COM::IEngine& engine, float dt) -> std::expected<void, ErrorCode> {
-                if constexpr (std::is_void_v<decltype(static_cast<Stored*>(state)->BeforeRender(engine, dt))>) {
-                    static_cast<Stored*>(state)->BeforeRender(engine, dt);
-                    return {};
-                } else {
-                    return static_cast<Stored*>(state)->BeforeRender(engine, dt);
-                }
+                return TemplatedDetail::InvokeAppCallback(
+                    [](Stored& l, COM::IEngine& e, float step) -> decltype(auto) { return l.BeforeRender(e, step); },
+                    *static_cast<Stored*>(state), engine, dt);
             };
         }
         if constexpr (requires(Stored& l, COM::IEngine& engine, float dt) { l.AfterTick(engine, dt); }) {
             slot.afterTick = [](void* state, COM::IEngine& engine, float dt) -> std::expected<void, ErrorCode> {
-                if constexpr (std::is_void_v<decltype(static_cast<Stored*>(state)->AfterTick(engine, dt))>) {
-                    static_cast<Stored*>(state)->AfterTick(engine, dt);
-                    return {};
-                } else {
-                    return static_cast<Stored*>(state)->AfterTick(engine, dt);
-                }
+                return TemplatedDetail::InvokeAppCallback(
+                    [](Stored& l, COM::IEngine& e, float step) -> decltype(auto) { return l.AfterTick(e, step); },
+                    *static_cast<Stored*>(state), engine, dt);
             };
         } else if constexpr (requires(Stored& l, COM::IEngine& engine) { l.AfterTick(engine); }) {
             slot.afterTick = [](void* state, COM::IEngine& engine, float) -> std::expected<void, ErrorCode> {
-                if constexpr (std::is_void_v<decltype(static_cast<Stored*>(state)->AfterTick(engine))>) {
-                    static_cast<Stored*>(state)->AfterTick(engine);
-                    return {};
-                } else {
-                    return static_cast<Stored*>(state)->AfterTick(engine);
-                }
+                return TemplatedDetail::InvokeAppCallback(
+                    [](Stored& l, COM::IEngine& e) -> decltype(auto) { return l.AfterTick(e); },
+                    *static_cast<Stored*>(state), engine);
             };
         }
         if constexpr (requires(Stored& l, COM::IEngine& engine) { l.Stop(engine); }) {
@@ -263,8 +284,28 @@ class ZHLN_STATIC_API App {
     // configuration) still fails Run().
     auto LoadPlugin(std::string_view spec, const COM::ChainInNode* config = nullptr, bool required = true) -> App&;
 
-    auto OnStart(std::function<void(COM::IEngine&)> start) -> App& {
-        _start = std::move(start);
+    auto OnStart(std::nullptr_t) noexcept -> App& {
+        _start = {};
+        return *this;
+    }
+
+    template <typename StartFn>
+        requires(!std::same_as<std::remove_cvref_t<StartFn>, std::nullptr_t> &&
+                 std::copy_constructible<std::decay_t<StartFn>> &&
+                 std::invocable<std::decay_t<StartFn>&, COM::IEngine&> &&
+                 TemplatedDetail::kValidAppCallbackReturn<std::invoke_result_t<std::decay_t<StartFn>&, COM::IEngine&>>)
+    auto OnStart(StartFn&& start) -> App& {
+        using Stored = std::decay_t<StartFn>;
+        if constexpr (requires(const Stored& fn) { static_cast<bool>(fn); }) {
+            if (!start) {
+                _start = {};
+                return *this;
+            }
+        }
+        _start = [fn = Stored(std::forward<StartFn>(start))](COM::IEngine& engine) mutable
+            -> std::expected<void, ErrorCode> {
+            return TemplatedDetail::InvokeAppCallback(fn, engine);
+        };
         return *this;
     }
 
@@ -289,22 +330,12 @@ class ZHLN_STATIC_API App {
         if constexpr (std::invocable<Stored&, COM::IEngine&, float>) {
             _afterTick = [fn = Stored(std::forward<PostFrame>(callback))](COM::IEngine& engine, float dt) mutable
                 -> std::expected<void, ErrorCode> {
-                if constexpr (std::is_void_v<std::invoke_result_t<Stored&, COM::IEngine&, float>>) {
-                    std::invoke(fn, engine, dt);
-                    return {};
-                } else {
-                    return std::invoke(fn, engine, dt);
-                }
+                return TemplatedDetail::InvokeAppCallback(fn, engine, dt);
             };
         } else {
             _afterTick = [fn = Stored(std::forward<PostFrame>(callback))](COM::IEngine& engine, float) mutable
                 -> std::expected<void, ErrorCode> {
-                if constexpr (std::is_void_v<std::invoke_result_t<Stored&, COM::IEngine&>>) {
-                    std::invoke(fn, engine);
-                    return {};
-                } else {
-                    return std::invoke(fn, engine);
-                }
+                return TemplatedDetail::InvokeAppCallback(fn, engine);
             };
         }
         return *this;
@@ -399,7 +430,8 @@ class ZHLN_STATIC_API App {
         bool          isPlugin = false;
     };
 
-    using Update = std::function<std::expected<void, ErrorCode>(COM::IEngine&, float)>;
+    using EngineHook = std::function<std::expected<void, ErrorCode>(COM::IEngine&)>;
+    using Update     = std::function<std::expected<void, ErrorCode>(COM::IEngine&, float)>;
 
     [[nodiscard]] static constexpr auto MakeSpan(int argc, char* argv[]) noexcept -> std::span<char* const> {
         return argc > 0 ? std::span<char* const>(argv, static_cast<size_t>(argc)) : std::span<char* const> {};
@@ -409,21 +441,11 @@ class ZHLN_STATIC_API App {
     static auto BindLogic(GameLogic& logic) -> Update {
         if constexpr (std::invocable<GameLogic&, COM::IEngine&, float>) {
             return [&logic](COM::IEngine& engine, float dt) -> std::expected<void, ErrorCode> {
-                if constexpr (std::is_void_v<std::invoke_result_t<GameLogic&, COM::IEngine&, float>>) {
-                    std::invoke(logic, engine, dt);
-                    return {};
-                } else {
-                    return std::invoke(logic, engine, dt);
-                }
+                return TemplatedDetail::InvokeAppCallback(logic, engine, dt);
             };
         } else {
             return [&logic](COM::IEngine& engine, float) -> std::expected<void, ErrorCode> {
-                if constexpr (std::is_void_v<std::invoke_result_t<GameLogic&, COM::IEngine&>>) {
-                    std::invoke(logic, engine);
-                    return {};
-                } else {
-                    return std::invoke(logic, engine);
-                }
+                return TemplatedDetail::InvokeAppCallback(logic, engine);
             };
         }
     }
@@ -446,9 +468,9 @@ class ZHLN_STATIC_API App {
     COM::ILogger*                                   _logger = nullptr;
     EngineConfig                                    _config;
     std::function<std::expected<void, ErrorCode>()> _prepare;
-    std::function<void(COM::IEngine&)>              _start;
+    EngineHook                                      _start;
     Update                                          _afterTick;
-    std::vector<std::function<void(COM::IEngine&)>> _installers;
+    std::vector<EngineHook>                         _installers;
     ConfigCli                                       _cli;
     std::vector<LayerEntry>                         _entries;
     std::string                                     _capturePath;

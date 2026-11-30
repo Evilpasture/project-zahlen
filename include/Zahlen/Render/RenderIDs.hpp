@@ -45,15 +45,18 @@ using WindowID = ResourceID<WindowTag, 0>;
 struct TextureTag {};
 struct BufferTag {};
 struct PipelineTag {};
+struct MeshTag {};
 
 using TextureID  = ResourceID<TextureTag, 0>;
 using BufferID   = ResourceID<BufferTag, 0>;
 using PipelineID = ResourceID<PipelineTag, 0>;
+using MeshID     = ResourceID<MeshTag, 0>;
 
 static_assert(sizeof(WindowID) == 8 && std::is_standard_layout_v<WindowID> && std::is_trivially_copyable_v<WindowID>);
 static_assert(sizeof(BufferID) == 8 && std::is_standard_layout_v<BufferID> && std::is_trivially_copyable_v<BufferID>);
 static_assert(sizeof(PipelineID) == 8 && std::is_standard_layout_v<PipelineID> && std::is_trivially_copyable_v<PipelineID>);
 static_assert(sizeof(TextureID) == 8 && std::is_standard_layout_v<TextureID> && std::is_trivially_copyable_v<TextureID>);
+static_assert(sizeof(MeshID) == 8 && std::is_standard_layout_v<MeshID> && std::is_trivially_copyable_v<MeshID>);
 
 namespace SystemTextures {
 inline constexpr TextureID Black      = TextureID {1};

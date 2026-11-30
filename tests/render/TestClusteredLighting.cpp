@@ -44,7 +44,7 @@ struct ClusteredLightingTestSuite {
                 auto& reg = *engine->Entities();
                 auto& rc = *engine->Graphics();
 
-                (void)engine->Graphics()->PatchSettings([](auto& gfx) {
+                engine->Graphics()->PatchSettings([](auto& gfx) {
                     gfx.environment.fullBright       = 0;
                     gfx.post.exposure                = 0.015f;
                     gfx.environment.ambientExposure  = 10.0f;
@@ -233,7 +233,7 @@ struct ClusteredLightingTestSuite {
                 auto& reg = *engine->Entities();
                 auto& rc = *engine->Graphics();
 
-                (void)engine->Graphics()->PatchSettings([](auto& gfx) {
+                engine->Graphics()->PatchSettings([](auto& gfx) {
                     gfx.environment.fullBright       = 0;
                     gfx.environment.ambientExposure  = 2.0f;
                     gfx.post.enableSSR               = 1;
@@ -467,7 +467,7 @@ struct ClusteredLightingTestSuite {
                 auto& reg = *engine->Entities();
                 auto& rc = *engine->Graphics();
 
-                (void)engine->Graphics()->PatchSettings([](auto& gfx) {
+                engine->Graphics()->PatchSettings([](auto& gfx) {
                     gfx.environment.fullBright       = 0;
                     gfx.post.exposure                = 0.015f;
                     gfx.environment.ambientExposure  = 2.0f;
@@ -598,7 +598,7 @@ struct ClusteredLightingTestSuite {
                 auto& reg = *engine->Entities();
                 auto& rc = *engine->Graphics();
 
-                (void)engine->Graphics()->PatchSettings([](auto& gfx) {
+                engine->Graphics()->PatchSettings([](auto& gfx) {
                     gfx.environment.fullBright       = 0;
                     gfx.post.exposure                = 0.015f;
                     gfx.environment.ambientExposure  = 1.0f;
@@ -858,7 +858,7 @@ struct ClusteredLightingTestSuite {
                 auto& reg = *engine->Entities();
                 auto& rc = *engine->Graphics();
 
-                (void)engine->Graphics()->PatchSettings([](auto& gfx) {
+                engine->Graphics()->PatchSettings([](auto& gfx) {
                     gfx.environment.fullBright       = 0;
                     gfx.post.exposure                = 0.015f;
                     gfx.environment.ambientExposure  = 8.0f;
@@ -935,10 +935,10 @@ struct ClusteredLightingTestSuite {
                     // scene in full-bright mode for a coverage mask; otherwise
                     // empty sky in a corner (notably tile 0,0) looks exactly
                     // like the old false-positive "black cluster tile".
-                    (void)eng.Graphics()->PatchSettings([](auto& gfx) { gfx.environment.fullBright = 1; });
+                    eng.Graphics()->PatchSettings([](auto& gfx) { gfx.environment.fullBright = 1; });
                     TickFrames(eng, 2);
                     const RgbImage coverage = Capture(eng, "cluster_no_black_tile_coverage.ppm");
-                    (void)eng.Graphics()->PatchSettings([](auto& gfx) { gfx.environment.fullBright = 0; });
+                    eng.Graphics()->PatchSettings([](auto& gfx) { gfx.environment.fullBright = 0; });
                     if (!ZHLN::Test::ExpectTrue(coverage.Valid())) {
                         captureFailed = true;
                         return false;

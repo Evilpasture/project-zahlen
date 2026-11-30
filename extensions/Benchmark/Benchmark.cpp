@@ -203,8 +203,7 @@ void LogicBenchmark::Step(float fixedDt) {
     m_metrics.avgTickTimeMs += (tickMilliseconds - m_metrics.avgTickTimeMs) / static_cast<float>(m_metrics.totalTicks);
     m_metrics.totalTimeSec        = m_clock.WallTimeSinceStart() - m_runStartSeconds;
     m_metrics.entityCount         = bodies;
-    if (const auto info = m_world->GetInfo(); info.HasValue())
-        m_metrics.activePhysicsBodies = info.value.activePhysicsBodies;
+    m_metrics.activePhysicsBodies = m_world->GetInfo().activePhysicsBodies;
 
     if (m_history.size() == kHistoryCapacity) {
         m_history.erase(m_history.begin());

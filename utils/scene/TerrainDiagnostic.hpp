@@ -109,9 +109,7 @@ struct TerrainDiagnostic {
         if (ui.Button("Quit"))
             engine.RequestClose();
         ui.EndBox();
-        auto result = hostUI.Submit(std::move(ui).End());
-        if (!result.HasValue())
-            return std::unexpected(result.error);
+        hostUI.Submit(std::move(ui).End());
         return {};
     }
     void Stop(COM::IEngine& engine) {

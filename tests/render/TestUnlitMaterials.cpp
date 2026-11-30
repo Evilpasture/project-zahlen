@@ -76,7 +76,7 @@ struct MeanRgb {
 
 void ConfigureUnlitCapture(ZHLN::COM::IEngine& engine) {
     ZHLN::Test::Headless::DisableAA(engine);
-    (void)engine.Graphics()->PatchSettings([](auto& gfx) {
+    engine.Graphics()->PatchSettings([](auto& gfx) {
         gfx.environment.fullBright       = 0; // fullBright bypasses all shading: it cannot detect an unlit regression.
         gfx.post.mode                    = 0;
         gfx.post.enableSSR               = 0;
@@ -102,7 +102,7 @@ void ConfigureUnlitCapture(ZHLN::COM::IEngine& engine) {
 // rendered pixels equal the materials' base colors exactly: the shader
 // multiplies albedo x baseColor x vertex color, and unlit has no albedo map.
 // Meshlets and the BLAS mirror MeshBuilder so every draw path stays valid.
-[[nodiscard]] auto UploadChamferedMesh(ZHLN::COM::IGraphicsDevice& rc) -> ZHLN::Mesh {
+[[nodiscard]] auto UploadChamferedMesh(ZHLN::COM::IGraphicsDevice& rc) -> ZHLN::MeshID {
     const auto box = ZHLN::Test::GltfFixtures::BuildChamferedBox();
     std::vector<ZHLN::VertexPosition>     positions;
     std::vector<ZHLN::VertexTangentFrame> frames;
@@ -165,7 +165,7 @@ void ConfigureUnlitCapture(ZHLN::COM::IEngine& engine) {
             .surfaces      = ZHLN::COM::Span<const ZHLN::VertexSurface>(surfaces.data(), surfaces.size()),
             .indices32     = ZHLN::COM::Span<const uint32_t>(indices.data(), indices.size()),
         }, false);
-        return noBlas ? *noBlas : ZHLN::Mesh {};
+        return noBlas ? *noBlas : ZHLN::MeshID {};
     }
     return *built;
 }
@@ -174,14 +174,14 @@ struct ChamferBinding {
     ZHLN::Entity     entity {};
     ZHLN::AssetID    meshAsset {};
     ZHLN::MaterialID matAsset {};
-    ZHLN::Mesh       mesh {};
+    ZHLN::MeshID     mesh {};
 };
 
 auto SpawnUnlitChamfer(ZHLN::COM::IEngine& engine, float x, const ZHLN::COM::MaterialConfig& material) -> ChamferBinding {
     auto& rc = *engine.Graphics();
     auto& reg = *engine.Entities();
-    const ZHLN::Mesh mesh = UploadChamferedMesh(rc);
-    if (mesh.posBuffer == ZHLN::BufferID {} || mesh.indexBuffer == ZHLN::BufferID {}) {
+    const ZHLN::MeshID mesh = UploadChamferedMesh(rc);
+    if (!mesh.IsValid()) {
         return {};
     }
 
@@ -192,7 +192,7 @@ auto SpawnUnlitChamfer(ZHLN::COM::IEngine& engine, float x, const ZHLN::COM::Mat
     (void)rc.RegisterMesh(meshAsset, mesh);
     if (!rc.RegisterMaterial(matAsset, material).HasValue()) {
         rc.UnregisterMesh(meshAsset);
-        (void)rc.DestroyMesh(mesh);
+        rc.DestroyMesh(mesh);
         return {};
     }
 
@@ -245,9 +245,9 @@ struct UnlitMaterialsTestSuite {
             ZHLN::defer cleanupChamfers([&] {
                 engine->ClearScene();
                 for (const auto& c: chamfers) {
-                    if (c.mesh.posBuffer != ZHLN::BufferID {}) {
+                    if (c.mesh.IsValid()) {
                         rc.UnregisterMesh(c.meshAsset);
-                        (void)rc.DestroyMesh(c.mesh);
+                        rc.DestroyMesh(c.mesh);
                     }
                     if (c.matAsset != ZHLN::MaterialID {}) {
                         rc.UnregisterMaterial(c.matAsset);

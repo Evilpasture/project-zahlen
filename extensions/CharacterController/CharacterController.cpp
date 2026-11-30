@@ -57,10 +57,7 @@ auto TranslateSeatIntent(const InputSnapshot& snapshot) noexcept -> SeatIntent {
 auto ReadInput(const COM::IActionContext& input, PlayerSeat seat) -> SeatIntent {
     if (!seat.IsValid())
         return {};
-    const auto routingRes = input.GetRouting();
-    if (!routingRes.HasValue())
-        return {};
-    const InputRoutingConfig& routing = routingRes.value;
+    const InputRoutingConfig routing = input.GetRouting();
     InputSnapshot snapshot;
     snapshot.keyboardAssigned = routing.keyboardMouseSeatMask.Contains(seat);
     if (snapshot.keyboardAssigned) {
@@ -184,10 +181,7 @@ void PushProps(COM::IEntities& entities, COM::ISimulation& physics, float dt) {
     // Native policy applied an impulse each fixed tick. Scale by elapsed host
     // time here so the same policy is not frame-rate dependent at 30/60/144 Hz.
     const float stepScale = dt * 60.0f;
-    const auto  controllers = entities.EntitiesWith<ControllerComponent>();
-    if (!controllers)
-        return;
-    for (const auto entity: *controllers) {
+    for (const auto entity: entities.EntitiesWith<ControllerComponent>()) {
         if (!Usable(entities, entity))
             continue;
         const auto* policy = entities.Get<ControllerComponent>(entity);
@@ -200,10 +194,7 @@ void PushProps(COM::IEntities& entities, COM::ISimulation& physics, float dt) {
         const auto velocity = physics.CharacterVelocity(body->bodyID);
         if (velocity.LengthSquared() < 0.01f)
             continue;
-        const auto overlapsRes = physics.BodiesInSphere(position.value, NonNegative(policy->pushRadius));
-        if (!overlapsRes.has_value())
-            continue;
-        for (const auto other: *overlapsRes) {
+        for (const auto other: physics.BodiesInSphere(position.value, NonNegative(policy->pushRadius))) {
             if (other == body->bodyID || !physics.IsBodyDynamic(other))
                 continue;
             const auto otherPosition = physics.BodyPosition(other);
@@ -237,20 +228,16 @@ void Step(COM::IEngine& engine, float dt) {
         return;
     const auto yaw    = camera->camera.yaw.value;
     const bool freeze = entities.Get<FreeCam::TagComponent>(main.value) != nullptr;
-    if (const auto controllers = entities.EntitiesWith<ControllerComponent>()) {
-        for (const auto entity: *controllers) {
-            const auto* seated = entities.Get<Components::PlayerSeatComponent>(entity);
-            const auto  seat   = seated ? seated->seat : kPrimarySeat;
-            Apply(entities, entity, ReadInput(*engine.Actions(), seat), yaw, dt, freeze);
-        }
+    for (const auto entity: entities.EntitiesWith<ControllerComponent>()) {
+        const auto* seated = entities.Get<Components::PlayerSeatComponent>(entity);
+        const auto  seat   = seated ? seated->seat : kPrimarySeat;
+        Apply(entities, entity, ReadInput(*engine.Actions(), seat), yaw, dt, freeze);
     }
     PushProps(entities, *engine.Simulation(), dt);
 }
 void Layer::Stop(COM::IEngine& engine) {
     auto& entities = *engine.Entities();
-    if (const auto controllers = entities.EntitiesWith<ControllerComponent>()) {
-        for (const auto entity: *controllers)
-            Detach(entities, entity);
-    }
+    for (const auto entity: entities.EntitiesWith<ControllerComponent>())
+        Detach(entities, entity);
 }
 } // namespace ZHLN::Character

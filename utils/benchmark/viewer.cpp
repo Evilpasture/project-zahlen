@@ -51,8 +51,7 @@ auto Run(const ZHLN::EngineConfig& config, uint32_t frames) -> std::expected<voi
         viewer.SetFontAtlas(&host.GetFontAtlas());
         auto ui = gui.BeginFrame(host.ConsumeInput(dt));
         viewer.DrawPanels(ui, *engine.Get());
-        if (auto sent = host.Submit(std::move(ui).End()); !sent.HasValue())
-            return std::unexpected(sent.error);
+        host.Submit(std::move(ui).End());
         if (auto tick = engine->Tick(dt); !tick.HasValue())
             return std::unexpected(tick.error);
         pacer.EndFrame(start, pacing);

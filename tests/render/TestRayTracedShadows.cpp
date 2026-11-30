@@ -34,7 +34,7 @@ struct RayTracedShadowsTestSuite {
                 return std::unexpected(LightingRTTestError::EngineInitFailed);
             }
 
-            if (!engine->Graphics()->Info().ValueOr(ZHLN::COM::GraphicsDeviceInfo {}).rayTracingSupported) {
+            if (!engine->Graphics()->Info().rayTracingSupported) {
                 ZHLN::Println("    [SKIP] No raytracing support on this device; nothing to verify for RT shadows.");
                 return {};
             }
@@ -45,7 +45,7 @@ struct RayTracedShadowsTestSuite {
                 auto& reg = *engine->Entities();
                 auto& rc = *engine->Graphics();
 
-                (void)engine->Graphics()->PatchSettings([](auto& gfx) {
+                engine->Graphics()->PatchSettings([](auto& gfx) {
                     gfx.environment.fullBright       = 0;
                     gfx.environment.ambientExposure  = 1.5f;
                     gfx.post.enableSSR               = 1;
@@ -102,7 +102,7 @@ struct RayTracedShadowsTestSuite {
                         {0.5f, 3.0f, 4.0f},
                         ZHLN::COM::SpawnPose {.position = {0.0, 3.0, -8.0}},
                         ZHLN::COM::SpawnVisualOverride {.color = {0.7f, 0.7f, 0.7f, 1.0f}}
-                    ).ValueOr(ZHLN::Entity {});
+                    );
 
                     TickFrames(eng, 2);
 

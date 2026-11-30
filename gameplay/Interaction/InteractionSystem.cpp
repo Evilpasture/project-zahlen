@@ -27,7 +27,7 @@ namespace {
 
 void PostBeep(COM::IAudioDevice* audio, float volume, float frequency, float duration) noexcept {
     if (audio != nullptr && audio->Initialized()) {
-        (void)audio->PostEvent(
+        audio->PostEvent(
             AudioEvent {
                 .type     = AudioEventType::ProceduralBeep,
                 .volume   = volume,
@@ -61,8 +61,7 @@ void TeleportPlayer(COM::IEntities& entities, COM::ISimulation* physics, Entity 
     }
 
     Entity destEnt {};
-    if (const auto dests = entities.EntitiesWith<TeleportDestinationComponent>())
-        for (const Entity e: *dests) {
+    for (const Entity e: entities.EntitiesWith<TeleportDestinationComponent>()) {
         const auto* nameComp = entities.Get<Components::NameComponent>(e);
         if (nameComp != nullptr && std::string_view(nameComp->name) == destination) {
             destEnt = e;
@@ -114,8 +113,7 @@ void InteractionSystem::Update(COM::IEntities& entities, UseIntent useIntent, CO
     const bool  interactJustPressed = useIntent.JustPressed();
 
     // 1. Trigger volumes (AABB or sphere)
-    if (const auto triggers = entities.EntitiesWith<TriggerComponent>())
-        for (const Entity triggerEnt: *triggers) {
+    for (const Entity triggerEnt: entities.EntitiesWith<TriggerComponent>()) {
         auto* trigger = entities.Get<TriggerComponent>(triggerEnt);
         if (trigger == nullptr) {
             continue;
@@ -211,8 +209,7 @@ void InteractionSystem::Update(COM::IEntities& entities, UseIntent useIntent, CO
     }
 
     // 2. Door proximity & use interaction
-    if (const auto doors = entities.EntitiesWith<DoorComponent>())
-        for (const Entity doorEnt: *doors) {
+    for (const Entity doorEnt: entities.EntitiesWith<DoorComponent>()) {
         auto*       door  = entities.Get<DoorComponent>(doorEnt);
         const auto* trans = entities.Get<Components::TransformComponent>(doorEnt);
         if (door == nullptr || trans == nullptr) {
@@ -238,8 +235,7 @@ void InteractionSystem::Update(COM::IEntities& entities, UseIntent useIntent, CO
     }
 
     // 3. Button proximity & use interaction
-    if (const auto buttons = entities.EntitiesWith<ButtonComponent>())
-        for (const Entity buttonEnt: *buttons) {
+    for (const Entity buttonEnt: entities.EntitiesWith<ButtonComponent>()) {
         auto*       button = entities.Get<ButtonComponent>(buttonEnt);
         const auto* trans  = entities.Get<Components::TransformComponent>(buttonEnt);
         if (button == nullptr || trans == nullptr) {
@@ -265,10 +261,7 @@ void InteractionSystem::Update(COM::IEntities& entities, UseIntent useIntent, CO
 }
 
 void DoorMovementSystem::Update(COM::IEntities& entities, float dt, COM::ISimulation* physics, COM::IAudioDevice* audio) {
-    const auto doors = entities.EntitiesWith<DoorComponent>();
-    if (!doors)
-        return;
-    for (const Entity e: *doors) {
+    for (const Entity e: entities.EntitiesWith<DoorComponent>()) {
         auto* door  = entities.Get<DoorComponent>(e);
         auto* trans = entities.Get<Components::TransformComponent>(e);
         if (door == nullptr || trans == nullptr) {
@@ -343,10 +336,7 @@ void DoorMovementSystem::Update(COM::IEntities& entities, float dt, COM::ISimula
 }
 
 void ButtonMovementSystem::Update(COM::IEntities& entities, float dt, COM::ISimulation* physics, COM::IAudioDevice* audio) {
-    const auto buttons = entities.EntitiesWith<ButtonComponent>();
-    if (!buttons)
-        return;
-    for (const Entity e: *buttons) {
+    for (const Entity e: entities.EntitiesWith<ButtonComponent>()) {
         auto* button = entities.Get<ButtonComponent>(e);
         auto* trans  = entities.Get<Components::TransformComponent>(e);
         if (button == nullptr || trans == nullptr) {

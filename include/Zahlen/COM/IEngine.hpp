@@ -93,9 +93,13 @@ struct IEngine: IObject {
 
     // Returns a refcounted view over all active window IDs in window order
     // (primary first).
-    [[nodiscard]] virtual Result<IArrayView<WindowID>*> WindowsRaw() const noexcept = 0;
+    [[nodiscard]] virtual IArrayView<WindowID>* WindowsRaw() const noexcept = 0;
 
-    [[nodiscard]] auto Windows() const -> std::expected<std::vector<WindowID>, ErrorCode> {
+    [[nodiscard]] auto WindowsView() const noexcept -> Ref<IArrayView<WindowID>> {
+        return AdoptArrayView<WindowID>(WindowsRaw());
+    }
+
+    [[nodiscard]] auto Windows() const -> std::vector<WindowID> {
         return CollectArrayView<WindowID>(WindowsRaw());
     }
 
@@ -123,19 +127,22 @@ struct IEngine: IObject {
     [[nodiscard]] auto ClipboardText() const -> std::expected<std::string, ErrorCode> {
         return CollectStringView(ClipboardTextRaw());
     }
-    // Views and their nested spans live only during callback. Null clears it.
-    virtual Result<void> SetFileDropCallback(WindowID window, FileDropCallback callback, void* userdata) noexcept = 0;
+    // Views and their nested spans live only during callback. Null clears it;
+    // unknown or closed window handles are ignored.
+    virtual void SetFileDropCallback(WindowID window, FileDropCallback callback, void* userdata) noexcept = 0;
     // Physical snapshot; consume clears only this window's queued UI keys/text.
-    // Mouse/button state is never consumed.
-    [[nodiscard]] virtual Result<HostInputInfo> ReadHostInput(WindowID window, bool consume) noexcept = 0;
-    // Supported chain: UISubmitInfo. Validates and copies all geometry now.
-    virtual Result<void> SubmitUI(WindowID window, const ChainInNode* uiChain) noexcept = 0;
+    // Mouse/button state is never consumed. Returns zeroed state when headless
+    // or when `window` is not open.
+    [[nodiscard]] virtual HostInputInfo ReadHostInput(WindowID window, bool consume) noexcept = 0;
+    // Supported chain: UISubmitInfo. Validates and copies all geometry now;
+    // closed/headless windows are ignored and malformed buffers assert in dev.
+    virtual void SubmitUI(WindowID window, const ChainInNode* uiChain) noexcept = 0;
 
     auto AddWindow(const WindowCreateInfo& info) noexcept -> Result<WindowID> {
         return AddWindow(InChain(info));
     }
-    auto SubmitUI(WindowID window, const UISubmitInfo& info) noexcept -> Result<void> {
-        return SubmitUI(window, InChain(info));
+    void SubmitUI(WindowID window, const UISubmitInfo& info) noexcept {
+        SubmitUI(window, InChain(info));
     }
 
   protected:

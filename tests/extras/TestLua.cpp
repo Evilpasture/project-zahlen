@@ -1090,7 +1090,7 @@ struct StubEngine final: ZHLN::COM::Implements<StubEngine, ZHLN::COM::IEngine> {
     ZHLN::WindowID PrimaryWindow() const noexcept override {
         return {};
     }
-    ZHLN::COM::Result<ZHLN::COM::IArrayView<ZHLN::WindowID>*> WindowsRaw() const noexcept override {
+    ZHLN::COM::IArrayView<ZHLN::WindowID>* WindowsRaw() const noexcept override {
         return ZHLN::COM::MakeEmptyArrayView<ZHLN::WindowID>();
     }
     ZHLN::Extent2D WindowExtent(ZHLN::WindowID) const noexcept override {
@@ -1127,15 +1127,11 @@ struct StubEngine final: ZHLN::COM::Implements<StubEngine, ZHLN::COM::IEngine> {
     ZHLN::COM::Result<ZHLN::COM::IArrayView<char>*> ClipboardTextRaw() const noexcept override {
         return ZHLN::COM::MakeEmptyArrayView<char>();
     }
-    ZHLN::COM::Result<void> SetFileDropCallback(ZHLN::WindowID, ZHLN::COM::FileDropCallback, void*) noexcept override {
-        return {};
-    }
-    ZHLN::COM::Result<ZHLN::COM::HostInputInfo> ReadHostInput(ZHLN::WindowID, bool) noexcept override {
+    void SetFileDropCallback(ZHLN::WindowID, ZHLN::COM::FileDropCallback, void*) noexcept override {}
+    ZHLN::COM::HostInputInfo ReadHostInput(ZHLN::WindowID, bool) noexcept override {
         return ZHLN::COM::HostInputInfo {};
     }
-    ZHLN::COM::Result<void> SubmitUI(ZHLN::WindowID, const ZHLN::COM::ChainInNode*) noexcept override {
-        return {};
-    }
+    void SubmitUI(ZHLN::WindowID, const ZHLN::COM::ChainInNode*) noexcept override {}
 };
 
 // The detail the layer attached to the last recorded error code.

@@ -640,7 +640,7 @@ void BuildStudio(ZHLN::COM::IEngine& engine, Studio& studio, const Subject& subj
             .metallic  = 0.0f,
             .roughness = kFloorRoughness,
         }
-    ).ValueOr(ZHLN::Entity {});
+    );
     entities.Attach(studio.floor, ZHLN::Components::NameComponent {.name = ZHLN::String64("StudioFloor")});
     SetFloorVisible(engine, studio);
 }
@@ -750,7 +750,7 @@ void BuildStudio(ZHLN::COM::IEngine& engine, Studio& studio, const Subject& subj
 // across in one call, so the renderer sees one transition rather than a field
 // at a time -- which is also the honest way to show what a preset is.
 void ApplyGraphicsSettings(ZHLN::COM::IEngine& engine, const ZHLN::GraphicsSettings& gfx) {
-    (void)engine.Graphics()->ApplySettings(gfx);
+    engine.Graphics()->ApplySettings(gfx);
 }
 
 [[nodiscard]] constexpr auto FrameFarPlane(float orbitDistance, float maxDistance, float subjectRadius) noexcept -> float {
@@ -769,9 +769,11 @@ void ApplyGraphicsSettings(ZHLN::COM::IEngine& engine, const ZHLN::GraphicsSetti
 // be noise.
 void UpdateShadowExtent(ZHLN::COM::IEngine& engine, float orbitDistance, float maxOrbitDistance, float subjectRadius) {
     const float wanted = ShadowBoxExtent(orbitDistance, maxOrbitDistance, subjectRadius);
-    { ZHLN::GraphicsSettings gfx = engine.Graphics()->Settings().ValueOr(ZHLN::GraphicsSettings {}); if (std::abs(gfx.shadows.width - wanted) > (wanted * 0.02f)) {
-            gfx.shadows.width = wanted;
-        } (void)engine.Graphics()->ApplySettings(gfx); }
+    engine.Graphics()->Patch<ZHLN::ShadowSettings>([wanted](ZHLN::ShadowSettings& shadows) {
+        if (std::abs(shadows.width - wanted) > (wanted * 0.02f)) {
+            shadows.width = wanted;
+        }
+    });
 }
 
 // QualityLevel and AAMode log as integers, so the HUD spells them out.
@@ -1124,7 +1126,7 @@ void HandleInput(ZHLN::COM::IEngine& engine, SampleState& state) {
     // that says whether the shimmer is the reflection or the sun shadow.
     if (KeyPressed(state, *input, ZHLN::KeyCode::S)) {
         state.studio.ssrOn = !state.studio.ssrOn;
-        { ZHLN::GraphicsSettings gfx = engine.Graphics()->Settings().ValueOr(ZHLN::GraphicsSettings {}); gfx.post.enableSSR = state.studio.ssrOn ? 1 : 0; (void)engine.Graphics()->ApplySettings(gfx); }
+        engine.Graphics()->Patch<ZHLN::GISettings>([&](ZHLN::GISettings& post) { post.enableSSR = state.studio.ssrOn ? 1 : 0; });
         ZHLN::COM::Log(engine.Logger(), "Screen-space reflections {}.", state.studio.ssrOn ? "on" : "off");
     }
     // H — hide the subject itself, shadow casters and reflections with it: the
@@ -1232,7 +1234,7 @@ void DrawHUD(ZHLN::COM::IEngine& engine, SampleState& state) {
     state.gui.SetFontAtlas(state.hostUI->GetFontAtlas());
     ZHLN::GUI::Frame ui = state.gui.BeginFrame(state.hostUI->ConsumeInput(state.dt));
 
-    const ZHLN::COM::GraphicsDeviceInfo info = engine.Graphics()->Info().ValueOr(ZHLN::COM::GraphicsDeviceInfo {});
+    const ZHLN::COM::GraphicsDeviceInfo info = engine.Graphics()->Info();
     const std::string      subject = state.subject.loaded ?
                                      std::format("{} part(s), {} triangle(s), {} texture(s), radius {:.3f} m", state.subject.document->parts.size(),
                                                  state.subject.triangles, state.subject.textures, state.subject.radius) :
@@ -1287,7 +1289,7 @@ void DrawHUD(ZHLN::COM::IEngine& engine, SampleState& state) {
         }
     );
 
-    (void)state.hostUI->Submit(std::move(ui).End());
+    state.hostUI->Submit(std::move(ui).End());
 }
 
 } // namespace

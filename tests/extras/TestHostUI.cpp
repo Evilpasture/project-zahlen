@@ -24,7 +24,7 @@ void test_explicit_host_ui_owns_atlas_and_renders() {
             auto gui = ui->Context().BeginFrame(ui->ConsumeInput(dt > 0.0f ? dt : 1.0f / 60.0f));
             gui.Text("Explicit HostUI extension");
             const auto data = std::move(gui).End();
-            Expect(ui->Submit(data).HasValue());
+            ui->Submit(data);
             ++*frames;
             if (engine.CurrentFrame() >= 1) engine.RequestClose();
         }

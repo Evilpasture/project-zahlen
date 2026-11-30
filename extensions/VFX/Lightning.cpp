@@ -22,7 +22,7 @@ struct System::Impl {
         GeneratedRibbon ribbon;
         AssetID         meshID;
         MaterialID      materialID;
-        Mesh            mesh {};
+        MeshID          mesh {};
         uint64_t        deviceGeneration = 0;
         FVec3           ground;
         BoltState       state;
@@ -39,7 +39,7 @@ struct System::Impl {
         if (bolt.deviceGeneration != gen) {
             bolt.mesh = {};
         }
-        if (bolt.mesh.posBuffer == BufferID {}) {
+        if (bolt.mesh == MeshID {}) {
             const auto& r     = bolt.ribbon;
             auto        built = graphics.UploadMesh({.positions = r.positions, .tangentFrames = r.frames, .surfaces = r.surfaces}, false);
             if (!built.HasValue())
@@ -47,9 +47,8 @@ struct System::Impl {
             bolt.mesh             = built.value;
             bolt.deviceGeneration = gen;
         }
-        Mesh published       = bolt.mesh;
-        published.vertexCount = bolt.state.visibleVertices;
-        if (const auto reg = graphics.RegisterMesh(bolt.meshID, published); !reg.HasValue())
+        graphics.SetMeshVertexCount(bolt.mesh, bolt.state.visibleVertices);
+        if (const auto reg = graphics.RegisterMesh(bolt.meshID, bolt.mesh); !reg.HasValue())
             return std::unexpected(reg.error);
         COM::MaterialConfig cfg = graphics.FindMaterial(bolt.materialID).ValueOr(COM::MaterialConfig {
             .alphaMode     = 2,
@@ -72,9 +71,9 @@ struct System::Impl {
     void Release(Bolt& bolt) {
         auto& entities = *engine->Entities();
         auto& graphics = *engine->Graphics();
-        if (bolt.mesh.posBuffer != BufferID {} && bolt.deviceGeneration == engine->DeviceGeneration()) {
+        if (bolt.mesh != MeshID {} && bolt.deviceGeneration == engine->DeviceGeneration()) {
             graphics.UnregisterMesh(bolt.meshID);
-            (void)graphics.DestroyMesh(bolt.mesh);
+            graphics.DestroyMesh(bolt.mesh);
         }
         bolt.mesh = {};
         entities.Despawn(bolt.flash);
@@ -181,7 +180,7 @@ auto System::BeforeRender(COM::IEngine& engine, float dt) -> std::expected<void,
                     state.phase           = Phase::ReturnStroke;
                     state.phaseTime       = 0;
                     // Best effort missing-content audio, matching the native demo.
-                    (void)engine.Audio()->PostEvent(
+                    engine.Audio()->PostEvent(
                         {.type     = AudioEventType::OneShot3D,
                          .filepath = "resources/assets/audio/lightning.wav",
                          .position = bolt.ground,

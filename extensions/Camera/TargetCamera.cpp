@@ -18,10 +18,7 @@ auto ReadInput(const COM::IActionContext& input) -> InputSnapshot {
 void Apply(COM::IEntities& entities, const InputSnapshot& input, float dt) {
     if (!std::isfinite(dt) || dt < 0.0f)
         return;
-    const auto targets = entities.EntitiesWith<TargetComponent>();
-    if (!targets)
-        return;
-    for (const auto entity: *targets) {
+    for (const auto entity: entities.EntitiesWith<TargetComponent>()) {
         if (entities.Get<FreeCam::TagComponent>(entity) || entities.Get<Components::PendingDestroy>(entity))
             continue;
         auto* rig    = entities.Get<TargetComponent>(entity);

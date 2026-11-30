@@ -20,9 +20,9 @@ static_assert(std::is_standard_layout_v<LogicWorldInfo> && std::is_trivially_cop
 struct ILogicWorld: IObject {
     [[nodiscard]] virtual ILogger*               Logger() noexcept          = 0;
     [[nodiscard]] virtual IErrorRegistry*        Errors() noexcept          = 0;
-    [[nodiscard]] virtual IEntities*             Entities() noexcept        = 0;
-    [[nodiscard]] virtual ISimulation*           Simulation() noexcept      = 0;
-    [[nodiscard]] virtual Result<LogicWorldInfo> GetInfo() const noexcept   = 0;
+    [[nodiscard]] virtual IEntities*       Entities() noexcept      = 0;
+    [[nodiscard]] virtual ISimulation*     Simulation() noexcept    = 0;
+    [[nodiscard]] virtual LogicWorldInfo   GetInfo() const noexcept = 0;
     // Flush deferred hierarchy destruction, step physics once. No fixed clock,
     // ECS transform sync, graphics, event polling or input evaluation is hidden.
     virtual Result<void> Advance(float dt) noexcept = 0;

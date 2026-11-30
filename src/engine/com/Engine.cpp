@@ -607,11 +607,8 @@ class Engine final:
             return result.error();
         return {};
     }
-    Result<void> CancelFrame() noexcept override {
-        const auto result = m_engine->CancelFrame();
-        if (!result)
-            return result.error();
-        return {};
+    void CancelFrame() noexcept override {
+        (void)m_engine->CancelFrame();
     }
     [[nodiscard]] bool FramePending() const noexcept override {
         return m_engine->FramePending();
@@ -740,13 +737,13 @@ class Engine final:
         const auto text = Session().Clipboard();
         return MakeCharArrayView(text);
     }
-    Result<void> SetFileDropCallback(WindowID window, FileDropCallback callback, void* userdata) noexcept override {
-        if (!WindowExists(window)) return Error::InvalidArgument;
+    void SetFileDropCallback(WindowID window, FileDropCallback callback, void* userdata) noexcept override {
+        if (!WindowExists(window)) return;
         // Detach before releasing the stable userdata object. A callback may
         // replace/remove itself; the trampoline copies call state first.
         Session().SetWindowFileDropHandler(window, nullptr, nullptr);
         m_dropSubscriptions.erase(window);
-        if (!callback) return {};
+        if (!callback) return;
         auto subscription = std::make_unique<DropSubscription>(DropSubscription {window, callback, userdata});
         auto* stable = subscription.get();
         m_dropSubscriptions.emplace(window, std::move(subscription));
@@ -760,14 +757,13 @@ class Engine final:
             }
             call.callback(call.userdata, call.window, views);
         }, stable);
-        return {};
     }
     [[nodiscard]] Option<float> PacedDeltaTime() const noexcept override {
         const auto value = Device().GetPacedDeltaTime();
         return value ? Option<float>(*value) : Option<float> {};
     }
-    Result<HostInputInfo> ReadHostInput(WindowID window, bool consume) noexcept override {
-        if (!WindowExists(window)) return Error::InvalidArgument;
+    HostInputInfo ReadHostInput(WindowID window, bool consume) noexcept override {
+        if (!WindowExists(window)) return {};
         const auto state = consume ? Session().InputFor(window).ConsumePhysicalInput() : Session().InputFor(window).SeatKeyboardMouse();
         HostInputInfo info;
         info.mouseX = state.mouseX; info.mouseY = state.mouseY; info.mouseWheel = state.mouseWheel;
@@ -780,21 +776,43 @@ class Engine final:
         }
         return info;
     }
-    Result<void> SubmitUI(WindowID window, const ChainInNode* chain) noexcept override {
+    void SubmitUI(WindowID window, const ChainInNode* chain) noexcept override {
+        if (!WindowExists(window)) return;
+        const auto reportInvalid = [this](ErrorCode code, std::string_view detail) noexcept {
+            if (m_errors) {
+                m_errors->RecordDetail(
+                    code,
+                    LogSource {.function = StringView("IEngine::SubmitUI"), .channel = StringView("Engine.UI")},
+                    StringView(detail)
+                );
+            }
+            if constexpr (isDev) {
+                LogTo<LogSeverity::Warning>(m_logger.Get(), "Engine.UI", "SubmitUI skipped invalid submission: {}", detail);
+            }
+        };
         const auto info = ReadNode<UISubmitInfo>(chain);
-        if (!info.HasValue()) return info.error;
+        if (!info.HasValue()) {
+            reportInvalid(info.error, "Malformed UISubmitInfo chain");
+            return;
+        }
         const auto& ui = info.value;
-        if (!WindowExists(window)) return Error::InvalidArgument;
-        if (!Valid(ui.batches) || !Valid(ui.positions) || !Valid(ui.surfaces)) return Error::NullArgument;
-        if (ui.positions.size != ui.surfaces.size) return Error::InvalidArgument;
+        if (!Valid(ui.batches) || !Valid(ui.positions) || !Valid(ui.surfaces)) {
+            reportInvalid(Error::NullArgument, "Null UI buffer span");
+            return;
+        }
+        if (ui.positions.size != ui.surfaces.size) {
+            reportInvalid(Error::InvalidArgument, "UI position/surface count mismatch");
+            return;
+        }
         for (const auto& batch: std::span<const UIBatch>(ui.batches)) {
-            if (batch.vertexStart > ui.positions.size || batch.vertexCount > ui.positions.size - batch.vertexStart || batch.vertexCount % 3 != 0)
-                return Error::InvalidArgument;
+            if (batch.vertexStart > ui.positions.size || batch.vertexCount > ui.positions.size - batch.vertexStart || batch.vertexCount % 3 != 0) {
+                reportInvalid(Error::InvalidArgument, "UI batch out of bounds or non-triangle vertex count");
+                return;
+            }
         }
         Session().InputFor(window).SyncCaptureFlags(ui.wantsCaptureKeyboard, ui.wantsCaptureMouse);
         Device().SubmitUI(window, UIDrawData {.batches = ui.batches, .positions = ui.positions, .surfaces = ui.surfaces,
             .wantsCaptureMouse = ui.wantsCaptureMouse, .wantsCaptureKeyboard = ui.wantsCaptureKeyboard}, ui.append);
-        return {};
     }
 
     Result<uint32_t> AllocateJoints(uint32_t count) noexcept override {
@@ -869,43 +887,111 @@ class Engine final:
     void AddLine(const FVec3& start, const FVec3& end, const FVec4& colorStart, const FVec4& colorEnd) noexcept override {
         m_engine->Scene().AddLine(start, end, colorStart, colorEnd);
     }
-    Result<void> AddBillboards(TextureID texture, Span<const BillboardQuad> quads, bool additive) noexcept override {
-        if (quads.size != 0 && quads.data == nullptr) return Error::NullArgument;
+    void AddBillboards(TextureID texture, Span<const BillboardQuad> quads, bool additive) noexcept override {
+        if (quads.size != 0 && quads.data == nullptr) {
+            if (m_errors) {
+                m_errors->RecordDetail(
+                    Error::NullArgument,
+                    LogSource {.function = StringView("IDebugDraw::AddBillboards"), .channel = StringView("Engine.DebugDraw")},
+                    StringView("AddBillboards received null quad pointer with non-zero count")
+                );
+            }
+            if constexpr (isDev) {
+                LogTo<LogSeverity::Warning>(m_logger.Get(), "Engine.DebugDraw", "AddBillboards skipped null quad span.");
+            }
+            return;
+        }
         if (quads.size != 0) m_engine->Scene().AddBillboards(texture, std::span<const BillboardQuad>(quads), additive);
-        return {};
     }
-    Result<void> AddDebugTriangles(Span<const VertexPosition> positions,
-                                                 Span<const VertexSurface> surfaces) noexcept override {
+    void AddDebugTriangles(Span<const VertexPosition> positions,
+                           Span<const VertexSurface> surfaces) noexcept override {
         if ((positions.size != 0 && positions.data == nullptr) ||
-            (surfaces.size != 0 && surfaces.data == nullptr)) return Error::NullArgument;
-        if (positions.size != surfaces.size || positions.size % 3 != 0) return Error::InvalidArgument;
+            (surfaces.size != 0 && surfaces.data == nullptr)) {
+            if (m_errors) {
+                m_errors->RecordDetail(
+                    Error::NullArgument,
+                    LogSource {.function = StringView("IDebugDraw::AddDebugTriangles"), .channel = StringView("Engine.DebugDraw")},
+                    StringView("AddDebugTriangles received null vertex span")
+                );
+            }
+            if constexpr (isDev) {
+                LogTo<LogSeverity::Warning>(m_logger.Get(), "Engine.DebugDraw", "AddDebugTriangles skipped null vertex span.");
+            }
+            return;
+        }
+        if (positions.size != surfaces.size || positions.size % 3 != 0) {
+            if (m_errors) {
+                m_errors->RecordDetail(
+                    Error::InvalidArgument,
+                    LogSource {.function = StringView("IDebugDraw::AddDebugTriangles"), .channel = StringView("Engine.DebugDraw")},
+                    StringView("AddDebugTriangles received mismatched or non-triangle vertex count")
+                );
+            }
+            if constexpr (isDev) {
+                LogTo<LogSeverity::Warning>(
+                    m_logger.Get(), "Engine.DebugDraw", "AddDebugTriangles skipped invalid vertex counts ({}, {}).", positions.size, surfaces.size
+                );
+            }
+            return;
+        }
         if (positions.size != 0) m_engine->Scene().AddDebugTriangles(std::span<const VertexPosition>(positions),
-                                                                   std::span<const VertexSurface>(surfaces));
-        return {};
+                                                                     std::span<const VertexSurface>(surfaces));
     }
-    Result<void> SubmitParticles(const ChainInNode* chain) noexcept override {
-        if (chain == nullptr) return Error::NullArgument;
+    void SubmitParticles(const ChainInNode* chain) noexcept override {
+        if (chain == nullptr) {
+            if (m_errors) {
+                m_errors->RecordDetail(
+                    Error::NullArgument,
+                    LogSource {.function = StringView("IDebugDraw::SubmitParticles"), .channel = StringView("Engine.DebugDraw")},
+                    StringView("SubmitParticles received null chain")
+                );
+            }
+            return;
+        }
         std::optional<ParticleEmitterSubmission> submission;
         const auto valid = DispatchInChain<ParticleEmitterSubmission>(chain, [&](const auto& value) -> Result<void> {
             submission = value;
             return {};
         });
-        if (!valid.HasValue()) return valid;
-        if (!submission || submission->emitterId == 0 || submission->maxParticles == 0) return Error::InvalidArgument;
+        if (!valid.HasValue() || !submission || submission->emitterId == 0 || submission->maxParticles == 0) {
+            if (m_errors) {
+                m_errors->RecordDetail(
+                    !valid.HasValue() ? valid.error : ErrorCode(Error::InvalidArgument),
+                    LogSource {.function = StringView("IDebugDraw::SubmitParticles"), .channel = StringView("Engine.DebugDraw")},
+                    StringView("SubmitParticles skipped invalid emitter submission")
+                );
+            }
+            return;
+        }
         m_engine->Scene().particleEmitters.push_back(*submission);
-        return {};
     }
-    Result<void> SubmitMeshParticles(const ChainInNode* chain) noexcept override {
-        if (chain == nullptr) return Error::NullArgument;
+    void SubmitMeshParticles(const ChainInNode* chain) noexcept override {
+        if (chain == nullptr) {
+            if (m_errors) {
+                m_errors->RecordDetail(
+                    Error::NullArgument,
+                    LogSource {.function = StringView("IDebugDraw::SubmitMeshParticles"), .channel = StringView("Engine.DebugDraw")},
+                    StringView("SubmitMeshParticles received null chain")
+                );
+            }
+            return;
+        }
         std::optional<MeshParticleEmitterSubmission> submission;
         const auto valid = DispatchInChain<MeshParticleEmitterSubmission>(chain, [&](const auto& value) -> Result<void> {
             submission = value;
             return {};
         });
-        if (!valid.HasValue()) return valid;
-        if (!submission || submission->emitterId == 0 || submission->maxParticles == 0) return Error::InvalidArgument;
+        if (!valid.HasValue() || !submission || submission->emitterId == 0 || submission->maxParticles == 0) {
+            if (m_errors) {
+                m_errors->RecordDetail(
+                    !valid.HasValue() ? valid.error : ErrorCode(Error::InvalidArgument),
+                    LogSource {.function = StringView("IDebugDraw::SubmitMeshParticles"), .channel = StringView("Engine.DebugDraw")},
+                    StringView("SubmitMeshParticles skipped invalid emitter submission")
+                );
+            }
+            return;
+        }
         m_engine->Scene().meshParticleEmitters.push_back(*submission);
-        return {};
     }
     void Clear() noexcept override { m_engine->Scene().Clear(); }
 
@@ -914,7 +1000,7 @@ class Engine final:
         return WindowID::Primary;
     }
 
-    [[nodiscard]] Result<IArrayView<WindowID>*> WindowsRaw() const noexcept override {
+    [[nodiscard]] IArrayView<WindowID>* WindowsRaw() const noexcept override {
         return MakeArrayViewCopy<WindowID>(m_engine->WindowIDs());
     }
     [[nodiscard]] Extent2D WindowExtent(WindowID window) const noexcept override { return Session().WindowExtent(window); }
@@ -950,6 +1036,10 @@ class Engine final:
         Device().SetResolution(resolution);
     }
 
+    void SetViewport(ViewportRect viewport) noexcept override {
+        Device().SetViewport(viewport);
+    }
+
     [[nodiscard]] ViewportRect Viewport() const noexcept override {
         return Device().GetViewport();
     }
@@ -958,52 +1048,7 @@ class Engine final:
         return Device().GetFrameIndex();
     }
 
-    Result<void> ApplySettings(const ChainInNode* settingsChain) noexcept override {
-        if (settingsChain == nullptr) return Error::NullArgument;
-
-        GraphicsSettings merged   = Device().GetSettings();
-        bool             modified = false;
-        std::optional<ViewportRect> viewport;
-
-        const Result<void> chainRes =
-            DispatchInChain<GraphicsSettings, AAState, GISettings, ShadowSettings, RayTracingConfig, EnvironmentSettings, ViewportInfo>(
-                settingsChain, [&]<typename NodeT>(const NodeT& node) -> Result<void> {
-                    if constexpr (std::is_same_v<NodeT, ViewportInfo>) {
-                        // Stage until the whole chain validates: no partial writes.
-                        viewport = node.viewport;
-                        return {};
-                    } else if constexpr (std::is_same_v<NodeT, GraphicsSettings>) {
-                        merged = node;
-                    } else if constexpr (std::is_same_v<NodeT, AAState>) {
-                        merged.antiAliasing = node;
-                    } else if constexpr (std::is_same_v<NodeT, GISettings>) {
-                        merged.post = node;
-                    } else if constexpr (std::is_same_v<NodeT, ShadowSettings>) {
-                        merged.shadows = node;
-                    } else if constexpr (std::is_same_v<NodeT, RayTracingConfig>) {
-                        merged.rayTracing = node;
-                    } else if constexpr (std::is_same_v<NodeT, EnvironmentSettings>) {
-                        merged.environment = node;
-                    }
-                    modified = true;
-                    return {};
-                }
-            );
-        if (!chainRes.HasValue()) return chainRes;
-        if (!modified && !viewport)
-            return Error::InvalidArgument;
-        if (modified)
-            Device().ApplySettings(merged);
-        if (viewport)
-            Device().SetViewport(*viewport);
-        return {};
-    }
-
-    Result<GraphicsSettings> GetSettings() const noexcept override {
-        return Device().GetSettings();
-    }
-
-    Result<GraphicsDeviceInfo> GetDeviceInfo() const noexcept override {
+    [[nodiscard]] GraphicsDeviceInfo GetDeviceInfo() const noexcept override {
         const auto info = Device().GetInfo();
         return GraphicsDeviceInfo {
             .rendererName         = String64(info.rendererName),
@@ -1015,6 +1060,33 @@ class Engine final:
             .meshShadingActive    = info.meshShadingActive,
             .rayTracingSupported  = info.rayTracingSupported,
         };
+    }
+
+    void ApplySettings(Span<const SettingEntry> entries) noexcept override {
+        if (!Valid(entries)) {
+            if (m_errors) {
+                m_errors->RecordDetail(
+                    Error::NullArgument,
+                    LogSource {.function = StringView("IGraphicsDevice::ApplySettings"), .channel = StringView("Engine.Graphics")},
+                    StringView("entries.data is null with non-zero size")
+                );
+            }
+            return;
+        }
+        if (entries.size == 0) return;
+        GraphicsSettings merged = Device().GetSettings();
+        if (UnpackSliceSettings(merged, std::span<const SettingEntry>(entries.data, entries.size))) {
+            Device().ApplySettings(merged);
+        }
+    }
+
+    [[nodiscard]] Option<SettingEntry> GetSetting(uint64_t keyHash) const noexcept override {
+        return FindSliceSetting(Device().GetSettings(), keyHash);
+    }
+
+    [[nodiscard]] IArrayView<SettingEntry>* SnapshotSettingsRaw() const noexcept override {
+        const auto packed = PackSliceSettings(Device().GetSettings());
+        return MakeArrayViewCopy<SettingEntry>(packed);
     }
 
     Result<BufferID> CreateBuffer(const ChainInNode* bufferChain) noexcept override {
@@ -1226,7 +1298,7 @@ class Engine final:
         Device().UnregisterGPUMaterial(id);
     }
 
-    Result<ZHLN::Mesh> CreateMesh(const ChainInNode* buildChain) noexcept override {
+    Result<MeshID> CreateMesh(const ChainInNode* buildChain) noexcept override {
         if (buildChain == nullptr) return Error::NullArgument;
 
         MeshBuildOptions                   options {};
@@ -1386,28 +1458,22 @@ class Engine final:
             createdMesh = std::move(*built);
         }
 
-        return createdMesh;
+        return gfx.CreateMeshID(createdMesh);
     }
 
-    Result<void> RegisterMesh(AssetID id, const ChainInNode* meshChain) noexcept override {
-        if (meshChain == nullptr) return Error::NullArgument;
+    void DestroyMesh(MeshID id) noexcept override {
+        Device().DestroyMeshID(id);
+    }
 
-        std::optional<ZHLN::Mesh> mesh;
-        const Result<void>        chainRes =
-            DispatchInChain<ZHLN::Mesh>(meshChain, [&](const ZHLN::Mesh& inMesh) -> Result<void> {
-                mesh = inMesh;
-                return {};
-            });
-        if (!chainRes.HasValue()) return chainRes;
-        if (!mesh.has_value()) return Error::InvalidArgument;
-
-        Device().RegisterGPUMesh(id, *mesh);
+    Result<void> RegisterMesh(AssetID id, MeshID mesh) noexcept override {
+        if (id == AssetID {} || mesh == MeshID {}) return Error::InvalidArgument;
+        if (!Device().RegisterGPUMeshID(id, mesh)) return Error::AssetNotCached;
         return {};
     }
 
-    Result<ZHLN::Mesh> GetMesh(AssetID id) const noexcept override {
-        const std::optional<ZHLN::Mesh> found = Device().GetGPUMesh(id);
-        if (!found.has_value()) return Error::AssetNotCached;
+    Option<MeshID> GetMesh(AssetID id) const noexcept override {
+        const std::optional<MeshID> found = Device().GetGPUMeshID(id);
+        if (!found.has_value()) return std::nullopt;
         return *found;
     }
 
@@ -1415,38 +1481,15 @@ class Engine final:
         Device().UnregisterGPUMesh(id);
     }
 
-    Result<void> DestroyMesh(const ChainInNode* meshChain) noexcept override {
-        if (meshChain == nullptr) return Error::NullArgument;
-
-        std::optional<ZHLN::Mesh> mesh;
-        const Result<void>        chainRes =
-            DispatchInChain<ZHLN::Mesh>(meshChain, [&](const ZHLN::Mesh& inMesh) -> Result<void> {
-                mesh = inMesh;
-                return {};
-            });
-        if (!chainRes.HasValue()) return chainRes;
-        if (!mesh.has_value()) return Error::InvalidArgument;
-
-        Device().DestroyMesh(*mesh);
+    Result<void> BuildMeshBLAS(MeshID id) noexcept override {
+        if (id == MeshID {}) return Error::InvalidArgument;
+        auto blasRes = Device().BuildMeshBLAS(id);
+        if (!blasRes) return blasRes.error();
         return {};
     }
 
-    Result<ZHLN::Mesh> BuildMeshBLAS(const ChainInNode* inMeshChain) noexcept override {
-        if (inMeshChain == nullptr) return Error::NullArgument;
-
-        std::optional<ZHLN::Mesh> mesh;
-        const Result<void>        chainRes =
-            DispatchInChain<ZHLN::Mesh>(inMeshChain, [&](const ZHLN::Mesh& inMesh) -> Result<void> {
-                mesh = inMesh;
-                return {};
-            });
-        if (!chainRes.HasValue()) return chainRes.error;
-        if (!mesh.has_value()) return Error::InvalidArgument;
-
-        auto blasRes = Device().BuildMeshBLAS(*mesh);
-        if (!blasRes) return blasRes.error();
-
-        return *mesh;
+    void SetMeshVertexCount(MeshID id, uint32_t vertexCount) noexcept override {
+        Device().SetMeshVertexCount(id, vertexCount);
     }
 
     // -------------------------------------------------------------- IEntities
@@ -1479,7 +1522,7 @@ class Engine final:
         return m_engine->Registry().GetRaw(entity, SafeView(typeName));
     }
 
-    [[nodiscard]] Result<IArrayView<Entity>*> EntitiesWithRaw(StringView typeName) const noexcept override {
+    [[nodiscard]] IArrayView<Entity>* EntitiesWithRaw(StringView typeName) const noexcept override {
         const std::span<const Entity> matching = m_engine->Registry().EntitiesWithRaw(SafeView(typeName));
         return MakeArrayViewCopy<Entity>(matching);
     }
@@ -1502,7 +1545,7 @@ class Engine final:
 
     // The facade's std::vector is built and destroyed entirely inside this
     // library; what crosses is scalars into the caller's own storage.
-    [[nodiscard]] Result<IArrayView<Physics::BodyID>*> BodiesInSphereRaw(DVec3 center, float radius) const noexcept override {
+    [[nodiscard]] IArrayView<Physics::BodyID>* BodiesInSphereRaw(DVec3 center, float radius) const noexcept override {
         return MakeArrayView<Physics::BodyID>(Sim().OverlapSphere(center, radius));
     }
 
@@ -1888,7 +1931,7 @@ class Engine final:
         return SimulationTriggerBridge::ResolveBodyEntity(m_engine->Registry(), body);
     }
 
-    [[nodiscard]] Result<IArrayView<Physics::ContactEvent>*> ContactEventsRaw() const noexcept override {
+    [[nodiscard]] IArrayView<Physics::ContactEvent>* ContactEventsRaw() const noexcept override {
         const uint32_t count = Sim().CopyContactEvents(nullptr, 0U);
         if (count == 0U) return MakeEmptyArrayView<Physics::ContactEvent>();
         std::vector<Physics::ContactEvent> out(count);
@@ -1896,7 +1939,7 @@ class Engine final:
         return MakeArrayView<Physics::ContactEvent>(std::move(out));
     }
 
-    [[nodiscard]] Result<IArrayView<TriggerEvent>*> TriggerEventsRaw() const noexcept override {
+    [[nodiscard]] IArrayView<TriggerEvent>* TriggerEventsRaw() const noexcept override {
         return SimulationTriggerBridge::CollectSimulationTriggerEvents(Sim(), m_engine->Registry());
     }
 
@@ -1905,8 +1948,8 @@ class Engine final:
         return Sound().IsInitialized();
     }
 
-    Result<void> PostEvent(const ChainInNode* eventChain) noexcept override {
-        if (eventChain == nullptr) return Error::NullArgument;
+    void PostEvent(const ChainInNode* eventChain) noexcept override {
+        if (eventChain == nullptr) return;
 
         std::optional<AudioEvent> evt;
         const Result<void>        chainRes =
@@ -1914,11 +1957,9 @@ class Engine final:
                 evt = inEvent;
                 return {};
             });
-        if (!chainRes.HasValue()) return chainRes;
-        if (!evt.has_value()) return Error::InvalidArgument;
+        if (!chainRes.HasValue() || !evt.has_value()) return;
 
         Sound().PostEvent(*evt);
-        return {};
     }
 
     Result<VoiceID> CreateVoice(Span<const uint8_t> encodedBytes, const ChainInNode* voiceChain) noexcept override {
@@ -2013,9 +2054,9 @@ class Engine final:
         return bounds;
     }
 
-    Result<uint64_t> PrefabRevision(uint64_t hash) const noexcept override {
+    Option<uint64_t> PrefabRevision(uint64_t hash) const noexcept override {
         const ModelPrefab* prefab = Library().BorrowCachedPrefab(hash);
-        if (prefab == nullptr) return Error::AssetNotCached;
+        if (prefab == nullptr) return std::nullopt;
         return prefab->gpuRevision;
     }
 
@@ -2268,7 +2309,17 @@ class Engine final:
     }
 
     Result<Entity> SpawnPrimitive(const ChainInNode* primitiveChain) noexcept override {
-        if (primitiveChain == nullptr) return Error::NullArgument;
+        const auto failSpawn = [this](ErrorCode code, std::string_view detail) noexcept -> Result<Entity> {
+            if (m_errors) {
+                m_errors->RecordDetail(
+                    code,
+                    LogSource {.function = StringView("IAssetLibrary::SpawnPrimitive"), .channel = StringView("Engine.Assets")},
+                    StringView(detail)
+                );
+            }
+            return code;
+        };
+        if (primitiveChain == nullptr) return failSpawn(Error::NullArgument, "SpawnPrimitive received null chain");
 
         PrefabFactory::SpawnParams      params {};
         SpawnUnpackState                unpackState {};
@@ -2304,10 +2355,10 @@ class Engine final:
                     return {};
                 }
             );
-        if (!chainRes.HasValue()) return chainRes.error;
-        if (shapeCount != 1U) return Error::InvalidArgument;
+        if (!chainRes.HasValue()) return failSpawn(chainRes.error, "SpawnPrimitive chain validation failed");
+        if (shapeCount != 1U) return failSpawn(Error::InvalidArgument, "SpawnPrimitive requires exactly one primitive shape node");
         const Result<void> matRes = FinalizeSpawnMaterialOverride(params, unpackState);
-        if (!matRes.HasValue()) return matRes.error;
+        if (!matRes.HasValue()) return failSpawn(matRes.error, "SpawnPrimitive material override invalid");
 
         if (boxDesc.has_value()) {
             PrefabFactory::SpawnParams resolved       = params;
@@ -2319,7 +2370,7 @@ class Engine final:
                 }
             }
             const auto spawned = PrefabFactory::CreateBoxConfigured(*m_engine, boxDesc->halfExtents, resolved, options.buildBLAS);
-            if (!spawned) return spawned.error();
+            if (!spawned) return failSpawn(spawned.error(), "SpawnBox failed");
             return *spawned;
         }
         if (planeDesc.has_value()) {
@@ -2327,7 +2378,7 @@ class Engine final:
                 ? params.color
                 : (planeDesc->color.w >= 0.0F ? planeDesc->color : FVec4 {0.6F, 0.6F, 0.6F, 1.0F});
             const auto spawned = PrefabFactory::CreatePlaneConfigured(*m_engine, planeDesc->extent, planeColor, params, options.buildBLAS);
-            if (!spawned) return spawned.error();
+            if (!spawned) return failSpawn(spawned.error(), "SpawnPlane failed");
             return *spawned;
         }
         if (sphereDesc.has_value()) {
@@ -2335,7 +2386,7 @@ class Engine final:
             const FVec4                effectiveColor = params.color.w >= 0.0F ? params.color : sphereDesc->color;
             if (effectiveColor.w >= 0.0F) resolved.color = effectiveColor;
             const auto spawned = PrefabFactory::CreateSphereConfigured(*m_engine, sphereDesc->radius, resolved, options.buildBLAS);
-            if (!spawned) return spawned.error();
+            if (!spawned) return failSpawn(spawned.error(), "SpawnSphere failed");
             return *spawned;
         }
         if (cylinderDesc.has_value()) {
@@ -2343,7 +2394,7 @@ class Engine final:
             const FVec4                effectiveColor = params.color.w >= 0.0F ? params.color : cylinderDesc->color;
             if (effectiveColor.w >= 0.0F) resolved.color = effectiveColor;
             const auto spawned = PrefabFactory::CreateCylinderConfigured(*m_engine, cylinderDesc->radius, cylinderDesc->height, resolved, options.buildBLAS);
-            if (!spawned) return spawned.error();
+            if (!spawned) return failSpawn(spawned.error(), "SpawnCylinder failed");
             return *spawned;
         }
         if (coneDesc.has_value()) {
@@ -2351,10 +2402,10 @@ class Engine final:
             const FVec4                effectiveColor = params.color.w >= 0.0F ? params.color : coneDesc->color;
             if (effectiveColor.w >= 0.0F) resolved.color = effectiveColor;
             const auto spawned = PrefabFactory::CreateConeConfigured(*m_engine, coneDesc->radius, coneDesc->height, resolved, options.buildBLAS);
-            if (!spawned) return spawned.error();
+            if (!spawned) return failSpawn(spawned.error(), "SpawnCone failed");
             return *spawned;
         }
-        return Error::InvalidArgument;
+        return failSpawn(Error::InvalidArgument, "SpawnPrimitive unsupported shape");
     }
 
     [[nodiscard]] Option<EnvironmentImageInfo> FindEnvironmentImage(StringView key) const noexcept override {
@@ -2538,6 +2589,8 @@ class Engine final:
                 return Error::InvalidArgument;
             if (part.hasBoxCollider && (part.boxHalfExtents.x <= 0 || part.boxHalfExtents.y <= 0 || part.boxHalfExtents.z <= 0))
                 return Error::InvalidArgument;
+            if (part.mesh != MeshID {} && !Device().ResolveMeshID(part.mesh).has_value())
+                return Error::AssetNotCached;
             if (part.defaultMaterial != MaterialID {} && !Device().GetGPUMaterial(part.defaultMaterial).has_value())
                 return Error::AssetNotCached;
         }
@@ -2574,7 +2627,15 @@ class Engine final:
             ModelPart part;
             part.name = authored.name; part.meshAsset = authored.meshAsset;
             part.materialAsset = authored.materialAsset != MaterialID {} ? authored.materialAsset : authored.defaultMaterial;
-            part.mesh = authored.mesh;
+            if (authored.mesh != MeshID {}) {
+                part.meshHandle = authored.mesh;
+                part.mesh       = *Device().ResolveMeshID(authored.mesh);
+            } else if (authored.meshAsset != AssetID {}) {
+                if (const auto registeredMesh = Device().GetGPUMesh(authored.meshAsset)) {
+                    part.mesh       = *registeredMesh;
+                    part.meshHandle = Device().GetGPUMeshID(authored.meshAsset).value_or(MeshID {});
+                }
+            }
             if (authored.defaultMaterial != MaterialID {}) {
                 part.defaultMaterial = *Device().GetGPUMaterial(authored.defaultMaterial);
                 if (authored.defaultMaterial != part.materialAsset) {
@@ -2641,6 +2702,9 @@ class Engine final:
         RenderContext& gfx = Device();
         Library().UseRenderContext(gfx);
         for (const auto& part: prefab->parts) {
+            if (part.meshAsset != AssetID {} && part.meshHandle != MeshID {}) {
+                (void)gfx.RegisterGPUMeshID(part.meshAsset, part.meshHandle);
+            }
             if (part.materialAsset != MaterialID {} && part.defaultMaterial.pipeline != PipelineID {}) {
                 gfx.RegisterGPUMaterial(part.materialAsset, part.defaultMaterial);
             }
@@ -2668,6 +2732,8 @@ class Engine final:
         std::set<PipelineID> oldPipelines;
         std::set<MaterialID> replacementMaterialKeys;
         std::set<MaterialID> stagedMaterials;
+        std::vector<Mesh> nextMeshes;
+        nextMeshes.reserve(desc.parts.size);
         std::vector<Material> nextMaterials;
         nextMaterials.reserve(desc.parts.size);
         std::map<AssetID, const PrefabPartGPUInfo*> replacements;
@@ -2684,22 +2750,25 @@ class Engine final:
             const auto& part = desc.parts.data[i];
             const auto& old = prefab->parts[i];
             if (part.meshAsset == AssetID {} || part.materialAsset == MaterialID {} ||
-                part.material == MaterialID {} || part.meshAsset != old.meshAsset ||
-                part.materialAsset != old.materialAsset || part.activeMorphCount != old.activeMorphCount ||
-                part.mesh.posBuffer == BufferID {} || !part.mesh.vertexCount)
+                part.mesh == MeshID {} || part.material == MaterialID {} || part.meshAsset != old.meshAsset ||
+                part.materialAsset != old.materialAsset || part.activeMorphCount != old.activeMorphCount)
+                return Error::InvalidArgument;
+            const auto resolvedMesh = gfx.ResolveMeshID(part.mesh);
+            if (!resolvedMesh.has_value() || resolvedMesh->posBuffer == BufferID {} || !resolvedMesh->vertexCount)
                 return Error::InvalidArgument;
             const auto resolvedMat = gfx.GetGPUMaterial(part.material);
             if (!resolvedMat.has_value() || resolvedMat->pipeline == PipelineID {})
                 return Error::InvalidArgument;
             // New resources may be shared by new parts, never borrowed from
             // any old part: retirement must not destroy a replacement alias.
-            for (const auto fresh: {part.mesh.posBuffer, part.mesh.tangentFrameBuffer, part.mesh.surfaceBuffer,
-                 part.mesh.skinBuffer, part.mesh.indexBuffer, part.mesh.meshletBuffer,
-                 part.mesh.meshletVertexBuffer, part.mesh.meshletTriBuffer})
+            for (const auto fresh: {resolvedMesh->posBuffer, resolvedMesh->tangentFrameBuffer, resolvedMesh->surfaceBuffer,
+                 resolvedMesh->skinBuffer, resolvedMesh->indexBuffer, resolvedMesh->meshletBuffer,
+                 resolvedMesh->meshletVertexBuffer, resolvedMesh->meshletTriBuffer})
                 if (oldBuffers.contains(fresh)) return Error::InvalidArgument;
             if (oldPipelines.contains(resolvedMat->pipeline) || oldPipelines.contains(resolvedMat->prePassPipeline) ||
                 !replacements.emplace(part.meshAsset, &part).second || !replacementMaterialKeys.insert(part.materialAsset).second)
                 return Error::InvalidArgument;
+            nextMeshes.push_back(*resolvedMesh);
             nextMaterials.push_back(*resolvedMat);
             if (part.material != part.materialAsset) {
                 stagedMaterials.insert(part.material);
@@ -2715,7 +2784,13 @@ class Engine final:
             gfx.RegisterGPUMaterial(old.materialAsset, old.defaultMaterial);
             gfx.UnregisterGPUMaterial(old.materialAsset);
         }
-        for (const auto& old: prefab->parts) gfx.DestroyMesh(old.mesh);
+        for (const auto& old: prefab->parts) {
+            if (old.meshHandle != MeshID {}) {
+                gfx.DestroyMeshID(old.meshHandle);
+            } else if (old.mesh.posBuffer != BufferID {}) {
+                gfx.DestroyMesh(old.mesh);
+            }
+        }
         auto& registry = m_engine->Registry();
         for (const auto entity: registry.GetEntitiesWith<Components::MeshComponent>()) {
             const auto mesh = registry.Get<Components::MeshComponent>(entity);
@@ -2736,9 +2811,10 @@ class Engine final:
         }
         for (size_t i = 0; i < desc.parts.size; ++i) {
             const auto& part = desc.parts.data[i]; auto& target = prefab->parts[i];
-            target.mesh = part.mesh; target.defaultMaterial = nextMaterials[i];
+            target.meshHandle = part.mesh;
+            target.mesh = nextMeshes[i]; target.defaultMaterial = nextMaterials[i];
             target.morphOffset = part.morphOffset;
-            gfx.RegisterGPUMesh(part.meshAsset, part.mesh);
+            (void)gfx.RegisterGPUMeshID(part.meshAsset, part.mesh);
             gfx.RegisterGPUMaterial(part.materialAsset, nextMaterials[i]);
         }
         for (const MaterialID staged: stagedMaterials) {
@@ -2968,8 +3044,8 @@ class Engine final:
         Inputs().ResetAllToDefaults();
     }
 
-    Result<void> ConfigureRouting(const ChainInNode* routingChain) noexcept override {
-        if (routingChain == nullptr) return Error::NullArgument;
+    void ConfigureRouting(const ChainInNode* routingChain) noexcept override {
+        if (routingChain == nullptr) return;
 
         std::optional<InputRoutingConfig> cfg;
         const Result<void>                chainRes =
@@ -2977,18 +3053,16 @@ class Engine final:
                 cfg = inCfg;
                 return {};
             });
-        if (!chainRes.HasValue()) return chainRes;
-        if (!cfg.has_value()) return Error::InvalidArgument;
+        if (!chainRes.HasValue() || !cfg.has_value()) return;
 
         Inputs().SetRoutingPolicy(cfg->policy);
         for (size_t seatIdx = 0; seatIdx < kMaxPlayerSeats; ++seatIdx) {
             const PlayerSeat seat {static_cast<uint8_t>(seatIdx)};
             Inputs().SetKeyboardMouseSeat(seat, cfg->keyboardMouseSeatMask.Contains(seat));
         }
-        return {};
     }
 
-    Result<InputRoutingConfig> GetRouting() const noexcept override {
+    InputRoutingConfig GetRouting() const noexcept override {
         SeatMask mask = SeatMask::None();
         for (size_t seatIdx = 0; seatIdx < kMaxPlayerSeats; ++seatIdx) {
             const PlayerSeat seat {static_cast<uint8_t>(seatIdx)};
@@ -3090,7 +3164,7 @@ class Engine final:
         return *captured;
     }
     [[nodiscard]] BindingCaptureStatus CaptureStatus() const noexcept override { return Inputs().CaptureStatus(); }
-    Result<IArrayView<char>*> SerializeBindingsRaw() const noexcept override {
+    IArrayView<char>* SerializeBindingsRaw() const noexcept override {
         const auto text = Inputs().SerializeBindings();
         return MakeCharArrayView(text);
     }

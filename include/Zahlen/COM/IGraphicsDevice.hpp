@@ -15,24 +15,25 @@
 
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/COM/GraphicsTypes.hpp>
+#include <Zahlen/Core/COM/ArrayView.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 
+#include <array>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <span>
+#include <utility>
+#include <vector>
 
 namespace ZHLN::COM {
 
 template <typename T>
-concept GraphicsSettingsSlice =
-    std::same_as<T, GraphicsSettings> || std::same_as<T, AAState> || std::same_as<T, GISettings> ||
-    std::same_as<T, ShadowSettings> || std::same_as<T, RayTracingConfig> || std::same_as<T, EnvironmentSettings> ||
-    std::same_as<T, ViewportInfo>;
+concept GraphicsSettingsSlice = ValidGraphicsSettingsSlice<T>;
 
 // Refcounted snapshot of a captured frame owned by the engine DSO.
 struct ICapturedFrame : IObject {
@@ -68,17 +69,18 @@ static_assert(AuditInterfaceABI<IMaterialView>(), "IMaterialView violates the CO
 
 struct IGraphicsDevice : IObject {
     virtual void SetResolution(Extent2D resolution) noexcept = 0;
+    virtual void SetViewport(ViewportRect viewport) noexcept = 0;
 
-    [[nodiscard]] virtual ViewportRect Viewport() const noexcept = 0;
-    [[nodiscard]] virtual uint32_t     FrameIndex() const noexcept = 0;
+    [[nodiscard]] virtual ViewportRect       Viewport() const noexcept = 0;
+    [[nodiscard]] virtual uint32_t           FrameIndex() const noexcept = 0;
+    [[nodiscard]] virtual GraphicsDeviceInfo GetDeviceInfo() const noexcept = 0;
 
-    // Partial or full pipeline configuration via COM::InChain.
-    // Supported nodes: GraphicsSettings, AAState, GISettings, ShadowSettings,
-    // RayTracingConfig, EnvironmentSettings, ViewportInfo.
-    virtual Result<void> ApplySettings(const ChainInNode* settingsChain) noexcept = 0;
-
-    [[nodiscard]] virtual Result<GraphicsSettings>   GetSettings() const noexcept = 0;
-    [[nodiscard]] virtual Result<GraphicsDeviceInfo> GetDeviceInfo() const noexcept = 0;
+    // Keyed pipeline settings wire seam. Callers use inline Apply / Get / Patch
+    // over reflected C++ structs without freezing evolving renderer settings
+    // aggregates into the COM vtable.
+    virtual void                                       ApplySettings(Span<const SettingEntry> entries) noexcept = 0;
+    [[nodiscard]] virtual Option<SettingEntry>         GetSetting(uint64_t keyHash) const noexcept = 0;
+    [[nodiscard]] virtual IArrayView<SettingEntry>*    SnapshotSettingsRaw() const noexcept = 0;
 
     // Supported node: BufferCreateInfo.
     virtual Result<BufferID> CreateBuffer(const ChainInNode* bufferChain) noexcept = 0;
@@ -95,23 +97,24 @@ struct IGraphicsDevice : IObject {
     // updates a caller-chosen MaterialID from the same slices. GetMaterial
     // returns the core MaterialConfig; InspectMaterialRaw returns a refcounted
     // IMaterialView exposing every PBR extension slice and sampler/UV override.
-    virtual Result<MaterialID>            CreateMaterial(const ChainInNode* descChain) noexcept = 0;
-    virtual Result<void>                  RegisterMaterial(MaterialID id, const ChainInNode* descChain) noexcept = 0;
+    virtual Result<MaterialID>                   CreateMaterial(const ChainInNode* descChain) noexcept = 0;
+    virtual Result<void>                         RegisterMaterial(MaterialID id, const ChainInNode* descChain) noexcept = 0;
     [[nodiscard]] virtual Result<MaterialConfig> GetMaterial(MaterialID id) const noexcept = 0;
     [[nodiscard]] virtual Result<IMaterialView*> InspectMaterialRaw(MaterialID id) const noexcept = 0;
-    virtual void                          UnregisterMaterial(MaterialID id) noexcept = 0;
+    virtual void                                 UnregisterMaterial(MaterialID id) noexcept = 0;
 
     // Mesh creation, procedural generation, BLAS building and registration.
     // CreateMesh accepts exactly one geometry node (MeshStreamsDesc,
     // BoxMeshDesc, PlaneMeshDesc, SphereMeshDesc, CylinderMeshDesc,
     // ConeMeshDesc, or TetrahedronMeshDesc) plus optional MeshBuildOptions in
-    // `buildChain`, and returns the uploaded ZHLN::Mesh by value.
-    [[nodiscard]] virtual Result<ZHLN::Mesh> CreateMesh(const ChainInNode* buildChain) noexcept = 0;
-    virtual Result<void>                     RegisterMesh(AssetID id, const ChainInNode* meshChain) noexcept = 0;
-    [[nodiscard]] virtual Result<ZHLN::Mesh> GetMesh(AssetID id) const noexcept = 0;
-    virtual void                             UnregisterMesh(AssetID id) noexcept = 0;
-    virtual Result<void>                     DestroyMesh(const ChainInNode* meshChain) noexcept = 0;
-    [[nodiscard]] virtual Result<ZHLN::Mesh> BuildMeshBLAS(const ChainInNode* inMeshChain) noexcept = 0;
+    // `buildChain`, and returns an opaque MeshID handle.
+    [[nodiscard]] virtual Result<MeshID> CreateMesh(const ChainInNode* buildChain) noexcept = 0;
+    virtual void                         DestroyMesh(MeshID id) noexcept = 0;
+    virtual Result<void>                 RegisterMesh(AssetID id, MeshID mesh) noexcept = 0;
+    [[nodiscard]] virtual Option<MeshID> GetMesh(AssetID id) const noexcept = 0;
+    virtual void                         UnregisterMesh(AssetID id) noexcept = 0;
+    virtual Result<void>                 BuildMeshBLAS(MeshID id) noexcept = 0;
+    virtual void                         SetMeshVertexCount(MeshID id, uint32_t vertexCount) noexcept = 0;
 
     // Allocations share the renderer-owned joint palette.
     // Exhaustion fails without wrapping; allocations last for the engine lifetime.
@@ -134,16 +137,88 @@ struct IGraphicsDevice : IObject {
 
     template <GraphicsSettingsSlice... Slices>
         requires(sizeof...(Slices) >= 1)
-    auto ApplySettings(const Slices&... slices) noexcept -> Result<void> {
-        return ApplySettings(InChain(slices...));
+    void Apply(const Slices&... slices) noexcept {
+        constexpr std::size_t kTotal = (TemplatedDetail::CountSettingLeaves<Slices>() + ...);
+        std::array<SettingEntry, kTotal> entries {};
+        std::size_t                      cursor = 0;
+        auto appendSlice = [&]<typename S>(const S& slice) {
+            const auto packed = PackSliceSettings(slice);
+            for (const SettingEntry& entry : packed) {
+                entries[cursor++] = entry;
+            }
+        };
+        (appendSlice(slices), ...);
+        ApplySettings(Span<const SettingEntry> {entries.data(), entries.size()});
     }
 
-    [[nodiscard]] auto Info() const noexcept -> Result<GraphicsDeviceInfo> {
+    template <GraphicsSettingsSlice... Slices>
+        requires(sizeof...(Slices) >= 1)
+    void ApplySettings(const Slices&... slices) noexcept {
+        Apply(slices...);
+    }
+
+    void ApplySettings(std::span<const SettingEntry> entries) noexcept {
+        ApplySettings(Span<const SettingEntry> {entries.data(), entries.size()});
+    }
+
+    template <GraphicsSettingsSlice Slice = GraphicsSettings>
+    [[nodiscard]] auto Get() const noexcept -> Slice {
+        Slice                               out {};
+        const Ref<IArrayView<SettingEntry>> snapshot = SnapshotSettingsView();
+        if (!snapshot) {
+            return out;
+        }
+        const Span<const SettingEntry> items = snapshot->Items();
+        if (!items.empty()) {
+            (void)UnpackSliceSettings(out, std::span<const SettingEntry>(items.data, items.size));
+        }
+        return out;
+    }
+
+    [[nodiscard]] auto GetSettings() const noexcept -> GraphicsSettings {
+        return Get<GraphicsSettings>();
+    }
+
+    [[nodiscard]] auto Settings() const noexcept -> GraphicsSettings {
+        return Get<GraphicsSettings>();
+    }
+
+    template <GraphicsSettingsSlice Slice = GraphicsSettings, typename Fn>
+    void Patch(Fn&& fn) noexcept {
+        const Slice before = Get<Slice>();
+        Slice       after  = before;
+        std::forward<Fn>(fn)(after);
+
+        const auto beforePacked = PackSliceSettings(before);
+        const auto afterPacked  = PackSliceSettings(after);
+
+        std::array<SettingEntry, beforePacked.size()> changed {};
+        std::size_t                                   changedCount = 0;
+        for (std::size_t i = 0; i < beforePacked.size(); ++i) {
+            if (!TemplatedDetail::SettingRawEquals(beforePacked[i], afterPacked[i])) {
+                changed[changedCount++] = afterPacked[i];
+            }
+        }
+        if (changedCount > 0) {
+            ApplySettings(Span<const SettingEntry> {changed.data(), changedCount});
+        }
+    }
+
+    template <typename Fn>
+    void PatchSettings(Fn&& fn) noexcept {
+        Patch<GraphicsSettings>(std::forward<Fn>(fn));
+    }
+
+    [[nodiscard]] auto SnapshotSettingsView() const noexcept -> Ref<IArrayView<SettingEntry>> {
+        return AdoptArrayView<SettingEntry>(SnapshotSettingsRaw());
+    }
+
+    [[nodiscard]] auto SnapshotSettings() const -> std::vector<SettingEntry> {
+        return CollectArrayView<SettingEntry>(SnapshotSettingsRaw());
+    }
+
+    [[nodiscard]] auto Info() const noexcept -> GraphicsDeviceInfo {
         return GetDeviceInfo();
-    }
-
-    [[nodiscard]] auto Settings() const noexcept -> Result<GraphicsSettings> {
-        return GetSettings();
     }
 
     [[nodiscard]] auto CreateBuffer(BufferUsage usage, Span<const std::byte> data, uint32_t stride = 1) noexcept
@@ -185,51 +260,39 @@ struct IGraphicsDevice : IObject {
     }
 
     [[nodiscard]] auto UploadMesh(const MeshStreamsDesc& streams, bool buildBLAS = false) noexcept
-        -> Result<ZHLN::Mesh> {
+        -> Result<MeshID> {
         return CreateMesh(InChain(streams, MeshBuildOptions {.buildBLAS = buildBLAS}));
     }
 
     [[nodiscard]] auto CreateBoxMesh(ZHLN::FVec3 halfExtents, ZHLN::FVec4 color = {0.8f, 0.4f, 0.2f, 1.0f}) noexcept
-        -> Result<ZHLN::Mesh> {
+        -> Result<MeshID> {
         return CreateMesh(InChain(BoxMeshDesc {.halfExtents = halfExtents, .color = color}));
     }
 
     [[nodiscard]] auto CreatePlaneMesh(float extent = 10.0f, ZHLN::FVec4 color = {0.6f, 0.6f, 0.6f, 1.0f}) noexcept
-        -> Result<ZHLN::Mesh> {
+        -> Result<MeshID> {
         return CreateMesh(InChain(PlaneMeshDesc {.extent = extent, .color = color}));
     }
 
     [[nodiscard]] auto CreateSphereMesh(float radius = 0.5f, ZHLN::FVec4 color = {0.8f, 0.4f, 0.2f, 1.0f}) noexcept
-        -> Result<ZHLN::Mesh> {
+        -> Result<MeshID> {
         return CreateMesh(InChain(SphereMeshDesc {.radius = radius, .color = color}));
     }
 
     [[nodiscard]] auto CreateCylinderMesh(float radius = 0.5f, float height = 1.0f,
                                           ZHLN::FVec4 color = {0.8f, 0.4f, 0.2f, 1.0f}) noexcept
-        -> Result<ZHLN::Mesh> {
+        -> Result<MeshID> {
         return CreateMesh(InChain(CylinderMeshDesc {.radius = radius, .height = height, .color = color}));
     }
 
     [[nodiscard]] auto CreateConeMesh(float radius = 0.5f, float height = 1.0f,
                                       ZHLN::FVec4 color = {0.8f, 0.4f, 0.2f, 1.0f}) noexcept
-        -> Result<ZHLN::Mesh> {
+        -> Result<MeshID> {
         return CreateMesh(InChain(ConeMeshDesc {.radius = radius, .height = height, .color = color}));
     }
 
-    auto RegisterMesh(AssetID id, const ZHLN::Mesh& mesh) noexcept -> Result<void> {
-        return RegisterMesh(id, InChain(mesh));
-    }
-
-    [[nodiscard]] auto FindMesh(AssetID id) const noexcept -> Result<ZHLN::Mesh> {
+    [[nodiscard]] auto FindMesh(AssetID id) const noexcept -> Option<MeshID> {
         return GetMesh(id);
-    }
-
-    auto DestroyMesh(const ZHLN::Mesh& mesh) noexcept -> Result<void> {
-        return DestroyMesh(InChain(mesh));
-    }
-
-    [[nodiscard]] auto BuildMeshBLAS(const ZHLN::Mesh& mesh) noexcept -> Result<ZHLN::Mesh> {
-        return BuildMeshBLAS(InChain(mesh));
     }
 
     [[nodiscard]] auto CaptureFrame() noexcept -> std::expected<Ref<ICapturedFrame>, ErrorCode> {
@@ -239,19 +302,17 @@ struct IGraphicsDevice : IObject {
         return Ref<ICapturedFrame>::Adopt(captured.value);
     }
 
-    template <typename Fn>
-    auto PatchSettings(Fn&& fn) noexcept -> Result<void> {
-        Result<GraphicsSettings> current = GetSettings();
-        if (!current.HasValue()) return current.error;
-        fn(current.value);
-        return ApplySettings(current.value);
+    void SetAA(AAMode mode) noexcept {
+        Apply(AAState {.mode = mode});
     }
-
-    auto SetAntiAliasing(AAMode mode) noexcept -> Result<void> {
-        return ApplySettings(AAState {.mode = mode});
+    void SetAA(const AAState& aa) noexcept {
+        Apply(aa);
     }
-    auto SetAntiAliasing(const AAState& aa) noexcept -> Result<void> {
-        return ApplySettings(aa);
+    void SetAntiAliasing(AAMode mode) noexcept {
+        SetAA(mode);
+    }
+    void SetAntiAliasing(const AAState& aa) noexcept {
+        SetAA(aa);
     }
 
     auto CreateProceduralTexture(StringView name, Span<const std::byte> rgba, Extent2D extent,
@@ -267,10 +328,6 @@ struct IGraphicsDevice : IObject {
         const auto bytes = std::as_bytes(rgba);
         return CreateTexture(StringView(name.data(), name.size()),
                              Span<const std::byte>(bytes.data(), bytes.size()), extent, isSRGB);
-    }
-
-    auto SetViewport(ZHLN::ViewportRect rect) noexcept -> Result<void> {
-        return ApplySettings(ViewportInfo {.viewport = rect});
     }
     [[nodiscard]] auto CreateProceduralTexture(std::string_view name, Extent2D extent, std::span<const uint32_t> rgba,
                                                bool isSRGB = true) noexcept -> Result<TextureID> {

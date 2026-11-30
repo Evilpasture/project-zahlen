@@ -48,11 +48,9 @@ struct ConsoleHostSuite {
             scene.entities.push_back(box);
             if (auto built = Scene::Instantiate(*engine.Get(), scene, {.buildBLAS = false}); !built)
                 return std::unexpected(built.error());
-            auto   names  = engine->Entities()->EntitiesWith<Components::NameComponent>();
-            if (!ExpectTrue(names.has_value()))
-                return {};
+            auto   names = engine->Entities()->EntitiesWith<Components::NameComponent>();
             Entity target {};
-            for (auto e: *names)
+            for (auto e: names)
                 if (std::string_view(engine->Entities()->Get<Components::NameComponent>(e)->name) == "ConsoleTarget")
                     target = e;
             if (!ExpectTrue(target != Entity {}))
@@ -82,7 +80,7 @@ struct ConsoleHostSuite {
             auto& context = host.Context();
             auto  ui      = context.BeginFrame(host.ConsumeInput(1.f / 60));
             ui.Text(Logs(console));
-            ExpectTrue(host.Submit(std::move(ui).End()).HasValue());
+            host.Submit(std::move(ui).End());
             ExpectTrue(engine->Tick(1.f / 60).HasValue());
             Screenshot::CaptureBuffer capture;
             auto                      frame = capture.Read(*engine->Graphics(), engine->WindowExtent(engine->PrimaryWindow()));

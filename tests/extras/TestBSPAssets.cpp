@@ -183,8 +183,7 @@ struct BSPAssetsSuite {
                 for (const auto entity: *instances) engine->Entities()->Despawn(entity);
             }
             const auto mesh = engine->Graphics()->FindMesh(assets.AssetHash("studio/triangle#part_0"));
-            ExpectTrue(mesh.HasValue());
-            if (mesh.HasValue()) { ExpectEq(mesh.value.vertexCount, 3u); ExpectEq(mesh.value.indexCount, 3u); ExpectTrue(mesh.value.meshletCount > 0); }
+            ExpectTrue(mesh.HasValue() && mesh.value.IsValid());
             auto placeholder = BSP::LoadStudioAssetFromMemory(assets, graphics, vfs, {}, {}, {}, {}, "studio/placeholder", raster);
             ExpectTrue(placeholder.has_value());
             if (placeholder) {

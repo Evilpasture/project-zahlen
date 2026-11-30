@@ -61,7 +61,7 @@ auto System::SpawnImpact(COM::IEngine& engine, const FVec3& point, const FVec3& 
 
     // 3. Acoustic Audio Feedback via Unified Fire-and-Forget Event Queue
     if (cfg.hasAudio) {
-        (void)engine.Audio()->PostEvent(
+        engine.Audio()->PostEvent(
             {.type       = AudioEventType::NoiseBurst3D,
              .position   = point,
              .volume     = 0.65f,

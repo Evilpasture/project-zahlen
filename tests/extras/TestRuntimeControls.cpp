@@ -186,7 +186,7 @@ struct RuntimeControlsSuite {
             const auto advance = [&] {
                 ExpectTrue(pipeline->AdvanceFrame(1.0f / 60).HasValue());
                 Animation::Step(*engine, animCtx, 1.0f / 60.0f);
-                ExpectTrue(pipeline->CancelFrame().HasValue());
+                pipeline->CancelFrame();
             };
             for (int i = 0; i < 12; ++i)
                 advance();

@@ -19,6 +19,7 @@
 #include <render/FrameScope.hpp>
 #include <render/JointRangeAllocator.hpp>
 #include <render/Material.hpp>
+#include <render/Mesh.hpp>
 #include <Zahlen/Render/Info.hpp>
 #include <Zahlen/Render/PipelineStats.hpp>
 #include <Zahlen/Render/PresentTiming.hpp>
@@ -134,6 +135,13 @@ class RenderContext {
 
     [[nodiscard]] std::optional<float> GetPacedDeltaTime() const noexcept;
     [[nodiscard]] PresentTimingMetrics GetPresentTiming() const noexcept;
+
+    [[nodiscard]] MeshID                CreateMeshID(Mesh mesh) noexcept;
+    [[nodiscard]] std::optional<Mesh>   ResolveMeshID(MeshID id) const noexcept;
+    [[nodiscard]] std::optional<MeshID> GetGPUMeshID(AssetID id) const noexcept;
+    [[nodiscard]] bool                  RegisterGPUMeshID(AssetID id, MeshID meshId) noexcept;
+    void                                DestroyMeshID(MeshID id) noexcept;
+    void                                SetMeshVertexCount(MeshID id, uint32_t vertexCount) noexcept;
 
     [[nodiscard]] std::optional<Mesh>     GetGPUMesh(AssetID id) const noexcept;
     [[nodiscard]] std::optional<Material> GetGPUMaterial(MaterialID id) const noexcept;
@@ -263,6 +271,7 @@ class RenderContext {
     [[nodiscard]] PipelineStatsCapture CapturePipelineStats() noexcept;
 
     RenderResult BuildMeshBLAS(Mesh& mesh) noexcept;
+    RenderResult BuildMeshBLAS(MeshID id) noexcept;
 
     [[nodiscard]] std::expected<void, ErrorCode> SetShadowResolution(uint32_t resolution);
     [[nodiscard]] auto                           ProvokeDeviceLost() -> std::expected<void, ErrorCode>;

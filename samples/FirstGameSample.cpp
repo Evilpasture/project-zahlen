@@ -21,26 +21,26 @@ struct Game {
     void Start(ZHLN::COM::IEngine& engine) {
         auto& entities = *engine.Entities();
 
-        auto graphics = engine.Graphics()->Settings().ValueOr(ZHLN::GraphicsSettings {});
+        auto graphics = engine.Graphics()->Settings();
         graphics.environment.ambientExposure = 3.0f;
         graphics.environment.skyZenith = {0.08f, 0.18f, 0.34f, 1.0f};
         graphics.environment.skyHorizon = {0.40f, 0.55f, 0.72f, 1.0f};
-        (void)engine.Graphics()->ApplySettings(graphics);
+        engine.Graphics()->ApplySettings(graphics);
 
         const auto floor = engine.Assets()->SpawnPlane(
             30.0f, {0.25f, 0.29f, 0.34f, 1.0f},
-            ZHLN::COM::SpawnPhysicsDesc{}).ValueOr(ZHLN::Entity {});
+            ZHLN::COM::SpawnPhysicsDesc{});
         box = engine.Assets()->SpawnBox(
             {0.55f, 0.55f, 0.55f},
             ZHLN::COM::SpawnPose{.position = {0.0, 4.0, 0.0}},
             ZHLN::COM::SpawnPhysicsDesc{.isStatic = false},
-            ZHLN::COM::SpawnVisualOverride{.color = {0.35f, 0.6f, 0.9f, 1.0f}}).ValueOr(ZHLN::Entity {});
+            ZHLN::COM::SpawnVisualOverride{.color = {0.35f, 0.6f, 0.9f, 1.0f}});
         trigger = engine.Assets()->SpawnBox(
             {1.5f, 0.25f, 1.5f},
             ZHLN::COM::SpawnPose{.position = {0.0, 0.75, 0.0}},
             ZHLN::COM::SpawnPhysicsDesc{.isStatic = true},
             ZHLN::Physics::Sensor{},
-            ZHLN::COM::SpawnVisualOverride{.color = {0.9f, 0.75f, 0.25f, 1.0f}}).ValueOr(ZHLN::Entity {});
+            ZHLN::COM::SpawnVisualOverride{.color = {0.9f, 0.75f, 0.25f, 1.0f}});
         const auto sun = entities.Spawn(
             ZHLN::Components::SunTagComponent{},
             ZHLN::Components::LightComponent{
@@ -57,13 +57,13 @@ struct Game {
         }
 
         const auto cameras = entities.EntitiesWith<ZHLN::Components::CameraComponent>();
-        if (cameras && !cameras->empty()) {
-            entities.Patch<ZHLN::Components::CameraComponent>(cameras->front(), [](auto& camera) {
+        if (!cameras.empty()) {
+            entities.Patch<ZHLN::Components::CameraComponent>(cameras.front(), [](auto& camera) {
                 camera.camera.position = {0.0f, 4.0f, 11.0f};
                 camera.camera.LookAt({0.0f, 1.5f, 0.0f});
             });
             entities.Attach(
-                cameras->front(),
+                cameras.front(),
                 ZHLN::Components::CameraFollowComponent{
                     .target = box,
                     .offset = {0.0f, 3.0f, 11.0f},
@@ -74,12 +74,10 @@ struct Game {
 
     void Tick(ZHLN::COM::IEngine& engine, float dt) {
         (void)dt; // seconds since the previous frame; use for time-based logic
-        if (const auto events = engine.Simulation()->TriggerEvents(); events.has_value()) {
-            for (const auto& ev : *events) {
-                if (ev.type == ZHLN::Physics::ContactType::Added &&
-                    ev.sensorEntity == trigger && ev.otherEntity == box) {
-                    ZHLN::COM::LoggerView{engine.Logger()}.Info("Box entered trigger volume");
-                }
+        for (const auto& ev : engine.Simulation()->TriggerEvents()) {
+            if (ev.type == ZHLN::Physics::ContactType::Added &&
+                ev.sensorEntity == trigger && ev.otherEntity == box) {
+                ZHLN::COM::LoggerView{engine.Logger()}.Info("Box entered trigger volume");
             }
         }
         if (engine.Actions()->KeyPressed(ZHLN::KeyCode::Escape, ZHLN::kPrimarySeat)) {

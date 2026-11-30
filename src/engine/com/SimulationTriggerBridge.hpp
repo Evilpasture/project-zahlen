@@ -46,7 +46,7 @@ template <typename CompT>
 
 [[nodiscard]] inline auto CollectSimulationTriggerEvents(
     const PhysicsContext& sim, const ECS::Registry& registry
-) noexcept -> Result<IArrayView<TriggerEvent>*> {
+) noexcept -> IArrayView<TriggerEvent>* {
     const uint32_t sensorCount = sim.CopySensorContactEvents(nullptr, 0U);
     if (sensorCount == 0U) return MakeEmptyArrayView<TriggerEvent>();
 

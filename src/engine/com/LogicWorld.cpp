@@ -225,7 +225,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
     ISimulation* Simulation() noexcept override {
         return this;
     }
-    Result<LogicWorldInfo> GetInfo() const noexcept override {
+    LogicWorldInfo GetInfo() const noexcept override {
         return LogicWorldInfo {
             .physics             = m_config,
             .activePhysicsBodies = m_world->GetPhysics().GetActiveBodyCount(),
@@ -290,7 +290,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
     void* GetRaw(Entity e, StringView name) const noexcept override {
         return Registry().GetRaw(e, SafeView(name));
     }
-    Result<IArrayView<Entity>*> EntitiesWithRaw(StringView name) const noexcept override {
+    IArrayView<Entity>* EntitiesWithRaw(StringView name) const noexcept override {
         const auto matching = Registry().EntitiesWithRaw(SafeView(name));
         return MakeArrayViewCopy<Entity>(matching);
     }
@@ -309,7 +309,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
         return Sim().ShapecastVariant(parsed.value, position, rotation, direction, maxDistance, ignore);
     }
 
-    [[nodiscard]] Result<IArrayView<Physics::BodyID>*> BodiesInSphereRaw(DVec3 center, float radius) const noexcept override {
+    [[nodiscard]] IArrayView<Physics::BodyID>* BodiesInSphereRaw(DVec3 center, float radius) const noexcept override {
         return MakeArrayView<Physics::BodyID>(Sim().OverlapSphere(center, radius));
     }
 
@@ -687,7 +687,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
         return SimulationTriggerBridge::ResolveBodyEntity(Registry(), body);
     }
 
-    [[nodiscard]] Result<IArrayView<Physics::ContactEvent>*> ContactEventsRaw() const noexcept override {
+    [[nodiscard]] IArrayView<Physics::ContactEvent>* ContactEventsRaw() const noexcept override {
         const uint32_t count = Sim().CopyContactEvents(nullptr, 0U);
         if (count == 0U) return MakeEmptyArrayView<Physics::ContactEvent>();
         std::vector<Physics::ContactEvent> out(count);
@@ -695,7 +695,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
         return MakeArrayView<Physics::ContactEvent>(std::move(out));
     }
 
-    [[nodiscard]] Result<IArrayView<TriggerEvent>*> TriggerEventsRaw() const noexcept override {
+    [[nodiscard]] IArrayView<TriggerEvent>* TriggerEventsRaw() const noexcept override {
         return SimulationTriggerBridge::CollectSimulationTriggerEvents(Sim(), Registry());
     }
 

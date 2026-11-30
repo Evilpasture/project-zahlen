@@ -9,15 +9,15 @@ namespace ZHLN::GLTF {
 namespace {
 struct Pending {
     COM::IGraphicsDevice&   graphics;
-    std::vector<Mesh>       meshes;
+    std::vector<MeshID>     meshes;
     std::vector<MaterialID> materials;
     std::vector<TextureID>  textures;
     bool                    committed = false;
     ~Pending() {
         if (committed)
             return;
-        for (const auto& mesh: meshes)
-            (void)graphics.DestroyMesh(mesh);
+        for (const auto mesh: meshes)
+            graphics.DestroyMesh(mesh);
         for (const auto mat: materials)
             graphics.UnregisterMaterial(mat);
         for (const auto texture: textures)

@@ -135,7 +135,9 @@ auto InstantiateMeshPart(
                              : part.defaultMaterial;
 
     if (part.mesh.posBuffer.IsValid()) {
-        gfx.RegisterGPUMesh(meshAsset, part.mesh);
+        if (part.meshHandle == MeshID {} || !gfx.RegisterGPUMeshID(meshAsset, part.meshHandle)) {
+            gfx.RegisterGPUMesh(meshAsset, part.mesh);
+        }
     }
     if (activeMat.pipeline.IsValid() && !gfx.GetGPUMaterial(matAsset).has_value()) {
         gfx.RegisterGPUMaterial(matAsset, activeMat);
@@ -382,7 +384,10 @@ namespace {
     const AssetID meshAsset = HashProceduralMeshID(recipe);
     if (const auto cached = assets.FindProceduralMesh(meshAsset)) {
         if (!gfx.GetGPUMesh(meshAsset).has_value()) {
-            gfx.RegisterGPUMesh(meshAsset, *cached);
+            const MeshID handle = assets.FindProceduralMeshHandle(meshAsset);
+            if (handle == MeshID {} || !gfx.RegisterGPUMeshID(meshAsset, handle)) {
+                gfx.RegisterGPUMesh(meshAsset, *cached);
+            }
         }
         return meshAsset;
     }
@@ -390,8 +395,9 @@ namespace {
     if (!built) [[unlikely]] {
         return std::unexpected(built.error());
     }
-    assets.CacheProceduralMesh(meshAsset, recipe, *built);
-    gfx.RegisterGPUMesh(meshAsset, *built);
+    const MeshID handle = gfx.CreateMeshID(*built);
+    assets.CacheProceduralMesh(meshAsset, recipe, *built, handle);
+    (void)gfx.RegisterGPUMeshID(meshAsset, handle);
     return meshAsset;
 }
 
@@ -873,8 +879,9 @@ void RebuildVulkanResources(RenderContext& gfx, AssetManager& assets) {
             kLog.Error("Procedural mesh rebuild failed (shape={}, error={})", static_cast<uint32_t>(recipe.shape), rebuilt.error());
             continue;
         }
-        assets.CacheProceduralMesh(assetID, recipe, *rebuilt);
-        gfx.RegisterGPUMesh(assetID, *rebuilt);
+        const MeshID handle = gfx.CreateMeshID(*rebuilt);
+        assets.CacheProceduralMesh(assetID, recipe, *rebuilt, handle);
+        (void)gfx.RegisterGPUMeshID(assetID, handle);
     }
 
     for (const auto& [matID, recipe]: assets.CopyProceduralMaterialRecipes()) {

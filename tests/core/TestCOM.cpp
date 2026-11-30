@@ -547,20 +547,25 @@ struct COMTestSuite {
             ZHLN::Test::ExpectFalse(failedTex.HasValue());
             ZHLN::Test::ExpectTrue(failedTex.value == ZHLN::TextureID {});
 
-            // IArrayView<T> owns elements on producer heap and copies cleanly via CollectArrayView / CollectStringView.
+            // IArrayView<T> owns elements on producer heap and copies cleanly via both infallible and fallible CollectArrayView / CollectStringView overloads.
             const auto emptyView = ZHLN::COM::AdoptArrayView<uint32_t>(ZHLN::COM::MakeEmptyArrayView<uint32_t>());
-            ZHLN::Test::ExpectTrue(emptyView.has_value() && (*emptyView)->Items().size == 0U);
+            ZHLN::Test::ExpectTrue(static_cast<bool>(emptyView) && emptyView->Items().size == 0U);
 
             const auto collectedNums = ZHLN::COM::CollectArrayView<uint32_t>(
                 ZHLN::COM::MakeArrayView<uint32_t>(std::vector<uint32_t> {10U, 20U, 30U})
             );
-            ZHLN::Test::ExpectTrue(collectedNums.has_value() && collectedNums->size() == 3U);
-            if (collectedNums.has_value() && collectedNums->size() == 3U) {
-                ZHLN::Test::ExpectEq((*collectedNums)[1], uint32_t {20U});
+            ZHLN::Test::ExpectEq(collectedNums.size(), size_t {3U});
+            if (collectedNums.size() == 3U) {
+                ZHLN::Test::ExpectEq(collectedNums[1], uint32_t {20U});
             }
 
+            const auto fallibleNums = ZHLN::COM::CollectArrayView<uint32_t>(
+                ZHLN::COM::Result<ZHLN::COM::IArrayView<uint32_t>*>(ZHLN::COM::MakeArrayView<uint32_t>(std::vector<uint32_t> {4U, 8U}))
+            );
+            ZHLN::Test::ExpectTrue(fallibleNums.has_value() && fallibleNums->size() == 2U);
+
             const auto collectedStr = ZHLN::COM::CollectStringView(ZHLN::COM::MakeCharArrayView("zahlen-view"));
-            ZHLN::Test::ExpectTrue(collectedStr.has_value() && *collectedStr == "zahlen-view");
+            ZHLN::Test::ExpectEq(collectedStr, std::string("zahlen-view"));
 
             // QueryRaw enforces InterfaceSignatureHash in InterfaceID::low: tampering with .low rejects the cast.
             auto obj = ZHLN::COM::Ref<ITestBuffer>::Adopt(static_cast<ITestBuffer*>(new TestObject()));

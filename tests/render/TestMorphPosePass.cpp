@@ -162,12 +162,13 @@ struct MorphPosePassSuite {
         }
 
         auto& rc = *engine.Graphics();
-        const ZHLN::Mesh box = rc.CreateBoxMesh({0.6f, 0.6f, 0.6f}, {0.85f, 0.45f, 0.2f, 1.0f}).ValueOr(ZHLN::Mesh {});
+        const ZHLN::MeshID box             = rc.CreateBoxMesh({0.6f, 0.6f, 0.6f}, {0.85f, 0.45f, 0.2f, 1.0f}).ValueOr(ZHLN::MeshID {});
+        constexpr uint32_t kBoxVertexCount = 36u;
 
-        std::vector<float> deltas(static_cast<size_t>(box.vertexCount) * kMorphTargets * 4, 0.0f);
-        for (uint32_t vertex = 0; vertex < box.vertexCount; ++vertex) {
+        std::vector<float> deltas(static_cast<size_t>(kBoxVertexCount) * kMorphTargets * 4, 0.0f);
+        for (uint32_t vertex = 0; vertex < kBoxVertexCount; ++vertex) {
             deltas[(static_cast<size_t>(vertex) * 4) + 1]                     = kMorphDelta; // target 0: +Y
-            deltas[((static_cast<size_t>(box.vertexCount) + vertex) * 4) + 0] = kMorphDelta; // target 1: +X
+            deltas[((static_cast<size_t>(kBoxVertexCount) + vertex) * 4) + 0] = kMorphDelta; // target 1: +X
         }
         const auto morphOff = rc.AllocateMorphDeltas(ZHLN::COM::Span<const float>(deltas.data(), deltas.size()));
 
@@ -269,8 +270,7 @@ struct MorphPosePassSuite {
         const std::string   vPath         = engine.Assets()->PrefabVirtualPath(prefabHash).value_or(std::string {});
         const ZHLN::AssetID expectedAsset {ZHLN::HashAssetPath(std::string_view(vPath))};
         std::vector<Instance> instances;
-        if (const auto meshes = reg.EntitiesWith<ZHLN::Components::MeshComponent>())
-            for (ZHLN::Entity mesh: *meshes) {
+        for (ZHLN::Entity mesh: reg.EntitiesWith<ZHLN::Components::MeshComponent>()) {
             auto hier = reg.Get<ZHLN::Components::HierarchyComponent>(mesh);
             if (!hier || hier->parent == ZHLN::Entity {}) {
                 continue;

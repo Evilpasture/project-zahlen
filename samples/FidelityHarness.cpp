@@ -425,7 +425,7 @@ void SetFidelityCamera(ZHLN::Camera& camera, const FidelityScenario& scenario) {
 // Hands the conformance settings to the device that owns them: one transition,
 // no per-field write-back.
 void ApplyGraphicsSettings(ZHLN::COM::IEngine& engine, const ZHLN::GraphicsSettings& gfx) {
-    (void)engine.Graphics()->ApplySettings(gfx);
+    engine.Graphics()->ApplySettings(gfx);
 }
 
 // Khronos fidelity is the environment and nothing else. Copy the handles
@@ -434,8 +434,8 @@ void ApplyGraphicsSettings(ZHLN::COM::IEngine& engine, const ZHLN::GraphicsSetti
 // owners attached to a light entity.
 void StripSceneLights(ZHLN::COM::IEngine& engine) {
     auto&      entities = *engine.Entities();
-    const auto lights   = entities.EntitiesWith<ZHLN::Components::LightComponent>().value_or(std::vector<ZHLN::Entity> {});
-    const auto suns     = entities.EntitiesWith<ZHLN::Components::SunTagComponent>().value_or(std::vector<ZHLN::Entity> {});
+    const auto lights   = entities.EntitiesWith<ZHLN::Components::LightComponent>();
+    const auto suns     = entities.EntitiesWith<ZHLN::Components::SunTagComponent>();
     for (const ZHLN::Entity e: lights) {
         engine.Entities()->Despawn(e);
     }
@@ -489,10 +489,7 @@ enum class DiagnosticCapture {
     uint32_t iridescent   = 0;
 
     const auto meshEntities = entities.EntitiesWith<ZHLN::Components::MeshComponent>();
-    if (!meshEntities) {
-        return false;
-    }
-    for (const ZHLN::Entity e: *meshEntities) {
+    for (const ZHLN::Entity e: meshEntities) {
         const auto mesh = entities.Get<ZHLN::Components::MeshComponent>(e);
         if (!mesh) {
             return false;

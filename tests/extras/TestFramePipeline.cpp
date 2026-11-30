@@ -113,18 +113,17 @@ struct FramePipelineSuite {
                 return {};
             auto       engine   = std::move(*created);
             const auto info     = engine->Graphics()->GetDeviceInfo();
-            const auto settings = engine->Graphics()->GetSettings();
-            ExpectTrue(info.HasValue() && settings.HasValue());
-            const std::string copiedName(info.HasValue() ? std::string_view(info.value.gpuName) : std::string_view {});
+            const auto settings = engine->Graphics()->Settings();
+            (void)settings;
+            const std::string copiedName(std::string_view(info.gpuName));
             ExpectTrue(!copiedName.empty());
-            if (info.HasValue()) ExpectTrue(!std::string_view(info.value.rendererName).empty());
+            ExpectTrue(!std::string_view(info.rendererName).empty());
             const auto generation = engine->DeviceGeneration();
             ExpectTrue(engine->RecreateGraphicsDevice().HasValue());
             ExpectTrue(engine->DeviceGeneration() > generation);
-            if (info.HasValue()) ExpectEq(std::string(std::string_view(info.value.gpuName)), copiedName);
+            ExpectEq(std::string(std::string_view(info.gpuName)), copiedName);
             const auto current = engine->Graphics()->Info();
-            ExpectTrue(current.HasValue());
-            if (current.HasValue()) ExpectEq(std::string(std::string_view(current.value.gpuName)), copiedName);
+            ExpectEq(std::string(std::string_view(current.gpuName)), copiedName);
             return {};
         }
         std::expected<void, ErrorCode> query_and_strict_frame_protocol_preserve_clock_and_projection() {
@@ -143,7 +142,7 @@ struct FramePipelineSuite {
             ExpectEq(initialViewport.height, uint32_t {120});
             const auto noFrame = pipeline->FinishFrame();
             ExpectTrue(!noFrame.HasValue() && noFrame.error == COM::FramePipelineError::NoPendingFrame);
-            ExpectTrue(!pipeline->CancelFrame().HasValue());
+            pipeline->CancelFrame();
             for (const float dt: {-1.0f, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()}) {
                 const auto bad = pipeline->AdvanceFrame(dt);
                 ExpectTrue(!bad.HasValue() && bad.error == COM::FramePipelineError::InvalidDeltaTime);
@@ -166,7 +165,7 @@ struct FramePipelineSuite {
                 ExpectEq(camera->frameCounter, uint32_t {1});
             ExpectTrue(!pipeline->FinishFrame().HasValue());
             ExpectTrue(pipeline->AdvanceFrame(0).HasValue());
-            ExpectTrue(pipeline->CancelFrame().HasValue());
+            pipeline->CancelFrame();
             ExpectEq(engine->CurrentFrame(), uint64_t {2});
             if (camera)
                 ExpectEq(camera->frameCounter, uint32_t {1});
@@ -201,7 +200,7 @@ struct FramePipelineSuite {
             // Warm committed CPU snapshots without submitting any frame.
             for (int i = 0; i < 2; ++i) {
                 ExpectTrue(pipeline->AdvanceFrame(1.0f / 60.0f).HasValue());
-                ExpectTrue(pipeline->CancelFrame().HasValue());
+                pipeline->CancelFrame();
             }
             const auto before = entities.Get<Components::WorldTransformComponent>(target)->world;
             ExpectTrue(pipeline->AdvanceFrame(0.025f).HasValue());
@@ -243,7 +242,7 @@ struct FramePipelineSuite {
             ExpectTrue(pipeline->AdvanceFrame(0).HasValue());
             CameraRig::Apply(entities, {}, 0);
             ExpectEq(entities.Get<Components::CameraComponent>(camera)->camera.position.x, 2.0f);
-            ExpectTrue(pipeline->CancelFrame().HasValue());
+            pipeline->CancelFrame();
             const auto* world = entities.Get<Components::WorldTransformComponent>(target);
             ExpectTrue(world->previous == Mat4x4::Identity());
             ExpectTrue(world->world != world->previous);

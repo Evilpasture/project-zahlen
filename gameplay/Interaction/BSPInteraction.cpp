@@ -23,7 +23,7 @@ namespace {
 
 void PostBeep(COM::IAudioDevice* audio, float volume, float frequency, float duration) noexcept {
     if (audio != nullptr && audio->Initialized()) {
-        (void)audio->PostEvent(AudioEvent {
+        audio->PostEvent(AudioEvent {
             .type     = AudioEventType::ProceduralBeep,
             .volume   = volume,
             .param1   = frequency,
@@ -327,11 +327,7 @@ void FireEntityInput(COM::IEntities& entities, std::string_view targetname, std:
     if (targetname.empty()) {
         return;
     }
-    const auto named = entities.EntitiesWith<Components::NameComponent>();
-    if (!named) {
-        return;
-    }
-    for (const Entity e : *named) {
+    for (const Entity e : entities.EntitiesWith<Components::NameComponent>()) {
         const auto* nameComp = entities.Get<Components::NameComponent>(e);
         if (nameComp == nullptr) {
             continue;

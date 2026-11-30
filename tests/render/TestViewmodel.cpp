@@ -122,7 +122,7 @@ struct ViewmodelTestSuite {
                 {0.08f, 0.08f, 0.35f},
                 ZHLN::COM::SpawnPose {.position = {0.2, 1.35, 1.5}},
                 ZHLN::COM::MaterialConfig::Basic({0.0f, 1.0f, 0.5f, 1.0f})
-            ).ValueOr(ZHLN::Entity {});
+            );
 
             // Flag as Viewmodel
             reg.Patch<ZHLN::Components::MeshComponent>(vmGun, [](auto& mc) { mc.flags |= ZHLN::DrawFlags::Viewmodel; });
@@ -154,7 +154,7 @@ struct ViewmodelTestSuite {
             auto& reg = *engine->Entities();
 
             // Set Fullbright to test raw G-buffer viewmodel color resolution without lighting variance
-            (void)engine->Graphics()->PatchSettings([](auto& gfx) { gfx.environment.fullBright = 1; });
+            engine->Graphics()->PatchSettings([](auto& gfx) { gfx.environment.fullBright = 1; });
 
             // 1. Setup Camera looking along standard forward direction (-Z)
             const auto camComp = engine->Entities()->GetSingleton<ZHLN::Components::CameraComponent>();
@@ -178,7 +178,7 @@ struct ViewmodelTestSuite {
                 {4.0f, 4.0f, 0.2f},
                 ZHLN::COM::SpawnPose {.position = {0.0, 1.5, -2.0}},
                 ZHLN::COM::MaterialConfig::Basic({0.15f, 0.15f, 0.15f, 1.0f})
-            ).ValueOr(ZHLN::Entity {});
+            );
             ZHLN::Test::ExpectTrue(reg.IsAlive(darkWall));
 
             // 3. Vibrant Cyan Viewmodel Object placed in front of camera (Z = +1.2m in world, 0.8m from camera)
@@ -186,7 +186,7 @@ struct ViewmodelTestSuite {
                 {0.3f, 0.3f, 0.3f},
                 ZHLN::COM::SpawnPose {.position = {0.0, 1.5, 1.2}},
                 ZHLN::COM::MaterialConfig::Basic({0.0f, 1.0f, 1.0f, 1.0f})
-            ).ValueOr(ZHLN::Entity {});
+            );
             reg.Patch<ZHLN::Components::MeshComponent>(vmObject, [](auto& mc) { mc.flags |= ZHLN::DrawFlags::Viewmodel; });
 
             // 4. Render 15 frames to stabilize G-buffer and Viewmodel pass

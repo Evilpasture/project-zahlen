@@ -103,9 +103,9 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
         env.ambientExposure = 3.0f;
         env.skyZenith       = {0.08f, 0.18f, 0.34f, 1.0f};
         env.skyHorizon      = {0.40f, 0.55f, 0.72f, 1.0f};
-        (void)engine.Graphics()->ApplySettings(env);
+        engine.Graphics()->ApplySettings(env);
 
-        (void)engine.Assets()->SpawnPlane(30.0f, {0.25f, 0.29f, 0.34f, 1.0f}, ZHLN::COM::SpawnPhysicsDesc {});
+        engine.Assets()->SpawnPlane(30.0f, {0.25f, 0.29f, 0.34f, 1.0f}, ZHLN::COM::SpawnPhysicsDesc {});
         SpawnCubeGrid(engine);
         SpawnLights(engine, state.lampPos);
 
@@ -156,7 +156,7 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
     void ResetCamera(ZHLN::COM::IEngine& engine) {
         // PatchSingleton is the whole lookup: the sandbox has exactly one
         // camera, and a nil patch result just means there is none yet.
-        (void)engine.Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& cameraComponent) {
+        engine.Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& cameraComponent) {
             cameraComponent.camera.position = kCameraPosition;
             cameraComponent.camera.yaw      = ZHLN::DegF {kCameraYawDeg};
             cameraComponent.camera.pitch    = ZHLN::DegF {kCameraPitchDeg};
@@ -177,7 +177,7 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
             ZHLN::COM::SpawnPose {.position = (camera->camera.position + forward * 2.0f).Cast<double>()},
             ZHLN::COM::SpawnPhysicsDesc {.isStatic = false},
             ZHLN::COM::SpawnVisualOverride {.color = FVec4 {1.0f, 0.75f, 0.28f, 1.0f}}
-        ).ValueOr(ZHLN::Entity {});
+        );
         if (cube == ZHLN::Entity {}) {
             return;
         }
@@ -186,7 +186,7 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
             engine.Simulation()->AddImpulse(body->bodyID, forward * launchSpeed);
         }
         if (engine.Audio()->Initialized()) {
-            (void)engine.Audio()->PostEvent(ZHLN::AudioEvent {
+            engine.Audio()->PostEvent(ZHLN::AudioEvent {
                 .type = ZHLN::AudioEventType::ProceduralBeep, .volume = 0.22f, .param1 = 620.0f, .duration = 0.10f,
             });
         }
@@ -202,7 +202,7 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
             const double x      = (static_cast<double>(i % 8) - 2.0) * 1.65 + (_launch->seed != 0 ? static_cast<double>(jitter()) : 0.0);
             const double z      = (static_cast<double>(i / 8) * 1.65) + (_launch->seed != 0 ? static_cast<double>(jitter()) : 0.0);
             const float  stripe = static_cast<float>(i % 5);
-            (void)engine.Assets()->SpawnBox(
+            engine.Assets()->SpawnBox(
                 {0.55f, 0.55f, 0.55f},
                 ZHLN::COM::SpawnPose {.position = {x, 2.5 + static_cast<double>(stripe) * 0.35, z}},
                 ZHLN::COM::SpawnPhysicsDesc {.isStatic = false},
