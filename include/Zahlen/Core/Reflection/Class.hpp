@@ -21,12 +21,12 @@ namespace TemplatedDetail {
 
 template <typename T>
 consteval auto MembersOf() {
-    return std::define_static_array(std::meta::members_of(std::meta::dealias(^^std::remove_cvref_t<T>), std::meta::access_context::current()));
+    return DefineStaticArray(std::meta::members_of(std::meta::dealias(^^std::remove_cvref_t<T>), std::meta::access_context::current()));
 }
 
 template <typename T>
 consteval auto BasesOf() {
-    return std::define_static_array(std::meta::bases_of(^^std::remove_cvref_t<T>, std::meta::access_context::current()));
+    return DefineStaticArray(std::meta::bases_of(^^std::remove_cvref_t<T>, std::meta::access_context::current()));
 }
 
 // Builds MethodSignature<Return, Noexcept, Parameters...> for one reflected
@@ -171,12 +171,14 @@ constexpr void ForEachVirtualMethodSignature(F&& f) {
 // an instance or exposing reflection handles to the caller.
 template <typename T, typename F>
 consteval void ForEachDeclaredFieldType(F&& f) {
-    constexpr auto members = std::define_static_array(
+    constexpr auto members = TemplatedDetail::DefineStaticArray(
         std::meta::nonstatic_data_members_of(^^T, std::meta::access_context::unchecked()));
-    [:Expand(members):] >> [&]<auto Member>() consteval {
-        using Field = typename[:std::meta::dealias(std::meta::type_of(Member)):];
-        f.template operator()<Field>(std::meta::identifier_of(Member));
-    };
+    if constexpr (!members.empty()) {
+        [:Expand(members):] >> [&]<auto Member>() consteval {
+            using Field = typename[:std::meta::dealias(std::meta::type_of(Member)):];
+            f.template operator()<Field>(std::meta::identifier_of(Member));
+        };
+    }
 }
 
 // As above for virtual methods. The additional type is the declared function
@@ -199,8 +201,8 @@ consteval auto BaseClasses() {
 
 template <typename T>
 consteval auto HasVirtualBases() -> bool {
-    using U [[maybe_unused]] = std::remove_cvref_t<T>;
-    for (auto base: TemplatedDetail::BasesOf<U>()) {
+    using U = std::remove_cvref_t<T>;
+    for (auto base: std::meta::bases_of(^^U, std::meta::access_context::current())) {
         if (std::meta::is_virtual(base)) {
             return true;
         }
@@ -210,7 +212,9 @@ consteval auto HasVirtualBases() -> bool {
 
 template <typename T, typename F>
 constexpr void ForEachBase(F&& f) {
-    [:Expand(TemplatedDetail::BasesOf<T>()):] >> [&]<auto base>() -> auto { f.template operator()<typename[:std::meta::type_of(base):]>(); };
+    if constexpr (!TemplatedDetail::BasesOf<T>().empty()) {
+        [:Expand(TemplatedDetail::BasesOf<T>()):] >> [&]<auto base>() -> auto { f.template operator()<typename[:std::meta::type_of(base):]>(); };
+    }
 }
 
 template <typename T>

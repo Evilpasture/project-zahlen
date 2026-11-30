@@ -45,7 +45,7 @@ constexpr void ForEachInterfaceBase(F&& f) {
         if constexpr (Interface<Base>) {
             f.template operator()<Base>();
         }
-        if constexpr (!std::is_same_v<Base, IObject> && std::is_class_v<Base>) {
+        if constexpr (!std::is_same_v<Base, IObject> && !std::is_same_v<Base, ImplementationTag> && std::is_class_v<Base>) {
             ForEachInterfaceBase<Base>(f);
         }
     });

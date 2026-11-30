@@ -4,8 +4,6 @@
 module;
 
 #include <Animation/PrefabRig.hpp>
-#include <Zahlen/COM/IDebugDraw.hpp>
-#include <Zahlen/COM/IEngine.hpp>
 #include <CharacterController/CharacterComponents.hpp>
 #include <Zahlen/Core/AssetID.hpp>
 #include <Zahlen/ECS/Entity.hpp>
@@ -20,8 +18,14 @@ module;
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <numbers>
 #include <string_view>
+
+// Forward-declared rather than including COM/*.hpp so C++26 <meta> reflection
+// clusters are not streamed through this module interface BMI.
+namespace ZHLN::COM {
+struct IDebugDraw;
+struct IEngine;
+} // namespace ZHLN::COM
 
 export module ZHLN.Locomotion;
 
@@ -149,27 +153,7 @@ struct PrefabBounds {
     return DualShape {.lifterRadius = lifterRadius, .bumperRadiusXZ = bumperRadiusXZ, .bumperRadiusY = bumperRadiusY};
 }
 
-void DrawDualShapeDebug(COM::IDebugDraw& debug, FVec3 footPosition, const DualShape& config) {
-    constexpr int   segments    = 28;
-    constexpr FVec4 lifterColor = {0.15f, 0.90f, 1.00f, 1.0f};
-    constexpr FVec4 bumperColor = {1.00f, 0.72f, 0.15f, 1.0f};
-    auto drawEllipse = [&](FVec3 center, FVec3 axisA, FVec3 axisB, FVec4 color) {
-        for (int i = 0; i < segments; ++i) {
-            const float a0 = (2.0f * std::numbers::pi_v<float> * static_cast<float>(i)) / static_cast<float>(segments);
-            const float a1 = (2.0f * std::numbers::pi_v<float> * static_cast<float>(i + 1)) / static_cast<float>(segments);
-            debug.AddLine(center + axisA * std::cos(a0) + axisB * std::sin(a0),
-                          center + axisA * std::cos(a1) + axisB * std::sin(a1), color);
-        }
-    };
-    const FVec3 lifterCenter = footPosition + FVec3 {0.0f, config.GetLifterOffsetY(), 0.0f};
-    drawEllipse(lifterCenter, {config.lifterRadius, 0.0f, 0.0f}, {0.0f, config.lifterRadius, 0.0f}, lifterColor);
-    drawEllipse(lifterCenter, {0.0f, config.lifterRadius, 0.0f}, {0.0f, 0.0f, config.lifterRadius}, lifterColor);
-    drawEllipse(lifterCenter, {config.lifterRadius, 0.0f, 0.0f}, {0.0f, 0.0f, config.lifterRadius}, lifterColor);
-    const FVec3 bumperCenter = footPosition + FVec3 {0.0f, config.GetBumperOffsetY(), 0.0f};
-    drawEllipse(bumperCenter, {config.bumperRadiusXZ, 0.0f, 0.0f}, {0.0f, config.bumperRadiusY, 0.0f}, bumperColor);
-    drawEllipse(bumperCenter, {0.0f, config.bumperRadiusY, 0.0f}, {0.0f, 0.0f, config.bumperRadiusXZ}, bumperColor);
-    drawEllipse(bumperCenter, {config.bumperRadiusXZ, 0.0f, 0.0f}, {0.0f, 0.0f, config.bumperRadiusXZ}, bumperColor);
-}
+void DrawDualShapeDebug(COM::IDebugDraw& debug, FVec3 footPosition, const DualShape& config);
 
 // The spawn collider for a DualShape: a normal Compound of a lifter sphere
 // and a capsule bumper -- the geometry Physics::CreateDualShape used to

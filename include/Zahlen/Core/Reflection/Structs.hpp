@@ -28,7 +28,7 @@ namespace TemplatedDetail {
 
 template <typename U>
 inline constexpr auto kDataMembers =
-    std::define_static_array(std::meta::nonstatic_data_members_of(^^U, std::meta::access_context::current()));
+    DefineStaticArray(std::meta::nonstatic_data_members_of(^^U, std::meta::access_context::current()));
 
 template <typename T>
 consteval auto NonStaticDataMembers() {

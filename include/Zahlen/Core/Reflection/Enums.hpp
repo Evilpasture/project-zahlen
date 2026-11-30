@@ -36,7 +36,7 @@ struct EnumEntry {
 namespace TemplatedDetail {
 
 template <typename E>
-inline constexpr auto kEnumeratorsOf = std::define_static_array(std::meta::enumerators_of(^^E));
+inline constexpr auto kEnumeratorsOf = DefineStaticArray(std::meta::enumerators_of(^^E));
 
 template <typename E>
 consteval auto EnumeratorsOf() {

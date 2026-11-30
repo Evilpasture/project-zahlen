@@ -628,7 +628,13 @@ void BuildStudio(ZHLN::COM::IEngine& engine, Studio& studio, const Subject& subj
     //     material override arrives, which is what a finish this glossy needs.
     studio.floor = engine.Assets()->SpawnPlane(
         radius * kFloorExtent, {1.0f, 1.0f, 1.0f, 1.0f},
-        ZHLN::COM::SpawnPose {.position = {center.x, subject.boundsMin.y, center.z}},
+        ZHLN::COM::SpawnPose {
+            .position = {
+                static_cast<double>(center.x),
+                static_cast<double>(subject.boundsMin.y),
+                static_cast<double>(center.z),
+            },
+        },
         ZHLN::COM::MaterialConfig {
             .baseColor = {kFloorColor.x, kFloorColor.y, kFloorColor.z, kFloorColor.w},
             .metallic  = 0.0f,

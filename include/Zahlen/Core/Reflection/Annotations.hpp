@@ -65,14 +65,17 @@ consteval auto FunctionHasAnnotation() -> bool {
 
 template <std::meta::info ScopeInfo, typename Tag, typename F>
 constexpr void ForEachAnnotatedTypeInScope(F&& f) {
-    [:Expand(std::define_static_array(std::meta::members_of(ScopeInfo, std::meta::access_context::current()))):] >> [&]<auto m>() -> auto {
-        if constexpr (std::meta::is_type(m)) {
-            if constexpr (HasAnnotation<Tag, m>()) {
-                using TargetType = typename[:m:];
-                f.template operator()<TargetType>();
+    constexpr auto members = TemplatedDetail::DefineStaticArray(std::meta::members_of(ScopeInfo, std::meta::access_context::current()));
+    if constexpr (!members.empty()) {
+        [:Expand(members):] >> [&]<auto m>() -> auto {
+            if constexpr (std::meta::is_type(m)) {
+                if constexpr (HasAnnotation<Tag, m>()) {
+                    using TargetType = typename[:m:];
+                    f.template operator()<TargetType>();
+                }
             }
-        }
-    };
+        };
+    }
 }
 
 template <typename Tag, typename F>

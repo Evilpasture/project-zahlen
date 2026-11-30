@@ -27,7 +27,9 @@
 
 #if ZHLN_REFLECTION_AVAILABLE
 #include <meta>
+#include <span>
 #include <string>
+#include <utility>
 #include <vector>
 #endif
 
@@ -53,8 +55,19 @@ struct ReplicatorType {
     }
 };
 
+inline constexpr ReplicatorType<> kEmptyReplicator {};
+
 template <std::meta::info... vals>
-ReplicatorType<vals...> Replicator {};
+inline constexpr ReplicatorType<vals...> Replicator {};
+
+template <typename R>
+consteval auto DefineStaticArray(R&& range) -> std::span<const std::remove_cvref_t<decltype(*range.begin())>> {
+    using Element = std::remove_cvref_t<decltype(*range.begin())>;
+    if (range.empty()) {
+        return std::span<const Element> {};
+    }
+    return std::define_static_array(std::forward<R>(range));
+}
 
 template <typename T>
 struct TypeReflector {
@@ -137,6 +150,9 @@ consteval auto QualifiedTypeSpelling(std::meta::info info) -> std::string {
 
 template <typename R>
 consteval auto Expand(R&& range) {
+    if (range.empty()) {
+        return ^^TemplatedDetail::kEmptyReplicator;
+    }
     std::vector<std::meta::info> args;
     args.reserve(range.size());
     for (auto r: range) {
@@ -166,6 +182,9 @@ consteval auto TypeName(NameOverride rename) -> std::string_view {
 }
 
 consteval auto DefineStaticString(std::string_view sv) -> std::string_view {
+    if (sv.empty()) {
+        return {};
+    }
     const auto span = std::define_static_array(sv);
     return std::string_view(span.data(), span.size());
 }

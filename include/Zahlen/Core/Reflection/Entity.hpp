@@ -304,7 +304,7 @@ struct TemplateEntityTag {
 
 template <std::meta::info Spec>
 consteval auto TemplateArgumentsArray() {
-    return std::define_static_array(std::meta::template_arguments_of(Spec));
+    return DefineStaticArray(std::meta::template_arguments_of(Spec));
 }
 
 template <std::meta::info Arg, typename Visitor>

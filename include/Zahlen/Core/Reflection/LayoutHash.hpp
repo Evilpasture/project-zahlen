@@ -74,7 +74,7 @@ consteval void FoldType(uint64_t& hash, std::size_t baseOffset) {
         }
     } else if constexpr (std::is_class_v<Bare> && std::is_standard_layout_v<Bare>) {
         constexpr auto members =
-            std::define_static_array(std::meta::nonstatic_data_members_of(^^Bare, std::meta::access_context::unchecked()));
+            TemplatedDetail::DefineStaticArray(std::meta::nonstatic_data_members_of(^^Bare, std::meta::access_context::unchecked()));
         if constexpr (members.empty()) {
             hash = MixValue(hash, baseOffset);
             hash = MixValue(hash, sizeof(Bare));

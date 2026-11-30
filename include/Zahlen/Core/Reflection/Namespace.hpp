@@ -86,7 +86,7 @@ consteval auto EnclosingNamespacesOf() -> std::span<const std::meta::info> {
         cur = std::meta::parent_of(cur);
     }
     std::reverse(chain.begin(), chain.end());
-    return std::define_static_array(chain);
+    return DefineStaticArray(chain);
 }
 
 template <auto IdentifierFilter>
@@ -145,14 +145,14 @@ template <typename ScopeAnchor, ZHLN::StringLiteral SourceFile, auto IdentifierF
 consteval auto CollectNamespaceFunctions() -> std::span<const std::meta::info> {
     std::vector<std::meta::info> fns;
     WalkNamespaceFunctions<IdentifierFilter>(ScopeNamespaceOf<ScopeAnchor>(), SourceFile, RecurseNamedSubnamespaces, IncludeUnnamedSubnamespaces, fns);
-    return std::define_static_array(fns);
+    return DefineStaticArray(fns);
 }
 
 template <typename ScopeAnchor, ZHLN::StringLiteral SourceFile, auto IdentifierFilter, bool RecurseNamedSubnamespaces, bool IncludeUnnamedSubnamespaces>
 consteval auto CollectNamespaceClasses() -> std::span<const std::meta::info> {
     std::vector<std::meta::info> classes;
     WalkNamespaceClasses<IdentifierFilter>(ScopeNamespaceOf<ScopeAnchor>(), SourceFile, RecurseNamedSubnamespaces, IncludeUnnamedSubnamespaces, classes);
-    return std::define_static_array(classes);
+    return DefineStaticArray(classes);
 }
 
 } // namespace TemplatedDetail
@@ -214,9 +214,11 @@ template <
     bool                IncludeUnnamedSubnamespaces = true,
     typename F>
 constexpr void ForEachNamespaceFunction(F&& f) {
-    [:Expand(
-          TemplatedDetail::CollectNamespaceFunctions<ScopeAnchor, SourceFile, IdentifierFilter, RecurseNamedSubnamespaces, IncludeUnnamedSubnamespaces>()
-      ):] >> [&]<auto fn>() { f.template operator()<ReflectedFreeFunction<fn>>(); };
+    constexpr auto fns =
+        TemplatedDetail::CollectNamespaceFunctions<ScopeAnchor, SourceFile, IdentifierFilter, RecurseNamedSubnamespaces, IncludeUnnamedSubnamespaces>();
+    if constexpr (!fns.empty()) {
+        [:Expand(fns):] >> [&]<auto fn>() { f.template operator()<ReflectedFreeFunction<fn>>(); };
+    }
 }
 
 template <
@@ -227,12 +229,14 @@ template <
     bool                IncludeUnnamedSubnamespaces = true,
     typename F>
 constexpr void ForEachNamespaceClass(F&& f) {
-    [:Expand(
-          TemplatedDetail::CollectNamespaceClasses<ScopeAnchor, SourceFile, IdentifierFilter, RecurseNamedSubnamespaces, IncludeUnnamedSubnamespaces>()
-      ):] >> [&]<auto cls>() {
-        using ClassType = typename[:cls:];
-        f.template operator()<ClassType>();
-    };
+    constexpr auto classes =
+        TemplatedDetail::CollectNamespaceClasses<ScopeAnchor, SourceFile, IdentifierFilter, RecurseNamedSubnamespaces, IncludeUnnamedSubnamespaces>();
+    if constexpr (!classes.empty()) {
+        [:Expand(classes):] >> [&]<auto cls>() {
+            using ClassType = typename[:cls:];
+            f.template operator()<ClassType>();
+        };
+    }
 }
 
 #endif
