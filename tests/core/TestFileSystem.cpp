@@ -3,11 +3,11 @@
 
 #include "TestsFramework.hpp"
 #include <Zahlen/FileSystem/FileSystem.hpp>
+#include <Zahlen/FileSystem/PakWriter.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <span>
@@ -24,6 +24,15 @@ static_assert(!std::is_copy_assignable_v<FS::MappedFile>);
 static_assert(std::is_nothrow_move_constructible_v<FS::MappedFile>);
 static_assert(std::is_nothrow_move_assignable_v<FS::MappedFile>);
 
+// The VFS hides its archives, catalog and mounts behind one pointer, so it moves
+// like one: no copies, no throwing moves.
+static_assert(!std::is_copy_constructible_v<FS::VirtualFileSystem>);
+static_assert(!std::is_copy_assignable_v<FS::VirtualFileSystem>);
+static_assert(std::is_nothrow_move_constructible_v<FS::VirtualFileSystem>);
+static_assert(std::is_nothrow_move_assignable_v<FS::VirtualFileSystem>);
+static_assert(!std::is_copy_constructible_v<FS::VirtualFile>);
+static_assert(std::is_nothrow_move_constructible_v<FS::VirtualFile>);
+
 namespace {
 
 auto ReadDiskText(const std::filesystem::path& path) -> std::string {
@@ -31,36 +40,16 @@ auto ReadDiskText(const std::filesystem::path& path) -> std::string {
     return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
 }
 
-auto WriteMinimalUncompressedPak(
-    const std::filesystem::path& pakPath,
-    std::string_view             virtualPath,
-    std::string_view             payload
-) -> bool {
-    constexpr uint64_t headerSize  = sizeof(FS::PakHeader);
-    const auto         payloadSize = static_cast<uint64_t>(payload.size());
-    const uint64_t     dirOffset   = headerSize + payloadSize;
-
-    FS::PakHeader header {};
-    std::memcpy(header.magic, "ZPAK", 4);
-    header.version    = FS::kPakFormatVersion;
-    header.entryCount = 1;
-    header.tocOffset  = dirOffset;
-
-    FS::PakEntry entry {};
-    entry.pathHash         = FS::HashPath(virtualPath);
-    entry.offset           = headerSize;
-    entry.compressedSize   = payloadSize;
-    entry.uncompressedSize = payloadSize;
-    entry.compression      = 0;
-    entry.flags            = 0;
+// One archive, written through the engine's own writer: the test names a virtual
+// path and bytes, exactly as the cooker does, and never the archive layout.
+auto WritePak(const std::filesystem::path& pakPath, std::span<const FS::PakFile> files) -> bool {
+    const auto bytes = FS::BuildPak(files);
 
     std::ofstream out(pakPath, std::ios::binary | std::ios::trunc);
     if (!out) {
         return false;
     }
-    out.write(reinterpret_cast<const char*>(&header), sizeof(header));
-    out.write(payload.data(), static_cast<std::streamsize>(payload.size()));
-    out.write(reinterpret_cast<const char*>(&entry), sizeof(entry));
+    out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     return static_cast<bool>(out);
 }
 
@@ -152,7 +141,12 @@ void test_vfs_directory_mount_overlay_async_and_traversal_rejection(
         std::ofstream f(dirB / "configs/settings.cfg", std::ios::binary);
         f << "from_dir_b_override";
     }
-    Expect(WriteMinimalUncompressedPak(pakPath, "configs/settings.cfg", "from_pak_base"));
+    constexpr std::string_view kPakPayload = "from_pak_base";
+    const std::array<FS::PakFile, 1> pakFiles {FS::PakFile {
+        .virtualPath = "configs/settings.cfg",
+        .data        = std::as_bytes(std::span(kPakPayload)),
+    }};
+    Expect(WritePak(pakPath, pakFiles));
 
     FS::VirtualFileSystem vfs;
     Expect(!vfs.MountDirectory(""));

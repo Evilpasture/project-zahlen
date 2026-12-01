@@ -150,7 +150,9 @@
     _ZNO4ZHLN2FS11VirtualFile9IntoBytes[BE]*;                       /* @api ZHLN::FS::VirtualFile::IntoBytes && */
 
     _ZN4ZHLN2FS17VirtualFileSystemC[12]Ev;                          /* @api ZHLN::FS::VirtualFileSystem::VirtualFileSystem */
+    _ZN4ZHLN2FS17VirtualFileSystemC[12]EOS1_;                       /* @api ZHLN::FS::VirtualFileSystem::VirtualFileSystem */
     _ZN4ZHLN2FS17VirtualFileSystemD[012]Ev;                         /* @api ZHLN::FS::VirtualFileSystem::~VirtualFileSystem */
+    _ZN4ZHLN2FS17VirtualFileSystemaSEOS1_;                          /* @api ZHLN::FS::VirtualFileSystem::operator= */
     _ZN4ZHLN2FS17VirtualFileSystem8MountPak[BE]*;                   /* @api ZHLN::FS::VirtualFileSystem::MountPak */
     _ZN4ZHLN2FS17VirtualFileSystem14MountDirectory[BE]*;            /* @api ZHLN::FS::VirtualFileSystem::MountDirectory */
     _ZN4ZHLN2FS17VirtualFileSystem16UnmountDirectory[BE]*;          /* @api ZHLN::FS::VirtualFileSystem::UnmountDirectory */
@@ -162,6 +164,9 @@
     _ZNK4ZHLN2FS17VirtualFileSystem4Open[BE]*;                      /* @api ZHLN::FS::VirtualFileSystem::Open const */
     _ZNK4ZHLN2FS17VirtualFileSystem9ReadBytes[BE]*;                 /* @api ZHLN::FS::VirtualFileSystem::ReadBytes const */
     _ZNK4ZHLN2FS17VirtualFileSystem8ReadText[BE]*;                  /* @api ZHLN::FS::VirtualFileSystem::ReadText const */
+
+    /* include/Zahlen/FileSystem/PakWriter.hpp */
+    _ZN4ZHLN2FS8BuildPak[BE]*;                                      /* @api ZHLN::FS::BuildPak */
 
     /* include/Zahlen/Render/Meshlet.hpp */
     _ZN4ZHLN13BuildMeshlets[BE]*;                                   /* @api ZHLN::BuildMeshlets */

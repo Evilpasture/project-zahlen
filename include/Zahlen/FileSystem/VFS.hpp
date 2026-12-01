@@ -3,24 +3,29 @@
 
 #pragma once
 
+// The virtual file system: virtual paths in, bytes out.
+//
+// Nothing in this header names how a file is stored. A caller opens
+// `data/textures/wall.ztex` and gets bytes whether those bytes are loose on
+// disk, inside a `.pak` archive, or mapped from elsewhere; the archive's header
+// layout, table-of-contents offset, compression codes and packed structs are
+// `src/filesystem/PakFormat.hpp`, which this header does not include and no
+// public signature names. Mounts, catalogs, directory indexes and archives live
+// behind `VirtualFileSystem::Impl`, so a change to any of them recompiles
+// src/filesystem rather than every consumer of a virtual path.
+
 #include <Zahlen/Common.h>
-#include <Zahlen/Core/AssetID.hpp>
 #include <Zahlen/Core/Description.hpp>
 #include <Zahlen/Core/ErrorCode.hpp>
 #include <Zahlen/Core/Hash.hpp>
-#include <Zahlen/Core/HashMap.hpp>
 #include <Zahlen/Core/Span.hpp>
-#include <Zahlen/FileSystem/MappedFile.hpp>
-#include <Zahlen/Threading/Mutex.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <filesystem>
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <vector>
 
 namespace ZHLN::TaskSystem {
@@ -38,46 +43,11 @@ enum class VFSError : uint32_t {
     FileTooLarge ZHLN_ANNOTATION(Description<"Virtual file exceeds the caller or archive size limit"> {})                    = 6,
 };
 
-#pragma pack(push, 1)
-
-struct PakEntry {
-    uint64_t pathHash;
-    uint64_t offset;
-    uint64_t compressedSize;
-    uint64_t uncompressedSize;
-    uint16_t compression;
-    uint16_t flags;
-};
-
-struct PakHeader {
-    char     magic[4];
-    uint32_t version;
-    uint32_t entryCount;
-    uint64_t tocOffset;
-};
-
-#pragma pack(pop)
-
-static_assert(sizeof(PakEntry) == 36, "PakEntry is the .pak TOC entry ABI: zcook writes it, the VFS maps it back.");
-static_assert(sizeof(PakHeader) == 20, "PakHeader is the .pak header ABI: zcook writes it, the VFS maps it back.");
-
-inline constexpr uint32_t kPakFormatVersion    = 2;
 inline constexpr uint64_t kDefaultMaxReadBytes = 256ULL << 20;
 
 constexpr auto HashPath(std::string_view path) noexcept -> uint64_t {
     return Hash64(path);
 }
-
-struct PakArchive {
-    MappedFile mapped;
-    uint32_t   version    = 0;
-    uint32_t   entryCount = 0;
-};
-
-struct CatalogEntry {
-    PakEntry                          entry {};
-    std::shared_ptr<const PakArchive> archive;
-};
 
 struct MountOptions {
     std::string_view virtualPrefix   = {};
@@ -85,9 +55,10 @@ struct MountOptions {
 };
 
 // Move-only RAII virtual file handle returned by VirtualFileSystem::Open /
-// LoadSync / LoadAsync. Holds either a zero-copy slice pinning an immutable
-// PakArchive (safe even if archives are later unmounted or replaced) or an
-// owned byte buffer for loose-directory and compressed reads.
+// LoadSync / LoadAsync. Holds either a zero-copy slice of a memory-mapped
+// backing store -- kept alive by an opaque shared pin, so the slice stays valid
+// even if that store is later unmounted or replaced -- or an owned byte buffer
+// for loose-directory and compressed reads.
 class ZHLN_API VirtualFile {
   public:
     VirtualFile() noexcept = default;
@@ -110,18 +81,21 @@ class ZHLN_API VirtualFile {
     [[nodiscard]] auto IsZeroCopy() const noexcept -> bool;
 
     // Transfers owned storage without copying; copies once when backed by a
-    // zero-copy pinned archive slice.
+    // zero-copy pinned slice.
     [[nodiscard]] auto IntoBytes() && -> std::vector<std::byte>;
 
   private:
     friend class VirtualFileSystem;
 
     [[gnu::visibility("hidden")]] explicit VirtualFile(std::vector<std::byte> owned) noexcept;
-    [[gnu::visibility("hidden")]] VirtualFile(std::shared_ptr<const PakArchive> archive, std::span<const std::byte> slice) noexcept;
 
-    std::shared_ptr<const PakArchive> _archive;
-    std::span<const std::byte>        _pinned;
-    std::vector<std::byte>            _owned;
+    // `storage` is only a lifetime anchor: the handle never asks it what it is,
+    // so an archive, a mapping or shared memory all pin a slice the same way.
+    [[gnu::visibility("hidden")]] VirtualFile(std::shared_ptr<const void> storage, std::span<const std::byte> slice) noexcept;
+
+    std::shared_ptr<const void> _storagePin;
+    std::span<const std::byte>  _pinned;
+    std::vector<std::byte>      _owned;
 };
 
 struct AsyncLoad {
@@ -129,11 +103,12 @@ struct AsyncLoad {
     std::expected<VirtualFile, ErrorCode> result  = std::unexpected(VFSError::NotFound);
 };
 
-// Virtual file system layering loose mounted directories above memory-mapped `.pak` archives.
+// Virtual file system layering loose mounted directories above mounted archive
+// files.
 //
 // Overlay precedence:
 //   1. Mounted directories in reverse mount order (most recently mounted wins).
-//   2. Mounted `.pak` archives (`MountPak`), where later `.pak` mounts override earlier catalog entries.
+//   2. Mounted archives (`MountPak`), where later mounts override earlier catalog entries.
 //
 // Relative virtual paths are sanitized (`\` normalized to `/`, `.` collapsed, and
 // absolute paths or `..` parent traversal segments rejected) so loose-file queries
@@ -145,6 +120,9 @@ class ZHLN_API VirtualFileSystem {
 
     VirtualFileSystem(const VirtualFileSystem&)            = delete;
     VirtualFileSystem& operator=(const VirtualFileSystem&) = delete;
+
+    VirtualFileSystem(VirtualFileSystem&& other) noexcept;
+    auto operator=(VirtualFileSystem&& other) noexcept -> VirtualFileSystem&;
 
     [[nodiscard]] auto MountPak(std::string_view pakFilePath) -> std::expected<void, ErrorCode>;
     [[nodiscard]] auto MountDirectory(std::string_view directoryPath, MountOptions options = {}) -> std::expected<void, ErrorCode>;
@@ -166,27 +144,8 @@ class ZHLN_API VirtualFileSystem {
         -> std::expected<std::string, ErrorCode>;
 
   private:
-    struct MountedDirectory {
-        std::filesystem::path                        root;
-        std::string                                  virtualPrefix;
-        bool                                         caseInsensitive = false;
-        mutable std::unordered_map<std::string, std::string> lowerToRel;
-    };
-
-    [[gnu::visibility("hidden")]] auto LoadFromDirectories(uint64_t assetID) const -> std::expected<VirtualFile, ErrorCode>;
-    [[gnu::visibility("hidden")]] auto LoadFromCatalog(uint64_t assetID) const -> std::expected<VirtualFile, ErrorCode>;
-    [[gnu::visibility("hidden")]] auto ResolveMountedFileLocked(const MountedDirectory& mount, std::string_view sanitizedPath, bool allowReindex) const
-        -> std::optional<std::filesystem::path>;
-    [[gnu::visibility("hidden")]] void IndexDirectoryTreeLocked(const MountedDirectory& mount) const;
-    [[gnu::visibility("hidden")]] void RebuildDirectoryIndexLocked() const;
-
-    mutable ZHLN::Mutex                                    _catalogMutex;
-    HashMap<uint64_t, CatalogEntry>                        _catalog;
-    std::vector<std::shared_ptr<const PakArchive>>         _archives;
-
-    mutable ZHLN::Mutex                                    _mountDirMutex;
-    std::vector<MountedDirectory>                          _mountDirs;
-    mutable HashMap<uint64_t, std::string>                 _directoryIndex;
+    struct Impl;
+    std::unique_ptr<Impl> _impl;
 };
 
 } // namespace ZHLN::FS

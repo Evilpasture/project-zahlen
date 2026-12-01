@@ -27,9 +27,10 @@ struct PackagingTestSuite {
         }
 
         std::expected<void, ZHLN::ErrorCode> binary_header_abi_packing() {
-            // Packed binary disk layout ABI verification
-            ZHLN::Test::ExpectEq(sizeof(ZHLN::FS::PakHeader), 20u);
-            ZHLN::Test::ExpectEq(sizeof(ZHLN::FS::PakEntry), 36u);
+            // Packed binary disk layout ABI verification. The `.pak` layout is
+            // not here: it is private to the VFS (src/filesystem/PakFormat.hpp)
+            // and asserts its own sizes where it is defined, so a public header
+            // no longer promises an archive's byte offsets.
             ZHLN::Test::ExpectEq(sizeof(ZHLN::CookedTextureHeader), 28u);
             // v4 header: +12 bytes of VK_EXT_mesh_shader stream counts
             ZHLN::Test::ExpectEq(sizeof(ZHLN::CookedMeshHeader), 56u);

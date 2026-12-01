@@ -10,6 +10,7 @@ add_library(zahlen_filesystem OBJECT
     FileSystemWatcher.cpp
     RuntimePaths.cpp
     VirtualFileSystem.cpp
+    PakWriter.cpp
     MappedFile.cpp
 )
 

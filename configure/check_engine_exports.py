@@ -156,11 +156,19 @@ FORBIDDEN_CANARY_SYMBOLS: tuple[str, ...] = (
     "_ZN4ZHLN2FS5Paths9IsDevTreeEv",
     "_ZN4ZHLN2FS5Paths17PipelineCacheFileB5cxx11Ev",
     "_ZN4ZHLN2FS5Paths13CrashDumpFileB5cxx11Ev",
+    # The VFS's private reach lives on VirtualFileSystem::Impl now; keep both
+    # spellings so a rule broad enough to export either shape is caught.
     "_ZNK4ZHLN2FS17VirtualFileSystem19LoadFromDirectoriesEm",
     "_ZNK4ZHLN2FS17VirtualFileSystem15LoadFromCatalogEm",
     "_ZNK4ZHLN2FS17VirtualFileSystem24ResolveMountedFileLockedERKNS1_16MountedDirectoryESt17basic_string_viewIcSt11char_traitsIcEEb",
     "_ZNK4ZHLN2FS17VirtualFileSystem24IndexDirectoryTreeLockedERKNS1_16MountedDirectoryE",
     "_ZNK4ZHLN2FS17VirtualFileSystem27RebuildDirectoryIndexLockedEv",
+    "_ZNK4ZHLN2FS17VirtualFileSystem4Impl19LoadFromDirectoriesEm",
+    "_ZNK4ZHLN2FS17VirtualFileSystem4Impl15LoadFromCatalogEm",
+    "_ZNK4ZHLN2FS17VirtualFileSystem4Impl24ResolveMountedFileLockedERKNS2_16MountedDirectoryESt17basic_string_viewIcSt11char_traitsIcEEb",
+    "_ZNK4ZHLN2FS17VirtualFileSystem4Impl24IndexDirectoryTreeLockedERKNS2_16MountedDirectoryE",
+    "_ZNK4ZHLN2FS17VirtualFileSystem4Impl27RebuildDirectoryIndexLockedEv",
+    "_ZNK4ZHLN2FS17VirtualFileSystem4Impl9MountPaked",
     "_ZN4ZHLN2FS17FileSystemWatcher4Impl3RunEv",
     "_ZN4ZHLN3COM12CreateEngine6NestedEv",
     "_ZN4ZHLN3COM18CreateEngineHelperEv",
@@ -616,10 +624,17 @@ def _scan_block(
 
 
 def _iter_source_files(*rel_dirs: str) -> list[Path]:
+    # `--cached --others --exclude-standard`: tracked files *and* files that exist
+    # on disk but are not in the index yet. Without `--others` a header added by a
+    # patch that has been applied but not staged is invisible to this audit, and a
+    # version-script entry written for it reads as stale -- which then fails
+    # configure on a tree whose source is perfectly correct. The audit is about
+    # what the tree contains, so it must not depend on the order the caller ran
+    # `git add` and `cmake` in.
     git_bin = shutil.which("git")
     if git_bin and (ROOT / ".git").exists():
         proc = subprocess.run(
-            [git_bin, "ls-files", "-z", "--", *rel_dirs],
+            [git_bin, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *rel_dirs],
             cwd=ROOT,
             capture_output=True,
         )
