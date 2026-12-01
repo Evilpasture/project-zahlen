@@ -227,7 +227,7 @@ INCLUDE_DIRS = (
     "extensions",
     "extensions/net",
     "gameplay",
-    "gameplay/ProjectLight",
+    "app/ProjectLight",
     "tests",
     "extern/JoltPhysics",
     "extern/clay",

@@ -46,3 +46,11 @@ zahlen_enable_reflection(zahlen_application)
 if(TARGET zahlen_ui_editor)
     target_link_libraries(zahlen_ui_editor PRIVATE zahlen_application zahlen_host_runner)
 endif()
+
+# ProjectLight is a shipped application's policy rather than a generalized
+# gameplay construct, so its DataModel, Lua bindings, native client and
+# entrypoint live under app/ next to the host that runs them. Optional, exactly
+# as the other optional layers are: nothing here exists in a core-only build.
+if(ZHLN_BUILD_EXTRAS)
+    add_subdirectory(ProjectLight)
+endif()

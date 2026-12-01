@@ -5,7 +5,9 @@ The repository's source layers are deliberately distinct:
 
   * plugins/    asset formats and codecs;
   * extensions/ reusable engine subsystems and network/platform I/O;
-  * gameplay/   domain-specific systems and ProjectLight integration.
+  * gameplay/   domain-specific systems;
+  * app/        the application host, plus the policy of a shipped client
+                (app/ProjectLight/), whose public headers are outer-layer too.
 
 The outer layers, including app/include/, may consume Core. None may become
 a dependency of src/, include/, or modules/. This configure-time check catches
@@ -29,7 +31,7 @@ LAYER_INCLUDE_ROOTS = (
     ROOT / "extensions",
     ROOT / "extensions" / "net",
     ROOT / "gameplay",
-    ROOT / "gameplay" / "ProjectLight",
+    ROOT / "app" / "ProjectLight",
 )
 CORE_INCLUDE_ROOTS = (
     ROOT / "include",

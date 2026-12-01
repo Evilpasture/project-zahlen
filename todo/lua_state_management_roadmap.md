@@ -14,7 +14,7 @@ Before the completed Lua-state refactor, `extensions/Scripting/Lua/` (~6,034 lin
 | Consumer | What It Actually Uses Today | Needs Imperative FFI / Fennel / `TickUpdate(dt)`? |
 | :--- | :--- | :--- |
 | `extensions/Console/ConsoleDebugger.cpp` | `ScriptBinder` + `ScriptECSBridge` (`types`, `type <T>`, `get <id> Comp.field`, `set <id> Comp.field val`) | **No** — does not even link LuaJIT; `call` is not implemented |
-| `gameplay/ProjectLight/LuaBindings` + `TestLuaDataModel.cpp` | `LuaScriptRuntime` strictly as an RAII `lua_State*` owner (`AddBindingInitializer` + `ExecuteString`) | **No** — never touches `Scripting.cpp`, `ScriptingABI`, `GenFFICdef`, or Fennel |
+| `app/ProjectLight/LuaBindings` + `TestLuaDataModel.cpp` | `LuaScriptRuntime` strictly as an RAII `lua_State*` owner (`AddBindingInitializer` + `ExecuteString`) | **No** — never touches `Scripting.cpp`, `ScriptingABI`, `GenFFICdef`, or Fennel |
 | `gameplay/RagdollAuthoring/RagdollAuthoring.cpp` | Contributes `"SetupRagdoll"` to `ScriptCommandRegistry` | **No** — C++ callers invoke `BuildHumanoidBipedRagdoll` directly |
 | `app/main.cpp` | Instantiates `LuaScriptRuntime` only inside the `--editor` branch | **No** — no `boot.lua`/`boot.fnl` exists |
 

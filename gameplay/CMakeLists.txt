@@ -1,9 +1,12 @@
 # Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-# Domain-specific systems and project integrations. These compose engine
-# extensions but are deliberately not dependencies of the engine core.
+# Domain-specific systems. These compose engine extensions but are deliberately
+# not dependencies of the engine core.
+#
+# A single shipped client's own policy -- its object graph, its protocol client,
+# its entrypoint -- is not a generalized gameplay construct and lives with that
+# application under app/ instead (see app/ProjectLight/).
 add_subdirectory(ALife)
 add_subdirectory(FallbackScene)
 add_subdirectory(Interaction)
-add_subdirectory(ProjectLight)

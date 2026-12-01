@@ -80,11 +80,15 @@ additional subsystems. Optional code is organized by architectural role instead:
 | :--- | :--- | :--- |
 | `plugins/` | Asset formats, serializers, importers, and codecs | `glTF/`, `json/`, `toml/`, `Fonts/`, `SVG/`, `AssetCooking/` |
 | `extensions/` | Reusable engine subsystems and network/platform I/O | `Animation/`, `Camera/`, `Scripting/`, `UI/`, `VFX/`, `net/Network/`, `net/HTTP/`, `net/RemoteAsset/`, `net/GitHub/` |
-| `gameplay/` | Domain-specific systems and project integrations | `ALife/`, `Interaction/`, `FallbackScene/`, `ProjectLight/` |
+| `gameplay/` | Generalized domain-specific systems | `ALife/`, `Interaction/`, `FallbackScene/` |
+| `app/ProjectLight/` | The policy of one shipped client: its object graph, protocol client, Lua bindings and entrypoint | `DataModel/`, `ProjectLightClient/`, `LuaBindings/` |
 
-`gameplay/ProjectLight/` groups the canonical stable-ID `DataModel` and the
-native ProjectLight client that adapts the existing server protocol. The
-ProjectLight-specific MessagePack/zlib protocol types live with that client,
+`app/ProjectLight/` groups the canonical stable-ID `DataModel`, the Lua bindings
+over it, and the native ProjectLight client that adapts the existing server
+protocol -- together with the client's own entrypoint. It sits under `app/` and
+not `gameplay/` because it is not a generalized gameplay construct: one shipped
+application composes it, and no reusable subsystem may be written against it.
+The ProjectLight-specific MessagePack/zlib protocol types live with that client,
 not in the reusable Zahlen wire-protocol extension.
 
 > **Rule: dependencies point outward from Core.** Plugins, extensions, and
@@ -169,12 +173,12 @@ and optional third-party dependencies stay local to the owning target.
 | `zahlen_cdn` | `extensions/net/CDN/` | Base-URL asset `Fetch` (cache, else download) and `Load` (cache, else raw bytes) over the remote-asset cache |
 | `zahlen_animation`, `zahlen_camera`, `zahlen_character_controller`, `zahlen_terrain`, `zahlen_ui_schema`, `zahlen_vfx` | `extensions/` | Reusable animation, camera, controller, terrain, UI, and VFX capabilities |
 | `zahlen_scripting`, `zahlen_console`, `zahlen_editor` | `extensions/` | Lua-independent reflection property inspector, developer console, and editor |
-| `zahlen_project_light_lua` | `gameplay/ProjectLight/LuaBindings/` | DataModel ↔ LuaJIT adapter; the only target where the two layers meet |
+| `zahlen_project_light_lua` | `app/ProjectLight/LuaBindings/` | DataModel ↔ LuaJIT adapter; the only target where the two layers meet |
 | `zahlen_alife`, `zahlen_interaction`, `zahlen_fallback_scene` | `gameplay/` | Domain-specific simulation, interaction rules, and fallback game scene |
-| `zahlen_datamodel`, `zahlen_project_light_client` | `gameplay/ProjectLight/` | ProjectLight's stable-ID object graph and optional native client |
+| `zahlen_datamodel`, `zahlen_project_light_client` | `app/ProjectLight/` | ProjectLight's stable-ID object graph and optional native client |
 | `zahlen_host_runner` | `app/` | Shared process/crash/task lifetime and frame pacing; `KernelApp` drives Kernel-only tools with no gameplay links; publishes `app/include/` |
 | `zahlen_application` | `app/` | Game loop, reflected/registered CLI, layers and CMake-generated optional-module wiring; publishes `app/include/` and links the engine-independent `zahlen_command_line` for the `App.hpp` facade |
-| `zahlen_project_light_app` | `app/ProjectLightClientMain.cpp` | Optional ProjectLight entrypoint: App lifecycle with only the client's selected gameplay modules and connection preflight |
+| `zahlen_project_light_app` | `app/ProjectLight/ProjectLightClientMain.cpp` | Optional ProjectLight entrypoint: App lifecycle with only the client's selected modules and connection preflight |
 | `zahlen_scene_documents` | `utils/scene/` | TOML/Lua scene import shared only by tools |
 | `zahlen_world_editor`, `zahlen_benchmark_app`, `zahlen_scene_host` | `utils/{editor,benchmark,scene}/` | Separate world-editor, headless-benchmark and scene/file-watcher hosts |
 
@@ -187,15 +191,15 @@ exception to the option: `cmake/AssetPipeline.cmake` configures the host-side
 codec target for `zcook` even when optional runtime layers are disabled.
 
 The root CMake configuration establishes target order: plugins provide the
-serializer, extensions provide reusable systems and I/O, gameplay creates the
-ProjectLight DataModel, and the Lua binding target is configured after that
-DataModel exists. `zahlen_serialization` publishes `zahlen_ui_schema` because
+serializer, extensions provide reusable systems and I/O, gameplay and
+`app/ProjectLight/` create their libraries, and the Lua binding target is
+configured after the DataModel it binds exists. `zahlen_serialization` publishes `zahlen_ui_schema` because
 `UITOML.hpp` names the UI schema in its public API. Other dependencies stay
 private where they are implementation details.
 
-The ProjectLight Lua bindings live inside `gameplay/ProjectLight/LuaBindings/`:
-the adapter links both `zahlen_datamodel` and `zahlen_lua`, while `zahlen_lua`
-links no gameplay target at all, letting any host or tool take declarative Lua
+The ProjectLight Lua bindings live inside `app/ProjectLight/LuaBindings/`: the
+adapter links both `zahlen_datamodel` and `zahlen_lua`, while `zahlen_lua` links
+no ProjectLight target at all, letting any host or tool take declarative Lua
 state evaluation without ProjectLight.
 
 ### What the boundary buys
@@ -221,7 +225,7 @@ A few examples illustrate the intended seam:
 * **Fonts follow the same pattern.** Hosts explicitly read a bake through
   `plugins/Fonts/` and upload it through capabilities into their host-owned
   context/atlas. Core supplies no production font-loader callback.
-* **ProjectLight is application/gameplay policy.** Its `DataModel` owns stable
+* **ProjectLight is application policy.** Its `DataModel` owns stable
   Instance IDs and the object graph; bindings and the native client adapt that
   graph to existing engine APIs without making Core depend on LuaJIT, sockets,
   or the ProjectLight protocol.

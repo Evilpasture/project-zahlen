@@ -171,8 +171,7 @@ constexpr void ForEachVirtualMethodSignature(F&& f) {
 // an instance or exposing reflection handles to the caller.
 template <typename T, typename F>
 consteval void ForEachDeclaredFieldType(F&& f) {
-    constexpr auto members = TemplatedDetail::DefineStaticArray(
-        std::meta::nonstatic_data_members_of(^^T, std::meta::access_context::unchecked()));
+    constexpr auto members = TemplatedDetail::DefineStaticArray(std::meta::nonstatic_data_members_of(^^T, std::meta::access_context::unchecked()));
     if constexpr (!members.empty()) {
         [:Expand(members):] >> [&]<auto Member>() consteval {
             using Field = typename[:std::meta::dealias(std::meta::type_of(Member)):];
@@ -187,7 +186,7 @@ template <typename T, typename F>
 consteval void ForEachNamedVirtualMethodSignature(F&& f) {
     ForEachVirtualMemberFunction<T>([&]<auto Member>() consteval {
         if constexpr (!std::meta::is_special_member_function(Member)) {
-            using Signature = typename[:TemplatedDetail::SignatureOf<MethodSignature>(Member):];
+            using Signature    = typename[:TemplatedDetail::SignatureOf<MethodSignature>(Member):];
             using DeclaredType = typename[:std::meta::type_of(Member):];
             f.template operator()<Signature, DeclaredType>(std::meta::identifier_of(Member));
         }
@@ -200,13 +199,16 @@ consteval auto BaseClasses() {
 }
 
 template <typename T>
+
 consteval auto HasVirtualBases() -> bool {
-    using U = std::remove_cvref_t<T>;
+    using U [[maybe_unused]] = std::remove_cvref_t<T>;
+
     for (auto base: std::meta::bases_of(^^U, std::meta::access_context::current())) {
         if (std::meta::is_virtual(base)) {
             return true;
         }
     }
+
     return false;
 }
 

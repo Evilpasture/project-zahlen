@@ -55,7 +55,7 @@ consteval auto CanCanonicalize() noexcept -> bool {
             if constexpr (!Traits::hasSignature) {
                 return false;
             } else {
-                using Ret = typename Traits::ReturnType;
+                using Ret [[maybe_unused]] = typename Traits::ReturnType;
                 if constexpr (!CanCanonicalize<^^Ret>()) {
                     return false;
                 } else {
@@ -64,11 +64,12 @@ consteval auto CanCanonicalize() noexcept -> bool {
                     }(std::type_identity<typename Traits::ParameterTypes> {});
                 }
             }
-        } else if constexpr (info == ^^void || info == ^^bool || info == ^^char || info == ^^signed char || info == ^^unsigned char ||
-                             info == ^^wchar_t || info == ^^char8_t || info == ^^char16_t || info == ^^char32_t ||
-                             info == ^^short || info == ^^unsigned short || info == ^^int || info == ^^unsigned int ||
-                             info == ^^long || info == ^^unsigned long || info == ^^long long || info == ^^unsigned long long ||
-                             info == ^^float || info == ^^double || info == ^^long double || info == ^^std::nullptr_t) {
+        } else if constexpr (
+            info == ^^void || info == ^^bool || info == ^^char || info == ^^signed char || info == ^^unsigned char || info == ^^wchar_t || info == ^^char8_t ||
+            info == ^^char16_t || info == ^^char32_t || info == ^^short || info == ^^unsigned short || info == ^^int || info == ^^unsigned int ||
+            info == ^^long || info == ^^unsigned long || info == ^^long long || info == ^^unsigned long long || info == ^^float || info == ^^double ||
+            info == ^^long double || info == ^^std::nullptr_t
+        ) {
             return true;
         } else if constexpr (std::meta::is_class_type(info) || std::meta::is_union_type(info) || std::meta::is_enum_type(info)) {
             constexpr auto entity = []() consteval -> std::meta::info {
@@ -190,7 +191,7 @@ consteval void HashLocalInfo(uint64_t& h) noexcept {
             HashFoldString(h, "F");
             using Traits = FunctionTypeTraits<typename[:info:]>;
             if constexpr (Traits::hasSignature) {
-                using Ret = typename Traits::ReturnType;
+                using Ret [[maybe_unused]] = typename Traits::ReturnType;
                 HashLocalInfo<^^Ret>(h);
                 HashFoldU64(h, Traits::isNoexcept ? 1ull : 0ull);
                 HashFoldU64(h, Traits::isCVariadic ? 1ull : 0ull);

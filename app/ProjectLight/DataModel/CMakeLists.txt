@@ -1,7 +1,7 @@
 # Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-# gameplay/ProjectLight/DataModel -- stable Instance identities and the project-light object
+# app/ProjectLight/DataModel -- stable Instance identities and the project-light object
 # graph. This is the C++ OOP layer only; Lua bindings and ECS synchronization
 # are deliberately separate consumers.
 
@@ -23,7 +23,7 @@ target_link_libraries(${TARGET_NAME} PUBLIC
 )
 
 target_include_directories(${TARGET_NAME} PUBLIC
-    ${PROJECT_SOURCE_DIR}/gameplay/ProjectLight
+    ${PROJECT_SOURCE_DIR}/app/ProjectLight
 )
 
 target_link_libraries(${TARGET_NAME} PRIVATE zahlen_warnings)

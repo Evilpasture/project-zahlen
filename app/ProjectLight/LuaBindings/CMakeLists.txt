@@ -1,7 +1,7 @@
 # Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-# gameplay/ProjectLight/LuaBindings -- the DataModel <-> Lua::VirtualMachine adapter
+# app/ProjectLight/LuaBindings -- the DataModel <-> Lua::VirtualMachine adapter
 # (zahlen_project_light_lua).
 #
 # Links ProjectLight's canonical DataModel with plugins/lua (zahlen_lua) via
@@ -30,7 +30,7 @@ target_link_libraries(${TARGET_NAME} PRIVATE
 )
 
 target_include_directories(${TARGET_NAME} PUBLIC
-    ${PROJECT_SOURCE_DIR}/gameplay/ProjectLight
+    ${PROJECT_SOURCE_DIR}/app/ProjectLight
 )
 
 if(COMMAND zahlen_enable_reflection)

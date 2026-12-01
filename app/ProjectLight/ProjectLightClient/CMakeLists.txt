@@ -31,7 +31,7 @@ set_target_properties(zahlen_project_light_client PROPERTIES
 )
 
 target_include_directories(zahlen_project_light_client PUBLIC
-    ${PROJECT_SOURCE_DIR}/gameplay/ProjectLight
+    ${PROJECT_SOURCE_DIR}/app/ProjectLight
 )
 
 target_link_libraries(zahlen_project_light_client

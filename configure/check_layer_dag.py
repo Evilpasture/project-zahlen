@@ -40,6 +40,13 @@ accident, and inventing a rule against them would mean failing the build on the
 existing composition. gameplay/ is the only layer with a direction that is not
 negotiable.
 
+The ProjectLight DataModel, its Lua bindings and its native client used to be the
+one gameplay/ tree whose headers a layer below wanted; they are a single shipped
+client's policy rather than a generalized gameplay construct and now live under
+app/ProjectLight/. That places them under the same treatment as the rest of
+app/: unchecked here, exactly like app/include/, because app/ is composition and
+not a layer a reusable subsystem is written against.
+
 Composition is not checked: app/, samples/, tests/, utils/, scripts/ and the root
 CMakeLists may select any layer, and are expected to. The rule is about what a
 layer may assume about another, not about who may assemble them.
@@ -64,7 +71,7 @@ SKIP_DIR_NAMES = {".git", "build", "target", "__pycache__", ".cache", "node_modu
 # check_core_layer_boundary.py so both checks agree on what a spelling resolves
 # to.
 LAYER_INCLUDE_ROOTS = {
-    GAMEPLAY: (ROOT / GAMEPLAY, ROOT / GAMEPLAY / "ProjectLight"),
+    GAMEPLAY: (ROOT / GAMEPLAY,),
     "plugins": (ROOT / "plugins",),
     "extensions": (ROOT / "extensions", ROOT / "extensions" / "net"),
 }

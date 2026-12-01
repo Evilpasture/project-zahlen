@@ -2,7 +2,7 @@
 
 ## Overview
 
-`gameplay/ProjectLight/ProjectLightClient/` currently keeps the authoritative
+`app/ProjectLight/ProjectLightClient/` currently keeps the authoritative
 replicated scene in `ClientSession::m_objects` -- an
 `std::unordered_map<uint64_t, ReplicatedObject>` -- and re-derives the engine's
 view of it every frame in `SyncSceneEntities` by copying each `ReplicatedObject`
@@ -29,7 +29,7 @@ names and can see, instead of a static callback replayed by the engine.
 
 ## Phase 1: Give replicated Instances an ECS identity (NOT STARTED)
 
-- [ ] `gameplay/ProjectLight/Replication/ReplicationComponents.hpp`:
+- [ ] `app/ProjectLight/Replication/ReplicationComponents.hpp`:
       - `ProjectLightInstanceComponent { InstanceId uid; }` -- which replicated
         Instance this entity mirrors. The identity lives with the entity, not
         with the client's map.
