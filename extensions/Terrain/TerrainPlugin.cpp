@@ -17,8 +17,10 @@
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
+#include <Zahlen/COM/PluginServices.hpp>
 #include <new>
 #include <span>
+#include <type_traits>
 
 namespace {
 
@@ -149,8 +151,16 @@ namespace ZHLN::COM {
 
 ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
     ZHLN::Terrain::PluginConfig parsed {};
-    const auto                  checked = DispatchInChain<ZHLN::Terrain::PluginConfig>(
-        config, [&](const ZHLN::Terrain::PluginConfig& value) noexcept { parsed = value; });
+    [[maybe_unused]] PluginServices services {};
+    const auto                  checked = DispatchInChain<ZHLN::Terrain::PluginConfig, PluginServices>(
+        config,
+        [&]<typename T>(const T& value) noexcept {
+            if constexpr (std::is_same_v<T, PluginServices>) {
+                services = value;
+            } else {
+                parsed = value;
+            }
+        });
     if (!checked.HasValue()) {
         return checked.error;
     }

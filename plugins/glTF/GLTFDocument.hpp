@@ -3,6 +3,7 @@
 #pragma once
 #include "GLTFOptions.hpp"
 #include <Zahlen/COM/AssetTypes.hpp>
+#include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Core/ErrorCode.hpp>
@@ -79,13 +80,23 @@ struct Document {
 };
 // All parse products own their CPU data; no cgltf pointer or input-byte borrow
 // survives this call. External .bin and image URIs resolve relative to
-// `virtualPath` strictly through the provided VFS (`assets` or `vfs`); self-
-// contained .glb / data-URI payloads succeed with a null VFS pointer.
+// `virtualPath` strictly through the provided file source (`files`, the host's
+// provider, or a core `vfs` for the cook tools); self-contained .glb / data-URI
+// payloads succeed with a null source.
+[[nodiscard]] auto Decode(
+    std::span<const uint8_t>       bytes,
+    std::string_view               virtualPath,
+    ImportOptions                  options = {},
+    const COM::IAssetFileProvider* files   = nullptr
+) -> std::expected<Document, ErrorCode>;
+
+// Kept for callers that still hold the engine's asset library; the plugin's own
+// entry points use the provider overload above.
 [[nodiscard]] auto Decode(
     std::span<const uint8_t>  bytes,
     std::string_view          virtualPath,
-    ImportOptions             options = {},
-    const COM::IAssetLibrary* assets  = nullptr
+    ImportOptions             options,
+    const COM::IAssetLibrary* assets
 ) -> std::expected<Document, ErrorCode>;
 
 [[nodiscard]] auto Decode(
@@ -95,8 +106,15 @@ struct Document {
     const FS::VirtualFileSystem* vfs
 ) -> std::expected<Document, ErrorCode>;
 
-// Strict VFS read: reads `virtualPath` and all relative external dependencies
-// through `assets` / `vfs`. Never touches the OS filesystem directly.
+// Strict read: reads `virtualPath` and all relative external dependencies
+// through `files` (the host's provider) or `vfs` (core, for cook tools). Never
+// touches the OS filesystem directly.
+[[nodiscard]] auto Read(
+    const COM::IAssetFileProvider& files,
+    std::string_view               virtualPath,
+    ImportOptions                  options = {}
+) -> std::expected<Document, ErrorCode>;
+
 [[nodiscard]] auto Read(
     const COM::IAssetLibrary& assets,
     std::string_view          virtualPath,

@@ -15,6 +15,7 @@
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
+#include <Zahlen/COM/PluginServices.hpp>
 #include <algorithm>
 #include <cstdint>
 #include <expected>
@@ -22,6 +23,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <type_traits>
 
 namespace {
 
@@ -118,9 +120,16 @@ namespace ZHLN::COM {
 
 ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
     Lua::Budget budget {};
-    const auto  checked = DispatchInChain<Lua::Budget>(config, [&](const Lua::Budget& value) noexcept {
-        budget = value;
-    });
+    [[maybe_unused]] PluginServices services {};
+    const auto checked = DispatchInChain<Lua::Budget, PluginServices>(
+        config,
+        [&]<typename T>(const T& value) noexcept {
+            if constexpr (std::is_same_v<T, PluginServices>) {
+                services = value;
+            } else {
+                budget = value;
+            }
+        });
     if (!checked.HasValue()) {
         return checked.error;
     }

@@ -157,8 +157,10 @@ template <COM::DynamicPrimitiveShape ShapeT>
 
 [[nodiscard]] auto EnsurePrefabsLoaded(
     COM::IAssetLibrary&       assets,
+    COM::IGraphicsDevice&     graphics,
     const Document&           description,
-    const InstantiateOptions& options
+    const InstantiateOptions& options,
+    COM::IAssetImporters*     importers
 ) -> std::expected<void, ErrorCode> {
     for (const auto& entity: description.entities) {
         if (entity.shape != ShapeKind::Prefab)
@@ -170,12 +172,27 @@ template <COM::DynamicPrimitiveShape ShapeT>
         if (existing.HasValue() && existing.value.gpuResourcesReady)
             continue;
 
-        COM::Result<uint64_t> loaded =
-            options.buildBLAS
-                ? assets.LoadPrefab(sourceView)
-                : assets.LoadPrefab(sourceView, COM::AssetImportOptions {.buildBLAS = false, .buildColliders = true});
-        if (!options.buildBLAS && !loaded.HasValue() && loaded.error == ErrorCode(COM::Error::UnsupportedExtension)) {
-            loaded = assets.LoadPrefab(sourceView);
+        // With a host registry in hand, the path is opened on the host's
+        // provider and dispatched to whichever importer claims the format; the
+        // engine is not asked for the file at all.
+        COM::Result<uint64_t> loaded {};
+        if (importers != nullptr) {
+            loaded = options.buildBLAS
+                         ? importers->LoadFromVirtualPath(&assets, &graphics, sourceView)
+                         : importers->LoadFromVirtualPath(
+                               &assets, &graphics, sourceView,
+                               COM::InChain(COM::AssetImportOptions {.buildBLAS = false, .buildColliders = true})
+                           );
+            if (!options.buildBLAS && !loaded.HasValue() && loaded.error == ErrorCode(COM::Error::UnsupportedExtension)) {
+                loaded = importers->LoadFromVirtualPath(&assets, &graphics, sourceView);
+            }
+        } else {
+            loaded = options.buildBLAS
+                         ? assets.LoadPrefab(sourceView)
+                         : assets.LoadPrefab(sourceView, COM::AssetImportOptions {.buildBLAS = false, .buildColliders = true});
+            if (!options.buildBLAS && !loaded.HasValue() && loaded.error == ErrorCode(COM::Error::UnsupportedExtension)) {
+                loaded = assets.LoadPrefab(sourceView);
+            }
         }
         if (!loaded.HasValue())
             return std::unexpected(Error::PrefabNotFound);
@@ -206,8 +223,9 @@ auto Instantiate(
     COM::IAssetLibrary&   assets,
     COM::IGraphicsDevice& graphics,
     COM::ISimulation&     simulation,
-    const Document&          description,
-    InstantiateOptions    options
+    const Document&       description,
+    InstantiateOptions    options,
+    COM::IAssetImporters* importers
 ) -> std::expected<Instance, ErrorCode> {
     Instance instance;
     instance.entities.reserve(description.entities.size());
@@ -215,7 +233,7 @@ auto Instantiate(
 
     if (const auto structure = ValidateStructure(description); !structure)
         return std::unexpected(structure.error());
-    if (const auto prefabs = EnsurePrefabsLoaded(assets, description, options); !prefabs)
+    if (const auto prefabs = EnsurePrefabsLoaded(assets, graphics, description, options, importers); !prefabs)
         return std::unexpected(prefabs.error());
     if (const auto valid = Validate(assets, description); !valid)
         return std::unexpected(valid.error());
@@ -467,8 +485,9 @@ auto Instantiate(
     return instance;
 }
 
-auto Instantiate(COM::IEngine& engine, const Document& description, InstantiateOptions options) -> std::expected<Instance, ErrorCode> {
-    return Instantiate(*engine.Entities(), *engine.Assets(), *engine.Graphics(), *engine.Simulation(), description, options);
+auto Instantiate(COM::IEngine& engine, const Document& description, InstantiateOptions options, COM::IAssetImporters* importers)
+    -> std::expected<Instance, ErrorCode> {
+    return Instantiate(*engine.Entities(), *engine.Assets(), *engine.Graphics(), *engine.Simulation(), description, options, importers);
 }
 auto Extract(const ZHLN::Camera& camera, const GraphicsSettings& gfx, const COM::IEntities& entities, MaterialLookup materials) -> Document {
     return ExtractSnapshot(camera, gfx, entities, materials);

@@ -5,28 +5,34 @@
 
 // Zahlen/COM/IAssetFileProvider.hpp
 //
-// The engine resolves virtual paths, it does not store them. Everything the
-// asset library can be asked about a virtual path -- mount, unmount, exists,
-// size, open -- is answered by whichever object the host installed, so
-// libzahlen_engine.so performs no file I/O of its own and no unit under
-// src/engine/ names a filesystem type.
+// The host's file seam. Everything that can be asked about a virtual path --
+// mount, unmount, exists, size, open -- is answered by whichever object the
+// host owns, so libzahlen_engine.so performs no file I/O of its own and no unit
+// under src/engine/ names a filesystem type.
 //
-// A host installs one through the session; `FS::CreateVfsFileProvider` is the
-// ready-made implementation over the engine's own virtual file system, and a
-// host that keeps its assets somewhere else implements this interface directly.
+// Loaders take this pointer directly: `IAssetImporter::LoadFromVirtualPath`
+// hands the plugin the provider the host installed, and a host that links a
+// loader into its own binary passes its provider to that loader itself. Nothing
+// reads a file "through the engine" any more; the engine only ever sees bytes
+// and cache keys.
+//
+// `HostAssetFileProvider` is the ready-made implementation over an
+// FS::VirtualFileSystem, and a host that keeps its assets somewhere else
+// implements this interface directly.
 //
 // Implementations are ordinary COM objects: created and destroyed where they
 // live, never deleted through the interface.
 
+#include <Zahlen/COM/IVirtualFile.hpp>
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
+#include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 
 namespace ZHLN::COM {
-
-struct IVirtualFile;
 
 // Paths are the same strings IAssetLibrary takes: `hostPath` is an OS path the
 // provider may open, `virtualPath` is what the engine and plugins resolve
@@ -40,6 +46,17 @@ struct IAssetFileProvider: IObject {
     [[nodiscard]] virtual bool                  VirtualFileExists(StringView virtualPath) const noexcept  = 0;
     [[nodiscard]] virtual Result<uint64_t>      VirtualFileSize(StringView virtualPath) const noexcept    = 0;
     [[nodiscard]] virtual Result<IVirtualFile*> OpenVirtualFileRaw(StringView virtualPath) const noexcept = 0;
+
+    // --- Ergonomics: compiled in the consumer's TU, never in the library ---
+
+    // The bytes are borrowed for as long as the returned view lives; a provider
+    // that opened a slice of a mapped archive keeps that mapping pinned.
+    [[nodiscard]] auto OpenVirtualFile(StringView virtualPath) const noexcept -> std::expected<Ref<IVirtualFile>, ErrorCode> {
+        const Result<IVirtualFile*> opened = OpenVirtualFileRaw(virtualPath);
+        if (!opened.HasValue()) return std::unexpected(opened.error);
+        if (opened.value == nullptr) return std::unexpected(Error::NullArgument);
+        return Ref<IVirtualFile>::Adopt(opened.value);
+    }
 
   protected:
     ~IAssetFileProvider() = default;

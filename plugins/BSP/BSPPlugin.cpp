@@ -9,6 +9,8 @@
 #include <BSP/BSPPluginOptions.hpp>
 
 #include <Zahlen/COM/IAssetImporter.hpp>
+#include <Zahlen/COM/IAssetImporters.hpp>
+#include <Zahlen/COM/PluginServices.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IPlugin.hpp>
 #include <Zahlen/Common.h>
@@ -28,11 +30,19 @@ using namespace ZHLN;
 
 class BSPPlugin final : public COM::Implements<BSPPlugin, COM::IAppLayer, COM::IAssetImporter> {
   public:
-    BSPPlugin() noexcept = default;
+    explicit BSPPlugin(COM::PluginServices services) noexcept: _services(services) {
+    }
 
     // --- COM::IAppLayer ------------------------------------------------------
 
     auto OnStart(COM::IEngine* engine) noexcept -> COM::Result<void> override {
+        // The host's registry is where dispatch lives now. The engine registry
+        // is still fed so nothing that uses it changes until it is deleted.
+        if (_services.importers != nullptr) {
+            if (const auto reg = _services.importers->Register(static_cast<COM::IAssetImporter*>(this)); !reg.HasValue()) {
+                return reg.error;
+            }
+        }
         if (engine != nullptr && engine->Assets() != nullptr) {
             if (const auto reg = engine->Assets()->RegisterImporter(static_cast<COM::IAssetImporter*>(this));
                 !reg.HasValue()) {
@@ -55,6 +65,9 @@ class BSPPlugin final : public COM::Implements<BSPPlugin, COM::IAppLayer, COM::I
     }
 
     void OnStop(COM::IEngine* engine) noexcept override {
+        if (_services.importers != nullptr) {
+            (void)_services.importers->Unregister(static_cast<COM::IAssetImporter*>(this));
+        }
         if (engine != nullptr) {
             if (engine->Assets() != nullptr) {
                 (void)engine->Assets()->UnregisterImporter(static_cast<COM::IAssetImporter*>(this));
@@ -72,6 +85,7 @@ class BSPPlugin final : public COM::Implements<BSPPlugin, COM::IAppLayer, COM::I
     }
 
     auto LoadFromBytes(
+        COM::IAssetFileProvider*   files,
         COM::IAssetLibrary*        assets,
         COM::IGraphicsDevice*      graphics,
         COM::Span<const std::byte> bytes,
@@ -95,7 +109,8 @@ class BSPPlugin final : public COM::Implements<BSPPlugin, COM::IAppLayer, COM::I
 
         auto prepared = BSP::DecodeAssets(
             std::span<const std::byte>(bytes.data, bytes.size),
-            BSP::SourceVFS(*assets, assetOpts.import.virtualPrefix),
+            files != nullptr ? BSP::SourceVFS(*files, assetOpts.import.virtualPrefix)
+                             : BSP::SourceVFS(*assets, assetOpts.import.virtualPrefix),
             std::string_view(virtualPath.data, virtualPath.size),
             assetOpts.import
         );
@@ -106,12 +121,13 @@ class BSPPlugin final : public COM::Implements<BSPPlugin, COM::IAppLayer, COM::I
     }
 
     auto LoadFromVirtualPath(
-        COM::IAssetLibrary*     assets,
-        COM::IGraphicsDevice*   graphics,
-        COM::StringView         virtualPath,
-        const COM::ChainInNode* options
+        COM::IAssetFileProvider* files,
+        COM::IAssetLibrary*      assets,
+        COM::IGraphicsDevice*    graphics,
+        COM::StringView          virtualPath,
+        const COM::ChainInNode*  options
     ) noexcept -> COM::Result<uint64_t> override {
-        if (assets == nullptr || graphics == nullptr) {
+        if (files == nullptr || assets == nullptr || graphics == nullptr) {
             return COM::Error::NullArgument;
         }
         if (virtualPath.size == 0 || virtualPath.data == nullptr) {
@@ -124,7 +140,7 @@ class BSPPlugin final : public COM::Implements<BSPPlugin, COM::IAppLayer, COM::I
         }
 
         auto prepared = BSP::ReadAssets(
-            BSP::SourceVFS(*assets, assetOpts.import.virtualPrefix),
+            BSP::SourceVFS(*files, assetOpts.import.virtualPrefix),
             std::string_view(virtualPath.data, virtualPath.size),
             assetOpts.import
         );
@@ -144,6 +160,8 @@ class BSPPlugin final : public COM::Implements<BSPPlugin, COM::IAppLayer, COM::I
     }
 
   private:
+    COM::PluginServices _services {};
+
     static auto ParseOptions(const COM::ChainInNode* options, BSP::AssetOptions& out) noexcept -> COM::Result<void> {
         return COM::DispatchInChain<COM::AssetImportOptions, BSP::PluginImportOptions>(
             options,
@@ -202,10 +220,18 @@ class BSPPlugin final : public COM::Implements<BSPPlugin, COM::IAppLayer, COM::I
 namespace ZHLN::COM {
 
 ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
-    if (config != nullptr) {
-        return Error::UnsupportedExtension;
+    PluginServices services {};
+    const auto     checked = DispatchInChain<PluginServices>(
+        config,
+        [&]<typename T>(const T& value) noexcept {
+            if constexpr (std::is_same_v<T, PluginServices>) {
+                services = value;
+            }
+        });
+    if (!checked.HasValue()) {
+        return checked.error;
     }
-    auto* instance = new (std::nothrow) BSPPlugin();
+    auto* instance = new (std::nothrow) BSPPlugin(services);
     if (instance == nullptr) {
         return Error::AllocationFailed;
     }

@@ -12,10 +12,12 @@
 #include <Zahlen/COM/IPlugin.hpp>
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/COM/Contract.hpp>
+#include <Zahlen/COM/PluginServices.hpp>
 #include <new>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <type_traits>
 
 namespace {
 
@@ -146,8 +148,18 @@ class HttpPlugin final : public COM::Implements<HttpPlugin, COM::IAppLayer, HTTP
 namespace ZHLN::COM {
 
 ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
-    if (config != nullptr) {
-        return Error::UnsupportedExtension;
+    // The host appends a PluginServices node to every plugin it loads. HTTP needs
+    // neither half of it, but the chain still has to parse.
+    [[maybe_unused]] PluginServices services {};
+    const auto checked = DispatchInChain<PluginServices>(
+        config,
+        [&]<typename T>(const T& value) noexcept {
+            if constexpr (std::is_same_v<T, PluginServices>) {
+                services = value;
+            }
+        });
+    if (!checked.HasValue()) {
+        return checked.error;
     }
     auto* instance = new (std::nothrow) HttpPlugin();
     if (instance == nullptr) {

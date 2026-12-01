@@ -5,9 +5,12 @@
 #include <Zahlen/App.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/HostAssetFileProvider.hpp>
+#include <Zahlen/COM/HostAssetImporters.hpp>
 #include <Zahlen/COM/IFramePipeline.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
+#include <Zahlen/COM/IAssetImporters.hpp>
 #include <Zahlen/COM/IPlugin.hpp>
+#include <Zahlen/COM/PluginServices.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/ItaniumMangle.hpp>
 #include <Zahlen/Core/Reflection/Annotations.hpp>
@@ -361,6 +364,35 @@ auto App::RunConfigured(
         }
     };
 
+    // Both halves of the asset seam belong to the host: the provider that owns
+    // the mounts and the registry that owns the importers. Neither needs an
+    // engine, and plugins are instantiated before the engine exists, so they are
+    // created first -- every plugin gets pointers to them through
+    // COM::PluginServices, and the engine gets a reference of its own later.
+    COM::Ref<COM::IAssetFileProvider> assetFiles     = COM::MakeHostAssetFileProvider();
+    COM::Ref<COM::IAssetImporters>    assetImporters = COM::MakeHostAssetImporters(assetFiles);
+    COM::PluginServices               pluginServices {
+        .files     = assetFiles.Get(),
+        .importers = assetImporters.Get(),
+    };
+
+    // Appends the services node after the plugin's own config and re-links the
+    // chain, so `wireNodes.data()` is the head. The node points at
+    // `pluginServices`, which outlives every plugin the host loads.
+    auto withServices = [&pluginServices](std::vector<COM::ChainInNode>& wireNodes) {
+        wireNodes.push_back(COM::ChainInNode {
+            .sType      = COM::ChainTypeID<COM::PluginServices>(),
+            .layoutHash = ZHLN::Reflect::LayoutHash<COM::PluginServices>(),
+            .size       = static_cast<uint32_t>(sizeof(COM::PluginServices)),
+            .reserved   = 0,
+            .data       = &pluginServices,
+            .pNext      = nullptr,
+        });
+        for (size_t i = 0; i + 1 < wireNodes.size(); ++i) {
+            wireNodes[i].pNext = &wireNodes[i + 1];
+        }
+    };
+
     auto buildWireNodes = [](const std::vector<StoredChainNode>& chain) -> std::vector<COM::ChainInNode> {
         std::vector<COM::ChainInNode> wireNodes(chain.size());
         for (size_t i = 0; i < chain.size(); ++i) {
@@ -409,8 +441,9 @@ auto App::RunConfigured(
             return std::unexpected(AppError::PluginSymbolMissing);
         }
 
-        auto                    wireNodes = buildWireNodes(req.chain);
-        const COM::ChainInNode* head      = wireNodes.empty() ? nullptr : wireNodes.data();
+        auto wireNodes = buildWireNodes(req.chain);
+        withServices(wireNodes);
+        const COM::ChainInNode* head = wireNodes.data();
 
         auto created = COM::CreateAppLayer(factory, head);
         if (!created) {
@@ -683,9 +716,9 @@ auto App::RunConfigured(
     }
     COM::Ref<COM::IEngine> engine = std::move(*created);
 
-    // The engine owns no store: hand it the host's VFS-backed provider, which
-    // mounts data/base.pak when present and lives as long as the engine holds it.
-    engine->Assets()->SetFileProvider(COM::MakeHostAssetFileProvider());
+    // The engine still takes a reference to the host's provider for as long as
+    // its own path surface exists; the plugins never go through it.
+    (void)engine->Assets()->SetFileProvider(assetFiles);
 
     auto pipeline = engine.cast<COM::IFramePipeline>();
     if (!pipeline) {
@@ -770,8 +803,9 @@ auto App::RunConfigured(
                 hr.lastWrite = mtime;
                 continue;
             }
-            auto                    wireNodes = buildWireNodes(hr.request.chain);
-            const COM::ChainInNode* head      = wireNodes.empty() ? nullptr : wireNodes.data();
+            auto wireNodes = buildWireNodes(hr.request.chain);
+            withServices(wireNodes);
+            const COM::ChainInNode* head = wireNodes.data();
             auto                    recreated = COM::CreateAppLayer(factory, head);
             if (!recreated) {
                 log.Error("Hot-reloaded plugin '{}' failed to initialize: {}.", hr.libraryStem, recreated.error());

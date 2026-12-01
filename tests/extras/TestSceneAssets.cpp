@@ -392,18 +392,20 @@ struct SceneAssetsSuite {
                     return COM::StringView("scenemock");
                 }
 
-                auto LoadFromBytes(COM::IAssetLibrary*, COM::IGraphicsDevice*, COM::Span<const std::byte>, COM::StringView, const COM::ChainInNode*) noexcept
-                    -> COM::Result<uint64_t> override {
+                auto LoadFromBytes(
+                    COM::IAssetFileProvider*, COM::IAssetLibrary*, COM::IGraphicsDevice*, COM::Span<const std::byte>, COM::StringView, const COM::ChainInNode*
+                ) noexcept -> COM::Result<uint64_t> override {
                     return COM::Error::UnsupportedExtension;
                 }
 
                 auto LoadFromVirtualPath(
-                    COM::IAssetLibrary*     assets,
-                    COM::IGraphicsDevice*   graphics,
-                    COM::StringView         virtualPath,
-                    const COM::ChainInNode* options
+                    COM::IAssetFileProvider* files,
+                    COM::IAssetLibrary*      assets,
+                    COM::IGraphicsDevice*    graphics,
+                    COM::StringView          virtualPath,
+                    const COM::ChainInNode*  options
                 ) noexcept -> COM::Result<uint64_t> override {
-                    if (assets == nullptr || graphics == nullptr)
+                    if (files == nullptr || assets == nullptr || graphics == nullptr)
                         return COM::Error::NullArgument;
                     ++loadCount;
                     const auto optRes = COM::DispatchInChain<COM::AssetImportOptions>(options, [&](const COM::AssetImportOptions& opt) noexcept {

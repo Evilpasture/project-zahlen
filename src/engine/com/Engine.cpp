@@ -3207,7 +3207,14 @@ class Engine final:
         IAssetImporter*        importer = FindImporter(key);
         if (importer == nullptr) return Error::NotRegistered;
 
+        // The importer reads through the host's provider, not through this
+        // object: the engine hands over the seam it was given and keeps no part
+        // of the read.
+        IAssetFileProvider* files = m_assetFileProvider.Get();
+        if (files == nullptr) return AssetFileError::ProviderMissing;
+
         return importer->LoadFromVirtualPath(
+            files,
             static_cast<IAssetLibrary*>(this),
             static_cast<IGraphicsDevice*>(this),
             virtualPath,
@@ -3225,7 +3232,11 @@ class Engine final:
         IAssetImporter*        importer = FindImporter(key);
         if (importer == nullptr) return Error::NotRegistered;
 
+        IAssetFileProvider* files = m_assetFileProvider.Get();
+        if (files == nullptr) return AssetFileError::ProviderMissing;
+
         return importer->LoadFromBytes(
+            files,
             static_cast<IAssetLibrary*>(this),
             static_cast<IGraphicsDevice*>(this),
             bytes,

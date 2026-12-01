@@ -13,6 +13,7 @@
 // ChainInNode lists.
 
 #include <Zahlen/COM/IAssetFileProvider.hpp>
+#include <Zahlen/COM/IVirtualFile.hpp>
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/COM/AssetTypes.hpp>
 #include <Zahlen/Render/EnvironmentImage.hpp>
@@ -126,23 +127,6 @@ struct MountDirectoryOptions {
 
 static_assert(std::is_standard_layout_v<MountDirectoryOptions> &&
               std::is_trivially_copyable_v<MountDirectoryOptions>);
-
-// Refcounted read-only virtual file view returned by IAssetLibrary::OpenVirtualFile.
-// Uncompressed .pak entries pin the underlying mapped archive for zero-copy reads.
-struct IVirtualFile : IObject {
-    [[nodiscard]] virtual Span<const std::byte> Bytes() const noexcept = 0;
-    [[nodiscard]] virtual bool                  IsZeroCopy() const noexcept = 0;
-
-    [[nodiscard]] auto Text() const noexcept -> std::string_view {
-        const auto bytes = Bytes();
-        return {reinterpret_cast<const char*>(bytes.data), bytes.size};
-    }
-
-  protected:
-    ~IVirtualFile() = default;
-};
-
-static_assert(AuditInterfaceABI<IVirtualFile>(), "IVirtualFile violates the COM ABI rules.");
 
 // Refcounted read-only snapshot of a cached prefab's node hierarchy, part
 // bounds, skeletons, and animation clips owned by the engine DSO.

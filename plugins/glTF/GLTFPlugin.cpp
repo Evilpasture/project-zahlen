@@ -9,6 +9,8 @@
 #include <glTF/GLTFAssets.hpp>
 
 #include <Zahlen/COM/IAssetImporter.hpp>
+#include <Zahlen/COM/IAssetImporters.hpp>
+#include <Zahlen/COM/PluginServices.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IPlugin.hpp>
 #include <Zahlen/Common.h>
@@ -27,11 +29,19 @@ using namespace ZHLN;
 
 class GLTFPlugin final : public COM::Implements<GLTFPlugin, COM::IAppLayer, COM::IAssetImporter> {
   public:
-    GLTFPlugin() noexcept = default;
+    explicit GLTFPlugin(COM::PluginServices services) noexcept: _services(services) {
+    }
 
     // --- COM::IAppLayer ------------------------------------------------------
 
     auto OnStart(COM::IEngine* engine) noexcept -> COM::Result<void> override {
+        // The host's registry is where dispatch lives now. The engine registry
+        // is still fed so nothing that uses it changes until it is deleted.
+        if (_services.importers != nullptr) {
+            if (const auto reg = _services.importers->Register(static_cast<COM::IAssetImporter*>(this)); !reg.HasValue()) {
+                return reg.error;
+            }
+        }
         if (engine != nullptr && engine->Assets() != nullptr) {
             if (const auto reg = engine->Assets()->RegisterImporter(static_cast<COM::IAssetImporter*>(this));
                 !reg.HasValue()) {
@@ -54,6 +64,9 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, COM::IAppLayer, COM:
     }
 
     void OnStop(COM::IEngine* engine) noexcept override {
+        if (_services.importers != nullptr) {
+            (void)_services.importers->Unregister(static_cast<COM::IAssetImporter*>(this));
+        }
         if (engine != nullptr) {
             if (engine->Assets() != nullptr) {
                 (void)engine->Assets()->UnregisterImporter(static_cast<COM::IAssetImporter*>(this));
@@ -71,6 +84,7 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, COM::IAppLayer, COM:
     }
 
     auto LoadFromBytes(
+        COM::IAssetFileProvider*   files,
         COM::IAssetLibrary*        assets,
         COM::IGraphicsDevice*      graphics,
         COM::Span<const std::byte> bytes,
@@ -101,7 +115,7 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, COM::IAppLayer, COM:
             rawBytes,
             std::string_view(virtualPath.data, virtualPath.size),
             importOpts,
-            assets
+            files
         );
         if (!doc) {
             return doc.error();
@@ -115,12 +129,13 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, COM::IAppLayer, COM:
     }
 
     auto LoadFromVirtualPath(
-        COM::IAssetLibrary*     assets,
-        COM::IGraphicsDevice*   graphics,
-        COM::StringView         virtualPath,
-        const COM::ChainInNode* options
+        COM::IAssetFileProvider* files,
+        COM::IAssetLibrary*      assets,
+        COM::IGraphicsDevice*    graphics,
+        COM::StringView          virtualPath,
+        const COM::ChainInNode*  options
     ) noexcept -> COM::Result<uint64_t> override {
-        if (assets == nullptr || graphics == nullptr) {
+        if (files == nullptr || assets == nullptr || graphics == nullptr) {
             return COM::Error::NullArgument;
         }
         if (virtualPath.size == 0 || virtualPath.data == nullptr) {
@@ -133,7 +148,7 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, COM::IAppLayer, COM:
             return parsed.error;
         }
 
-        const auto doc = GLTF::Read(*assets, std::string_view(virtualPath.data, virtualPath.size), importOpts);
+        const auto doc = GLTF::Read(*files, std::string_view(virtualPath.data, virtualPath.size), importOpts);
         if (!doc) {
             return doc.error();
         }
@@ -155,6 +170,8 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, COM::IAppLayer, COM:
     }
 
   private:
+    COM::PluginServices _services {};
+
     static auto ParseOptions(
         const COM::ChainInNode* options,
         GLTF::ImportOptions&    importOpts,
@@ -193,10 +210,18 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, COM::IAppLayer, COM:
 namespace ZHLN::COM {
 
 ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
-    if (config != nullptr) {
-        return Error::UnsupportedExtension;
+    PluginServices services {};
+    const auto     checked = DispatchInChain<PluginServices>(
+        config,
+        [&]<typename T>(const T& value) noexcept {
+            if constexpr (std::is_same_v<T, PluginServices>) {
+                services = value;
+            }
+        });
+    if (!checked.HasValue()) {
+        return checked.error;
     }
-    auto* instance = new (std::nothrow) GLTFPlugin();
+    auto* instance = new (std::nothrow) GLTFPlugin(services);
     if (instance == nullptr) {
         return Error::AllocationFailed;
     }
