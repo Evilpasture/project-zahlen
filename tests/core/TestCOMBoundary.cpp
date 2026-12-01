@@ -201,15 +201,17 @@ static_assert(ZHLN::COM::InterfaceIdOf<ZHLN::COM::IAssetLibrary>() != ZHLN::COM:
 static_assert(ZHLN::COM::InterfaceIdOf<ZHLN::COM::ISimulation>() != ZHLN::COM::InterfaceIdOf<ZHLN::COM::IEngine>());
 
 static_assert(std::is_trivially_copyable_v<ZHLN::Physics::RaycastResult>);
+static_assert(std::is_trivially_copyable_v<ZHLN::Physics::Pose>);
+static_assert(std::is_trivially_copyable_v<ZHLN::Physics::DynamicMotion>);
 static_assert(std::is_trivially_copyable_v<ZHLN::VoiceDesc>);
 static_assert(std::is_trivially_copyable_v<ZHLN::AudioEvent>);
 static_assert(std::is_trivially_copyable_v<ZHLN::ActionState>);
-static_assert(std::is_trivially_copyable_v<ZHLN::COM::SpawnPose>);
-static_assert(std::is_trivially_copyable_v<ZHLN::COM::SpawnPhysicsDesc>);
 static_assert(std::is_trivially_copyable_v<ZHLN::COM::SpawnVisualOverride>);
-static_assert(sizeof(ZHLN::COM::SpawnVisualOverride) == 28);
-static_assert(std::is_trivially_copyable_v<ZHLN::COM::SpawnAnimationDesc>);
-static_assert(std::is_trivially_copyable_v<ZHLN::COM::SpawnLightingDesc>);
+static_assert(sizeof(ZHLN::COM::SpawnVisualOverride) == 36);
+static_assert(std::is_trivially_copyable_v<ZHLN::COM::PrefabSpawnFlags>);
+static_assert(std::is_trivially_copyable_v<ZHLN::COM::Spawned<ZHLN::Physics::StaticBodyID>>);
+static_assert(std::is_trivially_copyable_v<ZHLN::COM::Spawned<ZHLN::Physics::DynamicBodyID>>);
+static_assert(std::is_trivially_copyable_v<ZHLN::COM::Spawned<ZHLN::Physics::KinematicBodyID>>);
 static_assert(std::is_trivially_copyable_v<ZHLN::COM::PrefabInfo>);
 static_assert(ZHLN::COM::IEntities::ComponentName<ClientTransform>().size > 0);
 
@@ -294,7 +296,11 @@ void CheckGraphics(ZHLN::COM::IGraphicsDevice& graphics, ZHLN::COM::IAssetLibrar
     ZHLN::Test::ExpectEq(graphics.Settings().post.exposure, 1.75F);
     ZHLN::Test::ExpectTrue(!graphics.SnapshotSettings().empty());
 
-    // Buffer creation, update and cleanup.
+    // Buffer allocation, initialized creation, update and cleanup.
+    const auto allocBufRes = graphics.AllocateBuffer(ZHLN::BufferUsage::Storage, sizeof(float) * 4, sizeof(float));
+    if (allocBufRes.HasValue() && allocBufRes.value != ZHLN::BufferID {}) {
+        graphics.DestroyBuffer(allocBufRes.value);
+    }
     const std::array<float, 4> floats {1.0F, 2.0F, 3.0F, 4.0F};
     const auto                 floatBytes = std::as_bytes(std::span<const float> {floats});
     const auto                 bufRes     = graphics.CreateBuffer(ZHLN::BufferUsage::Storage, floatBytes, sizeof(float));
@@ -304,15 +310,26 @@ void CheckGraphics(ZHLN::COM::IGraphicsDevice& graphics, ZHLN::COM::IAssetLibrar
         graphics.DestroyBuffer(bufRes.value);
     }
 
-    // Material creation, chained extension/override slices, registration, lookup and unregistration.
+    // HDR float texture upload.
+    const std::array<ZHLN::FVec4, 4> hdrPixels {
+        ZHLN::FVec4 {2.0F, 1.0F, 0.5F, 1.0F}, ZHLN::FVec4 {0.5F, 2.0F, 1.0F, 1.0F},
+        ZHLN::FVec4 {1.0F, 0.5F, 2.0F, 1.0F}, ZHLN::FVec4 {1.0F, 1.0F, 1.0F, 1.0F}
+    };
+    const auto hdrTexRes = graphics.CreateNamedHDRTexture("com_boundary_hdr", {2, 2}, hdrPixels);
+    if (ZHLN::Test::ExpectTrue(hdrTexRes.HasValue() && hdrTexRes.value != ZHLN::TextureID {})) {
+        graphics.UnloadTexture(hdrTexRes.value);
+    }
+
+    // Material creation, AlphaMode roundtrip, chained extension/override slices, registration, lookup and unregistration.
     const std::array<ZHLN::COM::MaterialSlotSampler, 1> samplerOverrides {{
         {.slot = ZHLN::MaterialTextureSlot::Albedo, .address = {.s = ZHLN::TextureWrap::ClampToEdge, .t = ZHLN::TextureWrap::MirroredRepeat}}
     }};
     const auto matRes = graphics.CreateMaterial(
         ZHLN::COM::MaterialConfig {
-            .baseColor = {0.9F, 0.2F, 0.1F, 1.0F},
+            .baseColor = {0.9F, 0.2F, 0.1F, 0.6F},
             .metallic  = 0.1F,
             .roughness = 0.4F,
+            .alphaMode = ZHLN::COM::AlphaMode::Blend,
         },
         ZHLN::COM::MaterialClearcoatDesc {.clearcoatFactor = 0.75F, .clearcoatRoughnessFactor = 0.2F},
         ZHLN::COM::MaterialSamplerOverrides {.samplers = samplerOverrides}
@@ -323,6 +340,7 @@ void CheckGraphics(ZHLN::COM::IGraphicsDevice& graphics, ZHLN::COM::IAssetLibrar
         const ZHLN::COM::MaterialConfig        queriedConfig = matView.has_value() ? (*matView)->Config() : ZHLN::COM::MaterialConfig {};
         const ZHLN::COM::MaterialClearcoatDesc queriedCoat   = matView.has_value() ? (*matView)->Clearcoat() : ZHLN::COM::MaterialClearcoatDesc {};
         ZHLN::Test::ExpectEq(queriedConfig.roughness, 0.4F);
+        ZHLN::Test::ExpectTrue(queriedConfig.alphaMode == ZHLN::COM::AlphaMode::Blend);
         ZHLN::Test::ExpectEq(queriedCoat.clearcoatFactor, 0.75F);
         if (matView.has_value()) {
             const auto samplers = (*matView)->Samplers();
@@ -353,6 +371,10 @@ void CheckGraphics(ZHLN::COM::IGraphicsDevice& graphics, ZHLN::COM::IAssetLibrar
         ZHLN::Test::ExpectTrue(!graphics.FindMesh(meshKey).HasValue());
         graphics.DestroyMesh(boxMeshRes.value);
     }
+    const auto tetraMeshRes = graphics.CreateTetrahedronMesh(false);
+    if (ZHLN::Test::ExpectTrue(tetraMeshRes.HasValue() && tetraMeshRes.value != ZHLN::MeshID {})) {
+        graphics.DestroyMesh(tetraMeshRes.value);
+    }
 
     const std::array<ZHLN::VertexPosition, 3> triPos {
         ZHLN::VertexPosition {{0.0F, 0.0F, 0.0F}},
@@ -360,12 +382,11 @@ void CheckGraphics(ZHLN::COM::IGraphicsDevice& graphics, ZHLN::COM::IAssetLibrar
         ZHLN::VertexPosition {{0.0F, 1.0F, 0.0F}},
     };
     const std::array<uint32_t, 3> triIdx {0U, 1U, 2U};
-    const auto                    rawMeshRes = graphics.UploadMesh(
-        ZHLN::COM::MeshStreamsDesc {
-            .positions = std::span<const ZHLN::VertexPosition> {triPos},
-            .indices32 = std::span<const uint32_t> {triIdx},
-        }
-    );
+    ZHLN::COM::MeshStreamsDesc    triStreams {
+        .positions = std::span<const ZHLN::VertexPosition> {triPos},
+    };
+    triStreams.SetIndices32(std::span<const uint32_t> {triIdx});
+    const auto rawMeshRes = graphics.UploadMesh(triStreams);
     if (ZHLN::Test::ExpectTrue(rawMeshRes.HasValue() && rawMeshRes.value.IsValid())) {
         const auto invalidBlas = graphics.BuildMeshBLAS(ZHLN::MeshID {});
         ZHLN::Test::ExpectTrue(!invalidBlas.HasValue() && invalidBlas.error == ZHLN::COM::Error::InvalidArgument);
@@ -400,21 +421,23 @@ void CheckSimulation(ZHLN::COM::ISimulation& simulation) {
     // Chained rigid bodies: static floor box, dynamic sphere, and compound shape.
     const auto floorRes = simulation.CreateStaticBodyRaw(
         ZHLN::COM::InChain(
-            ZHLN::Physics::Box {.halfExtents = {10.0F, 0.5F, 10.0F}}, ZHLN::Physics::StaticBody {.position = {0.0, -0.5, 0.0}},
+            ZHLN::Physics::Box {.halfExtents = {10.0F, 0.5F, 10.0F}}, ZHLN::Physics::Pose {.position = {0.0, -0.5, 0.0}},
             ZHLN::Physics::SurfaceMaterial {.friction = 0.8F, .restitution = 0.1F}
         )
     );
     ZHLN::Test::ExpectTrue(floorRes.HasValue());
 
-    const auto sphereRes = simulation.CreateSphereBody(0.5F, ZHLN::Physics::DynamicBody {.position = {0.0, 4.0, 0.0}});
+    const auto sphereRes = simulation.CreateDynamicBody(
+        ZHLN::Physics::Sphere {0.5F}, ZHLN::Physics::Pose {.position = {0.0, 4.0, 0.0}}
+    );
     ZHLN::Test::ExpectTrue(sphereRes.HasValue());
 
-    const auto compoundRes = simulation.CreateBody(
+    const auto compoundRes = simulation.CreateDynamicBody(
         ZHLN::Physics::MakeCompound(
             ZHLN::Physics::Placed<ZHLN::Physics::Box> {ZHLN::Physics::Box {{0.25F, 0.25F, 0.25F}}, {-0.5F, 0.0F, 0.0F}},
             ZHLN::Physics::Placed<ZHLN::Physics::Sphere> {ZHLN::Physics::Sphere {0.25F}, {0.5F, 0.0F, 0.0F}}
         ),
-        ZHLN::Physics::DynamicBody {.position = {3.0, 2.0, 0.0}}
+        ZHLN::Physics::Pose {.position = {3.0, 2.0, 0.0}}
     );
     ZHLN::Test::ExpectTrue(compoundRes.HasValue());
 
@@ -445,9 +468,9 @@ void CheckSimulation(ZHLN::COM::ISimulation& simulation) {
         );
         ZHLN::Test::ExpectTrue(charRes.HasValue());
 
-        const auto sensorRes = simulation.CreateBody(
+        const auto sensorRes = simulation.CreateStaticBody(
             ZHLN::Physics::Box {.halfExtents = {1.0F, 1.0F, 1.0F}},
-            ZHLN::Physics::StaticBody {.position = {0.0, 3.9, 0.0}},
+            ZHLN::Physics::Pose {.position = {0.0, 3.9, 0.0}},
             ZHLN::Physics::Sensor {}
         );
         if (ZHLN::Test::ExpectTrue(sensorRes.HasValue())) {
@@ -524,7 +547,7 @@ void CheckAssets(ZHLN::COM::IAssetLibrary& assets, ZHLN::COM::IEntities& entitie
     const auto nestedMeshCompound = ZHLN::Physics::MakeCompound(
         ZHLN::Physics::Placed {ZHLN::Physics::Box {{0.25F, 0.25F, 0.25F}}, {0.0F, 2.0F, 0.0F}},
         ZHLN::Physics::Placed {ZHLN::Physics::MeshAsset {.id = nestedCollisionID}});
-    const auto beforeCache = simulation.CreateBody(nestedMeshCompound, ZHLN::Physics::StaticBody {});
+    const auto beforeCache = simulation.CreateStaticBody(nestedMeshCompound);
     ZHLN::Test::ExpectTrue(!beforeCache.HasValue() && beforeCache.error == ZHLN::ErrorCode(ZHLN::COM::Error::AssetNotCached));
 
     const std::array<ZHLN::FVec3, 4> quadVerts {
@@ -537,22 +560,23 @@ void CheckAssets(ZHLN::COM::IAssetLibrary& assets, ZHLN::COM::IEntities& entitie
         .indices  = ZHLN::COM::Span<const uint32_t>(quadIndices.data(), quadIndices.size()),
     })).HasValue());
 
-    const auto afterCache = simulation.CreateBody(nestedMeshCompound, ZHLN::Physics::StaticBody {.position = {25.0, 0.0, 0.0}});
+    const auto afterCache = simulation.CreateStaticBody(nestedMeshCompound, ZHLN::Physics::Pose {.position = {25.0, 0.0, 0.0}});
     if (ZHLN::Test::ExpectTrue(afterCache.HasValue() && afterCache.value != ZHLN::Physics::StaticBodyID {})) {
         const auto hit = simulation.Raycast(ZHLN::DVec3 {25.0, 5.0, 0.0}, ZHLN::FVec3 {0.0F, -1.0F, 0.0F}, 10.0F);
         ZHLN::Test::ExpectTrue(hit.hasHit && hit.bodyID == afterCache.value);
         simulation.DestroyBody(afterCache.value);
     }
 
-    // Spawn procedural box primitives with granular COM slices and verify the exact
-    // role-typed body components, order-independence, and chain validation.
-    const ZHLN::COM::SpawnPose           poseSlice {.position = {1.0, 3.0, -2.0}};
-    const ZHLN::COM::SpawnVisualOverride visSlice {.color = {0.2F, 0.7F, 0.9F, 1.0F}};
+    // Spawn procedural box primitives via role-typed SpawnVisual/SpawnStatic/SpawnDynamic/SpawnKinematic
+    // and verify the exact Spawned<BodyID> handles, body components, order-independence, and chain validation.
+    const ZHLN::Physics::Pose            poseSlice {.position = {1.0, 3.0, -2.0}};
+    const ZHLN::COM::SpawnVisualOverride visSlice {.color = ZHLN::FVec4 {0.2F, 0.7F, 0.9F, 1.0F}};
+    const ZHLN::COM::BoxMeshDesc         unitBox {.halfExtents = {0.5F, 0.5F, 0.5F}};
 
-    const auto staticBoxEnt = assets.SpawnBox(
-        {0.5F, 0.5F, 0.5F}, poseSlice, ZHLN::COM::SpawnPhysicsDesc {}, visSlice
-    );
-    if (ZHLN::Test::ExpectTrue(staticBoxEnt != ZHLN::Entity {})) {
+    const auto staticBoxRes = assets.SpawnStatic(unitBox, poseSlice, visSlice);
+    if (ZHLN::Test::ExpectTrue(staticBoxRes.HasValue() && staticBoxRes.value.entity != ZHLN::Entity {} &&
+                               staticBoxRes.value.body != ZHLN::Physics::StaticBodyID {})) {
+        const ZHLN::Entity staticBoxEnt = staticBoxRes.value.entity;
         ZHLN::Test::ExpectTrue(entities.IsAlive(staticBoxEnt));
         ZHLN::Test::ExpectTrue(entities.GetRaw(staticBoxEnt, "ZHLN::Components::MeshComponent") != nullptr);
         ZHLN::Test::ExpectTrue(entities.GetRaw(staticBoxEnt, "ZHLN::Components::StaticBodyComponent") != nullptr);
@@ -560,21 +584,28 @@ void CheckAssets(ZHLN::COM::IAssetLibrary& assets, ZHLN::COM::IEntities& entitie
         entities.Despawn(staticBoxEnt);
     }
 
-    const auto dynBoxEnt = assets.SpawnBox(
-        {0.5F, 0.5F, 0.5F}, visSlice, ZHLN::COM::SpawnPhysicsDesc {.isStatic = false}, poseSlice
+    const auto dynBoxRes = assets.SpawnDynamic(
+        unitBox, visSlice, ZHLN::Physics::DynamicMotion {.velocity = {1.0F, 0.0F, 0.0F}}, poseSlice
     );
-    if (ZHLN::Test::ExpectTrue(dynBoxEnt != ZHLN::Entity {})) {
+    if (ZHLN::Test::ExpectTrue(dynBoxRes.HasValue() && dynBoxRes.value.entity != ZHLN::Entity {} &&
+                               dynBoxRes.value.body != ZHLN::Physics::DynamicBodyID {})) {
+        const ZHLN::Entity dynBoxEnt = dynBoxRes.value.entity;
         ZHLN::Test::ExpectTrue(entities.GetRaw(dynBoxEnt, "ZHLN::Components::DynamicBodyComponent") != nullptr);
         ZHLN::Test::ExpectTrue(entities.GetRaw(dynBoxEnt, "ZHLN::Components::StaticBodyComponent") == nullptr);
         entities.Despawn(dynBoxEnt);
     }
 
-    // Standalone Physics::Sensor{} enables a static sensor body without needing SpawnPhysicsDesc{}.
-    const auto sensorBoxEnt = assets.SpawnBox(
-        {0.5F, 0.5F, 0.5F}, poseSlice, ZHLN::Physics::Sensor {}, visSlice
-    );
-    if (ZHLN::Test::ExpectTrue(sensorBoxEnt != ZHLN::Entity {})) {
-        const auto* sensorSlot =
+    const auto kinBoxRes = assets.SpawnKinematic(unitBox, poseSlice, visSlice);
+    if (ZHLN::Test::ExpectTrue(kinBoxRes.HasValue() && kinBoxRes.value.entity != ZHLN::Entity {} &&
+                               kinBoxRes.value.body != ZHLN::Physics::KinematicBodyID {})) {
+        entities.Despawn(kinBoxRes.value.entity);
+    }
+
+    // Physics::Sensor{} on SpawnStatic creates a static sensor body.
+    const auto sensorBoxRes = assets.SpawnStatic(unitBox, poseSlice, ZHLN::Physics::Sensor {}, visSlice);
+    if (ZHLN::Test::ExpectTrue(sensorBoxRes.HasValue() && sensorBoxRes.value.entity != ZHLN::Entity {})) {
+        const ZHLN::Entity sensorBoxEnt = sensorBoxRes.value.entity;
+        const auto*        sensorSlot   =
             static_cast<const ConsumerSide::SensorComponent*>(entities.GetRaw(sensorBoxEnt, "ZHLN::Components::SensorComponent"));
         ZHLN::Test::ExpectTrue(sensorSlot != nullptr);
         ZHLN::Test::ExpectTrue(entities.GetRaw(sensorBoxEnt, "ZHLN::Components::StaticBodyComponent") == nullptr);
@@ -585,38 +616,34 @@ void CheckAssets(ZHLN::COM::IAssetLibrary& assets, ZHLN::COM::IEntities& entitie
         entities.Despawn(sensorBoxEnt);
     }
 
-    // Explicit SpawnPhysicsDesc{.createPhysics = false} wins over Physics::Sensor{} regardless of slice order.
-    for (const bool sensorFirst: {true, false}) {
-        const auto noBodyEnt = sensorFirst
-            ? assets.SpawnBox({0.5F, 0.5F, 0.5F}, ZHLN::Physics::Sensor {}, ZHLN::COM::SpawnPhysicsDesc {.createPhysics = false})
-            : assets.SpawnBox({0.5F, 0.5F, 0.5F}, ZHLN::COM::SpawnPhysicsDesc {.createPhysics = false}, ZHLN::Physics::Sensor {});
-        if (ZHLN::Test::ExpectTrue(noBodyEnt != ZHLN::Entity {})) {
-            ZHLN::Test::ExpectTrue(entities.GetRaw(noBodyEnt, "ZHLN::Components::SensorComponent") == nullptr);
-            ZHLN::Test::ExpectTrue(entities.GetRaw(noBodyEnt, "ZHLN::Components::StaticBodyComponent") == nullptr);
-            ZHLN::Test::ExpectTrue(entities.GetRaw(noBodyEnt, "ZHLN::Components::DynamicBodyComponent") == nullptr);
-            entities.Despawn(noBodyEnt);
-        }
+    // SpawnVisual creates a purely visual entity with no physics body components.
+    const auto visualBoxRes = assets.SpawnVisual(unitBox, poseSlice, visSlice, ZHLN::DrawFlags::Background);
+    if (ZHLN::Test::ExpectTrue(visualBoxRes.HasValue() && visualBoxRes.value != ZHLN::Entity {})) {
+        ZHLN::Test::ExpectTrue(entities.GetRaw(visualBoxRes.value, "ZHLN::Components::SensorComponent") == nullptr);
+        ZHLN::Test::ExpectTrue(entities.GetRaw(visualBoxRes.value, "ZHLN::Components::StaticBodyComponent") == nullptr);
+        ZHLN::Test::ExpectTrue(entities.GetRaw(visualBoxRes.value, "ZHLN::Components::DynamicBodyComponent") == nullptr);
+        entities.Despawn(visualBoxRes.value);
     }
 
-    // Conflicting material slices and missing prefabs preserve exact ErrorCodes through TrySpawn* and sentinel handles through Spawn*.
+    // Conflicting material slices, unknown slices, and PlaneMeshDesc on SpawnDynamic are rejected.
     {
         const auto badPrim =
-            assets.SpawnPrimitive(ZHLN::COM::InChain(ZHLN::COM::BoxMeshDesc {}, COMIdentityTest::UnknownEngineSlice {}));
+            assets.SpawnVisualRaw(ZHLN::COM::InChain(ZHLN::COM::BoxMeshDesc {}, COMIdentityTest::UnknownEngineSlice {}), true);
         ZHLN::Test::ExpectTrue(!badPrim.HasValue() && badPrim.error == ZHLN::COM::Error::UnsupportedExtension);
-        const auto badTrySpawnBox =
-            assets.TrySpawnBox({0.5F, 0.5F, 0.5F}, ZHLN::MaterialID {}, ZHLN::COM::MaterialConfig {});
-        ZHLN::Test::ExpectTrue(!badTrySpawnBox.HasValue() && badTrySpawnBox.error == ZHLN::COM::Error::InvalidArgument);
-        const auto badSpawnBox =
-            assets.SpawnBox({0.5F, 0.5F, 0.5F}, ZHLN::MaterialID {}, ZHLN::COM::MaterialConfig {});
-        ZHLN::Test::ExpectFalse(badSpawnBox.IsValid());
-        const auto missingSpawnPrefab = assets.SpawnPrefab(uint64_t {0xdeadbeefULL});
-        ZHLN::Test::ExpectTrue(!missingSpawnPrefab.HasValue() && missingSpawnPrefab.error == ZHLN::COM::Error::AssetNotCached);
+        const auto badDynPlane =
+            assets.SpawnDynamicRaw(ZHLN::COM::InChain(ZHLN::COM::PlaneMeshDesc {}), true);
+        ZHLN::Test::ExpectTrue(!badDynPlane.HasValue() && badDynPlane.error == ZHLN::COM::Error::UnsupportedExtension);
+        const auto badMatConflict =
+            assets.SpawnVisual(unitBox, ZHLN::MaterialID {}, ZHLN::COM::MaterialConfig {});
+        ZHLN::Test::ExpectTrue(!badMatConflict.HasValue() && badMatConflict.error == ZHLN::COM::Error::InvalidArgument);
+        const auto missingInst = assets.Instantiate(uint64_t {0xdeadbeefULL});
+        ZHLN::Test::ExpectTrue(!missingInst.has_value() && missingInst.error() == ZHLN::COM::Error::AssetNotCached);
         const auto badInst =
             assets.InstantiateRaw(hash, ZHLN::COM::InChain(COMIdentityTest::UnknownEngineSlice {}));
         ZHLN::Test::ExpectTrue(!badInst.HasValue() && badInst.error == ZHLN::COM::Error::UnsupportedExtension);
     }
 
-    // Consumer-implemented IAssetImporter registration, format stripping, cache short-circuit, and SpawnPrefab.
+    // Consumer-implemented IAssetImporter registration, formatOverride routing, cache short-circuit, and Instantiate.
     class MockAssetImporter final : public ZHLN::COM::Implements<MockAssetImporter, ZHLN::COM::IAssetImporter> {
       public:
         uint32_t loadCalls   = 0;
@@ -658,7 +685,6 @@ void CheckAssets(ZHLN::COM::IAssetLibrary& assets, ZHLN::COM::IEntities& entitie
         ) noexcept -> ZHLN::COM::Result<uint64_t> {
             (void)gfx;
             ++loadCalls;
-            // Engine::LoadPrefab* must strip ImporterFormatDesc before forwarding options.
             const auto optRes = ZHLN::COM::DispatchInChain<ZHLN::COM::AssetImportOptions>(
                 options, [&](const ZHLN::COM::AssetImportOptions& opt) noexcept {
                     if (!opt.buildBLAS) sawNoBlas = true;
@@ -700,10 +726,10 @@ void CheckAssets(ZHLN::COM::IAssetLibrary& assets, ZHLN::COM::IEntities& entitie
         ZHLN::Test::ExpectTrue(assets.HasImporter("scenes/item.MOCK"));
 
         const std::array<std::byte, 4> payload {std::byte {1}, std::byte {2}, std::byte {3}, std::byte {4}};
-        const auto                     fromBytes = assets.LoadPrefabFromBytes(
+        const auto                     fromBytes = assets.LoadPrefabFromBytesAs(
             ZHLN::COM::Span<const std::byte>(payload.data(), payload.size()),
             "mock://extensionless_blob",
-            ZHLN::COM::ImporterFormatDesc {.format = "mock"},
+            "mock",
             ZHLN::COM::AssetImportOptions {.buildBLAS = false, .buildColliders = false}
         );
         ZHLN::Test::ExpectTrue(fromBytes.HasValue());
@@ -715,15 +741,21 @@ void CheckAssets(ZHLN::COM::IAssetLibrary& assets, ZHLN::COM::IEntities& entitie
         ZHLN::Test::ExpectTrue(firstLoad.HasValue() && secondLoad.HasValue());
         ZHLN::Test::ExpectEq(importer->loadCalls, callsAfterFirst);
 
-        const auto spawnedRoot = assets.SpawnPrefab("mock://auto_spawn.mock");
-        if (ZHLN::Test::ExpectTrue(spawnedRoot.HasValue() && spawnedRoot.value != ZHLN::Entity {})) {
-            entities.Despawn(spawnedRoot.value);
+        const auto spawnedParts = assets.Instantiate("mock://auto_spawn.mock");
+        if (ZHLN::Test::ExpectTrue(spawnedParts.has_value() && !spawnedParts->empty())) {
+            const auto spawnedNoneFlags =
+                assets.Instantiate("mock://auto_spawn.mock", ZHLN::COM::PrefabSpawnFlags::None);
+            if (ZHLN::Test::ExpectTrue(spawnedNoneFlags.has_value())) {
+                ZHLN::Test::ExpectEq(spawnedNoneFlags->size(), spawnedParts->size());
+                for (const auto e: *spawnedNoneFlags) entities.Despawn(e);
+            }
+            for (const auto e: *spawnedParts) entities.Despawn(e);
         }
 
         ZHLN::Test::ExpectTrue(assets.UnregisterImporter(importer.Get()));
         ZHLN::Test::ExpectFalse(assets.HasImporter("mock"));
-        const auto unregSpawn = assets.SpawnPrefab("mock://unregistered.mock");
-        ZHLN::Test::ExpectTrue(!unregSpawn.HasValue() && unregSpawn.error != ZHLN::ErrorCode {});
+        const auto unregSpawn = assets.Instantiate("mock://unregistered.mock");
+        ZHLN::Test::ExpectTrue(!unregSpawn.has_value() && unregSpawn.error() != ZHLN::ErrorCode {});
     }
 }
 
@@ -771,8 +803,8 @@ void CheckActions(ZHLN::COM::IActionContext& actions) {
         ZHLN::Test::ExpectTrue(!actions.ActionDown(jumpId, ZHLN::kPrimarySeat));
         ZHLN::Test::ExpectTrue(!actions.ActionPressed(jumpId, ZHLN::kPrimarySeat));
 
-        actions.AddBinding("Gameplay", jumpId, ZHLN::InputBinding::GamepadBtn(ZHLN::GamepadButton::North));
-        ZHLN::Test::ExpectTrue(actions.TryRebind("Gameplay", jumpId, 0U, ZHLN::InputBinding::Key(ZHLN::KeyCode::E)).HasValue());
+        ZHLN::Test::ExpectTrue(actions.AddBinding("Gameplay", jumpId, ZHLN::InputBinding::GamepadBtn(ZHLN::GamepadButton::North)).HasValue());
+        ZHLN::Test::ExpectTrue(actions.RebindAction("Gameplay", jumpId, 0U, ZHLN::InputBinding::Key(ZHLN::KeyCode::E)).HasValue());
         actions.SnapshotDefaults();
 
         ZHLN::Test::ExpectTrue(actions.ResetActionMapToDefaults("Gameplay"));
@@ -846,7 +878,9 @@ void CheckEngineComponents(ZHLN::COM::IEntities& entities, ZHLN::COM::ISimulatio
 
     // SceneResources ownership safety: detaching DynamicBodyComponent or SensorComponent
     // over COM must destroy the underlying Jolt body rather than leaking it.
-    const auto sphereBody = simulation.CreateSphereBody(0.5F, ZHLN::Physics::DynamicBody {.position = {0.0, 8.0, 0.0}});
+    const auto sphereBody = simulation.CreateDynamicBody(
+        ZHLN::Physics::Sphere {0.5F}, ZHLN::Physics::Pose {.position = {0.0, 8.0, 0.0}}
+    );
     if (ZHLN::Test::ExpectTrue(sphereBody.HasValue())) {
         void* physSlot = entities.AttachRaw(
             entity, "ZHLN::Components::DynamicBodyComponent", sizeof(ConsumerSide::DynamicBodyComponent), alignof(ConsumerSide::DynamicBodyComponent),
@@ -859,9 +893,9 @@ void CheckEngineComponents(ZHLN::COM::IEntities& entities, ZHLN::COM::ISimulatio
         }
     }
 
-    const auto sensorBody = simulation.CreateBody(
+    const auto sensorBody = simulation.CreateStaticBody(
         ZHLN::Physics::Box {.halfExtents = {0.5F, 0.5F, 0.5F}},
-        ZHLN::Physics::StaticBody {.position = {0.0, 12.0, 0.0}},
+        ZHLN::Physics::Pose {.position = {0.0, 12.0, 0.0}},
         ZHLN::Physics::Sensor {}
     );
     if (ZHLN::Test::ExpectTrue(sensorBody.HasValue())) {
@@ -927,13 +961,17 @@ struct COMBoundarySuite {
             ZHLN::Test::ExpectTrue(driftRes.error == ZHLN::COM::Error::LayoutMismatch);
 
             // Contract-hash mismatch at all four factory entry points fails before vtable use or device init.
-            const auto badEngineContract = ZHLN::COM::CreateEngineRaw(nullptr, ZHLN::COM::EngineContractHash() ^ 0x1ULL);
+            const auto badEngineContract =
+                ZHLN::COM::CreateEngineRaw(nullptr, nullptr, nullptr, ZHLN::COM::EngineContractHash() ^ 0x1ULL);
             ZHLN::Test::ExpectTrue(!badEngineContract.HasValue() && badEngineContract.error == ZHLN::COM::Error::LayoutMismatch);
-            const auto badWorldContract = ZHLN::COM::CreateLogicWorldRaw(nullptr, ZHLN::COM::LogicWorldContractHash() ^ 0x1ULL);
+            const auto badWorldContract =
+                ZHLN::COM::CreateLogicWorldRaw(nullptr, nullptr, nullptr, ZHLN::COM::LogicWorldContractHash() ^ 0x1ULL);
             ZHLN::Test::ExpectTrue(!badWorldContract.HasValue() && badWorldContract.error == ZHLN::COM::Error::LayoutMismatch);
-            const auto badErrContract = ZHLN::COM::CreateErrorRegistryRaw(nullptr, ZHLN::COM::ErrorRegistryContractHash() ^ 0x1ULL);
+            const auto badErrContract =
+                ZHLN::COM::CreateErrorRegistryRaw(nullptr, ZHLN::COM::ErrorRegistryContractHash() ^ 0x1ULL);
             ZHLN::Test::ExpectTrue(!badErrContract.HasValue() && badErrContract.error == ZHLN::COM::Error::LayoutMismatch);
-            const auto badLogContract = ZHLN::COM::CreateLoggerRaw(nullptr, ZHLN::COM::LoggerContractHash() ^ 0x1ULL);
+            const auto badLogContract =
+                ZHLN::COM::CreateLoggerRaw(ZHLN::LogLevel::Moderate, nullptr, ZHLN::COM::LoggerContractHash() ^ 0x1ULL);
             ZHLN::Test::ExpectTrue(!badLogContract.HasValue() && badLogContract.error == ZHLN::COM::Error::LayoutMismatch);
             return {};
         }
@@ -1098,38 +1136,42 @@ struct COMBoundarySuite {
 
             // Passing both MaterialID and MaterialConfig in one spawn chain is rejected.
             if (prebuiltMat.HasValue()) {
-                const auto ambiguous = assets->SpawnPrimitive(
+                const auto ambiguous = assets->SpawnVisualRaw(
                     ZHLN::COM::InChain(
                         ZHLN::COM::BoxMeshDesc {},
                         prebuiltMat.value,
                         ZHLN::COM::MaterialConfig::Basic()
-                    )
+                    ),
+                    true
                 );
                 ZHLN::Test::ExpectFalse(ambiguous.HasValue());
             }
 
             for (const bool filterFirst: {true, false}) {
                 const ZHLN::Physics::CollisionFilter customFilter {.category = 0x2U, .mask = 0x2U};
-                const ZHLN::COM::SpawnPose           filterPose {.position = {filterFirst ? 40.0 : -40.0, 0.0, 0.0}};
-                const ZHLN::COM::MaterialConfig   matSlice = ZHLN::COM::MaterialConfig::Basic({0.9F, 0.2F, 0.2F, 1.0F});
+                const ZHLN::Physics::Pose            filterPose {.position = {filterFirst ? 40.0 : -40.0, 0.0, 0.0}};
+                const ZHLN::COM::MaterialConfig      matSlice = ZHLN::COM::MaterialConfig::Basic({0.9F, 0.2F, 0.2F, 1.0F});
+                const ZHLN::COM::BoxMeshDesc         sensorBox {.halfExtents = {0.5F, 0.5F, 0.5F}};
+                const ZHLN::COM::BoxMeshDesc         dynBox {.halfExtents = {0.25F, 0.25F, 0.25F}};
 
-                const ZHLN::Entity filteredSensor = filterFirst
-                    ? assets->SpawnBox({0.5F, 0.5F, 0.5F}, customFilter, ZHLN::Physics::Sensor {}, ZHLN::COM::SpawnPhysicsDesc {}, filterPose, matSlice)
-                    : assets->SpawnBox({0.5F, 0.5F, 0.5F}, prebuiltMat.value, ZHLN::COM::SpawnPhysicsDesc {}, ZHLN::Physics::Sensor {}, customFilter, filterPose);
-                if (!ZHLN::Test::ExpectTrue(filteredSensor != ZHLN::Entity {})) {
+                const auto filteredSensorRes = filterFirst
+                    ? assets->SpawnStatic(sensorBox, customFilter, ZHLN::Physics::Sensor {}, filterPose, matSlice)
+                    : assets->SpawnStatic(sensorBox, prebuiltMat.value, ZHLN::Physics::Sensor {}, customFilter, filterPose);
+                if (!ZHLN::Test::ExpectTrue(filteredSensorRes.HasValue() && filteredSensorRes.value.entity != ZHLN::Entity {})) {
                     continue;
                 }
+                const ZHLN::Entity filteredSensor = filteredSensorRes.value.entity;
                 ZHLN::Test::ExpectTrue(entities->GetRaw(filteredSensor, "ZHLN::Components::MeshComponent") != nullptr);
 
-                const ZHLN::Entity unmatchedDyn = assets->SpawnBox(
-                    {0.25F, 0.25F, 0.25F},
+                const auto unmatchedDynRes = assets->SpawnDynamic(
+                    dynBox,
                     filterPose,
-                    ZHLN::COM::SpawnPhysicsDesc {.isStatic = false},
                     ZHLN::Physics::CollisionFilter {.category = 0x1U, .mask = 0x1U}
                 );
-                if (!ZHLN::Test::ExpectTrue(unmatchedDyn.IsValid())) {
+                if (!ZHLN::Test::ExpectTrue(unmatchedDynRes.HasValue() && unmatchedDynRes.value.entity.IsValid())) {
                     continue;
                 }
+                const ZHLN::Entity unmatchedDyn = unmatchedDynRes.value.entity;
                 simulation->Step(1.0F / 60.0F);
                 bool sawUnmatched = false;
                 for (const auto& ev: simulation->TriggerEvents()) {
@@ -1137,15 +1179,11 @@ struct COMBoundarySuite {
                 }
                 ZHLN::Test::ExpectTrue(!sawUnmatched);
 
-                const ZHLN::Entity matchedDyn = assets->SpawnBox(
-                    {0.25F, 0.25F, 0.25F},
-                    filterPose,
-                    ZHLN::COM::SpawnPhysicsDesc {.isStatic = false},
-                    customFilter
-                );
-                if (!ZHLN::Test::ExpectTrue(matchedDyn.IsValid())) {
+                const auto matchedDynRes = assets->SpawnDynamic(dynBox, filterPose, customFilter);
+                if (!ZHLN::Test::ExpectTrue(matchedDynRes.HasValue() && matchedDynRes.value.entity.IsValid())) {
                     continue;
                 }
+                const ZHLN::Entity matchedDyn = matchedDynRes.value.entity;
                 simulation->Step(1.0F / 60.0F);
                 bool sawMatched = false;
                 for (const auto& ev: simulation->TriggerEvents()) {

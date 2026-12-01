@@ -166,16 +166,8 @@ auto UploadAsset(
         if (page.rgba16f.empty())
             continue;
         const auto name    = path + "#vrad_lightmap_" + std::to_string(i);
-        const auto texture = graphics.CreateTexture(
-            COM::InChain(
-                COM::TextureCreateInfo {
-                    .name   = std::string_view(name),
-                    .pixels = std::as_bytes(std::span(page.rgba16f)),
-                    .extent = {page.width, page.height},
-                    .isSRGB = false,
-                    .isHDR  = true
-                }
-            )
+        const auto texture = graphics.CreateNamedHDRTexture16F(
+            std::string_view(name), {page.width, page.height}, page.rgba16f, false
         );
         if (!texture.HasValue())
             return std::unexpected(texture.error);
@@ -188,10 +180,13 @@ auto UploadAsset(
     for (const auto& part: geometry.parts) {
         if (part.positions.empty() || part.indices.empty())
             continue;
-        const auto mesh = graphics.UploadMesh(
-            COM::MeshStreamsDesc {.positions = part.positions, .tangentFrames = part.tangentFrames, .surfaces = part.surfaces, .indices32 = part.indices},
-            options.buildBLAS
-        );
+        auto streams = COM::MeshStreamsDesc {
+            .positions     = part.positions,
+            .tangentFrames = part.tangentFrames,
+            .surfaces      = part.surfaces,
+        };
+        streams.SetIndices32(part.indices);
+        const auto mesh = graphics.UploadMesh(streams, options.buildBLAS);
         if (!mesh.HasValue())
             return std::unexpected(mesh.error);
         upload.meshes.push_back(mesh.value);
@@ -204,7 +199,7 @@ auto UploadAsset(
                 if (textureError)
                     return TextureID {};
                 const auto key     = path + "#source_" + std::string(name) + (srgb ? "#srgb" : "#linear");
-                const auto texture = graphics.CreateTexture(std::string_view(key), pixels, extent, srgb);
+                const auto texture = graphics.CreateNamedTexture(std::string_view(key), extent, pixels, srgb);
                 if (!texture.HasValue()) {
                     textureError = texture.error;
                     return TextureID {};
@@ -217,8 +212,8 @@ auto UploadAsset(
         );
         if (textureError)
             return std::unexpected(*textureError);
-        if (part.lightmapPage < lightmaps.size() && lightmaps[part.lightmapPage] != TextureID {} && !desc.config.unlit && !desc.config.alphaBlend &&
-            !desc.config.additiveBlend && desc.config.alphaMode != 2u) {
+        if (part.lightmapPage < lightmaps.size() && lightmaps[part.lightmapPage] != TextureID {} && !desc.config.unlit &&
+            desc.config.alphaMode != COM::AlphaMode::Blend && desc.config.alphaMode != COM::AlphaMode::Additive) {
             desc.bakedLighting = COM::MaterialBakedLightingDesc {
                 .bakedIrradianceMap   = lightmaps[part.lightmapPage],
                 .bakedIrradianceScale = options.import.sourceLightmapScale,

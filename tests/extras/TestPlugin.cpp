@@ -3,6 +3,7 @@
 
 #include "TestsFramework.hpp"
 #include "helpers/GLTFFixture.hpp"
+#include "helpers/TestScene.hpp"
 #include <Discord/IPresenceClient.hpp>
 #include <FreeCam/FreeCam.hpp>
 #include <HTTP/IHttpClient.hpp>
@@ -900,10 +901,12 @@ void test_plugin_gltf_and_bsp_register_importers_and_spawn_prefab() {
                 );
                 loadedFixture = loaded.HasValue();
                 if (loadedFixture) {
-                    const auto root = assets->SpawnPrefab("mem://plugin_triangle.gltf");
-                    spawnedPrefab   = root.HasValue() && (root.value != Entity {});
+                    const auto spawned = Test::Scene::SpawnPrefab(*assets, "mem://plugin_triangle.gltf");
+                    spawnedPrefab      = !spawned.empty() && (spawned.front() != Entity {});
                     if (spawnedPrefab) {
-                        engine.Entities()->Despawn(root.value);
+                        for (const auto e : spawned) {
+                            engine.Entities()->Despawn(e);
+                        }
                     }
                 }
             })

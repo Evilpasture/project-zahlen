@@ -156,7 +156,7 @@ auto UploadImpl(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, cons
             continue; // original best-effort image policy
         if (!image.extent.width || !image.extent.height || uint64_t(image.extent.width) * image.extent.height * 4 != image.rgba.size())
             return std::unexpected(COM::Error::InvalidArgument);
-        const auto texture = graphics.CreateTexture(COM::StringView {}, std::as_bytes(std::span(image.rgba)), image.extent, image.isSRGB);
+        const auto texture = graphics.CreateTexture(image.extent, std::as_bytes(std::span(image.rgba)), image.isSRGB);
         if (!texture.HasValue())
             return std::unexpected(texture.error);
         textures[i] = texture.value;
@@ -166,11 +166,15 @@ auto UploadImpl(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, cons
     std::vector<uint32_t>         morphOffsets;
     std::vector<CollisionAssetID> collisions;
     for (size_t i = 0; i < document.primitives.size(); ++i) {
-        const auto& p    = document.primitives[i];
-        const auto  mesh = graphics.UploadMesh(
-            COM::MeshStreamsDesc {.positions = p.positions, .tangentFrames = p.tangentFrames, .surfaces = p.surfaces, .skin = p.skins, .indices32 = p.indices},
-            options.buildBLAS
-        );
+        const auto& p = document.primitives[i];
+        auto streams  = COM::MeshStreamsDesc {
+            .positions     = p.positions,
+            .tangentFrames = p.tangentFrames,
+            .surfaces      = p.surfaces,
+            .skin          = p.skins,
+        };
+        streams.SetIndices32(p.indices);
+        const auto mesh = graphics.UploadMesh(streams, options.buildBLAS);
         if (!mesh.HasValue())
             return std::unexpected(mesh.error);
         pending.meshes.push_back(mesh.value);

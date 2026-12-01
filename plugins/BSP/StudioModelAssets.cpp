@@ -71,10 +71,13 @@ auto UploadStudioAsset(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphic
     std::vector<COM::PrefabPartInfo> parts;
     for (const auto& source: data.parts) {
         if (source.positions.empty() || source.indices.empty()) continue;
-        const auto uploaded = graphics.UploadMesh(COM::MeshStreamsDesc {
-            .positions = source.positions, .tangentFrames = source.tangentFrames,
-            .surfaces = source.surfaces, .indices32 = source.indices
-        }, options.buildBLAS);
+        auto streams = COM::MeshStreamsDesc {
+            .positions     = source.positions,
+            .tangentFrames = source.tangentFrames,
+            .surfaces      = source.surfaces,
+        };
+        streams.SetIndices32(source.indices);
+        const auto uploaded = graphics.UploadMesh(streams, options.buildBLAS);
         if (!uploaded.HasValue()) return std::unexpected(uploaded.error);
         upload.meshes.push_back(uploaded.value);
 
@@ -82,7 +85,7 @@ auto UploadStudioAsset(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphic
         const auto desc = StudioMaterial::Resolve(
             [&](std::string_view name, std::span<const std::byte> bytes, Extent2D extent, bool srgb) -> TextureID {
                 if (textureError) return TextureID {};
-                const auto texture = graphics.CreateTexture(std::string_view(std::string(virtualPath) + "#studio_" + std::string(name)), bytes, extent, srgb);
+                const auto texture = graphics.CreateNamedTexture(std::string_view(std::string(virtualPath) + "#studio_" + std::string(name)), extent, bytes, srgb);
                 if (!texture.HasValue()) { textureError = texture.error; return TextureID {}; }
                 if (std::find(upload.textures.begin(), upload.textures.end(), texture.value) == upload.textures.end())
                     upload.textures.push_back(texture.value);

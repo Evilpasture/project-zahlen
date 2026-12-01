@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include <Screenshot/Screenshot.hpp>
 #include <Zahlen/App.hpp>
 #include <Zahlen/AppOutcome.hpp>
-#include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/Config.hpp>
@@ -92,10 +92,7 @@ void test_screenshot_png_encoding_and_failures(TempDir& tmp) {
 }
 
 void test_screenshot_com_consumer_readback(TempDir& tmp) {
-    auto created = COM::CreateEngine(COM::InChain(
-        COM::AppConfig {.appName = String64("COM screenshot test"), .logLevel = LogLevel::Quiet},
-        COM::WindowConfig {.width = 64, .height = 48, .vsync = false, .headless = true},
-        COM::RenderConfig {.validationMode = ValidationMode::Off}));
+    auto created = Test::Scene::CreateHeadlessEngine("COM screenshot test", 64, 48);
     if (!ExpectTrue(created.has_value())) return;
     auto engine = std::move(*created);
     Screenshot::CaptureBuffer capture;

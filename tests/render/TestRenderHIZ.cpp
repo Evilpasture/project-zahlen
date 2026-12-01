@@ -6,6 +6,7 @@
 #include <Zahlen/COM/IState.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include "helpers/HeadlessEngineFixture.hpp"
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/ECS/Components.hpp>
@@ -100,19 +101,12 @@ struct HiZTestSuite {
             auto& reg = *engine->Entities();
 
             // Spawn ground plane and multiple scatter cubes
-            const ZHLN::Entity ground = engine->Assets()->SpawnPlane(
-                60.0f, {0.2f, 0.2f, 0.25f, 1.0f}, ZHLN::COM::SpawnPhysicsDesc {}
-            );
+            const ZHLN::Entity ground = ZHLN::Test::Scene::AddStaticFloor(*engine, 60.0f, {0.2f, 0.2f, 0.25f, 1.0f});
             ZHLN::Test::ExpectTrue(reg.IsAlive(ground));
 
             for (int x = -3; x <= 3; ++x) {
                 for (int z = 1; z <= 4; ++z) {
-                    (void)engine->Assets()->SpawnBox(
-                        {0.5f, 0.5f, 0.5f},
-                        ZHLN::COM::SpawnPose {.position = {static_cast<double>(x * 4), 1.0, static_cast<double>(z * 6)}},
-                        ZHLN::COM::SpawnPhysicsDesc {},
-                        ZHLN::COM::SpawnVisualOverride {.color = {0.8f, 0.4f, 0.1f, 1.0f}}
-                    );
+                    ZHLN::Test::Scene::AddStaticBox(*engine, {0.5f, 0.5f, 0.5f}, {static_cast<double>(x * 4), 1.0, static_cast<double>(z * 6)}, {0.8f, 0.4f, 0.1f, 1.0f});
                 }
             }
 
@@ -155,28 +149,13 @@ struct HiZTestSuite {
             auto& reg = *engine->Entities();
 
             // 1. Large Opaque Occluder Wall right in front of camera (Z = 5m, 12m wide, 8m tall)
-            const ZHLN::Entity occluderWall = engine->Assets()->SpawnBox(
-                {6.0f, 4.0f, 0.25f},
-                ZHLN::COM::SpawnPose {.position = {0.0, 4.0, 5.0}},
-                ZHLN::COM::SpawnPhysicsDesc {},
-                ZHLN::COM::SpawnVisualOverride {.color = {0.15f, 0.15f, 0.15f, 1.0f}}
-            );
+            const ZHLN::Entity occluderWall = ZHLN::Test::Scene::AddStaticBox(*engine, {6.0f, 4.0f, 0.25f}, {0.0, 4.0, 5.0}, {0.15f, 0.15f, 0.15f, 1.0f});
 
             // 2. Small Target Box occluded completely behind the wall (Z = 18m)
-            const ZHLN::Entity hiddenTarget = engine->Assets()->SpawnBox(
-                {0.5f, 0.5f, 0.5f},
-                ZHLN::COM::SpawnPose {.position = {0.0, 4.0, 18.0}},
-                ZHLN::COM::SpawnPhysicsDesc {},
-                ZHLN::COM::SpawnVisualOverride {.color = {1.0f, 0.0f, 0.0f, 1.0f}}
-            );
+            const ZHLN::Entity hiddenTarget = ZHLN::Test::Scene::AddStaticBox(*engine, {0.5f, 0.5f, 0.5f}, {0.0, 4.0, 18.0}, {1.0f, 0.0f, 0.0f, 1.0f});
 
             // 3. Visible Target Box placed to the side (Z = 5m, X = 15m - outside wall footprint)
-            const ZHLN::Entity visibleTarget = engine->Assets()->SpawnBox(
-                {0.5f, 0.5f, 0.5f},
-                ZHLN::COM::SpawnPose {.position = {15.0, 4.0, 5.0}},
-                ZHLN::COM::SpawnPhysicsDesc {},
-                ZHLN::COM::SpawnVisualOverride {.color = {0.0f, 1.0f, 0.0f, 1.0f}}
-            );
+            const ZHLN::Entity visibleTarget = ZHLN::Test::Scene::AddStaticBox(*engine, {0.5f, 0.5f, 0.5f}, {15.0, 4.0, 5.0}, {0.0f, 1.0f, 0.0f, 1.0f});
 
             const bool camOk = engine->Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
                 auto& cam = c.camera;

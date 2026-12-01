@@ -493,7 +493,8 @@ auto ImportSubject(ZHLN::COM::IEngine& engine, Subject& subject, std::span<const
     ClearSubject(engine, subject);
 
     subject.instances = engine.Assets()->Instantiate(
-        asset->hash, ZHLN::COM::SpawnAnimationDesc {.isAnimated = !doc->animations.empty()}
+        asset->hash,
+        !doc->animations.empty() ? ZHLN::COM::PrefabSpawnFlags::Animate : ZHLN::COM::PrefabSpawnFlags::None
     ).value_or(std::vector<ZHLN::Entity> {});
     if (!doc->animations.empty() && !subject.instances.empty()) {
         engine.Entities()->Attach(subject.instances.front(), ZHLN::Animation::AnimatorComponent {.prefabAsset = ZHLN::AssetID {asset->hash}, .currentTrackIdx = 0, .currentLoop = true});
@@ -626,9 +627,9 @@ void BuildStudio(ZHLN::COM::IEngine& engine, Studio& studio, const Subject& subj
     //     gets white.
     //   * its own roughness and metallic are hardcoded (0.35 / 0.15) unless a
     //     material override arrives, which is what a finish this glossy needs.
-    studio.floor = engine.Assets()->SpawnPlane(
-        radius * kFloorExtent, {1.0f, 1.0f, 1.0f, 1.0f},
-        ZHLN::COM::SpawnPose {
+    studio.floor = engine.Assets()->SpawnVisual(
+        ZHLN::COM::PlaneMeshDesc {.extent = radius * kFloorExtent, .color = ZHLN::FVec4 {1.0f, 1.0f, 1.0f, 1.0f}},
+        ZHLN::Physics::Pose {
             .position = {
                 static_cast<double>(center.x),
                 static_cast<double>(subject.boundsMin.y),
@@ -640,7 +641,7 @@ void BuildStudio(ZHLN::COM::IEngine& engine, Studio& studio, const Subject& subj
             .metallic  = 0.0f,
             .roughness = kFloorRoughness,
         }
-    );
+    ).ValueOr(ZHLN::Entity {});
     entities.Attach(studio.floor, ZHLN::Components::NameComponent {.name = ZHLN::String64("StudioFloor")});
     SetFloorVisible(engine, studio);
 }

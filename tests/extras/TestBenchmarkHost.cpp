@@ -1,9 +1,9 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include <Benchmark/Viewer/BenchmarkViewer.hpp>
 #include <Screenshot/Screenshot.hpp>
-#include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <UI/HostUI.hpp>
 namespace {
@@ -13,12 +13,7 @@ using Test::ExpectTrue;
 struct BenchmarkHostSuite {
     struct Tests {
         std::expected<void, ErrorCode> real_host_composes_panels_submits_frames_and_rebinds() {
-            auto made = COM::CreateEngine(
-                COM::InChain(
-                    COM::WindowConfig {.width = 960, .height = 640, .vsync = false, .headless = true},
-                    COM::RenderConfig {.validationMode = ValidationMode::Off}
-                )
-            );
+            auto made = Test::Scene::CreateHeadlessEngine("Benchmark host", 960, 640);
             if (!made)
                 return std::unexpected(made.error());
             auto                   engine = std::move(*made);

@@ -1,11 +1,11 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include <EditorSession.hpp>
 #include <Scene/Scene.hpp>
 #include <SceneDocument.hpp>
 #include <Screenshot/Screenshot.hpp>
-#include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IFramePipeline.hpp>
 #include <Zahlen/ECS/Components.hpp>
 #include <cmath>
@@ -15,13 +15,7 @@ using Test::ExpectEq;
 using Test::ExpectTrue;
 
 auto EditorEngine() {
-    return COM::CreateEngine(
-        COM::InChain(
-            COM::AppConfig {.appName = String64("COM editor"), .logLevel = LogLevel::Quiet},
-            COM::WindowConfig {.width = 800, .height = 480, .vsync = false, .headless = true},
-            COM::RenderConfig {.validationMode = ValidationMode::Off}
-        )
-    );
+    return Test::Scene::CreateHeadlessEngine("COM editor", 800, 480);
 }
 auto EditorScene() {
     Scene::Document scene;

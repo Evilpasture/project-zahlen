@@ -17,6 +17,7 @@
 // tests/core and is built only when ZHLN_BUILD_EXTRAS is on.
 
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Vec3.hpp>
@@ -26,7 +27,6 @@
 #include <Scene/Scene.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/ILogicWorld.hpp>
-#include <Zahlen/COM/LogicWorldFactory.hpp>
 #include <Zahlen/ECS/Components.hpp>
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Math/Math3D.hpp>
@@ -587,7 +587,7 @@ onClickAction = "editor.save_scene"
          * rather than crashing or being invented.
          */
         std::expected<void, ZHLN::ErrorCode> extract_reads_a_world_back_into_a_description() {
-            auto worldRes = ZHLN::COM::CreateLogicWorld();
+            auto worldRes = ZHLN::Test::Scene::CreateLogicWorld();
             ZHLN::Test::ExpectTrue(worldRes.has_value());
             auto& registry = *(*worldRes)->Entities();
 

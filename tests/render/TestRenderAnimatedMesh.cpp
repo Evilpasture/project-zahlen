@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include "helpers/HeadlessEngineFixture.hpp"
 #include <Animation/AnimationSystem.hpp>
 #include <Animation/Context.hpp>
@@ -98,14 +99,11 @@ struct RenderAnimatedMeshTestSuite {
             if (!decodedUzi) return std::unexpected(AnimatedMeshTestError::PrefabLoadFailed);
             auto uploadedUzi = ZHLN::GLTF::Upload(*engine->Assets(), *engine->Graphics(), *decodedUzi);
             if (!uploadedUzi) return std::unexpected(AnimatedMeshTestError::PrefabLoadFailed);
-            const auto spawnedRes = engine->Assets()->Instantiate(
-                uploadedUzi->hash,
-                ZHLN::COM::SpawnAnimationDesc {}
-            );
-            if (!spawnedRes.has_value() || spawnedRes->empty()) {
+            const auto spawned = ZHLN::Test::Scene::SpawnPrefab(*engine, uploadedUzi->hash, ZHLN::COM::PrefabSpawnFlags::Animate);
+            if (spawned.empty()) {
                 return std::unexpected(AnimatedMeshTestError::PrefabLoadFailed);
             }
-            const auto& spawnedParts = *spawnedRes;
+            const auto& spawnedParts = spawned;
 
             ZHLN::Animation::Context animCtx;
             ZHLN::Animation::Sync(reg, animCtx);

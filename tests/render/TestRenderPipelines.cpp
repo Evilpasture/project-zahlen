@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include "helpers/HeadlessEngineFixture.hpp"
 #include <Zahlen/COM/AssetTypes.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
@@ -52,18 +53,12 @@ struct RenderPipelinesTestSuite {
                 .vertices = ZHLN::COM::Span<const ZHLN::FVec3>(vertices.data(), vertices.size()),
                 .indices  = ZHLN::COM::Span<const uint32_t>(indices.data(), indices.size()),
             })).HasValue());
-            auto& physics = *engine->Simulation();
-            const auto body = physics.CreateBody(
-                ZHLN::Physics::MeshAsset {.id = id},
-                ZHLN::Physics::StaticBody {
-                    .position = ZHLN::DVec3 {0, 0, 0},
-                    .rotation = ZHLN::Quat::Identity(),
-                }
-            );
-            ZHLN::Test::ExpectTrue(body.HasValue() && *body != ZHLN::Physics::BodyID {});
+            auto&      physics = *engine->Simulation();
+            const auto body    = ZHLN::Test::Scene::AddStaticMeshBody(physics, id);
+            ZHLN::Test::ExpectTrue(body != ZHLN::Physics::BodyID {});
             physics.Step(1.0f / 60.0f);
             const auto hit = physics.Raycast(ZHLN::DVec3 {0.2, 0.2, 5.0}, ZHLN::FVec3 {0.0f, 0.0f, -1.0f}, 10.0f, ZHLN::Physics::BodyID {});
-            ZHLN::Test::ExpectTrue(hit.hasHit && hit.bodyID == *body);
+            ZHLN::Test::ExpectTrue(hit.hasHit && hit.bodyID == body);
             return {};
         }
 
@@ -74,10 +69,9 @@ struct RenderPipelinesTestSuite {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }
 
-            auto& reg = *engine->Entities();
-            auto& rc  = *engine->Graphics();
-            const auto box =
-                engine->Assets()->SpawnBox(ZHLN::FVec3 {1.0f, 1.0f, 1.0f}, ZHLN::COM::SpawnPose {.position = ZHLN::DVec3 {0, 3, 0}});
+            auto&      reg     = *engine->Entities();
+            auto&      rc      = *engine->Graphics();
+            const auto box     = ZHLN::Test::Scene::AddBox(*engine, {1.0f, 1.0f, 1.0f}, {0, 3, 0});
             const auto boxMesh = reg.Get<ZHLN::Components::MeshComponent>(box);
             if (!ZHLN::Test::ExpectTrue(boxMesh != nullptr && reg.PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
                     c.camera.position = {0.0f, 5.0f, 10.0f};
@@ -104,19 +98,19 @@ struct RenderPipelinesTestSuite {
             ZHLN::Test::ExpectFalse(rc.HasMaterial(boxMesh->materialAsset));
 
             const ZHLN::MaterialID transientId = ZHLN::HashMaterialID("test_pipeline_cache_transient_material");
-            if (const auto regRes = rc.RegisterMaterial(transientId, ZHLN::COM::MaterialConfig::Basic()); !regRes) {
-                return std::unexpected(regRes.error);
+            if (!ZHLN::Test::Scene::RegisterMat(rc, transientId, ZHLN::COM::MaterialConfig::Basic())) {
+                return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }
             ZHLN::Test::ExpectTrue(rc.HasMaterial(transientId));
             rc.UnregisterMaterial(transientId);
             ZHLN::Test::ExpectFalse(rc.HasMaterial(transientId));
-            auto recreated = rc.CreateMaterial(ZHLN::COM::MaterialConfig::Basic());
+            const auto recreated = ZHLN::Test::Scene::MakeMat(rc, ZHLN::COM::MaterialConfig::Basic());
             if (!recreated) {
-                return std::unexpected(recreated.error);
+                return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }
-            ZHLN::Test::ExpectNe(*recreated, ZHLN::MaterialID {});
-            ZHLN::Test::ExpectTrue(rc.HasMaterial(*recreated));
-            rc.UnregisterMaterial(*recreated);
+            ZHLN::Test::ExpectNe(recreated, ZHLN::MaterialID {});
+            ZHLN::Test::ExpectTrue(rc.HasMaterial(recreated));
+            rc.UnregisterMaterial(recreated);
             ZHLN::Test::ExpectEq(ZHLN::Test::ValidationErrorCount(), validationErrors);
             return {};
         }
@@ -134,7 +128,7 @@ struct RenderPipelinesTestSuite {
             };
 
             ZHLN::Test::Headless::ShutdownPooledEngines();
-            auto engineRes = ZHLN::COM::CreateEngine(cfg);
+            auto engineRes = ZHLN::Test::Scene::CreateHeadlessEngine(cfg);
             if (!engineRes) {
                 return std::unexpected(engineRes.error());
             }
@@ -160,8 +154,8 @@ struct RenderPipelinesTestSuite {
             auto& reg    = *engine->Entities();
             auto& assets = *engine->Assets();
 
-            const auto entity   = assets.SpawnBox(ZHLN::FVec3 {0.5f, 0.5f, 0.5f});
-            const auto second   = assets.SpawnBox(ZHLN::FVec3 {0.5f, 0.5f, 0.5f});
+            const auto entity   = ZHLN::Test::Scene::AddBox(*engine, {0.5f, 0.5f, 0.5f});
+            const auto second   = ZHLN::Test::Scene::AddBox(*engine, {0.5f, 0.5f, 0.5f});
             const auto meshComp = reg.Get<ZHLN::Components::MeshComponent>(entity);
             const auto secComp  = reg.Get<ZHLN::Components::MeshComponent>(second);
             if (!ZHLN::Test::ExpectTrue(meshComp != nullptr && secComp != nullptr)) {
@@ -192,12 +186,12 @@ struct RenderPipelinesTestSuite {
             // Procedural mesh remains cached in AssetLibrary until ClearCache().
             ZHLN::Test::ExpectTrue(rc.GetMesh(id).HasValue());
 
-            const auto scratchRes = rc.CreateBuffer(ZHLN::COM::InChain(ZHLN::COM::BufferCreateInfo {
-                .usage  = ZHLN::BufferUsage::SkinScratch,
-                .size   = 3 * sizeof(ZHLN::VertexPosition),
-                .stride = sizeof(ZHLN::VertexPosition),
-            }));
-            const auto scratch = scratchRes.HasValue() ? scratchRes.value : ZHLN::BufferID {};
+            const auto scratch = ZHLN::Test::Scene::AllocBuffer(
+                rc,
+                ZHLN::BufferUsage::SkinScratch,
+                3 * sizeof(ZHLN::VertexPosition),
+                sizeof(ZHLN::VertexPosition)
+            );
             if (ZHLN::Test::ExpectNe(scratch, ZHLN::BufferID {})) {
                 const auto skinned = reg.Spawn(ZHLN::Components::SkeletalMeshComponent {
                     .skinnedScratch     = scratch,
@@ -210,7 +204,7 @@ struct RenderPipelinesTestSuite {
                 ZHLN::Test::Headless::TickFrames(*engine, 1);
             }
 
-            const auto sphere     = assets.SpawnSphere(0.5f);
+            const auto sphere     = ZHLN::Test::Scene::AddSphere(*engine, 0.5f);
             const auto sphereMesh = reg.Get<ZHLN::Components::MeshComponent>(sphere);
             if (ZHLN::Test::ExpectTrue(sphereMesh != nullptr)) {
                 const auto sphereID = sphereMesh->meshAsset;
@@ -225,11 +219,9 @@ struct RenderPipelinesTestSuite {
         std::expected<void, ZHLN::ErrorCode> visible_mesh_submission_rebinds_owner_and_updates_csg_scratch() {
             auto engine = ZHLN::Test::Headless::AcquireEngine("TypedMeshSubmit", 320, 240);
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) return {};
-            auto& reg = *engine->Entities();
-            auto& rc  = *engine->Graphics();
-            const auto box = engine->Assets()->SpawnBox(
-                ZHLN::FVec3 {1.0f, 1.0f, 1.0f}, ZHLN::COM::SpawnPose {.position = ZHLN::DVec3 {0, 3, 0}}
-            );
+            auto&      reg    = *engine->Entities();
+            auto&      rc     = *engine->Graphics();
+            const auto box    = ZHLN::Test::Scene::AddBox(*engine, {1.0f, 1.0f, 1.0f}, {0, 3, 0});
             auto camera = reg.GetSingleton<ZHLN::Components::CameraComponent>();
             auto mesh   = reg.Get<ZHLN::Components::MeshComponent>(box);
             if (!ZHLN::Test::ExpectTrue(camera && mesh)) return {};
@@ -273,10 +265,9 @@ struct RenderPipelinesTestSuite {
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return {};
             }
-            auto& rc     = *engine->Graphics();
-            auto& assets = *engine->Assets();
-            const auto meshRes = rc.CreatePlaneMesh(1.0f);
-            const auto mesh    = meshRes.ValueOr(ZHLN::MeshID {});
+            auto&      rc     = *engine->Graphics();
+            auto&      assets = *engine->Assets();
+            const auto mesh   = ZHLN::Test::Scene::MakePlaneMesh(rc, 1.0f);
             if (!ZHLN::Test::ExpectTrue(mesh.IsValid())) {
                 rc.DestroyMesh(mesh);
                 return {};
@@ -299,12 +290,9 @@ struct RenderPipelinesTestSuite {
             assets.ClearCache();
             ZHLN::Test::ExpectFalse(rc.GetMesh(firstID).HasValue());
             ZHLN::Test::ExpectFalse(rc.GetMesh(secondID).HasValue());
-            const auto nextRes = rc.CreateBuffer(ZHLN::COM::InChain(ZHLN::COM::BufferCreateInfo {
-                .usage = ZHLN::BufferUsage::Storage,
-                .size  = 64,
-            }));
-            ZHLN::Test::ExpectTrue(nextRes.HasValue() && *nextRes != ZHLN::BufferID {});
-            if (nextRes) rc.DestroyBuffer(*nextRes);
+            const auto next = ZHLN::Test::Scene::AllocBuffer(rc, ZHLN::BufferUsage::Storage, 64);
+            ZHLN::Test::ExpectTrue(next != ZHLN::BufferID {});
+            if (next != ZHLN::BufferID {}) rc.DestroyBuffer(next);
             return {};
         }
 
@@ -358,13 +346,11 @@ struct RenderPipelinesTestSuite {
             std::vector<ZHLN::Entity>          children;
             std::vector<ZHLN::Physics::BodyID> handles;
             for (int i = 0; i < 12; ++i) {
-                const auto handle = physics.CreateBoxBody(
+                const auto handle = ZHLN::Test::Scene::AddDynamicBoxBody(
+                    physics,
                     ZHLN::FVec3 {0.25f, 0.25f, 0.25f},
-                    ZHLN::Physics::DynamicBody {
-                        .position = ZHLN::DVec3 {static_cast<double>(i), 1.0, 0.0},
-                        .rotation = ZHLN::Quat::Identity(),
-                    }
-                ).value;
+                    ZHLN::DVec3 {static_cast<double>(i), 1.0, 0.0}
+                );
                 handles.push_back(handle);
                 children.push_back(reg.Spawn(
                     ZHLN::Components::HierarchyComponent {.parent = parent},
@@ -444,14 +430,14 @@ struct RenderPipelinesTestSuite {
 
             ZHLN::Test::Headless::ShutdownPooledEngines();
 
-            auto firstRes = ZHLN::COM::CreateEngine(smallCfg("LocalGPUSerialA"));
+            auto firstRes = ZHLN::Test::Scene::CreateHeadlessEngine(smallCfg("LocalGPUSerialA"));
             if (!firstRes) {
                 return std::unexpected(firstRes.error());
             }
             auto first = std::move(firstRes.value());
 
             {
-                auto secondRes = ZHLN::COM::CreateEngine(smallCfg("LocalGPUSerialB"));
+                auto secondRes = ZHLN::Test::Scene::CreateHeadlessEngine(smallCfg("LocalGPUSerialB"));
                 if (secondRes.has_value()) {
                     ZHLN::Println("    [INFO] a second engine was created; the single-instance claim is gone. Revisit this test.");
                     return {};
@@ -461,11 +447,7 @@ struct RenderPipelinesTestSuite {
                 ZHLN::Println("    [INFO] second CreateEngine refused: {}", secondRes.error());
             }
 
-            const ZHLN::Entity falling = first->Assets()->SpawnBox(
-                ZHLN::FVec3 {0.5f, 0.5f, 0.5f},
-                ZHLN::COM::SpawnPose {.position = ZHLN::DVec3 {0.0, 8.0, 0.0}},
-                ZHLN::COM::SpawnPhysicsDesc {.isStatic = false}
-            );
+            const ZHLN::Entity falling = ZHLN::Test::Scene::AddDynamicBox(*first, {0.5f, 0.5f, 0.5f}, {0.0, 8.0, 0.0});
             ZHLN::Test::ExpectTrue(falling != ZHLN::Entity {});
 
             constexpr float dt = 1.0f / 60.0f;
@@ -480,17 +462,13 @@ struct RenderPipelinesTestSuite {
 
             first = {};
 
-            auto secondRes = ZHLN::COM::CreateEngine(smallCfg("LocalGPUSerialB"));
+            auto secondRes = ZHLN::Test::Scene::CreateHeadlessEngine(smallCfg("LocalGPUSerialB"));
             if (!ZHLN::Test::ExpectTrue(secondRes.has_value())) {
                 return {};
             }
             auto second = std::move(secondRes.value());
 
-            const ZHLN::Entity fallingB = second->Assets()->SpawnBox(
-                ZHLN::FVec3 {0.5f, 0.5f, 0.5f},
-                ZHLN::COM::SpawnPose {.position = ZHLN::DVec3 {0.0, 8.0, 0.0}},
-                ZHLN::COM::SpawnPhysicsDesc {.isStatic = false}
-            );
+            const ZHLN::Entity fallingB = ZHLN::Test::Scene::AddDynamicBox(*second, {0.5f, 0.5f, 0.5f}, {0.0, 8.0, 0.0});
             for (uint32_t frame = 0; frame < 60; ++frame) {
                 second->ProcessEvents();
                 ZHLN::Test::ExpectTrue(second->Tick(dt).HasValue());

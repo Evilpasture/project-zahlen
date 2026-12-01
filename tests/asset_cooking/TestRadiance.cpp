@@ -4,6 +4,7 @@
 #include "TestsFramework.hpp"
 #include "helpers/BinaryWriter.hpp"
 #include "helpers/CookerFixture.hpp"
+#include "helpers/TestScene.hpp"
 #include <AssetCooking/EnvironmentPreparation.hpp>
 #include <AssetCooking/RadianceDecoder.hpp>
 #include <Zahlen/COM/IErrorRegistry.hpp>
@@ -34,10 +35,10 @@ enum class RadianceTestError : uint8_t {
 namespace {
 
 auto DescribeName(const ZHLN::ErrorCode code) -> std::string {
-    auto registry = ZHLN::COM::CreateErrorRegistry();
+    auto registry = ZHLN::Test::Scene::MakeErrorRegistry();
     if (!registry) return {};
-    (void) ZHLN::COM::RegisterEnum<ZHLN::AssetCooking::RadianceAssetError>(**registry);
-    const auto desc = registry.value()->Describe(code);
+    (void) ZHLN::COM::RegisterEnum<ZHLN::AssetCooking::RadianceAssetError>(*registry);
+    const auto desc = registry->Describe(code);
     return desc.HasValue() ? std::string(std::string_view(desc.value.name)) : std::string {};
 }
 

@@ -76,7 +76,7 @@ struct System::Impl {
             uint32_t size   = (i == 2 || i == 3) ? 512 : 256;
             auto     pixels = generators[i](size);
             auto     name   = "host_explosion_" + std::to_string(resources.index) + "_" + std::to_string(resources.generation) + "_" + std::to_string(i);
-            auto     built  = graphics.CreateTexture(std::string_view(name), std::as_bytes(std::span(pixels)), {size, size}, i != 5);
+            auto     built  = graphics.CreateNamedTexture(std::string_view(name), {size, size}, std::as_bytes(std::span(pixels)), i != 5);
             if (!built.HasValue()) {
                 DropTextures();
                 return std::unexpected(built.error);
@@ -84,9 +84,7 @@ struct System::Impl {
             *textures[i] = built.value;
         }
         if (debrisMesh == MeshID {}) {
-            auto result = graphics.CreateMesh(
-                COM::InChain(COM::BoxMeshDesc {.halfExtents = {.5f, .5f, .5f}, .color = {.28f, .22f, .16f, 1}}, COM::MeshBuildOptions {.buildBLAS = false})
-            );
+            auto result = graphics.UploadMesh(COM::BoxMeshDesc {.halfExtents = {.5f, .5f, .5f}, .color = FVec4 {.28f, .22f, .16f, 1}}, false);
             if (!result.HasValue())
                 return std::unexpected(result.error);
             debrisMesh = result.value;

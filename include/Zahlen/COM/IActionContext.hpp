@@ -6,10 +6,11 @@
 // Zahlen/COM/IActionContext.hpp
 //
 // Input as the COM API sees it: action-map setup, virtual actions and physical
-// state out. Configuration descriptors (ActionMapConfig, ActionConfig,
-// InputBinding, ActionRebindConfig, InputRoutingConfig) travel via reflected
-// ChainInNode lists so future input options extend by chaining
-// rather than changing vtable slots.
+// state out. Extensible configuration descriptors (ActionMapConfig,
+// ActionConfig, InputRoutingConfig) travel via reflected ChainInNode lists so
+// future input options extend by chaining rather than changing vtable slots,
+// while fixed-arity operations (AddBinding, RebindAction, BindSeatDevice) take
+// direct value parameters.
 //
 // What is NOT here, and will not be: BeginFrame / RefreshActions /
 // EvaluateFrame, and every Inject*. Device events arrive from the PlatformHost
@@ -53,11 +54,11 @@ struct IActionContext : IObject {
     // Supported node: ActionConfig.
     virtual Result<ActionID> ConfigureAction(const ChainInNode* actionChain) noexcept = 0;
 
-    // Appends or rebinds a binding on an existing action.
-    // Supported nodes: InputBinding (append) or ActionRebindConfig (replace slot).
-    virtual Result<void> BindAction(StringView mapName, ActionID action,
-                                                  const ChainInNode* bindingChain) noexcept = 0;
-    virtual bool                       ClearBindings(StringView mapName, ActionID action) noexcept = 0;
+    // Appends or replaces a binding on an existing action.
+    virtual Result<void> AddBinding(StringView mapName, ActionID action, const InputBinding& binding) noexcept = 0;
+    virtual Result<void> RebindAction(StringView mapName, ActionID action, uint32_t slotIndex,
+                                      const InputBinding& binding) noexcept = 0;
+    virtual bool         ClearBindings(StringView mapName, ActionID action) noexcept = 0;
 
     virtual void SnapshotDefaults() noexcept = 0;
     virtual bool ResetActionMapToDefaults(StringView mapName) noexcept = 0;
@@ -158,25 +159,6 @@ struct IActionContext : IObject {
     auto AddAction(StringView mapName, StringView actionName, ActionKind kind = ActionKind::Digital,
                    Span<const InputBinding> bindings = {}) noexcept -> ActionID {
         return TryAddAction(mapName, actionName, kind, bindings).ValueOr(ActionID {});
-    }
-
-    [[nodiscard]] auto TryAddBinding(StringView mapName, ActionID action, const InputBinding& binding) noexcept
-        -> Result<void> {
-        return BindAction(mapName, action, InChain(binding));
-    }
-
-    auto AddBinding(StringView mapName, ActionID action, const InputBinding& binding) noexcept -> bool {
-        return TryAddBinding(mapName, action, binding).HasValue();
-    }
-
-    [[nodiscard]] auto TryRebind(StringView mapName, ActionID action, uint32_t slotIndex,
-                                 const InputBinding& binding) noexcept -> Result<void> {
-        return BindAction(mapName, action, InChain(ActionRebindConfig {.slotIndex = slotIndex, .binding = binding}));
-    }
-
-    auto Rebind(StringView mapName, ActionID action, uint32_t slotIndex,
-                const InputBinding& binding) noexcept -> bool {
-        return TryRebind(mapName, action, slotIndex, binding).HasValue();
     }
 
     void SetRoutingPolicy(SeatRoutingPolicy policy) noexcept {

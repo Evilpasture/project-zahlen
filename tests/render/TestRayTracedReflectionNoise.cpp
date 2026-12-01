@@ -31,6 +31,7 @@
 #include "helpers/ImageTesting.hpp"
 #include "RayTracedNoiseMetrics.hpp"
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include "helpers/HeadlessEngineFixture.hpp"
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/ECS/Components.hpp>
@@ -170,28 +171,15 @@ struct RayTracedReflectionNoiseTestSuite {
     static bool BuildReflectionScene(ZHLN::COM::IEngine& engine) {
         auto& reg = *engine.Entities();
 
-        auto floorMat =
-            engine.Graphics()->CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.05f, 0.05f, 0.06f, 1.0f}, .metallic = 1.0f, .roughness = 0.8f});
-        auto plateMat = engine.Graphics()->CreateMaterial(
-            ZHLN::COM::MaterialConfig {.baseColor = {0.5f, 0.5f, 0.5f, 1.0f}, .metallic = 1.0f, .roughness = kPlateRoughness}
-        );
-        auto boxMat = engine.Graphics()->CreateMaterial(
-            ZHLN::COM::MaterialConfig {
-                .baseColor = {0.2f, 0.2f, 0.2f, 1.0f},
-                // Emission is radiance now, not a multiplier on incident light.
-                .emissive = {100.0f, 100.0f, 100.0f},
-                .metallic  = 0.0f,
-                .roughness = 0.5f
-            }
-        );
+        const auto floorMat = ZHLN::Test::Scene::MakeMat(engine, {0.05f, 0.05f, 0.06f, 1.0f}, 0.8f, 1.0f);
+        const auto plateMat = ZHLN::Test::Scene::MakeMat(engine, {0.5f, 0.5f, 0.5f, 1.0f}, kPlateRoughness, 1.0f);
+        // Emission is radiance now, not a multiplier on incident light.
+        const auto boxMat   = ZHLN::Test::Scene::MakeMat(engine, {0.2f, 0.2f, 0.2f, 1.0f}, 0.5f, 0.0f, {100.0f, 100.0f, 100.0f});
         if (!floorMat || !plateMat || !boxMat) {
             return false;
         }
 
-        (void)engine.Assets()->SpawnPlane(
-            120.0f, {0.05f, 0.05f, 0.06f, 1.0f},
-            *floorMat
-        );
+        ZHLN::Test::Scene::AddFloor(engine, 120.0f, {0.05f, 0.05f, 0.06f, 1.0f}, floorMat);
         // Just above the floor so it wins the depth test everywhere it covers.
         //
         // Size matters: the mirror image of the box crosses the floor plane
@@ -201,16 +189,8 @@ struct RayTracedReflectionNoiseTestSuite {
         // delta measured zero. Cover the whole near/mid floor instead; the
         // rough floor then survives only past z~90, which is exactly the
         // far strip inside the top probe rows.
-        (void)engine.Assets()->SpawnPlane(
-            60.0f, {0.5f, 0.5f, 0.5f, 1.0f},
-            ZHLN::COM::SpawnPose {.position = {0.0, 0.02, 8.0}},
-            *plateMat
-        );
-        (void)engine.Assets()->SpawnBox(
-            {2.0f, 2.0f, 2.0f},
-            ZHLN::COM::SpawnPose {.position = {0.0, 6.0, 6.0}},
-            *boxMat
-        );
+        ZHLN::Test::Scene::AddFloor(engine, 60.0f, {0.5f, 0.5f, 0.5f, 1.0f}, plateMat, {0.0, 0.02, 8.0});
+        ZHLN::Test::Scene::AddBox(engine, {2.0f, 2.0f, 2.0f}, {0.0, 6.0, 6.0}, boxMat);
 
         const ZHLN::Entity sunEnt = reg.Spawn();
         reg.AttachMany(

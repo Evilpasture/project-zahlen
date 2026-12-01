@@ -82,14 +82,29 @@ struct IGraphicsDevice : IObject {
     [[nodiscard]] virtual Option<SettingEntry>         GetSetting(uint64_t keyHash) const noexcept = 0;
     [[nodiscard]] virtual IArrayView<SettingEntry>*    SnapshotSettingsRaw() const noexcept = 0;
 
-    // Supported node: BufferCreateInfo.
-    virtual Result<BufferID> CreateBuffer(const ChainInNode* bufferChain) noexcept = 0;
-    virtual void             DestroyBuffer(BufferID handle) noexcept = 0;
-    virtual Result<void>     UpdateBuffer(BufferID handle, Span<const std::byte> data) noexcept = 0;
+    [[nodiscard]] virtual Result<BufferID> AllocateBuffer(BufferUsage usage, size_t byteSize,
+                                                          uint32_t stride) noexcept = 0;
+    [[nodiscard]] virtual Result<BufferID> CreateBuffer(BufferUsage usage, Span<const std::byte> data,
+                                                        uint32_t stride) noexcept = 0;
+    virtual void                           DestroyBuffer(BufferID handle) noexcept = 0;
+    virtual Result<void>                   UpdateBuffer(BufferID handle, Span<const std::byte> data) noexcept = 0;
 
-    // Supported node: TextureCreateInfo.
-    virtual Result<TextureID> CreateTexture(const ChainInNode* textureChain) noexcept = 0;
-    virtual void              UnloadTexture(TextureID handle) noexcept = 0;
+    [[nodiscard]] virtual Result<TextureID> CreateTexture(Extent2D extent, Span<const std::byte> rgba8,
+                                                          bool isSRGB, bool generateMips) noexcept = 0;
+    [[nodiscard]] virtual Result<TextureID> CreateNamedTexture(StringView name, Extent2D extent,
+                                                               Span<const std::byte> rgba8, bool isSRGB,
+                                                               bool generateMips) noexcept = 0;
+    [[nodiscard]] virtual Result<TextureID> CreateHDRTexture(Extent2D extent, Span<const float> rgbaFloats,
+                                                             bool generateMips) noexcept = 0;
+    [[nodiscard]] virtual Result<TextureID> CreateNamedHDRTexture(StringView name, Extent2D extent,
+                                                                  Span<const float> rgbaFloats,
+                                                                  bool generateMips) noexcept = 0;
+    [[nodiscard]] virtual Result<TextureID> CreateHDRTexture16F(Extent2D extent, Span<const uint16_t> rgba16f,
+                                                                bool generateMips) noexcept = 0;
+    [[nodiscard]] virtual Result<TextureID> CreateNamedHDRTexture16F(StringView name, Extent2D extent,
+                                                                     Span<const uint16_t> rgba16f,
+                                                                     bool generateMips) noexcept = 0;
+    virtual void                            UnloadTexture(TextureID handle) noexcept = 0;
 
     // Material lifecycle: builds and stores GPU pipelines behind an opaque
     // MaterialID. CreateMaterial allocates a fresh unique MaterialID from any
@@ -104,11 +119,11 @@ struct IGraphicsDevice : IObject {
     virtual void                                 UnregisterMaterial(MaterialID id) noexcept = 0;
 
     // Mesh creation, procedural generation, BLAS building and registration.
-    // CreateMesh accepts exactly one geometry node (MeshStreamsDesc,
-    // BoxMeshDesc, PlaneMeshDesc, SphereMeshDesc, CylinderMeshDesc,
-    // ConeMeshDesc, or TetrahedronMeshDesc) plus optional MeshBuildOptions in
+    // CreateMesh accepts a single geometry node (MeshStreamsDesc, BoxMeshDesc,
+    // PlaneMeshDesc, SphereMeshDesc, CylinderMeshDesc, or ConeMeshDesc) in
     // `buildChain`, and returns an opaque MeshID handle.
-    [[nodiscard]] virtual Result<MeshID> CreateMesh(const ChainInNode* buildChain) noexcept = 0;
+    [[nodiscard]] virtual Result<MeshID> CreateMesh(const ChainInNode* buildChain, bool buildBLAS) noexcept = 0;
+    [[nodiscard]] virtual Result<MeshID> CreateTetrahedronMesh(bool buildBLAS) noexcept = 0;
     virtual void                         DestroyMesh(MeshID id) noexcept = 0;
     virtual Result<void>                 RegisterMesh(AssetID id, MeshID mesh) noexcept = 0;
     [[nodiscard]] virtual Option<MeshID> GetMesh(AssetID id) const noexcept = 0;
@@ -121,9 +136,10 @@ struct IGraphicsDevice : IObject {
     virtual Result<uint32_t> AllocateJoints(uint32_t count) noexcept = 0;
     virtual Result<void>     UpdateJointMatrices(uint32_t offset, Span<const Mat4x4> matrices) noexcept = 0;
     virtual Result<uint32_t> AllocateMorphDeltas(Span<const float> deltas) noexcept = 0;
-    // Supported chains: TextureCubeCreateInfo / RenderTextureCreateInfo.
+    // Supported chain: TextureCubeCreateInfo.
     virtual Result<TextureID> CreateTextureCube(const ChainInNode* chain) noexcept = 0;
-    virtual Result<TextureID> CreateRenderTexture(const ChainInNode* chain) noexcept = 0;
+    [[nodiscard]] virtual Result<TextureID> CreateRenderTexture(Extent2D extent) noexcept = 0;
+    [[nodiscard]] virtual Result<TextureID> CreateHDRRenderTexture(Extent2D extent) noexcept = 0;
     virtual void              DestroyRenderTexture(TextureID texture) noexcept = 0;
     virtual Result<void>      SetEnvironmentRadiance(const ChainInNode* chain) noexcept = 0;
 
@@ -226,17 +242,6 @@ struct IGraphicsDevice : IObject {
         return GetDeviceInfo();
     }
 
-    [[nodiscard]] auto CreateBuffer(BufferUsage usage, Span<const std::byte> data, uint32_t stride = 1) noexcept
-        -> Result<BufferID> {
-        return CreateBuffer(InChain(BufferCreateInfo {.usage = usage, .data = data, .size = data.size, .stride = stride}));
-    }
-
-    auto CreateTexture(StringView name, Span<const std::byte> rgba, Extent2D extent,
-                       bool isSRGB = true) noexcept -> Result<TextureID> {
-        return CreateTexture(
-            InChain(TextureCreateInfo {.name = name, .pixels = rgba, .extent = extent, .isSRGB = isSRGB}));
-    }
-
     template <MaterialDescriptorSlice... Slices>
         requires(sizeof...(Slices) >= 1)
     [[nodiscard]] auto CreateMaterial(const Slices&... slices) noexcept -> Result<MaterialID> {
@@ -266,34 +271,86 @@ struct IGraphicsDevice : IObject {
 
     [[nodiscard]] auto UploadMesh(const MeshStreamsDesc& streams, bool buildBLAS = false) noexcept
         -> Result<MeshID> {
-        return CreateMesh(InChain(streams, MeshBuildOptions {.buildBLAS = buildBLAS}));
+        return CreateMesh(InChain(streams), buildBLAS);
     }
 
-    [[nodiscard]] auto CreateBoxMesh(ZHLN::FVec3 halfExtents, ZHLN::FVec4 color = {0.8f, 0.4f, 0.2f, 1.0f}) noexcept
-        -> Result<MeshID> {
-        return CreateMesh(InChain(BoxMeshDesc {.halfExtents = halfExtents, .color = color}));
+    template <class Desc>
+        requires (
+            std::same_as<std::remove_cvref_t<Desc>, BoxMeshDesc> ||
+            std::same_as<std::remove_cvref_t<Desc>, PlaneMeshDesc> ||
+            std::same_as<std::remove_cvref_t<Desc>, SphereMeshDesc> ||
+            std::same_as<std::remove_cvref_t<Desc>, CylinderMeshDesc> ||
+            std::same_as<std::remove_cvref_t<Desc>, ConeMeshDesc>
+        )
+    [[nodiscard]] auto UploadMesh(const Desc& desc, bool buildBLAS = false) noexcept -> Result<MeshID> {
+        return CreateMesh(InChain(desc), buildBLAS);
     }
 
-    [[nodiscard]] auto CreatePlaneMesh(float extent = 10.0f, ZHLN::FVec4 color = {0.6f, 0.6f, 0.6f, 1.0f}) noexcept
-        -> Result<MeshID> {
-        return CreateMesh(InChain(PlaneMeshDesc {.extent = extent, .color = color}));
+    [[nodiscard]] auto UploadMesh(
+        Span<const VertexPosition>     positions,
+        Span<const uint16_t>           indices16,
+        Span<const VertexTangentFrame> tangentFrames = {},
+        Span<const VertexSurface>      surfaces      = {},
+        Span<const VertexSkin>         skin          = {},
+        bool                           buildBLAS     = false
+    ) noexcept -> Result<MeshID> {
+        return UploadMesh(MeshStreamsDesc::Indexed16(positions, indices16, tangentFrames, surfaces, skin), buildBLAS);
     }
 
-    [[nodiscard]] auto CreateSphereMesh(float radius = 0.5f, ZHLN::FVec4 color = {0.8f, 0.4f, 0.2f, 1.0f}) noexcept
-        -> Result<MeshID> {
-        return CreateMesh(InChain(SphereMeshDesc {.radius = radius, .color = color}));
+    [[nodiscard]] auto UploadMesh(
+        Span<const VertexPosition>     positions,
+        Span<const uint32_t>           indices32,
+        Span<const VertexTangentFrame> tangentFrames = {},
+        Span<const VertexSurface>      surfaces      = {},
+        Span<const VertexSkin>         skin          = {},
+        bool                           buildBLAS     = false
+    ) noexcept -> Result<MeshID> {
+        return UploadMesh(MeshStreamsDesc::Indexed32(positions, indices32, tangentFrames, surfaces, skin), buildBLAS);
+    }
+
+    [[nodiscard]] auto UploadMesh(
+        Span<const VertexPosition>     positions,
+        Span<const VertexTangentFrame> tangentFrames = {},
+        Span<const VertexSurface>      surfaces      = {},
+        Span<const VertexSkin>         skin          = {},
+        bool                           buildBLAS     = false
+    ) noexcept -> Result<MeshID> {
+        return UploadMesh(MeshStreamsDesc::Unindexed(positions, tangentFrames, surfaces, skin), buildBLAS);
+    }
+
+    [[nodiscard]] auto CreateBoxMesh(ZHLN::FVec3 halfExtents, ZHLN::FVec4 color = {0.8f, 0.4f, 0.2f, 1.0f},
+                                     bool buildBLAS = false) noexcept -> Result<MeshID> {
+        return CreateMesh(InChain(BoxMeshDesc {.halfExtents = halfExtents, .color = color}), buildBLAS);
+    }
+
+    [[nodiscard]] auto CreateMesh(const ChainInNode* buildChain) noexcept -> Result<MeshID> {
+        return CreateMesh(buildChain, false);
+    }
+
+    [[nodiscard]] auto CreateTetrahedronMesh() noexcept -> Result<MeshID> {
+        return CreateTetrahedronMesh(false);
+    }
+
+    [[nodiscard]] auto CreatePlaneMesh(float extent = 10.0f, ZHLN::FVec4 color = {0.6f, 0.6f, 0.6f, 1.0f},
+                                       bool buildBLAS = false) noexcept -> Result<MeshID> {
+        return CreateMesh(InChain(PlaneMeshDesc {.extent = extent, .color = color}), buildBLAS);
+    }
+
+    [[nodiscard]] auto CreateSphereMesh(float radius = 0.5f, ZHLN::FVec4 color = {0.8f, 0.4f, 0.2f, 1.0f},
+                                        bool buildBLAS = false) noexcept -> Result<MeshID> {
+        return CreateMesh(InChain(SphereMeshDesc {.radius = radius, .color = color}), buildBLAS);
     }
 
     [[nodiscard]] auto CreateCylinderMesh(float radius = 0.5f, float height = 1.0f,
-                                          ZHLN::FVec4 color = {0.8f, 0.4f, 0.2f, 1.0f}) noexcept
-        -> Result<MeshID> {
-        return CreateMesh(InChain(CylinderMeshDesc {.radius = radius, .height = height, .color = color}));
+                                          ZHLN::FVec4 color = {0.8f, 0.4f, 0.2f, 1.0f},
+                                          bool buildBLAS = false) noexcept -> Result<MeshID> {
+        return CreateMesh(InChain(CylinderMeshDesc {.radius = radius, .height = height, .color = color}), buildBLAS);
     }
 
     [[nodiscard]] auto CreateConeMesh(float radius = 0.5f, float height = 1.0f,
-                                      ZHLN::FVec4 color = {0.8f, 0.4f, 0.2f, 1.0f}) noexcept
-        -> Result<MeshID> {
-        return CreateMesh(InChain(ConeMeshDesc {.radius = radius, .height = height, .color = color}));
+                                      ZHLN::FVec4 color = {0.8f, 0.4f, 0.2f, 1.0f},
+                                      bool buildBLAS = false) noexcept -> Result<MeshID> {
+        return CreateMesh(InChain(ConeMeshDesc {.radius = radius, .height = height, .color = color}), buildBLAS);
     }
 
     [[nodiscard]] auto FindMesh(AssetID id) const noexcept -> Option<MeshID> {
@@ -320,39 +377,77 @@ struct IGraphicsDevice : IObject {
         SetAA(aa);
     }
 
-    auto CreateProceduralTexture(StringView name, Span<const std::byte> rgba, Extent2D extent,
-                                 bool isSRGB = true) noexcept -> Result<TextureID> {
-        return CreateTexture(name, rgba, extent, isSRGB);
+    [[nodiscard]] auto AllocateBuffer(BufferUsage usage, size_t byteSize) noexcept -> Result<BufferID> {
+        return AllocateBuffer(usage, byteSize, 1u);
     }
-    auto CreateProceduralTexture(Span<const std::byte> rgba, Extent2D extent,
-                                 bool isSRGB = true) noexcept -> Result<TextureID> {
-        return CreateTexture(StringView {}, rgba, extent, isSRGB);
+    [[nodiscard]] auto CreateBuffer(BufferUsage usage, Span<const std::byte> data) noexcept -> Result<BufferID> {
+        return CreateBuffer(usage, data, 1u);
     }
-    auto CreateTexture(std::string_view name, std::span<const uint32_t> rgba, Extent2D extent,
-                       bool isSRGB = true) noexcept -> Result<TextureID> {
-        const auto bytes = std::as_bytes(rgba);
-        return CreateTexture(StringView(name.data(), name.size()),
-                             Span<const std::byte>(bytes.data(), bytes.size()), extent, isSRGB);
+    [[nodiscard]] auto CreateTexture(Extent2D extent, Span<const std::byte> rgba8) noexcept -> Result<TextureID> {
+        return CreateTexture(extent, rgba8, true, true);
     }
-    [[nodiscard]] auto CreateProceduralTexture(std::string_view name, Extent2D extent, std::span<const uint32_t> rgba,
-                                               bool isSRGB = true) noexcept -> Result<TextureID> {
-        const auto bytes = std::as_bytes(rgba);
-        return CreateTexture(StringView(name.data(), name.size()),
-                             Span<const std::byte>(bytes.data(), bytes.size()), extent, isSRGB);
+    [[nodiscard]] auto CreateTexture(Extent2D extent, Span<const std::byte> rgba8, bool isSRGB) noexcept
+        -> Result<TextureID> {
+        return CreateTexture(extent, rgba8, isSRGB, true);
     }
-    auto CreateTexture(std::span<const uint8_t> rgba, Extent2D extent,
-                       bool isSRGB = true) noexcept -> Result<TextureID> {
-        const auto bytes = std::as_bytes(rgba);
-        return CreateTexture(StringView {}, Span<const std::byte>(bytes.data(), bytes.size()), extent, isSRGB);
+    [[nodiscard]] auto CreateNamedTexture(StringView name, Extent2D extent, Span<const std::byte> rgba8) noexcept
+        -> Result<TextureID> {
+        return CreateNamedTexture(name, extent, rgba8, true, true);
     }
-    auto CreateTexture(std::span<const uint32_t> rgba, Extent2D extent,
-                       bool isSRGB = true) noexcept -> Result<TextureID> {
-        const auto bytes = std::as_bytes(rgba);
-        return CreateTexture(StringView {}, Span<const std::byte>(bytes.data(), bytes.size()), extent, isSRGB);
+    [[nodiscard]] auto CreateNamedTexture(StringView name, Extent2D extent, Span<const std::byte> rgba8,
+                                          bool isSRGB) noexcept -> Result<TextureID> {
+        return CreateNamedTexture(name, extent, rgba8, isSRGB, true);
     }
-    auto CreateTexture(std::span<const std::byte> rgba, Extent2D extent,
-                       bool isSRGB = true) noexcept -> Result<TextureID> {
-        return CreateTexture(StringView {}, Span<const std::byte>(rgba.data(), rgba.size()), extent, isSRGB);
+    [[nodiscard]] auto CreateHDRTexture(Extent2D extent, Span<const float> rgbaFloats) noexcept -> Result<TextureID> {
+        return CreateHDRTexture(extent, rgbaFloats, false);
+    }
+    [[nodiscard]] auto CreateNamedHDRTexture(StringView name, Extent2D extent, Span<const float> rgbaFloats) noexcept
+        -> Result<TextureID> {
+        return CreateNamedHDRTexture(name, extent, rgbaFloats, false);
+    }
+    [[nodiscard]] auto CreateHDRTexture16F(Extent2D extent, Span<const uint16_t> rgba16f) noexcept
+        -> Result<TextureID> {
+        return CreateHDRTexture16F(extent, rgba16f, false);
+    }
+    [[nodiscard]] auto CreateNamedHDRTexture16F(StringView name, Extent2D extent,
+                                                Span<const uint16_t> rgba16f) noexcept -> Result<TextureID> {
+        return CreateNamedHDRTexture16F(name, extent, rgba16f, false);
+    }
+    [[nodiscard]] auto CreateTexture(Extent2D extent, std::span<const uint8_t> rgba8, bool isSRGB = true,
+                                     bool generateMips = true) noexcept -> Result<TextureID> {
+        const auto bytes = std::as_bytes(rgba8);
+        return CreateTexture(extent, Span<const std::byte>(bytes.data(), bytes.size()), isSRGB, generateMips);
+    }
+    [[nodiscard]] auto CreateTexture(Extent2D extent, std::span<const uint32_t> rgba8, bool isSRGB = true,
+                                     bool generateMips = true) noexcept -> Result<TextureID> {
+        const auto bytes = std::as_bytes(rgba8);
+        return CreateTexture(extent, Span<const std::byte>(bytes.data(), bytes.size()), isSRGB, generateMips);
+    }
+    [[nodiscard]] auto CreateNamedTexture(StringView name, Extent2D extent, std::span<const uint8_t> rgba8,
+                                          bool isSRGB = true, bool generateMips = true) noexcept -> Result<TextureID> {
+        const auto bytes = std::as_bytes(rgba8);
+        return CreateNamedTexture(name, extent, Span<const std::byte>(bytes.data(), bytes.size()), isSRGB, generateMips);
+    }
+    [[nodiscard]] auto CreateNamedTexture(StringView name, Extent2D extent, std::span<const uint32_t> rgba8,
+                                          bool isSRGB = true, bool generateMips = true) noexcept -> Result<TextureID> {
+        const auto bytes = std::as_bytes(rgba8);
+        return CreateNamedTexture(name, extent, Span<const std::byte>(bytes.data(), bytes.size()), isSRGB, generateMips);
+    }
+    [[nodiscard]] auto CreateHDRTexture(Extent2D extent, Span<const FVec4> rgba32f,
+                                        bool generateMips = false) noexcept -> Result<TextureID> {
+        return CreateHDRTexture(extent, Span<const float>(rgba32f.data ? &rgba32f.data->x : nullptr, rgba32f.size * 4), generateMips);
+    }
+    [[nodiscard]] auto CreateNamedHDRTexture(StringView name, Extent2D extent, Span<const FVec4> rgba32f,
+                                             bool generateMips = false) noexcept -> Result<TextureID> {
+        return CreateNamedHDRTexture(name, extent, Span<const float>(rgba32f.data ? &rgba32f.data->x : nullptr, rgba32f.size * 4), generateMips);
+    }
+    [[nodiscard]] auto CreateHDRTexture(Extent2D extent, Span<const uint16_t> rgba16f,
+                                        bool generateMips = false) noexcept -> Result<TextureID> {
+        return CreateHDRTexture16F(extent, rgba16f, generateMips);
+    }
+    [[nodiscard]] auto CreateNamedHDRTexture(StringView name, Extent2D extent, Span<const uint16_t> rgba16f,
+                                             bool generateMips = false) noexcept -> Result<TextureID> {
+        return CreateNamedHDRTexture16F(name, extent, rgba16f, generateMips);
     }
 
 protected:

@@ -27,7 +27,7 @@ auto HostUI::GetFontAtlas() -> const FontAtlas& {
     if (_baked.atlasWidth && _baked.atlasHeight && !_baked.coverage.empty()) {
         std::vector<uint32_t> rgba(_baked.coverage.size());
         for (size_t i = 0; i < rgba.size(); ++i) rgba[i] = (uint32_t(_baked.coverage[i]) << 24) | 0x00ffffffu;
-        auto texture = _engine.Graphics()->CreateTexture("HostFontAtlas", std::as_bytes(std::span(rgba)), {_baked.atlasWidth, _baked.atlasHeight}, false);
+        auto texture = _engine.Graphics()->CreateNamedTexture("HostFontAtlas", {_baked.atlasWidth, _baked.atlasHeight}, std::as_bytes(std::span(rgba)), false);
         if (texture.HasValue()) { _texture = texture.value; _font = GUI::BuildFontAtlas(_baked, _texture); }
     }
     _fontGeneration = generation;

@@ -152,7 +152,7 @@ namespace {
 // installed:
 //   g_minSeverity -- the minimum severity a freshly minted Logger starts at,
 //                    and the gate the stderr fallback uses. SetLogLevel writes
-//                    it; a logger given an explicit level (LoggerConfig) is not
+//                    it; a logger given an explicit level (CreateLogger) is not
 //                    affected.
 //   g_sink        -- the ambient sink (Zahlen/Log.hpp).
 std::atomic<LogSeverity> g_minSeverity {LogSeverity::Info};

@@ -328,11 +328,8 @@ struct ErrorTestSuite {
             source.file = ZHLN::COM::StringView("boot/Startup.cpp");
             first->RecordDetail(ZHLN::ErrorCode(NetworkError::HostUnreachable), source, ZHLN::COM::StringView("connect timed out"));
 
-            // ErrorConfig names the registry to seed from; the engine factory
-            // passes exactly this when a caller rebuilds after a failure.
-            auto seeded = ZHLN::COM::CreateErrorRegistry(ZHLN::COM::InChain(
-                ZHLN::COM::ErrorConfig {.registry = first.Get()}
-            ));
+            // CreateErrorRegistry takes an optional seed registry directly.
+            auto seeded = ZHLN::COM::CreateErrorRegistry(first.Get());
             if (!seeded) {
                 return std::unexpected(CodecError::CorruptedStream);
             }

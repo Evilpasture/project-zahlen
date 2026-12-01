@@ -1,8 +1,8 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include <VFX/Lightning.hpp>
-#include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IFramePipeline.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
@@ -14,13 +14,7 @@ using namespace ZHLN;
 using Test::ExpectEq;
 using Test::ExpectTrue;
 auto LightningEngine() {
-    return COM::CreateEngine(
-        COM::InChain(
-            COM::AppConfig {.appName = String64("COM lightning"), .logLevel = LogLevel::Quiet},
-            COM::WindowConfig {.width = 160, .height = 120, .vsync = false, .headless = true},
-            COM::RenderConfig {.validationMode = ValidationMode::Off}
-        )
-    );
+    return Test::Scene::CreateHeadlessEngine("COM lightning", 160, 120);
 }
 struct LightningHostSuite {
     struct Tests {

@@ -13,6 +13,7 @@
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include "helpers/HeadlessEngineFixture.hpp"
 #include <Zahlen/ECS/Components.hpp>
 #include <Zahlen/COM/IEngine.hpp>
@@ -109,11 +110,10 @@ struct DescriptorHeapsParallelSuite {
 
             std::array<ZHLN::MaterialID, 4> gpuMaterials {};
             for (uint32_t m = 0; m < 4; ++m) {
-                auto matRes = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = materials[m].baseColor, .metallic = 0.0f, .roughness = 1.0f});
-                if (!matRes) {
+                gpuMaterials[m] = ZHLN::Test::Scene::MakeMat(rc, materials[m].baseColor, 1.0f, 0.0f);
+                if (!gpuMaterials[m]) {
                     return std::unexpected(DescriptorHeapsParallelTestError::MaterialCreationFailed);
                 }
-                gpuMaterials[m] = *matRes;
             }
 
             // 20 x 20 grid of cubes: 400 draw commands across 2 secondary
@@ -126,13 +126,9 @@ struct DescriptorHeapsParallelSuite {
 
             for (uint32_t row = 0; row < kGridRows; ++row) {
                 for (uint32_t col = 0; col < kGridCols; ++col) {
-                    const uint32_t  matIdx = (row * kGridCols + col) % 4;
-                    const ZHLN::FVec3 pos{firstCol + static_cast<float>(col) * spacing, 0.6f + static_cast<float>(row) * spacing, 0.0f};
-                    (void)engine->Assets()->SpawnBox(
-                        {halfExtent, halfExtent, halfExtent},
-                        ZHLN::COM::SpawnPose {.position = {pos.x, pos.y, pos.z}},
-                        gpuMaterials[matIdx]
-                    );
+                    const uint32_t    matIdx = (row * kGridCols + col) % 4;
+                    const ZHLN::FVec3 pos {firstCol + static_cast<float>(col) * spacing, 0.6f + static_cast<float>(row) * spacing, 0.0f};
+                    ZHLN::Test::Scene::AddBox(*engine, {halfExtent, halfExtent, halfExtent}, {pos.x, pos.y, pos.z}, gpuMaterials[matIdx]);
                 }
             }
 

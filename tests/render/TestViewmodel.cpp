@@ -3,6 +3,7 @@
 
 #include <Zahlen/Math/Angles.hpp>
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include "helpers/HeadlessEngineFixture.hpp"
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/ECS/Components.hpp>
@@ -118,11 +119,7 @@ struct ViewmodelTestSuite {
             );
 
             // 2. Spawn viewmodel weapon box in front of camera (-Z direction)
-            const ZHLN::Entity vmGun = engine->Assets()->SpawnBox(
-                {0.08f, 0.08f, 0.35f},
-                ZHLN::COM::SpawnPose {.position = {0.2, 1.35, 1.5}},
-                ZHLN::COM::MaterialConfig::Basic({0.0f, 1.0f, 0.5f, 1.0f})
-            );
+            const ZHLN::Entity vmGun = ZHLN::Test::Scene::AddColoredBox(*engine, {0.08f, 0.08f, 0.35f}, {0.2, 1.35, 1.5}, {0.0f, 1.0f, 0.5f, 1.0f});
 
             // Flag as Viewmodel
             reg.Patch<ZHLN::Components::MeshComponent>(vmGun, [](auto& mc) { mc.flags |= ZHLN::DrawFlags::Viewmodel; });
@@ -174,19 +171,11 @@ struct ViewmodelTestSuite {
             // instead of the tracked entity.
 
             // 2. Solid Dark Wall directly in front of camera (at Z = -2.0m, dimensions 8x8m)
-            const ZHLN::Entity darkWall = engine->Assets()->SpawnBox(
-                {4.0f, 4.0f, 0.2f},
-                ZHLN::COM::SpawnPose {.position = {0.0, 1.5, -2.0}},
-                ZHLN::COM::MaterialConfig::Basic({0.15f, 0.15f, 0.15f, 1.0f})
-            );
+            const ZHLN::Entity darkWall = ZHLN::Test::Scene::AddColoredBox(*engine, {4.0f, 4.0f, 0.2f}, {0.0, 1.5, -2.0}, {0.15f, 0.15f, 0.15f, 1.0f});
             ZHLN::Test::ExpectTrue(reg.IsAlive(darkWall));
 
             // 3. Vibrant Cyan Viewmodel Object placed in front of camera (Z = +1.2m in world, 0.8m from camera)
-            const ZHLN::Entity vmObject = engine->Assets()->SpawnBox(
-                {0.3f, 0.3f, 0.3f},
-                ZHLN::COM::SpawnPose {.position = {0.0, 1.5, 1.2}},
-                ZHLN::COM::MaterialConfig::Basic({0.0f, 1.0f, 1.0f, 1.0f})
-            );
+            const ZHLN::Entity vmObject = ZHLN::Test::Scene::AddColoredBox(*engine, {0.3f, 0.3f, 0.3f}, {0.0, 1.5, 1.2}, {0.0f, 1.0f, 1.0f, 1.0f});
             reg.Patch<ZHLN::Components::MeshComponent>(vmObject, [](auto& mc) { mc.flags |= ZHLN::DrawFlags::Viewmodel; });
 
             // 4. Render 15 frames to stabilize G-buffer and Viewmodel pass

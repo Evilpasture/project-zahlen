@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include <Zahlen/Audio/AudioValues.hpp>
-#include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
@@ -16,15 +16,7 @@
 namespace {
 
 [[nodiscard]] auto MakeAudioTestEngine() -> ZHLN::COM::Ref<ZHLN::COM::IEngine> {
-    auto res = ZHLN::COM::CreateEngine(ZHLN::EngineConfig {
-        .appName        = "TestsAudio",
-        .width          = 64,
-        .height         = 64,
-        .vsync          = false,
-        .validationMode = ZHLN::ValidationMode::Off,
-        .headless       = true,
-        .logLevel       = ZHLN::LogLevel::Quiet,
-    });
+    auto res = ZHLN::Test::Scene::CreateHeadlessEngine("TestsAudio", 64, 64);
     return res ? std::move(*res) : ZHLN::COM::Ref<ZHLN::COM::IEngine>{};
 }
 

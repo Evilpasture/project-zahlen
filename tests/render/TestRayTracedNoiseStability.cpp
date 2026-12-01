@@ -27,6 +27,7 @@
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include "RayTracedNoiseMetrics.hpp"
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include "helpers/HeadlessEngineFixture.hpp"
 #include "helpers/ImageTesting.hpp"
 #include <Zahlen/Math/Camera.hpp>
@@ -108,19 +109,14 @@ struct RayTracedNoiseStabilityTestSuite {
     static auto BuildContactBaseScene(ZHLN::COM::IEngine& engine, ZHLN::MaterialID& outBoxMat) -> bool {
         auto& reg = *engine.Entities();
 
-        auto floorMat =
-            engine.Graphics()->CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.8f, 0.8f, 0.82f, 1.0f}, .metallic = 0.0f, .roughness = 0.85f});
-        auto boxMat =
-            engine.Graphics()->CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.25f, 0.25f, 0.28f, 1.0f}, .metallic = 0.0f, .roughness = 0.75f});
+        const auto floorMat = ZHLN::Test::Scene::MakeMat(engine, {0.8f, 0.8f, 0.82f, 1.0f}, 0.85f, 0.0f);
+        const auto boxMat   = ZHLN::Test::Scene::MakeMat(engine, {0.25f, 0.25f, 0.28f, 1.0f}, 0.75f, 0.0f);
         if (!floorMat || !boxMat) {
             return false;
         }
-        outBoxMat = *boxMat;
+        outBoxMat = boxMat;
 
-        (void)engine.Assets()->SpawnPlane(
-            120.0f, {0.8f, 0.8f, 0.82f, 1.0f},
-            *floorMat
-        );
+        ZHLN::Test::Scene::AddFloor(engine, 120.0f, {0.8f, 0.8f, 0.82f, 1.0f}, floorMat);
 
         const ZHLN::Entity sunEnt = reg.Spawn();
         reg.AttachMany(
@@ -185,16 +181,8 @@ struct RayTracedNoiseStabilityTestSuite {
             // Low grounded curb (12 cm tall) + thin suspended contact bar (1.6 cm
             // thick at y = 0.18m, t ~ 0.4m < 1.2m along L_sun) right inside the
             // CSM normal/depth-bias Peter-Panning zone.
-            (void)engine->Assets()->SpawnBox(
-                {4.0f, 0.06f, 0.25f},
-                ZHLN::COM::SpawnPose {.position = {0.0, 0.06, 15.0}},
-                boxMat
-            );
-            (void)engine->Assets()->SpawnBox(
-                {4.0f, 0.008f, 0.012f},
-                ZHLN::COM::SpawnPose {.position = {0.0, 0.18, 16.5}},
-                boxMat
-            );
+            ZHLN::Test::Scene::AddBox(*engine, {4.0f, 0.06f, 0.25f}, {0.0, 0.06, 15.0}, boxMat);
+            ZHLN::Test::Scene::AddBox(*engine, {4.0f, 0.008f, 0.012f}, {0.0, 0.18, 16.5}, boxMat);
 
             RayTracedNoiseStabilityTestSuite::SetAA(*engine, ZHLN::AAMode::None);
 
@@ -250,11 +238,7 @@ struct RayTracedNoiseStabilityTestSuite {
                 c.camera.position = {0.0f, 10.0f, 30.0f};
                 c.camera.pitch    = ZHLN::DegF{-18.0f};
             });
-            const ZHLN::Entity highCaster = engine->Assets()->SpawnBox(
-                {3.0f, 3.0f, 3.0f},
-                ZHLN::COM::SpawnPose {.position = {0.0, 12.0, 22.0}},
-                boxMat
-            );
+            const ZHLN::Entity highCaster = ZHLN::Test::Scene::AddBox(*engine, {3.0f, 3.0f, 3.0f}, {0.0, 12.0, 22.0}, boxMat);
 
             RayTracedNoiseStabilityTestSuite::SetAA(*engine, ZHLN::AAMode::None);
 
@@ -306,11 +290,7 @@ struct RayTracedNoiseStabilityTestSuite {
                 return std::unexpected(NoiseStabilityError::EngineInitFailed);
             }
 
-            const ZHLN::Entity curb = engine->Assets()->SpawnBox(
-                {2.2f, 0.06f, 0.25f},
-                ZHLN::COM::SpawnPose {.position = {-2.0, 0.06, 15.0}},
-                boxMat
-            );
+            const ZHLN::Entity curb = ZHLN::Test::Scene::AddBox(*engine, {2.2f, 0.06f, 0.25f}, {-2.0, 0.06, 15.0}, boxMat);
 
             RayTracedNoiseStabilityTestSuite::SetAA(*engine, ZHLN::AAMode::None);
 

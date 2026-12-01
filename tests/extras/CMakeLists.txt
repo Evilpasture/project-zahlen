@@ -62,6 +62,10 @@ function(zahlen_add_extras_group GROUP_TARGET)
         ${ZHLN_OPTIONAL_INCLUDE_ROOTS}
     )
 
+    target_link_libraries(${GROUP_TARGET} PRIVATE
+        zahlen_test_support
+    )
+
     zahlen_enable_reflection(${GROUP_TARGET})
 
     # A targeted `--target ${GROUP_TARGET}` build must still stage the data
@@ -115,6 +119,7 @@ set_target_properties(${TARGET_NAME} PROPERTIES
 
 target_link_libraries(${TARGET_NAME} PRIVATE
     zahlen_engine
+    zahlen_test_support
     zahlen_animation zahlen_locomotion zahlen_procedural_animation
     zahlen_gltf_assets
 )
@@ -460,7 +465,7 @@ set_target_properties(${TARGET_NAME} PROPERTIES
 # suite references JPH symbols from its own object file rather than reaching
 # them through the engine's DT_NEEDED entry.
 target_link_libraries(${TARGET_NAME} PRIVATE
-    zahlen_engine zahlen_ui
+    zahlen_engine zahlen_test_support zahlen_ui
     zahlen_serialization
 )
 
@@ -510,6 +515,7 @@ set_target_properties(${TARGET_NAME} PROPERTIES
 
 target_link_libraries(${TARGET_NAME} PRIVATE
     zahlen_engine
+    zahlen_test_support
     zahlen_scripting
 )
 

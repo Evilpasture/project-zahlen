@@ -15,6 +15,7 @@
 #include <Zahlen/COM/IState.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include "LightingRTCommon.hpp"
+#include "helpers/TestScene.hpp"
 
 // ============================================================================
 // Test Suite
@@ -52,32 +53,20 @@ struct ClusteredLightingTestSuite {
                     gfx.rayTracing.enableReflections = false;
                 });
 
-                (void)engine->Assets()->SpawnPlane(120.0f, {0.55f, 0.55f, 0.58f, 1.0f});
+                ZHLN::Test::Scene::AddFloor(*engine, 120.0f, {0.55f, 0.55f, 0.58f, 1.0f});
 
-                auto grayMatRes = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.8f, 0.8f, 0.8f, 1.0f}, .metallic = 0.0f, .roughness = 0.65f});
-                auto redMatRes  = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.9f, 0.1f, 0.1f, 1.0f}, .metallic = 0.0f, .roughness = 0.7f});
-                auto blueMatRes = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.1f, 0.2f, 0.9f, 1.0f}, .metallic = 0.0f, .roughness = 0.85f});
+                const auto grayMat = ZHLN::Test::Scene::MakeMat(rc, {0.8f, 0.8f, 0.8f, 1.0f}, 0.65f, 0.0f);
+                const auto redMat  = ZHLN::Test::Scene::MakeMat(rc, {0.9f, 0.1f, 0.1f, 1.0f}, 0.7f, 0.0f);
+                const auto blueMat = ZHLN::Test::Scene::MakeMat(rc, {0.1f, 0.2f, 0.9f, 1.0f}, 0.85f, 0.0f);
 
-                if (!(ZHLN::Test::ExpectTrue(grayMatRes.HasValue()) && ZHLN::Test::ExpectTrue(redMatRes.HasValue()) &&
-                      ZHLN::Test::ExpectTrue(blueMatRes.HasValue()))) {
+                if (!(ZHLN::Test::ExpectTrue(grayMat.IsValid()) && ZHLN::Test::ExpectTrue(redMat.IsValid()) &&
+                      ZHLN::Test::ExpectTrue(blueMat.IsValid()))) {
                     return std::unexpected(LightingRTTestError::MaterialCreationFailed);
                 }
 
-                (void)engine->Assets()->SpawnBox(
-                    {0.8f, 0.8f, 0.8f},
-                    ZHLN::COM::SpawnPose {.position = {-2.2, 1.0, 0.0}},
-                    *grayMatRes
-                );
-                (void)engine->Assets()->SpawnBox(
-                    {0.7f, 0.7f, 0.7f},
-                    ZHLN::COM::SpawnPose {.position = {0.0, 1.0, -2.0}},
-                    *redMatRes
-                );
-                (void)engine->Assets()->SpawnBox(
-                    {0.7f, 0.7f, 0.7f},
-                    ZHLN::COM::SpawnPose {.position = {2.2, 1.0, 1.0}},
-                    *blueMatRes
-                );
+                ZHLN::Test::Scene::AddBox(*engine, {0.8f, 0.8f, 0.8f}, {-2.2, 1.0, 0.0}, grayMat);
+                ZHLN::Test::Scene::AddBox(*engine, {0.7f, 0.7f, 0.7f}, {0.0, 1.0, -2.0}, redMat);
+                ZHLN::Test::Scene::AddBox(*engine, {0.7f, 0.7f, 0.7f}, {2.2, 1.0, 1.0}, blueMat);
 
                 const ZHLN::Entity sunEnt = reg.Spawn();
                 reg.AttachMany(
@@ -241,20 +230,13 @@ struct ClusteredLightingTestSuite {
                     gfx.post.mode                    = 0;
                 });
 
-                auto diffuseMatRes = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.75f, 0.75f, 0.75f, 1.0f}, .metallic = 0.0f, .roughness = 0.85f});
-                if (!ZHLN::Test::ExpectTrue(diffuseMatRes.HasValue())) {
+                const auto diffuseMat = ZHLN::Test::Scene::MakeMat(rc, {0.75f, 0.75f, 0.75f, 1.0f}, 0.85f, 0.0f);
+                if (!ZHLN::Test::ExpectTrue(diffuseMat.IsValid())) {
                     return std::unexpected(LightingRTTestError::MaterialCreationFailed);
                 }
 
-                (void)engine->Assets()->SpawnPlane(
-                    120.0f, {0.5f, 0.5f, 0.52f, 1.0f},
-                    *diffuseMatRes
-                );
-                (void)engine->Assets()->SpawnBox(
-                    {0.7f, 0.7f, 0.7f},
-                    ZHLN::COM::SpawnPose {.position = {0.0, 0.7, 5.0}},
-                    *diffuseMatRes
-                );
+                ZHLN::Test::Scene::AddFloor(*engine, 120.0f, {0.5f, 0.5f, 0.52f, 1.0f}, diffuseMat);
+                ZHLN::Test::Scene::AddBox(*engine, {0.7f, 0.7f, 0.7f}, {0.0, 0.7, 5.0}, diffuseMat);
 
                 const ZHLN::Entity sunEnt = reg.Spawn();
                 reg.AttachMany(
@@ -476,19 +458,12 @@ struct ClusteredLightingTestSuite {
                     gfx.post.mode                    = 0;
                 });
 
-                auto diffuseMatRes = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.75f, 0.75f, 0.75f, 1.0f}, .metallic = 0.0f, .roughness = 0.85f});
-                if (!ZHLN::Test::ExpectTrue(diffuseMatRes.HasValue())) {
+                const auto diffuseMat = ZHLN::Test::Scene::MakeMat(rc, {0.75f, 0.75f, 0.75f, 1.0f}, 0.85f, 0.0f);
+                if (!ZHLN::Test::ExpectTrue(diffuseMat.IsValid())) {
                     return std::unexpected(LightingRTTestError::MaterialCreationFailed);
                 }
-                (void)engine->Assets()->SpawnPlane(
-                    120.0f, {0.5f, 0.5f, 0.52f, 1.0f},
-                    *diffuseMatRes
-                );
-                (void)engine->Assets()->SpawnBox(
-                    {0.7f, 0.7f, 0.7f},
-                    ZHLN::COM::SpawnPose {.position = {0.0, 0.7, 5.0}},
-                    *diffuseMatRes
-                );
+                ZHLN::Test::Scene::AddFloor(*engine, 120.0f, {0.5f, 0.5f, 0.52f, 1.0f}, diffuseMat);
+                ZHLN::Test::Scene::AddBox(*engine, {0.7f, 0.7f, 0.7f}, {0.0, 0.7, 5.0}, diffuseMat);
 
                 const ZHLN::Entity sunEnt = reg.Spawn();
                 reg.AttachMany(
@@ -623,22 +598,15 @@ struct ClusteredLightingTestSuite {
                 );
 
                 // Neutral diffuse gray floor
-                auto neutralMat = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.8f, 0.8f, 0.8f, 1.0f}, .metallic = 0.0f, .roughness = 0.85f});
-                if (!ZHLN::Test::ExpectTrue(neutralMat.HasValue())) {
+                const auto neutralMat = ZHLN::Test::Scene::MakeMat(rc, {0.8f, 0.8f, 0.8f, 1.0f}, 0.85f, 0.0f);
+                if (!ZHLN::Test::ExpectTrue(neutralMat.IsValid())) {
                     return std::unexpected(LightingRTTestError::MaterialCreationFailed);
                 }
 
-                (void)engine->Assets()->SpawnPlane(
-                    80.0f, {0.8f, 0.8f, 0.8f, 1.0f},
-                    *neutralMat
-                );
+                ZHLN::Test::Scene::AddFloor(*engine, 80.0f, {0.8f, 0.8f, 0.8f, 1.0f}, neutralMat);
 
                 // Central pedestal at quadrant boundary to test additive color mixing
-                (void)engine->Assets()->SpawnBox(
-                    {1.0f, 0.6f, 1.0f},
-                    ZHLN::COM::SpawnPose {.position = {0.0, 0.6, 0.0}},
-                    *neutralMat
-                );
+                ZHLN::Test::Scene::AddBox(*engine, {1.0f, 0.6f, 1.0f}, {0.0, 0.6, 0.0}, neutralMat);
 
                 // 64 Point Lights partitioned into 4 chromatic quadrants (perspective-aligned for yaw=+90 look along +Z):
                 //   World X > 0, Z > 0 -> Screen Top-Left:     Pure Red   (1.0, 0.02, 0.02)
@@ -877,15 +845,12 @@ struct ClusteredLightingTestSuite {
                 });
 
                 // Bright floor to make black tile obvious
-                auto matRes = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.85f, 0.85f, 0.85f, 1.0f}, .metallic = 0.0f, .roughness = 0.7f});
-                if (!ZHLN::Test::ExpectTrue(matRes.HasValue())) {
+                const auto mat = ZHLN::Test::Scene::MakeMat(rc, {0.85f, 0.85f, 0.85f, 1.0f}, 0.7f, 0.0f);
+                if (!ZHLN::Test::ExpectTrue(mat.IsValid())) {
                     return std::unexpected(LightingRTTestError::MaterialCreationFailed);
                 }
 
-                (void)engine->Assets()->SpawnPlane(
-                    80.0f, {0.8f, 0.8f, 0.8f, 1.0f},
-                    *matRes
-                );
+                ZHLN::Test::Scene::AddFloor(*engine, 80.0f, {0.8f, 0.8f, 0.8f, 1.0f}, mat);
 
                 const ZHLN::Entity sunEnt = reg.Spawn();
                 reg.AttachMany(

@@ -117,7 +117,10 @@ struct InspectorState {
         }
         ClearModel();
         const bool animated = !doc->animations.empty();
-        auto spawnedRes = engine->Assets()->Instantiate(uploaded->hash, ZHLN::COM::SpawnAnimationDesc {.isAnimated = animated});
+        auto spawnedRes = engine->Assets()->Instantiate(
+            uploaded->hash,
+            animated ? ZHLN::COM::PrefabSpawnFlags::Animate : ZHLN::COM::PrefabSpawnFlags::None
+        );
         if (!spawnedRes.has_value() || spawnedRes->empty()) {
             status = "Failed to instantiate: " + std::string(path);
             return;
@@ -227,7 +230,7 @@ auto main(int argc, char* argv[]) -> int {
 #endif
 
     // Default studio sun + floor so any dropped model reads immediately.
-    engine->Assets()->SpawnPlane(24.0f, {0.22f, 0.24f, 0.28f, 1.0f});
+    (void)engine->Assets()->SpawnVisual(ZHLN::COM::PlaneMeshDesc {.extent = 24.0f, .color = ZHLN::FVec4 {0.22f, 0.24f, 0.28f, 1.0f}});
     engine->Entities()->Spawn(
         ZHLN::Components::SunTagComponent {},
         ZHLN::Components::LightComponent {

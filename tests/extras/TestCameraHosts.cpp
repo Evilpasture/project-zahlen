@@ -3,8 +3,8 @@
 #include <Camera/TargetCamera.hpp>
 #include <FreeCam/FreeCam.hpp>
 #include <TestsFramework.hpp>
+#include "helpers/TestScene.hpp"
 #include <Zahlen/App.hpp>
-#include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/ECS/Components.hpp>
 #include <Zahlen/Math/Angles.hpp>
@@ -18,13 +18,7 @@ using namespace ZHLN;
 using Test::ExpectEq;
 using Test::ExpectTrue;
 auto CameraEngine() {
-    return COM::CreateEngine(
-        COM::InChain(
-            COM::AppConfig {.appName = String64("Camera hosts"), .logLevel = LogLevel::Quiet},
-            COM::WindowConfig {.width = 160, .height = 120, .vsync = false, .headless = true},
-            COM::RenderConfig {.validationMode = ValidationMode::Off}
-        )
-    );
+    return Test::Scene::CreateHeadlessEngine("Camera hosts", 160, 120);
 }
 struct CameraHostsSuite {
     struct Tests {

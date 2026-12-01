@@ -6,11 +6,11 @@
 // tests/core and is built only when ZHLN_BUILD_EXTRAS is on.
 
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include <Console/Console.hpp>
 #include <Console/ConsoleDebugger.hpp>
 #include <Scripting/ScriptBinder.hpp>
 #include <Scripting/ScriptBinderRegistry.hpp>
-#include <Zahlen/COM/LogicWorldFactory.hpp>
 #include <Zahlen/ECS/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Math/Matrix.hpp>
@@ -97,7 +97,7 @@ struct ConsoleDebuggerTestSuite {
         }
 
         std::expected<void, ZHLN::ErrorCode> help_lists_commands() {
-            auto created = ZHLN::COM::CreateLogicWorld();
+            auto created = ZHLN::Test::Scene::CreateLogicWorld();
             if (!created)
                 return std::unexpected(created.error());
             auto                 world = std::move(*created);
@@ -117,7 +117,7 @@ struct ConsoleDebuggerTestSuite {
         }
 
         std::expected<void, ZHLN::ErrorCode> empty_line_is_a_no_op() {
-            auto created = ZHLN::COM::CreateLogicWorld();
+            auto created = ZHLN::Test::Scene::CreateLogicWorld();
             if (!created)
                 return std::unexpected(created.error());
             auto                 world = std::move(*created);
@@ -129,7 +129,7 @@ struct ConsoleDebuggerTestSuite {
         }
 
         std::expected<void, ZHLN::ErrorCode> unknown_command_reports_help_hint() {
-            auto created = ZHLN::COM::CreateLogicWorld();
+            auto created = ZHLN::Test::Scene::CreateLogicWorld();
             if (!created)
                 return std::unexpected(created.error());
             auto                 world = std::move(*created);
@@ -141,7 +141,7 @@ struct ConsoleDebuggerTestSuite {
         }
 
         std::expected<void, ZHLN::ErrorCode> types_lists_registered_components() {
-            auto created = ZHLN::COM::CreateLogicWorld();
+            auto created = ZHLN::Test::Scene::CreateLogicWorld();
             if (!created)
                 return std::unexpected(created.error());
             auto                 world = std::move(*created);
@@ -156,7 +156,7 @@ struct ConsoleDebuggerTestSuite {
         }
 
         std::expected<void, ZHLN::ErrorCode> type_dumps_fields_or_reports_missing() {
-            auto created = ZHLN::COM::CreateLogicWorld();
+            auto created = ZHLN::Test::Scene::CreateLogicWorld();
             if (!created)
                 return std::unexpected(created.error());
             auto                 world = std::move(*created);
@@ -179,7 +179,7 @@ struct ConsoleDebuggerTestSuite {
         }
 
         std::expected<void, ZHLN::ErrorCode> find_entity_and_inspect() {
-            auto created = ZHLN::COM::CreateLogicWorld();
+            auto created = ZHLN::Test::Scene::CreateLogicWorld();
             if (!created)
                 return std::unexpected(created.error());
             auto               world = std::move(*created);
@@ -217,7 +217,7 @@ struct ConsoleDebuggerTestSuite {
         }
 
         std::expected<void, ZHLN::ErrorCode> get_and_set_component_fields() {
-            auto created = ZHLN::COM::CreateLogicWorld();
+            auto created = ZHLN::Test::Scene::CreateLogicWorld();
             if (!created)
                 return std::unexpected(created.error());
             auto  world = std::move(*created);
@@ -252,7 +252,7 @@ struct ConsoleDebuggerTestSuite {
         }
 
         std::expected<void, ZHLN::ErrorCode> sym_rejects_bad_addresses() {
-            auto created = ZHLN::COM::CreateLogicWorld();
+            auto created = ZHLN::Test::Scene::CreateLogicWorld();
             if (!created)
                 return std::unexpected(created.error());
             auto                 world = std::move(*created);
@@ -268,7 +268,7 @@ struct ConsoleDebuggerTestSuite {
         }
 
         std::expected<void, ZHLN::ErrorCode> patch_reports_lua_unavailable_and_leaves_component_unchanged() {
-            auto created = ZHLN::COM::CreateLogicWorld();
+            auto created = ZHLN::Test::Scene::CreateLogicWorld();
             if (!created)
                 return std::unexpected(created.error());
             auto  world = std::move(*created);

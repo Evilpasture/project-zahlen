@@ -103,34 +103,30 @@ void ClearArena(ZHLN::COM::IEngine& engine, std::span<const ZHLN::Entity> entiti
     gfx.environment.skyGround       = kSkyGround;
     engine.Graphics()->ApplySettings(gfx);
 
-    auto pushSpawned = [&](ZHLN::Entity spawned) {
-        if (spawned != ZHLN::Entity {}) entities.push_back(spawned);
+    auto pushSpawned = [&]<typename BodyID>(const ZHLN::COM::Result<ZHLN::COM::Spawned<BodyID>>& spawned) {
+        if (spawned.HasValue() && spawned.value.entity != ZHLN::Entity {}) entities.push_back(spawned.value.entity);
     };
 
-    pushSpawned(assets.SpawnPlane(24.0f, {0.32f, 0.34f, 0.38f, 1.0f}, ZHLN::COM::SpawnPhysicsDesc {}));
-    pushSpawned(assets.SpawnBox(
-        {1.5f, 1.5f, 1.5f},
-        ZHLN::COM::SpawnPose {.position = {-3.0, 1.5, 0.0}},
-        ZHLN::COM::SpawnPhysicsDesc {},
-        ZHLN::COM::SpawnVisualOverride {.color = {0.85f, 0.35f, 0.20f, 1.0f}, .roughness = 0.35f}
+    pushSpawned(assets.SpawnStatic(ZHLN::COM::PlaneMeshDesc {.extent = 24.0f, .color = ZHLN::FVec4 {0.32f, 0.34f, 0.38f, 1.0f}}));
+    pushSpawned(assets.SpawnStatic(
+        ZHLN::COM::BoxMeshDesc {.halfExtents = {1.5f, 1.5f, 1.5f}},
+        ZHLN::Physics::Pose {.position = {-3.0, 1.5, 0.0}},
+        ZHLN::COM::SpawnVisualOverride {.color = FVec4 {0.85f, 0.35f, 0.20f, 1.0f}, .roughness = 0.35f}
     ));
-    pushSpawned(assets.SpawnSphere(
-        1.25f,
-        ZHLN::COM::SpawnPose {.position = {3.0, 1.25, 0.0}},
-        ZHLN::COM::SpawnPhysicsDesc {},
-        ZHLN::COM::SpawnVisualOverride {.color = {0.20f, 0.55f, 0.85f, 1.0f}, .roughness = 0.20f, .metallic = 0.80f}
+    pushSpawned(assets.SpawnStatic(
+        ZHLN::COM::SphereMeshDesc {.radius = 1.25f},
+        ZHLN::Physics::Pose {.position = {3.0, 1.25, 0.0}},
+        ZHLN::COM::SpawnVisualOverride {.color = FVec4 {0.20f, 0.55f, 0.85f, 1.0f}, .roughness = 0.20f, .metallic = 0.80f}
     ));
-    pushSpawned(assets.SpawnCylinder(
-        0.70f, 3.0f,
-        ZHLN::COM::SpawnPose {.position = {0.0, 1.5, -4.0}},
-        ZHLN::COM::SpawnPhysicsDesc {},
-        ZHLN::COM::SpawnVisualOverride {.color = {0.30f, 0.70f, 0.40f, 1.0f}, .roughness = 0.45f}
+    pushSpawned(assets.SpawnStatic(
+        ZHLN::COM::CylinderMeshDesc {.radius = 0.70f, .height = 3.0f},
+        ZHLN::Physics::Pose {.position = {0.0, 1.5, -4.0}},
+        ZHLN::COM::SpawnVisualOverride {.color = FVec4 {0.30f, 0.70f, 0.40f, 1.0f}, .roughness = 0.45f}
     ));
-    pushSpawned(assets.SpawnCone(
-        1.10f, 2.4f,
-        ZHLN::COM::SpawnPose {.position = {0.0, 1.2, 4.0}},
-        ZHLN::COM::SpawnPhysicsDesc {},
-        ZHLN::COM::SpawnVisualOverride {.color = {0.90f, 0.75f, 0.20f, 1.0f}, .roughness = 0.40f}
+    pushSpawned(assets.SpawnStatic(
+        ZHLN::COM::ConeMeshDesc {.radius = 1.10f, .height = 2.4f},
+        ZHLN::Physics::Pose {.position = {0.0, 1.2, 4.0}},
+        ZHLN::COM::SpawnVisualOverride {.color = FVec4 {0.90f, 0.75f, 0.20f, 1.0f}, .roughness = 0.40f}
     ));
 
     entities.push_back(ents.Spawn(

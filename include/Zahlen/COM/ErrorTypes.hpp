@@ -81,16 +81,9 @@ struct ErrorRecord {
     String32  channel {};
 };
 
-// Chain node carrying a caller-owned registry into CreateEngineRaw /
-// CreateLogicWorldRaw / CreateAppLayerRaw. Null means "create a default".
-struct ErrorConfig {
-    IErrorRegistry* registry = nullptr;
-};
-
 static_assert(std::is_standard_layout_v<ErrorEnumEntry> && std::is_trivially_copyable_v<ErrorEnumEntry>);
 static_assert(std::is_standard_layout_v<LogSource> && std::is_trivially_copyable_v<LogSource>);
 static_assert(std::is_standard_layout_v<ErrorDescription> && std::is_trivially_copyable_v<ErrorDescription>);
 static_assert(std::is_standard_layout_v<ErrorRecord> && std::is_trivially_copyable_v<ErrorRecord>);
-static_assert(std::is_standard_layout_v<ErrorConfig> && std::is_trivially_copyable_v<ErrorConfig>);
 
 } // namespace ZHLN::COM

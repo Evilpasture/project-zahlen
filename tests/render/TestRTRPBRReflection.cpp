@@ -20,6 +20,7 @@
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include "helpers/HeadlessEngineFixture.hpp"
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/ECS/Components.hpp>
@@ -214,24 +215,17 @@ struct RTRPBRReflectionTestSuite {
 
     static auto MakeMat(ZHLN::COM::IEngine& engine, float metallic, float roughness, ZHLN::FVec4 base, ZHLN::FVec4 emissive = ZHLN::FVec4 {0.0f, 0.0f, 0.0f, 1.0f})
         -> std::expected<ZHLN::MaterialID, ZHLN::ErrorCode> {
-        return engine.Graphics()->CreateMaterial(
-            ZHLN::COM::MaterialConfig {.baseColor = base, .emissive = emissive.XYZ(), .metallic = metallic, .roughness = roughness}
-        );
+        const auto mat = ZHLN::Test::Scene::MakeMat(engine, base, roughness, metallic, emissive.XYZ());
+        if (!mat) return std::unexpected(ZHLN::ErrorCode(RTRPBRError::MaterialCreationFailed));
+        return mat;
     }
 
     static ZHLN::Entity SpawnMirror(ZHLN::COM::IEngine& engine, ZHLN::MaterialID mat) {
-        return engine.Assets()->SpawnPlane(
-            16.0f, {0.85f, 0.85f, 0.88f, 1.0f},
-            mat
-        );
+        return ZHLN::Test::Scene::AddFloor(engine, 16.0f, {0.85f, 0.85f, 0.88f, 1.0f}, mat);
     }
 
     static ZHLN::Entity SpawnEmitter(ZHLN::COM::IEngine& engine, ZHLN::MaterialID mat, float x = 0.0f) {
-        return engine.Assets()->SpawnBox(
-            {2.4f, 1.1f, 0.12f},
-            ZHLN::COM::SpawnPose {.position = {x, 3.2, -1.2}},
-            mat
-        );
+        return ZHLN::Test::Scene::AddBox(engine, {2.4f, 1.1f, 0.12f}, {x, 3.2, -1.2}, mat);
     }
 
     static bool TickFrames(ZHLN::COM::IEngine& engine, uint32_t frames, uint32_t lostBefore) {

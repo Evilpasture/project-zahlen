@@ -130,9 +130,9 @@ auto System::Create(Geometry geometry, const CreateInfo& info) -> std::expected<
         ))
         return fail(COM::Error::InvalidArgument);
     if (info.createPhysics) {
-        const auto body = engine.Simulation()->CreateBody(
+        const auto body = engine.Simulation()->CreateStaticBody(
             Physics::HeightField {.heights = tile.geometry.heights, .sampleCount = n, .worldSize = tile.geometry.worldSize},
-            Physics::StaticBody {.position = info.position.Cast<double>()}
+            Physics::Pose {.position = info.position.Cast<double>()}
         );
         if (!body.HasValue())
             return fail(body.error);

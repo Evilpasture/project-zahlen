@@ -5,8 +5,8 @@
 
 #include "TestsFramework.hpp"
 #include "helpers/ImageTesting.hpp"
+#include "helpers/TestScene.hpp"
 #include <Screenshot/Screenshot.hpp>
-#include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/HostTypes.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IDebugDraw.hpp>
@@ -60,7 +60,7 @@ struct EngineOptions {
             .maxContactConstraints = opts.maxContactConstraints,
             .tempAllocatorSize     = opts.tempAllocatorSize,
         },
-        .appName           = opts.appName,
+        .appName           = String64(opts.appName),
         .width             = opts.width,
         .height            = opts.height,
         .vsync             = false,
@@ -69,7 +69,7 @@ struct EngineOptions {
         .headless          = true,
         .enableMeshShading = opts.enableMeshShading,
     };
-    auto res = ZHLN::COM::CreateEngine(cfg);
+    auto res = ZHLN::Test::Scene::CreateHeadlessEngine(cfg);
     return res ? std::move(*res) : ZHLN::COM::Ref<ZHLN::COM::IEngine>{};
 }
 
@@ -95,15 +95,7 @@ class EngineView {
 static_assert(std::is_trivially_copyable_v<EngineView> && std::is_trivially_destructible_v<EngineView>);
 
 inline void ResetScene(ZHLN::COM::IEngine& engine) {
-    engine.ClearScene();
-    engine.Graphics()->ApplySettings(ZHLN::GraphicsSettings {});
-    auto&      camReg    = *engine.Entities();
-    const auto camEntity = camReg.SingletonEntity<ZHLN::Components::MainCameraTagComponent>();
-    if (camEntity) camReg.Patch<ZHLN::Components::CameraComponent>(*camEntity, [](ZHLN::Components::CameraComponent& c) { c.camera = ZHLN::Camera {}; });
-    const auto primary = engine.PrimaryWindow();
-    engine.SubmitUI(primary, ZHLN::COM::UISubmitInfo {});
-    engine.SetCursorMode(primary, ZHLN::CursorMode::System);
-    engine.CaptureMouse(primary, false);
+    ZHLN::Test::Scene::ResetScene(engine);
 }
 
 namespace Detail {
@@ -234,10 +226,7 @@ class ZHLN_ANNOTATION(ZHLN::Test::FunctionFixture {}) PooledEngine {
 };
 
 inline void DisableAA(ZHLN::COM::IEngine& engine) {
-    ZHLN::GraphicsSettings gfx = engine.Graphics()->Settings();
-    gfx.antiAliasing.mode      = ZHLN::AAMode::None;
-    engine.Graphics()->ApplySettings(gfx);
-    engine.Graphics()->SetAntiAliasing(ZHLN::AAMode::None);
+    ZHLN::Test::Scene::DisableAA(engine);
 }
 
 [[nodiscard]] inline auto ToRgbImage(const ZHLN::CapturedFrame& frame) -> Image::RgbImage {

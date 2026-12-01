@@ -1,9 +1,8 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "helpers/StudioGraphicsProbe.hpp"
+#include "helpers/TestScene.hpp"
 #include <BSP/BSPAssets.hpp>
 #include <TestsFramework.hpp>
-#include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/ECS/Components.hpp>
@@ -230,20 +229,14 @@ struct BSPWorldAssetsSuite {
             using namespace ZHLN;
             using Test::ExpectEq;
             using Test::ExpectTrue;
-            auto created = COM::CreateEngine(
-                COM::InChain(
-                    COM::AppConfig {.appName = String64("COM BSP world"), .logLevel = LogLevel::Quiet},
-                    COM::WindowConfig {.width = 160, .height = 120, .vsync = false, .headless = true},
-                    COM::RenderConfig {.validationMode = ValidationMode::Off}
-                )
-            );
+            auto created = Test::Scene::CreateHeadlessEngine("COM BSP world");
             if (!ExpectTrue(created.has_value()))
                 return {};
-            auto                     engine = std::move(*created);
-            auto&                    assets = *engine->Assets();
-            COM::StudioGraphicsProbe graphics(*engine->Graphics());
-            const auto               root = std::filesystem::temp_directory_path() /
-                                            ("zahlen-bsp-world-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+            auto                        engine = std::move(*created);
+            auto&                       assets = *engine->Assets();
+            Test::GraphicsRollbackProbe graphics(*engine->Graphics());
+            const auto                  root = std::filesystem::temp_directory_path() /
+                                               ("zahlen-bsp-world-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
             std::filesystem::create_directories(root / "materials/source");
             std::ofstream(root / "materials/source/lit.vmt") << "LightmappedGeneric {}";
             std::ofstream(root / "materials/source/glass.vmt") << "VertexLitGeneric {\"$translucent\" \"1\"}";
@@ -259,41 +252,37 @@ struct BSPWorldAssetsSuite {
             auto                       malformed   = document;
             malformed.geometry.parts[0].indices[0] = 100;
             ExpectTrue(!BSP::UploadAsset(assets, graphics, source, malformed, raster).has_value());
-            ExpectEq(graphics.createdMeshes, 0u);
-            ExpectEq(graphics.createdTextures, 0u);
+            ExpectEq(graphics.CreatedMeshes(), 0u);
+            ExpectEq(graphics.CreatedTextures(), 0u);
 
-            graphics.failMaterial = true;
-            auto failed           = BSP::UploadAsset(assets, graphics, source, document, raster);
+            graphics.SetFailMaterial(true);
+            auto failed = BSP::UploadAsset(assets, graphics, source, document, raster);
             ExpectTrue(!failed.has_value());
             if (!failed)
                 ExpectTrue(failed.error() == COM::Error::InvalidArgument);
-            ExpectEq(graphics.createdMeshes, 1u);
-            ExpectEq(graphics.destroyedMeshes, 1u);
-            ExpectEq(graphics.createdTextures, 1u);
-            ExpectEq(graphics.unloadedTextures, 1u);
+            ExpectEq(graphics.CreatedMeshes(), 1u);
+            ExpectEq(graphics.DestroyedMeshes(), 1u);
+            ExpectEq(graphics.CreatedTextures(), 1u);
+            ExpectEq(graphics.UnloadedTextures(), 1u);
             ExpectTrue(!assets.HasPrefab(assets.PrefabHash("world/test")));
-            graphics.failMaterial = false;
-            auto imported         = BSP::UploadAsset(assets, graphics, source, document, raster);
+            graphics.SetFailMaterial(false);
+            auto imported = BSP::UploadAsset(assets, graphics, source, document, raster);
             if (!ExpectTrue(imported.has_value())) {
                 std::filesystem::remove_all(root);
                 return {};
             }
             ExpectEq(imported->textures.size(), size_t {1});
-            const auto count  = graphics.createdMeshes;
+            const auto count  = graphics.CreatedMeshes();
             auto       cached = BSP::UploadAsset(assets, graphics, source, document, raster);
             ExpectTrue(cached.has_value() && cached->textures.empty());
-            ExpectEq(graphics.createdMeshes, count);
+            ExpectEq(graphics.CreatedMeshes(), count);
             // Registration copied the documents and collision data.
             document.geometry = {};
             for (const bool box: {false, true}) {
-                const double offset      = box ? 20.0 : 0.0;
-                const auto   entitiesRes = assets.Instantiate(
-                    imported->hash,
-                    COM::SpawnPose {.position = {offset, 0, 0}},
-                    COM::SpawnPhysicsDesc {.useBoxColliders = box}
-                );
-                if (!ExpectTrue(entitiesRes.has_value() && !entitiesRes->empty())) continue;
-                const auto& entities = *entitiesRes;
+                const double offset   = box ? 20.0 : 0.0;
+                const auto   flags    = box ? COM::PrefabSpawnFlags::BoxColliders : COM::PrefabSpawnFlags::None;
+                const auto   entities = Test::Scene::SpawnStaticPrefab(assets, imported->hash, {offset, 0, 0}, flags);
+                if (!ExpectTrue(!entities.empty())) continue;
                 uint32_t bodies = 0;
                 for (const auto entity: entities) {
                     if (engine->Entities()->Get<Components::StaticBodyComponent>(entity) ||

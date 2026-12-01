@@ -6,7 +6,7 @@
 #include <Animation/Context.hpp>
 #include <Animation/AnimationSystem.hpp>
 #include <TestsFramework.hpp>
-#include <Zahlen/COM/EngineFactory.hpp>
+#include "helpers/TestScene.hpp"
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IFramePipeline.hpp>
@@ -41,10 +41,7 @@ auto FirstTimedTrack(const GLTF::Document& doc) -> int32_t {
 }
 auto RuntimeEngine(bool animated = true) {
     (void)animated;
-    return COM::CreateEngine(COM::InChain(
-        COM::AppConfig {.appName = String64("Engine runtime controls"), .logLevel = LogLevel::Quiet},
-        COM::WindowConfig {.width = 160, .height = 120, .vsync = false, .headless = true}, COM::RenderConfig {.validationMode = ValidationMode::Off}
-    ));
+    return Test::Scene::CreateHeadlessEngine("Engine runtime controls", 160, 120);
 }
 struct RuntimeControlsSuite {
     ProcessScope process;
@@ -66,9 +63,8 @@ struct RuntimeControlsSuite {
                 return {};
             auto       engine   = std::move(*made);
             auto&      entities = *engine->Entities();
-            const auto bodyRes  = engine->Simulation()->CreateCharacter(DVec3 {0, 10, 0});
-            ExpectTrue(bodyRes.HasValue() && bodyRes.value != Physics::CharacterID {});
-            const auto body   = bodyRes.ValueOr(Physics::CharacterID {});
+            const auto body     = Test::Scene::AddCharacter(*engine->Simulation(), DVec3 {0, 10, 0});
+            ExpectTrue(body != Physics::CharacterID {});
             const auto entity = entities.Spawn(
                 Components::CharacterBodyComponent {.bodyID = body}, Components::TransformComponent {},
                 Components::CharacterMotorComponent {.desiredVelocity = {4, 0, 0}}
@@ -112,10 +108,9 @@ struct RuntimeControlsSuite {
             auto asset = GLTF::Upload(*engine->Assets(), *engine->Graphics(), *document, {.buildBLAS = false, .buildColliders = false});
             if (!ExpectTrue(asset.has_value()))
                 return {};
-            const auto partsRes = engine->Assets()->Instantiate(asset->hash, COM::SpawnAnimationDesc {});
-            if (!ExpectTrue(partsRes.has_value() && !partsRes->empty()))
+            const auto parts = Test::Scene::SpawnPrefab(*engine, asset->hash, COM::PrefabSpawnFlags::Animate);
+            if (!ExpectTrue(!parts.empty()))
                 return {};
-            const auto& parts   = *partsRes;
             auto&      entities = *engine->Entities();
             const auto root     = parts.front();
             if (auto* camera = entities.GetSingleton<Components::CameraComponent>()) {
@@ -154,8 +149,8 @@ struct RuntimeControlsSuite {
             ExpectTrue(!entities.IsAlive(root));
             // Reuse the retained cache after scene reset; the old generational
             // animation must not be reused by the newly created instance.
-            const auto recreated = engine->Assets()->Instantiate(asset->hash, COM::SpawnAnimationDesc {});
-            ExpectTrue(recreated.has_value() && !recreated->empty());
+            const auto recreated = Test::Scene::SpawnPrefab(*engine, asset->hash, COM::PrefabSpawnFlags::Animate);
+            ExpectTrue(!recreated.empty());
             Animation::Step(*engine, animCtx, 1.0f / 60.0f); ExpectTrue(engine->Tick(1.0f / 60.0f).HasValue());
             return {};
         }
@@ -176,10 +171,10 @@ struct RuntimeControlsSuite {
             if (!ExpectTrue(asset.has_value()))
                 return {};
             auto&      entities = *engine->Entities();
-            const auto partsRes = engine->Assets()->Instantiate(asset->hash, COM::SpawnAnimationDesc {});
-            if (!ExpectTrue(partsRes.has_value() && !partsRes->empty()))
+            const auto parts    = Test::Scene::SpawnPrefab(*engine, asset->hash, COM::PrefabSpawnFlags::Animate);
+            if (!ExpectTrue(!parts.empty()))
                 return {};
-            const auto root = partsRes->front();
+            const auto root = parts.front();
             Animation::Context animCtx {};
             const int32_t track = FirstTimedTrack(*document);
             ExpectTrue(Animator::Play(entities, root, track));
@@ -207,12 +202,12 @@ struct RuntimeControlsSuite {
             engine->ClearScene();
             Animation::Sync(*engine->Entities(), animCtx);
             ExpectTrue(!entities.IsAlive(root));
-            const auto recreated = engine->Assets()->Instantiate(asset->hash, COM::SpawnAnimationDesc {});
-            if (!ExpectTrue(recreated.has_value() && !recreated->empty()))
+            const auto recreated = Test::Scene::SpawnPrefab(*engine, asset->hash, COM::PrefabSpawnFlags::Animate);
+            if (!ExpectTrue(!recreated.empty()))
                 return {};
-            ExpectTrue(Animator::Play(entities, recreated->front(), track));
+            ExpectTrue(Animator::Play(entities, recreated.front(), track));
             advance();
-            runtime = entities.Get<Animation::AnimatorComponent>(recreated->front());
+            runtime = entities.Get<Animation::AnimatorComponent>(recreated.front());
             ExpectTrue(runtime && runtime->animationID.IsValid() && runtime->animationID != firstHandle);
             // This is a separate simulation-stage gate, not a replacement for
             // the retained full rendered skinning workload above.

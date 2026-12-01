@@ -47,6 +47,7 @@
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include "helpers/HeadlessEngineFixture.hpp"
 
 // clang-format off
@@ -476,7 +477,7 @@ struct ZHLN_ANNOTATION(ZHLN::Test::Priority<100> {}) ZHLN_ANNOTATION(ZHLN::Test:
             .enableMeshShading = std::getenv("ZHLN_TEST_NO_MESH_SHADING") == nullptr,
         };
 
-        auto engineRes = ZHLN::COM::CreateEngine(cfg);
+        auto engineRes = ZHLN::Test::Scene::CreateHeadlessEngine(cfg);
         if (!engineRes) {
             return {};
         }
@@ -522,20 +523,22 @@ struct ZHLN_ANNOTATION(ZHLN::Test::Priority<100> {}) ZHLN_ANNOTATION(ZHLN::Test:
             });
 
             // Ground plane gives the shadow catch + distance reference.
-            (void)engine->Assets()->SpawnPlane(220.0f, {0.55f, 0.55f, 0.58f, 1.0f});
+            ZHLN::Test::Scene::AddFloor(*engine, 220.0f, {0.55f, 0.55f, 0.58f, 1.0f});
 
             // Far-field ramp probe: large red surface crossing the cascade
             // seam at a grazing sun angle (see the constants block). Width
             // scaled so its window avoids every ring window; matte roughness
             // so the glossy floor streak cannot pollute its region.
-            (void)engine->Assets()->SpawnPlane(
-                140.0f, {0.90f, 0.10f, 0.08f, 1.0f},
-                ZHLN::COM::SpawnPose {
-                    .position = {0.0, 0.05, 250.0},
-                    .rotation = ZHLN::Quat::FromEulerDegrees({{-24.0f, 0.0f, 0.0f}}),
-                    .scale    = {0.34f, 1.0f, 1.0f},
-                },
-                ZHLN::COM::SpawnVisualOverride {.roughness = 0.65f}
+            (void)ZHLN::Test::Scene::AddPlane(
+                *engine,
+                140.0f,
+                {0.90f, 0.10f, 0.08f, 1.0f},
+                {0.0, 0.05, 250.0},
+                ZHLN::Quat::FromEulerDegrees({{-24.0f, 0.0f, 0.0f}}),
+                0.65f,
+                0.15f,
+                ZHLN::DrawFlags::None,
+                {0.34f, 1.0f, 1.0f}
             );
 
             // One material per ring: alternating dielectric / metallic branches
@@ -565,19 +568,21 @@ struct ZHLN_ANNOTATION(ZHLN::Test::Priority<100> {}) ZHLN_ANNOTATION(ZHLN::Test:
 
             const auto rings = BuildRingLayout();
             for (uint32_t i = 0; i < kRingCount; ++i) {
-                const auto mat = rc.CreateMaterial(
-                    ZHLN::COM::MaterialConfig {.baseColor = {kMaterials[i].baseColor[0], kMaterials[i].baseColor[1], kMaterials[i].baseColor[2], 1.0f}, .metallic = kMaterials[i].metallic, .roughness = kMaterials[i].roughness}
+                const auto mat = ZHLN::Test::Scene::MakeMat(
+                    rc,
+                    {kMaterials[i].baseColor[0], kMaterials[i].baseColor[1], kMaterials[i].baseColor[2], 1.0f},
+                    kMaterials[i].roughness,
+                    kMaterials[i].metallic
                 );
-                if (!ZHLN::Test::ExpectTrue(mat.HasValue())) {
+                if (!ZHLN::Test::ExpectTrue(mat.IsValid())) {
                     return std::unexpected(DistanceStabilityTestError::EngineInitFailed);
                 }
 
-                ringEntities[i] = engine->Assets()->SpawnBox(
+                ringEntities[i] = ZHLN::Test::Scene::AddBox(
+                    *engine,
                     {rings[i].size, rings[i].size, rings[i].size},
-                    ZHLN::COM::SpawnPose {
-                        .position = {static_cast<double>(rings[i].x), kEyeHeight, static_cast<double>(rings[i].distance)}
-                    },
-                    *mat
+                    {static_cast<double>(rings[i].x), kEyeHeight, static_cast<double>(rings[i].distance)},
+                    mat
                 );
             }
 

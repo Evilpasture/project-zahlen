@@ -1,12 +1,12 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include <Screenshot/Screenshot.hpp>
 #include <Terrain/Terrain.hpp>
 #include <TerrainDiagnostic.hpp>
 #include <Zahlen/App.hpp>
 #include <memory>
-#include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IFramePipeline.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
@@ -21,13 +21,7 @@ using namespace ZHLN;
 using Test::ExpectEq;
 using Test::ExpectTrue;
 auto TerrainEngine() {
-    return COM::CreateEngine(
-        COM::InChain(
-            COM::AppConfig {.appName = String64("COM terrain"), .logLevel = LogLevel::Quiet},
-            COM::WindowConfig {.width = 160, .height = 120, .vsync = false, .headless = true},
-            COM::RenderConfig {.validationMode = ValidationMode::Off}
-        )
-    );
+    return Test::Scene::CreateHeadlessEngine("COM terrain", 160, 120);
 }
 struct TerrainHostSuite {
     struct Tests {

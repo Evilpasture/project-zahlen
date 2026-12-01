@@ -1,11 +1,11 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include <Console/ConsoleDebugger.hpp>
 #include <Scene/Scene.hpp>
 #include <Screenshot/Screenshot.hpp>
 #include <Scripting/ScriptECSBridge.hpp>
-#include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/ECS/Components.hpp>
@@ -30,12 +30,7 @@ auto Logs(const GameConsole& console) {
 struct ConsoleHostSuite {
     struct Tests {
         std::expected<void, ErrorCode> real_scene_console_reads_edits_rejects_raw_native_escape_and_renders() {
-            auto made = COM::CreateEngine(
-                COM::InChain(
-                    COM::WindowConfig {.width = 640, .height = 360, .vsync = false, .headless = true},
-                    COM::RenderConfig {.validationMode = ValidationMode::Off}
-                )
-            );
+            auto made = Test::Scene::CreateHeadlessEngine("Console host", 640, 360);
             if (!made)
                 return std::unexpected(made.error());
             auto         engine = std::move(*made);

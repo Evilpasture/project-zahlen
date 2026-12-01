@@ -4,6 +4,7 @@
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include "helpers/HeadlessEngineFixture.hpp"
 #include "helpers/TargetCameraFixture.hpp"
 #include <Zahlen/Math/Camera.hpp>
@@ -72,23 +73,15 @@ struct CameraLookAtTestSuite {
             auto& rc = *engine->Graphics();
             DisableJitterAndVignette(*engine);
 
-            auto redMatRes   = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {1.0f, 0.0f, 0.0f, 1.0f}, .metallic = 0.0f, .roughness = 0.5f});
-            auto greenMatRes = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.0f, 1.0f, 0.0f, 1.0f}, .metallic = 0.0f, .roughness = 0.5f});
-            if (!redMatRes || !greenMatRes) {
+            const auto redMat   = ZHLN::Test::Scene::MakeMat(rc, {1.0f, 0.0f, 0.0f, 1.0f}, 0.5f, 0.0f);
+            const auto greenMat = ZHLN::Test::Scene::MakeMat(rc, {0.0f, 1.0f, 0.0f, 1.0f}, 0.5f, 0.0f);
+            if (!redMat || !greenMat) {
                 return std::unexpected(CameraLookAtError::EngineInitFailed);
             }
 
             // Default camera looks toward the origin. Put the subject well off that axis.
-            const ZHLN::Entity target = engine->Assets()->SpawnBox(
-                {0.8f, 0.8f, 0.8f},
-                ZHLN::COM::SpawnPose {.position = {4.0, 1.0, 0.0}},
-                *redMatRes
-            );
-            const ZHLN::Entity decoy = engine->Assets()->SpawnBox(
-                {0.8f, 0.8f, 0.8f},
-                ZHLN::COM::SpawnPose {.position = {0.0, 1.0, 0.0}},
-                *greenMatRes
-            );
+            const ZHLN::Entity target = ZHLN::Test::Scene::AddBox(*engine, {0.8f, 0.8f, 0.8f}, {4.0, 1.0, 0.0}, redMat);
+            const ZHLN::Entity decoy  = ZHLN::Test::Scene::AddBox(*engine, {0.8f, 0.8f, 0.8f}, {0.0, 1.0, 0.0}, greenMat);
             ZHLN::Test::ExpectTrue(reg.IsAlive(target));
             ZHLN::Test::ExpectTrue(reg.IsAlive(decoy));
 

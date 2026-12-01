@@ -147,6 +147,14 @@ class CapturedFrameCOM final : public Implements<CapturedFrameCOM, ICapturedFram
 };
 
 [[nodiscard]] constexpr auto MaterialToConfig(const ZHLN::Material& mat) noexcept -> MaterialConfig {
+    AlphaMode alphaMode = AlphaMode::Opaque;
+    if (mat.additiveBlend) {
+        alphaMode = AlphaMode::Additive;
+    } else if (mat.alphaMode == 1U) {
+        alphaMode = AlphaMode::Mask;
+    } else if (mat.alphaMode == 2U) {
+        alphaMode = AlphaMode::Blend;
+    }
     return MaterialConfig {
         .baseColor         = mat.baseColorFactor,
         .emissive          = mat.emissiveFactor.XYZ(),
@@ -160,11 +168,9 @@ class CapturedFrameCOM final : public Implements<CapturedFrameCOM, ICapturedFram
         .pbrMap            = mat.pbrMap,
         .emissiveMap       = mat.emissiveMap,
         .occlusionMap      = mat.occlusionMap,
-        .alphaMode         = mat.alphaMode,
+        .alphaMode         = alphaMode,
         .doubleSided       = mat.doubleSided,
         .unlit             = mat.unlit,
-        .alphaBlend        = !mat.additiveBlend && mat.alphaMode == 2U,
-        .additiveBlend     = mat.additiveBlend,
     };
 }
 
@@ -851,11 +857,15 @@ class Engine final:
         if (!result) return result.error();
         return *result;
     }
-    Result<TextureID> CreateRenderTexture(const ChainInNode* chain) noexcept override {
-        const auto info = ReadNode<RenderTextureCreateInfo>(chain);
-        if (!info.HasValue()) return info.error;
-        if (!info.value.extent.width || !info.value.extent.height) return Error::InvalidArgument;
-        const auto result = Device().CreateRenderTexture(info.value.extent.width, info.value.extent.height, info.value.hdr);
+    Result<TextureID> CreateRenderTexture(Extent2D extent) noexcept override {
+        if (!extent.width || !extent.height) return Error::InvalidArgument;
+        const auto result = Device().CreateRenderTexture(extent.width, extent.height, false);
+        if (!result) return result.error();
+        return *result;
+    }
+    Result<TextureID> CreateHDRRenderTexture(Extent2D extent) noexcept override {
+        if (!extent.width || !extent.height) return Error::InvalidArgument;
+        const auto result = Device().CreateRenderTexture(extent.width, extent.height, true);
         if (!result) return result.error();
         return *result;
     }
@@ -1089,23 +1099,22 @@ class Engine final:
         return MakeArrayViewCopy<SettingEntry>(packed);
     }
 
-    Result<BufferID> CreateBuffer(const ChainInNode* bufferChain) noexcept override {
-        if (bufferChain == nullptr) return Error::NullArgument;
-
-        std::optional<BufferCreateInfo> createInfo;
-        const Result<void>              chainRes =
-            DispatchInChain<BufferCreateInfo>(bufferChain, [&](const BufferCreateInfo& info) -> Result<void> {
-                createInfo = info;
-                return {};
-            });
-        if (!chainRes.HasValue()) return chainRes.error;
-        if (!createInfo.has_value()) return Error::InvalidArgument;
-
+    Result<BufferID> AllocateBuffer(BufferUsage usage, size_t byteSize, uint32_t stride) noexcept override {
+        if (byteSize == 0) return Error::InvalidArgument;
         BufferDesc desc {};
-        desc.usage  = createInfo->usage;
-        desc.data   = std::span<const std::byte>(createInfo->data);
-        desc.size   = createInfo->size != 0 ? createInfo->size : createInfo->data.size;
-        desc.stride = createInfo->stride;
+        desc.usage  = usage;
+        desc.size   = byteSize;
+        desc.stride = stride;
+        return Device().CreateBuffer(desc);
+    }
+
+    Result<BufferID> CreateBuffer(BufferUsage usage, Span<const std::byte> initialData, uint32_t stride) noexcept override {
+        if (initialData.data == nullptr || initialData.size == 0) return Error::InvalidArgument;
+        BufferDesc desc {};
+        desc.usage  = usage;
+        desc.data   = std::span<const std::byte>(initialData);
+        desc.size   = initialData.size;
+        desc.stride = stride;
         return Device().CreateBuffer(desc);
     }
 
@@ -1119,38 +1128,94 @@ class Engine final:
         return {};
     }
 
-    Result<TextureID> CreateTexture(const ChainInNode* textureChain) noexcept override {
-        if (textureChain == nullptr) return Error::NullArgument;
-
-        std::optional<TextureCreateInfo> info;
-        const Result<void>               chainRes =
-            DispatchInChain<TextureCreateInfo>(textureChain, [&](const TextureCreateInfo& tex) -> Result<void> {
-                info = tex;
-                return {};
-            });
-        if (!chainRes.HasValue()) return chainRes.error;
-        if (!info.has_value()) return Error::InvalidArgument;
-        if (info->pixels.data == nullptr || info->pixels.size == 0 || info->extent.width == 0 || info->extent.height == 0) {
+    Result<TextureID> CreateTexture(
+        Extent2D extent, Span<const std::byte> rgba8, bool isSRGB, bool generateMips) noexcept override {
+        if (!Valid(rgba8)) return Error::NullArgument;
+        if (rgba8.size == 0 || extent.width == 0 || extent.height == 0) {
             return Error::InvalidArgument;
         }
-
-        const std::string_view           texName(info->name);
-        const std::span<const std::byte> bytes(info->pixels);
-        if (info->isHDR) {
-            auto hdrRes = Device().CreateTextureHDR(texName, bytes, info->extent, info->generateMips);
-            if (!hdrRes) return hdrRes.error();
-            return *hdrRes;
-        }
-        auto texRes = Device().CreateTexture(texName, bytes, info->extent, info->isSRGB, info->generateMips);
+        auto texRes = Device().CreateTexture(std::string_view {}, std::span<const std::byte>(rgba8), extent, isSRGB, generateMips);
         if (!texRes) return texRes.error();
         return *texRes;
+    }
+
+    Result<TextureID> CreateNamedTexture(
+        StringView name, Extent2D extent, Span<const std::byte> rgba8, bool isSRGB, bool generateMips) noexcept override {
+        if (!Valid(name) || !Valid(rgba8)) return Error::NullArgument;
+        if (rgba8.size == 0 || extent.width == 0 || extent.height == 0) {
+            return Error::InvalidArgument;
+        }
+        auto texRes = Device().CreateTexture(SafeView(name), std::span<const std::byte>(rgba8), extent, isSRGB, generateMips);
+        if (!texRes) return texRes.error();
+        return *texRes;
+    }
+
+    static auto ConvertRgba32fToHalf(Extent2D extent, Span<const float> rgbaFloats) noexcept
+        -> std::expected<std::vector<uint16_t>, ErrorCode> {
+        if (!Valid(rgbaFloats)) return std::unexpected(Error::NullArgument);
+        const uint64_t texels = uint64_t(extent.width) * extent.height;
+        if (!texels || texels > SIZE_MAX / 8 || rgbaFloats.size != texels * 4U) {
+            return std::unexpected(Error::InvalidArgument);
+        }
+        std::vector<uint16_t> halfs(rgbaFloats.size);
+        for (size_t i = 0; i < rgbaFloats.size; ++i) {
+            halfs[i] = Math::FloatToHalf(rgbaFloats.data[i]);
+        }
+        return halfs;
+    }
+
+    Result<TextureID> CreateHDRTexture(
+        Extent2D extent, Span<const float> rgbaFloats, bool generateMips) noexcept override {
+        auto halfs = ConvertRgba32fToHalf(extent, rgbaFloats);
+        if (!halfs.has_value()) return halfs.error();
+        auto hdrRes = Device().CreateTextureHDR(
+            std::string_view {}, std::as_bytes(std::span<const uint16_t>(*halfs)), extent, generateMips);
+        if (!hdrRes) return hdrRes.error();
+        return *hdrRes;
+    }
+
+    Result<TextureID> CreateNamedHDRTexture(
+        StringView name, Extent2D extent, Span<const float> rgbaFloats, bool generateMips) noexcept override {
+        if (!Valid(name)) return Error::NullArgument;
+        auto halfs = ConvertRgba32fToHalf(extent, rgbaFloats);
+        if (!halfs.has_value()) return halfs.error();
+        auto hdrRes = Device().CreateTextureHDR(
+            SafeView(name), std::as_bytes(std::span<const uint16_t>(*halfs)), extent, generateMips);
+        if (!hdrRes) return hdrRes.error();
+        return *hdrRes;
+    }
+
+    Result<TextureID> CreateHDRTexture16F(
+        Extent2D extent, Span<const uint16_t> rgba16f, bool generateMips) noexcept override {
+        if (!Valid(rgba16f)) return Error::NullArgument;
+        const uint64_t texels = uint64_t(extent.width) * extent.height;
+        if (!texels || rgba16f.size != texels * 4U) {
+            return Error::InvalidArgument;
+        }
+        auto hdrRes = Device().CreateTextureHDR(
+            std::string_view {}, std::as_bytes(std::span<const uint16_t>(rgba16f.data, rgba16f.size)), extent, generateMips);
+        if (!hdrRes) return hdrRes.error();
+        return *hdrRes;
+    }
+
+    Result<TextureID> CreateNamedHDRTexture16F(
+        StringView name, Extent2D extent, Span<const uint16_t> rgba16f, bool generateMips) noexcept override {
+        if (!Valid(name) || !Valid(rgba16f)) return Error::NullArgument;
+        const uint64_t texels = uint64_t(extent.width) * extent.height;
+        if (!texels || rgba16f.size != texels * 4U) {
+            return Error::InvalidArgument;
+        }
+        auto hdrRes = Device().CreateTextureHDR(
+            SafeView(name), std::as_bytes(std::span<const uint16_t>(rgba16f.data, rgba16f.size)), extent, generateMips);
+        if (!hdrRes) return hdrRes.error();
+        return *hdrRes;
     }
 
     void UnloadTexture(TextureID handle) noexcept override {
         Device().UnloadTexture(handle);
     }
 
-    static void ApplyMaterialConfigSlice(MaterialBuildDesc& out, const MaterialConfig& node) noexcept {
+    [[nodiscard]] static auto ApplyMaterialConfigSlice(MaterialBuildDesc& out, const MaterialConfig& node) noexcept -> Result<void> {
         out.baseColor         = node.baseColor;
         out.emissive          = FVec4 {node.emissive.x, node.emissive.y, node.emissive.z, 1.0f};
         out.metallic          = node.metallic;
@@ -1165,9 +1230,31 @@ class Engine final:
         out.occlusionMap      = node.occlusionMap;
         out.doubleSided       = node.doubleSided;
         out.unlit             = node.unlit;
-        out.alphaBlend        = node.alphaBlend || node.alphaMode == 2U;
-        out.additiveBlend     = node.additiveBlend;
-        out.alphaMode         = (node.alphaBlend && node.alphaMode == 0U) ? 2U : node.alphaMode;
+        switch (node.alphaMode) {
+            case AlphaMode::Opaque:
+                out.alphaMode     = 0U;
+                out.alphaBlend    = false;
+                out.additiveBlend = false;
+                break;
+            case AlphaMode::Mask:
+                out.alphaMode     = 1U;
+                out.alphaBlend    = false;
+                out.additiveBlend = false;
+                break;
+            case AlphaMode::Blend:
+                out.alphaMode     = 2U;
+                out.alphaBlend    = true;
+                out.additiveBlend = false;
+                break;
+            case AlphaMode::Additive:
+                out.alphaMode     = 2U;
+                out.alphaBlend    = false;
+                out.additiveBlend = true;
+                break;
+            default:
+                return Error::InvalidArgument;
+        }
+        return {};
     }
 
     static auto AssembleMaterialBuildDesc(const ChainInNode* descChain) noexcept -> Result<MaterialBuildDesc> {
@@ -1191,7 +1278,7 @@ class Engine final:
             descChain, [&]<typename NodeT>(const NodeT& node) -> Result<void> {
                 sawSlice = true;
                 if constexpr (std::is_same_v<NodeT, MaterialConfig>) {
-                    ApplyMaterialConfigSlice(desc, node);
+                    return ApplyMaterialConfigSlice(desc, node);
                 } else if constexpr (std::is_same_v<NodeT, MaterialClearcoatDesc>) {
                     desc.clearcoatMap             = node.clearcoatMap;
                     desc.clearcoatRoughnessMap    = node.clearcoatRoughnessMap;
@@ -1298,42 +1385,33 @@ class Engine final:
         Device().UnregisterGPUMaterial(id);
     }
 
-    Result<MeshID> CreateMesh(const ChainInNode* buildChain) noexcept override {
+    Result<MeshID> CreateMesh(const ChainInNode* buildChain, bool buildBLAS) noexcept override {
         if (buildChain == nullptr) return Error::NullArgument;
 
-        MeshBuildOptions                   options {};
-        std::optional<MeshStreamsDesc>     rawStreams;
-        std::optional<BoxMeshDesc>         boxDesc;
-        std::optional<PlaneMeshDesc>       planeDesc;
-        std::optional<SphereMeshDesc>      sphereDesc;
-        std::optional<CylinderMeshDesc>    cylinderDesc;
-        std::optional<ConeMeshDesc>        coneDesc;
-        std::optional<TetrahedronMeshDesc> tetraDesc;
-        uint32_t                           geometryNodeCount = 0;
+        std::optional<MeshStreamsDesc>  rawStreams;
+        std::optional<BoxMeshDesc>      boxDesc;
+        std::optional<PlaneMeshDesc>    planeDesc;
+        std::optional<SphereMeshDesc>   sphereDesc;
+        std::optional<CylinderMeshDesc> cylinderDesc;
+        std::optional<ConeMeshDesc>     coneDesc;
+        uint32_t                        geometryNodeCount = 0;
 
         const Result<void> chainRes =
-            DispatchInChain<MeshBuildOptions, MeshStreamsDesc, BoxMeshDesc, PlaneMeshDesc, SphereMeshDesc,
-                            CylinderMeshDesc, ConeMeshDesc, TetrahedronMeshDesc>(
+            DispatchInChain<MeshStreamsDesc, BoxMeshDesc, PlaneMeshDesc, SphereMeshDesc, CylinderMeshDesc, ConeMeshDesc>(
                 buildChain, [&]<typename NodeT>(const NodeT& node) -> Result<void> {
-                    if constexpr (std::is_same_v<NodeT, MeshBuildOptions>) {
-                        options = node;
-                    } else {
-                        ++geometryNodeCount;
-                        if constexpr (std::is_same_v<NodeT, MeshStreamsDesc>) {
-                            rawStreams = node;
-                        } else if constexpr (std::is_same_v<NodeT, BoxMeshDesc>) {
-                            boxDesc = node;
-                        } else if constexpr (std::is_same_v<NodeT, PlaneMeshDesc>) {
-                            planeDesc = node;
-                        } else if constexpr (std::is_same_v<NodeT, SphereMeshDesc>) {
-                            sphereDesc = node;
-                        } else if constexpr (std::is_same_v<NodeT, CylinderMeshDesc>) {
-                            cylinderDesc = node;
-                        } else if constexpr (std::is_same_v<NodeT, ConeMeshDesc>) {
-                            coneDesc = node;
-                        } else if constexpr (std::is_same_v<NodeT, TetrahedronMeshDesc>) {
-                            tetraDesc = node;
-                        }
+                    ++geometryNodeCount;
+                    if constexpr (std::is_same_v<NodeT, MeshStreamsDesc>) {
+                        rawStreams = node;
+                    } else if constexpr (std::is_same_v<NodeT, BoxMeshDesc>) {
+                        boxDesc = node;
+                    } else if constexpr (std::is_same_v<NodeT, PlaneMeshDesc>) {
+                        planeDesc = node;
+                    } else if constexpr (std::is_same_v<NodeT, SphereMeshDesc>) {
+                        sphereDesc = node;
+                    } else if constexpr (std::is_same_v<NodeT, CylinderMeshDesc>) {
+                        cylinderDesc = node;
+                    } else if constexpr (std::is_same_v<NodeT, ConeMeshDesc>) {
+                        coneDesc = node;
                     }
                     return {};
                 });
@@ -1346,7 +1424,12 @@ class Engine final:
         if (rawStreams.has_value()) {
             const MeshStreamsDesc& s = *rawStreams;
             if (s.positions.data == nullptr || s.positions.size == 0) return Error::InvalidArgument;
-            if (s.indices16.size > 0 && s.indices32.size > 0) return Error::InvalidArgument;
+            if (!Valid(s.indices)) return Error::NullArgument;
+            if (s.indexSize != 0U && s.indexSize != 2U && s.indexSize != 4U) return Error::InvalidArgument;
+            if (s.indexSize == 0U && s.indices.size != 0U) return Error::InvalidArgument;
+            if (s.indexSize != 0U && (s.indices.data == nullptr || s.indices.size == 0U || (s.indices.size % s.indexSize) != 0U)) {
+                return Error::InvalidArgument;
+            }
 
             const size_t vertexCount = s.positions.size;
             if ((s.tangentFrames.size > 0 && s.tangentFrames.size != vertexCount) ||
@@ -1385,19 +1468,19 @@ class Engine final:
                 createdMesh.skinBuffer = gfx.CreateBuffer<BufferUsage::Vertex>(std::span<const VertexSkin>(s.skin));
             }
 
-            if ((s.indices32.data != nullptr && s.indices32.size > 0) ||
-                (s.indices16.data != nullptr && s.indices16.size > 0)) {
-                std::vector<uint32_t>     widenedIndices;
-                std::span<const uint32_t> idxSpan {};
-                if (s.indices32.data != nullptr && s.indices32.size > 0) {
-                    idxSpan = std::span<const uint32_t>(s.indices32);
+            if (s.indexSize != 0U) {
+                const size_t              indexCount = s.indices.size / s.indexSize;
+                std::vector<uint32_t>     widenedIndices(indexCount);
+                if (s.indexSize == 4U) {
+                    std::memcpy(widenedIndices.data(), s.indices.data, s.indices.size);
                 } else {
-                    widenedIndices.resize(s.indices16.size);
-                    for (size_t i = 0; i < s.indices16.size; ++i) {
-                        widenedIndices[i] = s.indices16.data[i];
+                    for (size_t i = 0; i < indexCount; ++i) {
+                        uint16_t idx16 = 0;
+                        std::memcpy(&idx16, s.indices.data + i * sizeof(uint16_t), sizeof(uint16_t));
+                        widenedIndices[i] = idx16;
                     }
-                    idxSpan = std::span<const uint32_t> {widenedIndices};
                 }
+                const std::span<const uint32_t> idxSpan {widenedIndices};
                 createdMesh.indexBuffer         = gfx.CreateBuffer<BufferUsage::Index>(idxSpan);
                 createdMesh.indexCount          = static_cast<uint32_t>(idxSpan.size());
                 const MeshletStreams ml         = gfx.UploadMeshlets(BuildMeshlets(idxSpan, posSpan));
@@ -1413,7 +1496,7 @@ class Engine final:
                 createdMesh.meshletCount        = ml.count;
             }
 
-            if (options.buildBLAS) {
+            if (buildBLAS) {
                 auto blasRes = gfx.BuildMeshBLAS(createdMesh);
                 if (!blasRes && !(blasRes.error() == RenderFeatureError::FeatureNotSupported)) {
                     gfx.DestroyMesh(createdMesh);
@@ -1421,37 +1504,36 @@ class Engine final:
                 }
             }
         } else if (boxDesc.has_value()) {
-            auto built = PrefabFactory::BuildBoxMesh(gfx, boxDesc->halfExtents, boxDesc->color, options.buildBLAS);
+            const FVec4 color = boxDesc->color.ValueOr(FVec4 {0.8f, 0.4f, 0.2f, 1.0f});
+            auto        built = PrefabFactory::BuildBoxMesh(gfx, boxDesc->halfExtents, color, buildBLAS);
             if (!built) [[unlikely]] {
                 return built.error();
             }
             createdMesh = std::move(*built);
         } else if (planeDesc.has_value()) {
-            auto built = PrefabFactory::BuildPlaneMesh(gfx, planeDesc->extent, planeDesc->color, options.buildBLAS);
+            const FVec4 color = planeDesc->color.ValueOr(FVec4 {0.6f, 0.6f, 0.6f, 1.0f});
+            auto        built = PrefabFactory::BuildPlaneMesh(gfx, planeDesc->extent, color, buildBLAS);
             if (!built) [[unlikely]] {
                 return built.error();
             }
             createdMesh = std::move(*built);
         } else if (sphereDesc.has_value()) {
-            auto built = PrefabFactory::BuildSphereMesh(gfx, sphereDesc->radius, sphereDesc->color, options.buildBLAS);
+            const FVec4 color = sphereDesc->color.ValueOr(FVec4 {0.8f, 0.4f, 0.2f, 1.0f});
+            auto        built = PrefabFactory::BuildSphereMesh(gfx, sphereDesc->radius, color, buildBLAS);
             if (!built) [[unlikely]] {
                 return built.error();
             }
             createdMesh = std::move(*built);
         } else if (cylinderDesc.has_value()) {
-            auto built = PrefabFactory::BuildCylinderMesh(gfx, cylinderDesc->radius, cylinderDesc->height, cylinderDesc->color, options.buildBLAS);
+            const FVec4 color = cylinderDesc->color.ValueOr(FVec4 {0.8f, 0.4f, 0.2f, 1.0f});
+            auto        built = PrefabFactory::BuildCylinderMesh(gfx, cylinderDesc->radius, cylinderDesc->height, color, buildBLAS);
             if (!built) [[unlikely]] {
                 return built.error();
             }
             createdMesh = std::move(*built);
         } else if (coneDesc.has_value()) {
-            auto built = PrefabFactory::BuildConeMesh(gfx, coneDesc->radius, coneDesc->height, coneDesc->color, options.buildBLAS);
-            if (!built) [[unlikely]] {
-                return built.error();
-            }
-            createdMesh = std::move(*built);
-        } else if (tetraDesc.has_value()) {
-            auto built = PrefabFactory::BuildTetrahedronMesh(gfx, options.buildBLAS);
+            const FVec4 color = coneDesc->color.ValueOr(FVec4 {0.8f, 0.4f, 0.2f, 1.0f});
+            auto        built = PrefabFactory::BuildConeMesh(gfx, coneDesc->radius, coneDesc->height, color, buildBLAS);
             if (!built) [[unlikely]] {
                 return built.error();
             }
@@ -1459,6 +1541,15 @@ class Engine final:
         }
 
         return gfx.CreateMeshID(createdMesh);
+    }
+
+    Result<MeshID> CreateTetrahedronMesh(bool buildBLAS) noexcept override {
+        RenderContext& gfx   = Device();
+        auto           built = PrefabFactory::BuildTetrahedronMesh(gfx, buildBLAS);
+        if (!built) [[unlikely]] {
+            return built.error();
+        }
+        return gfx.CreateMeshID(*built);
     }
 
     void DestroyMesh(MeshID id) noexcept override {
@@ -1687,7 +1778,7 @@ class Engine final:
     Result<Physics::StaticBodyID> CreateStaticBodyRaw(const ChainInNode* shapeChain) noexcept override {
         if (shapeChain == nullptr) return Error::NullArgument;
 
-        Physics::StaticBody                  role {};
+        Physics::Pose                        pose {};
         Physics::BodyModifiers               mods {};
         uint32_t                             shapeNodeCount = 0;
         std::optional<Physics::ShapeVariant> builtShape;
@@ -1695,11 +1786,11 @@ class Engine final:
         const Result<void> chainRes =
             DispatchInChain<Physics::Box, Physics::Sphere, Physics::Capsule, Physics::Cylinder, Physics::Plane,
                             Physics::TriangleMesh, Physics::MeshAsset, Physics::HeightField, Physics::Compound,
-                            Physics::StaticBody, Physics::SurfaceMaterial, Physics::PhysicsMaterialID,
+                            Physics::Pose, Physics::SurfaceMaterial, Physics::PhysicsMaterialID,
                             Physics::CollisionFilter, Physics::MovingBroadphase, Physics::Sensor>(
                 shapeChain, [&]<typename NodeT>(const NodeT& node) -> Result<void> {
-                    if constexpr (std::is_same_v<NodeT, Physics::StaticBody>) {
-                        role = node;
+                    if constexpr (std::is_same_v<NodeT, Physics::Pose>) {
+                        pose = node;
                     } else if constexpr (std::is_same_v<NodeT, Physics::SurfaceMaterial>) {
                         if (mods.hasMaterialID) return Error::DuplicateExtension;
                         mods.surface    = node;
@@ -1713,7 +1804,7 @@ class Engine final:
                     } else if constexpr (std::is_same_v<NodeT, Physics::MovingBroadphase>) {
                         mods.movingBroadphase = true;
                     } else if constexpr (std::is_same_v<NodeT, Physics::Sensor>) {
-                        mods.isSensor           = node.enabled;
+                        mods.isSensor           = true;
                         mods.detectStaticBodies = node.detectStaticBodies;
                     } else {
                         ++shapeNodeCount;
@@ -1743,7 +1834,7 @@ class Engine final:
                         const auto assetCheck = VerifyCompoundAssets(shape, Library());
                         if (!assetCheck.HasValue()) return assetCheck.error;
                     }
-                    const auto created = Sim().CreateBody(shape, role, mods);
+                    const auto created = Sim().CreateStaticBody(shape, pose, mods);
                     if (created == Physics::StaticBodyID {}) return Error::InvalidArgument;
                     return created;
                 } else {
@@ -1757,18 +1848,18 @@ class Engine final:
     Result<Physics::KinematicBodyID> CreateKinematicBodyRaw(const ChainInNode* shapeChain) noexcept override {
         if (shapeChain == nullptr) return Error::NullArgument;
 
-        Physics::KinematicBody               role {};
+        Physics::Pose                        pose {};
         Physics::BodyModifiers               mods {};
         uint32_t                             shapeNodeCount = 0;
         std::optional<Physics::ShapeVariant> builtShape;
 
         const Result<void> chainRes =
             DispatchInChain<Physics::Box, Physics::Sphere, Physics::Capsule, Physics::Cylinder, Physics::Compound,
-                            Physics::KinematicBody, Physics::SurfaceMaterial, Physics::PhysicsMaterialID,
+                            Physics::Pose, Physics::SurfaceMaterial, Physics::PhysicsMaterialID,
                             Physics::CollisionFilter, Physics::Sensor>(
                 shapeChain, [&]<typename NodeT>(const NodeT& node) -> Result<void> {
-                    if constexpr (std::is_same_v<NodeT, Physics::KinematicBody>) {
-                        role = node;
+                    if constexpr (std::is_same_v<NodeT, Physics::Pose>) {
+                        pose = node;
                     } else if constexpr (std::is_same_v<NodeT, Physics::SurfaceMaterial>) {
                         if (mods.hasMaterialID) return Error::DuplicateExtension;
                         mods.surface    = node;
@@ -1780,7 +1871,7 @@ class Engine final:
                     } else if constexpr (std::is_same_v<NodeT, Physics::CollisionFilter>) {
                         mods.filter = node;
                     } else if constexpr (std::is_same_v<NodeT, Physics::Sensor>) {
-                        mods.isSensor           = node.enabled;
+                        mods.isSensor           = true;
                         mods.detectStaticBodies = node.detectStaticBodies;
                     } else {
                         ++shapeNodeCount;
@@ -1800,7 +1891,7 @@ class Engine final:
                             return Error::InvalidArgument;
                         }
                     }
-                    const auto created = Sim().CreateBody(shape, role, mods);
+                    const auto created = Sim().CreateKinematicBody(shape, pose, mods);
                     if (created == Physics::KinematicBodyID {}) return Error::InvalidArgument;
                     return created;
                 } else {
@@ -1814,18 +1905,21 @@ class Engine final:
     Result<Physics::DynamicBodyID> CreateDynamicBodyRaw(const ChainInNode* shapeChain) noexcept override {
         if (shapeChain == nullptr) return Error::NullArgument;
 
-        Physics::DynamicBody                 role {};
+        Physics::Pose                        pose {};
+        Physics::DynamicMotion               motion {};
         Physics::BodyModifiers               mods {};
         uint32_t                             shapeNodeCount = 0;
         std::optional<Physics::ShapeVariant> builtShape;
 
         const Result<void> chainRes =
             DispatchInChain<Physics::Box, Physics::Sphere, Physics::Capsule, Physics::Cylinder, Physics::Compound,
-                            Physics::DynamicBody, Physics::SurfaceMaterial, Physics::PhysicsMaterialID,
+                            Physics::Pose, Physics::DynamicMotion, Physics::SurfaceMaterial, Physics::PhysicsMaterialID,
                             Physics::CollisionFilter, Physics::Sensor>(
                 shapeChain, [&]<typename NodeT>(const NodeT& node) -> Result<void> {
-                    if constexpr (std::is_same_v<NodeT, Physics::DynamicBody>) {
-                        role = node;
+                    if constexpr (std::is_same_v<NodeT, Physics::Pose>) {
+                        pose = node;
+                    } else if constexpr (std::is_same_v<NodeT, Physics::DynamicMotion>) {
+                        motion = node;
                     } else if constexpr (std::is_same_v<NodeT, Physics::SurfaceMaterial>) {
                         if (mods.hasMaterialID) return Error::DuplicateExtension;
                         mods.surface    = node;
@@ -1837,7 +1931,7 @@ class Engine final:
                     } else if constexpr (std::is_same_v<NodeT, Physics::CollisionFilter>) {
                         mods.filter = node;
                     } else if constexpr (std::is_same_v<NodeT, Physics::Sensor>) {
-                        mods.isSensor           = node.enabled;
+                        mods.isSensor           = true;
                         mods.detectStaticBodies = node.detectStaticBodies;
                     } else {
                         ++shapeNodeCount;
@@ -1857,7 +1951,7 @@ class Engine final:
                             return Error::InvalidArgument;
                         }
                     }
-                    const auto created = Sim().CreateBody(shape, role, mods);
+                    const auto created = Sim().CreateDynamicBody(shape, pose, motion, mods);
                     if (created == Physics::DynamicBodyID {}) return Error::InvalidArgument;
                     return created;
                 } else {
@@ -1871,7 +1965,7 @@ class Engine final:
     Result<Physics::CharacterID> CreateCharacterRaw(const ChainInNode* shapeChain) noexcept override {
         if (shapeChain == nullptr) {
             // Historical default: capsule hull at the origin.
-            const auto created = Sim().CreateBody(
+            const auto created = Sim().CreateCharacter(
                 Physics::Capsule {.halfHeight = 0.5F, .radius = 0.3F}, Physics::CharacterBody {}, Physics::BodyModifiers {});
             if (created == Physics::CharacterID {}) return Error::InvalidArgument;
             return created;
@@ -1879,15 +1973,23 @@ class Engine final:
 
         Physics::CharacterBody               role {};
         Physics::BodyModifiers               mods {};
+        bool                                 sawPose = false;
+        bool                                 sawRole = false;
         uint32_t                             shapeNodeCount = 0;
         std::optional<Physics::ShapeVariant> builtShape;
 
         const Result<void> chainRes =
             DispatchInChain<Physics::Box, Physics::Sphere, Physics::Capsule, Physics::Cylinder, Physics::Compound,
-                            Physics::CharacterBody, Physics::CollisionFilter>(
+                            Physics::Pose, Physics::CharacterBody, Physics::CollisionFilter>(
                 shapeChain, [&]<typename NodeT>(const NodeT& node) -> Result<void> {
-                    if constexpr (std::is_same_v<NodeT, Physics::CharacterBody>) {
-                        role = node;
+                    if constexpr (std::is_same_v<NodeT, Physics::Pose>) {
+                        if (sawRole) return Error::DuplicateExtension;
+                        sawPose       = true;
+                        role.position = node.position;
+                    } else if constexpr (std::is_same_v<NodeT, Physics::CharacterBody>) {
+                        if (sawPose) return Error::DuplicateExtension;
+                        sawRole = true;
+                        role    = node;
                     } else if constexpr (std::is_same_v<NodeT, Physics::CollisionFilter>) {
                         mods.filter = node;
                     } else {
@@ -1908,7 +2010,7 @@ class Engine final:
                             return Error::InvalidArgument;
                         }
                     }
-                    const auto created = Sim().CreateBody(shape, role, mods);
+                    const auto created = Sim().CreateCharacter(shape, role, mods);
                     if (created == Physics::CharacterID {}) return Error::InvalidArgument;
                     return created;
                 } else {
@@ -2172,84 +2274,115 @@ class Engine final:
     }
 
     struct SpawnUnpackState {
-        bool                              sawPhysicsSlice        = false;
-        bool                              sawFilterSlice         = false;
-        bool                              sawMaterialIdSlice     = false;
-        bool                              sawMaterialConfigSlice = false;
-        std::optional<MaterialConfig>  inlineMaterial         = std::nullopt;
+        bool                          sawMaterialIdSlice     = false;
+        bool                          sawMaterialConfigSlice = false;
+        std::optional<MaterialConfig> inlineMaterial         = std::nullopt;
     };
 
-    static constexpr void ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
-                                          const SpawnPose& pose) noexcept {
+    static constexpr auto ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
+                                          const Physics::Pose& pose) noexcept -> Result<void> {
         (void)state;
         out.position = pose.position;
         out.rotation = pose.rotation;
         out.scale    = pose.scale;
+        return {};
     }
 
-    static constexpr void ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
-                                          const SpawnPhysicsDesc& phys) noexcept {
-        state.sawPhysicsSlice  = true;
-        out.createPhysics      = phys.createPhysics;
-        out.isStaticPhysics    = phys.isStatic;
-        out.isKinematicPhysics = phys.isKinematic;
-        out.startAsleep        = phys.startAsleep;
-        out.useBoxColliders    = phys.useBoxColliders;
-        if (!state.sawFilterSlice) {
-            out.physicsCategory = phys.category;
-            out.physicsMask     = phys.mask;
-        }
-    }
-
-    static constexpr void ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
-                                          const Physics::CollisionFilter& filter) noexcept {
-        state.sawFilterSlice = true;
-        out.physicsCategory  = filter.category;
-        out.physicsMask      = filter.mask;
-    }
-
-    static constexpr void ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
-                                          const SpawnVisualOverride& vis) noexcept {
+    static constexpr auto ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
+                                          const Physics::DynamicMotion& motion) noexcept -> Result<void> {
         (void)state;
-        out.hasVisualOverride = true;
-        out.color             = vis.color;
-        out.roughness         = vis.roughness;
-        out.metallic          = vis.metallic;
-        out.drawFlags         = vis.drawFlags;
+        out.velocity    = motion.velocity;
+        out.startAsleep = motion.startAsleep;
+        return {};
     }
 
-    static constexpr void ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
-                                          MaterialID matId) noexcept {
+    static constexpr auto ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
+                                          const Physics::SurfaceMaterial& surface) noexcept -> Result<void> {
+        (void)state;
+        if (out.bodyModifiers.hasMaterialID) return Error::DuplicateExtension;
+        out.bodyModifiers.surface    = surface;
+        out.bodyModifiers.hasSurface = true;
+        return {};
+    }
+
+    static constexpr auto ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
+                                          Physics::PhysicsMaterialID matId) noexcept -> Result<void> {
+        (void)state;
+        if (out.bodyModifiers.hasSurface) return Error::DuplicateExtension;
+        out.bodyModifiers.materialID    = matId;
+        out.bodyModifiers.hasMaterialID = true;
+        return {};
+    }
+
+    static constexpr auto ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
+                                          const Physics::CollisionFilter& filter) noexcept -> Result<void> {
+        (void)state;
+        out.bodyModifiers.filter = filter;
+        return {};
+    }
+
+    static constexpr auto ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
+                                          const Physics::MovingBroadphase&) noexcept -> Result<void> {
+        (void)state;
+        out.bodyModifiers.movingBroadphase = true;
+        return {};
+    }
+
+    static constexpr auto ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
+                                          const Physics::Sensor& sensor) noexcept -> Result<void> {
+        (void)state;
+        out.bodyModifiers.isSensor           = true;
+        out.bodyModifiers.detectStaticBodies = sensor.detectStaticBodies;
+        return {};
+    }
+
+    static constexpr auto ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
+                                          const SpawnVisualOverride& vis) noexcept -> Result<void> {
+        (void)state;
+        if (vis.color.HasValue()) {
+            out.hasColorOverride = true;
+            out.color            = vis.color.value;
+        }
+        if (vis.roughness.HasValue()) {
+            out.hasRoughnessOverride = true;
+            out.roughness            = vis.roughness.value;
+        }
+        if (vis.metallic.HasValue()) {
+            out.hasMetallicOverride = true;
+            out.metallic            = vis.metallic.value;
+        }
+        return {};
+    }
+
+    static constexpr auto ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
+                                          DrawFlags flags) noexcept -> Result<void> {
+        (void)state;
+        out.drawFlags = flags;
+        return {};
+    }
+
+    static constexpr auto ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
+                                          MaterialID matId) noexcept -> Result<void> {
         state.sawMaterialIdSlice  = true;
         out.materialOverrideAsset = matId;
+        return {};
     }
 
-    static constexpr void ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
-                                          const MaterialConfig& cfg) noexcept {
+    static constexpr auto ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
+                                          const MaterialConfig& cfg) noexcept -> Result<void> {
         (void)out;
         state.sawMaterialConfigSlice = true;
         state.inlineMaterial         = cfg;
+        return {};
     }
 
-    static constexpr void ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
-                                          const SpawnAnimationDesc& anim) noexcept {
+    static constexpr auto ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
+                                          PrefabSpawnFlags flags) noexcept -> Result<void> {
         (void)state;
-        out.isAnimated = anim.isAnimated;
-    }
-
-    static constexpr void ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
-                                          const SpawnLightingDesc& light) noexcept {
-        (void)state;
-        out.emissiveVirtualLights = light.emissiveVirtualLights;
-    }
-
-    static constexpr void ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
-                                          const Physics::Sensor& sensor) noexcept {
-        out.isSensor                 = sensor.enabled;
-        out.sensorDetectStaticBodies = sensor.detectStaticBodies;
-        if (!state.sawPhysicsSlice && sensor.enabled) {
-            out.createPhysics = true;
-        }
+        out.isAnimated            = HasFlag(flags, PrefabSpawnFlags::Animate);
+        out.emissiveVirtualLights = HasFlag(flags, PrefabSpawnFlags::EmissiveVirtualLights);
+        out.useBoxColliders      |= HasFlag(flags, PrefabSpawnFlags::BoxColliders);
+        return {};
     }
 
     auto FinalizeSpawnMaterialOverride(PrefabFactory::SpawnParams& params, const SpawnUnpackState& state) noexcept -> Result<void> {
@@ -2264,7 +2397,9 @@ class Engine final:
         }
         if (state.inlineMaterial.has_value()) {
             MaterialBuildDesc buildDesc {};
-            ApplyMaterialConfigSlice(buildDesc, *state.inlineMaterial);
+            if (const auto sliceRes = ApplyMaterialConfigSlice(buildDesc, *state.inlineMaterial); !sliceRes.HasValue()) {
+                return sliceRes.error;
+            }
             const MaterialID id = HashMaterialBuildDescID(buildDesc);
             if (const auto existing = Device().GetGPUMaterial(id)) {
                 params.materialOverrideAsset = id;
@@ -2280,15 +2415,15 @@ class Engine final:
         return {};
     }
 
-    Result<IArrayView<Entity>*> InstantiateRaw(uint64_t hash, const ChainInNode* spawnChain) noexcept override {
-        PrefabFactory::SpawnParams params {};
-        SpawnUnpackState           unpackState {};
+    template <typename... AllowedSlices>
+    auto InstantiatePrefabImpl(uint64_t hash, const ChainInNode* spawnChain, PrefabFactory::SpawnParams params) noexcept
+        -> Result<IArrayView<Entity>*> {
+        SpawnUnpackState unpackState {};
         if (spawnChain != nullptr) {
             const Result<void> chainRes =
-                DispatchInChain<SpawnPose, SpawnPhysicsDesc, SpawnVisualOverride, SpawnAnimationDesc, SpawnLightingDesc, MaterialID, MaterialConfig, Physics::Sensor, Physics::CollisionFilter>(
+                DispatchInChain<AllowedSlices...>(
                     spawnChain, [&](const auto& slice) noexcept -> Result<void> {
-                        ApplySpawnSlice(params, unpackState, slice);
-                        return {};
+                        return ApplySpawnSlice(params, unpackState, slice);
                     }
                 );
             if (!chainRes.HasValue()) return chainRes.error;
@@ -2308,20 +2443,77 @@ class Engine final:
         return MakeArrayView<Entity>(std::move(spawned));
     }
 
-    Result<Entity> SpawnPrimitive(const ChainInNode* primitiveChain) noexcept override {
-        const auto failSpawn = [this](ErrorCode code, std::string_view detail) noexcept -> Result<Entity> {
-            if (m_errors) {
-                m_errors->RecordDetail(
-                    code,
-                    LogSource {.function = StringView("IAssetLibrary::SpawnPrimitive"), .channel = StringView("Engine.Assets")},
-                    StringView(detail)
-                );
-            }
-            return code;
-        };
-        if (primitiveChain == nullptr) return failSpawn(Error::NullArgument, "SpawnPrimitive received null chain");
+    Result<IArrayView<Entity>*> InstantiateRaw(uint64_t hash, const ChainInNode* spawnChain) noexcept override {
+        PrefabFactory::SpawnParams params {};
+        params.createPhysics = false;
+        return InstantiatePrefabImpl<
+            Physics::Pose, PrefabSpawnFlags, SpawnVisualOverride, DrawFlags, MaterialID, MaterialConfig>(
+            hash, spawnChain, params
+        );
+    }
 
-        PrefabFactory::SpawnParams      params {};
+    Result<IArrayView<Entity>*> InstantiateStaticRaw(uint64_t hash, const ChainInNode* spawnChain) noexcept override {
+        PrefabFactory::SpawnParams params {};
+        params.createPhysics      = true;
+        params.isStaticPhysics    = true;
+        params.isKinematicPhysics = false;
+        return InstantiatePrefabImpl<
+            Physics::Pose, PrefabSpawnFlags, SpawnVisualOverride, DrawFlags, MaterialID, MaterialConfig,
+            Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter,
+            Physics::MovingBroadphase, Physics::Sensor>(
+            hash, spawnChain, params
+        );
+    }
+
+    Result<IArrayView<Entity>*> InstantiateDynamicRaw(uint64_t hash, const ChainInNode* spawnChain) noexcept override {
+        PrefabFactory::SpawnParams params {};
+        params.createPhysics      = true;
+        params.isStaticPhysics    = false;
+        params.isKinematicPhysics = false;
+        params.useBoxColliders    = true;
+        return InstantiatePrefabImpl<
+            Physics::Pose, Physics::DynamicMotion, PrefabSpawnFlags, SpawnVisualOverride, DrawFlags,
+            MaterialID, MaterialConfig, Physics::SurfaceMaterial, Physics::PhysicsMaterialID,
+            Physics::CollisionFilter, Physics::Sensor>(
+            hash, spawnChain, params
+        );
+    }
+
+    Result<IArrayView<Entity>*> InstantiateKinematicRaw(uint64_t hash, const ChainInNode* spawnChain) noexcept override {
+        PrefabFactory::SpawnParams params {};
+        params.createPhysics      = true;
+        params.isStaticPhysics    = true;
+        params.isKinematicPhysics = true;
+        params.useBoxColliders    = true;
+        return InstantiatePrefabImpl<
+            Physics::Pose, PrefabSpawnFlags, SpawnVisualOverride, DrawFlags, MaterialID, MaterialConfig,
+            Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter, Physics::Sensor>(
+            hash, spawnChain, params
+        );
+    }
+
+    auto RecordSpawnFailure(ErrorCode code, std::string_view fnName, std::string_view detail) noexcept -> ErrorCode {
+        if (m_errors) {
+            m_errors->RecordDetail(
+                code,
+                LogSource {.function = StringView(fnName), .channel = StringView("Engine.Assets")},
+                StringView(detail)
+            );
+        }
+        return code;
+    }
+
+    template <bool AllowPlane, typename... AllowedSlices>
+    auto SpawnPrimitiveEntityImpl(
+        const ChainInNode*         primitiveChain,
+        bool                       buildBLAS,
+        PrefabFactory::SpawnParams params,
+        std::string_view           fnName
+    ) noexcept -> Result<Entity> {
+        if (primitiveChain == nullptr) {
+            return RecordSpawnFailure(Error::NullArgument, fnName, "Primitive spawn received null chain");
+        }
+
         SpawnUnpackState                unpackState {};
         std::optional<BoxMeshDesc>      boxDesc;
         std::optional<PlaneMeshDesc>    planeDesc;
@@ -2329,83 +2521,180 @@ class Engine final:
         std::optional<CylinderMeshDesc> cylinderDesc;
         std::optional<ConeMeshDesc>     coneDesc;
         uint32_t                        shapeCount = 0;
-        MeshBuildOptions                options {.buildBLAS = true};
 
-        const Result<void> chainRes =
-            DispatchInChain<MeshBuildOptions, SpawnPose, SpawnPhysicsDesc, SpawnVisualOverride, SpawnAnimationDesc, SpawnLightingDesc, MaterialID, MaterialConfig, Physics::Sensor, Physics::CollisionFilter, BoxMeshDesc, PlaneMeshDesc, SphereMeshDesc, CylinderMeshDesc, ConeMeshDesc>(
-                primitiveChain, [&]<typename NodeT>(const NodeT& node) -> Result<void> {
-                    if constexpr (std::is_same_v<NodeT, MeshBuildOptions>) {
-                        options = node;
-                    } else if constexpr (SpawnSlice<NodeT>) {
-                        ApplySpawnSlice(params, unpackState, node);
-                    } else {
-                        ++shapeCount;
-                        if constexpr (std::is_same_v<NodeT, BoxMeshDesc>) {
-                            boxDesc = node;
-                        } else if constexpr (std::is_same_v<NodeT, PlaneMeshDesc>) {
-                            planeDesc = node;
-                        } else if constexpr (std::is_same_v<NodeT, SphereMeshDesc>) {
-                            sphereDesc = node;
-                        } else if constexpr (std::is_same_v<NodeT, CylinderMeshDesc>) {
-                            cylinderDesc = node;
-                        } else if constexpr (std::is_same_v<NodeT, ConeMeshDesc>) {
-                            coneDesc = node;
-                        }
-                    }
-                    return {};
-                }
-            );
-        if (!chainRes.HasValue()) return failSpawn(chainRes.error, "SpawnPrimitive chain validation failed");
-        if (shapeCount != 1U) return failSpawn(Error::InvalidArgument, "SpawnPrimitive requires exactly one primitive shape node");
+        auto parseNode = [&]<typename NodeT>(const NodeT& node) -> Result<void> {
+            if constexpr (std::is_same_v<NodeT, BoxMeshDesc>) {
+                ++shapeCount;
+                boxDesc = node;
+                return {};
+            } else if constexpr (std::is_same_v<NodeT, PlaneMeshDesc>) {
+                ++shapeCount;
+                planeDesc = node;
+                return {};
+            } else if constexpr (std::is_same_v<NodeT, SphereMeshDesc>) {
+                ++shapeCount;
+                sphereDesc = node;
+                return {};
+            } else if constexpr (std::is_same_v<NodeT, CylinderMeshDesc>) {
+                ++shapeCount;
+                cylinderDesc = node;
+                return {};
+            } else if constexpr (std::is_same_v<NodeT, ConeMeshDesc>) {
+                ++shapeCount;
+                coneDesc = node;
+                return {};
+            } else {
+                return ApplySpawnSlice(params, unpackState, node);
+            }
+        };
+
+        const Result<void> chainRes = [&]() noexcept -> Result<void> {
+            if constexpr (AllowPlane) {
+                return DispatchInChain<BoxMeshDesc, PlaneMeshDesc, SphereMeshDesc, CylinderMeshDesc, ConeMeshDesc, AllowedSlices...>(
+                    primitiveChain, parseNode
+                );
+            } else {
+                return DispatchInChain<BoxMeshDesc, SphereMeshDesc, CylinderMeshDesc, ConeMeshDesc, AllowedSlices...>(
+                    primitiveChain, parseNode
+                );
+            }
+        }();
+
+        if (!chainRes.HasValue()) return RecordSpawnFailure(chainRes.error, fnName, "Primitive spawn chain validation failed");
+        if (shapeCount != 1U) return RecordSpawnFailure(Error::InvalidArgument, fnName, "Primitive spawn requires exactly one shape node");
         const Result<void> matRes = FinalizeSpawnMaterialOverride(params, unpackState);
-        if (!matRes.HasValue()) return failSpawn(matRes.error, "SpawnPrimitive material override invalid");
+        if (!matRes.HasValue()) return RecordSpawnFailure(matRes.error, fnName, "Primitive spawn material override invalid");
+
+        auto resolveDescColor = [&](const Option<FVec4>& descColor) noexcept -> Option<FVec4> {
+            if (params.hasColorOverride) return params.color;
+            if (descColor.HasValue() && descColor.value.w >= 0.0F) return descColor.value;
+            return std::nullopt;
+        };
 
         if (boxDesc.has_value()) {
-            PrefabFactory::SpawnParams resolved       = params;
-            const FVec4                effectiveColor = params.color.w >= 0.0F ? params.color : boxDesc->color;
-            if (effectiveColor.w >= 0.0F) {
-                resolved.color = effectiveColor;
+            PrefabFactory::SpawnParams resolved = params;
+            if (const Option<FVec4> effectiveColor = resolveDescColor(boxDesc->color)) {
+                resolved.hasColorOverride = true;
+                resolved.color            = *effectiveColor;
                 if (resolved.materialOverride.pipeline == PipelineID {}) {
-                    resolved.materialOverride.baseColorFactor = effectiveColor;
+                    resolved.materialOverride.baseColorFactor = *effectiveColor;
                 }
             }
-            const auto spawned = PrefabFactory::CreateBoxConfigured(*m_engine, boxDesc->halfExtents, resolved, options.buildBLAS);
-            if (!spawned) return failSpawn(spawned.error(), "SpawnBox failed");
+            const auto spawned = PrefabFactory::CreateBoxConfigured(*m_engine, boxDesc->halfExtents, resolved, buildBLAS);
+            if (!spawned) return RecordSpawnFailure(spawned.error(), fnName, "SpawnBox failed");
             return *spawned;
         }
-        if (planeDesc.has_value()) {
-            const FVec4 planeColor = params.color.w >= 0.0F
-                ? params.color
-                : (planeDesc->color.w >= 0.0F ? planeDesc->color : FVec4 {0.6F, 0.6F, 0.6F, 1.0F});
-            const auto spawned = PrefabFactory::CreatePlaneConfigured(*m_engine, planeDesc->extent, planeColor, params, options.buildBLAS);
-            if (!spawned) return failSpawn(spawned.error(), "SpawnPlane failed");
-            return *spawned;
+        if constexpr (AllowPlane) {
+            if (planeDesc.has_value()) {
+                const Option<FVec4> effectiveColor = resolveDescColor(planeDesc->color);
+                const FVec4         planeColor     = effectiveColor.ValueOr(FVec4 {0.6F, 0.6F, 0.6F, -1.0F});
+                const auto          spawned        = PrefabFactory::CreatePlaneConfigured(*m_engine, planeDesc->extent, planeColor, params, buildBLAS);
+                if (!spawned) return RecordSpawnFailure(spawned.error(), fnName, "SpawnPlane failed");
+                return *spawned;
+            }
         }
         if (sphereDesc.has_value()) {
-            PrefabFactory::SpawnParams resolved       = params;
-            const FVec4                effectiveColor = params.color.w >= 0.0F ? params.color : sphereDesc->color;
-            if (effectiveColor.w >= 0.0F) resolved.color = effectiveColor;
-            const auto spawned = PrefabFactory::CreateSphereConfigured(*m_engine, sphereDesc->radius, resolved, options.buildBLAS);
-            if (!spawned) return failSpawn(spawned.error(), "SpawnSphere failed");
+            PrefabFactory::SpawnParams resolved = params;
+            if (const Option<FVec4> effectiveColor = resolveDescColor(sphereDesc->color)) {
+                resolved.hasColorOverride = true;
+                resolved.color            = *effectiveColor;
+            }
+            const auto spawned = PrefabFactory::CreateSphereConfigured(*m_engine, sphereDesc->radius, resolved, buildBLAS);
+            if (!spawned) return RecordSpawnFailure(spawned.error(), fnName, "SpawnSphere failed");
             return *spawned;
         }
         if (cylinderDesc.has_value()) {
-            PrefabFactory::SpawnParams resolved       = params;
-            const FVec4                effectiveColor = params.color.w >= 0.0F ? params.color : cylinderDesc->color;
-            if (effectiveColor.w >= 0.0F) resolved.color = effectiveColor;
-            const auto spawned = PrefabFactory::CreateCylinderConfigured(*m_engine, cylinderDesc->radius, cylinderDesc->height, resolved, options.buildBLAS);
-            if (!spawned) return failSpawn(spawned.error(), "SpawnCylinder failed");
+            PrefabFactory::SpawnParams resolved = params;
+            if (const Option<FVec4> effectiveColor = resolveDescColor(cylinderDesc->color)) {
+                resolved.hasColorOverride = true;
+                resolved.color            = *effectiveColor;
+            }
+            const auto spawned = PrefabFactory::CreateCylinderConfigured(*m_engine, cylinderDesc->radius, cylinderDesc->height, resolved, buildBLAS);
+            if (!spawned) return RecordSpawnFailure(spawned.error(), fnName, "SpawnCylinder failed");
             return *spawned;
         }
         if (coneDesc.has_value()) {
-            PrefabFactory::SpawnParams resolved       = params;
-            const FVec4                effectiveColor = params.color.w >= 0.0F ? params.color : coneDesc->color;
-            if (effectiveColor.w >= 0.0F) resolved.color = effectiveColor;
-            const auto spawned = PrefabFactory::CreateConeConfigured(*m_engine, coneDesc->radius, coneDesc->height, resolved, options.buildBLAS);
-            if (!spawned) return failSpawn(spawned.error(), "SpawnCone failed");
+            PrefabFactory::SpawnParams resolved = params;
+            if (const Option<FVec4> effectiveColor = resolveDescColor(coneDesc->color)) {
+                resolved.hasColorOverride = true;
+                resolved.color            = *effectiveColor;
+            }
+            const auto spawned = PrefabFactory::CreateConeConfigured(*m_engine, coneDesc->radius, coneDesc->height, resolved, buildBLAS);
+            if (!spawned) return RecordSpawnFailure(spawned.error(), fnName, "SpawnCone failed");
             return *spawned;
         }
-        return failSpawn(Error::InvalidArgument, "SpawnPrimitive unsupported shape");
+        return RecordSpawnFailure(Error::InvalidArgument, fnName, "Primitive spawn unsupported shape");
+    }
+
+    Result<Entity> SpawnVisualRaw(const ChainInNode* primitiveChain, bool buildBLAS) noexcept override {
+        PrefabFactory::SpawnParams params {};
+        params.createPhysics = false;
+        return SpawnPrimitiveEntityImpl<
+            true, Physics::Pose, SpawnVisualOverride, DrawFlags, MaterialID, MaterialConfig>(
+            primitiveChain, buildBLAS, params, "IAssetLibrary::SpawnVisual"
+        );
+    }
+
+    Result<Spawned<Physics::StaticBodyID>> SpawnStaticRaw(const ChainInNode* primitiveChain, bool buildBLAS) noexcept override {
+        PrefabFactory::SpawnParams params {};
+        params.createPhysics      = true;
+        params.isStaticPhysics    = true;
+        params.isKinematicPhysics = false;
+        const Result<Entity> ent = SpawnPrimitiveEntityImpl<
+            true, Physics::Pose, SpawnVisualOverride, DrawFlags, MaterialID, MaterialConfig,
+            Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter,
+            Physics::MovingBroadphase, Physics::Sensor>(
+            primitiveChain, buildBLAS, params, "IAssetLibrary::SpawnStatic"
+        );
+        if (!ent.HasValue()) return ent.error;
+        const auto comp       = m_engine->Registry().Get<Components::StaticBodyComponent>(ent.value);
+        const auto sensorComp = m_engine->Registry().Get<Components::SensorComponent>(ent.value);
+        const Physics::StaticBodyID bodyId = comp
+            ? Physics::StaticBodyID::From(comp->bodyID)
+            : (sensorComp ? Physics::StaticBodyID::From(sensorComp->bodyID) : Physics::StaticBodyID {});
+        if (bodyId == Physics::StaticBodyID {}) {
+            m_engine->Registry().Destroy(ent.value);
+            return RecordSpawnFailure(Error::InvalidArgument, "IAssetLibrary::SpawnStatic", "Physics body creation failed");
+        }
+        return Spawned<Physics::StaticBodyID> {.entity = ent.value, .body = bodyId};
+    }
+
+    Result<Spawned<Physics::DynamicBodyID>> SpawnDynamicRaw(const ChainInNode* primitiveChain, bool buildBLAS) noexcept override {
+        PrefabFactory::SpawnParams params {};
+        params.createPhysics      = true;
+        params.isStaticPhysics    = false;
+        params.isKinematicPhysics = false;
+        const Result<Entity> ent = SpawnPrimitiveEntityImpl<
+            false, Physics::Pose, Physics::DynamicMotion, SpawnVisualOverride, DrawFlags, MaterialID, MaterialConfig,
+            Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter, Physics::Sensor>(
+            primitiveChain, buildBLAS, params, "IAssetLibrary::SpawnDynamic"
+        );
+        if (!ent.HasValue()) return ent.error;
+        const auto comp = m_engine->Registry().Get<Components::DynamicBodyComponent>(ent.value);
+        if (!comp || comp->bodyID == Physics::DynamicBodyID {}) {
+            m_engine->Registry().Destroy(ent.value);
+            return RecordSpawnFailure(Error::InvalidArgument, "IAssetLibrary::SpawnDynamic", "Physics body creation failed");
+        }
+        return Spawned<Physics::DynamicBodyID> {.entity = ent.value, .body = comp->bodyID};
+    }
+
+    Result<Spawned<Physics::KinematicBodyID>> SpawnKinematicRaw(const ChainInNode* primitiveChain, bool buildBLAS) noexcept override {
+        PrefabFactory::SpawnParams params {};
+        params.createPhysics      = true;
+        params.isStaticPhysics    = true;
+        params.isKinematicPhysics = true;
+        const Result<Entity> ent = SpawnPrimitiveEntityImpl<
+            false, Physics::Pose, SpawnVisualOverride, DrawFlags, MaterialID, MaterialConfig,
+            Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter, Physics::Sensor>(
+            primitiveChain, buildBLAS, params, "IAssetLibrary::SpawnKinematic"
+        );
+        if (!ent.HasValue()) return ent.error;
+        const auto comp = m_engine->Registry().Get<Components::KinematicBodyComponent>(ent.value);
+        if (!comp || comp->bodyID == Physics::KinematicBodyID {}) {
+            m_engine->Registry().Destroy(ent.value);
+            return RecordSpawnFailure(Error::InvalidArgument, "IAssetLibrary::SpawnKinematic", "Physics body creation failed");
+        }
+        return Spawned<Physics::KinematicBodyID> {.entity = ent.value, .body = comp->bodyID};
     }
 
     [[nodiscard]] Option<EnvironmentImageInfo> FindEnvironmentImage(StringView key) const noexcept override {
@@ -2854,21 +3143,12 @@ class Engine final:
         return FindImporter(SafeView(formatOrPath)) != nullptr;
     }
 
-    [[nodiscard]] Result<uint64_t> LoadPrefabRaw(StringView virtualPath, const ChainInNode* options) noexcept override {
-        if (!Valid(virtualPath)) return Error::NullArgument;
+    [[nodiscard]] Result<uint64_t> LoadPrefabRaw(
+        StringView virtualPath, StringView formatOverride, const ChainInNode* options) noexcept override {
+        if (!Valid(virtualPath) || !Valid(formatOverride)) return Error::NullArgument;
         if (virtualPath.size == 0 || virtualPath.size >= 256) return Error::InvalidArgument;
 
-        std::array<ChainInNode, TemplatedDetail::kMaxChainDepth> filteredStorage {};
-        std::optional<std::string_view>                          formatOverride;
-        const ChainInNode*                                       forwardedOptions = options;
-        if (options != nullptr) {
-            const Result<const ChainInNode*> splitRes =
-                SplitImporterFormatChain(options, filteredStorage, formatOverride);
-            if (!splitRes.HasValue()) return splitRes.error;
-            forwardedOptions = splitRes.value;
-        }
-
-        if (forwardedOptions == nullptr) {
+        if (options == nullptr) {
             const uint64_t hash = PrefabHash(virtualPath);
             if (const auto* cached = Library().BorrowCachedPrefab(hash);
                 cached != nullptr && cached->gpuResourcesReady) {
@@ -2876,7 +3156,7 @@ class Engine final:
             }
         }
 
-        const std::string_view key      = formatOverride.value_or(SafeView(virtualPath));
+        const std::string_view key      = formatOverride.size > 0 ? SafeView(formatOverride) : SafeView(virtualPath);
         IAssetImporter*        importer = FindImporter(key);
         if (importer == nullptr) return Error::NotRegistered;
 
@@ -2884,26 +3164,17 @@ class Engine final:
             static_cast<IAssetLibrary*>(this),
             static_cast<IGraphicsDevice*>(this),
             virtualPath,
-            forwardedOptions
+            options
         );
     }
 
-    [[nodiscard]] Result<uint64_t> LoadPrefabFromBytesRaw(Span<const std::byte> bytes, StringView virtualPath,
-                                                          const ChainInNode* options) noexcept override {
-        if (!Valid(bytes) || !Valid(virtualPath)) return Error::NullArgument;
+    [[nodiscard]] Result<uint64_t> LoadPrefabFromBytesRaw(
+        Span<const std::byte> bytes, StringView virtualPath,
+        StringView formatOverride, const ChainInNode* options) noexcept override {
+        if (!Valid(bytes) || !Valid(virtualPath) || !Valid(formatOverride)) return Error::NullArgument;
         if (bytes.size == 0 || virtualPath.size == 0 || virtualPath.size >= 256) return Error::InvalidArgument;
 
-        std::array<ChainInNode, TemplatedDetail::kMaxChainDepth> filteredStorage {};
-        std::optional<std::string_view>                          formatOverride;
-        const ChainInNode*                                       forwardedOptions = options;
-        if (options != nullptr) {
-            const Result<const ChainInNode*> splitRes =
-                SplitImporterFormatChain(options, filteredStorage, formatOverride);
-            if (!splitRes.HasValue()) return splitRes.error;
-            forwardedOptions = splitRes.value;
-        }
-
-        const std::string_view key      = formatOverride.value_or(SafeView(virtualPath));
+        const std::string_view key      = formatOverride.size > 0 ? SafeView(formatOverride) : SafeView(virtualPath);
         IAssetImporter*        importer = FindImporter(key);
         if (importer == nullptr) return Error::NotRegistered;
 
@@ -2912,7 +3183,7 @@ class Engine final:
             static_cast<IGraphicsDevice*>(this),
             bytes,
             virtualPath,
-            forwardedOptions
+            options
         );
     }
 
@@ -2996,36 +3267,17 @@ class Engine final:
         return action;
     }
 
-    Result<void> BindAction(StringView mapName, ActionID action,
-                                          const ChainInNode* bindingChain) noexcept override {
-        if (bindingChain == nullptr) return Error::NullArgument;
+    Result<void> AddBinding(StringView mapName, ActionID action, const InputBinding& binding) noexcept override {
+        if (!Valid(mapName)) return Error::NullArgument;
+        if (!Inputs().BindAction(SafeView(mapName), action, binding)) return Error::InvalidArgument;
+        return {};
+    }
 
-        std::optional<InputBinding>       appendBinding;
-        std::optional<ActionRebindConfig> rebindCfg;
-        uint32_t                          opCount = 0;
-
-        const Result<void> chainRes = DispatchInChain<InputBinding, ActionRebindConfig>(
-            bindingChain, [&]<typename NodeT>(const NodeT& node) -> Result<void> {
-                ++opCount;
-                if constexpr (std::is_same_v<NodeT, InputBinding>) {
-                    appendBinding = node;
-                } else if constexpr (std::is_same_v<NodeT, ActionRebindConfig>) {
-                    rebindCfg = node;
-                }
-                return {};
-            });
-        if (!chainRes.HasValue()) return chainRes;
-        if (opCount != 1U) return Error::InvalidArgument;
-
-        if (appendBinding.has_value()) {
-            if (!Inputs().BindAction(mapName, action, *appendBinding)) return Error::InvalidArgument;
-            return {};
-        }
-        if (rebindCfg.has_value()) {
-            if (!Inputs().RebindAction(mapName, action, rebindCfg->slotIndex, rebindCfg->binding)) return Error::InvalidArgument;
-            return {};
-        }
-        return Error::InvalidArgument;
+    Result<void> RebindAction(
+        StringView mapName, ActionID action, uint32_t slotIndex, const InputBinding& binding) noexcept override {
+        if (!Valid(mapName)) return Error::NullArgument;
+        if (!Inputs().RebindAction(SafeView(mapName), action, slotIndex, binding)) return Error::InvalidArgument;
+        return {};
     }
 
     bool ClearBindings(StringView mapName, ActionID action) noexcept override {
@@ -3208,44 +3460,6 @@ private:
         return nullptr;
     }
 
-    [[nodiscard]] static auto SplitImporterFormatChain(
-        const ChainInNode*                                        options,
-        std::array<ChainInNode, TemplatedDetail::kMaxChainDepth>& storage,
-        std::optional<std::string_view>&                          outFormat
-    ) noexcept -> Result<const ChainInNode*> {
-        constexpr uint64_t kFormatType       = ChainTypeID<ImporterFormatDesc>();
-        constexpr uint64_t kFormatLayoutHash = Reflect::LayoutHash<ImporterFormatDesc>();
-
-        size_t outCount = 0;
-        size_t depth    = 0;
-        bool   sawOverride = false;
-
-        for (const ChainInNode* cur = options; cur != nullptr; cur = cur->pNext) {
-            if (++depth > TemplatedDetail::kMaxChainDepth) return Error::InvalidArgument;
-            if (cur->data == nullptr) return Error::NullArgument;
-            if (cur->sType == kFormatType) {
-                if (sawOverride) return Error::DuplicateExtension;
-                if (cur->size != sizeof(ImporterFormatDesc) || cur->layoutHash != kFormatLayoutHash) {
-                    return Error::LayoutMismatch;
-                }
-                const auto* desc = static_cast<const ImporterFormatDesc*>(cur->data);
-                if (!Valid(desc->format)) return Error::NullArgument;
-                if (desc->format.size == 0) return Error::InvalidArgument;
-                outFormat   = SafeView(desc->format);
-                sawOverride = true;
-            } else {
-                storage[outCount]       = *cur;
-                storage[outCount].pNext = nullptr;
-                if (outCount > 0) {
-                    storage[outCount - 1].pNext = &storage[outCount];
-                }
-                ++outCount;
-            }
-        }
-
-        if (!sawOverride) return options;
-        return outCount == 0 ? nullptr : &storage[0];
-    }
     [[nodiscard]] bool WindowExists(WindowID window) const noexcept {
         const auto ids = m_engine->WindowIDs();
         return std::ranges::find(ids, window) != ids.end();
@@ -3319,22 +3533,22 @@ void Engine::TraceDiagnostics() const noexcept {
 
 // --- Factory ----------------------------------------------------------------
 
-auto CreateEngineRaw(const ChainInNode* configChain, uint64_t contractHash) noexcept -> Result<IEngine*> {
+auto CreateEngineRaw(
+    const ChainInNode* configChain,
+    ILogger*           logger,
+    IErrorRegistry*    errorRegistry,
+    uint64_t           contractHash
+) noexcept -> Result<IEngine*> {
     if (contractHash != EngineContractHash()) {
         return Error::LayoutMismatch;
     }
     EngineConfig config {};
     uint32_t     maxFramesPerSecond = 0;
-    LoggerConfig loggerNode {};
-    ErrorConfig  errorNode {};
 
     const Result<void> chainRes =
-        DispatchInChain<AppConfig, WindowConfig, RenderConfig, PhysicsConfig, DiagnosticsInfo, LoggerConfig, ErrorConfig>(
+        DispatchInChain<AppConfig, WindowConfig, RenderConfig, PhysicsConfig>(
             configChain, [&]<typename NodeT>(const NodeT& node) -> Result<void> {
-                if constexpr (std::is_same_v<NodeT, DiagnosticsInfo>) {
-                    if (!Valid(node.crashDumpPath)) return Error::NullArgument;
-                    config.crashDumpPath = Text(node.crashDumpPath);
-                } else if constexpr (std::is_same_v<NodeT, AppConfig>) {
+                if constexpr (std::is_same_v<NodeT, AppConfig>) {
                     const std::string_view nameView(node.appName);
                     if (!nameView.empty()) config.appName = node.appName;
                     config.logLevel    = node.logLevel;
@@ -3346,16 +3560,14 @@ auto CreateEngineRaw(const ChainInNode* configChain, uint64_t contractHash) noex
                     config.vsync      = node.vsync;
                     config.headless   = node.headless;
                 } else if constexpr (std::is_same_v<NodeT, RenderConfig>) {
+                    if (!Valid(node.crashDumpPath)) return Error::NullArgument;
                     config.validationMode            = node.validationMode;
                     config.enableMeshShading         = node.enableMeshShading;
                     config.enablePipelineBinaries    = node.enablePipelineBinaries;
                     config.initialPipelineBinaryData = std::span<const uint8_t>(node.initialPipelineBinary);
+                    config.crashDumpPath             = Text(node.crashDumpPath);
                 } else if constexpr (std::is_same_v<NodeT, PhysicsConfig>) {
                     config.physics = node;
-                } else if constexpr (std::is_same_v<NodeT, LoggerConfig>) {
-                    loggerNode = node;
-                } else if constexpr (std::is_same_v<NodeT, ErrorConfig>) {
-                    errorNode = node;
                 }
                 return {};
             });
@@ -3365,12 +3577,10 @@ auto CreateEngineRaw(const ChainInNode* configChain, uint64_t contractHash) noex
 
     // The logger and registry exist before the engine so startup failures
     // log into the caller's sink and the returned code can be Described by
-    // the caller's registry. Defaults are created here when the chain did
+    // the caller's registry. Defaults are created here when the caller did
     // not supply them; the logger's level honors AppConfig::logLevel.
-    ILogger*            logger = loggerNode.logger;
     Ref<ILoggerHub>     ownedLogger;
-    Ref<ILogger>        chainedHost;
-    Ref<IErrorRegistry> errors(errorNode.registry);
+    Ref<IErrorRegistry> errors(errorRegistry);
     if (logger == nullptr) {
         // A sink published before this factory ran is a *host* sink: a test
         // framework's capture ring, a harness counter, an app's own writer. It
@@ -3380,20 +3590,24 @@ auto CreateEngineRaw(const ChainInNode* configChain, uint64_t contractHash) noex
         // not to `ztest -q`'s SetLogLevel(Off), so quiet test runs grew a
         // duplicate copy of every engine line on stderr.
         //
-        // So the host sink is chained in the hub's *configuration*
-        // (LoggerConfig::logger counts as a sink, so CreateLoggerRaw adds no
-        // console sink) instead of being added afterwards on top of one.
-        ILogger* inChain = nullptr;
+        // So when a host sink is present, the hub disables the default console
+        // sink via ConsoleSinkConfig{.enabled = false} and attaches only the
+        // host sink adapter via AddSink.
+        Ref<ILogger> hostAdapter;
         if (const ZHLN::LogSink previous = ZHLN::GetLogSink(); previous.write != nullptr) {
-            // A host sink is a Layer-0 value, not a COM object, so it enters the
-            // hub through the adapter every other external observer uses.
             auto* adapter = new (std::nothrow) RawSinkLogger(previous);
             if (adapter == nullptr) return ErrorCode(Error::AllocationFailed);
-            chainedHost = Ref<ILogger>::Adopt(adapter);
-            inChain     = adapter; // CreateLoggerRaw takes its own reference
+            hostAdapter = Ref<ILogger>::Adopt(adapter);
         }
-        auto made = CreateLogger(InChain(LoggerConfig {.logger = inChain, .level = config.logLevel}));
+        auto made = hostAdapter
+            ? CreateLogger(config.logLevel, ConsoleSinkConfig {.enabled = false})
+            : CreateLogger(config.logLevel);
         if (!made) return made.error();
+        if (hostAdapter) {
+            if (const auto added = (*made)->AddSink(hostAdapter.Get()); !added.HasValue()) {
+                return added.error;
+            }
+        }
         ownedLogger = std::move(*made);
         logger      = ownedLogger.Get();
     }

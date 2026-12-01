@@ -3,6 +3,7 @@
 
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include "helpers/HeadlessEngineFixture.hpp"
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
@@ -38,24 +39,20 @@ struct RenderComputeTestSuite {
             auto& rc = *engine->Graphics();
 
             std::vector<uint32_t> pixels(128u * 128u, 0xFF804020u);
-            const auto bakeRes = rc.CreateTexture(std::span<const uint32_t> {pixels}, ZHLN::Extent2D {128u, 128u}, false);
-            if (!ZHLN::Test::ExpectTrue(bakeRes.HasValue())) {
+            const auto            bake = ZHLN::Test::Scene::MakeTex(rc, {128u, 128u}, pixels, false);
+            if (!ZHLN::Test::ExpectTrue(bake.IsValid())) {
                 return std::unexpected(RenderComputeTestError::ProceduralBakeFailed);
             }
+            ZHLN::Test::ExpectTrue(bake != ZHLN::SystemTextures::Black && bake != ZHLN::SystemTextures::White &&
+                                   bake != ZHLN::SystemTextures::FlatNormal);
 
-            if (!ZHLN::Test::ExpectNe(*bakeRes, ZHLN::TextureID {})) {
-                return std::unexpected(RenderComputeTestError::ProceduralBakeFailed);
-            }
-            ZHLN::Test::ExpectTrue(*bakeRes != ZHLN::SystemTextures::Black && *bakeRes != ZHLN::SystemTextures::White &&
-                                   *bakeRes != ZHLN::SystemTextures::FlatNormal);
-
-            rc.UnloadTexture(*bakeRes);
+            rc.UnloadTexture(bake);
             // A fresh upload must not resurrect the retired handle.
-            const auto rebaked = rc.CreateTexture(std::span<const uint32_t> {pixels}, ZHLN::Extent2D {128u, 128u}, false);
-            if (!ZHLN::Test::ExpectTrue(rebaked.HasValue() && *rebaked != *bakeRes)) {
+            const auto rebaked = ZHLN::Test::Scene::MakeTex(rc, {128u, 128u}, pixels, false);
+            if (!ZHLN::Test::ExpectTrue(rebaked.IsValid() && rebaked != bake)) {
                 return std::unexpected(RenderComputeTestError::ProceduralBakeFailed);
             }
-            rc.UnloadTexture(*rebaked);
+            rc.UnloadTexture(rebaked);
             return {};
         }
     };

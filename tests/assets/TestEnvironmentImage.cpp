@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include <Zahlen/COM/AssetTypes.hpp>
-#include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Core/Description.hpp>
@@ -38,15 +38,7 @@ namespace {
 }
 
 [[nodiscard]] auto MakeHeadlessEngine() -> ZHLN::COM::Ref<ZHLN::COM::IEngine> {
-    auto res = ZHLN::COM::CreateEngine(ZHLN::EngineConfig {
-        .appName        = "EnvironmentImageTest",
-        .width          = 64,
-        .height         = 64,
-        .vsync          = false,
-        .validationMode = ZHLN::ValidationMode::Off,
-        .headless       = true,
-        .logLevel       = ZHLN::LogLevel::Quiet,
-    });
+    auto res = ZHLN::Test::Scene::CreateHeadlessEngine("EnvironmentImageTest", 64, 64);
     return res ? std::move(*res) : ZHLN::COM::Ref<ZHLN::COM::IEngine>{};
 }
 

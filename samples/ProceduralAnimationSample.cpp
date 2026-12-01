@@ -341,34 +341,31 @@ auto BuildProceduralArena(ZHLN::COM::IEngine& engine, ZHLN::Terrain::System& ter
     }
 
     // 3. Center Platform
-    engine.Assets()->SpawnBox(
-        {10.0f, 0.50f, 10.0f},
-        ZHLN::COM::SpawnPose {.position = {0.0, 0.50, 0.0}},
-        ZHLN::COM::SpawnPhysicsDesc {},
-        ZHLN::COM::SpawnVisualOverride {.color = {0.32f, 0.34f, 0.38f, 1.0f}, .roughness = 0.50f}
+    (void)engine.Assets()->SpawnStatic(
+        ZHLN::COM::BoxMeshDesc {.halfExtents = {10.0f, 0.50f, 10.0f}},
+        ZHLN::Physics::Pose {.position = {0.0, 0.50, 0.0}},
+        ZHLN::COM::SpawnVisualOverride {.color = FVec4 {0.32f, 0.34f, 0.38f, 1.0f}, .roughness = 0.50f}
     );
 
     // 4. 30-Degree Grounding Test Ramp
-    engine.Assets()->SpawnBox(
-        {4.5f, 0.18f, 2.2f},
-        ZHLN::COM::SpawnPose {
+    (void)engine.Assets()->SpawnStatic(
+        ZHLN::COM::BoxMeshDesc {.halfExtents = {4.5f, 0.18f, 2.2f}},
+        ZHLN::Physics::Pose {
             .position = {-14.0, 2.75, 5.0},
             .rotation = Quat::FromAxisAngle(FVec3::UnitZ(), ZHLN::DegF{30.0f}.ToRadians()),
         },
-        ZHLN::COM::SpawnPhysicsDesc {},
-        ZHLN::COM::SpawnVisualOverride {.color = {0.25f, 0.50f, 0.72f, 1.0f}, .roughness = 0.55f}
+        ZHLN::COM::SpawnVisualOverride {.color = FVec4 {0.25f, 0.50f, 0.72f, 1.0f}, .roughness = 0.55f}
     );
 
     // 5. Stepping Stones
     for (int i = 0; i < 6; ++i) {
         float stepHeight = 0.20f + (static_cast<float>(i) * 0.10f);
-        engine.Assets()->SpawnBox(
-            {1.0f, stepHeight * 0.5f, 1.0f},
-            ZHLN::COM::SpawnPose {
+        (void)engine.Assets()->SpawnStatic(
+            ZHLN::COM::BoxMeshDesc {.halfExtents = {1.0f, stepHeight * 0.5f, 1.0f}},
+            ZHLN::Physics::Pose {
                 .position = {12.0 + (static_cast<double>(i) * 2.5), static_cast<double>(stepHeight * 0.5f), -4.0}
             },
-            ZHLN::COM::SpawnPhysicsDesc {},
-            ZHLN::COM::SpawnVisualOverride {.color = {0.65f, 0.40f, 0.20f, 1.0f}, .roughness = 0.45f}
+            ZHLN::COM::SpawnVisualOverride {.color = FVec4 {0.65f, 0.40f, 0.20f, 1.0f}, .roughness = 0.45f}
         );
     }
 
@@ -384,12 +381,11 @@ auto BuildProceduralArena(ZHLN::COM::IEngine& engine, ZHLN::Terrain::System& ter
          {.x = 14.0f, .z = -16.0f, .width = 2.0f, .height = 8.0f, .color = {0.28f, 0.38f, 0.52f, 1.0f}}}
     };
     for (const auto& p: pillars) {
-        engine.Assets()->SpawnBox(
-            {p.width * 0.5f, p.height * 0.5f, p.width * 0.5f},
-            ZHLN::COM::SpawnPose {
+        (void)engine.Assets()->SpawnStatic(
+            ZHLN::COM::BoxMeshDesc {.halfExtents = {p.width * 0.5f, p.height * 0.5f, p.width * 0.5f}},
+            ZHLN::Physics::Pose {
                 .position = {static_cast<double>(p.x), static_cast<double>(p.height * 0.5f), static_cast<double>(p.z)}
             },
-            ZHLN::COM::SpawnPhysicsDesc {},
             ZHLN::COM::SpawnVisualOverride {.color = p.color}
         );
     }
@@ -428,14 +424,14 @@ auto CreateTestHandgun(ZHLN::COM::IEngine& engine, ZHLN::Entity player, float it
 
     auto addPart = [&](std::string_view name, FVec3 halfExtents, FVec3 localPosition, Quat localRotation, FVec4 color,
                        float metallic) {
-        const ZHLN::Entity part = engine.Assets()->SpawnBox(
-            FVec3{halfExtents} * scale,
+        const ZHLN::Entity part = engine.Assets()->SpawnVisual(
+            ZHLN::COM::BoxMeshDesc {.halfExtents = FVec3{halfExtents} * scale},
             ZHLN::COM::MaterialConfig {
                 .baseColor = {color.x, color.y, color.z, color.w},
                 .metallic  = metallic,
                 .roughness = 0.32f,
             }
-        );
+        ).ValueOr(ZHLN::Entity {});
         if (!part.IsValid()) {
             return;
         }
@@ -595,8 +591,8 @@ auto AttachCharacterRig(
         // total number spawned even when the caller's output span is smaller.
         const std::vector<ZHLN::Entity> parts = engine.Assets()->Instantiate(
             prefabHash.raw,
-            ZHLN::COM::SpawnPose {.position = {0.0, 1.20, 0.0}},
-            ZHLN::COM::SpawnAnimationDesc {}
+            ZHLN::Physics::Pose {.position = {0.0, 1.20, 0.0}},
+            ZHLN::COM::PrefabSpawnFlags::Animate
         ).value_or(std::vector<ZHLN::Entity> {});
         const auto writtenCount = static_cast<uint32_t>(parts.size());
 
@@ -733,7 +729,7 @@ auto main(int argc, char* argv[]) -> int {
 
     constexpr float    kWalkSpeed = 2.40f;
     constexpr float    kJumpForce = 7.00f;
-    const auto playerBody = engine->Simulation()->CreateBody(
+    const auto playerBody = engine->Simulation()->CreateCharacter(
         ZHLN::Locomotion::MakeDualCollider(dualShapeConfig),
         ZHLN::Physics::CharacterBody {
             .position         = {0.0, 1.20, 0.0},

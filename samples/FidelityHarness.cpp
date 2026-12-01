@@ -298,7 +298,8 @@ uint32_t ImportModel(ZHLN::COM::IEngine& engine, std::span<const uint8_t> bytes,
     }
 
     const auto instancesRes = engine.Assets()->Instantiate(
-        asset->hash, ZHLN::COM::SpawnAnimationDesc {.isAnimated = !doc->animations.empty()}
+        asset->hash,
+        !doc->animations.empty() ? ZHLN::COM::PrefabSpawnFlags::Animate : ZHLN::COM::PrefabSpawnFlags::None
     );
     if (!instancesRes.has_value()) {
         return 0;
@@ -521,14 +522,13 @@ enum class DiagnosticCapture {
                     return false;
                 }
             } else if (mode == DiagnosticCapture::TransmissionCoverage) {
-                if (config.alphaMode != 0 || config.albedoMap != ZHLN::TextureID {}) {
+                if (config.alphaMode != ZHLN::COM::AlphaMode::Opaque || config.albedoMap != ZHLN::TextureID {}) {
                     ZHLN::COM::Log(engine.Logger(), "Transmission coverage requires untextured OPAQUE glass; this material is unsupported.");
                     return false;
                 }
-                config.unlit      = true;
-                config.alphaMode  = 2;
-                config.alphaBlend = true;
-                config.baseColor  = {1.0f, 1.0f, 1.0f, 1.0f};
+                config.unlit     = true;
+                config.alphaMode = ZHLN::COM::AlphaMode::Blend;
+                config.baseColor = {1.0f, 1.0f, 1.0f, 1.0f};
                 commitMaterial();
             } else if (mode == DiagnosticCapture::TransmissionWithoutIridescence) {
                 if (iridescence.iridescenceFactor > 0.0f) {
@@ -687,37 +687,14 @@ auto main(int argc, char* argv[]) -> int {
     auto fidelitySink = ZHLN::COM::Ref<FidelityLogSink>::Adopt(new (std::nothrow) FidelityLogSink());
     // The hub carries the run's level, so --quiet/--verbose reach it, and the
     // engine receives the same hub below: one pipeline, one level, one format.
-    auto fidelityHub = ZHLN::COM::CreateLogger(
-        ZHLN::COM::InChain(ZHLN::COM::LoggerConfig {.logger = nullptr, .level = engineConfig.logLevel})
-    );
+    auto fidelityHub = ZHLN::COM::CreateLogger(engineConfig.logLevel);
     if (fidelityHub) (void) (*fidelityHub)->AddSink(fidelitySink.Get());
 
     ZHLN::Platform::Init();
-    // The hub travels in-chain (LoggerConfig), not as a factory argument: the
-    // engine receives it as a plain LogSink and names no COM logger type.
-    auto engineRes = ZHLN::COM::CreateEngine(ZHLN::COM::InChain(
-        ZHLN::COM::AppConfig {
-            .appName = engineConfig.appName, .logLevel = engineConfig.logLevel, .maxFramesPerSecond = engineConfig.fpsLimit
-        },
-        ZHLN::COM::WindowConfig {
-            .width      = engineConfig.width,
-            .height     = engineConfig.height,
-            .fullscreen = engineConfig.fullscreen,
-            .vsync      = engineConfig.vsync,
-            .headless   = engineConfig.headless,
-        },
-        ZHLN::COM::RenderConfig {
-            .validationMode        = engineConfig.validationMode,
-            .enableMeshShading     = engineConfig.enableMeshShading,
-            .initialPipelineBinary = engineConfig.initialPipelineBinaryData,
-        },
-        engineConfig.physics,
-        // Crash dumps were silently dropped when this chain was expanded by
-        // hand: the path the harness resolved (or defaulted) has to travel with
-        // the rest of the config or a fault report has nowhere to go.
-        ZHLN::COM::DiagnosticsInfo {.crashDumpPath = std::string_view(engineConfig.crashDumpPath)},
-        ZHLN::COM::LoggerConfig {.logger = fidelityHub ? fidelityHub->Get() : nullptr, .level = engineConfig.logLevel}
-    ));
+    auto engineRes = ZHLN::COM::CreateEngine(
+        engineConfig,
+        fidelityHub ? fidelityHub->Get() : nullptr
+    );
     if (!engineRes) {
         std::println(stderr, "Failed to initialize Engine: {}", engineRes.error());
         return EXIT_FAILURE;

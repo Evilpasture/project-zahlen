@@ -47,14 +47,15 @@ struct BodyID {
 struct RagdollTag {};
 using RagdollID = ZHLN::ResourceID<RagdollTag, UINT64_MAX>;
 
-// Body roles are pure tags here (payloads live in PhysicsValues.hpp).
-struct StaticBody;
-struct KinematicBody;
-struct DynamicBody;
+// Phantom role tags so TypedBodyID<Role> prevents accidentally passing a
+// static body to AddImpulse or SetPose(KinematicBodyID, ...).
+struct StaticBodyTag {};
+struct KinematicBodyTag {};
+struct DynamicBodyTag {};
 struct CharacterBody;
 
 // A body ID that remembers the role it was created as: handing a
-// CharacterBodyID where a DynamicBodyID belongs is a compile error. The
+// CharacterID where a DynamicBodyID belongs is a compile error. The
 // implicit conversion back to BodyID keeps role-agnostic calls (queries,
 // Destroy, raycasts) frictionless; the As* accessors narrow the other way at
 // runtime.
@@ -81,9 +82,9 @@ struct TypedBodyID {
     constexpr auto operator<=>(const TypedBodyID&) const noexcept = default;
 };
 
-using StaticBodyID    = TypedBodyID<StaticBody>;
-using KinematicBodyID = TypedBodyID<KinematicBody>;
-using DynamicBodyID   = TypedBodyID<DynamicBody>;
+using StaticBodyID    = TypedBodyID<StaticBodyTag>;
+using KinematicBodyID = TypedBodyID<KinematicBodyTag>;
+using DynamicBodyID   = TypedBodyID<DynamicBodyTag>;
 using CharacterID     = TypedBodyID<CharacterBody>;
 
 // Constraints use their own generational pool, packed like BodyID.
@@ -153,8 +154,8 @@ static_assert(sizeof(RagdollID) == 8 && std::is_standard_layout_v<RagdollID> && 
 static_assert(sizeof(ConstraintID) == 8 && std::is_standard_layout_v<ConstraintID> && std::is_trivially_copyable_v<ConstraintID>);
 static_assert(sizeof(TypedConstraintID<FixedConstraint>) == 8 && std::is_standard_layout_v<TypedConstraintID<FixedConstraint>> &&
               std::is_trivially_copyable_v<TypedConstraintID<FixedConstraint>>);
-static_assert(sizeof(TypedBodyID<StaticBody>) == 8 && std::is_standard_layout_v<TypedBodyID<StaticBody>> &&
-              std::is_trivially_copyable_v<TypedBodyID<StaticBody>>);
+static_assert(sizeof(StaticBodyID) == 8 && std::is_standard_layout_v<StaticBodyID> &&
+              std::is_trivially_copyable_v<StaticBodyID>);
 
 } // namespace ZHLN::Physics
 

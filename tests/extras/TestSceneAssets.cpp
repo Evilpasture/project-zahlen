@@ -1,10 +1,9 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "helpers/StudioGraphicsProbe.hpp"
+#include "helpers/TestScene.hpp"
 #include <Scene/Scene.hpp>
 #include <TestsFramework.hpp>
 #include <Zahlen/COM/AssetTypes.hpp>
-#include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IAssetImporter.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/ECS/Components.hpp>
@@ -24,13 +23,7 @@
 
 namespace {
 auto SceneEngine() {
-    using namespace ZHLN;
-    return COM::CreateEngine(
-        COM::InChain(
-            COM::AppConfig {.appName = String64("COM scene"), .logLevel = LogLevel::Quiet},
-            COM::WindowConfig {.width = 160, .height = 120, .vsync = false, .headless = true}, COM::RenderConfig {.validationMode = ValidationMode::Off}
-        )
-    );
+    return ZHLN::Test::Scene::CreateHeadlessEngine("COM scene");
 }
 struct SceneAssetsSuite {
     struct Tests {
@@ -93,7 +86,7 @@ struct SceneAssetsSuite {
             auto&      graphics  = *engine->Graphics();
             auto&      assets    = *engine->Assets();
             const auto checkMesh = [&](const auto& shape) {
-                const auto result = graphics.CreateMesh(COM::InChain(shape, COM::MeshBuildOptions {.buildBLAS = false}));
+                const auto result = graphics.CreateMesh(COM::InChain(shape), false);
                 if (ExpectTrue(result.HasValue())) {
                     ExpectTrue(result.value.IsValid());
                     graphics.DestroyMesh(result.value);
@@ -104,10 +97,16 @@ struct SceneAssetsSuite {
             checkMesh(COM::SphereMeshDesc {});
             checkMesh(COM::CylinderMeshDesc {});
             checkMesh(COM::ConeMeshDesc {});
-            checkMesh(COM::TetrahedronMeshDesc {});
+            {
+                const auto tet = graphics.CreateTetrahedronMesh(false);
+                if (ExpectTrue(tet.HasValue())) {
+                    ExpectTrue(tet.value.IsValid());
+                    graphics.DestroyMesh(tet.value);
+                }
+            }
             std::vector<Entity> spawned;
             const auto          spawn = [&](const auto& shape) {
-                const auto result = assets.SpawnPrimitive(COM::InChain(shape, COM::MeshBuildOptions {.buildBLAS = false}));
+                const auto result = assets.SpawnVisualRaw(COM::InChain(shape), false);
                 if (ExpectTrue(result.HasValue()))
                     spawned.push_back(result.value);
             };
@@ -118,11 +117,34 @@ struct SceneAssetsSuite {
             spawn(COM::ConeMeshDesc {});
             ExpectEq(spawned.size(), size_t(5));
             // Spawning an identical primitive reuses the same cached AssetID.
-            const auto dupBox = assets.SpawnPrimitive(COM::InChain(COM::BoxMeshDesc {}, COM::MeshBuildOptions {.buildBLAS = false}));
+            const auto dupBox = assets.SpawnVisualRaw(COM::InChain(COM::BoxMeshDesc {}), false);
             if (ExpectTrue(dupBox.HasValue())) {
                 const auto* firstMesh = engine->Entities()->Get<Components::MeshComponent>(spawned[0]);
                 const auto* dupMesh   = engine->Entities()->Get<Components::MeshComponent>(dupBox.value);
                 ExpectTrue(firstMesh && dupMesh && firstMesh->meshAsset == dupMesh->meshAsset);
+            }
+            // Disengaged *MeshDesc::color does not overwrite MaterialConfig::baseColor.
+            const FVec4 gunMetal {0.18f, 0.19f, 0.21f, 1.0f};
+            const auto  matBox = assets.SpawnVisualRaw(
+                COM::InChain(
+                    COM::BoxMeshDesc {.halfExtents = {0.5f, 0.5f, 0.5f}},
+                    COM::MaterialConfig {.baseColor = gunMetal, .metallic = 0.7f, .roughness = 0.3f}
+                ),
+                false
+            );
+            if (ExpectTrue(matBox.HasValue())) {
+                const auto* firstMesh = engine->Entities()->Get<Components::MeshComponent>(spawned[0]);
+                const auto* matMesh   = engine->Entities()->Get<Components::MeshComponent>(matBox.value);
+                ExpectTrue(firstMesh && matMesh && firstMesh->meshAsset != matMesh->meshAsset);
+                if (matMesh) {
+                    const auto matCfg = graphics.GetMaterial(matMesh->materialAsset);
+                    ExpectTrue(matCfg.HasValue());
+                    if (matCfg.HasValue()) {
+                        ExpectTrue(std::abs(matCfg.value.baseColor.x - gunMetal.x) < 1.0e-5f);
+                        ExpectTrue(std::abs(matCfg.value.baseColor.y - gunMetal.y) < 1.0e-5f);
+                        ExpectTrue(std::abs(matCfg.value.baseColor.z - gunMetal.z) < 1.0e-5f);
+                    }
+                }
             }
             const auto generation = engine->DeviceGeneration();
             ExpectTrue(engine->RecreateGraphicsDevice().HasValue());
@@ -236,12 +258,11 @@ struct SceneAssetsSuite {
             auto& gfx    = *engine->Graphics();
             auto& assets = *engine->Assets();
             Println("    [scene prefab] creating mesh/material");
-            const auto meshRes = gfx.CreateBoxMesh({1, 2, 3});
-            if (!ExpectTrue(meshRes.HasValue() && meshRes.value.IsValid()))
+            const MeshID mesh = Test::Scene::MakeBoxMesh(gfx, {1, 2, 3});
+            if (!ExpectTrue(mesh.IsValid()))
                 return {};
-            const MeshID mesh     = meshRes.value;
-            auto         material = gfx.CreateMaterial(COM::MaterialConfig {});
-            if (!ExpectTrue(material.HasValue())) {
+            const MaterialID material = Test::Scene::MakeMat(gfx, COM::MaterialConfig {});
+            if (!ExpectTrue(material.IsValid())) {
                 gfx.DestroyMesh(mesh);
                 return {};
             }
@@ -251,7 +272,7 @@ struct SceneAssetsSuite {
                 parts[i].meshAsset       = assets.AssetHash(i ? "scene/mesh2" : "scene/mesh1");
                 parts[i].materialAsset   = assets.MaterialHash(i ? "scene/mat2" : "scene/mat1");
                 parts[i].mesh            = mesh;
-                parts[i].defaultMaterial = material.value;
+                parts[i].defaultMaterial = material;
                 parts[i].localMin        = {-1, -2, -3};
                 parts[i].localMax        = {1, 2, 3};
             }
@@ -346,9 +367,9 @@ struct SceneAssetsSuite {
             // A GPU-stage failure after one entity was spawned rolls it back.
             doc.entities.pop_back();
             doc.entities.push_back({.shape = Scene::ShapeKind::Box, .material = {.emissive = {3, 2, 1}}});
-            COM::StudioGraphicsProbe failing(*engine->Graphics());
-            failing.failMaterial = true;
-            bad                  = Scene::Instantiate(*engine->Entities(), *engine->Assets(), failing, *engine->Simulation(), doc, {.buildBLAS = false});
+            Test::GraphicsRollbackProbe failing(*engine->Graphics());
+            failing.SetFailMaterial(true);
+            bad = Scene::Instantiate(*engine->Entities(), *engine->Assets(), failing, *engine->Simulation(), doc, {.buildBLAS = false});
             ExpectTrue(!bad.has_value());
             // Despawn is intentionally deferred by IEntities; cleanup remains Core-owned.
             const auto pending = engine->Entities()->EntitiesWith<Components::PendingDestroy>();
@@ -392,17 +413,16 @@ struct SceneAssetsSuite {
                     if (!optRes.HasValue())
                         return optRes.error;
 
-                    const auto created = graphics->CreateMesh(COM::InChain(COM::BoxMeshDesc {}, COM::MeshBuildOptions {.buildBLAS = false}));
-                    if (!created.HasValue())
-                        return created.error;
-                    const MeshID  mesh   = created.value;
+                    const MeshID mesh = Test::Scene::MakeBoxMesh(*graphics, {0.5f, 0.5f, 0.5f}, {0.8f, 0.4f, 0.2f, 1.0f}, false);
+                    if (!mesh.IsValid())
+                        return COM::Error::AllocationFailed;
                     const AssetID meshID = assets->AssetHash(virtualPath);
                     if (const auto reg = graphics->RegisterMesh(meshID, mesh); !reg.HasValue())
                         return reg.error;
 
-                    const auto mat = graphics->CreateMaterial(COM::MaterialConfig {});
-                    if (!mat.HasValue())
-                        return mat.error;
+                    const MaterialID mat = Test::Scene::MakeMat(*graphics, COM::MaterialConfig {});
+                    if (!mat.IsValid())
+                        return COM::Error::AllocationFailed;
                     const MaterialID matID = assets->MaterialHash("scenemock://mat");
 
                     const std::array<COM::PrefabNodeInfo, 1> nodes {
@@ -413,7 +433,7 @@ struct SceneAssetsSuite {
                         .meshAsset       = meshID,
                         .materialAsset   = matID,
                         .mesh            = mesh,
-                        .defaultMaterial = mat.value,
+                        .defaultMaterial = mat,
                         .nodeIndex       = 0,
                         .boundingRadius  = 1.0f,
                         .localMin        = {-0.5f, -0.5f, -0.5f},

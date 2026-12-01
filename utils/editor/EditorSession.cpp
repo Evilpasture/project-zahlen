@@ -160,27 +160,27 @@ auto Session::RefreshPrimitives(COM::IEngine& engine) -> std::expected<void, Err
                 fallback.mesh = {};
             }
             if (fallback.mesh == MeshID {}) {
-                COM::Result<MeshID>         result = COM::Error::InvalidArgument;
-                const COM::MeshBuildOptions options {.buildBLAS = _buildBLAS};
-                const FVec4                 color = it->second.baseColor;
+                COM::Result<MeshID> result = COM::Error::InvalidArgument;
+                const FVec4         color  = it->second.baseColor;
                 switch (source.shape) {
                     case Scene::ShapeKind::Box:
-                        result = graphics.CreateMesh(COM::InChain(COM::BoxMeshDesc {source.halfExtents, color}, options));
+                        result = graphics.UploadMesh(COM::BoxMeshDesc {source.halfExtents, color}, _buildBLAS);
                         break;
                     case Scene::ShapeKind::Plane:
-                        result = graphics.CreateMesh(COM::InChain(COM::PlaneMeshDesc {source.extent, color}, options));
+                        result = graphics.UploadMesh(COM::PlaneMeshDesc {source.extent, color}, _buildBLAS);
                         break;
                     case Scene::ShapeKind::Sphere:
-                        result = graphics.CreateMesh(COM::InChain(COM::SphereMeshDesc {source.extent, color}, options));
+                        result = graphics.UploadMesh(COM::SphereMeshDesc {source.extent, color}, _buildBLAS);
                         break;
                     case Scene::ShapeKind::Cylinder:
-                        result = graphics.CreateMesh(
-                            COM::InChain(COM::CylinderMeshDesc {source.extent, source.halfExtents.y * 2, color}, options)
+                        result = graphics.UploadMesh(
+                            COM::CylinderMeshDesc {source.extent, source.halfExtents.y * 2, color}, _buildBLAS
                         );
                         break;
                     case Scene::ShapeKind::Cone:
-                        result =
-                            graphics.CreateMesh(COM::InChain(COM::ConeMeshDesc {source.extent, source.halfExtents.y * 2, color}, options));
+                        result = graphics.UploadMesh(
+                            COM::ConeMeshDesc {source.extent, source.halfExtents.y * 2, color}, _buildBLAS
+                        );
                         break;
                     default:
                         break;
@@ -197,12 +197,11 @@ auto Session::RefreshPrimitives(COM::IEngine& engine) -> std::expected<void, Err
             const auto  reg   = graphics.RegisterMaterial(
                 binding->materialAsset,
                 COM::MaterialConfig {
-                    .baseColor  = saved.baseColor,
-                    .emissive   = saved.emissive,
-                    .metallic   = saved.metallic,
-                    .roughness  = saved.roughness,
-                    .alphaMode  = saved.baseColor.w < 1.0f ? 2U : 0U,
-                    .alphaBlend = saved.baseColor.w < 1.0f,
+                    .baseColor = saved.baseColor,
+                    .emissive  = saved.emissive,
+                    .metallic  = saved.metallic,
+                    .roughness = saved.roughness,
+                    .alphaMode = saved.baseColor.w < 1.0f ? COM::AlphaMode::Blend : COM::AlphaMode::Opaque,
                 }
             );
             if (!reg.HasValue())
@@ -236,25 +235,24 @@ auto Session::SpawnShape(COM::IEngine& engine, int kind, FVec3 position) -> std:
         return std::unexpected(SessionError::NotStarted);
     if (kind < 0 || kind > 4 || !std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z))
         return std::unexpected(COM::Error::InvalidArgument);
-    const COM::SpawnPose        pose {.position = position.Cast<double>()};
-    auto&                       assets = *engine.Assets();
-    const COM::MeshBuildOptions options {.buildBLAS = _buildBLAS};
-    COM::Result<Entity>         created = COM::Error::InvalidArgument;
+    const Physics::Pose pose {.position = position.Cast<double>()};
+    auto&               assets  = *engine.Assets();
+    COM::Result<Entity> created = COM::Error::InvalidArgument;
     switch (kind) {
         case 0:
-            created = assets.SpawnPrimitive(COM::InChain(COM::BoxMeshDesc {.halfExtents = {.5f, .5f, .5f}}, pose, options));
+            created = assets.SpawnVisualRaw(COM::InChain(COM::BoxMeshDesc {.halfExtents = {.5f, .5f, .5f}}, pose), _buildBLAS);
             break;
         case 1:
-            created = assets.SpawnPrimitive(COM::InChain(COM::PlaneMeshDesc {.extent = 2}, pose, options));
+            created = assets.SpawnVisualRaw(COM::InChain(COM::PlaneMeshDesc {.extent = 2}, pose), _buildBLAS);
             break;
         case 2:
-            created = assets.SpawnPrimitive(COM::InChain(COM::SphereMeshDesc {.radius = .5f}, pose, options));
+            created = assets.SpawnVisualRaw(COM::InChain(COM::SphereMeshDesc {.radius = .5f}, pose), _buildBLAS);
             break;
         case 3:
-            created = assets.SpawnPrimitive(COM::InChain(COM::CylinderMeshDesc {.radius = .5f, .height = 1}, pose, options));
+            created = assets.SpawnVisualRaw(COM::InChain(COM::CylinderMeshDesc {.radius = .5f, .height = 1}, pose), _buildBLAS);
             break;
         case 4:
-            created = assets.SpawnPrimitive(COM::InChain(COM::ConeMeshDesc {.radius = .5f, .height = 1}, pose, options));
+            created = assets.SpawnVisualRaw(COM::InChain(COM::ConeMeshDesc {.radius = .5f, .height = 1}, pose), _buildBLAS);
             break;
     }
     if (!created.HasValue())

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include <Animation/Context.hpp>
 #include <Animation/Components.hpp>
 #include <Animation/PrefabRig.hpp>
@@ -9,7 +10,6 @@
 #include <CharacterController/CharacterComponents.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/ILogicWorld.hpp>
-#include <Zahlen/COM/LogicWorldFactory.hpp>
 #include <Zahlen/Core/AssetID.hpp>
 #include <Zahlen/ECS/Components.hpp>
 #include <Zahlen/FileSystem/VFS.hpp>
@@ -116,7 +116,7 @@ struct ProceduralAnimationTestSuite {
             const auto bounds = ZHLN::Locomotion::MeasurePrefabBounds(rig);
             ZHLN::Test::ExpectTrue(bounds.valid && bounds.GetSize().y > 0.5f);
 
-            auto worldRes = ZHLN::COM::CreateLogicWorld();
+            auto worldRes = ZHLN::Test::Scene::CreateLogicWorld();
             ZHLN::Test::ExpectTrue(worldRes.has_value());
             auto& entities = *(*worldRes)->Entities();
             constexpr ZHLN::AssetID kRigAsset {909};

@@ -52,7 +52,7 @@ struct SandboxGame {
         gfx.environment.skyHorizon      = {0.40f, 0.55f, 0.72f, 1.0f};
         engine.Graphics()->ApplySettings(gfx);
 
-        engine.Assets()->SpawnPlane(30.0f, {0.25f, 0.29f, 0.34f, 1.0f}, ZHLN::COM::SpawnPhysicsDesc {});
+        (void)engine.Assets()->SpawnStatic(ZHLN::COM::PlaneMeshDesc {.extent = 30.0f, .color = ZHLN::FVec4 {0.25f, 0.29f, 0.34f, 1.0f}});
 
         const uint32_t seed   = launch.seed;
         uint32_t       random = seed;
@@ -64,8 +64,9 @@ struct SandboxGame {
             const float x      = (static_cast<float>(i % 8) - 2.0f) * 1.65f + (seed ? jitter() : 0.0f);
             const float z      = static_cast<float>(i / 8) * 1.65f + (seed ? jitter() : 0.0f);
             const float stripe = static_cast<float>(i % 5);
-            engine.Assets()->SpawnBox(
-                {0.55f, 0.55f, 0.55f}, ZHLN::COM::SpawnPose {.position = {x, 2.5f + stripe * 0.35f, z}}, ZHLN::COM::SpawnPhysicsDesc {.isStatic = false},
+            (void)engine.Assets()->SpawnDynamic(
+                ZHLN::COM::BoxMeshDesc {.halfExtents = {0.55f, 0.55f, 0.55f}},
+                ZHLN::Physics::Pose {.position = {x, 2.5f + stripe * 0.35f, z}},
                 ZHLN::COM::SpawnVisualOverride {.color = FVec4 {0.35f + stripe * 0.10f, 0.6f, 0.9f - stripe * 0.10f, 1.0f}}
             );
         }
@@ -128,14 +129,11 @@ struct SandboxGame {
         const float yaw     = cam.yaw.ToRadians().value;
         const float pitch   = cam.pitch.ToRadians().value;
         const FVec3 forward = FVec3 {std::cos(yaw) * std::cos(pitch), std::sin(pitch), std::sin(yaw) * std::cos(pitch)}.Normalized();
-        const auto  cube    = engine.Assets()->SpawnBox(
-            {0.30f, 0.30f, 0.30f}, ZHLN::COM::SpawnPose {.position = (cam.position + forward * 2.0f).Cast<double>()},
-            ZHLN::COM::SpawnPhysicsDesc {.isStatic = false}, ZHLN::COM::SpawnVisualOverride {.color = FVec4 {1.0f, 0.75f, 0.28f, 1.0f}}
-        );
-        if (cube != ZHLN::Entity {}) {
-            if (auto body = reg.Get<ZHLN::Components::DynamicBodyComponent>(cube); body && body->bodyID != ZHLN::Physics::DynamicBodyID {}) {
-                engine.Simulation()->AddImpulse(body->bodyID, forward * 12.0f);
-            }
+        if (const auto cube = engine.Assets()->SpawnDynamic(
+                ZHLN::COM::BoxMeshDesc {.halfExtents = {0.30f, 0.30f, 0.30f}},
+                ZHLN::Physics::Pose {.position = (cam.position + forward * 2.0f).Cast<double>()},
+                ZHLN::COM::SpawnVisualOverride {.color = FVec4 {1.0f, 0.75f, 0.28f, 1.0f}})) {
+            engine.Simulation()->AddImpulse(cube->body, forward * 12.0f);
         }
         if (engine.Audio()->Initialized()) {
             engine.Audio()->PostEvent(

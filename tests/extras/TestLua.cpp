@@ -13,6 +13,7 @@
 //     and deterministic instruction + memory budgets.
 
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include <Scene/Scene.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
@@ -1017,122 +1018,8 @@ struct LuaScriptSuite {
 // whether a swallowed error still reaches the registry, and whether a botched
 // hot reload destroys the last good chunk. Each case below names one.
 
-// A minimal IEngine: IObject's three virtuals come from COM::Implements, and
-// everything the Lua layer touches (Errors, Logger, Assets) is a null-safe
-// stub. Nothing here needs a GPU, a window, or a physics world.
-struct StubEngine final: ZHLN::COM::Implements<StubEngine, ZHLN::COM::IEngine> {
-    ZHLN::COM::Ref<ZHLN::COM::IErrorRegistry> errors;
-
-    StubEngine(): errors(*ZHLN::COM::CreateErrorRegistry()) {
-    }
-
-    bool IsRunning() const noexcept override {
-        return true;
-    }
-    void ProcessEvents() noexcept override {
-    }
-    void RequestClose() noexcept override {
-    }
-    ZHLN::COM::Result<void> Tick(float) noexcept override {
-        return {};
-    }
-    void ClearScene() noexcept override {
-    }
-    ZHLN::COM::ILogger* Logger() noexcept override {
-        return nullptr;
-    }
-    ZHLN::COM::IErrorRegistry* Errors() noexcept override {
-        return errors.Get();
-    }
-    ZHLN::COM::IGraphicsDevice* Graphics() noexcept override {
-        return nullptr;
-    }
-    ZHLN::COM::IEntities* Entities() noexcept override {
-        return nullptr;
-    }
-    ZHLN::COM::ISimulation* Simulation() noexcept override {
-        return nullptr;
-    }
-    ZHLN::COM::IAudioDevice* Audio() noexcept override {
-        return nullptr;
-    }
-    ZHLN::COM::IAssetLibrary* Assets() noexcept override {
-        return nullptr;
-    }
-    ZHLN::COM::IActionContext* Actions() noexcept override {
-        return nullptr;
-    }
-    ZHLN::COM::IState* State() noexcept override {
-        return nullptr;
-    }
-    ZHLN::COM::IDebugDraw* Debug() noexcept override {
-        return nullptr;
-    }
-    void SetMaxFramesPerSecond(uint32_t) noexcept override {
-    }
-    uint32_t MaxFramesPerSecond() const noexcept override {
-        return 0;
-    }
-    uint64_t CurrentFrame() const noexcept override {
-        return 0;
-    }
-    uint64_t DeviceGeneration() const noexcept override {
-        return 0;
-    }
-    ZHLN::COM::Result<void> RecreateGraphicsDevice() noexcept override {
-        return {};
-    }
-    ZHLN::COM::Result<uint64_t> AddDeviceLostCallback(void (*)(void*), void*) noexcept override {
-        return uint64_t {0};
-    }
-    void RemoveDeviceLostCallback(uint64_t) noexcept override {
-    }
-    ZHLN::WindowID PrimaryWindow() const noexcept override {
-        return {};
-    }
-    ZHLN::COM::IArrayView<ZHLN::WindowID>* WindowsRaw() const noexcept override {
-        return ZHLN::COM::MakeEmptyArrayView<ZHLN::WindowID>();
-    }
-    ZHLN::Extent2D WindowExtent(ZHLN::WindowID) const noexcept override {
-        return {};
-    }
-    bool IsWindowFocused(ZHLN::WindowID) const noexcept override {
-        return false;
-    }
-    ZHLN::COM::Result<ZHLN::WindowID> AddWindow(const ZHLN::COM::ChainInNode*) noexcept override {
-        return ZHLN::WindowID {};
-    }
-    void RemoveWindow(ZHLN::WindowID) noexcept override {
-    }
-    bool IsWindowRunning(ZHLN::WindowID) const noexcept override {
-        return false;
-    }
-    void CloseWindow(ZHLN::WindowID) noexcept override {
-    }
-    void FocusWindow(ZHLN::WindowID) noexcept override {
-    }
-    void SetCursorMode(ZHLN::WindowID, ZHLN::CursorMode) noexcept override {
-    }
-    ZHLN::CursorMode GetCursorMode(ZHLN::WindowID) const noexcept override {
-        return ZHLN::CursorMode::System;
-    }
-    void CaptureMouse(ZHLN::WindowID, bool) noexcept override {
-    }
-    bool IsMouseCaptured(ZHLN::WindowID) const noexcept override {
-        return false;
-    }
-    ZHLN::COM::Result<void> SetClipboardText(ZHLN::COM::StringView) noexcept override {
-        return {};
-    }
-    ZHLN::COM::Result<ZHLN::COM::IArrayView<char>*> ClipboardTextRaw() const noexcept override {
-        return ZHLN::COM::MakeEmptyArrayView<char>();
-    }
-    void SetFileDropCallback(ZHLN::WindowID, ZHLN::COM::FileDropCallback, void*) noexcept override {}
-    ZHLN::COM::HostInputInfo ReadHostInput(ZHLN::WindowID, bool) noexcept override {
-        return ZHLN::COM::HostInputInfo {};
-    }
-    void SubmitUI(ZHLN::WindowID, const ZHLN::COM::ChainInNode*) noexcept override {}
-};
+// Shared null-safe CPU-only IEngine lives in tests/helpers/TestScene.cpp
+// (ZHLN::Test::Scene::MakeNullEngine) so vtable evolution never spills here.
 
 // The detail the layer attached to the last recorded error code.
 [[nodiscard]] auto RecordedDetail(ZHLN::COM::IErrorRegistry& registry) -> std::string {
@@ -1354,7 +1241,8 @@ struct LuaLayerSuite {
         }
 
         auto TestPlainStateLayerLifecycle() -> std::expected<void, ZHLN::ErrorCode> {
-            StubEngine engine;
+            auto engineOwner = ZHLN::Test::Scene::MakeNullEngine();
+            auto& engine = *engineOwner;
             struct PlainState {
                 int32_t value = 1;
             } state;
@@ -1380,7 +1268,8 @@ struct LuaLayerSuite {
         }
 
         auto TestHostLifecycleAndQualifiedHooks() -> std::expected<void, ZHLN::ErrorCode> {
-            StubEngine             engine;
+            auto engineOwner = ZHLN::Test::Scene::MakeNullEngine();
+            auto& engine = *engineOwner;
             RecordingHost::Journal journal;
 
             auto layer = ZHLN::Lua::FromString("return function(s) return { ticks = s.ticks + 1, out = { spawn = true } } end", "hosted.lua")
@@ -1444,7 +1333,8 @@ struct LuaLayerSuite {
         auto TestAfterTickForwardsDt() -> std::expected<void, ZHLN::ErrorCode> {
             // AfterTick used to pass 0.0f; a host accumulating elapsed time in
             // OnPrepare measured nothing. The dt the caller passed must arrive.
-            StubEngine             engine;
+            auto engineOwner = ZHLN::Test::Scene::MakeNullEngine();
+            auto& engine = *engineOwner;
             RecordingHost::Journal journal;
             auto                   layer = ZHLN::Lua::FromString("return function(s) return { ticks = 1 } end", "after.lua")
                                                .No(ZHLN::Lua::Permission::Tick)
@@ -1464,7 +1354,8 @@ struct LuaLayerSuite {
         }
 
         auto TestFailPolicyPropagatesAndRecords() -> std::expected<void, ZHLN::ErrorCode> {
-            StubEngine             engine;
+            auto engineOwner = ZHLN::Test::Scene::MakeNullEngine();
+            auto& engine = *engineOwner;
             RecordingHost::Journal journal;
             auto                   layer = ZHLN::Lua::FromString("return function(s) return { bogus = 1 } end", "fail.lua")
                                                .Yes(ZHLN::Lua::Permission::Tick)
@@ -1500,7 +1391,8 @@ struct LuaLayerSuite {
         }
 
         auto TestLogAndSkipStillRecordsAndKeepsRunning() -> std::expected<void, ZHLN::ErrorCode> {
-            StubEngine             engine;
+            auto engineOwner = ZHLN::Test::Scene::MakeNullEngine();
+            auto& engine = *engineOwner;
             RecordingHost::Journal journal;
             auto                   layer = ZHLN::Lua::FromString("return function(s) return { bogus = 1 } end", "skip.lua")
                                                .Yes(ZHLN::Lua::Permission::Tick)
@@ -1526,7 +1418,8 @@ struct LuaLayerSuite {
         }
 
         auto TestCompileFailureSkipsStartAndStop() -> std::expected<void, ZHLN::ErrorCode> {
-            StubEngine             engine;
+            auto engineOwner = ZHLN::Test::Scene::MakeNullEngine();
+            auto& engine = *engineOwner;
             RecordingHost::Journal journal;
             auto layer = ZHLN::Lua::FromString("return function(s) return {", "syntax.lua").Yes(ZHLN::Lua::Permission::Tick).Bind<RecordingHost>(journal);
             auto res   = layer.Start(engine);
@@ -1549,7 +1442,8 @@ struct LuaLayerSuite {
         }
 
         auto TestReloadDoesNotReenterOnStart() -> std::expected<void, ZHLN::ErrorCode> {
-            StubEngine             engine;
+            auto engineOwner = ZHLN::Test::Scene::MakeNullEngine();
+            auto& engine = *engineOwner;
             RecordingHost::Journal journal;
             auto                   layer = ZHLN::Lua::FromString("return function(s) return { ticks = 1 } end", "reload.lua")
                                                .Yes(ZHLN::Lua::Permission::Tick)
@@ -1579,7 +1473,8 @@ struct LuaLayerSuite {
         }
 
         auto TestBrokenHotReloadKeepsLastGoodChunk() -> std::expected<void, ZHLN::ErrorCode> {
-            StubEngine             engine;
+            auto engineOwner = ZHLN::Test::Scene::MakeNullEngine();
+            auto& engine = *engineOwner;
             RecordingHost::Journal journal;
             auto                   layer = ZHLN::Lua::FromString("return function(s) return { ticks = 9 } end", "keep.lua")
                                                .Yes(ZHLN::Lua::Permission::Tick)
@@ -1606,7 +1501,8 @@ struct LuaLayerSuite {
         auto TestOneShotResetAtFrameBoundary() -> std::expected<void, ZHLN::ErrorCode> {
             // The chunk never writes `out`, so what survives is purely the
             // layer's ResetOneShots call at the frame boundary.
-            StubEngine             engine;
+            auto engineOwner = ZHLN::Test::Scene::MakeNullEngine();
+            auto& engine = *engineOwner;
             RecordingHost::Journal journal;
             auto                   layer = ZHLN::Lua::FromString("return function(s) return { ticks = s.ticks + 1 } end", "oneshot.lua")
                                                .Yes(ZHLN::Lua::Permission::Tick)
@@ -1711,7 +1607,8 @@ struct LuaLayerSuite {
             // App stores the layer in a shared_ptr and the tests move it around;
             // the state the host and the layer point at has to survive the move,
             // and so does a policy change.
-            StubEngine             engine;
+            auto engineOwner = ZHLN::Test::Scene::MakeNullEngine();
+            auto& engine = *engineOwner;
             RecordingHost::Journal journal;
             auto                   layer =
                 ZHLN::Lua::FromString("return function(s) return { ticks = 1 } end", "move.lua").Yes(ZHLN::Lua::Permission::Tick).Bind<RecordingHost>(journal);

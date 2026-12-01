@@ -214,7 +214,6 @@ my %FIRST_PARTY = (
     'ZHLN::COM::AppConfig'       => ['include/Zahlen/COM/EngineFactory.hpp'],
     'ZHLN::COM::WindowConfig'    => ['include/Zahlen/COM/EngineFactory.hpp'],
     'ZHLN::COM::RenderConfig'    => ['include/Zahlen/COM/EngineFactory.hpp'],
-    'ZHLN::COM::DiagnosticsInfo' => ['include/Zahlen/COM/EngineFactory.hpp'],
     QualifiedTypeName     => ['include/Zahlen/Core/Reflection/Core.hpp'],
     MethodSignature       => ['include/Zahlen/Core/Reflection/Class.hpp'],
     ForEachMethodSignature => ['include/Zahlen/Core/Reflection/Class.hpp'],

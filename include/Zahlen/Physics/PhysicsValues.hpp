@@ -55,27 +55,19 @@ struct RaycastResult {
     bool        hasHit   = false;
 };
 
-// --- Body roles ----------------------------------------------------------------
-// The role IS the creation payload: pose plus motion policy in one wire node.
-// Layer, activation and sleep policy are derived from the role (see
-// PhysicsContext), so they can no longer contradict it.
+// --- Spatial pose & motion slices ---------------------------------------------
+// The role of a body is encoded directly in the creation method name
+// (CreateStaticBody, CreateKinematicBody, CreateDynamicBody, CreateCharacter;
+// SpawnStatic, SpawnKinematic, SpawnDynamic; InstantiateStatic, ...), so chain
+// slices carry only orthogonal pose, motion, and modifier data.
 
-struct StaticBody {
+struct Pose {
     ZHLN::DVec3 position {};
     ZHLN::Quat  rotation = ZHLN::Quat::Identity();
     ZHLN::FVec3 scale {1.0f, 1.0f, 1.0f};
 };
 
-struct KinematicBody {
-    ZHLN::DVec3 position {};
-    ZHLN::Quat  rotation = ZHLN::Quat::Identity();
-    ZHLN::FVec3 scale {1.0f, 1.0f, 1.0f};
-};
-
-struct DynamicBody {
-    ZHLN::DVec3 position {};
-    ZHLN::Quat  rotation = ZHLN::Quat::Identity();
-    ZHLN::FVec3 scale {1.0f, 1.0f, 1.0f};
+struct DynamicMotion {
     ZHLN::FVec3 velocity {};
     // Spawn asleep (Jolt DontActivate); an active body or an impulse/velocity
     // change wakes it.
@@ -95,7 +87,8 @@ struct CharacterBody {
 };
 
 // --- Body creation modifiers ---------------------------------------------------
-// Any subset may travel a creation chain alongside exactly one role node.
+// Any subset may travel a creation chain alongside optional Pose /
+// DynamicMotion / CharacterBody slices.
 
 struct SurfaceMaterial {
     float friction    = 0.2f;
@@ -112,13 +105,12 @@ struct CollisionFilter {
 // are already there, so the marker changes nothing for them.
 struct MovingBroadphase {};
 
-// Marks a static, kinematic, or dynamic rigid body as a non-solid trigger
-// volume: contacts are recorded without collision impulses, and raycasts/shape
-// casts skip the slot while overlap queries still include it. Set
-// detectStaticBodies on an active kinematic sensor to report overlaps against
-// static geometry as well.
+// Presence in a creation chain marks a static, kinematic, or dynamic rigid body
+// as a non-solid trigger volume: contacts are recorded without collision
+// impulses, and raycasts/shape casts skip the slot while overlap queries still
+// include it. Set detectStaticBodies on an active kinematic/dynamic sensor to
+// report overlaps against static geometry as well.
 struct Sensor {
-    bool enabled            = true;
     bool detectStaticBodies = false;
 };
 
@@ -130,15 +122,38 @@ enum class PhysicsMaterialID : uint32_t { Default = 0 };
 // material, and moving bodies already sit in the MOVING broadphase so
 // MovingBroadphase is only meaningful on statics.
 template <typename T>
-concept CharacterModifier = std::same_as<T, CollisionFilter>;
+concept CharacterModifier = std::same_as<std::remove_cvref_t<T>, CollisionFilter>;
 
 template <typename T>
 concept RigidBodyModifier =
-    std::same_as<T, SurfaceMaterial> || std::same_as<T, PhysicsMaterialID> || std::same_as<T, CollisionFilter> ||
-    std::same_as<T, Sensor>;
+    std::same_as<std::remove_cvref_t<T>, SurfaceMaterial> ||
+    std::same_as<std::remove_cvref_t<T>, PhysicsMaterialID> ||
+    std::same_as<std::remove_cvref_t<T>, CollisionFilter> ||
+    std::same_as<std::remove_cvref_t<T>, Sensor>;
 
 template <typename T>
-concept StaticBodyModifier = RigidBodyModifier<T> || std::same_as<T, MovingBroadphase>;
+concept StaticBodyModifier =
+    RigidBodyModifier<T> || std::same_as<std::remove_cvref_t<T>, MovingBroadphase>;
+
+template <typename T>
+concept StaticBodySlice =
+    std::same_as<std::remove_cvref_t<T>, Pose> || StaticBodyModifier<T>;
+
+template <typename T>
+concept KinematicBodySlice =
+    std::same_as<std::remove_cvref_t<T>, Pose> || RigidBodyModifier<T>;
+
+template <typename T>
+concept DynamicBodySlice =
+    std::same_as<std::remove_cvref_t<T>, Pose> ||
+    std::same_as<std::remove_cvref_t<T>, DynamicMotion> ||
+    RigidBodyModifier<T>;
+
+template <typename T>
+concept CharacterSlice =
+    std::same_as<std::remove_cvref_t<T>, Pose> ||
+    std::same_as<std::remove_cvref_t<T>, CharacterBody> ||
+    CharacterModifier<T>;
 
 // --- Jolt-free query results ----------------------------------------------------
 // ZHLN value types only: ISimulation can return these across the boundary.
@@ -242,9 +257,8 @@ concept ConstraintDesc =
     std::same_as<std::remove_cvref_t<C>, SliderConstraint> ||
     std::same_as<std::remove_cvref_t<C>, ConeConstraint>;
 
-static_assert(std::is_standard_layout_v<StaticBody> && std::is_trivially_copyable_v<StaticBody>);
-static_assert(std::is_standard_layout_v<KinematicBody> && std::is_trivially_copyable_v<KinematicBody>);
-static_assert(std::is_standard_layout_v<DynamicBody> && std::is_trivially_copyable_v<DynamicBody>);
+static_assert(std::is_standard_layout_v<Pose> && std::is_trivially_copyable_v<Pose>);
+static_assert(std::is_standard_layout_v<DynamicMotion> && std::is_trivially_copyable_v<DynamicMotion>);
 static_assert(std::is_standard_layout_v<CharacterBody> && std::is_trivially_copyable_v<CharacterBody>);
 static_assert(std::is_standard_layout_v<SurfaceMaterial> && std::is_trivially_copyable_v<SurfaceMaterial>);
 static_assert(std::is_standard_layout_v<CollisionFilter> && std::is_trivially_copyable_v<CollisionFilter>);

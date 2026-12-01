@@ -30,17 +30,23 @@ namespace ZHLN::COM {
         IArrayView<Physics::ContactEvent>,
         IArrayView<TriggerEvent>>();
 }
-// Accepts PhysicsConfig, LoggerConfig and ErrorConfig in one chain -- any
-// subset of them, or nullptr for defaults -- the same slices CreateEngineRaw
-// takes. Acquires Jolt registration through the engine runtime, but never
-// initializes a window, GPU or audio.
+// Accepts PhysicsConfig in `configChain` (or nullptr for defaults) plus
+// optional caller-owned ILogger* and IErrorRegistry* services. Acquires Jolt
+// registration through the engine runtime, but never initializes a window, GPU
+// or audio.
 ZHLN_API auto CreateLogicWorldRaw(
-    const ChainInNode* config       = nullptr,
+    const ChainInNode* configChain  = nullptr,
+    ILogger*           logger       = nullptr,
+    IErrorRegistry*    errors       = nullptr,
     uint64_t           contractHash = LogicWorldContractHash()
 ) noexcept -> Result<ILogicWorld*>;
 static_assert(AuditFunctionABI<&CreateLogicWorldRaw>(), "CreateLogicWorldRaw violates the COM ABI rules.");
-[[nodiscard]] inline auto CreateLogicWorld(const ChainInNode* config = nullptr) noexcept -> std::expected<Ref<ILogicWorld>, ErrorCode> {
-    auto created = CreateLogicWorldRaw(config);
+[[nodiscard]] inline auto CreateLogicWorld(
+    const ChainInNode* configChain = nullptr,
+    ILogger*           logger      = nullptr,
+    IErrorRegistry*    errors      = nullptr
+) noexcept -> std::expected<Ref<ILogicWorld>, ErrorCode> {
+    auto created = CreateLogicWorldRaw(configChain, logger, errors);
     if (!created.HasValue())
         return std::unexpected(created.error);
     return Ref<ILogicWorld>::Adopt(created.value);

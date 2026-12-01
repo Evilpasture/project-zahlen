@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "TestsFramework.hpp"
-#include <Zahlen/COM/EngineFactory.hpp>
+#include "helpers/TestScene.hpp"
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Config.hpp>
@@ -15,15 +15,7 @@
 namespace {
 
 [[nodiscard]] auto MakeInputEngine() -> ZHLN::COM::Ref<ZHLN::COM::IEngine> {
-    auto res = ZHLN::COM::CreateEngine(ZHLN::EngineConfig {
-        .appName        = ZHLN::String64("InputLiveTest"),
-        .width          = 64,
-        .height         = 64,
-        .vsync          = false,
-        .validationMode = ZHLN::ValidationMode::Off,
-        .headless       = true,
-        .logLevel       = ZHLN::LogLevel::Quiet,
-    });
+    auto res = ZHLN::Test::Scene::CreateHeadlessEngine("InputLiveTest", 64, 64);
     return res ? std::move(*res) : ZHLN::COM::Ref<ZHLN::COM::IEngine>{};
 }
 
@@ -46,7 +38,7 @@ struct InputLiveTestSuite {
             ZHLN::Test::ExpectTrue(static_cast<bool>(moveId));
 
             const ZHLN::InputBinding spaceKey = ZHLN::InputBinding::Key(ZHLN::KeyCode::Space);
-            actions.AddBinding("Gameplay", jumpId, spaceKey);
+            ZHLN::Test::ExpectTrue(actions.AddBinding("Gameplay", jumpId, spaceKey).HasValue());
             actions.SnapshotDefaults();
 
             // Serialize, clear, deserialize, and verify round-trip.

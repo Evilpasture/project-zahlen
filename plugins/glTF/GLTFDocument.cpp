@@ -1349,6 +1349,12 @@ auto DecodeImpl(std::span<const uint8_t> bytes, std::string_view virtualPath, Im
         auto found = primitiveMap.find(primJob.prim);
         if (found == primitiveMap.end()) {
             PrimitiveDocument primitive;
+            COM::AlphaMode alphaMode = COM::AlphaMode::Opaque;
+            if (primJob.alphaMode == 1U) {
+                alphaMode = COM::AlphaMode::Mask;
+            } else if (primJob.alphaMode == 2U) {
+                alphaMode = COM::AlphaMode::Blend;
+            }
             primitive.material.config = {
                 .baseColor         = {primJob.baseColorFactor[0], primJob.baseColorFactor[1], primJob.baseColorFactor[2], primJob.baseColorFactor[3]},
                 .emissive          = {primJob.emissiveFactor[0], primJob.emissiveFactor[1], primJob.emissiveFactor[2]},
@@ -1357,10 +1363,9 @@ auto DecodeImpl(std::span<const uint8_t> bytes, std::string_view virtualPath, Im
                 .normalScale       = primJob.normalScale,
                 .occlusionStrength = primJob.occlusionStrength,
                 .alphaCutoff       = primJob.alphaCutoff,
-                .alphaMode         = primJob.alphaMode,
+                .alphaMode         = alphaMode,
                 .doubleSided       = primJob.doubleSided,
                 .unlit             = primJob.unlit,
-                .alphaBlend        = primJob.alphaBlend,
             };
             if (primJob.clearcoatFactor > 0.0f || primJob.clearcoatRoughnessFactor > 0.0f || primJob.clearcoatImage != nullptr ||
                 primJob.clearcoatRoughnessImage != nullptr || primJob.clearcoatNormalImage != nullptr) {

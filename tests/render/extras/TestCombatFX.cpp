@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include <VFX/CombatFX.hpp>
-#include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/ECS/Components.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
@@ -34,13 +34,7 @@ struct CombatFXTestSuite {
     }
 
     static auto CreateTestEngine() -> ZHLN::COM::Ref<ZHLN::COM::IEngine> {
-        auto created = ZHLN::COM::CreateEngine(
-            ZHLN::COM::InChain(
-                ZHLN::COM::AppConfig {.appName = ZHLN::String64("Combat host"), .logLevel = ZHLN::LogLevel::Quiet},
-                ZHLN::COM::WindowConfig {.width = 160, .height = 120, .vsync = false, .headless = true},
-                ZHLN::COM::RenderConfig {.validationMode = ZHLN::ValidationMode::Off}
-            )
-        );
+        auto created = ZHLN::Test::Scene::CreateHeadlessEngine("Combat host", 160, 120, ZHLN::ValidationMode::Off);
         return created ? std::move(*created) : ZHLN::COM::Ref<ZHLN::COM::IEngine> {};
     }
 

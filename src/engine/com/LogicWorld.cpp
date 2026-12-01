@@ -450,19 +450,19 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
     Result<Physics::StaticBodyID> CreateStaticBodyRaw(const ChainInNode* shapeChain) noexcept override {
         if (shapeChain == nullptr) return Error::NullArgument;
 
-        Physics::StaticBody                  role {};
+        Physics::Pose                        pose {};
         Physics::BodyModifiers               mods {};
         uint32_t                             shapeNodeCount = 0;
         std::optional<Physics::ShapeVariant> builtShape;
 
         const Result<void> chainRes = DispatchInChain<
             Physics::Box, Physics::Sphere, Physics::Capsule, Physics::Cylinder, Physics::Plane, Physics::TriangleMesh,
-            Physics::MeshAsset, Physics::HeightField, Physics::Compound, Physics::StaticBody,
+            Physics::MeshAsset, Physics::HeightField, Physics::Compound, Physics::Pose,
             Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter, Physics::MovingBroadphase,
             Physics::Sensor>(
             shapeChain, [&]<typename NodeT>(const NodeT& node) -> Result<void> {
-                if constexpr (std::is_same_v<NodeT, Physics::StaticBody>) {
-                    role = node;
+                if constexpr (std::is_same_v<NodeT, Physics::Pose>) {
+                    pose = node;
                 } else if constexpr (std::is_same_v<NodeT, Physics::SurfaceMaterial>) {
                     if (mods.hasMaterialID) return Error::DuplicateExtension;
                     mods.surface    = node;
@@ -476,7 +476,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
                 } else if constexpr (std::is_same_v<NodeT, Physics::MovingBroadphase>) {
                     mods.movingBroadphase = true;
                 } else if constexpr (std::is_same_v<NodeT, Physics::Sensor>) {
-                    mods.isSensor           = node.enabled;
+                    mods.isSensor           = true;
                     mods.detectStaticBodies = node.detectStaticBodies;
                 } else {
                     ++shapeNodeCount;
@@ -499,7 +499,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
                         const auto assetCheck = VerifyCompoundAssets(shape);
                         if (!assetCheck.HasValue()) return assetCheck.error;
                     }
-                    const auto created = Sim().CreateBody(shape, role, mods);
+                    const auto created = Sim().CreateStaticBody(shape, pose, mods);
                     if (created == Physics::StaticBodyID {}) return Error::InvalidArgument;
                     return created;
                 } else {
@@ -513,18 +513,18 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
     Result<Physics::KinematicBodyID> CreateKinematicBodyRaw(const ChainInNode* shapeChain) noexcept override {
         if (shapeChain == nullptr) return Error::NullArgument;
 
-        Physics::KinematicBody               role {};
+        Physics::Pose                        pose {};
         Physics::BodyModifiers               mods {};
         uint32_t                             shapeNodeCount = 0;
         std::optional<Physics::ShapeVariant> builtShape;
 
         const Result<void> chainRes = DispatchInChain<
             Physics::Box, Physics::Sphere, Physics::Capsule, Physics::Cylinder, Physics::Compound,
-            Physics::KinematicBody, Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter,
+            Physics::Pose, Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter,
             Physics::Sensor>(
             shapeChain, [&]<typename NodeT>(const NodeT& node) -> Result<void> {
-                if constexpr (std::is_same_v<NodeT, Physics::KinematicBody>) {
-                    role = node;
+                if constexpr (std::is_same_v<NodeT, Physics::Pose>) {
+                    pose = node;
                 } else if constexpr (std::is_same_v<NodeT, Physics::SurfaceMaterial>) {
                     if (mods.hasMaterialID) return Error::DuplicateExtension;
                     mods.surface    = node;
@@ -536,7 +536,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
                 } else if constexpr (std::is_same_v<NodeT, Physics::CollisionFilter>) {
                     mods.filter = node;
                 } else if constexpr (std::is_same_v<NodeT, Physics::Sensor>) {
-                    mods.isSensor           = node.enabled;
+                    mods.isSensor           = true;
                     mods.detectStaticBodies = node.detectStaticBodies;
                 } else {
                     ++shapeNodeCount;
@@ -556,7 +556,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
                             return Error::InvalidArgument;
                         }
                     }
-                    const auto created = Sim().CreateBody(shape, role, mods);
+                    const auto created = Sim().CreateKinematicBody(shape, pose, mods);
                     if (created == Physics::KinematicBodyID {}) return Error::InvalidArgument;
                     return created;
                 } else {
@@ -570,18 +570,21 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
     Result<Physics::DynamicBodyID> CreateDynamicBodyRaw(const ChainInNode* shapeChain) noexcept override {
         if (shapeChain == nullptr) return Error::NullArgument;
 
-        Physics::DynamicBody                 role {};
+        Physics::Pose                        pose {};
+        Physics::DynamicMotion               motion {};
         Physics::BodyModifiers               mods {};
         uint32_t                             shapeNodeCount = 0;
         std::optional<Physics::ShapeVariant> builtShape;
 
         const Result<void> chainRes = DispatchInChain<
             Physics::Box, Physics::Sphere, Physics::Capsule, Physics::Cylinder, Physics::Compound,
-            Physics::DynamicBody, Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter,
-            Physics::Sensor>(
+            Physics::Pose, Physics::DynamicMotion, Physics::SurfaceMaterial, Physics::PhysicsMaterialID,
+            Physics::CollisionFilter, Physics::Sensor>(
             shapeChain, [&]<typename NodeT>(const NodeT& node) -> Result<void> {
-                if constexpr (std::is_same_v<NodeT, Physics::DynamicBody>) {
-                    role = node;
+                if constexpr (std::is_same_v<NodeT, Physics::Pose>) {
+                    pose = node;
+                } else if constexpr (std::is_same_v<NodeT, Physics::DynamicMotion>) {
+                    motion = node;
                 } else if constexpr (std::is_same_v<NodeT, Physics::SurfaceMaterial>) {
                     if (mods.hasMaterialID) return Error::DuplicateExtension;
                     mods.surface    = node;
@@ -593,7 +596,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
                 } else if constexpr (std::is_same_v<NodeT, Physics::CollisionFilter>) {
                     mods.filter = node;
                 } else if constexpr (std::is_same_v<NodeT, Physics::Sensor>) {
-                    mods.isSensor           = node.enabled;
+                    mods.isSensor           = true;
                     mods.detectStaticBodies = node.detectStaticBodies;
                 } else {
                     ++shapeNodeCount;
@@ -613,7 +616,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
                             return Error::InvalidArgument;
                         }
                     }
-                    const auto created = Sim().CreateBody(shape, role, mods);
+                    const auto created = Sim().CreateDynamicBody(shape, pose, motion, mods);
                     if (created == Physics::DynamicBodyID {}) return Error::InvalidArgument;
                     return created;
                 } else {
@@ -627,7 +630,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
     Result<Physics::CharacterID> CreateCharacterRaw(const ChainInNode* shapeChain) noexcept override {
         if (shapeChain == nullptr) {
             // Historical default: capsule hull at the origin.
-            const auto created = Sim().CreateBody(
+            const auto created = Sim().CreateCharacter(
                 Physics::Capsule {.halfHeight = 0.5F, .radius = 0.3F}, Physics::CharacterBody {}, Physics::BodyModifiers {});
             if (created == Physics::CharacterID {}) return Error::InvalidArgument;
             return created;
@@ -635,15 +638,23 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
 
         Physics::CharacterBody               role {};
         Physics::BodyModifiers               mods {};
+        bool                                 sawPose        = false;
+        bool                                 sawCharBody    = false;
         uint32_t                             shapeNodeCount = 0;
         std::optional<Physics::ShapeVariant> builtShape;
 
         const Result<void> chainRes =
             DispatchInChain<Physics::Box, Physics::Sphere, Physics::Capsule, Physics::Cylinder, Physics::Compound,
-                            Physics::CharacterBody, Physics::CollisionFilter>(
+                            Physics::Pose, Physics::CharacterBody, Physics::CollisionFilter>(
                 shapeChain, [&]<typename NodeT>(const NodeT& node) -> Result<void> {
-                    if constexpr (std::is_same_v<NodeT, Physics::CharacterBody>) {
-                        role = node;
+                    if constexpr (std::is_same_v<NodeT, Physics::Pose>) {
+                        if (sawCharBody) return Error::DuplicateExtension;
+                        sawPose       = true;
+                        role.position = node.position;
+                    } else if constexpr (std::is_same_v<NodeT, Physics::CharacterBody>) {
+                        if (sawPose) return Error::DuplicateExtension;
+                        sawCharBody = true;
+                        role        = node;
                     } else if constexpr (std::is_same_v<NodeT, Physics::CollisionFilter>) {
                         mods.filter = node;
                     } else {
@@ -664,7 +675,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
                             return Error::InvalidArgument;
                         }
                     }
-                    const auto created = Sim().CreateBody(shape, role, mods);
+                    const auto created = Sim().CreateCharacter(shape, role, mods);
                     if (created == Physics::CharacterID {}) return Error::InvalidArgument;
                     return created;
                 } else {
@@ -744,28 +755,19 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
 IEntities* LogicWorld::Entities() noexcept {
     return this;
 }
-auto CreateLogicWorldRaw(const ChainInNode* config, uint64_t contractHash) noexcept -> Result<ILogicWorld*> {
+auto CreateLogicWorldRaw(
+    const ChainInNode* configChain,
+    ILogger* const     callerLogger,
+    IErrorRegistry*    callerErrors,
+    const uint64_t     contractHash
+) noexcept -> Result<ILogicWorld*> {
     if (contractHash != LogicWorldContractHash()) {
         return Error::LayoutMismatch;
     }
     PhysicsConfig physics {};
-    LoggerConfig  loggerNode {};
-    ErrorConfig   errorNode {};
-    // One dispatch over every node this factory accepts. Two sequential
-    // DispatchInChain calls could never both succeed: each rejects any node in
-    // the chain that is not in its own AllowedTs list, so a chain carrying
-    // PhysicsConfig failed the LoggerConfig/ErrorConfig pass and a chain
-    // carrying either of those failed the PhysicsConfig pass. Only a null chain
-    // got through.
-    const auto read = DispatchInChain<PhysicsConfig, LoggerConfig, ErrorConfig>(
-        config, [&]<typename Node>(const Node& node) -> Result<void> {
-            if constexpr (std::is_same_v<Node, PhysicsConfig>) {
-                physics = node;
-            } else if constexpr (std::is_same_v<Node, LoggerConfig>) {
-                loggerNode = node;
-            } else {
-                errorNode = node;
-            }
+    const auto read = DispatchInChain<PhysicsConfig>(
+        configChain, [&]<typename Node>(const Node& node) -> Result<void> {
+            physics = node;
             return {};
         }
     );
@@ -773,21 +775,14 @@ auto CreateLogicWorldRaw(const ChainInNode* config, uint64_t contractHash) noexc
         return read.error;
     if (!physics.maxBodies || !physics.maxBodyPairs || !physics.maxContactConstraints || !physics.tempAllocatorSize)
         return Error::InvalidArgument;
-    Ref<ILogger>        logger;
-    Ref<IErrorRegistry> errors(errorNode.registry);
-    if (loggerNode.logger != nullptr) {
-        logger = Ref<ILogger>(loggerNode.logger);
-    } else {
-        // Honor the level the caller asked for: a world created without a
-        // LoggerConfig node still gets the console default, but one that named
-        // a level gets that level instead of the factory's Info.
-        auto made = CreateLogger(InChain(LoggerConfig {.logger = nullptr, .level = loggerNode.level}));
+    Ref<ILogger>        logger(callerLogger);
+    Ref<IErrorRegistry> errors(callerErrors);
+    if (logger.Get() == nullptr) {
+        auto made = CreateLogger();
         if (!made) return made.error();
         logger = Ref<ILogger>(made->Get());
     }
     if (errors.Get() == nullptr) {
-        // A caller-supplied registry (above) already carries whatever detail it
-        // recorded; this branch only runs when there is nothing to seed from.
         auto made = CreateErrorRegistry();
         if (!made) return made.error();
         errors = std::move(*made);

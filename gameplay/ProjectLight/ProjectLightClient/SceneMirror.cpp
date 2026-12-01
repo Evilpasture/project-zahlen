@@ -229,18 +229,16 @@ void SpawnOrUpdatePartEntity(COM::IEngine& engine, SceneMirrorState& state, Repl
 
         // Physics bodies must start from the latest authoritative pose, not a
         // delayed render sample. This matters when NetworkOwner changes.
-        const COM::SpawnPose pose {
+        const Physics::Pose pose {
             .position = (createPhysics ? object.position : object.renderPosition).Cast<double>(),
             .rotation = (createPhysics ? object.rotationQuat : object.renderRotation).Normalized(),
             .scale    = size,
         };
-        const COM::SpawnPhysicsDesc physics {
-            .createPhysics = createPhysics,
-            .isStatic      = object.anchored,
-            .mask          = object.canCollide ? 0xFFFFFFFFu : 0u,
+        const Physics::CollisionFilter filter {
+            .mask = object.canCollide ? 0xFFFFFFFFu : 0u,
         };
         const COM::SpawnVisualOverride visuals {
-            .color     = {1.0f, 1.0f, 1.0f, 1.0f},
+            .color     = FVec4 {1.0f, 1.0f, 1.0f, 1.0f},
             .roughness = object.roughness,
             .metallic  = object.metallic,
         };
@@ -258,23 +256,34 @@ void SpawnOrUpdatePartEntity(COM::IEngine& engine, SceneMirrorState& state, Repl
 
         const FVec3 halfExtents = FVec3::Splat(0.5f);
         auto* assets = engine.Assets();
+        const auto spawnShape = [&]<COM::DynamicPrimitiveShape ShapeT>(const ShapeT& shape) -> Entity {
+            if (!createPhysics) {
+                return assets->SpawnVisual(shape, pose, visuals, matOverride).ValueOr(Entity {});
+            }
+            if (object.anchored) {
+                const auto res = assets->SpawnStatic(shape, pose, filter, visuals, matOverride);
+                return res.HasValue() ? res.value.entity : Entity {};
+            }
+            const auto res = assets->SpawnDynamic(shape, pose, filter, visuals, matOverride);
+            return res.HasValue() ? res.value.entity : Entity {};
+        };
         switch (object.shape) {
             case PartShape::Sphere:
             case PartShape::Head:
-                entity = assets->SpawnSphere(0.5f, pose, physics, visuals, matOverride);
+                entity = spawnShape(COM::SphereMeshDesc {.radius = 0.5f});
                 break;
             case PartShape::Cylinder:
-                entity = assets->SpawnCylinder(0.5f, 1.0f, pose, physics, visuals, matOverride);
+                entity = spawnShape(COM::CylinderMeshDesc {.radius = 0.5f, .height = 1.0f});
                 break;
             case PartShape::Cone:
-                entity = assets->SpawnCone(0.5f, 1.0f, pose, physics, visuals, matOverride);
+                entity = spawnShape(COM::ConeMeshDesc {.radius = 0.5f, .height = 1.0f});
                 break;
             case PartShape::Cube:
             case PartShape::Wedge:
             case PartShape::CornerWedge:
             case PartShape::Capsule:
             default:
-                entity = assets->SpawnBox(halfExtents, pose, physics, visuals, matOverride);
+                entity = spawnShape(COM::BoxMeshDesc {.halfExtents = halfExtents});
                 break;
         }
 
@@ -674,7 +683,7 @@ void SceneMirror::UpdateLocalController(COM::IEngine& engine, SceneMirrorState& 
         .position      = rootPart->position.Cast<double>(),
         .maxSlopeAngle = RadF {std::numbers::pi_v<float> / 4.0f},
     };
-    const auto charRes        = sim.CreateBody(capsule, charRole);
+    const auto charRes        = sim.CreateCharacter(capsule, charRole);
     state.localControllerBody = charRes.HasValue() ? charRes.value : Physics::CharacterID {};
     if (state.localControllerBody == Physics::CharacterID {}) {
         ZHLN::COM::LoggerView{engine.Logger()}.Warn("Could not create the local player CharacterVirtual body.");

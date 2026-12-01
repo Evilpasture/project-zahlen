@@ -9,6 +9,7 @@
 #include <Zahlen/COM/IState.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include "extras/profile/PerfBaseline.hpp"
 #include "helpers/HeadlessEngineFixture.hpp"
 
@@ -124,7 +125,7 @@ auto CreateTestEngine(uint32_t width, uint32_t height, ZHLN::ValidationMode mode
         .headless       = true,
     };
 
-    auto engineRes = ZHLN::COM::CreateEngine(cfg);
+    auto engineRes = ZHLN::Test::Scene::CreateHeadlessEngine(cfg);
     if (!engineRes) {
         return {};
     }
@@ -182,18 +183,14 @@ auto RunGeometryTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> s
     constexpr size_t kGridCols = 40;
     constexpr size_t kGridRows = 40;
 
-    auto goldMat = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {1.0f, 0.84f, 0.0f, 1.0f}, .metallic = 1.0f, .roughness = 0.2f});
-    auto blueMat = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.1f, 0.4f, 0.9f, 1.0f}, .metallic = 0.0f, .roughness = 0.5f});
+    const auto goldMat = ZHLN::Test::Scene::MakeMat(rc, {1.0f, 0.84f, 0.0f, 1.0f}, 0.2f, 1.0f);
+    const auto blueMat = ZHLN::Test::Scene::MakeMat(rc, {0.1f, 0.4f, 0.9f, 1.0f}, 0.5f, 0.0f);
 
     for (size_t r = 0; r < kGridRows; ++r) {
         for (size_t c = 0; c < kGridCols; ++c) {
-            float posX = (static_cast<float>(c) - kGridCols * 0.5f) * 2.0f;
-            float posZ = (static_cast<float>(r) - kGridRows * 0.5f) * 2.0f;
-            const ZHLN::Entity box = engine.Assets()->SpawnBox(
-                {0.5f, 0.5f, 0.5f},
-                ZHLN::COM::SpawnPose {.position = {posX, 0.5, posZ}},
-                (r % 2 == 0) ? *goldMat : *blueMat
-            );
+            float              posX = (static_cast<float>(c) - kGridCols * 0.5f) * 2.0f;
+            float              posZ = (static_cast<float>(r) - kGridRows * 0.5f) * 2.0f;
+            const ZHLN::Entity box  = ZHLN::Test::Scene::AddBox(engine, {0.5f, 0.5f, 0.5f}, {posX, 0.5, posZ}, (r % 2 == 0) ? goldMat : blueMat);
             // Fail immediately rather than timing a scene with unregistered geometry.
             const auto meshComp = reg.Get<ZHLN::Components::MeshComponent>(box);
             if (!ZHLN::Test::ExpectTrue((meshComp != nullptr))) {
@@ -268,10 +265,7 @@ auto RunLightingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> s
         gfx.environment.ambientExposure = 8.0f;
     });
 
-    (void)engine.Assets()->SpawnPlane(
-        100.0f, {0.6f, 0.6f, 0.65f, 1.0f},
-        ZHLN::COM::SpawnVisualOverride {.roughness = 0.5f, .metallic = 0.0f}
-    );
+    ZHLN::Test::Scene::AddFloor(engine, 100.0f, {0.6f, 0.6f, 0.65f, 1.0f}, 0.5f, 0.0f);
 
     constexpr size_t          kLightCount = 64;
     std::vector<ZHLN::Entity> lightEntities;
@@ -338,8 +332,8 @@ auto RunParticlesTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> 
     auto& reg = *engine.Entities();
     auto& rc = *engine.Graphics();
 
-    constexpr uint32_t  kMaxParticles = 20000;
-    ZHLN::TextureID fireTex       = rc.CreateProceduralTexture("vfx_perf_spark", ZHLN::Extent2D{64, 64}, GenerateProceduralDecalTexture(64, 255, 200, 50), true).ValueOr(ZHLN::TextureID {});
+    constexpr uint32_t kMaxParticles = 20000;
+    ZHLN::TextureID    fireTex       = ZHLN::Test::Scene::MakeNamedTex(rc, "vfx_perf_spark", {64, 64}, GenerateProceduralDecalTexture(64, 255, 200, 50), true);
 
     reg.Spawn(
         ZHLN::Components::TransformComponent {.position = ZHLN::FVec3{0.0f, 0.0f, 0.0f}}, ZHLN::Components::ParticleEmitterComponent {
@@ -416,7 +410,7 @@ auto RunVolumetricsTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -
         }
     );
 
-    (void)engine.Assets()->SpawnPlane(80.0f, {0.3f, 0.3f, 0.35f, 1.0f});
+    ZHLN::Test::Scene::AddFloor(engine, 80.0f, {0.3f, 0.3f, 0.35f, 1.0f});
 
     const bool camOk = engine.Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
         auto& cam = c.camera;
@@ -448,14 +442,10 @@ auto RunDecalsTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> std
     auto& reg = *engine.Entities();
     auto& rc = *engine.Graphics();
 
-    (void)engine.Assets()->SpawnBox(
-        {25.0f, 15.0f, 0.5f},
-        ZHLN::COM::SpawnPose {.position = {0, 7.5, 0}},
-        ZHLN::COM::SpawnVisualOverride {.color = {0.2f, 0.2f, 0.2f, 1.0f}}
-    );
+    ZHLN::Test::Scene::AddColoredBox(engine, {25.0f, 15.0f, 0.5f}, {0, 7.5, 0}, {0.2f, 0.2f, 0.2f, 1.0f});
 
     auto decalPixels = GenerateProceduralDecalTexture(64, 255, 40, 20);
-    auto decalTex    = rc.CreateProceduralTexture("vfx_perf_decal", ZHLN::Extent2D{64, 64}, decalPixels, true).ValueOr(ZHLN::TextureID {});
+    auto decalTex    = ZHLN::Test::Scene::MakeNamedTex(rc, "vfx_perf_decal", {64, 64}, decalPixels, true);
 
     constexpr size_t kDecalCount = 100;
     for (size_t i = 0; i < kDecalCount; ++i) {
@@ -571,11 +561,7 @@ auto RunPostProcessingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode
         gfx.post.enableSSR              = 1;
     });
 
-    (void)engine.Assets()->SpawnBox(
-        {2.0f, 2.0f, 2.0f},
-        ZHLN::COM::SpawnPose {.position = {0, 2, 0}},
-        ZHLN::COM::SpawnVisualOverride {.roughness = 0.3f, .metallic = 0.8f}
-    );
+    ZHLN::Test::Scene::AddColoredBox(engine, {2.0f, 2.0f, 2.0f}, {0, 2, 0}, {1.0f, 1.0f, 1.0f, 1.0f}, 0.3f, 0.8f);
 
     constexpr uint32_t         kFrames = 60;
     ZHLN::Test::BenchmarkTimer timer;
@@ -619,37 +605,24 @@ auto RunRayTracingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) ->
         }
     );
 
-    auto mirrorMat = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.92f, 0.92f, 0.95f, 1.0f}, .metallic = 1.0f, .roughness = 0.02f});
-    (void)engine.Assets()->SpawnPlane(
-        100.0f, {0.92f, 0.92f, 0.95f, 1.0f},
-        *mirrorMat
-    );
+    const auto mirrorMat = ZHLN::Test::Scene::MakeMat(rc, {0.92f, 0.92f, 0.95f, 1.0f}, 0.02f, 1.0f);
+    ZHLN::Test::Scene::AddFloor(engine, 100.0f, {0.92f, 0.92f, 0.95f, 1.0f}, mirrorMat);
 
     constexpr size_t kGridDim  = 20;
-    auto             chromeMat = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.95f, 0.95f, 0.95f, 1.0f}, .metallic = 1.0f, .roughness = 0.05f});
-    auto             goldMat   = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {1.0f, 0.76f, 0.14f, 1.0f}, .metallic = 1.0f, .roughness = 0.15f});
+    const auto       chromeMat = ZHLN::Test::Scene::MakeMat(rc, {0.95f, 0.95f, 0.95f, 1.0f}, 0.05f, 1.0f);
+    const auto       goldMat   = ZHLN::Test::Scene::MakeMat(rc, {1.0f, 0.76f, 0.14f, 1.0f}, 0.15f, 1.0f);
 
     for (size_t r = 0; r < kGridDim; ++r) {
         for (size_t c = 0; c < kGridDim; ++c) {
             float posX = (static_cast<float>(c) - kGridDim * 0.5f) * 2.5f;
             float posZ = (static_cast<float>(r) - kGridDim * 0.5f) * 2.5f;
 
-            (void)engine.Assets()->SpawnBox(
-                {0.5f, 0.5f, 0.5f},
-                ZHLN::COM::SpawnPose {.position = {posX, 0.5, posZ}},
-                (r % 2 == 0) ? *chromeMat : *goldMat
-            );
+            ZHLN::Test::Scene::AddBox(engine, {0.5f, 0.5f, 0.5f}, {posX, 0.5, posZ}, (r % 2 == 0) ? chromeMat : goldMat);
         }
     }
 
-    auto emissiveMat = rc.CreateMaterial(
-        ZHLN::COM::MaterialConfig {.baseColor = {1.0f, 0.1f, 0.1f, 1.0f}, .emissive = {24.0f, 2.0f, 2.0f}, .metallic = 0.0f, .roughness = 0.5f}
-    );
-    const ZHLN::Entity emissiveCube = engine.Assets()->SpawnBox(
-        {2.0f, 2.0f, 2.0f},
-        ZHLN::COM::SpawnPose {.position = {0.0, 5.0, 0.0}},
-        *emissiveMat
-    );
+    const auto         emissiveMat  = ZHLN::Test::Scene::MakeMat(rc, {1.0f, 0.1f, 0.1f, 1.0f}, 0.5f, 0.0f, {24.0f, 2.0f, 2.0f});
+    const ZHLN::Entity emissiveCube = ZHLN::Test::Scene::AddBox(engine, {2.0f, 2.0f, 2.0f}, {0.0, 5.0, 0.0}, emissiveMat);
 
     const bool camOk = engine.Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
         auto& cam = c.camera;
@@ -709,31 +682,24 @@ auto RunGrandMasterTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -
     ZHLN::Println("    [Pipeline Configuration] Hardware Ray Tracing Available: {}", useHardwareRT ? "YES (RTR Active)" : "NO (SSR Fallback)");
 
     // 1. Scene Backdrop & Floor
-    auto floorMat = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.85f, 0.85f, 0.90f, 1.0f}, .metallic = 0.8f, .roughness = 0.08f});
-    (void)engine.Assets()->SpawnPlane(
-        120.0f, {0.85f, 0.85f, 0.90f, 1.0f},
-        *floorMat
-    );
+    const auto floorMat = ZHLN::Test::Scene::MakeMat(rc, {0.85f, 0.85f, 0.90f, 1.0f}, 0.08f, 0.8f);
+    ZHLN::Test::Scene::AddFloor(engine, 120.0f, {0.85f, 0.85f, 0.90f, 1.0f}, floorMat);
 
     // 2. Geometry Population (600 Distinct PBR Meshes with RT Reflection Targets)
     constexpr size_t kCols = 25;
     constexpr size_t kRows = 24;
 
-    auto goldMat   = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {1.0f, 0.76f, 0.14f, 1.0f}, .metallic = 1.0f, .roughness = 0.12f});
-    auto redMat    = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.9f, 0.1f, 0.1f, 1.0f}, .metallic = 0.0f, .roughness = 0.4f});
-    auto chromeMat = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.98f, 0.98f, 0.98f, 1.0f}, .metallic = 1.0f, .roughness = 0.02f});
+    const auto goldMat   = ZHLN::Test::Scene::MakeMat(rc, {1.0f, 0.76f, 0.14f, 1.0f}, 0.12f, 1.0f);
+    const auto redMat    = ZHLN::Test::Scene::MakeMat(rc, {0.9f, 0.1f, 0.1f, 1.0f}, 0.4f, 0.0f);
+    const auto chromeMat = ZHLN::Test::Scene::MakeMat(rc, {0.98f, 0.98f, 0.98f, 1.0f}, 0.02f, 1.0f);
 
     for (size_t r = 0; r < kRows; ++r) {
         for (size_t c = 0; c < kCols; ++c) {
             float posX = (static_cast<float>(c) - kCols * 0.5f) * 3.0f;
             float posZ = (static_cast<float>(r) - kRows * 0.5f) * 3.0f;
-            auto  mat  = (c % 3 == 0) ? *goldMat : ((c % 3 == 1) ? *redMat : *chromeMat);
+            auto  mat  = (c % 3 == 0) ? goldMat : ((c % 3 == 1) ? redMat : chromeMat);
 
-            (void)engine.Assets()->SpawnBox(
-                {0.6f, 0.6f, 0.6f},
-                ZHLN::COM::SpawnPose {.position = {posX, 0.6, posZ}},
-                mat
-            );
+            ZHLN::Test::Scene::AddBox(engine, {0.6f, 0.6f, 0.6f}, {posX, 0.6, posZ}, mat);
         }
     }
 
@@ -764,7 +730,7 @@ auto RunGrandMasterTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -
     }
 
     // 4. GPU Particle Emitter (10,000 Particles)
-    auto sparkTex = rc.CreateProceduralTexture("vfx_perf_spark", ZHLN::Extent2D{64, 64}, GenerateProceduralDecalTexture(64, 255, 180, 40), true).ValueOr(ZHLN::TextureID {});
+    auto sparkTex = ZHLN::Test::Scene::MakeNamedTex(rc, "vfx_perf_spark", {64, 64}, GenerateProceduralDecalTexture(64, 255, 180, 40), true);
     reg.Spawn(
         ZHLN::Components::TransformComponent {.position = ZHLN::FVec3{0.0f, 1.0f, 0.0f}}, ZHLN::Components::ParticleEmitterComponent {
                                                                                             .params =

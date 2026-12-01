@@ -2,9 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <BSP/StudioModelAssets.hpp>
 #include <TestsFramework.hpp>
-#include "helpers/StudioGraphicsProbe.hpp"
 #include "helpers/StudioFixture.hpp"
-#include <Zahlen/COM/EngineFactory.hpp>
+#include "helpers/TestScene.hpp"
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/ECS/Components.hpp>
@@ -48,10 +47,7 @@ struct BSPAssetsSuite {
             using namespace ZHLN;
             using Test::ExpectTrue;
             using Test::ExpectEq;
-            auto created = COM::CreateEngine(COM::InChain(
-                COM::AppConfig {.appName = String64("COM Studio files"), .logLevel = LogLevel::Quiet},
-                COM::WindowConfig {.width = 160, .height = 120, .vsync = false, .headless = true},
-                COM::RenderConfig {.validationMode = ValidationMode::Off}));
+            auto created = Test::Scene::CreateHeadlessEngine("COM Studio files");
             if (!ExpectTrue(created.has_value())) return {};
             auto engine = std::move(*created);
             auto& assets = *engine->Assets();
@@ -87,9 +83,9 @@ struct BSPAssetsSuite {
                 ExpectEq((*imported)->textures.size(), size_t {1});
                 const auto info = assets.DescribePrefab((*imported)->hash);
                 ExpectTrue(info.HasValue() && info.value.partCount == 1);
-                auto instances = assets.Instantiate((*imported)->hash);
-                if (ExpectTrue(instances.has_value() && !instances->empty())) {
-                    for (const auto entity: *instances) engine->Entities()->Despawn(entity);
+                auto instances = Test::Scene::SpawnPrefab(assets, (*imported)->hash);
+                if (ExpectTrue(!instances.empty())) {
+                    for (const auto entity: instances) engine->Entities()->Despawn(entity);
                 }
             }
             assets.ClearCache();
@@ -103,14 +99,11 @@ struct BSPAssetsSuite {
             using namespace ZHLN;
             using Test::ExpectTrue;
             using Test::ExpectEq;
-            auto created = COM::CreateEngine(COM::InChain(
-                COM::AppConfig {.appName = String64("COM Source assets"), .logLevel = LogLevel::Quiet},
-                COM::WindowConfig {.width = 160, .height = 120, .vsync = false, .headless = true},
-                COM::RenderConfig {.validationMode = ValidationMode::Off}));
+            auto created = Test::Scene::CreateHeadlessEngine("COM Source assets");
             if (!ExpectTrue(created.has_value())) return {};
             auto engine = std::move(*created);
             auto& assets = *engine->Assets();
-            COM::StudioGraphicsProbe graphics(*engine->Graphics());
+            Test::GraphicsRollbackProbe graphics(*engine->Graphics());
             SourceAssetDirectory directory;
             const auto root = directory.path.string();
             const auto mounted = assets.MountDirectory(std::string_view(root));
@@ -133,22 +126,22 @@ struct BSPAssetsSuite {
             data.parts[0].indices[2] = 99;
             auto bad = BSP::UploadStudioAsset(assets, graphics, vfs, data, "studio/bad", raster);
             ExpectTrue(!bad.has_value());
-            ExpectEq(graphics.createdMeshes, 0u);
+            ExpectEq(graphics.CreatedMeshes(), 0u);
             data.parts[0].indices[2] = 2;
             ExpectTrue(!BSP::UploadStudioAsset(assets, graphics, vfs, data, "", raster).has_value());
 
             // Fail after mesh AND texture upload; exact typed error propagates,
             // unpublished allocations are retired and the prefab is absent.
-            graphics.failMaterial = true;
+            graphics.SetFailMaterial(true);
             auto failed = BSP::UploadStudioAsset(assets, graphics, vfs, data, "studio/rollback", raster);
             ExpectTrue(!failed.has_value());
             if (!failed) ExpectTrue(failed.error() == COM::Error::InvalidArgument);
-            ExpectEq(graphics.createdMeshes, 1u);
-            ExpectEq(graphics.destroyedMeshes, 1u);
-            ExpectEq(graphics.createdTextures, 1u);
-            ExpectEq(graphics.unloadedTextures, 1u);
+            ExpectEq(graphics.CreatedMeshes(), 1u);
+            ExpectEq(graphics.DestroyedMeshes(), 1u);
+            ExpectEq(graphics.CreatedTextures(), 1u);
+            ExpectEq(graphics.UnloadedTextures(), 1u);
             ExpectTrue(!assets.HasPrefab(assets.PrefabHash("studio/rollback")));
-            graphics.failMaterial = false;
+            graphics.SetFailMaterial(false);
 
             auto uploaded = BSP::UploadStudioAsset(assets, graphics, vfs, data, "studio/triangle", raster);
             if (!ExpectTrue(uploaded.has_value())) return {};
@@ -156,22 +149,19 @@ struct BSPAssetsSuite {
             const auto info = assets.DescribePrefab(uploaded->hash);
             ExpectTrue(info.HasValue());
             if (info.HasValue()) { ExpectEq(info.value.partCount, 1u); ExpectEq(info.value.nodeCount, 1u); }
-            const auto meshCount = graphics.createdMeshes;
+            const auto meshCount = graphics.CreatedMeshes();
             auto cached = BSP::UploadStudioAsset(assets, graphics, vfs, data, "studio/triangle", raster);
             ExpectTrue(cached.has_value() && cached->hash == uploaded->hash && cached->textures.empty());
-            ExpectEq(graphics.createdMeshes, meshCount);
+            ExpectEq(graphics.CreatedMeshes(), meshCount);
 
             // Both collider selection modes retain the original Studio box,
             // including the mesh/static choice (not triangulated substitutes).
             for (const bool box: {false, true}) {
-                auto instances = assets.Instantiate(
-                    uploaded->hash,
-                    COM::SpawnPose {.position = {box ? 4.0 : 0.0, 0, 0}},
-                    COM::SpawnPhysicsDesc {.useBoxColliders = box}
-                );
-                if (!ExpectTrue(instances.has_value() && !instances->empty())) continue;
+                const auto flags = box ? COM::PrefabSpawnFlags::BoxColliders : COM::PrefabSpawnFlags::None;
+                auto instances = Test::Scene::SpawnStaticPrefab(assets, uploaded->hash, {box ? 4.0 : 0.0, 0, 0}, flags);
+                if (!ExpectTrue(!instances.empty())) continue;
                 bool body = false;
-                for (const auto entity: *instances) {
+                for (const auto entity: instances) {
                     if (const auto* physics = engine->Entities()->Get<Components::StaticBodyComponent>(entity))
                         body |= engine->Simulation()->BodyPosition(physics->bodyID).HasValue();
                     if (const auto* physics = engine->Entities()->Get<Components::KinematicBodyComponent>(entity))
@@ -180,7 +170,7 @@ struct BSPAssetsSuite {
                         body |= engine->Simulation()->BodyPosition(physics->bodyID).HasValue();
                 }
                 ExpectTrue(body);
-                for (const auto entity: *instances) engine->Entities()->Despawn(entity);
+                for (const auto entity: instances) engine->Entities()->Despawn(entity);
             }
             const auto mesh = engine->Graphics()->FindMesh(assets.AssetHash("studio/triangle#part_0"));
             ExpectTrue(mesh.HasValue() && mesh.value.IsValid());

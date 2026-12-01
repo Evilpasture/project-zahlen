@@ -3,10 +3,10 @@
 #include <FallbackScene/FallbackScene.hpp>
 #include <Scene/Scene.hpp>
 #include <TestsFramework.hpp>
+#include "helpers/TestScene.hpp"
 #include <UI/HostUI.hpp>
 #include <Zahlen/App.hpp>
 #include <memory>
-#include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/ECS/Components.hpp>
 #include <cmath>
@@ -16,13 +16,7 @@ using namespace ZHLN;
 using Test::ExpectEq;
 using Test::ExpectTrue;
 auto FallbackEngine() {
-    return COM::CreateEngine(
-        COM::InChain(
-            COM::AppConfig {.appName = String64("Fallback host"), .logLevel = LogLevel::Quiet},
-            COM::WindowConfig {.width = 160, .height = 120, .vsync = false, .headless = true},
-            COM::RenderConfig {.validationMode = ValidationMode::Off}
-        )
-    );
+    return Test::Scene::CreateHeadlessEngine("Fallback host", 160, 120);
 }
 struct FallbackHostSuite {
     struct Tests {

@@ -27,6 +27,7 @@
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include "LightingRTCommon.hpp"
+#include "helpers/TestScene.hpp"
 
 namespace {
 
@@ -196,33 +197,21 @@ void BuildAoScene(ZHLN::COM::IEngine& engine) {
         gfx.post.giIntensity             = 1.2f;
     });
 
-    (void)engine.Assets()->SpawnPlane(120.0f, {0.55f, 0.55f, 0.58f, 1.0f});
+    ZHLN::Test::Scene::AddFloor(engine, 120.0f, {0.55f, 0.55f, 0.58f, 1.0f});
 
     auto makeMat = [&](float gray) {
-        return rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {gray, gray, gray, 1.0f}, .metallic = 0.0f, .roughness = 0.75f});
+        return ZHLN::Test::Scene::MakeMat(rc, {gray, gray, gray, 1.0f}, 0.75f, 0.0f);
     };
-    auto matA = makeMat(0.85f);
-    auto matB = makeMat(0.70f);
-    auto matC = makeMat(0.55f);
+    const auto matA = makeMat(0.85f);
+    const auto matB = makeMat(0.70f);
+    const auto matC = makeMat(0.55f);
     if (!matA || !matB || !matC) {
         return; // the caller's capture checks surface this as a blank frame
     }
 
-    (void)engine.Assets()->SpawnBox(
-        {0.8f, 0.8f, 0.8f},
-        ZHLN::COM::SpawnPose {.position = {-2.2, 1.0, 0.0}},
-        *matA
-    );
-    (void)engine.Assets()->SpawnBox(
-        {0.7f, 0.7f, 0.7f},
-        ZHLN::COM::SpawnPose {.position = {0.0, 1.0, -2.0}},
-        *matB
-    );
-    (void)engine.Assets()->SpawnBox(
-        {0.7f, 0.7f, 0.7f},
-        ZHLN::COM::SpawnPose {.position = {2.2, 1.0, 1.0}},
-        *matC
-    );
+    ZHLN::Test::Scene::AddBox(engine, {0.8f, 0.8f, 0.8f}, {-2.2, 1.0, 0.0}, matA);
+    ZHLN::Test::Scene::AddBox(engine, {0.7f, 0.7f, 0.7f}, {0.0, 1.0, -2.0}, matB);
+    ZHLN::Test::Scene::AddBox(engine, {0.7f, 0.7f, 0.7f}, {2.2, 1.0, 1.0}, matC);
 
     const ZHLN::Entity sunEnt = reg.Spawn();
     reg.AttachMany(

@@ -120,7 +120,7 @@ class LoggerHub final: public Implements<LoggerHub, ILoggerHub> {
 
 } // namespace
 
-auto CreateLoggerRaw(const ChainInNode* config, const uint64_t contractHash) noexcept -> Result<ILoggerHub*> {
+auto CreateLoggerRaw(const LogLevel level, const ChainInNode* sinks, const uint64_t contractHash) noexcept -> Result<ILoggerHub*> {
     if (contractHash != LoggerContractHash()) {
         return Error::LayoutMismatch;
     }
@@ -128,19 +128,16 @@ auto CreateLoggerRaw(const ChainInNode* config, const uint64_t contractHash) noe
     if (hub == nullptr) {
         return Error::AllocationFailed;
     }
+    hub->SetMinSeverity(SeverityForLevel(level));
 
     bool sawSink = false;
-    if (config != nullptr) {
-        const Result<void> read = DispatchInChain<LoggerConfig, ConsoleSinkConfig, FileSinkConfig>(
-            config, [&]<typename Node>(const Node& node) -> Result<void> {
-                if constexpr (std::is_same_v<Node, LoggerConfig>) {
-                    hub->SetMinSeverity(SeverityForLevel(node.level));
-                    if (node.logger != nullptr) {
-                        (void) hub->AddSink(node.logger);
-                        sawSink = true;
+    if (sinks != nullptr) {
+        const Result<void> read = DispatchInChain<ConsoleSinkConfig, FileSinkConfig>(
+            sinks, [&]<typename Node>(const Node& node) -> Result<void> {
+                if constexpr (std::is_same_v<Node, ConsoleSinkConfig>) {
+                    if (node.enabled) {
+                        hub->Engine().AddConsoleSink(node.colorize, node.useStdErr);
                     }
-                } else if constexpr (std::is_same_v<Node, ConsoleSinkConfig>) {
-                    hub->Engine().AddConsoleSink(node.colorize, node.useStdErr);
                     sawSink = true;
                 } else {
                     // FileSinkConfig: default location is the cache dir, never

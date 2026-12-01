@@ -14,6 +14,7 @@
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include "helpers/HeadlessEngineFixture.hpp"
 #include "helpers/ImageTesting.hpp"
 #include <Zahlen/ECS/Components.hpp>
@@ -77,13 +78,7 @@ struct CaptureResult {
                        .color = ZHLN::Math::PackColor(1.0f, 1.0f, 1.0f, 1.0f)};
     }
     constexpr std::array<uint32_t, 6> indices {0, 1, 2, 0, 2, 3};
-    const auto built = rc.UploadMesh(ZHLN::COM::MeshStreamsDesc {
-        .positions     = ZHLN::COM::Span<const ZHLN::VertexPosition>(positions.data(), positions.size()),
-        .tangentFrames = ZHLN::COM::Span<const ZHLN::VertexTangentFrame>(frames.data(), frames.size()),
-        .surfaces      = ZHLN::COM::Span<const ZHLN::VertexSurface>(surfaces.data(), surfaces.size()),
-        .indices32     = ZHLN::COM::Span<const uint32_t>(indices.data(), indices.size()),
-    });
-    return built ? *built : ZHLN::MeshID {};
+    return ZHLN::Test::Scene::UploadIndexedMesh(rc, positions, indices, frames, surfaces);
 }
 
 [[nodiscard]] auto Complete(const ZHLN::MeshID& mesh) noexcept -> bool {
@@ -145,13 +140,14 @@ const std::array<ZHLN::FVec3, 5> kCenters {
     constexpr auto meshID        = ZHLN::HashAssetID("negative_scale_shared_panel");
     constexpr auto oneSidedID    = ZHLN::HashMaterialID("negative_scale_one_sided");
     constexpr auto doubleSidedID = ZHLN::HashMaterialID("negative_scale_double_sided");
-    const auto oneSided = rc.RegisterMaterial(oneSidedID, ZHLN::COM::MaterialConfig {
-        .baseColor = {0.05f, 0.9f, 0.05f, 1.0f}, .metallic = 0.0f, .roughness = 1.0f, .unlit = true
-    });
-    if (!oneSided) return std::unexpected(NegativeScaleError::ResourceCreationFailed);
-    bool hasDoubleSided = false;
+    if (!ZHLN::Test::Scene::RegisterMat(rc, oneSidedID, ZHLN::COM::MaterialConfig {
+            .baseColor = {0.05f, 0.9f, 0.05f, 1.0f}, .metallic = 0.0f, .roughness = 1.0f, .unlit = true
+        })) {
+        return std::unexpected(NegativeScaleError::ResourceCreationFailed);
+    }
+    bool         hasDoubleSided = false;
     ZHLN::MeshID mesh {};
-    ZHLN::defer _([&] {
+    ZHLN::defer  _([&] {
         engine->ClearScene();
         if (mesh.IsValid()) {
             rc.UnregisterMesh(meshID);
@@ -160,10 +156,11 @@ const std::array<ZHLN::FVec3, 5> kCenters {
         rc.UnregisterMaterial(oneSidedID);
         if (hasDoubleSided) rc.UnregisterMaterial(doubleSidedID);
     });
-    const auto doubleSided = rc.RegisterMaterial(doubleSidedID, ZHLN::COM::MaterialConfig {
-        .baseColor = {0.8f, 0.8f, 0.8f, 1.0f}, .metallic = 0.0f, .roughness = 1.0f, .doubleSided = true
-    });
-    if (!doubleSided) return std::unexpected(NegativeScaleError::ResourceCreationFailed);
+    if (!ZHLN::Test::Scene::RegisterMat(rc, doubleSidedID, ZHLN::COM::MaterialConfig {
+            .baseColor = {0.8f, 0.8f, 0.8f, 1.0f}, .metallic = 0.0f, .roughness = 1.0f, .doubleSided = true
+        })) {
+        return std::unexpected(NegativeScaleError::ResourceCreationFailed);
+    }
     hasDoubleSided = true;
 
     mesh = MakePanel(rc);

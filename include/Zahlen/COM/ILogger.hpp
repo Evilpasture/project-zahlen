@@ -6,11 +6,11 @@
 // Zahlen/COM/ILogger.hpp
 //
 // Logging is dependency-injected: a logger is a standalone refcounted COM
-// object created via CreateLoggerRaw *before* CreateEngineRaw and handed to
-// it through a LoggerConfig chain node, so startup failures log into the
-// caller's sink and a failed CreateEngineRaw never strands the log. ILogger
-// is the minimal sink interface (trivial to mock in tests); ILoggerHub is
-// the C# ILoggerFactory analogue that owns sinks and the minimum severity.
+// object created via CreateLoggerRaw *before* CreateEngineRaw and handed
+// directly to it as a nullable ILogger* parameter, so startup failures log
+// into the caller's sink and a failed CreateEngineRaw never strands the log.
+// ILogger is the minimal sink interface (trivial to mock in tests); ILoggerHub
+// is the C# ILoggerFactory analogue that owns sinks and the minimum severity.
 // The interface is six calls over fixed-layout values and names no Layer-0
 // type. The two free helpers below do format -- one std::vformat per *enabled*
 // line, and the severity gate runs first, so a line that is off costs a branch
@@ -38,6 +38,7 @@
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/COM/Types.hpp>
+#include <Zahlen/Core/LogLevel.hpp>
 #include <cstdint>
 #include <expected>
 
@@ -107,22 +108,32 @@ inline void Log(ILogger* logger, const LogContext ctx, Args&&... args) noexcept 
     LogTo<S>(logger, {}, ctx, std::forward<Args>(args)...);
 }
 
-// Exported by libzahlen_engine. Accepts LoggerConfig (initial level),
-// ConsoleSinkConfig and FileSinkConfig chain nodes; with no sink nodes the
-// hub gets one console sink. The returned hub has one reference, already
-// taken -- adopt it, do not AddRef it.
+// Exported by libzahlen_engine. Accepts ConsoleSinkConfig and FileSinkConfig
+// chain nodes in `sinks`; when `sinks` is nullptr the hub gets one console
+// sink. The returned hub has one reference, already taken -- adopt it, do not
+// AddRef it.
 ZHLN_API auto CreateLoggerRaw(
-    const ChainInNode* config       = nullptr,
+    LogLevel           level        = LogLevel::Moderate,
+    const ChainInNode* sinks        = nullptr,
     uint64_t           contractHash = LoggerContractHash()
 ) noexcept -> Result<ILoggerHub*>;
 
 static_assert(AuditFunctionABI<&CreateLoggerRaw>(), "CreateLoggerRaw violates the COM ABI rules.");
 
-[[nodiscard]] inline auto CreateLogger(const ChainInNode* config = nullptr) noexcept
-    -> std::expected<Ref<ILoggerHub>, ErrorCode> {
-    const Result<ILoggerHub*> created = CreateLoggerRaw(config);
+[[nodiscard]] inline auto CreateLogger(
+    LogLevel           level = LogLevel::Moderate,
+    const ChainInNode* sinks = nullptr
+) noexcept -> std::expected<Ref<ILoggerHub>, ErrorCode> {
+    const Result<ILoggerHub*> created = CreateLoggerRaw(level, sinks);
     if (!created.HasValue()) return std::unexpected(created.error);
     return Ref<ILoggerHub>::Adopt(created.value);
+}
+
+template <ChainPayload... SinkTs>
+    requires (sizeof...(SinkTs) > 0)
+[[nodiscard]] inline auto CreateLogger(LogLevel level, const SinkTs&... sinks) noexcept
+    -> std::expected<Ref<ILoggerHub>, ErrorCode> {
+    return CreateLogger(level, InChain(sinks...));
 }
 
 

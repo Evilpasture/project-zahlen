@@ -1,10 +1,9 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "helpers/GLTFFixture.hpp"
-#include "helpers/StudioGraphicsProbe.hpp"
+#include "helpers/TestScene.hpp"
 #include <Animation/Components.hpp>
 #include <TestsFramework.hpp>
-#include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/ECS/Components.hpp>
@@ -23,13 +22,7 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Err
     using namespace ZHLN;
     using Test::ExpectEq;
     using Test::ExpectTrue;
-    auto created = COM::CreateEngine(
-        COM::InChain(
-            COM::AppConfig {.appName = String64("COM glTF recovery"), .logLevel = LogLevel::Quiet},
-            COM::WindowConfig {.width = 160, .height = 120, .vsync = false, .headless = true},
-            COM::RenderConfig {.validationMode = ValidationMode::Off}
-        )
-    );
+    auto created = Test::Scene::CreateHeadlessEngine("COM glTF recovery");
     if (!ExpectTrue(created.has_value()))
         return {};
     auto  engine = std::move(*created);
@@ -47,10 +40,9 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Err
     if (ExpectTrue(hit.has_value()))
         ExpectTrue(!GLTF::RebuildGPUResources(*engine.Get(), *doc, *hit, {.buildBLAS = false}).has_value());
     ExpectTrue(gfx.AllocateJoints(7).HasValue()); // force a nonzero live palette offset
-    const auto entitiesRes = assets.Instantiate(asset->hash, COM::SpawnAnimationDesc {});
-    if (!ExpectTrue(entitiesRes.has_value()))
+    const auto entities = Test::Scene::SpawnPrefab(assets, asset->hash, COM::PrefabSpawnFlags::Animate);
+    if (!ExpectTrue(!entities.empty()))
         return {};
-    const auto& entities = *entitiesRes;
     Entity root = Entity {}, part = Entity {};
     for (const auto e: entities) {
         if (const auto* inst = ecs.Get<Components::PrefabInstanceComponent>(e); inst != nullptr && inst->animated)
@@ -86,10 +78,9 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Err
         return {};
     }
     const std::array<float, 12> scratchData {};
-    const auto                  scratchRes = gfx.CreateBuffer(BufferUsage::SkinScratch, std::as_bytes(std::span(scratchData)), sizeof(float));
-    if (!ExpectTrue(scratchRes.HasValue() && scratchRes.value != BufferID {}))
+    const BufferID              scratch = Test::Scene::MakeBuffer(gfx, BufferUsage::SkinScratch, std::as_bytes(std::span(scratchData)), sizeof(float));
+    if (!ExpectTrue(scratch != BufferID {}))
         return {};
-    const BufferID scratch = scratchRes.value;
     ecs.Get<Components::SkeletalMeshComponent>(part)->skinnedScratch     = scratch;
     ecs.Get<Components::SkeletalMeshComponent>(part)->scratchVertexCount = 3;
     const auto oldOffset                                                 = morph->offset;
@@ -192,14 +183,14 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Err
         ExpectTrue(engine->Tick(1.0f / 60.0f).HasValue());
     Println("    [recovery] checking future instances and cleanup");
     const auto liveOffset = ecs.Get<Components::MorphTargetComponent>(part)->offset;
-    const auto futureRes  = assets.Instantiate(asset->hash, COM::SpawnAnimationDesc {});
-    if (ExpectTrue(futureRes.has_value())) {
-        for (const auto e: *futureRes)
+    const auto future     = Test::Scene::SpawnPrefab(assets, asset->hash, COM::PrefabSpawnFlags::Animate);
+    if (ExpectTrue(!future.empty())) {
+        for (const auto e: future)
             if (const auto other = ecs.Get<Components::MorphTargetComponent>(e)) {
                 ExpectEq(other->offset, liveOffset);
                 ExpectEq(other->weights.x, .75f);
             }
-        for (const auto e: *futureRes)
+        for (const auto e: future)
             ecs.Despawn(e);
     }
     for (const auto e: entities)
@@ -264,22 +255,16 @@ struct GLTFAssetsSuite {
             if (!ExpectTrue(doc.has_value()))
                 return {};
             ExpectTrue(!doc->parts.empty() && !doc->skeletons.empty() && !doc->animations.empty());
-            auto created = COM::CreateEngine(
-                COM::InChain(
-                    COM::AppConfig {.appName = String64("COM glTF rig"), .logLevel = LogLevel::Quiet},
-                    COM::WindowConfig {.width = 160, .height = 120, .vsync = false, .headless = true},
-                    COM::RenderConfig {.validationMode = ValidationMode::Off}
-                )
-            );
+            auto created = Test::Scene::CreateHeadlessEngine("COM glTF rig");
             if (!ExpectTrue(created.has_value()))
                 return {};
             auto engine   = std::move(*created);
             auto uploaded = GLTF::Upload(*engine->Assets(), *engine->Graphics(), *doc, {.buildBLAS = false});
             if (!ExpectTrue(uploaded.has_value()))
                 return {};
-            auto entities = engine->Assets()->Instantiate(uploaded->hash);
-            if (ExpectTrue(entities.has_value() && !entities->empty())) {
-                for (const auto entity: *entities)
+            auto entities = Test::Scene::SpawnPrefab(*engine, uploaded->hash);
+            if (ExpectTrue(!entities.empty())) {
+                for (const auto entity: entities)
                     engine->Entities()->Despawn(entity);
             }
             engine->Assets()->ClearCache();
@@ -291,29 +276,23 @@ struct GLTFAssetsSuite {
             using namespace ZHLN;
             using Test::ExpectEq;
             using Test::ExpectTrue;
-            auto created = COM::CreateEngine(
-                COM::InChain(
-                    COM::AppConfig {.appName = String64("COM glTF"), .logLevel = LogLevel::Quiet},
-                    COM::WindowConfig {.width = 160, .height = 120, .vsync = false, .headless = true},
-                    COM::RenderConfig {.validationMode = ValidationMode::Off}
-                )
-            );
+            auto created = Test::Scene::CreateHeadlessEngine("COM glTF");
             if (!ExpectTrue(created.has_value()))
                 return {};
-            auto                     engine = std::move(*created);
-            auto&                    assets = *engine->Assets();
-            COM::StudioGraphicsProbe probe(*engine->Graphics());
-            auto                     doc = Fixture("fixture-upload.gltf");
+            auto                        engine = std::move(*created);
+            auto&                       assets = *engine->Assets();
+            Test::GraphicsRollbackProbe probe(*engine->Graphics());
+            auto                        doc = Fixture("fixture-upload.gltf");
             if (!ExpectTrue(doc.has_value()))
                 return {};
-            probe.failMaterial = true;
-            auto failed        = GLTF::Upload(assets, probe, *doc, {.buildBLAS = false});
+            probe.SetFailMaterial(true);
+            auto failed = GLTF::Upload(assets, probe, *doc, {.buildBLAS = false});
             ExpectTrue(!failed.has_value());
             ExpectTrue(!assets.HasPrefab(assets.PrefabHash(std::string_view(doc->virtualPath))));
-            ExpectEq(probe.createdMeshes, probe.destroyedMeshes);
-            ExpectEq(probe.createdTextures, probe.unloadedTextures);
-            probe.failMaterial = false;
-            auto uploaded      = GLTF::Upload(assets, probe, *doc, {.buildBLAS = false});
+            ExpectEq(probe.CreatedMeshes(), probe.DestroyedMeshes());
+            ExpectEq(probe.CreatedTextures(), probe.UnloadedTextures());
+            probe.SetFailMaterial(false);
+            auto uploaded = GLTF::Upload(assets, probe, *doc, {.buildBLAS = false});
             if (!ExpectTrue(uploaded.has_value()))
                 return {};
             auto info = assets.DescribePrefab(uploaded->hash);
@@ -322,9 +301,9 @@ struct GLTFAssetsSuite {
             ExpectEq(info.value.skeletonCount, 1u);
             ExpectEq(info.value.animationCount, 1u);
             ExpectEq(info.value.partCount, 1u);
-            auto entities = assets.Instantiate(uploaded->hash);
-            if (ExpectTrue(entities.has_value() && !entities->empty()))
-                for (const auto entity: *entities)
+            auto entities = Test::Scene::SpawnPrefab(assets, uploaded->hash);
+            if (ExpectTrue(!entities.empty()))
+                for (const auto entity: entities)
                     engine->Entities()->Despawn(entity);
             const auto root = std::filesystem::temp_directory_path() /
                               ("zahlen-gltf-vfs-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -354,10 +333,10 @@ struct GLTFAssetsSuite {
             auto conflict                        = *doc;
             conflict.options.emissiveFactorScale = 1;
             ExpectTrue(!GLTF::Upload(assets, probe, conflict, {.buildBLAS = false}).has_value());
-            const auto count = probe.createdMeshes;
+            const auto count = probe.CreatedMeshes();
             auto       hit   = GLTF::Upload(assets, probe, *doc, {.buildBLAS = false});
             ExpectTrue(hit.has_value() && hit->textures.empty());
-            ExpectEq(probe.createdMeshes, count);
+            ExpectEq(probe.CreatedMeshes(), count);
             const std::array<COM::PrefabNodeInfo, 2> nodes {{{.name = String64("parent")}, {.name = String64("child"), .parentIndex = 0}}};
             std::array<COM::PrefabJointInfo, 2>      joints {
                 {{.name = String64("child"), .parentIndex = 1, .nodeIndex = 1}, {.name = String64("parent"), .nodeIndex = 0}}
@@ -387,11 +366,11 @@ struct GLTFAssetsSuite {
                 assets.ClearCache();
                 if (cubicAsset)
                     for (const auto texture: cubicAsset->textures)
-                        probe.UnloadTexture(texture);
+                        probe.Device().UnloadTexture(texture);
             } else
                 assets.ClearCache();
             for (const auto texture: uploaded->textures)
-                probe.UnloadTexture(texture);
+                probe.Device().UnloadTexture(texture);
             return {};
         }
     };

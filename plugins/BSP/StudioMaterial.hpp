@@ -52,10 +52,9 @@ auto Resolve(Upload&& upload, const SourceVFS& vfs, std::string_view materialNam
     desc.config.baseColor    = {vmt.baseColor.x, vmt.baseColor.y, vmt.baseColor.z, vmt.baseColor.w};
     desc.config.doubleSided  = vmt.noCull;
     if (vmt.isTranslucent) {
-        desc.config.alphaBlend = true;
-        desc.config.alphaMode  = 2;
+        desc.config.alphaMode = COM::AlphaMode::Blend;
     } else if (vmt.isAlphaTest) {
-        desc.config.alphaMode   = 1;
+        desc.config.alphaMode   = COM::AlphaMode::Mask;
         desc.config.alphaCutoff = vmt.alphaCutoff;
     }
 

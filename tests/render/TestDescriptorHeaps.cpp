@@ -14,6 +14,7 @@
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include "helpers/HeadlessEngineFixture.hpp"
 #include "helpers/TargetCameraFixture.hpp"
 #include <Zahlen/ECS/Components.hpp>
@@ -172,29 +173,25 @@ struct DescriptorHeapsSuite {
                 std::array<uint32_t, 8 * 8> texelBlock {};
                 texelBlock.fill(texel);
 
-                const std::string   texName = std::format("dheap_tex_{:02}", i);
-                ZHLN::TextureID tex     = rc.CreateProceduralTexture(texName, ZHLN::Extent2D{8, 8}, texelBlock, true).ValueOr(ZHLN::TextureID {});
+                const std::string texName = std::format("dheap_tex_{:02}", i);
+                ZHLN::TextureID   tex     = ZHLN::Test::Scene::MakeNamedTex(rc, texName, {8, 8}, texelBlock, true);
                 if (tex == ZHLN::TextureID {}) {
                     return std::unexpected(DescriptorHeapsTestError::TextureCreationFailed);
                 }
 
-                auto matRes = rc.CreateMaterial(
+                const ZHLN::MaterialID mat = ZHLN::Test::Scene::MakeMat(
+                    rc,
                     ZHLN::COM::MaterialConfig {.baseColor = {1.0f, 1.0f, 1.0f, 1.0f}, .metallic = 0.0f, .roughness = 1.0f, .albedoMap = tex}
                 );
-                if (!matRes) {
+                if (!mat) {
                     return std::unexpected(DescriptorHeapsTestError::MaterialCreationFailed);
                 }
-                const ZHLN::MaterialID mat = *matRes;
 
-                const uint32_t  col = i % kGridCols;
-                const uint32_t  row = i / kGridCols;
-                const ZHLN::FVec3 pos{firstCol + static_cast<float>(col) * spacing, firstRow + static_cast<float>(row) * spacing, 0.0f};
+                const uint32_t    col = i % kGridCols;
+                const uint32_t    row = i / kGridCols;
+                const ZHLN::FVec3 pos {firstCol + static_cast<float>(col) * spacing, firstRow + static_cast<float>(row) * spacing, 0.0f};
 
-                (void)engine->Assets()->SpawnBox(
-                    {halfExtent, halfExtent, halfExtent},
-                    ZHLN::COM::SpawnPose {.position = {pos.x, pos.y, pos.z}},
-                    mat
-                );
+                ZHLN::Test::Scene::AddBox(*engine, {halfExtent, halfExtent, halfExtent}, {pos.x, pos.y, pos.z}, mat);
             }
 
             // Render enough frames for culling + lighting to settle.
@@ -280,7 +277,7 @@ struct DescriptorHeapsSuite {
             std::array<uint32_t, 16 * 16> texels {};
             texels.fill(0xFF3366CCu);
 
-            const ZHLN::TextureID first = rc.CreateProceduralTexture("dheap_slot_reuse", ZHLN::Extent2D{16, 16}, texels, false).ValueOr(ZHLN::TextureID {});
+            const ZHLN::TextureID first = ZHLN::Test::Scene::MakeNamedTex(rc, "dheap_slot_reuse", {16, 16}, texels, false);
             if (first == ZHLN::TextureID {}) {
                 return std::unexpected(DescriptorHeapsTestError::TextureCreationFailed);
             }
@@ -288,7 +285,7 @@ struct DescriptorHeapsSuite {
             // slot, no new upload. Before the guard each of these consumed a
             // fresh globalTextures[] index and leaked the previous image.
             for (uint32_t attempt = 0; attempt < 10; ++attempt) {
-                const ZHLN::TextureID again = rc.CreateProceduralTexture("dheap_slot_reuse", ZHLN::Extent2D{16, 16}, texels, false).ValueOr(ZHLN::TextureID {});
+                const ZHLN::TextureID again = ZHLN::Test::Scene::MakeNamedTex(rc, "dheap_slot_reuse", {16, 16}, texels, false);
                 ZHLN::Test::ExpectTrue(again == first);
             }
 
@@ -296,7 +293,7 @@ struct DescriptorHeapsSuite {
             // the dedupe is by asset id and content, not a blanket refusal.
             std::array<uint32_t, 16 * 16> otherTexels {};
             otherTexels.fill(0xFF22AA55u);
-            const ZHLN::TextureID other = rc.CreateProceduralTexture("dheap_slot_reuse_other", ZHLN::Extent2D{16, 16}, otherTexels, false).ValueOr(ZHLN::TextureID {});
+            const ZHLN::TextureID other = ZHLN::Test::Scene::MakeNamedTex(rc, "dheap_slot_reuse_other", {16, 16}, otherTexels, false);
             ZHLN::Test::ExpectTrue(other != first);
             // The slot still samples: one frame with the reused texture on a
             // box has to render rather than trip a validation error.
@@ -320,48 +317,48 @@ struct DescriptorHeapsSuite {
             texels.fill(0xFF3366CCu);
             // Exercise both fixed-extent typed spans and byte spans: forwarding
             // must erase the extent before choosing the non-template overload.
-            const auto first  = rc.CreateTexture(std::span {texels}, {4, 4}, false);
-            const auto second = rc.CreateTexture(std::as_bytes(std::span {texels}), {4, 4}, false);
-            if (!ZHLN::Test::ExpectTrue(first.HasValue() && second.HasValue())) {
+            const auto first  = ZHLN::Test::Scene::MakeTex(rc, {4, 4}, texels, false);
+            const auto second = ZHLN::Test::Scene::MakeTex(rc, {4, 4}, std::as_bytes(std::span {texels}), false);
+            if (!ZHLN::Test::ExpectTrue(first.IsValid() && second.IsValid())) {
                 return std::unexpected(DescriptorHeapsTestError::TextureCreationFailed);
             }
-            ZHLN::Test::ExpectNe(*first, ZHLN::TextureID {});
-            ZHLN::Test::ExpectNe(*first, *second);
+            ZHLN::Test::ExpectNe(first, ZHLN::TextureID {});
+            ZHLN::Test::ExpectNe(first, second);
             // Neither handle is a built-in fallback texture: each creation
             // owns a real upload. (Which descriptor slot that is stays an
             // internal detail; the handle is the identity out here.)
-            ZHLN::Test::ExpectTrue(*first != ZHLN::SystemTextures::Black && *first != ZHLN::SystemTextures::White &&
-                                   *first != ZHLN::SystemTextures::FlatNormal);
-            ZHLN::Test::ExpectTrue(*second != ZHLN::SystemTextures::Black && *second != ZHLN::SystemTextures::White &&
-                                   *second != ZHLN::SystemTextures::FlatNormal);
+            ZHLN::Test::ExpectTrue(first != ZHLN::SystemTextures::Black && first != ZHLN::SystemTextures::White &&
+                                   first != ZHLN::SystemTextures::FlatNormal);
+            ZHLN::Test::ExpectTrue(second != ZHLN::SystemTextures::Black && second != ZHLN::SystemTextures::White &&
+                                   second != ZHLN::SystemTextures::FlatNormal);
 
             std::array<uint32_t, 16> cbPixels {};
             cbPixels.fill(0xFF3366CCu);
-            const auto callback = rc.CreateTexture(std::span<const uint32_t> {cbPixels}, ZHLN::Extent2D {4, 4}, false);
-            if (!ZHLN::Test::ExpectTrue(callback.HasValue())) {
+            const auto callback = ZHLN::Test::Scene::MakeTex(rc, {4, 4}, cbPixels, false);
+            if (!ZHLN::Test::ExpectTrue(callback.IsValid())) {
                 return std::unexpected(DescriptorHeapsTestError::TextureCreationFailed);
             }
-            ZHLN::Test::ExpectNe(*callback, *first);
-            ZHLN::Test::ExpectTrue(*callback != ZHLN::SystemTextures::Black && *callback != ZHLN::SystemTextures::White &&
-                                   *callback != ZHLN::SystemTextures::FlatNormal);
+            ZHLN::Test::ExpectNe(callback, first);
+            ZHLN::Test::ExpectTrue(callback != ZHLN::SystemTextures::Black && callback != ZHLN::SystemTextures::White &&
+                                   callback != ZHLN::SystemTextures::FlatNormal);
 
-            const auto named = rc.CreateTexture("dheap_named_upload", std::span {texels}, {4, 4}, false);
-            const auto same  = rc.CreateTexture("dheap_named_upload", ZHLN::COM::Span<const std::byte>(std::as_bytes(std::span {texels}).data(), std::as_bytes(std::span {texels}).size()), ZHLN::Extent2D {4, 4}, false);
-            if (!ZHLN::Test::ExpectTrue(named.HasValue() && same.HasValue())) {
+            const auto named = ZHLN::Test::Scene::MakeNamedTex(rc, "dheap_named_upload", {4, 4}, texels, false);
+            const auto same  = ZHLN::Test::Scene::MakeNamedTex(rc, "dheap_named_upload", {4, 4}, std::as_bytes(std::span {texels}), false);
+            if (!ZHLN::Test::ExpectTrue(named.IsValid() && same.IsValid())) {
                 return std::unexpected(DescriptorHeapsTestError::TextureCreationFailed);
             }
-            ZHLN::Test::ExpectEq(*named, *same);
+            ZHLN::Test::ExpectEq(named, same);
             texels[0] = 0xFFAA11DDu;
-            const auto updated = rc.CreateTexture("dheap_named_upload", std::span {texels}, {4, 4}, false);
-            if (!ZHLN::Test::ExpectTrue(updated.HasValue())) {
+            const auto updated = ZHLN::Test::Scene::MakeNamedTex(rc, "dheap_named_upload", {4, 4}, texels, false);
+            if (!ZHLN::Test::ExpectTrue(updated.IsValid())) {
                 return std::unexpected(DescriptorHeapsTestError::TextureCreationFailed);
             }
             // Changed pixels keep the name's handle; which descriptor slot
             // the new image migrates to is internal, but the identity the
             // caller holds must not move.
-            ZHLN::Test::ExpectEq(*updated, *named);
-            ZHLN::Test::ExpectEq(rc.CreateProceduralTexture("dheap_named_upload", ZHLN::Extent2D{4, 4}, texels, false).ValueOr(ZHLN::TextureID {}), *named);
-            ZHLN::Test::ExpectTrue(!rc.CreateTexture("dheap_named_upload", std::span {texels}, {5, 5}).HasValue());
+            ZHLN::Test::ExpectEq(updated, named);
+            ZHLN::Test::ExpectEq(ZHLN::Test::Scene::MakeNamedTex(rc, "dheap_named_upload", {4, 4}, texels, false), named);
+            ZHLN::Test::ExpectTrue(!ZHLN::Test::Scene::MakeNamedTex(rc, "dheap_named_upload", {5, 5}, texels).IsValid());
 
             std::array<std::array<std::byte, 4 * 4 * 4>, 6> faces {};
             std::array<std::span<const std::byte>, 6> faceSpans {};
@@ -369,37 +366,35 @@ struct DescriptorHeapsSuite {
                 faces[i].fill(std::byte {0xFF});
                 faceSpans[i] = std::span<const std::byte> {faces[i]};
             }
-            ZHLN::COM::TextureCubeCreateInfo cubeInfo {.faceSize = 4};
-            for (size_t i = 0; i < 6; ++i) cubeInfo.faces[i] = ZHLN::COM::Span<const std::byte>(faceSpans[i].data(), faceSpans[i].size());
-            const auto cube = rc.CreateTextureCube(ZHLN::COM::InChain(cubeInfo));
-            if (!ZHLN::Test::ExpectTrue(cube.HasValue())) {
+            const auto cube = ZHLN::Test::Scene::MakeCubeTex(rc, faceSpans, 4);
+            if (!ZHLN::Test::ExpectTrue(cube.IsValid())) {
                 return std::unexpected(DescriptorHeapsTestError::TextureCreationFailed);
             }
-            ZHLN::Test::ExpectNe(*cube, *first);
-            ZHLN::Test::ExpectTrue(*cube != ZHLN::SystemTextures::Black && *cube != ZHLN::SystemTextures::White &&
-                                   *cube != ZHLN::SystemTextures::FlatNormal);
+            ZHLN::Test::ExpectNe(cube, first);
+            ZHLN::Test::ExpectTrue(cube != ZHLN::SystemTextures::Black && cube != ZHLN::SystemTextures::White &&
+                                   cube != ZHLN::SystemTextures::FlatNormal);
 
             // Invalid input must not create a handle; unloading one handle
             // cannot invalidate another, and reused slots cannot reuse IDs.
-            ZHLN::Test::ExpectTrue(!rc.CreateTexture(std::span {texels}, {5, 5}).HasValue());
-            ZHLN::Test::ExpectTrue(!rc.CreateTextureCube(ZHLN::COM::InChain(ZHLN::COM::TextureCubeCreateInfo {.faces = {cubeInfo.faces[0], cubeInfo.faces[1], cubeInfo.faces[2], cubeInfo.faces[3], cubeInfo.faces[4], cubeInfo.faces[5]}, .faceSize = 0})).HasValue());
-            rc.UnloadTexture(*first);
-            rc.UnloadTexture(*cube);
+            ZHLN::Test::ExpectTrue(!ZHLN::Test::Scene::MakeTex(rc, {5, 5}, texels).IsValid());
+            ZHLN::Test::ExpectTrue(!ZHLN::Test::Scene::MakeCubeTex(rc, faceSpans, 0).IsValid());
+            rc.UnloadTexture(first);
+            rc.UnloadTexture(cube);
             // Unloading is per-handle: the surviving texture keeps its
             // identity (and renders through it below); nothing about the
             // retired handles can be observed -- or resurrected -- out here.
-            ZHLN::Test::ExpectNe(*second, ZHLN::TextureID {});
+            ZHLN::Test::ExpectNe(second, ZHLN::TextureID {});
             ZHLN::Test::Headless::TickFrames(*engine, 1);
 
-            const auto newer = rc.CreateTexture(std::span {texels}, {4, 4}, false);
-            if (!ZHLN::Test::ExpectTrue(newer.HasValue())) {
+            const auto newer = ZHLN::Test::Scene::MakeTex(rc, {4, 4}, texels, false);
+            if (!ZHLN::Test::ExpectTrue(newer.IsValid())) {
                 return std::unexpected(DescriptorHeapsTestError::TextureCreationFailed);
             }
-            ZHLN::Test::ExpectNe(*newer, *first);
-            rc.UnloadTexture(*newer);
-            rc.UnloadTexture(*second);
-            rc.UnloadTexture(*callback);
-            rc.UnloadTexture(*named);
+            ZHLN::Test::ExpectNe(newer, first);
+            rc.UnloadTexture(newer);
+            rc.UnloadTexture(second);
+            rc.UnloadTexture(callback);
+            rc.UnloadTexture(named);
             return {};
         }
 
@@ -458,25 +453,17 @@ struct DescriptorHeapsSuite {
             applyCameraPose(-90.0f);
 
             // Two strongly colored boxes at clearly separated positions.
-            auto redMatRes = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {1.0f, 0.1f, 0.1f, 1.0f}, .metallic = 0.0f, .roughness = 1.0f});
-            if (!redMatRes) {
+            const auto redMat = ZHLN::Test::Scene::MakeMat(rc, {1.0f, 0.1f, 0.1f, 1.0f}, 1.0f, 0.0f);
+            if (!redMat) {
                 return std::unexpected(DescriptorHeapsTestError::MaterialCreationFailed);
             }
-            (void)engine->Assets()->SpawnBox(
-                {0.8f, 0.8f, 0.8f},
-                ZHLN::COM::SpawnPose {.position = {-2.5, 1.5, 0.0}},
-                *redMatRes
-            );
+            ZHLN::Test::Scene::AddBox(*engine, {0.8f, 0.8f, 0.8f}, {-2.5, 1.5, 0.0}, redMat);
 
-            auto greenMatRes = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.1f, 1.0f, 0.1f, 1.0f}, .metallic = 0.0f, .roughness = 1.0f});
-            if (!greenMatRes) {
+            const auto greenMat = ZHLN::Test::Scene::MakeMat(rc, {0.1f, 1.0f, 0.1f, 1.0f}, 1.0f, 0.0f);
+            if (!greenMat) {
                 return std::unexpected(DescriptorHeapsTestError::MaterialCreationFailed);
             }
-            (void)engine->Assets()->SpawnBox(
-                {0.8f, 0.8f, 0.8f},
-                ZHLN::COM::SpawnPose {.position = {2.5, 1.5, 0.0}},
-                *greenMatRes
-            );
+            ZHLN::Test::Scene::AddBox(*engine, {0.8f, 0.8f, 0.8f}, {2.5, 1.5, 0.0}, greenMat);
 
             constexpr float dt = 1.0f / 60.0f;
             for (uint32_t frame = 0; frame < 6; ++frame) {

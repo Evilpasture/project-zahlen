@@ -94,7 +94,8 @@ struct COMPhase2Suite {
             ExpectEq(engine->Errors()->LastError().value.code, ErrorCode(Error::NullArgument));
             engine->SubmitUI(WindowID::Primary, UISubmitInfo {});
             ExpectTrue(!graphics->CreateTextureCube(InChain(TextureCubeCreateInfo {})).HasValue());
-            ExpectTrue(!graphics->CreateRenderTexture(InChain(RenderTextureCreateInfo {})).HasValue());
+            ExpectTrue(!graphics->CreateRenderTexture(Extent2D {}).HasValue());
+            ExpectTrue(!graphics->CreateHDRRenderTexture(Extent2D {}).HasValue());
             ExpectTrue(!graphics->SetEnvironmentRadiance(InChain(EnvironmentRadianceInfo {})).HasValue());
             ExpectTrue(!graphics->AllocateJoints(0).HasValue());
             ExpectTrue(!graphics->AllocateJoints(UINT32_MAX).HasValue());

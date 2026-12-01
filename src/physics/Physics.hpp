@@ -143,62 +143,74 @@ class PhysicsContext {
     // resolver context alive until this PhysicsContext is destroyed or unbound.
     void BindCollisionAssetResolver(Physics::CollisionAssetResolver resolver, void* context) noexcept;
 
-    // --- Typed body creation -------------------------------------------------
-    // One overload per role: the role node carries pose + motion policy, the
-    // shape carries geometry, BodyModifiers carry material/filter/broadphase
-    // details. Layer, activation and sleep policy are derived from the role,
-    // so they cannot contradict it at the call site. A FixedCompound converts
-    // to a runtime Compound inside WithShapeVariant (its node array lives in
-    // this frame); every other shape goes into the variant directly.
+    // --- Role-named body creation --------------------------------------------
+    // Layer, activation and sleep policy are derived from the creation method
+    // name so they cannot contradict the role at the call site. A FixedCompound
+    // converts to a runtime Compound inside WithShapeVariant (its node array
+    // lives in this frame); every other shape goes into the variant directly.
     template <Physics::StaticShape S, Physics::StaticBodyModifier... Mods>
         requires (!((std::same_as<Mods, Physics::SurfaceMaterial> || ...) &&
                     (std::same_as<Mods, Physics::PhysicsMaterialID> || ...)))
-    [[nodiscard]] auto CreateBody(const S& shape, const Physics::StaticBody& role, const Mods&... mods) -> Physics::StaticBodyID {
+    [[nodiscard]] auto CreateStaticBody(const S& shape, const Physics::Pose& pose, const Mods&... mods) -> Physics::StaticBodyID {
         return WithShapeVariant(shape, [&](const Physics::ShapeVariant& variant) {
-            return CreateBodyImpl(variant, role, ResolveModifiers(mods...));
+            return CreateStaticBodyImpl(variant, pose, ResolveModifiers(mods...));
         });
     }
     template <Physics::DynamicShape S, Physics::RigidBodyModifier... Mods>
         requires (!((std::same_as<Mods, Physics::SurfaceMaterial> || ...) &&
                     (std::same_as<Mods, Physics::PhysicsMaterialID> || ...)))
-    [[nodiscard]] auto CreateBody(const S& shape, const Physics::KinematicBody& role, const Mods&... mods)
+    [[nodiscard]] auto CreateKinematicBody(const S& shape, const Physics::Pose& pose, const Mods&... mods)
         -> Physics::KinematicBodyID {
         return WithShapeVariant(shape, [&](const Physics::ShapeVariant& variant) {
-            return CreateBodyImpl(variant, role, ResolveModifiers(mods...));
+            return CreateKinematicBodyImpl(variant, pose, ResolveModifiers(mods...));
         });
     }
     template <Physics::DynamicShape S, Physics::RigidBodyModifier... Mods>
         requires (!((std::same_as<Mods, Physics::SurfaceMaterial> || ...) &&
                     (std::same_as<Mods, Physics::PhysicsMaterialID> || ...)))
-    [[nodiscard]] auto CreateBody(const S& shape, const Physics::DynamicBody& role, const Mods&... mods) -> Physics::DynamicBodyID {
+    [[nodiscard]] auto CreateDynamicBody(const S& shape, const Physics::Pose& pose,
+                                         const Physics::DynamicMotion& motion, const Mods&... mods)
+        -> Physics::DynamicBodyID {
         return WithShapeVariant(shape, [&](const Physics::ShapeVariant& variant) {
-            return CreateBodyImpl(variant, role, ResolveModifiers(mods...));
+            return CreateDynamicBodyImpl(variant, pose, motion, ResolveModifiers(mods...));
         });
     }
     template <Physics::CharacterShape S, Physics::CharacterModifier... Mods>
-    [[nodiscard]] auto CreateBody(const S& shape, const Physics::CharacterBody& role, const Mods&... mods) -> Physics::CharacterID {
+    [[nodiscard]] auto CreateCharacter(const S& shape, const Physics::CharacterBody& role, const Mods&... mods)
+        -> Physics::CharacterID {
         return WithShapeVariant(shape, [&](const Physics::ShapeVariant& variant) {
-            return CreateBodyImpl(variant, role, ResolveModifiers(mods...));
+            return CreateCharacterImpl(variant, role, ResolveModifiers(mods...));
         });
     }
     // Overloads for callers that already resolved modifiers (chain dispatchers).
     template <Physics::StaticShape S>
-    [[nodiscard]] auto CreateBody(const S& shape, const Physics::StaticBody& role, const Physics::BodyModifiers& mods) -> Physics::StaticBodyID {
-        return WithShapeVariant(shape, [&](const Physics::ShapeVariant& variant) { return CreateBodyImpl(variant, role, mods); });
+    [[nodiscard]] auto CreateStaticBody(const S& shape, const Physics::Pose& pose, const Physics::BodyModifiers& mods)
+        -> Physics::StaticBodyID {
+        return WithShapeVariant(shape, [&](const Physics::ShapeVariant& variant) {
+            return CreateStaticBodyImpl(variant, pose, mods);
+        });
     }
     template <Physics::DynamicShape S>
-    [[nodiscard]] auto CreateBody(const S& shape, const Physics::KinematicBody& role, const Physics::BodyModifiers& mods)
+    [[nodiscard]] auto CreateKinematicBody(const S& shape, const Physics::Pose& pose, const Physics::BodyModifiers& mods)
         -> Physics::KinematicBodyID {
-        return WithShapeVariant(shape, [&](const Physics::ShapeVariant& variant) { return CreateBodyImpl(variant, role, mods); });
+        return WithShapeVariant(shape, [&](const Physics::ShapeVariant& variant) {
+            return CreateKinematicBodyImpl(variant, pose, mods);
+        });
     }
     template <Physics::DynamicShape S>
-    [[nodiscard]] auto CreateBody(const S& shape, const Physics::DynamicBody& role, const Physics::BodyModifiers& mods)
+    [[nodiscard]] auto CreateDynamicBody(const S& shape, const Physics::Pose& pose,
+                                         const Physics::DynamicMotion& motion, const Physics::BodyModifiers& mods)
         -> Physics::DynamicBodyID {
-        return WithShapeVariant(shape, [&](const Physics::ShapeVariant& variant) { return CreateBodyImpl(variant, role, mods); });
+        return WithShapeVariant(shape, [&](const Physics::ShapeVariant& variant) {
+            return CreateDynamicBodyImpl(variant, pose, motion, mods);
+        });
     }
     template <Physics::CharacterShape S>
-    [[nodiscard]] auto CreateBody(const S& shape, const Physics::CharacterBody& role, const Physics::BodyModifiers& mods) -> Physics::CharacterID {
-        return WithShapeVariant(shape, [&](const Physics::ShapeVariant& variant) { return CreateBodyImpl(variant, role, mods); });
+    [[nodiscard]] auto CreateCharacter(const S& shape, const Physics::CharacterBody& role, const Physics::BodyModifiers& mods)
+        -> Physics::CharacterID {
+        return WithShapeVariant(shape, [&](const Physics::ShapeVariant& variant) {
+            return CreateCharacterImpl(variant, role, mods);
+        });
     }
 
     // --- Role narrowing (ISimulation tier) ------------------------------------
@@ -374,7 +386,7 @@ class PhysicsContext {
         return Physics::BodyModifiers {.movingBroadphase = true};
     }
     [[nodiscard]] static auto ResolveModifiers(const Physics::Sensor& s) noexcept -> Physics::BodyModifiers {
-        return Physics::BodyModifiers {.isSensor = s.enabled, .detectStaticBodies = s.detectStaticBodies};
+        return Physics::BodyModifiers {.isSensor = true, .detectStaticBodies = s.detectStaticBodies};
     }
     template <Physics::StaticBodyModifier First, Physics::StaticBodyModifier... Rest>
     [[nodiscard]] static auto ResolveModifiers(const First& first, const Rest&... rest) noexcept -> Physics::BodyModifiers {
@@ -392,7 +404,7 @@ class PhysicsContext {
             } else if constexpr (std::is_same_v<Mod, Physics::MovingBroadphase>) {
                 out.movingBroadphase = true;
             } else if constexpr (std::is_same_v<Mod, Physics::Sensor>) {
-                out.isSensor           = mod.enabled;
+                out.isSensor           = true;
                 out.detectStaticBodies = mod.detectStaticBodies;
             }
         };
@@ -400,9 +412,9 @@ class PhysicsContext {
         return out;
     }
 
-    // Jolt-facing plumbing behind the public CreateBody overloads.
-    // A FixedCompound stamps its node array here (in the CreateBody frame,
-    // which outlives the variant handed to CreateBodyImpl); everything else
+    // Jolt-facing plumbing behind the public Create*Body overloads.
+    // A FixedCompound stamps its node array here (in the Create*Body frame,
+    // which outlives the variant handed to Create*BodyImpl); everything else
     // converts directly.
     template <typename S>
     [[nodiscard]] static auto WithShapeVariant(const S& shape, auto&& fn) {
@@ -419,14 +431,15 @@ class PhysicsContext {
                                            ZHLN::FVec3 velocity, uint32_t materialID, uint32_t category, uint32_t mask,
                                            bool isSensor = false, bool collideKinematicVsNonDynamic = false)
         -> Physics::BodyID;
-    [[nodiscard]] auto CreateBodyImpl(const Physics::ShapeVariant& shape, const Physics::StaticBody& role, const Physics::BodyModifiers& mods)
-        -> Physics::StaticBodyID;
-    [[nodiscard]] auto CreateBodyImpl(const Physics::ShapeVariant& shape, const Physics::KinematicBody& role, const Physics::BodyModifiers& mods)
-        -> Physics::KinematicBodyID;
-    [[nodiscard]] auto CreateBodyImpl(const Physics::ShapeVariant& shape, const Physics::DynamicBody& role, const Physics::BodyModifiers& mods)
+    [[nodiscard]] auto CreateStaticBodyImpl(const Physics::ShapeVariant& shape, const Physics::Pose& pose,
+                                            const Physics::BodyModifiers& mods) -> Physics::StaticBodyID;
+    [[nodiscard]] auto CreateKinematicBodyImpl(const Physics::ShapeVariant& shape, const Physics::Pose& pose,
+                                               const Physics::BodyModifiers& mods) -> Physics::KinematicBodyID;
+    [[nodiscard]] auto CreateDynamicBodyImpl(const Physics::ShapeVariant& shape, const Physics::Pose& pose,
+                                             const Physics::DynamicMotion& motion, const Physics::BodyModifiers& mods)
         -> Physics::DynamicBodyID;
-    [[nodiscard]] auto CreateBodyImpl(const Physics::ShapeVariant& shape, const Physics::CharacterBody& role, const Physics::BodyModifiers& mods)
-        -> Physics::CharacterID;
+    [[nodiscard]] auto CreateCharacterImpl(const Physics::ShapeVariant& shape, const Physics::CharacterBody& role,
+                                           const Physics::BodyModifiers& mods) -> Physics::CharacterID;
     [[nodiscard]] auto CreateCharacterBody(const JPH::ShapeRefC& pinnedShape, const Physics::Plane& supportingVolume,
                                            const Physics::CharacterBody& role,
                                            const Physics::BodyModifiers& mods) -> Physics::BodyID;

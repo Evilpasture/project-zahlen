@@ -45,7 +45,7 @@ struct IAssetImporter : IObject {
         IGraphicsDevice*      graphics,
         Span<const std::byte> bytes,
         StringView            virtualPath,
-        const ChainInNode*    options = nullptr
+        const ChainInNode*    options
     ) noexcept = 0;
 
     // Read a format asset strictly from `virtualPath` (and any relative
@@ -56,13 +56,32 @@ struct IAssetImporter : IObject {
         IAssetLibrary*     assets,
         IGraphicsDevice*   graphics,
         StringView         virtualPath,
-        const ChainInNode* options = nullptr
+        const ChainInNode* options
     ) noexcept = 0;
 
     // Unload every TextureID created and owned by this importer instance. Call
     // only after despawning referencing entities and clearing cached prefabs.
     // Also invoked automatically from IAppLayer::OnStop when mounted in App.
     virtual void UnloadTextures(IGraphicsDevice* graphics) noexcept = 0;
+
+    // --- Ergonomics: compiled in the consumer's TU, never in the library ---
+
+    [[nodiscard]] auto LoadFromBytes(
+        IAssetLibrary*        assets,
+        IGraphicsDevice*      graphics,
+        Span<const std::byte> bytes,
+        StringView            virtualPath
+    ) noexcept -> Result<uint64_t> {
+        return LoadFromBytes(assets, graphics, bytes, virtualPath, nullptr);
+    }
+
+    [[nodiscard]] auto LoadFromVirtualPath(
+        IAssetLibrary*   assets,
+        IGraphicsDevice* graphics,
+        StringView       virtualPath
+    ) noexcept -> Result<uint64_t> {
+        return LoadFromVirtualPath(assets, graphics, virtualPath, nullptr);
+    }
 
   protected:
     ~IAssetImporter() = default;

@@ -15,6 +15,7 @@
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include "helpers/ChamferedBoxMesh.hpp"
 #include "helpers/HeadlessEngineFixture.hpp"
 #include "helpers/ImageTesting.hpp"
@@ -152,22 +153,17 @@ void ConfigureUnlitCapture(ZHLN::COM::IEngine& engine) {
         indices.push_back(index);
     }
 
-    const auto built = rc.UploadMesh(ZHLN::COM::MeshStreamsDesc {
-        .positions     = ZHLN::COM::Span<const ZHLN::VertexPosition>(positions.data(), positions.size()),
-        .tangentFrames = ZHLN::COM::Span<const ZHLN::VertexTangentFrame>(frames.data(), frames.size()),
-        .surfaces      = ZHLN::COM::Span<const ZHLN::VertexSurface>(surfaces.data(), surfaces.size()),
-        .indices32     = ZHLN::COM::Span<const uint32_t>(indices.data(), indices.size()),
-    }, true);
-    if (!built) {
-        auto noBlas = rc.UploadMesh(ZHLN::COM::MeshStreamsDesc {
-            .positions     = ZHLN::COM::Span<const ZHLN::VertexPosition>(positions.data(), positions.size()),
-            .tangentFrames = ZHLN::COM::Span<const ZHLN::VertexTangentFrame>(frames.data(), frames.size()),
-            .surfaces      = ZHLN::COM::Span<const ZHLN::VertexSurface>(surfaces.data(), surfaces.size()),
-            .indices32     = ZHLN::COM::Span<const uint32_t>(indices.data(), indices.size()),
-        }, false);
-        return noBlas ? *noBlas : ZHLN::MeshID {};
+    const auto streams = ZHLN::COM::MeshStreamsDesc::Indexed32(
+        ZHLN::COM::Span<const ZHLN::VertexPosition>(positions.data(), positions.size()),
+        ZHLN::COM::Span<const uint32_t>(indices.data(), indices.size()),
+        ZHLN::COM::Span<const ZHLN::VertexTangentFrame>(frames.data(), frames.size()),
+        ZHLN::COM::Span<const ZHLN::VertexSurface>(surfaces.data(), surfaces.size())
+    );
+    const auto built = ZHLN::Test::Scene::UploadMesh(rc, streams, true);
+    if (!built.IsValid()) {
+        return ZHLN::Test::Scene::UploadMesh(rc, streams, false);
     }
-    return *built;
+    return built;
 }
 
 struct ChamferBinding {
@@ -190,7 +186,7 @@ auto SpawnUnlitChamfer(ZHLN::COM::IEngine& engine, float x, const ZHLN::COM::Mat
     const ZHLN::AssetID    meshAsset = ZHLN::HashAssetID("unlit_chamfer_mesh_" + tag);
     const ZHLN::MaterialID matAsset  = ZHLN::HashMaterialID("unlit_chamfer_mat_" + tag);
     (void)rc.RegisterMesh(meshAsset, mesh);
-    if (!rc.RegisterMaterial(matAsset, material).HasValue()) {
+    if (!ZHLN::Test::Scene::RegisterMat(rc, matAsset, material)) {
         rc.UnregisterMesh(meshAsset);
         rc.DestroyMesh(mesh);
         return {};
@@ -266,16 +262,13 @@ struct UnlitMaterialsTestSuite {
                 ZHLN::Components::LightComponent {.type = ZHLN::LightType::Sun, .color = ZHLN::FVec3{1.0f, 1.0f, 1.0f},
                                                   .intensity = 0.0f, .direction = ZHLN::FVec3{0.0f, 0.0f, 1.0f}}
             );
-            const auto controlMaterial = engine->Graphics()->CreateMaterial(
+            const auto controlMaterial = ZHLN::Test::Scene::MakeMat(
+                *engine->Graphics(),
                 ZHLN::COM::MaterialConfig {.baseColor = {0.5f, 0.5f, 0.5f, 1.0f}, .metallic = 0.0f, .roughness = 1.0f},
                 ZHLN::COM::MaterialAnisotropyDesc {.anisotropyStrength = 1.0f}
             );
             if (!controlMaterial) return std::unexpected(UnlitMaterialError::MaterialCreationFailed);
-            (void)engine->Assets()->SpawnBox(
-                {0.45f, 0.45f, 0.45f},
-                ZHLN::COM::SpawnPose {.position = {0.0, -1.6, 0.0}},
-                *controlMaterial
-            );
+            ZHLN::Test::Scene::AddBox(*engine, {0.45f, 0.45f, 0.45f}, {0.0, -1.6, 0.0}, controlMaterial);
 
             ZHLN::Test::Headless::TickFrames(*engine, 6);
             const auto dark = ZHLN::Test::Headless::Capture(*engine, "authored_unlit_dark.ppm");
@@ -335,48 +328,33 @@ struct UnlitMaterialsTestSuite {
                     rgba[(static_cast<size_t>(y) * side + x) * 4u + 3u] = 0u;
                 }
             }
-            const auto texture = rc.CreateTexture(std::as_bytes(std::span {rgba}), {side, side}, true);
-            if (!texture) return std::unexpected(UnlitMaterialError::TextureCreationFailed);
+            const auto texture = ZHLN::Test::Scene::MakeTex(rc, {side, side}, std::as_bytes(std::span {rgba}), true);
+            if (!texture.IsValid()) return std::unexpected(UnlitMaterialError::TextureCreationFailed);
             ZHLN::defer _([&] {
                 engine->ClearScene(); // Release scene-owned mesh buffers before their texture.
-                rc.UnloadTexture(*texture);
+                rc.UnloadTexture(texture);
             });
 
-            const auto wall = rc.CreateMaterial(ZHLN::COM::MaterialConfig {
-                .baseColor = {0.0f, 0.0f, 0.0f, 1.0f}, .emissive = {0.8f, 0.0f, 0.0f}, .metallic = 0.0f, .roughness = 1.0f
-            });
-            const auto mask = rc.CreateMaterial(ZHLN::COM::MaterialConfig {
+            const auto wall  = ZHLN::Test::Scene::MakeMat(rc, {0.0f, 0.0f, 0.0f, 1.0f}, 1.0f, 0.0f, {0.8f, 0.0f, 0.0f});
+            const auto mask  = ZHLN::Test::Scene::MakeMat(rc, ZHLN::COM::MaterialConfig {
                 .baseColor   = {0.0f, 1.0f, 1.0f, 1.0f},
                 .alphaCutoff = 0.5f,
-                .albedoMap   = *texture,
-                .alphaMode   = 1,
+                .albedoMap   = texture,
+                .alphaMode   = ZHLN::COM::AlphaMode::Mask,
                 .doubleSided = true,
                 .unlit       = true
             });
-            const auto blend = rc.CreateMaterial(ZHLN::COM::MaterialConfig {
+            const auto blend = ZHLN::Test::Scene::MakeMat(rc, ZHLN::COM::MaterialConfig {
                 .baseColor   = {0.0f, 1.0f, 1.0f, 0.5f},
-                .albedoMap   = *texture,
-                .alphaMode   = 2,
+                .albedoMap   = texture,
+                .alphaMode   = ZHLN::COM::AlphaMode::Blend,
                 .doubleSided = true,
-                .unlit       = true,
-                .alphaBlend  = true
+                .unlit       = true
             });
             if (!wall || !mask || !blend) return std::unexpected(UnlitMaterialError::MaterialCreationFailed);
-            (void)engine->Assets()->SpawnBox(
-                {4.0f, 3.0f, 0.04f},
-                ZHLN::COM::SpawnPose {.position = {0.0, 0.0, -1.0}},
-                *wall
-            );
-            (void)engine->Assets()->SpawnBox(
-                {0.55f, 0.6f, 0.02f},
-                ZHLN::COM::SpawnPose {.position = {-0.7, 0.0, 0.0}},
-                *mask
-            );
-            (void)engine->Assets()->SpawnBox(
-                {0.55f, 0.6f, 0.02f},
-                ZHLN::COM::SpawnPose {.position = {0.7, 0.0, 0.0}},
-                *blend
-            );
+            ZHLN::Test::Scene::AddBox(*engine, {4.0f, 3.0f, 0.04f}, {0.0, 0.0, -1.0}, wall);
+            ZHLN::Test::Scene::AddBox(*engine, {0.55f, 0.6f, 0.02f}, {-0.7, 0.0, 0.0}, mask);
+            ZHLN::Test::Scene::AddBox(*engine, {0.55f, 0.6f, 0.02f}, {0.7, 0.0, 0.0}, blend);
 
             ZHLN::Test::Headless::TickFrames(*engine, 6);
             const auto frame = ZHLN::Test::Headless::Capture(*engine, "unlit_alpha_coverage.ppm");

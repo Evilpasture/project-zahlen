@@ -110,10 +110,10 @@ auto LogicBenchmark::SpawnFloor() -> void {
         return;
     }
 
-    auto*               physics = m_world->Simulation();
-    Physics::Box        slab {.halfExtents = {kFloorHalfExtent, kFloorHalfHeight, kFloorHalfExtent}};
-    Physics::StaticBody role {.position = {0.0, -static_cast<double>(kFloorHalfHeight), 0.0}};
-    auto                body = physics->CreateBody(slab, role);
+    auto*         physics = m_world->Simulation();
+    Physics::Box  slab {.halfExtents = {kFloorHalfExtent, kFloorHalfHeight, kFloorHalfExtent}};
+    Physics::Pose pose {.position = {0.0, -static_cast<double>(kFloorHalfHeight), 0.0}};
+    auto          body = physics->CreateStaticBody(slab, pose);
     if (!body.HasValue() || body.value == Physics::StaticBodyID {})
         return;
     auto*        entities = m_world->Entities();
@@ -140,9 +140,9 @@ void LogicBenchmark::SpawnWorkload(size_t count) {
             break;
         }
 
-        const FVec3          position = LatticePosition(m_spawnedCubes);
-        Physics::DynamicBody role {.position = position.Cast<double>()};
-        auto                 body = physics->CreateBody(cube, role);
+        const FVec3   position = LatticePosition(m_spawnedCubes);
+        Physics::Pose pose {.position = position.Cast<double>()};
+        auto          body = physics->CreateDynamicBody(cube, pose);
         if (!body.HasValue() || body.value == Physics::DynamicBodyID {})
             break;
         const Entity entity = registry->CreateEntity();

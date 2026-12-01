@@ -12,17 +12,12 @@
 //
 // Creation options cross as a non-intrusive reflected ChainInNode list
 // (COM::InChain(...)) over granular config slices (AppConfig, WindowConfig,
-// RenderConfig, PhysicsConfig, DiagnosticsInfo, LoggerConfig, ErrorConfig). An
-// older consumer passes only the slices it knows; new slices are added as
-// separate structs without shifting a vtable or reading past a
+// RenderConfig, PhysicsConfig). Service pointers (ILogger*, IErrorRegistry*)
+// travel directly as nullable factory parameters rather than single-pointer
+// wrapper nodes. An older consumer passes only the slices it knows; new slices
+// are added as separate structs without shifting a vtable or reading past a
 // caller-allocated struct, and accidental layout edits to a shipped slice fail
 // cleanly with Error::LayoutMismatch.
-//
-// Every slice above is declared by a header this one includes, so a consumer
-// that can spell the InChain(...) call can also see the struct it is passing:
-// LoggerConfig and ErrorConfig are named here often enough that requiring a
-// second include for them only produced "incomplete type" errors at the call
-// site.
 
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
@@ -96,8 +91,6 @@ struct AppConfig {
     uint32_t maxFramesPerSecond = 0;
 };
 
-struct DiagnosticsInfo { StringView crashDumpPath {}; };
-
 struct WindowConfig {
     uint32_t width      = 1280;
     uint32_t height     = 720;
@@ -107,10 +100,11 @@ struct WindowConfig {
 };
 
 struct RenderConfig {
-    ValidationMode      validationMode        = ValidationMode::On;
-    bool                enableMeshShading     = true;
+    ValidationMode      validationMode         = ValidationMode::On;
+    bool                enableMeshShading      = true;
     bool                enablePipelineBinaries = true;
-    Span<const uint8_t> initialPipelineBinary = {};
+    Span<const uint8_t> initialPipelineBinary  = {};
+    StringView          crashDumpPath          = {};
 };
 
 static_assert(std::is_standard_layout_v<AppConfig> && std::is_trivially_copyable_v<AppConfig>);
@@ -126,49 +120,59 @@ static_assert(std::is_standard_layout_v<PhysicsConfig> && std::is_trivially_copy
 // interface and inline Result<T>/Option<T> return layout; mismatches fail
 // cleanly with Error::LayoutMismatch before any engine state is created.
 ZHLN_API auto CreateEngineRaw(
-    const ChainInNode* configChain,
+    const ChainInNode* configChain  = nullptr,
+    ILogger*           logger       = nullptr,
+    IErrorRegistry*    errors       = nullptr,
     uint64_t           contractHash = EngineContractHash()
 ) noexcept -> Result<IEngine*>;
 
-using CreateEngineRawFn = Result<IEngine*> (*)(const ChainInNode*, uint64_t) noexcept;
+using CreateEngineRawFn = Result<IEngine*> (*)(const ChainInNode*, ILogger*, IErrorRegistry*, uint64_t) noexcept;
 static_assert(AuditFunctionABI<static_cast<CreateEngineRawFn>(&CreateEngineRaw)>(),
               "CreateEngineRaw violates the COM ABI rules.");
 
-inline auto CreateEngineRaw() noexcept -> Result<IEngine*> {
-    return CreateEngineRaw(nullptr, EngineContractHash());
-}
-
 // Inline, so std::expected is built and consumed in the consumer's own
 // translation unit and never travels across the boundary.
-[[nodiscard]] inline auto CreateEngine(const ChainInNode* configChain = nullptr) noexcept
-    -> std::expected<Ref<IEngine>, ErrorCode> {
-    const Result<IEngine*> created = CreateEngineRaw(configChain);
+[[nodiscard]] inline auto CreateEngine(
+    const ChainInNode* configChain = nullptr,
+    ILogger*           logger      = nullptr,
+    IErrorRegistry*    errors      = nullptr
+) noexcept -> std::expected<Ref<IEngine>, ErrorCode> {
+    const Result<IEngine*> created = CreateEngineRaw(configChain, logger, errors);
     if (!created.HasValue()) return std::unexpected(created.error);
     return Ref<IEngine>::Adopt(created.value);
 }
 
-[[nodiscard]] inline auto CreateEngine(const EngineConfig& cfg) noexcept
-    -> std::expected<Ref<IEngine>, ErrorCode> {
-    const Result<IEngine*> created = CreateEngineRaw(InChain(
-        AppConfig {
-            .appName            = cfg.appName,
-            .logLevel           = cfg.logLevel,
-            .maxFramesPerSecond = cfg.fpsLimit,
-        },
-        WindowConfig {
-            .width      = cfg.width,
-            .height     = cfg.height,
-            .fullscreen = cfg.fullscreen,
-            .vsync      = cfg.vsync,
-            .headless   = cfg.headless,
-        },
-        RenderConfig {
-            .validationMode        = cfg.validationMode,
-            .enableMeshShading     = cfg.enableMeshShading,
-            .enablePipelineBinaries = cfg.enablePipelineBinaries,
-            .initialPipelineBinary = Span<const uint8_t>(cfg.initialPipelineBinaryData.data(), cfg.initialPipelineBinaryData.size()),
-        },
-        cfg.physics));
+[[nodiscard]] inline auto CreateEngine(
+    const EngineConfig& cfg,
+    ILogger*            logger = nullptr,
+    IErrorRegistry*     errors = nullptr
+) noexcept -> std::expected<Ref<IEngine>, ErrorCode> {
+    const Result<IEngine*> created = CreateEngineRaw(
+        InChain(
+            AppConfig {
+                .appName            = cfg.appName,
+                .logLevel           = cfg.logLevel,
+                .maxFramesPerSecond = cfg.fpsLimit,
+            },
+            WindowConfig {
+                .width      = cfg.width,
+                .height     = cfg.height,
+                .fullscreen = cfg.fullscreen,
+                .vsync      = cfg.vsync,
+                .headless   = cfg.headless,
+            },
+            RenderConfig {
+                .validationMode         = cfg.validationMode,
+                .enableMeshShading      = cfg.enableMeshShading,
+                .enablePipelineBinaries = cfg.enablePipelineBinaries,
+                .initialPipelineBinary  = Span<const uint8_t>(cfg.initialPipelineBinaryData.data(), cfg.initialPipelineBinaryData.size()),
+                .crashDumpPath          = StringView(cfg.crashDumpPath),
+            },
+            cfg.physics
+        ),
+        logger,
+        errors
+    );
     if (!created.HasValue()) return std::unexpected(created.error);
     return Ref<IEngine>::Adopt(created.value);
 }

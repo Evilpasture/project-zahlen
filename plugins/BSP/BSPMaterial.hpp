@@ -24,10 +24,9 @@ auto Resolve(Upload&& upload, const SourceVFS& vfs, const MaterialStreams& part,
     desc.config.baseColor          = {material.baseColor.x, material.baseColor.y, material.baseColor.z, material.baseColor.w};
     desc.config.doubleSided        = material.noCull || part.forceDoubleSided;
     if (material.isTranslucent) {
-        desc.config.alphaBlend = true;
-        desc.config.alphaMode  = 2;
+        desc.config.alphaMode = COM::AlphaMode::Blend;
     } else if (material.isAlphaTest) {
-        desc.config.alphaMode   = 1;
+        desc.config.alphaMode   = COM::AlphaMode::Mask;
         desc.config.alphaCutoff = material.alphaCutoff;
     }
 

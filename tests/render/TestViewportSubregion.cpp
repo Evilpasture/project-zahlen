@@ -23,6 +23,7 @@
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include "helpers/HeadlessEngineFixture.hpp"
 #include "helpers/TargetCameraFixture.hpp"
 #include <Zahlen/Math/Camera.hpp>
@@ -203,14 +204,11 @@ struct ViewportSubregionTestSuite {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }
 
-            auto matRes = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {1.0f, 0.0f, 0.0f, 1.0f}, .metallic = 0.0f, .roughness = 0.5f});
-            if (!matRes) {
+            const auto mat = ZHLN::Test::Scene::MakeMat(rc, {1.0f, 0.0f, 0.0f, 1.0f}, 0.5f, 0.0f);
+            if (!mat) {
                 return std::unexpected(ViewportSubregionError::EngineInitFailed);
             }
-            const ZHLN::Entity box = engine->Assets()->SpawnBox(
-                ZHLN::FVec3::Splat(0.5f),
-                *matRes
-            );
+            const ZHLN::Entity box = ZHLN::Test::Scene::AddBox(*engine, ZHLN::FVec3::Splat(0.5f), {0.0, 0.0, 0.0}, mat);
             ZHLN::Test::ExpectTrue(reg.IsAlive(box));
 
             // The engine is pooled across suites; force one target recreate so

@@ -8,6 +8,7 @@
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include "helpers/HeadlessEngineFixture.hpp"
 #include <AssetCooking/EnvironmentPreparation.hpp>
 #include <Zahlen/Math/Camera.hpp>
@@ -119,29 +120,21 @@ struct PBRTestSuite {
             }
 
             // 3. Construct PBR Gold Metallic Material (metallic = 1.0, roughness = 0.25)
-            auto goldMatRes = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {1.0f, 0.84f, 0.0f, 1.0f}, .metallic = 1.0f, .roughness = 0.25f});
-            if (!goldMatRes) {
+            const auto goldMat = ZHLN::Test::Scene::MakeMat(rc, {1.0f, 0.84f, 0.0f, 1.0f}, 0.25f, 1.0f);
+            if (!goldMat) {
                 return std::unexpected(PBRTestError::MaterialCreationFailed);
             }
 
-            const ZHLN::Entity goldCube = engine->Assets()->SpawnBox(
-                {0.8f, 0.8f, 0.8f},
-                ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{-1.2, 1.0, 0.0}},
-                *goldMatRes
-            );
+            const ZHLN::Entity goldCube = ZHLN::Test::Scene::AddBox(*engine, {0.8f, 0.8f, 0.8f}, {-1.2, 1.0, 0.0}, goldMat);
             ZHLN::Test::ExpectTrue(reg.IsAlive(goldCube));
 
             // 4. Construct PBR Plastic Red Dielectric Material (metallic = 0.0, roughness = 0.25)
-            auto redMatRes = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {1.0f, 0.05f, 0.05f, 1.0f}, .metallic = 0.0f, .roughness = 0.25f});
-            if (!redMatRes) {
+            const auto redMat = ZHLN::Test::Scene::MakeMat(rc, {1.0f, 0.05f, 0.05f, 1.0f}, 0.25f, 0.0f);
+            if (!redMat) {
                 return std::unexpected(PBRTestError::MaterialCreationFailed);
             }
 
-            const ZHLN::Entity redCube = engine->Assets()->SpawnBox(
-                {0.8f, 0.8f, 0.8f},
-                ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{1.2, 1.0, 0.0}},
-                *redMatRes
-            );
+            const ZHLN::Entity redCube = ZHLN::Test::Scene::AddBox(*engine, {0.8f, 0.8f, 0.8f}, {1.2, 1.0, 0.0}, redMat);
             ZHLN::Test::ExpectTrue(reg.IsAlive(redCube));
 
             // 5. Render 15 frames of PBR lighting evaluation
@@ -272,27 +265,18 @@ struct PBRTestSuite {
             // Metals keep a visible highlight after the screenshot's ACES×0.015
             // mapping; a gray dielectric lands below L=80 and the warm-pixel
             // gate never fires. Same albedo, only roughness differs.
-            auto smoothMatRes = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.92f, 0.92f, 0.94f, 1.0f}, .metallic = 1.0f, .roughness = 0.18f});
-            if (!smoothMatRes) {
+            const auto smoothMat = ZHLN::Test::Scene::MakeMat(rc, {0.92f, 0.92f, 0.94f, 1.0f}, 0.18f, 1.0f);
+            if (!smoothMat) {
                 return std::unexpected(PBRTestError::MaterialCreationFailed);
             }
 
-            auto roughMatRes = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.92f, 0.92f, 0.94f, 1.0f}, .metallic = 1.0f, .roughness = 0.85f});
-            if (!roughMatRes) {
+            const auto roughMat = ZHLN::Test::Scene::MakeMat(rc, {0.92f, 0.92f, 0.94f, 1.0f}, 0.85f, 1.0f);
+            if (!roughMat) {
                 return std::unexpected(PBRTestError::MaterialCreationFailed);
             }
 
-            const ZHLN::Entity smoothBox = engine->Assets()->SpawnBox(
-                {0.7f, 0.7f, 0.7f},
-                ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{-1.15, 1.0, 0.0}},
-                *smoothMatRes
-            );
-
-            const ZHLN::Entity roughBox = engine->Assets()->SpawnBox(
-                {0.7f, 0.7f, 0.7f},
-                ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{1.15, 1.0, 0.0}},
-                *roughMatRes
-            );
+            const ZHLN::Entity smoothBox = ZHLN::Test::Scene::AddBox(*engine, {0.7f, 0.7f, 0.7f}, {-1.15, 1.0, 0.0}, smoothMat);
+            const ZHLN::Entity roughBox  = ZHLN::Test::Scene::AddBox(*engine, {0.7f, 0.7f, 0.7f}, {1.15, 1.0, 0.0}, roughMat);
 
             ZHLN::Test::ExpectTrue(reg.IsAlive(smoothBox));
             ZHLN::Test::ExpectTrue(reg.IsAlive(roughBox));
@@ -433,7 +417,7 @@ struct PBRTestSuite {
                 gfx.post.enableSSR               = 0;
                 gfx.rayTracing.enableReflections = false;
             });
-            auto material = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.75f, 0.75f, 0.75f, 1.0f}, .metallic = 0.0f, .roughness = 1.0f});
+            const auto material = ZHLN::Test::Scene::MakeMat(rc, {0.75f, 0.75f, 0.75f, 1.0f}, 1.0f, 0.0f);
             if (!material) return std::unexpected(PBRTestError::MaterialCreationFailed);
             const bool camOk = engine->Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
                 auto& cam = c.camera;
@@ -444,11 +428,7 @@ struct PBRTestSuite {
             if (!ZHLN::Test::ExpectTrue(camOk)) {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }
-            (void)engine->Assets()->SpawnBox(
-                {1.5f, 1.5f, 0.2f},
-                ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{0.0, 1.0, 0.0}},
-                *material
-            );
+            ZHLN::Test::Scene::AddBox(*engine, {1.5f, 1.5f, 0.2f}, {0.0, 1.0, 0.0}, material);
 
             // Flat HDR vs. the same sky with a single-pixel point-like
             // hotspot at N dot L ~= -0.53 on the +Z face. The 9-coefficient SH
@@ -590,13 +570,9 @@ struct PBRTestSuite {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }
 
-            auto mat = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.75f, 0.75f, 0.75f, 1.0f}, .metallic = 0.0f, .roughness = 1.0f});
+            const auto mat = ZHLN::Test::Scene::MakeMat(rc, {0.75f, 0.75f, 0.75f, 1.0f}, 1.0f, 0.0f);
             if (!mat) return std::unexpected(PBRTestError::MaterialCreationFailed);
-            (void)engine->Assets()->SpawnBox(
-                {3.0f, 3.0f, 0.07f},
-                ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{0.0, 1.0, 0.0}},
-                *mat
-            );
+            ZHLN::Test::Scene::AddBox(*engine, {3.0f, 3.0f, 0.07f}, {0.0, 1.0, 0.0}, mat);
 
             constexpr uint32_t w = 128, h = 64;
             ZHLN::EnvironmentImage env;
@@ -627,12 +603,11 @@ struct PBRTestSuite {
             const auto lit = ZHLN::Test::Headless::Capture(*engine, "headless_pbr_hdr_unoccluded.ppm");
 
             const double distance = 1.5;
-            (void)engine->Assets()->SpawnBox(
+            ZHLN::Test::Scene::AddBox(
+                *engine,
                 {0.32f, 0.32f, 0.32f},
-                ZHLN::COM::SpawnPose {
-                    .position = ZHLN::DVec3{sunDirection[0] * distance, 1.0 + sunDirection[1] * distance, sunDirection[2] * distance}
-                },
-                *mat
+                {sunDirection[0] * distance, 1.0 + sunDirection[1] * distance, sunDirection[2] * distance},
+                mat
             );
             ZHLN::Test::Headless::TickFrames(*engine, 6, 1.0f / 60.0f);
             const auto shadowed = ZHLN::Test::Headless::Capture(*engine, "headless_pbr_hdr_occluded.ppm");
@@ -698,15 +673,15 @@ struct PBRTestSuite {
             const ZHLN::Entity settings = reg.Spawn(std::move(map));
 
             const std::array<uint32_t, 1> blackRgba = {0xff000000u}; // black RGB, opaque alpha
-            auto black = rc.CreateTexture(std::span {blackRgba}, {1, 1}, true);
+            const auto black = ZHLN::Test::Scene::MakeTex(rc, {1, 1}, blackRgba, true);
             if (!black) return std::unexpected(PBRTestError::MaterialCreationFailed);
-            auto control = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.9f, 0.7f, 0.35f, 1.0f}, .metallic = 1.0f, .roughness = 0.6f});
-            auto mapped = rc.CreateMaterial(ZHLN::COM::MaterialConfig {
+            const auto control = ZHLN::Test::Scene::MakeMat(rc, {0.9f, 0.7f, 0.35f, 1.0f}, 0.6f, 1.0f);
+            const auto mapped  = ZHLN::Test::Scene::MakeMat(rc, ZHLN::COM::MaterialConfig {
                 .baseColor   = {0.9f, 0.7f, 0.35f, 1.0f},
                 .emissive    = {1.0f, 1.0f, 1.0f},
                 .metallic    = 1.0f,
                 .roughness   = 0.6f,
-                .emissiveMap = *black
+                .emissiveMap = black
             });
             if (!control || !mapped) return std::unexpected(PBRTestError::MaterialCreationFailed);
             if (!reg.PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
@@ -718,16 +693,8 @@ struct PBRTestSuite {
                 })) {
                 return std::unexpected(PBRTestError::EngineInitFailed);
             }
-            (void)engine->Assets()->SpawnBox(
-                ZHLN::FVec3{1.0f, 1.0f, 1.0f},
-                ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{-0.95, 1.0, 0.0}},
-                *control
-            );
-            (void)engine->Assets()->SpawnBox(
-                ZHLN::FVec3{1.0f, 1.0f, 1.0f},
-                ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{0.95, 1.0, 0.0}},
-                *mapped
-            );
+            ZHLN::Test::Scene::AddBox(*engine, {1.0f, 1.0f, 1.0f}, {-0.95, 1.0, 0.0}, control);
+            ZHLN::Test::Scene::AddBox(*engine, {1.0f, 1.0f, 1.0f}, {0.95, 1.0, 0.0}, mapped);
             ZHLN::Test::Headless::TickFrames(*engine, 8);
             if (!reg.EntitiesWith<ZHLN::Components::LightComponent>().empty())
                 return std::unexpected(PBRTestError::EnvironmentBakeFailed);
@@ -757,8 +724,8 @@ struct PBRTestSuite {
             engine->Graphics()->PatchSettings([](auto& gfx) { gfx.environment.fullBright = 1; });
 
             // Create explicit bright green material
-            auto greenMatRes = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.0f, 1.0f, 0.0f, 1.0f}, .metallic = 0.0f, .roughness = 0.5f});
-            if (!greenMatRes) {
+            const auto greenMat = ZHLN::Test::Scene::MakeMat(rc, {0.0f, 1.0f, 0.0f, 1.0f}, 0.5f, 0.0f);
+            if (!greenMat) {
                 return std::unexpected(PBRTestError::MaterialCreationFailed);
             }
 
@@ -773,11 +740,7 @@ struct PBRTestSuite {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }
 
-            (void)engine->Assets()->SpawnBox(
-                {2.0f, 2.0f, 0.1f},
-                ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{0.0, 1.0, 0.0}},
-                *greenMatRes
-            );
+            ZHLN::Test::Scene::AddBox(*engine, {2.0f, 2.0f, 0.1f}, {0.0, 1.0, 0.0}, greenMat);
 
             // Tick 5 frames
             constexpr float dt = 1.0f / 60.0f;

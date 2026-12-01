@@ -2,9 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <Zahlen/COM/Types.hpp>
+#include <Zahlen/Core/EnumFlags.hpp>
 #include <Zahlen/Core/String.hpp>
+#include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Math/Quat.hpp>
+#include <Zahlen/Physics/PhysicsIDs.hpp>
+#include <Zahlen/Physics/PhysicsValues.hpp>
 #include <Zahlen/Render/EnvironmentImage.hpp>
 #include <Zahlen/Render/SkeletalAnimation.hpp>
 #include <Zahlen/Render/GpuEnums.hpp>
@@ -143,41 +147,38 @@ struct PrefabPartBoundsInfo {
     FVec3   localMax       {};
 };
 
-// Orthogonal spawn configuration slices passed through COM::InChain to
-// IAssetLibrary::Instantiate and IAssetLibrary::SpawnPrimitive (alongside
-// ZHLN::MaterialID, ZHLN::COM::MaterialConfig, ZHLN::Physics::Sensor, and
-// ZHLN::Physics::CollisionFilter).
-// Each slice is an independent fixed-layout wire struct so future capabilities
-// append new chain nodes without shifting existing slice sizes or LayoutHashes.
-struct SpawnPose {
-    DVec3 position {};
-    Quat  rotation = Quat::Identity();
-    FVec3 scale    {1.0f, 1.0f, 1.0f};
+// Paired entity + role-typed physics body handle returned by
+// IAssetLibrary::SpawnStatic / SpawnDynamic / SpawnKinematic.
+template <typename BodyIDType>
+struct Spawned {
+    Entity     entity {};
+    BodyIDType body   {};
+
+    [[nodiscard]] constexpr explicit operator bool() const noexcept {
+        return entity.IsValid() && body.IsValid();
+    }
+    constexpr auto operator<=>(const Spawned&) const noexcept = default;
 };
 
-struct SpawnPhysicsDesc {
-    bool     createPhysics   = true;
-    bool     isStatic        = true;
-    bool     isKinematic     = false;
-    bool     startAsleep     = false;
-    bool     useBoxColliders = false;
-    uint32_t category        = 0xFFFFFFFFU;
-    uint32_t mask            = 0xFFFFFFFFU;
+// Opt-in spawn flags for IAssetLibrary::Instantiate* (None = 0 is the no-op
+// default when no PrefabSpawnFlags slice is passed; InstantiateDynamic* always
+// enables box colliders regardless of flags).
+enum class PrefabSpawnFlags : uint32_t {
+    None                  = 0,
+    Animate               = 1u << 0,
+    EmissiveVirtualLights = 1u << 1,
+    BoxColliders          = 1u << 2,
 };
 
+// Orthogonal visual material-property overrides passed through COM::InChain to
+// IAssetLibrary::Instantiate* and IAssetLibrary::Spawn* (alongside
+// Physics::Pose, DrawFlags, PrefabSpawnFlags, ZHLN::MaterialID,
+// ZHLN::COM::MaterialConfig, and role-legal Physics modifiers).
+// Disengaged fields leave the prefab or procedural default untouched.
 struct SpawnVisualOverride {
-    FVec4     color     {0.8f, 0.4f, 0.2f, -1.0f};
-    float     roughness = 0.5f;
-    float     metallic  = 0.0f;
-    DrawFlags drawFlags = DrawFlags::None;
-};
-
-struct SpawnAnimationDesc {
-    bool isAnimated = true;
-};
-
-struct SpawnLightingDesc {
-    bool emissiveVirtualLights = true;
+    Option<FVec4> color {};
+    Option<float> roughness {};
+    Option<float> metallic {};
 };
 
 template <typename T> inline constexpr bool AssetWireValue = std::is_standard_layout_v<T> && std::is_trivially_copyable_v<T>;
@@ -188,7 +189,14 @@ static_assert(AssetWireValue<CollisionMeshInfo> && AssetWireValue<EnvironmentIma
 static_assert(AssetWireValue<AssetSlice> && AssetWireValue<PrefabNodeInfo> && AssetWireValue<PrefabPartInfo>);
 static_assert(AssetWireValue<PrefabJointInfo> && AssetWireValue<PrefabSkeletonInfo> && AssetWireValue<PrefabChannelInfo>);
 static_assert(AssetWireValue<PrefabAnimationInfo> && AssetWireValue<PrefabLightInfo> && AssetWireValue<PrefabRegistrationInfo>);
-static_assert(AssetWireValue<SpawnPose> && AssetWireValue<SpawnPhysicsDesc> && AssetWireValue<SpawnVisualOverride>);
-static_assert(AssetWireValue<SpawnAnimationDesc> && AssetWireValue<SpawnLightingDesc>);
-static_assert(sizeof(SpawnVisualOverride) == 28);
-}
+static_assert(AssetWireValue<SpawnVisualOverride>);
+static_assert(AssetWireValue<Spawned<Physics::StaticBodyID>> &&
+              AssetWireValue<Spawned<Physics::KinematicBodyID>> &&
+              AssetWireValue<Spawned<Physics::DynamicBodyID>>);
+static_assert(sizeof(SpawnVisualOverride) == 36);
+} // namespace ZHLN::COM
+
+namespace ZHLN {
+template <>
+inline constexpr bool EnableEnumFlags<COM::PrefabSpawnFlags> = true;
+} // namespace ZHLN

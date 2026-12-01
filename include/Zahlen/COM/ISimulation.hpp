@@ -122,9 +122,9 @@ struct ISimulation : IObject {
     virtual void Step(float deltaTime) noexcept = 0;
 
     // Creation tier: the chain must carry exactly one shape node (the shapes
-    // the role accepts), at most one role node (defaults when absent) and any
-    // role-legal modifiers (SurfaceMaterial or PhysicsMaterialID,
-    // CollisionFilter, and MovingBroadphase on statics only).
+    // the role accepts), optional Pose / DynamicMotion / CharacterBody slices,
+    // and any role-legal modifiers (SurfaceMaterial or PhysicsMaterialID,
+    // CollisionFilter, Sensor, and MovingBroadphase on statics only).
     [[nodiscard]] virtual Result<Physics::StaticBodyID> CreateStaticBodyRaw(const ChainInNode* shapeChain) noexcept = 0;
     [[nodiscard]] virtual Result<Physics::KinematicBodyID> CreateKinematicBodyRaw(const ChainInNode* shapeChain) noexcept = 0;
     [[nodiscard]] virtual Result<Physics::DynamicBodyID> CreateDynamicBodyRaw(const ChainInNode* shapeChain) noexcept = 0;
@@ -149,93 +149,86 @@ struct ISimulation : IObject {
                                           Physics::CharacterBody {.position = position}));
     }
 
-    [[nodiscard]] auto CreateCapsuleCharacter(float halfHeight, float radius,
-                                              const Physics::CharacterBody& role = {}) noexcept
-        -> Result<Physics::CharacterID> {
-        return CreateCharacterRaw(InChain(Physics::Capsule {.halfHeight = halfHeight, .radius = radius}, role));
-    }
-
-    auto CreateBoxBody(FVec3 halfExtents, const Physics::DynamicBody& role = {}) noexcept
-        -> Result<Physics::DynamicBodyID> {
-        return CreateDynamicBodyRaw(InChain(Physics::Box {.halfExtents = halfExtents}, role));
-    }
-
-    auto CreateSphereBody(float radius, const Physics::DynamicBody& role = {}) noexcept
-        -> Result<Physics::DynamicBodyID> {
-        return CreateDynamicBodyRaw(InChain(Physics::Sphere {.radius = radius}, role));
-    }
-
-    // Typed creation without a hand-built chain: the shape and role travel as
-    // values, the chain is assembled here. A FixedCompound stamps its node
-    // array into this frame and goes through the same raw as any other
-    // compound -- the requires-clause is the role's child policy, so a
-    // FixedCompound<Placed<Plane>> into a dynamic body fails at compile time.
-    template <Physics::StaticShape S, Physics::StaticBodyModifier... Mods>
+    // Role-named creation without a hand-built chain: the shape and optional
+    // Pose / DynamicMotion / CharacterBody + modifier slices travel as values
+    // and the chain is assembled here. FixedCompound stamps its node array into
+    // this frame and goes through the same *Raw as any other compound -- the
+    // requires-clause enforces the role's child policy, so a FixedCompound<Placed<Plane>>
+    // into a dynamic body fails at compile time.
+    template <Physics::StaticShape S, Physics::StaticBodySlice... Slices>
         requires (!Physics::kIsFixedCompound<S> &&
-                  !((std::same_as<Mods, Physics::SurfaceMaterial> || ...) &&
-                    (std::same_as<Mods, Physics::PhysicsMaterialID> || ...)))
-    [[nodiscard]] auto CreateBody(const S& shape, const Physics::StaticBody& role, const Mods&... mods) noexcept
+                  !((std::same_as<std::remove_cvref_t<Slices>, Physics::SurfaceMaterial> || ...) &&
+                    (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
+    [[nodiscard]] auto CreateStaticBody(const S& shape, const Slices&... slices) noexcept
         -> Result<Physics::StaticBodyID> {
-        return CreateStaticBodyRaw(InChain(shape, role, mods...));
+        return CreateStaticBodyRaw(InChain(shape, slices...));
     }
-    template <typename... Children, Physics::StaticBodyModifier... Mods>
+    template <typename... Children, Physics::StaticBodySlice... Slices>
         requires ((Physics::StaticCompoundChild<Children> && ...) &&
-                  !((std::same_as<Mods, Physics::SurfaceMaterial> || ...) &&
-                    (std::same_as<Mods, Physics::PhysicsMaterialID> || ...)))
-    [[nodiscard]] auto CreateBody(const Physics::FixedCompound<Children...>& shape, const Physics::StaticBody& role,
-                                  const Mods&... mods) noexcept -> Result<Physics::StaticBodyID> {
+                  !((std::same_as<std::remove_cvref_t<Slices>, Physics::SurfaceMaterial> || ...) &&
+                    (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
+    [[nodiscard]] auto CreateStaticBody(const Physics::FixedCompound<Children...>& shape,
+                                        const Slices&...                           slices) noexcept
+        -> Result<Physics::StaticBodyID> {
         const auto nodes = shape.MakeNodes();
-        return CreateStaticBodyRaw(InChain(Physics::Compound {.children = nodes}, role, mods...));
+        return CreateStaticBodyRaw(InChain(Physics::Compound {.children = nodes}, slices...));
     }
 
-    template <Physics::DynamicShape S, Physics::RigidBodyModifier... Mods>
+    template <Physics::DynamicShape S, Physics::KinematicBodySlice... Slices>
         requires (!Physics::kIsFixedCompound<S> &&
-                  !((std::same_as<Mods, Physics::SurfaceMaterial> || ...) &&
-                    (std::same_as<Mods, Physics::PhysicsMaterialID> || ...)))
-    [[nodiscard]] auto CreateBody(const S& shape, const Physics::KinematicBody& role, const Mods&... mods) noexcept
+                  !((std::same_as<std::remove_cvref_t<Slices>, Physics::SurfaceMaterial> || ...) &&
+                    (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
+    [[nodiscard]] auto CreateKinematicBody(const S& shape, const Slices&... slices) noexcept
         -> Result<Physics::KinematicBodyID> {
-        return CreateKinematicBodyRaw(InChain(shape, role, mods...));
+        return CreateKinematicBodyRaw(InChain(shape, slices...));
     }
-    template <typename... Children, Physics::RigidBodyModifier... Mods>
+    template <typename... Children, Physics::KinematicBodySlice... Slices>
         requires ((Physics::DynamicCompoundChild<Children> && ...) &&
-                  !((std::same_as<Mods, Physics::SurfaceMaterial> || ...) &&
-                    (std::same_as<Mods, Physics::PhysicsMaterialID> || ...)))
-    [[nodiscard]] auto CreateBody(const Physics::FixedCompound<Children...>& shape, const Physics::KinematicBody& role,
-                                  const Mods&... mods) noexcept -> Result<Physics::KinematicBodyID> {
+                  !((std::same_as<std::remove_cvref_t<Slices>, Physics::SurfaceMaterial> || ...) &&
+                    (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
+    [[nodiscard]] auto CreateKinematicBody(const Physics::FixedCompound<Children...>& shape,
+                                           const Slices&...                           slices) noexcept
+        -> Result<Physics::KinematicBodyID> {
         const auto nodes = shape.MakeNodes();
-        return CreateKinematicBodyRaw(InChain(Physics::Compound {.children = nodes}, role, mods...));
+        return CreateKinematicBodyRaw(InChain(Physics::Compound {.children = nodes}, slices...));
     }
 
-    template <Physics::DynamicShape S, Physics::RigidBodyModifier... Mods>
+    template <Physics::DynamicShape S, Physics::DynamicBodySlice... Slices>
         requires (!Physics::kIsFixedCompound<S> &&
-                  !((std::same_as<Mods, Physics::SurfaceMaterial> || ...) &&
-                    (std::same_as<Mods, Physics::PhysicsMaterialID> || ...)))
-    [[nodiscard]] auto CreateBody(const S& shape, const Physics::DynamicBody& role, const Mods&... mods) noexcept
+                  !((std::same_as<std::remove_cvref_t<Slices>, Physics::SurfaceMaterial> || ...) &&
+                    (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
+    [[nodiscard]] auto CreateDynamicBody(const S& shape, const Slices&... slices) noexcept
         -> Result<Physics::DynamicBodyID> {
-        return CreateDynamicBodyRaw(InChain(shape, role, mods...));
+        return CreateDynamicBodyRaw(InChain(shape, slices...));
     }
-    template <typename... Children, Physics::RigidBodyModifier... Mods>
+    template <typename... Children, Physics::DynamicBodySlice... Slices>
         requires ((Physics::DynamicCompoundChild<Children> && ...) &&
-                  !((std::same_as<Mods, Physics::SurfaceMaterial> || ...) &&
-                    (std::same_as<Mods, Physics::PhysicsMaterialID> || ...)))
-    [[nodiscard]] auto CreateBody(const Physics::FixedCompound<Children...>& shape, const Physics::DynamicBody& role,
-                                  const Mods&... mods) noexcept -> Result<Physics::DynamicBodyID> {
+                  !((std::same_as<std::remove_cvref_t<Slices>, Physics::SurfaceMaterial> || ...) &&
+                    (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
+    [[nodiscard]] auto CreateDynamicBody(const Physics::FixedCompound<Children...>& shape,
+                                         const Slices&...                           slices) noexcept
+        -> Result<Physics::DynamicBodyID> {
         const auto nodes = shape.MakeNodes();
-        return CreateDynamicBodyRaw(InChain(Physics::Compound {.children = nodes}, role, mods...));
+        return CreateDynamicBodyRaw(InChain(Physics::Compound {.children = nodes}, slices...));
     }
 
-    template <Physics::CharacterShape S, Physics::CharacterModifier... Mods>
-        requires (!Physics::kIsFixedCompound<S>)
-    [[nodiscard]] auto CreateBody(const S& shape, const Physics::CharacterBody& role, const Mods&... mods) noexcept
+    template <Physics::CharacterShape S, Physics::CharacterSlice... Slices>
+        requires (!Physics::kIsFixedCompound<S> &&
+                  !((std::same_as<std::remove_cvref_t<Slices>, Physics::Pose> || ...) &&
+                    (std::same_as<std::remove_cvref_t<Slices>, Physics::CharacterBody> || ...)))
+    [[nodiscard]] auto CreateCharacter(const S& shape, const Slices&... slices) noexcept
         -> Result<Physics::CharacterID> {
-        return CreateCharacterRaw(InChain(shape, role, mods...));
+        return CreateCharacterRaw(InChain(shape, slices...));
     }
-    template <typename... Children, Physics::CharacterModifier... Mods>
-        requires (Physics::DynamicCompoundChild<Children> && ...)
-    [[nodiscard]] auto CreateBody(const Physics::FixedCompound<Children...>& shape, const Physics::CharacterBody& role,
-                                  const Mods&... mods) noexcept -> Result<Physics::CharacterID> {
+    template <typename... Children, Physics::CharacterSlice... Slices>
+        requires ((Physics::DynamicCompoundChild<Children> && ...) &&
+                  !((std::same_as<std::remove_cvref_t<Slices>, Physics::Pose> || ...) &&
+                    (std::same_as<std::remove_cvref_t<Slices>, Physics::CharacterBody> || ...)))
+    [[nodiscard]] auto CreateCharacter(const Physics::FixedCompound<Children...>& shape,
+                                       const Slices&...                           slices) noexcept
+        -> Result<Physics::CharacterID> {
         const auto nodes = shape.MakeNodes();
-        return CreateCharacterRaw(InChain(Physics::Compound {.children = nodes}, role, mods...));
+        return CreateCharacterRaw(InChain(Physics::Compound {.children = nodes}, slices...));
     }
 
     template <Physics::ConstraintDesc C>

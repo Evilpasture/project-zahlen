@@ -266,7 +266,7 @@ auto App::RunConfigured(
     COM::Ref<COM::ILoggerHub> ownedLogger;
     COM::ILogger*             runLog = _logger;
     if (runLog == nullptr) {
-        if (auto made = COM::CreateLogger(COM::InChain(COM::LoggerConfig {.logger = nullptr, .level = config.logLevel}))) {
+        if (auto made = COM::CreateLogger(config.logLevel)) {
             ownedLogger = std::move(*made);
             runLog      = ownedLogger.Get();
         }
@@ -584,21 +584,7 @@ auto App::RunConfigured(
 
     // Non-plugin layers were already pushed above in `_entries` order.
 
-    auto created = COM::CreateEngine(
-        COM::InChain(
-            COM::AppConfig {.appName = config.appName, .logLevel = config.logLevel, .maxFramesPerSecond = config.fpsLimit},
-            COM::WindowConfig {
-                .width = config.width, .height = config.height, .fullscreen = config.fullscreen, .vsync = config.vsync, .headless = config.headless
-            },
-            COM::RenderConfig {
-                .validationMode        = config.validationMode,
-                .enableMeshShading     = config.enableMeshShading,
-                .initialPipelineBinary = config.initialPipelineBinaryData
-            },
-            config.physics, COM::LoggerConfig {.logger = runLog, .level = config.logLevel},
-            COM::DiagnosticsInfo {.crashDumpPath = std::string_view(config.crashDumpPath)}
-        )
-    );
+    auto created = COM::CreateEngine(config, runLog);
     if (!created) {
         log.Error("engine creation failed: {}", created.error());
         layers.clear();

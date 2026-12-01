@@ -30,27 +30,18 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <type_traits>
 
 namespace ZHLN::COM {
 
-// --- Chainable GPU resource & procedural geometry descriptors ----------------
+// --- Chainable material & procedural geometry descriptors --------------------
 
-struct BufferCreateInfo {
-    BufferUsage           usage  = BufferUsage::Storage;
-    Span<const std::byte> data   = {};
-    size_t                size   = 0;
-    uint32_t              stride = 1;
-};
-
-struct TextureCreateInfo {
-    // Empty name requests an independently owned anonymous RGBA8 texture.
-    StringView            name         = {};
-    Span<const std::byte> pixels       = {};
-    Extent2D              extent       = {};
-    bool                  isSRGB       = true;
-    bool                  generateMips = true;
-    bool                  isHDR        = false;
+enum class AlphaMode : uint8_t {
+    Opaque   = 0,
+    Mask     = 1,
+    Blend    = 2,
+    Additive = 3,
 };
 
 struct MaterialConfig {
@@ -66,11 +57,9 @@ struct MaterialConfig {
     TextureID   pbrMap {};
     TextureID   emissiveMap {};
     TextureID   occlusionMap {};
-    uint32_t    alphaMode         = 0;
+    AlphaMode   alphaMode         = AlphaMode::Opaque;
     bool        doubleSided       = false;
     bool        unlit             = false;
-    bool        alphaBlend        = false;
-    bool        additiveBlend     = false;
 
     [[nodiscard]] static constexpr auto Basic(
         ZHLN::FVec4 color = {1.0f, 1.0f, 1.0f, 1.0f}, float roughness = 0.5f, float metallic = 0.0f, bool twoSided = false
@@ -81,7 +70,7 @@ struct MaterialConfig {
     [[nodiscard]] static constexpr auto Transparent(
         ZHLN::FVec4 color = {1.0f, 1.0f, 1.0f, 1.0f}, float roughness = 0.1f, bool twoSided = false
     ) noexcept -> MaterialConfig {
-        return {.baseColor = color, .metallic = 0.0f, .roughness = roughness, .alphaMode = 2, .doubleSided = twoSided, .alphaBlend = true};
+        return {.baseColor = color, .metallic = 0.0f, .roughness = roughness, .alphaMode = AlphaMode::Blend, .doubleSided = twoSided};
     }
 
     [[nodiscard]] static constexpr auto Unlit(ZHLN::FVec4 color = {1.0f, 1.0f, 1.0f, 1.0f}) noexcept -> MaterialConfig {
@@ -184,50 +173,99 @@ concept MaterialDescriptorSlice =
     std::same_as<std::remove_cvref_t<T>, MaterialSamplerOverrides> ||
     std::same_as<std::remove_cvref_t<T>, MaterialTransformOverrides>;
 
-struct MeshBuildOptions {
-    bool buildBLAS = false;
-};
-
-// Raw vertex/index stream upload descriptor. Populate either `indices16` or
-// `indices32` for indexed meshes; `positions` is required.
+// Raw vertex/index stream upload descriptor. `positions` is required;
+// `indexSize` is 0 (unindexed), 2 (uint16_t indices), or 4 (uint32_t indices).
 struct MeshStreamsDesc {
     Span<const VertexPosition>     positions     = {};
     Span<const VertexTangentFrame> tangentFrames = {};
     Span<const VertexSurface>      surfaces      = {};
     Span<const VertexSkin>         skin          = {};
-    Span<const uint16_t>           indices16     = {};
-    Span<const uint32_t>           indices32     = {};
+    Span<const std::byte>          indices       = {};
+    uint8_t                        indexSize     = 0;
+
+    void SetIndices16(Span<const uint16_t> indices16) noexcept {
+        const auto bytes = std::as_bytes(std::span<const uint16_t>(indices16.data, indices16.size));
+        indices          = Span<const std::byte>(bytes.data(), bytes.size());
+        indexSize        = 2;
+    }
+
+    void SetIndices32(Span<const uint32_t> indices32) noexcept {
+        const auto bytes = std::as_bytes(std::span<const uint32_t>(indices32.data, indices32.size));
+        indices          = Span<const std::byte>(bytes.data(), bytes.size());
+        indexSize        = 4;
+    }
+
+    [[nodiscard]] static constexpr auto Unindexed(
+        Span<const VertexPosition>     positions,
+        Span<const VertexTangentFrame> tangentFrames = {},
+        Span<const VertexSurface>      surfaces      = {},
+        Span<const VertexSkin>         skin          = {}
+    ) noexcept -> MeshStreamsDesc {
+        return {.positions = positions, .tangentFrames = tangentFrames, .surfaces = surfaces, .skin = skin};
+    }
+
+    [[nodiscard]] static auto Indexed16(
+        Span<const VertexPosition>     positions,
+        Span<const uint16_t>           indices16,
+        Span<const VertexTangentFrame> tangentFrames = {},
+        Span<const VertexSurface>      surfaces      = {},
+        Span<const VertexSkin>         skin          = {}
+    ) noexcept -> MeshStreamsDesc {
+        const auto bytes = std::as_bytes(std::span<const uint16_t>(indices16.data, indices16.size));
+        return {
+            .positions     = positions,
+            .tangentFrames = tangentFrames,
+            .surfaces      = surfaces,
+            .skin          = skin,
+            .indices       = Span<const std::byte>(bytes.data(), bytes.size()),
+            .indexSize     = 2,
+        };
+    }
+
+    [[nodiscard]] static auto Indexed32(
+        Span<const VertexPosition>     positions,
+        Span<const uint32_t>           indices32,
+        Span<const VertexTangentFrame> tangentFrames = {},
+        Span<const VertexSurface>      surfaces      = {},
+        Span<const VertexSkin>         skin          = {}
+    ) noexcept -> MeshStreamsDesc {
+        const auto bytes = std::as_bytes(std::span<const uint32_t>(indices32.data, indices32.size));
+        return {
+            .positions     = positions,
+            .tangentFrames = tangentFrames,
+            .surfaces      = surfaces,
+            .skin          = skin,
+            .indices       = Span<const std::byte>(bytes.data(), bytes.size()),
+            .indexSize     = 4,
+        };
+    }
 };
 
 struct BoxMeshDesc {
-    ZHLN::FVec3 halfExtents {0.5f, 0.5f, 0.5f};
-    ZHLN::FVec4 color       {0.8f, 0.4f, 0.2f, 1.0f};
+    ZHLN::FVec3         halfExtents {0.5f, 0.5f, 0.5f};
+    Option<ZHLN::FVec4> color {};
 };
 
 struct PlaneMeshDesc {
-    float       extent = 10.0f;
-    ZHLN::FVec4 color  {0.6f, 0.6f, 0.6f, 1.0f};
+    float               extent = 10.0f;
+    Option<ZHLN::FVec4> color {};
 };
 
 struct SphereMeshDesc {
-    float       radius = 0.5f;
-    ZHLN::FVec4 color  {0.8f, 0.4f, 0.2f, 1.0f};
+    float               radius = 0.5f;
+    Option<ZHLN::FVec4> color {};
 };
 
 struct CylinderMeshDesc {
-    float       radius = 0.5f;
-    float       height = 1.0f;
-    ZHLN::FVec4 color  {0.8f, 0.4f, 0.2f, 1.0f};
+    float               radius = 0.5f;
+    float               height = 1.0f;
+    Option<ZHLN::FVec4> color {};
 };
 
 struct ConeMeshDesc {
-    float       radius = 0.5f;
-    float       height = 1.0f;
-    ZHLN::FVec4 color  {0.8f, 0.4f, 0.2f, 1.0f};
-};
-
-struct TetrahedronMeshDesc {
-    uint8_t reserved = 0;
+    float               radius = 0.5f;
+    float               height = 1.0f;
+    Option<ZHLN::FVec4> color {};
 };
 
 // The engine vocabulary this boundary hands across, checked rather than
@@ -246,8 +284,6 @@ static_assert(std::is_standard_layout_v<VertexTangentFrame> && std::is_trivially
 static_assert(std::is_standard_layout_v<VertexSurface> && std::is_trivially_copyable_v<VertexSurface>);
 static_assert(std::is_standard_layout_v<VertexSkin> && std::is_trivially_copyable_v<VertexSkin>);
 
-static_assert(std::is_standard_layout_v<BufferCreateInfo> && std::is_trivially_copyable_v<BufferCreateInfo>);
-static_assert(std::is_standard_layout_v<TextureCreateInfo> && std::is_trivially_copyable_v<TextureCreateInfo>);
 static_assert(std::is_standard_layout_v<MaterialConfig> && std::is_trivially_copyable_v<MaterialConfig>);
 static_assert(sizeof(MaterialConfig) == 96);
 static_assert(std::is_standard_layout_v<MaterialClearcoatDesc> && std::is_trivially_copyable_v<MaterialClearcoatDesc>);
@@ -262,13 +298,11 @@ static_assert(std::is_standard_layout_v<MaterialSlotSampler> && std::is_triviall
 static_assert(std::is_standard_layout_v<MaterialSlotTransform> && std::is_trivially_copyable_v<MaterialSlotTransform>);
 static_assert(std::is_standard_layout_v<MaterialSamplerOverrides> && std::is_trivially_copyable_v<MaterialSamplerOverrides>);
 static_assert(std::is_standard_layout_v<MaterialTransformOverrides> && std::is_trivially_copyable_v<MaterialTransformOverrides>);
-static_assert(std::is_standard_layout_v<MeshBuildOptions> && std::is_trivially_copyable_v<MeshBuildOptions>);
 static_assert(std::is_standard_layout_v<MeshStreamsDesc> && std::is_trivially_copyable_v<MeshStreamsDesc>);
 static_assert(std::is_standard_layout_v<BoxMeshDesc> && std::is_trivially_copyable_v<BoxMeshDesc>);
 static_assert(std::is_standard_layout_v<PlaneMeshDesc> && std::is_trivially_copyable_v<PlaneMeshDesc>);
 static_assert(std::is_standard_layout_v<SphereMeshDesc> && std::is_trivially_copyable_v<SphereMeshDesc>);
 static_assert(std::is_standard_layout_v<CylinderMeshDesc> && std::is_trivially_copyable_v<CylinderMeshDesc>);
 static_assert(std::is_standard_layout_v<ConeMeshDesc> && std::is_trivially_copyable_v<ConeMeshDesc>);
-static_assert(std::is_standard_layout_v<TetrahedronMeshDesc> && std::is_trivially_copyable_v<TetrahedronMeshDesc>);
 
 } // namespace ZHLN::COM

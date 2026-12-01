@@ -5,14 +5,11 @@
 
 // Zahlen/COM/LoggerTypes.hpp
 //
-// Fixed-layout logging primitives shared by ILogger, the chain nodes that
-// carry a logger into the factories, and (via an alias in Zahlen/Log.hpp)
-// the Panic/Assert traps.
+// Fixed-layout logging primitives shared by ILogger, sink configuration
+// slices, and (via an alias in Zahlen/Log.hpp) the Panic/Assert traps.
 
 #include <Zahlen/COM/ErrorTypes.hpp>
 #include <Zahlen/Core/COM/Types.hpp>
-#include <Zahlen/Core/LogLevel.hpp>
-#include <cstdint>
 #include <source_location>
 #include <string_view>
 #include <type_traits>
@@ -38,13 +35,9 @@ struct LogContext {
     }
 };
 
-struct LoggerConfig {
-    ILogger* logger = nullptr;
-    LogLevel level  = LogLevel::Moderate;
-};
-
 struct ConsoleSinkConfig {
-    bool colorize = true;
+    bool enabled   = true;
+    bool colorize  = true;
     bool useStdErr = true;
 };
 
@@ -53,7 +46,6 @@ struct FileSinkConfig {
     bool       append = false;
 };
 
-static_assert(std::is_standard_layout_v<LoggerConfig> && std::is_trivially_copyable_v<LoggerConfig>);
 static_assert(std::is_standard_layout_v<ConsoleSinkConfig> && std::is_trivially_copyable_v<ConsoleSinkConfig>);
 static_assert(std::is_standard_layout_v<FileSinkConfig> && std::is_trivially_copyable_v<FileSinkConfig>);
 

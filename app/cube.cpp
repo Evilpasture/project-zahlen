@@ -8,6 +8,6 @@ int main(int argc, char* argv[]) {
     using namespace ZHLN;
     return App() // This creates a scene with a single cube.
         .Title("Cube")
-        .OnStart([](COM::IEngine& e) { e.Assets()->SpawnBox({1, 1, 1}); })
+        .OnStart([](COM::IEngine& e) { (void)e.Assets()->SpawnVisual(COM::BoxMeshDesc {.halfExtents = {1, 1, 1}}); })
         .Main(argc, argv);
 }

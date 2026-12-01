@@ -782,16 +782,16 @@ it. `Core/COM/` is the mechanism; this is the surface built on it.
 
 | header | contents |
 | :--- | :--- |
-| `Types.hpp` | GPU resource, orthogonal material (`MaterialConfig`, `MaterialClearcoatDesc`, `MaterialTransmissionDesc`, `MaterialIridescenceDesc`, `MaterialSheenDesc`, `MaterialAnisotropyDesc`, `MaterialSpecularDesc`, `MaterialBakedLightingDesc`, `MaterialEnvironmentReflectionDesc`, `MaterialSamplerOverrides`, `MaterialTransformOverrides`) and procedural mesh chain nodes (`BufferCreateInfo`, `TextureCreateInfo`, `MeshBuildOptions`, `MeshStreamsDesc`, `BoxMeshDesc`, ...) and static asserts keeping reused value types fixed-layout |
+| `Types.hpp` / `GraphicsTypes.hpp` | GPU resource, orthogonal material (`MaterialConfig` with `AlphaMode`, `MaterialClearcoatDesc`, `MaterialTransmissionDesc`, `MaterialIridescenceDesc`, `MaterialSheenDesc`, `MaterialAnisotropyDesc`, `MaterialSpecularDesc`, `MaterialBakedLightingDesc`, `MaterialEnvironmentReflectionDesc`, `MaterialSamplerOverrides`, `MaterialTransformOverrides`), cubemap (`TextureCubeCreateInfo`) and procedural mesh chain nodes (`MeshStreamsDesc`, `BoxMeshDesc`, ...) and static asserts keeping reused value types fixed-layout |
 | `IEngine.hpp` | lifecycle (`IsRunning`, `ProcessEvents`, `RequestClose`, `Tick`, `ClearScene`) and borrowed accessors for the seven capability interfaces |
-| `IGraphicsDevice.hpp` | resolution, viewport, chained `ApplySettings` (full `GraphicsSettings` or sub-slices), `GetSettings` / `GetDeviceInfo`, buffers, textures, `MaterialID`-keyed material lifecycle & inspection (`GetMaterial`, `InspectMaterialRaw` -> `IMaterialView`), procedural & stream meshes, mesh registries, BLAS builds, and `CaptureFrameRaw` -> `ICapturedFrame` |
+| `IGraphicsDevice.hpp` | resolution, viewport, keyed `ApplySettings` / `GetSetting` / `SnapshotSettingsRaw` (full `GraphicsSettings` or sub-slices), `GetDeviceInfo`, direct `AllocateBuffer` / `CreateBuffer`, `CreateTexture` / `CreateNamedTexture` / `CreateHDRTexture*` / `CreateRenderTexture` / `CreateHDRRenderTexture`, `MaterialID`-keyed material lifecycle & inspection (`GetMaterial`, `InspectMaterialRaw` -> `IMaterialView`), procedural & stream meshes (`CreateMesh`, `CreateTetrahedronMesh`), mesh registries, BLAS builds, and `CaptureFrameRaw` -> `ICapturedFrame` |
 | `IEntities.hpp` | unified type-erased ECS operations (`IsEngineComponent`, `AttachRaw`, `GetRaw`, `DetachRaw`, `EntitiesWithRaw`), reflected fixed-layout `ZHLN::Components` with `SceneResources` retirement hooks, and consumer-side typed templates |
-| `ISimulation.hpp` | chained rigid-body (`Box`, `Sphere`, `Capsule`, `Cylinder`, `Plane`, `TriangleMesh`, `MeshAsset`, `HeightField`, `Compound` + pose/surface/filter/`Sensor`) and character creation, raycasts, shapecasts, overlaps, velocities, kinematic poses, collision filters, per-step contact/sensor/trigger event queries (`ContactEvents`, `SensorEvents`, `TriggerEvents`), `IsSensor`, `EntityForBody`, and debug geometry |
+| `ISimulation.hpp` | role-named rigid-body (`CreateStaticBody`, `CreateDynamicBody`, `CreateKinematicBody`) and character (`CreateCharacter`) creation over shapes (`Box`, `Sphere`, `Capsule`, `Cylinder`, `Plane`, `TriangleMesh`, `MeshAsset`, `HeightField`, `Compound`) and role-legal modifiers (`Pose`, `DynamicMotion`, `SurfaceMaterial` / `PhysicsMaterialID`, `CollisionFilter`, `MovingBroadphase`, presence-based `Sensor`, `CharacterBody`), raycasts, shapecasts, overlaps, velocities, kinematic poses, collision filters, per-step contact/sensor/trigger event queries (`ContactEvents`, `SensorEvents`, `TriggerEvents`), `IsSensor`, `EntityForBody`, and debug geometry |
 | `IAudioDevice.hpp` | chained `PostEvent` (`AudioEvent`) and `CreateVoice` (`VoiceDesc` + encoded-bytes span) plus voice playback, volume, looping and spatial position controls |
-| `IAssetLibrary.hpp` | `AssetHash`, `MaterialHash`, prefab cache interrogation (`GetPrefabBounds`, `PrefabRevision`, `ReadPrefabRigRaw` -> `IPrefabRig`), `IAssetImporter` registration (`RegisterImporter`, `UnregisterImporter`, `HasImporter`), on-demand prefab loading (`LoadPrefab`, `LoadPrefabFromBytes`, `ImporterFormatDesc`), chained `Instantiate` / `SpawnPrefab` and `SpawnPrimitive` (`SpawnBox`, `SpawnPlane`, `SpawnSphere`, `SpawnCylinder`, `SpawnCone`) over orthogonal `COM::InChain` slices (`SpawnPose`, `SpawnPhysicsDesc`, `SpawnVisualOverride`, `SpawnAnimationDesc`, `SpawnLightingDesc`, `MaterialID`, `MaterialConfig`, `Physics::Sensor`, `Physics::CollisionFilter`, `MeshBuildOptions`), and borrowed environment-image pixels |
-| `IActionContext.hpp` | raw device injection, chained action-map / action / binding / rebind / multi-seat routing configuration, default-binding snapshots/resets, virtual actions and physical state |
+| `IAssetLibrary.hpp` | `AssetHash`, `MaterialHash`, prefab cache interrogation (`GetPrefabBounds`, `PrefabRevision`, `ReadPrefabRigRaw` -> `IPrefabRig`), `IAssetImporter` registration (`RegisterImporter`, `UnregisterImporter`, `HasImporter`), on-demand prefab loading (`LoadPrefabRaw` / `LoadPrefabFromBytesRaw` with optional `formatOverride`), role-named `Instantiate` / `InstantiateStatic` / `InstantiateDynamic` / `InstantiateKinematic` and `SpawnVisual` / `SpawnStatic` / `SpawnDynamic` / `SpawnKinematic` (`Result<Spawned<BodyID>>`) over orthogonal `COM::InChain` slices (`Physics::Pose`, `Physics::DynamicMotion`, `PrefabSpawnFlags`, `SpawnVisualOverride`, `DrawFlags`, `MaterialID`, `MaterialConfig`, `Physics::SurfaceMaterial`, `Physics::PhysicsMaterialID`, `Physics::CollisionFilter`, `Physics::MovingBroadphase`, `Physics::Sensor`), and borrowed environment-image pixels |
+| `IActionContext.hpp` | action-map setup, direct `AddBinding` / `RebindAction` / `BindSeatDevice`, chained `ActionMapConfig` / `ActionConfig` / `InputRoutingConfig`, default-binding snapshots/resets, virtual actions and physical state |
 | `IState.hpp` | engine-level `CullingStats` readback, reset, and `SetCullingEnabled` / `SetFreezeFrustum` toggles |
-| `EngineFactory.hpp` | `CreateEngineRaw(const ChainInNode* configChain, uint64_t contractHash)` (`AppConfig`, `WindowConfig`, `RenderConfig`, `PhysicsConfig`), the single exported factory symbol verified against `EngineContractHash()`, and inline `CreateEngineRaw()` / `CreateEngine()` wrappers |
+| `EngineFactory.hpp` | `CreateEngineRaw(const ChainInNode* configChain, ILogger* logger, IErrorRegistry* errors, uint64_t contractHash)` (`AppConfig`, `WindowConfig`, `RenderConfig`, `PhysicsConfig`), the single exported factory symbol verified against `EngineContractHash()`, and inline `CreateEngine()` wrappers |
 
 One `Engine` implements all eight interfaces, so `engine->Graphics()` and
 `engine.cast<IGraphicsDevice>()` reach the same subobject of one allocation. The
@@ -918,22 +918,23 @@ inverting the dependency direction: plugins register `IAssetImporter` instances
 in `OnStart` (`RegisterImporter`) and remove them in `OnStop`
 (`UnregisterImporter`). `LoadPrefab` checks the cache first when no option
 chain is supplied, selects the most recently registered matching importer by
-extension or explicit `ImporterFormatDesc` chain override, strips
-`ImporterFormatDesc` before forwarding format-specific options, and delegates
-to `IAssetImporter::LoadFromVirtualPath` (`LoadPrefabFromBytes` delegates to
-`LoadFromBytes`). `Instantiate(StringView, ...)` and `SpawnPrefab` build on top
-of `LoadPrefab` in the inline tier.
+extension or explicit `formatOverride` parameter, forwards format-specific
+options intact, and delegates to `IAssetImporter::LoadFromVirtualPath`
+(`LoadPrefabFromBytesRaw` delegates to `LoadFromBytes`). Role-named
+`Instantiate*(StringView, ...)` overloads build on top of `LoadPrefab` in the
+inline tier.
 
 Value headers were split out so a consumer of this boundary does not compile the
 subsystem behind it, the way `PhysicsValues.hpp` was split out of `Physics.hpp`:
 `Audio/AudioValues.hpp` (`AudioEvent`, `VoiceDesc`) and `Input/ActionValues.hpp`
 (`ActionID`, `ActionState`, `InputBinding`). Prefab and primitive spawning cross
-via frozen orthogonal COM slices in `COM/AssetTypes.hpp` (`SpawnPose`,
-`SpawnPhysicsDesc`, `SpawnVisualOverride`, `SpawnAnimationDesc`,
-`SpawnLightingDesc`) alongside `MaterialID`, `MaterialConfig`,
-`Physics::Sensor`, and `Physics::CollisionFilter`, rather than a monolithic
-aggregate struct, so future spawn capabilities and material evolution never
-shift existing slice layouts.
+via role-named entry points and frozen orthogonal COM slices in
+`COM/AssetTypes.hpp` (`PrefabSpawnFlags`, `SpawnVisualOverride`) alongside
+`Physics::Pose`, `Physics::DynamicMotion`, `DrawFlags`, `MaterialID`,
+`MaterialConfig`, `Physics::SurfaceMaterial` / `Physics::PhysicsMaterialID`,
+`Physics::MovingBroadphase`, `Physics::Sensor`, and `Physics::CollisionFilter`,
+rather than a monolithic aggregate struct, so future spawn capabilities and
+material evolution never shift existing slice layouts.
 
 ## 4. Deferred Render Graph Topology
 

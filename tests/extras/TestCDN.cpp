@@ -12,6 +12,7 @@
 // is covered through RequestAsset/Poll as well as the blocking Fetch/Load API.
 
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include <Zahlen/COM/IErrorRegistry.hpp>
 #include <CDN/CDN.hpp>
 #include <HTTP/HTTPServer.hpp>
@@ -115,10 +116,10 @@ struct CDNTestSuite {
             ZHLN::Test::ExpectFalse(code == ZHLN::CDN::Error::HTTPStatus);
 
             // The annotated template is the message, read back through a registry.
-            auto registry = ZHLN::COM::CreateErrorRegistry();
+            auto registry = ZHLN::Test::Scene::MakeErrorRegistry();
             ZHLN::Test::ExpectTrue(static_cast<bool>(registry));
-            (void) ZHLN::COM::RegisterEnum<ZHLN::CDN::Error>(**registry);
-            const auto desc = registry.value()->Describe(code);
+            (void) ZHLN::COM::RegisterEnum<ZHLN::CDN::Error>(*registry);
+            const auto desc = registry->Describe(code);
             ZHLN::Test::ExpectTrue(desc.HasValue());
             if (desc.HasValue()) {
                 ZHLN::Test::ExpectEq(std::string(std::string_view(desc.value.message)), std::string("the CDN has no asset at '{}' (HTTP 404)."));

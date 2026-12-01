@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include <Scripting/ScriptBinder.hpp>
 #include <Scripting/ScriptECSBridge.hpp>
-#include <Zahlen/COM/LogicWorldFactory.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <array>
 #include <expected>
@@ -46,7 +46,7 @@ struct ScriptECSBridgeTestSuite {
 
     struct Tests {
         std::expected<void, ZHLN::ErrorCode> ecs_bridge_property_access_and_drilling() {
-            auto created = ZHLN::COM::CreateLogicWorld();
+            auto created = ZHLN::Test::Scene::CreateLogicWorld();
             if (!created)
                 return std::unexpected(created.error());
             auto                  world = std::move(*created);

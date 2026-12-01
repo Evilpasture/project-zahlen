@@ -857,7 +857,7 @@ auto AttachCharacterRig(
         // can emit one root, one entity per part, and at most one emissive VPL
         // per part. Size the output dynamically: InstantiatePrefab returns the
         // total number spawned even when the caller's output span is smaller.
-        const std::vector<ZHLN::Entity> parts = engine.Assets()->Instantiate(prefabHash, ZHLN::COM::SpawnAnimationDesc {}).value_or(std::vector<ZHLN::Entity> {});
+        const std::vector<ZHLN::Entity> parts = engine.Assets()->Instantiate(prefabHash, ZHLN::COM::PrefabSpawnFlags::Animate).value_or(std::vector<ZHLN::Entity> {});
         const auto writtenCount = static_cast<uint32_t>(parts.size());
 
         // Re-parent every returned visual mesh part directly under the player
@@ -1492,7 +1492,7 @@ auto main(int argc, char* argv[]) -> int {
         const FVec3 spawnFeet {sceneDesc.camera.position};
         const FVec3 spawnCenter = spawnFeet + FVec3(0.0f, 0.05f, 0.0f);
 
-        const auto bodyRes = engine->Simulation()->CreateBody(
+        const auto bodyRes = engine->Simulation()->CreateCharacter(
             ZHLN::Locomotion::MakeDualCollider(playerHull),
             ZHLN::Physics::CharacterBody {
                 .position         = spawnCenter.Cast<double>(),

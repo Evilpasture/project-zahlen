@@ -12,6 +12,7 @@
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include "helpers/HeadlessEngineFixture.hpp"
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/ECS/Components.hpp>
@@ -109,13 +110,15 @@ constexpr std::array kSampleUV {
                        .uv1 = ZHLN::Math::PackUV(uv1[0], uv1[1])};
     }
     constexpr std::array<uint32_t, 6> indices {0, 1, 2, 0, 2, 3};
-    const auto built = rc.UploadMesh(ZHLN::COM::MeshStreamsDesc {
-        .positions     = ZHLN::COM::Span<const ZHLN::VertexPosition>(positions.data(), positions.size()),
-        .tangentFrames = ZHLN::COM::Span<const ZHLN::VertexTangentFrame>(frames.data(), frames.size()),
-        .surfaces      = ZHLN::COM::Span<const ZHLN::VertexSurface>(surfaces.data(), surfaces.size()),
-        .indices32     = ZHLN::COM::Span<const uint32_t>(indices.data(), indices.size()),
-    });
-    return built ? *built : ZHLN::MeshID {};
+    return ZHLN::Test::Scene::UploadMesh(
+        rc,
+        ZHLN::COM::MeshStreamsDesc::Indexed32(
+            ZHLN::COM::Span<const ZHLN::VertexPosition>(positions.data(), positions.size()),
+            ZHLN::COM::Span<const uint32_t>(indices.data(), indices.size()),
+            ZHLN::COM::Span<const ZHLN::VertexTangentFrame>(frames.data(), frames.size()),
+            ZHLN::COM::Span<const ZHLN::VertexSurface>(surfaces.data(), surfaces.size())
+        )
+    );
 }
 
 [[nodiscard]] auto PixelAt(const ZHLN::Test::Image::RgbImage& image, float x, float y) -> std::array<int, 3> {
@@ -162,9 +165,9 @@ struct TextureTransformsTestSuite {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }
 
-            const auto atlas = MakeAtlas();
-            const auto texture = rc.CreateTexture(std::span {atlas}, {128, 128});
-            if (!texture) return std::unexpected(TextureTransformError::ResourceCreationFailed);
+            const auto atlas   = MakeAtlas();
+            const auto texture = ZHLN::Test::Scene::MakeTex(rc, {128, 128}, std::span {atlas});
+            if (!texture.IsValid()) return std::unexpected(TextureTransformError::ResourceCreationFailed);
 
             constexpr std::array<std::string_view, 3> meshKeys {"uv_transform_0_mesh", "uv_transform_1_mesh", "uv_transform_sample_mesh"};
             constexpr std::array<std::string_view, 3> materialKeys {"uv_transform_0_mat", "uv_transform_1_mat", "uv_transform_sample_mat"};
@@ -181,15 +184,15 @@ struct TextureTransformsTestSuite {
                 for (size_t i = 0; i < registeredCount; ++i) {
                     rc.UnregisterMaterial(registeredMaterials[i]);
                 }
-                rc.UnloadTexture(*texture);
+                rc.UnloadTexture(texture);
             });
 
             for (uint32_t column = 0; column < 3; ++column) {
                 const ZHLN::COM::MaterialConfig desc {
-                    .metallic = 0.0f, .roughness = 1.0f, .albedoMap = *texture, .doubleSided = true
+                    .metallic = 0.0f, .roughness = 1.0f, .albedoMap = texture, .doubleSided = true
                 };
                 const auto materialID = ZHLN::HashMaterialID(materialKeys[column]);
-                ZHLN::COM::Result<void> regMat {};
+                bool       regMat     = false;
                 if (column != 2) {
                     const std::array<ZHLN::COM::MaterialSlotTransform, 1> xforms {{
                         {
@@ -197,9 +200,9 @@ struct TextureTransformsTestSuite {
                             .transform = {.offset = {0.705f, 0.285f}, .scale = {0.35f, 0.35f}, .rotation = 1.57079637f, .texCoord = column}
                         }
                     }};
-                    regMat = rc.RegisterMaterial(materialID, desc, ZHLN::COM::MaterialTransformOverrides {.transforms = xforms});
+                    regMat = ZHLN::Test::Scene::RegisterMat(rc, materialID, desc, xforms);
                 } else {
-                    regMat = rc.RegisterMaterial(materialID, desc);
+                    regMat = ZHLN::Test::Scene::RegisterMat(rc, materialID, desc);
                 }
                 if (!regMat) return std::unexpected(TextureTransformError::ResourceCreationFailed);
                 registeredMaterials[registeredCount++] = materialID;

@@ -158,7 +158,7 @@ inline void SetLogSink(const LogSinkFn write, void* const userData) noexcept {
 // The process-wide default minimum severity. It is the gate for the stderr
 // fallback when no sink is installed, and the level a Logger created without an
 // explicit one starts at -- which is how a host's --quiet/--verbose reaches
-// engines the factory mints for itself. An explicit LoggerConfig level always
+// engines the factory mints for itself. An explicit CreateLogger level always
 // wins over this.
 ZHLN_API void SetLogLevel(LogSeverity minimum) noexcept;
 

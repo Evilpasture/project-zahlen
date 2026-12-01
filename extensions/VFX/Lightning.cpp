@@ -51,10 +51,8 @@ struct System::Impl {
         if (const auto reg = graphics.RegisterMesh(bolt.meshID, bolt.mesh); !reg.HasValue())
             return std::unexpected(reg.error);
         COM::MaterialConfig cfg = graphics.FindMaterial(bolt.materialID).ValueOr(COM::MaterialConfig {
-            .alphaMode     = 2,
-            .doubleSided   = true,
-            .alphaBlend    = true,
-            .additiveBlend = true,
+            .alphaMode   = COM::AlphaMode::Additive,
+            .doubleSided = true,
         });
         float intensity = bolt.state.phase == Phase::SteppedLeader ? 15 : bolt.state.flashLuminance * bolt.config.emissiveIntensity;
         cfg.emissive    = {.88f * intensity, .95f * intensity, intensity};

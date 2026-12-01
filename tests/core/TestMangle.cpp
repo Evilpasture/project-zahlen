@@ -131,14 +131,14 @@ static_assert(!CreateLayerTraits::isGlobalScope);
 static_assert(!CreateLayerTraits::isTemplateSpecialization);
 
 // Positive COM free-function ABI audit checks (including by-value Result<T>).
-using CreateEngineChainFn = COM::Result<COM::IEngine*> (*)(const COM::ChainInNode*, uint64_t) noexcept;
+using CreateEngineChainFn = COM::Result<COM::IEngine*> (*)(const COM::ChainInNode*, COM::ILogger*, COM::IErrorRegistry*, uint64_t) noexcept;
 static_assert(COM::EntryPointContract<static_cast<CreateEngineChainFn>(&COM::CreateEngineRaw)>() != 0);
 
 static_assert(
     COM::MangleFunction<static_cast<CreateEngineChainFn>(&COM::CreateEngineRaw)>() ==
     (std::is_same_v<uint64_t, unsigned long>
-         ? std::string_view("_ZN4ZHLN3COM15CreateEngineRawEPKNS0_11ChainInNodeEm")
-         : std::string_view("_ZN4ZHLN3COM15CreateEngineRawEPKNS0_11ChainInNodeEy"))
+         ? std::string_view("_ZN4ZHLN3COM15CreateEngineRawEPKNS0_11ChainInNodeEPNS0_7ILoggerEPNS0_14IErrorRegistryEm")
+         : std::string_view("_ZN4ZHLN3COM15CreateEngineRawEPKNS0_11ChainInNodeEPNS0_7ILoggerEPNS0_14IErrorRegistryEy"))
 );
 static_assert(COM::AuditFunctionABI<&COM::CreateAppLayerRaw>());
 static_assert(COM::AuditFunctionABI<static_cast<CreateEngineChainFn>(&COM::CreateEngineRaw)>());

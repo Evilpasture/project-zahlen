@@ -452,49 +452,50 @@ auto PhysicsContext::CreateRigidBodyCore(const JPH::ShapeRefC& pinnedShape, DVec
     return handle;
 }
 
-auto PhysicsContext::CreateBodyImpl(const Physics::ShapeVariant& shape, const Physics::StaticBody& role, const Physics::BodyModifiers& mods)
-    -> Physics::StaticBodyID {
+auto PhysicsContext::CreateStaticBodyImpl(const Physics::ShapeVariant& shape, const Physics::Pose& pose,
+                                          const Physics::BodyModifiers& mods) -> Physics::StaticBodyID {
     const uint32_t materialID = mods.hasMaterialID ? static_cast<uint32_t>(mods.materialID) :
                                 (mods.hasSurface ? static_cast<uint32_t>(RegisterMaterial(mods.surface)) : 0u);
     const auto     layer = mods.movingBroadphase ? Layers::ID::MOVING : Layers::ID::NON_MOVING;
-    const JPH::ShapeRefC pinned = ResolveShape(shape, role.scale);
+    const JPH::ShapeRefC pinned = ResolveShape(shape, pose.scale);
     const Physics::BodyID body =
-        CreateRigidBodyCore(pinned, role.position, FVec4 {role.rotation.x, role.rotation.y, role.rotation.z, role.rotation.w},
+        CreateRigidBodyCore(pinned, pose.position, FVec4 {pose.rotation.x, pose.rotation.y, pose.rotation.z, pose.rotation.w},
                             JPH::EMotionType::Static, layer, JPH::EActivation::DontActivate, FVec3::Zero(), materialID,
                             mods.filter.category, mods.filter.mask, mods.isSensor, false);
     return Physics::StaticBodyID::From(body);
 }
 
-auto PhysicsContext::CreateBodyImpl(const Physics::ShapeVariant& shape, const Physics::KinematicBody& role, const Physics::BodyModifiers& mods)
-    -> Physics::KinematicBodyID {
+auto PhysicsContext::CreateKinematicBodyImpl(const Physics::ShapeVariant& shape, const Physics::Pose& pose,
+                                             const Physics::BodyModifiers& mods) -> Physics::KinematicBodyID {
     const uint32_t materialID = mods.hasMaterialID ? static_cast<uint32_t>(mods.materialID) :
                                 (mods.hasSurface ? static_cast<uint32_t>(RegisterMaterial(mods.surface)) : 0u);
     const JPH::EActivation activation = mods.isSensor ? JPH::EActivation::Activate : JPH::EActivation::DontActivate;
-    const JPH::ShapeRefC pinned = ResolveShape(shape, role.scale);
+    const JPH::ShapeRefC pinned = ResolveShape(shape, pose.scale);
     const Physics::BodyID body =
-        CreateRigidBodyCore(pinned, role.position, FVec4 {role.rotation.x, role.rotation.y, role.rotation.z, role.rotation.w},
+        CreateRigidBodyCore(pinned, pose.position, FVec4 {pose.rotation.x, pose.rotation.y, pose.rotation.z, pose.rotation.w},
                             JPH::EMotionType::Kinematic, Layers::ID::MOVING, activation, FVec3::Zero(),
                             materialID, mods.filter.category, mods.filter.mask, mods.isSensor,
                             mods.isSensor && mods.detectStaticBodies);
     return Physics::KinematicBodyID::From(body);
 }
 
-auto PhysicsContext::CreateBodyImpl(const Physics::ShapeVariant& shape, const Physics::DynamicBody& role, const Physics::BodyModifiers& mods)
+auto PhysicsContext::CreateDynamicBodyImpl(const Physics::ShapeVariant& shape, const Physics::Pose& pose,
+                                           const Physics::DynamicMotion& motion, const Physics::BodyModifiers& mods)
     -> Physics::DynamicBodyID {
     const uint32_t materialID = mods.hasMaterialID ? static_cast<uint32_t>(mods.materialID) :
                                 (mods.hasSurface ? static_cast<uint32_t>(RegisterMaterial(mods.surface)) : 0u);
-    const JPH::EActivation activation = role.startAsleep ? JPH::EActivation::DontActivate : JPH::EActivation::Activate;
-    const JPH::ShapeRefC pinned = ResolveShape(shape, role.scale);
+    const JPH::EActivation activation = motion.startAsleep ? JPH::EActivation::DontActivate : JPH::EActivation::Activate;
+    const JPH::ShapeRefC pinned = ResolveShape(shape, pose.scale);
     const Physics::BodyID body =
-        CreateRigidBodyCore(pinned, role.position, FVec4 {role.rotation.x, role.rotation.y, role.rotation.z, role.rotation.w},
-                            JPH::EMotionType::Dynamic, Layers::ID::MOVING, activation, role.velocity, materialID,
+        CreateRigidBodyCore(pinned, pose.position, FVec4 {pose.rotation.x, pose.rotation.y, pose.rotation.z, pose.rotation.w},
+                            JPH::EMotionType::Dynamic, Layers::ID::MOVING, activation, motion.velocity, materialID,
                             mods.filter.category, mods.filter.mask, mods.isSensor,
                             mods.isSensor && mods.detectStaticBodies);
     return Physics::DynamicBodyID::From(body);
 }
 
-auto PhysicsContext::CreateBodyImpl(const Physics::ShapeVariant& shape, const Physics::CharacterBody& role,
-                                     const Physics::BodyModifiers& mods) -> Physics::CharacterID {
+auto PhysicsContext::CreateCharacterImpl(const Physics::ShapeVariant& shape, const Physics::CharacterBody& role,
+                                         const Physics::BodyModifiers& mods) -> Physics::CharacterID {
     const JPH::ShapeRefC charShape =
         std::visit([this](const auto& variant) -> JPH::ShapeRefC { return _impl->shapeCache.Resolve(variant); }, shape);
     if (charShape == nullptr) {

@@ -45,6 +45,7 @@
 // extract -> shader path with a predictable authored base pose.
 
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include "helpers/HeadlessEngineFixture.hpp"
 #include <Animation/AnimationSystem.hpp>
 #include <Animation/Context.hpp>
@@ -144,7 +145,9 @@ struct MorphPosePassSuite {
     }
 
     [[nodiscard]] static auto CreateMorphMaterial(ZHLN::COM::IGraphicsDevice& gfx) -> std::expected<ZHLN::MaterialID, ZHLN::ErrorCode> {
-        return gfx.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.85f, 0.45f, 0.2f, 1.0f}, .metallic = 0.0f, .roughness = 0.8f});
+        const auto mat = ZHLN::Test::Scene::MakeMat(gfx, {0.85f, 0.45f, 0.2f, 1.0f}, 0.8f, 0.0f);
+        if (!mat) return std::unexpected(ZHLN::ErrorCode(MorphPosePassTestError::MaterialCreationFailed));
+        return mat;
     }
 
     // One box part under one root node, `kMorphTargets` morph targets with real
@@ -161,8 +164,8 @@ struct MorphPosePassSuite {
             return existing;
         }
 
-        auto& rc = *engine.Graphics();
-        const ZHLN::MeshID box             = rc.CreateBoxMesh({0.6f, 0.6f, 0.6f}, {0.85f, 0.45f, 0.2f, 1.0f}).ValueOr(ZHLN::MeshID {});
+        auto&              rc              = *engine.Graphics();
+        const ZHLN::MeshID box             = ZHLN::Test::Scene::MakeBoxMesh(rc, {0.6f, 0.6f, 0.6f}, {0.85f, 0.45f, 0.2f, 1.0f});
         constexpr uint32_t kBoxVertexCount = 36u;
 
         std::vector<float> deltas(static_cast<size_t>(kBoxVertexCount) * kMorphTargets * 4, 0.0f);
@@ -258,12 +261,7 @@ struct MorphPosePassSuite {
 
         for (uint32_t i = 0; i < count; ++i) {
             const float x = (static_cast<float>(i) - (static_cast<float>(count) - 1.0f) * 0.5f) * 1.5f;
-            (void)engine.Assets()->Instantiate(
-                prefabHash,
-                ZHLN::COM::SpawnPose {.position = ZHLN::DVec3{x, 1.0, 0.0}},
-                ZHLN::COM::SpawnAnimationDesc {},
-                material
-            );
+            ZHLN::Test::Scene::SpawnPrefabAt(engine, prefabHash, {x, 1.0, 0.0}, material, ZHLN::COM::PrefabSpawnFlags::Animate);
         }
 
         ZHLN::Animation::Sync(reg, s_animCtx);

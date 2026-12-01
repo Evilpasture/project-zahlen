@@ -595,9 +595,9 @@ inline auto CaptureSink() noexcept -> CaptureLogger* {
     return sink.Get();
 }
 
-// The framework hub: a default logger (console sink) plus CaptureLogger.
-// Pass it through COM::LoggerConfig when creating engines in tests so their
-// diagnostics land in the capture buffer and telemetry counters.
+// The framework hub: a sinkless logger hub plus CaptureLogger.
+// Pass it as the `ILogger*` argument to COM::CreateEngine when creating engines
+// in tests so their diagnostics land in the capture buffer and telemetry counters.
 // A COM logger as a Layer-0 sink, for the rare moment the framework needs the
 // ambient sink before an engine exists (capture installation). Same four-word
 // value the engine's own bridge builds; written out here because a test may not
@@ -634,8 +634,10 @@ inline auto MakeCaptureSink(COM::ILogger* logger) noexcept -> ZHLN::LogSink {
 
 inline auto CaptureHub() noexcept -> COM::ILoggerHub* {
     static const COM::Ref<COM::ILoggerHub> hub = []() noexcept {
-        auto made = COM::CreateLogger(COM::InChain(COM::LoggerConfig {.logger = CaptureSink(), .level = ZHLN::LogLevel::Verbose}));
-        return made ? std::move(*made) : COM::Ref<COM::ILoggerHub> {};
+        auto made = COM::CreateLogger(ZHLN::LogLevel::Verbose, COM::ConsoleSinkConfig {.enabled = false});
+        if (!made) return COM::Ref<COM::ILoggerHub> {};
+        (void) (*made)->AddSink(CaptureSink());
+        return std::move(*made);
     }();
     // The hub itself is the ambient sink: its gate is the framework's level
     // (Debug, so nothing a case logs is dropped) and its writer is the capture
@@ -644,9 +646,9 @@ inline auto CaptureHub() noexcept -> COM::ILoggerHub* {
     // so `ztest -q` never reached ambient lines and every Debug line was
     // thrown away before it could be captured.
     //
-    // An engine created without a LoggerConfig mints its own hub, chains this
-    // sink into it (see CreateEngineRaw) and restores it on teardown, so ambient
-    // logging keeps landing here either way.
+    // An engine created without an explicit logger mints its own hub, chains
+    // this sink into it (see CreateEngineRaw) and restores it on teardown, so
+    // ambient logging keeps landing here either way.
     static const bool installed = []() noexcept {
         if (hub.Get() != nullptr) {
             ZHLN::SetLogSink(MakeCaptureSink(hub.Get()));
@@ -2024,8 +2026,8 @@ inline auto ParseRunnerOptions(int argc, char** argv) -> RunnerOptions {
             .action      = [&](std::string_view) -> std::expected<void, ZHLN::CommandLineError> {
                 // Quiet means "nothing on the console", not "capture less":
                 // CaptureHub() has no console sink at all, and an engine that
-                // mints a hub chains this capture sink in through LoggerConfig,
-                // so the minted hub adds no console sink either. The per-case
+                // mints a hub suppresses its console sink when a host sink is
+                // active, so the minted hub adds no console sink either. The per-case
                 // buffer and the telemetry counters keep everything, including
                 // Debug lines, while the process default silences anything that
                 // still owns a console sink.

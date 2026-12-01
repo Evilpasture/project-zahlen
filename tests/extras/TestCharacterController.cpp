@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <CharacterController/CharacterController.hpp>
 #include <TestsFramework.hpp>
+#include "helpers/TestScene.hpp"
 #include <Zahlen/App.hpp>
-#include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IFramePipeline.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
@@ -15,37 +15,28 @@ using namespace ZHLN;
 using Test::ExpectEq;
 using Test::ExpectTrue;
 auto CharacterEngine() {
-    return COM::CreateEngine(
-        COM::InChain(
-            COM::AppConfig {.appName = String64("COM character policy"), .logLevel = LogLevel::Quiet},
-            COM::WindowConfig {.width = 160, .height = 120, .vsync = false, .headless = true},
-            COM::RenderConfig {.validationMode = ValidationMode::Off}
-        )
-    );
+    return Test::Scene::CreateHeadlessEngine("COM character policy", 160, 120);
 }
 auto Body(COM::IEngine& engine, FVec3 halfSize, DVec3 position, bool isStatic = true, bool isKinematic = false) -> Physics::BodyID {
     if (isStatic && !isKinematic) {
-        const auto body = engine.Simulation()->CreateBody(
-            Physics::Box {halfSize}, Physics::StaticBody {.position = position});
-        if (!ExpectTrue(body.HasValue()))
+        const auto body = Test::Scene::AddStaticBoxBody(*engine.Simulation(), halfSize, position);
+        if (!ExpectTrue(body != Physics::StaticBodyID {}))
             return Physics::BodyID {};
-        engine.Entities()->Spawn(Components::StaticBodyComponent {.bodyID = body.value});
-        return body.value;
+        engine.Entities()->Spawn(Components::StaticBodyComponent {.bodyID = body});
+        return body;
     }
     if (isKinematic) {
-        const auto body = engine.Simulation()->CreateBody(
-            Physics::Box {halfSize}, Physics::KinematicBody {.position = position});
-        if (!ExpectTrue(body.HasValue()))
+        const auto body = Test::Scene::AddKinematicBoxBody(*engine.Simulation(), halfSize, position);
+        if (!ExpectTrue(body != Physics::KinematicBodyID {}))
             return Physics::BodyID {};
-        engine.Entities()->Spawn(Components::KinematicBodyComponent {.bodyID = body.value});
-        return body.value;
+        engine.Entities()->Spawn(Components::KinematicBodyComponent {.bodyID = body});
+        return body;
     }
-    const auto body = engine.Simulation()->CreateBody(
-        Physics::Box {halfSize}, Physics::DynamicBody {.position = position});
-    if (!ExpectTrue(body.HasValue()))
+    const auto body = Test::Scene::AddDynamicBoxBody(*engine.Simulation(), halfSize, position);
+    if (!ExpectTrue(body != Physics::DynamicBodyID {}))
         return Physics::BodyID {};
-    engine.Entities()->Spawn(Components::DynamicBodyComponent {.bodyID = body.value});
-    return body.value;
+    engine.Entities()->Spawn(Components::DynamicBodyComponent {.bodyID = body});
+    return body;
 }
 struct CharacterHostSuite {
     struct Tests {
@@ -125,9 +116,8 @@ struct CharacterHostSuite {
             auto& entities = *engine->Entities();
             Body(*engine.Get(), {20, .5f, 20}, {0, -.5, 0});
             Body(*engine.Get(), {.25f, 3, 12}, {3, 3, 0});
-            const auto bodyRes = engine->Simulation()->CreateCharacter(DVec3 {0, 1.5, 0});
-            ExpectTrue(bodyRes.HasValue() && bodyRes.value != Physics::CharacterID {});
-            const auto body = bodyRes.ValueOr(Physics::CharacterID {});
+            const auto body = Test::Scene::AddCharacter(*engine->Simulation(), DVec3 {0, 1.5, 0});
+            ExpectTrue(body != Physics::CharacterID {});
             const auto player = entities.Spawn(Components::CharacterBodyComponent {.bodyID = body}, Components::TransformComponent {});
             ExpectTrue(Character::Attach(entities, player, Character::MovementComponent {.speed = 4}));
             const auto step = [&](Character::SeatIntent input, float yaw = 0) {
@@ -180,8 +170,7 @@ struct CharacterHostSuite {
             if (!ExpectTrue(bool(pipeline)))
                 return {};
             auto&      entities = *engine->Entities();
-            const auto bodyRes  = engine->Simulation()->CreateCharacter(DVec3 {0, 5, 0});
-            const auto body     = bodyRes.ValueOr(Physics::CharacterID {});
+            const auto body     = Test::Scene::AddCharacter(*engine->Simulation(), DVec3 {0, 5, 0});
             const auto player   = entities.Spawn(Components::CharacterBodyComponent {.bodyID = body});
             ExpectTrue(Character::Attach(entities, player, Character::MovementComponent {.speed = 4}, Character::ControllerComponent {.gravity = 0}));
             const auto advance = [&] {
@@ -216,8 +205,7 @@ struct CharacterHostSuite {
             const auto run = [&](int hz) -> double {
                 engine->ClearScene();
                 auto&      entities = *engine->Entities();
-                const auto bodyRes  = engine->Simulation()->CreateCharacter(DVec3 {0, 5, 0});
-                const auto body     = bodyRes.ValueOr(Physics::CharacterID {});
+                const auto body     = Test::Scene::AddCharacter(*engine->Simulation(), DVec3 {0, 5, 0});
                 const auto player   = entities.Spawn(Components::CharacterBodyComponent {.bodyID = body});
                 ExpectTrue(Character::Attach(entities, player));
                 for (int i = 0; i < hz; ++i) {
@@ -239,8 +227,8 @@ struct CharacterHostSuite {
             struct CreateCharacter {
                 Entity* player;
                 void    Start(COM::IEngine& engine) {
-                    const auto bodyRes = engine.Simulation()->CreateCharacter(DVec3 {0, 5, 0});
-                    *player            = engine.Entities()->Spawn(Components::CharacterBodyComponent {.bodyID = bodyRes.ValueOr(Physics::CharacterID {})});
+                    const auto body = Test::Scene::AddCharacter(*engine.Simulation(), DVec3 {0, 5, 0});
+                    *player         = engine.Entities()->Spawn(Components::CharacterBodyComponent {.bodyID = body});
                     ExpectTrue(Character::Attach(*engine.Entities(), *player));
                 }
             };

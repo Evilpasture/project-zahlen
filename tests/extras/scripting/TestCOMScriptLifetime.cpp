@@ -1,9 +1,9 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include <Zahlen/ECS/Components.hpp>
 #include <Scripting/ScriptECSBridge.hpp>
-#include <Zahlen/COM/LogicWorldFactory.hpp>
 #include <array>
 #include <optional>
 struct ConsoleLeaf {
@@ -30,7 +30,7 @@ using Test::ExpectTrue;
 struct COMScriptLifetimeSuite {
     struct Tests {
         std::expected<void, ErrorCode> nested_and_indexed_boxes_re_resolve_after_storage_moves_and_removal() {
-            auto created = COM::CreateLogicWorld();
+            auto created = Test::Scene::CreateLogicWorld();
             if (!created)
                 return std::unexpected(created.error());
             auto            world    = std::move(*created);
@@ -83,8 +83,8 @@ struct COMScriptLifetimeSuite {
             return {};
         }
         std::expected<void, ErrorCode> array_box_assignment_resolves_rhs_and_rejects_cross_world_identity() {
-            auto a = COM::CreateLogicWorld();
-            auto b = COM::CreateLogicWorld();
+            auto a = Test::Scene::CreateLogicWorld();
+            auto b = Test::Scene::CreateLogicWorld();
             if (!a)
                 return std::unexpected(a.error());
             if (!b)
@@ -116,7 +116,7 @@ struct COMScriptLifetimeSuite {
             std::optional<ScriptVal> held;
             COM::IEntities*          borrowed = nullptr;
             {
-                auto world = COM::CreateLogicWorld();
+                auto world = Test::Scene::CreateLogicWorld();
                 if (!world)
                     return std::unexpected(world.error());
                 borrowed = (*world)->Entities();
@@ -140,7 +140,7 @@ struct COMScriptLifetimeSuite {
             return {};
         }
         std::expected<void, ErrorCode> fixed_strings_and_resource_owners_have_explicit_mutation_rules() {
-            auto made = COM::CreateLogicWorld();
+            auto made = Test::Scene::CreateLogicWorld();
             if (!made)
                 return std::unexpected(made.error());
             auto&           entities = *(*made)->Entities();

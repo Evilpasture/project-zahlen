@@ -44,7 +44,7 @@ namespace {
         // used), spelled explicitly now that the default is bounds-derived.
         .supportingVolume = Physics::Plane {{0.0f, 1.0f, 0.0f}, -config.GetLifterOffsetY()},
     };
-    const auto res = sim.CreateBody(MakeDualCollider(config), role);
+    const auto res = sim.CreateCharacter(MakeDualCollider(config), role);
     return res.HasValue() ? res.value : Physics::CharacterID {};
 }
 
@@ -109,12 +109,12 @@ auto SpawnCharacter(
 
     const auto spawned = assets->Instantiate(
         prefabHash.raw,
-        COM::SpawnPose {
+        Physics::Pose {
             .position = entityPosition.Cast<double>(),
             .rotation = rotation,
             .scale    = scale,
         },
-        COM::SpawnAnimationDesc {}
+        COM::PrefabSpawnFlags::Animate
     );
     if (!spawned.has_value() || spawned->empty() || !spawned->front().IsValid()) {
         ZHLN::COM::LoggerView{engine.Logger()}.Error("Failed to spawn character entity for '{}'.", modelVirtualPath);

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <Camera/TargetCamera.hpp>
 #include <TestsFramework.hpp>
+#include "helpers/TestScene.hpp"
 #include <Zahlen/App.hpp>
-#include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IFramePipeline.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
@@ -19,13 +19,7 @@ using namespace ZHLN;
 using Test::ExpectEq;
 using Test::ExpectTrue;
 auto StagedEngine() {
-    return COM::CreateEngine(
-        COM::InChain(
-            COM::AppConfig {.appName = String64("Staged frames"), .logLevel = LogLevel::Quiet},
-            COM::WindowConfig {.width = 160, .height = 120, .vsync = false, .headless = true},
-            COM::RenderConfig {.validationMode = ValidationMode::Off}
-        )
-    );
+    return Test::Scene::CreateHeadlessEngine("Staged frames", 160, 120);
 }
 struct FramePipelineSuite {
     struct Tests {
@@ -182,12 +176,12 @@ struct FramePipelineSuite {
             auto       engine   = std::move(*created);
             auto       pipeline = engine.cast<COM::IFramePipeline>();
             auto&      entities = *engine->Entities();
-            const auto body     = engine->Simulation()->CreateBoxBody({0.5f, 0.5f, 0.5f}, {.position = {0, 10, 0}});
-            if (!ExpectTrue(body.HasValue()))
+            const auto body     = Test::Scene::AddDynamicBoxBody(*engine->Simulation(), {0.5f, 0.5f, 0.5f}, {0, 10, 0});
+            if (!ExpectTrue(body != Physics::DynamicBodyID {}))
                 return {};
             const auto target = entities.Spawn(
                 Components::TransformComponent {.position = {0, 10, 0}}, Components::WorldTransformComponent {},
-                Components::DynamicBodyComponent {.bodyID = body.value}
+                Components::DynamicBodyComponent {.bodyID = body}
             );
             const auto cameraID = entities.SingletonEntity<Components::MainCameraTagComponent>();
             if (!ExpectTrue(cameraID.HasValue()))
@@ -206,7 +200,7 @@ struct FramePipelineSuite {
             ExpectTrue(pipeline->AdvanceFrame(0.025f).HasValue());
             const auto world = entities.Get<Components::WorldTransformComponent>(target)->world;
             ExpectTrue(world[1, 3] < before[1, 3]);
-            const auto physicsBeforeFinish = engine->Simulation()->BodyPosition(body.value);
+            const auto physicsBeforeFinish = engine->Simulation()->BodyPosition(body);
             ExpectTrue(physicsBeforeFinish.HasValue());
             auto* camera = entities.Get<Components::CameraComponent>(cameraID.value);
             ExpectEq(camera->frameCounter, uint32_t {0});
@@ -217,7 +211,7 @@ struct FramePipelineSuite {
             ExpectTrue(pipeline->FinishFrame().HasValue());
             ExpectEq(camera->frameCounter, uint32_t {1});
             ExpectTrue(camera->unjitteredViewProj == expectedVP);
-            const auto physicsAfterFinish = engine->Simulation()->BodyPosition(body.value);
+            const auto physicsAfterFinish = engine->Simulation()->BodyPosition(body);
             ExpectTrue(physicsAfterFinish.HasValue());
             if (physicsBeforeFinish.HasValue() && physicsAfterFinish.HasValue())
                 ExpectEq(physicsBeforeFinish.value.y, physicsAfterFinish.value.y); // no double simulation

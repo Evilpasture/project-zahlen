@@ -18,6 +18,7 @@
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include "helpers/HeadlessEngineFixture.hpp"
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/ECS/Components.hpp>
@@ -345,9 +346,9 @@ struct MeshShaderTestSuite {
             };
 
             const std::array<Case, 3> cases = {
-                Case {.name = "box", .mesh = engine->Graphics()->CreateBoxMesh({0.5f, 0.5f, 0.5f}).ValueOr(ZHLN::MeshID {})},
-                Case {.name = "plane", .mesh = engine->Graphics()->CreatePlaneMesh(4.0f).ValueOr(ZHLN::MeshID {})},
-                Case {.name = "cone", .mesh = engine->Graphics()->CreateConeMesh(0.5f, 1.0f).ValueOr(ZHLN::MeshID {})},
+                Case {.name = "box", .mesh = ZHLN::Test::Scene::MakeBoxMesh(*engine->Graphics(), {0.5f, 0.5f, 0.5f})},
+                Case {.name = "plane", .mesh = ZHLN::Test::Scene::MakePlaneMesh(*engine->Graphics(), 4.0f)},
+                Case {.name = "cone", .mesh = ZHLN::Test::Scene::MakeConeMesh(*engine->Graphics(), 0.5f, 1.0f)},
             };
 
             bool allOk = true;
@@ -470,7 +471,7 @@ struct MeshShaderTestSuite {
                 // rejected by the task shader's normal cone, and partial overlap.
                 const std::array<ZHLN::DVec3, 3> spawnPoints = {ZHLN::DVec3{-1.3, 1.0, 0.0}, ZHLN::DVec3{0.0, 1.0, -1.0}, ZHLN::DVec3{1.3, 1.2, 0.4}};
                 for (const auto& p: spawnPoints) {
-                    (void)engine.Assets()->SpawnBox({0.6f, 0.6f, 0.6f}, ZHLN::COM::SpawnPose {.position = p});
+                    ZHLN::Test::Scene::AddBox(engine, {0.6f, 0.6f, 0.6f}, p);
                 }
                 return {};
             };
@@ -665,11 +666,11 @@ struct MeshShaderTestSuite {
                 if (subject.sphere) {
                     // Radius 0.5: surface at z = +0.5, camera 0.20 in front of it.
                     closeupPos = {0.0f, 0.0f, 0.70f};
-                    (void)engine.Assets()->SpawnSphere(0.5f);
+                    ZHLN::Test::Scene::AddSphere(engine, 0.5f);
                 } else {
                     // Half-extents 0.5: front face at z = +0.5, camera 0.10 in front of it.
                     closeupPos = {0.0f, 0.0f, 0.60f};
-                    (void)engine.Assets()->SpawnBox({0.5f, 0.5f, 0.5f});
+                    ZHLN::Test::Scene::AddBox(engine, {0.5f, 0.5f, 0.5f});
                 }
                 const bool camOk = engine.Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([closeupPos](auto& c) {
                     auto& cam = c.camera;
@@ -828,15 +829,11 @@ struct MeshShaderTestSuite {
                     gfx.environment.skyGround = {0, 0, 0, 1};
                 });
 
-                auto& rc = *engine.Graphics();
-                auto material = rc.CreateMaterial(ZHLN::COM::MaterialConfig {
+                auto&      rc       = *engine.Graphics();
+                const auto material = ZHLN::Test::Scene::MakeMat(rc, ZHLN::COM::MaterialConfig {
                     .baseColor = {0.9f, 0.1f, 0.1f, 1.0f}, .metallic = 0.0f, .roughness = 1.0f, .doubleSided = true
                 });
-                if (!ZHLN::Test::ExpectTrue(material.HasValue())) {
-                    return false;
-                }
-                const auto queried = rc.FindMaterial(*material);
-                if (!ZHLN::Test::ExpectTrue(queried.HasValue() && queried.value.doubleSided)) {
+                if (!ZHLN::Test::ExpectTrue(material.IsValid())) {
                     return false;
                 }
 
@@ -854,12 +851,13 @@ struct MeshShaderTestSuite {
                 // CreatePlaneMesh winds toward +Y. Rotate -90 degrees about X
                 // to make it face -Z, away from the camera; leave room for the
                 // black background around the quad when checking its silhouette.
-                const ZHLN::Entity plane = engine.Assets()->SpawnPlane(
-                    1.0f, {1, 1, 1, 1},
-                    ZHLN::COM::SpawnPose {
-                        .rotation = ZHLN::Quat::FromAxisAngle(ZHLN::FVec3::UnitX(), ZHLN::RadF{-std::numbers::pi_v<float> * 0.5f})
-                    },
-                    *material
+                const ZHLN::Entity plane = ZHLN::Test::Scene::AddFloor(
+                    engine,
+                    1.0f,
+                    {1, 1, 1, 1},
+                    material,
+                    {},
+                    ZHLN::Quat::FromAxisAngle(ZHLN::FVec3::UnitX(), ZHLN::RadF{-std::numbers::pi_v<float> * 0.5f})
                 );
                 const auto part = reg.Get<ZHLN::Components::MeshComponent>(plane);
                 const auto mesh = part ? rc.GetMesh(part->meshAsset) : ZHLN::COM::Option<ZHLN::MeshID> {};

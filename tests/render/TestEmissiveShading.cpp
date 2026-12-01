@@ -18,6 +18,7 @@
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include "helpers/HeadlessEngineFixture.hpp"
 #include "helpers/ImageTesting.hpp"
 #include <Zahlen/Math/Camera.hpp>
@@ -145,13 +146,12 @@ constexpr float kHaloBloomStrength = 0.003f;
         gfx.environment.skyGround = {0.0f, 0.0f, 0.0f, 1.0f};
     });
 
-    const auto material =
-        renderCtx.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = kBoxBaseColor, .emissive = emissiveFactor.XYZ(), .metallic = 0.0f, .roughness = 0.8f});
-    if (!material.HasValue()) {
+    const auto material = ZHLN::Test::Scene::MakeMat(renderCtx, kBoxBaseColor, 0.8f, 0.0f, emissiveFactor.XYZ());
+    if (!material.IsValid()) {
         return false;
     }
 
-    (void)engine.Assets()->SpawnBox({1.0f, 1.0f, 1.0f}, *material);
+    ZHLN::Test::Scene::AddBox(engine, {1.0f, 1.0f, 1.0f}, {}, material);
 
     const bool camOk = engine.Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
         auto& camera = c.camera;

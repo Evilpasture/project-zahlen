@@ -11,7 +11,7 @@ using namespace ZHLN;
 using Test::ExpectEq;
 using Test::ExpectTrue;
 auto Body(COM::ISimulation& sim, DVec3 position = {0, 8, 0}) {
-    return sim.CreateBody(Physics::Box {}, Physics::DynamicBody {.position = position});
+    return sim.CreateDynamicBody(Physics::Box {}, Physics::Pose {.position = position});
 }
 struct LogicWorldSuite {
     struct Tests {

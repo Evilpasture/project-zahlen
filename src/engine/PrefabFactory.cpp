@@ -219,23 +219,15 @@ auto InstantiateMeshPart(
         if (colliderShape.has_value()) {
             std::visit(
                 [&]<typename S>(const S& shape) {
-                    const Physics::CollisionFilter filter {.category = params.physicsCategory, .mask = params.physicsMask};
-                    const Physics::Sensor          sensor {
-                        .enabled = params.isSensor, .detectStaticBodies = params.sensorDetectStaticBodies};
-                    const Physics::StaticBody      staticRole {
+                    const Physics::Pose pose {
                         .position = prep.translation.Cast<double>(), .rotation = prep.rotation, .scale = prep.scale};
-                    const Physics::KinematicBody   kinematicRole {
-                        .position = prep.translation.Cast<double>(), .rotation = prep.rotation, .scale = prep.scale};
-                    const Physics::DynamicBody     dynamicRole {
-                        .position    = prep.translation.Cast<double>(),
-                        .rotation    = prep.rotation,
-                        .scale       = prep.scale,
-                        .startAsleep = params.startAsleep};
+                    const Physics::DynamicMotion motion {
+                        .velocity = params.velocity, .startAsleep = params.startAsleep};
                     if constexpr (Physics::StaticShape<S>) {
                         if (params.isStaticPhysics && !params.isKinematicPhysics) {
-                            const auto body = pc.CreateBody(shape, staticRole, filter, sensor);
+                            const auto body = pc.CreateStaticBody(shape, pose, params.bodyModifiers);
                             if (body != Physics::StaticBodyID {}) {
-                                if (params.isSensor) {
+                                if (params.bodyModifiers.isSensor) {
                                     reg.Add(e, Components::SensorComponent {.bodyID = body});
                                 } else {
                                     reg.Add(e, Components::StaticBodyComponent {.bodyID = body});
@@ -247,7 +239,7 @@ auto InstantiateMeshPart(
                     }
                     if constexpr (Physics::DynamicShape<S>) {
                         if (params.isStaticPhysics && params.isKinematicPhysics) {
-                            const auto body = pc.CreateBody(shape, kinematicRole, filter, sensor);
+                            const auto body = pc.CreateKinematicBody(shape, pose, params.bodyModifiers);
                             if (body != Physics::KinematicBodyID {}) {
                                 reg.Add(e, Components::KinematicBodyComponent {.bodyID = body});
                                 hasPhysicsBody = true;
@@ -255,7 +247,7 @@ auto InstantiateMeshPart(
                             return;
                         }
                         if (!params.isStaticPhysics) {
-                            const auto body = pc.CreateBody(shape, dynamicRole, filter, sensor);
+                            const auto body = pc.CreateDynamicBody(shape, pose, motion, params.bodyModifiers);
                             if (body != Physics::DynamicBodyID {}) {
                                 reg.Add(e, Components::DynamicBodyComponent {.bodyID = body});
                                 hasPhysicsBody = true;
@@ -449,6 +441,23 @@ namespace {
     return {matAsset, mat};
 }
 
+[[nodiscard]] auto HasMaterialOverride(const SpawnParams& params) noexcept -> bool {
+    return params.materialOverrideAsset != MaterialID {} || params.materialOverride.pipeline != PipelineID {};
+}
+
+[[nodiscard]] auto ResolvePrimitiveColor(
+    const SpawnParams& params,
+    FVec4              fallbackColor = {0.8f, 0.4f, 0.2f, 1.0f}
+) noexcept -> FVec4 {
+    if (params.hasColorOverride || params.color.w >= 0.0f) {
+        return params.color;
+    }
+    if (HasMaterialOverride(params) && params.materialOverride.baseColorFactor.w >= 0.0f) {
+        return params.materialOverride.baseColorFactor;
+    }
+    return fallbackColor;
+}
+
 } // namespace
 
 auto CreateBoxInternal(
@@ -460,10 +469,7 @@ auto CreateBoxInternal(
     const SpawnParams&              params,
     bool                            buildBLAS
 ) -> std::expected<Entity, ErrorCode> {
-    auto boxColor = params.color.w >= 0.0f ? params.color : params.materialOverride.baseColorFactor;
-    if (!(boxColor.w >= 0.0f)) {
-        boxColor = {0.8f, 0.4f, 0.2f, 1.0f};
-    }
+    const FVec4 boxColor = ResolvePrimitiveColor(params, FVec4 {0.8f, 0.4f, 0.2f, 1.0f});
 
     const ProceduralMeshRecipe recipe {
         .shape      = ProceduralShape::Box,
@@ -478,8 +484,8 @@ auto CreateBoxInternal(
     const AssetID meshAsset = *meshAssetRes;
 
     Entity      e            = reg.Create();
-    const float boxRoughness = params.hasVisualOverride ? params.roughness : 0.3f;
-    const float boxMetallic  = params.hasVisualOverride ? params.metallic : 0.1f;
+    const float boxRoughness = params.hasRoughnessOverride ? params.roughness : 0.3f;
+    const float boxMetallic  = params.hasMetallicOverride ? params.metallic : 0.1f;
     auto [matAsset, mat]     = AcquireProceduralMaterial(gfx, assets, params, boxColor, boxRoughness, boxMetallic);
     const auto worldMat  = SpawnMatrix(params);
 
@@ -487,35 +493,32 @@ auto CreateBoxInternal(
     reg.Add(e, SpawnLocalTransform(params));
     reg.Add(e, Components::WorldTransformComponent {.world = worldMat, .previous = worldMat});
 
-    float maxExtent = std::max({halfExtents.x, halfExtents.y, halfExtents.z});
+    const float maxExtent = std::max({halfExtents.x, halfExtents.y, halfExtents.z});
+    const float maxScale  = std::max({std::abs(params.scale.x), std::abs(params.scale.y), std::abs(params.scale.z)});
     reg.Add(
         e, Components::MeshComponent {
-               .meshAsset = meshAsset, .materialAsset = matAsset, .cullRadius = maxExtent * 2.0f, .flags = params.drawFlags}
+               .meshAsset = meshAsset, .materialAsset = matAsset, .cullRadius = maxExtent * maxScale * 2.0f, .flags = params.drawFlags}
     );
     reg.Add(e, Components::PBRComponent {.roughness = mat.roughnessFactor, .metallic = mat.metallicFactor});
 
     if (params.createPhysics && pc) {
-        const Physics::Box             shape {FVec3 {halfExtents.x * params.scale.x, halfExtents.y * params.scale.y, halfExtents.z * params.scale.z}};
-        const Physics::CollisionFilter filter {.category = params.physicsCategory, .mask = params.physicsMask};
-        const Physics::Sensor          sensor {
-            .enabled = params.isSensor, .detectStaticBodies = params.sensorDetectStaticBodies};
+        const Physics::Box  shape {FVec3 {halfExtents.x * params.scale.x, halfExtents.y * params.scale.y, halfExtents.z * params.scale.z}};
+        const Physics::Pose pose {.position = params.position, .rotation = params.rotation};
         if (params.isStaticPhysics && !params.isKinematicPhysics) {
-            const auto body = pc->CreateBody(
-                shape, Physics::StaticBody {.position = params.position, .rotation = params.rotation}, filter, sensor);
-            if (params.isSensor) {
+            const auto body = pc->CreateStaticBody(shape, pose, params.bodyModifiers);
+            if (params.bodyModifiers.isSensor) {
                 reg.Add(e, Components::SensorComponent {.bodyID = body});
             } else {
                 reg.Add(e, Components::StaticBodyComponent {.bodyID = body});
             }
         } else if (params.isStaticPhysics) {
-            const auto body = pc->CreateBody(
-                shape, Physics::KinematicBody {.position = params.position, .rotation = params.rotation}, filter, sensor);
+            const auto body = pc->CreateKinematicBody(shape, pose, params.bodyModifiers);
             reg.Add(e, Components::KinematicBodyComponent {.bodyID = body});
         } else {
-            const auto body = pc->CreateBody(
-                shape,
-                Physics::DynamicBody {.position = params.position, .rotation = params.rotation, .startAsleep = params.startAsleep},
-                filter, sensor);
+            const auto body = pc->CreateDynamicBody(
+                shape, pose,
+                Physics::DynamicMotion {.velocity = params.velocity, .startAsleep = params.startAsleep},
+                params.bodyModifiers);
             reg.Add(e, Components::DynamicBodyComponent {.bodyID = body});
         }
     }
@@ -537,13 +540,12 @@ auto SpawnPrimitive(
     const ShapeT&                   physicsShape,
     const SpawnParams&              params
 ) -> Entity {
-    auto shapeColor = params.color;
-    if (!(shapeColor.w >= 0.0f)) {
-        shapeColor = {0.8f, 0.4f, 0.2f, 1.0f};
-    }
+    const FVec4 shapeColor = ResolvePrimitiveColor(params, FVec4 {0.8f, 0.4f, 0.2f, 1.0f});
 
-    Entity e             = reg.Create();
-    auto [matAsset, mat] = AcquireProceduralMaterial(gfx, assets, params, shapeColor, params.roughness, params.metallic);
+    Entity      e              = reg.Create();
+    const float shapeRoughness = params.hasRoughnessOverride ? params.roughness : 0.5f;
+    const float shapeMetallic  = params.hasMetallicOverride ? params.metallic : 0.0f;
+    auto [matAsset, mat]       = AcquireProceduralMaterial(gfx, assets, params, shapeColor, shapeRoughness, shapeMetallic);
     const auto worldMat  = SpawnMatrix(params);
 
     reg.Add(e, Components::NameComponent {.name = String64(std::string(shapeName) + "_" + std::to_string(e.index))});
@@ -556,26 +558,22 @@ auto SpawnPrimitive(
     reg.Add(e, Components::PBRComponent {.roughness = mat.roughnessFactor, .metallic = mat.metallicFactor});
 
     if (params.createPhysics && pc) {
-        const Physics::CollisionFilter filter {.category = params.physicsCategory, .mask = params.physicsMask};
-        const Physics::Sensor          sensor {
-            .enabled = params.isSensor, .detectStaticBodies = params.sensorDetectStaticBodies};
+        const Physics::Pose pose {.position = params.position, .rotation = params.rotation};
         if (params.isStaticPhysics && !params.isKinematicPhysics) {
-            const auto body = pc->CreateBody(
-                physicsShape, Physics::StaticBody {.position = params.position, .rotation = params.rotation}, filter, sensor);
-            if (params.isSensor) {
+            const auto body = pc->CreateStaticBody(physicsShape, pose, params.bodyModifiers);
+            if (params.bodyModifiers.isSensor) {
                 reg.Add(e, Components::SensorComponent {.bodyID = body});
             } else {
                 reg.Add(e, Components::StaticBodyComponent {.bodyID = body});
             }
         } else if (params.isStaticPhysics) {
-            const auto body = pc->CreateBody(
-                physicsShape, Physics::KinematicBody {.position = params.position, .rotation = params.rotation}, filter, sensor);
+            const auto body = pc->CreateKinematicBody(physicsShape, pose, params.bodyModifiers);
             reg.Add(e, Components::KinematicBodyComponent {.bodyID = body});
         } else {
-            const auto body = pc->CreateBody(
-                physicsShape,
-                Physics::DynamicBody {.position = params.position, .rotation = params.rotation, .startAsleep = params.startAsleep},
-                filter, sensor);
+            const auto body = pc->CreateDynamicBody(
+                physicsShape, pose,
+                Physics::DynamicMotion {.velocity = params.velocity, .startAsleep = params.startAsleep},
+                params.bodyModifiers);
             reg.Add(e, Components::DynamicBodyComponent {.bodyID = body});
         }
     }
@@ -594,9 +592,7 @@ auto CreateSphereInternal(
     bool                            buildBLAS
 ) -> std::expected<Entity, ErrorCode> {
     SpawnParams resolved = params;
-    if (resolved.color.w < 0.0f) {
-        resolved.color = {0.8f, 0.4f, 0.2f, 1.0f};
-    }
+    resolved.color       = ResolvePrimitiveColor(params, FVec4 {0.8f, 0.4f, 0.2f, 1.0f});
     const float maxScale = std::max({params.scale.x, params.scale.y, params.scale.z});
     auto        meshAssetRes = AcquireProceduralMesh(
         gfx, assets,
@@ -620,9 +616,7 @@ auto CreateCylinderInternal(
     bool                            buildBLAS
 ) -> std::expected<Entity, ErrorCode> {
     SpawnParams resolved = params;
-    if (resolved.color.w < 0.0f) {
-        resolved.color = {0.8f, 0.4f, 0.2f, 1.0f};
-    }
+    resolved.color       = ResolvePrimitiveColor(params, FVec4 {0.8f, 0.4f, 0.2f, 1.0f});
     const float maxScale = std::max({params.scale.x, params.scale.y, params.scale.z});
     auto        meshAssetRes = AcquireProceduralMesh(
         gfx, assets,
@@ -651,9 +645,7 @@ auto CreateConeInternal(
     bool                            buildBLAS
 ) -> std::expected<Entity, ErrorCode> {
     SpawnParams resolved = params;
-    if (resolved.color.w < 0.0f) {
-        resolved.color = {0.8f, 0.4f, 0.2f, 1.0f};
-    }
+    resolved.color       = ResolvePrimitiveColor(params, FVec4 {0.8f, 0.4f, 0.2f, 1.0f});
     const float maxScale = std::max({params.scale.x, params.scale.y, params.scale.z});
     auto        meshAssetRes = AcquireProceduralMesh(
         gfx, assets,
@@ -681,17 +673,23 @@ auto CreatePlaneInternal(
     const SpawnParams&              params,
     bool                            buildBLAS
 ) -> std::expected<Entity, ErrorCode> {
+    const FVec4 planeColor = params.hasColorOverride
+                                 ? params.color
+                                 : (color.w >= 0.0f ? color : ResolvePrimitiveColor(params, FVec4 {0.6f, 0.6f, 0.6f, 1.0f}));
+    const float maxScale   = std::max({std::abs(params.scale.x), std::abs(params.scale.y), std::abs(params.scale.z)});
     auto meshAssetRes = AcquireProceduralMesh(
         gfx, assets,
-        ProceduralMeshRecipe {.shape = ProceduralShape::Plane, .dimensions = FVec3 {extent, 0.0f, 0.0f}, .color = color, .buildBLAS = buildBLAS}
+        ProceduralMeshRecipe {.shape = ProceduralShape::Plane, .dimensions = FVec3 {extent, 0.0f, 0.0f}, .color = planeColor, .buildBLAS = buildBLAS}
     );
     if (!meshAssetRes) [[unlikely]] {
         return std::unexpected(meshAssetRes.error());
     }
     const AssetID meshAsset = *meshAssetRes;
 
-    Entity e             = reg.Create();
-    auto [matAsset, mat] = AcquireProceduralMaterial(gfx, assets, params, color, 0.35f, 0.15f);
+    Entity      e              = reg.Create();
+    const float planeRoughness = params.hasRoughnessOverride ? params.roughness : 0.35f;
+    const float planeMetallic  = params.hasMetallicOverride ? params.metallic : 0.15f;
+    auto [matAsset, mat]       = AcquireProceduralMaterial(gfx, assets, params, planeColor, planeRoughness, planeMetallic);
     const auto worldMat  = SpawnMatrix(params);
 
     reg.Add(e, Components::NameComponent {.name = String64("Plane_" + std::to_string(e.index))});
@@ -700,18 +698,15 @@ auto CreatePlaneInternal(
 
     reg.Add(
         e, Components::MeshComponent {
-               .meshAsset = meshAsset, .materialAsset = matAsset, .cullRadius = extent * 2.0f, .flags = params.drawFlags}
+               .meshAsset = meshAsset, .materialAsset = matAsset, .cullRadius = extent * maxScale * 2.0f, .flags = params.drawFlags}
     );
     reg.Add(e, Components::PBRComponent {.roughness = mat.roughnessFactor, .metallic = mat.metallicFactor});
 
     if (params.createPhysics && pc) {
-        const Physics::Plane           shape {};
-        const Physics::CollisionFilter filter {.category = params.physicsCategory, .mask = params.physicsMask};
-        const Physics::Sensor          sensor {
-            .enabled = params.isSensor, .detectStaticBodies = params.sensorDetectStaticBodies};
-        const auto                     body = pc->CreateBody(
-            shape, Physics::StaticBody {.position = params.position, .rotation = params.rotation}, filter, sensor);
-        if (params.isSensor) {
+        const Physics::Plane shape {};
+        const Physics::Pose  pose {.position = params.position, .rotation = params.rotation};
+        const auto           body = pc->CreateStaticBody(shape, pose, params.bodyModifiers);
+        if (params.bodyModifiers.isSensor) {
             reg.Add(e, Components::SensorComponent {.bodyID = body});
         } else {
             reg.Add(e, Components::StaticBodyComponent {.bodyID = body});

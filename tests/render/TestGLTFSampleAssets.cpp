@@ -18,6 +18,7 @@
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include "helpers/HeadlessEngineFixture.hpp"
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/ECS/Components.hpp>
@@ -166,8 +167,8 @@ struct GLTFSampleAssetsTestSuite {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }
 
-            const auto instancesRes = assets.Instantiate(uploaded->hash);
-            const uint32_t spawned  = instancesRes.has_value() ? static_cast<uint32_t>(instancesRes->size()) : 0u;
+            const auto     instances = ZHLN::Test::Scene::SpawnPrefab(assets, uploaded->hash);
+            const uint32_t spawned   = static_cast<uint32_t>(instances.size());
             if (!ZHLN::Test::ExpectGt(spawned, 0u)) {
                 return std::unexpected(SampleAssetsError::SpawnFailed);
             }

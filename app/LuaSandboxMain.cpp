@@ -105,7 +105,7 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
         env.skyHorizon      = {0.40f, 0.55f, 0.72f, 1.0f};
         engine.Graphics()->ApplySettings(env);
 
-        engine.Assets()->SpawnPlane(30.0f, {0.25f, 0.29f, 0.34f, 1.0f}, ZHLN::COM::SpawnPhysicsDesc {});
+        (void)engine.Assets()->SpawnStatic(ZHLN::COM::PlaneMeshDesc {.extent = 30.0f, .color = ZHLN::FVec4 {0.25f, 0.29f, 0.34f, 1.0f}});
         SpawnCubeGrid(engine);
         SpawnLights(engine, state.lampPos);
 
@@ -172,19 +172,15 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
         const float yaw     = camera->camera.yaw.ToRadians().value;
         const float pitch   = camera->camera.pitch.ToRadians().value;
         const FVec3 forward = FVec3 {std::cos(yaw) * std::cos(pitch), std::sin(pitch), std::sin(yaw) * std::cos(pitch)}.Normalized();
-        const auto  cube    = engine.Assets()->SpawnBox(
-            {0.30f, 0.30f, 0.30f},
-            ZHLN::COM::SpawnPose {.position = (camera->camera.position + forward * 2.0f).Cast<double>()},
-            ZHLN::COM::SpawnPhysicsDesc {.isStatic = false},
+        const auto  cube    = engine.Assets()->SpawnDynamic(
+            ZHLN::COM::BoxMeshDesc {.halfExtents = {0.30f, 0.30f, 0.30f}},
+            ZHLN::Physics::Pose {.position = (camera->camera.position + forward * 2.0f).Cast<double>()},
             ZHLN::COM::SpawnVisualOverride {.color = FVec4 {1.0f, 0.75f, 0.28f, 1.0f}}
         );
-        if (cube == ZHLN::Entity {}) {
+        if (!cube) {
             return;
         }
-        if (auto body = reg.Get<ZHLN::Components::DynamicBodyComponent>(cube);
-            body != nullptr && body->bodyID != ZHLN::Physics::DynamicBodyID {}) {
-            engine.Simulation()->AddImpulse(body->bodyID, forward * launchSpeed);
-        }
+        engine.Simulation()->AddImpulse(cube->body, forward * launchSpeed);
         if (engine.Audio()->Initialized()) {
             engine.Audio()->PostEvent(ZHLN::AudioEvent {
                 .type = ZHLN::AudioEventType::ProceduralBeep, .volume = 0.22f, .param1 = 620.0f, .duration = 0.10f,
@@ -202,10 +198,9 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
             const double x      = (static_cast<double>(i % 8) - 2.0) * 1.65 + (_launch->seed != 0 ? static_cast<double>(jitter()) : 0.0);
             const double z      = (static_cast<double>(i / 8) * 1.65) + (_launch->seed != 0 ? static_cast<double>(jitter()) : 0.0);
             const float  stripe = static_cast<float>(i % 5);
-            engine.Assets()->SpawnBox(
-                {0.55f, 0.55f, 0.55f},
-                ZHLN::COM::SpawnPose {.position = {x, 2.5 + static_cast<double>(stripe) * 0.35, z}},
-                ZHLN::COM::SpawnPhysicsDesc {.isStatic = false},
+            (void)engine.Assets()->SpawnDynamic(
+                ZHLN::COM::BoxMeshDesc {.halfExtents = {0.55f, 0.55f, 0.55f}},
+                ZHLN::Physics::Pose {.position = {x, 2.5 + static_cast<double>(stripe) * 0.35, z}},
                 ZHLN::COM::SpawnVisualOverride {.color = FVec4 {0.35f + stripe * 0.10f, 0.6f, 0.9f - stripe * 0.10f, 1.0f}}
             );
         }

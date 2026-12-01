@@ -167,7 +167,7 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
         if (!raster) {
             return raster.error();
         }
-        return graphics->CreateTexture(name, std::as_bytes(std::span(raster->pixels)), Extent2D {raster->width, raster->height}, isSRGB);
+        return graphics->CreateNamedTexture(name, Extent2D {raster->width, raster->height}, std::as_bytes(std::span(raster->pixels)), isSRGB);
     }
 
     auto UploadVirtualTexture(
@@ -192,7 +192,7 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
         if (!raster) {
             return raster.error();
         }
-        return graphics->CreateTexture(name, std::as_bytes(std::span(raster->pixels)), Extent2D {raster->width, raster->height}, isSRGB);
+        return graphics->CreateNamedTexture(name, Extent2D {raster->width, raster->height}, std::as_bytes(std::span(raster->pixels)), isSRGB);
     }
 
   private:

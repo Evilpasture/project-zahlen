@@ -22,6 +22,7 @@ if(TARGET zahlen_project_light_client)
 
     target_link_libraries(${TARGET_NAME} PRIVATE
         zahlen_engine
+        zahlen_test_support
         zahlen_project_light_client
     )
 
@@ -64,6 +65,7 @@ if(TARGET zahlen_project_light_client)
 
     target_link_libraries(${TARGET_NAME} PRIVATE
         zahlen_engine
+        zahlen_test_support
         zahlen_project_light_client
     )
 

@@ -132,23 +132,9 @@ class ErrorRegistry final: public Implements<ErrorRegistry, IErrorRegistry> {
 
 } // namespace
 
-auto CreateErrorRegistryRaw(const ChainInNode* config, const uint64_t contractHash) noexcept -> Result<IErrorRegistry*> {
+auto CreateErrorRegistryRaw(IErrorRegistry* const seed, const uint64_t contractHash) noexcept -> Result<IErrorRegistry*> {
     if (contractHash != ErrorRegistryContractHash()) {
         return Error::LayoutMismatch;
-    }
-    // The chain can seed the new registry from one the caller already holds --
-    // typically the one that recorded why their previous engine failed.
-    IErrorRegistry* seed = nullptr;
-    if (config != nullptr) {
-        const Result<void> read = DispatchInChain<ErrorConfig>(config, [&]<typename Node>(const Node& node) -> Result<void> {
-            if constexpr (std::is_same_v<Node, ErrorConfig>) {
-                seed = node.registry;
-            }
-            return {};
-        });
-        if (!read.HasValue()) {
-            return read.error;
-        }
     }
 
     auto* registry = new (std::nothrow) ErrorRegistry();

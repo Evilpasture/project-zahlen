@@ -658,7 +658,7 @@ struct BSPMaterialsTestSuite {
                 ZHLN::BSP::ApplyVmtLighting(vfs, parsed.material, desc);
                 if (!ZHLN::Test::ExpectTrue(desc.envReflection.has_value()) || !ZHLN::Test::ExpectTrue(desc.envReflection->environmentReflectionEnabled) ||
                     !ZHLN::Test::ExpectTrue(desc.envReflection->environmentReflectionAlphaMask) ||
-                    !ZHLN::Test::ExpectEq(desc.config.alphaMode, uint32_t {0}) ||
+                    !ZHLN::Test::ExpectTrue(desc.config.alphaMode == ZHLN::COM::AlphaMode::Opaque) ||
                     !ZHLN::Test::ExpectInRange(desc.envReflection->environmentReflectionFactor, 0.249f, 0.251f) ||
                     !ZHLN::Test::ExpectInRange(desc.config.roughness, 0.599f, 0.601f) || !ZHLN::Test::ExpectInRange(desc.config.metallic, 0.0f, 0.0f)) {
                     return Fail();

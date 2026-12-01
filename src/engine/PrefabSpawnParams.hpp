@@ -4,10 +4,9 @@
 #pragma once
 
 // Internal resolved spawn configuration assembled inside src/engine/com/Engine.cpp
-// from orthogonal COM::InChain spawn slices (SpawnPose, SpawnPhysicsDesc,
-// SpawnVisualOverride, SpawnAnimationDesc, SpawnLightingDesc, MaterialID,
-// MaterialConfig, Physics::Sensor, Physics::CollisionFilter). Never crosses
-// the COM boundary.
+// from orthogonal COM::InChain spawn slices (Physics::Pose, Physics::DynamicMotion,
+// SpawnVisualOverride, DrawFlags, PrefabSpawnFlags, MaterialID, MaterialConfig,
+// and role-legal Physics modifiers). Never crosses the COM boundary.
 
 #include <Zahlen/Core/AssetID.hpp>
 #include <Zahlen/Math/Matrix.hpp>
@@ -15,6 +14,7 @@
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
 #include <Zahlen/Render/Types.hpp>
+#include <physics/Physics.hpp>
 #include <render/Material.hpp>
 #include <cstdint>
 
@@ -24,20 +24,20 @@ struct SpawnParams {
     ZHLN::DVec3 position {};
     ZHLN::Quat  rotation = ZHLN::Quat::Identity();
     ZHLN::FVec3 scale    {1.0f, 1.0f, 1.0f};
+    ZHLN::FVec3 velocity {};
 
-    bool     createPhysics            = false;
-    bool     useBoxColliders          = false;
-    bool     isStaticPhysics          = true;
-    bool     isKinematicPhysics       = false;
-    bool     isSensor                 = false;
-    bool     sensorDetectStaticBodies = false;
-    bool     startAsleep              = false;
-    bool     isAnimated               = false;
-    bool     hasVisualOverride        = false;
-    uint32_t physicsCategory          = 0xFFFFFFFFU;
-    uint32_t physicsMask              = 0xFFFFFFFFU;
+    bool createPhysics          = false;
+    bool useBoxColliders        = false;
+    bool isStaticPhysics        = true;
+    bool isKinematicPhysics     = false;
+    bool startAsleep            = false;
+    bool isAnimated             = false;
+    bool emissiveVirtualLights  = false;
+    bool hasColorOverride       = false;
+    bool hasRoughnessOverride   = false;
+    bool hasMetallicOverride    = false;
 
-    bool emissiveVirtualLights = false;
+    Physics::BodyModifiers bodyModifiers {};
 
     DrawFlags drawFlags = DrawFlags::None;
 

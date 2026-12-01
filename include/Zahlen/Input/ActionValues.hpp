@@ -354,11 +354,6 @@ enum class InputBindingParseError : uint8_t {
     InvalidNumericValue ZHLN_ANNOTATION(ZHLN::Description<"Input bindings line contains an invalid numeric parameter"> {}),
 };
 
-struct ActionRebindConfig {
-    uint32_t     slotIndex = 0;
-    InputBinding binding {};
-};
-
 struct InputRoutingConfig {
     SeatRoutingPolicy policy                = SeatRoutingPolicy::SharePrimarySeat;
     SeatMask          keyboardMouseSeatMask = SeatMask::FromSeat(kPrimarySeat);
@@ -371,7 +366,6 @@ static_assert(std::is_standard_layout_v<Axis2DValue> && std::is_trivially_copyab
 static_assert(std::is_standard_layout_v<InputBinding>);
 static_assert(std::is_standard_layout_v<ActionMapConfig> && std::is_trivially_copyable_v<ActionMapConfig>);
 static_assert(std::is_standard_layout_v<ActionConfig> && std::is_trivially_copyable_v<ActionConfig>);
-static_assert(std::is_standard_layout_v<ActionRebindConfig> && std::is_trivially_copyable_v<ActionRebindConfig>);
 static_assert(std::is_standard_layout_v<InputRoutingConfig> && std::is_trivially_copyable_v<InputRoutingConfig>);
 
 } // namespace ZHLN

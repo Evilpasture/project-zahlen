@@ -128,9 +128,7 @@ class System {
         if (m_initialized && m_generation == engine.DeviceGeneration())
             return {};
         const auto pixels  = GenerateBulletHoleTexture(128);
-        const auto texture = engine.Graphics()->CreateTexture(
-            COM::InChain(COM::TextureCreateInfo {.pixels = std::as_bytes(std::span(pixels)), .extent = {128, 128}, .isSRGB = true})
-        );
+        const auto texture = engine.Graphics()->CreateTexture({128, 128}, std::as_bytes(std::span(pixels)), true);
         if (!texture.HasValue())
             return std::unexpected(texture.error);
         const auto oldTexture = m_defaultHoleTex;

@@ -18,6 +18,7 @@
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include "helpers/HeadlessEngineFixture.hpp"
 #include "helpers/ImageTesting.hpp"
 #include <Zahlen/Math/Camera.hpp>
@@ -94,40 +95,30 @@ enum class SceneBuild : uint8_t { Ok, Material, Camera };
         }
     );
 
-    const auto wallMat = renderCtx.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = kWallRed, .metallic = 0.0f, .roughness = 1.0f});
-    if (!wallMat.HasValue()) {
+    const auto wallMat = ZHLN::Test::Scene::MakeMat(renderCtx, kWallRed, 1.0f, 0.0f);
+    if (!wallMat) {
         return SceneBuild::Material;
     }
 
-    (void)engine.Assets()->SpawnBox(
-        {4.0f, 3.0f, 0.08f},
-        ZHLN::COM::SpawnPose {.position = {0.0, 0.0, -1.0}},
-        *wallMat
-    );
+    ZHLN::Test::Scene::AddBox(engine, {4.0f, 3.0f, 0.08f}, {0.0, 0.0, -1.0}, wallMat);
 
     if (pane != PaneKind::None) {
-        const bool glass = pane == PaneKind::Glass;
-        const auto paneMat = renderCtx.CreateMaterial(
+        const bool glass   = pane == PaneKind::Glass;
+        const auto paneMat = ZHLN::Test::Scene::MakeMat(
+            renderCtx,
             ZHLN::COM::MaterialConfig {
                 .baseColor   = glass ? kPaneCyan : kPaneOpaqueCyan,
                 .metallic    = 0.0f,
                 .roughness   = 0.15f,
-                .alphaMode   = glass ? 2u : 0u,
-                .doubleSided = true,
-                .alphaBlend  = glass
+                .alphaMode   = glass ? ZHLN::COM::AlphaMode::Blend : ZHLN::COM::AlphaMode::Opaque,
+                .doubleSided = true
             }
         );
-        if (!paneMat.HasValue()) {
-            return SceneBuild::Material;
-        }
-        const auto queriedPane = renderCtx.FindMaterial(*paneMat);
-        if (!queriedPane.HasValue() || (glass && queriedPane.value.alphaMode != 2u)) {
+        if (!paneMat) {
             return SceneBuild::Material;
         }
 
-        const ZHLN::Entity paneEnt = engine.Assets()->SpawnBox(
-            {1.0f, 1.0f, 0.04f}, *paneMat
-        );
+        const ZHLN::Entity paneEnt = ZHLN::Test::Scene::AddBox(engine, {1.0f, 1.0f, 0.04f}, {0.0, 0.0, 0.0}, paneMat);
         if (glass) {
             registry.Patch<ZHLN::Components::MeshComponent>(paneEnt, [](auto& mesh) { mesh.flags |= ZHLN::DrawFlags::ExcludeFromTLAS; });
         }
@@ -307,49 +298,37 @@ struct TransparentMaterialsTestSuite {
                     transmissionPixels[pixel] = x < side / 2 ? 0u : 255u;
                 }
             }
-            const auto mask = rc.CreateTexture(std::as_bytes(std::span {maskPixels}), {side, side}, true);
-            const auto transmission = rc.CreateTexture(std::as_bytes(std::span {transmissionPixels}), {side, side}, false);
-            if (!mask || !transmission) {
-                if (mask) rc.UnloadTexture(*mask);
-                if (transmission) rc.UnloadTexture(*transmission);
+            const auto mask         = ZHLN::Test::Scene::MakeTex(rc, {side, side}, std::as_bytes(std::span {maskPixels}), true);
+            const auto transmission = ZHLN::Test::Scene::MakeTex(rc, {side, side}, std::as_bytes(std::span {transmissionPixels}), false);
+            if (!mask.IsValid() || !transmission.IsValid()) {
+                if (mask.IsValid()) rc.UnloadTexture(mask);
+                if (transmission.IsValid()) rc.UnloadTexture(transmission);
                 return std::unexpected(TransparentMaterialError::MaterialCreationFailed);
             }
             ZHLN::defer _([&] {
                 engine->ClearScene();
-                rc.UnloadTexture(*mask);
-                rc.UnloadTexture(*transmission);
+                rc.UnloadTexture(mask);
+                rc.UnloadTexture(transmission);
             });
 
-            const auto wallMat = rc.CreateMaterial(ZHLN::COM::MaterialConfig {
-                .baseColor = {1.0f, 1.0f, 1.0f, 1.0f}, .emissive = {2.0f, 2.0f, 2.0f}, .metallic = 0.0f, .roughness = 1.0f
-            });
-            const auto paneMat = rc.CreateMaterial(
+            const auto wallMat = ZHLN::Test::Scene::MakeMat(rc, {1.0f, 1.0f, 1.0f, 1.0f}, 1.0f, 0.0f, {2.0f, 2.0f, 2.0f});
+            const auto paneMat = ZHLN::Test::Scene::MakeMat(
+                rc,
                 ZHLN::COM::MaterialConfig {
                     .baseColor   = {1.0f, 1.0f, 1.0f, 1.0f},
                     .metallic    = 0.0f,
                     .roughness   = 0.05f,
                     .alphaCutoff = 0.5f,
-                    .albedoMap   = *mask,
-                    .alphaMode   = 1
+                    .albedoMap   = mask,
+                    .alphaMode   = ZHLN::COM::AlphaMode::Mask
                 },
-                ZHLN::COM::MaterialTransmissionDesc {.transmissionMap = *transmission, .transmissionFactor = 1.0f}
+                ZHLN::COM::MaterialTransmissionDesc {.transmissionMap = transmission, .transmissionFactor = 1.0f}
             );
             if (!wallMat || !paneMat) {
                 return std::unexpected(TransparentMaterialError::MaterialCreationFailed);
             }
-            const auto paneView = rc.InspectMaterial(*paneMat);
-            if (!paneView.has_value() ||
-                (*paneView)->Config().alphaMode != 1u || (*paneView)->Transmission().transmissionMap != *transmission) {
-                return std::unexpected(TransparentMaterialError::MaterialCreationFailed);
-            }
-            (void)engine->Assets()->SpawnBox(
-                {4.0f, 3.0f, 0.04f},
-                ZHLN::COM::SpawnPose {.position = {0.0, 0.0, -1.0}},
-                *wallMat
-            );
-            const ZHLN::Entity pane = engine->Assets()->SpawnBox(
-                {1.0f, 1.0f, 0.02f}, *paneMat
-            );
+            ZHLN::Test::Scene::AddBox(*engine, {4.0f, 3.0f, 0.04f}, {0.0, 0.0, -1.0}, wallMat);
+            const ZHLN::Entity pane = ZHLN::Test::Scene::AddBox(*engine, {1.0f, 1.0f, 0.02f}, {0.0, 0.0, 0.0}, paneMat);
             reg.Patch<ZHLN::Components::MeshComponent>(pane, [](auto& mesh) { mesh.flags |= ZHLN::DrawFlags::ExcludeFromTLAS; });
             ZHLN::Test::Headless::TickFrames(*engine, 6);
             const auto frame = ZHLN::Test::Headless::Capture(*engine, "masked_transmission.ppm");

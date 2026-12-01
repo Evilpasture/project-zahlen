@@ -9,6 +9,36 @@ set(ZHLN_OPTIONAL_INCLUDE_ROOTS
     ${PROJECT_SOURCE_DIR}/gameplay/ProjectLight
 )
 
+add_library(zahlen_test_support STATIC
+    helpers/TestScene.cpp
+)
+
+set_target_properties(zahlen_test_support PROPERTIES
+    CXX_STANDARD 26
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
+)
+
+target_link_libraries(zahlen_test_support PUBLIC
+    zahlen_engine
+)
+
+target_include_directories(zahlen_test_support PRIVATE
+    ${PROJECT_SOURCE_DIR}/include
+    ${PROJECT_SOURCE_DIR}/tests
+)
+
+zahlen_enable_reflection(zahlen_test_support)
+
+if(USE_SANITIZERS)
+    target_compile_options(zahlen_test_support PRIVATE
+        -fsanitize=address,undefined
+        -fno-sanitize=vptr
+        -fno-omit-frame-pointer
+    )
+    target_compile_definitions(zahlen_test_support PRIVATE __ASAN_ENABLED__)
+endif()
+
 set(ZHLN_CPU_TEST_SOURCES
     asset_cooking/TestRadiance.cpp
     assets/TestCooker.cpp
@@ -67,6 +97,7 @@ set_target_properties(ztest_cpu PROPERTIES
 
 target_link_libraries(ztest_cpu PRIVATE
     zahlen_engine
+    zahlen_test_support
     zahlen_asset_cooking
     zahlen_image
     zahlen_application

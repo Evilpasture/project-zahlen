@@ -7,16 +7,15 @@
 //
 // The error registry is a standalone refcounted COM object, created via
 // CreateErrorRegistryRaw *before* CreateEngineRaw / CreateLogicWorldRaw and
-// handed to them through an ErrorConfig chain node. That ordering is the
-// point: when engine creation fails, the caller still holds the registry and
-// can Describe the returned ErrorCode. Registration copies every string into
-// registry-owned storage, so a plugin may register its enums, be dlclosed,
-// and leave no dangling pointers behind.
+// handed directly to them as a nullable IErrorRegistry* parameter. That
+// ordering is the point: when engine creation fails, the caller still holds
+// the registry and can Describe the returned ErrorCode. Registration copies
+// every string into registry-owned storage, so a plugin may register its
+// enums, be dlclosed, and leave no dangling pointers behind.
 
 #include <Zahlen/Core/ErrorDescribe.hpp>
 #include <Zahlen/COM/ErrorTypes.hpp>
 #include <Zahlen/Common.h>
-#include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
@@ -96,11 +95,12 @@ template <typename E>
     );
 }
 
-// Exported by libzahlen_engine. The returned registry has one reference,
-// already taken -- adopt it, do not AddRef it.
+// Exported by libzahlen_engine. Pass an optional `seed` registry to carry its
+// last recorded error into the new registry. The returned registry has one
+// reference, already taken -- adopt it, do not AddRef it.
 ZHLN_API auto CreateErrorRegistryRaw(
-    const ChainInNode* config       = nullptr,
-    uint64_t           contractHash = ErrorRegistryContractHash()
+    IErrorRegistry* seed         = nullptr,
+    uint64_t        contractHash = ErrorRegistryContractHash()
 ) noexcept -> Result<IErrorRegistry*>;
 
 static_assert(AuditFunctionABI<&CreateErrorRegistryRaw>(), "CreateErrorRegistryRaw violates the COM ABI rules.");
@@ -118,9 +118,9 @@ static_assert(AuditFunctionABI<&CreateErrorRegistryRaw>(), "CreateErrorRegistryR
     return std::format("error {:#010x}:{}", code.CategoryHash(), code.Value());
 }
 
-[[nodiscard]] inline auto CreateErrorRegistry(const ChainInNode* config = nullptr) noexcept
+[[nodiscard]] inline auto CreateErrorRegistry(IErrorRegistry* seed = nullptr) noexcept
     -> std::expected<Ref<IErrorRegistry>, ErrorCode> {
-    const Result<IErrorRegistry*> created = CreateErrorRegistryRaw(config);
+    const Result<IErrorRegistry*> created = CreateErrorRegistryRaw(seed);
     if (!created.HasValue()) return std::unexpected(created.error);
     return Ref<IErrorRegistry>::Adopt(created.value);
 }

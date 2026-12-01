@@ -124,14 +124,14 @@ to attach to.
 
 For the count to move at all, ambient `ZHLN::Log` lines have to reach the capture
 sink. `COM::CreateEngineRaw` installs the logger it is going to use as the process
-ambient sink in both cases -- one the chain supplied, or the console default it
+ambient sink in both cases -- one the caller supplied, or the default hub it
 mints -- so ambient lines share the engine's format and level. A minted hub must not
 swallow what the host already installed, though: whatever sink was installed before
-creation (in a test, the sink `CaptureHub()` publishes) is chained into the minted hub
-through its `LoggerConfig`, which is what makes the counters live -- and what keeps the
-minted hub from adding a console sink of its own. Tests get that chain without
-asking for it; a host that installed its own sink before creating an engine keeps
-receiving lines after it.
+creation (in a test, the sink `CaptureHub()` publishes) is attached to the minted hub
+with `ConsoleSinkConfig{.enabled = false}` + `AddSink(...)`, which is what makes the
+counters live -- and what keeps the minted hub from adding a console sink of its own.
+Tests get that wiring without asking for it; a host that installed its own sink before
+creating an engine keeps receiving lines after it.
 
 What is *not* exercised in-tree: `Engine::ProvokeDeviceLost`, the C++ entry point
 that provokes a real loss rather than a deliberate reset. The test surface is COM,
@@ -161,8 +161,8 @@ The runner now captures engine logs per test instead of streaming them:
   severity to `Off`. Silence comes from there being no console sink in the default
   hub at all -- not from the process default gating anything -- so an engine that
   mints a hub still takes its level from `AppConfig::logLevel`; that hub has no
-  console sink precisely because the capture sink is chained in through its
-  `LoggerConfig`.
+  console sink precisely because `ConsoleSinkConfig{.enabled = false}` suppresses
+  the default console sink when forwarding to the active host sink.
 - `ZHLN_TEST_LOG=verbose` disables the capture and streams engine logs,
   for debugging.
 - Panics bypass suppression, so a fatal always prints.

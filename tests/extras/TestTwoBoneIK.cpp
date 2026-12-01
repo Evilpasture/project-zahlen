@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include <Animation/Context.hpp>
 #include <Animation/AnimationSystem.hpp>
 #include <Animation/Components.hpp>
@@ -9,7 +10,6 @@
 #include <Animation/PrefabRig.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/ILogicWorld.hpp>
-#include <Zahlen/COM/LogicWorldFactory.hpp>
 #include <Zahlen/Core/AssetID.hpp>
 #include <Zahlen/ECS/Components.hpp>
 #include <Zahlen/Math/Matrix.hpp>
@@ -173,7 +173,7 @@ struct TwoBoneIKTestSuite {
 
         std::expected<void, ZHLN::ErrorCode> two_bone_ik_ecs_step_tracks_world_target_entity() {
             constexpr ZHLN::AssetID kAsset {303};
-            auto worldRes = ZHLN::COM::CreateLogicWorld();
+            auto worldRes = ZHLN::Test::Scene::CreateLogicWorld();
             ZHLN::Test::ExpectTrue(worldRes.has_value());
             auto& entities = *(*worldRes)->Entities();
 

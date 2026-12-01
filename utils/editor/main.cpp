@@ -19,20 +19,7 @@ namespace {
 auto Run(const ZHLN::EngineConfig& config, const std::filesystem::path& scenePath, uint32_t frames, bool rasterOnly) -> std::expected<void, ZHLN::ErrorCode> {
     using namespace ZHLN;
     ProcessScope process;
-    auto         created = COM::CreateEngine(
-        COM::InChain(
-            COM::AppConfig {.appName = config.appName, .logLevel = config.logLevel, .maxFramesPerSecond = config.fpsLimit},
-            COM::WindowConfig {
-                .width = config.width, .height = config.height, .fullscreen = config.fullscreen, .vsync = config.vsync, .headless = config.headless
-            },
-            COM::RenderConfig {
-                .validationMode        = config.validationMode,
-                .enableMeshShading     = config.enableMeshShading,
-                .initialPipelineBinary = config.initialPipelineBinaryData
-            },
-            config.physics, COM::DiagnosticsInfo {.crashDumpPath = std::string_view(config.crashDumpPath)}
-        )
-    );
+    auto         created = COM::CreateEngine(config);
     if (!created)
         return std::unexpected(created.error());
     auto   engine = std::move(*created);

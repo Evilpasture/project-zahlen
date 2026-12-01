@@ -3,11 +3,11 @@
 
 #include "PerfBaseline.hpp"
 #include "TestsFramework.hpp"
+#include "helpers/TestScene.hpp"
 #include <UI/GUI.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/ILogicWorld.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
-#include <Zahlen/COM/LogicWorldFactory.hpp>
 #include <Zahlen/Core/Array.hpp>
 #include <Zahlen/Core/HashMap.hpp>
 #include <Zahlen/Core/MemoryPool.hpp>
@@ -51,22 +51,24 @@ struct PerformanceTestSuite {
         }
 
         auto isolated_03_com_entities_and_physics_throughput() -> std::expected<void, ZHLN::ErrorCode> {
-            auto worldRes = ZHLN::COM::CreateLogicWorld();
+            auto worldRes = ZHLN::Test::Scene::CreateLogicWorld();
             ZHLN::Test::ExpectTrue(worldRes.has_value());
             auto& world = **worldRes;
             auto& ents  = *world.Entities();
             auto& sim   = *world.Simulation();
 
-            (void) sim.CreateBody(
-                ZHLN::Physics::Box {.halfExtents = {50.0f, 0.5f, 50.0f}}, ZHLN::Physics::StaticBody {.position = {0.0, -0.5, 0.0}}
-            );
+            (void) ZHLN::Test::Scene::AddStaticBoxBody(sim, {50.0f, 0.5f, 50.0f}, {0.0, -0.5, 0.0});
             std::vector<ZHLN::Entity> spawned;
             spawned.reserve(128);
             for (uint32_t i = 0; i < 128; ++i) {
-                const auto b = sim.CreateBoxBody({0.25f, 0.25f, 0.25f}, {.position = {static_cast<double>(i % 16) - 8.0, 2.0 + (i / 16), 0.0}});
+                const auto b = ZHLN::Test::Scene::AddDynamicBoxBody(
+                    sim,
+                    {0.25f, 0.25f, 0.25f},
+                    {static_cast<double>(i % 16) - 8.0, 2.0 + (i / 16), 0.0}
+                );
                 spawned.push_back(ents.Spawn(
                     ZHLN::Components::TransformComponent {.position = {static_cast<float>(i), 1.0f, 0.0f}},
-                    ZHLN::Components::DynamicBodyComponent {.bodyID = b.HasValue() ? b.value : ZHLN::Physics::DynamicBodyID {}}
+                    ZHLN::Components::DynamicBodyComponent {.bodyID = b}
                 ));
             }
             for (int step = 0; step < 15; ++step) {

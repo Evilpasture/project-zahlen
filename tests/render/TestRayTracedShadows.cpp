@@ -11,6 +11,7 @@
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include "LightingRTCommon.hpp"
+#include "helpers/TestScene.hpp"
 
 // ============================================================================
 // Test Suite
@@ -52,14 +53,11 @@ struct RayTracedShadowsTestSuite {
                     gfx.rayTracing.enableReflections = true;
                 });
 
-                auto floorMatRes = rc.CreateMaterial(ZHLN::COM::MaterialConfig {.baseColor = {0.55f, 0.55f, 0.55f, 1.0f}, .metallic = 0.0f, .roughness = 0.85f});
-                if (!ZHLN::Test::ExpectTrue(floorMatRes.HasValue())) {
+                const auto floorMat = ZHLN::Test::Scene::MakeMat(rc, {0.55f, 0.55f, 0.55f, 1.0f}, 0.85f, 0.0f);
+                if (!ZHLN::Test::ExpectTrue(floorMat.IsValid())) {
                     return std::unexpected(LightingRTTestError::MaterialCreationFailed);
                 }
-                (void)engine->Assets()->SpawnPlane(
-                    400.0f, {0.55f, 0.55f, 0.55f, 1.0f},
-                    *floorMatRes
-                );
+                ZHLN::Test::Scene::AddFloor(*engine, 400.0f, {0.55f, 0.55f, 0.55f, 1.0f}, floorMat);
 
                 const ZHLN::Entity sunEnt = reg.Spawn();
                 reg.AttachMany(
@@ -98,11 +96,7 @@ struct RayTracedShadowsTestSuite {
                     captureFailed = false;
                     auto& reg = *eng.Entities();
 
-                    const ZHLN::Entity occluder = eng.Assets()->SpawnBox(
-                        {0.5f, 3.0f, 4.0f},
-                        ZHLN::COM::SpawnPose {.position = {0.0, 3.0, -8.0}},
-                        ZHLN::COM::SpawnVisualOverride {.color = {0.7f, 0.7f, 0.7f, 1.0f}}
-                    );
+                    const ZHLN::Entity occluder = ZHLN::Test::Scene::AddColoredBox(eng, {0.5f, 3.0f, 4.0f}, {0.0, 3.0, -8.0}, {0.7f, 0.7f, 0.7f, 1.0f});
 
                     TickFrames(eng, 2);
 
