@@ -65,19 +65,14 @@ struct ReflectionsTestSuite {
                 }
                 ZHLN::Test::Scene::AddBox(*engine, {0.5f, 0.5f, 0.5f}, {0.0, 3.0, 0.0}, emissiveMat);
 
-                const ZHLN::Entity sunEnt = reg.Spawn();
-                reg.AttachMany(
-                    sunEnt,
-                    ZHLN::Components::TransformComponent {
-                        .position = ZHLN::FVec3{0.0f, 50.0f, 40.0f}, .rotation = ZHLN::Quat::FromEulerDegrees({{40.0f, 0.0f, 0.0f}})
-                    },
-                    ZHLN::Components::LightComponent {
-                        .type      = ZHLN::LightType::Sun,
-                        .color     = ZHLN::FVec3{1.0f, 1.0f, 1.0f},
-                        .intensity = 140.0f,
-                        .direction = ZHLN::FVec3{0.0f, 0.75f, 0.66f}.Normalized()
-                    }
-                );
+                (void)ZHLN::Test::Scene::AddLight(reg, {
+                    .kind      = ZHLN::Test::Scene::LightKind::Sun,
+                    .position  = ZHLN::FVec3 {0.0f, 50.0f, 40.0f},
+                    .rotation  = ZHLN::Quat::FromEulerDegrees({{40.0f, 0.0f, 0.0f}}),
+                    .direction = ZHLN::FVec3 {0.0f, 0.75f, 0.66f}.Normalized(),
+                    .color     = ZHLN::FVec3 {1.0f, 1.0f, 1.0f},
+                    .intensity = 140.0f,
+                });
 
                 const bool camOk = ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& camera) {
                     camera.position     = ZHLN::FVec3 {0.0f, 5.0f, 14.0f};
@@ -208,19 +203,14 @@ struct ReflectionsTestSuite {
                 }));
 
                 // Sun illumination to support scene depth and HDR tone mapping
-                const ZHLN::Entity sunEnt = reg.Spawn();
-                reg.AttachMany(
-                    sunEnt,
-                    ZHLN::Components::TransformComponent {
-                        .position = ZHLN::FVec3{0.0f, 50.0f, 40.0f}, .rotation = ZHLN::Quat::FromEulerDegrees({{40.0f, 0.0f, 0.0f}})
-                    },
-                    ZHLN::Components::LightComponent {
-                        .type      = ZHLN::LightType::Sun,
-                        .color     = ZHLN::FVec3{1.0f, 1.0f, 1.0f},
-                        .intensity = 100.0f,
-                        .direction = ZHLN::FVec3{0.0f, 0.75f, 0.66f}.Normalized()
-                    }
-                );
+                (void)ZHLN::Test::Scene::AddLight(reg, {
+                    .kind      = ZHLN::Test::Scene::LightKind::Sun,
+                    .position  = ZHLN::FVec3 {0.0f, 50.0f, 40.0f},
+                    .rotation  = ZHLN::Quat::FromEulerDegrees({{40.0f, 0.0f, 0.0f}}),
+                    .direction = ZHLN::FVec3 {0.0f, 0.75f, 0.66f}.Normalized(),
+                    .color     = ZHLN::FVec3 {1.0f, 1.0f, 1.0f},
+                    .intensity = 100.0f,
+                });
 
                 // Polished metallic mirror floor
                 const auto mirrorMat = ZHLN::Test::Scene::MakeMat(rc, {0.9f, 0.9f, 0.95f, 1.0f}, 0.02f, 1.0f);
@@ -496,16 +486,13 @@ struct ReflectionsTestSuite {
 
                     ZHLN::FVec3 lightCol{std::sin(angle) * 0.5f + 0.5f, std::cos(angle * 0.5f) * 0.5f + 0.5f, std::sin(angle * 1.5f + 1.0f) * 0.5f + 0.5f};
 
-                    const ZHLN::Entity lt = reg.Spawn();
-                    reg.AttachMany(
-                        lt, ZHLN::Components::TransformComponent {.position = ZHLN::FVec3{lx, ly, lz}},
-                        ZHLN::Components::LightComponent {
-                            .type      = ZHLN::LightType::Point,
-                            .color     = lightCol,
-                            .intensity = 220.0f,
-                            .range     = 12.0f,
-                        }
-                    );
+                    (void)ZHLN::Test::Scene::AddLight(reg, {
+                        .kind      = ZHLN::Test::Scene::LightKind::Point,
+                        .position  = ZHLN::FVec3 {lx, ly, lz},
+                        .color     = lightCol,
+                        .intensity = 220.0f,
+                        .range     = 12.0f,
+                    });
                 }
 
                 const bool camOk = ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& camera) {

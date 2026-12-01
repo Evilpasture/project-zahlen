@@ -276,7 +276,7 @@ struct UnlitMaterialsTestSuite {
             ZHLN::Test::Headless::TickFrames(*engine, 6);
             const auto dark = ZHLN::Test::Headless::Capture(*engine, "authored_unlit_dark.ppm");
             if (!dark.Valid()) return std::unexpected(UnlitMaterialError::CaptureFailed);
-            reg.Patch<ZHLN::Components::LightComponent>(sun, [](auto& light) { light.intensity = 220.0f; });
+            (void)ZHLN::Test::Scene::PatchLight(reg, sun, [](auto& light) { light.intensity = 220.0f; });
             ZHLN::Test::Headless::TickFrames(*engine, 4);
             const auto bright = ZHLN::Test::Headless::Capture(*engine, "authored_unlit_bright.ppm");
             if (!bright.Valid()) return std::unexpected(UnlitMaterialError::CaptureFailed);

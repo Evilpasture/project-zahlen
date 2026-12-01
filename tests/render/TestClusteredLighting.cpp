@@ -68,26 +68,23 @@ struct ClusteredLightingTestSuite {
                 ZHLN::Test::Scene::AddBox(*engine, {0.7f, 0.7f, 0.7f}, {0.0, 1.0, -2.0}, redMat);
                 ZHLN::Test::Scene::AddBox(*engine, {0.7f, 0.7f, 0.7f}, {2.2, 1.0, 1.0}, blueMat);
 
-                const ZHLN::Entity sunEnt = reg.Spawn();
-                reg.AttachMany(
-                    sunEnt,
-                    ZHLN::Components::TransformComponent {
-                        .position = ZHLN::FVec3{0.0f, 40.0f, 30.0f}, .rotation = ZHLN::Quat::FromEulerDegrees({{45.0f, 0.0f, 0.0f}})
-                    },
-                    ZHLN::Components::LightComponent {
-                        .type      = ZHLN::LightType::Sun,
-                        .color     = ZHLN::FVec3{1.0f, 1.0f, 1.0f},
-                        .intensity = 220.0f,
-                        .direction = ZHLN::FVec3{0.0f, 0.6f, 0.8f}.Normalized()
-                    }
-                );
+                (void)ZHLN::Test::Scene::AddLight(reg, {
+                    .kind      = ZHLN::Test::Scene::LightKind::Sun,
+                    .position  = ZHLN::FVec3 {0.0f, 40.0f, 30.0f},
+                    .rotation  = ZHLN::Quat::FromEulerDegrees({{45.0f, 0.0f, 0.0f}}),
+                    .direction = ZHLN::FVec3 {0.0f, 0.6f, 0.8f}.Normalized(),
+                    .color     = ZHLN::FVec3 {1.0f, 1.0f, 1.0f},
+                    .intensity = 220.0f,
+                });
 
                 auto addPointLight = [&](const ZHLN::FVec3& pos, const ZHLN::FVec3& color, float intensity) {
-                    const ZHLN::Entity e = reg.Spawn();
-                    reg.AttachMany(
-                        e, ZHLN::Components::TransformComponent {.position = pos},
-                        ZHLN::Components::LightComponent {.type = ZHLN::LightType::Point, .color = color, .intensity = intensity, .range = 30.0f}
-                    );
+                    (void)ZHLN::Test::Scene::AddLight(reg, {
+                        .kind      = ZHLN::Test::Scene::LightKind::Point,
+                        .position  = pos,
+                        .color     = color,
+                        .intensity = intensity,
+                        .range     = 30.0f,
+                    });
                 };
                 addPointLight(ZHLN::FVec3{-4.0f, 3.0f, 2.0f}, ZHLN::FVec3{1.0f, 0.55f, 0.3f}, 800.0f);
                 addPointLight(ZHLN::FVec3{4.0f, 3.0f, -3.0f}, ZHLN::FVec3{0.3f, 0.5f, 1.0f}, 800.0f);
@@ -237,27 +234,22 @@ struct ClusteredLightingTestSuite {
                 ZHLN::Test::Scene::AddFloor(*engine, 120.0f, {0.5f, 0.5f, 0.52f, 1.0f}, diffuseMat);
                 ZHLN::Test::Scene::AddBox(*engine, {0.7f, 0.7f, 0.7f}, {0.0, 0.7, 5.0}, diffuseMat);
 
-                const ZHLN::Entity sunEnt = reg.Spawn();
-                reg.AttachMany(
-                    sunEnt,
-                    ZHLN::Components::TransformComponent {
-                        .position = ZHLN::FVec3{0.0f, 30.0f, 20.0f}, .rotation = ZHLN::Quat::FromEulerDegrees({{30.0f, 0.0f, 0.0f}})
-                    },
-                    ZHLN::Components::LightComponent {
-                        .type      = ZHLN::LightType::Sun,
-                        .color     = ZHLN::FVec3{1.0f, 1.0f, 1.0f},
-                        .intensity = 40.0f,
-                        .direction = ZHLN::FVec3{0.0f, 0.5f, 0.85f}.Normalized()
-                    }
-                );
+                (void)ZHLN::Test::Scene::AddLight(reg, {
+                    .kind      = ZHLN::Test::Scene::LightKind::Sun,
+                    .position  = ZHLN::FVec3 {0.0f, 30.0f, 20.0f},
+                    .rotation  = ZHLN::Quat::FromEulerDegrees({{30.0f, 0.0f, 0.0f}}),
+                    .direction = ZHLN::FVec3 {0.0f, 0.5f, 0.85f}.Normalized(),
+                    .color     = ZHLN::FVec3 {1.0f, 1.0f, 1.0f},
+                    .intensity = 40.0f,
+                });
 
-                redLight = reg.Spawn();
-                reg.AttachMany(
-                    redLight, ZHLN::Components::TransformComponent {.position = ZHLN::FVec3{-6.4f, 2.4f, 5.5f}},
-                    ZHLN::Components::LightComponent {
-                        .type = ZHLN::LightType::Point, .color = ZHLN::FVec3{1.0f, 0.06f, 0.03f}, .intensity = 1600.0f, .range = 40.0f
-                    }
-                );
+                redLight = ZHLN::Test::Scene::AddLight(reg, {
+                    .kind      = ZHLN::Test::Scene::LightKind::Point,
+                    .position  = ZHLN::FVec3 {-6.4f, 2.4f, 5.5f},
+                    .color     = ZHLN::FVec3 {1.0f, 0.06f, 0.03f},
+                    .intensity = 1600.0f,
+                    .range     = 40.0f,
+                });
 
                 const bool camOk = ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& camera) {
                     camera.position     = ZHLN::FVec3 {0.0f, 2.6f, -4.0f};
@@ -463,26 +455,21 @@ struct ClusteredLightingTestSuite {
                 ZHLN::Test::Scene::AddFloor(*engine, 120.0f, {0.5f, 0.5f, 0.52f, 1.0f}, diffuseMat);
                 ZHLN::Test::Scene::AddBox(*engine, {0.7f, 0.7f, 0.7f}, {0.0, 0.7, 5.0}, diffuseMat);
 
-                const ZHLN::Entity sunEnt = reg.Spawn();
-                reg.AttachMany(
-                    sunEnt,
-                    ZHLN::Components::TransformComponent {
-                        .position = ZHLN::FVec3{0.0f, 30.0f, 20.0f}, .rotation = ZHLN::Quat::FromEulerDegrees({{30.0f, 0.0f, 0.0f}})
-                    },
-                    ZHLN::Components::LightComponent {
-                        .type      = ZHLN::LightType::Sun,
-                        .color     = ZHLN::FVec3{1.0f, 1.0f, 1.0f},
-                        .intensity = 40.0f,
-                        .direction = ZHLN::FVec3{0.0f, 0.5f, 0.85f}.Normalized()
-                    }
-                );
-                const ZHLN::Entity redLight = reg.Spawn();
-                reg.AttachMany(
-                    redLight, ZHLN::Components::TransformComponent {.position = lightPos},
-                    ZHLN::Components::LightComponent {
-                        .type = ZHLN::LightType::Point, .color = ZHLN::FVec3{1.0f, 0.06f, 0.03f}, .intensity = 1600.0f, .range = 40.0f
-                    }
-                );
+                (void)ZHLN::Test::Scene::AddLight(reg, {
+                    .kind      = ZHLN::Test::Scene::LightKind::Sun,
+                    .position  = ZHLN::FVec3 {0.0f, 30.0f, 20.0f},
+                    .rotation  = ZHLN::Quat::FromEulerDegrees({{30.0f, 0.0f, 0.0f}}),
+                    .direction = ZHLN::FVec3 {0.0f, 0.5f, 0.85f}.Normalized(),
+                    .color     = ZHLN::FVec3 {1.0f, 1.0f, 1.0f},
+                    .intensity = 40.0f,
+                });
+                (void)ZHLN::Test::Scene::AddLight(reg, {
+                    .kind      = ZHLN::Test::Scene::LightKind::Point,
+                    .position  = lightPos,
+                    .color     = ZHLN::FVec3 {1.0f, 0.06f, 0.03f},
+                    .intensity = 1600.0f,
+                    .range     = 40.0f,
+                });
                 const bool camOk = ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& camera) {
                     camera.position     = ZHLN::FVec3 {0.0f, 2.6f, -4.0f};
                     camera.yawDegrees   = 90.0f;
@@ -580,19 +567,14 @@ struct ClusteredLightingTestSuite {
                 }));
 
                 // Explicit 0-intensity Sun to suppress the default 180-nit white sun injection
-                const ZHLN::Entity sunEnt = reg.Spawn();
-                reg.AttachMany(
-                    sunEnt,
-                    ZHLN::Components::TransformComponent {
-                        .position = ZHLN::FVec3{0.0f, 40.0f, 30.0f}, .rotation = ZHLN::Quat::FromEulerDegrees({{45.0f, 0.0f, 0.0f}})
-                    },
-                    ZHLN::Components::LightComponent {
-                        .type      = ZHLN::LightType::Sun,
-                        .color     = ZHLN::FVec3{1.0f, 1.0f, 1.0f},
-                        .intensity = 0.0f,
-                        .direction = ZHLN::FVec3{0.0f, 0.6f, 0.8f}.Normalized()
-                    }
-                );
+                (void)ZHLN::Test::Scene::AddLight(reg, {
+                    .kind      = ZHLN::Test::Scene::LightKind::Sun,
+                    .position  = ZHLN::FVec3 {0.0f, 40.0f, 30.0f},
+                    .rotation  = ZHLN::Quat::FromEulerDegrees({{45.0f, 0.0f, 0.0f}}),
+                    .direction = ZHLN::FVec3 {0.0f, 0.6f, 0.8f}.Normalized(),
+                    .color     = ZHLN::FVec3 {1.0f, 1.0f, 1.0f},
+                    .intensity = 0.0f,
+                });
 
                 // Neutral diffuse gray floor
                 const auto neutralMat = ZHLN::Test::Scene::MakeMat(rc, {0.8f, 0.8f, 0.8f, 1.0f}, 0.85f, 0.0f);
@@ -628,16 +610,13 @@ struct ClusteredLightingTestSuite {
                             lightColor = {1.0f, 0.85f, 0.15f}; // Amber -> Screen Bottom-Right
                         }
 
-                        const ZHLN::Entity lt = reg.Spawn();
-                        reg.AttachMany(
-                            lt, ZHLN::Components::TransformComponent {.position = ZHLN::FVec3{posX, posY, posZ}},
-                            ZHLN::Components::LightComponent {
-                                .type      = ZHLN::LightType::Point,
-                                .color     = lightColor,
-                                .intensity = 250.0f,
-                                .range     = 14.0f,
-                            }
-                        );
+                        (void)ZHLN::Test::Scene::AddLight(reg, {
+                            .kind      = ZHLN::Test::Scene::LightKind::Point,
+                            .position  = ZHLN::FVec3 {posX, posY, posZ},
+                            .color     = lightColor,
+                            .intensity = 250.0f,
+                            .range     = 14.0f,
+                        });
                     }
                 }
 
@@ -841,27 +820,24 @@ struct ClusteredLightingTestSuite {
 
                 ZHLN::Test::Scene::AddFloor(*engine, 80.0f, {0.8f, 0.8f, 0.8f, 1.0f}, mat);
 
-                const ZHLN::Entity sunEnt = reg.Spawn();
-                reg.AttachMany(
-                    sunEnt,
-                    ZHLN::Components::TransformComponent {
-                        .position = ZHLN::FVec3{0.0f, 30.0f, 20.0f}, .rotation = ZHLN::Quat::FromEulerDegrees({{35.0f, 0.0f, 0.0f}})
-                    },
-                    ZHLN::Components::LightComponent {
-                        .type      = ZHLN::LightType::Sun,
-                        .color     = ZHLN::FVec3{1.0f, 1.0f, 1.0f},
-                        .intensity = 180.0f,
-                        .direction = ZHLN::FVec3{0.1f, 0.7f, 0.6f}.Normalized()
-                    }
-                );
+                (void)ZHLN::Test::Scene::AddLight(reg, {
+                    .kind      = ZHLN::Test::Scene::LightKind::Sun,
+                    .position  = ZHLN::FVec3 {0.0f, 30.0f, 20.0f},
+                    .rotation  = ZHLN::Quat::FromEulerDegrees({{35.0f, 0.0f, 0.0f}}),
+                    .direction = ZHLN::FVec3 {0.1f, 0.7f, 0.6f}.Normalized(),
+                    .color     = ZHLN::FVec3 {1.0f, 1.0f, 1.0f},
+                    .intensity = 180.0f,
+                });
 
                 // Add a few point lights to force cluster culling to write tiles
                 for (int i = 0; i < 4; ++i) {
-                    const ZHLN::Entity e = reg.Spawn();
-                    reg.AttachMany(
-                        e, ZHLN::Components::TransformComponent {.position = ZHLN::FVec3{-6.0f + i * 4.0f, 2.5f, 2.0f}},
-                        ZHLN::Components::LightComponent {.type = ZHLN::LightType::Point, .color = ZHLN::FVec3{1.0f, 0.8f, 0.6f}, .intensity = 600.0f, .range = 20.0f}
-                    );
+                    (void)ZHLN::Test::Scene::AddLight(reg, {
+                        .kind      = ZHLN::Test::Scene::LightKind::Point,
+                        .position  = ZHLN::FVec3 {-6.0f + i * 4.0f, 2.5f, 2.0f},
+                        .color     = ZHLN::FVec3 {1.0f, 0.8f, 0.6f},
+                        .intensity = 600.0f,
+                        .range     = 20.0f,
+                    });
                 }
 
                 const bool camOk = ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& camera) {

@@ -59,19 +59,14 @@ struct RayTracedShadowsTestSuite {
                 }
                 ZHLN::Test::Scene::AddFloor(*engine, 400.0f, {0.55f, 0.55f, 0.55f, 1.0f}, floorMat);
 
-                const ZHLN::Entity sunEnt = reg.Spawn();
-                reg.AttachMany(
-                    sunEnt,
-                    ZHLN::Components::TransformComponent {
-                        .position = ZHLN::FVec3{60.0f, 45.0f, 0.0f}, .rotation = ZHLN::Quat::FromEulerDegrees({{0.0f, 90.0f, 0.0f}})
-                    },
-                    ZHLN::Components::LightComponent {
-                        .type      = ZHLN::LightType::Sun,
-                        .color     = ZHLN::FVec3{1.0f, 1.0f, 1.0f},
-                        .intensity = 240.0f,
-                        .direction = ZHLN::FVec3{0.8f, 0.6f, 0.0f}.Normalized()
-                    }
-                );
+                (void)ZHLN::Test::Scene::AddLight(reg, {
+                    .kind      = ZHLN::Test::Scene::LightKind::Sun,
+                    .position  = ZHLN::FVec3 {60.0f, 45.0f, 0.0f},
+                    .rotation  = ZHLN::Quat::FromEulerDegrees({{0.0f, 90.0f, 0.0f}}),
+                    .direction = ZHLN::FVec3 {0.8f, 0.6f, 0.0f}.Normalized(),
+                    .color     = ZHLN::FVec3 {1.0f, 1.0f, 1.0f},
+                    .intensity = 240.0f,
+                });
 
                 const bool camOk = ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& camera) {
                     camera.position     = ZHLN::FVec3 {-10.0f, 6.0f, -8.0f};

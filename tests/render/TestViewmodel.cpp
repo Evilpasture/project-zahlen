@@ -112,11 +112,12 @@ struct ViewmodelTestSuite {
             auto& reg = *engine->Entities();
 
             // 1. Sun light
-            const ZHLN::Entity sunEnt = reg.Spawn();
-            reg.AttachMany(
-                sunEnt, ZHLN::Components::TransformComponent {.position = ZHLN::FVec3 {0.0f, 10.0f, 0.0f}},
-                ZHLN::Components::LightComponent {.type = ZHLN::LightType::Sun, .color = {1.0f, 1.0f, 1.0f}, .intensity = 150.0f}
-            );
+            (void)ZHLN::Test::Scene::AddLight(reg, {
+                .kind      = ZHLN::Test::Scene::LightKind::Sun,
+                .position  = ZHLN::FVec3 {0.0f, 10.0f, 0.0f},
+                .color     = {1.0f, 1.0f, 1.0f},
+                .intensity = 150.0f,
+            });
 
             // 2. Spawn viewmodel weapon box in front of camera (-Z direction)
             const ZHLN::Entity vmGun = ZHLN::Test::Scene::AddColoredBox(*engine, {0.08f, 0.08f, 0.35f}, {0.2, 1.35, 1.5}, {0.0f, 1.0f, 0.5f, 1.0f});

@@ -592,23 +592,23 @@ struct ZHLN_ANNOTATION(ZHLN::Test::Priority<100> {}) ZHLN_ANNOTATION(ZHLN::Test:
             // looks along +Z, so the +Z faces of the rings are the visible
             // ones and they must be the sunlit ones. (Direction is the
             // "toward the sun" vector; LightingSystem consumes it directly.)
-            reg.Spawn(
-                ZHLN::Components::TransformComponent {
-                    .position = ZHLN::FVec3{0.0f, 60.0f, -40.0f}, .rotation = ZHLN::Quat::FromEulerDegrees({{50.0f, 0.0f, 180.0f}})
-                },
-                ZHLN::Components::LightComponent {
-                    .type      = ZHLN::LightType::Sun,
-                    .color     = ZHLN::FVec3{1.0f, 1.0f, 1.0f},
-                    .intensity = 220.0f,
-                    .direction = ZHLN::FVec3{0.0f, 0.6f, -0.8f}.Normalized()
-                }
-            );
+            (void)ZHLN::Test::Scene::AddLight(reg, {
+                .kind      = ZHLN::Test::Scene::LightKind::Sun,
+                .position  = ZHLN::FVec3 {0.0f, 60.0f, -40.0f},
+                .rotation  = ZHLN::Quat::FromEulerDegrees({{50.0f, 0.0f, 180.0f}}),
+                .direction = ZHLN::FVec3 {0.0f, 0.6f, -0.8f}.Normalized(),
+                .color     = ZHLN::FVec3 {1.0f, 1.0f, 1.0f},
+                .intensity = 220.0f,
+            });
 
             auto addPointLight = [&](const ZHLN::FVec3& pos, const ZHLN::FVec3& color, float intensity, float range) {
-                reg.Spawn(
-                    ZHLN::Components::TransformComponent {.position = pos},
-                    ZHLN::Components::LightComponent {.type = ZHLN::LightType::Point, .color = color, .intensity = intensity, .range = range}
-                );
+                (void)ZHLN::Test::Scene::AddLight(reg, {
+                    .kind      = ZHLN::Test::Scene::LightKind::Point,
+                    .position  = pos,
+                    .color     = color,
+                    .intensity = intensity,
+                    .range     = range,
+                });
             };
             addPointLight(ZHLN::FVec3{rings[1].x, 3.0f, rings[1].distance - 3.5f}, ZHLN::FVec3{1.0f, 1.0f, 1.0f}, 700.0f, 25.0f);
             addPointLight(ZHLN::FVec3{rings[3].x, 4.0f, rings[3].distance - 6.0f}, ZHLN::FVec3{1.0f, 0.9f, 0.7f}, 1200.0f, 60.0f);

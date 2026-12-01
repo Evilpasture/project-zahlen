@@ -85,14 +85,13 @@ struct RenderAnimatedMeshTestSuite {
             auto& reg = *engine->Entities();
 
             // 2. Directional Sun Lighting
-            const ZHLN::Entity sunEnt = reg.Spawn();
-            reg.AttachMany(
-                sunEnt,
-                ZHLN::Components::TransformComponent {
-                    .position = ZHLN::FVec3{0.0f, 15.0f, 0.0f}, .rotation = ZHLN::Quat::FromEulerDegrees({{50.0f, -35.0f, 0.0f}})
-                },
-                ZHLN::Components::LightComponent {.type = ZHLN::LightType::Sun, .color = ZHLN::FVec3{1.0f, 0.98f, 0.94f}, .intensity = 160.0f}
-            );
+            (void)ZHLN::Test::Scene::AddLight(reg, {
+                .kind      = ZHLN::Test::Scene::LightKind::Sun,
+                .position  = ZHLN::FVec3 {0.0f, 15.0f, 0.0f},
+                .rotation  = ZHLN::Quat::FromEulerDegrees({{50.0f, -35.0f, 0.0f}}),
+                .color     = ZHLN::FVec3 {1.0f, 0.98f, 0.94f},
+                .intensity = 160.0f,
+            });
 
             // 3. Instantiate Prefab Directly From Embedded In-Memory Byte Stream
             auto decodedUzi = ZHLN::GLTF::Decode(kUziGlbData, "Uzi.glb", {}, engine->Assets());

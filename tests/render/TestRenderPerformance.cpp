@@ -272,14 +272,13 @@ auto RunLightingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> s
         float     hue = static_cast<float>(i) / static_cast<float>(kLightCount);
         ZHLN::FVec3 color{std::sin(hue * 6.28f) * 0.5f + 0.5f, std::sin((hue + 0.33f) * 6.28f) * 0.5f + 0.5f, std::sin((hue + 0.66f) * 6.28f) * 0.5f + 0.5f};
 
-        auto l = reg.Spawn(
-            ZHLN::Components::TransformComponent {.position = ZHLN::FVec3{0.0f, 2.0f, 0.0f}}, ZHLN::Components::LightComponent {
-                                                                                                .type      = ZHLN::LightType::Point,
-                                                                                                .color     = color,
-                                                                                                .intensity = 150.0f,
-                                                                                                .range     = 18.0f,
-                                                                                            }
-        );
+        auto l = ZHLN::Test::Scene::AddLight(reg, {
+            .kind      = ZHLN::Test::Scene::LightKind::Point,
+            .position  = ZHLN::FVec3 {0.0f, 2.0f, 0.0f},
+            .color     = color,
+            .intensity = 150.0f,
+            .range     = 18.0f,
+        });
         lightEntities.push_back(l);
     }
 
@@ -384,12 +383,13 @@ auto RunVolumetricsTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -
 
     auto& reg = *engine.Entities();
 
-    reg.Spawn(
-        ZHLN::Components::TransformComponent {.position = ZHLN::FVec3{0.0f, 40.0f, 0.0f}},
-        ZHLN::Components::LightComponent {
-            .type = ZHLN::LightType::Sun, .color = ZHLN::FVec3{1.0f, 0.95f, 0.85f}, .intensity = 180.0f, .direction = ZHLN::FVec3{0.5f, 0.8f, 0.3f}.Normalized()
-        }
-    );
+    (void)ZHLN::Test::Scene::AddLight(reg, {
+        .kind      = ZHLN::Test::Scene::LightKind::Sun,
+        .position  = ZHLN::FVec3 {0.0f, 40.0f, 0.0f},
+        .direction = ZHLN::FVec3 {0.5f, 0.8f, 0.3f}.Normalized(),
+        .color     = ZHLN::FVec3 {1.0f, 0.95f, 0.85f},
+        .intensity = 180.0f,
+    });
 
     reg.Spawn(
         ZHLN::Components::VolumetricFogComponent {
@@ -591,12 +591,13 @@ auto RunRayTracingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) ->
         capture.ambientExposure        = 6.0f;
     }));
 
-    reg.Spawn(
-        ZHLN::Components::TransformComponent {.position = ZHLN::FVec3{40.0f, 50.0f, 30.0f}},
-        ZHLN::Components::LightComponent {
-            .type = ZHLN::LightType::Sun, .color = ZHLN::FVec3{1.0f, 0.98f, 0.94f}, .intensity = 180.0f, .direction = ZHLN::FVec3{0.5f, 0.7f, 0.35f}.Normalized()
-        }
-    );
+    (void)ZHLN::Test::Scene::AddLight(reg, {
+        .kind      = ZHLN::Test::Scene::LightKind::Sun,
+        .position  = ZHLN::FVec3 {40.0f, 50.0f, 30.0f},
+        .direction = ZHLN::FVec3 {0.5f, 0.7f, 0.35f}.Normalized(),
+        .color     = ZHLN::FVec3 {1.0f, 0.98f, 0.94f},
+        .intensity = 180.0f,
+    });
 
     const auto mirrorMat = ZHLN::Test::Scene::MakeMat(rc, {0.92f, 0.92f, 0.95f, 1.0f}, 0.02f, 1.0f);
     ZHLN::Test::Scene::AddFloor(engine, 100.0f, {0.92f, 0.92f, 0.95f, 1.0f}, mirrorMat);
@@ -696,12 +697,13 @@ auto RunGrandMasterTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -
     }
 
     // 3. Clustered Forward+ Multi-Light Grid (48 Dynamic Point Lights + Sun)
-    reg.Spawn(
-        ZHLN::Components::TransformComponent {.position = ZHLN::FVec3{0.0f, 50.0f, 0.0f}},
-        ZHLN::Components::LightComponent {
-            .type = ZHLN::LightType::Sun, .color = ZHLN::FVec3{1.0f, 0.98f, 0.92f}, .intensity = 160.0f, .direction = ZHLN::FVec3{0.6f, 0.75f, 0.4f}.Normalized()
-        }
-    );
+    (void)ZHLN::Test::Scene::AddLight(reg, {
+        .kind      = ZHLN::Test::Scene::LightKind::Sun,
+        .position  = ZHLN::FVec3 {0.0f, 50.0f, 0.0f},
+        .direction = ZHLN::FVec3 {0.6f, 0.75f, 0.4f}.Normalized(),
+        .color     = ZHLN::FVec3 {1.0f, 0.98f, 0.92f},
+        .intensity = 160.0f,
+    });
 
     constexpr size_t          kLightCount = 48;
     std::vector<ZHLN::Entity> dynamicLights;
@@ -709,15 +711,13 @@ auto RunGrandMasterTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -
 
     for (size_t i = 0; i < kLightCount; ++i) {
         float hue = static_cast<float>(i) / static_cast<float>(kLightCount);
-        auto  l   = reg.Spawn(
-            ZHLN::Components::TransformComponent {.position = ZHLN::FVec3{0.0f, 2.0f, 0.0f}},
-            ZHLN::Components::LightComponent {
-                .type      = ZHLN::LightType::Point,
-                .color     = ZHLN::FVec3{std::sin(hue * 6.28f) * 0.5f + 0.5f, 0.8f, std::cos(hue * 6.28f) * 0.5f + 0.5f},
-                .intensity = 220.0f,
-                .range     = 20.0f,
-            }
-        );
+        auto  l   = ZHLN::Test::Scene::AddLight(reg, {
+            .kind      = ZHLN::Test::Scene::LightKind::Point,
+            .position  = ZHLN::FVec3 {0.0f, 2.0f, 0.0f},
+            .color     = ZHLN::FVec3 {std::sin(hue * 6.28f) * 0.5f + 0.5f, 0.8f, std::cos(hue * 6.28f) * 0.5f + 0.5f},
+            .intensity = 220.0f,
+            .range     = 20.0f,
+        });
         dynamicLights.push_back(l);
     }
 

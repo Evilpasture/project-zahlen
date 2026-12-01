@@ -213,14 +213,14 @@ void BuildAoScene(ZHLN::COM::IEngine& engine) {
     ZHLN::Test::Scene::AddBox(engine, {0.7f, 0.7f, 0.7f}, {0.0, 1.0, -2.0}, matB);
     ZHLN::Test::Scene::AddBox(engine, {0.7f, 0.7f, 0.7f}, {2.2, 1.0, 1.0}, matC);
 
-    const ZHLN::Entity sunEnt = reg.Spawn();
-    reg.AttachMany(
-        sunEnt,
-        ZHLN::Components::TransformComponent {.position = ZHLN::FVec3{0.0f, 40.0f, 30.0f}, .rotation = ZHLN::Quat::FromEulerDegrees({{45.0f, 0.0f, 0.0f}})},
-        ZHLN::Components::LightComponent {
-            .type = ZHLN::LightType::Sun, .color = ZHLN::FVec3{1.0f, 1.0f, 1.0f}, .intensity = 220.0f, .direction = ZHLN::FVec3{0.0f, 0.6f, 0.8f}.Normalized()
-        }
-    );
+    (void)ZHLN::Test::Scene::AddLight(reg, {
+        .kind      = ZHLN::Test::Scene::LightKind::Sun,
+        .position  = ZHLN::FVec3 {0.0f, 40.0f, 30.0f},
+        .rotation  = ZHLN::Quat::FromEulerDegrees({{45.0f, 0.0f, 0.0f}}),
+        .direction = ZHLN::FVec3 {0.0f, 0.6f, 0.8f}.Normalized(),
+        .color     = ZHLN::FVec3 {1.0f, 1.0f, 1.0f},
+        .intensity = 220.0f,
+    });
 
     const bool camOk = ZHLN::Test::Scene::PatchCamera(engine, [&](auto& camera) {
         camera.position     = ZHLN::FVec3 {0.0f, 2.5f, 8.0f};

@@ -187,14 +187,14 @@ struct RayTracedReflectionNoiseTestSuite {
         ZHLN::Test::Scene::AddFloor(engine, 60.0f, {0.5f, 0.5f, 0.5f, 1.0f}, plateMat, {0.0, 0.02, 8.0});
         ZHLN::Test::Scene::AddBox(engine, {2.0f, 2.0f, 2.0f}, {0.0, 6.0, 6.0}, boxMat);
 
-        const ZHLN::Entity sunEnt = reg.Spawn();
-        reg.AttachMany(
-            sunEnt,
-            ZHLN::Components::TransformComponent {.position = ZHLN::FVec3{0.0f, 50.0f, 40.0f}, .rotation = ZHLN::Quat::FromEulerDegrees({{40.0f, 0.0f, 0.0f}})},
-            ZHLN::Components::LightComponent {
-                .type = ZHLN::LightType::Sun, .color = ZHLN::FVec3{1.0f, 1.0f, 1.0f}, .intensity = 120.0f, .direction = ZHLN::FVec3{0.0f, 0.75f, 0.66f}.Normalized()
-            }
-        );
+        (void)ZHLN::Test::Scene::AddLight(reg, {
+            .kind      = ZHLN::Test::Scene::LightKind::Sun,
+            .position  = ZHLN::FVec3 {0.0f, 50.0f, 40.0f},
+            .rotation  = ZHLN::Quat::FromEulerDegrees({{40.0f, 0.0f, 0.0f}}),
+            .direction = ZHLN::FVec3 {0.0f, 0.75f, 0.66f}.Normalized(),
+            .color     = ZHLN::FVec3 {1.0f, 1.0f, 1.0f},
+            .intensity = 120.0f,
+        });
 
         const bool camOk = ZHLN::Test::Scene::PatchCamera(engine, [&](auto& cameraPose) {
             cameraPose.position     = ZHLN::FVec3 {0.0f, 5.0f, 20.0f};

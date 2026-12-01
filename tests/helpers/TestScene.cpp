@@ -528,6 +528,83 @@ auto CameraOf(const Components::CameraComponent& camera) -> CameraSetup {
         .fovDegrees   = camera.camera.fov.value,
     };
 }
+
+// The same for lights. SetupFrom reads one, WriteInto writes one back, and the
+// two switches translate the recipe's own classification. Both directions go
+// through this block, so a renamed or reshaped light field edits it and no
+// suite -- and the degrees/radians split lives here rather than at 30 call
+// sites.
+auto LightTypeOf(LightKind kind) -> LightType {
+    switch (kind) {
+        case LightKind::Sun:
+            return LightType::Sun;
+        case LightKind::Directional:
+            return LightType::Directional;
+        case LightKind::Point:
+            return LightType::Point;
+        case LightKind::Spot:
+            return LightType::Spot;
+        case LightKind::Area:
+            return LightType::Area;
+    }
+    return LightType::Point;
+}
+
+auto LightKindOf(LightType type) -> LightKind {
+    switch (type) {
+        case LightType::Sun:
+            return LightKind::Sun;
+        case LightType::Directional:
+            return LightKind::Directional;
+        case LightType::Point:
+            return LightKind::Point;
+        case LightType::Spot:
+            return LightKind::Spot;
+        case LightType::Area:
+            return LightKind::Area;
+    }
+    return LightKind::Point;
+}
+
+// `points` and `baked` are deliberately absent: nothing a suite authors sets
+// them, and writing a whole component would reset what the map compiler owns.
+void WriteInto(Components::LightComponent& target, const LightSetup& light) {
+    target.type             = LightTypeOf(light.kind);
+    target.color            = light.color;
+    target.intensity        = light.intensity;
+    target.radius           = light.radius;
+    target.direction        = light.direction.Normalized();
+    target.range            = light.range;
+    target.twoSided         = light.twoSided ? 1u : 0u;
+    target.castsShadow      = light.castsShadow;
+    target.innerConeRadians = DegF {light.innerConeDegrees}.ToRadians().value;
+    target.outerConeRadians = DegF {light.outerConeDegrees}.ToRadians().value;
+    target.pinned           = light.pinned;
+}
+
+auto LightComponentOf(const LightSetup& light) -> Components::LightComponent {
+    Components::LightComponent component {};
+    WriteInto(component, light);
+    return component;
+}
+
+auto SetupFrom(const Components::TransformComponent& transform, const Components::LightComponent& light) -> LightSetup {
+    return LightSetup {
+        .kind             = LightKindOf(light.type),
+        .position         = transform.position,
+        .rotation         = transform.rotation,
+        .direction        = light.direction,
+        .color            = light.color,
+        .intensity        = light.intensity,
+        .range            = light.range,
+        .radius           = light.radius,
+        .castsShadow      = light.castsShadow,
+        .pinned           = light.pinned,
+        .twoSided         = light.twoSided != 0,
+        .innerConeDegrees = RadF {light.innerConeRadians}.ToDegrees().value,
+        .outerConeDegrees = RadF {light.outerConeRadians}.ToDegrees().value,
+    };
+}
 } // namespace
 
 auto DefaultCaptureSettings() -> CaptureSettings {
@@ -616,40 +693,69 @@ auto PlaceCamera(COM::IEntities& entities, const CameraSetup& camera) -> bool {
     });
 }
 
-auto AddSun(COM::IEngine& engine, const SunSetup& sun) -> Entity {
-    COM::IEntities* entities = engine.Entities();
-    if (entities == nullptr) {
-        return {};
-    }
-    return entities->Spawn(
-        Components::TransformComponent {
-            .position = sun.position,
-            .rotation = Quat::FromEulerDegrees({{sun.rotationDegrees.x, sun.rotationDegrees.y, sun.rotationDegrees.z}}),
-        },
-        Components::LightComponent {
-            .type      = LightType::Sun,
-            .color     = sun.color,
-            .intensity = sun.intensity,
-            .direction = sun.direction.Normalized(),
-        }
+auto AddLight(COM::IEntities& entities, const LightSetup& light) -> Entity {
+    return entities.Spawn(
+        Components::TransformComponent {.position = light.position, .rotation = light.rotation},
+        LightComponentOf(light)
     );
 }
 
-auto AddPointLight(COM::IEngine& engine, const PointLightSetup& light) -> Entity {
+auto AddLight(COM::IEngine& engine, const LightSetup& light) -> Entity {
     COM::IEntities* entities = engine.Entities();
     if (entities == nullptr) {
         return {};
     }
-    return entities->Spawn(
-        Components::TransformComponent {.position = light.position},
-        Components::LightComponent {
-            .type        = LightType::Point,
-            .color       = light.color,
-            .intensity   = light.intensity,
-            .range       = light.range,
-            .castsShadow = light.castsShadow,
-        }
-    );
+    return AddLight(*entities, light);
+}
+
+auto LightOf(COM::IEntities& entities, Entity entity) -> std::optional<LightSetup> {
+    const Components::LightComponent* light = entities.Get<Components::LightComponent>(entity);
+    if (light == nullptr) {
+        return std::nullopt;
+    }
+    const Components::TransformComponent* transform = entities.Get<Components::TransformComponent>(entity);
+    if (transform == nullptr) {
+        Components::TransformComponent standalone {};
+        return SetupFrom(standalone, *light);
+    }
+    return SetupFrom(*transform, *light);
+}
+
+auto PlaceLight(COM::IEntities& entities, Entity entity, const LightSetup& light) -> bool {
+    const bool placed = entities.Patch<Components::TransformComponent>(entity, [&light](auto& transform) {
+        transform.position = light.position;
+        transform.rotation = light.rotation;
+    });
+    const bool lit = entities.Patch<Components::LightComponent>(entity, [&light](auto& component) {
+        WriteInto(component, light);
+    });
+    return placed && lit;
+}
+
+auto LightEntities(COM::IEntities& entities) -> std::vector<Entity> {
+    return entities.EntitiesWith<Components::LightComponent>();
+}
+
+auto AddSun(COM::IEngine& engine, const SunSetup& sun) -> Entity {
+    LightSetup light {};
+    light.kind      = LightKind::Sun;
+    light.position  = sun.position;
+    light.rotation  = Quat::FromEulerDegrees({{sun.rotationDegrees.x, sun.rotationDegrees.y, sun.rotationDegrees.z}});
+    light.direction = sun.direction;
+    light.color     = sun.color;
+    light.intensity = sun.intensity;
+    return AddLight(engine, light);
+}
+
+auto AddPointLight(COM::IEngine& engine, const PointLightSetup& light) -> Entity {
+    LightSetup setup {};
+    setup.kind        = LightKind::Point;
+    setup.position    = light.position;
+    setup.color       = light.color;
+    setup.intensity   = light.intensity;
+    setup.range       = light.range;
+    setup.castsShadow = light.castsShadow;
+    return AddLight(engine, setup);
 }
 
 auto AddFloor(COM::IEngine& engine, float extent, FVec4 color) -> Entity {

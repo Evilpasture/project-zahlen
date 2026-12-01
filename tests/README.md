@@ -49,31 +49,45 @@ knowledge:
 Scene::CaptureSettings known = Scene::DefaultCaptureSettings();
 known.postMode               = 2;
 (void)ExpectTrue(Scene::ApplyCaptureSettings(*engine, known));
+
+// A light: one value says where it sits, what it points at and how it falls off.
+(void)Scene::AddLight(reg, {
+    .kind      = Scene::LightKind::Sun,
+    .position  = FVec3 {0.0f, 40.0f, 30.0f},
+    .direction = FVec3 {0.0f, 0.6f, 0.8f}.Normalized(),
+    .intensity = 220.0f,
+});
+(void)ExpectTrue(Scene::PatchLight(reg, sun, [&](auto& light) { light.intensity = 220.0f; }));
 ```
 
-A recipe value is a **complete** state -- `CaptureSettings` and `CameraSetup`
-hold values, never "leave this alone" markers. `PatchCaptureSettings` and
-`PatchCamera` read the live value, apply the fields the lambda assigns, and write
-the whole value back, so a one-knob toggle cannot reset the other twenty-three
-and no call site has to spell a type inside a braced list to make a partial list
-bind.
+A recipe value is a **complete** state -- `CaptureSettings`, `CameraSetup` and
+`LightSetup` hold values, never "leave this alone" markers. `PatchCaptureSettings`,
+`PatchCamera` and `PatchLight` read the live value, apply the fields the lambda
+assigns, and write the whole value back, so a one-knob toggle cannot reset the
+other twenty-three and no call site has to spell a type inside a braced list to
+make a partial list bind.
 
-`PatchCaptureSettings`, `PatchCamera`, `ApplyCaptureSettings`, `PlaceCamera`,
-`CaptureSettingsOf`, `CameraSetupOf`, `DefaultCaptureSettings`, `AddSun`,
-`AddPointLight` and `SetAntialiasing` are the only places a test names
-`GraphicsSettings`, the camera singleton, or `Components::LightComponent`. A
+`PatchCaptureSettings`, `PatchCamera`, `PatchLight`, `ApplyCaptureSettings`,
+`PlaceCamera`, `PlaceLight`, `AddLight`, `CaptureSettingsOf`, `CameraSetupOf`,
+`LightOf`, `LightEntities`, `DefaultCaptureSettings`, `AddSun`, `AddPointLight`
+and `SetAntialiasing` are the only places a test names `GraphicsSettings`, the
+camera singleton, `Components::LightComponent` or a `LightType` enumerator. A
 renamed settings field, a moved camera pose or a reshaped light component edits
-that file instead of every suite that paints a picture.
+that file instead of every suite that paints a picture. Degrees live on the
+recipe side and radians in the component; a light's packed area matrix and bake
+flags stay in the component, because no suite authors them.
 
-`configure/check_test_scene_coupling.py` enforces two rules at CMake configure
-time, both counts of zero:
+`configure/check_test_scene_coupling.py` enforces three rules at CMake configure
+time, all counts of zero:
 
-- nothing under `tests/render/` calls `PatchSettings` (a suite states its scene
-  through the recipes above);
+- nothing under `tests/render/` calls `PatchSettings` or reads a `GraphicsSettings`
+  field directly (a suite states its scene through the recipes above);
+- nothing under `tests/render/` names `Components::LightComponent` or a
+  `LightType` enumerator (a light is a `LightSetup` value);
 - no file under `tests/` declares `main()` (suites are `test_*` functions or
   structs ztest discovers).
 
-Both are absolute, so there is no ledger to keep in step and no count to lower
+All three are absolute, so there is no ledger to keep in step and no count to lower
 after a deletion. The rules name the two mistakes that actually caused API
 churn; the rest of the shape — `Expect` over `ExpectEq`, the `TempDir` fixture
 over a hand-rolled temp path (`ScratchDir` in `extras/TestRemoteAsset.cpp` is the

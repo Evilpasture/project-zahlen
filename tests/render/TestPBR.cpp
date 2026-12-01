@@ -26,6 +26,7 @@
 #include <cstdint>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -93,19 +94,14 @@ struct PBRTestSuite {
             }));
 
             // 1. Sun Directional Light aiming directly toward front surfaces (+Z direction from camera view)
-            const ZHLN::Entity sunEnt = reg.Spawn();
-            reg.AttachMany(
-                sunEnt,
-                ZHLN::Components::TransformComponent {
-                    .position = ZHLN::FVec3{0.0f, 10.0f, 10.0f}, .rotation = ZHLN::Quat::FromEulerDegrees({{20.0f, 0.0f, 0.0f}})
-                },
-                ZHLN::Components::LightComponent {
-                    .type      = ZHLN::LightType::Sun,
-                    .color     = ZHLN::FVec3{1.0f, 1.0f, 1.0f},
-                    .intensity = 40.0f,
-                    .direction = ZHLN::FVec3{0.0f, 0.35f, 0.93f}.Normalized() // Direction TO the sun
-                }
-            );
+            (void)ZHLN::Test::Scene::AddLight(reg, {
+                .kind      = ZHLN::Test::Scene::LightKind::Sun,
+                .position  = ZHLN::FVec3 {0.0f, 10.0f, 10.0f},
+                .rotation  = ZHLN::Quat::FromEulerDegrees({{20.0f, 0.0f, 0.0f}}),
+                .direction = ZHLN::FVec3 {0.0f, 0.35f, 0.93f}.Normalized() // Direction TO the sun,
+                .color     = ZHLN::FVec3 {1.0f, 1.0f, 1.0f},
+                .intensity = 40.0f,
+            });
 
             // 2. Camera looking forward along -Z toward (0, 1.0, 0)
             const bool camOk = ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& cameraPose) {
@@ -227,22 +223,13 @@ struct PBRTestSuite {
                 sceneCapture.shadowSunSize          = 0.001f;
             }));
 
-            const ZHLN::Entity sunEnt = reg.Spawn();
-            reg.AttachMany(
-                sunEnt,
-                ZHLN::Components::TransformComponent {
-                    .position = ZHLN::FVec3{0.0f, 10.0f, 10.0f}, .rotation = ZHLN::Quat::FromEulerDegrees({{0.0f, 0.0f, 0.0f}})
-                },
-                ZHLN::Components::LightComponent {
-                    .type      = ZHLN::LightType::Sun,
-                    .color     = ZHLN::FVec3{1.0f, 1.0f, 1.0f},
-                    .intensity = 220.0f,
-                    // Exactly behind the camera: N=V=L on the +Z face so the
-                    // GGX peak is on-screen. A few degrees of elevation puts
-                    // r=0.05's lobe between texels (maxL≈15, warm=0).
-                    .direction = ZHLN::FVec3{0.0f, 0.0f, 1.0f}
-                }
-            );
+            (void)ZHLN::Test::Scene::AddLight(reg, {
+                .kind      = ZHLN::Test::Scene::LightKind::Sun,
+                .position  = ZHLN::FVec3 {0.0f, 10.0f, 10.0f},
+                .rotation  = ZHLN::Quat::FromEulerDegrees({{0.0f, 0.0f, 0.0f}}),
+                .color     = ZHLN::FVec3 {1.0f, 1.0f, 1.0f},
+                .intensity = 220.0f,
+            });
 
             const bool camOk = ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& cameraPose) {
                 cameraPose.position     = ZHLN::FVec3 {0.0f, 1.0f, 4.0f};
@@ -483,8 +470,10 @@ struct PBRTestSuite {
             }
             // The sun must be scene-owned now, not packed into ambient SH.
             const auto generated = reg.EntitiesWith<ZHLN::Components::EnvironmentSunTagComponent>();
-            const auto light     = (generated.size() == 1) ? reg.Get<ZHLN::Components::LightComponent>(generated[0]) : nullptr;
-            if (!light || light->type != ZHLN::LightType::Sun ||
+            const auto light     = (generated.size() == 1)
+                                       ? ZHLN::Test::Scene::LightOf(reg, generated[0])
+                                       : std::optional<ZHLN::Test::Scene::LightSetup> {};
+            if (!light || light->kind != ZHLN::Test::Scene::LightKind::Sun ||
                 std::abs(light->direction.x - expectedSun.direction[0]) > 0.01f ||
                 std::abs(light->color.x - 3.14159265f * expectedSun.irradiance[0]) > 0.02f) {
                 return std::unexpected(PBRTestError::CookedSunPolicyFailed);
@@ -502,9 +491,11 @@ struct PBRTestSuite {
             // Authored suns take priority even when created after the cooked
             // light. Keeping the conditioned IBL removes the HDR disk from
             // both specular and diffuse; it is NOT added as a second sun.
-            const ZHLN::Entity authored = reg.Spawn(ZHLN::Components::LightComponent {
-                .type = ZHLN::LightType::Sun, .color = ZHLN::FVec3{1.0f, 1.0f, 1.0f},
-                .intensity = 0.0f, .direction = ZHLN::FVec3{0.0f, 0.0f, 1.0f}
+            const ZHLN::Entity authored = ZHLN::Test::Scene::AddLight(reg, {
+                .kind      = ZHLN::Test::Scene::LightKind::Sun,
+                .direction = ZHLN::FVec3 {0.0f, 0.0f, 1.0f},
+                .color     = ZHLN::FVec3 {1.0f, 1.0f, 1.0f},
+                .intensity = 0.0f,
             });
             ZHLN::Test::Headless::TickFrames(*engine, 3, 1.0f / 60.0f);
             if (!reg.EntitiesWith<ZHLN::Components::EnvironmentSunTagComponent>().empty())
@@ -685,7 +676,7 @@ struct PBRTestSuite {
             ZHLN::Test::Scene::AddBox(*engine, {1.0f, 1.0f, 1.0f}, {-0.95, 1.0, 0.0}, control);
             ZHLN::Test::Scene::AddBox(*engine, {1.0f, 1.0f, 1.0f}, {0.95, 1.0, 0.0}, mapped);
             ZHLN::Test::Headless::TickFrames(*engine, 8);
-            if (!reg.EntitiesWith<ZHLN::Components::LightComponent>().empty())
+            if (!ZHLN::Test::Scene::LightEntities(reg).empty())
                 return std::unexpected(PBRTestError::EnvironmentBakeFailed);
             const auto image = ZHLN::Test::Headless::Capture(*engine, "headless_pbr_black_emissive_ibl.ppm");
             if (!image.Valid()) return std::unexpected(PBRTestError::RenderOutputBlank);

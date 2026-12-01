@@ -130,15 +130,15 @@ constexpr float kHaloBloomStrength = 0.003f;
 
     // An unset glow/bloom keeps whatever the engine already has, which is what
     // the "on" case measures: the halo a scene gets without asking for one.
-    const ZHLN::GraphicsSettings live = renderCtx.Settings();
+    const ZHLN::Test::Scene::CaptureSettings live = ZHLN::Test::Scene::CaptureSettingsOf(engine);
     (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(engine, [&](auto& sceneCapture) {
         sceneCapture.fullBright             = false;
         sceneCapture.screenSpaceReflections = false;
         sceneCapture.rayTracedReflections   = false;
         sceneCapture.postMode               = 0;
         sceneCapture.ambientExposure        = 0.0f;
-        sceneCapture.glowIntensity          = glowIntensity.value_or(live.post.glowIntensity);
-        sceneCapture.bloomStrength          = bloomStrength.value_or(live.post.bloomStrength);
+        sceneCapture.glowIntensity          = glowIntensity.value_or(live.glowIntensity);
+        sceneCapture.bloomStrength          = bloomStrength.value_or(live.bloomStrength);
         sceneCapture.giIntensity            = 0.0f;
         sceneCapture.skyZenith              = {0.0f, 0.0f, 0.0f, 1.0f};
         sceneCapture.skyHorizon             = {0.0f, 0.0f, 0.0f, 1.0f};

@@ -2,16 +2,24 @@
 # Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Two absolute rules for tests/, no ledger and no recorded counts.
+"""Three absolute rules for tests/, no ledger and no recorded counts.
 
 1. `tests/render/` never writes engine settings directly. A render suite states
    the scene it captures through tests/helpers/TestScene.hpp
    (`PatchCaptureSettings` / `PatchCamera` for a partial change, an
    `ApplyCaptureSettings` / `PlaceCamera` value for a whole one), so a renamed
    settings field edits one translation unit instead of every suite that paints
-   a picture.
+   a picture. Reading a live value goes through `CaptureSettingsOf` /
+   `CameraSetupOf` for the same reason: reaching into `gfx.post` would put the
+   engine's field names back in the suites.
 
-2. `tests/` has no `int main(`. Every suite is a `test_*` free function or a
+2. `tests/render/` never names the light component or its classification. A
+   suite describes a light as a `LightSetup` value (`AddLight` / `PlaceLight` /
+   `PatchLight`, `LightOf` to read one back, `LightEntities` to count them), so
+   a reshaped light component or a renamed `LightType` enumerator edits one
+   translation unit.
+
+3. `tests/` has no `int main(`. Every suite is a `test_*` free function or a
    struct discovered by the generated ztest epilogue TU, so a new file cannot
    arrive as a private executable with its own home-grown assertions.
 
@@ -31,6 +39,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 TESTS = ROOT / "tests"
 
 RENDER_SETTINGS_WRITE = re.compile(r"\bPatchSettings\s*\(")
+RENDER_SETTINGS_FIELD = re.compile(r"\.(?:post|environment|shadows|rayTracing|antiAliasing)\s*\.")
+RENDER_LIGHT_SURFACE = re.compile(r"\bComponents\s*::\s*LightComponent\b|\bLightType\s*::")
 RAW_MAIN = re.compile(r"^[ \t]*int[ \t]+main[ \t]*\(", re.MULTILINE)
 SOURCES = (".cpp", ".cxx", ".cc", ".hpp", ".hxx", ".ipp", ".inl")
 
@@ -94,6 +104,18 @@ def main() -> int:
             problems.append(
                 f"{path.relative_to(ROOT)}:{line}: writes engine settings directly; "
                 "express it as a CaptureSettings delta via helpers/TestScene.hpp"
+            )
+        for match in RENDER_SETTINGS_FIELD.finditer(code):
+            line = code.count("\n", 0, match.start()) + 1
+            problems.append(
+                f"{path.relative_to(ROOT)}:{line}: reads an engine settings field directly; "
+                "take the value from CaptureSettingsOf via helpers/TestScene.hpp"
+            )
+        for match in RENDER_LIGHT_SURFACE.finditer(code):
+            line = code.count("\n", 0, match.start()) + 1
+            problems.append(
+                f"{path.relative_to(ROOT)}:{line}: names the light component directly; "
+                "describe the light as a LightSetup via helpers/TestScene.hpp"
             )
 
     for path in iter_sources(TESTS):

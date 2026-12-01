@@ -35,6 +35,7 @@
 #include <cstdint>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -173,6 +174,46 @@ struct PointLightSetup {
     bool  castsShadow {false};
 };
 
+// Which kind of light a setup describes. Its own classification rather than
+// LightType, so adding or renaming one in Render/Types.hpp does not reach a
+// suite; the mapping is one switch in TestScene.cpp.
+enum class LightKind : uint8_t {
+    Sun,
+    Directional,
+    Point,
+    Spot,
+    Area,
+};
+
+// A light, as a complete value: where it sits and how it is oriented, what it
+// points at, and the fields the lighting system reads. AddLight spawns one,
+// PlaceLight writes one onto an entity that already exists, PatchLight reads
+// the live one, lets `patch` name the fields that change and writes it back,
+// and LightOf reads one for an assertion.
+//
+// `direction` points *toward* the light, which is what the shaders read, and is
+// normalized on the way into the component. Cone angles are degrees here and
+// radians there. `points` (an area light's packed matrix) and `baked` (what the
+// map compiler claimed) are not authored by a suite, so they stay out of the
+// value: a patch writes the fields below and leaves those two alone.
+struct LightSetup {
+    LightKind kind {LightKind::Point};
+    FVec3     position {};
+    Quat      rotation {Quat::Identity()};
+    FVec3     direction {0.0f, 0.0f, 1.0f};
+    FVec3     color {1.0f, 1.0f, 1.0f};
+    float     intensity {220.0f};
+    float     range {30.0f};
+    float     radius {};
+    bool      castsShadow {false};
+    bool      pinned {false};
+    bool      twoSided {false};
+    // Spot cone half-angles from the axis. Zero means no authored cone, which
+    // the packer turns into the full-sphere sentinel.
+    float     innerConeDegrees {};
+    float     outerConeDegrees {};
+};
+
 // A fresh engine's own values, as a complete recipe value. A suite that asserts
 // absolute pixels starts from here and names every field it depends on.
 [[nodiscard]] auto DefaultCaptureSettings() -> CaptureSettings;
@@ -215,6 +256,27 @@ template <typename Patch>
 
 [[nodiscard]] auto AddSun(COM::IEngine& engine, const SunSetup& sun) -> Entity;
 [[nodiscard]] auto AddPointLight(COM::IEngine& engine, const PointLightSetup& light) -> Entity;
+
+// The general light recipe the two above are built on. A missing light reads as
+// an absence of value -- unlike a field, which always holds one.
+[[nodiscard]] auto AddLight(COM::IEntities& entities, const LightSetup& light) -> Entity;
+[[nodiscard]] auto AddLight(COM::IEngine& engine, const LightSetup& light) -> Entity;
+[[nodiscard]] auto LightOf(COM::IEntities& entities, Entity entity) -> std::optional<LightSetup>;
+[[nodiscard]] auto PlaceLight(COM::IEntities& entities, Entity entity, const LightSetup& light) -> bool;
+
+// Every entity carrying a light, for a suite that counts them instead of
+// naming the component in a query.
+[[nodiscard]] auto LightEntities(COM::IEntities& entities) -> std::vector<Entity>;
+
+template <typename Patch>
+[[nodiscard]] auto PatchLight(COM::IEntities& entities, Entity entity, Patch&& patch) -> bool {
+    std::optional<LightSetup> light = LightOf(entities, entity);
+    if (!light.has_value()) {
+        return false;
+    }
+    patch(*light);
+    return PlaceLight(entities, entity, *light);
+}
 
 // --- Primitive Scene Spawning (returns Entity{} on failure; discardable for scenery) ---
 
