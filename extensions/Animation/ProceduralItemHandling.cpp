@@ -11,7 +11,7 @@ module;
 #include <Zahlen/Math/Vec3.hpp>
 #include <Animation/ProceduralMath.hpp>
 // clang-format on
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <Animation/IK.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <algorithm>

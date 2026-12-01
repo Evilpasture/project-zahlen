@@ -7,7 +7,7 @@
 #include "BodyTable.hpp"
 #include "CommandMailbox.hpp"
 #include "TransformBuffer.hpp"
-#include "Zahlen/Threading/Sync.hpp"
+#include "Zahlen/Core/BufferSync.hpp"
 // clang-format off
 #include <Jolt/Jolt.h>
 // clang-format on

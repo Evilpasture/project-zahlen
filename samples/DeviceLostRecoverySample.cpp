@@ -19,7 +19,7 @@
 #include <Zahlen/Core/Reflection/Annotations.hpp>
 #include <Zahlen/Core/SharedLibrary.hpp>
 #include <Zahlen/Core/String.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Engine/Clock.hpp>
 #include <Zahlen/Error.hpp>
 #include <Zahlen/FileSystem/Paths.hpp>

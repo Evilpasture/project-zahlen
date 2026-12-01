@@ -9,7 +9,6 @@
 #include <Zahlen/Core/Pages.hpp>
 #include <Zahlen/Core/Reflection/TypeKey.hpp>
 #include <Zahlen/Log.hpp>
-#include <Zahlen/Threading/Sync.hpp>
 #include <Zahlen/Threading/Mutex.hpp>
 #include <Zahlen/Threading/SharedMutex.hpp>
 #include <Zahlen/Threading/Thread.hpp>

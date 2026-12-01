@@ -33,7 +33,7 @@
 #include <Zahlen/Threading/TaskSystem.hpp>
 
 // --- fixed-layout engine vocabulary and COM capabilities ---------------------
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IEngine.hpp>

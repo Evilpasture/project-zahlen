@@ -10,7 +10,7 @@
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Core/AssetID.hpp>
 #include <Zahlen/ECS/Entity.hpp>
-#include <Zahlen/ECS/SceneValues.hpp>
+#include <Zahlen/Render/SceneValues.hpp>
 #include <Zahlen/Error.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>

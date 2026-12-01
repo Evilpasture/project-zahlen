@@ -5,7 +5,7 @@
 #include <VFX/Explosion.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <limits>
 namespace {
 using namespace ZHLN;

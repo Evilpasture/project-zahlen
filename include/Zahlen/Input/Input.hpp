@@ -123,6 +123,14 @@ enum class MouseButton : uint8_t {
 
 inline constexpr size_t kMouseButtonCount = static_cast<size_t>(MouseButton::X2) + 1;
 
+// How the OS cursor behaves while this window holds focus. System leaves the
+// platform cursor alone; Custom hides it so the app can draw its own, which is
+// what the HUD and the native editor do.
+enum class CursorMode : uint8_t {
+    System = 0,
+    Custom = 1,
+};
+
 [[nodiscard]] constexpr auto ToKeyCode(MouseButton button) noexcept -> KeyCode {
     switch (button) {
         case MouseButton::Left:

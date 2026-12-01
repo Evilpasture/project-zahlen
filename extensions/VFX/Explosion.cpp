@@ -6,7 +6,7 @@
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <array>
 #include <string>
 namespace ZHLN::Explosion {

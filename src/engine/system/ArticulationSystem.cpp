@@ -9,7 +9,7 @@
 // clang-format on
 #include <Jolt/Skeleton/Skeleton.h>
 #include <Jolt/Skeleton/SkeletonPose.h>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <engine/SceneResources.hpp>
 #include <Zahlen/Math/Transform.hpp>
 #include <engine/ModelPrefab.hpp>

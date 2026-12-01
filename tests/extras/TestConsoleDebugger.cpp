@@ -11,7 +11,7 @@
 #include <Console/ConsoleDebugger.hpp>
 #include <Scripting/ScriptBinder.hpp>
 #include <Scripting/ScriptBinderRegistry.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <cstdint>

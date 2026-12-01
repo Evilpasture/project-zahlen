@@ -5,7 +5,7 @@
 #include <Animation/Components.hpp>
 #include <Animation/IK.hpp>
 #include <Zahlen/COM/IEntities.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <array>
 #include <span>
 

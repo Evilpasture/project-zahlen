@@ -216,7 +216,8 @@ A few examples illustrate the intended seam:
 * **Scenes are consumer documents and orchestration.** `plugins/Scene/Scene.hpp`
   owns the STL document and capability-only Instantiate/Extract. `zahlen_scene`
   uses IEntities/IAssetLibrary/IGraphicsDevice/ISimulation; hosts prepare prefab
-  sources explicitly. Core keeps only POD component values in ECS/SceneValues.hpp.
+  sources explicitly. Core keeps only POD component values in
+  `include/Zahlen/Render/SceneValues.hpp`.
   TOML/Lua document adapters remain
   consumers; no Core source includes or invokes a Scene document.
 * **Model import is a plugin.** `plugins/glTF/GLTFAssets.cpp` reads a model
@@ -341,11 +342,11 @@ fragment and CMake library are named after:
 | `include/Zahlen/Core/` | `modules/zahlen-core.cppm` | header-only; its two sources build into `zahlen_engine` |
 | `include/Zahlen/Math/` | `modules/zahlen-math.cppm` | header-only |
 | `include/Zahlen/Threading/` | `modules/zahlen-threading.cppm` | `zahlen_threading` |
-| `include/Zahlen/ECS/` | `modules/zahlen-ecs.cppm` | `zahlen_ecs` |
+| `include/Zahlen/ECS/` | `modules/zahlen-ecs.cppm` | `zahlen_ecs` (mechanics only: `Entity.hpp`; components are scene vocabulary and live by domain) |
 | `include/Zahlen/Physics/` | `modules/zahlen-physics.cppm` | `zahlen_physics` |
 | `include/Zahlen/Render/` | `modules/zahlen-render.cppm` | `zahlen_render` |
 | `include/Zahlen/Audio/` | `modules/zahlen-audio.cppm` | `zahlen_audio` |
-| `include/Zahlen/Window/` | — | `zahlen_window` |
+| `src/window/` | — | `zahlen_window` (no public headers: the backends and the `WindowInputReceiver` they fill in are private) |
 | `include/Zahlen/Input/` | — | header-only |
 | `include/Zahlen/GUI/` | — | header-only POD submission/font structs (`UIData.hpp`, `Font.hpp`); Clay & `HostUI` live in `extensions/UI/` (`zahlen_ui`) |
 | `include/Zahlen/FileSystem/` | — | `zahlen_filesystem` |
@@ -354,9 +355,30 @@ fragment and CMake library are named after:
 `include/Zahlen/Engine/` holds the composition layer only: lifecycle and kernel
 hosting (`Engine.hpp`, `Kernel.hpp`), frame orchestration (`FramePlan.hpp`,
 `Frame.hpp`, `Clock.hpp`), scene composition (`Scene.hpp`, `SceneResources.hpp`,
-`PrefabFactory.hpp`, `ModelPrefab.hpp`), and the seams that bridge two
-subsystems (`EngineServices.hpp`, `PoseUploads.hpp`, `SystemContext.hpp`,
-`GameModule.hpp`, `AssetManager.hpp`, `World.hpp`).
+`Components.hpp`, `PrefabFactory.hpp`, `ModelPrefab.hpp`), and the seams that
+bridge two subsystems (`EngineServices.hpp`, `PoseUploads.hpp`,
+`SystemContext.hpp`, `GameModule.hpp`, `AssetManager.hpp`, `World.hpp`).
+
+Components follow the same rule as the code that runs on them. `zahlen_ecs`
+stores components; it does not define them, because a mesh component that names
+`Render::Types` would make the ECS layer depend on the renderer. Each domain
+defines its own:
+
+| Component header | Owner | What it holds |
+| :--- | :--- | :--- |
+| `Physics/PhysicsComponents.hpp` | `zahlen_physics` | Bodies, sensors, ragdoll state and the ragdoll command queue |
+| `Render/RenderComponents.hpp` | `zahlen_render` | Meshes, materials, lights, cameras, particles, decals, volumetrics |
+| `Audio/AudioComponents.hpp` | `zahlen_audio` | Audio sources and listeners |
+| `Engine/Components.hpp` | `zahlen_engine` | Aggregates the three above and adds the components that belong to no single subsystem: transform, naming, hierarchy, tags, motor state |
+
+`Engine/Components.hpp` is the one include a system or suite needs when it spans
+domains; the `ZHLN::Components::` names are unchanged. A component's COM identity is its canonical type
+name, so it carries the declaring struct: `CameraComponent` is published as
+`ZHLN::RenderComponents::CameraComponent`, not `ZHLN::Components::CameraComponent`.
+Look components up through the typed `IEntities::SingletonEntity<T>()`/`Get<T>()`
+overloads, which derive that name from the type, rather than comparing strings. Light-bake vocabulary
+(`ShapeKind`, the bake-ownership bits) sits in `Render/SceneValues.hpp` so a
+cooking tool can include the values without the components.
 
 ### Logging: two tiers, one seam
 

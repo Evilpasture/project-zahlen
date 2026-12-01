@@ -18,7 +18,7 @@
 #include <Zahlen/Core/Reflection/Annotations.hpp>
 #include <Zahlen/Core/Reflection/Callable.hpp>
 #include <Zahlen/Core/Reflection/Structs.hpp>
-#include <Zahlen/ECS/ComponentPolicy.hpp>
+#include <Zahlen/Engine/SceneResources.hpp>
 #include <algorithm>
 #include <concepts>
 #include <cstdint>

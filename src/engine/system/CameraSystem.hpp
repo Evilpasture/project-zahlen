@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <ecs/SystemParameters.hpp>
 
 namespace ZHLN {

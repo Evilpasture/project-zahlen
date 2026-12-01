@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Input/ActionValues.hpp>
 #include <Zahlen/Math/Vec3.hpp>

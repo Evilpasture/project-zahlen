@@ -3,7 +3,7 @@
 
 #pragma once
 #include <Zahlen/Common.h>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <ecs/SystemParameters.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <render/Render.hpp>

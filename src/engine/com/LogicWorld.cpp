@@ -1,11 +1,12 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <engine/Hierarchy.hpp>
+#include <Zahlen/Engine/ComponentWalk.hpp>
 #include <Zahlen/COM/LogicWorldFactory.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/Reflection/Class.hpp>
-#include <Zahlen/ECS/ComponentPolicy.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/SceneResources.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include "LogBridge.hpp"
 #include "SimulationTriggerBridge.hpp"
 #include <ecs/ECS.hpp>
@@ -43,7 +44,7 @@ inline constexpr bool kRenderOnlyComponent =
     std::is_same_v<T, Components::VolumetricVolumeComponent>;
 
 void PublishLogicComponents(PhysicsContext& physics, ECS::Registry& registry) {
-    Reflect::ForEachNestedType<Components>([&]<typename T>() {
+    ForEachComponent([&]<typename T>() {
         if constexpr (kRenderOnlyComponent<T>) {
             registry.ReserveTypedSlot<T>();
         } else {

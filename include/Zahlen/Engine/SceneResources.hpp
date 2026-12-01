@@ -1,8 +1,18 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
-#include <Zahlen/ECS/Components.hpp>
+
+// Component policy: which components own something the engine must retire.
+//
+// This is engine-side policy, not ECS mechanics and not domain internals: the
+// question "may a reflective edit overwrite this handle?" is answered by the
+// layer that does the retiring, and hosts ask it through these predicates. It
+// sat in ECS/ because the components did; now that components live by domain,
+// the policy sits beside the engine that enforces it.
+
+#include <Zahlen/Engine/Components.hpp>
 #include <type_traits>
+
 namespace ZHLN::SceneResources {
 template <typename T>
 inline constexpr bool IsPhysicsBodyComponent =

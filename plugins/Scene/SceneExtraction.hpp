@@ -5,7 +5,7 @@
 #include "Scene.hpp"
 #include "SceneFields.hpp"
 #include <Zahlen/Core/Reflection/Enums.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>

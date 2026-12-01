@@ -9,7 +9,7 @@
 #include <Zahlen/Core/Format.hpp>
 #include <Zahlen/Core/Reflection/Enums.hpp>
 #include <Zahlen/Core/Reflection/Structs.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <UI/GUI.hpp>
 #include <Zahlen/Input/Input.hpp>
 #include <Zahlen/Math/Camera.hpp>

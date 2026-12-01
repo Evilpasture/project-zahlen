@@ -12,7 +12,7 @@
 #include "helpers/HeadlessEngineFixture.hpp"
 #include <AssetCooking/EnvironmentPreparation.hpp>
 #include <Zahlen/Math/Camera.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Render/EnvironmentImage.hpp>

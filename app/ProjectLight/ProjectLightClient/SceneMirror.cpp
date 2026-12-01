@@ -15,8 +15,8 @@
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
-#include <Zahlen/ECS/ComponentPolicy.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/SceneResources.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Error.hpp>
 #include <Zahlen/Log.hpp>

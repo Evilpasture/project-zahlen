@@ -3,7 +3,7 @@
 #include "TestsFramework.hpp"
 #include <Benchmark/Benchmark.hpp>
 #include <Zahlen/COM/LogicWorldFactory.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <cmath>
 #include <limits>
 namespace {

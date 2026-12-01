@@ -11,7 +11,7 @@
 #include <Zahlen/Core/Reflection/LayoutHash.hpp>
 #include <Zahlen/Core/Reflection/TypeKey.hpp>
 #include <Zahlen/Core/Reflection/Utilities.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <algorithm>
 #include <array>
 #include <expected>

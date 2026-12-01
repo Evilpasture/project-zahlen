@@ -5,7 +5,7 @@
 #include <Zahlen/Threading/ConditionalVariable.hpp>
 #include <Zahlen/Threading/Mutex.hpp>
 #include <Zahlen/Threading/SharedMutex.hpp>
-#include <Zahlen/Threading/Sync.hpp>
+#include <Zahlen/Core/BufferSync.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
 #include <Zahlen/Threading/Thread.hpp> // Required for InitMainThread
 #include <array>

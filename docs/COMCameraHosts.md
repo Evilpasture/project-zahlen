@@ -50,7 +50,7 @@ not consume mouse-look motion. Negative/nonfinite deltas are ignored.
 
 ## Declarative follow without host layers
 
-Core also publishes `Components::CameraFollowComponent` (`Zahlen/ECS/Components.hpp`)
+Core also publishes `Components::CameraFollowComponent` (`Zahlen/Render/RenderComponents.hpp`)
 and `Camera::LookAt(FVec3)` (`Zahlen/Math/Camera.hpp`) for fixed or smoothed
 target tracking that requires no input polling or extra library link:
 

@@ -9,7 +9,7 @@
 #include <Animation/Context.hpp>
 #include <Animation/AnimationSystem.hpp>
 #include <Animation/Components.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Math3D.hpp>

@@ -22,6 +22,7 @@
 // Zahlen builds with -fno-exceptions, so the noexcept on every method here is
 // a statement of fact rather than a promise that needs a try/catch to keep.
 
+#include <Zahlen/Engine/ComponentWalk.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAssetImporter.hpp>
@@ -43,7 +44,7 @@
 #include <Zahlen/Core/Reflection/CanonicalName.hpp>
 #include <Zahlen/Core/Reflection/Class.hpp>
 #include <Zahlen/Core/Reflection/LayoutHash.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <ecs/ECS.hpp>
 #include <engine/AssetManager.hpp>
 #include <engine/Engine.hpp>
@@ -370,7 +371,7 @@ template <typename T> auto ReadNode(const ChainInNode* chain) noexcept -> Result
 // retirement hooks only for the external-resource-owning components.
 void PublishEngineComponents(ZHLN::Engine& engine) {
     ECS::Registry& registry = engine.Registry();
-    Reflect::ForEachNestedType<Components>([&]<typename T>() { PublishComponent<T>(registry); });
+    ForEachComponent([&]<typename T>() { PublishComponent<T>(registry); });
     BindRetireHooks<
         Components::StaticBodyComponent,
         Components::KinematicBodyComponent,

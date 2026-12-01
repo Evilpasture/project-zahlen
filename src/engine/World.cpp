@@ -6,7 +6,7 @@
 #include "Hierarchy.hpp"
 #include "EngineGlobals.hpp"
 #include <Zahlen/Core/Profiler.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <engine/EngineServices.hpp>
 #include <engine/World.hpp>
 #include <engine/VisibilityState.hpp>
@@ -46,7 +46,12 @@ auto World::Create(const PhysicsConfig& physicsConfig, const bool deferECBDestro
     instance->_impl  = std::make_unique<Impl>();
     auto& impl      = *instance->_impl;
 
-    impl.registry.RegisterAllComponentsIn<Components>();
+    // One pass per domain struct: the registry reflects the nested types of a
+    // class, and the vocabulary is four classes by domain.
+    impl.registry.RegisterAllComponentsIn<PhysicsComponents>();
+    impl.registry.RegisterAllComponentsIn<RenderComponents>();
+    impl.registry.RegisterAllComponentsIn<AudioComponents>();
+    impl.registry.RegisterAllComponentsIn<EngineComponents>();
 
     AcquireJoltRegistration();
     impl.joltAcquired = true;

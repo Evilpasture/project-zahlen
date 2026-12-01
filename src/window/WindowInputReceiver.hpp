@@ -3,8 +3,14 @@
 
 #pragma once
 
-#include <Zahlen/Math/Geometry2D.hpp>
+// The window backends' inbound event surface. A backend fills one of these in
+// and calls the hooks straight from its event loop, so it is raw C function
+// pointers and owned drop payloads -- exactly the shape that must not appear in
+// include/Zahlen/. Hosts see COM::HostInputInfo (read-only physical state) and
+// COM::FileDropView (borrowed spans) instead.
+
 #include <Zahlen/Input/Input.hpp>
+#include <Zahlen/Math/Geometry2D.hpp>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -12,17 +18,12 @@
 
 namespace ZHLN {
 
-enum class CursorMode : uint8_t {
-    System = 0,
-    Custom = 1,
-};
-
 struct FileDrop {
     std::string          format;
     std::string          fileName;
     std::string          sourcePath;
     std::vector<uint8_t> data;
-    uint64_t             byteSize   = 0;
+    uint64_t             byteSize = 0;
 };
 
 struct WindowInputReceiver {

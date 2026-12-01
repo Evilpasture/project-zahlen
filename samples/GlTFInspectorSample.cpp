@@ -21,7 +21,7 @@
 #include <Zahlen/ConfigCli.hpp>
 #include <Zahlen/Error.hpp>
 #include <Zahlen/Core/Platform.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Engine/Clock.hpp>
 #include <Zahlen/FileSystem/Paths.hpp>
 #include <UI/GUI.hpp>

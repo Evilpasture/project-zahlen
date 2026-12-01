@@ -5,7 +5,7 @@
 
 #include <Zahlen/Common.h>
 #include <Zahlen/Math/Matrix.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <ecs/SystemParameters.hpp>
 #include <array>
 #include <cstdint>

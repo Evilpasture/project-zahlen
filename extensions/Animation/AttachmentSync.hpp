@@ -4,7 +4,7 @@
 
 #include <Animation/ProceduralMath.hpp>
 #include <Zahlen/COM/IEntities.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <cstddef>
 
 namespace ZHLN::Animation {

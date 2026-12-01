@@ -7,7 +7,7 @@
 // engine component queries. Keep Components.hpp out of its public API.
 #include <engine/AssetManager.hpp>
 #include <audio/Audio.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <ecs/SystemParameters.hpp>
 
 namespace ZHLN {

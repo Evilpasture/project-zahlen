@@ -17,11 +17,6 @@
       "reason": "The only place that touches a raw file descriptor, and every Print/Println overload below calls it. Those overloads are templates, so the callee has to be visible where they are instantiated; RawWrite itself is a plain inline function because Print.hpp has no translation unit of its own."
     },
     {
-      "path": "include/Zahlen/Threading/Mutex.hpp",
-      "namespace": "ZHLN::detail",
-      "reason": "Two shapes of one owner field, selected by `using Owner = std::conditional_t<isDebug, detail::MutexOwner, detail::NoMutexOwner>` so that Mutex.cpp writes its ownership checks once behind `if constexpr (isDebug)`. A discarded branch still has to type-check, which means both variants must be declared in both configurations, and NoMutexOwner carrying no state is what keeps Mutex a single C-compatible byte in release."
-    },
-    {
       "path": "src/vulkan/execution/ParallelDraw.hpp",
       "namespace": "ZHLN::Vk::detail",
       "reason": "The archetype the ParallelScheduler concept's requires-expression is checked against: a concept cannot name a lambda in an unevaluated context, so the callback type it demands has to be a real type declared beside it. The struct is not a template; the concept that consumes it is."

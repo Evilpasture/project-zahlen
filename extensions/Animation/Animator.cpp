@@ -3,7 +3,7 @@
 #include "Animator.hpp"
 #include <Animation/Components.hpp>
 #include <Zahlen/COM/IEntities.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <cmath>
 namespace ZHLN::Animator {
 namespace {

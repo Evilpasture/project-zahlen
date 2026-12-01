@@ -9,7 +9,7 @@
 #include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/COM/LoggerView.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 

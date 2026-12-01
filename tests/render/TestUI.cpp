@@ -6,7 +6,7 @@
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include "TestsFramework.hpp"
 #include "helpers/HeadlessEngineFixture.hpp"
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
 #include <UI/GUI.hpp>

@@ -20,7 +20,7 @@
 #include <Zahlen/Error.hpp>
 #include <Zahlen/Render/FrameResult.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
-#include <Zahlen/Window/WindowInput.hpp>
+#include "window/WindowInputReceiver.hpp"
 #include <cstdint>
 #include <expected>
 #include <memory>

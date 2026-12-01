@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <Zahlen/ECS/ComponentPolicy.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/SceneResources.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <ecs/ECS.hpp>
 #include <engine/Engine.hpp>
 #include <type_traits>

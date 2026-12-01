@@ -6,7 +6,7 @@
 #include "helpers/TestScene.hpp"
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <array>
 #include <chrono>
 #include <filesystem>

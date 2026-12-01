@@ -7,7 +7,7 @@
 #include <Zahlen/Core/Optional.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Math/Geometry2D.hpp>
-#include <Zahlen/Window/WindowInput.hpp>
+#include "WindowInputReceiver.hpp"
 #include <cstdint>
 #include <memory>
 #include <string>

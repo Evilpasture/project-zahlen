@@ -65,7 +65,7 @@ remain valid for the app lifetime. Layers release owned resources in `Stop`.
   `Attach<T>` and `Despawn` through `IEntities`; check pointer/bool results.
   Consumer-defined components must be standard-layout and trivially copyable;
   they are data, not automatically running systems. Engine component definitions
-  are in `Zahlen/ECS/Components.hpp`.
+  are in `Zahlen/Engine/Components.hpp`.
 * **Read input:** `KeyPressed` is an edge, while `KeyDown` tests held state.
   Both take a player seat; the example uses `kPrimarySeat`. For configurable
   bindings, see `IActionContext.hpp` and

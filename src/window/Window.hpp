@@ -5,7 +5,7 @@
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Error.hpp>
-#include <Zahlen/Window/WindowInput.hpp>
+#include "WindowInputReceiver.hpp"
 #include <Zahlen/Math/Geometry2D.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <cstdint>

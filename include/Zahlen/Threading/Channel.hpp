@@ -14,10 +14,6 @@
 #include <queue>
 #include <type_traits>
 
-#if defined(__x86_64__) || defined(_M_X64)
-#include <emmintrin.h>
-#endif
-
 namespace ZHLN {
 
 template <typename T>

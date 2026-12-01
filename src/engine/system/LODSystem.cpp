@@ -4,7 +4,7 @@
 #include <Zahlen/Math/Vec3.hpp>
 #include "LODSystem.hpp"
 #include <Zahlen/Math/Camera.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
 #include <ecs/ECS.hpp>
 

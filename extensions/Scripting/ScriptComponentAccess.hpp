@@ -7,7 +7,7 @@
 #include <Zahlen/Core/Reflection/Class.hpp>
 #include <Zahlen/Core/Reflection/Structs.hpp>
 #include <Zahlen/Core/Reflection/Utilities.hpp>
-#include <Zahlen/ECS/ComponentPolicy.hpp>
+#include <Zahlen/Engine/SceneResources.hpp>
 #include <memory>
 #include <string>
 #include <string_view>

@@ -22,7 +22,7 @@
 #include "helpers/HeadlessEngineFixture.hpp"
 #include "helpers/ImageTesting.hpp"
 #include <Zahlen/Math/Camera.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>

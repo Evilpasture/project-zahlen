@@ -6,7 +6,7 @@
 #include <TestsFramework.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEntities.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/FileSystem/VFS.hpp>
 #include <chrono>
 #include <filesystem>

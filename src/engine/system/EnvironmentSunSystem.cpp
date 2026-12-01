@@ -3,7 +3,7 @@
 
 #include "EnvironmentSunSystem.hpp"
 #include <Zahlen/Math/Vec3.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Log.hpp>
 #include <ecs/ECS.hpp>
 #include <ecs/EntityCommandBuffer.hpp>

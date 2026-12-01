@@ -32,7 +32,7 @@
 
 #include "BSPGeometry.hpp"
 #include "BSPRead.hpp"
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Core/Optional.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/Math/Quat.hpp>

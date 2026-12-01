@@ -21,7 +21,7 @@
 #include <Zahlen/Core/Diagnostics.hpp>
 #include <Zahlen/Core/HashMap.hpp>
 #include <Zahlen/Core/Trace.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <ecs/ECS.hpp>
 #include <ecs/EntityCommandBuffer.hpp>
 #include <ecs/EventBus.hpp>

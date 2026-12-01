@@ -24,7 +24,7 @@
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/SharedLibrary.hpp>
 #include <lua/Plugin.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/FileSystem/Paths.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/PluginManifest.hpp>

@@ -4,7 +4,7 @@
 #pragma once
 
 #include <Zahlen/Common.h>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <ecs/SystemParameters.hpp>
 #include <physics/Physics.hpp>
 #include <vector>

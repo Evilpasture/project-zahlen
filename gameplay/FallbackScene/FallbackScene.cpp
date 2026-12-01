@@ -5,7 +5,7 @@
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/Config.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <UI/GUI.hpp>
 #include <UI/HostUI.hpp>
 #include <Zahlen/Input/Input.hpp>

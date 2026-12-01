@@ -12,7 +12,7 @@
 // replaces.
 //
 // The set of registered types is derived the same way the FFI layouts are, by
-// walking ForEachNestedType<Components>, so a component added to core becomes
+// walking ForEachComponent, so a component added to core becomes
 // scriptable on the next build with no edit here. The registry key is
 // Reflect::TypeName<T>(), which is the bare identifier -- the same spelling
 // GenFFICdef gives the C struct, so one name identifies a component to Lua, to
@@ -29,7 +29,8 @@
 #include <Scripting/ScriptBinder.hpp>
 #include <Scripting/ScriptValueTypes.hpp>
 
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/ComponentWalk.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Core/Reflection/Class.hpp>
 
 #include <cstddef>
@@ -44,7 +45,7 @@ inline auto RegisterCoreScriptTypes() -> std::size_t {
     auto&       binder = ScriptBinder::Get();
     std::size_t count  = 0;
 
-    Reflect::ForEachNestedType<Components>([&]<typename Component>() {
+    ForEachComponent([&]<typename Component>() {
         binder.Register<Component>();
         ++count;
     });

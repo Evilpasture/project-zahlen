@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "DecalSystem.hpp"
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <render/Render.hpp>
 #include <ecs/ECS.hpp>

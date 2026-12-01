@@ -93,7 +93,7 @@ void Draw3DParticles(RenderFrame& ctx, Vk::CommandEncoder& encoder, const MeshPa
 
 void Draw3DParticleShadows(RenderFrame& ctx, Vk::CommandEncoder& encoder, const MeshParticlePipelines& particles) noexcept;
 
-using GBufferTargets = SceneResources<VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL>;
+using GBufferTargets = SceneDrawResources<VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL>;
 
 [[nodiscard]] auto GBufferSceneTargets(RenderFrame& frame) noexcept -> GBufferTargets;
 

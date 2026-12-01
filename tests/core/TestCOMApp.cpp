@@ -9,6 +9,7 @@
 #include <Zahlen/COM/IState.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/ErrorCode.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <chrono>
 #include <memory>
 #include <new>
@@ -81,8 +82,11 @@ void test_com_app_runs_layers_and_update() {
         .AddLayer(Layer {1, &events})
         .AddLayer(Layer {2, &events})
         .OnStart([&](COM::IEngine& engine) {
-            ExpectTrue(engine.Entities()->SingletonEntity("ZHLN::Components::MainCameraTagComponent").HasValue());
-            ExpectTrue(engine.Entities()->SingletonEntity("ZHLN::Components::CameraComponent").HasValue());
+            // Typed lookups, not canonical-name strings: the name a component is
+            // published under follows the struct that declares it, so pinning the
+            // spelling here would re-fail every time the vocabulary moves.
+            ExpectTrue(engine.Entities()->SingletonEntity<ZHLN::Components::MainCameraTagComponent>().HasValue());
+            ExpectTrue(engine.Entities()->SingletonEntity<ZHLN::Components::CameraComponent>().HasValue());
             ExpectFalse(engine.Entities()->SingletonEntity("ZHLN::Components::InputStateComponent").HasValue());
             ExpectFalse(engine.Entities()->SingletonEntity("ZHLN::Components::DebugSettingsComponent").HasValue());
             ExpectTrue(engine.State() != nullptr && engine.State()->CullingStats().EnableCulling);

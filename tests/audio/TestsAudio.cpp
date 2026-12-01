@@ -7,7 +7,7 @@
 #include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
 #include <cstdint>

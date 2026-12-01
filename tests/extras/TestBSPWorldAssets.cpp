@@ -5,7 +5,7 @@
 #include <TestsFramework.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Render/Types.hpp>
 #include <array>
 #include <chrono>

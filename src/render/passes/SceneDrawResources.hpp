@@ -12,7 +12,7 @@
 namespace ZHLN {
 
 template <VkImageLayout ColorL, VkImageLayout DepthL>
-struct SceneResources {
+struct SceneDrawResources {
     Vk::TypedImage<ColorL> sceneColor;
     Vk::TypedImage<ColorL> velocity;
     Vk::TypedImage<ColorL> normRough;

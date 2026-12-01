@@ -15,7 +15,7 @@
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/ILogicWorld.hpp>
 #include <Zahlen/Core/String.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/EulerAngles.hpp>
 #include <Zahlen/Math/Quat.hpp>

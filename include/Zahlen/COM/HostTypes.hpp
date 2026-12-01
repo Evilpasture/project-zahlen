@@ -3,7 +3,7 @@
 #pragma once
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/GUI/UIData.hpp>
-#include <Zahlen/Window/WindowInput.hpp>
+#include <Zahlen/Input/Input.hpp>
 
 namespace ZHLN::COM {
 // Read-only physical UI input, per window. No router/injection/evaluation API.

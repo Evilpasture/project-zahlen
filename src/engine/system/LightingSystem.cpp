@@ -4,7 +4,7 @@
 #include "LightingSystem.hpp"
 #include <Zahlen/Math/Vec3.hpp>
 #include "Zahlen/Math/Camera.hpp"
-#include "Zahlen/ECS/Components.hpp"
+#include "Zahlen/Engine/Components.hpp"
 #include "Zahlen/ECS/Entity.hpp"
 #include "Zahlen/Log.hpp"
 #include "Zahlen/Render/GpuEnums.hpp"

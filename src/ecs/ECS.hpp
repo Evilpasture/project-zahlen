@@ -15,7 +15,7 @@
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Threading/Mutex.hpp>
-#include <Zahlen/Threading/Sync.hpp>
+#include <Zahlen/Core/BufferSync.hpp>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>

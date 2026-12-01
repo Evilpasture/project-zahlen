@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "Hierarchy.hpp"
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <ecs/ECS.hpp>
 #include <engine/Engine.hpp>
 #include <algorithm>

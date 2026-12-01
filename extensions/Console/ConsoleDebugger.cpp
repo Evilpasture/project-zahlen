@@ -9,7 +9,7 @@
 #include <Scripting/ScriptBinderRegistry.hpp>
 #include <Scripting/ScriptECSBridge.hpp>
 #include <Zahlen/COM/IEngine.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 
 #include <charconv>

@@ -16,7 +16,7 @@
 #include <Zahlen/Math/Geometry2D.hpp>
 #include <Zahlen/Render/FrameResult.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
-#include <Zahlen/Window/WindowInput.hpp>
+#include "window/WindowInputReceiver.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <span>

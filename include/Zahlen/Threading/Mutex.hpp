@@ -15,48 +15,6 @@ struct Fiber;
 extern auto GetCurrentFiber() noexcept -> Fiber*;
 extern void YieldFiber() noexcept;
 
-namespace detail {
-
-struct MutexOwner {
-    alignas(16) std::atomic<bool>      hasOwner {false};
-    alignas(16) std::atomic<uintptr_t> owner {0};
-
-    [[nodiscard]] auto IsOwned() const noexcept -> bool {
-        return hasOwner.load(std::memory_order::acquire);
-    }
-
-    [[nodiscard]] auto OwnedBy(uintptr_t context) const noexcept -> bool {
-        return hasOwner.load(std::memory_order::acquire) && owner.load(std::memory_order::relaxed) == context;
-    }
-
-    void SetOwner(uintptr_t context) noexcept {
-        owner.store(context, std::memory_order::relaxed);
-        hasOwner.store(true, std::memory_order::release);
-    }
-
-    void Reset() noexcept {
-        hasOwner.store(false, std::memory_order::release);
-    }
-};
-
-struct NoMutexOwner {
-    [[nodiscard]] constexpr auto IsOwned() const noexcept -> bool {
-        return false;
-    }
-
-    [[nodiscard]] constexpr auto OwnedBy(uintptr_t) const noexcept -> bool {
-        return false;
-    }
-
-    constexpr void SetOwner(uintptr_t) noexcept {
-    }
-
-    constexpr void Reset() noexcept {
-    }
-};
-
-}
-
 class Mutex {
   public:
     constexpr Mutex() noexcept = default;
@@ -117,7 +75,45 @@ class Mutex {
     static constexpr uint8_t HAS_WAITERS = 0x02;
     static constexpr uint8_t POISONED    = 0x04;
 
-    using Owner = std::conditional_t<isDebug, detail::MutexOwner, detail::NoMutexOwner>;
+    struct MutexOwner {
+        alignas(16) std::atomic<bool>      hasOwner {false};
+        alignas(16) std::atomic<uintptr_t> owner {0};
+
+        [[nodiscard]] auto IsOwned() const noexcept -> bool {
+            return hasOwner.load(std::memory_order::acquire);
+        }
+
+        [[nodiscard]] auto OwnedBy(uintptr_t context) const noexcept -> bool {
+            return hasOwner.load(std::memory_order::acquire) && owner.load(std::memory_order::relaxed) == context;
+        }
+
+        void SetOwner(uintptr_t context) noexcept {
+            owner.store(context, std::memory_order::relaxed);
+            hasOwner.store(true, std::memory_order::release);
+        }
+
+        void Reset() noexcept {
+            hasOwner.store(false, std::memory_order::release);
+        }
+    };
+
+    struct NoMutexOwner {
+        [[nodiscard]] constexpr auto IsOwned() const noexcept -> bool {
+            return false;
+        }
+
+        [[nodiscard]] constexpr auto OwnedBy(uintptr_t) const noexcept -> bool {
+            return false;
+        }
+
+        constexpr void SetOwner(uintptr_t) noexcept {
+        }
+
+        constexpr void Reset() noexcept {
+        }
+    };
+
+    using Owner = std::conditional_t<isDebug, MutexOwner, NoMutexOwner>;
 
     std::atomic<uint8_t> _bits {UNLOCKED};
 

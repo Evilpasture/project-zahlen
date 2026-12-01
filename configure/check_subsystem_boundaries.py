@@ -48,11 +48,11 @@ ALLOWED_INTERNAL_HEADER_EXCEPTIONS: frozenset[tuple[str, str, str]] = frozenset(
 FORBIDDEN_RENDER_PUBLIC_INCLUDES: tuple[str, ...] = (
     "Zahlen/FileSystem/",
     "filesystem/",
-    # Current spellings.
+    # Current spellings. `Zahlen/Window/` is the whole directory: a render TU may
+    # not reach a window backend header at all, so there is no per-header entry.
     "Zahlen/Window/",
     # Legacy spellings kept alive by the forwarding shims.
     "window/",
-    "Zahlen/Window/WindowInput.hpp",
 )
 
 FORBIDDEN_RENDER_CMAKE_TOKENS_RE = re.compile(

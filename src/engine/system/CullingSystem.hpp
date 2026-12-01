@@ -7,7 +7,7 @@
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Common.h>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <engine/EngineServices.hpp>
 #include <Zahlen/Core/Profiler.hpp>

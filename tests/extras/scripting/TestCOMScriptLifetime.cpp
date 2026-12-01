@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "TestsFramework.hpp"
 #include "helpers/TestScene.hpp"
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <Scripting/ScriptECSBridge.hpp>
 #include <array>
 #include <optional>

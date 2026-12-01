@@ -17,7 +17,7 @@
 #include "system/CharacterMotorSystem.hpp"
 #include <audio/Audio.hpp>
 #include <Zahlen/Core/Profiler.hpp>
-#include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <ecs/ECS.hpp>
 #include <ecs/EntityCommandBuffer.hpp>
 #include <ecs/SystemGraph.hpp>
