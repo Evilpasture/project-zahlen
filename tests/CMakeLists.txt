@@ -6,7 +6,6 @@ set(ZHLN_OPTIONAL_INCLUDE_ROOTS
     ${PROJECT_SOURCE_DIR}/extensions
     ${PROJECT_SOURCE_DIR}/extensions/net
     ${PROJECT_SOURCE_DIR}/gameplay
-    ${PROJECT_SOURCE_DIR}/app/ProjectLight
 )
 
 add_library(zahlen_test_support STATIC

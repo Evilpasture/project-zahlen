@@ -286,23 +286,20 @@ zahlen_add_extras_build_alias(Extras_UI TestWidgets)
 zahlen_add_extras_build_alias(Extras_UI TestConsoleDebugger)
 zahlen_add_extras_build_alias(Extras_UI TestBakedFontLoader)
 
-# 3. Extras_Simulation: TwoBoneIK (skeletal domain, module-free), terrain, ALife, DataModel.
+# 3. Extras_Simulation: TwoBoneIK (skeletal domain, module-free) and ALife.
 zahlen_add_extras_group(Extras_Simulation
     ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp
     TestTwoBoneIK.cpp
     TestALife.cpp
-    TestDataModel.cpp
 )
 target_link_libraries(Extras_Simulation PRIVATE
     zahlen_engine
     zahlen_animation
     zahlen_alife
-    zahlen_datamodel
 )
 zahlen_register_extras_test(Extras_Simulation)
 zahlen_add_extras_build_alias(Extras_Simulation TestTwoBoneIK)
 zahlen_add_extras_build_alias(Extras_Simulation TestALife)
-zahlen_add_extras_build_alias(Extras_Simulation TestDataModel)
 
 # 4. Extras_Serialization: JSON, TOML, Lua, and zcook GLB container inspection.
 zahlen_add_extras_group(Extras_Serialization
@@ -397,51 +394,9 @@ zahlen_add_extras_build_alias(Extras_BSP TestBSPLighting)
 
 # --- Remaining Domain-Specific Suites ---
 
-if(TARGET zahlen_project_light_lua)
-    set(TARGET_NAME TestLuaDataModel)
-    zahlen_wrap_ztest_sources(_lua_dm_sources _lua_dm_files TestLuaDataModel.cpp)
-    add_executable(${TARGET_NAME}
-        ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp
-        ${_lua_dm_sources}
-    )
-
-    set_target_properties(${TARGET_NAME} PROPERTIES
-        CXX_STANDARD 26
-        CXX_STANDARD_REQUIRED ON
-        CXX_EXTENSIONS OFF
-        ZHLN_ZTEST_SOURCE_FILES "${_lua_dm_files}"
-    )
-
-    # zahlen_lua directly: TestLuaDataModel.cpp includes <lua/Lua.hpp> and
-    # calls Lua::VirtualMachine::Create / ExecuteString alongside DataModelLuaSession.
-    target_link_libraries(${TARGET_NAME} PRIVATE
-        zahlen_lua
-        zahlen_project_light_lua
-    )
-
-    target_include_directories(${TARGET_NAME} PRIVATE
-        ${PROJECT_SOURCE_DIR}/include
-        ${PROJECT_SOURCE_DIR}/tests
-        ${ZHLN_OPTIONAL_INCLUDE_ROOTS}
-    )
-
-    zahlen_enable_reflection(${TARGET_NAME})
-
-    if(USE_SANITIZERS)
-        target_compile_options(${TARGET_NAME} PRIVATE
-            -fsanitize=address,undefined
-            -fno-sanitize=vptr
-            -fno-omit-frame-pointer
-        )
-        target_link_options(${TARGET_NAME} PRIVATE
-            -fsanitize=address,undefined
-            -fno-sanitize=vptr
-        )
-        target_compile_definitions(${TARGET_NAME} PRIVATE __ASAN_ENABLED__)
-    endif()
-
-    zahlen_register_extras_test(${TARGET_NAME})
-endif()
+# An application ships a policy, not a public contract: app/ serves one client
+# and its code changes with that client, so it carries no test suite here. The
+# suites below cover composed engine, plugin and extension behaviour instead.
 
 set(TARGET_NAME TestPerformance)
 zahlen_wrap_ztest_sources(_perf_sources _perf_files profile/TestPerformance.cpp)
@@ -585,8 +540,6 @@ if(TARGET zahlen_svg)
 
     zahlen_register_extras_test(${TARGET_NAME})
 endif()
-
-include(${CMAKE_CURRENT_LIST_DIR}/ProjectLightClientTests.cmake)
 
 zahlen_add_extras_group(Extras_GLTFAssets
     ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestGLTFAssets.cpp)
