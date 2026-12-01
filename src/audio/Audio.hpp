@@ -6,6 +6,7 @@
 #include <Zahlen/Audio/AudioTypes.hpp>
 #include <Zahlen/Audio/AudioValues.hpp>
 #include <Zahlen/Common.h>
+#include <Zahlen/Core/AssetID.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Math/Vec3.hpp>
@@ -19,6 +20,12 @@
 namespace ZHLN {
 
 inline constexpr size_t MAX_VOICE_SLOTS = 256;
+
+// Defined in AudioContext.cpp: the encoded bytes and, for a Decompressed clip,
+// the PCM decoded from them once. Shared, so a voice or a one-shot holds a
+// reference instead of a copy.
+struct CachedClip;
+using ClipRef = std::shared_ptr<const CachedClip>;
 
 struct AudioConfig {
     uint32_t sampleRate = 48000;
@@ -101,6 +108,20 @@ class AudioContext {
         float                    pitch       = 1.0f
     ) -> VoiceID;
     [[nodiscard]] auto CreateVoice(std::span<const uint8_t> encodedBytes, const VoiceDesc& desc) -> VoiceID;
+
+    // Clip cache, addressed by ID and never by path. CacheClip decodes a
+    // Decompressed clip once, here, so playback never touches the codec; a
+    // Streamed clip keeps its encoded bytes for the per-voice decoder. HasClip
+    // answers "do I need to read this file at all?"; ClearClips is the audio
+    // counterpart of AssetManager::ClearCache().
+    void CacheClip(AssetID clip, std::span<const uint8_t> encodedBytes, AudioPlaybackMode mode = AudioPlaybackMode::Decompressed);
+    void ReleaseClip(AssetID clip);
+    void ClearClips();
+    [[nodiscard]] auto HasClip(AssetID clip) const noexcept -> bool;
+
+    // A voice over a cached clip: the slot binds the cached PCM or bytes and
+    // copies neither.
+    [[nodiscard]] auto CreateVoice(AssetID clip, const VoiceDesc& desc) -> VoiceID;
     [[nodiscard]] auto CreateStreamVoice(
         std::span<const uint8_t> encodedBytes,
         AudioBusID               bus         = AudioBus::Music,
@@ -160,6 +181,8 @@ class AudioContext {
     auto RenderOfflineFrames(std::span<float> interleavedOutput) -> uint64_t;
 
   private:
+    [[nodiscard]] auto CreateVoiceFromClip(ClipRef clip, const VoiceDesc& desc) -> VoiceID;
+
     struct Impl;
     std::unique_ptr<Impl> _impl;
 };

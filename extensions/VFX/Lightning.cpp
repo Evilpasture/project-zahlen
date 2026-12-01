@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Lightning.hpp"
+#include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
@@ -14,6 +15,30 @@ namespace {
 bool Finite(FVec3 p) {
     return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z);
 }
+
+constexpr AssetID kLightningClip = HashAssetID("vfx/lightning");
+
+// Startup only, never a render tick: the host resolves the path here, in its own
+// vocabulary, and the bytes cross the boundary once. HasClip() is asked on this
+// device rather than cached in a static, so a second engine in the same process
+// (tests, a second window) caches its own copy.
+void EnsureLightningClip(COM::IEngine& engine) noexcept {
+    auto* audio  = engine.Audio();
+    auto* assets = engine.Assets();
+    if (audio == nullptr || assets == nullptr || audio->HasClip(kLightningClip)) {
+        return;
+    }
+    const auto opened = assets->OpenVirtualFile(COM::StringView("resources/assets/audio/lightning.wav"));
+    if (!opened) {
+        return;
+    }
+    const auto bytes = (*opened)->Bytes();
+    if (bytes.size == 0) {
+        return;
+    }
+    audio->CacheClip(kLightningClip, bytes);
+}
+
 } // namespace
 struct System::Impl {
     struct Bolt {
@@ -100,6 +125,8 @@ void System::Start(COM::IEngine& engine) {
         return;
     Clear();
     _impl->engine = COM::Ref<COM::IEngine>(&engine);
+    // First-use VFS reads belong here, not inside BeforeRender.
+    EnsureLightningClip(engine);
 }
 auto System::Spawn(FVec3 cloud, FVec3 ground, FVec3 camera, const ConfigInfo& cfg) -> std::expected<Entity, ErrorCode> {
     if (!_impl || !_impl->engine || !Finite(cloud) || !Finite(ground) || !Finite(camera) || !std::isfinite(cfg.eta) || cfg.eta < 0 || cfg.eta > 8 ||
@@ -177,10 +204,11 @@ auto System::BeforeRender(COM::IEngine& engine, float dt) -> std::expected<void,
                     state.visibleVertices = state.maxVertices;
                     state.phase           = Phase::ReturnStroke;
                     state.phaseTime       = 0;
-                    // Best effort missing-content audio, matching the native demo.
+                    // Best effort missing-content audio, matching the native demo. The
+                    // clip was cached in Start(); naming it costs a refcount.
                     engine.Audio()->PostEvent(
                         {.type     = AudioEventType::OneShot3D,
-                         .filepath = "resources/assets/audio/lightning.wav",
+                         .clip     = kLightningClip,
                          .position = bolt.ground,
                          .volume   = bolt.config.soundVolume}
                     );

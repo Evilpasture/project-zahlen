@@ -15,8 +15,8 @@
 // boundary by value and by const reference.
 
 #include <Zahlen/Audio/AudioTypes.hpp>
+#include <Zahlen/Core/AssetID.hpp>
 #include <Zahlen/Core/Platform.hpp>
-#include <Zahlen/Core/String.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <cstddef>
 #include <cstdint>
@@ -39,7 +39,10 @@ static_assert(Reflect::EnumCount<AudioEventType>() == kAudioEventTypeCount);
 
 struct AudioEvent {
     AudioEventType       type       = AudioEventType::OneShot2D;
-    String64             filepath {};
+    // The clip, by ID: a one-shot names a clip the host cached with
+    // CacheClipRaw(), so an event can play an asset from a pak, a network cache
+    // or a literal without the engine ever seeing a path.
+    AssetID              clip {};
     ZHLN::FVec3         position {};
     float                volume     = 1.0f;
     float                pitch      = 1.0f;

@@ -9,8 +9,6 @@
 #include <Zahlen/Engine/Components.hpp>
 #include <ecs/ECS.hpp>
 
-#include <vector>
-
 namespace ZHLN {
 
 void AudioSystem(
@@ -21,7 +19,6 @@ void AudioSystem(
         Components::AudioSourceComponent&
     >                                             query,
     ZHLN::Optional<AudioContext&>                 audio,
-    ECS::Res<AssetManager>                        assets,
     ECS::Query<const Components::CameraComponent> cameraQuery,
     FrameDt                                       dt
 ) {
@@ -95,7 +92,7 @@ void AudioSystem(
             }
         }
 
-        if (src.voiceID == VoiceID {} && src.playOnStart && !src.filepath.empty()) {
+        if (src.voiceID == VoiceID {} && src.playOnStart && src.clip.IsValid()) {
             const VoiceDesc desc {
                 .bus          = src.bus,
                 .playbackMode = src.playbackMode,
@@ -113,17 +110,10 @@ void AudioSystem(
                 .occlusion    = src.occlusion,
             };
 
-            // Voices are created from the encoded asset bytes; resolving the path
-            // is the host's file source, and this system does no I/O itself.
-            if (auto opened = assets->OpenVirtualFile(std::string_view(src.filepath)); opened) {
-                const auto bytes = opened->Bytes();
-                if (!bytes.empty()) {
-                    src.voiceID = device.CreateVoice(
-                        std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()),
-                        desc
-                    );
-                }
-            }
+            // The clip is content-addressed and already cached: the device binds
+            // the cached PCM (or decodes the cached bytes for a streamed clip) and
+            // this system does no I/O, no path resolution and no copying.
+            src.voiceID = device.CreateVoice(src.clip, desc);
 
             if (src.voiceID != VoiceID {} && !src.isPaused) {
                 device.PlayVoice(src.voiceID);

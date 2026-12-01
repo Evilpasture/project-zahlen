@@ -2086,6 +2086,25 @@ class Engine final:
         return Sound().CreateVoice(std::span<const uint8_t>(encodedBytes.data, encodedBytes.size), desc);
     }
 
+    void CacheClipRaw(AssetID assetId, Span<const std::byte> encodedBytes, AudioPlaybackMode mode) noexcept override {
+        if (encodedBytes.data == nullptr || encodedBytes.size == 0) {
+            return;
+        }
+        Sound().CacheClip(assetId, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(encodedBytes.data), encodedBytes.size), mode);
+    }
+
+    void ReleaseClipRaw(AssetID assetId) noexcept override {
+        Sound().ReleaseClip(assetId);
+    }
+
+    void ClearClips() noexcept override {
+        Sound().ClearClips();
+    }
+
+    [[nodiscard]] bool HasClip(AssetID assetId) const noexcept override {
+        return Sound().HasClip(assetId);
+    }
+
     void PlayVoice(VoiceID voice) noexcept override {
         Sound().PlayVoice(voice);
     }
