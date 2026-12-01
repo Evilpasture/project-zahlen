@@ -80,27 +80,11 @@ struct RayTracedNoiseStabilityTestSuite {
     }
 
     static void SetAA(ZHLN::COM::IEngine& engine, ZHLN::AAMode mode) {
-        auto& reg = *engine.Entities();
-        for (const ZHLN::Entity e: reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>()) {
-            (void)e;
-            engine.Graphics()->PatchSettings([mode](auto& gfx) { gfx.antiAliasing.mode        = mode; });
-        }
-        engine.Graphics()->SetAntiAliasing(ZHLN::AAState {.mode = mode});
+        ZHLN::Test::Scene::SetAntialiasing(engine, mode);
     }
 
     static void SetRayTracedShadows(ZHLN::COM::IEngine& engine, int enableRTR) {
-        engine.Graphics()->PatchSettings([enableRTR](auto& gfx) {
-            gfx.environment.fullBright       = 0;
-            gfx.post.enableSSR               = 0;
-            gfx.rayTracing.enableReflections = enableRTR != 0;
-            gfx.post.mode                    = 0;
-            gfx.post.giIntensity             = 0.0f;
-            gfx.post.vignetteIntensity       = 0.0f;
-            gfx.environment.ambientExposure  = 3.0f;
-            gfx.environment.skyZenith = {0.001f, 0.002f, 0.006f, 1.0f};
-            gfx.environment.skyHorizon = {0.004f, 0.006f, 0.012f, 1.0f};
-            gfx.environment.skyGround = {0.001f, 0.001f, 0.002f, 1.0f};
-        });
+        (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(engine, {.fullBright = false, .screenSpaceReflections = false, .rayTracedReflections = enableRTR != 0, .postMode = 0, .ambientExposure = 3.0f, .vignetteIntensity = 0.0f, .giIntensity = 0.0f, .skyZenith = ZHLN::FVec4 {0.001f, 0.002f, 0.006f, 1.0f}, .skyHorizon = ZHLN::FVec4 {0.004f, 0.006f, 0.012f, 1.0f}, .skyGround = ZHLN::FVec4 {0.001f, 0.001f, 0.002f, 1.0f}}));
     }
 
     // Rough floor + raking sun from +Z so contact seams project directly toward
@@ -130,13 +114,7 @@ struct RayTracedNoiseStabilityTestSuite {
             }
         );
 
-        const bool camOk = reg.PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
-            auto& cam = c.camera;
-            cam.position = {0.0f, 4.5f, 22.0f};
-            cam.yaw      = ZHLN::DegF{-90.0f};
-            cam.pitch    = ZHLN::DegF{-22.0f};
-            cam.fov      = ZHLN::DegF{60.0f};
-        });
+        const bool camOk = ZHLN::Test::Scene::PlaceCamera(reg, {.position = ZHLN::FVec3 {0.0f, 4.5f, 22.0f}, .yawDegrees = -90.0f, .pitchDegrees = -22.0f, .fovDegrees = 60.0f});
         if (!ZHLN::Test::ExpectTrue(camOk)) {
             return false;
         }
@@ -234,10 +212,7 @@ struct RayTracedNoiseStabilityTestSuite {
 
             // Raised caster at y = 12.0m (bottom at y = 9.0m -> ray distance from
             // floor along L_sun is ~20m >> 3.0m), projecting onto z ~ -6..+4 in view.
-            engine->Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
-                c.camera.position = {0.0f, 10.0f, 30.0f};
-                c.camera.pitch    = ZHLN::DegF{-18.0f};
-            });
+            ZHLN::Test::Scene::PlaceCamera(*engine, {.position = ZHLN::FVec3 {0.0f, 10.0f, 30.0f}, .pitchDegrees = -18.0f});
             const ZHLN::Entity highCaster = ZHLN::Test::Scene::AddBox(*engine, {3.0f, 3.0f, 3.0f}, {0.0, 12.0, 22.0}, boxMat);
 
             RayTracedNoiseStabilityTestSuite::SetAA(*engine, ZHLN::AAMode::None);
@@ -320,7 +295,7 @@ struct RayTracedNoiseStabilityTestSuite {
             // Teleport the contact curb sideways (+4.0m) and capture the VERY NEXT
             // rendered frame vs a settled frame 3 ticks later: without temporal
             // shadow history, frame 1 at the new position must already be settled.
-            engine->Entities()->Patch<ZHLN::Components::TransformComponent>(curb, [](auto& tr) { tr.position = {2.0f, 0.06f, 15.0f}; });
+            engine->Entities()->Patch<ZHLN::Components::TransformComponent>(curb, [](auto& tr) { tr.position = ZHLN::FVec3 {2.0f, 0.06f, 15.0f}; });
             RayTracedNoiseStabilityTestSuite::TickFrames(*engine, 1);
             RgbImage movedImmediate = RayTracedNoiseStabilityTestSuite::Capture(*engine, "rt_contact_moved_immediate.ppm");
             RayTracedNoiseStabilityTestSuite::TickFrames(*engine, 3);

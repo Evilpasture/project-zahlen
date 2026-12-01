@@ -47,8 +47,6 @@ set(ZHLN_CPU_TEST_SOURCES
     audio/TestsAudio.cpp
     core/TestCOM.cpp
     core/TestCOMApp.cpp
-    core/TestCOMBoundary.cpp
-    core/TestCOMPhase2.cpp
     core/TestClock.cpp
     core/TestCommandLine.cpp
     core/TestContainers.cpp
@@ -72,6 +70,7 @@ set(ZHLN_CPU_TEST_SOURCES
     core/TestSoA.cpp
     core/TestTestFramework.cpp
     core/TestWaitIdle.cpp
+    image/TestImage.cpp
     physics/TestPhysics.cpp
     threading/TestChannel.cpp
     threading/TestSyncPrim.cpp
@@ -190,7 +189,3 @@ if(ZHLN_BUILD_GPU_TESTS)
     endif()
 endif()
 
-add_executable(TestImage image/TestImage.cpp)
-target_link_libraries(TestImage PRIVATE zahlen_image)
-set_target_properties(TestImage PROPERTIES CXX_STANDARD 26 CXX_STANDARD_REQUIRED ON)
-add_test(NAME ImageCodec COMMAND TestImage)

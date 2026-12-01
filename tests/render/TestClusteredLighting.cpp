@@ -45,13 +45,7 @@ struct ClusteredLightingTestSuite {
                 auto& reg = *engine->Entities();
                 auto& rc = *engine->Graphics();
 
-                engine->Graphics()->PatchSettings([](auto& gfx) {
-                    gfx.environment.fullBright       = 0;
-                    gfx.post.exposure                = 0.015f;
-                    gfx.environment.ambientExposure  = 10.0f;
-                    gfx.post.enableSSR               = 1;
-                    gfx.rayTracing.enableReflections = false;
-                });
+                (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(*engine, {.fullBright = false, .screenSpaceReflections = true, .rayTracedReflections = false, .exposure = 0.015f, .ambientExposure = 10.0f}));
 
                 ZHLN::Test::Scene::AddFloor(*engine, 120.0f, {0.55f, 0.55f, 0.58f, 1.0f});
 
@@ -92,13 +86,7 @@ struct ClusteredLightingTestSuite {
                 addPointLight(ZHLN::FVec3{-4.0f, 3.0f, 2.0f}, ZHLN::FVec3{1.0f, 0.55f, 0.3f}, 800.0f);
                 addPointLight(ZHLN::FVec3{4.0f, 3.0f, -3.0f}, ZHLN::FVec3{0.3f, 0.5f, 1.0f}, 800.0f);
 
-                const bool camOk = engine->Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
-                    auto& cam = c.camera;
-                    cam.position = {0.0f, 2.5f, 8.0f};
-                    cam.yaw      = ZHLN::DegF{-90.0f};
-                    cam.pitch    = ZHLN::DegF{-12.0f};
-                    cam.fov      = ZHLN::DegF{60.0f};
-                });
+                const bool camOk = ZHLN::Test::Scene::PlaceCamera(*engine, {.position = ZHLN::FVec3 {0.0f, 2.5f, 8.0f}, .yawDegrees = -90.0f, .pitchDegrees = -12.0f, .fovDegrees = 60.0f});
                 if (!ZHLN::Test::ExpectTrue(camOk)) {
                     return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
                 }
@@ -222,13 +210,7 @@ struct ClusteredLightingTestSuite {
                 auto& reg = *engine->Entities();
                 auto& rc = *engine->Graphics();
 
-                engine->Graphics()->PatchSettings([](auto& gfx) {
-                    gfx.environment.fullBright       = 0;
-                    gfx.environment.ambientExposure  = 2.0f;
-                    gfx.post.enableSSR               = 1;
-                    gfx.rayTracing.enableReflections = false;
-                    gfx.post.mode                    = 0;
-                });
+                (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(*engine, {.fullBright = false, .screenSpaceReflections = true, .rayTracedReflections = false, .postMode = 0, .ambientExposure = 2.0f}));
 
                 const auto diffuseMat = ZHLN::Test::Scene::MakeMat(rc, {0.75f, 0.75f, 0.75f, 1.0f}, 0.85f, 0.0f);
                 if (!ZHLN::Test::ExpectTrue(diffuseMat.IsValid())) {
@@ -260,13 +242,7 @@ struct ClusteredLightingTestSuite {
                     }
                 );
 
-                const bool camOk = engine->Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
-                    auto& cam = c.camera;
-                    cam.position = {0.0f, 2.6f, -4.0f};
-                    cam.yaw      = ZHLN::DegF{90.0f};
-                    cam.pitch    = ZHLN::DegF{-8.0f};
-                    cam.fov      = ZHLN::DegF{60.0f};
-                });
+                const bool camOk = ZHLN::Test::Scene::PlaceCamera(*engine, {.position = ZHLN::FVec3 {0.0f, 2.6f, -4.0f}, .yawDegrees = 90.0f, .pitchDegrees = -8.0f, .fovDegrees = 60.0f});
                 if (!ZHLN::Test::ExpectTrue(camOk)) {
                     return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
                 }
@@ -301,7 +277,7 @@ struct ClusteredLightingTestSuite {
                         const float x = -6.4f + static_cast<float>(step) * kStepX;
                         const float z = 5.5f - 0.078125f * x;
 
-                        reg.Patch<ZHLN::Components::TransformComponent>(redLight, [&](auto& t) { t.position = {x, 2.4f, z}; });
+                        reg.Patch<ZHLN::Components::TransformComponent>(redLight, [&](auto& t) { t.position = ZHLN::FVec3 {x, 2.4f, z}; });
 
                         TickFrames(eng, 2);
 
@@ -449,14 +425,7 @@ struct ClusteredLightingTestSuite {
                 auto& reg = *engine->Entities();
                 auto& rc = *engine->Graphics();
 
-                engine->Graphics()->PatchSettings([](auto& gfx) {
-                    gfx.environment.fullBright       = 0;
-                    gfx.post.exposure                = 0.015f;
-                    gfx.environment.ambientExposure  = 2.0f;
-                    gfx.post.enableSSR               = 1;
-                    gfx.rayTracing.enableReflections = false;
-                    gfx.post.mode                    = 0;
-                });
+                (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(*engine, {.fullBright = false, .screenSpaceReflections = true, .rayTracedReflections = false, .postMode = 0, .exposure = 0.015f, .ambientExposure = 2.0f}));
 
                 const auto diffuseMat = ZHLN::Test::Scene::MakeMat(rc, {0.75f, 0.75f, 0.75f, 1.0f}, 0.85f, 0.0f);
                 if (!ZHLN::Test::ExpectTrue(diffuseMat.IsValid())) {
@@ -485,13 +454,7 @@ struct ClusteredLightingTestSuite {
                         .type = ZHLN::LightType::Point, .color = ZHLN::FVec3{1.0f, 0.06f, 0.03f}, .intensity = 1600.0f, .range = 40.0f
                     }
                 );
-                const bool camOk = engine->Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
-                    auto& cam = c.camera;
-                    cam.position = {0.0f, 2.6f, -4.0f};
-                    cam.yaw      = ZHLN::DegF{90.0f};
-                    cam.pitch    = ZHLN::DegF{-8.0f};
-                    cam.fov      = ZHLN::DegF{60.0f};
-                });
+                const bool camOk = ZHLN::Test::Scene::PlaceCamera(*engine, {.position = ZHLN::FVec3 {0.0f, 2.6f, -4.0f}, .yawDegrees = 90.0f, .pitchDegrees = -8.0f, .fovDegrees = 60.0f});
                 if (!ZHLN::Test::ExpectTrue(camOk)) {
                     return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
                 }
@@ -573,14 +536,7 @@ struct ClusteredLightingTestSuite {
                 auto& reg = *engine->Entities();
                 auto& rc = *engine->Graphics();
 
-                engine->Graphics()->PatchSettings([](auto& gfx) {
-                    gfx.environment.fullBright       = 0;
-                    gfx.post.exposure                = 0.015f;
-                    gfx.environment.ambientExposure  = 1.0f;
-                    gfx.post.enableSSR               = 0;
-                    gfx.rayTracing.enableReflections = false;
-                    gfx.post.mode                    = 0;
-                });
+                (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(*engine, {.fullBright = false, .screenSpaceReflections = false, .rayTracedReflections = false, .postMode = 0, .exposure = 0.015f, .ambientExposure = 1.0f}));
 
                 // Explicit 0-intensity Sun to suppress the default 180-nit white sun injection
                 const ZHLN::Entity sunEnt = reg.Spawn();
@@ -644,13 +600,7 @@ struct ClusteredLightingTestSuite {
                     }
                 }
 
-                const bool camOk = engine->Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
-                    auto& cam = c.camera;
-                    cam.position = {0.0f, 22.0f, -24.0f};
-                    cam.yaw      = ZHLN::DegF{90.0f};
-                    cam.pitch    = ZHLN::DegF{-42.0f};
-                    cam.fov      = ZHLN::DegF{60.0f};
-                });
+                const bool camOk = ZHLN::Test::Scene::PlaceCamera(*engine, {.position = ZHLN::FVec3 {0.0f, 22.0f, -24.0f}, .yawDegrees = 90.0f, .pitchDegrees = -42.0f, .fovDegrees = 60.0f});
                 if (!ZHLN::Test::ExpectTrue(camOk)) {
                     return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
                 }
@@ -826,23 +776,7 @@ struct ClusteredLightingTestSuite {
                 auto& reg = *engine->Entities();
                 auto& rc = *engine->Graphics();
 
-                engine->Graphics()->PatchSettings([](auto& gfx) {
-                    gfx.environment.fullBright       = 0;
-                    gfx.post.exposure                = 0.015f;
-                    gfx.environment.ambientExposure  = 8.0f;
-                    gfx.post.enableSSR               = 1;
-                    gfx.rayTracing.enableReflections = false;
-                    // Full-bright bypasses the display exposure, but the
-                    // procedural sky is still rendered in that mode. Its
-                    // default HDR colors appear bright in the reference
-                    // and almost black after exposure (0.015) in the lit
-                    // capture, falsely marking empty sky as bad geometry.
-                    // Keep the sky black in BOTH captures so the reference
-                    // measures the bright floor alone.
-                    gfx.environment.skyZenith = {0.0f, 0.0f, 0.0f, 1.0f};
-                    gfx.environment.skyHorizon = {0.0f, 0.0f, 0.0f, 1.0f};
-                    gfx.environment.skyGround = {0.0f, 0.0f, 0.0f, 1.0f};
-                });
+                (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(*engine, {.fullBright = false, .screenSpaceReflections = true, .rayTracedReflections = false, .exposure = 0.015f, .ambientExposure = 8.0f, .skyZenith = ZHLN::FVec4 {0.0f, 0.0f, 0.0f, 1.0f}, .skyHorizon = ZHLN::FVec4 {0.0f, 0.0f, 0.0f, 1.0f}, .skyGround = ZHLN::FVec4 {0.0f, 0.0f, 0.0f, 1.0f}}));
 
                 // Bright floor to make black tile obvious
                 const auto mat = ZHLN::Test::Scene::MakeMat(rc, {0.85f, 0.85f, 0.85f, 1.0f}, 0.7f, 0.0f);
@@ -875,13 +809,7 @@ struct ClusteredLightingTestSuite {
                     );
                 }
 
-                const bool camOk = engine->Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
-                    auto& cam = c.camera;
-                    cam.position = {0.0f, 4.0f, -8.0f};
-                    cam.yaw      = ZHLN::DegF{90.0f};
-                    cam.pitch    = ZHLN::DegF{-20.0f};
-                    cam.fov      = ZHLN::DegF{60.0f};
-                });
+                const bool camOk = ZHLN::Test::Scene::PlaceCamera(*engine, {.position = ZHLN::FVec3 {0.0f, 4.0f, -8.0f}, .yawDegrees = 90.0f, .pitchDegrees = -20.0f, .fovDegrees = 60.0f});
                 if (!ZHLN::Test::ExpectTrue(camOk)) {
                     return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
                 }
@@ -900,10 +828,10 @@ struct ClusteredLightingTestSuite {
                     // scene in full-bright mode for a coverage mask; otherwise
                     // empty sky in a corner (notably tile 0,0) looks exactly
                     // like the old false-positive "black cluster tile".
-                    eng.Graphics()->PatchSettings([](auto& gfx) { gfx.environment.fullBright = 1; });
+                    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(eng, {.fullBright = true}));
                     TickFrames(eng, 2);
                     const RgbImage coverage = Capture(eng, "cluster_no_black_tile_coverage.ppm");
-                    eng.Graphics()->PatchSettings([](auto& gfx) { gfx.environment.fullBright = 0; });
+                    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(eng, {.fullBright = false}));
                     if (!ZHLN::Test::ExpectTrue(coverage.Valid())) {
                         captureFailed = true;
                         return false;

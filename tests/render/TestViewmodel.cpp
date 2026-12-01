@@ -114,7 +114,7 @@ struct ViewmodelTestSuite {
             // 1. Sun light
             const ZHLN::Entity sunEnt = reg.Spawn();
             reg.AttachMany(
-                sunEnt, ZHLN::Components::TransformComponent {.position = {0.0f, 10.0f, 0.0f}},
+                sunEnt, ZHLN::Components::TransformComponent {.position = ZHLN::FVec3 {0.0f, 10.0f, 0.0f}},
                 ZHLN::Components::LightComponent {.type = ZHLN::LightType::Sun, .color = {1.0f, 1.0f, 1.0f}, .intensity = 150.0f}
             );
 
@@ -151,7 +151,7 @@ struct ViewmodelTestSuite {
             auto& reg = *engine->Entities();
 
             // Set Fullbright to test raw G-buffer viewmodel color resolution without lighting variance
-            engine->Graphics()->PatchSettings([](auto& gfx) { gfx.environment.fullBright = 1; });
+            (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(*engine, {.fullBright = true}));
 
             // 1. Setup Camera looking along standard forward direction (-Z)
             const auto camComp = engine->Entities()->GetSingleton<ZHLN::Components::CameraComponent>();
@@ -159,7 +159,7 @@ struct ViewmodelTestSuite {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }
             ZHLN::Camera cam = camComp->camera;
-            cam.position = {0.0f, 1.5f, 2.0f};
+            cam.position = ZHLN::FVec3 {0.0f, 1.5f, 2.0f};
             cam.yaw      = ZHLN::DegF{-90.0f}; // Look directly along -Z
             cam.pitch    = ZHLN::DegF{0.0f};
             cam.fov      = ZHLN::DegF{60.0f};

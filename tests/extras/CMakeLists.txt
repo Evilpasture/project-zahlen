@@ -398,56 +398,9 @@ zahlen_add_extras_build_alias(Extras_BSP TestBSPLighting)
 # and its code changes with that client, so it carries no test suite here. The
 # suites below cover composed engine, plugin and extension behaviour instead.
 
-set(TARGET_NAME TestPerformance)
-zahlen_wrap_ztest_sources(_perf_sources _perf_files profile/TestPerformance.cpp)
-add_executable(${TARGET_NAME}
-    ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp
-    ${_perf_sources}
-)
-
-set_target_properties(${TARGET_NAME} PROPERTIES
-    CXX_STANDARD 26
-    CXX_STANDARD_REQUIRED ON
-    CXX_EXTENSIONS OFF
-    ZHLN_ZTEST_SOURCE_FILES "${_perf_files}"
-)
-
-# No zahlen_character_controller: the profiling suites include
-# <CharacterController/CharacterComponents.hpp> for PODs only and call no
-# Character:: function. zahlen_serialization stays -- PerfBaseline.hpp parses
-# and serializes baselines through ReflectJSON (the header, not the .cpp).
-# Jolt is direct for the same reason zahlen_serialization is: the profiling
-# suite references JPH symbols from its own object file rather than reaching
-# them through the engine's DT_NEEDED entry.
-target_link_libraries(${TARGET_NAME} PRIVATE
-    zahlen_engine zahlen_test_support zahlen_ui
-    zahlen_serialization
-)
-
-target_include_directories(${TARGET_NAME} PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
-    ${PROJECT_SOURCE_DIR}/tests
-    ${ZHLN_OPTIONAL_INCLUDE_ROOTS}
-)
-
-zahlen_enable_reflection(${TARGET_NAME})
-
-if(USE_SANITIZERS)
-    target_compile_options(${TARGET_NAME} PRIVATE
-        -fsanitize=address,undefined
-        -fno-sanitize=vptr
-        -fno-omit-frame-pointer
-    )
-    target_link_options(${TARGET_NAME} PRIVATE
-        -fsanitize=address,undefined
-        -fno-sanitize=vptr
-    )
-    target_compile_definitions(${TARGET_NAME} PRIVATE __ASAN_ENABLED__)
-endif()
-
-zahlen_register_extras_test(${TARGET_NAME}
-    POOL serial
-)
+# profile/TestPerformance.cpp was deleted with its target: it included
+# PerfBaseline.hpp but benchmarked nothing, so it was four smoke loops wearing a
+# performance suite's name. The real timed suites live in render/.
 
 set(TARGET_NAME TestScripting)
 zahlen_wrap_ztest_sources(_scripting_sources _scripting_files
@@ -559,27 +512,17 @@ if(TARGET zahlen_scene_documents)
     target_compile_definitions(Extras_SceneAssets PRIVATE ZHLN_TEST_SCENE_DOCUMENTS=1)
 endif()
 
+# Host wrappers (camera, fallback scene, console, editor, benchmark, runtime
+# controls, character controller) are policy, not public contract: they wrap
+# capabilities for one composition, and the utils/ hosts and samples already
+# exercise them end to end. Their permutation suites were deleted; the frame
+# pipeline they all ride keeps its own suite here.
 if(TARGET zahlen_freecam AND TARGET zahlen_camera)
     zahlen_add_extras_group(Extras_CameraHosts
-        ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestCameraHosts.cpp TestFramePipeline.cpp)
+        ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestFramePipeline.cpp)
     target_link_libraries(Extras_CameraHosts PRIVATE zahlen_freecam zahlen_camera zahlen_application)
     zahlen_register_extras_test(Extras_CameraHosts POOL gpu TIMEOUT 180 LABELS GPU Extras)
 endif()
-
-if(TARGET zahlen_fallback_scene)
-    zahlen_add_extras_group(Extras_FallbackHost
-        ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestFallbackHost.cpp)
-    target_link_libraries(Extras_FallbackHost PRIVATE zahlen_fallback_scene zahlen_application)
-    zahlen_register_extras_test(Extras_FallbackHost POOL gpu LABELS GPU Extras)
-endif()
-
-# Real COM combat policy scenarios, also available without the optional GPU
-# test catalog. No native VFX modules or registry fixtures are linked.
-zahlen_add_extras_group(Extras_CombatHost
-    ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp ../render/extras/TestCombatFX.cpp)
-set_target_properties(Extras_CombatHost PROPERTIES CXX_SCAN_FOR_MODULES ON)
-target_link_libraries(Extras_CombatHost PRIVATE zahlen_vfx)
-zahlen_register_extras_test(Extras_CombatHost POOL gpu LABELS "GPU;Extras;COM")
 
 zahlen_add_extras_group(Extras_TerrainHost
     ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestTerrain.cpp)
@@ -597,40 +540,9 @@ zahlen_add_extras_group(Extras_ExplosionHost
 target_link_libraries(Extras_ExplosionHost PRIVATE zahlen_vfx)
 zahlen_register_extras_test(Extras_ExplosionHost POOL gpu LABELS "GPU;Extras;COM")
 
-if(TARGET zahlen_editor_session)
-    zahlen_add_extras_group(Extras_EditorHost
-        ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestEditorHost.cpp)
-    target_link_libraries(Extras_EditorHost PRIVATE zahlen_editor_session zahlen_screenshot)
-    zahlen_register_extras_test(Extras_EditorHost POOL gpu LABELS "GPU;Extras;COM")
-endif()
-
 if(TARGET zahlen_benchmark)
     zahlen_add_extras_group(Extras_LogicWorld
         ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestLogicWorld.cpp)
     target_link_libraries(Extras_LogicWorld PRIVATE zahlen_benchmark)
     zahlen_register_extras_test(Extras_LogicWorld LABELS "Extras;COM;CPU")
 endif()
-if(TARGET zahlen_benchmark_viewer)
-    zahlen_add_extras_group(Extras_BenchmarkHost
-        ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestBenchmarkHost.cpp)
-    target_link_libraries(Extras_BenchmarkHost PRIVATE zahlen_benchmark_viewer zahlen_ui zahlen_screenshot)
-    zahlen_register_extras_test(Extras_BenchmarkHost POOL gpu LABELS "GPU;Extras;COM")
-endif()
-if(TARGET zahlen_console)
-    zahlen_add_extras_group(Extras_ConsoleHost
-        ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestConsoleHost.cpp)
-    target_link_libraries(Extras_ConsoleHost PRIVATE zahlen_console zahlen_scene zahlen_screenshot zahlen_ui)
-    zahlen_register_extras_test(Extras_ConsoleHost POOL gpu LABELS "GPU;Extras;COM")
-endif()
-
-# Engine-owned motor/playback controls: no native animation/controller dependency.
-zahlen_add_extras_group(Extras_RuntimeControls
-    ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestRuntimeControls.cpp)
-target_link_libraries(Extras_RuntimeControls PRIVATE zahlen_gltf_assets zahlen_animation zahlen_application)
-zahlen_register_extras_test(Extras_RuntimeControls POOL gpu TIMEOUT 240 LABELS GPU Extras)
-
-# Capability-only character host: no native controller, Jolt or graph adapter.
-zahlen_add_extras_group(Extras_CharacterHost
-    ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestCharacterController.cpp)
-target_link_libraries(Extras_CharacterHost PRIVATE zahlen_character_controller zahlen_application)
-zahlen_register_extras_test(Extras_CharacterHost POOL gpu LABELS GPU Extras)

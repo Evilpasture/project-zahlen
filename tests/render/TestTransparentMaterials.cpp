@@ -72,28 +72,28 @@ enum class SceneBuild : uint8_t { Ok, Material, Camera };
     auto& registry = *engine.Entities();
     auto& renderCtx = *engine.Graphics();
 
-    engine.Graphics()->PatchSettings([](auto& gfx) {
-        gfx.environment.fullBright       = 1;
-        gfx.post.vignetteIntensity       = 0.0f;
-        gfx.post.glowIntensity           = 0.0f;
-        gfx.post.bloomStrength           = 0.0f;
-        gfx.post.enableSSR               = 0;
-        gfx.rayTracing.enableReflections = false;
-        gfx.post.mode                    = 0;
-        gfx.environment.skyZenith = {0.0f, 0.0f, 0.0f, 1.0f};
-        gfx.environment.skyHorizon = {0.0f, 0.0f, 0.0f, 1.0f};
-        gfx.environment.skyGround = {0.0f, 0.0f, 0.0f, 1.0f};
-    });
-
-    // ForwardPass still shades; a sun on the camera-facing +Z faces keeps the
-    // glass from compositing as an unlit black film on top of the wall albedo.
-    const ZHLN::Entity sun = registry.Spawn();
-    registry.AttachMany(
-        sun, ZHLN::Components::TransformComponent {.position = ZHLN::FVec3{0.0f, 0.0f, 8.0f}},
-        ZHLN::Components::LightComponent {
-            .type = ZHLN::LightType::Sun, .color = ZHLN::FVec3{1.0f, 1.0f, 1.0f}, .intensity = 220.0f, .direction = ZHLN::FVec3{0.0f, 0.0f, 1.0f}
+    // fullBright, a black sky, and a sun down the camera's +Z axis: ForwardPass
+    // still shades, and the sun keeps glass from compositing as an unlit black
+    // film on top of the wall albedo.
+    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(
+        engine,
+        {
+            .fullBright             = true,
+            .screenSpaceReflections = false,
+            .rayTracedReflections   = false,
+            .postMode               = 0,
+            .vignetteIntensity      = 0.0f,
+            .glowIntensity          = 0.0f,
+            .bloomStrength          = 0.0f,
+            .skyZenith              = {0.0f, 0.0f, 0.0f, 1.0f},
+            .skyHorizon             = {0.0f, 0.0f, 0.0f, 1.0f},
+            .skyGround              = {0.0f, 0.0f, 0.0f, 1.0f},
         }
-    );
+    ));
+    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::AddSun(
+        engine,
+        {.position = ZHLN::FVec3 {0.0f, 0.0f, 8.0f}, .rotationDegrees = {0.0f, 0.0f, 0.0f}, .direction = {0.0f, 0.0f, 1.0f}}
+    ) != ZHLN::Entity {});
 
     const auto wallMat = ZHLN::Test::Scene::MakeMat(renderCtx, kWallRed, 1.0f, 0.0f);
     if (!wallMat) {
@@ -124,13 +124,10 @@ enum class SceneBuild : uint8_t { Ok, Material, Camera };
         }
     }
 
-    const bool camOk = engine.Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
-        auto& camera = c.camera;
-        camera.position = {0.0f, 0.0f, 5.0f};
-        camera.yaw      = ZHLN::DegF{-90.0f};
-        camera.pitch    = ZHLN::DegF{0.0f};
-        camera.fov      = ZHLN::DegF{60.0f};
-    });
+    const bool camOk = ZHLN::Test::Scene::PlaceCamera(
+        engine,
+        {.position = ZHLN::FVec3 {0.0f, 0.0f, 5.0f}, .yawDegrees = -90.0f, .pitchDegrees = 0.0f, .fovDegrees = 60.0f}
+    );
     if (!ZHLN::Test::ExpectTrue(camOk)) {
         return SceneBuild::Camera;
     }
@@ -266,24 +263,24 @@ struct TransparentMaterialsTestSuite {
             auto& rc = *engine->Graphics();
             auto& reg = *engine->Entities();
 
-            engine->Graphics()->PatchSettings([](auto& gfx) {
-                gfx.environment.fullBright       = 0;
-                gfx.environment.ambientExposure  = 1.0f;
-                gfx.post.mode                    = 0;
-                gfx.post.enableSSR               = 0;
-                gfx.rayTracing.enableReflections = false;
-                gfx.post.vignetteIntensity       = 0.0f;
-                gfx.post.glowIntensity           = 0.0f;
-                gfx.post.bloomStrength           = 0.0f;
-                gfx.post.tonemapper              = 3;
-            });
-            const bool camOk = engine->Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
-                auto& camera = c.camera;
-                camera.position = {0.0f, 0.0f, 5.0f};
-                camera.yaw = ZHLN::DegF{-90.0f};
-                camera.pitch = ZHLN::DegF{0.0f};
-                camera.fov = ZHLN::DegF{60.0f};
-            });
+            (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(
+                *engine,
+                {
+                    .fullBright             = false,
+                    .screenSpaceReflections = false,
+                    .rayTracedReflections   = false,
+                    .postMode               = 0,
+                    .ambientExposure        = 1.0f,
+                    .tonemapper             = 3,
+                    .vignetteIntensity      = 0.0f,
+                    .glowIntensity          = 0.0f,
+                    .bloomStrength          = 0.0f,
+                }
+            ));
+            const bool camOk = ZHLN::Test::Scene::PlaceCamera(
+                *engine,
+                {.position = ZHLN::FVec3 {0.0f, 0.0f, 5.0f}, .yawDegrees = -90.0f, .pitchDegrees = 0.0f, .fovDegrees = 60.0f}
+            );
             if (!ZHLN::Test::ExpectTrue(camOk)) {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }

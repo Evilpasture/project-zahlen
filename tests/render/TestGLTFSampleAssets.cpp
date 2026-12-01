@@ -104,7 +104,7 @@ void FitCameraToPrefab(ZHLN::Camera& camera, const ZHLN::COM::PrefabBoundsInfo& 
     const double halfFov  = std::max(0.1, static_cast<double>(((3.14159265358979323846f / 180.0f) * fovDegrees)) * 0.5);
     double       distance = radius / std::tan(halfFov) * 1.25;
     distance              = std::clamp(distance, radius * 1.2 + 1.0, 80.0);
-    camera.position = {0.0f, static_cast<float>(radius * 0.35), static_cast<float>(distance)};
+    camera.position = FVec3 {0.0f, static_cast<float>(radius * 0.35), static_cast<float>(distance)};
     camera.yaw            = ZHLN::DegF{-90.0f};
     camera.pitch          = ZHLN::DegF{static_cast<float>(-((180.0f / 3.14159265358979323846f) * std::atan(radius * 0.35 / distance)))};
     camera.fov            = ZHLN::DegF{fovDegrees};

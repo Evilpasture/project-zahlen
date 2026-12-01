@@ -128,23 +128,25 @@ constexpr float kHaloBloomStrength = 0.003f;
 ) {
     auto& renderCtx = *engine.Graphics();
 
-    engine.Graphics()->PatchSettings([glowIntensity, bloomStrength](auto& gfx) {
-        if (glowIntensity.has_value()) {
-            gfx.post.glowIntensity = *glowIntensity;
+    // An unset glow/bloom keeps whatever the engine already has, which is what
+    // the "on" case measures: the halo a scene gets without asking for one.
+    const ZHLN::GraphicsSettings live = renderCtx.Settings();
+    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(
+        engine,
+        {
+            .fullBright             = false,
+            .screenSpaceReflections = false,
+            .rayTracedReflections   = false,
+            .postMode               = 0,
+            .ambientExposure        = 0.0f,
+            .glowIntensity          = glowIntensity.value_or(live.post.glowIntensity),
+            .bloomStrength          = bloomStrength.value_or(live.post.bloomStrength),
+            .giIntensity            = 0.0f,
+            .skyZenith              = {0.0f, 0.0f, 0.0f, 1.0f},
+            .skyHorizon             = {0.0f, 0.0f, 0.0f, 1.0f},
+            .skyGround              = {0.0f, 0.0f, 0.0f, 1.0f},
         }
-        if (bloomStrength.has_value()) {
-            gfx.post.bloomStrength = *bloomStrength;
-        }
-        gfx.environment.fullBright      = 0;
-        gfx.environment.ambientExposure = 0.0f;
-        gfx.post.mode          = 0;
-        gfx.post.giIntensity     = 0.0f;
-        gfx.post.enableSSR       = 0;
-        gfx.rayTracing.enableReflections       = false;
-        gfx.environment.skyZenith = {0.0f, 0.0f, 0.0f, 1.0f};
-        gfx.environment.skyHorizon = {0.0f, 0.0f, 0.0f, 1.0f};
-        gfx.environment.skyGround = {0.0f, 0.0f, 0.0f, 1.0f};
-    });
+    ));
 
     const auto material = ZHLN::Test::Scene::MakeMat(renderCtx, kBoxBaseColor, 0.8f, 0.0f, emissiveFactor.XYZ());
     if (!material.IsValid()) {
@@ -153,13 +155,7 @@ constexpr float kHaloBloomStrength = 0.003f;
 
     ZHLN::Test::Scene::AddBox(engine, {1.0f, 1.0f, 1.0f}, {}, material);
 
-    const bool camOk = engine.Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
-        auto& camera = c.camera;
-        camera.position = {0.0f, 0.0f, 6.0f};
-        camera.yaw      = ZHLN::DegF{-90.0f};
-        camera.pitch    = ZHLN::DegF{0.0f};
-        camera.fov      = ZHLN::DegF{60.0f};
-    });
+    const bool camOk = ZHLN::Test::Scene::PlaceCamera(engine, {.position = ZHLN::FVec3 {0.0f, 0.0f, 6.0f}, .yawDegrees = -90.0f, .pitchDegrees = 0.0f, .fovDegrees = 60.0f});
     if (!ZHLN::Test::ExpectTrue(camOk)) {
         return false;
     }

@@ -46,12 +46,7 @@ struct ReflectionsTestSuite {
                 auto& reg = *engine->Entities();
                 auto& rc = *engine->Graphics();
 
-                engine->Graphics()->PatchSettings([](auto& gfx) {
-                    gfx.environment.fullBright       = 0;
-                    gfx.environment.ambientExposure  = 6.0f;
-                    gfx.post.enableSSR               = 1;
-                    gfx.rayTracing.enableReflections = true;   // BVH ray gate: reflection.slang only traces when wantRTR
-                });
+                (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(*engine, {.fullBright = false, .screenSpaceReflections = true, .rayTracedReflections = true, .ambientExposure = 6.0f}));
 
                 const auto mirrorMat = ZHLN::Test::Scene::MakeMat(rc, {0.85f, 0.85f, 0.88f, 1.0f}, 0.03f, 1.0f);
                 if (!ZHLN::Test::ExpectTrue(mirrorMat.IsValid())) {
@@ -79,13 +74,7 @@ struct ReflectionsTestSuite {
                     }
                 );
 
-                const bool camOk = engine->Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
-                    auto& cam = c.camera;
-                    cam.position = {0.0f, 5.0f, 14.0f};
-                    cam.yaw      = ZHLN::DegF{-90.0f};
-                    cam.pitch    = ZHLN::DegF{-22.0f};
-                    cam.fov      = ZHLN::DegF{60.0f};
-                });
+                const bool camOk = ZHLN::Test::Scene::PlaceCamera(*engine, {.position = ZHLN::FVec3 {0.0f, 5.0f, 14.0f}, .yawDegrees = -90.0f, .pitchDegrees = -22.0f, .fovDegrees = 60.0f});
                 if (!ZHLN::Test::ExpectTrue(camOk)) {
                     return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
                 }
@@ -130,10 +119,10 @@ struct ReflectionsTestSuite {
                         return false;
                     }
 
-                    eng.Graphics()->PatchSettings([](auto& gfx) { gfx.rayTracing.enableReflections = false; });
+                    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(eng, {.rayTracedReflections = false}));
                     TickFrames(eng, 2);
                     const RgbImage off = Capture(eng, "headless_lighting_rt_reflect_rtr_off.ppm");
-                    eng.Graphics()->PatchSettings([](auto& gfx) { gfx.rayTracing.enableReflections = true; });
+                    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(eng, {.rayTracedReflections = true}));
                     if (!ZHLN::Test::ExpectTrue(off.Valid())) {
                         captureFailed = true;
                         return false;
@@ -200,13 +189,7 @@ struct ReflectionsTestSuite {
                 auto& reg = *engine->Entities();
                 auto& rc = *engine->Graphics();
 
-                engine->Graphics()->PatchSettings([](auto& gfx) {
-                    gfx.environment.fullBright       = 0;
-                    gfx.environment.ambientExposure  = 6.0f;
-                    gfx.post.enableSSR               = 1;
-                    gfx.rayTracing.enableReflections = true;   // BVH ray gate: reflection.slang only traces when wantRTR
-                    gfx.post.mode                    = 0;
-                });
+                (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(*engine, {.fullBright = false, .screenSpaceReflections = true, .rayTracedReflections = true, .postMode = 0, .ambientExposure = 6.0f}));
 
                 // Sun illumination to support scene depth and HDR tone mapping
                 const ZHLN::Entity sunEnt = reg.Spawn();
@@ -246,13 +229,7 @@ struct ReflectionsTestSuite {
                 ZHLN::Test::Scene::AddBox(*engine, {0.5f, 0.5f, 0.5f}, {1.5, 3.0, 0.0}, matEmissiveBlu);
                 ZHLN::Test::Scene::AddBox(*engine, {0.5f, 0.5f, 0.5f}, {4.5, 3.0, 0.0}, matEmissiveYel);
 
-                const bool camOk = engine->Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
-                    auto& cam = c.camera;
-                    cam.position = {0.0f, 5.0f, 14.0f};
-                    cam.yaw      = ZHLN::DegF{-90.0f};
-                    cam.pitch    = ZHLN::DegF{-22.0f};
-                    cam.fov      = ZHLN::DegF{60.0f};
-                });
+                const bool camOk = ZHLN::Test::Scene::PlaceCamera(*engine, {.position = ZHLN::FVec3 {0.0f, 5.0f, 14.0f}, .yawDegrees = -90.0f, .pitchDegrees = -22.0f, .fovDegrees = 60.0f});
                 if (!ZHLN::Test::ExpectTrue(camOk)) {
                     return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
                 }
@@ -281,10 +258,10 @@ struct ReflectionsTestSuite {
                         return false;
                     }
 
-                    eng.Graphics()->PatchSettings([](auto& gfx) { gfx.rayTracing.enableReflections = false; });
+                    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(eng, {.rayTracedReflections = false}));
                     TickFrames(eng, 2);
                     const RgbImage off = Capture(eng, "headless_lighting_multi_emissive_rtr_off.ppm");
-                    eng.Graphics()->PatchSettings([](auto& gfx) { gfx.rayTracing.enableReflections = true; });
+                    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(eng, {.rayTracedReflections = true}));
                     if (!ZHLN::Test::ExpectTrue(off.Valid())) {
                         captureFailed = true;
                         return false;
@@ -460,14 +437,7 @@ struct ReflectionsTestSuite {
                 auto& reg = *engine->Entities();
                 auto& rc = *engine->Graphics();
 
-                engine->Graphics()->PatchSettings([](auto& gfx) {
-                    gfx.environment.fullBright       = 0;
-                    gfx.post.exposure                = 0.015f;
-                    gfx.environment.ambientExposure  = 6.0f;
-                    gfx.post.enableSSR               = 1;
-                    gfx.rayTracing.enableReflections = true;   // BVH ray gate: reflection.slang only traces when wantRTR
-                    gfx.post.mode                    = 0;
-                });
+                (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(*engine, {.fullBright = false, .screenSpaceReflections = true, .rayTracedReflections = true, .postMode = 0, .exposure = 0.015f, .ambientExposure = 6.0f}));
 
                 const auto floorMat = ZHLN::Test::Scene::MakeMat(rc, {0.6f, 0.6f, 0.65f, 1.0f}, 0.25f, 0.5f);
                 ZHLN::Test::Scene::AddFloor(*engine, 80.0f, {0.6f, 0.6f, 0.65f, 1.0f}, floorMat);
@@ -510,13 +480,7 @@ struct ReflectionsTestSuite {
                     );
                 }
 
-                const bool camOk = engine->Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
-                    auto& cam = c.camera;
-                    cam.position = {0.0f, 8.0f, -18.0f};
-                    cam.yaw      = ZHLN::DegF{90.0f};
-                    cam.pitch    = ZHLN::DegF{-22.0f};
-                    cam.fov      = ZHLN::DegF{60.0f};
-                });
+                const bool camOk = ZHLN::Test::Scene::PlaceCamera(*engine, {.position = ZHLN::FVec3 {0.0f, 8.0f, -18.0f}, .yawDegrees = 90.0f, .pitchDegrees = -22.0f, .fovDegrees = 60.0f});
                 if (!ZHLN::Test::ExpectTrue(camOk)) {
                     return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
                 }

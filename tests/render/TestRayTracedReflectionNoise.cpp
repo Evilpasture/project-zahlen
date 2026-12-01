@@ -122,12 +122,7 @@ struct RayTracedReflectionNoiseTestSuite {
     }
 
     static void SetAA(ZHLN::COM::IEngine& engine, ZHLN::AAMode mode) {
-        auto& reg = *engine.Entities();
-        for (const ZHLN::Entity e: reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>()) {
-            (void)e;
-            engine.Graphics()->PatchSettings([mode](auto& gfx) { gfx.antiAliasing.mode        = mode; });
-        }
-        engine.Graphics()->SetAntiAliasing(ZHLN::AAState {.mode = mode});
+        ZHLN::Test::Scene::SetAntialiasing(engine, mode);
     }
 
     // Same switch the shadow suite drives: rayTracing.enableReflections is the
@@ -135,18 +130,7 @@ struct RayTracedReflectionNoiseTestSuite {
     // form pc.enableRTR and to select the RTR pipeline variants for lighting
     // and reflection.
     static void SetRTR(ZHLN::COM::IEngine& engine, int enableSSR, int enableRTR) {
-        engine.Graphics()->PatchSettings([enableSSR, enableRTR](auto& gfx) {
-            gfx.environment.fullBright       = 0;
-            gfx.post.enableSSR               = enableSSR;
-            gfx.rayTracing.enableReflections = enableRTR != 0;
-            gfx.post.mode                    = 0;
-            gfx.post.giIntensity             = 0.0f;
-            gfx.post.vignetteIntensity       = 0.0f;
-            gfx.environment.ambientExposure  = 3.0f;
-            gfx.environment.skyZenith = {0.001f, 0.002f, 0.006f, 1.0f};
-            gfx.environment.skyHorizon = {0.004f, 0.006f, 0.012f, 1.0f};
-            gfx.environment.skyGround = {0.001f, 0.001f, 0.002f, 1.0f};
-        });
+        (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(engine, {.fullBright = false, .screenSpaceReflections = enableSSR, .rayTracedReflections = enableRTR != 0, .postMode = 0, .ambientExposure = 3.0f, .vignetteIntensity = 0.0f, .giIntensity = 0.0f, .skyZenith = ZHLN::FVec4 {0.001f, 0.002f, 0.006f, 1.0f}, .skyHorizon = ZHLN::FVec4 {0.004f, 0.006f, 0.012f, 1.0f}, .skyGround = ZHLN::FVec4 {0.001f, 0.001f, 0.002f, 1.0f}}));
     }
 
     // A dark room of metal. The plate is the only surface at or under the 0.4
@@ -201,13 +185,7 @@ struct RayTracedReflectionNoiseTestSuite {
             }
         );
 
-        const bool camOk = engine.Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
-            auto& cam = c.camera;
-            cam.position = {0.0f, 5.0f, 20.0f};
-            cam.yaw      = ZHLN::DegF{-90.0f};
-            cam.pitch    = ZHLN::DegF{-22.0f};
-            cam.fov      = ZHLN::DegF{60.0f};
-        });
+        const bool camOk = ZHLN::Test::Scene::PlaceCamera(engine, {.position = ZHLN::FVec3 {0.0f, 5.0f, 20.0f}, .yawDegrees = -90.0f, .pitchDegrees = -22.0f, .fovDegrees = 60.0f});
         if (!ZHLN::Test::ExpectTrue(camOk)) {
             return false;
         }

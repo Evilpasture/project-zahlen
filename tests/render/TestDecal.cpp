@@ -138,16 +138,10 @@ struct DecalTestSuite {
             auto& rc = *engine->Graphics();
 
             // Set Fullbright to test raw G-buffer decal color stamping without lighting variance
-            engine->Graphics()->PatchSettings([](auto& gfx) { gfx.environment.fullBright = 1; });
+            (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(*engine, {.fullBright = true}));
 
             // 1. Camera looking along standard forward direction (-Z) from Z = 2.0m
-            const bool camOk = engine->Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
-                auto& cam = c.camera;
-                cam.position = {0.0f, 1.5f, 2.0f};
-                cam.yaw      = ZHLN::DegF{-90.0f}; // Look directly along -Z
-                cam.pitch    = ZHLN::DegF{0.0f};
-                cam.fov      = ZHLN::DegF{60.0f};
-            });
+            const bool camOk = ZHLN::Test::Scene::PlaceCamera(*engine, {.position = ZHLN::FVec3 {0.0f, 1.5f, 2.0f}, .yawDegrees = -90.0f, .pitchDegrees = 0.0f, .fovDegrees = 60.0f});
             if (!ZHLN::Test::ExpectTrue(camOk)) {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }
@@ -247,13 +241,7 @@ struct DecalTestSuite {
             auto& reg = *engine->Entities();
             auto& rc = *engine->Graphics();
 
-            const bool camOk = engine->Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
-                auto& cam = c.camera;
-                cam.position = {0.0f, 1.5f, 2.0f};
-                cam.yaw      = ZHLN::DegF{-90.0f};
-                cam.pitch    = ZHLN::DegF{0.0f};
-                cam.fov      = ZHLN::DegF{60.0f};
-            });
+            const bool camOk = ZHLN::Test::Scene::PlaceCamera(*engine, {.position = ZHLN::FVec3 {0.0f, 1.5f, 2.0f}, .yawDegrees = -90.0f, .pitchDegrees = 0.0f, .fovDegrees = 60.0f});
             if (!ZHLN::Test::ExpectTrue(camOk)) {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }

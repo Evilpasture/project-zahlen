@@ -32,13 +32,16 @@ enum class CameraLookAtError : uint8_t {
 namespace {
 
 void DisableJitterAndVignette(ZHLN::COM::IEngine& engine) {
-    engine.Graphics()->PatchSettings([](auto& gfx) {
-        gfx.antiAliasing.mode            = ZHLN::AAMode::None;
-        gfx.environment.fullBright       = 1;
-        gfx.post.vignetteIntensity       = 0.0f;
-        gfx.post.enableSSR               = 0;
-        gfx.rayTracing.enableReflections = false;
-    });
+    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(
+        engine,
+        {
+            .antialiasing           = false,
+            .fullBright             = true,
+            .screenSpaceReflections = false,
+            .rayTracedReflections   = false,
+            .vignetteIntensity      = 0.0f,
+        }
+    ));
 }
 
 } // namespace

@@ -3,7 +3,7 @@
 
 // Exercises plugins/lua/Lua.hpp + Scene.hpp:
 //   * Reflection-driven evaluation into scalars, FixedString<N>, std::array,
-//     std::vector, maps, Optional, enums, ZHLN::FVec3/FVec3/FVec4/Quat,
+//     std::vector, maps, Optional, enums, ZHLN::FVec3/ZHLN::FVec3/ZHLN::FVec4/Quat,
 //     GraphicsSettings, and ZHLN::Scene::Document.
 //   * Computed expressions (loops, math, helpers) and pure function reducers
 //     (EvaluateCallString).
@@ -414,7 +414,7 @@ struct LuaSuite {
             return std::unexpected(LuaSuiteFail::WrongErrorCode);
         }
 
-        // 4. Native FVec3 / FVec4 accept both sequence and named forms.
+        // 4. Native ZHLN::FVec3 / ZHLN::FVec4 accept both sequence and named forms.
         ZHLN::EnvironmentSettings envComp {};
         envComp.ambientExposure = 1.5f;
         if (auto vecOk = ZHLN::Lua::ApplyPatchString(

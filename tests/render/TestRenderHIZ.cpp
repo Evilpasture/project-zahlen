@@ -110,13 +110,7 @@ struct HiZTestSuite {
                 }
             }
 
-            const bool camOk = engine->Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
-                auto& cam = c.camera;
-                cam.position = {0.0f, 4.0f, -10.0f};
-                cam.yaw      = ZHLN::DegF{90.0f}; // Look forward along +Z
-                cam.pitch    = ZHLN::DegF{-10.0f};
-                cam.fov      = ZHLN::DegF{60.0f};
-            });
+            const bool camOk = ZHLN::Test::Scene::PlaceCamera(*engine, {.position = ZHLN::FVec3 {0.0f, 4.0f, -10.0f}, .yawDegrees = 90.0f, .pitchDegrees = -10.0f, .fovDegrees = 60.0f});
             if (!ZHLN::Test::ExpectTrue(camOk)) {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }
@@ -157,13 +151,7 @@ struct HiZTestSuite {
             // 3. Visible Target Box placed to the side (Z = 5m, X = 15m - outside wall footprint)
             const ZHLN::Entity visibleTarget = ZHLN::Test::Scene::AddStaticBox(*engine, {0.5f, 0.5f, 0.5f}, {15.0, 4.0, 5.0}, {0.0f, 1.0f, 0.0f, 1.0f});
 
-            const bool camOk = engine->Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
-                auto& cam = c.camera;
-                cam.position = {0.0f, 4.0f, -5.0f};
-                cam.yaw      = ZHLN::DegF{90.0f}; // Point directly along +Z
-                cam.pitch    = ZHLN::DegF{0.0f};
-                cam.fov      = ZHLN::DegF{75.0f};
-            });
+            const bool camOk = ZHLN::Test::Scene::PlaceCamera(*engine, {.position = ZHLN::FVec3 {0.0f, 4.0f, -5.0f}, .yawDegrees = 90.0f, .pitchDegrees = 0.0f, .fovDegrees = 75.0f});
             if (!ZHLN::Test::ExpectTrue(camOk)) {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }

@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Performance baseline caching for TestPerformance / TestRenderPerformance,
+// Performance baseline caching for TestRenderPerformance,
 // built on the JSON extra (ReflectJSON::Parse to read,
 // ReflectJSON::Serialize to write), ZHLN::Mutex and ZHLN::Println.
 //
@@ -414,7 +414,7 @@ namespace detail {
 
     // One per process. Accepted updates are merged over a FRESH copy of the
     // file at save time, so two test executables sharing one baseline file
-    // (TestPerformance + TestRenderPerformance under `ctest -j`) cannot
+    // (TestRenderPerformance invocations under `ctest -j`) cannot
     // clobber each other's metrics.
     struct BaselineStore {
         ZHLN::Mutex                         mutex;

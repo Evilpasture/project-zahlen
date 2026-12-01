@@ -8,6 +8,9 @@
 #   - check_core_layer_boundary.py  (src/, include/, modules/ never consume optional layers)
 #   - check_layer_dag.py            (plugins/ and extensions/ never consume gameplay/)
 #   - check_tests_public_api.py     (tests/ only consumes public headers)
+#   - check_test_scene_coupling.py  (render suites state their scene through the test recipe
+#                                    layer, and every test file is a ztest-discovered suite;
+#                                    both rules are counts of zero, with no ledger to maintain)
 #   - check_subsystem_boundaries.py (src/<subsystem>/ never reaches sibling internals)
 #   - check_pimpl_encapsulation.py  (no PIMPL accessors; PresentationTarget stays internal)
 #   - check_reflection_boundary.py  (raw reflection tokens stay in include/Zahlen/Core/Reflection*)

@@ -444,7 +444,7 @@ struct MeshShaderTestSuite {
 
                 // --- Determinism ---------------------------------------------
                 // fullBright bypasses lighting/shadow variance...
-                engine.Graphics()->PatchSettings([](auto& gfx) { gfx.environment.fullBright = 1; });
+                (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(engine, {.fullBright = true}));
 
                 // ...and AA has to be switched off AT ITS SOURCE. The camera's
                 // AASettingsComponent is authoritative: RenderSystem re-pushes it
@@ -453,16 +453,10 @@ struct MeshShaderTestSuite {
                 // spatial edge filters, so leaving one on changes the pixels at
                 // every high-contrast edge, which has nothing to do with the
                 // geometry pipeline.
-                engine.Graphics()->PatchSettings([](auto& gfx) { gfx.antiAliasing.mode        = ZHLN::AAMode::None; });
+                ZHLN::Test::Scene::DisableAA(engine);
                 rc.SetAntiAliasing(ZHLN::AAState {.mode = ZHLN::AAMode::None});
 
-                const bool camOk = engine.Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
-                    auto& cam = c.camera;
-                    cam.position = {0.0f, 1.0f, 4.0f};
-                    cam.yaw      = ZHLN::DegF{-90.0f};
-                    cam.pitch    = ZHLN::DegF{0.0f};
-                    cam.fov      = ZHLN::DegF{60.0f};
-                });
+                const bool camOk = ZHLN::Test::Scene::PlaceCamera(engine, {.position = ZHLN::FVec3 {0.0f, 1.0f, 4.0f}, .yawDegrees = -90.0f, .pitchDegrees = 0.0f, .fovDegrees = 60.0f});
                 if (!ZHLN::Test::ExpectTrue(camOk)) {
                     return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
                 }
@@ -652,12 +646,8 @@ struct MeshShaderTestSuite {
             // Declared (not deduced) return: every path returns, so a missing
             // camera fails the test instead of flowing off the end (-Wreturn-type).
             auto setupCloseup = [](ZHLN::COM::IEngine& engine, const CloseupSubject& subject) -> std::expected<void, ZHLN::ErrorCode> {
-                engine.Graphics()->PatchSettings([](auto& gfx) {
-                    gfx.environment.fullBright       = 1;
-                    gfx.post.enableSSR               = 0;
-                    gfx.rayTracing.enableReflections = false;
-                });
-                engine.Graphics()->PatchSettings([](auto& gfx) { gfx.antiAliasing.mode = ZHLN::AAMode::None; });
+                (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(engine, {.fullBright = true, .screenSpaceReflections = false, .rayTracedReflections = false}));
+                ZHLN::Test::Scene::DisableAA(engine);
                 engine.Graphics()->SetAntiAliasing(ZHLN::AAState{.mode = ZHLN::AAMode::None});
 
                 // Camera 0.1-0.2m off the surface it is aimed at, the regime
@@ -818,16 +808,7 @@ struct MeshShaderTestSuite {
             auto setupBackplane = [](ZHLN::COM::IEngine& engine) -> bool {
                 ZHLN::Test::Headless::DisableAA(engine);
                 auto& reg = *engine.Entities();
-                engine.Graphics()->PatchSettings([](auto& gfx) {
-                    gfx.environment.fullBright       = 1;
-                    gfx.post.vignetteIntensity       = 0.0f;
-                    gfx.post.enableSSR               = 0;
-                    gfx.rayTracing.enableReflections = false;
-                    gfx.post.mode                    = 0;
-                    gfx.environment.skyZenith = {0, 0, 0, 1};
-                    gfx.environment.skyHorizon = {0, 0, 0, 1};
-                    gfx.environment.skyGround = {0, 0, 0, 1};
-                });
+                (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(engine, {.fullBright = true, .screenSpaceReflections = false, .rayTracedReflections = false, .postMode = 0, .vignetteIntensity = 0.0f, .skyZenith = ZHLN::FVec4 {0, 0, 0, 1}, .skyHorizon = ZHLN::FVec4 {0, 0, 0, 1}, .skyGround = ZHLN::FVec4 {0, 0, 0, 1}}));
 
                 auto&      rc       = *engine.Graphics();
                 const auto material = ZHLN::Test::Scene::MakeMat(rc, ZHLN::COM::MaterialConfig {
@@ -837,13 +818,7 @@ struct MeshShaderTestSuite {
                     return false;
                 }
 
-                const bool camOk = engine.Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
-                    auto& cam = c.camera;
-                    cam.position = {0.0f, 0.0f, 4.0f};
-                    cam.yaw = ZHLN::DegF{-90.0f};
-                    cam.pitch = ZHLN::DegF{0.0f};
-                    cam.fov = ZHLN::DegF{45.0f};
-                });
+                const bool camOk = ZHLN::Test::Scene::PlaceCamera(engine, {.position = ZHLN::FVec3 {0.0f, 0.0f, 4.0f}, .yawDegrees = -90.0f, .pitchDegrees = 0.0f, .fovDegrees = 45.0f});
                 if (!ZHLN::Test::ExpectTrue(camOk)) {
                     return false;
                 }

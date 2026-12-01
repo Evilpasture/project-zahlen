@@ -17,6 +17,72 @@ Forbidden:
 `configure/check_tests_public_api.py` runs at CMake configure time and fails the
 build if a test includes engine internals.
 
+## One shape, one recipe layer
+
+A new test is a free function, not a suite struct:
+
+```cpp
+namespace ZHLN::Test {
+void test_clock_clamps_dt(TempDir& dir) {          // fixtures arrive as parameters
+    Clock clock({.maxDeltaTime = 0.05f});
+    Expect(clock.Advance(1.0)) == 0.05f;           // not ExpectEq(a, b)
+}
+} // namespace ZHLN::Test
+```
+
+`core/TestClock.cpp` is the smallest worked example; `render/TestUnlitMaterials.cpp`
+is the worked example of a pixel suite built on the scene recipes.
+
+Pixel and host suites state **which scene they capture**, not how the engine is
+laid out. `tests/helpers/TestScene.{hpp,cpp}` owns one translation unit of that
+knowledge:
+
+```cpp
+(void)ExpectTrue(Scene::SetupLitScene(*engine, {
+    .camera  = {.position = {0.0f, 0.0f, 7.0f}, .yawDegrees = -90.0f, .fovDegrees = 45.0f},
+    .capture = {.fullBright = false, .screenSpaceReflections = false},  // a delta: other knobs untouched
+    .sun     = {.intensity = 220.0f, .direction = {0.0f, 0.6f, 0.8f}},
+}));
+```
+
+`SetupLitScene`, `ApplyCaptureSettings`, `PlaceCamera`, `AddSun`, `AddPointLight`
+and `SetAntialiasing` are the only places a test names `GraphicsSettings`, the
+camera singleton, or `Components::LightComponent`. Every recipe default is the
+engine's own default, so a recipe that names three fields changes exactly those
+three. A renamed settings field, a moved camera pose or a
+reshaped light component edits that file instead of every suite that paints a
+picture.
+
+`configure/check_test_scene_coupling.py` enforces two rules at CMake configure
+time, both counts of zero:
+
+- nothing under `tests/render/` calls `PatchSettings` (a suite states its scene
+  through the recipes above);
+- no file under `tests/` declares `main()` (suites are `test_*` functions or
+  structs ztest discovers).
+
+Both are absolute, so there is no ledger to keep in step and no count to lower
+after a deletion. The rules name the two mistakes that actually caused API
+churn; the rest of the shape — `Expect` over `ExpectEq`, the `TempDir` fixture
+over a hand-rolled temp path (`ScratchDir` in `extras/TestRemoteAsset.cpp` is the
+pattern to retire), a free function over a suite struct — is guidance in this
+file and in `core/TestClock.cpp`, not something a configure step counts.
+
+### What is worth a suite while the API still moves
+
+Exhaustive tests of an API surface you intend to redesign tomorrow multiply every
+design change. Keep the suites that catch silent bugs no sample scene shows:
+
+- concurrency, ABI/layout, memory and container invariants;
+- pure algorithmic, math, codec and protocol logic;
+- hard-won GPU regression invariants (negative scale, texture transforms,
+  transparency, unlit shading, morph poses, ray-traced noise).
+
+Do not pin every overload, error ordinal and CLI rejection of a host or
+extension policy wrapper: one end-to-end smoke per subsystem is enough until the
+interface settles, and the hosts/samples prove the ergonomics in the meantime.
+`todo/test_portfolio.md` records what was cut and what is still scheduled.
+
 GPU suites (`ZHLN_BUILD_GPU_TESTS`) judge public behaviour from the pixels
 `RenderContext::CaptureFrame` hands back — camera aim, PBR response, UI layout,
 and ray-traced reflection colour vs PBR F0/roughness — not private systems. The

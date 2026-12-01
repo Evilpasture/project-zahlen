@@ -76,27 +76,31 @@ struct MeanRgb {
 }
 
 void ConfigureUnlitCapture(ZHLN::COM::IEngine& engine) {
-    ZHLN::Test::Headless::DisableAA(engine);
-    engine.Graphics()->PatchSettings([](auto& gfx) {
-        gfx.environment.fullBright       = 0; // fullBright bypasses all shading: it cannot detect an unlit regression.
-        gfx.post.mode                    = 0;
-        gfx.post.enableSSR               = 0;
-        gfx.rayTracing.enableReflections = false;
-        gfx.environment.ambientExposure  = 0.0f;
-        gfx.post.exposure                = 1.0f;
-        gfx.post.tonemapper              = 3;
-        gfx.post.vignetteIntensity       = 0.0f;
-        gfx.post.glowIntensity           = 0.0f;
-        gfx.post.bloomStrength           = 0.0f;
-    });
-    if (!ZHLN::Test::ExpectTrue(engine.Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
-            c.camera.position = {0.0f, 0.0f, 7.0f}; // Same orbit the retired Khronos sample used, so the face windows below hold.
-            c.camera.yaw      = ZHLN::DegF{-90.0f};
-            c.camera.pitch    = ZHLN::DegF{0.0f};
-            c.camera.fov      = ZHLN::DegF{45.0f};
-        }))) {
-        return;
-    }
+    // The recipe's capture defaults are exactly what an unlit capture needs:
+    // no AA, no SSR, no ray-traced pass, flat exposure, no vignette/glow/bloom.
+    // fullBright stays off on purpose -- it bypasses all shading and so cannot
+    // detect an unlit regression. The camera is the orbit the retired Khronos
+    // sample used, so the face windows below hold.
+    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::SetupLitScene(
+        engine,
+        {
+            .camera  = {.position = ZHLN::FVec3 {0.0f, 0.0f, 7.0f}, .yawDegrees = -90.0f, .pitchDegrees = 0.0f, .fovDegrees = 45.0f},
+            .capture = {
+                .antialiasing           = false,
+                .fullBright             = false,
+                .screenSpaceReflections = false,
+                .rayTracedReflections   = false,
+                .postMode               = 0,
+                .exposure               = 1.0f,
+                .ambientExposure        = 0.0f,
+                .tonemapper             = 3,
+                .vignetteIntensity      = 0.0f,
+                .glowIntensity          = 0.0f,
+                .bloomStrength          = 0.0f,
+            },
+            .addSun  = false,
+        }
+    ));
 }
 
 // Uploads the authored chamfered solid with white vertex colors, so the
@@ -257,10 +261,10 @@ struct UnlitMaterialsTestSuite {
             }
 
             auto& reg = *engine->Entities();
-            const ZHLN::Entity sun = reg.Spawn(
-                ZHLN::Components::TransformComponent {.position = ZHLN::FVec3{0.0f, 0.0f, 8.0f}},
-                ZHLN::Components::LightComponent {.type = ZHLN::LightType::Sun, .color = ZHLN::FVec3{1.0f, 1.0f, 1.0f},
-                                                  .intensity = 0.0f, .direction = ZHLN::FVec3{0.0f, 0.0f, 1.0f}}
+            // Spawned dark and raised mid-capture: the point is the pair of frames.
+            const ZHLN::Entity sun = ZHLN::Test::Scene::AddSun(
+                *engine,
+                {.position = ZHLN::FVec3 {0.0f, 0.0f, 8.0f}, .rotationDegrees = {0.0f, 0.0f, 0.0f}, .direction = {0.0f, 0.0f, 1.0f}, .intensity = 0.0f}
             );
             const auto controlMaterial = ZHLN::Test::Scene::MakeMat(
                 *engine->Graphics(),
@@ -313,10 +317,10 @@ struct UnlitMaterialsTestSuite {
             const auto engine = ZHLN::Test::Headless::AcquireEngine("Headless unlit texture coverage");
             if (!engine.Valid()) return std::unexpected(UnlitMaterialError::EngineInitFailed);
             ConfigureUnlitCapture(*engine);
-            if (!ZHLN::Test::ExpectTrue(engine->Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
-                    c.camera.position = {0.0f, 0.0f, 5.0f};
-                    c.camera.fov      = ZHLN::DegF{60.0f};
-                }))) {
+            if (!ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PlaceCamera(
+                    *engine,
+                    {.position = ZHLN::FVec3 {0.0f, 0.0f, 5.0f}, .fovDegrees = 60.0f}
+                ))) {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }
             auto& rc = *engine->Graphics();

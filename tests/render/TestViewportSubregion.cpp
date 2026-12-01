@@ -129,14 +129,7 @@ void DisableJitterVignetteAndTargetDrive(ZHLN::COM::IEngine& engine) {
         reg.Detach<ZHLN::CameraRig::TargetComponent>(camEnt);
     }
     // AA off so the static scene is actually static.
-    engine.Graphics()->PatchSettings([](auto& gfx) {
-        gfx.antiAliasing.mode            = ZHLN::AAMode::None;
-        gfx.environment.fullBright       = 1;
-        gfx.post.vignetteIntensity       = 0.0f;
-        gfx.post.bloomStrength           = 0.0f;
-        gfx.post.enableSSR               = 0;
-        gfx.rayTracing.enableReflections = false;
-    });
+    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(engine, {.antialiasing = false, .fullBright = true, .screenSpaceReflections = false, .rayTracedReflections = false, .vignetteIntensity = 0.0f, .bloomStrength = 0.0f}));
 }
 
 } // namespace
@@ -158,12 +151,7 @@ struct ViewportSubregionTestSuite {
             if (!engine.Valid()) {
                 return std::unexpected(ViewportSubregionError::EngineInitFailed);
             }
-            engine->Graphics()->PatchSettings([](auto& gfx) {
-                gfx.environment.fullBright = 1;
-                gfx.environment.ambientExposure = 7.0f;
-                gfx.post.exposure = 3.0f;
-                gfx.antiAliasing.mode = ZHLN::AAMode::None;
-            });
+            (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(*engine, {.antialiasing = false, .fullBright = true, .exposure = 3.0f, .ambientExposure = 7.0f}));
             ZHLN::Test::ExpectFalse(engine->Graphics()->Settings().ConfigEquals(ZHLN::GraphicsSettings {}));
             ZHLN::Test::Headless::ResetScene(*engine);
             ZHLN::Test::ExpectTrue(engine->Graphics()->Settings().ConfigEquals(ZHLN::GraphicsSettings {}));
@@ -194,12 +182,7 @@ struct ViewportSubregionTestSuite {
                 return std::unexpected(ViewportSubregionError::NoCameraFound);
             }
 
-            const bool camOk = engine->Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
-                auto& cam = c.camera;
-                cam.position = {0.0f, 0.0f, 4.0f};
-                cam.yaw      = ZHLN::DegF{-90.0f};
-                cam.pitch    = ZHLN::DegF{0.0f};
-            });
+            const bool camOk = ZHLN::Test::Scene::PlaceCamera(*engine, {.position = ZHLN::FVec3 {0.0f, 0.0f, 4.0f}, .yawDegrees = -90.0f, .pitchDegrees = 0.0f});
             if (!ZHLN::Test::ExpectTrue(camOk)) {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }

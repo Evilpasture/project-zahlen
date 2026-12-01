@@ -178,7 +178,7 @@ auto RunGeometryTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> s
     auto& reg = *engine.Entities();
     auto& rc = *engine.Graphics();
 
-    engine.Graphics()->PatchSettings([](auto& gfx) { gfx.environment.fullBright = 1; });
+    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(engine, {.fullBright = true}));
 
     constexpr size_t kGridCols = 40;
     constexpr size_t kGridRows = 40;
@@ -203,13 +203,7 @@ auto RunGeometryTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> s
         }
     }
 
-    const bool camOk = engine.Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
-        auto& cam    = c.camera;
-        cam.position = {0.0f, 25.0f, -50.0f};
-        cam.yaw      = ZHLN::DegF{90.0f};
-        cam.pitch    = ZHLN::DegF{-30.0f};
-        cam.fov      = ZHLN::DegF{60.0f};
-    });
+    const bool camOk = ZHLN::Test::Scene::PlaceCamera(engine, {.position = ZHLN::FVec3 {0.0f, 25.0f, -50.0f}, .yawDegrees = 90.0f, .pitchDegrees = -30.0f, .fovDegrees = 60.0f});
     if (!ZHLN::Test::ExpectTrue(camOk)) {
         return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
     }
@@ -221,7 +215,7 @@ auto RunGeometryTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> s
     for (uint32_t f = 0; f < kFrames; ++f) {
         float angle = static_cast<float>(f) * 0.05f;
         reg.PatchSingleton<ZHLN::Components::CameraComponent>([angle](auto& c) {
-            c.camera.position = {std::sin(angle) * 50.0f, 25.0f, std::cos(angle) * 50.0f};
+            c.camera.position = ZHLN::FVec3 {std::sin(angle) * 50.0f, 25.0f, std::cos(angle) * 50.0f};
             c.camera.yaw      = ZHLN::RadF{std::atan2(-c.camera.position.z, -c.camera.position.x)}.ToDegrees();
         });
 
@@ -260,10 +254,7 @@ auto RunLightingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> s
 
     auto& reg = *engine.Entities();
 
-    engine.Graphics()->PatchSettings([](auto& gfx) {
-        gfx.environment.fullBright      = 0;
-        gfx.environment.ambientExposure = 8.0f;
-    });
+    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(engine, {.fullBright = false, .ambientExposure = 8.0f}));
 
     ZHLN::Test::Scene::AddFloor(engine, 100.0f, {0.6f, 0.6f, 0.65f, 1.0f}, 0.5f, 0.0f);
 
@@ -286,12 +277,7 @@ auto RunLightingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> s
         lightEntities.push_back(l);
     }
 
-    const bool camOk = engine.Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
-        auto& cam = c.camera;
-        cam.position = {0.0f, 12.0f, -30.0f};
-        cam.yaw      = ZHLN::DegF{90.0f};
-        cam.pitch    = ZHLN::DegF{-20.0f};
-    });
+    const bool camOk = ZHLN::Test::Scene::PlaceCamera(engine, {.position = ZHLN::FVec3 {0.0f, 12.0f, -30.0f}, .yawDegrees = 90.0f, .pitchDegrees = -20.0f});
     if (!ZHLN::Test::ExpectTrue(camOk)) {
         return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
     }
@@ -307,7 +293,7 @@ auto RunLightingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> s
             float lz    = std::cos(phase * 0.9f) * (15.0f + static_cast<float>(i % 4) * 3.0f);
             float ly    = 1.5f + std::sin(phase * 2.0f) * 0.8f;
 
-            reg.Patch<ZHLN::Components::TransformComponent>(lightEntities[i], [&](auto& t) { t.position = {lx, ly, lz}; });
+            reg.Patch<ZHLN::Components::TransformComponent>(lightEntities[i], [&](auto& t) { t.position = ZHLN::FVec3 {lx, ly, lz}; });
         }
 
         engine.ProcessEvents();
@@ -360,12 +346,7 @@ auto RunParticlesTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> 
                                                                                         }
     );
 
-    const bool camOk = engine.Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
-        auto& cam = c.camera;
-        cam.position = {0.0f, 8.0f, -20.0f};
-        cam.yaw      = ZHLN::DegF{90.0f};
-        cam.pitch    = ZHLN::DegF{-15.0f};
-    });
+    const bool camOk = ZHLN::Test::Scene::PlaceCamera(engine, {.position = ZHLN::FVec3 {0.0f, 8.0f, -20.0f}, .yawDegrees = 90.0f, .pitchDegrees = -15.0f});
     if (!ZHLN::Test::ExpectTrue(camOk)) {
         return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
     }
@@ -412,12 +393,7 @@ auto RunVolumetricsTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -
 
     ZHLN::Test::Scene::AddFloor(engine, 80.0f, {0.3f, 0.3f, 0.35f, 1.0f});
 
-    const bool camOk = engine.Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
-        auto& cam = c.camera;
-        cam.position = {0.0f, 3.0f, -25.0f};
-        cam.yaw      = ZHLN::DegF{90.0f};
-        cam.pitch    = ZHLN::DegF{0.0f};
-    });
+    const bool camOk = ZHLN::Test::Scene::PlaceCamera(engine, {.position = ZHLN::FVec3 {0.0f, 3.0f, -25.0f}, .yawDegrees = 90.0f, .pitchDegrees = 0.0f});
     if (!ZHLN::Test::ExpectTrue(camOk)) {
         return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
     }
@@ -462,12 +438,7 @@ auto RunDecalsTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> std
         );
     }
 
-    const bool camOk = engine.Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
-        auto& cam = c.camera;
-        cam.position = {0.0f, 7.5f, -18.0f};
-        cam.yaw      = ZHLN::DegF{90.0f};
-        cam.pitch    = ZHLN::DegF{0.0f};
-    });
+    const bool camOk = ZHLN::Test::Scene::PlaceCamera(engine, {.position = ZHLN::FVec3 {0.0f, 7.5f, -18.0f}, .yawDegrees = 90.0f, .pitchDegrees = 0.0f});
     if (!ZHLN::Test::ExpectTrue(camOk)) {
         return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
     }
@@ -550,16 +521,10 @@ auto RunPostProcessingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode
 
     for (ZHLN::Entity camEnt: reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>()) {
         (void)camEnt;
-        engine.Graphics()->PatchSettings([](auto& gfx) { gfx.antiAliasing.mode        = ZHLN::AAMode::SMAA; });
+        (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(engine, {.antialiasing = true}));
     }
 
-    engine.Graphics()->PatchSettings([](auto& gfx) {
-        gfx.environment.fullBright      = 0;
-        gfx.environment.ambientExposure = 10.0f;
-        gfx.post.vignetteIntensity      = 1.2f;
-        gfx.post.vignettePower          = 1.6f;
-        gfx.post.enableSSR              = 1;
-    });
+    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(engine, {.fullBright = false, .screenSpaceReflections = true, .ambientExposure = 10.0f, .vignetteIntensity = 1.2f, .vignettePower = 1.6f}));
 
     ZHLN::Test::Scene::AddColoredBox(engine, {2.0f, 2.0f, 2.0f}, {0, 2, 0}, {1.0f, 1.0f, 1.0f, 1.0f}, 0.3f, 0.8f);
 
@@ -590,13 +555,7 @@ auto RunRayTracingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) ->
 
     auto& reg = *engine.Entities();
 
-    engine.Graphics()->PatchSettings([](auto& gfx) {
-        gfx.environment.fullBright       = 0;
-        gfx.environment.ambientExposure  = 6.0f;
-        gfx.post.enableSSR               = 0;
-        gfx.rayTracing.enableReflections = true;
-        gfx.post.mode                    = 0;
-    });
+    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(engine, {.fullBright = false, .screenSpaceReflections = false, .rayTracedReflections = true, .postMode = 0, .ambientExposure = 6.0f}));
 
     reg.Spawn(
         ZHLN::Components::TransformComponent {.position = ZHLN::FVec3{40.0f, 50.0f, 30.0f}},
@@ -624,13 +583,7 @@ auto RunRayTracingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) ->
     const auto         emissiveMat  = ZHLN::Test::Scene::MakeMat(rc, {1.0f, 0.1f, 0.1f, 1.0f}, 0.5f, 0.0f, {24.0f, 2.0f, 2.0f});
     const ZHLN::Entity emissiveCube = ZHLN::Test::Scene::AddBox(engine, {2.0f, 2.0f, 2.0f}, {0.0, 5.0, 0.0}, emissiveMat);
 
-    const bool camOk = engine.Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
-        auto& cam = c.camera;
-        cam.position = {0.0f, 14.0f, -32.0f};
-        cam.yaw      = ZHLN::DegF{90.0f};
-        cam.pitch    = ZHLN::DegF{-22.0f};
-        cam.fov      = ZHLN::DegF{60.0f};
-    });
+    const bool camOk = ZHLN::Test::Scene::PlaceCamera(engine, {.position = ZHLN::FVec3 {0.0f, 14.0f, -32.0f}, .yawDegrees = 90.0f, .pitchDegrees = -22.0f, .fovDegrees = 60.0f});
     if (!ZHLN::Test::ExpectTrue(camOk)) {
         return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
     }
@@ -640,7 +593,7 @@ auto RunRayTracingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) ->
     for (uint32_t f = 0; f < kFrames; ++f) {
         float t = static_cast<float>(f) * 0.05f;
         reg.Patch<ZHLN::Components::TransformComponent>(emissiveCube, [&](auto& trans) {
-            trans.position = {std::sin(t) * 15.0f, 4.0f + std::sin(t * 2.0f) * 2.0f, std::cos(t) * 15.0f};
+            trans.position = ZHLN::FVec3 {std::sin(t) * 15.0f, 4.0f + std::sin(t * 2.0f) * 2.0f, std::cos(t) * 15.0f};
         });
 
         engine.ProcessEvents();
@@ -822,20 +775,12 @@ auto RunGrandMasterTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -
     // 8. Configure Post-Processing
     for (ZHLN::Entity camEnt: reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>()) {
         (void)camEnt;
-        engine.Graphics()->PatchSettings([](auto& gfx) { gfx.antiAliasing.mode        = ZHLN::AAMode::SMAA; });
+        (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(engine, {.antialiasing = true}));
     }
 
-    engine.Graphics()->PatchSettings([useHardwareRT](auto& gfx) {
-        gfx.environment.fullBright       = 0;
-        gfx.environment.ambientExposure  = 10.0f;
-        gfx.post.vignetteIntensity       = 1.15f;
-        gfx.post.enableSSR               = useHardwareRT ? 0 : 1;
-        gfx.rayTracing.enableReflections = useHardwareRT;
-    });
+    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(engine, {.fullBright = false, .screenSpaceReflections = useHardwareRT ? 0 : 1, .rayTracedReflections = useHardwareRT, .ambientExposure = 10.0f, .vignetteIntensity = 1.15f}));
 
-    const bool camOk = engine.Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
-        c.camera.fov = ZHLN::DegF{60.0f};
-    });
+    const bool camOk = ZHLN::Test::Scene::PlaceCamera(engine, {.fovDegrees = 60.0f});
     if (!ZHLN::Test::ExpectTrue(camOk)) {
         return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
     }
@@ -857,7 +802,7 @@ auto RunGrandMasterTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -
                      .Run([&](uint32_t f) {
                          float t = static_cast<float>(f) * 0.035f;
                          reg.PatchSingleton<ZHLN::Components::CameraComponent>([t](auto& c) {
-                             c.camera.position = {std::sin(t) * 45.0f, 18.0f + std::sin(t * 1.5f) * 6.0f, std::cos(t) * 45.0f};
+                             c.camera.position = ZHLN::FVec3 {std::sin(t) * 45.0f, 18.0f + std::sin(t * 1.5f) * 6.0f, std::cos(t) * 45.0f};
                              c.camera.yaw      = ZHLN::RadF{std::atan2(-c.camera.position.z, -c.camera.position.x)}.ToDegrees();
                              c.camera.pitch    = ZHLN::DegF{-18.0f + std::sin(t * 2.0f) * 4.0f};
                          });
@@ -871,7 +816,7 @@ auto RunGrandMasterTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -
                              float lz    = std::cos(phase * 1.1f) * (20.0f + static_cast<float>(i % 3) * 4.0f);
                              float ly    = 1.2f + std::sin(phase * 2.5f) * 0.8f;
 
-                             reg.Patch<ZHLN::Components::TransformComponent>(dynamicLights[i], [&](auto& trans) { trans.position = {lx, ly, lz}; });
+                             reg.Patch<ZHLN::Components::TransformComponent>(dynamicLights[i], [&](auto& trans) { trans.position = ZHLN::FVec3 {lx, ly, lz}; });
                          }
 
                          engine.ProcessEvents();

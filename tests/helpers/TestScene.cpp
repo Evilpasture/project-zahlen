@@ -17,6 +17,7 @@
 #include <Zahlen/Core/LogLevel.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/ECS/Components.hpp>
+#include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Physics/PhysicsShapes.hpp>
@@ -471,11 +472,160 @@ void ResetScene(COM::IEngine& engine) {
     engine.CaptureMouse(primary, false);
 }
 
+void SetAntialiasing(COM::IEngine& engine, AAMode mode) {
+    COM::IGraphicsDevice* graphics = engine.Graphics();
+    if (graphics == nullptr) {
+        return;
+    }
+    GraphicsSettings gfx  = graphics->Settings();
+    gfx.antiAliasing.mode = mode;
+    graphics->ApplySettings(gfx);
+    graphics->SetAntiAliasing(mode);
+}
+
 void DisableAA(COM::IEngine& engine) {
-    GraphicsSettings gfx  = engine.Graphics()->Settings();
-    gfx.antiAliasing.mode = AAMode::None;
-    engine.Graphics()->ApplySettings(gfx);
-    engine.Graphics()->SetAntiAliasing(AAMode::None);
+    SetAntialiasing(engine, AAMode::None);
+}
+
+auto CompleteCaptureSettings() -> CaptureSettings {
+    // Read from the engine instead of restating it: a suite that wants a known
+    // starting point gets whatever a fresh GraphicsSettings holds, so retuning a
+    // default retunes every absolute-pixel suite with it and nothing here drifts.
+    const GraphicsSettings defaults {};
+
+    return CaptureSettings {
+        .antialiasing           = defaults.antiAliasing.mode != AAMode::None,
+        .fullBright             = defaults.environment.fullBright != 0,
+        .screenSpaceReflections = defaults.post.enableSSR != 0,
+        .rayTracedReflections   = defaults.rayTracing.enableReflections,
+        .rayTracedShadows       = defaults.rayTracing.enableShadows,
+        .postMode               = defaults.post.mode,
+        .exposure               = defaults.post.exposure,
+        .ambientExposure        = defaults.environment.ambientExposure,
+        .tonemapper             = defaults.post.tonemapper,
+        .vignetteIntensity      = defaults.post.vignetteIntensity,
+        .vignettePower          = defaults.post.vignettePower,
+        .glowIntensity          = defaults.post.glowIntensity,
+        .bloomStrength          = defaults.post.bloomStrength,
+        .giIntensity            = defaults.post.giIntensity,
+        .giSamples              = defaults.post.giSamples,
+        .aoRadius               = defaults.post.aoRadius,
+        .aoBias                 = defaults.post.aoBias,
+        .aoPower                = defaults.post.aoPower,
+        .shadowWidth            = defaults.shadows.width,
+        .shadowSunSize          = defaults.shadows.sunSize,
+        .shadowResolution       = defaults.shadows.resolution,
+        .skyZenith              = defaults.environment.skyZenith,
+        .skyHorizon             = defaults.environment.skyHorizon,
+        .skyGround              = defaults.environment.skyGround,
+    };
+}
+
+auto ApplyCaptureSettings(COM::IEngine& engine, const CaptureSettings& settings) -> bool {
+    COM::IGraphicsDevice* graphics = engine.Graphics();
+    if (graphics == nullptr) {
+        return false;
+    }
+
+    // AA rides on its own setter pair, not on PatchSettings: the engine dedupes
+    // it against the swapchain, and a settings-only write would not rebuild the
+    // history buffers the temporal passes read. Only touched when asked for.
+    if (settings.antialiasing.has_value()) {
+        SetAntialiasing(engine, *settings.antialiasing ? AAMode::SMAA : AAMode::None);
+    }
+
+    graphics->PatchSettings([&settings](auto& gfx) {
+        if (settings.postMode.has_value()) gfx.post.mode = *settings.postMode;
+        if (settings.screenSpaceReflections.has_value()) gfx.post.enableSSR = *settings.screenSpaceReflections ? 1 : 0;
+        if (settings.exposure.has_value()) gfx.post.exposure = *settings.exposure;
+        if (settings.tonemapper.has_value()) gfx.post.tonemapper = *settings.tonemapper;
+        if (settings.vignetteIntensity.has_value()) gfx.post.vignetteIntensity = *settings.vignetteIntensity;
+        if (settings.vignettePower.has_value()) gfx.post.vignettePower = *settings.vignettePower;
+        if (settings.glowIntensity.has_value()) gfx.post.glowIntensity = *settings.glowIntensity;
+        if (settings.bloomStrength.has_value()) gfx.post.bloomStrength = *settings.bloomStrength;
+        if (settings.giIntensity.has_value()) gfx.post.giIntensity = *settings.giIntensity;
+        if (settings.giSamples.has_value()) gfx.post.giSamples = *settings.giSamples;
+        if (settings.aoRadius.has_value()) gfx.post.aoRadius = *settings.aoRadius;
+        if (settings.aoBias.has_value()) gfx.post.aoBias = *settings.aoBias;
+        if (settings.aoPower.has_value()) gfx.post.aoPower = *settings.aoPower;
+        if (settings.shadowWidth.has_value()) gfx.shadows.width = *settings.shadowWidth;
+        if (settings.shadowSunSize.has_value()) gfx.shadows.sunSize = *settings.shadowSunSize;
+        if (settings.shadowResolution.has_value()) gfx.shadows.resolution = *settings.shadowResolution;
+        if (settings.fullBright.has_value()) gfx.environment.fullBright = *settings.fullBright ? 1 : 0;
+        if (settings.ambientExposure.has_value()) gfx.environment.ambientExposure = *settings.ambientExposure;
+        if (settings.skyZenith.has_value()) gfx.environment.skyZenith = *settings.skyZenith;
+        if (settings.skyHorizon.has_value()) gfx.environment.skyHorizon = *settings.skyHorizon;
+        if (settings.skyGround.has_value()) gfx.environment.skyGround = *settings.skyGround;
+        if (settings.rayTracedReflections.has_value()) gfx.rayTracing.enableReflections = *settings.rayTracedReflections;
+        if (settings.rayTracedShadows.has_value()) gfx.rayTracing.enableShadows = *settings.rayTracedShadows;
+    });
+    return true;
+}
+
+auto PlaceCamera(COM::IEngine& engine, const CameraSetup& camera) -> bool {
+    COM::IEntities* entities = engine.Entities();
+    if (entities == nullptr) {
+        return false;
+    }
+    return PlaceCamera(*entities, camera);
+}
+
+auto PlaceCamera(COM::IEntities& entities, const CameraSetup& camera) -> bool {
+    return entities.PatchSingleton<Components::CameraComponent>([&camera](auto& cameraComponent) {
+        if (camera.position.has_value()) cameraComponent.camera.position = *camera.position;
+        if (camera.yawDegrees.has_value()) cameraComponent.camera.yaw = DegF {*camera.yawDegrees};
+        if (camera.pitchDegrees.has_value()) cameraComponent.camera.pitch = DegF {*camera.pitchDegrees};
+        if (camera.fovDegrees.has_value()) cameraComponent.camera.fov = DegF {*camera.fovDegrees};
+    });
+}
+
+auto AddSun(COM::IEngine& engine, const SunSetup& sun) -> Entity {
+    COM::IEntities* entities = engine.Entities();
+    if (entities == nullptr) {
+        return {};
+    }
+    return entities->Spawn(
+        Components::TransformComponent {
+            .position = sun.position,
+            .rotation = Quat::FromEulerDegrees({{sun.rotationDegrees.x, sun.rotationDegrees.y, sun.rotationDegrees.z}}),
+        },
+        Components::LightComponent {
+            .type      = LightType::Sun,
+            .color     = sun.color,
+            .intensity = sun.intensity,
+            .direction = sun.direction.Normalized(),
+        }
+    );
+}
+
+auto AddPointLight(COM::IEngine& engine, const PointLightSetup& light) -> Entity {
+    COM::IEntities* entities = engine.Entities();
+    if (entities == nullptr) {
+        return {};
+    }
+    return entities->Spawn(
+        Components::TransformComponent {.position = light.position},
+        Components::LightComponent {
+            .type        = LightType::Point,
+            .color       = light.color,
+            .intensity   = light.intensity,
+            .range       = light.range,
+            .castsShadow = light.castsShadow,
+        }
+    );
+}
+
+auto SetupLitScene(COM::IEngine& engine, const LitSceneSetup& setup) -> bool {
+    if (!ApplyCaptureSettings(engine, setup.capture)) {
+        return false;
+    }
+    if (!PlaceCamera(engine, setup.camera)) {
+        return false;
+    }
+    if (setup.addSun) {
+        return AddSun(engine, setup.sun) != Entity {};
+    }
+    return true;
 }
 
 auto AddFloor(COM::IEngine& engine, float extent, FVec4 color) -> Entity {

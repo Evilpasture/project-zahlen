@@ -184,18 +184,7 @@ void BuildAoScene(ZHLN::COM::IEngine& engine) {
     auto& reg = *engine.Entities();
     auto& rc = *engine.Graphics();
 
-    engine.Graphics()->PatchSettings([](auto& gfx) {
-        gfx.environment.fullBright       = 0;
-        gfx.environment.ambientExposure  = 50.0f;
-        gfx.post.enableSSR               = 0;
-        gfx.rayTracing.enableReflections = false;
-        gfx.post.mode                    = 0;
-        gfx.post.giSamples               = 24;
-        gfx.post.aoRadius                = 1.0f;
-        gfx.post.aoBias                  = 0.05f;
-        gfx.post.aoPower                 = 1.8f;
-        gfx.post.giIntensity             = 1.2f;
-    });
+    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(engine, {.fullBright = false, .screenSpaceReflections = false, .rayTracedReflections = false, .postMode = 0, .ambientExposure = 50.0f, .giIntensity = 1.2f, .giSamples = 24, .aoRadius = 1.0f, .aoBias = 0.05f, .aoPower = 1.8f}));
 
     ZHLN::Test::Scene::AddFloor(engine, 120.0f, {0.55f, 0.55f, 0.58f, 1.0f});
 
@@ -222,24 +211,18 @@ void BuildAoScene(ZHLN::COM::IEngine& engine) {
         }
     );
 
-    const bool camOk = engine.Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& c) {
-        auto& cam = c.camera;
-        cam.position = {0.0f, 2.5f, 8.0f};
-        cam.yaw           = ZHLN::DegF{-90.0f};
-        cam.pitch         = ZHLN::DegF{-12.0f};
-        cam.fov           = ZHLN::DegF{60.0f};
-    });
+    const bool camOk = ZHLN::Test::Scene::PlaceCamera(engine, {.position = ZHLN::FVec3 {0.0f, 2.5f, 8.0f}, .yawDegrees = -90.0f, .pitchDegrees = -12.0f, .fovDegrees = 60.0f});
     if (!ZHLN::Test::ExpectTrue(camOk)) {
         return;
     }
 }
 
 void SetGiMode(ZHLN::COM::IEngine& engine, int mode) {
-    engine.Graphics()->PatchSettings([mode](auto& gfx) { gfx.post.mode = mode; });
+    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(engine, {.postMode = mode}));
 }
 
 void SetAoRadius(ZHLN::COM::IEngine& engine, float radius) {
-    engine.Graphics()->PatchSettings([radius](auto& gfx) { gfx.post.aoRadius = radius; });
+    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(engine, {.aoRadius = radius}));
 }
 
 } // namespace
