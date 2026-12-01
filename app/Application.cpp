@@ -130,6 +130,79 @@ struct BuiltinHostOptions {
 }
 } // namespace
 
+// --- App's host asset context -------------------------------------------------
+//
+// The one object in the process that touches a filesystem, defined here so that
+// App.hpp can name the two interfaces it hands out and nothing else. It is the
+// same ZHLN::Host::HostAssets a raw main() or a test fixture builds for itself;
+// App just owns one so that a host written against the application facade never
+// has to hold a second copy of the same mounts and the same registry.
+
+struct App::AssetContext {
+    COM::Ref<Host::HostAssets> assets;
+};
+
+auto App::EnsureAssetContext() const noexcept -> AssetContext* {
+    if (_assets != nullptr) {
+        return _assets->assets ? _assets.get() : nullptr;
+    }
+    // Remembered either way: a failed creation must not be retried on every
+    // Files()/Importers() call, and Run() has to report it as the run's error.
+    auto context = std::make_shared<AssetContext>();
+    context->assets = Host::HostAssets::Create();
+    if (!context->assets) {
+        _assetError = COM::Error::AllocationFailed;
+    }
+    _assets = std::move(context);
+    return _assets->assets ? _assets.get() : nullptr;
+}
+
+auto App::Files() const noexcept -> COM::IAssetFileProvider* {
+    const auto* context = EnsureAssetContext();
+    return context != nullptr ? context->assets->Files() : nullptr;
+}
+
+auto App::Importers() const noexcept -> COM::IAssetImporters* {
+    const auto* context = EnsureAssetContext();
+    return context != nullptr ? context->assets->Importers() : nullptr;
+}
+
+auto App::MountPak(std::string_view pakPath) -> App& {
+    const auto* context = EnsureAssetContext();
+    if (context == nullptr) {
+        return *this;
+    }
+    const auto mounted = context->assets->MountPak(pakPath);
+    if (!mounted.HasValue() && !_assetError) {
+        _assetError = mounted.error;
+    }
+    return *this;
+}
+
+auto App::MountDirectory(std::string_view hostPath, std::string_view virtualPrefix, bool caseInsensitive) -> App& {
+    const auto* context = EnsureAssetContext();
+    if (context == nullptr) {
+        return *this;
+    }
+    const auto mounted = context->assets->MountDirectory(hostPath, virtualPrefix, caseInsensitive);
+    if (!mounted.HasValue() && !_assetError) {
+        _assetError = mounted.error;
+    }
+    return *this;
+}
+
+auto App::LoadPrefab(COM::IEngine& engine, std::string_view virtualPath) -> std::expected<uint64_t, ErrorCode> {
+    const auto* context = EnsureAssetContext();
+    if (context == nullptr) {
+        return std::unexpected(COM::Error::AllocationFailed);
+    }
+    const auto loaded = context->assets->LoadPrefab(engine.Assets(), engine.Graphics(), virtualPath);
+    if (!loaded.HasValue()) {
+        return std::unexpected(loaded.error);
+    }
+    return loaded.value;
+}
+
 auto App::MakePluginSlot(COM::Ref<COM::IAppLayer> plugin) -> LayerSlot {
     using Holder = COM::Ref<COM::IAppLayer>;
     LayerSlot slot;
@@ -137,10 +210,7 @@ auto App::MakePluginSlot(COM::Ref<COM::IAppLayer> plugin) -> LayerSlot {
         return slot;
     }
     slot.state = std::make_shared<Holder>(std::move(plugin));
-    // IAppLayer is the binary-stable plugin surface and never sees the host's
-    // services; the slot signature carries them for the C++ layers' sake, so
-    // they are dropped here rather than threaded into the ABI.
-    slot.start = [](void* state, COM::IEngine& engine, const COM::PluginServices&) -> std::expected<void, ErrorCode> {
+    slot.start = [](void* state, COM::IEngine& engine) -> std::expected<void, ErrorCode> {
         const auto res = (*static_cast<Holder*>(state))->OnStart(&engine);
         if (!res.HasValue())
             return std::unexpected(res.error);
@@ -366,20 +436,26 @@ auto App::RunConfigured(
         }
     };
 
-    // The host's asset context: the mounts it owns and the registry the format
-    // plugins install themselves into. Neither needs an engine, and plugins are
-    // instantiated before the engine exists, so it is created first -- every
-    // plugin gets both interfaces through COM::PluginServices, and the engine
-    // gets neither: it caches what an importer registers and never sees a path.
-    COM::Ref<Host::HostAssets> hostAssets = Host::HostAssets::Create();
-    if (!hostAssets) {
+    // The host's asset context: the mounts App owns and the registry the format
+    // plugins install themselves into. It is created on first use -- here, if
+    // the host never mounted anything -- because plugins are instantiated before
+    // the engine exists and need it. COM::PluginServices exists only in this
+    // function: it is the wire payload for a plugin's config chain, and no layer,
+    // installer or application callback ever sees it.
+    if (_assetError) {
+        log.Error("a mount requested before Run() failed: {}", *_assetError);
+        closePluginLibraries();
+        return std::unexpected(*_assetError);
+    }
+    const auto* assetContext = EnsureAssetContext();
+    if (assetContext == nullptr) {
         log.Error("asset context creation failed");
         closePluginLibraries();
         return std::unexpected(COM::Error::AllocationFailed);
     }
     COM::PluginServices pluginServices {
-        .files     = hostAssets->Files(),
-        .importers = hostAssets->Importers(),
+        .files     = assetContext->assets->Files(),
+        .importers = assetContext->assets->Importers(),
     };
 
     // Appends the services node after the plugin's own config and re-links the
@@ -742,7 +818,7 @@ auto App::RunConfigured(
     engine->FocusWindow(engine->PrimaryWindow());
     std::optional<ErrorCode> frameError;
     for (const auto& install: _installers) {
-        if (const auto installed = install(*engine.Get(), pluginServices); !installed) {
+        if (const auto installed = install(*engine.Get()); !installed) {
             frameError = installed.error();
             break;
         }
@@ -756,7 +832,7 @@ auto App::RunConfigured(
         for (const auto& layer: layers) {
             ++enteredLayers; // failed Start may own partial resources needing Stop
             if (layer.start != nullptr) {
-                if (const auto started = layer.start(layer.state.get(), *engine.Get(), pluginServices); !started) {
+                if (const auto started = layer.start(layer.state.get(), *engine.Get()); !started) {
                     frameError = started.error();
                     break;
                 }
@@ -767,7 +843,7 @@ auto App::RunConfigured(
         }
     }
     if (!frameError && engine->IsRunning() && _start) {
-        if (const auto started = _start(*engine.Get(), pluginServices); !started) {
+        if (const auto started = _start(*engine.Get()); !started) {
             frameError = started.error();
         }
     }
@@ -816,7 +892,7 @@ auto App::RunConfigured(
             }
             slot = MakePluginSlot(std::move(*recreated));
             if (slot.start != nullptr) {
-                if (const auto started = slot.start(slot.state.get(), engineRef, pluginServices); !started) {
+                if (const auto started = slot.start(slot.state.get(), engineRef); !started) {
                     log.Error("Hot-reloaded plugin '{}' failed to start: {}.", hr.libraryStem, started.error());
                 }
             }

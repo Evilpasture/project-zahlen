@@ -15,7 +15,6 @@
 #include <FallbackScene/FallbackScene.hpp>
 #include <UI/HostUI.hpp>
 #include <Zahlen/App.hpp>
-#include <Zahlen/COM/PluginServices.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/QualityPresets.hpp>
@@ -48,6 +47,9 @@ struct HostLaunchConfig {
 
 struct DiagnosticHost {
     HostLaunchConfig*                            launch;
+    // Borrowed from the app that owns the registry: this host builds scenes from
+    // documents, and only the importer registry can turn a path into one.
+    ZHLN::COM::IAssetImporters*                  importers = nullptr;
     ZHLN::FallbackScene::DefaultPreset           fallback;
     std::unique_ptr<ZHLN::HostUI>                hostUI;
 #if defined(ZHLN_SCENE_HOST_HAS_DISCORD)
@@ -60,8 +62,8 @@ struct DiagnosticHost {
     ZHLN::GameConsole console;
 #endif
     float dt = 0;
-    auto  Start(ZHLN::COM::IEngine& engine, const ZHLN::COM::PluginServices& services) -> std::expected<void, ZHLN::ErrorCode> {
-        if (services.importers == nullptr) {
+    auto  Start(ZHLN::COM::IEngine& engine) -> std::expected<void, ZHLN::ErrorCode> {
+        if (importers == nullptr) {
             return std::unexpected(ZHLN::COM::Error::NullArgument);
         }
         hostUI = std::make_unique<ZHLN::HostUI>(engine);
@@ -84,15 +86,15 @@ struct DiagnosticHost {
             if (!launch->scenePath.empty())
                 return std::unexpected(ZHLN::COM::Error::InvalidArgument);
 #if defined(ZHLN_SCENE_HOST_HAS_TERRAIN)
-            if (auto started = terrainDemo.Start(engine, *services.importers, !launch->rasterOnly); !started)
+            if (auto started = terrainDemo.Start(engine, *importers, !launch->rasterOnly); !started)
                 return started;
 #else
             return std::unexpected(ZHLN::COM::Error::UnsupportedExtension);
 #endif
         } else if (launch->scenePath.empty()) {
-            fallback.BuildFallbackScene(engine, *services.importers, {.buildBLAS = !launch->rasterOnly});
+            fallback.BuildFallbackScene(engine, *importers, {.buildBLAS = !launch->rasterOnly});
         } else if (!ZHLN::Tools::LoadSceneDocument(
-                       engine, *services.importers, launch->scenePath, {.buildBLAS = !launch->rasterOnly}
+                       engine, *importers, launch->scenePath, {.buildBLAS = !launch->rasterOnly}
                    )) {
             engine.ClearScene();
             ZHLN::Log<ZHLN::LogSeverity::Warning>("continuing with the default scene after '{}' failed.", launch->scenePath.string());
@@ -203,6 +205,6 @@ int main(int argc, char* argv[]) {
     auto app = ZHLN::App(ZHLN::EngineConfig {.appName = "Zahlen Scene Host"});
     app.WithCliOptions(handlers);
 
-    app.AddLayer(DiagnosticHost {.launch = &launch});
+    app.AddLayer(DiagnosticHost {.launch = &launch, .importers = app.Importers()});
     return app.Main(argc, argv);
 }

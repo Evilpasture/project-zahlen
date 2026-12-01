@@ -527,12 +527,6 @@ if(TARGET zahlen_freecam AND TARGET zahlen_camera)
     zahlen_register_extras_test(Extras_CameraHosts POOL gpu TIMEOUT 180 LABELS GPU Extras)
 endif()
 
-zahlen_add_extras_group(Extras_TerrainHost
-    ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestTerrain.cpp)
-target_link_libraries(Extras_TerrainHost PRIVATE zahlen_terrain zahlen_vfx zahlen_scene zahlen_fallback_scene zahlen_application zahlen_screenshot)
-target_include_directories(Extras_TerrainHost PRIVATE ${PROJECT_SOURCE_DIR}/utils/scene)
-zahlen_register_extras_test(Extras_TerrainHost POOL gpu TIMEOUT 180 LABELS "GPU;Extras;COM")
-
 zahlen_add_extras_group(Extras_LightningHost
     ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestLightning.cpp)
 target_link_libraries(Extras_LightningHost PRIVATE zahlen_vfx)

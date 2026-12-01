@@ -29,7 +29,6 @@
 #include <Zahlen/Input/Input.hpp>
 #include <Zahlen/App.hpp>
 #include <Zahlen/COM/IAssetFileProvider.hpp>
-#include <Zahlen/COM/PluginServices.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/FileSystem/Paths.hpp>
@@ -830,22 +829,18 @@ auto main(int argc, char* argv[]) -> int {
 
     struct EditorLayer {
         Session*                      session = nullptr;
-        std::unique_ptr<ZHLN::HostUI> ui;
+        // Borrowed from the app that owns it; the mount happens in main(), at
+        // configuration time, because it needs no engine and no callback.
+        ZHLN::COM::IAssetFileProvider* files = nullptr;
+        std::unique_ptr<ZHLN::HostUI>  ui;
 
-        void Start(ZHLN::COM::IEngine& engine, const ZHLN::COM::PluginServices& services) {
+        void Start(ZHLN::COM::IEngine& engine) {
             ui              = std::make_unique<ZHLN::HostUI>(engine);
             session->hostUI = ui.get();
-            if (services.files == nullptr) {
+            if (files == nullptr) {
                 return;
             }
-            auto& files = *services.files;
-            if (!files.VirtualFileExists(ZHLN::Fonts::kVendoredFontVirtualPath)) {
-                if (const auto found = ZHLN::FS::Paths::FindDataFile(ZHLN::Fonts::kVendoredFontDataRelPath)) {
-                    const std::string fontsDir = found->parent_path().parent_path().string();
-                    (void)files.MountDirectory(std::string_view(fontsDir), "fonts", false);
-                }
-            }
-            auto baked = ZHLN::Fonts::LoadBakedFont(files, ZHLN::Fonts::VendoredDefaultFontSource());
+            auto baked = ZHLN::Fonts::LoadBakedFont(*files, ZHLN::Fonts::VendoredDefaultFontSource());
             if (baked) {
                 ui->SetBakedFont(std::move(*baked));
             } else {
@@ -869,8 +864,18 @@ auto main(int argc, char* argv[]) -> int {
             ui.reset();
         }
     };
-    return ZHLN::App()
-        .Title("Zahlen UI Editor")
-        .AddLayer(EditorLayer {.session = &session})
-        .Main(argc, argv);
+    ZHLN::App app;
+    app.Title("Zahlen UI Editor");
+    // The vendored font ships in the data directory, which the app mounts as
+    // "fonts" before the run starts: mounting is configuration on the host, not
+    // a lifecycle event a layer has to perform.
+    auto* files = app.Files();
+    if (files != nullptr && !files->VirtualFileExists(ZHLN::Fonts::kVendoredFontVirtualPath)) {
+        if (const auto found = ZHLN::FS::Paths::FindDataFile(ZHLN::Fonts::kVendoredFontDataRelPath)) {
+            const std::string fontsDir = found->parent_path().parent_path().string();
+            app.MountDirectory(fontsDir, "fonts");
+        }
+    }
+    app.AddLayer(EditorLayer {.session = &session, .files = files});
+    return app.Main(argc, argv);
 }

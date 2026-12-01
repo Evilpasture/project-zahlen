@@ -9,7 +9,6 @@
 #include <ProjectLightClient/ClientConfig.hpp>
 #include <ProjectLightClient/LightProtocol.hpp>
 #include <Zahlen/App.hpp>
-#include <Zahlen/COM/PluginServices.hpp>
 #include <Zahlen/Error.hpp>
 #include <cstddef>
 #include <cstdint>
@@ -100,15 +99,15 @@ int main(int argc, char* argv[]) {
     }
 
     ZHLN::ProjectLight::ClientSession session; // outlives Engine and its teardown hooks
-    const auto result = ZHLN::App({.appName = "Project Light Client"})
-                            .BeforeEngineCreate([&] { return PrepareClient(*settings, session); })
-                            .Install([&session](ZHLN::COM::IEngine&, const ZHLN::COM::PluginServices& services) {
-                                session.SetAssetProvider(services.files);
-                            })
-                            .AddLayer(ZHLN::ProjectLight::Layer {.session = &session})
-                            .AddLayer(ZHLN::Character::Layer {})
-                            .AddLayer(ZHLN::CameraRig::Layer {})
-                            .Run(std::span<char* const>(filteredArgPointers));
+    ZHLN::App                           app({.appName = "Project Light Client"});
+    app.BeforeEngineCreate([&] { return PrepareClient(*settings, session); });
+    // The mirror resolves names through the app's provider: it is the host's
+    // asset context, owned here, and it outlives the run.
+    session.SetAssetProvider(app.Files());
+    app.AddLayer(ZHLN::ProjectLight::Layer {.session = &session})
+        .AddLayer(ZHLN::Character::Layer {})
+        .AddLayer(ZHLN::CameraRig::Layer {});
+    const auto result = app.Run(std::span<char* const>(filteredArgPointers));
     if (!result) {
         if (result.error().get<ZHLN::CommandLineError>()) {
             PrintConfigError(std::format("invalid command line ({}); use --help for engine options", result.error()));

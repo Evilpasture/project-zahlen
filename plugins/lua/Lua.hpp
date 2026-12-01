@@ -9,7 +9,7 @@
 
 #include <Zahlen/COM/IEngine.hpp>
 #include <lua/Plugin.hpp>
-#include <Zahlen/COM/PluginServices.hpp>
+#include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/COM/IErrorRegistry.hpp>
 #include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/COM/LoggerView.hpp>
@@ -2104,6 +2104,18 @@ class Layer {
         (void) fn;
         return Clone<decltype(Policy {}.Host(fn))>();
     }
+    [[nodiscard]] auto Files(COM::IAssetFileProvider* provider) && -> Layer {
+        auto copy   = std::move(*this);
+        copy._files = provider;
+        return copy;
+    }
+    [[nodiscard]] auto Files(COM::IAssetFileProvider* provider) const& -> Layer
+        requires std::is_void_v<HostT>
+    {
+        auto copy   = Clone<Policy>();
+        copy._files = provider;
+        return copy;
+    }
     [[nodiscard]] auto Budget(Lua::Budget value) && -> Layer {
         auto copy    = std::move(*this);
         copy._budget = value;
@@ -2131,15 +2143,10 @@ class Layer {
 
     // --- Lifecycle ---------------------------------------------------------
 
-    // The host's file seam, for scripts that arrive by virtual path. App hands
-    // over its COM::PluginServices at Start, and this layer takes the provider
-    // out of it; a layer given none simply has nothing to read and reports
-    // FileReadFailed through its own error policy.
-    [[nodiscard]] auto Start(COM::IEngine& engine, const COM::PluginServices& services) -> std::expected<void, ErrorCode> {
-        _files = services.files;
-        return Start(engine);
-    }
-
+    // The host's file seam, for scripts that arrive by virtual path. It is a
+    // builder input (`.Files(app.Files())`), not a lifecycle parameter: a layer
+    // given none has nothing to read and reports FileReadFailed through its own
+    // error policy, which is the same shape as any other compile failure.
     [[nodiscard]] auto Start(COM::IEngine& engine) -> std::expected<void, ErrorCode> {
         if (_started) {
             return {};
@@ -2237,7 +2244,7 @@ class Layer {
     // Moves the storage of `other` into a layer of a different policy type.
     template <typename OtherPolicy>
     Layer(const LayerBuilder<Policy>& builder, Layer<StateT, HostT, OtherPolicy>&& other, TemplatedDetail::RebindTag) noexcept:
-        _source(builder._source), _name(builder._name), _fromAsset(builder._fromAsset), _files(nullptr), _loadError(builder._loadError), _budget(builder._budget),
+        _source(builder._source), _name(builder._name), _fromAsset(builder._fromAsset), _files(other._files), _loadError(builder._loadError), _budget(builder._budget),
         _errorPolicy(builder._errorPolicy), _bound(std::move(other._bound)), _script(std::move(other._script)), _state(other._state), _started(other._started),
         _hostStarted(other._hostStarted) {
         if (_bound != nullptr) {
@@ -2255,7 +2262,11 @@ class Layer {
     [[nodiscard]] auto Clone() const noexcept -> Layer<StateT, HostT, NextPolicy>
         requires std::is_void_v<HostT>
     {
-        return Layer<StateT, HostT, NextPolicy>(ToBuilder<NextPolicy>(), *_state);
+        auto clone   = Layer<StateT, HostT, NextPolicy>(ToBuilder<NextPolicy>(), *_state);
+        // A builder input is not a lifecycle fact: `.Files(p).Yes(...)` must not
+        // quietly hand the next link a layer with nothing to read from.
+        clone._files = _files;
+        return clone;
     }
 
     template <typename NextPolicy>

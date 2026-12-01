@@ -9,7 +9,6 @@
 // dynamically loaded COM::IAppLayer shared-library plugins. UI is not coupled
 // here; UI-using hosts compose extensions/UI explicitly.
 #include <Zahlen/AppOutcome.hpp>
-#include <Zahlen/COM/PluginServices.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/COM/IPlugin.hpp>
@@ -22,6 +21,7 @@
 #include <expected>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -30,6 +30,11 @@
 #include <vector>
 
 namespace ZHLN {
+
+namespace COM {
+struct IAssetFileProvider;
+struct IAssetImporters;
+} // namespace COM
 
 namespace TemplatedDetail {
 
@@ -66,7 +71,6 @@ auto InvokeAppCallback(Fn&& fn, Args&&... args) -> std::expected<void, ErrorCode
 template <typename T>
 concept AppLayer =
     requires(std::remove_cvref_t<T>& layer, COM::IEngine& engine) { layer.Start(engine); } ||
-    requires(std::remove_cvref_t<T>& layer, COM::IEngine& engine, const COM::PluginServices& services) { layer.Start(engine, services); } ||
     requires(std::remove_cvref_t<T>& layer, COM::IEngine& engine, float dt) { layer.Tick(engine, dt); } ||
     requires(std::remove_cvref_t<T>& layer, COM::IEngine& engine, float dt) { layer.BeforeRender(engine, dt); } ||
     requires(std::remove_cvref_t<T>& layer, COM::IEngine& engine) { layer.AfterTick(engine); } ||
@@ -204,47 +208,54 @@ class ZHLN_STATIC_API App {
     // --- Lifecycle, layers, and dynamic COM plugins --------------------------
     auto Install(std::nullptr_t) -> App& { return *this; }
 
-    // Runs after engine creation and before any layer starts. An installer may
-    // take the engine alone, or the engine plus the host's COM::PluginServices
-    // -- the same payload a plugin gets, carrying the host's file provider and
-    // importer registry. It is for hosts that have to mount something (a
-    // scripts directory, a mods folder) before a layer asks for it.
+    // Runs after engine creation and before any layer starts. Takes the engine
+    // and nothing else: a host that has to mount something before a layer asks
+    // for it says so on App itself (MountPak / MountDirectory) instead of
+    // threading a services payload through a callback.
     template <typename Installer>
         requires(!std::same_as<std::remove_cvref_t<Installer>, std::nullptr_t> &&
                  std::copy_constructible<std::decay_t<Installer>> &&
-                 (std::invocable<std::decay_t<Installer>&, COM::IEngine&> ||
-                  std::invocable<std::decay_t<Installer>&, COM::IEngine&, const COM::PluginServices&>))
+                 std::invocable<std::decay_t<Installer>&, COM::IEngine&> &&
+                 TemplatedDetail::kValidAppCallbackReturn<std::invoke_result_t<std::decay_t<Installer>&, COM::IEngine&>>)
     auto Install(Installer&& installer) -> App& {
         using Stored = std::decay_t<Installer>;
         if constexpr (requires(const Stored& fn) { static_cast<bool>(fn); }) {
             if (!installer) return *this;
         }
-        // The return shape is checked per arity, inside the branch that makes
-        // the call well-formed: std::invoke_result_t is not SFINAE-friendly, so
-        // asking for both arities up front would reject a one-argument installer.
-        _installers.push_back(
-            [fn = Stored(std::forward<Installer>(installer))](COM::IEngine& engine, const COM::PluginServices& services) mutable
-                -> std::expected<void, ErrorCode> {
-                if constexpr (std::invocable<Stored&, COM::IEngine&, const COM::PluginServices&>) {
-                    static_assert(
-                        TemplatedDetail::kValidAppCallbackReturn<
-                            std::invoke_result_t<Stored&, COM::IEngine&, const COM::PluginServices&>>,
-                        "An installer returns void, COM::Result<void> or std::expected<void, ErrorCode>."
-                    );
-                    (void)services;
-                    return TemplatedDetail::InvokeAppCallback(fn, engine, services);
-                } else {
-                    static_assert(
-                        TemplatedDetail::kValidAppCallbackReturn<std::invoke_result_t<Stored&, COM::IEngine&>>,
-                        "An installer returns void, COM::Result<void> or std::expected<void, ErrorCode>."
-                    );
-                    (void)services;
-                    return TemplatedDetail::InvokeAppCallback(fn, engine);
-                }
-            }
-        );
+        _installers.push_back([fn = Stored(std::forward<Installer>(installer))](COM::IEngine& engine) mutable
+                              -> std::expected<void, ErrorCode> {
+            return TemplatedDetail::InvokeAppCallback(fn, engine);
+        });
         return *this;
     }
+
+    // --- The host's asset context --------------------------------------------
+    //
+    // App owns the one object in the process that touches a filesystem: the
+    // mounts on one side and the importer registry that format plugins register
+    // into on the other. It needs no engine, it outlives every plugin and layer
+    // a run loads, and it is created on first use -- an App that never touches
+    // assets never builds one.
+    //
+    // Mounting is configuration, not a lifecycle event, so it is a fluent call
+    // on the App rather than a callback: there is nothing to wait for and no
+    // engine involved. A mount that fails is remembered and reported by Run().
+    auto MountPak(std::string_view pakPath) -> App&;
+    auto MountDirectory(std::string_view hostPath, std::string_view virtualPrefix = {}, bool caseInsensitive = false) -> App&;
+
+    // The two halves, for the code that has to name one: a layer that reads
+    // bytes takes the provider, a layer that instantiates a prefab takes the
+    // registry. Both are borrowed from App and live as long as it does. They are
+    // null only when the context could not be allocated at all, which Run()
+    // reports as COM::Error::AllocationFailed before it creates an engine.
+    [[nodiscard]] auto Files() const noexcept -> COM::IAssetFileProvider*;
+    [[nodiscard]] auto Importers() const noexcept -> COM::IAssetImporters*;
+
+    // Virtual path in, registered prefab hash out. The engine never sees the
+    // path, so this is the one loading convenience the host owes a game: read
+    // through the provider, dispatch on the registry, cache in the library.
+    [[nodiscard]] auto LoadPrefab(COM::IEngine& engine, std::string_view virtualPath)
+        -> std::expected<uint64_t, ErrorCode>;
 
     // Validate or acquire application resources after CLI parsing and early
     // exits, before process setup, plugin loading, or engine creation.
@@ -259,14 +270,8 @@ class ZHLN_STATIC_API App {
         using Stored = std::remove_cvref_t<Layer>;
         LayerSlot slot;
         slot.state = std::make_shared<Stored>(std::forward<Layer>(layer));
-        if constexpr (requires(Stored& l, COM::IEngine& engine, const COM::PluginServices& services) { l.Start(engine, services); }) {
-            slot.start = [](void* state, COM::IEngine& engine, const COM::PluginServices& services) -> std::expected<void, ErrorCode> {
-                return TemplatedDetail::InvokeAppCallback(
-                    [](Stored& l, COM::IEngine& e, const COM::PluginServices& s) -> decltype(auto) { return l.Start(e, s); },
-                    *static_cast<Stored*>(state), engine, services);
-            };
-        } else if constexpr (requires(Stored& l, COM::IEngine& engine) { l.Start(engine); }) {
-            slot.start = [](void* state, COM::IEngine& engine, const COM::PluginServices&) -> std::expected<void, ErrorCode> {
+        if constexpr (requires(Stored& l, COM::IEngine& engine) { l.Start(engine); }) {
+            slot.start = [](void* state, COM::IEngine& engine) -> std::expected<void, ErrorCode> {
                 return TemplatedDetail::InvokeAppCallback(
                     [](Stored& l, COM::IEngine& e) -> decltype(auto) { return l.Start(e); },
                     *static_cast<Stored*>(state), engine);
@@ -329,8 +334,8 @@ class ZHLN_STATIC_API App {
     template <typename StartFn>
         requires(!std::same_as<std::remove_cvref_t<StartFn>, std::nullptr_t> &&
                  std::copy_constructible<std::decay_t<StartFn>> &&
-                 (std::invocable<std::decay_t<StartFn>&, COM::IEngine&> ||
-                  std::invocable<std::decay_t<StartFn>&, COM::IEngine&, const COM::PluginServices&>))
+                 std::invocable<std::decay_t<StartFn>&, COM::IEngine&> &&
+                 TemplatedDetail::kValidAppCallbackReturn<std::invoke_result_t<std::decay_t<StartFn>&, COM::IEngine&>>)
     auto OnStart(StartFn&& start) -> App& {
         using Stored = std::decay_t<StartFn>;
         if constexpr (requires(const Stored& fn) { static_cast<bool>(fn); }) {
@@ -339,28 +344,9 @@ class ZHLN_STATIC_API App {
                 return *this;
             }
         }
-        // _start is an EngineHook (engine + services), but almost every caller
-        // writes a one-argument start. Adapt per arity, exactly like Install and
-        // AddLayer, instead of forcing the payload on code that has no use for
-        // it -- and check the return shape inside the branch that compiles.
-        _start = [fn = Stored(std::forward<StartFn>(start))](COM::IEngine& engine, const COM::PluginServices& services) mutable
+        _start = [fn = Stored(std::forward<StartFn>(start))](COM::IEngine& engine) mutable
             -> std::expected<void, ErrorCode> {
-            if constexpr (std::invocable<Stored&, COM::IEngine&, const COM::PluginServices&>) {
-                static_assert(
-                    TemplatedDetail::kValidAppCallbackReturn<
-                        std::invoke_result_t<Stored&, COM::IEngine&, const COM::PluginServices&>>,
-                    "A start callback returns void, COM::Result<void> or std::expected<void, ErrorCode>."
-                );
-                (void)services;
-                return TemplatedDetail::InvokeAppCallback(fn, engine, services);
-            } else {
-                static_assert(
-                    TemplatedDetail::kValidAppCallbackReturn<std::invoke_result_t<Stored&, COM::IEngine&>>,
-                    "A start callback returns void, COM::Result<void> or std::expected<void, ErrorCode>."
-                );
-                (void)services;
-                return TemplatedDetail::InvokeAppCallback(fn, engine);
-            }
+            return TemplatedDetail::InvokeAppCallback(fn, engine);
         };
         return *this;
     }
@@ -458,7 +444,7 @@ class ZHLN_STATIC_API App {
   private:
     struct LayerSlot {
         std::shared_ptr<void>                                      state;
-        std::expected<void, ErrorCode> (*start)(void*, COM::IEngine&, const COM::PluginServices&) = nullptr;
+        std::expected<void, ErrorCode> (*start)(void*, COM::IEngine&)              = nullptr;
         std::expected<void, ErrorCode> (*tick)(void*, COM::IEngine&, float)        = nullptr;
         std::expected<void, ErrorCode> (*beforeRender)(void*, COM::IEngine&, float) = nullptr;
         std::expected<void, ErrorCode> (*afterTick)(void*, COM::IEngine&, float)   = nullptr;
@@ -486,7 +472,7 @@ class ZHLN_STATIC_API App {
         bool          isPlugin = false;
     };
 
-    using EngineHook = std::function<std::expected<void, ErrorCode>(COM::IEngine&, const COM::PluginServices&)>;
+    using EngineHook = std::function<std::expected<void, ErrorCode>(COM::IEngine&)>;
     using Update     = std::function<std::expected<void, ErrorCode>(COM::IEngine&, float)>;
 
     [[nodiscard]] static constexpr auto MakeSpan(int argc, char* argv[]) noexcept -> std::span<char* const> {
@@ -519,6 +505,12 @@ class ZHLN_STATIC_API App {
     ) const -> AppRunResult;
     auto RunFromCLI(EngineConfig config, std::span<char* const> args, const Update& update) const -> AppRunResult;
 
+    // The host class itself never appears in this header: App names the two
+    // interfaces it hands out, and the object that implements them (the same
+    // ZHLN::Host::HostAssets a raw main() builds) is defined in Application.cpp.
+    struct AssetContext;
+    [[nodiscard]] auto EnsureAssetContext() const noexcept -> AssetContext*;
+
     // Borrowed; the caller owns the logger's lifetime. When unset,
     // RunConfigured creates a default hub honoring EngineConfig::logLevel.
     COM::ILogger*                                   _logger = nullptr;
@@ -532,6 +524,11 @@ class ZHLN_STATIC_API App {
     std::string                                     _capturePath;
     std::string                                     _crashDumpPath;
     uint32_t                                        _maxFrames = 0;
+
+    // mutable: Run() is const and still has to own (or lazily build) the
+    // context, and a mount failure recorded before Run() must survive it.
+    mutable std::shared_ptr<AssetContext> _assets;
+    mutable std::optional<ErrorCode>      _assetError;
 };
 
 } // namespace ZHLN

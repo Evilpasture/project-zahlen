@@ -27,7 +27,6 @@
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/FileSystem/Paths.hpp>
 #include <Zahlen/COM/IAssetFileProvider.hpp>
-#include <Zahlen/COM/PluginServices.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
@@ -250,21 +249,22 @@ int main(int argc, char* argv[]) {
         .rejectUnknownFields = true,
     };
 
-    return ZHLN::App()
-        .Title("Zahlen Sandbox (Lua)")
-        .WithConfig(launch)
-        .Install([scriptDir](ZHLN::COM::IEngine&, const ZHLN::COM::PluginServices& services) {
-            if (!scriptDir.empty() && services.files != nullptr) {
-                (void)services.files->MountDirectory(std::string_view(scriptDir), "scripts", false);
-            }
-        })
-        .AddLayer(
-            ZHLN::Lua::FromAsset(kScriptAsset)
-                .Yes(ZHLN::Lua::Permission::Tick)
-                .Budget(luaBudget)
-                .OnError(ZHLN::Lua::ErrorPolicy::Fail)
-                .Bind<SandboxHost>(launch)
-        )
-        .LoadPlugin("freecam", nullptr, false)
-        .Main(argc, argv);
+    ZHLN::App app;
+    app.Title("Zahlen Sandbox (Lua)");
+    app.WithConfig(launch);
+    // The sandbox scripts are a directory the app mounts before the run: the
+    // layer is told nothing about where they came from, only how to read them.
+    if (!scriptDir.empty()) {
+        app.MountDirectory(scriptDir, "scripts");
+    }
+    app.AddLayer(
+        ZHLN::Lua::FromAsset(kScriptAsset)
+            .Yes(ZHLN::Lua::Permission::Tick)
+            .Budget(luaBudget)
+            .OnError(ZHLN::Lua::ErrorPolicy::Fail)
+            .Bind<SandboxHost>(launch)
+            .Files(app.Files())
+    );
+    app.LoadPlugin("freecam", nullptr, false);
+    return app.Main(argc, argv);
 }

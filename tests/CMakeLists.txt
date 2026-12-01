@@ -1,7 +1,11 @@
 # Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+# Roots the suites may include from besides the engine SDK. `app/include` is
+# here because helpers/TestScene.hpp names ZHLN::Host::HostAssets -- tests are
+# host code, and the host class lives with the host, not in include/Zahlen/.
 set(ZHLN_OPTIONAL_INCLUDE_ROOTS
+    ${PROJECT_SOURCE_DIR}/app/include
     ${PROJECT_SOURCE_DIR}/plugins
     ${PROJECT_SOURCE_DIR}/extensions
     ${PROJECT_SOURCE_DIR}/extensions/net
@@ -26,9 +30,18 @@ target_link_libraries(zahlen_test_support PUBLIC
     zahlen_filesystem
 )
 
-target_include_directories(zahlen_test_support PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
-    ${PROJECT_SOURCE_DIR}/tests
+# helpers/TestScene.cpp is host code: it creates the host's asset provider the
+# same way a sample does, so it needs the same include root.
+# `app/include` is PUBLIC because helpers/TestScene.hpp is a published header
+# that names ZHLN::Host::HostAssets: every consumer of the helper needs the
+# host's include root, and taking it from the helper's own interface is the
+# only spelling that cannot go stale as suites are added.
+target_include_directories(zahlen_test_support
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/include
+        ${PROJECT_SOURCE_DIR}/tests
+    PUBLIC
+        ${PROJECT_SOURCE_DIR}/app/include
 )
 
 zahlen_enable_reflection(zahlen_test_support)

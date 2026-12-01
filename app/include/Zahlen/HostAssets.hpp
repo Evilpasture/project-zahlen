@@ -27,13 +27,27 @@
 // neither: it caches what an importer registered, and a prefab reaches it as
 // the hash of its virtual path.
 //
-// What a host does at startup:
+// Two kinds of host exist and both use this class; the difference is who holds
+// the reference.
+//
+// A program built on the application facade never touches it: `ZHLN::App` owns
+// one, mounts through `MountPak`/`MountDirectory` and hands the halves out as
+// `Files()` / `Importers()`.
+//
+//     ZHLN::App app;
+//     app.MountDirectory("assets", "models").AddLayer(GameLayer {.files = app.Files()});
+//     return app.Main(argc, argv);
+//
+// A host with its own `main()` -- a tools binary, a benchmark, a test fixture --
+// creates one itself and keeps it alive for the whole run:
 //
 //     auto assets = ZHLN::Host::HostAssets::Create();
-//     // ... register plugins; each puts itself in `assets` through
-//     //     COM::PluginServices, which carries this object's two interfaces
 //     const auto prefab = assets->LoadPrefab(engine->Assets(), engine->Graphics(), "models/foo.glb");
-//     engine->Assets()->Instantiate(*prefab);
+//     engine->Assets()->Instantiate(prefab.value);
+//
+// Either way the object is host code and outlives the engine. It reaches a
+// dynamically loaded plugin as the wire payload `COM::PluginServices`, which is
+// built in Application.cpp and named nowhere above this line.
 //
 // A platform with no filesystem of its own -- wasm, a dedicated server, a
 // console container -- writes its own thirty-line COM::IAssetFileProvider and
