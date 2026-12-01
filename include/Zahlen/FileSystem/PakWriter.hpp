@@ -35,6 +35,6 @@ struct PakFile {
 // `AssetCooking::PackArchive`), and `MountPak` reads back what it writes, so the
 // two ends of the format share one definition without sharing it with anyone
 // else. Payloads are stored uncompressed.
-[[nodiscard]] ZHLN_API auto BuildPak(std::span<const PakFile> files) -> std::vector<std::byte>;
+[[nodiscard]] auto BuildPak(std::span<const PakFile> files) -> std::vector<std::byte>;
 
 } // namespace ZHLN::FS

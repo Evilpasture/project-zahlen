@@ -54,7 +54,7 @@
 #include <render/RenderGraphDump.hpp>
 #include <engine/PrefabFactory.hpp>
 #include <engine/SceneResources.hpp>
-#include <Zahlen/FileSystem/VFS.hpp>
+#include <engine/com/AssetFileProvider.hpp>
 #include <Zahlen/Input/ActionValues.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Math/Vec3.hpp>
@@ -108,10 +108,12 @@ static_assert(AuditInterfaceABI<IDebugDraw>());
 
 namespace {
 
-// Refcounted COM wrapper pinning an FS::VirtualFile (zero-copy .pak slice or owned buffer).
-class VirtualFileCOM final : public Implements<VirtualFileCOM, IVirtualFile> {
+// One opened asset, pinned by the native handle for as long as a plugin holds
+// the reference. Closing the handle releases the provider's pin.
+class AssetFileViewCOM final: public Implements<AssetFileViewCOM, IVirtualFile> {
   public:
-    explicit VirtualFileCOM(FS::VirtualFile file) noexcept: _file(std::move(file)) {}
+    explicit AssetFileViewCOM(ZHLN::AssetFilePin file) noexcept: _file(std::move(file)) {
+    }
 
     [[nodiscard]] Span<const std::byte> Bytes() const noexcept override {
         const auto bytes = _file.Bytes();
@@ -123,7 +125,7 @@ class VirtualFileCOM final : public Implements<VirtualFileCOM, IVirtualFile> {
     }
 
   private:
-    FS::VirtualFile _file;
+    ZHLN::AssetFilePin _file;
 };
 
 class CapturedFrameCOM final : public Implements<CapturedFrameCOM, ICapturedFrame> {
@@ -760,7 +762,7 @@ class Engine final:
             views.reserve(count);
             for (uint32_t i = 0; i < count; ++i) {
                 const auto& file = files[i];
-                views.push_back({StringView(file.format), StringView(file.fileName), StringView(file.sourcePath), file.data, file.byteSize});
+                views.push_back({StringView(file.format), StringView(file.fileName), StringView(file.sourcePath)});
             }
             call.callback(call.userdata, call.window, views);
         }, stable);
@@ -1100,6 +1102,11 @@ class Engine final:
         return MakeArrayViewCopy<SettingEntry>(packed);
     }
 
+    [[nodiscard]] Result<IArrayView<uint8_t>*> PipelineBinaryDataRaw() const noexcept override {
+        const std::vector<uint8_t> binaries = Device().GetPipelineBinaryData();
+        return MakeArrayViewCopy<uint8_t>(binaries);
+    }
+
     Result<BufferID> AllocateBuffer(BufferUsage usage, size_t byteSize, uint32_t stride) noexcept override {
         if (byteSize == 0) return Error::InvalidArgument;
         BufferDesc desc {};
@@ -1378,7 +1385,8 @@ class Engine final:
         const std::optional<ZHLN::Material> found = Device().GetGPUMaterial(id);
         if (!found.has_value()) return Error::AssetNotCached;
         auto* view = new (std::nothrow) MaterialViewCOM(*found);
-        if (view == nullptr) return Error::AllocationFailed;
+        if (view == nullptr)
+            return Error::AllocationFailed;
         return static_cast<IMaterialView*>(view);
     }
 
@@ -2719,52 +2727,53 @@ class Engine final:
     Result<void> MountDirectoryRaw(StringView path, const ChainInNode* options) noexcept override {
         if (!Valid(path)) return Error::NullArgument;
         if (!path.size) return Error::InvalidArgument;
-        FS::MountOptions mountOpts {};
+        std::string_view virtualPrefix {};
+        bool             caseInsensitive = false;
         if (options != nullptr) {
             const auto parsed = DispatchInChain<MountDirectoryOptions>(
                 options,
                 [&](const MountDirectoryOptions& node) -> Result<void> {
                     if (!Valid(node.virtualPrefix)) return Error::NullArgument;
-                    mountOpts.virtualPrefix   = Text(node.virtualPrefix);
-                    mountOpts.caseInsensitive = node.caseInsensitive;
+                    virtualPrefix   = Text(node.virtualPrefix);
+                    caseInsensitive = node.caseInsensitive;
                     return {};
                 }
             );
             if (!parsed.HasValue()) return parsed.error;
         }
-        const auto mounted = Library().VFS().MountDirectory(Text(path), mountOpts);
+        const auto mounted = Library().MountDirectory(Text(path), virtualPrefix, caseInsensitive);
         if (!mounted) return mounted.error();
         return {};
     }
     Result<void> UnmountDirectory(StringView path) noexcept override {
         if (!Valid(path)) return Error::NullArgument;
-        const auto unmounted = Library().VFS().UnmountDirectory(Text(path));
+        const auto unmounted = Library().UnmountDirectory(Text(path));
         if (!unmounted) return unmounted.error();
         return {};
     }
     Result<void> MountPak(StringView path) noexcept override {
         if (!Valid(path)) return Error::NullArgument;
         if (!path.size) return Error::InvalidArgument;
-        const auto mounted = Library().VFS().MountPak(Text(path));
+        const auto mounted = Library().MountPak(Text(path));
         if (!mounted) return mounted.error();
         return {};
     }
     [[nodiscard]] bool VirtualFileExists(StringView path) const noexcept override {
-        return Valid(path) && path.size && Library().VFS().Exists(Text(path));
+        return Valid(path) && path.size && Library().VirtualFileExists(Text(path));
     }
     Result<uint64_t> VirtualFileSize(StringView path) const noexcept override {
         if (!Valid(path)) return Error::NullArgument;
-        const auto size = Library().VFS().FileSize(Text(path));
+        const auto size = Library().VirtualFileSize(Text(path));
         if (!size) return size.error();
         return *size;
     }
     Result<IVirtualFile*> OpenVirtualFileRaw(StringView path) const noexcept override {
         if (!Valid(path)) return Error::NullArgument;
-        auto opened = Library().VFS().Open(Text(path));
+        auto opened = Library().OpenVirtualFile(Text(path));
         if (!opened) return opened.error();
-        auto* obj = new (std::nothrow) VirtualFileCOM(std::move(*opened));
-        if (!obj) return Error::AllocationFailed;
-        return static_cast<IVirtualFile*>(obj);
+        auto* view = new (std::nothrow) AssetFileViewCOM(std::move(*opened));
+        if (view == nullptr) return Error::AllocationFailed;
+        return static_cast<IVirtualFile*>(view);
     }
     Result<void> VisitVirtualFileRaw(
         StringView path,
@@ -2772,12 +2781,30 @@ class Engine final:
         void     (*onBytes)(void* userData, Span<const std::byte> bytes) noexcept
     ) const noexcept override {
         if (!Valid(path) || onBytes == nullptr) return Error::NullArgument;
-        auto opened = Library().VFS().Open(Text(path));
+        const auto opened = Library().OpenVirtualFile(Text(path));
         if (!opened) return opened.error();
         const auto bytes = opened->Bytes();
         onBytes(userData, Span<const std::byte>(bytes.data(), bytes.size()));
         return {};
     }
+    Result<void> SetFileProviderRaw(IAssetFileProvider* provider) noexcept override {
+        // Drop the old adapter before the provider it borrowed, then take a
+        // reference of our own so the host may release its.
+        m_assetFileSource.reset();
+        m_assetFileProvider = COM::Ref<IAssetFileProvider>(provider);
+        if (m_assetFileProvider) {
+            auto* source = new (std::nothrow) ZHLN::ComAssetFileSource(m_assetFileProvider);
+            if (source == nullptr) {
+                m_assetFileProvider = COM::Ref<IAssetFileProvider> {};
+                Library().SetFileSource(nullptr);
+                return Error::AllocationFailed;
+            }
+            m_assetFileSource.reset(source);
+        }
+        Library().SetFileSource(m_assetFileSource.get());
+        return {};
+    }
+
     void ClearCache() noexcept override { Library().ClearCache(); }
     Result<void> CacheCollisionMesh(const ChainInNode* chain) noexcept override {
         const auto info = ReadNode<CollisionMeshInfo>(chain);
@@ -3521,9 +3548,13 @@ private:
     // Declared before m_engine: members are destroyed in reverse order, so the
     // logger and registry outlive every teardown log line and error record the
     // engine and its session produce.
-    Ref<ILogger>        m_logger;
-    Ref<IErrorRegistry> m_errors;
+    Ref<ILogger>                  m_logger;
+    Ref<IErrorRegistry>           m_errors;
     std::unique_ptr<ZHLN::Engine> m_engine;
+    // The host's provider, kept alive for as long as this facade (and the engine
+    // behind it) lives, plus the native adapter the asset manager borrows.
+    COM::Ref<COM::IAssetFileProvider>         m_assetFileProvider;
+    std::unique_ptr<ZHLN::ComAssetFileSource> m_assetFileSource;
     std::shared_ptr<DeviceLostListeners> m_deviceLostListeners;
     std::vector<Ref<IAssetImporter>> m_importers;
 };
@@ -3561,12 +3592,12 @@ auto CreateEngineRaw(
                     config.vsync      = node.vsync;
                     config.headless   = node.headless;
                 } else if constexpr (std::is_same_v<NodeT, RenderConfig>) {
-                    if (!Valid(node.crashDumpPath)) return Error::NullArgument;
                     config.validationMode            = node.validationMode;
                     config.enableMeshShading         = node.enableMeshShading;
                     config.enablePipelineBinaries    = node.enablePipelineBinaries;
                     config.initialPipelineBinaryData = std::span<const uint8_t>(node.initialPipelineBinary);
-                    config.crashDumpPath             = Text(node.crashDumpPath);
+                    config.crashDumpSink             = node.crashDumpSink;
+                    config.crashDumpSinkUser         = node.crashDumpSinkUser;
                 } else if constexpr (std::is_same_v<NodeT, PhysicsConfig>) {
                     config.physics = node;
                 }

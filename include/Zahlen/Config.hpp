@@ -5,6 +5,9 @@
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Core/LogLevel.hpp>
+#include <Zahlen/Core/BuildMode.hpp>
+#include <Zahlen/Core/ByteSink.hpp>
+#include <Zahlen/Core/ValidationMode.hpp>
 #include <bit>
 #include <cstdint>
 #include <span>
@@ -73,12 +76,6 @@ inline constexpr std::string_view Compiler = "Unknown Compiler";
 inline constexpr std::string_view BuildType = "Release";
 #else
 inline constexpr std::string_view BuildType = "Debug";
-#endif
-
-#if defined(ZHLN_DEV_MODE)
-inline constexpr bool isDev = true;
-#else
-inline constexpr bool isDev = false;
 #endif
 
 #if defined(ZHLN_DEBUG)
@@ -170,8 +167,6 @@ struct PhysicsConfig {
     uint32_t tempAllocatorSize     = 32 * 1024 * 1024;
 };
 
-enum class ValidationMode : uint8_t { Off = 0, On = 1, GPU = 2 };
-
 // The one value that configures an engine and its kernel/renderer. Hosts own
 // their callback composition separately; no CLI or process commands live here.
 struct EngineConfig {
@@ -188,14 +183,21 @@ struct EngineConfig {
     // Vulkan pipeline binaries (VK_KHR_pipeline_binary) are only a cache:
     // pipeline creation falls back to full compilation when the store is
     // disabled. Turning this off skips the global-key query at renderer
-    // startup, the on-disk cache load/persist in KernelSession, and all
-    // store lookups -- the escape hatch for driver stacks where the
-    // pipeline-binary entry points misbehave.
+    // startup, the host-side cache load/persist, and all store lookups -- the
+    // escape hatch for driver stacks where the pipeline-binary entry points
+    // misbehave.
     bool           enablePipelineBinaries = true;
     // Non-owning input: Kernel copies these bytes into its own storage before
     // creating a renderer, including for later device-lost recovery.
     std::span<const uint8_t> initialPipelineBinaryData;
-    std::string crashDumpPath;
+    // A null sink means a fault is still reported on stderr and the vendor
+    // binary is dropped -- there is nowhere in the engine to put it.
+    ByteSink crashDumpSink     = nullptr;
+    void*    crashDumpSinkUser = nullptr;
+    // Pipeline binaries are not pushed back: they are a cache, not an event, and
+    // the host owns the engine's lifetime, so it pulls them from
+    // Graphics()->PipelineBinaryData() right before letting go. The input side is
+    // initialPipelineBinaryData above.
     // Seeds EngineImpl::maxFramesPerSecond at creation and is never read
     // again -- the loop asks the engine, not this struct. The field name is
     // the CLI contract: ConfigCli derives --fps-limit from it by reflection.

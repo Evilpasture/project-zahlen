@@ -226,23 +226,47 @@ AssetManager::~AssetManager() {
 }
 
 auto AssetManager::MountPak(std::string_view pakFilePath) -> std::expected<void, ErrorCode> {
-    return _vfs.MountPak(pakFilePath);
+    if (_fileSource == nullptr) {
+        return std::unexpected(AssetFileError::ProviderMissing);
+    }
+    return _fileSource->MountPak(pakFilePath);
 }
 
-auto AssetManager::MountDirectory(std::string_view directory, FS::MountOptions options) -> std::expected<void, ErrorCode> {
-    return _vfs.MountDirectory(directory, options);
+auto AssetManager::MountDirectory(std::string_view directory, std::string_view virtualPrefix, bool caseInsensitive) -> std::expected<void, ErrorCode> {
+    if (_fileSource == nullptr) {
+        return std::unexpected(AssetFileError::ProviderMissing);
+    }
+    return _fileSource->MountDirectory(directory, virtualPrefix, caseInsensitive);
 }
 
 auto AssetManager::UnmountDirectory(std::string_view directory) -> std::expected<void, ErrorCode> {
-    return _vfs.UnmountDirectory(directory);
+    if (_fileSource == nullptr) {
+        return std::unexpected(AssetFileError::ProviderMissing);
+    }
+    return _fileSource->UnmountDirectory(directory);
 }
 
-void AssetManager::LoadAsync(RestrictSpan<FS::AsyncLoad> requests, TaskSystem::Counter* counter) const {
-    _vfs.LoadAsync(requests, counter);
+auto AssetManager::VirtualFileExists(std::string_view virtualPath) const noexcept -> bool {
+    return _fileSource != nullptr && _fileSource->Exists(virtualPath);
 }
 
-auto AssetManager::LoadSync(uint64_t assetID) const -> std::expected<FS::VirtualFile, ErrorCode> {
-    return _vfs.LoadSync(assetID);
+auto AssetManager::VirtualFileSize(std::string_view virtualPath) const -> std::expected<uint64_t, ErrorCode> {
+    if (_fileSource == nullptr) {
+        return std::unexpected(AssetFileError::ProviderMissing);
+    }
+    return _fileSource->FileSize(virtualPath);
+}
+
+auto AssetManager::OpenVirtualFile(std::string_view virtualPath) const -> std::expected<AssetFilePin, ErrorCode> {
+    if (_fileSource == nullptr) {
+        return std::unexpected(AssetFileError::ProviderMissing);
+    }
+    AssetFileView view {};
+    const auto    opened = _fileSource->Open(virtualPath, view);
+    if (!opened) {
+        return std::unexpected(opened.error());
+    }
+    return AssetFilePin(_fileSource, view);
 }
 
 auto AssetManager::GetCachedPrefab(uint64_t hash) -> ZHLN::Optional<ModelPrefab&> {

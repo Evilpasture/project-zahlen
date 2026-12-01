@@ -36,11 +36,6 @@ class PhysicsContext;
 class AudioContext;
 class AssetManager;
 class Window;
-namespace FS {
-class FileSystemWatcher;
-}
-
-using FileSystemWatcher = FS::FileSystemWatcher;
 class PlatformHost;
 struct Camera;
 struct EngineImpl;
@@ -174,8 +169,6 @@ class Engine {
     // where no system is running: the memory the previous graph's systems were
     // handed stops being valid here.
     void ResetWorkerScratch() noexcept;
-
-    auto               GetFileSystemWatcher() -> FileSystemWatcher&;
 
     // Already compiled during initialization / module installation. Reading
     // these references never registers systems or resets Local<T> state.

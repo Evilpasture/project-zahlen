@@ -113,14 +113,16 @@ void AudioSystem(
                 .occlusion    = src.occlusion,
             };
 
-            // Voices are created from the encoded asset bytes; the virtual
-            // layer resolves the path on disk or in a pak archive.
-            if (auto opened = assets->OpenVirtualFile(std::string_view(src.filepath)); opened && !opened->Empty()) {
+            // Voices are created from the encoded asset bytes; resolving the path
+            // is the host's file source, and this system does no I/O itself.
+            if (auto opened = assets->OpenVirtualFile(std::string_view(src.filepath)); opened) {
                 const auto bytes = opened->Bytes();
-                src.voiceID      = device.CreateVoice(
-                    std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()),
-                    desc
-                );
+                if (!bytes.empty()) {
+                    src.voiceID = device.CreateVoice(
+                        std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()),
+                        desc
+                    );
+                }
             }
 
             if (src.voiceID != VoiceID {} && !src.isPaused) {

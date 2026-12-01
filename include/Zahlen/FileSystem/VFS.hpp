@@ -59,7 +59,7 @@ struct MountOptions {
 // backing store -- kept alive by an opaque shared pin, so the slice stays valid
 // even if that store is later unmounted or replaced -- or an owned byte buffer
 // for loose-directory and compressed reads.
-class ZHLN_API VirtualFile {
+class VirtualFile {
   public:
     VirtualFile() noexcept = default;
     ~VirtualFile() noexcept;
@@ -113,7 +113,7 @@ struct AsyncLoad {
 // Relative virtual paths are sanitized (`\` normalized to `/`, `.` collapsed, and
 // absolute paths or `..` parent traversal segments rejected) so loose-file queries
 // cannot escape any mounted directory root.
-class ZHLN_API VirtualFileSystem {
+class VirtualFileSystem {
   public:
     VirtualFileSystem();
     ~VirtualFileSystem();

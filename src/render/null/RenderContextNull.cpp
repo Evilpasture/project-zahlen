@@ -4,7 +4,6 @@
 #include "presentation/PresentationTarget.hpp"
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Math/Camera.hpp>
-#include <Zahlen/Config.hpp>
 #include <Zahlen/Core/AssetID.hpp>
 #include <Zahlen/Core/ErrorCode.hpp>
 #include <Zahlen/Core/Hash.hpp>
@@ -94,12 +93,14 @@ struct RenderContext::Impl {
     std::unordered_map<MaterialID, Material>  gpuMaterials;
     std::unordered_map<uintptr_t, FrameTarget> acquiredTargets;
 
-    Impl(PresentationTarget& target, const EngineConfig& cfg) noexcept:
-        primaryTarget(target),
-        resolution {.width = cfg.width != 0 ? cfg.width : 1280u, .height = cfg.height != 0 ? cfg.height : 720u} {
+    Impl(PresentationTarget& target, const Extent2D requestedExtent) noexcept: primaryTarget(target) {
+        // The target's own extent wins; the host's request is the fallback for a
+        // headless/offscreen target that reports nothing of its own.
         const Extent2D targetExtent = target.GetFramebufferExtent();
         if (targetExtent.width != 0 && targetExtent.height != 0) {
             resolution = targetExtent;
+        } else if (requestedExtent.width != 0 && requestedExtent.height != 0) {
+            resolution = requestedExtent;
         }
     }
 
@@ -165,13 +166,10 @@ auto RenderContext::GetPipelineBinaryData() const noexcept -> std::vector<uint8_
     return {};
 }
 
-auto RenderContext::Create(PresentationTarget& target, const EngineConfig& cfg) noexcept
+auto RenderContext::Create(PresentationTarget& target, const RendererConfig& /*cfg*/, const Extent2D requestedExtent) noexcept
     -> std::expected<std::unique_ptr<RenderContext>, ErrorCode> {
-    auto impl = std::make_unique<Impl>(target, cfg);
+    auto impl = std::make_unique<Impl>(target, requestedExtent);
     return std::make_unique<RenderContext>(PrivateToken {}, std::move(impl));
-}
-
-void RenderContext::NotifyShaderChanged(std::string_view /*changedPath*/) {
 }
 
 auto RenderContext::GetFramebufferSize() const -> std::optional<Extent2D> {

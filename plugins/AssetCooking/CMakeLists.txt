@@ -29,14 +29,15 @@ set_target_properties(zahlen_asset_cooking PROPERTIES
 target_include_directories(zahlen_asset_cooking PUBLIC ${PROJECT_SOURCE_DIR}/plugins)
 target_include_directories(zahlen_asset_cooking PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(zahlen_asset_cooking PRIVATE zahlen_image)
-# zahlen_filesystem is not linked: it is PRIVATE to zahlen_engine, so its
-# objects are already in libzahlen_engine.so, and RadianceDecoder.cpp only takes
-# a const FS::VirtualFileSystem& -- an ZHLN_API type whose symbols the .so
-# exports. Linking the archive here put a second copy of VirtualFileSystem and
-# of the TaskSystem scheduler state in front of the .so on every consumer's link
-# line (ztest_cpu, FidelityHarness, zcook, GPU_Lighting).
+# zahlen_filesystem used to be folded into libzahlen_engine.so, so linking its
+# objects here as well put a second VirtualFileSystem -- and a second TaskSystem
+# scheduler -- in front of the .so on every consumer's link line. The archive is
+# a host library now and the engine exports no ZHLN::FS symbol at all, so this is
+# the only definition of VirtualFileSystem on that line; the TaskSystem itself
+# still comes from the .so, exactly once. PUBLIC because RadianceDecoder.hpp
+# takes a const FS::VirtualFileSystem&.
 target_link_libraries(zahlen_asset_cooking
-    PUBLIC zahlen_engine
+    PUBLIC zahlen_engine zahlen_filesystem
     PRIVATE zahlen_warnings
 )
 

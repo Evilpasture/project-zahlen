@@ -12,6 +12,7 @@
 // it. Spawn options and procedural primitive descriptors cross via reflected
 // ChainInNode lists.
 
+#include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/COM/AssetTypes.hpp>
 #include <Zahlen/Render/EnvironmentImage.hpp>
@@ -268,6 +269,17 @@ struct IAssetLibrary : IObject {
         void*      userData,
         void     (*onBytes)(void* userData, Span<const std::byte> bytes) noexcept
     ) const noexcept = 0;
+
+    // Installs the host's asset file provider, taking its own reference. Until
+    // one is installed every file-backed request fails with
+    // AssetFileError::ProviderMissing; install it before loading assets.
+    virtual Result<void> SetFileProviderRaw(IAssetFileProvider* provider) noexcept = 0;
+
+    // Convenience for `SetFileProvider(MakeHostAssetFileProvider())`: the engine
+    // keeps its own reference, so the caller's may go away.
+    [[nodiscard]] auto SetFileProvider(const Ref<IAssetFileProvider>& provider) noexcept -> Result<void> {
+        return SetFileProviderRaw(provider.Get());
+    }
     virtual void ClearCache() noexcept = 0;
     virtual Result<void> CacheCollisionMesh(const ChainInNode* chain) noexcept = 0;
     // Borrowed collision spans remain valid until cache replacement/clear or

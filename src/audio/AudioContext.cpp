@@ -18,10 +18,8 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
-#include <filesystem>
 #include <numbers>
 #include <string>
-#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -55,14 +53,6 @@ constexpr uint64_t kIDIndexMask         = 0xFFFFFFFFull;
 constexpr float    kTwoPoleCompensation     = 1.55377397f; // 1 / sqrt(sqrt(2) - 1) so -3dB lands at cutoffHz
 constexpr float    kParamSmoothStep         = 0.004f;
 constexpr float    kDenormalFloor           = 1.0e-15f;
-
-[[nodiscard]] auto FileExistsNoThrow(const char* filepath) noexcept -> bool {
-    if (filepath == nullptr || filepath[0] == '\0') {
-        return false;
-    }
-    std::error_code ec;
-    return std::filesystem::exists(filepath, ec) && !ec;
-}
 
 [[nodiscard]] auto ComputeCascadeAlpha(float cutoffHz, uint32_t sampleRate) noexcept -> float {
     const float sr       = static_cast<float>(std::max(sampleRate, 8000u));
@@ -1215,7 +1205,10 @@ struct AudioContext::Impl {
     }
 
     void DispatchOneShot2D(const AudioEvent& ev) {
-        if (!initialized || !FileExistsNoThrow(ev.filepath.c_str())) {
+        // No existence probe: the engine has no filesystem to probe. An
+        // unreadable path fails in ma_sound_init_from_file, which is the same
+        // outcome the probe produced, one call later.
+        if (!initialized || ev.filepath.empty()) {
             return;
         }
         auto*           sound = soundPool.Create();
@@ -1232,7 +1225,10 @@ struct AudioContext::Impl {
     }
 
     void DispatchOneShot3D(const AudioEvent& ev) {
-        if (!initialized || !FileExistsNoThrow(ev.filepath.c_str())) {
+        // No existence probe: the engine has no filesystem to probe. An
+        // unreadable path fails in ma_sound_init_from_file, which is the same
+        // outcome the probe produced, one call later.
+        if (!initialized || ev.filepath.empty()) {
             return;
         }
         auto*           sound = soundPool.Create();

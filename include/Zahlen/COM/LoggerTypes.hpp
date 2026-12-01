@@ -41,12 +41,11 @@ struct ConsoleSinkConfig {
     bool useStdErr = true;
 };
 
-struct FileSinkConfig {
-    StringView path {};
-    bool       append = false;
-};
+// There is deliberately no file-sink config: the engine opens no files, and
+// handing a raw FILE* across the DSO boundary would make ownership (who closes
+// it) and CRT identity the host's problem. A host that wants a log file
+// implements COM::ILogger over its own stream and installs it with AddSink.
 
 static_assert(std::is_standard_layout_v<ConsoleSinkConfig> && std::is_trivially_copyable_v<ConsoleSinkConfig>);
-static_assert(std::is_standard_layout_v<FileSinkConfig> && std::is_trivially_copyable_v<FileSinkConfig>);
 
 } // namespace ZHLN::COM

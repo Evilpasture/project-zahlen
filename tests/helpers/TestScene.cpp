@@ -5,6 +5,7 @@
 
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/GraphicsTypes.hpp>
+#include <Zahlen/COM/HostAssetFileProvider.hpp>
 #include <Zahlen/COM/HostTypes.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEntities.hpp>
@@ -72,6 +73,10 @@ class ForwardingGraphicsProbe final: public ZHLN::COM::IGraphicsDevice {
     }
     auto SnapshotSettingsRaw() const noexcept -> ZHLN::COM::IArrayView<ZHLN::COM::SettingEntry>* override {
         return next.SnapshotSettingsRaw();
+    }
+
+    auto PipelineBinaryDataRaw() const noexcept -> ZHLN::COM::Result<ZHLN::COM::IArrayView<uint8_t>*> override {
+        return next.PipelineBinaryDataRaw();
     }
 
     auto AllocateBuffer(ZHLN::BufferUsage usage, size_t byteSize, uint32_t stride) noexcept
@@ -423,7 +428,14 @@ auto GraphicsRollbackProbe::UnloadedTextures() const noexcept -> uint32_t {
 namespace ZHLN::Test::Scene {
 
 auto CreateHeadlessEngine(const EngineConfig& cfg) -> std::expected<COM::Ref<COM::IEngine>, ErrorCode> {
-    return COM::CreateEngine(cfg);
+    auto engine = COM::CreateEngine(cfg);
+    if (engine) {
+        // The engine owns no store: a headless engine gets the host's
+        // VFS-backed provider too, so data/base.pak resolves exactly as it does
+        // in a sample.
+        (*engine)->Assets()->SetFileProvider(COM::MakeHostAssetFileProvider());
+    }
+    return engine;
 }
 
 auto CreateHeadlessEngine(
@@ -433,13 +445,17 @@ auto CreateHeadlessEngine(
     ValidationMode   validationMode,
     LogLevel         logLevel
 ) -> std::expected<COM::Ref<COM::IEngine>, ErrorCode> {
-    return COM::CreateEngine(
+    auto engine = COM::CreateEngine(
         COM::InChain(
             COM::AppConfig {.appName = String64(appName), .logLevel = logLevel},
             COM::WindowConfig {.width = width, .height = height, .vsync = false, .headless = true},
             COM::RenderConfig {.validationMode = validationMode}
         )
     );
+    if (engine) {
+        (*engine)->Assets()->SetFileProvider(COM::MakeHostAssetFileProvider());
+    }
+    return engine;
 }
 
 auto CreateLogicWorld() -> std::expected<COM::Ref<COM::ILogicWorld>, ErrorCode> {

@@ -108,9 +108,10 @@ inline void Log(ILogger* logger, const LogContext ctx, Args&&... args) noexcept 
     LogTo<S>(logger, {}, ctx, std::forward<Args>(args)...);
 }
 
-// Exported by libzahlen_engine. Accepts ConsoleSinkConfig and FileSinkConfig
-// chain nodes in `sinks`; when `sinks` is nullptr the hub gets one console
-// sink. The returned hub has one reference, already taken -- adopt it, do not
+// Exported by libzahlen_engine. Accepts ConsoleSinkConfig chain nodes in
+// `sinks`; when `sinks` is nullptr the hub gets one console sink. A file sink is
+// the host's: implement COM::ILogger over its own stream and AddSink it, so the
+// engine never opens or closes a file. The returned hub has one reference, already taken -- adopt it, do not
 // AddRef it.
 ZHLN_API auto CreateLoggerRaw(
     LogLevel           level        = LogLevel::Moderate,

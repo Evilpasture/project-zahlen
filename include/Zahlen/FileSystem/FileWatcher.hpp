@@ -36,7 +36,7 @@ struct FileWatchTag {};
 using FileWatchID       = ZHLN::ResourceID<FileWatchTag, 0>;
 using FileWatchCallback = std::function<void(const FileWatchEvent&)>;
 
-class ZHLN_API FileSystemWatcher {
+class FileSystemWatcher {
   public:
     static constexpr uint32_t kDefaultDebounceMs = 100;
 

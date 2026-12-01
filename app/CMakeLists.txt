@@ -34,9 +34,11 @@ set_target_properties(zahlen_application PROPERTIES
     CXX_EXTENSIONS OFF
     POSITION_INDEPENDENT_CODE ON
 )
+# The archive that opens files is the host's now: libzahlen_engine exports no
+# ZHLN::FS symbol, so a host that mounts a pak links zahlen_filesystem itself.
 target_link_libraries(zahlen_application
     PUBLIC zahlen_engine zahlen_command_line
-    PRIVATE zahlen_host_runner zahlen_screenshot zahlen_warnings
+    PRIVATE zahlen_host_runner zahlen_screenshot zahlen_warnings zahlen_filesystem
 )
 target_include_directories(zahlen_application
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include

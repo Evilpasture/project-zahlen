@@ -5,9 +5,9 @@
 
 // The window backends' inbound event surface. A backend fills one of these in
 // and calls the hooks straight from its event loop, so it is raw C function
-// pointers and owned drop payloads -- exactly the shape that must not appear in
+// pointers and owned strings -- exactly the shape that must not appear in
 // include/Zahlen/. Hosts see COM::HostInputInfo (read-only physical state) and
-// COM::FileDropView (borrowed spans) instead.
+// COM::FileDropView (borrowed strings) instead.
 
 #include <Zahlen/Input/Input.hpp>
 #include <Zahlen/Math/Geometry2D.hpp>
@@ -18,12 +18,11 @@
 
 namespace ZHLN {
 
+// A dropped file is a path, never a payload: the engine owns no filesystem.
 struct FileDrop {
-    std::string          format;
-    std::string          fileName;
-    std::string          sourcePath;
-    std::vector<uint8_t> data;
-    uint64_t             byteSize = 0;
+    std::string format;
+    std::string fileName;
+    std::string sourcePath;
 };
 
 struct WindowInputReceiver {

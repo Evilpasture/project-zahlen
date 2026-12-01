@@ -216,6 +216,9 @@ class ConfigCli {
                 if (enumChoices) _ownedText.push_back(std::move(enumChoices));
             } else if constexpr (std::same_as<Field, std::span<const uint8_t>>) {
                 // Binary data has no textual CLI representation; use C++ config.
+            } else if constexpr (std::is_pointer_v<Field>) {
+                // Callback handles and opaque pointers have no textual CLI
+                // representation; use C++ config.
             } else if constexpr (std::is_aggregate_v<Field> && std::is_class_v<Field>) {
                 Bind(Reflect::MemberValue<member>(target), prefix + Kebab(name) + "-");
             } else {

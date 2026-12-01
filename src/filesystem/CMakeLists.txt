@@ -2,11 +2,24 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 
-# OBJECT library (like zahlen_ecs and zahlen_threading): defines
-# public ZHLN_API filesystem symbols (FileSystemWatcher, MappedFile, Paths,
-# VirtualFileSystem) owned by libzahlen_engine, so its objects must enter the
-# shared library directly rather than through a -Wl,--exclude-libs,ALL archive.
-add_library(zahlen_filesystem OBJECT
+# A host library, not an engine one.
+#
+# Everything here decides where bytes live and how a path resolves: the pak
+# format, the mount table, the directory index, the runtime install layout. That
+# is host policy, so the archive is linked by whoever actually reads files -- the
+# host binaries and the plugins that understand an asset format -- and never by
+# libzahlen_engine, whose only I/O is the borrowed AssetFileSource its host
+# installs (include/Zahlen/Core/AssetFileSource.hpp).
+#
+# Consequences of leaving the DSO:
+#   * the declarations in include/Zahlen/FileSystem/ carry no ZHLN_API, so
+#     configure/check_engine_exports.py's parity rule does not apply to them and
+#     nothing here appears in cmake/zahlen_engine.map;
+#   * the objects live in a STATIC archive instead of an OBJECT library, because
+#     nothing here is exported from a shared object any more -- a plugin that
+#     links it still gets -Wl,--exclude-libs,ALL from zahlen_add_plugin(), which
+#     keeps VirtualFileSystem and MappedFile out of the plugin's own .dynsym.
+add_library(zahlen_filesystem STATIC
     FileSystemWatcher.cpp
     RuntimePaths.cpp
     VirtualFileSystem.cpp

@@ -11,9 +11,7 @@
 #include "KernelSession.hpp"
 #include "InputContext.hpp"
 #include <unordered_map>
-#include <Zahlen/FileSystem/FileWatcher.hpp>
 #include <Zahlen/Core/Platform.hpp>
-#include <Zahlen/FileSystem/Paths.hpp>
 #include <Zahlen/Log.hpp>
 #include <cstdio>
 #include <render/Render.hpp>
@@ -82,62 +80,13 @@ auto MakeInputReceiver(InputContext& input) -> WindowInputReceiver {
 
 }
 
-constexpr uint64_t kMaxPipelineBinaryBytes = 64ull * 1024 * 1024;
-
-[[nodiscard]] auto LoadPipelineBinaryBytes(const std::filesystem::path& file) -> std::vector<uint8_t> {
-    std::error_code ec;
-    const auto      size = std::filesystem::file_size(file, ec);
-    if (ec || size == 0 || size > kMaxPipelineBinaryBytes) {
-        return {};
-    }
-    std::ifstream in(file, std::ios::binary);
-    if (!in) {
-        return {};
-    }
-    std::vector<uint8_t> out(static_cast<size_t>(size));
-    in.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(size));
-    if (in.gcount() != static_cast<std::streamsize>(size)) {
-        return {};
-    }
-    return out;
-}
-
-void StorePipelineBinaryBytes(const std::filesystem::path& target, const std::span<const uint8_t> data) {
-    if (data.empty()) {
-        return;
-    }
-    std::error_code ec;
-    if (const auto parent = target.parent_path(); !parent.empty()) {
-        std::filesystem::create_directories(parent, ec);
-    }
-    // Write-then-rename with a per-process suffix so concurrent workers (e.g.
-    // parallel ztest shards) never truncate each other's staging file.
-    const std::filesystem::path temp = std::filesystem::path(target).concat(std::format(".{}.tmp", GetPID()));
-    {
-        std::ofstream out(temp, std::ios::binary | std::ios::trunc);
-        if (!out) {
-            kLog.Warn("Could not open '{}' for writing the pipeline binaries.", temp.string());
-            return;
-        }
-        out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
-    }
-    std::filesystem::rename(temp, target, ec);
-    if (ec) {
-        kLog.Warn("Renaming '{}' into place failed: {}", temp.string(), ec.message());
-        std::filesystem::remove(temp, ec);
-        return;
-    }
-    Log("Saved {} KB pipeline binaries to '{}'.", data.size() / 1024, target.string());
-}
-
 } // namespace
 
 struct KernelSession::Impl {
-    ZHLN::LogSink        ambientSink {};
-    std::unique_ptr<FS::FileSystemWatcher> fileSystemWatcher;
-    std::unique_ptr<RenderContext>         renderContext;
-    std::unique_ptr<AudioContext>          audioContext;
-    std::unique_ptr<AssetManager>          assetManager;
+    ZHLN::LogSink                  ambientSink {};
+    std::unique_ptr<RenderContext> renderContext;
+    std::unique_ptr<AudioContext>  audioContext;
+    std::unique_ptr<AssetManager>  assetManager;
 
     PlatformHost primaryHost;
     Extent2D     primaryExtent {}; // last size synchronized during ProcessEvents
@@ -153,36 +102,25 @@ struct KernelSession::Impl {
     EngineConfig config;
     ZHLN::LogSink previousSink {};
     // Own the bytes backing config.initialPipelineBinaryData across renderer
-    // recreation. Only persist cache data loaded by the kernel itself.
+    // recreation.
     std::vector<uint8_t> pipelineBinaryData;
-    FS::FileWatchID      shaderDirectoryWatch {};
-    bool                 persistPipelineBinaries = false;
-    bool                 glfwAcquired            = false;
+    bool                 glfwAcquired = false;
     WindowID             nextWindowID {2}; // 1 is Primary
 
-    void BeginShaderObservation() {
-        if constexpr (isDev) {
-            if (fileSystemWatcher != nullptr && renderContext != nullptr && !shaderDirectoryWatch) {
-                shaderDirectoryWatch = fileSystemWatcher->WatchDirectory(
-                    "resources/shaders",
-                    [this](const FS::FileWatchEvent& event) {
-                        if (renderContext != nullptr) {
-                            renderContext->NotifyShaderChanged(event.path.lexically_normal().generic_string());
-                        }
-                    },
-                    true, ".slang", FS::FileSystemWatcher::kDefaultDebounceMs
-                );
-            }
-        }
-    }
-
-    void StopShaderObservation() noexcept {
-        if constexpr (isDev) {
-            if (fileSystemWatcher != nullptr && shaderDirectoryWatch) {
-                fileSystemWatcher->Unwatch(shaderDirectoryWatch);
-                shaderDirectoryWatch = {};
-            }
-        }
+    // EngineConfig narrowed to what the renderer may see -- the same translation
+    // AudioConfig gets a few lines below this struct. RendererConfig lives in
+    // render/RenderContext.hpp, so the render layer never names EngineConfig.
+    [[nodiscard]] auto MakeRendererConfig() const -> RendererConfig {
+        return RendererConfig {
+            .appName                   = config.appName,
+            .vsync                     = config.vsync,
+            .validationMode            = config.validationMode,
+            .enableMeshShading         = config.enableMeshShading,
+            .enablePipelineBinaries    = config.enablePipelineBinaries,
+            .initialPipelineBinaryData = config.initialPipelineBinaryData,
+            .crashDumpSink             = config.crashDumpSink,
+            .crashDumpSinkUser         = config.crashDumpSinkUser,
+        };
     }
 };
 
@@ -215,20 +153,12 @@ auto KernelSession::InitInternal(const EngineConfig& cfg, const ZHLN::LogSink am
     }
     _impl->config            = cfg;
     const auto inputReceiver = MakeInputReceiver(_impl->primaryInput);
-    _impl->fileSystemWatcher = std::make_unique<FS::FileSystemWatcher>();
 
-    // Own caller-supplied bytes as well as on-disk bytes: the config's span
-    // must remain valid if a device is recreated after the caller returns.
-    if (_impl->config.initialPipelineBinaryData.empty() && cfg.enablePipelineBinaries) {
-        _impl->pipelineBinaryData      = LoadPipelineBinaryBytes(FS::Paths::PipelineCacheFile());
-        _impl->persistPipelineBinaries = true;
-    } else {
-        _impl->pipelineBinaryData.assign(cfg.initialPipelineBinaryData.begin(), cfg.initialPipelineBinaryData.end());
-    }
+    // Own caller-supplied bytes: the config's span must remain valid if a
+    // device is recreated after the caller returns. Where those bytes come from
+    // (a cache file, a resource archive, nowhere) is the host's business.
+    _impl->pipelineBinaryData.assign(cfg.initialPipelineBinaryData.begin(), cfg.initialPipelineBinaryData.end());
     _impl->config.initialPipelineBinaryData = _impl->pipelineBinaryData;
-    if (_impl->config.crashDumpPath.empty()) {
-        _impl->config.crashDumpPath = FS::Paths::CrashDumpFile().string();
-    }
 
     if (cfg.headless) {
         _impl->primaryHost = PlatformHost::CreateHeadless(cfg.width, cfg.height);
@@ -251,31 +181,23 @@ auto KernelSession::InitInternal(const EngineConfig& cfg, const ZHLN::LogSink am
 
     InitRenderDocAPI();
 
-
-    auto rc_res = RenderContext::Create(_impl->primaryHost.Target(), _impl->config);
+    auto rc_res = RenderContext::Create(
+        _impl->primaryHost.Target(), _impl->MakeRendererConfig(), Extent2D {.width = _impl->config.width, .height = _impl->config.height}
+    );
     if (!rc_res) {
         return std::unexpected(rc_res.error());
     }
     _impl->renderContext = std::move(rc_res.value());
     _impl->primaryExtent = _impl->primaryHost.GetSize();
-    _impl->BeginShaderObservation();
-
     // AudioContext logs its device init through the ambient logger
     // installed above -- no second, redundant scope needed.
     _impl->audioContext = std::make_unique<AudioContext>(AudioConfig {.headless = cfg.headless});
     _impl->assetManager = std::make_unique<AssetManager>();
     _impl->assetManager->UseRenderContext(*_impl->renderContext);
 
-    if (const auto pak = FS::Paths::FindDataFile("data/base.pak")) {
-        if (_impl->assetManager->MountPak(pak->string())) {
-            Log("Mounted asset pack: {}", pak->string());
-        } else {
-            kLog.Warn("Failed to mount '{}' -- corrupt, truncated or stale archive; recook it with zcook.", pak->string());
-        }
-    } else {
-        kLog.Warn("Could not find 'data/base.pak' next to the executable, in the working directory or in build/!");
-    }
-
+    // The engine owns no store: the host installs an AssetFileSource through
+    // IAssetLibrary::SetFileProvider once this session exists. Nothing here
+    // probes for a pak or mounts anything.
     return {};
 }
 
@@ -290,16 +212,18 @@ KernelSession::~KernelSession() {
 
 
     // Prefab buffers belong to the asset cache; it must release them while
-    // the renderer that allocated them is still alive.
-    _impl->assetManager.reset();
-    // Extract before reset: Destroy() no longer persists anything itself.
-    if (_impl->persistPipelineBinaries && _impl->renderContext != nullptr) {
-        StorePipelineBinaryBytes(FS::Paths::PipelineCacheFile(), _impl->renderContext->GetPipelineBinaryData());
+    // the renderer that allocated them is still alive. The borrowed file source
+    // is dropped first: the host's provider outlives the pointer this session
+    // took from it, but this session must not leave one behind.
+    if (_impl->assetManager != nullptr) {
+        _impl->assetManager->SetFileSource(nullptr);
     }
-    _impl->StopShaderObservation();
+    _impl->assetManager.reset();
+    // Nothing to persist here: the binaries are a cache, not an event, so the
+    // host pulls them from Graphics()->PipelineBinaryData() before it drops the
+    // engine, and Destroy() stays free of storage policy.
     _impl->renderContext.reset();
     _impl->audioContext.reset();
-    _impl->fileSystemWatcher.reset();
     _impl->secondaryWindows.clear();
     _impl->primaryHost = PlatformHost();
 
@@ -504,10 +428,6 @@ auto KernelSession::GetAudioContext() -> AudioContext& {
 auto KernelSession::GetAssetManager() -> AssetManager& {
     return *_impl->assetManager;
 }
-auto KernelSession::GetFileSystemWatcher() -> FS::FileSystemWatcher& {
-    return *_impl->fileSystemWatcher;
-}
-
 auto KernelSession::GetConfig() const noexcept -> const EngineConfig& {
     return _impl->config;
 }
@@ -524,7 +444,6 @@ auto KernelSession::HandleDeviceLost(const bool drainDevice) noexcept -> std::ex
     // loss. The loss line is emitted where a loss is observed -- Engine::Present and
     // Engine::ProvokeDeviceLost.
     _impl->assetManager->InvalidateGPUMeshes();
-    _impl->StopShaderObservation();
     // jointOffset must survive device loss (IAssetLibrary contract): move
     // the tiny allocator state across RenderContext recreation here, in the
     // owner of RenderContext lifetime, instead of putting it back in World.
@@ -545,13 +464,14 @@ auto KernelSession::HandleDeviceLost(const bool drainDevice) noexcept -> std::ex
     }
     _impl->renderContext.reset();
 
-    auto rc_res = RenderContext::Create(_impl->primaryHost.Target(), _impl->config);
+    auto rc_res = RenderContext::Create(
+        _impl->primaryHost.Target(), _impl->MakeRendererConfig(), Extent2D {.width = _impl->config.width, .height = _impl->config.height}
+    );
     if (!rc_res) {
         return std::unexpected(rc_res.error());
     }
     rc_res.value()->AdoptJointAllocator(std::move(jointAllocator));
     _impl->renderContext = std::move(rc_res.value());
-    _impl->BeginShaderObservation();
     _impl->assetManager->UseRenderContext(*_impl->renderContext);
     return {};
 }

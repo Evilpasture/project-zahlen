@@ -6,6 +6,7 @@
 #include <FallbackScene/FallbackScene.hpp>
 #include <SceneDocument.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
+#include <Zahlen/COM/HostAssetFileProvider.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/ConfigCli.hpp>
 #include <Zahlen/HostRunner.hpp>
@@ -22,7 +23,12 @@ auto Run(const ZHLN::EngineConfig& config, const std::filesystem::path& scenePat
     auto         created = COM::CreateEngine(config);
     if (!created)
         return std::unexpected(created.error());
-    auto   engine = std::move(*created);
+    auto engine = std::move(*created);
+
+    // The engine owns no store: hand it the host's VFS-backed provider, which
+    // mounts data/base.pak when present and lives as long as the engine holds it.
+    engine->Assets()->SetFileProvider(COM::MakeHostAssetFileProvider());
+
     HostUI ui(*engine.Get());
     if (scenePath.empty()) {
         auto description                  = FallbackScene::DefaultPreset::FallbackScene();

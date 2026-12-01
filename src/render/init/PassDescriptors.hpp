@@ -14,7 +14,6 @@ namespace ZHLN {
 template <typename PassT>
 struct GraphicsPassDesc {
     PassT&                  pass;
-    const char*             name {};
     Vk::VertexStageSource   vs;
     Vk::FragmentStageSource ps;
     VkFormat                colorFormat;
@@ -22,7 +21,7 @@ struct GraphicsPassDesc {
 };
 
 template <typename PassT>
-GraphicsPassDesc(PassT&, const char*, Vk::VertexStageSource, Vk::FragmentStageSource, VkFormat, bool = false) -> GraphicsPassDesc<PassT>;
+GraphicsPassDesc(PassT&, Vk::VertexStageSource, Vk::FragmentStageSource, VkFormat, bool = false) -> GraphicsPassDesc<PassT>;
 
 template <typename LayoutT>
 [[nodiscard]] inline auto BuildPassHelper(
@@ -63,43 +62,7 @@ template <typename LayoutT>
 
 template <typename PassT>
 [[nodiscard]] inline auto BuildDescribedPass(RenderContext::Impl* self, const GraphicsPassDesc<PassT>& desc) noexcept -> std::expected<void, ErrorCode> {
-    auto result = BuildPassHelper(self, desc.pass, desc.vs, desc.ps, {desc.colorFormat}, desc.additive);
-    if (!result) {
-        return result;
-    }
-    self->diagnostics.shaderReloads.Register(
-        desc.name, {desc.vs.path, desc.ps.path},
-        [self, pass = &desc.pass, name = desc.name, vs = desc.vs, ps = desc.ps, fmt = desc.colorFormat, additive = desc.additive]() -> auto {
-            auto reload = BuildPassHelper(self, *pass, vs, ps, {fmt}, additive);
-            if (!reload) {
-                kLog.Error("Failed to hot-reload pipeline '{}': {}", name, reload.error());
-            } else {
-                Log("Pipeline '{}' hot-reloaded successfully.", name);
-            }
-        }
-    );
-    return {};
-}
-
-template <typename BuildFn>
-[[nodiscard]] inline auto
-    RegisterAndBuild(RenderContext::Impl* self, const char* name, BuildFn&& build_fn, std::initializer_list<const char*> watchPaths) noexcept
-    -> std::expected<void, ErrorCode> {
-    auto res = build_fn();
-    if (!res) {
-        return std::unexpected(res.error());
-    }
-    if constexpr (isDev) {
-        self->diagnostics.shaderReloads.Register(name, watchPaths, [name, build_fn]() -> auto {
-            auto reload_res = build_fn();
-            if (!reload_res) {
-                kLog.Error("Failed to hot-reload pipeline '{}': {}", name, reload_res.error());
-            } else {
-                Log("Pipeline '{}' hot-reloaded successfully.", name);
-            }
-        });
-    }
-    return {};
+    return BuildPassHelper(self, desc.pass, desc.vs, desc.ps, {desc.colorFormat}, desc.additive);
 }
 
 } // namespace ZHLN

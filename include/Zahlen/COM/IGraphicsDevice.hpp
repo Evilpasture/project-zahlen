@@ -82,6 +82,13 @@ struct IGraphicsDevice : IObject {
     [[nodiscard]] virtual Option<SettingEntry>         GetSetting(uint64_t keyHash) const noexcept = 0;
     [[nodiscard]] virtual IArrayView<SettingEntry>*    SnapshotSettingsRaw() const noexcept = 0;
 
+    // Vendor pipeline binaries (VK_KHR_pipeline_binary) for the host to persist
+    // wherever it keeps such things. A pull getter and not a sink: this is a
+    // cache, not an emergency, and the host decides when the engine goes away --
+    // so one call before dropping it is all that is needed. Empty when the
+    // device offers no binaries; after teardown there is nothing left to pull.
+    [[nodiscard]] virtual Result<IArrayView<uint8_t>*> PipelineBinaryDataRaw() const noexcept = 0;
+
     [[nodiscard]] virtual Result<BufferID> AllocateBuffer(BufferUsage usage, size_t byteSize,
                                                           uint32_t stride) noexcept = 0;
     [[nodiscard]] virtual Result<BufferID> CreateBuffer(BufferUsage usage, Span<const std::byte> data,
@@ -236,6 +243,10 @@ struct IGraphicsDevice : IObject {
 
     [[nodiscard]] auto SnapshotSettings() const -> std::vector<SettingEntry> {
         return CollectArrayView<SettingEntry>(SnapshotSettingsRaw());
+    }
+
+    [[nodiscard]] auto PipelineBinaryData() const -> std::expected<std::vector<uint8_t>, ErrorCode> {
+        return CollectArrayView<uint8_t>(PipelineBinaryDataRaw());
     }
 
     [[nodiscard]] auto Info() const noexcept -> GraphicsDeviceInfo {

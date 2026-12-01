@@ -22,7 +22,7 @@ enum class MapAccess : uint8_t {
 // Owns the OS file/mapping handles for the lifetime of the view and unmaps
 // automatically on destruction or `Reset()`. Zero-length or missing files map
 // to an invalid (`!IsValid()`) handle without throwing or leaking descriptors.
-class ZHLN_API MappedFile {
+class MappedFile {
   public:
     MappedFile() noexcept = default;
     ~MappedFile() noexcept;

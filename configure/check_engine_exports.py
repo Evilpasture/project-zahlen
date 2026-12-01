@@ -13,6 +13,10 @@ Configure-time mode (no arguments):
   3. Verifies CMake hidden-visibility presets, -Wl,--exclude-libs,ALL, version
      script wiring, OBJECT linkage for ZHLN_API sub-libraries, mimalloc host-only
      scoping, and zero private-archive links in consumer directories.
+  4. Holds include/Zahlen/FileSystem/ outside the engine: zahlen_filesystem is a
+     STATIC host archive, its declarations are not ZHLN_API, the version script
+     names no ZHLN::FS symbol, zahlen_engine never links it, and every consumer
+     that includes a FileSystem header carries the archive itself.
 
 Binary audit mode (--dso path/to/libzahlen_engine.{so,dylib}):
   Inspects the linked DSO's dynamic symbol table via `nm` and asserts that every
@@ -53,7 +57,6 @@ PRIVATE_ENGINE_TARGETS = (
     "zahlen_window",
     "zahlen_physics",
     "zahlen_threading",
-    "zahlen_filesystem",
     "zahlen_ecs",
     "zahlen_audio",
     "zahlen_miniaudio",
@@ -65,7 +68,7 @@ PRIVATE_ENGINE_TARGETS = (
     "spirv-reflect-static",
 )
 
-API_OBJECT_TARGETS = ("zahlen_threading", "zahlen_filesystem")
+API_OBJECT_TARGETS = ("zahlen_threading",)
 
 FORBIDDEN_INTERNAL_SCOPES = frozenset({
     "Engine",
@@ -872,10 +875,7 @@ def check_cmake_invariants(errors: list[str]) -> None:
     # Sub-libraries owning ZHLN_API symbols must be OBJECT libraries (never STATIC
     # archives hidden by -Wl,--exclude-libs,ALL) and must never be linked into
     # sibling libraries in src/ (which would embed duplicate .o files).
-    for obj_target, rel in (
-        ("zahlen_threading", "src/threading/CMakeLists.txt"),
-        ("zahlen_filesystem", "src/filesystem/CMakeLists.txt"),
-    ):
+    for obj_target, rel in (("zahlen_threading", "src/threading/CMakeLists.txt"),):
         cm = _strip_cmake_comments((ROOT / rel).read_text(encoding="utf-8"))
         if not re.search(rf"\badd_library\s*\(\s*{obj_target}\s+OBJECT\b", cm):
             errors.append(
@@ -927,6 +927,52 @@ def check_cmake_invariants(errors: list[str]) -> None:
             for block in re.findall(r"target_link_libraries\s*\((.*?)\)", cm, flags=re.S):
                 for hit in sorted(set(private_pat.findall(block))):
                     errors.append(f"{rel}: consumer target links private engine target '{hit}'")
+
+
+    # include/Zahlen/FileSystem/ is a host library, not part of the DSO. Four
+    # rules keep it out of the engine's ABI, and a fifth keeps a consumer that
+    # includes it from reaching for it through the .so.
+    fs_cm = _strip_cmake_comments((ROOT / "src/filesystem/CMakeLists.txt").read_text(encoding="utf-8"))
+    if not re.search(r"\badd_library\s*\(\s*zahlen_filesystem\s+STATIC\b", fs_cm):
+        errors.append(
+            "src/filesystem/CMakeLists.txt: zahlen_filesystem must be a STATIC host library "
+            "(as an OBJECT library its objects enter libzahlen_engine)"
+        )
+    for header in sorted((ROOT / "include/Zahlen/FileSystem").glob("*.hpp")):
+        if "ZHLN_API" in header.read_text(encoding="utf-8"):
+            errors.append(
+                f"{header.relative_to(ROOT).as_posix()}: host filesystem declarations must not be ZHLN_API "
+                "(that would claim an export from libzahlen_engine)"
+            )
+    if "ZHLN2FS" in VERSION_SCRIPT.read_text(encoding="utf-8"):
+        errors.append("cmake/zahlen_engine.map: libzahlen_engine exports no ZHLN::FS symbol any more")
+    root_cm = _strip_cmake_comments((ROOT / "CMakeLists.txt").read_text(encoding="utf-8"))
+    for block in re.findall(r"target_link_libraries\s*\(\s*zahlen_engine\b(.*?)\)", root_cm, flags=re.S):
+        if re.search(r"\bzahlen_filesystem\b", block):
+            errors.append("CMakeLists.txt: zahlen_engine must not link zahlen_filesystem")
+    if re.search(
+        r"\bzahlen_filesystem\b",
+        _strip_cmake_comments((ROOT / "src/engine/CMakeLists.txt").read_text(encoding="utf-8")),
+    ):
+        errors.append("src/engine/CMakeLists.txt: zahlen_engine must not link zahlen_filesystem")
+    for folder in CONSUMER_DIRS:
+        base = ROOT / folder
+        if not base.is_dir():
+            continue
+        for source in sorted(base.rglob("*")):
+            if not source.is_file() or source.suffix not in SOURCE_SUFFIXES:
+                continue
+            if "Zahlen/FileSystem/" not in source.read_text(encoding="utf-8", errors="ignore"):
+                continue
+            owner = source.parent
+            while owner != ROOT and not (owner / "CMakeLists.txt").is_file():
+                owner = owner.parent
+            cm_txt = owner / "CMakeLists.txt"
+            if not cm_txt.is_file() or "zahlen_filesystem" not in cm_txt.read_text(encoding="utf-8"):
+                errors.append(
+                    f"{source.relative_to(ROOT).as_posix()}: includes <Zahlen/FileSystem/...> but "
+                    f"{cm_txt.relative_to(ROOT).as_posix()} does not link zahlen_filesystem"
+                )
 
 
 def _demangle(sym: str) -> str:

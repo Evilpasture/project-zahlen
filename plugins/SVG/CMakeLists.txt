@@ -231,8 +231,10 @@ set_target_properties(${TARGET_NAME} PROPERTIES
 # signature in it returns std::expected<T, ZHLN::Error>, so a consumer needs
 # core's include path and its error-category registration, not just this
 # archive.
+# SVG.hpp names FS::VirtualFileSystem, and the engine no longer exports it.
 target_link_libraries(${TARGET_NAME} PUBLIC
     zahlen_engine
+    zahlen_filesystem
 )
 
 # resvg stays PRIVATE, the way simdjson does in ../json/CMakeLists.txt: SVG.hpp

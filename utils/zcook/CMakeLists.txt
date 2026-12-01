@@ -19,11 +19,14 @@ add_executable(zcook
 )
 # zahlen_serialization is linked for GLB.cpp's <json/JSONSchema.hpp>;
 # the AssetCooking library deliberately stays free of it.
+# zcook builds and inspects archives, so it links the host filesystem archive
+# directly: the engine DSO exports no ZHLN::FS symbol.
 target_link_libraries(zcook PRIVATE
     zahlen_engine
     zahlen_image
     zahlen_asset_cooking
     zahlen_serialization
+    zahlen_filesystem
     zahlen_warnings
 )
 target_include_directories(zcook PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

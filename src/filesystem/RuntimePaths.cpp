@@ -166,14 +166,6 @@ auto CacheDir() -> std::filesystem::path {
     return std::filesystem::path("build") / "cache";
 }
 
-auto PipelineCacheFile() -> std::filesystem::path {
-    return CacheDir() / "pipeline_cache.bin";
-}
-
-auto CrashDumpFile() -> std::filesystem::path {
-    return CacheDir() / "gpu_crash_dump.bin";
-}
-
 auto FindDataFile(std::string_view relative) -> std::optional<std::filesystem::path> {
     const auto exists = [](const std::filesystem::path& candidate) -> std::optional<std::filesystem::path> {
         std::error_code ec;

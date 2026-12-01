@@ -4,6 +4,7 @@
 #include <Screenshot/Screenshot.hpp>
 #include <Zahlen/App.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
+#include <Zahlen/COM/HostAssetFileProvider.hpp>
 #include <Zahlen/COM/IFramePipeline.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/IPlugin.hpp>
@@ -18,9 +19,11 @@
 #include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/COM/LoggerView.hpp>
 #include <algorithm>
+#include <Zahlen/Core/Platform.hpp>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <optional>
 #include <print>
 #include <ranges>
@@ -250,6 +253,72 @@ auto App::RunFromCLI(EngineConfig config, std::span<char* const> args, const Upd
     }
     return RunConfigured(config, update, hostOptions.frames, hostOptions.capture, cliPlugins);
 }
+
+namespace {
+
+// Host-side counterparts of what the engine used to do for itself. Both are
+// deliberately forgiving about failure: a cache that cannot be read or written
+// only costs the next run its warm start.
+[[nodiscard]] auto LoadPipelineBinaries(const std::filesystem::path& path) -> std::vector<uint8_t> {
+    constexpr uint64_t kMaxPipelineBinaryBytes = 64ull * 1024 * 1024;
+    std::error_code    ec;
+    const auto         size = std::filesystem::file_size(path, ec);
+    if (ec || size == 0 || size > kMaxPipelineBinaryBytes) {
+        return {};
+    }
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        return {};
+    }
+    std::vector<uint8_t> out(static_cast<size_t>(size));
+    in.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(size));
+    if (in.gcount() != static_cast<std::streamsize>(size)) {
+        return {};
+    }
+    return out;
+}
+
+// Write-then-rename, so a reader never sees a half-written file and the staging
+// name carries the process id (parallel ztest shards share the path). The write
+// is checked before the rename: a full disk must not atomically replace a good
+// cache -- or an earlier crash dump -- with a truncated one.
+void SaveBytes(const std::filesystem::path& path, const std::span<const uint8_t> bytes) {
+    if (bytes.empty() || path.empty()) {
+        return;
+    }
+    std::error_code ec;
+    if (const auto parent = path.parent_path(); !parent.empty()) {
+        std::filesystem::create_directories(parent, ec);
+    }
+    const std::filesystem::path temp = std::filesystem::path(path).concat(std::format(".{}.tmp", GetPID()));
+    {
+        std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+        if (!out) {
+            return;
+        }
+        out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        out.flush();
+        if (!out) {
+            std::filesystem::remove(temp, ec);
+            return;
+        }
+    }
+    std::filesystem::rename(temp, path, ec);
+    if (ec) {
+        std::filesystem::remove(temp, ec);
+    }
+}
+
+// Crash-dump sink: the engine hands over bytes, the host holds the path.
+void WriteBlobToPath(const void* data, const uint64_t size, void* user) {
+    const auto* path = static_cast<const std::filesystem::path*>(user);
+    if (data == nullptr || size == 0 || path == nullptr) {
+        return;
+    }
+    SaveBytes(*path, std::span<const uint8_t>(static_cast<const uint8_t*>(data), static_cast<size_t>(size)));
+}
+
+} // namespace
 
 auto App::RunConfigured(
     const EngineConfig&          config,
@@ -584,15 +653,41 @@ auto App::RunConfigured(
 
     // Non-plugin layers were already pushed above in `_entries` order.
 
-    auto created = COM::CreateEngine(config, runLog);
+    // The engine owns no filesystem. The two paths it used to hard-code are host
+    // policy now, and deliberately the same ones (CacheDir()/pipeline_cache.bin
+    // and CacheDir()/gpu_crash_dump.bin) so an existing cache and dump still
+    // resolve. Crash dumps are pushed -- a device fault happens inside the engine,
+    // possibly while the device is being torn down -- while the pipeline cache is
+    // pulled below, because the host decides when the engine goes away. Both
+    // paths outlive the engine.
+    const std::filesystem::path hostCacheDir = FS::Paths::CacheDir();
+    std::filesystem::path       hostCrashDumpPath = _crashDumpPath.empty() ? hostCacheDir / "gpu_crash_dump.bin" : std::filesystem::path(_crashDumpPath);
+    const std::filesystem::path hostPipelinePath  = hostCacheDir / "pipeline_cache.bin";
+    std::vector<uint8_t>        hostPipelineBytes;
+    EngineConfig                hostConfig = config;
+    if (hostConfig.crashDumpSink == nullptr) {
+        hostConfig.crashDumpSink     = &WriteBlobToPath;
+        hostConfig.crashDumpSinkUser = &hostCrashDumpPath;
+    }
+    if (hostConfig.enablePipelineBinaries && hostConfig.initialPipelineBinaryData.empty()) {
+        hostPipelineBytes                    = LoadPipelineBinaries(hostPipelinePath);
+        hostConfig.initialPipelineBinaryData = hostPipelineBytes;
+    }
+
+    auto created = COM::CreateEngine(hostConfig, runLog);
     if (!created) {
         log.Error("engine creation failed: {}", created.error());
         layers.clear();
         closePluginLibraries();
         return std::unexpected(created.error());
     }
-    COM::Ref<COM::IEngine> engine   = std::move(*created);
-    auto                   pipeline = engine.cast<COM::IFramePipeline>();
+    COM::Ref<COM::IEngine> engine = std::move(*created);
+
+    // The engine owns no store: hand it the host's VFS-backed provider, which
+    // mounts data/base.pak when present and lives as long as the engine holds it.
+    engine->Assets()->SetFileProvider(COM::MakeHostAssetFileProvider());
+
+    auto pipeline = engine.cast<COM::IFramePipeline>();
     if (!pipeline) {
         layers.clear();
         pipeline = {};
@@ -796,6 +891,16 @@ auto App::RunConfigured(
         }
     }
     layers.clear();
+
+    // Pull, not push: the binaries are a cache, and the host is the one deciding
+    // that the engine ends here, so it takes them now instead of being called
+    // back from the destructor.
+    if (hostConfig.enablePipelineBinaries) {
+        if (const auto binaries = engine->Graphics()->PipelineBinaryData(); binaries && !binaries->empty()) {
+            SaveBytes(hostPipelinePath, *binaries);
+        }
+    }
+
     pipeline = {};
     engine   = {};
     closePluginLibraries();

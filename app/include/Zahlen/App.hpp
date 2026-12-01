@@ -137,8 +137,12 @@ class ZHLN_STATIC_API App {
         _logger = logger;
         return *this;
     }
+    // The engine writes no crash dumps; the host keeps the convenience of
+    // naming a path and does the write itself (see RunConfigured), so the
+    // convenience survives without the engine owning a filesystem. Empty means
+    // the cache-dir dump file the engine used to choose for itself.
     auto CrashDumpPath(std::string_view path) -> App& {
-        _config.crashDumpPath.assign(path);
+        _crashDumpPath.assign(path);
         return *this;
     }
     auto PhysicsLimits(uint32_t bodies, uint32_t pairs, uint32_t contacts, uint32_t tempAllocBytes) noexcept -> App& {
@@ -474,6 +478,7 @@ class ZHLN_STATIC_API App {
     ConfigCli                                       _cli;
     std::vector<LayerEntry>                         _entries;
     std::string                                     _capturePath;
+    std::string                                     _crashDumpPath;
     uint32_t                                        _maxFrames = 0;
 };
 

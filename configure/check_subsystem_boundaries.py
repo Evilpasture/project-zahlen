@@ -32,7 +32,10 @@ VULKAN_BUILD_MODE_TOKEN_RE = re.compile(r"\b(?:isDev|isDebug|ZHLN_DEV_MODE|ZHLN_
 
 # Explicit internal src/<owner> -> src/<dependency> seam allowlist.
 ALLOWED_INTERNAL_SUBSYSTEM_DEPS: dict[str, frozenset[str]] = {
-    "engine": frozenset({"render", "physics", "audio", "window", "ecs", "filesystem", "presentation"}),
+    # No "filesystem": the engine reads assets through the borrowed
+    # ZHLN::AssetFileSource its host installs, and src/filesystem/ is a host
+    # library that libzahlen_engine does not link.
+    "engine": frozenset({"render", "physics", "audio", "window", "ecs", "presentation"}),
     "ecs": frozenset({"engine"}),
     "render": frozenset({"vulkan", "presentation"}),
     "window": frozenset({"presentation"}),

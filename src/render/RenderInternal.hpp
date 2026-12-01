@@ -53,8 +53,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
-#include <filesystem>
-#include <fstream>
 #include <memory>
 #include <render/Render.hpp>
 #include <span>
@@ -379,7 +377,7 @@ struct RenderContext::Impl: Renderer {
         diagnostics.gpuDiagnostics.Shutdown();
     }
 
-    [[nodiscard]] std::expected<void, ErrorCode> InitSubsystems(const EngineConfig& cfg, int width, int height);
+    [[nodiscard]] std::expected<void, ErrorCode> InitSubsystems(const RendererConfig& cfg, int width, int height);
     [[nodiscard]] std::expected<void, ErrorCode> InitDiagnosticsAndProfiling();
     [[nodiscard]] std::expected<void, ErrorCode> InitCorePipelines();
     [[nodiscard]] std::expected<void, ErrorCode> InitParallelRecorders();
@@ -469,33 +467,10 @@ auto RenderContext::Impl::BakeComputeTexture2D(const Vk::DynamicComputePass& pas
     });
 }
 
-inline std::vector<uint32_t> LoadShaderSpv(std::string_view path) noexcept {
-    std::ifstream file(std::filesystem::path(path), std::ios::ate | std::ios::binary);
-    if (!file.is_open()) {
-        return {};
-    }
-    const auto fileSize = static_cast<std::streamoff>(file.tellg());
-
-    if (fileSize <= 0 || fileSize % sizeof(uint32_t) != 0) {
-        return {};
-    }
-    std::vector<uint32_t> buffer(static_cast<size_t>(fileSize) / sizeof(uint32_t));
-    file.seekg(0);
-    if (!file.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(fileSize))) {
-        return {};
-    }
-    return buffer;
-}
-
+// Shaders are C++-generated and statically verified, so the embedded bytes are
+// the only source: there is no disk read to fall back from and nothing to reload.
 template <VkShaderStageFlagBits Stage>
 [[nodiscard]] inline auto LoadShaderData(const Vk::ShaderStageSource<Stage>& src) -> Vk::ShaderBytecode {
-    if constexpr (isDev) {
-        auto disk = LoadShaderSpv(src.path);
-        if (!disk.empty()) {
-            return {.storage = std::move(disk)};
-        }
-    }
-
     const auto bytes = std::as_bytes(src.fallback);
     if (bytes.empty() || bytes.size() % sizeof(uint32_t) != 0) {
         return {};

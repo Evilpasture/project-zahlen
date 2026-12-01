@@ -701,18 +701,6 @@ auto RenderContext::CreateMaterial(const MaterialBuildDesc& desc) -> std::expect
     };
 }
 
-void RenderDiagnostics::NotifyShaderChanged(std::string_view changedPath) {
-    if constexpr (isDev) {
-        shaderReloads.Dispatch(changedPath, [this] { vkDeviceWaitIdle(ctx.Device()); });
-    }
-}
-
-void RenderContext::NotifyShaderChanged(std::string_view changedPath) {
-    if constexpr (isDev) {
-        _impl->diagnostics.NotifyShaderChanged(changedPath);
-    }
-}
-
 auto RenderContext::CreateTexture(std::span<const std::byte> rgba, Extent2D extent, bool isSRGB) -> std::expected<TextureID, ErrorCode> {
     const uint64_t pixels = static_cast<uint64_t>(extent.width) * extent.height;
     if (pixels == 0 || pixels > std::numeric_limits<size_t>::max() / 4 || rgba.size() != static_cast<size_t>(pixels) * 4) {

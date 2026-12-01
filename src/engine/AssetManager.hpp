@@ -4,8 +4,8 @@
 
 #pragma once
 
-#include <filesystem/AssetCache.hpp>
-#include <Zahlen/FileSystem/VFS.hpp>
+#include <engine/AssetCache.hpp>
+#include <Zahlen/Core/AssetFileSource.hpp>
 #include <Zahlen/Render/CookedFormats.hpp>
 #include <Zahlen/Render/EnvironmentImage.hpp>
 #include <Zahlen/Core/Optional.hpp>
@@ -38,12 +38,6 @@ class RenderContext;
 namespace Remote {
 class AsyncAssetFetcher;
 }
-
-namespace TaskSystem {
-struct Counter;
-}
-
-using AssetAsyncLoad = FS::AsyncLoad;
 
 enum class ProceduralShape : uint8_t { Box, Plane, Sphere, Cylinder, Cone };
 
@@ -82,22 +76,29 @@ class AssetManager {
     AssetManager(const AssetManager&)            = delete;
     AssetManager& operator=(const AssetManager&) = delete;
 
+    // Virtual paths are answered by the host-installed file source; this class
+    // owns bytes, never storage. With no source installed every file-backed call
+    // fails with AssetFileError::ProviderMissing rather than reaching for the
+    // host filesystem itself.
+    void SetFileSource(AssetFileSource* source) noexcept {
+        _fileSource = source;
+    }
+    [[nodiscard]] auto FileSource() const noexcept -> AssetFileSource* {
+        return _fileSource;
+    }
+
     auto MountPak(std::string_view pakFilePath) -> std::expected<void, ErrorCode>;
-    auto MountDirectory(std::string_view directory, FS::MountOptions options = {}) -> std::expected<void, ErrorCode>;
+    auto MountDirectory(std::string_view directory, std::string_view virtualPrefix = {}, bool caseInsensitive = false)
+        -> std::expected<void, ErrorCode>;
     auto UnmountDirectory(std::string_view directory) -> std::expected<void, ErrorCode>;
 
-    void               LoadAsync(RestrictSpan<FS::AsyncLoad> requests, TaskSystem::Counter* counter) const;
-    [[nodiscard]] auto LoadSync(uint64_t assetID) const -> std::expected<FS::VirtualFile, ErrorCode>;
-
-    [[nodiscard]] auto OpenVirtualFile(std::string_view virtualPath) const -> std::expected<FS::VirtualFile, ErrorCode> {
-        return _vfs.Open(virtualPath);
-    }
-    [[nodiscard]] auto ReadVirtualBytes(std::string_view path) const -> std::expected<std::vector<std::byte>, ErrorCode> {
-        return _vfs.ReadBytes(path);
-    }
-
-    [[nodiscard]] auto Exists(uint64_t assetID) const noexcept -> bool { return _vfs.Exists(assetID); }
-    [[nodiscard]] auto Exists(std::string_view virtualPath) const noexcept -> bool { return _vfs.Exists(virtualPath); }
+    // Missing paths do not throw and do not trigger other I/O: the provider
+    // reports them, and nothing is cached behind the caller's back.
+    [[nodiscard]] auto VirtualFileExists(std::string_view virtualPath) const noexcept -> bool;
+    [[nodiscard]] auto VirtualFileSize(std::string_view virtualPath) const -> std::expected<uint64_t, ErrorCode>;
+    // The handle pins the bytes; IsZeroCopy() distinguishes a slice of a mapped
+    // archive from an owned buffer.
+    [[nodiscard]] auto OpenVirtualFile(std::string_view virtualPath) const -> std::expected<AssetFilePin, ErrorCode>;
 
     // Installs an immutable snapshot, replacing any previous revision for this
     // ID. Rejects invalid IDs, nonfinite vertices, bad indices and meshes with
@@ -167,9 +168,6 @@ class AssetManager {
 
     uint32_t GetCachedPrefabs(ModelPrefab** outPrefabs, uint32_t maxCount);
 
-    [[nodiscard]] auto VFS() noexcept -> FS::VirtualFileSystem& { return _vfs; }
-    [[nodiscard]] auto VFS() const noexcept -> const FS::VirtualFileSystem& { return _vfs; }
-
     void SetRemoteFetcher(Remote::AsyncAssetFetcher* fetcher) noexcept {
         _remoteFetcher = fetcher;
     }
@@ -195,7 +193,9 @@ class AssetManager {
     // mesh ledger. Cleared before the context is replaced on device loss.
     RenderContext* _renderContext = nullptr;
     Remote::AsyncAssetFetcher* _remoteFetcher = nullptr;
-    FS::VirtualFileSystem _vfs;
+    // Borrowed. Installed by the COM adapter that owns the provider and cleared
+    // before that owner goes away, so it never outlives the object behind it.
+    AssetFileSource* _fileSource = nullptr;
 
     // An outer lock makes lookup-or-insert atomic; FS::AssetCache pins the
     // shared snapshot while visitors take copies under its own lock.

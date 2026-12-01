@@ -53,38 +53,6 @@ struct ConsoleSink {
     }
 };
 
-struct FileSink {
-    FILE* file = nullptr;
-
-    FileSink() = default;
-    FileSink(const FileSink&)            = delete;
-    FileSink& operator=(const FileSink&) = delete;
-    FileSink(FileSink&& other) noexcept: file(std::exchange(other.file, nullptr)) {
-    }
-    FileSink& operator=(FileSink&& other) noexcept {
-        if (this != &other) {
-            if (file != nullptr) std::fclose(file);
-            file = std::exchange(other.file, nullptr);
-        }
-        return *this;
-    }
-    ~FileSink() {
-        if (file != nullptr) std::fclose(file);
-    }
-
-    void Write(const LogSeverity severity, const LogSource source, const std::string_view message) const noexcept {
-        if (file == nullptr) {
-            return;
-        }
-        const std::string line = ZHLN::FormatLogLine(severity, source, message, false);
-        std::fwrite(line.data(), 1, line.size(), file);
-        std::fputc('\n', file);
-    }
-    void Flush() const noexcept {
-        if (file != nullptr) std::fflush(file);
-    }
-};
-
 // Snapshot of the external sinks that costs no heap on the common path:
 // zero to eight sinks (every engine, test and sample configuration) stay
 // inline; only a host that registers more pays for a vector, and a logger
@@ -186,7 +154,6 @@ struct Logger::Impl {
     mutable Mutex                           mutex;
     LogSeverity                             minimum = LogSeverity::Info;
     std::vector<ConsoleSink>                consoles;
-    std::vector<FileSink>                   files;
     std::vector<std::pair<uint64_t, LogSink>> external;
     uint64_t                                nextToken = 1;
 };
@@ -233,9 +200,6 @@ void Logger::Write(const LogSeverity severity, const LogSource source, const std
             for (const auto& sink: _impl->consoles) {
                 sink.Write(severity, source, message);
             }
-            for (const auto& sink: _impl->files) {
-                sink.Write(severity, source, message);
-            }
         }
         if (_impl->external.empty()) {
             return; // nothing forwards: no snapshot, no allocation
@@ -255,9 +219,6 @@ void Logger::Flush() const noexcept {
     SinkSnapshot external;
     {
         const std::scoped_lock lock(_impl->mutex);
-        for (const auto& sink: _impl->files) {
-            sink.Flush();
-        }
         for (const auto& [token, sink]: _impl->external) {
             if (sink.flush != nullptr) external.Push(sink);
         }
@@ -280,17 +241,6 @@ auto Logger::MinimumSeverity() const noexcept -> LogSeverity {
 void Logger::AddConsoleSink(const bool colorize, const bool useStdErr) {
     const std::scoped_lock lock(_impl->mutex);
     _impl->consoles.push_back(ConsoleSink {.colorize = colorize, .useStdErr = useStdErr});
-}
-
-void Logger::AddFileSink(FILE* file, const bool colorize) {
-    if (file == nullptr) {
-        return;
-    }
-    const std::scoped_lock lock(_impl->mutex);
-    FileSink               sink;
-    sink.file = file;
-    (void) colorize; // files are never colorized; kept for call-site symmetry
-    _impl->files.push_back(std::move(sink));
 }
 
 auto Logger::AddExternalSink(const LogSink sink) noexcept -> uint64_t {

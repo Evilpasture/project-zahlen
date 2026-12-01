@@ -94,10 +94,9 @@ reflection. Change shader declarations rather than editing generated headers.
    formats, and settings before changing the algorithm.
 2. Update resource declarations and allocation when introducing targets or
    changing their formats. Wire the pass into the graph with its dependencies.
-3. Update pipeline creation under `init/` or `pipelines/` as needed. Shader reload
-   callbacks are registered in `init/RenderInitPostProcess.cpp` through
-   [ShaderReloadRegistry](ShaderReloadRegistry.hpp); update registrations when
-   changing watched shader paths.
+3. Update pipeline creation under `init/` or `pipelines/` as needed. There is no
+   shader hot reload: shaders are generated from C++ declarations and checked by
+   the shader/CLI layout tests, so a change lands by recompiling and relinking.
 4. Rebuild to regenerate shader bindings and compile host/shader layout checks.
 5. Add or update a render regression following the
    [render-test guidance](../../tests/INVARIANT_TESTING.md). For visual comparison

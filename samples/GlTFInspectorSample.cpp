@@ -13,6 +13,7 @@
 #include <CommandLine/CommandLine.hpp>
 #include <Signal/CrashHandler.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
+#include <Zahlen/COM/HostAssetFileProvider.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
@@ -209,6 +210,11 @@ auto main(int argc, char* argv[]) -> int {
         return EXIT_FAILURE;
     }
     auto engine = std::move(*engineRes);
+
+    // The engine owns no store: hand it the host's VFS-backed provider, which
+    // mounts data/base.pak when present and lives as long as the engine holds it.
+    engine->Assets()->SetFileProvider(ZHLN::COM::MakeHostAssetFileProvider());
+
     const ZHLN::WindowID primary = engine->PrimaryWindow();
     if (!engineConfig.headless) {
         engine->FocusWindow(primary);

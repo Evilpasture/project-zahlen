@@ -104,7 +104,8 @@ struct RenderConfig {
     bool                enableMeshShading      = true;
     bool                enablePipelineBinaries = true;
     Span<const uint8_t> initialPipelineBinary  = {};
-    StringView          crashDumpPath          = {};
+    ByteSink            crashDumpSink          = nullptr;
+    void*               crashDumpSinkUser      = nullptr;
 };
 
 static_assert(std::is_standard_layout_v<AppConfig> && std::is_trivially_copyable_v<AppConfig>);
@@ -166,7 +167,8 @@ static_assert(AuditFunctionABI<static_cast<CreateEngineRawFn>(&CreateEngineRaw)>
                 .enableMeshShading      = cfg.enableMeshShading,
                 .enablePipelineBinaries = cfg.enablePipelineBinaries,
                 .initialPipelineBinary  = Span<const uint8_t>(cfg.initialPipelineBinaryData.data(), cfg.initialPipelineBinaryData.size()),
-                .crashDumpPath          = StringView(cfg.crashDumpPath),
+                .crashDumpSink          = cfg.crashDumpSink,
+                .crashDumpSinkUser      = cfg.crashDumpSinkUser,
             },
             cfg.physics
         ),

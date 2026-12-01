@@ -497,9 +497,9 @@ add_subdirectory(src/render)
 #      on zahlen_engine, every internal sub-library whose objects enter it, and
 #      every vendored static dependency (Jolt, miniaudio, meshoptimizer,
 #      SPIRV-Reflect, vendored GLFW).
-#   2. Archive sealing (-Wl,--exclude-libs,ALL on ELF and MinGW; sub-libraries
-#      that own ZHLN_API definitions -- zahlen_threading, zahlen_filesystem,
-#      are OBJECT targets so their exports enter directly while
+#   2. Archive sealing (-Wl,--exclude-libs,ALL on ELF and MinGW; the one
+#      sub-library that owns ZHLN_API definitions -- zahlen_threading -- is an
+#      OBJECT target so its exports enter directly while
 #      every STATIC archive's symbols are forced hidden, including system .a
 #      dependencies and C++ stdlib weak helpers).
 #   3. Explicit linker export allowlist (cmake/zahlen_engine.map on ELF,
@@ -549,7 +549,6 @@ target_link_libraries(
           zahlen_window
           zahlen_physics
           zahlen_threading
-          zahlen_filesystem
           zahlen_ecs
           zahlen_audio
           meshoptimizer
@@ -573,7 +572,6 @@ set(ZHLN_ENGINE_LIB_TARGETS
     zahlen_window
     zahlen_physics
     zahlen_threading
-    zahlen_filesystem
     zahlen_ecs
     zahlen_audio
     zahlen_miniaudio)

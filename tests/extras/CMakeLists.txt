@@ -62,8 +62,11 @@ function(zahlen_add_extras_group GROUP_TARGET)
         ${ZHLN_OPTIONAL_INCLUDE_ROOTS}
     )
 
+    # Several groups read a mounted archive (TestBSP*, TestGLTFAssets, TestSVG,
+    # TestLua, TestPlugin), and the engine DSO no longer exports ZHLN::FS.
     target_link_libraries(${GROUP_TARGET} PRIVATE
         zahlen_test_support
+        zahlen_filesystem
     )
 
     zahlen_enable_reflection(${GROUP_TARGET})

@@ -48,7 +48,6 @@ enum class FrameError : uint8_t {
 enum class FramePhase : uint8_t {
     Input,
     UI,
-    HotReload,
     PlayerIntent,
     Physics,
     Simulation,

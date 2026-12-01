@@ -26,7 +26,6 @@
 #include <engine/Engine.hpp>
 #include <engine/Frame.hpp>
 #include <engine/FramePlan.hpp>
-#include <Zahlen/FileSystem/FileWatcher.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Camera.hpp>
 #include <render/Render.hpp>
@@ -38,10 +37,6 @@
 
 namespace ZHLN {
 namespace { namespace Steps {
-
-void HotReload(Engine& engine, float, FrameContext&) {
-    engine.GetFileSystemWatcher().DispatchEvents();
-}
 
 void Physics(Engine& engine, float dt, FrameContext& ctx) {
     const auto& character = engine.GetPhysicsSubstepHooks();
@@ -127,7 +122,6 @@ void BuildCoreFramePlan(FramePlan& plan, FrameStepFn presentStep, FrameStepFn ui
     };
 
     require(plan.Append(Phase::UI, "EvaluateInput", uiInputStep));
-    require(plan.Append(Phase::HotReload, "StateAndShaderReload", Steps::HotReload));
     require(plan.Append(Phase::Physics, "PhysicsSystem", Steps::Physics));
     require(plan.Append(Phase::Simulation, "UpdateGraph", Steps::UpdateGraph));
     require(plan.Append(Phase::Simulation, "MainECBPlayback", Steps::CommandPlayback));

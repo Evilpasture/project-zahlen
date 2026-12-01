@@ -243,18 +243,16 @@ auto RenderContext::Impl::InitPostProcessing() -> std::expected<void, ErrorCode>
             auto passes = std::make_tuple(
                 GraphicsPassDesc {
                     .pass        = antiAliasing.fxaa,
-                    .name        = "FXAA",
                     .vs          = Vk::MakeStageSource<Shaders::Modules::FxaaVS>(),
                     .ps          = Vk::MakeStageSource<Shaders::Modules::FxaaPS>(),
                     .colorFormat = VK_FORMAT_R16G16B16A16_SFLOAT
                 },
                 // The SMAA pack is built by BuildSMAAPipeline() below, not by
                 // BuildDescribedPass: the weight pass needs three specialized
-                // pipeline variants, and a plain hot-reload rebuild would call
-                // BuildPassHelper and silently discard them.
+                // pipeline variants, and BuildPassHelper would silently discard
+                // them.
                 GraphicsPassDesc {
                     .pass        = post.blit,
-                    .name        = "Blit",
                     .vs          = Vk::MakeStageSource<Shaders::Modules::BlitVS>(),
                     .ps          = Vk::MakeStageSource<Shaders::Modules::BlitPS>(),
                     .colorFormat = presenter.GetPresentFormat()
@@ -269,63 +267,14 @@ auto RenderContext::Impl::InitPostProcessing() -> std::expected<void, ErrorCode>
                 passes
             );
         })
-        .and_then([&]() -> std::expected<void, ErrorCode> {
-            // All three SMAA passes rebuild together on a shader reload, so the
-            // weight variants are always regenerated with the same tier table.
-            return RegisterAndBuild(
-                this, "SMAA", [this]() -> std::expected<void, ErrorCode> { return BuildSMAAPipeline(); },
-                {Shaders::Modules::SmaaEdgeVS::Path, Shaders::Modules::SmaaEdgePS::Path,
-                 Shaders::Modules::SmaaWeightVS::Path, Shaders::Modules::SmaaWeightPS::Path,
-                 Shaders::Modules::SmaaBlendVS::Path, Shaders::Modules::SmaaBlendPS::Path}
-            );
-        })
-        .and_then([&]() -> std::expected<void, ErrorCode> {
-            return RegisterAndBuild(
-                this, "Lighting", [this]() -> std::expected<void, ErrorCode> { return BuildSpecializedLightingPipelines(); },
-                {Shaders::Modules::LightingVS::Path, Shaders::Modules::LightingPS::Path, Shaders::Modules::LightingNortVS::Path,
-                 Shaders::Modules::LightingNortPS::Path, Shaders::Modules::ReflectionVS::Path, Shaders::Modules::ReflectionPS::Path,
-                 Shaders::Modules::ReflectionNortVS::Path, Shaders::Modules::ReflectionNortPS::Path}
-            );
-        })
-        .and_then([&]() -> std::expected<void, ErrorCode> {
-            return RegisterAndBuild(
-                this, "Ray Traced Lighting", [this]() -> std::expected<void, ErrorCode> { return BuildLightingResources(); },
-                {Shaders::Modules::GtaoCS::Path, Shaders::Modules::SunShadowMaskCS::Path, Shaders::Modules::SunShadowMaskNortCS::Path,
-                 Shaders::Modules::RcgiProbeSetupCS::Path, Shaders::Modules::RcgiCascadeTraceMergeCS::Path, Shaders::Modules::RcgiResolveCS::Path}
-            );
-        })
-        .and_then([&]() -> std::expected<void, ErrorCode> {
-            return RegisterAndBuild(
-                this, "Bloom", [this]() -> std::expected<void, ErrorCode> { return BuildPostProcessResources(); },
-                {Shaders::Modules::BloomThresholdCS::Path, Shaders::Modules::BloomDownCS::Path, Shaders::Modules::BloomUpCS::Path}
-            );
-        })
-        .and_then([&]() -> std::expected<void, ErrorCode> {
-            return RegisterAndBuild(
-                this, "Volumetrics", [this]() -> std::expected<void, ErrorCode> { return fog.Build(*this); },
-                {Shaders::Modules::VolumetricClearCS::Path, Shaders::Modules::VolumetricFogInjectCS::Path, Shaders::Modules::VolumetricLightInjectCS::Path,
-                 Shaders::Modules::VolumetricIntegrationCS::Path}
-            );
-        })
-        .and_then([&]() -> std::expected<void, ErrorCode> {
-            return RegisterAndBuild(
-                this, "Particles", [this]() -> std::expected<void, ErrorCode> { return BuildParticlePipelines(); },
-                {Shaders::Modules::ParticleUpdateCS::Path, Shaders::Modules::ParticleRenderVS::Path, Shaders::Modules::ParticleRenderPS::Path}
-            );
-        })
-        .and_then([&]() -> std::expected<void, ErrorCode> {
-            return RegisterAndBuild(
-                this, "3D Mesh Particles", [this]() -> std::expected<void, ErrorCode> { return BuildMeshParticlePipelines(); },
-                {Shaders::Modules::MeshParticleUpdateCS::Path, Shaders::Modules::MeshParticleRenderVS::Path, Shaders::Modules::MeshParticleRenderPS::Path,
-                 Shaders::Modules::MeshParticleShadowVS::Path}
-            );
-        })
-        .and_then([&]() -> std::expected<void, ErrorCode> {
-            return RegisterAndBuild(
-                this, "Decals", [this]() -> std::expected<void, ErrorCode> { return BuildDecalPipeline(); },
-                {Shaders::Modules::DecalVS::Path, Shaders::Modules::DecalPS::Path}
-            );
-        })
+        .and_then([&]() -> std::expected<void, ErrorCode> { return BuildSMAAPipeline(); })
+        .and_then([&]() -> std::expected<void, ErrorCode> { return BuildSpecializedLightingPipelines(); })
+        .and_then([&]() -> std::expected<void, ErrorCode> { return BuildLightingResources(); })
+        .and_then([&]() -> std::expected<void, ErrorCode> { return BuildPostProcessResources(); })
+        .and_then([&]() -> std::expected<void, ErrorCode> { return fog.Build(*this); })
+        .and_then([&]() -> std::expected<void, ErrorCode> { return BuildParticlePipelines(); })
+        .and_then([&]() -> std::expected<void, ErrorCode> { return BuildMeshParticlePipelines(); })
+        .and_then([&]() -> std::expected<void, ErrorCode> { return BuildDecalPipeline(); })
         .and_then([&]() -> std::expected<void, ErrorCode> { return BakeSMAALUTs(); })
         .and_then([&]() -> std::expected<void, ErrorCode> { return fog.InitializeNoise(*this); })
         .and_then([&]() -> std::expected<void, ErrorCode> {

@@ -35,7 +35,6 @@
 #include <engine/PrefabFactory.hpp>
 #include <engine/VisibilityState.hpp>
 #include <engine/World.hpp>
-#include <Zahlen/FileSystem/FileWatcher.hpp>
 #include <Zahlen/Input/Input.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Camera.hpp>
@@ -522,9 +521,6 @@ void Engine::ResetWorkerScratch() noexcept {
 }
 
 
-auto Engine::GetFileSystemWatcher() -> FS::FileSystemWatcher& {
-    return _impl->kernel->GetFileSystemWatcher();
-}
 auto Engine::GetUpdateGraph() -> SimGraph& {
     return *_impl->updateGraph;
 }
