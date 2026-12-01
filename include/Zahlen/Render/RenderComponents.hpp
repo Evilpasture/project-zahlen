@@ -20,7 +20,6 @@
 #include <Zahlen/Math/Transform.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
-#include <Zahlen/Render/GpuEnums.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <Zahlen/Render/ParticleEmitterDesc.hpp> // the emitter parameters, not the shader's struct
 #include <Zahlen/Render/SceneValues.hpp>

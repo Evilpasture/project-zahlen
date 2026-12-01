@@ -6,7 +6,6 @@
 #include <Zahlen/Core/AssetID.hpp>
 #include <Zahlen/Render/AssetDefaults.hpp>
 #include <Zahlen/Core/String.hpp>
-#include <Zahlen/Render/GpuEnums.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Render/SkeletalAnimation.hpp>
 #include <Zahlen/Render/Types.hpp>

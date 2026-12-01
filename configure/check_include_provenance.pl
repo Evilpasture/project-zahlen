@@ -155,8 +155,10 @@ my %FIRST_PARTY = (
     kMeshShaderGroupSize => ['include/Zahlen/Render/Meshlet.hpp'],
     # Reached by accident before the sweep: the ECS spells LightType, the
     # renderer spells GraphicsSettings, and neither included its own header.
-    LightType        => ['include/Zahlen/Render/GpuEnums.hpp'],
-    ParticleAlignment => ['include/Zahlen/Render/GpuEnums.hpp'],
+    # The two enums answer to the C++/COM ABI and live with the type they
+    # describe, not in a shader-ABI header.
+    LightType        => ['include/Zahlen/Render/Types.hpp'],
+    ParticleAlignment => ['include/Zahlen/Render/ParticleEmitterDesc.hpp'],
     QualityLevel     => ['include/Zahlen/Render/GraphicsSettings.hpp'],
     AAMode           => ['include/Zahlen/Render/GraphicsSettings.hpp'],
     AAState          => ['include/Zahlen/Render/GraphicsSettings.hpp'],

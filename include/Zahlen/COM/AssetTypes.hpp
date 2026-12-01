@@ -11,7 +11,7 @@
 #include <Zahlen/Physics/PhysicsValues.hpp>
 #include <Zahlen/Render/EnvironmentImage.hpp>
 #include <Zahlen/Render/SkeletalAnimation.hpp>
-#include <Zahlen/Render/GpuEnums.hpp>
+#include <Zahlen/Render/Types.hpp>
 
 namespace ZHLN::COM {
 // Phase 2 COM naming: *Info for chain and nested descriptor values;

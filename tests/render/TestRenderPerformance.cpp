@@ -25,7 +25,8 @@
 #include <Zahlen/Threading/Thread.hpp>
 #include <UI/GUI.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
-#include <Zahlen/Render/GpuEnums.hpp>
+#include <Zahlen/Render/Types.hpp>
+#include <Zahlen/Render/ParticleEmitterDesc.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <algorithm>
 #include <array>

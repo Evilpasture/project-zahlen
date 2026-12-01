@@ -13,18 +13,6 @@
 
 namespace ZHLN::GpuPack {
 
-static_assert(
-    static_cast<uint32_t>(LightType::Directional) == static_cast<uint32_t>(Slang::LightType::Directional) &&
-        static_cast<uint32_t>(LightType::Point) == static_cast<uint32_t>(Slang::LightType::Point) &&
-        static_cast<uint32_t>(LightType::Spot) == static_cast<uint32_t>(Slang::LightType::Spot) &&
-        static_cast<uint32_t>(LightType::Area) == static_cast<uint32_t>(Slang::LightType::Area) &&
-        static_cast<uint32_t>(LightType::Sun) == static_cast<uint32_t>(Slang::LightType::Sun) &&
-        static_cast<uint32_t>(ParticleAlignment::CameraBillboard) == static_cast<uint32_t>(Slang::ParticleAlignment::CameraBillboard) &&
-        static_cast<uint32_t>(ParticleAlignment::VelocityStretched) == static_cast<uint32_t>(Slang::ParticleAlignment::VelocityStretched) &&
-        static_cast<uint32_t>(ParticleAlignment::GroundFlat) == static_cast<uint32_t>(Slang::ParticleAlignment::GroundFlat),
-    "the generated Slang GPU enums must preserve the host enums' wire values"
-);
-
 auto PackMeshlet(const MeshletDesc& desc) noexcept -> GPUMeshlet {
     GPUMeshlet packed {};
     packed.vertexOffset   = desc.vertexOffset;
@@ -66,7 +54,7 @@ auto PackParticleEmitter(const ParticleEmitterDesc& desc, uint32_t textureIndex,
     packed.spinSpeed = desc.spinSpeed;
 
     packed.textureIndex = textureIndex;
-    packed.alignment    = static_cast<Slang::ParticleAlignment>(static_cast<uint32_t>(desc.alignment));
+    packed.alignment    = ToGpuParticleAlignment(desc.alignment);
     packed.blendMode    = blendMode;
 
     return packed;
@@ -105,7 +93,7 @@ auto PackMeshParticleEmitter(const MeshParticleEmitterDesc& desc) noexcept -> Me
 auto PackLight(const LightDesc& desc, const Mat4x4& worldToView, int32_t shadowTileBase) noexcept -> Light {
     Light packed {};
 
-    packed.type           = static_cast<Slang::LightType>(static_cast<uint32_t>(desc.type));
+    packed.type           = ToGpuLightType(desc.type);
     packed.intensity      = desc.intensity;
     packed.radius         = desc.radius;
     packed.twoSided       = desc.twoSided;

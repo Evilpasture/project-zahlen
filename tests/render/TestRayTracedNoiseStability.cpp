@@ -35,7 +35,7 @@
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <Zahlen/Math/Math3D.hpp>
-#include <Zahlen/Render/GpuEnums.hpp>
+#include <Zahlen/Render/Types.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
 #include <cstdint>
 #include <expected>

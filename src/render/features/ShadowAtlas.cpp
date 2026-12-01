@@ -8,7 +8,7 @@
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Math/Matrix.hpp>
-#include <Zahlen/Render/GpuEnums.hpp>
+#include <Zahlen/Render/Types.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstring>

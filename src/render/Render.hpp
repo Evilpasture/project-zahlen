@@ -3,7 +3,6 @@
 
 #pragma once
 #include <Zahlen/Render/FrameResult.hpp>
-#include <Zahlen/Render/GpuEnums.hpp>
 #include <Zahlen/Render/FrameData.hpp>
 #include <Zahlen/Render/Info.hpp>
 #include <Zahlen/Render/PipelineStats.hpp>

@@ -7,7 +7,7 @@
 #include "Zahlen/Engine/Components.hpp"
 #include "Zahlen/ECS/Entity.hpp"
 #include "Zahlen/Log.hpp"
-#include "Zahlen/Render/GpuEnums.hpp"
+#include <Zahlen/Render/Types.hpp>
 #include <render/Render.hpp>
 #include <Zahlen/Core/Array.hpp>
 #include <Zahlen/Math/Transform.hpp>

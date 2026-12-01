@@ -7,7 +7,7 @@
 #include "vulkan/Rendering.hpp"
 #include <Zahlen/Core/Array.hpp>
 #include <Zahlen/Math/Matrix.hpp>
-#include <Zahlen/Render/GpuEnums.hpp>
+#include <Zahlen/Render/Types.hpp>
 #include <cstdint>
 #include <span>
 

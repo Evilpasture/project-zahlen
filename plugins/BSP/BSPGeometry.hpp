@@ -17,7 +17,7 @@
 #include "BSPRead.hpp"
 #include "BSPVradLightmap.hpp"
 #include <Zahlen/Math/Math3D.hpp>
-#include <Zahlen/Render/GpuEnums.hpp>
+#include <Zahlen/Render/Types.hpp>
 #include <Zahlen/Render/Vertex.hpp>
 #include <array>
 #include <cstdint>

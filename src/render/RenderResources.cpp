@@ -363,10 +363,16 @@ void RenderContext::DrawBillboards(TextureID texture, std::span<const BillboardQ
     const uint32_t textureIndex = _impl->textureManager.GetBindlessIndex(texture);
     const uint32_t blendMode    = additive ? 1u : 0u;
 
-    for (uint32_t alignment = 0; alignment < 3; ++alignment) {
+    // Group by facing so each draw gets one alignment. Iterating the host enum
+    // itself keeps the ordinals the renderer's business: a fourth alignment only
+    // has to be named here and in ToGpuParticleAlignment.
+    constexpr ParticleAlignment kAlignments[] = {
+        ParticleAlignment::CameraBillboard, ParticleAlignment::VelocityStretched, ParticleAlignment::GroundFlat
+    };
+    for (const ParticleAlignment alignment: kAlignments) {
         _impl->billboardStaging.clear();
         for (const BillboardQuad& quad: billboards) {
-            if (static_cast<uint32_t>(quad.facing) != alignment) {
+            if (quad.facing != alignment) {
                 continue;
             }
             const FVec3 position = quad.position;
@@ -422,7 +428,7 @@ void RenderContext::DrawBillboards(TextureID texture, std::span<const BillboardQ
         _impl->queues.ParticleEmitters().push_back(
             {.gpuBuffer    = slotBuf,
              .maxParticles = count,
-             .params       = {.textureIndex = textureIndex, .alignment = static_cast<Slang::ParticleAlignment>(alignment), .blendMode = blendMode},
+             .params       = {.textureIndex = textureIndex, .alignment = GpuPack::ToGpuParticleAlignment(alignment), .blendMode = blendMode},
              .simulate     = false}
         );
     }

@@ -43,6 +43,7 @@
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
+#include <Zahlen/Render/ParticleEmitterDesc.hpp>
 #include <Zahlen/Render/Types.hpp>
 #include <Zahlen/Render/Vertex.hpp>
 #include <Zahlen/Threading/Mutex.hpp>
@@ -222,7 +223,7 @@ struct RenderContext::Impl: Renderer {
     struct BillboardSlot {
         uint32_t           textureIndex = 0;
         uint32_t           blendMode    = 0;
-        uint32_t           alignment    = 0;
+        ParticleAlignment  alignment    = ParticleAlignment::CameraBillboard;
         uint32_t           serial       = 0;
         PerFrame<BufferID> buffers {};
         PerFrame<uint32_t> capacities {};

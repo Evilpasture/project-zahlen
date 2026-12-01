@@ -27,7 +27,6 @@
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
-#include <Zahlen/Render/GpuEnums.hpp>
 #include <Zahlen/Render/Types.hpp>
 #include <array>
 #include <cstdint>

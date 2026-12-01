@@ -21,9 +21,16 @@
 #include <Zahlen/Math/Vec2.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
-#include <Zahlen/Render/GpuEnums.hpp>
 
 namespace ZHLN {
+
+// How an emitted billboard faces the world. Authored vocabulary, so it is sized by
+// the C++ ABI; GpuPack maps it to the shader's own enum at submit.
+enum class ParticleAlignment : uint8_t {
+    CameraBillboard = 0,
+    VelocityStretched,
+    GroundFlat,
+};
 
 // One particle emitter's physics. Field for field what the update and render passes
 // need; the order here is the author's order, not the shader's.
