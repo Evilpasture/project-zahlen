@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "GLTFAssets.hpp"
+#include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <algorithm>
 #include <array>

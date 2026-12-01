@@ -13,8 +13,9 @@ Configure-time mode (no arguments):
   3. Verifies CMake hidden-visibility presets, -Wl,--exclude-libs,ALL, version
      script wiring, OBJECT linkage for ZHLN_API sub-libraries, mimalloc host-only
      scoping, and zero private-archive links in consumer directories.
-  4. Holds include/Zahlen/FileSystem/ outside the engine: zahlen_filesystem is a
-     STATIC host archive, its declarations are not ZHLN_API, the version script
+  4. Holds the filesystem outside the engine: zahlen_filesystem is a STATIC host
+     archive whose headers live in src/filesystem/include/ (never in
+     include/Zahlen/), its declarations are not ZHLN_API, the version script
      names no ZHLN::FS symbol, zahlen_engine never links it, and every consumer
      that includes a FileSystem header carries the archive itself.
 
@@ -929,16 +930,17 @@ def check_cmake_invariants(errors: list[str]) -> None:
                     errors.append(f"{rel}: consumer target links private engine target '{hit}'")
 
 
-    # include/Zahlen/FileSystem/ is a host library, not part of the DSO. Four
-    # rules keep it out of the engine's ABI, and a fifth keeps a consumer that
-    # includes it from reaching for it through the .so.
+    # The filesystem is a host library, not part of the DSO, and not part of the
+    # engine SDK either. Four rules keep it out of the engine's ABI, a fifth
+    # keeps a consumer that includes it from reaching for it through the .so, and
+    # two keep it from creeping back into include/Zahlen/.
     fs_cm = _strip_cmake_comments((ROOT / "src/filesystem/CMakeLists.txt").read_text(encoding="utf-8"))
     if not re.search(r"\badd_library\s*\(\s*zahlen_filesystem\s+STATIC\b", fs_cm):
         errors.append(
             "src/filesystem/CMakeLists.txt: zahlen_filesystem must be a STATIC host library "
             "(as an OBJECT library its objects enter libzahlen_engine)"
         )
-    for header in sorted((ROOT / "include/Zahlen/FileSystem").glob("*.hpp")):
+    for header in sorted((ROOT / "src/filesystem/include/Zahlen/FileSystem").glob("*.hpp")):
         if "ZHLN_API" in header.read_text(encoding="utf-8"):
             errors.append(
                 f"{header.relative_to(ROOT).as_posix()}: host filesystem declarations must not be ZHLN_API "
@@ -955,24 +957,57 @@ def check_cmake_invariants(errors: list[str]) -> None:
         _strip_cmake_comments((ROOT / "src/engine/CMakeLists.txt").read_text(encoding="utf-8")),
     ):
         errors.append("src/engine/CMakeLists.txt: zahlen_engine must not link zahlen_filesystem")
-    for folder in CONSUMER_DIRS:
-        base = ROOT / folder
-        if not base.is_dir():
+    for spelling, reason in (
+        ("Zahlen/FileSystem/", "includes <Zahlen/FileSystem/...>"),
+        ("Zahlen/HostAssets.hpp", "includes <Zahlen/HostAssets.hpp>"),
+    ):
+        for folder in CONSUMER_DIRS:
+            base = ROOT / folder
+            if not base.is_dir():
+                continue
+            for source in sorted(base.rglob("*")):
+                if not source.is_file() or source.suffix not in SOURCE_SUFFIXES:
+                    continue
+                if spelling not in source.read_text(encoding="utf-8", errors="ignore"):
+                    continue
+                owner = source.parent
+                while owner != ROOT and not (owner / "CMakeLists.txt").is_file():
+                    owner = owner.parent
+                cm_txt = owner / "CMakeLists.txt"
+                if not cm_txt.is_file() or "zahlen_filesystem" not in cm_txt.read_text(encoding="utf-8"):
+                    errors.append(
+                        f"{source.relative_to(ROOT).as_posix()}: {reason} but "
+                        f"{cm_txt.relative_to(ROOT).as_posix()} does not link zahlen_filesystem"
+                    )
+
+    # ...and it may not creep back into the SDK. `include/Zahlen/` is what the
+    # engine exposes: an interface root that named <Zahlen/FileSystem/...> would
+    # make every consumer of the engine resolve a header only the host archive
+    # provides, which is the coupling this layout exists to remove.
+    for header in sorted((ROOT / "include/Zahlen").rglob("*.hpp")):
+        if "Zahlen/FileSystem/" in header.read_text(encoding="utf-8", errors="ignore"):
+            errors.append(
+                f"{header.relative_to(ROOT).as_posix()}: the engine SDK must not include "
+                "<Zahlen/FileSystem/...> (host headers live under src/filesystem/include/)"
+            )
+    # Host glue is named, not guessed: a `Host*` header in the SDK is only
+    # acceptable when it carries interface data, never host policy. The provider
+    # and the importer registry that used to live in include/Zahlen/COM/ are now
+    # one class, app/include/Zahlen/HostAssets.hpp, where the host is.
+    for header in sorted((ROOT / "include/Zahlen").rglob("Host*.hpp")):
+        if header.name in HOST_DATA_HEADERS:
             continue
-        for source in sorted(base.rglob("*")):
-            if not source.is_file() or source.suffix not in SOURCE_SUFFIXES:
-                continue
-            if "Zahlen/FileSystem/" not in source.read_text(encoding="utf-8", errors="ignore"):
-                continue
-            owner = source.parent
-            while owner != ROOT and not (owner / "CMakeLists.txt").is_file():
-                owner = owner.parent
-            cm_txt = owner / "CMakeLists.txt"
-            if not cm_txt.is_file() or "zahlen_filesystem" not in cm_txt.read_text(encoding="utf-8"):
-                errors.append(
-                    f"{source.relative_to(ROOT).as_posix()}: includes <Zahlen/FileSystem/...> but "
-                    f"{cm_txt.relative_to(ROOT).as_posix()} does not link zahlen_filesystem"
-                )
+        errors.append(
+            f"{header.relative_to(ROOT).as_posix()}: host implementations belong with the host "
+            "(app/include/Zahlen/HostAssets.hpp), not in the engine SDK"
+        )
+
+
+# `Host*` headers that are allowed in the SDK because they declare data the COM
+# interfaces exchange -- plain structs and string views -- rather than host
+# policy. A header that mounts a pak, opens a path or owns a filesystem may not
+# be here.
+HOST_DATA_HEADERS = frozenset({"HostTypes.hpp"})
 
 
 def _demangle(sym: str) -> str:

@@ -320,15 +320,19 @@ struct GLTFAssetsSuite {
                 std::ofstream f(root / "models/pixel.png", std::ios::binary);
                 f.write(reinterpret_cast<const char*>(Test::GLTFPNG.data()), Test::GLTFPNG.size());
             }
-            ExpectTrue(assets.MountDirectory(std::string_view(root.string())).HasValue());
-            auto split = GLTF::Read(assets, "models/model.gltf");
+            // The library caches; it does not mount. The core VFS overload is
+            // the one a cook tool or a test uses to name the bytes.
+            FS::VirtualFileSystem vfs;
+            if (!ExpectTrue(vfs.MountDirectory(root.string()).has_value()))
+                return {};
+            auto split = GLTF::Read(vfs, "models/model.gltf");
             if (ExpectTrue(split.has_value())) {
                 ExpectEq(split->primitives.size(), doc->primitives.size());
                 ExpectEq(split->textures[0].rgba.size(), size_t(4));
             }
             // Unmounted raw OS path must not bypass the VFS boundary.
-            ExpectTrue(!GLTF::Read(assets, (root / "models/model.gltf").string()).has_value());
-            ExpectTrue(assets.UnmountDirectory(std::string_view(root.string())).HasValue());
+            ExpectTrue(!GLTF::Read(vfs, (root / "models/model.gltf").string()).has_value());
+            ExpectTrue(vfs.UnmountDirectory(root.string()).has_value());
             std::filesystem::remove_all(root);
             auto conflict                        = *doc;
             conflict.options.emissiveFactorScale = 1;

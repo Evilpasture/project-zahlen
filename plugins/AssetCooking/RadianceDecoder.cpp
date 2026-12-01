@@ -6,7 +6,7 @@
 #include "EnvironmentPreparation.hpp"
 #include <Image/Image.hpp>
 #include <Zahlen/Core/Hash.hpp>
-#include <Zahlen/COM/IAssetLibrary.hpp>
+#include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/FileSystem/VFS.hpp>
 #include <array>
 #include <charconv>
@@ -508,11 +508,11 @@ auto ReadEnvironmentImage(const FS::VirtualFileSystem& vfs, std::string_view vir
     return DecodeRadiance(bytes);
 }
 
-auto ReadEnvironmentImage(const COM::IAssetLibrary& assets, std::string_view virtualPath) -> std::expected<EnvironmentImage, ErrorCode> {
+auto ReadEnvironmentImage(const COM::IAssetFileProvider& files, std::string_view virtualPath) -> std::expected<EnvironmentImage, ErrorCode> {
     if (virtualPath.empty()) {
         return std::unexpected(RadianceAssetError::NotFound);
     }
-    const auto opened = assets.OpenVirtualFile(COM::StringView(virtualPath));
+    const auto opened = files.OpenVirtualFile(COM::StringView(virtualPath));
     if (!opened) {
         return std::unexpected(MapVfsError(opened.error()));
     }

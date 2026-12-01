@@ -18,7 +18,7 @@ class DefaultPreset {
     auto operator=(const DefaultPreset&) -> DefaultPreset&                          = delete;
     DefaultPreset(DefaultPreset&&) noexcept                                         = default;
     auto                      operator=(DefaultPreset&&) noexcept -> DefaultPreset& = default;
-    void                      BuildFallbackScene(COM::IEngine&, Scene::InstantiateOptions options = {});
+    void BuildFallbackScene(COM::IEngine&, COM::IAssetImporters&, Scene::InstantiateOptions options = {});
     [[nodiscard]] static auto FallbackScene() noexcept -> const Scene::Document&;
     void                      Update(COM::IEngine&, float dt);
     [[nodiscard]] auto        DrawUI(COM::IEngine&, HostUI&, float dt) -> COM::Result<void>;

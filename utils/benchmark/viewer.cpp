@@ -4,10 +4,10 @@
 #include <Benchmark/Viewer/BenchmarkViewer.hpp>
 #include <cstdio>
 #include <Zahlen/COM/EngineFactory.hpp>
-#include <Zahlen/COM/HostAssetFileProvider.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/ConfigCli.hpp>
 #include <Zahlen/Error.hpp>
+#include <Zahlen/HostAssets.hpp>
 #include <Zahlen/HostRunner.hpp>
 #include <UI/HostUI.hpp>
 #include <array>
@@ -32,9 +32,12 @@ auto Run(const ZHLN::EngineConfig& config, uint32_t frames) -> std::expected<voi
         return std::unexpected(created.error());
     auto                   engine = std::move(*created);
 
-    // The engine owns no store: hand it the host's VFS-backed provider, which
-    // mounts data/base.pak when present and lives as long as the engine holds it.
-    engine->Assets()->SetFileProvider(COM::MakeHostAssetFileProvider());
+    // The host owns the mounts and the formats; the engine caches what an
+    // importer registers and never sees a path.
+    auto hostAssets = Host::HostAssets::Create();
+    if (!hostAssets) {
+        return std::unexpected(COM::Error::AllocationFailed);
+    }
 
     HostUI                 host(*engine.Get());
     Bench::Viewer viewer;

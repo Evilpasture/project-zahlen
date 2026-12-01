@@ -12,18 +12,18 @@
 #include <unordered_map>
 #include <vector>
 
-namespace ZHLN::COM { struct IAssetFileProvider; struct IAssetLibrary; }
+namespace ZHLN::COM { struct IAssetFileProvider; }
 namespace ZHLN::FS { class VirtualFileSystem; }
 
 namespace ZHLN::BSP {
 
 // Virtual File System adapter for resolving Source engine materials, textures,
-// and models across an embedded BSP pakfile (Lump 40) layered over a core VFS
-// (`COM::IAssetLibrary` or `FS::VirtualFileSystem`).
+// and models across an embedded BSP pakfile (Lump 40) layered over the host's
+// provider (`COM::IAssetFileProvider`) or a core `FS::VirtualFileSystem`.
 //
 // Never accesses the host OS filesystem directly: hosts mount Source game/mod
-// directories into the engine VFS (with `caseInsensitive = true` when serving
-// mixed-case Source assets on POSIX hosts) and optionally pass a `virtualPrefix`.
+// directories (with `caseInsensitive = true` when serving mixed-case Source
+// assets on POSIX hosts) and optionally pass a `virtualPrefix`.
 class SourceVFS {
   public:
     SourceVFS() = default;
@@ -34,9 +34,6 @@ class SourceVFS {
     // whose mounts the host actually owns.
     explicit SourceVFS(const COM::IAssetFileProvider& files, std::string_view virtualPrefix = {})
         : _files(&files), _virtualPrefix(NormalizePath(virtualPrefix)) {}
-
-    explicit SourceVFS(const COM::IAssetLibrary& assets, std::string_view virtualPrefix = {})
-        : _assets(&assets), _virtualPrefix(NormalizePath(virtualPrefix)) {}
 
     explicit SourceVFS(const FS::VirtualFileSystem& vfs, std::string_view virtualPrefix = {})
         : _vfs(&vfs), _virtualPrefix(NormalizePath(virtualPrefix)) {}
@@ -85,7 +82,6 @@ class SourceVFS {
     void               IndexPakfile(std::span<const std::byte> pakData);
 
     const COM::IAssetFileProvider* _files  = nullptr;
-    const COM::IAssetLibrary*      _assets = nullptr;
     const FS::VirtualFileSystem*   _vfs    = nullptr;
     std::string                    _virtualPrefix;
     // Map from normalized lowercase path -> pakfile entry

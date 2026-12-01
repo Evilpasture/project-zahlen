@@ -10,7 +10,7 @@
 // Strictly VFS/bytes-only: never reads from the host OS filesystem directly.
 
 #include "SVGTypes.hpp"
-#include <Zahlen/COM/IAssetLibrary.hpp>
+#include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/Core/COM/ArrayView.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
@@ -51,7 +51,7 @@ struct ISvgRasterizer : COM::IObject {
     ) const noexcept = 0;
 
     [[nodiscard]] virtual COM::Result<Size> MeasureVirtualFile(
-        COM::IAssetLibrary* assets,
+        COM::IAssetFileProvider* files,
         COM::StringView     virtualPath
     ) const noexcept = 0;
 
@@ -68,7 +68,7 @@ struct ISvgRasterizer : COM::IObject {
     ) const noexcept = 0;
 
     [[nodiscard]] virtual COM::Result<COM::IArrayView<uint8_t>*> RasterizeVirtualFileRaw(
-        COM::IAssetLibrary* assets,
+        COM::IAssetFileProvider* files,
         COM::StringView     virtualPath,
         uint32_t            width,
         uint32_t            height,
@@ -87,14 +87,14 @@ struct ISvgRasterizer : COM::IObject {
     }
 
     [[nodiscard]] auto RasterizeVirtualFile(
-        COM::IAssetLibrary* assets,
+        COM::IAssetFileProvider* files,
         COM::StringView     virtualPath,
         uint32_t            width,
         uint32_t            height,
         FitMode             fit,
         AlphaMode           alpha
     ) const -> std::expected<std::vector<uint8_t>, ErrorCode> {
-        return COM::CollectArrayView<uint8_t>(RasterizeVirtualFileRaw(assets, virtualPath, width, height, fit, alpha));
+        return COM::CollectArrayView<uint8_t>(RasterizeVirtualFileRaw(files, virtualPath, width, height, fit, alpha));
     }
 
     // Rasterizes straight-alpha RGBA8888 and uploads directly to `graphics`.
@@ -110,7 +110,7 @@ struct ISvgRasterizer : COM::IObject {
 
     [[nodiscard]] virtual COM::Result<TextureID> UploadVirtualTexture(
         COM::IGraphicsDevice* graphics,
-        COM::IAssetLibrary*   assets,
+        COM::IAssetFileProvider* files,
         COM::StringView       name,
         COM::StringView       virtualPath,
         uint32_t              width,

@@ -21,7 +21,7 @@
 // throws (the tree builds -fno-exceptions) and nothing aborts.
 
 #include "SVGTypes.hpp"
-#include <Zahlen/COM/IAssetLibrary.hpp>
+#include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/Error.hpp>
 #include <Zahlen/FileSystem/VFS.hpp>
 #include <cstdint>
@@ -167,7 +167,7 @@ class Rasterizer {
     [[nodiscard]] auto LoadString(std::string_view svgText) const noexcept -> std::expected<Document, ErrorCode>;
 
     // Parses an SVG strictly from the provided VFS. Never touches the OS filesystem directly.
-    [[nodiscard]] auto LoadVirtual(const COM::IAssetLibrary& assets, std::string_view virtualPath) const noexcept
+    [[nodiscard]] auto LoadVirtual(const COM::IAssetFileProvider& files, std::string_view virtualPath) const noexcept
         -> std::expected<Document, ErrorCode>;
     [[nodiscard]] auto LoadVirtual(const FS::VirtualFileSystem& vfs, std::string_view virtualPath) const noexcept
         -> std::expected<Document, ErrorCode>;
@@ -181,7 +181,7 @@ class Rasterizer {
     ) const noexcept -> std::expected<Raster, ErrorCode>;
 
     [[nodiscard]] auto RasterizeVirtual(
-        const COM::IAssetLibrary& assets,
+        const COM::IAssetFileProvider& files,
         std::string_view          virtualPath,
         uint32_t                  width,
         uint32_t                  height,
@@ -209,7 +209,7 @@ class Rasterizer {
 
 [[nodiscard]] auto LoadData(std::span<const uint8_t> svg, const Options& options = {}) noexcept -> std::expected<Document, ErrorCode>;
 [[nodiscard]] auto LoadString(std::string_view svgText, const Options& options = {}) noexcept -> std::expected<Document, ErrorCode>;
-[[nodiscard]] auto LoadVirtual(const COM::IAssetLibrary& assets, std::string_view virtualPath, const Options& options = {}) noexcept
+[[nodiscard]] auto LoadVirtual(const COM::IAssetFileProvider& files, std::string_view virtualPath, const Options& options = {}) noexcept
     -> std::expected<Document, ErrorCode>;
 [[nodiscard]] auto LoadVirtual(const FS::VirtualFileSystem& vfs, std::string_view virtualPath, const Options& options = {}) noexcept
     -> std::expected<Document, ErrorCode>;
@@ -224,7 +224,7 @@ class Rasterizer {
 ) noexcept -> std::expected<Raster, ErrorCode>;
 
 [[nodiscard]] auto RasterizeVirtual(
-    const COM::IAssetLibrary& assets,
+    const COM::IAssetFileProvider& files,
     std::string_view          virtualPath,
     uint32_t                  width,
     uint32_t                  height,

@@ -36,16 +36,11 @@ class BSPPlugin final : public COM::Implements<BSPPlugin, COM::IAppLayer, COM::I
     // --- COM::IAppLayer ------------------------------------------------------
 
     auto OnStart(COM::IEngine* engine) noexcept -> COM::Result<void> override {
-        // The host's registry is where dispatch lives now. The engine registry
-        // is still fed so nothing that uses it changes until it is deleted.
+        // The host's registry is the only registry: it is where dispatch lives
+        // and where a path becomes a format. A plugin created without services
+        // (a tool that calls it directly) simply is not registered anywhere.
         if (_services.importers != nullptr) {
             if (const auto reg = _services.importers->Register(static_cast<COM::IAssetImporter*>(this)); !reg.HasValue()) {
-                return reg.error;
-            }
-        }
-        if (engine != nullptr && engine->Assets() != nullptr) {
-            if (const auto reg = engine->Assets()->RegisterImporter(static_cast<COM::IAssetImporter*>(this));
-                !reg.HasValue()) {
                 return reg.error;
             }
         }
@@ -69,9 +64,6 @@ class BSPPlugin final : public COM::Implements<BSPPlugin, COM::IAppLayer, COM::I
             (void)_services.importers->Unregister(static_cast<COM::IAssetImporter*>(this));
         }
         if (engine != nullptr) {
-            if (engine->Assets() != nullptr) {
-                (void)engine->Assets()->UnregisterImporter(static_cast<COM::IAssetImporter*>(this));
-            }
             if (engine->Graphics() != nullptr) {
                 UnloadTextures(engine->Graphics());
             }
@@ -107,10 +99,12 @@ class BSPPlugin final : public COM::Implements<BSPPlugin, COM::IAppLayer, COM::I
             return parsed.error;
         }
 
+        // Embedded pakfile entries resolve first; anything the map references
+        // but does not embed comes from the host's provider, the only thing
+        // that can open a path.
         auto prepared = BSP::DecodeAssets(
             std::span<const std::byte>(bytes.data, bytes.size),
-            files != nullptr ? BSP::SourceVFS(*files, assetOpts.import.virtualPrefix)
-                             : BSP::SourceVFS(*assets, assetOpts.import.virtualPrefix),
+            files != nullptr ? BSP::SourceVFS(*files, assetOpts.import.virtualPrefix) : BSP::SourceVFS {},
             std::string_view(virtualPath.data, virtualPath.size),
             assetOpts.import
         );

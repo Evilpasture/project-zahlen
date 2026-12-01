@@ -160,7 +160,7 @@ template <COM::DynamicPrimitiveShape ShapeT>
     COM::IGraphicsDevice&     graphics,
     const Document&           description,
     const InstantiateOptions& options,
-    COM::IAssetImporters*     importers
+    COM::IAssetImporters&     importers
 ) -> std::expected<void, ErrorCode> {
     for (const auto& entity: description.entities) {
         if (entity.shape != ShapeKind::Prefab)
@@ -172,27 +172,18 @@ template <COM::DynamicPrimitiveShape ShapeT>
         if (existing.HasValue() && existing.value.gpuResourcesReady)
             continue;
 
-        // With a host registry in hand, the path is opened on the host's
-        // provider and dispatched to whichever importer claims the format; the
-        // engine is not asked for the file at all.
-        COM::Result<uint64_t> loaded {};
-        if (importers != nullptr) {
-            loaded = options.buildBLAS
-                         ? importers->LoadFromVirtualPath(&assets, &graphics, sourceView)
-                         : importers->LoadFromVirtualPath(
-                               &assets, &graphics, sourceView,
-                               COM::InChain(COM::AssetImportOptions {.buildBLAS = false, .buildColliders = true})
-                           );
-            if (!options.buildBLAS && !loaded.HasValue() && loaded.error == ErrorCode(COM::Error::UnsupportedExtension)) {
-                loaded = importers->LoadFromVirtualPath(&assets, &graphics, sourceView);
-            }
-        } else {
-            loaded = options.buildBLAS
-                         ? assets.LoadPrefab(sourceView)
-                         : assets.LoadPrefab(sourceView, COM::AssetImportOptions {.buildBLAS = false, .buildColliders = true});
-            if (!options.buildBLAS && !loaded.HasValue() && loaded.error == ErrorCode(COM::Error::UnsupportedExtension)) {
-                loaded = assets.LoadPrefab(sourceView);
-            }
+        // The host's registry opens the path on the host's provider and
+        // dispatches it to whichever importer claims the format; the engine is
+        // asked only to cache what comes back.
+        COM::Result<uint64_t> loaded =
+            options.buildBLAS
+                ? importers.LoadFromVirtualPath(&assets, &graphics, sourceView)
+                : importers.LoadFromVirtualPath(
+                      &assets, &graphics, sourceView,
+                      COM::InChain(COM::AssetImportOptions {.buildBLAS = false, .buildColliders = true})
+                  );
+        if (!options.buildBLAS && !loaded.HasValue() && loaded.error == ErrorCode(COM::Error::UnsupportedExtension)) {
+            loaded = importers.LoadFromVirtualPath(&assets, &graphics, sourceView);
         }
         if (!loaded.HasValue())
             return std::unexpected(Error::PrefabNotFound);
@@ -224,8 +215,8 @@ auto Instantiate(
     COM::IGraphicsDevice& graphics,
     COM::ISimulation&     simulation,
     const Document&       description,
-    InstantiateOptions    options,
-    COM::IAssetImporters* importers
+    COM::IAssetImporters& importers,
+    InstantiateOptions    options
 ) -> std::expected<Instance, ErrorCode> {
     Instance instance;
     instance.entities.reserve(description.entities.size());
@@ -485,9 +476,11 @@ auto Instantiate(
     return instance;
 }
 
-auto Instantiate(COM::IEngine& engine, const Document& description, InstantiateOptions options, COM::IAssetImporters* importers)
+auto Instantiate(COM::IEngine& engine, const Document& description, COM::IAssetImporters& importers, InstantiateOptions options)
     -> std::expected<Instance, ErrorCode> {
-    return Instantiate(*engine.Entities(), *engine.Assets(), *engine.Graphics(), *engine.Simulation(), description, options, importers);
+    return Instantiate(
+        *engine.Entities(), *engine.Assets(), *engine.Graphics(), *engine.Simulation(), description, importers, options
+    );
 }
 auto Extract(const ZHLN::Camera& camera, const GraphicsSettings& gfx, const COM::IEntities& entities, MaterialLookup materials) -> Document {
     return ExtractSnapshot(camera, gfx, entities, materials);

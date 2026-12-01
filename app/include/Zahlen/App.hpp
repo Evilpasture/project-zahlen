@@ -9,6 +9,7 @@
 // dynamically loaded COM::IAppLayer shared-library plugins. UI is not coupled
 // here; UI-using hosts compose extensions/UI explicitly.
 #include <Zahlen/AppOutcome.hpp>
+#include <Zahlen/COM/PluginServices.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/COM/IPlugin.hpp>
@@ -65,6 +66,7 @@ auto InvokeAppCallback(Fn&& fn, Args&&... args) -> std::expected<void, ErrorCode
 template <typename T>
 concept AppLayer =
     requires(std::remove_cvref_t<T>& layer, COM::IEngine& engine) { layer.Start(engine); } ||
+    requires(std::remove_cvref_t<T>& layer, COM::IEngine& engine, const COM::PluginServices& services) { layer.Start(engine, services); } ||
     requires(std::remove_cvref_t<T>& layer, COM::IEngine& engine, float dt) { layer.Tick(engine, dt); } ||
     requires(std::remove_cvref_t<T>& layer, COM::IEngine& engine, float dt) { layer.BeforeRender(engine, dt); } ||
     requires(std::remove_cvref_t<T>& layer, COM::IEngine& engine) { layer.AfterTick(engine); } ||
@@ -202,20 +204,45 @@ class ZHLN_STATIC_API App {
     // --- Lifecycle, layers, and dynamic COM plugins --------------------------
     auto Install(std::nullptr_t) -> App& { return *this; }
 
+    // Runs after engine creation and before any layer starts. An installer may
+    // take the engine alone, or the engine plus the host's COM::PluginServices
+    // -- the same payload a plugin gets, carrying the host's file provider and
+    // importer registry. It is for hosts that have to mount something (a
+    // scripts directory, a mods folder) before a layer asks for it.
     template <typename Installer>
         requires(!std::same_as<std::remove_cvref_t<Installer>, std::nullptr_t> &&
                  std::copy_constructible<std::decay_t<Installer>> &&
-                 std::invocable<std::decay_t<Installer>&, COM::IEngine&> &&
-                 TemplatedDetail::kValidAppCallbackReturn<std::invoke_result_t<std::decay_t<Installer>&, COM::IEngine&>>)
+                 (std::invocable<std::decay_t<Installer>&, COM::IEngine&> ||
+                  std::invocable<std::decay_t<Installer>&, COM::IEngine&, const COM::PluginServices&>))
     auto Install(Installer&& installer) -> App& {
         using Stored = std::decay_t<Installer>;
         if constexpr (requires(const Stored& fn) { static_cast<bool>(fn); }) {
             if (!installer) return *this;
         }
-        _installers.push_back([fn = Stored(std::forward<Installer>(installer))](COM::IEngine& engine) mutable
-                              -> std::expected<void, ErrorCode> {
-            return TemplatedDetail::InvokeAppCallback(fn, engine);
-        });
+        // The return shape is checked per arity, inside the branch that makes
+        // the call well-formed: std::invoke_result_t is not SFINAE-friendly, so
+        // asking for both arities up front would reject a one-argument installer.
+        _installers.push_back(
+            [fn = Stored(std::forward<Installer>(installer))](COM::IEngine& engine, const COM::PluginServices& services) mutable
+                -> std::expected<void, ErrorCode> {
+                if constexpr (std::invocable<Stored&, COM::IEngine&, const COM::PluginServices&>) {
+                    static_assert(
+                        TemplatedDetail::kValidAppCallbackReturn<
+                            std::invoke_result_t<Stored&, COM::IEngine&, const COM::PluginServices&>>,
+                        "An installer returns void, COM::Result<void> or std::expected<void, ErrorCode>."
+                    );
+                    (void)services;
+                    return TemplatedDetail::InvokeAppCallback(fn, engine, services);
+                } else {
+                    static_assert(
+                        TemplatedDetail::kValidAppCallbackReturn<std::invoke_result_t<Stored&, COM::IEngine&>>,
+                        "An installer returns void, COM::Result<void> or std::expected<void, ErrorCode>."
+                    );
+                    (void)services;
+                    return TemplatedDetail::InvokeAppCallback(fn, engine);
+                }
+            }
+        );
         return *this;
     }
 
@@ -232,8 +259,14 @@ class ZHLN_STATIC_API App {
         using Stored = std::remove_cvref_t<Layer>;
         LayerSlot slot;
         slot.state = std::make_shared<Stored>(std::forward<Layer>(layer));
-        if constexpr (requires(Stored& l, COM::IEngine& engine) { l.Start(engine); }) {
-            slot.start = [](void* state, COM::IEngine& engine) -> std::expected<void, ErrorCode> {
+        if constexpr (requires(Stored& l, COM::IEngine& engine, const COM::PluginServices& services) { l.Start(engine, services); }) {
+            slot.start = [](void* state, COM::IEngine& engine, const COM::PluginServices& services) -> std::expected<void, ErrorCode> {
+                return TemplatedDetail::InvokeAppCallback(
+                    [](Stored& l, COM::IEngine& e, const COM::PluginServices& s) -> decltype(auto) { return l.Start(e, s); },
+                    *static_cast<Stored*>(state), engine, services);
+            };
+        } else if constexpr (requires(Stored& l, COM::IEngine& engine) { l.Start(engine); }) {
+            slot.start = [](void* state, COM::IEngine& engine, const COM::PluginServices&) -> std::expected<void, ErrorCode> {
                 return TemplatedDetail::InvokeAppCallback(
                     [](Stored& l, COM::IEngine& e) -> decltype(auto) { return l.Start(e); },
                     *static_cast<Stored*>(state), engine);
@@ -296,8 +329,8 @@ class ZHLN_STATIC_API App {
     template <typename StartFn>
         requires(!std::same_as<std::remove_cvref_t<StartFn>, std::nullptr_t> &&
                  std::copy_constructible<std::decay_t<StartFn>> &&
-                 std::invocable<std::decay_t<StartFn>&, COM::IEngine&> &&
-                 TemplatedDetail::kValidAppCallbackReturn<std::invoke_result_t<std::decay_t<StartFn>&, COM::IEngine&>>)
+                 (std::invocable<std::decay_t<StartFn>&, COM::IEngine&> ||
+                  std::invocable<std::decay_t<StartFn>&, COM::IEngine&, const COM::PluginServices&>))
     auto OnStart(StartFn&& start) -> App& {
         using Stored = std::decay_t<StartFn>;
         if constexpr (requires(const Stored& fn) { static_cast<bool>(fn); }) {
@@ -306,9 +339,28 @@ class ZHLN_STATIC_API App {
                 return *this;
             }
         }
-        _start = [fn = Stored(std::forward<StartFn>(start))](COM::IEngine& engine) mutable
+        // _start is an EngineHook (engine + services), but almost every caller
+        // writes a one-argument start. Adapt per arity, exactly like Install and
+        // AddLayer, instead of forcing the payload on code that has no use for
+        // it -- and check the return shape inside the branch that compiles.
+        _start = [fn = Stored(std::forward<StartFn>(start))](COM::IEngine& engine, const COM::PluginServices& services) mutable
             -> std::expected<void, ErrorCode> {
-            return TemplatedDetail::InvokeAppCallback(fn, engine);
+            if constexpr (std::invocable<Stored&, COM::IEngine&, const COM::PluginServices&>) {
+                static_assert(
+                    TemplatedDetail::kValidAppCallbackReturn<
+                        std::invoke_result_t<Stored&, COM::IEngine&, const COM::PluginServices&>>,
+                    "A start callback returns void, COM::Result<void> or std::expected<void, ErrorCode>."
+                );
+                (void)services;
+                return TemplatedDetail::InvokeAppCallback(fn, engine, services);
+            } else {
+                static_assert(
+                    TemplatedDetail::kValidAppCallbackReturn<std::invoke_result_t<Stored&, COM::IEngine&>>,
+                    "A start callback returns void, COM::Result<void> or std::expected<void, ErrorCode>."
+                );
+                (void)services;
+                return TemplatedDetail::InvokeAppCallback(fn, engine);
+            }
         };
         return *this;
     }
@@ -406,7 +458,7 @@ class ZHLN_STATIC_API App {
   private:
     struct LayerSlot {
         std::shared_ptr<void>                                      state;
-        std::expected<void, ErrorCode> (*start)(void*, COM::IEngine&)              = nullptr;
+        std::expected<void, ErrorCode> (*start)(void*, COM::IEngine&, const COM::PluginServices&) = nullptr;
         std::expected<void, ErrorCode> (*tick)(void*, COM::IEngine&, float)        = nullptr;
         std::expected<void, ErrorCode> (*beforeRender)(void*, COM::IEngine&, float) = nullptr;
         std::expected<void, ErrorCode> (*afterTick)(void*, COM::IEngine&, float)   = nullptr;
@@ -434,7 +486,7 @@ class ZHLN_STATIC_API App {
         bool          isPlugin = false;
     };
 
-    using EngineHook = std::function<std::expected<void, ErrorCode>(COM::IEngine&)>;
+    using EngineHook = std::function<std::expected<void, ErrorCode>(COM::IEngine&, const COM::PluginServices&)>;
     using Update     = std::function<std::expected<void, ErrorCode>(COM::IEngine&, float)>;
 
     [[nodiscard]] static constexpr auto MakeSpan(int argc, char* argv[]) noexcept -> std::span<char* const> {

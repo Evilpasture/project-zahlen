@@ -28,7 +28,8 @@
 #include <Zahlen/Core/Reflection/Enums.hpp>
 #include <Zahlen/Input/Input.hpp>
 #include <Zahlen/App.hpp>
-#include <Zahlen/COM/IAssetLibrary.hpp>
+#include <Zahlen/COM/IAssetFileProvider.hpp>
+#include <Zahlen/COM/PluginServices.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/FileSystem/Paths.hpp>
@@ -831,17 +832,20 @@ auto main(int argc, char* argv[]) -> int {
         Session*                      session = nullptr;
         std::unique_ptr<ZHLN::HostUI> ui;
 
-        void Start(ZHLN::COM::IEngine& engine) {
+        void Start(ZHLN::COM::IEngine& engine, const ZHLN::COM::PluginServices& services) {
             ui              = std::make_unique<ZHLN::HostUI>(engine);
             session->hostUI = ui.get();
-            auto& assets    = *engine.Assets();
-            if (!assets.VirtualFileExists(ZHLN::Fonts::kVendoredFontVirtualPath)) {
+            if (services.files == nullptr) {
+                return;
+            }
+            auto& files = *services.files;
+            if (!files.VirtualFileExists(ZHLN::Fonts::kVendoredFontVirtualPath)) {
                 if (const auto found = ZHLN::FS::Paths::FindDataFile(ZHLN::Fonts::kVendoredFontDataRelPath)) {
                     const std::string fontsDir = found->parent_path().parent_path().string();
-                    (void)assets.MountDirectory(std::string_view(fontsDir), ZHLN::COM::MountDirectoryOptions {.virtualPrefix = "fonts"});
+                    (void)files.MountDirectory(std::string_view(fontsDir), "fonts", false);
                 }
             }
-            auto baked = ZHLN::Fonts::LoadBakedFont(assets, ZHLN::Fonts::VendoredDefaultFontSource());
+            auto baked = ZHLN::Fonts::LoadBakedFont(files, ZHLN::Fonts::VendoredDefaultFontSource());
             if (baked) {
                 ui->SetBakedFont(std::move(*baked));
             } else {

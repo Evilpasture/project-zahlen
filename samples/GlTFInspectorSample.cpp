@@ -13,7 +13,6 @@
 #include <CommandLine/CommandLine.hpp>
 #include <Signal/CrashHandler.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
-#include <Zahlen/COM/HostAssetFileProvider.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
@@ -27,6 +26,7 @@
 #include <Zahlen/FileSystem/Paths.hpp>
 #include <UI/GUI.hpp>
 #include <UI/HostUI.hpp>
+#include <Zahlen/HostAssets.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
@@ -54,6 +54,9 @@ namespace {
 
 struct InspectorState {
     ZHLN::COM::IEngine*           engine = nullptr;
+    // The host's provider: this sample opens dropped files through it and
+    // mounts their directory on it. It is not the engine's.
+    ZHLN::COM::IAssetFileProvider* files = nullptr;
     ZHLN::Animation::Context animCtx {};
     std::optional<ZHLN::GLTF::Document> document;
     ZHLN::GLTF::Asset             asset {};
@@ -81,10 +84,9 @@ struct InspectorState {
     }
 
     void LoadPath(std::string_view path) {
-        if (engine == nullptr) return;
-        auto&       assets      = *engine->Assets();
+        if (engine == nullptr || files == nullptr) return;
         std::string virtualPath = std::string(path);
-        if (!assets.VirtualFileExists(std::string_view(virtualPath))) {
+        if (!files->VirtualFileExists(std::string_view(virtualPath))) {
             std::filesystem::path hostPath(path);
             if (!std::filesystem::exists(hostPath)) {
                 if (const auto found = ZHLN::FS::Paths::FindDataFile("resources/assets/" + std::string(path))) {
@@ -93,16 +95,16 @@ struct InspectorState {
             }
             if (std::filesystem::exists(hostPath)) {
                 if (!mountedHostDir.empty()) {
-                    (void)assets.UnmountDirectory(std::string_view(mountedHostDir));
+                    (void)files->UnmountDirectory(std::string_view(mountedHostDir));
                     mountedHostDir.clear();
                 }
                 const std::filesystem::path dir = hostPath.has_parent_path() ? hostPath.parent_path() : std::filesystem::current_path();
                 mountedHostDir                  = dir.string();
-                (void)assets.MountDirectory(std::string_view(mountedHostDir), ZHLN::COM::MountDirectoryOptions {.virtualPrefix = "inspector"});
+                (void)files->MountDirectory(std::string_view(mountedHostDir), "inspector", false);
                 virtualPath = "inspector/" + hostPath.filename().string();
             }
         }
-        auto doc = ZHLN::GLTF::Read(assets, virtualPath);
+        auto doc = ZHLN::GLTF::Read(*files, virtualPath);
         if (!doc) {
             status = "Failed to decode: " + std::string(path);
             ZHLN::Log<ZHLN::LogSeverity::Error>("{}: {}", status, doc.error());
@@ -211,9 +213,13 @@ auto main(int argc, char* argv[]) -> int {
     }
     auto engine = std::move(*engineRes);
 
-    // The engine owns no store: hand it the host's VFS-backed provider, which
-    // mounts data/base.pak when present and lives as long as the engine holds it.
-    engine->Assets()->SetFileProvider(ZHLN::COM::MakeHostAssetFileProvider());
+    // The host owns the mounts and the formats. The engine caches what an
+    // importer registers and never sees a path -- there is nothing to hand it.
+    auto hostAssets = ZHLN::Host::HostAssets::Create();
+    if (!hostAssets) {
+        std::println(stderr, "Failed to create the host asset context.");
+        return EXIT_FAILURE;
+    }
 
     const ZHLN::WindowID primary = engine->PrimaryWindow();
     if (!engineConfig.headless) {
@@ -222,13 +228,13 @@ auto main(int argc, char* argv[]) -> int {
 
     ZHLN::HostUI hostUI(*engine);
 #if defined(ZHLN_HAS_FONTS)
-    if (!engine->Assets()->VirtualFileExists(ZHLN::Fonts::kVendoredFontVirtualPath)) {
+    if (!hostAssets->VirtualFileExists(ZHLN::Fonts::kVendoredFontVirtualPath)) {
         if (const auto found = ZHLN::FS::Paths::FindDataFile(ZHLN::Fonts::kVendoredFontDataRelPath)) {
             const std::string fontsDir = found->parent_path().parent_path().string();
-            (void)engine->Assets()->MountDirectory(std::string_view(fontsDir), ZHLN::COM::MountDirectoryOptions {.virtualPrefix = "fonts"});
+            (void)hostAssets->MountDirectory(std::string_view(fontsDir), "fonts", false);
         }
     }
-    if (auto fontAsset = ZHLN::Fonts::LoadBakedFont(*engine->Assets(), ZHLN::Fonts::VendoredDefaultFontSource()); !fontAsset) {
+    if (auto fontAsset = ZHLN::Fonts::LoadBakedFont(*hostAssets, ZHLN::Fonts::VendoredDefaultFontSource()); !fontAsset) {
         ZHLN::Log<ZHLN::LogSeverity::Warning>("Font asset failed to load ({}), using embedded default.", fontAsset.error());
     } else {
         hostUI.SetBakedFont(std::move(*fontAsset));
@@ -248,7 +254,11 @@ auto main(int argc, char* argv[]) -> int {
         }
     );
 
-    InspectorState state {.engine = engine.Get(), .lastGeneration = engine->DeviceGeneration()};
+    InspectorState state {
+        .engine         = engine.Get(),
+        .files          = hostAssets->Files(),
+        .lastGeneration = engine->DeviceGeneration(),
+    };
     engine->SetFileDropCallback(primary, &OnFileDrop, &state);
     if (!initialModel.empty()) {
         state.LoadPath(initialModel);

@@ -20,7 +20,7 @@ filesystem directly:
      (in-memory text/byte spans), never through an OS file open.
 
 Hosts own mount policy (`IAssetFileProvider::MountDirectory` /
-`HostAssetFileProvider`, or `MountPak`) and pass the provider, a virtual path or
+`Host::HostAssets`, or `MountPak`) and pass the provider, a virtual path or
 a byte span across the plugin boundary. Nothing under `plugins/` asks the engine
 for a file: the engine has no file surface left to ask.
 """

@@ -4,7 +4,6 @@
 #include "GLTFOptions.hpp"
 #include <Zahlen/COM/AssetTypes.hpp>
 #include <Zahlen/COM/IAssetFileProvider.hpp>
-#include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Core/ErrorCode.hpp>
 #include <Zahlen/FileSystem/VFS.hpp>
@@ -90,15 +89,6 @@ struct Document {
     const COM::IAssetFileProvider* files   = nullptr
 ) -> std::expected<Document, ErrorCode>;
 
-// Kept for callers that still hold the engine's asset library; the plugin's own
-// entry points use the provider overload above.
-[[nodiscard]] auto Decode(
-    std::span<const uint8_t>  bytes,
-    std::string_view          virtualPath,
-    ImportOptions             options,
-    const COM::IAssetLibrary* assets
-) -> std::expected<Document, ErrorCode>;
-
 [[nodiscard]] auto Decode(
     std::span<const uint8_t>     bytes,
     std::string_view             virtualPath,
@@ -113,12 +103,6 @@ struct Document {
     const COM::IAssetFileProvider& files,
     std::string_view               virtualPath,
     ImportOptions                  options = {}
-) -> std::expected<Document, ErrorCode>;
-
-[[nodiscard]] auto Read(
-    const COM::IAssetLibrary& assets,
-    std::string_view          virtualPath,
-    ImportOptions             options = {}
 ) -> std::expected<Document, ErrorCode>;
 
 [[nodiscard]] auto Read(

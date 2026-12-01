@@ -22,7 +22,8 @@ struct TerrainDiagnostic {
     float               time       = 0;
     float               nextImpact = 0;
     float               dt         = 0;
-    auto                Start(COM::IEngine& engine, bool buildBLAS) -> std::expected<void, ErrorCode> {
+    auto                Start(COM::IEngine& engine, COM::IAssetImporters& importers, bool buildBLAS)
+        -> std::expected<void, ErrorCode> {
         auto description                  = FallbackScene::DefaultPreset::FallbackScene();
         description.name                  = "Host terrain and combat";
         description.camera                = {.position = {0, 18, 32}, .pitch = -22};
@@ -37,7 +38,7 @@ struct TerrainDiagnostic {
             stone.material.baseColor = {.35f, .3f, .25f, 1};
             description.entities.push_back(stone);
         }
-        if (auto scene = Scene::Instantiate(engine, description, {.buildBLAS = buildBLAS}); !scene)
+        if (auto scene = Scene::Instantiate(engine, description, importers, {.buildBLAS = buildBLAS}); !scene)
             return std::unexpected(scene.error());
         lightning.Start(engine);
         if (auto ready = explosions.Start(engine); !ready)

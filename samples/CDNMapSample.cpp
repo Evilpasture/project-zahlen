@@ -13,7 +13,6 @@
 #include <RemoteAsset/DiskCache.hpp>
 #include <Signal/CrashHandler.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
-#include <Zahlen/COM/HostAssetFileProvider.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
@@ -25,6 +24,7 @@
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Engine/Clock.hpp>
+#include <Zahlen/HostAssets.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Camera.hpp>
@@ -84,9 +84,13 @@ auto main(int argc, char* argv[]) -> int {
 
     auto engine = std::move(*engineRes);
 
-    // The engine owns no store: hand it the host's VFS-backed provider, which
-    // mounts data/base.pak when present and lives as long as the engine holds it.
-    engine->Assets()->SetFileProvider(ZHLN::COM::MakeHostAssetFileProvider());
+    // The host owns the mounts and the formats. The engine caches what an
+    // importer registers and never sees a path -- there is nothing to hand it.
+    auto hostAssets = ZHLN::Host::HostAssets::Create();
+    if (!hostAssets) {
+        std::println(stderr, "Failed to create the host asset context.");
+        return EXIT_FAILURE;
+    }
 
     if (!engineConfig.headless) {
         engine->FocusWindow(engine->PrimaryWindow());
@@ -110,7 +114,7 @@ auto main(int argc, char* argv[]) -> int {
     }
     ZHLN::COM::Log(engine->Logger(), "{} KiB", bytes->size() / 1024U);
 
-    auto doc = ZHLN::GLTF::Decode(std::span<const uint8_t>(*bytes), kAsset, {}, engine->Assets());
+    auto doc = ZHLN::GLTF::Decode(std::span<const uint8_t>(*bytes), kAsset, {}, hostAssets->Files());
     if (!doc) {
         ZHLN::Log<ZHLN::LogSeverity::Error>("glTF decode failed for '{}': {}", kAsset, doc.error());
         return EXIT_FAILURE;

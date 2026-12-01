@@ -28,7 +28,7 @@ using namespace ZHLN;
 
 class VFXPlugin final : public COM::Implements<VFXPlugin, COM::IAppLayer, VFX::IVfxLayer> {
   public:
-    explicit VFXPlugin(VFX::PluginConfig config) noexcept : _config(config) {}
+    explicit VFXPlugin(VFX::PluginConfig config, COM::IAssetFileProvider* files) noexcept : _config(config), _files(files) {}
 
     // --- COM::IAppLayer ------------------------------------------------------
 
@@ -39,7 +39,7 @@ class VFXPlugin final : public COM::Implements<VFXPlugin, COM::IAppLayer, VFX::I
         if (const auto result = _explosion.Start(*engine); !result) {
             return result.error();
         }
-        _lightning.Start(*engine);
+        _lightning.Start(*engine, _files);
         return {};
     }
 
@@ -130,6 +130,9 @@ class VFXPlugin final : public COM::Implements<VFXPlugin, COM::IAppLayer, VFX::I
     Explosion::System _explosion {};
     Lightning::System _lightning {};
     VFX::PluginConfig _config {};
+    // The host's provider, from COM::PluginServices: a clip is one virtual-path
+    // read at startup and nothing else here touches a file.
+    COM::IAssetFileProvider* _files = nullptr;
 };
 
 } // namespace
@@ -151,7 +154,7 @@ ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result
     if (!checked.HasValue()) {
         return checked.error;
     }
-    auto* instance = new (std::nothrow) VFXPlugin(parsed);
+    auto* instance = new (std::nothrow) VFXPlugin(parsed, services.files);
     if (instance == nullptr) {
         return Error::AllocationFailed;
     }

@@ -225,50 +225,6 @@ AssetManager::~AssetManager() {
     ClearCache();
 }
 
-auto AssetManager::MountPak(std::string_view pakFilePath) -> std::expected<void, ErrorCode> {
-    if (_fileSource == nullptr) {
-        return std::unexpected(AssetFileError::ProviderMissing);
-    }
-    return _fileSource->MountPak(pakFilePath);
-}
-
-auto AssetManager::MountDirectory(std::string_view directory, std::string_view virtualPrefix, bool caseInsensitive) -> std::expected<void, ErrorCode> {
-    if (_fileSource == nullptr) {
-        return std::unexpected(AssetFileError::ProviderMissing);
-    }
-    return _fileSource->MountDirectory(directory, virtualPrefix, caseInsensitive);
-}
-
-auto AssetManager::UnmountDirectory(std::string_view directory) -> std::expected<void, ErrorCode> {
-    if (_fileSource == nullptr) {
-        return std::unexpected(AssetFileError::ProviderMissing);
-    }
-    return _fileSource->UnmountDirectory(directory);
-}
-
-auto AssetManager::VirtualFileExists(std::string_view virtualPath) const noexcept -> bool {
-    return _fileSource != nullptr && _fileSource->Exists(virtualPath);
-}
-
-auto AssetManager::VirtualFileSize(std::string_view virtualPath) const -> std::expected<uint64_t, ErrorCode> {
-    if (_fileSource == nullptr) {
-        return std::unexpected(AssetFileError::ProviderMissing);
-    }
-    return _fileSource->FileSize(virtualPath);
-}
-
-auto AssetManager::OpenVirtualFile(std::string_view virtualPath) const -> std::expected<AssetFilePin, ErrorCode> {
-    if (_fileSource == nullptr) {
-        return std::unexpected(AssetFileError::ProviderMissing);
-    }
-    AssetFileView view {};
-    const auto    opened = _fileSource->Open(virtualPath, view);
-    if (!opened) {
-        return std::unexpected(opened.error());
-    }
-    return AssetFilePin(_fileSource, view);
-}
-
 auto AssetManager::GetCachedPrefab(uint64_t hash) -> ZHLN::Optional<ModelPrefab&> {
     ModelPrefab* found = BorrowCachedPrefab(hash);
     return found != nullptr ? ZHLN::Optional<ModelPrefab&> {*found} : ZHLN::Optional<ModelPrefab&> {std::nullopt};

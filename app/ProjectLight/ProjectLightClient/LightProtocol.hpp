@@ -219,6 +219,12 @@ class ClientSession {
         return m_index.Find(uid);
     }
 
+    // The host installs its provider once, before the first packet lands: a
+    // Sound object names a virtual path, and only the host can open one.
+    void SetAssetProvider(const COM::IAssetFileProvider* files) noexcept {
+        m_files = files;
+    }
+
     // Public packet hook is useful for deterministic, socket-free protocol tests.
     auto HandlePacket(const MsgPackValue& packet) -> bool;
     void PollNetwork(COM::IEngine& engine);
@@ -252,7 +258,8 @@ class ClientSession {
     void               FlushTcpTxBuffer() noexcept;
     void               CloseSockets() noexcept;
 
-    LaunchConfig m_config {};
+    const COM::IAssetFileProvider* m_files = nullptr;
+    LaunchConfig                   m_config {};
     Net::Socket  m_tcpSocket;
     Net::Socket  m_udpSocket;
     Net::SocketEndpoint                         m_serverEndpoint {};

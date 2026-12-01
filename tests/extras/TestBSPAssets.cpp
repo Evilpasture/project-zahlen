@@ -47,10 +47,11 @@ struct BSPAssetsSuite {
             using namespace ZHLN;
             using Test::ExpectTrue;
             using Test::ExpectEq;
-            auto created = Test::Scene::CreateHeadlessEngine("COM Studio files");
+            auto created = Test::Scene::CreateHostEngine("COM Studio files");
             if (!ExpectTrue(created.has_value())) return {};
-            auto engine = std::move(*created);
+            auto  engine = std::move(created->engine);
             auto& assets = *engine->Assets();
+            auto& files  = *created->assets;
             auto& graphics = *engine->Graphics();
             SourceAssetDirectory directory;
             std::filesystem::create_directories(directory.path / "models");
@@ -69,8 +70,8 @@ struct BSPAssetsSuite {
             };
             write("models/real.mdl", mdl); write("models/real.vvd", vvd); write("models/real.vtx", vtx);
             const auto root = directory.path.string();
-            if (!ExpectTrue(assets.MountDirectory(std::string_view(root)).HasValue())) return {};
-            BSP::SourceVFS vfs(assets);
+            if (!ExpectTrue(files.MountDirectory(std::string_view(root), {}, false).HasValue())) return {};
+            BSP::SourceVFS vfs(files);
             const BSP::StudioAssetOptions options {.buildBLAS = false};
             auto disk = BSP::LoadStudioAsset(assets, graphics, vfs, "models/real.mdl", options);
             auto memory = BSP::LoadStudioAssetFromMemory(assets, graphics, vfs, mdl, vvd, vtx, {}, "models/memory.mdl", options);
@@ -91,7 +92,7 @@ struct BSPAssetsSuite {
             assets.ClearCache();
             if (disk) for (const auto texture: disk->textures) graphics.UnloadTexture(texture);
             if (memory) for (const auto texture: memory->textures) graphics.UnloadTexture(texture);
-            ExpectTrue(assets.UnmountDirectory(std::string_view(root)).HasValue());
+            ExpectTrue(files.UnmountDirectory(std::string_view(root)).HasValue());
             return {};
         }
 
@@ -99,16 +100,17 @@ struct BSPAssetsSuite {
             using namespace ZHLN;
             using Test::ExpectTrue;
             using Test::ExpectEq;
-            auto created = Test::Scene::CreateHeadlessEngine("COM Source assets");
+            auto created = Test::Scene::CreateHostEngine("COM Source assets");
             if (!ExpectTrue(created.has_value())) return {};
-            auto engine = std::move(*created);
+            auto  engine = std::move(created->engine);
             auto& assets = *engine->Assets();
+            auto& files  = *created->assets;
             Test::GraphicsRollbackProbe graphics(*engine->Graphics());
             SourceAssetDirectory directory;
             const auto root = directory.path.string();
-            const auto mounted = assets.MountDirectory(std::string_view(root));
+            const auto mounted = files.MountDirectory(std::string_view(root), {}, false);
             if (!ExpectTrue(mounted.HasValue())) return {};
-            BSP::SourceVFS vfs(assets);
+            BSP::SourceVFS vfs(files);
             // No disk search path is installed: these paths resolve through
             // IAssetLibrary, including material includes and texture bytes.
             ExpectTrue(vfs.Exists("MATERIALS\\STUDIO\\RED.VMT"));
@@ -192,7 +194,7 @@ struct BSPAssetsSuite {
 
             assets.ClearCache();
             for (const auto texture: uploaded->textures) engine->Graphics()->UnloadTexture(texture);
-            const auto unmounted = assets.UnmountDirectory(std::string_view(root));
+            const auto unmounted = files.UnmountDirectory(std::string_view(root));
             ExpectTrue(unmounted.HasValue());
             return {};
         }

@@ -13,6 +13,7 @@
 #include <Zahlen/COM/AssetTypes.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/HostAssets.hpp>
 #include <Zahlen/COM/IErrorRegistry.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ILogicWorld.hpp>
@@ -75,6 +76,26 @@ class GraphicsRollbackProbe {
 namespace ZHLN::Test::Scene {
 
 // --- Engine, LogicWorld, ErrorRegistry, & Stub Factories ---
+
+// A headless engine and the host asset context that feeds it. `assets` is the
+// same object a sample creates: it owns the mounts and the importer registry,
+// and a test that touches bytes names it exactly the way a host does. The
+// context is declared first and declared next to the engine so it outlives
+// every scene and prefab built from it.
+struct HostEngine {
+    COM::Ref<Host::HostAssets> assets;
+    COM::Ref<COM::IEngine>     engine;
+};
+
+[[nodiscard]] auto CreateHostEngine(const EngineConfig& cfg) -> std::expected<HostEngine, ErrorCode>;
+
+[[nodiscard]] auto CreateHostEngine(
+    std::string_view appName        = "HeadlessTest",
+    uint32_t         width          = 160,
+    uint32_t         height         = 120,
+    ValidationMode   validationMode = ValidationMode::Off,
+    LogLevel         logLevel       = LogLevel::Quiet
+) -> std::expected<HostEngine, ErrorCode>;
 
 [[nodiscard]] auto CreateHeadlessEngine(const EngineConfig& cfg) -> std::expected<COM::Ref<COM::IEngine>, ErrorCode>;
 
@@ -407,12 +428,6 @@ auto AddSphere(
 [[nodiscard]] auto SpawnPrefab(
     COM::IEngine&         engine,
     uint64_t              hash,
-    COM::PrefabSpawnFlags flags = COM::PrefabSpawnFlags::None
-) -> std::vector<Entity>;
-
-[[nodiscard]] auto SpawnPrefab(
-    COM::IAssetLibrary&   assets,
-    std::string_view      uri,
     COM::PrefabSpawnFlags flags = COM::PrefabSpawnFlags::None
 ) -> std::vector<Entity>;
 

@@ -35,16 +35,11 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, COM::IAppLayer, COM:
     // --- COM::IAppLayer ------------------------------------------------------
 
     auto OnStart(COM::IEngine* engine) noexcept -> COM::Result<void> override {
-        // The host's registry is where dispatch lives now. The engine registry
-        // is still fed so nothing that uses it changes until it is deleted.
+        // The host's registry is the only registry: it is where dispatch lives
+        // and where a path becomes a format. A plugin created without services
+        // (a tool that calls it directly) simply is not registered anywhere.
         if (_services.importers != nullptr) {
             if (const auto reg = _services.importers->Register(static_cast<COM::IAssetImporter*>(this)); !reg.HasValue()) {
-                return reg.error;
-            }
-        }
-        if (engine != nullptr && engine->Assets() != nullptr) {
-            if (const auto reg = engine->Assets()->RegisterImporter(static_cast<COM::IAssetImporter*>(this));
-                !reg.HasValue()) {
                 return reg.error;
             }
         }
@@ -68,9 +63,6 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, COM::IAppLayer, COM:
             (void)_services.importers->Unregister(static_cast<COM::IAssetImporter*>(this));
         }
         if (engine != nullptr) {
-            if (engine->Assets() != nullptr) {
-                (void)engine->Assets()->UnregisterImporter(static_cast<COM::IAssetImporter*>(this));
-            }
             if (engine->Graphics() != nullptr) {
                 UnloadTextures(engine->Graphics());
             }

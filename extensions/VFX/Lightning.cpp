@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Lightning.hpp"
-#include <Zahlen/COM/IAssetLibrary.hpp>
+#include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
@@ -22,13 +22,11 @@ constexpr AssetID kLightningClip = HashAssetID("vfx/lightning");
 // vocabulary, and the bytes cross the boundary once. HasClip() is asked on this
 // device rather than cached in a static, so a second engine in the same process
 // (tests, a second window) caches its own copy.
-void EnsureLightningClip(COM::IEngine& engine) noexcept {
-    auto* audio  = engine.Audio();
-    auto* assets = engine.Assets();
-    if (audio == nullptr || assets == nullptr || audio->HasClip(kLightningClip)) {
+void EnsureLightningClip(COM::IAssetFileProvider* files, COM::IAudioDevice* audio) noexcept {
+    if (audio == nullptr || files == nullptr || audio->HasClip(kLightningClip)) {
         return;
     }
-    const auto opened = assets->OpenVirtualFile(COM::StringView("resources/assets/audio/lightning.wav"));
+    const auto opened = files->OpenVirtualFile(COM::StringView("resources/assets/audio/lightning.wav"));
     if (!opened) {
         return;
     }
@@ -118,15 +116,16 @@ auto System::operator=(System&& other) noexcept -> System& {
     }
     return *this;
 }
-void System::Start(COM::IEngine& engine) {
+void System::Start(COM::IEngine& engine, COM::IAssetFileProvider* files) {
     if (!_impl)
         _impl = std::make_unique<Impl>();
     if (_impl->engine.Get() == &engine)
         return;
     Clear();
     _impl->engine = COM::Ref<COM::IEngine>(&engine);
-    // First-use VFS reads belong here, not inside BeforeRender.
-    EnsureLightningClip(engine);
+    // First-use VFS reads belong here, not inside BeforeRender, and they go
+    // through the host's provider: the engine has no file surface to offer.
+    EnsureLightningClip(files, engine.Audio());
 }
 auto System::Spawn(FVec3 cloud, FVec3 ground, FVec3 camera, const ConfigInfo& cfg) -> std::expected<Entity, ErrorCode> {
     if (!_impl || !_impl->engine || !Finite(cloud) || !Finite(ground) || !Finite(camera) || !std::isfinite(cfg.eta) || cfg.eta < 0 || cfg.eta > 8 ||

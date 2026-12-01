@@ -6,9 +6,9 @@
 #include <FallbackScene/FallbackScene.hpp>
 #include <SceneDocument.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
-#include <Zahlen/COM/HostAssetFileProvider.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/ConfigCli.hpp>
+#include <Zahlen/HostAssets.hpp>
 #include <Zahlen/HostRunner.hpp>
 #include <array>
 #include <charconv>
@@ -25,9 +25,11 @@ auto Run(const ZHLN::EngineConfig& config, const std::filesystem::path& scenePat
         return std::unexpected(created.error());
     auto engine = std::move(*created);
 
-    // The engine owns no store: hand it the host's VFS-backed provider, which
-    // mounts data/base.pak when present and lives as long as the engine holds it.
-    engine->Assets()->SetFileProvider(COM::MakeHostAssetFileProvider());
+    // The host owns the mounts and the formats; the engine caches what an
+    // importer registers and never sees a path.
+    auto hostAssets = Host::HostAssets::Create();
+    if (!hostAssets)
+        return std::unexpected(COM::Error::AllocationFailed);
 
     HostUI ui(*engine.Get());
     if (scenePath.empty()) {
@@ -35,7 +37,7 @@ auto Run(const ZHLN::EngineConfig& config, const std::filesystem::path& scenePat
         description.camera.position       = {0, 20, 40};
         description.camera.pitch          = -20;
         description.environment.enableRTR = !rasterOnly;
-        if (auto scene = Scene::Instantiate(*engine.Get(), description, {.buildBLAS = !rasterOnly}); !scene)
+        if (auto scene = Scene::Instantiate(*engine.Get(), description, *hostAssets, {.buildBLAS = !rasterOnly}); !scene)
             return std::unexpected(scene.error());
     } else {
         auto description = Tools::ReadSceneDocument(scenePath);
@@ -44,7 +46,7 @@ auto Run(const ZHLN::EngineConfig& config, const std::filesystem::path& scenePat
         if (auto valid = Scene::Validate(*engine->Assets(), *description); !valid)
             return std::unexpected(valid.error());
         engine->ClearScene();
-        if (auto scene = Scene::Instantiate(*engine.Get(), *description, {.buildBLAS = !rasterOnly}); !scene) {
+        if (auto scene = Scene::Instantiate(*engine.Get(), *description, *hostAssets, {.buildBLAS = !rasterOnly}); !scene) {
             engine->ClearScene();
             return std::unexpected(scene.error());
         }

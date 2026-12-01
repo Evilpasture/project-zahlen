@@ -25,7 +25,6 @@
 #include <Zahlen/Engine/ComponentWalk.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
-#include <Zahlen/COM/IAssetImporter.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/COM/IDebugDraw.hpp>
@@ -54,7 +53,6 @@
 #include <render/RenderGraphDump.hpp>
 #include <engine/PrefabFactory.hpp>
 #include <engine/SceneResources.hpp>
-#include <engine/com/AssetFileProvider.hpp>
 #include <Zahlen/Input/ActionValues.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Math/Vec3.hpp>
@@ -107,26 +105,6 @@ static_assert(AuditInterfaceABI<IActionContext>());
 static_assert(AuditInterfaceABI<IDebugDraw>());
 
 namespace {
-
-// One opened asset, pinned by the native handle for as long as a plugin holds
-// the reference. Closing the handle releases the provider's pin.
-class AssetFileViewCOM final: public Implements<AssetFileViewCOM, IVirtualFile> {
-  public:
-    explicit AssetFileViewCOM(ZHLN::AssetFilePin file) noexcept: _file(std::move(file)) {
-    }
-
-    [[nodiscard]] Span<const std::byte> Bytes() const noexcept override {
-        const auto bytes = _file.Bytes();
-        return Span<const std::byte>(bytes.data(), bytes.size());
-    }
-
-    [[nodiscard]] bool IsZeroCopy() const noexcept override {
-        return _file.IsZeroCopy();
-    }
-
-  private:
-    ZHLN::AssetFilePin _file;
-};
 
 class CapturedFrameCOM final : public Implements<CapturedFrameCOM, ICapturedFrame> {
   public:
@@ -384,36 +362,6 @@ void PublishEngineComponents(ZHLN::Engine& engine) {
         Components::AudioSourceComponent,
         Components::SkeletalMeshComponent,
         Components::MorphTargetComponent>(registry, engine);
-}
-
-[[nodiscard]] constexpr auto AsciiLower(char c) noexcept -> char {
-    return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
-}
-
-[[nodiscard]] constexpr auto EqualsIgnoreCase(std::string_view a, std::string_view b) noexcept -> bool {
-    if (a.size() != b.size()) return false;
-    for (size_t i = 0; i < a.size(); ++i) {
-        if (AsciiLower(a[i]) != AsciiLower(b[i])) return false;
-    }
-    return true;
-}
-
-[[nodiscard]] constexpr auto ExtractFormatToken(std::string_view formatOrPath) noexcept -> std::string_view {
-    if (const size_t cut = formatOrPath.find_first_of("#?"); cut != std::string_view::npos) {
-        formatOrPath = formatOrPath.substr(0, cut);
-    }
-    const size_t slash    = formatOrPath.find_last_of("/\\");
-    const auto   filename = (slash == std::string_view::npos) ? formatOrPath : formatOrPath.substr(slash + 1);
-    if (const size_t dot = filename.rfind('.'); dot != std::string_view::npos) {
-        return filename.substr(dot + 1);
-    }
-    return filename;
-}
-
-[[nodiscard]] constexpr auto ImporterMatchesToken(std::string_view importerFormat, std::string_view token) noexcept -> bool {
-    if (importerFormat.empty() || token.empty()) return false;
-    if (EqualsIgnoreCase(importerFormat, token)) return true;
-    return EqualsIgnoreCase(importerFormat, "gltf") && EqualsIgnoreCase(token, "glb");
 }
 
 // Parses one shape node of a creation chain into `built`, applying the
@@ -2743,87 +2691,6 @@ class Engine final:
         return Span<const float>(view->rgba);
     }
 
-    Result<void> MountDirectoryRaw(StringView path, const ChainInNode* options) noexcept override {
-        if (!Valid(path)) return Error::NullArgument;
-        if (!path.size) return Error::InvalidArgument;
-        std::string_view virtualPrefix {};
-        bool             caseInsensitive = false;
-        if (options != nullptr) {
-            const auto parsed = DispatchInChain<MountDirectoryOptions>(
-                options,
-                [&](const MountDirectoryOptions& node) -> Result<void> {
-                    if (!Valid(node.virtualPrefix)) return Error::NullArgument;
-                    virtualPrefix   = Text(node.virtualPrefix);
-                    caseInsensitive = node.caseInsensitive;
-                    return {};
-                }
-            );
-            if (!parsed.HasValue()) return parsed.error;
-        }
-        const auto mounted = Library().MountDirectory(Text(path), virtualPrefix, caseInsensitive);
-        if (!mounted) return mounted.error();
-        return {};
-    }
-    Result<void> UnmountDirectory(StringView path) noexcept override {
-        if (!Valid(path)) return Error::NullArgument;
-        const auto unmounted = Library().UnmountDirectory(Text(path));
-        if (!unmounted) return unmounted.error();
-        return {};
-    }
-    Result<void> MountPak(StringView path) noexcept override {
-        if (!Valid(path)) return Error::NullArgument;
-        if (!path.size) return Error::InvalidArgument;
-        const auto mounted = Library().MountPak(Text(path));
-        if (!mounted) return mounted.error();
-        return {};
-    }
-    [[nodiscard]] bool VirtualFileExists(StringView path) const noexcept override {
-        return Valid(path) && path.size && Library().VirtualFileExists(Text(path));
-    }
-    Result<uint64_t> VirtualFileSize(StringView path) const noexcept override {
-        if (!Valid(path)) return Error::NullArgument;
-        const auto size = Library().VirtualFileSize(Text(path));
-        if (!size) return size.error();
-        return *size;
-    }
-    Result<IVirtualFile*> OpenVirtualFileRaw(StringView path) const noexcept override {
-        if (!Valid(path)) return Error::NullArgument;
-        auto opened = Library().OpenVirtualFile(Text(path));
-        if (!opened) return opened.error();
-        auto* view = new (std::nothrow) AssetFileViewCOM(std::move(*opened));
-        if (view == nullptr) return Error::AllocationFailed;
-        return static_cast<IVirtualFile*>(view);
-    }
-    Result<void> VisitVirtualFileRaw(
-        StringView path,
-        void*      userData,
-        void     (*onBytes)(void* userData, Span<const std::byte> bytes) noexcept
-    ) const noexcept override {
-        if (!Valid(path) || onBytes == nullptr) return Error::NullArgument;
-        const auto opened = Library().OpenVirtualFile(Text(path));
-        if (!opened) return opened.error();
-        const auto bytes = opened->Bytes();
-        onBytes(userData, Span<const std::byte>(bytes.data(), bytes.size()));
-        return {};
-    }
-    Result<void> SetFileProviderRaw(IAssetFileProvider* provider) noexcept override {
-        // Drop the old adapter before the provider it borrowed, then take a
-        // reference of our own so the host may release its.
-        m_assetFileSource.reset();
-        m_assetFileProvider = COM::Ref<IAssetFileProvider>(provider);
-        if (m_assetFileProvider) {
-            auto* source = new (std::nothrow) ZHLN::ComAssetFileSource(m_assetFileProvider);
-            if (source == nullptr) {
-                m_assetFileProvider = COM::Ref<IAssetFileProvider> {};
-                Library().SetFileSource(nullptr);
-                return Error::AllocationFailed;
-            }
-            m_assetFileSource.reset(source);
-        }
-        Library().SetFileSource(m_assetFileSource.get());
-        return {};
-    }
-
     void ClearCache() noexcept override { Library().ClearCache(); }
     Result<void> CacheCollisionMesh(const ChainInNode* chain) noexcept override {
         const auto info = ReadNode<CollisionMeshInfo>(chain);
@@ -3162,89 +3029,6 @@ class Engine final:
         return prefab->gpuRevision;
     }
 
-    Result<void> RegisterImporter(IAssetImporter* importer) noexcept override {
-        if (importer == nullptr) return Error::NullArgument;
-        const StringView format = importer->FormatName();
-        if (!Valid(format)) return Error::NullArgument;
-        if (format.size == 0) return Error::InvalidArgument;
-        for (const auto& existing: m_importers) {
-            if (existing.Get() == importer) return {};
-        }
-        m_importers.emplace_back(importer);
-        return {};
-    }
-
-    bool UnregisterImporter(IAssetImporter* importer) noexcept override {
-        if (importer == nullptr) return false;
-        for (auto it = m_importers.begin(); it != m_importers.end(); ++it) {
-            if (it->Get() == importer) {
-                m_importers.erase(it);
-                return true;
-            }
-        }
-        return false;
-    }
-
-    [[nodiscard]] bool HasImporter(StringView formatOrPath) const noexcept override {
-        if (!Valid(formatOrPath) || formatOrPath.size == 0) return false;
-        return FindImporter(SafeView(formatOrPath)) != nullptr;
-    }
-
-    [[nodiscard]] Result<uint64_t> LoadPrefabRaw(
-        StringView virtualPath, StringView formatOverride, const ChainInNode* options) noexcept override {
-        if (!Valid(virtualPath) || !Valid(formatOverride)) return Error::NullArgument;
-        if (virtualPath.size == 0 || virtualPath.size >= 256) return Error::InvalidArgument;
-
-        if (options == nullptr) {
-            const uint64_t hash = PrefabHash(virtualPath);
-            if (const auto* cached = Library().BorrowCachedPrefab(hash);
-                cached != nullptr && cached->gpuResourcesReady) {
-                return hash;
-            }
-        }
-
-        const std::string_view key      = formatOverride.size > 0 ? SafeView(formatOverride) : SafeView(virtualPath);
-        IAssetImporter*        importer = FindImporter(key);
-        if (importer == nullptr) return Error::NotRegistered;
-
-        // The importer reads through the host's provider, not through this
-        // object: the engine hands over the seam it was given and keeps no part
-        // of the read.
-        IAssetFileProvider* files = m_assetFileProvider.Get();
-        if (files == nullptr) return AssetFileError::ProviderMissing;
-
-        return importer->LoadFromVirtualPath(
-            files,
-            static_cast<IAssetLibrary*>(this),
-            static_cast<IGraphicsDevice*>(this),
-            virtualPath,
-            options
-        );
-    }
-
-    [[nodiscard]] Result<uint64_t> LoadPrefabFromBytesRaw(
-        Span<const std::byte> bytes, StringView virtualPath,
-        StringView formatOverride, const ChainInNode* options) noexcept override {
-        if (!Valid(bytes) || !Valid(virtualPath) || !Valid(formatOverride)) return Error::NullArgument;
-        if (bytes.size == 0 || virtualPath.size == 0 || virtualPath.size >= 256) return Error::InvalidArgument;
-
-        const std::string_view key      = formatOverride.size > 0 ? SafeView(formatOverride) : SafeView(virtualPath);
-        IAssetImporter*        importer = FindImporter(key);
-        if (importer == nullptr) return Error::NotRegistered;
-
-        IAssetFileProvider* files = m_assetFileProvider.Get();
-        if (files == nullptr) return AssetFileError::ProviderMissing;
-
-        return importer->LoadFromBytes(
-            files,
-            static_cast<IAssetLibrary*>(this),
-            static_cast<IGraphicsDevice*>(this),
-            bytes,
-            virtualPath,
-            options
-        );
-    }
-
     // --------------------------------------------------------- IActionContext
     //
     // Every override below is written against the same three capability values
@@ -3500,24 +3284,9 @@ private:
       IFramePipeline>;
 
   ~Engine() {
-      m_importers.clear();
       for (const auto& [window, subscription]: m_dropSubscriptions)
           Session().SetWindowFileDropHandler(window, nullptr, nullptr);
   }
-    [[nodiscard]] auto FindImporter(std::string_view formatOrPath) const noexcept -> IAssetImporter* {
-        const std::string_view token = ExtractFormatToken(formatOrPath);
-        if (token.empty()) return nullptr;
-        for (auto it = m_importers.rbegin(); it != m_importers.rend(); ++it) {
-            IAssetImporter* candidate = it->Get();
-            if (candidate == nullptr) continue;
-            const StringView fmt = candidate->FormatName();
-            if (Valid(fmt) && ImporterMatchesToken(SafeView(fmt), token)) {
-                return candidate;
-            }
-        }
-        return nullptr;
-    }
-
     [[nodiscard]] bool WindowExists(WindowID window) const noexcept {
         const auto ids = m_engine->WindowIDs();
         return std::ranges::find(ids, window) != ids.end();
@@ -3581,12 +3350,7 @@ private:
     Ref<ILogger>                  m_logger;
     Ref<IErrorRegistry>           m_errors;
     std::unique_ptr<ZHLN::Engine> m_engine;
-    // The host's provider, kept alive for as long as this facade (and the engine
-    // behind it) lives, plus the native adapter the asset manager borrows.
-    COM::Ref<COM::IAssetFileProvider>         m_assetFileProvider;
-    std::unique_ptr<ZHLN::ComAssetFileSource> m_assetFileSource;
     std::shared_ptr<DeviceLostListeners> m_deviceLostListeners;
-    std::vector<Ref<IAssetImporter>> m_importers;
 };
 
 void Engine::TraceDiagnostics() const noexcept {

@@ -24,6 +24,7 @@
 // an earlier one (a spawn needs the sampled pose) relies on that order and on
 // nothing else.
 
+#include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Replication/ReplicaState.hpp>
 #include <Replication/ReplicationComponents.hpp>
 #include <Zahlen/ECS/Entity.hpp>
@@ -42,6 +43,9 @@ namespace ZHLN::ProjectLight {
 // because the mirror is a visitor: it must see the session's current objects and
 // write back the controller it creates, not a snapshot of either.
 struct SceneMirrorState {
+    // The host's file provider, borrowed from the session. Sounds are read
+    // through it; the engine has no path seam to offer.
+    const COM::IAssetFileProvider*                          files;
     std::unordered_map<InstanceId, ReplicatedObject>&       objects;
     std::unordered_map<InstanceId, NetworkTransformHistory>& controllerStates;
     std::vector<InstanceId>&                                pendingRemovals;

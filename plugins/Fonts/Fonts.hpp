@@ -3,7 +3,7 @@
 
 // The production baked-font path. The engine consumes pre-baked atlases only
 // (extensions/UI/FontLoader.hpp); this plugin decodes baked assets from bytes
-// or from the host's mounted VFS capability (COM::IAssetLibrary):
+// or from the host's file seam (COM::IAssetFileProvider):
 //
 //   * fontbm `.fnt` + `.png` pairs (AngelCode BMFont JSON descriptor plus its
 //     coverage page), baked offline with fontbm -- no outline font ever
@@ -11,8 +11,8 @@
 //   * cooked 'FNT0' containers (the output of `zcook font`).
 //
 // Neither LoadBakedFont nor VendoredDefaultFontSource touches the host OS
-// filesystem: mounting loose directories or .pak archives into IAssetLibrary
-// is host policy.
+// filesystem: mounting loose directories or .pak archives is host policy, and
+// the host passes the provider it already mounted.
 
 #pragma once
 
@@ -27,14 +27,14 @@
 
 namespace ZHLN {
 namespace COM {
-struct IAssetLibrary;
+struct IAssetFileProvider;
 struct IGraphicsDevice;
 } // namespace COM
 } // namespace ZHLN
 
 namespace ZHLN::Fonts {
 
-/// Virtual paths queried by LoadBakedFont through COM::IAssetLibrary.
+/// Virtual paths queried by LoadBakedFont through COM::IAssetFileProvider.
 struct BakedFontSource {
     std::string fntPath = "fonts/default.fnt";
     std::string zfontPath {GUI::kDefaultFontAssetPath};
@@ -60,8 +60,9 @@ inline constexpr std::string_view kVendoredFontDataRelPath = "resources/fonts/Je
 [[nodiscard]] auto DecodeFontBMPair(std::string_view fntJson, std::span<const uint8_t> pagePng)
     -> std::expected<GUI::BakedFontAsset, ErrorCode>;
 
-/// Explicit VFS-only decode through COM::IAssetLibrary (no OS filesystem access).
-[[nodiscard]] auto LoadBakedFont(const COM::IAssetLibrary& assets, const BakedFontSource& source = {})
+/// Explicit VFS-only decode through the host's COM::IAssetFileProvider (no OS
+/// filesystem access: the provider is the only thing that has one).
+[[nodiscard]] auto LoadBakedFont(const COM::IAssetFileProvider& files, const BakedFontSource& source = {})
     -> std::expected<GUI::BakedFontAsset, ErrorCode>;
 
 /// Caller owns the returned texture; unload through the same live device.

@@ -5,7 +5,6 @@
 
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/GraphicsTypes.hpp>
-#include <Zahlen/COM/HostAssetFileProvider.hpp>
 #include <Zahlen/COM/HostTypes.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEntities.hpp>
@@ -18,6 +17,7 @@
 #include <Zahlen/Core/LogLevel.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Engine/Components.hpp>
+#include <Zahlen/HostAssets.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Math/Matrix.hpp>
@@ -427,15 +427,44 @@ auto GraphicsRollbackProbe::UnloadedTextures() const noexcept -> uint32_t {
 
 namespace ZHLN::Test::Scene {
 
-auto CreateHeadlessEngine(const EngineConfig& cfg) -> std::expected<COM::Ref<COM::IEngine>, ErrorCode> {
-    auto engine = COM::CreateEngine(cfg);
-    if (engine) {
-        // The engine owns no store: a headless engine gets the host's
-        // VFS-backed provider too, so data/base.pak resolves exactly as it does
-        // in a sample.
-        (*engine)->Assets()->SetFileProvider(COM::MakeHostAssetFileProvider());
+auto CreateHostEngine(const EngineConfig& cfg) -> std::expected<HostEngine, ErrorCode> {
+    auto assets = Host::HostAssets::Create();
+    if (!assets) {
+        return std::unexpected(COM::Error::AllocationFailed);
     }
-    return engine;
+    auto engine = COM::CreateEngine(cfg);
+    if (!engine) {
+        return std::unexpected(engine.error());
+    }
+    return HostEngine {.assets = std::move(assets), .engine = std::move(*engine)};
+}
+
+auto CreateHostEngine(
+    std::string_view appName,
+    uint32_t         width,
+    uint32_t         height,
+    ValidationMode   validationMode,
+    LogLevel         logLevel
+) -> std::expected<HostEngine, ErrorCode> {
+    auto assets = Host::HostAssets::Create();
+    if (!assets) {
+        return std::unexpected(COM::Error::AllocationFailed);
+    }
+    auto engine = COM::CreateEngine(
+        COM::InChain(
+            COM::AppConfig {.appName = String64(appName), .logLevel = logLevel},
+            COM::WindowConfig {.width = width, .height = height, .vsync = false, .headless = true},
+            COM::RenderConfig {.validationMode = validationMode}
+        )
+    );
+    if (!engine) {
+        return std::unexpected(engine.error());
+    }
+    return HostEngine {.assets = std::move(assets), .engine = std::move(*engine)};
+}
+
+auto CreateHeadlessEngine(const EngineConfig& cfg) -> std::expected<COM::Ref<COM::IEngine>, ErrorCode> {
+    return COM::CreateEngine(cfg);
 }
 
 auto CreateHeadlessEngine(
@@ -445,17 +474,13 @@ auto CreateHeadlessEngine(
     ValidationMode   validationMode,
     LogLevel         logLevel
 ) -> std::expected<COM::Ref<COM::IEngine>, ErrorCode> {
-    auto engine = COM::CreateEngine(
+    return COM::CreateEngine(
         COM::InChain(
             COM::AppConfig {.appName = String64(appName), .logLevel = logLevel},
             COM::WindowConfig {.width = width, .height = height, .vsync = false, .headless = true},
             COM::RenderConfig {.validationMode = validationMode}
         )
     );
-    if (engine) {
-        (*engine)->Assets()->SetFileProvider(COM::MakeHostAssetFileProvider());
-    }
-    return engine;
 }
 
 auto CreateLogicWorld() -> std::expected<COM::Ref<COM::ILogicWorld>, ErrorCode> {
@@ -986,15 +1011,6 @@ auto SpawnPrefab(
     COM::PrefabSpawnFlags flags
 ) -> std::vector<Entity> {
     return SpawnPrefab(*engine.Assets(), hash, flags);
-}
-
-auto SpawnPrefab(
-    COM::IAssetLibrary&   assets,
-    std::string_view      uri,
-    COM::PrefabSpawnFlags flags
-) -> std::vector<Entity> {
-    auto res = assets.Instantiate(COM::StringView(uri), flags);
-    return res ? std::move(*res) : std::vector<Entity> {};
 }
 
 auto SpawnPrefabAt(

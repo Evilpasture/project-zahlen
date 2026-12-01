@@ -23,9 +23,8 @@
 namespace ZHLN::GLTF {
 namespace {
 struct VirtualByteSource {
-    const COM::IAssetFileProvider* files  = nullptr;
-    const COM::IAssetLibrary*      assets = nullptr;
-    const FS::VirtualFileSystem*   vfs    = nullptr;
+    const COM::IAssetFileProvider* files = nullptr;
+    const FS::VirtualFileSystem*   vfs   = nullptr;
 };
 
 [[nodiscard]] auto JoinVirtualRelativePath(std::string_view baseVirtualPath, std::string_view uri) -> std::string {
@@ -79,15 +78,6 @@ template <typename Fn>
 auto VisitVirtualBytes(VirtualByteSource source, std::string_view virtualPath, Fn&& fn) -> bool {
     if (source.files != nullptr) {
         auto file = source.files->OpenVirtualFile(COM::StringView(virtualPath.data(), virtualPath.size()));
-        if (!file) {
-            return false;
-        }
-        const auto span = (*file)->Bytes();
-        fn(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(span.data), span.size));
-        return true;
-    }
-    if (source.assets != nullptr) {
-        auto file = source.assets->OpenVirtualFile(virtualPath);
         if (!file) {
             return false;
         }
@@ -1500,11 +1490,6 @@ auto Decode(std::span<const uint8_t> bytes, std::string_view virtualPath, Import
     return DecodeImpl(bytes, virtualPath, options, VirtualByteSource {.files = files});
 }
 
-auto Decode(std::span<const uint8_t> bytes, std::string_view virtualPath, ImportOptions options, const COM::IAssetLibrary* assets)
-    -> std::expected<Document, ErrorCode> {
-    return DecodeImpl(bytes, virtualPath, options, VirtualByteSource {.assets = assets});
-}
-
 auto Decode(std::span<const uint8_t> bytes, std::string_view virtualPath, ImportOptions options, const FS::VirtualFileSystem* vfs)
     -> std::expected<Document, ErrorCode> {
     return DecodeImpl(bytes, virtualPath, options, VirtualByteSource {.vfs = vfs});
@@ -1518,16 +1503,6 @@ auto Read(const COM::IAssetFileProvider& files, std::string_view virtualPath, Im
     const auto                     span = (*file)->Bytes();
     const std::span<const uint8_t> bytes(reinterpret_cast<const uint8_t*>(span.data), span.size);
     return Decode(bytes, virtualPath, options, &files);
-}
-
-auto Read(const COM::IAssetLibrary& assets, std::string_view virtualPath, ImportOptions options) -> std::expected<Document, ErrorCode> {
-    auto file = assets.OpenVirtualFile(virtualPath);
-    if (!file) {
-        return std::unexpected(ImportError::BufferReadFailed);
-    }
-    const auto                     span = (*file)->Bytes();
-    const std::span<const uint8_t> bytes(reinterpret_cast<const uint8_t*>(span.data), span.size);
-    return Decode(bytes, virtualPath, options, &assets);
 }
 
 auto Read(const FS::VirtualFileSystem& vfs, std::string_view virtualPath, ImportOptions options) -> std::expected<Document, ErrorCode> {

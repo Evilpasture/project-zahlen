@@ -93,14 +93,14 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
         return doc->NativeSize();
     }
 
-    auto MeasureVirtualFile(COM::IAssetLibrary* assets, COM::StringView virtualPath) const noexcept -> COM::Result<SVG::Size> override {
-        if (assets == nullptr) {
+    auto MeasureVirtualFile(COM::IAssetFileProvider* files, COM::StringView virtualPath) const noexcept -> COM::Result<SVG::Size> override {
+        if (files == nullptr) {
             return COM::Error::NullArgument;
         }
         if (virtualPath.data == nullptr || virtualPath.size == 0) {
             return COM::Error::InvalidArgument;
         }
-        const auto doc = _rasterizer.LoadVirtual(*assets, std::string_view(virtualPath.data, virtualPath.size));
+        const auto doc = _rasterizer.LoadVirtual(*files, std::string_view(virtualPath.data, virtualPath.size));
         if (!doc) {
             return doc.error();
         }
@@ -128,14 +128,14 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
     }
 
     auto RasterizeVirtualFileRaw(
-        COM::IAssetLibrary* assets,
+        COM::IAssetFileProvider* files,
         COM::StringView     virtualPath,
         uint32_t            width,
         uint32_t            height,
         SVG::FitMode        fit,
         SVG::AlphaMode      alpha
     ) const noexcept -> COM::Result<COM::IArrayView<uint8_t>*> override {
-        if (assets == nullptr) {
+        if (files == nullptr) {
             return COM::Error::NullArgument;
         }
         if (virtualPath.data == nullptr || virtualPath.size == 0) {
@@ -144,7 +144,7 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
         if (width == 0 || height == 0) {
             return SVG::Error::InvalidDimensions;
         }
-        auto raster = _rasterizer.RasterizeVirtual(*assets, std::string_view(virtualPath.data, virtualPath.size), width, height, fit, alpha);
+        auto raster = _rasterizer.RasterizeVirtual(*files, std::string_view(virtualPath.data, virtualPath.size), width, height, fit, alpha);
         if (!raster) {
             return raster.error();
         }
@@ -174,7 +174,7 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
 
     auto UploadVirtualTexture(
         COM::IGraphicsDevice* graphics,
-        COM::IAssetLibrary*   assets,
+        COM::IAssetFileProvider* files,
         COM::StringView       name,
         COM::StringView       virtualPath,
         uint32_t              width,
@@ -182,14 +182,14 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
         SVG::FitMode          fit,
         bool                  isSRGB
     ) const noexcept -> COM::Result<TextureID> override {
-        if (graphics == nullptr || assets == nullptr) {
+        if (graphics == nullptr || files == nullptr) {
             return COM::Error::NullArgument;
         }
         if (virtualPath.data == nullptr || virtualPath.size == 0) {
             return COM::Error::InvalidArgument;
         }
         const auto raster = _rasterizer.RasterizeVirtual(
-            *assets, std::string_view(virtualPath.data, virtualPath.size), width, height, fit, SVG::AlphaMode::Straight
+            *files, std::string_view(virtualPath.data, virtualPath.size), width, height, fit, SVG::AlphaMode::Straight
         );
         if (!raster) {
             return raster.error();

@@ -26,6 +26,8 @@
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/FileSystem/Paths.hpp>
+#include <Zahlen/COM/IAssetFileProvider.hpp>
+#include <Zahlen/COM/PluginServices.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
@@ -251,11 +253,9 @@ int main(int argc, char* argv[]) {
     return ZHLN::App()
         .Title("Zahlen Sandbox (Lua)")
         .WithConfig(launch)
-        .Install([scriptDir](ZHLN::COM::IEngine& engine) {
-            if (!scriptDir.empty()) {
-                (void)engine.Assets()->MountDirectory(
-                    std::string_view(scriptDir), ZHLN::COM::MountDirectoryOptions {.virtualPrefix = "scripts"}
-                );
+        .Install([scriptDir](ZHLN::COM::IEngine&, const ZHLN::COM::PluginServices& services) {
+            if (!scriptDir.empty() && services.files != nullptr) {
+                (void)services.files->MountDirectory(std::string_view(scriptDir), "scripts", false);
             }
         })
         .AddLayer(

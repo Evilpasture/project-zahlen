@@ -5,7 +5,6 @@
 #pragma once
 
 #include <engine/AssetCache.hpp>
-#include <Zahlen/Core/AssetFileSource.hpp>
 #include <Zahlen/Render/CookedFormats.hpp>
 #include <Zahlen/Render/EnvironmentImage.hpp>
 #include <Zahlen/Core/Optional.hpp>
@@ -76,30 +75,10 @@ class AssetManager {
     AssetManager(const AssetManager&)            = delete;
     AssetManager& operator=(const AssetManager&) = delete;
 
-    // Virtual paths are answered by the host-installed file source; this class
-    // owns bytes, never storage. With no source installed every file-backed call
-    // fails with AssetFileError::ProviderMissing rather than reaching for the
-    // host filesystem itself.
-    void SetFileSource(AssetFileSource* source) noexcept {
-        _fileSource = source;
-    }
-    [[nodiscard]] auto FileSource() const noexcept -> AssetFileSource* {
-        return _fileSource;
-    }
-
-    auto MountPak(std::string_view pakFilePath) -> std::expected<void, ErrorCode>;
-    auto MountDirectory(std::string_view directory, std::string_view virtualPrefix = {}, bool caseInsensitive = false)
-        -> std::expected<void, ErrorCode>;
-    auto UnmountDirectory(std::string_view directory) -> std::expected<void, ErrorCode>;
-
-    // Missing paths do not throw and do not trigger other I/O: the provider
-    // reports them, and nothing is cached behind the caller's back.
-    [[nodiscard]] auto VirtualFileExists(std::string_view virtualPath) const noexcept -> bool;
-    [[nodiscard]] auto VirtualFileSize(std::string_view virtualPath) const -> std::expected<uint64_t, ErrorCode>;
-    // The handle pins the bytes; IsZeroCopy() distinguishes a slice of a mapped
-    // archive from an owned buffer.
-    [[nodiscard]] auto OpenVirtualFile(std::string_view virtualPath) const -> std::expected<AssetFilePin, ErrorCode>;
-
+    // This class owns bytes, never storage: a host opens the file through its
+    // own IAssetFileProvider and hands the importer the decoded result. There is
+    // no mount table, no path lookup and no file handle anywhere below this
+    // line -- the engine cannot name a virtual path any more.
     // Installs an immutable snapshot, replacing any previous revision for this
     // ID. Rejects invalid IDs, nonfinite vertices, bad indices and meshes with
     // no distinct-index triangle. This is structural validation, not a Jolt
@@ -193,9 +172,6 @@ class AssetManager {
     // mesh ledger. Cleared before the context is replaced on device loss.
     RenderContext* _renderContext = nullptr;
     Remote::AsyncAssetFetcher* _remoteFetcher = nullptr;
-    // Borrowed. Installed by the COM adapter that owns the provider and cleared
-    // before that owner goes away, so it never outlives the object behind it.
-    AssetFileSource* _fileSource = nullptr;
 
     // An outer lock makes lookup-or-insert atomic; FS::AssetCache pins the
     // shared snapshot while visitors take copies under its own lock.

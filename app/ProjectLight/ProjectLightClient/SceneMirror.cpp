@@ -491,12 +491,8 @@ void UpdateRemoteCharacterParts(COM::IEngine& engine, SceneMirrorState& state, f
     }
 }
 // Reads a whole virtual-layer asset (disk or pak) into memory for CreateVoice.
-[[nodiscard]] static auto ReadVirtualAsset(COM::IEngine& engine, const std::string& path) -> std::vector<uint8_t> {
-    auto* assets = engine.Assets();
-    if (assets == nullptr) {
-        return {};
-    }
-    auto opened = assets->OpenVirtualFile(COM::StringView(path));
+[[nodiscard]] static auto ReadVirtualAsset(const COM::IAssetFileProvider& files, const std::string& path) -> std::vector<uint8_t> {
+    auto opened = files.OpenVirtualFile(COM::StringView(path));
     if (!opened) {
         return {};
     }
@@ -513,7 +509,7 @@ void UpdateSoundVoices(COM::IEngine& engine, SceneMirrorState& state) {
         if (object.playing) {
             if (object.audioID == VoiceID {} || !audio.IsVoiceValid(object.audioID)) {
                 if (object.soundId.empty()) continue;
-                if (auto bytes = ReadVirtualAsset(engine, object.soundId); !bytes.empty()) {
+                if (auto bytes = state.files != nullptr ? ReadVirtualAsset(*state.files, object.soundId) : std::vector<uint8_t> {}; !bytes.empty()) {
                     object.audioID = audio.CreateVoice(COM::Span<const uint8_t>(bytes.data(), bytes.size()), true, object.loops, object.volume);
                 }
                 if (object.audioID == VoiceID {}) {

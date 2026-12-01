@@ -3,7 +3,6 @@
 
 #include "SourceVFS.hpp"
 #include <Zahlen/COM/IAssetFileProvider.hpp>
-#include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/FileSystem/VFS.hpp>
 
 #include <algorithm>
@@ -78,9 +77,6 @@ auto SourceVFS::BackingExists(std::string_view candidatePath) const -> bool {
     if (_files != nullptr && _files->VirtualFileExists(COM::StringView(candidatePath.data(), candidatePath.size()))) {
         return true;
     }
-    if (_assets != nullptr && _assets->VirtualFileExists(candidatePath)) {
-        return true;
-    }
     if (_vfs != nullptr && _vfs->Exists(candidatePath)) {
         return true;
     }
@@ -90,12 +86,6 @@ auto SourceVFS::BackingExists(std::string_view candidatePath) const -> bool {
 auto SourceVFS::BackingRead(std::string_view candidatePath) const -> std::optional<std::vector<std::byte>> {
     if (_files != nullptr) {
         if (auto file = _files->OpenVirtualFile(COM::StringView(candidatePath.data(), candidatePath.size()))) {
-            const auto span = (*file)->Bytes();
-            return std::vector<std::byte>(span.data, span.data + span.size);
-        }
-    }
-    if (_assets != nullptr) {
-        if (auto file = _assets->OpenVirtualFile(candidatePath)) {
             const auto span = (*file)->Bytes();
             return std::vector<std::byte>(span.data, span.data + span.size);
         }

@@ -96,7 +96,6 @@
 #include <RemoteAsset/URLResolver.hpp>
 #include <Signal/CrashHandler.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
-#include <Zahlen/COM/HostAssetFileProvider.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
@@ -114,6 +113,7 @@
 #ifdef ZHLN_HAS_FONTS
 #include <Fonts/Fonts.hpp>
 #endif
+#include <Zahlen/HostAssets.hpp>
 #include <Zahlen/Input/Input.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Angles.hpp>
@@ -480,8 +480,16 @@ void ClearSubject(ZHLN::COM::IEngine& engine, Subject& subject) {
     subject.loaded = false;
 }
 
-auto ImportSubject(ZHLN::COM::IEngine& engine, Subject& subject, std::span<const uint8_t> bytes, std::string_view virtualPath) -> bool {
-    auto doc = ZHLN::GLTF::Decode(bytes, virtualPath, {}, engine.Assets());
+// Downloaded bytes are self-contained GLBs, so the provider is only there for a
+// document that names a sibling file; it is the host's, never the engine's.
+auto ImportSubject(
+    ZHLN::COM::IEngine&            engine,
+    const ZHLN::COM::IAssetFileProvider& files,
+    Subject&                       subject,
+    std::span<const uint8_t>       bytes,
+    std::string_view               virtualPath
+) -> bool {
+    auto doc = ZHLN::GLTF::Decode(bytes, virtualPath, {}, &files);
     if (!doc) {
         ZHLN::COM::Log(engine.Logger(), "'{}' is not a glTF this importer can read; the previous subject stays on screen.", virtualPath);
         return false;
@@ -1060,7 +1068,7 @@ void RebuildLook(ZHLN::COM::IEngine& engine, SampleState& state) {
 // Reaps the workers that are done and, exactly once per download, imports
 // what arrived. All of it runs on the frame thread: the importer uploads GPU
 // resources and writes the registry.
-void PollFetch(ZHLN::COM::IEngine& engine, SampleState& state) {
+void PollFetch(ZHLN::COM::IEngine& engine, const ZHLN::COM::IAssetFileProvider& files, SampleState& state) {
     state.fetcher->Poll();
 
     const auto status = state.fetcher->Status(state.activeRequest);
@@ -1096,7 +1104,7 @@ void PollFetch(ZHLN::COM::IEngine& engine, SampleState& state) {
     // The cache file's name is the model's identity in the prefab cache, so a
     // second run and a device-lost rebuild import the same name and hit it.
     const std::string virtualPath = ZHLN::Remote::ResolveURL(state.assetUrl).cacheFileName;
-    if (ImportSubject(engine, state.subject, std::span<const uint8_t>(result->data), virtualPath)) {
+    if (ImportSubject(engine, files, state.subject, std::span<const uint8_t>(result->data), virtualPath)) {
         RebuildLook(engine, state);
         // The bytes are in the prefab cache and on disk now; `result` goes out
         // of scope, which is the third copy dying.
@@ -1328,9 +1336,13 @@ auto main(int argc, char* argv[]) -> int {
 
     auto engine = std::move(*engineRes);
 
-    // The engine owns no store: hand it the host's VFS-backed provider, which
-    // mounts data/base.pak when present and lives as long as the engine holds it.
-    engine->Assets()->SetFileProvider(ZHLN::COM::MakeHostAssetFileProvider());
+    // The host owns the mounts and the formats. The engine caches what an
+    // importer registers and never sees a path -- there is nothing to hand it.
+    auto hostAssets = ZHLN::Host::HostAssets::Create();
+    if (!hostAssets) {
+        std::println(stderr, "Failed to create the host asset context.");
+        return EXIT_FAILURE;
+    }
 
     if (!engineConfig.headless) {
         engine->FocusWindow(engine->PrimaryWindow());
@@ -1338,13 +1350,13 @@ auto main(int argc, char* argv[]) -> int {
 
 #if defined(ZHLN_HAS_FONTS)
     // Mount dev-tree vendored fonts under "fonts/" if not already present in the VFS.
-    if (!engine->Assets()->VirtualFileExists(ZHLN::Fonts::kVendoredFontVirtualPath)) {
+    if (!hostAssets->VirtualFileExists(ZHLN::Fonts::kVendoredFontVirtualPath)) {
         if (const auto found = ZHLN::FS::Paths::FindDataFile(ZHLN::Fonts::kVendoredFontDataRelPath)) {
             const std::string fontsDir = found->parent_path().parent_path().string();
-            (void)engine->Assets()->MountDirectory(std::string_view(fontsDir), ZHLN::COM::MountDirectoryOptions {.virtualPrefix = "fonts"});
+            (void)hostAssets->MountDirectory(std::string_view(fontsDir), "fonts", false);
         }
     }
-    if (auto fontID = ZHLN::Fonts::LoadBakedFont(*engine->Assets(), ZHLN::Fonts::VendoredDefaultFontSource()); !fontID) {
+    if (auto fontID = ZHLN::Fonts::LoadBakedFont(*hostAssets, ZHLN::Fonts::VendoredDefaultFontSource()); !fontID) {
         ZHLN::COM::LoggerView{engine->Logger()}.Warn("Font asset failed to load ({}), using embedded default.", fontID.error());
     } else {
         ZHLN::GUI::SetDefaultBakedFont(std::move(*fontID));
@@ -1421,7 +1433,7 @@ auto main(int argc, char* argv[]) -> int {
 
     state.hostUI = std::make_unique<ZHLN::HostUI>(*engine);
 #if defined(ZHLN_HAS_FONTS)
-    if (auto fontAsset = ZHLN::Fonts::LoadBakedFont(*engine->Assets(), ZHLN::Fonts::VendoredDefaultFontSource())) {
+    if (auto fontAsset = ZHLN::Fonts::LoadBakedFont(*hostAssets, ZHLN::Fonts::VendoredDefaultFontSource())) {
         state.hostUI->SetBakedFont(std::move(*fontAsset));
     }
 #endif
@@ -1434,7 +1446,7 @@ auto main(int argc, char* argv[]) -> int {
         ZHLN::CheckForCrashes(crashState, engine.Get());
         engine->ProcessEvents();
         HandleInput(*engine, state);
-        PollFetch(*engine, state);
+        PollFetch(*engine, *hostAssets, state);
         UpdateCatalogDisplay(state);
 
         UpdateShadowExtent(*engine, state.orbit.distance, state.orbit.maxDistance, state.subject.radius);

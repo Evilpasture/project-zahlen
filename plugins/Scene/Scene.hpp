@@ -197,22 +197,22 @@ struct InstantiateOptions {
 
 // Uncached prefabs are loaded on demand through `importers`, the host's importer
 // registry, which opens the path on the host's provider and registers the prefab
-// in `assets`. Pass nullptr and the load falls back to the engine's own path
-// dispatch for as long as that still exists.
+// in `assets`. There is no fallback: the engine cannot open a path, so a caller
+// that has no registry has nothing to instantiate through.
 [[nodiscard]] auto Instantiate(
-    COM::IEngine&          engine,
-    const Document&        description,
-    InstantiateOptions     options    = {},
-    COM::IAssetImporters*  importers  = nullptr
+    COM::IEngine&         engine,
+    const Document&       description,
+    COM::IAssetImporters& importers,
+    InstantiateOptions    options   = {}
 ) -> std::expected<Instance, ErrorCode>;
 [[nodiscard]] auto Instantiate(
-    COM::IEntities&        entities,
-    COM::IAssetLibrary&    assets,
-    COM::IGraphicsDevice&  graphics,
-    COM::ISimulation&      simulation,
-    const Document&        description,
-    InstantiateOptions     options   = {},
-    COM::IAssetImporters*  importers = nullptr
+    COM::IEntities&       entities,
+    COM::IAssetLibrary&   assets,
+    COM::IGraphicsDevice& graphics,
+    COM::ISimulation&     simulation,
+    const Document&       description,
+    COM::IAssetImporters& importers,
+    InstantiateOptions    options = {}
 ) -> std::expected<Instance, ErrorCode>;
 
 [[nodiscard]] auto Extract(COM::IEngine& engine) -> Document;

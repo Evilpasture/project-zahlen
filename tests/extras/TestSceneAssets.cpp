@@ -22,8 +22,10 @@
 #include <cmath>
 
 namespace {
+// Every suite here needs a host context as well as an engine: prefabs are
+// loaded by the host's provider and importer registry, never by the engine.
 auto SceneEngine() {
-    return ZHLN::Test::Scene::CreateHeadlessEngine("COM scene");
+    return ZHLN::Test::Scene::CreateHostEngine("COM scene");
 }
 struct SceneAssetsSuite {
     struct Tests {
@@ -35,7 +37,9 @@ struct SceneAssetsSuite {
             auto created = SceneEngine();
             if (!ExpectTrue(created.has_value()))
                 return {};
-            auto            engine = std::move(*created);
+            auto session = std::move(*created);
+            auto engine  = std::move(session.engine);
+            auto& host   = *session.assets;
             const auto      path   = std::filesystem::temp_directory_path() /
                                      ("zahlen-scene-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".toml");
             Scene::Document doc;
@@ -49,7 +53,7 @@ struct SceneAssetsSuite {
             ExpectTrue(parsed.has_value());
             if (parsed)
                 ExpectEq(parsed->entities[0].name, std::string("logic"));
-            ExpectTrue(Tools::LoadSceneDocument(*engine.Get(), path, {.buildBLAS = false}));
+            ExpectTrue(Tools::LoadSceneDocument(*engine.Get(), host, path, {.buildBLAS = false}));
             const auto saved = engine->Entities()->EntitiesWith<Components::SceneSourceComponent>();
             ExpectEq(saved.size(), static_cast<size_t>(2));
             doc.entities.push_back({.shape = Scene::ShapeKind::Prefab, .source = "not/prepared.glb"});
@@ -57,7 +61,7 @@ struct SceneAssetsSuite {
                 std::ofstream out(path);
                 out << ReflectTOML::Serialize(doc);
             }
-            ExpectTrue(!Tools::LoadSceneDocument(*engine.Get(), path, {.buildBLAS = false}));
+            ExpectTrue(!Tools::LoadSceneDocument(*engine.Get(), host, path, {.buildBLAS = false}));
             if (!saved.empty()) {
                 ExpectTrue(engine->Entities()->IsAlive(saved[0]));
             }
@@ -65,7 +69,7 @@ struct SceneAssetsSuite {
                 std::ofstream out(path);
                 out << "not = [ valid";
             }
-            ExpectTrue(!Tools::LoadSceneDocument(*engine.Get(), path, {.buildBLAS = false}));
+            ExpectTrue(!Tools::LoadSceneDocument(*engine.Get(), host, path, {.buildBLAS = false}));
             if (!saved.empty()) {
                 ExpectTrue(engine->Entities()->IsAlive(saved[0]));
             }
@@ -82,7 +86,8 @@ struct SceneAssetsSuite {
             auto created = SceneEngine();
             if (!ExpectTrue(created.has_value()))
                 return {};
-            auto       engine    = std::move(*created);
+            auto session = std::move(*created);
+            auto engine  = std::move(session.engine);
             auto&      graphics  = *engine->Graphics();
             auto&      assets    = *engine->Assets();
             const auto checkMesh = [&](const auto& shape) {
@@ -167,7 +172,9 @@ struct SceneAssetsSuite {
             auto created = SceneEngine();
             if (!ExpectTrue(created.has_value()))
                 return {};
-            auto            engine = std::move(*created);
+            auto session = std::move(*created);
+            auto engine  = std::move(session.engine);
+            auto& host   = *session.assets;
             Scene::Document doc;
             doc.camera.position         = {3, 4, 8};
             doc.camera.fov              = 72;
@@ -198,7 +205,7 @@ struct SceneAssetsSuite {
             const auto oldCamera = engine->Entities()->SingletonEntity<Components::MainCameraTagComponent>();
             if (oldCamera.HasValue())
                 engine->Entities()->Detach<Components::MainCameraTagComponent>(oldCamera.value);
-            auto instance = Scene::Instantiate(*engine.Get(), doc, {.buildBLAS = false});
+            auto instance = Scene::Instantiate(*engine.Get(), doc, host, {.buildBLAS = false});
             if (!instance)
                 Println("    Scene instantiate error: {}", instance.error());
             if (!ExpectTrue(instance.has_value()))
@@ -241,7 +248,7 @@ struct SceneAssetsSuite {
                 ExpectEq(parsed->lights[0].outerConeRadians, .6f);
             }
             engine->ClearScene();
-            auto again = Scene::Instantiate(*engine.Get(), out, {.buildBLAS = false});
+            auto again = Scene::Instantiate(*engine.Get(), out, host, {.buildBLAS = false});
             ExpectTrue(again.has_value());
             if (again)
                 ExpectEq(again->entities.size(), size_t(3));
@@ -254,7 +261,9 @@ struct SceneAssetsSuite {
             auto created = SceneEngine();
             if (!ExpectTrue(created.has_value()))
                 return {};
-            auto  engine = std::move(*created);
+            auto session = std::move(*created);
+            auto engine  = std::move(session.engine);
+            auto& host   = *session.assets;
             auto& gfx    = *engine->Graphics();
             auto& assets = *engine->Assets();
             Println("    [scene prefab] creating mesh/material");
@@ -304,7 +313,7 @@ struct SceneAssetsSuite {
             for (auto& face: doc.entities[0].ambientCube)
                 face = {.2f, .3f, .4f, 1};
             Println("    [scene prefab] instantiate");
-            const auto instance = Scene::Instantiate(*engine.Get(), doc, {.buildBLAS = false});
+            const auto instance = Scene::Instantiate(*engine.Get(), doc, host, {.buildBLAS = false});
             if (!instance)
                 Println("    Scene prefab error: {}", instance.error());
             if (!ExpectTrue(instance.has_value()))
@@ -346,7 +355,9 @@ struct SceneAssetsSuite {
             auto created = SceneEngine();
             if (!ExpectTrue(created.has_value()))
                 return {};
-            auto       engine       = std::move(*created);
+            auto session = std::move(*created);
+            auto engine  = std::move(session.engine);
+            auto& host   = *session.assets;
             const auto beforeResult = engine->Entities()->EntitiesWith<Components::SceneSourceComponent>();
             const auto before       = beforeResult.size();
             const auto camera       = Scene::Extract(*engine.Get()).camera;
@@ -354,13 +365,13 @@ struct SceneAssetsSuite {
             doc.camera.position = {99, 99, 99};
             doc.entities.push_back({.name = "would_spawn", .shape = Scene::ShapeKind::Empty});
             doc.lights.push_back({.type = "NotALightType"});
-            auto bad = Scene::Instantiate(*engine.Get(), doc, {.buildBLAS = false});
+            auto bad = Scene::Instantiate(*engine.Get(), doc, host, {.buildBLAS = false});
             ExpectTrue(!bad.has_value());
             ExpectEq(engine->Entities()->EntitiesWith<Components::SceneSourceComponent>().size(), before);
             ExpectEq(Scene::Extract(*engine.Get()).camera.position.x, camera.position.x);
             doc.lights.clear();
             doc.entities.push_back({.shape = Scene::ShapeKind::Prefab, .source = "missing/not-loaded.glb"});
-            bad = Scene::Instantiate(*engine.Get(), doc, {.buildBLAS = false});
+            bad = Scene::Instantiate(*engine.Get(), doc, host, {.buildBLAS = false});
             ExpectTrue(!bad.has_value());
             ExpectTrue(!engine->Assets()->HasPrefab(engine->Assets()->PrefabHash("missing/not-loaded.glb")));
             ExpectEq(engine->Entities()->EntitiesWith<Components::SceneSourceComponent>().size(), before);
@@ -369,7 +380,7 @@ struct SceneAssetsSuite {
             doc.entities.push_back({.shape = Scene::ShapeKind::Box, .material = {.emissive = {3, 2, 1}}});
             Test::GraphicsRollbackProbe failing(*engine->Graphics());
             failing.SetFailMaterial(true);
-            bad = Scene::Instantiate(*engine->Entities(), *engine->Assets(), failing, *engine->Simulation(), doc, {.buildBLAS = false});
+            bad = Scene::Instantiate(*engine->Entities(), *engine->Assets(), failing, *engine->Simulation(), doc, host, {.buildBLAS = false});
             ExpectTrue(!bad.has_value());
             // Despawn is intentionally deferred by IEntities; cleanup remains Core-owned.
             const auto pending = engine->Entities()->EntitiesWith<Components::PendingDestroy>();
@@ -460,12 +471,14 @@ struct SceneAssetsSuite {
             auto created = SceneEngine();
             if (!ExpectTrue(created.has_value()))
                 return {};
-            auto engine = std::move(*created);
+            auto session = std::move(*created);
+            auto engine  = std::move(session.engine);
+            auto& host   = *session.assets;
 
             auto importer = COM::Ref<SceneMockImporter>::Adopt(new (std::nothrow) SceneMockImporter());
             if (!ExpectTrue(static_cast<bool>(importer)))
                 return {};
-            ExpectTrue(engine->Assets()->RegisterImporter(importer.Get()).HasValue());
+            ExpectTrue(host.Register(importer.Get()).HasValue());
 
             Scene::Document doc;
             doc.entities.push_back({
@@ -476,7 +489,7 @@ struct SceneAssetsSuite {
                 .body      = Scene::BodyKind::None,
             });
 
-            const auto inst = Scene::Instantiate(*engine.Get(), doc, {.buildBLAS = false});
+            const auto inst = Scene::Instantiate(*engine.Get(), doc, host, {.buildBLAS = false});
             ExpectTrue(inst.has_value());
             ExpectEq(importer->loadCount, uint32_t {1});
             ExpectTrue(importer->forwardedOpt);
@@ -485,7 +498,7 @@ struct SceneAssetsSuite {
                 ExpectTrue(name != nullptr && std::string_view(name->name) == "autoloaded_prop");
             }
 
-            ExpectTrue(engine->Assets()->UnregisterImporter(importer.Get()));
+            ExpectTrue(host.Unregister(importer.Get()));
             return {};
         }
     };

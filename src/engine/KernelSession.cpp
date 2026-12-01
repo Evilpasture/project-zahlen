@@ -195,8 +195,8 @@ auto KernelSession::InitInternal(const EngineConfig& cfg, const ZHLN::LogSink am
     _impl->assetManager = std::make_unique<AssetManager>();
     _impl->assetManager->UseRenderContext(*_impl->renderContext);
 
-    // The engine owns no store: the host installs an AssetFileSource through
-    // IAssetLibrary::SetFileProvider once this session exists. Nothing here
+    // The engine owns no store: the host keeps its provider, its mounts and
+    // its importer registry. Nothing here
     // probes for a pak or mounts anything.
     return {};
 }
@@ -212,12 +212,8 @@ KernelSession::~KernelSession() {
 
 
     // Prefab buffers belong to the asset cache; it must release them while
-    // the renderer that allocated them is still alive. The borrowed file source
-    // is dropped first: the host's provider outlives the pointer this session
-    // took from it, but this session must not leave one behind.
-    if (_impl->assetManager != nullptr) {
-        _impl->assetManager->SetFileSource(nullptr);
-    }
+    // the renderer that allocated them is still alive. The cache holds no file
+    // source to let go of: opening a path was never its job.
     _impl->assetManager.reset();
     // Nothing to persist here: the binaries are a cache, not an event, so the
     // host pulls them from Graphics()->PipelineBinaryData() before it drops the

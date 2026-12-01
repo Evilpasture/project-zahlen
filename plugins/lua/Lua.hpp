@@ -9,7 +9,7 @@
 
 #include <Zahlen/COM/IEngine.hpp>
 #include <lua/Plugin.hpp>
-#include <Zahlen/COM/IAssetLibrary.hpp>
+#include <Zahlen/COM/PluginServices.hpp>
 #include <Zahlen/COM/IErrorRegistry.hpp>
 #include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/COM/LoggerView.hpp>
@@ -1832,7 +1832,7 @@ template <typename T, typename Bytes>
 // --- App layer -------------------------------------------------------------
 
 // Script sources enter Lua through exactly two doors: FromAsset reads text
-// through the engine VFS (COM::IAssetLibrary), and FromString takes in-memory
+// through the host's COM::IAssetFileProvider, and FromString takes in-memory
 // characters or bytes. There is deliberately no OS-filesystem open path.
 //
 // Two terminals, one per shape of script:
@@ -1983,7 +1983,7 @@ class Layer {
     Layer(const LayerBuilder<Policy>& builder, StateT& state)
         requires std::is_void_v<HostT>
         :
-        _source(builder._source), _name(builder._name), _fromAsset(builder._fromAsset), _loadError(builder._loadError), _budget(builder._budget),
+        _source(builder._source), _name(builder._name), _fromAsset(builder._fromAsset), _files(nullptr), _loadError(builder._loadError), _budget(builder._budget),
         _errorPolicy(builder._errorPolicy), _state(&state) {
     }
 
@@ -1993,12 +1993,13 @@ class Layer {
     template <typename... Args>
         requires(!std::is_void_v<HostT> && std::constructible_from<HostT, Args...>)
     Layer(const LayerBuilder<Policy>& builder, Args&&... args):
-        _source(builder._source), _name(builder._name), _fromAsset(builder._fromAsset), _loadError(builder._loadError), _budget(builder._budget),
+        _source(builder._source), _name(builder._name), _fromAsset(builder._fromAsset), _files(nullptr), _loadError(builder._loadError), _budget(builder._budget),
         _errorPolicy(builder._errorPolicy), _bound(std::make_unique<Storage>(std::forward<Args>(args)...)), _state(&_bound->state) {
     }
 
     Layer(Layer&& other) noexcept:
-        _source(std::move(other._source)), _name(std::move(other._name)), _fromAsset(other._fromAsset), _loadError(other._loadError), _budget(other._budget),
+        _source(std::move(other._source)), _name(std::move(other._name)), _fromAsset(other._fromAsset), _files(other._files),
+        _loadError(other._loadError), _budget(other._budget),
         _errorPolicy(other._errorPolicy), _bound(std::move(other._bound)), _script(std::move(other._script)), _state(other._state), _started(other._started),
         _hostStarted(other._hostStarted) {
         // BoundStorage lives on the heap, so the state address survives the
@@ -2018,6 +2019,7 @@ class Layer {
             _source      = std::move(other._source);
             _name        = std::move(other._name);
             _fromAsset   = other._fromAsset;
+            _files       = other._files;
             _loadError   = other._loadError;
             _budget      = other._budget;
             _errorPolicy = other._errorPolicy;
@@ -2129,6 +2131,15 @@ class Layer {
 
     // --- Lifecycle ---------------------------------------------------------
 
+    // The host's file seam, for scripts that arrive by virtual path. App hands
+    // over its COM::PluginServices at Start, and this layer takes the provider
+    // out of it; a layer given none simply has nothing to read and reports
+    // FileReadFailed through its own error policy.
+    [[nodiscard]] auto Start(COM::IEngine& engine, const COM::PluginServices& services) -> std::expected<void, ErrorCode> {
+        _files = services.files;
+        return Start(engine);
+    }
+
     [[nodiscard]] auto Start(COM::IEngine& engine) -> std::expected<void, ErrorCode> {
         if (_started) {
             return {};
@@ -2226,7 +2237,7 @@ class Layer {
     // Moves the storage of `other` into a layer of a different policy type.
     template <typename OtherPolicy>
     Layer(const LayerBuilder<Policy>& builder, Layer<StateT, HostT, OtherPolicy>&& other, TemplatedDetail::RebindTag) noexcept:
-        _source(builder._source), _name(builder._name), _fromAsset(builder._fromAsset), _loadError(builder._loadError), _budget(builder._budget),
+        _source(builder._source), _name(builder._name), _fromAsset(builder._fromAsset), _files(nullptr), _loadError(builder._loadError), _budget(builder._budget),
         _errorPolicy(builder._errorPolicy), _bound(std::move(other._bound)), _script(std::move(other._script)), _state(other._state), _started(other._started),
         _hostStarted(other._hostStarted) {
         if (_bound != nullptr) {
@@ -2270,15 +2281,17 @@ class Layer {
         }
         std::string source = _source;
         if (_fromAsset) {
-            const auto assets = engine.Assets();
-            if (assets == nullptr) {
-                return Fail(engine, phase, Error::FileReadFailed, {});
-            }
-            auto text = assets->ReadVirtualText(ZHLN::COM::StringView(_source));
-            if (!text) {
+            // The script is one virtual-path read on the host's provider: the
+            // engine has no file surface, and a host that mounted nothing fails
+            // here rather than inside a Lua chunk.
+            if (_files == nullptr) {
                 return Fail(engine, phase, Error::FileReadFailed, _source);
             }
-            source = std::move(*text);
+            const auto opened = _files->OpenVirtualFile(ZHLN::COM::StringView(_source.data(), _source.size()));
+            if (!opened) {
+                return Fail(engine, phase, Error::FileReadFailed, _source);
+            }
+            source = std::string((*opened)->Text());
         }
 
         auto compiled = Script<StateT>::template CompileWithDiagnostics<Policy>(source, _name, _budget);
@@ -2366,6 +2379,8 @@ class Layer {
     std::string                   _source;
     std::string                   _name;
     bool                          _fromAsset = false;
+    // Borrowed: the host's provider, set by the two-argument Start.
+    COM::IAssetFileProvider*      _files = nullptr;
     std::optional<ErrorCode>      _loadError;
     Lua::Budget                   _budget {};
     ErrorPolicy                   _errorPolicy = ErrorPolicy::Fail;

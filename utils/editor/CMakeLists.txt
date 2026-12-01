@@ -2,7 +2,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 add_library(zahlen_editor_session STATIC EditorSession.cpp)
 set_target_properties(zahlen_editor_session PROPERTIES CXX_STANDARD 26 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
-target_link_libraries(zahlen_editor_session PUBLIC zahlen_application zahlen_editor zahlen_freecam zahlen_scene_documents)
+# The session opens files through the host's provider
+# (app/include/Zahlen/HostAssets.hpp), which reaches the archive's own headers,
+# so the archive is named here too.
+target_link_libraries(zahlen_editor_session PUBLIC zahlen_application zahlen_editor zahlen_freecam
+    zahlen_scene_documents zahlen_filesystem)
 target_include_directories(zahlen_editor_session PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(zahlen_editor_session PRIVATE zahlen_warnings)
 zahlen_enable_reflection(zahlen_editor_session)

@@ -11,9 +11,14 @@
 // virtual path, asks the library what is in it, and asks the library to spawn
 // it. Spawn options and procedural primitive descriptors cross via reflected
 // ChainInNode lists.
+//
+// There is no file surface here. The library caches what an importer already
+// decoded -- it does not mount, resolve, open or read anything, and it cannot
+// be handed a provider. A host opens its own bytes through
+// COM::IAssetFileProvider, hands them to COM::IAssetImporters, and this library
+// only ever sees the registered result. That is why a prefab is named by hash:
+// the hash is the cache key, and computing it from a path is the host's job.
 
-#include <Zahlen/COM/IAssetFileProvider.hpp>
-#include <Zahlen/COM/IVirtualFile.hpp>
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/COM/AssetTypes.hpp>
 #include <Zahlen/Render/EnvironmentImage.hpp>
@@ -118,15 +123,6 @@ template <VisualPrimitiveShape Shape>
 }
 
 } // namespace TemplatedDetail
-
-// Optional COM::InChain payload for IAssetLibrary::MountDirectoryRaw.
-struct MountDirectoryOptions {
-    StringView virtualPrefix   = {};
-    bool       caseInsensitive = false;
-};
-
-static_assert(std::is_standard_layout_v<MountDirectoryOptions> &&
-              std::is_trivially_copyable_v<MountDirectoryOptions>);
 
 // Refcounted read-only snapshot of a cached prefab's node hierarchy, part
 // bounds, skeletons, and animation clips owned by the engine DSO.
@@ -240,30 +236,6 @@ struct IAssetLibrary : IObject {
     // cleared or the engine is destroyed. Empty when the key is unknown.
     [[nodiscard]] virtual Span<const float> EnvironmentPixels(StringView key) const noexcept = 0;
 
-    virtual Result<void> MountDirectoryRaw(StringView path, const ChainInNode* options) noexcept = 0;
-    virtual Result<void> UnmountDirectory(StringView path) noexcept = 0;
-    virtual Result<void> MountPak(StringView path) noexcept = 0;
-    [[nodiscard]] virtual bool VirtualFileExists(StringView path) const noexcept = 0;
-    [[nodiscard]] virtual Result<uint64_t> VirtualFileSize(StringView path) const noexcept = 0;
-    [[nodiscard]] virtual Result<IVirtualFile*> OpenVirtualFileRaw(StringView path) const noexcept = 0;
-    // Resolves and opens/maps `path` once and invokes `onBytes` with a borrowed
-    // read-only view (zero-copy for uncompressed .pak entries).
-    [[nodiscard]] virtual Result<void> VisitVirtualFileRaw(
-        StringView path,
-        void*      userData,
-        void     (*onBytes)(void* userData, Span<const std::byte> bytes) noexcept
-    ) const noexcept = 0;
-
-    // Installs the host's asset file provider, taking its own reference. Until
-    // one is installed every file-backed request fails with
-    // AssetFileError::ProviderMissing; install it before loading assets.
-    virtual Result<void> SetFileProviderRaw(IAssetFileProvider* provider) noexcept = 0;
-
-    // Convenience for `SetFileProvider(MakeHostAssetFileProvider())`: the engine
-    // keeps its own reference, so the caller's may go away.
-    [[nodiscard]] auto SetFileProvider(const Ref<IAssetFileProvider>& provider) noexcept -> Result<void> {
-        return SetFileProviderRaw(provider.Get());
-    }
     virtual void ClearCache() noexcept = 0;
     virtual Result<void> CacheCollisionMesh(const ChainInNode* chain) noexcept = 0;
     // Borrowed collision spans remain valid until cache replacement/clear or
@@ -281,19 +253,6 @@ struct IAssetLibrary : IObject {
     // joint palette offsets are retained. Returns the new monotonic revision.
     virtual Result<uint64_t> ReplacePrefabGPUResources(const ChainInNode* chain) noexcept = 0;
 
-    // Format importer registration and high-level prefab loading. Format
-    // plugins (such as glTF and BSP) register themselves in OnStart and
-    // unregister in OnStop so callers can load and instantiate virtual paths
-    // without linking format-specific libraries directly.
-    virtual Result<void> RegisterImporter(IAssetImporter* importer) noexcept = 0;
-    virtual bool         UnregisterImporter(IAssetImporter* importer) noexcept = 0;
-    [[nodiscard]] virtual bool HasImporter(StringView formatOrPath) const noexcept = 0;
-    [[nodiscard]] virtual Result<uint64_t> LoadPrefabRaw(
-        StringView virtualPath, StringView formatOverride, const ChainInNode* options) noexcept = 0;
-    [[nodiscard]] virtual Result<uint64_t> LoadPrefabFromBytesRaw(
-        Span<const std::byte> bytes, StringView virtualPath, StringView formatOverride,
-        const ChainInNode* options) noexcept = 0;
-
     // --- Ergonomics: compiled in the consumer's TU, never in the library ---
 
     [[nodiscard]] auto MaterialHash(StringView name) const noexcept -> MaterialID {
@@ -304,20 +263,9 @@ struct IAssetLibrary : IObject {
         return CollisionAssetID {AssetHash(name).raw};
     }
 
-    auto MountDirectory(StringView path) noexcept -> Result<void> {
-        return MountDirectoryRaw(path, nullptr);
-    }
-
-    auto MountDirectory(StringView path, const MountDirectoryOptions& options) noexcept -> Result<void> {
-        return MountDirectoryRaw(path, InChain(options));
-    }
-
-    [[nodiscard]] auto OpenVirtualFile(StringView path) const noexcept -> std::expected<Ref<IVirtualFile>, ErrorCode> {
-        const Result<IVirtualFile*> opened = OpenVirtualFileRaw(path);
-        if (!opened.HasValue()) return std::unexpected(opened.error);
-        return Ref<IVirtualFile>::Adopt(opened.value);
-    }
-
+    // Cache conveniences, not file seams: both work from a hash the caller
+    // already has, or from a path string that is only ever hashed -- neither
+    // opens anything.
     [[nodiscard]] auto ReadPrefabRig(uint64_t hash) const noexcept -> std::expected<Ref<IPrefabRig>, ErrorCode> {
         const Result<IPrefabRig*> rig = ReadPrefabRigRaw(hash);
         if (!rig.HasValue()) return std::unexpected(rig.error);
@@ -325,88 +273,10 @@ struct IAssetLibrary : IObject {
         return Ref<IPrefabRig>::Adopt(rig.value);
     }
 
-    template <typename Fn>
-    auto WithVirtualBytes(StringView path, Fn&& fn) const noexcept -> Result<void> {
-        using FnType = std::remove_reference_t<Fn>;
-        FnType* ptr  = &fn;
-        return VisitVirtualFileRaw(
-            path,
-            const_cast<void*>(static_cast<const void*>(ptr)),
-            +[](void* userData, Span<const std::byte> bytes) noexcept {
-                (*static_cast<FnType*>(userData))(std::span<const std::byte>(bytes.data, bytes.size));
-            }
-        );
-    }
-
-    [[nodiscard]] auto ReadVirtualBytes(StringView path, uint64_t maxBytes = (256ULL << 20)) const
-        -> std::expected<std::vector<std::byte>, ErrorCode> {
-        const Result<uint64_t> sz = VirtualFileSize(path);
-        if (!sz.HasValue()) return std::unexpected(sz.error);
-        if (sz.value > maxBytes) return std::unexpected(Error::InvalidArgument);
-        auto opened = OpenVirtualFile(path);
-        if (!opened) return std::unexpected(opened.error());
-        const Span<const std::byte> bytes = (*opened)->Bytes();
-        return std::vector<std::byte>(bytes.data, bytes.data + bytes.size);
-    }
-
-    [[nodiscard]] auto ReadVirtualText(StringView path, uint64_t maxBytes = (16ULL << 20)) const
-        -> std::expected<std::string, ErrorCode> {
-        const Result<uint64_t> sz = VirtualFileSize(path);
-        if (!sz.HasValue()) return std::unexpected(sz.error);
-        if (sz.value > maxBytes) return std::unexpected(Error::InvalidArgument);
-        auto opened = OpenVirtualFile(path);
-        if (!opened) return std::unexpected(opened.error());
-        return std::string((*opened)->Text());
-    }
-
-    auto FindPrefab(StringView virtualPath) const noexcept -> Result<uint64_t> {
+    [[nodiscard]] auto FindPrefab(StringView virtualPath) const noexcept -> Result<uint64_t> {
         const uint64_t hash = PrefabHash(virtualPath);
         if (!HasPrefab(hash)) return Error::AssetNotCached;
         return hash;
-    }
-
-    auto LoadPrefab(StringView virtualPath) noexcept -> Result<uint64_t> {
-        return LoadPrefabRaw(virtualPath, {}, nullptr);
-    }
-
-    template <ChainPayload... OptionTs>
-        requires (sizeof...(OptionTs) > 0)
-    auto LoadPrefab(StringView virtualPath, const OptionTs&... options) noexcept -> Result<uint64_t> {
-        return LoadPrefabRaw(virtualPath, {}, InChain(options...));
-    }
-
-    auto LoadPrefabAs(StringView virtualPath, StringView formatOverride) noexcept -> Result<uint64_t> {
-        return LoadPrefabRaw(virtualPath, formatOverride, nullptr);
-    }
-
-    template <ChainPayload... OptionTs>
-        requires (sizeof...(OptionTs) > 0)
-    auto LoadPrefabAs(StringView virtualPath, StringView formatOverride, const OptionTs&... options) noexcept
-        -> Result<uint64_t> {
-        return LoadPrefabRaw(virtualPath, formatOverride, InChain(options...));
-    }
-
-    auto LoadPrefabFromBytes(Span<const std::byte> bytes, StringView virtualPath) noexcept -> Result<uint64_t> {
-        return LoadPrefabFromBytesRaw(bytes, virtualPath, {}, nullptr);
-    }
-
-    template <ChainPayload... OptionTs>
-        requires (sizeof...(OptionTs) > 0)
-    auto LoadPrefabFromBytes(Span<const std::byte> bytes, StringView virtualPath,
-                             const OptionTs&... options) noexcept -> Result<uint64_t> {
-        return LoadPrefabFromBytesRaw(bytes, virtualPath, {}, InChain(options...));
-    }
-
-    auto LoadPrefabFromBytesAs(Span<const std::byte> bytes, StringView virtualPath,
-                               StringView formatOverride) noexcept -> Result<uint64_t> {
-        return LoadPrefabFromBytesRaw(bytes, virtualPath, formatOverride, nullptr);
-    }
-
-    template <ChainPayload... OptionTs>
-        requires (sizeof...(OptionTs) > 0)
-    auto LoadPrefabFromBytesAs(Span<const std::byte> bytes, StringView virtualPath, StringView formatOverride,
-                               const OptionTs&... options) noexcept -> Result<uint64_t> {
-        return LoadPrefabFromBytesRaw(bytes, virtualPath, formatOverride, InChain(options...));
     }
 
     [[nodiscard]] auto PrefabVirtualPath(uint64_t hash) const -> std::expected<std::string, ErrorCode> {
@@ -419,14 +289,6 @@ struct IAssetLibrary : IObject {
         return CollectArrayView<Entity>(InstantiateRaw(hash, chain));
     }
 
-    template <PrefabVisualSlice... Slices>
-    [[nodiscard]] auto Instantiate(StringView virtualPath, const Slices&... slices)
-        -> std::expected<std::vector<Entity>, ErrorCode> {
-        const Result<uint64_t> loaded = LoadPrefab(virtualPath);
-        if (!loaded.HasValue()) return std::unexpected(loaded.error);
-        return Instantiate(loaded.value, slices...);
-    }
-
     template <PrefabStaticSlice... Slices>
         requires (!((std::same_as<std::remove_cvref_t<Slices>, Physics::SurfaceMaterial> || ...) &&
                     (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
@@ -434,16 +296,6 @@ struct IAssetLibrary : IObject {
         -> std::expected<std::vector<Entity>, ErrorCode> {
         const auto chain = InChain(slices...);
         return CollectArrayView<Entity>(InstantiateStaticRaw(hash, chain));
-    }
-
-    template <PrefabStaticSlice... Slices>
-        requires (!((std::same_as<std::remove_cvref_t<Slices>, Physics::SurfaceMaterial> || ...) &&
-                    (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
-    [[nodiscard]] auto InstantiateStatic(StringView virtualPath, const Slices&... slices)
-        -> std::expected<std::vector<Entity>, ErrorCode> {
-        const Result<uint64_t> loaded = LoadPrefab(virtualPath);
-        if (!loaded.HasValue()) return std::unexpected(loaded.error);
-        return InstantiateStatic(loaded.value, slices...);
     }
 
     template <PrefabDynamicSlice... Slices>
@@ -455,16 +307,6 @@ struct IAssetLibrary : IObject {
         return CollectArrayView<Entity>(InstantiateDynamicRaw(hash, chain));
     }
 
-    template <PrefabDynamicSlice... Slices>
-        requires (!((std::same_as<std::remove_cvref_t<Slices>, Physics::SurfaceMaterial> || ...) &&
-                    (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
-    [[nodiscard]] auto InstantiateDynamic(StringView virtualPath, const Slices&... slices)
-        -> std::expected<std::vector<Entity>, ErrorCode> {
-        const Result<uint64_t> loaded = LoadPrefab(virtualPath);
-        if (!loaded.HasValue()) return std::unexpected(loaded.error);
-        return InstantiateDynamic(loaded.value, slices...);
-    }
-
     template <PrefabKinematicSlice... Slices>
         requires (!((std::same_as<std::remove_cvref_t<Slices>, Physics::SurfaceMaterial> || ...) &&
                     (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
@@ -472,16 +314,6 @@ struct IAssetLibrary : IObject {
         -> std::expected<std::vector<Entity>, ErrorCode> {
         const auto chain = InChain(slices...);
         return CollectArrayView<Entity>(InstantiateKinematicRaw(hash, chain));
-    }
-
-    template <PrefabKinematicSlice... Slices>
-        requires (!((std::same_as<std::remove_cvref_t<Slices>, Physics::SurfaceMaterial> || ...) &&
-                    (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
-    [[nodiscard]] auto InstantiateKinematic(StringView virtualPath, const Slices&... slices)
-        -> std::expected<std::vector<Entity>, ErrorCode> {
-        const Result<uint64_t> loaded = LoadPrefab(virtualPath);
-        if (!loaded.HasValue()) return std::unexpected(loaded.error);
-        return InstantiateKinematic(loaded.value, slices...);
     }
 
     template <VisualPrimitiveShape Shape, VisualSpawnSlice... Slices>

@@ -8,11 +8,12 @@
 # format, the mount table, the directory index, the runtime install layout. That
 # is host policy, so the archive is linked by whoever actually reads files -- the
 # host binaries and the plugins that understand an asset format -- and never by
-# libzahlen_engine, whose only I/O is the borrowed AssetFileSource its host
-# installs (include/Zahlen/Core/AssetFileSource.hpp).
+# libzahlen_engine, which has no I/O of its own at all: a host's
+# COM::IAssetFileProvider (app/include/Zahlen/HostAssets.hpp) opens the bytes and
+# hands the engine decoded results.
 #
 # Consequences of leaving the DSO:
-#   * the declarations in include/Zahlen/FileSystem/ carry no ZHLN_API, so
+#   * the declarations in src/filesystem/include/Zahlen/FileSystem/ carry no ZHLN_API, so
 #     configure/check_engine_exports.py's parity rule does not apply to them and
 #     nothing here appears in cmake/zahlen_engine.map;
 #   * the objects live in a STATIC archive instead of an OBJECT library, because
@@ -34,9 +35,13 @@ set_target_properties(zahlen_filesystem PROPERTIES
     CXX_EXTENSIONS OFF
 )
 
+# The headers live with the archive, not in the engine SDK: `include/Zahlen/`
+# must contain no FileSystem/ folder, so a target that includes
+# <Zahlen/FileSystem/...> can only resolve it by linking this library.
 target_include_directories(zahlen_filesystem
     PUBLIC
         ${PROJECT_SOURCE_DIR}/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
     PRIVATE
         ${PROJECT_SOURCE_DIR}/src
         ${CMAKE_CURRENT_SOURCE_DIR}

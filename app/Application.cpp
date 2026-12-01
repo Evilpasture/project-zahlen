@@ -4,8 +4,6 @@
 #include <Screenshot/Screenshot.hpp>
 #include <Zahlen/App.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
-#include <Zahlen/COM/HostAssetFileProvider.hpp>
-#include <Zahlen/COM/HostAssetImporters.hpp>
 #include <Zahlen/COM/IFramePipeline.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/IAssetImporters.hpp>
@@ -16,6 +14,7 @@
 #include <Zahlen/Core/Reflection/Annotations.hpp>
 #include <Zahlen/Core/SharedLibrary.hpp>
 #include <Zahlen/FileSystem/Paths.hpp>
+#include <Zahlen/HostAssets.hpp>
 #include <Zahlen/HostRunner.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/PluginManifestRegistry.hpp>
@@ -138,7 +137,10 @@ auto App::MakePluginSlot(COM::Ref<COM::IAppLayer> plugin) -> LayerSlot {
         return slot;
     }
     slot.state = std::make_shared<Holder>(std::move(plugin));
-    slot.start = [](void* state, COM::IEngine& engine) -> std::expected<void, ErrorCode> {
+    // IAppLayer is the binary-stable plugin surface and never sees the host's
+    // services; the slot signature carries them for the C++ layers' sake, so
+    // they are dropped here rather than threaded into the ABI.
+    slot.start = [](void* state, COM::IEngine& engine, const COM::PluginServices&) -> std::expected<void, ErrorCode> {
         const auto res = (*static_cast<Holder*>(state))->OnStart(&engine);
         if (!res.HasValue())
             return std::unexpected(res.error);
@@ -364,16 +366,20 @@ auto App::RunConfigured(
         }
     };
 
-    // Both halves of the asset seam belong to the host: the provider that owns
-    // the mounts and the registry that owns the importers. Neither needs an
-    // engine, and plugins are instantiated before the engine exists, so they are
-    // created first -- every plugin gets pointers to them through
-    // COM::PluginServices, and the engine gets a reference of its own later.
-    COM::Ref<COM::IAssetFileProvider> assetFiles     = COM::MakeHostAssetFileProvider();
-    COM::Ref<COM::IAssetImporters>    assetImporters = COM::MakeHostAssetImporters(assetFiles);
-    COM::PluginServices               pluginServices {
-        .files     = assetFiles.Get(),
-        .importers = assetImporters.Get(),
+    // The host's asset context: the mounts it owns and the registry the format
+    // plugins install themselves into. Neither needs an engine, and plugins are
+    // instantiated before the engine exists, so it is created first -- every
+    // plugin gets both interfaces through COM::PluginServices, and the engine
+    // gets neither: it caches what an importer registers and never sees a path.
+    COM::Ref<Host::HostAssets> hostAssets = Host::HostAssets::Create();
+    if (!hostAssets) {
+        log.Error("asset context creation failed");
+        closePluginLibraries();
+        return std::unexpected(COM::Error::AllocationFailed);
+    }
+    COM::PluginServices pluginServices {
+        .files     = hostAssets->Files(),
+        .importers = hostAssets->Importers(),
     };
 
     // Appends the services node after the plugin's own config and re-links the
@@ -716,10 +722,6 @@ auto App::RunConfigured(
     }
     COM::Ref<COM::IEngine> engine = std::move(*created);
 
-    // The engine still takes a reference to the host's provider for as long as
-    // its own path surface exists; the plugins never go through it.
-    (void)engine->Assets()->SetFileProvider(assetFiles);
-
     auto pipeline = engine.cast<COM::IFramePipeline>();
     if (!pipeline) {
         layers.clear();
@@ -740,7 +742,7 @@ auto App::RunConfigured(
     engine->FocusWindow(engine->PrimaryWindow());
     std::optional<ErrorCode> frameError;
     for (const auto& install: _installers) {
-        if (const auto installed = install(*engine.Get()); !installed) {
+        if (const auto installed = install(*engine.Get(), pluginServices); !installed) {
             frameError = installed.error();
             break;
         }
@@ -754,7 +756,7 @@ auto App::RunConfigured(
         for (const auto& layer: layers) {
             ++enteredLayers; // failed Start may own partial resources needing Stop
             if (layer.start != nullptr) {
-                if (const auto started = layer.start(layer.state.get(), *engine.Get()); !started) {
+                if (const auto started = layer.start(layer.state.get(), *engine.Get(), pluginServices); !started) {
                     frameError = started.error();
                     break;
                 }
@@ -765,7 +767,7 @@ auto App::RunConfigured(
         }
     }
     if (!frameError && engine->IsRunning() && _start) {
-        if (const auto started = _start(*engine.Get()); !started) {
+        if (const auto started = _start(*engine.Get(), pluginServices); !started) {
             frameError = started.error();
         }
     }
@@ -814,7 +816,7 @@ auto App::RunConfigured(
             }
             slot = MakePluginSlot(std::move(*recreated));
             if (slot.start != nullptr) {
-                if (const auto started = slot.start(slot.state.get(), engineRef); !started) {
+                if (const auto started = slot.start(slot.state.get(), engineRef, pluginServices); !started) {
                     log.Error("Hot-reloaded plugin '{}' failed to start: {}.", hr.libraryStem, started.error());
                 }
             }
