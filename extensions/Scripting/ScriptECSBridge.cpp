@@ -7,7 +7,7 @@
 namespace ZHLN {
 ScriptECSBridge::ScriptECSBridge(COM::IEntities& entities): m_inspection(entities) {
     RegisterCoreScriptTypes();
-    m_inspection.RegisterManifest<Components>(true);
+    m_inspection.RegisterSceneComponents(true);
 }
 auto ScriptECSBridge::ResolveValue(ScriptVal& value) const -> std::expected<void, ErrorCode> {
     if (auto* box = std::get_if<BoxedObject>(&value)) {

@@ -7,6 +7,7 @@
 #include <Zahlen/Core/Reflection/Class.hpp>
 #include <Zahlen/Core/Reflection/Structs.hpp>
 #include <Zahlen/Core/Reflection/Utilities.hpp>
+#include <Zahlen/Engine/ComponentWalk.hpp>
 #include <Zahlen/Engine/SceneResources.hpp>
 #include <memory>
 #include <string>
@@ -37,6 +38,14 @@ class ScriptComponentAccess {
     template <class Manifest>
     void RegisterManifest(bool requirePublished = false) {
         Reflect::ForEachNestedType<Manifest>([&]<class T>() { Register<T>(requirePublished); });
+    }
+    // The scene vocabulary is declared by domain struct and aggregated by
+    // inheritance, so Components has no nested types of its own: walking it as a
+    // manifest binds nothing and every lookup then misses. ForEachComponent is
+    // the walker that spans the domains; RegisterManifest stays for host
+    // manifests, which do declare their components inline.
+    void RegisterSceneComponents(bool requirePublished = false) {
+        ForEachComponent([&]<class T>() { Register<T>(requirePublished); });
     }
     bool IsAlive(Entity e) const noexcept {
         return m_entities->IsAlive(e);

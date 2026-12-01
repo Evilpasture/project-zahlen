@@ -83,7 +83,7 @@ void ConsoleDebugger::Execute(COM::IEngine& engine, GameConsole& console, std::s
 void ConsoleDebugger::Execute(COM::IEntities& entities, GameConsole& console, std::string_view commandLine) {
     RegisterCoreScriptTypes();
     ScriptComponentAccess access(entities);
-    access.RegisterManifest<Components>(true);
+    access.RegisterSceneComponents(true);
     Execute(std::move(access), console, commandLine);
 }
 

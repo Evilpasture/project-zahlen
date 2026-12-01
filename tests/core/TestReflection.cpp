@@ -11,6 +11,7 @@
 #include <Zahlen/Core/Reflection/LayoutHash.hpp>
 #include <Zahlen/Core/Reflection/TypeKey.hpp>
 #include <Zahlen/Core/Reflection/Utilities.hpp>
+#include <Zahlen/Engine/ComponentWalk.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <algorithm>
 #include <array>
@@ -491,7 +492,7 @@ struct ReflectionTestSuite {
         std::expected<void, ZHLN::ErrorCode> all_engine_components_are_trivially_copyable_standard_layout_pods() {
             std::vector<uint64_t> typeKeys;
             size_t                componentCount = 0;
-            ZHLN::Reflect::ForEachNestedType<ZHLN::Components>([&]<typename Comp>() {
+            ZHLN::ForEachComponent([&]<typename Comp>() {
                 static_assert(std::is_trivially_copyable_v<Comp>, "Every ZHLN::Components member must be trivially copyable POD");
                 static_assert(std::is_standard_layout_v<Comp>, "Every ZHLN::Components member must be standard layout");
                 constexpr uint64_t key  = ZHLN::Reflect::TypeKey<Comp>();
