@@ -138,10 +138,15 @@ struct DecalTestSuite {
             auto& rc = *engine->Graphics();
 
             // Set Fullbright to test raw G-buffer decal color stamping without lighting variance
-            (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(*engine, {.fullBright = true}));
+            (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(*engine, [&](auto& sceneCapture) { sceneCapture.fullBright = true; }));
 
             // 1. Camera looking along standard forward direction (-Z) from Z = 2.0m
-            const bool camOk = ZHLN::Test::Scene::PlaceCamera(*engine, {.position = ZHLN::FVec3 {0.0f, 1.5f, 2.0f}, .yawDegrees = -90.0f, .pitchDegrees = 0.0f, .fovDegrees = 60.0f});
+            const bool camOk = ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& cameraPose) {
+                cameraPose.position     = ZHLN::FVec3 {0.0f, 1.5f, 2.0f};
+                cameraPose.yawDegrees   = -90.0f;
+                cameraPose.pitchDegrees = 0.0f;
+                cameraPose.fovDegrees   = 60.0f;
+            });
             if (!ZHLN::Test::ExpectTrue(camOk)) {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }
@@ -241,7 +246,12 @@ struct DecalTestSuite {
             auto& reg = *engine->Entities();
             auto& rc = *engine->Graphics();
 
-            const bool camOk = ZHLN::Test::Scene::PlaceCamera(*engine, {.position = ZHLN::FVec3 {0.0f, 1.5f, 2.0f}, .yawDegrees = -90.0f, .pitchDegrees = 0.0f, .fovDegrees = 60.0f});
+            const bool camOk = ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& cameraPose) {
+                cameraPose.position     = ZHLN::FVec3 {0.0f, 1.5f, 2.0f};
+                cameraPose.yawDegrees   = -90.0f;
+                cameraPose.pitchDegrees = 0.0f;
+                cameraPose.fovDegrees   = 60.0f;
+            });
             if (!ZHLN::Test::ExpectTrue(camOk)) {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }

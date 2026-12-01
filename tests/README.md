@@ -38,20 +38,32 @@ laid out. `tests/helpers/TestScene.{hpp,cpp}` owns one translation unit of that
 knowledge:
 
 ```cpp
-(void)ExpectTrue(Scene::SetupLitScene(*engine, {
-    .camera  = {.position = {0.0f, 0.0f, 7.0f}, .yawDegrees = -90.0f, .fovDegrees = 45.0f},
-    .capture = {.fullBright = false, .screenSpaceReflections = false},  // a delta: other knobs untouched
-    .sun     = {.intensity = 220.0f, .direction = {0.0f, 0.6f, 0.8f}},
+// A patch: the fields it names change, the rest keep the value they had.
+(void)ExpectTrue(Scene::PatchCaptureSettings(*engine, [&](auto& capture) {
+    capture.fullBright             = false;
+    capture.screenSpaceReflections = false;
 }));
+(void)ExpectTrue(Scene::PatchCamera(*engine, [&](auto& camera) { camera.fovDegrees = 45.0f; }));
+
+// A whole value: every field stated, nothing inherited.
+Scene::CaptureSettings known = Scene::DefaultCaptureSettings();
+known.postMode               = 2;
+(void)ExpectTrue(Scene::ApplyCaptureSettings(*engine, known));
 ```
 
-`SetupLitScene`, `ApplyCaptureSettings`, `PlaceCamera`, `AddSun`, `AddPointLight`
-and `SetAntialiasing` are the only places a test names `GraphicsSettings`, the
-camera singleton, or `Components::LightComponent`. Every recipe default is the
-engine's own default, so a recipe that names three fields changes exactly those
-three. A renamed settings field, a moved camera pose or a
-reshaped light component edits that file instead of every suite that paints a
-picture.
+A recipe value is a **complete** state -- `CaptureSettings` and `CameraSetup`
+hold values, never "leave this alone" markers. `PatchCaptureSettings` and
+`PatchCamera` read the live value, apply the fields the lambda assigns, and write
+the whole value back, so a one-knob toggle cannot reset the other twenty-three
+and no call site has to spell a type inside a braced list to make a partial list
+bind.
+
+`PatchCaptureSettings`, `PatchCamera`, `ApplyCaptureSettings`, `PlaceCamera`,
+`CaptureSettingsOf`, `CameraSetupOf`, `DefaultCaptureSettings`, `AddSun`,
+`AddPointLight` and `SetAntialiasing` are the only places a test names
+`GraphicsSettings`, the camera singleton, or `Components::LightComponent`. A
+renamed settings field, a moved camera pose or a reshaped light component edits
+that file instead of every suite that paints a picture.
 
 `configure/check_test_scene_coupling.py` enforces two rules at CMake configure
 time, both counts of zero:

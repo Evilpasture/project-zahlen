@@ -131,22 +131,19 @@ constexpr float kHaloBloomStrength = 0.003f;
     // An unset glow/bloom keeps whatever the engine already has, which is what
     // the "on" case measures: the halo a scene gets without asking for one.
     const ZHLN::GraphicsSettings live = renderCtx.Settings();
-    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(
-        engine,
-        {
-            .fullBright             = false,
-            .screenSpaceReflections = false,
-            .rayTracedReflections   = false,
-            .postMode               = 0,
-            .ambientExposure        = 0.0f,
-            .glowIntensity          = glowIntensity.value_or(live.post.glowIntensity),
-            .bloomStrength          = bloomStrength.value_or(live.post.bloomStrength),
-            .giIntensity            = 0.0f,
-            .skyZenith              = {0.0f, 0.0f, 0.0f, 1.0f},
-            .skyHorizon             = {0.0f, 0.0f, 0.0f, 1.0f},
-            .skyGround              = {0.0f, 0.0f, 0.0f, 1.0f},
-        }
-    ));
+    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(engine, [&](auto& sceneCapture) {
+        sceneCapture.fullBright             = false;
+        sceneCapture.screenSpaceReflections = false;
+        sceneCapture.rayTracedReflections   = false;
+        sceneCapture.postMode               = 0;
+        sceneCapture.ambientExposure        = 0.0f;
+        sceneCapture.glowIntensity          = glowIntensity.value_or(live.post.glowIntensity);
+        sceneCapture.bloomStrength          = bloomStrength.value_or(live.post.bloomStrength);
+        sceneCapture.giIntensity            = 0.0f;
+        sceneCapture.skyZenith              = {0.0f, 0.0f, 0.0f, 1.0f};
+        sceneCapture.skyHorizon             = {0.0f, 0.0f, 0.0f, 1.0f};
+        sceneCapture.skyGround              = {0.0f, 0.0f, 0.0f, 1.0f};
+    }));
 
     const auto material = ZHLN::Test::Scene::MakeMat(renderCtx, kBoxBaseColor, 0.8f, 0.0f, emissiveFactor.XYZ());
     if (!material.IsValid()) {
@@ -155,7 +152,12 @@ constexpr float kHaloBloomStrength = 0.003f;
 
     ZHLN::Test::Scene::AddBox(engine, {1.0f, 1.0f, 1.0f}, {}, material);
 
-    const bool camOk = ZHLN::Test::Scene::PlaceCamera(engine, {.position = ZHLN::FVec3 {0.0f, 0.0f, 6.0f}, .yawDegrees = -90.0f, .pitchDegrees = 0.0f, .fovDegrees = 60.0f});
+    const bool camOk = ZHLN::Test::Scene::PatchCamera(engine, [&](auto& cameraPose) {
+        cameraPose.position     = ZHLN::FVec3 {0.0f, 0.0f, 6.0f};
+        cameraPose.yawDegrees   = -90.0f;
+        cameraPose.pitchDegrees = 0.0f;
+        cameraPose.fovDegrees   = 60.0f;
+    });
     if (!ZHLN::Test::ExpectTrue(camOk)) {
         return false;
     }

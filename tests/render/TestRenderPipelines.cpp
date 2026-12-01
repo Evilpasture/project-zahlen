@@ -73,7 +73,11 @@ struct RenderPipelinesTestSuite {
             auto&      rc      = *engine->Graphics();
             const auto box     = ZHLN::Test::Scene::AddBox(*engine, {1.0f, 1.0f, 1.0f}, {0, 3, 0});
             const auto boxMesh = reg.Get<ZHLN::Components::MeshComponent>(box);
-            if (!ZHLN::Test::ExpectTrue(boxMesh != nullptr && ZHLN::Test::Scene::PlaceCamera(reg, {.position = ZHLN::FVec3 {0.0f, 5.0f, 10.0f}, .yawDegrees = -90.0f, .pitchDegrees = -15.0f}))) {
+            if (!ZHLN::Test::ExpectTrue(boxMesh != nullptr && ZHLN::Test::Scene::PatchCamera(reg, [&](auto& cameraPose) {
+                cameraPose.position     = ZHLN::FVec3 {0.0f, 5.0f, 10.0f};
+                cameraPose.yawDegrees   = -90.0f;
+                cameraPose.pitchDegrees = -15.0f;
+            }))) {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }
 
@@ -223,7 +227,11 @@ struct RenderPipelinesTestSuite {
             if (!ZHLN::Test::ExpectTrue(camera && mesh)) return {};
             const auto initialMesh = rc.GetMesh(mesh->meshAsset);
             if (!ZHLN::Test::ExpectTrue(initialMesh.HasValue())) return {};
-            ZHLN::Test::Scene::PlaceCamera(reg, {.position = ZHLN::FVec3 {0.0f, 5.0f, 10.0f}, .yawDegrees = -90.0f, .pitchDegrees = -15.0f});
+            (void)ZHLN::Test::Scene::PatchCamera(reg, [&](auto& cameraPose) {
+                cameraPose.position     = ZHLN::FVec3 {0.0f, 5.0f, 10.0f};
+                cameraPose.yawDegrees   = -90.0f;
+                cameraPose.pitchDegrees = -15.0f;
+            });
             const auto ownerMesh = *initialMesh;
             const auto id        = mesh->meshAsset;
             ZHLN::Test::Headless::TickFrames(*engine, 2);

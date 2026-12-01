@@ -87,7 +87,10 @@ struct PBRTestSuite {
             // scene's proven-sane combo; the INFO means below confirm red
             // reads red -- if a future grade pushes faces back toward clip,
             // re-level here, never in the gates.
-            (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(*engine, {.fullBright = false, .ambientExposure = 2.0f}));
+            (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(*engine, [&](auto& sceneCapture) {
+                sceneCapture.fullBright      = false;
+                sceneCapture.ambientExposure = 2.0f;
+            }));
 
             // 1. Sun Directional Light aiming directly toward front surfaces (+Z direction from camera view)
             const ZHLN::Entity sunEnt = reg.Spawn();
@@ -105,7 +108,12 @@ struct PBRTestSuite {
             );
 
             // 2. Camera looking forward along -Z toward (0, 1.0, 0)
-            const bool camOk = ZHLN::Test::Scene::PlaceCamera(*engine, {.position = ZHLN::FVec3 {0.0f, 1.0f, 4.0f}, .yawDegrees = -90.0f, .pitchDegrees = 0.0f, .fovDegrees = 60.0f});
+            const bool camOk = ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& cameraPose) {
+                cameraPose.position     = ZHLN::FVec3 {0.0f, 1.0f, 4.0f};
+                cameraPose.yawDegrees   = -90.0f;
+                cameraPose.pitchDegrees = 0.0f;
+                cameraPose.fovDegrees   = 60.0f;
+            });
             if (!ZHLN::Test::ExpectTrue(camOk)) {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }
@@ -208,19 +216,16 @@ struct PBRTestSuite {
             auto& reg = *engine->Entities();
             auto& rc = *engine->Graphics();
 
-            (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(
-                *engine,
-                {
-                    .antialiasing           = false,
-                    .fullBright             = false,
-                    .screenSpaceReflections = false,
-                    .rayTracedReflections   = false,
-                    .ambientExposure        = 12.0f,
-                    .vignetteIntensity      = 0.0f,
-                    .shadowWidth            = 400.0f,
-                    .shadowSunSize          = 0.001f,
-                }
-            ));
+            (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(*engine, [&](auto& sceneCapture) {
+                sceneCapture.antialiasing           = false;
+                sceneCapture.fullBright             = false;
+                sceneCapture.screenSpaceReflections = false;
+                sceneCapture.rayTracedReflections   = false;
+                sceneCapture.ambientExposure        = 12.0f;
+                sceneCapture.vignetteIntensity      = 0.0f;
+                sceneCapture.shadowWidth            = 400.0f;
+                sceneCapture.shadowSunSize          = 0.001f;
+            }));
 
             const ZHLN::Entity sunEnt = reg.Spawn();
             reg.AttachMany(
@@ -239,7 +244,12 @@ struct PBRTestSuite {
                 }
             );
 
-            const bool camOk = ZHLN::Test::Scene::PlaceCamera(*engine, {.position = ZHLN::FVec3 {0.0f, 1.0f, 4.0f}, .yawDegrees = -90.0f, .pitchDegrees = 0.0f, .fovDegrees = 60.0f});
+            const bool camOk = ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& cameraPose) {
+                cameraPose.position     = ZHLN::FVec3 {0.0f, 1.0f, 4.0f};
+                cameraPose.yawDegrees   = -90.0f;
+                cameraPose.pitchDegrees = 0.0f;
+                cameraPose.fovDegrees   = 60.0f;
+            });
             if (!ZHLN::Test::ExpectTrue(camOk)) {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }
@@ -386,25 +396,26 @@ struct PBRTestSuite {
             }
             auto& reg = *engine->Entities();
             auto& rc = *engine->Graphics();
-            (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(
-                *engine,
-                {
-                    .antialiasing           = false,
-                    .fullBright             = false,
-                    .screenSpaceReflections = false,
-                    .rayTracedReflections   = false,
-                    .postMode               = 0,
-                    .exposure               = 1.0f,
-                    .ambientExposure        = 1.0f,
-                    .tonemapper             = 3,
-                    .vignetteIntensity      = 0.0f,
-                    .glowIntensity          = 0.0f,
-                    .bloomStrength          = 0.0f,
-                }
-            ));
+            (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(*engine, [&](auto& sceneCapture) {
+                sceneCapture.antialiasing           = false;
+                sceneCapture.fullBright             = false;
+                sceneCapture.screenSpaceReflections = false;
+                sceneCapture.rayTracedReflections   = false;
+                sceneCapture.postMode               = 0;
+                sceneCapture.exposure               = 1.0f;
+                sceneCapture.ambientExposure        = 1.0f;
+                sceneCapture.tonemapper             = 3;
+                sceneCapture.vignetteIntensity      = 0.0f;
+                sceneCapture.glowIntensity          = 0.0f;
+                sceneCapture.bloomStrength          = 0.0f;
+            }));
             const auto material = ZHLN::Test::Scene::MakeMat(rc, {0.75f, 0.75f, 0.75f, 1.0f}, 1.0f, 0.0f);
             if (!material) return std::unexpected(PBRTestError::MaterialCreationFailed);
-            const bool camOk = ZHLN::Test::Scene::PlaceCamera(*engine, {.position = ZHLN::FVec3 {0.0f, 1.0f, 4.0f}, .yawDegrees = -90.0f, .pitchDegrees = 0.0f});
+            const bool camOk = ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& cameraPose) {
+                cameraPose.position     = ZHLN::FVec3 {0.0f, 1.0f, 4.0f};
+                cameraPose.yawDegrees   = -90.0f;
+                cameraPose.pitchDegrees = 0.0f;
+            });
             if (!ZHLN::Test::ExpectTrue(camOk)) {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }
@@ -524,9 +535,27 @@ struct PBRTestSuite {
             auto& reg = *engine->Entities();
             auto& rc = *engine->Graphics();
             ZHLN::Test::Headless::DisableAA(*engine);
-            (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(*engine, {.screenSpaceReflections = false, .rayTracedReflections = false, .postMode = 0, .exposure = 0.1f, .ambientExposure = 1.0f, .tonemapper = 3, .vignetteIntensity = 0.0f, .glowIntensity = 0.0f, .bloomStrength = 0.0f}));
-            (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(*engine, {.shadowWidth = 16.0f, .shadowSunSize = 0.001f, .shadowResolution = 2048}));
-            const bool camOk = ZHLN::Test::Scene::PlaceCamera(*engine, {.position = ZHLN::FVec3 {0.0f, 1.0f, 4.0f}, .yawDegrees = -90.0f, .pitchDegrees = 0.0f});
+            (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(*engine, [&](auto& sceneCapture) {
+                sceneCapture.screenSpaceReflections = false;
+                sceneCapture.rayTracedReflections   = false;
+                sceneCapture.postMode               = 0;
+                sceneCapture.exposure               = 0.1f;
+                sceneCapture.ambientExposure        = 1.0f;
+                sceneCapture.tonemapper             = 3;
+                sceneCapture.vignetteIntensity      = 0.0f;
+                sceneCapture.glowIntensity          = 0.0f;
+                sceneCapture.bloomStrength          = 0.0f;
+            }));
+            (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(*engine, [&](auto& sceneCapture) {
+                sceneCapture.shadowWidth      = 16.0f;
+                sceneCapture.shadowSunSize    = 0.001f;
+                sceneCapture.shadowResolution = 2048;
+            }));
+            const bool camOk = ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& cameraPose) {
+                cameraPose.position     = ZHLN::FVec3 {0.0f, 1.0f, 4.0f};
+                cameraPose.yawDegrees   = -90.0f;
+                cameraPose.pitchDegrees = 0.0f;
+            });
             if (!ZHLN::Test::ExpectTrue(camOk)) {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }
@@ -602,7 +631,21 @@ struct PBRTestSuite {
             ZHLN::Test::Headless::DisableAA(*engine);
             auto& reg = *engine->Entities();
             auto& rc = *engine->Graphics();
-            (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(*engine, {.fullBright = false, .screenSpaceReflections = false, .rayTracedReflections = false, .postMode = 0, .exposure = 1.0f, .ambientExposure = 2.0f, .tonemapper = 3, .vignetteIntensity = 0.0f, .glowIntensity = 0.0f, .bloomStrength = 0.0f, .skyZenith = ZHLN::FVec4 {0.0f, 0.0f, 0.0f, 1.0f}, .skyHorizon = ZHLN::FVec4 {0.0f, 0.0f, 0.0f, 1.0f}, .skyGround = ZHLN::FVec4 {0.0f, 0.0f, 0.0f, 1.0f}}));
+            (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(*engine, [&](auto& sceneCapture) {
+                sceneCapture.fullBright             = false;
+                sceneCapture.screenSpaceReflections = false;
+                sceneCapture.rayTracedReflections   = false;
+                sceneCapture.postMode               = 0;
+                sceneCapture.exposure               = 1.0f;
+                sceneCapture.ambientExposure        = 2.0f;
+                sceneCapture.tonemapper             = 3;
+                sceneCapture.vignetteIntensity      = 0.0f;
+                sceneCapture.glowIntensity          = 0.0f;
+                sceneCapture.bloomStrength          = 0.0f;
+                sceneCapture.skyZenith              = {0.0f, 0.0f, 0.0f, 1.0f};
+                sceneCapture.skyHorizon             = {0.0f, 0.0f, 0.0f, 1.0f};
+                sceneCapture.skyGround              = {0.0f, 0.0f, 0.0f, 1.0f};
+            }));
             ZHLN::EnvironmentImage env {.width = 64, .height = 32};
             env.rgba.resize(64u * 32u * 4u);
             for (size_t i = 0; i < env.rgba.size(); i += 4u) {
@@ -631,7 +674,12 @@ struct PBRTestSuite {
                 .emissiveMap = black
             });
             if (!control || !mapped) return std::unexpected(PBRTestError::MaterialCreationFailed);
-            if (!ZHLN::Test::Scene::PlaceCamera(reg, {.position = ZHLN::FVec3 {0.0f, 1.0f, 4.0f}, .yawDegrees = -90.0f, .pitchDegrees = 0.0f, .fovDegrees = 60.0f})) {
+            if (!ZHLN::Test::Scene::PatchCamera(reg, [&](auto& cameraPose) {
+                cameraPose.position     = ZHLN::FVec3 {0.0f, 1.0f, 4.0f};
+                cameraPose.yawDegrees   = -90.0f;
+                cameraPose.pitchDegrees = 0.0f;
+                cameraPose.fovDegrees   = 60.0f;
+            })) {
                 return std::unexpected(PBRTestError::EngineInitFailed);
             }
             ZHLN::Test::Scene::AddBox(*engine, {1.0f, 1.0f, 1.0f}, {-0.95, 1.0, 0.0}, control);
@@ -662,7 +710,7 @@ struct PBRTestSuite {
             auto& rc = *engine->Graphics();
 
             // Set Fullbright ON: Disables direct lighting/shadows and outputs raw G-buffer albedo directly
-            (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(*engine, {.fullBright = true}));
+            (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(*engine, [&](auto& sceneCapture) { sceneCapture.fullBright = true; }));
 
             // Create explicit bright green material
             const auto greenMat = ZHLN::Test::Scene::MakeMat(rc, {0.0f, 1.0f, 0.0f, 1.0f}, 0.5f, 0.0f);
@@ -671,7 +719,11 @@ struct PBRTestSuite {
             }
 
             // Green flat box placed in front of camera
-            const bool camOk = ZHLN::Test::Scene::PlaceCamera(*engine, {.position = ZHLN::FVec3 {0.0f, 1.0f, 3.0f}, .yawDegrees = -90.0f, .pitchDegrees = 0.0f});
+            const bool camOk = ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& cameraPose) {
+                cameraPose.position     = ZHLN::FVec3 {0.0f, 1.0f, 3.0f};
+                cameraPose.yawDegrees   = -90.0f;
+                cameraPose.pitchDegrees = 0.0f;
+            });
             if (!ZHLN::Test::ExpectTrue(camOk)) {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }

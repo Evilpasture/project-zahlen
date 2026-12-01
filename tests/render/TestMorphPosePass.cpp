@@ -492,7 +492,12 @@ struct MorphPosePassSuite {
 
             // Straight-on view of the only mesh in the scene, so the frame is a
             // silhouette comparison and nothing else moves between captures.
-            const bool camOk = ZHLN::Test::Scene::PlaceCamera(*engine, {.position = ZHLN::FVec3 {0.0f, 1.0f, 4.0f}, .yawDegrees = -90.0f, .pitchDegrees = 0.0f, .fovDegrees = 60.0f});
+            const bool camOk = ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& camera) {
+                camera.position     = ZHLN::FVec3 {0.0f, 1.0f, 4.0f};
+                camera.yawDegrees   = -90.0f;
+                camera.pitchDegrees = 0.0f;
+                camera.fovDegrees   = 60.0f;
+            });
             if (!ZHLN::Test::ExpectTrue(camOk)) {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }

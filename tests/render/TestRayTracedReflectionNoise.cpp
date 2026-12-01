@@ -130,7 +130,18 @@ struct RayTracedReflectionNoiseTestSuite {
     // form pc.enableRTR and to select the RTR pipeline variants for lighting
     // and reflection.
     static void SetRTR(ZHLN::COM::IEngine& engine, int enableSSR, int enableRTR) {
-        (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(engine, {.fullBright = false, .screenSpaceReflections = enableSSR, .rayTracedReflections = enableRTR != 0, .postMode = 0, .ambientExposure = 3.0f, .vignetteIntensity = 0.0f, .giIntensity = 0.0f, .skyZenith = ZHLN::FVec4 {0.001f, 0.002f, 0.006f, 1.0f}, .skyHorizon = ZHLN::FVec4 {0.004f, 0.006f, 0.012f, 1.0f}, .skyGround = ZHLN::FVec4 {0.001f, 0.001f, 0.002f, 1.0f}}));
+        (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(engine, [&](auto& sceneCapture) {
+            sceneCapture.fullBright             = false;
+            sceneCapture.screenSpaceReflections = enableSSR;
+            sceneCapture.rayTracedReflections   = enableRTR != 0;
+            sceneCapture.postMode               = 0;
+            sceneCapture.ambientExposure        = 3.0f;
+            sceneCapture.vignetteIntensity      = 0.0f;
+            sceneCapture.giIntensity            = 0.0f;
+            sceneCapture.skyZenith              = {0.001f, 0.002f, 0.006f, 1.0f};
+            sceneCapture.skyHorizon             = {0.004f, 0.006f, 0.012f, 1.0f};
+            sceneCapture.skyGround              = {0.001f, 0.001f, 0.002f, 1.0f};
+        }));
     }
 
     // A dark room of metal. The plate is the only surface at or under the 0.4
@@ -185,7 +196,12 @@ struct RayTracedReflectionNoiseTestSuite {
             }
         );
 
-        const bool camOk = ZHLN::Test::Scene::PlaceCamera(engine, {.position = ZHLN::FVec3 {0.0f, 5.0f, 20.0f}, .yawDegrees = -90.0f, .pitchDegrees = -22.0f, .fovDegrees = 60.0f});
+        const bool camOk = ZHLN::Test::Scene::PatchCamera(engine, [&](auto& cameraPose) {
+            cameraPose.position     = ZHLN::FVec3 {0.0f, 5.0f, 20.0f};
+            cameraPose.yawDegrees   = -90.0f;
+            cameraPose.pitchDegrees = -22.0f;
+            cameraPose.fovDegrees   = 60.0f;
+        });
         if (!ZHLN::Test::ExpectTrue(camOk)) {
             return false;
         }

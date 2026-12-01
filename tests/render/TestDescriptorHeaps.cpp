@@ -139,10 +139,15 @@ struct DescriptorHeapsSuite {
             auto& rc = *engine->Graphics();
 
             // Fullbright: raw albedo stamping so texture color is the output.
-            (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(*engine, {.fullBright = true}));
+            (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(*engine, [&](auto& sceneCapture) { sceneCapture.fullBright = true; }));
 
             // Camera centered on the 8x8 grid, looking down -Z.
-            if (!ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PlaceCamera(*engine, {.position = ZHLN::FVec3 {0.0f, 4.45f, 11.0f}, .yawDegrees = -90.0f, .pitchDegrees = 0.0f, .fovDegrees = 60.0f}))) {
+            if (!ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& cameraPose) {
+                cameraPose.position     = ZHLN::FVec3 {0.0f, 4.45f, 11.0f};
+                cameraPose.yawDegrees   = -90.0f;
+                cameraPose.pitchDegrees = 0.0f;
+                cameraPose.fovDegrees   = 60.0f;
+            }))) {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }
 
@@ -413,9 +418,14 @@ struct DescriptorHeapsSuite {
             auto& reg = *engine->Entities();
             auto& rc = *engine->Graphics();
 
-            (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(*engine, {.fullBright = true}));
+            (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(*engine, [&](auto& sceneCapture) { sceneCapture.fullBright = true; }));
 
-            if (!ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PlaceCamera(reg, {.position = ZHLN::FVec3 {0.0f, 1.5f, 6.0f}, .yawDegrees = -90.0f, .pitchDegrees = 0.0f, .fovDegrees = 60.0f}))) {
+            if (!ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCamera(reg, [&](auto& cameraPose) {
+                cameraPose.position     = ZHLN::FVec3 {0.0f, 1.5f, 6.0f};
+                cameraPose.yawDegrees   = -90.0f;
+                cameraPose.pitchDegrees = 0.0f;
+                cameraPose.fovDegrees   = 60.0f;
+            }))) {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }
 
@@ -424,7 +434,7 @@ struct DescriptorHeapsSuite {
             // extras component (extensions/Camera), authored here rather than
             // patched: the frame step only re-seeds it when missing.
             const auto applyCameraPose = [&](float yaw) {
-                ZHLN::Test::Scene::PlaceCamera(reg, {.yawDegrees = yaw});
+                (void)ZHLN::Test::Scene::PatchCamera(reg, [&](auto& cameraPose) { cameraPose.yawDegrees = yaw; });
                 // The engine renders from the registry's copy: the pan is written back
                 // every time the pose changes, not once at setup.
                 auto camEnts = reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>();

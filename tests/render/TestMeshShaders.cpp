@@ -444,7 +444,7 @@ struct MeshShaderTestSuite {
 
                 // --- Determinism ---------------------------------------------
                 // fullBright bypasses lighting/shadow variance...
-                (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(engine, {.fullBright = true}));
+                (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(engine, [&](auto& sceneCapture) { sceneCapture.fullBright = true; }));
 
                 // ...and AA has to be switched off AT ITS SOURCE. The camera's
                 // AASettingsComponent is authoritative: RenderSystem re-pushes it
@@ -456,7 +456,12 @@ struct MeshShaderTestSuite {
                 ZHLN::Test::Scene::DisableAA(engine);
                 rc.SetAntiAliasing(ZHLN::AAState {.mode = ZHLN::AAMode::None});
 
-                const bool camOk = ZHLN::Test::Scene::PlaceCamera(engine, {.position = ZHLN::FVec3 {0.0f, 1.0f, 4.0f}, .yawDegrees = -90.0f, .pitchDegrees = 0.0f, .fovDegrees = 60.0f});
+                const bool camOk = ZHLN::Test::Scene::PatchCamera(engine, [&](auto& cameraPose) {
+                    cameraPose.position     = ZHLN::FVec3 {0.0f, 1.0f, 4.0f};
+                    cameraPose.yawDegrees   = -90.0f;
+                    cameraPose.pitchDegrees = 0.0f;
+                    cameraPose.fovDegrees   = 60.0f;
+                });
                 if (!ZHLN::Test::ExpectTrue(camOk)) {
                     return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
                 }
@@ -646,7 +651,11 @@ struct MeshShaderTestSuite {
             // Declared (not deduced) return: every path returns, so a missing
             // camera fails the test instead of flowing off the end (-Wreturn-type).
             auto setupCloseup = [](ZHLN::COM::IEngine& engine, const CloseupSubject& subject) -> std::expected<void, ZHLN::ErrorCode> {
-                (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(engine, {.fullBright = true, .screenSpaceReflections = false, .rayTracedReflections = false}));
+                (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(engine, [&](auto& sceneCapture) {
+                    sceneCapture.fullBright             = true;
+                    sceneCapture.screenSpaceReflections = false;
+                    sceneCapture.rayTracedReflections   = false;
+                }));
                 ZHLN::Test::Scene::DisableAA(engine);
                 engine.Graphics()->SetAntiAliasing(ZHLN::AAState{.mode = ZHLN::AAMode::None});
 
@@ -808,7 +817,16 @@ struct MeshShaderTestSuite {
             auto setupBackplane = [](ZHLN::COM::IEngine& engine) -> bool {
                 ZHLN::Test::Headless::DisableAA(engine);
                 auto& reg = *engine.Entities();
-                (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(engine, {.fullBright = true, .screenSpaceReflections = false, .rayTracedReflections = false, .postMode = 0, .vignetteIntensity = 0.0f, .skyZenith = ZHLN::FVec4 {0, 0, 0, 1}, .skyHorizon = ZHLN::FVec4 {0, 0, 0, 1}, .skyGround = ZHLN::FVec4 {0, 0, 0, 1}}));
+                (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(engine, [&](auto& sceneCapture) {
+                    sceneCapture.fullBright             = true;
+                    sceneCapture.screenSpaceReflections = false;
+                    sceneCapture.rayTracedReflections   = false;
+                    sceneCapture.postMode               = 0;
+                    sceneCapture.vignetteIntensity      = 0.0f;
+                    sceneCapture.skyZenith              = {0, 0, 0, 1};
+                    sceneCapture.skyHorizon             = {0, 0, 0, 1};
+                    sceneCapture.skyGround              = {0, 0, 0, 1};
+                }));
 
                 auto&      rc       = *engine.Graphics();
                 const auto material = ZHLN::Test::Scene::MakeMat(rc, ZHLN::COM::MaterialConfig {
@@ -818,7 +836,12 @@ struct MeshShaderTestSuite {
                     return false;
                 }
 
-                const bool camOk = ZHLN::Test::Scene::PlaceCamera(engine, {.position = ZHLN::FVec3 {0.0f, 0.0f, 4.0f}, .yawDegrees = -90.0f, .pitchDegrees = 0.0f, .fovDegrees = 45.0f});
+                const bool camOk = ZHLN::Test::Scene::PatchCamera(engine, [&](auto& cameraPose) {
+                    cameraPose.position     = ZHLN::FVec3 {0.0f, 0.0f, 4.0f};
+                    cameraPose.yawDegrees   = -90.0f;
+                    cameraPose.pitchDegrees = 0.0f;
+                    cameraPose.fovDegrees   = 45.0f;
+                });
                 if (!ZHLN::Test::ExpectTrue(camOk)) {
                     return false;
                 }

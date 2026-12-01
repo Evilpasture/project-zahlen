@@ -106,12 +106,28 @@ const std::array<ZHLN::FVec3, 5> kCenters {
     if (meshShading && !info.meshShadingActive) return std::unexpected(NegativeScaleError::MeshPathInactive);
 
     ZHLN::Test::Headless::DisableAA(*engine);
-    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(*engine, {.fullBright = false, .screenSpaceReflections = false, .rayTracedReflections = false, .postMode = 0, .exposure = 1.0f, .ambientExposure = 0.0f, .tonemapper = 3, .vignetteIntensity = 0.0f, .glowIntensity = 0.0f, .bloomStrength = 0.0f, .skyZenith = ZHLN::FVec4 {0, 0, 0, 1}, .skyHorizon = ZHLN::FVec4 {0, 0, 0, 1}, .skyGround = ZHLN::FVec4 {0, 0, 0, 1}}));
+    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(*engine, [&](auto& sceneCapture) {
+        sceneCapture.fullBright             = false;
+        sceneCapture.screenSpaceReflections = false;
+        sceneCapture.rayTracedReflections   = false;
+        sceneCapture.postMode               = 0;
+        sceneCapture.exposure               = 1.0f;
+        sceneCapture.ambientExposure        = 0.0f;
+        sceneCapture.tonemapper             = 3;
+        sceneCapture.vignetteIntensity      = 0.0f;
+        sceneCapture.glowIntensity          = 0.0f;
+        sceneCapture.bloomStrength          = 0.0f;
+        sceneCapture.skyZenith              = {0, 0, 0, 1};
+        sceneCapture.skyHorizon             = {0, 0, 0, 1};
+        sceneCapture.skyGround              = {0, 0, 0, 1};
+    }));
     const ZHLN::DegF cameraFov {45.0f};
-    if (!ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PlaceCamera(
-            reg,
-            {.position = ZHLN::FVec3 {0.0f, 0.0f, kCameraDistance}, .yawDegrees = -90.0f, .pitchDegrees = 0.0f, .fovDegrees = 45.0f}
-        ))) {
+    if (!ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCamera(reg, [&](auto& camera) {
+        camera.position     = ZHLN::FVec3 {0.0f, 0.0f, kCameraDistance};
+        camera.yawDegrees   = -90.0f;
+        camera.pitchDegrees = 0.0f;
+        camera.fovDegrees   = 45.0f;
+    }))) {
         return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
     }
 

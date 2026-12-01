@@ -173,7 +173,18 @@ struct RTRPBRReflectionTestSuite {
     }
 
     static void SetReflectionFlags(ZHLN::COM::IEngine& engine, int enableSSR, int enableRTR) {
-        (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(engine, {.fullBright = false, .screenSpaceReflections = enableSSR, .rayTracedReflections = enableRTR != 0, .postMode = 0, .ambientExposure = 6.0f, .vignetteIntensity = 0.0f, .giIntensity = 0.0f, .skyZenith = ZHLN::FVec4 {0.001f, 0.002f, 0.006f, 1.0f}, .skyHorizon = ZHLN::FVec4 {0.004f, 0.006f, 0.012f, 1.0f}, .skyGround = ZHLN::FVec4 {0.001f, 0.001f, 0.002f, 1.0f}}));
+        (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(engine, [&](auto& sceneCapture) {
+            sceneCapture.fullBright             = false;
+            sceneCapture.screenSpaceReflections = enableSSR;
+            sceneCapture.rayTracedReflections   = enableRTR != 0;
+            sceneCapture.postMode               = 0;
+            sceneCapture.ambientExposure        = 6.0f;
+            sceneCapture.vignetteIntensity      = 0.0f;
+            sceneCapture.giIntensity            = 0.0f;
+            sceneCapture.skyZenith              = {0.001f, 0.002f, 0.006f, 1.0f};
+            sceneCapture.skyHorizon             = {0.004f, 0.006f, 0.012f, 1.0f};
+            sceneCapture.skyGround              = {0.001f, 0.001f, 0.002f, 1.0f};
+        }));
     }
 
     static void PlaceSunAndCamera(ZHLN::COM::IEngine& engine) {
@@ -189,7 +200,12 @@ struct RTRPBRReflectionTestSuite {
             }
         );
 
-        const bool camOk = ZHLN::Test::Scene::PlaceCamera(engine, {.position = ZHLN::FVec3 {0.0f, 5.5f, 11.0f}, .yawDegrees = -90.0f, .pitchDegrees = -28.0f, .fovDegrees = 55.0f});
+        const bool camOk = ZHLN::Test::Scene::PatchCamera(engine, [&](auto& camera) {
+            camera.position     = ZHLN::FVec3 {0.0f, 5.5f, 11.0f};
+            camera.yawDegrees   = -90.0f;
+            camera.pitchDegrees = -28.0f;
+            camera.fovDegrees   = 55.0f;
+        });
         if (!ZHLN::Test::ExpectTrue(camOk)) {
             return;
         }

@@ -151,7 +151,7 @@ struct ViewmodelTestSuite {
             auto& reg = *engine->Entities();
 
             // Set Fullbright to test raw G-buffer viewmodel color resolution without lighting variance
-            (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(*engine, {.fullBright = true}));
+            (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(*engine, [&](auto& sceneCapture) { sceneCapture.fullBright = true; }));
 
             // 1. Setup Camera looking along standard forward direction (-Z)
             const auto camComp = engine->Entities()->GetSingleton<ZHLN::Components::CameraComponent>();

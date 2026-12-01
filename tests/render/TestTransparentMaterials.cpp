@@ -74,21 +74,18 @@ enum class SceneBuild : uint8_t { Ok, Material, Camera };
     // fullBright, a black sky, and a sun down the camera's +Z axis: ForwardPass
     // still shades, and the sun keeps glass from compositing as an unlit black
     // film on top of the wall albedo.
-    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(
-        engine,
-        {
-            .fullBright             = true,
-            .screenSpaceReflections = false,
-            .rayTracedReflections   = false,
-            .postMode               = 0,
-            .vignetteIntensity      = 0.0f,
-            .glowIntensity          = 0.0f,
-            .bloomStrength          = 0.0f,
-            .skyZenith              = {0.0f, 0.0f, 0.0f, 1.0f},
-            .skyHorizon             = {0.0f, 0.0f, 0.0f, 1.0f},
-            .skyGround              = {0.0f, 0.0f, 0.0f, 1.0f},
-        }
-    ));
+    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(engine, [&](auto& capture) {
+        capture.fullBright             = true;
+        capture.screenSpaceReflections = false;
+        capture.rayTracedReflections   = false;
+        capture.postMode               = 0;
+        capture.vignetteIntensity      = 0.0f;
+        capture.glowIntensity          = 0.0f;
+        capture.bloomStrength          = 0.0f;
+        capture.skyZenith              = {0.0f, 0.0f, 0.0f, 1.0f};
+        capture.skyHorizon             = {0.0f, 0.0f, 0.0f, 1.0f};
+        capture.skyGround              = {0.0f, 0.0f, 0.0f, 1.0f};
+    }));
     (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::AddSun(
         engine,
         {.position = ZHLN::FVec3 {0.0f, 0.0f, 8.0f}, .rotationDegrees = {0.0f, 0.0f, 0.0f}, .direction = {0.0f, 0.0f, 1.0f}}
@@ -123,10 +120,12 @@ enum class SceneBuild : uint8_t { Ok, Material, Camera };
         }
     }
 
-    const bool camOk = ZHLN::Test::Scene::PlaceCamera(
-        engine,
-        {.position = ZHLN::FVec3 {0.0f, 0.0f, 5.0f}, .yawDegrees = -90.0f, .pitchDegrees = 0.0f, .fovDegrees = 60.0f}
-    );
+    const bool camOk = ZHLN::Test::Scene::PatchCamera(engine, [&](auto& cameraPose) {
+        cameraPose.position     = ZHLN::FVec3 {0.0f, 0.0f, 5.0f};
+        cameraPose.yawDegrees   = -90.0f;
+        cameraPose.pitchDegrees = 0.0f;
+        cameraPose.fovDegrees   = 60.0f;
+    });
     if (!ZHLN::Test::ExpectTrue(camOk)) {
         return SceneBuild::Camera;
     }
@@ -262,24 +261,23 @@ struct TransparentMaterialsTestSuite {
             auto& rc = *engine->Graphics();
             auto& reg = *engine->Entities();
 
-            (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(
-                *engine,
-                {
-                    .fullBright             = false,
-                    .screenSpaceReflections = false,
-                    .rayTracedReflections   = false,
-                    .postMode               = 0,
-                    .ambientExposure        = 1.0f,
-                    .tonemapper             = 3,
-                    .vignetteIntensity      = 0.0f,
-                    .glowIntensity          = 0.0f,
-                    .bloomStrength          = 0.0f,
-                }
-            ));
-            const bool camOk = ZHLN::Test::Scene::PlaceCamera(
-                *engine,
-                {.position = ZHLN::FVec3 {0.0f, 0.0f, 5.0f}, .yawDegrees = -90.0f, .pitchDegrees = 0.0f, .fovDegrees = 60.0f}
-            );
+            (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(*engine, [&](auto& capture) {
+                capture.fullBright             = false;
+                capture.screenSpaceReflections = false;
+                capture.rayTracedReflections   = false;
+                capture.postMode               = 0;
+                capture.ambientExposure        = 1.0f;
+                capture.tonemapper             = 3;
+                capture.vignetteIntensity      = 0.0f;
+                capture.glowIntensity          = 0.0f;
+                capture.bloomStrength          = 0.0f;
+            }));
+            const bool camOk = ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& cameraPose) {
+                cameraPose.position     = ZHLN::FVec3 {0.0f, 0.0f, 5.0f};
+                cameraPose.yawDegrees   = -90.0f;
+                cameraPose.pitchDegrees = 0.0f;
+                cameraPose.fovDegrees   = 60.0f;
+            });
             if (!ZHLN::Test::ExpectTrue(camOk)) {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }

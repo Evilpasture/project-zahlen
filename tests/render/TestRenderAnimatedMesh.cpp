@@ -113,7 +113,12 @@ struct RenderAnimatedMeshTestSuite {
                 return std::unexpected(AnimatedMeshTestError::NoAnimatorFound);
             }
 
-            const bool camOk = ZHLN::Test::Scene::PlaceCamera(*engine, {.position = ZHLN::FVec3 {0.0f, 1.0f, 2.5f}, .yawDegrees = -90.0f, .pitchDegrees = 0.0f, .fovDegrees = 45.0f});
+            const bool camOk = ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& camera) {
+                camera.position     = ZHLN::FVec3 {0.0f, 1.0f, 2.5f};
+                camera.yawDegrees   = -90.0f;
+                camera.pitchDegrees = 0.0f;
+                camera.fovDegrees   = 45.0f;
+            });
             if (!ZHLN::Test::ExpectTrue(camOk)) {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }

@@ -6,7 +6,8 @@
 
 1. `tests/render/` never writes engine settings directly. A render suite states
    the scene it captures through tests/helpers/TestScene.hpp
-   (`SetupLitScene`, a `CaptureSettings` delta, `PlaceCamera`), so a renamed
+   (`PatchCaptureSettings` / `PatchCamera` for a partial change, an
+   `ApplyCaptureSettings` / `PlaceCamera` value for a whole one), so a renamed
    settings field edits one translation unit instead of every suite that paints
    a picture.
 

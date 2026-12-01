@@ -84,7 +84,18 @@ struct RayTracedNoiseStabilityTestSuite {
     }
 
     static void SetRayTracedShadows(ZHLN::COM::IEngine& engine, int enableRTR) {
-        (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(engine, {.fullBright = false, .screenSpaceReflections = false, .rayTracedReflections = enableRTR != 0, .postMode = 0, .ambientExposure = 3.0f, .vignetteIntensity = 0.0f, .giIntensity = 0.0f, .skyZenith = ZHLN::FVec4 {0.001f, 0.002f, 0.006f, 1.0f}, .skyHorizon = ZHLN::FVec4 {0.004f, 0.006f, 0.012f, 1.0f}, .skyGround = ZHLN::FVec4 {0.001f, 0.001f, 0.002f, 1.0f}}));
+        (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(engine, [&](auto& sceneCapture) {
+            sceneCapture.fullBright             = false;
+            sceneCapture.screenSpaceReflections = false;
+            sceneCapture.rayTracedReflections   = enableRTR != 0;
+            sceneCapture.postMode               = 0;
+            sceneCapture.ambientExposure        = 3.0f;
+            sceneCapture.vignetteIntensity      = 0.0f;
+            sceneCapture.giIntensity            = 0.0f;
+            sceneCapture.skyZenith              = {0.001f, 0.002f, 0.006f, 1.0f};
+            sceneCapture.skyHorizon             = {0.004f, 0.006f, 0.012f, 1.0f};
+            sceneCapture.skyGround              = {0.001f, 0.001f, 0.002f, 1.0f};
+        }));
     }
 
     // Rough floor + raking sun from +Z so contact seams project directly toward
@@ -114,7 +125,12 @@ struct RayTracedNoiseStabilityTestSuite {
             }
         );
 
-        const bool camOk = ZHLN::Test::Scene::PlaceCamera(reg, {.position = ZHLN::FVec3 {0.0f, 4.5f, 22.0f}, .yawDegrees = -90.0f, .pitchDegrees = -22.0f, .fovDegrees = 60.0f});
+        const bool camOk = ZHLN::Test::Scene::PatchCamera(reg, [&](auto& cameraPose) {
+            cameraPose.position     = ZHLN::FVec3 {0.0f, 4.5f, 22.0f};
+            cameraPose.yawDegrees   = -90.0f;
+            cameraPose.pitchDegrees = -22.0f;
+            cameraPose.fovDegrees   = 60.0f;
+        });
         if (!ZHLN::Test::ExpectTrue(camOk)) {
             return false;
         }
@@ -212,7 +228,7 @@ struct RayTracedNoiseStabilityTestSuite {
 
             // Raised caster at y = 12.0m (bottom at y = 9.0m -> ray distance from
             // floor along L_sun is ~20m >> 3.0m), projecting onto z ~ -6..+4 in view.
-            ZHLN::Test::Scene::PlaceCamera(*engine, {.position = ZHLN::FVec3 {0.0f, 10.0f, 30.0f}, .pitchDegrees = -18.0f});
+            (void)ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& cameraPose) { cameraPose.position = ZHLN::FVec3 {0.0f, 10.0f, 30.0f}; cameraPose.pitchDegrees = -18.0f; });
             const ZHLN::Entity highCaster = ZHLN::Test::Scene::AddBox(*engine, {3.0f, 3.0f, 3.0f}, {0.0, 12.0, 22.0}, boxMat);
 
             RayTracedNoiseStabilityTestSuite::SetAA(*engine, ZHLN::AAMode::None);

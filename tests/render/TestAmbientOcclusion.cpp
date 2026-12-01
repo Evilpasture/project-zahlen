@@ -184,7 +184,18 @@ void BuildAoScene(ZHLN::COM::IEngine& engine) {
     auto& reg = *engine.Entities();
     auto& rc = *engine.Graphics();
 
-    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(engine, {.fullBright = false, .screenSpaceReflections = false, .rayTracedReflections = false, .postMode = 0, .ambientExposure = 50.0f, .giIntensity = 1.2f, .giSamples = 24, .aoRadius = 1.0f, .aoBias = 0.05f, .aoPower = 1.8f}));
+    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(engine, [&](auto& sceneCapture) {
+        sceneCapture.fullBright             = false;
+        sceneCapture.screenSpaceReflections = false;
+        sceneCapture.rayTracedReflections   = false;
+        sceneCapture.postMode               = 0;
+        sceneCapture.ambientExposure        = 50.0f;
+        sceneCapture.giIntensity            = 1.2f;
+        sceneCapture.giSamples              = 24;
+        sceneCapture.aoRadius               = 1.0f;
+        sceneCapture.aoBias                 = 0.05f;
+        sceneCapture.aoPower                = 1.8f;
+    }));
 
     ZHLN::Test::Scene::AddFloor(engine, 120.0f, {0.55f, 0.55f, 0.58f, 1.0f});
 
@@ -211,18 +222,23 @@ void BuildAoScene(ZHLN::COM::IEngine& engine) {
         }
     );
 
-    const bool camOk = ZHLN::Test::Scene::PlaceCamera(engine, {.position = ZHLN::FVec3 {0.0f, 2.5f, 8.0f}, .yawDegrees = -90.0f, .pitchDegrees = -12.0f, .fovDegrees = 60.0f});
+    const bool camOk = ZHLN::Test::Scene::PatchCamera(engine, [&](auto& camera) {
+        camera.position     = ZHLN::FVec3 {0.0f, 2.5f, 8.0f};
+        camera.yawDegrees   = -90.0f;
+        camera.pitchDegrees = -12.0f;
+        camera.fovDegrees   = 60.0f;
+    });
     if (!ZHLN::Test::ExpectTrue(camOk)) {
         return;
     }
 }
 
 void SetGiMode(ZHLN::COM::IEngine& engine, int mode) {
-    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(engine, {.postMode = mode}));
+    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(engine, [&](auto& sceneCapture) { sceneCapture.postMode = mode; }));
 }
 
 void SetAoRadius(ZHLN::COM::IEngine& engine, float radius) {
-    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(engine, {.aoRadius = radius}));
+    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(engine, [&](auto& sceneCapture) { sceneCapture.aoRadius = radius; }));
 }
 
 } // namespace

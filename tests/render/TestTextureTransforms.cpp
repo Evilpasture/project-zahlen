@@ -148,12 +148,19 @@ struct TextureTransformsTestSuite {
             auto& reg = *engine->Entities();
             ZHLN::Test::Headless::DisableAA(*engine);
 
-            (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(*engine, {.fullBright = true, .vignetteIntensity = 0.0f, .glowIntensity = 0.0f, .bloomStrength = 0.0f}));
+            (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(*engine, [&](auto& capture) {
+                capture.fullBright        = true;
+                capture.vignetteIntensity = 0.0f;
+                capture.glowIntensity     = 0.0f;
+                capture.bloomStrength     = 0.0f;
+            }));
             const ZHLN::DegF cameraFov {45.0f};
-            if (!ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PlaceCamera(
-                    reg,
-                    {.position = ZHLN::FVec3 {0.0f, 0.0f, kCameraDistance}, .yawDegrees = -90.0f, .pitchDegrees = 0.0f, .fovDegrees = 45.0f}
-                ))) {
+            if (!ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCamera(reg, [&](auto& cameraPose) {
+                cameraPose.position     = ZHLN::FVec3 {0.0f, 0.0f, kCameraDistance};
+                cameraPose.yawDegrees   = -90.0f;
+                cameraPose.pitchDegrees = 0.0f;
+                cameraPose.fovDegrees   = 45.0f;
+            }))) {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }
 

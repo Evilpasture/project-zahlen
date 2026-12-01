@@ -34,7 +34,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <optional>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -113,55 +112,50 @@ void DisableAA(COM::IEngine& engine);
 // Neither is a ceiling on existing files: the recipe is here to be used, not to
 // be audited.
 
-// Same rule as CaptureSettings: nothing is written until a suite names it, so
-// `.fovDegrees = 60.0f` narrows the field of view and leaves the pose the scene
-// builder established alone.
+// The camera pose a suite captures from, as a value. PatchCamera fills in the
+// fields a suite names; PlaceCamera writes the whole pose.
 struct CameraSetup {
-    std::optional<FVec3> position;
-    std::optional<float> yawDegrees;
-    std::optional<float> pitchDegrees;
-    std::optional<float> fovDegrees;
+    FVec3 position;
+    float yawDegrees;
+    float pitchDegrees;
+    float fovDegrees;
 };
 
 // Post-processing and environment state a capture depends on.
 //
-// Every field is disengaged until a suite names it, and ApplyCaptureSettings
-// writes only the engaged ones. That is what makes a recipe usable for a mid-test
-// toggle as well as for scene setup: `{.postMode = 2}` changes the GI mode and
-// leaves the exposure, the AO radius and the anti-aliasing mode a previous call
-// established alone. A suite that wants a known starting point states it; a
-// suite that flips one knob does not silently reset the other twenty-three.
+// A recipe value is a complete state: every field holds a value, and none of
+// them stands in for "leave this alone". A suite that changes one knob names
+// that one field in PatchCaptureSettings, which reads the live settings, applies
+// the assignments and writes the whole value back -- so the knobs the suite did
+// not name keep what they had, and a one-knob toggle cannot reset the other
+// twenty-three. Because there is no empty state, there is also no call site that
+// has to spell a type inside a braced list to make a partial list bind.
 struct CaptureSettings {
-    std::optional<bool>     antialiasing;
-    std::optional<bool>     fullBright;
-    std::optional<bool>     screenSpaceReflections;
-    std::optional<bool>     rayTracedReflections;
-    std::optional<bool>     rayTracedShadows;
-    std::optional<int>      postMode;
-    std::optional<float>    exposure;
-    std::optional<float>    ambientExposure;
-    std::optional<int>      tonemapper;
-    std::optional<float>    vignetteIntensity;
-    std::optional<float>    vignettePower;
-    std::optional<float>    glowIntensity;
-    std::optional<float>    bloomStrength;
-    std::optional<float>    giIntensity;
-    std::optional<int>      giSamples;
-    std::optional<float>    aoRadius;
-    std::optional<float>    aoBias;
-    std::optional<float>    aoPower;
-    std::optional<float>    shadowWidth;
-    std::optional<float>    shadowSunSize;
-    std::optional<uint32_t> shadowResolution;
-    std::optional<FVec4>    skyZenith;
-    std::optional<FVec4>    skyHorizon;
-    std::optional<FVec4>    skyGround;
+    bool     antialiasing;
+    bool     fullBright;
+    bool     screenSpaceReflections;
+    bool     rayTracedReflections;
+    bool     rayTracedShadows;
+    int      postMode;
+    float    exposure;
+    float    ambientExposure;
+    int      tonemapper;
+    float    vignetteIntensity;
+    float    vignettePower;
+    float    glowIntensity;
+    float    bloomStrength;
+    float    giIntensity;
+    int      giSamples;
+    float    aoRadius;
+    float    aoBias;
+    float    aoPower;
+    float    shadowWidth;
+    float    shadowSunSize;
+    uint32_t shadowResolution;
+    FVec4    skyZenith;
+    FVec4    skyHorizon;
+    FVec4    skyGround;
 };
-
-// Every GraphicsSettings field above, at the engine's own defaults. A suite that
-// asserts absolute pixels starts from this; `.capture = CompleteCaptureSettings()`
-// in a LitSceneSetup is the whole-scene form.
-[[nodiscard]] auto CompleteCaptureSettings() -> CaptureSettings;
 
 struct SunSetup {
     FVec3 position {0.0f, 40.0f, 30.0f};
@@ -179,21 +173,48 @@ struct PointLightSetup {
     bool  castsShadow {false};
 };
 
-struct LitSceneSetup {
-    CameraSetup     camera {};
-    CaptureSettings capture {};
-    SunSetup        sun {};
-    bool            addSun {true};
-};
+// A fresh engine's own values, as a complete recipe value. A suite that asserts
+// absolute pixels starts from here and names every field it depends on.
+[[nodiscard]] auto DefaultCaptureSettings() -> CaptureSettings;
+
+// The live values. Reading and writing both live behind these two, so a suite
+// never spells a GraphicsSettings or CameraComponent field name itself.
+[[nodiscard]] auto CaptureSettingsOf(COM::IEngine& engine) -> CaptureSettings;
+[[nodiscard]] auto CameraSetupOf(COM::IEngine& engine) -> CameraSetup;
+[[nodiscard]] auto CameraSetupOf(COM::IEntities& entities) -> CameraSetup;
 
 [[nodiscard]] auto ApplyCaptureSettings(COM::IEngine& engine, const CaptureSettings& settings) -> bool;
 [[nodiscard]] auto PlaceCamera(COM::IEngine& engine, const CameraSetup& camera) -> bool;
 // Same recipe for a suite that already holds the entity registry.
 [[nodiscard]] auto PlaceCamera(COM::IEntities& entities, const CameraSetup& camera) -> bool;
+
+// Read the live value, let `patch` name the fields that change, write the whole
+// value back. A one-knob toggle is `capture.postMode = 2` and nothing else.
+template <typename Patch>
+[[nodiscard]] auto PatchCaptureSettings(COM::IEngine& engine, Patch&& patch) -> bool {
+    CaptureSettings settings = CaptureSettingsOf(engine);
+    patch(settings);
+    return ApplyCaptureSettings(engine, settings);
+}
+
+template <typename Patch>
+[[nodiscard]] auto PatchCamera(COM::IEntities& entities, Patch&& patch) -> bool {
+    CameraSetup camera = CameraSetupOf(entities);
+    patch(camera);
+    return PlaceCamera(entities, camera);
+}
+
+template <typename Patch>
+[[nodiscard]] auto PatchCamera(COM::IEngine& engine, Patch&& patch) -> bool {
+    COM::IEntities* entities = engine.Entities();
+    if (entities == nullptr) {
+        return false;
+    }
+    return PatchCamera(*entities, patch);
+}
+
 [[nodiscard]] auto AddSun(COM::IEngine& engine, const SunSetup& sun) -> Entity;
 [[nodiscard]] auto AddPointLight(COM::IEngine& engine, const PointLightSetup& light) -> Entity;
-// Applies the capture settings, then the camera, then (optionally) the sun.
-[[nodiscard]] auto SetupLitScene(COM::IEngine& engine, const LitSceneSetup& setup) -> bool;
 
 // --- Primitive Scene Spawning (returns Entity{} on failure; discardable for scenery) ---
 

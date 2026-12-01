@@ -46,7 +46,12 @@ struct RayTracedShadowsTestSuite {
                 auto& reg = *engine->Entities();
                 auto& rc = *engine->Graphics();
 
-                (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(*engine, {.fullBright = false, .screenSpaceReflections = true, .rayTracedReflections = true, .ambientExposure = 1.5f}));
+                (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(*engine, [&](auto& capture) {
+                    capture.fullBright             = false;
+                    capture.screenSpaceReflections = true;
+                    capture.rayTracedReflections   = true;
+                    capture.ambientExposure        = 1.5f;
+                }));
 
                 const auto floorMat = ZHLN::Test::Scene::MakeMat(rc, {0.55f, 0.55f, 0.55f, 1.0f}, 0.85f, 0.0f);
                 if (!ZHLN::Test::ExpectTrue(floorMat.IsValid())) {
@@ -68,7 +73,12 @@ struct RayTracedShadowsTestSuite {
                     }
                 );
 
-                const bool camOk = ZHLN::Test::Scene::PlaceCamera(*engine, {.position = ZHLN::FVec3 {-10.0f, 6.0f, -8.0f}, .yawDegrees = 0.0f, .pitchDegrees = -20.0f, .fovDegrees = 60.0f});
+                const bool camOk = ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& camera) {
+                    camera.position     = ZHLN::FVec3 {-10.0f, 6.0f, -8.0f};
+                    camera.yawDegrees   = 0.0f;
+                    camera.pitchDegrees = -20.0f;
+                    camera.fovDegrees   = 60.0f;
+                });
                 if (!ZHLN::Test::ExpectTrue(camOk)) {
                     return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
                 }

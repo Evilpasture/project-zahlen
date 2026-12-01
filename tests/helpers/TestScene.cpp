@@ -486,38 +486,72 @@ void DisableAA(COM::IEngine& engine) {
     SetAntialiasing(engine, AAMode::None);
 }
 
-auto CompleteCaptureSettings() -> CaptureSettings {
+namespace {
+// The one place a GraphicsSettings field name is spelled. Both directions go
+// through it, so a renamed or retuned settings field edits this block and no
+// suite: CaptureOf reads a value, the assignments in ApplyCaptureSettings write
+// one back.
+auto CaptureOf(const GraphicsSettings& gfx) -> CaptureSettings {
+    return CaptureSettings {
+        .antialiasing           = gfx.antiAliasing.mode != AAMode::None,
+        .fullBright             = gfx.environment.fullBright != 0,
+        .screenSpaceReflections = gfx.post.enableSSR != 0,
+        .rayTracedReflections   = gfx.rayTracing.enableReflections,
+        .rayTracedShadows       = gfx.rayTracing.enableShadows,
+        .postMode               = gfx.post.mode,
+        .exposure               = gfx.post.exposure,
+        .ambientExposure        = gfx.environment.ambientExposure,
+        .tonemapper             = gfx.post.tonemapper,
+        .vignetteIntensity      = gfx.post.vignetteIntensity,
+        .vignettePower          = gfx.post.vignettePower,
+        .glowIntensity          = gfx.post.glowIntensity,
+        .bloomStrength          = gfx.post.bloomStrength,
+        .giIntensity            = gfx.post.giIntensity,
+        .giSamples              = gfx.post.giSamples,
+        .aoRadius               = gfx.post.aoRadius,
+        .aoBias                 = gfx.post.aoBias,
+        .aoPower                = gfx.post.aoPower,
+        .shadowWidth            = gfx.shadows.width,
+        .shadowSunSize          = gfx.shadows.sunSize,
+        .shadowResolution       = gfx.shadows.resolution,
+        .skyZenith              = gfx.environment.skyZenith,
+        .skyHorizon             = gfx.environment.skyHorizon,
+        .skyGround              = gfx.environment.skyGround,
+    };
+}
+
+auto CameraOf(const Components::CameraComponent& camera) -> CameraSetup {
+    return CameraSetup {
+        .position     = camera.camera.position,
+        .yawDegrees   = camera.camera.yaw.value,
+        .pitchDegrees = camera.camera.pitch.value,
+        .fovDegrees   = camera.camera.fov.value,
+    };
+}
+} // namespace
+
+auto DefaultCaptureSettings() -> CaptureSettings {
     // Read from the engine instead of restating it: a suite that wants a known
     // starting point gets whatever a fresh GraphicsSettings holds, so retuning a
     // default retunes every absolute-pixel suite with it and nothing here drifts.
-    const GraphicsSettings defaults {};
+    return CaptureOf(GraphicsSettings {});
+}
 
-    return CaptureSettings {
-        .antialiasing           = defaults.antiAliasing.mode != AAMode::None,
-        .fullBright             = defaults.environment.fullBright != 0,
-        .screenSpaceReflections = defaults.post.enableSSR != 0,
-        .rayTracedReflections   = defaults.rayTracing.enableReflections,
-        .rayTracedShadows       = defaults.rayTracing.enableShadows,
-        .postMode               = defaults.post.mode,
-        .exposure               = defaults.post.exposure,
-        .ambientExposure        = defaults.environment.ambientExposure,
-        .tonemapper             = defaults.post.tonemapper,
-        .vignetteIntensity      = defaults.post.vignetteIntensity,
-        .vignettePower          = defaults.post.vignettePower,
-        .glowIntensity          = defaults.post.glowIntensity,
-        .bloomStrength          = defaults.post.bloomStrength,
-        .giIntensity            = defaults.post.giIntensity,
-        .giSamples              = defaults.post.giSamples,
-        .aoRadius               = defaults.post.aoRadius,
-        .aoBias                 = defaults.post.aoBias,
-        .aoPower                = defaults.post.aoPower,
-        .shadowWidth            = defaults.shadows.width,
-        .shadowSunSize          = defaults.shadows.sunSize,
-        .shadowResolution       = defaults.shadows.resolution,
-        .skyZenith              = defaults.environment.skyZenith,
-        .skyHorizon             = defaults.environment.skyHorizon,
-        .skyGround              = defaults.environment.skyGround,
-    };
+auto CaptureSettingsOf(COM::IEngine& engine) -> CaptureSettings {
+    COM::IGraphicsDevice* graphics = engine.Graphics();
+    return graphics == nullptr ? DefaultCaptureSettings() : CaptureOf(graphics->Settings());
+}
+
+auto CameraSetupOf(COM::IEntities& entities) -> CameraSetup {
+    const auto* camera = entities.GetSingleton<Components::CameraComponent>();
+    // A world without the singleton still answers with the camera the engine
+    // would have built, so a patch never carries zeroes a suite did not ask for.
+    return camera == nullptr ? CameraOf(Components::CameraComponent {}) : CameraOf(*camera);
+}
+
+auto CameraSetupOf(COM::IEngine& engine) -> CameraSetup {
+    COM::IEntities* entities = engine.Entities();
+    return entities == nullptr ? CameraOf(Components::CameraComponent {}) : CameraSetupOf(*entities);
 }
 
 auto ApplyCaptureSettings(COM::IEngine& engine, const CaptureSettings& settings) -> bool {
@@ -528,35 +562,39 @@ auto ApplyCaptureSettings(COM::IEngine& engine, const CaptureSettings& settings)
 
     // AA rides on its own setter pair, not on PatchSettings: the engine dedupes
     // it against the swapchain, and a settings-only write would not rebuild the
-    // history buffers the temporal passes read. Only touched when asked for.
-    if (settings.antialiasing.has_value()) {
-        SetAntialiasing(engine, *settings.antialiasing ? AAMode::SMAA : AAMode::None);
+    // history buffers the temporal passes read. PatchCaptureSettings always
+    // hands over the whole value, so "unchanged" is the common case and is
+    // written only when it differs -- otherwise every patch would reset TAA
+    // history.
+    const bool liveAA = graphics->Settings().antiAliasing.mode != AAMode::None;
+    if (settings.antialiasing != liveAA) {
+        SetAntialiasing(engine, settings.antialiasing ? AAMode::SMAA : AAMode::None);
     }
 
     graphics->PatchSettings([&settings](auto& gfx) {
-        if (settings.postMode.has_value()) gfx.post.mode = *settings.postMode;
-        if (settings.screenSpaceReflections.has_value()) gfx.post.enableSSR = *settings.screenSpaceReflections ? 1 : 0;
-        if (settings.exposure.has_value()) gfx.post.exposure = *settings.exposure;
-        if (settings.tonemapper.has_value()) gfx.post.tonemapper = *settings.tonemapper;
-        if (settings.vignetteIntensity.has_value()) gfx.post.vignetteIntensity = *settings.vignetteIntensity;
-        if (settings.vignettePower.has_value()) gfx.post.vignettePower = *settings.vignettePower;
-        if (settings.glowIntensity.has_value()) gfx.post.glowIntensity = *settings.glowIntensity;
-        if (settings.bloomStrength.has_value()) gfx.post.bloomStrength = *settings.bloomStrength;
-        if (settings.giIntensity.has_value()) gfx.post.giIntensity = *settings.giIntensity;
-        if (settings.giSamples.has_value()) gfx.post.giSamples = *settings.giSamples;
-        if (settings.aoRadius.has_value()) gfx.post.aoRadius = *settings.aoRadius;
-        if (settings.aoBias.has_value()) gfx.post.aoBias = *settings.aoBias;
-        if (settings.aoPower.has_value()) gfx.post.aoPower = *settings.aoPower;
-        if (settings.shadowWidth.has_value()) gfx.shadows.width = *settings.shadowWidth;
-        if (settings.shadowSunSize.has_value()) gfx.shadows.sunSize = *settings.shadowSunSize;
-        if (settings.shadowResolution.has_value()) gfx.shadows.resolution = *settings.shadowResolution;
-        if (settings.fullBright.has_value()) gfx.environment.fullBright = *settings.fullBright ? 1 : 0;
-        if (settings.ambientExposure.has_value()) gfx.environment.ambientExposure = *settings.ambientExposure;
-        if (settings.skyZenith.has_value()) gfx.environment.skyZenith = *settings.skyZenith;
-        if (settings.skyHorizon.has_value()) gfx.environment.skyHorizon = *settings.skyHorizon;
-        if (settings.skyGround.has_value()) gfx.environment.skyGround = *settings.skyGround;
-        if (settings.rayTracedReflections.has_value()) gfx.rayTracing.enableReflections = *settings.rayTracedReflections;
-        if (settings.rayTracedShadows.has_value()) gfx.rayTracing.enableShadows = *settings.rayTracedShadows;
+        gfx.post.mode                    = settings.postMode;
+        gfx.post.enableSSR               = settings.screenSpaceReflections ? 1 : 0;
+        gfx.post.exposure                = settings.exposure;
+        gfx.post.tonemapper              = settings.tonemapper;
+        gfx.post.vignetteIntensity       = settings.vignetteIntensity;
+        gfx.post.vignettePower           = settings.vignettePower;
+        gfx.post.glowIntensity           = settings.glowIntensity;
+        gfx.post.bloomStrength           = settings.bloomStrength;
+        gfx.post.giIntensity             = settings.giIntensity;
+        gfx.post.giSamples               = settings.giSamples;
+        gfx.post.aoRadius                = settings.aoRadius;
+        gfx.post.aoBias                  = settings.aoBias;
+        gfx.post.aoPower                 = settings.aoPower;
+        gfx.shadows.width                = settings.shadowWidth;
+        gfx.shadows.sunSize              = settings.shadowSunSize;
+        gfx.shadows.resolution           = settings.shadowResolution;
+        gfx.environment.fullBright       = settings.fullBright ? 1 : 0;
+        gfx.environment.ambientExposure  = settings.ambientExposure;
+        gfx.environment.skyZenith        = settings.skyZenith;
+        gfx.environment.skyHorizon       = settings.skyHorizon;
+        gfx.environment.skyGround        = settings.skyGround;
+        gfx.rayTracing.enableReflections = settings.rayTracedReflections;
+        gfx.rayTracing.enableShadows     = settings.rayTracedShadows;
     });
     return true;
 }
@@ -571,10 +609,10 @@ auto PlaceCamera(COM::IEngine& engine, const CameraSetup& camera) -> bool {
 
 auto PlaceCamera(COM::IEntities& entities, const CameraSetup& camera) -> bool {
     return entities.PatchSingleton<Components::CameraComponent>([&camera](auto& cameraComponent) {
-        if (camera.position.has_value()) cameraComponent.camera.position = *camera.position;
-        if (camera.yawDegrees.has_value()) cameraComponent.camera.yaw = DegF {*camera.yawDegrees};
-        if (camera.pitchDegrees.has_value()) cameraComponent.camera.pitch = DegF {*camera.pitchDegrees};
-        if (camera.fovDegrees.has_value()) cameraComponent.camera.fov = DegF {*camera.fovDegrees};
+        cameraComponent.camera.position = camera.position;
+        cameraComponent.camera.yaw      = DegF {camera.yawDegrees};
+        cameraComponent.camera.pitch    = DegF {camera.pitchDegrees};
+        cameraComponent.camera.fov      = DegF {camera.fovDegrees};
     });
 }
 
@@ -612,19 +650,6 @@ auto AddPointLight(COM::IEngine& engine, const PointLightSetup& light) -> Entity
             .castsShadow = light.castsShadow,
         }
     );
-}
-
-auto SetupLitScene(COM::IEngine& engine, const LitSceneSetup& setup) -> bool {
-    if (!ApplyCaptureSettings(engine, setup.capture)) {
-        return false;
-    }
-    if (!PlaceCamera(engine, setup.camera)) {
-        return false;
-    }
-    if (setup.addSun) {
-        return AddSun(engine, setup.sun) != Entity {};
-    }
-    return true;
 }
 
 auto AddFloor(COM::IEngine& engine, float extent, FVec4 color) -> Entity {

@@ -513,7 +513,14 @@ struct ZHLN_ANNOTATION(ZHLN::Test::Priority<100> {}) ZHLN_ANNOTATION(ZHLN::Test:
             // opt-in and covered by its own suites.
             DisableAA(*engine);
 
-            (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::ApplyCaptureSettings(*engine, {.fullBright = false, .screenSpaceReflections = true, .rayTracedReflections = false, .postMode = 0, .exposure = 0.015f, .ambientExposure = 10.0f}));
+            (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(*engine, [&](auto& sceneCapture) {
+                sceneCapture.fullBright             = false;
+                sceneCapture.screenSpaceReflections = true;
+                sceneCapture.rayTracedReflections   = false;
+                sceneCapture.postMode               = 0;
+                sceneCapture.exposure               = 0.015f;
+                sceneCapture.ambientExposure        = 10.0f;
+            }));
 
             // Ground plane gives the shadow catch + distance reference.
             ZHLN::Test::Scene::AddFloor(*engine, 220.0f, {0.55f, 0.55f, 0.58f, 1.0f});
@@ -607,7 +614,12 @@ struct ZHLN_ANNOTATION(ZHLN::Test::Priority<100> {}) ZHLN_ANNOTATION(ZHLN::Test:
             addPointLight(ZHLN::FVec3{rings[3].x, 4.0f, rings[3].distance - 6.0f}, ZHLN::FVec3{1.0f, 0.9f, 0.7f}, 1200.0f, 60.0f);
             addPointLight(ZHLN::FVec3{rings[5].x, 5.0f, rings[5].distance - 6.0f}, ZHLN::FVec3{0.7f, 0.85f, 1.0f}, 2000.0f, 80.0f);
 
-            if (!ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PlaceCamera(reg, {.position = ZHLN::FVec3 {0.0f, kEyeHeight, 0.0f}, .yawDegrees = 90.0f, .pitchDegrees = 0.0f, .fovDegrees = kVerticalFovDeg}))) {
+            if (!ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCamera(reg, [&](auto& cameraPose) {
+                cameraPose.position     = ZHLN::FVec3 {0.0f, kEyeHeight, 0.0f};
+                cameraPose.yawDegrees   = 90.0f;
+                cameraPose.pitchDegrees = 0.0f;
+                cameraPose.fovDegrees   = kVerticalFovDeg;
+            }))) {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }
         }
@@ -622,7 +634,7 @@ struct ZHLN_ANNOTATION(ZHLN::Test::Priority<100> {}) ZHLN_ANNOTATION(ZHLN::Test:
                 const float tanH = HorizontalHalfTan();
                 // A device-loss retry can start from the middle of a sweep.
                 // Re-establish the camera pose used to calibrate the coverage.
-                ZHLN::Test::Scene::PlaceCamera(eng, {.position = ZHLN::FVec3 {0.0f, kEyeHeight, 0.0f}});
+                ZHLN::Test::Scene::PatchCamera(eng, [&](auto& cameraPose) { cameraPose.position = ZHLN::FVec3 {0.0f, kEyeHeight, 0.0f}; });
 
                 // ---------------- Phase A: coverage at every distance -------
                 failedPhase = "coverage";
@@ -869,7 +881,7 @@ struct ZHLN_ANNOTATION(ZHLN::Test::Priority<100> {}) ZHLN_ANNOTATION(ZHLN::Test:
                 bool popped = false;
                 for (uint32_t f = 0; f < kSweepFrames; ++f) {
                     const float camX = kSweepAmplitude * std::sin(2.0f * std::numbers::pi_v<float> * static_cast<float>(f) / static_cast<float>(kSweepFrames));
-                    ZHLN::Test::Scene::PlaceCamera(eng, {.position = ZHLN::FVec3 {camX, kEyeHeight, 0.0f}});
+                    ZHLN::Test::Scene::PatchCamera(eng, [&](auto& cameraPose) { cameraPose.position = ZHLN::FVec3 {camX, kEyeHeight, 0.0f}; });
                     TickFrames(eng, 1);
 
                     if (f % kSweepSample != 0) {
@@ -981,7 +993,7 @@ struct ZHLN_ANNOTATION(ZHLN::Test::Priority<100> {}) ZHLN_ANNOTATION(ZHLN::Test:
                 // leaves the camera about 2.35 m from home. Return to the baseline
                 // position before measuring post-sweep parity: Phase D measures
                 // from the registry's baseline camera pose.
-                ZHLN::Test::Scene::PlaceCamera(eng, {.position = ZHLN::FVec3 {0.0f, kEyeHeight, 0.0f}});
+                ZHLN::Test::Scene::PatchCamera(eng, [&](auto& cameraPose) { cameraPose.position = ZHLN::FVec3 {0.0f, kEyeHeight, 0.0f}; });
 
                 // ---------------- Phase D: post-sweep parity ---------------
                 failedPhase = "parity";
