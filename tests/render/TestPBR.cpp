@@ -98,7 +98,7 @@ struct PBRTestSuite {
                 .kind      = ZHLN::Test::Scene::LightKind::Sun,
                 .position  = ZHLN::FVec3 {0.0f, 10.0f, 10.0f},
                 .rotation  = ZHLN::Quat::FromEulerDegrees({{20.0f, 0.0f, 0.0f}}),
-                .direction = ZHLN::FVec3 {0.0f, 0.35f, 0.93f}.Normalized() // Direction TO the sun,
+                .direction = ZHLN::FVec3 {0.0f, 0.35f, 0.93f}.Normalized(), // Direction TO the sun
                 .color     = ZHLN::FVec3 {1.0f, 1.0f, 1.0f},
                 .intensity = 40.0f,
             });
@@ -227,6 +227,10 @@ struct PBRTestSuite {
                 .kind      = ZHLN::Test::Scene::LightKind::Sun,
                 .position  = ZHLN::FVec3 {0.0f, 10.0f, 10.0f},
                 .rotation  = ZHLN::Quat::FromEulerDegrees({{0.0f, 0.0f, 0.0f}}),
+                // Exactly behind the camera: N=V=L on the +Z face so the
+                // GGX peak is on-screen. A few degrees of elevation puts
+                // r=0.05's lobe between texels (maxL≈15, warm=0).
+                .direction = ZHLN::FVec3 {0.0f, 0.0f, 1.0f},
                 .color     = ZHLN::FVec3 {1.0f, 1.0f, 1.0f},
                 .intensity = 220.0f,
             });
