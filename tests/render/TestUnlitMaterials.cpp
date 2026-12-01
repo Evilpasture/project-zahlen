@@ -76,31 +76,30 @@ struct MeanRgb {
 }
 
 void ConfigureUnlitCapture(ZHLN::COM::IEngine& engine) {
-    // The recipe's capture defaults are exactly what an unlit capture needs:
-    // no AA, no SSR, no ray-traced pass, flat exposure, no vignette/glow/bloom.
-    // fullBright stays off on purpose -- it bypasses all shading and so cannot
-    // detect an unlit regression. The camera is the orbit the retired Khronos
-    // sample used, so the face windows below hold.
-    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::SetupLitScene(
-        engine,
-        {
-            .camera  = {.position = ZHLN::FVec3 {0.0f, 0.0f, 7.0f}, .yawDegrees = -90.0f, .pitchDegrees = 0.0f, .fovDegrees = 45.0f},
-            .capture = {
-                .antialiasing           = false,
-                .fullBright             = false,
-                .screenSpaceReflections = false,
-                .rayTracedReflections   = false,
-                .postMode               = 0,
-                .exposure               = 1.0f,
-                .ambientExposure        = 0.0f,
-                .tonemapper             = 3,
-                .vignetteIntensity      = 0.0f,
-                .glowIntensity          = 0.0f,
-                .bloomStrength          = 0.0f,
-            },
-            .addSun  = false,
-        }
-    ));
+    // An unlit capture needs no AA, no SSR, no ray-traced pass, flat exposure and
+    // no vignette/glow/bloom, and names each of them rather than inheriting a
+    // default. fullBright stays off on purpose -- it bypasses all shading and so
+    // cannot detect an unlit regression. The camera is the orbit the retired
+    // Khronos sample used, so the face windows below hold.
+    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(engine, [&](auto& sceneCapture) {
+        sceneCapture.antialiasing           = false;
+        sceneCapture.fullBright             = false;
+        sceneCapture.screenSpaceReflections = false;
+        sceneCapture.rayTracedReflections   = false;
+        sceneCapture.postMode               = 0;
+        sceneCapture.exposure               = 1.0f;
+        sceneCapture.ambientExposure        = 0.0f;
+        sceneCapture.tonemapper             = 3;
+        sceneCapture.vignetteIntensity      = 0.0f;
+        sceneCapture.glowIntensity          = 0.0f;
+        sceneCapture.bloomStrength          = 0.0f;
+    }));
+    (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCamera(engine, [&](auto& cameraPose) {
+        cameraPose.position     = ZHLN::FVec3 {0.0f, 0.0f, 7.0f};
+        cameraPose.yawDegrees   = -90.0f;
+        cameraPose.pitchDegrees = 0.0f;
+        cameraPose.fovDegrees   = 45.0f;
+    }));
 }
 
 // Uploads the authored chamfered solid with white vertex colors, so the
@@ -317,10 +316,10 @@ struct UnlitMaterialsTestSuite {
             const auto engine = ZHLN::Test::Headless::AcquireEngine("Headless unlit texture coverage");
             if (!engine.Valid()) return std::unexpected(UnlitMaterialError::EngineInitFailed);
             ConfigureUnlitCapture(*engine);
-            if (!ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PlaceCamera(
-                    *engine,
-                    {.position = ZHLN::FVec3 {0.0f, 0.0f, 5.0f}, .fovDegrees = 60.0f}
-                ))) {
+            if (!ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& cameraPose) {
+                cameraPose.position   = ZHLN::FVec3 {0.0f, 0.0f, 5.0f};
+                cameraPose.fovDegrees = 60.0f;
+            }))) {
                 return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
             }
             auto& rc = *engine->Graphics();
