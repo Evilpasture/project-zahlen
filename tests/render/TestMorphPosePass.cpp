@@ -165,7 +165,7 @@ struct MorphPosePassSuite {
         }
 
         auto&              rc              = *engine.Graphics();
-        const ZHLN::MeshID box             = ZHLN::Test::Scene::MakeBoxMesh(rc, {0.6f, 0.6f, 0.6f}, {0.85f, 0.45f, 0.2f, 1.0f});
+        const ZHLN::MeshID box             = ZHLN::Test::Scene::MakeBoxMesh(rc, {0.6f, 0.6f, 0.6f});
         constexpr uint32_t kBoxVertexCount = 36u;
 
         std::vector<float> deltas(static_cast<size_t>(kBoxVertexCount) * kMorphTargets * 4, 0.0f);

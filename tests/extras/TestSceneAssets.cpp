@@ -426,7 +426,7 @@ struct SceneAssetsSuite {
                     if (!optRes.HasValue())
                         return optRes.error;
 
-                    const MeshID mesh = Test::Scene::MakeBoxMesh(*graphics, {0.5f, 0.5f, 0.5f}, {0.8f, 0.4f, 0.2f, 1.0f}, false);
+                    const MeshID mesh = Test::Scene::MakeBoxMesh(*graphics, {0.5f, 0.5f, 0.5f}, false);
                     if (!mesh.IsValid())
                         return COM::Error::AllocationFailed;
                     const AssetID meshID = assets->AssetHash(virtualPath);

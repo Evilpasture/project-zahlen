@@ -161,40 +161,24 @@ auto Session::RefreshPrimitives(COM::IEngine& engine) -> std::expected<void, Err
             }
             if (fallback.mesh == MeshID {}) {
                 COM::Result<MeshID> result = COM::Error::InvalidArgument;
-                const FVec4         color  = it->second.baseColor;
                 switch (source.shape) {
                     case Scene::ShapeKind::Box:
-                        result = graphics.CreateMesh(
-                            COM::InChain(COM::BoxMeshDesc {.halfExtents = source.halfExtents}, COM::ColorOverride {.color = color}),
-                            _buildBLAS
-                        );
+                        result = graphics.CreateMesh(COM::InChain(COM::BoxMeshDesc {.halfExtents = source.halfExtents}), _buildBLAS);
                         break;
                     case Scene::ShapeKind::Plane:
-                        result = graphics.CreateMesh(
-                            COM::InChain(COM::PlaneMeshDesc {.extent = source.extent}, COM::ColorOverride {.color = color}), _buildBLAS
-                        );
+                        result = graphics.CreateMesh(COM::InChain(COM::PlaneMeshDesc {.extent = source.extent}), _buildBLAS);
                         break;
                     case Scene::ShapeKind::Sphere:
-                        result = graphics.CreateMesh(
-                            COM::InChain(COM::SphereMeshDesc {.radius = source.extent}, COM::ColorOverride {.color = color}), _buildBLAS
-                        );
+                        result = graphics.CreateMesh(COM::InChain(COM::SphereMeshDesc {.radius = source.extent}), _buildBLAS);
                         break;
                     case Scene::ShapeKind::Cylinder:
                         result = graphics.CreateMesh(
-                            COM::InChain(
-                                COM::CylinderMeshDesc {.radius = source.extent, .height = source.halfExtents.y * 2},
-                                COM::ColorOverride {.color = color}
-                            ),
-                            _buildBLAS
+                            COM::InChain(COM::CylinderMeshDesc {.radius = source.extent, .height = source.halfExtents.y * 2}), _buildBLAS
                         );
                         break;
                     case Scene::ShapeKind::Cone:
                         result = graphics.CreateMesh(
-                            COM::InChain(
-                                COM::ConeMeshDesc {.radius = source.extent, .height = source.halfExtents.y * 2},
-                                COM::ColorOverride {.color = color}
-                            ),
-                            _buildBLAS
+                            COM::InChain(COM::ConeMeshDesc {.radius = source.extent, .height = source.halfExtents.y * 2}), _buildBLAS
                         );
                         break;
                     default:

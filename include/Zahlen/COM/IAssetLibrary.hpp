@@ -67,9 +67,6 @@ struct IAssetImporter;
 template <typename T>
 concept VisualSpawnSlice =
     std::same_as<std::remove_cvref_t<T>, Physics::Pose> ||
-    std::same_as<std::remove_cvref_t<T>, ColorOverride> ||
-    std::same_as<std::remove_cvref_t<T>, RoughnessOverride> ||
-    std::same_as<std::remove_cvref_t<T>, MetallicOverride> ||
     std::same_as<std::remove_cvref_t<T>, DrawFlags> ||
     std::same_as<std::remove_cvref_t<T>, ZHLN::MaterialID> ||
     std::same_as<std::remove_cvref_t<T>, MaterialConfig>;

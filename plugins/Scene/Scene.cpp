@@ -22,14 +22,11 @@ namespace ZHLN::Scene {
 namespace {
 
 struct EntitySpawnSlices {
-    Physics::Pose            pose {};
-    Physics::DynamicMotion   motion {};
-    COM::ColorOverride       colorOverride {};
-    COM::RoughnessOverride   roughnessOverride {};
-    COM::MetallicOverride    metallicOverride {};
-    DrawFlags                drawFlags = DrawFlags::None;
-    COM::PrefabSpawnFlags    prefabFlags = COM::PrefabSpawnFlags::None;
-    MaterialID               material {};
+    Physics::Pose          pose {};
+    Physics::DynamicMotion motion {};
+    DrawFlags              drawFlags = DrawFlags::None;
+    COM::PrefabSpawnFlags  prefabFlags = COM::PrefabSpawnFlags::None;
+    MaterialID             material {};
 };
 
 [[nodiscard]] auto MakeSpawnSlices(const Entity& entity) -> EntitySpawnSlices {
@@ -45,17 +42,10 @@ struct EntitySpawnSlices {
         .motion = {
             .startAsleep = entity.startsAsleep,
         },
-        .colorOverride     = {.color = entity.material.baseColor},
-        .roughnessOverride = {.roughness = entity.material.roughness},
-        .metallicOverride  = {.metallic = entity.material.metallic},
         .drawFlags = entity.drawFlags,
         .prefabFlags = COM::PrefabSpawnFlags::Animate |
                        (entity.material.emissiveVirtualLights ? COM::PrefabSpawnFlags::EmissiveVirtualLights : COM::PrefabSpawnFlags::None),
     };
-}
-
-[[nodiscard]] auto NeedsMaterial(const Material& material) noexcept -> bool {
-    return material.emissive.x > 0.0f || material.emissive.y > 0.0f || material.emissive.z > 0.0f;
 }
 
 [[nodiscard]] auto BuildMaterial(COM::IGraphicsDevice& gfx, const Material& material) -> std::expected<MaterialID, ErrorCode> {
@@ -129,20 +119,20 @@ template <COM::DynamicPrimitiveShape ShapeT>
     switch (body) {
         case BodyKind::None:
             return assets.SpawnVisualRaw(
-                COM::InChain(shape, slices.pose, slices.colorOverride, slices.roughnessOverride, slices.metallicOverride, slices.drawFlags, slices.material), buildBLAS
+                COM::InChain(shape, slices.pose, slices.drawFlags, slices.material), buildBLAS
             );
         case BodyKind::Static:
             return assets.SpawnStaticRaw(
-                COM::InChain(shape, slices.pose, slices.colorOverride, slices.roughnessOverride, slices.metallicOverride, slices.drawFlags, slices.material), buildBLAS
+                COM::InChain(shape, slices.pose, slices.drawFlags, slices.material), buildBLAS
             ).entity;
         case BodyKind::Dynamic:
             return assets.SpawnDynamicRaw(
-                COM::InChain(shape, slices.pose, slices.motion, slices.colorOverride, slices.roughnessOverride, slices.metallicOverride, slices.drawFlags, slices.material),
+                COM::InChain(shape, slices.pose, slices.motion, slices.drawFlags, slices.material),
                 buildBLAS
             ).entity;
         case BodyKind::Kinematic:
             return assets.SpawnKinematicRaw(
-                COM::InChain(shape, slices.pose, slices.colorOverride, slices.roughnessOverride, slices.metallicOverride, slices.drawFlags, slices.material), buildBLAS
+                COM::InChain(shape, slices.pose, slices.drawFlags, slices.material), buildBLAS
             ).entity;
     }
     return {};
@@ -236,7 +226,8 @@ auto Instantiate(
     for (const Entity& entity: description.entities) {
         EntitySpawnSlices slices = MakeSpawnSlices(entity);
 
-        if (NeedsMaterial(entity.material) || entity.shape == ShapeKind::Box || entity.shape == ShapeKind::Plane) {
+        // Material-first: every spawned entity names one registered material.
+        {
             auto material = BuildMaterial(graphics, entity.material);
             if (!material) {
                 return std::unexpected(Error::MaterialCreationFailed);
@@ -263,11 +254,11 @@ auto Instantiate(
                 const COM::PlaneMeshDesc planeDesc {.extent = entity.extent};
                 const ZHLN::Entity       created   = entity.body == BodyKind::None
                                                        ? assets.SpawnVisualRaw(
-                                                             COM::InChain(planeDesc, slices.pose, slices.colorOverride, slices.roughnessOverride, slices.metallicOverride, slices.drawFlags, slices.material),
+                                                             COM::InChain(planeDesc, slices.pose, slices.drawFlags, slices.material),
                                                              options.buildBLAS
                                                          )
                                                        : assets.SpawnStaticRaw(
-                                                             COM::InChain(planeDesc, slices.pose, slices.colorOverride, slices.roughnessOverride, slices.metallicOverride, slices.drawFlags, slices.material),
+                                                             COM::InChain(planeDesc, slices.pose, slices.drawFlags, slices.material),
                                                              options.buildBLAS
                                                          )
                                                              .entity;
@@ -322,13 +313,13 @@ auto Instantiate(
                 // distinguishes.
                 std::vector<ZHLN::Entity> parts;
                 if (entity.body == BodyKind::None || kinematicRootCollider) {
-                    parts = assets.Instantiate(hash, slices.pose, slices.prefabFlags, slices.colorOverride, slices.roughnessOverride, slices.metallicOverride, slices.drawFlags, slices.material);
+                    parts = assets.Instantiate(hash, slices.pose, slices.prefabFlags, slices.drawFlags, slices.material);
                 } else if (entity.body == BodyKind::Static) {
-                    parts = assets.InstantiateStatic(hash, slices.pose, slices.prefabFlags, slices.colorOverride, slices.roughnessOverride, slices.metallicOverride, slices.drawFlags, slices.material);
+                    parts = assets.InstantiateStatic(hash, slices.pose, slices.prefabFlags, slices.drawFlags, slices.material);
                 } else if (entity.body == BodyKind::Dynamic) {
                     parts = assets.InstantiateDynamic(
                         hash, slices.pose, slices.motion, slices.prefabFlags | COM::PrefabSpawnFlags::BoxColliders,
-                        slices.colorOverride, slices.roughnessOverride, slices.metallicOverride, slices.drawFlags, slices.material
+                        slices.drawFlags, slices.material
                     );
                 }
                 if (parts.empty())

@@ -436,14 +436,14 @@ auto CreateCylinder(Engine& engine, float radius, float height, const SpawnParam
 auto CreateCone(Engine& engine, float radius, float height, const SpawnParams& params) -> std::expected<Entity, ErrorCode> {
     return CreateConeInternal(engine.Render(), engine.Assets(), engine.Registry(), engine.Physics(), radius, height, params);
 }
-auto CreatePlane(Engine& engine, float extent, ZHLN::FVec4 color, const SpawnParams& params) -> std::expected<Entity, ErrorCode> {
-    return CreatePlaneInternal(engine.Render(), engine.Assets(), engine.Registry(), engine.Physics(), extent, color, params);
+auto CreatePlane(Engine& engine, float extent, const SpawnParams& params) -> std::expected<Entity, ErrorCode> {
+    return CreatePlaneInternal(engine.Render(), engine.Assets(), engine.Registry(), engine.Physics(), extent, params);
 }
 auto CreateBoxConfigured(Engine& engine, FVec3 halfExtents, const SpawnParams& params, bool buildBLAS) -> std::expected<Entity, ErrorCode> {
     return CreateBoxInternal(engine.Render(), engine.Assets(), engine.Registry(), engine.Physics(), halfExtents, params, buildBLAS);
 }
-auto CreatePlaneConfigured(Engine& engine, float extent, FVec4 color, const SpawnParams& params, bool buildBLAS) -> std::expected<Entity, ErrorCode> {
-    return CreatePlaneInternal(engine.Render(), engine.Assets(), engine.Registry(), engine.Physics(), extent, color, params, buildBLAS);
+auto CreatePlaneConfigured(Engine& engine, float extent, const SpawnParams& params, bool buildBLAS) -> std::expected<Entity, ErrorCode> {
+    return CreatePlaneInternal(engine.Render(), engine.Assets(), engine.Registry(), engine.Physics(), extent, params, buildBLAS);
 }
 auto CreateSphereConfigured(Engine& engine, float radius, const SpawnParams& params, bool buildBLAS) -> std::expected<Entity, ErrorCode> {
     return CreateSphereInternal(engine.Render(), engine.Assets(), engine.Registry(), engine.Physics(), radius, params, buildBLAS);

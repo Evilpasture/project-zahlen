@@ -800,7 +800,7 @@ auto AddPointLight(COM::IEngine& engine, const PointLightSetup& light) -> Entity
 }
 
 auto AddFloor(COM::IEngine& engine, float extent, FVec4 color) -> Entity {
-    return engine.Assets()->SpawnVisual(COM::PlaneMeshDesc {.extent = extent}, COM::ColorOverride {.color = color});
+    return engine.Assets()->SpawnVisual(COM::PlaneMeshDesc {.extent = extent}, COM::MaterialConfig::Basic(color));
 }
 
 auto AddFloor(
@@ -814,7 +814,7 @@ auto AddFloor(
     return engine.Assets()
         ->SpawnVisual(
             COM::PlaneMeshDesc {.extent = extent},
-            COM::ColorOverride {.color = color},
+            COM::MaterialConfig::Basic(color),
             Physics::Pose {.position = position, .rotation = rotation},
             material
         );
@@ -830,9 +830,7 @@ auto AddFloor(
     return engine.Assets()
         ->SpawnVisual(
             COM::PlaneMeshDesc {.extent = extent},
-            COM::ColorOverride {.color = color},
-            COM::RoughnessOverride {.roughness = roughness},
-            COM::MetallicOverride {.metallic = metallic}
+            COM::MaterialConfig::Basic(color, roughness, metallic)
         );
 }
 
@@ -850,16 +848,14 @@ auto AddPlane(
     return engine.Assets()
         ->SpawnVisual(
             COM::PlaneMeshDesc {.extent = extent},
-            COM::ColorOverride {.color = color},
+            COM::MaterialConfig::Basic(color, roughness, metallic),
             Physics::Pose {.position = position, .rotation = rotation, .scale = scale},
-            COM::RoughnessOverride {.roughness = roughness},
-            COM::MetallicOverride {.metallic = metallic},
             flags
         );
 }
 
 auto AddStaticFloor(COM::IEngine& engine, float extent, FVec4 color) -> Entity {
-    return engine.Assets()->SpawnStatic(COM::PlaneMeshDesc {.extent = extent}, COM::ColorOverride {.color = color}).entity;
+    return engine.Assets()->SpawnStatic(COM::PlaneMeshDesc {.extent = extent}, COM::MaterialConfig::Basic(color)).entity;
 }
 
 auto AddBox(
@@ -925,9 +921,7 @@ auto AddColoredBox(
         ->SpawnVisual(
             Physics::Box {halfExtents},
             Physics::Pose {.position = position, .rotation = rotation},
-            COM::ColorOverride {.color = color},
-            COM::RoughnessOverride {.roughness = roughness},
-            COM::MetallicOverride {.metallic = metallic},
+            COM::MaterialConfig::Basic(color, roughness, metallic),
             flags
         );
 }
@@ -942,7 +936,7 @@ auto AddStaticBox(
     return engine.Assets()->SpawnStatic(
         Physics::Box {halfExtents},
         Physics::Pose {.position = position, .rotation = rotation},
-        COM::ColorOverride {.color = color}
+        COM::MaterialConfig::Basic(color)
     ).entity;
 }
 
@@ -1197,32 +1191,16 @@ auto UploadIndexedMesh(
     return gfx.UploadMesh(streams, false).ValueOr(MeshID {});
 }
 
-auto MakeBoxMesh(
-    COM::IGraphicsDevice& gfx,
-    FVec3                 halfExtents,
-    FVec4                 color,
-    bool                  buildBLAS
-) -> MeshID {
-    return gfx.CreateBoxMesh(halfExtents, color, buildBLAS).ValueOr(MeshID {});
+auto MakeBoxMesh(COM::IGraphicsDevice& gfx, FVec3 halfExtents, bool buildBLAS) -> MeshID {
+    return gfx.CreateBoxMesh(halfExtents, buildBLAS).ValueOr(MeshID {});
 }
 
-auto MakePlaneMesh(
-    COM::IGraphicsDevice& gfx,
-    float                 extent,
-    FVec4                 color,
-    bool                  buildBLAS
-) -> MeshID {
-    return gfx.CreatePlaneMesh(extent, color, buildBLAS).ValueOr(MeshID {});
+auto MakePlaneMesh(COM::IGraphicsDevice& gfx, float extent, bool buildBLAS) -> MeshID {
+    return gfx.CreatePlaneMesh(extent, buildBLAS).ValueOr(MeshID {});
 }
 
-auto MakeConeMesh(
-    COM::IGraphicsDevice& gfx,
-    float                 radius,
-    float                 height,
-    FVec4                 color,
-    bool                  buildBLAS
-) -> MeshID {
-    return gfx.CreateConeMesh(radius, height, color, buildBLAS).ValueOr(MeshID {});
+auto MakeConeMesh(COM::IGraphicsDevice& gfx, float radius, float height, bool buildBLAS) -> MeshID {
+    return gfx.CreateConeMesh(radius, height, buildBLAS).ValueOr(MeshID {});
 }
 
 auto AllocBuffer(

@@ -30,10 +30,6 @@ auto HashProceduralMeshID(const ProceduralMeshRecipe& recipe) noexcept -> AssetI
         static_cast<std::size_t>(CanonicalFloatBits(recipe.dimensions.x)),
         static_cast<std::size_t>(CanonicalFloatBits(recipe.dimensions.y)),
         static_cast<std::size_t>(CanonicalFloatBits(recipe.dimensions.z)),
-        static_cast<std::size_t>(CanonicalFloatBits(recipe.color.x)),
-        static_cast<std::size_t>(CanonicalFloatBits(recipe.color.y)),
-        static_cast<std::size_t>(CanonicalFloatBits(recipe.color.z)),
-        static_cast<std::size_t>(CanonicalFloatBits(recipe.color.w)),
         static_cast<std::size_t>(recipe.buildBLAS ? 1u : 0u)
     );
     const AssetID id {static_cast<uint64_t>(h)};

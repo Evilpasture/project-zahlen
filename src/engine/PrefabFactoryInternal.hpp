@@ -41,7 +41,7 @@ namespace PrefabFactory {
 
 auto CreateBoxConfigured(Engine& engine, FVec3 halfExtents, const SpawnParams& params, bool buildBLAS) -> std::expected<Entity, ErrorCode>;
 
-auto CreatePlaneConfigured(Engine& engine, float extent, FVec4 color, const SpawnParams& params, bool buildBLAS) -> std::expected<Entity, ErrorCode>;
+auto CreatePlaneConfigured(Engine& engine, float extent, const SpawnParams& params, bool buildBLAS) -> std::expected<Entity, ErrorCode>;
 
 auto CreateSphereConfigured(Engine& engine, float radius, const SpawnParams& params, bool buildBLAS) -> std::expected<Entity, ErrorCode>;
 
@@ -95,7 +95,6 @@ auto CreatePlaneInternal(
     ECS::Registry&                  reg,
     ZHLN::Optional<PhysicsContext&> pc,
     float                           extent,
-    ZHLN::FVec4                     color,
     const SpawnParams&              params,
     bool                            buildBLAS = true
 ) -> std::expected<Entity, ErrorCode>;

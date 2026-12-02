@@ -40,10 +40,11 @@ class AsyncAssetFetcher;
 
 enum class ProceduralShape : uint8_t { Box, Plane, Sphere, Cylinder, Cone };
 
+// Geometry only: a procedural mesh carries no appearance. Vertex paint is
+// neutral white; what the mesh looks like is the material's business.
 struct ProceduralMeshRecipe {
     ProceduralShape shape      = ProceduralShape::Box;
     FVec3           dimensions = FVec3::Zero();
-    FVec4           color      = {1.0f, 1.0f, 1.0f, 1.0f};
     bool            buildBLAS  = true;
 };
 

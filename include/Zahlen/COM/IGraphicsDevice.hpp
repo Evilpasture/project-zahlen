@@ -330,9 +330,8 @@ struct IGraphicsDevice : IObject {
         return UploadMesh(MeshStreamsDesc::Unindexed(positions, tangentFrames, surfaces, skin), buildBLAS);
     }
 
-    [[nodiscard]] auto CreateBoxMesh(ZHLN::FVec3 halfExtents, ZHLN::FVec4 color = {0.8f, 0.4f, 0.2f, 1.0f},
-                                     bool buildBLAS = false) noexcept -> Result<MeshID> {
-        return CreateMesh(InChain(BoxMeshDesc {.halfExtents = halfExtents}, ColorOverride {.color = color}), buildBLAS);
+    [[nodiscard]] auto CreateBoxMesh(ZHLN::FVec3 halfExtents, bool buildBLAS = false) noexcept -> Result<MeshID> {
+        return CreateMesh(InChain(BoxMeshDesc {.halfExtents = halfExtents}), buildBLAS);
     }
 
     [[nodiscard]] auto CreateMesh(const ChainInNode* buildChain) noexcept -> Result<MeshID> {
@@ -343,26 +342,22 @@ struct IGraphicsDevice : IObject {
         return CreateTetrahedronMesh(false);
     }
 
-    [[nodiscard]] auto CreatePlaneMesh(float extent = 10.0f, ZHLN::FVec4 color = {0.6f, 0.6f, 0.6f, 1.0f},
-                                       bool buildBLAS = false) noexcept -> Result<MeshID> {
-        return CreateMesh(InChain(PlaneMeshDesc {.extent = extent}, ColorOverride {.color = color}), buildBLAS);
+    [[nodiscard]] auto CreatePlaneMesh(float extent = 10.0f, bool buildBLAS = false) noexcept -> Result<MeshID> {
+        return CreateMesh(InChain(PlaneMeshDesc {.extent = extent}), buildBLAS);
     }
 
-    [[nodiscard]] auto CreateSphereMesh(float radius = 0.5f, ZHLN::FVec4 color = {0.8f, 0.4f, 0.2f, 1.0f},
-                                        bool buildBLAS = false) noexcept -> Result<MeshID> {
-        return CreateMesh(InChain(SphereMeshDesc {.radius = radius}, ColorOverride {.color = color}), buildBLAS);
+    [[nodiscard]] auto CreateSphereMesh(float radius = 0.5f, bool buildBLAS = false) noexcept -> Result<MeshID> {
+        return CreateMesh(InChain(SphereMeshDesc {.radius = radius}), buildBLAS);
     }
 
     [[nodiscard]] auto CreateCylinderMesh(float radius = 0.5f, float height = 1.0f,
-                                          ZHLN::FVec4 color = {0.8f, 0.4f, 0.2f, 1.0f},
                                           bool buildBLAS = false) noexcept -> Result<MeshID> {
-        return CreateMesh(InChain(CylinderMeshDesc {.radius = radius, .height = height}, ColorOverride {.color = color}), buildBLAS);
+        return CreateMesh(InChain(CylinderMeshDesc {.radius = radius, .height = height}), buildBLAS);
     }
 
     [[nodiscard]] auto CreateConeMesh(float radius = 0.5f, float height = 1.0f,
-                                      ZHLN::FVec4 color = {0.8f, 0.4f, 0.2f, 1.0f},
                                       bool buildBLAS = false) noexcept -> Result<MeshID> {
-        return CreateMesh(InChain(ConeMeshDesc {.radius = radius, .height = height}, ColorOverride {.color = color}), buildBLAS);
+        return CreateMesh(InChain(ConeMeshDesc {.radius = radius, .height = height}), buildBLAS);
     }
 
     [[nodiscard]] auto FindMesh(AssetID id) const noexcept -> Option<MeshID> {

@@ -345,7 +345,7 @@ auto BuildProceduralArena(ZHLN::COM::IEngine& engine, ZHLN::Terrain::System& ter
     engine.Assets()->SpawnStatic(
         ZHLN::COM::BoxMeshDesc {.halfExtents = {10.0f, 0.50f, 10.0f}},
         ZHLN::Physics::Pose {.position = {0.0, 0.50, 0.0}},
-        ZHLN::COM::ColorOverride {.color = FVec4 {0.32f, 0.34f, 0.38f, 1.0f}}, ZHLN::COM::RoughnessOverride {.roughness = 0.50f}
+        ZHLN::COM::MaterialConfig::Basic(FVec4 {0.32f, 0.34f, 0.38f, 1.0f}, 0.50f)
     );
 
     // 4. 30-Degree Grounding Test Ramp
@@ -355,7 +355,7 @@ auto BuildProceduralArena(ZHLN::COM::IEngine& engine, ZHLN::Terrain::System& ter
             .position = {-14.0, 2.75, 5.0},
             .rotation = Quat::FromAxisAngle(FVec3::UnitZ(), ZHLN::DegF{30.0f}.ToRadians()),
         },
-        ZHLN::COM::ColorOverride {.color = FVec4 {0.25f, 0.50f, 0.72f, 1.0f}}, ZHLN::COM::RoughnessOverride {.roughness = 0.55f}
+        ZHLN::COM::MaterialConfig::Basic(FVec4 {0.25f, 0.50f, 0.72f, 1.0f}, 0.55f)
     );
 
     // 5. Stepping Stones
@@ -366,7 +366,7 @@ auto BuildProceduralArena(ZHLN::COM::IEngine& engine, ZHLN::Terrain::System& ter
             ZHLN::Physics::Pose {
                 .position = {12.0 + (static_cast<double>(i) * 2.5), static_cast<double>(stepHeight * 0.5f), -4.0}
             },
-            ZHLN::COM::ColorOverride {.color = FVec4 {0.65f, 0.40f, 0.20f, 1.0f}}, ZHLN::COM::RoughnessOverride {.roughness = 0.45f}
+            ZHLN::COM::MaterialConfig::Basic(FVec4 {0.65f, 0.40f, 0.20f, 1.0f}, 0.45f)
         );
     }
 
@@ -387,7 +387,7 @@ auto BuildProceduralArena(ZHLN::COM::IEngine& engine, ZHLN::Terrain::System& ter
             ZHLN::Physics::Pose {
                 .position = {static_cast<double>(p.x), static_cast<double>(p.height * 0.5f), static_cast<double>(p.z)}
             },
-            ZHLN::COM::ColorOverride {.color = p.color}
+            ZHLN::COM::MaterialConfig::Basic(p.color)
         );
     }
 

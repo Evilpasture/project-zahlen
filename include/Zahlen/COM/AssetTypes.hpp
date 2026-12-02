@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <Zahlen/COM/Types.hpp>
+#include <Zahlen/Core/AssetID.hpp>
 #include <Zahlen/Core/EnumFlags.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/ECS/Entity.hpp>
@@ -170,22 +171,16 @@ enum class PrefabSpawnFlags : uint32_t {
     BoxColliders          = 1u << 2,
 };
 
-// Orthogonal visual material-property overrides passed through COM::InChain to
-// IAssetLibrary::Instantiate* and IAssetLibrary::Spawn* (alongside
-// Physics::Pose, DrawFlags, PrefabSpawnFlags, ZHLN::MaterialID,
-// ZHLN::COM::MaterialConfig, and role-legal Physics modifiers).
-// Each slice is one mandatory value; the presence of the slice in the spawn
-// chain is the override. A chain without the slice leaves the prefab or
-// procedural default untouched.
-struct ColorOverride {
-    FVec4 color {};
-};
-struct RoughnessOverride {
-    float roughness = 0.5f;
-};
-struct MetallicOverride {
-    float metallic = 0.0f;
-};
+// The one engine-provided material. A spawn chain without a MaterialID or
+// MaterialConfig slice resolves to this: neutral matte gray
+// (baseColor 1,1,1,1, roughness 0.5, metallic 0). A host that wants a
+// different appearance registers its own material and passes the ID or the
+// config.
+namespace SystemMaterials {
+[[nodiscard]] constexpr auto Default() noexcept -> MaterialID {
+    return HashMaterialID("system/default");
+}
+} // namespace SystemMaterials
 
 template <typename T> inline constexpr bool AssetWireValue = std::is_standard_layout_v<T> && std::is_trivially_copyable_v<T>;
 static_assert(AssetWireValue<PrefabBoundsInfo> && AssetWireValue<PrefabPartBoundsInfo>);
@@ -195,11 +190,9 @@ static_assert(AssetWireValue<CollisionMeshInfo> && AssetWireValue<EnvironmentIma
 static_assert(AssetWireValue<AssetSlice> && AssetWireValue<PrefabNodeInfo> && AssetWireValue<PrefabPartInfo>);
 static_assert(AssetWireValue<PrefabJointInfo> && AssetWireValue<PrefabSkeletonInfo> && AssetWireValue<PrefabChannelInfo>);
 static_assert(AssetWireValue<PrefabAnimationInfo> && AssetWireValue<PrefabLightInfo> && AssetWireValue<PrefabRegistrationInfo>);
-static_assert(AssetWireValue<ColorOverride> && AssetWireValue<RoughnessOverride> && AssetWireValue<MetallicOverride>);
 static_assert(AssetWireValue<Spawned<Physics::StaticBodyID>> &&
               AssetWireValue<Spawned<Physics::KinematicBodyID>> &&
               AssetWireValue<Spawned<Physics::DynamicBodyID>>);
-static_assert(sizeof(ColorOverride) == 16);
 } // namespace ZHLN::COM
 
 namespace ZHLN {

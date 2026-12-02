@@ -1351,11 +1351,10 @@ class Engine final:
         std::optional<SphereMeshDesc>   sphereDesc;
         std::optional<CylinderMeshDesc> cylinderDesc;
         std::optional<ConeMeshDesc>     coneDesc;
-        std::optional<FVec4>            vertexColor;
         uint32_t                        geometryNodeCount = 0;
 
         const Result<void> chainRes =
-            DispatchInChain<MeshStreamsDesc, BoxMeshDesc, PlaneMeshDesc, SphereMeshDesc, CylinderMeshDesc, ConeMeshDesc, ColorOverride>(
+            DispatchInChain<MeshStreamsDesc, BoxMeshDesc, PlaneMeshDesc, SphereMeshDesc, CylinderMeshDesc, ConeMeshDesc>(
                 buildChain, [&]<typename NodeT>(const NodeT& node) -> Result<void> {
                     ++geometryNodeCount;
                     if constexpr (std::is_same_v<NodeT, MeshStreamsDesc>) {
@@ -1370,8 +1369,6 @@ class Engine final:
                         cylinderDesc = node;
                     } else if constexpr (std::is_same_v<NodeT, ConeMeshDesc>) {
                         coneDesc = node;
-                    } else if constexpr (std::is_same_v<NodeT, ColorOverride>) {
-                        vertexColor = node.color;
                     }
                     return {};
                 });
@@ -1464,35 +1461,35 @@ class Engine final:
                 }
             }
         } else if (boxDesc.has_value()) {
-            const FVec4 color = vertexColor.value_or(FVec4 {0.8f, 0.4f, 0.2f, 1.0f});
+            const FVec4 color = FVec4 {1.0f, 1.0f, 1.0f, 1.0f};
             auto        built = PrefabFactory::BuildBoxMesh(gfx, boxDesc->halfExtents, color, buildBLAS);
             if (!built) [[unlikely]] {
                 return built.error();
             }
             createdMesh = std::move(*built);
         } else if (planeDesc.has_value()) {
-            const FVec4 color = vertexColor.value_or(FVec4 {0.6f, 0.6f, 0.6f, 1.0f});
+            const FVec4 color = FVec4 {1.0f, 1.0f, 1.0f, 1.0f};
             auto        built = PrefabFactory::BuildPlaneMesh(gfx, planeDesc->extent, color, buildBLAS);
             if (!built) [[unlikely]] {
                 return built.error();
             }
             createdMesh = std::move(*built);
         } else if (sphereDesc.has_value()) {
-            const FVec4 color = vertexColor.value_or(FVec4 {0.8f, 0.4f, 0.2f, 1.0f});
+            const FVec4 color = FVec4 {1.0f, 1.0f, 1.0f, 1.0f};
             auto        built = PrefabFactory::BuildSphereMesh(gfx, sphereDesc->radius, color, buildBLAS);
             if (!built) [[unlikely]] {
                 return built.error();
             }
             createdMesh = std::move(*built);
         } else if (cylinderDesc.has_value()) {
-            const FVec4 color = vertexColor.value_or(FVec4 {0.8f, 0.4f, 0.2f, 1.0f});
+            const FVec4 color = FVec4 {1.0f, 1.0f, 1.0f, 1.0f};
             auto        built = PrefabFactory::BuildCylinderMesh(gfx, cylinderDesc->radius, cylinderDesc->height, color, buildBLAS);
             if (!built) [[unlikely]] {
                 return built.error();
             }
             createdMesh = std::move(*built);
         } else if (coneDesc.has_value()) {
-            const FVec4 color = vertexColor.value_or(FVec4 {0.8f, 0.4f, 0.2f, 1.0f});
+            const FVec4 color = FVec4 {1.0f, 1.0f, 1.0f, 1.0f};
             auto        built = PrefabFactory::BuildConeMesh(gfx, coneDesc->radius, coneDesc->height, color, buildBLAS);
             if (!built) [[unlikely]] {
                 return built.error();
@@ -2332,30 +2329,6 @@ class Engine final:
     }
 
     static constexpr auto ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
-                                          const ColorOverride& slice) noexcept -> Result<void> {
-        (void)state;
-        out.hasColorOverride = true;
-        out.color            = slice.color;
-        return {};
-    }
-
-    static constexpr auto ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
-                                          const RoughnessOverride& slice) noexcept -> Result<void> {
-        (void)state;
-        out.hasRoughnessOverride = true;
-        out.roughness            = slice.roughness;
-        return {};
-    }
-
-    static constexpr auto ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
-                                          const MetallicOverride& slice) noexcept -> Result<void> {
-        (void)state;
-        out.hasMetallicOverride = true;
-        out.metallic            = slice.metallic;
-        return {};
-    }
-
-    static constexpr auto ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
                                           DrawFlags flags) noexcept -> Result<void> {
         (void)state;
         out.drawFlags = flags;
@@ -2455,7 +2428,7 @@ class Engine final:
         PrefabFactory::SpawnParams params {};
         params.createPhysics = false;
         return InstantiatePrefabImpl<
-            Physics::Pose, PrefabSpawnFlags, ColorOverride, RoughnessOverride, MetallicOverride, DrawFlags, MaterialID, MaterialConfig>(
+            Physics::Pose, PrefabSpawnFlags, DrawFlags, MaterialID, MaterialConfig>(
             hash, spawnChain, params
         );
     }
@@ -2473,7 +2446,7 @@ class Engine final:
         params.isStaticPhysics    = true;
         params.isKinematicPhysics = false;
         return InstantiatePrefabImpl<
-            Physics::Pose, PrefabSpawnFlags, ColorOverride, RoughnessOverride, MetallicOverride, DrawFlags, MaterialID, MaterialConfig,
+            Physics::Pose, PrefabSpawnFlags, DrawFlags, MaterialID, MaterialConfig,
             Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter,
             Physics::MovingBroadphase, Physics::Sensor>(
             hash, spawnChain, params
@@ -2494,7 +2467,7 @@ class Engine final:
         params.isKinematicPhysics = false;
         params.useBoxColliders    = true;
         return InstantiatePrefabImpl<
-            Physics::Pose, Physics::DynamicMotion, PrefabSpawnFlags, ColorOverride, RoughnessOverride, MetallicOverride, DrawFlags,
+            Physics::Pose, Physics::DynamicMotion, PrefabSpawnFlags, DrawFlags,
             MaterialID, MaterialConfig, Physics::SurfaceMaterial, Physics::PhysicsMaterialID,
             Physics::CollisionFilter, Physics::Sensor>(
             hash, spawnChain, params
@@ -2515,7 +2488,7 @@ class Engine final:
         params.isKinematicPhysics = true;
         params.useBoxColliders    = true;
         return InstantiatePrefabImpl<
-            Physics::Pose, PrefabSpawnFlags, ColorOverride, RoughnessOverride, MetallicOverride, DrawFlags, MaterialID, MaterialConfig,
+            Physics::Pose, PrefabSpawnFlags, DrawFlags, MaterialID, MaterialConfig,
             Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter, Physics::Sensor>(
             hash, spawnChain, params
         );
@@ -2598,18 +2571,13 @@ class Engine final:
         if (!matRes.HasValue()) return RecordAssetFailure(matRes.error, fnName, "Primitive spawn material override invalid");
 
         if (boxDesc.has_value()) {
-            PrefabFactory::SpawnParams resolved = params;
-            if (params.hasColorOverride && resolved.materialOverride.pipeline == PipelineID {}) {
-                resolved.materialOverride.baseColorFactor = params.color;
-            }
-            const auto spawned = PrefabFactory::CreateBoxConfigured(*m_engine, boxDesc->halfExtents, resolved, buildBLAS);
+            const auto spawned = PrefabFactory::CreateBoxConfigured(*m_engine, boxDesc->halfExtents, params, buildBLAS);
             if (!spawned) return RecordAssetFailure(spawned.error(), fnName, "SpawnBox failed");
             return *spawned;
         }
         if constexpr (AllowPlane) {
             if (planeDesc.has_value()) {
-                const FVec4 planeColor = params.hasColorOverride ? params.color : FVec4 {0.6F, 0.6F, 0.6F, -1.0F};
-                const auto  spawned    = PrefabFactory::CreatePlaneConfigured(*m_engine, planeDesc->extent, planeColor, params, buildBLAS);
+                const auto spawned = PrefabFactory::CreatePlaneConfigured(*m_engine, planeDesc->extent, params, buildBLAS);
                 if (!spawned) return RecordAssetFailure(spawned.error(), fnName, "SpawnPlane failed");
                 return *spawned;
             }
@@ -2643,7 +2611,7 @@ class Engine final:
         PrefabFactory::SpawnParams params {};
         params.createPhysics = false;
         return SpawnPrimitiveEntityImpl<
-            true, Physics::Pose, ColorOverride, RoughnessOverride, MetallicOverride, DrawFlags, MaterialID, MaterialConfig>(
+            true, Physics::Pose, DrawFlags, MaterialID, MaterialConfig>(
             primitiveChain, buildBLAS, params, "IAssetLibrary::SpawnVisual"
         );
     }
@@ -2661,7 +2629,7 @@ class Engine final:
         params.isStaticPhysics    = true;
         params.isKinematicPhysics = false;
         const Result<Entity> ent = SpawnPrimitiveEntityImpl<
-            true, Physics::Pose, ColorOverride, RoughnessOverride, MetallicOverride, DrawFlags, MaterialID, MaterialConfig,
+            true, Physics::Pose, DrawFlags, MaterialID, MaterialConfig,
             Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter,
             Physics::MovingBroadphase, Physics::Sensor>(
             primitiveChain, buildBLAS, params, "IAssetLibrary::SpawnStatic"
@@ -2692,7 +2660,7 @@ class Engine final:
         params.isStaticPhysics    = false;
         params.isKinematicPhysics = false;
         const Result<Entity> ent = SpawnPrimitiveEntityImpl<
-            false, Physics::Pose, Physics::DynamicMotion, ColorOverride, RoughnessOverride, MetallicOverride, DrawFlags, MaterialID, MaterialConfig,
+            false, Physics::Pose, Physics::DynamicMotion, DrawFlags, MaterialID, MaterialConfig,
             Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter, Physics::Sensor>(
             primitiveChain, buildBLAS, params, "IAssetLibrary::SpawnDynamic"
         );
@@ -2718,7 +2686,7 @@ class Engine final:
         params.isStaticPhysics    = true;
         params.isKinematicPhysics = true;
         const Result<Entity> ent = SpawnPrimitiveEntityImpl<
-            false, Physics::Pose, ColorOverride, RoughnessOverride, MetallicOverride, DrawFlags, MaterialID, MaterialConfig,
+            false, Physics::Pose, DrawFlags, MaterialID, MaterialConfig,
             Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter, Physics::Sensor>(
             primitiveChain, buildBLAS, params, "IAssetLibrary::SpawnKinematic"
         );

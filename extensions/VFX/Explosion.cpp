@@ -84,10 +84,7 @@ struct System::Impl {
             *textures[i] = built.value;
         }
         if (debrisMesh == MeshID {}) {
-            auto result = graphics.CreateMesh(
-                COM::InChain(COM::BoxMeshDesc {.halfExtents = {.5f, .5f, .5f}}, COM::ColorOverride {.color = FVec4 {.28f, .22f, .16f, 1}}),
-                false
-            );
+            auto result = graphics.CreateMesh(COM::InChain(COM::BoxMeshDesc {.halfExtents = {.5f, .5f, .5f}}), false);
             if (!result.HasValue())
                 return std::unexpected(result.error);
             debrisMesh = result.value;

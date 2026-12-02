@@ -383,7 +383,7 @@ auto AddStaticBox(
     COM::IEngine& engine,
     FVec3         halfExtents,
     DVec3         position,
-    FVec4         color    = {0.8f, 0.4f, 0.2f, -1.0f},
+    FVec4         color    = {0.8f, 0.4f, 0.2f, 1.0f},
     Quat          rotation = Quat::Identity()
 ) -> Entity;
 
@@ -575,27 +575,11 @@ auto SpawnPrefabAt(
     bool                                buildBLAS     = false
 ) -> MeshID;
 
-[[nodiscard]] auto MakeBoxMesh(
-    COM::IGraphicsDevice& gfx,
-    FVec3                 halfExtents,
-    FVec4                 color     = {0.8f, 0.4f, 0.2f, 1.0f},
-    bool                  buildBLAS = false
-) -> MeshID;
+[[nodiscard]] auto MakeBoxMesh(COM::IGraphicsDevice& gfx, FVec3 halfExtents, bool buildBLAS = false) -> MeshID;
 
-[[nodiscard]] auto MakePlaneMesh(
-    COM::IGraphicsDevice& gfx,
-    float                 extent    = 10.0f,
-    FVec4                 color     = {0.6f, 0.6f, 0.6f, 1.0f},
-    bool                  buildBLAS = false
-) -> MeshID;
+[[nodiscard]] auto MakePlaneMesh(COM::IGraphicsDevice& gfx, float extent = 10.0f, bool buildBLAS = false) -> MeshID;
 
-[[nodiscard]] auto MakeConeMesh(
-    COM::IGraphicsDevice& gfx,
-    float                 radius    = 0.5f,
-    float                 height    = 1.0f,
-    FVec4                 color     = {0.8f, 0.4f, 0.2f, 1.0f},
-    bool                  buildBLAS = false
-) -> MeshID;
+[[nodiscard]] auto MakeConeMesh(COM::IGraphicsDevice& gfx, float radius = 0.5f, float height = 1.0f, bool buildBLAS = false) -> MeshID;
 
 [[nodiscard]] auto AllocBuffer(
     COM::IGraphicsDevice& gfx,
