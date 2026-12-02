@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 
-#include <Zahlen/FileSystem/Paths.hpp>
+#include <FileSystem/Paths.hpp>
 
 #include <Zahlen/Config.hpp>
 #include <Zahlen/Core/Platform.hpp>

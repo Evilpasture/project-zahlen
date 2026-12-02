@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <Zahlen/Core/Platform.hpp>
-#include <Zahlen/FileSystem/MappedFile.hpp>
+#include <FileSystem/MappedFile.hpp>
 #include <filesystem>
 #include <string>
 #include <utility>

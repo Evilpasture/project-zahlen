@@ -10,7 +10,7 @@ filesystem directly:
 
   1. No source or header under `plugins/` (outside the explicit opt-in
      host-only convenience headers allowlisted below) may include
-     `<filesystem>`, `<fstream>`, `<Zahlen/FileSystem/Paths.hpp>`, POSIX
+     `<filesystem>`, `<fstream>`, `<FileSystem/Paths.hpp>`, POSIX
      filesystem headers (`<fcntl.h>`, `<unistd.h>`, `<dirent.h>`,
      `<sys/stat.h>`), or call `std::filesystem`, `std::*fstream`, `fopen`,
      `FS::Paths::`, or resvg's file/directory/system-font C APIs.
@@ -48,7 +48,7 @@ HOST_FILE_WRAPPER_ALLOWLIST: dict[str, str] = {
 
 FORBIDDEN_INCLUDE_RE = re.compile(
     r'^\s*#\s*include\s*[<"]('
-    r'filesystem|fstream|Zahlen/FileSystem/Paths\.hpp|'
+    r'filesystem|fstream|FileSystem/Paths\.hpp|'
     r'fcntl\.h|unistd\.h|dirent\.h|sys/stat\.h|'
     r'(?:SVG/)?SVGFile\.hpp'
     r')[>"]',

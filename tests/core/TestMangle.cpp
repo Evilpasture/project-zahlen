@@ -21,7 +21,7 @@
 #include <Zahlen/Core/Reflection/Callable.hpp>
 #include <Zahlen/Core/Reflection/Entity.hpp>
 #include <Zahlen/Core/SharedLibrary.hpp>
-#include <Zahlen/FileSystem/Paths.hpp>
+#include <FileSystem/Paths.hpp>
 #include <vector>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>

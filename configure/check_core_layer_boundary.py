@@ -36,10 +36,6 @@ LAYER_INCLUDE_ROOTS = (
 CORE_INCLUDE_ROOTS = (
     ROOT / "include",
     ROOT / "src",
-    # The host filesystem archive keeps its headers beside it rather than in
-    # include/Zahlen/, so the spellings <Zahlen/FileSystem/...> resolve here and
-    # not through an outer layer that happens to own a same-named header.
-    ROOT / "src" / "filesystem" / "include",
     ROOT / "modules",
     ROOT / "extern",
     ROOT / "third_party",

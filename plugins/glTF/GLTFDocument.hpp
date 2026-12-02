@@ -6,7 +6,7 @@
 #include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Core/ErrorCode.hpp>
-#include <Zahlen/FileSystem/VFS.hpp>
+#include <FileSystem/VFS.hpp>
 #include <Zahlen/Math/Geometry2D.hpp>
 #include <Zahlen/Render/Meshlet.hpp>
 #include <Zahlen/Render/SkeletalAnimation.hpp>

@@ -31,7 +31,7 @@
 #include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
-#include <Zahlen/FileSystem/Paths.hpp>
+#include <FileSystem/Paths.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Vec4.hpp>
 #include <Widget/TextFit.hpp>

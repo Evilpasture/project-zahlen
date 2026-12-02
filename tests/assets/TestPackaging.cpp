@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "TestsFramework.hpp"
-#include <Zahlen/FileSystem/VFS.hpp>
+#include <FileSystem/VFS.hpp>
 #include <Zahlen/Render/CookedFormats.hpp>
 #include <Zahlen/Core/AssetID.hpp>
 #include <expected>
@@ -28,7 +28,7 @@ struct PackagingTestSuite {
 
         std::expected<void, ZHLN::ErrorCode> binary_header_abi_packing() {
             // Packed binary disk layout ABI verification. The `.pak` layout is
-            // not here: it is private to the VFS (src/filesystem/PakFormat.hpp)
+            // not here: it is private to the VFS (extensions/FileSystem/PakFormat.hpp)
             // and asserts its own sizes where it is defined, so a public header
             // no longer promises an archive's byte offsets.
             ZHLN::Test::ExpectEq(sizeof(ZHLN::CookedTextureHeader), 28u);

@@ -1,9 +1,9 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "filesystem/PakFormat.hpp"
+#include "PakFormat.hpp"
 #include <Zahlen/Core/AssetID.hpp>
-#include <Zahlen/FileSystem/PakWriter.hpp>
+#include <FileSystem/PakWriter.hpp>
 #include <cstring>
 #include <vector>
 

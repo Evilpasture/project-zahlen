@@ -23,7 +23,7 @@
 #include "SVGTypes.hpp"
 #include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/Error.hpp>
-#include <Zahlen/FileSystem/VFS.hpp>
+#include <FileSystem/VFS.hpp>
 #include <cstdint>
 #include <expected>
 #include <memory>

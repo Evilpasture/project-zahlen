@@ -7,7 +7,7 @@
 #include <Image/Image.hpp>
 #include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/COM/IAssetFileProvider.hpp>
-#include <Zahlen/FileSystem/VFS.hpp>
+#include <FileSystem/VFS.hpp>
 #include <array>
 #include <charconv>
 #include <cmath>

@@ -44,7 +44,7 @@ function(zahlen_add_extras_group GROUP_TARGET)
     # Binaries belong in ${CMAKE_BINARY_DIR}/bin, the same place ztest_cpu and
     # the host tools go. FindDataFile() probes the executable's parent directory
     # only when the executable itself sits in a directory named "bin" or
-    # "samples" (src/filesystem/RuntimePaths.cpp), so an extras binary left in
+    # "samples" (extensions/FileSystem/RuntimePaths.cpp), so an extras binary left in
     # tests/extras/ can never reach the data staged in ${CMAKE_BINARY_DIR} --
     # every FindDataFile("config/...") and ("scripts/...") returns nullopt no
     # matter what the build stages.

@@ -9,10 +9,10 @@
 // `data/textures/wall.ztex` and gets bytes whether those bytes are loose on
 // disk, inside a `.pak` archive, or mapped from elsewhere; the archive's header
 // layout, table-of-contents offset, compression codes and packed structs are
-// `src/filesystem/PakFormat.hpp`, which this header does not include and no
+// `extensions/FileSystem/PakFormat.hpp`, which this header does not include and no
 // public signature names. Mounts, catalogs, directory indexes and archives live
 // behind `VirtualFileSystem::Impl`, so a change to any of them recompiles
-// src/filesystem rather than every consumer of a virtual path.
+// extensions/FileSystem rather than every consumer of a virtual path.
 
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/Description.hpp>

@@ -13,7 +13,7 @@
 #include <Zahlen/Core/HashMap.hpp>
 #include <Zahlen/Core/ResourceID.hpp>
 #include <Zahlen/ECS/Entity.hpp>
-#include <Zahlen/FileSystem/FileWatcher.hpp>
+#include <FileSystem/FileWatcher.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Physics/PhysicsIDs.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>

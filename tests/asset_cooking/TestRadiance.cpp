@@ -9,7 +9,7 @@
 #include <AssetCooking/RadianceDecoder.hpp>
 #include <Zahlen/COM/IErrorRegistry.hpp>
 #include <AssetCooking/RadianceEncoder.hpp>
-#include <Zahlen/FileSystem/VFS.hpp>
+#include <FileSystem/VFS.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>

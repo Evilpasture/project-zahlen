@@ -85,7 +85,7 @@
 
 #include <print>
 #include <Animation/Context.hpp>
-#include <Zahlen/FileSystem/Paths.hpp>
+#include <FileSystem/Paths.hpp>
 #include <cstdio>
 #include <format>
 #include <Animation/AnimationSystem.hpp>

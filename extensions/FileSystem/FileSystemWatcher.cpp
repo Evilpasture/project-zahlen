@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include <Zahlen/FileSystem/FileWatcher.hpp>
+#include <FileSystem/FileWatcher.hpp>
 #include <Zahlen/Threading/Mutex.hpp>
 #include <atomic>
 #include <chrono>

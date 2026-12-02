@@ -33,7 +33,7 @@ VULKAN_BUILD_MODE_TOKEN_RE = re.compile(r"\b(?:isDev|isDebug|ZHLN_DEV_MODE|ZHLN_
 # Explicit internal src/<owner> -> src/<dependency> seam allowlist.
 ALLOWED_INTERNAL_SUBSYSTEM_DEPS: dict[str, frozenset[str]] = {
     # No "filesystem": the engine reads no files at all -- the host opens them
-    # through its own COM::IAssetFileProvider -- and src/filesystem/ is a host
+    # through its own COM::IAssetFileProvider -- and extensions/FileSystem/ is a
     # library that libzahlen_engine does not link.
     "engine": frozenset({"render", "physics", "audio", "window", "ecs", "presentation"}),
     "ecs": frozenset({"engine"}),
@@ -49,7 +49,7 @@ ALLOWED_INTERNAL_HEADER_EXCEPTIONS: frozenset[tuple[str, str, str]] = frozenset(
 # Public include/Zahlen/* headers that render/vulkan must never consume, keeping
 # libzahlen_render.a free of zahlen_window and zahlen_filesystem symbol edges.
 FORBIDDEN_RENDER_PUBLIC_INCLUDES: tuple[str, ...] = (
-    "Zahlen/FileSystem/",
+    "FileSystem/",
     "filesystem/",
     # Current spellings. `Zahlen/Window/` is the whole directory: a render TU may
     # not reach a window backend header at all, so there is no per-header entry.
@@ -59,7 +59,7 @@ FORBIDDEN_RENDER_PUBLIC_INCLUDES: tuple[str, ...] = (
 )
 
 FORBIDDEN_RENDER_CMAKE_TOKENS_RE = re.compile(
-    r"\b(?:zahlen_window|zahlen_filesystem)\b|src/(?:window|filesystem)\b"
+    r"\b(?:zahlen_window|zahlen_filesystem)\b|src/window\b|extensions/FileSystem\b"
 )
 
 

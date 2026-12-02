@@ -14,8 +14,9 @@ Configure-time mode (no arguments):
      script wiring, OBJECT linkage for ZHLN_API sub-libraries, mimalloc host-only
      scoping, and zero private-archive links in consumer directories.
   4. Holds the filesystem outside the engine: zahlen_filesystem is a STATIC host
-     archive whose headers live in src/filesystem/include/ (never in
-     include/Zahlen/), its declarations are not ZHLN_API, the version script
+     archive living in the extension layer (extensions/FileSystem/, headers
+     spelled <FileSystem/...> and never under include/Zahlen/), its declarations
+     are not ZHLN_API, the version script
      names no ZHLN::FS symbol, zahlen_engine never links it, and every consumer
      that includes a FileSystem header carries the archive itself.
 
@@ -934,13 +935,15 @@ def check_cmake_invariants(errors: list[str]) -> None:
     # engine SDK either. Four rules keep it out of the engine's ABI, a fifth
     # keeps a consumer that includes it from reaching for it through the .so, and
     # two keep it from creeping back into include/Zahlen/.
-    fs_cm = _strip_cmake_comments((ROOT / "src/filesystem/CMakeLists.txt").read_text(encoding="utf-8"))
+    fs_cm = _strip_cmake_comments(
+        (ROOT / "extensions/FileSystem/CMakeLists.txt").read_text(encoding="utf-8")
+    )
     if not re.search(r"\badd_library\s*\(\s*zahlen_filesystem\s+STATIC\b", fs_cm):
         errors.append(
-            "src/filesystem/CMakeLists.txt: zahlen_filesystem must be a STATIC host library "
+            "extensions/FileSystem/CMakeLists.txt: zahlen_filesystem must be a STATIC host library "
             "(as an OBJECT library its objects enter libzahlen_engine)"
         )
-    for header in sorted((ROOT / "src/filesystem/include/Zahlen/FileSystem").glob("*.hpp")):
+    for header in sorted((ROOT / "extensions/FileSystem").glob("*.hpp")):
         if "ZHLN_API" in header.read_text(encoding="utf-8"):
             errors.append(
                 f"{header.relative_to(ROOT).as_posix()}: host filesystem declarations must not be ZHLN_API "
@@ -958,7 +961,7 @@ def check_cmake_invariants(errors: list[str]) -> None:
     ):
         errors.append("src/engine/CMakeLists.txt: zahlen_engine must not link zahlen_filesystem")
     for spelling, reason in (
-        ("Zahlen/FileSystem/", "includes <Zahlen/FileSystem/...>"),
+        ("FileSystem/", "includes <FileSystem/...>"),
         ("Zahlen/HostAssets.hpp", "includes <Zahlen/HostAssets.hpp>"),
     ):
         for folder in CONSUMER_DIRS:
@@ -981,14 +984,14 @@ def check_cmake_invariants(errors: list[str]) -> None:
                     )
 
     # ...and it may not creep back into the SDK. `include/Zahlen/` is what the
-    # engine exposes: an interface root that named <Zahlen/FileSystem/...> would
+    # engine exposes: an interface root that named <FileSystem/...> would
     # make every consumer of the engine resolve a header only the host archive
     # provides, which is the coupling this layout exists to remove.
     for header in sorted((ROOT / "include/Zahlen").rglob("*.hpp")):
-        if "Zahlen/FileSystem/" in header.read_text(encoding="utf-8", errors="ignore"):
+        if "FileSystem/" in header.read_text(encoding="utf-8", errors="ignore"):
             errors.append(
                 f"{header.relative_to(ROOT).as_posix()}: the engine SDK must not include "
-                "<Zahlen/FileSystem/...> (host headers live under src/filesystem/include/)"
+                "<FileSystem/...> (host headers live in extensions/FileSystem/)"
             )
     # Host glue is named, not guessed: a `Host*` header in the SDK is only
     # acceptable when it carries interface data, never host policy. The provider

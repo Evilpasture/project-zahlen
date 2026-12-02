@@ -36,7 +36,7 @@
 #include "TestsFramework.hpp"
 #include <SVG/SVG.hpp>
 #include <SVG/SVGFile.hpp>
-#include <Zahlen/FileSystem/VFS.hpp>
+#include <FileSystem/VFS.hpp>
 #include <chrono>
 #include <cstdlib>
 #include <expected>

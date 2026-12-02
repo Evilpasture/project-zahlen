@@ -1,10 +1,10 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "filesystem/PakFormat.hpp"
+#include "PakFormat.hpp"
 #include <Zahlen/Core/HashMap.hpp>
-#include <Zahlen/FileSystem/MappedFile.hpp>
-#include <Zahlen/FileSystem/VFS.hpp>
+#include <FileSystem/MappedFile.hpp>
+#include <FileSystem/VFS.hpp>
 #include <Zahlen/Threading/Mutex.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
 #include <algorithm>

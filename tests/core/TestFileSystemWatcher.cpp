@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "TestsFramework.hpp"
-#include <Zahlen/FileSystem/FileWatcher.hpp>
+#include <FileSystem/FileWatcher.hpp>
 #include <chrono>
 #include <filesystem>
 #include <fstream>

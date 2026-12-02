@@ -6,8 +6,8 @@
 // Writing `.pak` archives without knowing what a `.pak` is.
 //
 // The archive's binary layout -- header fields, entry fields, table-of-contents
-// offset, alignment, format version -- is `src/filesystem/PakFormat.hpp`, which
-// nothing outside src/filesystem includes. A caller that wants to produce an
+// offset, alignment, format version -- is `extensions/FileSystem/PakFormat.hpp`, which
+// nothing outside extensions/FileSystem includes. A caller that wants to produce an
 // archive names virtual paths and bytes and gets bytes back; the same is true of
 // the caller that reads one (`FS::VirtualFileSystem::MountPak` /
 // `Open`). Repacking the format therefore moves neither of these signatures.

@@ -6,7 +6,7 @@
 
 #include <RemoteAsset/URLResolver.hpp>
 #include <memory>
-#include <Zahlen/FileSystem/Paths.hpp>
+#include <FileSystem/Paths.hpp>
 #include <Zahlen/Core/Reflection/Enums.hpp>
 #include <Zahlen/Core/Reflection/Utilities.hpp>
 #include <Zahlen/Log.hpp>

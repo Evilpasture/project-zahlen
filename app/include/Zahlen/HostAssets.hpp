@@ -66,8 +66,8 @@
 #include <Zahlen/COM/IVirtualFile.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
-#include <Zahlen/FileSystem/Paths.hpp>
-#include <Zahlen/FileSystem/VFS.hpp>
+#include <FileSystem/Paths.hpp>
+#include <FileSystem/VFS.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <new>

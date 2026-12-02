@@ -46,16 +46,17 @@ derived from the same inputs as the ABI hash.
 | Component / config suffix | Installed target | Requires |
 |---|---|---|
 | Engine | Engine (`libzahlen_engine.so`) | distro runtime libraries |
+| FileSystem | FileSystem (paks, VFS, mount table, runtime paths) | Engine |
 | CommandLine | CommandLine | system C++ runtime |
 | Image | Image | system C++ runtime |
 | Signal | Signal | Engine |
 | Screenshot | Screenshot + `libzahlen_plugin_screenshot.so` + manifest | Engine, Image |
 | HostRunner | HostRunner | Engine, CommandLine, Signal |
-| Application | Application | Engine, CommandLine, HostRunner, Screenshot |
+| Application | Application | Engine, CommandLine, HostRunner, Screenshot, FileSystem |
 | UI | UI (`GUI::Context`, `HostUI`, embedded default font) | Engine |
 | UISchema | UISchema | Engine, UI |
 | Serialization | Serialization | Engine, UISchema, system simdjson |
-| GLTF | GLTF + `libzahlen_plugin_gltf.so` + manifest | Engine, Serialization, Image |
+| GLTF | GLTF + `libzahlen_plugin_gltf.so` + manifest | Engine, Serialization, Image, FileSystem |
 | Netpbm | Netpbm (header-only) | Engine |
 | Terrain | Terrain + `libzahlen_plugin_terrain.so` + manifest | Engine |
 | VFX | VFX + `libzahlen_plugin_vfx.so` + manifest | Engine |
@@ -99,7 +100,7 @@ configure their own library search paths.
 
 `ZahlenEngine` ships a **single** shared library (`libzahlen_engine.so`) and the
 stripped public COM/Core headers; `ZahlenCooker` ships `bin/zcook`. Every
-optional extension and plugin (`Application`, `HostRunner`, `UI`,
+optional extension and plugin (`FileSystem`, `Application`, `HostRunner`, `UI`,
 `CommandLine`, `Signal`, `Image`, `GLTF`, `Scene`, `Serialization`, `Fonts`,
 `UISchema`, `Screenshot`, `Netpbm`, `FreeCam`, `Camera`, `CharacterController`,
 `AnimationControls`, `Animation`, `Terrain`, `VFX`, `Widgets`, `Console`,

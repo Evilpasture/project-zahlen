@@ -3,7 +3,7 @@
 
 #include "SourceVFS.hpp"
 #include <Zahlen/COM/IAssetFileProvider.hpp>
-#include <Zahlen/FileSystem/VFS.hpp>
+#include <FileSystem/VFS.hpp>
 
 #include <algorithm>
 #include <array>

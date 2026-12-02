@@ -12,7 +12,7 @@
 #include <Zahlen/COM/ILogicWorld.hpp>
 #include <Zahlen/Core/AssetID.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/FileSystem/VFS.hpp>
+#include <FileSystem/VFS.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Vec3.hpp>
