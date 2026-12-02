@@ -342,14 +342,14 @@ auto BuildProceduralArena(ZHLN::COM::IEngine& engine, ZHLN::Terrain::System& ter
     }
 
     // 3. Center Platform
-    (void)engine.Assets()->SpawnStatic(
+    engine.Assets()->SpawnStatic(
         ZHLN::COM::BoxMeshDesc {.halfExtents = {10.0f, 0.50f, 10.0f}},
         ZHLN::Physics::Pose {.position = {0.0, 0.50, 0.0}},
         ZHLN::COM::SpawnVisualOverride {.color = FVec4 {0.32f, 0.34f, 0.38f, 1.0f}, .roughness = 0.50f}
     );
 
     // 4. 30-Degree Grounding Test Ramp
-    (void)engine.Assets()->SpawnStatic(
+    engine.Assets()->SpawnStatic(
         ZHLN::COM::BoxMeshDesc {.halfExtents = {4.5f, 0.18f, 2.2f}},
         ZHLN::Physics::Pose {
             .position = {-14.0, 2.75, 5.0},
@@ -361,7 +361,7 @@ auto BuildProceduralArena(ZHLN::COM::IEngine& engine, ZHLN::Terrain::System& ter
     // 5. Stepping Stones
     for (int i = 0; i < 6; ++i) {
         float stepHeight = 0.20f + (static_cast<float>(i) * 0.10f);
-        (void)engine.Assets()->SpawnStatic(
+        engine.Assets()->SpawnStatic(
             ZHLN::COM::BoxMeshDesc {.halfExtents = {1.0f, stepHeight * 0.5f, 1.0f}},
             ZHLN::Physics::Pose {
                 .position = {12.0 + (static_cast<double>(i) * 2.5), static_cast<double>(stepHeight * 0.5f), -4.0}
@@ -382,7 +382,7 @@ auto BuildProceduralArena(ZHLN::COM::IEngine& engine, ZHLN::Terrain::System& ter
          {.x = 14.0f, .z = -16.0f, .width = 2.0f, .height = 8.0f, .color = {0.28f, 0.38f, 0.52f, 1.0f}}}
     };
     for (const auto& p: pillars) {
-        (void)engine.Assets()->SpawnStatic(
+        engine.Assets()->SpawnStatic(
             ZHLN::COM::BoxMeshDesc {.halfExtents = {p.width * 0.5f, p.height * 0.5f, p.width * 0.5f}},
             ZHLN::Physics::Pose {
                 .position = {static_cast<double>(p.x), static_cast<double>(p.height * 0.5f), static_cast<double>(p.z)}
@@ -432,7 +432,7 @@ auto CreateTestHandgun(ZHLN::COM::IEngine& engine, ZHLN::Entity player, float it
                 .metallic  = metallic,
                 .roughness = 0.32f,
             }
-        ).ValueOr(ZHLN::Entity {});
+        );
         if (!part.IsValid()) {
             return;
         }
@@ -594,7 +594,7 @@ auto AttachCharacterRig(
             prefabHash.raw,
             ZHLN::Physics::Pose {.position = {0.0, 1.20, 0.0}},
             ZHLN::COM::PrefabSpawnFlags::Animate
-        ).value_or(std::vector<ZHLN::Entity> {});
+        );
         const auto writtenCount = static_cast<uint32_t>(parts.size());
 
         // Re-parent every returned visual mesh part directly under the player

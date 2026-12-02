@@ -504,7 +504,7 @@ auto ImportSubject(
     subject.instances = engine.Assets()->Instantiate(
         asset->hash,
         !doc->animations.empty() ? ZHLN::COM::PrefabSpawnFlags::Animate : ZHLN::COM::PrefabSpawnFlags::None
-    ).value_or(std::vector<ZHLN::Entity> {});
+    );
     if (!doc->animations.empty() && !subject.instances.empty()) {
         engine.Entities()->Attach(subject.instances.front(), ZHLN::Animation::AnimatorComponent {.prefabAsset = ZHLN::AssetID {asset->hash}, .currentTrackIdx = 0, .currentLoop = true});
     }
@@ -650,7 +650,7 @@ void BuildStudio(ZHLN::COM::IEngine& engine, Studio& studio, const Subject& subj
             .metallic  = 0.0f,
             .roughness = kFloorRoughness,
         }
-    ).ValueOr(ZHLN::Entity {});
+    );
     entities.Attach(studio.floor, ZHLN::Components::NameComponent {.name = ZHLN::String64("StudioFloor")});
     SetFloorVisible(engine, studio);
 }

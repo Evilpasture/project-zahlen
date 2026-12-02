@@ -212,11 +212,11 @@ struct TextureTransformsTestSuite {
                     return std::unexpected(TextureTransformError::ResourceCreationFailed);
                 }
                 const auto meshID = ZHLN::HashAssetID(meshKeys[column]);
-                (void)rc.RegisterMesh(meshID, mesh);
+                rc.RegisterMesh(meshID, mesh);
                 registeredMeshes[meshCount++] = {meshID, mesh};
                 const ZHLN::FVec3 offset{kPanelX[column], 0.0f, 0.0f};
                 const auto world = ZHLN::CreateTranslation(offset);
-                (void)reg.Spawn(
+                reg.Spawn(
                     ZHLN::Components::TransformComponent {.position = offset},
                     ZHLN::Components::WorldTransformComponent {.world = world, .previous = world},
                     ZHLN::Components::MeshComponent {.meshAsset = meshID, .materialAsset = materialID, .cullRadius = 1.0f}

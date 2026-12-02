@@ -168,7 +168,7 @@ const std::array<ZHLN::FVec3, 5> kCenters {
         mesh = {};
         return std::unexpected(NegativeScaleError::ResourceCreationFailed);
     }
-    (void)rc.RegisterMesh(meshID, mesh);
+    rc.RegisterMesh(meshID, mesh);
 
     for (size_t i = 0; i < kCenters.size(); ++i) {
         // Panel 2 reverses its surface direction with a *proper* rotation;
@@ -178,7 +178,7 @@ const std::array<ZHLN::FVec3, 5> kCenters {
         const auto rotation = i == 2 ? ZHLN::Quat::FromAxisAngle(ZHLN::FVec3::UnitY(), ZHLN::RadF{std::numbers::pi_v<float>}) : ZHLN::Quat::Identity();
         const ZHLN::FVec3 scale{mirrored ? -1.0f : 1.0f, 1.0f, 1.0f};
         const auto world = ZHLN::ComposeTransform(kCenters[i], rotation, scale);
-        (void)reg.Spawn(
+        reg.Spawn(
             ZHLN::Components::TransformComponent {.position = kCenters[i], .rotation = rotation, .scale = scale},
             ZHLN::Components::WorldTransformComponent {.world = world, .previous = world},
             ZHLN::Components::MeshComponent {

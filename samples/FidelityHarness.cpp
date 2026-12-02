@@ -299,12 +299,11 @@ uint32_t ImportModel(
         ownedTextures.insert(ownedTextures.end(), asset->textures.begin(), asset->textures.end());
     }
 
-    const auto instancesRes =
+    const std::vector<ZHLN::Entity> instances =
         engine.Assets()->Instantiate(asset->hash, !doc->animations.empty() ? ZHLN::COM::PrefabSpawnFlags::Animate : ZHLN::COM::PrefabSpawnFlags::None);
-    if (!instancesRes.has_value()) {
+    if (instances.empty()) {
         return 0;
     }
-    const std::vector<ZHLN::Entity>& instances = *instancesRes;
     const auto                       written   = static_cast<uint32_t>(instances.size());
     if (written == 0) {
         return 0;
@@ -769,7 +768,7 @@ auto main(int argc, char* argv[]) -> int {
             .sun          = decoded->sun ? ZHLN::COM::Option<ZHLN::EnvironmentSun>(*decoded->sun) : ZHLN::COM::Option<ZHLN::EnvironmentSun> {},
             .contentHash  = decoded->contentHash,
         };
-        if (!engine->Assets()->CacheEnvironmentImage(ZHLN::COM::InChain(cacheInfo)).HasValue()) {
+        if (!engine->Assets()->CacheEnvironmentImage(ZHLN::COM::InChain(cacheInfo))) {
             ZHLN::Log<ZHLN::LogSeverity::Error>("Lighting '{}' has invalid pixel dimensions or data.", scenario.lighting);
             return EXIT_FAILURE;
         }

@@ -188,7 +188,7 @@ auto SpawnUnlitChamfer(ZHLN::COM::IEngine& engine, float x, const ZHLN::COM::Mat
     const std::string  tag = std::to_string(e.index);
     const ZHLN::AssetID    meshAsset = ZHLN::HashAssetID("unlit_chamfer_mesh_" + tag);
     const ZHLN::MaterialID matAsset  = ZHLN::HashMaterialID("unlit_chamfer_mat_" + tag);
-    (void)rc.RegisterMesh(meshAsset, mesh);
+    rc.RegisterMesh(meshAsset, mesh);
     if (!ZHLN::Test::Scene::RegisterMat(rc, matAsset, material)) {
         rc.UnregisterMesh(meshAsset);
         rc.DestroyMesh(mesh);

@@ -43,7 +43,8 @@
 //
 //     auto assets = ZHLN::Host::HostAssets::Create();
 //     const auto prefab = assets->LoadPrefab(engine->Assets(), engine->Graphics(), "models/foo.glb");
-//     engine->Assets()->Instantiate(prefab.value);
+//     const std::vector<ZHLN::Entity> parts = engine->Assets()->Instantiate(prefab.value);
+//     if (parts.empty()) { /* the prefab never registered, or would not spawn */ }
 //
 // Either way the object is host code and outlives the engine. It reaches a
 // dynamically loaded plugin as the wire payload `COM::PluginServices`, which is

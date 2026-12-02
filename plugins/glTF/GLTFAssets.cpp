@@ -200,9 +200,8 @@ auto UploadImpl(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, cons
             std::vector<FVec3> vertices;
             for (const auto& v: p.positions)
                 vertices.push_back({v.position[0], v.position[1], v.position[2]});
-            const auto cached = assets.CacheCollisionMesh(COM::InChain(COM::CollisionMeshInfo {.id = collision, .vertices = vertices, .indices = p.indices}));
-            if (!cached.HasValue())
-                return std::unexpected(cached.error);
+            if (!assets.CacheCollisionMesh(COM::InChain(COM::CollisionMeshInfo {.id = collision, .vertices = vertices, .indices = p.indices})))
+                return std::unexpected(COM::Error::InvalidArgument);
         }
         collisions.push_back(collision);
     }
@@ -220,20 +219,20 @@ auto UploadImpl(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, cons
                  .activeMorphCount = document.primitives[primitive].activeMorphCount}
             );
         }
-        const auto revision = assets.ReplacePrefabGPUResources(
+        const uint64_t revision = assets.ReplacePrefabGPUResources(
             COM::InChain(
                 COM::PrefabGPUReplacementInfo {
                     .hash = hash, .deviceGeneration = replacement->generation, .expectedRevision = replacement->revision, .parts = parts
                 }
             )
         );
-        if (!revision.HasValue())
-            return std::unexpected(revision.error);
+        if (revision == 0)
+            return std::unexpected(COM::Error::InvalidArgument);
         pending.committed = true;
         return Asset {
             .hash             = hash,
             .deviceGeneration = replacement->generation,
-            .gpuRevision      = revision.value,
+            .gpuRevision      = revision,
             .ownsResources    = true,
             .textures         = std::move(pending.textures)
         };
@@ -296,7 +295,7 @@ auto UploadImpl(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, cons
             values.insert(values.end(), channel.keyValues.begin(), channel.keyValues.end());
         }
     }
-    const auto registered = assets.RegisterPrefab(
+    const uint64_t registered = assets.RegisterPrefab(
         COM::InChain(
             COM::PrefabRegistrationInfo {
                 .virtualPath         = std::string_view(path),
@@ -315,12 +314,12 @@ auto UploadImpl(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, cons
             }
         )
     );
-    if (!registered.HasValue())
-        return std::unexpected(registered.error);
+    if (registered == 0)
+        return std::unexpected(COM::Error::InvalidArgument);
     pending.committed = true;
-    const auto info   = assets.DescribePrefab(registered.value);
+    const auto info   = assets.DescribePrefab(registered);
     return Asset {
-        .hash             = registered.value,
+        .hash             = registered,
         .deviceGeneration = info.value.gpuDeviceGeneration,
         .gpuRevision      = info.value.gpuRevision,
         .ownsResources    = true,

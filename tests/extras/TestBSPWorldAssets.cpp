@@ -309,8 +309,8 @@ struct BSPWorldAssetsSuite {
                     engine->Entities()->Despawn(entity);
             }
             const std::array<COM::PrefabPartInfo, 1> noBase {{{.additionalMeshCollision = HashCollisionAssetID("not-cached")}}};
-            const auto invalid = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {.virtualPath = "invalid-compound", .parts = noBase}));
-            ExpectTrue(!invalid.HasValue());
+            const uint64_t invalid = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {.virtualPath = "invalid-compound", .parts = noBase}));
+            ExpectTrue(invalid == 0);
             assets.ClearCache();
             for (const auto texture: imported->textures)
                 engine->Graphics()->UnloadTexture(texture);

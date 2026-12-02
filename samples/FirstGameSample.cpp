@@ -38,9 +38,9 @@ struct Game {
             ZHLN::Physics::Pose{.position = {0.0, 0.75, 0.0}},
             ZHLN::Physics::Sensor{},
             ZHLN::COM::SpawnVisualOverride{.color = ZHLN::FVec4{0.9f, 0.75f, 0.25f, 1.0f}});
-        const auto floor = floorRes.HasValue() ? floorRes.value.entity : ZHLN::Entity {};
-        box = boxRes.HasValue() ? boxRes.value.entity : ZHLN::Entity {};
-        trigger = triggerRes.HasValue() ? triggerRes.value.entity : ZHLN::Entity {};
+        const ZHLN::Entity floor = floorRes.entity;
+        box                      = boxRes.entity;
+        trigger                  = triggerRes.entity;
         const auto sun = entities.Spawn(
             ZHLN::Components::SunTagComponent{},
             ZHLN::Components::LightComponent{

@@ -187,9 +187,9 @@ struct BSPAssetsSuite {
 
             // Reject contradictory collider policy at the public boundary.
             const std::array<COM::PrefabPartInfo, 1> invalidParts {{{.useBoxForMeshCollider = true}}};
-            auto invalid = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {
+            const uint64_t invalid = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {
                 .virtualPath = "studio/invalid-collider", .parts = invalidParts}));
-            ExpectTrue(!invalid.HasValue());
+            ExpectTrue(invalid == 0);
             ExpectTrue(!assets.HasPrefab(assets.PrefabHash("studio/invalid-collider")));
 
             assets.ClearCache();

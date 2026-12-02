@@ -128,7 +128,7 @@ auto main(int argc, char* argv[]) -> int {
     const std::vector<ZHLN::Entity> instances = engine->Assets()->Instantiate(
         asset->hash,
         !doc->animations.empty() ? ZHLN::COM::PrefabSpawnFlags::Animate : ZHLN::COM::PrefabSpawnFlags::None
-    ).value_or(std::vector<ZHLN::Entity> {});
+    );
     const auto written = static_cast<uint32_t>(instances.size());
     if (!doc->animations.empty() && !instances.empty()) {
         engine->Entities()->Attach(instances.front(), ZHLN::Animation::AnimatorComponent {.prefabAsset = ZHLN::AssetID {asset->hash}, .currentTrackIdx = 0, .currentLoop = true});

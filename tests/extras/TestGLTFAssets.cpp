@@ -129,7 +129,7 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Err
             .activeMorphCount = 1
         };
     }
-    ExpectTrue(!assets
+    ExpectTrue(assets
                     .ReplacePrefabGPUResources(
                         COM::InChain(
                             COM::PrefabGPUReplacementInfo {
@@ -137,10 +137,10 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Err
                             }
                         )
                     )
-                    .HasValue());
+                    == 0);
     // With a current revision the same descriptor is still rejected:
     // it borrows buffers/material slots that commit would retire.
-    ExpectTrue(!assets
+    ExpectTrue(assets
                     .ReplacePrefabGPUResources(
                         COM::InChain(
                             COM::PrefabGPUReplacementInfo {
@@ -148,8 +148,8 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Err
                             }
                         )
                     )
-                    .HasValue());
-    ExpectTrue(!assets
+                    == 0);
+    ExpectTrue(assets
                     .ReplacePrefabGPUResources(
                         COM::InChain(
                             COM::PrefabGPUReplacementInfo {
@@ -157,7 +157,7 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Err
                             }
                         )
                     )
-                    .HasValue());
+                    == 0);
     ExpectEq(gfx.FindMesh(meshKey).value, now);
     Println("    [recovery] recreating graphics device");
     const auto generation = engine->DeviceGeneration();
@@ -350,16 +350,14 @@ struct GLTFAssetsSuite {
                 assets
                     .RegisterPrefab(
                         COM::InChain(COM::PrefabRegistrationInfo {.virtualPath = "reverse-joints", .nodes = nodes, .skeletons = skeletons, .joints = joints})
-                    )
-                    .HasValue()
+                    ) != 0
             );
             joints[1].parentIndex = 0;
             ExpectTrue(
-                !assets
+                assets
                      .RegisterPrefab(
                          COM::InChain(COM::PrefabRegistrationInfo {.virtualPath = "cyclic-joints", .nodes = nodes, .skeletons = skeletons, .joints = joints})
-                     )
-                     .HasValue()
+                     ) == 0
             );
             const auto cubicText = Test::GLTFCubicFixture;
             auto       cubic     = GLTF::Decode({reinterpret_cast<const uint8_t*>(cubicText.data()), cubicText.size()}, "cubic.gltf");

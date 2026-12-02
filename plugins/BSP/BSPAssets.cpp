@@ -39,7 +39,7 @@ auto HasTriangles(const MaterialStreams& part) -> bool {
             return true;
     return false;
 }
-auto CacheStreams(COM::IAssetLibrary& assets, CollisionAssetID id, const MaterialStreams& part) -> COM::Result<void> {
+auto CacheStreams(COM::IAssetLibrary& assets, CollisionAssetID id, const MaterialStreams& part) -> bool {
     std::vector<FVec3> vertices;
     vertices.reserve(part.positions.size());
     for (const auto& v: part.positions)
@@ -263,17 +263,15 @@ auto UploadAsset(
     for (size_t i = 0; i < parts.size(); ++i) {
         if (parts[i].collision == CollisionAssetID {})
             continue;
-        const auto cached = CacheStreams(assets, parts[i].collision, *authored[i]);
-        if (!cached.HasValue())
-            return std::unexpected(cached.error);
+        if (!CacheStreams(assets, parts[i].collision, *authored[i]))
+            return std::unexpected(COM::Error::InvalidArgument);
     }
     if (options.import.buildColliders && HasTriangles(geometry.collisionOnly)) {
         const auto solid = std::find_if(parts.begin(), parts.end(), [](const auto& part) { return part.hasBoxCollider; });
         if (solid != parts.end()) {
             const auto id     = HashCollisionAssetID(path + "#collision_only");
-            const auto cached = CacheStreams(assets, id, geometry.collisionOnly);
-            if (!cached.HasValue())
-                return std::unexpected(cached.error);
+            if (!CacheStreams(assets, id, geometry.collisionOnly))
+                return std::unexpected(COM::Error::InvalidArgument);
             solid->additionalMeshCollision = id;
         }
     }
@@ -292,14 +290,16 @@ auto UploadAsset(
              .outerConeAngle = light.type == LightType::Spot ? light.outerConeRadians : 0}
         );
     }
-    const auto registered = assets.RegisterPrefab(
+    // Zero is the library's "not registrable"; the reason it refused is in the
+    // engine's error sink.
+    const uint64_t registered = assets.RegisterPrefab(
         COM::InChain(
             COM::PrefabRegistrationInfo {.virtualPath = std::string_view(path), .emissiveFactorScale = 1.0f, .nodes = nodes, .parts = parts, .lights = lights}
         )
     );
-    if (!registered.HasValue())
-        return std::unexpected(registered.error);
+    if (registered == 0)
+        return std::unexpected(COM::Error::InvalidArgument);
     upload.committed = true;
-    return SourceAsset {.hash = registered.value, .textures = std::move(upload.textures)};
+    return SourceAsset {.hash = registered, .textures = std::move(upload.textures)};
 }
 } // namespace ZHLN::BSP

@@ -52,7 +52,7 @@ struct RenderPipelinesTestSuite {
                 .id       = id,
                 .vertices = ZHLN::COM::Span<const ZHLN::FVec3>(vertices.data(), vertices.size()),
                 .indices  = ZHLN::COM::Span<const uint32_t>(indices.data(), indices.size()),
-            })).HasValue());
+            })));
             auto&      physics = *engine->Simulation();
             const auto body    = ZHLN::Test::Scene::AddStaticMeshBody(physics, id);
             ZHLN::Test::ExpectTrue(body != ZHLN::Physics::BodyID {});
@@ -285,7 +285,7 @@ struct RenderPipelinesTestSuite {
             ZHLN::Test::ExpectTrue(assets.RegisterPrefab(ZHLN::COM::InChain(ZHLN::COM::PrefabRegistrationInfo {
                 .virtualPath = "test_prefab_mesh_shared",
                 .parts       = ZHLN::COM::Span<const ZHLN::COM::PrefabPartInfo>(parts.data(), parts.size()),
-            })).HasValue());
+            })) != 0);
 
             assets.ClearCache();
             ZHLN::Test::ExpectFalse(rc.GetMesh(firstID).HasValue());

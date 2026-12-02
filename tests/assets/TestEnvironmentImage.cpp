@@ -34,7 +34,7 @@ namespace {
         .sun          = img.sun ? ZHLN::COM::Option<ZHLN::EnvironmentSun>(*img.sun) : ZHLN::COM::Option<ZHLN::EnvironmentSun>{},
         .contentHash  = img.contentHash,
     };
-    return library.CacheEnvironmentImage(ZHLN::COM::InChain(info)).HasValue();
+    return library.CacheEnvironmentImage(ZHLN::COM::InChain(info));
 }
 
 [[nodiscard]] auto MakeHeadlessEngine() -> ZHLN::COM::Ref<ZHLN::COM::IEngine> {

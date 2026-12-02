@@ -104,8 +104,8 @@ void ClearArena(ZHLN::COM::IEngine& engine, std::span<const ZHLN::Entity> entiti
     gfx.environment.skyGround       = kSkyGround;
     engine.Graphics()->ApplySettings(gfx);
 
-    auto pushSpawned = [&]<typename BodyID>(const ZHLN::COM::Result<ZHLN::COM::Spawned<BodyID>>& spawned) {
-        if (spawned.HasValue() && spawned.value.entity != ZHLN::Entity {}) entities.push_back(spawned.value.entity);
+    auto pushSpawned = [&]<typename BodyID>(const ZHLN::COM::Spawned<BodyID>& spawned) {
+        if (spawned.entity.IsValid()) entities.push_back(spawned.entity);
     };
 
     pushSpawned(assets.SpawnStatic(ZHLN::COM::PlaneMeshDesc {.extent = 24.0f, .color = ZHLN::FVec4 {0.32f, 0.34f, 0.38f, 1.0f}}));

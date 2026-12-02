@@ -800,7 +800,7 @@ auto AddPointLight(COM::IEngine& engine, const PointLightSetup& light) -> Entity
 }
 
 auto AddFloor(COM::IEngine& engine, float extent, FVec4 color) -> Entity {
-    return engine.Assets()->SpawnVisual(COM::PlaneMeshDesc {.extent = extent, .color = color}).ValueOr(Entity {});
+    return engine.Assets()->SpawnVisual(COM::PlaneMeshDesc {.extent = extent, .color = color});
 }
 
 auto AddFloor(
@@ -816,8 +816,7 @@ auto AddFloor(
             COM::PlaneMeshDesc {.extent = extent, .color = color},
             Physics::Pose {.position = position, .rotation = rotation},
             material
-        )
-        .ValueOr(Entity {});
+        );
 }
 
 auto AddFloor(
@@ -831,8 +830,7 @@ auto AddFloor(
         ->SpawnVisual(
             COM::PlaneMeshDesc {.extent = extent, .color = color},
             COM::SpawnVisualOverride {.roughness = roughness, .metallic = metallic}
-        )
-        .ValueOr(Entity {});
+        );
 }
 
 auto AddPlane(
@@ -852,13 +850,11 @@ auto AddPlane(
             Physics::Pose {.position = position, .rotation = rotation, .scale = scale},
             COM::SpawnVisualOverride {.roughness = roughness, .metallic = metallic},
             flags
-        )
-        .ValueOr(Entity {});
+        );
 }
 
 auto AddStaticFloor(COM::IEngine& engine, float extent, FVec4 color) -> Entity {
-    const auto res = engine.Assets()->SpawnStatic(COM::PlaneMeshDesc {.extent = extent, .color = color});
-    return res.HasValue() ? res.value.entity : Entity {};
+    return engine.Assets()->SpawnStatic(COM::PlaneMeshDesc {.extent = extent, .color = color}).entity;
 }
 
 auto AddBox(
@@ -873,8 +869,7 @@ auto AddBox(
             Physics::Box {halfExtents},
             Physics::Pose {.position = position, .rotation = rotation},
             flags
-        )
-        .ValueOr(Entity {});
+        );
 }
 
 auto AddBox(
@@ -891,8 +886,7 @@ auto AddBox(
             Physics::Pose {.position = position, .rotation = rotation},
             material,
             flags
-        )
-        .ValueOr(Entity {});
+        );
 }
 
 auto AddBox(
@@ -909,8 +903,7 @@ auto AddBox(
             Physics::Pose {.position = position, .rotation = rotation},
             material,
             flags
-        )
-        .ValueOr(Entity {});
+        );
 }
 
 auto AddColoredBox(
@@ -929,8 +922,7 @@ auto AddColoredBox(
             Physics::Pose {.position = position, .rotation = rotation},
             COM::SpawnVisualOverride {.color = color, .roughness = roughness, .metallic = metallic},
             flags
-        )
-        .ValueOr(Entity {});
+        );
 }
 
 auto AddStaticBox(
@@ -940,12 +932,11 @@ auto AddStaticBox(
     FVec4         color,
     Quat          rotation
 ) -> Entity {
-    const auto res = engine.Assets()->SpawnStatic(
+    return engine.Assets()->SpawnStatic(
         Physics::Box {halfExtents},
         Physics::Pose {.position = position, .rotation = rotation},
         COM::SpawnVisualOverride {.color = color}
-    );
-    return res.HasValue() ? res.value.entity : Entity {};
+    ).entity;
 }
 
 auto AddDynamicBox(
@@ -954,11 +945,10 @@ auto AddDynamicBox(
     DVec3         position,
     Quat          rotation
 ) -> Entity {
-    const auto res = engine.Assets()->SpawnDynamic(
+    return engine.Assets()->SpawnDynamic(
         Physics::Box {halfExtents},
         Physics::Pose {.position = position, .rotation = rotation}
-    );
-    return res.HasValue() ? res.value.entity : Entity {};
+    ).entity;
 }
 
 auto AddSphere(
@@ -968,8 +958,7 @@ auto AddSphere(
     DrawFlags     flags
 ) -> Entity {
     return engine.Assets()
-        ->SpawnVisual(Physics::Sphere {radius}, Physics::Pose {.position = position}, flags)
-        .ValueOr(Entity {});
+        ->SpawnVisual(Physics::Sphere {radius}, Physics::Pose {.position = position}, flags);
 }
 
 auto AddSphere(
@@ -980,8 +969,7 @@ auto AddSphere(
     DrawFlags     flags
 ) -> Entity {
     return engine.Assets()
-        ->SpawnVisual(Physics::Sphere {radius}, Physics::Pose {.position = position}, material, flags)
-        .ValueOr(Entity {});
+        ->SpawnVisual(Physics::Sphere {radius}, Physics::Pose {.position = position}, material, flags);
 }
 
 auto AddSphere(
@@ -992,8 +980,7 @@ auto AddSphere(
     DrawFlags                  flags
 ) -> Entity {
     return engine.Assets()
-        ->SpawnVisual(Physics::Sphere {radius}, Physics::Pose {.position = position}, material, flags)
-        .ValueOr(Entity {});
+        ->SpawnVisual(Physics::Sphere {radius}, Physics::Pose {.position = position}, material, flags);
 }
 
 auto SpawnPrefab(
@@ -1001,8 +988,7 @@ auto SpawnPrefab(
     uint64_t              hash,
     COM::PrefabSpawnFlags flags
 ) -> std::vector<Entity> {
-    auto res = assets.Instantiate(hash, flags);
-    return res ? std::move(*res) : std::vector<Entity> {};
+    return assets.Instantiate(hash, flags);
 }
 
 auto SpawnPrefab(
@@ -1020,10 +1006,9 @@ auto SpawnPrefabAt(
     MaterialID            material,
     COM::PrefabSpawnFlags flags
 ) -> std::vector<Entity> {
-    auto res = material.IsValid()
-                   ? engine.Assets()->Instantiate(hash, Physics::Pose {.position = position}, flags, material)
-                   : engine.Assets()->Instantiate(hash, Physics::Pose {.position = position}, flags);
-    return res ? std::move(*res) : std::vector<Entity> {};
+    return material.IsValid()
+               ? engine.Assets()->Instantiate(hash, Physics::Pose {.position = position}, flags, material)
+               : engine.Assets()->Instantiate(hash, Physics::Pose {.position = position}, flags);
 }
 
 auto SpawnStaticPrefab(
@@ -1032,8 +1017,7 @@ auto SpawnStaticPrefab(
     DVec3                 position,
     COM::PrefabSpawnFlags flags
 ) -> std::vector<Entity> {
-    auto res = assets.InstantiateStatic(hash, Physics::Pose {.position = position}, flags);
-    return res ? std::move(*res) : std::vector<Entity> {};
+    return assets.InstantiateStatic(hash, Physics::Pose {.position = position}, flags);
 }
 
 auto MakeMat(COM::IGraphicsDevice& gfx, const COM::MaterialConfig& config) -> MaterialID {

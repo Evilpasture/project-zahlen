@@ -236,8 +236,8 @@ auto Session::SpawnShape(COM::IEngine& engine, int kind, FVec3 position) -> std:
     if (kind < 0 || kind > 4 || !std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z))
         return std::unexpected(COM::Error::InvalidArgument);
     const Physics::Pose pose {.position = position.Cast<double>()};
-    auto&               assets  = *engine.Assets();
-    COM::Result<Entity> created = COM::Error::InvalidArgument;
+    auto&       assets  = *engine.Assets();
+    Entity created {};
     switch (kind) {
         case 0:
             created = assets.SpawnVisualRaw(COM::InChain(COM::BoxMeshDesc {.halfExtents = {.5f, .5f, .5f}}, pose), _buildBLAS);
@@ -255,23 +255,23 @@ auto Session::SpawnShape(COM::IEngine& engine, int kind, FVec3 position) -> std:
             created = assets.SpawnVisualRaw(COM::InChain(COM::ConeMeshDesc {.radius = .5f, .height = 1}, pose), _buildBLAS);
             break;
     }
-    if (!created.HasValue())
-        return std::unexpected(created.error);
+    if (!created.IsValid())
+        return std::unexpected(COM::Error::InvalidArgument);
     const Scene::ShapeKind shapes[] {
         Scene::ShapeKind::Box, Scene::ShapeKind::Plane, Scene::ShapeKind::Sphere, Scene::ShapeKind::Cylinder, Scene::ShapeKind::Cone
     };
     if (!engine.Entities()->Attach(
-            created.value, Components::SceneSourceComponent {.shape = shapes[kind], .halfExtents = {.5f, .5f, .5f}, .extent = kind == 1 ? 2.f : .5f}
+            created, Components::SceneSourceComponent {.shape = shapes[kind], .halfExtents = {.5f, .5f, .5f}, .extent = kind == 1 ? 2.f : .5f}
         )) {
-        engine.Entities()->Despawn(created.value);
+        engine.Entities()->Despawn(created);
         return std::unexpected(COM::Error::InvalidArgument);
     }
     if (auto ready = RefreshPrimitives(engine); !ready) {
-        engine.Entities()->Despawn(created.value);
+        engine.Entities()->Despawn(created);
         return std::unexpected(ready.error());
     }
-    state.selectedEntity = created.value;
-    return created.value;
+    state.selectedEntity = created;
+    return created;
 }
 auto Session::Save(COM::IEngine& engine, const std::filesystem::path& path) -> std::expected<void, ErrorCode> {
     if (!_started || _engine.Get() != &engine)

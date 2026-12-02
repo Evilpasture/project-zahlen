@@ -123,36 +123,29 @@ template <COM::DynamicPrimitiveShape ShapeT>
     BodyKind                 body,
     const EntitySpawnSlices& slices,
     bool                     buildBLAS
-) -> COM::Result<ZHLN::Entity> {
+) -> ZHLN::Entity {
+    // Each branch returns the entity the library created; an invalid entity is
+    // the miss, and the scene reports it as one code at the call site.
     switch (body) {
         case BodyKind::None:
             return assets.SpawnVisualRaw(
                 COM::InChain(shape, slices.pose, slices.visuals, slices.drawFlags, slices.material), buildBLAS
             );
-        case BodyKind::Static: {
-            const auto res = assets.SpawnStaticRaw(
+        case BodyKind::Static:
+            return assets.SpawnStaticRaw(
                 COM::InChain(shape, slices.pose, slices.visuals, slices.drawFlags, slices.material), buildBLAS
-            );
-            if (!res.HasValue()) return res.error;
-            return res.value.entity;
-        }
-        case BodyKind::Dynamic: {
-            const auto res = assets.SpawnDynamicRaw(
+            ).entity;
+        case BodyKind::Dynamic:
+            return assets.SpawnDynamicRaw(
                 COM::InChain(shape, slices.pose, slices.motion, slices.visuals, slices.drawFlags, slices.material),
                 buildBLAS
-            );
-            if (!res.HasValue()) return res.error;
-            return res.value.entity;
-        }
-        case BodyKind::Kinematic: {
-            const auto res = assets.SpawnKinematicRaw(
+            ).entity;
+        case BodyKind::Kinematic:
+            return assets.SpawnKinematicRaw(
                 COM::InChain(shape, slices.pose, slices.visuals, slices.drawFlags, slices.material), buildBLAS
-            );
-            if (!res.HasValue()) return res.error;
-            return res.value.entity;
-        }
+            ).entity;
     }
-    return COM::Error::InvalidArgument;
+    return {};
 }
 
 [[nodiscard]] auto EnsurePrefabsLoaded(
@@ -254,14 +247,11 @@ auto Instantiate(
 
         switch (entity.shape) {
             case ShapeKind::Box: {
-                const auto spawned = SpawnSceneShape(
+                const ZHLN::Entity created = SpawnSceneShape(
                     assets, COM::BoxMeshDesc {entity.halfExtents, entity.material.baseColor}, entity.body, slices,
                     options.buildBLAS
                 );
-                if (!spawned.HasValue())
-                    return std::unexpected(spawned.error);
-                const ZHLN::Entity created = spawned.value;
-                if (created == ZHLN::Entity {})
+                if (!created.IsValid())
                     return std::unexpected(Error::EntityCreationFailed);
                 instance.entities.push_back(created);
                 if (!NameEntity(entities, created, entity.name) || !StampSource(entities, created, entity))
@@ -270,24 +260,18 @@ auto Instantiate(
                 break;
             }
             case ShapeKind::Plane: {
-                COM::Result<ZHLN::Entity> spawned = COM::Error::InvalidArgument;
-                const COM::PlaneMeshDesc  planeDesc {entity.extent, entity.material.baseColor};
-                if (entity.body == BodyKind::None) {
-                    spawned = assets.SpawnVisualRaw(
-                        COM::InChain(planeDesc, slices.pose, slices.visuals, slices.drawFlags, slices.material),
-                        options.buildBLAS
-                    );
-                } else {
-                    const auto res = assets.SpawnStaticRaw(
-                        COM::InChain(planeDesc, slices.pose, slices.visuals, slices.drawFlags, slices.material),
-                        options.buildBLAS
-                    );
-                    spawned        = res.HasValue() ? COM::Result<ZHLN::Entity>(res.value.entity) : COM::Result<ZHLN::Entity>(res.error);
-                }
-                if (!spawned.HasValue())
-                    return std::unexpected(spawned.error);
-                const ZHLN::Entity created = spawned.value;
-                if (created == ZHLN::Entity {})
+                const COM::PlaneMeshDesc planeDesc {entity.extent, entity.material.baseColor};
+                const ZHLN::Entity       created   = entity.body == BodyKind::None
+                                                       ? assets.SpawnVisualRaw(
+                                                             COM::InChain(planeDesc, slices.pose, slices.visuals, slices.drawFlags, slices.material),
+                                                             options.buildBLAS
+                                                         )
+                                                       : assets.SpawnStaticRaw(
+                                                             COM::InChain(planeDesc, slices.pose, slices.visuals, slices.drawFlags, slices.material),
+                                                             options.buildBLAS
+                                                         )
+                                                             .entity;
+                if (!created.IsValid())
                     return std::unexpected(Error::EntityCreationFailed);
                 instance.entities.push_back(created);
                 if (!NameEntity(entities, created, entity.name) || !StampSource(entities, created, entity))
@@ -298,7 +282,7 @@ auto Instantiate(
             case ShapeKind::Sphere:
             case ShapeKind::Cylinder:
             case ShapeKind::Cone: {
-                COM::Result<ZHLN::Entity> spawned = COM::Error::InvalidArgument;
+                ZHLN::Entity spawned {};
                 if (entity.shape == ShapeKind::Sphere)
                     spawned = SpawnSceneShape(
                         assets, COM::SphereMeshDesc {.radius = entity.extent, .color = entity.material.baseColor}, entity.body, slices,
@@ -316,14 +300,12 @@ auto Instantiate(
                         COM::ConeMeshDesc {.radius = entity.extent, .height = entity.halfExtents.y * 2, .color = entity.material.baseColor},
                         entity.body, slices, options.buildBLAS
                     );
-                if (!spawned.HasValue())
-                    return std::unexpected(spawned.error);
-                if (spawned.value == ZHLN::Entity {})
+                if (!spawned.IsValid())
                     return std::unexpected(Error::EntityCreationFailed);
-                instance.entities.push_back(spawned.value);
-                if (!NameEntity(entities, spawned.value, entity.name) || !StampSource(entities, spawned.value, entity))
+                instance.entities.push_back(spawned);
+                if (!NameEntity(entities, spawned, entity.name) || !StampSource(entities, spawned, entity))
                     return std::unexpected(Error::EntityCreationFailed);
-                entities.Patch<Components::MeshComponent>(spawned.value, [&](auto& mesh) { mesh.flags = mesh.flags | entity.drawFlags; });
+                entities.Patch<Components::MeshComponent>(spawned, [&](auto& mesh) { mesh.flags = mesh.flags | entity.drawFlags; });
                 break;
             }
             case ShapeKind::Prefab: {
@@ -334,20 +316,23 @@ auto Instantiate(
                 const bool kinematicRootCollider = (entity.body == BodyKind::Kinematic);
                 const auto hash                  = assets.PrefabHash(COM::StringView(entity.source));
 
-                std::expected<std::vector<ZHLN::Entity>, ErrorCode> partsExp = std::unexpected(Error::PrefabNotFound);
+                // The library answers with the entities it created; a prefab
+                // it does not have (or a kind this node cannot spawn) leaves
+                // the vector empty, which is the only failure this caller
+                // distinguishes.
+                std::vector<ZHLN::Entity> parts;
                 if (entity.body == BodyKind::None || kinematicRootCollider) {
-                    partsExp = assets.Instantiate(hash, slices.pose, slices.prefabFlags, slices.visuals, slices.drawFlags, slices.material);
+                    parts = assets.Instantiate(hash, slices.pose, slices.prefabFlags, slices.visuals, slices.drawFlags, slices.material);
                 } else if (entity.body == BodyKind::Static) {
-                    partsExp = assets.InstantiateStatic(hash, slices.pose, slices.prefabFlags, slices.visuals, slices.drawFlags, slices.material);
+                    parts = assets.InstantiateStatic(hash, slices.pose, slices.prefabFlags, slices.visuals, slices.drawFlags, slices.material);
                 } else if (entity.body == BodyKind::Dynamic) {
-                    partsExp = assets.InstantiateDynamic(
+                    parts = assets.InstantiateDynamic(
                         hash, slices.pose, slices.motion, slices.prefabFlags | COM::PrefabSpawnFlags::BoxColliders,
                         slices.visuals, slices.drawFlags, slices.material
                     );
                 }
-                if (!partsExp.has_value() || partsExp->empty())
+                if (parts.empty())
                     return std::unexpected(Error::PrefabNotFound);
-                auto&      parts    = *partsExp;
                 const auto recorded = static_cast<uint32_t>(parts.size());
                 instance.entities.insert(instance.entities.end(), parts.begin(), parts.end());
                 if (!NameEntity(entities, parts[0], entity.name) || !StampSource(entities, parts[0], entity))

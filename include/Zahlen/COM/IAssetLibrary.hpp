@@ -18,6 +18,24 @@
 // COM::IAssetFileProvider, hands them to COM::IAssetImporters, and this library
 // only ever sees the registered result. That is why a prefab is named by hash:
 // the hash is the cache key, and computing it from a path is the host's job.
+//
+// Handles, not results. Every member here that could be written as
+// `Result<Handle>` returns the handle itself, and the miss is the handle's own
+// invalid state -- `Entity {}`, a `Spawned<T>` whose entity or body is invalid,
+// a null raw pointer, a zero hash. Callers ask `if (!entity)`, the same way
+// they already treat any other ID in the engine, instead of threading an error
+// code through their own signatures for a case they cannot act on differently.
+// Nothing is lost when it does fail: COM::IAssetLibrary is the only place that
+// decides *why*, and it records that detail in the engine's error sink
+// (m_errors->RecordDetail, channel Engine.Assets) before returning the invalid
+// handle, so a diagnostic is still one `--log` away.
+//
+// Handles are identifiers into engine-owned state, not owned resources: the
+// world owns the entity, the prefab cache owns the mesh, the rig is refcounted
+// by the cache. Dropping one frees nothing and breaks nothing, so no member
+// of IAssetLibrary is `[[nodiscard]]` -- a caller that does not care where it goes
+// just does not keep it. Same for the verdict returns (Option<T>, bool, the
+// cache-mutator uint64_t): the reason for a refusal is already in the sink.
 
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/COM/AssetTypes.hpp>
@@ -36,7 +54,6 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
-#include <expected>
 #include <span>
 #include <string>
 #include <string_view>
@@ -179,23 +196,26 @@ static_assert(std::is_standard_layout_v<EnvironmentImageInfo> && std::is_trivial
 
 struct IAssetLibrary : IObject {
     // Deterministic 64-bit asset/material key for a name or path.
-    [[nodiscard]] virtual AssetID AssetHash(StringView name) const noexcept = 0;
+    virtual AssetID AssetHash(StringView name) const noexcept = 0;
 
     // The cache key for a virtual path. Pure function of the string, so a
     // caller can compute it once and keep it.
-    [[nodiscard]] virtual uint64_t PrefabHash(StringView virtualPath) const noexcept = 0;
+    virtual uint64_t PrefabHash(StringView virtualPath) const noexcept = 0;
 
-    [[nodiscard]] virtual bool HasPrefab(uint64_t hash) const noexcept = 0;
+    virtual bool HasPrefab(uint64_t hash) const noexcept = 0;
 
-    [[nodiscard]] virtual Option<PrefabInfo> DescribePrefab(uint64_t hash) const noexcept = 0;
+    virtual Option<PrefabInfo> DescribePrefab(uint64_t hash) const noexcept = 0;
 
-    [[nodiscard]] virtual Result<PrefabBoundsInfo> GetPrefabBounds(uint64_t hash) const noexcept = 0;
-    [[nodiscard]] virtual Option<uint64_t>         PrefabRevision(uint64_t hash) const noexcept = 0;
-    [[nodiscard]] virtual Result<IPrefabRig*>      ReadPrefabRigRaw(uint64_t hash) const noexcept = 0;
+    // Bounds or nothing; a prefab that is not cached has no bounds to report.
+    virtual Option<PrefabBoundsInfo> GetPrefabBounds(uint64_t hash) const noexcept = 0;
+    virtual Option<uint64_t>         PrefabRevision(uint64_t hash) const noexcept = 0;
 
-    // Returns a refcounted view over the prefab's cached virtual path bytes
-    // (or Error::AssetNotCached when nothing is cached under `hash`).
-    [[nodiscard]] virtual Result<IArrayView<char>*> PrefabVirtualPathRaw(uint64_t hash) const noexcept = 0;
+    // Null when nothing is cached under `hash`.
+    virtual IPrefabRig* ReadPrefabRigRaw(uint64_t hash) const noexcept = 0;
+
+    // A refcounted view over the prefab's cached virtual path bytes, or null
+    // when nothing is cached under `hash`.
+    virtual IArrayView<char>* PrefabVirtualPathRaw(uint64_t hash) const noexcept = 0;
 
     // Spawns the cached prefab in the chosen physics role and returns a
     // refcounted view of the entities it created (root first, followed by part
@@ -208,83 +228,88 @@ struct IAssetLibrary : IObject {
     //                            PrefabSpawnFlags::BoxColliders is set).
     // - InstantiateDynamicRaw:   dynamic rigid bodies (part OBBs always on).
     // - InstantiateKinematicRaw: kinematic rigid bodies.
-    [[nodiscard]] virtual Result<IArrayView<Entity>*> InstantiateRaw(
+    // Null view when the prefab is not cached or the spawn chain is rejected.
+    virtual IArrayView<Entity>* InstantiateRaw(
         uint64_t hash, const ChainInNode* spawnChain) noexcept = 0;
-    [[nodiscard]] virtual Result<IArrayView<Entity>*> InstantiateStaticRaw(
+    virtual IArrayView<Entity>* InstantiateStaticRaw(
         uint64_t hash, const ChainInNode* spawnChain) noexcept = 0;
-    [[nodiscard]] virtual Result<IArrayView<Entity>*> InstantiateDynamicRaw(
+    virtual IArrayView<Entity>* InstantiateDynamicRaw(
         uint64_t hash, const ChainInNode* spawnChain) noexcept = 0;
-    [[nodiscard]] virtual Result<IArrayView<Entity>*> InstantiateKinematicRaw(
+    virtual IArrayView<Entity>* InstantiateKinematicRaw(
         uint64_t hash, const ChainInNode* spawnChain) noexcept = 0;
 
     // Spawns a procedural primitive entity (mesh, material, transforms, and
     // role-typed body component when physical). Its procedural mesh and default
     // material are cached by deterministic AssetID in the asset library and
     // automatically rebuilt across device resets.
-    [[nodiscard]] virtual Result<Entity> SpawnVisualRaw(
+    // An invalid Entity / a Spawned<T> that tests false when the primitive
+    // could not be built (bad chain, unsupported shape, body creation failed).
+    virtual Entity SpawnVisualRaw(
         const ChainInNode* primitiveChain, bool buildBLAS) noexcept = 0;
-    [[nodiscard]] virtual Result<Spawned<Physics::StaticBodyID>> SpawnStaticRaw(
+    virtual Spawned<Physics::StaticBodyID> SpawnStaticRaw(
         const ChainInNode* primitiveChain, bool buildBLAS) noexcept = 0;
-    [[nodiscard]] virtual Result<Spawned<Physics::DynamicBodyID>> SpawnDynamicRaw(
+    virtual Spawned<Physics::DynamicBodyID> SpawnDynamicRaw(
         const ChainInNode* primitiveChain, bool buildBLAS) noexcept = 0;
-    [[nodiscard]] virtual Result<Spawned<Physics::KinematicBodyID>> SpawnKinematicRaw(
+    virtual Spawned<Physics::KinematicBodyID> SpawnKinematicRaw(
         const ChainInNode* primitiveChain, bool buildBLAS) noexcept = 0;
 
-    [[nodiscard]] virtual Option<EnvironmentImageInfo> FindEnvironmentImage(StringView key) const noexcept = 0;
+    virtual Option<EnvironmentImageInfo> FindEnvironmentImage(StringView key) const noexcept = 0;
 
     // Borrowed linear RGBA floats owned by the cache: valid until the cache is
     // cleared or the engine is destroyed. Empty when the key is unknown.
-    [[nodiscard]] virtual Span<const float> EnvironmentPixels(StringView key) const noexcept = 0;
+    virtual Span<const float> EnvironmentPixels(StringView key) const noexcept = 0;
 
     virtual void ClearCache() noexcept = 0;
-    virtual Result<void> CacheCollisionMesh(const ChainInNode* chain) noexcept = 0;
+    // False when the chain is malformed or the cache refused the mesh.
+    virtual bool CacheCollisionMesh(const ChainInNode* chain) noexcept = 0;
     // Borrowed collision spans remain valid until cache replacement/clear or
     // destruction; never retain them across those operations.
-    [[nodiscard]] virtual Result<CollisionMeshInfo> GetCollisionMesh(CollisionAssetID id) const noexcept = 0;
-    virtual Result<void> CacheEnvironmentImage(const ChainInNode* chain) noexcept = 0;
-    [[nodiscard]] virtual Result<EnvironmentImageCacheInfo> GetEnvironmentImage(StringView key) const noexcept = 0;
+    virtual Option<CollisionMeshInfo> GetCollisionMesh(CollisionAssetID id) const noexcept = 0;
+    virtual bool CacheEnvironmentImage(const ChainInNode* chain) noexcept = 0;
+    virtual Option<EnvironmentImageCacheInfo> GetEnvironmentImage(StringView key) const noexcept = 0;
     // Copies flat data. Cached prefab GPU resources become cache-owned.
     // Do not destroy transferred mesh resources independently after success.
-    virtual Result<uint64_t> RegisterPrefab(const ChainInNode* chain) noexcept = 0;
+    // Zero when the chain did not describe a registrable prefab.
+    virtual uint64_t RegisterPrefab(const ChainInNode* chain) noexcept = 0;
 
     // Validates every part before replacing aliases/retiring old buffers.
     // CPU nodes, colliders, animations and prefab address remain unchanged.
     // Live morph offsets/scratch buffers are rebound; animated weights and
-    // joint palette offsets are retained. Returns the new monotonic revision.
-    virtual Result<uint64_t> ReplacePrefabGPUResources(const ChainInNode* chain) noexcept = 0;
+    // joint palette offsets are retained. Returns the new monotonic revision,
+    // or zero when validation rejected the prefab.
+    virtual uint64_t ReplacePrefabGPUResources(const ChainInNode* chain) noexcept = 0;
 
     // --- Ergonomics: compiled in the consumer's TU, never in the library ---
 
-    [[nodiscard]] auto MaterialHash(StringView name) const noexcept -> MaterialID {
+    auto MaterialHash(StringView name) const noexcept -> MaterialID {
         return MaterialID {AssetHash(name).raw};
     }
 
-    [[nodiscard]] auto CollisionAssetHash(StringView name) const noexcept -> CollisionAssetID {
+    auto CollisionAssetHash(StringView name) const noexcept -> CollisionAssetID {
         return CollisionAssetID {AssetHash(name).raw};
     }
 
     // Cache conveniences, not file seams: both work from a hash the caller
     // already has, or from a path string that is only ever hashed -- neither
     // opens anything.
-    [[nodiscard]] auto ReadPrefabRig(uint64_t hash) const noexcept -> std::expected<Ref<IPrefabRig>, ErrorCode> {
-        const Result<IPrefabRig*> rig = ReadPrefabRigRaw(hash);
-        if (!rig.HasValue()) return std::unexpected(rig.error);
-        if (rig.value == nullptr) return std::unexpected(Error::NullArgument);
-        return Ref<IPrefabRig>::Adopt(rig.value);
+    // An empty Ref when the prefab is not cached.
+    auto ReadPrefabRig(uint64_t hash) const noexcept -> Ref<IPrefabRig> {
+        return Ref<IPrefabRig>::Adopt(ReadPrefabRigRaw(hash));
     }
 
-    [[nodiscard]] auto FindPrefab(StringView virtualPath) const noexcept -> Result<uint64_t> {
+    // The cache key, or zero when nothing is cached under that path.
+    auto FindPrefab(StringView virtualPath) const noexcept -> uint64_t {
         const uint64_t hash = PrefabHash(virtualPath);
-        if (!HasPrefab(hash)) return Error::AssetNotCached;
-        return hash;
+        return HasPrefab(hash) ? hash : 0;
     }
 
-    [[nodiscard]] auto PrefabVirtualPath(uint64_t hash) const -> std::expected<std::string, ErrorCode> {
+    // Empty when nothing is cached under `hash`.
+    auto PrefabVirtualPath(uint64_t hash) const -> std::string {
         return CollectStringView(PrefabVirtualPathRaw(hash));
     }
 
     template <PrefabVisualSlice... Slices>
-    [[nodiscard]] auto Instantiate(uint64_t hash, const Slices&... slices) -> std::expected<std::vector<Entity>, ErrorCode> {
+    auto Instantiate(uint64_t hash, const Slices&... slices) -> std::vector<Entity> {
         const auto chain = InChain(slices...);
         return CollectArrayView<Entity>(InstantiateRaw(hash, chain));
     }
@@ -292,8 +317,7 @@ struct IAssetLibrary : IObject {
     template <PrefabStaticSlice... Slices>
         requires (!((std::same_as<std::remove_cvref_t<Slices>, Physics::SurfaceMaterial> || ...) &&
                     (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
-    [[nodiscard]] auto InstantiateStatic(uint64_t hash, const Slices&... slices)
-        -> std::expected<std::vector<Entity>, ErrorCode> {
+    auto InstantiateStatic(uint64_t hash, const Slices&... slices) -> std::vector<Entity> {
         const auto chain = InChain(slices...);
         return CollectArrayView<Entity>(InstantiateStaticRaw(hash, chain));
     }
@@ -301,8 +325,7 @@ struct IAssetLibrary : IObject {
     template <PrefabDynamicSlice... Slices>
         requires (!((std::same_as<std::remove_cvref_t<Slices>, Physics::SurfaceMaterial> || ...) &&
                     (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
-    [[nodiscard]] auto InstantiateDynamic(uint64_t hash, const Slices&... slices)
-        -> std::expected<std::vector<Entity>, ErrorCode> {
+    auto InstantiateDynamic(uint64_t hash, const Slices&... slices) -> std::vector<Entity> {
         const auto chain = InChain(slices...);
         return CollectArrayView<Entity>(InstantiateDynamicRaw(hash, chain));
     }
@@ -310,14 +333,13 @@ struct IAssetLibrary : IObject {
     template <PrefabKinematicSlice... Slices>
         requires (!((std::same_as<std::remove_cvref_t<Slices>, Physics::SurfaceMaterial> || ...) &&
                     (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
-    [[nodiscard]] auto InstantiateKinematic(uint64_t hash, const Slices&... slices)
-        -> std::expected<std::vector<Entity>, ErrorCode> {
+    auto InstantiateKinematic(uint64_t hash, const Slices&... slices) -> std::vector<Entity> {
         const auto chain = InChain(slices...);
         return CollectArrayView<Entity>(InstantiateKinematicRaw(hash, chain));
     }
 
     template <VisualPrimitiveShape Shape, VisualSpawnSlice... Slices>
-    [[nodiscard]] auto SpawnVisual(const Shape& shape, const Slices&... slices) noexcept -> Result<Entity> {
+    auto SpawnVisual(const Shape& shape, const Slices&... slices) noexcept -> Entity {
         const auto desc = TemplatedDetail::NormalizePrimitiveShape(shape);
         return SpawnVisualRaw(InChain(desc, slices...), true);
     }
@@ -325,8 +347,8 @@ struct IAssetLibrary : IObject {
     template <StaticPrimitiveShape Shape, StaticSpawnSlice... Slices>
         requires (!((std::same_as<std::remove_cvref_t<Slices>, Physics::SurfaceMaterial> || ...) &&
                     (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
-    [[nodiscard]] auto SpawnStatic(const Shape& shape, const Slices&... slices) noexcept
-        -> Result<Spawned<Physics::StaticBodyID>> {
+    auto SpawnStatic(const Shape& shape, const Slices&... slices) noexcept
+        -> Spawned<Physics::StaticBodyID> {
         const auto desc = TemplatedDetail::NormalizePrimitiveShape(shape);
         return SpawnStaticRaw(InChain(desc, slices...), true);
     }
@@ -334,8 +356,8 @@ struct IAssetLibrary : IObject {
     template <DynamicPrimitiveShape Shape, DynamicSpawnSlice... Slices>
         requires (!((std::same_as<std::remove_cvref_t<Slices>, Physics::SurfaceMaterial> || ...) &&
                     (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
-    [[nodiscard]] auto SpawnDynamic(const Shape& shape, const Slices&... slices) noexcept
-        -> Result<Spawned<Physics::DynamicBodyID>> {
+    auto SpawnDynamic(const Shape& shape, const Slices&... slices) noexcept
+        -> Spawned<Physics::DynamicBodyID> {
         const auto desc = TemplatedDetail::NormalizePrimitiveShape(shape);
         return SpawnDynamicRaw(InChain(desc, slices...), true);
     }
@@ -343,13 +365,13 @@ struct IAssetLibrary : IObject {
     template <DynamicPrimitiveShape Shape, KinematicSpawnSlice... Slices>
         requires (!((std::same_as<std::remove_cvref_t<Slices>, Physics::SurfaceMaterial> || ...) &&
                     (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
-    [[nodiscard]] auto SpawnKinematic(const Shape& shape, const Slices&... slices) noexcept
-        -> Result<Spawned<Physics::KinematicBodyID>> {
+    auto SpawnKinematic(const Shape& shape, const Slices&... slices) noexcept
+        -> Spawned<Physics::KinematicBodyID> {
         const auto desc = TemplatedDetail::NormalizePrimitiveShape(shape);
         return SpawnKinematicRaw(InChain(desc, slices...), true);
     }
 
-    auto CacheEnvironmentImage(StringView key, const EnvironmentImage& img) noexcept -> Result<void> {
+    auto CacheEnvironmentImage(StringView key, const EnvironmentImage& img) noexcept -> bool {
         return CacheEnvironmentImage(InChain(EnvironmentImageCacheInfo {
             .key          = key,
             .extent       = {.width = img.width, .height = img.height},

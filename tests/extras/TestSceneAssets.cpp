@@ -111,9 +111,9 @@ struct SceneAssetsSuite {
             }
             std::vector<Entity> spawned;
             const auto          spawn = [&](const auto& shape) {
-                const auto result = assets.SpawnVisualRaw(COM::InChain(shape), false);
-                if (ExpectTrue(result.HasValue()))
-                    spawned.push_back(result.value);
+                const Entity result = assets.SpawnVisualRaw(COM::InChain(shape), false);
+                if (ExpectTrue(result.IsValid()))
+                    spawned.push_back(result);
             };
             spawn(COM::BoxMeshDesc {});
             spawn(COM::PlaneMeshDesc {});
@@ -122,24 +122,24 @@ struct SceneAssetsSuite {
             spawn(COM::ConeMeshDesc {});
             ExpectEq(spawned.size(), size_t(5));
             // Spawning an identical primitive reuses the same cached AssetID.
-            const auto dupBox = assets.SpawnVisualRaw(COM::InChain(COM::BoxMeshDesc {}), false);
-            if (ExpectTrue(dupBox.HasValue())) {
+            const Entity dupBox = assets.SpawnVisualRaw(COM::InChain(COM::BoxMeshDesc {}), false);
+            if (ExpectTrue(dupBox.IsValid())) {
                 const auto* firstMesh = engine->Entities()->Get<Components::MeshComponent>(spawned[0]);
-                const auto* dupMesh   = engine->Entities()->Get<Components::MeshComponent>(dupBox.value);
+                const auto* dupMesh   = engine->Entities()->Get<Components::MeshComponent>(dupBox);
                 ExpectTrue(firstMesh && dupMesh && firstMesh->meshAsset == dupMesh->meshAsset);
             }
             // Disengaged *MeshDesc::color does not overwrite MaterialConfig::baseColor.
             const FVec4 gunMetal {0.18f, 0.19f, 0.21f, 1.0f};
-            const auto  matBox = assets.SpawnVisualRaw(
+            const Entity matBox = assets.SpawnVisualRaw(
                 COM::InChain(
                     COM::BoxMeshDesc {.halfExtents = {0.5f, 0.5f, 0.5f}},
                     COM::MaterialConfig {.baseColor = gunMetal, .metallic = 0.7f, .roughness = 0.3f}
                 ),
                 false
             );
-            if (ExpectTrue(matBox.HasValue())) {
+            if (ExpectTrue(matBox.IsValid())) {
                 const auto* firstMesh = engine->Entities()->Get<Components::MeshComponent>(spawned[0]);
-                const auto* matMesh   = engine->Entities()->Get<Components::MeshComponent>(matBox.value);
+                const auto* matMesh   = engine->Entities()->Get<Components::MeshComponent>(matBox);
                 ExpectTrue(firstMesh && matMesh && firstMesh->meshAsset != matMesh->meshAsset);
                 if (matMesh) {
                     const auto matCfg = graphics.GetMaterial(matMesh->materialAsset);
@@ -287,12 +287,12 @@ struct SceneAssetsSuite {
             }
             // Both parts alias one mesh; cache retirement must deduplicate it.
             Println("    [scene prefab] registering two parts");
-            const auto cached = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {.virtualPath = "scene/cached", .parts = parts}));
-            if (!ExpectTrue(cached.HasValue())) {
+            const uint64_t cached = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {.virtualPath = "scene/cached", .parts = parts}));
+            if (!ExpectTrue(cached != 0)) {
                 gfx.DestroyMesh(mesh);
                 return {};
             }
-            const auto bounds = assets.GetPrefabBounds(cached.value);
+            const auto bounds = assets.GetPrefabBounds(cached);
             ExpectTrue(bounds.HasValue());
             if (bounds.HasValue()) {
                 ExpectTrue(bounds.value.hasParts);

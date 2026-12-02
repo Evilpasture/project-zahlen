@@ -106,7 +106,7 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
         env.skyHorizon      = {0.40f, 0.55f, 0.72f, 1.0f};
         engine.Graphics()->ApplySettings(env);
 
-        (void)engine.Assets()->SpawnStatic(ZHLN::COM::PlaneMeshDesc {.extent = 30.0f, .color = ZHLN::FVec4 {0.25f, 0.29f, 0.34f, 1.0f}});
+        engine.Assets()->SpawnStatic(ZHLN::COM::PlaneMeshDesc {.extent = 30.0f, .color = ZHLN::FVec4 {0.25f, 0.29f, 0.34f, 1.0f}});
         SpawnCubeGrid(engine);
         SpawnLights(engine, state.lampPos);
 
@@ -181,7 +181,7 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
         if (!cube) {
             return;
         }
-        engine.Simulation()->AddImpulse(cube->body, forward * launchSpeed);
+        engine.Simulation()->AddImpulse(cube.body, forward * launchSpeed);
         if (engine.Audio()->Initialized()) {
             engine.Audio()->PostEvent(ZHLN::AudioEvent {
                 .type = ZHLN::AudioEventType::ProceduralBeep, .volume = 0.22f, .param1 = 620.0f, .duration = 0.10f,
@@ -199,7 +199,7 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
             const double x      = (static_cast<double>(i % 8) - 2.0) * 1.65 + (_launch->seed != 0 ? static_cast<double>(jitter()) : 0.0);
             const double z      = (static_cast<double>(i / 8) * 1.65) + (_launch->seed != 0 ? static_cast<double>(jitter()) : 0.0);
             const float  stripe = static_cast<float>(i % 5);
-            (void)engine.Assets()->SpawnDynamic(
+            engine.Assets()->SpawnDynamic(
                 ZHLN::COM::BoxMeshDesc {.halfExtents = {0.55f, 0.55f, 0.55f}},
                 ZHLN::Physics::Pose {.position = {x, 2.5 + static_cast<double>(stripe) * 0.35, z}},
                 ZHLN::COM::SpawnVisualOverride {.color = FVec4 {0.35f + stripe * 0.10f, 0.6f, 0.9f - stripe * 0.10f, 1.0f}}

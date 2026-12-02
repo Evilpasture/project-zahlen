@@ -120,15 +120,14 @@ struct InspectorState {
         }
         ClearModel();
         const bool animated = !doc->animations.empty();
-        auto spawnedRes = engine->Assets()->Instantiate(
+        spawned = engine->Assets()->Instantiate(
             uploaded->hash,
             animated ? ZHLN::COM::PrefabSpawnFlags::Animate : ZHLN::COM::PrefabSpawnFlags::None
         );
-        if (!spawnedRes.has_value() || spawnedRes->empty()) {
+        if (spawned.empty()) {
             status = "Failed to instantiate: " + std::string(path);
             return;
         }
-        spawned = std::move(*spawnedRes);
         if (animated && !spawned.empty()) {
             engine->Entities()->Attach(spawned.front(), ZHLN::Animation::AnimatorComponent {.prefabAsset = ZHLN::AssetID {uploaded->hash}, .currentTrackIdx = 0, .currentLoop = true});
         }
@@ -242,7 +241,7 @@ auto main(int argc, char* argv[]) -> int {
 #endif
 
     // Default studio sun + floor so any dropped model reads immediately.
-    (void)engine->Assets()->SpawnVisual(ZHLN::COM::PlaneMeshDesc {.extent = 24.0f, .color = ZHLN::FVec4 {0.22f, 0.24f, 0.28f, 1.0f}});
+    engine->Assets()->SpawnVisual(ZHLN::COM::PlaneMeshDesc {.extent = 24.0f, .color = ZHLN::FVec4 {0.22f, 0.24f, 0.28f, 1.0f}});
     engine->Entities()->Spawn(
         ZHLN::Components::SunTagComponent {},
         ZHLN::Components::LightComponent {

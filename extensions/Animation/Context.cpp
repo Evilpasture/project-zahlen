@@ -1017,11 +1017,11 @@ namespace ZHLN::Animation {
 
 std::optional<PrefabRig> LoadPrefabRig(const COM::IAssetLibrary& assets, AssetID hash) {
     if (!hash) return std::nullopt;
-    auto loaded = assets.ReadPrefabRig(hash.raw);
-    if (!loaded.has_value()) {
+    const COM::Ref<COM::IPrefabRig> loaded = assets.ReadPrefabRig(hash.raw);
+    if (!loaded) {
         return std::nullopt;
     }
-    const auto& view = *loaded;
+    const auto& view = loaded;
 
     PrefabRig rig;
     rig.hash      = hash;

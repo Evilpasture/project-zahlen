@@ -858,7 +858,7 @@ auto AttachCharacterRig(
         // can emit one root, one entity per part, and at most one emissive VPL
         // per part. Size the output dynamically: InstantiatePrefab returns the
         // total number spawned even when the caller's output span is smaller.
-        const std::vector<ZHLN::Entity> parts = engine.Assets()->Instantiate(prefabHash, ZHLN::COM::PrefabSpawnFlags::Animate).value_or(std::vector<ZHLN::Entity> {});
+        const std::vector<ZHLN::Entity> parts = engine.Assets()->Instantiate(prefabHash, ZHLN::COM::PrefabSpawnFlags::Animate);
         const auto writtenCount = static_cast<uint32_t>(parts.size());
 
         // Re-parent every returned visual mesh part directly under the player

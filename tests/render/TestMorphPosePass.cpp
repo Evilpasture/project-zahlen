@@ -218,7 +218,7 @@ struct MorphPosePassSuite {
             .channels = {.first = 0, .count = 1},
         });
 
-        const auto reg = engine.Assets()->RegisterPrefab(ZHLN::COM::InChain(ZHLN::COM::PrefabRegistrationInfo {
+        const uint64_t reg = engine.Assets()->RegisterPrefab(ZHLN::COM::InChain(ZHLN::COM::PrefabRegistrationInfo {
             .virtualPath = vPath,
             .nodes       = ZHLN::COM::Span<const ZHLN::COM::PrefabNodeInfo>(nodes.data(), nodes.size()),
             .parts       = ZHLN::COM::Span<const ZHLN::COM::PrefabPartInfo>(&part, 1),
@@ -227,9 +227,9 @@ struct MorphPosePassSuite {
             .keyTimes    = ZHLN::COM::Span<const float>(keyTimes.data(), keyTimes.size()),
             .keyValues   = ZHLN::COM::Span<const float>(keyValues.data(), keyValues.size()),
         }));
-        if (!reg.HasValue()) return 0u;
+        if (reg == 0) return 0u;
         if (degenerateClip) {
-            const ZHLN::AssetID prefabAsset {reg.value};
+            const ZHLN::AssetID prefabAsset {reg};
             auto rig = ZHLN::Animation::LoadPrefabRig(*engine.Assets(), prefabAsset);
             if (!rig.has_value()) return 0u;
             ZHLN::AnimationClip badClip {};
@@ -244,7 +244,7 @@ struct MorphPosePassSuite {
             rig->animations.push_back(std::move(badClip));
             s_animCtx.CacheRig(prefabAsset, std::move(*rig));
         }
-        return reg.value;
+        return reg;
     }
 
     struct Instance {
@@ -265,7 +265,7 @@ struct MorphPosePassSuite {
         }
 
         ZHLN::Animation::Sync(reg, s_animCtx);
-        const std::string   vPath         = engine.Assets()->PrefabVirtualPath(prefabHash).value_or(std::string {});
+        const std::string   vPath         = engine.Assets()->PrefabVirtualPath(prefabHash);
         const ZHLN::AssetID expectedAsset {ZHLN::HashAssetPath(std::string_view(vPath))};
         std::vector<Instance> instances;
         for (ZHLN::Entity mesh: reg.EntitiesWith<ZHLN::Components::MeshComponent>()) {

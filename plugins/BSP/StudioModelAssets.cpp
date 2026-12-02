@@ -19,7 +19,7 @@ auto ValidPath(std::string_view path) -> bool {
 }
 
 auto RegisterStudioParts(COM::IAssetLibrary& assets, std::string_view path,
-                         std::span<const COM::PrefabPartInfo> parts) -> COM::Result<uint64_t> {
+                         std::span<const COM::PrefabPartInfo> parts) -> uint64_t {
     const std::array<COM::PrefabNodeInfo, 1> nodes {{
         {.name = String64("root"), .parentIndex = -1, .localTransform = Mat4x4::Identity(), .hasMesh = false}
     }};
@@ -39,9 +39,9 @@ auto Placeholder(COM::IAssetLibrary& assets, std::string_view path, bool collide
         .nodeIndex = 0, .boundingRadius = 0.433f,
         .localMin = {-0.25f, -0.25f, -0.25f}, .localMax = {0.25f, 0.25f, 0.25f},
         .hasBoxCollider = colliders, .boxHalfExtents = {0.25f, 0.25f, 0.25f}, .useBoxForMeshCollider = colliders};
-    const auto registered = RegisterStudioParts(assets, path, std::span(&part, 1));
-    if (!registered.HasValue()) return std::unexpected(registered.error);
-    return StudioAsset {.hash = registered.value};
+    const uint64_t registered = RegisterStudioParts(assets, path, std::span(&part, 1));
+    if (registered == 0) return std::unexpected(COM::Error::InvalidArgument);
+    return StudioAsset {.hash = registered};
 }
 
 } // namespace
@@ -112,10 +112,10 @@ auto UploadStudioAsset(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphic
             .useBoxForMeshCollider = options.import.buildColliders};
         parts.push_back(part);
     }
-    const auto registered = RegisterStudioParts(assets, virtualPath, parts);
-    if (!registered.HasValue()) return std::unexpected(registered.error);
+    const uint64_t registered = RegisterStudioParts(assets, virtualPath, parts);
+    if (registered == 0) return std::unexpected(COM::Error::InvalidArgument);
     upload.committed = true;
-    return StudioAsset {.hash = registered.value, .textures = std::move(upload.textures)};
+    return StudioAsset {.hash = registered, .textures = std::move(upload.textures)};
 }
 
 auto LoadStudioAssetFromMemory(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics,

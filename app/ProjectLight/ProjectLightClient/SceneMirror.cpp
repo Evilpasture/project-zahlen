@@ -257,15 +257,15 @@ void SpawnOrUpdatePartEntity(COM::IEngine& engine, SceneMirrorState& state, Repl
         const FVec3 halfExtents = FVec3::Splat(0.5f);
         auto* assets = engine.Assets();
         const auto spawnShape = [&]<COM::DynamicPrimitiveShape ShapeT>(const ShapeT& shape) -> Entity {
+            // The library's spawns answer with the entity; an invalid one is
+            // the miss, which is exactly what this lambda already reports.
             if (!createPhysics) {
-                return assets->SpawnVisual(shape, pose, visuals, matOverride).ValueOr(Entity {});
+                return assets->SpawnVisual(shape, pose, visuals, matOverride);
             }
             if (object.anchored) {
-                const auto res = assets->SpawnStatic(shape, pose, filter, visuals, matOverride);
-                return res.HasValue() ? res.value.entity : Entity {};
+                return assets->SpawnStatic(shape, pose, filter, visuals, matOverride).entity;
             }
-            const auto res = assets->SpawnDynamic(shape, pose, filter, visuals, matOverride);
-            return res.HasValue() ? res.value.entity : Entity {};
+            return assets->SpawnDynamic(shape, pose, filter, visuals, matOverride).entity;
         };
         switch (object.shape) {
             case PartShape::Sphere:

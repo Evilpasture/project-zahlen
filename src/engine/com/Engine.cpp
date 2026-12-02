@@ -2078,19 +2078,19 @@ class Engine final:
     }
 
     // ----------------------------------------------------------- IAssetLibrary
-    [[nodiscard]] AssetID AssetHash(StringView name) const noexcept override {
+    AssetID AssetHash(StringView name) const noexcept override {
         return HashAssetID(std::string_view(name));
     }
 
-    [[nodiscard]] uint64_t PrefabHash(StringView virtualPath) const noexcept override {
+    uint64_t PrefabHash(StringView virtualPath) const noexcept override {
         return HashAssetPath(std::string_view(virtualPath));
     }
 
-    [[nodiscard]] bool HasPrefab(uint64_t hash) const noexcept override {
+    bool HasPrefab(uint64_t hash) const noexcept override {
         return Library().BorrowCachedPrefab(hash) != nullptr;
     }
 
-    [[nodiscard]] Option<PrefabInfo> DescribePrefab(uint64_t hash) const noexcept override {
+    Option<PrefabInfo> DescribePrefab(uint64_t hash) const noexcept override {
         const ModelPrefab* prefab = Library().BorrowCachedPrefab(hash);
         if (prefab == nullptr) return std::nullopt;
 
@@ -2114,7 +2114,13 @@ class Engine final:
         };
     }
 
-    Result<PrefabBoundsInfo> GetPrefabBounds(uint64_t hash) const noexcept override {
+    Option<PrefabBoundsInfo> GetPrefabBounds(uint64_t hash) const noexcept override {
+        const Result<PrefabBoundsInfo> bounds = GetPrefabBoundsResult(hash);
+        if (!bounds.HasValue()) return std::nullopt;
+        return bounds.value;
+    }
+
+    auto GetPrefabBoundsResult(uint64_t hash) const noexcept -> Result<PrefabBoundsInfo> {
         const auto* prefab = Library().BorrowCachedPrefab(hash);
         if (!prefab)
             return Error::AssetNotCached;
@@ -2138,7 +2144,12 @@ class Engine final:
         return prefab->gpuRevision;
     }
 
-    Result<IPrefabRig*> ReadPrefabRigRaw(uint64_t hash) const noexcept override {
+    IPrefabRig* ReadPrefabRigRaw(uint64_t hash) const noexcept override {
+        const Result<IPrefabRig*> rig = ReadPrefabRigResult(hash);
+        return rig.HasValue() ? rig.value : nullptr;
+    }
+
+    auto ReadPrefabRigResult(uint64_t hash) const noexcept -> Result<IPrefabRig*> {
         const ModelPrefab* prefabPtr = Library().BorrowCachedPrefab(hash);
         if (prefabPtr == nullptr) return Error::AssetNotCached;
         const ModelPrefab& prefab = *prefabPtr;
@@ -2243,7 +2254,12 @@ class Engine final:
         return static_cast<IPrefabRig*>(rig);
     }
 
-    [[nodiscard]] Result<IArrayView<char>*> PrefabVirtualPathRaw(uint64_t hash) const noexcept override {
+    IArrayView<char>* PrefabVirtualPathRaw(uint64_t hash) const noexcept override {
+        const Result<IArrayView<char>*> path = PrefabVirtualPathResult(hash);
+        return path.HasValue() ? path.value : nullptr;
+    }
+
+    auto PrefabVirtualPathResult(uint64_t hash) const noexcept -> Result<IArrayView<char>*> {
         const ModelPrefab* prefab = Library().BorrowCachedPrefab(hash);
         if (prefab == nullptr) return Error::AssetNotCached;
         return MakeCharArrayView(std::string_view(prefab->virtualPath));
@@ -2419,7 +2435,14 @@ class Engine final:
         return MakeArrayView<Entity>(std::move(spawned));
     }
 
-    Result<IArrayView<Entity>*> InstantiateRaw(uint64_t hash, const ChainInNode* spawnChain) noexcept override {
+    IArrayView<Entity>* InstantiateRaw(uint64_t hash, const ChainInNode* spawnChain) noexcept override {
+        const Result<IArrayView<Entity>*> view = InstantiateRawResult(hash, spawnChain);
+        if (view.HasValue()) return view.value;
+        RecordAssetFailure(view.error, "IAssetLibrary::Instantiate", "prefab instantiation failed");
+        return nullptr;
+    }
+
+    auto InstantiateRawResult(uint64_t hash, const ChainInNode* spawnChain) noexcept -> Result<IArrayView<Entity>*> {
         PrefabFactory::SpawnParams params {};
         params.createPhysics = false;
         return InstantiatePrefabImpl<
@@ -2428,7 +2451,14 @@ class Engine final:
         );
     }
 
-    Result<IArrayView<Entity>*> InstantiateStaticRaw(uint64_t hash, const ChainInNode* spawnChain) noexcept override {
+    IArrayView<Entity>* InstantiateStaticRaw(uint64_t hash, const ChainInNode* spawnChain) noexcept override {
+        const Result<IArrayView<Entity>*> view = InstantiateStaticRawResult(hash, spawnChain);
+        if (view.HasValue()) return view.value;
+        RecordAssetFailure(view.error, "IAssetLibrary::InstantiateStatic", "prefab instantiation failed");
+        return nullptr;
+    }
+
+    auto InstantiateStaticRawResult(uint64_t hash, const ChainInNode* spawnChain) noexcept -> Result<IArrayView<Entity>*> {
         PrefabFactory::SpawnParams params {};
         params.createPhysics      = true;
         params.isStaticPhysics    = true;
@@ -2441,7 +2471,14 @@ class Engine final:
         );
     }
 
-    Result<IArrayView<Entity>*> InstantiateDynamicRaw(uint64_t hash, const ChainInNode* spawnChain) noexcept override {
+    IArrayView<Entity>* InstantiateDynamicRaw(uint64_t hash, const ChainInNode* spawnChain) noexcept override {
+        const Result<IArrayView<Entity>*> view = InstantiateDynamicRawResult(hash, spawnChain);
+        if (view.HasValue()) return view.value;
+        RecordAssetFailure(view.error, "IAssetLibrary::InstantiateDynamic", "prefab instantiation failed");
+        return nullptr;
+    }
+
+    auto InstantiateDynamicRawResult(uint64_t hash, const ChainInNode* spawnChain) noexcept -> Result<IArrayView<Entity>*> {
         PrefabFactory::SpawnParams params {};
         params.createPhysics      = true;
         params.isStaticPhysics    = false;
@@ -2455,7 +2492,14 @@ class Engine final:
         );
     }
 
-    Result<IArrayView<Entity>*> InstantiateKinematicRaw(uint64_t hash, const ChainInNode* spawnChain) noexcept override {
+    IArrayView<Entity>* InstantiateKinematicRaw(uint64_t hash, const ChainInNode* spawnChain) noexcept override {
+        const Result<IArrayView<Entity>*> view = InstantiateKinematicRawResult(hash, spawnChain);
+        if (view.HasValue()) return view.value;
+        RecordAssetFailure(view.error, "IAssetLibrary::InstantiateKinematic", "prefab instantiation failed");
+        return nullptr;
+    }
+
+    auto InstantiateKinematicRawResult(uint64_t hash, const ChainInNode* spawnChain) noexcept -> Result<IArrayView<Entity>*> {
         PrefabFactory::SpawnParams params {};
         params.createPhysics      = true;
         params.isStaticPhysics    = true;
@@ -2468,7 +2512,10 @@ class Engine final:
         );
     }
 
-    auto RecordSpawnFailure(ErrorCode code, std::string_view fnName, std::string_view detail) noexcept -> ErrorCode {
+    auto RecordAssetFailure(
+        ErrorCode code, std::string_view fnName,
+        std::string_view detail = "asset operation rejected"
+    ) const noexcept -> ErrorCode {
         if (m_errors) {
             m_errors->RecordDetail(
                 code,
@@ -2487,7 +2534,7 @@ class Engine final:
         std::string_view           fnName
     ) noexcept -> Result<Entity> {
         if (primitiveChain == nullptr) {
-            return RecordSpawnFailure(Error::NullArgument, fnName, "Primitive spawn received null chain");
+            return RecordAssetFailure(Error::NullArgument, fnName, "Primitive spawn received null chain");
         }
 
         SpawnUnpackState                unpackState {};
@@ -2536,10 +2583,10 @@ class Engine final:
             }
         }();
 
-        if (!chainRes.HasValue()) return RecordSpawnFailure(chainRes.error, fnName, "Primitive spawn chain validation failed");
-        if (shapeCount != 1U) return RecordSpawnFailure(Error::InvalidArgument, fnName, "Primitive spawn requires exactly one shape node");
+        if (!chainRes.HasValue()) return RecordAssetFailure(chainRes.error, fnName, "Primitive spawn chain validation failed");
+        if (shapeCount != 1U) return RecordAssetFailure(Error::InvalidArgument, fnName, "Primitive spawn requires exactly one shape node");
         const Result<void> matRes = FinalizeSpawnMaterialOverride(params, unpackState);
-        if (!matRes.HasValue()) return RecordSpawnFailure(matRes.error, fnName, "Primitive spawn material override invalid");
+        if (!matRes.HasValue()) return RecordAssetFailure(matRes.error, fnName, "Primitive spawn material override invalid");
 
         auto resolveDescColor = [&](const Option<FVec4>& descColor) noexcept -> Option<FVec4> {
             if (params.hasColorOverride) return params.color;
@@ -2557,7 +2604,7 @@ class Engine final:
                 }
             }
             const auto spawned = PrefabFactory::CreateBoxConfigured(*m_engine, boxDesc->halfExtents, resolved, buildBLAS);
-            if (!spawned) return RecordSpawnFailure(spawned.error(), fnName, "SpawnBox failed");
+            if (!spawned) return RecordAssetFailure(spawned.error(), fnName, "SpawnBox failed");
             return *spawned;
         }
         if constexpr (AllowPlane) {
@@ -2565,7 +2612,7 @@ class Engine final:
                 const Option<FVec4> effectiveColor = resolveDescColor(planeDesc->color);
                 const FVec4         planeColor     = effectiveColor.ValueOr(FVec4 {0.6F, 0.6F, 0.6F, -1.0F});
                 const auto          spawned        = PrefabFactory::CreatePlaneConfigured(*m_engine, planeDesc->extent, planeColor, params, buildBLAS);
-                if (!spawned) return RecordSpawnFailure(spawned.error(), fnName, "SpawnPlane failed");
+                if (!spawned) return RecordAssetFailure(spawned.error(), fnName, "SpawnPlane failed");
                 return *spawned;
             }
         }
@@ -2576,7 +2623,7 @@ class Engine final:
                 resolved.color            = *effectiveColor;
             }
             const auto spawned = PrefabFactory::CreateSphereConfigured(*m_engine, sphereDesc->radius, resolved, buildBLAS);
-            if (!spawned) return RecordSpawnFailure(spawned.error(), fnName, "SpawnSphere failed");
+            if (!spawned) return RecordAssetFailure(spawned.error(), fnName, "SpawnSphere failed");
             return *spawned;
         }
         if (cylinderDesc.has_value()) {
@@ -2586,7 +2633,7 @@ class Engine final:
                 resolved.color            = *effectiveColor;
             }
             const auto spawned = PrefabFactory::CreateCylinderConfigured(*m_engine, cylinderDesc->radius, cylinderDesc->height, resolved, buildBLAS);
-            if (!spawned) return RecordSpawnFailure(spawned.error(), fnName, "SpawnCylinder failed");
+            if (!spawned) return RecordAssetFailure(spawned.error(), fnName, "SpawnCylinder failed");
             return *spawned;
         }
         if (coneDesc.has_value()) {
@@ -2596,13 +2643,20 @@ class Engine final:
                 resolved.color            = *effectiveColor;
             }
             const auto spawned = PrefabFactory::CreateConeConfigured(*m_engine, coneDesc->radius, coneDesc->height, resolved, buildBLAS);
-            if (!spawned) return RecordSpawnFailure(spawned.error(), fnName, "SpawnCone failed");
+            if (!spawned) return RecordAssetFailure(spawned.error(), fnName, "SpawnCone failed");
             return *spawned;
         }
-        return RecordSpawnFailure(Error::InvalidArgument, fnName, "Primitive spawn unsupported shape");
+        return RecordAssetFailure(Error::InvalidArgument, fnName, "Primitive spawn unsupported shape");
     }
 
-    Result<Entity> SpawnVisualRaw(const ChainInNode* primitiveChain, bool buildBLAS) noexcept override {
+    Entity SpawnVisualRaw(const ChainInNode* primitiveChain, bool buildBLAS) noexcept override {
+        // The reason for a miss is already in the error sink (RecordAssetFailure
+        // inside the helper); the handle is the whole answer.
+        const Result<Entity> spawned = SpawnVisualRawResult(primitiveChain, buildBLAS);
+        return spawned.HasValue() ? spawned.value : Entity {};
+    }
+
+    auto SpawnVisualRawResult(const ChainInNode* primitiveChain, bool buildBLAS) noexcept -> Result<Entity> {
         PrefabFactory::SpawnParams params {};
         params.createPhysics = false;
         return SpawnPrimitiveEntityImpl<
@@ -2611,7 +2665,14 @@ class Engine final:
         );
     }
 
-    Result<Spawned<Physics::StaticBodyID>> SpawnStaticRaw(const ChainInNode* primitiveChain, bool buildBLAS) noexcept override {
+    Spawned<Physics::StaticBodyID> SpawnStaticRaw(const ChainInNode* primitiveChain, bool buildBLAS) noexcept override {
+        // The reason for a miss is already in the error sink (RecordAssetFailure
+        // inside the helper); the handle is the whole answer.
+        const Result<Spawned<Physics::StaticBodyID>> spawned = SpawnStaticRawResult(primitiveChain, buildBLAS);
+        return spawned.HasValue() ? spawned.value : Spawned<Physics::StaticBodyID> {};
+    }
+
+    auto SpawnStaticRawResult(const ChainInNode* primitiveChain, bool buildBLAS) noexcept -> Result<Spawned<Physics::StaticBodyID>> {
         PrefabFactory::SpawnParams params {};
         params.createPhysics      = true;
         params.isStaticPhysics    = true;
@@ -2630,12 +2691,19 @@ class Engine final:
             : (sensorComp ? Physics::StaticBodyID::From(sensorComp->bodyID) : Physics::StaticBodyID {});
         if (bodyId == Physics::StaticBodyID {}) {
             m_engine->Registry().Destroy(ent.value);
-            return RecordSpawnFailure(Error::InvalidArgument, "IAssetLibrary::SpawnStatic", "Physics body creation failed");
+            return RecordAssetFailure(Error::InvalidArgument, "IAssetLibrary::SpawnStatic", "Physics body creation failed");
         }
         return Spawned<Physics::StaticBodyID> {.entity = ent.value, .body = bodyId};
     }
 
-    Result<Spawned<Physics::DynamicBodyID>> SpawnDynamicRaw(const ChainInNode* primitiveChain, bool buildBLAS) noexcept override {
+    Spawned<Physics::DynamicBodyID> SpawnDynamicRaw(const ChainInNode* primitiveChain, bool buildBLAS) noexcept override {
+        // The reason for a miss is already in the error sink (RecordAssetFailure
+        // inside the helper); the handle is the whole answer.
+        const Result<Spawned<Physics::DynamicBodyID>> spawned = SpawnDynamicRawResult(primitiveChain, buildBLAS);
+        return spawned.HasValue() ? spawned.value : Spawned<Physics::DynamicBodyID> {};
+    }
+
+    auto SpawnDynamicRawResult(const ChainInNode* primitiveChain, bool buildBLAS) noexcept -> Result<Spawned<Physics::DynamicBodyID>> {
         PrefabFactory::SpawnParams params {};
         params.createPhysics      = true;
         params.isStaticPhysics    = false;
@@ -2649,12 +2717,19 @@ class Engine final:
         const auto comp = m_engine->Registry().Get<Components::DynamicBodyComponent>(ent.value);
         if (!comp || comp->bodyID == Physics::DynamicBodyID {}) {
             m_engine->Registry().Destroy(ent.value);
-            return RecordSpawnFailure(Error::InvalidArgument, "IAssetLibrary::SpawnDynamic", "Physics body creation failed");
+            return RecordAssetFailure(Error::InvalidArgument, "IAssetLibrary::SpawnDynamic", "Physics body creation failed");
         }
         return Spawned<Physics::DynamicBodyID> {.entity = ent.value, .body = comp->bodyID};
     }
 
-    Result<Spawned<Physics::KinematicBodyID>> SpawnKinematicRaw(const ChainInNode* primitiveChain, bool buildBLAS) noexcept override {
+    Spawned<Physics::KinematicBodyID> SpawnKinematicRaw(const ChainInNode* primitiveChain, bool buildBLAS) noexcept override {
+        // The reason for a miss is already in the error sink (RecordAssetFailure
+        // inside the helper); the handle is the whole answer.
+        const Result<Spawned<Physics::KinematicBodyID>> spawned = SpawnKinematicRawResult(primitiveChain, buildBLAS);
+        return spawned.HasValue() ? spawned.value : Spawned<Physics::KinematicBodyID> {};
+    }
+
+    auto SpawnKinematicRawResult(const ChainInNode* primitiveChain, bool buildBLAS) noexcept -> Result<Spawned<Physics::KinematicBodyID>> {
         PrefabFactory::SpawnParams params {};
         params.createPhysics      = true;
         params.isStaticPhysics    = true;
@@ -2668,12 +2743,12 @@ class Engine final:
         const auto comp = m_engine->Registry().Get<Components::KinematicBodyComponent>(ent.value);
         if (!comp || comp->bodyID == Physics::KinematicBodyID {}) {
             m_engine->Registry().Destroy(ent.value);
-            return RecordSpawnFailure(Error::InvalidArgument, "IAssetLibrary::SpawnKinematic", "Physics body creation failed");
+            return RecordAssetFailure(Error::InvalidArgument, "IAssetLibrary::SpawnKinematic", "Physics body creation failed");
         }
         return Spawned<Physics::KinematicBodyID> {.entity = ent.value, .body = comp->bodyID};
     }
 
-    [[nodiscard]] Option<EnvironmentImageInfo> FindEnvironmentImage(StringView key) const noexcept override {
+    Option<EnvironmentImageInfo> FindEnvironmentImage(StringView key) const noexcept override {
         const std::optional<EnvironmentImageView> view = Library().FindEnvironmentImage(std::string_view(key));
         if (!view.has_value()) return std::nullopt;
         return EnvironmentImageInfo {
@@ -2685,14 +2760,21 @@ class Engine final:
         };
     }
 
-    [[nodiscard]] Span<const float> EnvironmentPixels(StringView key) const noexcept override {
+    Span<const float> EnvironmentPixels(StringView key) const noexcept override {
         const std::optional<EnvironmentImageView> view = Library().FindEnvironmentImage(std::string_view(key));
         if (!view.has_value()) return {};
         return Span<const float>(view->rgba);
     }
 
     void ClearCache() noexcept override { Library().ClearCache(); }
-    Result<void> CacheCollisionMesh(const ChainInNode* chain) noexcept override {
+    bool CacheCollisionMesh(const ChainInNode* chain) noexcept override {
+        const Result<void> result = CacheCollisionMeshResult(chain);
+        if (result.HasValue()) return true;
+        RecordAssetFailure(result.error, "IAssetLibrary::CacheCollisionMesh", "collision mesh rejected");
+        return false;
+    }
+
+    auto CacheCollisionMeshResult(const ChainInNode* chain) noexcept -> Result<void> {
         const auto info = ReadNode<CollisionMeshInfo>(chain);
         if (!info.HasValue()) return info.error;
         const auto& mesh = info.value;
@@ -2706,12 +2788,25 @@ class Engine final:
         if (!Library().CacheCollisionMesh(mesh.id, std::move(geometry))) return Error::InvalidArgument;
         return {};
     }
-    Result<CollisionMeshInfo> GetCollisionMesh(CollisionAssetID id) const noexcept override {
+    Option<CollisionMeshInfo> GetCollisionMesh(CollisionAssetID id) const noexcept override {
+        const Result<CollisionMeshInfo> mesh = GetCollisionMeshResult(id);
+        if (!mesh.HasValue()) return std::nullopt;
+        return mesh.value;
+    }
+
+    auto GetCollisionMeshResult(CollisionAssetID id) const noexcept -> Result<CollisionMeshInfo> {
         const auto mesh = Library().FindCollisionMesh(id);
         if (!mesh) return Error::AssetNotCached;
         return CollisionMeshInfo {.id = id, .vertices = mesh->vertices, .indices = mesh->indices};
     }
-    Result<void> CacheEnvironmentImage(const ChainInNode* chain) noexcept override {
+    bool CacheEnvironmentImage(const ChainInNode* chain) noexcept override {
+        const Result<void> result = CacheEnvironmentImageResult(chain);
+        if (result.HasValue()) return true;
+        RecordAssetFailure(result.error, "IAssetLibrary::CacheEnvironmentImage", "environment image rejected");
+        return false;
+    }
+
+    auto CacheEnvironmentImageResult(const ChainInNode* chain) noexcept -> Result<void> {
         const auto info = ReadNode<EnvironmentImageCacheInfo>(chain);
         if (!info.HasValue()) return info.error;
         const auto& desc = info.value;
@@ -2727,7 +2822,13 @@ class Engine final:
         if (!Library().CacheEnvironmentImage(Text(desc.key), std::move(image))) return Error::InvalidArgument;
         return {};
     }
-    Result<EnvironmentImageCacheInfo> GetEnvironmentImage(StringView key) const noexcept override {
+    Option<EnvironmentImageCacheInfo> GetEnvironmentImage(StringView key) const noexcept override {
+        const Result<EnvironmentImageCacheInfo> image = GetEnvironmentImageResult(key);
+        if (!image.HasValue()) return std::nullopt;
+        return image.value;
+    }
+
+    auto GetEnvironmentImageResult(StringView key) const noexcept -> Result<EnvironmentImageCacheInfo> {
         if (!Valid(key)) return Error::NullArgument;
         const auto image = Library().FindEnvironmentImage(Text(key));
         if (!image) return Error::AssetNotCached;
@@ -2741,7 +2842,14 @@ class Engine final:
             .contentHash  = image->contentHash,
         };
     }
-    Result<uint64_t> RegisterPrefab(const ChainInNode* chain) noexcept override {
+    uint64_t RegisterPrefab(const ChainInNode* chain) noexcept override {
+        const Result<uint64_t> hash = RegisterPrefabResult(chain);
+        if (hash.HasValue()) return hash.value;
+        RecordAssetFailure(hash.error, "IAssetLibrary::RegisterPrefab", "prefab registration rejected");
+        return 0;
+    }
+
+    auto RegisterPrefabResult(const ChainInNode* chain) noexcept -> Result<uint64_t> {
         const auto info = ReadNode<PrefabRegistrationInfo>(chain);
         if (!info.HasValue()) return info.error;
         const auto& desc = info.value;
@@ -2919,7 +3027,14 @@ class Engine final:
         return hash;
     }
 
-    Result<uint64_t> ReplacePrefabGPUResources(const ChainInNode* chain) noexcept override {
+    uint64_t ReplacePrefabGPUResources(const ChainInNode* chain) noexcept override {
+        const Result<uint64_t> revision = ReplacePrefabGPUResourcesResult(chain);
+        if (revision.HasValue()) return revision.value;
+        RecordAssetFailure(revision.error, "IAssetLibrary::ReplacePrefabGPUResources", "GPU resource replacement rejected");
+        return 0;
+    }
+
+    auto ReplacePrefabGPUResourcesResult(const ChainInNode* chain) noexcept -> Result<uint64_t> {
         const auto info = ReadNode<PrefabGPUReplacementInfo>(chain);
         if (!info.HasValue()) return info.error;
         const auto& desc = info.value;
