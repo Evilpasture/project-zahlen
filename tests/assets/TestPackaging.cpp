@@ -4,7 +4,7 @@
 #include "TestsFramework.hpp"
 #include <FileSystem/VFS.hpp>
 #include <Zahlen/Render/CookedFormats.hpp>
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
 #include <expected>
 
 namespace {

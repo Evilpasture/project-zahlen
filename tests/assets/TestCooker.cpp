@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <FileSystem/VFS.hpp>
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Render/CookedFormats.hpp>
 #include "TestsFramework.hpp"
 #include "helpers/CookerFixture.hpp"

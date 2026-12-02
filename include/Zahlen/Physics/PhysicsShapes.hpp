@@ -11,7 +11,8 @@
 // zero-allocation compile-time sibling: children live in a tuple, CreateBody
 // stamps a node array on the stack, and no vector is ever owned.
 
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Physics/PhysicsIDs.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 // COM::Span is this header's borrowed-storage spelling: fixed layout, no
 // ownership, trivially copyable. Sanctioned in configure/check_com_boundary.py.

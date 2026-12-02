@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Core/ErrorCode.hpp>
 #include <Zahlen/Core/Optional.hpp>
 #include <Zahlen/ECS/Entity.hpp>

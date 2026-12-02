@@ -4,7 +4,8 @@
 #include "AssetUpload.hpp"
 #include "BSPMaterial.hpp"
 #include "BSPPreparation.hpp"
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Physics/PhysicsIDs.hpp>
 #include <Zahlen/Math/Geometry2D.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <algorithm>

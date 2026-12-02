@@ -6,7 +6,9 @@
 #include <Terrain/TerrainComponents.hpp>
 #include <Zahlen/Audio/AudioTypes.hpp>
 #include <Zahlen/Core/Array.hpp>
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Physics/PhysicsIDs.hpp>
 #include <Zahlen/Core/COM/Types.hpp>
 #include <Zahlen/Core/ErrorCode.hpp>
 #include <Zahlen/Core/Format.hpp>

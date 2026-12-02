@@ -37,7 +37,9 @@
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/COM/IState.hpp>
 #include <Zahlen/Config.hpp>
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Physics/PhysicsIDs.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/Reflection/CanonicalName.hpp>

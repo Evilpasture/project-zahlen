@@ -9,7 +9,8 @@
 // modifiers). Never crosses the COM boundary. Appearance is material-first: no
 // material slice resolves to COM::SystemMaterials::Default.
 
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Vec3.hpp>

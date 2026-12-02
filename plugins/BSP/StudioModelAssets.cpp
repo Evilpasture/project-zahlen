@@ -3,7 +3,7 @@
 #include "StudioModelAssets.hpp"
 #include "AssetUpload.hpp"
 #include "StudioMaterial.hpp"
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>

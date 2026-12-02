@@ -20,7 +20,9 @@
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Config.hpp>
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Physics/PhysicsIDs.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/ErrorCode.hpp>
 #include <Zahlen/ECS/Entity.hpp>

@@ -14,7 +14,7 @@
 // to no single subsystem -- transform, naming, hierarchy, tags, motor state.
 
 #include <Zahlen/Audio/AudioComponents.hpp>
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Input/Input.hpp>

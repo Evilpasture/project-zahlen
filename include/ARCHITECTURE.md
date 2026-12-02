@@ -285,7 +285,9 @@ remaining "handle" spellings in the tree are OS/API words (`CloseHandle`,
 | :--- | :--- | :--- |
 | `EnumFlag`, `EnableEnumFlags<Enum>` | `Zahlen/Core/EnumFlags.hpp` | any header with a flags enum |
 | `ResourceID` | `Zahlen/Core/ResourceID.hpp` | self-initializing opaque ID wrapper (`IsValid()`, `explicit operator bool()`, `<=>`, `std::hash`) |
-| `AssetID`, `MaterialID`, `CollisionAssetID`, `HashAssetID`, `HashMaterialID`, `HashCollisionAssetID` | `Zahlen/Core/AssetID.hpp` | asset-facing headers and the components that hold a reference |
+| `AssetID`, `HashAssetID`, `HashAssetPath` | `Zahlen/Asset/AssetID.hpp` | asset-facing headers and the components that hold a reference |
+| `MaterialID`, `HashMaterialID` | `Zahlen/Render/RenderIDs.hpp` | material-facing headers and the components that hold a reference |
+| `CollisionAssetID`, `HashCollisionAssetID` | `Zahlen/Physics/PhysicsIDs.hpp` | physics- and prefab-facing headers that hold a reference |
 | `ScissorRect`, `ViewportRect` (with `Extent2D`, `Offset2D`) | `Zahlen/Math/Geometry2D.hpp` | GUI, windowing and renderer alike |
 | `VertexPosition`, `VertexTangentFrame`, `VertexSurface`, `VertexSkin`, `PackedRGBA8`, `Packed1010102`, `PackedHalf2` | `Zahlen/Render/Vertex.hpp` | the cooker and both consumers of a vertex |
 | `VoiceID`, `AudioBus`, `AudioBusID`, `AudioAttenuationModel`, `AudioPlaybackMode`, `AudioReverbPreset`, `AudioAttenuationDesc`, `AudioOcclusionDesc`, `AudioReverbConfig`, `AudioFilterType`, `AudioWaveformType`, `AudioNoiseType` | `Zahlen/Audio/AudioTypes.hpp` | audio and its callers; no renderer is involved |

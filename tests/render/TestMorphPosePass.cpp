@@ -51,7 +51,8 @@
 #include <Animation/Context.hpp>
 #include <Animation/Components.hpp>
 #include <Animation/PrefabRig.hpp>
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>

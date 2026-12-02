@@ -14,7 +14,7 @@
 // that links the engine's objects, so it reads them; the header is not exported,
 // which is what keeps them out of the API.
 #include <FileSystem/VFS.hpp>
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Render/CookedFormats.hpp>
 #include <Zahlen/Threading/Mutex.hpp>
 #include <Zahlen/Error.hpp>

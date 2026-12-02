@@ -6,8 +6,9 @@
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Core/BuildMode.hpp>
 #include <Zahlen/Core/ByteSink.hpp>
-#include <Zahlen/Core/ValidationMode.hpp>
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Render/ValidationMode.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Core/ErrorCode.hpp>
 #include <Zahlen/Core/Optional.hpp>
 #include <Zahlen/Core/String.hpp>

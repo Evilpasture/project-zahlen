@@ -3,7 +3,7 @@
 
 #include "render/RenderLog.hpp"
 #include "render/TextureManager.hpp"
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Core/Reflection/Annotations.hpp>
 #include <Zahlen/Log.hpp>

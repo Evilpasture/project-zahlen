@@ -11,7 +11,7 @@
 
 #include <Zahlen/Audio/AudioValues.hpp>
 #include <Zahlen/COM/Types.hpp>
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>

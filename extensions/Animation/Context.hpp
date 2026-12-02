@@ -5,7 +5,7 @@
 #include <Animation/AnimationID.hpp>
 #include <Animation/PrefabRig.hpp>
 #include <Zahlen/Common.h>
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Core/Optional.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Math/Quat.hpp>

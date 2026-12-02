@@ -11,7 +11,7 @@
 // here rather than in Engine/Components.hpp for the same reason -- it is the
 // simulation's own enum, not a scene-vocabulary word.
 
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Math/Quat.hpp>

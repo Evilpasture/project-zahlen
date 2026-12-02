@@ -15,7 +15,7 @@
 // boundary by value and by const reference.
 
 #include <Zahlen/Audio/AudioTypes.hpp>
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <cstddef>

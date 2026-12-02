@@ -16,7 +16,8 @@
 // or creation descriptors, vtable methods accept const ChainInNode* so size
 // and layout drift is caught at the boundary rather than assumed.
 
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Types.hpp>
 #include <Zahlen/ECS/Entity.hpp>

@@ -3,7 +3,8 @@
 
 #pragma once
 
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Render/AssetDefaults.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>

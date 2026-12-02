@@ -4,7 +4,7 @@
 #pragma once
 
 #include <Zahlen/Core/ErrorCode.hpp>
-#include <Zahlen/Core/PresentTiming.hpp>
+#include <Zahlen/Render/PresentTiming.hpp>
 #include <array>
 #include <cstdint>
 #include <expected>

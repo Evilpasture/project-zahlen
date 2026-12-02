@@ -21,8 +21,6 @@ typedef enum ZHLN_BufferFlags : uint8_t {
     ZHLN_BUFFER_WRITABLE   = 1 << 3,
 } ZHLN_BufferFlags;
 
-typedef enum ZHLN_OwnerType : uint8_t { ZHLN_OWNER_NONE = 0, ZHLN_OWNER_PHYSICS_WORLD = 1, ZHLN_OWNER_ECS_REGISTRY = 2 } ZHLN_OwnerType;
-
 typedef struct ZHLN_BufferView {
     void*    buf;
     void*    obj;
@@ -37,6 +35,9 @@ typedef struct ZHLN_BufferView {
     size_t   strides[4];
 
     uint32_t flags;
+    // Opaque producer cookie. Zero means "no owner named". The engine does not
+    // interpret this value; the subsystem that hands out the view defines what
+    // it stores here.
     uint32_t owner_type;
 } ZHLN_BufferView;
 

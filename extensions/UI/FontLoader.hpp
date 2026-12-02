@@ -5,7 +5,7 @@
 #pragma once
 
 #include <Zahlen/Common.h>
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Core/Description.hpp>
 #include <Zahlen/Core/ErrorCode.hpp>
 #include <Zahlen/GUI/Font.hpp>

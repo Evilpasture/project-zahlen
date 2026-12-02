@@ -5,7 +5,7 @@ module;
 
 #include <Animation/PrefabRig.hpp>
 #include <CharacterController/CharacterComponents.hpp>
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Matrix.hpp>

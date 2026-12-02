@@ -8,7 +8,7 @@
 // only. Physics.hpp includes this header, so existing code sees the same types
 // in the same namespace.
 
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
 // COM::Option is the boundary spelling of an optional field (constraint
 // pivots, motor targets); sanctioned in configure/check_com_boundary.py.
 #include <Zahlen/Core/COM/Types.hpp>

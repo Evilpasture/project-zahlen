@@ -8,7 +8,7 @@
 #include "vulkan/FormatTags.hpp" // Format::R8G8B8A8_SRGB, the headless target format
 #include "vulkan/presentation/PresentPacer.hpp"
 #include "vulkan/PresentationOutcome.hpp"
-#include <Zahlen/Core/PresentTiming.hpp>
+#include <Zahlen/Render/PresentTiming.hpp>
 #include <Zahlen/Error.hpp>
 #include <cstdint>
 #include <optional>

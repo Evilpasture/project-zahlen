@@ -33,7 +33,7 @@
 #include "vulkan/graph/RenderPassDecl.hpp"
 #include "vulkan/pipeline/ComputePass.hpp"
 #include <Zahlen/Core/Array.hpp>
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Core/Defer.hpp>
 #include <Zahlen/Core/HashMap.hpp>
 #include <Zahlen/Core/MemoryPool.hpp>

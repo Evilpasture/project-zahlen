@@ -7,7 +7,7 @@
 #include <Zahlen/Core/LogLevel.hpp>
 #include <Zahlen/Core/BuildMode.hpp>
 #include <Zahlen/Core/ByteSink.hpp>
-#include <Zahlen/Core/ValidationMode.hpp>
+#include <Zahlen/Render/ValidationMode.hpp>
 #include <bit>
 #include <cstdint>
 #include <span>
