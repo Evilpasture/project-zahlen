@@ -98,7 +98,9 @@ not in the reusable Zahlen wire-protocol extension.
 > `<Zahlen/{App,AppOutcome,ConfigCli,HostRunner}.hpp>`.
 
 `configure/check_core_layer_boundary.py` enforces the source/header half of this
-rule during CMake configuration. It scans module imports and resolves headers
+rule during CMake configuration. `configure/check_core_purity.py` enforces the
+inward half: no header under `include/Zahlen/Core/` includes a domain subsystem
+or defines a type whose name carries a domain marker. It scans module imports and resolves headers
 against the optional layers' and `app/include/`'s public include roots, so both
 a spelled path and a short include such as `#include <Zahlen/App.hpp>` or
 `#include <json/JSON.hpp>` are caught, with no application-facade exception.

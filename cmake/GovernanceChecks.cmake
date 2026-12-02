@@ -6,6 +6,7 @@
 # The repository's invariants, enforced at configure time by the checks in
 # configure/:
 #   - check_core_layer_boundary.py  (src/, include/, modules/ never consume optional layers)
+#   - check_core_purity.py          (include/Zahlen/Core/ includes and defines no domain subsystem types)
 #   - check_layer_dag.py            (plugins/ and extensions/ never consume gameplay/)
 #   - check_tests_public_api.py     (tests/ only consumes public headers)
 #   - check_test_scene_coupling.py  (render suites state their scene through the test recipe

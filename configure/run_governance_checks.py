@@ -73,6 +73,7 @@ SKIP_DIRS = frozenset({".git", "build", "target", "__pycache__", ".cache", "node
 # historical display order before printing/caching.
 HISTORICAL_PYTHON_ORDER: tuple[str, ...] = (
     "check_core_layer_boundary.py",
+    "check_core_purity.py",
     "check_layer_dag.py",
     "check_tests_public_api.py",
     "check_test_scene_coupling.py",
@@ -103,6 +104,7 @@ SCHEDULE_PYTHON_ORDER: tuple[str, ...] = (
     "check_module_linkage.py",
     "check_layer_dag.py",
     "check_core_layer_boundary.py",
+    "check_core_purity.py",
     "check_macro_governance.py",
     "check_subsystem_boundaries.py",
     "check_pimpl_encapsulation.py",

@@ -173,17 +173,6 @@ enum class PrefabSpawnFlags : uint32_t {
     BoxColliders          = 1u << 2,
 };
 
-// The one engine-provided material. A spawn chain without a MaterialID or
-// MaterialConfig slice resolves to this: neutral matte gray
-// (baseColor 1,1,1,1, roughness 0.5, metallic 0). A host that wants a
-// different appearance registers its own material and passes the ID or the
-// config.
-namespace SystemMaterials {
-[[nodiscard]] constexpr auto Default() noexcept -> MaterialID {
-    return HashMaterialID("system/default");
-}
-} // namespace SystemMaterials
-
 template <typename T> inline constexpr bool AssetWireValue = std::is_standard_layout_v<T> && std::is_trivially_copyable_v<T>;
 static_assert(AssetWireValue<PrefabBoundsInfo> && AssetWireValue<PrefabPartBoundsInfo>);
 static_assert(AssetWireValue<PrefabCSGModifierInfo>);

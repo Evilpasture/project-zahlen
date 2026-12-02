@@ -69,6 +69,17 @@ using MaterialID = ResourceID<MaterialTag, 0>;
     return MaterialID {Hash64(name)};
 }
 
+// The one engine-provided material. A spawn chain without a MaterialID or
+// MaterialConfig slice resolves to this: neutral matte gray
+// (baseColor 1,1,1,1, roughness 0.5, metallic 0). A host that wants a
+// different appearance registers its own material and passes the ID or the
+// config.
+namespace SystemMaterials {
+[[nodiscard]] constexpr auto Default() noexcept -> MaterialID {
+    return HashMaterialID("system/default");
+}
+} // namespace SystemMaterials
+
 static_assert(sizeof(MaterialID) == 8 && std::is_standard_layout_v<MaterialID> && std::is_trivially_copyable_v<MaterialID>);
 
 namespace SystemTextures {

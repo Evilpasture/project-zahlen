@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "PrefabFactoryInternal.hpp"
-#include <Zahlen/COM/AssetTypes.hpp>
+#include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Matrix.hpp>
@@ -425,7 +425,7 @@ namespace {
     constexpr float                 systemRough   = 0.5f;
     constexpr float                 systemMetal   = 0.0f;
     const ProceduralMaterialRecipe  recipe {.color = systemColor, .roughness = systemRough, .metallic = systemMetal};
-    const MaterialID                matAsset = COM::SystemMaterials::Default();
+    const MaterialID                matAsset = SystemMaterials::Default();
     if (assets.FindProceduralMaterial(matAsset).has_value()) {
         if (const auto gpu = gfx.GetGPUMaterial(matAsset)) {
             return {matAsset, *gpu};

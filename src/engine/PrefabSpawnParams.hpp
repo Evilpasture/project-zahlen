@@ -7,7 +7,7 @@
 // from orthogonal COM::InChain spawn slices (Physics::Pose, Physics::DynamicMotion,
 // DrawFlags, PrefabSpawnFlags, MaterialID, MaterialConfig, and role-legal Physics
 // modifiers). Never crosses the COM boundary. Appearance is material-first: no
-// material slice resolves to COM::SystemMaterials::Default.
+// material slice resolves to ZHLN::SystemMaterials::Default.
 
 #include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
