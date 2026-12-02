@@ -239,7 +239,8 @@ class ZHLN_STATIC_API App {
     //
     // Mounting is configuration, not a lifecycle event, so it is a fluent call
     // on the App rather than a callback: there is nothing to wait for and no
-    // engine involved. A mount that fails is remembered and reported by Run().
+    // engine involved. A mount that fails is logged at the call, with the
+    // mounted path and the error code.
     auto MountPak(std::string_view pakPath) -> App&;
     auto MountDirectory(std::string_view hostPath, std::string_view virtualPrefix = {}, bool caseInsensitive = false) -> App&;
 
@@ -526,9 +527,8 @@ class ZHLN_STATIC_API App {
     uint32_t                                        _maxFrames = 0;
 
     // mutable: Run() is const and still has to own (or lazily build) the
-    // context, and a mount failure recorded before Run() must survive it.
+    // context.
     mutable std::shared_ptr<AssetContext> _assets;
-    mutable std::optional<ErrorCode>      _assetError;
 };
 
 } // namespace ZHLN

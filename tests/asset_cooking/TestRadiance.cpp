@@ -307,18 +307,18 @@ struct RadianceTestSuite {
             const auto visibleSky = image.rgba;
             ZHLN::AssetCooking::PrepareEnvironmentImage(image);
             const size_t hotspot = (32u * 128u + 52u) * 4u;
-            if (!image.sun || image.lightingRgba.size() != image.rgba.size() ||
+            if (!image.hasSun || image.lightingRgba.size() != image.rgba.size() ||
                 !ZHLN::Test::ExpectEq(image.rgba[hotspot], 50000.0f) ||
                 !ZHLN::Test::ExpectLt(image.lightingRgba[hotspot], 1.0f) ||
-                !ZHLN::Test::ExpectGt(image.sun->irradiance[0], 30.0f) ||
-                !ZHLN::Test::ExpectLt(image.sun->direction[2], -0.4f) ||
+                !ZHLN::Test::ExpectGt(image.sun.irradiance[0], 30.0f) ||
+                !ZHLN::Test::ExpectLt(image.sun.direction[2], -0.4f) ||
                 !std::ranges::equal(image.rgba, visibleSky)) {
                 return std::unexpected(RadianceTestError::CookedRoundTripFailed);
             }
             // N=+Z faces away from the extracted sun. Its diffuse SH must be
             // the original flat RGB sky, not the teal/clamped SH of the spike.
             for (int channel = 0; channel < 3; ++channel) {
-                const auto& sh = image.sun->diffuseSH;
+                const auto& sh = image.sun.diffuseSH;
                 const float irradiance = sh[0][channel] * 0.282095f + sh[2][channel] * 0.488603f + sh[6][channel] * 0.630784f;
                 if (std::abs(irradiance - visibleSky[channel]) > 0.005f)
                     return std::unexpected(RadianceTestError::CookedRoundTripFailed);
@@ -328,12 +328,12 @@ struct RadianceTestSuite {
             ZHLN::AssetCooking::PrepareEnvironmentImage(image);
             const auto cooked = ZHLN::AssetCooking::EncodeCookedRadiance(image);
             auto restored = ZHLN::AssetCooking::DecodeRadiance(cooked);
-            if (cooked.empty() || !restored || !restored->sun || restored->contentHash == 0 ||
+            if (cooked.empty() || !restored || !restored->hasSun || restored->contentHash == 0 ||
                 !std::ranges::equal(restored->rgba, image.rgba) ||
                 !std::ranges::equal(restored->lightingRgba, image.lightingRgba) ||
-                !ZHLN::Test::ExpectEq(restored->sun->direction[0], image.sun->direction[0]) ||
-                !ZHLN::Test::ExpectEq(restored->sun->irradiance[1], image.sun->irradiance[1]) ||
-                !ZHLN::Test::ExpectEq(restored->sun->diffuseSH[3][2], image.sun->diffuseSH[3][2])) {
+                !ZHLN::Test::ExpectEq(restored->sun.direction[0], image.sun.direction[0]) ||
+                !ZHLN::Test::ExpectEq(restored->sun.irradiance[1], image.sun.irradiance[1]) ||
+                !ZHLN::Test::ExpectEq(restored->sun.diffuseSH[3][2], image.sun.diffuseSH[3][2])) {
                 return std::unexpected(RadianceTestError::CookedRoundTripFailed);
             }
             // Cooked metadata/lengths must not be treated as trusted input.
@@ -359,13 +359,13 @@ struct RadianceTestSuite {
             std::memcpy(legacy.data(), header.data(), sizeof(header));
             std::memcpy(legacy.data() + sizeof(header), image.rgba.data(), image.rgba.size() * sizeof(float));
             auto prepared = ZHLN::AssetCooking::DecodeRadiance(legacy);
-            if (!prepared || !prepared->sun || prepared->lightingRgba.size() != image.rgba.size() ||
+            if (!prepared || !prepared->hasSun || prepared->lightingRgba.size() != image.rgba.size() ||
                 !ZHLN::Test::ExpectEq(prepared->rgba[(32u * 128u + 52u) * 4u], 50000.0f)) {
                 return std::unexpected(RadianceTestError::CookedRoundTripFailed);
             }
             const auto newFormat = ZHLN::AssetCooking::EncodeCookedRadiance(*prepared);
             auto reloaded = ZHLN::AssetCooking::DecodeRadiance(newFormat);
-            if (!reloaded || !reloaded->sun || !ZHLN::Test::ExpectEq(reloaded->contentHash, prepared->contentHash) ||
+            if (!reloaded || !reloaded->hasSun || !ZHLN::Test::ExpectEq(reloaded->contentHash, prepared->contentHash) ||
                 !std::ranges::equal(reloaded->lightingRgba, prepared->lightingRgba)) {
                 return std::unexpected(RadianceTestError::CookedRoundTripFailed);
             }
@@ -375,10 +375,10 @@ struct RadianceTestSuite {
         std::expected<void, ZHLN::ErrorCode> multiple_bright_sources_stay_in_ordinary_ibl() {
             auto image = HotspotEnvironment(true);
             ZHLN::AssetCooking::PrepareEnvironmentImage(image);
-            if (image.sun || !image.lightingRgba.empty()) return std::unexpected(RadianceTestError::DecodeFailed);
+            if (image.hasSun || !image.lightingRgba.empty()) return std::unexpected(RadianceTestError::DecodeFailed);
             const auto cooked = ZHLN::AssetCooking::EncodeCookedRadiance(image);
             auto decoded = ZHLN::AssetCooking::DecodeRadiance(cooked);
-            if (!decoded || decoded->sun || !decoded->lightingRgba.empty() ||
+            if (!decoded || decoded->hasSun || !decoded->lightingRgba.empty() ||
                 !std::ranges::equal(decoded->rgba, image.rgba)) return std::unexpected(RadianceTestError::DecodeFailed);
             return {};
         }
@@ -391,7 +391,7 @@ struct RadianceTestSuite {
                 return std::unexpected(decoded.error());
             }
             if (!ZHLN::Test::ExpectEq(decoded->width, 2u) || !ZHLN::Test::ExpectEq(decoded->height, 1u) ||
-                !ZHLN::Test::ExpectEq(decoded->rgba.size(), 8u) || decoded->sun || !decoded->lightingRgba.empty()) {
+                !ZHLN::Test::ExpectEq(decoded->rgba.size(), 8u) || decoded->hasSun || !decoded->lightingRgba.empty()) {
                 return std::unexpected(RadianceTestError::DecodeFailed);
             }
             // sRGB 128 must become ~0.216, not 128/255 or stb_image's

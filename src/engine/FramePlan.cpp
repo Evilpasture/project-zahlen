@@ -74,23 +74,26 @@ auto FramePlan::InsertAfter(std::string_view anchor, FramePhase phase, std::stri
     return Compose(std::span<const ModuleStep>(&step, 1));
 }
 
-void FramePlan::Execute(Engine& engine, float dt, FrameContext& ctx) const {
+auto FramePlan::Execute(Engine& engine, float dt, const FrameContext& ctx) const -> std::expected<void, ErrorCode> {
     // A frame runs the steps that were in the plan when it started: a step that
     // composes into this plan -- a host callback installing a module, say --
     // takes effect on the next tick. The bound is re-read because a Clear()
     // during the frame would otherwise be indexed straight past the end.
-    // A step that sets ctx.error ends the frame: later steps must not run
+    // A step that returns an error ends the frame: later steps must not run
     // against a half-finished or unrecoverable frame. The error itself is
-    // returned by Engine::Tick, not stored as a binary status.
+    // returned, not stored as a binary status.
     const size_t stepCount = _steps.size();
     for (size_t i = 0; i < stepCount; ++i) {
-        if (i >= _steps.size() || ctx.error.has_value()) {
+        if (i >= _steps.size()) {
             break;
         }
         if (const FrameStepFn run = _steps[i].run; run != nullptr) {
-            run(engine, dt, ctx);
+            if (const auto step = run(engine, dt, ctx); !step) {
+                return std::unexpected(step.error());
+            }
         }
     }
+    return {};
 }
 
 auto FramePlan::Count() const noexcept -> size_t {

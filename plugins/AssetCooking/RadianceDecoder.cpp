@@ -42,10 +42,10 @@ using RadianceMap = EnvironmentImage;
             hash ^= Hash64(static_cast<const char*>(bytes), size) + kGolden64 + (hash << 6) + (hash >> 2);
         };
         mix(image.lightingRgba.data(), image.lightingRgba.size() * sizeof(float));
-        if (image.sun) {
-            mix(image.sun->direction.data(), sizeof(image.sun->direction));
-            mix(image.sun->irradiance.data(), sizeof(image.sun->irradiance));
-            mix(image.sun->diffuseSH.data(), sizeof(image.sun->diffuseSH));
+        if (image.hasSun) {
+            mix(image.sun.direction.data(), sizeof(image.sun.direction));
+            mix(image.sun.irradiance.data(), sizeof(image.sun.irradiance));
+            mix(image.sun.diffuseSH.data(), sizeof(image.sun.diffuseSH));
         }
     }
     return hash == 0 ? 1 : hash;
@@ -396,7 +396,8 @@ auto DecodePrepared(std::span<const std::byte> bytes) -> std::expected<RadianceM
                 sun.diffuseSH[c][channel] = value;
             }
         }
-        map.sun = sun;
+        map.sun   = sun;
+        map.hasSun = true;
     }
     for (const auto& panorama: {std::span<const float> {map.rgba}, std::span<const float> {map.lightingRgba}}) {
         for (size_t i = 0; i < panorama.size(); i += 4) {

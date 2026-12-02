@@ -436,7 +436,7 @@ struct PhysicsTestSuite {
             const auto hinge = sim.CreateConstraint(
                 anchor.value, bob.value,
                 ZHLN::Physics::HingeConstraint {
-                    .pivot       = FVec3 {0.0f, 10.0f, 0.0f},
+                    .pivot        = FVec3 {0.0f, 10.0f, 0.0f},
                     .axis        = FVec3 {0.0f, 0.0f, 1.0f},
                     .minAngle    = ZHLN::RadF {-std::numbers::pi_v<float> * 0.5f},
                     .maxAngle    = ZHLN::RadF {std::numbers::pi_v<float> * 0.5f},
@@ -454,6 +454,7 @@ struct PhysicsTestSuite {
             const auto slider = sim.CreateConstraint(
                 sliderAnchor.value, sliderBody.value,
                 ZHLN::Physics::SliderConstraint {
+                    .space          = ZHLN::Physics::ConstraintSpace::WorldSpace,
                     .pivot          = FVec3 {0.0f, 6.0f, 0.0f},
                     .axis           = FVec3 {1.0f, 0.0f, 0.0f},
                     .minPosition    = -2.0f,

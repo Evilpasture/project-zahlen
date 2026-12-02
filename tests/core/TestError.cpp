@@ -299,7 +299,7 @@ struct ErrorTestSuite {
                 return std::unexpected(CodecError::CorruptedStream);
             }
             const ZHLN::COM::ErrorRecord& record = read.value;
-            if (record.code != ZHLN::ErrorCode(CodecError::CorruptedStream)) {
+            if (record.ToErrorCode() != ZHLN::ErrorCode(CodecError::CorruptedStream)) {
                 return std::unexpected(CodecError::CorruptedStream);
             }
             if (std::string_view(record.detail) != "part 3: activeMorphCount=6 > 4") {
@@ -338,7 +338,7 @@ struct ErrorTestSuite {
                 return std::unexpected(CodecError::CorruptedStream);
             }
             const ZHLN::COM::ErrorRecord& record = seededLast.value;
-            if (record.code != ZHLN::ErrorCode(NetworkError::HostUnreachable) || std::string_view(record.detail) != "connect timed out") {
+            if (record.ToErrorCode() != ZHLN::ErrorCode(NetworkError::HostUnreachable) || std::string_view(record.detail) != "connect timed out") {
                 return std::unexpected(CodecError::CorruptedStream);
             }
             // The seeded registry is a fresh object, not the one that was passed in.

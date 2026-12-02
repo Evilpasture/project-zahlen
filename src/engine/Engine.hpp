@@ -305,8 +305,8 @@ class Engine {
   private:
     friend class COM::Engine;
 
-    static void EvaluateInput(Engine& engine, float dt, FrameContext& ctx);
-    static void Present(Engine& engine, float dt, FrameContext& ctx);
+    static auto EvaluateInput(Engine& engine, float dt, const FrameContext& ctx) -> std::expected<void, ErrorCode>;
+    static auto Present(Engine& engine, float dt, const FrameContext& ctx) -> std::expected<void, ErrorCode>;
 
     // Consume window-input resize notifications during the event pump. The
     // application and bespoke hosts never need to inspect ECS resize flags.

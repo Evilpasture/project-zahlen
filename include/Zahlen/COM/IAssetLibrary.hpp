@@ -67,7 +67,9 @@ struct IAssetImporter;
 template <typename T>
 concept VisualSpawnSlice =
     std::same_as<std::remove_cvref_t<T>, Physics::Pose> ||
-    std::same_as<std::remove_cvref_t<T>, SpawnVisualOverride> ||
+    std::same_as<std::remove_cvref_t<T>, ColorOverride> ||
+    std::same_as<std::remove_cvref_t<T>, RoughnessOverride> ||
+    std::same_as<std::remove_cvref_t<T>, MetallicOverride> ||
     std::same_as<std::remove_cvref_t<T>, DrawFlags> ||
     std::same_as<std::remove_cvref_t<T>, ZHLN::MaterialID> ||
     std::same_as<std::remove_cvref_t<T>, MaterialConfig>;
@@ -377,7 +379,7 @@ struct IAssetLibrary : IObject {
             .extent       = {.width = img.width, .height = img.height},
             .rgba         = Span<const float>(img.rgba.data(), img.rgba.size()),
             .lightingRgba = Span<const float>(img.lightingRgba.data(), img.lightingRgba.size()),
-            .sun          = img.sun ? Option<EnvironmentSun>(*img.sun) : Option<EnvironmentSun>{},
+            .sun          = img.hasSun ? Option<EnvironmentSun>(img.sun) : Option<EnvironmentSun> {},
             .contentHash  = img.contentHash,
         }));
     }

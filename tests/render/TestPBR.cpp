@@ -432,8 +432,8 @@ struct PBRTestSuite {
             hotspot.rgba[pixel + 1] = 38000.0f;
             hotspot.rgba[pixel + 2] = 12000.0f;
             ZHLN::AssetCooking::PrepareEnvironmentImage(hotspot);
-            if (!hotspot.sun || hotspot.lightingRgba.empty()) return std::unexpected(PBRTestError::EnvironmentBakeFailed);
-            const auto expectedSun = *hotspot.sun;
+            if (!hotspot.hasSun || hotspot.lightingRgba.empty()) return std::unexpected(PBRTestError::EnvironmentBakeFailed);
+            const auto expectedSun = hotspot.sun;
             auto& assets = *engine->Assets();
             if (!assets.CacheEnvironmentImage("pbr_flat_hdr", std::move(flat)) ||
                 !assets.CacheEnvironmentImage("pbr_compact_hdr", std::move(hotspot))) {
@@ -577,8 +577,8 @@ struct PBRTestSuite {
             env.rgba[hot + 1] = 38000.0f;
             env.rgba[hot + 2] = 12000.0f;
             ZHLN::AssetCooking::PrepareEnvironmentImage(env);
-            if (!env.sun) return std::unexpected(PBRTestError::EnvironmentBakeFailed);
-            const auto sunDirection = env.sun->direction;
+            if (!env.hasSun) return std::unexpected(PBRTestError::EnvironmentBakeFailed);
+            const auto sunDirection = env.sun.direction;
             if (!engine->Assets()->CacheEnvironmentImage("pbr_shadowed_hdr", std::move(env)))
                 return std::unexpected(PBRTestError::EnvironmentBakeFailed);
             ZHLN::Components::EnvironmentMapComponent environment;
@@ -650,7 +650,7 @@ struct PBRTestSuite {
                 env.rgba[i + 3] = 1.0f;
             }
             ZHLN::AssetCooking::PrepareEnvironmentImage(env);
-            if (env.sun ||
+            if (env.hasSun ||
                 !engine->Assets()->CacheEnvironmentImage("pbr_black_emissive_flat_ibl", std::move(env)))
                 return std::unexpected(PBRTestError::EnvironmentBakeFailed);
             ZHLN::Components::EnvironmentMapComponent map;

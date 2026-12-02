@@ -800,7 +800,7 @@ auto AddPointLight(COM::IEngine& engine, const PointLightSetup& light) -> Entity
 }
 
 auto AddFloor(COM::IEngine& engine, float extent, FVec4 color) -> Entity {
-    return engine.Assets()->SpawnVisual(COM::PlaneMeshDesc {.extent = extent, .color = color});
+    return engine.Assets()->SpawnVisual(COM::PlaneMeshDesc {.extent = extent}, COM::ColorOverride {.color = color});
 }
 
 auto AddFloor(
@@ -813,7 +813,8 @@ auto AddFloor(
 ) -> Entity {
     return engine.Assets()
         ->SpawnVisual(
-            COM::PlaneMeshDesc {.extent = extent, .color = color},
+            COM::PlaneMeshDesc {.extent = extent},
+            COM::ColorOverride {.color = color},
             Physics::Pose {.position = position, .rotation = rotation},
             material
         );
@@ -828,8 +829,10 @@ auto AddFloor(
 ) -> Entity {
     return engine.Assets()
         ->SpawnVisual(
-            COM::PlaneMeshDesc {.extent = extent, .color = color},
-            COM::SpawnVisualOverride {.roughness = roughness, .metallic = metallic}
+            COM::PlaneMeshDesc {.extent = extent},
+            COM::ColorOverride {.color = color},
+            COM::RoughnessOverride {.roughness = roughness},
+            COM::MetallicOverride {.metallic = metallic}
         );
 }
 
@@ -846,15 +849,17 @@ auto AddPlane(
 ) -> Entity {
     return engine.Assets()
         ->SpawnVisual(
-            COM::PlaneMeshDesc {.extent = extent, .color = color},
+            COM::PlaneMeshDesc {.extent = extent},
+            COM::ColorOverride {.color = color},
             Physics::Pose {.position = position, .rotation = rotation, .scale = scale},
-            COM::SpawnVisualOverride {.roughness = roughness, .metallic = metallic},
+            COM::RoughnessOverride {.roughness = roughness},
+            COM::MetallicOverride {.metallic = metallic},
             flags
         );
 }
 
 auto AddStaticFloor(COM::IEngine& engine, float extent, FVec4 color) -> Entity {
-    return engine.Assets()->SpawnStatic(COM::PlaneMeshDesc {.extent = extent, .color = color}).entity;
+    return engine.Assets()->SpawnStatic(COM::PlaneMeshDesc {.extent = extent}, COM::ColorOverride {.color = color}).entity;
 }
 
 auto AddBox(
@@ -920,7 +925,9 @@ auto AddColoredBox(
         ->SpawnVisual(
             Physics::Box {halfExtents},
             Physics::Pose {.position = position, .rotation = rotation},
-            COM::SpawnVisualOverride {.color = color, .roughness = roughness, .metallic = metallic},
+            COM::ColorOverride {.color = color},
+            COM::RoughnessOverride {.roughness = roughness},
+            COM::MetallicOverride {.metallic = metallic},
             flags
         );
 }
@@ -935,7 +942,7 @@ auto AddStaticBox(
     return engine.Assets()->SpawnStatic(
         Physics::Box {halfExtents},
         Physics::Pose {.position = position, .rotation = rotation},
-        COM::SpawnVisualOverride {.color = color}
+        COM::ColorOverride {.color = color}
     ).entity;
 }
 

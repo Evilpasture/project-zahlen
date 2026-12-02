@@ -164,22 +164,37 @@ auto Session::RefreshPrimitives(COM::IEngine& engine) -> std::expected<void, Err
                 const FVec4         color  = it->second.baseColor;
                 switch (source.shape) {
                     case Scene::ShapeKind::Box:
-                        result = graphics.UploadMesh(COM::BoxMeshDesc {source.halfExtents, color}, _buildBLAS);
+                        result = graphics.CreateMesh(
+                            COM::InChain(COM::BoxMeshDesc {.halfExtents = source.halfExtents}, COM::ColorOverride {.color = color}),
+                            _buildBLAS
+                        );
                         break;
                     case Scene::ShapeKind::Plane:
-                        result = graphics.UploadMesh(COM::PlaneMeshDesc {source.extent, color}, _buildBLAS);
+                        result = graphics.CreateMesh(
+                            COM::InChain(COM::PlaneMeshDesc {.extent = source.extent}, COM::ColorOverride {.color = color}), _buildBLAS
+                        );
                         break;
                     case Scene::ShapeKind::Sphere:
-                        result = graphics.UploadMesh(COM::SphereMeshDesc {source.extent, color}, _buildBLAS);
+                        result = graphics.CreateMesh(
+                            COM::InChain(COM::SphereMeshDesc {.radius = source.extent}, COM::ColorOverride {.color = color}), _buildBLAS
+                        );
                         break;
                     case Scene::ShapeKind::Cylinder:
-                        result = graphics.UploadMesh(
-                            COM::CylinderMeshDesc {source.extent, source.halfExtents.y * 2, color}, _buildBLAS
+                        result = graphics.CreateMesh(
+                            COM::InChain(
+                                COM::CylinderMeshDesc {.radius = source.extent, .height = source.halfExtents.y * 2},
+                                COM::ColorOverride {.color = color}
+                            ),
+                            _buildBLAS
                         );
                         break;
                     case Scene::ShapeKind::Cone:
-                        result = graphics.UploadMesh(
-                            COM::ConeMeshDesc {source.extent, source.halfExtents.y * 2, color}, _buildBLAS
+                        result = graphics.CreateMesh(
+                            COM::InChain(
+                                COM::ConeMeshDesc {.radius = source.extent, .height = source.halfExtents.y * 2},
+                                COM::ColorOverride {.color = color}
+                            ),
+                            _buildBLAS
                         );
                         break;
                     default:

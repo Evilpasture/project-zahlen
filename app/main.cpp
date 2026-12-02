@@ -52,7 +52,7 @@ struct SandboxGame {
         gfx.environment.skyHorizon      = {0.40f, 0.55f, 0.72f, 1.0f};
         engine.Graphics()->ApplySettings(gfx);
 
-        engine.Assets()->SpawnStatic(ZHLN::COM::PlaneMeshDesc {.extent = 30.0f, .color = ZHLN::FVec4 {0.25f, 0.29f, 0.34f, 1.0f}});
+        engine.Assets()->SpawnStatic(ZHLN::COM::PlaneMeshDesc {.extent = 30.0f}, ZHLN::COM::ColorOverride {.color = ZHLN::FVec4 {0.25f, 0.29f, 0.34f, 1.0f}});
 
         const uint32_t seed   = launch.seed;
         uint32_t       random = seed;
@@ -67,7 +67,7 @@ struct SandboxGame {
             engine.Assets()->SpawnDynamic(
                 ZHLN::COM::BoxMeshDesc {.halfExtents = {0.55f, 0.55f, 0.55f}},
                 ZHLN::Physics::Pose {.position = {x, 2.5f + stripe * 0.35f, z}},
-                ZHLN::COM::SpawnVisualOverride {.color = FVec4 {0.35f + stripe * 0.10f, 0.6f, 0.9f - stripe * 0.10f, 1.0f}}
+                ZHLN::COM::ColorOverride {.color = FVec4 {0.35f + stripe * 0.10f, 0.6f, 0.9f - stripe * 0.10f, 1.0f}}
             );
         }
 
@@ -132,7 +132,7 @@ struct SandboxGame {
         if (const auto cube = engine.Assets()->SpawnDynamic(
                 ZHLN::COM::BoxMeshDesc {.halfExtents = {0.30f, 0.30f, 0.30f}},
                 ZHLN::Physics::Pose {.position = (cam.position + forward * 2.0f).Cast<double>()},
-                ZHLN::COM::SpawnVisualOverride {.color = FVec4 {1.0f, 0.75f, 0.28f, 1.0f}})) {
+                ZHLN::COM::ColorOverride {.color = FVec4 {1.0f, 0.75f, 0.28f, 1.0f}})) {
             engine.Simulation()->AddImpulse(cube.body, forward * 12.0f);
         }
         if (engine.Audio()->Initialized()) {

@@ -31,7 +31,7 @@ namespace {
         .extent       = {img.width, img.height},
         .rgba         = img.rgba,
         .lightingRgba = img.lightingRgba,
-        .sun          = img.sun ? ZHLN::COM::Option<ZHLN::EnvironmentSun>(*img.sun) : ZHLN::COM::Option<ZHLN::EnvironmentSun>{},
+        .sun          = img.hasSun ? ZHLN::COM::Option<ZHLN::EnvironmentSun>(img.sun) : ZHLN::COM::Option<ZHLN::EnvironmentSun>{},
         .contentHash  = img.contentHash,
     };
     return library.CacheEnvironmentImage(ZHLN::COM::InChain(info));
@@ -92,16 +92,16 @@ struct EnvironmentImageTestSuite {
             auto& library = *engine->Assets();
             auto prepared = Pixels(2.0f);
             prepared.lightingRgba = Pixels(0.5f).rgba;
-            prepared.sun.emplace();
-            prepared.sun->direction  = {1.0f, 0.0f, 0.0f};
-            prepared.sun->irradiance = {2.0f, 1.0f, 0.5f};
+            prepared.hasSun        = true;
+            prepared.sun.direction  = {1.0f, 0.0f, 0.0f};
+            prepared.sun.irradiance = {2.0f, 1.0f, 0.5f};
             prepared.contentHash     = 42;
             if (!CacheEnv(library, "cooked", prepared)) {
                 return std::unexpected(EnvironmentImageTestError::CacheFailed);
             }
             auto invalid = Pixels(3.0f);
-            invalid.sun.emplace();
-            invalid.sun->direction = {1.0f, 0.0f, 0.0f};
+            invalid.hasSun        = true;
+            invalid.sun.direction = {1.0f, 0.0f, 0.0f};
             if (CacheEnv(library, "cooked", invalid)) {
                 return std::unexpected(EnvironmentImageTestError::InvalidRegistration);
             }

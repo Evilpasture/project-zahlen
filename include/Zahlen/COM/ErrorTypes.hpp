@@ -70,8 +70,12 @@ struct ErrorDescription {
 // unloaded, so a payload that borrowed its .rodata would dangle precisely when
 // the record is read. Paths longer than the capacity are truncated, like every
 // other wire string (see ErrorDescription); nothing is allocated.
+//
+// The code travels as its two raw words; ErrorCode is only instantiated
+// through ToErrorCode(), when a reader actually has an error.
 struct ErrorRecord {
-    ErrorCode code {};
+    uint32_t  categoryHash = 0;
+    uint32_t  codeValue    = 0;
     String256 detail {};
     String64  file {};
     String128 function {};
@@ -79,6 +83,10 @@ struct ErrorRecord {
     //: Owned copy of LogSource::channel -- see the note above: a plugin's
     //: channel literal must not outlive the plugin.
     String32  channel {};
+
+    [[nodiscard]] auto ToErrorCode() const noexcept -> ErrorCode {
+        return ErrorCode(categoryHash, codeValue);
+    }
 };
 
 static_assert(std::is_standard_layout_v<ErrorEnumEntry> && std::is_trivially_copyable_v<ErrorEnumEntry>);

@@ -3,10 +3,11 @@
 
 #pragma once
 
+#include <Zahlen/Core/Optional.hpp>
+
 #include <array>
 #include <span>
 #include <cstdint>
-#include <optional>
 #include <vector>
 
 namespace ZHLN {
@@ -27,13 +28,16 @@ struct EnvironmentSun {
 // preserved for the visible sky. When a sun is extracted, `lightingRgba`
 // contains a locally inpainted, sunless panorama used for both diffuse SH and
 // specular IBL. Empty lightingRgba means the original serves both purposes.
-// Decoding and conditioning source images belong to the cooker/host, not core.
+// An environment without an extracted sun keeps the zeroed `sun` value and
+// hasSun == false: zero irradiance on every channel. Decoding and conditioning
+// source images belong to the cooker/host, not core.
 struct EnvironmentImage {
     uint32_t           width       = 0;
     uint32_t           height      = 0;
     std::vector<float> rgba;
     std::vector<float> lightingRgba;
-    std::optional<EnvironmentSun> sun;
+    EnvironmentSun     sun {};
+    bool               hasSun = false;
     // Optional. When zero, RenderContext hashes both panoramas and SH before
     // baking IBL. Supplied hashes must cover all prepared lighting data.
     uint64_t           contentHash = 0;
@@ -41,11 +45,12 @@ struct EnvironmentImage {
 
 // Borrowed linear RGBA pixels from AssetLibrary's cache. The view remains
 // valid until ClearCache or the engine's destruction; never hold it across
-// either operation (or concurrently with a cache clear).
+// either operation (or concurrently with a cache clear). The sun is a
+// borrow of the cache-owned record, not a copy.
 struct EnvironmentImageView {
     std::span<const float> rgba {};
     std::span<const float> lightingRgba {};
-    std::optional<EnvironmentSun> sun;
+    Optional<const EnvironmentSun&> sun {};
     uint32_t               width       = 0;
     uint32_t               height      = 0;
     uint64_t               contentHash = 0;

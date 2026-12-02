@@ -117,12 +117,13 @@ class ErrorRegistry final: public Implements<ErrorRegistry, IErrorRegistry> {
             return Error::NotRegistered;
         }
         return ErrorRecord {
-            .code     = last->code,
-            .detail   = String256(std::string_view(last->detail)),
-            .file     = String64(std::string_view(last->file)),
-            .function = String128(std::string_view(last->function)),
-            .line     = last->line,
-            .channel  = last->channel,
+            .categoryHash = last->categoryHash,
+            .codeValue    = last->codeValue,
+            .detail       = String256(std::string_view(last->detail)),
+            .file         = String64(std::string_view(last->file)),
+            .function     = String128(std::string_view(last->function)),
+            .line         = last->line,
+            .channel      = last->channel,
         };
     }
 
@@ -165,7 +166,7 @@ auto CreateErrorRegistryRaw(IErrorRegistry* const seed, const uint64_t contractH
             source.function = StringView(std::string_view(record.value.function));
             source.line     = record.value.line;
             source.channel  = std::string_view(record.value.channel);
-            registry->RecordDetail(record.value.code, source, StringView(std::string_view(record.value.detail)));
+            registry->RecordDetail(record.value.ToErrorCode(), source, StringView(std::string_view(record.value.detail)));
         }
     }
     return static_cast<IErrorRegistry*>(registry);

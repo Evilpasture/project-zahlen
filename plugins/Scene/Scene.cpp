@@ -24,7 +24,9 @@ namespace {
 struct EntitySpawnSlices {
     Physics::Pose            pose {};
     Physics::DynamicMotion   motion {};
-    COM::SpawnVisualOverride visuals {};
+    COM::ColorOverride       colorOverride {};
+    COM::RoughnessOverride   roughnessOverride {};
+    COM::MetallicOverride    metallicOverride {};
     DrawFlags                drawFlags = DrawFlags::None;
     COM::PrefabSpawnFlags    prefabFlags = COM::PrefabSpawnFlags::None;
     MaterialID               material {};
@@ -43,11 +45,9 @@ struct EntitySpawnSlices {
         .motion = {
             .startAsleep = entity.startsAsleep,
         },
-        .visuals = {
-            .color     = entity.material.baseColor,
-            .roughness = entity.material.roughness,
-            .metallic  = entity.material.metallic,
-        },
+        .colorOverride     = {.color = entity.material.baseColor},
+        .roughnessOverride = {.roughness = entity.material.roughness},
+        .metallicOverride  = {.metallic = entity.material.metallic},
         .drawFlags = entity.drawFlags,
         .prefabFlags = COM::PrefabSpawnFlags::Animate |
                        (entity.material.emissiveVirtualLights ? COM::PrefabSpawnFlags::EmissiveVirtualLights : COM::PrefabSpawnFlags::None),
@@ -129,20 +129,20 @@ template <COM::DynamicPrimitiveShape ShapeT>
     switch (body) {
         case BodyKind::None:
             return assets.SpawnVisualRaw(
-                COM::InChain(shape, slices.pose, slices.visuals, slices.drawFlags, slices.material), buildBLAS
+                COM::InChain(shape, slices.pose, slices.colorOverride, slices.roughnessOverride, slices.metallicOverride, slices.drawFlags, slices.material), buildBLAS
             );
         case BodyKind::Static:
             return assets.SpawnStaticRaw(
-                COM::InChain(shape, slices.pose, slices.visuals, slices.drawFlags, slices.material), buildBLAS
+                COM::InChain(shape, slices.pose, slices.colorOverride, slices.roughnessOverride, slices.metallicOverride, slices.drawFlags, slices.material), buildBLAS
             ).entity;
         case BodyKind::Dynamic:
             return assets.SpawnDynamicRaw(
-                COM::InChain(shape, slices.pose, slices.motion, slices.visuals, slices.drawFlags, slices.material),
+                COM::InChain(shape, slices.pose, slices.motion, slices.colorOverride, slices.roughnessOverride, slices.metallicOverride, slices.drawFlags, slices.material),
                 buildBLAS
             ).entity;
         case BodyKind::Kinematic:
             return assets.SpawnKinematicRaw(
-                COM::InChain(shape, slices.pose, slices.visuals, slices.drawFlags, slices.material), buildBLAS
+                COM::InChain(shape, slices.pose, slices.colorOverride, slices.roughnessOverride, slices.metallicOverride, slices.drawFlags, slices.material), buildBLAS
             ).entity;
     }
     return {};
@@ -248,7 +248,7 @@ auto Instantiate(
         switch (entity.shape) {
             case ShapeKind::Box: {
                 const ZHLN::Entity created = SpawnSceneShape(
-                    assets, COM::BoxMeshDesc {entity.halfExtents, entity.material.baseColor}, entity.body, slices,
+                    assets, COM::BoxMeshDesc {.halfExtents = entity.halfExtents}, entity.body, slices,
                     options.buildBLAS
                 );
                 if (!created.IsValid())
@@ -260,14 +260,14 @@ auto Instantiate(
                 break;
             }
             case ShapeKind::Plane: {
-                const COM::PlaneMeshDesc planeDesc {entity.extent, entity.material.baseColor};
+                const COM::PlaneMeshDesc planeDesc {.extent = entity.extent};
                 const ZHLN::Entity       created   = entity.body == BodyKind::None
                                                        ? assets.SpawnVisualRaw(
-                                                             COM::InChain(planeDesc, slices.pose, slices.visuals, slices.drawFlags, slices.material),
+                                                             COM::InChain(planeDesc, slices.pose, slices.colorOverride, slices.roughnessOverride, slices.metallicOverride, slices.drawFlags, slices.material),
                                                              options.buildBLAS
                                                          )
                                                        : assets.SpawnStaticRaw(
-                                                             COM::InChain(planeDesc, slices.pose, slices.visuals, slices.drawFlags, slices.material),
+                                                             COM::InChain(planeDesc, slices.pose, slices.colorOverride, slices.roughnessOverride, slices.metallicOverride, slices.drawFlags, slices.material),
                                                              options.buildBLAS
                                                          )
                                                              .entity;
@@ -285,19 +285,19 @@ auto Instantiate(
                 ZHLN::Entity spawned {};
                 if (entity.shape == ShapeKind::Sphere)
                     spawned = SpawnSceneShape(
-                        assets, COM::SphereMeshDesc {.radius = entity.extent, .color = entity.material.baseColor}, entity.body, slices,
+                        assets, COM::SphereMeshDesc {.radius = entity.extent}, entity.body, slices,
                         options.buildBLAS
                     );
                 else if (entity.shape == ShapeKind::Cylinder)
                     spawned = SpawnSceneShape(
                         assets,
-                        COM::CylinderMeshDesc {.radius = entity.extent, .height = entity.halfExtents.y * 2, .color = entity.material.baseColor},
+                        COM::CylinderMeshDesc {.radius = entity.extent, .height = entity.halfExtents.y * 2},
                         entity.body, slices, options.buildBLAS
                     );
                 else
                     spawned = SpawnSceneShape(
                         assets,
-                        COM::ConeMeshDesc {.radius = entity.extent, .height = entity.halfExtents.y * 2, .color = entity.material.baseColor},
+                        COM::ConeMeshDesc {.radius = entity.extent, .height = entity.halfExtents.y * 2},
                         entity.body, slices, options.buildBLAS
                     );
                 if (!spawned.IsValid())
@@ -322,13 +322,13 @@ auto Instantiate(
                 // distinguishes.
                 std::vector<ZHLN::Entity> parts;
                 if (entity.body == BodyKind::None || kinematicRootCollider) {
-                    parts = assets.Instantiate(hash, slices.pose, slices.prefabFlags, slices.visuals, slices.drawFlags, slices.material);
+                    parts = assets.Instantiate(hash, slices.pose, slices.prefabFlags, slices.colorOverride, slices.roughnessOverride, slices.metallicOverride, slices.drawFlags, slices.material);
                 } else if (entity.body == BodyKind::Static) {
-                    parts = assets.InstantiateStatic(hash, slices.pose, slices.prefabFlags, slices.visuals, slices.drawFlags, slices.material);
+                    parts = assets.InstantiateStatic(hash, slices.pose, slices.prefabFlags, slices.colorOverride, slices.roughnessOverride, slices.metallicOverride, slices.drawFlags, slices.material);
                 } else if (entity.body == BodyKind::Dynamic) {
                     parts = assets.InstantiateDynamic(
                         hash, slices.pose, slices.motion, slices.prefabFlags | COM::PrefabSpawnFlags::BoxColliders,
-                        slices.visuals, slices.drawFlags, slices.material
+                        slices.colorOverride, slices.roughnessOverride, slices.metallicOverride, slices.drawFlags, slices.material
                     );
                 }
                 if (parts.empty())

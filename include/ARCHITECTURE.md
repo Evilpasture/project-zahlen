@@ -565,7 +565,7 @@ Exit: layers.Stop (reverse registration order) → Engine destroyed
    `Application::Run` return `AppRunResult = std::expected<AppExitReason, ErrorCode>` rather than an OS exit integer. CLI help/version/graph requests and normal host closure are distinct `AppExitReason` values; the parser's `CommandLineError` and the underlying Engine/Kernel/render/recovery errors are propagated unchanged. `AppError` represents invalid C argument vectors or scene/tick failures without a lower-layer error code. `app/main.cpp` and `app/UIEditor.cpp` map success/failure to process status **only inside main**; tests inspect typed outcomes. This does not make process-wide `ProcessScope` state safe for uncoordinated concurrent runners.
 3. **Physics Simulation Step**: The frame-plan physics step runs fixed 60 Hz (`1/60s`) substeps. Each substep invokes the character pre-hook, runs typed `PhysicsSystem::CommitImpulses` and plays its private command buffer, steps Jolt, then invokes the character post-hook. Impulse removals are visible to the next substep without flushing the main frame command buffer. Character grounded flags are written back onto `MovementComponent` after the step.
 4. **ECS System Graph**: `SystemGraph::Execute()` runs parallel engine systems (Animation, Articulation, Transforms, Audio — plus, when the matching modules are installed, Interaction and Terrain nodes contributed through the `Module` the application installed; `BuildSystemGraphs` walks `Engine::GetInstalledModules()` and asks each one for its systems). `VisualInterpolationSystem` reads PhysicsWorld pose history and writes interpolated transforms for dynamic and character body entities; static and kinematic bodies are skipped by component type.
-5. **Render Graph Execution**: `CullingSystem` performs frustum culling, `LightingSystem` gathers lights, and `RenderSystem` records Vulkan commands and presents. `Engine::Tick` returns a `std::expected<void, ErrorCode>` carrying the real device-lost recovery failure; `FramePlan::Execute` stops at the first step that sets `FrameContext::error`.
+5. **Render Graph Execution**: `CullingSystem` performs frustum culling, `LightingSystem` gathers lights, and `RenderSystem` records Vulkan commands and presents. `Engine::Tick` returns a `std::expected<void, ErrorCode>` carrying the real device-lost recovery failure; `FramePlan::Execute` stops at the first step that returns an error.
 
 ### 3.1 Signature-driven ECS systems
 
@@ -711,16 +711,17 @@ backdoor or raw-registry accessor is exposed on `Engine`.
 
 ### 3.5 Frame outcome
 
-`FrameContext` has no binary status. Its `std::optional<ErrorCode> error`
-starts at `std::nullopt`; a step that cannot continue sets the actual
+`FrameContext` is read-only frame data (`fixedSteps`, `alpha`); it carries no
+error state. A frame step returns `std::expected<void, ErrorCode>`: the actual
 `ErrorCode` (device loss, swapchain recreation, an assertion, or a
-`FrameError` with nothing richer to report). `FramePlan::Execute` breaks
-out of the step loop on the first engaged error, and `Engine::Tick`
-returns `std::unexpected(*ctx.error)` so the detail reaches the host
-unchanged -- `Engine::Run`, `Application::Run` and the editor propagate
-that same `ErrorCode` rather than substituting a generic one. Success is
-an empty `std::expected<void, ErrorCode>`. A host that deliberately
-ignores the outcome spells it `(void)engine.Tick(dt);`.
+`FrameError` with nothing richer to report) travels as `std::unexpected`.
+`FramePlan::Execute` stops at the first failing step and returns that error;
+`Engine::AdvanceFrame` and `Engine::FinishFrame` forward it, and
+`Engine::Tick` returns it so the detail reaches the host unchanged --
+`Engine::Run`, `Application::Run` and the editor propagate that same
+`ErrorCode` rather than substituting a generic one. Success is an empty
+`std::expected<void, ErrorCode>`. A host that deliberately ignores the
+outcome spells it `(void)engine.Tick(dt);`.
 
 ### 3.6 COM ABI surface
 
@@ -814,7 +815,7 @@ it. `Core/COM/` is the mechanism; this is the surface built on it.
 | `IEntities.hpp` | unified type-erased ECS operations (`IsEngineComponent`, `AttachRaw`, `GetRaw`, `DetachRaw`, `EntitiesWithRaw`), reflected fixed-layout `ZHLN::Components` with `SceneResources` retirement hooks, and consumer-side typed templates |
 | `ISimulation.hpp` | role-named rigid-body (`CreateStaticBody`, `CreateDynamicBody`, `CreateKinematicBody`) and character (`CreateCharacter`) creation over shapes (`Box`, `Sphere`, `Capsule`, `Cylinder`, `Plane`, `TriangleMesh`, `MeshAsset`, `HeightField`, `Compound`) and role-legal modifiers (`Pose`, `DynamicMotion`, `SurfaceMaterial` / `PhysicsMaterialID`, `CollisionFilter`, `MovingBroadphase`, presence-based `Sensor`, `CharacterBody`), raycasts, shapecasts, overlaps, velocities, kinematic poses, collision filters, per-step contact/sensor/trigger event queries (`ContactEvents`, `SensorEvents`, `TriggerEvents`), `IsSensor`, `EntityForBody`, and debug geometry |
 | `IAudioDevice.hpp` | chained `PostEvent` (`AudioEvent`) and `CreateVoice` (`VoiceDesc` + encoded-bytes span) plus voice playback, volume, looping and spatial position controls |
-| `IAssetLibrary.hpp` | `AssetHash`, `MaterialHash`, prefab cache interrogation (`GetPrefabBounds`, `PrefabRevision`, `ReadPrefabRigRaw` -> `IPrefabRig`), `IAssetImporter` registration (`RegisterImporter`, `UnregisterImporter`, `HasImporter`), on-demand prefab loading (`LoadPrefabRaw` / `LoadPrefabFromBytesRaw` with optional `formatOverride`), role-named `Instantiate` / `InstantiateStatic` / `InstantiateDynamic` / `InstantiateKinematic` (`std::vector<Entity>`, empty when nothing spawned) and `SpawnVisual` / `SpawnStatic` / `SpawnDynamic` / `SpawnKinematic` (`Entity` / `Spawned<BodyID>`, invalid when the spawn failed) over orthogonal `COM::InChain` slices (`Physics::Pose`, `Physics::DynamicMotion`, `PrefabSpawnFlags`, `SpawnVisualOverride`, `DrawFlags`, `MaterialID`, `MaterialConfig`, `Physics::SurfaceMaterial`, `Physics::PhysicsMaterialID`, `Physics::CollisionFilter`, `Physics::MovingBroadphase`, `Physics::Sensor`), and borrowed environment-image pixels |
+| `IAssetLibrary.hpp` | `AssetHash`, `MaterialHash`, prefab cache interrogation (`GetPrefabBounds`, `PrefabRevision`, `ReadPrefabRigRaw` -> `IPrefabRig`), `IAssetImporter` registration (`RegisterImporter`, `UnregisterImporter`, `HasImporter`), on-demand prefab loading (`LoadPrefabRaw` / `LoadPrefabFromBytesRaw` with optional `formatOverride`), role-named `Instantiate` / `InstantiateStatic` / `InstantiateDynamic` / `InstantiateKinematic` (`std::vector<Entity>`, empty when nothing spawned) and `SpawnVisual` / `SpawnStatic` / `SpawnDynamic` / `SpawnKinematic` (`Entity` / `Spawned<BodyID>`, invalid when the spawn failed) over orthogonal `COM::InChain` slices (`Physics::Pose`, `Physics::DynamicMotion`, `PrefabSpawnFlags`, `ColorOverride`, `RoughnessOverride`, `MetallicOverride`, `DrawFlags`, `MaterialID`, `MaterialConfig`, `Physics::SurfaceMaterial`, `Physics::PhysicsMaterialID`, `Physics::CollisionFilter`, `Physics::MovingBroadphase`, `Physics::Sensor`), and borrowed environment-image pixels |
 | `IActionContext.hpp` | action-map setup, direct `AddBinding` / `RebindAction` / `BindSeatDevice`, chained `ActionMapConfig` / `ActionConfig` / `InputRoutingConfig`, default-binding snapshots/resets, virtual actions and physical state |
 | `IState.hpp` | engine-level `CullingStats` readback, reset, and `SetCullingEnabled` / `SetFreezeFrustum` toggles |
 | `EngineFactory.hpp` | `CreateEngineRaw(const ChainInNode* configChain, ILogger* logger, IErrorRegistry* errors, uint64_t contractHash)` (`AppConfig`, `WindowConfig`, `RenderConfig`, `PhysicsConfig`), the single exported factory symbol verified against `EngineContractHash()`, and inline `CreateEngine()` wrappers |
@@ -955,8 +956,8 @@ subsystem behind it, the way `PhysicsValues.hpp` was split out of `Physics.hpp`:
 `Audio/AudioValues.hpp` (`AudioEvent`, `VoiceDesc`) and `Input/ActionValues.hpp`
 (`ActionID`, `ActionState`, `InputBinding`). Prefab and primitive spawning cross
 via role-named entry points and frozen orthogonal COM slices in
-`COM/AssetTypes.hpp` (`PrefabSpawnFlags`, `SpawnVisualOverride`) alongside
-`Physics::Pose`, `Physics::DynamicMotion`, `DrawFlags`, `MaterialID`,
+`COM/AssetTypes.hpp` (`PrefabSpawnFlags`, `ColorOverride`, `RoughnessOverride`,
+`MetallicOverride`) alongside `Physics::Pose`, `Physics::DynamicMotion`, `DrawFlags`, `MaterialID`,
 `MaterialConfig`, `Physics::SurfaceMaterial` / `Physics::PhysicsMaterialID`,
 `Physics::MovingBroadphase`, `Physics::Sensor`, and `Physics::CollisionFilter`,
 rather than a monolithic aggregate struct, so future spawn capabilities and

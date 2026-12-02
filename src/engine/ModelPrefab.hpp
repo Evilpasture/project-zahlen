@@ -153,8 +153,8 @@ struct ModelPart {
     ZHLN::FVec3 localMin       = {0.0f, 0.0f, 0.0f};
     ZHLN::FVec3 localMax       = {0.0f, 0.0f, 0.0f};
 
-    std::optional<ModelCollider> meshCollider;
-    std::optional<ModelCollider> boxCollider;
+    ModelCollider meshCollider {};
+    ModelCollider boxCollider {};
 
     // Background-layer parts (Source's 3D-skybox scenery) carry
     // DrawFlags::Background so their instances composite behind the main

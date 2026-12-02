@@ -97,9 +97,9 @@ auto PreparePrefabPhysics(const ModelPrefab& prefab, const Mat4x4& baseTransform
             prep.maxScale    = std::max({std::abs(trs.scale.x), std::abs(trs.scale.y), std::abs(trs.scale.z)});
 
             if (createPhysics) {
-                const auto& shape = useBoxColliders ? part.boxCollider : part.meshCollider;
-                if (shape) {
-                    prep.shape = &*shape;
+                const ModelCollider& shape = useBoxColliders ? part.boxCollider : part.meshCollider;
+                if (!std::holds_alternative<std::monostate>(shape)) {
+                    prep.shape = &shape;
                 }
             }
         }

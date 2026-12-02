@@ -241,7 +241,7 @@ auto main(int argc, char* argv[]) -> int {
 #endif
 
     // Default studio sun + floor so any dropped model reads immediately.
-    engine->Assets()->SpawnVisual(ZHLN::COM::PlaneMeshDesc {.extent = 24.0f, .color = ZHLN::FVec4 {0.22f, 0.24f, 0.28f, 1.0f}});
+    engine->Assets()->SpawnVisual(ZHLN::COM::PlaneMeshDesc {.extent = 24.0f}, ZHLN::COM::ColorOverride {.color = ZHLN::FVec4 {0.22f, 0.24f, 0.28f, 1.0f}});
     engine->Entities()->Spawn(
         ZHLN::Components::SunTagComponent {},
         ZHLN::Components::LightComponent {

@@ -113,7 +113,8 @@ void ErrorRegistry::RecordDetail(const ErrorCode code, const LogSource source, c
     // Everything is copied here, while the recording DSO is still mapped: the
     // source views point into its .rodata and the detail into its stack.
     Detail recorded {
-        .code     = code,
+        .categoryHash = code.CategoryHash(),
+        .codeValue    = code.Value(),
         // Base name, not the full path: ErrorRecord::file is a String64 and an
         // absolute build path is longer than that, so truncating it cut the
         // filename off the end -- the one part a reader needs.

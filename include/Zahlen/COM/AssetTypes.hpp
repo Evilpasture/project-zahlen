@@ -174,11 +174,17 @@ enum class PrefabSpawnFlags : uint32_t {
 // IAssetLibrary::Instantiate* and IAssetLibrary::Spawn* (alongside
 // Physics::Pose, DrawFlags, PrefabSpawnFlags, ZHLN::MaterialID,
 // ZHLN::COM::MaterialConfig, and role-legal Physics modifiers).
-// Disengaged fields leave the prefab or procedural default untouched.
-struct SpawnVisualOverride {
-    Option<FVec4> color {};
-    Option<float> roughness {};
-    Option<float> metallic {};
+// Each slice is one mandatory value; the presence of the slice in the spawn
+// chain is the override. A chain without the slice leaves the prefab or
+// procedural default untouched.
+struct ColorOverride {
+    FVec4 color {};
+};
+struct RoughnessOverride {
+    float roughness = 0.5f;
+};
+struct MetallicOverride {
+    float metallic = 0.0f;
 };
 
 template <typename T> inline constexpr bool AssetWireValue = std::is_standard_layout_v<T> && std::is_trivially_copyable_v<T>;
@@ -189,11 +195,11 @@ static_assert(AssetWireValue<CollisionMeshInfo> && AssetWireValue<EnvironmentIma
 static_assert(AssetWireValue<AssetSlice> && AssetWireValue<PrefabNodeInfo> && AssetWireValue<PrefabPartInfo>);
 static_assert(AssetWireValue<PrefabJointInfo> && AssetWireValue<PrefabSkeletonInfo> && AssetWireValue<PrefabChannelInfo>);
 static_assert(AssetWireValue<PrefabAnimationInfo> && AssetWireValue<PrefabLightInfo> && AssetWireValue<PrefabRegistrationInfo>);
-static_assert(AssetWireValue<SpawnVisualOverride>);
+static_assert(AssetWireValue<ColorOverride> && AssetWireValue<RoughnessOverride> && AssetWireValue<MetallicOverride>);
 static_assert(AssetWireValue<Spawned<Physics::StaticBodyID>> &&
               AssetWireValue<Spawned<Physics::KinematicBodyID>> &&
               AssetWireValue<Spawned<Physics::DynamicBodyID>>);
-static_assert(sizeof(SpawnVisualOverride) == 36);
+static_assert(sizeof(ColorOverride) == 16);
 } // namespace ZHLN::COM
 
 namespace ZHLN {

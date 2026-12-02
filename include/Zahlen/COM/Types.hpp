@@ -242,30 +242,25 @@ struct MeshStreamsDesc {
 };
 
 struct BoxMeshDesc {
-    ZHLN::FVec3         halfExtents {0.5f, 0.5f, 0.5f};
-    Option<ZHLN::FVec4> color {};
+    ZHLN::FVec3 halfExtents {0.5f, 0.5f, 0.5f};
 };
 
 struct PlaneMeshDesc {
-    float               extent = 10.0f;
-    Option<ZHLN::FVec4> color {};
+    float extent = 10.0f;
 };
 
 struct SphereMeshDesc {
-    float               radius = 0.5f;
-    Option<ZHLN::FVec4> color {};
+    float radius = 0.5f;
 };
 
 struct CylinderMeshDesc {
-    float               radius = 0.5f;
-    float               height = 1.0f;
-    Option<ZHLN::FVec4> color {};
+    float radius = 0.5f;
+    float height = 1.0f;
 };
 
 struct ConeMeshDesc {
-    float               radius = 0.5f;
-    float               height = 1.0f;
-    Option<ZHLN::FVec4> color {};
+    float radius = 0.5f;
+    float height = 1.0f;
 };
 
 // The engine vocabulary this boundary hands across, checked rather than

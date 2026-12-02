@@ -237,11 +237,9 @@ void SpawnOrUpdatePartEntity(COM::IEngine& engine, SceneMirrorState& state, Repl
         const Physics::CollisionFilter filter {
             .mask = object.canCollide ? 0xFFFFFFFFu : 0u,
         };
-        const COM::SpawnVisualOverride visuals {
-            .color     = FVec4 {1.0f, 1.0f, 1.0f, 1.0f},
-            .roughness = object.roughness,
-            .metallic  = object.metallic,
-        };
+        const COM::ColorOverride     colorOverride {.color = FVec4 {1.0f, 1.0f, 1.0f, 1.0f}};
+        const COM::RoughnessOverride roughnessOverride {.roughness = object.roughness};
+        const COM::MetallicOverride  metallicOverride {.metallic = object.metallic};
         MaterialID matOverride = object.materialId != MaterialID {}
                                      ? object.materialId
                                      : HashMaterialID("project_light_replica_mat_" + std::to_string(object.uid));
@@ -260,12 +258,12 @@ void SpawnOrUpdatePartEntity(COM::IEngine& engine, SceneMirrorState& state, Repl
             // The library's spawns answer with the entity; an invalid one is
             // the miss, which is exactly what this lambda already reports.
             if (!createPhysics) {
-                return assets->SpawnVisual(shape, pose, visuals, matOverride);
+                return assets->SpawnVisual(shape, pose, colorOverride, roughnessOverride, metallicOverride, matOverride);
             }
             if (object.anchored) {
-                return assets->SpawnStatic(shape, pose, filter, visuals, matOverride).entity;
+                return assets->SpawnStatic(shape, pose, filter, colorOverride, roughnessOverride, metallicOverride, matOverride).entity;
             }
-            return assets->SpawnDynamic(shape, pose, filter, visuals, matOverride).entity;
+            return assets->SpawnDynamic(shape, pose, filter, colorOverride, roughnessOverride, metallicOverride, matOverride).entity;
         };
         switch (object.shape) {
             case PartShape::Sphere:

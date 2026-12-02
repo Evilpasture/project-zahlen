@@ -765,7 +765,7 @@ auto main(int argc, char* argv[]) -> int {
             .extent       = {decoded->width, decoded->height},
             .rgba         = decoded->rgba,
             .lightingRgba = decoded->lightingRgba,
-            .sun          = decoded->sun ? ZHLN::COM::Option<ZHLN::EnvironmentSun>(*decoded->sun) : ZHLN::COM::Option<ZHLN::EnvironmentSun> {},
+            .sun          = decoded->hasSun ? ZHLN::COM::Option<ZHLN::EnvironmentSun>(decoded->sun) : ZHLN::COM::Option<ZHLN::EnvironmentSun> {},
             .contentHash  = decoded->contentHash,
         };
         if (!engine->Assets()->CacheEnvironmentImage(ZHLN::COM::InChain(cacheInfo))) {

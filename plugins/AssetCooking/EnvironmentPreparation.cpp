@@ -114,7 +114,7 @@ constexpr std::array<double, 9> kCosineConvolution = {1.0, 2.0 / 3.0, 2.0 / 3.0,
 } // namespace
 
 void PrepareEnvironmentImage(EnvironmentImage& image) {
-    if (image.sun || !image.lightingRgba.empty() || image.width == 0 || image.height == 0 ||
+    if (image.hasSun || !image.lightingRgba.empty() || image.width == 0 || image.height == 0 ||
         image.rgba.size() != static_cast<size_t>(image.width) * image.height * 4u) {
         return;
     }
@@ -258,6 +258,7 @@ void PrepareEnvironmentImage(EnvironmentImage& image) {
 
     image.lightingRgba = std::move(lighting);
     image.sun          = sun;
+    image.hasSun       = true;
     image.contentHash  = 0; // any hash of the unconditioned source is now stale
 }
 

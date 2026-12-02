@@ -35,21 +35,45 @@ auto NormalizeAxisOr(ZHLN::FVec3 axis, JPH::Vec3 fallback) -> JPH::Vec3 {
 
 auto CreateNativeConstraint(JPH::Body* b1, JPH::Body* b2, const FixedConstraint& p) -> JPH::Constraint* {
     JPH::FixedConstraintSettings settings;
-    if (const auto pivot = p.pivot; pivot.HasValue()) {
-        settings.mAutoDetectPoint = false;
-        settings.mPoint1 = settings.mPoint2 = ToWorldPoint(pivot.value);
-    } else {
-        // The old behaviour: weld in whatever relative pose the bodies hold.
-        settings.mAutoDetectPoint = true;
+    switch (p.space) {
+        case ConstraintSpace::Auto: {
+            // Weld in whatever relative pose the bodies hold.
+            settings.mAutoDetectPoint = true;
+            break;
+        }
+        case ConstraintSpace::WorldSpace: {
+            settings.mAutoDetectPoint = false;
+            settings.mPoint1 = settings.mPoint2 = ToWorldPoint(p.pivot);
+            break;
+        }
+        case ConstraintSpace::LocalSpace: {
+            settings.mSpace   = JPH::EConstraintSpace::LocalToBodyCOM;
+            settings.mPoint1  = settings.mPoint2 = ToWorldPoint(p.pivot);
+            break;
+        }
     }
     return settings.Create(*b1, *b2);
 }
 
 auto CreateNativeConstraint(JPH::Body* b1, JPH::Body* b2, const PointConstraint& p) -> JPH::Constraint* {
     JPH::PointConstraintSettings settings;
-    settings.mSpace = JPH::EConstraintSpace::WorldSpace;
-    const JPH::RVec3 anchor = p.pivot.HasValue() ? ToWorldPoint(p.pivot.value) : (b1->GetPosition() + b2->GetPosition()) * 0.5;
-    settings.mPoint1 = settings.mPoint2 = anchor;
+    switch (p.space) {
+        case ConstraintSpace::Auto: {
+            settings.mSpace  = JPH::EConstraintSpace::WorldSpace;
+            settings.mPoint1 = settings.mPoint2 = (b1->GetPosition() + b2->GetPosition()) * 0.5;
+            break;
+        }
+        case ConstraintSpace::WorldSpace: {
+            settings.mSpace  = JPH::EConstraintSpace::WorldSpace;
+            settings.mPoint1 = settings.mPoint2 = ToWorldPoint(p.pivot);
+            break;
+        }
+        case ConstraintSpace::LocalSpace: {
+            settings.mSpace  = JPH::EConstraintSpace::LocalToBodyCOM;
+            settings.mPoint1 = settings.mPoint2 = ToWorldPoint(p.pivot);
+            break;
+        }
+    }
     return settings.Create(*b1, *b2);
 }
 
@@ -94,12 +118,21 @@ auto CreateNativeConstraint(JPH::Body* b1, JPH::Body* b2, const HingeConstraint&
 
 auto CreateNativeConstraint(JPH::Body* b1, JPH::Body* b2, const SliderConstraint& p) -> JPH::Constraint* {
     JPH::SliderConstraintSettings settings;
-    settings.mSpace = JPH::EConstraintSpace::WorldSpace;
-    if (p.pivot.HasValue()) {
-        settings.mAutoDetectPoint = false;
-        settings.mPoint1          = settings.mPoint2 = ToWorldPoint(p.pivot.value);
-    } else {
-        settings.mAutoDetectPoint = true;
+    switch (p.space) {
+        case ConstraintSpace::Auto: {
+            settings.mAutoDetectPoint = true;
+            break;
+        }
+        case ConstraintSpace::WorldSpace: {
+            settings.mAutoDetectPoint = false;
+            settings.mPoint1          = settings.mPoint2 = ToWorldPoint(p.pivot);
+            break;
+        }
+        case ConstraintSpace::LocalSpace: {
+            settings.mSpace  = JPH::EConstraintSpace::LocalToBodyCOM;
+            settings.mPoint1 = settings.mPoint2 = ToWorldPoint(p.pivot);
+            break;
+        }
     }
     settings.SetSliderAxis(NormalizeAxisOr(p.axis, JPH::Vec3::sAxisX()));
 

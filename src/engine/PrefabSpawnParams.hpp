@@ -5,8 +5,10 @@
 
 // Internal resolved spawn configuration assembled inside src/engine/com/Engine.cpp
 // from orthogonal COM::InChain spawn slices (Physics::Pose, Physics::DynamicMotion,
-// SpawnVisualOverride, DrawFlags, PrefabSpawnFlags, MaterialID, MaterialConfig,
-// and role-legal Physics modifiers). Never crosses the COM boundary.
+// ColorOverride, RoughnessOverride, MetallicOverride, DrawFlags, PrefabSpawnFlags,
+// MaterialID, MaterialConfig, and role-legal Physics modifiers). Never crosses
+// the COM boundary. The has*Override flags are resolved outcomes of slice
+// presence in the chain, not author-facing state.
 
 #include <Zahlen/Core/AssetID.hpp>
 #include <Zahlen/Math/Matrix.hpp>

@@ -10,6 +10,7 @@
 #include <Zahlen/COM/IPlugin.hpp>
 #include <Zahlen/COM/PluginServices.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
+#include <Zahlen/Core/ErrorDescribe.hpp>
 #include <Zahlen/Core/COM/ItaniumMangle.hpp>
 #include <Zahlen/Core/Reflection/Annotations.hpp>
 #include <Zahlen/Core/SharedLibrary.hpp>
@@ -147,12 +148,10 @@ auto App::EnsureAssetContext() const noexcept -> AssetContext* {
         return _assets->assets ? _assets.get() : nullptr;
     }
     // Remembered either way: a failed creation must not be retried on every
-    // Files()/Importers() call, and Run() has to report it as the run's error.
+    // Files()/Importers() call, and Run() reports it as the run's error
+    // through the null context it then observes.
     auto context = std::make_shared<AssetContext>();
     context->assets = Host::HostAssets::Create();
-    if (!context->assets) {
-        _assetError = COM::Error::AllocationFailed;
-    }
     _assets = std::move(context);
     return _assets->assets ? _assets.get() : nullptr;
 }
@@ -173,8 +172,10 @@ auto App::MountPak(std::string_view pakPath) -> App& {
         return *this;
     }
     const auto mounted = context->assets->MountPak(pakPath);
-    if (!mounted.HasValue() && !_assetError) {
-        _assetError = mounted.error;
+    if (!mounted) {
+        // The failure is reported where it happens: nothing about a mount is
+        // parked on App for Run() to re-report.
+        kLog.Error("App::MountPak '{}' failed: {}", pakPath, DescribeStaticError(mounted.error));
     }
     return *this;
 }
@@ -185,8 +186,8 @@ auto App::MountDirectory(std::string_view hostPath, std::string_view virtualPref
         return *this;
     }
     const auto mounted = context->assets->MountDirectory(hostPath, virtualPrefix, caseInsensitive);
-    if (!mounted.HasValue() && !_assetError) {
-        _assetError = mounted.error;
+    if (!mounted) {
+        kLog.Error("App::MountDirectory '{}' failed: {}", hostPath, DescribeStaticError(mounted.error));
     }
     return *this;
 }
@@ -442,11 +443,6 @@ auto App::RunConfigured(
     // the engine exists and need it. COM::PluginServices exists only in this
     // function: it is the wire payload for a plugin's config chain, and no layer,
     // installer or application callback ever sees it.
-    if (_assetError) {
-        log.Error("a mount requested before Run() failed: {}", *_assetError);
-        closePluginLibraries();
-        return std::unexpected(*_assetError);
-    }
     const auto* assetContext = EnsureAssetContext();
     if (assetContext == nullptr) {
         log.Error("asset context creation failed");
