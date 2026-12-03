@@ -140,7 +140,7 @@ constexpr uint64_t kMaxPakEntryBytes = 100ULL << 20;
     return sanitizedPath.substr(prefix.size() + 1);
 }
 
-[[nodiscard]] auto CanonicalizeMountDirectory(std::string_view directoryPath) -> std::expected<std::filesystem::path, ErrorCode> {
+[[nodiscard]] auto CanonicalizeMountDirectory(std::string_view directoryPath) -> std::expected<std::filesystem::path, VFSError> {
     if (directoryPath.empty()) {
         return std::unexpected(VFSError::InvalidPath);
     }
@@ -175,7 +175,7 @@ constexpr uint64_t kMaxPakEntryBytes = 100ULL << 20;
     return relStr != ".." && !relStr.starts_with("../");
 }
 
-[[nodiscard]] auto ReadHostFile(const std::filesystem::path& full, uint64_t maxBytes) -> std::expected<std::vector<std::byte>, ErrorCode> {
+[[nodiscard]] auto ReadHostFile(const std::filesystem::path& full, uint64_t maxBytes) -> std::expected<std::vector<std::byte>, VFSError> {
     std::error_code ec;
     const auto      sz = std::filesystem::file_size(full, ec);
     if (ec) {
@@ -282,21 +282,21 @@ struct VirtualFileSystem::Impl {
         mutable std::unordered_map<std::string, std::string> lowerToRel;
     };
 
-    [[nodiscard]] auto MountPak(std::string_view pakFilePath) -> std::expected<void, ErrorCode>;
-    [[nodiscard]] auto MountDirectory(std::string_view directoryPath, MountOptions options) -> std::expected<void, ErrorCode>;
-    [[nodiscard]] auto UnmountDirectory(std::string_view directoryPath) -> std::expected<void, ErrorCode>;
+    [[nodiscard]] auto MountPak(std::string_view pakFilePath) -> std::expected<void, VFSError>;
+    [[nodiscard]] auto MountDirectory(std::string_view directoryPath, MountOptions options) -> std::expected<void, VFSError>;
+    [[nodiscard]] auto UnmountDirectory(std::string_view directoryPath) -> std::expected<void, VFSError>;
 
     [[nodiscard]] auto MountedDirectoryCount() const noexcept -> size_t;
 
     void               LoadAsync(RestrictSpan<AsyncLoad> requests, TaskSystem::Counter* counter) const;
-    [[nodiscard]] auto LoadSync(uint64_t assetID) const -> std::expected<VirtualFile, ErrorCode>;
+    [[nodiscard]] auto LoadSync(uint64_t assetID) const -> std::expected<VirtualFile, VFSError>;
     [[nodiscard]] auto Exists(uint64_t assetID) const noexcept -> bool;
     [[nodiscard]] auto Exists(std::string_view virtualPath) const noexcept -> bool;
-    [[nodiscard]] auto FileSize(std::string_view virtualPath) const -> std::expected<uint64_t, ErrorCode>;
-    [[nodiscard]] auto Open(std::string_view virtualPath) const -> std::expected<VirtualFile, ErrorCode>;
+    [[nodiscard]] auto FileSize(std::string_view virtualPath) const -> std::expected<uint64_t, VFSError>;
+    [[nodiscard]] auto Open(std::string_view virtualPath) const -> std::expected<VirtualFile, VFSError>;
 
-    [[gnu::visibility("hidden")]] auto LoadFromDirectories(uint64_t assetID) const -> std::expected<VirtualFile, ErrorCode>;
-    [[gnu::visibility("hidden")]] auto LoadFromCatalog(uint64_t assetID) const -> std::expected<VirtualFile, ErrorCode>;
+    [[gnu::visibility("hidden")]] auto LoadFromDirectories(uint64_t assetID) const -> std::expected<VirtualFile, VFSError>;
+    [[gnu::visibility("hidden")]] auto LoadFromCatalog(uint64_t assetID) const -> std::expected<VirtualFile, VFSError>;
     [[gnu::visibility("hidden")]] auto ResolveMountedFileLocked(const MountedDirectory& mount, std::string_view sanitizedPath, bool allowReindex) const
         -> std::optional<std::filesystem::path>;
     [[gnu::visibility("hidden")]] void IndexDirectoryTreeLocked(const MountedDirectory& mount) const;
@@ -387,7 +387,7 @@ auto VirtualFileSystem::Impl::ResolveMountedFileLocked(const MountedDirectory& m
     return std::nullopt;
 }
 
-auto VirtualFileSystem::Impl::MountPak(std::string_view pakFilePath) -> std::expected<void, ErrorCode> {
+auto VirtualFileSystem::Impl::MountPak(std::string_view pakFilePath) -> std::expected<void, VFSError> {
     if (pakFilePath.empty()) {
         return std::unexpected(VFSError::InvalidPath);
     }
@@ -456,7 +456,7 @@ auto VirtualFileSystem::Impl::MountPak(std::string_view pakFilePath) -> std::exp
     return {};
 }
 
-auto VirtualFileSystem::Impl::MountDirectory(std::string_view directoryPath, MountOptions options) -> std::expected<void, ErrorCode> {
+auto VirtualFileSystem::Impl::MountDirectory(std::string_view directoryPath, MountOptions options) -> std::expected<void, VFSError> {
     std::string normalizedPrefix;
     if (!options.virtualPrefix.empty()) {
         const auto sanitized = SanitizeVirtualPath(options.virtualPrefix);
@@ -486,7 +486,7 @@ auto VirtualFileSystem::Impl::MountDirectory(std::string_view directoryPath, Mou
     return {};
 }
 
-auto VirtualFileSystem::Impl::UnmountDirectory(std::string_view directoryPath) -> std::expected<void, ErrorCode> {
+auto VirtualFileSystem::Impl::UnmountDirectory(std::string_view directoryPath) -> std::expected<void, VFSError> {
     if (directoryPath.empty()) {
         return std::unexpected(VFSError::InvalidPath);
     }
@@ -540,7 +540,7 @@ void VirtualFileSystem::Impl::LoadAsync(RestrictSpan<AsyncLoad> requests, TaskSy
     TaskSystem::Dispatch(tasks, counter);
 }
 
-auto VirtualFileSystem::Impl::LoadFromDirectories(uint64_t assetID) const -> std::expected<VirtualFile, ErrorCode> {
+auto VirtualFileSystem::Impl::LoadFromDirectories(uint64_t assetID) const -> std::expected<VirtualFile, VFSError> {
     std::optional<std::filesystem::path> resolved;
     Lock(mountDirMutex, [&] {
         if (mountDirs.empty()) {
@@ -580,7 +580,7 @@ auto VirtualFileSystem::Impl::LoadFromDirectories(uint64_t assetID) const -> std
     return VirtualFile(std::move(*bytes));
 }
 
-auto VirtualFileSystem::Impl::LoadFromCatalog(uint64_t assetID) const -> std::expected<VirtualFile, ErrorCode> {
+auto VirtualFileSystem::Impl::LoadFromCatalog(uint64_t assetID) const -> std::expected<VirtualFile, VFSError> {
     PakFormat::PakEntry               entry {};
     std::shared_ptr<const PakArchive> archive;
     Lock(catalogMutex, [&] {
@@ -628,12 +628,12 @@ auto VirtualFileSystem::Impl::LoadFromCatalog(uint64_t assetID) const -> std::ex
     return std::unexpected(VFSError::BadArchive);
 }
 
-auto VirtualFileSystem::Impl::LoadSync(uint64_t assetID) const -> std::expected<VirtualFile, ErrorCode> {
+auto VirtualFileSystem::Impl::LoadSync(uint64_t assetID) const -> std::expected<VirtualFile, VFSError> {
     auto fromDir = LoadFromDirectories(assetID);
     if (fromDir) {
         return fromDir;
     }
-    if (fromDir.error() != ErrorCode(VFSError::NotFound)) {
+    if (fromDir.error() != VFSError::NotFound) {
         return fromDir;
     }
     return LoadFromCatalog(assetID);
@@ -695,7 +695,7 @@ auto VirtualFileSystem::Impl::Exists(std::string_view virtualPath) const noexcep
     return Lock(catalogMutex, [&]() -> bool { return catalog.Find(id).has_value(); });
 }
 
-auto VirtualFileSystem::Impl::FileSize(std::string_view virtualPath) const -> std::expected<uint64_t, ErrorCode> {
+auto VirtualFileSystem::Impl::FileSize(std::string_view virtualPath) const -> std::expected<uint64_t, VFSError> {
     const auto sanitized = SanitizeVirtualPath(virtualPath);
     if (!sanitized) {
         return std::unexpected(VFSError::InvalidPath);
@@ -721,7 +721,7 @@ auto VirtualFileSystem::Impl::FileSize(std::string_view virtualPath) const -> st
     }
 
     const uint64_t id = Hash64(*sanitized);
-    return Lock(catalogMutex, [&]() -> std::expected<uint64_t, ErrorCode> {
+    return Lock(catalogMutex, [&]() -> std::expected<uint64_t, VFSError> {
         if (const auto catEntry = catalog.Find(id)) {
             if (catEntry->archive && catEntry->archive->mapped.IsValid()) {
                 return catEntry->entry.uncompressedSize;
@@ -731,7 +731,7 @@ auto VirtualFileSystem::Impl::FileSize(std::string_view virtualPath) const -> st
     });
 }
 
-auto VirtualFileSystem::Impl::Open(std::string_view virtualPath) const -> std::expected<VirtualFile, ErrorCode> {
+auto VirtualFileSystem::Impl::Open(std::string_view virtualPath) const -> std::expected<VirtualFile, VFSError> {
     const auto sanitized = SanitizeVirtualPath(virtualPath);
     if (!sanitized) {
         return std::unexpected(VFSError::InvalidPath);
@@ -768,15 +768,15 @@ VirtualFileSystem::~VirtualFileSystem() = default;
 VirtualFileSystem::VirtualFileSystem(VirtualFileSystem&& other) noexcept            = default;
 auto VirtualFileSystem::operator=(VirtualFileSystem&& other) noexcept -> VirtualFileSystem& = default;
 
-auto VirtualFileSystem::MountPak(std::string_view pakFilePath) -> std::expected<void, ErrorCode> {
+auto VirtualFileSystem::MountPak(std::string_view pakFilePath) -> std::expected<void, VFSError> {
     return _impl->MountPak(pakFilePath);
 }
 
-auto VirtualFileSystem::MountDirectory(std::string_view directoryPath, MountOptions options) -> std::expected<void, ErrorCode> {
+auto VirtualFileSystem::MountDirectory(std::string_view directoryPath, MountOptions options) -> std::expected<void, VFSError> {
     return _impl->MountDirectory(directoryPath, options);
 }
 
-auto VirtualFileSystem::UnmountDirectory(std::string_view directoryPath) -> std::expected<void, ErrorCode> {
+auto VirtualFileSystem::UnmountDirectory(std::string_view directoryPath) -> std::expected<void, VFSError> {
     return _impl->UnmountDirectory(directoryPath);
 }
 
@@ -788,7 +788,7 @@ void VirtualFileSystem::LoadAsync(RestrictSpan<AsyncLoad> requests, TaskSystem::
     _impl->LoadAsync(requests, counter);
 }
 
-auto VirtualFileSystem::LoadSync(uint64_t assetID) const -> std::expected<VirtualFile, ErrorCode> {
+auto VirtualFileSystem::LoadSync(uint64_t assetID) const -> std::expected<VirtualFile, VFSError> {
     return _impl->LoadSync(assetID);
 }
 
@@ -800,15 +800,15 @@ auto VirtualFileSystem::Exists(std::string_view virtualPath) const noexcept -> b
     return _impl->Exists(virtualPath);
 }
 
-auto VirtualFileSystem::FileSize(std::string_view virtualPath) const -> std::expected<uint64_t, ErrorCode> {
+auto VirtualFileSystem::FileSize(std::string_view virtualPath) const -> std::expected<uint64_t, VFSError> {
     return _impl->FileSize(virtualPath);
 }
 
-auto VirtualFileSystem::Open(std::string_view virtualPath) const -> std::expected<VirtualFile, ErrorCode> {
+auto VirtualFileSystem::Open(std::string_view virtualPath) const -> std::expected<VirtualFile, VFSError> {
     return _impl->Open(virtualPath);
 }
 
-auto VirtualFileSystem::ReadBytes(std::string_view virtualPath, uint64_t maxBytes) const -> std::expected<std::vector<std::byte>, ErrorCode> {
+auto VirtualFileSystem::ReadBytes(std::string_view virtualPath, uint64_t maxBytes) const -> std::expected<std::vector<std::byte>, VFSError> {
     const auto size = _impl->FileSize(virtualPath);
     if (!size) {
         return std::unexpected(size.error());
@@ -823,7 +823,7 @@ auto VirtualFileSystem::ReadBytes(std::string_view virtualPath, uint64_t maxByte
     return std::move(*file).IntoBytes();
 }
 
-auto VirtualFileSystem::ReadText(std::string_view virtualPath, uint64_t maxBytes) const -> std::expected<std::string, ErrorCode> {
+auto VirtualFileSystem::ReadText(std::string_view virtualPath, uint64_t maxBytes) const -> std::expected<std::string, VFSError> {
     const auto size = _impl->FileSize(virtualPath);
     if (!size) {
         return std::unexpected(size.error());

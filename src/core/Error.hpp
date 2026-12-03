@@ -3,20 +3,26 @@
 
 #pragma once
 
-// Zahlen/Error.hpp
+// INTERNAL (src/): not part of the public API. Public code uses
+// COM::Result<T, E> (Zahlen/Core/COM/Types.hpp) with per-subsystem E enums and
+// StringID for interned messages. src/engine/com/ErrorBridge.hpp is the one
+// place that translates this model to a public E; everywhere else includes
+// this header, or core/ErrorCode.hpp, because it names the type itself.
+
+// core/Error.hpp
 //
 // Error and ErrorCode used to be two 8-byte wrappers around the same words,
 // hashing the category through different type names. They are one type now:
-// ZHLN::ErrorCode (Zahlen/Core/ErrorCode.hpp). Human-readable text for a
-// statically anchored category comes from Zahlen/Core/ErrorDescribe.hpp:
+// ZHLN::ErrorCode (core/ErrorCode.hpp). Human-readable text for a
+// statically anchored category comes from core/ErrorDescribe.hpp:
 // RegisterEnum<E> anchors E's compile-time reflection entries into a static
 // table, so the std::formatter below prints "Category::Name: message" with
 // no IErrorRegistry instance. Call sites with a registry can still Describe
 // for the structured form; dynamically loaded plugin categories that were
 // never statically anchored fall back to the raw "error 0x...:N" words.
 
-#include <Zahlen/Core/ErrorCode.hpp>
-#include <Zahlen/Core/ErrorDescribe.hpp>
+#include <core/ErrorCode.hpp>
+#include <core/ErrorDescribe.hpp>
 #include <format>
 
 namespace std {

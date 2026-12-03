@@ -4,6 +4,7 @@
 #include "vulkan/presentation/PresentPacer.hpp"
 #include "vulkan/core/Context.hpp"
 #include <algorithm>
+#include <core/ErrorCode.hpp>
 #include <cstdint>
 #include <limits>
 #include <vulkan/vulkan_core.h>

@@ -213,10 +213,23 @@ Add the `.cpp` path to the explicit source list in `tests/CMakeLists.txt` (no
 `file(GLOB)`). `cmake/ZTest.cmake` generates a tiny idempotent epilogue wrapper
 TU (`build/ztest_autogen/...`) that reflects `namespace ZHLN::Test` and primary-TU
 suite structs at compile time. Both `void` and
-`std::expected<void, ZHLN::ErrorCode>` return types are supported, and marks or
+`std::expected<void, YourSuiteError>` return types are supported, and marks or
 `UseFixtures<...>` placed on an enclosing single-level namespace inside
 `ZHLN::Test` (`namespace ZHLN_ANNOTATION(UseFixtures<...>{}) { ... }`) apply to
 every `test_*` function in that namespace.
+
+### Test error types are the suite's own
+
+A test never touches the engine's private error model: no file under `tests/`
+may `#include` anything from `src/`, and there is no allowlist for it
+(`configure/check_tests_public_api.py` fails the build otherwise). A case that
+can fail declares an enum next to the suite and returns
+`std::expected<void, ThatEnum>`; `ZHLN::Test::TestFailure` converts any enum in,
+so the runner carries the failure without the files agreeing on an error type.
+The conversion copies the enumerator's reflected name and description, so
+`res.error() == MySuiteError::OutOfRange` and a printed
+`"MySuiteError::OutOfRange: <description>"` both work, and nothing is allocated
+until a case actually fails.
 
 ## Running & Filtering with `ztest`
 

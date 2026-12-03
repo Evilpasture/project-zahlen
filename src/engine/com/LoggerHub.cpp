@@ -136,12 +136,12 @@ auto CreateLoggerRaw(const LogLevel level, const ChainInNode* sinks, const uint6
                     hub->Engine().AddConsoleSink(node.colorize, node.useStdErr);
                 }
                 sawSink = true;
-                return {};
+                return Success;
             }
         );
         if (!read.HasValue()) {
             hub->Release();
-            return read.error;
+            return read.Error();
         }
     }
     if (!sawSink) {

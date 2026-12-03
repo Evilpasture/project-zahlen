@@ -66,7 +66,7 @@ struct RenderAnimatedMeshTestSuite {
     }
 
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> headless_automated_skinning_and_emission_verification() {
+        std::expected<void, ZHLN::Test::TestFailure> headless_automated_skinning_and_emission_verification() {
             // 1. Headless and pooled (runs hermetically without a window
             //    manager, and without its own Vulkan instance).
             const auto engine      = ZHLN::Test::Headless::AcquireEngine(ZHLN::Test::Headless::EngineOptions {
@@ -119,7 +119,7 @@ struct RenderAnimatedMeshTestSuite {
                 camera.fovDegrees   = 45.0f;
             });
             if (!ZHLN::Test::ExpectTrue(camOk)) {
-                return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
 
             // 4. Automated Ticking (60 frames of animation playback & skinning compute)

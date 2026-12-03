@@ -18,7 +18,6 @@
 // and builds meshlets over the result.
 
 #include <AssetCooking/CookError.hpp>
-#include <Zahlen/Core/ErrorCode.hpp>
 #include <Zahlen/Render/Meshlet.hpp>
 #include <Zahlen/Render/Vertex.hpp>
 #include <cstddef>
@@ -69,6 +68,6 @@ struct CompiledMesh {
 [[nodiscard]] auto SerializeCookedMesh(const CompiledMesh& mesh) -> std::vector<std::byte>;
 
 // Compile + serialize in one call; the baker consumers actually want.
-[[nodiscard]] auto CookMesh(const RawMeshInput& input) -> std::expected<std::vector<std::byte>, ErrorCode>;
+[[nodiscard]] auto CookMesh(const RawMeshInput& input) -> std::expected<std::vector<std::byte>, CookError>;
 
 } // namespace ZHLN::AssetCooking

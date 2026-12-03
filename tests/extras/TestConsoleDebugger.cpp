@@ -55,7 +55,7 @@ struct ConsoleDebuggerTestSuite {
     }
 
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> matrix_range_properties_round_trip() {
+        std::expected<void, ZHLN::Test::TestFailure> matrix_range_properties_round_trip() {
             auto& classes = ZHLN::ScriptBinder::Get().classes;
             const auto typeIt = classes.find("WorldTransformComponent");
             ZHLN::Test::ExpectTrue(typeIt != classes.end());
@@ -96,7 +96,7 @@ struct ConsoleDebuggerTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> help_lists_commands() {
+        std::expected<void, ZHLN::Test::TestFailure> help_lists_commands() {
             auto created = ZHLN::Test::Scene::CreateLogicWorld();
             if (!created)
                 return std::unexpected(created.error());
@@ -116,7 +116,7 @@ struct ConsoleDebuggerTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> empty_line_is_a_no_op() {
+        std::expected<void, ZHLN::Test::TestFailure> empty_line_is_a_no_op() {
             auto created = ZHLN::Test::Scene::CreateLogicWorld();
             if (!created)
                 return std::unexpected(created.error());
@@ -128,7 +128,7 @@ struct ConsoleDebuggerTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> unknown_command_reports_help_hint() {
+        std::expected<void, ZHLN::Test::TestFailure> unknown_command_reports_help_hint() {
             auto created = ZHLN::Test::Scene::CreateLogicWorld();
             if (!created)
                 return std::unexpected(created.error());
@@ -140,7 +140,7 @@ struct ConsoleDebuggerTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> types_lists_registered_components() {
+        std::expected<void, ZHLN::Test::TestFailure> types_lists_registered_components() {
             auto created = ZHLN::Test::Scene::CreateLogicWorld();
             if (!created)
                 return std::unexpected(created.error());
@@ -155,7 +155,7 @@ struct ConsoleDebuggerTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> type_dumps_fields_or_reports_missing() {
+        std::expected<void, ZHLN::Test::TestFailure> type_dumps_fields_or_reports_missing() {
             auto created = ZHLN::Test::Scene::CreateLogicWorld();
             if (!created)
                 return std::unexpected(created.error());
@@ -178,7 +178,7 @@ struct ConsoleDebuggerTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> find_entity_and_inspect() {
+        std::expected<void, ZHLN::Test::TestFailure> find_entity_and_inspect() {
             auto created = ZHLN::Test::Scene::CreateLogicWorld();
             if (!created)
                 return std::unexpected(created.error());
@@ -216,7 +216,7 @@ struct ConsoleDebuggerTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> get_and_set_component_fields() {
+        std::expected<void, ZHLN::Test::TestFailure> get_and_set_component_fields() {
             auto created = ZHLN::Test::Scene::CreateLogicWorld();
             if (!created)
                 return std::unexpected(created.error());
@@ -251,7 +251,7 @@ struct ConsoleDebuggerTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> sym_rejects_bad_addresses() {
+        std::expected<void, ZHLN::Test::TestFailure> sym_rejects_bad_addresses() {
             auto created = ZHLN::Test::Scene::CreateLogicWorld();
             if (!created)
                 return std::unexpected(created.error());
@@ -267,7 +267,7 @@ struct ConsoleDebuggerTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> patch_reports_lua_unavailable_and_leaves_component_unchanged() {
+        std::expected<void, ZHLN::Test::TestFailure> patch_reports_lua_unavailable_and_leaves_component_unchanged() {
             auto created = ZHLN::Test::Scene::CreateLogicWorld();
             if (!created)
                 return std::unexpected(created.error());

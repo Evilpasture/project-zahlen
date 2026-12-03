@@ -3,6 +3,7 @@
 
 #include "vulkan/core/Extensions.hpp"
 #include <algorithm>
+#include <core/ErrorCode.hpp>
 #include <expected>
 
 namespace ZHLN::Vk {

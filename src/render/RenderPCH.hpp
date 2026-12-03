@@ -10,6 +10,5 @@
 #include "render/RenderTargetTags.hpp"
 #include "vulkan/graph/RenderPassDecl.hpp"
 #include <Zahlen/Core/Array.hpp>
-#include <Zahlen/Error.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <Zahlen/Log.hpp>

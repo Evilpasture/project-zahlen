@@ -5,9 +5,9 @@
 
 ZHLN::ErrorCode keeps its two words private and has no conversion to an integral
 type, so `static_cast<int>(code)` -- and every other spelling of it -- is
-ill-formed by construction. tests/core/TestError.cpp pins that with
-static_asserts, and the compiler is the guarantee. Two shapes survive it, which
-is what this check watches:
+ill-formed by construction, and the compiler is the guarantee (the type lives in
+src/core/ErrorCode.hpp, so a consumer cannot even name it now). Two shapes
+survive it, which is what this check watches:
 
   1. The enumerator unpacked out of the code: `static_cast<uint32_t>(err.As<E>())`
      compiles, and it is exactly the shape that had every font warning printing

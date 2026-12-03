@@ -19,7 +19,6 @@
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/ConfigCli.hpp>
-#include <Zahlen/Error.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
@@ -44,7 +43,6 @@
 #include <span>
 #include <string_view>
 #include <vector>
-
 
 namespace {
 
@@ -137,7 +135,7 @@ auto main(int argc, char* argv[]) -> int {
 
     FVec3 boundsMin {-1.0f, -1.0f, -1.0f};
     FVec3 boundsMax {1.0f, 1.0f, 1.0f};
-    if (const auto b = engine->Assets()->GetPrefabBounds(asset->hash); b.HasValue() && b.value.hasParts) { boundsMin = b.value.min; boundsMax = b.value.max; }
+    if (const auto b = engine->Assets()->GetPrefabBounds(asset->hash); b.HasValue() && b.Value().hasParts) { boundsMin = b.Value().min; boundsMax = b.Value().max; }
     const FVec3 center    = (boundsMin + boundsMax) * 0.5f;
     const float radius    = std::max((boundsMax - boundsMin).Length() * 0.5f, 1.0f);
     const float moveSpeed = std::clamp(radius * 0.35f, 8.0f, 400.0f);
@@ -205,7 +203,7 @@ auto main(int argc, char* argv[]) -> int {
 
         const auto result = engine->Tick(dt);
         if (!result.HasValue()) {
-            ZHLN::Log<ZHLN::LogSeverity::Error>("frame failed: {}", result.error);
+            ZHLN::Log<ZHLN::LogSeverity::Error>("frame failed: {}", result.Error());
             break;
         }
     }

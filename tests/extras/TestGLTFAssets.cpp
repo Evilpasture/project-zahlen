@@ -18,7 +18,7 @@ auto Fixture(std::string_view path) {
     return ZHLN::GLTF::Decode({reinterpret_cast<const uint8_t*>(text.data()), text.size()}, path);
 }
 enum class RecoveryExercise { StateOnly, InitialFrame, RecoveredFrame };
-auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::ErrorCode> {
+auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Test::TestFailure> {
     using namespace ZHLN;
     using Test::ExpectEq;
     using Test::ExpectTrue;
@@ -66,7 +66,7 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Err
     const auto original    = gfx.FindMesh(meshKey);
     if (!ExpectTrue(original.HasValue()))
         return {};
-    ExpectEq(gfx.FindMesh(assets.AssetHash("recover.gltf#part0")).value, gfx.FindMesh(assets.AssetHash("recover.gltf#part1")).value);
+    ExpectEq(gfx.FindMesh(assets.AssetHash("recover.gltf#part0")).Value(), gfx.FindMesh(assets.AssetHash("recover.gltf#part1")).Value());
     if (mode == RecoveryExercise::InitialFrame) {
         const std::array<Mat4x4, 1> palette {Mat4x4::Identity()};
         ExpectTrue(gfx.UpdateJointMatrices(jointOffset, palette).HasValue());
@@ -97,7 +97,7 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Err
     ExpectEq(asset->textures.size(), oldTextures.size());
     ExpectEq(asset->textures[0], oldTextures[0]);
     ExpectTrue(gfx.UpdateBuffer(scratch, std::as_bytes(std::span(scratchData))).HasValue());
-    ExpectEq(gfx.FindMesh(meshKey).value, original.value);
+    ExpectEq(gfx.FindMesh(meshKey).Value(), original.Value());
     ExpectEq(morph->offset, oldOffset);
     ExpectTrue(GLTF::RebuildGPUResources(*engine.Get(), *doc, *asset, {.buildBLAS = false}).has_value());
     ExpectTrue(asset->gpuRevision != oldRevision);
@@ -107,14 +107,14 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Err
     ExpectEq(animator->currentTrackTime, .375f);
     ExpectEq(animator->currentPlaybackSpeed, 1.25f);
     ExpectEq(ecs.Get<Components::SkeletalMeshComponent>(part)->jointOffset, jointOffset);
-    ExpectTrue(gfx.FindMesh(meshKey).value != original.value);
+    ExpectTrue(gfx.FindMesh(meshKey).Value() != original.Value());
     ExpectTrue(gfx.FindMaterial(materialKey).HasValue());
     ExpectEq(ecs.Get<Components::SkeletalMeshComponent>(part)->skinnedScratch, BufferID {});
     const std::array<std::byte, 4> bytes {};
-    ExpectTrue(!gfx.RegisterMesh(assets.AssetHash("recover.gltf#retired_probe"), original.value).HasValue());
+    ExpectTrue(!gfx.RegisterMesh(assets.AssetHash("recover.gltf#retired_probe"), original.Value()).HasValue());
     ExpectTrue(!gfx.UpdateBuffer(scratch, bytes).HasValue());
     // Replacing aliases with a stale revision must not retire anything.
-    const auto                            now = gfx.FindMesh(meshKey).value;
+    const auto                            now = gfx.FindMesh(meshKey).Value();
     std::array<COM::PrefabPartGPUInfo, 2> stale {};
     for (size_t i = 0; i < stale.size(); ++i) {
         const auto key    = std::string("recover.gltf#part") + std::to_string(i);
@@ -123,7 +123,7 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Err
         stale[i]          = {
             .meshAsset        = meshID,
             .materialAsset    = matID,
-            .mesh             = gfx.FindMesh(meshID).value,
+            .mesh             = gfx.FindMesh(meshID).Value(),
             .material         = matID,
             .morphOffset      = morph->offset,
             .activeMorphCount = 1
@@ -158,20 +158,20 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Err
                         )
                     )
                     == 0);
-    ExpectEq(gfx.FindMesh(meshKey).value, now);
+    ExpectEq(gfx.FindMesh(meshKey).Value(), now);
     Println("    [recovery] recreating graphics device");
     const auto generation = engine->DeviceGeneration();
     if (!ExpectTrue(engine->RecreateGraphicsDevice().HasValue()))
         return {};
     ExpectEq(engine->DeviceGeneration(), generation + 1);
-    ExpectTrue(!assets.DescribePrefab(asset->hash).value.gpuResourcesReady);
+    ExpectTrue(!assets.DescribePrefab(asset->hash).Value().gpuResourcesReady);
     ExpectTrue(!GLTF::Upload(assets, gfx, *doc, {.buildBLAS = false}).has_value());
     const auto invalidatedRevision = asset->gpuRevision;
     ExpectTrue(!GLTF::RebuildGPUResources(*engine.Get(), incompatible, *asset, {.buildBLAS = false}).has_value());
     ExpectEq(asset->gpuRevision, invalidatedRevision);
-    ExpectTrue(!assets.DescribePrefab(asset->hash).value.gpuResourcesReady);
+    ExpectTrue(!assets.DescribePrefab(asset->hash).Value().gpuResourcesReady);
     ExpectTrue(GLTF::RebuildGPUResources(*engine.Get(), *doc, *asset, {.buildBLAS = false}).has_value());
-    ExpectTrue(assets.DescribePrefab(asset->hash).value.gpuResourcesReady);
+    ExpectTrue(assets.DescribePrefab(asset->hash).Value().gpuResourcesReady);
     ExpectEq(asset->deviceGeneration, engine->DeviceGeneration());
     ExpectEq(animator->currentTrackTime, .375f);
     ExpectEq(morph->weights.x, .42f);
@@ -202,17 +202,17 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Err
 }
 struct GLTFAssetsSuite {
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> rebuild_preserves_live_state_and_survives_renderer_recreation() {
+        std::expected<void, ZHLN::Test::TestFailure> rebuild_preserves_live_state_and_survives_renderer_recreation() {
             return ExerciseGPURecovery(RecoveryExercise::StateOnly);
         }
-        std::expected<void, ZHLN::ErrorCode> initial_skin_morph_frame() {
+        std::expected<void, ZHLN::Test::TestFailure> initial_skin_morph_frame() {
             return ExerciseGPURecovery(RecoveryExercise::InitialFrame);
         }
-        std::expected<void, ZHLN::ErrorCode> recovered_skin_morph_frame() {
+        std::expected<void, ZHLN::Test::TestFailure> recovered_skin_morph_frame() {
             return ExerciseGPURecovery(RecoveryExercise::RecoveredFrame);
         }
 
-        std::expected<void, ZHLN::ErrorCode> owns_decoded_skin_animation_morph_material_and_image() {
+        std::expected<void, ZHLN::Test::TestFailure> owns_decoded_skin_animation_morph_material_and_image() {
             using namespace ZHLN;
             using Test::ExpectEq;
             using Test::ExpectTrue;
@@ -237,7 +237,7 @@ struct GLTFAssetsSuite {
             ExpectTrue(!GLTF::Decode(invalid, "bad.glb").has_value());
             return {};
         }
-        std::expected<void, ZHLN::ErrorCode> imports_real_rig_and_its_animation_through_capabilities() {
+        std::expected<void, ZHLN::Test::TestFailure> imports_real_rig_and_its_animation_through_capabilities() {
             using namespace ZHLN;
             using Test::ExpectTrue;
             // Source fixtures must not depend on the worker's current directory,
@@ -272,7 +272,7 @@ struct GLTFAssetsSuite {
                 engine->Graphics()->UnloadTexture(texture);
             return {};
         }
-        std::expected<void, ZHLN::ErrorCode> uploads_and_instantiates_without_native_importer_and_rolls_back_failure() {
+        std::expected<void, ZHLN::Test::TestFailure> uploads_and_instantiates_without_native_importer_and_rolls_back_failure() {
             using namespace ZHLN;
             using Test::ExpectEq;
             using Test::ExpectTrue;
@@ -298,9 +298,9 @@ struct GLTFAssetsSuite {
             auto info = assets.DescribePrefab(uploaded->hash);
             if (!ExpectTrue(info.HasValue()))
                 return {};
-            ExpectEq(info.value.skeletonCount, 1u);
-            ExpectEq(info.value.animationCount, 1u);
-            ExpectEq(info.value.partCount, 1u);
+            ExpectEq(info.Value().skeletonCount, 1u);
+            ExpectEq(info.Value().animationCount, 1u);
+            ExpectEq(info.Value().partCount, 1u);
             auto entities = Test::Scene::SpawnPrefab(assets, uploaded->hash);
             if (ExpectTrue(!entities.empty()))
                 for (const auto entity: entities)

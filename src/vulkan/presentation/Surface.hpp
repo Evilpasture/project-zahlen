@@ -6,7 +6,7 @@
 #include "vulkan/VulkanHeader.hpp"
 
 #include <Zahlen/Core/Description.hpp>
-#include <Zahlen/Error.hpp>
+#include <core/Error.hpp>
 #include <cstdint>
 #include <expected>
 

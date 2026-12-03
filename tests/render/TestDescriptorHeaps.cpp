@@ -103,7 +103,7 @@ struct DescriptorHeapsSuite {
     // Captures a frame and returns its tightly packed RGB pixels. The pixels never
     // touch a file: `path` names the .ppm mirrored for inspection, not a source.
     [[nodiscard]] static auto CapturePixels(ZHLN::COM::IGraphicsDevice& rc, std::string_view path, uint32_t& outWidth, uint32_t& outHeight)
-        -> std::expected<std::vector<uint8_t>, ZHLN::ErrorCode> {
+        -> std::expected<std::vector<uint8_t>, ZHLN::Test::TestFailure> {
         const auto vp = rc.Viewport();
         const ZHLN::Extent2D ext {.width = vp.width ? vp.width : 640u, .height = vp.height ? vp.height : 480u};
         ZHLN::Screenshot::CaptureBuffer buffer;
@@ -130,7 +130,7 @@ struct DescriptorHeapsSuite {
         //    resolved through one CONSTANT_OFFSET mapping, including indices
         //    well past the static slot region of the resource heap.
         // ====================================================================
-        std::expected<void, ZHLN::ErrorCode> bindless_texture_array_resolves_across_heap_region() {
+        std::expected<void, ZHLN::Test::TestFailure> bindless_texture_array_resolves_across_heap_region() {
             auto engine      = DescriptorHeapsSuite::CreateTestEngine();
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(DescriptorHeapsTestError::EngineInitFailed);
@@ -148,7 +148,7 @@ struct DescriptorHeapsSuite {
                 cameraPose.pitchDegrees = 0.0f;
                 cameraPose.fovDegrees   = 60.0f;
             }))) {
-                return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
 
             // Palette: 64 well-separated HSV hues -> solid RGBA textures.
@@ -266,7 +266,7 @@ struct DescriptorHeapsSuite {
         //     on a hash of the pixels rather than on a retained CPU copy, so
         //     the renderer never becomes the second owner of an image.
         // ====================================================================
-        std::expected<void, ZHLN::ErrorCode> recreating_a_procedural_texture_reuses_its_bindless_slot() {
+        std::expected<void, ZHLN::Test::TestFailure> recreating_a_procedural_texture_reuses_its_bindless_slot() {
             auto engine      = DescriptorHeapsSuite::CreateTestEngine();
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(DescriptorHeapsTestError::EngineInitFailed);
@@ -306,7 +306,7 @@ struct DescriptorHeapsSuite {
         //     unnamed creation owns a distinct handle even for identical
         //     pixels; named uploads preserve their identity and dedupe.
         // ====================================================================
-        std::expected<void, ZHLN::ErrorCode> texture_creation_registers_2d_and_cube_ids() {
+        std::expected<void, ZHLN::Test::TestFailure> texture_creation_registers_2d_and_cube_ids() {
             auto engine = DescriptorHeapsSuite::CreateTestEngine();
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(DescriptorHeapsTestError::EngineInitFailed);
@@ -404,7 +404,7 @@ struct DescriptorHeapsSuite {
         //    segment. Moving the camera must therefore change the image --
         //    a stale block would keep rendering the old view.
         // ====================================================================
-        std::expected<void, ZHLN::ErrorCode> per_frame_push_address_block_updates() {
+        std::expected<void, ZHLN::Test::TestFailure> per_frame_push_address_block_updates() {
             auto engine      = DescriptorHeapsSuite::CreateTestEngine();
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(DescriptorHeapsTestError::EngineInitFailed);
@@ -426,7 +426,7 @@ struct DescriptorHeapsSuite {
                 cameraPose.pitchDegrees = 0.0f;
                 cameraPose.fovDegrees   = 60.0f;
             }))) {
-                return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
 
             // Pin the main-camera entity to our values so the camera system

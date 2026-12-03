@@ -30,7 +30,7 @@ auto SceneEngine() {
 struct SceneAssetsSuite {
     struct Tests {
 #if defined(ZHLN_TEST_SCENE_DOCUMENTS)
-        std::expected<void, ZHLN::ErrorCode> document_read_and_com_load_preserve_old_world_on_invalid_input() {
+        std::expected<void, ZHLN::Test::TestFailure> document_read_and_com_load_preserve_old_world_on_invalid_input() {
             using namespace ZHLN;
             using Test::ExpectEq;
             using Test::ExpectTrue;
@@ -79,7 +79,7 @@ struct SceneAssetsSuite {
             return {};
         }
 #endif
-        std::expected<void, ZHLN::ErrorCode> explicit_raster_primitive_policy_survives_device_recreation() {
+        std::expected<void, ZHLN::Test::TestFailure> explicit_raster_primitive_policy_survives_device_recreation() {
             using namespace ZHLN;
             using Test::ExpectEq;
             using Test::ExpectTrue;
@@ -93,8 +93,8 @@ struct SceneAssetsSuite {
             const auto checkMesh = [&](const auto& shape) {
                 const auto result = graphics.CreateMesh(COM::InChain(shape), false);
                 if (ExpectTrue(result.HasValue())) {
-                    ExpectTrue(result.value.IsValid());
-                    graphics.DestroyMesh(result.value);
+                    ExpectTrue(result.Value().IsValid());
+                    graphics.DestroyMesh(result.Value());
                 }
             };
             checkMesh(COM::BoxMeshDesc {});
@@ -105,8 +105,8 @@ struct SceneAssetsSuite {
             {
                 const auto tet = graphics.CreateTetrahedronMesh(false);
                 if (ExpectTrue(tet.HasValue())) {
-                    ExpectTrue(tet.value.IsValid());
-                    graphics.DestroyMesh(tet.value);
+                    ExpectTrue(tet.Value().IsValid());
+                    graphics.DestroyMesh(tet.Value());
                 }
             }
             std::vector<Entity> spawned;
@@ -147,9 +147,9 @@ struct SceneAssetsSuite {
                     const auto matCfg = graphics.GetMaterial(matMesh->materialAsset);
                     ExpectTrue(matCfg.HasValue());
                     if (matCfg.HasValue()) {
-                        ExpectTrue(std::abs(matCfg.value.baseColor.x - gunMetal.x) < 1.0e-5f);
-                        ExpectTrue(std::abs(matCfg.value.baseColor.y - gunMetal.y) < 1.0e-5f);
-                        ExpectTrue(std::abs(matCfg.value.baseColor.z - gunMetal.z) < 1.0e-5f);
+                        ExpectTrue(std::abs(matCfg.Value().baseColor.x - gunMetal.x) < 1.0e-5f);
+                        ExpectTrue(std::abs(matCfg.Value().baseColor.y - gunMetal.y) < 1.0e-5f);
+                        ExpectTrue(std::abs(matCfg.Value().baseColor.z - gunMetal.z) < 1.0e-5f);
                     }
                 }
             }
@@ -161,13 +161,13 @@ struct SceneAssetsSuite {
                 ExpectTrue(mesh != nullptr);
                 if (mesh) {
                     const auto gpuMesh = engine->Graphics()->FindMesh(mesh->meshAsset);
-                    ExpectTrue(gpuMesh.HasValue() && gpuMesh.value.IsValid());
+                    ExpectTrue(gpuMesh.HasValue() && gpuMesh.Value().IsValid());
                 }
             }
             // Actual renderer recreation, but no draw is submitted by this state test.
             return {};
         }
-        std::expected<void, ZHLN::ErrorCode> scene_roundtrip_uses_capabilities_and_preserves_authored_state() {
+        std::expected<void, ZHLN::Test::TestFailure> scene_roundtrip_uses_capabilities_and_preserves_authored_state() {
             using namespace ZHLN;
             using Test::ExpectEq;
             using Test::ExpectTrue;
@@ -206,7 +206,7 @@ struct SceneAssetsSuite {
             );
             const auto oldCamera = engine->Entities()->SingletonEntity<Components::MainCameraTagComponent>();
             if (oldCamera.HasValue())
-                engine->Entities()->Detach<Components::MainCameraTagComponent>(oldCamera.value);
+                engine->Entities()->Detach<Components::MainCameraTagComponent>(oldCamera.Value());
             auto instance = Scene::Instantiate(*engine.Get(), doc, host, {.buildBLAS = false});
             if (!instance)
                 Println("    Scene instantiate error: {}", instance.error());
@@ -256,7 +256,7 @@ struct SceneAssetsSuite {
                 ExpectEq(again->entities.size(), size_t(3));
             return {};
         }
-        std::expected<void, ZHLN::ErrorCode> cached_prefab_bounds_drive_one_kinematic_root_and_survive_extract() {
+        std::expected<void, ZHLN::Test::TestFailure> cached_prefab_bounds_drive_one_kinematic_root_and_survive_extract() {
             using namespace ZHLN;
             using Test::ExpectEq;
             using Test::ExpectTrue;
@@ -297,9 +297,9 @@ struct SceneAssetsSuite {
             const auto bounds = assets.GetPrefabBounds(cached);
             ExpectTrue(bounds.HasValue());
             if (bounds.HasValue()) {
-                ExpectTrue(bounds.value.hasParts);
-                ExpectEq(bounds.value.min.y, -2.f);
-                ExpectEq(bounds.value.max.z, 3.f);
+                ExpectTrue(bounds.Value().hasParts);
+                ExpectEq(bounds.Value().min.y, -2.f);
+                ExpectEq(bounds.Value().max.z, 3.f);
             }
             ExpectTrue(!assets.GetPrefabBounds(0).HasValue());
             Scene::Document doc;
@@ -350,7 +350,7 @@ struct SceneAssetsSuite {
             }
             return {};
         }
-        std::expected<void, ZHLN::ErrorCode> invalid_dependencies_fail_before_mutating_camera_or_world() {
+        std::expected<void, ZHLN::Test::TestFailure> invalid_dependencies_fail_before_mutating_camera_or_world() {
             using namespace ZHLN;
             using Test::ExpectEq;
             using Test::ExpectTrue;
@@ -391,7 +391,7 @@ struct SceneAssetsSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> scene_instantiate_autoloads_uncached_prefab_through_registered_importer() {
+        std::expected<void, ZHLN::Test::TestFailure> scene_instantiate_autoloads_uncached_prefab_through_registered_importer() {
             using namespace ZHLN;
             using Test::ExpectEq;
             using Test::ExpectTrue;
@@ -426,14 +426,14 @@ struct SceneAssetsSuite {
                             forwardedOpt = true;
                     });
                     if (!optRes.HasValue())
-                        return optRes.error;
+                        return optRes.Error();
 
                     const MeshID mesh = Test::Scene::MakeBoxMesh(*graphics, {0.5f, 0.5f, 0.5f}, false);
                     if (!mesh.IsValid())
                         return COM::Error::AllocationFailed;
                     const AssetID meshID = assets->AssetHash(virtualPath);
                     if (const auto reg = graphics->RegisterMesh(meshID, mesh); !reg.HasValue())
-                        return reg.error;
+                        return reg.Error();
 
                     const MaterialID mat = Test::Scene::MakeMat(*graphics, COM::MaterialConfig {});
                     if (!mat.IsValid())

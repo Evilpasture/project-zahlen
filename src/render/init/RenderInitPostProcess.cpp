@@ -8,7 +8,7 @@
 #include "render/passes/aa/SMAAVariants.hpp"
 #include <ShaderBindings.hpp>
 #include <Zahlen/Core/Reflection/Structs.hpp>
-#include <Zahlen/Error.hpp>
+#include <core/Error.hpp>
 #include <Zahlen/Log.hpp>
 #include <span>
 #include <tuple>

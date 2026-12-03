@@ -12,6 +12,7 @@
 
 #include <Zahlen/COM/IPlugin.hpp>
 #include <Zahlen/Common.h>
+#include <Zahlen/Log.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
@@ -29,11 +30,24 @@ namespace {
 
 using namespace ZHLN;
 
-[[nodiscard]] auto ToCom(std::expected<void, ErrorCode> result) noexcept -> COM::Result<void> {
+// This plugin answers in its own vocabulary; the protocol's SubsystemFailure
+// promises that the reason is in the log, so the typed code is written here
+// while it is still typed. `what` names the call that refused.
+template <typename E>
+    requires std::is_enum_v<E>
+auto Refuse(E cause) noexcept -> COM::Error {
+    ZHLN::Log<ZHLN::LogSeverity::Error>(ZHLN::LogChannel {"Lua"}, "{}", COM::FormatError(cause));
+    return COM::Error::SubsystemFailure;
+}
+
+// A Lua failure has no spelling in COM: IVirtualMachine declares no E of its
+// own, so the code collapses to the one the protocol has for "the call failed
+// inside the API". Lua's own enumerator stays inside the plugin.
+[[nodiscard]] auto ToCom(std::expected<void, Lua::Error> result) noexcept -> COM::Result<void> {
     if (!result) {
-        return result.error();
+        return Refuse(result.error());
     }
-    return {};
+    return COM::Success;
 }
 
 class VirtualMachineObject final: public COM::Implements<VirtualMachineObject, Lua::IVirtualMachine> {
@@ -45,7 +59,7 @@ class VirtualMachineObject final: public COM::Implements<VirtualMachineObject, L
     [[nodiscard]] static auto Create(Lua::Budget budget) noexcept -> COM::Result<VirtualMachineObject*> {
         auto created = Lua::VirtualMachine::Create(budget);
         if (!created) {
-            return created.error();
+            return Refuse(created.error());
         }
         auto* instance = new (std::nothrow) VirtualMachineObject(std::move(*created));
         if (instance == nullptr) {
@@ -79,16 +93,16 @@ class LuaPlugin final: public COM::Implements<LuaPlugin, COM::IAppLayer, Lua::IP
     // --- COM::IAppLayer (no game state to own) ------------------------------
 
     auto OnStart(COM::IEngine*) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
     auto OnTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
     auto OnBeforeRender(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
     auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
     void OnStop(COM::IEngine*) noexcept override {
     }
@@ -101,13 +115,13 @@ class LuaPlugin final: public COM::Implements<LuaPlugin, COM::IAppLayer, Lua::IP
             budget = value;
         });
         if (!checked.HasValue()) {
-            return checked.error;
+            return checked.Error();
         }
         auto created = VirtualMachineObject::Create(budget);
         if (!created.HasValue()) {
-            return created.error;
+            return created.Error();
         }
-        return static_cast<Lua::IVirtualMachine*>(created.value);
+        return static_cast<Lua::IVirtualMachine*>(created.Value());
     }
 
   private:
@@ -131,7 +145,7 @@ ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result
             }
         });
     if (!checked.HasValue()) {
-        return checked.error;
+        return checked.Error();
     }
     auto* instance = new (std::nothrow) LuaPlugin(budget);
     if (instance == nullptr) {

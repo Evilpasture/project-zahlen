@@ -13,6 +13,7 @@
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IPlugin.hpp>
 #include <Zahlen/Common.h>
+#include <Zahlen/Log.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/COM/PluginServices.hpp>
@@ -26,6 +27,16 @@
 namespace {
 
 using namespace ZHLN;
+
+// This plugin answers in its own vocabulary; the protocol's SubsystemFailure
+// promises that the reason is in the log, so the typed code is written here
+// while it is still typed. `what` names the call that refused.
+template <typename E>
+    requires std::is_enum_v<E>
+auto Refuse(E cause) noexcept -> COM::Error {
+    ZHLN::Log<ZHLN::LogSeverity::Error>(ZHLN::LogChannel {"SVG"}, "{}", COM::FormatError(cause));
+    return COM::Error::SubsystemFailure;
+}
 
 [[nodiscard]] auto CopyView(COM::StringView view) -> std::string {
     if (view.data == nullptr || view.size == 0) {
@@ -59,19 +70,19 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
     // --- COM::IAppLayer ------------------------------------------------------
 
     auto OnStart(COM::IEngine*) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     auto OnTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     auto OnBeforeRender(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     void OnStop(COM::IEngine*) noexcept override {}
@@ -88,7 +99,7 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
         }
         const auto doc = _rasterizer.LoadData(std::span<const uint8_t>(svg.data, svg.size));
         if (!doc) {
-            return doc.error();
+            return Refuse(doc.error());
         }
         return doc->NativeSize();
     }
@@ -102,7 +113,7 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
         }
         const auto doc = _rasterizer.LoadVirtual(*files, std::string_view(virtualPath.data, virtualPath.size));
         if (!doc) {
-            return doc.error();
+            return Refuse(doc.error());
         }
         return doc->NativeSize();
     }
@@ -118,11 +129,11 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
             return COM::Error::NullArgument;
         }
         if (width == 0 || height == 0) {
-            return SVG::Error::InvalidDimensions;
+            return COM::Error::InvalidArgument;
         }
         auto raster = _rasterizer.RasterizeData(std::span<const uint8_t>(svg.data, svg.size), width, height, fit, alpha);
         if (!raster) {
-            return raster.error();
+            return Refuse(raster.error());
         }
         return COM::MakeArrayView<uint8_t>(std::move(raster->pixels));
     }
@@ -142,11 +153,11 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
             return COM::Error::InvalidArgument;
         }
         if (width == 0 || height == 0) {
-            return SVG::Error::InvalidDimensions;
+            return COM::Error::InvalidArgument;
         }
         auto raster = _rasterizer.RasterizeVirtual(*files, std::string_view(virtualPath.data, virtualPath.size), width, height, fit, alpha);
         if (!raster) {
-            return raster.error();
+            return Refuse(raster.error());
         }
         return COM::MakeArrayView<uint8_t>(std::move(raster->pixels));
     }
@@ -167,7 +178,7 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
             std::span<const uint8_t>(svg.data, svg.size), width, height, fit, SVG::AlphaMode::Straight
         );
         if (!raster) {
-            return raster.error();
+            return Refuse(raster.error());
         }
         return graphics->CreateNamedTexture(name, Extent2D {raster->width, raster->height}, std::as_bytes(std::span(raster->pixels)), isSRGB);
     }
@@ -192,7 +203,7 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
             *files, std::string_view(virtualPath.data, virtualPath.size), width, height, fit, SVG::AlphaMode::Straight
         );
         if (!raster) {
-            return raster.error();
+            return Refuse(raster.error());
         }
         return graphics->CreateNamedTexture(name, Extent2D {raster->width, raster->height}, std::as_bytes(std::span(raster->pixels)), isSRGB);
     }
@@ -218,7 +229,7 @@ ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result
             }
         });
     if (!checked.HasValue()) {
-        return checked.error;
+        return checked.Error();
     }
     auto* instance = new (std::nothrow) SvgPlugin(BuildOptions(parsed));
     if (instance == nullptr) {

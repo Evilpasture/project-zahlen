@@ -11,7 +11,6 @@
 // the runtime engine consumes pre-baked atlases only.
 
 #include <AssetCooking/CookError.hpp>
-#include <Zahlen/Core/ErrorCode.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -29,6 +28,6 @@ struct FontBakeParams {
 };
 
 [[nodiscard]] auto BakeFont(std::span<const std::byte> fontData, const FontBakeParams& params)
-    -> std::expected<std::vector<std::byte>, ErrorCode>;
+    -> std::expected<std::vector<std::byte>, CookError>;
 
 } // namespace ZHLN::AssetCooking

@@ -188,7 +188,7 @@ auto ComputeMipDataSize(uint32_t w, uint32_t h, VTFImageFormat format) -> size_t
 
 } // namespace
 
-auto DecodeVTF(std::span<const std::byte> vtfBytes) -> std::expected<DecodedImage, ErrorCode> {
+auto DecodeVTF(std::span<const std::byte> vtfBytes) -> std::expected<DecodedImage, VTFError> {
     if (vtfBytes.size() < sizeof(VTFHeader)) {
         return std::unexpected(VTFError::InvalidMagic);
     }

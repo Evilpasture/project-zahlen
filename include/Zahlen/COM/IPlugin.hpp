@@ -60,18 +60,18 @@ inline constexpr std::string_view kCreateAppLayerRawSymbol = MangleFunction<&Cre
 
 [[nodiscard]] inline auto CreateAppLayer(
     CreateAppLayerRawFn factory, const ChainInNode* config = nullptr
-) noexcept -> std::expected<Ref<IAppLayer>, ErrorCode> {
+) noexcept -> std::expected<Ref<IAppLayer>, Error> {
     if (factory == nullptr) {
         return std::unexpected(Error::NullArgument);
     }
     const Result<IAppLayer*> created = factory(config);
     if (!created.HasValue()) {
-        return std::unexpected(created.error);
+        return std::unexpected(created.Error());
     }
-    if (created.value == nullptr) {
+    if (created.Value() == nullptr) {
         return std::unexpected(Error::NullArgument);
     }
-    return Ref<IAppLayer>::Adopt(created.value);
+    return Ref<IAppLayer>::Adopt(created.Value());
 }
 
 } // namespace ZHLN::COM

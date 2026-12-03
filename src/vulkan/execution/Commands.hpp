@@ -13,6 +13,7 @@
 #include "vulkan/memory/Allocator.hpp"
 #include "vulkan/pipeline/HeapBindings.hpp"
 #include "vulkan/pipeline/ShaderProgram.hpp"
+#include <core/ErrorCode.hpp>
 
 namespace ZHLN::Vk {
 

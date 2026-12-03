@@ -142,7 +142,7 @@ struct TextureTransformsTestSuite {
     ~TextureTransformsTestSuite() { ZHLN::Test::Headless::EndSession(); }
 
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> rotated_uv0_and_uv1_match_the_sample_atlas() {
+        std::expected<void, ZHLN::Test::TestFailure> rotated_uv0_and_uv1_match_the_sample_atlas() {
             const auto engine = ZHLN::Test::Headless::AcquireEngine("Headless Khronos UV transforms", 480, 320);
             if (!engine.Valid()) return std::unexpected(TextureTransformError::EngineInitFailed);
             auto& rc = *engine->Graphics();
@@ -162,7 +162,7 @@ struct TextureTransformsTestSuite {
                 cameraPose.pitchDegrees = 0.0f;
                 cameraPose.fovDegrees   = 45.0f;
             }))) {
-                return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
 
             const auto atlas   = MakeAtlas();

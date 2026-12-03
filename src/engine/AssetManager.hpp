@@ -16,7 +16,7 @@
 #include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Physics/PhysicsIDs.hpp>
-#include <Zahlen/Core/ErrorCode.hpp>
+#include <core/ErrorCode.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
 #include <Zahlen/Render/Types.hpp>

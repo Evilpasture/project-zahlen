@@ -276,7 +276,7 @@ auto DeriveVmtFields(VMTMaterial& mat) noexcept -> void {
 
 } // namespace
 
-auto ParseVMT(std::string_view text) -> std::expected<VMTMaterial, ErrorCode> {
+auto ParseVMT(std::string_view text) -> std::expected<VMTMaterial, VMTError> {
     Tokenizer tokenizer(text);
 
     // 1. Shader name (first token)
@@ -352,7 +352,7 @@ auto ParseVMT(std::string_view text) -> std::expected<VMTMaterial, ErrorCode> {
     return mat;
 }
 
-auto ResolveVmtMaterial(std::string_view text, const VmtIncludeLoader& loadInclude) -> std::expected<VMTMaterial, ErrorCode> {
+auto ResolveVmtMaterial(std::string_view text, const VmtIncludeLoader& loadInclude) -> std::expected<VMTMaterial, VMTError> {
     auto matExp = ParseVMT(text);
     if (!matExp.has_value()) {
         return matExp;

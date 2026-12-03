@@ -27,7 +27,6 @@ module;
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Core/Profiler.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Error.hpp>
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Render/SkeletalAnimation.hpp>
 #include <algorithm>

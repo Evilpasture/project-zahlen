@@ -49,7 +49,7 @@ auto ReadQuotedString(std::string_view& text) noexcept -> std::optional<std::str
 }
 
 template <typename T>
-auto ReadLumpArray(std::span<const std::byte> file, const LumpEntry& entry) -> std::expected<std::vector<T>, ErrorCode> {
+auto ReadLumpArray(std::span<const std::byte> file, const LumpEntry& entry) -> std::expected<std::vector<T>, Error> {
     if (entry.filelen < 0 || entry.fileofs < 0 || static_cast<size_t>(entry.fileofs) + static_cast<size_t>(entry.filelen) > file.size()) {
         return std::unexpected(Error::LumpOutOfBounds);
     }
@@ -79,7 +79,7 @@ auto ReadTexNames(
     const LumpEntry&           dataEntry,
     const LumpEntry&           tableEntry,
     std::span<const DTexData>  texDatas
-) -> std::expected<std::vector<std::string>, ErrorCode> {
+) -> std::expected<std::vector<std::string>, Error> {
     if (dataEntry.filelen < 0 || tableEntry.filelen < 0 || dataEntry.fileofs < 0 || tableEntry.fileofs < 0 ||
         static_cast<size_t>(dataEntry.fileofs) + static_cast<size_t>(dataEntry.filelen) > file.size() ||
         static_cast<size_t>(tableEntry.fileofs) + static_cast<size_t>(tableEntry.filelen) > file.size()) {
@@ -220,7 +220,7 @@ auto Entity::FindInt(std::string_view key) const noexcept -> std::optional<int32
 }
 
 auto ParseGameLump(std::span<const std::byte> file, const LumpEntry& gameLumpEntry, Map& map)
-    -> std::expected<void, ErrorCode> {
+    -> std::expected<void, Error> {
     if (gameLumpEntry.filelen == 0) {
         return {};
     }
@@ -435,7 +435,7 @@ auto ParseEntities(std::string_view text) -> std::vector<Entity> {
     return entities;
 }
 
-auto Parse(std::span<const std::byte> bytes) -> std::expected<Map, ErrorCode> {
+auto Parse(std::span<const std::byte> bytes) -> std::expected<Map, Error> {
     ByteReader file(bytes);
     const auto headerOpt = ReadStruct<Header>(file);
     if (!headerOpt) {

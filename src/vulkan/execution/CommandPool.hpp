@@ -8,7 +8,7 @@
 #include "vulkan/execution/RenderQueue.hpp"
 
 #include <Zahlen/Core/Description.hpp>
-#include <Zahlen/Error.hpp>
+#include <core/Error.hpp>
 #include <Zahlen/Log.hpp>
 #include <array>
 #include <cstdint>

@@ -12,8 +12,8 @@
 //
 // Creation options cross as a non-intrusive reflected ChainInNode list
 // (COM::InChain(...)) over granular config slices (AppConfig, WindowConfig,
-// RenderConfig, PhysicsConfig). Service pointers (ILogger*, IErrorRegistry*)
-// travel directly as nullable factory parameters rather than single-pointer
+// RenderConfig, PhysicsConfig). The ILogger* service travels directly as a
+// nullable factory parameter rather than single-pointer
 // wrapper nodes. An older consumer passes only the slices it knows; new slices
 // are added as separate structs without shifting a vtable or reading past a
 // caller-allocated struct, and accidental layout edits to a shipped slice fail
@@ -27,14 +27,12 @@
 #include <Zahlen/COM/IDebugDraw.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
-#include <Zahlen/COM/IErrorRegistry.hpp>
 #include <Zahlen/COM/IFramePipeline.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/COM/IState.hpp>
 #include <Zahlen/COM/LoggerTypes.hpp>
-#include <Zahlen/COM/ErrorTypes.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Common.h>
@@ -75,7 +73,6 @@ namespace ZHLN::COM {
         IFramePipeline,
         ILogger,
         ILoggerHub,
-        IErrorRegistry,
         IArrayView<WindowID>,
         IArrayView<char>,
         IArrayView<Entity>,
@@ -123,11 +120,13 @@ static_assert(std::is_standard_layout_v<PhysicsConfig> && std::is_trivially_copy
 ZHLN_API auto CreateEngineRaw(
     const ChainInNode* configChain  = nullptr,
     ILogger*           logger       = nullptr,
-    IErrorRegistry*    errors       = nullptr,
     uint64_t           contractHash = EngineContractHash()
 ) noexcept -> Result<IEngine*>;
 
-using CreateEngineRawFn = Result<IEngine*> (*)(const ChainInNode*, ILogger*, IErrorRegistry*, uint64_t) noexcept;
+// A third service pointer (the error registry) used to travel here. It is
+// engine-internal now: the engine always owns one, diagnostics reach the host
+// through ILogger, and failures come back typed in Result<T, E>.
+using CreateEngineRawFn = Result<IEngine*> (*)(const ChainInNode*, ILogger*, uint64_t) noexcept;
 static_assert(AuditFunctionABI<static_cast<CreateEngineRawFn>(&CreateEngineRaw)>(),
               "CreateEngineRaw violates the COM ABI rules.");
 
@@ -135,19 +134,17 @@ static_assert(AuditFunctionABI<static_cast<CreateEngineRawFn>(&CreateEngineRaw)>
 // translation unit and never travels across the boundary.
 [[nodiscard]] inline auto CreateEngine(
     const ChainInNode* configChain = nullptr,
-    ILogger*           logger      = nullptr,
-    IErrorRegistry*    errors      = nullptr
-) noexcept -> std::expected<Ref<IEngine>, ErrorCode> {
-    const Result<IEngine*> created = CreateEngineRaw(configChain, logger, errors);
-    if (!created.HasValue()) return std::unexpected(created.error);
-    return Ref<IEngine>::Adopt(created.value);
+    ILogger*           logger      = nullptr
+) noexcept -> std::expected<Ref<IEngine>, Error> {
+    const Result<IEngine*> created = CreateEngineRaw(configChain, logger);
+    if (!created.HasValue()) return std::unexpected(created.Error());
+    return Ref<IEngine>::Adopt(created.Value());
 }
 
 [[nodiscard]] inline auto CreateEngine(
     const EngineConfig& cfg,
-    ILogger*            logger = nullptr,
-    IErrorRegistry*     errors = nullptr
-) noexcept -> std::expected<Ref<IEngine>, ErrorCode> {
+    ILogger*            logger = nullptr
+) noexcept -> std::expected<Ref<IEngine>, Error> {
     const Result<IEngine*> created = CreateEngineRaw(
         InChain(
             AppConfig {
@@ -172,11 +169,10 @@ static_assert(AuditFunctionABI<static_cast<CreateEngineRawFn>(&CreateEngineRaw)>
             },
             cfg.physics
         ),
-        logger,
-        errors
+        logger
     );
-    if (!created.HasValue()) return std::unexpected(created.error);
-    return Ref<IEngine>::Adopt(created.value);
+    if (!created.HasValue()) return std::unexpected(created.Error());
+    return Ref<IEngine>::Adopt(created.Value());
 }
 
 [[nodiscard]] ZHLN_API auto RenderGraphDump(AAMode mode) noexcept -> StringView;

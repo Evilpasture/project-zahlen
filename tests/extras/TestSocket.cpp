@@ -128,7 +128,7 @@ struct SocketTestSuite {
     };
 
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> the_socket_is_a_move_only_platform_neutral_value() {
+        std::expected<void, ZHLN::Test::TestFailure> the_socket_is_a_move_only_platform_neutral_value() {
             static_assert(!std::is_copy_constructible_v<Socket>);
             static_assert(std::is_nothrow_move_constructible_v<Socket>);
             static_assert(std::is_trivially_copyable_v<SocketEndpoint>);
@@ -140,7 +140,7 @@ struct SocketTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> tcp_listener_accepts_and_echoes_on_loopback() {
+        std::expected<void, ZHLN::Test::TestFailure> tcp_listener_accepts_and_echoes_on_loopback() {
             auto listenerResult = MakeListener();
             if (!ZHLN::Test::ExpectTrue(listenerResult.has_value())) {
                 return std::unexpected(SocketTestError::SocketSetupFailed);
@@ -209,7 +209,7 @@ struct SocketTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> udp_sends_and_receives_datagrams_with_peer_values() {
+        std::expected<void, ZHLN::Test::TestFailure> udp_sends_and_receives_datagrams_with_peer_values() {
             auto openedServer = ZHLN::Net::OpenSocket(SocketType::Datagram, SocketAddressFamily::IPv4);
             if (!ZHLN::Test::ExpectTrue(openedServer.has_value())) {
                 return std::unexpected(SocketTestError::SocketSetupFailed);

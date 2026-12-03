@@ -14,6 +14,7 @@
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IPlugin.hpp>
 #include <Zahlen/Common.h>
+#include <Zahlen/Log.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
 #include <algorithm>
@@ -28,6 +29,17 @@ namespace {
 
 using namespace ZHLN;
 
+// This plugin answers in its own vocabulary; the protocol's SubsystemFailure
+// promises that the reason is in the log, so the typed code is written here
+// while it is still typed. `what` names the call that refused.
+template <typename E>
+    requires std::is_enum_v<E>
+auto Refuse(E cause) noexcept -> COM::Error {
+    ZHLN::Log<ZHLN::LogSeverity::Error>(ZHLN::LogChannel {"BSP"}, "{}", COM::FormatError(cause));
+    return COM::Error::SubsystemFailure;
+}
+
+
 class BSPPlugin final : public COM::Implements<BSPPlugin, COM::IAppLayer, COM::IAssetImporter> {
   public:
     explicit BSPPlugin(COM::PluginServices services) noexcept: _services(services) {
@@ -41,22 +53,22 @@ class BSPPlugin final : public COM::Implements<BSPPlugin, COM::IAppLayer, COM::I
         // (a tool that calls it directly) simply is not registered anywhere.
         if (_services.importers != nullptr) {
             if (const auto reg = _services.importers->Register(static_cast<COM::IAssetImporter*>(this)); !reg.HasValue()) {
-                return reg.error;
+                return Refuse(reg.Error());
             }
         }
-        return {};
+        return COM::Success;
     }
 
     auto OnTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     auto OnBeforeRender(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     void OnStop(COM::IEngine* engine) noexcept override {
@@ -96,7 +108,7 @@ class BSPPlugin final : public COM::Implements<BSPPlugin, COM::IAppLayer, COM::I
 
         BSP::AssetOptions assetOpts {};
         if (const auto parsed = ParseOptions(options, assetOpts); !parsed.HasValue()) {
-            return parsed.error;
+            return Refuse(parsed.Error());
         }
 
         // Embedded pakfile entries resolve first; anything the map references
@@ -109,7 +121,7 @@ class BSPPlugin final : public COM::Implements<BSPPlugin, COM::IAppLayer, COM::I
             assetOpts.import
         );
         if (!prepared) {
-            return prepared.error();
+            return Refuse(prepared.error());
         }
         return UploadPrepared(*assets, *graphics, *prepared, assetOpts);
     }
@@ -130,7 +142,7 @@ class BSPPlugin final : public COM::Implements<BSPPlugin, COM::IAppLayer, COM::I
 
         BSP::AssetOptions assetOpts {};
         if (const auto parsed = ParseOptions(options, assetOpts); !parsed.HasValue()) {
-            return parsed.error;
+            return Refuse(parsed.Error());
         }
 
         auto prepared = BSP::ReadAssets(
@@ -139,7 +151,7 @@ class BSPPlugin final : public COM::Implements<BSPPlugin, COM::IAppLayer, COM::I
             assetOpts.import
         );
         if (!prepared) {
-            return prepared.error();
+            return Refuse(prepared.error());
         }
         return UploadPrepared(*assets, *graphics, *prepared, assetOpts);
     }
@@ -191,7 +203,7 @@ class BSPPlugin final : public COM::Implements<BSPPlugin, COM::IAppLayer, COM::I
         for (size_t i = 0; i < prepared.prefabs.size(); ++i) {
             const auto uploaded = BSP::UploadAsset(assets, graphics, prepared.source, prepared.prefabs[i], assetOpts);
             if (!uploaded) {
-                return uploaded.error();
+                return Refuse(uploaded.error());
             }
             if (i == 0) {
                 primaryHash = uploaded->hash;
@@ -223,7 +235,7 @@ ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result
             }
         });
     if (!checked.HasValue()) {
-        return checked.error;
+        return checked.Error();
     }
     auto* instance = new (std::nothrow) BSPPlugin(services);
     if (instance == nullptr) {

@@ -111,7 +111,7 @@ auto CreateNativeConstraint(JPH::Body* b1, JPH::Body* b2, const HingeConstraint&
     if (constraint != nullptr && p.targetAngle.HasValue()) {
         auto* hinge = static_cast<JPH::HingeConstraint*>(constraint);
         hinge->SetMotorState(JPH::EMotorState::Position);
-        hinge->SetTargetAngle(p.targetAngle.value.value);
+        hinge->SetTargetAngle(p.targetAngle.Value().value);
     }
     return constraint;
 }
@@ -150,7 +150,7 @@ auto CreateNativeConstraint(JPH::Body* b1, JPH::Body* b2, const SliderConstraint
     if (constraint != nullptr && p.targetPosition.HasValue()) {
         auto* slider = static_cast<JPH::SliderConstraint*>(constraint);
         slider->SetMotorState(JPH::EMotorState::Position);
-        slider->SetTargetPosition(p.targetPosition.value);
+        slider->SetTargetPosition(p.targetPosition.Value());
     }
     return constraint;
 }

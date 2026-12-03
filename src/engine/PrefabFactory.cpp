@@ -13,6 +13,7 @@
 #include <Zahlen/Render/SkeletalAnimation.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
 #include <algorithm>
+#include <core/ErrorCode.hpp>
 #include <cstddef>
 #include <ecs/ECS.hpp>
 #include <engine/AssetManager.hpp>

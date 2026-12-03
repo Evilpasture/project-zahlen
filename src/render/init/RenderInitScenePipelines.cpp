@@ -5,7 +5,7 @@
 #include "render/passes/lighting/EmissivePass.hpp"
 #include "render/PipelineFormats.hpp"
 #include <ShaderBindings.hpp>
-#include <Zahlen/Error.hpp>
+#include <core/Error.hpp>
 #include <Zahlen/Log.hpp>
 #include <array>
 #include <cstring>

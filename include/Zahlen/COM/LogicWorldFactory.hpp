@@ -2,11 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <Zahlen/COM/IEntities.hpp>
-#include <Zahlen/COM/IErrorRegistry.hpp>
 #include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/COM/ILogicWorld.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
-#include <Zahlen/COM/ErrorTypes.hpp>
 #include <Zahlen/COM/LoggerTypes.hpp>
 #include <Zahlen/Config.hpp>
 #include <Zahlen/Core/COM/ArrayView.hpp>
@@ -24,31 +22,28 @@ namespace ZHLN::COM {
         ISimulation,
         ILogger,
         ILoggerHub,
-        IErrorRegistry,
         IArrayView<Entity>,
         IArrayView<Physics::BodyID>,
         IArrayView<Physics::ContactEvent>,
         IArrayView<TriggerEvent>>();
 }
-// Accepts PhysicsConfig in `configChain` (or nullptr for defaults) plus
-// optional caller-owned ILogger* and IErrorRegistry* services. Acquires Jolt
+// Accepts PhysicsConfig in `configChain` (or nullptr for defaults) plus an
+// optional caller-owned ILogger* service. Acquires Jolt
 // registration through the engine runtime, but never initializes a window, GPU
 // or audio.
 ZHLN_API auto CreateLogicWorldRaw(
     const ChainInNode* configChain  = nullptr,
     ILogger*           logger       = nullptr,
-    IErrorRegistry*    errors       = nullptr,
     uint64_t           contractHash = LogicWorldContractHash()
 ) noexcept -> Result<ILogicWorld*>;
 static_assert(AuditFunctionABI<&CreateLogicWorldRaw>(), "CreateLogicWorldRaw violates the COM ABI rules.");
 [[nodiscard]] inline auto CreateLogicWorld(
     const ChainInNode* configChain = nullptr,
-    ILogger*           logger      = nullptr,
-    IErrorRegistry*    errors      = nullptr
-) noexcept -> std::expected<Ref<ILogicWorld>, ErrorCode> {
-    auto created = CreateLogicWorldRaw(configChain, logger, errors);
+    ILogger*           logger      = nullptr
+) noexcept -> std::expected<Ref<ILogicWorld>, Error> {
+    auto created = CreateLogicWorldRaw(configChain, logger);
     if (!created.HasValue())
-        return std::unexpected(created.error);
-    return Ref<ILogicWorld>::Adopt(created.value);
+        return std::unexpected(created.Error());
+    return Ref<ILogicWorld>::Adopt(created.Value());
 }
 } // namespace ZHLN::COM

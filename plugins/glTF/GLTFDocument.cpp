@@ -1075,7 +1075,7 @@ auto ProcessCPUTasks(
 }
 
 auto DecodeImpl(std::span<const uint8_t> bytes, std::string_view virtualPath, ImportOptions options, VirtualByteSource source)
-    -> std::expected<Document, ErrorCode> {
+    -> std::expected<Document, ImportError> {
     if (virtualPath.empty() || virtualPath.size() >= 256 || !std::isfinite(options.emissiveFactorScale) || options.emissiveFactorScale <= 0 ||
         !options.maxTextureDimension)
         return std::unexpected(ImportError::InvalidDocument);
@@ -1486,16 +1486,16 @@ auto DecodeImpl(std::span<const uint8_t> bytes, std::string_view virtualPath, Im
 } // namespace
 
 auto Decode(std::span<const uint8_t> bytes, std::string_view virtualPath, ImportOptions options, const COM::IAssetFileProvider* files)
-    -> std::expected<Document, ErrorCode> {
+    -> std::expected<Document, ImportError> {
     return DecodeImpl(bytes, virtualPath, options, VirtualByteSource {.files = files});
 }
 
 auto Decode(std::span<const uint8_t> bytes, std::string_view virtualPath, ImportOptions options, const FS::VirtualFileSystem* vfs)
-    -> std::expected<Document, ErrorCode> {
+    -> std::expected<Document, ImportError> {
     return DecodeImpl(bytes, virtualPath, options, VirtualByteSource {.vfs = vfs});
 }
 
-auto Read(const COM::IAssetFileProvider& files, std::string_view virtualPath, ImportOptions options) -> std::expected<Document, ErrorCode> {
+auto Read(const COM::IAssetFileProvider& files, std::string_view virtualPath, ImportOptions options) -> std::expected<Document, ImportError> {
     auto file = files.OpenVirtualFile(COM::StringView(virtualPath.data(), virtualPath.size()));
     if (!file) {
         return std::unexpected(ImportError::BufferReadFailed);
@@ -1505,7 +1505,7 @@ auto Read(const COM::IAssetFileProvider& files, std::string_view virtualPath, Im
     return Decode(bytes, virtualPath, options, &files);
 }
 
-auto Read(const FS::VirtualFileSystem& vfs, std::string_view virtualPath, ImportOptions options) -> std::expected<Document, ErrorCode> {
+auto Read(const FS::VirtualFileSystem& vfs, std::string_view virtualPath, ImportOptions options) -> std::expected<Document, ImportError> {
     auto file = vfs.Open(virtualPath);
     if (!file) {
         return std::unexpected(ImportError::BufferReadFailed);

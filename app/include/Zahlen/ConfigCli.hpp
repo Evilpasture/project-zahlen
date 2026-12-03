@@ -12,7 +12,6 @@
 #include <Zahlen/Core/Reflection/Enums.hpp>
 #include <Zahlen/Core/Reflection/Structs.hpp>
 #include <Zahlen/Core/String.hpp>
-#include <Zahlen/Error.hpp>
 #include <charconv>
 #include <cmath>
 #include <concepts>
@@ -243,6 +242,6 @@ struct EngineCliResult {
 [[nodiscard]] auto ParseEngineConfig(
     std::span<char* const> args, EngineConfig& config, std::span<const CliFlag> extraFlags = {},
     CliParseConfig parseConfig = {}
-) -> std::expected<EngineCliResult, ErrorCode>;
+) -> std::expected<EngineCliResult, CommandLineError>;
 
 } // namespace ZHLN

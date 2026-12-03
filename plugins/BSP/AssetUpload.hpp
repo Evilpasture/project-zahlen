@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include "BSPRead.hpp"
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <vector>
 namespace ZHLN::BSP::AssetAuthoring {
@@ -24,5 +25,14 @@ struct Upload {
             graphics.UnloadTexture(texture);
     }
 };
+
+// The graphics device answers in COM::Error; this plugin's authoring API answers
+// in its own Error. A null handle, an exhausted allocator and a lost device all
+// mean the same thing here -- the upload did not happen -- and the engine has
+// already logged which one it was, so nothing is gained by splitting COM's nine
+// codes into codes this enum would have to invent meanings for.
+[[nodiscard]] inline auto MapComError(const COM::Error /*err*/) noexcept -> Error {
+    return Error::UploadFailed;
+}
 
 } // namespace ZHLN::BSP::AssetAuthoring

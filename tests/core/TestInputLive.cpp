@@ -23,7 +23,7 @@ struct InputLiveTestSuite {
     ZHLN::TaskSystem::Scope taskScope {1, 16};
 
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> action_maps_bindings_and_defaults_roundtrip() {
+        std::expected<void, ZHLN::Test::TestFailure> action_maps_bindings_and_defaults_roundtrip() {
             auto engine = MakeInputEngine();
             if (!engine) return {};
             auto& actions = *engine->Actions();
@@ -58,7 +58,7 @@ struct InputLiveTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> routing_and_binding_capture_lifecycle() {
+        std::expected<void, ZHLN::Test::TestFailure> routing_and_binding_capture_lifecycle() {
             auto engine = MakeInputEngine();
             if (!engine) return {};
             auto& actions = *engine->Actions();

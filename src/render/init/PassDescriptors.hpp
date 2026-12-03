@@ -6,6 +6,7 @@
 #include "render/RenderInternal.hpp"
 #include "vulkan/VulkanHeader.hpp"
 #include "vulkan/pipeline/FullscreenPass.hpp"
+#include <core/ErrorCode.hpp>
 #include <initializer_list>
 #include <span>
 

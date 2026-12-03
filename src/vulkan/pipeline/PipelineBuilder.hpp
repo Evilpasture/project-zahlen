@@ -12,7 +12,7 @@
 
 #include "vulkan/FormatTags.hpp" // Format::HasStencilFormat
 #include "vulkan/pipeline/PipelineTypes.hpp"
-#include <Zahlen/Error.hpp>
+#include <core/Error.hpp>
 #include <optional>
 #include "vulkan/pipeline/PipelineBinaries.hpp"
 #include "vulkan/pipeline/ReflectedLayout.hpp"

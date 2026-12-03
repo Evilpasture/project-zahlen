@@ -8,7 +8,7 @@
 #include "vulkan/core/Handles.hpp"
 #include "vulkan/execution/CommandRecorder.hpp"
 #include <Zahlen/Core/EnumFlags.hpp>
-#include <Zahlen/Error.hpp>
+#include <core/Error.hpp>
 #include <array>
 #include <cstdint>
 #include <span>

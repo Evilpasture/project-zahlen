@@ -144,7 +144,7 @@ template <typename Allowed, std::size_t Index, std::size_t Total, typename Visit
 constexpr auto MatchInNode(const ChainInNode& node, std::array<bool, Total>& seen, bool& matched,
                                             Visitor& visitor) noexcept -> Result<void> {
     if (matched || node.sType != ChainTypeID<Allowed>()) {
-        return {};
+        return COM::Success;
     }
     matched = true;
     if (seen[Index]) {
@@ -157,7 +157,7 @@ constexpr auto MatchInNode(const ChainInNode& node, std::array<bool, Total>& see
     const auto& typed = *static_cast<const Allowed*>(node.data);
     if constexpr (std::is_void_v<decltype(visitor(typed))>) {
         visitor(typed);
-        return {};
+        return COM::Success;
     } else {
         return visitor(typed);
     }
@@ -167,7 +167,7 @@ template <typename... AllowedTs, std::size_t... Is, typename Visitor>
 constexpr auto DispatchInNodeImpl(const ChainInNode& node, std::array<bool, sizeof...(AllowedTs)>& seen,
                                                 Visitor& visitor, std::index_sequence<Is...>) noexcept -> Result<void> {
     bool         matched = false;
-    Result<void> outcome {};
+    Result<void> outcome = Success;
     ((matched ? void() : (outcome = MatchInNode<AllowedTs, Is, sizeof...(AllowedTs)>(node, seen, matched, visitor), void())), ...);
     if (!matched) {
         return Error::UnsupportedExtension;
@@ -230,7 +230,7 @@ constexpr auto DispatchInChain(const ChainInNode* head, Visitor&& visitor) noexc
             return step;
         }
     }
-    return {};
+    return Success;
 }
 
 } // namespace ZHLN::COM

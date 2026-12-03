@@ -78,7 +78,7 @@ namespace {
 
 struct FontAssetTestSuite {
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> cooked_font_round_trip() {
+        std::expected<void, ZHLN::Test::TestFailure> cooked_font_round_trip() {
             const auto blob = BuildCookedBlob();
             auto       font = ZHLN::GUI::DecodeCookedFont(blob);
             if (!ZHLN::Test::ExpectTrue(font.has_value())) {
@@ -102,7 +102,7 @@ struct FontAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> cooked_font_rejects_garbage() {
+        std::expected<void, ZHLN::Test::TestFailure> cooked_font_rejects_garbage() {
             // Wrong magic.
             ZHLN::Test::ExpectFalse(ZHLN::GUI::DecodeCookedFont(BuildCookedBlob(0xDEADBEEF)).has_value());
             // Unknown version.
@@ -116,7 +116,7 @@ struct FontAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> font_atlas_metrics_are_data_driven() {
+        std::expected<void, ZHLN::Test::TestFailure> font_atlas_metrics_are_data_driven() {
             ZHLN::FontAtlas font {};
             font.fontSize   = 20.0f;
             font.baseline   = 15.0f;
@@ -148,7 +148,7 @@ struct FontAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> embedded_default_bake_is_present() {
+        std::expected<void, ZHLN::Test::TestFailure> embedded_default_bake_is_present() {
             const ZHLN::GUI::BakedFontAsset& baked = ZHLN::GUI::GetDefaultBakedFont();
             if (!ZHLN::Test::ExpectFalse(baked.coverage.empty())) {
                 return std::unexpected(FontAssetTestError::BakeMissing);
@@ -170,7 +170,7 @@ struct FontAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> loader_hook_overrides_and_declines() {
+        std::expected<void, ZHLN::Test::TestFailure> loader_hook_overrides_and_declines() {
             // No loader installed: resolution falls through to the default
             // bake slot / embedded default.
             ZHLN::GUI::UninstallBakedFontLoader();

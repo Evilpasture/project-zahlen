@@ -6,7 +6,6 @@
 
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/Description.hpp>
-#include <Zahlen/Error.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <expected>

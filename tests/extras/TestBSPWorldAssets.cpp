@@ -182,7 +182,7 @@ auto WorldPart(float x, const char* material) -> ZHLN::BSP::MaterialStreams {
 
 struct BSPWorldAssetsSuite {
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> world_and_moving_brush_documents_are_host_owned() {
+        std::expected<void, ZHLN::Test::TestFailure> world_and_moving_brush_documents_are_host_owned() {
             using namespace ZHLN;
             using Test::ExpectEq;
             using Test::ExpectTrue;
@@ -225,7 +225,7 @@ struct BSPWorldAssetsSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> world_lightmaps_layers_compound_collisions_and_rollback() {
+        std::expected<void, ZHLN::Test::TestFailure> world_lightmaps_layers_compound_collisions_and_rollback() {
             using namespace ZHLN;
             using Test::ExpectEq;
             using Test::ExpectTrue;
@@ -260,7 +260,7 @@ struct BSPWorldAssetsSuite {
             auto failed = BSP::UploadAsset(assets, graphics, source, document, raster);
             ExpectTrue(!failed.has_value());
             if (!failed)
-                ExpectTrue(failed.error() == COM::Error::InvalidArgument);
+                ExpectTrue(failed.error() == BSP::Error::InvalidArgument);
             ExpectEq(graphics.CreatedMeshes(), 1u);
             ExpectEq(graphics.DestroyedMeshes(), 1u);
             ExpectEq(graphics.CreatedTextures(), 1u);

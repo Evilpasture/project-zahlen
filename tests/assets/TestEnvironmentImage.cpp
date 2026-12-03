@@ -46,7 +46,7 @@ struct EnvironmentImageTestSuite {
     ZHLN::TaskSystem::Scope taskScope {1, 16};
 
     struct Tests {
-        auto missing_environment_is_not_loaded_implicitly() -> std::expected<void, ZHLN::ErrorCode> {
+        auto missing_environment_is_not_loaded_implicitly() -> std::expected<void, ZHLN::Test::TestFailure> {
             auto engine = MakeHeadlessEngine();
             if (!engine) return {};
             auto& library = *engine->Assets();
@@ -56,7 +56,7 @@ struct EnvironmentImageTestSuite {
             return {};
         }
 
-        auto rejects_malformed_pixels_without_changing_cache() -> std::expected<void, ZHLN::ErrorCode> {
+        auto rejects_malformed_pixels_without_changing_cache() -> std::expected<void, ZHLN::Test::TestFailure> {
             auto engine = MakeHeadlessEngine();
             if (!engine) return {};
             auto& library = *engine->Assets();
@@ -67,8 +67,8 @@ struct EnvironmentImageTestSuite {
             const auto firstPixels = library.EnvironmentPixels("lighting");
             if (!firstInfo.HasValue() || firstPixels.size != 8u ||
                 !ZHLN::Test::ExpectEq(firstPixels.data[0], 1.0f) ||
-                !ZHLN::Test::ExpectEq(firstInfo.value.width, 2u) ||
-                !ZHLN::Test::ExpectEq(firstInfo.value.height, 1u)) {
+                !ZHLN::Test::ExpectEq(firstInfo.Value().width, 2u) ||
+                !ZHLN::Test::ExpectEq(firstInfo.Value().height, 1u)) {
                 return std::unexpected(EnvironmentImageTestError::CacheFailed);
             }
 
@@ -86,7 +86,7 @@ struct EnvironmentImageTestSuite {
             return {};
         }
 
-        auto validates_prepared_sun_and_replacement() -> std::expected<void, ZHLN::ErrorCode> {
+        auto validates_prepared_sun_and_replacement() -> std::expected<void, ZHLN::Test::TestFailure> {
             auto engine = MakeHeadlessEngine();
             if (!engine) return {};
             auto& library = *engine->Assets();

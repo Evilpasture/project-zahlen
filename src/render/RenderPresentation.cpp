@@ -5,6 +5,7 @@
 #include "render/OpenGLHacks/HostBlit.hpp"
 #include <Zahlen/Log.hpp>
 #include <array>
+#include <core/ErrorCode.hpp>
 #include <cstdint>
 #include <span>
 #include <utility>

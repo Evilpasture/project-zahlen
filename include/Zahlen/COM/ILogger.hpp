@@ -23,7 +23,6 @@
 // Nothing here is a global: whoever creates an engine decides where its
 // lines go.
 
-#include <Zahlen/COM/ErrorTypes.hpp>
 #include <Zahlen/COM/LoggerTypes.hpp>
 #include <format>
 #include <source_location>
@@ -124,16 +123,16 @@ static_assert(AuditFunctionABI<&CreateLoggerRaw>(), "CreateLoggerRaw violates th
 [[nodiscard]] inline auto CreateLogger(
     LogLevel           level = LogLevel::Moderate,
     const ChainInNode* sinks = nullptr
-) noexcept -> std::expected<Ref<ILoggerHub>, ErrorCode> {
+) noexcept -> std::expected<Ref<ILoggerHub>, Error> {
     const Result<ILoggerHub*> created = CreateLoggerRaw(level, sinks);
-    if (!created.HasValue()) return std::unexpected(created.error);
-    return Ref<ILoggerHub>::Adopt(created.value);
+    if (!created.HasValue()) return std::unexpected(created.Error());
+    return Ref<ILoggerHub>::Adopt(created.Value());
 }
 
 template <ChainPayload... SinkTs>
     requires (sizeof...(SinkTs) > 0)
 [[nodiscard]] inline auto CreateLogger(LogLevel level, const SinkTs&... sinks) noexcept
-    -> std::expected<Ref<ILoggerHub>, ErrorCode> {
+    -> std::expected<Ref<ILoggerHub>, Error> {
     return CreateLogger(level, InChain(sinks...));
 }
 

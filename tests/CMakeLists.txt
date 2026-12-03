@@ -69,7 +69,6 @@ set(ZHLN_CPU_TEST_SOURCES
     core/TestContainers.cpp
     core/TestDefer.cpp
     core/TestEnumFlags.cpp
-    core/TestError.cpp
     core/TestFileSystem.cpp
     core/TestFileSystemWatcher.cpp
     core/TestIDSemantics.cpp
@@ -83,6 +82,7 @@ set(ZHLN_CPU_TEST_SOURCES
     core/TestPlatform.cpp
     core/TestRayTracedNoiseMetrics.cpp
     core/TestReflection.cpp
+    core/TestResult.cpp
     core/TestSignal.cpp
     core/TestSoA.cpp
     core/TestTestFramework.cpp

@@ -7,6 +7,7 @@
 
 #include <Zahlen/Core/EnumFlags.hpp>
 #include <Zahlen/Threading/Mutex.hpp>
+#include <core/ErrorCode.hpp>
 #include <span>
 #include <utility>
 

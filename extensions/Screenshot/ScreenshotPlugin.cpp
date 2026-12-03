@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <Screenshot/Screenshot.hpp>
+#include <Zahlen/Log.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Common.h>
 #include <Zahlen/COM/IPlugin.hpp>
@@ -19,6 +20,17 @@ namespace {
 
 using namespace ZHLN;
 
+// This plugin answers in its own vocabulary; the protocol's SubsystemFailure
+// promises that the reason is in the log, so the typed code is written here
+// while it is still typed.
+template <typename E>
+    requires std::is_enum_v<E>
+auto Refuse(E cause) noexcept -> COM::Error {
+    ZHLN::Log<ZHLN::LogSeverity::Error>(ZHLN::LogChannel {"Screenshot"}, "{}", COM::FormatError(cause));
+    return COM::Error::SubsystemFailure;
+}
+
+
 class ScreenshotPlugin final : public COM::Implements<ScreenshotPlugin, COM::IAppLayer> {
   public:
     ScreenshotPlugin(std::string path, uint32_t afterFrames) noexcept
@@ -30,15 +42,15 @@ class ScreenshotPlugin final : public COM::Implements<ScreenshotPlugin, COM::IAp
             return COM::Error::NullArgument;
         }
         _layer.Start(*engine);
-        return {};
+        return COM::Success;
     }
 
     auto OnTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     auto OnBeforeRender(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     auto OnAfterTick(COM::IEngine* engine, float) noexcept -> COM::Result<void> override {
@@ -47,12 +59,12 @@ class ScreenshotPlugin final : public COM::Implements<ScreenshotPlugin, COM::IAp
         }
         _layer.AfterTick(*engine);
         if (_outcome.status == Screenshot::CaptureStatus::ReadFailed) {
-            return _outcome.error;
+            return Refuse(_outcome.status);
         }
         if (_outcome.status == Screenshot::CaptureStatus::WriteFailed) {
-            return ErrorCode(Screenshot::Error::WriteFailed);
+            return Refuse(_outcome.status);
         }
-        return {};
+        return COM::Success;
     }
 
     void OnStop(COM::IEngine*) noexcept override {}
@@ -79,7 +91,7 @@ ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result
             }
         });
     if (!checked.HasValue()) {
-        return checked.error;
+        return checked.Error();
     }
     if (parsed.path.size > 0 && parsed.path.data == nullptr) {
         return Error::NullArgument;

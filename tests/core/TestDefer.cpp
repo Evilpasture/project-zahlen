@@ -14,7 +14,7 @@ enum class DeferTestError : uint8_t { UnexpectedCount = 1 };
 
 struct DeferTestSuite {
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> unnamed_guards_run_in_reverse_order() {
+        std::expected<void, ZHLN::Test::TestFailure> unnamed_guards_run_in_reverse_order() {
             int sequence = 0;
             {
                 ZHLN::defer _([&] { sequence = sequence * 10 + 1; });
@@ -24,7 +24,7 @@ struct DeferTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> early_return_runs_cleanup() {
+        std::expected<void, ZHLN::Test::TestFailure> early_return_runs_cleanup() {
             int count = 0;
             auto fail = [&]() -> bool {
                 ZHLN::defer _([&] { ++count; });
@@ -34,7 +34,7 @@ struct DeferTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> moved_and_dismissed_guards_run_at_most_once() {
+        std::expected<void, ZHLN::Test::TestFailure> moved_and_dismissed_guards_run_at_most_once() {
             int count = 0;
             {
                 ZHLN::defer first([&] { ++count; });

@@ -10,11 +10,15 @@
 // (tests/helpers/TestScene.cpp) rather than dozens of test files. Direct COM
 // and Physics contract suites (TestCOM*, TestPhysics) intentionally bypass it.
 
+// The helpers answer in ZHLN::Test::TestFailure (a failed Create* is a test
+// failure, not a COM one), so the framework that declares it has to be here:
+// the previous carrier was `ErrorCode`, which this header included directly.
+#include "TestsFramework.hpp"
+
 #include <Zahlen/COM/AssetTypes.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/HostAssets.hpp>
-#include <Zahlen/COM/IErrorRegistry.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ILogicWorld.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
@@ -24,7 +28,6 @@
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Physics/PhysicsIDs.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
-#include <Zahlen/Core/ErrorCode.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Vec3.hpp>
@@ -77,7 +80,7 @@ class GraphicsRollbackProbe {
 
 namespace ZHLN::Test::Scene {
 
-// --- Engine, LogicWorld, ErrorRegistry, & Stub Factories ---
+// --- Engine, LogicWorld, & Stub Factories ---
 
 // A headless engine and the host asset context that feeds it. `assets` is the
 // same object a sample creates: it owns the mounts and the importer registry,
@@ -89,7 +92,7 @@ struct HostEngine {
     COM::Ref<COM::IEngine>     engine;
 };
 
-[[nodiscard]] auto CreateHostEngine(const EngineConfig& cfg) -> std::expected<HostEngine, ErrorCode>;
+[[nodiscard]] auto CreateHostEngine(const EngineConfig& cfg) -> std::expected<HostEngine, ZHLN::Test::TestFailure>;
 
 [[nodiscard]] auto CreateHostEngine(
     std::string_view appName        = "HeadlessTest",
@@ -97,9 +100,9 @@ struct HostEngine {
     uint32_t         height         = 120,
     ValidationMode   validationMode = ValidationMode::Off,
     LogLevel         logLevel       = LogLevel::Quiet
-) -> std::expected<HostEngine, ErrorCode>;
+) -> std::expected<HostEngine, ZHLN::Test::TestFailure>;
 
-[[nodiscard]] auto CreateHeadlessEngine(const EngineConfig& cfg) -> std::expected<COM::Ref<COM::IEngine>, ErrorCode>;
+[[nodiscard]] auto CreateHeadlessEngine(const EngineConfig& cfg) -> std::expected<COM::Ref<COM::IEngine>, ZHLN::Test::TestFailure>;
 
 [[nodiscard]] auto CreateHeadlessEngine(
     std::string_view appName        = "HeadlessTest",
@@ -107,11 +110,9 @@ struct HostEngine {
     uint32_t         height         = 120,
     ValidationMode   validationMode = ValidationMode::Off,
     LogLevel         logLevel       = LogLevel::Quiet
-) -> std::expected<COM::Ref<COM::IEngine>, ErrorCode>;
+) -> std::expected<COM::Ref<COM::IEngine>, ZHLN::Test::TestFailure>;
 
-[[nodiscard]] auto CreateLogicWorld() -> std::expected<COM::Ref<COM::ILogicWorld>, ErrorCode>;
-
-[[nodiscard]] auto MakeErrorRegistry(COM::IErrorRegistry* seed = nullptr) -> COM::Ref<COM::IErrorRegistry>;
+[[nodiscard]] auto CreateLogicWorld() -> std::expected<COM::Ref<COM::ILogicWorld>, ZHLN::Test::TestFailure>;
 
 [[nodiscard]] auto MakeNullEngine() -> COM::Ref<COM::IEngine>;
 

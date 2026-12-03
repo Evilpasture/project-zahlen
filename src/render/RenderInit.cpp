@@ -4,7 +4,7 @@
 #include "render/RenderInternal.hpp"
 #include "vulkan/pipeline/ComputePass.hpp"
 #include <ShaderBindings.hpp>
-#include <Zahlen/Error.hpp>
+#include <core/Error.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
 #include <utility>

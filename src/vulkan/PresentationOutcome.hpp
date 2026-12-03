@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include <Zahlen/Core/ErrorCode.hpp>
+#include <core/ErrorCode.hpp>
 #include <cstdint>
 #include <expected>
 #include <optional>

@@ -11,7 +11,7 @@
 #include <string>
 
 namespace ZHLN::Tools {
-auto ReadSceneDocument(const std::filesystem::path& path) -> std::expected<Scene::Document, ErrorCode> {
+auto ReadSceneDocument(const std::filesystem::path& path) -> std::expected<Scene::Document, SceneDocumentError> {
     const auto ext = path.extension().string();
     if (ext == ".toml") {
         std::ifstream in(path, std::ios::binary);
@@ -32,7 +32,7 @@ auto ReadSceneDocument(const std::filesystem::path& path) -> std::expected<Scene
                     std::println(stderr, "[SceneDocument] '{}': {} ({})", path.string(), failure.detail, failure.code);
                 }
             }
-            return std::unexpected(failure.code);
+            return std::unexpected(SceneDocumentError::ParseFailed);
         }
         return std::move(*parsedDoc);
     }

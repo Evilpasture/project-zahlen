@@ -17,6 +17,6 @@ struct Geometry {
     std::vector<VertexSurface>      surfaces;
 };
 [[nodiscard]] auto FromHeights(uint32_t sampleCount, float worldSize, std::span<const float> heights, std::span<const float> colorsRGBA = {})
-    -> std::expected<Geometry, ErrorCode>;
-[[nodiscard]] auto Generate(const GenerateInfo& info = {}) -> std::expected<Geometry, ErrorCode>;
+    -> std::expected<Geometry, Error>;
+[[nodiscard]] auto Generate(const GenerateInfo& info = {}) -> std::expected<Geometry, Error>;
 } // namespace ZHLN::Terrain

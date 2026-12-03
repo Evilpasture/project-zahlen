@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <optional>
 #include <string>
 
 // Distro packages built with cargo-c install the header as <resvg/resvg.h>
@@ -141,7 +142,7 @@ constexpr auto ToHeaderCode(int32_t code) noexcept -> int32_t {
     return (kHeaderLagsLibrary && code >= RESVG_ERROR_FILE_OPEN_FAILED) ? code - 1 : code;
 }
 
-auto MapError(int32_t code) noexcept -> ErrorCode {
+auto MapError(int32_t code) noexcept -> Error {
     // Only a library that has the variant can return it; on an older one that
     // same code is FILE_OPEN_FAILED.
     if (kLibraryNamesSvgzUnsupported && code == kNativeSvgzUnsupported) {
@@ -178,7 +179,7 @@ auto MapError(int32_t code) noexcept -> ErrorCode {
 // Both zero dimensions and an over-large pixmap are refused rather than passed
 // down: resvg unwraps the pixmap construction, so a 0 x 0 render aborts the
 // process instead of returning an error.
-auto MakeRaster(uint32_t width, uint32_t height) noexcept -> std::expected<Raster, ErrorCode> {
+auto MakeRaster(uint32_t width, uint32_t height) noexcept -> std::expected<Raster, Error> {
     if (width == 0 || height == 0) {
         return std::unexpected(Error::InvalidDimensions);
     }
@@ -209,7 +210,7 @@ constexpr auto PremultiplyChannel(uint32_t channel, uint32_t alpha) noexcept -> 
 // the caller can hand it to resvg_parse_tree_*; resvg asserts on a NULL
 // options pointer, so a failure here is a failure to construct, never a NULL
 // that reaches the C API.
-auto BuildNativeOptions(const Options& settings) noexcept -> std::expected<resvg_options*, ErrorCode> {
+auto BuildNativeOptions(const Options& settings) noexcept -> std::expected<resvg_options*, Error> {
     resvg_options* native = resvg_options_create();
     if (native == nullptr) {
         return std::unexpected(Error::OptionsCreationFailed);
@@ -443,7 +444,7 @@ auto Document::NodeTransform(std::string_view id) const noexcept -> std::optiona
     return Transform {.a = native.a, .b = native.b, .c = native.c, .d = native.d, .e = native.e, .f = native.f};
 }
 
-auto Document::Render(uint32_t width, uint32_t height, const Transform& transform, AlphaMode alphaMode) const noexcept -> std::expected<Raster, ErrorCode> {
+auto Document::Render(uint32_t width, uint32_t height, const Transform& transform, AlphaMode alphaMode) const noexcept -> std::expected<Raster, Error> {
     if (!IsValid()) {
         return std::unexpected(Error::InvalidDocument);
     }
@@ -461,7 +462,7 @@ auto Document::Render(uint32_t width, uint32_t height, const Transform& transfor
     return raster;
 }
 
-auto Document::RenderAtScale(float scale, AlphaMode alphaMode) const noexcept -> std::expected<Raster, ErrorCode> {
+auto Document::RenderAtScale(float scale, AlphaMode alphaMode) const noexcept -> std::expected<Raster, Error> {
     if (!IsValid()) {
         return std::unexpected(Error::InvalidDocument);
     }
@@ -491,7 +492,7 @@ auto Document::RenderAtScale(float scale, AlphaMode alphaMode) const noexcept ->
     return Render(targetWidth, targetHeight, Transform::Scale(scale), alphaMode);
 }
 
-auto Document::RenderFitted(uint32_t width, uint32_t height, FitMode fit, AlphaMode alphaMode) const noexcept -> std::expected<Raster, ErrorCode> {
+auto Document::RenderFitted(uint32_t width, uint32_t height, FitMode fit, AlphaMode alphaMode) const noexcept -> std::expected<Raster, Error> {
     if (!IsValid()) {
         return std::unexpected(Error::InvalidDocument);
     }
@@ -499,7 +500,7 @@ auto Document::RenderFitted(uint32_t width, uint32_t height, FitMode fit, AlphaM
 }
 
 auto Document::RenderNode(std::string_view id, uint32_t width, uint32_t height, const Transform& transform, AlphaMode alphaMode) const noexcept
-    -> std::expected<Raster, ErrorCode> {
+    -> std::expected<Raster, Error> {
     if (!IsValid()) {
         return std::unexpected(Error::InvalidDocument);
     }
@@ -530,8 +531,9 @@ struct Rasterizer::Impl {
     resvg_options* native = nullptr;
     // Why native is NULL, when it is: FontLoadFailed or OptionsCreationFailed.
     // A constructor has nowhere to return it, so it waits here for the first
-    // load to hand back.
-    ErrorCode buildError {};
+    // load to hand back. Optional rather than a zero-valued enumerator: "no
+    // build error" is the absence of one, not enumerator 0 of the enum.
+    std::optional<Error> buildError;
 
     Impl() noexcept = default;
 
@@ -570,9 +572,9 @@ auto Rasterizer::IsValid() const noexcept -> bool {
     return _impl != nullptr && _impl->native != nullptr;
 }
 
-auto Rasterizer::BuildError() const noexcept -> ErrorCode {
+auto Rasterizer::BuildError() const noexcept -> Error {
     if (_impl != nullptr && _impl->buildError) {
-        return _impl->buildError;
+        return *_impl->buildError;
     }
     return Error::OptionsCreationFailed;
 }
@@ -585,7 +587,7 @@ auto Rasterizer::GetOptions() const noexcept -> const Options& {
     return _impl->settings;
 }
 
-auto Rasterizer::LoadData(std::span<const uint8_t> svg) const noexcept -> std::expected<Document, ErrorCode> {
+auto Rasterizer::LoadData(std::span<const uint8_t> svg) const noexcept -> std::expected<Document, Error> {
     if (!IsValid()) {
         return std::unexpected(BuildError());
     }
@@ -607,11 +609,11 @@ auto Rasterizer::LoadData(std::span<const uint8_t> svg) const noexcept -> std::e
     return Document(tree);
 }
 
-auto Rasterizer::LoadString(std::string_view svgText) const noexcept -> std::expected<Document, ErrorCode> {
+auto Rasterizer::LoadString(std::string_view svgText) const noexcept -> std::expected<Document, Error> {
     return LoadData({reinterpret_cast<const uint8_t*>(svgText.data()), svgText.size()});
 }
 
-auto Rasterizer::LoadVirtual(const COM::IAssetFileProvider& files, std::string_view virtualPath) const noexcept -> std::expected<Document, ErrorCode> {
+auto Rasterizer::LoadVirtual(const COM::IAssetFileProvider& files, std::string_view virtualPath) const noexcept -> std::expected<Document, Error> {
     if (!IsValid()) {
         return std::unexpected(BuildError());
     }
@@ -626,7 +628,7 @@ auto Rasterizer::LoadVirtual(const COM::IAssetFileProvider& files, std::string_v
     return LoadData({reinterpret_cast<const uint8_t*>(span.data), span.size});
 }
 
-auto Rasterizer::LoadVirtual(const FS::VirtualFileSystem& vfs, std::string_view virtualPath) const noexcept -> std::expected<Document, ErrorCode> {
+auto Rasterizer::LoadVirtual(const FS::VirtualFileSystem& vfs, std::string_view virtualPath) const noexcept -> std::expected<Document, Error> {
     if (!IsValid()) {
         return std::unexpected(BuildError());
     }
@@ -642,7 +644,7 @@ auto Rasterizer::LoadVirtual(const FS::VirtualFileSystem& vfs, std::string_view 
 }
 
 auto Rasterizer::RasterizeData(std::span<const uint8_t> svg, uint32_t width, uint32_t height, FitMode fit, AlphaMode alpha) const noexcept
-    -> std::expected<Raster, ErrorCode> {
+    -> std::expected<Raster, Error> {
     auto document = LoadData(svg);
     if (!document.has_value()) {
         return std::unexpected(document.error());
@@ -657,7 +659,7 @@ auto Rasterizer::RasterizeVirtual(
     uint32_t                  height,
     FitMode                   fit,
     AlphaMode                 alpha
-) const noexcept -> std::expected<Raster, ErrorCode> {
+) const noexcept -> std::expected<Raster, Error> {
     auto document = LoadVirtual(files, virtualPath);
     if (!document.has_value()) {
         return std::unexpected(document.error());
@@ -672,7 +674,7 @@ auto Rasterizer::RasterizeVirtual(
     uint32_t                     height,
     FitMode                      fit,
     AlphaMode                    alpha
-) const noexcept -> std::expected<Raster, ErrorCode> {
+) const noexcept -> std::expected<Raster, Error> {
     auto document = LoadVirtual(vfs, virtualPath);
     if (!document.has_value()) {
         return std::unexpected(document.error());
@@ -682,30 +684,30 @@ auto Rasterizer::RasterizeVirtual(
 
 // --- One-shot entry points -------------------------------------------------
 
-auto LoadData(std::span<const uint8_t> svg, const Options& options) noexcept -> std::expected<Document, ErrorCode> {
+auto LoadData(std::span<const uint8_t> svg, const Options& options) noexcept -> std::expected<Document, Error> {
     const Rasterizer rasterizer(options);
     return rasterizer.LoadData(svg);
 }
 
-auto LoadString(std::string_view svgText, const Options& options) noexcept -> std::expected<Document, ErrorCode> {
+auto LoadString(std::string_view svgText, const Options& options) noexcept -> std::expected<Document, Error> {
     const Rasterizer rasterizer(options);
     return rasterizer.LoadString(svgText);
 }
 
 auto LoadVirtual(const COM::IAssetFileProvider& files, std::string_view virtualPath, const Options& options) noexcept
-    -> std::expected<Document, ErrorCode> {
+    -> std::expected<Document, Error> {
     const Rasterizer rasterizer(options);
     return rasterizer.LoadVirtual(files, virtualPath);
 }
 
 auto LoadVirtual(const FS::VirtualFileSystem& vfs, std::string_view virtualPath, const Options& options) noexcept
-    -> std::expected<Document, ErrorCode> {
+    -> std::expected<Document, Error> {
     const Rasterizer rasterizer(options);
     return rasterizer.LoadVirtual(vfs, virtualPath);
 }
 
 auto RasterizeData(std::span<const uint8_t> svg, uint32_t width, uint32_t height, FitMode fit, AlphaMode alpha, const Options& options) noexcept
-    -> std::expected<Raster, ErrorCode> {
+    -> std::expected<Raster, Error> {
     const Rasterizer rasterizer(options);
     return rasterizer.RasterizeData(svg, width, height, fit, alpha);
 }
@@ -718,7 +720,7 @@ auto RasterizeVirtual(
     FitMode                   fit,
     AlphaMode                 alpha,
     const Options&            options
-) noexcept -> std::expected<Raster, ErrorCode> {
+) noexcept -> std::expected<Raster, Error> {
     const Rasterizer rasterizer(options);
     return rasterizer.RasterizeVirtual(files, virtualPath, width, height, fit, alpha);
 }
@@ -731,7 +733,7 @@ auto RasterizeVirtual(
     FitMode                      fit,
     AlphaMode                    alpha,
     const Options&               options
-) noexcept -> std::expected<Raster, ErrorCode> {
+) noexcept -> std::expected<Raster, Error> {
     const Rasterizer rasterizer(options);
     return rasterizer.RasterizeVirtual(vfs, virtualPath, width, height, fit, alpha);
 }

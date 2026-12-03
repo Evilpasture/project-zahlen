@@ -6,7 +6,7 @@
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
-#include <Zahlen/Core/ErrorCode.hpp>
+#include <core/ErrorCode.hpp>
 #include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Core/Optional.hpp>
 #include <Zahlen/Math/Geometry2D.hpp>
@@ -46,6 +46,7 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
+#include <render/RenderOutcome.hpp>
 
 namespace ZHLN {
 

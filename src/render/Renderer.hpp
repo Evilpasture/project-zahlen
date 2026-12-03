@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <core/ErrorCode.hpp>
 #include <cstdint>
 #include <deque>
 #include <optional>

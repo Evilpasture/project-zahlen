@@ -51,7 +51,7 @@ enum class LightingTestError : uint8_t {
     ExpectationFailed = 1,
 };
 
-auto Fail() -> std::expected<void, ZHLN::ErrorCode> {
+auto Fail() -> std::expected<void, ZHLN::Test::TestFailure> {
     return std::unexpected(LightingTestError::ExpectationFailed);
 }
 
@@ -75,7 +75,7 @@ struct BSPLightingTestSuite {
     // ---- classification -------------------------------------------------
     // The classname table is the first thing that can go wrong: a family the
     // old code did not know is a family that renders black.
-    [[nodiscard]] auto classify_light_entity_families() const -> std::expected<void, ZHLN::ErrorCode> {
+    [[nodiscard]] auto classify_light_entity_families() const -> std::expected<void, ZHLN::Test::TestFailure> {
         if (!ZHLN::Test::ExpectEq(ZHLN::BSP::ClassifyLightEntity("light"), LightEntityKind::Point) ||
             !ZHLN::Test::ExpectEq(ZHLN::BSP::ClassifyLightEntity("light_spot"), LightEntityKind::Spot) ||
             !ZHLN::Test::ExpectEq(ZHLN::BSP::ClassifyLightEntity("light_environment"), LightEntityKind::Sun) ||
@@ -96,7 +96,7 @@ struct BSPLightingTestSuite {
     // brightness, not a black light. This is the single most common reason a
     // replaced-VRAD map imports dark: 19 of this map's 1226 point lights use
     // the three-component form.
-    [[nodiscard]] auto parse_source_light_value_defaults_brightness() const -> std::expected<void, ZHLN::ErrorCode> {
+    [[nodiscard]] auto parse_source_light_value_defaults_brightness() const -> std::expected<void, ZHLN::Test::TestFailure> {
         const SourceLightValue three = ZHLN::BSP::ParseSourceLightValue(MakeLight("light", "119 49 47"));
         if (!ZHLN::Test::ExpectInRange(three.rgba[0], 119.0f, 119.0f) || !ZHLN::Test::ExpectInRange(three.rgba[1], 49.0f, 49.0f) ||
             !ZHLN::Test::ExpectInRange(three.rgba[2], 47.0f, 47.0f) ||
@@ -154,7 +154,7 @@ struct BSPLightingTestSuite {
     // actual configuration: pure inverse square, no authored cutoff. The range
     // then has to be derived from the brightness, because leaving it at the
     // engine's 1000 m default is what washes a whole level out.
-    [[nodiscard]] auto attenuation_range_from_brightness() const -> std::expected<void, ZHLN::ErrorCode> {
+    [[nodiscard]] auto attenuation_range_from_brightness() const -> std::expected<void, ZHLN::Test::TestFailure> {
         const SourceAttenuation quadratic = ZHLN::BSP::ParseSourceAttenuation(MakeLight("light", "255 255 255 200"));
         if (!ZHLN::Test::ExpectInRange(quadratic.constant, 0.0f, 0.0f) || !ZHLN::Test::ExpectInRange(quadratic.linear, 0.0f, 0.0f) ||
             !ZHLN::Test::ExpectInRange(quadratic.quadratic, 1.0f, 1.0f)) {
@@ -194,7 +194,7 @@ struct BSPLightingTestSuite {
     // they are beam sprites that sit behind a co-located `light_spot`, and
     // VRAD's own worldlights lump contains none of them. Harvesting them as
     // point/spot lights would double the map's illumination.
-    [[nodiscard]] auto gather_entity_lights_skips_disabled_beam_cones() const -> std::expected<void, ZHLN::ErrorCode> {
+    [[nodiscard]] auto gather_entity_lights_skips_disabled_beam_cones() const -> std::expected<void, ZHLN::Test::TestFailure> {
         Map map;
         map.version = 20;
         map.entities.push_back(MakeLight("light", "255 255 255 200", "0 0 64"));
@@ -254,7 +254,7 @@ struct BSPLightingTestSuite {
     // The beam cone's light lives at the END of the beam, not at the origin:
     // Source places it there and the entity's origin is only the emitter's
     // position. Getting this wrong puts a light 50 inches behind every lamp.
-    [[nodiscard]] auto gather_entity_lights_places_beam_cone_at_beam_end() const -> std::expected<void, ZHLN::ErrorCode> {
+    [[nodiscard]] auto gather_entity_lights_places_beam_cone_at_beam_end() const -> std::expected<void, ZHLN::Test::TestFailure> {
         Map map;
         map.version = 20;
         map.entities.push_back(MakeEntity({
@@ -285,7 +285,7 @@ struct BSPLightingTestSuite {
     // The sun's direction and the ambient term are the two things an outdoor
     // section cannot be lit without, and both come out of the single
     // light_environment entity.
-    [[nodiscard]] auto environment_sun_and_ambient() const -> std::expected<void, ZHLN::ErrorCode> {
+    [[nodiscard]] auto environment_sun_and_ambient() const -> std::expected<void, ZHLN::Test::TestFailure> {
         Map map;
         map.version = 20;
         map.entities.push_back(MakeEntity({
@@ -339,7 +339,7 @@ struct BSPLightingTestSuite {
     // The name gate is what makes an emissive surface findable at all: Source
     // has no per-material "emissive" bit in the .bsp, so the material's name
     // is the signal that survives.
-    [[nodiscard]] auto is_emissive_material_name_families() const -> std::expected<void, ZHLN::ErrorCode> {
+    [[nodiscard]] auto is_emissive_material_name_families() const -> std::expected<void, ZHLN::Test::TestFailure> {
         if (!ZHLN::Test::ExpectTrue(ZHLN::BSP::IsEmissiveMaterialName("lights/white")) ||
             !ZHLN::Test::ExpectTrue(ZHLN::BSP::IsEmissiveMaterialName("lights/white007")) ||
             !ZHLN::Test::ExpectTrue(ZHLN::BSP::IsEmissiveMaterialName("effects/combinedisplay001b")) ||
@@ -358,7 +358,7 @@ struct BSPLightingTestSuite {
     // lamp: Source's own reflectivity for that material is full white, and the
     // texture it references is not in the map's pak. The probe has to damp it
     // instead of trusting the name.
-    [[nodiscard]] auto probe_emissive_material_damps_near_white() const -> std::expected<void, ZHLN::ErrorCode> {
+    [[nodiscard]] auto probe_emissive_material_damps_near_white() const -> std::expected<void, ZHLN::Test::TestFailure> {
         const EmissiveMaterialProbe white = ZHLN::BSP::ProbeEmissiveMaterial("lights/white", 1.0f, nullptr, false);
         if (!ZHLN::Test::ExpectTrue(white.isEmissive) || !ZHLN::Test::ExpectTrue(white.strength > 0.0f) ||
             !ZHLN::Test::ExpectTrue(white.strength < 0.5f)) {
@@ -403,7 +403,7 @@ struct BSPLightingTestSuite {
     // 402 faces on one material is one light, not 402: the centroid and normal
     // are area-weighted, and the cap keeps a pathological map from emitting
     // more proxies than the renderer can sort.
-    [[nodiscard]] auto finalize_emissive_surfaces_clusters_and_caps() const -> std::expected<void, ZHLN::ErrorCode> {
+    [[nodiscard]] auto finalize_emissive_surfaces_clusters_and_caps() const -> std::expected<void, ZHLN::Test::TestFailure> {
         std::vector<EmissiveSurface> in;
         for (int i = 0; i < 8; ++i) {
             EmissiveSurface surface;
@@ -472,7 +472,7 @@ struct BSPLightingTestSuite {
     // whole runway into a single 34 m2 area light parked at the cell centre --
     // a hot pool on the floor halfway between two fixtures that no mapper
     // authored. Two panels a pitch apart have to stay two proxies.
-    [[nodiscard]] auto finalize_emissive_surfaces_keeps_one_pitch_apart() const -> std::expected<void, ZHLN::ErrorCode> {
+    [[nodiscard]] auto finalize_emissive_surfaces_keeps_one_pitch_apart() const -> std::expected<void, ZHLN::Test::TestFailure> {
         const float                  pitchMetres = 96.0f / 39.37f;
         std::vector<EmissiveSurface> in;
         for (int i = 0; i < 2; ++i) {
@@ -505,7 +505,7 @@ struct BSPLightingTestSuite {
     // A lamp panel with a `light` entity 24 inches away is the housing around
     // that light, not a second light: emitting a proxy at its centroid
     // doubles the illumination of every fixture in the map.
-    [[nodiscard]] auto finalize_emissive_surfaces_damps_nearby_entity_lights() const -> std::expected<void, ZHLN::ErrorCode> {
+    [[nodiscard]] auto finalize_emissive_surfaces_damps_nearby_entity_lights() const -> std::expected<void, ZHLN::Test::TestFailure> {
         ZHLN::BSP::PointLight entity;
         entity.type     = ZHLN::LightType::Point;
         entity.position = {0.0f, 0.0f, 0.0f};
@@ -567,7 +567,7 @@ struct BSPLightingTestSuite {
     // is the brightness-per-square-metre times the area, so the renderer's
     // intensity/distance sort treats a small bright panel and a large dim one
     // in the right order.
-    [[nodiscard]] auto emissive_light_for_scales_with_area() const -> std::expected<void, ZHLN::ErrorCode> {
+    [[nodiscard]] auto emissive_light_for_scales_with_area() const -> std::expected<void, ZHLN::Test::TestFailure> {
         EmissiveSurface small;
         small.materialName     = "effects/combinedisplay002a";
         small.areaSquareMetres = 0.05f;
@@ -612,7 +612,7 @@ struct BSPLightingTestSuite {
     // guarantee adds an ambient floor and, when the map genuinely has no
     // emitter at all, a fill light -- so "I replaced VRAD" degrades to "dim"
     // rather than to "black".
-    [[nodiscard]] auto enforce_lighting_floor_never_returns_black() const -> std::expected<void, ZHLN::ErrorCode> {
+    [[nodiscard]] auto enforce_lighting_floor_never_returns_black() const -> std::expected<void, ZHLN::Test::TestFailure> {
         Map map;
         map.version = 20;
         map.entities.push_back(MakeEntity({{"classname", "worldspawn"}}));
@@ -662,7 +662,7 @@ struct BSPLightingTestSuite {
     // Every light the entity lump offered leaves through exactly one counter.
     // If these stop summing, the log line stops being able to explain a dark
     // scene and this test is the thing that notices.
-    [[nodiscard]] auto audit_lighting_counters_are_exhaustive() const -> std::expected<void, ZHLN::ErrorCode> {
+    [[nodiscard]] auto audit_lighting_counters_are_exhaustive() const -> std::expected<void, ZHLN::Test::TestFailure> {
         Map map;
         map.version = 20;
         for (int i = 0; i < 10; ++i) {
@@ -708,7 +708,7 @@ struct BSPLightingTestSuite {
     // ---- options ---------------------------------------------------------
     // The switches exist so a caller can trade the extra light count for the
     // extra import time; each one has to actually turn something off.
-    [[nodiscard]] auto options_gate_each_stage() const -> std::expected<void, ZHLN::ErrorCode> {
+    [[nodiscard]] auto options_gate_each_stage() const -> std::expected<void, ZHLN::Test::TestFailure> {
         Map map;
         map.version = 20;
         map.entities.push_back(MakeLight("light", "255 255 255 200", "0 0 64"));
@@ -794,7 +794,7 @@ struct BSPLightingTestSuite {
     // prefab -- the emissive half of the heuristic was dead code in the running
     // game. GatherEmissiveAreaLights is the standalone entry point that fixes
     // it; this walks a real (synthetic) face-bearing map through it.
-    [[nodiscard]] auto gather_emissive_area_lights_from_faces() const -> std::expected<void, ZHLN::ErrorCode> {
+    [[nodiscard]] auto gather_emissive_area_lights_from_faces() const -> std::expected<void, ZHLN::Test::TestFailure> {
         // Two quads on the same emissive material, far enough apart to land in
         // different cluster cells (the cell is 192in = 4.88m at the default
         // unit scale), so both survive as separate proxies.
@@ -946,7 +946,7 @@ struct BSPLightingTestSuite {
     // Native VRAD ingestion is intentionally testable without a renderer: the
     // atlas builder owns Source RGBExp decoding, chart extents, gutters and
     // malformed-offset rejection before any GPU upload takes place.
-    [[nodiscard]] auto native_vrad_lightmaps_decode_and_pack_charts() const -> std::expected<void, ZHLN::ErrorCode> {
+    [[nodiscard]] auto native_vrad_lightmaps_decode_and_pack_charts() const -> std::expected<void, ZHLN::Test::TestFailure> {
         using ZHLN::BSP::ColorRGBExp32;
         using ZHLN::BSP::DFace;
 

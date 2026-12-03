@@ -267,8 +267,6 @@ class ForwardingGraphicsProbe final: public ZHLN::COM::IGraphicsDevice {
 
 class NullEngine final: public ZHLN::COM::Implements<NullEngine, ZHLN::COM::IEngine> {
   public:
-    NullEngine(): _errors(*ZHLN::COM::CreateErrorRegistry()) {
-    }
 
     auto IsRunning() const noexcept -> bool override {
         return true;
@@ -278,15 +276,12 @@ class NullEngine final: public ZHLN::COM::Implements<NullEngine, ZHLN::COM::IEng
     void RequestClose() noexcept override {
     }
     auto Tick(float) noexcept -> ZHLN::COM::Result<void> override {
-        return {};
+        return ZHLN::COM::Success;
     }
     void ClearScene() noexcept override {
     }
     auto Logger() noexcept -> ZHLN::COM::ILogger* override {
         return nullptr;
-    }
-    auto Errors() noexcept -> ZHLN::COM::IErrorRegistry* override {
-        return _errors.Get();
     }
     auto Graphics() noexcept -> ZHLN::COM::IGraphicsDevice* override {
         return nullptr;
@@ -324,7 +319,7 @@ class NullEngine final: public ZHLN::COM::Implements<NullEngine, ZHLN::COM::IEng
         return 0;
     }
     auto RecreateGraphicsDevice() noexcept -> ZHLN::COM::Result<void> override {
-        return {};
+        return ZHLN::COM::Success;
     }
     auto AddDeviceLostCallback(void (*)(void*), void*) noexcept -> ZHLN::COM::Result<uint64_t> override {
         return uint64_t {0};
@@ -366,7 +361,7 @@ class NullEngine final: public ZHLN::COM::Implements<NullEngine, ZHLN::COM::IEng
         return false;
     }
     auto SetClipboardText(ZHLN::COM::StringView) noexcept -> ZHLN::COM::Result<void> override {
-        return {};
+        return ZHLN::COM::Success;
     }
     auto ClipboardTextRaw() const noexcept -> ZHLN::COM::Result<ZHLN::COM::IArrayView<char>*> override {
         return ZHLN::COM::MakeEmptyArrayView<char>();
@@ -380,7 +375,6 @@ class NullEngine final: public ZHLN::COM::Implements<NullEngine, ZHLN::COM::IEng
     }
 
   private:
-    ZHLN::COM::Ref<ZHLN::COM::IErrorRegistry> _errors;
 };
 
 } // namespace
@@ -427,7 +421,7 @@ auto GraphicsRollbackProbe::UnloadedTextures() const noexcept -> uint32_t {
 
 namespace ZHLN::Test::Scene {
 
-auto CreateHostEngine(const EngineConfig& cfg) -> std::expected<HostEngine, ErrorCode> {
+auto CreateHostEngine(const EngineConfig& cfg) -> std::expected<HostEngine, ZHLN::Test::TestFailure> {
     auto assets = Host::HostAssets::Create();
     if (!assets) {
         return std::unexpected(COM::Error::AllocationFailed);
@@ -445,7 +439,7 @@ auto CreateHostEngine(
     uint32_t         height,
     ValidationMode   validationMode,
     LogLevel         logLevel
-) -> std::expected<HostEngine, ErrorCode> {
+) -> std::expected<HostEngine, ZHLN::Test::TestFailure> {
     auto assets = Host::HostAssets::Create();
     if (!assets) {
         return std::unexpected(COM::Error::AllocationFailed);
@@ -463,7 +457,7 @@ auto CreateHostEngine(
     return HostEngine {.assets = std::move(assets), .engine = std::move(*engine)};
 }
 
-auto CreateHeadlessEngine(const EngineConfig& cfg) -> std::expected<COM::Ref<COM::IEngine>, ErrorCode> {
+auto CreateHeadlessEngine(const EngineConfig& cfg) -> std::expected<COM::Ref<COM::IEngine>, ZHLN::Test::TestFailure> {
     return COM::CreateEngine(cfg);
 }
 
@@ -473,7 +467,7 @@ auto CreateHeadlessEngine(
     uint32_t         height,
     ValidationMode   validationMode,
     LogLevel         logLevel
-) -> std::expected<COM::Ref<COM::IEngine>, ErrorCode> {
+) -> std::expected<COM::Ref<COM::IEngine>, ZHLN::Test::TestFailure> {
     return COM::CreateEngine(
         COM::InChain(
             COM::AppConfig {.appName = String64(appName), .logLevel = logLevel},
@@ -483,13 +477,8 @@ auto CreateHeadlessEngine(
     );
 }
 
-auto CreateLogicWorld() -> std::expected<COM::Ref<COM::ILogicWorld>, ErrorCode> {
+auto CreateLogicWorld() -> std::expected<COM::Ref<COM::ILogicWorld>, ZHLN::Test::TestFailure> {
     return COM::CreateLogicWorld();
-}
-
-auto MakeErrorRegistry(COM::IErrorRegistry* seed) -> COM::Ref<COM::IErrorRegistry> {
-    auto res = COM::CreateErrorRegistry(seed);
-    return res ? std::move(*res) : COM::Ref<COM::IErrorRegistry> {};
 }
 
 auto MakeNullEngine() -> COM::Ref<COM::IEngine> {
@@ -1186,7 +1175,7 @@ auto UploadIndexedMesh(
     if (buildBLAS) {
         const auto built = gfx.UploadMesh(streams, true);
         if (built.HasValue())
-            return built.value;
+            return built.Value();
     }
     return gfx.UploadMesh(streams, false).ValueOr(MeshID {});
 }

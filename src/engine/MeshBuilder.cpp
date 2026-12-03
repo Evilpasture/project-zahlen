@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "PrefabFactoryInternal.hpp"
+#include <core/ErrorCode.hpp>
 #include <engine/PrefabFactory.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Math/Vec3.hpp>

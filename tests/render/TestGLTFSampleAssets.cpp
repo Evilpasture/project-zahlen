@@ -126,7 +126,7 @@ struct GLTFSampleAssetsTestSuite {
     }
 
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> khronos_sample_model_imports_spawns_and_renders() {
+        std::expected<void, ZHLN::Test::TestFailure> khronos_sample_model_imports_spawns_and_renders() {
             const auto [modelPath, bytes] = ReadModelBytes();
             if (bytes.empty()) {
                 ZHLN::Println("    [SKIP] No glTF-Sample-Assets checkout (set $ZHLN_SAMPLE_ASSETS or configure with -DZHLN_FETCH_SAMPLE_ASSETS=ON).");
@@ -166,7 +166,7 @@ struct GLTFSampleAssetsTestSuite {
 
             if (!ZHLN::Test::ExpectTrue(engine->Entities()->PatchSingleton<ZHLN::Components::CameraComponent>(
                     [&](auto& c) { FitCameraToPrefab(c.camera, bounds, 50.0f); }))) {
-                return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
 
             const auto     instances = ZHLN::Test::Scene::SpawnPrefab(assets, uploaded->hash);

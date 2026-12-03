@@ -3,7 +3,6 @@
 
 #pragma once
 
-#include <Zahlen/Error.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -42,7 +41,7 @@ struct DecodedImage {
 
 // Decodes a Valve Texture Format (.vtf) buffer to RGBA8 pixels.
 // Extracts the highest-resolution mipmap (mip 0).
-[[nodiscard]] auto DecodeVTF(std::span<const std::byte> vtfBytes) -> std::expected<DecodedImage, ErrorCode>;
+[[nodiscard]] auto DecodeVTF(std::span<const std::byte> vtfBytes) -> std::expected<DecodedImage, VTFError>;
 
 // Rewrites a decoded bumpmap into straight tangent-space RGB normals in place.
 // Source's DXT5 bumpmaps use the DXT5nm convention -- X in alpha, Y in green,

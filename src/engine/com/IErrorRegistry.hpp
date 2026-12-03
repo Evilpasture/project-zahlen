@@ -3,25 +3,32 @@
 
 #pragma once
 
-// Zahlen/COM/IErrorRegistry.hpp
+// src/engine/com/IErrorRegistry.hpp -- ENGINE INTERNAL, never installed.
 //
-// The error registry is a standalone refcounted COM object, created via
-// CreateErrorRegistryRaw *before* CreateEngineRaw / CreateLogicWorldRaw and
-// handed directly to them as a nullable IErrorRegistry* parameter. That
-// ordering is the point: when engine creation fails, the caller still holds
-// the registry and can Describe the returned ErrorCode. Registration copies
-// every string into registry-owned storage, so a plugin may register its
-// enums, be dlclosed, and leave no dangling pointers behind.
+// The error registry is a refcounted COM object that the engine mints for
+// itself. It used to be public, and CreateEngineRaw / CreateLogicWorldRaw used
+// to take a caller-supplied IErrorRegistry* so a host could Describe a failure
+// that happened before the engine existed. Both ends of that contract were the
+// proprietary error model, so they are gone from the public surface:
+//
+//   * the factory no longer accepts a registry; the engine always owns one;
+//   * failures reach a host as COM::Result<T, E>, and their text through
+//     ILogger (and ZHLN::StringID for repeated channel/category names);
+//   * no interface returns the registry at all: IEngine and ILogicWorld lost
+//     their Errors() accessor, so not one shipped header names this type.
+//
+// Registration copies every string into registry-owned storage, so a plugin may
+// register its enums, be dlclosed, and leave no dangling pointers behind.
 
-#include <Zahlen/Core/ErrorDescribe.hpp>
-#include <Zahlen/COM/ErrorTypes.hpp>
+#include <core/ErrorDescribe.hpp>
+#include <engine/com/ErrorTypes.hpp>
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/COM/Types.hpp>
-#include <Zahlen/Core/ErrorCode.hpp>
+#include <core/ErrorCode.hpp>
 #include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Core/Reflection/Core.hpp>
 #include <Zahlen/Core/Reflection/Enums.hpp>
@@ -112,17 +119,17 @@ static_assert(AuditFunctionABI<&CreateErrorRegistryRaw>(), "CreateErrorRegistryR
 [[nodiscard]] inline auto DescribeError(const IErrorRegistry& registry, const ErrorCode code) -> std::string {
     const Result<ErrorDescription> desc = registry.Describe(code);
     if (desc.HasValue()) {
-        return std::format("{}::{}: {}", std::string_view(desc.value.category),
-                           std::string_view(desc.value.name), std::string_view(desc.value.message));
+        return std::format("{}::{}: {}", std::string_view(desc.Value().category),
+                           std::string_view(desc.Value().name), std::string_view(desc.Value().message));
     }
     return std::format("error {:#010x}:{}", code.CategoryHash(), code.Value());
 }
 
 [[nodiscard]] inline auto CreateErrorRegistry(IErrorRegistry* seed = nullptr) noexcept
-    -> std::expected<Ref<IErrorRegistry>, ErrorCode> {
+    -> std::expected<Ref<IErrorRegistry>, Error> {
     const Result<IErrorRegistry*> created = CreateErrorRegistryRaw(seed);
-    if (!created.HasValue()) return std::unexpected(created.error);
-    return Ref<IErrorRegistry>::Adopt(created.value);
+    if (!created.HasValue()) return std::unexpected(created.Error());
+    return Ref<IErrorRegistry>::Adopt(created.Value());
 }
 
 } // namespace ZHLN::COM

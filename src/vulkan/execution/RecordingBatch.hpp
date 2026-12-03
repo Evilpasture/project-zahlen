@@ -3,7 +3,7 @@
 
 #pragma once
 #include <Zahlen/Core/BatchResult.hpp>
-#include <Zahlen/Error.hpp>
+#include <core/Error.hpp>
 #include <cstdint>
 
 namespace ZHLN::Vk {

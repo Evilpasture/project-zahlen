@@ -4,7 +4,6 @@
 
 #include <Zahlen/Core/COM/Types.hpp>
 #include <Zahlen/Core/Description.hpp>
-#include <Zahlen/Core/ErrorCode.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
 #include <cstdint>
 #include <expected>
@@ -21,6 +20,15 @@ struct IGraphicsDevice;
 // optional single-shot host capture layer.
 namespace ZHLN::Screenshot {
 
+// This extension's own failures. Declared before CaptureBuffer, which returns
+// one: nothing here reaches back into the engine's error model.
+enum class Error : uint8_t {
+    WriteFailed ZHLN_ANNOTATION(ZHLN::Description<"Failed to encode or write captured frame PNG"> {}) = 1,
+    Incomplete ZHLN_ANNOTATION(ZHLN::Description<"Engine closed before requested capture frame completed"> {}) = 2,
+    InvalidArgument ZHLN_ANNOTATION(ZHLN::Description<"An argument was null, empty, out of range, or inconsistent"> {}),
+    ReadFailed ZHLN_ANNOTATION(ZHLN::Description<"The graphics device could not read the frame back"> {})
+};
+
 // Reusable caller-owned storage for COM readback. Read once with a conservative
 // extent * 8 buffer, rather than querying through a second GPU readback. A
 // larger capture retries once with the reported byte count. No GPU cache.
@@ -29,7 +37,7 @@ namespace ZHLN::Screenshot {
 class CaptureBuffer {
 public:
     [[nodiscard]] auto Read(COM::IGraphicsDevice& graphics, Extent2D extent)
-        -> std::expected<const CapturedFrame*, ErrorCode>;
+        -> std::expected<const CapturedFrame*, Error>;
 private:
     CapturedFrame _frame;
 };
@@ -37,11 +45,6 @@ private:
 // Write display-referred RGB as PNG, dropping alpha; returns false on an
 // invalid frame, unsupported dimensions, encoding failure, or I/O failure.
 [[nodiscard]] auto WritePNG(std::string_view path, const CapturedFrame& frame) -> bool;
-
-enum class Error : uint8_t {
-    WriteFailed ZHLN_ANNOTATION(ZHLN::Description<"Failed to encode or write captured frame PNG"> {}) = 1,
-    Incomplete ZHLN_ANNOTATION(ZHLN::Description<"Engine closed before requested capture frame completed"> {}) = 2,
-};
 
 // ABI-stable configuration node passed via COM::InChain to the screenshot
 // shared-library plugin factory (COM::CreateAppLayerRaw). The plugin copies path
@@ -63,7 +66,7 @@ struct CaptureOutcome {
     CaptureStatus status  = CaptureStatus::Pending;
     Extent2D      extent  = {};
     FrameCaptureMetrics metrics = {};
-    ErrorCode     error   = {};
+    Error     error   = {};
 
     [[nodiscard]] constexpr auto Succeeded() const noexcept -> bool {
         return status == CaptureStatus::Succeeded;

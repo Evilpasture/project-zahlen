@@ -3,14 +3,15 @@
 
 #pragma once
 
-// Zahlen/COM/ErrorTypes.hpp
+// src/engine/com/ErrorTypes.hpp
 //
 // Fixed-layout wire types for IErrorRegistry. Everything here is
 // standard-layout and trivially copyable so it can cross the shared-library
 // boundary in chain nodes and interface calls.
 
+#include <Zahlen/COM/LoggerTypes.hpp>
 #include <Zahlen/Core/COM/Types.hpp>
-#include <Zahlen/Core/ErrorCode.hpp>
+#include <core/ErrorCode.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <cstdint>
 #include <type_traits>
@@ -26,31 +27,6 @@ struct ErrorEnumEntry {
     StringView name {};
     StringView message {};
 };
-
-// ---- Wire logging primitives ----------------------------------------------
-// Declared here, in COM, and NOT aliased from Zahlen/Log.hpp: the COM surface
-// must stay includable, auditable and versionable on its own, and a COM
-// consumer must not acquire Layer 0 (source_location, std::format, the ambient
-// sink) by including a logger header. Values match ZHLN::LogSeverity and
-// ZHLN::LogSource one for one; src/engine/com/LoggerHub.cpp asserts that.
-enum class LogSeverity : uint8_t { Debug, Info, Warning, Error, Off };
-
-struct LogSource {
-    StringView file {};
-    StringView function {};
-    //: Open channel name ("Vulkan", "DeviceLost", "MyPlugin"). Empty when the
-    //: call site named none. A *view*: it points into the recording code's
-    //: storage, so anything that outlives that code copies it (see ErrorRecord).
-    StringView channel {};
-    uint32_t   line = 0;
-};
-
-static_assert(std::is_standard_layout_v<LogSource> && std::is_trivially_copyable_v<LogSource>);
-
-// COM::LogContext lives in LoggerTypes.hpp alongside COM::LogSeverity.
-// Zahlen/COM/LoggerTypes.hpp, beside COM::LogSeverity: the two travel together
-// through ILogger::Write, and neither of them is an alias of a Layer-0 type.
-// This header no longer includes Zahlen/Log.hpp at all.
 
 // Filled by IErrorRegistry::Describe through an out-chain. Strings longer
 // than the fixed capacity are truncated, never allocated.
@@ -80,8 +56,9 @@ struct ErrorRecord {
     String64  file {};
     String128 function {};
     uint32_t  line   = 0;
-    //: Owned copy of LogSource::channel -- see the note above: a plugin's
-    //: channel literal must not outlive the plugin.
+    //: Owned copy of LogSource::channel (declared in Zahlen/COM/LoggerTypes.hpp
+    //: with the rest of the wire logging types): a plugin's channel literal must
+    //: not outlive the plugin.
     String32  channel {};
 
     [[nodiscard]] auto ToErrorCode() const noexcept -> ErrorCode {

@@ -50,7 +50,6 @@
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Engine/Clock.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Error.hpp>
 #include <Zahlen/HostAssets.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Angles.hpp>
@@ -737,7 +736,7 @@ auto main(int argc, char* argv[]) -> int {
             ZHLN::COM::Log(engine->Logger(), "Lighting path exceeds {} characters.", ZHLN::String256::kMaxTextLength);
             return EXIT_FAILURE;
         }
-        auto  decoded = [&]() -> std::expected<ZHLN::EnvironmentImage, ZHLN::ErrorCode> {
+        auto  decoded = [&]() -> std::expected<ZHLN::EnvironmentImage, ZHLN::AssetCooking::RadianceAssetError> {
             if (hostAssets->VirtualFileExists(std::string_view(scenario.lighting))) {
                 return ZHLN::AssetCooking::ReadEnvironmentImage(*hostAssets, scenario.lighting);
             }
@@ -836,7 +835,7 @@ auto main(int argc, char* argv[]) -> int {
         ZHLN::Animation::Step(*engine, animCtx, dt);
         const auto result = engine->Tick(dt);
         if (!result.HasValue()) {
-            ZHLN::Log<ZHLN::LogSeverity::Error>("Render tick failed: {}; refusing an incomplete capture.", result.error);
+            ZHLN::Log<ZHLN::LogSeverity::Error>("Render tick failed: {}; refusing an incomplete capture.", result.Error());
             return EXIT_FAILURE;
         }
     }

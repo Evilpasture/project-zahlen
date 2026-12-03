@@ -43,7 +43,7 @@ auto Triangle() -> ZHLN::BSP::StudioModelData {
 
 struct BSPAssetsSuite {
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> source_model_files_import_through_capability_vfs() {
+        std::expected<void, ZHLN::Test::TestFailure> source_model_files_import_through_capability_vfs() {
             using namespace ZHLN;
             using Test::ExpectTrue;
             using Test::ExpectEq;
@@ -83,7 +83,7 @@ struct BSPAssetsSuite {
                 // pipeline, not merely the placeholder policy.
                 ExpectEq((*imported)->textures.size(), size_t {1});
                 const auto info = assets.DescribePrefab((*imported)->hash);
-                ExpectTrue(info.HasValue() && info.value.partCount == 1);
+                ExpectTrue(info.HasValue() && info.Value().partCount == 1);
                 auto instances = Test::Scene::SpawnPrefab(assets, (*imported)->hash);
                 if (ExpectTrue(!instances.empty())) {
                     for (const auto entity: instances) engine->Entities()->Despawn(entity);
@@ -96,7 +96,7 @@ struct BSPAssetsSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> capability_source_assets_upload_rollback_and_physics() {
+        std::expected<void, ZHLN::Test::TestFailure> capability_source_assets_upload_rollback_and_physics() {
             using namespace ZHLN;
             using Test::ExpectTrue;
             using Test::ExpectEq;
@@ -137,7 +137,7 @@ struct BSPAssetsSuite {
             graphics.SetFailMaterial(true);
             auto failed = BSP::UploadStudioAsset(assets, graphics, vfs, data, "studio/rollback", raster);
             ExpectTrue(!failed.has_value());
-            if (!failed) ExpectTrue(failed.error() == COM::Error::InvalidArgument);
+            if (!failed) ExpectTrue(failed.error() == BSP::Error::InvalidArgument);
             ExpectEq(graphics.CreatedMeshes(), 1u);
             ExpectEq(graphics.DestroyedMeshes(), 1u);
             ExpectEq(graphics.CreatedTextures(), 1u);
@@ -150,7 +150,7 @@ struct BSPAssetsSuite {
             ExpectEq(uploaded->textures.size(), size_t {1});
             const auto info = assets.DescribePrefab(uploaded->hash);
             ExpectTrue(info.HasValue());
-            if (info.HasValue()) { ExpectEq(info.value.partCount, 1u); ExpectEq(info.value.nodeCount, 1u); }
+            if (info.HasValue()) { ExpectEq(info.Value().partCount, 1u); ExpectEq(info.Value().nodeCount, 1u); }
             const auto meshCount = graphics.CreatedMeshes();
             auto cached = BSP::UploadStudioAsset(assets, graphics, vfs, data, "studio/triangle", raster);
             ExpectTrue(cached.has_value() && cached->hash == uploaded->hash && cached->textures.empty());
@@ -175,12 +175,12 @@ struct BSPAssetsSuite {
                 for (const auto entity: instances) engine->Entities()->Despawn(entity);
             }
             const auto mesh = engine->Graphics()->FindMesh(assets.AssetHash("studio/triangle#part_0"));
-            ExpectTrue(mesh.HasValue() && mesh.value.IsValid());
+            ExpectTrue(mesh.HasValue() && mesh.Value().IsValid());
             auto placeholder = BSP::LoadStudioAssetFromMemory(assets, graphics, vfs, {}, {}, {}, {}, "studio/placeholder", raster);
             ExpectTrue(placeholder.has_value());
             if (placeholder) {
                 auto description = assets.DescribePrefab(placeholder->hash);
-                ExpectTrue(description.HasValue() && description.value.partCount == 1);
+                ExpectTrue(description.HasValue() && description.Value().partCount == 1);
             }
             auto missing = BSP::LoadStudioAsset(assets, graphics, vfs, "models/not-present.mdl", raster);
             ExpectTrue(missing.has_value());

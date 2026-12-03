@@ -189,7 +189,7 @@ struct TransparentMaterialsTestSuite {
         // glass contributed). The opaque twin has to flip that window to cyan
         // and drop the red, which is what proves the two materials did not take
         // the same draw path.
-        std::expected<void, ZHLN::ErrorCode> glass_composites_over_the_wall_opaque_occludes() {
+        std::expected<void, ZHLN::Test::TestFailure> glass_composites_over_the_wall_opaque_occludes() {
             const PaneMeasurement clear  = MeasurePane(PaneKind::None, "transparent_wall.ppm");
             const PaneMeasurement glass  = MeasurePane(PaneKind::Glass, "transparent_glass.ppm");
             const PaneMeasurement opaque = MeasurePane(PaneKind::Opaque, "transparent_opaque.ppm");
@@ -254,7 +254,7 @@ struct TransparentMaterialsTestSuite {
         // R=0 leaves a present, opaque surface (bottom-left). R=1 transmits the
         // bright wall (bottom-right). This exercises draw routing, the packed
         // instance parameters, shader sampling, and masked depth writes.
-        std::expected<void, ZHLN::ErrorCode> masked_transmission_and_texture_are_independent() {
+        std::expected<void, ZHLN::Test::TestFailure> masked_transmission_and_texture_are_independent() {
             const auto engine = ZHLN::Test::Headless::AcquireEngine("Headless masked transmission");
             if (!engine.Valid()) return std::unexpected(TransparentMaterialError::EngineInitFailed);
             ZHLN::Test::Headless::DisableAA(*engine);
@@ -279,7 +279,7 @@ struct TransparentMaterialsTestSuite {
                 cameraPose.fovDegrees   = 60.0f;
             });
             if (!ZHLN::Test::ExpectTrue(camOk)) {
-                return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
 
             constexpr uint32_t side = 64;

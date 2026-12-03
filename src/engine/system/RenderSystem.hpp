@@ -4,10 +4,12 @@
 #pragma once
 #include <Zahlen/Common.h>
 #include <Zahlen/Engine/Components.hpp>
+#include <core/ErrorCode.hpp>
 #include <ecs/SystemParameters.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <render/Render.hpp>
 #include <expected>
+#include <render/RenderOutcome.hpp>
 
 namespace ZHLN {
 class Engine;

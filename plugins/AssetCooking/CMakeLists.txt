@@ -41,5 +41,7 @@ target_link_libraries(zahlen_asset_cooking
     PRIVATE zahlen_warnings
 )
 
-# ErrorCode's diagnostic names use the reflection configuration.
+# The cookers' own error enums annotate every enumerator with ZHLN_ANNOTATION,
+# so their diagnostic names and format strings are baked in by the reflection
+# configuration -- the same build option the engine and the other plugins use.
 zahlen_enable_reflection(zahlen_asset_cooking)

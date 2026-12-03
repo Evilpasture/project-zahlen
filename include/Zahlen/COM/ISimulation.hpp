@@ -235,8 +235,8 @@ struct ISimulation : IObject {
     [[nodiscard]] auto CreateConstraint(Physics::BodyID body1, Physics::BodyID body2, const C& desc) noexcept
         -> Result<Physics::TypedConstraintID<std::remove_cvref_t<C>>> {
         const Result<Physics::ConstraintID> created = CreateConstraintRaw(body1, body2, InChain(desc));
-        if (!created.HasValue()) return created.error;
-        return Physics::TypedConstraintID<std::remove_cvref_t<C>>::From(created.value);
+        if (!created.HasValue()) return created.Error();
+        return Physics::TypedConstraintID<std::remove_cvref_t<C>>::From(created.Value());
     }
 
     [[nodiscard]] auto Raycast(DVec3 origin, FVec3 direction) const noexcept -> Physics::RaycastResult {
@@ -269,7 +269,7 @@ struct ISimulation : IObject {
 
     template <Physics::ConvexShape S>
     [[nodiscard]] auto TryOverlap(const S& shape, DVec3 position, Quat rotation = Quat::Identity()) const
-        -> std::expected<std::vector<Physics::BodyID>, ErrorCode> {
+        -> std::expected<std::vector<Physics::BodyID>, Error> {
         const auto chain = InChain(shape);
         return CollectArrayView<Physics::BodyID>(OverlapRaw(static_cast<const ChainInNode*>(chain), position, rotation));
     }

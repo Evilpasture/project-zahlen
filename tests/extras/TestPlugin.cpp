@@ -30,7 +30,6 @@
 #include <Zahlen/PluginManifest.hpp>
 #include <Zahlen/PluginManifestGraph.hpp>
 #include <Zahlen/PluginManifestRegistry.hpp>
-#include <Zahlen/Core/ErrorDescribe.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -83,7 +82,7 @@ void test_plugin_missing_optional_malformed_and_chain_rejection() {
     const auto missingVal = RunAppCli(BaseHeadlessApp("CliPluginNoVal"), {"--plugin"});
     ExpectFalse(missingVal.has_value());
     if (!missingVal)
-        ExpectTrue(missingVal.error() == CommandLineError::MissingValue);
+        ExpectTrue(missingVal.error() == AppError::InvalidArguments);
 
     const auto helpSkip =
         RunAppCli(BaseHeadlessApp("CliPluginHelp").LoadPlugin("definitely_nonexistent_plugin_xyz"), {"--plugin", "also_missing_xyz", "--help"});
@@ -116,7 +115,7 @@ void test_plugin_missing_optional_malformed_and_chain_rejection() {
     const auto unknownExt = BaseHeadlessApp("UnknownChain").LoadPlugin("freecam", COM::InChain(UnrecognizedPluginExtension {})).Run();
     ExpectFalse(unknownExt.has_value());
     if (!unknownExt)
-        ExpectTrue(unknownExt.error() == COM::Error::UnsupportedExtension);
+        ExpectTrue(unknownExt.error() == AppError::PluginChainRejected);
 
     // Layout hash drift rejected cleanly across the .so boundary.
     FreeCam::Component     payload {};
@@ -131,7 +130,7 @@ void test_plugin_missing_optional_malformed_and_chain_rejection() {
     const auto driftedRes = BaseHeadlessApp("LayoutMismatch").LoadPlugin("freecam", &drifted).Run();
     ExpectFalse(driftedRes.has_value());
     if (!driftedRes)
-        ExpectTrue(driftedRes.error() == COM::Error::LayoutMismatch);
+        ExpectTrue(driftedRes.error() == AppError::PluginAbiMismatch);
 }
 
 void test_plugin_manifest_parsing() {
@@ -314,7 +313,7 @@ struct OpenedTestPlugin {
 };
 
 [[nodiscard]] auto OpenTestPlugin(std::string_view name, const COM::ChainInNode* config = nullptr)
-    -> std::expected<OpenedTestPlugin, ErrorCode> {
+    -> std::expected<OpenedTestPlugin, ZHLN::Test::TestFailure> {
     const auto searchDirs = BuildTreePluginSearchDirs();
     auto       opened     = SharedLibrary::OpenPlugin(name, PluginSearchOptions {.searchDirs = searchDirs});
     if (!opened) {

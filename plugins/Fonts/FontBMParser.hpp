@@ -3,10 +3,12 @@
 
 // Internal BMFont parser -- NOT part of the public zahlen_fonts API.
 //
-// The public header <Fonts/Fonts.hpp> exposes only BakedFontSource and
-// explicit decode/upload helpers. Everything that understands BMFont lives here:
-// the char record, the parsed descriptor, the error enum and the two
-// functions that turn (descriptor JSON, RGBA page) into core's BakedFontAsset.
+// The public header <Fonts/Fonts.hpp> exposes BakedFontSource, the explicit
+// decode/upload helpers and the error enum those helpers answer in (a caller
+// that logs `baked.error()` formats it, so the enumerators are part of the
+// published API). Everything that understands BMFont lives here: the char
+// record, the parsed descriptor and the two functions that turn (descriptor
+// JSON, RGBA page) into core's BakedFontAsset.
 //
 // Only JSON .fnt is supported (fontbm --data-format json, the default of
 // scripts/fontbm.sh). Legacy AngelCode text format is not supported.
@@ -15,9 +17,10 @@
 
 #pragma once
 
+#include "Fonts.hpp"
+
 #include <Zahlen/Core/Description.hpp>
 #include <Zahlen/Core/Reflection.hpp>
-#include <Zahlen/Core/ErrorCode.hpp>
 #include <UI/FontLoader.hpp>
 #include <json/JSONSchema.hpp>
 
@@ -29,15 +32,6 @@
 #include <vector>
 
 namespace ZHLN::Fonts {
-
-/// Failures of the BMFont descriptor scan. A `.fnt` that does not describe a
-/// bake is data, not a crash.
-enum class BMError : uint8_t {
-    Malformed  ZHLN_ANNOTATION(ZHLN::Description<"BMFont descriptor is malformed JSON"> {}) = 1,
-    MissingMetrics ZHLN_ANNOTATION(ZHLN::Description<"BMFont descriptor lacks info/common/page/char data"> {}) = 2,
-    UnsupportedFormat ZHLN_ANNOTATION(ZHLN::Description<"binary BMFont descriptors are not supported (bake JSON)"> {}) = 3,
-    BadPage ZHLN_ANNOTATION(ZHLN::Description<"BMFont coverage page has the wrong dimensions"> {}) = 4,
-};
 
 /// One `char` record: where the glyph's coverage sits in the page and how the
 /// pen moves past it.
@@ -117,7 +111,7 @@ namespace ZHLN::ReflectJSON {
 
 template <>
 inline auto GetValue<ZHLN::Fonts::Json::Page>(ValueReader reader, Options options)
-    -> std::expected<ZHLN::Fonts::Json::Page, ErrorCode> {
+    -> std::expected<ZHLN::Fonts::Json::Page, ZHLN::JSONError> {
     // Try string first: pages: ["sheet.png"]
     if (auto s = reader.GetString(); s.has_value()) {
         return ZHLN::Fonts::Json::Page{std::string(*s)};
@@ -137,10 +131,10 @@ namespace ZHLN::Fonts {
 
 /// Scans a BMFont JSON descriptor (fontbm --data-format json). Binary and
 /// legacy text descriptors are rejected.
-[[nodiscard]] auto ParseBMDescriptor(std::string_view text) -> std::expected<BMDescriptor, ErrorCode>;
+[[nodiscard]] auto ParseBMDescriptor(std::string_view text) -> std::expected<BMDescriptor, BMError>;
 
 /// Composes the core bake from a parsed descriptor and its coverage page.
 [[nodiscard]] auto AssembleBakedFont(const BMDescriptor& desc, std::span<const uint8_t> rgba8)
-    -> std::expected<GUI::BakedFontAsset, ErrorCode>;
+    -> std::expected<GUI::BakedFontAsset, BMError>;
 
 } // namespace ZHLN::Fonts

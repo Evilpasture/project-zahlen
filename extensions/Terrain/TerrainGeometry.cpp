@@ -11,7 +11,7 @@ bool ValidGrid(uint32_t n, float size) {
     return n >= 2 && n <= 2048 && std::isfinite(size) && size > 0;
 }
 } // namespace
-auto FromHeights(uint32_t samples, float worldSize, std::span<const float> input, std::span<const float> colors) -> std::expected<Geometry, ErrorCode> {
+auto FromHeights(uint32_t samples, float worldSize, std::span<const float> input, std::span<const float> colors) -> std::expected<Geometry, Error> {
     if (!ValidGrid(samples, worldSize) || input.size() != size_t(samples) * samples || (!colors.empty() && colors.size() != input.size() * 4) ||
         !std::ranges::all_of(input, [](float v) { return std::isfinite(v); }) || !std::ranges::all_of(colors, [](float v) { return std::isfinite(v); }))
         return std::unexpected(Error::InvalidData);
@@ -125,7 +125,7 @@ auto FromHeights(uint32_t samples, float worldSize, std::span<const float> input
         .surfaces    = std::move(surfaces)
     };
 }
-auto Generate(const GenerateInfo& info) -> std::expected<Geometry, ErrorCode> {
+auto Generate(const GenerateInfo& info) -> std::expected<Geometry, Error> {
     if (!ValidGrid(info.sampleCount, info.worldSize) || !std::isfinite(info.maxHeight) || info.maxHeight <= 0 ||
         (info.type != Type::Default && info.type != Type::Snow && info.type != Type::Desert))
         return std::unexpected(Error::InvalidData);

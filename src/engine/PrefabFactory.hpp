@@ -9,7 +9,7 @@
 #include <Zahlen/ECS/Entity.hpp>
 #include <engine/ModelPrefab.hpp>
 #include <engine/PrefabSpawnParams.hpp>
-#include <Zahlen/Error.hpp>
+#include <core/Error.hpp>
 #include <expected>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>

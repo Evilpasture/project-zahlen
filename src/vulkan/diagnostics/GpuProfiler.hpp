@@ -11,7 +11,7 @@
 
 #include <Zahlen/Core/EnumFlags.hpp>
 #include <Zahlen/Core/Reflection/Enums.hpp>
-#include <Zahlen/Error.hpp>
+#include <core/Error.hpp>
 #include "vulkan/core/FrameConfig.hpp"
 
 namespace ZHLN::Profiler {

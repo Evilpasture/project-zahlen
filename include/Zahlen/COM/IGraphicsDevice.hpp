@@ -11,7 +11,7 @@
 // Result<T> / Option<T> directly, and multi-slice or variable-length snapshots
 // return refcounted COM view interfaces (IMaterialView, ICapturedFrame). Inline
 // non-virtual overloads provide one-line C++ ergonomics in the consumer's own
-// translation unit without discarding ErrorCode.
+// translation unit without discarding the typed COM::Error.
 
 #include <Zahlen/COM/AssetTypes.hpp>
 #include <Zahlen/COM/GraphicsTypes.hpp>
@@ -246,7 +246,7 @@ struct IGraphicsDevice : IObject {
         return CollectArrayView<SettingEntry>(SnapshotSettingsRaw());
     }
 
-    [[nodiscard]] auto PipelineBinaryData() const -> std::expected<std::vector<uint8_t>, ErrorCode> {
+    [[nodiscard]] auto PipelineBinaryData() const -> std::expected<std::vector<uint8_t>, Error> {
         return CollectArrayView<uint8_t>(PipelineBinaryDataRaw());
     }
 
@@ -270,11 +270,11 @@ struct IGraphicsDevice : IObject {
         return GetMaterial(id);
     }
 
-    [[nodiscard]] auto InspectMaterial(MaterialID id) const noexcept -> std::expected<Ref<IMaterialView>, ErrorCode> {
+    [[nodiscard]] auto InspectMaterial(MaterialID id) const noexcept -> std::expected<Ref<IMaterialView>, Error> {
         const Result<IMaterialView*> inspected = InspectMaterialRaw(id);
-        if (!inspected.HasValue()) return std::unexpected(inspected.error);
-        if (inspected.value == nullptr) return std::unexpected(Error::NullArgument);
-        return Ref<IMaterialView>::Adopt(inspected.value);
+        if (!inspected.HasValue()) return std::unexpected(inspected.Error());
+        if (inspected.Value() == nullptr) return std::unexpected(Error::NullArgument);
+        return Ref<IMaterialView>::Adopt(inspected.Value());
     }
 
     [[nodiscard]] auto HasMaterial(MaterialID id) const noexcept -> bool {
@@ -364,11 +364,11 @@ struct IGraphicsDevice : IObject {
         return GetMesh(id);
     }
 
-    [[nodiscard]] auto CaptureFrame() noexcept -> std::expected<Ref<ICapturedFrame>, ErrorCode> {
+    [[nodiscard]] auto CaptureFrame() noexcept -> std::expected<Ref<ICapturedFrame>, Error> {
         const Result<ICapturedFrame*> captured = CaptureFrameRaw();
-        if (!captured.HasValue()) return std::unexpected(captured.error);
-        if (captured.value == nullptr) return std::unexpected(Error::NullArgument);
-        return Ref<ICapturedFrame>::Adopt(captured.value);
+        if (!captured.HasValue()) return std::unexpected(captured.Error());
+        if (captured.Value() == nullptr) return std::unexpected(Error::NullArgument);
+        return Ref<ICapturedFrame>::Adopt(captured.Value());
     }
 
     void SetAA(AAMode mode) noexcept {

@@ -3,7 +3,7 @@
 #pragma once
 
 #include <Zahlen/Asset/AssetID.hpp>
-#include <Zahlen/Core/ErrorCode.hpp>
+#include <core/ErrorCode.hpp>
 #include <Zahlen/Core/Optional.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <engine/PrefabSpawnParams.hpp>

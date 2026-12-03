@@ -7,6 +7,7 @@
 #include "EngineGlobals.hpp"
 #include <Zahlen/Core/Profiler.hpp>
 #include <Zahlen/Engine/Components.hpp>
+#include <core/ErrorCode.hpp>
 #include <engine/EngineServices.hpp>
 #include <engine/World.hpp>
 #include <engine/VisibilityState.hpp>

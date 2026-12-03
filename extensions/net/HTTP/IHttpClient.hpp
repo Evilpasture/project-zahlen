@@ -64,20 +64,25 @@ struct IHttpClient : COM::IObject {
     [[nodiscard]] virtual COM::Result<IHttpResponse*> FetchRaw(const ComRequest& request) const noexcept = 0;
 
     // Ergonomic owning wrappers (compiled in the consumer TU, never on the wire).
+    // They answer in COM::Error because that is what they can see: the raw call
+    // failed, or the raw call returned no handle. HTTP::Error names what libcurl
+    // reported (timeout, TLS, redirects), and that diagnosis is made inside the
+    // plugin, where it is logged -- a wrapper that renamed a COM failure into
+    // `InternalError` would be guessing at a cause it never observed.
     [[nodiscard]] auto Fetch(const ComRequest& request) const noexcept
-        -> std::expected<COM::Ref<IHttpResponse>, ErrorCode> {
+        -> std::expected<COM::Ref<IHttpResponse>, COM::Error> {
         const auto res = FetchRaw(request);
         if (!res.HasValue()) {
-            return std::unexpected(res.error);
+            return std::unexpected(res.Error());
         }
-        if (res.value == nullptr) {
+        if (res.Value() == nullptr) {
             return std::unexpected(COM::Error::NullArgument);
         }
-        return COM::Ref<IHttpResponse>::Adopt(res.value);
+        return COM::Ref<IHttpResponse>::Adopt(res.Value());
     }
 
     [[nodiscard]] auto Get(std::string_view url, uint32_t timeoutSeconds = 30) const noexcept
-        -> std::expected<COM::Ref<IHttpResponse>, ErrorCode> {
+        -> std::expected<COM::Ref<IHttpResponse>, COM::Error> {
         return Fetch(ComRequest {.url = url, .timeoutSeconds = timeoutSeconds});
     }
 

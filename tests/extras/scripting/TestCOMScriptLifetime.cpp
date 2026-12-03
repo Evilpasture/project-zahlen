@@ -29,7 +29,7 @@ using Test::ExpectEq;
 using Test::ExpectTrue;
 struct COMScriptLifetimeSuite {
     struct Tests {
-        std::expected<void, ErrorCode> nested_and_indexed_boxes_re_resolve_after_storage_moves_and_removal() {
+        std::expected<void, ZHLN::Test::TestFailure> nested_and_indexed_boxes_re_resolve_after_storage_moves_and_removal() {
             auto created = Test::Scene::CreateLogicWorld();
             if (!created)
                 return std::unexpected(created.error());
@@ -82,7 +82,7 @@ struct COMScriptLifetimeSuite {
             ExpectTrue(!bridge.GetPropertyOf(*leaf, "value"));
             return {};
         }
-        std::expected<void, ErrorCode> array_box_assignment_resolves_rhs_and_rejects_cross_world_identity() {
+        std::expected<void, ZHLN::Test::TestFailure> array_box_assignment_resolves_rhs_and_rejects_cross_world_identity() {
             auto a = Test::Scene::CreateLogicWorld();
             auto b = Test::Scene::CreateLogicWorld();
             if (!a)
@@ -112,7 +112,7 @@ struct COMScriptLifetimeSuite {
             ExpectTrue(!left.GetPropertyElementAt(e, "ConsolePOD", "branches", 2));
             return {};
         }
-        std::expected<void, ErrorCode> boxed_values_retain_world_after_bridge_and_factory_owner_leave_scope() {
+        std::expected<void, ZHLN::Test::TestFailure> boxed_values_retain_world_after_bridge_and_factory_owner_leave_scope() {
             std::optional<ScriptVal> held;
             COM::IEntities*          borrowed = nullptr;
             {
@@ -139,7 +139,7 @@ struct COMScriptLifetimeSuite {
             }
             return {};
         }
-        std::expected<void, ErrorCode> fixed_strings_and_resource_owners_have_explicit_mutation_rules() {
+        std::expected<void, ZHLN::Test::TestFailure> fixed_strings_and_resource_owners_have_explicit_mutation_rules() {
             auto made = Test::Scene::CreateLogicWorld();
             if (!made)
                 return std::unexpected(made.error());
@@ -158,7 +158,7 @@ struct COMScriptLifetimeSuite {
                 ExpectTrue(!bridge.SetProperty(e, "DynamicBodyComponent", "bodyID", *readBody));
             return {};
         }
-        std::expected<void, ErrorCode> host_owned_stl_values_keep_reflection_without_becoming_com_components() {
+        std::expected<void, ZHLN::Test::TestFailure> host_owned_stl_values_keep_reflection_without_becoming_com_components() {
             std::vector<ConsoleBranch> values(2);
             values[1].leaf.value = 6;
             auto encoded         = ToScriptVal(values);

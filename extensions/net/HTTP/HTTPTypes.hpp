@@ -4,7 +4,6 @@
 #pragma once
 
 #include <Zahlen/Core/Description.hpp>
-#include <Zahlen/Error.hpp>
 #include <cstdint>
 
 namespace ZHLN::HTTP {
@@ -26,7 +25,8 @@ enum class Error : uint8_t {
     MalformedRequest   ZHLN_ANNOTATION(ZHLN::Description<"Request method or header is malformed"> {}),
     TooManyRedirects   ZHLN_ANNOTATION(ZHLN::Description<"Exceeded maximum redirect limit"> {}),
     SSLHandshakeFailed ZHLN_ANNOTATION(ZHLN::Description<"TLS/SSL certificate or handshake error"> {}),
-    InternalError      ZHLN_ANNOTATION(ZHLN::Description<"Internal HTTP client error"> {})
+    InternalError      ZHLN_ANNOTATION(ZHLN::Description<"Internal HTTP client error"> {}),
+    InvalidArgument ZHLN_ANNOTATION(ZHLN::Description<"An argument was null, empty, out of range, or inconsistent"> {})
 };
 
 } // namespace ZHLN::HTTP

@@ -16,7 +16,7 @@ auto ExplosionEngine() {
 }
 struct ExplosionHostSuite {
     struct Tests {
-        std::expected<void, ErrorCode> authored_variants_preserve_particle_counts_debris_audio_and_independent_ownership() {
+        std::expected<void, ZHLN::Test::TestFailure> authored_variants_preserve_particle_counts_debris_audio_and_independent_ownership() {
             auto made = ExplosionEngine();
             if (!ExpectTrue(made.has_value()))
                 return {};
@@ -51,7 +51,7 @@ struct ExplosionHostSuite {
             ExpectEq(moved.Size(), size_t(1));
             return {};
         }
-        std::expected<void, ErrorCode> crater_outlives_emitter_fades_and_expires_without_holding_native_state() {
+        std::expected<void, ZHLN::Test::TestFailure> crater_outlives_emitter_fades_and_expires_without_holding_native_state() {
             auto made = ExplosionEngine();
             if (!ExpectTrue(made.has_value()))
                 return {};
@@ -78,7 +78,7 @@ struct ExplosionHostSuite {
             ExpectTrue(engine->Entities()->Get<Components::PendingDestroy>(crater) != nullptr);
             return {};
         }
-        std::expected<void, ErrorCode> device_recreation_restores_textures_material_debris_mesh_and_crater_binding() {
+        std::expected<void, ZHLN::Test::TestFailure> device_recreation_restores_textures_material_debris_mesh_and_crater_binding() {
             auto made = ExplosionEngine();
             if (!ExpectTrue(made.has_value()))
                 return {};
@@ -106,7 +106,7 @@ struct ExplosionHostSuite {
             ExpectEq(engine->Entities()->Get<Explosion::EmitterState>(*root)->age, .25f);
             return {};
         }
-        std::expected<void, ErrorCode> pending_scene_clear_restart_and_move_assignment_release_only_owned_entities() {
+        std::expected<void, ZHLN::Test::TestFailure> pending_scene_clear_restart_and_move_assignment_release_only_owned_entities() {
             auto made = ExplosionEngine();
             if (!ExpectTrue(made.has_value()))
                 return {};

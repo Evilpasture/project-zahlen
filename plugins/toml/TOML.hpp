@@ -5,7 +5,6 @@
 
 #include <Zahlen/Core/Reflection/Enums.hpp>
 #include <Zahlen/Core/Reflection/Structs.hpp>
-#include <Zahlen/Error.hpp>
 #include <Zahlen/Log.hpp>
 #include <algorithm>
 #include <array>
@@ -74,19 +73,19 @@ class Value {
         return _node != nullptr;
     }
 
-    [[nodiscard]] auto GetInt() const noexcept -> std::expected<int64_t, ErrorCode>;
-    [[nodiscard]] auto GetUInt() const noexcept -> std::expected<uint64_t, ErrorCode>;
-    [[nodiscard]] auto GetDouble() const noexcept -> std::expected<double, ErrorCode>;
-    [[nodiscard]] auto GetBool() const noexcept -> std::expected<bool, ErrorCode>;
-    [[nodiscard]] auto GetString() const noexcept -> std::expected<std::string_view, ErrorCode>;
+    [[nodiscard]] auto GetInt() const noexcept -> std::expected<int64_t, TOMLError>;
+    [[nodiscard]] auto GetUInt() const noexcept -> std::expected<uint64_t, TOMLError>;
+    [[nodiscard]] auto GetDouble() const noexcept -> std::expected<double, TOMLError>;
+    [[nodiscard]] auto GetBool() const noexcept -> std::expected<bool, TOMLError>;
+    [[nodiscard]] auto GetString() const noexcept -> std::expected<std::string_view, TOMLError>;
 
     // Table lookup. TOMLError::MissingField when the key is absent,
     // TOMLError::TypeMismatch when this node is not a table.
-    [[nodiscard]] auto GetKey(std::string_view key) const noexcept -> std::expected<Value, ErrorCode>;
+    [[nodiscard]] auto GetKey(std::string_view key) const noexcept -> std::expected<Value, TOMLError>;
     [[nodiscard]] auto HasKey(std::string_view key) const noexcept -> bool;
 
     // Table only. Keys in document order; the views live as long as the Document.
-    [[nodiscard]] auto GetTableKeys() const -> std::expected<std::vector<std::string_view>, ErrorCode>;
+    [[nodiscard]] auto GetTableKeys() const -> std::expected<std::vector<std::string_view>, TOMLError>;
 
     // True only for array nodes. Checked before reading a sequence, because
     // GetArraySize() answers 0 for a table and a field would otherwise take a
@@ -94,18 +93,18 @@ class Value {
     [[nodiscard]] auto IsArray() const noexcept -> bool;
 
     [[nodiscard]] auto GetArraySize() const noexcept -> size_t;
-    [[nodiscard]] auto GetArrayElement(size_t index) const noexcept -> std::expected<Value, ErrorCode>;
+    [[nodiscard]] auto GetArrayElement(size_t index) const noexcept -> std::expected<Value, TOMLError>;
 
   private:
     const void* _node = nullptr;
 };
 
 // Owns the parsed node tree.
-// Rich parse failure: the ErrorCode says what kind of failure, the line
+// Rich parse failure: the TOMLError says what kind of failure, the line
 // and detail say where and why. Returned by ParseWithDiagnostics so pure
 // parsing code never needs a logger just to explain itself.
 struct ParseFailure {
-    ErrorCode   code;
+    TOMLError   code;
     uint32_t    line = 0;
     std::string detail;
 };
@@ -122,7 +121,7 @@ class Document {
 
     // Parses a whole document. On failure the offending line is logged and
     // TOMLError::InvalidTOML (or DuplicateKey) is returned.
-    [[nodiscard]] static auto Parse(std::string_view tomlText) noexcept -> std::expected<Document, ErrorCode>;
+    [[nodiscard]] static auto Parse(std::string_view tomlText) noexcept -> std::expected<Document, TOMLError>;
     // Same parse, but the failure carries the line and the reason the
     // parser computed (pure data -- the caller decides how to report it).
     [[nodiscard]] static auto ParseWithDiagnostics(std::string_view tomlText) -> std::expected<Document, ParseFailure>;
@@ -183,16 +182,16 @@ concept OptionalLike = requires { typename T::value_type; } && std::is_same_v<T,
 } // namespace TemplatedDetail
 
 template <typename T>
-auto ParseObject(Value reader, ParseFailure* failure = nullptr) -> std::expected<T, ErrorCode>;
+auto ParseObject(Value reader, ParseFailure* failure = nullptr) -> std::expected<T, TOMLError>;
 
 // Reads one value as FieldType. On failure, when `failure` is non-null it
 // receives which field/array/enum token failed and why -- pure data, so
 // this reflection layer never needs a logger to explain itself.
 template <typename FieldType>
-auto GetValue(Value reader, ParseFailure* failure = nullptr) -> std::expected<FieldType, ErrorCode> {
+auto GetValue(Value reader, ParseFailure* failure = nullptr) -> std::expected<FieldType, TOMLError> {
     using Decayed = std::decay_t<FieldType>;
 
-    const auto fail = [failure](ErrorCode code, std::string detail) -> std::unexpected<ErrorCode> {
+    const auto fail = [failure](TOMLError code, std::string detail) -> std::unexpected<TOMLError> {
         if (failure != nullptr) {
             *failure = ParseFailure {.code = code, .line = 0, .detail = std::move(detail)};
         }
@@ -278,7 +277,7 @@ auto GetValue(Value reader, ParseFailure* failure = nullptr) -> std::expected<Fi
         }
 
         Decayed                  container {};
-        std::optional<ErrorCode> err;
+        std::optional<TOMLError> err;
         size_t                   index = 0;
         ZHLN::Reflect::ForEachField(container, [&](auto& component) -> void {
             const size_t at = index++;
@@ -356,7 +355,7 @@ auto GetValue(Value reader, ParseFailure* failure = nullptr) -> std::expected<Fi
 // parser has no warning channel to report them through: ParseWithDiagnostics
 // reports failures, and tolerating a surplus key is not one.
 template <typename T>
-auto ParseObject(Value reader, ParseFailure* failure) -> std::expected<T, ErrorCode> {
+auto ParseObject(Value reader, ParseFailure* failure) -> std::expected<T, TOMLError> {
     if (!reader.IsValid()) {
         return std::unexpected(TOMLError::MissingField);
     }
@@ -367,7 +366,7 @@ auto ParseObject(Value reader, ParseFailure* failure) -> std::expected<T, ErrorC
     }
 
     T                        obj {};
-    std::optional<ErrorCode> err;
+    std::optional<TOMLError> err;
 
     ZHLN::Reflect::ForEachFieldWithName(obj, [&](std::string_view fieldName, auto& fieldVal) -> void {
         if (err) {
@@ -409,7 +408,7 @@ auto ParseObject(Value reader, ParseFailure* failure) -> std::expected<T, ErrorC
 }
 
 template <typename T>
-auto Parse(std::string_view tomlText) -> std::expected<T, ErrorCode> {
+auto Parse(std::string_view tomlText) -> std::expected<T, TOMLError> {
     auto doc = Document::Parse(tomlText);
     if (!doc) {
         return std::unexpected(doc.error());

@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include <Zahlen/Core/ErrorCode.hpp>
+#include <core/ErrorCode.hpp>
 #include <Zahlen/Render/PresentTiming.hpp>
 #include <array>
 #include <cstdint>

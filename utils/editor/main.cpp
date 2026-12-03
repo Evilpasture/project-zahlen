@@ -8,28 +8,44 @@
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/ConfigCli.hpp>
+#include <Zahlen/Core/Reflection/EnumFormat.hpp>
 #include <Zahlen/HostAssets.hpp>
+#include <Zahlen/Log.hpp>
 #include <Zahlen/HostRunner.hpp>
 #include <array>
 #include <charconv>
 #include <cstdlib>
 #include <span>
 #include <print>
+#include <string_view>
 
 namespace {
-auto Run(const ZHLN::EngineConfig& config, const std::filesystem::path& scenePath, uint32_t frames, bool rasterOnly) -> std::expected<void, ZHLN::ErrorCode> {
+// The engine, the scene plugin and the document reader each answer in the code
+// the component that raises it owns; this host answers in SessionError. The
+// typed cause is written to the log here, where it is still typed, and the
+// session reports what the host could not do.
+template <typename E>
+[[nodiscard]] auto Refuse(E cause, ZHLN::Editor::SessionError answer, std::string_view what) -> ZHLN::Editor::SessionError {
+    ZHLN::Log<ZHLN::LogSeverity::Error>("[WorldEditor] {} failed: {}", what, ZHLN::COM::FormatError(cause));
+    return answer;
+}
+
+auto Run(const ZHLN::EngineConfig& config, const std::filesystem::path& scenePath, uint32_t frames, bool rasterOnly)
+    -> std::expected<void, ZHLN::Editor::SessionError> {
     using namespace ZHLN;
     ProcessScope process;
     auto         created = COM::CreateEngine(config);
     if (!created)
-        return std::unexpected(created.error());
+        return std::unexpected(
+            Refuse(created.error(), ZHLN::Editor::SessionError::SubsystemFailure, "engine creation")
+        );
     auto engine = std::move(*created);
 
     // The host owns the mounts and the formats; the engine caches what an
     // importer registers and never sees a path.
     auto hostAssets = Host::HostAssets::Create();
     if (!hostAssets)
-        return std::unexpected(COM::Error::AllocationFailed);
+        return std::unexpected(ZHLN::Editor::SessionError::SubsystemFailure);
 
     HostUI ui(*engine.Get());
     if (scenePath.empty()) {
@@ -38,17 +54,25 @@ auto Run(const ZHLN::EngineConfig& config, const std::filesystem::path& scenePat
         description.camera.pitch          = -20;
         description.environment.enableRTR = !rasterOnly;
         if (auto scene = Scene::Instantiate(*engine.Get(), description, *hostAssets, {.buildBLAS = !rasterOnly}); !scene)
-            return std::unexpected(scene.error());
+            return std::unexpected(
+                Refuse(scene.error(), ZHLN::Editor::SessionError::SubsystemFailure, "scene instantiation")
+            );
     } else {
         auto description = Tools::ReadSceneDocument(scenePath);
         if (!description)
-            return std::unexpected(description.error());
+            return std::unexpected(
+                Refuse(description.error(), ZHLN::Editor::SessionError::SubsystemFailure, "scene document read")
+            );
         if (auto valid = Scene::Validate(*engine->Assets(), *description); !valid)
-            return std::unexpected(valid.error());
+            return std::unexpected(
+                Refuse(valid.error(), ZHLN::Editor::SessionError::SubsystemFailure, "scene validation")
+            );
         engine->ClearScene();
         if (auto scene = Scene::Instantiate(*engine.Get(), *description, *hostAssets, {.buildBLAS = !rasterOnly}); !scene) {
             engine->ClearScene();
-            return std::unexpected(scene.error());
+            return std::unexpected(
+                Refuse(scene.error(), ZHLN::Editor::SessionError::SubsystemFailure, "scene instantiation")
+            );
         }
     }
     Editor::Session editor;
@@ -57,7 +81,7 @@ auto Run(const ZHLN::EngineConfig& config, const std::filesystem::path& scenePat
     engine->FocusWindow(engine->PrimaryWindow());
     Clock                          clock({.maxDeltaTime = .1f});
     FramePacer                     pacer(config.fpsLimit);
-    std::expected<void, ErrorCode> result;
+    std::expected<void, ZHLN::Editor::SessionError> result;
     while (engine->IsRunning() && (!frames || engine->CurrentFrame() < frames)) {
         auto begin = FramePacer::BeginFrame();
         ProcessScope::PollCrashes(engine.Get());
@@ -65,7 +89,7 @@ auto Run(const ZHLN::EngineConfig& config, const std::filesystem::path& scenePat
         if (!engine->IsRunning())
             break;
         auto paced  = engine->Graphics()->PacedDeltaTime();
-        auto pacing = paced.HasValue() ? std::optional<float>(paced.value) : std::nullopt;
+        auto pacing = paced.HasValue() ? std::optional<float>(paced.Value()) : std::nullopt;
         result      = editor.Frame(*engine.Get(), ui, pacer.SelectDelta(clock.Tick(), pacing));
         if (!result)
             break;

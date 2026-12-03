@@ -5,7 +5,6 @@
 #include <Animation/IK.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
-#include <Zahlen/Error.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <unordered_map>
@@ -18,7 +17,6 @@
 #include <cmath>
 #include <limits>
 #include <vector>
-
 
 namespace ZHLN::Animation {
 
@@ -711,7 +709,7 @@ auto Context::ResolveRig(const COM::IAssetLibrary* assets, AssetID id) -> const 
             _impl->rigCache.erase(it);
             return nullptr;
         }
-        if (rev.value == it->second.revision) {
+        if (rev.Value() == it->second.revision) {
             return &it->second;
         }
     }
@@ -937,7 +935,7 @@ void Context::Step(
                     // The palette upload is best-effort per frame, but a
                     // failure is not nothing: the skinning of this instance
                     // stays at whatever the GPU held last.
-                    ZHLN::Log<ZHLN::LogSeverity::Warning>(ZHLN::LogChannel{"Render"}, "Joint palette upload failed for offset {}: {}", slice.jointOffset, res.error);
+                    ZHLN::Log<ZHLN::LogSeverity::Warning>(ZHLN::LogChannel{"Render"}, "Joint palette upload failed for offset {}: {}", slice.jointOffset, ZHLN::COM::FormatError(res.Error()));
                 }
             }
             if (sink.uploadPalette != nullptr) {

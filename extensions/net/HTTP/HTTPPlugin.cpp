@@ -6,6 +6,7 @@
 // without linking zahlen_http or libcurl.
 
 #include <HTTP/HTTP.hpp>
+#include <Zahlen/Log.hpp>
 #include <HTTP/IHttpClient.hpp>
 
 #include <Zahlen/COM/IEngine.hpp>
@@ -22,6 +23,17 @@
 namespace {
 
 using namespace ZHLN;
+
+// This plugin answers in its own vocabulary; the protocol's SubsystemFailure
+// promises that the reason is in the log, so the typed code is written here
+// while it is still typed.
+template <typename E>
+    requires std::is_enum_v<E>
+auto Refuse(E cause) noexcept -> COM::Error {
+    ZHLN::Log<ZHLN::LogSeverity::Error>(ZHLN::LogChannel {"HTTP"}, "{}", COM::FormatError(cause));
+    return COM::Error::SubsystemFailure;
+}
+
 
 class HttpResponseObject final : public COM::Implements<HttpResponseObject, HTTP::IHttpResponse> {
   public:
@@ -77,19 +89,19 @@ class HttpPlugin final : public COM::Implements<HttpPlugin, COM::IAppLayer, HTTP
     // --- COM::IAppLayer ------------------------------------------------------
 
     auto OnStart(COM::IEngine*) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     auto OnTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     auto OnBeforeRender(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     void OnStop(COM::IEngine*) noexcept override {}
@@ -133,7 +145,11 @@ class HttpPlugin final : public COM::Implements<HttpPlugin, COM::IAppLayer, HTTP
 
         auto fetched = HTTP::Fetch(native);
         if (!fetched) {
-            return fetched.error();
+            // HTTP's vocabulary stops here: IHttpClient's COM surface declares
+            // no E, so a transfer failure crosses as the protocol's one code --
+            // and that code promises the reason is in the log, so it is written
+            // here while it is still an HTTP::Error.
+            return Refuse(fetched.error());
         }
         auto* responseObj = new (std::nothrow) HttpResponseObject(std::move(*fetched));
         if (responseObj == nullptr) {
@@ -159,7 +175,7 @@ ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result
             }
         });
     if (!checked.HasValue()) {
-        return checked.error;
+        return checked.Error();
     }
     auto* instance = new (std::nothrow) HttpPlugin();
     if (instance == nullptr) {

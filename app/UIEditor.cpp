@@ -639,7 +639,7 @@ void OpenPreview(ZHLN::COM::IEngine& engine, Session& session) {
         ZHLN::COM::LoggerView{engine.Logger()}.Warn("Preview AddWindow failed");
         return;
     }
-    session.previewID = previewWindow.value;
+    session.previewID = previewWindow.Value();
 
     ZHLN::COM::Log(engine.Logger(), "Preview window open");
 }

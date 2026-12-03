@@ -10,7 +10,6 @@
 #include <Zahlen/COM/IPlugin.hpp>
 #include <Zahlen/COM/PluginServices.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
-#include <Zahlen/Core/ErrorDescribe.hpp>
 #include <Zahlen/Core/COM/ItaniumMangle.hpp>
 #include <Zahlen/Core/Reflection/Annotations.hpp>
 #include <Zahlen/Core/SharedLibrary.hpp>
@@ -86,14 +85,14 @@ struct BuiltinHostOptions {
 }
 
 // The host's view of a plugin load: an open library, nothing at all, or a
-// failure. `std::expected<bool, ErrorCode>` could not say which of "loaded" and
+// failure. `std::expected<bool, AppError>` could not say which of "loaded" and
 // "not found but optional" was which without a comment.
 [[nodiscard]] auto OpenPluginLibrary(
     std::string_view spec,
     bool             required,
     COM::ILogger*    logger,
     bool             useDefaultStemPrefix = true
-) -> std::expected<std::optional<SharedLibrary>, ErrorCode> {
+) -> std::expected<std::optional<SharedLibrary>, AppError> {
     // One view for the whole function: the null check, the channel and the
     // severity all live in the wrapper instead of in every call.
     const COM::LoggerView log {logger};
@@ -175,7 +174,7 @@ auto App::MountPak(std::string_view pakPath) -> App& {
     if (!mounted) {
         // The failure is reported where it happens: nothing about a mount is
         // parked on App for Run() to re-report.
-        kLog.Error("App::MountPak '{}' failed: {}", pakPath, DescribeStaticError(mounted.error));
+        kLog.Error("App::MountPak '{}' failed: {}", pakPath, COM::FormatError(mounted.Error()));
     }
     return *this;
 }
@@ -187,21 +186,24 @@ auto App::MountDirectory(std::string_view hostPath, std::string_view virtualPref
     }
     const auto mounted = context->assets->MountDirectory(hostPath, virtualPrefix, caseInsensitive);
     if (!mounted) {
-        kLog.Error("App::MountDirectory '{}' failed: {}", hostPath, DescribeStaticError(mounted.error));
+        kLog.Error("App::MountDirectory '{}' failed: {}", hostPath, COM::FormatError(mounted.Error()));
     }
     return *this;
 }
 
-auto App::LoadPrefab(COM::IEngine& engine, std::string_view virtualPath) -> std::expected<uint64_t, ErrorCode> {
+auto App::LoadPrefab(COM::IEngine& engine, std::string_view virtualPath) -> std::expected<uint64_t, AppError> {
     const auto* context = EnsureAssetContext();
     if (context == nullptr) {
-        return std::unexpected(COM::Error::AllocationFailed);
+        return std::unexpected(AppError::SubsystemFailure);
     }
     const auto loaded = context->assets->LoadPrefab(engine.Assets(), engine.Graphics(), virtualPath);
     if (!loaded.HasValue()) {
-        return std::unexpected(loaded.error);
+        // Typed here, so it is logged here; AppError answers "could the host do
+        // anything about it", and for an asset load the answer is no.
+        kLog.Error("App::LoadPrefab '{}' failed: {}", virtualPath, COM::FormatError(loaded.Error()));
+        return std::unexpected(AppError::SubsystemFailure);
     }
-    return loaded.value;
+    return loaded.Value();
 }
 
 auto App::MakePluginSlot(COM::Ref<COM::IAppLayer> plugin) -> LayerSlot {
@@ -211,28 +213,39 @@ auto App::MakePluginSlot(COM::Ref<COM::IAppLayer> plugin) -> LayerSlot {
         return slot;
     }
     slot.state = std::make_shared<Holder>(std::move(plugin));
-    slot.start = [](void* state, COM::IEngine& engine) -> std::expected<void, ErrorCode> {
+    // A plugin layer reports in COM's vocabulary. The four slots translate it
+    // the same way every other host callback does: log the typed cause, return
+    // the app's answer.
+    slot.start = [](void* state, COM::IEngine& engine) -> std::expected<void, AppError> {
         const auto res = (*static_cast<Holder*>(state))->OnStart(&engine);
-        if (!res.HasValue())
-            return std::unexpected(res.error);
+        if (!res.HasValue()) {
+            Log<LogSeverity::Error>("plugin layer OnStart failed: {}", COM::FormatError(res.Error()));
+            return std::unexpected(AppError::SubsystemFailure);
+        }
         return {};
     };
-    slot.tick = [](void* state, COM::IEngine& engine, float dt) -> std::expected<void, ErrorCode> {
+    slot.tick = [](void* state, COM::IEngine& engine, float dt) -> std::expected<void, AppError> {
         const auto res = (*static_cast<Holder*>(state))->OnTick(&engine, dt);
-        if (!res.HasValue())
-            return std::unexpected(res.error);
+        if (!res.HasValue()) {
+            Log<LogSeverity::Error>("plugin layer OnTick failed: {}", COM::FormatError(res.Error()));
+            return std::unexpected(AppError::SubsystemFailure);
+        }
         return {};
     };
-    slot.beforeRender = [](void* state, COM::IEngine& engine, float dt) -> std::expected<void, ErrorCode> {
+    slot.beforeRender = [](void* state, COM::IEngine& engine, float dt) -> std::expected<void, AppError> {
         const auto res = (*static_cast<Holder*>(state))->OnBeforeRender(&engine, dt);
-        if (!res.HasValue())
-            return std::unexpected(res.error);
+        if (!res.HasValue()) {
+            Log<LogSeverity::Error>("plugin layer OnBeforeRender failed: {}", COM::FormatError(res.Error()));
+            return std::unexpected(AppError::SubsystemFailure);
+        }
         return {};
     };
-    slot.afterTick = [](void* state, COM::IEngine& engine, float dt) -> std::expected<void, ErrorCode> {
+    slot.afterTick = [](void* state, COM::IEngine& engine, float dt) -> std::expected<void, AppError> {
         const auto res = (*static_cast<Holder*>(state))->OnAfterTick(&engine, dt);
-        if (!res.HasValue())
-            return std::unexpected(res.error);
+        if (!res.HasValue()) {
+            Log<LogSeverity::Error>("plugin layer OnAfterTick failed: {}", COM::FormatError(res.Error()));
+            return std::unexpected(AppError::SubsystemFailure);
+        }
         return {};
     };
     slot.stop = [](void* state, COM::IEngine& engine) { (*static_cast<Holder*>(state))->OnStop(&engine); };
@@ -287,7 +300,9 @@ auto App::ExitStatus(const AppRunResult& result) -> int {
     if (result.has_value()) {
         return EXIT_SUCCESS;
     }
-    if (!result.error().get<CommandLineError>()) {
+    // A rejected command line was already explained by the parser, with the
+    // reason it alone knows; anything else is printed here.
+    if (result.error() != AppError::InvalidArguments) {
         std::println(stderr, "Error: {}", result.error());
     }
     return EXIT_FAILURE;
@@ -315,8 +330,10 @@ auto App::RunFromCLI(EngineConfig config, std::span<char* const> args, const Upd
     CliParseConfig parseCfg {.programTitle = std::string_view(config.appName)};
     auto           parsed = ParseEngineConfig(args, config, cli.Flags(), parseCfg);
     if (!parsed) {
+        // The parser's own verdict is printed (that is where the detail lives);
+        // the run reports the one thing a host can act on.
         std::println(stderr, "Error: {}", parsed.error());
-        return std::unexpected(parsed.error());
+        return std::unexpected(AppError::InvalidArguments);
     }
     if (parsed->helpRequested) {
         return AppExitReason::CliHelpRequested;
@@ -447,7 +464,7 @@ auto App::RunConfigured(
     if (assetContext == nullptr) {
         log.Error("asset context creation failed");
         closePluginLibraries();
-        return std::unexpected(COM::Error::AllocationFailed);
+        return std::unexpected(AppError::SubsystemFailure);
     }
     COM::PluginServices pluginServices {
         .files     = assetContext->assets->Files(),
@@ -490,9 +507,9 @@ auto App::RunConfigured(
     // `libraryStemOverride` names a manifest-resolved library to load; when empty
     // `req.spec` is used directly (a file path or a manifest-less plugin name).
     auto instantiatePlugin = [&](const PluginRequest& req, std::string_view libraryStemOverride,
-                                 std::vector<LayerSlot>& outSlots) -> std::expected<bool, ErrorCode> {
+                                 std::vector<LayerSlot>& outSlots) -> std::expected<bool, AppError> {
         if (req.invalidChain) {
-            return std::unexpected(COM::Error::DuplicateExtension);
+            return std::unexpected(AppError::PluginChainRejected);
         }
         const bool useOverride = !libraryStemOverride.empty();
         auto opened = OpenPluginLibrary(
@@ -525,8 +542,18 @@ auto App::RunConfigured(
 
         auto created = COM::CreateAppLayer(factory, head);
         if (!created) {
+            // The factory answers in COM's protocol vocabulary. A chain it
+            // refuses and an ABI witness it rejects are plugin verdicts, not a
+            // subsystem failure, so they keep their own AppError.
             log.Error("Plugin '{}' initialization failed: {}", req.spec, created.error());
-            return std::unexpected(created.error());
+            switch (created.error()) {
+                case COM::Error::UnsupportedExtension:
+                case COM::Error::DuplicateExtension:
+                case COM::Error::NullArgument:
+                case COM::Error::InvalidArgument:  return std::unexpected(AppError::PluginChainRejected);
+                case COM::Error::LayoutMismatch:   return std::unexpected(AppError::PluginAbiMismatch);
+                default:                           return std::unexpected(AppError::SubsystemFailure);
+            }
         }
         pluginLibraries.push_back(std::move(library));
         outSlots.push_back(MakePluginSlot(std::move(*created)));
@@ -640,7 +667,7 @@ auto App::RunConfigured(
 
     std::vector<HotReloadPlugin> hotReloadPlugins;
 
-    auto loadOne = [&](const PendingPlugin& pp) -> std::expected<void, ErrorCode> {
+    auto loadOne = [&](const PendingPlugin& pp) -> std::expected<void, AppError> {
         auto loaded = instantiatePlugin(pp.req, pp.libraryStem, layers);
         if (!loaded) {
             return std::unexpected(loaded.error());
@@ -679,7 +706,7 @@ auto App::RunConfigured(
     std::unordered_set<std::string> loadedNames;
     loadedNames.reserve(loadOrder.size() + directReqs.size());
 
-    auto loadResolved = [&](this auto&& self, std::string_view name, const PluginRequest* explicitReq) -> std::expected<void, ErrorCode> {
+    auto loadResolved = [&](this auto&& self, std::string_view name, const PluginRequest* explicitReq) -> std::expected<void, AppError> {
         const std::string key(name);
         if (loadedNames.contains(key)) {
             return {};
@@ -790,17 +817,20 @@ auto App::RunConfigured(
         log.Error("engine creation failed: {}", created.error());
         layers.clear();
         closePluginLibraries();
-        return std::unexpected(created.error());
+        return std::unexpected(AppError::SubsystemFailure);
     }
     COM::Ref<COM::IEngine> engine = std::move(*created);
 
     auto pipeline = engine.cast<COM::IFramePipeline>();
     if (!pipeline) {
+        // No plugin was involved: the engine came up without the capability the
+        // host stages frames through.
+        log.Error("Engine does not expose COM::IFramePipeline; the host cannot stage frames.");
         layers.clear();
         pipeline = {};
         engine   = {};
         closePluginLibraries();
-        return std::unexpected(COM::Error::UnsupportedExtension);
+        return std::unexpected(AppError::SubsystemFailure);
     }
 
     Screenshot::CaptureOutcome              captureOutcome;
@@ -812,7 +842,7 @@ auto App::RunConfigured(
     }
 
     engine->FocusWindow(engine->PrimaryWindow());
-    std::optional<ErrorCode> frameError;
+    std::optional<AppError> frameError;
     for (const auto& install: _installers) {
         if (const auto installed = install(*engine.Get()); !installed) {
             frameError = installed.error();
@@ -909,7 +939,7 @@ auto App::RunConfigured(
 
         const float                rawDt   = runClock.Tick();
         const auto                 pacing  = engine->Graphics()->PacedDeltaTime();
-        const std::optional<float> pacedDt = pacing.HasValue() ? std::optional<float>(pacing.value) : std::nullopt;
+        const std::optional<float> pacedDt = pacing.HasValue() ? std::optional<float>(pacing.Value()) : std::nullopt;
         const float                dt      = pacer.SelectDelta(rawDt, pacedDt);
         for (const auto& layer: layers) {
             if (layer.tick != nullptr) {
@@ -935,7 +965,8 @@ auto App::RunConfigured(
             }
         }
         if (auto advanced = pipeline->AdvanceFrame(dt); !advanced.HasValue()) {
-            frameError = advanced.error;
+            log.Error("engine frame advance failed: {}", advanced.Error());
+            frameError = AppError::FrameTickFailed;
             break;
         }
         for (const auto& layer: layers) {
@@ -954,8 +985,8 @@ auto App::RunConfigured(
             break;
         }
         if (auto finished = pipeline->FinishFrame(); !finished.HasValue()) {
-            log.Error("engine frame failed: {}", finished.error);
-            frameError = finished.error;
+            log.Error("engine frame failed: {}", finished.Error());
+            frameError = AppError::FrameTickFailed;
             break;
         }
         for (const auto& layer: layers) {
@@ -1022,13 +1053,13 @@ auto App::RunConfigured(
                 captureOutcome.metrics.meanLuma);
         } else if (captureOutcome.status == Screenshot::CaptureStatus::ReadFailed) {
             log.Error("Failed to capture frame: {}", captureOutcome.error);
-            return std::unexpected(captureOutcome.error);
+            return std::unexpected(AppError::CaptureFailed);
         } else if (captureOutcome.status == Screenshot::CaptureStatus::WriteFailed) {
             log.Error("Failed to write PNG '{}'.", capturePath);
-            return std::unexpected(Screenshot::Error::WriteFailed);
+            return std::unexpected(AppError::CaptureFailed);
         } else {
             log.Error("Closed before target frame {}.", captureFrame);
-            return std::unexpected(Screenshot::Error::Incomplete);
+            return std::unexpected(AppError::CaptureFailed);
         }
     }
     return AppExitReason::UserClosed;

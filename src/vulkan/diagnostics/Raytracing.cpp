@@ -4,6 +4,7 @@
 #include "vulkan/diagnostics/Raytracing.hpp"
 #include "vulkan/core/Handles.hpp"
 #include "vulkan/memory/BufferSlice.hpp"
+#include <core/ErrorCode.hpp>
 
 namespace ZHLN::Vk {
 namespace {

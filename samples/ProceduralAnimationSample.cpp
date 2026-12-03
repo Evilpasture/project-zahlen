@@ -21,7 +21,6 @@
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/ConfigCli.hpp>
-#include <Zahlen/Error.hpp>
 #include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Engine/Components.hpp>
@@ -63,7 +62,6 @@ using ZHLN::Quat;
 #include <utility>
 #include <vector>
 #include <Zahlen/COM/LoggerView.hpp>
-
 
 namespace {
 
@@ -744,7 +742,7 @@ auto main(int argc, char* argv[]) -> int {
         ZHLN::Physics::CharacterBody {
             .position         = {0.0, 1.20, 0.0},
             .supportingVolume = ZHLN::Physics::Plane {{0.0f, 1.0f, 0.0f}, -dualShapeConfig.GetLifterOffsetY()},
-        }).value;
+        }).Value();
     const ZHLN::Entity player = engine->Entities()->Spawn(
         ZHLN::Components::TransformComponent {.position = {0.0f, 1.20f, 0.0f}},
         ZHLN::Components::CharacterBodyComponent {.bodyID = playerBody}
@@ -867,7 +865,7 @@ auto main(int argc, char* argv[]) -> int {
 
         const auto result = engine->Tick(dt);
         if (!result.HasValue()) {
-            ZHLN::COM::LoggerView{engine->Logger()}.Error("frame failed: {}", result.error);
+            ZHLN::COM::LoggerView{engine->Logger()}.Error("frame failed: {}", result.Error());
             break;
         }
     }

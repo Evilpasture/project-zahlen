@@ -37,7 +37,7 @@ static_assert(!std::is_move_assignable_v<ZHLN::GUI::Frame>);
 
 namespace ZHLN::Test {
 
-auto test_gui_font_atlas_value_feeds_sdf_batches_without_ecs() -> std::expected<void, ZHLN::ErrorCode> {
+auto test_gui_font_atlas_value_feeds_sdf_batches_without_ecs() -> std::expected<void, ZHLN::Test::TestFailure> {
     const ZHLN::GUI::BakedFontAsset& baked = ZHLN::GUI::GetDefaultBakedFont();
     const ZHLN::TextureID        tex {42};
     const ZHLN::FontAtlas            atlas = ZHLN::GUI::BuildFontAtlas(baked, tex);
@@ -75,7 +75,7 @@ auto test_gui_font_atlas_value_feeds_sdf_batches_without_ecs() -> std::expected<
     return {};
 }
 
-auto test_gui_frame_capability_token_lifecycle_and_raii_cleanup() -> std::expected<void, ZHLN::ErrorCode> {
+auto test_gui_frame_capability_token_lifecycle_and_raii_cleanup() -> std::expected<void, ZHLN::Test::TestFailure> {
     ZHLN::GUI::Context ctx;
     ExpectFalse(ctx.HasActiveFrame());
 
@@ -125,7 +125,7 @@ auto test_gui_frame_capability_token_lifecycle_and_raii_cleanup() -> std::expect
     return {};
 }
 
-auto test_gui_button_hover_single_fire_drag_and_mouse_capture() -> std::expected<void, ZHLN::ErrorCode> {
+auto test_gui_button_hover_single_fire_drag_and_mouse_capture() -> std::expected<void, ZHLN::Test::TestFailure> {
     ZHLN::GUI::Context ctx;
     uint32_t           clicksA = 0;
     uint32_t           clicksB = 0;
@@ -215,7 +215,7 @@ auto test_gui_button_hover_single_fire_drag_and_mouse_capture() -> std::expected
     return {};
 }
 
-auto test_gui_text_input_editing_clipboard_and_keyboard_capture() -> std::expected<void, ZHLN::ErrorCode> {
+auto test_gui_text_input_editing_clipboard_and_keyboard_capture() -> std::expected<void, ZHLN::Test::TestFailure> {
     ZHLN::GUI::Context ctx;
     std::string        value = "init";
     std::string        clipboardText;
@@ -293,7 +293,7 @@ auto test_gui_text_input_editing_clipboard_and_keyboard_capture() -> std::expect
     return {};
 }
 
-auto test_gui_multiple_contexts_remain_isolated() -> std::expected<void, ZHLN::ErrorCode> {
+auto test_gui_multiple_contexts_remain_isolated() -> std::expected<void, ZHLN::Test::TestFailure> {
     ZHLN::GUI::Context editorCtx;
     ZHLN::GUI::Context previewCtx;
 
@@ -322,7 +322,7 @@ auto test_gui_multiple_contexts_remain_isolated() -> std::expected<void, ZHLN::E
     return {};
 }
 
-auto test_custom_cursor_geometry_and_batch_invariants() -> std::expected<void, ZHLN::ErrorCode> {
+auto test_custom_cursor_geometry_and_batch_invariants() -> std::expected<void, ZHLN::Test::TestFailure> {
     const ZHLN::CustomCursorStyle style {
         .innerRadius   = 3.5f,
         .outlineRadius = 5.5f,

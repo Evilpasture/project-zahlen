@@ -6,6 +6,7 @@
 #include "vulkan/VulkanHeader.hpp"
 
 #include "vulkan/memory/GeometryView.hpp"
+#include <core/ErrorCode.hpp>
 #include <cstdint>
 #include "vulkan/core/Handles.hpp"
 #include "vulkan/memory/BufferSlice.hpp"

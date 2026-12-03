@@ -26,15 +26,15 @@
 
 namespace ZHLN::AssetCooking {
 
-auto BakeFont(std::span<const std::byte> fontData, const FontBakeParams& params) -> std::expected<std::vector<std::byte>, ErrorCode> {
+auto BakeFont(std::span<const std::byte> fontData, const FontBakeParams& params) -> std::expected<std::vector<std::byte>, CookError> {
     if (fontData.empty() || params.size <= 0.0f || params.padding <= 0 || params.firstCodepoint < 0 || params.glyphCount <= 0 || params.atlasDim == 0) {
-        return std::unexpected(ErrorCode(CookError::InvalidInput));
+        return std::unexpected(CookError::InvalidInput);
     }
 
     stbtt_fontinfo fontInfo {};
     const int      fontOffset = std::max(stbtt_GetFontOffsetForIndex(reinterpret_cast<const unsigned char*>(fontData.data()), 0), 0);
     if (!stbtt_InitFont(&fontInfo, reinterpret_cast<const unsigned char*>(fontData.data()), fontOffset)) {
-        return std::unexpected(ErrorCode(CookError::InvalidFont));
+        return std::unexpected(CookError::InvalidFont);
     }
 
     const float scale = stbtt_ScaleForPixelHeight(&fontInfo, params.size);
@@ -150,7 +150,6 @@ auto BakeFont(std::span<const std::byte> fontData, const FontBakeParams& params)
     header.lineHeight      = lineHeight;
     header.flags           = CookedFontFlagSDF;
     header.pixelDataSize   = static_cast<uint32_t>(coverage.size());
-
 
     std::vector<std::byte> out;
     const auto append = [&out](const void* data, size_t size) {

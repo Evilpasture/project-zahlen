@@ -102,7 +102,6 @@
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/ConfigCli.hpp>
-#include <Zahlen/Error.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Engine/Components.hpp>
@@ -150,7 +149,6 @@
 #include <utility>
 #include <vector>
 #include <Zahlen/COM/LoggerView.hpp>
-
 
 namespace {
 
@@ -511,7 +509,7 @@ auto ImportSubject(
 
     subject.boundsMin = FVec3(-1.0f, -1.0f, -1.0f);
     subject.boundsMax = FVec3(1.0f, 1.0f, 1.0f);
-    if (const auto b = engine.Assets()->GetPrefabBounds(asset->hash); b.HasValue() && b.value.hasParts) { subject.boundsMin = b.value.min; subject.boundsMax = b.value.max; }
+    if (const auto b = engine.Assets()->GetPrefabBounds(asset->hash); b.HasValue() && b.Value().hasParts) { subject.boundsMin = b.Value().min; subject.boundsMax = b.Value().max; }
     subject.center = (subject.boundsMin + subject.boundsMax) * 0.5f;
     subject.radius = std::max((subject.boundsMax - subject.boundsMin).Length() * 0.5f, 0.01f);
 
@@ -885,7 +883,7 @@ void UpdateOrbit(OrbitCamera& orbit, const ZHLN::COM::IActionContext& input, flo
 }
 
 void ApplyOrbit(ZHLN::COM::IEngine& engine, const OrbitCamera& orbit, const Subject& subject) {
-    if (const auto _cam = engine.Entities()->SingletonEntity<ZHLN::Components::MainCameraTagComponent>(); _cam.HasValue()) engine.Entities()->Patch<ZHLN::Components::CameraComponent>(_cam.value, [&](auto& cameraComp) {
+    if (const auto _cam = engine.Entities()->SingletonEntity<ZHLN::Components::MainCameraTagComponent>(); _cam.HasValue()) engine.Entities()->Patch<ZHLN::Components::CameraComponent>(_cam.Value(), [&](auto& cameraComp) {
         ZHLN::Camera& camera = cameraComp.camera;
         camera.position      = orbit.target - (OrbitDirection(orbit.yaw, orbit.pitch) * orbit.distance);
         camera.yaw           = ZHLN::DegF{orbit.yaw};
@@ -1319,7 +1317,6 @@ auto main(int argc, char* argv[]) -> int {
         return EXIT_SUCCESS;
     }
 
-
     // Crash diagnostics keep their state in a caller-owned struct; static storage
     // duration is required because its address is copied into the signal handler
     // slots. See <Signal/CrashHandler.hpp>.
@@ -1390,7 +1387,7 @@ auto main(int argc, char* argv[]) -> int {
     // one. The model rebuilds itself through the importer's subscription; the
     // studio and the settings are this callback's job.
     uint64_t lostToken = 0;
-    if (auto t = engine->AddDeviceLostCallback(+[](void* u) noexcept { static_cast<SampleState*>(u)->rebuildDue = true; }, &state); t.HasValue()) { lostToken = t.value; }
+    if (auto t = engine->AddDeviceLostCallback(+[](void* u) noexcept { static_cast<SampleState*>(u)->rebuildDue = true; }, &state); t.HasValue()) { lostToken = t.Value(); }
 
     // Settings first, so the backdrop and the grade are already right while the
     // download runs; the subject-relative fields are written again, with the
@@ -1470,7 +1467,7 @@ auto main(int argc, char* argv[]) -> int {
         }
         const auto result = engine->Tick(state.dt);
         if (!result.HasValue()) {
-            ZHLN::COM::LoggerView{engine->Logger()}.Error("frame failed: {}", result.error);
+            ZHLN::COM::LoggerView{engine->Logger()}.Error("frame failed: {}", result.Error());
             break;
         }
 

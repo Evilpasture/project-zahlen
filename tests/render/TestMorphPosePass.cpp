@@ -145,9 +145,9 @@ struct MorphPosePassSuite {
         return engine;
     }
 
-    [[nodiscard]] static auto CreateMorphMaterial(ZHLN::COM::IGraphicsDevice& gfx) -> std::expected<ZHLN::MaterialID, ZHLN::ErrorCode> {
+    [[nodiscard]] static auto CreateMorphMaterial(ZHLN::COM::IGraphicsDevice& gfx) -> std::expected<ZHLN::MaterialID, ZHLN::Test::TestFailure> {
         const auto mat = ZHLN::Test::Scene::MakeMat(gfx, {0.85f, 0.45f, 0.2f, 1.0f}, 0.8f, 0.0f);
-        if (!mat) return std::unexpected(ZHLN::ErrorCode(MorphPosePassTestError::MaterialCreationFailed));
+        if (!mat) return std::unexpected(MorphPosePassTestError::MaterialCreationFailed);
         return mat;
     }
 
@@ -186,7 +186,7 @@ struct MorphPosePassSuite {
         part.boundingRadius        = 2.0f;
         part.localMin              = ZHLN::FVec3 {-0.6f, -0.6f, -0.6f};
         part.localMax              = ZHLN::FVec3 {0.6f, 0.6f, 0.6f};
-        part.morphOffset           = morphOff.HasValue() ? morphOff.value : 0u;
+        part.morphOffset           = morphOff.HasValue() ? morphOff.Value() : 0u;
         part.activeMorphCount      = kMorphTargets;
         part.defaultMorphWeights.x = kDefaultMorphWeight0;
         part.defaultMorphWeights.y = kDefaultMorphWeight1;
@@ -284,7 +284,7 @@ struct MorphPosePassSuite {
     }
 
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> draw_params_own_morph_weights() {
+        std::expected<void, ZHLN::Test::TestFailure> draw_params_own_morph_weights() {
             ZHLN::Components::MorphTargetComponent morph {.weights = {0.25f, 0.5f, 0.75f, 1.0f}};
             const ZHLN::DrawParams params {.morphWeights = morph.weights};
             const auto expected = morph.weights;
@@ -301,7 +301,7 @@ struct MorphPosePassSuite {
         // selected clip must keep the glTF node/mesh weights from the factory
         // throughout the harness's settle frames, even when a weights clip
         // exists and would normally override them on the first tick.
-        std::expected<void, ZHLN::ErrorCode> idle_animator_preserves_authored_morph_weights() {
+        std::expected<void, ZHLN::Test::TestFailure> idle_animator_preserves_authored_morph_weights() {
             auto engine = MorphPosePassSuite::CreateTestEngine();
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(MorphPosePassTestError::EngineInitFailed);
@@ -340,7 +340,7 @@ struct MorphPosePassSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> parallel_pose_pass_writes_weights_without_inserting_components() {
+        std::expected<void, ZHLN::Test::TestFailure> parallel_pose_pass_writes_weights_without_inserting_components() {
             auto engine = MorphPosePassSuite::CreateTestEngine();
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(MorphPosePassTestError::EngineInitFailed);
@@ -402,7 +402,7 @@ struct MorphPosePassSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> weights_channel_without_key_times_is_skipped_not_divided() {
+        std::expected<void, ZHLN::Test::TestFailure> weights_channel_without_key_times_is_skipped_not_divided() {
             auto engine = MorphPosePassSuite::CreateTestEngine();
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(MorphPosePassTestError::EngineInitFailed);
@@ -482,7 +482,7 @@ struct MorphPosePassSuite {
         // ====================================================================
         // 3. The weights the pass writes reach the frame.
         // ====================================================================
-        std::expected<void, ZHLN::ErrorCode> morph_weights_deform_the_rendered_frame() {
+        std::expected<void, ZHLN::Test::TestFailure> morph_weights_deform_the_rendered_frame() {
             auto engine = MorphPosePassSuite::CreateTestEngine();
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(MorphPosePassTestError::EngineInitFailed);
@@ -500,7 +500,7 @@ struct MorphPosePassSuite {
                 camera.fovDegrees   = 60.0f;
             });
             if (!ZHLN::Test::ExpectTrue(camOk)) {
-                return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
             ZHLN::Test::Headless::DisableAA(*engine);
 

@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <core/ErrorCode.hpp>
 #include <utility>
 
 namespace ZHLN {

@@ -38,7 +38,7 @@ auto SharedCrashState() -> CrashState& {
 // Process commands are host-owned: no flag handler lives in the engine, and
 // the tokenizer remains useful to non-engine utilities without linking Vulkan.
 auto ParseEngineConfig(std::span<char* const> args, EngineConfig& config, std::span<const CliFlag> extraFlags, CliParseConfig parseConfig)
-    -> std::expected<EngineCliResult, ErrorCode> {
+    -> std::expected<EngineCliResult, CommandLineError> {
     // Environment defaults are applied to the same config as reflected flags.
     // CLI values, when present, have the final say.
     if (const char* env = std::getenv("ZHLN_VALIDATION")) {

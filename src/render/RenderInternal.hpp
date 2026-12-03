@@ -38,7 +38,7 @@
 #include <Zahlen/Core/HashMap.hpp>
 #include <Zahlen/Core/MemoryPool.hpp>
 #include <Zahlen/Core/RadixSort.hpp>
-#include <Zahlen/Error.hpp>
+#include <core/Error.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Vec3.hpp>
@@ -61,6 +61,7 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+#include <render/RenderOutcome.hpp>
 
 namespace ZHLN {
 

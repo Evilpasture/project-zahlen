@@ -10,6 +10,7 @@
 // an absent or empty chain means default configuration.
 
 #include <Terrain/ITerrainLayer.hpp>
+#include <Zahlen/Log.hpp>
 #include <Terrain/Terrain.hpp>
 
 #include <Zahlen/COM/IEngine.hpp>
@@ -26,6 +27,17 @@ namespace {
 
 using namespace ZHLN;
 
+// This plugin answers in its own vocabulary; the protocol's SubsystemFailure
+// promises that the reason is in the log, so the typed code is written here
+// while it is still typed.
+template <typename E>
+    requires std::is_enum_v<E>
+auto Refuse(E cause) noexcept -> COM::Error {
+    ZHLN::Log<ZHLN::LogSeverity::Error>(ZHLN::LogChannel {"Terrain"}, "{}", COM::FormatError(cause));
+    return COM::Error::SubsystemFailure;
+}
+
+
 class TerrainPlugin final : public COM::Implements<TerrainPlugin, COM::IAppLayer, Terrain::ITerrainLayer> {
   public:
     explicit TerrainPlugin(Terrain::PluginConfig config) noexcept
@@ -39,11 +51,11 @@ class TerrainPlugin final : public COM::Implements<TerrainPlugin, COM::IAppLayer
         }
         _engine = engine;
         _terrain.Start(*engine);
-        return {};
+        return COM::Success;
     }
 
     auto OnTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     auto OnBeforeRender(COM::IEngine* engine, float dt) noexcept -> COM::Result<void> override {
@@ -51,17 +63,17 @@ class TerrainPlugin final : public COM::Implements<TerrainPlugin, COM::IAppLayer
             return COM::Error::NullArgument;
         }
         if (!_config.enabled) {
-            return {};
+            return COM::Success;
         }
         const auto result = _terrain.BeforeRender(*engine, dt);
         if (!result) {
-            return result.error();
+            return Refuse(result.error());
         }
-        return {};
+        return COM::Success;
     }
 
     auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     void OnStop(COM::IEngine* engine) noexcept override {
@@ -78,15 +90,17 @@ class TerrainPlugin final : public COM::Implements<TerrainPlugin, COM::IAppLayer
     auto GenerateTile(const Terrain::GenerateInfo& generate, const Terrain::CreateInfo& create) noexcept
         -> COM::Result<Entity> override {
         if (_engine == nullptr) {
-            return Terrain::Error::NotStarted;
+            ZHLN::Log<ZHLN::LogSeverity::Error>(ZHLN::LogChannel {"Terrain"},
+                "Terrain tile requested before the plugin was started; no engine binding.");
+            return COM::Error::SubsystemFailure;
         }
         auto geometry = Terrain::Generate(generate);
         if (!geometry) {
-            return geometry.error();
+            return Refuse(geometry.error());
         }
         const auto created = _terrain.Create(std::move(*geometry), create);
         if (!created) {
-            return created.error();
+            return Refuse(created.error());
         }
         return *created;
     }
@@ -99,7 +113,9 @@ class TerrainPlugin final : public COM::Implements<TerrainPlugin, COM::IAppLayer
         const Terrain::CreateInfo& create
     ) noexcept -> COM::Result<Entity> override {
         if (_engine == nullptr) {
-            return Terrain::Error::NotStarted;
+            ZHLN::Log<ZHLN::LogSeverity::Error>(ZHLN::LogChannel {"Terrain"},
+                "Terrain tile requested before the plugin was started; no engine binding.");
+            return COM::Error::SubsystemFailure;
         }
         if ((heights.size > 0 && heights.data == nullptr) || (colorsRGBA.size > 0 && colorsRGBA.data == nullptr)) {
             return COM::Error::NullArgument;
@@ -111,11 +127,11 @@ class TerrainPlugin final : public COM::Implements<TerrainPlugin, COM::IAppLayer
             std::span<const float>(colorsRGBA.data, colorsRGBA.size)
         );
         if (!geometry) {
-            return geometry.error();
+            return Refuse(geometry.error());
         }
         const auto created = _terrain.Create(std::move(*geometry), create);
         if (!created) {
-            return created.error();
+            return Refuse(created.error());
         }
         return *created;
     }
@@ -162,7 +178,7 @@ ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result
             }
         });
     if (!checked.HasValue()) {
-        return checked.error;
+        return checked.Error();
     }
     auto* instance = new (std::nothrow) TerrainPlugin(parsed);
     if (instance == nullptr) {

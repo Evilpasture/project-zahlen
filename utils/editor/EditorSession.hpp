@@ -14,7 +14,13 @@
 namespace ZHLN::Editor {
 // Host-owned editor state. The custom loop stages even paused frames; camera
 // movement, picking, widgets and rendering do not require simulation to run.
-enum class SessionError : uint8_t { MissingCamera = 1, WriteFailed, NotStarted };
+enum class SessionError : uint8_t {
+    MissingCamera = 1,
+    WriteFailed,
+    NotStarted,
+    InvalidArgument ZHLN_ANNOTATION(ZHLN::Description<"An argument was null, out of range, or inconsistent with the session state"> {}),
+    SubsystemFailure ZHLN_ANNOTATION(ZHLN::Description<"An engine call the session depends on failed; the typed cause is in the log"> {}),
+};
 class Session {
   public:
     Session() = default;
@@ -23,11 +29,11 @@ class Session {
     auto        operator=(const Session&) -> Session& = delete;
     State state;
     bool        simulationRunning = false;
-    auto        Start(COM::IEngine&, bool buildBLAS = true) -> std::expected<void, ErrorCode>;
-    auto        Frame(COM::IEngine&, HostUI&, float) -> std::expected<void, ErrorCode>;
+    auto        Start(COM::IEngine&, bool buildBLAS = true) -> std::expected<void, SessionError>;
+    auto        Frame(COM::IEngine&, HostUI&, float) -> std::expected<void, SessionError>;
     void        Stop(COM::IEngine&);
-    auto        Save(COM::IEngine&, const std::filesystem::path&) -> std::expected<void, ErrorCode>;
-    auto        SpawnShape(COM::IEngine&, int kind, FVec3 position) -> std::expected<Entity, ErrorCode>;
+    auto        Save(COM::IEngine&, const std::filesystem::path&) -> std::expected<void, SessionError>;
+    auto        SpawnShape(COM::IEngine&, int kind, FVec3 position) -> std::expected<Entity, SessionError>;
     auto        Pick(COM::IEngine&, const Camera&, const ViewportRect&, float mouseX, float mouseY) -> Entity;
 
   private:
@@ -36,11 +42,11 @@ class Session {
         MeshID   mesh {};
         uint64_t generation = 0;
     };
-    auto                                               RefreshPrimitives(COM::IEngine&) -> std::expected<void, ErrorCode>;
+    auto                                               RefreshPrimitives(COM::IEngine&) -> std::expected<void, SessionError>;
     void                                               ReleaseFallbackMeshes(COM::IEngine&);
     std::unordered_map<uint64_t, Scene::Material> _materials;
     std::unordered_map<uint64_t, FallbackMesh>         _fallbackMeshes;
-    auto                                               Draw(COM::IEngine&, HostUI&, float) -> std::expected<void, ErrorCode>;
+    auto                                               Draw(COM::IEngine&, HostUI&, float) -> std::expected<void, SessionError>;
     bool                                               _started   = false;
     bool                                               _buildBLAS = true, _saveDown = false, _escapeDown = false, _mouseDown = false;
     COM::Ref<COM::IEngine>                             _engine;

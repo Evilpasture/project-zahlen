@@ -78,9 +78,8 @@ struct PluginManifest {
     bool     hotReload = true;  // the host may reload it in a running process
 };
 
-// Why a manifest was rejected. Values start at 1: every one of these is
-// reported to the caller as an ErrorCode, and ErrorCode's value word uses 0
-// for "no error".
+// Why a manifest was rejected. Values start at 1 so that zero means "no issue",
+// which is what the registry's optional return relies on.
 enum class ManifestIssueCode : uint8_t {
     UnterminatedString = 1,
     UnterminatedArray,

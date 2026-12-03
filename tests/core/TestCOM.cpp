@@ -9,7 +9,6 @@
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/COM/Types.hpp>
-#include <Zahlen/Core/ErrorCode.hpp>
 #include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Core/Reflection/Class.hpp>
 #include <Zahlen/Core/Reflection/LayoutHash.hpp>
@@ -34,7 +33,9 @@ enum class COMTestError : uint8_t { DivisionByZero = 1, UnknownInterface = 2 };
 struct ITestMath : ZHLN::COM::IObject {
     virtual int32_t Add(int32_t a, int32_t b) const noexcept = 0;
     virtual ZHLN::COM::StringView Name() const noexcept = 0;
-    virtual ZHLN::COM::Result<int32_t> Divide(int32_t a, int32_t b) const noexcept = 0;
+    // The interface names its own failure vocabulary; nothing here says what
+    // an unrelated subsystem's errors look like.
+    virtual ZHLN::COM::Result<int32_t, COMTestError> Divide(int32_t a, int32_t b) const noexcept = 0;
 };
 
 // An interface inheriting an interface: the reflected base walk has to find
@@ -136,7 +137,7 @@ public:
         return "test-object";
     }
 
-    ZHLN::COM::Result<int32_t> Divide(int32_t a, int32_t b) const noexcept override {
+    ZHLN::COM::Result<int32_t, COMTestError> Divide(int32_t a, int32_t b) const noexcept override {
         if (b == 0) return COMTestError::DivisionByZero;
         return a / b;
     }
@@ -284,7 +285,7 @@ static_assert(sizeof(ZHLN::COM::Span<const std::byte>) == sizeof(const std::byte
 
 struct COMTestSuite {
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> reflected_query_finds_direct_and_transitive_interfaces() {
+        std::expected<void, ZHLN::Test::TestFailure> reflected_query_finds_direct_and_transitive_interfaces() {
             using ZHLN::COM::Ref;
 
             auto*            raw    = new TestObject();
@@ -317,7 +318,7 @@ struct COMTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> boundary_vocabulary_converts_without_copying() {
+        std::expected<void, ZHLN::Test::TestFailure> boundary_vocabulary_converts_without_copying() {
             constexpr std::string_view text = "abcdef";
             const ZHLN::COM::StringView view = text;
             ZHLN::Test::ExpectTrue(view.data == text.data());
@@ -339,29 +340,34 @@ struct COMTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> result_carries_the_original_error_code() {
-            const ZHLN::COM::Result<int32_t> good = 42;
+        std::expected<void, ZHLN::Test::TestFailure> result_carries_the_apis_own_error_type() {
+            // E is the API's, not a universal carrier: this interface declares
+            // COMTestError, so both halves of the Result speak it and the
+            // std::expected it converts to speaks it too.
+            const ZHLN::COM::Result<int32_t, COMTestError> good = 42;
             ZHLN::Test::ExpectTrue(good.HasValue());
-            ZHLN::Test::ExpectEq(good.value, 42);
-            const std::expected<int32_t, ZHLN::ErrorCode> asExpected = good;
+            ZHLN::Test::ExpectEq(good.Value(), 42);
+            const std::expected<int32_t, COMTestError> asExpected = good;
             ZHLN::Test::ExpectTrue(asExpected.has_value());
 
-            const ZHLN::COM::Result<int32_t> bad = COMTestError::DivisionByZero;
+            const ZHLN::COM::Result<int32_t, COMTestError> bad = COMTestError::DivisionByZero;
             ZHLN::Test::ExpectFalse(bad.HasValue());
-            ZHLN::Test::ExpectTrue(bad.error == COMTestError::DivisionByZero);
-            const std::expected<int32_t, ZHLN::ErrorCode> asError = bad;
+            ZHLN::Test::ExpectTrue(bad.Error() == COMTestError::DivisionByZero);
+            const std::expected<int32_t, COMTestError> asError = bad;
             ZHLN::Test::ExpectFalse(asError.has_value());
             ZHLN::Test::ExpectTrue(asError.error() == COMTestError::DivisionByZero);
 
-            const ZHLN::COM::Result<void> fine;
+            // A protocol-level failure keeps the protocol's enum, so a caller
+            // that never sees a subsystem error still has one vocabulary.
+            const ZHLN::COM::Result<void> fine = ZHLN::COM::Success;
             ZHLN::Test::ExpectTrue(fine.HasValue());
-            const ZHLN::COM::Result<void> failed = COMTestError::UnknownInterface;
+            const ZHLN::COM::Result<void> failed = ZHLN::COM::Error::NullArgument;
             ZHLN::Test::ExpectFalse(failed.HasValue());
-            ZHLN::Test::ExpectTrue(failed.error == COMTestError::UnknownInterface);
+            ZHLN::Test::ExpectTrue(failed.Error() == ZHLN::COM::Error::NullArgument);
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> assignment_releases_the_old_object_last() {
+        std::expected<void, ZHLN::Test::TestFailure> assignment_releases_the_old_object_last() {
             using ZHLN::COM::Ref;
 
             // The discriminating case. Assigning over the last reference to an
@@ -412,7 +418,7 @@ struct COMTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> ref_counts_survive_copy_move_and_query() {
+        std::expected<void, ZHLN::Test::TestFailure> ref_counts_survive_copy_move_and_query() {
             using ZHLN::COM::Ref;
 
             auto*             raw   = new TestObject();
@@ -447,14 +453,14 @@ struct COMTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> chain_protocol_dispatches_and_rejects_drift() {
+        std::expected<void, ZHLN::Test::TestFailure> chain_protocol_dispatches_and_rejects_drift() {
             // Empty input chain succeeds as a no-op.
             int visited = 0;
             const ZHLN::COM::Result<void> emptyOutcome =
                 ZHLN::COM::DispatchInChain<ChainNodeA, ChainNodeB>(
                     ZHLN::COM::InChain(), [&](const auto&) -> ZHLN::COM::Result<void> {
                         ++visited;
-                        return {};
+                        return ZHLN::COM::Success;
                     });
             ZHLN::Test::ExpectTrue(emptyOutcome.HasValue());
             ZHLN::Test::ExpectEq(visited, 0);
@@ -476,7 +482,7 @@ struct COMTestSuite {
                         gotExposure = node.exposure;
                         gotHdr      = node.hdr;
                     }
-                    return {};
+                    return ZHLN::COM::Success;
                 });
             ZHLN::Test::ExpectTrue(validOutcome.HasValue());
             ZHLN::Test::ExpectEq(gotW, uint32_t {1920});
@@ -487,9 +493,9 @@ struct COMTestSuite {
             // Unknown extension node is rejected with Error::UnsupportedExtension.
             const ZHLN::COM::Result<void> unknownOutcome = ZHLN::COM::DispatchInChain<ChainNodeA>(
                 ZHLN::COM::InChain(ChainNodeA {.width = 1, .height = 1}, ChainNodeUnknown {}),
-                [&](const ChainNodeA&) -> ZHLN::COM::Result<void> { return {}; });
+                [&](const ChainNodeA&) -> ZHLN::COM::Result<void> { return ZHLN::COM::Success; });
             ZHLN::Test::ExpectFalse(unknownOutcome.HasValue());
-            ZHLN::Test::ExpectTrue(unknownOutcome.error == ZHLN::COM::Error::UnsupportedExtension);
+            ZHLN::Test::ExpectTrue(unknownOutcome.Error() == ZHLN::COM::Error::UnsupportedExtension);
 
             // Duplicate node type in manual chain is rejected with Error::DuplicateExtension.
             ChainNodeA             dupPayload {.width = 1, .height = 1};
@@ -504,48 +510,48 @@ struct COMTestSuite {
             ZHLN::COM::ChainInNode headNode = tailNode;
             headNode.pNext                  = &tailNode;
             const ZHLN::COM::Result<void> dupOutcome = ZHLN::COM::DispatchInChain<ChainNodeA>(
-                &headNode, [&](const ChainNodeA&) -> ZHLN::COM::Result<void> { return {}; });
+                &headNode, [&](const ChainNodeA&) -> ZHLN::COM::Result<void> { return ZHLN::COM::Success; });
             ZHLN::Test::ExpectFalse(dupOutcome.HasValue());
-            ZHLN::Test::ExpectTrue(dupOutcome.error == ZHLN::COM::Error::DuplicateExtension);
+            ZHLN::Test::ExpectTrue(dupOutcome.Error() == ZHLN::COM::Error::DuplicateExtension);
 
             // Tampered layoutHash or size is rejected with Error::LayoutMismatch.
             ZHLN::COM::ChainInNode driftedNode = tailNode;
             driftedNode.layoutHash ^= 0x1ULL;
             const ZHLN::COM::Result<void> hashMismatch = ZHLN::COM::DispatchInChain<ChainNodeA>(
-                &driftedNode, [&](const ChainNodeA&) -> ZHLN::COM::Result<void> { return {}; });
+                &driftedNode, [&](const ChainNodeA&) -> ZHLN::COM::Result<void> { return ZHLN::COM::Success; });
             ZHLN::Test::ExpectFalse(hashMismatch.HasValue());
-            ZHLN::Test::ExpectTrue(hashMismatch.error == ZHLN::COM::Error::LayoutMismatch);
+            ZHLN::Test::ExpectTrue(hashMismatch.Error() == ZHLN::COM::Error::LayoutMismatch);
 
             driftedNode.layoutHash = tailNode.layoutHash;
             driftedNode.size       = sizeof(ChainNodeA) + 4U;
             const ZHLN::COM::Result<void> sizeMismatch = ZHLN::COM::DispatchInChain<ChainNodeA>(
-                &driftedNode, [&](const ChainNodeA&) -> ZHLN::COM::Result<void> { return {}; });
+                &driftedNode, [&](const ChainNodeA&) -> ZHLN::COM::Result<void> { return ZHLN::COM::Success; });
             ZHLN::Test::ExpectFalse(sizeMismatch.HasValue());
-            ZHLN::Test::ExpectTrue(sizeMismatch.error == ZHLN::COM::Error::LayoutMismatch);
+            ZHLN::Test::ExpectTrue(sizeMismatch.Error() == ZHLN::COM::Error::LayoutMismatch);
 
             // Null payload pointer is rejected with Error::NullArgument.
             driftedNode.size = sizeof(ChainNodeA);
             driftedNode.data = nullptr;
             const ZHLN::COM::Result<void> nullData = ZHLN::COM::DispatchInChain<ChainNodeA>(
-                &driftedNode, [&](const ChainNodeA&) -> ZHLN::COM::Result<void> { return {}; });
+                &driftedNode, [&](const ChainNodeA&) -> ZHLN::COM::Result<void> { return ZHLN::COM::Success; });
             ZHLN::Test::ExpectFalse(nullData.HasValue());
-            ZHLN::Test::ExpectTrue(nullData.error == ZHLN::COM::Error::NullArgument);
+            ZHLN::Test::ExpectTrue(nullData.Error() == ZHLN::COM::Error::NullArgument);
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> safe_sentinels_array_views_and_signature_query_ids_work() {
+        std::expected<void, ZHLN::Test::TestFailure> safe_sentinels_array_views_and_signature_query_ids_work() {
             // SafeSentinel guarantees error/empty payloads initialize to nullptr / Invalid / Null, never slot 0.
             const ZHLN::COM::Result<ZHLN::COM::IObject*> failedPtr = ZHLN::COM::Error::NullArgument;
             ZHLN::Test::ExpectFalse(failedPtr.HasValue());
-            ZHLN::Test::ExpectTrue(failedPtr.value == nullptr);
+            ZHLN::Test::ExpectTrue(failedPtr.Value() == nullptr);
 
             const ZHLN::COM::Option<ZHLN::Entity> emptyEntity {};
             ZHLN::Test::ExpectFalse(emptyEntity.HasValue());
-            ZHLN::Test::ExpectTrue(emptyEntity.value == ZHLN::Entity {});
+            ZHLN::Test::ExpectTrue(emptyEntity.Value() == ZHLN::Entity {});
 
             const ZHLN::COM::Result<ZHLN::TextureID> failedTex = ZHLN::COM::Error::AssetNotCached;
             ZHLN::Test::ExpectFalse(failedTex.HasValue());
-            ZHLN::Test::ExpectTrue(failedTex.value == ZHLN::TextureID {});
+            ZHLN::Test::ExpectTrue(failedTex.Value() == ZHLN::TextureID {});
 
             // IArrayView<T> owns elements on producer heap and copies cleanly via both infallible and fallible CollectArrayView / CollectStringView overloads.
             const auto emptyView = ZHLN::COM::AdoptArrayView<uint32_t>(ZHLN::COM::MakeEmptyArrayView<uint32_t>());

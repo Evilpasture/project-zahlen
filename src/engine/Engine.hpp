@@ -12,7 +12,7 @@
 #include <engine/FramePlan.hpp>
 #include <engine/GameModule.hpp>
 #include <engine/SystemContext.hpp>
-#include <Zahlen/Error.hpp>
+#include <core/Error.hpp>
 #include <Zahlen/Math/Geometry2D.hpp>
 #include <Zahlen/Render/FrameResult.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
@@ -24,6 +24,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <render/RenderOutcome.hpp>
 
 namespace ZHLN {
 

@@ -11,7 +11,7 @@
 #include "vulkan/pipeline/ComputePass.hpp"
 #include <ShaderBindings.hpp>
 #include <Zahlen/Core/Defer.hpp>
-#include <Zahlen/Error.hpp>
+#include <core/Error.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <Zahlen/Log.hpp>
 #include <algorithm>

@@ -5,7 +5,6 @@
 
 #include "TerrainComponents.hpp"
 #include <Zahlen/Core/Description.hpp>
-#include <Zahlen/Error.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <cstdint>
 #include <type_traits>
@@ -14,7 +13,9 @@ namespace ZHLN::Terrain {
 
 enum class Error : uint8_t {
     InvalidData ZHLN_ANNOTATION(ZHLN::Description<"Invalid heightfield dimensions, samples, colors or pose."> {}) = 1,
-    NotStarted  ZHLN_ANNOTATION(ZHLN::Description<"Terrain host has no engine binding."> {})
+    NotStarted  ZHLN_ANNOTATION(ZHLN::Description<"Terrain host has no engine binding."> {}),
+    InvalidArgument ZHLN_ANNOTATION(ZHLN::Description<"An argument was null, empty, out of range, or inconsistent"> {}),
+    UploadFailed    ZHLN_ANNOTATION(ZHLN::Description<"A terrain mesh or material upload to the graphics device failed; the reason is in the log."> {})
 };
 
 struct GenerateInfo {

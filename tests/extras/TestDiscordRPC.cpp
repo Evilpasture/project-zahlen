@@ -318,7 +318,7 @@ struct DiscordRpcTestSuite {
     };
 
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> rpc_frames_use_little_endian_lengths_and_round_trip_json() {
+        std::expected<void, ZHLN::Test::TestFailure> rpc_frames_use_little_endian_lengths_and_round_trip_json() {
             constexpr std::string_view payload = R"({"cmd":"SET_ACTIVITY"})";
             auto encoded = ZHLN::Discord::EncodeRpcFrame(ZHLN::Discord::RpcOpcode::Frame, payload);
             if (!ZHLN::Test::ExpectTrue(encoded.has_value())) {
@@ -341,7 +341,7 @@ struct DiscordRpcTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> rpc_decoder_rejects_truncated_and_oversized_frames() {
+        std::expected<void, ZHLN::Test::TestFailure> rpc_decoder_rejects_truncated_and_oversized_frames() {
             constexpr std::array<uint8_t, 7> truncated {};
             auto incomplete = ZHLN::Discord::DecodeRpcFrame(truncated);
             ZHLN::Test::ExpectTrue(
@@ -359,7 +359,7 @@ struct DiscordRpcTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> client_requires_a_decimal_application_id_before_starting() {
+        std::expected<void, ZHLN::Test::TestFailure> client_requires_a_decimal_application_id_before_starting() {
             static_assert(static_cast<uint8_t>(ZHLN::Discord::PresenceError::InvalidApplicationId) == 1);
 
             ZHLN::Discord::PresenceClient client("not-a-discord-application-id");
@@ -372,7 +372,7 @@ struct DiscordRpcTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> client_start_fails_fast_when_background_fiber_capacity_is_exhausted() {
+        std::expected<void, ZHLN::Test::TestFailure> client_start_fails_fast_when_background_fiber_capacity_is_exhausted() {
             ZHLN::TaskSystem::Scope taskScope {1, 0, ZHLN::kMinimumFiberStackSize};
             ZHLN::Discord::PresenceClient client("123456789012345678");
             auto started = client.Start();
@@ -385,7 +385,7 @@ struct DiscordRpcTestSuite {
         }
 
 #if !defined(_WIN32)
-        std::expected<void, ZHLN::ErrorCode> rpc_client_uses_task_system_and_surfaces_rpc_rejection() {
+        std::expected<void, ZHLN::Test::TestFailure> rpc_client_uses_task_system_and_surfaces_rpc_rejection() {
             ZHLN::TaskSystem::Scope taskScope {2, 64, ZHLN::kMinimumFiberStackSize};
             std::string directoryTemplate = "/tmp/zahlendiscord-XXXXXX";
             char*       directoryValue = ::mkdtemp(directoryTemplate.data());

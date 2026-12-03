@@ -20,11 +20,13 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <core/ErrorCode.hpp>
 #include <cstdlib>
 #include <cstring>
 #include <render/SceneData.hpp>
 #include <span>
 #include <utility>
+#include <render/RenderOutcome.hpp>
 
 namespace ZHLN {
 

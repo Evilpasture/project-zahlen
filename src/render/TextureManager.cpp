@@ -8,6 +8,7 @@
 #include <Zahlen/Core/Reflection/Annotations.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Threading/Mutex.hpp>
+#include <core/ErrorCode.hpp>
 #include <cstddef>
 #include <cstring>
 #include <format>

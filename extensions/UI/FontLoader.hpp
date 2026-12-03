@@ -1,13 +1,11 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-
 #pragma once
 
 #include <Zahlen/Common.h>
 #include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Core/Description.hpp>
-#include <Zahlen/Core/ErrorCode.hpp>
 #include <Zahlen/GUI/Font.hpp>
 #include <cstddef>
 #include <cstdint>
@@ -41,7 +39,6 @@ struct BakedFontAsset {
 inline constexpr std::string_view kDefaultFontAssetPath = "fonts/default.zfont";
 inline constexpr AssetID kDefaultFontAssetID = HashAssetID(kDefaultFontAssetPath);
 
-
 using BakedFontLoader = auto (*)(void* user) -> std::optional<BakedFontAsset>;
 
 ZHLN_STATIC_API void               InstallBakedFontLoader(BakedFontLoader loader, void* user) noexcept;
@@ -57,6 +54,6 @@ ZHLN_STATIC_API void SetDefaultBakedFont(BakedFontAsset font) noexcept;
 
 [[nodiscard]] ZHLN_STATIC_API auto BuildFontAtlas(const BakedFontAsset& asset, TextureID texture = TextureID {}) noexcept -> FontAtlas;
 
-[[nodiscard]] ZHLN_STATIC_API auto DecodeCookedFont(std::span<const std::byte> blob) -> std::expected<BakedFontAsset, ErrorCode>;
+[[nodiscard]] ZHLN_STATIC_API auto DecodeCookedFont(std::span<const std::byte> blob) -> std::expected<BakedFontAsset, FontAssetError>;
 
 }

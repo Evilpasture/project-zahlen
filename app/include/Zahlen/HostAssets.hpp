@@ -43,7 +43,7 @@
 //
 //     auto assets = ZHLN::Host::HostAssets::Create();
 //     const auto prefab = assets->LoadPrefab(engine->Assets(), engine->Graphics(), "models/foo.glb");
-//     const std::vector<ZHLN::Entity> parts = engine->Assets()->Instantiate(prefab.value);
+//     const std::vector<ZHLN::Entity> parts = engine->Assets()->Instantiate(prefab.Value());
 //     if (parts.empty()) { /* the prefab never registered, or would not spawn */ }
 //
 // Either way the object is host code and outlives the engine. It reaches a
@@ -67,6 +67,7 @@
 #include <Zahlen/COM/IVirtualFile.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
+#include <Zahlen/Log.hpp>
 #include <FileSystem/Paths.hpp>
 #include <FileSystem/VFS.hpp>
 #include <cstddef>
@@ -129,6 +130,18 @@ class VirtualFile final: public COM::Implements<VirtualFile, COM::IVirtualFile> 
     return filename;
 }
 
+// The VFS speaks its own enum and logs nothing; COM has one code for "the call
+// failed inside the engine, the reason is in the log". So the reason is written
+// at the seam, before the collapse -- the shape CDN's Refuse has at its own
+// boundary. Debug severity, because the caller is handed a failure either way
+// and this line is for whoever greps the log afterwards.
+[[nodiscard]] inline auto Refuse(const FS::VFSError failure) noexcept -> COM::Error {
+    if (ZHLN::AmbientLogEnabled(ZHLN::LogSeverity::Debug)) {
+        ZHLN::Log<ZHLN::LogSeverity::Debug>(ZHLN::LogChannel{"Asset"}, "asset provider refused: {}", ZHLN::COM::FormatError(failure));
+    }
+    return COM::Error::SubsystemFailure;
+}
+
 } // namespace HostDetail
 
 // The host's asset context: mounts, reads, registers, dispatches.
@@ -170,25 +183,25 @@ class HostAssets final:
             FS::MountOptions {.virtualPrefix = static_cast<std::string_view>(virtualPrefix), .caseInsensitive = caseInsensitive}
         );
         if (!mounted) {
-            return mounted.error();
+            return HostDetail::Refuse(mounted.error());
         }
-        return {};
+        return COM::Success;
     }
 
     [[nodiscard]] COM::Result<void> MountPak(COM::StringView hostPath) noexcept override {
         const auto mounted = _vfs.MountPak(static_cast<std::string_view>(hostPath));
         if (!mounted) {
-            return mounted.error();
+            return HostDetail::Refuse(mounted.error());
         }
-        return {};
+        return COM::Success;
     }
 
     [[nodiscard]] COM::Result<void> UnmountDirectory(COM::StringView hostPath) noexcept override {
         const auto unmounted = _vfs.UnmountDirectory(static_cast<std::string_view>(hostPath));
         if (!unmounted) {
-            return unmounted.error();
+            return HostDetail::Refuse(unmounted.error());
         }
-        return {};
+        return COM::Success;
     }
 
     [[nodiscard]] bool VirtualFileExists(COM::StringView virtualPath) const noexcept override {
@@ -198,7 +211,7 @@ class HostAssets final:
     [[nodiscard]] COM::Result<uint64_t> VirtualFileSize(COM::StringView virtualPath) const noexcept override {
         const auto size = _vfs.FileSize(static_cast<std::string_view>(virtualPath));
         if (!size) {
-            return size.error();
+            return HostDetail::Refuse(size.error());
         }
         return *size;
     }
@@ -206,7 +219,7 @@ class HostAssets final:
     [[nodiscard]] COM::Result<COM::IVirtualFile*> OpenVirtualFileRaw(COM::StringView virtualPath) const noexcept override {
         auto opened = _vfs.Open(static_cast<std::string_view>(virtualPath));
         if (!opened) {
-            return opened.error();
+            return HostDetail::Refuse(opened.error());
         }
         auto* file = new (std::nothrow) HostDetail::VirtualFile(std::move(*opened));
         if (file == nullptr) {
@@ -227,11 +240,11 @@ class HostAssets final:
         }
         for (const auto& existing: _importers) {
             if (existing.Get() == importer) {
-                return {};
+                return COM::Success;
             }
         }
         _importers.emplace_back(importer);
-        return {};
+        return COM::Success;
     }
 
     bool Unregister(COM::IAssetImporter* importer) noexcept override {

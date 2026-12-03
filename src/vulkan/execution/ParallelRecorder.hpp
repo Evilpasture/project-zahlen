@@ -68,3 +68,4 @@ class ParallelCommandRecorder {
 }
 
 #include "vulkan/execution/ParallelRecorder.inl"
+#include <core/ErrorCode.hpp>

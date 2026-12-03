@@ -27,7 +27,7 @@ namespace ZHLN::Test {
 namespace {
 
 // --- Offline GLB Container Generation (zcook glb) ---
-std::expected<void, ZHLN::ErrorCode> test_offline_glb_container_generation(CookerFixture& cooker) {
+std::expected<void, ZHLN::Test::TestFailure> test_offline_glb_container_generation(CookerFixture& cooker) {
             if (cooker.zcook.empty()) {
                 return std::unexpected(CookerTestError::ZcookExecutableNotFound);
             }

@@ -47,7 +47,7 @@ struct System::Impl {
             *texture = TextureID {};
         }
     }
-    auto Ensure() -> std::expected<void, ErrorCode> {
+    auto Ensure() -> std::expected<void, COM::Error> {
         auto& entities = *engine->Entities();
         auto& graphics = *engine->Graphics();
         if (!entities.IsAlive(resources) || entities.Get<Components::PendingDestroy>(resources)) {
@@ -79,25 +79,25 @@ struct System::Impl {
             auto     built  = graphics.CreateNamedTexture(std::string_view(name), {size, size}, std::as_bytes(std::span(pixels)), i != 5);
             if (!built.HasValue()) {
                 DropTextures();
-                return std::unexpected(built.error);
+                return std::unexpected(built.Error());
             }
-            *textures[i] = built.value;
+            *textures[i] = built.Value();
         }
         if (debrisMesh == MeshID {}) {
             auto result = graphics.CreateMesh(COM::InChain(COM::BoxMeshDesc {.halfExtents = {.5f, .5f, .5f}}), false);
             if (!result.HasValue())
-                return std::unexpected(result.error);
-            debrisMesh = result.value;
+                return std::unexpected(result.Error());
+            debrisMesh = result.Value();
         }
         if (const auto reg = graphics.RegisterMesh(meshID, debrisMesh); !reg.HasValue())
-            return std::unexpected(reg.error);
+            return std::unexpected(reg.Error());
         if (!graphics.HasMaterial(materialID)) {
             COM::MaterialConfig desc = COM::MaterialConfig::Basic();
             desc.roughness              = .94f;
             desc.baseColor              = {.28f, .22f, .16f, 1};
             const auto registered       = graphics.RegisterMaterial(materialID, desc);
             if (!registered.HasValue())
-                return std::unexpected(registered.error);
+                return std::unexpected(registered.Error());
         }
         for (auto& crater: craters)
             if (auto* decal = entities.Get<Components::DecalComponent>(crater.entity)) {
@@ -106,7 +106,7 @@ struct System::Impl {
             }
         return {};
     }
-    auto SpawnCrater(Component& exp) -> std::expected<void, ErrorCode> {
+    auto SpawnCrater(Component& exp) -> std::expected<void, COM::Error> {
         auto  yaw      = Quat::FromAxisAngle(FVec3::UnitY(), RadF {Hash31(exp.origin) * 6.2831853f});
         auto  base     = Quat::FromAxisAngle(FVec3::UnitX(), RadF {-std::numbers::pi_v<float> * .5f});
         auto  rotation = (yaw * base).Normalized();
@@ -144,7 +144,7 @@ auto System::operator=(System&& other) noexcept -> System& {
     }
     return *this;
 }
-auto System::Start(COM::IEngine& engine) -> std::expected<void, ErrorCode> {
+auto System::Start(COM::IEngine& engine) -> std::expected<void, COM::Error> {
     if (!_impl)
         _impl = std::make_unique<Impl>();
     if (_impl->engine.Get() != &engine) {
@@ -153,7 +153,7 @@ auto System::Start(COM::IEngine& engine) -> std::expected<void, ErrorCode> {
     }
     return _impl->Ensure();
 }
-auto System::Spawn(const SpawnInfo& info) -> std::expected<Entity, ErrorCode> {
+auto System::Spawn(const SpawnInfo& info) -> std::expected<Entity, COM::Error> {
     if (!_impl || !_impl->engine || !std::isfinite(info.origin.x) || !std::isfinite(info.origin.y) || !std::isfinite(info.origin.z) ||
         !std::isfinite(info.scale) || info.scale <= 0 || info.scale > 100 || (info.kind != Kind::StandardFireball && info.kind != Kind::ArtilleryMortar))
         return std::unexpected(COM::Error::InvalidArgument);
@@ -245,7 +245,7 @@ auto System::Spawn(const SpawnInfo& info) -> std::expected<Entity, ErrorCode> {
     );
     return root;
 }
-auto System::BeforeRender(COM::IEngine& engine, float dt) -> std::expected<void, ErrorCode> {
+auto System::BeforeRender(COM::IEngine& engine, float dt) -> std::expected<void, COM::Error> {
     if (!_impl || _impl->engine.Get() != &engine || !std::isfinite(dt) || dt < 0 || dt > 60)
         return std::unexpected(COM::Error::InvalidArgument);
     auto& entities = *engine.Entities();

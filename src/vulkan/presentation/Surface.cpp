@@ -3,6 +3,7 @@
 
 #include "vulkan/presentation/Surface.hpp"
 #include <algorithm>
+#include <core/ErrorCode.hpp>
 #include <optional>
 #include <span>
 #include <utility>

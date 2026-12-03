@@ -17,12 +17,11 @@
 // in SVG.cpp, which is also what keeps a resvg upgrade from recompiling the
 // world.
 //
-// Everything returns std::expected<T, ZHLN::ErrorCode> with Error codes; nothing
+// Everything returns std::expected<T, Error> with this header's Error codes; nothing
 // throws (the tree builds -fno-exceptions) and nothing aborts.
 
 #include "SVGTypes.hpp"
 #include <Zahlen/COM/IAssetFileProvider.hpp>
-#include <Zahlen/Error.hpp>
 #include <FileSystem/VFS.hpp>
 #include <cstdint>
 #include <expected>
@@ -122,12 +121,12 @@ class Document {
 
     [[nodiscard]] auto
         Render(uint32_t width, uint32_t height, const Transform& transform = Transform::Identity(), AlphaMode alpha = AlphaMode::Straight) const noexcept
-        -> std::expected<Raster, ErrorCode>;
+        -> std::expected<Raster, Error>;
 
-    [[nodiscard]] auto RenderAtScale(float scale, AlphaMode alpha = AlphaMode::Straight) const noexcept -> std::expected<Raster, ErrorCode>;
+    [[nodiscard]] auto RenderAtScale(float scale, AlphaMode alpha = AlphaMode::Straight) const noexcept -> std::expected<Raster, Error>;
 
     [[nodiscard]] auto RenderFitted(uint32_t width, uint32_t height, FitMode fit = FitMode::Contain, AlphaMode alpha = AlphaMode::Straight) const noexcept
-        -> std::expected<Raster, ErrorCode>;
+        -> std::expected<Raster, Error>;
 
     [[nodiscard]] auto RenderNode(
         std::string_view id,
@@ -135,7 +134,7 @@ class Document {
         uint32_t         height,
         const Transform& transform = Transform::Identity(),
         AlphaMode        alpha     = AlphaMode::Straight
-    ) const noexcept -> std::expected<Raster, ErrorCode>;
+    ) const noexcept -> std::expected<Raster, Error>;
 
   private:
     friend class Rasterizer;
@@ -162,15 +161,15 @@ class Rasterizer {
     [[nodiscard]] auto GetOptions() const noexcept -> const Options&;
 
     // Parses SVG text (or gzip-compressed SVG) already in memory.
-    [[nodiscard]] auto LoadData(std::span<const uint8_t> svg) const noexcept -> std::expected<Document, ErrorCode>;
+    [[nodiscard]] auto LoadData(std::span<const uint8_t> svg) const noexcept -> std::expected<Document, Error>;
 
-    [[nodiscard]] auto LoadString(std::string_view svgText) const noexcept -> std::expected<Document, ErrorCode>;
+    [[nodiscard]] auto LoadString(std::string_view svgText) const noexcept -> std::expected<Document, Error>;
 
     // Parses an SVG strictly from the provided VFS. Never touches the OS filesystem directly.
     [[nodiscard]] auto LoadVirtual(const COM::IAssetFileProvider& files, std::string_view virtualPath) const noexcept
-        -> std::expected<Document, ErrorCode>;
+        -> std::expected<Document, Error>;
     [[nodiscard]] auto LoadVirtual(const FS::VirtualFileSystem& vfs, std::string_view virtualPath) const noexcept
-        -> std::expected<Document, ErrorCode>;
+        -> std::expected<Document, Error>;
 
     [[nodiscard]] auto RasterizeData(
         std::span<const uint8_t> svg,
@@ -178,7 +177,7 @@ class Rasterizer {
         uint32_t                 height,
         FitMode                  fit   = FitMode::Contain,
         AlphaMode                alpha = AlphaMode::Straight
-    ) const noexcept -> std::expected<Raster, ErrorCode>;
+    ) const noexcept -> std::expected<Raster, Error>;
 
     [[nodiscard]] auto RasterizeVirtual(
         const COM::IAssetFileProvider& files,
@@ -187,7 +186,7 @@ class Rasterizer {
         uint32_t                  height,
         FitMode                   fit   = FitMode::Contain,
         AlphaMode                 alpha = AlphaMode::Straight
-    ) const noexcept -> std::expected<Raster, ErrorCode>;
+    ) const noexcept -> std::expected<Raster, Error>;
 
     [[nodiscard]] auto RasterizeVirtual(
         const FS::VirtualFileSystem& vfs,
@@ -196,10 +195,10 @@ class Rasterizer {
         uint32_t                     height,
         FitMode                      fit   = FitMode::Contain,
         AlphaMode                    alpha = AlphaMode::Straight
-    ) const noexcept -> std::expected<Raster, ErrorCode>;
+    ) const noexcept -> std::expected<Raster, Error>;
 
   private:
-    [[nodiscard]] auto BuildError() const noexcept -> ErrorCode;
+    [[nodiscard]] auto BuildError() const noexcept -> Error;
 
     struct Impl;
     std::unique_ptr<Impl> _impl;
@@ -207,12 +206,12 @@ class Rasterizer {
 
 // --- One-shot entry points -------------------------------------------------
 
-[[nodiscard]] auto LoadData(std::span<const uint8_t> svg, const Options& options = {}) noexcept -> std::expected<Document, ErrorCode>;
-[[nodiscard]] auto LoadString(std::string_view svgText, const Options& options = {}) noexcept -> std::expected<Document, ErrorCode>;
+[[nodiscard]] auto LoadData(std::span<const uint8_t> svg, const Options& options = {}) noexcept -> std::expected<Document, Error>;
+[[nodiscard]] auto LoadString(std::string_view svgText, const Options& options = {}) noexcept -> std::expected<Document, Error>;
 [[nodiscard]] auto LoadVirtual(const COM::IAssetFileProvider& files, std::string_view virtualPath, const Options& options = {}) noexcept
-    -> std::expected<Document, ErrorCode>;
+    -> std::expected<Document, Error>;
 [[nodiscard]] auto LoadVirtual(const FS::VirtualFileSystem& vfs, std::string_view virtualPath, const Options& options = {}) noexcept
-    -> std::expected<Document, ErrorCode>;
+    -> std::expected<Document, Error>;
 
 [[nodiscard]] auto RasterizeData(
     std::span<const uint8_t> svg,
@@ -221,7 +220,7 @@ class Rasterizer {
     FitMode                  fit     = FitMode::Contain,
     AlphaMode                alpha   = AlphaMode::Straight,
     const Options&           options = {}
-) noexcept -> std::expected<Raster, ErrorCode>;
+) noexcept -> std::expected<Raster, Error>;
 
 [[nodiscard]] auto RasterizeVirtual(
     const COM::IAssetFileProvider& files,
@@ -231,7 +230,7 @@ class Rasterizer {
     FitMode                   fit     = FitMode::Contain,
     AlphaMode                 alpha   = AlphaMode::Straight,
     const Options&            options = {}
-) noexcept -> std::expected<Raster, ErrorCode>;
+) noexcept -> std::expected<Raster, Error>;
 
 [[nodiscard]] auto RasterizeVirtual(
     const FS::VirtualFileSystem& vfs,
@@ -241,7 +240,7 @@ class Rasterizer {
     FitMode                      fit     = FitMode::Contain,
     AlphaMode                    alpha   = AlphaMode::Straight,
     const Options&               options = {}
-) noexcept -> std::expected<Raster, ErrorCode>;
+) noexcept -> std::expected<Raster, Error>;
 
 // --- Library ---------------------------------------------------------------
 

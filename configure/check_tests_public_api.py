@@ -14,10 +14,16 @@ The tests/ tree may only exercise public behaviour through public headers:
 Including anything under src/ — engine systems, render internals, cooker
 headers, and the rest of the private implementation — is forbidden. Do not
 add ${PROJECT_SOURCE_DIR}/src to a test include path to work around this.
+
+There is no allowlist and no exemption. A suite that needs an error to return
+declares its own enum and returns `std::expected<T, ThatEnum>` (see
+ZHLN::Test::TestFailure in TestsFramework.hpp): the framework carries the
+failure, and the type it came from stays the suite's own business.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys

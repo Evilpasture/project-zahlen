@@ -17,7 +17,7 @@
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Core/Optional.hpp>
 #include <Zahlen/Core/String.hpp>
-#include <Zahlen/Error.hpp>
+#include <core/Error.hpp>
 #include <Zahlen/Render/FrameResult.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include "window/WindowInputReceiver.hpp"
@@ -27,6 +27,7 @@
 #include <optional>
 #include <span>
 #include <vector>
+#include <render/RenderOutcome.hpp>
 
 namespace ZHLN {
 

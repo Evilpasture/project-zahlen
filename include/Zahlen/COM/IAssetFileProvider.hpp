@@ -53,11 +53,11 @@ struct IAssetFileProvider: IObject {
 
     // The bytes are borrowed for as long as the returned view lives; a provider
     // that opened a slice of a mapped archive keeps that mapping pinned.
-    [[nodiscard]] auto OpenVirtualFile(StringView virtualPath) const noexcept -> std::expected<Ref<IVirtualFile>, ErrorCode> {
+    [[nodiscard]] auto OpenVirtualFile(StringView virtualPath) const noexcept -> std::expected<Ref<IVirtualFile>, Error> {
         const Result<IVirtualFile*> opened = OpenVirtualFileRaw(virtualPath);
-        if (!opened.HasValue()) return std::unexpected(opened.error);
-        if (opened.value == nullptr) return std::unexpected(Error::NullArgument);
-        return Ref<IVirtualFile>::Adopt(opened.value);
+        if (!opened.HasValue()) return std::unexpected(opened.Error());
+        if (opened.Value() == nullptr) return std::unexpected(Error::NullArgument);
+        return Ref<IVirtualFile>::Adopt(opened.Value());
     }
 
   protected:

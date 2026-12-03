@@ -3,10 +3,8 @@
 
 #pragma once
 #include <Zahlen/Core/Description.hpp>
-#include <Zahlen/Core/ErrorCode.hpp>
 #include <Zahlen/Render/PresentTiming.hpp>
 #include <cstdint>
-#include <expected>
 #include <string_view>
 
 namespace ZHLN {
@@ -50,6 +48,8 @@ struct RenderInfo {
     bool               rayTracingSupported  = false;
 };
 
-using RenderResult = std::expected<void, ErrorCode>;
+// RenderResult used to be std::expected<void, ErrorCode> right here. It is an
+// engine-internal alias now (src/render/RenderOutcome.hpp); the public spelling
+// of a render failure is COM::Result<void, RenderFeatureError>.
 
 } // namespace ZHLN

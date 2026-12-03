@@ -10,7 +10,7 @@
 #include "vulkan/Rendering.hpp"
 #include "render/features/ShadowAtlas.hpp"
 #include <Zahlen/Math/Camera.hpp>
-#include <Zahlen/Error.hpp>
+#include <core/Error.hpp>
 #include <render/RenderContext.hpp>
 #include <cstdint>
 #include <expected>

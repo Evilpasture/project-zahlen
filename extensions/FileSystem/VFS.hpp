@@ -16,7 +16,6 @@
 
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/Description.hpp>
-#include <Zahlen/Core/ErrorCode.hpp>
 #include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Core/Span.hpp>
 #include <cstddef>
@@ -100,7 +99,7 @@ class VirtualFile {
 
 struct AsyncLoad {
     uint64_t                              assetID = 0;
-    std::expected<VirtualFile, ErrorCode> result  = std::unexpected(VFSError::NotFound);
+    std::expected<VirtualFile, VFSError> result  = std::unexpected(VFSError::NotFound);
 };
 
 // Virtual file system layering loose mounted directories above mounted archive
@@ -124,24 +123,24 @@ class VirtualFileSystem {
     VirtualFileSystem(VirtualFileSystem&& other) noexcept;
     auto operator=(VirtualFileSystem&& other) noexcept -> VirtualFileSystem&;
 
-    [[nodiscard]] auto MountPak(std::string_view pakFilePath) -> std::expected<void, ErrorCode>;
-    [[nodiscard]] auto MountDirectory(std::string_view directoryPath, MountOptions options = {}) -> std::expected<void, ErrorCode>;
-    [[nodiscard]] auto UnmountDirectory(std::string_view directoryPath) -> std::expected<void, ErrorCode>;
+    [[nodiscard]] auto MountPak(std::string_view pakFilePath) -> std::expected<void, VFSError>;
+    [[nodiscard]] auto MountDirectory(std::string_view directoryPath, MountOptions options = {}) -> std::expected<void, VFSError>;
+    [[nodiscard]] auto UnmountDirectory(std::string_view directoryPath) -> std::expected<void, VFSError>;
 
     [[nodiscard]] auto MountedDirectoryCount() const noexcept -> size_t;
 
     void               LoadAsync(RestrictSpan<AsyncLoad> requests, TaskSystem::Counter* counter) const;
-    [[nodiscard]] auto LoadSync(uint64_t assetID) const -> std::expected<VirtualFile, ErrorCode>;
+    [[nodiscard]] auto LoadSync(uint64_t assetID) const -> std::expected<VirtualFile, VFSError>;
 
     [[nodiscard]] auto Exists(uint64_t assetID) const noexcept -> bool;
     [[nodiscard]] auto Exists(std::string_view virtualPath) const noexcept -> bool;
 
-    [[nodiscard]] auto FileSize(std::string_view virtualPath) const -> std::expected<uint64_t, ErrorCode>;
-    [[nodiscard]] auto Open(std::string_view virtualPath) const -> std::expected<VirtualFile, ErrorCode>;
+    [[nodiscard]] auto FileSize(std::string_view virtualPath) const -> std::expected<uint64_t, VFSError>;
+    [[nodiscard]] auto Open(std::string_view virtualPath) const -> std::expected<VirtualFile, VFSError>;
     [[nodiscard]] auto ReadBytes(std::string_view virtualPath, uint64_t maxBytes = kDefaultMaxReadBytes) const
-        -> std::expected<std::vector<std::byte>, ErrorCode>;
+        -> std::expected<std::vector<std::byte>, VFSError>;
     [[nodiscard]] auto ReadText(std::string_view virtualPath, uint64_t maxBytes = kDefaultMaxReadBytes) const
-        -> std::expected<std::string, ErrorCode>;
+        -> std::expected<std::string, VFSError>;
 
   private:
     struct Impl;

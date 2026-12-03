@@ -1,7 +1,6 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-
 #include <UI/FontLoader.hpp>
 #include <algorithm>
 #include <cstring>
@@ -48,7 +47,6 @@ void DecodeEmbeddedDefaultInto(BakedFontAsset& out) {
 
 }
 
-
 void InstallBakedFontLoader(BakedFontLoader loader, void* user) noexcept {
     auto& state   = GetState();
     state.loader  = loader;
@@ -71,7 +69,6 @@ auto LoadBakedFont() -> std::optional<BakedFontAsset> {
     const auto& state = GetState();
     return state.loader != nullptr ? state.loader(state.loaderUser) : std::nullopt;
 }
-
 
 auto GetDefaultBakedFont() -> const BakedFontAsset& {
     auto& state = GetState();
@@ -105,8 +102,7 @@ auto BuildFontAtlas(const BakedFontAsset& asset, TextureID texture) noexcept -> 
     return font;
 }
 
-
-auto DecodeCookedFont(std::span<const std::byte> blob) -> std::expected<BakedFontAsset, ErrorCode> {
+auto DecodeCookedFont(std::span<const std::byte> blob) -> std::expected<BakedFontAsset, FontAssetError> {
     if (blob.size() < sizeof(CookedFontHeader)) {
         return std::unexpected(FontAssetError::Truncated);
     }

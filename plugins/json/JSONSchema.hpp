@@ -21,7 +21,6 @@
 #include <json/JSON.hpp>
 #include <Zahlen/Core/Reflection/Dynamic.hpp>
 #include <Zahlen/Core/Reflection/Enums.hpp>
-#include <Zahlen/Error.hpp>
 #include <Zahlen/Log.hpp>
 #include <cmath>
 #include <expected>
@@ -53,10 +52,10 @@ struct Options {
 };
 
 template <typename T>
-auto ParseObject(ValueReader reader, Options options = {}) -> std::expected<T, ErrorCode>;
+auto ParseObject(ValueReader reader, Options options = {}) -> std::expected<T, JSONError>;
 
 template <typename FieldType>
-auto GetValue(ValueReader reader, Options options = {}) -> std::expected<FieldType, ErrorCode> {
+auto GetValue(ValueReader reader, Options options = {}) -> std::expected<FieldType, JSONError> {
     using Decayed = std::decay_t<FieldType>;
 
     if constexpr (std::is_same_v<Decayed, int> || std::is_same_v<Decayed, int32_t>) {
@@ -158,9 +157,9 @@ auto GetValue(ValueReader reader, Options options = {}) -> std::expected<FieldTy
 }
 
 template <typename T>
-auto ParseObject(ValueReader reader, Options options) -> std::expected<T, ErrorCode> {
+auto ParseObject(ValueReader reader, Options options) -> std::expected<T, JSONError> {
     T                    obj {};
-    std::optional<ErrorCode> err;
+    std::optional<JSONError> err;
 
     ZHLN::Reflect::ForEachFieldWithName(obj, [&](std::string_view fieldName, auto& fieldVal) -> auto {
         if (err) {
@@ -197,7 +196,7 @@ auto ParseObject(ValueReader reader, Options options) -> std::expected<T, ErrorC
 }
 
 template <typename T>
-auto Parse(std::string_view jsonString, Options options = {}) -> std::expected<T, ErrorCode> {
+auto Parse(std::string_view jsonString, Options options = {}) -> std::expected<T, JSONError> {
     auto doc = Document::Parse(jsonString);
     if (!doc) {
         return std::unexpected(doc.error());

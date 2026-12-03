@@ -24,8 +24,8 @@ class System {
     System(const System&)                                  = delete;
     auto               operator=(const System&) -> System& = delete;
     void               Start(COM::IEngine&);
-    [[nodiscard]] auto Create(Geometry geometry, const CreateInfo& info = {}) -> std::expected<Entity, ErrorCode>;
-    [[nodiscard]] auto BeforeRender(COM::IEngine&, float) -> std::expected<void, ErrorCode>;
+    [[nodiscard]] auto Create(Geometry geometry, const CreateInfo& info = {}) -> std::expected<Entity, Error>;
+    [[nodiscard]] auto BeforeRender(COM::IEngine&, float) -> std::expected<void, Error>;
     [[nodiscard]] auto SampleHeightAt(float worldX, float worldZ) const noexcept -> float;
     [[nodiscard]] auto Size() const noexcept -> size_t;
     void               Remove(Entity);

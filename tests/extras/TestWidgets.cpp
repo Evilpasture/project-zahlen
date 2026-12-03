@@ -37,7 +37,7 @@ struct WidgetTestSuite {
         // The invariant the frame-time chart got wrong: a window that has filled
         // must keep moving, and its newest sample must be the one that just
         // arrived -- whatever slot the ring's cursor happens to be on.
-        std::expected<void, ZHLN::ErrorCode> rolling_window_holds_the_newest_samples_in_order() {
+        std::expected<void, ZHLN::Test::TestFailure> rolling_window_holds_the_newest_samples_in_order() {
             static_assert(Widget::RollingWindow<float, 8>::kCapacity == 8, "a window's capacity is the number it was declared with");
 
             Widget::RollingWindow<float, 8> window;
@@ -114,7 +114,7 @@ struct WidgetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> fits_a_line_to_the_box_it_is_drawn_in() {
+        std::expected<void, ZHLN::Test::TestFailure> fits_a_line_to_the_box_it_is_drawn_in() {
             // No atlas: the documented fallback ratio, which is the width of the
             // font this tree vendors -- 0.6 em, so 9.6 px at 16.
             ZHLN::Test::ExpectTrue(Widget::AdvancePerChar(nullptr, 16.0f) > 9.59f);
@@ -183,7 +183,7 @@ struct WidgetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> bar_strips_scale_by_the_rule_their_style_names() {
+        std::expected<void, ZHLN::Test::TestFailure> bar_strips_scale_by_the_rule_their_style_names() {
             Widget::BarStripStyle style {};
             style.height       = 20.0f;
             style.minBarHeight = 2.0f;
@@ -220,7 +220,7 @@ struct WidgetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> hover_card_state_and_placement() {
+        std::expected<void, ZHLN::Test::TestFailure> hover_card_state_and_placement() {
             Widget::HoverState hover {};
             ZHLN::Test::ExpectFalse(Widget::HasHover(hover));
 

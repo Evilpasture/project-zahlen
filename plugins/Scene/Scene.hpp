@@ -13,7 +13,6 @@
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Render/SceneValues.hpp>
-#include <Zahlen/Error.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
@@ -182,19 +181,20 @@ struct Instance {
     std::vector<ZHLN::Entity> lights;
 };
 
-enum class Error : uint8_t {
+enum class SceneError : uint8_t {
     MaterialCreationFailed = 1,
     PrefabNotFound,
     UnknownLightType,
     EntityCreationFailed,
     PhysicsCreationFailed,
+    InvalidEntity ZHLN_ANNOTATION(ZHLN::Description<"A scene entity's shape or body kind is out of range or inconsistent"> {}),
 };
 
 struct InstantiateOptions {
     bool buildBLAS = true;
 };
 
-[[nodiscard]] auto Validate(const COM::IAssetLibrary& assets, const Document& description) -> std::expected<void, ErrorCode>;
+[[nodiscard]] auto Validate(const COM::IAssetLibrary& assets, const Document& description) -> std::expected<void, SceneError>;
 
 // Uncached prefabs are loaded on demand through `importers`, the host's importer
 // registry, which opens the path on the host's provider and registers the prefab
@@ -205,7 +205,7 @@ struct InstantiateOptions {
     const Document&       description,
     COM::IAssetImporters& importers,
     InstantiateOptions    options   = {}
-) -> std::expected<Instance, ErrorCode>;
+) -> std::expected<Instance, SceneError>;
 [[nodiscard]] auto Instantiate(
     COM::IEntities&       entities,
     COM::IAssetLibrary&   assets,
@@ -214,7 +214,7 @@ struct InstantiateOptions {
     const Document&       description,
     COM::IAssetImporters& importers,
     InstantiateOptions    options = {}
-) -> std::expected<Instance, ErrorCode>;
+) -> std::expected<Instance, SceneError>;
 
 [[nodiscard]] auto Extract(COM::IEngine& engine) -> Document;
 

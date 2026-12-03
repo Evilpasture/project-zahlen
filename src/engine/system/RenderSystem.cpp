@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <core/ErrorCode.hpp>
 #include <cstdint>
 #include <cstring>
 #include <ecs/ECS.hpp>
@@ -39,6 +40,7 @@
 #include <vector>
 #include <window/PlatformHost.hpp>
 #include <window/Window.hpp>
+#include <render/RenderOutcome.hpp>
 
 namespace ZHLN {
 namespace {

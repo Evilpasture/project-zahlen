@@ -22,6 +22,7 @@
 #include <Zahlen/Core/HashMap.hpp>
 #include <Zahlen/Core/Trace.hpp>
 #include <Zahlen/Engine/Components.hpp>
+#include <core/ErrorCode.hpp>
 #include <ecs/ECS.hpp>
 #include <ecs/EntityCommandBuffer.hpp>
 #include <ecs/EventBus.hpp>
@@ -56,6 +57,7 @@
 #include <utility>
 #include <vector>
 #include "engine/EngineLog.hpp"
+#include <render/RenderOutcome.hpp>
 
 namespace ZHLN {
 

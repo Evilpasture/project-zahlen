@@ -524,7 +524,7 @@ struct VirtualMachine::Impl {
         auto operator=(const ProtectedBudgetScope&) -> ProtectedBudgetScope& = delete;
     };
 
-    [[nodiscard]] auto LoadTextChunk(std::string_view code, std::string_view chunkName) noexcept -> std::expected<void, ErrorCode> {
+    [[nodiscard]] auto LoadTextChunk(std::string_view code, std::string_view chunkName) noexcept -> std::expected<void, Error> {
         memoryBudgetExceeded = false;
         // LuaRocks 2026 lesson: mode "t" is ignored by Lua 5.1 / LuaJIT, and
         // LuaJIT never validates bytecode. Reject the ESC bytecode signature
@@ -550,7 +550,7 @@ struct VirtualMachine::Impl {
         return std::unexpected(Error::SyntaxError);
     }
 
-    [[nodiscard]] auto RunProtected(int nargs, int nresults, std::string_view chunkName) noexcept -> std::expected<void, ErrorCode> {
+    [[nodiscard]] auto RunProtected(int nargs, int nresults, std::string_view chunkName) noexcept -> std::expected<void, Error> {
         const ProtectedBudgetScope scope(this);
         const int                  rc = lua_pcall(state, nargs, nresults, 0);
         if (rc == 0) {
@@ -599,7 +599,7 @@ VirtualMachine::~VirtualMachine() {
 VirtualMachine::VirtualMachine(VirtualMachine&& other) noexcept                    = default;
 auto VirtualMachine::operator=(VirtualMachine&& other) noexcept -> VirtualMachine& = default;
 
-auto VirtualMachine::Create(Budget budget) noexcept -> std::expected<VirtualMachine, ErrorCode> {
+auto VirtualMachine::Create(Budget budget) noexcept -> std::expected<VirtualMachine, Error> {
     lua_State* raw = luaL_newstate();
     if (raw == nullptr) {
         return std::unexpected(Error::AllocationFailed);
@@ -654,7 +654,7 @@ auto VirtualMachine::UsedMemoryBytes() const noexcept -> size_t {
     return _impl != nullptr ? _impl->usedBytes : 0u;
 }
 
-auto VirtualMachine::ExecuteString(std::string_view code, std::string_view chunkName) noexcept -> std::expected<void, ErrorCode> {
+auto VirtualMachine::ExecuteString(std::string_view code, std::string_view chunkName) noexcept -> std::expected<void, Error> {
     if (!IsValid()) {
         return std::unexpected(Error::AllocationFailed);
     }
@@ -676,8 +676,8 @@ auto VirtualMachine::EvaluateTop(
     std::string_view code,
     std::string_view chunkName,
     const void*      consumeCtx,
-    std::expected<void, ErrorCode> (*consume)(const void* ctx, Value root)
-) noexcept -> std::expected<void, ErrorCode> {
+    std::expected<void, Error> (*consume)(const void* ctx, Value root)
+) noexcept -> std::expected<void, Error> {
     if (!IsValid()) {
         return std::unexpected(Error::AllocationFailed);
     }
@@ -706,8 +706,8 @@ auto VirtualMachine::EvaluateCallTop(
     const void*      pushCtx,
     int (*pushArgs)(const void* ctx, Builder& builder),
     const void* consumeCtx,
-    std::expected<void, ErrorCode> (*consume)(const void* ctx, Value result)
-) noexcept -> std::expected<void, ErrorCode> {
+    std::expected<void, Error> (*consume)(const void* ctx, Value result)
+) noexcept -> std::expected<void, Error> {
     if (!IsValid()) {
         return std::unexpected(Error::AllocationFailed);
     }
@@ -748,7 +748,7 @@ auto VirtualMachine::EvaluateCallTop(
     return res;
 }
 
-auto VirtualMachine::CompileChunk(std::string_view code, std::string_view chunkName) noexcept -> std::expected<void, ErrorCode> {
+auto VirtualMachine::CompileChunk(std::string_view code, std::string_view chunkName) noexcept -> std::expected<void, Error> {
     if (!IsValid()) {
         return std::unexpected(Error::AllocationFailed);
     }
@@ -777,7 +777,7 @@ auto VirtualMachine::HasCompiledChunk() const noexcept -> bool {
     return IsValid() && _impl->compiledChunkRef != LUA_NOREF;
 }
 
-auto VirtualMachine::ApplyScriptPermissions(uint64_t allowedBits) noexcept -> std::expected<void, ErrorCode> {
+auto VirtualMachine::ApplyScriptPermissions(uint64_t allowedBits) noexcept -> std::expected<void, Error> {
     if (!IsValid()) {
         return std::unexpected(Error::AllocationFailed);
     }
@@ -823,7 +823,7 @@ auto VirtualMachine::ApplyScriptPermissions(uint64_t allowedBits) noexcept -> st
     return {};
 }
 
-auto VirtualMachine::RegisterHostFunction(std::string_view name, HostCallback callback) noexcept -> std::expected<void, ErrorCode> {
+auto VirtualMachine::RegisterHostFunction(std::string_view name, HostCallback callback) noexcept -> std::expected<void, Error> {
     if (!IsValid() || name.empty() || callback == nullptr) {
         return std::unexpected(Error::RuntimeError);
     }
@@ -849,7 +849,7 @@ auto VirtualMachine::EvaluateCompiledCallTop(
     const void*      consumeCtx,
     ConsumeFn        consume,
     std::string_view chunkName
-) noexcept -> std::expected<void, ErrorCode> {
+) noexcept -> std::expected<void, Error> {
     if (!IsValid() || _impl->compiledChunkRef == LUA_NOREF) {
         return std::unexpected(Error::ScriptLoadFailed);
     }
@@ -929,7 +929,7 @@ auto VirtualMachine::HostContextRaw(TypeID typeId) const noexcept -> void* {
     return IsValid() ? _impl->FindHostContext(typeId) : nullptr;
 }
 
-auto VirtualMachine::RegisterUserdataTypeRaw(TypeID typeId, const MetatableSpec& spec) noexcept -> std::expected<void, ErrorCode> {
+auto VirtualMachine::RegisterUserdataTypeRaw(TypeID typeId, const MetatableSpec& spec) noexcept -> std::expected<void, Error> {
     if (!IsValid()) {
         return std::unexpected(Error::AllocationFailed);
     }
@@ -1027,7 +1027,7 @@ auto VirtualMachine::RegisterUserdataTypeRaw(TypeID typeId, const MetatableSpec&
     return {};
 }
 
-auto VirtualMachine::WithFrame(FunctionRef<void(CallFrame&) const> populate) noexcept -> std::expected<void, ErrorCode> {
+auto VirtualMachine::WithFrame(FunctionRef<void(CallFrame&) const> populate) noexcept -> std::expected<void, Error> {
     if (!IsValid()) {
         return std::unexpected(Error::AllocationFailed);
     }
@@ -1097,7 +1097,7 @@ auto VirtualMachine::HasListener(ListenerID id) const noexcept -> bool {
     return present;
 }
 
-auto VirtualMachine::InvokeListener(ListenerID id, FunctionRef<void(CallFrame&) const> pushArgs, std::string_view contextName) noexcept -> std::expected<void, ErrorCode> {
+auto VirtualMachine::InvokeListener(ListenerID id, FunctionRef<void(CallFrame&) const> pushArgs, std::string_view contextName) noexcept -> std::expected<void, Error> {
     if (!IsValid()) {
         return std::unexpected(Error::AllocationFailed);
     }
@@ -1535,7 +1535,7 @@ auto Value::IsTable() const noexcept -> bool {
     return IsValid() && lua_type(state, _index) == LUA_TTABLE;
 }
 
-auto Value::GetBool() const noexcept -> std::expected<bool, ErrorCode> {
+auto Value::GetBool() const noexcept -> std::expected<bool, Error> {
     lua_State* state = AsLuaState(_rawState);
     if (!IsValid() || lua_type(state, _index) != LUA_TBOOLEAN) {
         return std::unexpected(Error::TypeMismatch);
@@ -1543,7 +1543,7 @@ auto Value::GetBool() const noexcept -> std::expected<bool, ErrorCode> {
     return lua_toboolean(state, _index) != 0;
 }
 
-auto Value::GetInt() const noexcept -> std::expected<int64_t, ErrorCode> {
+auto Value::GetInt() const noexcept -> std::expected<int64_t, Error> {
     lua_State* state = AsLuaState(_rawState);
     if (!IsValid() || lua_type(state, _index) != LUA_TNUMBER) {
         return std::unexpected(Error::TypeMismatch);
@@ -1561,7 +1561,7 @@ auto Value::GetInt() const noexcept -> std::expected<int64_t, ErrorCode> {
     return static_cast<int64_t>(num);
 }
 
-auto Value::GetUInt() const noexcept -> std::expected<uint64_t, ErrorCode> {
+auto Value::GetUInt() const noexcept -> std::expected<uint64_t, Error> {
     lua_State* state = AsLuaState(_rawState);
     if (!IsValid() || lua_type(state, _index) != LUA_TNUMBER) {
         return std::unexpected(Error::TypeMismatch);
@@ -1577,7 +1577,7 @@ auto Value::GetUInt() const noexcept -> std::expected<uint64_t, ErrorCode> {
     return static_cast<uint64_t>(num);
 }
 
-auto Value::GetDouble() const noexcept -> std::expected<double, ErrorCode> {
+auto Value::GetDouble() const noexcept -> std::expected<double, Error> {
     lua_State* state = AsLuaState(_rawState);
     if (!IsValid() || lua_type(state, _index) != LUA_TNUMBER) {
         return std::unexpected(Error::TypeMismatch);
@@ -1589,7 +1589,7 @@ auto Value::GetDouble() const noexcept -> std::expected<double, ErrorCode> {
     return num;
 }
 
-auto Value::GetString() const noexcept -> std::expected<std::string_view, ErrorCode> {
+auto Value::GetString() const noexcept -> std::expected<std::string_view, Error> {
     lua_State* state = AsLuaState(_rawState);
     // Strictly check LUA_TSTRING first so Lua never mutates numbers in-place on the stack.
     if (!IsValid() || lua_type(state, _index) != LUA_TSTRING) {
@@ -1640,7 +1640,7 @@ auto Value::SequenceLength() const noexcept -> std::optional<size_t> {
     return count;
 }
 
-auto Value::GetTableStringKeys() const -> std::expected<std::vector<std::string>, ErrorCode> {
+auto Value::GetTableStringKeys() const -> std::expected<std::vector<std::string>, Error> {
     if (!IsTable()) {
         return std::unexpected(Error::NotATable);
     }
@@ -1664,8 +1664,8 @@ auto Value::GetTableStringKeys() const -> std::expected<std::vector<std::string>
     return keys;
 }
 
-auto Value::WithKey(std::string_view key, const void* ctx, std::expected<void, ErrorCode> (*visit)(const void* ctx, Value child)) const noexcept
-    -> std::expected<bool, ErrorCode> {
+auto Value::WithKey(std::string_view key, const void* ctx, std::expected<void, Error> (*visit)(const void* ctx, Value child)) const noexcept
+    -> std::expected<bool, Error> {
     if (!IsTable()) {
         return std::unexpected(Error::NotATable);
     }
@@ -1699,8 +1699,8 @@ auto Value::WithKey(std::string_view key, const void* ctx, std::expected<void, E
     return true;
 }
 
-auto Value::WithElement(size_t zeroBasedIndex, const void* ctx, std::expected<void, ErrorCode> (*visit)(const void* ctx, Value element)) const noexcept
-    -> std::expected<void, ErrorCode> {
+auto Value::WithElement(size_t zeroBasedIndex, const void* ctx, std::expected<void, Error> (*visit)(const void* ctx, Value element)) const noexcept
+    -> std::expected<void, Error> {
     if (!IsTable()) {
         return std::unexpected(Error::NotATable);
     }

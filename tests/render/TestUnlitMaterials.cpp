@@ -233,7 +233,7 @@ struct UnlitMaterialsTestSuite {
     ~UnlitMaterialsTestSuite() { ZHLN::Test::Headless::EndSession(); }
 
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> authored_meshes_are_uniform_and_ignore_the_sun() {
+        std::expected<void, ZHLN::Test::TestFailure> authored_meshes_are_uniform_and_ignore_the_sun() {
             const auto engine = ZHLN::Test::Headless::AcquireEngine("Headless Authored Unlit", 512, 512);
             if (!engine.Valid()) return std::unexpected(UnlitMaterialError::EngineInitFailed);
             ConfigureUnlitCapture(*engine);
@@ -313,7 +313,7 @@ struct UnlitMaterialsTestSuite {
         // The left pane has a texture-driven MASK, the right pane has BLEND
         // with half coverage. Both tint the same alpha-striped white base-color
         // texture cyan over a red wall; only BLEND may show both colors at once.
-        std::expected<void, ZHLN::ErrorCode> masked_and_blended_unlit_keep_texture_coverage() {
+        std::expected<void, ZHLN::Test::TestFailure> masked_and_blended_unlit_keep_texture_coverage() {
             const auto engine = ZHLN::Test::Headless::AcquireEngine("Headless unlit texture coverage");
             if (!engine.Valid()) return std::unexpected(UnlitMaterialError::EngineInitFailed);
             ConfigureUnlitCapture(*engine);
@@ -321,7 +321,7 @@ struct UnlitMaterialsTestSuite {
                 cameraPose.position   = ZHLN::FVec3 {0.0f, 0.0f, 5.0f};
                 cameraPose.fovDegrees = 60.0f;
             }))) {
-                return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
             auto& rc = *engine->Graphics();
 

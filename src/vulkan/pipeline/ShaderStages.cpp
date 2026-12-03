@@ -3,6 +3,7 @@
 
 #include "vulkan/pipeline/ShaderStages.hpp"
 #include <algorithm>
+#include <core/ErrorCode.hpp>
 #include <cstring>
 #include <spirv_reflect.h>
 #include <utility>

@@ -9,7 +9,6 @@
 #include <ProjectLightClient/ClientConfig.hpp>
 #include <ProjectLightClient/LightProtocol.hpp>
 #include <Zahlen/App.hpp>
-#include <Zahlen/Error.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -26,13 +25,6 @@ namespace {
 
 // The error category is specific to this executable; App carries the typed
 // outcome, and only main translates it to an OS status.
-enum class ProjectLightStartupError : uint8_t {
-    MissingScheme = 1,
-    MissingConnectionSettings,
-    MissingHost,
-    MissingPort,
-    ConnectFailed,
-};
 
 void PrintConfigError(std::string_view message) {
     std::println(stderr, "project-light client: {}", message);
@@ -41,27 +33,27 @@ void PrintConfigError(std::string_view message) {
 auto PrepareClient(
     const ZHLN::ProjectLight::ClientSettings& settings,
     ZHLN::ProjectLight::ClientSession&        session
-) -> std::expected<void, ZHLN::ErrorCode> {
+) -> std::expected<void, ZHLN::AppError> {
     if (settings.launchScheme.empty()) {
         PrintConfigError("set PROJECT_LIGHT_SCHEME in project-light.env, .env, or the process environment");
-        return std::unexpected(ProjectLightStartupError::MissingScheme);
+        return std::unexpected(ZHLN::AppError::PreparationFailed);
     }
     if (!settings.launch.enabled) {
         PrintConfigError("no connection settings or launch URL; configure PROJECT_LIGHT_SERVER and related PROJECT_LIGHT_* values");
-        return std::unexpected(ProjectLightStartupError::MissingConnectionSettings);
+        return std::unexpected(ZHLN::AppError::PreparationFailed);
     }
     if (settings.launch.host.empty()) {
         PrintConfigError("PROJECT_LIGHT_SERVER (or the launch URL's server parameter) is required");
-        return std::unexpected(ProjectLightStartupError::MissingHost);
+        return std::unexpected(ZHLN::AppError::PreparationFailed);
     }
     if (settings.launch.port == 0) {
         PrintConfigError("PROJECT_LIGHT_PORT (or the launch URL's port parameter) is required");
-        return std::unexpected(ProjectLightStartupError::MissingPort);
+        return std::unexpected(ZHLN::AppError::PreparationFailed);
     }
 
     if (auto connected = session.Connect(settings.launch); !connected) {
         PrintConfigError(connected.error());
-        return std::unexpected(ProjectLightStartupError::ConnectFailed);
+        return std::unexpected(ZHLN::AppError::PreparationFailed);
     }
     return {};
 }
@@ -109,9 +101,9 @@ int main(int argc, char* argv[]) {
         .AddLayer(ZHLN::CameraRig::Layer {});
     const auto result = app.Run(std::span<char* const>(filteredArgPointers));
     if (!result) {
-        if (result.error().get<ZHLN::CommandLineError>()) {
+        if (result.error() == ZHLN::AppError::InvalidArguments) {
             PrintConfigError(std::format("invalid command line ({}); use --help for engine options", result.error()));
-        } else if (!result.error().get<ProjectLightStartupError>()) {
+        } else {
             std::println(stderr, "Fatal project-light client error: {}", result.error());
         }
         return EXIT_FAILURE;

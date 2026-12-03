@@ -417,12 +417,12 @@ cannot be tested without a live logger, a caller cannot ask it to stay quiet, an
 two threads calling it contend on one sink. Three shapes keep it referentially
 transparent, in order of preference.
 
-1. **Return the failure.** A leaf that can fail returns `std::expected<T,
-   ErrorCode>` (or `COM::Result<T>`) and says nothing. The boundary that turns the
+1. **Return the failure.** A leaf that can fail returns `std::expected<T, E>` --
+   `E` being the component's own enum -- or `COM::Result<T>`, and says nothing. The boundary that turns the
    code into a frame result -- the ECS system, the module step, the COM method --
    is the one that logs, and it is the only one that knows what the failure means
    for a frame. `[[nodiscard]] auto ComputeMeshNormals(std::span<const FVec3>,
-   std::span<FVec3>) noexcept -> std::expected<void, ErrorCode>` beats a `void`
+   std::span<FVec3>) noexcept -> std::expected<void, CookError>` beats a `void`
    that prints.
 2. **Return the batch.** When several items can each fail without stopping the
    pass, the function returns `BatchResult<T, E>` (`include/Zahlen/Core/
@@ -566,10 +566,10 @@ Exit: layers.Stop (reverse registration order) → Engine destroyed
 2. **Compiled gameplay**: `App().Run(callback)` owns the per-frame game update; `App().Install(...)` performs host capability setup after factory initialization; native Module installation is not a COM host operation. `App().AddLayer(...)` owns heterogeneously typed Start/Tick/UI/Stop layers (including UI-only, Stop-only and move-only ones) using a one-time state allocation and four plain function pointers, no virtual call per frame. Start runs after the scene, Tick runs before the optional `Run(callback)`, and UI runs explicitly in the host before `IEngine::Tick`; these phases follow registration order. Stop runs once in reverse registration order while Engine resources still exist, whether the loop closes normally or a frame fails; CLI early exits and failed initialization do not start/stop layers. `Engine::Run` remains a low-level Core entry for bespoke hosts with their own composition and event poller.
    `Application::Run(std::span<char* const> args, callback)` reflects its `EngineConfig` and combines it with optional `.WithConfig(gameLaunch)`, `.AddCliOption(...)` and `.WithCliOptions(...)` bindings; the `Run(argc, argv, callback)` adapter checks C arguments first. `ConfigCli` owns generated flag keys, aliases and enum choices across copies, while config targets and custom handler captures are borrowed through the synchronous parse. It walks nested aggregates with prefixed keys (e.g. `physics.maxBodies` -> `--physics-max-bodies`); the non-owning pipeline binary span is intentionally C++-only. Duplicate engine/game/custom keys are rejected, never shadowed or mirrored. The independent `zahlen_command_line` library only tokenizes, dispatches, and handles help/version. Host-owned `ParseEngineConfig` handles graph/debugger commands and environmental defaults without adding process state to EngineConfig.
    The COM factory internally publishes a **copy of the effective EngineConfig** for native engine systems; Application has no service-container access. Systems may resolve `ECS::Res<EngineConfig>` from `ExtensionServices`. This service exists on CLI and no-CLI runs; neither argv nor CLI handlers enter Engine services. There is no KernelApp implementation in the current tree; older references to that runner are historical.
-   `Application::Run` return `AppRunResult = std::expected<AppExitReason, ErrorCode>` rather than an OS exit integer. CLI help/version/graph requests and normal host closure are distinct `AppExitReason` values; the parser's `CommandLineError` and the underlying Engine/Kernel/render/recovery errors are propagated unchanged. `AppError` represents invalid C argument vectors or scene/tick failures without a lower-layer error code. `app/main.cpp` and `app/UIEditor.cpp` map success/failure to process status **only inside main**; tests inspect typed outcomes. This does not make process-wide `ProcessScope` state safe for uncoordinated concurrent runners.
+   `Application::Run` return `AppRunResult = std::expected<AppExitReason, AppError>` rather than an OS exit integer. CLI help/version/graph requests and normal host closure are distinct `AppExitReason` values; a rejected command line arrives as `AppError::InvalidArguments` (the parser itself already printed the reason only it knows) and a scene/tick failure as `AppError::PreparationFailed` / `AppError::FrameTickFailed`. `AppError` names no engine-internal code, because none is in the SDK. `app/main.cpp` and `app/UIEditor.cpp` map success/failure to process status **only inside main**; tests inspect typed outcomes. This does not make process-wide `ProcessScope` state safe for uncoordinated concurrent runners.
 3. **Physics Simulation Step**: The frame-plan physics step runs fixed 60 Hz (`1/60s`) substeps. Each substep invokes the character pre-hook, runs typed `PhysicsSystem::CommitImpulses` and plays its private command buffer, steps Jolt, then invokes the character post-hook. Impulse removals are visible to the next substep without flushing the main frame command buffer. Character grounded flags are written back onto `MovementComponent` after the step.
 4. **ECS System Graph**: `SystemGraph::Execute()` runs parallel engine systems (Animation, Articulation, Transforms, Audio — plus, when the matching modules are installed, Interaction and Terrain nodes contributed through the `Module` the application installed; `BuildSystemGraphs` walks `Engine::GetInstalledModules()` and asks each one for its systems). `VisualInterpolationSystem` reads PhysicsWorld pose history and writes interpolated transforms for dynamic and character body entities; static and kinematic bodies are skipped by component type.
-5. **Render Graph Execution**: `CullingSystem` performs frustum culling, `LightingSystem` gathers lights, and `RenderSystem` records Vulkan commands and presents. `Engine::Tick` returns a `std::expected<void, ErrorCode>` carrying the real device-lost recovery failure; `FramePlan::Execute` stops at the first step that returns an error.
+5. **Render Graph Execution**: `CullingSystem` performs frustum culling, `LightingSystem` gathers lights, and `RenderSystem` records Vulkan commands and presents. `IEngine::Tick` returns `COM::Result<void>`, whose failure carries the real device-lost recovery failure; `FramePlan::Execute` stops at the first step that returns an error.
 
 ### 3.1 Signature-driven ECS systems
 
@@ -716,15 +716,15 @@ backdoor or raw-registry accessor is exposed on `Engine`.
 ### 3.5 Frame outcome
 
 `FrameContext` is read-only frame data (`fixedSteps`, `alpha`); it carries no
-error state. A frame step returns `std::expected<void, ErrorCode>`: the actual
-`ErrorCode` (device loss, swapchain recreation, an assertion, or a
+error state. A frame step returns `std::expected<void, FrameError>`: the actual
+`FrameError` (device loss, swapchain recreation, an assertion, or a
 `FrameError` with nothing richer to report) travels as `std::unexpected`.
 `FramePlan::Execute` stops at the first failing step and returns that error;
 `Engine::AdvanceFrame` and `Engine::FinishFrame` forward it, and
 `Engine::Tick` returns it so the detail reaches the host unchanged --
 `Engine::Run`, `Application::Run` and the editor propagate that same
-`ErrorCode` rather than substituting a generic one. Success is an empty
-`std::expected<void, ErrorCode>`. A host that deliberately ignores the
+`FrameError` rather than substituting a generic one. Success is empty
+`COM::Result<void>`. A host that deliberately ignores the
 outcome spells it `(void)engine.Tick(dt);`.
 
 ### 3.6 COM ABI surface
@@ -736,7 +736,7 @@ container object, allocator or exception crosses the boundary.
 
 | header | contents |
 | :--- | :--- |
-| `Types.hpp` | `Error`, `StringView`, `Span<T>`, `Option<T>`, `Result<T>` / `Result<void>` -- fixed-layout values that convert to and from `std::string_view`, `std::span`, `std::optional` and `std::expected`, using `SafeSentinel<T>` (`nullptr` or `T{}`) on empty/error states. `Result<T>` requires a standard-layout, trivially copyable `T`; both variants keep the original `ErrorCode` on failure. |
+| `Types.hpp` | `Error`, `StringView`, `Span<T>`, `Option<T>`, `Result<T>` / `Result<void>` -- fixed-layout values that convert to and from `std::string_view`, `std::span`, `std::optional` and `std::expected`, using `SafeSentinel<T>` (`nullptr` or `T{}`) on empty/error states. `Result<T>` requires a standard-layout, trivially copyable `T`; both variants keep the `E` they failed with (`COM::Error` unless a narrower enum is asked for) on failure. |
 | `ArrayView.hpp` | `IArrayView<T> : IObject`, a refcounted immutable span view (`Items() -> Span<const T>`), plus `MakeArrayView`, `MakeCharArrayView`, `AdoptArrayView`, `CollectArrayView`, and `CollectStringView` so variable-length sequences cross the boundary without two-pass size-probe out-parameters. |
 | `Chain.hpp` | `ChainInNode`, `ChainTypeID<T>()`, caller-side `COM::InChain(...)`, and callee-side `COM::DispatchInChain`. Non-intrusive `sType`/`layoutHash`/`size`/`pNext` input linked lists keep plain value structs standard-layout while allowing configuration and resource descriptors to evolve without shifting vtable slots or reading past caller-owned structs. |
 | `IObject.hpp` | `InterfaceID` and the three virtuals (`AddRef`, `Release`, `QueryRaw`). `InterfaceIdOf<T>()` combines the 64-bit hash of the canonical type name with the 64-bit `InterfaceSignatureHash<T>()` of its virtual method signatures and fixed-value layouts, so there is no GUID registry, no IDL, and no silent vtable drift across `QueryRaw`. `Query<T>()` is a caller-side template. |
@@ -822,7 +822,7 @@ it. `Core/COM/` is the mechanism; this is the surface built on it.
 | `IAssetLibrary.hpp` | `AssetHash`, `MaterialHash`, prefab cache interrogation (`GetPrefabBounds`, `PrefabRevision`, `ReadPrefabRigRaw` -> `IPrefabRig`), `IAssetImporter` registration (`RegisterImporter`, `UnregisterImporter`, `HasImporter`), on-demand prefab loading (`LoadPrefabRaw` / `LoadPrefabFromBytesRaw` with optional `formatOverride`), role-named `Instantiate` / `InstantiateStatic` / `InstantiateDynamic` / `InstantiateKinematic` (`std::vector<Entity>`, empty when nothing spawned) and `SpawnVisual` / `SpawnStatic` / `SpawnDynamic` / `SpawnKinematic` (`Entity` / `Spawned<BodyID>`, invalid when the spawn failed) over orthogonal `COM::InChain` slices (`Physics::Pose`, `Physics::DynamicMotion`, `PrefabSpawnFlags`, `DrawFlags`, `MaterialID`, `MaterialConfig`, `Physics::SurfaceMaterial`, `Physics::PhysicsMaterialID`, `Physics::CollisionFilter`, `Physics::MovingBroadphase`, `Physics::Sensor`), and borrowed environment-image pixels |
 | `IActionContext.hpp` | action-map setup, direct `AddBinding` / `RebindAction` / `BindSeatDevice`, chained `ActionMapConfig` / `ActionConfig` / `InputRoutingConfig`, default-binding snapshots/resets, virtual actions and physical state |
 | `IState.hpp` | engine-level `CullingStats` readback, reset, and `SetCullingEnabled` / `SetFreezeFrustum` toggles |
-| `EngineFactory.hpp` | `CreateEngineRaw(const ChainInNode* configChain, ILogger* logger, IErrorRegistry* errors, uint64_t contractHash)` (`AppConfig`, `WindowConfig`, `RenderConfig`, `PhysicsConfig`), the single exported factory symbol verified against `EngineContractHash()`, and inline `CreateEngine()` wrappers |
+| `EngineFactory.hpp` | `CreateEngineRaw(const ChainInNode* configChain, ILogger* logger, uint64_t contractHash)` (`AppConfig`, `WindowConfig`, `RenderConfig`, `PhysicsConfig`), the single exported factory symbol verified against `EngineContractHash()`, and inline `CreateEngine()` wrappers. No error registry parameter: the engine mints its own, and IEngine exposes no accessor for it |
 
 One `Engine` implements all eight interfaces, so `engine->Graphics()` and
 `engine.cast<IGraphicsDevice>()` reach the same subobject of one allocation. The
@@ -858,7 +858,7 @@ carry is the *standard library*, not C++ itself.
 `Result<T>` carries `T` by value and therefore requires a trivially copyable
 `T`, which a reference-counting handle is not. `CreateEngine` is inline, so
 it runs in the consumer's translation unit and may use `std::expected<Ref<IEngine>,
-ErrorCode>` freely -- that type is built and consumed on one side and never
+COM::Error>` freely -- that type is built and consumed on one side and never
 crosses.
 
 Every method is `noexcept`, which costs nothing to honour: Zahlen compiles with
@@ -903,7 +903,7 @@ variable sequences cross directly via `IArrayView<T>*` (`WindowsRaw`,
 `std::vector<T>` / `std::string` or zero-copy `Ref<IArrayView<T>>` (`*View()`),
 while genuinely fallible variable sequences cross via `Result<IArrayView<T>*>`
 (`ReadFileRaw`, `PrefabVirtualPathRaw`, `InstantiateRaw`) and surface as
-`std::expected<std::vector<T>, ErrorCode>`. `GamepadState` is the one thing that
+`std::expected<std::vector<T>, COM::Error>`. `GamepadState` is the one thing that
 genuinely does not cross, because `std::bitset` is built out of a base class
 in libstdc++ and is therefore not standard layout -- the scalar queries answer
 the same questions.
@@ -911,9 +911,35 @@ the same questions.
 Queries such as `BodyPosition`, `BodyState`, `DescribePrefab`, and
 `FindEnvironmentImage` return `COM::Option<T>`, a value plus a presence flag with
 a fixed layout. It converts to `std::optional<T>` in the caller's translation
-unit, as `COM::Result<T>` converts to `std::expected<T, ErrorCode>`. The COM
+unit, as `COM::Result<T, E>` converts to `std::expected<T, E>`. The COM
 wire types, not their standard-library counterparts, cross the vtable boundary.
 There is no separate overload differing only in return type.
+
+`E` is the API's own vocabulary, not a universal carrier. The default is
+`COM::Error` -- the protocol's failures (null argument, chain layout mismatch,
+invalid descriptor) plus `SubsystemFailure`, which says "the engine failed
+inside a subsystem and the reason is in the log" -- and an interface that has
+something more useful to say declares its own enum next to the method that
+returns it. `COM::ErrorMessage(e)` reads the reflected `Description` annotation
+of an enumerator and returns a `std::string_view` into the compile-time table;
+`COM::FormatError(e)` composes `Enum::Member: message` when a caller has decided
+it wants text. Neither allocates inside a `Result`, and a `Result` never holds a
+`std::string` or a `std::error_code`.
+
+The engine's own error model (`src/core/Error.hpp`, `src/core/ErrorCode.hpp`, the COM
+error registry) is *not* in this SDK surface. It lives under `src/core/` -- the
+private half of this same Core layer, beside `Pages.cpp` and `SharedLibrary.cpp`
+-- and its COM adapter sits in `src/engine/com/`. It crosses to the public
+vocabulary through `src/core/ErrorBridge.hpp` at the one seam allowed to know both, and is never
+installed. `configure/check_public_header_purity.py` fails the configure if any
+installed header includes one of those files again.
+
+Repeated strings -- log channels, categories, the names a plugin registers --
+use `ZHLN::StringID` (`include/Zahlen/Core/StringID.hpp`): 4 bytes, interned in
+a process-wide engine-owned table, resolved to a `std::string_view` with no
+allocation and formatted straight into a format context. Unique
+per-occurrence payloads stay in `FixedString` (`String64`/`String256`), which is
+what the COM record structs already use.
 
 `AuditInterfaceABI` therefore inspects the virtual members only. That is not a
 loosening: a non-virtual inline member occupies no vtable slot, emits no
@@ -1019,7 +1045,7 @@ The renderer executes a multi-pass pipeline managed by a compile-time type-check
 4. **Ninja Parallel Compilation**: `zcook` compiles meshes (`.zmesh`), animations (`.zanim`), and textures (`.ztex`) in parallel. The virtual-path to cooked-file map is `build_assets/manifest.txt`, written by the generator and read only by `zcook pak`.
 5. **Archive Packing**: `zcook pak` packs all cooked targets into `data/base.pak` (Zstandard compressed archive).
 6. **VFS Loading & Plugin Filesystem Boundary**:
-   * `FS::VirtualFileSystem` (and its COM capability facade `COM::IAssetLibrary`) is the single virtual-asset read boundary for the engine and all plugins. `Open` / `OpenVirtualFile` return a move-only RAII `VirtualFile` / `COM::Ref<COM::IVirtualFile>` holding either a zero-copy pinned `.pak` slice or an owned loose-file byte buffer; `ReadBytes`, `ReadText`, `FileSize`, `LoadSync`, and `LoadAsync` return typed `std::expected<..., ErrorCode>` using `FS::VFSError`.
+   * `FS::VirtualFileSystem` (and its COM capability facade `COM::IAssetLibrary`) is the single virtual-asset read boundary for the engine and all plugins. `Open` / `OpenVirtualFile` return a move-only RAII `VirtualFile` / `COM::Ref<COM::IVirtualFile>` holding either a zero-copy pinned `.pak` slice or an owned loose-file byte buffer; `ReadBytes`, `ReadText`, `FileSize`, `LoadSync`, and `LoadAsync` return typed `std::expected<..., FS::VFSError>` with the VFS's own enum.
    * **The engine neither resolves paths nor stores them.** `ZHLN::AssetManager` owns bytes and caches only: there is no file source in it, no mount table, no virtual-path existence probe, and no `SetFileProvider` through which a host could hand it somebody else's filesystem. A file-backed call reaches the engine as bytes already decoded, and a prefab reaches it as the hash of its virtual path. The one object that touches a disk is `ZHLN::Host::HostAssets` (`app/include/Zahlen/HostAssets.hpp`), which is both the host's `COM::IAssetFileProvider` and its `COM::IAssetImporters`: it owns the `FS::VirtualFileSystem`, mounts `data/base.pak` when present, holds the importer registry the format plugins register into, and turns a path into a decoded, registered prefab on the host's behalf. `ZHLN::App` owns one whenever a program is built on the application facade — it creates the context on first use, mounts through `MountPak`/`MountDirectory`, and hands the two halves out as `Files()`/`Importers()` — and a host that is a raw `main()` builds one itself. It reaches `Scene::Instantiate` as an implementation of `COM::IAssetImporters`, and reaches a dynamically loaded plugin through `COM::PluginServices`, which is a `ChainInNode` payload built inside `Application.cpp` and named nowhere else: not in `App.hpp`, not in a layer signature, not in an application callback. The engine never names the host object at all. No startup pak probe and no mount policy lives in the engine, and the archive that implements the VFS is not part of the DSO either: `extensions/FileSystem/` builds `zahlen_filesystem` as a STATIC host library, its headers carry no `ZHLN_API`, and `cmake/zahlen_engine.map` names no `ZHLN::FS` symbol. Every host and every asset-format plugin that names a `VirtualFileSystem` links that archive and so has one implementation on its link line, while the `TaskSystem` underneath it still comes from the `.so`, exactly once.
    * Hosts own mount policy (`MountPak`, and `COM::IAssetFileProvider::MountDirectory(hostPath, virtualPrefix, caseInsensitive)`) and process-directory discovery (`FS::Paths::FindDataFile`, `CacheDir`, etc.).
    * **The archive format is not a caller's business**: the `.pak` header, table-of-contents entry, compression codes and format version are `extensions/FileSystem/PakFormat.hpp`, private to the filesystem subsystem. `VFS.hpp` neither includes it nor names it, and `VirtualFileSystem`'s mounts, catalog, directory index and archive list live behind `VirtualFileSystem::Impl`, so changing the archive recompiles `extensions/FileSystem` rather than every consumer of a virtual path. Writing an archive needs no layout either: `FS::BuildPak({ .virtualPath, .data })` takes pairs and returns bytes, and `AssetCooking::PackArchive` (`zcook pak`) is a forwarding name for it.

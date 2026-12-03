@@ -230,7 +230,6 @@ CompiledMesh CompileMesh(const RawMeshInput& input) {
     return result;
 }
 
-
 namespace {
 
 template <typename T>
@@ -291,14 +290,14 @@ auto SerializeCookedMesh(const CompiledMesh& compiled) -> std::vector<std::byte>
     return out;
 }
 
-auto CookMesh(const RawMeshInput& input) -> std::expected<std::vector<std::byte>, ErrorCode> {
+auto CookMesh(const RawMeshInput& input) -> std::expected<std::vector<std::byte>, CookError> {
     const size_t stride = input.skinned ? 21 : 13;
     if (!input.loopVertices.empty() && input.loopVertices.size() % stride != 0) {
-        return std::unexpected(ErrorCode(CookError::InvalidInput));
+        return std::unexpected(CookError::InvalidInput);
     }
     for (const auto& prim: input.primitives) {
         if (static_cast<size_t>(prim.vertexOffset) + prim.vertexCount > input.loopVertices.size() / stride) {
-            return std::unexpected(ErrorCode(CookError::InvalidInput));
+            return std::unexpected(CookError::InvalidInput);
         }
     }
     return SerializeCookedMesh(CompileMesh(input));

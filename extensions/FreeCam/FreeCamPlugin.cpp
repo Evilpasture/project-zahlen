@@ -32,11 +32,11 @@ class FreeCamPlugin final : public COM::Implements<FreeCamPlugin, COM::IAppLayer
                 _appliedCustom = true;
             }
         }
-        return {};
+        return COM::Success;
     }
 
     auto OnTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     auto OnBeforeRender(COM::IEngine* engine, float dt) noexcept -> COM::Result<void> override {
@@ -49,11 +49,11 @@ class FreeCamPlugin final : public COM::Implements<FreeCamPlugin, COM::IAppLayer
             }
         }
         FreeCam::Step(*engine, dt);
-        return {};
+        return COM::Success;
     }
 
     auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     void OnStop(COM::IEngine* engine) noexcept override {
@@ -89,7 +89,7 @@ ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result
             }
         });
     if (!checked.HasValue()) {
-        return checked.error;
+        return checked.Error();
     }
     auto* instance = new (std::nothrow) FreeCamPlugin(knobs, hasKnobs);
     if (instance == nullptr) {

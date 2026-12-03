@@ -154,7 +154,7 @@ struct RayTracedNoiseStabilityTestSuite {
     struct Tests {
         // 1. Contact-shadow liveness (sealing CSM Peter-Panning behind a low
         //    grounded curb) and zero frame-to-frame temporal boil.
-        std::expected<void, ZHLN::ErrorCode> rt_contact_shadow_is_live_and_boil_free() {
+        std::expected<void, ZHLN::Test::TestFailure> rt_contact_shadow_is_live_and_boil_free() {
             auto engine = RayTracedNoiseStabilityTestSuite::CreateTestEngine();
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(NoiseStabilityError::EngineInitFailed);
@@ -208,7 +208,7 @@ struct RayTracedNoiseStabilityTestSuite {
 
         // 2. Casters well beyond the 3.0m contact range are owned exclusively by
         //    CascadePCSS (broad soft shadow exists, enableRTR leaves >3m untouched).
-        std::expected<void, ZHLN::ErrorCode> rt_contact_shadow_respects_3m_range_cutoff() {
+        std::expected<void, ZHLN::Test::TestFailure> rt_contact_shadow_respects_3m_range_cutoff() {
             auto engine = RayTracedNoiseStabilityTestSuite::CreateTestEngine();
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(NoiseStabilityError::EngineInitFailed);
@@ -263,7 +263,7 @@ struct RayTracedNoiseStabilityTestSuite {
 
         // 3. Spatial clustering (no isolated ray debris) and instant single-frame
         //    response on moving casters (zero temporal shadow history lag).
-        std::expected<void, ZHLN::ErrorCode> rt_contact_shadow_has_no_debris_and_zero_motion_lag() {
+        std::expected<void, ZHLN::Test::TestFailure> rt_contact_shadow_has_no_debris_and_zero_motion_lag() {
             auto engine = RayTracedNoiseStabilityTestSuite::CreateTestEngine();
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(NoiseStabilityError::EngineInitFailed);

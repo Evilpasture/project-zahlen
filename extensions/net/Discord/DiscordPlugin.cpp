@@ -33,19 +33,19 @@ class DiscordPlugin final : public COM::Implements<DiscordPlugin, COM::IAppLayer
         if (_autoStart) {
             return Start();
         }
-        return {};
+        return COM::Success;
     }
 
     auto OnTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     auto OnBeforeRender(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     void OnStop(COM::IEngine*) noexcept override {
@@ -57,9 +57,11 @@ class DiscordPlugin final : public COM::Implements<DiscordPlugin, COM::IAppLayer
     auto Start() noexcept -> COM::Result<void> override {
         const auto started = _client.Start();
         if (!started) {
-            return ErrorCode(started.error());
+            // PresenceError is the client's vocabulary; the COM caller gets the
+            // protocol's failure, and the client logs why.
+            return COM::Error::SubsystemFailure;
         }
-        return {};
+        return COM::Success;
     }
 
     void SetActivity(const Discord::ComRichPresence& activity) noexcept override {
@@ -71,7 +73,7 @@ class DiscordPlugin final : public COM::Implements<DiscordPlugin, COM::IAppLayer
             native.state.assign(activity.state.data, activity.state.size);
         }
         if (activity.startTimestamp.HasValue()) {
-            native.startTimestamp = activity.startTimestamp.value;
+            native.startTimestamp = activity.startTimestamp.Value();
         }
         if (activity.hasLargeImage && activity.largeImage.data != nullptr) {
             native.largeImage = std::string(activity.largeImage.data, activity.largeImage.size);
@@ -116,7 +118,7 @@ ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result
             }
         });
     if (!checked.HasValue()) {
-        return checked.error;
+        return checked.Error();
     }
     if (parsed.applicationId.size > 0 && parsed.applicationId.data == nullptr) {
         return Error::NullArgument;

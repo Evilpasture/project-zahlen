@@ -194,7 +194,7 @@ void DefaultPreset::Update(COM::IEngine& engine, float dt) {
 
 auto DefaultPreset::DrawUI(COM::IEngine& engine, HostUI& hostUI, float dt) -> COM::Result<void> {
     if (!_active || _owner.Get() != &engine)
-        return {};
+        return COM::Success;
     const auto info = engine.Graphics()->Info();
     // 2. IMMEDIATE-MODE CLAY 2D UI EVALUATION
     if (_popup) {
@@ -279,7 +279,7 @@ auto DefaultPreset::DrawUI(COM::IEngine& engine, HostUI& hostUI, float dt) -> CO
         // the frame it belongs to is open (RenderSystem's HUD overlay pass).
         hostUI.Submit(std::move(ui).End());
     }
-    return {};
+    return COM::Success;
 }
 
 } // namespace ZHLN::FallbackScene

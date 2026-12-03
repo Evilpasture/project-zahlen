@@ -37,7 +37,7 @@ class InteractionPlugin final : public COM::Implements<InteractionPlugin, COM::I
         : _config(config) {}
 
     auto OnStart(COM::IEngine*) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     auto OnTick(COM::IEngine* engine, float dt) noexcept -> COM::Result<void> override {
@@ -45,18 +45,18 @@ class InteractionPlugin final : public COM::Implements<InteractionPlugin, COM::I
             return COM::Error::NullArgument;
         }
         if (!_config.enabled) {
-            return {};
+            return COM::Success;
         }
         _layer.Tick(*engine, dt);
-        return {};
+        return COM::Success;
     }
 
     auto OnBeforeRender(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     void OnStop(COM::IEngine* engine) noexcept override {
@@ -87,7 +87,7 @@ ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result
             }
         });
     if (!checked.HasValue()) {
-        return checked.error;
+        return checked.Error();
     }
     auto* instance = new (std::nothrow) InteractionPlugin(parsed);
     if (instance == nullptr) {

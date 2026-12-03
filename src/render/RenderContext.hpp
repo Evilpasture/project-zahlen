@@ -9,7 +9,7 @@
 #include <Zahlen/Render/ValidationMode.hpp>
 #include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
-#include <Zahlen/Core/ErrorCode.hpp>
+#include <core/ErrorCode.hpp>
 #include <Zahlen/Core/Optional.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Math/Geometry2D.hpp>
@@ -42,6 +42,7 @@
 #include <string_view>
 #include <type_traits>
 #include <vector>
+#include <render/RenderOutcome.hpp>
 
 namespace ZHLN {
 

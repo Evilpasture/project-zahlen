@@ -163,14 +163,14 @@ template <typename T>
 }
 
 template <typename T>
-[[nodiscard]] auto AdoptArrayView(Result<IArrayView<T>*> raw) noexcept -> std::expected<Ref<IArrayView<T>>, ErrorCode> {
+[[nodiscard]] auto AdoptArrayView(Result<IArrayView<T>*> raw) noexcept -> std::expected<Ref<IArrayView<T>>, Error> {
     if (!raw.HasValue()) {
-        return std::unexpected(raw.error);
+        return std::unexpected(raw.Error());
     }
-    if (raw.value == nullptr) {
+    if (raw.Value() == nullptr) {
         return std::unexpected(Error::NullArgument);
     }
-    return Ref<IArrayView<T>>::Adopt(raw.value);
+    return Ref<IArrayView<T>>::Adopt(raw.Value());
 }
 
 template <typename T>
@@ -181,7 +181,7 @@ template <typename T>
 }
 
 template <typename T>
-[[nodiscard]] auto CollectArrayView(Result<IArrayView<T>*> raw) -> std::expected<std::vector<T>, ErrorCode> {
+[[nodiscard]] auto CollectArrayView(Result<IArrayView<T>*> raw) -> std::expected<std::vector<T>, Error> {
     auto adopted = AdoptArrayView<T>(raw);
     if (!adopted) {
         return std::unexpected(adopted.error());
@@ -196,7 +196,7 @@ template <typename T>
     return std::string(chars.data, chars.size);
 }
 
-[[nodiscard]] inline auto CollectStringView(Result<IArrayView<char>*> raw) -> std::expected<std::string, ErrorCode> {
+[[nodiscard]] inline auto CollectStringView(Result<IArrayView<char>*> raw) -> std::expected<std::string, Error> {
     auto adopted = AdoptArrayView<char>(raw);
     if (!adopted) {
         return std::unexpected(adopted.error());

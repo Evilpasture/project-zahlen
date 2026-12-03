@@ -5,8 +5,8 @@
 #include <RemoteAsset/AsyncAssetFetcher.hpp>
 #include <RemoteAsset/URLResolver.hpp>
 #include <Zahlen/Core/BatchResult.hpp>
+#include <Zahlen/Core/Reflection/EnumFormat.hpp>
 #include <Zahlen/Core/Platform.hpp>
-#include <Zahlen/Error.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
 #include <algorithm>
 #include <charconv>
@@ -23,6 +23,14 @@ namespace {
 inline constexpr char kUserAgent[] = "project-zahlen";
 inline constexpr char kAcceptAny[] = "*/*";
 
+// A transfer that never produced an HTTP answer -- DNS, TLS, the timeout, the
+// redirect limit, a cancel -- reaches a job as TransferFailed. HTTP's own
+// enumerator is not this layer's vocabulary, and its detail string already
+// names what stopped the transfer, so this is a collapse, not a translation.
+[[nodiscard]] constexpr auto TransportOutcome(const HTTP::Error) noexcept -> FetchError {
+    return FetchError::TransferFailed;
+}
+
 [[nodiscard]] auto MakeJob() -> FetchJob* {
     FetchJob* job = GetFetchJobPool().Create();
     job->refCount.store(0, std::memory_order::relaxed);
@@ -31,7 +39,7 @@ inline constexpr char kAcceptAny[] = "*/*";
     job->fetcher         = nullptr;
     job->validator       = nullptr;
     job->timeoutSeconds  = 30;
-    job->result          = std::unexpected(ErrorCode {});
+    job->result          = std::unexpected(FetchError {});
     return job;
 }
 
@@ -180,7 +188,7 @@ inline constexpr std::size_t kMaxFailureDetailBytes = 400;
 /// One candidate URL that did not produce the bytes, and what it answered.
 struct CandidateMiss {
     std::string url;
-    ErrorCode   error {};
+    FetchError   error {};
     //: The answer, already formatted: a status, a transfer category, a
     //: validator's byte count. Kept beside its own candidate, because the message
     //: the job reports is made of these.
@@ -190,7 +198,7 @@ struct CandidateMiss {
 /// Every candidate a job asked for its bytes: the URL that served them, and the
 /// ones that did not, each with its own error.
 ///
-/// This replaces a `std::string` capped at 400 bytes plus a single `ErrorCode`
+/// This replaces a `std::string` capped at 400 bytes plus a single `FetchError`
 /// overwritten by every attempt. The two could describe different candidates --
 /// the code was the last one's, the message started with the first one's -- and a
 /// candidate that failed in between left no trace at all.
@@ -267,7 +275,7 @@ auto AsyncAssetFetcher::Request(std::string_view uri, ValidatorFn validator, boo
     return *handle;
 }
 
-auto AsyncAssetFetcher::FetchSync(std::string_view uri, ValidatorFn validator) -> std::expected<FetchPayload, ErrorCode> {
+auto AsyncAssetFetcher::FetchSync(std::string_view uri, ValidatorFn validator) -> std::expected<FetchPayload, FetchError> {
     const ValidatorFn check    = (validator != nullptr) ? validator : Validators::AnyNonEmpty;
     const ResolvedURL resolved = ResolveURL(uri);
 
@@ -309,7 +317,7 @@ void AsyncAssetFetcher::WorkerTrampoline(void* arg) noexcept {
 void AsyncAssetFetcher::ExecuteJob(FetchJob* job) noexcept {
     if (job->cancelSignal.load(std::memory_order::relaxed)) {
         job->lastError = "cancelled";
-        job->result    = std::unexpected(HTTP::Error::TransferFailed);
+        job->result    = std::unexpected(FetchError::TransferFailed);
         job->isDone.store(true, std::memory_order::release);
         return;
     }
@@ -319,7 +327,7 @@ void AsyncAssetFetcher::ExecuteJob(FetchJob* job) noexcept {
     CandidateBatch attempts;
 
     for (const auto& url: job->candidates) {
-        const auto miss = [&attempts, &url](ErrorCode error, std::string detail) {
+        const auto miss = [&attempts, &url](FetchError error, std::string detail) {
             attempts.EmplaceError(CandidateMiss {.url = url, .error = error, .detail = std::move(detail)});
         };
         bool conditional = job->cached && job->cached->origin.url == url && (EntityTag(job->cached->origin.etag) || !job->cached->origin.lastModified.empty());
@@ -327,7 +335,7 @@ void AsyncAssetFetcher::ExecuteJob(FetchJob* job) noexcept {
         // entry evicted/replaced while the request was in flight needs bytes.
         for (int attempt = 0; attempt < 2; ++attempt) {
             if (job->cancelSignal.load(std::memory_order::relaxed)) {
-                miss(HTTP::Error::TransferFailed, "cancelled");
+                miss(FetchError::TransferFailed, "cancelled");
                 break;
             }
             HTTP::Request req {
@@ -347,11 +355,11 @@ void AsyncAssetFetcher::ExecuteJob(FetchJob* job) noexcept {
             }
             auto resp = HTTP::FetchDetailed(req);
             if (!resp) {
-                miss(resp.error().code, std::format("fetch failed ({}: {})", resp.error().code, resp.error().detail));
+                miss(TransportOutcome(resp.error().code), std::format("fetch failed ({}: {})", resp.error().code, resp.error().detail));
                 break;
             }
             if (job->cancelSignal.load(std::memory_order::relaxed)) {
-                miss(HTTP::Error::TransferFailed, "cancelled");
+                miss(FetchError::TransferFailed, "cancelled");
                 break;
             }
             if (conditional && IsRedirect(resp->statusCode)) {
@@ -445,12 +453,12 @@ void AsyncAssetFetcher::ExecuteJob(FetchJob* job) noexcept {
             detail += std::format("{}: {}", candidate.url, candidate.detail);
         });
         job->lastError = detail.empty() ? std::string("no candidate answered") : std::move(detail);
-        job->result    = std::unexpected(attempts.FirstError() != nullptr ? attempts.FirstError()->error : ErrorCode(HTTP::Error::ConnectionFailed));
+        job->result    = std::unexpected(attempts.FirstError() != nullptr ? attempts.FirstError()->error : FetchError::TransferFailed);
     }
     job->isDone.store(true, std::memory_order::release);
 }
 
-auto AsyncAssetFetcher::PollResult(FetchID handle) -> std::optional<std::expected<FetchPayload, ErrorCode>> {
+auto AsyncAssetFetcher::PollResult(FetchID handle) -> std::optional<std::expected<FetchPayload, FetchError>> {
     FetchJob* job = m_slotTable.GetJobAndRetain(handle);
     if (job == nullptr) {
         return std::nullopt;

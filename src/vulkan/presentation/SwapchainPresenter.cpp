@@ -4,6 +4,7 @@
 #include "vulkan/presentation/SwapchainPresenter.hpp"
 #include "vulkan/Rendering.hpp"
 #include <array>
+#include <core/ErrorCode.hpp>
 #include <cstdint>
 
 namespace ZHLN::Vk {

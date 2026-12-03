@@ -21,7 +21,6 @@
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Engine/Clock.hpp>
-#include <Zahlen/Error.hpp>
 #include <FileSystem/Paths.hpp>
 #include <Zahlen/HostAssets.hpp>
 #include <Zahlen/Input/Input.hpp>
@@ -43,7 +42,6 @@
 #include <string_view>
 #include <vector>
 #include <Zahlen/COM/LoggerView.hpp>
-
 
 namespace {
 
@@ -276,7 +274,7 @@ auto main(int argc, char* argv[]) -> int {
     LoadedAppLayerPlugin freecam = LoadOptionalRuntimePlugin("freecam", engine->Logger());
     if (freecam.layer) {
         if (const auto started = freecam.layer->OnStart(engine.Get()); !started.HasValue()) {
-            ZHLN::COM::LoggerView {engine->Logger()}.Warn("Optional freecam plugin failed to start: {}", started.error);
+            ZHLN::COM::LoggerView {engine->Logger()}.Warn("Optional freecam plugin failed to start: {}", started.Error());
             freecam.layer = {};
             freecam.library.Close();
         }
@@ -285,7 +283,7 @@ auto main(int argc, char* argv[]) -> int {
     RecoveryContext ctx {.engine = engine.Get(), .arena = BuildArena(*engine)};
     uint64_t callbackToken = 0;
     if (const auto reg = engine->AddDeviceLostCallback(&OnDeviceLost, &ctx); reg.HasValue()) {
-        callbackToken = reg.value;
+        callbackToken = reg.Value();
     }
 
     const uint32_t autoProvokeFrame = EnvironmentU32("ZHLN_PROVOKE_DEVICE_LOST_FRAME");
@@ -317,7 +315,7 @@ auto main(int argc, char* argv[]) -> int {
         if ((f9Down && !f9WasDown) || signalNow || autoNow) {
             ZHLN::COM::Log(engine->Logger(), "Recreating graphics device on frame {} (gen={}).", engine->CurrentFrame(), engine->DeviceGeneration());
             if (auto lost = engine->RecreateGraphicsDevice(); !lost.HasValue()) {
-                ZHLN::COM::LoggerView{engine->Logger()}.Error("Recovery failed: {}", lost.error);
+                ZHLN::COM::LoggerView{engine->Logger()}.Error("Recovery failed: {}", lost.Error());
                 engine->RequestClose();
                 break;
             }
@@ -336,7 +334,7 @@ auto main(int argc, char* argv[]) -> int {
         }
         const auto result = engine->Tick(dt);
         if (!result.HasValue()) {
-            ZHLN::COM::LoggerView{engine->Logger()}.Error("frame failed: {}", result.error);
+            ZHLN::COM::LoggerView{engine->Logger()}.Error("frame failed: {}", result.Error());
             if (freecam.layer) {
                 freecam.layer->OnStop(engine.Get());
                 freecam.layer = {};

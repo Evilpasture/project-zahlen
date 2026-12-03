@@ -3,7 +3,12 @@
 
 #pragma once
 
-// Zahlen/Core/ErrorDescribe.hpp
+// INTERNAL (src/engine/): not part of the public API. Public code uses
+// COM::Result<T, E> (Zahlen/Core/COM/Types.hpp) with per-subsystem E enums
+// and StringID for interned messages. Only src/engine/ and src/engine/com/
+// include this header; the com/ adapter translates to/from public E.
+
+// core/ErrorDescribe.hpp
 //
 // Compile-time anchored error reflection: an ErrorCode's category hash is
 // Hash32(Reflect::ScopedTypeName<E>()), and Reflect::kEnumEntries<E> already
@@ -24,7 +29,7 @@
 // registration copies names and messages into engine-owned storage, so
 // unloading a plugin DSO cannot leave a dangling pointer behind.
 
-#include <Zahlen/Core/ErrorCode.hpp>
+#include <core/ErrorCode.hpp>
 #include <cstdint>
 #include <format>
 #include <string>

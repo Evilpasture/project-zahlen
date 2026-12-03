@@ -28,7 +28,7 @@ namespace {
 
 struct UITreeTestSuite {
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> action_registry_bind_invoke_and_missing_ids() {
+        std::expected<void, ZHLN::Test::TestFailure> action_registry_bind_invoke_and_missing_ids() {
             ZHLN::GUI::ActionQueue       bus;
             ZHLN::GUI::ActionRegistry actions(bus);
             int                       saves = 0;
@@ -61,7 +61,7 @@ struct UITreeTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> property_store_round_trips_and_rejects_type_mismatch() {
+        std::expected<void, ZHLN::Test::TestFailure> property_store_round_trips_and_rejects_type_mismatch() {
             ZHLN::GUI::PropertyStore store;
             store.SetBool("post.enableSSR", true);
             store.SetFloat("camera.speed", 4.5f);
@@ -83,7 +83,7 @@ struct UITreeTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> render_ui_tree_walks_without_a_click() {
+        std::expected<void, ZHLN::Test::TestFailure> render_ui_tree_walks_without_a_click() {
             ZHLN::GUI::Context gui;
             ZHLN::GUI::Frame   frame = gui.BeginFrame(ZHLN::GUI::UIInput {.viewport = {640, 480}, .dt = 0.016f});
 
@@ -136,7 +136,7 @@ struct UITreeTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> find_insert_and_remove_use_the_same_ids_as_the_walk() {
+        std::expected<void, ZHLN::Test::TestFailure> find_insert_and_remove_use_the_same_ids_as_the_walk() {
             ZHLN::GUI::UINode root;
             root.id   = "panel";
             root.kind = ZHLN::GUI::NodeKind::Column;
@@ -185,7 +185,7 @@ struct UITreeTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> design_mode_does_not_invoke_and_accepts_a_selection() {
+        std::expected<void, ZHLN::Test::TestFailure> design_mode_does_not_invoke_and_accepts_a_selection() {
             ZHLN::GUI::Context gui;
             ZHLN::GUI::Frame   frame = gui.BeginFrame(ZHLN::GUI::UIInput {.viewport = {640, 480}, .dt = 0.016f});
 

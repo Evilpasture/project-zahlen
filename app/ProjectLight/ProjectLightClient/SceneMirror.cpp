@@ -18,7 +18,6 @@
 #include <Zahlen/Engine/SceneResources.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
-#include <Zahlen/Error.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Camera.hpp>
@@ -246,7 +245,7 @@ void SpawnOrUpdatePartEntity(COM::IEngine& engine, SceneMirrorState& state, Repl
         matCfg.roughness              = object.roughness;
         matCfg.metallic               = object.metallic;
         if (const auto reg = engine.Graphics()->RegisterMaterial(matOverride, matCfg); !reg.HasValue()) {
-            ZHLN::Log<ZHLN::LogSeverity::Warning>("Could not create material for '{}': {}", object.name, reg.error);
+            ZHLN::Log<ZHLN::LogSeverity::Warning>("Could not create material for '{}': {}", object.name, ZHLN::COM::FormatError(reg.Error()));
             matOverride = MaterialID {};
         }
 
@@ -339,11 +338,11 @@ void SpawnOrUpdatePartEntity(COM::IEngine& engine, SceneMirrorState& state, Repl
 
     if (object.visualDirty && object.materialId != MaterialID {}) {
         if (auto material = engine.Graphics()->FindMaterial(object.materialId); material.HasValue()) {
-            material.value.baseColor = {object.color.x, object.color.y, object.color.z, 1.0f - object.transparency};
-            material.value.emissive  = {object.color.x * object.emission, object.color.y * object.emission, object.color.z * object.emission};
-            material.value.roughness = object.roughness;
-            material.value.metallic  = object.metallic;
-            (void)engine.Graphics()->RegisterMaterial(object.materialId, material.value);
+            material.Value().baseColor = {object.color.x, object.color.y, object.color.z, 1.0f - object.transparency};
+            material.Value().emissive  = {object.color.x * object.emission, object.color.y * object.emission, object.color.z * object.emission};
+            material.Value().roughness = object.roughness;
+            material.Value().metallic  = object.metallic;
+            (void)engine.Graphics()->RegisterMaterial(object.materialId, material.Value());
         }
         if (auto* pbr = entities.Get<Components::PBRComponent>(entity)) {
             pbr->roughness = object.roughness;
@@ -676,7 +675,7 @@ void SceneMirror::UpdateLocalController(COM::IEngine& engine, SceneMirrorState& 
         .maxSlopeAngle = RadF {std::numbers::pi_v<float> / 4.0f},
     };
     const auto charRes        = sim.CreateCharacter(capsule, charRole);
-    state.localControllerBody = charRes.HasValue() ? charRes.value : Physics::CharacterID {};
+    state.localControllerBody = charRes.HasValue() ? charRes.Value() : Physics::CharacterID {};
     if (state.localControllerBody == Physics::CharacterID {}) {
         ZHLN::COM::LoggerView{engine.Logger()}.Warn("Could not create the local player CharacterVirtual body.");
         return;
@@ -708,8 +707,8 @@ void SceneMirror::UpdateLocalCharacterParts(COM::IEngine& engine, SceneMirrorSta
     // `bodyState` rather than `state`: in this file `state` is the session view.
     auto& sim = *engine.Simulation();
     const auto bodyStateResult = sim.BodyState(state.localControllerBody);
-    if (!bodyStateResult.HasValue() || !bodyStateResult.value.valid) return;
-    const auto& bodyState    = bodyStateResult.value;
+    if (!bodyStateResult.HasValue() || !bodyStateResult.Value().valid) return;
+    const auto& bodyState    = bodyStateResult.Value();
     const FVec3 rootPosition = bodyState.currentPosition.Cast<float>();
     const Quat  rootRotation = movement->orientation.Normalized();
     const FVec3 velocity     = sim.CharacterVelocity(state.localControllerBody);

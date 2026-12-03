@@ -216,7 +216,7 @@ struct MeshShaderTestSuite {
         //
         // This is the exact code path both zcook and the runtime glTF importer
         // use, so a regression here corrupts every cooked asset.
-        std::expected<void, ZHLN::ErrorCode> meshlet_partitioning_invariants() {
+        std::expected<void, ZHLN::Test::TestFailure> meshlet_partitioning_invariants() {
             static_assert(sizeof(ZHLN::MeshletDesc) == 60u, "cooked .zmesh MeshletDesc record stride");
             static_assert(ZHLN::kMeshletMaxTriangles % 4 == 0, "meshoptimizer requires max_triangles to be a multiple of 4");
             static_assert(ZHLN::kMeshletMaxVertices <= 255, "micro indices are 8 bit");
@@ -332,7 +332,7 @@ struct MeshShaderTestSuite {
         // Regression guard: procedural geometry originally shipped without
         // meshlets, so a scene built from CreateBox()/CreatePlane() silently
         // stayed on the vertex pipeline and the mesh path was never exercised.
-        std::expected<void, ZHLN::ErrorCode> procedural_meshes_carry_meshlet_streams() {
+        std::expected<void, ZHLN::Test::TestFailure> procedural_meshes_carry_meshlet_streams() {
             auto engine      = CreateTestEngine();
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(MeshShaderTestError::EngineInitFailed);
@@ -372,7 +372,7 @@ struct MeshShaderTestSuite {
         // ====================================================================
         // 3. Create-time config actually selects the geometry path
         // ====================================================================
-        std::expected<void, ZHLN::ErrorCode> mesh_shading_follows_engine_config() {
+        std::expected<void, ZHLN::Test::TestFailure> mesh_shading_follows_engine_config() {
             auto enabledEngine = ZHLN::Test::Headless::AcquireEngine(ZHLN::Test::Headless::EngineOptions {
                 .appName           = "Headless Mesh Shader Test",
                 .width             = 320,
@@ -417,7 +417,7 @@ struct MeshShaderTestSuite {
         // ====================================================================
         // 4. Mesh path and vertex path must rasterise the same image
         // ====================================================================
-        std::expected<void, ZHLN::ErrorCode> mesh_and_vertex_paths_render_identically() {
+        std::expected<void, ZHLN::Test::TestFailure> mesh_and_vertex_paths_render_identically() {
             auto acquire = [](bool meshShading) {
                 return ZHLN::Test::Headless::AcquireEngine(ZHLN::Test::Headless::EngineOptions {
                     .appName           = "Headless Mesh Shader Test",
@@ -439,7 +439,7 @@ struct MeshShaderTestSuite {
 
             // Declared (not deduced) return: every path returns, so a missing
             // camera fails the test instead of flowing off the end (-Wreturn-type).
-            auto setupScene = [](ZHLN::COM::IEngine& engine) -> std::expected<void, ZHLN::ErrorCode> {
+            auto setupScene = [](ZHLN::COM::IEngine& engine) -> std::expected<void, ZHLN::Test::TestFailure> {
                 auto& rc = *engine.Graphics();
 
                 // --- Determinism ---------------------------------------------
@@ -463,7 +463,7 @@ struct MeshShaderTestSuite {
                     cameraPose.fovDegrees   = 60.0f;
                 });
                 if (!ZHLN::Test::ExpectTrue(camOk)) {
-                    return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                    return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
                 }
 
                 // Boxes at different depths and offsets: covers front faces, faces
@@ -629,7 +629,7 @@ struct MeshShaderTestSuite {
             bool        sphere;
         };
 
-        std::expected<void, ZHLN::ErrorCode> meshlet_closeup_no_black_hole() {
+        std::expected<void, ZHLN::Test::TestFailure> meshlet_closeup_no_black_hole() {
             auto acquire = [](bool meshShading) {
                 return ZHLN::Test::Headless::AcquireEngine(ZHLN::Test::Headless::EngineOptions{
                     .appName = "Headless Meshlet Closeup",
@@ -650,7 +650,7 @@ struct MeshShaderTestSuite {
 
             // Declared (not deduced) return: every path returns, so a missing
             // camera fails the test instead of flowing off the end (-Wreturn-type).
-            auto setupCloseup = [](ZHLN::COM::IEngine& engine, const CloseupSubject& subject) -> std::expected<void, ZHLN::ErrorCode> {
+            auto setupCloseup = [](ZHLN::COM::IEngine& engine, const CloseupSubject& subject) -> std::expected<void, ZHLN::Test::TestFailure> {
                 (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(engine, [&](auto& sceneCapture) {
                     sceneCapture.fullBright             = true;
                     sceneCapture.screenSpaceReflections = false;
@@ -681,7 +681,7 @@ struct MeshShaderTestSuite {
                     cam.position = closeupPos;
                 });
                 if (!ZHLN::Test::ExpectTrue(camOk)) {
-                    return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                    return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
                 }
                 // The closeup pose is chosen by the branch above: the write-back belongs
                 // after it, or the engine renders the pre-branch framing.
@@ -795,7 +795,7 @@ struct MeshShaderTestSuite {
         // CullNone, yet the task shader used to reject the whole meshlet before
         // rasterization. A flat plane's meshopt cone cutoff is ~0, so the
         // sphere-cone test really does reject this plane without the fix.
-        std::expected<void, ZHLN::ErrorCode> double_sided_backplane_matches_vertex_path() {
+        std::expected<void, ZHLN::Test::TestFailure> double_sided_backplane_matches_vertex_path() {
             auto acquire = [](bool meshShading) {
                 return ZHLN::Test::Headless::AcquireEngine(ZHLN::Test::Headless::EngineOptions {
                     .appName = "Headless Double Sided Meshlet",

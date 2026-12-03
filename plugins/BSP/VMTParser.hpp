@@ -3,7 +3,6 @@
 
 #pragma once
 
-#include <Zahlen/Error.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
 #include <expected>
@@ -63,7 +62,7 @@ struct VMTMaterial {
 // is where Source materials keep their $bumpmap and friends; "proxies" and the
 // legacy DX7/DX8 variants are ignored. Derives the material's fields from the
 // final parameter set.
-[[nodiscard]] auto ParseVMT(std::string_view text) -> std::expected<VMTMaterial, ErrorCode>;
+[[nodiscard]] auto ParseVMT(std::string_view text) -> std::expected<VMTMaterial, VMTError>;
 
 // Loads a patch material's "include" target: given the path as written in the
 // file, returns the .vmt text, or nullopt when the file is absent.
@@ -74,6 +73,6 @@ using VmtIncludeLoader = std::function<std::optional<std::string>(std::string_vi
 // material with the patch's own keys, then its "add", then its "replace"
 // entries layered on top. Up to four indirections are followed, matching the
 // loader's previous bound.
-[[nodiscard]] auto ResolveVmtMaterial(std::string_view text, const VmtIncludeLoader& loadInclude) -> std::expected<VMTMaterial, ErrorCode>;
+[[nodiscard]] auto ResolveVmtMaterial(std::string_view text, const VmtIncludeLoader& loadInclude) -> std::expected<VMTMaterial, VMTError>;
 
 } // namespace ZHLN::BSP

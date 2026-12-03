@@ -75,7 +75,7 @@ struct DescriptorHeapsParallelSuite {
         // MainPass1 records its draws into parallel secondary command buffers
         // that inherit the primary's descriptor-heap bindings.
         // ====================================================================
-        std::expected<void, ZHLN::ErrorCode> secondary_command_buffers_inherit_and_draw_from_heaps() {
+        std::expected<void, ZHLN::Test::TestFailure> secondary_command_buffers_inherit_and_draw_from_heaps() {
             auto engine      = DescriptorHeapsParallelSuite::CreateTestEngine();
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(DescriptorHeapsParallelTestError::EngineInitFailed);
@@ -92,7 +92,7 @@ struct DescriptorHeapsParallelSuite {
                 cameraPose.fovDegrees   = 60.0f;
             });
             if (!ZHLN::Test::ExpectTrue(camOk)) {
-                return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
 
             // 4 strongly separated material colors.

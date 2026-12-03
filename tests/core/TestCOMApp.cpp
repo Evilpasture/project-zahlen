@@ -8,7 +8,6 @@
 #include <Zahlen/COM/IPlugin.hpp>
 #include <Zahlen/COM/IState.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
-#include <Zahlen/Core/ErrorCode.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <chrono>
 #include <memory>
@@ -45,19 +44,19 @@ class InlinePlugin final : public COM::Implements<InlinePlugin, COM::IAppLayer> 
 
     auto OnStart(COM::IEngine*) noexcept -> COM::Result<void> override {
         _events->push_back("plugin:start");
-        return {};
+        return COM::Success;
     }
     auto OnTick(COM::IEngine* e, float) noexcept -> COM::Result<void> override {
         _events->push_back("plugin:tick@" + std::to_string(e->CurrentFrame()));
-        return {};
+        return COM::Success;
     }
     auto OnBeforeRender(COM::IEngine* e, float) noexcept -> COM::Result<void> override {
         _events->push_back("plugin:before@" + std::to_string(e->CurrentFrame()));
-        return {};
+        return COM::Success;
     }
     auto OnAfterTick(COM::IEngine* e, float) noexcept -> COM::Result<void> override {
         _events->push_back("plugin:after@" + std::to_string(e->CurrentFrame()));
-        return {};
+        return COM::Success;
     }
     void OnStop(COM::IEngine*) noexcept override { _events->push_back("plugin:stop"); }
 
@@ -110,7 +109,7 @@ void test_com_app_runs_layers_and_update() {
         }
     });
     if (!result) {
-        ExpectTrue(result.error() != ErrorCode {});
+        ExpectTrue(result.error() != AppError {});
         ExpectTrue(events.empty());
         return;
     }
@@ -163,7 +162,7 @@ void test_com_app_max_frames_after_tick_and_iapp_layer() {
                             });
     ExpectTrue(pluginDestroyed);
     if (!result) {
-        ExpectTrue(result.error() != ErrorCode {});
+        ExpectTrue(result.error() != AppError {});
         ExpectTrue(events.empty());
         return;
     }

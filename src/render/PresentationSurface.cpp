@@ -6,6 +6,7 @@
 #include "vulkan/Rendering.hpp"
 #include <Zahlen/Log.hpp>
 #include "vulkan/VulkanLog.hpp"
+#include <core/ErrorCode.hpp>
 
 
 namespace {

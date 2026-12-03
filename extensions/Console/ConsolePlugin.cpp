@@ -43,7 +43,7 @@ class ConsolePlugin final : public COM::Implements<ConsolePlugin, COM::IAppLayer
     auto OnStart(COM::IEngine*) noexcept -> COM::Result<void> override {
         // GameConsole is default-constructed as a member; no engine state to
         // acquire. The host writes entries and reads history directly.
-        return {};
+        return COM::Success;
     }
 
     auto OnTick(COM::IEngine* engine, float) noexcept -> COM::Result<void> override {
@@ -51,20 +51,20 @@ class ConsolePlugin final : public COM::Implements<ConsolePlugin, COM::IAppLayer
             return COM::Error::NullArgument;
         }
         if (!_config.enabled) {
-            return {};
+            return COM::Success;
         }
         // Console input is pumped by the host through ConsoleDebugger::Execute
         // or its own UI; the layer only owns the instance here.
         (void)_console.ConsumeScroll();
-        return {};
+        return COM::Success;
     }
 
     auto OnBeforeRender(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     void OnStop(COM::IEngine*) noexcept override {}
@@ -91,7 +91,7 @@ ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result
             }
         });
     if (!checked.HasValue()) {
-        return checked.error;
+        return checked.Error();
     }
     auto* instance = new (std::nothrow) ConsolePlugin(parsed);
     if (instance == nullptr) {

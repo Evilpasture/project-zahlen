@@ -45,7 +45,7 @@ namespace {
         .supportingVolume = Physics::Plane {{0.0f, 1.0f, 0.0f}, -config.GetLifterOffsetY()},
     };
     const auto res = sim.CreateCharacter(MakeDualCollider(config), role);
-    return res.HasValue() ? res.value : Physics::CharacterID {};
+    return res.HasValue() ? res.Value() : Physics::CharacterID {};
 }
 
 [[nodiscard]] auto FindActiveCamera(const COM::IEntities& entities) -> Entity {

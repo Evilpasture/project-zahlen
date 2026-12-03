@@ -1214,8 +1214,8 @@ void ClientSession::SendRealtimeFrame(COM::IEngine& engine) {
     auto& physics = *engine.Simulation();
     if (m_localController != Entity {} && m_localControllerBody != Physics::CharacterID {}) {
         const auto movement = entities.Get<Character::MovementComponent>(m_localController);
-        if (const auto bodyState = physics.BodyState(m_localControllerBody); bodyState.HasValue() && bodyState.value.valid) {
-            const auto& state    = bodyState.value;
+        if (const auto bodyState = physics.BodyState(m_localControllerBody); bodyState.HasValue() && bodyState.Value().valid) {
+            const auto& state    = bodyState.Value();
             const Quat  rotation = (movement != nullptr ? movement->orientation : Quat {state.currentRotation}).Normalized();
             const FVec3 velocity = physics.CharacterVelocity(m_localControllerBody);
             owned.Set("controllerState", FloatArray({
@@ -1241,12 +1241,12 @@ void ClientSession::SendRealtimeFrame(COM::IEngine& engine) {
             haveState = true;
         } else if (const Entity entity = m_index.Find(uid); entity != Entity {} && entities.IsAlive(entity)) {
             if (const Physics::BodyID bodyID = EntityPhysicsBodyID(entities, entity); bodyID != Physics::BodyID {}) {
-                if (const auto bodyState = physics.BodyState(bodyID); bodyState.HasValue() && bodyState.value.valid) {
-                    const auto& snapshot = bodyState.value;
+                if (const auto bodyState = physics.BodyState(bodyID); bodyState.HasValue() && bodyState.Value().valid) {
+                    const auto& snapshot = bodyState.Value();
                     transform.position   = snapshot.currentPosition.Cast<float>();
                     transform.rotation   = Quat {snapshot.currentRotation};
                     if (const auto vel = physics.BodyLinearVelocity(bodyID); vel.HasValue()) {
-                        transform.linearVelocity = vel.value;
+                        transform.linearVelocity = vel.Value();
                     }
                     haveState = true;
                 }

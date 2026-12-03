@@ -22,7 +22,7 @@
 
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/Description.hpp>
-#include <Zahlen/Core/ErrorCode.hpp>
+#include <core/ErrorCode.hpp>
 #include <engine/Frame.hpp>
 
 #include <cstddef>

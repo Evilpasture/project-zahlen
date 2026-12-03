@@ -4,7 +4,7 @@
 #include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 namespace ZHLN::CombatFX {
-auto System::SpawnImpact(COM::IEngine& engine, const FVec3& point, const FVec3& normal, uint32_t surfaceId) -> std::expected<void, ErrorCode> {
+auto System::SpawnImpact(COM::IEngine& engine, const FVec3& point, const FVec3& normal, uint32_t surfaceId) -> std::expected<void, COM::Error> {
     if (!std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(point.z) || !std::isfinite(normal.LengthSquared()) ||
         normal.LengthSquared() < 1e-10f)
         return std::unexpected(COM::Error::InvalidArgument);

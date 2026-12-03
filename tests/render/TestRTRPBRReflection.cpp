@@ -212,9 +212,9 @@ struct RTRPBRReflectionTestSuite {
     }
 
     static auto MakeMat(ZHLN::COM::IEngine& engine, float metallic, float roughness, ZHLN::FVec4 base, ZHLN::FVec4 emissive = ZHLN::FVec4 {0.0f, 0.0f, 0.0f, 1.0f})
-        -> std::expected<ZHLN::MaterialID, ZHLN::ErrorCode> {
+        -> std::expected<ZHLN::MaterialID, ZHLN::Test::TestFailure> {
         const auto mat = ZHLN::Test::Scene::MakeMat(engine, base, roughness, metallic, emissive.XYZ());
-        if (!mat) return std::unexpected(ZHLN::ErrorCode(RTRPBRError::MaterialCreationFailed));
+        if (!mat) return std::unexpected(RTRPBRError::MaterialCreationFailed);
         return mat;
     }
 
@@ -260,7 +260,7 @@ struct RTRPBRReflectionTestSuite {
         uint32_t                           lostBefore = 0;
     };
 
-    static auto Boot() -> std::expected<Session, ZHLN::ErrorCode> {
+    static auto Boot() -> std::expected<Session, ZHLN::Test::TestFailure> {
         Session s;
         s.engine = CreateTestEngine();
         if (!s.engine) {
@@ -285,7 +285,7 @@ struct RTRPBRReflectionTestSuite {
         return s;
     }
 
-    static auto EnableRTR(Session& s) -> std::expected<void, ZHLN::ErrorCode> {
+    static auto EnableRTR(Session& s) -> std::expected<void, ZHLN::Test::TestFailure> {
         SetReflectionFlags(*s.engine, 0, 1);
         if (!TickFrames(*s.engine, 4, s.lostBefore)) {
             return std::unexpected(RTRPBRError::DeviceLostDuringTest);
@@ -293,7 +293,7 @@ struct RTRPBRReflectionTestSuite {
         return {};
     }
 
-    static auto CaptureRTR(Session& s, std::string_view path) -> std::expected<RgbImage, ZHLN::ErrorCode> {
+    static auto CaptureRTR(Session& s, std::string_view path) -> std::expected<RgbImage, ZHLN::Test::TestFailure> {
         if (!TickFrames(*s.engine, 2, s.lostBefore)) {
             return std::unexpected(RTRPBRError::DeviceLostDuringTest);
         }
@@ -309,7 +309,7 @@ struct RTRPBRReflectionTestSuite {
     }
 
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> rtr_metallic_f0_tints_white_source() {
+        std::expected<void, ZHLN::Test::TestFailure> rtr_metallic_f0_tints_white_source() {
             auto session = Boot();
             if (!session) {
                 return std::unexpected(session.error());
@@ -381,7 +381,7 @@ struct RTRPBRReflectionTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> rtr_roughness_monotone_reflection_energy() {
+        std::expected<void, ZHLN::Test::TestFailure> rtr_roughness_monotone_reflection_energy() {
             auto session = Boot();
             if (!session) {
                 return std::unexpected(session.error());
@@ -447,7 +447,7 @@ struct RTRPBRReflectionTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> rtr_chrome_preserves_emitter_hue() {
+        std::expected<void, ZHLN::Test::TestFailure> rtr_chrome_preserves_emitter_hue() {
             auto session = Boot();
             if (!session) {
                 return std::unexpected(session.error());
@@ -497,7 +497,7 @@ struct RTRPBRReflectionTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> rtr_live_pbr_patch_retints_same_tile() {
+        std::expected<void, ZHLN::Test::TestFailure> rtr_live_pbr_patch_retints_same_tile() {
             auto session = Boot();
             if (!session) {
                 return std::unexpected(session.error());
@@ -521,7 +521,7 @@ struct RTRPBRReflectionTestSuite {
             }
 
             auto reg = s.engine->Entities();
-            auto  captureTile = [&](const char* path, float metallic, float roughness) -> std::expected<RegionStats, ZHLN::ErrorCode> {
+            auto  captureTile = [&](const char* path, float metallic, float roughness) -> std::expected<RegionStats, ZHLN::Test::TestFailure> {
                 if (!reg->Patch<ZHLN::Components::PBRComponent>(tile, [&](auto& pbr) {
                         pbr.metallic  = metallic;
                         pbr.roughness = roughness;
@@ -582,7 +582,7 @@ struct RTRPBRReflectionTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> rtr_metal_palette_channel_order() {
+        std::expected<void, ZHLN::Test::TestFailure> rtr_metal_palette_channel_order() {
             auto session = Boot();
             if (!session) {
                 return std::unexpected(session.error());

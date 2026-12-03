@@ -8,6 +8,7 @@
 #include <Zahlen/Log.hpp>
 #include <algorithm>
 #include <array>
+#include <core/ErrorCode.hpp>
 #include <cstddef>
 #include <utility>
 

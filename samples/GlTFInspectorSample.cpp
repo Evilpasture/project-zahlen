@@ -19,7 +19,6 @@
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/ConfigCli.hpp>
-#include <Zahlen/Error.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Engine/Clock.hpp>
@@ -48,7 +47,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-
 
 namespace {
 
@@ -134,7 +132,7 @@ struct InspectorState {
 
         ZHLN::FVec3 bmin {-1.0f, -1.0f, -1.0f};
         ZHLN::FVec3 bmax {1.0f, 1.0f, 1.0f};
-        if (const auto b = engine->Assets()->GetPrefabBounds(uploaded->hash); b.HasValue() && b.value.hasParts) { bmin = b.value.min; bmax = b.value.max; }
+        if (const auto b = engine->Assets()->GetPrefabBounds(uploaded->hash); b.HasValue() && b.Value().hasParts) { bmin = b.Value().min; bmax = b.Value().max; }
         const ZHLN::FVec3 center = (bmin + bmax) * 0.5f;
         const float radius = std::max((bmax - bmin).Length() * 0.5f, 0.5f);
 
@@ -145,14 +143,14 @@ struct InspectorState {
             ents.Patch<ZHLN::Components::TransformComponent>(orbitPivot, [&](auto& t) { t.position = center; });
         }
         const auto camOpt = ents.SingletonEntity<ZHLN::Components::MainCameraTagComponent>();
-        const ZHLN::Entity cam = camOpt.HasValue() ? camOpt.value : ZHLN::Entity{};
+        const ZHLN::Entity cam = camOpt.HasValue() ? camOpt.Value() : ZHLN::Entity{};
         if (cam != ZHLN::Entity {}) {
             ZHLN::CameraRig::TargetComponent rig {};
             rig.target         = orbitPivot;
             rig.targetOffset   = ZHLN::FVec3::Zero();
             rig.distance       = std::max(radius * 2.4f, 1.5f);
             rig.targetDistance = rig.distance;
-            ents.Attach(camOpt.value, rig);
+            ents.Attach(camOpt.Value(), rig);
         }
 
         document       = std::move(*doc);
@@ -301,7 +299,7 @@ auto main(int argc, char* argv[]) -> int {
 
         const auto result = engine->Tick(dt);
         if (!result.HasValue()) {
-            ZHLN::Log<ZHLN::LogSeverity::Error>("frame failed: {}", result.error);
+            ZHLN::Log<ZHLN::LogSeverity::Error>("frame failed: {}", result.Error());
             state.ClearModel();
             return EXIT_FAILURE;
         }

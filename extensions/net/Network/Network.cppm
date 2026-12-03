@@ -42,7 +42,6 @@ module;
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/ECS/Entity.hpp>
-#include <Zahlen/Error.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <algorithm>
 #include <array>
@@ -596,8 +595,8 @@ class ClientReplicator {
   public:
     HashMap<uint64_t, Entity> uidToEntityMap;
 
-    auto ApplyInitialObjects(COM::IEntities& entities, std::span<const uint8_t> payload) noexcept -> std::expected<void, ErrorCode>;
-    auto ApplyPhysicsBatch(COM::IEntities& entities, std::span<const uint8_t> payload) noexcept -> std::expected<void, ErrorCode>;
+    auto ApplyInitialObjects(COM::IEntities& entities, std::span<const uint8_t> payload) noexcept -> std::expected<void, Error>;
+    auto ApplyPhysicsBatch(COM::IEntities& entities, std::span<const uint8_t> payload) noexcept -> std::expected<void, Error>;
 
   private:
     auto GetOrCreateEntity(COM::IEntities& entities, uint64_t uid) -> Entity;
@@ -617,11 +616,11 @@ class ZHLN_STATIC_API Client {
     Client(Client&&) noexcept;
     auto operator=(Client&&) noexcept -> Client&;
 
-    [[nodiscard]] auto Connect(std::string_view host, uint16_t port, uint64_t userId, std::string_view token) noexcept -> std::expected<void, ErrorCode>;
+    [[nodiscard]] auto Connect(std::string_view host, uint16_t port, uint64_t userId, std::string_view token) noexcept -> std::expected<void, Error>;
     void               Disconnect() noexcept;
 
-    [[nodiscard]] auto PollEvents(COM::IEntities& entities) noexcept -> std::expected<void, ErrorCode>;
-    [[nodiscard]] auto PollEvents(COM::IEngine& engine) noexcept -> std::expected<void, ErrorCode>;
+    [[nodiscard]] auto PollEvents(COM::IEntities& entities) noexcept -> std::expected<void, Error>;
+    [[nodiscard]] auto PollEvents(COM::IEngine& engine) noexcept -> std::expected<void, Error>;
     void               SendInputs(bool forward, bool backward, bool left, bool right, bool jump, float yaw) noexcept;
 
     [[nodiscard]] bool IsConnected() const noexcept;

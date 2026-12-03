@@ -34,7 +34,6 @@
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/ConfigCli.hpp>
-#include <Zahlen/Error.hpp>
 #include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Core/String.hpp>
@@ -91,7 +90,6 @@ import ZHLN.ProceduralAnimation;
 #include <vector>
 #include <Zahlen/COM/LoggerView.hpp>
 
-
 namespace {
 
 using ZHLN::FVec3;
@@ -125,7 +123,6 @@ inline constexpr std::string_view kFallbackRigPath = "ProceduralAnimationBaseRig
     }
     return out;
 }
-
 
 // --- Captured mouse, crosshair, crosshair pick ----------------------------------
 
@@ -1259,7 +1256,6 @@ auto main(int argc, char* argv[]) -> int {
         return EXIT_SUCCESS;
     }
 
-
     static ZHLN::CrashState crashState;
     ZHLN::SetupSignalHandler(crashState);
     ZHLN::TaskSystem::Scope taskScope;
@@ -1437,7 +1433,7 @@ auto main(int argc, char* argv[]) -> int {
 
     FVec3 boundsMin {-50.0f, -10.0f, -50.0f};
     FVec3 boundsMax {50.0f, 50.0f, 50.0f};
-    if (const auto b = engine->Assets()->GetPrefabBounds(worldPrefabHash); b.HasValue() && b.value.hasParts) { boundsMin = b.value.min; boundsMax = b.value.max; }
+    if (const auto b = engine->Assets()->GetPrefabBounds(worldPrefabHash); b.HasValue() && b.Value().hasParts) { boundsMin = b.Value().min; boundsMax = b.Value().max; }
     const float mapRadius = std::max((boundsMax - boundsMin).Length() * 0.5f, 10.0f);
     g_voidTracker.Arm(boundsMin);
 
@@ -1506,11 +1502,11 @@ auto main(int argc, char* argv[]) -> int {
                 .maxSlopeAngle    = ZHLN::RadF {(std::numbers::pi_v<float> / 180.0f) * 50.0f},
                 .supportingVolume = ZHLN::Physics::Plane {{0.0f, 1.0f, 0.0f}, -playerHull.GetLifterOffsetY()},
             });
-        if (!bodyRes.HasValue() || bodyRes.value == ZHLN::Physics::CharacterID {}) {
+        if (!bodyRes.HasValue() || bodyRes.Value() == ZHLN::Physics::CharacterID {}) {
             ZHLN::Log<ZHLN::LogSeverity::Error>("Failed to create the player CharacterVirtual body.");
             return EXIT_FAILURE;
         }
-        const ZHLN::Physics::CharacterID playerBody = bodyRes.value;
+        const ZHLN::Physics::CharacterID playerBody = bodyRes.Value();
 
         const ZHLN::Mat4x4 playerWorld = ZHLN::ComposeTransform(spawnCenter, ZHLN::Quat::Identity(), FVec3::One());
         g_player = reg.Spawn(
@@ -1671,7 +1667,7 @@ auto main(int argc, char* argv[]) -> int {
         }
 
         if (auto tick = engine->Tick(dt); !tick.HasValue()) {
-            ZHLN::Log<ZHLN::LogSeverity::Error>("frame failed: {}", tick.error);
+            ZHLN::Log<ZHLN::LogSeverity::Error>("frame failed: {}", tick.Error());
             break;
         }
         UpdatePlayerRigAmbientCube(*engine);

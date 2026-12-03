@@ -9,7 +9,7 @@
 #include "vulkan/presentation/PresentPacer.hpp"
 #include "vulkan/PresentationOutcome.hpp"
 #include <Zahlen/Render/PresentTiming.hpp>
-#include <Zahlen/Error.hpp>
+#include <core/Error.hpp>
 #include <cstdint>
 #include <optional>
 #include <span>

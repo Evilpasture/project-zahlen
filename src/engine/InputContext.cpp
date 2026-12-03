@@ -4,6 +4,7 @@
 #include <Zahlen/Core/EnumFlags.hpp>
 #include <Zahlen/Core/Reflection/Enums.hpp>
 #include "InputContext.hpp"
+#include <core/ErrorCode.hpp>
 #include <ecs/EventBus.hpp>
 #include <algorithm>
 #include <charconv>

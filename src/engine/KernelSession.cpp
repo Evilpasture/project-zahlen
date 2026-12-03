@@ -7,6 +7,7 @@
 #include "Platform.hpp"
 #include "tty/TTYBackend.hpp"
 #include <audio/Audio.hpp>
+#include <core/ErrorCode.hpp>
 #include <engine/AssetManager.hpp>
 #include "KernelSession.hpp"
 #include "InputContext.hpp"
@@ -25,6 +26,7 @@
 #include <new>
 #include <vector>
 #include "render/RenderLog.hpp"
+#include <render/RenderOutcome.hpp>
 
 namespace ZHLN {
 

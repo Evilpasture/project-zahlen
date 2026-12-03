@@ -9,7 +9,7 @@
 //
 // The value types on this boundary are the same ones the native API uses:
 // ZHLN::Lua::Budget is a fixed-layout config node, and ZHLN::Lua::Error is
-// the Lua error enum carried inside COM::ErrorCode.
+// the Lua error enum carried inside COM::Error.
 
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/COM/ArrayView.hpp>
@@ -19,7 +19,6 @@
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/COM/Types.hpp>
 #include <Zahlen/Core/Description.hpp>
-#include <Zahlen/Core/ErrorCode.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -66,16 +65,17 @@ struct IVirtualMachine: COM::IObject {
     [[nodiscard]] virtual auto LastErrorDetailRaw() const noexcept -> COM::Result<COM::IArrayView<char>*>                      = 0;
 
     // Ergonomic wrapper compiled in the consumer TU, never on the wire.
-    [[nodiscard]] auto LastErrorDetail() const -> std::expected<std::string, ErrorCode> {
+    // These two wrap the raw COM calls and fail exactly the way those calls
+    // fail: a null chunk, a released view, a subsystem that logged its reason.
+    // Translating that into the script-level Error below would invent a
+    // diagnosis (SyntaxError? RuntimeError?) the wrapper cannot make.
+    [[nodiscard]] auto LastErrorDetail() const -> std::expected<std::string, COM::Error> {
         return COM::CollectStringView(LastErrorDetailRaw());
     }
 
-    [[nodiscard]] auto ExecuteString(std::string_view code, std::string_view chunkName) noexcept -> std::expected<void, ErrorCode> {
-        const auto result = ExecuteStringRaw(COM::StringView(code), COM::StringView(chunkName));
-        if (!result.HasValue()) {
-            return std::unexpected(result.error);
-        }
-        return {};
+    [[nodiscard]] auto ExecuteString(std::string_view code, std::string_view chunkName) noexcept
+        -> std::expected<void, COM::Error> {
+        return ExecuteStringRaw(COM::StringView(code), COM::StringView(chunkName));
     }
 
   protected:
@@ -88,15 +88,14 @@ struct IPlugin: COM::IObject {
     [[nodiscard]] virtual auto CreateVirtualMachineRaw(const COM::ChainInNode* config) noexcept -> COM::Result<IVirtualMachine*> = 0;
 
     [[nodiscard]] auto CreateVirtualMachine(const COM::ChainInNode* config) noexcept
-        -> std::expected<COM::Ref<IVirtualMachine>, ErrorCode> {
+        -> std::expected<COM::Ref<IVirtualMachine>, Error> {
         const auto created = CreateVirtualMachineRaw(config);
-        if (!created.HasValue()) {
-            return std::unexpected(created.error);
+        // The raw factory answers in COM's vocabulary; a Lua consumer only needs
+        // to know the VM could not be made, which is this plugin's own word for it.
+        if (!created.HasValue() || created.Value() == nullptr) {
+            return std::unexpected(Error::AllocationFailed);
         }
-        if (created.value == nullptr) {
-            return std::unexpected(COM::Error::NullArgument);
-        }
-        return COM::Ref<IVirtualMachine>::Adopt(created.value);
+        return COM::Ref<IVirtualMachine>::Adopt(created.Value());
     }
 
   protected:

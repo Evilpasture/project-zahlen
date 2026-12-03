@@ -3,7 +3,6 @@
 
 #pragma once
 
-#include <Zahlen/Error.hpp>
 #include <cstdint>
 #include <type_traits>
 

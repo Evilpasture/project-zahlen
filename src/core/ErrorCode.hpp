@@ -4,6 +4,11 @@
 
 #pragma once
 
+// INTERNAL (src/engine/): not part of the public API. Public code uses
+// COM::Result<T, E> (Zahlen/Core/COM/Types.hpp) with per-subsystem E enums
+// and StringID for interned messages. Only src/engine/ and src/engine/com/
+// include this header; the com/ adapter translates to/from public E.
+
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Core/Platform.hpp>
@@ -73,7 +78,7 @@ inline void AnchorEnumCategory() noexcept {
 // category word is Hash32 of the enum's canonical type name, the same name
 // ChainTypeID and InterfaceIdOf hash, so an enumerator's category, its
 // IErrorRegistry registration, and get<E>() can never disagree. Turning a code
-// into text is IErrorRegistry::Describe's job (Zahlen/COM/IErrorRegistry.hpp);
+// into text is IErrorRegistry::Describe's job (engine/com/IErrorRegistry.hpp);
 // nothing in this header knows that interface exists. The name hashed is
 // Reflect::ScopedTypeName, not CanonicalTypeName: canonical names reject
 // anonymous-namespace enums, which are legitimate .cpp-local error enums.
@@ -105,7 +110,7 @@ struct ErrorCode {
             } else {
                 // Anchor at construction: formatting this code anywhere --
                 // any DSO, any thread, no registry in hand -- resolves to
-                // "Category::Name: message" (see Zahlen/Core/ErrorDescribe.hpp).
+                // "Category::Name: message" (see core/ErrorDescribe.hpp).
                 TemplatedDetail::AnchorEnumCategory<E>();
             }
         }

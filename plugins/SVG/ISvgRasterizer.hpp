@@ -76,13 +76,18 @@ struct ISvgRasterizer : COM::IObject {
         AlphaMode           alpha
     ) const noexcept = 0;
 
+    // Compiled in the consumer TU, never on the wire, and it fails exactly the
+    // way the raw call fails: a null argument, a released view, a subsystem that
+    // logged its reason. Naming those in SVG::Error would invent a diagnosis the
+    // wrapper cannot make, which is why this answers in COM::Error -- the same
+    // reasoning IVirtualMachine's LastErrorDetail carries in the Lua plugin.
     [[nodiscard]] auto RasterizeData(
         COM::Span<const uint8_t> svg,
         uint32_t                 width,
         uint32_t                 height,
         FitMode                  fit,
         AlphaMode                alpha
-    ) const -> std::expected<std::vector<uint8_t>, ErrorCode> {
+    ) const -> std::expected<std::vector<uint8_t>, COM::Error> {
         return COM::CollectArrayView<uint8_t>(RasterizeDataRaw(svg, width, height, fit, alpha));
     }
 
@@ -93,7 +98,7 @@ struct ISvgRasterizer : COM::IObject {
         uint32_t            height,
         FitMode             fit,
         AlphaMode           alpha
-    ) const -> std::expected<std::vector<uint8_t>, ErrorCode> {
+    ) const -> std::expected<std::vector<uint8_t>, COM::Error> {
         return COM::CollectArrayView<uint8_t>(RasterizeVirtualFileRaw(files, virtualPath, width, height, fit, alpha));
     }
 

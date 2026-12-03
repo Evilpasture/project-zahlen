@@ -44,7 +44,7 @@ class CharacterControllerPlugin final
     auto OnStart(COM::IEngine*) noexcept -> COM::Result<void> override {
         // Character::Layer is default-constructed; attachment of specific
         // entities is host-driven, so there is nothing to acquire here.
-        return {};
+        return COM::Success;
     }
 
     auto OnTick(COM::IEngine* engine, float dt) noexcept -> COM::Result<void> override {
@@ -52,18 +52,18 @@ class CharacterControllerPlugin final
             return COM::Error::NullArgument;
         }
         if (!_config.enabled) {
-            return {};
+            return COM::Success;
         }
         _layer.Tick(*engine, dt);
-        return {};
+        return COM::Success;
     }
 
     auto OnBeforeRender(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     void OnStop(COM::IEngine* engine) noexcept override {
@@ -97,7 +97,7 @@ ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result
             }
         });
     if (!checked.HasValue()) {
-        return checked.error;
+        return checked.Error();
     }
     auto* instance = new (std::nothrow) CharacterControllerPlugin(parsed);
     if (instance == nullptr) {

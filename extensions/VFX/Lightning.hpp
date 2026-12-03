@@ -29,8 +29,8 @@ class System {
     // read, done once at startup, and a host that passes no provider simply
     // gets no clip.
     void Start(COM::IEngine&, COM::IAssetFileProvider* files = nullptr);
-    auto Spawn(FVec3 cloud, FVec3 ground, FVec3 camera, const ConfigInfo& = {}) -> std::expected<Entity, ErrorCode>;
-    auto BeforeRender(COM::IEngine&, float) -> std::expected<void, ErrorCode>;
+    auto Spawn(FVec3 cloud, FVec3 ground, FVec3 camera, const ConfigInfo& = {}) -> std::expected<Entity, COM::Error>;
+    auto BeforeRender(COM::IEngine&, float) -> std::expected<void, COM::Error>;
     void Remove(Entity);
     void Clear();
     void Stop(COM::IEngine&);

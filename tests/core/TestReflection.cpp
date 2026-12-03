@@ -109,7 +109,7 @@ struct ReflectionTestSuite {
 
     struct Tests {
         // --- 1. Enum Reflection & Introspection ---
-        std::expected<void, ZHLN::ErrorCode> enum_reflection() {
+        std::expected<void, ZHLN::Test::TestFailure> enum_reflection() {
             // ToString & StringToEnum
             std::string_view name = ZHLN::Reflect::EnumToString(WeaponType::Rifle);
             ZHLN::Test::ExpectEq(name, "Rifle");
@@ -168,8 +168,8 @@ struct ReflectionTestSuite {
 
             // Formatting: `{}` names the enumerator, so no call site has to
             // spell a helper. An annotated enum formats as its message -- the
-            // text EnumToMessage answers with, and the same rule
-            // formatter<ErrorCode> follows -- while an enum with no annotation
+            // text EnumToMessage answers with, which is the same rule an error
+            // enum's Description follows -- while an enum with no annotation
             // falls back to the identifier. The spec is the string spec,
             // forwarded by the formatter's formatter<string_view> base.
             ZHLN::Test::ExpectEq(std::format("{}", WeaponType::Rifle), std::string(ZHLN::Reflect::EnumToMessage(WeaponType::Rifle)));
@@ -188,7 +188,7 @@ struct ReflectionTestSuite {
         }
 
         // --- 2. Field Introspection & Access ---
-        std::expected<void, ZHLN::ErrorCode> field_introspection_and_access() {
+        std::expected<void, ZHLN::Test::TestFailure> field_introspection_and_access() {
             // FieldCount & HasField
             constexpr size_t fCount = ZHLN::Reflect::FieldCount<WeaponData>();
             ZHLN::Test::ExpectEq(fCount, static_cast<size_t>(4));
@@ -229,7 +229,7 @@ struct ReflectionTestSuite {
         }
 
         // --- 3. Field Iterators & Accessors ---
-        std::expected<void, ZHLN::ErrorCode> iteration_and_accessors() {
+        std::expected<void, ZHLN::Test::TestFailure> iteration_and_accessors() {
             WeaponData weapon {.name = "RPG-7", .damage = 500.0f, .ammo = 1, .type = WeaponType::Shotgun};
 
             // ForEachFieldWithName
@@ -275,7 +275,7 @@ struct ReflectionTestSuite {
         }
 
         // --- 4. Tuple & Structural Transformations ---
-        std::expected<void, ZHLN::ErrorCode> tuple_and_structural_transforms() {
+        std::expected<void, ZHLN::Test::TestFailure> tuple_and_structural_transforms() {
             WeaponData weapon {.name = "M9", .damage = 25.0f, .ammo = 15, .type = WeaponType::Pistol};
 
             auto tied = ZHLN::Reflect::TieFields(weapon);
@@ -312,7 +312,7 @@ struct ReflectionTestSuite {
         }
 
         // --- 5. Class Inheritance & Member Methods ---
-        std::expected<void, ZHLN::ErrorCode> inheritance_and_member_methods() {
+        std::expected<void, ZHLN::Test::TestFailure> inheritance_and_member_methods() {
             // HasBases & ForEachBase
             constexpr bool charHasBases   = ZHLN::Reflect::HasBases<Character>();
             constexpr bool weaponHasBases = ZHLN::Reflect::HasBases<WeaponData>();
@@ -356,7 +356,7 @@ struct ReflectionTestSuite {
         }
 
         // --- 6. Generic Operators, Comparison & Formatting ---
-        std::expected<void, ZHLN::ErrorCode> generic_operators_and_formatting() {
+        std::expected<void, ZHLN::Test::TestFailure> generic_operators_and_formatting() {
             WeaponData w1 {.name = "MP5", .damage = 20.0f, .ammo = 30, .type = WeaponType::Pistol};
             WeaponData w2 {.name = "MP5", .damage = 20.0f, .ammo = 30, .type = WeaponType::Pistol};
             WeaponData w3 {.name = "MP5", .damage = 25.0f, .ammo = 30, .type = WeaponType::Pistol};
@@ -399,7 +399,7 @@ struct ReflectionTestSuite {
         }
 
         // --- 7. Declarative Schema Types & Nested Types ---
-        std::expected<void, ZHLN::ErrorCode> declarative_schema_and_nested_types() {
+        std::expected<void, ZHLN::Test::TestFailure> declarative_schema_and_nested_types() {
             // Skipped in sanitizer builds: Define's consteval block reaches
             // std::string in constant evaluation, which GCC's UBSan rejects
             // (bugzilla #71962). See the SchemaContainer definition above.
@@ -431,7 +431,7 @@ struct ReflectionTestSuite {
         }
 
         // --- 8. Callable NTTP Reflection Under Sanitizers + Hidden Visibility ---
-        std::expected<void, ZHLN::ErrorCode> inspect_external_hidden_callable_nttp() {
+        std::expected<void, ZHLN::Test::TestFailure> inspect_external_hidden_callable_nttp() {
             using Meta = ZHLN::Reflect::CallableInspector<&ZHLN::TestReflectionFixtures::ExternalHiddenSampleFn>;
             static_assert(Meta::Name() == "ExternalHiddenSampleFn");
 
@@ -456,7 +456,7 @@ struct ReflectionTestSuite {
         }
 
         // --- 9. Compile-Time TypeKey Identity ---
-        std::expected<void, ZHLN::ErrorCode> type_key_covers_public_anonymous_and_local_types() {
+        std::expected<void, ZHLN::Test::TestFailure> type_key_covers_public_anonymous_and_local_types() {
             static_assert(ZHLN::Reflect::TypeKey<QualifiedNamesTest::Outer::Value>()
                           == ZHLN::Hash64(ZHLN::Reflect::CanonicalTypeName<QualifiedNamesTest::Outer::Value>()));
             static_assert(ZHLN::Reflect::TypeKey<const QualifiedNamesTest::Outer::Value&>()
@@ -489,7 +489,7 @@ struct ReflectionTestSuite {
         }
 
         // --- 10. All ZHLN::Components Are Standard-Layout Trivially-Copyable PODs ---
-        std::expected<void, ZHLN::ErrorCode> all_engine_components_are_trivially_copyable_standard_layout_pods() {
+        std::expected<void, ZHLN::Test::TestFailure> all_engine_components_are_trivially_copyable_standard_layout_pods() {
             std::vector<uint64_t> typeKeys;
             size_t                componentCount = 0;
             ZHLN::ForEachComponent([&]<typename Comp>() {

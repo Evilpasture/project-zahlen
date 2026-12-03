@@ -23,7 +23,6 @@ module;
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
-#include <Zahlen/Error.hpp>
 #include <Zahlen/Log.hpp>
 #include <array>
 #include <chrono>
@@ -35,7 +34,6 @@ module;
 #include <string>
 #include <utility>
 #include <vector>
-
 
 module ZHLN.Network;
 
@@ -107,14 +105,14 @@ struct MessageMiss {
     Channel channel = Channel::Tcp;
     //: The envelope's type, absent when the envelope itself did not decode.
     std::optional<MessageType> type {};
-    ErrorCode                  error {};
+    Error                  error {};
     //: What the decoder said, when a decoder is what refused it.
     std::string detail;
 };
 
 /// Every message a poll applied, and every one it did not: the types that went
 /// in against the misses that did not. This replaces an
-/// `std::optional<ErrorCode>` chain in which a frame that failed to replicate
+/// `std::optional<Error>` chain in which a frame that failed to replicate
 /// and a corrupt datagram behind it were the same value, the second one was
 /// silently dropped, and everything after the first failure went unread until
 /// the next poll -- if the caller looked at the error at all.
@@ -225,7 +223,7 @@ struct Client::Impl {
     // that fails no longer decides for every message behind it.
     auto ApplyMessage(COM::IEntities& entities, const MessageEnvelope& envelope, Channel channel) -> MessageBatch {
         MessageBatch applied;
-        const auto   record = [&applied, &envelope, channel](const std::expected<void, ErrorCode>& outcome) {
+        const auto   record = [&applied, &envelope, channel](const std::expected<void, Error>& outcome) {
             if (outcome) {
                 applied.AddSuccess(envelope.type);
                 return;
@@ -251,9 +249,9 @@ struct Client::Impl {
 
     // The transport half of a poll: a stream that desynchronised is a frame-level
     // failure -- the socket is closed, nothing after it can be trusted -- so the
-    // error comes back as the return value. What each individual message did is
-    // the ledger's business.
-    auto PumpTcp(COM::IEntities& entities, MessageBatch& ledger) -> ErrorCode {
+    // error comes back as the return value, and `nullopt` when the stream is
+    // healthy. What each individual message did is the ledger's business.
+    auto PumpTcp(COM::IEntities& entities, MessageBatch& ledger) -> std::optional<Error> {
         uint8_t chunk[RECV_CHUNK_BYTES];
         while (true) {
             const RecvResult received = RecvSome(tcpSocket, std::span<uint8_t>(chunk));
@@ -261,7 +259,7 @@ struct Client::Impl {
                 auto appended = tcpStream.Append({chunk, received.bytes});
                 if (!appended) {
                     CloseSockets();
-                    return ErrorCode(Error::InvalidPayload);
+                    return Error::InvalidPayload;
                 }
                 if (received.bytes < sizeof chunk) {
                     break; // socket buffer likely drained
@@ -270,11 +268,11 @@ struct Client::Impl {
             }
             if (received.status == RecvStatus::Closed) {
                 CloseSockets();
-                return ErrorCode(Error::ServerDisconnected);
+                return Error::ServerDisconnected;
             }
             if (received.status == RecvStatus::Failed) {
                 CloseSockets();
-                return ErrorCode(Error::SocketError);
+                return Error::SocketError;
             }
             break; // blocked
         }
@@ -284,7 +282,7 @@ struct Client::Impl {
             auto length = PeekFrameLength(tcpStream.Data());
             if (!length) {
                 CloseSockets();
-                return ErrorCode(Error::InvalidPayload);
+                return Error::InvalidPayload;
             }
             if (tcpStream.Size() < 4 + static_cast<size_t>(*length)) {
                 break; // incomplete frame, wait for more bytes
@@ -293,12 +291,12 @@ struct Client::Impl {
             tcpStream.Consume(4 + static_cast<size_t>(*length));
             if (!payload) {
                 CloseSockets();
-                return ErrorCode(Error::InvalidPayload);
+                return Error::InvalidPayload;
             }
             auto envelope = DecodeEnvelope(*payload);
             if (!envelope) {
                 ledger.EmplaceError(
-                    MessageMiss {.channel = Channel::Tcp, .error = ErrorCode(Error::InvalidPayload), .detail = envelope.error().Format()}
+                    MessageMiss {.channel = Channel::Tcp, .error = Error::InvalidPayload, .detail = envelope.error().Format()}
                 );
                 continue;
             }
@@ -307,7 +305,7 @@ struct Client::Impl {
         return {};
     }
 
-    auto PumpUdp(COM::IEntities& entities, MessageBatch& ledger) -> ErrorCode {
+    auto PumpUdp(COM::IEntities& entities, MessageBatch& ledger) -> std::optional<Error> {
         if (!udpSocket.IsOpen()) {
             return {};
         }
@@ -316,7 +314,7 @@ struct Client::Impl {
             const RecvResult received = RecvSome(udpSocket, std::span<uint8_t>(datagram));
             if (received.status != RecvStatus::Data) {
                 if (received.status == RecvStatus::Failed) {
-                    return ErrorCode(Error::SocketError);
+                    return Error::SocketError;
                 }
                 break; // blocked or "closed": nothing more to read
             }
@@ -324,14 +322,14 @@ struct Client::Impl {
             auto payload = DecodeDatagram({datagram, received.bytes});
             if (!payload) {
                 ledger.EmplaceError(
-                    MessageMiss {.channel = Channel::Udp, .error = ErrorCode(Error::InvalidPayload), .detail = payload.error().Format()}
+                    MessageMiss {.channel = Channel::Udp, .error = Error::InvalidPayload, .detail = payload.error().Format()}
                 );
                 continue; // datagrams are self-contained; keep draining
             }
             auto envelope = DecodeEnvelope(*payload);
             if (!envelope) {
                 ledger.EmplaceError(
-                    MessageMiss {.channel = Channel::Udp, .error = ErrorCode(Error::InvalidPayload), .detail = envelope.error().Format()}
+                    MessageMiss {.channel = Channel::Udp, .error = Error::InvalidPayload, .detail = envelope.error().Format()}
                 );
                 continue;
             }
@@ -354,12 +352,12 @@ Client::Client(Client&&) noexcept                    = default;
 auto Client::operator=(Client&&) noexcept -> Client& = default;
 
 auto Client::Connect(std::string_view host, uint16_t port, uint64_t userId, std::string_view token) noexcept
-    -> std::expected<void, ErrorCode> {
+    -> std::expected<void, Error> {
     _impl->CloseSockets();
 
     auto endpoints = ResolveSocketEndpoints(host, port, SocketAddressFamily::IPv4, SocketType::Stream);
     if (!endpoints) {
-        return std::unexpected(ErrorCode(Error::ConnectionFailed));
+        return std::unexpected(Error::ConnectionFailed);
     }
 
     Socket tcp;
@@ -382,7 +380,7 @@ auto Client::Connect(std::string_view host, uint16_t port, uint64_t userId, std:
         break;
     }
     if (!connected) {
-        return std::unexpected(ErrorCode(Error::ConnectionFailed));
+        return std::unexpected(Error::ConnectionFailed);
     }
 
     _impl->tcpSocket     = std::move(tcp);
@@ -398,40 +396,40 @@ auto Client::Connect(std::string_view host, uint16_t port, uint64_t userId, std:
         if (frame) {
             if (!SendAll(_impl->tcpSocket, *frame, HANDSHAKE_TIMEOUT_MS)) {
                 _impl->CloseSockets();
-                return std::unexpected(ErrorCode(Error::ConnectionFailed));
+                return std::unexpected(Error::ConnectionFailed);
             }
         } else {
             _impl->CloseSockets();
-            return std::unexpected(ErrorCode(Error::HandshakeFailed));
+            return std::unexpected(Error::HandshakeFailed);
         }
     } else {
         _impl->CloseSockets();
-        return std::unexpected(ErrorCode(Error::HandshakeFailed));
+        return std::unexpected(Error::HandshakeFailed);
     }
 
     Wire::Buffer handshakeStream {MAX_STREAM_FRAME_BYTES};
     auto         welcomeFrame = RecvExactFrame(_impl->tcpSocket, handshakeStream, HANDSHAKE_TIMEOUT_MS);
     if (!welcomeFrame) {
         _impl->CloseSockets();
-        return std::unexpected(ErrorCode(Error::HandshakeTimeout));
+        return std::unexpected(Error::HandshakeTimeout);
     }
     auto welcome = DecodeServerWelcome(*welcomeFrame);
     if (!welcome) {
         _impl->CloseSockets();
-        return std::unexpected(ErrorCode(Error::HandshakeFailed));
+        return std::unexpected(Error::HandshakeFailed);
     }
 
     // --- UDP: realtime channel -----------------------------------------------
     auto openedUdp = OpenSocket(SocketType::Datagram, _impl->serverAddress.family);
     if (!openedUdp) {
         _impl->CloseSockets();
-        return std::unexpected(ErrorCode(Error::SocketError));
+        return std::unexpected(Error::SocketError);
     }
     Socket udp = std::move(*openedUdp);
     auto   nonblocking = udp.SetNonBlocking(true);
     if (!nonblocking) {
         _impl->CloseSockets();
-        return std::unexpected(ErrorCode(Error::SocketError));
+        return std::unexpected(Error::SocketError);
     }
 
     SocketEndpoint udpAddress = _impl->serverAddress;
@@ -439,7 +437,7 @@ auto Client::Connect(std::string_view host, uint16_t port, uint64_t userId, std:
     auto udpConnection = udp.Connect(udpAddress, std::chrono::milliseconds(HANDSHAKE_TIMEOUT_MS));
     if (!udpConnection) {
         _impl->CloseSockets();
-        return std::unexpected(ErrorCode(Error::SocketError));
+        return std::unexpected(Error::SocketError);
     }
 
     _impl->udpSocket       = std::move(udp);
@@ -452,7 +450,7 @@ void Client::Disconnect() noexcept {
     _impl->CloseSockets();
 }
 
-auto Client::PollEvents(COM::IEntities& entities) noexcept -> std::expected<void, ErrorCode> {
+auto Client::PollEvents(COM::IEntities& entities) noexcept -> std::expected<void, Error> {
     if (!_impl->isConnected || !_impl->tcpSocket.IsOpen()) {
         return {};
     }
@@ -462,8 +460,8 @@ auto Client::PollEvents(COM::IEntities& entities) noexcept -> std::expected<void
     // promises; what changed is that the failures behind the first are no longer
     // thrown away with it.
     MessageBatch    applied;
-    const ErrorCode tcpFailure = _impl->PumpTcp(entities, applied);
-    const ErrorCode udpFailure = _impl->PumpUdp(entities, applied);
+    const auto tcpFailure = _impl->PumpTcp(entities, applied);
+    const auto udpFailure = _impl->PumpUdp(entities, applied);
 
     // A message that arrived whole and was still not applied is a real event,
     // and the batch is the only place it is recorded: dropping it here again --
@@ -479,10 +477,10 @@ auto Client::PollEvents(COM::IEntities& entities) noexcept -> std::expected<void
     });
 
     if (tcpFailure) {
-        return std::unexpected(tcpFailure);
+        return std::unexpected(*tcpFailure);
     }
     if (udpFailure) {
-        return std::unexpected(udpFailure);
+        return std::unexpected(*udpFailure);
     }
     if (const auto* first = applied.FirstError(); first != nullptr) {
         return std::unexpected(first->error);
@@ -490,10 +488,10 @@ auto Client::PollEvents(COM::IEntities& entities) noexcept -> std::expected<void
     return {};
 }
 
-auto Client::PollEvents(COM::IEngine& engine) noexcept -> std::expected<void, ErrorCode> {
+auto Client::PollEvents(COM::IEngine& engine) noexcept -> std::expected<void, Error> {
     auto* entities = engine.Entities();
     if (!entities) {
-        return std::unexpected(ErrorCode(Error::ReplicationFailed));
+        return std::unexpected(Error::ReplicationFailed);
     }
     return PollEvents(*entities);
 }

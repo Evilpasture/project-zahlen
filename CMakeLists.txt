@@ -215,6 +215,14 @@ configure_file("${CMAKE_CURRENT_SOURCE_DIR}/include/Zahlen/Version.hpp.in"
     "${ZHLN_GENERATED_INCLUDE_DIR}/Zahlen/Version.hpp" @ONLY)
 include_directories(BEFORE SYSTEM "${ZHLN_GENERATED_INCLUDE_DIR}")
 
+# src/ is a build-only include root: it carries the engine's private headers
+# (src/core/Error*.hpp, the render/vulkan subdirectories) that in-tree
+# producers share and that are never installed. zahlen_render and zahlen_vulkan
+# already exported it; making it global means a plugin, sample or test resolves
+# <core/...> the same way the engine does, instead of through a per-target
+# list that drifts.
+include_directories(${CMAKE_CURRENT_SOURCE_DIR}/src)
+
 if(ZHLN_HAS_PYTHON)
     execute_process(
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/version_test.py" --check
@@ -538,8 +546,7 @@ if(ZHLN_ENABLE_PCH AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     target_precompile_headers(
       zahlen_engine PRIVATE
       "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/include/Zahlen/Math/Math3D.hpp>"
-      "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/include/Zahlen/Log.hpp>"
-      "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/include/Zahlen/Error.hpp>")
+      "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/include/Zahlen/Log.hpp>")
 endif()
 
 

@@ -10,6 +10,7 @@
 
 #include <Zahlen/Log.hpp>
 
+#include <core/ErrorCode.hpp>
 #include <optional>
 #include <string>
 #include "vulkan/pipeline/DescriptorHeap.hpp"

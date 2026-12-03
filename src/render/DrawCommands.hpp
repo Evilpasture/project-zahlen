@@ -14,7 +14,7 @@
 #include <Zahlen/Math/Matrix.hpp>
 #include "render/GpuLayout.hpp"
 #include "render/Material.hpp"
-#include <Zahlen/Error.hpp>
+#include <core/Error.hpp>
 #include <Zahlen/Render/Types.hpp>
 #include <Zahlen/Render/Vertex.hpp>
 #include <array>
