@@ -128,7 +128,8 @@ struct SceneAssetsSuite {
                 const auto* dupMesh   = engine->Entities()->Get<Components::MeshComponent>(dupBox);
                 ExpectTrue(firstMesh && dupMesh && firstMesh->meshAsset == dupMesh->meshAsset);
             }
-            // Disengaged *MeshDesc::color does not overwrite MaterialConfig::baseColor.
+            // A procedural mesh is geometry: boxes with different materials
+            // share one mesh asset, and the material carries the tint.
             const FVec4 gunMetal {0.18f, 0.19f, 0.21f, 1.0f};
             const Entity matBox = assets.SpawnVisualRaw(
                 COM::InChain(
@@ -140,7 +141,8 @@ struct SceneAssetsSuite {
             if (ExpectTrue(matBox.IsValid())) {
                 const auto* firstMesh = engine->Entities()->Get<Components::MeshComponent>(spawned[0]);
                 const auto* matMesh   = engine->Entities()->Get<Components::MeshComponent>(matBox);
-                ExpectTrue(firstMesh && matMesh && firstMesh->meshAsset != matMesh->meshAsset);
+                ExpectTrue(firstMesh && matMesh && firstMesh->meshAsset == matMesh->meshAsset);
+                ExpectTrue(firstMesh && matMesh && firstMesh->materialAsset != matMesh->materialAsset);
                 if (matMesh) {
                     const auto matCfg = graphics.GetMaterial(matMesh->materialAsset);
                     ExpectTrue(matCfg.HasValue());

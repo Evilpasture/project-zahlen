@@ -226,8 +226,11 @@ auto Instantiate(
     for (const Entity& entity: description.entities) {
         EntitySpawnSlices slices = MakeSpawnSlices(entity);
 
-        // Material-first: every spawned entity names one registered material.
-        {
+        // Material-first: every entity that spawns visuals names one registered
+        // material. A structural entity (ShapeKind::Empty) carries none, so a
+        // material build failure happens at the entity that owns the material,
+        // after the entities before it exist to roll back.
+        if (entity.shape != ShapeKind::Empty) {
             auto material = BuildMaterial(graphics, entity.material);
             if (!material) {
                 return std::unexpected(Error::MaterialCreationFailed);
