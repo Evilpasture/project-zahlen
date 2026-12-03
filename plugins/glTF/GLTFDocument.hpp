@@ -19,6 +19,7 @@
 namespace ZHLN::GLTF {
 enum class ImportError : uint8_t {
     ParseFailed = 1,
+    FileNotFound ZHLN_ANNOTATION(ZHLN::Description<"The document or one of its external dependencies is not in the provider"> {}),
     BufferReadFailed,
     InvalidDocument,
     UploadRejected ZHLN_ANNOTATION(ZHLN::Description<"The asset library rejected the upload: bad path, or a cached prefab disagrees with the document"> {}),

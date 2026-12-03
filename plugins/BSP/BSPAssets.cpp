@@ -123,7 +123,7 @@ auto ReadAssets(SourceVFS source, std::string_view virtualPath, const ImportOpti
         source.SetVirtualPrefix(options.virtualPrefix);
     const auto bytes = source.ReadFile(virtualPath);
     if (!bytes)
-        return std::unexpected(Error::ShortRead);
+        return std::unexpected(Error::FileNotFound);
     return DecodeAssets(*bytes, std::move(source), virtualPath, options);
 }
 

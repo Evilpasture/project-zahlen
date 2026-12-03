@@ -14,6 +14,7 @@
 // opens a virtual path on the provider that owns the mount, not on the engine.
 // The engine is not in that path and does not keep a copy of the bytes.
 
+#include <Zahlen/COM/AssetImportError.hpp>
 #include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
@@ -47,7 +48,11 @@ struct IAssetImporter : IObject {
     // the prefab(s) under `virtualPath` in `assets`, and return the primary
     // prefab hash. Optional format/upload parameters arrive via `options` (a
     // COM::ChainInNode chain).
-    [[nodiscard]] virtual Result<uint64_t> LoadFromBytes(
+    //
+    // The answer is AssetImportError: "these bytes are not this format" and "the
+    // device refused the texture" are different facts and both cross as
+    // themselves. Nothing is logged on this path.
+    [[nodiscard]] virtual Result<uint64_t, AssetImportError> LoadFromBytes(
         IAssetFileProvider*   files,
         IAssetLibrary*        assets,
         IGraphicsDevice*      graphics,
@@ -61,7 +66,7 @@ struct IAssetImporter : IObject {
     // prefab(s) in `assets`, and return the primary prefab hash. Importers
     // must never touch the OS filesystem directly, and never ask the engine for
     // a file it does not have.
-    [[nodiscard]] virtual Result<uint64_t> LoadFromVirtualPath(
+    [[nodiscard]] virtual Result<uint64_t, AssetImportError> LoadFromVirtualPath(
         IAssetFileProvider* files,
         IAssetLibrary*      assets,
         IGraphicsDevice*    graphics,
@@ -82,7 +87,7 @@ struct IAssetImporter : IObject {
         IGraphicsDevice*      graphics,
         Span<const std::byte> bytes,
         StringView            virtualPath
-    ) noexcept -> Result<uint64_t> {
+    ) noexcept -> Result<uint64_t, AssetImportError> {
         return LoadFromBytes(files, assets, graphics, bytes, virtualPath, nullptr);
     }
 
@@ -91,7 +96,7 @@ struct IAssetImporter : IObject {
         IAssetLibrary*      assets,
         IGraphicsDevice*    graphics,
         StringView          virtualPath
-    ) noexcept -> Result<uint64_t> {
+    ) noexcept -> Result<uint64_t, AssetImportError> {
         return LoadFromVirtualPath(files, assets, graphics, virtualPath, nullptr);
     }
 

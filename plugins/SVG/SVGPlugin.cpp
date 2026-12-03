@@ -13,7 +13,6 @@
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IPlugin.hpp>
 #include <Zahlen/Common.h>
-#include <Zahlen/Log.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/COM/PluginServices.hpp>
@@ -28,15 +27,9 @@ namespace {
 
 using namespace ZHLN;
 
-// This plugin answers in its own vocabulary; the protocol's SubsystemFailure
-// promises that the reason is in the log, so the typed code is written here
-// while it is still typed. `what` names the call that refused.
-template <typename E>
-    requires std::is_enum_v<E>
-auto Refuse(E cause) noexcept -> COM::Error {
-    ZHLN::Log<ZHLN::LogSeverity::Error>(ZHLN::LogChannel {"SVG"}, "{}", COM::FormatError(cause));
-    return COM::Error::SubsystemFailure;
-}
+// ISvgRasterizer declares SVG::Error, so every failure on this seam crosses as
+// itself and nothing is written down: a document that is not SVG and a pixmap
+// that would be 40 GB are answers a caller acts on, not log records.
 
 [[nodiscard]] auto CopyView(COM::StringView view) -> std::string {
     if (view.data == nullptr || view.size == 0) {
@@ -93,27 +86,27 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
         return COM::StringView(SVG::LibraryVersion());
     }
 
-    auto MeasureData(COM::Span<const uint8_t> svg) const noexcept -> COM::Result<SVG::Size> override {
+    auto MeasureData(COM::Span<const uint8_t> svg) const noexcept -> COM::Result<SVG::Size, SVG::Error> override {
         if (svg.size > 0 && svg.data == nullptr) {
-            return COM::Error::NullArgument;
+            return SVG::Error::InvalidArgument;
         }
         const auto doc = _rasterizer.LoadData(std::span<const uint8_t>(svg.data, svg.size));
         if (!doc) {
-            return Refuse(doc.error());
+            return doc.error();
         }
         return doc->NativeSize();
     }
 
-    auto MeasureVirtualFile(COM::IAssetFileProvider* files, COM::StringView virtualPath) const noexcept -> COM::Result<SVG::Size> override {
+    auto MeasureVirtualFile(COM::IAssetFileProvider* files, COM::StringView virtualPath) const noexcept -> COM::Result<SVG::Size, SVG::Error> override {
         if (files == nullptr) {
-            return COM::Error::NullArgument;
+            return SVG::Error::InvalidArgument;
         }
         if (virtualPath.data == nullptr || virtualPath.size == 0) {
-            return COM::Error::InvalidArgument;
+            return SVG::Error::InvalidArgument;
         }
         const auto doc = _rasterizer.LoadVirtual(*files, std::string_view(virtualPath.data, virtualPath.size));
         if (!doc) {
-            return Refuse(doc.error());
+            return doc.error();
         }
         return doc->NativeSize();
     }
@@ -124,18 +117,22 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
         uint32_t                 height,
         SVG::FitMode             fit,
         SVG::AlphaMode           alpha
-    ) const noexcept -> COM::Result<COM::IArrayView<uint8_t>*> override {
+    ) const noexcept -> COM::Result<COM::IArrayView<uint8_t>*, SVG::Error> override {
         if (svg.size > 0 && svg.data == nullptr) {
-            return COM::Error::NullArgument;
+            return SVG::Error::InvalidArgument;
         }
         if (width == 0 || height == 0) {
-            return COM::Error::InvalidArgument;
+            return SVG::Error::InvalidArgument;
         }
         auto raster = _rasterizer.RasterizeData(std::span<const uint8_t>(svg.data, svg.size), width, height, fit, alpha);
         if (!raster) {
-            return Refuse(raster.error());
+            return raster.error();
         }
-        return COM::MakeArrayView<uint8_t>(std::move(raster->pixels));
+        auto* view = COM::MakeArrayView<uint8_t>(std::move(raster->pixels));
+        if (view == nullptr) {
+            return SVG::Error::ReleasedView;
+        }
+        return view;
     }
 
     auto RasterizeVirtualFileRaw(
@@ -145,21 +142,25 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
         uint32_t            height,
         SVG::FitMode        fit,
         SVG::AlphaMode      alpha
-    ) const noexcept -> COM::Result<COM::IArrayView<uint8_t>*> override {
+    ) const noexcept -> COM::Result<COM::IArrayView<uint8_t>*, SVG::Error> override {
         if (files == nullptr) {
-            return COM::Error::NullArgument;
+            return SVG::Error::InvalidArgument;
         }
         if (virtualPath.data == nullptr || virtualPath.size == 0) {
-            return COM::Error::InvalidArgument;
+            return SVG::Error::InvalidArgument;
         }
         if (width == 0 || height == 0) {
-            return COM::Error::InvalidArgument;
+            return SVG::Error::InvalidArgument;
         }
         auto raster = _rasterizer.RasterizeVirtual(*files, std::string_view(virtualPath.data, virtualPath.size), width, height, fit, alpha);
         if (!raster) {
-            return Refuse(raster.error());
+            return raster.error();
         }
-        return COM::MakeArrayView<uint8_t>(std::move(raster->pixels));
+        auto* view = COM::MakeArrayView<uint8_t>(std::move(raster->pixels));
+        if (view == nullptr) {
+            return SVG::Error::ReleasedView;
+        }
+        return view;
     }
 
     auto UploadDataTexture(
@@ -170,17 +171,24 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
         uint32_t                 height,
         SVG::FitMode             fit,
         bool                     isSRGB
-    ) const noexcept -> COM::Result<TextureID> override {
+    ) const noexcept -> COM::Result<TextureID, SVG::Error> override {
         if (graphics == nullptr || (svg.size > 0 && svg.data == nullptr)) {
-            return COM::Error::NullArgument;
+            return SVG::Error::InvalidArgument;
         }
         const auto raster = _rasterizer.RasterizeData(
             std::span<const uint8_t>(svg.data, svg.size), width, height, fit, SVG::AlphaMode::Straight
         );
         if (!raster) {
-            return Refuse(raster.error());
+            return raster.error();
         }
-        return graphics->CreateNamedTexture(name, Extent2D {raster->width, raster->height}, std::as_bytes(std::span(raster->pixels)), isSRGB);
+        const auto created =
+            graphics->CreateNamedTexture(name, Extent2D {raster->width, raster->height}, std::as_bytes(std::span(raster->pixels)), isSRGB);
+        if (!created.HasValue()) {
+            // The device refused the upload; that is this seam's only opinion
+            // about the GPU, and the raster itself was fine.
+            return SVG::Error::UploadFailed;
+        }
+        return created.Value();
     }
 
     auto UploadVirtualTexture(
@@ -192,20 +200,25 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
         uint32_t              height,
         SVG::FitMode          fit,
         bool                  isSRGB
-    ) const noexcept -> COM::Result<TextureID> override {
+    ) const noexcept -> COM::Result<TextureID, SVG::Error> override {
         if (graphics == nullptr || files == nullptr) {
-            return COM::Error::NullArgument;
+            return SVG::Error::InvalidArgument;
         }
         if (virtualPath.data == nullptr || virtualPath.size == 0) {
-            return COM::Error::InvalidArgument;
+            return SVG::Error::InvalidArgument;
         }
         const auto raster = _rasterizer.RasterizeVirtual(
             *files, std::string_view(virtualPath.data, virtualPath.size), width, height, fit, SVG::AlphaMode::Straight
         );
         if (!raster) {
-            return Refuse(raster.error());
+            return raster.error();
         }
-        return graphics->CreateNamedTexture(name, Extent2D {raster->width, raster->height}, std::as_bytes(std::span(raster->pixels)), isSRGB);
+        const auto created =
+            graphics->CreateNamedTexture(name, Extent2D {raster->width, raster->height}, std::as_bytes(std::span(raster->pixels)), isSRGB);
+        if (!created.HasValue()) {
+            return SVG::Error::UploadFailed;
+        }
+        return created.Value();
     }
 
   private:

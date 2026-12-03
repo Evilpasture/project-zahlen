@@ -467,9 +467,12 @@ auto MapVfsError(const FS::VFSError err) noexcept -> RadianceAssetError {
     return RadianceAssetError::Truncated;
 }
 
-auto MapVfsError(const COM::Error err) noexcept -> RadianceAssetError {
-    if (err == COM::Error::NullArgument || err == COM::Error::InvalidArgument) {
+auto MapVfsError(const COM::AssetFileError err) noexcept -> RadianceAssetError {
+    if (err == COM::AssetFileError::NotFound || err == COM::AssetFileError::InvalidArgument) {
         return RadianceAssetError::NotFound;
+    }
+    if (err == COM::AssetFileError::FileTooLarge) {
+        return RadianceAssetError::BadDimensions;
     }
     return RadianceAssetError::Truncated;
 }

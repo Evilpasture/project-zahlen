@@ -46,11 +46,11 @@ static_assert(std::is_standard_layout_v<PluginConfig> && std::is_trivially_copya
 struct ISvgRasterizer : COM::IObject {
     [[nodiscard]] virtual COM::StringView LibraryVersion() const noexcept = 0;
 
-    [[nodiscard]] virtual COM::Result<Size> MeasureData(
+    [[nodiscard]] virtual COM::Result<Size, Error> MeasureData(
         COM::Span<const uint8_t> svg
     ) const noexcept = 0;
 
-    [[nodiscard]] virtual COM::Result<Size> MeasureVirtualFile(
+    [[nodiscard]] virtual COM::Result<Size, Error> MeasureVirtualFile(
         COM::IAssetFileProvider* files,
         COM::StringView     virtualPath
     ) const noexcept = 0;
@@ -59,7 +59,7 @@ struct ISvgRasterizer : COM::IObject {
     // view over the plugin-owned pixel buffer. Release any adopted Ref before
     // unloading libzahlen_plugin_svg (RasterizeData / RasterizeVirtualFile copy
     // and release immediately).
-    [[nodiscard]] virtual COM::Result<COM::IArrayView<uint8_t>*> RasterizeDataRaw(
+    [[nodiscard]] virtual COM::Result<COM::IArrayView<uint8_t>*, Error> RasterizeDataRaw(
         COM::Span<const uint8_t> svg,
         uint32_t                 width,
         uint32_t                 height,
@@ -67,7 +67,7 @@ struct ISvgRasterizer : COM::IObject {
         AlphaMode                alpha
     ) const noexcept = 0;
 
-    [[nodiscard]] virtual COM::Result<COM::IArrayView<uint8_t>*> RasterizeVirtualFileRaw(
+    [[nodiscard]] virtual COM::Result<COM::IArrayView<uint8_t>*, Error> RasterizeVirtualFileRaw(
         COM::IAssetFileProvider* files,
         COM::StringView     virtualPath,
         uint32_t            width,
@@ -76,19 +76,25 @@ struct ISvgRasterizer : COM::IObject {
         AlphaMode           alpha
     ) const noexcept = 0;
 
-    // Compiled in the consumer TU, never on the wire, and it fails exactly the
-    // way the raw call fails: a null argument, a released view, a subsystem that
-    // logged its reason. Naming those in SVG::Error would invent a diagnosis the
-    // wrapper cannot make, which is why this answers in COM::Error -- the same
-    // reasoning IVirtualMachine's LastErrorDetail carries in the Lua plugin.
+    // Compiled in the consumer TU, never on the wire. It answers in SVG::Error
+    // like the raw call: the only case it adds is a raw call that reports success
+    // and hands back no view, which is the plugin violating its own contract and
+    // is named ReleasedView rather than guessed at.
     [[nodiscard]] auto RasterizeData(
         COM::Span<const uint8_t> svg,
         uint32_t                 width,
         uint32_t                 height,
         FitMode                  fit,
         AlphaMode                alpha
-    ) const -> std::expected<std::vector<uint8_t>, COM::Error> {
-        return COM::CollectArrayView<uint8_t>(RasterizeDataRaw(svg, width, height, fit, alpha));
+    ) const -> std::expected<std::vector<uint8_t>, Error> {
+        const auto raw = RasterizeDataRaw(svg, width, height, fit, alpha);
+        if (!raw.HasValue()) {
+            return std::unexpected(raw.Error());
+        }
+        if (raw.Value() == nullptr) {
+            return std::unexpected(Error::ReleasedView);
+        }
+        return COM::CollectArrayView<uint8_t>(raw.Value());
     }
 
     [[nodiscard]] auto RasterizeVirtualFile(
@@ -98,12 +104,19 @@ struct ISvgRasterizer : COM::IObject {
         uint32_t            height,
         FitMode             fit,
         AlphaMode           alpha
-    ) const -> std::expected<std::vector<uint8_t>, COM::Error> {
-        return COM::CollectArrayView<uint8_t>(RasterizeVirtualFileRaw(files, virtualPath, width, height, fit, alpha));
+    ) const -> std::expected<std::vector<uint8_t>, Error> {
+        const auto raw = RasterizeVirtualFileRaw(files, virtualPath, width, height, fit, alpha);
+        if (!raw.HasValue()) {
+            return std::unexpected(raw.Error());
+        }
+        if (raw.Value() == nullptr) {
+            return std::unexpected(Error::ReleasedView);
+        }
+        return COM::CollectArrayView<uint8_t>(raw.Value());
     }
 
     // Rasterizes straight-alpha RGBA8888 and uploads directly to `graphics`.
-    [[nodiscard]] virtual COM::Result<TextureID> UploadDataTexture(
+    [[nodiscard]] virtual COM::Result<TextureID, Error> UploadDataTexture(
         COM::IGraphicsDevice*    graphics,
         COM::StringView          name,
         COM::Span<const uint8_t> svg,
@@ -113,7 +126,7 @@ struct ISvgRasterizer : COM::IObject {
         bool                     isSRGB
     ) const noexcept = 0;
 
-    [[nodiscard]] virtual COM::Result<TextureID> UploadVirtualTexture(
+    [[nodiscard]] virtual COM::Result<TextureID, Error> UploadVirtualTexture(
         COM::IGraphicsDevice* graphics,
         COM::IAssetFileProvider* files,
         COM::StringView       name,

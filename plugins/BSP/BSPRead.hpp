@@ -32,7 +32,8 @@
 namespace ZHLN::BSP {
 
 enum class Error : uint8_t {
-    FileTooSmall       ZHLN_ANNOTATION(ZHLN::Description<"File too small for a BSP header"> {}) = 1,
+    FileNotFound       ZHLN_ANNOTATION(ZHLN::Description<"The map file is not in the provider"> {}) = 1,
+    FileTooSmall       ZHLN_ANNOTATION(ZHLN::Description<"File too small for a BSP header"> {}),
     InvalidIdent       ZHLN_ANNOTATION(ZHLN::Description<"Not a valid VBSP image (bad magic)"> {}),
     UnsupportedVersion ZHLN_ANNOTATION(ZHLN::Description<"Unsupported BSP version (mainline 19-21 only)"> {}),
     LumpOutOfBounds    ZHLN_ANNOTATION(ZHLN::Description<"BSP lump directory entry is out of bounds"> {}),

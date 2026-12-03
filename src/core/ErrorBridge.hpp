@@ -24,17 +24,24 @@
 // The public surface no longer hands out an ErrorCode: a COM call returns
 // COM::Result<T, E> where E is the API's own enum, or COM::Error for the
 // protocol's own failures. An engine-side failure that has a private category
-// has no exact public spelling, so it crosses as Error::SubsystemFailure and
-// the detail goes to ILogger -- which is where a host looks for the why. A
+// has no exact public spelling, so it crosses as Error::SubsystemFailure *after*
+// the code is logged on the "ErrorBridge" channel -- SubsystemFailure's only
+// promise is that the reason is somewhere, so the crossing is where it is
+// written, exactly once. A
 // subsystem that wants to spell out its failures declares its own E and maps
 // them here; GraphicsError is the first one.
 
 #include <core/ErrorCode.hpp>
 #include <Zahlen/COM/Types.hpp>
+#include <Zahlen/Log.hpp>
 
 #include <type_traits>
 
 namespace ZHLN::COM {
+
+// Where a code that is about to be erased says what it was. Named here because
+// this header is the boundary it belongs to; a host greps for it.
+inline constexpr ZHLN::LogChannel kBoundaryLog {"ErrorBridge"};
 
 // Protocol codes are already public vocabulary: pass them through.
 [[nodiscard]] constexpr auto ToComError(const Error failure) noexcept -> Error {
@@ -50,6 +57,13 @@ namespace ZHLN::COM {
     if (const auto known = code.get<Error>()) {
         return *known;
     }
+    // Nothing below wrote this one down: the code is engine-private, so the
+    // boundary is the last place it is still typed, and therefore the place that
+    // writes the reason. Once the model is gone this becomes Collapse(...) over
+    // the subsystem's own enum; until then the words are what we can render.
+    if (ZHLN::AmbientLogEnabled(ZHLN::LogSeverity::Error)) {
+        ZHLN::Log<ZHLN::LogSeverity::Error>(kBoundaryLog, "engine failure crosses as SubsystemFailure: {}", code);
+    }
     return Error::SubsystemFailure;
 }
 
@@ -57,7 +71,10 @@ namespace ZHLN::COM {
 // two types that do have one.
 template <typename E>
     requires std::is_enum_v<E>
-[[nodiscard]] constexpr auto ToComError(E) noexcept -> Error {
+[[nodiscard]] auto ToComError(E failure) noexcept -> Error {
+    if (ZHLN::AmbientLogEnabled(ZHLN::LogSeverity::Error)) {
+        ZHLN::Log<ZHLN::LogSeverity::Error>(kBoundaryLog, "engine failure crosses as SubsystemFailure: {}", failure);
+    }
     return Error::SubsystemFailure;
 }
 

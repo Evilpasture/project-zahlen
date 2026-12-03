@@ -42,6 +42,15 @@ namespace ZHLN {
 
 namespace {
 
+// One cause, one line. AppError::SubsystemFailure and AppError::FrameTickFailed
+// both mean "the typed cause was written where it was raised": the collapse at
+// the COM boundary, the plugin's Refuse, the frame adapter's FrameFailure. The
+// layers above them propagate without saying it again, and App::ExitStatus does
+// not print a summary that would be the second line for one failure.
+[[nodiscard]] constexpr auto AlreadyReported(const AppError code) noexcept -> bool {
+    return code == AppError::SubsystemFailure || code == AppError::FrameTickFailed;
+}
+
 struct BuiltinHostOptions {
     uint32_t frames     ZHLN_ANNOTATION(Description<"Close after this many completed frames (0: unlimited)"> {})               = 0;
     std::string capture ZHLN_ANNOTATION(Description<"Capture a PNG after --frames completed frames (default: 1) and exit"> {}) = {};
@@ -172,8 +181,9 @@ auto App::MountPak(std::string_view pakPath) -> App& {
     }
     const auto mounted = context->assets->MountPak(pakPath);
     if (!mounted) {
-        // The failure is reported where it happens: nothing about a mount is
-        // parked on App for Run() to re-report.
+        // The provider answers in its own vocabulary now (NotFound, MountFailed,
+        // BadArchive...), so the code is the whole story: no cause was erased, so
+        // no line was written below, and this is the one line it gets.
         kLog.Error("App::MountPak '{}' failed: {}", pakPath, COM::FormatError(mounted.Error()));
     }
     return *this;
@@ -198,8 +208,10 @@ auto App::LoadPrefab(COM::IEngine& engine, std::string_view virtualPath) -> std:
     }
     const auto loaded = context->assets->LoadPrefab(engine.Assets(), engine.Graphics(), virtualPath);
     if (!loaded.HasValue()) {
-        // Typed here, so it is logged here; AppError answers "could the host do
-        // anything about it", and for an asset load the answer is no.
+        // AppError answers "could the host do anything about it", and for an
+        // asset load the answer is no. The importer seam hands over its own
+        // vocabulary (MalformedAsset, FileNotFound, GraphicsError...), so this is
+        // the first and only place the failure is written: one line, real code.
         kLog.Error("App::LoadPrefab '{}' failed: {}", virtualPath, COM::FormatError(loaded.Error()));
         return std::unexpected(AppError::SubsystemFailure);
     }
@@ -219,7 +231,9 @@ auto App::MakePluginSlot(COM::Ref<COM::IAppLayer> plugin) -> LayerSlot {
     slot.start = [](void* state, COM::IEngine& engine) -> std::expected<void, AppError> {
         const auto res = (*static_cast<Holder*>(state))->OnStart(&engine);
         if (!res.HasValue()) {
-            Log<LogSeverity::Error>("plugin layer OnStart failed: {}", COM::FormatError(res.Error()));
+            if (res.Error() != COM::Error::SubsystemFailure) {
+                Log<LogSeverity::Error>("plugin layer OnStart failed: {}", COM::FormatError(res.Error()));
+            }
             return std::unexpected(AppError::SubsystemFailure);
         }
         return {};
@@ -227,7 +241,9 @@ auto App::MakePluginSlot(COM::Ref<COM::IAppLayer> plugin) -> LayerSlot {
     slot.tick = [](void* state, COM::IEngine& engine, float dt) -> std::expected<void, AppError> {
         const auto res = (*static_cast<Holder*>(state))->OnTick(&engine, dt);
         if (!res.HasValue()) {
-            Log<LogSeverity::Error>("plugin layer OnTick failed: {}", COM::FormatError(res.Error()));
+            if (res.Error() != COM::Error::SubsystemFailure) {
+                Log<LogSeverity::Error>("plugin layer OnTick failed: {}", COM::FormatError(res.Error()));
+            }
             return std::unexpected(AppError::SubsystemFailure);
         }
         return {};
@@ -235,7 +251,9 @@ auto App::MakePluginSlot(COM::Ref<COM::IAppLayer> plugin) -> LayerSlot {
     slot.beforeRender = [](void* state, COM::IEngine& engine, float dt) -> std::expected<void, AppError> {
         const auto res = (*static_cast<Holder*>(state))->OnBeforeRender(&engine, dt);
         if (!res.HasValue()) {
-            Log<LogSeverity::Error>("plugin layer OnBeforeRender failed: {}", COM::FormatError(res.Error()));
+            if (res.Error() != COM::Error::SubsystemFailure) {
+                Log<LogSeverity::Error>("plugin layer OnBeforeRender failed: {}", COM::FormatError(res.Error()));
+            }
             return std::unexpected(AppError::SubsystemFailure);
         }
         return {};
@@ -243,7 +261,9 @@ auto App::MakePluginSlot(COM::Ref<COM::IAppLayer> plugin) -> LayerSlot {
     slot.afterTick = [](void* state, COM::IEngine& engine, float dt) -> std::expected<void, AppError> {
         const auto res = (*static_cast<Holder*>(state))->OnAfterTick(&engine, dt);
         if (!res.HasValue()) {
-            Log<LogSeverity::Error>("plugin layer OnAfterTick failed: {}", COM::FormatError(res.Error()));
+            if (res.Error() != COM::Error::SubsystemFailure) {
+                Log<LogSeverity::Error>("plugin layer OnAfterTick failed: {}", COM::FormatError(res.Error()));
+            }
             return std::unexpected(AppError::SubsystemFailure);
         }
         return {};
@@ -301,8 +321,11 @@ auto App::ExitStatus(const AppRunResult& result) -> int {
         return EXIT_SUCCESS;
     }
     // A rejected command line was already explained by the parser, with the
-    // reason it alone knows; anything else is printed here.
-    if (result.error() != AppError::InvalidArguments) {
+    // reason it alone knows; a collapse (or a frame failure, whose cause was
+    // logged where it was typed) was already written too. Printing either would
+    // be the second line for one failure, so only a code that speaks for itself
+    // is printed here.
+    if (result.error() != AppError::InvalidArguments && !AlreadyReported(result.error())) {
         std::println(stderr, "Error: {}", result.error());
     }
     return EXIT_FAILURE;
@@ -965,7 +988,12 @@ auto App::RunConfigured(
             }
         }
         if (auto advanced = pipeline->AdvanceFrame(dt); !advanced.HasValue()) {
-            log.Error("engine frame advance failed: {}", advanced.Error());
+            // FrameFailure logged the cause when it collapsed it; a concrete
+            // FramePipelineError (FrameInProgress, InvalidDeltaTime) is logged
+            // here, because this is the first place that sees it.
+            if (advanced.Error() != COM::FramePipelineError::SubsystemFailure) {
+                log.Error("engine frame advance failed: {}", advanced.Error());
+            }
             frameError = AppError::FrameTickFailed;
             break;
         }
@@ -985,7 +1013,9 @@ auto App::RunConfigured(
             break;
         }
         if (auto finished = pipeline->FinishFrame(); !finished.HasValue()) {
-            log.Error("engine frame failed: {}", finished.Error());
+            if (finished.Error() != COM::FramePipelineError::SubsystemFailure) {
+                log.Error("engine frame failed: {}", finished.Error());
+            }
             frameError = AppError::FrameTickFailed;
             break;
         }

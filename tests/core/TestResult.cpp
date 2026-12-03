@@ -8,6 +8,8 @@
 
 #include "TestsFramework.hpp"
 #include <Zahlen/Core/COM/Types.hpp>
+#include <Zahlen/Core/ErrorDetail.hpp>
+#include <Zahlen/Core/ErrorEnum.hpp>
 #include <Zahlen/Core/StringID.hpp>
 #include <Zahlen/Render/FrameResult.hpp>
 #include <cstdint>
@@ -30,7 +32,24 @@ enum class PlainError : uint8_t {
     Something = 1,
 };
 
+// Two more vocabularies with a reason: one carries a line, one whose annotation
+// is a std::format template rather than a finished sentence.
+enum class DetailError : uint8_t {
+    Missing    ZHLN_ANNOTATION(ZHLN::Description<"The asset is not in the pack"> {})    = 1,
+    Unreadable ZHLN_ANNOTATION(ZHLN::Description<"The asset could not be read"> {}) = 2,
+};
+
+enum class TemplateError : uint8_t {
+    NotFound ZHLN_ANNOTATION(ZHLN::Description<"there is no asset at '{}'"> {}) = 1,
+};
+
 } // namespace
+
+template <>
+inline constexpr bool ZHLN::EnableErrorEnum<DetailError> = true;
+
+template <>
+inline constexpr bool ZHLN::EnableErrorEnum<TemplateError> = true;
 
 namespace ZHLN::Test {
 
@@ -117,6 +136,42 @@ void test_string_id_interns_and_dedupes() {
     // Formatting resolves straight into the format context: no intermediate
     // std::string is built on the error path.
     Expect(std::format("{}", other)) == std::string("Lua");
+}
+
+void test_error_detail_carries_the_code_and_the_reason() {
+    // An aggregate, so a failure site names both halves and nothing else.
+    const ErrorDetail<DetailError> missing {.code = DetailError::Missing, .detail = "assets/helmet.bin"};
+
+    // The code is still the code: a caller that only branches on it needs no
+    // member call, and it compares against the enumerator directly.
+    Expect(missing == DetailError::Missing);
+    Expect(static_cast<DetailError>(missing)) == DetailError::Missing;
+
+    // Two failures with the same code but different reasons are not the same
+    // failure. Without the defaulted comparison this would compare equal,
+    // because the right-hand side would convert to the code and drop its text.
+    const ErrorDetail<DetailError> other {.code = DetailError::Missing, .detail = "assets/body.bin"};
+    Expect(!(missing == other));
+    Expect(missing == ErrorDetail<DetailError> {.code = DetailError::Missing, .detail = "assets/helmet.bin"});
+
+    // The detail is what the code cannot say; the code's own message is still
+    // the compile-time annotation, reached through FormatError.
+    Expect(missing.detail) == std::string("assets/helmet.bin");
+    Expect(COM::FormatError(missing.code).find("not in the pack") != std::string::npos);
+}
+
+void test_a_template_message_never_renders_its_braces() {
+    // The enumerator's annotation is a template: "there is no asset at '{}'".
+    Expect(COM::ErrorMessage(TemplateError::NotFound).find("{}") != std::string_view::npos);
+
+    // Formatting it would print a sentence with a hole, so both rendering paths
+    // fall back to the label instead, and the site that has the path fills the
+    // template through Reflect::FormatEnumMessage.
+    Expect(COM::FormatError(TemplateError::NotFound).find('{') == std::string::npos);
+    Expect(COM::FormatError(TemplateError::NotFound).find("NotFound") != std::string::npos);
+    Expect(std::format("{}", TemplateError::NotFound).find('{') == std::string::npos);
+    Expect(Reflect::FormatEnumMessage(TemplateError::NotFound, "assets/helmet.bin")) ==
+        std::string("there is no asset at 'assets/helmet.bin'");
 }
 
 void test_string_id_is_a_wire_word() {

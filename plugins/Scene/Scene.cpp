@@ -162,14 +162,17 @@ template <COM::DynamicPrimitiveShape ShapeT>
         // The host's registry opens the path on the host's provider and
         // dispatches it to whichever importer claims the format; the engine is
         // asked only to cache what comes back.
-        COM::Result<uint64_t> loaded =
+        COM::Result<uint64_t, COM::AssetImportError> loaded =
             options.buildBLAS
                 ? importers.LoadFromVirtualPath(&assets, &graphics, sourceView)
                 : importers.LoadFromVirtualPath(
                       &assets, &graphics, sourceView,
                       COM::InChain(COM::AssetImportOptions {.buildBLAS = false, .buildColliders = true})
                   );
-        if (!options.buildBLAS && !loaded.HasValue() && loaded.Error() == COM::Error::UnsupportedExtension) {
+        // Only a rejected option chain is worth retrying without one. An asset
+        // this importer cannot handle at all (an unsupported BSP version, say) is
+        // not going to parse differently the second time, so it is not retried.
+        if (!options.buildBLAS && !loaded.HasValue() && loaded.Error() == COM::AssetImportError::UnsupportedOptions) {
             loaded = importers.LoadFromVirtualPath(&assets, &graphics, sourceView);
         }
         if (!loaded.HasValue())

@@ -10,10 +10,10 @@
 // an absent or empty chain means default configuration.
 
 #include <Terrain/ITerrainLayer.hpp>
-#include <Zahlen/Log.hpp>
 #include <Terrain/Terrain.hpp>
 
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/LoggerView.hpp>
 #include <Zahlen/COM/IPlugin.hpp>
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/COM/Chain.hpp>
@@ -21,22 +21,18 @@
 #include <Zahlen/COM/PluginServices.hpp>
 #include <new>
 #include <span>
+#include <string_view>
 #include <type_traits>
 
 namespace {
 
 using namespace ZHLN;
 
-// This plugin answers in its own vocabulary; the protocol's SubsystemFailure
-// promises that the reason is in the log, so the typed code is written here
-// while it is still typed.
-template <typename E>
-    requires std::is_enum_v<E>
-auto Refuse(E cause) noexcept -> COM::Error {
-    ZHLN::Log<ZHLN::LogSeverity::Error>(ZHLN::LogChannel {"Terrain"}, "{}", COM::FormatError(cause));
-    return COM::Error::SubsystemFailure;
-}
-
+// The one channel this plugin writes to. It is only used on the IAppLayer side,
+// where the protocol's vocabulary (COM::Error) has no word for a terrain failure
+// and the cause is therefore erased -- see OnBeforeRender. ITerrainLayer hands
+// the cause over as itself and logs nothing.
+inline constexpr std::string_view kPluginLog {"Terrain"};
 
 class TerrainPlugin final : public COM::Implements<TerrainPlugin, COM::IAppLayer, Terrain::ITerrainLayer> {
   public:
@@ -67,7 +63,13 @@ class TerrainPlugin final : public COM::Implements<TerrainPlugin, COM::IAppLayer
         }
         const auto result = _terrain.BeforeRender(*engine, dt);
         if (!result) {
-            return Refuse(result.error());
+            // IAppLayer answers in COM::Error, which has no word for "the terrain
+            // host lost its engine binding" or "a mesh upload was refused". This
+            // is the one place in the plugin where a typed cause is erased, so it
+            // is also the one place that writes it down -- through the host's own
+            // logger (dependency-injected, not the ambient sink), once.
+            COM::LoggerView {engine->Logger(), kPluginLog}.Error("{}", COM::FormatError(result.error()));
+            return COM::Error::SubsystemFailure;
         }
         return COM::Success;
     }
@@ -88,19 +90,17 @@ class TerrainPlugin final : public COM::Implements<TerrainPlugin, COM::IAppLayer
     // --- Terrain::ITerrainLayer ----------------------------------------------
 
     auto GenerateTile(const Terrain::GenerateInfo& generate, const Terrain::CreateInfo& create) noexcept
-        -> COM::Result<Entity> override {
+        -> COM::Result<Entity, Terrain::Error> override {
         if (_engine == nullptr) {
-            ZHLN::Log<ZHLN::LogSeverity::Error>(ZHLN::LogChannel {"Terrain"},
-                "Terrain tile requested before the plugin was started; no engine binding.");
-            return COM::Error::SubsystemFailure;
+            return Terrain::Error::NotStarted;
         }
         auto geometry = Terrain::Generate(generate);
         if (!geometry) {
-            return Refuse(geometry.error());
+            return geometry.error();
         }
         const auto created = _terrain.Create(std::move(*geometry), create);
         if (!created) {
-            return Refuse(created.error());
+            return created.error();
         }
         return *created;
     }
@@ -111,14 +111,12 @@ class TerrainPlugin final : public COM::Implements<TerrainPlugin, COM::IAppLayer
         COM::Span<const float>    heights,
         COM::Span<const float>    colorsRGBA,
         const Terrain::CreateInfo& create
-    ) noexcept -> COM::Result<Entity> override {
+    ) noexcept -> COM::Result<Entity, Terrain::Error> override {
         if (_engine == nullptr) {
-            ZHLN::Log<ZHLN::LogSeverity::Error>(ZHLN::LogChannel {"Terrain"},
-                "Terrain tile requested before the plugin was started; no engine binding.");
-            return COM::Error::SubsystemFailure;
+            return Terrain::Error::NotStarted;
         }
         if ((heights.size > 0 && heights.data == nullptr) || (colorsRGBA.size > 0 && colorsRGBA.data == nullptr)) {
-            return COM::Error::NullArgument;
+            return Terrain::Error::InvalidArgument;
         }
         auto geometry = Terrain::FromHeights(
             sampleCount,
@@ -127,11 +125,11 @@ class TerrainPlugin final : public COM::Implements<TerrainPlugin, COM::IAppLayer
             std::span<const float>(colorsRGBA.data, colorsRGBA.size)
         );
         if (!geometry) {
-            return Refuse(geometry.error());
+            return geometry.error();
         }
         const auto created = _terrain.Create(std::move(*geometry), create);
         if (!created) {
-            return Refuse(created.error());
+            return created.error();
         }
         return *created;
     }

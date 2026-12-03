@@ -10,7 +10,6 @@
 #include <Zahlen/ConfigCli.hpp>
 #include <Zahlen/Core/Reflection/EnumFormat.hpp>
 #include <Zahlen/HostAssets.hpp>
-#include <Zahlen/Log.hpp>
 #include <Zahlen/HostRunner.hpp>
 #include <array>
 #include <charconv>
@@ -20,32 +19,31 @@
 #include <string_view>
 
 namespace {
-// The engine, the scene plugin and the document reader each answer in the code
-// the component that raises it owns; this host answers in SessionError. The
-// typed cause is written to the log here, where it is still typed, and the
-// session reports what the host could not do.
+// One cause, one line. The engine, the scene plugin and the document reader each
+// answer in the code the component that raises it owns, so the host prints that
+// code where it gives up: nothing is translated into an editor code first, and
+// nothing is printed twice.
 template <typename E>
-[[nodiscard]] auto Refuse(E cause, ZHLN::Editor::SessionError answer, std::string_view what) -> ZHLN::Editor::SessionError {
-    ZHLN::Log<ZHLN::LogSeverity::Error>("[WorldEditor] {} failed: {}", what, ZHLN::COM::FormatError(cause));
-    return answer;
+[[nodiscard]] auto Report(std::string_view what, const E& failure) -> int {
+    std::println(stderr, "[WorldEditor] {} failed: {}", what, ZHLN::COM::FormatError(failure));
+    return EXIT_FAILURE;
 }
 
-auto Run(const ZHLN::EngineConfig& config, const std::filesystem::path& scenePath, uint32_t frames, bool rasterOnly)
-    -> std::expected<void, ZHLN::Editor::SessionError> {
+auto Run(const ZHLN::EngineConfig& config, const std::filesystem::path& scenePath, uint32_t frames, bool rasterOnly) -> int {
     using namespace ZHLN;
     ProcessScope process;
     auto         created = COM::CreateEngine(config);
     if (!created)
-        return std::unexpected(
-            Refuse(created.error(), ZHLN::Editor::SessionError::SubsystemFailure, "engine creation")
-        );
+        return Report("engine creation", created.error());
     auto engine = std::move(*created);
 
     // The host owns the mounts and the formats; the engine caches what an
     // importer registers and never sees a path.
     auto hostAssets = Host::HostAssets::Create();
-    if (!hostAssets)
-        return std::unexpected(ZHLN::Editor::SessionError::SubsystemFailure);
+    if (!hostAssets) {
+        std::println(stderr, "[WorldEditor] host assets could not be created");
+        return EXIT_FAILURE;
+    }
 
     HostUI ui(*engine.Get());
     if (scenePath.empty()) {
@@ -54,34 +52,28 @@ auto Run(const ZHLN::EngineConfig& config, const std::filesystem::path& scenePat
         description.camera.pitch          = -20;
         description.environment.enableRTR = !rasterOnly;
         if (auto scene = Scene::Instantiate(*engine.Get(), description, *hostAssets, {.buildBLAS = !rasterOnly}); !scene)
-            return std::unexpected(
-                Refuse(scene.error(), ZHLN::Editor::SessionError::SubsystemFailure, "scene instantiation")
-            );
+            return Report("scene instantiation", scene.error());
     } else {
         auto description = Tools::ReadSceneDocument(scenePath);
         if (!description)
-            return std::unexpected(
-                Refuse(description.error(), ZHLN::Editor::SessionError::SubsystemFailure, "scene document read")
-            );
+            return Report("scene document read", description.error());
         if (auto valid = Scene::Validate(*engine->Assets(), *description); !valid)
-            return std::unexpected(
-                Refuse(valid.error(), ZHLN::Editor::SessionError::SubsystemFailure, "scene validation")
-            );
+            return Report("scene validation", valid.error());
         engine->ClearScene();
         if (auto scene = Scene::Instantiate(*engine.Get(), *description, *hostAssets, {.buildBLAS = !rasterOnly}); !scene) {
             engine->ClearScene();
-            return std::unexpected(
-                Refuse(scene.error(), ZHLN::Editor::SessionError::SubsystemFailure, "scene instantiation")
-            );
+            return Report("scene instantiation", scene.error());
         }
     }
     Editor::Session editor;
-    if (auto started = editor.Start(*engine.Get(), !rasterOnly); !started)
-        return started;
+    if (auto started = editor.Start(*engine.Get(), !rasterOnly); !started) {
+        std::println(stderr, "[WorldEditor] session start failed: {}", started.error());
+        return EXIT_FAILURE;
+    }
     engine->FocusWindow(engine->PrimaryWindow());
     Clock                          clock({.maxDeltaTime = .1f});
     FramePacer                     pacer(config.fpsLimit);
-    std::expected<void, ZHLN::Editor::SessionError> result;
+    std::expected<void, ZHLN::Editor::SessionFailure> result;
     while (engine->IsRunning() && (!frames || engine->CurrentFrame() < frames)) {
         auto begin = FramePacer::BeginFrame();
         ProcessScope::PollCrashes(engine.Get());
@@ -96,7 +88,13 @@ auto Run(const ZHLN::EngineConfig& config, const std::filesystem::path& scenePat
         pacer.EndFrame(begin, pacing);
     }
     editor.Stop(*engine.Get());
-    return result;
+    if (!result) {
+        // The one line for the one cause: SessionFailure prints the session's code
+        // and, when the failure came from below, the engine's own code beside it.
+        std::println(stderr, "[WorldEditor] failed: {}", result.error());
+        return EXIT_FAILURE;
+    }
+    return EXIT_SUCCESS;
 }
 } // namespace
 int main(int argc, char** argv) {
@@ -150,8 +148,5 @@ int main(int argc, char** argv) {
         std::println(stderr, "[WorldEditor] headless use requires bounded --frames");
         return EXIT_FAILURE;
     }
-    auto result = Run(config, scenePath, frames, rasterOnly);
-    if (!result)
-        std::println(stderr, "[WorldEditor] failed: {}", result.error());
-    return result ? EXIT_SUCCESS : EXIT_FAILURE;
+    return Run(config, scenePath, frames, rasterOnly);
 }

@@ -11,7 +11,6 @@
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Log.hpp>
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -22,23 +21,11 @@ namespace ZHLN::Editor {
 namespace {
 constexpr float kLeftPanelWidth = 260, kRightPanelWidth = 320;
 
-// The graphics device and the frame pipeline answer in COM's vocabulary; this
-// session answers in SessionError, whose SubsystemFailure promises the reason is
-// in the log -- so the typed code is written here, where it still is one.
-template <typename E>
-    requires std::is_enum_v<E>
-[[nodiscard]] auto Refuse(E cause) -> SessionError {
-    ZHLN::Log<ZHLN::LogSeverity::Error>(ZHLN::LogChannel {"Editor"}, "{}", COM::FormatError(cause));
-    return SessionError::SubsystemFailure;
+// A step that failed reports the code it has and the cause it saw. Nothing here
+// writes to the log: the CLI prints the SessionFailure it is handed, once, and
+// the engine's own failure keeps the name the engine gave it.
 }
-
-// A capability that is simply absent has no code to carry, so it says so.
-[[nodiscard]] inline auto RefuseMissing(std::string_view what) -> SessionError {
-    ZHLN::Log<ZHLN::LogSeverity::Error>(ZHLN::LogChannel {"Editor"}, "{}", what);
-    return SessionError::SubsystemFailure;
-}
-}
-auto Session::Draw(COM::IEngine& engine, HostUI& hostUI, float dt) -> std::expected<void, SessionError> {
+auto Session::Draw(COM::IEngine& engine, HostUI& hostUI, float dt) -> std::expected<void, SessionFailure> {
     auto& entities = *engine.Entities();
     auto& gui      = hostUI.Context();
     gui.SetFontAtlas(hostUI.GetFontAtlas());
@@ -131,7 +118,7 @@ void Session::ReleaseFallbackMeshes(COM::IEngine& engine) {
     }
     _fallbackMeshes.clear();
 }
-auto Session::RefreshPrimitives(COM::IEngine& engine) -> std::expected<void, SessionError> {
+auto Session::RefreshPrimitives(COM::IEngine& engine) -> std::expected<void, SessionFailure> {
     auto&          entities = *engine.Entities();
     auto&          graphics = *engine.Graphics();
     const uint64_t gen      = engine.DeviceGeneration();
@@ -204,11 +191,11 @@ auto Session::RefreshPrimitives(COM::IEngine& engine) -> std::expected<void, Ses
                         break;
                 }
                 if (!result.HasValue())
-                    return std::unexpected(Refuse(result.Error()));
+                    return std::unexpected(SessionFailure::From(result.Error()));
                 fallback = {.assetID = binding->meshAsset, .mesh = result.Value(), .generation = gen};
             }
             if (const auto reg = graphics.RegisterMesh(binding->meshAsset, fallback.mesh); !reg.HasValue())
-                return std::unexpected(Refuse(reg.Error()));
+                return std::unexpected(SessionFailure::From(reg.Error()));
         }
         if (!material.HasValue()) {
             const auto& saved = it->second;
@@ -223,7 +210,7 @@ auto Session::RefreshPrimitives(COM::IEngine& engine) -> std::expected<void, Ses
                 }
             );
             if (!reg.HasValue())
-                return std::unexpected(Refuse(reg.Error()));
+                return std::unexpected(SessionFailure::From(reg.Error()));
         }
     }
     return {};
@@ -232,7 +219,7 @@ Session::~Session() {
     if (_engine)
         Stop(*_engine.Get());
 }
-auto Session::Start(COM::IEngine& engine, bool buildBLAS) -> std::expected<void, SessionError> {
+auto Session::Start(COM::IEngine& engine, bool buildBLAS) -> std::expected<void, SessionFailure> {
     if (_engine.Get() == &engine && _started)
         return {};
     if (_engine)
@@ -242,17 +229,17 @@ auto Session::Start(COM::IEngine& engine, bool buildBLAS) -> std::expected<void,
     _previousViewport = engine.Graphics()->Viewport();
     auto camera       = engine.Entities()->SingletonEntity<Components::MainCameraTagComponent>();
     if (!camera.HasValue() || !engine.Entities()->Get<Components::CameraComponent>(camera.Value()))
-        return std::unexpected(SessionError::MissingCamera);
+        return std::unexpected(SessionFailure::Of(SessionError::MissingCamera));
     if (auto ready = RefreshPrimitives(engine); !ready)
         return ready;
     _started = true;
     return {};
 }
-auto Session::SpawnShape(COM::IEngine& engine, int kind, FVec3 position) -> std::expected<Entity, SessionError> {
+auto Session::SpawnShape(COM::IEngine& engine, int kind, FVec3 position) -> std::expected<Entity, SessionFailure> {
     if (!_started || _engine.Get() != &engine)
-        return std::unexpected(SessionError::NotStarted);
+        return std::unexpected(SessionFailure::Of(SessionError::NotStarted));
     if (kind < 0 || kind > 4 || !std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z))
-        return std::unexpected(SessionError::InvalidArgument);
+        return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
     const Physics::Pose pose {.position = position.Cast<double>()};
     auto&       assets  = *engine.Assets();
     Entity created {};
@@ -274,7 +261,7 @@ auto Session::SpawnShape(COM::IEngine& engine, int kind, FVec3 position) -> std:
             break;
     }
     if (!created.IsValid())
-        return std::unexpected(SessionError::InvalidArgument);
+        return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
     const Scene::ShapeKind shapes[] {
         Scene::ShapeKind::Box, Scene::ShapeKind::Plane, Scene::ShapeKind::Sphere, Scene::ShapeKind::Cylinder, Scene::ShapeKind::Cone
     };
@@ -282,7 +269,7 @@ auto Session::SpawnShape(COM::IEngine& engine, int kind, FVec3 position) -> std:
             created, Components::SceneSourceComponent {.shape = shapes[kind], .halfExtents = {.5f, .5f, .5f}, .extent = kind == 1 ? 2.f : .5f}
         )) {
         engine.Entities()->Despawn(created);
-        return std::unexpected(SessionError::InvalidArgument);
+        return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
     }
     if (auto ready = RefreshPrimitives(engine); !ready) {
         engine.Entities()->Despawn(created);
@@ -291,9 +278,9 @@ auto Session::SpawnShape(COM::IEngine& engine, int kind, FVec3 position) -> std:
     state.selectedEntity = created;
     return created;
 }
-auto Session::Save(COM::IEngine& engine, const std::filesystem::path& path) -> std::expected<void, SessionError> {
+auto Session::Save(COM::IEngine& engine, const std::filesystem::path& path) -> std::expected<void, SessionFailure> {
     if (!_started || _engine.Get() != &engine)
-        return std::unexpected(SessionError::NotStarted);
+        return std::unexpected(SessionFailure::Of(SessionError::NotStarted));
     if (auto ready = RefreshPrimitives(engine); !ready)
         return ready;
     auto scene         = Scene::Extract(engine);
@@ -301,11 +288,11 @@ auto Session::Save(COM::IEngine& engine, const std::filesystem::path& path) -> s
     auto          text = ReflectTOML::Serialize(scene);
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     if (!out)
-        return std::unexpected(SessionError::WriteFailed);
+        return std::unexpected(SessionFailure::Of(SessionError::WriteFailed));
     out.write(text.data(), static_cast<std::streamsize>(text.size()));
     out.close();
     if (out.fail())
-        return std::unexpected(SessionError::WriteFailed);
+        return std::unexpected(SessionFailure::Of(SessionError::WriteFailed));
     return {};
 }
 auto Session::Pick(COM::IEngine& engine, const Camera& camera, const ViewportRect& viewport, float mouseX, float mouseY) -> Entity {
@@ -342,11 +329,11 @@ auto Session::Pick(COM::IEngine& engine, const Camera& camera, const ViewportRec
     }
     return Entity {};
 }
-auto Session::Frame(COM::IEngine& engine, HostUI& hostUI, float dt) -> std::expected<void, SessionError> {
+auto Session::Frame(COM::IEngine& engine, HostUI& hostUI, float dt) -> std::expected<void, SessionFailure> {
     if (!_started || _engine.Get() != &engine)
-        return std::unexpected(SessionError::NotStarted);
+        return std::unexpected(SessionFailure::Of(SessionError::NotStarted));
     if (!std::isfinite(dt) || dt < 0)
-        return std::unexpected(SessionError::InvalidArgument);
+        return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
     if (auto ready = RefreshPrimitives(engine); !ready)
         return ready;
     hostUI.BeginFrame();
@@ -356,7 +343,7 @@ auto Session::Frame(COM::IEngine& engine, HostUI& hostUI, float dt) -> std::expe
     auto  cameraEntity = entities.SingletonEntity<Components::MainCameraTagComponent>();
     auto* cc           = cameraEntity.HasValue() ? entities.Get<Components::CameraComponent>(cameraEntity.Value()) : nullptr;
     if (!cc)
-        return std::unexpected(SessionError::MissingCamera);
+        return std::unexpected(SessionFailure::Of(SessionError::MissingCamera));
     Camera     camera = cc->camera;
     const auto extent = engine.WindowExtent(engine.PrimaryWindow());
     float      left = std::min(kLeftPanelWidth, float(extent.width)), right = std::max(left, float(extent.width) - kRightPanelWidth);
@@ -396,17 +383,17 @@ auto Session::Frame(COM::IEngine& engine, HostUI& hostUI, float dt) -> std::expe
     // requested simulation time. The host poses its camera before Finish.
     auto pipeline = COM::Ref<COM::IFramePipeline>::Adopt(engine.Query<COM::IFramePipeline>());
     if (!pipeline)
-        return std::unexpected(RefuseMissing("The engine exposes no COM::IFramePipeline; the session cannot stage a frame."));
+        return std::unexpected(SessionFailure::Of(SessionError::MissingCapability));
     auto advanced = pipeline->AdvanceFrame(simulationRunning ? dt : 0);
     if (!advanced.HasValue())
-        return std::unexpected(Refuse(advanced.Error()));
+        return std::unexpected(SessionFailure::From(advanced.Error()));
     if (!keyboard && state.transformMode == State::TransformMode::None)
         if (auto* component = entities.Get<Components::CameraComponent>(cameraEntity.Value()))
             FreeCam::Drive(component->camera, FreeCam::Component {.speed = 25}, FreeCam::ReadInput(*engine.Actions()), dt);
     auto finished = pipeline->FinishFrame();
     if (!finished.HasValue()) {
         pipeline->CancelFrame();
-        return std::unexpected(Refuse(finished.Error()));
+        return std::unexpected(SessionFailure::From(finished.Error()));
     }
     return {};
 }

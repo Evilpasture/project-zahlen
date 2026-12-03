@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <Screenshot/Screenshot.hpp>
-#include <Zahlen/Log.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/LoggerView.hpp>
 #include <Zahlen/Common.h>
 #include <Zahlen/COM/IPlugin.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
@@ -20,16 +20,10 @@ namespace {
 
 using namespace ZHLN;
 
-// This plugin answers in its own vocabulary; the protocol's SubsystemFailure
-// promises that the reason is in the log, so the typed code is written here
-// while it is still typed.
-template <typename E>
-    requires std::is_enum_v<E>
-auto Refuse(E cause) noexcept -> COM::Error {
-    ZHLN::Log<ZHLN::LogSeverity::Error>(ZHLN::LogChannel {"Screenshot"}, "{}", COM::FormatError(cause));
-    return COM::Error::SubsystemFailure;
-}
-
+// The only channel this plugin writes to: IAppLayer answers in COM::Error, which
+// has no word for "the readback failed", so OnAfterTick writes the reason once
+// through the host's logger before the code crosses. Nothing else here logs.
+inline constexpr std::string_view kPluginLog {"Screenshot"};
 
 class ScreenshotPlugin final : public COM::Implements<ScreenshotPlugin, COM::IAppLayer> {
   public:
@@ -58,11 +52,18 @@ class ScreenshotPlugin final : public COM::Implements<ScreenshotPlugin, COM::IAp
             return COM::Error::NullArgument;
         }
         _layer.AfterTick(*engine);
+        // A capture that was asked for and did not happen is a failed layer step,
+        // and the protocol's vocabulary cannot say which half broke. The cause is
+        // still here, so the one line is written here -- once, through the host's
+        // logger -- and what crosses is the protocol's own code.
+        const auto log = COM::LoggerView {engine->Logger(), kPluginLog};
         if (_outcome.status == Screenshot::CaptureStatus::ReadFailed) {
-            return Refuse(_outcome.status);
+            log.Error("The captured frame could not be read back from the graphics device.");
+            return COM::Error::SubsystemFailure;
         }
         if (_outcome.status == Screenshot::CaptureStatus::WriteFailed) {
-            return Refuse(_outcome.status);
+            log.Error("The captured frame could not be written to its destination path.");
+            return COM::Error::SubsystemFailure;
         }
         return COM::Success;
     }

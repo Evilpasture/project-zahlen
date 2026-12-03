@@ -29,6 +29,7 @@
 // Response::headers can disagree with body.size().
 
 #include "HTTPTypes.hpp"
+#include <Zahlen/Core/ErrorDetail.hpp>
 #include <atomic>
 #include <cctype>
 #include <cstddef>
@@ -139,11 +140,11 @@ struct Response {
 [[nodiscard]] auto Fetch(const Request& request) noexcept -> std::expected<Response, Error>;
 
 // Rich fetch failure: the Error kind plus the transfer's own detail
-// (host, certificate, curl text). Plain data -- no logger needed here.
-struct FetchFailure {
-    Error   code;
-    std::string detail;
-};
+// (host, certificate, curl text). The generic two-field shape, so a caller that
+// only wants "which code and why" reads the same members every other detailed
+// failure in the tree has. Plain data -- no logger needed here, which is the
+// point: a retry loop handles it without writing anything down.
+using FetchFailure = ZHLN::ErrorDetail<Error>;
 
 // Same transfer as Fetch, but a failure carries which host/field/cert
 // stopped it, for the caller to log.

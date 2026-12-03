@@ -6,7 +6,6 @@
 // without linking zahlen_http or libcurl.
 
 #include <HTTP/HTTP.hpp>
-#include <Zahlen/Log.hpp>
 #include <HTTP/IHttpClient.hpp>
 
 #include <Zahlen/COM/IEngine.hpp>
@@ -23,17 +22,6 @@
 namespace {
 
 using namespace ZHLN;
-
-// This plugin answers in its own vocabulary; the protocol's SubsystemFailure
-// promises that the reason is in the log, so the typed code is written here
-// while it is still typed.
-template <typename E>
-    requires std::is_enum_v<E>
-auto Refuse(E cause) noexcept -> COM::Error {
-    ZHLN::Log<ZHLN::LogSeverity::Error>(ZHLN::LogChannel {"HTTP"}, "{}", COM::FormatError(cause));
-    return COM::Error::SubsystemFailure;
-}
-
 
 class HttpResponseObject final : public COM::Implements<HttpResponseObject, HTTP::IHttpResponse> {
   public:
@@ -108,12 +96,12 @@ class HttpPlugin final : public COM::Implements<HttpPlugin, COM::IAppLayer, HTTP
 
     // --- HTTP::IHttpClient ---------------------------------------------------
 
-    auto FetchRaw(const HTTP::ComRequest& request) const noexcept -> COM::Result<HTTP::IHttpResponse*> override {
+    auto FetchRaw(const HTTP::ComRequest& request) const noexcept -> COM::Result<HTTP::IHttpResponse*, HTTP::Error> override {
         if ((request.url.size > 0 && request.url.data == nullptr) ||
             (request.method.size > 0 && request.method.data == nullptr) ||
             (request.headers.size > 0 && request.headers.data == nullptr) ||
             (request.body.size > 0 && request.body.data == nullptr)) {
-            return COM::Error::NullArgument;
+            return HTTP::Error::InvalidArgument;
         }
 
         HTTP::Request native {};
@@ -129,7 +117,7 @@ class HttpPlugin final : public COM::Implements<HttpPlugin, COM::IAppLayer, HTTP
         for (size_t i = 0; i < request.headers.size; ++i) {
             const auto& h = request.headers.data[i];
             if ((h.name.size > 0 && h.name.data == nullptr) || (h.value.size > 0 && h.value.data == nullptr)) {
-                return COM::Error::NullArgument;
+                return HTTP::Error::InvalidArgument;
             }
             native.headers.push_back(HTTP::Header {
                 .name  = h.name.data != nullptr ? std::string(h.name.data, h.name.size) : std::string {},
@@ -145,15 +133,14 @@ class HttpPlugin final : public COM::Implements<HttpPlugin, COM::IAppLayer, HTTP
 
         auto fetched = HTTP::Fetch(native);
         if (!fetched) {
-            // HTTP's vocabulary stops here: IHttpClient's COM surface declares
-            // no E, so a transfer failure crosses as the protocol's one code --
-            // and that code promises the reason is in the log, so it is written
-            // here while it is still an HTTP::Error.
-            return Refuse(fetched.error());
+            // The transfer failure crosses as itself: IHttpClient declares
+            // HTTP::Error, so the timeout or the TLS refusal is what the caller
+            // switches on, and this plugin writes nothing to the log.
+            return fetched.error();
         }
         auto* responseObj = new (std::nothrow) HttpResponseObject(std::move(*fetched));
         if (responseObj == nullptr) {
-            return COM::Error::AllocationFailed;
+            return HTTP::Error::AllocationFailed;
         }
         return static_cast<HTTP::IHttpResponse*>(responseObj);
     }

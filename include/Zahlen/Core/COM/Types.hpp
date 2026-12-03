@@ -294,19 +294,15 @@ template <typename E>
 // "Enum::Member: message", for a report or a CLI line where a caller has
 // decided it wants text. This is the one place an error is rendered into a
 // std::string, and it happens on request -- Result<T, E> never stores one.
+//
+// An enumerator whose Description is a std::format template renders as its label
+// alone: "ZHLN::CDN::Error::NotFound: the CDN has no asset at '{}' (HTTP 404)."
+// would put braces in a log line a reader takes for a quote. The site that has
+// the URL calls Reflect::FormatEnumMessage(e, url, status) and gets the sentence.
 template <typename E>
     requires std::is_enum_v<E>
 [[nodiscard]] inline auto FormatError(E value) -> std::string {
-    constexpr auto& entries = Reflect::kEnumEntries<E>;
-    const auto      ordinal = std::to_underlying(value);
-    for (const auto& entry : entries) {
-        if (std::to_underlying(entry.value) == ordinal) {
-            const std::string_view message =
-                !entry.message.empty() ? std::string_view(entry.message) : std::string_view(entry.name);
-            return std::format("{}::{}: {}", Reflect::ScopedTypeName<E>(), entry.name, message);
-        }
-    }
-    return std::format("{}::<unlisted>", Reflect::ScopedTypeName<E>());
+    return Reflect::FormatErrorText(value);
 }
 
 } // namespace ZHLN::COM

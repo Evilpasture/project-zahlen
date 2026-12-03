@@ -19,6 +19,7 @@
 // and the provider above it. It dispatches on the format token and hands the
 // plugin the provider, the asset library (prefabs out) and the graphics device.
 
+#include <Zahlen/COM/AssetImportError.hpp>
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
@@ -36,7 +37,7 @@ struct IGraphicsDevice;
 struct IAssetImporters : IObject {
     // A plugin registers its importer capability here in OnStart and takes it
     // back out in OnStop. The registry keeps its own reference.
-    [[nodiscard]] virtual Result<void> Register(IAssetImporter* importer) noexcept = 0;
+    [[nodiscard]] virtual Result<void, AssetImportError> Register(IAssetImporter* importer) noexcept = 0;
     virtual bool                       Unregister(IAssetImporter* importer) noexcept = 0;
 
     // True when some registered importer claims `formatOrPath` ("gltf", "a/b.glb").
@@ -46,14 +47,14 @@ struct IAssetImporters : IObject {
     // matching importer and returns the primary prefab hash it registered in
     // `assets`. The engine is not involved and sees neither the path nor the
     // bytes.
-    [[nodiscard]] virtual Result<uint64_t> LoadFromVirtualPath(
+    [[nodiscard]] virtual Result<uint64_t, AssetImportError> LoadFromVirtualPath(
         IAssetLibrary*     assets,
         IGraphicsDevice*   graphics,
         StringView         virtualPath,
         const ChainInNode* options
     ) noexcept = 0;
 
-    [[nodiscard]] virtual Result<uint64_t> LoadFromBytes(
+    [[nodiscard]] virtual Result<uint64_t, AssetImportError> LoadFromBytes(
         IAssetLibrary*        assets,
         IGraphicsDevice*      graphics,
         Span<const std::byte> bytes,
@@ -65,13 +66,13 @@ struct IAssetImporters : IObject {
 
     [[nodiscard]] auto LoadFromVirtualPath(
         IAssetLibrary* assets, IGraphicsDevice* graphics, StringView virtualPath
-    ) noexcept -> Result<uint64_t> {
+    ) noexcept -> Result<uint64_t, AssetImportError> {
         return LoadFromVirtualPath(assets, graphics, virtualPath, nullptr);
     }
 
     [[nodiscard]] auto LoadFromBytes(
         IAssetLibrary* assets, IGraphicsDevice* graphics, Span<const std::byte> bytes, StringView virtualPath
-    ) noexcept -> Result<uint64_t> {
+    ) noexcept -> Result<uint64_t, AssetImportError> {
         return LoadFromBytes(assets, graphics, bytes, virtualPath, nullptr);
     }
 

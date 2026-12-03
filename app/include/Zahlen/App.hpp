@@ -66,9 +66,12 @@ auto InvokeAppCallback(Fn&& fn, Args&&... args) -> std::expected<void, AppError>
     } else if constexpr (std::same_as<Ret, COM::Result<void>>) {
         const COM::Result<void> res = std::invoke(std::forward<Fn>(fn), std::forward<Args>(args)...);
         if (!res.HasValue()) {
-            // COM::Error is the engine's vocabulary, not this layer's. The cause
-            // is still typed right here, so it goes to the log here.
-            Log<LogSeverity::Error>("host callback failed: {}", COM::FormatError(res.Error()));
+            // COM::Error is the engine's vocabulary, not this layer's, and a
+            // collapse in it was already written where it was typed: only a
+            // concrete code is news here.
+            if (res.Error() != COM::Error::SubsystemFailure) {
+                Log<LogSeverity::Error>("host callback failed: {}", COM::FormatError(res.Error()));
+            }
             return std::unexpected(AppError::SubsystemFailure);
         }
         return {};

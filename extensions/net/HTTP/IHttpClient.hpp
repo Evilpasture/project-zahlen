@@ -61,28 +61,31 @@ static_assert(COM::AuditInterfaceABI<IHttpResponse>(), "IHttpResponse violates t
 struct IHttpClient : COM::IObject {
     // Runs `request` synchronously on the calling thread and returns a newly
     // refcounted IHttpResponse (caller adopts the returned reference).
-    [[nodiscard]] virtual COM::Result<IHttpResponse*> FetchRaw(const ComRequest& request) const noexcept = 0;
+    //
+    // It answers in HTTP::Error, not COM::Error: a transfer that timed out is a
+    // fact the caller can act on (retry, fall back, surface it) and it crosses
+    // the ABI as itself. Nothing is logged on this path -- there is no cause
+    // being erased here, so there is nothing to write down.
+    [[nodiscard]] virtual COM::Result<IHttpResponse*, Error> FetchRaw(const ComRequest& request) const noexcept = 0;
 
     // Ergonomic owning wrappers (compiled in the consumer TU, never on the wire).
-    // They answer in COM::Error because that is what they can see: the raw call
-    // failed, or the raw call returned no handle. HTTP::Error names what libcurl
-    // reported (timeout, TLS, redirects), and that diagnosis is made inside the
-    // plugin, where it is logged -- a wrapper that renamed a COM failure into
-    // `InternalError` would be guessing at a cause it never observed.
+    // They answer in the same vocabulary as the raw call; the only case they add
+    // is a raw call that reports success and hands back no handle, which is a
+    // protocol violation on the plugin's side and is reported as InternalError.
     [[nodiscard]] auto Fetch(const ComRequest& request) const noexcept
-        -> std::expected<COM::Ref<IHttpResponse>, COM::Error> {
+        -> std::expected<COM::Ref<IHttpResponse>, Error> {
         const auto res = FetchRaw(request);
         if (!res.HasValue()) {
             return std::unexpected(res.Error());
         }
         if (res.Value() == nullptr) {
-            return std::unexpected(COM::Error::NullArgument);
+            return std::unexpected(Error::InternalError);
         }
         return COM::Ref<IHttpResponse>::Adopt(res.Value());
     }
 
     [[nodiscard]] auto Get(std::string_view url, uint32_t timeoutSeconds = 30) const noexcept
-        -> std::expected<COM::Ref<IHttpResponse>, COM::Error> {
+        -> std::expected<COM::Ref<IHttpResponse>, Error> {
         return Fetch(ComRequest {.url = url, .timeoutSeconds = timeoutSeconds});
     }
 

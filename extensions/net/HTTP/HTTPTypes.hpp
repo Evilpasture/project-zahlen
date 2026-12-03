@@ -4,6 +4,7 @@
 #pragma once
 
 #include <Zahlen/Core/Description.hpp>
+#include <Zahlen/Core/ErrorEnum.hpp>
 #include <cstdint>
 
 namespace ZHLN::HTTP {
@@ -26,7 +27,14 @@ enum class Error : uint8_t {
     TooManyRedirects   ZHLN_ANNOTATION(ZHLN::Description<"Exceeded maximum redirect limit"> {}),
     SSLHandshakeFailed ZHLN_ANNOTATION(ZHLN::Description<"TLS/SSL certificate or handshake error"> {}),
     InternalError      ZHLN_ANNOTATION(ZHLN::Description<"Internal HTTP client error"> {}),
-    InvalidArgument ZHLN_ANNOTATION(ZHLN::Description<"An argument was null, empty, out of range, or inconsistent"> {})
+    InvalidArgument ZHLN_ANNOTATION(ZHLN::Description<"An argument was null, empty, out of range, or inconsistent"> {}),
+    AllocationFailed ZHLN_ANNOTATION(ZHLN::Description<"A response object could not be allocated"> {})
 };
 
 } // namespace ZHLN::HTTP
+
+// The opt-in that makes this enum a vocabulary rather than a bag of numbers: its
+// descriptions are the messages, and ErrorDetail<HTTP::Error> may carry it. A
+// specialization is declared in the namespace that owns the primary template.
+template <>
+inline constexpr bool ZHLN::EnableErrorEnum<ZHLN::HTTP::Error> = true;

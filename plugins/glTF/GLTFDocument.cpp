@@ -1498,7 +1498,11 @@ auto Decode(std::span<const uint8_t> bytes, std::string_view virtualPath, Import
 auto Read(const COM::IAssetFileProvider& files, std::string_view virtualPath, ImportOptions options) -> std::expected<Document, ImportError> {
     auto file = files.OpenVirtualFile(COM::StringView(virtualPath.data(), virtualPath.size()));
     if (!file) {
-        return std::unexpected(ImportError::BufferReadFailed);
+        // A miss is a miss: the caller is told the document is not there, which is
+        // a different answer from "the bytes would not come out".
+        return std::unexpected(
+            file.error() == COM::AssetFileError::NotFound ? ImportError::FileNotFound : ImportError::BufferReadFailed
+        );
     }
     const auto                     span = (*file)->Bytes();
     const std::span<const uint8_t> bytes(reinterpret_cast<const uint8_t*>(span.data), span.size);
@@ -1508,7 +1512,9 @@ auto Read(const COM::IAssetFileProvider& files, std::string_view virtualPath, Im
 auto Read(const FS::VirtualFileSystem& vfs, std::string_view virtualPath, ImportOptions options) -> std::expected<Document, ImportError> {
     auto file = vfs.Open(virtualPath);
     if (!file) {
-        return std::unexpected(ImportError::BufferReadFailed);
+        return std::unexpected(
+            file.error() == FS::VFSError::NotFound ? ImportError::FileNotFound : ImportError::BufferReadFailed
+        );
     }
     const auto                     span = file->Bytes();
     const std::span<const uint8_t> bytes(reinterpret_cast<const uint8_t*>(span.data()), span.size());

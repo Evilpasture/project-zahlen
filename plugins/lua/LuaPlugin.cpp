@@ -12,7 +12,6 @@
 
 #include <Zahlen/COM/IPlugin.hpp>
 #include <Zahlen/Common.h>
-#include <Zahlen/Log.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
@@ -30,22 +29,11 @@ namespace {
 
 using namespace ZHLN;
 
-// This plugin answers in its own vocabulary; the protocol's SubsystemFailure
-// promises that the reason is in the log, so the typed code is written here
-// while it is still typed. `what` names the call that refused.
-template <typename E>
-    requires std::is_enum_v<E>
-auto Refuse(E cause) noexcept -> COM::Error {
-    ZHLN::Log<ZHLN::LogSeverity::Error>(ZHLN::LogChannel {"Lua"}, "{}", COM::FormatError(cause));
-    return COM::Error::SubsystemFailure;
-}
-
-// A Lua failure has no spelling in COM: IVirtualMachine declares no E of its
-// own, so the code collapses to the one the protocol has for "the call failed
-// inside the API". Lua's own enumerator stays inside the plugin.
-[[nodiscard]] auto ToCom(std::expected<void, Lua::Error> result) noexcept -> COM::Result<void> {
+// IVirtualMachine declares Lua::Error, so a chunk's own failure crosses as
+// itself: no channel, no line, no erased code. This is the whole adapter.
+[[nodiscard]] auto ToCom(std::expected<void, Lua::Error> result) noexcept -> COM::Result<void, Lua::Error> {
     if (!result) {
-        return Refuse(result.error());
+        return result.error();
     }
     return COM::Success;
 }
@@ -56,14 +44,14 @@ class VirtualMachineObject final: public COM::Implements<VirtualMachineObject, L
         _vm(std::move(vm)) {
     }
 
-    [[nodiscard]] static auto Create(Lua::Budget budget) noexcept -> COM::Result<VirtualMachineObject*> {
+    [[nodiscard]] static auto Create(Lua::Budget budget) noexcept -> COM::Result<VirtualMachineObject*, Lua::Error> {
         auto created = Lua::VirtualMachine::Create(budget);
         if (!created) {
-            return Refuse(created.error());
+            return created.error();
         }
         auto* instance = new (std::nothrow) VirtualMachineObject(std::move(*created));
         if (instance == nullptr) {
-            return COM::Error::AllocationFailed;
+            return Lua::Error::AllocationFailed;
         }
         return instance;
     }
@@ -72,7 +60,7 @@ class VirtualMachineObject final: public COM::Implements<VirtualMachineObject, L
         return _vm.IsValid();
     }
 
-    auto ExecuteStringRaw(COM::StringView code, COM::StringView chunkName) noexcept -> COM::Result<void> override {
+    auto ExecuteStringRaw(COM::StringView code, COM::StringView chunkName) noexcept -> COM::Result<void, Lua::Error> override {
         return ToCom(_vm.ExecuteString(std::string_view(code), std::string_view(chunkName)));
     }
 
@@ -109,13 +97,13 @@ class LuaPlugin final: public COM::Implements<LuaPlugin, COM::IAppLayer, Lua::IP
 
     // --- Lua::IPlugin --------------------------------------------------------
 
-    auto CreateVirtualMachineRaw(const COM::ChainInNode* config) noexcept -> COM::Result<Lua::IVirtualMachine*> override {
+    auto CreateVirtualMachineRaw(const COM::ChainInNode* config) noexcept -> COM::Result<Lua::IVirtualMachine*, Lua::Error> override {
         auto budget = _defaultBudget;
         const auto checked = COM::DispatchInChain<Lua::Budget>(config, [&](const Lua::Budget& value) noexcept {
             budget = value;
         });
         if (!checked.HasValue()) {
-            return checked.Error();
+            return Lua::Error::InvalidArgument;
         }
         auto created = VirtualMachineObject::Create(budget);
         if (!created.HasValue()) {

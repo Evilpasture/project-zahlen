@@ -407,8 +407,8 @@ struct SceneAssetsSuite {
 
                 auto LoadFromBytes(
                     COM::IAssetFileProvider*, COM::IAssetLibrary*, COM::IGraphicsDevice*, COM::Span<const std::byte>, COM::StringView, const COM::ChainInNode*
-                ) noexcept -> COM::Result<uint64_t> override {
-                    return COM::Error::UnsupportedExtension;
+                ) noexcept -> COM::Result<uint64_t, COM::AssetImportError> override {
+                    return COM::AssetImportError::UnsupportedFeature;
                 }
 
                 auto LoadFromVirtualPath(
@@ -417,27 +417,27 @@ struct SceneAssetsSuite {
                     COM::IGraphicsDevice*    graphics,
                     COM::StringView          virtualPath,
                     const COM::ChainInNode*  options
-                ) noexcept -> COM::Result<uint64_t> override {
+                ) noexcept -> COM::Result<uint64_t, COM::AssetImportError> override {
                     if (files == nullptr || assets == nullptr || graphics == nullptr)
-                        return COM::Error::NullArgument;
+                        return COM::AssetImportError::InvalidArgument;
                     ++loadCount;
                     const auto optRes = COM::DispatchInChain<COM::AssetImportOptions>(options, [&](const COM::AssetImportOptions& opt) noexcept {
                         if (!opt.buildBLAS)
                             forwardedOpt = true;
                     });
                     if (!optRes.HasValue())
-                        return optRes.Error();
+                        return COM::AssetImportError::InvalidArgument;
 
                     const MeshID mesh = Test::Scene::MakeBoxMesh(*graphics, {0.5f, 0.5f, 0.5f}, false);
                     if (!mesh.IsValid())
-                        return COM::Error::AllocationFailed;
+                        return COM::AssetImportError::AllocationFailed;
                     const AssetID meshID = assets->AssetHash(virtualPath);
                     if (const auto reg = graphics->RegisterMesh(meshID, mesh); !reg.HasValue())
-                        return reg.Error();
+                        return COM::AssetImportError::GraphicsError;
 
                     const MaterialID mat = Test::Scene::MakeMat(*graphics, COM::MaterialConfig {});
                     if (!mat.IsValid())
-                        return COM::Error::AllocationFailed;
+                        return COM::AssetImportError::AllocationFailed;
                     const MaterialID matID = assets->MaterialHash("scenemock://mat");
 
                     const std::array<COM::PrefabNodeInfo, 1> nodes {
