@@ -33,27 +33,27 @@ void PrintConfigError(std::string_view message) {
 auto PrepareClient(
     const ZHLN::ProjectLight::ClientSettings& settings,
     ZHLN::ProjectLight::ClientSession&        session
-) -> std::expected<void, ZHLN::AppError> {
+) -> std::expected<void, ZHLN::AppFailure> {
     if (settings.launchScheme.empty()) {
         PrintConfigError("set PROJECT_LIGHT_SCHEME in project-light.env, .env, or the process environment");
-        return std::unexpected(ZHLN::AppError::PreparationFailed);
+        return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::PreparationFailed));
     }
     if (!settings.launch.enabled) {
         PrintConfigError("no connection settings or launch URL; configure PROJECT_LIGHT_SERVER and related PROJECT_LIGHT_* values");
-        return std::unexpected(ZHLN::AppError::PreparationFailed);
+        return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::PreparationFailed));
     }
     if (settings.launch.host.empty()) {
         PrintConfigError("PROJECT_LIGHT_SERVER (or the launch URL's server parameter) is required");
-        return std::unexpected(ZHLN::AppError::PreparationFailed);
+        return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::PreparationFailed));
     }
     if (settings.launch.port == 0) {
         PrintConfigError("PROJECT_LIGHT_PORT (or the launch URL's port parameter) is required");
-        return std::unexpected(ZHLN::AppError::PreparationFailed);
+        return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::PreparationFailed));
     }
 
     if (auto connected = session.Connect(settings.launch); !connected) {
         PrintConfigError(connected.error());
-        return std::unexpected(ZHLN::AppError::PreparationFailed);
+        return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::PreparationFailed));
     }
     return {};
 }

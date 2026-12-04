@@ -59,9 +59,9 @@ struct DiagnosticHost {
     ZHLN::GameConsole console;
 #endif
     float dt = 0;
-    auto  Start(ZHLN::COM::IEngine& engine) -> std::expected<void, ZHLN::AppError> {
+    auto  Start(ZHLN::COM::IEngine& engine) -> std::expected<void, ZHLN::AppFailure> {
         if (importers == nullptr) {
-            return std::unexpected(ZHLN::AppError::SubsystemFailure);
+            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::SceneInitFailed));
         }
         hostUI = std::make_unique<ZHLN::HostUI>(engine);
 #if defined(ZHLN_SCENE_HOST_HAS_DISCORD)
@@ -81,12 +81,14 @@ struct DiagnosticHost {
 #endif
         if (launch->terrainDemo) {
             if (!launch->scenePath.empty())
-                return std::unexpected(ZHLN::AppError::InvalidArguments);
+                return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::InvalidArguments));
 #if defined(ZHLN_SCENE_HOST_HAS_TERRAIN)
             if (auto started = terrainDemo.Start(engine, *importers, !launch->rasterOnly); !started)
                 return started;
 #else
-            return std::unexpected(ZHLN::AppError::SubsystemFailure);
+            // This build has no terrain composition compiled in: the host cannot
+            // run what it was asked for, and the phase says so.
+            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::SceneInitFailed));
 #endif
         } else if (launch->scenePath.empty()) {
             fallback.BuildFallbackScene(engine, *importers, {.buildBLAS = !launch->rasterOnly});
@@ -110,12 +112,12 @@ struct DiagnosticHost {
         }
 #else
         if (!launch->consoleCommands.empty())
-            return std::unexpected(ZHLN::AppError::SubsystemFailure);
+            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::SceneInitFailed));
 #endif
 
         return {};
     }
-    auto Tick(ZHLN::COM::IEngine& engine, float delta) -> std::expected<void, ZHLN::AppError> {
+    auto Tick(ZHLN::COM::IEngine& engine, float delta) -> std::expected<void, ZHLN::AppFailure> {
         dt = delta;
         if (fallback.IsActive())
             fallback.Update(engine, delta);
@@ -132,15 +134,13 @@ struct DiagnosticHost {
 #endif
         const auto result = fallback.DrawUI(engine, *hostUI, dt);
         if (!result.HasValue()) {
-            // The preset's UI draw answers in COM::Error. This layer reports the
-            // phase that failed; the typed cause goes to the log while it is
-            // still typed.
-            ZHLN::Log<ZHLN::LogSeverity::Error>("fallback UI draw failed: {}", ZHLN::COM::FormatError(result.Error()));
-            return std::unexpected(ZHLN::AppError::FrameTickFailed);
+            // The preset's UI draw answers in COM::Error; the layer answers in the
+            // host's phase and carries the cause. App::ExitStatus is the one line.
+            return std::unexpected(ZHLN::AppFailure::From(ZHLN::AppError::FrameTickFailed, result.Error()));
         }
         return {};
     }
-    auto BeforeRender(ZHLN::COM::IEngine& engine, float delta) -> std::expected<void, ZHLN::AppError> {
+    auto BeforeRender(ZHLN::COM::IEngine& engine, float delta) -> std::expected<void, ZHLN::AppFailure> {
 #if defined(ZHLN_SCENE_HOST_HAS_TERRAIN)
         return terrainDemo.BeforeRender(engine, delta);
 #else

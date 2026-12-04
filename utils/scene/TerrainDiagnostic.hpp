@@ -15,13 +15,16 @@
 namespace ZHLN::Tools {
 namespace TerrainDemoDetail {
 // Terrain, VFX and the scene plugin each answer in the code the component that
-// raises it owns; a host layer answers in AppError. The typed cause is written
-// to the log here, where it is still typed, and the layer reports the phase of
-// the host that could not run.
+// raises it owns -- and those vocabularies are not in AppFailure's variant, which
+// is the app layer's and holds only what can reach it across the COM seams. So
+// this is the last place those codes are still typed, and it writes them here,
+// once, before answering with the host phase. `what` says which composition step
+// could not run. The answer is marked Reported() so the top does not say it
+// again.
 template <typename E>
-[[nodiscard]] auto Refuse(E cause, AppError answer, std::string_view what) -> AppError {
+[[nodiscard]] auto Refuse(E cause, AppError answer, std::string_view what) -> AppFailure {
     Log<LogSeverity::Error>("terrain demo: {} failed: {}", what, COM::FormatError(cause));
-    return answer;
+    return AppFailure(answer).Reported();
 }
 } // namespace TerrainDemoDetail
 // Real scene-host composition: noise/tint terrain, a heightfield collider,
@@ -38,7 +41,7 @@ struct TerrainDiagnostic {
     float               nextImpact = 0;
     float               dt         = 0;
     auto                Start(COM::IEngine& engine, COM::IAssetImporters& importers, bool buildBLAS)
-        -> std::expected<void, AppError> {
+        -> std::expected<void, AppFailure> {
         auto description                  = FallbackScene::DefaultPreset::FallbackScene();
         description.name                  = "Host terrain and combat";
         description.camera                = {.position = {0, 18, 32}, .pitch = -22};
@@ -72,7 +75,7 @@ struct TerrainDiagnostic {
         nextImpact = 0;
         return {};
     }
-    auto Tick(COM::IEngine& engine, float delta) -> std::expected<void, AppError> {
+    auto Tick(COM::IEngine& engine, float delta) -> std::expected<void, AppFailure> {
         dt = delta;
         if (!active || paused)
             return {};
@@ -99,7 +102,7 @@ struct TerrainDiagnostic {
         }
         return {};
     }
-    auto BeforeRender(COM::IEngine& engine, float delta) -> std::expected<void, AppError> {
+    auto BeforeRender(COM::IEngine& engine, float delta) -> std::expected<void, AppFailure> {
         if (!active)
             return {};
         if (auto ready = terrain.BeforeRender(engine, delta); !ready)
@@ -112,7 +115,7 @@ struct TerrainDiagnostic {
             return std::unexpected(TerrainDemoDetail::Refuse(ready.error(), AppError::FrameTickFailed, "combat pre-render"));
         return {};
     }
-    auto DrawUI(COM::IEngine& engine, HostUI& hostUI) -> std::expected<void, AppError> {
+    auto DrawUI(COM::IEngine& engine, HostUI& hostUI) -> std::expected<void, AppFailure> {
         if (!active)
             return {};
         auto ui = hostUI.Context().BeginFrame(hostUI.ConsumeInput(dt));

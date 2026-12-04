@@ -6,7 +6,6 @@
 #include <Zahlen/AppOutcome.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/Core/COM/Types.hpp>
-#include <Zahlen/Log.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/ConfigCli.hpp>
 #include <Zahlen/HostAssets.hpp>
@@ -18,7 +17,7 @@
 #include <print>
 
 namespace {
-auto Run(const ZHLN::EngineConfig& config, uint32_t frames) -> std::expected<void, ZHLN::AppError> {
+auto Run(const ZHLN::EngineConfig& config, uint32_t frames) -> std::expected<void, ZHLN::AppFailure> {
     using namespace ZHLN;
     ProcessScope process;
     auto         created = COM::CreateEngine(
@@ -31,10 +30,9 @@ auto Run(const ZHLN::EngineConfig& config, uint32_t frames) -> std::expected<voi
         )
     );
     if (!created) {
-        // The engine answers in COM::Error. This host reports the phase that
-        // failed and writes the typed cause to the log while it is still typed.
-        Log<LogSeverity::Error>("engine creation failed: {}", COM::FormatError(created.error()));
-        return std::unexpected(AppError::SubsystemFailure);
+        // The engine answers in COM::Error; this host carries it and prints the
+        // one line at exit.
+        return std::unexpected(AppFailure::From(AppError::SubsystemFailure, created.error()));
     }
     auto                   engine = std::move(*created);
 
@@ -42,7 +40,7 @@ auto Run(const ZHLN::EngineConfig& config, uint32_t frames) -> std::expected<voi
     // importer registers and never sees a path.
     auto hostAssets = Host::HostAssets::Create();
     if (!hostAssets) {
-        return std::unexpected(AppError::SubsystemFailure);
+        return std::unexpected(AppFailure::From(AppError::SubsystemFailure, COM::Error::AllocationFailed));
     }
 
     HostUI                 host(*engine.Get());
@@ -68,9 +66,7 @@ auto Run(const ZHLN::EngineConfig& config, uint32_t frames) -> std::expected<voi
         viewer.DrawPanels(ui, *engine.Get());
         host.Submit(std::move(ui).End());
         if (auto tick = engine->Tick(dt); !tick.HasValue()) {
-            // FrameTickFailed's contract is that the reason is on the log.
-            Log<LogSeverity::Error>(ZHLN::LogChannel {"Viewer"}, "engine tick failed: {}", COM::FormatError(tick.Error()));
-            return std::unexpected(AppError::FrameTickFailed);
+            return std::unexpected(AppFailure::From(AppError::FrameTickFailed, tick.Error()));
         }
         pacer.EndFrame(start, pacing);
     }

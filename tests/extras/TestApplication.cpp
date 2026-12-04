@@ -176,10 +176,10 @@ void test_app_preparation_preserves_typed_failure_and_skips_cli_early_exits() {
         ++cliActions;
         return std::expected<void, CommandLineError> {};
     });
-    app.BeforeEngineCreate([&]() -> std::expected<void, AppError> {
+    app.BeforeEngineCreate([&]() -> std::expected<void, AppFailure> {
         prepared = true;
         Expect(!installed && !started);
-        return std::unexpected(AppError::PreparationFailed);
+        return std::unexpected(AppFailure(AppError::PreparationFailed));
     });
     app.Install([&](COM::IEngine&) { installed = true; });
     app.OnStart([&](COM::IEngine&) { started = true; });
@@ -315,9 +315,9 @@ void test_layer_tick_precedes_update_and_stops_on_host_error() {
     std::vector<std::string_view> calls;
     auto app = App().Title("HostLifecycle").Resolution(96, 64).Validation(false).Headless(true).LogLevel(LogLevel::Quiet);
     app.AddLayer(HostLayer {&calls});
-    const auto result = app.Run([&](COM::IEngine&, float) -> std::expected<void, AppError> {
+    const auto result = app.Run([&](COM::IEngine&, float) -> std::expected<void, AppFailure> {
         calls.push_back("update");
-        return std::unexpected(AppError::PreparationFailed);
+        return std::unexpected(AppFailure(AppError::PreparationFailed));
     });
     Expect(!result.has_value());
     if (!result) Expect(result.error() == AppError::PreparationFailed);
@@ -329,10 +329,10 @@ void test_layer_tick_errors_stop_entered_layers_in_reverse() {
         int               id;
         std::vector<int>* calls;
         void Start(COM::IEngine&) { calls->push_back(id); }
-        auto Tick(COM::IEngine& engine, float) -> std::expected<void, AppError> {
+        auto Tick(COM::IEngine& engine, float) -> std::expected<void, AppFailure> {
             ExpectEq(engine.CurrentFrame(), uint64_t {0});
             calls->push_back(10 + id);
-            return std::unexpected(AppError::PreparationFailed);
+            return std::unexpected(AppFailure(AppError::PreparationFailed));
         }
         void Stop(COM::IEngine& engine) {
             engine.SubmitUI(engine.PrimaryWindow(), COM::UISubmitInfo {});

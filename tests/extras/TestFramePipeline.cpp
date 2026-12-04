@@ -34,9 +34,9 @@ struct FramePipelineSuite {
             };
             struct Fails {
                 std::vector<int>* order;
-                auto              Start(COM::IEngine&) -> std::expected<void, AppError> {
+                auto              Start(COM::IEngine&) -> std::expected<void, AppFailure> {
                     order->push_back(2);
-                    return std::unexpected(AppError::SubsystemFailure);
+                    return std::unexpected(AppFailure(AppError::SubsystemFailure));
                 }
                 void Tick(COM::IEngine&, float) {
                     order->push_back(99);
@@ -70,8 +70,8 @@ struct FramePipelineSuite {
             int later = 0, stopped = 0;
             struct Fails {
                 int* stopped;
-                auto Tick(COM::IEngine&, float) -> std::expected<void, AppError> {
-                    return std::unexpected(AppError::SubsystemFailure);
+                auto Tick(COM::IEngine&, float) -> std::expected<void, AppFailure> {
+                    return std::unexpected(AppFailure(AppError::SubsystemFailure));
                 }
                 void UI(COM::IEngine&) {
                     ExpectTrue(false);
@@ -308,11 +308,11 @@ struct FramePipelineSuite {
         std::expected<void, ZHLN::Test::TestFailure> application_before_render_failure_cancels_before_stop() {
             struct Layer {
                 bool* stopped;
-                auto  BeforeRender(COM::IEngine& engine, float) -> std::expected<void, AppError> {
+                auto  BeforeRender(COM::IEngine& engine, float) -> std::expected<void, AppFailure> {
                     auto pipeline = COM::Ref<COM::IFramePipeline>::Adopt(engine.Query<COM::IFramePipeline>());
                     ExpectTrue(pipeline->FramePending());
                     ExpectEq(engine.CurrentFrame(), uint64_t {0});
-                    return std::unexpected(AppError::SubsystemFailure);
+                    return std::unexpected(AppFailure(AppError::SubsystemFailure));
                 }
                 void Stop(COM::IEngine& engine) {
                     auto pipeline = COM::Ref<COM::IFramePipeline>::Adopt(engine.Query<COM::IFramePipeline>());

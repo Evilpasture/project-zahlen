@@ -42,15 +42,6 @@ namespace ZHLN {
 
 namespace {
 
-// One cause, one line. AppError::SubsystemFailure and AppError::FrameTickFailed
-// both mean "the typed cause was written where it was raised": the collapse at
-// the COM boundary, the plugin's Refuse, the frame adapter's FrameFailure. The
-// layers above them propagate without saying it again, and App::ExitStatus does
-// not print a summary that would be the second line for one failure.
-[[nodiscard]] constexpr auto AlreadyReported(const AppError code) noexcept -> bool {
-    return code == AppError::SubsystemFailure || code == AppError::FrameTickFailed;
-}
-
 struct BuiltinHostOptions {
     uint32_t frames     ZHLN_ANNOTATION(Description<"Close after this many completed frames (0: unlimited)"> {})               = 0;
     std::string capture ZHLN_ANNOTATION(Description<"Capture a PNG after --frames completed frames (default: 1) and exit"> {}) = {};
@@ -94,14 +85,14 @@ struct BuiltinHostOptions {
 }
 
 // The host's view of a plugin load: an open library, nothing at all, or a
-// failure. `std::expected<bool, AppError>` could not say which of "loaded" and
+// failure. `std::expected<bool, AppFailure>` could not say which of "loaded" and
 // "not found but optional" was which without a comment.
 [[nodiscard]] auto OpenPluginLibrary(
     std::string_view spec,
     bool             required,
     COM::ILogger*    logger,
     bool             useDefaultStemPrefix = true
-) -> std::expected<std::optional<SharedLibrary>, AppError> {
+) -> std::expected<std::optional<SharedLibrary>, AppFailure> {
     // One view for the whole function: the null check, the channel and the
     // severity all live in the wrapper instead of in every call.
     const COM::LoggerView log {logger};
@@ -123,12 +114,12 @@ struct BuiltinHostOptions {
         // The loader's rejection names the file it choked on, which is the whole
         // reason the factory hands back a LoadFailure instead of a bare code.
         log.Error("Failed to open plugin library '{}': the OS loader rejected '{}'.", spec, opened.error().attemptedPath.string());
-        return std::unexpected(AppError::PluginLoadFailed);
+        return std::unexpected(AppFailure(AppError::PluginLoadFailed).Reported());
     }
     if (!opened->has_value()) {
         if (required) {
             log.Error("Required plugin '{}' not found.", spec);
-            return std::unexpected(AppError::PluginNotFound);
+            return std::unexpected(AppFailure(AppError::PluginNotFound).Reported());
         }
         return std::nullopt;
     }
@@ -201,19 +192,18 @@ auto App::MountDirectory(std::string_view hostPath, std::string_view virtualPref
     return *this;
 }
 
-auto App::LoadPrefab(COM::IEngine& engine, std::string_view virtualPath) -> std::expected<uint64_t, AppError> {
+auto App::LoadPrefab(COM::IEngine& engine, std::string_view virtualPath) -> std::expected<uint64_t, AppFailure> {
     const auto* context = EnsureAssetContext();
     if (context == nullptr) {
-        return std::unexpected(AppError::SubsystemFailure);
+        return std::unexpected(AppFailure(AppError::AssetLoadFailed).Reported());
     }
     const auto loaded = context->assets->LoadPrefab(engine.Assets(), engine.Graphics(), virtualPath);
     if (!loaded.HasValue()) {
-        // AppError answers "could the host do anything about it", and for an
-        // asset load the answer is no. The importer seam hands over its own
-        // vocabulary (MalformedAsset, FileNotFound, GraphicsError...), so this is
-        // the first and only place the failure is written: one line, real code.
-        kLog.Error("App::LoadPrefab '{}' failed: {}", virtualPath, COM::FormatError(loaded.Error()));
-        return std::unexpected(AppError::SubsystemFailure);
+        // The importer seam hands over its own vocabulary (FileNotFound,
+        // MalformedAsset, UnsupportedOptions...). It is carried, not collapsed:
+        // the layer that calls LoadPrefab decides whether that is worth a line,
+        // and a caller with no decision to make hands the failure to ExitStatus.
+        return std::unexpected(AppFailure::From(AppError::AssetLoadFailed, loaded.Error()));
     }
     return loaded.Value();
 }
@@ -225,46 +215,35 @@ auto App::MakePluginSlot(COM::Ref<COM::IAppLayer> plugin) -> LayerSlot {
         return slot;
     }
     slot.state = std::make_shared<Holder>(std::move(plugin));
-    // A plugin layer reports in COM's vocabulary. The four slots translate it
-    // the same way every other host callback does: log the typed cause, return
-    // the app's answer.
-    slot.start = [](void* state, COM::IEngine& engine) -> std::expected<void, AppError> {
+    // A plugin layer reports in COM's vocabulary, and the four slots carry it:
+    // the app's phase plus the plugin's own code. A plugin that already wrote the
+    // reason and answered SubsystemFailure stays quiet at the top; a concrete
+    // code is news, and ExitStatus prints it.
+    slot.start = [](void* state, COM::IEngine& engine) -> std::expected<void, AppFailure> {
         const auto res = (*static_cast<Holder*>(state))->OnStart(&engine);
         if (!res.HasValue()) {
-            if (res.Error() != COM::Error::SubsystemFailure) {
-                Log<LogSeverity::Error>("plugin layer OnStart failed: {}", COM::FormatError(res.Error()));
-            }
-            return std::unexpected(AppError::SubsystemFailure);
+            return std::unexpected(AppFailure::From(AppError::SubsystemFailure, res.Error()));
         }
         return {};
     };
-    slot.tick = [](void* state, COM::IEngine& engine, float dt) -> std::expected<void, AppError> {
+    slot.tick = [](void* state, COM::IEngine& engine, float dt) -> std::expected<void, AppFailure> {
         const auto res = (*static_cast<Holder*>(state))->OnTick(&engine, dt);
         if (!res.HasValue()) {
-            if (res.Error() != COM::Error::SubsystemFailure) {
-                Log<LogSeverity::Error>("plugin layer OnTick failed: {}", COM::FormatError(res.Error()));
-            }
-            return std::unexpected(AppError::SubsystemFailure);
+            return std::unexpected(AppFailure::From(AppError::FrameTickFailed, res.Error()));
         }
         return {};
     };
-    slot.beforeRender = [](void* state, COM::IEngine& engine, float dt) -> std::expected<void, AppError> {
+    slot.beforeRender = [](void* state, COM::IEngine& engine, float dt) -> std::expected<void, AppFailure> {
         const auto res = (*static_cast<Holder*>(state))->OnBeforeRender(&engine, dt);
         if (!res.HasValue()) {
-            if (res.Error() != COM::Error::SubsystemFailure) {
-                Log<LogSeverity::Error>("plugin layer OnBeforeRender failed: {}", COM::FormatError(res.Error()));
-            }
-            return std::unexpected(AppError::SubsystemFailure);
+            return std::unexpected(AppFailure::From(AppError::FrameTickFailed, res.Error()));
         }
         return {};
     };
-    slot.afterTick = [](void* state, COM::IEngine& engine, float dt) -> std::expected<void, AppError> {
+    slot.afterTick = [](void* state, COM::IEngine& engine, float dt) -> std::expected<void, AppFailure> {
         const auto res = (*static_cast<Holder*>(state))->OnAfterTick(&engine, dt);
         if (!res.HasValue()) {
-            if (res.Error() != COM::Error::SubsystemFailure) {
-                Log<LogSeverity::Error>("plugin layer OnAfterTick failed: {}", COM::FormatError(res.Error()));
-            }
-            return std::unexpected(AppError::SubsystemFailure);
+            return std::unexpected(AppFailure::From(AppError::FrameTickFailed, res.Error()));
         }
         return {};
     };
@@ -320,12 +299,11 @@ auto App::ExitStatus(const AppRunResult& result) -> int {
     if (result.has_value()) {
         return EXIT_SUCCESS;
     }
-    // A rejected command line was already explained by the parser, with the
-    // reason it alone knows; a collapse (or a frame failure, whose cause was
-    // logged where it was typed) was already written too. Printing either would
-    // be the second line for one failure, so only a code that speaks for itself
-    // is printed here.
-    if (result.error() != AppError::InvalidArguments && !AlreadyReported(result.error())) {
+    // Every failure that was already written down says so on the value itself --
+    // the parser for a rejected command line, a plugin for its own reason, a
+    // boundary for the code it erased. What is left is the one line a failed run
+    // gets: the phase, then the code that came back beside it.
+    if (!AlreadyReported(result.error())) {
         std::println(stderr, "Error: {}", result.error());
     }
     return EXIT_FAILURE;
@@ -354,9 +332,9 @@ auto App::RunFromCLI(EngineConfig config, std::span<char* const> args, const Upd
     auto           parsed = ParseEngineConfig(args, config, cli.Flags(), parseCfg);
     if (!parsed) {
         // The parser's own verdict is printed (that is where the detail lives);
-        // the run reports the one thing a host can act on.
+        // the run reports the one thing a host can act on, and says it was said.
         std::println(stderr, "Error: {}", parsed.error());
-        return std::unexpected(AppError::InvalidArguments);
+        return std::unexpected(AppFailure(AppError::InvalidArguments).Reported());
     }
     if (parsed->helpRequested) {
         return AppExitReason::CliHelpRequested;
@@ -487,7 +465,7 @@ auto App::RunConfigured(
     if (assetContext == nullptr) {
         log.Error("asset context creation failed");
         closePluginLibraries();
-        return std::unexpected(AppError::SubsystemFailure);
+        return std::unexpected(AppFailure(AppError::SubsystemFailure).Reported());
     }
     COM::PluginServices pluginServices {
         .files     = assetContext->assets->Files(),
@@ -530,9 +508,9 @@ auto App::RunConfigured(
     // `libraryStemOverride` names a manifest-resolved library to load; when empty
     // `req.spec` is used directly (a file path or a manifest-less plugin name).
     auto instantiatePlugin = [&](const PluginRequest& req, std::string_view libraryStemOverride,
-                                 std::vector<LayerSlot>& outSlots) -> std::expected<bool, AppError> {
+                                 std::vector<LayerSlot>& outSlots) -> std::expected<bool, AppFailure> {
         if (req.invalidChain) {
-            return std::unexpected(AppError::PluginChainRejected);
+            return std::unexpected(AppFailure(AppError::PluginChainRejected));
         }
         const bool useOverride = !libraryStemOverride.empty();
         auto opened = OpenPluginLibrary(
@@ -553,10 +531,10 @@ auto App::RunConfigured(
         if (factory == nullptr) {
             if (COM::ResolveSymbol<&COM::CreateAppLayerRaw>(library) != nullptr) {
                 log.Error("Plugin '{}' has a missing or incompatible factory ABI witness. Rebuild the plugin.", req.spec);
-                return std::unexpected(AppError::PluginAbiMismatch);
+                return std::unexpected(AppFailure(AppError::PluginAbiMismatch).Reported());
             }
             log.Error("Plugin '{}' does not export '{}'.", req.spec, COM::kCreateAppLayerRawSymbol);
-            return std::unexpected(AppError::PluginSymbolMissing);
+            return std::unexpected(AppFailure(AppError::PluginSymbolMissing).Reported());
         }
 
         auto wireNodes = buildWireNodes(req.chain);
@@ -567,15 +545,18 @@ auto App::RunConfigured(
         if (!created) {
             // The factory answers in COM's protocol vocabulary. A chain it
             // refuses and an ABI witness it rejects are plugin verdicts, not a
-            // subsystem failure, so they keep their own AppError.
-            log.Error("Plugin '{}' initialization failed: {}", req.spec, created.error());
+            // subsystem failure, so they keep their own AppError -- and the
+            // protocol's word travels beside it. The spec is what the code cannot
+            // say, so the spec is what this site still writes.
+            log.Error("Plugin '{}' was refused by its factory.", req.spec);
+            const auto refused = AppFailure::From(AppError::PluginChainRejected, created.error()).Reported();
             switch (created.error()) {
                 case COM::Error::UnsupportedExtension:
                 case COM::Error::DuplicateExtension:
                 case COM::Error::NullArgument:
-                case COM::Error::InvalidArgument:  return std::unexpected(AppError::PluginChainRejected);
-                case COM::Error::LayoutMismatch:   return std::unexpected(AppError::PluginAbiMismatch);
-                default:                           return std::unexpected(AppError::SubsystemFailure);
+                case COM::Error::InvalidArgument:  return std::unexpected(refused);
+                case COM::Error::LayoutMismatch:   return std::unexpected(AppFailure(AppError::PluginAbiMismatch).Reported());
+                default:                           return std::unexpected(refused);
             }
         }
         pluginLibraries.push_back(std::move(library));
@@ -603,7 +584,7 @@ auto App::RunConfigured(
     const auto             discovered = registry.Discover(PluginDiscoveryDirs());
     if (!discovered) {
         log.Error("Plugin discovery failed: {}", discovered.error().detail);
-        return std::unexpected(AppError::PluginLoadFailed);
+        return std::unexpected(AppFailure(AppError::PluginLoadFailed).Reported());
     }
     const std::vector<DiscoveredPlugin>& discoveredPlugins = *discovered;
 
@@ -664,7 +645,7 @@ auto App::RunConfigured(
         auto resolved = registry.ResolveOrder(discoveredPlugins, std::move(registryNames));
         if (!resolved) {
             log.Error("Plugin order resolution failed: {}", resolved.error().detail);
-            return std::unexpected(AppError::PluginLoadFailed);
+            return std::unexpected(AppFailure(AppError::PluginLoadFailed).Reported());
         }
         loadOrder = *resolved;
     }
@@ -690,7 +671,7 @@ auto App::RunConfigured(
 
     std::vector<HotReloadPlugin> hotReloadPlugins;
 
-    auto loadOne = [&](const PendingPlugin& pp) -> std::expected<void, AppError> {
+    auto loadOne = [&](const PendingPlugin& pp) -> std::expected<void, AppFailure> {
         auto loaded = instantiatePlugin(pp.req, pp.libraryStem, layers);
         if (!loaded) {
             return std::unexpected(loaded.error());
@@ -729,14 +710,14 @@ auto App::RunConfigured(
     std::unordered_set<std::string> loadedNames;
     loadedNames.reserve(loadOrder.size() + directReqs.size());
 
-    auto loadResolved = [&](this auto&& self, std::string_view name, const PluginRequest* explicitReq) -> std::expected<void, AppError> {
+    auto loadResolved = [&](this auto&& self, std::string_view name, const PluginRequest* explicitReq) -> std::expected<void, AppFailure> {
         const std::string key(name);
         if (loadedNames.contains(key)) {
             return {};
         }
         auto it = loadOrderIndex.find(key);
         if (it == loadOrderIndex.end()) {
-            return std::unexpected(AppError::PluginNotFound);
+            return std::unexpected(AppFailure(AppError::PluginNotFound));
         }
         const LoadEntry& entry = loadOrder[it->second];
         // Load only this plugin's prerequisites first so unrelated plugins
@@ -837,10 +818,12 @@ auto App::RunConfigured(
 
     auto created = COM::CreateEngine(hostConfig, runLog);
     if (!created) {
-        log.Error("engine creation failed: {}", created.error());
+        // Nothing below wrote this down: a concrete COM code is news, and an
+        // erased one (SubsystemFailure) was written by the bridge that erased it.
+        // Either way ExitStatus is the single line.
         layers.clear();
         closePluginLibraries();
-        return std::unexpected(AppError::SubsystemFailure);
+        return std::unexpected(AppFailure::From(AppError::SubsystemFailure, created.error()));
     }
     COM::Ref<COM::IEngine> engine = std::move(*created);
 
@@ -853,7 +836,7 @@ auto App::RunConfigured(
         pipeline = {};
         engine   = {};
         closePluginLibraries();
-        return std::unexpected(AppError::SubsystemFailure);
+        return std::unexpected(AppFailure(AppError::SubsystemFailure).Reported());
     }
 
     Screenshot::CaptureOutcome              captureOutcome;
@@ -865,7 +848,7 @@ auto App::RunConfigured(
     }
 
     engine->FocusWindow(engine->PrimaryWindow());
-    std::optional<AppError> frameError;
+    std::optional<AppFailure> frameError;
     for (const auto& install: _installers) {
         if (const auto installed = install(*engine.Get()); !installed) {
             frameError = installed.error();
@@ -988,13 +971,10 @@ auto App::RunConfigured(
             }
         }
         if (auto advanced = pipeline->AdvanceFrame(dt); !advanced.HasValue()) {
-            // FrameFailure logged the cause when it collapsed it; a concrete
-            // FramePipelineError (FrameInProgress, InvalidDeltaTime) is logged
-            // here, because this is the first place that sees it.
-            if (advanced.Error() != COM::FramePipelineError::SubsystemFailure) {
-                log.Error("engine frame advance failed: {}", advanced.Error());
-            }
-            frameError = AppError::FrameTickFailed;
+            // FrameFailure wrote the erased case where it erased it; a concrete
+            // FramePipelineError (FrameInProgress, InvalidDeltaTime) is carried,
+            // because this is the first place that sees it.
+            frameError = AppFailure::From(AppError::FrameTickFailed, advanced.Error());
             break;
         }
         for (const auto& layer: layers) {
@@ -1013,10 +993,7 @@ auto App::RunConfigured(
             break;
         }
         if (auto finished = pipeline->FinishFrame(); !finished.HasValue()) {
-            if (finished.Error() != COM::FramePipelineError::SubsystemFailure) {
-                log.Error("engine frame failed: {}", finished.Error());
-            }
-            frameError = AppError::FrameTickFailed;
+            frameError = AppFailure::From(AppError::FrameTickFailed, finished.Error());
             break;
         }
         for (const auto& layer: layers) {
@@ -1082,14 +1059,14 @@ auto App::RunConfigured(
             log.Info("Wrote {}x{} PNG '{}' (mean luma {}).", captureOutcome.extent.width, captureOutcome.extent.height, capturePath,
                 captureOutcome.metrics.meanLuma);
         } else if (captureOutcome.status == Screenshot::CaptureStatus::ReadFailed) {
-            log.Error("Failed to capture frame: {}", captureOutcome.error);
-            return std::unexpected(AppError::CaptureFailed);
+            // The capture layer wrote why it could not read the frame back.
+            return std::unexpected(AppFailure(AppError::CaptureFailed).Reported());
         } else if (captureOutcome.status == Screenshot::CaptureStatus::WriteFailed) {
             log.Error("Failed to write PNG '{}'.", capturePath);
-            return std::unexpected(AppError::CaptureFailed);
+            return std::unexpected(AppFailure(AppError::CaptureFailed).Reported());
         } else {
             log.Error("Closed before target frame {}.", captureFrame);
-            return std::unexpected(AppError::CaptureFailed);
+            return std::unexpected(AppFailure(AppError::CaptureFailed).Reported());
         }
     }
     return AppExitReason::UserClosed;
