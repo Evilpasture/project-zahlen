@@ -10,7 +10,7 @@
 #include <atomic>
 #include <cstdint>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 struct RenderDiagnostics {
     explicit RenderDiagnostics(Vk::Context& device) noexcept: ctx(device) {
@@ -27,4 +27,4 @@ struct RenderDiagnostics {
     bool                  warnedUnwrittenTarget = false;
 };
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

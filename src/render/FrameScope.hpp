@@ -10,14 +10,19 @@
 #include <expected>
 #include <render/RenderOutcome.hpp>
 
+// Types that live above the renderer: it borrows them through references and
+// never owns one, so they stay where they are and are only named here.
 namespace ZHLN {
+struct SceneView;
+struct UIView;
+struct GraphicsSettings;
+} // namespace ZHLN
+
+namespace ZHLN::Renderer {
 
 class RenderContext;
 struct SceneData;
 struct SceneRenderPass;
-struct SceneView;
-struct UIView;
-struct GraphicsSettings;
 
 // Capability token for one GPU frame. BeginFrame returns it; End() presents.
 // Destructor aborts (does not present) if End() was not called.
@@ -57,4 +62,4 @@ class FrameScope {
     bool           _ended = false;
 };
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

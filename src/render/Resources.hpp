@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <span>
 
-namespace ZHLN::Resource {
+namespace ZHLN::Renderer::Resource {
 
 extern const std::span<const uint8_t> ltc_mat;
 extern const std::span<const uint8_t> ltc_amp;

@@ -7,7 +7,7 @@
 #include "vulkan/pipeline/ComputePass.hpp"
 #include "vulkan/pipeline/FullscreenPass.hpp"
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 using LightingLayout = Vk::ReflectedLayout;
 using BlitLayout     = Vk::ReflectedLayout;
@@ -27,4 +27,4 @@ struct PostProcessResources {
     Vk::ImageView ltcAmp;
 };
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

@@ -5,7 +5,7 @@
 
 #include <GeneratedGpuTypes.hpp>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 using Slang::ClusterBounds;
 using Slang::ClusterVolume;
@@ -20,4 +20,4 @@ using Slang::MeshParticleEmitterParams;
 using Slang::Particle;
 using Slang::ParticleEmitterParams;
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

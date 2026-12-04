@@ -110,7 +110,7 @@ auto PreparePrefabPhysics(const ModelPrefab& prefab, const Mat4x4& baseTransform
 }
 
 auto InstantiateMeshPart(
-    RenderContext&                         gfx,
+    Renderer::RenderContext&               gfx,
     ECS::Registry&                         reg,
     PhysicsContext&                        pc,
     const ModelPrefab&                     prefab,
@@ -130,7 +130,7 @@ auto InstantiateMeshPart(
                                      ? MaterialID {params.materialOverride.pipeline.raw}
                                      : part.materialAsset);
 
-    Material activeMat = hasOverride
+    Renderer::Material activeMat = hasOverride
                              ? (params.materialOverride.pipeline.IsValid()
                                     ? params.materialOverride
                                     : gfx.GetGPUMaterial(matAsset).value_or(part.defaultMaterial))
@@ -360,7 +360,7 @@ namespace {
 // Neutral white vertex paint: the mesh carries no appearance. What a
 // procedural primitive looks like is the material's business
 // (MaterialConfig / MaterialID slice, else SystemMaterials::Default).
-[[nodiscard]] auto BuildProceduralMesh(RenderContext& gfx, const ProceduralMeshRecipe& recipe) -> std::expected<Mesh, ErrorCode> {
+[[nodiscard]] auto BuildProceduralMesh(Renderer::RenderContext& gfx, const ProceduralMeshRecipe& recipe) -> std::expected<Renderer::Mesh, ErrorCode> {
     constexpr FVec4 kNeutralPaint = FVec4 {1.0f, 1.0f, 1.0f, 1.0f};
     switch (recipe.shape) {
         case ProceduralShape::Box:
@@ -377,7 +377,7 @@ namespace {
     return BuildBoxMesh(gfx, recipe.dimensions, kNeutralPaint, recipe.buildBLAS);
 }
 
-[[nodiscard]] auto AcquireProceduralMesh(RenderContext& gfx, AssetManager& assets, const ProceduralMeshRecipe& recipe)
+[[nodiscard]] auto AcquireProceduralMesh(Renderer::RenderContext& gfx, AssetManager& assets, const ProceduralMeshRecipe& recipe)
     -> std::expected<AssetID, ErrorCode> {
     const AssetID meshAsset = HashProceduralMeshID(recipe);
     if (const auto cached = assets.FindProceduralMesh(meshAsset)) {
@@ -399,8 +399,8 @@ namespace {
     return meshAsset;
 }
 
-[[nodiscard]] auto AcquireProceduralMaterial(RenderContext& gfx, AssetManager& assets, const SpawnParams& params)
-    -> std::pair<MaterialID, Material> {
+[[nodiscard]] auto AcquireProceduralMaterial(Renderer::RenderContext& gfx, AssetManager& assets, const SpawnParams& params)
+    -> std::pair<MaterialID, Renderer::Material> {
     if (params.materialOverrideAsset != MaterialID {}) {
         if (const auto existing = gfx.GetGPUMaterial(params.materialOverrideAsset)) {
             return {params.materialOverrideAsset, *existing};
@@ -412,8 +412,8 @@ namespace {
     }
 
     if (params.materialOverride.pipeline != PipelineID {}) {
-        const Material   mat      = params.materialOverride;
-        const MaterialID matAsset = HashMaterialOverrideID(mat);
+        const Renderer::Material mat      = params.materialOverride;
+        const MaterialID         matAsset = HashMaterialOverrideID(mat);
         if (!gfx.GetGPUMaterial(matAsset).has_value()) {
             gfx.RegisterGPUMaterial(matAsset, mat);
         }
@@ -433,8 +433,8 @@ namespace {
         }
     }
 
-    auto matRes = gfx.CreateMaterial(MaterialBuildDesc::Basic({systemColor.x, systemColor.y, systemColor.z, systemColor.w}));
-    Material mat        = matRes.value_or(Material {});
+    auto               matRes = gfx.CreateMaterial(Renderer::MaterialBuildDesc::Basic({systemColor.x, systemColor.y, systemColor.z, systemColor.w}));
+    Renderer::Material mat        = matRes.value_or(Renderer::Material {});
     mat.baseColorFactor = systemColor;
     mat.roughnessFactor = systemRough;
     mat.metallicFactor  = systemMetal;
@@ -447,7 +447,7 @@ namespace {
 } // namespace
 
 auto CreateBoxInternal(
-    RenderContext&                  gfx,
+    Renderer::RenderContext&        gfx,
     AssetManager&                   assets,
     ECS::Registry&                  reg,
     ZHLN::Optional<PhysicsContext&> pc,
@@ -511,7 +511,7 @@ namespace {
 
 template <typename ShapeT>
 auto SpawnPrimitive(
-    RenderContext&                  gfx,
+    Renderer::RenderContext&                  gfx,
     AssetManager&                   assets,
     ECS::Registry&                  reg,
     ZHLN::Optional<PhysicsContext&> pc,
@@ -560,7 +560,7 @@ auto SpawnPrimitive(
 } // namespace
 
 auto CreateSphereInternal(
-    RenderContext&                  gfx,
+    Renderer::RenderContext&                  gfx,
     AssetManager&                   assets,
     ECS::Registry&                  reg,
     ZHLN::Optional<PhysicsContext&> pc,
@@ -581,7 +581,7 @@ auto CreateSphereInternal(
 }
 
 auto CreateCylinderInternal(
-    RenderContext&                  gfx,
+    Renderer::RenderContext&        gfx,
     AssetManager&                   assets,
     ECS::Registry&                  reg,
     ZHLN::Optional<PhysicsContext&> pc,
@@ -608,7 +608,7 @@ auto CreateCylinderInternal(
 }
 
 auto CreateConeInternal(
-    RenderContext&                  gfx,
+    Renderer::RenderContext&        gfx,
     AssetManager&                   assets,
     ECS::Registry&                  reg,
     ZHLN::Optional<PhysicsContext&> pc,
@@ -635,7 +635,7 @@ auto CreateConeInternal(
 }
 
 auto CreatePlaneInternal(
-    RenderContext&                  gfx,
+    Renderer::RenderContext&        gfx,
     AssetManager&                   assets,
     ECS::Registry&                  reg,
     ZHLN::Optional<PhysicsContext&> pc,
@@ -682,7 +682,7 @@ auto CreatePlaneInternal(
 }
 
 auto InstantiatePrefabInternal(
-    RenderContext&       gfx,
+    Renderer::RenderContext&       gfx,
     ECS::Registry&       reg,
     PhysicsContext&      pc,
     const ModelPrefab&   prefab,
@@ -825,7 +825,7 @@ auto InstantiatePrefabInternal(
     return spawnedCount;
 }
 
-void RebuildVulkanResources(RenderContext& gfx, AssetManager& assets) {
+void RebuildVulkanResources(Renderer::RenderContext& gfx, AssetManager& assets) {
     kLog.Warn("Device Lost: Rebuilding procedural resources; other GPU assets re-upload lazily.");
 
     gfx.ClearGPUCaches();
@@ -846,14 +846,14 @@ void RebuildVulkanResources(RenderContext& gfx, AssetManager& assets) {
 
     for (const auto& [matID, recipe]: assets.CopyProceduralMaterialRecipes()) {
         auto created = gfx.CreateMaterial(
-            recipe.color.w < 1.0f ? MaterialBuildDesc::Transparent({recipe.color.x, recipe.color.y, recipe.color.z, recipe.color.w}) :
-                                    MaterialBuildDesc::Basic({recipe.color.x, recipe.color.y, recipe.color.z, recipe.color.w})
+            recipe.color.w < 1.0f ? Renderer::MaterialBuildDesc::Transparent({recipe.color.x, recipe.color.y, recipe.color.z, recipe.color.w}) :
+                                    Renderer::MaterialBuildDesc::Basic({recipe.color.x, recipe.color.y, recipe.color.z, recipe.color.w})
         );
         if (!created) [[unlikely]] {
             kLog.Error("Procedural material rebuild failed (error={})", created.error());
             continue;
         }
-        Material mat        = *created;
+        Renderer::Material mat        = *created;
         mat.baseColorFactor = recipe.color;
         mat.roughnessFactor = recipe.roughness;
         mat.metallicFactor  = recipe.metallic;

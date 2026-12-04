@@ -9,7 +9,7 @@
 #include "vulkan/Rendering.hpp"
 #include <cstdint>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 template <VkImageLayout ColorL, VkImageLayout DepthL>
 struct SceneDrawResources {
@@ -38,4 +38,4 @@ struct MeshParticlePipelines {
     Vk::Pipeline shadow;
 };
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

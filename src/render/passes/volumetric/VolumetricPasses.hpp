@@ -11,7 +11,7 @@
 #include "render/passes/ComputePass.hpp"
 #include <ShaderBindings.hpp>
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 // The volumetric injection chain, one descriptor each. These dispatch the
 // VolumetricFogSystem's fixed-domain double-buffered passes (the dispatch
@@ -89,4 +89,4 @@ struct VolumetricIntegrationDesc {
     }
 };
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

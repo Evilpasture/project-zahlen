@@ -6,7 +6,7 @@
 #include "render/passes/SceneDraw.hpp"
 #include <ShaderBindings.hpp>
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 void TranslucentPrePass::operator()(Vk::RasterPassContextBase& pass) const noexcept {
     // The graph opened rendering on the declared translucent targets with the
@@ -28,4 +28,4 @@ void TranslucentPrePass::operator()(Vk::RasterPassContextBase& pass) const noexc
     }
 }
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

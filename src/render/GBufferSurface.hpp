@@ -7,7 +7,7 @@
 #include "render/TargetManager.hpp"
 #include "vulkan/graph/RenderPassDecl.hpp"
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 struct GBufferSurface {
     Vk::ImageSlice depth;
@@ -48,4 +48,4 @@ struct TranslucentSurface {
     }
 };
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

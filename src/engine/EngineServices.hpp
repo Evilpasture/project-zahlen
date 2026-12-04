@@ -10,9 +10,11 @@
 
 namespace ZHLN {
 
+namespace Renderer {
 class RenderContext;
-class VisibilityState;
 struct SceneData;
+} // namespace Renderer
+class VisibilityState;
 struct CullingStats;
 class AssetManager;
 class PhysicsContext;
@@ -36,21 +38,21 @@ struct SimServices {
 };
 
 struct RenderServices {
-    RenderContext&          render;
-    SceneData&              scene;
-    AssetManager&           assets;
-    InputContext&           input;
-    ECS::ExtensionServices& extensions;
-    CullingStats&           cullingStats;
-    VisibilityState&        visibility;
+    Renderer::RenderContext& render;
+    Renderer::SceneData&     scene;
+    AssetManager&            assets;
+    InputContext&            input;
+    ECS::ExtensionServices&  extensions;
+    CullingStats&            cullingStats;
+    VisibilityState&         visibility;
 };
 
 namespace ECS {
 
-template <> struct IsWithheldService<RenderContext> : std::true_type {};
+template <> struct IsWithheldService<Renderer::RenderContext> : std::true_type {};
 template <> struct IsWithheldService<PhysicsContext> : std::true_type {};
 template <> struct IsWithheldService<AudioContext> : std::true_type {};
-template <> struct IsWithheldService<SceneData> : std::true_type {};
+template <> struct IsWithheldService<Renderer::SceneData> : std::true_type {};
 
 template <typename Services>
 class SystemGraph;

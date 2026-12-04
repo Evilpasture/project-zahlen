@@ -22,7 +22,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 namespace {
 
@@ -375,4 +375,4 @@ template void UIRenderer::Record<Vk::Format::R16G16B16A16_SFloat>(
     UIDrawData
 ) noexcept;
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

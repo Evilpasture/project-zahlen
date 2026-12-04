@@ -44,11 +44,16 @@
 #include <vector>
 #include <render/RenderOutcome.hpp>
 
+// Camera is the public ZHLN::Camera the frame is built from; PresentationTarget
+// is the window's swapchain owner. Neither belongs to the renderer.
 namespace ZHLN {
-
 struct Camera;
-class PipelineStatsCapture;
 class PresentationTarget;
+} // namespace ZHLN
+
+namespace ZHLN::Renderer {
+
+class PipelineStatsCapture;
 
 struct EnvironmentRadianceDesc {
     std::span<const float>                rgba;
@@ -376,4 +381,4 @@ class PipelineStatsCapture {
     RenderContext::Impl* _impl = nullptr;
 };
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

@@ -10,7 +10,7 @@
 #include <span>
 #include <utility>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 auto RenderContext::Impl::ReconcileDestination(FrameDestinations::Window& dest, Vk::CommandRecorder& recorder) noexcept
     -> std::expected<Vk::AttachmentLayout, ErrorCode> {
@@ -167,4 +167,4 @@ auto RenderContext::Impl::PresentUsedWindows() noexcept -> PresentBatch {
     return presented;
 }
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

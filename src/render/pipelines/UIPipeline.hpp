@@ -7,7 +7,7 @@
 #include <Zahlen/Render/View.hpp>
 #include <render/RenderOutcome.hpp>
 
-namespace ZHLN::Pipelines {
+namespace ZHLN::Renderer::Pipelines {
 
 struct UIPipeline {
     [[nodiscard]] static auto Execute(RenderContext::Impl& impl, const UIView& view, UIDrawData uiData) noexcept -> FrameOutcome<FrameSkipped>;

@@ -13,7 +13,7 @@
 #include <Zahlen/Render/Meshlet.hpp>
 #include <cstdint>
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 enum class RenderPassType : uint8_t { Main, Shadow };
 
@@ -99,4 +99,4 @@ using GBufferTargets = SceneDrawResources<VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIM
 
 [[nodiscard]] auto BuildGroupRanges(const RenderFrame& frame) -> ZHLN::Array<GroupRange>;
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

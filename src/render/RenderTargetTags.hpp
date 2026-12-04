@@ -9,7 +9,7 @@
 #include "vulkan/graph/GraphImage.hpp"
 #include <cstdint>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 inline constexpr uint32_t kMaxGeneratedHiZMips = 7;
 
@@ -78,9 +78,13 @@ using Res_TransLighting   = Vk::GraphImage<"TransLighting", Vk::Format::R16G16B1
 using Res_HiZ             = Vk::GraphImage<"HiZMap", Vk::Format::R32_SFloat, false, false, 1, false, true>;
 using Res_AoDepth         = Vk::GraphImage<"AoDepth", Vk::Format::R32_SFloat, false, false, 1, false, true>;
 
-namespace Vk {
+} // namespace ZHLN::Renderer
+
+// The graph's clear colours for these tags live where the template lives,
+// ZHLN::Vk, and are keyed on tags the renderer owns -- hence the qualification.
+namespace ZHLN::Vk {
 template <>
-struct ClearColorOf<Res_TransLighting> {
+struct ClearColorOf<Renderer::Res_TransLighting> {
     static constexpr Color4 value = {.r = 0.0f, .g = 0.0f, .b = 0.0f, .a = 0.0f};
 };
 
@@ -97,34 +101,37 @@ struct ClearColorOf<Res_TransLighting> {
 // UINT lane). Anisotropy's alpha is likewise a lane, cleared to 1; TransNorm and
 // TransSheen are not.
 template <>
-struct ClearColorOf<Res_SceneColor> {
+struct ClearColorOf<Renderer::Res_SceneColor> {
     static constexpr Color4 value = {.r = 0.08f, .g = 0.09f, .b = 0.12f, .a = 1.0f};
 };
 template <>
-struct ClearColorOf<Res_Velocity> {
+struct ClearColorOf<Renderer::Res_Velocity> {
     static constexpr Color4 value = {.r = 0.0f, .g = 0.0f, .b = 0.0f, .a = 0.0f};
 };
 template <>
-struct ClearColorOf<Res_NormRough> {
+struct ClearColorOf<Renderer::Res_NormRough> {
     static constexpr Color4 value = {.r = 0.0f, .g = 0.0f, .b = 0.0f, .a = 0.0f};
 };
 template <>
-struct ClearColorOf<Res_BakedMask> {
+struct ClearColorOf<Renderer::Res_BakedMask> {
     static constexpr Color4 value = {.r = 0.0f, .g = 0.0f, .b = 0.0f, .a = 0.0f};
 };
 template <>
-struct ClearColorOf<Res_TransNorm> {
+struct ClearColorOf<Renderer::Res_TransNorm> {
     static constexpr Color4 value = {.r = 0.0f, .g = 0.0f, .b = 0.0f, .a = 0.0f};
 };
 template <>
-struct ClearColorOf<Res_TransSheen> {
+struct ClearColorOf<Renderer::Res_TransSheen> {
     static constexpr Color4 value = {.r = 0.0f, .g = 0.0f, .b = 0.0f, .a = 0.0f};
 };
 template <>
-struct ClearColorOf<Res_TransAnisotropy> {
+struct ClearColorOf<Renderer::Res_TransAnisotropy> {
     static constexpr Color4 value = {.r = 0.0f, .g = 0.0f, .b = 0.0f, .a = 1.0f};
 };
-} // namespace Vk
+} // namespace ZHLN::Vk
+
+namespace ZHLN::Renderer {
+
 
 // The clear values above were moved out of the passes, so assert they still say
 // what the passes say. kClearColor* stays the single definition; these read it,
@@ -141,4 +148,4 @@ static_assert(Vk::ClearColorOf<Res_TransAnisotropy>::value.a == kClearColorAniso
 using Res_AccumPrevious = Vk::GraphImage<"AccumPrevious", Vk::Format::R16G16B16A16_SFloat, false, true>;
 using Res_AccumCurrent  = Vk::GraphImage<"AccumCurrent", Vk::Format::R16G16B16A16_SFloat, false, true>;
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

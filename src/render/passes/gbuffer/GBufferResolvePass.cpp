@@ -9,7 +9,7 @@
 #include <ShaderBindings.hpp>
 #include <algorithm>
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 namespace {
 
@@ -88,4 +88,4 @@ void GBufferResolvePass::operator()(Vk::RasterPassContextBase& pass) const noexc
     }
 }
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

@@ -130,7 +130,7 @@ class CapturedFrameCOM final : public Implements<CapturedFrameCOM, ICapturedFram
     ZHLN::CapturedFrame _frame;
 };
 
-[[nodiscard]] constexpr auto MaterialToConfig(const ZHLN::Material& mat) noexcept -> MaterialConfig {
+[[nodiscard]] constexpr auto MaterialToConfig(const ZHLN::Renderer::Material& mat) noexcept -> MaterialConfig {
     AlphaMode alphaMode = AlphaMode::Opaque;
     if (mat.additiveBlend) {
         alphaMode = AlphaMode::Additive;
@@ -160,7 +160,7 @@ class CapturedFrameCOM final : public Implements<CapturedFrameCOM, ICapturedFram
 
 class MaterialViewCOM final : public Implements<MaterialViewCOM, IMaterialView> {
   public:
-    explicit MaterialViewCOM(const ZHLN::Material& mat) noexcept : _mat(mat) {
+    explicit MaterialViewCOM(const ZHLN::Renderer::Material& mat) noexcept : _mat(mat) {
         for (size_t i = 0; i < kMaterialTextureSlotCount; ++i) {
             const auto slot  = static_cast<MaterialTextureSlot>(i);
             _samplers[i]     = MaterialSlotSampler {.slot = slot, .address = _mat.textureSamplers[i]};
@@ -254,7 +254,7 @@ class MaterialViewCOM final : public Implements<MaterialViewCOM, IMaterialView> 
     }
 
   private:
-    ZHLN::Material                                               _mat {};
+    ZHLN::Renderer::Material                                     _mat {};
     std::array<MaterialSlotSampler, kMaterialTextureSlotCount>   _samplers {};
     std::array<MaterialSlotTransform, kMaterialTextureSlotCount> _transforms {};
 };
@@ -850,7 +850,7 @@ class Engine final:
         if (!texels || texels > SIZE_MAX / 4 || env.rgba.size != texels * 4 ||
             (env.lightingRgba.size && env.lightingRgba.size != env.rgba.size) ||
             (env.diffuseSH.size && env.diffuseSH.size != 9)) return Error::InvalidArgument;
-        const auto result = Device().SetEnvironmentRadiance(EnvironmentRadianceDesc {
+        const auto result = Device().SetEnvironmentRadiance(Renderer::EnvironmentRadianceDesc {
             .rgba = env.rgba, .lightingRgba = env.lightingRgba, .diffuseSH = env.diffuseSH,
             .extent = env.extent, .contentHash = env.contentHash, .renderSkybox = env.renderSkybox});
         if (!result) return ToComError(result.error());
@@ -1191,7 +1191,7 @@ class Engine final:
         Device().UnloadTexture(handle);
     }
 
-    [[nodiscard]] static auto ApplyMaterialConfigSlice(MaterialBuildDesc& out, const MaterialConfig& node) noexcept -> Result<void> {
+    [[nodiscard]] static auto ApplyMaterialConfigSlice(Renderer::MaterialBuildDesc& out, const MaterialConfig& node) noexcept -> Result<void> {
         out.baseColor         = node.baseColor;
         out.emissive          = FVec4 {node.emissive.x, node.emissive.y, node.emissive.z, 1.0f};
         out.metallic          = node.metallic;
@@ -1233,11 +1233,11 @@ class Engine final:
         return Success;
     }
 
-    static auto AssembleMaterialBuildDesc(const ChainInNode* descChain) noexcept -> Result<MaterialBuildDesc> {
+    static auto AssembleMaterialBuildDesc(const ChainInNode* descChain) noexcept -> Result<Renderer::MaterialBuildDesc> {
         if (descChain == nullptr) return Error::NullArgument;
 
-        MaterialBuildDesc desc {};
-        bool              sawSlice = false;
+        Renderer::MaterialBuildDesc desc {};
+        bool                        sawSlice = false;
 
         const Result<void> chainRes = DispatchInChain<
             MaterialConfig,
@@ -1344,13 +1344,13 @@ class Engine final:
     }
 
     Result<MaterialConfig> GetMaterial(MaterialID id) const noexcept override {
-        const std::optional<ZHLN::Material> found = Device().GetGPUMaterial(id);
+        const std::optional<ZHLN::Renderer::Material> found = Device().GetGPUMaterial(id);
         if (!found.has_value()) return Error::AssetNotCached;
         return MaterialToConfig(*found);
     }
 
     Result<IMaterialView*> InspectMaterialRaw(MaterialID id) const noexcept override {
-        const std::optional<ZHLN::Material> found = Device().GetGPUMaterial(id);
+        const std::optional<ZHLN::Renderer::Material> found = Device().GetGPUMaterial(id);
         if (!found.has_value()) return Error::AssetNotCached;
         auto* view = new (std::nothrow) MaterialViewCOM(*found);
         if (view == nullptr)
@@ -1395,8 +1395,8 @@ class Engine final:
         if (!chainRes.HasValue()) return ToComError(chainRes.Error());
         if (geometryNodeCount != 1U) return Error::InvalidArgument;
 
-        RenderContext& gfx = Device();
-        ZHLN::Mesh     createdMesh {};
+        Renderer::RenderContext& gfx = Device();
+        ZHLN::Renderer::Mesh     createdMesh {};
 
         if (rawStreams.has_value()) {
             const MeshStreamsDesc& s = *rawStreams;
@@ -1460,13 +1460,13 @@ class Engine final:
                 const std::span<const uint32_t> idxSpan {widenedIndices};
                 createdMesh.indexBuffer         = gfx.CreateBuffer<BufferUsage::Index>(idxSpan);
                 createdMesh.indexCount          = static_cast<uint32_t>(idxSpan.size());
-                const MeshletStreams ml         = gfx.UploadMeshlets(BuildMeshlets(idxSpan, posSpan));
+                const Renderer::MeshletStreams ml         = gfx.UploadMeshlets(BuildMeshlets(idxSpan, posSpan));
                 createdMesh.meshletBuffer       = ml.meshlets;
                 createdMesh.meshletVertexBuffer = ml.vertices;
                 createdMesh.meshletTriBuffer    = ml.triangles;
                 createdMesh.meshletCount        = ml.count;
             } else {
-                const MeshletStreams ml         = gfx.UploadMeshlets(BuildMeshlets(posSpan));
+                const Renderer::MeshletStreams ml         = gfx.UploadMeshlets(BuildMeshlets(posSpan));
                 createdMesh.meshletBuffer       = ml.meshlets;
                 createdMesh.meshletVertexBuffer = ml.vertices;
                 createdMesh.meshletTriBuffer    = ml.triangles;
@@ -1521,8 +1521,8 @@ class Engine final:
     }
 
     Result<MeshID> CreateTetrahedronMesh(bool buildBLAS) noexcept override {
-        RenderContext& gfx   = Device();
-        auto           built = PrefabFactory::BuildTetrahedronMesh(gfx, buildBLAS);
+        Renderer::RenderContext& gfx   = Device();
+        auto                     built = PrefabFactory::BuildTetrahedronMesh(gfx, buildBLAS);
         if (!built) [[unlikely]] {
             return ToComError(built.error());
         }
@@ -2390,7 +2390,7 @@ class Engine final:
             return Success;
         }
         if (state.inlineMaterial.has_value()) {
-            MaterialBuildDesc buildDesc {};
+            Renderer::MaterialBuildDesc buildDesc {};
             if (const auto sliceRes = ApplyMaterialConfigSlice(buildDesc, *state.inlineMaterial); !sliceRes.HasValue()) {
                 return ToComError(sliceRes.Error());
             }
@@ -2987,7 +2987,7 @@ class Engine final:
         if (m_nextPrefabGPURevision == 0) return Error::InvalidArgument;
         prefab->gpuRevision = m_nextPrefabGPURevision++;
         prefab->gpuDeviceGeneration = DeviceGeneration();
-        RenderContext& gfx = Device();
+        Renderer::RenderContext& gfx = Device();
         Library().UseRenderContext(gfx);
         for (const auto& part: prefab->parts) {
             if (part.meshAsset != AssetID {} && part.meshHandle != MeshID {}) {
@@ -3022,14 +3022,14 @@ class Engine final:
         if (desc.deviceGeneration != DeviceGeneration() || desc.expectedRevision != prefab->gpuRevision ||
             desc.parts.size != prefab->parts.size() || m_nextPrefabGPURevision == 0)
             return Error::InvalidArgument;
-        RenderContext& gfx = Device();
-        std::set<BufferID> oldBuffers;
-        std::set<PipelineID> oldPipelines;
-        std::set<MaterialID> replacementMaterialKeys;
-        std::set<MaterialID> stagedMaterials;
-        std::vector<Mesh> nextMeshes;
+        Renderer::RenderContext&    gfx = Device();
+        std::set<BufferID>          oldBuffers;
+        std::set<PipelineID>        oldPipelines;
+        std::set<MaterialID>        replacementMaterialKeys;
+        std::set<MaterialID>        stagedMaterials;
+        std::vector<Renderer::Mesh> nextMeshes;
         nextMeshes.reserve(desc.parts.size);
-        std::vector<Material> nextMaterials;
+        std::vector<Renderer::Material> nextMaterials;
         nextMaterials.reserve(desc.parts.size);
         std::map<AssetID, const PrefabPartGPUInfo*> replacements;
         for (const auto& existing: prefab->parts) {
@@ -3401,7 +3401,7 @@ private:
         return m_engine->Session();
     }
 
-    [[nodiscard]] auto Device() const noexcept -> RenderContext& {
+    [[nodiscard]] auto Device() const noexcept -> Renderer::RenderContext& {
         return m_engine->Render();
     }
 
@@ -3559,7 +3559,7 @@ auto CreateEngineRaw(
 
 
 auto RenderGraphDump(AAMode mode) noexcept -> StringView {
-    const std::string_view dump = ZHLN::GetRenderGraphDump(mode);
+    const std::string_view dump = ZHLN::Renderer::GetRenderGraphDump(mode);
     return StringView(dump.data(), dump.size());
 }
 

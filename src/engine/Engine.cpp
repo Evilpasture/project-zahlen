@@ -112,8 +112,8 @@ struct EngineImpl {
     // world and kernel exist; graph getters never initialize or rebuild them.
     // The simulation -> renderer channel for skinning poses. Engine-owned, so
     // both graphs reach the same queue through services.
-    PoseUploadQueue poseUploads;
-    SceneData       sceneData;
+    PoseUploadQueue     poseUploads;
+    Renderer::SceneData sceneData;
 
     std::unique_ptr<SimServices>    simServices;
     std::unique_ptr<RenderServices> renderServices;
@@ -352,7 +352,7 @@ void Engine::RemoveWindow(WindowID window) {
     _impl->kernel->RemoveWindow(window);
 }
 auto Engine::WindowIDs() const noexcept -> std::span<const WindowID> { return _impl->kernel->WindowIDs(); }
-auto Engine::AcquireTarget(WindowID window) noexcept -> FrameOutcome<FrameTarget> { return _impl->kernel->AcquireTarget(window); }
+auto Engine::AcquireTarget(WindowID window) noexcept -> Renderer::FrameOutcome<FrameTarget> { return _impl->kernel->AcquireTarget(window); }
 auto Engine::GetAcquiredTarget(WindowID window) noexcept -> std::optional<FrameTarget> { return _impl->kernel->GetAcquiredTarget(window); }
 
 // --- Direct internal subsystem accessors -------------------------------------
@@ -361,16 +361,16 @@ auto Engine::Session() noexcept -> KernelSession& { return *_impl->kernel; }
 auto Engine::Session() const noexcept -> const KernelSession& { return *_impl->kernel; }
 auto Engine::GetWorld() noexcept -> World& { return *_impl->world; }
 auto Engine::GetWorld() const noexcept -> const World& { return *_impl->world; }
-auto Engine::Render() noexcept -> RenderContext& { return _impl->kernel->GetRenderContext(); }
-auto Engine::Render() const noexcept -> const RenderContext& { return _impl->kernel->GetRenderContext(); }
+auto Engine::Render() noexcept -> Renderer::RenderContext& { return _impl->kernel->GetRenderContext(); }
+auto Engine::Render() const noexcept -> const Renderer::RenderContext& { return _impl->kernel->GetRenderContext(); }
 auto Engine::Physics() noexcept -> PhysicsContext& { return _impl->world->GetPhysics(); }
 auto Engine::Physics() const noexcept -> const PhysicsContext& { return _impl->world->GetPhysics(); }
 auto Engine::Audio() noexcept -> AudioContext& { return _impl->kernel->GetAudioContext(); }
 auto Engine::Audio() const noexcept -> const AudioContext& { return _impl->kernel->GetAudioContext(); }
 auto Engine::Assets() noexcept -> AssetManager& { return _impl->kernel->GetAssetManager(); }
 auto Engine::Assets() const noexcept -> const AssetManager& { return _impl->kernel->GetAssetManager(); }
-auto Engine::Scene() noexcept -> SceneData& { return _impl->sceneData; }
-auto Engine::Scene() const noexcept -> const SceneData& { return _impl->sceneData; }
+auto Engine::Scene() noexcept -> Renderer::SceneData& { return _impl->sceneData; }
+auto Engine::Scene() const noexcept -> const Renderer::SceneData& { return _impl->sceneData; }
 auto Engine::Registry() noexcept -> ECS::Registry& { return _impl->world->GetRegistry(); }
 auto Engine::Registry() const noexcept -> const ECS::Registry& { return _impl->world->GetRegistry(); }
 auto Engine::Input(WindowID window) noexcept -> InputContext& { return _impl->kernel->InputFor(window); }

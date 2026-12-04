@@ -15,7 +15,7 @@
 #include <cstdint>
 #include <expected>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 class ShadowRenderer {
   public:

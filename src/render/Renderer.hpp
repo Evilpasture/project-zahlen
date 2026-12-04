@@ -33,7 +33,7 @@
 #include <deque>
 #include <optional>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 struct IBLPayload {
     Vk::Image     brdfLutImage;
@@ -63,7 +63,7 @@ struct WorkerCmdContext {
     std::array<std::atomic<uint32_t>, Vk::kFramesInFlight>                    cmdCount {};
 };
 
-struct Renderer {
+struct Device {
     using GraphResources = TargetManager::GraphResources;
 
     Vk::Context   ctx;
@@ -142,7 +142,7 @@ struct Renderer {
 
     IBLPayload iblPayload;
 
-    Renderer() noexcept:
+    Device() noexcept:
         targets(ctx, allocator, graphicsCmdRing), textureManager(ctx, allocator, stagingRingBuffer, graphicsCmdRing, heapManager),
         geometry(ctx, allocator, transferRingBuffer, transferCmdRing, deletionQueue) {
     }
@@ -219,4 +219,4 @@ struct Renderer {
     void BindHeapsAndPushFrame(VkCommandBuffer cmd) const noexcept;
 };
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

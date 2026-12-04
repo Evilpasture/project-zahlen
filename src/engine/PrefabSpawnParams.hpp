@@ -42,8 +42,8 @@ struct SpawnParams {
 
     // The material, and nothing else: a MaterialID or MaterialConfig slice
     // resolves here; without one the spawn uses SystemMaterials::Default.
-    MaterialID materialOverrideAsset {};
-    Material   materialOverride      = {.pipeline = PipelineID {}};
+    MaterialID         materialOverrideAsset {};
+    Renderer::Material materialOverride      = {.pipeline = PipelineID {}};
 };
 
 } // namespace ZHLN::PrefabFactory

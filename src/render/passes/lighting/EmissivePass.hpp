@@ -6,12 +6,12 @@
 #include "render/RenderTargetTags.hpp"
 #include "vulkan/graph/RenderPassDecl.hpp"
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 struct ForwardResources;
 struct RenderFrame;
-} // namespace ZHLN
+} // namespace ZHLN::Renderer
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 // Compact deferred materials cannot store an emissive attachment. Their
 // material emission is sampled a second time and additively rasterized into
@@ -26,4 +26,4 @@ struct EmissivePass:
     void operator()(Vk::RasterPassContextBase& pass) const noexcept;
 };
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

@@ -25,7 +25,7 @@
 #include <utility>
 #include <vector>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 class GeometryManager {
   public:
@@ -225,4 +225,4 @@ class GeometryManager {
     std::vector<PendingBufferCopy>          _pendingCopies;
 };
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

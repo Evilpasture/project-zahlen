@@ -7,7 +7,7 @@
 #include "render/passes/gbuffer/DecalResources.hpp"
 #include <ShaderBindings.hpp>
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 using DecalPushConstants = Slang::DecalPushConstants;
 static_assert(GpuAbi::ScenePassPayload<DecalPushConstants>, "a pass payload that outgrew the push blob's prefix, asserted where it is declared");
@@ -38,4 +38,4 @@ void DecalPass::operator()(Vk::RasterPassContextBase& ctx) const noexcept {
     }
 }
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

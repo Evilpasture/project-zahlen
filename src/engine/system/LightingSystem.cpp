@@ -77,7 +77,7 @@ std::pair<FVec3, float> LightingSystem::GetSunDirectionAndIntensity(SunQuery reg
 
 void LightingSystem::Update(ECS::Query<const Components::LightComponent, const Components::WorldTransformComponent,
                                        const Components::TransformComponent> query,
-                            ECS::Query<const Components::CameraComponent> cameraQuery, ECS::ResMut<SceneData> scene) {
+                            ECS::Query<const Components::CameraComponent> cameraQuery, ECS::ResMut<Renderer::SceneData> scene) {
     auto& sceneData = *scene;
 
     // The view camera is world data now: lighting sorts and packs relative to

@@ -6,7 +6,7 @@
 #include "vulkan/Rendering.hpp"
 #include "vulkan/pipeline/ComputePass.hpp"
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 struct CullingResources {
     Vk::HeapPassBindings   hizHeapBindings;
@@ -26,4 +26,4 @@ struct CullingResources {
     Vk::FixedComputePass clusterBoundsPass;
 };
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

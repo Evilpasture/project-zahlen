@@ -28,9 +28,9 @@
 #include <utility>
 #include <render/RenderOutcome.hpp>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
-RenderFrame::RenderFrame(Renderer& owner, uint32_t frameInFlight) noexcept:
+RenderFrame::RenderFrame(Device& owner, uint32_t frameInFlight) noexcept:
     Slice(owner.frames, frameInFlight), renderer(owner), inFlight(frameInFlight), graphResources(owner.graphResources), settings(owner.settings),
     state(owner.frameState), viewProj(owner.current_view_proj), unjitteredViewProj(owner.unjittered_view_proj), view(owner.view_matrix),
     shadowProjView(owner.shadowProjView), uniforms(owner.currentUniforms), dt(owner.currentDt), viewport(owner.EffectiveViewport()),
@@ -64,7 +64,7 @@ template <typename... Ptrs>
 
 } // namespace
 
-auto Renderer::FrameHeapAddresses() const noexcept -> std::array<VkDeviceAddress, GpuAbi::kFrameAddressCount> {
+auto Device::FrameHeapAddresses() const noexcept -> std::array<VkDeviceAddress, GpuAbi::kFrameAddressCount> {
     std::array<VkDeviceAddress, GpuAbi::kFrameAddressCount> addresses {};
     for (const auto& entry: Slang::kFrameAddressMeta) {
         // Engine policy: which CPU resource serves each named field. Field
@@ -91,13 +91,13 @@ auto Renderer::FrameHeapAddresses() const noexcept -> std::array<VkDeviceAddress
     return addresses;
 }
 
-void Renderer::BindHeapsAndPushFrame(VkCommandBuffer cmd) const noexcept {
+void Device::BindHeapsAndPushFrame(VkCommandBuffer cmd) const noexcept {
     heapManager.BindHeaps(cmd);
     const auto addresses = FrameHeapAddresses();
     Vk::PushHeapFrameAddresses(cmd, GpuAbi::kScenePushLayout, addresses);
 }
 
-auto Renderer::BeginStream(VkCommandBuffer cmd) const noexcept -> std::expected<Vk::StreamCommandRecorder, ErrorCode> {
+auto Device::BeginStream(VkCommandBuffer cmd) const noexcept -> std::expected<Vk::StreamCommandRecorder, ErrorCode> {
     // The establishing step is passed in as the factory's argument rather than
     // called before or after it: that is what makes a stream without heap state
     // unrepresentable, instead of merely unlikely.
@@ -843,4 +843,4 @@ auto RenderContext::Impl::ProvokeDeviceLostInternal() const -> std::expected<voi
     return {};
 }
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

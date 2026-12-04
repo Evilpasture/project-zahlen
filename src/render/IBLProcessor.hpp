@@ -26,7 +26,7 @@
 #include <format>
 
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 inline constexpr uint32_t kMaxEnvironmentRadianceExtent = 8192;
 
@@ -449,4 +449,4 @@ class IBLProcessor {
     static_assert(GpuAbi::ScenePassPayload<IBLBakePush>);
 };
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

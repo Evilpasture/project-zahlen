@@ -8,7 +8,7 @@
 #include "render/passes/lighting/ReflectionInputs.hpp"
 #include <ShaderBindings.hpp>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 void ReflectionPipeline::Dispatch(
     RenderFrame&                         frame,
@@ -45,4 +45,4 @@ void ReflectionPipeline::Dispatch(
     }
 }
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

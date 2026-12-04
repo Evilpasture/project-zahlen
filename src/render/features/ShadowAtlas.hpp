@@ -11,7 +11,7 @@
 #include <cstdint>
 #include <span>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 class ShadowAtlas {
   public:
@@ -100,4 +100,4 @@ class ShadowAtlas {
     ZHLN::Array<Placement>  _placements;
 };
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

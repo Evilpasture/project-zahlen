@@ -7,11 +7,11 @@
 #include "vulkan/pipeline/FullscreenPass.hpp"
 #include <GeneratedGpuTypes.hpp>
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 struct GBufferSurface;
 }
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 struct RenderFrame;
 

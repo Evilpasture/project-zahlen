@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <utility>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 FrameDestinations::~FrameDestinations() noexcept { Clear(); }
 

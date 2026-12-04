@@ -12,7 +12,7 @@
 #include <cstdint>
 #include <expected>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 class TargetManager {
   public:
@@ -133,4 +133,4 @@ static_assert(std::is_same_v<
     decltype(std::declval<TargetManager::GraphResources&>().shadowMap),
     std::remove_reference_t<decltype(std::declval<TargetManager&>().ShadowMapPrev())>>);
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

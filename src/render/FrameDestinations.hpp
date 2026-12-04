@@ -20,8 +20,10 @@
 #include <vector>
 
 namespace ZHLN {
-
 class PresentationTarget;
+} // namespace ZHLN
+
+namespace ZHLN::Renderer {
 
 // What became of one window's present attempt.
 //

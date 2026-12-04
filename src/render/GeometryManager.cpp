@@ -9,7 +9,7 @@
 #include <format>
 #include <optional>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 namespace {
 
@@ -295,4 +295,4 @@ void GeometryManager::RetireAll() noexcept {
     _buffers.ForEachLive([this](NativeMesh& mesh) { Retire(mesh); });
 }
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

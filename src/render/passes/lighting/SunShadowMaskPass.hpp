@@ -7,11 +7,11 @@
 #include "render/RenderTargetTags.hpp"
 #include "vulkan/graph/RenderPassDecl.hpp"
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 struct RenderFrame;
-} // namespace ZHLN
+} // namespace ZHLN::Renderer
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 // Cascade PCSS and the hardware sun contact ray, once per pixel, into
 // Res_SunShadowMask (R8_UNORM). The lighting pass multiplies the mask in, so its
@@ -35,4 +35,4 @@ struct SunShadowMaskPass:
     void operator()(VkCommandBuffer cmd) const noexcept;
 };
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

@@ -88,7 +88,12 @@ inline constexpr TextureID White      = TextureID {2};
 inline constexpr TextureID FlatNormal = TextureID {3};
 } // namespace SystemTextures
 
+// The renderer context is what mints a FrameTarget, so it is the one friend this
+// header names -- and it lives in ZHLN::Renderer, not ZHLN, because nothing on
+// the public side owns one.
+namespace Renderer {
 class RenderContext;
+} // namespace Renderer
 
 // A non-owning capability for exactly one acquired presentation image and its
 // command stream. Copy it within that frame; EndFrame, ReleaseTarget, a rebuild,
@@ -120,7 +125,7 @@ class FrameTarget {
     friend constexpr auto operator==(const FrameTarget&, const FrameTarget&) noexcept -> bool = default;
 
   private:
-    friend class RenderContext;
+    friend class Renderer::RenderContext;
 
     constexpr FrameTarget(uint64_t renderer, uint64_t frame, uint64_t window, uint64_t acquisition) noexcept:
         _renderer(renderer), _frame(frame), _window(window), _acquisition(acquisition) {}

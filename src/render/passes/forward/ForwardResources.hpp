@@ -5,7 +5,7 @@
 
 #include "vulkan/Rendering.hpp"
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 struct ForwardResources {
     // Adds deferred lit material emission into LightingGI before reflection.
@@ -14,4 +14,4 @@ struct ForwardResources {
     Vk::TypedPipeline<1, false> particles;
 };
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

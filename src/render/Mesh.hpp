@@ -6,7 +6,7 @@
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <cstdint>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 struct MeshletStreams {
     BufferID meshlets {};
@@ -34,4 +34,4 @@ struct Mesh {
     uint32_t meshletCount = 0;
 };
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

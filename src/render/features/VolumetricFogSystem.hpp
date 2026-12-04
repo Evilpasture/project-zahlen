@@ -11,7 +11,7 @@
 #include <render/RenderContext.hpp>
 #include <expected>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 using VolumetricClearLayout       = Vk::ReflectedLayout;
 using VolumetricFogInjectLayout   = Vk::ReflectedLayout;
@@ -53,4 +53,4 @@ class VolumetricFogSystem {
     Vk::ImageView _noiseView;
 };
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

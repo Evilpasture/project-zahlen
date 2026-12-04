@@ -7,12 +7,14 @@
 #include <ecs/SystemParameters.hpp>
 
 namespace ZHLN {
+namespace Renderer {
 class RenderContext;
+} // namespace Renderer
 
 class DecalSystem {
   public:
     static void Update(ECS::Query<const Components::DecalComponent, const Components::WorldTransformComponent> decals,
-                       ECS::ResMut<RenderContext> render);
+                       ECS::ResMut<Renderer::RenderContext> render);
 };
 
 }

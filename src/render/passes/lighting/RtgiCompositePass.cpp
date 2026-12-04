@@ -7,7 +7,7 @@
 #include "render/Renderer.hpp"
 #include <ShaderBindings.hpp>
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 void RtgiCompositePass::operator()(VkCommandBuffer cmd) const noexcept {
     using namespace Shaders;
@@ -40,4 +40,4 @@ void RtgiCompositePass::operator()(VkCommandBuffer cmd) const noexcept {
     );
 }
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

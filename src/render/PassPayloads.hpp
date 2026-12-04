@@ -5,7 +5,7 @@
 
 #include "render/GpuAbi.hpp"
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 using ObjectConstants = Slang::ObjectConstants;
 using UIObjectConstants = Slang::UIObjectConstants;
@@ -56,4 +56,4 @@ static_assert(
     "a generated pass payload no longer fits the push blob's prefix in front of the frame addresses"
 );
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

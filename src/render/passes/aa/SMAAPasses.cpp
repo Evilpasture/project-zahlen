@@ -8,7 +8,7 @@
 #include "render/passes/aa/SMAAVariants.hpp"
 #include <ShaderBindings.hpp>
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 namespace {
 
@@ -71,4 +71,4 @@ void SmaaBlendPass::operator()(Vk::RasterPassContextBase& ctx) const noexcept {
     });
 }
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

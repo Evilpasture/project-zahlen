@@ -12,7 +12,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 template <typename Push, typename... Slots>
 struct FullscreenPassArgs {
@@ -87,4 +87,4 @@ struct FullscreenPassRecorder {
     }
 };
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

@@ -8,7 +8,7 @@
 #include <ShaderBindings.hpp>
 #include <algorithm>
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 void BloomPass::operator()(VkCommandBuffer cmd) const noexcept {
     using namespace Shaders;
@@ -67,4 +67,4 @@ void BloomPass::operator()(VkCommandBuffer cmd) const noexcept {
     );
 }
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

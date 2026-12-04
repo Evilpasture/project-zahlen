@@ -12,7 +12,7 @@
 #include "render/RenderLog.hpp"
 
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 template <typename T, size_t MaxObjects, typename IDType = uint64_t>
 class GenerationalPool {

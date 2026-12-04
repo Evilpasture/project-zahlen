@@ -30,9 +30,13 @@ namespace ZHLN {
 
 class KernelSession;
 class World;
+// Renderer internals named here live in ZHLN::Renderer; the engine passes
+// references to them around and never owns one.
+namespace Renderer {
 class RenderContext;
 class FrameScope;
 struct SceneData;
+} // namespace Renderer
 class PhysicsContext;
 class AudioContext;
 class AssetManager;
@@ -127,7 +131,7 @@ class Engine {
 
     auto AddWindow(const String32& title, uint32_t width, uint32_t height, bool fullscreen) -> WindowID;
     void RemoveWindow(WindowID window);
-    [[nodiscard]] auto AcquireTarget(WindowID window = WindowID::Primary) noexcept -> FrameOutcome<FrameTarget>;
+    [[nodiscard]] auto AcquireTarget(WindowID window = WindowID::Primary) noexcept -> Renderer::FrameOutcome<FrameTarget>;
     [[nodiscard]] auto GetAcquiredTarget(WindowID window = WindowID::Primary) noexcept -> std::optional<FrameTarget>;
 
     // Direct engine-internal subsystem accessors.
@@ -135,16 +139,16 @@ class Engine {
     [[nodiscard]] auto Session() const noexcept -> const KernelSession&;
     [[nodiscard]] auto GetWorld() noexcept -> World&;
     [[nodiscard]] auto GetWorld() const noexcept -> const World&;
-    [[nodiscard]] auto Render() noexcept -> RenderContext&;
-    [[nodiscard]] auto Render() const noexcept -> const RenderContext&;
+    [[nodiscard]] auto Render() noexcept -> Renderer::RenderContext&;
+    [[nodiscard]] auto Render() const noexcept -> const Renderer::RenderContext&;
     [[nodiscard]] auto Physics() noexcept -> PhysicsContext&;
     [[nodiscard]] auto Physics() const noexcept -> const PhysicsContext&;
     [[nodiscard]] auto Audio() noexcept -> AudioContext&;
     [[nodiscard]] auto Audio() const noexcept -> const AudioContext&;
     [[nodiscard]] auto Assets() noexcept -> AssetManager&;
     [[nodiscard]] auto Assets() const noexcept -> const AssetManager&;
-    [[nodiscard]] auto Scene() noexcept -> SceneData&;
-    [[nodiscard]] auto Scene() const noexcept -> const SceneData&;
+    [[nodiscard]] auto Scene() noexcept -> Renderer::SceneData&;
+    [[nodiscard]] auto Scene() const noexcept -> const Renderer::SceneData&;
     [[nodiscard]] auto Registry() noexcept -> ECS::Registry&;
     [[nodiscard]] auto Registry() const noexcept -> const ECS::Registry&;
     [[nodiscard]] auto Input(WindowID window = WindowID::Primary) noexcept -> InputContext&;
@@ -207,7 +211,7 @@ class Engine {
     // window's acquired frame, after the engine's own render step. This is what
     // a preview viewport, a second camera or a debug overlay draws through, and
     // it is how one engine drives several windows in one Tick.
-    using WindowDrawCallback = std::function<void(Engine&, const WindowRenderView&, FrameScope&)>;
+    using WindowDrawCallback = std::function<void(Engine&, const WindowRenderView&, Renderer::FrameScope&)>;
     void SetWindowDrawCallback(WindowID window, WindowDrawCallback callback);
     [[nodiscard]] auto GetWindowDrawCallback(WindowID window) const noexcept -> ZHLN::Optional<const WindowDrawCallback&>;
 

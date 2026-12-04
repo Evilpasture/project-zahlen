@@ -9,7 +9,7 @@
 #include <Zahlen/Threading/TaskSystem.hpp>
 #include <utility>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 auto RenderContext::Impl::LoadAndCreateShaders(Vk::VertexStageSource vs, Vk::FragmentStageSource ps) const noexcept
     -> std::expected<Vk::OwnedShaderStages, ErrorCode> {
@@ -124,4 +124,4 @@ std::expected<void, ErrorCode> RenderContext::Impl::InitSubsystems(const Rendere
         .and_then([&]() { return InitParallelRecorders(); });
 }
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

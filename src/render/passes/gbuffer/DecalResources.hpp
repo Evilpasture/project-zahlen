@@ -5,11 +5,11 @@
 
 #include "vulkan/Rendering.hpp"
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 struct DecalResources {
     Vk::ReflectedLayout layout;
     Vk::Pipeline        pass;
 };
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

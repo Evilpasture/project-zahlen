@@ -34,7 +34,9 @@ namespace ZHLN {
 class Window;
 class InputContext;
 class PlatformHost;
+namespace Renderer {
 class RenderContext;
+} // namespace Renderer
 class AudioContext;
 class AssetManager;
 struct FrameTarget;
@@ -93,10 +95,10 @@ class KernelSession {
     [[nodiscard]] auto Clipboard() const -> std::string;
     void               SetClipboard(std::string_view text);
 
-    [[nodiscard]] auto AcquireTarget(WindowID window = WindowID::Primary) noexcept -> FrameOutcome<FrameTarget>;
+    [[nodiscard]] auto AcquireTarget(WindowID window = WindowID::Primary) noexcept -> Renderer::FrameOutcome<FrameTarget>;
     [[nodiscard]] auto GetAcquiredTarget(WindowID window = WindowID::Primary) noexcept -> std::optional<FrameTarget>;
 
-    auto               GetRenderContext() -> RenderContext&;
+    auto               GetRenderContext() -> Renderer::RenderContext&;
     auto               GetAudioContext() -> AudioContext&;
     auto               GetAssetManager() -> AssetManager&;
     [[nodiscard]] auto GetConfig() const noexcept -> const EngineConfig&;

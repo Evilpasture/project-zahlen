@@ -4,7 +4,7 @@
 #include "render/RenderInternal.hpp"
 #include <core/ErrorCode.hpp>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 auto RenderContext::Impl::SetupUI() -> std::expected<void, ErrorCode> {
     return uiRenderer.Init(*this);

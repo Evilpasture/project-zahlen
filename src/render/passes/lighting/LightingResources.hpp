@@ -8,7 +8,7 @@
 #include "vulkan/pipeline/ComputePass.hpp"
 #include <ShaderBindings.hpp>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 // The compute pipelines that drive ambient occlusion and Radiance Cascades
 // Global Illumination (RCGI). Each field bundles the pipeline and its
@@ -25,4 +25,4 @@ struct LightingResources {
     Vk::BoundComputePass<Vk::DynamicComputePass>                                            rcgiResolve;
 };
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

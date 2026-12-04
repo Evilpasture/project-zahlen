@@ -19,7 +19,7 @@
 #include <string>
 #include <string_view>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 static constexpr uint32_t kGlobalTextureSlots = 32768;
 
@@ -150,4 +150,4 @@ class TextureManager {
     mutable uint32_t _missingIDWarningCount = 0;
 };
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

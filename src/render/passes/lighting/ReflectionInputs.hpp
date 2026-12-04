@@ -5,7 +5,7 @@
 
 #include "render/RenderFrame.hpp"
 #include "vulkan/Rendering.hpp"
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 struct ReflectionInputs {
     Vk::ImageWrite     prefiltered;
@@ -18,4 +18,4 @@ struct ReflectionInputs {
 
 [[nodiscard]] auto ReflectionVariant(RenderFrame& frame) noexcept -> uint32_t;
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

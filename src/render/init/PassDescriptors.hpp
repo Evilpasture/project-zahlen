@@ -10,7 +10,7 @@
 #include <initializer_list>
 #include <span>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 template <typename PassT>
 struct GraphicsPassDesc {
@@ -66,4 +66,4 @@ template <typename PassT>
     return BuildPassHelper(self, desc.pass, desc.vs, desc.ps, {desc.colorFormat}, desc.additive);
 }
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

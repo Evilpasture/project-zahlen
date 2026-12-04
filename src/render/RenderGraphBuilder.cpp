@@ -8,64 +8,66 @@
 #include <render/RenderGraphDump.hpp>
 #include <string_view>
 
-namespace ZHLN {
-
-namespace Vk {
+// The graph resolves a tag by asking its owner, so these specializations must be
+// declared in ZHLN::Vk while the tags they key on belong to the renderer.
+namespace ZHLN::Vk {
 
 template <>
-struct ResourceResolver<Res_Depth> {
-    [[nodiscard]] static constexpr auto Resolve(RenderContext::Impl& impl) noexcept {
-        return MakeRef<Res_Depth>(impl.ActiveDepthTarget());
+struct ResourceResolver<Renderer::Res_Depth> {
+    [[nodiscard]] static constexpr auto Resolve(Renderer::RenderContext::Impl& impl) noexcept {
+        return MakeRef<Renderer::Res_Depth>(impl.ActiveDepthTarget());
     }
 };
 
 template <>
-struct ResourceResolver<Res_ShadowMap> {
-    [[nodiscard]] static constexpr auto Resolve(RenderContext::Impl& impl) noexcept {
-        return MakeRef<Res_ShadowMap>(impl.graphResources.shadowMap);
+struct ResourceResolver<Renderer::Res_ShadowMap> {
+    [[nodiscard]] static constexpr auto Resolve(Renderer::RenderContext::Impl& impl) noexcept {
+        return MakeRef<Renderer::Res_ShadowMap>(impl.graphResources.shadowMap);
     }
 };
 
 template <>
-struct ResourceResolver<Res_TransLighting> {
-    [[nodiscard]] static auto Resolve(RenderContext::Impl& impl) noexcept -> ImageSlice {
+struct ResourceResolver<Renderer::Res_TransLighting> {
+    [[nodiscard]] static auto Resolve(Renderer::RenderContext::Impl& impl) noexcept -> ImageSlice {
         const auto& target = impl.graphResources.transLightingTarget;
 
-        return ImageSlice {target.image.Handle(), target.mipAttachmentViews[0], target.extent, Res_TransLighting::format};
+        return ImageSlice {target.image.Handle(), target.mipAttachmentViews[0], target.extent, Renderer::Res_TransLighting::format};
     }
 };
 
 template <>
-struct ResourceResolver<Res_LightingGI> {
-    [[nodiscard]] static auto Resolve(RenderContext::Impl& impl) noexcept -> ImageSlice {
+struct ResourceResolver<Renderer::Res_LightingGI> {
+    [[nodiscard]] static auto Resolve(Renderer::RenderContext::Impl& impl) noexcept -> ImageSlice {
         const auto& target = impl.graphResources.lightingGI;
 
-        return ImageSlice {target.image.Handle(), target.mipAttachmentViews[0], target.extent, Res_LightingGI::format};
+        return ImageSlice {target.image.Handle(), target.mipAttachmentViews[0], target.extent, Renderer::Res_LightingGI::format};
     }
 };
 
 template <>
-struct ResourceResolver<Res_AccumPrevious> {
-    [[nodiscard]] static constexpr auto Resolve(RenderContext::Impl& impl) noexcept {
-        return MakeRef<Res_AccumPrevious>(impl.accumulationHistory.Previous());
+struct ResourceResolver<Renderer::Res_AccumPrevious> {
+    [[nodiscard]] static constexpr auto Resolve(Renderer::RenderContext::Impl& impl) noexcept {
+        return MakeRef<Renderer::Res_AccumPrevious>(impl.accumulationHistory.Previous());
     }
 };
 
 template <>
-struct ResourceResolver<Res_AccumCurrent> {
-    [[nodiscard]] static constexpr auto Resolve(RenderContext::Impl& impl) noexcept {
-        return MakeRef<Res_AccumCurrent>(impl.accumulationHistory.Current());
+struct ResourceResolver<Renderer::Res_AccumCurrent> {
+    [[nodiscard]] static constexpr auto Resolve(Renderer::RenderContext::Impl& impl) noexcept {
+        return MakeRef<Renderer::Res_AccumCurrent>(impl.accumulationHistory.Current());
     }
 };
 
 template <>
-struct ResourceResolver<Res_Swapchain> {
-    [[nodiscard]] static constexpr auto Resolve(RenderContext::Impl& impl) noexcept {
+struct ResourceResolver<Renderer::Res_Swapchain> {
+    [[nodiscard]] static constexpr auto Resolve(Renderer::RenderContext::Impl& impl) noexcept {
         return *impl.sceneTarget;
     }
 };
 
-} // namespace Vk
+} // namespace ZHLN::Vk
+
+namespace ZHLN::Renderer {
 
 namespace {
 
@@ -143,4 +145,4 @@ auto GetRenderGraphDump(AAMode currentMode) noexcept -> std::string_view {
     return "Not implemented.";
 }
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

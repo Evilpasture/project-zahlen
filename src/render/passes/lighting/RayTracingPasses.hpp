@@ -17,7 +17,7 @@
 #include <array>
 #include <cstdint>
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 // The ray-tracing and screen-space lighting dispatches, one descriptor each:
 // the same skeleton Passes::ComputePass records, with only the gate, the slot
@@ -166,4 +166,4 @@ struct RcgiCascadePass:
     }
 };
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

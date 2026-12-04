@@ -18,7 +18,7 @@
 #include <array>
 #include <cstdint>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 using MaterialSamplerAddresses  = std::array<TextureSamplerAddress, kMaterialTextureSlotCount>;
 using MaterialTextureTransforms = std::array<MaterialTextureTransform, kMaterialTextureSlotCount>;
@@ -179,4 +179,4 @@ struct CSGDrawParams {
     ZHLN::Array<CSGCutterParams> cutters;
 };
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

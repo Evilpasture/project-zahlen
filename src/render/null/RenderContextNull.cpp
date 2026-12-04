@@ -48,7 +48,7 @@
 #include <vector>
 #include <render/RenderOutcome.hpp>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 namespace {
 
@@ -904,4 +904,4 @@ auto GetRenderGraphDump(AAMode /*currentMode*/) noexcept -> std::string_view {
     return kNullGraphDump;
 }
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

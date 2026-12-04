@@ -15,7 +15,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 // What Desc::Prepare returns: the push payload (absent when the shader
 // declares no push block), the dispatch extent, and the named slot writes.
@@ -143,4 +143,4 @@ struct ComputePass: TemplatedDetail::RenderPassOf<Desc::name, typename Desc::Usa
     }
 };
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

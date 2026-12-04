@@ -6,7 +6,7 @@
 #include "render/Renderer.hpp"
 #include <ShaderBindings.hpp>
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 void ClusteredLightingPass::operator()(Vk::RasterPassContextBase& ctx) const noexcept {
     // No ray is traced here any more: the sun's PCSS and contact ray are the
@@ -37,4 +37,4 @@ void ClusteredLightingPass::operator()(Vk::RasterPassContextBase& ctx) const noe
     }
 }
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

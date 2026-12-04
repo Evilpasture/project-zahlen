@@ -5,12 +5,12 @@
 #include "render/RenderTargetTags.hpp"
 #include "vulkan/graph/RenderPassDecl.hpp"
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 struct DecalResources;
 struct RenderFrame;
-} // namespace ZHLN
+} // namespace ZHLN::Renderer
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 // A decal repaints albedo and normal/roughness over a surface it does not own,
 // so it deliberately leaves Res_BakedMask alone: the pixels underneath keep the
@@ -24,4 +24,4 @@ struct DecalPass: Vk::RenderPass<"DecalPass", Vk::ShaderRead<Res_Depth>, Vk::Col
     void operator()(Vk::RasterPassContextBase& ctx) const noexcept;
 };
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

@@ -34,7 +34,9 @@
 
 namespace ZHLN {
 
+namespace Renderer {
 class RenderContext;
+} // namespace Renderer
 
 namespace Remote {
 class AsyncAssetFetcher;
@@ -58,8 +60,8 @@ struct ProceduralMaterialRecipe {
 
 [[nodiscard]] auto HashProceduralMeshID(const ProceduralMeshRecipe& recipe) noexcept -> AssetID;
 [[nodiscard]] auto HashProceduralMaterialID(const ProceduralMaterialRecipe& recipe) noexcept -> MaterialID;
-[[nodiscard]] auto HashMaterialOverrideID(const Material& material) noexcept -> MaterialID;
-[[nodiscard]] auto HashMaterialBuildDescID(const MaterialBuildDesc& desc) noexcept -> MaterialID;
+[[nodiscard]] auto HashMaterialOverrideID(const Renderer::Material& material) noexcept -> MaterialID;
+[[nodiscard]] auto HashMaterialBuildDescID(const Renderer::MaterialBuildDesc& desc) noexcept -> MaterialID;
 
 // No caller outside the engine names this type: a host holds an AssetLibrary
 // (Engine::Assets()), a graph node gets one from its bundle, and every public
@@ -129,18 +131,18 @@ class AssetManager {
     // AssetID/MaterialID. Recipes survive device-loss recovery so
     // RebuildVulkanResources can recreate their GPU buffers without storing
     // mesh handles on ECS components.
-    [[nodiscard]] auto FindProceduralMesh(AssetID id) const noexcept -> std::optional<Mesh>;
+    [[nodiscard]] auto FindProceduralMesh(AssetID id) const noexcept -> std::optional<Renderer::Mesh>;
     [[nodiscard]] auto FindProceduralMeshHandle(AssetID id) const noexcept -> MeshID;
-    void               CacheProceduralMesh(AssetID id, const ProceduralMeshRecipe& recipe, const Mesh& mesh, MeshID meshHandle = {});
-    [[nodiscard]] auto FindProceduralMaterial(MaterialID id) const noexcept -> std::optional<Material>;
-    void               CacheProceduralMaterial(MaterialID id, const ProceduralMaterialRecipe& recipe, const Material& material);
+    void               CacheProceduralMesh(AssetID id, const ProceduralMeshRecipe& recipe, const Renderer::Mesh& mesh, MeshID meshHandle = {});
+    [[nodiscard]] auto FindProceduralMaterial(MaterialID id) const noexcept -> std::optional<Renderer::Material>;
+    void               CacheProceduralMaterial(MaterialID id, const ProceduralMaterialRecipe& recipe, const Renderer::Material& material);
     [[nodiscard]] auto CopyProceduralMeshRecipes() const -> std::vector<std::pair<AssetID, ProceduralMeshRecipe>>;
     [[nodiscard]] auto CopyProceduralMaterialRecipes() const -> std::vector<std::pair<MaterialID, ProceduralMaterialRecipe>>;
 
     // Cached model parts own their GPU buffers, shared by all instances of
     // each prefab. The context must outlive the cache (Kernel enforces this).
     // Importers bind their context before caching newly uploaded parts.
-    void UseRenderContext(RenderContext& ctx) noexcept;
+    void UseRenderContext(Renderer::RenderContext& ctx) noexcept;
     // Drop old-device handles without issuing GPU work; Kernel calls this
     // before destroying the context during device-loss recovery.
     void InvalidateGPUMeshes() noexcept;
@@ -161,19 +163,19 @@ class AssetManager {
   private:
     struct ProceduralMeshEntry {
         ProceduralMeshRecipe recipe {};
-        Mesh                 mesh {};
+        Renderer::Mesh       mesh {};
         MeshID               meshHandle {};
     };
     struct ProceduralMaterialEntry {
         ProceduralMaterialRecipe recipe {};
-        Material                 material {};
+        Renderer::Material       material {};
     };
 
     void ReleaseCachedMeshBuffers() noexcept;
 
     // Borrowed from Kernel/GLTF's upload context, never a renderer-owned
     // mesh ledger. Cleared before the context is replaced on device loss.
-    RenderContext* _renderContext = nullptr;
+    Renderer::RenderContext*   _renderContext = nullptr;
     Remote::AsyncAssetFetcher* _remoteFetcher = nullptr;
 
     // An outer lock makes lookup-or-insert atomic; FS::AssetCache pins the

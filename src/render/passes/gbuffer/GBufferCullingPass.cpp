@@ -8,7 +8,7 @@
 #include <ShaderBindings.hpp>
 #include <algorithm>
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 bool UsesGpuCulling(const CullingResources& cull, RenderFrame& frame, const bool secondPass, const uint32_t drawCount) noexcept {
     const auto& indirect = secondPass ? frame.indirectCommandsBuffersPass2 : frame.indirectCommandsBuffers;
@@ -81,4 +81,4 @@ void GBufferResolveCullingPass::operator()(VkCommandBuffer cmd) const noexcept {
     indirectBuf.SyncForIndirectRead(cmd);
 }
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

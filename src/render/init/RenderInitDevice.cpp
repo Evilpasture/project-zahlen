@@ -13,7 +13,7 @@
 #include <cstdlib>
 #include <vector>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 namespace {
 
@@ -258,7 +258,7 @@ auto RenderContext::Create(PresentationTarget& target, const RendererConfig& cfg
             return {};
         })
         .and_then([&]() -> std::expected<void, ErrorCode> { return impl->InitSubsystems(cfg, width, height); })
-        .transform([&]() -> std::unique_ptr<ZHLN::RenderContext> {
+        .transform([&]() -> std::unique_ptr<RenderContext> {
             return std::make_unique<RenderContext>(PrivateToken {}, std::move(impl));
         });
 }
@@ -327,4 +327,4 @@ RenderContext::~RenderContext() {
     Destroy();
 }
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

@@ -20,11 +20,11 @@
 #include <expected>
 #include <optional>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 template <typename T>
 using FrameOutcome = std::expected<std::optional<T>, ErrorCode>;
 
 using RenderResult = std::expected<void, ErrorCode>;
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

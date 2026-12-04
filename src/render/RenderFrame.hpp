@@ -12,12 +12,12 @@
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <cstdint>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 /// The renderer, declared in Renderer.hpp. A frame reaches it by reference and
 /// nothing else: whatever outlives the frame is reached through `frame.renderer`,
 /// so a pass can see where the frame ends.
-struct Renderer;
+struct Device;
 
 /// State that belongs to the frame in flight rather than to the renderer: reset
 /// between frames, read by whatever part of the recording asks about it.
@@ -59,9 +59,9 @@ struct FrameTransientState {
 /// recording ends. It is a struct of references, so a temporary cannot bind to
 /// the `RenderFrame&` a pass takes: the frame owns one, and passes borrow it.
 struct RenderFrame: FrameResources::Slice {
-    RenderFrame(Renderer& renderer, uint32_t inFlight) noexcept;
+    RenderFrame(Device& renderer, uint32_t inFlight) noexcept;
 
-    Renderer& renderer;
+    Device& renderer;
 
     /// The slot in every PerFrame<> this frame owns. This is what call sites used
     /// to fetch as `presenter.frameIndex` -- a frames-in-flight counter that lives
@@ -104,4 +104,4 @@ struct RenderFrame: FrameResources::Slice {
     [[nodiscard]] auto ActiveDepthTarget() noexcept -> Vk::RenderTarget<Vk::Format::D32_SFloat_S8_UInt>&;
 };
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

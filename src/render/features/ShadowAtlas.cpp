@@ -15,7 +15,7 @@
 #include <iterator>
 #include <numbers>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 namespace {
 
@@ -237,4 +237,4 @@ void ShadowAtlas::EndFrame() noexcept {
     }
 }
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

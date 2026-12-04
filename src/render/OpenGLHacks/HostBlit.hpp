@@ -12,7 +12,7 @@ namespace ZHLN::Vk {
 class Image;
 }
 
-namespace ZHLN::HostBlit {
+namespace ZHLN::Renderer::HostBlit {
 
 [[nodiscard]] bool Init(VkPhysicalDevice gpu, VkDevice device, VkQueue queue, uint32_t queueFamily) noexcept;
 

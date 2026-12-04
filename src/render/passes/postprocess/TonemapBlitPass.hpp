@@ -15,7 +15,7 @@
 #include <Zahlen/Core/FunctionRef.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 template <AAMode Mode>
 using BlitInputRes = std::conditional_t<Mode != AAMode::None, Res_AccumCurrent, Res_HdrSceneColor>;
@@ -93,4 +93,4 @@ struct TonemapBlitPass:
     }
 };
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

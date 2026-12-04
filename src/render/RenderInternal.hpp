@@ -63,7 +63,7 @@
 #include <vector>
 #include <render/RenderOutcome.hpp>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 struct TaskSystemScheduler {
     template <typename... Tasks>
@@ -72,9 +72,9 @@ struct TaskSystemScheduler {
     }
 };
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 [[nodiscard]] inline auto AsFrameError(ErrorCode code) noexcept -> ErrorCode {
     return IsDeviceLost(code) ? ErrorCode {FrameResult::DeviceLost} : code;
@@ -92,7 +92,7 @@ using DecalLayout          = Vk::ReflectedLayout;
 namespace Resource {
 }
 
-struct RenderContext::Impl: Renderer {
+struct RenderContext::Impl: Device {
     struct UISubmission {
         WindowID                    window;
         std::vector<UIBatch>        batches;
@@ -504,7 +504,7 @@ template <typename T = Vk::Buffer, typename... Args>
     return std::expected<PerFrame<T>, ErrorCode> {std::move(resources)};
 }
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer
 
 template <>
 struct ZHLN::Vk::FormatOf<float[3]> {

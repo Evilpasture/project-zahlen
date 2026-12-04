@@ -9,7 +9,7 @@
 #include <utility>
 #include <render/RenderOutcome.hpp>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 namespace {
 
@@ -306,4 +306,4 @@ void RenderContext::Impl::DestroyDestinations() noexcept {
     renderTextures.clear();
 }
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

@@ -39,7 +39,7 @@
 #include "render/RenderLog.hpp"
 #include <render/RenderOutcome.hpp>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 enum class BlueNoiseError : uint8_t {
     UnexpectedLayout ZHLN_ANNOTATION(ZHLN::Description<"Blue noise blob is not a whole square of 8-bit RGBA texels"> {}) = 1,
@@ -49,9 +49,9 @@ enum class TextureDataError : uint8_t {
     InvalidPixels ZHLN_ANNOTATION(ZHLN::Description<"RGBA pixels do not match the texture's nonzero extent"> {}) = 1,
 };
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 namespace {
 inline constexpr uint64_t kEmitterStorageIdleFrameLimit = 120;
@@ -1390,4 +1390,4 @@ auto RenderContext::ProvokeDeviceLost() -> std::expected<void, ErrorCode> {
     return {};
 }
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

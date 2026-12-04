@@ -39,7 +39,7 @@ struct VertexStreams {
 
 } // namespace
 
-[[nodiscard]] auto BuildTetrahedronMesh(RenderContext& gfx, bool buildBLAS) -> std::expected<Mesh, ErrorCode> {
+[[nodiscard]] auto BuildTetrahedronMesh(Renderer::RenderContext& gfx, bool buildBLAS) -> std::expected<Renderer::Mesh, ErrorCode> {
     std::vector<VertexPosition> positions = {{{1.0f, 1.0f, 1.0f}}, {{-1.0f, -1.0f, 1.0f}}, {{-1.0f, 1.0f, -1.0f}}, {{1.0f, -1.0f, -1.0f}}};
     std::vector<uint32_t>       indices   = {0, 1, 2, 0, 3, 1, 0, 2, 3, 1, 3, 2};
     VertexStreams               streams;
@@ -51,13 +51,13 @@ struct VertexStreams {
         streams.Push(n, t, Math::PackUV(0.0f, 0.0f), c);
     }
 
-    BufferID         posVbo     = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {positions});
-    BufferID         frameVbo   = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {streams.frames});
-    BufferID         surfaceVbo = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {streams.surfaces});
-    BufferID         ibo        = gfx.CreateBuffer<BufferUsage::Index>(std::span {indices});
-    const MeshletStreams ml         = gfx.UploadMeshlets(BuildMeshlets(indices, positions));
+    BufferID                       posVbo     = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {positions});
+    BufferID                       frameVbo   = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {streams.frames});
+    BufferID                       surfaceVbo = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {streams.surfaces});
+    BufferID                       ibo        = gfx.CreateBuffer<BufferUsage::Index>(std::span {indices});
+    const Renderer::MeshletStreams ml         = gfx.UploadMeshlets(BuildMeshlets(indices, positions));
 
-    Mesh finalMesh = {
+    Renderer::Mesh finalMesh = {
         .posBuffer           = posVbo,
         .tangentFrameBuffer  = frameVbo,
         .surfaceBuffer       = surfaceVbo,
@@ -86,7 +86,7 @@ struct VertexStreams {
     return finalMesh;
 }
 
-[[nodiscard]] auto BuildPlaneMesh(RenderContext& gfx, float extent, ZHLN::FVec4 color, bool buildBLAS) -> std::expected<Mesh, ErrorCode> {
+[[nodiscard]] auto BuildPlaneMesh(Renderer::RenderContext& gfx, float extent, ZHLN::FVec4 color, bool buildBLAS) -> std::expected<Renderer::Mesh, ErrorCode> {
     Packed1010102 n = Math::PackNormal(0.0f, 1.0f, 0.0f);
     Packed1010102 t = Math::PackNormal(1.0f, 0.0f, 0.0f, 1.0f);
     PackedRGBA8   c = Math::PackColor(color.x, color.y, color.z, color.w);
@@ -103,12 +103,12 @@ struct VertexStreams {
     streams.Push(n, t, Math::PackUV(0.0f, 0.0f), c);
     streams.Push(n, t, Math::PackUV(0.0f, 1.0f), c);
 
-    BufferID         posVbo     = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {positions});
-    BufferID         frameVbo   = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {streams.frames});
-    BufferID         surfaceVbo = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {streams.surfaces});
-    const MeshletStreams ml         = gfx.UploadMeshlets(BuildMeshlets(positions));
+    BufferID                       posVbo     = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {positions});
+    BufferID                       frameVbo   = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {streams.frames});
+    BufferID                       surfaceVbo = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {streams.surfaces});
+    const Renderer::MeshletStreams ml         = gfx.UploadMeshlets(BuildMeshlets(positions));
 
-    auto finalMesh = Mesh {
+    auto finalMesh = Renderer::Mesh {
         .posBuffer           = posVbo,
         .tangentFrameBuffer  = frameVbo,
         .surfaceBuffer       = surfaceVbo,
@@ -137,7 +137,7 @@ struct VertexStreams {
     return finalMesh;
 }
 
-[[nodiscard]] auto BuildBoxMesh(RenderContext& gfx, ZHLN::FVec3 halfExtents, ZHLN::FVec4 color, bool buildBLAS) -> std::expected<Mesh, ErrorCode> {
+[[nodiscard]] auto BuildBoxMesh(Renderer::RenderContext& gfx, ZHLN::FVec3 halfExtents, ZHLN::FVec4 color, bool buildBLAS) -> std::expected<Renderer::Mesh, ErrorCode> {
     const float x = halfExtents.x;
     const float y = halfExtents.y;
     const float z = halfExtents.z;
@@ -207,12 +207,12 @@ struct VertexStreams {
     streams.Push(nNX, tNX, uv00, c);
     streams.Push(nNX, tNX, uv01, c);
 
-    BufferID         posVbo     = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {positions});
-    BufferID         frameVbo   = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {streams.frames});
-    BufferID         surfaceVbo = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {streams.surfaces});
-    const MeshletStreams ml         = gfx.UploadMeshlets(BuildMeshlets(positions));
+    BufferID                       posVbo     = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {positions});
+    BufferID                       frameVbo   = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {streams.frames});
+    BufferID                       surfaceVbo = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {streams.surfaces});
+    const Renderer::MeshletStreams ml         = gfx.UploadMeshlets(BuildMeshlets(positions));
 
-    auto finalMesh = Mesh {
+    auto finalMesh = Renderer::Mesh {
         .posBuffer           = posVbo,
         .tangentFrameBuffer  = frameVbo,
         .surfaceBuffer       = surfaceVbo,
@@ -241,7 +241,7 @@ struct VertexStreams {
     return finalMesh;
 }
 
-[[nodiscard]] auto BuildSphereMesh(RenderContext& gfx, float radius, ZHLN::FVec4 color, bool buildBLAS) -> std::expected<Mesh, ErrorCode> {
+[[nodiscard]] auto BuildSphereMesh(Renderer::RenderContext& gfx, float radius, ZHLN::FVec4 color, bool buildBLAS) -> std::expected<Renderer::Mesh, ErrorCode> {
     constexpr int kRings    = 12;
     constexpr int kSegments = 24;
     const float   r         = radius > 1e-4f ? radius : 1e-4f;
@@ -281,13 +281,13 @@ struct VertexStreams {
         }
     }
 
-    BufferID         posVbo     = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {positions});
-    BufferID         frameVbo   = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {streams.frames});
-    BufferID         surfaceVbo = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {streams.surfaces});
-    BufferID         ibo        = gfx.CreateBuffer<BufferUsage::Index>(std::span {indices});
-    const MeshletStreams ml         = gfx.UploadMeshlets(BuildMeshlets(indices, positions));
+    BufferID                       posVbo     = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {positions});
+    BufferID                       frameVbo   = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {streams.frames});
+    BufferID                       surfaceVbo = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {streams.surfaces});
+    BufferID                       ibo        = gfx.CreateBuffer<BufferUsage::Index>(std::span {indices});
+    const Renderer::MeshletStreams ml         = gfx.UploadMeshlets(BuildMeshlets(indices, positions));
 
-    Mesh finalMesh = {
+    Renderer::Mesh finalMesh = {
         .posBuffer           = posVbo,
         .tangentFrameBuffer  = frameVbo,
         .surfaceBuffer       = surfaceVbo,
@@ -316,7 +316,7 @@ struct VertexStreams {
     return finalMesh;
 }
 
-[[nodiscard]] auto BuildCylinderMesh(RenderContext& gfx, float radius, float height, ZHLN::FVec4 color, bool buildBLAS) -> std::expected<Mesh, ErrorCode> {
+[[nodiscard]] auto BuildCylinderMesh(Renderer::RenderContext& gfx, float radius, float height, ZHLN::FVec4 color, bool buildBLAS) -> std::expected<Renderer::Mesh, ErrorCode> {
     constexpr int kSegments = 24;
     const float   r         = radius > 1e-4f ? radius : 1e-4f;
     const float   hy        = (height > 1e-4f ? height : 1e-4f) * 0.5f;
@@ -364,13 +364,13 @@ struct VertexStreams {
         }
     }
 
-    BufferID         posVbo     = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {positions});
-    BufferID         frameVbo   = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {streams.frames});
-    BufferID         surfaceVbo = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {streams.surfaces});
-    BufferID         ibo        = gfx.CreateBuffer<BufferUsage::Index>(std::span {indices});
-    const MeshletStreams ml         = gfx.UploadMeshlets(BuildMeshlets(indices, positions));
+    BufferID                       posVbo     = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {positions});
+    BufferID                       frameVbo   = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {streams.frames});
+    BufferID                       surfaceVbo = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {streams.surfaces});
+    BufferID                       ibo        = gfx.CreateBuffer<BufferUsage::Index>(std::span {indices});
+    const Renderer::MeshletStreams ml         = gfx.UploadMeshlets(BuildMeshlets(indices, positions));
 
-    Mesh finalMesh = {
+    Renderer::Mesh finalMesh = {
         .posBuffer           = posVbo,
         .tangentFrameBuffer  = frameVbo,
         .surfaceBuffer       = surfaceVbo,
@@ -399,7 +399,7 @@ struct VertexStreams {
     return finalMesh;
 }
 
-[[nodiscard]] auto BuildConeMesh(RenderContext& gfx, float radius, float height, ZHLN::FVec4 color, bool buildBLAS) -> std::expected<Mesh, ErrorCode> {
+[[nodiscard]] auto BuildConeMesh(Renderer::RenderContext& gfx, float radius, float height, ZHLN::FVec4 color, bool buildBLAS) -> std::expected<Renderer::Mesh, ErrorCode> {
     constexpr int kSegments = 24;
     const float   r         = radius > 1e-4f ? radius : 1e-4f;
     const float   h         = height > 1e-4f ? height : 1e-4f;
@@ -442,13 +442,13 @@ struct VertexStreams {
         indices.insert(indices.end(), {ct, first + static_cast<uint32_t>(ix), first + static_cast<uint32_t>(ix) + 1});
     }
 
-    BufferID         posVbo     = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {positions});
-    BufferID         frameVbo   = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {streams.frames});
-    BufferID         surfaceVbo = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {streams.surfaces});
-    BufferID         ibo        = gfx.CreateBuffer<BufferUsage::Index>(std::span {indices});
-    const MeshletStreams ml         = gfx.UploadMeshlets(BuildMeshlets(indices, positions));
+    BufferID                       posVbo     = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {positions});
+    BufferID                       frameVbo   = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {streams.frames});
+    BufferID                       surfaceVbo = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {streams.surfaces});
+    BufferID                       ibo        = gfx.CreateBuffer<BufferUsage::Index>(std::span {indices});
+    const Renderer::MeshletStreams ml         = gfx.UploadMeshlets(BuildMeshlets(indices, positions));
 
-    Mesh finalMesh = {
+    Renderer::Mesh finalMesh = {
         .posBuffer           = posVbo,
         .tangentFrameBuffer  = frameVbo,
         .surfaceBuffer       = surfaceVbo,

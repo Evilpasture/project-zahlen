@@ -8,12 +8,12 @@
 #include "vulkan/Rendering.hpp"
 #include "vulkan/graph/RenderPassDecl.hpp"
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 struct ParticleUpdateResources;
 struct RenderFrame;
-} // namespace ZHLN
+} // namespace ZHLN::Renderer
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 struct ParticleUpdatePass: Vk::RenderPass<"ParticleUpdate"> {
     const ParticleUpdateResources& particles;
@@ -23,4 +23,4 @@ struct ParticleUpdatePass: Vk::RenderPass<"ParticleUpdate"> {
     void operator()(VkCommandBuffer cmd) const noexcept;
 };
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

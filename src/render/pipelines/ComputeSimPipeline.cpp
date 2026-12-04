@@ -13,7 +13,7 @@
 #include <Zahlen/Log.hpp>
 #include <render/RenderOutcome.hpp>
 
-namespace ZHLN::Pipelines {
+namespace ZHLN::Renderer::Pipelines {
 
 namespace {
 
@@ -117,4 +117,4 @@ auto ComputeSimPipeline::Submit(RenderContext::Impl& impl, float dt) noexcept ->
     return {};
 }
 
-} // namespace ZHLN::Pipelines
+} // namespace ZHLN::Renderer::Pipelines

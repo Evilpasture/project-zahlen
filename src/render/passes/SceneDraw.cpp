@@ -5,7 +5,7 @@
 #include "render/Renderer.hpp"
 #include <Zahlen/Core/Profiler.hpp>
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 auto IsVisibleIn(DrawFlags flags, RenderPassType passType) noexcept -> bool {
     using enum DrawFlags;
@@ -210,4 +210,4 @@ auto BuildGroupRanges(const RenderFrame& frame) -> ZHLN::Array<GroupRange> {
     return groups;
 }
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

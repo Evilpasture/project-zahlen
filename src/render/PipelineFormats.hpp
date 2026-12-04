@@ -5,7 +5,7 @@
 
 #include "render/passes/gbuffer/GBufferBasePass.hpp"
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 using GBufferPassAttachments = Vk::PassAttachmentFormats<Passes::GBufferBasePass>;
 
@@ -16,4 +16,4 @@ struct ActiveGBuffer {
     static constexpr auto   array = GBufferPassAttachments::color_formats;
 };
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

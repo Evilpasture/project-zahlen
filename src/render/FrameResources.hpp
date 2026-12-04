@@ -11,7 +11,7 @@
 #include <render/JointRangeAllocator.hpp>
 #include <cstdint>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 struct FrameResources {
     static constexpr uint32_t kJointBufferRingSize = Vk::kFramesInFlight + 1;
@@ -133,4 +133,4 @@ struct FrameResources {
     }
 };
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

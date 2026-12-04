@@ -4,7 +4,7 @@
 #include "render/RenderInternal.hpp"
 #include <core/Error.hpp>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 void ApplyImageDebugNames(RenderContext::Impl& impl) noexcept {
     const auto& ctx = impl.ctx;
@@ -96,4 +96,4 @@ std::expected<void, ErrorCode> RenderContext::Impl::RecreateTargets(VkExtent2D e
     return {};
 }
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

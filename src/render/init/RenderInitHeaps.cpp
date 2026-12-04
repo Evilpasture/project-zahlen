@@ -14,7 +14,7 @@
 #include <format>
 #include <vector>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 namespace {
 
@@ -481,4 +481,4 @@ auto RenderContext::Impl::InitializeSystemTextures() noexcept -> std::expected<v
         });
 }
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

@@ -6,8 +6,8 @@
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <string_view>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 auto GetRenderGraphDump(AAMode currentMode) noexcept -> std::string_view;
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

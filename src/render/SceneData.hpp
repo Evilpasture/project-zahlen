@@ -19,7 +19,7 @@
 #include <Zahlen/Render/Vertex.hpp>
 #include <span>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 struct BillboardBatch {
     TextureID         texture {};
@@ -83,4 +83,4 @@ struct SceneData {
     }
 };
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

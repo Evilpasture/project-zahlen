@@ -6,7 +6,7 @@
 #include "vulkan/graph/RenderPassDecl.hpp"
 #include <Zahlen/Core/Reflection/Enums.hpp>
 
-namespace ZHLN::Passes::TemplatedDetail {
+namespace ZHLN::Renderer::Passes::TemplatedDetail {
 
 // Concatenates Vk::TypeList usage lists so templated pass wrappers can assemble
 // conditional resource packs into one flat Vk::RenderPass base.
@@ -43,4 +43,4 @@ struct RenderPassOf<Name, Vk::TypeList<Usages...>>: Vk::RenderPass<Name, Usages.
 template <Vk::ResourceName Name>
 inline constexpr bool kNameProfilesAsStage = Reflect::StringToEnum<Stage>(Name.string_view()).has_value();
 
-} // namespace ZHLN::Passes::TemplatedDetail
+} // namespace ZHLN::Renderer::Passes::TemplatedDetail

@@ -20,7 +20,9 @@ namespace ZHLN {
 class Engine;
 class AssetManager;
 class PhysicsContext;
+namespace Renderer {
 class RenderContext;
+} // namespace Renderer
 struct ModelPrefab;
 
 namespace ECS {
@@ -32,12 +34,12 @@ namespace PrefabFactory {
 // ray-traceable mesh, so a BLAS failure they can act on fails the call and the
 // buffers are released; a device that cannot build one at all still gets its
 // mesh. Nothing here logs: a mesh is data, and the caller owns the decision.
-[[nodiscard]] auto BuildTetrahedronMesh(RenderContext& gfx, bool buildBLAS) -> std::expected<Mesh, ErrorCode>;
-[[nodiscard]] auto BuildBoxMesh(RenderContext& gfx, FVec3 halfExtents, FVec4 color, bool buildBLAS) -> std::expected<Mesh, ErrorCode>;
-[[nodiscard]] auto BuildPlaneMesh(RenderContext& gfx, float extent, FVec4 color, bool buildBLAS) -> std::expected<Mesh, ErrorCode>;
-[[nodiscard]] auto BuildSphereMesh(RenderContext& gfx, float radius, FVec4 color, bool buildBLAS) -> std::expected<Mesh, ErrorCode>;
-[[nodiscard]] auto BuildCylinderMesh(RenderContext& gfx, float radius, float height, FVec4 color, bool buildBLAS) -> std::expected<Mesh, ErrorCode>;
-[[nodiscard]] auto BuildConeMesh(RenderContext& gfx, float radius, float height, FVec4 color, bool buildBLAS) -> std::expected<Mesh, ErrorCode>;
+[[nodiscard]] auto BuildTetrahedronMesh(Renderer::RenderContext& gfx, bool buildBLAS) -> std::expected<Renderer::Mesh, ErrorCode>;
+[[nodiscard]] auto BuildBoxMesh(Renderer::RenderContext& gfx, FVec3 halfExtents, FVec4 color, bool buildBLAS) -> std::expected<Renderer::Mesh, ErrorCode>;
+[[nodiscard]] auto BuildPlaneMesh(Renderer::RenderContext& gfx, float extent, FVec4 color, bool buildBLAS) -> std::expected<Renderer::Mesh, ErrorCode>;
+[[nodiscard]] auto BuildSphereMesh(Renderer::RenderContext& gfx, float radius, FVec4 color, bool buildBLAS) -> std::expected<Renderer::Mesh, ErrorCode>;
+[[nodiscard]] auto BuildCylinderMesh(Renderer::RenderContext& gfx, float radius, float height, FVec4 color, bool buildBLAS) -> std::expected<Renderer::Mesh, ErrorCode>;
+[[nodiscard]] auto BuildConeMesh(Renderer::RenderContext& gfx, float radius, float height, FVec4 color, bool buildBLAS) -> std::expected<Renderer::Mesh, ErrorCode>;
 
 auto CreateBoxConfigured(Engine& engine, FVec3 halfExtents, const SpawnParams& params, bool buildBLAS) -> std::expected<Entity, ErrorCode>;
 
@@ -50,9 +52,9 @@ auto CreateCylinderConfigured(Engine& engine, float radius, float height, const 
 auto CreateConeConfigured(Engine& engine, float radius, float height, const SpawnParams& params, bool buildBLAS) -> std::expected<Entity, ErrorCode>;
 
 // Engine's device-recovery barrier and internal spawners.
-void RebuildVulkanResources(RenderContext& gfx, AssetManager& assets);
+void RebuildVulkanResources(Renderer::RenderContext& gfx, AssetManager& assets);
 auto CreateBoxInternal(
-    RenderContext&                  gfx,
+    Renderer::RenderContext&        gfx,
     AssetManager&                   assets,
     ECS::Registry&                  reg,
     ZHLN::Optional<PhysicsContext&> pc,
@@ -61,7 +63,7 @@ auto CreateBoxInternal(
     bool                            buildBLAS = true
 ) -> std::expected<Entity, ErrorCode>;
 auto CreateSphereInternal(
-    RenderContext&                  gfx,
+    Renderer::RenderContext&        gfx,
     AssetManager&                   assets,
     ECS::Registry&                  reg,
     ZHLN::Optional<PhysicsContext&> pc,
@@ -70,7 +72,7 @@ auto CreateSphereInternal(
     bool                            buildBLAS = true
 ) -> std::expected<Entity, ErrorCode>;
 auto CreateCylinderInternal(
-    RenderContext&                  gfx,
+    Renderer::RenderContext&        gfx,
     AssetManager&                   assets,
     ECS::Registry&                  reg,
     ZHLN::Optional<PhysicsContext&> pc,
@@ -80,7 +82,7 @@ auto CreateCylinderInternal(
     bool                            buildBLAS = true
 ) -> std::expected<Entity, ErrorCode>;
 auto CreateConeInternal(
-    RenderContext&                  gfx,
+    Renderer::RenderContext&        gfx,
     AssetManager&                   assets,
     ECS::Registry&                  reg,
     ZHLN::Optional<PhysicsContext&> pc,
@@ -90,7 +92,7 @@ auto CreateConeInternal(
     bool                            buildBLAS = true
 ) -> std::expected<Entity, ErrorCode>;
 auto CreatePlaneInternal(
-    RenderContext&                  gfx,
+    Renderer::RenderContext&        gfx,
     AssetManager&                   assets,
     ECS::Registry&                  reg,
     ZHLN::Optional<PhysicsContext&> pc,
@@ -99,7 +101,7 @@ auto CreatePlaneInternal(
     bool                            buildBLAS = true
 ) -> std::expected<Entity, ErrorCode>;
 auto InstantiatePrefabInternal(
-    RenderContext&       gfx,
+    Renderer::RenderContext&       gfx,
     ECS::Registry&       reg,
     PhysicsContext&      pc,
     const ModelPrefab&   prefab,

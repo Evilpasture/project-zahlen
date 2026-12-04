@@ -11,7 +11,7 @@
 #include <Zahlen/Math/Matrix.hpp>
 #include <cstdint>
 
-namespace ZHLN::GpuPack {
+namespace ZHLN::Renderer::GpuPack {
 
 // --- Host enum -> shader enum -------------------------------------------------
 //
@@ -56,4 +56,4 @@ namespace ZHLN::GpuPack {
 
 [[nodiscard]] auto PackFrameData(const FrameData& frame) noexcept -> FrameUniforms;
 
-} // namespace ZHLN::GpuPack
+} // namespace ZHLN::Renderer::GpuPack

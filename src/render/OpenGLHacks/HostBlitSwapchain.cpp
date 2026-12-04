@@ -21,7 +21,7 @@
 #define GL_UNSIGNED_INT_8_8_8_8_REV 0x8367
 #endif
 
-namespace ZHLN::HostBlit {
+namespace ZHLN::Renderer::HostBlit {
 namespace {
 
 struct State {
@@ -314,13 +314,13 @@ void Shutdown() noexcept {
     g = State {};
 }
 
-} // namespace ZHLN::HostBlit
+} // namespace ZHLN::Renderer::HostBlit
 
 #else
 
 #include "render/OpenGLHacks/HostBlit.hpp"
 
-namespace ZHLN::HostBlit {
+namespace ZHLN::Renderer::HostBlit {
 
 [[nodiscard]] bool Init(VkPhysicalDevice, VkDevice, VkQueue, uint32_t) noexcept {
     return false;
@@ -333,6 +333,6 @@ namespace ZHLN::HostBlit {
 void Shutdown() noexcept {
 }
 
-} // namespace ZHLN::HostBlit
+} // namespace ZHLN::Renderer::HostBlit
 
 #endif

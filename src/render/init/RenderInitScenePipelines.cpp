@@ -12,7 +12,7 @@
 #include <format>
 #include <span>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 auto RenderContext::Impl::BuildEmissivePipeline() -> std::expected<void, ErrorCode> {
     static_assert(
@@ -545,4 +545,4 @@ auto RenderContext::Impl::InitCullingResources() -> std::expected<void, ErrorCod
         .and_then([&]() -> std::expected<void, ErrorCode> { return BuildSkinningPipeline(); });
 }
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

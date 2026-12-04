@@ -4,7 +4,7 @@
 #include "render/passes/lighting/ReflectionInputs.hpp"
 #include "render/Renderer.hpp"
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 auto GatherReflectionInputs(RenderFrame& frame) noexcept -> ReflectionInputs {
     return ReflectionInputs {
@@ -24,4 +24,4 @@ auto ReflectionVariant(RenderFrame& frame) noexcept -> uint32_t {
     return (frame.settings.post.enableSSR ? 1u : 0u) | (rtrActive ? 2u : 0u);
 }
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

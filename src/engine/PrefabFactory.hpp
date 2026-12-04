@@ -19,7 +19,9 @@
 
 namespace ZHLN {
 class Engine;
+namespace Renderer {
 class RenderContext;
+} // namespace Renderer
 class AssetManager;
 class ArticulationContext;
 } // namespace ZHLN

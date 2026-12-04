@@ -7,12 +7,12 @@
 
 #include "vulkan/graph/RenderPassDecl.hpp"
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 struct CullingResources;
 struct RenderFrame;
-} // namespace ZHLN
+} // namespace ZHLN::Renderer
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 // A pass of its own, not the head of the G-buffer pass: none of this may be
 // recorded inside vkCmdBeginRendering.
@@ -54,4 +54,4 @@ struct GBufferResolveCullingPass: Vk::RenderPass<"GBufferCull2"> {
 // function so the passes cannot disagree about what the frame is doing.
 [[nodiscard]] bool UsesGpuCulling(const CullingResources& cull, RenderFrame& frame, bool secondPass, uint32_t drawCount) noexcept;
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

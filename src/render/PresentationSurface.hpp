@@ -11,13 +11,14 @@
 #include <volk.h>
 
 namespace ZHLN {
-
 class NativeSurfaceHandle;
-
 namespace Vk {
 class Surface;
 class ExtensionBuilder;
-}
+} // namespace Vk
+} // namespace ZHLN
+
+namespace ZHLN::Renderer {
 
 [[nodiscard]] auto CreateSurfaceFromNative(VkInstance instance, const NativeSurfaceHandle& handle) noexcept -> std::expected<Vk::Surface, ErrorCode>;
 

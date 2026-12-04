@@ -7,7 +7,7 @@
 #include <core/ErrorCode.hpp>
 #include <utility>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 void PipelineRegistry::Destroy(PipelineID handle) {
     if (_materials.Resolve(handle) != nullptr) {

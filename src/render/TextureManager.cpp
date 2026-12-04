@@ -13,7 +13,7 @@
 #include <cstring>
 #include <format>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 enum class TextureUploadError : uint8_t {
     NoPixelData     ZHLN_ANNOTATION(ZHLN::Description<"Texture upload was handed no pixel data"> {}) = 1,
@@ -22,7 +22,7 @@ enum class TextureUploadError : uint8_t {
 
 }
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic push
@@ -355,4 +355,4 @@ void TextureManager::WriteSlotToHeap(uint32_t bindlessIndex, Vk::ImageView view)
     _heaps.BindImage(Vk::TextureSlotID {_bindlessBaseSlot + bindlessIndex}, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

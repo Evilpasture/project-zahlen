@@ -36,7 +36,7 @@
 #include <Zahlen/Render/View.hpp>
 #include <utility>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 using SwapchainImage   = Vk::TypedImage<VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL>;
 using SwapchainImageFn = FunctionRef<SwapchainImage() const>;
@@ -118,4 +118,4 @@ using SceneGraphFor = decltype(std::declval<FrameGraphResources&>().template Bui
     std::declval<SwapchainImageFn>()
 ));
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

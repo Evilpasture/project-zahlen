@@ -10,7 +10,7 @@
 #include <Zahlen/Render/Types.hpp>
 #include <cstdint>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 inline constexpr uint32_t kGpuCullingSentinel        = 0xFFFFFFFF;
 inline constexpr Color4   kClearColorNormalRoughness = {.r = 0.0f, .g = 0.0f, .b = 0.0f, .a = 0.0f};
@@ -106,4 +106,4 @@ namespace Diag {
 [[nodiscard]] bool ForkSequentialForced() noexcept;
 } // namespace Diag
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

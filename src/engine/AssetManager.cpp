@@ -51,7 +51,7 @@ auto HashProceduralMaterialID(const ProceduralMaterialRecipe& recipe) noexcept -
     return id ? id : MaterialID {1};
 }
 
-auto HashMaterialOverrideID(const Material& mat) noexcept -> MaterialID {
+auto HashMaterialOverrideID(const Renderer::Material& mat) noexcept -> MaterialID {
     std::size_t h = static_cast<std::size_t>(Hash64("ZHLN::MaterialOverride::v1"));
     HashCombine(
         h,
@@ -134,7 +134,10 @@ auto HashMaterialOverrideID(const Material& mat) noexcept -> MaterialID {
     return id ? id : MaterialID {1};
 }
 
-auto HashMaterialBuildDescID(const MaterialBuildDesc& desc) noexcept -> MaterialID {
+auto HashMaterialBuildDescID(const Renderer::MaterialBuildDesc& desc) noexcept -> MaterialID {
+    // A stable identity seed, not a namespace path: the type moved to
+    // ZHLN::Renderer and this string deliberately did not move with it, so
+    // MaterialIDs derived from a build desc stay what they were.
     std::size_t h = static_cast<std::size_t>(Hash64("ZHLN::MaterialBuildDesc::v1"));
     HashCombine(
         h,
@@ -245,7 +248,7 @@ void AssetManager::CachePrefab(uint64_t hash, std::unique_ptr<ModelPrefab> prefa
     _prefabCache.Insert(hash, std::move(prefab));
 }
 
-void AssetManager::UseRenderContext(RenderContext& ctx) noexcept {
+void AssetManager::UseRenderContext(Renderer::RenderContext& ctx) noexcept {
     if (_renderContext != nullptr && _renderContext != &ctx) {
         ReleaseCachedMeshBuffers();
     }
@@ -330,7 +333,7 @@ void AssetManager::InvalidateGPUMeshes() noexcept {
     _renderContext = nullptr;
 }
 
-auto AssetManager::FindProceduralMesh(AssetID id) const noexcept -> std::optional<Mesh> {
+auto AssetManager::FindProceduralMesh(AssetID id) const noexcept -> std::optional<Renderer::Mesh> {
     if (id == AssetID {}) {
         return std::nullopt;
     }
@@ -354,12 +357,12 @@ auto AssetManager::FindProceduralMeshHandle(AssetID id) const noexcept -> MeshID
     return it->second.meshHandle;
 }
 
-void AssetManager::CacheProceduralMesh(AssetID id, const ProceduralMeshRecipe& recipe, const Mesh& mesh, MeshID meshHandle) {
+void AssetManager::CacheProceduralMesh(AssetID id, const ProceduralMeshRecipe& recipe, const Renderer::Mesh& mesh, MeshID meshHandle) {
     if (id == AssetID {}) {
         return;
     }
-    Mesh   replaced {};
-    MeshID replacedHandle {};
+    Renderer::Mesh replaced {};
+    MeshID         replacedHandle {};
     {
         ZHLN::MutexGuard guard(_proceduralMutex);
         auto&            entry = _proceduralMeshes[id];
@@ -381,7 +384,7 @@ void AssetManager::CacheProceduralMesh(AssetID id, const ProceduralMeshRecipe& r
     }
 }
 
-auto AssetManager::FindProceduralMaterial(MaterialID id) const noexcept -> std::optional<Material> {
+auto AssetManager::FindProceduralMaterial(MaterialID id) const noexcept -> std::optional<Renderer::Material> {
     if (id == MaterialID {}) {
         return std::nullopt;
     }
@@ -393,7 +396,7 @@ auto AssetManager::FindProceduralMaterial(MaterialID id) const noexcept -> std::
     return it->second.material;
 }
 
-void AssetManager::CacheProceduralMaterial(MaterialID id, const ProceduralMaterialRecipe& recipe, const Material& material) {
+void AssetManager::CacheProceduralMaterial(MaterialID id, const ProceduralMaterialRecipe& recipe, const Renderer::Material& material) {
     if (id == MaterialID {}) {
         return;
     }

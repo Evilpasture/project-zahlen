@@ -15,7 +15,7 @@
 #include <cstdio>
 
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 // The graph clears these attachments because this pass is the first thing in the
 // frame to write them -- the same clear the manual DynamicPass used to perform.
@@ -183,4 +183,4 @@ bool GBufferBasePass::UsesSecondaries() const noexcept {
     return drawCount != 0 && !UsesGpuCulling(cull, frame, false, drawCount);
 }
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

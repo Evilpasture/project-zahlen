@@ -4,7 +4,7 @@
 #include "render/pipelines/DeferredPbrPipeline.hpp"
 #include "render/RenderInternal.hpp"
 
-namespace ZHLN::Pipelines {
+namespace ZHLN::Renderer::Pipelines {
 
 void DeferredPbrPipeline::Execute(RenderContext::Impl& impl, VkCommandBuffer cmd, const SceneView& view, const GraphicsSettings& settings) noexcept {
     impl.PrepareSceneFrame(cmd, view);
@@ -12,4 +12,4 @@ void DeferredPbrPipeline::Execute(RenderContext::Impl& impl, VkCommandBuffer cmd
     impl.RecordSceneFrame({cmd}, view, settings);
 }
 
-} // namespace ZHLN::Pipelines
+} // namespace ZHLN::Renderer::Pipelines

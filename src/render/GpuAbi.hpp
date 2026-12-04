@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <span>
 
-namespace ZHLN::GpuAbi {
+namespace ZHLN::Renderer::GpuAbi {
 
 inline constexpr uint32_t kFrameAddressCount = Slang::kFrameAddressCount;
 

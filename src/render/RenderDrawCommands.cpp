@@ -13,7 +13,7 @@
 #include <cstring>
 #include <optional>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 namespace {
 
@@ -625,4 +625,4 @@ void RenderContext::DrawDecal(const DecalParams& params) noexcept {
     );
 }
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

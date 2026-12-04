@@ -11,7 +11,7 @@
 #include <cmath>
 #include <numbers>
 
-namespace ZHLN::GpuPack {
+namespace ZHLN::Renderer::GpuPack {
 
 auto PackMeshlet(const MeshletDesc& desc) noexcept -> GPUMeshlet {
     GPUMeshlet packed {};
@@ -161,4 +161,4 @@ auto PackFrameData(const FrameData& frame) noexcept -> FrameUniforms {
     return packed;
 }
 
-} // namespace ZHLN::GpuPack
+} // namespace ZHLN::Renderer::GpuPack

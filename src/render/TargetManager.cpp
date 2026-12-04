@@ -8,7 +8,7 @@
 #include <array>
 #include <core/ErrorCode.hpp>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 auto TargetManager::CreateCascadeViews(VkDevice device, const Vk::Image& image) const -> std::expected<ZHLN::Array<Vk::AttachmentView>, ErrorCode> {
     ZHLN::Array<Vk::AttachmentView> out;
@@ -283,4 +283,4 @@ void TargetManager::NameGraphTargets() const noexcept {
     });
 }
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

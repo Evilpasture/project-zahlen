@@ -7,7 +7,7 @@
 #include "render/passes/culling/CullingResources.hpp"
 #include <ShaderBindings.hpp>
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 void ClusterCullingPass::operator()(VkCommandBuffer cmd) const noexcept {
     const auto& counterBuffer = frame.globalCounterBuffers;
@@ -24,4 +24,4 @@ void ClusterCullingPass::operator()(VkCommandBuffer cmd) const noexcept {
     cull.clusterCullingPass.DispatchHeapIndexed(cmd, block);
 }
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

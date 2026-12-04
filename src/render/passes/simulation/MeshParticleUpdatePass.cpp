@@ -7,7 +7,7 @@
 #include "render/passes/simulation/ParticleUpdateResources.hpp"
 #include <ShaderBindings.hpp>
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 using MeshParticleComputePush = Slang::MeshParticleComputePush;
 static_assert(GpuAbi::ScenePassPayload<MeshParticleComputePush>, "a pass payload that outgrew the push blob's prefix, asserted where it is declared");
@@ -34,4 +34,4 @@ void MeshParticleUpdatePass::operator()(VkCommandBuffer cmd) const noexcept {
     }
 }
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

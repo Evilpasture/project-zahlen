@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 inline constexpr uint32_t kDefaultJointPaletteCapacity = 65536;
 
@@ -118,4 +118,4 @@ class JointRangeAllocator {
     std::vector<Range> _free;
     std::vector<RetiringRange> _retiring;
 };
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

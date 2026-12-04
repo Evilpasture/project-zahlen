@@ -15,8 +15,10 @@
 #include <array>
 
 namespace ZHLN {
+namespace Renderer {
 class RenderContext;
 struct SceneData;
+} // namespace Renderer
 
 // The culling pass's working set: the planes it derived this frame, the
 // freeze-frame corners, and whether the last frame was frozen. This is the
@@ -49,17 +51,17 @@ class CullingSystem {
     // Reflected graph entry point. The pass owns its scratch (ECS::Local), reads
     // the camera entity's pose from the registry, and writes the counters it
     // publishes into the world's CullingStats service.
-    static void GraphUpdate(CullingQuery query, ECS::Res<RenderContext> render, ECS::ResMut<CullingStats> stats,
+    static void GraphUpdate(CullingQuery query, ECS::Res<Renderer::RenderContext> render, ECS::ResMut<CullingStats> stats,
                             ECS::ResMut<VisibilityState> visibility, ECS::Local<CullingScratch> scratch);
 
     // The freeze-frame debug view. The corners are the pass's own state now, so
     // this derives them from the same view-projection the pass froze instead of
     // reaching into another node's storage.
     using DebugFrustumQuery = ECS::Query<const Components::CameraComponent>;
-    static void DrawDebugFrustum(const CullingStats& stats, DebugFrustumQuery query, SceneData& scene);
+    static void DrawDebugFrustum(const CullingStats& stats, DebugFrustumQuery query, Renderer::SceneData& scene);
 
   private:
-    static void UpdateCore(CullingQuery query, const RenderContext& rc, const Camera& cam, bool engineCam, CullingScratch& scratch,
+    static void UpdateCore(CullingQuery query, const Renderer::RenderContext& rc, const Camera& cam, bool engineCam, CullingScratch& scratch,
                            CullingStats& stats, VisibilityState& visibility);
 };
 

@@ -7,7 +7,7 @@
 #include <Zahlen/Core/RadixSort.hpp>
 #include <span>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 class DrawQueueManager {
   public:

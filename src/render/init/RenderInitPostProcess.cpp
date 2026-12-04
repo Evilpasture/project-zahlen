@@ -13,7 +13,7 @@
 #include <span>
 #include <tuple>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 auto RenderContext::Impl::BuildFXAAPipeline() -> std::expected<void, ErrorCode> {
     return BuildPassHelper(
@@ -283,4 +283,4 @@ auto RenderContext::Impl::InitPostProcessing() -> std::expected<void, ErrorCode>
         });
 }
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

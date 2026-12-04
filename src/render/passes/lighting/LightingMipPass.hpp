@@ -8,7 +8,7 @@
 #include "render/RenderFrame.hpp"
 #include "vulkan/graph/RenderPassDecl.hpp"
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 // Generates the linear mip pyramid on `Res_LightingGI` right after `RtgiCompositePass`
 // and `EmissivePass` finish writing mip 0, enabling deterministic Tier 2 cone-traced
@@ -26,4 +26,4 @@ struct LightingMipPass: Vk::RenderPass<"LightingMip", Vk::TransferDstWriteThenSh
     }
 };
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

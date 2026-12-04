@@ -130,12 +130,12 @@ inline void AppendPrefabCollider(OwnedCompound& compound, const ModelCollider& s
 }
 
 struct ModelPart {
-    String64   name;
-    AssetID    meshAsset {};
-    MaterialID materialAsset {};
-    MeshID     meshHandle {};
-    Mesh       mesh;
-    Material   defaultMaterial;
+    String64           name;
+    AssetID            meshAsset {};
+    MaterialID         materialAsset {};
+    MeshID             meshHandle {};
+    Renderer::Mesh     mesh;
+    Renderer::Material defaultMaterial;
 
     Mat4x4 localTransform = Mat4x4::Identity();
 

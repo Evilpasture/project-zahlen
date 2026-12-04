@@ -10,10 +10,10 @@
 #include <render/Render.hpp>
 #include <Zahlen/Render/View.hpp>
 
-namespace ZHLN::Pipelines {
+namespace ZHLN::Renderer::Pipelines {
 
 struct DeferredPbrPipeline {
     static void Execute(RenderContext::Impl& impl, VkCommandBuffer cmd, const SceneView& view, const GraphicsSettings& settings) noexcept;
 };
 
-} // namespace ZHLN::Pipelines
+} // namespace ZHLN::Renderer::Pipelines

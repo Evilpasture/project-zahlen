@@ -19,7 +19,7 @@ namespace ZHLN::Vk {
 class CommandEncoder;
 }
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 // The UI's supported target formats are types, so the list is a TypeList and
 // joins the graph's own vocabulary. UIVariants derives the value-space pipelines

@@ -20,7 +20,7 @@
 #include <expected>
 #include <type_traits>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 enum class MaterialCreationError : uint8_t {
     ShaderCompilationFailed ZHLN_ANNOTATION(ZHLN::Description<"A material's shader stages could not be compiled"> {}) = 1,
@@ -213,4 +213,4 @@ class PipelineRegistry {
 
 static_assert(std::is_same_v<decltype(std::declval<const PipelineRegistry&>().Resolve(std::declval<PipelineID>())), NativeMaterial*>);
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

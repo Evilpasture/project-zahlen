@@ -5,12 +5,12 @@
 #include "render/RenderTargetTags.hpp"
 #include "vulkan/graph/RenderPassDecl.hpp"
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 struct AntiAliasingResources;
 struct RenderFrame;
-} // namespace ZHLN
+} // namespace ZHLN::Renderer
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 // Depth and normal/roughness are read by the hybrid edge detector so that
 // silhouettes and hard creases survive even where HDR luma is locally flat.
@@ -37,4 +37,4 @@ struct SmaaBlendPass: Vk::RenderPass<"SmaaBlend", Vk::ShaderRead<Res_HdrSceneCol
     void operator()(Vk::RasterPassContextBase& ctx) const noexcept;
 };
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

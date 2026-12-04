@@ -14,7 +14,7 @@
 #include <cstring>
 #include <span>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 void RenderContext::ClearDrawQueues() noexcept {
     _impl->queues.Draws().clear();
@@ -168,4 +168,4 @@ void RenderContext::Impl::UploadSubmittedLights(const Camera& cam) noexcept {
     }
 }
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

@@ -13,7 +13,7 @@
 #include <core/ErrorCode.hpp>
 #include <utility>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 auto ShadowRenderer::InitResources(RenderContext::Impl& impl) -> std::expected<void, ErrorCode> {
     constexpr VkDeviceSize kCommands =

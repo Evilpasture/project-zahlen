@@ -4,7 +4,7 @@
 #include "render/passes/forward/OpaqueSceneCopyPass.hpp"
 #include "render/RenderFrame.hpp"
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 void OpaqueSceneCopyPass::operator()(VkCommandBuffer cmd) const noexcept {
     const auto& src = frame.graphResources.hdrSceneColor;
@@ -21,4 +21,4 @@ void OpaqueSceneCopyPass::operator()(VkCommandBuffer cmd) const noexcept {
     }
 }
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

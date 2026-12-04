@@ -121,7 +121,7 @@ struct BatchedFrustum {
 }
 
 
-void CullingSystem::GraphUpdate(CullingQuery query, ECS::Res<RenderContext> render, ECS::ResMut<CullingStats> stats,
+void CullingSystem::GraphUpdate(CullingQuery query, ECS::Res<Renderer::RenderContext> render, ECS::ResMut<CullingStats> stats,
                                 ECS::ResMut<VisibilityState> visibility, ECS::Local<CullingScratch> scratch) {
     // The pose the culler tests against is the main camera entity's: it is world
     // data, not a service. No camera entity means this frame has no view to cull
@@ -134,7 +134,7 @@ void CullingSystem::GraphUpdate(CullingQuery query, ECS::Res<RenderContext> rend
     UpdateCore(query, *render, camComp->camera, true, *scratch, *stats, *visibility);
 }
 
-void CullingSystem::UpdateCore(CullingQuery query, const RenderContext& rc, const Camera& cam, bool engineCam, CullingScratch& scratch,
+void CullingSystem::UpdateCore(CullingQuery query, const Renderer::RenderContext& rc, const Camera& cam, bool engineCam, CullingScratch& scratch,
                                CullingStats& stats, VisibilityState& visibility) {
     ZHLN::ScopedTimer profTimer("Culling (ECS O(N))");
 
@@ -309,7 +309,7 @@ void CullingSystem::UpdateCore(CullingQuery query, const RenderContext& rc, cons
     }
 }
 
-void CullingSystem::DrawDebugFrustum(const CullingStats& stats, DebugFrustumQuery query, SceneData& scene) {
+void CullingSystem::DrawDebugFrustum(const CullingStats& stats, DebugFrustumQuery query, Renderer::SceneData& scene) {
     if (!stats.FreezeFrustum) {
         return;
     }

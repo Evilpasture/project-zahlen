@@ -7,7 +7,7 @@
 #include "render/passes/FullscreenPassRecorder.hpp"
 #include "render/passes/GraphPassUtils.hpp"
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 // One fullscreen raster pass: bind a FullscreenPassRecorder pipeline, build
 // the push payload and slot writes through the prepare callable, record. The
@@ -36,4 +36,4 @@ struct FullscreenPass: Vk::RenderPass<PassName, Vk::ShaderRead<InRes>..., Vk::Co
     }
 };
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

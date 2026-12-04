@@ -14,7 +14,9 @@
 namespace ZHLN {
 class Engine;
 class PoseUploadQueue;
+namespace Renderer {
 struct SceneData;
+} // namespace Renderer
 struct CullingStats;
 namespace ECS {
 class Registry;
@@ -37,12 +39,12 @@ class RenderSystem {
         const Components::ParticleEmitterComponent, const Components::MeshParticleEmitterComponent>;
 
     static std::expected<void, ErrorCode> Update(
-        Engine& engine, ECS::Registry& reg, SceneData& sceneData, PoseUploadQueue& poseUploads, float dt
+        Engine& engine, ECS::Registry& reg, Renderer::SceneData& sceneData, PoseUploadQueue& poseUploads, float dt
     );
 
   private:
-    static FrameOutcome<FrameSkipped> RenderMain(
-        Engine& engine, ECS::Registry& reg, SceneData& sceneData, PoseUploadQueue& poseUploads,
+    static Renderer::FrameOutcome<FrameSkipped> RenderMain(
+        Engine& engine, ECS::Registry& reg, Renderer::SceneData& sceneData, PoseUploadQueue& poseUploads,
         Mat4x4& outShadowProjView, float dt
     );
 

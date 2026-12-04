@@ -6,7 +6,7 @@
 #include "render/passes/SceneDraw.hpp"
 #include <ShaderBindings.hpp>
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 void ViewmodelPass::operator()(Vk::RasterPassContextBase& pass) const noexcept {
     using enum DrawFlags;
@@ -34,4 +34,4 @@ void ViewmodelPass::operator()(Vk::RasterPassContextBase& pass) const noexcept {
     }
 }
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

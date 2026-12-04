@@ -6,7 +6,7 @@
 #include "render/Renderer.hpp"
 #include <ShaderBindings.hpp>
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 using SunShadowPush = Slang::SunShadowPushConstants;
 static_assert(GpuAbi::ScenePassPayload<SunShadowPush>, "a pass payload that outgrew the push blob's prefix, asserted where it is declared");
@@ -79,4 +79,4 @@ void SunShadowMaskPass::operator()(VkCommandBuffer cmd) const noexcept {
     );
 }
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

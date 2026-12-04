@@ -6,7 +6,7 @@
 #include "render/Renderer.hpp"
 #include "vulkan/graph/RenderPassDecl.hpp"
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 template <typename SurfaceTag, typename OutputTag, Vk::ResourceName PassName>
 struct ReflectionPass:
@@ -42,4 +42,4 @@ struct ReflectionPass:
     }
 };
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

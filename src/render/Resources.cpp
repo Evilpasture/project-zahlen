@@ -5,7 +5,7 @@
 
 #include <ShaderBindings.hpp>
 
-namespace ZHLN::Resource {
+namespace ZHLN::Renderer::Resource {
 
 extern const std::span<const uint8_t> ltc_mat         = ZHLN::ShaderLib::ltc_mat;
 extern const std::span<const uint8_t> ltc_amp         = ZHLN::ShaderLib::ltc_amp;

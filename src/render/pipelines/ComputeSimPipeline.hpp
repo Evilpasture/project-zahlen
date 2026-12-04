@@ -7,7 +7,7 @@
 #include <Zahlen/Render/View.hpp>
 #include <render/RenderOutcome.hpp>
 
-namespace ZHLN::Pipelines {
+namespace ZHLN::Renderer::Pipelines {
 
 struct ComputeSimPipeline {
     [[nodiscard]] static auto Submit(RenderContext::Impl& impl, float dt) noexcept -> RenderResult;

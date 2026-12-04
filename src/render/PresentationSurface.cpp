@@ -68,7 +68,7 @@ template <typename CreateInfo>
 
 }
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 auto CreateSurfaceFromNative(VkInstance instance, const NativeSurfaceHandle& handle) noexcept -> std::expected<Vk::Surface, ErrorCode> {
     if (!handle.Valid()) {

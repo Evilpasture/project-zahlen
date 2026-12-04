@@ -55,7 +55,7 @@ namespace {
 
 namespace {
 
-[[nodiscard]] auto EnsureSkinnedScratch(RenderContext& rc, Components::SkeletalMeshComponent& skeleton, uint32_t vertexCount) -> BufferID {
+[[nodiscard]] auto EnsureSkinnedScratch(Renderer::RenderContext& rc, Components::SkeletalMeshComponent& skeleton, uint32_t vertexCount) -> BufferID {
     if (skeleton.skinnedScratch != BufferID {} && skeleton.scratchVertexCount != vertexCount) {
         rc.DestroyBuffer(skeleton.skinnedScratch);
         skeleton.skinnedScratch     = BufferID {};
@@ -83,7 +83,7 @@ using SceneSunQuery = ECS::Query<const Components::LightComponent, const Compone
 
 using EnvironmentQuery = ECS::Query<const Components::EnvironmentMapComponent>;
 
-[[nodiscard]] auto SyncEnvironmentMap(EnvironmentQuery query, RenderContext& rc, const AssetManager& assets) -> std::expected<void, ErrorCode> {
+[[nodiscard]] auto SyncEnvironmentMap(EnvironmentQuery query, Renderer::RenderContext& rc, const AssetManager& assets) -> std::expected<void, ErrorCode> {
     const auto env = query.GetSingleton<Components::EnvironmentMapComponent>();
     if (!env || env->source.empty()) {
         return rc.SetEnvironmentRadiance({});
@@ -113,7 +113,7 @@ constexpr uint64_t kFrameClockMask = 0xFFFFFFull;
 using ParticleSubmitQuery =
     ECS::Query<const Components::CameraComponent, const Components::ParticleEmitterComponent, const Components::MeshParticleEmitterComponent>;
 
-void SubmitParticleEmitters(ParticleSubmitQuery query, SceneData& scene) {
+void SubmitParticleEmitters(ParticleSubmitQuery query, Renderer::SceneData& scene) {
     // The frame's camera, when the world has one: an attachment is a scene decision
     // made against the view, so a world without a camera has none to submit and the
     // render path reports NoMainCamera on its own.
@@ -155,7 +155,7 @@ void SubmitParticleEmitters(ParticleSubmitQuery query, SceneData& scene) {
 }
 
 // The palettes the simulation pushed this frame, applied in order.
-void UploadPosePalettes(RenderContext& rc, PoseUploadQueue& poseUploads) {
+void UploadPosePalettes(Renderer::RenderContext& rc, PoseUploadQueue& poseUploads) {
     poseUploads.Drain([&](const PoseUpload& upload) {
         if (auto res = rc.UpdateJointMatrices(upload.jointOffset, upload.matrices); !res) {
             kLog.Warn("UpdateJointMatrices failed at offset {}: {}", upload.jointOffset, res.error());
@@ -177,14 +177,14 @@ using MeshSubmitQuery = ECS::Query<
 }
 
 void SubmitVisibleMeshes(
-    MeshSubmitQuery       query,
-    RenderContext&        rc,
-    const AssetManager&   assets,
-    std::span<const Entity> mainVisible,
-    std::span<const Entity> shadowVisible
+    MeshSubmitQuery          query,
+    Renderer::RenderContext& rc,
+    const AssetManager&      assets,
+    std::span<const Entity>  mainVisible,
+    std::span<const Entity>  shadowVisible
 ) {
     auto IsInList = [](std::span<const Entity> list, Entity e) -> bool { return std::ranges::find(list, e) != list.end(); };
-    auto ResolveMesh = [&](AssetID meshAsset) -> std::optional<Mesh> {
+    auto ResolveMesh = [&](AssetID meshAsset) -> std::optional<Renderer::Mesh> {
         auto opt = rc.GetGPUMesh(meshAsset);
         if (!opt.has_value()) {
             // Explicit cache clears discard GPU lookups, not AssetManager-owned
@@ -199,7 +199,7 @@ void SubmitVisibleMeshes(
         }
         return opt;
     };
-    auto ResolveMaterial = [&](MaterialID matAsset) -> std::optional<Material> {
+    auto ResolveMaterial = [&](MaterialID matAsset) -> std::optional<Renderer::Material> {
         auto opt = rc.GetGPUMaterial(matAsset);
         if (!opt.has_value()) {
             if (const auto cached = assets.FindProceduralMaterial(matAsset)) {
@@ -242,8 +242,8 @@ void SubmitVisibleMeshes(
             continue;
         }
 
-        Mesh     gpuMesh = *gpuMeshOpt;
-        Material gpuMat  = *gpuMatOpt;
+        Renderer::Mesh     gpuMesh = *gpuMeshOpt;
+        Renderer::Material gpuMat  = *gpuMatOpt;
 
         auto skelMesh   = query.Get<Components::SkeletalMeshComponent>(e);
         auto morphComp  = query.Get<Components::MorphTargetComponent>(e);
@@ -294,7 +294,7 @@ void SubmitVisibleMeshes(
         }
 
         if (const auto csgIt = csgCuttersByTarget.find(EntityKey(e)); csgIt != csgCuttersByTarget.end()) {
-            CSGDrawParams csgParams;
+            Renderer::CSGDrawParams csgParams;
             csgParams.eyeParams = {
                 .transform           = worldMat,
                 .prevTransform       = prevMat,
@@ -398,7 +398,7 @@ using ViewCameraQuery = ECS::Query<const Components::CameraComponent, const Comp
 }
 
 [[nodiscard]] auto
-    MakeViewFor(ViewCameraQuery query, const RenderContext& rc, uint64_t frameIndex, Entity cameraEnt, const FrameTarget& target, const ViewportRect& viewport)
+    MakeViewFor(ViewCameraQuery query, const Renderer::RenderContext& rc, uint64_t frameIndex, Entity cameraEnt, const FrameTarget& target, const ViewportRect& viewport)
         -> std::optional<SceneView> {
     auto cComp = query.Get<Components::CameraComponent>(cameraEnt);
 
@@ -444,7 +444,7 @@ using ViewCameraQuery = ECS::Query<const Components::CameraComponent, const Comp
 
 } // namespace
 
-std::expected<void, ErrorCode> RenderSystem::Update(Engine& engine, ECS::Registry& reg, SceneData& sceneData, PoseUploadQueue& poseUploads, float dt) {
+std::expected<void, ErrorCode> RenderSystem::Update(Engine& engine, ECS::Registry& reg, Renderer::SceneData& sceneData, PoseUploadQueue& poseUploads, float dt) {
     auto shadowProjView = Mat4x4::Identity();
 
     auto mainResult = RenderMain(engine, reg, sceneData, poseUploads, shadowProjView, dt);
@@ -458,8 +458,8 @@ std::expected<void, ErrorCode> RenderSystem::Update(Engine& engine, ECS::Registr
     return {};
 }
 
-FrameOutcome<FrameSkipped>
-    RenderSystem::RenderMain(Engine& engine, ECS::Registry& reg, SceneData& sceneData, PoseUploadQueue& poseUploads, Mat4x4& outShadowProjView, float dt) {
+Renderer::FrameOutcome<FrameSkipped>
+    RenderSystem::RenderMain(Engine& engine, ECS::Registry& reg, Renderer::SceneData& sceneData, PoseUploadQueue& poseUploads, Mat4x4& outShadowProjView, float dt) {
     auto&                  rc = engine.Render();
     defer                  clearUI([&] { rc.ClearSubmittedUI(); });
     const RenderFrameQuery query {reg};
@@ -498,7 +498,7 @@ FrameOutcome<FrameSkipped>
     if (!begin_res->has_value()) {
         return FrameSkipped {};
     }
-    FrameScope gpuFrame = std::move(**begin_res);
+    Renderer::FrameScope gpuFrame = std::move(**begin_res);
     if (auto env = SyncEnvironmentMap(query.Project<EnvironmentQuery>(), rc, engine.Assets()); !env) {
         return std::unexpected(env.error());
     }
@@ -602,7 +602,7 @@ FrameOutcome<FrameSkipped>
         return std::unexpected(RenderSystemError::NoMainCamera);
     }
     if (auto scene_res = gpuFrame.RenderScene(
-            SceneRenderPass {.view = *sceneView, .camera = cam, .frame = frame, .shadowProjView = outShadowProjView, .settings = gfx}, sceneData
+            Renderer::SceneRenderPass {.view = *sceneView, .camera = cam, .frame = frame, .shadowProjView = outShadowProjView, .settings = gfx}, sceneData
         );
         !scene_res) {
         return std::unexpected(scene_res.error());

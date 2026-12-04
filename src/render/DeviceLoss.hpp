@@ -29,7 +29,7 @@
 #include "vulkan/presentation/Swapchain.hpp"           // SwapchainError
 #include "vulkan/presentation/SwapchainPresenter.hpp"  // PresentationError
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 [[nodiscard]] inline auto IsDeviceLost(ErrorCode code) noexcept -> bool {
     return code == FrameResult::DeviceLost || code == Vk::VulkanCallError::DeviceLost || code == Vk::CommandPoolError::DeviceLost ||
@@ -37,4 +37,4 @@ namespace ZHLN {
            code == Vk::SwapchainError::DeviceLost || code == Vk::PresentationError::DeviceLost;
 }
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

@@ -6,7 +6,7 @@
 #include "vulkan/Rendering.hpp"
 #include "vulkan/pipeline/ComputePass.hpp"
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 struct ComputePassResources {
     Vk::DynamicComputePass skinning;
@@ -14,4 +14,4 @@ struct ComputePassResources {
     Vk::DynamicComputePass hangGpu;
 };
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

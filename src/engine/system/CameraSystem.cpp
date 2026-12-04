@@ -80,7 +80,7 @@ void ApplyFollowTarget(CameraSystem::CameraQuery& cameras, Entity camEntity, Com
 
 } // namespace
 
-void CameraSystem::Update(CameraQuery cameras, ECS::Res<RenderContext> render, FrameDt frameDt) {
+void CameraSystem::Update(CameraQuery cameras, ECS::Res<Renderer::RenderContext> render, FrameDt frameDt) {
     for (Entity e: cameras.Entities<Components::CameraComponent>()) {
         if (cameras.Get<Components::PendingDestroy>(e).has_value()) {
             continue;

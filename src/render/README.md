@@ -82,7 +82,7 @@ reflection. Change shader declarations rather than editing generated headers.
   layout; [GpuAbi.cpp](GpuAbi.cpp) exposes the generated layout.
 - [GpuPack.hpp](GpuPack.hpp) and [GpuPack.cpp](GpuPack.cpp) pack host data into
   shader-facing representations.
-- `Renderer::FrameHeapAddresses` in [RenderFrame.cpp](RenderFrame.cpp) selects
+- `Device::FrameHeapAddresses` in [RenderFrame.cpp](RenderFrame.cpp) selects
   the resources supplying generated frame-address fields.
 - [PassPayloads.hpp](PassPayloads.hpp) and per-domain resource headers describe
   pass inputs. Resource binding and payload changes must agree with the shader

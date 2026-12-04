@@ -8,7 +8,7 @@
 #include <ShaderBindings.hpp>
 #include <algorithm>
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 using HiZPushConstants = Slang::HiZPushConstants;
 static_assert(GpuAbi::ScenePassPayload<HiZPushConstants>, "a pass payload that outgrew the push blob's prefix, asserted where it is declared");
@@ -64,4 +64,4 @@ void AoDepthGeneratePass::operator()(VkCommandBuffer cmd) const noexcept {
     }
 }
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

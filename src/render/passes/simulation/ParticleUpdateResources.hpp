@@ -6,11 +6,11 @@
 #include "vulkan/Rendering.hpp"
 #include "vulkan/pipeline/ComputePass.hpp"
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 struct ParticleUpdateResources {
     Vk::DynamicComputePass particles {};
     Vk::DynamicComputePass mesh {};
 };
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

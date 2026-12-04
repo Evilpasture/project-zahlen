@@ -9,7 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 void EmissivePass::operator()(Vk::RasterPassContextBase& pass) const noexcept {
     if (!forward.emissive.Valid()) {
@@ -38,4 +38,4 @@ void EmissivePass::operator()(Vk::RasterPassContextBase& pass) const noexcept {
     }
 }
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

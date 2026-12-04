@@ -7,7 +7,9 @@
 #include <ecs/SystemParameters.hpp>
 
 namespace ZHLN {
+namespace Renderer {
 class RenderContext;
+} // namespace Renderer
 
 // Frame-plan camera tracking and projection. Evaluates CameraFollowComponent
 // targets first (even on headless zero-viewport runs), then projects active
@@ -21,6 +23,6 @@ class CameraSystem {
         const Components::TransformComponent,
         const Components::PendingDestroy>;
 
-    static void Update(CameraQuery cameras, ECS::Res<RenderContext> render, FrameDt frameDt);
+    static void Update(CameraQuery cameras, ECS::Res<Renderer::RenderContext> render, FrameDt frameDt);
 };
 } // namespace ZHLN

@@ -14,8 +14,8 @@
 
 #include <Zahlen/Log.hpp>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 inline constexpr LogChannel kHostBlitLog {"HostBlit"};
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

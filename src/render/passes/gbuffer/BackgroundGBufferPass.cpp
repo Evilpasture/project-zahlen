@@ -6,7 +6,7 @@
 #include "render/passes/SceneDraw.hpp"
 #include <ShaderBindings.hpp>
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 // Graph scope: the graph opens rendering on the declared G-buffer targets.
 // GBufferBasePass ran first and cleared the shared targets; the state table
@@ -39,4 +39,4 @@ void BackgroundGBufferPass::operator()(Vk::RasterPassContextBase& pass) const no
     }
 }
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

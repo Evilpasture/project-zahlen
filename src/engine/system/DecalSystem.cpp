@@ -10,7 +10,7 @@
 namespace ZHLN {
 
 void DecalSystem::Update(ECS::Query<const Components::DecalComponent, const Components::WorldTransformComponent> decals,
-                         ECS::ResMut<RenderContext> render) {
+                         ECS::ResMut<Renderer::RenderContext> render) {
     decals.ForEach([&](Entity, const auto& decal, const auto& worldTrans) {
         const auto& worldMat = worldTrans.world;
         render->DrawDecal(

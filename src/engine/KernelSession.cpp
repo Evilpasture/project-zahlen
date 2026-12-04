@@ -85,10 +85,10 @@ auto MakeInputReceiver(InputContext& input) -> WindowInputReceiver {
 } // namespace
 
 struct KernelSession::Impl {
-    ZHLN::LogSink                  ambientSink {};
-    std::unique_ptr<RenderContext> renderContext;
-    std::unique_ptr<AudioContext>  audioContext;
-    std::unique_ptr<AssetManager>  assetManager;
+    ZHLN::LogSink                            ambientSink {};
+    std::unique_ptr<Renderer::RenderContext> renderContext;
+    std::unique_ptr<AudioContext>            audioContext;
+    std::unique_ptr<AssetManager>            assetManager;
 
     PlatformHost primaryHost;
     Extent2D     primaryExtent {}; // last size synchronized during ProcessEvents
@@ -112,8 +112,8 @@ struct KernelSession::Impl {
     // EngineConfig narrowed to what the renderer may see -- the same translation
     // AudioConfig gets a few lines below this struct. RendererConfig lives in
     // render/RenderContext.hpp, so the render layer never names EngineConfig.
-    [[nodiscard]] auto MakeRendererConfig() const -> RendererConfig {
-        return RendererConfig {
+    [[nodiscard]] auto MakeRendererConfig() const -> Renderer::RendererConfig {
+        return Renderer::RendererConfig {
             .appName                   = config.appName,
             .vsync                     = config.vsync,
             .validationMode            = config.validationMode,
@@ -183,7 +183,7 @@ auto KernelSession::InitInternal(const EngineConfig& cfg, const ZHLN::LogSink am
 
     InitRenderDocAPI();
 
-    auto rc_res = RenderContext::Create(
+    auto rc_res = Renderer::RenderContext::Create(
         _impl->primaryHost.Target(), _impl->MakeRendererConfig(), Extent2D {.width = _impl->config.width, .height = _impl->config.height}
     );
     if (!rc_res) {
@@ -301,7 +301,7 @@ void KernelSession::RemoveWindow(WindowID id) {
             if (released.error() == FrameResult::DeviceLost) {
                 kLog.Error("GPU device lost while releasing a removed window's target ({}).", released.error());
             } else {
-                kRenderLog.Warn("Failed to release a removed window's target ({}).", released.error());
+                Renderer::kRenderLog.Warn("Failed to release a removed window's target ({}).", released.error());
             }
         }
     }
@@ -403,7 +403,7 @@ void KernelSession::SetClipboard(std::string_view text) {
     GetPlatformHost().SetClipboardText(text);
 }
 
-auto KernelSession::AcquireTarget(WindowID id) noexcept -> FrameOutcome<FrameTarget> {
+auto KernelSession::AcquireTarget(WindowID id) noexcept -> Renderer::FrameOutcome<FrameTarget> {
     if (id == WindowID::Primary) return _impl->renderContext->AcquireTarget(_impl->primaryHost.Target());
     auto* window = WindowFor(id);
     if (window == nullptr) return std::optional<FrameTarget> {};
@@ -417,7 +417,7 @@ auto KernelSession::GetAcquiredTarget(WindowID id) noexcept -> std::optional<Fra
     return _impl->renderContext->GetAcquiredTarget(_impl->primaryHost.TargetFor(*window));
 }
 
-auto KernelSession::GetRenderContext() -> RenderContext& {
+auto KernelSession::GetRenderContext() -> Renderer::RenderContext& {
     return *_impl->renderContext;
 }
 auto KernelSession::GetAudioContext() -> AudioContext& {
@@ -462,7 +462,7 @@ auto KernelSession::HandleDeviceLost(const bool drainDevice) noexcept -> std::ex
     }
     _impl->renderContext.reset();
 
-    auto rc_res = RenderContext::Create(
+    auto rc_res = Renderer::RenderContext::Create(
         _impl->primaryHost.Target(), _impl->MakeRendererConfig(), Extent2D {.width = _impl->config.width, .height = _impl->config.height}
     );
     if (!rc_res) {

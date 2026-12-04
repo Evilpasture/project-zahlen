@@ -11,7 +11,7 @@
 #include <cstdint>
 #include <type_traits>
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 // Payload for the SMAA weight pass's Vulkan specialization constants.
 //
@@ -65,4 +65,4 @@ static_assert(SmaaWeightVariantForExtent({3840, 2160}) == 2);
 static_assert(SmaaWeightVariantForExtent({7680, 4320}) == 2);
 static_assert(kSmaaWeightVariants.size() == 3);
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

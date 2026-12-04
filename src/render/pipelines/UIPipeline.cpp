@@ -5,7 +5,7 @@
 #include <span>
 #include <render/RenderOutcome.hpp>
 
-namespace ZHLN::Pipelines {
+namespace ZHLN::Renderer::Pipelines {
 
 namespace {
 

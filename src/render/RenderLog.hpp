@@ -8,8 +8,8 @@
 
 #include <Zahlen/Log.hpp>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 inline constexpr LogChannel kRenderLog {"Render"};
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

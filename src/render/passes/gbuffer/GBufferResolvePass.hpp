@@ -5,14 +5,14 @@
 #include "render/RenderTargetTags.hpp"
 #include "vulkan/graph/RenderPassDecl.hpp"
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 struct CsgResources;
 struct CullingResources;
 struct MeshParticlePipelines;
 struct RenderFrame;
-} // namespace ZHLN
+} // namespace ZHLN::Renderer
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 struct GBufferResolvePass:
     Vk::RenderPass<
@@ -31,4 +31,4 @@ struct GBufferResolvePass:
     void operator()(Vk::RasterPassContextBase& pass) const noexcept;
 };
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

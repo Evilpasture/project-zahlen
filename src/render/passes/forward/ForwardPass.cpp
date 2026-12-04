@@ -9,7 +9,7 @@
 #include <ShaderBindings.hpp>
 #include <cstddef>
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 namespace {
 
@@ -72,4 +72,4 @@ void ForwardPass::operator()(Vk::RasterPassContextBase& pass) const noexcept {
     }
 }
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

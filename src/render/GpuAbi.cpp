@@ -15,8 +15,8 @@
 #include "render/GpuAbi.hpp"
 #include "render/GpuLayout.hpp"
 
-namespace ZHLN::GpuAbi {
+namespace ZHLN::Renderer::GpuAbi {
 
 const Vk::HeapPushDataLayout kScenePushLayout = Slang::kScenePushLayout;
 
-} // namespace ZHLN::GpuAbi
+} // namespace ZHLN::Renderer::GpuAbi

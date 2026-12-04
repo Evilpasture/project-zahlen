@@ -23,7 +23,7 @@ inline constexpr uint32_t kMeshShaderGroupSize = 64;
 // One meshlet as logic, not GPU wire layout: the offsets, counts and bounds
 // BuildMeshlets computes. Host code -- the offline .zmesh cooker, the runtime
 // importers, the tests -- carries and serializes these directly; inside
-// zahlen_render, GpuPack::PackMeshlet converts them field-by-field into the
+// zahlen_render, ZHLN::Renderer::GpuPack::PackMeshlet converts them field-by-field into the
 // Slang-generated GPUMeshlet at upload time.
 struct MeshletDesc {
     uint32_t vertexOffset;

@@ -6,11 +6,11 @@
 #include "render/RenderTargetTags.hpp"
 #include "vulkan/graph/RenderPassDecl.hpp"
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 struct RenderFrame;
-} // namespace ZHLN
+} // namespace ZHLN::Renderer
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 // Source draws its 3D skybox as a second world behind the main one, and keeps
 // it behind the map with a depth-range remap: the world's clip depth occupies
@@ -38,4 +38,4 @@ struct BackgroundGBufferPass:
     void operator()(Vk::RasterPassContextBase& pass) const noexcept;
 };
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes

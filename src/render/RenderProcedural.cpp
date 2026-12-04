@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <span>
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 auto RenderContext::Impl::BuildProceduralBakePipeline() -> std::expected<void, ErrorCode> {
     if (!proceduralBakeDescLayout.Build(ctx.Device(), Vk::CreateShaderDesc<Shaders::Modules::ProceduralBakeCS>(), VK_SHADER_STAGE_COMPUTE_BIT)) {
@@ -86,4 +86,4 @@ auto RenderContext::Impl::BakeProceduralTexture(uint32_t width, uint32_t height,
 #pragma GCC diagnostic pop
 #endif
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

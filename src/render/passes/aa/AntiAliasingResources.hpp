@@ -6,7 +6,7 @@
 #include "vulkan/Rendering.hpp"
 #include "vulkan/pipeline/FullscreenPass.hpp"
 
-namespace ZHLN {
+namespace ZHLN::Renderer {
 
 using FXAALayout       = Vk::ReflectedLayout;
 using SMAAEdgeLayout   = Vk::ReflectedLayout;
@@ -26,4 +26,4 @@ struct AntiAliasingResources {
     uint32_t smaaSearchTexIdx = 0;
 };
 
-} // namespace ZHLN
+} // namespace ZHLN::Renderer

@@ -11,7 +11,7 @@
 #include <ShaderBindings.hpp>
 #include <Zahlen/Math/Camera.hpp>
 
-namespace ZHLN::Passes {
+namespace ZHLN::Renderer::Passes {
 
 namespace {
 
@@ -230,4 +230,4 @@ void ShadowPass::operator()(VkCommandBuffer cmd) const noexcept {
     }
 }
 
-} // namespace ZHLN::Passes
+} // namespace ZHLN::Renderer::Passes
