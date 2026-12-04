@@ -36,66 +36,6 @@ struct IAssetFileProvider;
 struct IAssetImporters;
 } // namespace COM
 
-namespace TemplatedDetail {
-
-// A plugin layer cannot name AppFailure: plugins do not see this header, and a
-// plugin's own enum is the code the component that raises it owns. So a layer
-// lifecycle may answer in void, in AppFailure, in COM::Result<void>, or in its own
-// enum -- and that last answer stops at this seam, because the question a host
-// can act on is still "which app phase failed", and the four vocabularies an
-// AppFailure can carry do not include a plugin's private one.
-template <typename R>
-struct LayerOwnError: std::false_type {};
-
-template <typename E>
-struct LayerOwnError<std::expected<void, E>>: std::bool_constant<std::is_enum_v<E> && !std::same_as<E, AppError>> {};
-
-template <typename R>
-inline constexpr bool kValidAppCallbackReturn = std::is_void_v<R> || std::same_as<R, std::expected<void, AppFailure>> ||
-                                                std::same_as<R, std::expected<void, AppError>> || std::same_as<R, COM::Result<void>> || LayerOwnError<R>::value;
-
-template <typename Fn, typename... Args>
-    requires(std::invocable<Fn, Args...> && kValidAppCallbackReturn<std::invoke_result_t<Fn, Args...>>)
-auto InvokeAppCallback(Fn&& fn, Args&&... args) -> std::expected<void, AppFailure> {
-    using Ret = std::invoke_result_t<Fn, Args...>;
-    if constexpr (std::is_void_v<Ret>) {
-        std::invoke(std::forward<Fn>(fn), std::forward<Args>(args)...);
-        return {};
-    } else if constexpr (std::same_as<Ret, std::expected<void, AppError>>) {
-        // A layer written against the older answer. Its code is still the app's
-        // own, so it travels as the code with no cause beside it.
-        const auto res = std::invoke(std::forward<Fn>(fn), std::forward<Args>(args)...);
-        if (!res) {
-            return std::unexpected(res.error());
-        }
-        return {};
-    } else if constexpr (std::same_as<Ret, COM::Result<void>>) {
-        const COM::Result<void> res = std::invoke(std::forward<Fn>(fn), std::forward<Args>(args)...);
-        if (!res.HasValue()) {
-            // COM::Error is the engine's vocabulary; the app's phase travels with
-            // it. A collapse in it was already written where it was typed, and
-            // ExitStatus sees that in the cause.
-            return std::unexpected(AppFailure::From(AppError::SubsystemFailure, res.Error()));
-        }
-        return {};
-    } else if constexpr (LayerOwnError<Ret>::value) {
-        const Ret res = std::invoke(std::forward<Fn>(fn), std::forward<Args>(args)...);
-        if (!res) {
-            // The layer's own enum is not a host's vocabulary to report, and it is
-            // not one of the four AppFailure can carry. It is still typed right
-            // here, so this is where it is written -- once -- and the host phase
-            // says the rest.
-            Log<LogSeverity::Error>("host callback failed: {}", COM::FormatError(res.error()));
-            return std::unexpected(AppFailure(AppError::SubsystemFailure).Reported());
-        }
-        return {};
-    } else {
-        return std::invoke(std::forward<Fn>(fn), std::forward<Args>(args)...);
-    }
-}
-
-} // namespace TemplatedDetail
-
 // A layer may implement any subset of Start, Tick, BeforeRender, AfterTick,
 // and Stop. Start runs once after engine creation; Tick runs after event/input
 // pumping and before AdvanceFrame; BeforeRender runs after physics/simulation
@@ -266,11 +206,14 @@ class ZHLN_STATIC_API App {
     // and nothing else: a host that has to mount something before a layer asks
     // for it says so on App itself (MountPak / MountDirectory) instead of
     // threading a services payload through a callback.
+    // The return type is checked where it is known -- inside InvokeAppCallback, with a
+    // message that names the five shapes a layer may answer in. It is not a constraint
+    // here because it never chose between overloads: a callable cannot bind to
+    // std::nullptr_t, so the overload above is already the only other candidate.
     template <typename Installer>
         requires(
             !std::same_as<std::remove_cvref_t<Installer>, std::nullptr_t> && std::copy_constructible<std::decay_t<Installer>> &&
-            std::invocable<std::decay_t<Installer>&, COM::IEngine&> &&
-            TemplatedDetail::kValidAppCallbackReturn<std::invoke_result_t<std::decay_t<Installer>&, COM::IEngine&>>
+            std::invocable<std::decay_t<Installer>&, COM::IEngine&>
         )
     auto Install(Installer&& installer) -> App& {
         using Stored = std::decay_t<Installer>;
@@ -280,7 +223,7 @@ class ZHLN_STATIC_API App {
             }
         }
         _installers.push_back([fn = Stored(std::forward<Installer>(installer))](COM::IEngine& engine) mutable -> std::expected<void, AppFailure> {
-            return TemplatedDetail::InvokeAppCallback(fn, engine);
+            return InvokeAppCallback(fn, engine);
         });
         return *this;
     }
@@ -328,34 +271,34 @@ class ZHLN_STATIC_API App {
         slot.state = std::make_shared<Stored>(std::forward<Layer>(layer));
         if constexpr (requires(Stored& l, COM::IEngine& engine) { l.Start(engine); }) {
             slot.start = [](void* state, COM::IEngine& engine) -> std::expected<void, AppFailure> {
-                return TemplatedDetail::InvokeAppCallback(
+                return InvokeAppCallback(
                     [](Stored& l, COM::IEngine& e) -> decltype(auto) { return l.Start(e); }, *static_cast<Stored*>(state), engine
                 );
             };
         }
         if constexpr (requires(Stored& l, COM::IEngine& engine, float dt) { l.Tick(engine, dt); }) {
             slot.tick = [](void* state, COM::IEngine& engine, float dt) -> std::expected<void, AppFailure> {
-                return TemplatedDetail::InvokeAppCallback(
+                return InvokeAppCallback(
                     [](Stored& l, COM::IEngine& e, float step) -> decltype(auto) { return l.Tick(e, step); }, *static_cast<Stored*>(state), engine, dt
                 );
             };
         }
         if constexpr (requires(Stored& l, COM::IEngine& engine, float dt) { l.BeforeRender(engine, dt); }) {
             slot.beforeRender = [](void* state, COM::IEngine& engine, float dt) -> std::expected<void, AppFailure> {
-                return TemplatedDetail::InvokeAppCallback(
+                return InvokeAppCallback(
                     [](Stored& l, COM::IEngine& e, float step) -> decltype(auto) { return l.BeforeRender(e, step); }, *static_cast<Stored*>(state), engine, dt
                 );
             };
         }
         if constexpr (requires(Stored& l, COM::IEngine& engine, float dt) { l.AfterTick(engine, dt); }) {
             slot.afterTick = [](void* state, COM::IEngine& engine, float dt) -> std::expected<void, AppFailure> {
-                return TemplatedDetail::InvokeAppCallback(
+                return InvokeAppCallback(
                     [](Stored& l, COM::IEngine& e, float step) -> decltype(auto) { return l.AfterTick(e, step); }, *static_cast<Stored*>(state), engine, dt
                 );
             };
         } else if constexpr (requires(Stored& l, COM::IEngine& engine) { l.AfterTick(engine); }) {
             slot.afterTick = [](void* state, COM::IEngine& engine, float) -> std::expected<void, AppFailure> {
-                return TemplatedDetail::InvokeAppCallback(
+                return InvokeAppCallback(
                     [](Stored& l, COM::IEngine& e) -> decltype(auto) { return l.AfterTick(e); }, *static_cast<Stored*>(state), engine
                 );
             };
@@ -390,8 +333,7 @@ class ZHLN_STATIC_API App {
     template <typename StartFn>
         requires(
             !std::same_as<std::remove_cvref_t<StartFn>, std::nullptr_t> && std::copy_constructible<std::decay_t<StartFn>> &&
-            std::invocable<std::decay_t<StartFn>&, COM::IEngine&> &&
-            TemplatedDetail::kValidAppCallbackReturn<std::invoke_result_t<std::decay_t<StartFn>&, COM::IEngine&>>
+            std::invocable<std::decay_t<StartFn>&, COM::IEngine&>
         )
     auto OnStart(StartFn&& start) -> App& {
         using Stored = std::decay_t<StartFn>;
@@ -402,7 +344,7 @@ class ZHLN_STATIC_API App {
             }
         }
         _start = [fn = Stored(std::forward<StartFn>(start))](COM::IEngine& engine) mutable -> std::expected<void, AppFailure> {
-            return TemplatedDetail::InvokeAppCallback(fn, engine);
+            return InvokeAppCallback(fn, engine);
         };
         return *this;
     }
@@ -427,11 +369,11 @@ class ZHLN_STATIC_API App {
         }
         if constexpr (std::invocable<Stored&, COM::IEngine&, float>) {
             _afterTick = [fn = Stored(std::forward<PostFrame>(callback))](COM::IEngine& engine, float dt) mutable -> std::expected<void, AppFailure> {
-                return TemplatedDetail::InvokeAppCallback(fn, engine, dt);
+                return InvokeAppCallback(fn, engine, dt);
             };
         } else {
             _afterTick = [fn = Stored(std::forward<PostFrame>(callback))](COM::IEngine& engine, float) mutable -> std::expected<void, AppFailure> {
-                return TemplatedDetail::InvokeAppCallback(fn, engine);
+                return InvokeAppCallback(fn, engine);
             };
         }
         return *this;
@@ -502,6 +444,80 @@ class ZHLN_STATIC_API App {
     }
 
   private:
+    // --- Callback machinery ---------------------------------------------------
+    //
+    // A plugin layer cannot name AppFailure: plugins do not see this header, and a
+    // plugin's own enum is the code the component that raises it owns. So a layer
+    // lifecycle may answer in void, in AppFailure, in COM::Result<void>, or in its own
+    // enum -- and that last answer stops at this seam, because the question a host
+    // can act on is still "which app phase failed", and the four vocabularies an
+    // AppFailure can carry do not include a plugin's private one.
+    //
+    // All of it is private on purpose. Everything in an installed header is public
+    // API: a namespace above the class would be encapsulation by convention,
+    // nameable and specializable by any consumer. Member bodies are complete-class
+    // contexts, so the lambdas in Install, OnStart, AfterTick, AddLayer and
+    // BindLogic reach these declarations, and nothing outside App can.
+    template <typename R>
+    struct LayerOwnError: std::false_type {};
+
+    template <typename E>
+    struct LayerOwnError<std::expected<void, E>>: std::bool_constant<std::is_enum_v<E> && !std::same_as<E, AppError>> {};
+
+    template <typename R>
+    static constexpr bool kValidAppCallbackReturn = std::is_void_v<R> || std::same_as<R, std::expected<void, AppFailure>> ||
+                                                    std::same_as<R, std::expected<void, AppError>> ||
+                                                    std::same_as<R, COM::Result<void>> || LayerOwnError<R>::value;
+
+    template <typename Fn, typename... Args>
+    static auto InvokeAppCallback(Fn&& fn, Args&&... args) -> std::expected<void, AppFailure> {
+        using Ret = std::invoke_result_t<Fn, Args...>;
+        if constexpr (!kValidAppCallbackReturn<Ret>) {
+            // The one diagnostic for a layer whose lifecycle answers in something this
+            // host cannot read. A static_assert rather than a constraint, so the reader
+            // gets this sentence instead of "constraints not satisfied".
+            static_assert(
+                kValidAppCallbackReturn<Ret>,
+                "An App callback must return void, std::expected<void, AppFailure>, std::expected<void, AppError>, "
+                "COM::Result<void>, or std::expected<void, Enum> for an enum of its own."
+            );
+            return {};
+        } else if constexpr (std::is_void_v<Ret>) {
+            std::invoke(std::forward<Fn>(fn), std::forward<Args>(args)...);
+            return {};
+        } else if constexpr (std::same_as<Ret, std::expected<void, AppFailure>>) {
+            return std::invoke(std::forward<Fn>(fn), std::forward<Args>(args)...);
+        } else if constexpr (std::same_as<Ret, std::expected<void, AppError>>) {
+            // A layer written against the older answer. Its code is still the app's
+            // own, so it travels as the code with no cause beside it.
+            const auto res = std::invoke(std::forward<Fn>(fn), std::forward<Args>(args)...);
+            if (!res) {
+                return std::unexpected(res.error());
+            }
+            return {};
+        } else if constexpr (std::same_as<Ret, COM::Result<void>>) {
+            const COM::Result<void> res = std::invoke(std::forward<Fn>(fn), std::forward<Args>(args)...);
+            if (!res.HasValue()) {
+                // COM::Error is the engine's vocabulary; the app's phase travels with
+                // it. A collapse in it was already written where it was typed, and
+                // ExitStatus sees that in the cause.
+                return std::unexpected(AppFailure::From(AppError::SubsystemFailure, res.Error()));
+            }
+            return {};
+        } else {
+            // LayerOwnError<Ret>: the layer's own enum, which is not a host's vocabulary
+            // to report and not one of the four AppFailure can carry. It is still typed
+            // right here, so this is where it is written -- once -- and the host phase
+            // says the rest.
+            const Ret res = std::invoke(std::forward<Fn>(fn), std::forward<Args>(args)...);
+            if (!res) {
+                Log<LogSeverity::Error>("host callback failed: {}", COM::FormatError(res.error()));
+                return std::unexpected(AppFailure(AppError::SubsystemFailure).Reported());
+            }
+            return {};
+        }
+    }
+
     struct LayerSlot {
         std::shared_ptr<void> state;
         std::expected<void, AppFailure> (*start)(void*, COM::IEngine&)               = nullptr;
@@ -543,9 +559,9 @@ class ZHLN_STATIC_API App {
     static auto BindLogic(GameLogic& logic) -> Update {
         if constexpr (std::invocable<GameLogic&, COM::IEngine&, float>) {
             return
-                [&logic](COM::IEngine& engine, float dt) -> std::expected<void, AppFailure> { return TemplatedDetail::InvokeAppCallback(logic, engine, dt); };
+                [&logic](COM::IEngine& engine, float dt) -> std::expected<void, AppFailure> { return InvokeAppCallback(logic, engine, dt); };
         } else {
-            return [&logic](COM::IEngine& engine, float) -> std::expected<void, AppFailure> { return TemplatedDetail::InvokeAppCallback(logic, engine); };
+            return [&logic](COM::IEngine& engine, float) -> std::expected<void, AppFailure> { return InvokeAppCallback(logic, engine); };
         }
     }
 
