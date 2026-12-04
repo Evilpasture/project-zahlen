@@ -32,6 +32,7 @@
 // The registry is deliberately filesystem-facing (std::filesystem) because it
 // is a host tool, not engine code; unit tests point it at a temp directory.
 
+#include <Zahlen/Core/Description.hpp>
 #include <filesystem>
 #include <expected>
 #include <string>
@@ -67,13 +68,17 @@ struct LoadEntry {
 };
 
 // Why discovery or ordering could not produce a load list.
+// These used to be told apart by nothing but a comment, and the host flattened
+// every one of them into "plugin discovery failed" plus a sentence. They are the
+// cause of a plugin-load failure, so they are annotated: a reader of the one error
+// line gets the reason without the host having to spell it.
 enum class RegistryIssueCode : uint8_t {
-    UnknownPlugin   = 1, // --plugin names a plugin no manifest describes
-    MissingLibrary  = 2, // selected plugin has no discoverable library file
-    ManifestError   = 3, // a manifest file failed to parse
-    CycleDetected   = 4, // required deps form a cycle among selected plugins
-    MissingRequired = 5, // a selected plugin requires an unselected plugin
-    DuplicateName   = 6, // two manifests claim one name
+    UnknownPlugin ZHLN_ANNOTATION(ZHLN::Description<"A requested plugin is described by no manifest"> {})       = 1,
+    MissingLibrary ZHLN_ANNOTATION(ZHLN::Description<"A selected plugin has no discoverable library file"> {}),
+    ManifestError ZHLN_ANNOTATION(ZHLN::Description<"A manifest file failed to parse"> {}),
+    CycleDetected ZHLN_ANNOTATION(ZHLN::Description<"Required dependencies form a cycle among selected plugins"> {}),
+    MissingRequired ZHLN_ANNOTATION(ZHLN::Description<"A selected plugin requires an unselected plugin"> {}),
+    DuplicateName ZHLN_ANNOTATION(ZHLN::Description<"Two manifests claim one plugin name"> {}),
 };
 
 struct RegistryIssue {

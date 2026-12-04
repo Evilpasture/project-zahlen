@@ -10,6 +10,7 @@
 #include <concepts>
 #include <cstdint>
 #include <expected>
+#include <format>
 #include <initializer_list>
 #include <memory>
 #include <optional>
@@ -196,7 +197,7 @@ void test_app_preparation_preserves_typed_failure_and_skips_cli_early_exits() {
     ExpectError(RunConfigCli(app, {"--unknown"}), AppError::InvalidArguments);
     char program[] = "test-application";
     char* args[] = {program};
-    ExpectError(app.Run(-1, args), AppError::InvalidArguments);
+    ExpectError(app.Run(-1, args), AppError::NullArgumentVector);
     Expect(!prepared && !installed && !started);
     ExpectError(app.Run(), AppError::PreparationFailed); // no-CLI runs also use the same preparation seam
     Expect(prepared && !installed && !started);
@@ -207,10 +208,39 @@ void test_app_rejects_invalid_args_before_engine_creation() {
     char unknown[] = "--not-an-engine-option";
     char* args[]   = {program, unknown};
     ExpectError(App().Run(2, args), AppError::InvalidArguments);
-    ExpectError(App().Run(-1, args), AppError::InvalidArguments);
-    ExpectError(App().Run(1, nullptr), AppError::InvalidArguments);
-    ExpectError(App().Run(-1, args, [](COM::IEngine&) {}), AppError::InvalidArguments);
-    ExpectError(App().Run(1, nullptr, [](COM::IEngine&) {}), AppError::InvalidArguments);
+    // A null argv is not the same condition as a rejected command line, and no
+    // longer has to pretend it is: it has its own enumerator.
+    ExpectError(App().Run(-1, args), AppError::NullArgumentVector);
+    ExpectError(App().Run(1, nullptr), AppError::NullArgumentVector);
+    ExpectError(App().Run(-1, args, [](COM::IEngine&) {}), AppError::NullArgumentVector);
+    ExpectError(App().Run(1, nullptr, [](COM::IEngine&) {}), AppError::NullArgumentVector);
+}
+
+// BeforeEngineCreate takes what a layer lifecycle takes, so a host can answer in
+// its own annotated enum instead of a sentence carried in a std::string. The seam
+// renders that enum while it is still typed: the AppError stays the phase, the
+// host's code travels as the cause, and nothing is allocated to get there.
+enum class PrepareRefusal : uint8_t {
+    NoDisplay ZHLN_ANNOTATION(Description<"No display was available to prepare against"> {}) = 1,
+};
+
+void test_app_preparation_accepts_a_hosts_own_error_enum() {
+    auto app = App();
+    app.BeforeEngineCreate([]() -> std::expected<void, PrepareRefusal> {
+        return std::unexpected(PrepareRefusal::NoDisplay);
+    });
+
+    const auto result = RunConfigCli(app, {});
+    Expect(!result.has_value());
+    if (result) {
+        return;
+    }
+    // The phase is the app's, the reason is the host's: one line, both halves.
+    Expect(result.error() == AppError::SubsystemFailure);
+    Expect(result.error().cause.name == "NoDisplay");
+    const std::string line = std::format("{}", result.error());
+    Expect(line.find("ZHLN::Test::PrepareRefusal") != std::string::npos);
+    Expect(line.find("No display was available to prepare against") != std::string::npos);
 }
 
 void test_app_custom_flags_bulk_registration_and_help_via_span() {

@@ -201,7 +201,8 @@ void PrintCliHelp(
     std::println("");
 }
 
-auto ParseCli(std::span<char* const> args, std::span<const CliFlag> flags, const CliParseConfig& config) -> std::expected<CliParseResult, CommandLineError> {
+auto ParseCli(std::span<char* const> args, std::span<const CliFlag> flags, const CliParseConfig& config)
+    -> std::expected<CliParseResult, CliFailure> {
     CliParseResult              result {.args = args};
     const std::string_view      exeName = ExtractExecutableName(args, "zahlen");
     const std::vector<CliToken> tokens  = TokenizeCliArgs(args);
@@ -226,15 +227,18 @@ auto ParseCli(std::span<char* const> args, std::span<const CliFlag> flags, const
         if (it != flags.end()) {
             const auto step = it->action(tok.value);
             if (!step) {
-                return std::unexpected(step.error());
+                // The flag refused what it was given; only the tokenizer knows
+                // which flag that was, so the token travels with the verdict.
+                return std::unexpected(CliFailure {.code = step.error(), .token = std::string(tok.key)});
             }
         } else {
             if (config.printHelpOnError) {
-                std::println(stderr, "{}Error: Unknown argument: '{}'{}\n", Color::BYellow, tok.key, Color::Reset);
+                // The usage block is guidance, not the error: the caller holds the
+                // failure and prints the one line, so nothing is written here.
                 const auto descs = ToFlagDescs(flags, config.addHelpFlag && !userDefinesHelp, config.addVersionFlag && !userDefinesVersion);
                 PrintCliHelp(exeName, descs, {}, config);
             }
-            return std::unexpected(CommandLineError::UnknownArgument);
+            return std::unexpected(CliFailure {.code = CommandLineError::UnknownArgument, .token = std::string(tok.key)});
         }
     }
 

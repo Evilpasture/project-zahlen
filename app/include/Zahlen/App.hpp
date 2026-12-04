@@ -15,7 +15,6 @@
 #include <Zahlen/ConfigCli.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
-#include <Zahlen/Log.hpp>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -258,8 +257,19 @@ class ZHLN_STATIC_API App {
 
     // Validate or acquire application resources after CLI parsing and early
     // exits, before process setup, plugin loading, or engine creation.
-    auto BeforeEngineCreate(std::function<std::expected<void, AppFailure>()> prepare) -> App& {
-        _prepare = std::move(prepare);
+    //
+    // Takes anything a layer lifecycle may return, for the reason AddLayer does:
+    // the static checks a client makes before an engine exists are *its*
+    // conditions, and its own annotated enum says them better than a sentence this
+    // layer would have to carry as text. The seam renders that enum while it is
+    // still typed (see InvokeAppCallback), so a host's vocabulary survives without
+    // App ever naming it.
+    template <typename Prepare>
+    auto BeforeEngineCreate(Prepare&& prepare) -> App& {
+        using Stored = std::decay_t<Prepare>;
+        _prepare     = [fn = Stored(std::forward<Prepare>(prepare))]() mutable -> std::expected<void, AppFailure> {
+            return InvokeAppCallback(fn);
+        };
         return *this;
     }
 
@@ -388,7 +398,7 @@ class ZHLN_STATIC_API App {
     }
     [[nodiscard]] auto Run(int argc, char* argv[]) const -> AppRunResult {
         if (argc < 0 || (argc > 0 && argv == nullptr)) {
-            return std::unexpected(AppFailure(AppError::InvalidArguments));
+            return std::unexpected(AppFailure(AppError::NullArgumentVector));
         }
         return Run(MakeSpan(argc, argv));
     }
@@ -409,7 +419,7 @@ class ZHLN_STATIC_API App {
         requires(std::invocable<GameLogic&, COM::IEngine&> || std::invocable<GameLogic&, COM::IEngine&, float>)
     [[nodiscard]] auto Run(int argc, char* argv[], GameLogic&& logic) const -> AppRunResult {
         if (argc < 0 || (argc > 0 && argv == nullptr)) {
-            return std::unexpected(AppFailure(AppError::InvalidArguments));
+            return std::unexpected(AppFailure(AppError::NullArgumentVector));
         }
         return Run(MakeSpan(argc, argv), std::forward<GameLogic>(logic));
     }
@@ -448,10 +458,12 @@ class ZHLN_STATIC_API App {
     //
     // A plugin layer cannot name AppFailure: plugins do not see this header, and a
     // plugin's own enum is the code the component that raises it owns. So a layer
-    // lifecycle may answer in void, in AppFailure, in COM::Result<void>, or in its own
-    // enum -- and that last answer stops at this seam, because the question a host
-    // can act on is still "which app phase failed", and the four vocabularies an
-    // AppFailure can carry do not include a plugin's private one.
+    // lifecycle may answer in void, in AppFailure, in a COM::Result<void>, or in its
+    // own enum -- and that last answer stops at this seam, because the question a
+    // host can act on is still "which app phase failed". Nothing is lost by that
+    // translation: the plugin's code travels beside it as AppFailure::cause, taken
+    // while it is still typed (ErrorSummary::Of) and rendered only by the one line
+    // ExitStatus prints.
     //
     // All of it is private on purpose. Everything in an installed header is public
     // API: a namespace above the class would be encapsulation by convention,
@@ -489,30 +501,28 @@ class ZHLN_STATIC_API App {
             return std::invoke(std::forward<Fn>(fn), std::forward<Args>(args)...);
         } else if constexpr (std::same_as<Ret, std::expected<void, AppError>>) {
             // A layer written against the older answer. Its code is still the app's
-            // own, so it travels as the code with no cause beside it.
+            // own, so it travels as the code with nothing added.
             const auto res = std::invoke(std::forward<Fn>(fn), std::forward<Args>(args)...);
             if (!res) {
-                return std::unexpected(res.error());
+                return std::unexpected(AppFailure(res.error()));
             }
             return {};
         } else if constexpr (std::same_as<Ret, COM::Result<void>>) {
             const COM::Result<void> res = std::invoke(std::forward<Fn>(fn), std::forward<Args>(args)...);
             if (!res.HasValue()) {
                 // COM::Error is the engine's vocabulary; the app's phase travels with
-                // it. A collapse in it was already written where it was typed, and
-                // ExitStatus sees that in the cause.
+                // it, and the engine's code is rendered here -- while it is still
+                // typed -- so the one line ExitStatus writes still names it.
                 return std::unexpected(AppFailure::From(AppError::SubsystemFailure, res.Error()));
             }
             return {};
         } else {
-            // LayerOwnError<Ret>: the layer's own enum, which is not a host's vocabulary
-            // to report and not one of the four AppFailure can carry. It is still typed
-            // right here, so this is where it is written -- once -- and the host phase
-            // says the rest.
+            // LayerOwnError<Ret>: the layer's own enum. It is not a host's vocabulary,
+            // but the seam does not have to drop it either -- this is the last place it
+            // is still typed, so it is rendered here and carried as the detail.
             const Ret res = std::invoke(std::forward<Fn>(fn), std::forward<Args>(args)...);
             if (!res) {
-                Log<LogSeverity::Error>("host callback failed: {}", COM::FormatError(res.error()));
-                return std::unexpected(AppFailure(AppError::SubsystemFailure).Reported());
+                return std::unexpected(AppFailure(AppError::SubsystemFailure, ErrorSummary::Of(res.error())));
             }
             return {};
         }

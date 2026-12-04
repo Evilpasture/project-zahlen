@@ -33,6 +33,7 @@
 #include <fstream>
 #include <limits>
 #include <optional>
+#include <print>
 #include <source_location>
 #include <span>
 #include <string>
@@ -2238,6 +2239,11 @@ inline auto ParseRunnerOptions(int argc, char** argv) -> RunnerOptions {
         }
     );
     if (!parsed) {
+        // The tokenizer reports a value and prints no error line, so the worker
+        // says what it was given: the verdict, and the token it choked on.
+        // std::println, not ZHLN::Println: the latter's type-erased formatter only
+        // knows primitives and strings, and would print "?" for a CliFailure.
+        std::println(stderr, "Error: {}", parsed.error());
         opts.parseFailed = true;
         return opts;
     }

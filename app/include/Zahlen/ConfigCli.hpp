@@ -84,9 +84,13 @@ class ConfigCli {
     }
 
     [[nodiscard]] auto Flags() const noexcept -> std::span<const CliFlag> { return _flags; }
+    // The failure is a value: the verdict and the token it is about. The caller
+    // prints it, once, wherever its own error line lives.
     [[nodiscard]] auto Parse(std::span<char* const> args, const CliParseConfig& options = {}) const
-        -> std::expected<CliParseResult, CommandLineError> {
-        if (_duplicate) return std::unexpected(CommandLineError::DuplicateFlag);
+        -> std::expected<CliParseResult, CliFailure> {
+        if (_duplicate) {
+            return std::unexpected(CliFailure {.code = CommandLineError::DuplicateFlag, .token = {}});
+        }
         return ParseCli(args, _flags, options);
     }
 
@@ -239,9 +243,12 @@ struct EngineCliResult {
 
 // One host-side binding for apps, Kernel tools and bespoke samples. Extra
 // flags are game-specific; duplicate keys (including reflected keys) fail.
+// A rejected command line comes back typed: CliFailure names the verdict and the
+// token, and the parser prints no error line of its own -- so a host that reports
+// through AppFailure and App::ExitStatus says it once, in full.
 [[nodiscard]] auto ParseEngineConfig(
     std::span<char* const> args, EngineConfig& config, std::span<const CliFlag> extraFlags = {},
     CliParseConfig parseConfig = {}
-) -> std::expected<EngineCliResult, CommandLineError>;
+) -> std::expected<EngineCliResult, CliFailure>;
 
 } // namespace ZHLN

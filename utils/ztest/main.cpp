@@ -50,6 +50,7 @@
 #include <limits>
 #include <map>
 #include <optional>
+#include <print>
 #include <set>
 #include <span>
 #include <string>
@@ -911,6 +912,8 @@ auto ParseCommandLine(int argc, char** argv) -> std::optional<ZtestOptions> {
         }
     );
     if (!parsedRes) {
+        // ParseCli answers with a value and writes no error line of its own.
+        std::println(stderr, "Error: {}", parsedRes.error());
         return std::nullopt;
     }
 

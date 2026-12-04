@@ -9,22 +9,23 @@
 #include <UI/HostUI.hpp>
 #include <Zahlen/AppOutcome.hpp>
 #include <Zahlen/Core/COM/Types.hpp>
-#include <Zahlen/Log.hpp>
 #include <cmath>
+#include <format>
+#include <string>
+#include <type_traits>
 #include <string_view>
 namespace ZHLN::Tools {
 namespace TerrainDemoDetail {
 // Terrain, VFX and the scene plugin each answer in the code the component that
-// raises it owns -- and those vocabularies are not in AppFailure's variant, which
-// is the app layer's and holds only what can reach it across the COM seams. So
-// this is the last place those codes are still typed, and it writes them here,
-// once, before answering with the host phase. `what` says which composition step
-// could not run. The answer is marked Reported() so the top does not say it
-// again.
+// raises it owns. This is the last place those codes are still typed, so the code
+// is carried as the cause -- three views into its own reflection table, no
+// allocation, no rendering -- and `what` is the one thing only this composition
+// knows: which step of the demo was running. Nothing is logged; the host prints the
+// failure once, with both halves in it.
 template <typename E>
+    requires std::is_enum_v<E>
 [[nodiscard]] auto Refuse(E cause, AppError answer, std::string_view what) -> AppFailure {
-    Log<LogSeverity::Error>("terrain demo: {} failed: {}", what, COM::FormatError(cause));
-    return AppFailure(answer).Reported();
+    return AppFailure {answer, ErrorSummary::Of(cause), std::string(what)};
 }
 } // namespace TerrainDemoDetail
 // Real scene-host composition: noise/tint terrain, a heightfield collider,
