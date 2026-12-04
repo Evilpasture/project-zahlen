@@ -10,7 +10,10 @@ namespace ZHLN::GLTF {
 namespace {
 // The graphics device answers in COM::Error; this importer answers in
 // ImportError. A null handle, an exhausted allocator and a lost device all mean
-// the upload did not happen, and the engine has already logged which.
+// the upload did not happen. ImportError has no spelling for the device's own
+// rejections, so they land on UploadFailed rather than on a code this importer
+// would have to invent a meaning for -- and nothing on this path Logs, so the
+// description promises no line.
 [[nodiscard]] auto MapComError(const COM::Error /*err*/) noexcept -> ImportError {
     return ImportError::UploadFailed;
 }

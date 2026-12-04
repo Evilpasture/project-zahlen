@@ -24,7 +24,7 @@ enum class ImportError : uint8_t {
     InvalidDocument,
     UploadRejected ZHLN_ANNOTATION(ZHLN::Description<"The asset library rejected the upload: bad path, or a cached prefab disagrees with the document"> {}),
     PrefabNotCached ZHLN_ANNOTATION(ZHLN::Description<"A replacement upload named a prefab the library does not have"> {}),
-    UploadFailed    ZHLN_ANNOTATION(ZHLN::Description<"A texture, mesh, morph target or material upload failed; the reason is in the log."> {}),
+    UploadFailed    ZHLN_ANNOTATION(ZHLN::Description<"A texture, mesh, morph target or material upload failed, and its COM code has no exact spelling here"> {}),
 };
 struct TextureDocument {
     Extent2D             extent {};

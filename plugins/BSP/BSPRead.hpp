@@ -42,7 +42,7 @@ enum class Error : uint8_t {
     UnresolvedTexData  ZHLN_ANNOTATION(ZHLN::Description<"Unresolved texdata material name"> {}),
     ChecksumMismatch   ZHLN_ANNOTATION(ZHLN::Description<"Checksum mismatch between model files"> {}),
     InvalidArgument ZHLN_ANNOTATION(ZHLN::Description<"An argument was null, empty, out of range, or inconsistent"> {}),
-    UploadFailed    ZHLN_ANNOTATION(ZHLN::Description<"A texture, mesh or material upload to the graphics device failed; the reason is in the log."> {})
+    UploadFailed    ZHLN_ANNOTATION(ZHLN::Description<"A texture, mesh or material upload to the graphics device failed, and its COM code has no exact spelling here"> {})
 };
 
 // A forward cursor over one lump (or the whole file) that never reads past the
