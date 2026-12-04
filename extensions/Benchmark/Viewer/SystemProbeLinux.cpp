@@ -40,7 +40,6 @@
 #include "SystemProbe.hpp"
 #include <format>
 #include <Zahlen/Core/SharedLibrary.hpp>
-#include <Zahlen/Error.hpp>
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -491,7 +490,7 @@ class NvmlProbe {
     NvmlProbe(NvmlProbe&&)                         = delete;
     auto operator=(NvmlProbe&&) -> NvmlProbe&      = delete;
 
-    [[nodiscard]] auto Init(std::string_view gpuNameHint) -> std::expected<void, ErrorCode>;
+    [[nodiscard]] auto Init(std::string_view gpuNameHint) -> std::expected<void, NvmlFailure>;
 
     // One reading. Never fails: a driver that answers with nothing gives a
     // reading with nothing in it, which is a fact about the device rather than an
@@ -531,7 +530,7 @@ class NvmlProbe {
     std::string _name;
 };
 
-auto NvmlProbe::Init(std::string_view gpuNameHint) -> std::expected<void, ErrorCode> {
+auto NvmlProbe::Init(std::string_view gpuNameHint) -> std::expected<void, NvmlFailure> {
     // libnvidia-ml.so.1 is the soname the driver installs; the unversioned alias
     // exists on some distributions.
     if (!_library.OpenAny({"libnvidia-ml.so.1", "libnvidia-ml.so"})) {

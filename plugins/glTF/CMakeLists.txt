@@ -10,7 +10,9 @@ set_target_properties(zahlen_gltf_assets PROPERTIES
 target_include_directories(zahlen_gltf_assets PUBLIC ${PROJECT_SOURCE_DIR}/plugins)
 target_include_directories(zahlen_gltf_assets SYSTEM PRIVATE
     ${PROJECT_SOURCE_DIR}/extern/cgltf)
-target_link_libraries(zahlen_gltf_assets PUBLIC zahlen_engine
+# GLTFDocument.hpp names FS::VirtualFileSystem; the host filesystem archive is
+# linked here because the engine DSO exports no ZHLN::FS symbol.
+target_link_libraries(zahlen_gltf_assets PUBLIC zahlen_engine zahlen_filesystem
     PRIVATE zahlen_serialization zahlen_image zahlen_warnings)
 if(COMMAND zahlen_enable_reflection)
     zahlen_enable_reflection(zahlen_gltf_assets)

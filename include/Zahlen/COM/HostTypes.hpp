@@ -27,12 +27,12 @@ struct WindowCreateInfo {
     uint32_t height = 720;
     bool fullscreen = false;
 };
+// Path only: the engine reads no files, so a drop reports where the file is
+// and the host opens it.
 struct FileDropView {
     StringView format {};
     StringView fileName {};
     StringView sourcePath {};
-    Span<const uint8_t> data {};
-    uint64_t byteSize = 0;
 };
 using FileDropCallback = void (*)(void*, WindowID, Span<const FileDropView>);
 // Geometry is copied during SubmitUI. Caller spans need live only for the call.

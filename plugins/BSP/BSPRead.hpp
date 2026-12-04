@@ -14,7 +14,6 @@
 
 #include "BSPTypes.hpp"
 #include <Zahlen/Core/Description.hpp>
-#include <Zahlen/Core/ErrorCode.hpp>
 #include <Zahlen/Core/Reflection/Structs.hpp>
 #include <array>
 #include <cstddef>
@@ -33,7 +32,8 @@
 namespace ZHLN::BSP {
 
 enum class Error : uint8_t {
-    FileTooSmall       ZHLN_ANNOTATION(ZHLN::Description<"File too small for a BSP header"> {}) = 1,
+    FileNotFound       ZHLN_ANNOTATION(ZHLN::Description<"The map file is not in the provider"> {}) = 1,
+    FileTooSmall       ZHLN_ANNOTATION(ZHLN::Description<"File too small for a BSP header"> {}),
     InvalidIdent       ZHLN_ANNOTATION(ZHLN::Description<"Not a valid VBSP image (bad magic)"> {}),
     UnsupportedVersion ZHLN_ANNOTATION(ZHLN::Description<"Unsupported BSP version (mainline 19-21 only)"> {}),
     LumpOutOfBounds    ZHLN_ANNOTATION(ZHLN::Description<"BSP lump directory entry is out of bounds"> {}),
@@ -41,6 +41,8 @@ enum class Error : uint8_t {
     ShortRead          ZHLN_ANNOTATION(ZHLN::Description<"Unexpected end of stream while reading BSP lump"> {}),
     UnresolvedTexData  ZHLN_ANNOTATION(ZHLN::Description<"Unresolved texdata material name"> {}),
     ChecksumMismatch   ZHLN_ANNOTATION(ZHLN::Description<"Checksum mismatch between model files"> {}),
+    InvalidArgument ZHLN_ANNOTATION(ZHLN::Description<"An argument was null, empty, out of range, or inconsistent"> {}),
+    UploadFailed    ZHLN_ANNOTATION(ZHLN::Description<"A texture, mesh or material upload to the graphics device failed, and its COM code has no exact spelling here"> {})
 };
 
 // A forward cursor over one lump (or the whole file) that never reads past the
@@ -291,13 +293,13 @@ using AmbientCube = std::array<std::array<float, 3>, 6>;
 
 // Parses a whole .bsp image. Strict on the container (ident, version window,
 // lump bounds) and on every struct read; empty lumps are legal and common.
-[[nodiscard]] auto Parse(std::span<const std::byte> bytes) -> std::expected<Map, ErrorCode>;
+[[nodiscard]] auto Parse(std::span<const std::byte> bytes) -> std::expected<Map, Error>;
 
 // LUMP_ENTITIES text -> entities.
 [[nodiscard]] auto ParseEntities(std::string_view text) -> std::vector<Entity>;
 
 // LUMP_GAMELUMP (Lump 35) directory and static prop ('sprp') parsing.
 [[nodiscard]] auto ParseGameLump(std::span<const std::byte> file, const LumpEntry& gameLumpEntry, Map& map)
-    -> std::expected<void, ErrorCode>;
+    -> std::expected<void, Error>;
 
 } // namespace ZHLN::BSP

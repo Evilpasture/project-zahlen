@@ -7,8 +7,27 @@
 #include <VFX/Explosion.hpp>
 #include <VFX/Lightning.hpp>
 #include <UI/HostUI.hpp>
+#include <Zahlen/AppOutcome.hpp>
+#include <Zahlen/Core/COM/Types.hpp>
 #include <cmath>
+#include <format>
+#include <string>
+#include <type_traits>
+#include <string_view>
 namespace ZHLN::Tools {
+namespace TerrainDemoDetail {
+// Terrain, VFX and the scene plugin each answer in the code the component that
+// raises it owns. This is the last place those codes are still typed, so the code
+// is carried as the cause -- three views into its own reflection table, no
+// allocation, no rendering -- and `what` is the one thing only this composition
+// knows: which step of the demo was running. Nothing is logged; the host prints the
+// failure once, with both halves in it.
+template <typename E>
+    requires std::is_enum_v<E>
+[[nodiscard]] auto Refuse(E cause, AppError answer, std::string_view what) -> AppFailure {
+    return AppFailure {answer, ErrorSummary::Of(cause), std::string(what)};
+}
+} // namespace TerrainDemoDetail
 // Real scene-host composition: noise/tint terrain, a heightfield collider,
 // falling rigid bodies, decals, tracers, sparks, rings and procedural audio.
 // No Engine facade, render graph registration, registry or engine service.
@@ -22,7 +41,8 @@ struct TerrainDiagnostic {
     float               time       = 0;
     float               nextImpact = 0;
     float               dt         = 0;
-    auto                Start(COM::IEngine& engine, bool buildBLAS) -> std::expected<void, ErrorCode> {
+    auto                Start(COM::IEngine& engine, COM::IAssetImporters& importers, bool buildBLAS)
+        -> std::expected<void, AppFailure> {
         auto description                  = FallbackScene::DefaultPreset::FallbackScene();
         description.name                  = "Host terrain and combat";
         description.camera                = {.position = {0, 18, 32}, .pitch = -22};
@@ -37,26 +57,26 @@ struct TerrainDiagnostic {
             stone.material.baseColor = {.35f, .3f, .25f, 1};
             description.entities.push_back(stone);
         }
-        if (auto scene = Scene::Instantiate(engine, description, {.buildBLAS = buildBLAS}); !scene)
-            return std::unexpected(scene.error());
+        if (auto scene = Scene::Instantiate(engine, description, importers, {.buildBLAS = buildBLAS}); !scene)
+            return std::unexpected(TerrainDemoDetail::Refuse(scene.error(), AppError::SceneInitFailed, "scene instantiation"));
         lightning.Start(engine);
         if (auto ready = explosions.Start(engine); !ready)
-            return ready;
+            return std::unexpected(TerrainDemoDetail::Refuse(ready.error(), AppError::SceneInitFailed, "explosion system start"));
         terrain.Start(engine);
         auto geometry = Terrain::Generate({.sampleCount = 64, .worldSize = 70, .maxHeight = 12, .type = Terrain::Type::Snow});
         if (!geometry)
-            return std::unexpected(geometry.error());
+            return std::unexpected(TerrainDemoDetail::Refuse(geometry.error(), AppError::SceneInitFailed, "terrain generation"));
         if (auto tile = terrain.Create(std::move(*geometry), {.position = {0, -5, 0}, .buildBLAS = buildBLAS}); !tile)
-            return std::unexpected(tile.error());
+            return std::unexpected(TerrainDemoDetail::Refuse(tile.error(), AppError::SceneInitFailed, "terrain tile creation"));
         if (auto started = combat.Start(engine); !started)
-            return started;
+            return std::unexpected(TerrainDemoDetail::Refuse(started.error(), AppError::SceneInitFailed, "combat system start"));
         active     = true;
         paused     = false;
         time       = 0;
         nextImpact = 0;
         return {};
     }
-    auto Tick(COM::IEngine& engine, float delta) -> std::expected<void, ErrorCode> {
+    auto Tick(COM::IEngine& engine, float delta) -> std::expected<void, AppFailure> {
         dt = delta;
         if (!active || paused)
             return {};
@@ -67,34 +87,36 @@ struct TerrainDiagnostic {
             const float x = std::sin(time * .65f) * 6, z = std::cos(time * .7f) * 4;
             const FVec3 point {x, terrain.SampleHeightAt(x, z) + .04f, z};
             if (auto impact = combat.SpawnImpact(engine, point, FVec3::UnitY(), 2); !impact)
-                return impact;
+                return std::unexpected(TerrainDemoDetail::Refuse(impact.error(), AppError::FrameTickFailed, "combat impact spawn"));
             if (lightning.Size() == 0) {
                 auto bolt = lightning.Spawn(point + FVec3 {0, 35, 0}, point, {0, 18, 32});
                 if (!bolt)
-                    return std::unexpected(bolt.error());
+                    return std::unexpected(TerrainDemoDetail::Refuse(bolt.error(), AppError::FrameTickFailed, "lightning spawn"));
             }
             if (explosions.Size() < 2) {
                 auto explosion = explosions.Spawn({.origin = point, .scale = .5f});
                 if (!explosion)
-                    return std::unexpected(explosion.error());
+                    return std::unexpected(TerrainDemoDetail::Refuse(explosion.error(), AppError::FrameTickFailed, "explosion spawn"));
             }
             combat.SpawnTracer({0, 12, 20}, point, 90, 2);
             combat.SpawnShockwaveRing(point, FVec3::UnitY(), 2, .5f);
         }
         return {};
     }
-    auto BeforeRender(COM::IEngine& engine, float delta) -> std::expected<void, ErrorCode> {
+    auto BeforeRender(COM::IEngine& engine, float delta) -> std::expected<void, AppFailure> {
         if (!active)
             return {};
         if (auto ready = terrain.BeforeRender(engine, delta); !ready)
-            return ready;
+            return std::unexpected(TerrainDemoDetail::Refuse(ready.error(), AppError::FrameTickFailed, "terrain pre-render"));
         if (auto ready = lightning.BeforeRender(engine, paused ? 0 : delta); !ready)
-            return ready;
+            return std::unexpected(TerrainDemoDetail::Refuse(ready.error(), AppError::FrameTickFailed, "lightning pre-render"));
         if (auto ready = explosions.BeforeRender(engine, paused ? 0 : delta); !ready)
-            return ready;
-        return combat.BeforeRender(engine, paused ? 0 : delta);
+            return std::unexpected(TerrainDemoDetail::Refuse(ready.error(), AppError::FrameTickFailed, "explosion pre-render"));
+        if (auto ready = combat.BeforeRender(engine, paused ? 0 : delta); !ready)
+            return std::unexpected(TerrainDemoDetail::Refuse(ready.error(), AppError::FrameTickFailed, "combat pre-render"));
+        return {};
     }
-    auto DrawUI(COM::IEngine& engine, HostUI& hostUI) -> std::expected<void, ErrorCode> {
+    auto DrawUI(COM::IEngine& engine, HostUI& hostUI) -> std::expected<void, AppFailure> {
         if (!active)
             return {};
         auto ui = hostUI.Context().BeginFrame(hostUI.ConsumeInput(dt));

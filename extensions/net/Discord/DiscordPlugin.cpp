@@ -12,9 +12,11 @@
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
+#include <Zahlen/COM/PluginServices.hpp>
 #include <new>
 #include <string>
 #include <utility>
+#include <type_traits>
 
 namespace {
 
@@ -31,19 +33,19 @@ class DiscordPlugin final : public COM::Implements<DiscordPlugin, COM::IAppLayer
         if (_autoStart) {
             return Start();
         }
-        return {};
+        return COM::Success;
     }
 
     auto OnTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     auto OnBeforeRender(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     void OnStop(COM::IEngine*) noexcept override {
@@ -55,9 +57,11 @@ class DiscordPlugin final : public COM::Implements<DiscordPlugin, COM::IAppLayer
     auto Start() noexcept -> COM::Result<void> override {
         const auto started = _client.Start();
         if (!started) {
-            return ErrorCode(started.error());
+            // PresenceError is the client's vocabulary; the COM caller gets the
+            // protocol's failure, and the client logs why.
+            return COM::Error::SubsystemFailure;
         }
-        return {};
+        return COM::Success;
     }
 
     void SetActivity(const Discord::ComRichPresence& activity) noexcept override {
@@ -69,7 +73,7 @@ class DiscordPlugin final : public COM::Implements<DiscordPlugin, COM::IAppLayer
             native.state.assign(activity.state.data, activity.state.size);
         }
         if (activity.startTimestamp.HasValue()) {
-            native.startTimestamp = activity.startTimestamp.value;
+            native.startTimestamp = activity.startTimestamp.Value();
         }
         if (activity.hasLargeImage && activity.largeImage.data != nullptr) {
             native.largeImage = std::string(activity.largeImage.data, activity.largeImage.size);
@@ -103,10 +107,18 @@ namespace ZHLN::COM {
 
 ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
     ZHLN::Discord::PluginConfig parsed {};
-    const auto                  checked = DispatchInChain<ZHLN::Discord::PluginConfig>(
-        config, [&](const ZHLN::Discord::PluginConfig& value) noexcept { parsed = value; });
+    [[maybe_unused]] PluginServices services {};
+    const auto                  checked = DispatchInChain<ZHLN::Discord::PluginConfig, PluginServices>(
+        config,
+        [&]<typename T>(const T& value) noexcept {
+            if constexpr (std::is_same_v<T, PluginServices>) {
+                services = value;
+            } else {
+                parsed = value;
+            }
+        });
     if (!checked.HasValue()) {
-        return checked.error;
+        return checked.Error();
     }
     if (parsed.applicationId.size > 0 && parsed.applicationId.data == nullptr) {
         return Error::NullArgument;

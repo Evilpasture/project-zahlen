@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "PrefabFactoryInternal.hpp"
+#include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Matrix.hpp>
@@ -12,6 +13,7 @@
 #include <Zahlen/Render/SkeletalAnimation.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
 #include <algorithm>
+#include <core/ErrorCode.hpp>
 #include <cstddef>
 #include <ecs/ECS.hpp>
 #include <engine/AssetManager.hpp>
@@ -97,9 +99,9 @@ auto PreparePrefabPhysics(const ModelPrefab& prefab, const Mat4x4& baseTransform
             prep.maxScale    = std::max({std::abs(trs.scale.x), std::abs(trs.scale.y), std::abs(trs.scale.z)});
 
             if (createPhysics) {
-                const auto& shape = useBoxColliders ? part.boxCollider : part.meshCollider;
-                if (shape) {
-                    prep.shape = &*shape;
+                const ModelCollider& shape = useBoxColliders ? part.boxCollider : part.meshCollider;
+                if (!std::holds_alternative<std::monostate>(shape)) {
+                    prep.shape = &shape;
                 }
             }
         }
@@ -355,20 +357,24 @@ auto SpawnEmissiveVPL(ECS::Registry& reg, const ModelPart& part, Entity parentEn
 
 namespace {
 
+// Neutral white vertex paint: the mesh carries no appearance. What a
+// procedural primitive looks like is the material's business
+// (MaterialConfig / MaterialID slice, else SystemMaterials::Default).
 [[nodiscard]] auto BuildProceduralMesh(RenderContext& gfx, const ProceduralMeshRecipe& recipe) -> std::expected<Mesh, ErrorCode> {
+    constexpr FVec4 kNeutralPaint = FVec4 {1.0f, 1.0f, 1.0f, 1.0f};
     switch (recipe.shape) {
         case ProceduralShape::Box:
-            return BuildBoxMesh(gfx, recipe.dimensions, recipe.color, recipe.buildBLAS);
+            return BuildBoxMesh(gfx, recipe.dimensions, kNeutralPaint, recipe.buildBLAS);
         case ProceduralShape::Plane:
-            return BuildPlaneMesh(gfx, recipe.dimensions.x, recipe.color, recipe.buildBLAS);
+            return BuildPlaneMesh(gfx, recipe.dimensions.x, kNeutralPaint, recipe.buildBLAS);
         case ProceduralShape::Sphere:
-            return BuildSphereMesh(gfx, recipe.dimensions.x, recipe.color, recipe.buildBLAS);
+            return BuildSphereMesh(gfx, recipe.dimensions.x, kNeutralPaint, recipe.buildBLAS);
         case ProceduralShape::Cylinder:
-            return BuildCylinderMesh(gfx, recipe.dimensions.x, recipe.dimensions.y, recipe.color, recipe.buildBLAS);
+            return BuildCylinderMesh(gfx, recipe.dimensions.x, recipe.dimensions.y, kNeutralPaint, recipe.buildBLAS);
         case ProceduralShape::Cone:
-            return BuildConeMesh(gfx, recipe.dimensions.x, recipe.dimensions.y, recipe.color, recipe.buildBLAS);
+            return BuildConeMesh(gfx, recipe.dimensions.x, recipe.dimensions.y, kNeutralPaint, recipe.buildBLAS);
     }
-    return BuildBoxMesh(gfx, recipe.dimensions, recipe.color, recipe.buildBLAS);
+    return BuildBoxMesh(gfx, recipe.dimensions, kNeutralPaint, recipe.buildBLAS);
 }
 
 [[nodiscard]] auto AcquireProceduralMesh(RenderContext& gfx, AssetManager& assets, const ProceduralMeshRecipe& recipe)
@@ -393,14 +399,8 @@ namespace {
     return meshAsset;
 }
 
-[[nodiscard]] auto AcquireProceduralMaterial(
-    RenderContext&     gfx,
-    AssetManager&      assets,
-    const SpawnParams& params,
-    FVec4              defaultColor,
-    float              defaultRoughness,
-    float              defaultMetallic
-) -> std::pair<MaterialID, Material> {
+[[nodiscard]] auto AcquireProceduralMaterial(RenderContext& gfx, AssetManager& assets, const SpawnParams& params)
+    -> std::pair<MaterialID, Material> {
     if (params.materialOverrideAsset != MaterialID {}) {
         if (const auto existing = gfx.GetGPUMaterial(params.materialOverrideAsset)) {
             return {params.materialOverrideAsset, *existing};
@@ -420,43 +420,29 @@ namespace {
         return {matAsset, mat};
     }
 
-    const ProceduralMaterialRecipe recipe {.color = defaultColor, .roughness = defaultRoughness, .metallic = defaultMetallic};
-    const MaterialID               matAsset = HashProceduralMaterialID(recipe);
+    // No material slice: the neutral system default
+    // (SystemMaterials::Default -- baseColor 1,1,1,1, roughness 0.5, metallic 0).
+    constexpr FVec4                 systemColor   = FVec4 {1.0f, 1.0f, 1.0f, 1.0f};
+    constexpr float                 systemRough   = 0.5f;
+    constexpr float                 systemMetal   = 0.0f;
+    const ProceduralMaterialRecipe  recipe {.color = systemColor, .roughness = systemRough, .metallic = systemMetal};
+    const MaterialID                matAsset = SystemMaterials::Default();
     if (assets.FindProceduralMaterial(matAsset).has_value()) {
         if (const auto gpu = gfx.GetGPUMaterial(matAsset)) {
             return {matAsset, *gpu};
         }
     }
 
-    auto matRes = gfx.CreateMaterial(
-        defaultColor.w < 1.0f ? MaterialBuildDesc::Transparent({defaultColor.x, defaultColor.y, defaultColor.z, defaultColor.w}) :
-                                MaterialBuildDesc::Basic({defaultColor.x, defaultColor.y, defaultColor.z, defaultColor.w})
-    );
+    auto matRes = gfx.CreateMaterial(MaterialBuildDesc::Basic({systemColor.x, systemColor.y, systemColor.z, systemColor.w}));
     Material mat        = matRes.value_or(Material {});
-    mat.baseColorFactor = defaultColor;
-    mat.roughnessFactor = defaultRoughness;
-    mat.metallicFactor  = defaultMetallic;
+    mat.baseColorFactor = systemColor;
+    mat.roughnessFactor = systemRough;
+    mat.metallicFactor  = systemMetal;
     assets.CacheProceduralMaterial(matAsset, recipe, mat);
     gfx.RegisterGPUMaterial(matAsset, mat);
     return {matAsset, mat};
 }
 
-[[nodiscard]] auto HasMaterialOverride(const SpawnParams& params) noexcept -> bool {
-    return params.materialOverrideAsset != MaterialID {} || params.materialOverride.pipeline != PipelineID {};
-}
-
-[[nodiscard]] auto ResolvePrimitiveColor(
-    const SpawnParams& params,
-    FVec4              fallbackColor = {0.8f, 0.4f, 0.2f, 1.0f}
-) noexcept -> FVec4 {
-    if (params.hasColorOverride || params.color.w >= 0.0f) {
-        return params.color;
-    }
-    if (HasMaterialOverride(params) && params.materialOverride.baseColorFactor.w >= 0.0f) {
-        return params.materialOverride.baseColorFactor;
-    }
-    return fallbackColor;
-}
 
 } // namespace
 
@@ -469,12 +455,9 @@ auto CreateBoxInternal(
     const SpawnParams&              params,
     bool                            buildBLAS
 ) -> std::expected<Entity, ErrorCode> {
-    const FVec4 boxColor = ResolvePrimitiveColor(params, FVec4 {0.8f, 0.4f, 0.2f, 1.0f});
-
     const ProceduralMeshRecipe recipe {
         .shape      = ProceduralShape::Box,
         .dimensions = halfExtents,
-        .color      = boxColor,
         .buildBLAS  = buildBLAS,
     };
     auto meshAssetRes = AcquireProceduralMesh(gfx, assets, recipe);
@@ -483,10 +466,8 @@ auto CreateBoxInternal(
     }
     const AssetID meshAsset = *meshAssetRes;
 
-    Entity      e            = reg.Create();
-    const float boxRoughness = params.hasRoughnessOverride ? params.roughness : 0.3f;
-    const float boxMetallic  = params.hasMetallicOverride ? params.metallic : 0.1f;
-    auto [matAsset, mat]     = AcquireProceduralMaterial(gfx, assets, params, boxColor, boxRoughness, boxMetallic);
+    Entity               e        = reg.Create();
+    auto [matAsset, mat] = AcquireProceduralMaterial(gfx, assets, params);
     const auto worldMat  = SpawnMatrix(params);
 
     reg.Add(e, Components::NameComponent {.name = String64("Box_" + std::to_string(e.index))});
@@ -540,12 +521,8 @@ auto SpawnPrimitive(
     const ShapeT&                   physicsShape,
     const SpawnParams&              params
 ) -> Entity {
-    const FVec4 shapeColor = ResolvePrimitiveColor(params, FVec4 {0.8f, 0.4f, 0.2f, 1.0f});
-
-    Entity      e              = reg.Create();
-    const float shapeRoughness = params.hasRoughnessOverride ? params.roughness : 0.5f;
-    const float shapeMetallic  = params.hasMetallicOverride ? params.metallic : 0.0f;
-    auto [matAsset, mat]       = AcquireProceduralMaterial(gfx, assets, params, shapeColor, shapeRoughness, shapeMetallic);
+    Entity               e        = reg.Create();
+    auto [matAsset, mat] = AcquireProceduralMaterial(gfx, assets, params);
     const auto worldMat  = SpawnMatrix(params);
 
     reg.Add(e, Components::NameComponent {.name = String64(std::string(shapeName) + "_" + std::to_string(e.index))});
@@ -591,18 +568,16 @@ auto CreateSphereInternal(
     const SpawnParams&              params,
     bool                            buildBLAS
 ) -> std::expected<Entity, ErrorCode> {
-    SpawnParams resolved = params;
-    resolved.color       = ResolvePrimitiveColor(params, FVec4 {0.8f, 0.4f, 0.2f, 1.0f});
     const float maxScale = std::max({params.scale.x, params.scale.y, params.scale.z});
     auto        meshAssetRes = AcquireProceduralMesh(
         gfx, assets,
-        ProceduralMeshRecipe {.shape = ProceduralShape::Sphere, .dimensions = FVec3 {radius, 0.0f, 0.0f}, .color = resolved.color, .buildBLAS = buildBLAS}
+        ProceduralMeshRecipe {.shape = ProceduralShape::Sphere, .dimensions = FVec3 {radius, 0.0f, 0.0f}, .buildBLAS = buildBLAS}
     );
     if (!meshAssetRes) [[unlikely]] {
         return std::unexpected(meshAssetRes.error());
     }
 
-    return SpawnPrimitive(gfx, assets, reg, pc, "Sphere", *meshAssetRes, radius * maxScale * 2.0f, Physics::Sphere {radius * maxScale}, resolved);
+    return SpawnPrimitive(gfx, assets, reg, pc, "Sphere", *meshAssetRes, radius * maxScale * 2.0f, Physics::Sphere {radius * maxScale}, params);
 }
 
 auto CreateCylinderInternal(
@@ -615,13 +590,11 @@ auto CreateCylinderInternal(
     const SpawnParams&              params,
     bool                            buildBLAS
 ) -> std::expected<Entity, ErrorCode> {
-    SpawnParams resolved = params;
-    resolved.color       = ResolvePrimitiveColor(params, FVec4 {0.8f, 0.4f, 0.2f, 1.0f});
     const float maxScale = std::max({params.scale.x, params.scale.y, params.scale.z});
     auto        meshAssetRes = AcquireProceduralMesh(
         gfx, assets,
         ProceduralMeshRecipe {
-            .shape = ProceduralShape::Cylinder, .dimensions = FVec3 {radius, height, 0.0f}, .color = resolved.color, .buildBLAS = buildBLAS
+            .shape = ProceduralShape::Cylinder, .dimensions = FVec3 {radius, height, 0.0f}, .buildBLAS = buildBLAS
         }
     );
     if (!meshAssetRes) [[unlikely]] {
@@ -630,7 +603,7 @@ auto CreateCylinderInternal(
 
     return SpawnPrimitive(
         gfx, assets, reg, pc, "Cylinder", *meshAssetRes, std::max(radius, height * 0.5f) * maxScale * 2.0f,
-        Physics::Cylinder {height * 0.5f * maxScale, radius * maxScale}, resolved
+        Physics::Cylinder {height * 0.5f * maxScale, radius * maxScale}, params
     );
 }
 
@@ -644,13 +617,11 @@ auto CreateConeInternal(
     const SpawnParams&              params,
     bool                            buildBLAS
 ) -> std::expected<Entity, ErrorCode> {
-    SpawnParams resolved = params;
-    resolved.color       = ResolvePrimitiveColor(params, FVec4 {0.8f, 0.4f, 0.2f, 1.0f});
     const float maxScale = std::max({params.scale.x, params.scale.y, params.scale.z});
     auto        meshAssetRes = AcquireProceduralMesh(
         gfx, assets,
         ProceduralMeshRecipe {
-            .shape = ProceduralShape::Cone, .dimensions = FVec3 {radius, height, 0.0f}, .color = resolved.color, .buildBLAS = buildBLAS
+            .shape = ProceduralShape::Cone, .dimensions = FVec3 {radius, height, 0.0f}, .buildBLAS = buildBLAS
         }
     );
     if (!meshAssetRes) [[unlikely]] {
@@ -659,7 +630,7 @@ auto CreateConeInternal(
 
     return SpawnPrimitive(
         gfx, assets, reg, pc, "Cone", *meshAssetRes, std::max(radius, height * 0.5f) * maxScale * 2.0f,
-        Physics::Cylinder {height * 0.5f * maxScale, radius * 0.5f * maxScale}, resolved
+        Physics::Cylinder {height * 0.5f * maxScale, radius * 0.5f * maxScale}, params
     );
 }
 
@@ -669,27 +640,21 @@ auto CreatePlaneInternal(
     ECS::Registry&                  reg,
     ZHLN::Optional<PhysicsContext&> pc,
     float                           extent,
-    ZHLN::FVec4                     color,
     const SpawnParams&              params,
     bool                            buildBLAS
 ) -> std::expected<Entity, ErrorCode> {
-    const FVec4 planeColor = params.hasColorOverride
-                                 ? params.color
-                                 : (color.w >= 0.0f ? color : ResolvePrimitiveColor(params, FVec4 {0.6f, 0.6f, 0.6f, 1.0f}));
-    const float maxScale   = std::max({std::abs(params.scale.x), std::abs(params.scale.y), std::abs(params.scale.z)});
+    const float maxScale = std::max({std::abs(params.scale.x), std::abs(params.scale.y), std::abs(params.scale.z)});
     auto meshAssetRes = AcquireProceduralMesh(
         gfx, assets,
-        ProceduralMeshRecipe {.shape = ProceduralShape::Plane, .dimensions = FVec3 {extent, 0.0f, 0.0f}, .color = planeColor, .buildBLAS = buildBLAS}
+        ProceduralMeshRecipe {.shape = ProceduralShape::Plane, .dimensions = FVec3 {extent, 0.0f, 0.0f}, .buildBLAS = buildBLAS}
     );
     if (!meshAssetRes) [[unlikely]] {
         return std::unexpected(meshAssetRes.error());
     }
     const AssetID meshAsset = *meshAssetRes;
 
-    Entity      e              = reg.Create();
-    const float planeRoughness = params.hasRoughnessOverride ? params.roughness : 0.35f;
-    const float planeMetallic  = params.hasMetallicOverride ? params.metallic : 0.15f;
-    auto [matAsset, mat]       = AcquireProceduralMaterial(gfx, assets, params, planeColor, planeRoughness, planeMetallic);
+    Entity               e        = reg.Create();
+    auto [matAsset, mat] = AcquireProceduralMaterial(gfx, assets, params);
     const auto worldMat  = SpawnMatrix(params);
 
     reg.Add(e, Components::NameComponent {.name = String64("Plane_" + std::to_string(e.index))});

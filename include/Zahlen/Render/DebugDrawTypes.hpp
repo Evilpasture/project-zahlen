@@ -3,7 +3,8 @@
 #pragma once
 
 // Fixed-layout authoring values. No frame containers or backend headers.
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Render/ParticleEmitterDesc.hpp>
 

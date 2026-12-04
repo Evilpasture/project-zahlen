@@ -145,7 +145,7 @@ struct NonCopyableValue {
 };
 
 struct ZHLN_ANNOTATION(ZHLN::Test::Priority<10> {}) FrameworkFixtureSuiteA {
-    using Result = std::expected<void, ZHLN::ErrorCode>;
+    using Result = std::expected<void, ZHLN::Test::TestFailure>;
 
     // Public helper taking non-fixture parameters: must NOT be collected as a test case.
     auto check_sum_helper(int a, int b) -> Result {
@@ -203,7 +203,7 @@ struct ZHLN_ANNOTATION(ZHLN::Test::Priority<10> {}) FrameworkFixtureSuiteA {
 };
 
 struct ZHLN_ANNOTATION(ZHLN::Test::Priority<11> {}) ZHLN_ANNOTATION(ZHLN::Test::UseFixtures<TrackedSuiteAmbientFixture> {}) FrameworkFixtureSuiteB {
-    using Result = std::expected<void, ZHLN::ErrorCode>;
+    using Result = std::expected<void, ZHLN::Test::TestFailure>;
 
     auto suite_b_keeps_session_and_rotates_suite_fixture(
         TrackedFunctionFixture& fn,
@@ -233,7 +233,7 @@ struct ZHLN_ANNOTATION(ZHLN::Test::Priority<11> {}) ZHLN_ANNOTATION(ZHLN::Test::
 };
 
 struct ZHLN_ANNOTATION(ZHLN::Test::Priority<12> {}) FrameworkParametrizeAndExpectSuite {
-    using Result = std::expected<void, ZHLN::ErrorCode>;
+    using Result = std::expected<void, ZHLN::Test::TestFailure>;
 
     ZHLN_ANNOTATION(ZHLN::Test::Cases {
         ZHLN::Test::Case {"alpha", 5, SamplePixelLayout::Rgba8},
@@ -421,7 +421,7 @@ void test_free_function_parametrized_rows(
 
 namespace ZHLN_ANNOTATION(Tags<"phase3_ns"> {}) MarkedSubgroup {
 
-auto test_free_function_enclosing_namespace_marks_and_expected_return(const CaseInfo& info) -> std::expected<void, ZHLN::ErrorCode> {
+auto test_free_function_enclosing_namespace_marks_and_expected_return(const CaseInfo& info) -> std::expected<void, ZHLN::Test::TestFailure> {
     Expect(info.caseName) == std::string_view {"test_free_function_enclosing_namespace_marks_and_expected_return"};
     Expect(info.filePath.ends_with("TestTestFramework.cpp"));
     return {};

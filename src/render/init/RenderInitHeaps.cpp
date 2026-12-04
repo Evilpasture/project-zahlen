@@ -7,7 +7,7 @@
 #include "render/Resources.hpp"
 #include <ShaderBindings.hpp>
 #include <Zahlen/Core/Hash.hpp>
-#include <Zahlen/Error.hpp>
+#include <core/Error.hpp>
 #include <Zahlen/Log.hpp>
 #include <array>
 #include <cstring>

@@ -215,6 +215,14 @@ configure_file("${CMAKE_CURRENT_SOURCE_DIR}/include/Zahlen/Version.hpp.in"
     "${ZHLN_GENERATED_INCLUDE_DIR}/Zahlen/Version.hpp" @ONLY)
 include_directories(BEFORE SYSTEM "${ZHLN_GENERATED_INCLUDE_DIR}")
 
+# src/ is a build-only include root: it carries the engine's private headers
+# (src/core/Error*.hpp, the render/vulkan subdirectories) that in-tree
+# producers share and that are never installed. zahlen_render and zahlen_vulkan
+# already exported it; making it global means a plugin, sample or test resolves
+# <core/...> the same way the engine does, instead of through a per-target
+# list that drifts.
+include_directories(${CMAKE_CURRENT_SOURCE_DIR}/src)
+
 if(ZHLN_HAS_PYTHON)
     execute_process(
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/version_test.py" --check
@@ -340,7 +348,7 @@ else()
     message(STATUS "ZHLN_BUILD_RENDER=OFF: skipping Vulkan, Slang shader compilation, and zahlen_render GPU passes (linking world-only null RenderContext)")
 endif()
 add_subdirectory(src/threading)
-add_subdirectory(src/filesystem)
+add_subdirectory(extensions/FileSystem)
 add_subdirectory(src/physics)
 add_subdirectory(src/ecs)
 add_subdirectory(src/audio)
@@ -497,9 +505,9 @@ add_subdirectory(src/render)
 #      on zahlen_engine, every internal sub-library whose objects enter it, and
 #      every vendored static dependency (Jolt, miniaudio, meshoptimizer,
 #      SPIRV-Reflect, vendored GLFW).
-#   2. Archive sealing (-Wl,--exclude-libs,ALL on ELF and MinGW; sub-libraries
-#      that own ZHLN_API definitions -- zahlen_threading, zahlen_filesystem,
-#      are OBJECT targets so their exports enter directly while
+#   2. Archive sealing (-Wl,--exclude-libs,ALL on ELF and MinGW; the one
+#      sub-library that owns ZHLN_API definitions -- zahlen_threading -- is an
+#      OBJECT target so its exports enter directly while
 #      every STATIC archive's symbols are forced hidden, including system .a
 #      dependencies and C++ stdlib weak helpers).
 #   3. Explicit linker export allowlist (cmake/zahlen_engine.map on ELF,
@@ -538,8 +546,7 @@ if(ZHLN_ENABLE_PCH AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     target_precompile_headers(
       zahlen_engine PRIVATE
       "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/include/Zahlen/Math/Math3D.hpp>"
-      "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/include/Zahlen/Log.hpp>"
-      "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/include/Zahlen/Error.hpp>")
+      "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/include/Zahlen/Log.hpp>")
 endif()
 
 
@@ -549,7 +556,6 @@ target_link_libraries(
           zahlen_window
           zahlen_physics
           zahlen_threading
-          zahlen_filesystem
           zahlen_ecs
           zahlen_audio
           meshoptimizer
@@ -573,7 +579,6 @@ set(ZHLN_ENGINE_LIB_TARGETS
     zahlen_window
     zahlen_physics
     zahlen_threading
-    zahlen_filesystem
     zahlen_ecs
     zahlen_audio
     zahlen_miniaudio)

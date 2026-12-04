@@ -12,7 +12,6 @@
 #include <Zahlen/Core/Reflection/Enums.hpp>
 #include <Zahlen/Core/Reflection/Structs.hpp>
 #include <Zahlen/Core/String.hpp>
-#include <Zahlen/Error.hpp>
 #include <charconv>
 #include <cmath>
 #include <concepts>
@@ -85,9 +84,13 @@ class ConfigCli {
     }
 
     [[nodiscard]] auto Flags() const noexcept -> std::span<const CliFlag> { return _flags; }
+    // The failure is a value: the verdict and the token it is about. The caller
+    // prints it, once, wherever its own error line lives.
     [[nodiscard]] auto Parse(std::span<char* const> args, const CliParseConfig& options = {}) const
-        -> std::expected<CliParseResult, CommandLineError> {
-        if (_duplicate) return std::unexpected(CommandLineError::DuplicateFlag);
+        -> std::expected<CliParseResult, CliFailure> {
+        if (_duplicate) {
+            return std::unexpected(CliFailure {.code = CommandLineError::DuplicateFlag, .token = {}});
+        }
         return ParseCli(args, _flags, options);
     }
 
@@ -216,6 +219,9 @@ class ConfigCli {
                 if (enumChoices) _ownedText.push_back(std::move(enumChoices));
             } else if constexpr (std::same_as<Field, std::span<const uint8_t>>) {
                 // Binary data has no textual CLI representation; use C++ config.
+            } else if constexpr (std::is_pointer_v<Field>) {
+                // Callback handles and opaque pointers have no textual CLI
+                // representation; use C++ config.
             } else if constexpr (std::is_aggregate_v<Field> && std::is_class_v<Field>) {
                 Bind(Reflect::MemberValue<member>(target), prefix + Kebab(name) + "-");
             } else {
@@ -237,9 +243,12 @@ struct EngineCliResult {
 
 // One host-side binding for apps, Kernel tools and bespoke samples. Extra
 // flags are game-specific; duplicate keys (including reflected keys) fail.
+// A rejected command line comes back typed: CliFailure names the verdict and the
+// token, and the parser prints no error line of its own -- so a host that reports
+// through AppFailure and App::ExitStatus says it once, in full.
 [[nodiscard]] auto ParseEngineConfig(
     std::span<char* const> args, EngineConfig& config, std::span<const CliFlag> extraFlags = {},
     CliParseConfig parseConfig = {}
-) -> std::expected<EngineCliResult, ErrorCode>;
+) -> std::expected<EngineCliResult, CliFailure>;
 
 } // namespace ZHLN

@@ -19,7 +19,7 @@
 // folded at the frame boundary it is still the same fact, and that is the
 // spelling the recovery path holds.
 
-#include <Zahlen/Core/ErrorCode.hpp>
+#include <core/ErrorCode.hpp>
 #include <Zahlen/Render/FrameResult.hpp>
 
 #include "vulkan/core/RenderCore.hpp"                  // VulkanCallError

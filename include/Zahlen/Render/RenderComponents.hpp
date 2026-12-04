@@ -11,7 +11,8 @@
 // drawn (ShapeKind, the bake-ownership bits) are in Render/SceneValues.hpp so a
 // light-bake tool can include the vocabulary without the components.
 
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Math/Camera.hpp>

@@ -21,13 +21,13 @@
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/ConfigCli.hpp>
-#include <Zahlen/Error.hpp>
 #include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Engine/Clock.hpp>
-#include <Zahlen/FileSystem/Paths.hpp>
+#include <FileSystem/Paths.hpp>
+#include <Zahlen/HostAssets.hpp>
 #include <Zahlen/Input/Input.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Angles.hpp>
@@ -62,7 +62,6 @@ using ZHLN::Quat;
 #include <utility>
 #include <vector>
 #include <Zahlen/COM/LoggerView.hpp>
-
 
 namespace {
 
@@ -341,31 +340,31 @@ auto BuildProceduralArena(ZHLN::COM::IEngine& engine, ZHLN::Terrain::System& ter
     }
 
     // 3. Center Platform
-    (void)engine.Assets()->SpawnStatic(
+    engine.Assets()->SpawnStatic(
         ZHLN::COM::BoxMeshDesc {.halfExtents = {10.0f, 0.50f, 10.0f}},
         ZHLN::Physics::Pose {.position = {0.0, 0.50, 0.0}},
-        ZHLN::COM::SpawnVisualOverride {.color = FVec4 {0.32f, 0.34f, 0.38f, 1.0f}, .roughness = 0.50f}
+        ZHLN::COM::MaterialConfig::Basic(FVec4 {0.32f, 0.34f, 0.38f, 1.0f}, 0.50f)
     );
 
     // 4. 30-Degree Grounding Test Ramp
-    (void)engine.Assets()->SpawnStatic(
+    engine.Assets()->SpawnStatic(
         ZHLN::COM::BoxMeshDesc {.halfExtents = {4.5f, 0.18f, 2.2f}},
         ZHLN::Physics::Pose {
             .position = {-14.0, 2.75, 5.0},
             .rotation = Quat::FromAxisAngle(FVec3::UnitZ(), ZHLN::DegF{30.0f}.ToRadians()),
         },
-        ZHLN::COM::SpawnVisualOverride {.color = FVec4 {0.25f, 0.50f, 0.72f, 1.0f}, .roughness = 0.55f}
+        ZHLN::COM::MaterialConfig::Basic(FVec4 {0.25f, 0.50f, 0.72f, 1.0f}, 0.55f)
     );
 
     // 5. Stepping Stones
     for (int i = 0; i < 6; ++i) {
         float stepHeight = 0.20f + (static_cast<float>(i) * 0.10f);
-        (void)engine.Assets()->SpawnStatic(
+        engine.Assets()->SpawnStatic(
             ZHLN::COM::BoxMeshDesc {.halfExtents = {1.0f, stepHeight * 0.5f, 1.0f}},
             ZHLN::Physics::Pose {
                 .position = {12.0 + (static_cast<double>(i) * 2.5), static_cast<double>(stepHeight * 0.5f), -4.0}
             },
-            ZHLN::COM::SpawnVisualOverride {.color = FVec4 {0.65f, 0.40f, 0.20f, 1.0f}, .roughness = 0.45f}
+            ZHLN::COM::MaterialConfig::Basic(FVec4 {0.65f, 0.40f, 0.20f, 1.0f}, 0.45f)
         );
     }
 
@@ -381,12 +380,12 @@ auto BuildProceduralArena(ZHLN::COM::IEngine& engine, ZHLN::Terrain::System& ter
          {.x = 14.0f, .z = -16.0f, .width = 2.0f, .height = 8.0f, .color = {0.28f, 0.38f, 0.52f, 1.0f}}}
     };
     for (const auto& p: pillars) {
-        (void)engine.Assets()->SpawnStatic(
+        engine.Assets()->SpawnStatic(
             ZHLN::COM::BoxMeshDesc {.halfExtents = {p.width * 0.5f, p.height * 0.5f, p.width * 0.5f}},
             ZHLN::Physics::Pose {
                 .position = {static_cast<double>(p.x), static_cast<double>(p.height * 0.5f), static_cast<double>(p.z)}
             },
-            ZHLN::COM::SpawnVisualOverride {.color = p.color}
+            ZHLN::COM::MaterialConfig::Basic(p.color)
         );
     }
 
@@ -431,7 +430,7 @@ auto CreateTestHandgun(ZHLN::COM::IEngine& engine, ZHLN::Entity player, float it
                 .metallic  = metallic,
                 .roughness = 0.32f,
             }
-        ).ValueOr(ZHLN::Entity {});
+        );
         if (!part.IsValid()) {
             return;
         }
@@ -593,7 +592,7 @@ auto AttachCharacterRig(
             prefabHash.raw,
             ZHLN::Physics::Pose {.position = {0.0, 1.20, 0.0}},
             ZHLN::COM::PrefabSpawnFlags::Animate
-        ).value_or(std::vector<ZHLN::Entity> {});
+        );
         const auto writtenCount = static_cast<uint32_t>(parts.size());
 
         // Re-parent every returned visual mesh part directly under the player
@@ -669,6 +668,15 @@ auto main(int argc, char* argv[]) -> int {
     }
 
     auto engine = std::move(*engineRes);
+
+    // The host owns the mounts and the formats. The engine caches what an
+    // importer registers and never sees a path -- there is nothing to hand it.
+    auto hostAssets = ZHLN::Host::HostAssets::Create();
+    if (!hostAssets) {
+        std::println(stderr, "Failed to create the host asset context.");
+        return EXIT_FAILURE;
+    }
+
     if (!engineConfig.headless) {
         engine->FocusWindow(engine->PrimaryWindow());
     }
@@ -685,9 +693,9 @@ auto main(int argc, char* argv[]) -> int {
     std::optional<ZHLN::GLTF::Document>       prefabDoc;
     ZHLN::GLTF::Asset                         prefabAsset {};
     std::optional<ZHLN::Animation::PrefabRig> rigInfo;
-    auto&                                     assets         = *engine->Assets();
+    auto&                                     files          = *hostAssets;
     std::string                               rigVirtualPath = std::string(rigPath);
-    if (!assets.VirtualFileExists(std::string_view(rigVirtualPath))) {
+    if (!files.VirtualFileExists(std::string_view(rigVirtualPath))) {
         std::filesystem::path hostPath(rigPath);
         if (!std::filesystem::exists(hostPath)) {
             if (const auto found = ZHLN::FS::Paths::FindDataFile("resources/assets/" + std::string(rigPath))) {
@@ -696,11 +704,11 @@ auto main(int argc, char* argv[]) -> int {
         }
         if (std::filesystem::exists(hostPath)) {
             const std::string dir = (hostPath.has_parent_path() ? hostPath.parent_path() : std::filesystem::current_path()).string();
-            (void)assets.MountDirectory(std::string_view(dir), ZHLN::COM::MountDirectoryOptions {.virtualPrefix = "rig"});
+            (void)files.MountDirectory(std::string_view(dir), "rig", false);
             rigVirtualPath = "rig/" + hostPath.filename().string();
         }
     }
-    if (auto decoded = ZHLN::GLTF::Read(assets, rigVirtualPath)) {
+    if (auto decoded = ZHLN::GLTF::Read(files, rigVirtualPath)) {
         for (const auto& warning : decoded->warnings)
             ZHLN::Log<ZHLN::LogSeverity::Warning>("glTF: {}", warning);
         if (auto uploaded = ZHLN::GLTF::Upload(*engine->Assets(), *engine->Graphics(), *decoded)) {
@@ -734,7 +742,7 @@ auto main(int argc, char* argv[]) -> int {
         ZHLN::Physics::CharacterBody {
             .position         = {0.0, 1.20, 0.0},
             .supportingVolume = ZHLN::Physics::Plane {{0.0f, 1.0f, 0.0f}, -dualShapeConfig.GetLifterOffsetY()},
-        }).value;
+        }).Value();
     const ZHLN::Entity player = engine->Entities()->Spawn(
         ZHLN::Components::TransformComponent {.position = {0.0f, 1.20f, 0.0f}},
         ZHLN::Components::CharacterBodyComponent {.bodyID = playerBody}
@@ -857,7 +865,7 @@ auto main(int argc, char* argv[]) -> int {
 
         const auto result = engine->Tick(dt);
         if (!result.HasValue()) {
-            ZHLN::COM::LoggerView{engine->Logger()}.Error("frame failed: {}", result.error);
+            ZHLN::COM::LoggerView{engine->Logger()}.Error("frame failed: {}", result.Error());
             break;
         }
     }

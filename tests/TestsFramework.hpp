@@ -8,9 +8,8 @@
 #include <Zahlen/Core/Description.hpp>
 #include <Zahlen/Core/Print.hpp>
 #include <Zahlen/Core/Reflection/Class.hpp>
+#include <Zahlen/Core/Reflection/Enums.hpp>
 #include <Zahlen/Core/Reflection/Utilities.hpp>
-#include <Zahlen/Error.hpp>
-#include <Zahlen/COM/IErrorRegistry.hpp>
 #include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/Threading/Mutex.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
@@ -34,6 +33,7 @@
 #include <fstream>
 #include <limits>
 #include <optional>
+#include <print>
 #include <source_location>
 #include <span>
 #include <string>
@@ -667,11 +667,94 @@ inline auto CaptureHub() noexcept -> COM::ILoggerHub* {
     return g_deviceLost.load(std::memory_order::relaxed);
 }
 
-// Internal to the framework: this is what the runner seeds a result with
-// before invoking a case. Timeouts instead exit the process with status 124.
-// It is deliberately NOT what a test returns — a test that reports this
-// declined to say what went wrong. Callers define their own error enum and
-// return that; see the Expectations comment.
+// What a test case returns when it fails.
+//
+// A suite declares its own failure enum -- OptionalTestError, CDNTestError,
+// whatever the file is about -- and returns `std::expected<void, ThatEnum>`.
+// This is the type that lets it stay that way: any enum converts in, so the
+// framework can carry the failure without every suite agreeing on one error
+// model, and without reaching for the engine's private error type (tests talk
+// to the engine through its public headers only).
+//
+// Copying the enumerator's reflected name at construction is the whole trick:
+// two words of view into the compile-time table, an ordinal for equality, no
+// allocation, nothing registered anywhere.
+class TestFailure {
+  public:
+    constexpr TestFailure() noexcept = default;
+
+    template <typename E>
+        requires std::is_enum_v<E>
+    constexpr TestFailure(E value) noexcept
+        : _category {CategoryName<E>()},
+          _name {ZHLN::Reflect::EnumToString(value)},
+          _message {ZHLN::Reflect::EnumToMessage(value)},
+          _ordinal {static_cast<uint64_t>(std::to_underlying(value))} {}
+
+    // Same enumerator of the same enum, which is what a suite compares against
+    // (`res.error() != MySuiteError::X`).
+    template <typename E>
+        requires std::is_enum_v<E>
+    [[nodiscard]] constexpr auto operator==(E value) const noexcept -> bool {
+        return _category == CategoryName<E>() && _ordinal == static_cast<uint64_t>(std::to_underlying(value));
+    }
+
+    [[nodiscard]] constexpr auto Category() const noexcept -> std::string_view {
+        return _category;
+    }
+    [[nodiscard]] constexpr auto Name() const noexcept -> std::string_view {
+        return _name;
+    }
+    [[nodiscard]] constexpr auto Message() const noexcept -> std::string_view {
+        return _message;
+    }
+
+    // "Enum::Member: message". Built only when a failure is reported, never on
+    // the pass path.
+    [[nodiscard]] auto Describe() const -> std::string {
+        if (_category.empty()) {
+            return "unspecified failure";
+        }
+        if (_name.empty()) {
+            return std::string(_category);
+        }
+        return std::format("{}::{}: {}", _category, _name, _message);
+    }
+
+  private:
+    // ScopedTypeName is consteval, so it may only be called where a constant is
+    // required. Routing it through here keeps the call site inside a constant
+    // expression while leaving the surrounding constructor constexpr.
+    template <typename E>
+    static consteval auto CategoryName() noexcept -> std::string_view {
+        return ZHLN::Reflect::ScopedTypeName<E>();
+    }
+
+    std::string_view _category {};
+    std::string_view _name {};
+    std::string_view _message {};
+    uint64_t         _ordinal = 0;
+};
+
+// So a failing case can be printed with `{}` like any other value.
+//
+// The specialization has to live in ::std, and ::std cannot be reached from
+// inside another namespace: `namespace std { }` written here while ZHLN::Test is
+// open declares ZHLN::Test::std, which has no `formatter` primary -- so the
+// namespace closes, the specialization lands where it belongs, and it reopens.
+} // namespace ZHLN::Test
+
+namespace std {
+template <>
+struct formatter<ZHLN::Test::TestFailure, char>: formatter<std::string, char> {
+    auto format(const ZHLN::Test::TestFailure& failure, format_context& ctx) const {
+        return formatter<std::string, char>::format(failure.Describe(), ctx);
+    }
+};
+} // namespace std
+
+namespace ZHLN::Test {
+
 enum class TestFrameworkError : uint8_t {
     AssertionFailed ZHLN_ANNOTATION(ZHLN::Description<"One or more assertions failed in this test. "> {}) = 1,
 };
@@ -1321,9 +1404,9 @@ inline void ClearFailedTestSummaries() noexcept {
 }
 
 template <typename T>
-concept ErrorCodeTestResult = requires(T t) {
+concept FailureTestResult = requires(T t) {
     { t.has_value() } -> std::convertible_to<bool>;
-    { t.error() } -> std::convertible_to<ZHLN::ErrorCode>;
+    { t.error() } -> std::convertible_to<TestFailure>;
 };
 
 template <typename T>
@@ -1333,7 +1416,7 @@ concept StringTestResult = requires(T t) {
 };
 
 template <typename T>
-concept TestResult = ErrorCodeTestResult<T> || StringTestResult<T>;
+concept TestResult = FailureTestResult<T> || StringTestResult<T>;
 
 template <typename T>
 concept FreeTestReturnType = std::is_void_v<T> || TestResult<T>;
@@ -2156,6 +2239,11 @@ inline auto ParseRunnerOptions(int argc, char** argv) -> RunnerOptions {
         }
     );
     if (!parsed) {
+        // The tokenizer reports a value and prints no error line, so the worker
+        // says what it was given: the verdict, and the token it choked on.
+        // std::println, not ZHLN::Println: the latter's type-erased formatter only
+        // knows primitives and strings, and would print "?" for a CliFailure.
+        std::println(stderr, "Error: {}", parsed.error());
         opts.parseFailed = true;
         return opts;
     }
@@ -2363,10 +2451,9 @@ struct CaseDescriptor {
     auto (*invoke)(void* receiver, FixtureRuntimeContext& fixtures) -> CaseInvokeOutcome = nullptr;
 };
 
-// Error text is compile-time anchored (Zahlen/Core/ErrorDescribe.hpp):
-// constructing any ErrorCode from an enum anchors its category into the
-// one engine-owned table, so std::format("{}", code) renders
-// "Category::Name: message" anywhere -- no seeding registry needed here.
+// A failure is reported from the enumerator's own reflection entry, which is
+// where its Description annotation lives -- nothing is registered and no engine
+// header is involved (see TestFailure).
 
 template <typename ReturnType>
 auto ConvertTestReturn(ReturnType&& res) -> CaseInvokeOutcome {
@@ -2375,9 +2462,13 @@ auto ConvertTestReturn(ReturnType&& res) -> CaseInvokeOutcome {
     }
 
     CaseInvokeOutcome out {.ok = false};
-    if constexpr (ErrorCodeTestResult<ReturnType>) {
-        if (res.error() != TestFrameworkError::AssertionFailed) {
-            out.fatalBanner  = std::format("test failure: {}", res.error());
+    if constexpr (FailureTestResult<ReturnType>) {
+        // Normalised first: a suite may return the failure directly as its own
+        // enum, so `error()` is not necessarily a TestFailure already, and two
+        // unrelated enums never compare.
+        const TestFailure failure {res.error()};
+        if (!(failure == TestFrameworkError::AssertionFailed)) {
+            out.fatalBanner  = std::format("test failure: {}", failure.Describe());
             out.fatalSummary = out.fatalBanner;
         }
     } else if constexpr (StringTestResult<ReturnType>) {

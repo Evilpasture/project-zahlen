@@ -10,6 +10,7 @@
 #include "vulkan/pipeline/HeapBindings.hpp"
 #include <algorithm>
 #include <array>
+#include <core/ErrorCode.hpp>
 #include <cstdint>
 #include <span>
 

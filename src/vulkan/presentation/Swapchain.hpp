@@ -8,7 +8,7 @@
 #include "vulkan/core/PhysicalDevice.hpp"
 #include "vulkan/memory/ImageSlice.hpp"
 #include <Zahlen/Core/Description.hpp>
-#include <Zahlen/Core/ErrorCode.hpp>
+#include <core/ErrorCode.hpp>
 #include <expected>
 #include <span>
 #include <vector>

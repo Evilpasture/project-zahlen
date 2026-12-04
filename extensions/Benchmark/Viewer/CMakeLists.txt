@@ -74,6 +74,10 @@ target_link_libraries(${TARGET_NAME} PRIVATE
     zahlen_widgets
 )
 
+# FrameTelemetry.cpp opens a trace through the host filesystem archive, which
+# is no longer part of libzahlen_engine.
+target_link_libraries(${TARGET_NAME} PRIVATE zahlen_filesystem)
+
 # Public headers are included as <Benchmark/Viewer/...> by consumers, so the
 # extensions root is the include path this target publishes, like its parent.
 target_include_directories(${TARGET_NAME} PUBLIC

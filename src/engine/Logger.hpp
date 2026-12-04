@@ -39,8 +39,6 @@ class Logger {
     [[nodiscard]] auto          MinimumSeverity() const noexcept -> LogSeverity;
 
     void AddConsoleSink(bool colorize, bool useStdErr);
-    // Takes ownership of `file` (closed on destruction).
-    void AddFileSink(std::FILE* file, bool colorize);
 
     // External sinks are plain LogSink values, so the engine forwards to any
     // other logger (a host hub, a test capture) without naming COM.

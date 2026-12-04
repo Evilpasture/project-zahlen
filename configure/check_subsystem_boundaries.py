@@ -3,7 +3,8 @@
 
 The supported cross-subsystem C++ surface lives in include/Zahlen/ (plus
 explicit internal seams such as src/vulkan for src/render and the header-only
-src/presentation seam shared by src/window and src/render).
+src/presentation seam shared by src/window and src/render, plus src/core/, the
+private half of the Core layer, which every layer may depend on).
 
 In addition to private-header resolution (including bare includes resolved via
 private target_include_directories), this check enforces that src/render/ and
@@ -32,11 +33,23 @@ VULKAN_BUILD_MODE_TOKEN_RE = re.compile(r"\b(?:isDev|isDebug|ZHLN_DEV_MODE|ZHLN_
 
 # Explicit internal src/<owner> -> src/<dependency> seam allowlist.
 ALLOWED_INTERNAL_SUBSYSTEM_DEPS: dict[str, frozenset[str]] = {
-    "engine": frozenset({"render", "physics", "audio", "window", "ecs", "filesystem", "presentation"}),
+    # No "filesystem": the engine reads no files at all -- the host opens them
+    # through its own COM::IAssetFileProvider -- and extensions/FileSystem/ is a
+    # library that libzahlen_engine does not link.
+    "engine": frozenset({"render", "physics", "audio", "window", "ecs", "presentation"}),
     "ecs": frozenset({"engine"}),
     "render": frozenset({"vulkan", "presentation"}),
     "window": frozenset({"presentation"}),
 }
+# src/core/ is the private half of the Core layer -- Core's own out-of-line
+# sources (Pages.cpp, SharedLibrary.cpp) plus the error model the public surface
+# no longer exposes. Core is the bottom of the layering, the one thing every
+# other layer may depend on, so it is not a cross-subsystem edge: it is the
+# mirror of include/Zahlen/Core/, one level down and never installed. Anything
+# with a real owner (render, engine, vulkan, ...) still has to go through the
+# seam allowlist below.
+SHARED_LAYER_ROOTS: frozenset[str] = frozenset({"core"})
+
 ALLOWED_INTERNAL_HEADER_EXCEPTIONS: frozenset[tuple[str, str, str]] = frozenset(
     {
         ("window", "engine", "tty/TTYBackend.hpp"),
@@ -46,7 +59,7 @@ ALLOWED_INTERNAL_HEADER_EXCEPTIONS: frozenset[tuple[str, str, str]] = frozenset(
 # Public include/Zahlen/* headers that render/vulkan must never consume, keeping
 # libzahlen_render.a free of zahlen_window and zahlen_filesystem symbol edges.
 FORBIDDEN_RENDER_PUBLIC_INCLUDES: tuple[str, ...] = (
-    "Zahlen/FileSystem/",
+    "FileSystem/",
     "filesystem/",
     # Current spellings. `Zahlen/Window/` is the whole directory: a render TU may
     # not reach a window backend header at all, so there is no per-header entry.
@@ -56,7 +69,7 @@ FORBIDDEN_RENDER_PUBLIC_INCLUDES: tuple[str, ...] = (
 )
 
 FORBIDDEN_RENDER_CMAKE_TOKENS_RE = re.compile(
-    r"\b(?:zahlen_window|zahlen_filesystem)\b|src/(?:window|filesystem)\b"
+    r"\b(?:zahlen_window|zahlen_filesystem)\b|src/window\b|extensions/FileSystem\b"
 )
 
 
@@ -132,6 +145,8 @@ def resolved_source_includes(
 
 def is_allowed_internal_dep(owner: str, dependency: str, target_header: Path) -> bool:
     if dependency == owner:
+        return True
+    if dependency in SHARED_LAYER_ROOTS:
         return True
     if dependency in ALLOWED_INTERNAL_SUBSYSTEM_DEPS.get(owner, frozenset()):
         return True

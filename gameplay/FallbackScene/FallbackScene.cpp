@@ -123,7 +123,7 @@ void DefaultPreset::ClearFallback() noexcept {
     _animate    = true;
 }
 
-void DefaultPreset::BuildFallbackScene(COM::IEngine& engine, Scene::InstantiateOptions options) {
+void DefaultPreset::BuildFallbackScene(COM::IEngine& engine, COM::IAssetImporters& importers, Scene::InstantiateOptions options) {
     if (_active && _owner.Get() == &engine)
         return;
     ClearFallback();
@@ -140,7 +140,7 @@ void DefaultPreset::BuildFallbackScene(COM::IEngine& engine, Scene::InstantiateO
     auto description = FallbackScene();
     if (!options.buildBLAS)
         description.environment.enableRTR = false;
-    const auto instance = Scene::Instantiate(engine, description, options);
+    const auto instance = Scene::Instantiate(engine, description, importers, options);
     if (!instance) {
         // Reaching here means a material could not be created or a prefab did
         // not resolve -- the description itself is compiled in, so there is
@@ -194,7 +194,7 @@ void DefaultPreset::Update(COM::IEngine& engine, float dt) {
 
 auto DefaultPreset::DrawUI(COM::IEngine& engine, HostUI& hostUI, float dt) -> COM::Result<void> {
     if (!_active || _owner.Get() != &engine)
-        return {};
+        return COM::Success;
     const auto info = engine.Graphics()->Info();
     // 2. IMMEDIATE-MODE CLAY 2D UI EVALUATION
     if (_popup) {
@@ -279,7 +279,7 @@ auto DefaultPreset::DrawUI(COM::IEngine& engine, HostUI& hostUI, float dt) -> CO
         // the frame it belongs to is open (RenderSystem's HUD overlay pass).
         hostUI.Submit(std::move(ui).End());
     }
-    return {};
+    return COM::Success;
 }
 
 } // namespace ZHLN::FallbackScene

@@ -18,7 +18,9 @@
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
+#include <Zahlen/COM/PluginServices.hpp>
 #include <new>
+#include <type_traits>
 
 namespace {
 
@@ -26,7 +28,7 @@ using namespace ZHLN;
 
 class VFXPlugin final : public COM::Implements<VFXPlugin, COM::IAppLayer, VFX::IVfxLayer> {
   public:
-    explicit VFXPlugin(VFX::PluginConfig config) noexcept : _config(config) {}
+    explicit VFXPlugin(VFX::PluginConfig config, COM::IAssetFileProvider* files) noexcept : _config(config), _files(files) {}
 
     // --- COM::IAppLayer ------------------------------------------------------
 
@@ -37,12 +39,12 @@ class VFXPlugin final : public COM::Implements<VFXPlugin, COM::IAppLayer, VFX::I
         if (const auto result = _explosion.Start(*engine); !result) {
             return result.error();
         }
-        _lightning.Start(*engine);
-        return {};
+        _lightning.Start(*engine, _files);
+        return COM::Success;
     }
 
     auto OnTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     auto OnBeforeRender(COM::IEngine* engine, float dt) noexcept -> COM::Result<void> override {
@@ -50,7 +52,7 @@ class VFXPlugin final : public COM::Implements<VFXPlugin, COM::IAppLayer, VFX::I
             return COM::Error::NullArgument;
         }
         if (!_config.enabled) {
-            return {};
+            return COM::Success;
         }
         if (const auto result = _explosion.BeforeRender(*engine, dt); !result) {
             return result.error();
@@ -58,11 +60,11 @@ class VFXPlugin final : public COM::Implements<VFXPlugin, COM::IAppLayer, VFX::I
         if (const auto result = _lightning.BeforeRender(*engine, dt); !result) {
             return result.error();
         }
-        return {};
+        return COM::Success;
     }
 
     auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     void OnStop(COM::IEngine* engine) noexcept override {
@@ -128,6 +130,9 @@ class VFXPlugin final : public COM::Implements<VFXPlugin, COM::IAppLayer, VFX::I
     Explosion::System _explosion {};
     Lightning::System _lightning {};
     VFX::PluginConfig _config {};
+    // The host's provider, from COM::PluginServices: a clip is one virtual-path
+    // read at startup and nothing else here touches a file.
+    COM::IAssetFileProvider* _files = nullptr;
 };
 
 } // namespace
@@ -136,12 +141,20 @@ namespace ZHLN::COM {
 
 ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
     ZHLN::VFX::PluginConfig parsed {};
-    const auto              checked = DispatchInChain<ZHLN::VFX::PluginConfig>(
-        config, [&](const ZHLN::VFX::PluginConfig& value) noexcept { parsed = value; });
+    [[maybe_unused]] PluginServices services {};
+    const auto              checked = DispatchInChain<ZHLN::VFX::PluginConfig, PluginServices>(
+        config,
+        [&]<typename T>(const T& value) noexcept {
+            if constexpr (std::is_same_v<T, PluginServices>) {
+                services = value;
+            } else {
+                parsed = value;
+            }
+        });
     if (!checked.HasValue()) {
-        return checked.error;
+        return checked.Error();
     }
-    auto* instance = new (std::nothrow) VFXPlugin(parsed);
+    auto* instance = new (std::nothrow) VFXPlugin(parsed, services.files);
     if (instance == nullptr) {
         return Error::AllocationFailed;
     }

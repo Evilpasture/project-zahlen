@@ -18,7 +18,7 @@ auto LightningEngine() {
 }
 struct LightningHostSuite {
     struct Tests {
-        std::expected<void, ErrorCode> geometry_preserves_fractal_ribbons_with_deterministic_seed() {
+        std::expected<void, ZHLN::Test::TestFailure> geometry_preserves_fractal_ribbons_with_deterministic_seed() {
             std::mt19937 a {123}, b {123};
             auto         first  = Lightning::GenerateRibbon({0, 40, 0}, {0, 0, 0}, {0, 10, 30}, {}, a);
             auto         second = Lightning::GenerateRibbon({0, 40, 0}, {0, 0, 0}, {0, 10, 30}, {}, b);
@@ -30,7 +30,7 @@ struct LightningHostSuite {
             ExpectTrue(std::memcmp(first.positions.data(), second.positions.data(), first.positions.size() * sizeof(VertexPosition)) == 0);
             return {};
         }
-        std::expected<void, ErrorCode> validates_inputs_and_preserves_independent_owners_and_moves() {
+        std::expected<void, ZHLN::Test::TestFailure> validates_inputs_and_preserves_independent_owners_and_moves() {
             Lightning::System first, second;
             ExpectTrue(!first.Spawn({0, 30, 0}, {}, {0, 10, 30}));
             auto made = LightningEngine();
@@ -57,7 +57,7 @@ struct LightningHostSuite {
             ExpectEq(second.Size(), size_t(0));
             return {};
         }
-        std::expected<void, ErrorCode> real_gpu_assets_rebind_and_recover_without_resetting_phase_or_global_exposure() {
+        std::expected<void, ZHLN::Test::TestFailure> real_gpu_assets_rebind_and_recover_without_resetting_phase_or_global_exposure() {
             auto made = LightningEngine();
             if (!ExpectTrue(made.has_value()))
                 return {};
@@ -72,7 +72,7 @@ struct LightningHostSuite {
             float exposure = gfx.Settings().environment.ambientExposure;
             auto  binding  = *entities.Get<Components::MeshComponent>(*bolt);
             auto  initial  = gfx.FindMesh(binding.meshAsset);
-            if (!ExpectTrue(initial.HasValue() && initial.value.IsValid()))
+            if (!ExpectTrue(initial.HasValue() && initial.Value().IsValid()))
                 return {};
             ExpectTrue(host.BeforeRender(*engine.Get(), .02f).has_value());
             auto state = *entities.Get<Lightning::BoltState>(*bolt);
@@ -83,7 +83,7 @@ struct LightningHostSuite {
             auto rebound = gfx.FindMesh(binding.meshAsset);
             ExpectTrue(rebound.HasValue());
             if (rebound.HasValue())
-                ExpectEq(rebound.value, initial.value);
+                ExpectEq(rebound.Value(), initial.Value());
             ExpectTrue(engine->RecreateGraphicsDevice().HasValue());
             ExpectTrue(host.BeforeRender(*engine.Get(), 0).has_value());
             ExpectTrue(gfx.FindMesh(binding.meshAsset).HasValue());
@@ -97,10 +97,10 @@ struct LightningHostSuite {
             auto material = gfx.FindMaterial(binding.materialAsset);
             ExpectTrue(material.HasValue());
             if (material.HasValue())
-                ExpectTrue(material.value.emissive.z > 0);
+                ExpectTrue(material.Value().emissive.z > 0);
             return {};
         }
-        std::expected<void, ErrorCode> phases_expire_children_and_scene_clear_sweeps_cpu_documents() {
+        std::expected<void, ZHLN::Test::TestFailure> phases_expire_children_and_scene_clear_sweeps_cpu_documents() {
             auto made = LightningEngine();
             if (!ExpectTrue(made.has_value()))
                 return {};

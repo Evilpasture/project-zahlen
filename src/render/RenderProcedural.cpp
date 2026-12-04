@@ -5,7 +5,7 @@
 #include "render/Resources.hpp"
 #include <ShaderBindings.hpp>
 #include <Zahlen/Core/Reflection/Structs.hpp>
-#include <Zahlen/Error.hpp>
+#include <core/Error.hpp>
 #include <cstdint>
 #include <span>
 

@@ -73,8 +73,10 @@ SKIP_DIRS = frozenset({".git", "build", "target", "__pycache__", ".cache", "node
 # historical display order before printing/caching.
 HISTORICAL_PYTHON_ORDER: tuple[str, ...] = (
     "check_core_layer_boundary.py",
+    "check_core_purity.py",
     "check_layer_dag.py",
     "check_tests_public_api.py",
+    "check_pch_purity.py",
     "check_test_scene_coupling.py",
     "check_subsystem_boundaries.py",
     "check_pimpl_encapsulation.py",
@@ -90,6 +92,7 @@ HISTORICAL_PYTHON_ORDER: tuple[str, ...] = (
     "check_engine_exports.py",
     "check_com_boundary.py",
     "check_plugin_fs_boundary.py",
+    "check_audio_fs_boundary.py",
 )
 # Longest-pole checks scheduled first to minimize parallel tail latency.
 SCHEDULE_PYTHON_ORDER: tuple[str, ...] = (
@@ -98,10 +101,12 @@ SCHEDULE_PYTHON_ORDER: tuple[str, ...] = (
     "check_namespace_governance.py",
     "check_include_governance.py",
     "check_tests_public_api.py",
+    "check_pch_purity.py",
     "check_test_scene_coupling.py",
     "check_module_linkage.py",
     "check_layer_dag.py",
     "check_core_layer_boundary.py",
+    "check_core_purity.py",
     "check_macro_governance.py",
     "check_subsystem_boundaries.py",
     "check_pimpl_encapsulation.py",
@@ -111,6 +116,7 @@ SCHEDULE_PYTHON_ORDER: tuple[str, ...] = (
     "check_engine_exports.py",
     "check_com_boundary.py",
     "check_plugin_fs_boundary.py",
+    "check_audio_fs_boundary.py",
 )
 PERL_CHECK = "check_include_provenance.pl"
 

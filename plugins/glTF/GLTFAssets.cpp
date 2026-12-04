@@ -1,12 +1,23 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "GLTFAssets.hpp"
+#include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
 namespace ZHLN::GLTF {
 namespace {
+// The graphics device answers in COM::Error; this importer answers in
+// ImportError. A null handle, an exhausted allocator and a lost device all mean
+// the upload did not happen. ImportError has no spelling for the device's own
+// rejections, so they land on UploadFailed rather than on a code this importer
+// would have to invent a meaning for -- and nothing on this path Logs, so the
+// description promises no line.
+[[nodiscard]] auto MapComError(const COM::Error /*err*/) noexcept -> ImportError {
+    return ImportError::UploadFailed;
+}
+
 struct Pending {
     COM::IGraphicsDevice&   graphics;
     std::vector<MeshID>     meshes;
@@ -115,38 +126,38 @@ struct Replacement {
     uint64_t revision;
 };
 auto UploadImpl(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, const Document& document, UploadOptions options, const Replacement* replacement)
-    -> std::expected<Asset, ErrorCode> {
+    -> std::expected<Asset, ImportError> {
     const auto& path = document.virtualPath;
     if (path.empty() || path.size() >= 256 || path.find('\0') != std::string::npos)
-        return std::unexpected(COM::Error::InvalidArgument);
+        return std::unexpected(ImportError::UploadRejected);
     const auto hash = assets.PrefabHash(std::string_view(path));
     if (const auto cached = assets.DescribePrefab(hash); cached.HasValue()) {
-        if (cached.value.emissiveFactorScale != document.options.emissiveFactorScale ||
-            cached.value.maxTextureDimension != document.options.maxTextureDimension)
-            return std::unexpected(COM::Error::InvalidArgument);
+        if (cached.Value().emissiveFactorScale != document.options.emissiveFactorScale ||
+            cached.Value().maxTextureDimension != document.options.maxTextureDimension)
+            return std::unexpected(ImportError::UploadRejected);
         if (!replacement) {
-            if (!cached.value.gpuResourcesReady)
-                return std::unexpected(COM::Error::InvalidArgument);
+            if (!cached.Value().gpuResourcesReady)
+                return std::unexpected(ImportError::UploadRejected);
             return Asset {.hash = hash};
         }
-        if (cached.value.gpuRevision != replacement->revision || cached.value.partCount != document.parts.size())
-            return std::unexpected(COM::Error::InvalidArgument);
+        if (cached.Value().gpuRevision != replacement->revision || cached.Value().partCount != document.parts.size())
+            return std::unexpected(ImportError::UploadRejected);
     } else if (replacement)
-        return std::unexpected(COM::Error::AssetNotCached);
+        return std::unexpected(ImportError::PrefabNotCached);
     for (const auto& part: document.parts)
         if (part.primitive >= document.primitives.size())
-            return std::unexpected(COM::Error::InvalidArgument);
+            return std::unexpected(ImportError::UploadRejected);
     for (const auto& p: document.primitives) {
         if (p.positions.empty() || p.positions.size() > UINT32_MAX || p.indices.size() > UINT32_MAX || p.tangentFrames.size() != p.positions.size() ||
             p.surfaces.size() != p.positions.size() || (!p.skins.empty() && p.skins.size() != p.positions.size()) || p.activeMorphCount > 4 ||
             p.morphDeltas.size() != size_t(p.activeMorphCount) * p.positions.size() * 4)
-            return std::unexpected(COM::Error::InvalidArgument);
+            return std::unexpected(ImportError::UploadRejected);
         for (const auto index: p.indices)
             if (index >= p.positions.size())
-                return std::unexpected(COM::Error::InvalidArgument);
+                return std::unexpected(ImportError::UploadRejected);
         for (const auto& binding: p.textures)
             if (!binding.hasSlot || static_cast<size_t>(binding.slot) >= kMaterialTextureSlotCount || binding.imageIndex >= document.textures.size())
-                return std::unexpected(COM::Error::InvalidArgument);
+                return std::unexpected(ImportError::UploadRejected);
     }
     Pending                pending {graphics};
     std::vector<TextureID> textures(document.textures.size(), TextureID {});
@@ -155,13 +166,13 @@ auto UploadImpl(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, cons
         if (image.rgba.empty())
             continue; // original best-effort image policy
         if (!image.extent.width || !image.extent.height || uint64_t(image.extent.width) * image.extent.height * 4 != image.rgba.size())
-            return std::unexpected(COM::Error::InvalidArgument);
+            return std::unexpected(ImportError::UploadRejected);
         const auto texture = graphics.CreateTexture(image.extent, std::as_bytes(std::span(image.rgba)), image.isSRGB);
         if (!texture.HasValue())
-            return std::unexpected(texture.error);
-        textures[i] = texture.value;
-        if (std::find(pending.textures.begin(), pending.textures.end(), texture.value) == pending.textures.end())
-            pending.textures.push_back(texture.value);
+            return std::unexpected(MapComError(texture.Error()));
+        textures[i] = texture.Value();
+        if (std::find(pending.textures.begin(), pending.textures.end(), texture.Value()) == pending.textures.end())
+            pending.textures.push_back(texture.Value());
     }
     std::vector<uint32_t>         morphOffsets;
     std::vector<CollisionAssetID> collisions;
@@ -176,21 +187,21 @@ auto UploadImpl(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, cons
         streams.SetIndices32(p.indices);
         const auto mesh = graphics.UploadMesh(streams, options.buildBLAS);
         if (!mesh.HasValue())
-            return std::unexpected(mesh.error);
-        pending.meshes.push_back(mesh.value);
+            return std::unexpected(MapComError(mesh.Error()));
+        pending.meshes.push_back(mesh.Value());
         auto desc = p.material;
         for (const auto& binding: p.textures)
             BindMaterialSlotTexture(desc, binding.slot, textures[binding.imageIndex]);
         const auto material = CreateGLTFMaterial(graphics, desc);
         if (!material.HasValue())
-            return std::unexpected(material.error);
-        pending.materials.push_back(material.value);
+            return std::unexpected(MapComError(material.Error()));
+        pending.materials.push_back(material.Value());
         uint32_t offset = 0;
         if (p.activeMorphCount) {
             const auto allocation = graphics.AllocateMorphDeltas(p.morphDeltas);
             if (!allocation.HasValue())
-                return std::unexpected(allocation.error);
-            offset = allocation.value;
+                return std::unexpected(MapComError(allocation.Error()));
+            offset = allocation.Value();
         }
         morphOffsets.push_back(offset);
         CollisionAssetID collision {};
@@ -199,9 +210,8 @@ auto UploadImpl(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, cons
             std::vector<FVec3> vertices;
             for (const auto& v: p.positions)
                 vertices.push_back({v.position[0], v.position[1], v.position[2]});
-            const auto cached = assets.CacheCollisionMesh(COM::InChain(COM::CollisionMeshInfo {.id = collision, .vertices = vertices, .indices = p.indices}));
-            if (!cached.HasValue())
-                return std::unexpected(cached.error);
+            if (!assets.CacheCollisionMesh(COM::InChain(COM::CollisionMeshInfo {.id = collision, .vertices = vertices, .indices = p.indices})))
+                return std::unexpected(ImportError::UploadRejected);
         }
         collisions.push_back(collision);
     }
@@ -219,20 +229,20 @@ auto UploadImpl(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, cons
                  .activeMorphCount = document.primitives[primitive].activeMorphCount}
             );
         }
-        const auto revision = assets.ReplacePrefabGPUResources(
+        const uint64_t revision = assets.ReplacePrefabGPUResources(
             COM::InChain(
                 COM::PrefabGPUReplacementInfo {
                     .hash = hash, .deviceGeneration = replacement->generation, .expectedRevision = replacement->revision, .parts = parts
                 }
             )
         );
-        if (!revision.HasValue())
-            return std::unexpected(revision.error);
+        if (revision == 0)
+            return std::unexpected(ImportError::UploadRejected);
         pending.committed = true;
         return Asset {
             .hash             = hash,
             .deviceGeneration = replacement->generation,
-            .gpuRevision      = revision.value,
+            .gpuRevision      = revision,
             .ownsResources    = true,
             .textures         = std::move(pending.textures)
         };
@@ -295,7 +305,7 @@ auto UploadImpl(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, cons
             values.insert(values.end(), channel.keyValues.begin(), channel.keyValues.end());
         }
     }
-    const auto registered = assets.RegisterPrefab(
+    const uint64_t registered = assets.RegisterPrefab(
         COM::InChain(
             COM::PrefabRegistrationInfo {
                 .virtualPath         = std::string_view(path),
@@ -314,28 +324,28 @@ auto UploadImpl(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, cons
             }
         )
     );
-    if (!registered.HasValue())
-        return std::unexpected(registered.error);
+    if (registered == 0)
+        return std::unexpected(ImportError::UploadRejected);
     pending.committed = true;
-    const auto info   = assets.DescribePrefab(registered.value);
+    const auto info   = assets.DescribePrefab(registered);
     return Asset {
-        .hash             = registered.value,
-        .deviceGeneration = info.value.gpuDeviceGeneration,
-        .gpuRevision      = info.value.gpuRevision,
+        .hash             = registered,
+        .deviceGeneration = info.Value().gpuDeviceGeneration,
+        .gpuRevision      = info.Value().gpuRevision,
         .ownsResources    = true,
         .textures         = std::move(pending.textures)
     };
 }
 } // namespace
 
-auto Upload(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, const Document& document, UploadOptions options) -> std::expected<Asset, ErrorCode> {
+auto Upload(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, const Document& document, UploadOptions options) -> std::expected<Asset, ImportError> {
     return UploadImpl(assets, graphics, document, options, nullptr);
 }
 
-auto RebuildGPUResources(COM::IEngine& engine, const Document& document, Asset& asset, UploadOptions options) -> std::expected<void, ErrorCode> {
+auto RebuildGPUResources(COM::IEngine& engine, const Document& document, Asset& asset, UploadOptions options) -> std::expected<void, ImportError> {
     auto& assets = *engine.Assets();
     if (!asset.ownsResources || asset.hash != assets.PrefabHash(std::string_view(document.virtualPath)))
-        return std::unexpected(COM::Error::InvalidArgument);
+        return std::unexpected(ImportError::UploadRejected);
     const Replacement replacement {engine.DeviceGeneration(), asset.gpuRevision};
     auto              uploaded = UploadImpl(assets, *engine.Graphics(), document, options, &replacement);
     if (!uploaded)

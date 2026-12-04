@@ -4,7 +4,6 @@
 #include "MangleFixture.hpp"
 #include "TestsFramework.hpp"
 #include <Zahlen/COM/EngineFactory.hpp>
-#include <Zahlen/COM/IErrorRegistry.hpp>
 #include <Zahlen/COM/IPlugin.hpp>
 #include <Zahlen/COM/LogicWorldFactory.hpp>
 #include <Zahlen/Config.hpp>
@@ -12,8 +11,6 @@
 #include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/COM/Types.hpp>
-#include <Zahlen/Core/ErrorCode.hpp>
-#include <Zahlen/Core/ErrorDescribe.hpp>
 #include <Zahlen/Core/Pages.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Core/Profiler.hpp>
@@ -21,7 +18,7 @@
 #include <Zahlen/Core/Reflection/Callable.hpp>
 #include <Zahlen/Core/Reflection/Entity.hpp>
 #include <Zahlen/Core/SharedLibrary.hpp>
-#include <Zahlen/FileSystem/Paths.hpp>
+#include <FileSystem/Paths.hpp>
 #include <vector>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
@@ -131,19 +128,18 @@ static_assert(!CreateLayerTraits::isGlobalScope);
 static_assert(!CreateLayerTraits::isTemplateSpecialization);
 
 // Positive COM free-function ABI audit checks (including by-value Result<T>).
-using CreateEngineChainFn = COM::Result<COM::IEngine*> (*)(const COM::ChainInNode*, COM::ILogger*, COM::IErrorRegistry*, uint64_t) noexcept;
+using CreateEngineChainFn = COM::Result<COM::IEngine*> (*)(const COM::ChainInNode*, COM::ILogger*, uint64_t) noexcept;
 static_assert(COM::EntryPointContract<static_cast<CreateEngineChainFn>(&COM::CreateEngineRaw)>() != 0);
 
 static_assert(
     COM::MangleFunction<static_cast<CreateEngineChainFn>(&COM::CreateEngineRaw)>() ==
     (std::is_same_v<uint64_t, unsigned long>
-         ? std::string_view("_ZN4ZHLN3COM15CreateEngineRawEPKNS0_11ChainInNodeEPNS0_7ILoggerEPNS0_14IErrorRegistryEm")
-         : std::string_view("_ZN4ZHLN3COM15CreateEngineRawEPKNS0_11ChainInNodeEPNS0_7ILoggerEPNS0_14IErrorRegistryEy"))
+         ? std::string_view("_ZN4ZHLN3COM15CreateEngineRawEPKNS0_11ChainInNodeEPNS0_7ILoggerEm")
+         : std::string_view("_ZN4ZHLN3COM15CreateEngineRawEPKNS0_11ChainInNodeEPNS0_7ILoggerEy"))
 );
 static_assert(COM::AuditFunctionABI<&COM::CreateAppLayerRaw>());
 static_assert(COM::AuditFunctionABI<static_cast<CreateEngineChainFn>(&COM::CreateEngineRaw)>());
 static_assert(COM::AuditFunctionABI<&COM::CreateLogicWorldRaw>());
-static_assert(COM::AuditFunctionABI<&COM::CreateErrorRegistryRaw>());
 static_assert(COM::AuditFunctionABI<&COM::CreateLoggerRaw>());
 static_assert(COM::AuditFunctionABI<&COM::RenderGraphDump>());
 static_assert(COM::AuditFunctionABI<&Mangle::CreateValue>());
@@ -262,11 +258,11 @@ void test_mangle_dso_symbol_resolution_and_invocation() {
     if (const auto fn = ResolveChecked<&Mangle::CreateValue>(lib, addrOf, 4u)) {
         const auto ok = fn(COM::InChain(Mangle::ConfigPayload {.scale = 4, .bias = 7}), 9);
         ExpectTrue(ok.HasValue());
-        if (ok.HasValue()) ExpectEq(ok.value, int32_t {43});
+        if (ok.HasValue()) ExpectEq(ok.Value(), int32_t {43});
 
         const auto err = fn(COM::InChain(UnknownMangleExt {}), 9);
         ExpectFalse(err.HasValue());
-        if (!err.HasValue()) ExpectTrue(err.error == COM::Error::UnsupportedExtension);
+        if (!err.HasValue()) ExpectTrue(err.Error() == COM::Error::UnsupportedExtension);
     }
 
     // 4. Layered cv + pointer + reference substitutions (K, V, VK, P, PK, R).
@@ -427,7 +423,6 @@ void test_mangle_matches_live_engine_dso_exports() {
     (void) ExpectExactEngineSymbol<static_cast<CreateEngineChainFn>(&COM::CreateEngineRaw)>(engineLib, enginePath);
     (void) ExpectExactEngineSymbol<&COM::CreateLogicWorldRaw>(engineLib, enginePath);
     const auto rgDump = ExpectExactEngineSymbol<&COM::RenderGraphDump>(engineLib, enginePath);
-    (void) ExpectExactEngineSymbol<&COM::CreateErrorRegistryRaw>(engineLib, enginePath);
     (void) ExpectExactEngineSymbol<&COM::CreateLoggerRaw>(engineLib, enginePath);
     // Layer 0 surface: the sink/level entry points every consumer DSO resolves
     // to route its ambient lines. Only the ABI-clean signatures are asserted

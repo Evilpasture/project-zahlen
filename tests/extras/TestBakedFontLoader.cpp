@@ -9,7 +9,6 @@
 #include "TestsFramework.hpp"
 #include <Fonts/FontBMParser.hpp>
 #include <Fonts/Fonts.hpp>
-#include <Zahlen/Core/ErrorCode.hpp>
 #include <UI/FontLoader.hpp>
 #include <cstdint>
 #include <expected>
@@ -56,7 +55,7 @@ namespace {
 
 struct BakedFontLoaderTestSuite {
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> parses_fontbm_json_descriptor() {
+        std::expected<void, ZHLN::Test::TestFailure> parses_fontbm_json_descriptor() {
             auto desc = ZHLN::Fonts::ParseBMDescriptor(kDescriptorJson);
             if (!ZHLN::Test::ExpectTrue(desc.has_value())) {
                 return std::unexpected(BakedFontLoaderTestError::FixtureRejected);
@@ -74,7 +73,7 @@ struct BakedFontLoaderTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> rejects_binary_and_malformed() {
+        std::expected<void, ZHLN::Test::TestFailure> rejects_binary_and_malformed() {
             const std::string binary = std::string("BMF\3", 4) + std::string(20, '\0');
             ZHLN::Test::ExpectFalse(ZHLN::Fonts::ParseBMDescriptor(binary).has_value());
 
@@ -87,7 +86,7 @@ struct BakedFontLoaderTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> assembles_bake_with_baseline_shifted_offsets() {
+        std::expected<void, ZHLN::Test::TestFailure> assembles_bake_with_baseline_shifted_offsets() {
             auto desc = ZHLN::Fonts::ParseBMDescriptor(kDescriptorJson);
             if (!ZHLN::Test::ExpectTrue(desc.has_value())) {
                 return std::unexpected(BakedFontLoaderTestError::FixtureRejected);
@@ -117,7 +116,7 @@ struct BakedFontLoaderTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> rejects_a_page_of_the_wrong_size() {
+        std::expected<void, ZHLN::Test::TestFailure> rejects_a_page_of_the_wrong_size() {
             auto desc = ZHLN::Fonts::ParseBMDescriptor(kDescriptorJson);
             if (!ZHLN::Test::ExpectTrue(desc.has_value())) {
                 return std::unexpected(BakedFontLoaderTestError::FixtureRejected);
@@ -133,7 +132,7 @@ struct BakedFontLoaderTestSuite {
         // The engine needs the magnitude: FontAtlas::ScaleFor divides by
         // fontSize (a negative one makes every requested UI size scale 1.0) and
         // AssembleBakedFont derives its fallback glyph advance from it.
-        std::expected<void, ZHLN::ErrorCode> normalizes_fontbm_negative_pixel_size() {
+        std::expected<void, ZHLN::Test::TestFailure> normalizes_fontbm_negative_pixel_size() {
             std::string descriptor(kDescriptorJson);
             const auto  sizeKey = descriptor.find("\"size\":16");
             if (!ZHLN::Test::ExpectTrue(sizeKey != std::string::npos)) {

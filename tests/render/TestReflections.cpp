@@ -31,7 +31,7 @@ struct ReflectionsTestSuite {
     }
 
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> raytraced_reflection_coverage_and_artifacts() {
+        std::expected<void, ZHLN::Test::TestFailure> raytraced_reflection_coverage_and_artifacts() {
             auto engine      = CreateTestEngine(640, 480);
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(LightingRTTestError::EngineInitFailed);
@@ -81,7 +81,7 @@ struct ReflectionsTestSuite {
                     camera.fovDegrees   = 60.0f;
                 });
                 if (!ZHLN::Test::ExpectTrue(camOk)) {
-                    return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                    return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
                 }
             }
 
@@ -179,7 +179,7 @@ struct ReflectionsTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> multi_emissive_sources_and_surface_reflection_interaction() {
+        std::expected<void, ZHLN::Test::TestFailure> multi_emissive_sources_and_surface_reflection_interaction() {
             auto engine      = CreateTestEngine(640, 480);
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(LightingRTTestError::EngineInitFailed);
@@ -242,7 +242,7 @@ struct ReflectionsTestSuite {
                     camera.fovDegrees   = 60.0f;
                 });
                 if (!ZHLN::Test::ExpectTrue(camOk)) {
-                    return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                    return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
                 }
             }
 
@@ -436,7 +436,7 @@ struct ReflectionsTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> dense_multi_light_emissive_materials_cross_interaction() {
+        std::expected<void, ZHLN::Test::TestFailure> dense_multi_light_emissive_materials_cross_interaction() {
             auto engine      = CreateTestEngine(640, 480);
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(LightingRTTestError::EngineInitFailed);
@@ -502,7 +502,7 @@ struct ReflectionsTestSuite {
                     camera.fovDegrees   = 60.0f;
                 });
                 if (!ZHLN::Test::ExpectTrue(camOk)) {
-                    return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                    return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
                 }
             }
 

@@ -14,7 +14,7 @@ struct HostFreeCamOptOutComponent {};
 namespace {
 auto MainCamera(COM::IEntities& entities) -> Entity {
     const auto camera = entities.SingletonEntity<Components::MainCameraTagComponent>();
-    return camera.HasValue() ? camera.value : Entity {};
+    return camera.HasValue() ? camera.Value() : Entity {};
 }
 }
 auto ReadInput(const COM::IActionContext& input) -> InputSnapshot {

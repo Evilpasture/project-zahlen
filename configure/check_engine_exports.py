@@ -4,8 +4,10 @@
 """Audit libzahlen_engine symbol visibility, export allowlist, and linked DSO .dynsym.
 
 Configure-time mode (no arguments):
-  1. Forbids ZHLN_API outside include/Zahlen/ (static/source consumer layers use
-     ZHLN_STATIC_API; internal src/ headers stay unannotated).
+  1. Forbids ZHLN_API outside include/Zahlen/ and the two private export homes
+     (src/core/, src/engine/com/) that are built into libzahlen_engine but never
+     installed (static/source consumer layers use ZHLN_STATIC_API;
+     every other internal src/ header stays unannotated).
   2. Extracts every ZHLN_API function and out-of-line class member declared in
      include/Zahlen/, rejects internal engine/ECS/render/physics/audio/Jolt names,
      and enforces exact bidirectional parity with cmake/zahlen_engine.map (while
@@ -13,6 +15,12 @@ Configure-time mode (no arguments):
   3. Verifies CMake hidden-visibility presets, -Wl,--exclude-libs,ALL, version
      script wiring, OBJECT linkage for ZHLN_API sub-libraries, mimalloc host-only
      scoping, and zero private-archive links in consumer directories.
+  4. Holds the filesystem outside the engine: zahlen_filesystem is a STATIC host
+     archive living in the extension layer (extensions/FileSystem/, headers
+     spelled <FileSystem/...> and never under include/Zahlen/), its declarations
+     are not ZHLN_API, the version script
+     names no ZHLN::FS symbol, zahlen_engine never links it, and every consumer
+     that includes a FileSystem header carries the archive itself.
 
 Binary audit mode (--dso path/to/libzahlen_engine.{so,dylib}):
   Inspects the linked DSO's dynamic symbol table via `nm` and asserts that every
@@ -43,6 +51,17 @@ NON_PUBLIC_DIRS = (
     "src", "modules", "plugins", "extensions", "gameplay", "utils", "samples", "tests", "app",
 )
 
+# Private export homes that are compiled into libzahlen_engine but never
+# installed: src/core/ is the private half of the Core layer, src/engine/com/ is
+# its COM adapter. The error model and its registry live here after the public
+# surface stopped exposing them; their symbols still have to be exported (and
+# therefore declared ZHLN_API and listed in the version script) because in-tree
+# DSOs -- plugins, extensions, the app -- anchor error categories through them.
+INTERNAL_EXPORT_DIRS = (
+    "src/core",
+    "src/engine/com",
+)
+
 CONSUMER_DIRS = (
     "app", "extensions", "plugins", "gameplay", "modules", "utils", "samples", "tests",
 )
@@ -53,7 +72,6 @@ PRIVATE_ENGINE_TARGETS = (
     "zahlen_window",
     "zahlen_physics",
     "zahlen_threading",
-    "zahlen_filesystem",
     "zahlen_ecs",
     "zahlen_audio",
     "zahlen_miniaudio",
@@ -65,7 +83,7 @@ PRIVATE_ENGINE_TARGETS = (
     "spirv-reflect-static",
 )
 
-API_OBJECT_TARGETS = ("zahlen_threading", "zahlen_filesystem")
+API_OBJECT_TARGETS = ("zahlen_threading",)
 
 FORBIDDEN_INTERNAL_SCOPES = frozenset({
     "Engine",
@@ -663,7 +681,7 @@ def _iter_source_files(*rel_dirs: str) -> list[Path]:
 def collect_public_api_decls(errors: list[str]) -> tuple[list[HeaderApiDecl], list[HeaderApiDecl]]:
     decls: list[HeaderApiDecl] = []
     private_helpers: list[HeaderApiDecl] = []
-    for path in _iter_source_files("include/Zahlen"):
+    for path in _iter_source_files("include/Zahlen", *INTERNAL_EXPORT_DIRS):
         rel = path.relative_to(ROOT).as_posix()
         if rel == "include/Zahlen/Common.h":
             continue
@@ -688,8 +706,15 @@ def collect_public_api_decls(errors: list[str]) -> tuple[list[HeaderApiDecl], li
     return decls, private_helpers
 
 
+def _is_internal_export_home(path: Path) -> bool:
+    rel = path.relative_to(ROOT).as_posix()
+    return any(rel.startswith(f"{home}/") for home in INTERNAL_EXPORT_DIRS)
+
+
 def check_non_public_zhln_api(errors: list[str]) -> None:
     for path in _iter_source_files(*NON_PUBLIC_DIRS):
+        if _is_internal_export_home(path):
+            continue
         raw = path.read_text(encoding="utf-8", errors="ignore")
         if "ZHLN_API" not in raw:
             continue
@@ -732,7 +757,8 @@ def check_parity(
         if idx not in matched_rules and rule.api_tag not in decl_labels:
             errors.append(
                 f"cmake/zahlen_engine.map:{rule.line}: stale export rule '{rule.pattern}' "
-                f"(@api {rule.api_tag}) has no matching ZHLN_API declaration in include/Zahlen/"
+                f"(@api {rule.api_tag}) has no matching ZHLN_API declaration in "
+                    "include/Zahlen/ or src/core/ or src/engine/com/"
             )
 
     for decl in decls:
@@ -872,10 +898,7 @@ def check_cmake_invariants(errors: list[str]) -> None:
     # Sub-libraries owning ZHLN_API symbols must be OBJECT libraries (never STATIC
     # archives hidden by -Wl,--exclude-libs,ALL) and must never be linked into
     # sibling libraries in src/ (which would embed duplicate .o files).
-    for obj_target, rel in (
-        ("zahlen_threading", "src/threading/CMakeLists.txt"),
-        ("zahlen_filesystem", "src/filesystem/CMakeLists.txt"),
-    ):
+    for obj_target, rel in (("zahlen_threading", "src/threading/CMakeLists.txt"),):
         cm = _strip_cmake_comments((ROOT / rel).read_text(encoding="utf-8"))
         if not re.search(rf"\badd_library\s*\(\s*{obj_target}\s+OBJECT\b", cm):
             errors.append(
@@ -927,6 +950,88 @@ def check_cmake_invariants(errors: list[str]) -> None:
             for block in re.findall(r"target_link_libraries\s*\((.*?)\)", cm, flags=re.S):
                 for hit in sorted(set(private_pat.findall(block))):
                     errors.append(f"{rel}: consumer target links private engine target '{hit}'")
+
+
+    # The filesystem is a host library, not part of the DSO, and not part of the
+    # engine SDK either. Four rules keep it out of the engine's ABI, a fifth
+    # keeps a consumer that includes it from reaching for it through the .so, and
+    # two keep it from creeping back into include/Zahlen/.
+    fs_cm = _strip_cmake_comments(
+        (ROOT / "extensions/FileSystem/CMakeLists.txt").read_text(encoding="utf-8")
+    )
+    if not re.search(r"\badd_library\s*\(\s*zahlen_filesystem\s+STATIC\b", fs_cm):
+        errors.append(
+            "extensions/FileSystem/CMakeLists.txt: zahlen_filesystem must be a STATIC host library "
+            "(as an OBJECT library its objects enter libzahlen_engine)"
+        )
+    for header in sorted((ROOT / "extensions/FileSystem").glob("*.hpp")):
+        if "ZHLN_API" in header.read_text(encoding="utf-8"):
+            errors.append(
+                f"{header.relative_to(ROOT).as_posix()}: host filesystem declarations must not be ZHLN_API "
+                "(that would claim an export from libzahlen_engine)"
+            )
+    if "ZHLN2FS" in VERSION_SCRIPT.read_text(encoding="utf-8"):
+        errors.append("cmake/zahlen_engine.map: libzahlen_engine exports no ZHLN::FS symbol any more")
+    root_cm = _strip_cmake_comments((ROOT / "CMakeLists.txt").read_text(encoding="utf-8"))
+    for block in re.findall(r"target_link_libraries\s*\(\s*zahlen_engine\b(.*?)\)", root_cm, flags=re.S):
+        if re.search(r"\bzahlen_filesystem\b", block):
+            errors.append("CMakeLists.txt: zahlen_engine must not link zahlen_filesystem")
+    if re.search(
+        r"\bzahlen_filesystem\b",
+        _strip_cmake_comments((ROOT / "src/engine/CMakeLists.txt").read_text(encoding="utf-8")),
+    ):
+        errors.append("src/engine/CMakeLists.txt: zahlen_engine must not link zahlen_filesystem")
+    for spelling, reason in (
+        ("FileSystem/", "includes <FileSystem/...>"),
+        ("Zahlen/HostAssets.hpp", "includes <Zahlen/HostAssets.hpp>"),
+    ):
+        for folder in CONSUMER_DIRS:
+            base = ROOT / folder
+            if not base.is_dir():
+                continue
+            for source in sorted(base.rglob("*")):
+                if not source.is_file() or source.suffix not in SOURCE_SUFFIXES:
+                    continue
+                if spelling not in source.read_text(encoding="utf-8", errors="ignore"):
+                    continue
+                owner = source.parent
+                while owner != ROOT and not (owner / "CMakeLists.txt").is_file():
+                    owner = owner.parent
+                cm_txt = owner / "CMakeLists.txt"
+                if not cm_txt.is_file() or "zahlen_filesystem" not in cm_txt.read_text(encoding="utf-8"):
+                    errors.append(
+                        f"{source.relative_to(ROOT).as_posix()}: {reason} but "
+                        f"{cm_txt.relative_to(ROOT).as_posix()} does not link zahlen_filesystem"
+                    )
+
+    # ...and it may not creep back into the SDK. `include/Zahlen/` is what the
+    # engine exposes: an interface root that named <FileSystem/...> would
+    # make every consumer of the engine resolve a header only the host archive
+    # provides, which is the coupling this layout exists to remove.
+    for header in sorted((ROOT / "include/Zahlen").rglob("*.hpp")):
+        if "FileSystem/" in header.read_text(encoding="utf-8", errors="ignore"):
+            errors.append(
+                f"{header.relative_to(ROOT).as_posix()}: the engine SDK must not include "
+                "<FileSystem/...> (host headers live in extensions/FileSystem/)"
+            )
+    # Host glue is named, not guessed: a `Host*` header in the SDK is only
+    # acceptable when it carries interface data, never host policy. The provider
+    # and the importer registry that used to live in include/Zahlen/COM/ are now
+    # one class, app/include/Zahlen/HostAssets.hpp, where the host is.
+    for header in sorted((ROOT / "include/Zahlen").rglob("Host*.hpp")):
+        if header.name in HOST_DATA_HEADERS:
+            continue
+        errors.append(
+            f"{header.relative_to(ROOT).as_posix()}: host implementations belong with the host "
+            "(app/include/Zahlen/HostAssets.hpp), not in the engine SDK"
+        )
+
+
+# `Host*` headers that are allowed in the SDK because they declare data the COM
+# interfaces exchange -- plain structs and string views -- rather than host
+# policy. A header that mounts a pak, opens a path or owns a filesystem may not
+# be here.
+HOST_DATA_HEADERS = frozenset({"HostTypes.hpp"})
 
 
 def _demangle(sym: str) -> str:

@@ -13,4 +13,9 @@ namespace ZHLN {
 // One line per device loss, emitted where the loss is *observed*.
 inline constexpr LogChannel kDeviceLostLog {"DeviceLost"};
 
+// One line per frame stage that fails outside the protocol's vocabulary: the
+// collapse to FramePipelineError::SubsystemFailure promises the reason is
+// somewhere, and this is where the frame halves write it.
+inline constexpr LogChannel kFrameFailureLog {"FramePipeline"};
+
 } // namespace ZHLN

@@ -21,13 +21,16 @@
 namespace ZHLN::COM {
 
 // Forward declarations, not includes: IEngine is included by nearly every
-// consumer and the two logging interfaces bring in the error/format surface
-// with them. A caller that *uses* the returned object -- rather than handing
-// the pointer straight back to the engine -- includes <Zahlen/COM/ILogger.hpp>
-// or <Zahlen/COM/IErrorRegistry.hpp> itself.
+// consumer and the logging interface brings the format surface with it. A
+// caller that *uses* the returned object -- rather than handing the pointer
+// straight back to the engine -- includes <Zahlen/COM/ILogger.hpp> itself.
+//
+// There is no Errors() accessor. The registry is the engine's own object
+// (src/engine/com/IErrorRegistry.hpp) and nothing in this interface returns it:
+// failures arrive typed in COM::Result<T, E> and their text through ILogger, so
+// the proprietary model never has to be named to use the engine.
 struct ILogger;
 struct ILoggerHub;
-struct IErrorRegistry;
 struct IGraphicsDevice;
 struct IEntities;
 struct ISimulation;
@@ -54,7 +57,6 @@ struct IEngine: IObject {
     // Borrowed: owned by whoever created the engine (or by the engine
     // itself when the factory made defaults). Valid while the engine lives.
     [[nodiscard]] virtual ILogger*         Logger() noexcept     = 0;
-    [[nodiscard]] virtual IErrorRegistry*  Errors() noexcept     = 0;
     [[nodiscard]] virtual IGraphicsDevice* Graphics() noexcept   = 0;
     [[nodiscard]] virtual IEntities*       Entities() noexcept   = 0;
     [[nodiscard]] virtual ISimulation*     Simulation() noexcept = 0;
@@ -124,7 +126,7 @@ struct IEngine: IObject {
     // Exact UTF-8 bytes, no trailing NUL.
     [[nodiscard]] virtual Result<IArrayView<char>*> ClipboardTextRaw() const noexcept = 0;
 
-    [[nodiscard]] auto ClipboardText() const -> std::expected<std::string, ErrorCode> {
+    [[nodiscard]] auto ClipboardText() const -> std::expected<std::string, Error> {
         return CollectStringView(ClipboardTextRaw());
     }
     // Views and their nested spans live only during callback. Null clears it;

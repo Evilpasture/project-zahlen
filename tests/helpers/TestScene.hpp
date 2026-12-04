@@ -10,18 +10,24 @@
 // (tests/helpers/TestScene.cpp) rather than dozens of test files. Direct COM
 // and Physics contract suites (TestCOM*, TestPhysics) intentionally bypass it.
 
+// The helpers answer in ZHLN::Test::TestFailure (a failed Create* is a test
+// failure, not a COM one), so the framework that declares it has to be here:
+// the previous carrier was `ErrorCode`, which this header included directly.
+#include "TestsFramework.hpp"
+
 #include <Zahlen/COM/AssetTypes.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
-#include <Zahlen/COM/IErrorRegistry.hpp>
+#include <Zahlen/HostAssets.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ILogicWorld.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Config.hpp>
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Physics/PhysicsIDs.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
-#include <Zahlen/Core/ErrorCode.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Vec3.hpp>
@@ -74,9 +80,29 @@ class GraphicsRollbackProbe {
 
 namespace ZHLN::Test::Scene {
 
-// --- Engine, LogicWorld, ErrorRegistry, & Stub Factories ---
+// --- Engine, LogicWorld, & Stub Factories ---
 
-[[nodiscard]] auto CreateHeadlessEngine(const EngineConfig& cfg) -> std::expected<COM::Ref<COM::IEngine>, ErrorCode>;
+// A headless engine and the host asset context that feeds it. `assets` is the
+// same object a sample creates: it owns the mounts and the importer registry,
+// and a test that touches bytes names it exactly the way a host does. The
+// context is declared first and declared next to the engine so it outlives
+// every scene and prefab built from it.
+struct HostEngine {
+    COM::Ref<Host::HostAssets> assets;
+    COM::Ref<COM::IEngine>     engine;
+};
+
+[[nodiscard]] auto CreateHostEngine(const EngineConfig& cfg) -> std::expected<HostEngine, ZHLN::Test::TestFailure>;
+
+[[nodiscard]] auto CreateHostEngine(
+    std::string_view appName        = "HeadlessTest",
+    uint32_t         width          = 160,
+    uint32_t         height         = 120,
+    ValidationMode   validationMode = ValidationMode::Off,
+    LogLevel         logLevel       = LogLevel::Quiet
+) -> std::expected<HostEngine, ZHLN::Test::TestFailure>;
+
+[[nodiscard]] auto CreateHeadlessEngine(const EngineConfig& cfg) -> std::expected<COM::Ref<COM::IEngine>, ZHLN::Test::TestFailure>;
 
 [[nodiscard]] auto CreateHeadlessEngine(
     std::string_view appName        = "HeadlessTest",
@@ -84,11 +110,9 @@ namespace ZHLN::Test::Scene {
     uint32_t         height         = 120,
     ValidationMode   validationMode = ValidationMode::Off,
     LogLevel         logLevel       = LogLevel::Quiet
-) -> std::expected<COM::Ref<COM::IEngine>, ErrorCode>;
+) -> std::expected<COM::Ref<COM::IEngine>, ZHLN::Test::TestFailure>;
 
-[[nodiscard]] auto CreateLogicWorld() -> std::expected<COM::Ref<COM::ILogicWorld>, ErrorCode>;
-
-[[nodiscard]] auto MakeErrorRegistry(COM::IErrorRegistry* seed = nullptr) -> COM::Ref<COM::IErrorRegistry>;
+[[nodiscard]] auto CreateLogicWorld() -> std::expected<COM::Ref<COM::ILogicWorld>, ZHLN::Test::TestFailure>;
 
 [[nodiscard]] auto MakeNullEngine() -> COM::Ref<COM::IEngine>;
 
@@ -362,7 +386,7 @@ auto AddStaticBox(
     COM::IEngine& engine,
     FVec3         halfExtents,
     DVec3         position,
-    FVec4         color    = {0.8f, 0.4f, 0.2f, -1.0f},
+    FVec4         color    = {0.8f, 0.4f, 0.2f, 1.0f},
     Quat          rotation = Quat::Identity()
 ) -> Entity;
 
@@ -407,12 +431,6 @@ auto AddSphere(
 [[nodiscard]] auto SpawnPrefab(
     COM::IEngine&         engine,
     uint64_t              hash,
-    COM::PrefabSpawnFlags flags = COM::PrefabSpawnFlags::None
-) -> std::vector<Entity>;
-
-[[nodiscard]] auto SpawnPrefab(
-    COM::IAssetLibrary&   assets,
-    std::string_view      uri,
     COM::PrefabSpawnFlags flags = COM::PrefabSpawnFlags::None
 ) -> std::vector<Entity>;
 
@@ -560,27 +578,11 @@ auto SpawnPrefabAt(
     bool                                buildBLAS     = false
 ) -> MeshID;
 
-[[nodiscard]] auto MakeBoxMesh(
-    COM::IGraphicsDevice& gfx,
-    FVec3                 halfExtents,
-    FVec4                 color     = {0.8f, 0.4f, 0.2f, 1.0f},
-    bool                  buildBLAS = false
-) -> MeshID;
+[[nodiscard]] auto MakeBoxMesh(COM::IGraphicsDevice& gfx, FVec3 halfExtents, bool buildBLAS = false) -> MeshID;
 
-[[nodiscard]] auto MakePlaneMesh(
-    COM::IGraphicsDevice& gfx,
-    float                 extent    = 10.0f,
-    FVec4                 color     = {0.6f, 0.6f, 0.6f, 1.0f},
-    bool                  buildBLAS = false
-) -> MeshID;
+[[nodiscard]] auto MakePlaneMesh(COM::IGraphicsDevice& gfx, float extent = 10.0f, bool buildBLAS = false) -> MeshID;
 
-[[nodiscard]] auto MakeConeMesh(
-    COM::IGraphicsDevice& gfx,
-    float                 radius    = 0.5f,
-    float                 height    = 1.0f,
-    FVec4                 color     = {0.8f, 0.4f, 0.2f, 1.0f},
-    bool                  buildBLAS = false
-) -> MeshID;
+[[nodiscard]] auto MakeConeMesh(COM::IGraphicsDevice& gfx, float radius = 0.5f, float height = 1.0f, bool buildBLAS = false) -> MeshID;
 
 [[nodiscard]] auto AllocBuffer(
     COM::IGraphicsDevice& gfx,

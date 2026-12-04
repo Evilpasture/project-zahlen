@@ -8,7 +8,7 @@
 // only. Physics.hpp includes this header, so existing code sees the same types
 // in the same namespace.
 
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
 // COM::Option is the boundary spelling of an optional field (constraint
 // pivots, motor targets); sanctioned in configure/check_com_boundary.py.
 #include <Zahlen/Core/COM/Types.hpp>
@@ -200,15 +200,20 @@ struct MotorSettings {
     float maxImpulse = 0.0f;
 };
 
+// How a constraint's `pivot` is interpreted. Auto derives the anchor from the
+// bodies' current relative pose; WorldSpace reads `pivot` as a world-space
+// point; LocalSpace reads `pivot` as the matching offset from each body's own
+// origin.
+enum class ConstraintSpace : uint8_t { Auto, WorldSpace, LocalSpace };
+
 struct FixedConstraint {
-    // World-space weld point; absent = Jolt auto-detects it from the bodies'
-    // current relative pose.
-    COM::Option<FVec3> pivot {};
+    ConstraintSpace space = ConstraintSpace::Auto;
+    ZHLN::FVec3     pivot {};
 };
 
 struct PointConstraint {
-    // World-space anchor; absent = each body's origin.
-    COM::Option<FVec3> pivot {};
+    ConstraintSpace space = ConstraintSpace::Auto;
+    ZHLN::FVec3     pivot {};
 };
 
 struct DistanceConstraint {
@@ -229,10 +234,9 @@ struct HingeConstraint {
 };
 
 struct SliderConstraint {
-    // World-space anchor and travel axis; absent pivot = Jolt auto-detects it
-    // from the bodies' current relative pose.
-    COM::Option<ZHLN::FVec3> pivot {};
-    ZHLN::FVec3              axis {1.0f, 0.0f, 0.0f};
+    ConstraintSpace space = ConstraintSpace::Auto;
+    ZHLN::FVec3     pivot {};
+    ZHLN::FVec3     axis {1.0f, 0.0f, 0.0f};
     float                    minPosition      = 0.0f;
     float                    maxPosition      = 0.0f;
     bool                     limitEnabled     = false;

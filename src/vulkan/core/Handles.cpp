@@ -3,6 +3,7 @@
 
 #include "vulkan/Rendering.hpp"
 #include "vulkan/core/Handles.hpp"
+#include <core/ErrorCode.hpp>
 
 namespace ZHLN::Vk {
 

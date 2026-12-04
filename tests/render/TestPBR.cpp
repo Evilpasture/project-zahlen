@@ -71,7 +71,7 @@ struct PBRTestSuite {
         // ====================================================================
         // Dielectric vs. Metallic Direct Lighting & Color Tinting
         // ====================================================================
-        std::expected<void, ZHLN::ErrorCode> pbr_dielectric_vs_metallic_surface_response() {
+        std::expected<void, ZHLN::Test::TestFailure> pbr_dielectric_vs_metallic_surface_response() {
             auto engine      = CreateTestEngine(640, 480);
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(PBRTestError::EngineInitFailed);
@@ -111,7 +111,7 @@ struct PBRTestSuite {
                 cameraPose.fovDegrees   = 60.0f;
             });
             if (!ZHLN::Test::ExpectTrue(camOk)) {
-                return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
 
             // 3. Construct PBR Gold Metallic Material (metallic = 1.0, roughness = 0.25)
@@ -203,7 +203,7 @@ struct PBRTestSuite {
         // ====================================================================
         // 3. Roughness Microfacet Specular Broadening (pixel compactness)
         // ====================================================================
-        std::expected<void, ZHLN::ErrorCode> pbr_roughness_distribution_broadening() {
+        std::expected<void, ZHLN::Test::TestFailure> pbr_roughness_distribution_broadening() {
             auto engine      = CreateTestEngine(640, 480);
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(PBRTestError::EngineInitFailed);
@@ -242,7 +242,7 @@ struct PBRTestSuite {
                 cameraPose.fovDegrees   = 60.0f;
             });
             if (!ZHLN::Test::ExpectTrue(camOk)) {
-                return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
 
             // Metals keep a visible highlight after the screenshot's ACES×0.015
@@ -380,7 +380,7 @@ struct PBRTestSuite {
         // ====================================================================
         // HDR IBL: a compact sun must not ring into the shadowed diffuse lobe
         // ====================================================================
-        std::expected<void, ZHLN::ErrorCode> pbr_hdr_sun_does_not_tint_shadowed_dielectric() {
+        std::expected<void, ZHLN::Test::TestFailure> pbr_hdr_sun_does_not_tint_shadowed_dielectric() {
             auto engine = CreateTestEngine();
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(PBRTestError::EngineInitFailed);
@@ -408,7 +408,7 @@ struct PBRTestSuite {
                 cameraPose.pitchDegrees = 0.0f;
             });
             if (!ZHLN::Test::ExpectTrue(camOk)) {
-                return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
             ZHLN::Test::Scene::AddBox(*engine, {1.5f, 1.5f, 0.2f}, {0.0, 1.0, 0.0}, material);
 
@@ -432,8 +432,8 @@ struct PBRTestSuite {
             hotspot.rgba[pixel + 1] = 38000.0f;
             hotspot.rgba[pixel + 2] = 12000.0f;
             ZHLN::AssetCooking::PrepareEnvironmentImage(hotspot);
-            if (!hotspot.sun || hotspot.lightingRgba.empty()) return std::unexpected(PBRTestError::EnvironmentBakeFailed);
-            const auto expectedSun = *hotspot.sun;
+            if (!hotspot.hasSun || hotspot.lightingRgba.empty()) return std::unexpected(PBRTestError::EnvironmentBakeFailed);
+            const auto expectedSun = hotspot.sun;
             auto& assets = *engine->Assets();
             if (!assets.CacheEnvironmentImage("pbr_flat_hdr", std::move(flat)) ||
                 !assets.CacheEnvironmentImage("pbr_compact_hdr", std::move(hotspot))) {
@@ -524,7 +524,7 @@ struct PBRTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> pbr_cooked_hdr_sun_is_occluded_by_cascade_shadow() {
+        std::expected<void, ZHLN::Test::TestFailure> pbr_cooked_hdr_sun_is_occluded_by_cascade_shadow() {
             auto engine = CreateTestEngine(640, 480);
             if (!engine) return std::unexpected(PBRTestError::EngineInitFailed);
             auto& reg = *engine->Entities();
@@ -552,7 +552,7 @@ struct PBRTestSuite {
                 cameraPose.pitchDegrees = 0.0f;
             });
             if (!ZHLN::Test::ExpectTrue(camOk)) {
-                return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
 
             const auto mat = ZHLN::Test::Scene::MakeMat(rc, {0.75f, 0.75f, 0.75f, 1.0f}, 1.0f, 0.0f);
@@ -577,8 +577,8 @@ struct PBRTestSuite {
             env.rgba[hot + 1] = 38000.0f;
             env.rgba[hot + 2] = 12000.0f;
             ZHLN::AssetCooking::PrepareEnvironmentImage(env);
-            if (!env.sun) return std::unexpected(PBRTestError::EnvironmentBakeFailed);
-            const auto sunDirection = env.sun->direction;
+            if (!env.hasSun) return std::unexpected(PBRTestError::EnvironmentBakeFailed);
+            const auto sunDirection = env.sun.direction;
             if (!engine->Assets()->CacheEnvironmentImage("pbr_shadowed_hdr", std::move(env)))
                 return std::unexpected(PBRTestError::EnvironmentBakeFailed);
             ZHLN::Components::EnvironmentMapComponent environment;
@@ -620,7 +620,7 @@ struct PBRTestSuite {
         // even if its texture evaluates to black. Two otherwise identical
         // metals under uniform IBL give a differential oracle without a
         // fragile fixed luminance target or direct lights.
-        std::expected<void, ZHLN::ErrorCode> pbr_black_emissive_texture_preserves_metal_ibl() {
+        std::expected<void, ZHLN::Test::TestFailure> pbr_black_emissive_texture_preserves_metal_ibl() {
             auto engine = CreateTestEngine(640, 480);
             if (!engine) return std::unexpected(PBRTestError::EngineInitFailed);
             ZHLN::Test::Headless::DisableAA(*engine);
@@ -650,7 +650,7 @@ struct PBRTestSuite {
                 env.rgba[i + 3] = 1.0f;
             }
             ZHLN::AssetCooking::PrepareEnvironmentImage(env);
-            if (env.sun ||
+            if (env.hasSun ||
                 !engine->Assets()->CacheEnvironmentImage("pbr_black_emissive_flat_ibl", std::move(env)))
                 return std::unexpected(PBRTestError::EnvironmentBakeFailed);
             ZHLN::Components::EnvironmentMapComponent map;
@@ -696,7 +696,7 @@ struct PBRTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> pbr_fullbright_mode_override() {
+        std::expected<void, ZHLN::Test::TestFailure> pbr_fullbright_mode_override() {
             auto engine      = CreateTestEngine(640, 480);
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(PBRTestError::EngineInitFailed);
@@ -720,7 +720,7 @@ struct PBRTestSuite {
                 cameraPose.pitchDegrees = 0.0f;
             });
             if (!ZHLN::Test::ExpectTrue(camOk)) {
-                return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
 
             ZHLN::Test::Scene::AddBox(*engine, {2.0f, 2.0f, 0.1f}, {0.0, 1.0, 0.0}, greenMat);

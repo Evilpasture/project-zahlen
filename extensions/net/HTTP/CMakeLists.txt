@@ -192,10 +192,10 @@ set_target_properties(${TARGET_NAME} PROPERTIES
     POSITION_INDEPENDENT_CODE ON
 )
 
-# Core is a public dependency: HTTP.hpp includes <Zahlen/Error.hpp> and every
-# signature in it returns std::expected<T, ZHLN::Error>, so a consumer needs
-# core's include path and its error-category registration, not just this
-# archive.
+# The engine is a public dependency, Core's private error model is not: HTTP
+# answers in its own HTTP::Error (HTTPTypes.hpp), and HTTP.hpp includes no header
+# from the build-only src/ root, so a consumer needs the public include path and
+# nothing else. zahlen_socket is public because HTTP.hpp names Socket types.
 target_link_libraries(${TARGET_NAME} PUBLIC
     zahlen_engine
     zahlen_socket

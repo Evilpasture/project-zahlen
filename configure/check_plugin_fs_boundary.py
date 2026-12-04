@@ -4,13 +4,13 @@
 """Configure-time governance check for the plugin filesystem boundary.
 
 Asset importers, decoders, rasterizers, font loaders, and format/scripting
-plugins under `plugins/` must never bypass the engine's Virtual File System
-(`FS::VirtualFileSystem` / `COM::IAssetLibrary`) to touch the host OS
+plugins under `plugins/` must never bypass the host's asset file seam
+(`COM::IAssetFileProvider`, handed to a plugin by the host) to touch the host OS
 filesystem directly:
 
   1. No source or header under `plugins/` (outside the explicit opt-in
      host-only convenience headers allowlisted below) may include
-     `<filesystem>`, `<fstream>`, `<Zahlen/FileSystem/Paths.hpp>`, POSIX
+     `<filesystem>`, `<fstream>`, `<FileSystem/Paths.hpp>`, POSIX
      filesystem headers (`<fcntl.h>`, `<unistd.h>`, `<dirent.h>`,
      `<sys/stat.h>`), or call `std::filesystem`, `std::*fstream`, `fopen`,
      `FS::Paths::`, or resvg's file/directory/system-font C APIs.
@@ -19,9 +19,10 @@ filesystem directly:
      wrapper at all: scripts arrive through `FromAsset` (VFS) or `FromString`
      (in-memory text/byte spans), never through an OS file open.
 
-Hosts own mount policy (`IAssetLibrary::MountDirectory` with optional
-`MountDirectoryOptions{.virtualPrefix, .caseInsensitive}`, or `MountPak`) and
-pass virtual paths or byte spans across the plugin boundary.
+Hosts own mount policy (`IAssetFileProvider::MountDirectory` /
+`Host::HostAssets`, or `MountPak`) and pass the provider, a virtual path or
+a byte span across the plugin boundary. Nothing under `plugins/` asks the engine
+for a file: the engine has no file surface left to ask.
 """
 
 from __future__ import annotations
@@ -47,7 +48,7 @@ HOST_FILE_WRAPPER_ALLOWLIST: dict[str, str] = {
 
 FORBIDDEN_INCLUDE_RE = re.compile(
     r'^\s*#\s*include\s*[<"]('
-    r'filesystem|fstream|Zahlen/FileSystem/Paths\.hpp|'
+    r'filesystem|fstream|FileSystem/Paths\.hpp|'
     r'fcntl\.h|unistd\.h|dirent\.h|sys/stat\.h|'
     r'(?:SVG/)?SVGFile\.hpp'
     r')[>"]',
@@ -103,7 +104,7 @@ def main() -> int:
             lineno = code[: match.start()].count("\n") + 1
             violations.append(
                 f"{rel}:{lineno}: forbidden host-filesystem include '{match.group(1)}' "
-                f"(plugins must read via VFS / IAssetLibrary or byte spans)"
+                f"(plugins must read via the host IAssetFileProvider or byte spans)"
             )
 
         for label, pattern in FORBIDDEN_TOKEN_PATTERNS:
@@ -111,7 +112,7 @@ def main() -> int:
                 lineno = code[: match.start()].count("\n") + 1
                 violations.append(
                     f"{rel}:{lineno}: forbidden host-filesystem API '{label}' "
-                    f"(plugins must read via VFS / IAssetLibrary or byte spans)"
+                    f"(plugins must read via the host IAssetFileProvider or byte spans)"
                 )
 
     if violations:

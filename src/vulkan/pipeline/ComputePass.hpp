@@ -6,6 +6,7 @@
 #include "vulkan/VulkanHeader.hpp"
 
 #include <array>
+#include <core/ErrorCode.hpp>
 #include <span>
 #include <Zahlen/Log.hpp>
 #include "vulkan/pipeline/HeapBindings.hpp"

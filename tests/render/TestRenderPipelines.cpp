@@ -11,7 +11,9 @@
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/COM/IState.hpp>
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Physics/PhysicsIDs.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <UI/GUI.hpp>
 #include <UI/HostUI.hpp>
@@ -41,7 +43,7 @@ struct RenderPipelinesTestSuite {
     }
 
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> collision_asset_resolves_before_first_frame() {
+        std::expected<void, ZHLN::Test::TestFailure> collision_asset_resolves_before_first_frame() {
             ZHLN::Test::Headless::ShutdownPooledEngines();
             auto engine = ZHLN::Test::Headless::CreateEngine("CollisionAssetBeforeGraph", 320, 240);
             if (!ZHLN::Test::ExpectTrue(static_cast<bool>(engine))) return {};
@@ -52,7 +54,7 @@ struct RenderPipelinesTestSuite {
                 .id       = id,
                 .vertices = ZHLN::COM::Span<const ZHLN::FVec3>(vertices.data(), vertices.size()),
                 .indices  = ZHLN::COM::Span<const uint32_t>(indices.data(), indices.size()),
-            })).HasValue());
+            })));
             auto&      physics = *engine->Simulation();
             const auto body    = ZHLN::Test::Scene::AddStaticMeshBody(physics, id);
             ZHLN::Test::ExpectTrue(body != ZHLN::Physics::BodyID {});
@@ -62,11 +64,11 @@ struct RenderPipelinesTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> material_cache_reset_after_submitted_draw() {
+        std::expected<void, ZHLN::Test::TestFailure> material_cache_reset_after_submitted_draw() {
             ZHLN::Test::Headless::ShutdownPooledEngines();
             auto engine = ZHLN::Test::Headless::CreateEngine("PipelineLifetime", 320, 240);
             if (!ZHLN::Test::ExpectTrue(static_cast<bool>(engine))) {
-                return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
 
             auto&      reg     = *engine->Entities();
@@ -78,19 +80,19 @@ struct RenderPipelinesTestSuite {
                 cameraPose.yawDegrees   = -90.0f;
                 cameraPose.pitchDegrees = -15.0f;
             }))) {
-                return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
 
             constexpr float dt = 1.0f / 60.0f;
             for (int frame = 0; frame < 3; ++frame) {
                 engine->ProcessEvents();
                 if (!ZHLN::Test::ExpectTrue(engine->Tick(dt).HasValue())) {
-                    return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                    return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
                 }
             }
             const auto cstats = engine->State()->CullingStats();
             if (!ZHLN::Test::ExpectTrue(cstats.TotalObjects > cstats.CulledObjects && rc.HasMaterial(boxMesh->materialAsset))) {
-                return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
 
             const auto validationErrors = ZHLN::Test::ValidationErrorCount();
@@ -99,14 +101,14 @@ struct RenderPipelinesTestSuite {
 
             const ZHLN::MaterialID transientId = ZHLN::HashMaterialID("test_pipeline_cache_transient_material");
             if (!ZHLN::Test::Scene::RegisterMat(rc, transientId, ZHLN::COM::MaterialConfig::Basic())) {
-                return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
             ZHLN::Test::ExpectTrue(rc.HasMaterial(transientId));
             rc.UnregisterMaterial(transientId);
             ZHLN::Test::ExpectFalse(rc.HasMaterial(transientId));
             const auto recreated = ZHLN::Test::Scene::MakeMat(rc, ZHLN::COM::MaterialConfig::Basic());
             if (!recreated) {
-                return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
             ZHLN::Test::ExpectNe(recreated, ZHLN::MaterialID {});
             ZHLN::Test::ExpectTrue(rc.HasMaterial(recreated));
@@ -115,7 +117,7 @@ struct RenderPipelinesTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> engine_creation_keeps_context_explicit() {
+        std::expected<void, ZHLN::Test::TestFailure> engine_creation_keeps_context_explicit() {
             const ZHLN::EngineConfig cfg {
                 .physics        = {.maxBodies = 64, .maxBodyPairs = 128, .maxContactConstraints = 128, .tempAllocatorSize = 4 * 1024 * 1024},
                 .appName        = "LocalGPUExplicitEngineTest",
@@ -145,7 +147,7 @@ struct RenderPipelinesTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> registered_meshes_are_views_of_scene_owned_buffers() {
+        std::expected<void, ZHLN::Test::TestFailure> registered_meshes_are_views_of_scene_owned_buffers() {
             auto engine = ZHLN::Test::Headless::AcquireEngine("SceneMeshOwnership", 320, 240);
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return {};
@@ -216,7 +218,7 @@ struct RenderPipelinesTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> visible_mesh_submission_rebinds_owner_and_updates_csg_scratch() {
+        std::expected<void, ZHLN::Test::TestFailure> visible_mesh_submission_rebinds_owner_and_updates_csg_scratch() {
             auto engine = ZHLN::Test::Headless::AcquireEngine("TypedMeshSubmit", 320, 240);
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) return {};
             auto&      reg    = *engine->Entities();
@@ -260,7 +262,7 @@ struct RenderPipelinesTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> cached_prefab_parts_share_one_owned_mesh() {
+        std::expected<void, ZHLN::Test::TestFailure> cached_prefab_parts_share_one_owned_mesh() {
             auto engine = ZHLN::Test::Headless::AcquireEngine("PrefabMeshOwnership", 320, 240);
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return {};
@@ -285,7 +287,7 @@ struct RenderPipelinesTestSuite {
             ZHLN::Test::ExpectTrue(assets.RegisterPrefab(ZHLN::COM::InChain(ZHLN::COM::PrefabRegistrationInfo {
                 .virtualPath = "test_prefab_mesh_shared",
                 .parts       = ZHLN::COM::Span<const ZHLN::COM::PrefabPartInfo>(parts.data(), parts.size()),
-            })).HasValue());
+            })) != 0);
 
             assets.ClearCache();
             ZHLN::Test::ExpectFalse(rc.GetMesh(firstID).HasValue());
@@ -296,7 +298,7 @@ struct RenderPipelinesTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> particle_emitter_edits_and_respawn_keep_rendering_valid() {
+        std::expected<void, ZHLN::Test::TestFailure> particle_emitter_edits_and_respawn_keep_rendering_valid() {
             auto engine = ZHLN::Test::Headless::AcquireEngine("RendererOwnedParticleStorage", 320, 240);
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return {};
@@ -335,7 +337,7 @@ struct RenderPipelinesTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> hierarchy_despawn_cleans_up_batched_physics_bodies() {
+        std::expected<void, ZHLN::Test::TestFailure> hierarchy_despawn_cleans_up_batched_physics_bodies() {
             auto engine = ZHLN::Test::Headless::AcquireEngine("BatchSceneCleanup", 320, 240);
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return {};
@@ -372,7 +374,7 @@ struct RenderPipelinesTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> scene_reset_rebuilds_engine_state_instead_of_accumulating_it() {
+        std::expected<void, ZHLN::Test::TestFailure> scene_reset_rebuilds_engine_state_instead_of_accumulating_it() {
             auto engine = ZHLN::Test::Headless::AcquireEngine("LocalGPUSceneResetTest", 320, 240);
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return {};
@@ -398,7 +400,7 @@ struct RenderPipelinesTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> engines_are_serial_and_the_slot_is_released() {
+        std::expected<void, ZHLN::Test::TestFailure> engines_are_serial_and_the_slot_is_released() {
             const auto smallCfg = [](const char* name) -> ZHLN::EngineConfig {
                 return ZHLN::EngineConfig {
                     .physics        = {.maxBodies = 64, .maxBodyPairs = 128, .maxContactConstraints = 128, .tempAllocatorSize = 4 * 1024 * 1024},
@@ -442,8 +444,8 @@ struct RenderPipelinesTestSuite {
                     ZHLN::Println("    [INFO] a second engine was created; the single-instance claim is gone. Revisit this test.");
                     return {};
                 }
-                // Error and ErrorCode are one type now; the formatter prints
-                // "Category::Name: message" without a wrapper.
+                // The framework's failure type prints as "Category::Name:
+                // message" -- the enumerator's own Description, nothing else.
                 ZHLN::Println("    [INFO] second CreateEngine refused: {}", secondRes.error());
             }
 

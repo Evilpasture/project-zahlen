@@ -4,7 +4,7 @@
 #include "render/RenderInternal.hpp"
 #include "vulkan/pipeline/ComputePass.hpp"
 #include <ShaderBindings.hpp>
-#include <Zahlen/Error.hpp>
+#include <core/Error.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
 #include <utility>
@@ -89,7 +89,7 @@ std::expected<void, ErrorCode> RenderContext::Impl::InitParallelRecorders() {
     return {};
 }
 
-std::expected<void, ErrorCode> RenderContext::Impl::InitSubsystems(const EngineConfig& cfg, int width, int height) {
+std::expected<void, ErrorCode> RenderContext::Impl::InitSubsystems(const RendererConfig& cfg, int width, int height) {
     pipelineBinaries.Init(ctx.Device(), ctx.PipelineBinariesSupported() && cfg.enablePipelineBinaries, cfg.initialPipelineBinaryData);
 
     return allocator.Init(ctx)

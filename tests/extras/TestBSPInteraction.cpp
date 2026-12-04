@@ -168,7 +168,7 @@ namespace {
 struct BSPInteractionTestSuite {
     ZHLN::TaskSystem::Scope taskScope {1, 16};
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> typed_resolution_prefers_unique_brush_model() {
+        std::expected<void, ZHLN::Test::TestFailure> typed_resolution_prefers_unique_brush_model() {
             auto _lw = ZHLN::Test::Scene::CreateLogicWorld(); auto& reg = *(*_lw)->Entities();
             const auto first = reg.Spawn(ZHLN::Components::NameComponent {.name = ZHLN::String64 {"shared"}},
                 ZHLN::Components::SceneSourceComponent {.source = ZHLN::String256 {"maps/example.bsp#model_1"}});
@@ -180,7 +180,7 @@ struct BSPInteractionTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> describe_scene_converts_interactive_entities() {
+        std::expected<void, ZHLN::Test::TestFailure> describe_scene_converts_interactive_entities() {
             const auto map   = BuildSyntheticMap();
             const auto scene = ZHLN::BSP::DescribeScene(map, "maps/test.bsp");
 
@@ -229,7 +229,7 @@ struct BSPInteractionTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> teleport_destination_preserves_decoded_rotation() {
+        std::expected<void, ZHLN::Test::TestFailure> teleport_destination_preserves_decoded_rotation() {
             ZHLN::BSP::Map map;
             ZHLN::BSP::Entity destination;
             destination.keys = {{"classname", "info_teleport_destination"}, {"targetname", "landing"},
@@ -262,7 +262,7 @@ struct BSPInteractionTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> initialize_bsp_entities_attaches_components() {
+        std::expected<void, ZHLN::Test::TestFailure> initialize_bsp_entities_attaches_components() {
             const auto map   = BuildSyntheticMap();
             const auto scene = ZHLN::BSP::DescribeScene(map, "maps/test.bsp");
 
@@ -353,7 +353,7 @@ struct BSPInteractionTestSuite {
         // movement system's interpolation), the 2.5 m use radius, and
         // Scene::Instantiate's kinematic root collider. The door rendered in
         // place, collided at the origin, and could never be used.
-        std::expected<void, ZHLN::ErrorCode> sliding_door_transform_is_not_the_map_origin() {
+        std::expected<void, ZHLN::Test::TestFailure> sliding_door_transform_is_not_the_map_origin() {
             ZHLN::BSP::Map map;
             map.version = 20;
 
@@ -428,7 +428,7 @@ struct BSPInteractionTestSuite {
                     }}));
                 // Scene::Instantiate hangs the kinematic root collider on the
                 // root entity; both movement systems want a KinematicBodyComponent.
-                (void)reg.Attach(e, ZHLN::Components::KinematicBodyComponent {
+                reg.Attach(e, ZHLN::Components::KinematicBodyComponent {
                     .bodyID = ZHLN::Physics::KinematicBodyID::From(ZHLN::Physics::BodyID {.index = 1, .generation = 1}),
                 });
                 inst.entities.push_back(e);
@@ -468,7 +468,7 @@ struct BSPInteractionTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> door_movement_system_state_machine() {
+        std::expected<void, ZHLN::Test::TestFailure> door_movement_system_state_machine() {
             auto _lw = ZHLN::Test::Scene::CreateLogicWorld(); auto& reg = *(*_lw)->Entities();
 
             const auto doorEnt = reg.CreateEntity();
@@ -527,7 +527,7 @@ struct BSPInteractionTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> rotating_door_slerp_movement() {
+        std::expected<void, ZHLN::Test::TestFailure> rotating_door_slerp_movement() {
             auto _lw = ZHLN::Test::Scene::CreateLogicWorld(); auto& reg = *(*_lw)->Entities();
 
             const auto rotDoorEnt = reg.CreateEntity();
@@ -573,7 +573,7 @@ struct BSPInteractionTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> source_entity_io_wiring() {
+        std::expected<void, ZHLN::Test::TestFailure> source_entity_io_wiring() {
             auto _lw = ZHLN::Test::Scene::CreateLogicWorld(); auto& reg = *(*_lw)->Entities();
 
             // 1. Door
@@ -627,7 +627,7 @@ struct BSPInteractionTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> proximity_trigger_volume_detection() {
+        std::expected<void, ZHLN::Test::TestFailure> proximity_trigger_volume_detection() {
             auto _lw = ZHLN::Test::Scene::CreateLogicWorld(); auto& reg = *(*_lw)->Entities();
 
             // 1. Create player at (0, 0, 0)
@@ -656,7 +656,7 @@ struct BSPInteractionTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> pickups_accumulate_before_command_playback() {
+        std::expected<void, ZHLN::Test::TestFailure> pickups_accumulate_before_command_playback() {
             using namespace ZHLN;
             using namespace ZHLN::Interaction;
             auto _lw = ZHLN::Test::Scene::CreateLogicWorld(); auto& reg = *(*_lw)->Entities();
@@ -682,7 +682,7 @@ struct BSPInteractionTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> player_use_interaction_and_locking() {
+        std::expected<void, ZHLN::Test::TestFailure> player_use_interaction_and_locking() {
             auto _lw = ZHLN::Test::Scene::CreateLogicWorld(); auto& reg = *(*_lw)->Entities();
 
             // Create player at (0, 0, 0)

@@ -9,7 +9,7 @@
 #include <BSP/VTFDecoder.hpp>
 #include <TestsFramework.hpp>
 #include <Zahlen/Common.h>
-#include <Zahlen/FileSystem/VFS.hpp>
+#include <FileSystem/VFS.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Render/Vertex.hpp>
 #include <cmath>
@@ -27,7 +27,7 @@ enum class MaterialsTestError : uint8_t {
     ExpectationFailed = 1,
 };
 
-auto Fail() -> std::expected<void, ZHLN::ErrorCode> {
+auto Fail() -> std::expected<void, ZHLN::Test::TestFailure> {
     return std::unexpected(MaterialsTestError::ExpectationFailed);
 }
 
@@ -101,7 +101,7 @@ auto BuildSyntheticMap() -> ZHLN::BSP::Map {
 
 struct BSPMaterialsTestSuite {
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> vfs_case_insensitive_and_search_paths() {
+        std::expected<void, ZHLN::Test::TestFailure> vfs_case_insensitive_and_search_paths() {
             // Setup a temporary directory hierarchy
             const std::filesystem::path tempRoot = std::filesystem::temp_directory_path() / "zahlen_test_vfs";
             std::error_code             ec;
@@ -162,7 +162,7 @@ struct BSPMaterialsTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> vmt_parser_extracts_material_properties() {
+        std::expected<void, ZHLN::Test::TestFailure> vmt_parser_extracts_material_properties() {
             const std::string_view vmtSource = R"(
                 // Source Material Definition
                 "LightmappedGeneric"
@@ -235,7 +235,7 @@ struct BSPMaterialsTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> vtf_decoder_dxt1_bc1() {
+        std::expected<void, ZHLN::Test::TestFailure> vtf_decoder_dxt1_bc1() {
             // Construct a synthetic 4x4 DXT1 VTF
             std::vector<std::byte> vtf(64 + 8);
             auto*                  bytes = reinterpret_cast<uint8_t*>(vtf.data());
@@ -293,7 +293,7 @@ struct BSPMaterialsTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> vtf_decoder_dxt5_bc3() {
+        std::expected<void, ZHLN::Test::TestFailure> vtf_decoder_dxt5_bc3() {
             // Construct a synthetic 4x4 DXT5 VTF
             std::vector<std::byte> vtf(64 + 16);
             auto*                  bytes = reinterpret_cast<uint8_t*>(vtf.data());
@@ -351,7 +351,7 @@ struct BSPMaterialsTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> vtf_decoder_bgra8888_and_rgb888() {
+        std::expected<void, ZHLN::Test::TestFailure> vtf_decoder_bgra8888_and_rgb888() {
             // Synthetic 2x2 BGRA8888 VTF
             std::vector<std::byte> vtf(64 + 2 * 2 * 4);
             auto*                  bytes = reinterpret_cast<uint8_t*>(vtf.data());
@@ -402,7 +402,7 @@ struct BSPMaterialsTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> bsp_geometry_leaves_secondary_uv_zero() {
+        std::expected<void, ZHLN::Test::TestFailure> bsp_geometry_leaves_secondary_uv_zero() {
             const auto map      = BuildSyntheticMap();
             const auto imported = ZHLN::BSP::ImportMapGeometry(map);
 
@@ -451,7 +451,7 @@ struct BSPMaterialsTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> end_to_end_material_and_texture_resolution() {
+        std::expected<void, ZHLN::Test::TestFailure> end_to_end_material_and_texture_resolution() {
             const std::filesystem::path tempRoot = std::filesystem::temp_directory_path() / "zahlen_e2e_mat";
             std::error_code             ec;
             std::filesystem::remove_all(tempRoot, ec);
@@ -527,7 +527,7 @@ struct BSPMaterialsTestSuite {
         // StudioModels whose material is `VertexLitGeneric` + `$selfillum 1` --
         // and the StudioModel pass used to drop the term on the floor, so every
         // fixture in a shipped map came up as plain, dark, lit albedo.
-        std::expected<void, ZHLN::ErrorCode> vmt_emission_reaches_prop_materials() {
+        std::expected<void, ZHLN::Test::TestFailure> vmt_emission_reaches_prop_materials() {
             const std::filesystem::path tempRoot = std::filesystem::temp_directory_path() / "zahlen_selfillum";
             std::error_code             ec;
             std::filesystem::remove_all(tempRoot, ec);

@@ -13,7 +13,7 @@
 // which also reads archives, and is written by `FS::BuildPak`. This header is
 // the cooker's name for that door, kept so existing callers do not move.
 
-#include <Zahlen/FileSystem/PakWriter.hpp>
+#include <FileSystem/PakWriter.hpp>
 #include <cstddef>
 #include <span>
 #include <vector>

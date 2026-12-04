@@ -12,12 +12,15 @@ auto asset = ZHLN::GLTF::Upload(*engine->Assets(), *engine->Graphics(),
                               *document, {.buildBLAS = true});
 if (!asset) return asset.error();
 auto entities = engine->Assets()->Instantiate(asset->hash);
-if (!entities) return entities.error();
+if (entities.empty()) return {};   // nothing was registered or spawned
 ```
 
 `engine` above is a host-held `COM::Ref<COM::IEngine>`. Instantiation uses
 Core's capability boundary; the document and orchestration remain host data.
-This example omits application-specific error/texture lifetime handling.
+`Instantiate` answers with the entities it created, so an empty vector is the
+whole failure signal -- the engine records *why* in its error sink
+(`Engine.Assets`) rather than making the caller carry a code. This example
+omits application-specific texture lifetime handling.
 
 ## Plugin importer registration
 
@@ -29,13 +32,13 @@ access can load and spawn prefabs through `IAssetLibrary` without linking
 `zahlen_gltf_assets`:
 
 ```cpp
-auto hash = engine->Assets()->LoadPrefab("models/crate.glb");
-if (!hash.HasValue()) return hash.error;
-auto spawned = engine->Assets()->SpawnPrefab(
-    hash.value, COM::SpawnPose {.position = {0.0, 1.0, 0.0}}, COM::SpawnPhysicsDesc {}
+auto hash = hostAssets->LoadPrefab(engine->Assets(), engine->Graphics(), "models/crate.glb");
+if (!hash.HasValue()) return hash.error;   // the host loader still reports a code
+auto spawned = engine->Assets()->Instantiate(
+    hash.value, Physics::Pose {.position = {0.0, 1.0, 0.0}}
 );
-if (!spawned.HasValue()) return spawned.error;
-Entity root = spawned.value;
+if (spawned.empty()) return {};
+Entity root = spawned.front();
 ```
 
 `LoadPrefabFromBytes` accepts borrowed memory and an optional

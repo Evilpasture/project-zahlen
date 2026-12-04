@@ -3,6 +3,7 @@
 
 #include "vulkan/Rendering.hpp"
 #include "vulkan/execution/RenderQueue.hpp"
+#include <core/ErrorCode.hpp>
 #include <cstring>
 #include <format>
 #include <sys/types.h>

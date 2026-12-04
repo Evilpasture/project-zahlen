@@ -11,6 +11,7 @@
 
 #include <Zahlen/Audio/AudioValues.hpp>
 #include <Zahlen/COM/Types.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
@@ -37,6 +38,20 @@ struct IAudioDevice : IObject {
     // every voice slot is taken; returns an Error on chain validation failure.
     virtual Result<VoiceID> CreateVoice(Span<const uint8_t> encodedBytes, const ChainInNode* voiceChain) noexcept = 0;
 
+    // Clip cache, addressed by ID and never by path. A loader reads the bytes
+    // (pak, network, literal), caches them once under an AssetID, and everything
+    // downstream -- AudioEvent, Components::AudioSourceComponent,
+    // CreateVoice(AssetID) -- names only that ID.
+    //
+    // A Decompressed clip is decoded once, inside CacheClipRaw, into PCM the
+    // mixer binds straight to a sound; a Streamed clip keeps its encoded bytes
+    // and each voice decodes them itself. HasClip() is what a loader should ask
+    // before reading the file at all, and it is per device, not process-global.
+    virtual void CacheClipRaw(AssetID assetId, Span<const std::byte> encodedBytes, AudioPlaybackMode mode) noexcept = 0;
+    virtual void ReleaseClipRaw(AssetID assetId) noexcept                                               = 0;
+    virtual void ClearClips() noexcept                                                                  = 0;
+    [[nodiscard]] virtual bool HasClip(AssetID assetId) const noexcept                                  = 0;
+
     virtual void               PlayVoice(VoiceID voice) noexcept = 0;
     virtual void               StopVoice(VoiceID voice, float fadeOutSeconds) noexcept = 0;
     [[nodiscard]] virtual bool IsVoiceValid(VoiceID voice) const noexcept = 0;
@@ -51,6 +66,12 @@ struct IAudioDevice : IObject {
 
     void PostEvent(const AudioEvent& event) noexcept {
         PostEvent(InChain(event));
+    }
+
+    // Short SFX are the common case, so they are the default: decode once now,
+    // play many times without touching the codec again.
+    void CacheClip(AssetID assetId, Span<const std::byte> encodedBytes, AudioPlaybackMode mode = AudioPlaybackMode::Decompressed) noexcept {
+        CacheClipRaw(assetId, encodedBytes, mode);
     }
 
     [[nodiscard]] auto TryCreateVoice(Span<const uint8_t> encodedBytes, const VoiceDesc& desc) noexcept

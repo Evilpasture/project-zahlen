@@ -52,6 +52,10 @@ target_link_libraries(${TARGET_NAME} PUBLIC
     zahlen_remote_asset
 )
 
+# CDN.cpp reads a mounted archive directly; the engine DSO exports no ZHLN::FS
+# symbol, so the host filesystem archive is linked here and stays private.
+target_link_libraries(${TARGET_NAME} PRIVATE zahlen_filesystem)
+
 # No zahlen_http edge. CDN.cpp does not include an HTTP header and calls no
 # HTTP:: symbol -- every transfer goes through zahlen_remote_asset, which keeps
 # HTTP PRIVATE for itself (RemoteAsset/CMakeLists.txt). Nothing to re-export,

@@ -47,7 +47,7 @@ builder's configured `EngineConfig`, `MaxFrames`, `Capture`, layers, and plugins
 C++ layers registered with `.AddLayer(layer)` may implement any subset of
 `Start(IEngine&)`, `Tick(IEngine&, float dt)`, `BeforeRender(IEngine&, float dt)`,
 `AfterTick(IEngine&)` (or `AfterTick(IEngine&, float dt)`), and `Stop(IEngine&)`,
-returning `void` or `std::expected<void, ErrorCode>`.
+returning `void` or `std::expected<void, COM::Error>`.
 
 Dynamically loaded plugins (`<Zahlen/COM/IPlugin.hpp>`) implement
 `ZHLN::COM::IAppLayer` (and optionally additional COM capability interfaces via
@@ -66,7 +66,12 @@ Plugins must export a matching ABI witness and ship a companion
 version (`api = 1`), dependency edges (`requires` / `optional_requires`), and
 hot-reload policy. A missing or incompatible witness fails with
 `AppError::PluginAbiMismatch`; rebuild the plugin against the installed
-toolchain.
+toolchain. A factory that refuses the chain it was handed (an unsupported or
+duplicated extension, a null or invalid configuration node) fails with
+`AppError::PluginChainRejected` instead: the host is being told about its own
+configuration, not about a broken library. Anything else the factory can report
+crosses as `AppError::SubsystemFailure`, and the factory's own code is on the log
+line `Application` writes before returning.
 
 - `app.AddPlugin(COM::Ref<COM::IAppLayer>)` attaches an in-process COM layer
   (including a layer opened directly with `SharedLibrary::OpenPlugin` and

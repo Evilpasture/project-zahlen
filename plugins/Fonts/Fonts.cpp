@@ -13,7 +13,7 @@
 #include "Fonts.hpp"
 #include "FontBMParser.hpp"
 #include <Image/Image.hpp>
-#include <Zahlen/COM/IAssetLibrary.hpp>
+#include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <algorithm>
 #include <cmath>
@@ -34,10 +34,10 @@ auto JoinVirtualDir(std::string_view base, std::string_view name) -> std::string
     return joined;
 }
 
-// --- Resolution (strictly VFS via COM::IAssetLibrary) -----------------------
+// --- Resolution (strictly VFS via COM::IAssetFileProvider) ------------------
 
-auto LoadFontBMPairFromVfs(const COM::IAssetLibrary& assets, const BakedFontSource& source) -> std::expected<GUI::BakedFontAsset, ErrorCode> {
-    const auto fntFile = assets.OpenVirtualFile(COM::StringView(source.fntPath));
+auto LoadFontBMPairFromVfs(const COM::IAssetFileProvider& files, const BakedFontSource& source) -> std::expected<GUI::BakedFontAsset, BMError> {
+    const auto fntFile = files.OpenVirtualFile(COM::StringView(source.fntPath));
     if (!fntFile) {
         return std::unexpected(BMError::MissingMetrics);
     }
@@ -48,7 +48,7 @@ auto LoadFontBMPairFromVfs(const COM::IAssetLibrary& assets, const BakedFontSour
     }
 
     const std::string pagePath = JoinVirtualDir(source.fntPath, descExp->pageFile);
-    const auto        pngFile  = assets.OpenVirtualFile(COM::StringView(pagePath));
+    const auto        pngFile  = files.OpenVirtualFile(COM::StringView(pagePath));
     if (!pngFile) {
         return std::unexpected(BMError::BadPage);
     }
@@ -64,20 +64,24 @@ auto LoadFontBMPairFromVfs(const COM::IAssetLibrary& assets, const BakedFontSour
     return AssembleBakedFont(*descExp, image->pixels);
 }
 
-auto LoadCookedFontFromVfs(const COM::IAssetLibrary& assets, const BakedFontSource& source) -> std::expected<GUI::BakedFontAsset, ErrorCode> {
-    const auto zfontFile = assets.OpenVirtualFile(COM::StringView(source.zfontPath));
+auto LoadCookedFontFromVfs(const COM::IAssetFileProvider& files, const BakedFontSource& source) -> std::expected<GUI::BakedFontAsset, BMError> {
+    const auto zfontFile = files.OpenVirtualFile(COM::StringView(source.zfontPath));
     if (!zfontFile) {
         return std::unexpected(BMError::MissingMetrics);
     }
-    const auto raw = (*zfontFile)->Bytes();
-    return GUI::DecodeCookedFont(std::span<const std::byte>(raw.data, raw.size));
+    const auto raw     = (*zfontFile)->Bytes();
+    const auto decoded = GUI::DecodeCookedFont(std::span<const std::byte>(raw.data, raw.size));
+    if (!decoded) {
+        return std::unexpected(BMError::CookedFontRejected);
+    }
+    return std::move(*decoded);
 }
 
 } // anonymous namespace
 
 // --- Public parser entry (JSON only, reflection) -----------------------------
 
-auto ParseBMDescriptor(std::string_view text) -> std::expected<BMDescriptor, ErrorCode> {
+auto ParseBMDescriptor(std::string_view text) -> std::expected<BMDescriptor, BMError> {
     if (text.size() >= 3 && text.substr(0, 3) == "BMF") {
         return std::unexpected(BMError::UnsupportedFormat);
     }
@@ -129,7 +133,7 @@ auto ParseBMDescriptor(std::string_view text) -> std::expected<BMDescriptor, Err
 }
 
 auto AssembleBakedFont(const BMDescriptor& desc, std::span<const uint8_t> rgba8)
-    -> std::expected<GUI::BakedFontAsset, ErrorCode> {
+    -> std::expected<GUI::BakedFontAsset, BMError> {
     const size_t texels = static_cast<size_t>(desc.atlasWidth) * desc.atlasHeight;
     if (rgba8.size() != texels * 4) {
         return std::unexpected(BMError::BadPage);
@@ -220,7 +224,7 @@ auto VendoredDefaultFontSource() -> BakedFontSource {
     return source;
 }
 
-auto DecodeFontBMPair(std::string_view fntJson, std::span<const uint8_t> pagePng) -> std::expected<GUI::BakedFontAsset, ErrorCode> {
+auto DecodeFontBMPair(std::string_view fntJson, std::span<const uint8_t> pagePng) -> std::expected<GUI::BakedFontAsset, BMError> {
     auto descExp = ParseBMDescriptor(fntJson);
     if (!descExp.has_value()) {
         return std::unexpected(descExp.error());
@@ -235,25 +239,25 @@ auto DecodeFontBMPair(std::string_view fntJson, std::span<const uint8_t> pagePng
     return AssembleBakedFont(*descExp, image->pixels);
 }
 
-auto LoadBakedFont(const COM::IAssetLibrary& assets, const BakedFontSource& source) -> std::expected<GUI::BakedFontAsset, ErrorCode> {
+auto LoadBakedFont(const COM::IAssetFileProvider& files, const BakedFontSource& source) -> std::expected<GUI::BakedFontAsset, BMError> {
     if (source.preferFontbmPair) {
-        auto pair = LoadFontBMPairFromVfs(assets, source);
+        auto pair = LoadFontBMPairFromVfs(files, source);
         if (pair) return pair;
-        return LoadCookedFontFromVfs(assets, source);
+        return LoadCookedFontFromVfs(files, source);
     }
-    auto cooked = LoadCookedFontFromVfs(assets, source);
+    auto cooked = LoadCookedFontFromVfs(files, source);
     if (cooked) return cooked;
-    return LoadFontBMPairFromVfs(assets, source);
+    return LoadFontBMPairFromVfs(files, source);
 }
 
-auto UploadFontAtlas(COM::IGraphicsDevice& graphics, const GUI::BakedFontAsset& asset) -> std::expected<FontAtlas, ErrorCode> {
+auto UploadFontAtlas(COM::IGraphicsDevice& graphics, const GUI::BakedFontAsset& asset) -> std::expected<FontAtlas, BMError> {
     if (!asset.atlasWidth || !asset.atlasHeight || uint64_t(asset.atlasWidth) * asset.atlasHeight != asset.coverage.size())
         return std::unexpected(BMError::BadPage);
     std::vector<uint32_t> rgba(asset.coverage.size());
     for (size_t i = 0; i < rgba.size(); ++i) rgba[i] = (uint32_t(asset.coverage[i]) << 24) | 0x00ffffffu;
     const auto texture = graphics.CreateNamedTexture("BakedFontAtlas", {asset.atlasWidth, asset.atlasHeight}, std::as_bytes(std::span(rgba)), false);
-    if (!texture.HasValue()) return std::unexpected(texture.error);
-    return GUI::BuildFontAtlas(asset, texture.value);
+    if (!texture.HasValue()) return std::unexpected(BMError::TextureUploadFailed);
+    return GUI::BuildFontAtlas(asset, texture.Value());
 }
 
 } // namespace ZHLN::Fonts

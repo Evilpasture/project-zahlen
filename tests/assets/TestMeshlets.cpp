@@ -71,7 +71,7 @@ struct MeshletTestSuite {
         // The cooker serializes these two remaining vertex types as raw
         // records; the other vertex and meshlet layouts already have public
         // header static_asserts, so do not repeat them here.
-        std::expected<void, ZHLN::ErrorCode> cooked_vertex_record_strides_match_the_format() {
+        std::expected<void, ZHLN::Test::TestFailure> cooked_vertex_record_strides_match_the_format() {
             if (!ZHLN::Test::ExpectEq(sizeof(ZHLN::VertexPosition), size_t {12}) ||
                 !ZHLN::Test::ExpectEq(sizeof(ZHLN::VertexSkin), size_t {12})) {
                 return std::unexpected(MeshletTestError::LayoutDrift);
@@ -82,7 +82,7 @@ struct MeshletTestSuite {
         // The whole "byte-identical between cooked and JIT" claim rests on
         // BuildMeshlets being a pure function of its inputs. Both paths call the
         // same inline function, so determinism here is what makes the claim true.
-        std::expected<void, ZHLN::ErrorCode> build_is_deterministic() {
+        std::expected<void, ZHLN::Test::TestFailure> build_is_deterministic() {
             const auto positions = MakeGridPositions();
             const auto indices   = MakeGridIndices();
 
@@ -100,7 +100,7 @@ struct MeshletTestSuite {
 
         // Invariants the task/mesh shaders depend on, checked against real output
         // rather than assumed from the meshoptimizer contract.
-        std::expected<void, ZHLN::ErrorCode> stream_invariants_hold() {
+        std::expected<void, ZHLN::Test::TestFailure> stream_invariants_hold() {
             const auto positions = MakeGridPositions();
             const auto indices   = MakeGridIndices();
             const auto built     = ZHLN::BuildMeshlets(indices, positions);
@@ -145,7 +145,7 @@ struct MeshletTestSuite {
         // Both pipelines use the span<VertexPosition> overload. It must agree
         // exactly with the explicit-stride form, otherwise the shared function is
         // not actually shared in behaviour.
-        std::expected<void, ZHLN::ErrorCode> vertex_position_overload_matches_explicit_stride() {
+        std::expected<void, ZHLN::Test::TestFailure> vertex_position_overload_matches_explicit_stride() {
             const auto positions = MakeGridPositions();
             const auto indices   = MakeGridIndices();
 
@@ -166,7 +166,7 @@ struct MeshletTestSuite {
 
         // Degenerate input must yield an empty result so callers fall back to the
         // classic indexed draw path instead of building a broken meshlet stream.
-        std::expected<void, ZHLN::ErrorCode> degenerate_input_yields_empty_result() {
+        std::expected<void, ZHLN::Test::TestFailure> degenerate_input_yields_empty_result() {
             const auto positions = MakeGridPositions();
 
             if (!ZHLN::Test::ExpectTrue(ZHLN::BuildMeshlets(std::span {positions}.first(2)).Empty())) {

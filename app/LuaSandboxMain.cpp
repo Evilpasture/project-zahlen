@@ -25,7 +25,8 @@
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/FileSystem/Paths.hpp>
+#include <FileSystem/Paths.hpp>
+#include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
@@ -105,7 +106,8 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
         env.skyHorizon      = {0.40f, 0.55f, 0.72f, 1.0f};
         engine.Graphics()->ApplySettings(env);
 
-        (void)engine.Assets()->SpawnStatic(ZHLN::COM::PlaneMeshDesc {.extent = 30.0f, .color = ZHLN::FVec4 {0.25f, 0.29f, 0.34f, 1.0f}});
+        engine.Assets()->SpawnStatic(ZHLN::COM::PlaneMeshDesc {.extent = 30.0f},
+                                     ZHLN::COM::MaterialConfig::Basic(ZHLN::FVec4 {0.25f, 0.29f, 0.34f, 1.0f}));
         SpawnCubeGrid(engine);
         SpawnLights(engine, state.lampPos);
 
@@ -175,12 +177,12 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
         const auto  cube    = engine.Assets()->SpawnDynamic(
             ZHLN::COM::BoxMeshDesc {.halfExtents = {0.30f, 0.30f, 0.30f}},
             ZHLN::Physics::Pose {.position = (camera->camera.position + forward * 2.0f).Cast<double>()},
-            ZHLN::COM::SpawnVisualOverride {.color = FVec4 {1.0f, 0.75f, 0.28f, 1.0f}}
+            ZHLN::COM::MaterialConfig::Basic(FVec4 {1.0f, 0.75f, 0.28f, 1.0f})
         );
         if (!cube) {
             return;
         }
-        engine.Simulation()->AddImpulse(cube->body, forward * launchSpeed);
+        engine.Simulation()->AddImpulse(cube.body, forward * launchSpeed);
         if (engine.Audio()->Initialized()) {
             engine.Audio()->PostEvent(ZHLN::AudioEvent {
                 .type = ZHLN::AudioEventType::ProceduralBeep, .volume = 0.22f, .param1 = 620.0f, .duration = 0.10f,
@@ -198,10 +200,10 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
             const double x      = (static_cast<double>(i % 8) - 2.0) * 1.65 + (_launch->seed != 0 ? static_cast<double>(jitter()) : 0.0);
             const double z      = (static_cast<double>(i / 8) * 1.65) + (_launch->seed != 0 ? static_cast<double>(jitter()) : 0.0);
             const float  stripe = static_cast<float>(i % 5);
-            (void)engine.Assets()->SpawnDynamic(
+            engine.Assets()->SpawnDynamic(
                 ZHLN::COM::BoxMeshDesc {.halfExtents = {0.55f, 0.55f, 0.55f}},
                 ZHLN::Physics::Pose {.position = {x, 2.5 + static_cast<double>(stripe) * 0.35, z}},
-                ZHLN::COM::SpawnVisualOverride {.color = FVec4 {0.35f + stripe * 0.10f, 0.6f, 0.9f - stripe * 0.10f, 1.0f}}
+                ZHLN::COM::MaterialConfig::Basic(FVec4 {0.35f + stripe * 0.10f, 0.6f, 0.9f - stripe * 0.10f, 1.0f})
             );
         }
     }
@@ -248,23 +250,22 @@ int main(int argc, char* argv[]) {
         .rejectUnknownFields = true,
     };
 
-    return ZHLN::App()
-        .Title("Zahlen Sandbox (Lua)")
-        .WithConfig(launch)
-        .Install([scriptDir](ZHLN::COM::IEngine& engine) {
-            if (!scriptDir.empty()) {
-                (void)engine.Assets()->MountDirectory(
-                    std::string_view(scriptDir), ZHLN::COM::MountDirectoryOptions {.virtualPrefix = "scripts"}
-                );
-            }
-        })
-        .AddLayer(
-            ZHLN::Lua::FromAsset(kScriptAsset)
-                .Yes(ZHLN::Lua::Permission::Tick)
-                .Budget(luaBudget)
-                .OnError(ZHLN::Lua::ErrorPolicy::Fail)
-                .Bind<SandboxHost>(launch)
-        )
-        .LoadPlugin("freecam", nullptr, false)
-        .Main(argc, argv);
+    ZHLN::App app;
+    app.Title("Zahlen Sandbox (Lua)");
+    app.WithConfig(launch);
+    // The sandbox scripts are a directory the app mounts before the run: the
+    // layer is told nothing about where they came from, only how to read them.
+    if (!scriptDir.empty()) {
+        app.MountDirectory(scriptDir, "scripts");
+    }
+    app.AddLayer(
+        ZHLN::Lua::FromAsset(kScriptAsset)
+            .Yes(ZHLN::Lua::Permission::Tick)
+            .Budget(luaBudget)
+            .OnError(ZHLN::Lua::ErrorPolicy::Fail)
+            .Bind<SandboxHost>(launch)
+            .Files(app.Files())
+    );
+    app.LoadPlugin("freecam", nullptr, false);
+    return app.Main(argc, argv);
 }

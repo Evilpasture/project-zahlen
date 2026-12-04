@@ -13,7 +13,6 @@
 
 #include "TestsFramework.hpp"
 #include "helpers/TestScene.hpp"
-#include <Zahlen/COM/IErrorRegistry.hpp>
 #include <CDN/CDN.hpp>
 #include <HTTP/HTTPServer.hpp>
 #include <RemoteAsset/DiskCache.hpp>
@@ -73,7 +72,7 @@ auto AgeFile(const std::filesystem::path& file, std::chrono::seconds age) -> boo
     return !ec;
 }
 
-auto WaitFor(ZHLN::CDN::Manager& cdn, ZHLN::Remote::FetchID handle) -> std::optional<std::expected<ZHLN::Remote::FetchPayload, ZHLN::ErrorCode>> {
+auto WaitFor(ZHLN::CDN::Manager& cdn, ZHLN::Remote::FetchID handle) -> std::optional<std::expected<ZHLN::Remote::FetchPayload, ZHLN::Test::TestFailure>> {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     do {
         if (auto result = cdn.Poll(handle)) {
@@ -86,7 +85,7 @@ auto WaitFor(ZHLN::CDN::Manager& cdn, ZHLN::Remote::FetchID handle) -> std::opti
 }
 
 auto RevalidatingCDN(ZHLN::HTTP::LoopbackServer& server, std::string_view name, std::chrono::seconds interval = std::chrono::seconds::zero())
-    -> std::expected<ZHLN::CDN::Manager, ZHLN::ErrorCode> {
+    -> std::expected<ZHLN::CDN::Manager, ZHLN::Test::TestFailure> {
     const auto origin = server.Url("");
     return ZHLN::CDN::Manager::Create({.baseURL = origin, .cacheDir = ScratchDir(name), .cachePolicy = {.revalidateAfter = interval}});
 }
@@ -109,21 +108,16 @@ struct CDNTestSuite {
     struct Tests {
         // --- errors: the annotation is the message ---
 
-        std::expected<void, ZHLN::ErrorCode> the_errors_are_annotated_enumerators_that_format_like_wire() {
-            // An enumerator converts to ErrorCode and back without losing its identity.
-            const ZHLN::ErrorCode code = ZHLN::CDN::Error::NotFound;
-            ZHLN::Test::ExpectTrue(code == ZHLN::CDN::Error::NotFound);
-            ZHLN::Test::ExpectFalse(code == ZHLN::CDN::Error::HTTPStatus);
-
-            // The annotated template is the message, read back through a registry.
-            auto registry = ZHLN::Test::Scene::MakeErrorRegistry();
-            ZHLN::Test::ExpectTrue(static_cast<bool>(registry));
-            (void) ZHLN::COM::RegisterEnum<ZHLN::CDN::Error>(*registry);
-            const auto desc = registry->Describe(code);
-            ZHLN::Test::ExpectTrue(desc.HasValue());
-            if (desc.HasValue()) {
-                ZHLN::Test::ExpectEq(std::string(std::string_view(desc.value.message)), std::string("the CDN has no asset at '{}' (HTTP 404)."));
-            }
+        std::expected<void, ZHLN::Test::TestFailure> the_errors_are_annotated_enumerators_that_format_like_wire() {
+            // The annotation is the message, read straight off the compile-time
+            // reflection table -- no registry, no registration step.
+            ZHLN::Test::ExpectEq(
+                std::string(ZHLN::COM::ErrorMessage(ZHLN::CDN::Error::NotFound)),
+                std::string("the CDN has no asset at '{}' (HTTP 404).")
+            );
+            ZHLN::Test::ExpectTrue(
+                ZHLN::COM::FormatError(ZHLN::CDN::Error::HTTPStatus).find("CDN::Error::HTTPStatus") != std::string::npos
+            );
 
             // FormatEnumMessage fills the template with the failure site's context, as Wire does.
             ZHLN::Test::ExpectEq(
@@ -135,7 +129,7 @@ struct CDNTestSuite {
 
         // --- configuration ---
 
-        std::expected<void, ZHLN::ErrorCode> a_base_url_must_be_an_absolute_http_url() {
+        std::expected<void, ZHLN::Test::TestFailure> a_base_url_must_be_an_absolute_http_url() {
             const char* const bad[] = {"", "ftp://example.com", "example.com/assets", "https://", "https:///path", "http://host with space"};
             for (const char* base: bad) {
                 const ZHLN::CDN::Config config {.baseURL = base};
@@ -148,7 +142,7 @@ struct CDNTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> the_manager_copies_the_base_url() {
+        std::expected<void, ZHLN::Test::TestFailure> the_manager_copies_the_base_url() {
             ZHLN::HTTP::LoopbackServer server;
             const std::string origin = server.Url("");
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
@@ -157,7 +151,7 @@ struct CDNTestSuite {
 
             // The string the config views dies at the end of this scope. The
             // manager must not notice.
-            auto made = [&]() -> std::expected<ZHLN::CDN::Manager, ZHLN::ErrorCode> {
+            auto made = [&]() -> std::expected<ZHLN::CDN::Manager, ZHLN::Test::TestFailure> {
                 std::string transient = origin + "/";
                 const ZHLN::CDN::Config config {
                     .baseURL = transient,
@@ -174,7 +168,7 @@ struct CDNTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> relative_paths_join_under_the_base_and_unsafe_ones_are_refused() {
+        std::expected<void, ZHLN::Test::TestFailure> relative_paths_join_under_the_base_and_unsafe_ones_are_refused() {
             ZHLN::HTTP::LoopbackServer server;
             const std::string origin = server.Url("");
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
@@ -210,7 +204,7 @@ struct CDNTestSuite {
 
         // --- Fetch: cache, else download to disk ---
 
-        std::expected<void, ZHLN::ErrorCode> fetch_downloads_once_then_serves_from_the_cache() {
+        std::expected<void, ZHLN::Test::TestFailure> fetch_downloads_once_then_serves_from_the_cache() {
             ZHLN::HTTP::LoopbackServer server;
             const std::string origin = server.Url("");
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
@@ -245,7 +239,7 @@ struct CDNTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> a_corrupt_cache_file_is_removed_and_refetched() {
+        std::expected<void, ZHLN::Test::TestFailure> a_corrupt_cache_file_is_removed_and_refetched() {
             ZHLN::HTTP::LoopbackServer server;
             const std::string origin = server.Url("");
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
@@ -276,7 +270,7 @@ struct CDNTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> a_rejected_body_is_not_cached() {
+        std::expected<void, ZHLN::Test::TestFailure> a_rejected_body_is_not_cached() {
             ZHLN::HTTP::LoopbackServer server;
             const std::string origin = server.Url("");
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
@@ -300,7 +294,7 @@ struct CDNTestSuite {
 
         // --- Load: cache, else raw content ---
 
-        std::expected<void, ZHLN::ErrorCode> load_returns_raw_content_and_caches_successful_downloads() {
+        std::expected<void, ZHLN::Test::TestFailure> load_returns_raw_content_and_caches_successful_downloads() {
             ZHLN::HTTP::LoopbackServer server;
             const std::string origin = server.Url("");
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
@@ -341,7 +335,7 @@ struct CDNTestSuite {
 
         // --- automatic cache lifetime, exercised through the public CDN API ---
 
-        std::expected<void, ZHLN::ErrorCode> create_automatically_removes_expired_files_from_previous_runs() {
+        std::expected<void, ZHLN::Test::TestFailure> create_automatically_removes_expired_files_from_previous_runs() {
             const auto dir = ScratchDir("startup-cleanup");
             std::ofstream(dir / "never-requested.bin", std::ios::binary) << "old";
             ZHLN::Test::ExpectTrue(AgeFile(dir / "never-requested.bin", std::chrono::hours(24 * 8)));
@@ -353,7 +347,7 @@ struct CDNTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> fetch_and_load_automatically_refetch_expired_valid_bytes() {
+        std::expected<void, ZHLN::Test::TestFailure> fetch_and_load_automatically_refetch_expired_valid_bytes() {
             ZHLN::HTTP::LoopbackServer server;
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
                 return std::unexpected(CDNTestError::ServerUnavailable);
@@ -387,7 +381,7 @@ struct CDNTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> request_asset_uses_the_same_expiry_policy_without_caller_invalidation() {
+        std::expected<void, ZHLN::Test::TestFailure> request_asset_uses_the_same_expiry_policy_without_caller_invalidation() {
             ZHLN::HTTP::LoopbackServer server;
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
                 return std::unexpected(CDNTestError::ServerUnavailable);
@@ -436,7 +430,7 @@ struct CDNTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> cache_budget_does_not_turn_an_in_memory_download_into_a_failure() {
+        std::expected<void, ZHLN::Test::TestFailure> cache_budget_does_not_turn_an_in_memory_download_into_a_failure() {
             ZHLN::HTTP::LoopbackServer server;
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
                 return std::unexpected(CDNTestError::ServerUnavailable);
@@ -473,7 +467,7 @@ struct CDNTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> an_unusable_cache_directory_does_not_fail_an_in_memory_load() {
+        std::expected<void, ZHLN::Test::TestFailure> an_unusable_cache_directory_does_not_fail_an_in_memory_load() {
             ZHLN::HTTP::LoopbackServer server;
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
                 return std::unexpected(CDNTestError::ServerUnavailable);
@@ -495,7 +489,7 @@ struct CDNTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> an_expired_entry_is_not_a_fallback_when_the_server_refuses_it() {
+        std::expected<void, ZHLN::Test::TestFailure> an_expired_entry_is_not_a_fallback_when_the_server_refuses_it() {
             ZHLN::HTTP::LoopbackServer server;
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
                 return std::unexpected(CDNTestError::ServerUnavailable);
@@ -524,7 +518,7 @@ struct CDNTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> callers_can_explicitly_disable_age_expiry() {
+        std::expected<void, ZHLN::Test::TestFailure> callers_can_explicitly_disable_age_expiry() {
             ZHLN::HTTP::LoopbackServer server;
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
                 return std::unexpected(CDNTestError::ServerUnavailable);
@@ -551,7 +545,7 @@ struct CDNTestSuite {
         }
 
         // --- Freshness at the origin, not just a disk TTL ---
-        std::expected<void, ZHLN::ErrorCode> development_defaults_revalidate_every_request() {
+        std::expected<void, ZHLN::Test::TestFailure> development_defaults_revalidate_every_request() {
             ZHLN::HTTP::LoopbackServer server;
             server.SetResource("/asset", {.body = "hello", .etag = "\"v1\""});
             const auto origin = server.Url("");
@@ -567,7 +561,7 @@ struct CDNTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> an_unchanged_etag_reuses_verified_bytes_and_survives_reopening_the_cache() {
+        std::expected<void, ZHLN::Test::TestFailure> an_unchanged_etag_reuses_verified_bytes_and_survives_reopening_the_cache() {
             ZHLN::HTTP::LoopbackServer server;
             server.SetResource("/asset", {.body = "hello", .etag = "W/\"opaque-v1\"", .omitValidatorsOn304 = true});
             const auto                 dir    = ScratchDir("persisted-etag");
@@ -593,7 +587,7 @@ struct CDNTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> editing_the_same_url_is_detected_by_etag_even_if_size_and_last_modified_do_not_change() {
+        std::expected<void, ZHLN::Test::TestFailure> editing_the_same_url_is_detected_by_etag_even_if_size_and_last_modified_do_not_change() {
             ZHLN::HTTP::LoopbackServer server;
             const std::string          date = "Thu, 08 Oct 2026 10:00:00 GMT";
             server.SetResource("/asset", {.body = "hello", .etag = "\"v1\"", .lastModified = date});
@@ -611,7 +605,7 @@ struct CDNTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> last_modified_is_used_when_etag_is_absent() {
+        std::expected<void, ZHLN::Test::TestFailure> last_modified_is_used_when_etag_is_absent() {
             ZHLN::HTTP::LoopbackServer server;
             server.SetResource("/asset", {.body = "hello", .lastModified = "Thu, 08 Oct 2026 10:00:00 GMT"});
             auto made = RevalidatingCDN(server, "last-modified");
@@ -627,7 +621,7 @@ struct CDNTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> validatorless_origins_and_legacy_cache_files_are_downloaded_instead_of_trusted_forever() {
+        std::expected<void, ZHLN::Test::TestFailure> validatorless_origins_and_legacy_cache_files_are_downloaded_instead_of_trusted_forever() {
             ZHLN::HTTP::LoopbackServer server;
             server.SetResource("/asset", {.body = "hello"});
             auto made = RevalidatingCDN(server, "no-validators");
@@ -645,7 +639,7 @@ struct CDNTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> corrupt_but_valid_length_bytes_are_refetched_without_sending_the_old_etag() {
+        std::expected<void, ZHLN::Test::TestFailure> corrupt_but_valid_length_bytes_are_refetched_without_sending_the_old_etag() {
             ZHLN::HTTP::LoopbackServer server;
             server.SetResource("/asset", {.body = "hello", .etag = "\"v1\""});
             auto made = RevalidatingCDN(server, "checksum-before-304", std::chrono::hours(1));
@@ -661,7 +655,7 @@ struct CDNTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> origin_checks_run_on_the_async_path_and_return_the_updated_content() {
+        std::expected<void, ZHLN::Test::TestFailure> origin_checks_run_on_the_async_path_and_return_the_updated_content() {
             ZHLN::HTTP::LoopbackServer server;
             server.SetResource("/asset", {.body = "hello", .etag = "\"v1\""});
             auto made = RevalidatingCDN(server, "async-revalidation");
@@ -686,7 +680,7 @@ struct CDNTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> a_304_retries_unconditionally_if_the_cached_body_or_metadata_disappears_in_flight() {
+        std::expected<void, ZHLN::Test::TestFailure> a_304_retries_unconditionally_if_the_cached_body_or_metadata_disappears_in_flight() {
             for (const bool removeMetadata: {false, true}) {
                 ZHLN::HTTP::LoopbackServer server;
                 server.SetResource("/asset", {.body = "hello", .etag = "\"v1\""});
@@ -711,7 +705,7 @@ struct CDNTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> no_cache_and_server_max_age_can_shorten_a_long_client_revalidation_interval() {
+        std::expected<void, ZHLN::Test::TestFailure> no_cache_and_server_max_age_can_shorten_a_long_client_revalidation_interval() {
             for (const auto& [control, age]: std::vector<std::pair<std::string, std::string>> {{"No-CaChe", ""}, {"max-age=0", ""}, {"max-age=\"60\"", "61"}}) {
                 ZHLN::HTTP::LoopbackServer server;
                 server.SetResource("/asset", {.body = "hello", .etag = "\"v1\"", .cacheControl = control, .age = age});
@@ -737,7 +731,7 @@ struct CDNTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> no_store_is_obeyed_on_both_200_and_304_responses() {
+        std::expected<void, ZHLN::Test::TestFailure> no_store_is_obeyed_on_both_200_and_304_responses() {
             ZHLN::HTTP::LoopbackServer server;
             server.SetResource("/asset", {.body = "hello", .etag = "\"v1\""});
             auto made = RevalidatingCDN(server, "no-store");
@@ -759,7 +753,7 @@ struct CDNTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> rejected_updates_and_server_failures_do_not_masquerade_as_successful_cache_hits() {
+        std::expected<void, ZHLN::Test::TestFailure> rejected_updates_and_server_failures_do_not_masquerade_as_successful_cache_hits() {
             ZHLN::HTTP::LoopbackServer server;
             server.SetResource("/asset", {.body = "hello", .etag = "\"v1\""});
             auto made = RevalidatingCDN(server, "failed-revalidation");
@@ -781,7 +775,7 @@ struct CDNTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> unsolicited_304_and_partial_responses_are_not_cached_as_complete_assets() {
+        std::expected<void, ZHLN::Test::TestFailure> unsolicited_304_and_partial_responses_are_not_cached_as_complete_assets() {
             for (const int status: {304, 206}) {
                 ZHLN::HTTP::LoopbackServer server;
                 server.SetResource("/asset", {.body = "hello", .status = status});
@@ -796,7 +790,7 @@ struct CDNTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> redirected_resources_do_not_share_validators_even_when_their_etags_collide() {
+        std::expected<void, ZHLN::Test::TestFailure> redirected_resources_do_not_share_validators_even_when_their_etags_collide() {
             ZHLN::HTTP::LoopbackServer server;
             server.SetResource("/asset", {.body = "hello", .etag = "\"v1\""});
             server.SetResource("/other", {.body = "world", .etag = "\"v1\""}); // same token, different resource
@@ -814,7 +808,7 @@ struct CDNTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> metadata_for_a_different_url_cannot_authorize_even_a_fresh_cache_hit() {
+        std::expected<void, ZHLN::Test::TestFailure> metadata_for_a_different_url_cannot_authorize_even_a_fresh_cache_hit() {
             ZHLN::HTTP::LoopbackServer server;
             server.SetResource("/asset", {.body = "world", .etag = "\"v2\""});
             auto made = RevalidatingCDN(server, "url-binding", std::chrono::hours(1));
@@ -829,7 +823,7 @@ struct CDNTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> a_conflicting_etag_on_304_forces_one_unconditional_body_download() {
+        std::expected<void, ZHLN::Test::TestFailure> a_conflicting_etag_on_304_forces_one_unconditional_body_download() {
             ZHLN::HTTP::LoopbackServer server;
             server.SetResource("/asset", {.body = "hello", .etag = "\"v1\""});
             auto made = RevalidatingCDN(server, "conflicting-304");
@@ -848,7 +842,7 @@ struct CDNTestSuite {
 
         // --- transport semantics ---
 
-        std::expected<void, ZHLN::ErrorCode> a_redirect_is_followed() {
+        std::expected<void, ZHLN::Test::TestFailure> a_redirect_is_followed() {
             ZHLN::HTTP::LoopbackServer server;
             const std::string origin = server.Url("");
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
@@ -867,7 +861,7 @@ struct CDNTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> an_http_error_is_reported_with_its_status_and_cached_nothing() {
+        std::expected<void, ZHLN::Test::TestFailure> an_http_error_is_reported_with_its_status_and_cached_nothing() {
             ZHLN::HTTP::LoopbackServer server;
             const std::string origin = server.Url("");
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {

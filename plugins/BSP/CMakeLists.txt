@@ -13,8 +13,10 @@ set_target_properties(zahlen_bsp_assets PROPERTIES
     CXX_STANDARD 26 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF
     POSITION_INDEPENDENT_CODE ON)
 target_include_directories(zahlen_bsp_assets PUBLIC ${PROJECT_SOURCE_DIR}/plugins)
+# SourceVFS.cpp reads through FS::VirtualFileSystem; the host filesystem archive
+# is linked here because the engine DSO exports no ZHLN::FS symbol.
 target_link_libraries(zahlen_bsp_assets
-    PUBLIC zahlen_engine zahlen_scene
+    PUBLIC zahlen_engine zahlen_scene zahlen_filesystem
     PRIVATE zahlen_image zahlen_warnings)
 if(COMMAND zahlen_enable_reflection)
     zahlen_enable_reflection(zahlen_bsp_assets)

@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Lightning.hpp"
+#include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
@@ -14,6 +15,28 @@ namespace {
 bool Finite(FVec3 p) {
     return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z);
 }
+
+constexpr AssetID kLightningClip = HashAssetID("vfx/lightning");
+
+// Startup only, never a render tick: the host resolves the path here, in its own
+// vocabulary, and the bytes cross the boundary once. HasClip() is asked on this
+// device rather than cached in a static, so a second engine in the same process
+// (tests, a second window) caches its own copy.
+void EnsureLightningClip(COM::IAssetFileProvider* files, COM::IAudioDevice* audio) noexcept {
+    if (audio == nullptr || files == nullptr || audio->HasClip(kLightningClip)) {
+        return;
+    }
+    const auto opened = files->OpenVirtualFile(COM::StringView("resources/assets/audio/lightning.wav"));
+    if (!opened) {
+        return;
+    }
+    const auto bytes = (*opened)->Bytes();
+    if (bytes.size == 0) {
+        return;
+    }
+    audio->CacheClip(kLightningClip, bytes);
+}
+
 } // namespace
 struct System::Impl {
     struct Bolt {
@@ -32,7 +55,7 @@ struct System::Impl {
     std::mt19937           rng {std::random_device {}()};
     // Exposure is deliberately not a global write: independent hosts cannot
     // safely restore another host's settings. Flash uses owned light entities.
-    auto Refresh(Bolt& bolt) -> std::expected<void, ErrorCode> {
+    auto Refresh(Bolt& bolt) -> std::expected<void, COM::Error> {
         auto&          entities = *engine->Entities();
         auto&          graphics = *engine->Graphics();
         const uint64_t gen      = engine->DeviceGeneration();
@@ -43,13 +66,13 @@ struct System::Impl {
             const auto& r     = bolt.ribbon;
             auto        built = graphics.UploadMesh({.positions = r.positions, .tangentFrames = r.frames, .surfaces = r.surfaces}, false);
             if (!built.HasValue())
-                return std::unexpected(built.error);
-            bolt.mesh             = built.value;
+                return std::unexpected(built.Error());
+            bolt.mesh             = built.Value();
             bolt.deviceGeneration = gen;
         }
         graphics.SetMeshVertexCount(bolt.mesh, bolt.state.visibleVertices);
         if (const auto reg = graphics.RegisterMesh(bolt.meshID, bolt.mesh); !reg.HasValue())
-            return std::unexpected(reg.error);
+            return std::unexpected(reg.Error());
         COM::MaterialConfig cfg = graphics.FindMaterial(bolt.materialID).ValueOr(COM::MaterialConfig {
             .alphaMode   = COM::AlphaMode::Additive,
             .doubleSided = true,
@@ -57,7 +80,7 @@ struct System::Impl {
         float intensity = bolt.state.phase == Phase::SteppedLeader ? 15 : bolt.state.flashLuminance * bolt.config.emissiveIntensity;
         cfg.emissive    = {.88f * intensity, .95f * intensity, intensity};
         if (const auto reg = graphics.RegisterMaterial(bolt.materialID, cfg); !reg.HasValue())
-            return std::unexpected(reg.error);
+            return std::unexpected(reg.Error());
         if (!entities.Attach(bolt.entity, bolt.state))
             return std::unexpected(COM::Error::InvalidArgument);
         if (auto* light = entities.Get<Components::LightComponent>(bolt.flash))
@@ -93,15 +116,18 @@ auto System::operator=(System&& other) noexcept -> System& {
     }
     return *this;
 }
-void System::Start(COM::IEngine& engine) {
+void System::Start(COM::IEngine& engine, COM::IAssetFileProvider* files) {
     if (!_impl)
         _impl = std::make_unique<Impl>();
     if (_impl->engine.Get() == &engine)
         return;
     Clear();
     _impl->engine = COM::Ref<COM::IEngine>(&engine);
+    // First-use VFS reads belong here, not inside BeforeRender, and they go
+    // through the host's provider: the engine has no file surface to offer.
+    EnsureLightningClip(files, engine.Audio());
 }
-auto System::Spawn(FVec3 cloud, FVec3 ground, FVec3 camera, const ConfigInfo& cfg) -> std::expected<Entity, ErrorCode> {
+auto System::Spawn(FVec3 cloud, FVec3 ground, FVec3 camera, const ConfigInfo& cfg) -> std::expected<Entity, COM::Error> {
     if (!_impl || !_impl->engine || !Finite(cloud) || !Finite(ground) || !Finite(camera) || !std::isfinite(cfg.eta) || cfg.eta < 0 || cfg.eta > 8 ||
         !std::isfinite(cfg.peakCurrentKA) || cfg.peakCurrentKA < 0 || cfg.peakCurrentKA > 1000 || !std::isfinite(cfg.timeDilation) ||
         cfg.timeDilation < .001f || cfg.timeDilation > 1000 || !std::isfinite(cfg.ribbonWidth) || cfg.ribbonWidth <= 0 || cfg.ribbonWidth > 100 ||
@@ -136,7 +162,7 @@ auto System::Spawn(FVec3 cloud, FVec3 ground, FVec3 camera, const ConfigInfo& cf
     };
     bolt.flash      = light(camera + FVec3 {0, 25, 0}, 12, 2000);
     bolt.impact     = light(ground + FVec3 {0, 20, 0}, 8, 500);
-    const auto fail = [&](ErrorCode error) -> std::expected<Entity, ErrorCode> {
+    const auto fail = [&](COM::Error error) -> std::expected<Entity, COM::Error> {
         _impl->Release(bolt);
         return std::unexpected(error);
     };
@@ -152,7 +178,7 @@ auto System::Spawn(FVec3 cloud, FVec3 ground, FVec3 camera, const ConfigInfo& cf
     _impl->bolts.push_back(std::move(bolt));
     return entity;
 }
-auto System::BeforeRender(COM::IEngine& engine, float dt) -> std::expected<void, ErrorCode> {
+auto System::BeforeRender(COM::IEngine& engine, float dt) -> std::expected<void, COM::Error> {
     if (!_impl || _impl->engine.Get() != &engine || !std::isfinite(dt) || dt < 0 || dt > 60)
         return std::unexpected(COM::Error::InvalidArgument);
     auto& entities = *engine.Entities();
@@ -177,10 +203,11 @@ auto System::BeforeRender(COM::IEngine& engine, float dt) -> std::expected<void,
                     state.visibleVertices = state.maxVertices;
                     state.phase           = Phase::ReturnStroke;
                     state.phaseTime       = 0;
-                    // Best effort missing-content audio, matching the native demo.
+                    // Best effort missing-content audio, matching the native demo. The
+                    // clip was cached in Start(); naming it costs a refcount.
                     engine.Audio()->PostEvent(
                         {.type     = AudioEventType::OneShot3D,
-                         .filepath = "resources/assets/audio/lightning.wav",
+                         .clip     = kLightningClip,
                          .position = bolt.ground,
                          .volume   = bolt.config.soundVolume}
                     );

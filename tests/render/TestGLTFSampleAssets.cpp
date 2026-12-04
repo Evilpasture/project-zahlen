@@ -126,7 +126,7 @@ struct GLTFSampleAssetsTestSuite {
     }
 
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> khronos_sample_model_imports_spawns_and_renders() {
+        std::expected<void, ZHLN::Test::TestFailure> khronos_sample_model_imports_spawns_and_renders() {
             const auto [modelPath, bytes] = ReadModelBytes();
             if (bytes.empty()) {
                 ZHLN::Println("    [SKIP] No glTF-Sample-Assets checkout (set $ZHLN_SAMPLE_ASSETS or configure with -DZHLN_FETCH_SAMPLE_ASSETS=ON).");
@@ -144,7 +144,9 @@ struct GLTFSampleAssetsTestSuite {
             // Fidelity import units: authored linear emission, full texture
             // detail -- the same options the FidelityHarness renders with.
             constexpr ZHLN::GLTF::ImportOptions fidelity {.emissiveFactorScale = 1.0f, .maxTextureDimension = 2048};
-            const auto doc = ZHLN::GLTF::Decode(bytes, modelPath, fidelity, &assets);
+            // A Khronos GLB carries its images inline, so no file source is
+            // needed here: only a document naming a sibling file would.
+            const auto doc = ZHLN::GLTF::Decode(bytes, modelPath, fidelity);
             if (!doc || !ZHLN::Test::ExpectGt(doc->parts.size(), size_t {0})) {
                 return std::unexpected(SampleAssetsError::ImportFailed);
             }
@@ -164,7 +166,7 @@ struct GLTFSampleAssetsTestSuite {
 
             if (!ZHLN::Test::ExpectTrue(engine->Entities()->PatchSingleton<ZHLN::Components::CameraComponent>(
                     [&](auto& c) { FitCameraToPrefab(c.camera, bounds, 50.0f); }))) {
-                return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
 
             const auto     instances = ZHLN::Test::Scene::SpawnPrefab(assets, uploaded->hash);

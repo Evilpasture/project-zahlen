@@ -10,9 +10,9 @@
 #include <CharacterController/CharacterComponents.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/ILogicWorld.hpp>
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/FileSystem/VFS.hpp>
+#include <FileSystem/VFS.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Vec3.hpp>
@@ -59,7 +59,7 @@ struct ProceduralAnimationTestSuite {
     ZHLN::TaskSystem::Scope taskScope {2, 32};
 
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> rig_bone_map_defaults_and_reset_are_valid() {
+        std::expected<void, ZHLN::Test::TestFailure> rig_bone_map_defaults_and_reset_are_valid() {
             ZHLN::RigBoneMap rig {};
             ZHLN::Test::ExpectFalse(rig.initialized);
             ZHLN::Test::ExpectEq(rig.nodeIndices[ZHLN::BoneSlot(ZHLN::CharacterBone::Hips)], ZHLN::InvalidRigNode);
@@ -79,7 +79,7 @@ struct ProceduralAnimationTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> imported_bounds_fit_virtual_character_hull() {
+        std::expected<void, ZHLN::Test::TestFailure> imported_bounds_fit_virtual_character_hull() {
             ZHLN::Animation::PrefabRig rig;
             rig.nodes.push_back({.name = ZHLN::String64("Body"), .parentIndex = -1, .localTransform = Mat4x4::Identity(), .hasMesh = true});
             rig.parts.push_back({
@@ -98,7 +98,7 @@ struct ProceduralAnimationTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> base_rig_glb_decodes_maps_and_evaluates_via_com() {
+        std::expected<void, ZHLN::Test::TestFailure> base_rig_glb_decodes_maps_and_evaluates_via_com() {
             const std::filesystem::path assetsDir = std::filesystem::path(ZHLN_TEST_SOURCE_DIR) / "resources/assets";
             const std::filesystem::path glbPath   = assetsDir / "ProceduralAnimationBaseRig.glb";
             if (!std::filesystem::exists(glbPath)) {

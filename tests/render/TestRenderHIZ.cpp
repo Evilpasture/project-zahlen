@@ -55,7 +55,7 @@ struct HiZTestSuite {
         // ====================================================================
         // 1. Hi-Z Pyramid Geometry & Mip-Chain Invariants
         // ====================================================================
-        std::expected<void, ZHLN::ErrorCode> hiz_mip_hierarchy_and_dimensions() {
+        std::expected<void, ZHLN::Test::TestFailure> hiz_mip_hierarchy_and_dimensions() {
             constexpr uint32_t kWidth  = 1280;
             constexpr uint32_t kHeight = 720;
 
@@ -92,7 +92,7 @@ struct HiZTestSuite {
         // ====================================================================
         // 2. Full Two-Pass GPU Culling & Hi-Z Reduction Execution
         // ====================================================================
-        std::expected<void, ZHLN::ErrorCode> hiz_two_pass_culling_pipeline_execution() {
+        std::expected<void, ZHLN::Test::TestFailure> hiz_two_pass_culling_pipeline_execution() {
             auto engine      = CreateTestEngine(1280, 720);
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(HiZTestError::EngineInitFailed);
@@ -117,7 +117,7 @@ struct HiZTestSuite {
                 cameraPose.fovDegrees   = 60.0f;
             });
             if (!ZHLN::Test::ExpectTrue(camOk)) {
-                return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
 
             constexpr float dt = 1.0f / 60.0f;
@@ -139,7 +139,7 @@ struct HiZTestSuite {
         // ====================================================================
         // 3. Occlusion Discrimination Invariants (Wall vs. Hidden Object)
         // ====================================================================
-        std::expected<void, ZHLN::ErrorCode> hiz_occlusion_culling_invariants() {
+        std::expected<void, ZHLN::Test::TestFailure> hiz_occlusion_culling_invariants() {
             auto engine      = CreateTestEngine(1280, 720);
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(HiZTestError::EngineInitFailed);
@@ -163,7 +163,7 @@ struct HiZTestSuite {
                 cameraPose.fovDegrees   = 75.0f;
             });
             if (!ZHLN::Test::ExpectTrue(camOk)) {
-                return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
 
             constexpr float dt = 1.0f / 60.0f;
@@ -185,7 +185,7 @@ struct HiZTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> hiz_dynamic_viewport_resizing() {
+        std::expected<void, ZHLN::Test::TestFailure> hiz_dynamic_viewport_resizing() {
             auto engine      = CreateTestEngine(1280, 720);
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(HiZTestError::EngineInitFailed);

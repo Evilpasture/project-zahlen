@@ -4,8 +4,7 @@
 
 #pragma once
 
-#include <filesystem/AssetCache.hpp>
-#include <Zahlen/FileSystem/VFS.hpp>
+#include <engine/AssetCache.hpp>
 #include <Zahlen/Render/CookedFormats.hpp>
 #include <Zahlen/Render/EnvironmentImage.hpp>
 #include <Zahlen/Core/Optional.hpp>
@@ -14,8 +13,10 @@
 #include <Zahlen/Core/Span.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <engine/ModelPrefab.hpp>
-#include <Zahlen/Core/AssetID.hpp>
-#include <Zahlen/Core/ErrorCode.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Physics/PhysicsIDs.hpp>
+#include <core/ErrorCode.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
 #include <Zahlen/Render/Types.hpp>
@@ -39,18 +40,13 @@ namespace Remote {
 class AsyncAssetFetcher;
 }
 
-namespace TaskSystem {
-struct Counter;
-}
-
-using AssetAsyncLoad = FS::AsyncLoad;
-
 enum class ProceduralShape : uint8_t { Box, Plane, Sphere, Cylinder, Cone };
 
+// Geometry only: a procedural mesh carries no appearance. Vertex paint is
+// neutral white; what the mesh looks like is the material's business.
 struct ProceduralMeshRecipe {
     ProceduralShape shape      = ProceduralShape::Box;
     FVec3           dimensions = FVec3::Zero();
-    FVec4           color      = {1.0f, 1.0f, 1.0f, 1.0f};
     bool            buildBLAS  = true;
 };
 
@@ -82,23 +78,10 @@ class AssetManager {
     AssetManager(const AssetManager&)            = delete;
     AssetManager& operator=(const AssetManager&) = delete;
 
-    auto MountPak(std::string_view pakFilePath) -> std::expected<void, ErrorCode>;
-    auto MountDirectory(std::string_view directory, FS::MountOptions options = {}) -> std::expected<void, ErrorCode>;
-    auto UnmountDirectory(std::string_view directory) -> std::expected<void, ErrorCode>;
-
-    void               LoadAsync(RestrictSpan<FS::AsyncLoad> requests, TaskSystem::Counter* counter) const;
-    [[nodiscard]] auto LoadSync(uint64_t assetID) const -> std::expected<FS::VirtualFile, ErrorCode>;
-
-    [[nodiscard]] auto OpenVirtualFile(std::string_view virtualPath) const -> std::expected<FS::VirtualFile, ErrorCode> {
-        return _vfs.Open(virtualPath);
-    }
-    [[nodiscard]] auto ReadVirtualBytes(std::string_view path) const -> std::expected<std::vector<std::byte>, ErrorCode> {
-        return _vfs.ReadBytes(path);
-    }
-
-    [[nodiscard]] auto Exists(uint64_t assetID) const noexcept -> bool { return _vfs.Exists(assetID); }
-    [[nodiscard]] auto Exists(std::string_view virtualPath) const noexcept -> bool { return _vfs.Exists(virtualPath); }
-
+    // This class owns bytes, never storage: a host opens the file through its
+    // own IAssetFileProvider and hands the importer the decoded result. There is
+    // no mount table, no path lookup and no file handle anywhere below this
+    // line -- the engine cannot name a virtual path any more.
     // Installs an immutable snapshot, replacing any previous revision for this
     // ID. Rejects invalid IDs, nonfinite vertices, bad indices and meshes with
     // no distinct-index triangle. This is structural validation, not a Jolt
@@ -167,9 +150,6 @@ class AssetManager {
 
     uint32_t GetCachedPrefabs(ModelPrefab** outPrefabs, uint32_t maxCount);
 
-    [[nodiscard]] auto VFS() noexcept -> FS::VirtualFileSystem& { return _vfs; }
-    [[nodiscard]] auto VFS() const noexcept -> const FS::VirtualFileSystem& { return _vfs; }
-
     void SetRemoteFetcher(Remote::AsyncAssetFetcher* fetcher) noexcept {
         _remoteFetcher = fetcher;
     }
@@ -195,7 +175,6 @@ class AssetManager {
     // mesh ledger. Cleared before the context is replaced on device loss.
     RenderContext* _renderContext = nullptr;
     Remote::AsyncAssetFetcher* _remoteFetcher = nullptr;
-    FS::VirtualFileSystem _vfs;
 
     // An outer lock makes lookup-or-insert atomic; FS::AssetCache pins the
     // shared snapshot while visitors take copies under its own lock.

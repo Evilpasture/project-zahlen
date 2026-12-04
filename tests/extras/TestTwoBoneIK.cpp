@@ -10,7 +10,7 @@
 #include <Animation/PrefabRig.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/ILogicWorld.hpp>
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Math/Quat.hpp>
@@ -66,7 +66,7 @@ using ZHLN::Quat;
 
 struct TwoBoneIKTestSuite {
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> two_bone_ik_solver() {
+        std::expected<void, ZHLN::Test::TestFailure> two_bone_ik_solver() {
             const auto solved = ZHLN::IK::SolveTwoBone({
                 .upperPosition  = {0.0f, 1.0f, 0.0f},
                 .targetPosition = {0.0f, 0.2f, 0.0f},
@@ -92,7 +92,7 @@ struct TwoBoneIKTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> animation_context_generational_ids_and_playback() {
+        std::expected<void, ZHLN::Test::TestFailure> animation_context_generational_ids_and_playback() {
             constexpr ZHLN::AssetID kAsset {101};
             ZHLN::Animation::Context ctx;
             ctx.CacheRig(kAsset, MakeThreeBoneArmRig());
@@ -118,7 +118,7 @@ struct TwoBoneIKTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> animation_context_ik_descendant_fk_and_pose_upload_sink() {
+        std::expected<void, ZHLN::Test::TestFailure> animation_context_ik_descendant_fk_and_pose_upload_sink() {
             constexpr ZHLN::AssetID kAsset {202};
             ZHLN::Animation::Context ctx;
             ctx.CacheRig(kAsset, MakeThreeBoneArmRig());
@@ -171,7 +171,7 @@ struct TwoBoneIKTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> two_bone_ik_ecs_step_tracks_world_target_entity() {
+        std::expected<void, ZHLN::Test::TestFailure> two_bone_ik_ecs_step_tracks_world_target_entity() {
             constexpr ZHLN::AssetID kAsset {303};
             auto worldRes = ZHLN::Test::Scene::CreateLogicWorld();
             ZHLN::Test::ExpectTrue(worldRes.has_value());

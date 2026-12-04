@@ -4,8 +4,10 @@
 #include "render/PresentationSurface.hpp"
 #include "render/RenderInternal.hpp"
 #include <Zahlen/Log.hpp>
+#include <core/ErrorCode.hpp>
 #include <memory>
 #include <utility>
+#include <render/RenderOutcome.hpp>
 
 namespace ZHLN {
 

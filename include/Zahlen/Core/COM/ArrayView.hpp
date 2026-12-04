@@ -16,7 +16,6 @@
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/COM/Types.hpp>
 #include <Zahlen/Core/Platform.hpp>
-
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -33,25 +32,31 @@
 namespace ZHLN::COM {
 
 template <typename T>
-struct IArrayView : IObject {
-    static_assert(!std::is_const_v<T> && std::is_standard_layout_v<T> && std::is_trivially_copyable_v<T>,
-                  "IArrayView<T> elements must be non-const fixed-layout values.");
+struct IArrayView: IObject {
+    static_assert(
+        !std::is_const_v<T> && std::is_standard_layout_v<T> && std::is_trivially_copyable_v<T>,
+        "IArrayView<T> elements must be non-const fixed-layout values."
+    );
 
     [[nodiscard]] virtual Span<const T> Items() const noexcept = 0;
 
-protected:
+  protected:
     ~IArrayView() = default;
 };
 
 namespace TemplatedDetail {
 
 template <typename T>
-class EmptyArrayView final : public IArrayView<T> {
-public:
+class EmptyArrayView final: public IArrayView<T> {
+  public:
     constexpr EmptyArrayView() noexcept = default;
 
-    uint32_t AddRef() noexcept override { return 1; }
-    uint32_t Release() noexcept override { return 1; }
+    uint32_t AddRef() noexcept override {
+        return 1;
+    }
+    uint32_t Release() noexcept override {
+        return 1;
+    }
 
     void* QueryRaw(InterfaceID id) noexcept override {
         if (id == InterfaceIdOf<IArrayView<T>>() || id == InterfaceIdOf<IObject>()) {
@@ -66,15 +71,16 @@ public:
 };
 
 template <typename T>
-class OwnedArrayView final : public Implements<OwnedArrayView<T>, IArrayView<T>> {
-public:
-    explicit OwnedArrayView(std::vector<T>&& storage) noexcept : m_storage(std::move(storage)) {}
+class OwnedArrayView final: public Implements<OwnedArrayView<T>, IArrayView<T>> {
+  public:
+    explicit OwnedArrayView(std::vector<T>&& storage) noexcept: m_storage(std::move(storage)) {
+    }
 
     [[nodiscard]] Span<const T> Items() const noexcept override {
         return Span<const T>(m_storage.data(), m_storage.size());
     }
 
-private:
+  private:
     friend class Implements<OwnedArrayView<T>, IArrayView<T>>;
     ~OwnedArrayView() = default;
 
@@ -82,16 +88,16 @@ private:
 };
 
 template <typename T>
-class CopiedArrayView final : public Implements<CopiedArrayView<T>, IArrayView<T>> {
-public:
-    CopiedArrayView(std::unique_ptr<T[]> storage, size_t count) noexcept
-        : m_storage(std::move(storage)), m_count(count) {}
+class CopiedArrayView final: public Implements<CopiedArrayView<T>, IArrayView<T>> {
+  public:
+    CopiedArrayView(std::unique_ptr<T[]> storage, size_t count) noexcept: m_storage(std::move(storage)), m_count(count) {
+    }
 
     [[nodiscard]] Span<const T> Items() const noexcept override {
         return Span<const T>(m_storage.get(), m_count);
     }
 
-private:
+  private:
     friend class Implements<CopiedArrayView<T>, IArrayView<T>>;
     ~CopiedArrayView() = default;
 
@@ -157,14 +163,14 @@ template <typename T>
 }
 
 template <typename T>
-[[nodiscard]] auto AdoptArrayView(Result<IArrayView<T>*> raw) noexcept -> std::expected<Ref<IArrayView<T>>, ErrorCode> {
+[[nodiscard]] auto AdoptArrayView(Result<IArrayView<T>*> raw) noexcept -> std::expected<Ref<IArrayView<T>>, Error> {
     if (!raw.HasValue()) {
-        return std::unexpected(raw.error);
+        return std::unexpected(raw.Error());
     }
-    if (raw.value == nullptr) {
+    if (raw.Value() == nullptr) {
         return std::unexpected(Error::NullArgument);
     }
-    return Ref<IArrayView<T>>::Adopt(raw.value);
+    return Ref<IArrayView<T>>::Adopt(raw.Value());
 }
 
 template <typename T>
@@ -175,7 +181,7 @@ template <typename T>
 }
 
 template <typename T>
-[[nodiscard]] auto CollectArrayView(Result<IArrayView<T>*> raw) -> std::expected<std::vector<T>, ErrorCode> {
+[[nodiscard]] auto CollectArrayView(Result<IArrayView<T>*> raw) -> std::expected<std::vector<T>, Error> {
     auto adopted = AdoptArrayView<T>(raw);
     if (!adopted) {
         return std::unexpected(adopted.error());
@@ -190,7 +196,7 @@ template <typename T>
     return std::string(chars.data, chars.size);
 }
 
-[[nodiscard]] inline auto CollectStringView(Result<IArrayView<char>*> raw) -> std::expected<std::string, ErrorCode> {
+[[nodiscard]] inline auto CollectStringView(Result<IArrayView<char>*> raw) -> std::expected<std::string, Error> {
     auto adopted = AdoptArrayView<char>(raw);
     if (!adopted) {
         return std::unexpected(adopted.error());

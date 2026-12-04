@@ -85,7 +85,7 @@
 
 #include <print>
 #include <Animation/Context.hpp>
-#include <Zahlen/FileSystem/Paths.hpp>
+#include <FileSystem/Paths.hpp>
 #include <cstdio>
 #include <format>
 #include <Animation/AnimationSystem.hpp>
@@ -102,7 +102,6 @@
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/ConfigCli.hpp>
-#include <Zahlen/Error.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Engine/Components.hpp>
@@ -113,6 +112,7 @@
 #ifdef ZHLN_HAS_FONTS
 #include <Fonts/Fonts.hpp>
 #endif
+#include <Zahlen/HostAssets.hpp>
 #include <Zahlen/Input/Input.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Angles.hpp>
@@ -149,7 +149,6 @@
 #include <utility>
 #include <vector>
 #include <Zahlen/COM/LoggerView.hpp>
-
 
 namespace {
 
@@ -479,8 +478,16 @@ void ClearSubject(ZHLN::COM::IEngine& engine, Subject& subject) {
     subject.loaded = false;
 }
 
-auto ImportSubject(ZHLN::COM::IEngine& engine, Subject& subject, std::span<const uint8_t> bytes, std::string_view virtualPath) -> bool {
-    auto doc = ZHLN::GLTF::Decode(bytes, virtualPath, {}, engine.Assets());
+// Downloaded bytes are self-contained GLBs, so the provider is only there for a
+// document that names a sibling file; it is the host's, never the engine's.
+auto ImportSubject(
+    ZHLN::COM::IEngine&            engine,
+    const ZHLN::COM::IAssetFileProvider& files,
+    Subject&                       subject,
+    std::span<const uint8_t>       bytes,
+    std::string_view               virtualPath
+) -> bool {
+    auto doc = ZHLN::GLTF::Decode(bytes, virtualPath, {}, &files);
     if (!doc) {
         ZHLN::COM::Log(engine.Logger(), "'{}' is not a glTF this importer can read; the previous subject stays on screen.", virtualPath);
         return false;
@@ -495,14 +502,14 @@ auto ImportSubject(ZHLN::COM::IEngine& engine, Subject& subject, std::span<const
     subject.instances = engine.Assets()->Instantiate(
         asset->hash,
         !doc->animations.empty() ? ZHLN::COM::PrefabSpawnFlags::Animate : ZHLN::COM::PrefabSpawnFlags::None
-    ).value_or(std::vector<ZHLN::Entity> {});
+    );
     if (!doc->animations.empty() && !subject.instances.empty()) {
         engine.Entities()->Attach(subject.instances.front(), ZHLN::Animation::AnimatorComponent {.prefabAsset = ZHLN::AssetID {asset->hash}, .currentTrackIdx = 0, .currentLoop = true});
     }
 
     subject.boundsMin = FVec3(-1.0f, -1.0f, -1.0f);
     subject.boundsMax = FVec3(1.0f, 1.0f, 1.0f);
-    if (const auto b = engine.Assets()->GetPrefabBounds(asset->hash); b.HasValue() && b.value.hasParts) { subject.boundsMin = b.value.min; subject.boundsMax = b.value.max; }
+    if (const auto b = engine.Assets()->GetPrefabBounds(asset->hash); b.HasValue() && b.Value().hasParts) { subject.boundsMin = b.Value().min; subject.boundsMax = b.Value().max; }
     subject.center = (subject.boundsMin + subject.boundsMax) * 0.5f;
     subject.radius = std::max((subject.boundsMax - subject.boundsMin).Length() * 0.5f, 0.01f);
 
@@ -628,7 +635,7 @@ void BuildStudio(ZHLN::COM::IEngine& engine, Studio& studio, const Subject& subj
     //   * its own roughness and metallic are hardcoded (0.35 / 0.15) unless a
     //     material override arrives, which is what a finish this glossy needs.
     studio.floor = engine.Assets()->SpawnVisual(
-        ZHLN::COM::PlaneMeshDesc {.extent = radius * kFloorExtent, .color = ZHLN::FVec4 {1.0f, 1.0f, 1.0f, 1.0f}},
+        ZHLN::COM::PlaneMeshDesc {.extent = radius * kFloorExtent},
         ZHLN::Physics::Pose {
             .position = {
                 static_cast<double>(center.x),
@@ -641,7 +648,7 @@ void BuildStudio(ZHLN::COM::IEngine& engine, Studio& studio, const Subject& subj
             .metallic  = 0.0f,
             .roughness = kFloorRoughness,
         }
-    ).ValueOr(ZHLN::Entity {});
+    );
     entities.Attach(studio.floor, ZHLN::Components::NameComponent {.name = ZHLN::String64("StudioFloor")});
     SetFloorVisible(engine, studio);
 }
@@ -876,7 +883,7 @@ void UpdateOrbit(OrbitCamera& orbit, const ZHLN::COM::IActionContext& input, flo
 }
 
 void ApplyOrbit(ZHLN::COM::IEngine& engine, const OrbitCamera& orbit, const Subject& subject) {
-    if (const auto _cam = engine.Entities()->SingletonEntity<ZHLN::Components::MainCameraTagComponent>(); _cam.HasValue()) engine.Entities()->Patch<ZHLN::Components::CameraComponent>(_cam.value, [&](auto& cameraComp) {
+    if (const auto _cam = engine.Entities()->SingletonEntity<ZHLN::Components::MainCameraTagComponent>(); _cam.HasValue()) engine.Entities()->Patch<ZHLN::Components::CameraComponent>(_cam.Value(), [&](auto& cameraComp) {
         ZHLN::Camera& camera = cameraComp.camera;
         camera.position      = orbit.target - (OrbitDirection(orbit.yaw, orbit.pitch) * orbit.distance);
         camera.yaw           = ZHLN::DegF{orbit.yaw};
@@ -1059,7 +1066,7 @@ void RebuildLook(ZHLN::COM::IEngine& engine, SampleState& state) {
 // Reaps the workers that are done and, exactly once per download, imports
 // what arrived. All of it runs on the frame thread: the importer uploads GPU
 // resources and writes the registry.
-void PollFetch(ZHLN::COM::IEngine& engine, SampleState& state) {
+void PollFetch(ZHLN::COM::IEngine& engine, const ZHLN::COM::IAssetFileProvider& files, SampleState& state) {
     state.fetcher->Poll();
 
     const auto status = state.fetcher->Status(state.activeRequest);
@@ -1095,7 +1102,7 @@ void PollFetch(ZHLN::COM::IEngine& engine, SampleState& state) {
     // The cache file's name is the model's identity in the prefab cache, so a
     // second run and a device-lost rebuild import the same name and hit it.
     const std::string virtualPath = ZHLN::Remote::ResolveURL(state.assetUrl).cacheFileName;
-    if (ImportSubject(engine, state.subject, std::span<const uint8_t>(result->data), virtualPath)) {
+    if (ImportSubject(engine, files, state.subject, std::span<const uint8_t>(result->data), virtualPath)) {
         RebuildLook(engine, state);
         // The bytes are in the prefab cache and on disk now; `result` goes out
         // of scope, which is the third copy dying.
@@ -1310,7 +1317,6 @@ auto main(int argc, char* argv[]) -> int {
         return EXIT_SUCCESS;
     }
 
-
     // Crash diagnostics keep their state in a caller-owned struct; static storage
     // duration is required because its address is copied into the signal handler
     // slots. See <Signal/CrashHandler.hpp>.
@@ -1326,19 +1332,28 @@ auto main(int argc, char* argv[]) -> int {
     }
 
     auto engine = std::move(*engineRes);
+
+    // The host owns the mounts and the formats. The engine caches what an
+    // importer registers and never sees a path -- there is nothing to hand it.
+    auto hostAssets = ZHLN::Host::HostAssets::Create();
+    if (!hostAssets) {
+        std::println(stderr, "Failed to create the host asset context.");
+        return EXIT_FAILURE;
+    }
+
     if (!engineConfig.headless) {
         engine->FocusWindow(engine->PrimaryWindow());
     }
 
 #if defined(ZHLN_HAS_FONTS)
     // Mount dev-tree vendored fonts under "fonts/" if not already present in the VFS.
-    if (!engine->Assets()->VirtualFileExists(ZHLN::Fonts::kVendoredFontVirtualPath)) {
+    if (!hostAssets->VirtualFileExists(ZHLN::Fonts::kVendoredFontVirtualPath)) {
         if (const auto found = ZHLN::FS::Paths::FindDataFile(ZHLN::Fonts::kVendoredFontDataRelPath)) {
             const std::string fontsDir = found->parent_path().parent_path().string();
-            (void)engine->Assets()->MountDirectory(std::string_view(fontsDir), ZHLN::COM::MountDirectoryOptions {.virtualPrefix = "fonts"});
+            (void)hostAssets->MountDirectory(std::string_view(fontsDir), "fonts", false);
         }
     }
-    if (auto fontID = ZHLN::Fonts::LoadBakedFont(*engine->Assets(), ZHLN::Fonts::VendoredDefaultFontSource()); !fontID) {
+    if (auto fontID = ZHLN::Fonts::LoadBakedFont(*hostAssets, ZHLN::Fonts::VendoredDefaultFontSource()); !fontID) {
         ZHLN::COM::LoggerView{engine->Logger()}.Warn("Font asset failed to load ({}), using embedded default.", fontID.error());
     } else {
         ZHLN::GUI::SetDefaultBakedFont(std::move(*fontID));
@@ -1372,7 +1387,7 @@ auto main(int argc, char* argv[]) -> int {
     // one. The model rebuilds itself through the importer's subscription; the
     // studio and the settings are this callback's job.
     uint64_t lostToken = 0;
-    if (auto t = engine->AddDeviceLostCallback(+[](void* u) noexcept { static_cast<SampleState*>(u)->rebuildDue = true; }, &state); t.HasValue()) { lostToken = t.value; }
+    if (auto t = engine->AddDeviceLostCallback(+[](void* u) noexcept { static_cast<SampleState*>(u)->rebuildDue = true; }, &state); t.HasValue()) { lostToken = t.Value(); }
 
     // Settings first, so the backdrop and the grade are already right while the
     // download runs; the subject-relative fields are written again, with the
@@ -1415,7 +1430,7 @@ auto main(int argc, char* argv[]) -> int {
 
     state.hostUI = std::make_unique<ZHLN::HostUI>(*engine);
 #if defined(ZHLN_HAS_FONTS)
-    if (auto fontAsset = ZHLN::Fonts::LoadBakedFont(*engine->Assets(), ZHLN::Fonts::VendoredDefaultFontSource())) {
+    if (auto fontAsset = ZHLN::Fonts::LoadBakedFont(*hostAssets, ZHLN::Fonts::VendoredDefaultFontSource())) {
         state.hostUI->SetBakedFont(std::move(*fontAsset));
     }
 #endif
@@ -1428,7 +1443,7 @@ auto main(int argc, char* argv[]) -> int {
         ZHLN::CheckForCrashes(crashState, engine.Get());
         engine->ProcessEvents();
         HandleInput(*engine, state);
-        PollFetch(*engine, state);
+        PollFetch(*engine, *hostAssets, state);
         UpdateCatalogDisplay(state);
 
         UpdateShadowExtent(*engine, state.orbit.distance, state.orbit.maxDistance, state.subject.radius);
@@ -1452,7 +1467,7 @@ auto main(int argc, char* argv[]) -> int {
         }
         const auto result = engine->Tick(state.dt);
         if (!result.HasValue()) {
-            ZHLN::COM::LoggerView{engine->Logger()}.Error("frame failed: {}", result.error);
+            ZHLN::COM::LoggerView{engine->Logger()}.Error("frame failed: {}", result.Error());
             break;
         }
 

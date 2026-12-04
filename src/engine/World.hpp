@@ -8,7 +8,7 @@
 #include <Zahlen/Common.h>
 #include <Zahlen/Config.hpp>
 #include <Zahlen/ECS/Entity.hpp>
-#include <Zahlen/Error.hpp>
+#include <core/Error.hpp>
 #include <expected>
 #include <memory>
 #include <span>

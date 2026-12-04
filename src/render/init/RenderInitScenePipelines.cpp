@@ -5,7 +5,7 @@
 #include "render/passes/lighting/EmissivePass.hpp"
 #include "render/PipelineFormats.hpp"
 #include <ShaderBindings.hpp>
-#include <Zahlen/Error.hpp>
+#include <core/Error.hpp>
 #include <Zahlen/Log.hpp>
 #include <array>
 #include <cstring>
@@ -296,18 +296,7 @@ auto RenderContext::Impl::InitCSGPipelines() -> std::expected<void, ErrorCode> {
                 .Build(ctx.Device())
                 .transform_error([](auto e) -> ErrorCode { return e; });
         })
-        .transform([&](auto&& intersectPipeline) -> auto {
-            csg.intersection = std::forward<decltype(intersectPipeline)>(intersectPipeline);
-
-            diagnostics.shaderReloads.Register("CSGStencil", {Shaders::Modules::BasicVS::Path, Shaders::Modules::BasicPS::Path}, [this]() -> void {
-                auto res = InitCSGPipelines();
-                if (!res) {
-                    kLog.Error("Failed to hot-reload CSG stencil pipelines: {}", res.error());
-                } else {
-                    Log("CSG Stencil pipelines hot-reloaded successfully.");
-                }
-            });
-        });
+        .transform([&](auto&& intersectPipeline) -> auto { csg.intersection = std::forward<decltype(intersectPipeline)>(intersectPipeline); });
 }
 
 auto RenderContext::Impl::BuildHangGpuPipeline() -> std::expected<void, ErrorCode> {
@@ -553,19 +542,7 @@ auto RenderContext::Impl::InitCullingResources() -> std::expected<void, ErrorCod
                     return {};
                 });
         })
-        .and_then([&]() -> std::expected<void, ErrorCode> { return BuildSkinningPipeline(); })
-        .transform([&]() -> void {
-            if constexpr (isDev) {
-                diagnostics.shaderReloads.Register("Skinning", {Shaders::Modules::SkinningCS::Path}, [this]() -> void {
-                    auto res = BuildSkinningPipeline();
-                    if (!res) {
-                        kLog.Error("Failed to hot-reload Skinning pipeline: {}", res.error());
-                    } else {
-                        Log("Skinning pipeline hot-reloaded successfully.");
-                    }
-                });
-            }
-        });
+        .and_then([&]() -> std::expected<void, ErrorCode> { return BuildSkinningPipeline(); });
 }
 
 } // namespace ZHLN

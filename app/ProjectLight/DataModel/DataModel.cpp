@@ -340,12 +340,12 @@ void Instance::Destroy() {
         }
     }
     // The ECS adapter owns entity teardown; Instance only drops its binding.
-    m_backingEntity.reset();
+    m_backingEntity = Entity {};
 }
 
 void Instance::BindEntity(Entity entity) noexcept {
     if (m_destroyed || entity == Entity {}) {
-        m_backingEntity.reset();
+        m_backingEntity = Entity {};
     } else {
         m_backingEntity = entity;
     }

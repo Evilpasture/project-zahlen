@@ -4,16 +4,15 @@
 #pragma once
 
 #include <Zahlen/Core/Description.hpp>
-#include <Zahlen/Core/ErrorCode.hpp>
 #include <cstdint>
-#include <expected>
-#include <optional>
 
 namespace ZHLN {
 
-template <typename T>
-using FrameOutcome = std::expected<std::optional<T>, ErrorCode>;
-
+// FrameOutcome<T> used to live here as std::expected<std::optional<T>,
+// ErrorCode>. It is an engine-internal alias now (src/render/RenderOutcome.hpp):
+// what a caller outside src/ sees is the enum below, which is the whole of the
+// vocabulary a frame reports. `ok`, `skipped` and `failed-with-a-FrameResult`
+// cross the COM boundary as COM::Result<T, FrameResult>.
 struct FrameSkipped {};
 
 struct PresentSuboptimal {};
@@ -24,6 +23,7 @@ enum class FrameResult : uint8_t {
     DeviceLost ZHLN_ANNOTATION(ZHLN::Description<"The graphics device was lost (VK_ERROR_DEVICE_LOST)"> {}),
 };
 
-static_assert(static_cast<uint32_t>(FrameResult::TargetRecreationFailed) != 0, "ErrorCode's 0 value means 'no error'; no FrameResult may use it.");
+static_assert(static_cast<uint32_t>(FrameResult::TargetRecreationFailed) != 0,
+              "0 means 'no error' in every COM wire field; no FrameResult may use it.");
 
 }

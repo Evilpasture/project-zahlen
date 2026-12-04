@@ -7,7 +7,6 @@
 
 #include "Cook.hpp"
 #include <AssetCooking/FontBake.hpp>
-#include <Zahlen/Error.hpp>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>

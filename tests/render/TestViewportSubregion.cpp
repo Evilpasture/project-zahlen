@@ -153,7 +153,7 @@ struct ViewportSubregionTestSuite {
     }
 
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> pooled_scene_reset_restores_graphics_settings() {
+        std::expected<void, ZHLN::Test::TestFailure> pooled_scene_reset_restores_graphics_settings() {
             const auto engine = ZHLN::Test::Headless::AcquireEngine("Headless Settings Reset", 320, 240);
             if (!engine.Valid()) {
                 return std::unexpected(ViewportSubregionError::EngineInitFailed);
@@ -170,7 +170,7 @@ struct ViewportSubregionTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> scene_stays_in_its_band_and_keeps_aspect() {
+        std::expected<void, ZHLN::Test::TestFailure> scene_stays_in_its_band_and_keeps_aspect() {
             const auto engine = ZHLN::Test::Headless::AcquireEngine("Headless Viewport Subregion", 960, 540);
             if (!engine.Valid()) {
                 return std::unexpected(ViewportSubregionError::EngineInitFailed);
@@ -200,7 +200,7 @@ struct ViewportSubregionTestSuite {
                 cameraPose.pitchDegrees = 0.0f;
             });
             if (!ZHLN::Test::ExpectTrue(camOk)) {
-                return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
 
             const auto mat = ZHLN::Test::Scene::MakeMat(rc, {1.0f, 0.0f, 0.0f, 1.0f}, 0.5f, 0.0f);
@@ -222,7 +222,7 @@ struct ViewportSubregionTestSuite {
             const Band     bandA {320, 320};
             const Band     bandB {160, 640};
 
-            auto renderBand = [&](const Band& band, std::string_view ppmPath) -> std::expected<RgbImage, ZHLN::ErrorCode> {
+            auto renderBand = [&](const Band& band, std::string_view ppmPath) -> std::expected<RgbImage, ZHLN::Test::TestFailure> {
                 rc.SetViewport(ZHLN::ViewportRect {.x = band.x, .y = 0, .width = band.w, .height = H});
                 ZHLN::Test::Headless::TickFrames(*engine, 3);
                 ZHLN::Screenshot::CaptureBuffer capBuf;

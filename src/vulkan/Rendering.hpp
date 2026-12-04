@@ -16,7 +16,6 @@
 #include <cstdint>
 #include <cstring>
 #include <expected>
-#include <filesystem>
 #include <functional>
 #include <initializer_list>
 #include <memory>

@@ -92,7 +92,7 @@ struct UITestSuite {
     }
 
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> immediate_mode_ui_rendering() {
+        std::expected<void, ZHLN::Test::TestFailure> immediate_mode_ui_rendering() {
             auto engine = CreateTestEngine(640, 480);
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(UITestError::EngineInitFailed);
@@ -169,7 +169,7 @@ struct UITestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> button_click_interaction_and_states() {
+        std::expected<void, ZHLN::Test::TestFailure> button_click_interaction_and_states() {
             auto engine = CreateTestEngine(640, 480);
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(UITestError::EngineInitFailed);
@@ -324,7 +324,7 @@ struct UITestSuite {
         // swapchain to capture).
 
 
-        std::expected<void, ZHLN::ErrorCode> system_vs_custom_cursor_mode() {
+        std::expected<void, ZHLN::Test::TestFailure> system_vs_custom_cursor_mode() {
             auto engine = CreateTestEngine(640, 480);
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(UITestError::EngineInitFailed);

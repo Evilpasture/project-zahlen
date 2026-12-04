@@ -112,7 +112,7 @@ struct RemoteAssetTestSuite {
 
     struct Tests {
         // --- URLResolver: candidate spellings ---
-        std::expected<void, ZHLN::ErrorCode> a_plain_url_is_its_only_candidate() {
+        std::expected<void, ZHLN::Test::TestFailure> a_plain_url_is_its_only_candidate() {
             const ResolvedURL r = ZHLN::Remote::ResolveURL("https://example.com/models/helmet.glb");
 
             ZHLN::Test::ExpectEq(r.primary, "https://example.com/models/helmet.glb");
@@ -120,7 +120,7 @@ struct RemoteAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> a_github_blob_url_gets_both_raw_spellings_in_order() {
+        std::expected<void, ZHLN::Test::TestFailure> a_github_blob_url_gets_both_raw_spellings_in_order() {
             const std::string url = "https://github.com/KhronosGroup/glTF-Sample-Assets/blob/main/Models/Fox/glTF-Binary/Fox.glb";
             const ResolvedURL r   = ZHLN::Remote::ResolveURL(url);
 
@@ -135,7 +135,7 @@ struct RemoteAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> a_non_github_blob_path_stays_single() {
+        std::expected<void, ZHLN::Test::TestFailure> a_non_github_blob_path_stays_single() {
             // The rewrite is for github.com's page links; a /blob/ in some
             // other host's path is not one of them.
             const ResolvedURL r = ZHLN::Remote::ResolveURL("https://host.example/blob/main/file.glb");
@@ -145,7 +145,7 @@ struct RemoteAssetTestSuite {
         }
 
         // --- URLResolver: the cache file name ---
-        std::expected<void, ZHLN::ErrorCode> the_cache_name_is_stem_hash_extension_and_deterministic() {
+        std::expected<void, ZHLN::Test::TestFailure> the_cache_name_is_stem_hash_extension_and_deterministic() {
             const ResolvedURL a = ZHLN::Remote::ResolveURL("https://example.com/a/Model.glb");
             const ResolvedURL b = ZHLN::Remote::ResolveURL("https://example.com/a/Model.glb");
             const ResolvedURL c = ZHLN::Remote::ResolveURL("https://example.com/b/Model.glb");
@@ -159,7 +159,7 @@ struct RemoteAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> the_url_stem_is_sanitised() {
+        std::expected<void, ZHLN::Test::TestFailure> the_url_stem_is_sanitised() {
             ZHLN::Test::ExpectEq(ZHLN::Remote::UrlStem("https://x.com/a/b?y=1"), "b");
             ZHLN::Test::ExpectEq(ZHLN::Remote::UrlStem("https://x.com/a/b_c-d9.GLB"), "b_c-d9");
             ZHLN::Test::ExpectEq(ZHLN::Remote::UrlStem("https://x.com/a/!!!.glb"), "asset");
@@ -167,7 +167,7 @@ struct RemoteAssetTestSuite {
         }
 
         // --- Validators ---
-        std::expected<void, ZHLN::ErrorCode> the_glb_validator_checks_magic_version_and_length() {
+        std::expected<void, ZHLN::Test::TestFailure> the_glb_validator_checks_magic_version_and_length() {
             std::vector<uint8_t> full  = MakeGLB(100);
             std::vector<uint8_t> empty = MakeGLB(0);
             ZHLN::Test::ExpectTrue(IsGLB(full));
@@ -201,7 +201,7 @@ struct RemoteAssetTestSuite {
         }
 
         // --- DiskCache ---
-        std::expected<void, ZHLN::ErrorCode> the_disk_cache_round_trips_through_its_validator() {
+        std::expected<void, ZHLN::Test::TestFailure> the_disk_cache_round_trips_through_its_validator() {
             const auto           dir   = ScratchDir("roundtrip");
             ZHLN::Remote::DiskCache cache(dir);
             if (!std::filesystem::exists(dir)) {
@@ -232,7 +232,7 @@ struct RemoteAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> the_disk_cache_migrates_the_legacy_glb_spelling() {
+        std::expected<void, ZHLN::Test::TestFailure> the_disk_cache_migrates_the_legacy_glb_spelling() {
             const auto           dir   = ScratchDir("legacy");
             ZHLN::Remote::DiskCache cache(dir);
             if (!std::filesystem::exists(dir)) {
@@ -254,7 +254,7 @@ struct RemoteAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> concurrent_writes_to_one_name_do_not_tear() {
+        std::expected<void, ZHLN::Test::TestFailure> concurrent_writes_to_one_name_do_not_tear() {
             const auto           dir   = ScratchDir("concurrent");
             ZHLN::Remote::DiskCache cache(dir);
             if (!std::filesystem::exists(dir)) {
@@ -296,7 +296,7 @@ struct RemoteAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> default_policy_reclaims_old_files_on_open_without_requesting_them() {
+        std::expected<void, ZHLN::Test::TestFailure> default_policy_reclaims_old_files_on_open_without_requesting_them() {
             const auto dir = ScratchDir("startup-expiry");
             for (const char* name: {"unvisited.bin", "legacy-12345678.glb", "fresh.bin"}) {
                 std::ofstream(dir / name, std::ios::binary) << "cached";
@@ -313,7 +313,7 @@ struct RemoteAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> requested_entries_expire_even_when_directory_sweeps_are_throttled() {
+        std::expected<void, ZHLN::Test::TestFailure> requested_entries_expire_even_when_directory_sweeps_are_throttled() {
             const auto                      dir = ScratchDir("expiry");
             const ZHLN::Remote::CachePolicy policy {
                 .maxAge          = std::chrono::seconds(60),
@@ -336,7 +336,7 @@ struct RemoteAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> cache_hits_do_not_renew_the_download_time() {
+        std::expected<void, ZHLN::Test::TestFailure> cache_hits_do_not_renew_the_download_time() {
             const auto              dir = ScratchDir("no-sliding-expiry");
             ZHLN::Remote::DiskCache cache(dir, {.maxAge = std::chrono::hours(1)});
             const auto              bytes = MakeGLB(16);
@@ -349,7 +349,7 @@ struct RemoteAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> ordinary_reads_sweep_unrequested_expired_entries() {
+        std::expected<void, ZHLN::Test::TestFailure> ordinary_reads_sweep_unrequested_expired_entries() {
             const auto              dir = ScratchDir("read-sweep");
             ZHLN::Remote::DiskCache cache(
                 dir, {
@@ -364,7 +364,7 @@ struct RemoteAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> writes_sweep_even_when_read_side_maintenance_is_not_due() {
+        std::expected<void, ZHLN::Test::TestFailure> writes_sweep_even_when_read_side_maintenance_is_not_due() {
             const auto              dir = ScratchDir("write-sweep");
             ZHLN::Remote::DiskCache cache(
                 dir, {
@@ -382,7 +382,7 @@ struct RemoteAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> zero_limits_opt_out_and_invalid_bytes_are_still_removed() {
+        std::expected<void, ZHLN::Test::TestFailure> zero_limits_opt_out_and_invalid_bytes_are_still_removed() {
             const auto dir = ScratchDir("opt-out");
             std::ofstream(dir / "old.bin", std::ios::binary) << "cached";
             ZHLN::Test::ExpectTrue(AgeFile(dir / "old.bin", std::chrono::hours(24 * 365)));
@@ -396,7 +396,7 @@ struct RemoteAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> migration_preserves_expiry_and_invalidation_cannot_resurrect_legacy_bytes() {
+        std::expected<void, ZHLN::Test::TestFailure> migration_preserves_expiry_and_invalidation_cannot_resurrect_legacy_bytes() {
             const auto              dir = ScratchDir("legacy-expiry");
             ZHLN::Remote::DiskCache cache(dir, {.maxAge = std::chrono::seconds(60)});
             std::ofstream(dir / "old.glb", std::ios::binary) << "cached";
@@ -412,7 +412,7 @@ struct RemoteAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> the_budget_evicts_oldest_downloads_and_keeps_the_just_written_file() {
+        std::expected<void, ZHLN::Test::TestFailure> the_budget_evicts_oldest_downloads_and_keeps_the_just_written_file() {
             const auto                 dir = ScratchDir("byte-budget");
             ZHLN::Remote::DiskCache    cache(dir, {.maxAge = std::chrono::seconds::zero(), .maxBytes = 8});
             const std::vector<uint8_t> bytes(4, 42);
@@ -433,7 +433,7 @@ struct RemoteAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> reopening_enforces_the_budget_without_a_download() {
+        std::expected<void, ZHLN::Test::TestFailure> reopening_enforces_the_budget_without_a_download() {
             const auto dir = ScratchDir("startup-budget");
             std::ofstream(dir / "old.bin", std::ios::binary) << "1234";
             std::ofstream(dir / "new.bin", std::ios::binary) << "5678";
@@ -444,7 +444,7 @@ struct RemoteAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> oversized_and_failed_writes_preserve_existing_entries_and_leave_no_temps() {
+        std::expected<void, ZHLN::Test::TestFailure> oversized_and_failed_writes_preserve_existing_entries_and_leave_no_temps() {
             const auto                 dir = ScratchDir("failed-writes");
             ZHLN::Remote::DiskCache    cache(dir, {.maxBytes = 8});
             const std::vector<uint8_t> bytes(4, 42);
@@ -465,7 +465,7 @@ struct RemoteAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> sweeps_clean_abandoned_temps_but_do_not_follow_links_or_subdirectories() {
+        std::expected<void, ZHLN::Test::TestFailure> sweeps_clean_abandoned_temps_but_do_not_follow_links_or_subdirectories() {
             const auto dir  = ScratchDir("safe-sweep");
             const auto root = dir / "cache";
             std::filesystem::create_directories(root / "nested");
@@ -495,7 +495,7 @@ struct RemoteAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> unsafe_keys_cannot_read_write_or_invalidate_outside_the_cache() {
+        std::expected<void, ZHLN::Test::TestFailure> unsafe_keys_cannot_read_write_or_invalidate_outside_the_cache() {
             const auto dir = ScratchDir("unsafe-keys");
             std::ofstream(dir / "outside.bin", std::ios::binary) << "untouched";
             ZHLN::Remote::DiskCache        cache(dir / "cache");
@@ -522,7 +522,7 @@ struct RemoteAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> very_large_durations_do_not_overflow_the_filesystem_clock() {
+        std::expected<void, ZHLN::Test::TestFailure> very_large_durations_do_not_overflow_the_filesystem_clock() {
             const auto              dir = ScratchDir("large-duration");
             ZHLN::Remote::DiskCache cache(
                 dir, {
@@ -537,7 +537,7 @@ struct RemoteAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> future_timestamps_do_not_grant_unlimited_freshness() {
+        std::expected<void, ZHLN::Test::TestFailure> future_timestamps_do_not_grant_unlimited_freshness() {
             const auto              dir = ScratchDir("future-time");
             ZHLN::Remote::DiskCache cache(dir);
             ZHLN::Test::ExpectTrue(cache.WriteAtomic("future.bin", MakeGLB(16)));
@@ -547,7 +547,7 @@ struct RemoteAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> copies_and_independent_caches_coordinate_writes_reads_and_sweeps() {
+        std::expected<void, ZHLN::Test::TestFailure> copies_and_independent_caches_coordinate_writes_reads_and_sweeps() {
             const auto                      dir = ScratchDir("shared-maintenance");
             const ZHLN::Remote::CachePolicy policy {.maxBytes = 1024, .cleanupInterval = std::chrono::seconds::zero()};
             ZHLN::Remote::DiskCache         cache(dir, policy);
@@ -580,7 +580,7 @@ struct RemoteAssetTestSuite {
         }
 
         // --- Persisted origin metadata and complete-body integrity ---
-        std::expected<void, ZHLN::ErrorCode> origin_metadata_round_trips_and_has_a_separate_revalidation_clock() {
+        std::expected<void, ZHLN::Test::TestFailure> origin_metadata_round_trips_and_has_a_separate_revalidation_clock() {
             const auto                      dir = ScratchDir("origin-metadata");
             ZHLN::Remote::DiskCache         cache(dir, {.revalidateAfter = std::chrono::minutes(5)});
             const ZHLN::Remote::CacheOrigin origin {.url = "https://assets.example/test.glb", .etag = "W/\"opaque-v1\""};
@@ -604,7 +604,7 @@ struct RemoteAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> the_checksum_rejects_same_size_corruption_that_still_passes_the_glb_header() {
+        std::expected<void, ZHLN::Test::TestFailure> the_checksum_rejects_same_size_corruption_that_still_passes_the_glb_header() {
             const auto              dir = ScratchDir("body-integrity");
             ZHLN::Remote::DiskCache cache(dir);
             auto                    bytes = MakeGLB(16);
@@ -621,7 +621,7 @@ struct RemoteAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> missing_metadata_requires_revalidation_and_malformed_metadata_is_not_trusted() {
+        std::expected<void, ZHLN::Test::TestFailure> missing_metadata_requires_revalidation_and_malformed_metadata_is_not_trusted() {
             const auto                      dir = ScratchDir("metadata-fail-closed");
             ZHLN::Remote::DiskCache         cache(dir, {.revalidateAfter = std::chrono::hours(1)});
             const auto                      bytes = MakeGLB(16);
@@ -639,7 +639,7 @@ struct RemoteAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> mismatched_metadata_and_body_never_authorize_a_conditional_hit() {
+        std::expected<void, ZHLN::Test::TestFailure> mismatched_metadata_and_body_never_authorize_a_conditional_hit() {
             const auto              dir = ScratchDir("mismatched-pair");
             ZHLN::Remote::DiskCache cache(dir);
             const auto              first  = MakeGLB(16);
@@ -653,7 +653,7 @@ struct RemoteAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> a_late_304_cannot_clobber_a_replacement_or_accept_a_corrupted_snapshot() {
+        std::expected<void, ZHLN::Test::TestFailure> a_late_304_cannot_clobber_a_replacement_or_accept_a_corrupted_snapshot() {
             const auto              dir = ScratchDir("snapshot-check");
             ZHLN::Remote::DiskCache cache(dir);
             const auto              first  = MakeGLB(16);
@@ -680,7 +680,7 @@ struct RemoteAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> metadata_is_budgeted_and_evicted_with_its_body_and_orphans_are_removed() {
+        std::expected<void, ZHLN::Test::TestFailure> metadata_is_budgeted_and_evicted_with_its_body_and_orphans_are_removed() {
             const auto                      dir   = ScratchDir("metadata-budget");
             const auto                      bytes = MakeGLB(16);
             const ZHLN::Remote::CacheOrigin origin {.url = "https://assets.example/model", .etag = "\"v1\""};
@@ -704,7 +704,7 @@ struct RemoteAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> local_replacement_discards_http_metadata_and_failed_metadata_commit_is_a_miss() {
+        std::expected<void, ZHLN::Test::TestFailure> local_replacement_discards_http_metadata_and_failed_metadata_commit_is_a_miss() {
             const auto                      dir = ScratchDir("metadata-write-failure");
             ZHLN::Remote::DiskCache         cache(dir);
             const auto                      bytes = MakeGLB(16);
@@ -725,7 +725,7 @@ struct RemoteAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> concurrent_instances_commit_the_body_and_its_metadata_as_one_in_process_entry() {
+        std::expected<void, ZHLN::Test::TestFailure> concurrent_instances_commit_the_body_and_its_metadata_as_one_in_process_entry() {
             const auto                      dir = ScratchDir("concurrent-origin-pairs");
             ZHLN::Remote::DiskCache         first(dir);
             ZHLN::Remote::DiskCache         second(dir);
@@ -758,7 +758,7 @@ struct RemoteAssetTestSuite {
         }
 
         // --- AsyncAssetFetcher, against the loopback server ---
-        std::expected<void, ZHLN::ErrorCode> a_fetch_lands_in_the_slot_and_the_cache() {
+        std::expected<void, ZHLN::Test::TestFailure> a_fetch_lands_in_the_slot_and_the_cache() {
             ZHLN::HTTP::LoopbackServer server;
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
                 return std::unexpected(RemoteAssetTestError::ServerUnavailable);
@@ -787,7 +787,7 @@ struct RemoteAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> a_completed_transfer_can_be_reaped_without_losing_its_result() {
+        std::expected<void, ZHLN::Test::TestFailure> a_completed_transfer_can_be_reaped_without_losing_its_result() {
             ZHLN::HTTP::LoopbackServer server;
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
                 return std::unexpected(RemoteAssetTestError::ServerUnavailable);
@@ -817,7 +817,7 @@ struct RemoteAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> a_second_request_for_the_same_url_is_a_cache_hit() {
+        std::expected<void, ZHLN::Test::TestFailure> a_second_request_for_the_same_url_is_a_cache_hit() {
             ZHLN::HTTP::LoopbackServer server;
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
                 return std::unexpected(RemoteAssetTestError::ServerUnavailable);
@@ -843,7 +843,7 @@ struct RemoteAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> take_is_a_move_and_a_one_way_door() {
+        std::expected<void, ZHLN::Test::TestFailure> take_is_a_move_and_a_one_way_door() {
             ZHLN::HTTP::LoopbackServer server;
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
                 return std::unexpected(RemoteAssetTestError::ServerUnavailable);
@@ -868,7 +868,7 @@ struct RemoteAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> a_refused_transfer_fails_with_its_reasons() {
+        std::expected<void, ZHLN::Test::TestFailure> a_refused_transfer_fails_with_its_reasons() {
             ZHLN::HTTP::LoopbackServer server;
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
                 return std::unexpected(RemoteAssetTestError::ServerUnavailable);
@@ -890,7 +890,7 @@ struct RemoteAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> force_refresh_is_unconditional_even_when_an_etag_is_available() {
+        std::expected<void, ZHLN::Test::TestFailure> force_refresh_is_unconditional_even_when_an_etag_is_available() {
             ZHLN::HTTP::LoopbackServer server;
             server.SetResource("/asset", {.body = "hello", .etag = "\"v1\""});
             if (!ZHLN::Test::ExpectTrue(server.IsListening()))
@@ -907,7 +907,7 @@ struct RemoteAssetTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> a_forced_refresh_skips_the_cache_and_refetches() {
+        std::expected<void, ZHLN::Test::TestFailure> a_forced_refresh_skips_the_cache_and_refetches() {
             ZHLN::HTTP::LoopbackServer server;
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
                 return std::unexpected(RemoteAssetTestError::ServerUnavailable);

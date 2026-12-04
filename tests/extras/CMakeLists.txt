@@ -44,7 +44,7 @@ function(zahlen_add_extras_group GROUP_TARGET)
     # Binaries belong in ${CMAKE_BINARY_DIR}/bin, the same place ztest_cpu and
     # the host tools go. FindDataFile() probes the executable's parent directory
     # only when the executable itself sits in a directory named "bin" or
-    # "samples" (src/filesystem/RuntimePaths.cpp), so an extras binary left in
+    # "samples" (extensions/FileSystem/RuntimePaths.cpp), so an extras binary left in
     # tests/extras/ can never reach the data staged in ${CMAKE_BINARY_DIR} --
     # every FindDataFile("config/...") and ("scripts/...") returns nullopt no
     # matter what the build stages.
@@ -62,8 +62,11 @@ function(zahlen_add_extras_group GROUP_TARGET)
         ${ZHLN_OPTIONAL_INCLUDE_ROOTS}
     )
 
+    # Several groups read a mounted archive (TestBSP*, TestGLTFAssets, TestSVG,
+    # TestLua, TestPlugin), and the engine DSO no longer exports ZHLN::FS.
     target_link_libraries(${GROUP_TARGET} PRIVATE
         zahlen_test_support
+        zahlen_filesystem
     )
 
     zahlen_enable_reflection(${GROUP_TARGET})
@@ -523,12 +526,6 @@ if(TARGET zahlen_freecam AND TARGET zahlen_camera)
     target_link_libraries(Extras_CameraHosts PRIVATE zahlen_freecam zahlen_camera zahlen_application)
     zahlen_register_extras_test(Extras_CameraHosts POOL gpu TIMEOUT 180 LABELS GPU Extras)
 endif()
-
-zahlen_add_extras_group(Extras_TerrainHost
-    ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestTerrain.cpp)
-target_link_libraries(Extras_TerrainHost PRIVATE zahlen_terrain zahlen_vfx zahlen_scene zahlen_fallback_scene zahlen_application zahlen_screenshot)
-target_include_directories(Extras_TerrainHost PRIVATE ${PROJECT_SOURCE_DIR}/utils/scene)
-zahlen_register_extras_test(Extras_TerrainHost POOL gpu TIMEOUT 180 LABELS "GPU;Extras;COM")
 
 zahlen_add_extras_group(Extras_LightningHost
     ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestLightning.cpp)

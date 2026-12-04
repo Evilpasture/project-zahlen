@@ -1,7 +1,11 @@
 # Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+# Roots the suites may include from besides the engine SDK. `app/include` is
+# here because helpers/TestScene.hpp names ZHLN::Host::HostAssets -- tests are
+# host code, and the host class lives with the host, not in include/Zahlen/.
 set(ZHLN_OPTIONAL_INCLUDE_ROOTS
+    ${PROJECT_SOURCE_DIR}/app/include
     ${PROJECT_SOURCE_DIR}/plugins
     ${PROJECT_SOURCE_DIR}/extensions
     ${PROJECT_SOURCE_DIR}/extensions/net
@@ -18,13 +22,26 @@ set_target_properties(zahlen_test_support PROPERTIES
     CXX_EXTENSIONS OFF
 )
 
+# Suites build a real VirtualFileSystem (core/TestFileSystem.cpp, and
+# helpers/TestScene.cpp through Host::HostAssets), and the engine DSO no longer
+# exports it: every test executable reaches the archive through here.
 target_link_libraries(zahlen_test_support PUBLIC
     zahlen_engine
+    zahlen_filesystem
 )
 
-target_include_directories(zahlen_test_support PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
-    ${PROJECT_SOURCE_DIR}/tests
+# helpers/TestScene.cpp is host code: it creates the host's asset provider the
+# same way a sample does, so it needs the same include root.
+# `app/include` is PUBLIC because helpers/TestScene.hpp is a published header
+# that names ZHLN::Host::HostAssets: every consumer of the helper needs the
+# host's include root, and taking it from the helper's own interface is the
+# only spelling that cannot go stale as suites are added.
+target_include_directories(zahlen_test_support
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/include
+        ${PROJECT_SOURCE_DIR}/tests
+    PUBLIC
+        ${PROJECT_SOURCE_DIR}/app/include
 )
 
 zahlen_enable_reflection(zahlen_test_support)
@@ -52,7 +69,6 @@ set(ZHLN_CPU_TEST_SOURCES
     core/TestContainers.cpp
     core/TestDefer.cpp
     core/TestEnumFlags.cpp
-    core/TestError.cpp
     core/TestFileSystem.cpp
     core/TestFileSystemWatcher.cpp
     core/TestIDSemantics.cpp
@@ -66,6 +82,7 @@ set(ZHLN_CPU_TEST_SOURCES
     core/TestPlatform.cpp
     core/TestRayTracedNoiseMetrics.cpp
     core/TestReflection.cpp
+    core/TestResult.cpp
     core/TestSignal.cpp
     core/TestSoA.cpp
     core/TestTestFramework.cpp

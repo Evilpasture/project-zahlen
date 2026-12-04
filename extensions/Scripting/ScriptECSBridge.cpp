@@ -9,7 +9,7 @@ ScriptECSBridge::ScriptECSBridge(COM::IEntities& entities): m_inspection(entitie
     RegisterCoreScriptTypes();
     m_inspection.RegisterSceneComponents(true);
 }
-auto ScriptECSBridge::ResolveValue(ScriptVal& value) const -> std::expected<void, ErrorCode> {
+auto ScriptECSBridge::ResolveValue(ScriptVal& value) const -> std::expected<void, ScriptError> {
     if (auto* box = std::get_if<BoxedObject>(&value)) {
         auto ptr = ResolveBoxedPointer(*box);
         if (!ptr)
@@ -48,7 +48,7 @@ void Stamp(ScriptVal& value, Entity entity, std::string_view component, std::vec
     }
 }
 } // namespace
-auto ScriptECSBridge::ResolveBoxedPointer(const BoxedObject& obj) const -> std::expected<void*, ErrorCode> {
+auto ScriptECSBridge::ResolveBoxedPointer(const BoxedObject& obj) const -> std::expected<void*, ScriptError> {
     if (obj.ownerEntity == Entity {}) {
         if (!obj.rawPtr)
             return std::unexpected(ScriptError::ComponentNotFound);
@@ -73,7 +73,7 @@ auto ScriptECSBridge::ResolveBoxedPointer(const BoxedObject& obj) const -> std::
         auto prop = cls->second.properties.find(step.property);
         if (prop == cls->second.properties.end())
             return std::unexpected(ScriptError::PropertyNotFound);
-        std::expected<ScriptVal, ErrorCode> value;
+        std::expected<ScriptVal, ScriptError> value;
         if (step.index == SIZE_MAX)
             value = prop->second.get(current);
         else if (prop->second.get_element_at)
@@ -100,7 +100,7 @@ auto ScriptECSBridge::ResolveBoxedPointer(const BoxedObject& obj) const -> std::
     return current;
 }
 
-auto ScriptECSBridge::GetProperty(Entity entity, std::string_view compName, std::string_view propName) -> std::expected<ScriptVal, ErrorCode> {
+auto ScriptECSBridge::GetProperty(Entity entity, std::string_view compName, std::string_view propName) -> std::expected<ScriptVal, ScriptError> {
     if (!m_inspection.IsAlive(entity)) {
         return std::unexpected(ScriptError::EntityNotFound);
     }
@@ -135,7 +135,7 @@ auto ScriptECSBridge::GetProperty(Entity entity, std::string_view compName, std:
     return std::unexpected(ScriptError::PropertyNotFound);
 }
 
-auto ScriptECSBridge::GetPropertyOf(const ScriptVal& parentVal, std::string_view propName) const -> std::expected<ScriptVal, ErrorCode> {
+auto ScriptECSBridge::GetPropertyOf(const ScriptVal& parentVal, std::string_view propName) const -> std::expected<ScriptVal, ScriptError> {
     void*            parentPtr = nullptr;
     std::string_view typeName;
     Entity           ownerEnt {};
@@ -180,7 +180,7 @@ auto ScriptECSBridge::GetPropertyOf(const ScriptVal& parentVal, std::string_view
 }
 
 auto ScriptECSBridge::SetProperty(Entity entity, std::string_view compName, std::string_view propName, const ScriptVal& val)
-    -> std::expected<void, ErrorCode> {
+    -> std::expected<void, ScriptError> {
     if (!m_inspection.IsAlive(entity)) {
         return std::unexpected(ScriptError::EntityNotFound);
     }
@@ -215,7 +215,7 @@ auto ScriptECSBridge::SetProperty(Entity entity, std::string_view compName, std:
     return std::unexpected(ScriptError::PropertyNotFound);
 }
 
-auto ScriptECSBridge::SetPropertyOf(ScriptVal& parentVal, std::string_view propName, const ScriptVal& val) const -> std::expected<void, ErrorCode> {
+auto ScriptECSBridge::SetPropertyOf(ScriptVal& parentVal, std::string_view propName, const ScriptVal& val) const -> std::expected<void, ScriptError> {
     void*            parentPtr = nullptr;
     std::string_view typeName;
 
@@ -250,7 +250,7 @@ auto ScriptECSBridge::SetPropertyOf(ScriptVal& parentVal, std::string_view propN
     return propIt->second.set(parentPtr, valueToAssign);
 }
 
-auto ScriptECSBridge::GetArrayElement(const ScriptVal& arrayVal, size_t index) -> std::expected<ScriptVal, ErrorCode> {
+auto ScriptECSBridge::GetArrayElement(const ScriptVal& arrayVal, size_t index) -> std::expected<ScriptVal, ScriptError> {
     if (const auto* arr = std::get_if<ScriptArray>(&arrayVal)) {
         if (index >= arr->elements.size()) {
             return std::unexpected(ScriptError::IndexOutOfBounds);
@@ -260,7 +260,7 @@ auto ScriptECSBridge::GetArrayElement(const ScriptVal& arrayVal, size_t index) -
     return std::unexpected(ScriptError::TypeMismatch);
 }
 
-auto ScriptECSBridge::SetArrayElement(ScriptVal& arrayVal, size_t index, const ScriptVal& val) -> std::expected<void, ErrorCode> {
+auto ScriptECSBridge::SetArrayElement(ScriptVal& arrayVal, size_t index, const ScriptVal& val) -> std::expected<void, ScriptError> {
     if (auto* arr = std::get_if<ScriptArray>(&arrayVal)) {
         if (index >= arr->elements.size()) {
             return std::unexpected(ScriptError::IndexOutOfBounds);
@@ -272,7 +272,7 @@ auto ScriptECSBridge::SetArrayElement(ScriptVal& arrayVal, size_t index, const S
 }
 
 auto ScriptECSBridge::GetPropertyElementAt(Entity entity, std::string_view compName, std::string_view propName, size_t index)
-    -> std::expected<ScriptVal, ErrorCode> {
+    -> std::expected<ScriptVal, ScriptError> {
     if (!m_inspection.IsAlive(entity)) {
         return std::unexpected(ScriptError::EntityNotFound);
     }
@@ -313,7 +313,7 @@ auto ScriptECSBridge::GetPropertyElementAt(Entity entity, std::string_view compN
 }
 
 auto ScriptECSBridge::SetPropertyElementAt(Entity entity, std::string_view compName, std::string_view propName, size_t index, const ScriptVal& val)
-    -> std::expected<void, ErrorCode> {
+    -> std::expected<void, ScriptError> {
     if (!m_inspection.IsAlive(entity)) {
         return std::unexpected(ScriptError::EntityNotFound);
     }

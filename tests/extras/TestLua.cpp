@@ -22,7 +22,7 @@
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/COM/IState.hpp>
 #include <Zahlen/Core/Optional.hpp>
-#include <Zahlen/FileSystem/Paths.hpp>
+#include <FileSystem/Paths.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Math/Matrix.hpp>
@@ -52,7 +52,7 @@ namespace {
 // Host-side test helper only: Lua itself never opens OS files. Tests read a
 // shipped script into memory here, then feed the bytes through FromString /
 // Compile, exactly as a host would with VFS-loaded bytes.
-[[nodiscard]] auto ReadHostFileText(const std::filesystem::path& path) -> std::expected<std::string, ZHLN::ErrorCode> {
+[[nodiscard]] auto ReadHostFileText(const std::filesystem::path& path) -> std::expected<std::string, ZHLN::Test::TestFailure> {
     std::ifstream in(path, std::ios::binary);
     if (!in.is_open()) {
         return std::unexpected(ZHLN::Lua::Error::FileReadFailed);
@@ -222,7 +222,7 @@ auto Near(float a, float b, float eps = 1e-4f) noexcept -> bool {
 
 struct LuaSuite {
     struct Tests {
-        auto TestScalarAndContainerHydration() -> std::expected<void, ZHLN::ErrorCode> {
+        auto TestScalarAndContainerHydration() -> std::expected<void, ZHLN::Test::TestFailure> {
         constexpr std::string_view kChunk = R"lua(
             local steps = {}
             for i = 1, 4 do
@@ -275,7 +275,7 @@ struct LuaSuite {
         return {};
     }
 
-    auto TestProceduralSceneRecipe() -> std::expected<void, ZHLN::ErrorCode> {
+    auto TestProceduralSceneRecipe() -> std::expected<void, ZHLN::Test::TestFailure> {
         constexpr std::string_view kSceneChunk = R"lua(
             local lights = {}
             local count  = 6
@@ -331,7 +331,7 @@ struct LuaSuite {
         return {};
     }
 
-    auto TestPureReducerGraphicsProfile() -> std::expected<void, ZHLN::ErrorCode> {
+    auto TestPureReducerGraphicsProfile() -> std::expected<void, ZHLN::Test::TestFailure> {
         constexpr std::string_view kProfileFn = R"lua(
             return function(hw)
                 local highVram = hw.vramMiB >= 8192
@@ -379,7 +379,7 @@ struct LuaSuite {
         return {};
     }
 
-    auto TestTransactionalDeepPatchAndRollback() -> std::expected<void, ZHLN::ErrorCode> {
+    auto TestTransactionalDeepPatchAndRollback() -> std::expected<void, ZHLN::Test::TestFailure> {
         ZHLN::GraphicsSettings live {};
         live.post.exposure      = 2.2f;
         live.post.bloomStrength = 0.04f;
@@ -448,7 +448,7 @@ struct LuaSuite {
         return {};
     }
 
-    auto TestNativeVectorPatchRollback() -> std::expected<void, ZHLN::ErrorCode> {
+    auto TestNativeVectorPatchRollback() -> std::expected<void, ZHLN::Test::TestFailure> {
         ZHLN::FVec3 position{1.0f, 2.0f, 3.0f};
         auto named = ZHLN::Lua::ApplyPatchString(position, "return { y = 9 }");
         if (!named || !Near(position.x, 1.0f) || !Near(position.y, 9.0f) || !Near(position.z, 3.0f))
@@ -472,7 +472,7 @@ struct LuaSuite {
         return {};
     }
 
-    auto TestNativeMatrixSequence() -> std::expected<void, ZHLN::ErrorCode> {
+    auto TestNativeMatrixSequence() -> std::expected<void, ZHLN::Test::TestFailure> {
         auto matrix = ZHLN::Lua::EvaluateString<ZHLN::Mat4x4>(
             "return { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 }");
         if (!matrix || (*matrix)[0, 1] != 5.0f || (*matrix)[2, 3] != 15.0f)
@@ -486,7 +486,7 @@ struct LuaSuite {
         return {};
     }
 
-    auto TestHermeticSandboxAndResourceBudgets() -> std::expected<void, ZHLN::ErrorCode> {
+    auto TestHermeticSandboxAndResourceBudgets() -> std::expected<void, ZHLN::Test::TestFailure> {
         // 1. Forbidden libraries and globals must all be nil in the sandbox.
         constexpr std::string_view kSandboxProbe = R"lua(
             assert(io == nil, "io leaked")
@@ -540,7 +540,7 @@ struct LuaSuite {
         return {};
         }
 
-        auto TestShippedConfigProfiles() -> std::expected<void, ZHLN::ErrorCode> {
+        auto TestShippedConfigProfiles() -> std::expected<void, ZHLN::Test::TestFailure> {
             // Deliberately goes through the runtime's own search path: if the
             // build did not stage config/ next to the binary, this is where that
             // shows up, and FileReadFailed names it instead of hiding it.
@@ -587,7 +587,7 @@ struct LuaSuite {
             return {};
         }
 
-        auto TestPodUserdataAndBudgetedListenerInterop() -> std::expected<void, ZHLN::ErrorCode> {
+        auto TestPodUserdataAndBudgetedListenerInterop() -> std::expected<void, ZHLN::Test::TestFailure> {
             if (ZHLN::Lua::TypeIdOf<PodVec2>() == ZHLN::Lua::TypeIdOf<PodEntityRef>()) {
                 return std::unexpected(LuaSuiteFail::WrongValue);
             }
@@ -737,7 +737,7 @@ struct TaggedScriptState {
 
 struct LuaScriptSuite {
     struct Tests {
-        auto TestCompiledScriptIsStateless() -> std::expected<void, ZHLN::ErrorCode> {
+        auto TestCompiledScriptIsStateless() -> std::expected<void, ZHLN::Test::TestFailure> {
             constexpr std::string_view kChunk = R"lua(
                 local calls = 0
                 return function(state)
@@ -770,7 +770,7 @@ struct LuaScriptSuite {
             return {};
         }
 
-        auto TestReadOnlyAndUnknownFieldsRollBack() -> std::expected<void, ZHLN::ErrorCode> {
+        auto TestReadOnlyAndUnknownFieldsRollBack() -> std::expected<void, ZHLN::Test::TestFailure> {
             auto readOnly = ZHLN::Lua::Compile<LuaScriptState>(
                 "return function(state) return { speed = 9.0 } end", "readonly.lua"
             ).Build();
@@ -786,7 +786,7 @@ struct LuaScriptSuite {
             // The failure carries everything: the code AND the field that was
             // refused. Nothing is cached on the Script, so this is the only
             // place the reason exists.
-            if (res.error().get<ZHLN::Lua::Error>() != ZHLN::Lua::Error::ReadOnlyField) {
+            if (res.error() != ZHLN::Lua::Error::ReadOnlyField) {
                 return std::unexpected(LuaSuiteFail::WrongErrorCode);
             }
             if (diagnostics.detail.find("speed") == std::string::npos) {
@@ -806,14 +806,14 @@ struct LuaScriptSuite {
             }
             // A sibling field staged in the same table must not have landed:
             // the whole patch is transactional.
-            if (unknownRes.error().get<ZHLN::Lua::Error>() != ZHLN::Lua::Error::UnknownField ||
+            if (unknownRes.error() != ZHLN::Lua::Error::UnknownField ||
                 unknownDiagnostics.detail.find("bogus") == std::string::npos) {
                 return std::unexpected(LuaSuiteFail::WrongErrorCode);
             }
             return {};
         }
 
-        auto TestGlobalsWriteStaysEphemeral() -> std::expected<void, ZHLN::ErrorCode> {
+        auto TestGlobalsWriteStaysEphemeral() -> std::expected<void, ZHLN::Test::TestFailure> {
             auto script = ZHLN::Lua::Compile<LuaScriptState>(
                 R"lua(
                     scratch = (scratch or 0) + 1
@@ -839,7 +839,7 @@ struct LuaScriptSuite {
             return {};
         }
 
-        auto TestHostFunctionCapability() -> std::expected<void, ZHLN::ErrorCode> {
+        auto TestHostFunctionCapability() -> std::expected<void, ZHLN::Test::TestFailure> {
             auto script = ZHLN::Lua::Compile<LuaScriptState>(
                 "return function(state) return { value = addOne(state.value) } end", "hostfn.lua"
             )
@@ -858,7 +858,7 @@ struct LuaScriptSuite {
             return {};
         }
 
-        auto TestPermissionComposition() -> std::expected<void, ZHLN::ErrorCode> {
+        auto TestPermissionComposition() -> std::expected<void, ZHLN::Test::TestFailure> {
             using TickPolicy  = decltype(ZHLN::Lua::Permission::DefaultPolicy {}.Yes(ZHLN::Lua::Permission::Tick));
             using NoTickPolicy = decltype(ZHLN::Lua::Permission::DefaultPolicy {}.No(ZHLN::Lua::Permission::Tick));
             static_assert((TickPolicy::yes & static_cast<uint64_t>(ZHLN::Lua::Permission::Bit::Tick)) != 0u);
@@ -870,7 +870,7 @@ struct LuaScriptSuite {
             return {};
         }
 
-        auto TestEmptyBaseTags() -> std::expected<void, ZHLN::ErrorCode> {
+        auto TestEmptyBaseTags() -> std::expected<void, ZHLN::Test::TestFailure> {
             auto script = ZHLN::Lua::Compile<TaggedScriptState>(
                 "return function(state) return { value = 11, out = { fire = true } } end", "tags.lua"
             ).Build();
@@ -903,14 +903,14 @@ struct LuaScriptSuite {
             // The refused field is the read-only *block* (`in`), not the leaf
             // it tried to reach: assignability is decided per member of the
             // state, and a ReadOnly-derived sub-struct is refused as a whole.
-            if (res.error().get<ZHLN::Lua::Error>() != ZHLN::Lua::Error::ReadOnlyField ||
+            if (res.error() != ZHLN::Lua::Error::ReadOnlyField ||
                 deniedDiagnostics.detail.find("'in'") == std::string::npos) {
                 return std::unexpected(LuaSuiteFail::WrongErrorCode);
             }
             return {};
         }
 
-        auto TestBaseGlobalsAvailable() -> std::expected<void, ZHLN::ErrorCode> {
+        auto TestBaseGlobalsAvailable() -> std::expected<void, ZHLN::Test::TestFailure> {
             auto script = ZHLN::Lua::Compile<LuaScriptState>(
                 R"lua(
                     return function(state)
@@ -937,7 +937,7 @@ struct LuaScriptSuite {
             return {};
         }
 
-        auto TestShippedSandboxScript() -> std::expected<void, ZHLN::ErrorCode> {
+        auto TestShippedSandboxScript() -> std::expected<void, ZHLN::Test::TestFailure> {
             const auto path = ZHLN::FS::Paths::FindDataFile("scripts/sandbox.lua");
             if (!ZHLN::Test::ExpectFalse(!path)) {
                 // FindDataFile returns std::optional: absence IS the diagnosis --
@@ -963,7 +963,7 @@ struct LuaScriptSuite {
             return {};
         }
 
-        auto TestByteSpanSource() -> std::expected<void, ZHLN::ErrorCode> {
+        auto TestByteSpanSource() -> std::expected<void, ZHLN::Test::TestFailure> {
             static_assert(requires { ZHLN::Lua::FromString(std::span<const std::byte> {}); });
             static_assert(requires { ZHLN::Lua::Compile<LuaScriptState>(std::span<const std::byte> {}, "bytes.lua"); });
             const std::string code = "return function(state) return { value = 11, steps = 1, label = 'bytes' } end";
@@ -982,7 +982,7 @@ struct LuaScriptSuite {
             return {};
         }
 
-        auto TestRejectsBytecodeChunks() -> std::expected<void, ZHLN::ErrorCode> {
+        auto TestRejectsBytecodeChunks() -> std::expected<void, ZHLN::Test::TestFailure> {
             auto vm = ZHLN::Lua::VirtualMachine::Create({});
             if (!ZHLN::Test::ExpectFalse(!vm)) {
                 return std::unexpected(vm.error());
@@ -991,14 +991,14 @@ struct LuaScriptSuite {
             // rejected before luaL_loadbufferx sees the payload (LuaRocks 2026).
             const std::string payload {char(0x1B), 'L', 'J', 0x02, 0x00, 0x01, 0x02, 0x03};
             const auto       res = vm->ExecuteString(payload, "evil.lua");
-            if (res || res.error().get<ZHLN::Lua::Error>() != ZHLN::Lua::Error::SyntaxError ||
+            if (res || res.error() != ZHLN::Lua::Error::SyntaxError ||
                 vm->LastErrorDetail().find("bytecode") == std::string_view::npos) {
                 return std::unexpected(LuaSuiteFail::WrongErrorCode);
             }
             return {};
         }
 
-        auto TestOneShotReset() -> std::expected<void, ZHLN::ErrorCode> {
+        auto TestOneShotReset() -> std::expected<void, ZHLN::Test::TestFailure> {
             LuaScriptState state;
             state.spawn = true;
             ZHLN::Lua::TemplatedDetail::ResetOneShots(state);
@@ -1020,15 +1020,6 @@ struct LuaScriptSuite {
 
 // Shared null-safe CPU-only IEngine lives in tests/helpers/TestScene.cpp
 // (ZHLN::Test::Scene::MakeNullEngine) so vtable evolution never spills here.
-
-// The detail the layer attached to the last recorded error code.
-[[nodiscard]] auto RecordedDetail(ZHLN::COM::IErrorRegistry& registry) -> std::string {
-    const auto record = registry.LastError();
-    if (!record.HasValue()) {
-        return {};
-    }
-    return std::string(std::string_view(record.value.detail));
-}
 
 struct HostState {
     struct: ZHLN::Lua::ReadOnly {
@@ -1058,7 +1049,6 @@ struct RecordingHost final: ZHLN::Lua::Runtime<HostState> {
         float            lastDt          = -1.0f;
         float            elapsedAtCommit = -1.0f;
         ZHLN::Lua::Phase lastPhase       = ZHLN::Lua::Phase::Start;
-        ZHLN::ErrorCode  lastCode {};
         std::string      lastDetail;
         bool             preparedWithMutableState = false;
         bool             startedWithSpawn         = false;
@@ -1096,7 +1086,6 @@ struct RecordingHost final: ZHLN::Lua::Runtime<HostState> {
         (void) engine;
         ++_journal->errors;
         _journal->lastPhase   = failure.phase;
-        _journal->lastCode    = failure.code;
         _journal->lastDetail  = std::string(failure.detail);
     }
 
@@ -1106,7 +1095,7 @@ struct RecordingHost final: ZHLN::Lua::Runtime<HostState> {
 
 struct LuaLayerSuite {
     struct Tests {
-        auto TestPhaseEnumAndNames() -> std::expected<void, ZHLN::ErrorCode> {
+        auto TestPhaseEnumAndNames() -> std::expected<void, ZHLN::Test::TestFailure> {
             // Phase is the wire vocabulary between the layer and a host; the
             // names are what an error message and the registry carry.
             static_assert(std::is_same_v<std::underlying_type_t<ZHLN::Lua::Phase>, uint8_t>);
@@ -1121,7 +1110,7 @@ struct LuaLayerSuite {
             return {};
         }
 
-        auto TestScriptErrorCarriesCodeAndDetail() -> std::expected<void, ZHLN::ErrorCode> {
+        auto TestScriptErrorCarriesCodeAndDetail() -> std::expected<void, ZHLN::Test::TestFailure> {
             // The plain form reports the code alone: this is the whole answer
             // for a caller that branches on it, and it costs no allocation.
             auto script = ZHLN::Lua::Compile<LuaScriptState>("return function(state) return { speed = 4.0 } end", "detail.lua").Build();
@@ -1141,7 +1130,7 @@ struct LuaLayerSuite {
             if (res) {
                 return std::unexpected(LuaSuiteFail::ExpectedFailureDidNotHappen);
             }
-            if (res.error().get<ZHLN::Lua::Error>() != ZHLN::Lua::Error::ReadOnlyField) {
+            if (res.error() != ZHLN::Lua::Error::ReadOnlyField) {
                 return std::unexpected(LuaSuiteFail::WrongErrorCode);
             }
             if (diagnostics.detail.find("speed") == std::string::npos) {
@@ -1157,22 +1146,29 @@ struct LuaLayerSuite {
             return {};
         }
 
-        auto TestDiagnosticsAreOptIn() -> std::expected<void, ZHLN::ErrorCode> {
-            // The default path returns a bare ErrorCode: no std::string in the
-            // value, so a caller that only branches on the code pays nothing.
-            // The *WithDiagnostics form is where the reason lives.
+        auto TestDiagnosticsAreOptIn() -> std::expected<void, ZHLN::Test::TestFailure> {
+            // The default path returns the plugin's error enum alone: no
+            // std::string in the value, so a caller that only branches on the
+            // kind pays nothing. The *WithDiagnostics form is where the reason
+            // lives.
             struct State {
                 float speed = 1.0f;
             } state;
 
-            static_assert(std::is_same_v<decltype(ZHLN::Lua::ApplyPatchString(state, "return {}")), std::expected<void, ZHLN::ErrorCode>>);
-            static_assert(std::is_same_v<decltype(ZHLN::Lua::EvaluateString<int>("return 1")), std::expected<int, ZHLN::ErrorCode>>);
-            static_assert(std::is_same_v<decltype(ZHLN::Lua::Compile<State>("return function() end", "x").Build()), std::expected<ZHLN::Lua::Script<State>, ZHLN::ErrorCode>>);
+            // The value half is pinned here; the error half is compared against
+            // the plugin's own enumerator just below, which is the assertion
+            // that matters and the only one that does not need the type named.
+            using PatchOutcome    = decltype(ZHLN::Lua::ApplyPatchString(state, "return {}"));
+            using EvaluateOutcome = decltype(ZHLN::Lua::EvaluateString<int>("return 1"));
+            using BuildOutcome    = decltype(ZHLN::Lua::Compile<State>("return function() end", "x").Build());
+            static_assert(std::is_same_v<PatchOutcome::value_type, void>);
+            static_assert(std::is_same_v<EvaluateOutcome::value_type, int>);
+            static_assert(std::is_same_v<BuildOutcome::value_type, ZHLN::Lua::Script<State>>);
 
-            // ScriptError substitutes for ErrorCode, so a diagnostics caller
-            // can still compare without reaching into `code`.
+            // ScriptError is the diagnostics spelling of the same enumerator,
+            // so a caller compares it without reaching into `code`.
             auto patched = ZHLN::Lua::ApplyPatchStringWithDiagnostics(state, "return { bogus = 1 }");
-            if (patched || !(patched.error() == ZHLN::Lua::Error::UnknownField) || !(patched.error().get<ZHLN::Lua::Error>() == ZHLN::Lua::Error::UnknownField)) {
+            if (patched || patched.error() != ZHLN::Lua::Error::UnknownField) {
                 return std::unexpected(LuaSuiteFail::WrongErrorCode);
             }
             if (patched.error().detail != "unknown field 'bogus'") {
@@ -1191,7 +1187,7 @@ struct LuaLayerSuite {
             return {};
         }
 
-        auto TestNestedFailureNamesItsField() -> std::expected<void, ZHLN::ErrorCode> {
+        auto TestNestedFailureNamesItsField() -> std::expected<void, ZHLN::Test::TestFailure> {
             // A failure inside a sub-struct must name the member that led
             // there. Both patching paths are checked because they compose the
             // path in different places: ApplyPatchString walks PatchObject,
@@ -1240,7 +1236,7 @@ struct LuaLayerSuite {
             return {};
         }
 
-        auto TestPlainStateLayerLifecycle() -> std::expected<void, ZHLN::ErrorCode> {
+        auto TestPlainStateLayerLifecycle() -> std::expected<void, ZHLN::Test::TestFailure> {
             auto engineOwner = ZHLN::Test::Scene::MakeNullEngine();
             auto& engine = *engineOwner;
             struct PlainState {
@@ -1250,7 +1246,7 @@ struct LuaLayerSuite {
             auto layer = ZHLN::Lua::FromString("return function(s) return { value = 7 } end", "plain.lua").Yes(ZHLN::Lua::Permission::Tick).State(state);
             // Frame phases before Start must fail, not run against no chunk.
             auto early = layer.Tick(engine, 0.016f);
-            if (early || early.error().get<ZHLN::Lua::Error>() != ZHLN::Lua::Error::ScriptLoadFailed) {
+            if (early || early.error() != ZHLN::Lua::Error::ScriptLoadFailed) {
                 return std::unexpected(LuaSuiteFail::WrongErrorCode);
             }
             if (!ZHLN::Test::ExpectFalse(!layer.Start(engine))) {
@@ -1267,7 +1263,7 @@ struct LuaLayerSuite {
             return {};
         }
 
-        auto TestHostLifecycleAndQualifiedHooks() -> std::expected<void, ZHLN::ErrorCode> {
+        auto TestHostLifecycleAndQualifiedHooks() -> std::expected<void, ZHLN::Test::TestFailure> {
             auto engineOwner = ZHLN::Test::Scene::MakeNullEngine();
             auto& engine = *engineOwner;
             RecordingHost::Journal journal;
@@ -1330,7 +1326,7 @@ struct LuaLayerSuite {
             return {};
         }
 
-        auto TestAfterTickForwardsDt() -> std::expected<void, ZHLN::ErrorCode> {
+        auto TestAfterTickForwardsDt() -> std::expected<void, ZHLN::Test::TestFailure> {
             // AfterTick used to pass 0.0f; a host accumulating elapsed time in
             // OnPrepare measured nothing. The dt the caller passed must arrive.
             auto engineOwner = ZHLN::Test::Scene::MakeNullEngine();
@@ -1353,7 +1349,7 @@ struct LuaLayerSuite {
             return {};
         }
 
-        auto TestFailPolicyPropagatesAndRecords() -> std::expected<void, ZHLN::ErrorCode> {
+        auto TestFailPolicyPropagatesAndRecords() -> std::expected<void, ZHLN::Test::TestFailure> {
             auto engineOwner = ZHLN::Test::Scene::MakeNullEngine();
             auto& engine = *engineOwner;
             RecordingHost::Journal journal;
@@ -1367,18 +1363,16 @@ struct LuaLayerSuite {
             if (res) {
                 return std::unexpected(LuaSuiteFail::ExpectedFailureDidNotHappen);
             }
-            if (res.error().get<ZHLN::Lua::Error>() != ZHLN::Lua::Error::UnknownField) {
+            if (res.error() != ZHLN::Lua::Error::UnknownField) {
                 return std::unexpected(LuaSuiteFail::WrongErrorCode);
             }
             if (journal.errors != 1 || journal.lastPhase != ZHLN::Lua::Phase::Start) {
                 return std::unexpected(LuaSuiteFail::WrongValue);
             }
+            // The whole reason Fail exists: the host is told where and why, not
+            // just which kind of failure it was. The record is the log line on
+            // the "Lua" channel; the host's OnError is the same information.
             if (journal.lastDetail.find("bogus") == std::string::npos) {
-                return std::unexpected(LuaSuiteFail::WrongValue);
-            }
-            // The whole reason Fail exists: the registry owns the detail after
-            // the caller only keeps the code.
-            if (RecordedDetail(*engine.Errors()).find("bogus") == std::string::npos) {
                 return std::unexpected(LuaSuiteFail::WrongValue);
             }
             // OnStart never ran, so Stop must not run OnStop either -- App calls
@@ -1390,7 +1384,7 @@ struct LuaLayerSuite {
             return {};
         }
 
-        auto TestLogAndSkipStillRecordsAndKeepsRunning() -> std::expected<void, ZHLN::ErrorCode> {
+        auto TestLogAndSkipStillRecordsAndKeepsRunning() -> std::expected<void, ZHLN::Test::TestFailure> {
             auto engineOwner = ZHLN::Test::Scene::MakeNullEngine();
             auto& engine = *engineOwner;
             RecordingHost::Journal journal;
@@ -1405,9 +1399,9 @@ struct LuaLayerSuite {
             if (journal.errors < 1) {
                 return std::unexpected(LuaSuiteFail::WrongValue);
             }
-            // Swallowed, but still recorded: an engine-side log must be able to
-            // name the script that failed.
-            if (RecordedDetail(*engine.Errors()).find("bogus") == std::string::npos) {
+            // Swallowed, but still recorded: the host must be able to name the
+            // script that failed.
+            if (journal.lastDetail.find("bogus") == std::string::npos) {
                 return std::unexpected(LuaSuiteFail::WrongValue);
             }
             if (!ZHLN::Test::ExpectFalse(!layer.Tick(engine, 0.016f))) {
@@ -1417,21 +1411,21 @@ struct LuaLayerSuite {
             return {};
         }
 
-        auto TestCompileFailureSkipsStartAndStop() -> std::expected<void, ZHLN::ErrorCode> {
+        auto TestCompileFailureSkipsStartAndStop() -> std::expected<void, ZHLN::Test::TestFailure> {
             auto engineOwner = ZHLN::Test::Scene::MakeNullEngine();
             auto& engine = *engineOwner;
             RecordingHost::Journal journal;
             auto layer = ZHLN::Lua::FromString("return function(s) return {", "syntax.lua").Yes(ZHLN::Lua::Permission::Tick).Bind<RecordingHost>(journal);
             auto res   = layer.Start(engine);
-            if (res || res.error().get<ZHLN::Lua::Error>() != ZHLN::Lua::Error::SyntaxError) {
+            if (res || res.error() != ZHLN::Lua::Error::SyntaxError) {
                 return std::unexpected(LuaSuiteFail::WrongErrorCode);
             }
             if (journal.starts != 0 || journal.errors != 1) {
                 return std::unexpected(LuaSuiteFail::WrongValue);
             }
             // The syntax message, not a generic "compile failed", is what the
-            // registry must hold: it names the file and the line.
-            if (RecordedDetail(*engine.Errors()).find("syntax.lua") == std::string::npos) {
+            // host must receive: it names the file and the line.
+            if (journal.lastDetail.find("syntax.lua") == std::string::npos) {
                 return std::unexpected(LuaSuiteFail::WrongValue);
             }
             layer.Stop(engine);
@@ -1441,7 +1435,7 @@ struct LuaLayerSuite {
             return {};
         }
 
-        auto TestReloadDoesNotReenterOnStart() -> std::expected<void, ZHLN::ErrorCode> {
+        auto TestReloadDoesNotReenterOnStart() -> std::expected<void, ZHLN::Test::TestFailure> {
             auto engineOwner = ZHLN::Test::Scene::MakeNullEngine();
             auto& engine = *engineOwner;
             RecordingHost::Journal journal;
@@ -1472,7 +1466,7 @@ struct LuaLayerSuite {
             return {};
         }
 
-        auto TestBrokenHotReloadKeepsLastGoodChunk() -> std::expected<void, ZHLN::ErrorCode> {
+        auto TestBrokenHotReloadKeepsLastGoodChunk() -> std::expected<void, ZHLN::Test::TestFailure> {
             auto engineOwner = ZHLN::Test::Scene::MakeNullEngine();
             auto& engine = *engineOwner;
             RecordingHost::Journal journal;
@@ -1498,7 +1492,7 @@ struct LuaLayerSuite {
             return {};
         }
 
-        auto TestOneShotResetAtFrameBoundary() -> std::expected<void, ZHLN::ErrorCode> {
+        auto TestOneShotResetAtFrameBoundary() -> std::expected<void, ZHLN::Test::TestFailure> {
             // The chunk never writes `out`, so what survives is purely the
             // layer's ResetOneShots call at the frame boundary.
             auto engineOwner = ZHLN::Test::Scene::MakeNullEngine();
@@ -1521,7 +1515,7 @@ struct LuaLayerSuite {
             return {};
         }
 
-        auto TestReferenceAndHiddenMembersAreInvisible() -> std::expected<void, ZHLN::ErrorCode> {
+        auto TestReferenceAndHiddenMembersAreInvisible() -> std::expected<void, ZHLN::Test::TestFailure> {
             // A reference member (an ECS handle, a borrowed object) has no
             // value to marshal out and nothing to patch in, so it must be
             // skipped on the way out and refused, with a detail, on the way in.
@@ -1554,7 +1548,7 @@ struct LuaLayerSuite {
             }
             ZHLN::Lua::ScriptDiagnostics writeDiagnostics;
             auto                        writeRes = (*write)(state, writeDiagnostics);
-            if (writeRes || writeRes.error().get<ZHLN::Lua::Error>() != ZHLN::Lua::Error::ReadOnlyField) {
+            if (writeRes || writeRes.error() != ZHLN::Lua::Error::ReadOnlyField) {
                 return std::unexpected(LuaSuiteFail::WrongErrorCode);
             }
             if (writeDiagnostics.detail.find("ref") == std::string::npos) {
@@ -1563,7 +1557,7 @@ struct LuaLayerSuite {
             return {};
         }
 
-        auto TestHiddenMemberNeverReachesLua() -> std::expected<void, ZHLN::ErrorCode> {
+        auto TestHiddenMemberNeverReachesLua() -> std::expected<void, ZHLN::Test::TestFailure> {
             // LuaScriptState owns `owned` behind Hidden; a script that echoes
             // every key it can see must not find it, and one that writes it must
             // be told the field is unknown.
@@ -1597,13 +1591,13 @@ struct LuaLayerSuite {
             }
             ZHLN::Lua::ScriptDiagnostics hiddenDiagnostics;
             auto                        res = (*write)(state, hiddenDiagnostics);
-            if (res || res.error().get<ZHLN::Lua::Error>() != ZHLN::Lua::Error::UnknownField || hiddenDiagnostics.detail.find("owned") == std::string::npos) {
+            if (res || res.error() != ZHLN::Lua::Error::UnknownField || hiddenDiagnostics.detail.find("owned") == std::string::npos) {
                 return std::unexpected(LuaSuiteFail::WrongErrorCode);
             }
             return {};
         }
 
-        auto TestHostedLayerMovesWithItsState() -> std::expected<void, ZHLN::ErrorCode> {
+        auto TestHostedLayerMovesWithItsState() -> std::expected<void, ZHLN::Test::TestFailure> {
             // App stores the layer in a shared_ptr and the tests move it around;
             // the state the host and the layer point at has to survive the move,
             // and so does a policy change.
@@ -1625,7 +1619,7 @@ struct LuaLayerSuite {
             if (layer.StatePtr() != nullptr || layer.HostPtr() != nullptr) {
                 return std::unexpected(LuaSuiteFail::WrongValue);
             }
-            if (auto stale = layer.Tick(engine, 0.016f); stale || stale.error().get<ZHLN::Lua::Error>() != ZHLN::Lua::Error::ScriptLoadFailed) {
+            if (auto stale = layer.Tick(engine, 0.016f); stale || stale.error() != ZHLN::Lua::Error::ScriptLoadFailed) {
                 return std::unexpected(LuaSuiteFail::WrongErrorCode);
             }
             layer.Stop(engine);

@@ -9,14 +9,13 @@
 
 #include <Zahlen/COM/IEngine.hpp>
 #include <lua/Plugin.hpp>
-#include <Zahlen/COM/IAssetLibrary.hpp>
-#include <Zahlen/COM/IErrorRegistry.hpp>
+#include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/COM/LoggerView.hpp>
 #include <Zahlen/Core/Description.hpp>
-#include <Zahlen/Core/ErrorCode.hpp>
 #include <Zahlen/Core/Reflection/Annotations.hpp>
 #include <Zahlen/Core/Reflection/Callable.hpp>
+#include <Zahlen/Core/Reflection/EnumFormat.hpp>
 #include <Zahlen/Core/Reflection/Structs.hpp>
 #include <Zahlen/Engine/SceneResources.hpp>
 #include <algorithm>
@@ -39,7 +38,6 @@
 #include <Zahlen/Core/Optional.hpp>
 #include <Zahlen/Core/Reflection/Enums.hpp>
 #include <Zahlen/Core/String.hpp>
-#include <Zahlen/Error.hpp>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -73,45 +71,29 @@ struct OneShot {};
 // because every one of them returns it -- a failure and its reason are one
 // value, never a value plus a smuggled out-parameter.
 //
-// It substitutes for ErrorCode wherever one is expected, so a caller that only
-// cares which failure happened writes `res.error() == Error::UnknownField` and
-// never touches the detail.
+// It converts to Error wherever one is expected, so a caller that only cares
+// which failure happened writes `res.error() == Error::UnknownField` and never
+// touches the detail.
 struct ScriptError {
-    ErrorCode   code {};
+    Error       code {};
     std::string detail;
 
-    constexpr operator ErrorCode() const noexcept {
+    constexpr operator Error() const noexcept {
         return code;
     }
-    template <typename E>
-        requires std::is_enum_v<E>
-    [[nodiscard]] constexpr auto get() const noexcept -> std::optional<E> {
-        return code.get<E>();
-    }
-    [[nodiscard]] constexpr auto CategoryHash() const noexcept -> uint32_t {
-        return code.CategoryHash();
-    }
-    [[nodiscard]] constexpr auto Value() const noexcept -> uint32_t {
-        return code.Value();
-    }
-    friend constexpr auto operator==(const ScriptError& lhs, const ErrorCode& rhs) noexcept -> bool {
+    friend constexpr auto operator==(const ScriptError& lhs, const Error& rhs) noexcept -> bool {
         return lhs.code == rhs;
-    }
-    template <typename E>
-        requires std::is_enum_v<E>
-    friend constexpr auto operator==(const ScriptError& lhs, E rhs) noexcept -> bool {
-        return lhs.code == ErrorCode(rhs);
     }
 };
 
 // Opt-in detail sink for a caller that wants *why* rather than only *which*.
 // Same bargain as the TOML plugin's ParseWithDiagnostics: the default call
-// returns a bare ErrorCode, and only a caller that asks receives the string.
+// returns a bare Error, and only a caller that asks receives the string.
 // Pass it to the WithDiagnostics overload and read `detail` afterwards.
 struct ScriptDiagnostics {
     // Field or key the patch validator refused, or the Lua error string with
     // the chunk name and line for a VM-level fault. Empty when the failure is
-    // fully described by its ErrorCode.
+    // fully described by its Error.
     std::string detail;
 };
 
@@ -201,7 +183,7 @@ class ZHLN_STATIC_API VirtualMachine {
     VirtualMachine(VirtualMachine&& other) noexcept;
     auto operator=(VirtualMachine&& other) noexcept -> VirtualMachine&;
 
-    [[nodiscard]] static auto Create(Budget budget = {}) noexcept -> std::expected<VirtualMachine, ErrorCode>;
+    [[nodiscard]] static auto Create(Budget budget = {}) noexcept -> std::expected<VirtualMachine, Error>;
 
     [[nodiscard]] auto IsValid() const noexcept -> bool;
     [[nodiscard]] auto GetBudget() const noexcept -> const Budget&;
@@ -209,9 +191,9 @@ class ZHLN_STATIC_API VirtualMachine {
 
     // Executes a statement/module chunk that returns nothing (or discards return values),
     // subject to this VM's instruction and memory budgets.
-    [[nodiscard]] auto ExecuteString(std::string_view code, std::string_view chunkName = "chunk") noexcept -> std::expected<void, ErrorCode>;
+    [[nodiscard]] auto ExecuteString(std::string_view code, std::string_view chunkName = "chunk") noexcept -> std::expected<void, Error>;
     // Detail for the most recent failure (Lua error string, chunk name,
-    // budget hit); empty when the last call succeeded. The ErrorCode says
+    // budget hit); empty when the last call succeeded. The Error says
     // what kind of failure; this says where and why.
     [[nodiscard]] auto LastErrorDetail() const noexcept -> std::string_view;
 
@@ -220,8 +202,8 @@ class ZHLN_STATIC_API VirtualMachine {
         std::string_view code,
         std::string_view chunkName,
         const void*      consumeCtx,
-        std::expected<void, ErrorCode> (*consume)(const void* ctx, Value root)
-    ) noexcept -> std::expected<void, ErrorCode>;
+        std::expected<void, Error> (*consume)(const void* ctx, Value root)
+    ) noexcept -> std::expected<void, Error>;
 
     // Evaluates `code` expecting a function `return function(...)`, pushes arguments via `pushArgs`,
     // invokes the function under budget, and passes its return Value to `consume`.
@@ -231,28 +213,28 @@ class ZHLN_STATIC_API VirtualMachine {
         const void*      pushCtx,
         int (*pushArgs)(const void* ctx, Builder& builder),
         const void* consumeCtx,
-        std::expected<void, ErrorCode> (*consume)(const void* ctx, Value result)
-    ) noexcept -> std::expected<void, ErrorCode>;
+        std::expected<void, Error> (*consume)(const void* ctx, Value result)
+    ) noexcept -> std::expected<void, Error>;
 
     // --- Compiled, stateless-script API -------------------------------------
     // Used by ZHLN::Lua::Script. The chunk is parsed once with mode "t" and
     // retained as a registry function; every invocation gives it a brand-new
     // environment table, so locals/upvalues cannot survive across calls.
     using PushArgsFn  = int (*)(const void* ctx, Builder& builder);
-    using ConsumeFn   = std::expected<void, ErrorCode> (*)(const void* ctx, Value result);
+    using ConsumeFn   = std::expected<void, Error> (*)(const void* ctx, Value result);
 
-    [[nodiscard]] auto CompileChunk(std::string_view code, std::string_view chunkName) noexcept -> std::expected<void, ErrorCode>;
+    [[nodiscard]] auto CompileChunk(std::string_view code, std::string_view chunkName) noexcept -> std::expected<void, Error>;
     [[nodiscard]] auto HasCompiledChunk() const noexcept -> bool;
 
     // Limits the globals callable from a compiled chunk. `allowedBits` uses the
     // Permission::Bit values declared by <lua/Lua.hpp>; this layer only reads
     // the raw word so the core plugin stays independent of the scripting API.
-    [[nodiscard]] auto ApplyScriptPermissions(uint64_t allowedBits) noexcept -> std::expected<void, ErrorCode>;
+    [[nodiscard]] auto ApplyScriptPermissions(uint64_t allowedBits) noexcept -> std::expected<void, Error>;
 
     // Registers one host function in the VM-owned capability table used to
     // build each call environment. The callback must be pure with respect to
     // the host state unless the caller explicitly opts into stateful interop.
-    [[nodiscard]] auto RegisterHostFunction(std::string_view name, HostCallback callback) noexcept -> std::expected<void, ErrorCode>;
+    [[nodiscard]] auto RegisterHostFunction(std::string_view name, HostCallback callback) noexcept -> std::expected<void, Error>;
 
     // Calls the compiled chunk with `pushArgs`, then either uses its returned
     // table directly or calls the returned function with the same arguments.
@@ -262,7 +244,7 @@ class ZHLN_STATIC_API VirtualMachine {
         const void* consumeCtx,
         ConsumeFn   consume,
         std::string_view chunkName = "script"
-    ) noexcept -> std::expected<void, ErrorCode>;
+    ) noexcept -> std::expected<void, Error>;
 
     // Host interop API (`<lua/Host.hpp>`): binds non-owning C++ context
     // pointers, registers `TrivialUserdata` metatables, populates globals, and
@@ -286,20 +268,20 @@ class ZHLN_STATIC_API VirtualMachine {
     }
 
     template <TrivialUserdata T>
-    [[nodiscard]] auto RegisterUserdataType(const MetatableSpec& spec) noexcept -> std::expected<void, ErrorCode> {
+    [[nodiscard]] auto RegisterUserdataType(const MetatableSpec& spec) noexcept -> std::expected<void, Error> {
         using Clean = std::remove_cvref_t<T>;
         return RegisterUserdataTypeRaw(TypeIdOf<Clean>(), spec);
     }
 
     // Runs `populate` with a fresh, stack-balanced `CallFrame` so host bindings
     // can build global tables/functions/constants without touching `lua_State*`.
-    [[nodiscard]] auto WithFrame(FunctionRef<void(CallFrame&) const> populate) noexcept -> std::expected<void, ErrorCode>;
+    [[nodiscard]] auto WithFrame(FunctionRef<void(CallFrame&) const> populate) noexcept -> std::expected<void, Error>;
 
     // Listener lifecycle and budgeted protected callback invocation.
     void               UnregisterListener(ListenerID id) noexcept;
     [[nodiscard]] auto HasListener(ListenerID id) const noexcept -> bool;
     [[nodiscard]] auto InvokeListener(ListenerID id, FunctionRef<void(CallFrame&) const> pushArgs, std::string_view contextName = "callback") noexcept
-        -> std::expected<void, ErrorCode>;
+        -> std::expected<void, Error>;
 
   private:
     friend class CallFrame;
@@ -308,7 +290,7 @@ class ZHLN_STATIC_API VirtualMachine {
 
     void               SetHostContextRaw(TypeID typeId, void* context) noexcept;
     [[nodiscard]] auto HostContextRaw(TypeID typeId) const noexcept -> void*;
-    [[nodiscard]] auto RegisterUserdataTypeRaw(TypeID typeId, const MetatableSpec& spec) noexcept -> std::expected<void, ErrorCode>;
+    [[nodiscard]] auto RegisterUserdataTypeRaw(TypeID typeId, const MetatableSpec& spec) noexcept -> std::expected<void, Error>;
 };
 
 // Non-owning view of a value on an active VirtualMachine stack frame.
@@ -327,25 +309,25 @@ class ZHLN_STATIC_API Value {
     [[nodiscard]] auto IsNil() const noexcept -> bool;
     [[nodiscard]] auto IsTable() const noexcept -> bool;
 
-    [[nodiscard]] auto GetBool() const noexcept -> std::expected<bool, ErrorCode>;
-    [[nodiscard]] auto GetInt() const noexcept -> std::expected<int64_t, ErrorCode>;
-    [[nodiscard]] auto GetUInt() const noexcept -> std::expected<uint64_t, ErrorCode>;
-    [[nodiscard]] auto GetDouble() const noexcept -> std::expected<double, ErrorCode>;
-    [[nodiscard]] auto GetString() const noexcept -> std::expected<std::string_view, ErrorCode>;
+    [[nodiscard]] auto GetBool() const noexcept -> std::expected<bool, Error>;
+    [[nodiscard]] auto GetInt() const noexcept -> std::expected<int64_t, Error>;
+    [[nodiscard]] auto GetUInt() const noexcept -> std::expected<uint64_t, Error>;
+    [[nodiscard]] auto GetDouble() const noexcept -> std::expected<double, Error>;
+    [[nodiscard]] auto GetString() const noexcept -> std::expected<std::string_view, Error>;
 
     // Table operations. A Lua table `{ 10, 20, 30 }` is a pure sequence when all
     // keys are contiguous integers `1..N`; mixed tables report `IsSequence() == false`.
     [[nodiscard]] auto SequenceLength() const noexcept -> std::optional<size_t>;
-    [[nodiscard]] auto GetTableStringKeys() const -> std::expected<std::vector<std::string>, ErrorCode>;
+    [[nodiscard]] auto GetTableStringKeys() const -> std::expected<std::vector<std::string>, Error>;
 
     // Calls `visit(childValue)` with the looked-up key or 1-based array element pushed on the stack,
     // popping the temporary stack slot automatically on return.
-    [[nodiscard]] auto WithKey(std::string_view key, const void* ctx, std::expected<void, ErrorCode> (*visit)(const void* ctx, Value child)) const noexcept
-        -> std::expected<bool, ErrorCode>;
+    [[nodiscard]] auto WithKey(std::string_view key, const void* ctx, std::expected<void, Error> (*visit)(const void* ctx, Value child)) const noexcept
+        -> std::expected<bool, Error>;
 
     [[nodiscard]] auto
-        WithElement(size_t zeroBasedIndex, const void* ctx, std::expected<void, ErrorCode> (*visit)(const void* ctx, Value element)) const noexcept
-        -> std::expected<void, ErrorCode>;
+        WithElement(size_t zeroBasedIndex, const void* ctx, std::expected<void, Error> (*visit)(const void* ctx, Value element)) const noexcept
+        -> std::expected<void, Error>;
 
     [[nodiscard]] auto GetBudget() const noexcept -> const Budget& {
         static constexpr Budget kDefault {};
@@ -458,20 +440,20 @@ auto ParseReflectedEnum(std::string_view raw) noexcept -> std::optional<E> {
 }
 
 template <typename T>
-auto PatchObject(T& target, Value table, std::string* detail = nullptr) -> std::expected<void, ErrorCode>;
+auto PatchObject(T& target, Value table, std::string* detail = nullptr) -> std::expected<void, Error>;
 
 template <typename T>
-auto PatchVector(T& target, Value table, std::string* detail = nullptr) -> std::expected<void, ErrorCode>;
+auto PatchVector(T& target, Value table, std::string* detail = nullptr) -> std::expected<void, Error>;
 
 // Reads `reader` into dst. On failure, when `detail` is non-null it
 // receives what failed (field path composed by PatchObject, string
 // lengths, enum tokens, array overflow) -- pure data, so this layer
 // never needs a logger to explain itself.
 template <typename T>
-auto ReadInto(T& dst, Value reader, std::string* detail = nullptr) -> std::expected<void, ErrorCode> {
+auto ReadInto(T& dst, Value reader, std::string* detail = nullptr) -> std::expected<void, Error> {
     using Decayed = std::remove_cvref_t<T>;
 
-    const auto fail = [detail](ErrorCode code, std::string why) -> std::unexpected<ErrorCode> {
+    const auto fail = [detail](Error code, std::string why) -> std::unexpected<Error> {
         if (detail != nullptr && detail->empty()) {
             *detail = std::move(why);
         }
@@ -508,7 +490,7 @@ auto ReadInto(T& dst, Value reader, std::string* detail = nullptr) -> std::expec
                 ElemT*       dstElem;
                 std::string* detail;
             } ctx {&dst[i], detail};
-            auto res = reader.WithElement(i, &ctx, [](const void* rawCtx, Value elem) -> std::expected<void, ErrorCode> {
+            auto res = reader.WithElement(i, &ctx, [](const void* rawCtx, Value elem) -> std::expected<void, Error> {
                 const auto* c = static_cast<const ElemCtx*>(rawCtx);
                 return ReadInto(*c->dstElem, elem, c->detail);
             });
@@ -620,7 +602,7 @@ auto ReadInto(T& dst, Value reader, std::string* detail = nullptr) -> std::expec
                 MappedT*     dstVal;
                 std::string* detail;
             } ctx {&mapped, detail};
-            auto found = reader.WithKey(key, &ctx, [](const void* rawCtx, Value child) -> std::expected<void, ErrorCode> {
+            auto found = reader.WithKey(key, &ctx, [](const void* rawCtx, Value child) -> std::expected<void, Error> {
                 const auto* c = static_cast<const KeyCtx*>(rawCtx);
                 return ReadInto(*c->dstVal, child, c->detail);
             });
@@ -647,7 +629,7 @@ auto ReadInto(T& dst, Value reader, std::string* detail = nullptr) -> std::expec
                 ElemT*       dstElem;
                 std::string* detail;
             } ctx {&dst[i], detail};
-            auto res = reader.WithElement(i, &ctx, [](const void* rawCtx, Value elem) -> std::expected<void, ErrorCode> {
+            auto res = reader.WithElement(i, &ctx, [](const void* rawCtx, Value elem) -> std::expected<void, Error> {
                 const auto* c = static_cast<const ElemCtx*>(rawCtx);
                 return ReadInto(*c->dstElem, elem, c->detail);
             });
@@ -673,7 +655,7 @@ auto ReadInto(T& dst, Value reader, std::string* detail = nullptr) -> std::expec
                 ElemT*       dstElem;
                 std::string* detail;
             } ctx {&elemVal, detail};
-            auto res = reader.WithElement(i, &ctx, [](const void* rawCtx, Value elem) -> std::expected<void, ErrorCode> {
+            auto res = reader.WithElement(i, &ctx, [](const void* rawCtx, Value elem) -> std::expected<void, Error> {
                 const auto* c = static_cast<const ElemCtx*>(rawCtx);
                 return ReadInto(*c->dstElem, elem, c->detail);
             });
@@ -695,7 +677,7 @@ auto ReadInto(T& dst, Value reader, std::string* detail = nullptr) -> std::expec
 // loses untouched coordinates during a patch. Patch vector fields against
 // their existing value and commit only after every supplied lane succeeds.
 template <typename T>
-auto PatchVector(T& target, Value table, std::string* detail) -> std::expected<void, ErrorCode> {
+auto PatchVector(T& target, Value table, std::string* detail) -> std::expected<void, Error> {
     if (!table.IsTable())
         return std::unexpected(Error::TypeMismatch);
 
@@ -710,7 +692,7 @@ auto PatchVector(T& target, Value table, std::string* detail) -> std::expected<v
         if (seqLen > kArity) {
             return std::unexpected(Error::OutOfRange);
         }
-        std::optional<ErrorCode> err;
+        std::optional<Error> err;
         size_t                   index = 0;
         ZHLN::Reflect::ForEachField(staging, [&](auto& comp) -> void {
             const size_t at = index++;
@@ -720,7 +702,7 @@ auto PatchVector(T& target, Value table, std::string* detail) -> std::expected<v
             struct ElemCtx {
                 CompT* dstComp;
             } ctx {&comp};
-            auto result = table.WithElement(at, &ctx, [](const void* rawCtx, Value elem) -> std::expected<void, ErrorCode> {
+            auto result = table.WithElement(at, &ctx, [](const void* rawCtx, Value elem) -> std::expected<void, Error> {
                 const auto* c = static_cast<const ElemCtx*>(rawCtx);
                 return ReadInto(*c->dstComp, elem);
             });
@@ -735,7 +717,7 @@ auto PatchVector(T& target, Value table, std::string* detail) -> std::expected<v
 }
 
 template <typename T>
-auto PatchField(T& target, Value value, std::string* detail = nullptr) -> std::expected<void, ErrorCode> {
+auto PatchField(T& target, Value value, std::string* detail = nullptr) -> std::expected<void, Error> {
     if constexpr (VectorLike<std::remove_cvref_t<T>>) {
         return PatchVector(target, value, detail);
     } else {
@@ -744,7 +726,7 @@ auto PatchField(T& target, Value value, std::string* detail = nullptr) -> std::e
 }
 
 template <typename T>
-auto PatchObject(T& target, Value table, std::string* detail) -> std::expected<void, ErrorCode> {
+auto PatchObject(T& target, Value table, std::string* detail) -> std::expected<void, Error> {
     if (!table.IsTable()) {
         return std::unexpected(Error::NotATable);
     }
@@ -756,7 +738,7 @@ auto PatchObject(T& target, Value table, std::string* detail) -> std::expected<v
 
     T                        staging = target;
     std::vector<uint8_t>     consumed(keys->size(), 0u);
-    std::optional<ErrorCode> err;
+    std::optional<Error> err;
 
     ZHLN::Reflect::ForEachFieldWithName(staging, [&](std::string_view fieldName, auto& fieldRef) -> void {
         if (err) {
@@ -779,7 +761,7 @@ auto PatchObject(T& target, Value table, std::string* detail) -> std::expected<v
             std::remove_reference_t<FieldRefT>* ptr;
             std::string*                        detail;
         } ctxEx {&fieldRef, &fieldDetail};
-        auto res = table.WithKey(fieldName, &ctxEx, [](const void* rawCtx, Value child) -> std::expected<void, ErrorCode> {
+        auto res = table.WithKey(fieldName, &ctxEx, [](const void* rawCtx, Value child) -> std::expected<void, Error> {
             const auto* c = static_cast<const FieldCtxEx*>(rawCtx);
             return PatchField(*c->ptr, child, c->detail);
         });
@@ -958,8 +940,8 @@ auto HostFnThunk(CallFrame& frame) -> int {
 //
 // Two levels, matching the TOML plugin's Parse / ParseWithDiagnostics split:
 //
-//   * the default call returns a bare ErrorCode -- 8 bytes, no allocation, and
-//     ErrorCode's own description already names the failure;
+//   * the default call returns a bare Error -- 8 bytes, no allocation, and
+//     Error's own description already names the failure;
 //   * the *WithDiagnostics overload additionally reports the three things an
 //     enum annotation cannot express at compile time:
 //       1. the Lua error string with chunk and line for a VM fault,
@@ -995,7 +977,7 @@ template <typename T>
         std::string detail;
     } ctx {&target};
 
-    auto res = vm->EvaluateTop(chunk, chunkName, &ctx, [](const void* rawCtx, Value root) -> std::expected<void, ErrorCode> {
+    auto res = vm->EvaluateTop(chunk, chunkName, &ctx, [](const void* rawCtx, Value root) -> std::expected<void, Error> {
         auto* c       = static_cast<PatchCtx*>(const_cast<void*>(rawCtx));
         auto  patched = TemplatedDetail::PatchField(*c->targetPtr, root, &c->detail);
         if (!patched) {
@@ -1013,7 +995,7 @@ template <typename T>
 // transactionally: a refused field leaves the target untouched.
 template <typename T>
 [[nodiscard]] auto ApplyPatchString(T& target, std::string_view chunk, std::string_view chunkName = "patch", Budget budget = {})
-    -> std::expected<void, ErrorCode> {
+    -> std::expected<void, Error> {
     auto patched = ApplyPatchStringWithDiagnostics(target, chunk, chunkName, budget);
     if (!patched) {
         return std::unexpected(patched.error().code);
@@ -1036,7 +1018,7 @@ template <typename T>
             T*          target;
             std::string detail;
         } ctx {&out};
-        auto res = vm->EvaluateTop(chunk, chunkName, &ctx, [](const void* rawCtx, Value root) -> std::expected<void, ErrorCode> {
+        auto res = vm->EvaluateTop(chunk, chunkName, &ctx, [](const void* rawCtx, Value root) -> std::expected<void, Error> {
             auto* c    = static_cast<ValueCtx*>(const_cast<void*>(rawCtx));
             auto  read = TemplatedDetail::ReadInto(*c->target, root, &c->detail);
             if (!read) {
@@ -1054,7 +1036,7 @@ template <typename T>
 }
 
 template <typename T>
-[[nodiscard]] auto EvaluateString(std::string_view chunk, std::string_view chunkName = "chunk", Budget budget = {}) -> std::expected<T, ErrorCode> {
+[[nodiscard]] auto EvaluateString(std::string_view chunk, std::string_view chunkName = "chunk", Budget budget = {}) -> std::expected<T, Error> {
     auto evaluated = EvaluateStringWithDiagnostics<T>(chunk, chunkName, budget);
     if (!evaluated) {
         return std::unexpected(evaluated.error().code);
@@ -1087,7 +1069,7 @@ template <typename T, typename... InArgs>
             return static_cast<int>(sizeof...(InArgs));
         },
         &patchCtx,
-        [](const void* rawCtx, Value result) -> std::expected<void, ErrorCode> {
+        [](const void* rawCtx, Value result) -> std::expected<void, Error> {
             auto* c    = static_cast<PatchCtx*>(const_cast<void*>(rawCtx));
             auto  read = TemplatedDetail::ReadInto(*c->targetPtr, result, &c->detail);
             if (!read) {
@@ -1106,7 +1088,7 @@ template <typename T, typename... InArgs>
 // and patches `target` transactionally with its returned table.
 template <typename T, typename... InArgs>
 [[nodiscard]] auto ApplyCallPatchString(T& target, std::string_view chunk, std::string_view chunkName, Budget budget, const InArgs&... inputs)
-    -> std::expected<void, ErrorCode> {
+    -> std::expected<void, Error> {
     auto patched = ApplyCallPatchStringWithDiagnostics(target, chunk, chunkName, budget, inputs...);
     if (!patched) {
         return std::unexpected(patched.error().code);
@@ -1127,7 +1109,7 @@ template <typename OutT, typename... InArgs>
 
 template <typename OutT, typename... InArgs>
 [[nodiscard]] auto EvaluateCallString(std::string_view chunk, std::string_view chunkName, Budget budget, const InArgs&... inputs)
-    -> std::expected<OutT, ErrorCode> {
+    -> std::expected<OutT, Error> {
     auto evaluated = EvaluateCallStringWithDiagnostics<OutT>(chunk, chunkName, budget, inputs...);
     if (!evaluated) {
         return std::unexpected(evaluated.error().code);
@@ -1277,8 +1259,8 @@ using DefaultPolicy = Policy<kDefaultYes, 0u, 0u, TypeList<>, TypeList<>>;
 
 template <typename... Tags>
 struct HostRegistrar<TypeList<Tags...>> {
-    [[nodiscard]] static auto Register(VirtualMachine& vm) noexcept -> std::expected<void, ErrorCode> {
-        std::optional<ErrorCode> failure;
+    [[nodiscard]] static auto Register(VirtualMachine& vm) noexcept -> std::expected<void, Error> {
+        std::optional<Error> failure;
         auto                     registerOne = [&]<typename Tag>() -> void {
             if (failure) {
                 return;
@@ -1361,10 +1343,10 @@ enum class Phase : uint8_t {
 // that keeps them must copy.
 struct Failure {
     Phase     phase {};
-    ErrorCode code {};
+    Error code {};
     // Only what the code cannot say: the Lua line a VM fault came from, or the
     // field that was refused. Empty otherwise. There is deliberately no
-    // `message` member -- std::formatter<ErrorCode> already renders the
+    // `message` member -- std::formatter<Error> already renders the
     // category, name, and enum description, and copying that into a second
     // string made Describe() print the description twice.
     std::string_view detail;
@@ -1490,11 +1472,11 @@ void ResetOneShots(T& state) {
 
 template <typename T>
 auto StageValue(T& target, Value value, const PatchOptions& options, std::string* detail, std::vector<Commit>& commits)
-    -> std::expected<void, ErrorCode>;
+    -> std::expected<void, Error>;
 
 template <typename T>
 auto StageObject(T& target, Value table, const PatchOptions& options, std::string* detail, std::vector<Commit>& commits)
-    -> std::expected<void, ErrorCode> {
+    -> std::expected<void, Error> {
     if (!table.IsTable()) {
         return std::unexpected(Error::NotATable);
     }
@@ -1555,14 +1537,17 @@ auto StageObject(T& target, Value table, const PatchOptions& options, std::strin
                 .commits  = &commits,
             };
             struct Visitor {
-                static auto Apply(const void* rawCtx, Value child) -> std::expected<void, ErrorCode> {
+                static auto Apply(const void* rawCtx, Value child) -> std::expected<void, Error> {
                     const auto* c = static_cast<const FieldContext*>(rawCtx);
                     return StageValue(*static_cast<Field*>(c->fieldPtr), child, *c->options, c->detail, *c->commits);
                 }
             };
             auto res = table.WithKey(name, &ctx, &Visitor::Apply);
             if (!res) {
-                err = res.error().template get<Error>().value_or(Error::RuntimeError);
+                // WithKey answers in this plugin's own vocabulary, so the inner
+                // walk's code passes straight through; there is no foreign error to
+                // fall back from any more.
+                err = res.error();
                 // Name the field here, or a nested failure loses which member it
                 // came from: the inner walk writes its own reason into `detail`
                 // but not the outer name, so "field 'out': field 'speed'" would
@@ -1593,7 +1578,7 @@ auto StageObject(T& target, Value table, const PatchOptions& options, std::strin
 
 template <typename T>
 auto StageValue(T& target, Value value, const PatchOptions& options, std::string* detail, std::vector<Commit>& commits)
-    -> std::expected<void, ErrorCode> {
+    -> std::expected<void, Error> {
     using Clean = std::remove_cvref_t<T>;
     if constexpr (StructuredAggregate<T>) {
         return StageObject(target, value, options, detail, commits);
@@ -1609,7 +1594,7 @@ auto StageValue(T& target, Value value, const PatchOptions& options, std::string
 
 template <typename T>
 auto PatchState(T& target, Value value, const PatchOptions& options, std::string* detail = nullptr)
-    -> std::expected<void, ErrorCode> {
+    -> std::expected<void, Error> {
     std::vector<Commit> commits;
     if (auto res = StageValue(target, value, options, detail, commits); !res) {
         // No commit closure has run: the canonical state is untouched.
@@ -1641,11 +1626,11 @@ class Script {
     // out-parameter -- the return type was the place to put it.
     template <typename Policy = Permission::DefaultPolicy>
     // Compiles the chunk with the policy's permissions and host functions.
-    // The plain form reports the code alone: the ErrorCode's own description
+    // The plain form reports the code alone: the Error's own description
     // already says what went wrong, and a caller that only branches on it
     // should not pay for a std::string it never reads.
     [[nodiscard]] static auto Compile(std::string_view code, std::string_view name, Budget budget = {}, Policy policy = {}) noexcept
-        -> std::expected<Script, ErrorCode> {
+        -> std::expected<Script, Error> {
         auto built = CompileWithDiagnostics(code, name, budget, policy);
         if (!built) {
             return std::unexpected(built.error().code);
@@ -1674,7 +1659,7 @@ class Script {
         }
         // Every remaining failure comes out of the VM itself, so the VM's own
         // last-error is the detail -- it is what names the chunk and the line.
-        auto fail = [&vm](ErrorCode errorCode) -> std::expected<Script, ScriptError> {
+        auto fail = [&vm](Error errorCode) -> std::expected<Script, ScriptError> {
             return std::unexpected(ScriptError {.code = errorCode, .detail = std::string(vm->LastErrorDetail())});
         };
         if (auto perms = vm->ApplyScriptPermissions(Policy::yes); !perms) {
@@ -1696,7 +1681,7 @@ class Script {
     // Runs the chunk against `state`. The plain form reports the code alone;
     // the WithDiagnostics form additionally names the field or key that was
     // refused, or the Lua line a chunk-level fault came from.
-    [[nodiscard]] auto operator()(T& state) noexcept -> std::expected<void, ErrorCode> {
+    [[nodiscard]] auto operator()(T& state) noexcept -> std::expected<void, Error> {
         auto diagnostics = ScriptDiagnostics {};
         auto applied     = operator()(state, diagnostics);
         if (!applied) {
@@ -1724,9 +1709,9 @@ class Script {
                 TemplatedDetail::PushState(*c->state, builder);
                 return 1;
             }
-            // The callback array is typed on ErrorCode, so the reason is parked
+            // The callback array is typed on Error, so the reason is parked
             // in the context and read back by the one caller right below.
-            static auto Consume(const void* rawCtx, Value result) -> std::expected<void, ErrorCode> {
+            static auto Consume(const void* rawCtx, Value result) -> std::expected<void, Error> {
                 auto* c       = static_cast<CallContext*>(const_cast<void*>(rawCtx));
                 auto  patched = TemplatedDetail::PatchState(
                     *c->state, result,
@@ -1800,7 +1785,7 @@ class ScriptBuilder {
 
     // Code only; see Script::CompileWithDiagnostics for the form that also
     // carries the Lua line or the refused field.
-    [[nodiscard]] auto Build() const noexcept -> std::expected<Script<T>, ErrorCode> {
+    [[nodiscard]] auto Build() const noexcept -> std::expected<Script<T>, Error> {
         return Script<T>::template Compile<Policy>(_code, _name, _budget);
     }
 
@@ -1832,7 +1817,7 @@ template <typename T, typename Bytes>
 // --- App layer -------------------------------------------------------------
 
 // Script sources enter Lua through exactly two doors: FromAsset reads text
-// through the engine VFS (COM::IAssetLibrary), and FromString takes in-memory
+// through the host's COM::IAssetFileProvider, and FromString takes in-memory
 // characters or bytes. There is deliberately no OS-filesystem open path.
 //
 // Two terminals, one per shape of script:
@@ -1930,7 +1915,7 @@ class LayerBuilder {
     std::string              _source;
     std::string              _name;
     bool                     _fromAsset = false;
-    std::optional<ErrorCode> _loadError;
+    std::optional<Error> _loadError;
     Lua::Budget              _budget {};
     ErrorPolicy              _errorPolicy = ErrorPolicy::Fail;
 
@@ -1972,9 +1957,11 @@ struct BoundStorage {
 } // namespace TemplatedDetail
 
 // The layer is the only place that interprets an ErrorPolicy. Everything a
-// host can observe about a failure arrives as a `Failure`, and the failure is
-// always recorded in the engine's IErrorRegistry with its full detail, so a
-// caller that never sees the returned ErrorCode can still read why.
+// host can observe about a failure arrives as a `Failure`, and the full detail
+// -- which phase, which line, which field -- is on the "Lua" log channel, since
+// the engine's error registry is engine-internal and an optional layer cannot
+// reach it. A host that keeps the reason reads the log; one that branches on
+// the kind reads the returned Error.
 template <typename StateT, typename HostT, typename Policy>
 class Layer {
   public:
@@ -1983,7 +1970,7 @@ class Layer {
     Layer(const LayerBuilder<Policy>& builder, StateT& state)
         requires std::is_void_v<HostT>
         :
-        _source(builder._source), _name(builder._name), _fromAsset(builder._fromAsset), _loadError(builder._loadError), _budget(builder._budget),
+        _source(builder._source), _name(builder._name), _fromAsset(builder._fromAsset), _files(nullptr), _loadError(builder._loadError), _budget(builder._budget),
         _errorPolicy(builder._errorPolicy), _state(&state) {
     }
 
@@ -1993,12 +1980,13 @@ class Layer {
     template <typename... Args>
         requires(!std::is_void_v<HostT> && std::constructible_from<HostT, Args...>)
     Layer(const LayerBuilder<Policy>& builder, Args&&... args):
-        _source(builder._source), _name(builder._name), _fromAsset(builder._fromAsset), _loadError(builder._loadError), _budget(builder._budget),
+        _source(builder._source), _name(builder._name), _fromAsset(builder._fromAsset), _files(nullptr), _loadError(builder._loadError), _budget(builder._budget),
         _errorPolicy(builder._errorPolicy), _bound(std::make_unique<Storage>(std::forward<Args>(args)...)), _state(&_bound->state) {
     }
 
     Layer(Layer&& other) noexcept:
-        _source(std::move(other._source)), _name(std::move(other._name)), _fromAsset(other._fromAsset), _loadError(other._loadError), _budget(other._budget),
+        _source(std::move(other._source)), _name(std::move(other._name)), _fromAsset(other._fromAsset), _files(other._files),
+        _loadError(other._loadError), _budget(other._budget),
         _errorPolicy(other._errorPolicy), _bound(std::move(other._bound)), _script(std::move(other._script)), _state(other._state), _started(other._started),
         _hostStarted(other._hostStarted) {
         // BoundStorage lives on the heap, so the state address survives the
@@ -2018,6 +2006,7 @@ class Layer {
             _source      = std::move(other._source);
             _name        = std::move(other._name);
             _fromAsset   = other._fromAsset;
+            _files       = other._files;
             _loadError   = other._loadError;
             _budget      = other._budget;
             _errorPolicy = other._errorPolicy;
@@ -2102,6 +2091,18 @@ class Layer {
         (void) fn;
         return Clone<decltype(Policy {}.Host(fn))>();
     }
+    [[nodiscard]] auto Files(COM::IAssetFileProvider* provider) && -> Layer {
+        auto copy   = std::move(*this);
+        copy._files = provider;
+        return copy;
+    }
+    [[nodiscard]] auto Files(COM::IAssetFileProvider* provider) const& -> Layer
+        requires std::is_void_v<HostT>
+    {
+        auto copy   = Clone<Policy>();
+        copy._files = provider;
+        return copy;
+    }
     [[nodiscard]] auto Budget(Lua::Budget value) && -> Layer {
         auto copy    = std::move(*this);
         copy._budget = value;
@@ -2129,7 +2130,11 @@ class Layer {
 
     // --- Lifecycle ---------------------------------------------------------
 
-    [[nodiscard]] auto Start(COM::IEngine& engine) -> std::expected<void, ErrorCode> {
+    // The host's file seam, for scripts that arrive by virtual path. It is a
+    // builder input (`.Files(app.Files())`), not a lifecycle parameter: a layer
+    // given none has nothing to read and reports FileReadFailed through its own
+    // error policy, which is the same shape as any other compile failure.
+    [[nodiscard]] auto Start(COM::IEngine& engine) -> std::expected<void, Error> {
         if (_started) {
             return {};
         }
@@ -2153,13 +2158,13 @@ class Layer {
         return {};
     }
 
-    [[nodiscard]] auto Tick(COM::IEngine& engine, float dt) -> std::expected<void, ErrorCode>
+    [[nodiscard]] auto Tick(COM::IEngine& engine, float dt) -> std::expected<void, Error>
         requires((Policy::yes & static_cast<uint64_t>(Permission::Bit::Tick)) != 0u)
     {
         return RunFramePhase(engine, dt, Phase::Tick);
     }
 
-    [[nodiscard]] auto BeforeRender(COM::IEngine& engine, float dt) -> std::expected<void, ErrorCode>
+    [[nodiscard]] auto BeforeRender(COM::IEngine& engine, float dt) -> std::expected<void, Error>
         requires((Policy::yes & static_cast<uint64_t>(Permission::Bit::BeforeRender)) != 0u)
     {
         return RunFramePhase(engine, dt, Phase::BeforeRender);
@@ -2167,7 +2172,7 @@ class Layer {
 
     // dt is forwarded, not zeroed: a host that accumulates elapsed time in
     // OnPrepare must measure the frame the engine just simulated.
-    [[nodiscard]] auto AfterTick(COM::IEngine& engine, float dt) -> std::expected<void, ErrorCode>
+    [[nodiscard]] auto AfterTick(COM::IEngine& engine, float dt) -> std::expected<void, Error>
         requires((Policy::yes & static_cast<uint64_t>(Permission::Bit::AfterTick)) != 0u)
     {
         return RunFramePhase(engine, dt, Phase::AfterTick);
@@ -2175,7 +2180,7 @@ class Layer {
 
     // Recompile from the configured source without re-entering the host's
     // OnStart: a reload swaps the chunk, it does not rebuild the world.
-    [[nodiscard]] auto Reload(COM::IEngine& engine) -> std::expected<void, ErrorCode>
+    [[nodiscard]] auto Reload(COM::IEngine& engine) -> std::expected<void, Error>
         requires((Policy::yes & static_cast<uint64_t>(Permission::Bit::HotReload)) != 0u)
     {
         return LoadAndCompile(engine, Phase::HotReload);
@@ -2197,7 +2202,7 @@ class Layer {
     // Rebuild the compiled chunk from text handed in by the caller (a file
     // watcher, an editor bridge). The text becomes the configured source only
     // once it compiles, so a later Reload never resurrects a broken buffer.
-    [[nodiscard]] auto HotReloadSource(COM::IEngine& engine, std::string_view source) -> std::expected<void, ErrorCode> {
+    [[nodiscard]] auto HotReloadSource(COM::IEngine& engine, std::string_view source) -> std::expected<void, Error> {
         auto compiled = Script<StateT>::template CompileWithDiagnostics<Policy>(source, _name, _budget);
         if (!compiled) {
             return Fail(engine, Phase::HotReload, compiled.error().code, compiled.error().detail);
@@ -2226,7 +2231,7 @@ class Layer {
     // Moves the storage of `other` into a layer of a different policy type.
     template <typename OtherPolicy>
     Layer(const LayerBuilder<Policy>& builder, Layer<StateT, HostT, OtherPolicy>&& other, TemplatedDetail::RebindTag) noexcept:
-        _source(builder._source), _name(builder._name), _fromAsset(builder._fromAsset), _loadError(builder._loadError), _budget(builder._budget),
+        _source(builder._source), _name(builder._name), _fromAsset(builder._fromAsset), _files(other._files), _loadError(builder._loadError), _budget(builder._budget),
         _errorPolicy(builder._errorPolicy), _bound(std::move(other._bound)), _script(std::move(other._script)), _state(other._state), _started(other._started),
         _hostStarted(other._hostStarted) {
         if (_bound != nullptr) {
@@ -2244,7 +2249,11 @@ class Layer {
     [[nodiscard]] auto Clone() const noexcept -> Layer<StateT, HostT, NextPolicy>
         requires std::is_void_v<HostT>
     {
-        return Layer<StateT, HostT, NextPolicy>(ToBuilder<NextPolicy>(), *_state);
+        auto clone   = Layer<StateT, HostT, NextPolicy>(ToBuilder<NextPolicy>(), *_state);
+        // A builder input is not a lifecycle fact: `.Files(p).Yes(...)` must not
+        // quietly hand the next link a layer with nothing to read from.
+        clone._files = _files;
+        return clone;
     }
 
     template <typename NextPolicy>
@@ -2262,7 +2271,7 @@ class Layer {
     // Reads (or compiles) the source into `_script`. A failed recompile keeps
     // the previous chunk, so a botched hot reload under ErrorPolicy::LogAndSkip
     // leaves the last good script running instead of blanking the layer.
-    [[nodiscard]] auto LoadAndCompile(COM::IEngine& engine, Phase phase) -> std::expected<void, ErrorCode> {
+    [[nodiscard]] auto LoadAndCompile(COM::IEngine& engine, Phase phase) -> std::expected<void, Error> {
         // The only runtime fact worth adding here is which asset failed; the
         // codes for the rest already read correctly on their own.
         if (_loadError) {
@@ -2270,15 +2279,17 @@ class Layer {
         }
         std::string source = _source;
         if (_fromAsset) {
-            const auto assets = engine.Assets();
-            if (assets == nullptr) {
-                return Fail(engine, phase, Error::FileReadFailed, {});
-            }
-            auto text = assets->ReadVirtualText(ZHLN::COM::StringView(_source));
-            if (!text) {
+            // The script is one virtual-path read on the host's provider: the
+            // engine has no file surface, and a host that mounted nothing fails
+            // here rather than inside a Lua chunk.
+            if (_files == nullptr) {
                 return Fail(engine, phase, Error::FileReadFailed, _source);
             }
-            source = std::move(*text);
+            const auto opened = _files->OpenVirtualFile(ZHLN::COM::StringView(_source.data(), _source.size()));
+            if (!opened) {
+                return Fail(engine, phase, Error::FileReadFailed, _source);
+            }
+            source = std::string((*opened)->Text());
         }
 
         auto compiled = Script<StateT>::template CompileWithDiagnostics<Policy>(source, _name, _budget);
@@ -2292,7 +2303,7 @@ class Layer {
     // Runs the reducer once and commits its patch. A layer that started with
     // ErrorPolicy::LogAndSkip and no chunk (LoadAndCompile failed) skips the
     // call instead of failing, and re-recording, every frame.
-    [[nodiscard]] auto Evaluate(COM::IEngine& engine, Phase phase) -> std::expected<void, ErrorCode> {
+    [[nodiscard]] auto Evaluate(COM::IEngine& engine, Phase phase) -> std::expected<void, Error> {
         if (!_script.has_value()) {
             return {};
         }
@@ -2303,7 +2314,7 @@ class Layer {
         return {};
     }
 
-    [[nodiscard]] auto RunFramePhase(COM::IEngine& engine, float dt, Phase phase) -> std::expected<void, ErrorCode> {
+    [[nodiscard]] auto RunFramePhase(COM::IEngine& engine, float dt, Phase phase) -> std::expected<void, Error> {
         if (!_started || _state == nullptr) {
             return Fail(engine, phase, Error::ScriptLoadFailed, {});
         }
@@ -2333,19 +2344,19 @@ class Layer {
 
     // One failure path for both policies, so neither can silently lose the
     // reason:
-    //   * the detail goes into IErrorRegistry, because App's exit status only
-    //     keeps the returned ErrorCode and a caller reading that still needs to
-    //     know where and why;
-    //   * the same line is logged -- Error under ErrorPolicy::Fail, Warning
-    //     under LogAndSkip -- on the channel the registry record names, so a
-    //     layer that fails without overriding OnError still tells someone;
+    //   * the detail is logged -- Error under ErrorPolicy::Fail, Warning under
+    //     LogAndSkip -- on the "Lua" channel, which is where a host that wants
+    //     the where-and-why reads it (the returned Error says what kind,
+    //     never which line or script);
     //   * the host is told last, with the Failure the layer already built.
-    [[nodiscard]] auto Fail(COM::IEngine& engine, Phase phase, ErrorCode code, std::string_view detail) -> std::expected<void, ErrorCode> {
+    //
+    // The detail used to be copied into the engine's IErrorRegistry as well.
+    // That registry is engine-internal now and no longer reachable from an
+    // optional layer, so the log line is the single record -- which is also one
+    // fewer copy on the failure path.
+    [[nodiscard]] auto Fail(COM::IEngine& engine, Phase phase, Error code, std::string_view detail) -> std::expected<void, Error> {
         const auto failure = Failure {.phase = phase, .code = code, .detail = detail};
         constexpr std::string_view kChannel = "Lua";
-        if (auto* errors = engine.Errors(); errors != nullptr) {
-            errors->RecordDetail(code, COM::LogSource {.file = std::string_view(_name), .channel = kChannel}, COM::StringView(detail));
-        }
         const auto log = COM::LoggerView {engine.Logger(), kChannel};
         if (_errorPolicy == ErrorPolicy::LogAndSkip) {
             log.Warn("{}", failure.Describe());
@@ -2366,7 +2377,9 @@ class Layer {
     std::string                   _source;
     std::string                   _name;
     bool                          _fromAsset = false;
-    std::optional<ErrorCode>      _loadError;
+    // Borrowed: the host's provider, set by the two-argument Start.
+    COM::IAssetFileProvider*      _files = nullptr;
+    std::optional<Error>      _loadError;
     Lua::Budget                   _budget {};
     ErrorPolicy                   _errorPolicy = ErrorPolicy::Fail;
     std::unique_ptr<Storage>      _bound; // hosted layers only

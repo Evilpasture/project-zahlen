@@ -45,7 +45,7 @@ namespace {
         .supportingVolume = Physics::Plane {{0.0f, 1.0f, 0.0f}, -config.GetLifterOffsetY()},
     };
     const auto res = sim.CreateCharacter(MakeDualCollider(config), role);
-    return res.HasValue() ? res.value : Physics::CharacterID {};
+    return res.HasValue() ? res.Value() : Physics::CharacterID {};
 }
 
 [[nodiscard]] auto FindActiveCamera(const COM::IEntities& entities) -> Entity {
@@ -116,11 +116,11 @@ auto SpawnCharacter(
         },
         COM::PrefabSpawnFlags::Animate
     );
-    if (!spawned.has_value() || spawned->empty() || !spawned->front().IsValid()) {
+    if (spawned.empty() || !spawned.front().IsValid()) {
         ZHLN::COM::LoggerView{engine.Logger()}.Error("Failed to spawn character entity for '{}'.", modelVirtualPath);
         return {};
     }
-    const Entity entity = spawned->front();
+    const Entity entity = spawned.front();
 
     const DualShape            shapeConfig = FitDualShapeToBounds(scaledBounds, setup);
     const Physics::CharacterID characterID = CreateCharacterBody(*sim, spawnFootPosition, shapeConfig);
@@ -164,12 +164,12 @@ auto SpawnCharacter(
     const CharacterSetup& setup) -> CharacterSpawnResult {
     auto* assets = engine.Assets();
     if (assets == nullptr) return {};
-    const auto hashRes = assets->FindPrefab(COM::StringView {modelVirtualPath.data(), modelVirtualPath.size()});
-    if (!hashRes.HasValue()) {
+    const uint64_t hash = assets->FindPrefab(COM::StringView {modelVirtualPath.data(), modelVirtualPath.size()});
+    if (hash == 0) {
         ZHLN::COM::LoggerView{engine.Logger()}.Error("Prefab '{}' is not cached (import it first).", modelVirtualPath);
         return {};
     }
-    return SpawnCharacter(engine, AssetID {hashRes.value}, modelVirtualPath, spawnFootPosition, initialYaw, setup);
+    return SpawnCharacter(engine, AssetID {hash}, modelVirtualPath, spawnFootPosition, initialYaw, setup);
 }
 
 void DestroyCharacter(COM::IEngine& engine, Entity characterEntity) {

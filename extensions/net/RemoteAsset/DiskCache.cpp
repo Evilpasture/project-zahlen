@@ -8,7 +8,7 @@
 #include <Zahlen/Core/BatchResult.hpp>
 #include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Core/Platform.hpp>
-#include <Zahlen/FileSystem/Paths.hpp>
+#include <FileSystem/Paths.hpp>
 #include <algorithm>
 #include <atomic>
 #include <chrono>

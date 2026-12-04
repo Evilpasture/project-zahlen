@@ -53,7 +53,7 @@ struct ViewmodelTestSuite {
         // ====================================================================
         // 1. Invariant: Fixed Viewmodel FOV (58 deg) Decoupled from Camera FOV
         // ====================================================================
-        std::expected<void, ZHLN::ErrorCode> viewmodel_fov_decoupling_invariants() {
+        std::expected<void, ZHLN::Test::TestFailure> viewmodel_fov_decoupling_invariants() {
             auto engine      = CreateTestEngine(1280, 720);
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(ViewmodelTestError::EngineInitFailed);
@@ -61,7 +61,7 @@ struct ViewmodelTestSuite {
 
             const auto camComp = engine->Entities()->GetSingleton<ZHLN::Components::CameraComponent>();
             if (!ZHLN::Test::ExpectTrue((camComp != nullptr))) {
-                return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
             ZHLN::Camera cam = camComp->camera;
             const float aspect = 1280.0f / 720.0f;
@@ -103,7 +103,7 @@ struct ViewmodelTestSuite {
         // ====================================================================
         // 2. DrawFlags::Viewmodel Pipeline Routing & Frame Execution
         // ====================================================================
-        std::expected<void, ZHLN::ErrorCode> viewmodel_draw_flag_pipeline_routing() {
+        std::expected<void, ZHLN::Test::TestFailure> viewmodel_draw_flag_pipeline_routing() {
             auto engine      = CreateTestEngine(640, 480);
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(ViewmodelTestError::EngineInitFailed);
@@ -143,7 +143,7 @@ struct ViewmodelTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> viewmodel_depth_priority_and_pixel_verification() {
+        std::expected<void, ZHLN::Test::TestFailure> viewmodel_depth_priority_and_pixel_verification() {
             auto engine      = CreateTestEngine(640, 480);
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(ViewmodelTestError::EngineInitFailed);
@@ -157,7 +157,7 @@ struct ViewmodelTestSuite {
             // 1. Setup Camera looking along standard forward direction (-Z)
             const auto camComp = engine->Entities()->GetSingleton<ZHLN::Components::CameraComponent>();
             if (!ZHLN::Test::ExpectTrue((camComp != nullptr))) {
-                return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
             ZHLN::Camera cam = camComp->camera;
             cam.position = ZHLN::FVec3 {0.0f, 1.5f, 2.0f};

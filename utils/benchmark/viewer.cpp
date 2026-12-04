@@ -3,10 +3,12 @@
 // The composition root owns every GUI frame and submission, not the plugin.
 #include <Benchmark/Viewer/BenchmarkViewer.hpp>
 #include <cstdio>
+#include <Zahlen/AppOutcome.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
+#include <Zahlen/Core/COM/Types.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/ConfigCli.hpp>
-#include <Zahlen/Error.hpp>
+#include <Zahlen/HostAssets.hpp>
 #include <Zahlen/HostRunner.hpp>
 #include <UI/HostUI.hpp>
 #include <array>
@@ -15,7 +17,7 @@
 #include <print>
 
 namespace {
-auto Run(const ZHLN::EngineConfig& config, uint32_t frames) -> std::expected<void, ZHLN::ErrorCode> {
+auto Run(const ZHLN::EngineConfig& config, uint32_t frames) -> std::expected<void, ZHLN::AppFailure> {
     using namespace ZHLN;
     ProcessScope process;
     auto         created = COM::CreateEngine(
@@ -27,9 +29,20 @@ auto Run(const ZHLN::EngineConfig& config, uint32_t frames) -> std::expected<voi
             COM::RenderConfig {.validationMode = config.validationMode, .enableMeshShading = config.enableMeshShading}, config.physics
         )
     );
-    if (!created)
-        return std::unexpected(created.error());
+    if (!created) {
+        // The engine answers in COM::Error; this host carries it and prints the
+        // one line at exit.
+        return std::unexpected(AppFailure::From(AppError::SubsystemFailure, created.error()));
+    }
     auto                   engine = std::move(*created);
+
+    // The host owns the mounts and the formats; the engine caches what an
+    // importer registers and never sees a path.
+    auto hostAssets = Host::HostAssets::Create();
+    if (!hostAssets) {
+        return std::unexpected(AppFailure::From(AppError::SubsystemFailure, COM::Error::AllocationFailed));
+    }
+
     HostUI                 host(*engine.Get());
     Bench::Viewer viewer;
     viewer.Attach(*engine.Get());
@@ -44,7 +57,7 @@ auto Run(const ZHLN::EngineConfig& config, uint32_t frames) -> std::expected<voi
         if (!engine->IsRunning())
             break;
         auto        paced  = engine->Graphics()->PacedDeltaTime();
-        auto        pacing = paced.HasValue() ? std::optional<float>(paced.value) : std::nullopt;
+        auto        pacing = paced.HasValue() ? std::optional<float>(paced.Value()) : std::nullopt;
         const float dt     = pacer.SelectDelta(clock.Tick(), pacing);
         host.BeginFrame();
         auto& gui = host.Context();
@@ -52,8 +65,9 @@ auto Run(const ZHLN::EngineConfig& config, uint32_t frames) -> std::expected<voi
         auto ui = gui.BeginFrame(host.ConsumeInput(dt));
         viewer.DrawPanels(ui, *engine.Get());
         host.Submit(std::move(ui).End());
-        if (auto tick = engine->Tick(dt); !tick.HasValue())
-            return std::unexpected(tick.error);
+        if (auto tick = engine->Tick(dt); !tick.HasValue()) {
+            return std::unexpected(AppFailure::From(AppError::FrameTickFailed, tick.Error()));
+        }
         pacer.EndFrame(start, pacing);
     }
     return {};

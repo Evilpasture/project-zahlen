@@ -22,7 +22,7 @@
 
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/Description.hpp>
-#include <Zahlen/Core/ErrorCode.hpp>
+#include <core/ErrorCode.hpp>
 #include <engine/Frame.hpp>
 
 #include <cstddef>
@@ -37,10 +37,10 @@ namespace ZHLN {
 
 class Engine;
 
-// A frame step aborted the frame. FrameContext::error carries the real
-// ErrorCode: a step that knows why it failed (device loss, swapchain
-// recreation, an assertion) puts that code there. This is the generic
-// reason for a step with nothing richer to report.
+// A frame step aborted the frame. A step that knows why it failed (device
+// loss, swapchain recreation, an assertion) returns that ErrorCode as
+// std::unexpected; FrameError::StepFailed is the generic reason for a step
+// with nothing richer to report.
 enum class FrameError : uint8_t {
     StepFailed ZHLN_ANNOTATION(ZHLN::Description<"A frame step aborted the frame."> {}) = 1,
 };
@@ -48,7 +48,6 @@ enum class FrameError : uint8_t {
 enum class FramePhase : uint8_t {
     Input,
     UI,
-    HotReload,
     PlayerIntent,
     Physics,
     Simulation,
@@ -59,22 +58,21 @@ enum class FramePhase : uint8_t {
     History,
 };
 
+// Read-only frame data. Computed once by Engine::AdvanceFrame from the
+// engine's Clock, before any step runs: how many fixed simulation steps to
+// execute, and the interpolation alpha left over after draining them. Steps
+// read these values instead of poking a mutable float& into the engine.
+// Errors never park here: a failing step returns std::unexpected and the
+// result bubbles up through FramePlan::Execute to Engine::AdvanceFrame /
+// Engine::FinishFrame.
 struct FrameContext {
-    // std::nullopt means the frame succeeded. A step that cannot continue
-    // sets the actual ErrorCode; FramePlan::Execute stops at the first
-    // engaged error and Engine::Tick returns it as std::unexpected, so the
-    // reason survives to the host instead of being flattened to -1.
-    std::optional<ErrorCode> error = std::nullopt;
-
-    // Computed once by Engine::Tick from the engine's Clock, before any step
-    // runs: how many fixed simulation steps to execute, and the interpolation
-    // alpha left over after draining them. Steps read these values instead of
-    // poking a mutable float& into the engine.
     uint32_t   fixedSteps = 0;
     FrameAlpha alpha {};
 };
 
-using FrameStepFn = void (*)(Engine&, float, FrameContext&);
+// A frame step is a function that can fail: it returns the error that aborted
+// the frame, or success to continue with the next step.
+using FrameStepFn = auto (*)(Engine&, float, const FrameContext&) -> std::expected<void, ErrorCode>;
 
 struct FrameStep {
     FramePhase       phase = FramePhase::Input;
@@ -150,7 +148,10 @@ class FramePlan {
     // nothing reports.
     [[nodiscard]] auto Compose(std::span<const ModuleStep> steps) -> std::expected<void, FramePlanError>;
 
-    void Execute(Engine& engine, float dt, FrameContext& ctx) const;
+    // Runs the steps in plan order. The frame ends at the first step that
+    // returns an error; that error is the return value. A step that composes
+    // into the plan mid-frame takes effect on the next tick.
+    [[nodiscard]] auto Execute(Engine& engine, float dt, const FrameContext& ctx) const -> std::expected<void, ErrorCode>;
 
     [[nodiscard]] auto Count() const noexcept -> size_t;
     [[nodiscard]] auto IsEmpty() const noexcept -> bool;

@@ -4,6 +4,7 @@
 #include "render/GeometryManager.hpp"
 #include <Zahlen/Render/Vertex.hpp>
 #include <algorithm>
+#include <core/ErrorCode.hpp>
 #include <cstring>
 #include <format>
 #include <optional>

@@ -113,7 +113,7 @@ struct HTTPTestSuite {
 
     struct Tests {
         // --- 1. The error enum is annotated, so a failure can be reported ---
-        std::expected<void, ZHLN::ErrorCode> the_error_enum_carries_its_descriptions() {
+        std::expected<void, ZHLN::Test::TestFailure> the_error_enum_carries_its_descriptions() {
             using ZHLN::HTTP::Error;
 
             // Formatting an Error is what a log line does, and it reads the
@@ -126,13 +126,13 @@ struct HTTPTestSuite {
             ZHLN::Test::ExpectFalse(std::format("{}", Error::SSLHandshakeFailed).empty());
 
             // ZHLN::Error rejects a zero value, so the enumerators have to start
-            // at one for the std::expected<Response, ErrorCode> contract to hold.
+            // at one for the std::expected<Response, ZHLN::Test::TestFailure> contract to hold.
             ZHLN::Test::ExpectEq(static_cast<int>(Error::ClientInitFailed), 1);
             return {};
         }
 
         // --- 2. A plain GET: status, headers, body ---
-        std::expected<void, ZHLN::ErrorCode> a_plain_get_returns_status_headers_and_body() {
+        std::expected<void, ZHLN::Test::TestFailure> a_plain_get_returns_status_headers_and_body() {
             LoopbackServer server;
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
                 return std::unexpected(HTTPTestError::ServerUnavailable);
@@ -156,7 +156,7 @@ struct HTTPTestSuite {
         }
 
         // --- 3. A body is bytes, not a string ---
-        std::expected<void, ZHLN::ErrorCode> a_binary_body_survives_byte_for_byte() {
+        std::expected<void, ZHLN::Test::TestFailure> a_binary_body_survives_byte_for_byte() {
             LoopbackServer server;
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
                 return std::unexpected(HTTPTestError::ServerUnavailable);
@@ -181,7 +181,7 @@ struct HTTPTestSuite {
         }
 
         // --- 4. The rule the API is built on: a status is data ---
-        std::expected<void, ZHLN::ErrorCode> an_http_error_status_is_a_response_not_a_failure() {
+        std::expected<void, ZHLN::Test::TestFailure> an_http_error_status_is_a_response_not_a_failure() {
             LoopbackServer server;
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
                 return std::unexpected(HTTPTestError::ServerUnavailable);
@@ -206,7 +206,7 @@ struct HTTPTestSuite {
         }
 
         // --- 5. Post() sends the body and the content type it documents ---
-        std::expected<void, ZHLN::ErrorCode> post_sends_its_body_and_content_type() {
+        std::expected<void, ZHLN::Test::TestFailure> post_sends_its_body_and_content_type() {
             LoopbackServer server;
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
                 return std::unexpected(HTTPTestError::ServerUnavailable);
@@ -237,7 +237,7 @@ struct HTTPTestSuite {
         }
 
         // --- 6. A POST with nothing to send still says how much that is ---
-        std::expected<void, ZHLN::ErrorCode> a_post_with_no_body_still_names_its_length() {
+        std::expected<void, ZHLN::Test::TestFailure> a_post_with_no_body_still_names_its_length() {
             LoopbackServer server;
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
                 return std::unexpected(HTTPTestError::ServerUnavailable);
@@ -264,7 +264,7 @@ struct HTTPTestSuite {
         }
 
         // --- 7. The method reaches the wire as it was written ---
-        std::expected<void, ZHLN::ErrorCode> the_method_reaches_the_wire_verbatim() {
+        std::expected<void, ZHLN::Test::TestFailure> the_method_reaches_the_wire_verbatim() {
             LoopbackServer server;
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
                 return std::unexpected(HTTPTestError::ServerUnavailable);
@@ -308,7 +308,7 @@ struct HTTPTestSuite {
         }
 
         // --- 8. What the client asks for, as the server saw it ---
-        std::expected<void, ZHLN::ErrorCode> caller_headers_reach_the_wire() {
+        std::expected<void, ZHLN::Test::TestFailure> caller_headers_reach_the_wire() {
             LoopbackServer server;
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
                 return std::unexpected(HTTPTestError::ServerUnavailable);
@@ -334,7 +334,7 @@ struct HTTPTestSuite {
         }
 
         // --- 9. Response headers keep their shape ---
-        std::expected<void, ZHLN::ErrorCode> response_headers_keep_duplicates_and_lose_padding() {
+        std::expected<void, ZHLN::Test::TestFailure> response_headers_keep_duplicates_and_lose_padding() {
             LoopbackServer server;
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
                 return std::unexpected(HTTPTestError::ServerUnavailable);
@@ -366,7 +366,7 @@ struct HTTPTestSuite {
         }
 
         // --- 10. A redirect is followed, and only the last answer's headers stay ---
-        std::expected<void, ZHLN::ErrorCode> a_redirect_is_followed_and_only_the_last_block_survives() {
+        std::expected<void, ZHLN::Test::TestFailure> a_redirect_is_followed_and_only_the_last_block_survives() {
             LoopbackServer server;
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
                 return std::unexpected(HTTPTestError::ServerUnavailable);
@@ -389,7 +389,7 @@ struct HTTPTestSuite {
         }
 
         // --- 11. Redirects can be declined ---
-        std::expected<void, ZHLN::ErrorCode> redirects_can_be_declined() {
+        std::expected<void, ZHLN::Test::TestFailure> redirects_can_be_declined() {
             LoopbackServer server;
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
                 return std::unexpected(HTTPTestError::ServerUnavailable);
@@ -412,7 +412,7 @@ struct HTTPTestSuite {
         }
 
         // --- 12. A loop ends as TooManyRedirects, not as a hang ---
-        std::expected<void, ZHLN::ErrorCode> a_redirect_loop_ends_as_too_many_redirects() {
+        std::expected<void, ZHLN::Test::TestFailure> a_redirect_loop_ends_as_too_many_redirects() {
             LoopbackServer server;
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
                 return std::unexpected(HTTPTestError::ServerUnavailable);
@@ -433,7 +433,7 @@ struct HTTPTestSuite {
         }
 
         // --- 13. A redirect off HTTP is refused ---
-        std::expected<void, ZHLN::ErrorCode> a_redirect_off_http_is_refused() {
+        std::expected<void, ZHLN::Test::TestFailure> a_redirect_off_http_is_refused() {
             LoopbackServer server;
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
                 return std::unexpected(HTTPTestError::ServerUnavailable);
@@ -451,7 +451,7 @@ struct HTTPTestSuite {
         }
 
         // --- 14. HEAD is an option, not a verb ---
-        std::expected<void, ZHLN::ErrorCode> head_gets_the_headers_and_no_body() {
+        std::expected<void, ZHLN::Test::TestFailure> head_gets_the_headers_and_no_body() {
             LoopbackServer server;
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
                 return std::unexpected(HTTPTestError::ServerUnavailable);
@@ -478,7 +478,7 @@ struct HTTPTestSuite {
         }
 
         // --- 15. A compressed body arrives as the document ---
-        std::expected<void, ZHLN::ErrorCode> a_compressed_body_arrives_decoded() {
+        std::expected<void, ZHLN::Test::TestFailure> a_compressed_body_arrives_decoded() {
             LoopbackServer server;
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
                 return std::unexpected(HTTPTestError::ServerUnavailable);
@@ -499,7 +499,7 @@ struct HTTPTestSuite {
         }
 
         // --- 16. A peer that never answers ends as a timeout ---
-        std::expected<void, ZHLN::ErrorCode> a_silent_server_ends_as_a_timeout() {
+        std::expected<void, ZHLN::Test::TestFailure> a_silent_server_ends_as_a_timeout() {
             LoopbackServer server;
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
                 return std::unexpected(HTTPTestError::ServerUnavailable);
@@ -524,7 +524,7 @@ struct HTTPTestSuite {
         }
 
         // --- 17. The failures that need no server at all ---
-        std::expected<void, ZHLN::ErrorCode> the_failures_that_need_no_server() {
+        std::expected<void, ZHLN::Test::TestFailure> the_failures_that_need_no_server() {
             // A URL libcurl cannot parse.
             auto malformed = ZHLN::HTTP::Get("http://exa mple.example/path");
             if (ZHLN::Test::ExpectFalse(malformed.has_value())) {
@@ -561,7 +561,7 @@ struct HTTPTestSuite {
         }
 
         // --- 18. A request that would smuggle is refused ---
-        std::expected<void, ZHLN::ErrorCode> a_request_that_would_smuggle_is_refused() {
+        std::expected<void, ZHLN::Test::TestFailure> a_request_that_would_smuggle_is_refused() {
             LoopbackServer server;
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
                 return std::unexpected(HTTPTestError::ServerUnavailable);
@@ -625,7 +625,7 @@ struct HTTPTestSuite {
         }
 
         // --- 19. Fetch is callable from several threads at once ---
-        std::expected<void, ZHLN::ErrorCode> concurrent_fetches_stay_independent() {
+        std::expected<void, ZHLN::Test::TestFailure> concurrent_fetches_stay_independent() {
             LoopbackServer server;
             if (!ZHLN::Test::ExpectTrue(server.IsListening())) {
                 return std::unexpected(HTTPTestError::ServerUnavailable);

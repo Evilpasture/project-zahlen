@@ -16,7 +16,8 @@
 // or creation descriptors, vtable methods accept const ChainInNode* so size
 // and layout drift is caught at the boundary rather than assumed.
 
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Types.hpp>
 #include <Zahlen/ECS/Entity.hpp>
@@ -242,30 +243,25 @@ struct MeshStreamsDesc {
 };
 
 struct BoxMeshDesc {
-    ZHLN::FVec3         halfExtents {0.5f, 0.5f, 0.5f};
-    Option<ZHLN::FVec4> color {};
+    ZHLN::FVec3 halfExtents {0.5f, 0.5f, 0.5f};
 };
 
 struct PlaneMeshDesc {
-    float               extent = 10.0f;
-    Option<ZHLN::FVec4> color {};
+    float extent = 10.0f;
 };
 
 struct SphereMeshDesc {
-    float               radius = 0.5f;
-    Option<ZHLN::FVec4> color {};
+    float radius = 0.5f;
 };
 
 struct CylinderMeshDesc {
-    float               radius = 0.5f;
-    float               height = 1.0f;
-    Option<ZHLN::FVec4> color {};
+    float radius = 0.5f;
+    float height = 1.0f;
 };
 
 struct ConeMeshDesc {
-    float               radius = 0.5f;
-    float               height = 1.0f;
-    Option<ZHLN::FVec4> color {};
+    float radius = 0.5f;
+    float height = 1.0f;
 };
 
 // The engine vocabulary this boundary hands across, checked rather than

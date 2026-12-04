@@ -18,7 +18,6 @@
 #include <DataModel/DataModel.hpp>
 #include <LuaBindings/DataModelBindings.hpp>
 #include <Zahlen/Core/Reflection/Enums.hpp>
-#include <Zahlen/Error.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <lua/Host.hpp>
@@ -1418,9 +1417,9 @@ auto DataModelLuaSession::LastCallbackError() const noexcept -> std::string_view
     return m_impl->host->lastCallbackError;
 }
 
-auto DataModelLuaSession::Bind(VirtualMachine& vm, DataModel& dataModel) -> std::expected<DataModelLuaSession, ZHLN::ErrorCode> {
+auto DataModelLuaSession::Bind(VirtualMachine& vm, DataModel& dataModel) -> std::expected<DataModelLuaSession, DataModelBindingError> {
     if (!vm.IsValid()) {
-        return std::unexpected(ZHLN::Lua::Error::AllocationFailed);
+        return std::unexpected(DataModelBindingError::VmInvalid);
     }
 
     static constexpr std::array<MethodEntry, 3> kVector3Methods = {{
@@ -1446,7 +1445,7 @@ auto DataModelLuaSession::Bind(VirtualMachine& vm, DataModel& dataModel) -> std:
             .eq        = &InstanceEqual,
         });
         !res) {
-        return std::unexpected(res.error());
+        return std::unexpected(DataModelBindingError::TypeRegistrationFailed);
     }
 
     if (auto res = vm.RegisterUserdataType<LuaVector3>(MetatableSpec {
@@ -1462,7 +1461,7 @@ auto DataModelLuaSession::Bind(VirtualMachine& vm, DataModel& dataModel) -> std:
             .methods   = kVector3Methods,
         });
         !res) {
-        return std::unexpected(res.error());
+        return std::unexpected(DataModelBindingError::TypeRegistrationFailed);
     }
 
     if (auto res = vm.RegisterUserdataType<LuaColor3>(MetatableSpec {
@@ -1473,7 +1472,7 @@ auto DataModelLuaSession::Bind(VirtualMachine& vm, DataModel& dataModel) -> std:
             .methods   = kColor3Methods,
         });
         !res) {
-        return std::unexpected(res.error());
+        return std::unexpected(DataModelBindingError::TypeRegistrationFailed);
     }
 
     if (auto res = vm.RegisterUserdataType<LuaSignalRef>(MetatableSpec {
@@ -1481,7 +1480,7 @@ auto DataModelLuaSession::Bind(VirtualMachine& vm, DataModel& dataModel) -> std:
             .methods   = kSignalMethods,
         });
         !res) {
-        return std::unexpected(res.error());
+        return std::unexpected(DataModelBindingError::TypeRegistrationFailed);
     }
 
     if (auto res = vm.RegisterUserdataType<LuaConnectionRef>(MetatableSpec {
@@ -1490,7 +1489,7 @@ auto DataModelLuaSession::Bind(VirtualMachine& vm, DataModel& dataModel) -> std:
             .methods   = kConnectionMethods,
         });
         !res) {
-        return std::unexpected(res.error());
+        return std::unexpected(DataModelBindingError::TypeRegistrationFailed);
     }
 
     auto impl               = std::make_unique<Impl>();
@@ -1554,7 +1553,7 @@ auto DataModelLuaSession::Bind(VirtualMachine& vm, DataModel& dataModel) -> std:
 
     if (!globalsRes) {
         impl->Teardown();
-        return std::unexpected(globalsRes.error());
+        return std::unexpected(DataModelBindingError::TypeRegistrationFailed);
     }
 
     DataModelLuaSession session;

@@ -20,7 +20,7 @@ struct ALifeTestSuite {
     ZHLN::TaskSystem::Scope taskScope {1, 16};
 
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> spatial_grid_inserts_moves_and_handles_generation_reuse() {
+        std::expected<void, ZHLN::Test::TestFailure> spatial_grid_inserts_moves_and_handles_generation_reuse() {
             using namespace ZHLN;
             using namespace ZHLN::ALife;
             auto worldRes = Test::Scene::CreateLogicWorld();
@@ -71,7 +71,7 @@ struct ALifeTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> simulator_updates_agents_saves_and_reloads_via_com() {
+        std::expected<void, ZHLN::Test::TestFailure> simulator_updates_agents_saves_and_reloads_via_com() {
             using namespace ZHLN;
             using namespace ZHLN::ALife;
 

@@ -1,0 +1,85 @@
+// Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+// Zahlen/COM/IAssetImporters.hpp
+//
+// The host's format-importer registry.
+//
+// It used to live in the engine: a plugin registered itself with
+// IAssetLibrary::RegisterImporter in OnStart and any path-based prefab load went
+// Engine -> importer -> back through the engine's VFS. Both halves of that are
+// host policy -- which formats exist is decided by which plugin .so the host
+// loaded, and how bytes are found is decided by which provider the host mounts
+// -- so the registry moves to the host with them.
+//
+// The implementation is `ZHLN::Host::HostAssets`, header-only, and lives with
+// the host (app/include/Zahlen/HostAssets.hpp): one object is both this registry
+// and the provider above it. It dispatches on the format token and hands the
+// plugin the provider, the asset library (prefabs out) and the graphics device.
+
+#include <Zahlen/COM/AssetImportError.hpp>
+#include <Zahlen/COM/Types.hpp>
+#include <Zahlen/Core/COM/Chain.hpp>
+#include <Zahlen/Core/COM/IObject.hpp>
+#include <Zahlen/Core/COM/Reflect.hpp>
+#include <cstddef>
+#include <cstdint>
+#include <type_traits>
+
+namespace ZHLN::COM {
+
+struct IAssetImporter;
+struct IAssetLibrary;
+struct IGraphicsDevice;
+
+struct IAssetImporters : IObject {
+    // A plugin registers its importer capability here in OnStart and takes it
+    // back out in OnStop. The registry keeps its own reference.
+    [[nodiscard]] virtual Result<void, AssetImportError> Register(IAssetImporter* importer) noexcept = 0;
+    virtual bool                       Unregister(IAssetImporter* importer) noexcept = 0;
+
+    // True when some registered importer claims `formatOrPath` ("gltf", "a/b.glb").
+    [[nodiscard]] virtual bool Has(StringView formatOrPath) const noexcept = 0;
+
+    // Opens `virtualPath` on the provider the host owns, dispatches to the
+    // matching importer and returns the primary prefab hash it registered in
+    // `assets`. The engine is not involved and sees neither the path nor the
+    // bytes.
+    [[nodiscard]] virtual Result<uint64_t, AssetImportError> LoadFromVirtualPath(
+        IAssetLibrary*     assets,
+        IGraphicsDevice*   graphics,
+        StringView         virtualPath,
+        const ChainInNode* options
+    ) noexcept = 0;
+
+    [[nodiscard]] virtual Result<uint64_t, AssetImportError> LoadFromBytes(
+        IAssetLibrary*        assets,
+        IGraphicsDevice*      graphics,
+        Span<const std::byte> bytes,
+        StringView            virtualPath,
+        const ChainInNode*    options
+    ) noexcept = 0;
+
+    // --- Ergonomics: compiled in the consumer's TU, never in the library ---
+
+    [[nodiscard]] auto LoadFromVirtualPath(
+        IAssetLibrary* assets, IGraphicsDevice* graphics, StringView virtualPath
+    ) noexcept -> Result<uint64_t, AssetImportError> {
+        return LoadFromVirtualPath(assets, graphics, virtualPath, nullptr);
+    }
+
+    [[nodiscard]] auto LoadFromBytes(
+        IAssetLibrary* assets, IGraphicsDevice* graphics, Span<const std::byte> bytes, StringView virtualPath
+    ) noexcept -> Result<uint64_t, AssetImportError> {
+        return LoadFromBytes(assets, graphics, bytes, virtualPath, nullptr);
+    }
+
+  protected:
+    ~IAssetImporters() = default;
+};
+
+static_assert(AuditInterfaceABI<IAssetImporters>(), "IAssetImporters violates the COM ABI rules.");
+
+} // namespace ZHLN::COM

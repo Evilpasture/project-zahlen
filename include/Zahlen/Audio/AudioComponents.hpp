@@ -10,7 +10,7 @@
 // audio without starting a device.
 
 #include <Zahlen/Audio/AudioTypes.hpp>
-#include <Zahlen/Core/String.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <cstdint>
@@ -26,7 +26,10 @@ struct AudioListenerComponent {
 static_assert(std::is_trivially_copyable_v<AudioListenerComponent>);
 
 struct AudioSourceComponent {
-    String128            filepath {};
+    // Which clip, not where it lives. A loader resolves a path once and caches
+    // the bytes under this ID (IAudioDevice::CacheClipRaw); the mixer copies
+    // nothing per play and the scene needs no filesystem to describe its audio.
+    AssetID              clip {};
     float                volume        = 1.0f;
     float                pitch         = 1.0f;
     float                fadeOut       = 0.05f;

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "TestsFramework.hpp"
-#include <Zahlen/FileSystem/FileSystem.hpp>
-#include <Zahlen/FileSystem/PakWriter.hpp>
+#include <FileSystem/FileSystem.hpp>
+#include <FileSystem/PakWriter.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
 #include <array>
 #include <cstddef>
@@ -150,7 +150,7 @@ void test_vfs_directory_mount_overlay_async_and_traversal_rejection(
 
     FS::VirtualFileSystem vfs;
     Expect(!vfs.MountDirectory(""));
-    Expect(vfs.MountDirectory("").error()) == ErrorCode(FS::VFSError::InvalidPath);
+    Expect(vfs.MountDirectory("").error()) == FS::VFSError::InvalidPath;
     Expect(!vfs.MountDirectory((tmp.Path() / "does_not_exist").string()));
     Expect(!vfs.MountDirectory(pakPath.string())); // regular file, not a directory
     Expect(!vfs.MountDirectory(dirA.string(), FS::MountOptions {.virtualPrefix = "../escape"}));
@@ -207,8 +207,8 @@ void test_vfs_directory_mount_overlay_async_and_traversal_rejection(
     Expect(!vfs.Exists("../secret.txt"));
     Expect(!vfs.Exists("configs/../../secret.txt"));
     Expect(!vfs.Exists("/etc/passwd"));
-    Expect(vfs.Open("../secret.txt").error()) == ErrorCode(FS::VFSError::InvalidPath);
-    Expect(vfs.FileSize("configs/../../secret.txt").error()) == ErrorCode(FS::VFSError::InvalidPath);
+    Expect(vfs.Open("../secret.txt").error()) == FS::VFSError::InvalidPath;
+    Expect(vfs.FileSize("configs/../../secret.txt").error()) == FS::VFSError::InvalidPath;
 
     // Virtual prefix + case-insensitive mount options (e.g. Source engine assets on POSIX).
     {

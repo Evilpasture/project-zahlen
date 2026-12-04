@@ -7,7 +7,7 @@
 // FrameScope consumes it after GPU sync. No Vulkan, no RenderContext.
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Core/Array.hpp>
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
 #include <Zahlen/Math/Matrix.hpp>

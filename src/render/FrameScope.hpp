@@ -8,6 +8,7 @@
 #include <Zahlen/Render/Info.hpp>
 #include <Zahlen/GUI/UIData.hpp>
 #include <expected>
+#include <render/RenderOutcome.hpp>
 
 namespace ZHLN {
 

@@ -5,10 +5,12 @@
 
 // Internal resolved spawn configuration assembled inside src/engine/com/Engine.cpp
 // from orthogonal COM::InChain spawn slices (Physics::Pose, Physics::DynamicMotion,
-// SpawnVisualOverride, DrawFlags, PrefabSpawnFlags, MaterialID, MaterialConfig,
-// and role-legal Physics modifiers). Never crosses the COM boundary.
+// DrawFlags, PrefabSpawnFlags, MaterialID, MaterialConfig, and role-legal Physics
+// modifiers). Never crosses the COM boundary. Appearance is material-first: no
+// material slice resolves to ZHLN::SystemMaterials::Default.
 
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Vec3.hpp>
@@ -26,25 +28,20 @@ struct SpawnParams {
     ZHLN::FVec3 scale    {1.0f, 1.0f, 1.0f};
     ZHLN::FVec3 velocity {};
 
-    bool createPhysics          = false;
-    bool useBoxColliders        = false;
-    bool isStaticPhysics        = true;
-    bool isKinematicPhysics     = false;
-    bool startAsleep            = false;
-    bool isAnimated             = false;
-    bool emissiveVirtualLights  = false;
-    bool hasColorOverride       = false;
-    bool hasRoughnessOverride   = false;
-    bool hasMetallicOverride    = false;
+    bool createPhysics         = false;
+    bool useBoxColliders       = false;
+    bool isStaticPhysics       = true;
+    bool isKinematicPhysics    = false;
+    bool startAsleep           = false;
+    bool isAnimated            = false;
+    bool emissiveVirtualLights = false;
 
     Physics::BodyModifiers bodyModifiers {};
 
     DrawFlags drawFlags = DrawFlags::None;
 
-    float       roughness = 0.5f;
-    float       metallic  = 0.0f;
-    ZHLN::FVec4 color     {0.8f, 0.4f, 0.2f, -1.0f};
-
+    // The material, and nothing else: a MaterialID or MaterialConfig slice
+    // resolves here; without one the spawn uses SystemMaterials::Default.
     MaterialID materialOverrideAsset {};
     Material   materialOverride      = {.pipeline = PipelineID {}};
 };

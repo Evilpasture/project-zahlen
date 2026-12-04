@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "SourceVFS.hpp"
-#include <Zahlen/COM/IAssetLibrary.hpp>
-#include <Zahlen/FileSystem/VFS.hpp>
+#include <Zahlen/COM/IAssetFileProvider.hpp>
+#include <FileSystem/VFS.hpp>
 
 #include <algorithm>
 #include <array>
@@ -74,7 +74,7 @@ auto SourceVFS::ApplyPrefix(std::string_view normalizedPath) const -> std::strin
 }
 
 auto SourceVFS::BackingExists(std::string_view candidatePath) const -> bool {
-    if (_assets != nullptr && _assets->VirtualFileExists(candidatePath)) {
+    if (_files != nullptr && _files->VirtualFileExists(COM::StringView(candidatePath.data(), candidatePath.size()))) {
         return true;
     }
     if (_vfs != nullptr && _vfs->Exists(candidatePath)) {
@@ -84,8 +84,8 @@ auto SourceVFS::BackingExists(std::string_view candidatePath) const -> bool {
 }
 
 auto SourceVFS::BackingRead(std::string_view candidatePath) const -> std::optional<std::vector<std::byte>> {
-    if (_assets != nullptr) {
-        if (auto file = _assets->OpenVirtualFile(candidatePath)) {
+    if (_files != nullptr) {
+        if (auto file = _files->OpenVirtualFile(COM::StringView(candidatePath.data(), candidatePath.size()))) {
             const auto span = (*file)->Bytes();
             return std::vector<std::byte>(span.data, span.data + span.size);
         }

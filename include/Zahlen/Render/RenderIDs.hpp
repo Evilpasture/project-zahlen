@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
+#include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Core/ResourceID.hpp>
 #include <cstdint>
+#include <string_view>
 #include <type_traits>
 
 namespace ZHLN {
@@ -57,6 +59,28 @@ static_assert(sizeof(BufferID) == 8 && std::is_standard_layout_v<BufferID> && st
 static_assert(sizeof(PipelineID) == 8 && std::is_standard_layout_v<PipelineID> && std::is_trivially_copyable_v<PipelineID>);
 static_assert(sizeof(TextureID) == 8 && std::is_standard_layout_v<TextureID> && std::is_trivially_copyable_v<TextureID>);
 static_assert(sizeof(MeshID) == 8 && std::is_standard_layout_v<MeshID> && std::is_trivially_copyable_v<MeshID>);
+
+// A material key. Mesh IDs and material IDs are different domains and cannot
+// be mixed.
+struct MaterialTag {};
+using MaterialID = ResourceID<MaterialTag, 0>;
+
+[[nodiscard]] constexpr auto HashMaterialID(std::string_view name) noexcept -> MaterialID {
+    return MaterialID {Hash64(name)};
+}
+
+// The one engine-provided material. A spawn chain without a MaterialID or
+// MaterialConfig slice resolves to this: neutral matte gray
+// (baseColor 1,1,1,1, roughness 0.5, metallic 0). A host that wants a
+// different appearance registers its own material and passes the ID or the
+// config.
+namespace SystemMaterials {
+[[nodiscard]] constexpr auto Default() noexcept -> MaterialID {
+    return HashMaterialID("system/default");
+}
+} // namespace SystemMaterials
+
+static_assert(sizeof(MaterialID) == 8 && std::is_standard_layout_v<MaterialID> && std::is_trivially_copyable_v<MaterialID>);
 
 namespace SystemTextures {
 inline constexpr TextureID Black      = TextureID {1};

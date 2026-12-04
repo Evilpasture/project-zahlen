@@ -11,10 +11,11 @@
 // Result<T> / Option<T> directly, and multi-slice or variable-length snapshots
 // return refcounted COM view interfaces (IMaterialView, ICapturedFrame). Inline
 // non-virtual overloads provide one-line C++ ergonomics in the consumer's own
-// translation unit without discarding ErrorCode.
+// translation unit without discarding the typed COM::Error.
 
-#include <Zahlen/COM/Types.hpp>
+#include <Zahlen/COM/AssetTypes.hpp>
 #include <Zahlen/COM/GraphicsTypes.hpp>
+#include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Core/COM/ArrayView.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
@@ -81,6 +82,13 @@ struct IGraphicsDevice : IObject {
     virtual void                                       ApplySettings(Span<const SettingEntry> entries) noexcept = 0;
     [[nodiscard]] virtual Option<SettingEntry>         GetSetting(uint64_t keyHash) const noexcept = 0;
     [[nodiscard]] virtual IArrayView<SettingEntry>*    SnapshotSettingsRaw() const noexcept = 0;
+
+    // Vendor pipeline binaries (VK_KHR_pipeline_binary) for the host to persist
+    // wherever it keeps such things. A pull getter and not a sink: this is a
+    // cache, not an emergency, and the host decides when the engine goes away --
+    // so one call before dropping it is all that is needed. Empty when the
+    // device offers no binaries; after teardown there is nothing left to pull.
+    [[nodiscard]] virtual Result<IArrayView<uint8_t>*> PipelineBinaryDataRaw() const noexcept = 0;
 
     [[nodiscard]] virtual Result<BufferID> AllocateBuffer(BufferUsage usage, size_t byteSize,
                                                           uint32_t stride) noexcept = 0;
@@ -238,6 +246,10 @@ struct IGraphicsDevice : IObject {
         return CollectArrayView<SettingEntry>(SnapshotSettingsRaw());
     }
 
+    [[nodiscard]] auto PipelineBinaryData() const -> std::expected<std::vector<uint8_t>, Error> {
+        return CollectArrayView<uint8_t>(PipelineBinaryDataRaw());
+    }
+
     [[nodiscard]] auto Info() const noexcept -> GraphicsDeviceInfo {
         return GetDeviceInfo();
     }
@@ -258,11 +270,11 @@ struct IGraphicsDevice : IObject {
         return GetMaterial(id);
     }
 
-    [[nodiscard]] auto InspectMaterial(MaterialID id) const noexcept -> std::expected<Ref<IMaterialView>, ErrorCode> {
+    [[nodiscard]] auto InspectMaterial(MaterialID id) const noexcept -> std::expected<Ref<IMaterialView>, Error> {
         const Result<IMaterialView*> inspected = InspectMaterialRaw(id);
-        if (!inspected.HasValue()) return std::unexpected(inspected.error);
-        if (inspected.value == nullptr) return std::unexpected(Error::NullArgument);
-        return Ref<IMaterialView>::Adopt(inspected.value);
+        if (!inspected.HasValue()) return std::unexpected(inspected.Error());
+        if (inspected.Value() == nullptr) return std::unexpected(Error::NullArgument);
+        return Ref<IMaterialView>::Adopt(inspected.Value());
     }
 
     [[nodiscard]] auto HasMaterial(MaterialID id) const noexcept -> bool {
@@ -318,9 +330,8 @@ struct IGraphicsDevice : IObject {
         return UploadMesh(MeshStreamsDesc::Unindexed(positions, tangentFrames, surfaces, skin), buildBLAS);
     }
 
-    [[nodiscard]] auto CreateBoxMesh(ZHLN::FVec3 halfExtents, ZHLN::FVec4 color = {0.8f, 0.4f, 0.2f, 1.0f},
-                                     bool buildBLAS = false) noexcept -> Result<MeshID> {
-        return CreateMesh(InChain(BoxMeshDesc {.halfExtents = halfExtents, .color = color}), buildBLAS);
+    [[nodiscard]] auto CreateBoxMesh(ZHLN::FVec3 halfExtents, bool buildBLAS = false) noexcept -> Result<MeshID> {
+        return CreateMesh(InChain(BoxMeshDesc {.halfExtents = halfExtents}), buildBLAS);
     }
 
     [[nodiscard]] auto CreateMesh(const ChainInNode* buildChain) noexcept -> Result<MeshID> {
@@ -331,37 +342,33 @@ struct IGraphicsDevice : IObject {
         return CreateTetrahedronMesh(false);
     }
 
-    [[nodiscard]] auto CreatePlaneMesh(float extent = 10.0f, ZHLN::FVec4 color = {0.6f, 0.6f, 0.6f, 1.0f},
-                                       bool buildBLAS = false) noexcept -> Result<MeshID> {
-        return CreateMesh(InChain(PlaneMeshDesc {.extent = extent, .color = color}), buildBLAS);
+    [[nodiscard]] auto CreatePlaneMesh(float extent = 10.0f, bool buildBLAS = false) noexcept -> Result<MeshID> {
+        return CreateMesh(InChain(PlaneMeshDesc {.extent = extent}), buildBLAS);
     }
 
-    [[nodiscard]] auto CreateSphereMesh(float radius = 0.5f, ZHLN::FVec4 color = {0.8f, 0.4f, 0.2f, 1.0f},
-                                        bool buildBLAS = false) noexcept -> Result<MeshID> {
-        return CreateMesh(InChain(SphereMeshDesc {.radius = radius, .color = color}), buildBLAS);
+    [[nodiscard]] auto CreateSphereMesh(float radius = 0.5f, bool buildBLAS = false) noexcept -> Result<MeshID> {
+        return CreateMesh(InChain(SphereMeshDesc {.radius = radius}), buildBLAS);
     }
 
     [[nodiscard]] auto CreateCylinderMesh(float radius = 0.5f, float height = 1.0f,
-                                          ZHLN::FVec4 color = {0.8f, 0.4f, 0.2f, 1.0f},
                                           bool buildBLAS = false) noexcept -> Result<MeshID> {
-        return CreateMesh(InChain(CylinderMeshDesc {.radius = radius, .height = height, .color = color}), buildBLAS);
+        return CreateMesh(InChain(CylinderMeshDesc {.radius = radius, .height = height}), buildBLAS);
     }
 
     [[nodiscard]] auto CreateConeMesh(float radius = 0.5f, float height = 1.0f,
-                                      ZHLN::FVec4 color = {0.8f, 0.4f, 0.2f, 1.0f},
                                       bool buildBLAS = false) noexcept -> Result<MeshID> {
-        return CreateMesh(InChain(ConeMeshDesc {.radius = radius, .height = height, .color = color}), buildBLAS);
+        return CreateMesh(InChain(ConeMeshDesc {.radius = radius, .height = height}), buildBLAS);
     }
 
     [[nodiscard]] auto FindMesh(AssetID id) const noexcept -> Option<MeshID> {
         return GetMesh(id);
     }
 
-    [[nodiscard]] auto CaptureFrame() noexcept -> std::expected<Ref<ICapturedFrame>, ErrorCode> {
+    [[nodiscard]] auto CaptureFrame() noexcept -> std::expected<Ref<ICapturedFrame>, Error> {
         const Result<ICapturedFrame*> captured = CaptureFrameRaw();
-        if (!captured.HasValue()) return std::unexpected(captured.error);
-        if (captured.value == nullptr) return std::unexpected(Error::NullArgument);
-        return Ref<ICapturedFrame>::Adopt(captured.value);
+        if (!captured.HasValue()) return std::unexpected(captured.Error());
+        if (captured.Value() == nullptr) return std::unexpected(Error::NullArgument);
+        return Ref<ICapturedFrame>::Adopt(captured.Value());
     }
 
     void SetAA(AAMode mode) noexcept {

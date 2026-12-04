@@ -8,11 +8,10 @@
 #include <Zahlen/Log.hpp>
 #include <algorithm>
 #include <array>
+#include <core/ErrorCode.hpp>
 #include <cstring>
-#include <filesystem>
 #include <cstdio>
 #include <format>
-#include <fstream>
 #include <vector>
 
 
@@ -61,27 +60,17 @@ void LogVendorInfo(std::string_view label, const VkDeviceFaultVendorInfoKHR& ven
     FaultLine(std::format("  {}: code=0x{:08X} data=0x{:016X} \"{}\"", label, vendor.vendorFaultCode, vendor.vendorFaultData, vendor.description));
 }
 
-void WriteVendorBinary(const void* data, size_t size, std::string_view destination) noexcept {
+void WriteVendorBinary(const void* data, size_t size, const DiagnosticConfig& config) noexcept {
     if (data == nullptr || size == 0) {
         return;
     }
-    if (destination.empty()) {
-        FaultLine(std::format("  Vendor crash dump not written: no destination configured (DiagnosticConfig::crashDumpPath)."));
+    if (config.onVendorBinary == nullptr) {
+        FaultLine(std::format("  Vendor crash dump not written: no sink configured (DiagnosticConfig::onVendorBinary)."));
         return;
     }
 
-    const std::filesystem::path path(destination);
-    std::error_code             ec;
-    if (const auto parent = path.parent_path(); !parent.empty()) {
-        std::filesystem::create_directories(parent, ec);
-    }
-    std::ofstream out(path, std::ios::binary);
-    if (!out) {
-        FaultLine(std::format("  Failed to write vendor crash dump ({} bytes) to '{}'", size, path.string()));
-        return;
-    }
-    out.write(static_cast<const char*>(data), static_cast<std::streamsize>(size));
-    FaultLine(std::format("  Saved vendor crash dump: {} ({} bytes)", path.string(), size));
+    config.onVendorBinary(data, static_cast<uint64_t>(size), config.onVendorBinaryUser);
+    FaultLine(std::format("  Handed vendor crash dump to the host sink ({} bytes).", size));
 }
 
 void LogShaderAbortMessages(const void* data, uint64_t size) noexcept {
@@ -122,7 +111,7 @@ void LogShaderAbortMessages(const void* data, uint64_t size) noexcept {
     }
 }
 
-void DumpKhrDeviceFault(VkDevice device, const GPUAddressTracker* tracker, std::string_view crashDumpPath) noexcept {
+void DumpKhrDeviceFault(VkDevice device, const GPUAddressTracker* tracker, const DiagnosticConfig& config) noexcept {
     if (vkGetDeviceFaultReportsKHR == nullptr) {
         return;
     }
@@ -187,10 +176,10 @@ void DumpKhrDeviceFault(VkDevice device, const GPUAddressTracker* tracker, std::
     }
 
     LogShaderAbortMessages(abortInfo.pMessageData, abortInfo.messageDataSize);
-    WriteVendorBinary(debugInfo.pVendorBinaryData, debugInfo.vendorBinarySize, crashDumpPath);
+    WriteVendorBinary(debugInfo.pVendorBinaryData, debugInfo.vendorBinarySize, config);
 }
 
-void DumpExtDeviceFault(VkDevice device, const GPUAddressTracker* tracker, std::string_view crashDumpPath) noexcept {
+void DumpExtDeviceFault(VkDevice device, const GPUAddressTracker* tracker, const DiagnosticConfig& config) noexcept {
     if (vkGetDeviceFaultInfoEXT == nullptr) {
         return;
     }
@@ -226,7 +215,7 @@ void DumpExtDeviceFault(VkDevice device, const GPUAddressTracker* tracker, std::
     for (uint32_t i = 0; i < counts.vendorInfoCount; ++i) {
         LogVendorInfo(std::format("Vendor Info #{}", i), vendorInfos[i]);
     }
-    WriteVendorBinary(info.pVendorBinaryData, counts.vendorBinarySize, crashDumpPath);
+    WriteVendorBinary(info.pVendorBinaryData, counts.vendorBinarySize, config);
 }
 
 } // namespace
@@ -310,9 +299,9 @@ void GPUDiagnostics::OnDeviceLost() const noexcept {
     }
 
     if (vkGetDeviceFaultReportsKHR != nullptr) {
-        DumpKhrDeviceFault(_device, &_addressTracker, _config.crashDumpPath);
+        DumpKhrDeviceFault(_device, &_addressTracker, _config);
     } else if (vkGetDeviceFaultInfoEXT != nullptr) {
-        DumpExtDeviceFault(_device, &_addressTracker, _config.crashDumpPath);
+        DumpExtDeviceFault(_device, &_addressTracker, _config);
     }
 }
 

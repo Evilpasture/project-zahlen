@@ -43,14 +43,15 @@ auto Triangle() -> ZHLN::BSP::StudioModelData {
 
 struct BSPAssetsSuite {
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> source_model_files_import_through_capability_vfs() {
+        std::expected<void, ZHLN::Test::TestFailure> source_model_files_import_through_capability_vfs() {
             using namespace ZHLN;
             using Test::ExpectTrue;
             using Test::ExpectEq;
-            auto created = Test::Scene::CreateHeadlessEngine("COM Studio files");
+            auto created = Test::Scene::CreateHostEngine("COM Studio files");
             if (!ExpectTrue(created.has_value())) return {};
-            auto engine = std::move(*created);
+            auto  engine = std::move(created->engine);
             auto& assets = *engine->Assets();
+            auto& files  = *created->assets;
             auto& graphics = *engine->Graphics();
             SourceAssetDirectory directory;
             std::filesystem::create_directories(directory.path / "models");
@@ -69,8 +70,8 @@ struct BSPAssetsSuite {
             };
             write("models/real.mdl", mdl); write("models/real.vvd", vvd); write("models/real.vtx", vtx);
             const auto root = directory.path.string();
-            if (!ExpectTrue(assets.MountDirectory(std::string_view(root)).HasValue())) return {};
-            BSP::SourceVFS vfs(assets);
+            if (!ExpectTrue(files.MountDirectory(std::string_view(root), {}, false).HasValue())) return {};
+            BSP::SourceVFS vfs(files);
             const BSP::StudioAssetOptions options {.buildBLAS = false};
             auto disk = BSP::LoadStudioAsset(assets, graphics, vfs, "models/real.mdl", options);
             auto memory = BSP::LoadStudioAssetFromMemory(assets, graphics, vfs, mdl, vvd, vtx, {}, "models/memory.mdl", options);
@@ -82,7 +83,7 @@ struct BSPAssetsSuite {
                 // pipeline, not merely the placeholder policy.
                 ExpectEq((*imported)->textures.size(), size_t {1});
                 const auto info = assets.DescribePrefab((*imported)->hash);
-                ExpectTrue(info.HasValue() && info.value.partCount == 1);
+                ExpectTrue(info.HasValue() && info.Value().partCount == 1);
                 auto instances = Test::Scene::SpawnPrefab(assets, (*imported)->hash);
                 if (ExpectTrue(!instances.empty())) {
                     for (const auto entity: instances) engine->Entities()->Despawn(entity);
@@ -91,24 +92,25 @@ struct BSPAssetsSuite {
             assets.ClearCache();
             if (disk) for (const auto texture: disk->textures) graphics.UnloadTexture(texture);
             if (memory) for (const auto texture: memory->textures) graphics.UnloadTexture(texture);
-            ExpectTrue(assets.UnmountDirectory(std::string_view(root)).HasValue());
+            ExpectTrue(files.UnmountDirectory(std::string_view(root)).HasValue());
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> capability_source_assets_upload_rollback_and_physics() {
+        std::expected<void, ZHLN::Test::TestFailure> capability_source_assets_upload_rollback_and_physics() {
             using namespace ZHLN;
             using Test::ExpectTrue;
             using Test::ExpectEq;
-            auto created = Test::Scene::CreateHeadlessEngine("COM Source assets");
+            auto created = Test::Scene::CreateHostEngine("COM Source assets");
             if (!ExpectTrue(created.has_value())) return {};
-            auto engine = std::move(*created);
+            auto  engine = std::move(created->engine);
             auto& assets = *engine->Assets();
+            auto& files  = *created->assets;
             Test::GraphicsRollbackProbe graphics(*engine->Graphics());
             SourceAssetDirectory directory;
             const auto root = directory.path.string();
-            const auto mounted = assets.MountDirectory(std::string_view(root));
+            const auto mounted = files.MountDirectory(std::string_view(root), {}, false);
             if (!ExpectTrue(mounted.HasValue())) return {};
-            BSP::SourceVFS vfs(assets);
+            BSP::SourceVFS vfs(files);
             // No disk search path is installed: these paths resolve through
             // IAssetLibrary, including material includes and texture bytes.
             ExpectTrue(vfs.Exists("MATERIALS\\STUDIO\\RED.VMT"));
@@ -135,7 +137,7 @@ struct BSPAssetsSuite {
             graphics.SetFailMaterial(true);
             auto failed = BSP::UploadStudioAsset(assets, graphics, vfs, data, "studio/rollback", raster);
             ExpectTrue(!failed.has_value());
-            if (!failed) ExpectTrue(failed.error() == COM::Error::InvalidArgument);
+            if (!failed) ExpectTrue(failed.error() == BSP::Error::InvalidArgument);
             ExpectEq(graphics.CreatedMeshes(), 1u);
             ExpectEq(graphics.DestroyedMeshes(), 1u);
             ExpectEq(graphics.CreatedTextures(), 1u);
@@ -148,7 +150,7 @@ struct BSPAssetsSuite {
             ExpectEq(uploaded->textures.size(), size_t {1});
             const auto info = assets.DescribePrefab(uploaded->hash);
             ExpectTrue(info.HasValue());
-            if (info.HasValue()) { ExpectEq(info.value.partCount, 1u); ExpectEq(info.value.nodeCount, 1u); }
+            if (info.HasValue()) { ExpectEq(info.Value().partCount, 1u); ExpectEq(info.Value().nodeCount, 1u); }
             const auto meshCount = graphics.CreatedMeshes();
             auto cached = BSP::UploadStudioAsset(assets, graphics, vfs, data, "studio/triangle", raster);
             ExpectTrue(cached.has_value() && cached->hash == uploaded->hash && cached->textures.empty());
@@ -173,26 +175,26 @@ struct BSPAssetsSuite {
                 for (const auto entity: instances) engine->Entities()->Despawn(entity);
             }
             const auto mesh = engine->Graphics()->FindMesh(assets.AssetHash("studio/triangle#part_0"));
-            ExpectTrue(mesh.HasValue() && mesh.value.IsValid());
+            ExpectTrue(mesh.HasValue() && mesh.Value().IsValid());
             auto placeholder = BSP::LoadStudioAssetFromMemory(assets, graphics, vfs, {}, {}, {}, {}, "studio/placeholder", raster);
             ExpectTrue(placeholder.has_value());
             if (placeholder) {
                 auto description = assets.DescribePrefab(placeholder->hash);
-                ExpectTrue(description.HasValue() && description.value.partCount == 1);
+                ExpectTrue(description.HasValue() && description.Value().partCount == 1);
             }
             auto missing = BSP::LoadStudioAsset(assets, graphics, vfs, "models/not-present.mdl", raster);
             ExpectTrue(missing.has_value());
 
             // Reject contradictory collider policy at the public boundary.
             const std::array<COM::PrefabPartInfo, 1> invalidParts {{{.useBoxForMeshCollider = true}}};
-            auto invalid = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {
+            const uint64_t invalid = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {
                 .virtualPath = "studio/invalid-collider", .parts = invalidParts}));
-            ExpectTrue(!invalid.HasValue());
+            ExpectTrue(invalid == 0);
             ExpectTrue(!assets.HasPrefab(assets.PrefabHash("studio/invalid-collider")));
 
             assets.ClearCache();
             for (const auto texture: uploaded->textures) engine->Graphics()->UnloadTexture(texture);
-            const auto unmounted = assets.UnmountDirectory(std::string_view(root));
+            const auto unmounted = files.UnmountDirectory(std::string_view(root));
             ExpectTrue(unmounted.HasValue());
             return {};
         }

@@ -65,7 +65,7 @@ struct ArenaLifetimeProbe {
 
 struct SoATestSuite {
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> arena_allocates_at_the_requested_alignment() {
+        std::expected<void, ZHLN::Test::TestFailure> arena_allocates_at_the_requested_alignment() {
             ZHLN::LinearArena arena {64 * 1024};
 
             void*  first     = arena.Allocate(3, 1);
@@ -80,7 +80,7 @@ struct SoATestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> reset_reuses_the_block_from_the_start() {
+        std::expected<void, ZHLN::Test::TestFailure> reset_reuses_the_block_from_the_start() {
             ZHLN::LinearArena arena {4096};
 
             void* first = arena.Allocate(1024, 16);
@@ -94,7 +94,7 @@ struct SoATestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> arena_move_transfers_ownership_once() {
+        std::expected<void, ZHLN::Test::TestFailure> arena_move_transfers_ownership_once() {
             ZHLN::LinearArena source(4096);
             void*               pointer  = source.Allocate(64, 64);
             ZHLN::LinearArena   moved    = std::move(source);
@@ -105,7 +105,7 @@ struct SoATestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> worker_pool_keeps_one_arena_per_index() {
+        std::expected<void, ZHLN::Test::TestFailure> worker_pool_keeps_one_arena_per_index() {
             ZHLN::WorkerScratchPool pool(8192, 3);
             if (pool.WorkerCount() != 3 || pool.PerWorkerCapacity() != 8192) return std::unexpected(SoATestError::PoolIsolationFailed);
 
@@ -122,7 +122,7 @@ struct SoATestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> pool_sizes_itself_for_at_least_one_worker() {
+        std::expected<void, ZHLN::Test::TestFailure> pool_sizes_itself_for_at_least_one_worker() {
             ZHLN::WorkerScratchPool pool(1024, 0);
             if (pool.WorkerCount() != 1) return std::unexpected(SoATestError::PoolIsolationFailed);
             // A worker index the pool was not sized for is a panic, not a silent
@@ -131,7 +131,7 @@ struct SoATestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> arena_allocator_preserves_container_lifetimes() {
+        std::expected<void, ZHLN::Test::TestFailure> arena_allocator_preserves_container_lifetimes() {
             if (ArenaLifetimeProbe::live != 0) return std::unexpected(SoATestError::ArenaAllocatorLifetimeFailed);
 
             {
@@ -166,7 +166,7 @@ struct SoATestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> default_arena_allocator_falls_back_to_heap() {
+        std::expected<void, ZHLN::Test::TestFailure> default_arena_allocator_falls_back_to_heap() {
             ZHLN::ScratchVector<int> values;
             values.push_back(7);
             values.push_back(13);
@@ -179,7 +179,7 @@ struct SoATestSuite {
 
 #if ZHLN_REFLECTION_AVAILABLE
 
-        std::expected<void, ZHLN::ErrorCode> proxy_writes_reach_the_streams_and_nothing_else() {
+        std::expected<void, ZHLN::Test::TestFailure> proxy_writes_reach_the_streams_and_nothing_else() {
             constexpr size_t         Capacity = 8;
             ZHLN::LinearArena        arena {ZHLN::SoABlock<SoAElement>::ComputeByteSize(Capacity)};
             ZHLN::SoABlock<SoAElement> block = ZHLN::SoABlock<SoAElement>::Bind(

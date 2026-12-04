@@ -17,7 +17,11 @@ Rules:
 
   2. `src/**` may not include a COM header, except `src/engine/com/`, which
      is the one place that is *allowed* to know both worlds (it holds the
-     thin adapters over the engine-native classes).
+     thin adapters over the engine-native classes), and the single seam header
+     src/core/ErrorBridge.hpp, which maps a private ErrorCode to the public
+     COM::Error for call sites on both sides of that seam. That header is
+     layering-consistent rather than an exception in spirit: COM vocabulary is
+     already part of the Core layer (include/Zahlen/Core/COM/).
 
   3. Pure-data plugins (`plugins/toml`, `plugins/json`, `plugins/glTF`) may
      not include, reference or name a COM type at all: they are format
@@ -76,6 +80,14 @@ SRC_ALLOWED_DIRS = (ROOT / "src" / "engine" / "com",)
 # Path prefixes (relative to ROOT) that may cross the seam anyway, each with
 # the reason it has to. Keep this list short and review it on every change.
 SRC_ALLOWLIST: dict[str, str] = {
+    "src/core/ErrorBridge.hpp": (
+        "the error seam itself: one header that maps a private ErrorCode to the public COM::Error at "
+        "a COM call site. Both halves of the seam need it -- src/engine/com/ adapters and the "
+        "plugin/extension layers that forward a code from their own parser -- and no other header may "
+        "hold that knowledge. It lives in src/core/, the private half of the Core layer, which already "
+        "owns COM vocabulary through include/Zahlen/Core/COM/, and it is never installed. Everything "
+        "else under src/ outside src/engine/com/ stays COM-free"
+    ),
     "src/engine/Engine.cpp": (
         "returns COM::FramePipelineError ordinals, which are defined at the COM boundary because "
         "they cross IFramePipeline; moving the enum would change its anchored error category hash"

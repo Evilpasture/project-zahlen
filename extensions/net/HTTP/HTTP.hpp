@@ -29,6 +29,7 @@
 // Response::headers can disagree with body.size().
 
 #include "HTTPTypes.hpp"
+#include <Zahlen/Core/ErrorDetail.hpp>
 #include <atomic>
 #include <cctype>
 #include <cstddef>
@@ -136,26 +137,26 @@ struct Response {
 // response, or the Error that stopped the transfer. Blocking: an engine
 // that must not stall a frame calls this from a worker and keeps the
 // std::expected, which is plain data and moves across threads freely.
-[[nodiscard]] auto Fetch(const Request& request) noexcept -> std::expected<Response, ErrorCode>;
+[[nodiscard]] auto Fetch(const Request& request) noexcept -> std::expected<Response, Error>;
 
-// Rich fetch failure: the ErrorCode kind plus the transfer's own detail
-// (host, certificate, curl text). Plain data -- no logger needed here.
-struct FetchFailure {
-    ErrorCode   code;
-    std::string detail;
-};
+// Rich fetch failure: the Error kind plus the transfer's own detail
+// (host, certificate, curl text). The generic two-field shape, so a caller that
+// only wants "which code and why" reads the same members every other detailed
+// failure in the tree has. Plain data -- no logger needed here, which is the
+// point: a retry loop handles it without writing anything down.
+using FetchFailure = ZHLN::ErrorDetail<Error>;
 
 // Same transfer as Fetch, but a failure carries which host/field/cert
 // stopped it, for the caller to log.
 [[nodiscard]] auto FetchDetailed(const Request& request) noexcept -> std::expected<Response, FetchFailure>;
 
 // A GET with nothing else set.
-[[nodiscard]] auto Get(std::string_view url, uint32_t timeoutSeconds = 30) noexcept -> std::expected<Response, ErrorCode>;
+[[nodiscard]] auto Get(std::string_view url, uint32_t timeoutSeconds = 30) noexcept -> std::expected<Response, Error>;
 
 // A POST of @p body with a Content-Type, which is the shape of every JSON API
 // call. @p body is text in, bytes on the wire: nothing is encoded or escaped
 // here, so serialising a document is the caller's job (plugins/json).
 [[nodiscard]] auto Post(std::string_view url, std::string_view body, std::string_view contentType = "application/json", uint32_t timeoutSeconds = 30) noexcept
-    -> std::expected<Response, ErrorCode>;
+    -> std::expected<Response, Error>;
 
 } // namespace ZHLN::HTTP

@@ -15,7 +15,7 @@ auto Body(COM::ISimulation& sim, DVec3 position = {0, 8, 0}) {
 }
 struct LogicWorldSuite {
     struct Tests {
-        std::expected<void, ErrorCode> renderer_free_factory_validates_chain_and_configuration() {
+        std::expected<void, ZHLN::Test::TestFailure> renderer_free_factory_validates_chain_and_configuration() {
             auto invalid = COM::CreateLogicWorld(COM::InChain(PhysicsConfig {.maxBodies = 0}));
             ExpectTrue(!invalid);
             auto unsupported = COM::CreateLogicWorld(COM::InChain(COM::LogicWorldInfo {}));
@@ -31,7 +31,7 @@ struct LogicWorldSuite {
             ExpectTrue(!(*made)->Advance(std::numeric_limits<float>::quiet_NaN()).HasValue());
             return {};
         }
-        std::expected<void, ErrorCode> retained_capability_owns_world_and_real_body_motion() {
+        std::expected<void, ZHLN::Test::TestFailure> retained_capability_owns_world_and_real_body_motion() {
             auto made = COM::CreateLogicWorld();
             if (!made)
                 return std::unexpected(made.error());
@@ -40,17 +40,17 @@ struct LogicWorldSuite {
             if (!ExpectTrue(body.HasValue()))
                 return {};
             *made       = {}; // queried simulation retains engine-owned runtime
-            auto before = sim->BodyPosition(body.value);
+            auto before = sim->BodyPosition(body.Value());
             sim->Step(1.f / 30);
-            auto after = sim->BodyPosition(body.value);
+            auto after = sim->BodyPosition(body.Value());
             ExpectTrue(before.HasValue() && after.HasValue());
             if (before.HasValue() && after.HasValue())
-                ExpectTrue(after.value.y < before.value.y);
-            sim->DestroyBody(body.value);
-            ExpectTrue(!sim->BodyPosition(body.value).HasValue());
+                ExpectTrue(after.Value().y < before.Value().y);
+            sim->DestroyBody(body.Value());
+            ExpectTrue(!sim->BodyPosition(body.Value()).HasValue());
             return {};
         }
-        std::expected<void, ErrorCode> typed_physics_replacement_detach_and_deferred_despawn_release_bodies() {
+        std::expected<void, ZHLN::Test::TestFailure> typed_physics_replacement_detach_and_deferred_despawn_release_bodies() {
             auto made = COM::CreateLogicWorld();
             if (!made)
                 return std::unexpected(made.error());
@@ -62,15 +62,15 @@ struct LogicWorldSuite {
             auto       b        = Body(*sim);
             if (!ExpectTrue(a.HasValue() && b.HasValue()))
                 return {};
-            ExpectTrue(entities->Attach(e, Components::DynamicBodyComponent {.bodyID = a.value}) != nullptr);
-            ExpectTrue(entities->Attach(e, Components::DynamicBodyComponent {.bodyID = b.value}) != nullptr);
-            ExpectTrue(!sim->BodyPosition(a.value).HasValue());
+            ExpectTrue(entities->Attach(e, Components::DynamicBodyComponent {.bodyID = a.Value()}) != nullptr);
+            ExpectTrue(entities->Attach(e, Components::DynamicBodyComponent {.bodyID = b.Value()}) != nullptr);
+            ExpectTrue(!sim->BodyPosition(a.Value()).HasValue());
             ExpectTrue(entities->Detach<Components::DynamicBodyComponent>(e));
-            ExpectTrue(!sim->BodyPosition(b.value).HasValue());
+            ExpectTrue(!sim->BodyPosition(b.Value()).HasValue());
             auto c = Body(*sim);
             if (!c.HasValue())
                 return {};
-            entities->Attach(e, Components::DynamicBodyComponent {.bodyID = c.value});
+            entities->Attach(e, Components::DynamicBodyComponent {.bodyID = c.Value()});
             const auto child = entities->CreateEntity();
             entities->Attach(child, Components::HierarchyComponent {.parent = e});
             entities->Despawn(e);
@@ -78,10 +78,10 @@ struct LogicWorldSuite {
             world.Flush();
             ExpectTrue(!entities->IsAlive(e));
             ExpectTrue(!entities->IsAlive(child));
-            ExpectTrue(!sim->BodyPosition(c.value).HasValue());
+            ExpectTrue(!sim->BodyPosition(c.Value()).HasValue());
             return {};
         }
-        std::expected<void, ErrorCode> layout_rejection_and_dynamic_storage_do_not_expose_native_components() {
+        std::expected<void, ZHLN::Test::TestFailure> layout_rejection_and_dynamic_storage_do_not_expose_native_components() {
             auto made = COM::CreateLogicWorld();
             if (!made)
                 return std::unexpected(made.error());
@@ -107,7 +107,7 @@ struct LogicWorldSuite {
             ExpectTrue(!e->IsAlive(entity));
             return {};
         }
-        std::expected<void, ErrorCode> per_world_dynamic_schema_is_isolated_across_worlds() {
+        std::expected<void, ZHLN::Test::TestFailure> per_world_dynamic_schema_is_isolated_across_worlds() {
             constexpr std::string_view kSharedName = "logic_world.isolated_dynamic";
             {
                 auto worldA = COM::CreateLogicWorld();
@@ -147,7 +147,7 @@ struct LogicWorldSuite {
             }
             return {};
         }
-        std::expected<void, ErrorCode> real_benchmark_preserves_sizing_sync_history_reset_and_reinitialization() {
+        std::expected<void, ZHLN::Test::TestFailure> real_benchmark_preserves_sizing_sync_history_reset_and_reinitialization() {
             Bench::LogicBenchmark benchmark;
             benchmark.Step(1.f / 60);
             ExpectEq(benchmark.GetMetrics().totalTicks, uint64_t(0));

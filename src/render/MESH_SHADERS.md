@@ -21,7 +21,7 @@ agree with the host declarations.
 
 ## Selection and pipelines
 
-`EngineConfig::enableMeshShading` requests mesh shading at creation.
+`RendererConfig::enableMeshShading` requests mesh shading at creation.
 `ZHLN_NO_MESH_SHADING=1` forces the vertex path. The selection is fixed for the
 render context's lifetime.
 

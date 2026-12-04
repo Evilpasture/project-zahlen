@@ -72,7 +72,7 @@ inline auto NumberArray(std::initializer_list<double> values) -> ScriptVal {
 // reinterpreted rather than rejected, reading four floats out of a
 // three-float object.
 template <size_t N, typename T, typename Unbox>
-auto ReadNumbers(const ScriptVal& sval, std::string_view scriptName, Unbox unbox) -> std::expected<std::array<double, N>, ErrorCode> {
+auto ReadNumbers(const ScriptVal& sval, std::string_view scriptName, Unbox unbox) -> std::expected<std::array<double, N>, ScriptError> {
     if (const auto* arr = std::get_if<ScriptArray>(&sval)) {
         if (arr->elements.size() != N) {
             return std::unexpected(ScriptError::ArityMismatch);
@@ -114,7 +114,7 @@ struct ScriptValueTrait<DegF> {
         return static_cast<double>(angle.value);
     }
 
-    static auto From(const ScriptVal& sval) -> std::expected<DegF, ErrorCode> {
+    static auto From(const ScriptVal& sval) -> std::expected<DegF, ScriptError> {
         if (const auto* d = std::get_if<double>(&sval)) {
             return DegF{static_cast<float>(*d)};
         }
@@ -135,7 +135,7 @@ struct ScriptValueTrait<Entity> {
         return static_cast<double>(e.Pack());
     }
 
-    static auto From(const ScriptVal& sval) -> std::expected<Entity, ErrorCode> {
+    static auto From(const ScriptVal& sval) -> std::expected<Entity, ScriptError> {
         if (const auto* d = std::get_if<double>(&sval)) {
             return Entity::Unpack(static_cast<uint64_t>(*d));
         }
@@ -156,7 +156,7 @@ struct ScriptValueTrait<FVec3> {
         return NumberArray({static_cast<double>(v.x), static_cast<double>(v.y), static_cast<double>(v.z)});
     }
 
-    static auto From(const ScriptVal& sval) -> std::expected<FVec3, ErrorCode> {
+    static auto From(const ScriptVal& sval) -> std::expected<FVec3, ScriptError> {
         auto nums = ReadNumbers<3, FVec3>(sval, scriptName, [](const FVec3& v) -> std::array<double, 3> {
             return {static_cast<double>(v.x), static_cast<double>(v.y), static_cast<double>(v.z)};
         });
@@ -178,7 +178,7 @@ struct ScriptValueTrait<DVec3> {
         return NumberArray({v.x, v.y, v.z});
     }
 
-    static auto From(const ScriptVal& sval) -> std::expected<DVec3, ErrorCode> {
+    static auto From(const ScriptVal& sval) -> std::expected<DVec3, ScriptError> {
         auto nums = ReadNumbers<3, DVec3>(sval, scriptName, [](const DVec3& v) -> std::array<double, 3> { return {v.x, v.y, v.z}; });
         if (!nums) {
             return std::unexpected(nums.error());
@@ -200,7 +200,7 @@ struct ScriptValueTrait<ZHLN::Quat> {
         return NumberArray({static_cast<double>(q.x), static_cast<double>(q.y), static_cast<double>(q.z), static_cast<double>(q.w)});
     }
 
-    static auto From(const ScriptVal& sval) -> std::expected<ZHLN::Quat, ErrorCode> {
+    static auto From(const ScriptVal& sval) -> std::expected<ZHLN::Quat, ScriptError> {
         auto nums = ReadNumbers<4, ZHLN::Quat>(sval, scriptName, [](const ZHLN::Quat& q) -> std::array<double, 4> {
             return {static_cast<double>(q.x), static_cast<double>(q.y), static_cast<double>(q.z), static_cast<double>(q.w)};
         });
@@ -227,7 +227,7 @@ struct ScriptValueTrait<FVec4> {
         return NumberArray({static_cast<double>(v.x), static_cast<double>(v.y), static_cast<double>(v.z), static_cast<double>(v.w)});
     }
 
-    static auto From(const ScriptVal& sval) -> std::expected<FVec4, ErrorCode> {
+    static auto From(const ScriptVal& sval) -> std::expected<FVec4, ScriptError> {
         auto nums = ReadNumbers<4, FVec4>(sval, scriptName, [](const FVec4& v) -> std::array<double, 4> {
             return {static_cast<double>(v.x), static_cast<double>(v.y), static_cast<double>(v.z), static_cast<double>(v.w)};
         });

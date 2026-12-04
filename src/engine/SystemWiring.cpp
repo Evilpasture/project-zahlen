@@ -18,6 +18,7 @@
 #include <audio/Audio.hpp>
 #include <Zahlen/Core/Profiler.hpp>
 #include <Zahlen/Engine/Components.hpp>
+#include <core/ErrorCode.hpp>
 #include <ecs/ECS.hpp>
 #include <ecs/EntityCommandBuffer.hpp>
 #include <ecs/SystemGraph.hpp>
@@ -26,7 +27,6 @@
 #include <engine/Engine.hpp>
 #include <engine/Frame.hpp>
 #include <engine/FramePlan.hpp>
-#include <Zahlen/FileSystem/FileWatcher.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Camera.hpp>
 #include <render/Render.hpp>
@@ -39,11 +39,7 @@
 namespace ZHLN {
 namespace { namespace Steps {
 
-void HotReload(Engine& engine, float, FrameContext&) {
-    engine.GetFileSystemWatcher().DispatchEvents();
-}
-
-void Physics(Engine& engine, float dt, FrameContext& ctx) {
+auto Physics(Engine& engine, float dt, const FrameContext& ctx) -> std::expected<void, ErrorCode> {
     const auto& character = engine.GetPhysicsSubstepHooks();
     ZHLN::ScopedTimer profTimer("ECS System: Physics & Movement");
     engine.Physics().ClearContactEvents();
@@ -61,46 +57,54 @@ void Physics(Engine& engine, float dt, FrameContext& ctx) {
             character.postStep(engine);
         }
     }
+    return {};
 }
 
-void UpdateGraph(Engine& engine, float dt, FrameContext& ctx) {
+auto UpdateGraph(Engine& engine, float dt, const FrameContext& ctx) -> std::expected<void, ErrorCode> {
     // Before Execute, and on this thread: the scratch arenas are per-worker and
     // this is the last point at which no worker holds a pointer into one.
     engine.ResetWorkerScratch();
     const Frame frame = engine.MakeFrame(dt, ctx.alpha);
     engine.GetUpdateGraph().Execute(frame);
+    return {};
 }
 
-void CommandPlayback(Engine& engine, float, FrameContext&) {
+auto CommandPlayback(Engine& engine, float, const FrameContext&) -> std::expected<void, ErrorCode> {
     engine.Commands().Playback();
+    return {};
 }
 
-void CleanupScene(Engine& engine, float, FrameContext&) {
+auto CleanupScene(Engine& engine, float, const FrameContext&) -> std::expected<void, ErrorCode> {
     engine.ProcessPendingDestroy();
+    return {};
 }
 
-void Camera(Engine& engine, float dt, FrameContext& ctx) {
+auto Camera(Engine& engine, float dt, const FrameContext& ctx) -> std::expected<void, ErrorCode> {
     // No instance and no function-local static: the pass is stateless, and the
     // camera it projects is component data.
     engine.GetRenderGraph().InvokeSequential<&CameraSystem::Update>(engine.MakeFrame(dt, ctx.alpha));
+    return {};
 }
 
-void LOD(Engine&, float, FrameContext&) {
+auto LOD(Engine&, float, const FrameContext&) -> std::expected<void, ErrorCode> {
     // Preserved as a named Phase::Camera anchor for external modules; actual LOD
     // selection runs inside RenderGraph (LODSystem::GraphUpdate) in parallel with
     // DecalSystem and LightingSystem ahead of CullingSystem.
+    return {};
 }
 
-void RenderGraph(Engine& engine, float dt, FrameContext& ctx) {
+auto RenderGraph(Engine& engine, float dt, const FrameContext& ctx) -> std::expected<void, ErrorCode> {
     engine.Scene().Clear();
     engine.ResetWorkerScratch();
     const Frame frame = engine.MakeFrame(dt, ctx.alpha);
     engine.GetRenderGraph().Execute(frame);
+    return {};
 }
 
-void TransformHistory(Engine& engine, float dt, FrameContext& ctx) {
+auto TransformHistory(Engine& engine, float dt, const FrameContext& ctx) -> std::expected<void, ErrorCode> {
     ZHLN::ScopedTimer profTimer("ECS System: Update Transform History");
     engine.GetUpdateGraph().InvokeSequential<&TransformSystem::UpdateTransformHistory>(engine.MakeFrame(dt, ctx.alpha));
+    return {};
 }
 
 }} // namespace ::Steps
@@ -127,7 +131,6 @@ void BuildCoreFramePlan(FramePlan& plan, FrameStepFn presentStep, FrameStepFn ui
     };
 
     require(plan.Append(Phase::UI, "EvaluateInput", uiInputStep));
-    require(plan.Append(Phase::HotReload, "StateAndShaderReload", Steps::HotReload));
     require(plan.Append(Phase::Physics, "PhysicsSystem", Steps::Physics));
     require(plan.Append(Phase::Simulation, "UpdateGraph", Steps::UpdateGraph));
     require(plan.Append(Phase::Simulation, "MainECBPlayback", Steps::CommandPlayback));

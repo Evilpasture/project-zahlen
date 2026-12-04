@@ -8,7 +8,7 @@ module;
 #include <Zahlen/Math/Angles.hpp>
 // clang-format on
 #include <Zahlen/Common.h>
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Animation/Context.hpp>
 #include <Zahlen/Math/Matrix.hpp>

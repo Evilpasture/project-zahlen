@@ -16,7 +16,8 @@
 #include "helpers/HeadlessEngineFixture.hpp"
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Core/Defer.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Math/Math3D.hpp>
@@ -141,7 +142,7 @@ struct TextureTransformsTestSuite {
     ~TextureTransformsTestSuite() { ZHLN::Test::Headless::EndSession(); }
 
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> rotated_uv0_and_uv1_match_the_sample_atlas() {
+        std::expected<void, ZHLN::Test::TestFailure> rotated_uv0_and_uv1_match_the_sample_atlas() {
             const auto engine = ZHLN::Test::Headless::AcquireEngine("Headless Khronos UV transforms", 480, 320);
             if (!engine.Valid()) return std::unexpected(TextureTransformError::EngineInitFailed);
             auto& rc = *engine->Graphics();
@@ -161,7 +162,7 @@ struct TextureTransformsTestSuite {
                 cameraPose.pitchDegrees = 0.0f;
                 cameraPose.fovDegrees   = 45.0f;
             }))) {
-                return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
 
             const auto atlas   = MakeAtlas();
@@ -212,11 +213,11 @@ struct TextureTransformsTestSuite {
                     return std::unexpected(TextureTransformError::ResourceCreationFailed);
                 }
                 const auto meshID = ZHLN::HashAssetID(meshKeys[column]);
-                (void)rc.RegisterMesh(meshID, mesh);
+                rc.RegisterMesh(meshID, mesh);
                 registeredMeshes[meshCount++] = {meshID, mesh};
                 const ZHLN::FVec3 offset{kPanelX[column], 0.0f, 0.0f};
                 const auto world = ZHLN::CreateTranslation(offset);
-                (void)reg.Spawn(
+                reg.Spawn(
                     ZHLN::Components::TransformComponent {.position = offset},
                     ZHLN::Components::WorldTransformComponent {.world = world, .previous = world},
                     ZHLN::Components::MeshComponent {.meshAsset = meshID, .materialAsset = materialID, .cullRadius = 1.0f}

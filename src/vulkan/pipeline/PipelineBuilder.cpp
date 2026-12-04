@@ -5,6 +5,7 @@
 #include "vulkan/Rendering.hpp"
 #include <algorithm>
 #include <array>
+#include <core/ErrorCode.hpp>
 #include <cstring>
 #include <span>
 #include <spirv_reflect.h>

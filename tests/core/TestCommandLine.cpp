@@ -13,7 +13,7 @@ namespace {
 
 struct CommandLineTestSuite {
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> standalone_cli_isolates_tool_flags() {
+        std::expected<void, ZHLN::Test::TestFailure> standalone_cli_isolates_tool_flags() {
             bool seenCustom = false;
             const std::array flags = {
                 ZHLN::CliFlag {
@@ -41,7 +41,7 @@ struct CommandLineTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> generic_cli_keeps_typed_action_errors_and_stop_requests() {
+        std::expected<void, ZHLN::Test::TestFailure> generic_cli_keeps_typed_action_errors_and_stop_requests() {
             std::string_view value;
             const std::array flags = {
                 ZHLN::CliFlag {
@@ -70,7 +70,7 @@ struct CommandLineTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> canonical_engine_config_needs_no_translation() {
+        std::expected<void, ZHLN::Test::TestFailure> canonical_engine_config_needs_no_translation() {
             const ZHLN::EngineConfig config {
                 .appName = "ConfigOnly", .vsync = false, .fullscreen = true,
                 .validationMode = ZHLN::ValidationMode::Off, .headless = true,

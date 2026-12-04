@@ -31,10 +31,10 @@ namespace {
         .extent       = {img.width, img.height},
         .rgba         = img.rgba,
         .lightingRgba = img.lightingRgba,
-        .sun          = img.sun ? ZHLN::COM::Option<ZHLN::EnvironmentSun>(*img.sun) : ZHLN::COM::Option<ZHLN::EnvironmentSun>{},
+        .sun          = img.hasSun ? ZHLN::COM::Option<ZHLN::EnvironmentSun>(img.sun) : ZHLN::COM::Option<ZHLN::EnvironmentSun>{},
         .contentHash  = img.contentHash,
     };
-    return library.CacheEnvironmentImage(ZHLN::COM::InChain(info)).HasValue();
+    return library.CacheEnvironmentImage(ZHLN::COM::InChain(info));
 }
 
 [[nodiscard]] auto MakeHeadlessEngine() -> ZHLN::COM::Ref<ZHLN::COM::IEngine> {
@@ -46,7 +46,7 @@ struct EnvironmentImageTestSuite {
     ZHLN::TaskSystem::Scope taskScope {1, 16};
 
     struct Tests {
-        auto missing_environment_is_not_loaded_implicitly() -> std::expected<void, ZHLN::ErrorCode> {
+        auto missing_environment_is_not_loaded_implicitly() -> std::expected<void, ZHLN::Test::TestFailure> {
             auto engine = MakeHeadlessEngine();
             if (!engine) return {};
             auto& library = *engine->Assets();
@@ -56,7 +56,7 @@ struct EnvironmentImageTestSuite {
             return {};
         }
 
-        auto rejects_malformed_pixels_without_changing_cache() -> std::expected<void, ZHLN::ErrorCode> {
+        auto rejects_malformed_pixels_without_changing_cache() -> std::expected<void, ZHLN::Test::TestFailure> {
             auto engine = MakeHeadlessEngine();
             if (!engine) return {};
             auto& library = *engine->Assets();
@@ -67,8 +67,8 @@ struct EnvironmentImageTestSuite {
             const auto firstPixels = library.EnvironmentPixels("lighting");
             if (!firstInfo.HasValue() || firstPixels.size != 8u ||
                 !ZHLN::Test::ExpectEq(firstPixels.data[0], 1.0f) ||
-                !ZHLN::Test::ExpectEq(firstInfo.value.width, 2u) ||
-                !ZHLN::Test::ExpectEq(firstInfo.value.height, 1u)) {
+                !ZHLN::Test::ExpectEq(firstInfo.Value().width, 2u) ||
+                !ZHLN::Test::ExpectEq(firstInfo.Value().height, 1u)) {
                 return std::unexpected(EnvironmentImageTestError::CacheFailed);
             }
 
@@ -86,22 +86,22 @@ struct EnvironmentImageTestSuite {
             return {};
         }
 
-        auto validates_prepared_sun_and_replacement() -> std::expected<void, ZHLN::ErrorCode> {
+        auto validates_prepared_sun_and_replacement() -> std::expected<void, ZHLN::Test::TestFailure> {
             auto engine = MakeHeadlessEngine();
             if (!engine) return {};
             auto& library = *engine->Assets();
             auto prepared = Pixels(2.0f);
             prepared.lightingRgba = Pixels(0.5f).rgba;
-            prepared.sun.emplace();
-            prepared.sun->direction  = {1.0f, 0.0f, 0.0f};
-            prepared.sun->irradiance = {2.0f, 1.0f, 0.5f};
+            prepared.hasSun        = true;
+            prepared.sun.direction  = {1.0f, 0.0f, 0.0f};
+            prepared.sun.irradiance = {2.0f, 1.0f, 0.5f};
             prepared.contentHash     = 42;
             if (!CacheEnv(library, "cooked", prepared)) {
                 return std::unexpected(EnvironmentImageTestError::CacheFailed);
             }
             auto invalid = Pixels(3.0f);
-            invalid.sun.emplace();
-            invalid.sun->direction = {1.0f, 0.0f, 0.0f};
+            invalid.hasSun        = true;
+            invalid.sun.direction = {1.0f, 0.0f, 0.0f};
             if (CacheEnv(library, "cooked", invalid)) {
                 return std::unexpected(EnvironmentImageTestError::InvalidRegistration);
             }

@@ -4,8 +4,9 @@
 #pragma once
 
 #include <Zahlen/Core/Description.hpp>
+// Same reason as CookError.hpp: the enum below is printed by its consumers.
+#include <Zahlen/Core/Reflection/EnumFormat.hpp>
 #include <Zahlen/Render/EnvironmentImage.hpp>
-#include <Zahlen/Core/ErrorCode.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -13,7 +14,7 @@
 #include <string_view>
 
 namespace ZHLN::COM {
-struct IAssetLibrary;
+struct IAssetFileProvider;
 }
 
 namespace ZHLN::FS {
@@ -37,12 +38,13 @@ enum class RadianceAssetError : uint8_t {
 // Offline/host-side codecs. Detect RGBE .hdr, legacy ZRD1, prepared ZRD2,
 // or JPEG by signature. Raw HDR and legacy ZRD1 are conditioned once here;
 // JPEG is left unchanged. ZRD2 copies already-prepared data without re-extracting.
-[[nodiscard]] auto DecodeRadiance(std::span<const std::byte> bytes) -> std::expected<EnvironmentImage, ErrorCode>;
+[[nodiscard]] auto DecodeRadiance(std::span<const std::byte> bytes) -> std::expected<EnvironmentImage, RadianceAssetError>;
 
 // Convenience for applications that source images from a mounted VFS asset.
 // Loading never accesses the host filesystem directly and never happens inside
-// RenderSystem.
-[[nodiscard]] auto ReadEnvironmentImage(const FS::VirtualFileSystem& vfs, std::string_view virtualPath) -> std::expected<EnvironmentImage, ErrorCode>;
-[[nodiscard]] auto ReadEnvironmentImage(const COM::IAssetLibrary& assets, std::string_view virtualPath) -> std::expected<EnvironmentImage, ErrorCode>;
+// RenderSystem: the provider is the host's, and one it never mounted simply
+// fails to open.
+[[nodiscard]] auto ReadEnvironmentImage(const FS::VirtualFileSystem& vfs, std::string_view virtualPath) -> std::expected<EnvironmentImage, RadianceAssetError>;
+[[nodiscard]] auto ReadEnvironmentImage(const COM::IAssetFileProvider& files, std::string_view virtualPath) -> std::expected<EnvironmentImage, RadianceAssetError>;
 
 } // namespace ZHLN::AssetCooking

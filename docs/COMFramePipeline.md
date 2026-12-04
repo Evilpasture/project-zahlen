@@ -50,6 +50,11 @@ A second AdvanceFrame or Tick while a frame is active returns
 FramePipelineError::FrameInProgress, without consuming additional clock time.
 A finish/cancel without a ready frame returns NoPendingFrame. Negative,
 infinite and NaN deltas are refused with InvalidDeltaTime. Zero is supported.
+`AdvanceFrame` and `FinishFrame` answer in `FramePipelineError`, not in the
+protocol's general `COM::Error`. A stage that fails for a reason this vocabulary
+does not name returns `FramePipelineError::SubsystemFailure`; the reason is then
+on the `FramePipeline` log channel, written at the point where the engine's own
+code was collapsed.
 CurrentFrame advances exactly once when a consumed frame completes or is
 cancelled, and once on a consumed frame-step failure, preserving the previous
 Tick failure-counting convention. CurrentFrame counts consumed frames. Invalid
@@ -78,7 +83,7 @@ AdvanceFrame still observe the previous committed world snapshot.
 ## Application layers
 
 A layer may implement `BeforeRender(COM::IEngine&, float dt)` as void or
-`std::expected<void, ErrorCode>`. Application executes it in registration order
+`std::expected<void, COM::Error>`. Application executes it in registration order
 after a successful AdvanceFrame and before FinishFrame. A typed failure or
 RequestClose at this seam cancels the pending presentation before reverse-order
 Stop hooks, while preserving the original typed failure.

@@ -42,7 +42,7 @@ struct CombatFXTestSuite {
         // ====================================================================
         // 1. Surface Response Presets & Impact Decal Spawning
         // ====================================================================
-        std::expected<void, ZHLN::ErrorCode> surface_presets_and_decal_instantiation() {
+        std::expected<void, ZHLN::Test::TestFailure> surface_presets_and_decal_instantiation() {
             auto engine      = CreateTestEngine();
             if (!ZHLN::Test::ExpectTrue(static_cast<bool>(engine))) {
                 return std::unexpected(CombatFXTestError::SystemInitFailed);
@@ -105,7 +105,7 @@ struct CombatFXTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> ballistic_tracer_progression_and_termination() {
+        std::expected<void, ZHLN::Test::TestFailure> ballistic_tracer_progression_and_termination() {
             auto engine      = CreateTestEngine();
             if (!ZHLN::Test::ExpectTrue(static_cast<bool>(engine))) {
                 return std::unexpected(CombatFXTestError::SystemInitFailed);
@@ -145,7 +145,7 @@ struct CombatFXTestSuite {
         // ====================================================================
         // 3. Shockwave Rings & Particle Drag/Gravity Simulation
         // ====================================================================
-        std::expected<void, ZHLN::ErrorCode> shockwave_rings_and_particle_physics() {
+        std::expected<void, ZHLN::Test::TestFailure> shockwave_rings_and_particle_physics() {
             auto engine      = CreateTestEngine();
             if (!ZHLN::Test::ExpectTrue(static_cast<bool>(engine))) {
                 return std::unexpected(CombatFXTestError::SystemInitFailed);
@@ -184,7 +184,7 @@ struct CombatFXTestSuite {
 
             return {};
         }
-        std::expected<void, ZHLN::ErrorCode> host_lifetimes_recovery_custom_presets_and_invalid_input() {
+        std::expected<void, ZHLN::Test::TestFailure> host_lifetimes_recovery_custom_presets_and_invalid_input() {
             using namespace ZHLN;
             auto engine = CreateTestEngine();
             if (!Test::ExpectTrue(static_cast<bool>(engine)))

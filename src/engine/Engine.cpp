@@ -22,6 +22,7 @@
 #include <Zahlen/Core/HashMap.hpp>
 #include <Zahlen/Core/Trace.hpp>
 #include <Zahlen/Engine/Components.hpp>
+#include <core/ErrorCode.hpp>
 #include <ecs/ECS.hpp>
 #include <ecs/EntityCommandBuffer.hpp>
 #include <ecs/EventBus.hpp>
@@ -35,7 +36,6 @@
 #include <engine/PrefabFactory.hpp>
 #include <engine/VisibilityState.hpp>
 #include <engine/World.hpp>
-#include <Zahlen/FileSystem/FileWatcher.hpp>
 #include <Zahlen/Input/Input.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Camera.hpp>
@@ -57,6 +57,7 @@
 #include <utility>
 #include <vector>
 #include "engine/EngineLog.hpp"
+#include <render/RenderOutcome.hpp>
 
 namespace ZHLN {
 
@@ -397,11 +398,12 @@ auto Engine::Configuration() const noexcept -> const EngineConfig& {
     return _impl->kernel->GetConfig();
 }
 
-void Engine::EvaluateInput(Engine& engine, float, FrameContext&) {
+auto Engine::EvaluateInput(Engine& engine, float, const FrameContext&) -> std::expected<void, ErrorCode> {
     engine._impl->kernel->InputFor().RefreshActionsForCurrentFrame(&engine._impl->world->GetEventBus());
+    return {};
 }
 
-void Engine::Present(Engine& engine, float dt, FrameContext& ctx) {
+auto Engine::Present(Engine& engine, float dt, const FrameContext&) -> std::expected<void, ErrorCode> {
     auto renderRes = RenderSystem::Update(engine, engine.Registry(), engine._impl->sceneData, engine._impl->poseUploads, dt);
     if (!renderRes && renderRes.error() == FrameResult::DeviceLost) {
         // One line and one DeviceLostCount increment per loss, emitted where the
@@ -416,10 +418,11 @@ void Engine::Present(Engine& engine, float dt, FrameContext& ctx) {
         engine.Render().DumpDeviceFaultReport();
         if (auto lostRes = engine.HandleDeviceLost(); !lostRes) {
             kLog.Error("Fatal: GPU device recovery failed: {}", lostRes.error());
-            ctx.error = lostRes.error();
             engine.Session().CloseWindow();
+            return lostRes;
         }
     }
+    return {};
 }
 
 namespace PrefabFactory {
@@ -435,14 +438,14 @@ auto CreateCylinder(Engine& engine, float radius, float height, const SpawnParam
 auto CreateCone(Engine& engine, float radius, float height, const SpawnParams& params) -> std::expected<Entity, ErrorCode> {
     return CreateConeInternal(engine.Render(), engine.Assets(), engine.Registry(), engine.Physics(), radius, height, params);
 }
-auto CreatePlane(Engine& engine, float extent, ZHLN::FVec4 color, const SpawnParams& params) -> std::expected<Entity, ErrorCode> {
-    return CreatePlaneInternal(engine.Render(), engine.Assets(), engine.Registry(), engine.Physics(), extent, color, params);
+auto CreatePlane(Engine& engine, float extent, const SpawnParams& params) -> std::expected<Entity, ErrorCode> {
+    return CreatePlaneInternal(engine.Render(), engine.Assets(), engine.Registry(), engine.Physics(), extent, params);
 }
 auto CreateBoxConfigured(Engine& engine, FVec3 halfExtents, const SpawnParams& params, bool buildBLAS) -> std::expected<Entity, ErrorCode> {
     return CreateBoxInternal(engine.Render(), engine.Assets(), engine.Registry(), engine.Physics(), halfExtents, params, buildBLAS);
 }
-auto CreatePlaneConfigured(Engine& engine, float extent, FVec4 color, const SpawnParams& params, bool buildBLAS) -> std::expected<Entity, ErrorCode> {
-    return CreatePlaneInternal(engine.Render(), engine.Assets(), engine.Registry(), engine.Physics(), extent, color, params, buildBLAS);
+auto CreatePlaneConfigured(Engine& engine, float extent, const SpawnParams& params, bool buildBLAS) -> std::expected<Entity, ErrorCode> {
+    return CreatePlaneInternal(engine.Render(), engine.Assets(), engine.Registry(), engine.Physics(), extent, params, buildBLAS);
 }
 auto CreateSphereConfigured(Engine& engine, float radius, const SpawnParams& params, bool buildBLAS) -> std::expected<Entity, ErrorCode> {
     return CreateSphereInternal(engine.Render(), engine.Assets(), engine.Registry(), engine.Physics(), radius, params, buildBLAS);
@@ -522,9 +525,6 @@ void Engine::ResetWorkerScratch() noexcept {
 }
 
 
-auto Engine::GetFileSystemWatcher() -> FS::FileSystemWatcher& {
-    return _impl->kernel->GetFileSystemWatcher();
-}
 auto Engine::GetUpdateGraph() -> SimGraph& {
     return *_impl->updateGraph;
 }
@@ -720,12 +720,20 @@ auto Engine::ProvokeDeviceLost() -> std::expected<void, ErrorCode> {
 }
 
 namespace {
-void ExecuteFrameRange(Engine& engine, const FramePlan& plan, size_t begin, size_t end, float dt, FrameContext& ctx) {
+auto ExecuteFrameRange(Engine& engine, const FramePlan& plan, size_t begin, size_t end, float dt, const FrameContext& ctx)
+    -> std::expected<void, ErrorCode> {
     const auto steps = plan.Steps();
-    for (size_t i = begin; i < end && !ctx.error; ++i) {
-        if (const auto run = steps[i].run)
-            run(engine, dt, ctx);
+    for (size_t i = begin; i < end; ++i) {
+        if (i >= steps.size()) {
+            break;
+        }
+        if (const auto run = steps[i].run) {
+            if (const auto step = run(engine, dt, ctx); !step) {
+                return std::unexpected(step.error());
+            }
+        }
     }
+    return {};
 }
 } // namespace
 
@@ -753,16 +761,15 @@ auto Engine::AdvanceFrame(float dt) -> std::expected<void, ErrorCode> {
     _impl->frameClock.Advance(static_cast<double>(dt));
     const FixedStepBatch batch = _impl->frameClock.ConsumeFixedSteps(kFixedStepDt, kMaxFixedSteps);
     _impl->activeFrameContext  = FrameContext {
-        .error      = std::nullopt,
         .fixedSteps = batch.steps,
         .alpha      = FrameAlpha {batch.alpha},
     };
     auto& ctx = _impl->activeFrameContext;
-    ExecuteFrameRange(*this, _impl->activeFramePlan, 0, _impl->frameBoundary, dt, ctx);
-    if (ctx.error) {
+    const auto executed = ExecuteFrameRange(*this, _impl->activeFramePlan, 0, _impl->frameBoundary, dt, ctx);
+    if (!executed) {
         _impl->frameStage = Stage::Idle;
         ++_impl->frameCounter;
-        return std::unexpected(*ctx.error);
+        return executed;
     }
     _impl->frameStage = Stage::Ready;
     return {};
@@ -774,12 +781,11 @@ auto Engine::FinishFrame() -> std::expected<void, ErrorCode> {
         return std::unexpected(COM::FramePipelineError::NoPendingFrame);
     _impl->frameStage = Stage::Rendering;
     auto& ctx         = _impl->activeFrameContext;
-    ExecuteFrameRange(*this, _impl->activeFramePlan, _impl->frameBoundary, _impl->activeFramePlan.Count(), _impl->activeFrameDt, ctx);
+    const auto executed =
+        ExecuteFrameRange(*this, _impl->activeFramePlan, _impl->frameBoundary, _impl->activeFramePlan.Count(), _impl->activeFrameDt, ctx);
     _impl->frameStage = Stage::Idle;
     ++_impl->frameCounter;
-    if (ctx.error)
-        return std::unexpected(*ctx.error);
-    return {};
+    return executed;
 }
 
 auto Engine::CancelFrame() -> std::expected<void, ErrorCode> {

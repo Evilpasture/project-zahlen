@@ -5,6 +5,7 @@
 #include "vulkan/diagnostics/GPUAddressTracker.hpp"
 #include "vulkan/core/Extensions.hpp"
 #include <array>
+#include <core/ErrorCode.hpp>
 #include <cstddef>
 #include <cstring>
 #include <string>

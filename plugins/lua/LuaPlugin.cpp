@@ -15,6 +15,7 @@
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
+#include <Zahlen/COM/PluginServices.hpp>
 #include <algorithm>
 #include <cstdint>
 #include <expected>
@@ -22,16 +23,19 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <type_traits>
 
 namespace {
 
 using namespace ZHLN;
 
-[[nodiscard]] auto ToCom(std::expected<void, ErrorCode> result) noexcept -> COM::Result<void> {
+// IVirtualMachine declares Lua::Error, so a chunk's own failure crosses as
+// itself: no channel, no line, no erased code. This is the whole adapter.
+[[nodiscard]] auto ToCom(std::expected<void, Lua::Error> result) noexcept -> COM::Result<void, Lua::Error> {
     if (!result) {
         return result.error();
     }
-    return {};
+    return COM::Success;
 }
 
 class VirtualMachineObject final: public COM::Implements<VirtualMachineObject, Lua::IVirtualMachine> {
@@ -40,14 +44,14 @@ class VirtualMachineObject final: public COM::Implements<VirtualMachineObject, L
         _vm(std::move(vm)) {
     }
 
-    [[nodiscard]] static auto Create(Lua::Budget budget) noexcept -> COM::Result<VirtualMachineObject*> {
+    [[nodiscard]] static auto Create(Lua::Budget budget) noexcept -> COM::Result<VirtualMachineObject*, Lua::Error> {
         auto created = Lua::VirtualMachine::Create(budget);
         if (!created) {
             return created.error();
         }
         auto* instance = new (std::nothrow) VirtualMachineObject(std::move(*created));
         if (instance == nullptr) {
-            return COM::Error::AllocationFailed;
+            return Lua::Error::AllocationFailed;
         }
         return instance;
     }
@@ -56,7 +60,7 @@ class VirtualMachineObject final: public COM::Implements<VirtualMachineObject, L
         return _vm.IsValid();
     }
 
-    auto ExecuteStringRaw(COM::StringView code, COM::StringView chunkName) noexcept -> COM::Result<void> override {
+    auto ExecuteStringRaw(COM::StringView code, COM::StringView chunkName) noexcept -> COM::Result<void, Lua::Error> override {
         return ToCom(_vm.ExecuteString(std::string_view(code), std::string_view(chunkName)));
     }
 
@@ -77,35 +81,35 @@ class LuaPlugin final: public COM::Implements<LuaPlugin, COM::IAppLayer, Lua::IP
     // --- COM::IAppLayer (no game state to own) ------------------------------
 
     auto OnStart(COM::IEngine*) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
     auto OnTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
     auto OnBeforeRender(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
     auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
     void OnStop(COM::IEngine*) noexcept override {
     }
 
     // --- Lua::IPlugin --------------------------------------------------------
 
-    auto CreateVirtualMachineRaw(const COM::ChainInNode* config) noexcept -> COM::Result<Lua::IVirtualMachine*> override {
+    auto CreateVirtualMachineRaw(const COM::ChainInNode* config) noexcept -> COM::Result<Lua::IVirtualMachine*, Lua::Error> override {
         auto budget = _defaultBudget;
         const auto checked = COM::DispatchInChain<Lua::Budget>(config, [&](const Lua::Budget& value) noexcept {
             budget = value;
         });
         if (!checked.HasValue()) {
-            return checked.error;
+            return Lua::Error::InvalidArgument;
         }
         auto created = VirtualMachineObject::Create(budget);
         if (!created.HasValue()) {
-            return created.error;
+            return created.Error();
         }
-        return static_cast<Lua::IVirtualMachine*>(created.value);
+        return static_cast<Lua::IVirtualMachine*>(created.Value());
     }
 
   private:
@@ -118,11 +122,18 @@ namespace ZHLN::COM {
 
 ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
     Lua::Budget budget {};
-    const auto  checked = DispatchInChain<Lua::Budget>(config, [&](const Lua::Budget& value) noexcept {
-        budget = value;
-    });
+    [[maybe_unused]] PluginServices services {};
+    const auto checked = DispatchInChain<Lua::Budget, PluginServices>(
+        config,
+        [&]<typename T>(const T& value) noexcept {
+            if constexpr (std::is_same_v<T, PluginServices>) {
+                services = value;
+            } else {
+                budget = value;
+            }
+        });
     if (!checked.HasValue()) {
-        return checked.error;
+        return checked.Error();
     }
     auto* instance = new (std::nothrow) LuaPlugin(budget);
     if (instance == nullptr) {

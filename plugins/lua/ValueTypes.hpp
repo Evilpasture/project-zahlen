@@ -49,7 +49,7 @@ struct ValueTrait<ZHLN::Matrix<T, Rows, Cols, Alignment>> {
     static constexpr bool specialized = true;
     using Mat                         = ZHLN::Matrix<T, Rows, Cols, Alignment>;
 
-    static auto Read(Value reader) -> std::expected<Mat, ErrorCode> {
+    static auto Read(Value reader) -> std::expected<Mat, Error> {
         const auto lengthOpt = reader.SequenceLength();
         if (!lengthOpt)
             return std::unexpected(Error::TypeMismatch);
@@ -75,7 +75,7 @@ template <>
 struct ValueTrait<FVec3> {
     static constexpr bool specialized = true;
 
-    static auto Read(Value reader) -> std::expected<FVec3, ErrorCode> {
+    static auto Read(Value reader) -> std::expected<FVec3, Error> {
         if (const auto seqLenOpt = reader.SequenceLength()) {
             const size_t seqLen = *seqLenOpt;
             if (seqLen != 3u) {
@@ -109,7 +109,7 @@ template <>
 struct ValueTrait<FVec4> {
     static constexpr bool specialized = true;
 
-    static auto Read(Value reader) -> std::expected<FVec4, ErrorCode> {
+    static auto Read(Value reader) -> std::expected<FVec4, Error> {
         if (const auto seqLenOpt = reader.SequenceLength()) {
             const size_t seqLen = *seqLenOpt;
             if (seqLen != 4u) {
@@ -145,7 +145,7 @@ template <>
 struct ValueTrait<ZHLN::Quat> {
     static constexpr bool specialized = true;
 
-    static auto Read(Value reader) -> std::expected<ZHLN::Quat, ErrorCode> {
+    static auto Read(Value reader) -> std::expected<ZHLN::Quat, Error> {
         if (const auto seqLenOpt = reader.SequenceLength()) {
             const size_t seqLen = *seqLenOpt;
             if (seqLen != 4u) {

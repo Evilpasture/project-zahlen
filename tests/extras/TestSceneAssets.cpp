@@ -22,20 +22,24 @@
 #include <cmath>
 
 namespace {
+// Every suite here needs a host context as well as an engine: prefabs are
+// loaded by the host's provider and importer registry, never by the engine.
 auto SceneEngine() {
-    return ZHLN::Test::Scene::CreateHeadlessEngine("COM scene");
+    return ZHLN::Test::Scene::CreateHostEngine("COM scene");
 }
 struct SceneAssetsSuite {
     struct Tests {
 #if defined(ZHLN_TEST_SCENE_DOCUMENTS)
-        std::expected<void, ZHLN::ErrorCode> document_read_and_com_load_preserve_old_world_on_invalid_input() {
+        std::expected<void, ZHLN::Test::TestFailure> document_read_and_com_load_preserve_old_world_on_invalid_input() {
             using namespace ZHLN;
             using Test::ExpectEq;
             using Test::ExpectTrue;
             auto created = SceneEngine();
             if (!ExpectTrue(created.has_value()))
                 return {};
-            auto            engine = std::move(*created);
+            auto session = std::move(*created);
+            auto engine  = std::move(session.engine);
+            auto& host   = *session.assets;
             const auto      path   = std::filesystem::temp_directory_path() /
                                      ("zahlen-scene-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".toml");
             Scene::Document doc;
@@ -49,7 +53,7 @@ struct SceneAssetsSuite {
             ExpectTrue(parsed.has_value());
             if (parsed)
                 ExpectEq(parsed->entities[0].name, std::string("logic"));
-            ExpectTrue(Tools::LoadSceneDocument(*engine.Get(), path, {.buildBLAS = false}));
+            ExpectTrue(Tools::LoadSceneDocument(*engine.Get(), host, path, {.buildBLAS = false}));
             const auto saved = engine->Entities()->EntitiesWith<Components::SceneSourceComponent>();
             ExpectEq(saved.size(), static_cast<size_t>(2));
             doc.entities.push_back({.shape = Scene::ShapeKind::Prefab, .source = "not/prepared.glb"});
@@ -57,7 +61,7 @@ struct SceneAssetsSuite {
                 std::ofstream out(path);
                 out << ReflectTOML::Serialize(doc);
             }
-            ExpectTrue(!Tools::LoadSceneDocument(*engine.Get(), path, {.buildBLAS = false}));
+            ExpectTrue(!Tools::LoadSceneDocument(*engine.Get(), host, path, {.buildBLAS = false}));
             if (!saved.empty()) {
                 ExpectTrue(engine->Entities()->IsAlive(saved[0]));
             }
@@ -65,7 +69,7 @@ struct SceneAssetsSuite {
                 std::ofstream out(path);
                 out << "not = [ valid";
             }
-            ExpectTrue(!Tools::LoadSceneDocument(*engine.Get(), path, {.buildBLAS = false}));
+            ExpectTrue(!Tools::LoadSceneDocument(*engine.Get(), host, path, {.buildBLAS = false}));
             if (!saved.empty()) {
                 ExpectTrue(engine->Entities()->IsAlive(saved[0]));
             }
@@ -75,21 +79,22 @@ struct SceneAssetsSuite {
             return {};
         }
 #endif
-        std::expected<void, ZHLN::ErrorCode> explicit_raster_primitive_policy_survives_device_recreation() {
+        std::expected<void, ZHLN::Test::TestFailure> explicit_raster_primitive_policy_survives_device_recreation() {
             using namespace ZHLN;
             using Test::ExpectEq;
             using Test::ExpectTrue;
             auto created = SceneEngine();
             if (!ExpectTrue(created.has_value()))
                 return {};
-            auto       engine    = std::move(*created);
+            auto session = std::move(*created);
+            auto engine  = std::move(session.engine);
             auto&      graphics  = *engine->Graphics();
             auto&      assets    = *engine->Assets();
             const auto checkMesh = [&](const auto& shape) {
                 const auto result = graphics.CreateMesh(COM::InChain(shape), false);
                 if (ExpectTrue(result.HasValue())) {
-                    ExpectTrue(result.value.IsValid());
-                    graphics.DestroyMesh(result.value);
+                    ExpectTrue(result.Value().IsValid());
+                    graphics.DestroyMesh(result.Value());
                 }
             };
             checkMesh(COM::BoxMeshDesc {});
@@ -100,15 +105,15 @@ struct SceneAssetsSuite {
             {
                 const auto tet = graphics.CreateTetrahedronMesh(false);
                 if (ExpectTrue(tet.HasValue())) {
-                    ExpectTrue(tet.value.IsValid());
-                    graphics.DestroyMesh(tet.value);
+                    ExpectTrue(tet.Value().IsValid());
+                    graphics.DestroyMesh(tet.Value());
                 }
             }
             std::vector<Entity> spawned;
             const auto          spawn = [&](const auto& shape) {
-                const auto result = assets.SpawnVisualRaw(COM::InChain(shape), false);
-                if (ExpectTrue(result.HasValue()))
-                    spawned.push_back(result.value);
+                const Entity result = assets.SpawnVisualRaw(COM::InChain(shape), false);
+                if (ExpectTrue(result.IsValid()))
+                    spawned.push_back(result);
             };
             spawn(COM::BoxMeshDesc {});
             spawn(COM::PlaneMeshDesc {});
@@ -117,32 +122,34 @@ struct SceneAssetsSuite {
             spawn(COM::ConeMeshDesc {});
             ExpectEq(spawned.size(), size_t(5));
             // Spawning an identical primitive reuses the same cached AssetID.
-            const auto dupBox = assets.SpawnVisualRaw(COM::InChain(COM::BoxMeshDesc {}), false);
-            if (ExpectTrue(dupBox.HasValue())) {
+            const Entity dupBox = assets.SpawnVisualRaw(COM::InChain(COM::BoxMeshDesc {}), false);
+            if (ExpectTrue(dupBox.IsValid())) {
                 const auto* firstMesh = engine->Entities()->Get<Components::MeshComponent>(spawned[0]);
-                const auto* dupMesh   = engine->Entities()->Get<Components::MeshComponent>(dupBox.value);
+                const auto* dupMesh   = engine->Entities()->Get<Components::MeshComponent>(dupBox);
                 ExpectTrue(firstMesh && dupMesh && firstMesh->meshAsset == dupMesh->meshAsset);
             }
-            // Disengaged *MeshDesc::color does not overwrite MaterialConfig::baseColor.
+            // A procedural mesh is geometry: boxes with different materials
+            // share one mesh asset, and the material carries the tint.
             const FVec4 gunMetal {0.18f, 0.19f, 0.21f, 1.0f};
-            const auto  matBox = assets.SpawnVisualRaw(
+            const Entity matBox = assets.SpawnVisualRaw(
                 COM::InChain(
                     COM::BoxMeshDesc {.halfExtents = {0.5f, 0.5f, 0.5f}},
                     COM::MaterialConfig {.baseColor = gunMetal, .metallic = 0.7f, .roughness = 0.3f}
                 ),
                 false
             );
-            if (ExpectTrue(matBox.HasValue())) {
+            if (ExpectTrue(matBox.IsValid())) {
                 const auto* firstMesh = engine->Entities()->Get<Components::MeshComponent>(spawned[0]);
-                const auto* matMesh   = engine->Entities()->Get<Components::MeshComponent>(matBox.value);
-                ExpectTrue(firstMesh && matMesh && firstMesh->meshAsset != matMesh->meshAsset);
+                const auto* matMesh   = engine->Entities()->Get<Components::MeshComponent>(matBox);
+                ExpectTrue(firstMesh && matMesh && firstMesh->meshAsset == matMesh->meshAsset);
+                ExpectTrue(firstMesh && matMesh && firstMesh->materialAsset != matMesh->materialAsset);
                 if (matMesh) {
                     const auto matCfg = graphics.GetMaterial(matMesh->materialAsset);
                     ExpectTrue(matCfg.HasValue());
                     if (matCfg.HasValue()) {
-                        ExpectTrue(std::abs(matCfg.value.baseColor.x - gunMetal.x) < 1.0e-5f);
-                        ExpectTrue(std::abs(matCfg.value.baseColor.y - gunMetal.y) < 1.0e-5f);
-                        ExpectTrue(std::abs(matCfg.value.baseColor.z - gunMetal.z) < 1.0e-5f);
+                        ExpectTrue(std::abs(matCfg.Value().baseColor.x - gunMetal.x) < 1.0e-5f);
+                        ExpectTrue(std::abs(matCfg.Value().baseColor.y - gunMetal.y) < 1.0e-5f);
+                        ExpectTrue(std::abs(matCfg.Value().baseColor.z - gunMetal.z) < 1.0e-5f);
                     }
                 }
             }
@@ -154,20 +161,22 @@ struct SceneAssetsSuite {
                 ExpectTrue(mesh != nullptr);
                 if (mesh) {
                     const auto gpuMesh = engine->Graphics()->FindMesh(mesh->meshAsset);
-                    ExpectTrue(gpuMesh.HasValue() && gpuMesh.value.IsValid());
+                    ExpectTrue(gpuMesh.HasValue() && gpuMesh.Value().IsValid());
                 }
             }
             // Actual renderer recreation, but no draw is submitted by this state test.
             return {};
         }
-        std::expected<void, ZHLN::ErrorCode> scene_roundtrip_uses_capabilities_and_preserves_authored_state() {
+        std::expected<void, ZHLN::Test::TestFailure> scene_roundtrip_uses_capabilities_and_preserves_authored_state() {
             using namespace ZHLN;
             using Test::ExpectEq;
             using Test::ExpectTrue;
             auto created = SceneEngine();
             if (!ExpectTrue(created.has_value()))
                 return {};
-            auto            engine = std::move(*created);
+            auto session = std::move(*created);
+            auto engine  = std::move(session.engine);
+            auto& host   = *session.assets;
             Scene::Document doc;
             doc.camera.position         = {3, 4, 8};
             doc.camera.fov              = 72;
@@ -197,8 +206,8 @@ struct SceneAssetsSuite {
             );
             const auto oldCamera = engine->Entities()->SingletonEntity<Components::MainCameraTagComponent>();
             if (oldCamera.HasValue())
-                engine->Entities()->Detach<Components::MainCameraTagComponent>(oldCamera.value);
-            auto instance = Scene::Instantiate(*engine.Get(), doc, {.buildBLAS = false});
+                engine->Entities()->Detach<Components::MainCameraTagComponent>(oldCamera.Value());
+            auto instance = Scene::Instantiate(*engine.Get(), doc, host, {.buildBLAS = false});
             if (!instance)
                 Println("    Scene instantiate error: {}", instance.error());
             if (!ExpectTrue(instance.has_value()))
@@ -241,20 +250,22 @@ struct SceneAssetsSuite {
                 ExpectEq(parsed->lights[0].outerConeRadians, .6f);
             }
             engine->ClearScene();
-            auto again = Scene::Instantiate(*engine.Get(), out, {.buildBLAS = false});
+            auto again = Scene::Instantiate(*engine.Get(), out, host, {.buildBLAS = false});
             ExpectTrue(again.has_value());
             if (again)
                 ExpectEq(again->entities.size(), size_t(3));
             return {};
         }
-        std::expected<void, ZHLN::ErrorCode> cached_prefab_bounds_drive_one_kinematic_root_and_survive_extract() {
+        std::expected<void, ZHLN::Test::TestFailure> cached_prefab_bounds_drive_one_kinematic_root_and_survive_extract() {
             using namespace ZHLN;
             using Test::ExpectEq;
             using Test::ExpectTrue;
             auto created = SceneEngine();
             if (!ExpectTrue(created.has_value()))
                 return {};
-            auto  engine = std::move(*created);
+            auto session = std::move(*created);
+            auto engine  = std::move(session.engine);
+            auto& host   = *session.assets;
             auto& gfx    = *engine->Graphics();
             auto& assets = *engine->Assets();
             Println("    [scene prefab] creating mesh/material");
@@ -278,17 +289,17 @@ struct SceneAssetsSuite {
             }
             // Both parts alias one mesh; cache retirement must deduplicate it.
             Println("    [scene prefab] registering two parts");
-            const auto cached = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {.virtualPath = "scene/cached", .parts = parts}));
-            if (!ExpectTrue(cached.HasValue())) {
+            const uint64_t cached = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {.virtualPath = "scene/cached", .parts = parts}));
+            if (!ExpectTrue(cached != 0)) {
                 gfx.DestroyMesh(mesh);
                 return {};
             }
-            const auto bounds = assets.GetPrefabBounds(cached.value);
+            const auto bounds = assets.GetPrefabBounds(cached);
             ExpectTrue(bounds.HasValue());
             if (bounds.HasValue()) {
-                ExpectTrue(bounds.value.hasParts);
-                ExpectEq(bounds.value.min.y, -2.f);
-                ExpectEq(bounds.value.max.z, 3.f);
+                ExpectTrue(bounds.Value().hasParts);
+                ExpectEq(bounds.Value().min.y, -2.f);
+                ExpectEq(bounds.Value().max.z, 3.f);
             }
             ExpectTrue(!assets.GetPrefabBounds(0).HasValue());
             Scene::Document doc;
@@ -304,7 +315,7 @@ struct SceneAssetsSuite {
             for (auto& face: doc.entities[0].ambientCube)
                 face = {.2f, .3f, .4f, 1};
             Println("    [scene prefab] instantiate");
-            const auto instance = Scene::Instantiate(*engine.Get(), doc, {.buildBLAS = false});
+            const auto instance = Scene::Instantiate(*engine.Get(), doc, host, {.buildBLAS = false});
             if (!instance)
                 Println("    Scene prefab error: {}", instance.error());
             if (!ExpectTrue(instance.has_value()))
@@ -339,14 +350,16 @@ struct SceneAssetsSuite {
             }
             return {};
         }
-        std::expected<void, ZHLN::ErrorCode> invalid_dependencies_fail_before_mutating_camera_or_world() {
+        std::expected<void, ZHLN::Test::TestFailure> invalid_dependencies_fail_before_mutating_camera_or_world() {
             using namespace ZHLN;
             using Test::ExpectEq;
             using Test::ExpectTrue;
             auto created = SceneEngine();
             if (!ExpectTrue(created.has_value()))
                 return {};
-            auto       engine       = std::move(*created);
+            auto session = std::move(*created);
+            auto engine  = std::move(session.engine);
+            auto& host   = *session.assets;
             const auto beforeResult = engine->Entities()->EntitiesWith<Components::SceneSourceComponent>();
             const auto before       = beforeResult.size();
             const auto camera       = Scene::Extract(*engine.Get()).camera;
@@ -354,13 +367,13 @@ struct SceneAssetsSuite {
             doc.camera.position = {99, 99, 99};
             doc.entities.push_back({.name = "would_spawn", .shape = Scene::ShapeKind::Empty});
             doc.lights.push_back({.type = "NotALightType"});
-            auto bad = Scene::Instantiate(*engine.Get(), doc, {.buildBLAS = false});
+            auto bad = Scene::Instantiate(*engine.Get(), doc, host, {.buildBLAS = false});
             ExpectTrue(!bad.has_value());
             ExpectEq(engine->Entities()->EntitiesWith<Components::SceneSourceComponent>().size(), before);
             ExpectEq(Scene::Extract(*engine.Get()).camera.position.x, camera.position.x);
             doc.lights.clear();
             doc.entities.push_back({.shape = Scene::ShapeKind::Prefab, .source = "missing/not-loaded.glb"});
-            bad = Scene::Instantiate(*engine.Get(), doc, {.buildBLAS = false});
+            bad = Scene::Instantiate(*engine.Get(), doc, host, {.buildBLAS = false});
             ExpectTrue(!bad.has_value());
             ExpectTrue(!engine->Assets()->HasPrefab(engine->Assets()->PrefabHash("missing/not-loaded.glb")));
             ExpectEq(engine->Entities()->EntitiesWith<Components::SceneSourceComponent>().size(), before);
@@ -369,7 +382,7 @@ struct SceneAssetsSuite {
             doc.entities.push_back({.shape = Scene::ShapeKind::Box, .material = {.emissive = {3, 2, 1}}});
             Test::GraphicsRollbackProbe failing(*engine->Graphics());
             failing.SetFailMaterial(true);
-            bad = Scene::Instantiate(*engine->Entities(), *engine->Assets(), failing, *engine->Simulation(), doc, {.buildBLAS = false});
+            bad = Scene::Instantiate(*engine->Entities(), *engine->Assets(), failing, *engine->Simulation(), doc, host, {.buildBLAS = false});
             ExpectTrue(!bad.has_value());
             // Despawn is intentionally deferred by IEntities; cleanup remains Core-owned.
             const auto pending = engine->Entities()->EntitiesWith<Components::PendingDestroy>();
@@ -378,7 +391,7 @@ struct SceneAssetsSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> scene_instantiate_autoloads_uncached_prefab_through_registered_importer() {
+        std::expected<void, ZHLN::Test::TestFailure> scene_instantiate_autoloads_uncached_prefab_through_registered_importer() {
             using namespace ZHLN;
             using Test::ExpectEq;
             using Test::ExpectTrue;
@@ -392,37 +405,39 @@ struct SceneAssetsSuite {
                     return COM::StringView("scenemock");
                 }
 
-                auto LoadFromBytes(COM::IAssetLibrary*, COM::IGraphicsDevice*, COM::Span<const std::byte>, COM::StringView, const COM::ChainInNode*) noexcept
-                    -> COM::Result<uint64_t> override {
-                    return COM::Error::UnsupportedExtension;
+                auto LoadFromBytes(
+                    COM::IAssetFileProvider*, COM::IAssetLibrary*, COM::IGraphicsDevice*, COM::Span<const std::byte>, COM::StringView, const COM::ChainInNode*
+                ) noexcept -> COM::Result<uint64_t, COM::AssetImportError> override {
+                    return COM::AssetImportError::UnsupportedFeature;
                 }
 
                 auto LoadFromVirtualPath(
-                    COM::IAssetLibrary*     assets,
-                    COM::IGraphicsDevice*   graphics,
-                    COM::StringView         virtualPath,
-                    const COM::ChainInNode* options
-                ) noexcept -> COM::Result<uint64_t> override {
-                    if (assets == nullptr || graphics == nullptr)
-                        return COM::Error::NullArgument;
+                    COM::IAssetFileProvider* files,
+                    COM::IAssetLibrary*      assets,
+                    COM::IGraphicsDevice*    graphics,
+                    COM::StringView          virtualPath,
+                    const COM::ChainInNode*  options
+                ) noexcept -> COM::Result<uint64_t, COM::AssetImportError> override {
+                    if (files == nullptr || assets == nullptr || graphics == nullptr)
+                        return COM::AssetImportError::InvalidArgument;
                     ++loadCount;
                     const auto optRes = COM::DispatchInChain<COM::AssetImportOptions>(options, [&](const COM::AssetImportOptions& opt) noexcept {
                         if (!opt.buildBLAS)
                             forwardedOpt = true;
                     });
                     if (!optRes.HasValue())
-                        return optRes.error;
+                        return COM::AssetImportError::InvalidArgument;
 
-                    const MeshID mesh = Test::Scene::MakeBoxMesh(*graphics, {0.5f, 0.5f, 0.5f}, {0.8f, 0.4f, 0.2f, 1.0f}, false);
+                    const MeshID mesh = Test::Scene::MakeBoxMesh(*graphics, {0.5f, 0.5f, 0.5f}, false);
                     if (!mesh.IsValid())
-                        return COM::Error::AllocationFailed;
+                        return COM::AssetImportError::AllocationFailed;
                     const AssetID meshID = assets->AssetHash(virtualPath);
                     if (const auto reg = graphics->RegisterMesh(meshID, mesh); !reg.HasValue())
-                        return reg.error;
+                        return COM::AssetImportError::GraphicsError;
 
                     const MaterialID mat = Test::Scene::MakeMat(*graphics, COM::MaterialConfig {});
                     if (!mat.IsValid())
-                        return COM::Error::AllocationFailed;
+                        return COM::AssetImportError::AllocationFailed;
                     const MaterialID matID = assets->MaterialHash("scenemock://mat");
 
                     const std::array<COM::PrefabNodeInfo, 1> nodes {
@@ -458,12 +473,14 @@ struct SceneAssetsSuite {
             auto created = SceneEngine();
             if (!ExpectTrue(created.has_value()))
                 return {};
-            auto engine = std::move(*created);
+            auto session = std::move(*created);
+            auto engine  = std::move(session.engine);
+            auto& host   = *session.assets;
 
             auto importer = COM::Ref<SceneMockImporter>::Adopt(new (std::nothrow) SceneMockImporter());
             if (!ExpectTrue(static_cast<bool>(importer)))
                 return {};
-            ExpectTrue(engine->Assets()->RegisterImporter(importer.Get()).HasValue());
+            ExpectTrue(host.Register(importer.Get()).HasValue());
 
             Scene::Document doc;
             doc.entities.push_back({
@@ -474,7 +491,7 @@ struct SceneAssetsSuite {
                 .body      = Scene::BodyKind::None,
             });
 
-            const auto inst = Scene::Instantiate(*engine.Get(), doc, {.buildBLAS = false});
+            const auto inst = Scene::Instantiate(*engine.Get(), doc, host, {.buildBLAS = false});
             ExpectTrue(inst.has_value());
             ExpectEq(importer->loadCount, uint32_t {1});
             ExpectTrue(importer->forwardedOpt);
@@ -483,7 +500,7 @@ struct SceneAssetsSuite {
                 ExpectTrue(name != nullptr && std::string_view(name->name) == "autoloaded_prop");
             }
 
-            ExpectTrue(engine->Assets()->UnregisterImporter(importer.Get()));
+            ExpectTrue(host.Unregister(importer.Get()));
             return {};
         }
     };

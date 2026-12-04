@@ -10,7 +10,7 @@
 #include "vulkan/core/Instance.hpp"
 #include "vulkan/core/PhysicalDevice.hpp"
 #include <Zahlen/Core/Description.hpp>
-#include <Zahlen/Error.hpp>
+#include <core/Error.hpp>
 #include <cstdint>
 #include <optional>
 #include <span>

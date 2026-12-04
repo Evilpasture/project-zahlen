@@ -3,10 +3,9 @@
 #pragma once
 #include "GLTFOptions.hpp"
 #include <Zahlen/COM/AssetTypes.hpp>
-#include <Zahlen/COM/IAssetLibrary.hpp>
+#include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/COM/Types.hpp>
-#include <Zahlen/Core/ErrorCode.hpp>
-#include <Zahlen/FileSystem/VFS.hpp>
+#include <FileSystem/VFS.hpp>
 #include <Zahlen/Math/Geometry2D.hpp>
 #include <Zahlen/Render/Meshlet.hpp>
 #include <Zahlen/Render/SkeletalAnimation.hpp>
@@ -18,7 +17,15 @@
 #include <string>
 #include <vector>
 namespace ZHLN::GLTF {
-enum class ImportError : uint8_t { ParseFailed = 1, BufferReadFailed, InvalidDocument };
+enum class ImportError : uint8_t {
+    ParseFailed = 1,
+    FileNotFound ZHLN_ANNOTATION(ZHLN::Description<"The document or one of its external dependencies is not in the provider"> {}),
+    BufferReadFailed,
+    InvalidDocument,
+    UploadRejected ZHLN_ANNOTATION(ZHLN::Description<"The asset library rejected the upload: bad path, or a cached prefab disagrees with the document"> {}),
+    PrefabNotCached ZHLN_ANNOTATION(ZHLN::Description<"A replacement upload named a prefab the library does not have"> {}),
+    UploadFailed    ZHLN_ANNOTATION(ZHLN::Description<"A texture, mesh, morph target or material upload failed, and its COM code has no exact spelling here"> {}),
+};
 struct TextureDocument {
     Extent2D             extent {};
     bool                 isSRGB = true;
@@ -79,33 +86,35 @@ struct Document {
 };
 // All parse products own their CPU data; no cgltf pointer or input-byte borrow
 // survives this call. External .bin and image URIs resolve relative to
-// `virtualPath` strictly through the provided VFS (`assets` or `vfs`); self-
-// contained .glb / data-URI payloads succeed with a null VFS pointer.
+// `virtualPath` strictly through the provided file source (`files`, the host's
+// provider, or a core `vfs` for the cook tools); self-contained .glb / data-URI
+// payloads succeed with a null source.
 [[nodiscard]] auto Decode(
-    std::span<const uint8_t>  bytes,
-    std::string_view          virtualPath,
-    ImportOptions             options = {},
-    const COM::IAssetLibrary* assets  = nullptr
-) -> std::expected<Document, ErrorCode>;
+    std::span<const uint8_t>       bytes,
+    std::string_view               virtualPath,
+    ImportOptions                  options = {},
+    const COM::IAssetFileProvider* files   = nullptr
+) -> std::expected<Document, ImportError>;
 
 [[nodiscard]] auto Decode(
     std::span<const uint8_t>     bytes,
     std::string_view             virtualPath,
     ImportOptions                options,
     const FS::VirtualFileSystem* vfs
-) -> std::expected<Document, ErrorCode>;
+) -> std::expected<Document, ImportError>;
 
-// Strict VFS read: reads `virtualPath` and all relative external dependencies
-// through `assets` / `vfs`. Never touches the OS filesystem directly.
+// Strict read: reads `virtualPath` and all relative external dependencies
+// through `files` (the host's provider) or `vfs` (core, for cook tools). Never
+// touches the OS filesystem directly.
 [[nodiscard]] auto Read(
-    const COM::IAssetLibrary& assets,
-    std::string_view          virtualPath,
-    ImportOptions             options = {}
-) -> std::expected<Document, ErrorCode>;
+    const COM::IAssetFileProvider& files,
+    std::string_view               virtualPath,
+    ImportOptions                  options = {}
+) -> std::expected<Document, ImportError>;
 
 [[nodiscard]] auto Read(
     const FS::VirtualFileSystem& vfs,
     std::string_view             virtualPath,
     ImportOptions                options = {}
-) -> std::expected<Document, ErrorCode>;
+) -> std::expected<Document, ImportError>;
 } // namespace ZHLN::GLTF

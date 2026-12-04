@@ -4,7 +4,8 @@
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Math/Transform.hpp>
@@ -13,6 +14,15 @@
 #include <string>
 #include <utility>
 namespace ZHLN::Terrain {
+namespace {
+// The graphics device answers in COM::Error; this extension answers in its own
+// Error. An upload or a registration that the device refused is the same thing
+// here, and the reason is already in the log.
+[[nodiscard]] auto MapComError(const COM::Error /*err*/) noexcept -> Error {
+    return Error::UploadFailed;
+}
+} // namespace
+
 struct System::Impl {
     struct Tile {
         Entity     entity;
@@ -33,7 +43,7 @@ struct System::Impl {
         }
         tile.mesh = {};
     }
-    auto Refresh(Tile& tile) -> std::expected<void, ErrorCode> {
+    auto Refresh(Tile& tile) -> std::expected<void, Error> {
         auto&          entities = *engine->Entities();
         auto&          graphics = *engine->Graphics();
         const uint64_t gen      = engine->DeviceGeneration();
@@ -44,24 +54,24 @@ struct System::Impl {
             const auto& g     = tile.geometry;
             const auto  built = graphics.UploadMesh({.positions = g.positions, .tangentFrames = g.frames, .surfaces = g.surfaces}, tile.info.buildBLAS);
             if (!built.HasValue())
-                return std::unexpected(built.error);
-            tile.mesh             = built.value;
+                return std::unexpected(MapComError(built.Error()));
+            tile.mesh             = built.Value();
             tile.deviceGeneration = gen;
         }
         if (const auto reg = graphics.RegisterMesh(tile.meshID, tile.mesh); !reg.HasValue())
-            return std::unexpected(reg.error);
+            return std::unexpected(MapComError(reg.Error()));
         const auto* config    = entities.Get<TileComponent>(tile.entity);
         const float roughness = config ? config->roughness : tile.info.roughness;
         const float metallic  = config ? config->metallic : tile.info.metallic;
         if (!std::isfinite(roughness) || roughness < 0 || roughness > 1 || !std::isfinite(metallic) || metallic < 0 || metallic > 1)
             return std::unexpected(Error::InvalidData);
         COM::MaterialConfig cfg = graphics.FindMaterial(tile.materialID).HasValue()
-                                         ? graphics.FindMaterial(tile.materialID).value
+                                         ? graphics.FindMaterial(tile.materialID).Value()
                                          : COM::MaterialConfig::Basic();
         cfg.roughness = roughness;
         cfg.metallic  = metallic;
         if (const auto reg = graphics.RegisterMaterial(tile.materialID, cfg); !reg.HasValue())
-            return std::unexpected(reg.error);
+            return std::unexpected(MapComError(reg.Error()));
         return {};
     }
 };
@@ -86,7 +96,7 @@ void System::Start(COM::IEngine& engine) {
     Clear();
     _impl->engine = COM::Ref<COM::IEngine>(&engine);
 }
-auto System::Create(Geometry geometry, const CreateInfo& info) -> std::expected<Entity, ErrorCode> {
+auto System::Create(Geometry geometry, const CreateInfo& info) -> std::expected<Entity, Error> {
     if (!_impl || !_impl->engine)
         return std::unexpected(Error::NotStarted);
     const auto     n      = geometry.sampleCount;
@@ -108,7 +118,7 @@ auto System::Create(Geometry geometry, const CreateInfo& info) -> std::expected<
         Components::WorldTransformComponent {.world = world, .previous = world}, TileComponent {.roughness = info.roughness, .metallic = info.metallic}
     );
     if (entity == Entity {})
-        return std::unexpected(COM::Error::InvalidArgument);
+        return std::unexpected(Error::InvalidArgument);
     const auto identity = std::to_string(entity.index) + "_" + std::to_string(entity.generation);
     Impl::Tile tile {
         .entity     = entity,
@@ -117,7 +127,7 @@ auto System::Create(Geometry geometry, const CreateInfo& info) -> std::expected<
         .meshID     = HashAssetID("host_terrain_mesh_" + identity),
         .materialID = HashMaterialID("host_terrain_mat_" + identity)
     };
-    const auto fail = [&](ErrorCode error) -> std::expected<Entity, ErrorCode> {
+    const auto fail = [&](Error error) -> std::expected<Entity, Error> {
         _impl->ReleaseMesh(tile);
         engine.Graphics()->UnregisterMaterial(tile.materialID);
         entities.Despawn(entity);
@@ -128,23 +138,23 @@ auto System::Create(Geometry geometry, const CreateInfo& info) -> std::expected<
     if (!entities.Attach(
             entity, Components::MeshComponent {.meshAsset = tile.meshID, .materialAsset = tile.materialID, .cullRadius = tile.geometry.worldSize * 1.5f}
         ))
-        return fail(COM::Error::InvalidArgument);
+        return fail(Error::InvalidArgument);
     if (info.createPhysics) {
         const auto body = engine.Simulation()->CreateStaticBody(
             Physics::HeightField {.heights = tile.geometry.heights, .sampleCount = n, .worldSize = tile.geometry.worldSize},
             Physics::Pose {.position = info.position.Cast<double>()}
         );
         if (!body.HasValue())
-            return fail(body.error);
-        if (!entities.Attach(entity, Components::StaticBodyComponent {.bodyID = body.value})) {
-            engine.Simulation()->DestroyBody(body.value);
-            return fail(COM::Error::InvalidArgument);
+            return fail(MapComError(body.Error()));
+        if (!entities.Attach(entity, Components::StaticBodyComponent {.bodyID = body.Value()})) {
+            engine.Simulation()->DestroyBody(body.Value());
+            return fail(Error::InvalidArgument);
         }
     }
     _impl->tiles.push_back(std::move(tile));
     return entity;
 }
-auto System::BeforeRender(COM::IEngine& engine, float) -> std::expected<void, ErrorCode> {
+auto System::BeforeRender(COM::IEngine& engine, float) -> std::expected<void, Error> {
     if (!_impl || _impl->engine.Get() != &engine)
         return std::unexpected(Error::NotStarted);
     auto& entities = *engine.Entities();

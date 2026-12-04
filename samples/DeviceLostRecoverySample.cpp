@@ -21,8 +21,8 @@
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Engine/Clock.hpp>
-#include <Zahlen/Error.hpp>
-#include <Zahlen/FileSystem/Paths.hpp>
+#include <FileSystem/Paths.hpp>
+#include <Zahlen/HostAssets.hpp>
 #include <Zahlen/Input/Input.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Camera.hpp>
@@ -42,7 +42,6 @@
 #include <string_view>
 #include <vector>
 #include <Zahlen/COM/LoggerView.hpp>
-
 
 namespace {
 
@@ -103,30 +102,31 @@ void ClearArena(ZHLN::COM::IEngine& engine, std::span<const ZHLN::Entity> entiti
     gfx.environment.skyGround       = kSkyGround;
     engine.Graphics()->ApplySettings(gfx);
 
-    auto pushSpawned = [&]<typename BodyID>(const ZHLN::COM::Result<ZHLN::COM::Spawned<BodyID>>& spawned) {
-        if (spawned.HasValue() && spawned.value.entity != ZHLN::Entity {}) entities.push_back(spawned.value.entity);
+    auto pushSpawned = [&]<typename BodyID>(const ZHLN::COM::Spawned<BodyID>& spawned) {
+        if (spawned.entity.IsValid()) entities.push_back(spawned.entity);
     };
 
-    pushSpawned(assets.SpawnStatic(ZHLN::COM::PlaneMeshDesc {.extent = 24.0f, .color = ZHLN::FVec4 {0.32f, 0.34f, 0.38f, 1.0f}}));
+    pushSpawned(assets.SpawnStatic(ZHLN::COM::PlaneMeshDesc {.extent = 24.0f},
+        ZHLN::COM::MaterialConfig::Basic(ZHLN::FVec4 {0.32f, 0.34f, 0.38f, 1.0f})));
     pushSpawned(assets.SpawnStatic(
         ZHLN::COM::BoxMeshDesc {.halfExtents = {1.5f, 1.5f, 1.5f}},
         ZHLN::Physics::Pose {.position = {-3.0, 1.5, 0.0}},
-        ZHLN::COM::SpawnVisualOverride {.color = FVec4 {0.85f, 0.35f, 0.20f, 1.0f}, .roughness = 0.35f}
+        ZHLN::COM::MaterialConfig::Basic(FVec4 {0.85f, 0.35f, 0.20f, 1.0f}, 0.35f)
     ));
     pushSpawned(assets.SpawnStatic(
         ZHLN::COM::SphereMeshDesc {.radius = 1.25f},
         ZHLN::Physics::Pose {.position = {3.0, 1.25, 0.0}},
-        ZHLN::COM::SpawnVisualOverride {.color = FVec4 {0.20f, 0.55f, 0.85f, 1.0f}, .roughness = 0.20f, .metallic = 0.80f}
+        ZHLN::COM::MaterialConfig::Basic(FVec4 {0.20f, 0.55f, 0.85f, 1.0f}, 0.20f, 0.80f)
     ));
     pushSpawned(assets.SpawnStatic(
         ZHLN::COM::CylinderMeshDesc {.radius = 0.70f, .height = 3.0f},
         ZHLN::Physics::Pose {.position = {0.0, 1.5, -4.0}},
-        ZHLN::COM::SpawnVisualOverride {.color = FVec4 {0.30f, 0.70f, 0.40f, 1.0f}, .roughness = 0.45f}
+        ZHLN::COM::MaterialConfig::Basic(FVec4 {0.30f, 0.70f, 0.40f, 1.0f}, 0.45f)
     ));
     pushSpawned(assets.SpawnStatic(
         ZHLN::COM::ConeMeshDesc {.radius = 1.10f, .height = 2.4f},
         ZHLN::Physics::Pose {.position = {0.0, 1.2, 4.0}},
-        ZHLN::COM::SpawnVisualOverride {.color = FVec4 {0.90f, 0.75f, 0.20f, 1.0f}, .roughness = 0.40f}
+        ZHLN::COM::MaterialConfig::Basic(FVec4 {0.90f, 0.75f, 0.20f, 1.0f}, 0.40f)
     ));
 
     entities.push_back(ents.Spawn(
@@ -259,13 +259,22 @@ auto main(int argc, char* argv[]) -> int {
     }
 
     auto engine = std::move(*engineRes);
+
+    // The host owns the mounts and the formats. The engine caches what an
+    // importer registers and never sees a path -- there is nothing to hand it.
+    auto hostAssets = ZHLN::Host::HostAssets::Create();
+    if (!hostAssets) {
+        std::println(stderr, "Failed to create the host asset context.");
+        return EXIT_FAILURE;
+    }
+
     if (!engineConfig.headless) {
         engine->FocusWindow(engine->PrimaryWindow());
     }
     LoadedAppLayerPlugin freecam = LoadOptionalRuntimePlugin("freecam", engine->Logger());
     if (freecam.layer) {
         if (const auto started = freecam.layer->OnStart(engine.Get()); !started.HasValue()) {
-            ZHLN::COM::LoggerView {engine->Logger()}.Warn("Optional freecam plugin failed to start: {}", started.error);
+            ZHLN::COM::LoggerView {engine->Logger()}.Warn("Optional freecam plugin failed to start: {}", started.Error());
             freecam.layer = {};
             freecam.library.Close();
         }
@@ -274,7 +283,7 @@ auto main(int argc, char* argv[]) -> int {
     RecoveryContext ctx {.engine = engine.Get(), .arena = BuildArena(*engine)};
     uint64_t callbackToken = 0;
     if (const auto reg = engine->AddDeviceLostCallback(&OnDeviceLost, &ctx); reg.HasValue()) {
-        callbackToken = reg.value;
+        callbackToken = reg.Value();
     }
 
     const uint32_t autoProvokeFrame = EnvironmentU32("ZHLN_PROVOKE_DEVICE_LOST_FRAME");
@@ -306,7 +315,7 @@ auto main(int argc, char* argv[]) -> int {
         if ((f9Down && !f9WasDown) || signalNow || autoNow) {
             ZHLN::COM::Log(engine->Logger(), "Recreating graphics device on frame {} (gen={}).", engine->CurrentFrame(), engine->DeviceGeneration());
             if (auto lost = engine->RecreateGraphicsDevice(); !lost.HasValue()) {
-                ZHLN::COM::LoggerView{engine->Logger()}.Error("Recovery failed: {}", lost.error);
+                ZHLN::COM::LoggerView{engine->Logger()}.Error("Recovery failed: {}", lost.Error());
                 engine->RequestClose();
                 break;
             }
@@ -325,7 +334,7 @@ auto main(int argc, char* argv[]) -> int {
         }
         const auto result = engine->Tick(dt);
         if (!result.HasValue()) {
-            ZHLN::COM::LoggerView{engine->Logger()}.Error("frame failed: {}", result.error);
+            ZHLN::COM::LoggerView{engine->Logger()}.Error("frame failed: {}", result.Error());
             if (freecam.layer) {
                 freecam.layer->OnStop(engine.Get());
                 freecam.layer = {};

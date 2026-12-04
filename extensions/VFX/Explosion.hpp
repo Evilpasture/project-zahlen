@@ -23,9 +23,9 @@ class System {
     auto operator=(System&&) noexcept -> System&;
     System(const System&)                    = delete;
     auto operator=(const System&) -> System& = delete;
-    auto Start(COM::IEngine&) -> std::expected<void, ErrorCode>;
-    auto Spawn(const SpawnInfo&) -> std::expected<Entity, ErrorCode>;
-    auto BeforeRender(COM::IEngine&, float) -> std::expected<void, ErrorCode>;
+    auto Start(COM::IEngine&) -> std::expected<void, COM::Error>;
+    auto Spawn(const SpawnInfo&) -> std::expected<Entity, COM::Error>;
+    auto BeforeRender(COM::IEngine&, float) -> std::expected<void, COM::Error>;
     void Remove(Entity);
     void Clear();
     void Stop(COM::IEngine&);

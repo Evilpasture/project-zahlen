@@ -244,7 +244,7 @@ struct RayTracedReflectionNoiseTestSuite {
         // contract: the glossy plate must change when the switch flips, its
         // jitter must advance between two on-frames, and the rough top of the
         // frame must stay still.
-        std::expected<void, ZHLN::ErrorCode> rtr_is_live_and_rough_surfaces_stay_still() {
+        std::expected<void, ZHLN::Test::TestFailure> rtr_is_live_and_rough_surfaces_stay_still() {
             auto engine = RayTracedReflectionNoiseTestSuite::CreateTestEngine();
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(ReflectionNoiseError::EngineInitFailed);
@@ -365,7 +365,7 @@ struct RayTracedReflectionNoiseTestSuite {
 
         // Spatial coherence of the deterministic Tier 2 cone-traced reflection
         // band over the on/off delta between RTR=1 and RTR=0.
-        std::expected<void, ZHLN::ErrorCode> rtr_reflection_band_is_spatially_coherent() {
+        std::expected<void, ZHLN::Test::TestFailure> rtr_reflection_band_is_spatially_coherent() {
             auto engine = RayTracedReflectionNoiseTestSuite::CreateTestEngine();
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(ReflectionNoiseError::EngineInitFailed);
@@ -419,7 +419,7 @@ struct RayTracedReflectionNoiseTestSuite {
         // Deterministic single-frame convergence: consecutive frames over the
         // glossy reflection band must already have ~0 running-mean residual on
         // frame 1 without requiring multi-frame temporal accumulation.
-        std::expected<void, ZHLN::ErrorCode> rtr_converges_deterministically_in_single_frame() {
+        std::expected<void, ZHLN::Test::TestFailure> rtr_converges_deterministically_in_single_frame() {
             auto engine = RayTracedReflectionNoiseTestSuite::CreateTestEngine();
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(ReflectionNoiseError::EngineInitFailed);
@@ -466,7 +466,7 @@ struct RayTracedReflectionNoiseTestSuite {
 
         // TLAS trace + on-screen radiance cache must produce clean clustered
         // reflections with zero isolated single-pixel ray debris or fireflies.
-        std::expected<void, ZHLN::ErrorCode> rtr_hybrid_ssr_and_tlas_have_no_ray_debris() {
+        std::expected<void, ZHLN::Test::TestFailure> rtr_hybrid_ssr_and_tlas_have_no_ray_debris() {
             auto engine = RayTracedReflectionNoiseTestSuite::CreateTestEngine();
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(ReflectionNoiseError::EngineInitFailed);

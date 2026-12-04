@@ -275,7 +275,7 @@ struct LocalStreamTestSuite {
     };
 
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> local_stream_echoes_bytes_and_honors_read_timeouts() {
+        std::expected<void, ZHLN::Test::TestFailure> local_stream_echoes_bytes_and_honors_read_timeouts() {
             ZHLN::TaskSystem::Scope taskScope {2, 64, ZHLN::kMinimumFiberStackSize};
             constexpr std::array<uint8_t, 8> request {0x5A, 0x48, 0x4C, 0x4E, 0x00, 0x01, 0xFE, 0xFF};
             std::string endpoint;

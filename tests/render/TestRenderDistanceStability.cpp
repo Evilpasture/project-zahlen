@@ -490,7 +490,7 @@ struct ZHLN_ANNOTATION(ZHLN::Test::Priority<100> {}) ZHLN_ANNOTATION(ZHLN::Test:
     // The scenario: PBR rings at 3..96 m, static stability, dolly sweep,
     // post-sweep parity.
     // ------------------------------------------------------------------------
-    static std::expected<void, ZHLN::ErrorCode> pbr_distance_stability() {
+    static std::expected<void, ZHLN::Test::TestFailure> pbr_distance_stability() {
         ZHLN::Test::SetTimeout(55);
 
         auto engine      = CreateTestEngine();
@@ -620,7 +620,7 @@ struct ZHLN_ANNOTATION(ZHLN::Test::Priority<100> {}) ZHLN_ANNOTATION(ZHLN::Test:
                 cameraPose.pitchDegrees = 0.0f;
                 cameraPose.fovDegrees   = kVerticalFovDeg;
             }))) {
-                return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
         }
 

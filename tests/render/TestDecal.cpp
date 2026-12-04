@@ -74,7 +74,7 @@ struct DecalTestSuite {
         // ====================================================================
         // 1. Decal Component Registration & System Parameter Assembly
         // ====================================================================
-        std::expected<void, ZHLN::ErrorCode> decal_component_registration_and_setup() {
+        std::expected<void, ZHLN::Test::TestFailure> decal_component_registration_and_setup() {
             auto engine      = CreateTestEngine(640, 480);
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(DecalTestError::EngineInitFailed);
@@ -123,7 +123,7 @@ struct DecalTestSuite {
         // ====================================================================
         // 2. Screen-Space Decal Projection & Surface Stamping Verification
         // ====================================================================
-        std::expected<void, ZHLN::ErrorCode> decal_surface_projection_and_pixel_verification() {
+        std::expected<void, ZHLN::Test::TestFailure> decal_surface_projection_and_pixel_verification() {
             auto engine      = CreateTestEngine(640, 480);
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(DecalTestError::EngineInitFailed);
@@ -148,7 +148,7 @@ struct DecalTestSuite {
                 cameraPose.fovDegrees   = 60.0f;
             });
             if (!ZHLN::Test::ExpectTrue(camOk)) {
-                return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
 
             // The extras rig must not fight the test's explicit camera
@@ -237,7 +237,7 @@ struct DecalTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> decal_bounding_box_volume_clipping() {
+        std::expected<void, ZHLN::Test::TestFailure> decal_bounding_box_volume_clipping() {
             auto engine      = CreateTestEngine(640, 480);
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(DecalTestError::EngineInitFailed);
@@ -253,7 +253,7 @@ struct DecalTestSuite {
                 cameraPose.fovDegrees   = 60.0f;
             });
             if (!ZHLN::Test::ExpectTrue(camOk)) {
-                return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
 
             // 1. Front Wall at Z = -2.0m (Inside decal projection volume)

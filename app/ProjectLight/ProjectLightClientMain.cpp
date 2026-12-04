@@ -9,7 +9,7 @@
 #include <ProjectLightClient/ClientConfig.hpp>
 #include <ProjectLightClient/LightProtocol.hpp>
 #include <Zahlen/App.hpp>
-#include <Zahlen/Error.hpp>
+#include <Zahlen/Core/Description.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -22,46 +22,52 @@
 #include <string_view>
 #include <vector>
 
+namespace ZHLN {
+// This executable's own pre-engine conditions. Each of these used to be prose in a
+// std::string: "set PROJECT_LIGHT_SCHEME...", "PROJECT_LIGHT_PORT ... is required".
+// None of it is data -- it is what went wrong, true of the configuration and known
+// at compile time -- so each is a name with an annotation, rendered from .rodata by
+// the one error line, and each is something a test can assert on. A sentence is not.
+enum class ClientLaunchError : uint8_t {
+    SchemeMissing ZHLN_ANNOTATION(
+        ZHLN::Description<"Set PROJECT_LIGHT_SCHEME in project-light.env, .env, or the process environment"> {}
+    ) = 1,
+    NoLaunchSettings ZHLN_ANNOTATION(
+        ZHLN::Description<"No connection settings or launch URL; configure PROJECT_LIGHT_SERVER and related PROJECT_LIGHT_* values"> {}
+    ),
+    ServerMissing ZHLN_ANNOTATION(ZHLN::Description<"PROJECT_LIGHT_SERVER (or the launch URL's server parameter) is required"> {}),
+    PortMissing ZHLN_ANNOTATION(ZHLN::Description<"PROJECT_LIGHT_PORT (or the launch URL's port parameter) is required"> {}),
+    ConnectRefused ZHLN_ANNOTATION(ZHLN::Description<"The client could not connect to the project-light server"> {}),
+};
+} // namespace ZHLN
+
 namespace {
 
 // The error category is specific to this executable; App carries the typed
-// outcome, and only main translates it to an OS status.
-enum class ProjectLightStartupError : uint8_t {
-    MissingScheme = 1,
-    MissingConnectionSettings,
-    MissingHost,
-    MissingPort,
-    ConnectFailed,
-};
+// outcome, and only main translates it to an OS status. Nothing here prints: the
+// advice a human needs is the failure's detail, so it travels with the failure and
+// main is the one place that writes a line. (It used to print here *and* in main,
+// which is two lines for one failure.)
 
-void PrintConfigError(std::string_view message) {
+// main's own early exits, before an AppFailure exists to carry the text.
+[[nodiscard]] auto Fail(std::string_view message) -> int {
     std::println(stderr, "project-light client: {}", message);
+    return EXIT_FAILURE;
 }
 
-auto PrepareClient(
-    const ZHLN::ProjectLight::ClientSettings& settings,
-    ZHLN::ProjectLight::ClientSession&        session
-) -> std::expected<void, ZHLN::ErrorCode> {
+// The static half only: everything that can be checked before a socket is opened.
+auto PrepareClient(const ZHLN::ProjectLight::ClientSettings& settings) -> std::expected<void, ZHLN::ClientLaunchError> {
     if (settings.launchScheme.empty()) {
-        PrintConfigError("set PROJECT_LIGHT_SCHEME in project-light.env, .env, or the process environment");
-        return std::unexpected(ProjectLightStartupError::MissingScheme);
+        return std::unexpected(ZHLN::ClientLaunchError::SchemeMissing);
     }
     if (!settings.launch.enabled) {
-        PrintConfigError("no connection settings or launch URL; configure PROJECT_LIGHT_SERVER and related PROJECT_LIGHT_* values");
-        return std::unexpected(ProjectLightStartupError::MissingConnectionSettings);
+        return std::unexpected(ZHLN::ClientLaunchError::NoLaunchSettings);
     }
     if (settings.launch.host.empty()) {
-        PrintConfigError("PROJECT_LIGHT_SERVER (or the launch URL's server parameter) is required");
-        return std::unexpected(ProjectLightStartupError::MissingHost);
+        return std::unexpected(ZHLN::ClientLaunchError::ServerMissing);
     }
     if (settings.launch.port == 0) {
-        PrintConfigError("PROJECT_LIGHT_PORT (or the launch URL's port parameter) is required");
-        return std::unexpected(ProjectLightStartupError::MissingPort);
-    }
-
-    if (auto connected = session.Connect(settings.launch); !connected) {
-        PrintConfigError(connected.error());
-        return std::unexpected(ProjectLightStartupError::ConnectFailed);
+        return std::unexpected(ZHLN::ClientLaunchError::PortMissing);
     }
     return {};
 }
@@ -70,14 +76,12 @@ auto PrepareClient(
 
 int main(int argc, char* argv[]) {
     if (argc < 0 || (argc > 0 && argv == nullptr)) {
-        PrintConfigError("invalid argc or argv");
-        return EXIT_FAILURE;
+        return Fail("invalid argc or argv");
     }
 
     auto settings = ZHLN::ProjectLight::LoadClientSettings();
     if (!settings) {
-        PrintConfigError(settings.error());
-        return EXIT_FAILURE;
+        return Fail(settings.error());
     }
 
     std::vector<std::string_view> rawArgs;
@@ -88,8 +92,7 @@ int main(int argc, char* argv[]) {
 
     auto filtered = ZHLN::ProjectLight::ExtractLaunchUrlArgs(rawArgs, settings->launch, settings->launchScheme);
     if (!filtered) {
-        PrintConfigError(filtered.error());
-        return EXIT_FAILURE;
+        return Fail(filtered.error());
     }
 
     std::vector<char*> filteredArgPointers;
@@ -99,18 +102,34 @@ int main(int argc, char* argv[]) {
     }
 
     ZHLN::ProjectLight::ClientSession session; // outlives Engine and its teardown hooks
-    const auto result = ZHLN::App({.appName = "Project Light Client"})
-                            .BeforeEngineCreate([&] { return PrepareClient(*settings, session); })
-                            .AddLayer(ZHLN::ProjectLight::Layer {.session = &session})
-                            .AddLayer(ZHLN::Character::Layer {})
-                            .AddLayer(ZHLN::CameraRig::Layer {})
-                            .Run(std::span<char* const>(filteredArgPointers));
-    if (!result) {
-        if (result.error().get<ZHLN::CommandLineError>()) {
-            PrintConfigError(std::format("invalid command line ({}); use --help for engine options", result.error()));
-        } else if (!result.error().get<ProjectLightStartupError>()) {
-            std::println(stderr, "Fatal project-light client error: {}", result.error());
+    ZHLN::App                           app({.appName = "Project Light Client"});
+    // Two halves, because there are two kinds of failure here: the configuration
+    // checks are this executable's static conditions (its own enum, rendered by the
+    // seam while it is still typed), and a refused connection is a runtime datum the
+    // socket reported, which no enumerator can hold.
+    app.BeforeEngineCreate([&]() -> std::expected<void, ZHLN::AppFailure> {
+        if (auto prepared = PrepareClient(*settings); !prepared) {
+            return std::unexpected(ZHLN::AppFailure::From(ZHLN::AppError::PreparationFailed, prepared.error()));
         }
+        if (auto connected = session.Connect(settings->launch); !connected) {
+            return std::unexpected(ZHLN::AppFailure(
+                ZHLN::AppError::PreparationFailed,
+                ZHLN::ErrorSummary::Of(ZHLN::ClientLaunchError::ConnectRefused),
+                std::string(connected.error())
+            ));
+        }
+        return {};
+    });
+    // The mirror resolves names through the app's provider: it is the host's
+    // asset context, owned here, and it outlives the run.
+    session.SetAssetProvider(app.Files());
+    app.AddLayer(ZHLN::ProjectLight::Layer {.session = &session})
+        .AddLayer(ZHLN::Character::Layer {})
+        .AddLayer(ZHLN::CameraRig::Layer {});
+    const auto result = app.Run(std::span<char* const>(filteredArgPointers));
+    if (!result) {
+        // One line, and it carries the detail the failure was built with.
+        std::println(stderr, "project-light client: {}", result.error());
         return EXIT_FAILURE;
     }
     return EXIT_SUCCESS;

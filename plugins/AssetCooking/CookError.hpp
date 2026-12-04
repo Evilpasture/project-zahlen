@@ -9,6 +9,10 @@
 // one baker (e.g. FontBake) does not drag in every other baker's headers.
 
 #include <Zahlen/Core/Description.hpp>
+// An annotated enum is a printable one: the formatter is part of the
+// vocabulary, not something each consumer has to find. zcook (utils/zcook)
+// prints these codes to stderr and includes nothing else for it.
+#include <Zahlen/Core/Reflection/EnumFormat.hpp>
 #include <cstdint>
 
 namespace ZHLN::AssetCooking {

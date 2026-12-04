@@ -51,8 +51,11 @@ set_target_properties(${TARGET_NAME} PROPERTIES
 # default argument, AsyncAssetFetcher.hpp names Validators / FetchID, and
 # the workers run on TaskSystem (ObjectPool lives in core). A consumer needs
 # core's include path, not just this archive.
+# DiskCache.hpp names FS::VirtualFileSystem, so the archive is part of the
+# interface: the engine DSO no longer exports it.
 target_link_libraries(${TARGET_NAME} PUBLIC
     zahlen_engine
+    zahlen_filesystem
 )
 
 # The transfer is the extra's business, not the consumer's: no public header

@@ -33,7 +33,7 @@ struct ClusteredLightingTestSuite {
     }
 
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> lit_scene_static_frame_stability() {
+        std::expected<void, ZHLN::Test::TestFailure> lit_scene_static_frame_stability() {
             auto engine      = CreateTestEngine(640, 480);
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(LightingRTTestError::EngineInitFailed);
@@ -96,7 +96,7 @@ struct ClusteredLightingTestSuite {
                     camera.fovDegrees   = 60.0f;
                 });
                 if (!ZHLN::Test::ExpectTrue(camOk)) {
-                    return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                    return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
                 }
             }
 
@@ -205,7 +205,7 @@ struct ClusteredLightingTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> point_light_cluster_culling_sweep() {
+        std::expected<void, ZHLN::Test::TestFailure> point_light_cluster_culling_sweep() {
             auto engine      = CreateTestEngine(320, 240);
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(LightingRTTestError::EngineInitFailed);
@@ -258,7 +258,7 @@ struct ClusteredLightingTestSuite {
                     camera.fovDegrees   = 60.0f;
                 });
                 if (!ZHLN::Test::ExpectTrue(camOk)) {
-                    return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                    return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
                 }
             }
 
@@ -425,7 +425,7 @@ struct ClusteredLightingTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> point_light_static_reference_no_history() {
+        std::expected<void, ZHLN::Test::TestFailure> point_light_static_reference_no_history() {
             auto engine      = CreateTestEngine(320, 240);
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(LightingRTTestError::EngineInitFailed);
@@ -477,7 +477,7 @@ struct ClusteredLightingTestSuite {
                     camera.fovDegrees   = 60.0f;
                 });
                 if (!ZHLN::Test::ExpectTrue(camOk)) {
-                    return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                    return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
                 }
             }
 
@@ -545,7 +545,7 @@ struct ClusteredLightingTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> multi_light_cluster_accumulation_and_chromatic_interaction() {
+        std::expected<void, ZHLN::Test::TestFailure> multi_light_cluster_accumulation_and_chromatic_interaction() {
             auto engine      = CreateTestEngine(640, 480);
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(LightingRTTestError::EngineInitFailed);
@@ -627,7 +627,7 @@ struct ClusteredLightingTestSuite {
                     camera.fovDegrees   = 60.0f;
                 });
                 if (!ZHLN::Test::ExpectTrue(camOk)) {
-                    return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                    return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
                 }
             }
 
@@ -788,7 +788,7 @@ struct ClusteredLightingTestSuite {
         // This test scans for cluster-aligned black pixels on surfaces known
         // to be visible in a full-bright reference of the same scene. Empty
         // background tiles must not be diagnosed as a lighting failure.
-        std::expected<void, ZHLN::ErrorCode> clustered_lighting_no_flat_black_tile() {
+        std::expected<void, ZHLN::Test::TestFailure> clustered_lighting_no_flat_black_tile() {
             // Use 640x480 to keep the test cheap; tile size = 40x53
             auto engine = CreateTestEngine(640, 480);
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
@@ -847,7 +847,7 @@ struct ClusteredLightingTestSuite {
                     camera.fovDegrees   = 60.0f;
                 });
                 if (!ZHLN::Test::ExpectTrue(camOk)) {
-                    return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                    return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
                 }
             }
 

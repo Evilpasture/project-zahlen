@@ -21,6 +21,7 @@
 #include <optional>
 #include <string_view>
 #include <utility>
+#include <core/ErrorBridge.hpp>
 namespace ZHLN::COM {
 static_assert(AuditInterfaceABI<ILogicWorld>());
 namespace {
@@ -107,13 +108,13 @@ template <typename NodeT>
         // only knows the node arrived as a Compound.
         built = node;
     }
-    return {};
+    return Success;
 }
 
 [[nodiscard]] auto VerifyCompoundAssets(const Physics::Compound& compound, uint32_t depth = 0U) noexcept -> Result<void> {
     if (depth >= Physics::kMaxCompoundDepth) return Error::InvalidArgument;
     for (size_t index = 0; index < compound.children.size; ++index) {
-        Result<void> childRes {};
+        Result<void> childRes = Success;
         (void)Physics::VisitCompoundChild<Physics::MeshAsset, Physics::Compound>(
             compound.children[index], [&]<typename S>(const Physics::Placed<S>& child) {
                 if constexpr (std::is_same_v<S, Physics::MeshAsset>) {
@@ -124,7 +125,7 @@ template <typename NodeT>
             });
         if (!childRes.HasValue()) return childRes;
     }
-    return {};
+    return Success;
 }
 
 [[nodiscard]] auto ParseConvexShapeChain(const ChainInNode* shapeChain) noexcept -> Result<Physics::ConvexShapeVariant> {
@@ -153,9 +154,9 @@ template <typename NodeT>
                 }
                 built = node;
             }
-            return {};
+            return Success;
         });
-    if (!chainRes.HasValue()) return chainRes.error;
+    if (!chainRes.HasValue()) return ToComError(chainRes.Error());
     if (shapeNodeCount != 1U || !built.has_value()) return Error::InvalidArgument;
     return *built;
 }
@@ -192,9 +193,9 @@ template <typename NodeT>
                 }
             }
             built = node;
-            return {};
+            return Success;
         });
-    if (!chainRes.HasValue()) return chainRes.error;
+    if (!chainRes.HasValue()) return ToComError(chainRes.Error());
     if (nodeCount != 1U || !built.has_value()) return Error::InvalidArgument;
     return *built;
 }
@@ -202,8 +203,8 @@ template <typename NodeT>
 } // namespace
 class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, ISimulation> {
   public:
-    LogicWorld(std::unique_ptr<World> world, PhysicsConfig config, Ref<ILogger> logger, Ref<IErrorRegistry> errors)
-        : m_world(std::move(world)), m_config(config), m_logger(std::move(logger)), m_errors(std::move(errors)) {
+    LogicWorld(std::unique_ptr<World> world, PhysicsConfig config, Ref<ILogger> logger)
+        : m_world(std::move(world)), m_config(config), m_logger(std::move(logger)) {
         // Standalone worlds (no engine around them) contribute their hub as
         // the ambient sink. Spawned inside a running engine the sink is
         // already the engine's -- installing ours would silently divert
@@ -218,9 +219,6 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
     }
     [[nodiscard]] ILogger* Logger() noexcept override {
         return m_logger.Get();
-    }
-    [[nodiscard]] IErrorRegistry* Errors() noexcept override {
-        return m_errors.Get();
     }
     IEntities* Entities() noexcept override;
     ISimulation* Simulation() noexcept override {
@@ -238,7 +236,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
         Flush();
         Sim().ClearContactEvents();
         Sim().Step(dt);
-        return {};
+        return Success;
     }
     void Flush() noexcept override {
         auto& r = Registry();
@@ -305,9 +303,9 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
         Physics::BodyID ignore
     ) const noexcept override {
         const auto parsed = ParseConvexShapeChain(shapeChain);
-        if (!parsed.HasValue()) return parsed.error;
+        if (!parsed.HasValue()) return ToComError(parsed.Error());
         if (!(maxDistance > 0.0F) || !std::isfinite(maxDistance)) return Error::InvalidArgument;
-        return Sim().ShapecastVariant(parsed.value, position, rotation, direction, maxDistance, ignore);
+        return Sim().ShapecastVariant(parsed.Value(), position, rotation, direction, maxDistance, ignore);
     }
 
     [[nodiscard]] IArrayView<Physics::BodyID>* BodiesInSphereRaw(DVec3 center, float radius) const noexcept override {
@@ -318,8 +316,8 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
         const ChainInNode* shapeChain, DVec3 position, Quat rotation
     ) const noexcept override {
         const auto parsed = ParseConvexShapeChain(shapeChain);
-        if (!parsed.HasValue()) return parsed.error;
-        return MakeArrayView<Physics::BodyID>(Sim().OverlapVariant(parsed.value, position, rotation));
+        if (!parsed.HasValue()) return ToComError(parsed.Error());
+        return MakeArrayView<Physics::BodyID>(Sim().OverlapVariant(parsed.Value(), position, rotation));
     }
 
     [[nodiscard]] Option<DVec3> BodyPosition(Physics::BodyID body) const noexcept override {
@@ -397,11 +395,11 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
         Physics::BodyID body1, Physics::BodyID body2, const ChainInNode* constraintChain
     ) noexcept override {
         const auto parsed = ParseConstraintChain(constraintChain);
-        if (!parsed.HasValue()) return parsed.error;
+        if (!parsed.HasValue()) return ToComError(parsed.Error());
         if (body1 == Physics::BodyID {} || body2 == Physics::BodyID {} || body1 == body2) {
             return Error::InvalidArgument;
         }
-        const auto created = Sim().CreateConstraintVariant(body1, body2, parsed.value);
+        const auto created = Sim().CreateConstraintVariant(body1, body2, parsed.Value());
         if (created == Physics::ConstraintID {}) return Error::InvalidArgument;
         return created;
     }
@@ -483,9 +481,9 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
                     ++shapeNodeCount;
                     return ParseShapeNode(node, builtShape);
                 }
-                return {};
+                return Success;
             });
-        if (!chainRes.HasValue()) return chainRes.error;
+        if (!chainRes.HasValue()) return ToComError(chainRes.Error());
         if (shapeNodeCount != 1U || !builtShape.has_value()) return Error::InvalidArgument;
 
         return std::visit(
@@ -498,7 +496,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
                             return Error::InvalidArgument;
                         }
                         const auto assetCheck = VerifyCompoundAssets(shape);
-                        if (!assetCheck.HasValue()) return assetCheck.error;
+                        if (!assetCheck.HasValue()) return ToComError(assetCheck.Error());
                     }
                     const auto created = Sim().CreateStaticBody(shape, pose, mods);
                     if (created == Physics::StaticBodyID {}) return Error::InvalidArgument;
@@ -543,9 +541,9 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
                     ++shapeNodeCount;
                     return ParseShapeNode(node, builtShape);
                 }
-                return {};
+                return Success;
             });
-        if (!chainRes.HasValue()) return chainRes.error;
+        if (!chainRes.HasValue()) return ToComError(chainRes.Error());
         if (shapeNodeCount != 1U || !builtShape.has_value()) return Error::InvalidArgument;
 
         return std::visit(
@@ -603,9 +601,9 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
                     ++shapeNodeCount;
                     return ParseShapeNode(node, builtShape);
                 }
-                return {};
+                return Success;
             });
-        if (!chainRes.HasValue()) return chainRes.error;
+        if (!chainRes.HasValue()) return ToComError(chainRes.Error());
         if (shapeNodeCount != 1U || !builtShape.has_value()) return Error::InvalidArgument;
 
         return std::visit(
@@ -662,9 +660,9 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
                         ++shapeNodeCount;
                         return ParseShapeNode(node, builtShape);
                     }
-                    return {};
+                    return Success;
                 });
-        if (!chainRes.HasValue()) return chainRes.error;
+        if (!chainRes.HasValue()) return ToComError(chainRes.Error());
         if (shapeNodeCount != 1U || !builtShape.has_value()) return Error::InvalidArgument;
 
         return std::visit(
@@ -750,7 +748,6 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
     Ref<ILogger>                         m_logger;
     ZHLN::LogSink                        m_previousSink {};
     bool                                 m_installedSink = false;
-    Ref<IErrorRegistry>                  m_errors;
 };
 
 IEntities* LogicWorld::Entities() noexcept {
@@ -759,7 +756,6 @@ IEntities* LogicWorld::Entities() noexcept {
 auto CreateLogicWorldRaw(
     const ChainInNode* configChain,
     ILogger* const     callerLogger,
-    IErrorRegistry*    callerErrors,
     const uint64_t     contractHash
 ) noexcept -> Result<ILogicWorld*> {
     if (contractHash != LogicWorldContractHash()) {
@@ -769,29 +765,26 @@ auto CreateLogicWorldRaw(
     const auto read = DispatchInChain<PhysicsConfig>(
         configChain, [&]<typename Node>(const Node& node) -> Result<void> {
             physics = node;
-            return {};
+            return Success;
         }
     );
     if (!read.HasValue())
-        return read.error;
+        return ToComError(read.Error());
     if (!physics.maxBodies || !physics.maxBodyPairs || !physics.maxContactConstraints || !physics.tempAllocatorSize)
         return Error::InvalidArgument;
     Ref<ILogger>        logger(callerLogger);
-    Ref<IErrorRegistry> errors(callerErrors);
+    // No registry is minted here. A logic world has no error model of its own:
+    // failures are typed in the Result the caller gets back, and a host that
+    // wants them logged passes the logger it already has.
     if (logger.Get() == nullptr) {
         auto made = CreateLogger();
-        if (!made) return made.error();
+        if (!made) return ToComError(made.error());
         logger = Ref<ILogger>(made->Get());
-    }
-    if (errors.Get() == nullptr) {
-        auto made = CreateErrorRegistry();
-        if (!made) return made.error();
-        errors = std::move(*made);
     }
     auto world = World::Create(physics, false);
     if (!world)
-        return world.error();
-    auto* object = new (std::nothrow) LogicWorld(std::move(*world), physics, std::move(logger), std::move(errors));
+        return ToComError(world.error());
+    auto* object = new (std::nothrow) LogicWorld(std::move(*world), physics, std::move(logger));
     if (!object)
         return Error::AllocationFailed;
     return static_cast<ILogicWorld*>(object);

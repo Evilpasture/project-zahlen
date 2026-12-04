@@ -10,7 +10,6 @@
 
 #include "TestsFramework.hpp"
 #include <Zahlen/Core/EnumFlags.hpp>
-#include <Zahlen/Core/ErrorCode.hpp>
 #include <cstdint>
 #include <expected>
 #include <type_traits>
@@ -82,7 +81,7 @@ namespace {
 
 struct EnumFlagsTestSuite {
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> compound_operators_mutate_in_place() {
+        std::expected<void, ZHLN::Test::TestFailure> compound_operators_mutate_in_place() {
             ZHLN::TexFlags flags = ZHLN::TexFlags::Srgb;
 
             flags |= ZHLN::TexFlags::Array;
@@ -103,7 +102,7 @@ struct EnumFlagsTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> enum_bit_mask_tracks_typed_enumerators() {
+        std::expected<void, ZHLN::Test::TestFailure> enum_bit_mask_tracks_typed_enumerators() {
             ZHLN::EnumBitMask<ZHLN::RenderPassStage> mask {};
             if (!mask.Empty()) {
                 return std::unexpected(FlagTestError::Failed);

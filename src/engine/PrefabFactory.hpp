@@ -3,13 +3,13 @@
 
 #pragma once
 
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Core/Optional.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <engine/ModelPrefab.hpp>
 #include <engine/PrefabSpawnParams.hpp>
-#include <Zahlen/Error.hpp>
+#include <core/Error.hpp>
 #include <expected>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
@@ -31,7 +31,7 @@ namespace ZHLN::PrefabFactory {
 
 auto CreateBox(Engine& engine, ZHLN::FVec3 halfExtents, const SpawnParams& params = {}) -> std::expected<Entity, ErrorCode>;
 
-auto CreatePlane(Engine& engine, float extent = 10.0f, ZHLN::FVec4 color = {0.6f, 0.6f, 0.6f, 1.0f}, const SpawnParams& params = {}) -> std::expected<Entity, ErrorCode>;
+auto CreatePlane(Engine& engine, float extent = 10.0f, const SpawnParams& params = {}) -> std::expected<Entity, ErrorCode>;
 
 auto CreateSphere(Engine& engine, float radius, const SpawnParams& params = {}) -> std::expected<Entity, ErrorCode>;
 auto CreateCylinder(Engine& engine, float radius, float height, const SpawnParams& params = {}) -> std::expected<Entity, ErrorCode>;

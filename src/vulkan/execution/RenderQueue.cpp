@@ -3,6 +3,7 @@
 
 #include "vulkan/execution/RenderQueue.hpp"
 #include "vulkan/Rendering.hpp"
+#include <core/ErrorCode.hpp>
 #include <memory>
 
 namespace ZHLN::Vk {

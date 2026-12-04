@@ -21,7 +21,7 @@
 
 namespace ZHLN::SVG {
 
-[[nodiscard]] inline auto ReadHostBytes(std::string_view path) noexcept -> std::expected<std::vector<uint8_t>, ErrorCode> {
+[[nodiscard]] inline auto ReadHostBytes(std::string_view path) noexcept -> std::expected<std::vector<uint8_t>, Error> {
     if (path.empty()) {
         return std::unexpected(Error::FileOpenFailed);
     }
@@ -46,7 +46,7 @@ namespace ZHLN::SVG {
     return bytes;
 }
 
-[[nodiscard]] inline auto LoadFontBytes(std::string_view path) noexcept -> std::expected<std::vector<uint8_t>, ErrorCode> {
+[[nodiscard]] inline auto LoadFontBytes(std::string_view path) noexcept -> std::expected<std::vector<uint8_t>, Error> {
     auto bytes = ReadHostBytes(path);
     if (!bytes || bytes->empty()) {
         return std::unexpected(Error::FontLoadFailed);
@@ -54,7 +54,7 @@ namespace ZHLN::SVG {
     return bytes;
 }
 
-[[nodiscard]] inline auto LoadFile(const Rasterizer& rasterizer, std::string_view path) noexcept -> std::expected<Document, ErrorCode> {
+[[nodiscard]] inline auto LoadFile(const Rasterizer& rasterizer, std::string_view path) noexcept -> std::expected<Document, Error> {
     auto bytes = ReadHostBytes(path);
     if (!bytes) {
         return std::unexpected(bytes.error());
@@ -62,7 +62,7 @@ namespace ZHLN::SVG {
     return rasterizer.LoadData(*bytes);
 }
 
-[[nodiscard]] inline auto LoadFile(std::string_view path, const Options& options = {}) noexcept -> std::expected<Document, ErrorCode> {
+[[nodiscard]] inline auto LoadFile(std::string_view path, const Options& options = {}) noexcept -> std::expected<Document, Error> {
     const Rasterizer rasterizer(options);
     return LoadFile(rasterizer, path);
 }
@@ -74,7 +74,7 @@ namespace ZHLN::SVG {
     uint32_t          height,
     FitMode           fit   = FitMode::Contain,
     AlphaMode         alpha = AlphaMode::Straight
-) noexcept -> std::expected<Raster, ErrorCode> {
+) noexcept -> std::expected<Raster, Error> {
     auto document = LoadFile(rasterizer, path);
     if (!document) {
         return std::unexpected(document.error());
@@ -89,7 +89,7 @@ namespace ZHLN::SVG {
     FitMode          fit     = FitMode::Contain,
     AlphaMode        alpha   = AlphaMode::Straight,
     const Options&   options = {}
-) noexcept -> std::expected<Raster, ErrorCode> {
+) noexcept -> std::expected<Raster, Error> {
     const Rasterizer rasterizer(options);
     return RasterizeFile(rasterizer, path, width, height, fit, alpha);
 }

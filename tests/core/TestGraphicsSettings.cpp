@@ -91,7 +91,7 @@ namespace {
 struct GraphicsSettingsSuite {
     GraphicsSettingsSuite() {
         // Suites mirror the framework layout used by TestECS: stateless setup,
-        // nested Tests struct, expected<void, ErrorCode> test methods.
+        // nested Tests struct, expected<void, SuiteError> test methods.
     }
     enum class GraphicsSettingsTestError : uint8_t {
         PresetDetectionFailed ZHLN_ANNOTATION(ZHLN::Description<"DetectPreset() did not report the tier the settings were configured for."> {}) =
@@ -108,7 +108,7 @@ struct GraphicsSettingsSuite {
         // The default model is not the Medium preset (Medium enables
         // screen-space reflections, the defaults do not), and both the
         // detected and the declared tier say so.
-        std::expected<void, ZHLN::ErrorCode> defaults_are_not_a_named_tier() {
+        std::expected<void, ZHLN::Test::TestFailure> defaults_are_not_a_named_tier() {
             const GraphicsSettings defaults {};
             if (!ZHLN::Test::ExpectEq(DetectPreset(defaults), QualityLevel::Custom)) {
                 return std::unexpected(GraphicsSettingsTestError::PresetDetectionFailed);
@@ -127,7 +127,7 @@ struct GraphicsSettingsSuite {
         }
 
         // --- 2. Higher tiers allocate at least as much as lower tiers ---------
-        std::expected<void, ZHLN::ErrorCode> tier_cost_is_ordered() {
+        std::expected<void, ZHLN::Test::TestFailure> tier_cost_is_ordered() {
             std::array<GraphicsSettings, kCostLadder.size()> rung {};
             for (size_t i = 0; i < kCostLadder.size(); ++i) {
                 ApplyPreset(rung[i], kCostLadder[i]);
@@ -170,7 +170,7 @@ struct GraphicsSettingsSuite {
         }
 
         // --- 3. Round-trip: ApplyPreset -> DetectPreset ------------------------
-        std::expected<void, ZHLN::ErrorCode> preset_round_trip_detection() {
+        std::expected<void, ZHLN::Test::TestFailure> preset_round_trip_detection() {
             for (const QualityLevel tier: kCostLadder) {
                 GraphicsSettings gfx {};
                 ApplyPreset(gfx, tier);
@@ -194,7 +194,7 @@ struct GraphicsSettingsSuite {
         }
 
         // --- 4. Detection reads the signature, and only the signature --------
-        std::expected<void, ZHLN::ErrorCode> tier_detection_reads_only_the_signature() {
+        std::expected<void, ZHLN::Test::TestFailure> tier_detection_reads_only_the_signature() {
             GraphicsSettings       gfx {};
             ApplyPreset(gfx, QualityLevel::High);
             const GraphicsSettings tuned = gfx;
@@ -232,7 +232,7 @@ struct GraphicsSettingsSuite {
         }
 
         // --- 5. Blit colour style is configuration, never a quality tier -----
-        std::expected<void, ZHLN::ErrorCode> blit_style_is_non_signature_configuration() {
+        std::expected<void, ZHLN::Test::TestFailure> blit_style_is_non_signature_configuration() {
             GraphicsSettings baseline {};
             GraphicsSettings styled {};
             ApplyPreset(styled, QualityLevel::High);
@@ -274,7 +274,7 @@ struct GraphicsSettingsSuite {
         }
 
         // --- 6. Custom is the absence of a preset, not a tier ------------------
-        std::expected<void, ZHLN::ErrorCode> custom_preset_is_noop() {
+        std::expected<void, ZHLN::Test::TestFailure> custom_preset_is_noop() {
             GraphicsSettings gfx {};
             ApplyPreset(gfx, QualityLevel::Ultra);
             const GraphicsSettings before = gfx;
@@ -295,7 +295,7 @@ struct GraphicsSettingsSuite {
         }
 
         // --- 7. ConfigEquals catches configuration changes ----------------------
-        std::expected<void, ZHLN::ErrorCode> config_equality_semantics() {
+        std::expected<void, ZHLN::Test::TestFailure> config_equality_semantics() {
             GraphicsSettings a {};
             GraphicsSettings b {};
 
@@ -331,7 +331,7 @@ struct GraphicsSettingsSuite {
         // Description annotation, so `{}` prints the identifier. This is the
         // log line RenderResources.cpp writes when the tier changes, spelled
         // the way a caller spells it.
-        std::expected<void, ZHLN::ErrorCode> quality_level_labels() {
+        std::expected<void, ZHLN::Test::TestFailure> quality_level_labels() {
             if (!(ZHLN::Test::ExpectEq(std::format("{}", QualityLevel::Low), "Low") &&
                   ZHLN::Test::ExpectEq(std::format("{}", QualityLevel::Medium), "Medium"))) {
                 return std::unexpected(GraphicsSettingsTestError::TierLabelFailed);

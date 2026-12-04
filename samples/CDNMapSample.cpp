@@ -19,11 +19,11 @@
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/ConfigCli.hpp>
-#include <Zahlen/Error.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Engine/Clock.hpp>
+#include <Zahlen/HostAssets.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Camera.hpp>
@@ -43,7 +43,6 @@
 #include <span>
 #include <string_view>
 #include <vector>
-
 
 namespace {
 
@@ -82,6 +81,15 @@ auto main(int argc, char* argv[]) -> int {
     }
 
     auto engine = std::move(*engineRes);
+
+    // The host owns the mounts and the formats. The engine caches what an
+    // importer registers and never sees a path -- there is nothing to hand it.
+    auto hostAssets = ZHLN::Host::HostAssets::Create();
+    if (!hostAssets) {
+        std::println(stderr, "Failed to create the host asset context.");
+        return EXIT_FAILURE;
+    }
+
     if (!engineConfig.headless) {
         engine->FocusWindow(engine->PrimaryWindow());
     }
@@ -104,7 +112,7 @@ auto main(int argc, char* argv[]) -> int {
     }
     ZHLN::COM::Log(engine->Logger(), "{} KiB", bytes->size() / 1024U);
 
-    auto doc = ZHLN::GLTF::Decode(std::span<const uint8_t>(*bytes), kAsset, {}, engine->Assets());
+    auto doc = ZHLN::GLTF::Decode(std::span<const uint8_t>(*bytes), kAsset, {}, hostAssets->Files());
     if (!doc) {
         ZHLN::Log<ZHLN::LogSeverity::Error>("glTF decode failed for '{}': {}", kAsset, doc.error());
         return EXIT_FAILURE;
@@ -118,7 +126,7 @@ auto main(int argc, char* argv[]) -> int {
     const std::vector<ZHLN::Entity> instances = engine->Assets()->Instantiate(
         asset->hash,
         !doc->animations.empty() ? ZHLN::COM::PrefabSpawnFlags::Animate : ZHLN::COM::PrefabSpawnFlags::None
-    ).value_or(std::vector<ZHLN::Entity> {});
+    );
     const auto written = static_cast<uint32_t>(instances.size());
     if (!doc->animations.empty() && !instances.empty()) {
         engine->Entities()->Attach(instances.front(), ZHLN::Animation::AnimatorComponent {.prefabAsset = ZHLN::AssetID {asset->hash}, .currentTrackIdx = 0, .currentLoop = true});
@@ -127,7 +135,7 @@ auto main(int argc, char* argv[]) -> int {
 
     FVec3 boundsMin {-1.0f, -1.0f, -1.0f};
     FVec3 boundsMax {1.0f, 1.0f, 1.0f};
-    if (const auto b = engine->Assets()->GetPrefabBounds(asset->hash); b.HasValue() && b.value.hasParts) { boundsMin = b.value.min; boundsMax = b.value.max; }
+    if (const auto b = engine->Assets()->GetPrefabBounds(asset->hash); b.HasValue() && b.Value().hasParts) { boundsMin = b.Value().min; boundsMax = b.Value().max; }
     const FVec3 center    = (boundsMin + boundsMax) * 0.5f;
     const float radius    = std::max((boundsMax - boundsMin).Length() * 0.5f, 1.0f);
     const float moveSpeed = std::clamp(radius * 0.35f, 8.0f, 400.0f);
@@ -195,7 +203,7 @@ auto main(int argc, char* argv[]) -> int {
 
         const auto result = engine->Tick(dt);
         if (!result.HasValue()) {
-            ZHLN::Log<ZHLN::LogSeverity::Error>("frame failed: {}", result.error);
+            ZHLN::Log<ZHLN::LogSeverity::Error>("frame failed: {}", result.Error());
             break;
         }
     }

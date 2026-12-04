@@ -5,7 +5,6 @@
 // suite/expectation API as the other core tests. Helpers and fixtures stay local.
 #include "TestsFramework.hpp"
 #include <Zahlen/Core/Optional.hpp>
-#include <Zahlen/Core/ErrorCode.hpp>
 #include <concepts>
 #include <cstdint>
 #include <expected>
@@ -161,7 +160,7 @@ enum class OptionalTestError : uint8_t {
 
 struct OptionalTestSuite {
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> empty_and_constexpr_reference_contract() {
+        std::expected<void, ZHLN::Test::TestFailure> empty_and_constexpr_reference_contract() {
             Ref empty;
             if (!ZHLN::Test::ExpectTrue(ConstexprSemantics()) || !ZHLN::Test::ExpectFalse(empty.has_value()) ||
                 !ZHLN::Test::ExpectEq(empty.begin(), empty.end()) || !ZHLN::Test::ExpectEq(empty.value_or(99), 99)) {
@@ -170,7 +169,7 @@ struct OptionalTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> assignment_copy_move_and_emplace_rebind() {
+        std::expected<void, ZHLN::Test::TestFailure> assignment_copy_move_and_emplace_rebind() {
             int firstValue  = 1;
             int secondValue = 2;
             Ref first       = firstValue;
@@ -206,7 +205,7 @@ struct OptionalTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> swap_and_reset_only_change_bindings() {
+        std::expected<void, ZHLN::Test::TestFailure> swap_and_reset_only_change_bindings() {
             int firstValue  = 1;
             int secondValue = 2;
             Ref first       = firstValue;
@@ -234,7 +233,7 @@ struct OptionalTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> const_wrapper_preserves_mutable_target_and_value_or_copies() {
+        std::expected<void, ZHLN::Test::TestFailure> const_wrapper_preserves_mutable_target_and_value_or_copies() {
             int       value               = 3;
             const Ref wrapper             = value;
             *wrapper                      = 7;
@@ -250,7 +249,7 @@ struct OptionalTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> reference_wrappers_and_derived_views_borrow_targets() {
+        std::expected<void, ZHLN::Test::TestFailure> reference_wrappers_and_derived_views_borrow_targets() {
             int                  value   = 4;
             Ref                  wrapped = std::ref(value);
             Optional<const int&> constWrapped(std::in_place, std::cref(value));
@@ -273,7 +272,7 @@ struct OptionalTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> owning_optional_lvalues_can_be_borrowed() {
+        std::expected<void, ZHLN::Test::TestFailure> owning_optional_lvalues_can_be_borrowed() {
             std::optional<Derived> owner(std::in_place);
             Optional<Base&>        borrowed = owner;
             borrowed->value                 = 9;
@@ -294,7 +293,7 @@ struct OptionalTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> transform_preserves_references_and_supports_immovable_results() {
+        std::expected<void, ZHLN::Test::TestFailure> transform_preserves_references_and_supports_immovable_results() {
             int       value = 3;
             const Ref ref   = value;
             auto      alias = ref.transform([](int& input) -> int& { return input; });
@@ -313,7 +312,7 @@ struct OptionalTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> monadic_callbacks_short_circuit_on_engagement() {
+        std::expected<void, ZHLN::Test::TestFailure> monadic_callbacks_short_circuit_on_engagement() {
             int       value = 3;
             const Ref ref   = value;
             Ref       empty;
@@ -346,7 +345,7 @@ struct OptionalTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> engaged_and_empty_views_iterate_at_most_once() {
+        std::expected<void, ZHLN::Test::TestFailure> engaged_and_empty_views_iterate_at_most_once() {
             int       value  = 5;
             const Ref ref    = value;
             int       visits = 0;
@@ -367,7 +366,7 @@ struct OptionalTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> function_and_array_references_need_no_returnable_value() {
+        std::expected<void, ZHLN::Test::TestFailure> function_and_array_references_need_no_returnable_value() {
             Optional<Function&> function = Increment;
             if (!ZHLN::Test::ExpectEq((*function)(4), 5) || !ZHLN::Test::ExpectEq(function.operator->(), std::addressof(Increment))) {
                 return std::unexpected(OptionalTestError::ConversionFailed);
@@ -383,7 +382,7 @@ struct OptionalTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> comparisons_follow_optional_value_semantics() {
+        std::expected<void, ZHLN::Test::TestFailure> comparisons_follow_optional_value_semantics() {
             int firstValue   = 2;
             int sameValue    = 2;
             int greaterValue = 3;
@@ -415,7 +414,7 @@ struct OptionalTestSuite {
         }
 
 #if defined(__cpp_exceptions)
-        std::expected<void, ZHLN::ErrorCode> empty_value_throws_bad_optional_access() {
+        std::expected<void, ZHLN::Test::TestFailure> empty_value_throws_bad_optional_access() {
             try {
                 (void) Ref {}.value();
             } catch (const std::bad_optional_access&) {

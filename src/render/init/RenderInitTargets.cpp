@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "render/RenderInternal.hpp"
-#include <Zahlen/Error.hpp>
+#include <core/Error.hpp>
 
 namespace ZHLN {
 

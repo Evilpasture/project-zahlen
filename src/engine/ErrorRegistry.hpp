@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include <Zahlen/Error.hpp>
+#include <core/Error.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Threading/Mutex.hpp>
 #include <cstdint>
@@ -50,12 +50,19 @@ class ErrorRegistry {
     void RecordDetail(ErrorCode code, LogSource source, std::string_view detail) noexcept;
 
     struct Detail {
-        ErrorCode   code {};
+        // The raw words of the recorded code. ErrorCode is only instantiated
+        // through ToErrorCode(), when a reader actually has an error.
+        uint32_t    categoryHash = 0;
+        uint32_t    codeValue    = 0;
         std::string file {};
         std::string function {};
         uint32_t    line   = 0;
         String32    channel {};
         std::string detail {};
+
+        [[nodiscard]] auto ToErrorCode() const noexcept -> ErrorCode {
+            return ErrorCode(categoryHash, codeValue);
+        }
     };
 
     // A copy: nullopt until something recorded a detail. Returning a pointer to

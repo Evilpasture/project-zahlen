@@ -9,11 +9,12 @@
 #include "vulkan/Rendering.hpp"
 
 #include <Zahlen/Core/Array.hpp>
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include "render/GpuLayout.hpp"
 #include "render/Material.hpp"
-#include <Zahlen/Error.hpp>
+#include <core/Error.hpp>
 #include <Zahlen/Render/Types.hpp>
 #include <Zahlen/Render/Vertex.hpp>
 #include <array>

@@ -3,6 +3,7 @@
 
 #include "render/pipelines/UIPipeline.hpp"
 #include <span>
+#include <render/RenderOutcome.hpp>
 
 namespace ZHLN::Pipelines {
 

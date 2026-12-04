@@ -11,7 +11,7 @@
 #include <string>
 
 namespace ZHLN::Tools {
-auto ReadSceneDocument(const std::filesystem::path& path) -> std::expected<Scene::Document, ErrorCode> {
+auto ReadSceneDocument(const std::filesystem::path& path) -> std::expected<Scene::Document, SceneDocumentError> {
     const auto ext = path.extension().string();
     if (ext == ".toml") {
         std::ifstream in(path, std::ios::binary);
@@ -32,14 +32,19 @@ auto ReadSceneDocument(const std::filesystem::path& path) -> std::expected<Scene
                     std::println(stderr, "[SceneDocument] '{}': {} ({})", path.string(), failure.detail, failure.code);
                 }
             }
-            return std::unexpected(failure.code);
+            return std::unexpected(SceneDocumentError::ParseFailed);
         }
         return std::move(*parsedDoc);
     }
 
     return std::unexpected(SceneDocumentError::UnsupportedFormat);
 }
-auto LoadSceneDocument(COM::IEngine& engine, const std::filesystem::path& path, Scene::InstantiateOptions options) -> bool {
+auto LoadSceneDocument(
+    COM::IEngine&          engine,
+    COM::IAssetImporters&  importers,
+    const std::filesystem::path& path,
+    Scene::InstantiateOptions    options
+) -> bool {
     const auto parsed = ReadSceneDocument(path);
     if (!parsed) {
         ZHLN::Log<ZHLN::LogSeverity::Error>("document '{}': {}", path.string(), parsed.error());
@@ -50,7 +55,7 @@ auto LoadSceneDocument(COM::IEngine& engine, const std::filesystem::path& path, 
         return false;
     }
     engine.ClearScene();
-    const auto instance = Scene::Instantiate(engine, *parsed, options);
+    const auto instance = Scene::Instantiate(engine, *parsed, importers, options);
     if (!instance) {
         engine.ClearScene();
         ZHLN::Log<ZHLN::LogSeverity::Error>("instantiate '{}': {}", path.string(), instance.error());

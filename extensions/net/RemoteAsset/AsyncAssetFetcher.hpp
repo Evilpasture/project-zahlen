@@ -6,8 +6,6 @@
 #include <RemoteAsset/DiskCache.hpp>
 #include <RemoteAsset/FetchSlotTable.hpp>
 
-#include <Zahlen/Error.hpp>
-
 #include <atomic>
 #include <cstdint>
 #include <expected>
@@ -41,9 +39,9 @@ class AsyncAssetFetcher {
 
     // The same cache validation/revalidation path, on the calling thread.
     auto FetchSync(std::string_view uri, ValidatorFn validator = Validators::AnyNonEmpty)
-        -> std::expected<FetchPayload, ErrorCode>;
+        -> std::expected<FetchPayload, FetchError>;
 
-    auto PollResult(FetchID handle) -> std::optional<std::expected<FetchPayload, ErrorCode>>;
+    auto PollResult(FetchID handle) -> std::optional<std::expected<FetchPayload, FetchError>>;
 
     void Cancel(FetchID handle);
 

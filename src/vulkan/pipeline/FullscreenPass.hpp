@@ -80,3 +80,4 @@ struct FullscreenPass {
 }
 
 #include "vulkan/pipeline/FullscreenPass.inl"
+#include <core/ErrorCode.hpp>

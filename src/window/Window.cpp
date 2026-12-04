@@ -8,8 +8,6 @@
 #include <window/Window.hpp>
 #include <array>
 #include <cctype>
-#include <filesystem>
-#include <fstream>
 #include <memory>
 
 #if defined(ZHLN_WINDOW_NATIVE_WIN32)
@@ -259,6 +257,8 @@ auto MapGLFWKey(int key) noexcept -> KeyCode {
     return glfwGetKey(win, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS || glfwGetKey(win, GLFW_KEY_RIGHT_CONTROL) == GLFW_PRESS;
 }
 
+// Name and extension are derived textually, never by opening the file: a drop
+// is a path the host may read, and the engine reads nothing.
 auto ReadDroppedFile(const char* path) -> FileDrop {
     FileDrop result;
     if (path == nullptr) {
@@ -266,33 +266,18 @@ auto ReadDroppedFile(const char* path) -> FileDrop {
     }
     result.sourcePath = path;
 
-    const std::filesystem::path p(path);
-    result.fileName = p.filename().string();
+    const size_t slash = result.sourcePath.find_last_of("/\\");
+    const size_t base  = slash == std::string::npos ? 0 : slash + 1;
+    result.fileName    = result.sourcePath.substr(base);
 
-    std::string ext = p.extension().string();
-    for (char& c: ext) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    const size_t dot = result.fileName.find_last_of('.');
+    if (dot != std::string::npos && dot + 1 < result.fileName.size()) {
+        std::string ext(result.fileName.substr(dot + 1));
+        for (char& c: ext) {
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+        result.format = std::move(ext);
     }
-    if (!ext.empty() && ext.front() == '.') {
-        ext.erase(ext.begin());
-    }
-    result.format = ext;
-
-    std::ifstream file(path, std::ios::binary | std::ios::ate);
-    if (!file) {
-        return result;
-    }
-    const std::streamsize size = file.tellg();
-    if (size <= 0) {
-        return result;
-    }
-    file.seekg(0, std::ios::beg);
-    result.data.resize(static_cast<size_t>(size));
-    if (!file.read(reinterpret_cast<char*>(result.data.data()), size)) {
-        result.data.clear();
-        return result;
-    }
-    result.byteSize = static_cast<uint64_t>(size);
     return result;
 }
 
@@ -476,7 +461,7 @@ Window::Window(const String32& title, uint32_t width, uint32_t height, bool full
         drops.reserve(static_cast<size_t>(count));
         for (int i = 0; i < count; ++i) {
             FileDrop d = ReadDroppedFile(paths[i]);
-            if (!d.data.empty()) {
+            if (!d.sourcePath.empty()) {
                 drops.push_back(std::move(d));
             }
         }

@@ -19,7 +19,9 @@
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
+#include <Zahlen/COM/PluginServices.hpp>
 #include <new>
+#include <type_traits>
 
 namespace ZHLN::Editor {
 
@@ -46,7 +48,7 @@ class EditorPlugin final : public COM::Implements<EditorPlugin, COM::IAppLayer> 
         // Editor::State is default-constructed as a member. The host obtains
         // the state (e.g. through its own editor context) and draws the
         // Hierarchy/Inspector panels against it each frame.
-        return {};
+        return COM::Success;
     }
 
     auto OnTick(COM::IEngine* engine, float) noexcept -> COM::Result<void> override {
@@ -54,22 +56,22 @@ class EditorPlugin final : public COM::Implements<EditorPlugin, COM::IAppLayer> 
             return COM::Error::NullArgument;
         }
         if (!_config.enabled || !_config.showUI) {
-            return {};
+            return COM::Success;
         }
         // Panel drawing needs a GUI::Frame, which the host supplies during its
         // UI pass (UIEditor.cpp calls DrawHierarchyPanel / DrawInspectorPanel
         // directly against the editor state). The layer gates on the config
         // flags here so a host can disable the editor without unloading it.
         (void)_state.selectedEntity;
-        return {};
+        return COM::Success;
     }
 
     auto OnBeforeRender(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     void OnStop(COM::IEngine*) noexcept override {
@@ -87,10 +89,18 @@ namespace ZHLN::COM {
 
 ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
     ZHLN::Editor::PluginConfig parsed {};
-    const auto               checked = DispatchInChain<ZHLN::Editor::PluginConfig>(
-        config, [&](const ZHLN::Editor::PluginConfig& value) noexcept { parsed = value; });
+    [[maybe_unused]] PluginServices services {};
+    const auto               checked = DispatchInChain<ZHLN::Editor::PluginConfig, PluginServices>(
+        config,
+        [&]<typename T>(const T& value) noexcept {
+            if constexpr (std::is_same_v<T, PluginServices>) {
+                services = value;
+            } else {
+                parsed = value;
+            }
+        });
     if (!checked.HasValue()) {
-        return checked.error;
+        return checked.Error();
     }
     auto* instance = new (std::nothrow) EditorPlugin(parsed);
     if (instance == nullptr) {

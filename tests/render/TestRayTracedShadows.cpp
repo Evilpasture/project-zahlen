@@ -29,7 +29,7 @@ struct RayTracedShadowsTestSuite {
     }
 
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> raytraced_shadow_occlusion_and_stability() {
+        std::expected<void, ZHLN::Test::TestFailure> raytraced_shadow_occlusion_and_stability() {
             auto engine      = CreateTestEngine(640, 480);
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(LightingRTTestError::EngineInitFailed);
@@ -75,7 +75,7 @@ struct RayTracedShadowsTestSuite {
                     camera.fovDegrees   = 60.0f;
                 });
                 if (!ZHLN::Test::ExpectTrue(camOk)) {
-                    return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+                    return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
                 }
             }
 

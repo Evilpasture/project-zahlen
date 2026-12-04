@@ -23,7 +23,6 @@
 // Nothing here is a global: whoever creates an engine decides where its
 // lines go.
 
-#include <Zahlen/COM/ErrorTypes.hpp>
 #include <Zahlen/COM/LoggerTypes.hpp>
 #include <format>
 #include <source_location>
@@ -108,9 +107,10 @@ inline void Log(ILogger* logger, const LogContext ctx, Args&&... args) noexcept 
     LogTo<S>(logger, {}, ctx, std::forward<Args>(args)...);
 }
 
-// Exported by libzahlen_engine. Accepts ConsoleSinkConfig and FileSinkConfig
-// chain nodes in `sinks`; when `sinks` is nullptr the hub gets one console
-// sink. The returned hub has one reference, already taken -- adopt it, do not
+// Exported by libzahlen_engine. Accepts ConsoleSinkConfig chain nodes in
+// `sinks`; when `sinks` is nullptr the hub gets one console sink. A file sink is
+// the host's: implement COM::ILogger over its own stream and AddSink it, so the
+// engine never opens or closes a file. The returned hub has one reference, already taken -- adopt it, do not
 // AddRef it.
 ZHLN_API auto CreateLoggerRaw(
     LogLevel           level        = LogLevel::Moderate,
@@ -123,16 +123,16 @@ static_assert(AuditFunctionABI<&CreateLoggerRaw>(), "CreateLoggerRaw violates th
 [[nodiscard]] inline auto CreateLogger(
     LogLevel           level = LogLevel::Moderate,
     const ChainInNode* sinks = nullptr
-) noexcept -> std::expected<Ref<ILoggerHub>, ErrorCode> {
+) noexcept -> std::expected<Ref<ILoggerHub>, Error> {
     const Result<ILoggerHub*> created = CreateLoggerRaw(level, sinks);
-    if (!created.HasValue()) return std::unexpected(created.error);
-    return Ref<ILoggerHub>::Adopt(created.value);
+    if (!created.HasValue()) return std::unexpected(created.Error());
+    return Ref<ILoggerHub>::Adopt(created.Value());
 }
 
 template <ChainPayload... SinkTs>
     requires (sizeof...(SinkTs) > 0)
 [[nodiscard]] inline auto CreateLogger(LogLevel level, const SinkTs&... sinks) noexcept
-    -> std::expected<Ref<ILoggerHub>, ErrorCode> {
+    -> std::expected<Ref<ILoggerHub>, Error> {
     return CreateLogger(level, InChain(sinks...));
 }
 

@@ -6,14 +6,15 @@
 #include <Terrain/TerrainComponents.hpp>
 #include <Zahlen/Audio/AudioTypes.hpp>
 #include <Zahlen/Core/Array.hpp>
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Physics/PhysicsIDs.hpp>
 #include <Zahlen/Core/COM/Types.hpp>
-#include <Zahlen/Core/ErrorCode.hpp>
 #include <Zahlen/Core/Format.hpp>
 #include <Zahlen/Core/HashMap.hpp>
 #include <Zahlen/Core/ResourceID.hpp>
 #include <Zahlen/ECS/Entity.hpp>
-#include <Zahlen/FileSystem/FileWatcher.hpp>
+#include <FileSystem/FileWatcher.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Physics/PhysicsIDs.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
@@ -74,20 +75,20 @@ template <typename ID>
 void VerifyCOMWrappers(const ID& validSample) {
     const ZHLN::COM::Result<ID> failed {ZHLN::COM::Error::InvalidArgument};
     ZHLN::Test::ExpectFalse(failed.HasValue());
-    ZHLN::Test::ExpectFalse(failed.value.IsValid());
+    ZHLN::Test::ExpectFalse(failed.Value().IsValid());
     ZHLN::Test::ExpectEq(failed.ValueOr(ID {}), ID {});
 
     const ZHLN::COM::Result<ID> ok {validSample};
     ZHLN::Test::ExpectTrue(ok.HasValue());
-    ZHLN::Test::ExpectEq(ok.value, validSample);
+    ZHLN::Test::ExpectEq(ok.Value(), validSample);
 
     const ZHLN::COM::Option<ID> empty {};
     ZHLN::Test::ExpectFalse(empty.HasValue());
-    ZHLN::Test::ExpectFalse(empty.value.IsValid());
+    ZHLN::Test::ExpectFalse(empty.Value().IsValid());
 
     const ZHLN::COM::Option<ID> present {validSample};
     ZHLN::Test::ExpectTrue(present.HasValue());
-    ZHLN::Test::ExpectEq(present.value, validSample);
+    ZHLN::Test::ExpectEq(present.Value(), validSample);
 }
 
 template <typename ID>
@@ -121,7 +122,7 @@ void VerifyContainersAndMaps(const ID& idA, const ID& idB) {
 
 struct IDSemanticsTestSuite {
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> default_init_and_sentinels_across_all_id_families() {
+        std::expected<void, ZHLN::Test::TestFailure> default_init_and_sentinels_across_all_id_families() {
             VerifyDefaultInvalidAndValid(ZHLN::AssetID {42});
             VerifyDefaultInvalidAndValid(ZHLN::MaterialID {7});
             VerifyDefaultInvalidAndValid(ZHLN::CollisionAssetID {9});
@@ -162,7 +163,7 @@ struct IDSemanticsTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> com_result_option_containers_and_formatting() {
+        std::expected<void, ZHLN::Test::TestFailure> com_result_option_containers_and_formatting() {
             VerifyCOMWrappers(ZHLN::AssetID {123});
             VerifyCOMWrappers(ZHLN::MaterialID {456});
             VerifyCOMWrappers(ZHLN::CollisionAssetID {789});

@@ -124,7 +124,7 @@ struct IEntities : IObject {
     template <Component T>
     [[nodiscard]] auto GetSingleton() const noexcept -> T* {
         const auto entity = SingletonEntity<T>();
-        return entity.HasValue() ? Get<T>(entity.value) : nullptr;
+        return entity.HasValue() ? Get<T>(entity.Value()) : nullptr;
     }
     template <Component T, typename Fn>
     auto Patch(Entity entity, Fn&& patch) noexcept -> bool {

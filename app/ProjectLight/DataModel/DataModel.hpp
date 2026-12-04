@@ -307,12 +307,13 @@ class Instance: public RefTarget<Instance> {
 
     // ECS entities are optional implementation bindings, not Instance IDs.
     // They remain generation-safe and are deliberately set by the adapter.
-    [[nodiscard]] auto BackingEntity() const noexcept -> std::optional<Entity> {
+    // Entity {} is the unbound state: ~0, never a live entity.
+    [[nodiscard]] auto BackingEntity() const noexcept -> Entity {
         return m_backingEntity;
     }
     void BindEntity(Entity entity) noexcept;
     void UnbindEntity() noexcept {
-        m_backingEntity.reset();
+        m_backingEntity = Entity {};
     }
 
     DataModelSignal<InstancePtr>              ChildAdded;
@@ -346,7 +347,7 @@ class Instance: public RefTarget<Instance> {
     InstanceId                    m_parentId = 0;
     bool                          m_hasParent = false;
     ZHLN::Array<InstancePtr, 4>   m_children;
-    std::optional<Entity>         m_backingEntity;
+    Entity                        m_backingEntity {};
     bool                          m_destroyed  = false;
     bool                          m_destroying = false;
     bool                          m_isRoot     = false;

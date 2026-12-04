@@ -6,6 +6,7 @@
 #include <Zahlen/Log.hpp>
 #include <algorithm>
 #include <array>
+#include <core/ErrorCode.hpp>
 
 namespace ZHLN {
 

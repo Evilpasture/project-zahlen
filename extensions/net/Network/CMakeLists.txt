@@ -59,10 +59,10 @@ target_sources(${TARGET_NAME}
 
 target_sources(${TARGET_NAME} PRIVATE ${ZHLN_NETWORK_SOURCES})
 
-# Core is a public dependency: Wire.cppm's global module fragment includes
-# <Zahlen/Core/Reflection.hpp> and <Zahlen/Error.hpp>, and NetworkReplicator.cpp
-# walks the ECS. A consumer needs core's include path and its error-category
-# registration, not just this archive.
+# The engine is a public dependency: Wire.cppm's global module fragment includes
+# <Zahlen/Core/Reflection.hpp> and bakes field names into the schema, and
+# NetworkReplicator.cpp walks the ECS. Wire answers in its own Wire::Error, so
+# nothing here needs Core's private error model or the build-only src/ root.
 target_link_libraries(${TARGET_NAME} PUBLIC
     zahlen_engine
 )

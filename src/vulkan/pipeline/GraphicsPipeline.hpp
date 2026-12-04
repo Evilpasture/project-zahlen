@@ -8,6 +8,7 @@
 #include "vulkan/pipeline/PipelineBuilder.hpp"
 #include <Zahlen/Core/EnumFlags.hpp>
 #include <array>
+#include <core/ErrorCode.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <expected>

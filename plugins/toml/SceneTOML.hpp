@@ -15,7 +15,7 @@
 //     #include <toml/SceneTOML.hpp>
 //
 //     const auto scene = ReflectTOML::Parse<ZHLN::Scene::Document>(text);
-//     const auto built = ZHLN::Scene::Instantiate(engine, *scene);
+//     const auto built = ZHLN::Scene::Instantiate(engine, *scene, host.Importers());
 //
 // The bindings live here, not in toml/TOML.hpp (that header stays free of any
 // dependency on Jolt) and not in Scene/Scene.hpp (the consumer scene model stays

@@ -34,16 +34,16 @@
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/ConfigCli.hpp>
-#include <Zahlen/Error.hpp>
 #include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Engine/Clock.hpp>
-#include <Zahlen/FileSystem/Paths.hpp>
+#include <FileSystem/Paths.hpp>
 #include <UI/GUI.hpp>
 #include <UI/HostUI.hpp>
+#include <Zahlen/HostAssets.hpp>
 #include <Zahlen/Input/Input.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Angles.hpp>
@@ -90,7 +90,6 @@ import ZHLN.ProceduralAnimation;
 #include <vector>
 #include <Zahlen/COM/LoggerView.hpp>
 
-
 namespace {
 
 using ZHLN::FVec3;
@@ -124,7 +123,6 @@ inline constexpr std::string_view kFallbackRigPath = "ProceduralAnimationBaseRig
     }
     return out;
 }
-
 
 // --- Captured mouse, crosshair, crosshair pick ----------------------------------
 
@@ -857,7 +855,7 @@ auto AttachCharacterRig(
         // can emit one root, one entity per part, and at most one emissive VPL
         // per part. Size the output dynamically: InstantiatePrefab returns the
         // total number spawned even when the caller's output span is smaller.
-        const std::vector<ZHLN::Entity> parts = engine.Assets()->Instantiate(prefabHash, ZHLN::COM::PrefabSpawnFlags::Animate).value_or(std::vector<ZHLN::Entity> {});
+        const std::vector<ZHLN::Entity> parts = engine.Assets()->Instantiate(prefabHash, ZHLN::COM::PrefabSpawnFlags::Animate);
         const auto writtenCount = static_cast<uint32_t>(parts.size());
 
         // Re-parent every returned visual mesh part directly under the player
@@ -1258,7 +1256,6 @@ auto main(int argc, char* argv[]) -> int {
         return EXIT_SUCCESS;
     }
 
-
     static ZHLN::CrashState crashState;
     ZHLN::SetupSignalHandler(crashState);
     ZHLN::TaskSystem::Scope taskScope;
@@ -1318,6 +1315,15 @@ auto main(int argc, char* argv[]) -> int {
     }
 
     auto engine = std::move(*engineRes);
+
+    // The host owns the mounts and the formats. The engine caches what an
+    // importer registers and never sees a path -- there is nothing to hand it.
+    auto hostAssets = ZHLN::Host::HostAssets::Create();
+    if (!hostAssets) {
+        std::println(stderr, "Failed to create the host asset context.");
+        return EXIT_FAILURE;
+    }
+
     const ZHLN::WindowID primary = engine->PrimaryWindow();
     if (!engineConfig.headless) {
         engine->FocusWindow(primary);
@@ -1332,13 +1338,13 @@ auto main(int argc, char* argv[]) -> int {
     ZHLN::GUI::Context hudGui;
     ZHLN::HostUI       hostUI(*engine);
 #if defined(ZHLN_HAS_FONTS)
-    if (!engine->Assets()->VirtualFileExists(ZHLN::Fonts::kVendoredFontVirtualPath)) {
+    if (!hostAssets->VirtualFileExists(ZHLN::Fonts::kVendoredFontVirtualPath)) {
         if (const auto found = ZHLN::FS::Paths::FindDataFile(ZHLN::Fonts::kVendoredFontDataRelPath)) {
             const std::string fontsDir = found->parent_path().parent_path().string();
-            (void)engine->Assets()->MountDirectory(std::string_view(fontsDir), ZHLN::COM::MountDirectoryOptions {.virtualPrefix = "fonts"});
+            (void)hostAssets->MountDirectory(std::string_view(fontsDir), "fonts", false);
         }
     }
-    if (auto fontAsset = ZHLN::Fonts::LoadBakedFont(*engine->Assets(), ZHLN::Fonts::VendoredDefaultFontSource()); !fontAsset) {
+    if (auto fontAsset = ZHLN::Fonts::LoadBakedFont(*hostAssets, ZHLN::Fonts::VendoredDefaultFontSource()); !fontAsset) {
         std::println(stderr, "[BSPSample] Font asset failed to load ({}), using embedded default.", fontAsset.error());
     } else {
         hostUI.SetBakedFont(std::move(*fontAsset));
@@ -1352,10 +1358,7 @@ auto main(int argc, char* argv[]) -> int {
     // 5. Prepare & upload BSP world + brush submodels + static props over COM
     if (!assetRoot.empty()) {
         const std::string assetRootStr = assetRoot.string();
-        (void)engine->Assets()->MountDirectory(
-            std::string_view(assetRootStr),
-            ZHLN::COM::MountDirectoryOptions {.virtualPrefix = "source", .caseInsensitive = true}
-        );
+        (void)hostAssets->MountDirectory(std::string_view(assetRootStr), "source", true);
     }
     ZHLN::BSP::ImportOptions importOpts {
         .convertCoordinates   = true,
@@ -1378,7 +1381,7 @@ auto main(int argc, char* argv[]) -> int {
 
     std::vector<ZHLN::TextureID> ownedTextures;
     const auto rawBspBytes = std::as_bytes(std::span(bspBytes));
-    ZHLN::BSP::SourceVFS vfs(*engine->Assets(), importOpts.virtualPrefix);
+    ZHLN::BSP::SourceVFS vfs(*hostAssets, importOpts.virtualPrefix);
     auto prepared = ZHLN::BSP::DecodeAssets(rawBspBytes, std::move(vfs), virtualPath, importOpts);
     if (!prepared || prepared->prefabs.empty()) {
         std::println(stderr, "[BSPSample] Failed to prepare BSP assets for '{}'", virtualPath);
@@ -1414,7 +1417,7 @@ auto main(int argc, char* argv[]) -> int {
 
     // 6. Describe and Instantiate Scene
     const ZHLN::Scene::Document sceneDesc = ZHLN::BSP::DescribeScene(bspMap, virtualPath, importOpts);
-    auto instanceExp = ZHLN::Scene::Instantiate(*engine, sceneDesc);
+    auto instanceExp = ZHLN::Scene::Instantiate(*engine, sceneDesc, *hostAssets);
     if (!instanceExp) {
         std::println(stderr, "[BSPSample] Failed to instantiate scene: {}", instanceExp.error());
         return EXIT_FAILURE;
@@ -1430,7 +1433,7 @@ auto main(int argc, char* argv[]) -> int {
 
     FVec3 boundsMin {-50.0f, -10.0f, -50.0f};
     FVec3 boundsMax {50.0f, 50.0f, 50.0f};
-    if (const auto b = engine->Assets()->GetPrefabBounds(worldPrefabHash); b.HasValue() && b.value.hasParts) { boundsMin = b.value.min; boundsMax = b.value.max; }
+    if (const auto b = engine->Assets()->GetPrefabBounds(worldPrefabHash); b.HasValue() && b.Value().hasParts) { boundsMin = b.Value().min; boundsMax = b.Value().max; }
     const float mapRadius = std::max((boundsMax - boundsMin).Length() * 0.5f, 10.0f);
     g_voidTracker.Arm(boundsMin);
 
@@ -1443,10 +1446,10 @@ auto main(int argc, char* argv[]) -> int {
     ZHLN::GLTF::Asset                         rigAsset {};
     std::optional<ZHLN::Animation::PrefabRig> rigInfo;
     auto tryLoadRig = [&](std::string_view candidate) -> bool {
-        auto&       assets         = *engine->Assets();
+        auto&       files          = *hostAssets;
         std::string rigVirtualPath = std::string(candidate);
         std::string tempMountDir;
-        if (!assets.VirtualFileExists(std::string_view(rigVirtualPath))) {
+        if (!files.VirtualFileExists(std::string_view(rigVirtualPath))) {
             std::filesystem::path hostPath(candidate);
             if (!std::filesystem::exists(hostPath)) {
                 if (const auto found = ZHLN::FS::Paths::FindDataFile("resources/assets/" + std::string(candidate))) {
@@ -1455,13 +1458,13 @@ auto main(int argc, char* argv[]) -> int {
             }
             if (std::filesystem::exists(hostPath)) {
                 tempMountDir = (hostPath.has_parent_path() ? hostPath.parent_path() : std::filesystem::current_path()).string();
-                (void)assets.MountDirectory(std::string_view(tempMountDir), ZHLN::COM::MountDirectoryOptions {.virtualPrefix = "rig"});
+                (void)files.MountDirectory(std::string_view(tempMountDir), "rig", false);
                 rigVirtualPath = "rig/" + hostPath.filename().string();
             }
         }
-        auto d = ZHLN::GLTF::Read(assets, rigVirtualPath);
+        auto d = ZHLN::GLTF::Read(files, rigVirtualPath);
         if (!tempMountDir.empty()) {
-            (void)assets.UnmountDirectory(std::string_view(tempMountDir));
+            (void)files.UnmountDirectory(std::string_view(tempMountDir));
         }
         if (d) {
             for (const auto& warning : d->warnings)
@@ -1499,11 +1502,11 @@ auto main(int argc, char* argv[]) -> int {
                 .maxSlopeAngle    = ZHLN::RadF {(std::numbers::pi_v<float> / 180.0f) * 50.0f},
                 .supportingVolume = ZHLN::Physics::Plane {{0.0f, 1.0f, 0.0f}, -playerHull.GetLifterOffsetY()},
             });
-        if (!bodyRes.HasValue() || bodyRes.value == ZHLN::Physics::CharacterID {}) {
+        if (!bodyRes.HasValue() || bodyRes.Value() == ZHLN::Physics::CharacterID {}) {
             ZHLN::Log<ZHLN::LogSeverity::Error>("Failed to create the player CharacterVirtual body.");
             return EXIT_FAILURE;
         }
-        const ZHLN::Physics::CharacterID playerBody = bodyRes.value;
+        const ZHLN::Physics::CharacterID playerBody = bodyRes.Value();
 
         const ZHLN::Mat4x4 playerWorld = ZHLN::ComposeTransform(spawnCenter, ZHLN::Quat::Identity(), FVec3::One());
         g_player = reg.Spawn(
@@ -1664,7 +1667,7 @@ auto main(int argc, char* argv[]) -> int {
         }
 
         if (auto tick = engine->Tick(dt); !tick.HasValue()) {
-            ZHLN::Log<ZHLN::LogSeverity::Error>("frame failed: {}", tick.error);
+            ZHLN::Log<ZHLN::LogSeverity::Error>("frame failed: {}", tick.Error());
             break;
         }
         UpdatePlayerRigAmbientCube(*engine);

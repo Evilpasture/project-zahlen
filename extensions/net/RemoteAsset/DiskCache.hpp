@@ -10,7 +10,7 @@
 #pragma once
 
 #include <Zahlen/Config.hpp>
-#include <Zahlen/FileSystem/Paths.hpp>
+#include <FileSystem/Paths.hpp>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>

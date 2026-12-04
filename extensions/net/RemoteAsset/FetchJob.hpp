@@ -6,7 +6,6 @@
 #include <RemoteAsset/DiskCache.hpp>
 #include <Zahlen/Core/Description.hpp>
 #include <Zahlen/Core/MemoryPool.hpp>
-#include <Zahlen/Error.hpp>
 #include <atomic>
 #include <cstdint>
 #include <expected>
@@ -19,12 +18,17 @@ namespace ZHLN::Remote {
 
 class AsyncAssetFetcher;
 
-// Outcome of a completed transfer that did not yield bytes. HTTP transfer
-// failures stay Error; these are the cases where the wire succeeded.
+// Outcome of a completed transfer that did not yield bytes: the wire answered
+// something the fetch layer refuses, or it never answered at all. A transport
+// failure collapses into TransferFailed rather than carrying HTTP::Error --
+// FetchDetailed has already named the host, field or certificate in its detail
+// string, and the job keeps that beside the code.
 enum class FetchError : uint8_t {
-    NotFound   ZHLN_ANNOTATION(ZHLN::Description<"the remote has no asset at '{}' (HTTP 404).">{}) = 1,
-    HTTPStatus ZHLN_ANNOTATION(ZHLN::Description<"the remote answered HTTP {} for '{}'.">{}),
-    Rejected   ZHLN_ANNOTATION(ZHLN::Description<"'{}' arrived as {} byte(s) that the validator refused.">{}),
+    NotFound       ZHLN_ANNOTATION(ZHLN::Description<"the remote has no asset at '{}' (HTTP 404).">{}) = 1,
+    HTTPStatus     ZHLN_ANNOTATION(ZHLN::Description<"the remote answered HTTP {} for '{}'.">{}),
+    Rejected       ZHLN_ANNOTATION(ZHLN::Description<"'{}' arrived as {} byte(s) that the validator refused.">{}),
+    // No HTTP answer: DNS, TLS, the timeout, the redirect limit, or a cancel.
+    TransferFailed ZHLN_ANNOTATION(ZHLN::Description<"the transfer to '{}' failed before an HTTP answer.">{}),
 };
 
 struct FetchPayload {
@@ -50,7 +54,7 @@ struct FetchJob {
     uint32_t                 timeoutSeconds = 30;
     std::optional<CacheEntry> cached;
 
-    std::expected<FetchPayload, ErrorCode> result {std::unexpect, ErrorCode {}};
+    std::expected<FetchPayload, FetchError> result {std::unexpect, FetchError {}};
     std::string                            lastError;
 
     void Retain() noexcept {

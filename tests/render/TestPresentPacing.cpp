@@ -46,7 +46,7 @@ struct PresentPacingSuite {
     }
 
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> headless_reports_decoupled_without_paced_timing() {
+        std::expected<void, ZHLN::Test::TestFailure> headless_reports_decoupled_without_paced_timing() {
             auto engine = CreateTestEngine();
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(PresentPacingTestError::EngineInitFailed);
@@ -62,7 +62,7 @@ struct PresentPacingSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> pacing_contract_stable_across_frames() {
+        std::expected<void, ZHLN::Test::TestFailure> pacing_contract_stable_across_frames() {
             auto engine = CreateTestEngine();
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(PresentPacingTestError::EngineInitFailed);
@@ -86,7 +86,7 @@ struct PresentPacingSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> fidelity_governor_inert_without_margin() {
+        std::expected<void, ZHLN::Test::TestFailure> fidelity_governor_inert_without_margin() {
             auto engine = CreateTestEngine();
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(PresentPacingTestError::EngineInitFailed);
@@ -109,7 +109,7 @@ struct PresentPacingSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> late_input_latch_safe_headless() {
+        std::expected<void, ZHLN::Test::TestFailure> late_input_latch_safe_headless() {
             auto engine = CreateTestEngine();
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(PresentPacingTestError::EngineInitFailed);

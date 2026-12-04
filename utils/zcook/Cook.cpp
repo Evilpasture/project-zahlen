@@ -13,11 +13,10 @@
 // records -- live in this engine-internal header. zcook is a build-tree tool
 // that links the engine's objects, so it reads them; the header is not exported,
 // which is what keeps them out of the API.
-#include <Zahlen/FileSystem/VFS.hpp>
-#include <Zahlen/Core/AssetID.hpp>
+#include <FileSystem/VFS.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Render/CookedFormats.hpp>
 #include <Zahlen/Threading/Mutex.hpp>
-#include <Zahlen/Error.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
 #include <Zahlen/Render/Meshlet.hpp>
@@ -40,7 +39,6 @@
 namespace fs = std::filesystem;
 
 namespace ZHLN {
-
 
 int CookMesh(int argc, char** argv) {
     std::string metaPath, meshId, outPath, inPath;
@@ -167,7 +165,7 @@ int CookTexture(int argc, char** argv) {
     if (isHdr) {
         const auto decoded = AssetCooking::DecodeRadiance(std::span<const std::byte>(reinterpret_cast<const std::byte*>(fileData.data()), static_cast<size_t>(size)));
         if (!decoded) {
-            const ZHLN::ErrorCode err = decoded.error();
+            const AssetCooking::RadianceAssetError err = decoded.error();
             std::println(stderr, "[zcook] ERROR: HDR decode failed: {}", err);
             std::fclose(out);
             return 1;

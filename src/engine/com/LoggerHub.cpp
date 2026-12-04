@@ -11,9 +11,7 @@
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Threading/Mutex.hpp>
 #include <mutex>
-#include <Zahlen/FileSystem/Paths.hpp>
 #include "LogBridge.hpp"
-#include <cstdio>
 #include <filesystem>
 #include <system_error>
 #include <new>
@@ -132,43 +130,18 @@ auto CreateLoggerRaw(const LogLevel level, const ChainInNode* sinks, const uint6
 
     bool sawSink = false;
     if (sinks != nullptr) {
-        const Result<void> read = DispatchInChain<ConsoleSinkConfig, FileSinkConfig>(
-            sinks, [&]<typename Node>(const Node& node) -> Result<void> {
-                if constexpr (std::is_same_v<Node, ConsoleSinkConfig>) {
-                    if (node.enabled) {
-                        hub->Engine().AddConsoleSink(node.colorize, node.useStdErr);
-                    }
-                    sawSink = true;
-                } else {
-                    // FileSinkConfig: default location is the cache dir, never
-                    // the process CWD; an unusable path just yields no sink.
-                    if (!Valid(node.path)) {
-                        return Error::NullArgument;
-                    }
-                    const std::string path = node.path.size != 0
-                                                 ? std::string(std::string_view(node.path))
-                                                 : (FS::Paths::CacheDir() / "zahlen_runtime.log").string();
-                    // The default lives under CacheDir(), which on a first run
-                    // does not exist yet -- creating only the file would fail
-                    // with ENOENT and silently drop the one sink a host can
-                    // configure by name.
-                    if (const std::filesystem::path parent = std::filesystem::path(path).parent_path(); !parent.empty()) {
-                        std::error_code ec;
-                        std::filesystem::create_directories(parent, ec);
-                        // A directory that cannot be created just yields no
-                        // sink below, as does an unopenable file.
-                    }
-                    if (FILE* file = std::fopen(path.c_str(), node.append ? "a" : "w"); file != nullptr) {
-                        hub->Engine().AddFileSink(file, false);
-                        sawSink = true;
-                    }
+        const Result<void> read = DispatchInChain<ConsoleSinkConfig>(
+            sinks, [&](const ConsoleSinkConfig& node) -> Result<void> {
+                if (node.enabled) {
+                    hub->Engine().AddConsoleSink(node.colorize, node.useStdErr);
                 }
-                return {};
+                sawSink = true;
+                return Success;
             }
         );
         if (!read.HasValue()) {
             hub->Release();
-            return read.error;
+            return read.Error();
         }
     }
     if (!sawSink) {

@@ -3,19 +3,27 @@
 
 #include <Screenshot/Screenshot.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/LoggerView.hpp>
 #include <Zahlen/Common.h>
 #include <Zahlen/COM/IPlugin.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
+#include <Zahlen/COM/PluginServices.hpp>
 #include <new>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <type_traits>
 
 namespace {
 
 using namespace ZHLN;
+
+// The only channel this plugin writes to: IAppLayer answers in COM::Error, which
+// has no word for "the readback failed", so OnAfterTick writes the reason once
+// through the host's logger before the code crosses. Nothing else here logs.
+inline constexpr std::string_view kPluginLog {"Screenshot"};
 
 class ScreenshotPlugin final : public COM::Implements<ScreenshotPlugin, COM::IAppLayer> {
   public:
@@ -28,15 +36,15 @@ class ScreenshotPlugin final : public COM::Implements<ScreenshotPlugin, COM::IAp
             return COM::Error::NullArgument;
         }
         _layer.Start(*engine);
-        return {};
+        return COM::Success;
     }
 
     auto OnTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     auto OnBeforeRender(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     auto OnAfterTick(COM::IEngine* engine, float) noexcept -> COM::Result<void> override {
@@ -44,13 +52,20 @@ class ScreenshotPlugin final : public COM::Implements<ScreenshotPlugin, COM::IAp
             return COM::Error::NullArgument;
         }
         _layer.AfterTick(*engine);
+        // A capture that was asked for and did not happen is a failed layer step,
+        // and the protocol's vocabulary cannot say which half broke. The cause is
+        // still here, so the one line is written here -- once, through the host's
+        // logger -- and what crosses is the protocol's own code.
+        const auto log = COM::LoggerView {engine->Logger(), kPluginLog};
         if (_outcome.status == Screenshot::CaptureStatus::ReadFailed) {
-            return _outcome.error;
+            log.Error("The captured frame could not be read back from the graphics device.");
+            return COM::Error::SubsystemFailure;
         }
         if (_outcome.status == Screenshot::CaptureStatus::WriteFailed) {
-            return ErrorCode(Screenshot::Error::WriteFailed);
+            log.Error("The captured frame could not be written to its destination path.");
+            return COM::Error::SubsystemFailure;
         }
-        return {};
+        return COM::Success;
     }
 
     void OnStop(COM::IEngine*) noexcept override {}
@@ -66,12 +81,18 @@ namespace ZHLN::COM {
 
 ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
     Screenshot::PluginConfig parsed {};
-    const auto               checked = DispatchInChain<Screenshot::PluginConfig>(
-        config, [&](const Screenshot::PluginConfig& value) noexcept {
-            parsed = value;
+    [[maybe_unused]] PluginServices services {};
+    const auto               checked = DispatchInChain<Screenshot::PluginConfig, PluginServices>(
+        config,
+        [&]<typename T>(const T& value) noexcept {
+            if constexpr (std::is_same_v<T, PluginServices>) {
+                services = value;
+            } else {
+                parsed = value;
+            }
         });
     if (!checked.HasValue()) {
-        return checked.error;
+        return checked.Error();
     }
     if (parsed.path.size > 0 && parsed.path.data == nullptr) {
         return Error::NullArgument;

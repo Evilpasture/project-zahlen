@@ -10,6 +10,7 @@
 #include <concepts>
 #include <cstdint>
 #include <expected>
+#include <format>
 #include <initializer_list>
 #include <memory>
 #include <optional>
@@ -41,7 +42,9 @@ template <typename T>
 concept HasNativeGameplayToggle = requires(T config) { config.enableNativeGameplay; };
 static_assert(!HasNativeGameplayToggle<EngineConfig>);
 
-enum class PreparationFailure : uint8_t { Refused = 1 };
+// The app layer's channel is AppError (app/include/Zahlen/AppOutcome.hpp): a
+// hook cannot push its own enum through it, which is the point -- one vocabulary
+// per layer.
 
 struct LaunchOptions {
     uint32_t cubes ZHLN_ANNOTATION(Description<"Initial physics boxes"> {}, = CliRange<0, 64> {}, = CliShort<'c'> {}) = 5;
@@ -154,9 +157,12 @@ void test_app_rejects_removed_tool_mode_flags_without_starting_engine() {
     char bench[]   = "--benchmark";
     char* args[]   = {program, editor};
     bool  ran      = false;
-    ExpectError(App().Run(2, args, [&](COM::IEngine&) { ran = true; }), CommandLineError::UnknownArgument);
+    // The parser rejects the flag and says so on stderr; the run reports the app
+    // layer's own verdict, which is what a host branches on. TestCommandLine
+    // pins the specific reason.
+    ExpectError(App().Run(2, args, [&](COM::IEngine&) { ran = true; }), AppError::InvalidArguments);
     args[1] = bench;
-    ExpectError(App().Run(2, args, [&](COM::IEngine&) { ran = true; }), CommandLineError::UnknownArgument);
+    ExpectError(App().Run(2, args, [&](COM::IEngine&) { ran = true; }), AppError::InvalidArguments);
     Expect(!ran);
 }
 
@@ -171,15 +177,15 @@ void test_app_preparation_preserves_typed_failure_and_skips_cli_early_exits() {
         ++cliActions;
         return std::expected<void, CommandLineError> {};
     });
-    app.BeforeEngineCreate([&]() -> std::expected<void, ErrorCode> {
+    app.BeforeEngineCreate([&]() -> std::expected<void, AppFailure> {
         prepared = true;
         Expect(!installed && !started);
-        return std::unexpected(PreparationFailure::Refused);
+        return std::unexpected(AppFailure(AppError::PreparationFailed));
     });
     app.Install([&](COM::IEngine&) { installed = true; });
     app.OnStart([&](COM::IEngine&) { started = true; });
 
-    ExpectError(RunConfigCli(app, {"--scene=ready"}), PreparationFailure::Refused);
+    ExpectError(RunConfigCli(app, {"--scene=ready"}), AppError::PreparationFailed);
     Expect(prepared && cliActions == 1 && !installed && !started);
 
     prepared = false;
@@ -188,12 +194,12 @@ void test_app_preparation_preserves_typed_failure_and_skips_cli_early_exits() {
     ExpectExit(RunConfigCli(app, {"--print-graph=none"}), AppExitReason::CliGraphRequested);
     Expect(!prepared && cliActions == 1 && !installed && !started);
 
-    ExpectError(RunConfigCli(app, {"--unknown"}), CommandLineError::UnknownArgument);
+    ExpectError(RunConfigCli(app, {"--unknown"}), AppError::InvalidArguments);
     char program[] = "test-application";
     char* args[] = {program};
-    ExpectError(app.Run(-1, args), AppError::InvalidArguments);
+    ExpectError(app.Run(-1, args), AppError::NullArgumentVector);
     Expect(!prepared && !installed && !started);
-    ExpectError(app.Run(), PreparationFailure::Refused); // no-CLI runs also use the same preparation seam
+    ExpectError(app.Run(), AppError::PreparationFailed); // no-CLI runs also use the same preparation seam
     Expect(prepared && !installed && !started);
 }
 
@@ -201,11 +207,40 @@ void test_app_rejects_invalid_args_before_engine_creation() {
     char program[] = "test-application";
     char unknown[] = "--not-an-engine-option";
     char* args[]   = {program, unknown};
-    ExpectError(App().Run(2, args), CommandLineError::UnknownArgument);
-    ExpectError(App().Run(-1, args), AppError::InvalidArguments);
-    ExpectError(App().Run(1, nullptr), AppError::InvalidArguments);
-    ExpectError(App().Run(-1, args, [](COM::IEngine&) {}), AppError::InvalidArguments);
-    ExpectError(App().Run(1, nullptr, [](COM::IEngine&) {}), AppError::InvalidArguments);
+    ExpectError(App().Run(2, args), AppError::InvalidArguments);
+    // A null argv is not the same condition as a rejected command line, and no
+    // longer has to pretend it is: it has its own enumerator.
+    ExpectError(App().Run(-1, args), AppError::NullArgumentVector);
+    ExpectError(App().Run(1, nullptr), AppError::NullArgumentVector);
+    ExpectError(App().Run(-1, args, [](COM::IEngine&) {}), AppError::NullArgumentVector);
+    ExpectError(App().Run(1, nullptr, [](COM::IEngine&) {}), AppError::NullArgumentVector);
+}
+
+// BeforeEngineCreate takes what a layer lifecycle takes, so a host can answer in
+// its own annotated enum instead of a sentence carried in a std::string. The seam
+// renders that enum while it is still typed: the AppError stays the phase, the
+// host's code travels as the cause, and nothing is allocated to get there.
+enum class PrepareRefusal : uint8_t {
+    NoDisplay ZHLN_ANNOTATION(Description<"No display was available to prepare against"> {}) = 1,
+};
+
+void test_app_preparation_accepts_a_hosts_own_error_enum() {
+    auto app = App();
+    app.BeforeEngineCreate([]() -> std::expected<void, PrepareRefusal> {
+        return std::unexpected(PrepareRefusal::NoDisplay);
+    });
+
+    const auto result = RunConfigCli(app, {});
+    Expect(!result.has_value());
+    if (result) {
+        return;
+    }
+    // The phase is the app's, the reason is the host's: one line, both halves.
+    Expect(result.error() == AppError::SubsystemFailure);
+    Expect(result.error().cause.name == "NoDisplay");
+    const std::string line = std::format("{}", result.error());
+    Expect(line.find("ZHLN::Test::PrepareRefusal") != std::string::npos);
+    Expect(line.find("No display was available to prepare against") != std::string::npos);
 }
 
 void test_app_custom_flags_bulk_registration_and_help_via_span() {
@@ -259,7 +294,7 @@ void test_app_custom_flags_bulk_registration_and_help_via_span() {
 
     char missing[] = "--level";
     char* bad[]    = {program, missing};
-    ExpectError(app.Run(std::span<char* const>(bad)), CommandLineError::MissingValue);
+    ExpectError(app.Run(std::span<char* const>(bad)), AppError::InvalidArguments);
 }
 
 struct ConflictingGameConfig { bool headless = false; };
@@ -310,12 +345,12 @@ void test_layer_tick_precedes_update_and_stops_on_host_error() {
     std::vector<std::string_view> calls;
     auto app = App().Title("HostLifecycle").Resolution(96, 64).Validation(false).Headless(true).LogLevel(LogLevel::Quiet);
     app.AddLayer(HostLayer {&calls});
-    const auto result = app.Run([&](COM::IEngine&, float) -> std::expected<void, ErrorCode> {
+    const auto result = app.Run([&](COM::IEngine&, float) -> std::expected<void, AppFailure> {
         calls.push_back("update");
-        return std::unexpected(PreparationFailure::Refused);
+        return std::unexpected(AppFailure(AppError::PreparationFailed));
     });
     Expect(!result.has_value());
-    if (!result) Expect(result.error() == PreparationFailure::Refused);
+    if (!result) Expect(result.error() == AppError::PreparationFailed);
     Expect(calls == std::vector<std::string_view> {"start", "tick", "update", "stop"});
 }
 
@@ -324,10 +359,10 @@ void test_layer_tick_errors_stop_entered_layers_in_reverse() {
         int               id;
         std::vector<int>* calls;
         void Start(COM::IEngine&) { calls->push_back(id); }
-        auto Tick(COM::IEngine& engine, float) -> std::expected<void, ErrorCode> {
+        auto Tick(COM::IEngine& engine, float) -> std::expected<void, AppFailure> {
             ExpectEq(engine.CurrentFrame(), uint64_t {0});
             calls->push_back(10 + id);
-            return std::unexpected(PreparationFailure::Refused);
+            return std::unexpected(AppFailure(AppError::PreparationFailed));
         }
         void Stop(COM::IEngine& engine) {
             engine.SubmitUI(engine.PrimaryWindow(), COM::UISubmitInfo {});
@@ -345,14 +380,14 @@ void test_layer_tick_errors_stop_entered_layers_in_reverse() {
                             .AddLayer(Layer {2, &calls})
                             .Run();
     Expect(!result.has_value());
-    if (!result) Expect(result.error() == PreparationFailure::Refused);
+    if (!result) Expect(result.error() == AppError::PreparationFailed);
     Expect(calls == std::vector<int> {1, 2, 11, -2, -1});
 }
 
 void test_application_max_frames_frame_limit_cli_and_after_tick() {
-    ExpectError(RunConfigCli(App(), {"--frames=bad"}), CommandLineError::InvalidValue);
-    ExpectError(RunConfigCli(App(), {"--frames=-1"}), CommandLineError::InvalidValue);
-    ExpectError(RunConfigCli(App(), {"--frames"}), CommandLineError::MissingValue);
+    ExpectError(RunConfigCli(App(), {"--frames=bad"}), AppError::InvalidArguments);
+    ExpectError(RunConfigCli(App(), {"--frames=-1"}), AppError::InvalidArguments);
+    ExpectError(RunConfigCli(App(), {"--frames"}), AppError::InvalidArguments);
     ExpectError(
         RunConfigCli(
             App().AddCliOption(
@@ -360,7 +395,7 @@ void test_application_max_frames_frame_limit_cli_and_after_tick() {
             ),
             {"--help"}
         ),
-        CommandLineError::DuplicateFlag
+        AppError::InvalidArguments
     );
 
     struct PostLayer {

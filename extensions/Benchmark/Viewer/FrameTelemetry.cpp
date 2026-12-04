@@ -3,7 +3,7 @@
 
 #include <Benchmark/Viewer/FrameTelemetry.hpp>
 #include <optional>
-#include <Zahlen/FileSystem/Paths.hpp>
+#include <FileSystem/Paths.hpp>
 #include <Zahlen/Core/Profiler.hpp>
 #include <algorithm>
 #include <array>

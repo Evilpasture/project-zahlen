@@ -7,6 +7,7 @@
 #include "vulkan/memory/StagingContext.hpp"
 #include "vulkan/memory/Allocator.hpp"
 #include <Zahlen/Core/Defer.hpp>
+#include <core/ErrorCode.hpp>
 #include <cstring>
 #include <utility>
 

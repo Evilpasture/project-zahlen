@@ -507,7 +507,7 @@ auto PhysicsContext::CreateCharacterImpl(const Physics::ShapeVariant& shape, con
     // bounds (contacts up to the bounds' mid-height count as floor support).
     Physics::Plane supportingVolume {};
     if (role.supportingVolume.HasValue()) {
-        supportingVolume = role.supportingVolume.value;
+        supportingVolume = role.supportingVolume.Value();
     } else {
         const JPH::AABox bounds = charShape->GetLocalBounds();
         supportingVolume        = Physics::Plane {.constant = -(bounds.mMin.GetY() + bounds.mMax.GetY()) * 0.5F};

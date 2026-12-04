@@ -6,6 +6,7 @@
 #include "vulkan/VulkanHeader.hpp"
 
 #include <Zahlen/Core/Defer.hpp>
+#include <core/ErrorCode.hpp>
 #include <cstddef>
 #include <string_view>
 #include <span>

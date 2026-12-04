@@ -3,7 +3,7 @@
 
 // The production baked-font path. The engine consumes pre-baked atlases only
 // (extensions/UI/FontLoader.hpp); this plugin decodes baked assets from bytes
-// or from the host's mounted VFS capability (COM::IAssetLibrary):
+// or from the host's file seam (COM::IAssetFileProvider):
 //
 //   * fontbm `.fnt` + `.png` pairs (AngelCode BMFont JSON descriptor plus its
 //     coverage page), baked offline with fontbm -- no outline font ever
@@ -11,14 +11,14 @@
 //   * cooked 'FNT0' containers (the output of `zcook font`).
 //
 // Neither LoadBakedFont nor VendoredDefaultFontSource touches the host OS
-// filesystem: mounting loose directories or .pak archives into IAssetLibrary
-// is host policy.
+// filesystem: mounting loose directories or .pak archives is host policy, and
+// the host passes the provider it already mounted.
 
 #pragma once
 
 #include <UI/FontLoader.hpp>
-#include <Zahlen/Core/AssetID.hpp>
-#include <Zahlen/Error.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Core/Description.hpp>
 #include <cstdint>
 #include <expected>
 #include <span>
@@ -27,14 +27,35 @@
 
 namespace ZHLN {
 namespace COM {
-struct IAssetLibrary;
+struct IAssetFileProvider;
 struct IGraphicsDevice;
 } // namespace COM
 } // namespace ZHLN
 
 namespace ZHLN::Fonts {
 
-/// Virtual paths queried by LoadBakedFont through COM::IAssetLibrary.
+/// Failures of the BMFont descriptor scan. A `.fnt` that does not describe a
+/// bake is data, not a crash.
+///
+/// Defined here, in the header that publishes the API answering in it: a caller
+/// that logs `baked.error()` with `{}` needs the enumerators, not just the name
+/// -- `Reflect::kEnumEntries<BMError>` is built from this definition, and a
+/// forward declaration would make that instantiation ill-formed (the reflection
+/// has nothing to enumerate). FontBMParser.hpp includes this header for it.
+enum class BMError : uint8_t {
+    Malformed  ZHLN_ANNOTATION(ZHLN::Description<"BMFont descriptor is malformed JSON"> {}) = 1,
+    MissingMetrics ZHLN_ANNOTATION(ZHLN::Description<"BMFont descriptor lacks info/common/page/char data"> {}) = 2,
+    UnsupportedFormat ZHLN_ANNOTATION(ZHLN::Description<"binary BMFont descriptors are not supported (bake JSON)"> {}) = 3,
+    BadPage ZHLN_ANNOTATION(ZHLN::Description<"BMFont coverage page has the wrong dimensions"> {}) = 4,
+    TextureUploadFailed ZHLN_ANNOTATION(ZHLN::Description<"The graphics device rejected the atlas texture upload"> {}),
+    // The cooked 'FNT0' path decodes through UI::DecodeCookedFont, which answers
+    // in FontAssetError (truncated, magic, version, dimensions). Those four are
+    // that decoder's codes; what a caller of this plugin switches on is that the
+    // container was refused, and the decoder's own log line carries the rest.
+    CookedFontRejected ZHLN_ANNOTATION(ZHLN::Description<"The baked 'FNT0' container was refused: truncated, wrong magic, unsupported version, or inconsistent dimensions"> {}),
+};
+
+/// Virtual paths queried by LoadBakedFont through COM::IAssetFileProvider.
 struct BakedFontSource {
     std::string fntPath = "fonts/default.fnt";
     std::string zfontPath {GUI::kDefaultFontAssetPath};
@@ -58,14 +79,15 @@ inline constexpr std::string_view kVendoredFontDataRelPath = "resources/fonts/Je
 
 /// Pure-bytes decoder for a JSON `.fnt` descriptor paired with its PNG page.
 [[nodiscard]] auto DecodeFontBMPair(std::string_view fntJson, std::span<const uint8_t> pagePng)
-    -> std::expected<GUI::BakedFontAsset, ErrorCode>;
+    -> std::expected<GUI::BakedFontAsset, BMError>;
 
-/// Explicit VFS-only decode through COM::IAssetLibrary (no OS filesystem access).
-[[nodiscard]] auto LoadBakedFont(const COM::IAssetLibrary& assets, const BakedFontSource& source = {})
-    -> std::expected<GUI::BakedFontAsset, ErrorCode>;
+/// Explicit VFS-only decode through the host's COM::IAssetFileProvider (no OS
+/// filesystem access: the provider is the only thing that has one).
+[[nodiscard]] auto LoadBakedFont(const COM::IAssetFileProvider& files, const BakedFontSource& source = {})
+    -> std::expected<GUI::BakedFontAsset, BMError>;
 
 /// Caller owns the returned texture; unload through the same live device.
 [[nodiscard]] auto UploadFontAtlas(COM::IGraphicsDevice& graphics, const GUI::BakedFontAsset& asset)
-    -> std::expected<FontAtlas, ErrorCode>;
+    -> std::expected<FontAtlas, BMError>;
 
 } // namespace ZHLN::Fonts

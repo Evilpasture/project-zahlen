@@ -1,8 +1,8 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include <Zahlen/FileSystem/VFS.hpp>
-#include <Zahlen/Core/AssetID.hpp>
+#include <FileSystem/VFS.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Render/CookedFormats.hpp>
 #include "TestsFramework.hpp"
 #include "helpers/CookerFixture.hpp"
@@ -37,7 +37,7 @@ namespace ZHLN::Test {
 namespace {
 
 // --- 1. Locate zcook Compiler Executable ---
-std::expected<void, ZHLN::ErrorCode> test_locate_zcook_compiler_binary(CookerSession& session) {
+std::expected<void, ZHLN::Test::TestFailure> test_locate_zcook_compiler_binary(CookerSession& session) {
             const fs::path& zcook = session.ZcookPath();
             ZHLN::Test::Expect(!zcook.empty());
 
@@ -51,7 +51,7 @@ std::expected<void, ZHLN::ErrorCode> test_locate_zcook_compiler_binary(CookerSes
         }
 
         // --- 2. Offline Mesh Compilation (zcook mesh) ---
-        std::expected<void, ZHLN::ErrorCode> test_offline_mesh_compilation_and_header_verification(CookerFixture& cooker) {
+        std::expected<void, ZHLN::Test::TestFailure> test_offline_mesh_compilation_and_header_verification(CookerFixture& cooker) {
             if (cooker.zcook.empty()) {
                 return std::unexpected(CookerTestError::ZcookExecutableNotFound);
             }
@@ -138,7 +138,7 @@ std::expected<void, ZHLN::ErrorCode> test_locate_zcook_compiler_binary(CookerSes
         }
 
         // --- 3. Offline Animation Compilation (zcook anim) ---
-        std::expected<void, ZHLN::ErrorCode> test_offline_animation_compilation_and_hashing(CookerFixture& cooker) {
+        std::expected<void, ZHLN::Test::TestFailure> test_offline_animation_compilation_and_hashing(CookerFixture& cooker) {
             if (cooker.zcook.empty()) {
                 return std::unexpected(CookerTestError::ZcookExecutableNotFound);
             }
@@ -208,7 +208,7 @@ std::expected<void, ZHLN::ErrorCode> test_locate_zcook_compiler_binary(CookerSes
         }
 
         // --- 4. Offline Texture Cooking (zcook tex) ---
-        std::expected<void, ZHLN::ErrorCode> test_offline_texture_cooking_passthrough(CookerFixture& cooker) {
+        std::expected<void, ZHLN::Test::TestFailure> test_offline_texture_cooking_passthrough(CookerFixture& cooker) {
             if (cooker.zcook.empty()) {
                 return std::unexpected(CookerTestError::ZcookExecutableNotFound);
             }
@@ -249,7 +249,7 @@ std::expected<void, ZHLN::ErrorCode> test_locate_zcook_compiler_binary(CookerSes
             ZHLN::Test::NamedCase {"pak_missing_manifest", 3},
             ZHLN::Test::NamedCase {"glb_missing_meta", 4},
         })
-        std::expected<void, ZHLN::ErrorCode> test_zcook_cli_subcommand_error_handling(CookerFixture& cooker, int variant) {
+        std::expected<void, ZHLN::Test::TestFailure> test_zcook_cli_subcommand_error_handling(CookerFixture& cooker, int variant) {
             if (cooker.zcook.empty()) {
                 return std::unexpected(CookerTestError::ZcookExecutableNotFound);
             }

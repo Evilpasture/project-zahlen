@@ -8,7 +8,7 @@
 #include <ShaderBindings.hpp>
 #include <Zahlen/Core/Array.hpp>
 #include <Zahlen/Core/BatchResult.hpp>
-#include <Zahlen/Error.hpp>
+#include <core/Error.hpp>
 #include <Zahlen/GUI/UIData.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Matrix.hpp>

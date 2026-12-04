@@ -136,6 +136,20 @@ function(_zhln_write_package_config name depends)
     if(name STREQUAL "Serialization")
         string(APPEND ZHLN_TOOLCHAIN_DEPENDENCIES "find_dependency(simdjson CONFIG)\n")
     endif()
+    if(name STREQUAL "FileSystem")
+        string(APPEND ZHLN_TOOLCHAIN_DEPENDENCIES [=[
+# zstd is optional in the archive (__has_include), so the shim is optional too:
+# the imported target exists exactly when a library can be found.
+if(NOT TARGET ZSTD::ZSTD)
+    find_library(_zahlen_zstd NAMES zstd)
+    if(_zahlen_zstd)
+        add_library(ZSTD::ZSTD UNKNOWN IMPORTED)
+        set_target_properties(ZSTD::ZSTD PROPERTIES IMPORTED_LOCATION "${_zahlen_zstd}")
+    endif()
+    unset(_zahlen_zstd)
+endif()
+]=])
+    endif()
     if(name STREQUAL "Lua")
         string(APPEND ZHLN_TOOLCHAIN_DEPENDENCIES [=[
 if(NOT TARGET LuaJIT)
@@ -199,7 +213,7 @@ endfunction()
 # Zahlen::Engine using their own compiler version, flags, and build type.
 function(zhln_toolchain_source_package name)
     cmake_parse_arguments(P "ENABLE_C;NO_REFLECTION" "CHECK_TARGET;EXPORT_NAME;ALIAS_NAME"
-        "DEPENDS;HEADER_DIRS;HEADER_FILES;HEADER_DEST;SOURCES;MODULES;PUBLIC_LINKS;PRIVATE_LINKS;PRIVATE_DEFS;VENDORED_HEADERS" ${ARGN})
+        "DEPENDS;HEADER_DIRS;HEADER_FILES;HEADER_DEST;SOURCES;MODULES;PUBLIC_LINKS;PRIVATE_LINKS;PRIVATE_DEFS;VENDORED_HEADERS;SYSTEM_LINKS" ${ARGN})
     if(P_CHECK_TARGET AND NOT TARGET ${P_CHECK_TARGET})
         return()
     endif()
@@ -215,6 +229,55 @@ function(zhln_toolchain_source_package name)
         set(_hdest "${CMAKE_INSTALL_INCLUDEDIR}")
         if(NOT dir STREQUAL "include" AND NOT dir STREQUAL "app/include")
             get_filename_component(_leaf "${dir}" NAME)
+            string(APPEND _hdest "/${_leaf}")
+            list(APPEND _priv_inc_subdirs "${_leaf}")
+        endif()
+        install(DIRECTORY "${PROJECT_SOURCE_DIR}/${dir}/"
+            DESTINATION ${CMAKE_INSTALL_INCLUDEDIR} COMPONENT Zahlen${name}
+            FILES_MATCHING PATTERN "*.hpp" PATTERN "*.h" PATTERN "*.inl")
+    endforeach()
+    _zhln_write_package_config("${name}" "${P_DEPENDS}")
+    install(EXPORT Zahlen${name}Targets NAMESPACE Zahlen::
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Zahlen${name} COMPONENT Zahlen${name})
+    string(TOLOWER "${name}" _pkg_leaf)
+    set(_provides "")
+    foreach(target IN LISTS P_TARGETS)
+        get_target_property(_export_name ${target} EXPORT_NAME)
+        if(NOT _export_name)
+            set(_export_name ${target})
+        endif()
+        list(APPEND _provides "Zahlen::${_export_name}")
+    endforeach()
+    zhln_toolchain_manifest("zahlen-${_pkg_leaf}" "${name}" PROVIDES ${_provides})
+endfunction()
+
+# Source/header package for optional COM extensions and plugins. Ships ZERO .a
+# archives: consumer toolchains compile the installed sources directly against
+# Zahlen::Engine using their own compiler version, flags, and build type.
+function(zhln_toolchain_source_package name)
+    cmake_parse_arguments(P "ENABLE_C;NO_REFLECTION" "CHECK_TARGET;EXPORT_NAME;ALIAS_NAME"
+        "DEPENDS;HEADER_DIRS;HEADER_FILES;HEADER_DEST;SOURCES;MODULES;PUBLIC_LINKS;PRIVATE_LINKS;PRIVATE_DEFS;VENDORED_HEADERS;SYSTEM_LINKS" ${ARGN})
+    if(P_CHECK_TARGET AND NOT TARGET ${P_CHECK_TARGET})
+        return()
+    endif()
+    if(NOT P_EXPORT_NAME)
+        set(P_EXPORT_NAME "${name}")
+    endif()
+    string(TOLOWER "${name}" _pkg_leaf)
+    set(_src_rel "${CMAKE_INSTALL_DATADIR}/zahlen/src/${_pkg_leaf}")
+
+    # Install public headers (and track leaf subdirs so sibling #include "Foo.hpp" resolves)
+    set(_priv_inc_subdirs "")
+    foreach(dir IN LISTS P_HEADER_DIRS)
+        set(_hdest "${CMAKE_INSTALL_INCLUDEDIR}")
+        # A directory whose leaf is "include" is an SDK root -- include,
+        # app/include, extensions/FileSystem/include -- and installs into the shared
+        # include directory, so <Zahlen/...> resolves there exactly as it does
+        # in the source tree. Any other directory is a private header dir and
+        # keeps its leaf as a subdirectory, so a sibling #include "Foo.hpp"
+        # still resolves.
+        get_filename_component(_leaf "${dir}" NAME)
+        if(NOT _leaf STREQUAL "include")
             string(APPEND _hdest "/${_leaf}")
             list(APPEND _priv_inc_subdirs "${_leaf}")
         endif()
@@ -303,6 +366,11 @@ function(zhln_toolchain_source_package name)
         if(P_PRIVATE_LINKS)
             string(APPEND _script "  target_link_libraries(${_tname} PRIVATE ${P_PRIVATE_LINKS})\n")
         endif()
+        # Third-party imported targets the package config may or may not have
+        # been able to define (it stays optional, like the source does).
+        foreach(_sys IN LISTS P_SYSTEM_LINKS)
+            string(APPEND _script "  if(TARGET ${_sys})\n    target_link_libraries(${_tname} PRIVATE ${_sys})\n  endif()\n")
+        endforeach()
         if(P_PRIVATE_DEFS)
             string(APPEND _script "  target_compile_definitions(${_tname} PRIVATE ${P_PRIVATE_DEFS})\n")
         endif()
@@ -379,6 +447,22 @@ zhln_toolchain_binary_package(Engine TARGETS zahlen_engine HEADERS include)
 # can see <Zahlen/Config.hpp>.
 install(FILES "${ZHLN_GENERATED_INCLUDE_DIR}/Zahlen/Version.hpp"
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/Zahlen COMPONENT ZahlenEngine)
+# --- 1b. Host filesystem archive (source/header package) --------------------
+# The engine DSO has no I/O: this archive is host policy, built by whoever reads
+# bytes. It is an extension (extensions/FileSystem/), so its headers install to
+# include/FileSystem/ and are spelled <FileSystem/...> -- exactly like
+# <Signal/...> or <Image/...>, and never like the engine SDK's <Zahlen/...>.
+zhln_toolchain_source_package(FileSystem
+    CHECK_TARGET zahlen_filesystem
+    DEPENDS Engine
+    HEADER_DIRS extensions/FileSystem
+    SOURCES extensions/FileSystem/FileSystemWatcher.cpp
+            extensions/FileSystem/RuntimePaths.cpp
+            extensions/FileSystem/VirtualFileSystem.cpp
+            extensions/FileSystem/PakWriter.cpp
+            extensions/FileSystem/MappedFile.cpp
+    SYSTEM_LINKS ZSTD::ZSTD)
+
 # --- 2. Host shell & standalone utilities (source/header packages) ----------
 zhln_toolchain_source_package(CommandLine
     CHECK_TARGET zahlen_command_line
@@ -424,8 +508,9 @@ zhln_toolchain_source_package(HostRunner
 
 zhln_toolchain_source_package(Application
     CHECK_TARGET zahlen_application
-    DEPENDS Engine CommandLine HostRunner Screenshot
+    DEPENDS Engine CommandLine HostRunner Screenshot FileSystem
     HEADER_FILES app/include/Zahlen/App.hpp app/include/Zahlen/ConfigCli.hpp app/include/Zahlen/Zahlen.hpp
+                 app/include/Zahlen/HostAssets.hpp
                  app/include/Zahlen/PluginManifest.hpp
                  app/include/Zahlen/PluginManifestGraph.hpp
                  app/include/Zahlen/PluginManifestRegistry.hpp
@@ -434,7 +519,9 @@ zhln_toolchain_source_package(Application
             app/PluginManifest.cpp
             app/PluginManifestGraph.cpp
             app/PluginManifestRegistry.cpp
-    PUBLIC_LINKS Zahlen::Engine Zahlen::CommandLine Zahlen::HostRunner
+    # App owns the host's asset context, and HostAssets.hpp names FS:: directly,
+    # so a consumer of this package reads files through the filesystem archive.
+    PUBLIC_LINKS Zahlen::Engine Zahlen::CommandLine Zahlen::HostRunner Zahlen::FileSystem
     PRIVATE_LINKS Zahlen::Screenshot)
 
 # --- 3. Plugins, UI & serialization (source/header packages) ----------------
@@ -488,14 +575,14 @@ zhln_toolchain_source_package(GLTF
     ENABLE_C
     EXPORT_NAME GLTF
     ALIAS_NAME GLTFAssets
-    DEPENDS Engine Serialization Image
+    DEPENDS Engine Serialization Image FileSystem
     HEADER_DIRS plugins/glTF
     SOURCES plugins/glTF/GLTFDocument.cpp
             plugins/glTF/GLTFAssets.cpp
             plugins/glTF/TangentGenerator.cpp
             plugins/glTF/cgltf_impl.c
     VENDORED_HEADERS extern/cgltf/cgltf.h
-    PUBLIC_LINKS Zahlen::Engine
+    PUBLIC_LINKS Zahlen::Engine Zahlen::FileSystem
     PRIVATE_LINKS Zahlen::Serialization Zahlen::Image)
 zhln_toolchain_install_plugin(zahlen_plugin_gltf ZahlenGLTF
     plugins/glTF/zahlen_plugin_gltf.manifest.toml)
@@ -539,7 +626,7 @@ zhln_toolchain_source_package(Benchmark
 
 zhln_toolchain_source_package(BenchmarkViewer
     CHECK_TARGET zahlen_benchmark_viewer
-    DEPENDS Engine UI Benchmark Widgets
+    DEPENDS Engine UI Benchmark Widgets FileSystem
     HEADER_FILES extensions/Benchmark/Viewer/BenchmarkViewer.hpp
                  extensions/Benchmark/Viewer/FrameTelemetry.hpp
                  extensions/Benchmark/Viewer/SystemProbe.hpp
@@ -549,7 +636,8 @@ zhln_toolchain_source_package(BenchmarkViewer
             extensions/Benchmark/Viewer/FrameTelemetry.cpp
             extensions/Benchmark/Viewer/SystemTelemetry.cpp
             extensions/Benchmark/Viewer/SystemProbeLinux.cpp
-    PUBLIC_LINKS Zahlen::Engine Zahlen::UI Zahlen::Benchmark Zahlen::Widgets)
+    PUBLIC_LINKS Zahlen::Engine Zahlen::UI Zahlen::Benchmark Zahlen::Widgets
+    PRIVATE_LINKS Zahlen::FileSystem)
 
 zhln_toolchain_source_package(Scripting
     CHECK_TARGET zahlen_scripting
@@ -669,7 +757,7 @@ zhln_toolchain_install_plugin(zahlen_plugin_animation ZahlenAnimation
 
 zhln_toolchain_source_package(AssetCooking
     CHECK_TARGET zahlen_asset_cooking
-    DEPENDS Engine Image
+    DEPENDS Engine Image FileSystem
     HEADER_DIRS plugins/AssetCooking
     SOURCES plugins/AssetCooking/EnvironmentPreparation.cpp
             plugins/AssetCooking/RadianceDecoder.cpp
@@ -679,7 +767,7 @@ zhln_toolchain_source_package(AssetCooking
             plugins/AssetCooking/PakWriter.cpp
             plugins/AssetCooking/FontBake.cpp
     VENDORED_HEADERS extern/stb/stb_truetype.h
-    PUBLIC_LINKS Zahlen::Engine
+    PUBLIC_LINKS Zahlen::Engine Zahlen::FileSystem
     PRIVATE_LINKS Zahlen::Image)
 
 # --- 5. Offline cooker tool -------------------------------------------------

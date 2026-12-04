@@ -16,7 +16,9 @@
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
+#include <Zahlen/COM/PluginServices.hpp>
 #include <new>
+#include <type_traits>
 
 namespace ZHLN::Animation {
 
@@ -42,7 +44,7 @@ class AnimationPlugin final : public COM::Implements<AnimationPlugin, COM::IAppL
     auto OnStart(COM::IEngine*) noexcept -> COM::Result<void> override {
         // Animation::Layer is default-constructed and starts lazily on first
         // tick; there is no engine state to acquire here.
-        return {};
+        return COM::Success;
     }
 
     auto OnTick(COM::IEngine* engine, float dt) noexcept -> COM::Result<void> override {
@@ -50,18 +52,18 @@ class AnimationPlugin final : public COM::Implements<AnimationPlugin, COM::IAppL
             return COM::Error::NullArgument;
         }
         if (!_config.enabled) {
-            return {};
+            return COM::Success;
         }
         _layer.Tick(*engine, dt);
-        return {};
+        return COM::Success;
     }
 
     auto OnBeforeRender(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     void OnStop(COM::IEngine* engine) noexcept override {
@@ -84,10 +86,18 @@ namespace ZHLN::COM {
 
 ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
     Animation::PluginConfig parsed {};
-    const auto              checked = DispatchInChain<Animation::PluginConfig>(
-        config, [&](const Animation::PluginConfig& value) noexcept { parsed = value; });
+    [[maybe_unused]] PluginServices services {};
+    const auto              checked = DispatchInChain<Animation::PluginConfig, PluginServices>(
+        config,
+        [&]<typename T>(const T& value) noexcept {
+            if constexpr (std::is_same_v<T, PluginServices>) {
+                services = value;
+            } else {
+                parsed = value;
+            }
+        });
     if (!checked.HasValue()) {
-        return checked.error;
+        return checked.Error();
     }
     auto* instance = new (std::nothrow) AnimationPlugin(parsed);
     if (instance == nullptr) {

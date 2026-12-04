@@ -12,11 +12,20 @@
 // and std::expected -- the conversion lives at the boundary declaration.
 
 #include <Zahlen/Core/Description.hpp>
-#include <Zahlen/Core/ErrorCode.hpp>
+// The rendering travels with the vocabulary. ZHLN::ErrorCode carried a
+// std::formatter of its own, so `std::format("{}", someError)` worked in any
+// translation unit that could see an error at all; a plain enum has no such
+// member, and the formatter lives in EnumFormat.hpp. Including it here keeps
+// that property: a TU that can name a COM error can print one.
+#include <Zahlen/Core/Reflection/EnumFormat.hpp>
+#include <Zahlen/Core/Reflection/Enums.hpp>
+#include <Zahlen/Core/StringID.hpp>
 
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <format>
+#include <string>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -25,8 +34,9 @@
 
 namespace ZHLN::COM {
 
-// Failures the COM protocol or surface itself produces, distinct from the
-// subsystem ErrorCode categories forwarded from the engine.
+// Failures the COM protocol or surface itself produces. Subsystem APIs
+// declare their own E (GraphicsError, EngineError, ...) and return
+// Result<T, E>; this enum is the default E for protocol-level failures.
 enum class Error : uint8_t {
     AllocationFailed     ZHLN_ANNOTATION(ZHLN::Description<"COM object allocation failed."> {}) = 1,
     AssetNotCached       ZHLN_ANNOTATION(ZHLN::Description<"Requested asset is not present in the engine cache."> {}) = 2,
@@ -36,6 +46,11 @@ enum class Error : uint8_t {
     DuplicateExtension   ZHLN_ANNOTATION(ZHLN::Description<"COM chain contains duplicate structure types or a cycle."> {}) = 6,
     InvalidArgument      ZHLN_ANNOTATION(ZHLN::Description<"COM descriptor arguments are incomplete or invalid."> {}) = 7,
     NotRegistered        ZHLN_ANNOTATION(ZHLN::Description<"The requested code, category or record is not present in the registry."> {}) = 8,
+    // An engine-side failure whose category is engine-private: the call could
+    // not complete, and the reason was written to the log. An API that has a
+    // vocabulary worth switching on declares its own E and returns that
+    // instead of this -- which is the whole point of Result<T, E>.
+    SubsystemFailure     ZHLN_ANNOTATION(ZHLN::Description<"The engine failed inside a subsystem; the reason is in the log."> {}) = 9,
 };
 
 struct StringView {
@@ -117,118 +132,177 @@ struct SafeSentinel {
 // The conversion to std::optional is the same bargain Result makes with
 // std::expected: the wire type is what the vtable traffics in, the standard
 // type is one implicit conversion away in the caller's own translation unit.
+// A class, not an aggregate: the payload and the flag are one invariant, so
+// neither is reachable except through Value() (and the dereference operators,
+// which are the same promise in shorter form). An empty Option is a legitimate
+// state -- "the protocol has no such value" -- which is why the default
+// constructor stays; there is nothing ambiguous about it.
 template <typename T>
-struct Option {
+class [[nodiscard]] Option {
+  public:
     static_assert(std::is_standard_layout_v<T> && std::is_trivially_copyable_v<T>,
                   "COM::Option<T> carries T by value across the boundary; T must be a fixed-layout value.");
 
-    T    value   = SafeSentinel<T>::Value();
-    bool engaged = false;
-
     constexpr Option() noexcept = default;
-    constexpr Option(T val) noexcept: value(val), engaged(true) {
+    constexpr Option(T val) noexcept: _value(val), _engaged(true) {
     }
     constexpr Option(std::nullopt_t) noexcept {
     }
 
-    [[nodiscard]] constexpr bool HasValue() const noexcept {
-        return engaged;
+    [[nodiscard]] constexpr auto HasValue() const noexcept -> bool {
+        return _engaged;
     }
 
     [[nodiscard]] constexpr explicit operator bool() const noexcept {
-        return engaged;
+        return _engaged;
     }
 
-    [[nodiscard]] constexpr T* operator->() noexcept { return &value; }
-    [[nodiscard]] constexpr const T* operator->() const noexcept { return &value; }
-    [[nodiscard]] constexpr T& operator*() noexcept { return value; }
-    [[nodiscard]] constexpr const T& operator*() const noexcept { return value; }
+    [[nodiscard]] constexpr auto Value() noexcept -> T& { return _value; }
+    [[nodiscard]] constexpr auto Value() const noexcept -> const T& { return _value; }
 
-    [[nodiscard]] constexpr T ValueOr(T fallback) const noexcept {
-        return engaged ? value : fallback;
+    [[nodiscard]] constexpr auto operator->() noexcept -> T* { return &_value; }
+    [[nodiscard]] constexpr auto operator->() const noexcept -> const T* { return &_value; }
+    [[nodiscard]] constexpr auto operator*() noexcept -> T& { return _value; }
+    [[nodiscard]] constexpr auto operator*() const noexcept -> const T& { return _value; }
+
+    [[nodiscard]] constexpr auto ValueOr(T fallback) const noexcept -> T {
+        return _engaged ? _value : fallback;
     }
 
     [[nodiscard]] constexpr operator std::optional<T>() const noexcept {
-        if (engaged) return value;
+        if (_engaged) return _value;
         return std::nullopt;
     }
+
+  private:
+    // Same access, same order, same types: standard-layout and trivially
+    // copyable are what the ABI needs, and privacy does not disturb either.
+    T    _value   = SafeSentinel<T>::Value();
+    bool _engaged = false;
 };
 
 static_assert(std::is_standard_layout_v<Option<uint32_t>> && std::is_trivially_copyable_v<Option<uint32_t>>);
 
-template <typename T>
-struct [[nodiscard]] Result {
+// Result<T, E>: T is the success payload, E is the API's own error enum.
+// E must be fixed-layout (enum or scalar struct) -- never std::string or
+// std::error_code on the wire. Human-readable text comes from formatter<E>
+// (reflection over kEnumEntries, zero allocation) or from an interned
+// StringID; neither is stored in Result. Default E = COM::Error keeps
+// existing `Result<T>` spellings compiling for protocol-level failures.
+// A success that carries nothing. Result<void> has no default constructor, so
+// `Result<void> x;` no longer exists and cannot quietly read as success; a
+// successful void call says so: `return Success;`.
+struct [[nodiscard]] SuccessTag {
+    explicit constexpr SuccessTag() noexcept = default;
+};
+inline constexpr SuccessTag Success {};
+
+template <typename T, typename E = Error>
+class [[nodiscard]] Result {
+  public:
     static_assert(std::is_standard_layout_v<T> && std::is_trivially_copyable_v<T>,
-                  "COM::Result<T> carries T by value across the boundary; T must be a fixed-layout value.");
+                  "COM::Result<T, E> carries T by value across the boundary; T must be a fixed-layout value.");
+    static_assert(std::is_enum_v<E> || (std::is_standard_layout_v<E> && std::is_trivially_copyable_v<E>),
+                  "COM::Result<T, E> carries E by value across the boundary; E must be a fixed-layout enum or struct.");
 
-    T         value = SafeSentinel<T>::Value();
-    ErrorCode error {};
-    bool      ok = true;
-
-    constexpr Result() noexcept = default;
-    constexpr Result(T val) noexcept: value(val), ok(true) {
+    constexpr Result(T val) noexcept: _value(val), _ok(true) {
     }
-    constexpr Result(ErrorCode err) noexcept: error(err), ok(false) {
+    constexpr Result(E err) noexcept: _error(err), _ok(false) {
     }
+    // Deleted on purpose: a Result is either a value or a failure, and a
+    // default-constructed one used to be both -- a sentinel value marked OK.
+    Result() = delete;
 
-    template <typename E>
-        requires (std::is_enum_v<E> && !std::is_same_v<E, T>)
-    constexpr Result(E err) noexcept: error(ErrorCode(err)), ok(false) {
-    }
+    [[nodiscard]] constexpr auto HasValue() const noexcept -> bool { return _ok; }
+    [[nodiscard]] constexpr explicit operator bool() const noexcept { return _ok; }
 
-    [[nodiscard]] constexpr bool HasValue() const noexcept {
-        return ok;
-    }
+    [[nodiscard]] constexpr auto Value() noexcept -> T& { return _value; }
+    [[nodiscard]] constexpr auto Value() const noexcept -> const T& { return _value; }
+    [[nodiscard]] constexpr auto Error() const noexcept -> E { return _error; }
 
-    [[nodiscard]] constexpr explicit operator bool() const noexcept {
-        return ok;
-    }
+    [[nodiscard]] constexpr auto operator->() noexcept -> T* { return &_value; }
+    [[nodiscard]] constexpr auto operator->() const noexcept -> const T* { return &_value; }
+    [[nodiscard]] constexpr auto operator*() noexcept -> T& { return _value; }
+    [[nodiscard]] constexpr auto operator*() const noexcept -> const T& { return _value; }
 
-    [[nodiscard]] constexpr T* operator->() noexcept { return &value; }
-    [[nodiscard]] constexpr const T* operator->() const noexcept { return &value; }
-    [[nodiscard]] constexpr T& operator*() noexcept { return value; }
-    [[nodiscard]] constexpr const T& operator*() const noexcept { return value; }
-
-    [[nodiscard]] constexpr T ValueOr(T fallback) const noexcept {
-        return ok ? value : fallback;
+    [[nodiscard]] constexpr auto ValueOr(T fallback) const noexcept -> T {
+        return _ok ? _value : fallback;
     }
 
-    [[nodiscard]] constexpr operator std::expected<T, ErrorCode>() const {
-        if (ok) return value;
-        return std::unexpected(error);
+    [[nodiscard]] constexpr operator std::expected<T, E>() const {
+        if (_ok) return _value;
+        return std::unexpected(_error);
     }
+
+  private:
+    T    _value = SafeSentinel<T>::Value();
+    E    _error {};
+    bool _ok = true;
 };
 
 static_assert(std::is_standard_layout_v<Result<uint32_t>> && std::is_trivially_copyable_v<Result<uint32_t>>);
 
-template <>
-struct [[nodiscard]] Result<void> {
-    ErrorCode error {};
-    bool      ok = true;
+template <typename E>
+class [[nodiscard]] Result<void, E> {
+  public:
+    static_assert(std::is_enum_v<E> || (std::is_standard_layout_v<E> && std::is_trivially_copyable_v<E>),
+                  "COM::Result<void, E> carries E by value across the boundary; E must be a fixed-layout enum or struct.");
 
-    constexpr Result() noexcept = default;
-    constexpr Result(ErrorCode err) noexcept: error(err), ok(false) {
+    constexpr Result(SuccessTag) noexcept: _ok(true) {
+    }
+    constexpr Result(E err) noexcept: _error(err), _ok(false) {
+    }
+    // Deleted on purpose, and for the same reason as the payload form: `return {};`
+    // in a method that returns Result<void> is a success nobody spelled. A
+    // successful void call writes `return Success;`.
+    Result() = delete;
+
+    [[nodiscard]] constexpr auto HasValue() const noexcept -> bool { return _ok; }
+    [[nodiscard]] constexpr explicit operator bool() const noexcept { return _ok; }
+    [[nodiscard]] constexpr auto Error() const noexcept -> E { return _error; }
+
+    [[nodiscard]] constexpr operator std::expected<void, E>() const {
+        if (_ok) return {};
+        return std::unexpected(_error);
     }
 
-    template <typename E>
-        requires std::is_enum_v<E>
-    constexpr Result(E err) noexcept: error(ErrorCode(err)), ok(false) {
-    }
-
-    [[nodiscard]] constexpr bool HasValue() const noexcept {
-        return ok;
-    }
-
-    [[nodiscard]] constexpr explicit operator bool() const noexcept {
-        return ok;
-    }
-
-    [[nodiscard]] constexpr operator std::expected<void, ErrorCode>() const {
-        if (ok) return {};
-        return std::unexpected(error);
-    }
+  private:
+    E    _error {};
+    bool _ok = false;
 };
 
 static_assert(std::is_standard_layout_v<Result<void>> && std::is_trivially_copyable_v<Result<void>>);
+
+// Message text for one enumerator of a reflected error enum. The view points at
+// the compile-time reflection table, so this is a lookup, not an allocation:
+// `Log("{}", ErrorMessage(res.error))` costs nothing on the error path.
+// Empty when E carries no Description annotations (or the value is not a
+// declared enumerator).
+template <typename E>
+    requires std::is_enum_v<E>
+[[nodiscard]] constexpr auto ErrorMessage(E value) noexcept -> std::string_view {
+    constexpr auto& entries = Reflect::kEnumEntries<E>;
+    const auto      ordinal = std::to_underlying(value);
+    for (const auto& entry : entries) {
+        if (std::to_underlying(entry.value) == ordinal) {
+            return !entry.message.empty() ? std::string_view(entry.message) : std::string_view(entry.name);
+        }
+    }
+    return {};
+}
+
+// "Enum::Member: message", for a report or a CLI line where a caller has
+// decided it wants text. This is the one place an error is rendered into a
+// std::string, and it happens on request -- Result<T, E> never stores one.
+//
+// An enumerator whose Description is a std::format template renders as its label
+// alone: "ZHLN::CDN::Error::NotFound: the CDN has no asset at '{}' (HTTP 404)."
+// would put braces in a log line a reader takes for a quote. The site that has
+// the URL calls Reflect::FormatEnumMessage(e, url, status) and gets the sentence.
+template <typename E>
+    requires std::is_enum_v<E>
+[[nodiscard]] inline auto FormatError(E value) -> std::string {
+    return Reflect::FormatErrorText(value);
+}
 
 } // namespace ZHLN::COM

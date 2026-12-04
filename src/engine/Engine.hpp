@@ -12,7 +12,7 @@
 #include <engine/FramePlan.hpp>
 #include <engine/GameModule.hpp>
 #include <engine/SystemContext.hpp>
-#include <Zahlen/Error.hpp>
+#include <core/Error.hpp>
 #include <Zahlen/Math/Geometry2D.hpp>
 #include <Zahlen/Render/FrameResult.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
@@ -24,6 +24,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <render/RenderOutcome.hpp>
 
 namespace ZHLN {
 
@@ -36,11 +37,6 @@ class PhysicsContext;
 class AudioContext;
 class AssetManager;
 class Window;
-namespace FS {
-class FileSystemWatcher;
-}
-
-using FileSystemWatcher = FS::FileSystemWatcher;
 class PlatformHost;
 struct Camera;
 struct EngineImpl;
@@ -174,8 +170,6 @@ class Engine {
     // where no system is running: the memory the previous graph's systems were
     // handed stops being valid here.
     void ResetWorkerScratch() noexcept;
-
-    auto               GetFileSystemWatcher() -> FileSystemWatcher&;
 
     // Already compiled during initialization / module installation. Reading
     // these references never registers systems or resets Local<T> state.
@@ -312,8 +306,8 @@ class Engine {
   private:
     friend class COM::Engine;
 
-    static void EvaluateInput(Engine& engine, float dt, FrameContext& ctx);
-    static void Present(Engine& engine, float dt, FrameContext& ctx);
+    static auto EvaluateInput(Engine& engine, float dt, const FrameContext& ctx) -> std::expected<void, ErrorCode>;
+    static auto Present(Engine& engine, float dt, const FrameContext& ctx) -> std::expected<void, ErrorCode>;
 
     // Consume window-input resize notifications during the event pump. The
     // application and bespoke hosts never need to inspect ECS resize flags.

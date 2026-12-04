@@ -50,7 +50,7 @@
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Engine/Clock.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Error.hpp>
+#include <Zahlen/HostAssets.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Camera.hpp>
@@ -266,19 +266,24 @@ auto ReadFileBytes(std::string_view path) -> std::optional<std::vector<uint8_t>>
 // or zero when the parse or the spawn produced nothing. The prefab is cached by
 // `virtualPath` (the resolved model path, unique per asset in the suite), so
 // repeated imports of the same asset and options reuse the same entry.
-uint32_t ImportModel(ZHLN::COM::IEngine& engine, std::span<const uint8_t> bytes, std::string_view modelPath, std::vector<ZHLN::TextureID>& ownedTextures) {
-    auto&                       assets = *engine.Assets();
+uint32_t ImportModel(
+    ZHLN::COM::IEngine&          engine,
+    ZHLN::COM::IAssetFileProvider& files,
+    std::span<const uint8_t>     bytes,
+    std::string_view             modelPath,
+    std::vector<ZHLN::TextureID>& ownedTextures
+) {
     const std::filesystem::path fsPath(modelPath);
     std::string                 virtualPath = std::string(modelPath);
     std::string                 mountedDir;
-    if (!assets.VirtualFileExists(std::string_view(virtualPath)) && fsPath.has_filename()) {
+    if (!files.VirtualFileExists(std::string_view(virtualPath)) && fsPath.has_filename()) {
         mountedDir = (fsPath.has_parent_path() ? fsPath.parent_path() : std::filesystem::current_path()).string();
-        (void) assets.MountDirectory(std::string_view(mountedDir), ZHLN::COM::MountDirectoryOptions {.virtualPrefix = "fidelity"});
+        (void) files.MountDirectory(std::string_view(mountedDir), "fidelity", false);
         virtualPath = "fidelity/" + fsPath.filename().string();
     }
-    auto doc = ZHLN::GLTF::Decode(bytes, virtualPath, ZHLN::GLTF::ImportOptions {.emissiveFactorScale = 1.0f, .maxTextureDimension = 2048}, &assets);
+    auto doc = ZHLN::GLTF::Decode(bytes, virtualPath, ZHLN::GLTF::ImportOptions {.emissiveFactorScale = 1.0f, .maxTextureDimension = 2048}, &files);
     if (!mountedDir.empty()) {
-        (void) assets.UnmountDirectory(std::string_view(mountedDir));
+        (void) files.UnmountDirectory(std::string_view(mountedDir));
     }
     if (!doc) {
         ZHLN::COM::Log(engine.Logger(), "'{}' is not a glTF this importer can read.", virtualPath);
@@ -293,12 +298,11 @@ uint32_t ImportModel(ZHLN::COM::IEngine& engine, std::span<const uint8_t> bytes,
         ownedTextures.insert(ownedTextures.end(), asset->textures.begin(), asset->textures.end());
     }
 
-    const auto instancesRes =
+    const std::vector<ZHLN::Entity> instances =
         engine.Assets()->Instantiate(asset->hash, !doc->animations.empty() ? ZHLN::COM::PrefabSpawnFlags::Animate : ZHLN::COM::PrefabSpawnFlags::None);
-    if (!instancesRes.has_value()) {
+    if (instances.empty()) {
         return 0;
     }
-    const std::vector<ZHLN::Entity>& instances = *instancesRes;
     const auto                       written   = static_cast<uint32_t>(instances.size());
     if (written == 0) {
         return 0;
@@ -682,6 +686,15 @@ auto main(int argc, char* argv[]) -> int {
     }
 
     auto engine = std::move(*engineRes);
+
+    // The host owns the mounts and the formats. The engine caches what an
+    // importer registers and never sees a path -- there is nothing to hand it.
+    auto hostAssets = ZHLN::Host::HostAssets::Create();
+    if (!hostAssets) {
+        std::println(stderr, "Failed to create the host asset context.");
+        return EXIT_FAILURE;
+    }
+
     if (!engineConfig.headless) {
         engine->FocusWindow(engine->PrimaryWindow());
     }
@@ -723,10 +736,9 @@ auto main(int argc, char* argv[]) -> int {
             ZHLN::COM::Log(engine->Logger(), "Lighting path exceeds {} characters.", ZHLN::String256::kMaxTextLength);
             return EXIT_FAILURE;
         }
-        auto& assets  = *engine->Assets();
-        auto  decoded = [&]() -> std::expected<ZHLN::EnvironmentImage, ZHLN::ErrorCode> {
-            if (assets.VirtualFileExists(std::string_view(scenario.lighting))) {
-                return ZHLN::AssetCooking::ReadEnvironmentImage(assets, scenario.lighting);
+        auto  decoded = [&]() -> std::expected<ZHLN::EnvironmentImage, ZHLN::AssetCooking::RadianceAssetError> {
+            if (hostAssets->VirtualFileExists(std::string_view(scenario.lighting))) {
+                return ZHLN::AssetCooking::ReadEnvironmentImage(*hostAssets, scenario.lighting);
             }
             std::ifstream in(std::filesystem::path(scenario.lighting), std::ios::binary | std::ios::ate);
             if (!in) {
@@ -752,10 +764,10 @@ auto main(int argc, char* argv[]) -> int {
             .extent       = {decoded->width, decoded->height},
             .rgba         = decoded->rgba,
             .lightingRgba = decoded->lightingRgba,
-            .sun          = decoded->sun ? ZHLN::COM::Option<ZHLN::EnvironmentSun>(*decoded->sun) : ZHLN::COM::Option<ZHLN::EnvironmentSun> {},
+            .sun          = decoded->hasSun ? ZHLN::COM::Option<ZHLN::EnvironmentSun>(decoded->sun) : ZHLN::COM::Option<ZHLN::EnvironmentSun> {},
             .contentHash  = decoded->contentHash,
         };
-        if (!assets.CacheEnvironmentImage(ZHLN::COM::InChain(cacheInfo)).HasValue()) {
+        if (!engine->Assets()->CacheEnvironmentImage(ZHLN::COM::InChain(cacheInfo))) {
             ZHLN::Log<ZHLN::LogSeverity::Error>("Lighting '{}' has invalid pixel dimensions or data.", scenario.lighting);
             return EXIT_FAILURE;
         }
@@ -797,7 +809,7 @@ auto main(int argc, char* argv[]) -> int {
         return EXIT_FAILURE;
     }
     std::vector<ZHLN::TextureID> ownedTextures;
-    if (ImportModel(*engine, *modelBytes, scenario.model, ownedTextures) == 0) {
+    if (ImportModel(*engine, *hostAssets, *modelBytes, scenario.model, ownedTextures) == 0) {
         ZHLN::COM::Log(engine->Logger(), "Model import produced no geometry; nothing to render.");
         return EXIT_FAILURE;
     }
@@ -823,7 +835,7 @@ auto main(int argc, char* argv[]) -> int {
         ZHLN::Animation::Step(*engine, animCtx, dt);
         const auto result = engine->Tick(dt);
         if (!result.HasValue()) {
-            ZHLN::Log<ZHLN::LogSeverity::Error>("Render tick failed: {}; refusing an incomplete capture.", result.error);
+            ZHLN::Log<ZHLN::LogSeverity::Error>("Render tick failed: {}; refusing an incomplete capture.", result.Error());
             return EXIT_FAILURE;
         }
     }

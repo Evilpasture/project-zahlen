@@ -3,7 +3,7 @@
 
 #pragma once
 #include <Zahlen/COM/AssetTypes.hpp>
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Render/SkeletalAnimation.hpp>
 #include <cstdint>
 #include <optional>

@@ -40,7 +40,6 @@ module;
 
 #include <Zahlen/Core/Reflection.hpp>
 #include <Zahlen/Core/String.hpp>
-#include <Zahlen/Error.hpp>
 #include <array>
 #include <bit>
 #include <concepts>
@@ -97,10 +96,10 @@ enum class Error : uint8_t {
 // ============================================================================
 
 struct Failure {
-    // The failure's code, in the engine-wide std::expected<T, ZHLN::ErrorCode>
-    // convention: the same two words as ZHLN::Error, without the machinery that
-    // turns them into text. Format() renders it on the way out.
-    ZHLN::ErrorCode code {};
+    // The failure's code, in this protocol's own vocabulary: a caller that
+    // wants to branch on why a stream was refused switches on Wire::Error.
+    // details carries the annotated message; Format() renders the two together.
+    Error code {};
     // Byte offset in the stream where the failure was detected.
     uint64_t offset {};
     // Wire path of the value being processed, e.g. "snapshot.objects[3].uid".
@@ -125,7 +124,7 @@ struct Failure {
         return text;
     }
 
-    [[nodiscard]] auto ToError() const noexcept -> ZHLN::ErrorCode {
+    [[nodiscard]] auto ToError() const noexcept -> Error {
         return code;
     }
 
@@ -138,7 +137,7 @@ using Result = std::expected<T, Failure>;
 // Builds an annotated Failure for a Error without Reader/Writer context
 // (used by the frame and message-envelope codecs).
 [[nodiscard]] auto MakeFailure(Error error, auto&&... args) -> Failure {
-    return Failure {.code = ZHLN::ErrorCode(error), .details = ZHLN::Reflect::FormatEnumMessage(error, static_cast<decltype(args)>(args)...)};
+    return Failure {.code = error, .details = ZHLN::Reflect::FormatEnumMessage(error, static_cast<decltype(args)>(args)...)};
 }
 
 // ============================================================================
@@ -264,7 +263,7 @@ class Buffer {
 
   private:
     [[nodiscard]] auto FailBuffer(Error error, auto&&... args) const -> Failure {
-        return Failure {.code = ZHLN::ErrorCode(error), .offset = m_size, .details = ZHLN::Reflect::FormatEnumMessage(error, static_cast<decltype(args)>(args)...)};
+        return Failure {.code = error, .offset = m_size, .details = ZHLN::Reflect::FormatEnumMessage(error, static_cast<decltype(args)>(args)...)};
     }
 
     auto Grow(size_t needed) noexcept -> bool {
@@ -474,7 +473,7 @@ class Writer {
 
     [[nodiscard]] auto Fail(Error error, auto&&... args) const -> Failure {
         return Failure {
-            .code    = ZHLN::ErrorCode(error),
+            .code    = error,
             .offset  = m_buffer.Size(),
             .path    = m_path.Render(),
             .details = ZHLN::Reflect::FormatEnumMessage(error, static_cast<decltype(args)>(args)...)
@@ -585,7 +584,7 @@ class Reader {
 
     [[nodiscard]] auto Fail(Error error, auto&&... args) const -> Failure {
         return Failure {
-            .code    = ZHLN::ErrorCode(error),
+            .code    = error,
             .offset  = m_pos,
             .path    = m_path.Render(),
             .details = ZHLN::Reflect::FormatEnumMessage(error, static_cast<decltype(args)>(args)...)

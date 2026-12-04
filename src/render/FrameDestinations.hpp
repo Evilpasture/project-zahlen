@@ -7,7 +7,7 @@
 #include <Zahlen/Core/BatchResult.hpp>
 #include <Zahlen/Core/Description.hpp>
 #include <Zahlen/Core/Optional.hpp>
-#include <Zahlen/Error.hpp>
+#include <core/Error.hpp>
 #include <Zahlen/Render/FrameResult.hpp>
 #include <cstddef>
 #include <cstdint>

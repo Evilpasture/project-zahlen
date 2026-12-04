@@ -7,7 +7,7 @@
 
 #include "vulkan/Rendering.hpp"
 #include "vulkan/pipeline/ComputePass.hpp"
-#include <Zahlen/Error.hpp>
+#include <core/Error.hpp>
 #include <render/RenderContext.hpp>
 #include <expected>
 

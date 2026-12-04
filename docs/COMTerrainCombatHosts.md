@@ -20,7 +20,7 @@ snow-terrain/heightfield/falling-body host with periodic impacts, decals,
 sparks, tracers, rings and audio events. HostUI owns pause/quit controls.
 No native Engine, renderer context or asset-manager service is exposed.
 
-Application layers may return void or `std::expected<void, ErrorCode>` from
+Application layers may return void or `std::expected<void, COM::Error>` from
 Start/Tick (as with UI/BeforeRender). Errors retain their typed value. Start
 failure stops entered layers, including the partially started failing layer,
 in reverse order; unvisited layers are not stopped. Tick failure skips later

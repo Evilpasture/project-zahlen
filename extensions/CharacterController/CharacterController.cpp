@@ -194,13 +194,13 @@ void PushProps(COM::IEntities& entities, COM::ISimulation& physics, float dt) {
         const auto velocity = physics.CharacterVelocity(body->bodyID);
         if (velocity.LengthSquared() < 0.01f)
             continue;
-        for (const auto other: physics.BodiesInSphere(position.value, NonNegative(policy->pushRadius))) {
+        for (const auto other: physics.BodiesInSphere(position.Value(), NonNegative(policy->pushRadius))) {
             if (other == body->bodyID || !physics.IsBodyDynamic(other))
                 continue;
             const auto otherPosition = physics.BodyPosition(other);
             if (!otherPosition.HasValue())
                 continue;
-            const auto delta  = (position.value - otherPosition.value).Cast<float>();
+            const auto delta  = (position.Value() - otherPosition.Value()).Cast<float>();
             const auto length = delta.Length();
             if (length < 0.0001f)
                 continue;
@@ -223,11 +223,11 @@ void Step(COM::IEngine& engine, float dt) {
     const auto main     = entities.SingletonEntity<Components::MainCameraTagComponent>();
     if (!main.HasValue())
         return;
-    const auto* camera = entities.Get<Components::CameraComponent>(main.value);
+    const auto* camera = entities.Get<Components::CameraComponent>(main.Value());
     if (!camera)
         return;
     const auto yaw    = camera->camera.yaw.value;
-    const bool freeze = entities.Get<FreeCam::TagComponent>(main.value) != nullptr;
+    const bool freeze = entities.Get<FreeCam::TagComponent>(main.Value()) != nullptr;
     for (const auto entity: entities.EntitiesWith<ControllerComponent>()) {
         const auto* seated = entities.Get<Components::PlayerSeatComponent>(entity);
         const auto  seat   = seated ? seated->seat : kPrimarySeat;

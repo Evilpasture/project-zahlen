@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "vulkan/core/RenderCore.hpp"
+#include <core/ErrorCode.hpp>
 
 namespace ZHLN::Vk {
 

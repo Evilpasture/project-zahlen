@@ -14,7 +14,7 @@ auto asset = BSP::LoadStudioAsset(*engine.Assets(), *engine.Graphics(), source,
                                  "models/props/chair.mdl", options);
 if (!asset) return std::unexpected(asset.error());
 auto entities = engine.Assets()->Instantiate(asset->hash, COM::SpawnPhysicsDesc {});
-if (!entities) return std::unexpected(entities.error());
+if (entities.empty()) return std::unexpected(Error::AssetNotCached);
 ```
 
 `LoadStudioAssetFromMemory` accepts caller byte spans; `UploadStudioAsset`

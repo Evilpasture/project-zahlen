@@ -3,12 +3,30 @@
 
 #pragma once
 
+#include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Core/ResourceID.hpp>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <string_view>
 #include <type_traits>
+
+// A cooked collision-mesh key, named at ZHLN scope: prefab parts and physics
+// shapes both carry one. It is a different domain from render or asset IDs
+// and cannot be mixed with them.
+namespace ZHLN {
+
+struct CollisionAssetTag {};
+using CollisionAssetID = ResourceID<CollisionAssetTag, 0>;
+
+[[nodiscard]] constexpr auto HashCollisionAssetID(std::string_view name) noexcept -> CollisionAssetID {
+    return CollisionAssetID {Hash64(name)};
+}
+
+static_assert(sizeof(CollisionAssetID) == 8 && std::is_standard_layout_v<CollisionAssetID> && std::is_trivially_copyable_v<CollisionAssetID>);
+
+} // namespace ZHLN
 
 namespace ZHLN::Physics {
 

@@ -9,10 +9,10 @@
 #include "ErrorRegistry.hpp"
 #include "FramePlan.hpp"
 #include <Zahlen/Core/COM/Reflect.hpp>
-#include <Zahlen/COM/ErrorTypes.hpp>
+#include <engine/com/ErrorTypes.hpp>
 #include <Zahlen/COM/FrameTypes.hpp>
-#include <Zahlen/COM/IErrorRegistry.hpp>
-#include <Zahlen/Core/ErrorDescribe.hpp>
+#include <engine/com/IErrorRegistry.hpp>
+#include <core/ErrorDescribe.hpp>
 #include <Zahlen/Input/ActionValues.hpp>
 #include <Zahlen/Render/FrameResult.hpp>
 #include <Zahlen/Render/Info.hpp>
@@ -64,7 +64,7 @@ class ErrorRegistry final: public Implements<ErrorRegistry, IErrorRegistry> {
         if (!_registry.RegisterCategory(categoryHash, Text(categoryName), views)) {
             return Error::InvalidArgument;
         }
-        return {};
+        return Success;
     }
 
     bool UnregisterCategory(const uint32_t categoryHash) noexcept override {
@@ -117,12 +117,13 @@ class ErrorRegistry final: public Implements<ErrorRegistry, IErrorRegistry> {
             return Error::NotRegistered;
         }
         return ErrorRecord {
-            .code     = last->code,
-            .detail   = String256(std::string_view(last->detail)),
-            .file     = String64(std::string_view(last->file)),
-            .function = String128(std::string_view(last->function)),
-            .line     = last->line,
-            .channel  = last->channel,
+            .categoryHash = last->categoryHash,
+            .codeValue    = last->codeValue,
+            .detail       = String256(std::string_view(last->detail)),
+            .file         = String64(std::string_view(last->file)),
+            .function     = String128(std::string_view(last->function)),
+            .line         = last->line,
+            .channel      = last->channel,
         };
     }
 
@@ -161,11 +162,11 @@ auto CreateErrorRegistryRaw(IErrorRegistry* const seed, const uint64_t contractH
         // caller is creating a second one.
         if (const Result<ErrorRecord> record = seed->LastError(); record.HasValue()) {
             LogSource source;
-            source.file     = StringView(std::string_view(record.value.file));
-            source.function = StringView(std::string_view(record.value.function));
-            source.line     = record.value.line;
-            source.channel  = std::string_view(record.value.channel);
-            registry->RecordDetail(record.value.code, source, StringView(std::string_view(record.value.detail)));
+            source.file     = StringView(std::string_view(record.Value().file));
+            source.function = StringView(std::string_view(record.Value().function));
+            source.line     = record.Value().line;
+            source.channel  = std::string_view(record.Value().channel);
+            registry->RecordDetail(record.Value().ToErrorCode(), source, StringView(std::string_view(record.Value().detail)));
         }
     }
     return static_cast<IErrorRegistry*>(registry);

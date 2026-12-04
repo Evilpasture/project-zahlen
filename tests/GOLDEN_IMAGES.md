@@ -18,7 +18,7 @@ that claim and a concrete design for replacing them with reference captures.
 ## 1. What the render suites assert today
 
 27 files, ~75 tests (`tests/render/Test*.cpp`), each a member function returning
-`std::expected<void, ErrorCode>` discovered by `ZHLN::Test::RunSuite`. They fall
+`std::expected<void, SuiteError>` discovered by `ZHLN::Test::RunSuite`. They fall
 into four buckets.
 
 ### A. Differential / A-B — keep as-is
@@ -95,7 +95,7 @@ so the assertion stays a silhouette mismatch rather than an absolute colour.
 ### D. Scene setup / API smoke — keep
 
 Entity and component liveness, a successful
-`std::expected<void, ErrorCode>` per tick, validation-layer count deltas.
+`std::expected<void, SuiteError>` per tick, validation-layer count deltas.
 No pixels involved.
 
 ---

@@ -9,7 +9,8 @@
 #include "render/pipelines/UIPipeline.hpp"
 #include "vulkan/diagnostics/GpuProfiler.hpp"
 #include <ShaderBindings.hpp>
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Core/BatchResult.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Camera.hpp>
@@ -19,11 +20,13 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <core/ErrorCode.hpp>
 #include <cstdlib>
 #include <cstring>
 #include <render/SceneData.hpp>
 #include <span>
 #include <utility>
+#include <render/RenderOutcome.hpp>
 
 namespace ZHLN {
 

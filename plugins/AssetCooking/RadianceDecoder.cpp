@@ -6,8 +6,8 @@
 #include "EnvironmentPreparation.hpp"
 #include <Image/Image.hpp>
 #include <Zahlen/Core/Hash.hpp>
-#include <Zahlen/COM/IAssetLibrary.hpp>
-#include <Zahlen/FileSystem/VFS.hpp>
+#include <Zahlen/COM/IAssetFileProvider.hpp>
+#include <FileSystem/VFS.hpp>
 #include <array>
 #include <charconv>
 #include <cmath>
@@ -42,10 +42,10 @@ using RadianceMap = EnvironmentImage;
             hash ^= Hash64(static_cast<const char*>(bytes), size) + kGolden64 + (hash << 6) + (hash >> 2);
         };
         mix(image.lightingRgba.data(), image.lightingRgba.size() * sizeof(float));
-        if (image.sun) {
-            mix(image.sun->direction.data(), sizeof(image.sun->direction));
-            mix(image.sun->irradiance.data(), sizeof(image.sun->irradiance));
-            mix(image.sun->diffuseSH.data(), sizeof(image.sun->diffuseSH));
+        if (image.hasSun) {
+            mix(image.sun.direction.data(), sizeof(image.sun.direction));
+            mix(image.sun.irradiance.data(), sizeof(image.sun.irradiance));
+            mix(image.sun.diffuseSH.data(), sizeof(image.sun.diffuseSH));
         }
     }
     return hash == 0 ? 1 : hash;
@@ -203,7 +203,7 @@ auto ReadRleChannel(Cursor& cur, uint8_t* dst, uint32_t width, int channel) -> b
     return true;
 }
 
-auto DecodeRgbe(std::span<const std::byte> bytes) -> std::expected<RadianceMap, ErrorCode> {
+auto DecodeRgbe(std::span<const std::byte> bytes) -> std::expected<RadianceMap, RadianceAssetError> {
     Cursor cur {.bytes = bytes};
     const auto firstLine = cur.ReadLine();
     if (!firstLine || (firstLine->rfind("#?RADIANCE", 0) != 0 && firstLine->rfind("#?RGBE", 0) != 0)) {
@@ -319,7 +319,7 @@ auto DecodeRgbe(std::span<const std::byte> bytes) -> std::expected<RadianceMap, 
     return map;
 }
 
-auto DecodeCooked(std::span<const std::byte> bytes) -> std::expected<RadianceMap, ErrorCode> {
+auto DecodeCooked(std::span<const std::byte> bytes) -> std::expected<RadianceMap, RadianceAssetError> {
     if (bytes.size() < sizeof(CookedRadianceHeader)) {
         return std::unexpected(RadianceAssetError::Truncated);
     }
@@ -347,7 +347,7 @@ auto DecodeCooked(std::span<const std::byte> bytes) -> std::expected<RadianceMap
     return map;
 }
 
-auto DecodePrepared(std::span<const std::byte> bytes) -> std::expected<RadianceMap, ErrorCode> {
+auto DecodePrepared(std::span<const std::byte> bytes) -> std::expected<RadianceMap, RadianceAssetError> {
     if (bytes.size() < sizeof(PreparedRadianceHeader)) return std::unexpected(RadianceAssetError::Truncated);
     PreparedRadianceHeader header {};
     std::memcpy(&header, bytes.data(), sizeof(header));
@@ -396,7 +396,8 @@ auto DecodePrepared(std::span<const std::byte> bytes) -> std::expected<RadianceM
                 sun.diffuseSH[c][channel] = value;
             }
         }
-        map.sun = sun;
+        map.sun   = sun;
+        map.hasSun = true;
     }
     for (const auto& panorama: {std::span<const float> {map.rgba}, std::span<const float> {map.lightingRgba}}) {
         for (size_t i = 0; i < panorama.size(); i += 4) {
@@ -413,7 +414,7 @@ auto DecodePrepared(std::span<const std::byte> bytes) -> std::expected<RadianceM
 // of an HDR file. Convert its display-space sRGB texels to the linear float4
 // data consumed by the same IBL bake as RGBE/ZRD1/ZRD2; do not substitute the HDR
 // panorama, which would change what that fidelity scenario measures.
-auto DecodeLdrJpeg(std::span<const std::byte> bytes) -> std::expected<RadianceMap, ErrorCode> {
+auto DecodeLdrJpeg(std::span<const std::byte> bytes) -> std::expected<RadianceMap, RadianceAssetError> {
     if (bytes.size() > static_cast<size_t>(std::numeric_limits<int>::max())) {
         return std::unexpected(RadianceAssetError::BadDimensions);
     }
@@ -453,11 +454,24 @@ auto DecodeLdrJpeg(std::span<const std::byte> bytes) -> std::expected<RadianceMa
     return map;
 }
 
-auto MapVfsError(ErrorCode err) noexcept -> ErrorCode {
-    if (err == ErrorCode(FS::VFSError::NotFound) || err == ErrorCode(FS::VFSError::InvalidPath)) {
+// Two callers, two vocabularies: the loose-file VFS and the COM asset-file
+// provider. Both mean "the radiance asset could not be fetched" to this plugin,
+// and neither enum crosses back out.
+auto MapVfsError(const FS::VFSError err) noexcept -> RadianceAssetError {
+    if (err == FS::VFSError::NotFound || err == FS::VFSError::InvalidPath) {
         return RadianceAssetError::NotFound;
     }
-    if (err == ErrorCode(FS::VFSError::FileTooLarge)) {
+    if (err == FS::VFSError::FileTooLarge) {
+        return RadianceAssetError::BadDimensions;
+    }
+    return RadianceAssetError::Truncated;
+}
+
+auto MapVfsError(const COM::AssetFileError err) noexcept -> RadianceAssetError {
+    if (err == COM::AssetFileError::NotFound || err == COM::AssetFileError::InvalidArgument) {
+        return RadianceAssetError::NotFound;
+    }
+    if (err == COM::AssetFileError::FileTooLarge) {
         return RadianceAssetError::BadDimensions;
     }
     return RadianceAssetError::Truncated;
@@ -465,11 +479,11 @@ auto MapVfsError(ErrorCode err) noexcept -> ErrorCode {
 
 } // namespace
 
-auto DecodeRadiance(std::span<const std::byte> bytes) -> std::expected<EnvironmentImage, ErrorCode> {
+auto DecodeRadiance(std::span<const std::byte> bytes) -> std::expected<EnvironmentImage, RadianceAssetError> {
     // A ZRD2 load only copies and validates prepared data. Legacy ZRD1 and
     // source HDRs are conditioned once by the optional host-side library;
     // no renderer bake ever scans raw HDR pixels looking for a sun.
-    const auto finish = [](std::expected<EnvironmentImage, ErrorCode> decoded, bool prepare) -> std::expected<EnvironmentImage, ErrorCode> {
+    const auto finish = [](std::expected<EnvironmentImage, RadianceAssetError> decoded, bool prepare) -> std::expected<EnvironmentImage, RadianceAssetError> {
         if (decoded) {
             if (prepare) PrepareEnvironmentImage(*decoded);
             decoded->contentHash = HashRadianceImage(*decoded);
@@ -490,7 +504,7 @@ auto DecodeRadiance(std::span<const std::byte> bytes) -> std::expected<Environme
     return finish(DecodeRgbe(bytes), true);
 }
 
-auto ReadEnvironmentImage(const FS::VirtualFileSystem& vfs, std::string_view virtualPath) -> std::expected<EnvironmentImage, ErrorCode> {
+auto ReadEnvironmentImage(const FS::VirtualFileSystem& vfs, std::string_view virtualPath) -> std::expected<EnvironmentImage, RadianceAssetError> {
     if (virtualPath.empty()) {
         return std::unexpected(RadianceAssetError::NotFound);
     }
@@ -508,11 +522,11 @@ auto ReadEnvironmentImage(const FS::VirtualFileSystem& vfs, std::string_view vir
     return DecodeRadiance(bytes);
 }
 
-auto ReadEnvironmentImage(const COM::IAssetLibrary& assets, std::string_view virtualPath) -> std::expected<EnvironmentImage, ErrorCode> {
+auto ReadEnvironmentImage(const COM::IAssetFileProvider& files, std::string_view virtualPath) -> std::expected<EnvironmentImage, RadianceAssetError> {
     if (virtualPath.empty()) {
         return std::unexpected(RadianceAssetError::NotFound);
     }
-    const auto opened = assets.OpenVirtualFile(COM::StringView(virtualPath));
+    const auto opened = files.OpenVirtualFile(COM::StringView(virtualPath));
     if (!opened) {
         return std::unexpected(MapVfsError(opened.error()));
     }

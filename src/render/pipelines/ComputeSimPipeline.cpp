@@ -11,6 +11,7 @@
 #include <ShaderBindings.hpp>
 #include "render/DeviceLoss.hpp" // IsDeviceLost; Impl comes from ComputeSimPipeline.hpp
 #include <Zahlen/Log.hpp>
+#include <render/RenderOutcome.hpp>
 
 namespace ZHLN::Pipelines {
 

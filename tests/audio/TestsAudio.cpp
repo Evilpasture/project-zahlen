@@ -24,7 +24,7 @@ struct AudioTestSuite {
     ZHLN::TaskSystem::Scope taskScope {1, 16};
 
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> voice_id_sentinel_and_audio_value_defaults() {
+        std::expected<void, ZHLN::Test::TestFailure> voice_id_sentinel_and_audio_value_defaults() {
             ZHLN::Test::ExpectEq(ZHLN::VoiceID {}, ZHLN::VoiceID {});
             const ZHLN::AudioEvent evt {};
             ZHLN::Test::ExpectTrue(evt.volume >= 0.0f);
@@ -33,7 +33,7 @@ struct AudioTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> headless_audio_device_is_safe_and_validates_chains() {
+        std::expected<void, ZHLN::Test::TestFailure> headless_audio_device_is_safe_and_validates_chains() {
             auto engine = MakeAudioTestEngine();
             if (!engine) return {};
             auto& audio = *engine->Audio();
@@ -61,7 +61,7 @@ struct AudioTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> audio_source_component_lifecycle_and_scene_clear() {
+        std::expected<void, ZHLN::Test::TestFailure> audio_source_component_lifecycle_and_scene_clear() {
             auto engine = MakeAudioTestEngine();
             if (!engine) return {};
             auto& entities = *engine->Entities();

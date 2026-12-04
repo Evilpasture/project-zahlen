@@ -19,13 +19,13 @@
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/ConfigCli.hpp>
-#include <Zahlen/Error.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Engine/Clock.hpp>
-#include <Zahlen/FileSystem/Paths.hpp>
+#include <FileSystem/Paths.hpp>
 #include <UI/GUI.hpp>
 #include <UI/HostUI.hpp>
+#include <Zahlen/HostAssets.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
@@ -48,11 +48,13 @@
 #include <string_view>
 #include <vector>
 
-
 namespace {
 
 struct InspectorState {
     ZHLN::COM::IEngine*           engine = nullptr;
+    // The host's provider: this sample opens dropped files through it and
+    // mounts their directory on it. It is not the engine's.
+    ZHLN::COM::IAssetFileProvider* files = nullptr;
     ZHLN::Animation::Context animCtx {};
     std::optional<ZHLN::GLTF::Document> document;
     ZHLN::GLTF::Asset             asset {};
@@ -80,10 +82,9 @@ struct InspectorState {
     }
 
     void LoadPath(std::string_view path) {
-        if (engine == nullptr) return;
-        auto&       assets      = *engine->Assets();
+        if (engine == nullptr || files == nullptr) return;
         std::string virtualPath = std::string(path);
-        if (!assets.VirtualFileExists(std::string_view(virtualPath))) {
+        if (!files->VirtualFileExists(std::string_view(virtualPath))) {
             std::filesystem::path hostPath(path);
             if (!std::filesystem::exists(hostPath)) {
                 if (const auto found = ZHLN::FS::Paths::FindDataFile("resources/assets/" + std::string(path))) {
@@ -92,16 +93,16 @@ struct InspectorState {
             }
             if (std::filesystem::exists(hostPath)) {
                 if (!mountedHostDir.empty()) {
-                    (void)assets.UnmountDirectory(std::string_view(mountedHostDir));
+                    (void)files->UnmountDirectory(std::string_view(mountedHostDir));
                     mountedHostDir.clear();
                 }
                 const std::filesystem::path dir = hostPath.has_parent_path() ? hostPath.parent_path() : std::filesystem::current_path();
                 mountedHostDir                  = dir.string();
-                (void)assets.MountDirectory(std::string_view(mountedHostDir), ZHLN::COM::MountDirectoryOptions {.virtualPrefix = "inspector"});
+                (void)files->MountDirectory(std::string_view(mountedHostDir), "inspector", false);
                 virtualPath = "inspector/" + hostPath.filename().string();
             }
         }
-        auto doc = ZHLN::GLTF::Read(assets, virtualPath);
+        auto doc = ZHLN::GLTF::Read(*files, virtualPath);
         if (!doc) {
             status = "Failed to decode: " + std::string(path);
             ZHLN::Log<ZHLN::LogSeverity::Error>("{}: {}", status, doc.error());
@@ -117,22 +118,21 @@ struct InspectorState {
         }
         ClearModel();
         const bool animated = !doc->animations.empty();
-        auto spawnedRes = engine->Assets()->Instantiate(
+        spawned = engine->Assets()->Instantiate(
             uploaded->hash,
             animated ? ZHLN::COM::PrefabSpawnFlags::Animate : ZHLN::COM::PrefabSpawnFlags::None
         );
-        if (!spawnedRes.has_value() || spawnedRes->empty()) {
+        if (spawned.empty()) {
             status = "Failed to instantiate: " + std::string(path);
             return;
         }
-        spawned = std::move(*spawnedRes);
         if (animated && !spawned.empty()) {
             engine->Entities()->Attach(spawned.front(), ZHLN::Animation::AnimatorComponent {.prefabAsset = ZHLN::AssetID {uploaded->hash}, .currentTrackIdx = 0, .currentLoop = true});
         }
 
         ZHLN::FVec3 bmin {-1.0f, -1.0f, -1.0f};
         ZHLN::FVec3 bmax {1.0f, 1.0f, 1.0f};
-        if (const auto b = engine->Assets()->GetPrefabBounds(uploaded->hash); b.HasValue() && b.value.hasParts) { bmin = b.value.min; bmax = b.value.max; }
+        if (const auto b = engine->Assets()->GetPrefabBounds(uploaded->hash); b.HasValue() && b.Value().hasParts) { bmin = b.Value().min; bmax = b.Value().max; }
         const ZHLN::FVec3 center = (bmin + bmax) * 0.5f;
         const float radius = std::max((bmax - bmin).Length() * 0.5f, 0.5f);
 
@@ -143,14 +143,14 @@ struct InspectorState {
             ents.Patch<ZHLN::Components::TransformComponent>(orbitPivot, [&](auto& t) { t.position = center; });
         }
         const auto camOpt = ents.SingletonEntity<ZHLN::Components::MainCameraTagComponent>();
-        const ZHLN::Entity cam = camOpt.HasValue() ? camOpt.value : ZHLN::Entity{};
+        const ZHLN::Entity cam = camOpt.HasValue() ? camOpt.Value() : ZHLN::Entity{};
         if (cam != ZHLN::Entity {}) {
             ZHLN::CameraRig::TargetComponent rig {};
             rig.target         = orbitPivot;
             rig.targetOffset   = ZHLN::FVec3::Zero();
             rig.distance       = std::max(radius * 2.4f, 1.5f);
             rig.targetDistance = rig.distance;
-            ents.Attach(camOpt.value, rig);
+            ents.Attach(camOpt.Value(), rig);
         }
 
         document       = std::move(*doc);
@@ -209,6 +209,15 @@ auto main(int argc, char* argv[]) -> int {
         return EXIT_FAILURE;
     }
     auto engine = std::move(*engineRes);
+
+    // The host owns the mounts and the formats. The engine caches what an
+    // importer registers and never sees a path -- there is nothing to hand it.
+    auto hostAssets = ZHLN::Host::HostAssets::Create();
+    if (!hostAssets) {
+        std::println(stderr, "Failed to create the host asset context.");
+        return EXIT_FAILURE;
+    }
+
     const ZHLN::WindowID primary = engine->PrimaryWindow();
     if (!engineConfig.headless) {
         engine->FocusWindow(primary);
@@ -216,13 +225,13 @@ auto main(int argc, char* argv[]) -> int {
 
     ZHLN::HostUI hostUI(*engine);
 #if defined(ZHLN_HAS_FONTS)
-    if (!engine->Assets()->VirtualFileExists(ZHLN::Fonts::kVendoredFontVirtualPath)) {
+    if (!hostAssets->VirtualFileExists(ZHLN::Fonts::kVendoredFontVirtualPath)) {
         if (const auto found = ZHLN::FS::Paths::FindDataFile(ZHLN::Fonts::kVendoredFontDataRelPath)) {
             const std::string fontsDir = found->parent_path().parent_path().string();
-            (void)engine->Assets()->MountDirectory(std::string_view(fontsDir), ZHLN::COM::MountDirectoryOptions {.virtualPrefix = "fonts"});
+            (void)hostAssets->MountDirectory(std::string_view(fontsDir), "fonts", false);
         }
     }
-    if (auto fontAsset = ZHLN::Fonts::LoadBakedFont(*engine->Assets(), ZHLN::Fonts::VendoredDefaultFontSource()); !fontAsset) {
+    if (auto fontAsset = ZHLN::Fonts::LoadBakedFont(*hostAssets, ZHLN::Fonts::VendoredDefaultFontSource()); !fontAsset) {
         ZHLN::Log<ZHLN::LogSeverity::Warning>("Font asset failed to load ({}), using embedded default.", fontAsset.error());
     } else {
         hostUI.SetBakedFont(std::move(*fontAsset));
@@ -230,7 +239,8 @@ auto main(int argc, char* argv[]) -> int {
 #endif
 
     // Default studio sun + floor so any dropped model reads immediately.
-    (void)engine->Assets()->SpawnVisual(ZHLN::COM::PlaneMeshDesc {.extent = 24.0f, .color = ZHLN::FVec4 {0.22f, 0.24f, 0.28f, 1.0f}});
+    engine->Assets()->SpawnVisual(ZHLN::COM::PlaneMeshDesc {.extent = 24.0f},
+                                ZHLN::COM::MaterialConfig::Basic(ZHLN::FVec4 {0.22f, 0.24f, 0.28f, 1.0f}));
     engine->Entities()->Spawn(
         ZHLN::Components::SunTagComponent {},
         ZHLN::Components::LightComponent {
@@ -242,7 +252,11 @@ auto main(int argc, char* argv[]) -> int {
         }
     );
 
-    InspectorState state {.engine = engine.Get(), .lastGeneration = engine->DeviceGeneration()};
+    InspectorState state {
+        .engine         = engine.Get(),
+        .files          = hostAssets->Files(),
+        .lastGeneration = engine->DeviceGeneration(),
+    };
     engine->SetFileDropCallback(primary, &OnFileDrop, &state);
     if (!initialModel.empty()) {
         state.LoadPath(initialModel);
@@ -285,7 +299,7 @@ auto main(int argc, char* argv[]) -> int {
 
         const auto result = engine->Tick(dt);
         if (!result.HasValue()) {
-            ZHLN::Log<ZHLN::LogSeverity::Error>("frame failed: {}", result.error);
+            ZHLN::Log<ZHLN::LogSeverity::Error>("frame failed: {}", result.Error());
             state.ClearModel();
             return EXIT_FAILURE;
         }

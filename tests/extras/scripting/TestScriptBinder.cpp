@@ -77,7 +77,7 @@ struct ScriptBinderTestSuite {
     }
 
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> value_conversion_primitives() {
+        std::expected<void, ZHLN::Test::TestFailure> value_conversion_primitives() {
             // Test floating point conversion
             ZHLN::ScriptVal numVal = ZHLN::ToScriptVal(42.5f);
             auto            resNum = ZHLN::FromScriptVal<float>(numVal);
@@ -117,7 +117,7 @@ struct ScriptBinderTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> class_registration_and_properties() {
+        std::expected<void, ZHLN::Test::TestFailure> class_registration_and_properties() {
             auto& binder = ZHLN::ScriptBinder::Get();
             binder.Register<MockPlayer>();
 

@@ -15,7 +15,7 @@ auto ParseStudioModel(
     std::span<const std::byte> vtxBytes,
     std::span<const std::byte> phyBytes,
     const ImportOptions&       options
-) -> std::expected<StudioModelData, ErrorCode> {
+) -> std::expected<StudioModelData, Error> {
     // 1. Validate & Parse .MDL Header
     if (mdlBytes.size() < sizeof(StudioHdr)) {
         return std::unexpected(Error::FileTooSmall);

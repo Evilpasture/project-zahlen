@@ -18,7 +18,8 @@
 #include "helpers/HeadlessEngineFixture.hpp"
 #include "helpers/ImageTesting.hpp"
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Core/Defer.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Math/Math3D.hpp>
@@ -91,7 +92,7 @@ const std::array<ZHLN::FVec3, 5> kCenters {
     ZHLN::FVec3{-0.75f, -0.85f, 0.0f}, ZHLN::FVec3{0.75f, -0.85f, 0.0f},
 };
 
-[[nodiscard]] auto CaptureParity(bool meshShading) -> std::expected<CaptureResult, ZHLN::ErrorCode> {
+[[nodiscard]] auto CaptureParity(bool meshShading) -> std::expected<CaptureResult, ZHLN::Test::TestFailure> {
     auto engine = ZHLN::Test::Headless::AcquireEngine(ZHLN::Test::Headless::EngineOptions {
         .appName = "Headless NegativeScale Winding",
         .width = 640,
@@ -128,7 +129,7 @@ const std::array<ZHLN::FVec3, 5> kCenters {
         camera.pitchDegrees = 0.0f;
         camera.fovDegrees   = 45.0f;
     }))) {
-        return std::unexpected(ZHLN::ErrorCode(ZHLN::Test::TestFrameworkError::AssertionFailed));
+        return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
     }
 
     const ZHLN::Entity sun = ZHLN::Test::Scene::AddSun(
@@ -168,7 +169,7 @@ const std::array<ZHLN::FVec3, 5> kCenters {
         mesh = {};
         return std::unexpected(NegativeScaleError::ResourceCreationFailed);
     }
-    (void)rc.RegisterMesh(meshID, mesh);
+    rc.RegisterMesh(meshID, mesh);
 
     for (size_t i = 0; i < kCenters.size(); ++i) {
         // Panel 2 reverses its surface direction with a *proper* rotation;
@@ -178,7 +179,7 @@ const std::array<ZHLN::FVec3, 5> kCenters {
         const auto rotation = i == 2 ? ZHLN::Quat::FromAxisAngle(ZHLN::FVec3::UnitY(), ZHLN::RadF{std::numbers::pi_v<float>}) : ZHLN::Quat::Identity();
         const ZHLN::FVec3 scale{mirrored ? -1.0f : 1.0f, 1.0f, 1.0f};
         const auto world = ZHLN::ComposeTransform(kCenters[i], rotation, scale);
-        (void)reg.Spawn(
+        reg.Spawn(
             ZHLN::Components::TransformComponent {.position = kCenters[i], .rotation = rotation, .scale = scale},
             ZHLN::Components::WorldTransformComponent {.world = world, .previous = world},
             ZHLN::Components::MeshComponent {
@@ -205,7 +206,7 @@ const std::array<ZHLN::FVec3, 5> kCenters {
     return result;
 }
 
-[[nodiscard]] auto CheckResult(const CaptureResult& result) -> std::expected<void, ZHLN::ErrorCode> {
+[[nodiscard]] auto CheckResult(const CaptureResult& result) -> std::expected<void, ZHLN::Test::TestFailure> {
     const auto& [front, mirroredFront, mirroredBack, lit, mirroredLit] = result.samples;
     ZHLN::Println("    [INFO] negative-scale front G={:.1f}/{:.1f}, back G={:.1f}, lit R={:.1f}/{:.1f}",
                   front.g, mirroredFront.g, mirroredBack.g, lit.r, mirroredLit.r);
@@ -230,7 +231,7 @@ struct NegativeScaleTestSuite {
     ~NegativeScaleTestSuite() { ZHLN::Test::Headless::EndSession(); }
 
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> mirrored_culling_and_two_sided_normals_match_on_both_paths() {
+        std::expected<void, ZHLN::Test::TestFailure> mirrored_culling_and_two_sided_normals_match_on_both_paths() {
             const auto vertex = CaptureParity(false);
             if (!vertex) return std::unexpected(vertex.error());
             if (auto checked = CheckResult(*vertex); !checked) return checked;

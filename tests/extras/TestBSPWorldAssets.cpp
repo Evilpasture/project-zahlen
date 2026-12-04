@@ -182,7 +182,7 @@ auto WorldPart(float x, const char* material) -> ZHLN::BSP::MaterialStreams {
 
 struct BSPWorldAssetsSuite {
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> world_and_moving_brush_documents_are_host_owned() {
+        std::expected<void, ZHLN::Test::TestFailure> world_and_moving_brush_documents_are_host_owned() {
             using namespace ZHLN;
             using Test::ExpectEq;
             using Test::ExpectTrue;
@@ -225,23 +225,24 @@ struct BSPWorldAssetsSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> world_lightmaps_layers_compound_collisions_and_rollback() {
+        std::expected<void, ZHLN::Test::TestFailure> world_lightmaps_layers_compound_collisions_and_rollback() {
             using namespace ZHLN;
             using Test::ExpectEq;
             using Test::ExpectTrue;
-            auto created = Test::Scene::CreateHeadlessEngine("COM BSP world");
+            auto created = Test::Scene::CreateHostEngine("COM BSP world");
             if (!ExpectTrue(created.has_value()))
                 return {};
-            auto                        engine = std::move(*created);
-            auto&                       assets = *engine->Assets();
+            auto                        engine  = std::move(created->engine);
+            auto&                       assets  = *engine->Assets();
+            auto&                       files   = *created->assets;
             Test::GraphicsRollbackProbe graphics(*engine->Graphics());
             const auto                  root = std::filesystem::temp_directory_path() /
                                                ("zahlen-bsp-world-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
             std::filesystem::create_directories(root / "materials/source");
             std::ofstream(root / "materials/source/lit.vmt") << "LightmappedGeneric {}";
             std::ofstream(root / "materials/source/glass.vmt") << "VertexLitGeneric {\"$translucent\" \"1\"}";
-            ExpectTrue(assets.MountDirectory(std::string_view(root.string()), COM::MountDirectoryOptions {.caseInsensitive = true}).HasValue());
-            BSP::SourceVFS source(assets);
+            ExpectTrue(files.MountDirectory(std::string_view(root.string()), {}, true).HasValue());
+            BSP::SourceVFS source(files);
             BSP::AssetDocument document {.virtualPath = "world/test"};
             auto                  sky       = WorldPart(-10, "source/lit");
             sky.skyboxLayer                 = true;
@@ -259,7 +260,7 @@ struct BSPWorldAssetsSuite {
             auto failed = BSP::UploadAsset(assets, graphics, source, document, raster);
             ExpectTrue(!failed.has_value());
             if (!failed)
-                ExpectTrue(failed.error() == COM::Error::InvalidArgument);
+                ExpectTrue(failed.error() == BSP::Error::InvalidArgument);
             ExpectEq(graphics.CreatedMeshes(), 1u);
             ExpectEq(graphics.DestroyedMeshes(), 1u);
             ExpectEq(graphics.CreatedTextures(), 1u);
@@ -308,12 +309,12 @@ struct BSPWorldAssetsSuite {
                     engine->Entities()->Despawn(entity);
             }
             const std::array<COM::PrefabPartInfo, 1> noBase {{{.additionalMeshCollision = HashCollisionAssetID("not-cached")}}};
-            const auto invalid = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {.virtualPath = "invalid-compound", .parts = noBase}));
-            ExpectTrue(!invalid.HasValue());
+            const uint64_t invalid = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {.virtualPath = "invalid-compound", .parts = noBase}));
+            ExpectTrue(invalid == 0);
             assets.ClearCache();
             for (const auto texture: imported->textures)
                 engine->Graphics()->UnloadTexture(texture);
-            ExpectTrue(assets.UnmountDirectory(std::string_view(root.string())).HasValue());
+            ExpectTrue(files.UnmountDirectory(std::string_view(root.string())).HasValue());
             std::filesystem::remove_all(root);
             return {};
         }

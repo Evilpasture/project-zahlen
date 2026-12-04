@@ -48,7 +48,7 @@ remain valid for the app lifetime. Layers release owned resources in `Stop`.
 
 * **Change the scene:** `SpawnBox` takes *half* extents plus any combination of
   orthogonal spawn slices (`COM::SpawnPose`, `COM::SpawnPhysicsDesc`,
-  `COM::SpawnVisualOverride`, `MaterialID`, `COM::MaterialConfig`, `Physics::Sensor`,
+  `MaterialID`, `COM::MaterialConfig`, `Physics::Sensor`,
   `Physics::CollisionFilter`). Passing `COM::SpawnPhysicsDesc{}` enables physics
   (static by default; `.isStatic = false` makes a dynamic body) so the floor and
   falling box interact through the simulation; omitting `SpawnPhysicsDesc`

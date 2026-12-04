@@ -25,12 +25,11 @@
 #include <Zahlen/Engine/ComponentWalk.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
-#include <Zahlen/COM/IAssetImporter.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/COM/IDebugDraw.hpp>
 #include <Zahlen/COM/IEngine.hpp>
-#include <Zahlen/COM/IErrorRegistry.hpp>
+#include <engine/com/IErrorRegistry.hpp>
 #include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IFramePipeline.hpp>
@@ -38,7 +37,9 @@
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/COM/IState.hpp>
 #include <Zahlen/Config.hpp>
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Physics/PhysicsIDs.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/Reflection/CanonicalName.hpp>
@@ -54,10 +55,10 @@
 #include <render/RenderGraphDump.hpp>
 #include <engine/PrefabFactory.hpp>
 #include <engine/SceneResources.hpp>
-#include <Zahlen/FileSystem/VFS.hpp>
 #include <Zahlen/Input/ActionValues.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Math/Vec3.hpp>
+#include <core/ErrorBridge.hpp>
 #include <Zahlen/Physics/PhysicsShapes.hpp>
 #include <Zahlen/Physics/PhysicsValues.hpp>
 #include <Zahlen/Render/EnvironmentImage.hpp>
@@ -107,24 +108,6 @@ static_assert(AuditInterfaceABI<IActionContext>());
 static_assert(AuditInterfaceABI<IDebugDraw>());
 
 namespace {
-
-// Refcounted COM wrapper pinning an FS::VirtualFile (zero-copy .pak slice or owned buffer).
-class VirtualFileCOM final : public Implements<VirtualFileCOM, IVirtualFile> {
-  public:
-    explicit VirtualFileCOM(FS::VirtualFile file) noexcept: _file(std::move(file)) {}
-
-    [[nodiscard]] Span<const std::byte> Bytes() const noexcept override {
-        const auto bytes = _file.Bytes();
-        return Span<const std::byte>(bytes.data(), bytes.size());
-    }
-
-    [[nodiscard]] bool IsZeroCopy() const noexcept override {
-        return _file.IsZeroCopy();
-    }
-
-  private:
-    FS::VirtualFile _file;
-};
 
 class CapturedFrameCOM final : public Implements<CapturedFrameCOM, ICapturedFrame> {
   public:
@@ -350,8 +333,8 @@ auto Text(StringView value) noexcept -> std::string_view { return value.size ? s
 template <typename T> auto ReadNode(const ChainInNode* chain) noexcept -> Result<T> {
     if (!chain) return Error::NullArgument;
     std::optional<T> value;
-    const auto result = DispatchInChain<T>(chain, [&](const T& node) -> Result<void> { value = node; return {}; });
-    if (!result.HasValue()) return result.error;
+    const auto result = DispatchInChain<T>(chain, [&](const T& node) -> Result<void> { value = node; return Success; });
+    if (!result.HasValue()) return ToComError(result.Error());
     if (!value) return Error::InvalidArgument;
     return *value;
 }
@@ -382,36 +365,6 @@ void PublishEngineComponents(ZHLN::Engine& engine) {
         Components::AudioSourceComponent,
         Components::SkeletalMeshComponent,
         Components::MorphTargetComponent>(registry, engine);
-}
-
-[[nodiscard]] constexpr auto AsciiLower(char c) noexcept -> char {
-    return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
-}
-
-[[nodiscard]] constexpr auto EqualsIgnoreCase(std::string_view a, std::string_view b) noexcept -> bool {
-    if (a.size() != b.size()) return false;
-    for (size_t i = 0; i < a.size(); ++i) {
-        if (AsciiLower(a[i]) != AsciiLower(b[i])) return false;
-    }
-    return true;
-}
-
-[[nodiscard]] constexpr auto ExtractFormatToken(std::string_view formatOrPath) noexcept -> std::string_view {
-    if (const size_t cut = formatOrPath.find_first_of("#?"); cut != std::string_view::npos) {
-        formatOrPath = formatOrPath.substr(0, cut);
-    }
-    const size_t slash    = formatOrPath.find_last_of("/\\");
-    const auto   filename = (slash == std::string_view::npos) ? formatOrPath : formatOrPath.substr(slash + 1);
-    if (const size_t dot = filename.rfind('.'); dot != std::string_view::npos) {
-        return filename.substr(dot + 1);
-    }
-    return filename;
-}
-
-[[nodiscard]] constexpr auto ImporterMatchesToken(std::string_view importerFormat, std::string_view token) noexcept -> bool {
-    if (importerFormat.empty() || token.empty()) return false;
-    if (EqualsIgnoreCase(importerFormat, token)) return true;
-    return EqualsIgnoreCase(importerFormat, "gltf") && EqualsIgnoreCase(token, "glb");
 }
 
 // Parses one shape node of a creation chain into `built`, applying the
@@ -458,7 +411,7 @@ template <typename NodeT>
         // only knows the node arrived as a Compound.
         built = node;
     }
-    return {};
+    return Success;
 }
 
 [[nodiscard]] auto VerifyCompoundAssets(
@@ -466,7 +419,7 @@ template <typename NodeT>
 ) noexcept -> Result<void> {
     if (depth >= Physics::kMaxCompoundDepth) return Error::InvalidArgument;
     for (size_t index = 0; index < compound.children.size; ++index) {
-        Result<void> childRes {};
+        Result<void> childRes = Success;
         (void)Physics::VisitCompoundChild<Physics::MeshAsset, Physics::Compound>(
             compound.children[index], [&]<typename S>(const Physics::Placed<S>& child) {
                 if constexpr (std::is_same_v<S, Physics::MeshAsset>) {
@@ -479,7 +432,7 @@ template <typename NodeT>
             });
         if (!childRes.HasValue()) return childRes;
     }
-    return {};
+    return Success;
 }
 
 [[nodiscard]] auto ParseConvexShapeChain(const ChainInNode* shapeChain) noexcept -> Result<Physics::ConvexShapeVariant> {
@@ -508,9 +461,9 @@ template <typename NodeT>
                 }
                 built = node;
             }
-            return {};
+            return Success;
         });
-    if (!chainRes.HasValue()) return chainRes.error;
+    if (!chainRes.HasValue()) return ToComError(chainRes.Error());
     if (shapeNodeCount != 1U || !built.has_value()) return Error::InvalidArgument;
     return *built;
 }
@@ -547,9 +500,9 @@ template <typename NodeT>
                 }
             }
             built = node;
-            return {};
+            return Success;
         });
-    if (!chainRes.HasValue()) return chainRes.error;
+    if (!chainRes.HasValue()) return ToComError(chainRes.Error());
     if (nodeCount != 1U || !built.has_value()) return Error::InvalidArgument;
     return *built;
 }
@@ -573,7 +526,7 @@ class Engine final:
     // The logger and registry are COM objects the engine borrows as a plain
     // LogSink; holding the Refs here (declared before m_engine, so they are
     // destroyed after it) is what keeps the hub alive for the engine's whole
-    // life -- and what makes IEngine::Logger()/Errors() answerable.
+    // life -- and what makes IEngine::Logger() answerable.
     Engine(std::unique_ptr<ZHLN::Engine> engine, Ref<ILogger> logger, Ref<IErrorRegistry> errors) noexcept
         : m_logger(std::move(logger)), m_errors(std::move(errors)), m_engine(std::move(engine)) {
         if (m_engine != nullptr) {
@@ -598,21 +551,21 @@ class Engine final:
 
     Result<void> Tick(float dt) noexcept override {
         const auto outcome = m_engine->Tick(dt);
-        if (!outcome) return outcome.error();
-        return {};
+        if (!outcome) return ToComError(outcome.error());
+        return Success;
     }
 
-    Result<void> AdvanceFrame(float dt) noexcept override {
+    Result<void, FramePipelineError> AdvanceFrame(float dt) noexcept override {
         const auto result = m_engine->AdvanceFrame(dt);
         if (!result)
-            return result.error();
-        return {};
+            return FrameFailure(result.error());
+        return Success;
     }
-    Result<void> FinishFrame() noexcept override {
+    Result<void, FramePipelineError> FinishFrame() noexcept override {
         const auto result = m_engine->FinishFrame();
         if (!result)
-            return result.error();
-        return {};
+            return FrameFailure(result.error());
+        return Success;
     }
     void CancelFrame() noexcept override {
         (void)m_engine->CancelFrame();
@@ -627,10 +580,6 @@ class Engine final:
 
     [[nodiscard]] ILogger* Logger() noexcept override {
         return m_logger.Get();
-    }
-
-    [[nodiscard]] IErrorRegistry* Errors() noexcept override {
-        return m_errors.Get();
     }
 
     [[nodiscard]] IGraphicsDevice* Graphics() noexcept override {
@@ -667,15 +616,36 @@ class Engine final:
     [[nodiscard]] uint64_t CurrentFrame() const noexcept override { return m_engine->GetCurrentFrame(); }
     [[nodiscard]] uint64_t DeviceGeneration() const noexcept override { return m_engine->DeviceGeneration(); }
 
+    // The engine's frame halves raise FramePipelineError into an engine-private
+    // ErrorCode; the interface answers in that same vocabulary, so the code is
+    // read back rather than collapsed into a subsystem failure. What is left is
+    // a stage that failed for a reason the protocol does not name -- so the
+    // reason is written to the log before the code is collapsed.
+    [[nodiscard]] static auto FrameFailure(const ErrorCode code) noexcept -> FramePipelineError {
+        if (const auto known = code.get<FramePipelineError>()) {
+            return *known;
+        }
+        ZHLN::Log<ZHLN::LogSeverity::Error>(kFrameFailureLog, "frame stage failed: {}", code);
+        return FramePipelineError::SubsystemFailure;
+    }
+
     Result<void> RecreateGraphicsDevice() noexcept override {
-        if (m_engine->FramePending())
-            return FramePipelineError::FrameInProgress;
+        if (m_engine->FramePending()) {
+            // A frame is in flight. FramePipelineError is the renderer's own
+            // vocabulary and this method answers in COM's, so the reason is said
+            // out loud here and the caller gets the protocol's failure.
+            LogTo<LogSeverity::Warning>(
+                m_logger.Get(), "Engine.Graphics",
+                "RecreateGraphicsDevice rejected: a frame is in progress; finish or cancel it first."
+            );
+            return ToComError(FramePipelineError::FrameInProgress);
+        }
         // A deliberate reset runs on a device that still works: drain it before
         // the renderer is torn down, or the teardown frees resources the GPU is
         // still executing against. Recovery paths pass false instead.
         const auto result = m_engine->HandleDeviceLost(/*drainDevice=*/true);
-        if (!result) return result.error();
-        return {};
+        if (!result) return ToComError(result.error());
+        return Success;
     }
 
     Result<uint64_t> AddDeviceLostCallback(void (*callback)(void*), void* userdata) noexcept override {
@@ -715,10 +685,10 @@ class Engine final:
 
     Result<WindowID> AddWindow(const ChainInNode* chain) noexcept override {
         const auto info = ReadNode<WindowCreateInfo>(chain);
-        if (!info.HasValue()) return info.error;
-        if (!Valid(info.value.title)) return Error::NullArgument;
-        if (info.value.width == 0 || info.value.height == 0 || info.value.title.size >= 32) return Error::InvalidArgument;
-        const auto id = m_engine->AddWindow(String32(Text(info.value.title)), info.value.width, info.value.height, info.value.fullscreen);
+        if (!info.HasValue()) return ToComError(info.Error());
+        if (!Valid(info.Value().title)) return Error::NullArgument;
+        if (info.Value().width == 0 || info.Value().height == 0 || info.Value().title.size >= 32) return Error::InvalidArgument;
+        const auto id = m_engine->AddWindow(String32(Text(info.Value().title)), info.Value().width, info.Value().height, info.Value().fullscreen);
         if (id == WindowID {}) return Error::InvalidArgument;
         return id;
     }
@@ -738,7 +708,7 @@ class Engine final:
     Result<void> SetClipboardText(StringView text) noexcept override {
         if (!Valid(text)) return Error::NullArgument;
         Session().SetClipboard(Text(text));
-        return {};
+        return Success;
     }
     Result<IArrayView<char>*> ClipboardTextRaw() const noexcept override {
         const auto text = Session().Clipboard();
@@ -760,7 +730,7 @@ class Engine final:
             views.reserve(count);
             for (uint32_t i = 0; i < count; ++i) {
                 const auto& file = files[i];
-                views.push_back({StringView(file.format), StringView(file.fileName), StringView(file.sourcePath), file.data, file.byteSize});
+                views.push_back({StringView(file.format), StringView(file.fileName), StringView(file.sourcePath)});
             }
             call.callback(call.userdata, call.window, views);
         }, stable);
@@ -799,10 +769,10 @@ class Engine final:
         };
         const auto info = ReadNode<UISubmitInfo>(chain);
         if (!info.HasValue()) {
-            reportInvalid(info.error, "Malformed UISubmitInfo chain");
+            reportInvalid(info.Error(), "Malformed UISubmitInfo chain");
             return;
         }
-        const auto& ui = info.value;
+        const auto& ui = info.Value();
         if (!Valid(ui.batches) || !Valid(ui.positions) || !Valid(ui.surfaces)) {
             reportInvalid(Error::NullArgument, "Null UI buffer span");
             return;
@@ -831,9 +801,9 @@ class Engine final:
         if (!Valid(matrices)) return Error::NullArgument;
         // Bounds are validated by RenderContext against its own joint buffers.
         if (matrices.size) {
-            if (auto res = Device().UpdateJointMatrices(offset, {matrices.data, matrices.size}); !res) return res.error();
+            if (auto res = Device().UpdateJointMatrices(offset, {matrices.data, matrices.size}); !res) return ToComError(res.error());
         }
-        return {};
+        return Success;
     }
     Result<uint32_t> AllocateMorphDeltas(Span<const float> deltas) noexcept override {
         if (!Valid(deltas)) return Error::NullArgument;
@@ -844,8 +814,8 @@ class Engine final:
     }
     Result<TextureID> CreateTextureCube(const ChainInNode* chain) noexcept override {
         const auto info = ReadNode<TextureCubeCreateInfo>(chain);
-        if (!info.HasValue()) return info.error;
-        const auto& cube = info.value;
+        if (!info.HasValue()) return ToComError(info.Error());
+        const auto& cube = info.Value();
         const uint64_t texels = uint64_t(cube.faceSize) * cube.faceSize;
         if (!cube.faceSize || texels > SIZE_MAX / 4) return Error::InvalidArgument;
         std::array<std::span<const std::byte>, 6> faces;
@@ -855,26 +825,26 @@ class Engine final:
             faces[i] = cube.faces[i];
         }
         const auto result = Device().CreateTextureCube(faces, cube.faceSize);
-        if (!result) return result.error();
+        if (!result) return ToComError(result.error());
         return *result;
     }
     Result<TextureID> CreateRenderTexture(Extent2D extent) noexcept override {
         if (!extent.width || !extent.height) return Error::InvalidArgument;
         const auto result = Device().CreateRenderTexture(extent.width, extent.height, false);
-        if (!result) return result.error();
+        if (!result) return ToComError(result.error());
         return *result;
     }
     Result<TextureID> CreateHDRRenderTexture(Extent2D extent) noexcept override {
         if (!extent.width || !extent.height) return Error::InvalidArgument;
         const auto result = Device().CreateRenderTexture(extent.width, extent.height, true);
-        if (!result) return result.error();
+        if (!result) return ToComError(result.error());
         return *result;
     }
     void DestroyRenderTexture(TextureID texture) noexcept override { Device().DestroyRenderTexture(texture); }
     Result<void> SetEnvironmentRadiance(const ChainInNode* chain) noexcept override {
         const auto info = ReadNode<EnvironmentRadianceInfo>(chain);
-        if (!info.HasValue()) return info.error;
-        const auto& env = info.value;
+        if (!info.HasValue()) return ToComError(info.Error());
+        const auto& env = info.Value();
         if (!Valid(env.rgba) || !Valid(env.lightingRgba) || !Valid(env.diffuseSH)) return Error::NullArgument;
         const uint64_t texels = uint64_t(env.extent.width) * env.extent.height;
         if (!texels || texels > SIZE_MAX / 4 || env.rgba.size != texels * 4 ||
@@ -883,12 +853,12 @@ class Engine final:
         const auto result = Device().SetEnvironmentRadiance(EnvironmentRadianceDesc {
             .rgba = env.rgba, .lightingRgba = env.lightingRgba, .diffuseSH = env.diffuseSH,
             .extent = env.extent, .contentHash = env.contentHash, .renderSkybox = env.renderSkybox});
-        if (!result) return result.error();
-        return {};
+        if (!result) return ToComError(result.error());
+        return Success;
     }
     Result<ICapturedFrame*> CaptureFrameRaw() noexcept override {
         auto frame = Device().CaptureFrame();
-        if (!frame) return frame.error();
+        if (!frame) return ToComError(frame.error());
         auto* obj = new (std::nothrow) CapturedFrameCOM(std::move(*frame));
         if (obj == nullptr) return Error::AllocationFailed;
         return static_cast<ICapturedFrame*>(obj);
@@ -962,12 +932,12 @@ class Engine final:
         std::optional<ParticleEmitterSubmission> submission;
         const auto valid = DispatchInChain<ParticleEmitterSubmission>(chain, [&](const auto& value) -> Result<void> {
             submission = value;
-            return {};
+            return Success;
         });
         if (!valid.HasValue() || !submission || submission->emitterId == 0 || submission->maxParticles == 0) {
             if (m_errors) {
                 m_errors->RecordDetail(
-                    !valid.HasValue() ? valid.error : ErrorCode(Error::InvalidArgument),
+                    !valid.HasValue() ? ErrorCode(valid.Error()) : ErrorCode(Error::InvalidArgument),
                     LogSource {.function = StringView("IDebugDraw::SubmitParticles"), .channel = StringView("Engine.DebugDraw")},
                     StringView("SubmitParticles skipped invalid emitter submission")
                 );
@@ -990,12 +960,12 @@ class Engine final:
         std::optional<MeshParticleEmitterSubmission> submission;
         const auto valid = DispatchInChain<MeshParticleEmitterSubmission>(chain, [&](const auto& value) -> Result<void> {
             submission = value;
-            return {};
+            return Success;
         });
         if (!valid.HasValue() || !submission || submission->emitterId == 0 || submission->maxParticles == 0) {
             if (m_errors) {
                 m_errors->RecordDetail(
-                    !valid.HasValue() ? valid.error : ErrorCode(Error::InvalidArgument),
+                    !valid.HasValue() ? ErrorCode(valid.Error()) : ErrorCode(Error::InvalidArgument),
                     LogSource {.function = StringView("IDebugDraw::SubmitMeshParticles"), .channel = StringView("Engine.DebugDraw")},
                     StringView("SubmitMeshParticles skipped invalid emitter submission")
                 );
@@ -1100,6 +1070,11 @@ class Engine final:
         return MakeArrayViewCopy<SettingEntry>(packed);
     }
 
+    [[nodiscard]] Result<IArrayView<uint8_t>*> PipelineBinaryDataRaw() const noexcept override {
+        const std::vector<uint8_t> binaries = Device().GetPipelineBinaryData();
+        return MakeArrayViewCopy<uint8_t>(binaries);
+    }
+
     Result<BufferID> AllocateBuffer(BufferUsage usage, size_t byteSize, uint32_t stride) noexcept override {
         if (byteSize == 0) return Error::InvalidArgument;
         BufferDesc desc {};
@@ -1125,8 +1100,8 @@ class Engine final:
 
     Result<void> UpdateBuffer(BufferID handle, Span<const std::byte> data) noexcept override {
         const auto outcome = Device().UpdateBuffer(handle, std::span<const std::byte>(data));
-        if (!outcome) return outcome.error();
-        return {};
+        if (!outcome) return ToComError(outcome.error());
+        return Success;
     }
 
     Result<TextureID> CreateTexture(
@@ -1136,7 +1111,7 @@ class Engine final:
             return Error::InvalidArgument;
         }
         auto texRes = Device().CreateTexture(std::string_view {}, std::span<const std::byte>(rgba8), extent, isSRGB, generateMips);
-        if (!texRes) return texRes.error();
+        if (!texRes) return ToComError(texRes.error());
         return *texRes;
     }
 
@@ -1147,7 +1122,7 @@ class Engine final:
             return Error::InvalidArgument;
         }
         auto texRes = Device().CreateTexture(SafeView(name), std::span<const std::byte>(rgba8), extent, isSRGB, generateMips);
-        if (!texRes) return texRes.error();
+        if (!texRes) return ToComError(texRes.error());
         return *texRes;
     }
 
@@ -1168,10 +1143,10 @@ class Engine final:
     Result<TextureID> CreateHDRTexture(
         Extent2D extent, Span<const float> rgbaFloats, bool generateMips) noexcept override {
         auto halfs = ConvertRgba32fToHalf(extent, rgbaFloats);
-        if (!halfs.has_value()) return halfs.error();
+        if (!halfs.has_value()) return ToComError(halfs.error());
         auto hdrRes = Device().CreateTextureHDR(
             std::string_view {}, std::as_bytes(std::span<const uint16_t>(*halfs)), extent, generateMips);
-        if (!hdrRes) return hdrRes.error();
+        if (!hdrRes) return ToComError(hdrRes.error());
         return *hdrRes;
     }
 
@@ -1179,10 +1154,10 @@ class Engine final:
         StringView name, Extent2D extent, Span<const float> rgbaFloats, bool generateMips) noexcept override {
         if (!Valid(name)) return Error::NullArgument;
         auto halfs = ConvertRgba32fToHalf(extent, rgbaFloats);
-        if (!halfs.has_value()) return halfs.error();
+        if (!halfs.has_value()) return ToComError(halfs.error());
         auto hdrRes = Device().CreateTextureHDR(
             SafeView(name), std::as_bytes(std::span<const uint16_t>(*halfs)), extent, generateMips);
-        if (!hdrRes) return hdrRes.error();
+        if (!hdrRes) return ToComError(hdrRes.error());
         return *hdrRes;
     }
 
@@ -1195,7 +1170,7 @@ class Engine final:
         }
         auto hdrRes = Device().CreateTextureHDR(
             std::string_view {}, std::as_bytes(std::span<const uint16_t>(rgba16f.data, rgba16f.size)), extent, generateMips);
-        if (!hdrRes) return hdrRes.error();
+        if (!hdrRes) return ToComError(hdrRes.error());
         return *hdrRes;
     }
 
@@ -1208,7 +1183,7 @@ class Engine final:
         }
         auto hdrRes = Device().CreateTextureHDR(
             SafeView(name), std::as_bytes(std::span<const uint16_t>(rgba16f.data, rgba16f.size)), extent, generateMips);
-        if (!hdrRes) return hdrRes.error();
+        if (!hdrRes) return ToComError(hdrRes.error());
         return *hdrRes;
     }
 
@@ -1255,7 +1230,7 @@ class Engine final:
             default:
                 return Error::InvalidArgument;
         }
-        return {};
+        return Success;
     }
 
     static auto AssembleMaterialBuildDesc(const ChainInNode* descChain) noexcept -> Result<MaterialBuildDesc> {
@@ -1336,19 +1311,19 @@ class Engine final:
                         desc.textureTransforms[idx] = entry.transform;
                     }
                 }
-                return {};
+                return Success;
             });
-        if (!chainRes.HasValue()) return chainRes.error;
+        if (!chainRes.HasValue()) return ToComError(chainRes.Error());
         if (!sawSlice) return Error::InvalidArgument;
         return desc;
     }
 
     Result<MaterialID> CreateMaterial(const ChainInNode* descChain) noexcept override {
         const auto desc = AssembleMaterialBuildDesc(descChain);
-        if (!desc.HasValue()) return desc.error;
+        if (!desc.HasValue()) return ToComError(desc.Error());
 
-        auto matRes = Device().CreateMaterial(desc.value);
-        if (!matRes) return matRes.error();
+        auto matRes = Device().CreateMaterial(desc.Value());
+        if (!matRes) return ToComError(matRes.error());
 
         if (m_nextCreatedMaterialId == 0) m_nextCreatedMaterialId = 1;
         const MaterialID id {0xF000'0000'0000'0000ULL | m_nextCreatedMaterialId++};
@@ -1359,13 +1334,13 @@ class Engine final:
     Result<void> RegisterMaterial(MaterialID id, const ChainInNode* descChain) noexcept override {
         if (!id) return Error::InvalidArgument;
         const auto desc = AssembleMaterialBuildDesc(descChain);
-        if (!desc.HasValue()) return desc.error;
+        if (!desc.HasValue()) return ToComError(desc.Error());
 
-        auto matRes = Device().CreateMaterial(desc.value);
-        if (!matRes) return matRes.error();
+        auto matRes = Device().CreateMaterial(desc.Value());
+        if (!matRes) return ToComError(matRes.error());
 
         Device().RegisterGPUMaterial(id, *matRes);
-        return {};
+        return Success;
     }
 
     Result<MaterialConfig> GetMaterial(MaterialID id) const noexcept override {
@@ -1378,7 +1353,8 @@ class Engine final:
         const std::optional<ZHLN::Material> found = Device().GetGPUMaterial(id);
         if (!found.has_value()) return Error::AssetNotCached;
         auto* view = new (std::nothrow) MaterialViewCOM(*found);
-        if (view == nullptr) return Error::AllocationFailed;
+        if (view == nullptr)
+            return Error::AllocationFailed;
         return static_cast<IMaterialView*>(view);
     }
 
@@ -1414,9 +1390,9 @@ class Engine final:
                     } else if constexpr (std::is_same_v<NodeT, ConeMeshDesc>) {
                         coneDesc = node;
                     }
-                    return {};
+                    return Success;
                 });
-        if (!chainRes.HasValue()) return chainRes.error;
+        if (!chainRes.HasValue()) return ToComError(chainRes.Error());
         if (geometryNodeCount != 1U) return Error::InvalidArgument;
 
         RenderContext& gfx = Device();
@@ -1501,42 +1477,42 @@ class Engine final:
                 auto blasRes = gfx.BuildMeshBLAS(createdMesh);
                 if (!blasRes && !(blasRes.error() == RenderFeatureError::FeatureNotSupported)) {
                     gfx.DestroyMesh(createdMesh);
-                    return blasRes.error();
+                    return ToComError(blasRes.error());
                 }
             }
         } else if (boxDesc.has_value()) {
-            const FVec4 color = boxDesc->color.ValueOr(FVec4 {0.8f, 0.4f, 0.2f, 1.0f});
+            const FVec4 color = FVec4 {1.0f, 1.0f, 1.0f, 1.0f};
             auto        built = PrefabFactory::BuildBoxMesh(gfx, boxDesc->halfExtents, color, buildBLAS);
             if (!built) [[unlikely]] {
-                return built.error();
+                return ToComError(built.error());
             }
             createdMesh = std::move(*built);
         } else if (planeDesc.has_value()) {
-            const FVec4 color = planeDesc->color.ValueOr(FVec4 {0.6f, 0.6f, 0.6f, 1.0f});
+            const FVec4 color = FVec4 {1.0f, 1.0f, 1.0f, 1.0f};
             auto        built = PrefabFactory::BuildPlaneMesh(gfx, planeDesc->extent, color, buildBLAS);
             if (!built) [[unlikely]] {
-                return built.error();
+                return ToComError(built.error());
             }
             createdMesh = std::move(*built);
         } else if (sphereDesc.has_value()) {
-            const FVec4 color = sphereDesc->color.ValueOr(FVec4 {0.8f, 0.4f, 0.2f, 1.0f});
+            const FVec4 color = FVec4 {1.0f, 1.0f, 1.0f, 1.0f};
             auto        built = PrefabFactory::BuildSphereMesh(gfx, sphereDesc->radius, color, buildBLAS);
             if (!built) [[unlikely]] {
-                return built.error();
+                return ToComError(built.error());
             }
             createdMesh = std::move(*built);
         } else if (cylinderDesc.has_value()) {
-            const FVec4 color = cylinderDesc->color.ValueOr(FVec4 {0.8f, 0.4f, 0.2f, 1.0f});
+            const FVec4 color = FVec4 {1.0f, 1.0f, 1.0f, 1.0f};
             auto        built = PrefabFactory::BuildCylinderMesh(gfx, cylinderDesc->radius, cylinderDesc->height, color, buildBLAS);
             if (!built) [[unlikely]] {
-                return built.error();
+                return ToComError(built.error());
             }
             createdMesh = std::move(*built);
         } else if (coneDesc.has_value()) {
-            const FVec4 color = coneDesc->color.ValueOr(FVec4 {0.8f, 0.4f, 0.2f, 1.0f});
+            const FVec4 color = FVec4 {1.0f, 1.0f, 1.0f, 1.0f};
             auto        built = PrefabFactory::BuildConeMesh(gfx, coneDesc->radius, coneDesc->height, color, buildBLAS);
             if (!built) [[unlikely]] {
-                return built.error();
+                return ToComError(built.error());
             }
             createdMesh = std::move(*built);
         }
@@ -1548,7 +1524,7 @@ class Engine final:
         RenderContext& gfx   = Device();
         auto           built = PrefabFactory::BuildTetrahedronMesh(gfx, buildBLAS);
         if (!built) [[unlikely]] {
-            return built.error();
+            return ToComError(built.error());
         }
         return gfx.CreateMeshID(*built);
     }
@@ -1560,7 +1536,7 @@ class Engine final:
     Result<void> RegisterMesh(AssetID id, MeshID mesh) noexcept override {
         if (id == AssetID {} || mesh == MeshID {}) return Error::InvalidArgument;
         if (!Device().RegisterGPUMeshID(id, mesh)) return Error::AssetNotCached;
-        return {};
+        return Success;
     }
 
     Option<MeshID> GetMesh(AssetID id) const noexcept override {
@@ -1576,8 +1552,8 @@ class Engine final:
     Result<void> BuildMeshBLAS(MeshID id) noexcept override {
         if (id == MeshID {}) return Error::InvalidArgument;
         auto blasRes = Device().BuildMeshBLAS(id);
-        if (!blasRes) return blasRes.error();
-        return {};
+        if (!blasRes) return ToComError(blasRes.error());
+        return Success;
     }
 
     void SetMeshVertexCount(MeshID id, uint32_t vertexCount) noexcept override {
@@ -1630,9 +1606,9 @@ class Engine final:
         Physics::BodyID ignore
     ) const noexcept override {
         const auto parsed = ParseConvexShapeChain(shapeChain);
-        if (!parsed.HasValue()) return parsed.error;
+        if (!parsed.HasValue()) return ToComError(parsed.Error());
         if (!(maxDistance > 0.0F) || !std::isfinite(maxDistance)) return Error::InvalidArgument;
-        return Sim().ShapecastVariant(parsed.value, position, rotation, direction, maxDistance, ignore);
+        return Sim().ShapecastVariant(parsed.Value(), position, rotation, direction, maxDistance, ignore);
     }
 
     // The facade's std::vector is built and destroyed entirely inside this
@@ -1645,8 +1621,8 @@ class Engine final:
         const ChainInNode* shapeChain, DVec3 position, Quat rotation
     ) const noexcept override {
         const auto parsed = ParseConvexShapeChain(shapeChain);
-        if (!parsed.HasValue()) return parsed.error;
-        return MakeArrayView<Physics::BodyID>(Sim().OverlapVariant(parsed.value, position, rotation));
+        if (!parsed.HasValue()) return ToComError(parsed.Error());
+        return MakeArrayView<Physics::BodyID>(Sim().OverlapVariant(parsed.Value(), position, rotation));
     }
 
     [[nodiscard]] Option<DVec3> BodyPosition(Physics::BodyID body) const noexcept override {
@@ -1725,11 +1701,11 @@ class Engine final:
         Physics::BodyID body1, Physics::BodyID body2, const ChainInNode* constraintChain
     ) noexcept override {
         const auto parsed = ParseConstraintChain(constraintChain);
-        if (!parsed.HasValue()) return parsed.error;
+        if (!parsed.HasValue()) return ToComError(parsed.Error());
         if (body1 == Physics::BodyID {} || body2 == Physics::BodyID {} || body1 == body2) {
             return Error::InvalidArgument;
         }
-        const auto created = Sim().CreateConstraintVariant(body1, body2, parsed.value);
+        const auto created = Sim().CreateConstraintVariant(body1, body2, parsed.Value());
         if (created == Physics::ConstraintID {}) return Error::InvalidArgument;
         return created;
     }
@@ -1811,9 +1787,9 @@ class Engine final:
                         ++shapeNodeCount;
                         return ParseShapeNode(node, builtShape);
                     }
-                    return {};
+                    return Success;
                 });
-        if (!chainRes.HasValue()) return chainRes.error;
+        if (!chainRes.HasValue()) return ToComError(chainRes.Error());
         if (shapeNodeCount != 1U || !builtShape.has_value()) return Error::InvalidArgument;
         if (auto* asset = std::get_if<Physics::MeshAsset>(&*builtShape); asset != nullptr &&
             !Library().FindCollisionMesh(asset->id)) {
@@ -1833,7 +1809,7 @@ class Engine final:
                             return Error::InvalidArgument;
                         }
                         const auto assetCheck = VerifyCompoundAssets(shape, Library());
-                        if (!assetCheck.HasValue()) return assetCheck.error;
+                        if (!assetCheck.HasValue()) return ToComError(assetCheck.Error());
                     }
                     const auto created = Sim().CreateStaticBody(shape, pose, mods);
                     if (created == Physics::StaticBodyID {}) return Error::InvalidArgument;
@@ -1878,9 +1854,9 @@ class Engine final:
                         ++shapeNodeCount;
                         return ParseShapeNode(node, builtShape);
                     }
-                    return {};
+                    return Success;
                 });
-        if (!chainRes.HasValue()) return chainRes.error;
+        if (!chainRes.HasValue()) return ToComError(chainRes.Error());
         if (shapeNodeCount != 1U || !builtShape.has_value()) return Error::InvalidArgument;
 
         return std::visit(
@@ -1938,9 +1914,9 @@ class Engine final:
                         ++shapeNodeCount;
                         return ParseShapeNode(node, builtShape);
                     }
-                    return {};
+                    return Success;
                 });
-        if (!chainRes.HasValue()) return chainRes.error;
+        if (!chainRes.HasValue()) return ToComError(chainRes.Error());
         if (shapeNodeCount != 1U || !builtShape.has_value()) return Error::InvalidArgument;
 
         return std::visit(
@@ -1997,9 +1973,9 @@ class Engine final:
                         ++shapeNodeCount;
                         return ParseShapeNode(node, builtShape);
                     }
-                    return {};
+                    return Success;
                 });
-        if (!chainRes.HasValue()) return chainRes.error;
+        if (!chainRes.HasValue()) return ToComError(chainRes.Error());
         if (shapeNodeCount != 1U || !builtShape.has_value()) return Error::InvalidArgument;
 
         return std::visit(
@@ -2058,7 +2034,7 @@ class Engine final:
         const Result<void>        chainRes =
             DispatchInChain<AudioEvent>(eventChain, [&](const AudioEvent& inEvent) -> Result<void> {
                 evt = inEvent;
-                return {};
+                return Success;
             });
         if (!chainRes.HasValue() || !evt.has_value()) return;
 
@@ -2071,11 +2047,30 @@ class Engine final:
             const Result<void> chainRes =
                 DispatchInChain<VoiceDesc>(voiceChain, [&](const VoiceDesc& inDesc) -> Result<void> {
                     desc = inDesc;
-                    return {};
+                    return Success;
                 });
-            if (!chainRes.HasValue()) return chainRes.error;
+            if (!chainRes.HasValue()) return ToComError(chainRes.Error());
         }
         return Sound().CreateVoice(std::span<const uint8_t>(encodedBytes.data, encodedBytes.size), desc);
+    }
+
+    void CacheClipRaw(AssetID assetId, Span<const std::byte> encodedBytes, AudioPlaybackMode mode) noexcept override {
+        if (encodedBytes.data == nullptr || encodedBytes.size == 0) {
+            return;
+        }
+        Sound().CacheClip(assetId, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(encodedBytes.data), encodedBytes.size), mode);
+    }
+
+    void ReleaseClipRaw(AssetID assetId) noexcept override {
+        Sound().ReleaseClip(assetId);
+    }
+
+    void ClearClips() noexcept override {
+        Sound().ClearClips();
+    }
+
+    [[nodiscard]] bool HasClip(AssetID assetId) const noexcept override {
+        return Sound().HasClip(assetId);
     }
 
     void PlayVoice(VoiceID voice) noexcept override {
@@ -2103,19 +2098,19 @@ class Engine final:
     }
 
     // ----------------------------------------------------------- IAssetLibrary
-    [[nodiscard]] AssetID AssetHash(StringView name) const noexcept override {
+    AssetID AssetHash(StringView name) const noexcept override {
         return HashAssetID(std::string_view(name));
     }
 
-    [[nodiscard]] uint64_t PrefabHash(StringView virtualPath) const noexcept override {
+    uint64_t PrefabHash(StringView virtualPath) const noexcept override {
         return HashAssetPath(std::string_view(virtualPath));
     }
 
-    [[nodiscard]] bool HasPrefab(uint64_t hash) const noexcept override {
+    bool HasPrefab(uint64_t hash) const noexcept override {
         return Library().BorrowCachedPrefab(hash) != nullptr;
     }
 
-    [[nodiscard]] Option<PrefabInfo> DescribePrefab(uint64_t hash) const noexcept override {
+    Option<PrefabInfo> DescribePrefab(uint64_t hash) const noexcept override {
         const ModelPrefab* prefab = Library().BorrowCachedPrefab(hash);
         if (prefab == nullptr) return std::nullopt;
 
@@ -2139,7 +2134,13 @@ class Engine final:
         };
     }
 
-    Result<PrefabBoundsInfo> GetPrefabBounds(uint64_t hash) const noexcept override {
+    Option<PrefabBoundsInfo> GetPrefabBounds(uint64_t hash) const noexcept override {
+        const Result<PrefabBoundsInfo> bounds = GetPrefabBoundsResult(hash);
+        if (!bounds.HasValue()) return std::nullopt;
+        return bounds.Value();
+    }
+
+    auto GetPrefabBoundsResult(uint64_t hash) const noexcept -> Result<PrefabBoundsInfo> {
         const auto* prefab = Library().BorrowCachedPrefab(hash);
         if (!prefab)
             return Error::AssetNotCached;
@@ -2163,7 +2164,12 @@ class Engine final:
         return prefab->gpuRevision;
     }
 
-    Result<IPrefabRig*> ReadPrefabRigRaw(uint64_t hash) const noexcept override {
+    IPrefabRig* ReadPrefabRigRaw(uint64_t hash) const noexcept override {
+        const Result<IPrefabRig*> rig = ReadPrefabRigResult(hash);
+        return rig.HasValue() ? rig.Value() : nullptr;
+    }
+
+    auto ReadPrefabRigResult(uint64_t hash) const noexcept -> Result<IPrefabRig*> {
         const ModelPrefab* prefabPtr = Library().BorrowCachedPrefab(hash);
         if (prefabPtr == nullptr) return Error::AssetNotCached;
         const ModelPrefab& prefab = *prefabPtr;
@@ -2268,7 +2274,12 @@ class Engine final:
         return static_cast<IPrefabRig*>(rig);
     }
 
-    [[nodiscard]] Result<IArrayView<char>*> PrefabVirtualPathRaw(uint64_t hash) const noexcept override {
+    IArrayView<char>* PrefabVirtualPathRaw(uint64_t hash) const noexcept override {
+        const Result<IArrayView<char>*> path = PrefabVirtualPathResult(hash);
+        return path.HasValue() ? path.Value() : nullptr;
+    }
+
+    auto PrefabVirtualPathResult(uint64_t hash) const noexcept -> Result<IArrayView<char>*> {
         const ModelPrefab* prefab = Library().BorrowCachedPrefab(hash);
         if (prefab == nullptr) return Error::AssetNotCached;
         return MakeCharArrayView(std::string_view(prefab->virtualPath));
@@ -2286,7 +2297,7 @@ class Engine final:
         out.position = pose.position;
         out.rotation = pose.rotation;
         out.scale    = pose.scale;
-        return {};
+        return Success;
     }
 
     static constexpr auto ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
@@ -2294,7 +2305,7 @@ class Engine final:
         (void)state;
         out.velocity    = motion.velocity;
         out.startAsleep = motion.startAsleep;
-        return {};
+        return Success;
     }
 
     static constexpr auto ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
@@ -2303,7 +2314,7 @@ class Engine final:
         if (out.bodyModifiers.hasMaterialID) return Error::DuplicateExtension;
         out.bodyModifiers.surface    = surface;
         out.bodyModifiers.hasSurface = true;
-        return {};
+        return Success;
     }
 
     static constexpr auto ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
@@ -2312,21 +2323,21 @@ class Engine final:
         if (out.bodyModifiers.hasSurface) return Error::DuplicateExtension;
         out.bodyModifiers.materialID    = matId;
         out.bodyModifiers.hasMaterialID = true;
-        return {};
+        return Success;
     }
 
     static constexpr auto ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
                                           const Physics::CollisionFilter& filter) noexcept -> Result<void> {
         (void)state;
         out.bodyModifiers.filter = filter;
-        return {};
+        return Success;
     }
 
     static constexpr auto ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
                                           const Physics::MovingBroadphase&) noexcept -> Result<void> {
         (void)state;
         out.bodyModifiers.movingBroadphase = true;
-        return {};
+        return Success;
     }
 
     static constexpr auto ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
@@ -2334,39 +2345,21 @@ class Engine final:
         (void)state;
         out.bodyModifiers.isSensor           = true;
         out.bodyModifiers.detectStaticBodies = sensor.detectStaticBodies;
-        return {};
-    }
-
-    static constexpr auto ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
-                                          const SpawnVisualOverride& vis) noexcept -> Result<void> {
-        (void)state;
-        if (vis.color.HasValue()) {
-            out.hasColorOverride = true;
-            out.color            = vis.color.value;
-        }
-        if (vis.roughness.HasValue()) {
-            out.hasRoughnessOverride = true;
-            out.roughness            = vis.roughness.value;
-        }
-        if (vis.metallic.HasValue()) {
-            out.hasMetallicOverride = true;
-            out.metallic            = vis.metallic.value;
-        }
-        return {};
+        return Success;
     }
 
     static constexpr auto ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
                                           DrawFlags flags) noexcept -> Result<void> {
         (void)state;
         out.drawFlags = flags;
-        return {};
+        return Success;
     }
 
     static constexpr auto ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
                                           MaterialID matId) noexcept -> Result<void> {
         state.sawMaterialIdSlice  = true;
         out.materialOverrideAsset = matId;
-        return {};
+        return Success;
     }
 
     static constexpr auto ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
@@ -2374,7 +2367,7 @@ class Engine final:
         (void)out;
         state.sawMaterialConfigSlice = true;
         state.inlineMaterial         = cfg;
-        return {};
+        return Success;
     }
 
     static constexpr auto ApplySpawnSlice(PrefabFactory::SpawnParams& out, SpawnUnpackState& state,
@@ -2383,7 +2376,7 @@ class Engine final:
         out.isAnimated            = HasFlag(flags, PrefabSpawnFlags::Animate);
         out.emissiveVirtualLights = HasFlag(flags, PrefabSpawnFlags::EmissiveVirtualLights);
         out.useBoxColliders      |= HasFlag(flags, PrefabSpawnFlags::BoxColliders);
-        return {};
+        return Success;
     }
 
     auto FinalizeSpawnMaterialOverride(PrefabFactory::SpawnParams& params, const SpawnUnpackState& state) noexcept -> Result<void> {
@@ -2394,26 +2387,26 @@ class Engine final:
             if (const auto found = Device().GetGPUMaterial(params.materialOverrideAsset)) {
                 params.materialOverride = *found;
             }
-            return {};
+            return Success;
         }
         if (state.inlineMaterial.has_value()) {
             MaterialBuildDesc buildDesc {};
             if (const auto sliceRes = ApplyMaterialConfigSlice(buildDesc, *state.inlineMaterial); !sliceRes.HasValue()) {
-                return sliceRes.error;
+                return ToComError(sliceRes.Error());
             }
             const MaterialID id = HashMaterialBuildDescID(buildDesc);
             if (const auto existing = Device().GetGPUMaterial(id)) {
                 params.materialOverrideAsset = id;
                 params.materialOverride      = *existing;
-                return {};
+                return Success;
             }
             auto created = Device().CreateMaterial(buildDesc);
-            if (!created) return created.error();
+            if (!created) return ToComError(created.error());
             Device().RegisterGPUMaterial(id, *created);
             params.materialOverrideAsset = id;
             params.materialOverride      = *created;
         }
-        return {};
+        return Success;
     }
 
     template <typename... AllowedSlices>
@@ -2427,9 +2420,9 @@ class Engine final:
                         return ApplySpawnSlice(params, unpackState, slice);
                     }
                 );
-            if (!chainRes.HasValue()) return chainRes.error;
+            if (!chainRes.HasValue()) return ToComError(chainRes.Error());
             const Result<void> matRes = FinalizeSpawnMaterialOverride(params, unpackState);
-            if (!matRes.HasValue()) return matRes.error;
+            if (!matRes.HasValue()) return ToComError(matRes.Error());
         }
 
         const ModelPrefab* prefab = Library().BorrowCachedPrefab(hash);
@@ -2444,56 +2437,90 @@ class Engine final:
         return MakeArrayView<Entity>(std::move(spawned));
     }
 
-    Result<IArrayView<Entity>*> InstantiateRaw(uint64_t hash, const ChainInNode* spawnChain) noexcept override {
+    IArrayView<Entity>* InstantiateRaw(uint64_t hash, const ChainInNode* spawnChain) noexcept override {
+        const Result<IArrayView<Entity>*> view = InstantiateRawResult(hash, spawnChain);
+        if (view.HasValue()) return view.Value();
+        RecordAssetFailure(view.Error(), "IAssetLibrary::Instantiate", "prefab instantiation failed");
+        return nullptr;
+    }
+
+    auto InstantiateRawResult(uint64_t hash, const ChainInNode* spawnChain) noexcept -> Result<IArrayView<Entity>*> {
         PrefabFactory::SpawnParams params {};
         params.createPhysics = false;
         return InstantiatePrefabImpl<
-            Physics::Pose, PrefabSpawnFlags, SpawnVisualOverride, DrawFlags, MaterialID, MaterialConfig>(
+            Physics::Pose, PrefabSpawnFlags, DrawFlags, MaterialID, MaterialConfig>(
             hash, spawnChain, params
         );
     }
 
-    Result<IArrayView<Entity>*> InstantiateStaticRaw(uint64_t hash, const ChainInNode* spawnChain) noexcept override {
+    IArrayView<Entity>* InstantiateStaticRaw(uint64_t hash, const ChainInNode* spawnChain) noexcept override {
+        const Result<IArrayView<Entity>*> view = InstantiateStaticRawResult(hash, spawnChain);
+        if (view.HasValue()) return view.Value();
+        RecordAssetFailure(view.Error(), "IAssetLibrary::InstantiateStatic", "prefab instantiation failed");
+        return nullptr;
+    }
+
+    auto InstantiateStaticRawResult(uint64_t hash, const ChainInNode* spawnChain) noexcept -> Result<IArrayView<Entity>*> {
         PrefabFactory::SpawnParams params {};
         params.createPhysics      = true;
         params.isStaticPhysics    = true;
         params.isKinematicPhysics = false;
         return InstantiatePrefabImpl<
-            Physics::Pose, PrefabSpawnFlags, SpawnVisualOverride, DrawFlags, MaterialID, MaterialConfig,
+            Physics::Pose, PrefabSpawnFlags, DrawFlags, MaterialID, MaterialConfig,
             Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter,
             Physics::MovingBroadphase, Physics::Sensor>(
             hash, spawnChain, params
         );
     }
 
-    Result<IArrayView<Entity>*> InstantiateDynamicRaw(uint64_t hash, const ChainInNode* spawnChain) noexcept override {
+    IArrayView<Entity>* InstantiateDynamicRaw(uint64_t hash, const ChainInNode* spawnChain) noexcept override {
+        const Result<IArrayView<Entity>*> view = InstantiateDynamicRawResult(hash, spawnChain);
+        if (view.HasValue()) return view.Value();
+        RecordAssetFailure(view.Error(), "IAssetLibrary::InstantiateDynamic", "prefab instantiation failed");
+        return nullptr;
+    }
+
+    auto InstantiateDynamicRawResult(uint64_t hash, const ChainInNode* spawnChain) noexcept -> Result<IArrayView<Entity>*> {
         PrefabFactory::SpawnParams params {};
         params.createPhysics      = true;
         params.isStaticPhysics    = false;
         params.isKinematicPhysics = false;
         params.useBoxColliders    = true;
         return InstantiatePrefabImpl<
-            Physics::Pose, Physics::DynamicMotion, PrefabSpawnFlags, SpawnVisualOverride, DrawFlags,
+            Physics::Pose, Physics::DynamicMotion, PrefabSpawnFlags, DrawFlags,
             MaterialID, MaterialConfig, Physics::SurfaceMaterial, Physics::PhysicsMaterialID,
             Physics::CollisionFilter, Physics::Sensor>(
             hash, spawnChain, params
         );
     }
 
-    Result<IArrayView<Entity>*> InstantiateKinematicRaw(uint64_t hash, const ChainInNode* spawnChain) noexcept override {
+    IArrayView<Entity>* InstantiateKinematicRaw(uint64_t hash, const ChainInNode* spawnChain) noexcept override {
+        const Result<IArrayView<Entity>*> view = InstantiateKinematicRawResult(hash, spawnChain);
+        if (view.HasValue()) return view.Value();
+        RecordAssetFailure(view.Error(), "IAssetLibrary::InstantiateKinematic", "prefab instantiation failed");
+        return nullptr;
+    }
+
+    auto InstantiateKinematicRawResult(uint64_t hash, const ChainInNode* spawnChain) noexcept -> Result<IArrayView<Entity>*> {
         PrefabFactory::SpawnParams params {};
         params.createPhysics      = true;
         params.isStaticPhysics    = true;
         params.isKinematicPhysics = true;
         params.useBoxColliders    = true;
         return InstantiatePrefabImpl<
-            Physics::Pose, PrefabSpawnFlags, SpawnVisualOverride, DrawFlags, MaterialID, MaterialConfig,
+            Physics::Pose, PrefabSpawnFlags, DrawFlags, MaterialID, MaterialConfig,
             Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter, Physics::Sensor>(
             hash, spawnChain, params
         );
     }
 
-    auto RecordSpawnFailure(ErrorCode code, std::string_view fnName, std::string_view detail) noexcept -> ErrorCode {
+    // Records the typed code where it is still typed, then answers in COM's
+    // vocabulary: an asset-library caller has no way to switch on an engine
+    // category, and the reason it cannot see is in the log and the registry.
+    auto RecordAssetFailure(
+        ErrorCode code, std::string_view fnName,
+        std::string_view detail = "asset operation rejected"
+    ) const noexcept -> Error {
         if (m_errors) {
             m_errors->RecordDetail(
                 code,
@@ -2501,7 +2528,7 @@ class Engine final:
                 StringView(detail)
             );
         }
-        return code;
+        return ToComError(code);
     }
 
     template <bool AllowPlane, typename... AllowedSlices>
@@ -2512,7 +2539,7 @@ class Engine final:
         std::string_view           fnName
     ) noexcept -> Result<Entity> {
         if (primitiveChain == nullptr) {
-            return RecordSpawnFailure(Error::NullArgument, fnName, "Primitive spawn received null chain");
+            return RecordAssetFailure(Error::NullArgument, fnName, "Primitive spawn received null chain");
         }
 
         SpawnUnpackState                unpackState {};
@@ -2527,23 +2554,23 @@ class Engine final:
             if constexpr (std::is_same_v<NodeT, BoxMeshDesc>) {
                 ++shapeCount;
                 boxDesc = node;
-                return {};
+                return Success;
             } else if constexpr (std::is_same_v<NodeT, PlaneMeshDesc>) {
                 ++shapeCount;
                 planeDesc = node;
-                return {};
+                return Success;
             } else if constexpr (std::is_same_v<NodeT, SphereMeshDesc>) {
                 ++shapeCount;
                 sphereDesc = node;
-                return {};
+                return Success;
             } else if constexpr (std::is_same_v<NodeT, CylinderMeshDesc>) {
                 ++shapeCount;
                 cylinderDesc = node;
-                return {};
+                return Success;
             } else if constexpr (std::is_same_v<NodeT, ConeMeshDesc>) {
                 ++shapeCount;
                 coneDesc = node;
-                return {};
+                return Success;
             } else {
                 return ApplySpawnSlice(params, unpackState, node);
             }
@@ -2561,144 +2588,141 @@ class Engine final:
             }
         }();
 
-        if (!chainRes.HasValue()) return RecordSpawnFailure(chainRes.error, fnName, "Primitive spawn chain validation failed");
-        if (shapeCount != 1U) return RecordSpawnFailure(Error::InvalidArgument, fnName, "Primitive spawn requires exactly one shape node");
+        if (!chainRes.HasValue()) return RecordAssetFailure(chainRes.Error(), fnName, "Primitive spawn chain validation failed");
+        if (shapeCount != 1U) return RecordAssetFailure(Error::InvalidArgument, fnName, "Primitive spawn requires exactly one shape node");
         const Result<void> matRes = FinalizeSpawnMaterialOverride(params, unpackState);
-        if (!matRes.HasValue()) return RecordSpawnFailure(matRes.error, fnName, "Primitive spawn material override invalid");
-
-        auto resolveDescColor = [&](const Option<FVec4>& descColor) noexcept -> Option<FVec4> {
-            if (params.hasColorOverride) return params.color;
-            if (descColor.HasValue() && descColor.value.w >= 0.0F) return descColor.value;
-            return std::nullopt;
-        };
+        if (!matRes.HasValue()) return RecordAssetFailure(matRes.Error(), fnName, "Primitive spawn material override invalid");
 
         if (boxDesc.has_value()) {
-            PrefabFactory::SpawnParams resolved = params;
-            if (const Option<FVec4> effectiveColor = resolveDescColor(boxDesc->color)) {
-                resolved.hasColorOverride = true;
-                resolved.color            = *effectiveColor;
-                if (resolved.materialOverride.pipeline == PipelineID {}) {
-                    resolved.materialOverride.baseColorFactor = *effectiveColor;
-                }
-            }
-            const auto spawned = PrefabFactory::CreateBoxConfigured(*m_engine, boxDesc->halfExtents, resolved, buildBLAS);
-            if (!spawned) return RecordSpawnFailure(spawned.error(), fnName, "SpawnBox failed");
+            const auto spawned = PrefabFactory::CreateBoxConfigured(*m_engine, boxDesc->halfExtents, params, buildBLAS);
+            if (!spawned) return RecordAssetFailure(spawned.error(), fnName, "SpawnBox failed");
             return *spawned;
         }
         if constexpr (AllowPlane) {
             if (planeDesc.has_value()) {
-                const Option<FVec4> effectiveColor = resolveDescColor(planeDesc->color);
-                const FVec4         planeColor     = effectiveColor.ValueOr(FVec4 {0.6F, 0.6F, 0.6F, -1.0F});
-                const auto          spawned        = PrefabFactory::CreatePlaneConfigured(*m_engine, planeDesc->extent, planeColor, params, buildBLAS);
-                if (!spawned) return RecordSpawnFailure(spawned.error(), fnName, "SpawnPlane failed");
+                const auto spawned = PrefabFactory::CreatePlaneConfigured(*m_engine, planeDesc->extent, params, buildBLAS);
+                if (!spawned) return RecordAssetFailure(spawned.error(), fnName, "SpawnPlane failed");
                 return *spawned;
             }
         }
         if (sphereDesc.has_value()) {
-            PrefabFactory::SpawnParams resolved = params;
-            if (const Option<FVec4> effectiveColor = resolveDescColor(sphereDesc->color)) {
-                resolved.hasColorOverride = true;
-                resolved.color            = *effectiveColor;
-            }
-            const auto spawned = PrefabFactory::CreateSphereConfigured(*m_engine, sphereDesc->radius, resolved, buildBLAS);
-            if (!spawned) return RecordSpawnFailure(spawned.error(), fnName, "SpawnSphere failed");
+            const auto spawned = PrefabFactory::CreateSphereConfigured(*m_engine, sphereDesc->radius, params, buildBLAS);
+            if (!spawned) return RecordAssetFailure(spawned.error(), fnName, "SpawnSphere failed");
             return *spawned;
         }
         if (cylinderDesc.has_value()) {
-            PrefabFactory::SpawnParams resolved = params;
-            if (const Option<FVec4> effectiveColor = resolveDescColor(cylinderDesc->color)) {
-                resolved.hasColorOverride = true;
-                resolved.color            = *effectiveColor;
-            }
-            const auto spawned = PrefabFactory::CreateCylinderConfigured(*m_engine, cylinderDesc->radius, cylinderDesc->height, resolved, buildBLAS);
-            if (!spawned) return RecordSpawnFailure(spawned.error(), fnName, "SpawnCylinder failed");
+            const auto spawned = PrefabFactory::CreateCylinderConfigured(*m_engine, cylinderDesc->radius, cylinderDesc->height, params, buildBLAS);
+            if (!spawned) return RecordAssetFailure(spawned.error(), fnName, "SpawnCylinder failed");
             return *spawned;
         }
         if (coneDesc.has_value()) {
-            PrefabFactory::SpawnParams resolved = params;
-            if (const Option<FVec4> effectiveColor = resolveDescColor(coneDesc->color)) {
-                resolved.hasColorOverride = true;
-                resolved.color            = *effectiveColor;
-            }
-            const auto spawned = PrefabFactory::CreateConeConfigured(*m_engine, coneDesc->radius, coneDesc->height, resolved, buildBLAS);
-            if (!spawned) return RecordSpawnFailure(spawned.error(), fnName, "SpawnCone failed");
+            const auto spawned = PrefabFactory::CreateConeConfigured(*m_engine, coneDesc->radius, coneDesc->height, params, buildBLAS);
+            if (!spawned) return RecordAssetFailure(spawned.error(), fnName, "SpawnCone failed");
             return *spawned;
         }
-        return RecordSpawnFailure(Error::InvalidArgument, fnName, "Primitive spawn unsupported shape");
+        return RecordAssetFailure(Error::InvalidArgument, fnName, "Primitive spawn unsupported shape");
     }
 
-    Result<Entity> SpawnVisualRaw(const ChainInNode* primitiveChain, bool buildBLAS) noexcept override {
+    Entity SpawnVisualRaw(const ChainInNode* primitiveChain, bool buildBLAS) noexcept override {
+        // The reason for a miss is already in the error sink (RecordAssetFailure
+        // inside the helper); the handle is the whole answer.
+        const Result<Entity> spawned = SpawnVisualRawResult(primitiveChain, buildBLAS);
+        return spawned.HasValue() ? spawned.Value() : Entity {};
+    }
+
+    auto SpawnVisualRawResult(const ChainInNode* primitiveChain, bool buildBLAS) noexcept -> Result<Entity> {
         PrefabFactory::SpawnParams params {};
         params.createPhysics = false;
         return SpawnPrimitiveEntityImpl<
-            true, Physics::Pose, SpawnVisualOverride, DrawFlags, MaterialID, MaterialConfig>(
+            true, Physics::Pose, DrawFlags, MaterialID, MaterialConfig>(
             primitiveChain, buildBLAS, params, "IAssetLibrary::SpawnVisual"
         );
     }
 
-    Result<Spawned<Physics::StaticBodyID>> SpawnStaticRaw(const ChainInNode* primitiveChain, bool buildBLAS) noexcept override {
+    Spawned<Physics::StaticBodyID> SpawnStaticRaw(const ChainInNode* primitiveChain, bool buildBLAS) noexcept override {
+        // The reason for a miss is already in the error sink (RecordAssetFailure
+        // inside the helper); the handle is the whole answer.
+        const Result<Spawned<Physics::StaticBodyID>> spawned = SpawnStaticRawResult(primitiveChain, buildBLAS);
+        return spawned.HasValue() ? spawned.Value() : Spawned<Physics::StaticBodyID> {};
+    }
+
+    auto SpawnStaticRawResult(const ChainInNode* primitiveChain, bool buildBLAS) noexcept -> Result<Spawned<Physics::StaticBodyID>> {
         PrefabFactory::SpawnParams params {};
         params.createPhysics      = true;
         params.isStaticPhysics    = true;
         params.isKinematicPhysics = false;
         const Result<Entity> ent = SpawnPrimitiveEntityImpl<
-            true, Physics::Pose, SpawnVisualOverride, DrawFlags, MaterialID, MaterialConfig,
+            true, Physics::Pose, DrawFlags, MaterialID, MaterialConfig,
             Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter,
             Physics::MovingBroadphase, Physics::Sensor>(
             primitiveChain, buildBLAS, params, "IAssetLibrary::SpawnStatic"
         );
-        if (!ent.HasValue()) return ent.error;
-        const auto comp       = m_engine->Registry().Get<Components::StaticBodyComponent>(ent.value);
-        const auto sensorComp = m_engine->Registry().Get<Components::SensorComponent>(ent.value);
+        if (!ent.HasValue()) return ToComError(ent.Error());
+        const auto comp       = m_engine->Registry().Get<Components::StaticBodyComponent>(ent.Value());
+        const auto sensorComp = m_engine->Registry().Get<Components::SensorComponent>(ent.Value());
         const Physics::StaticBodyID bodyId = comp
             ? Physics::StaticBodyID::From(comp->bodyID)
             : (sensorComp ? Physics::StaticBodyID::From(sensorComp->bodyID) : Physics::StaticBodyID {});
         if (bodyId == Physics::StaticBodyID {}) {
-            m_engine->Registry().Destroy(ent.value);
-            return RecordSpawnFailure(Error::InvalidArgument, "IAssetLibrary::SpawnStatic", "Physics body creation failed");
+            m_engine->Registry().Destroy(ent.Value());
+            return RecordAssetFailure(Error::InvalidArgument, "IAssetLibrary::SpawnStatic", "Physics body creation failed");
         }
-        return Spawned<Physics::StaticBodyID> {.entity = ent.value, .body = bodyId};
+        return Spawned<Physics::StaticBodyID> {.entity = ent.Value(), .body = bodyId};
     }
 
-    Result<Spawned<Physics::DynamicBodyID>> SpawnDynamicRaw(const ChainInNode* primitiveChain, bool buildBLAS) noexcept override {
+    Spawned<Physics::DynamicBodyID> SpawnDynamicRaw(const ChainInNode* primitiveChain, bool buildBLAS) noexcept override {
+        // The reason for a miss is already in the error sink (RecordAssetFailure
+        // inside the helper); the handle is the whole answer.
+        const Result<Spawned<Physics::DynamicBodyID>> spawned = SpawnDynamicRawResult(primitiveChain, buildBLAS);
+        return spawned.HasValue() ? spawned.Value() : Spawned<Physics::DynamicBodyID> {};
+    }
+
+    auto SpawnDynamicRawResult(const ChainInNode* primitiveChain, bool buildBLAS) noexcept -> Result<Spawned<Physics::DynamicBodyID>> {
         PrefabFactory::SpawnParams params {};
         params.createPhysics      = true;
         params.isStaticPhysics    = false;
         params.isKinematicPhysics = false;
         const Result<Entity> ent = SpawnPrimitiveEntityImpl<
-            false, Physics::Pose, Physics::DynamicMotion, SpawnVisualOverride, DrawFlags, MaterialID, MaterialConfig,
+            false, Physics::Pose, Physics::DynamicMotion, DrawFlags, MaterialID, MaterialConfig,
             Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter, Physics::Sensor>(
             primitiveChain, buildBLAS, params, "IAssetLibrary::SpawnDynamic"
         );
-        if (!ent.HasValue()) return ent.error;
-        const auto comp = m_engine->Registry().Get<Components::DynamicBodyComponent>(ent.value);
+        if (!ent.HasValue()) return ToComError(ent.Error());
+        const auto comp = m_engine->Registry().Get<Components::DynamicBodyComponent>(ent.Value());
         if (!comp || comp->bodyID == Physics::DynamicBodyID {}) {
-            m_engine->Registry().Destroy(ent.value);
-            return RecordSpawnFailure(Error::InvalidArgument, "IAssetLibrary::SpawnDynamic", "Physics body creation failed");
+            m_engine->Registry().Destroy(ent.Value());
+            return RecordAssetFailure(Error::InvalidArgument, "IAssetLibrary::SpawnDynamic", "Physics body creation failed");
         }
-        return Spawned<Physics::DynamicBodyID> {.entity = ent.value, .body = comp->bodyID};
+        return Spawned<Physics::DynamicBodyID> {.entity = ent.Value(), .body = comp->bodyID};
     }
 
-    Result<Spawned<Physics::KinematicBodyID>> SpawnKinematicRaw(const ChainInNode* primitiveChain, bool buildBLAS) noexcept override {
+    Spawned<Physics::KinematicBodyID> SpawnKinematicRaw(const ChainInNode* primitiveChain, bool buildBLAS) noexcept override {
+        // The reason for a miss is already in the error sink (RecordAssetFailure
+        // inside the helper); the handle is the whole answer.
+        const Result<Spawned<Physics::KinematicBodyID>> spawned = SpawnKinematicRawResult(primitiveChain, buildBLAS);
+        return spawned.HasValue() ? spawned.Value() : Spawned<Physics::KinematicBodyID> {};
+    }
+
+    auto SpawnKinematicRawResult(const ChainInNode* primitiveChain, bool buildBLAS) noexcept -> Result<Spawned<Physics::KinematicBodyID>> {
         PrefabFactory::SpawnParams params {};
         params.createPhysics      = true;
         params.isStaticPhysics    = true;
         params.isKinematicPhysics = true;
         const Result<Entity> ent = SpawnPrimitiveEntityImpl<
-            false, Physics::Pose, SpawnVisualOverride, DrawFlags, MaterialID, MaterialConfig,
+            false, Physics::Pose, DrawFlags, MaterialID, MaterialConfig,
             Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter, Physics::Sensor>(
             primitiveChain, buildBLAS, params, "IAssetLibrary::SpawnKinematic"
         );
-        if (!ent.HasValue()) return ent.error;
-        const auto comp = m_engine->Registry().Get<Components::KinematicBodyComponent>(ent.value);
+        if (!ent.HasValue()) return ToComError(ent.Error());
+        const auto comp = m_engine->Registry().Get<Components::KinematicBodyComponent>(ent.Value());
         if (!comp || comp->bodyID == Physics::KinematicBodyID {}) {
-            m_engine->Registry().Destroy(ent.value);
-            return RecordSpawnFailure(Error::InvalidArgument, "IAssetLibrary::SpawnKinematic", "Physics body creation failed");
+            m_engine->Registry().Destroy(ent.Value());
+            return RecordAssetFailure(Error::InvalidArgument, "IAssetLibrary::SpawnKinematic", "Physics body creation failed");
         }
-        return Spawned<Physics::KinematicBodyID> {.entity = ent.value, .body = comp->bodyID};
+        return Spawned<Physics::KinematicBodyID> {.entity = ent.Value(), .body = comp->bodyID};
     }
 
-    [[nodiscard]] Option<EnvironmentImageInfo> FindEnvironmentImage(StringView key) const noexcept override {
+    Option<EnvironmentImageInfo> FindEnvironmentImage(StringView key) const noexcept override {
         const std::optional<EnvironmentImageView> view = Library().FindEnvironmentImage(std::string_view(key));
         if (!view.has_value()) return std::nullopt;
         return EnvironmentImageInfo {
@@ -2710,79 +2734,24 @@ class Engine final:
         };
     }
 
-    [[nodiscard]] Span<const float> EnvironmentPixels(StringView key) const noexcept override {
+    Span<const float> EnvironmentPixels(StringView key) const noexcept override {
         const std::optional<EnvironmentImageView> view = Library().FindEnvironmentImage(std::string_view(key));
         if (!view.has_value()) return {};
         return Span<const float>(view->rgba);
     }
 
-    Result<void> MountDirectoryRaw(StringView path, const ChainInNode* options) noexcept override {
-        if (!Valid(path)) return Error::NullArgument;
-        if (!path.size) return Error::InvalidArgument;
-        FS::MountOptions mountOpts {};
-        if (options != nullptr) {
-            const auto parsed = DispatchInChain<MountDirectoryOptions>(
-                options,
-                [&](const MountDirectoryOptions& node) -> Result<void> {
-                    if (!Valid(node.virtualPrefix)) return Error::NullArgument;
-                    mountOpts.virtualPrefix   = Text(node.virtualPrefix);
-                    mountOpts.caseInsensitive = node.caseInsensitive;
-                    return {};
-                }
-            );
-            if (!parsed.HasValue()) return parsed.error;
-        }
-        const auto mounted = Library().VFS().MountDirectory(Text(path), mountOpts);
-        if (!mounted) return mounted.error();
-        return {};
-    }
-    Result<void> UnmountDirectory(StringView path) noexcept override {
-        if (!Valid(path)) return Error::NullArgument;
-        const auto unmounted = Library().VFS().UnmountDirectory(Text(path));
-        if (!unmounted) return unmounted.error();
-        return {};
-    }
-    Result<void> MountPak(StringView path) noexcept override {
-        if (!Valid(path)) return Error::NullArgument;
-        if (!path.size) return Error::InvalidArgument;
-        const auto mounted = Library().VFS().MountPak(Text(path));
-        if (!mounted) return mounted.error();
-        return {};
-    }
-    [[nodiscard]] bool VirtualFileExists(StringView path) const noexcept override {
-        return Valid(path) && path.size && Library().VFS().Exists(Text(path));
-    }
-    Result<uint64_t> VirtualFileSize(StringView path) const noexcept override {
-        if (!Valid(path)) return Error::NullArgument;
-        const auto size = Library().VFS().FileSize(Text(path));
-        if (!size) return size.error();
-        return *size;
-    }
-    Result<IVirtualFile*> OpenVirtualFileRaw(StringView path) const noexcept override {
-        if (!Valid(path)) return Error::NullArgument;
-        auto opened = Library().VFS().Open(Text(path));
-        if (!opened) return opened.error();
-        auto* obj = new (std::nothrow) VirtualFileCOM(std::move(*opened));
-        if (!obj) return Error::AllocationFailed;
-        return static_cast<IVirtualFile*>(obj);
-    }
-    Result<void> VisitVirtualFileRaw(
-        StringView path,
-        void*      userData,
-        void     (*onBytes)(void* userData, Span<const std::byte> bytes) noexcept
-    ) const noexcept override {
-        if (!Valid(path) || onBytes == nullptr) return Error::NullArgument;
-        auto opened = Library().VFS().Open(Text(path));
-        if (!opened) return opened.error();
-        const auto bytes = opened->Bytes();
-        onBytes(userData, Span<const std::byte>(bytes.data(), bytes.size()));
-        return {};
-    }
     void ClearCache() noexcept override { Library().ClearCache(); }
-    Result<void> CacheCollisionMesh(const ChainInNode* chain) noexcept override {
+    bool CacheCollisionMesh(const ChainInNode* chain) noexcept override {
+        const Result<void> result = CacheCollisionMeshResult(chain);
+        if (result.HasValue()) return true;
+        RecordAssetFailure(result.Error(), "IAssetLibrary::CacheCollisionMesh", "collision mesh rejected");
+        return false;
+    }
+
+    auto CacheCollisionMeshResult(const ChainInNode* chain) noexcept -> Result<void> {
         const auto info = ReadNode<CollisionMeshInfo>(chain);
-        if (!info.HasValue()) return info.error;
-        const auto& mesh = info.value;
+        if (!info.HasValue()) return ToComError(info.Error());
+        const auto& mesh = info.Value();
         if (!Valid(mesh.vertices) || !Valid(mesh.indices)) return Error::NullArgument;
         if (mesh.id == CollisionAssetID {} || mesh.vertices.size < 3 || mesh.vertices.size > UINT32_MAX ||
             mesh.indices.size < 3 || mesh.indices.size % 3 != 0) return Error::InvalidArgument;
@@ -2791,17 +2760,30 @@ class Engine final:
         geometry.vertices.assign(mesh.vertices.data, mesh.vertices.data + mesh.vertices.size);
         geometry.indices.assign(mesh.indices.data, mesh.indices.data + mesh.indices.size);
         if (!Library().CacheCollisionMesh(mesh.id, std::move(geometry))) return Error::InvalidArgument;
-        return {};
+        return Success;
     }
-    Result<CollisionMeshInfo> GetCollisionMesh(CollisionAssetID id) const noexcept override {
+    Option<CollisionMeshInfo> GetCollisionMesh(CollisionAssetID id) const noexcept override {
+        const Result<CollisionMeshInfo> mesh = GetCollisionMeshResult(id);
+        if (!mesh.HasValue()) return std::nullopt;
+        return mesh.Value();
+    }
+
+    auto GetCollisionMeshResult(CollisionAssetID id) const noexcept -> Result<CollisionMeshInfo> {
         const auto mesh = Library().FindCollisionMesh(id);
         if (!mesh) return Error::AssetNotCached;
         return CollisionMeshInfo {.id = id, .vertices = mesh->vertices, .indices = mesh->indices};
     }
-    Result<void> CacheEnvironmentImage(const ChainInNode* chain) noexcept override {
+    bool CacheEnvironmentImage(const ChainInNode* chain) noexcept override {
+        const Result<void> result = CacheEnvironmentImageResult(chain);
+        if (result.HasValue()) return true;
+        RecordAssetFailure(result.Error(), "IAssetLibrary::CacheEnvironmentImage", "environment image rejected");
+        return false;
+    }
+
+    auto CacheEnvironmentImageResult(const ChainInNode* chain) noexcept -> Result<void> {
         const auto info = ReadNode<EnvironmentImageCacheInfo>(chain);
-        if (!info.HasValue()) return info.error;
-        const auto& desc = info.value;
+        if (!info.HasValue()) return ToComError(info.Error());
+        const auto& desc = info.Value();
         if (!Valid(desc.key) || !Valid(desc.rgba) || !Valid(desc.lightingRgba)) return Error::NullArgument;
         const uint64_t texels = uint64_t(desc.extent.width) * desc.extent.height;
         if (!desc.key.size || !texels || texels > SIZE_MAX / 4 || desc.rgba.size != texels * 4 ||
@@ -2810,11 +2792,20 @@ class Engine final:
         image.width = desc.extent.width; image.height = desc.extent.height; image.contentHash = desc.contentHash;
         image.rgba.assign(desc.rgba.data, desc.rgba.data + desc.rgba.size);
         if (desc.lightingRgba.size) image.lightingRgba.assign(desc.lightingRgba.data, desc.lightingRgba.data + desc.lightingRgba.size);
-        if (desc.sun.HasValue()) image.sun = desc.sun.value;
+        if (desc.sun.HasValue()) {
+            image.sun   = desc.sun.Value();
+            image.hasSun = true;
+        }
         if (!Library().CacheEnvironmentImage(Text(desc.key), std::move(image))) return Error::InvalidArgument;
-        return {};
+        return Success;
     }
-    Result<EnvironmentImageCacheInfo> GetEnvironmentImage(StringView key) const noexcept override {
+    Option<EnvironmentImageCacheInfo> GetEnvironmentImage(StringView key) const noexcept override {
+        const Result<EnvironmentImageCacheInfo> image = GetEnvironmentImageResult(key);
+        if (!image.HasValue()) return std::nullopt;
+        return image.Value();
+    }
+
+    auto GetEnvironmentImageResult(StringView key) const noexcept -> Result<EnvironmentImageCacheInfo> {
         if (!Valid(key)) return Error::NullArgument;
         const auto image = Library().FindEnvironmentImage(Text(key));
         if (!image) return Error::AssetNotCached;
@@ -2824,14 +2815,21 @@ class Engine final:
             .extent       = {image->width, image->height},
             .rgba         = image->rgba,
             .lightingRgba = image->lightingRgba,
-            .sun          = image->sun ? Option<EnvironmentSun>(*image->sun) : Option<EnvironmentSun> {},
+            .sun          = image->sun.has_value() ? Option<EnvironmentSun>(*image->sun) : Option<EnvironmentSun> {},
             .contentHash  = image->contentHash,
         };
     }
-    Result<uint64_t> RegisterPrefab(const ChainInNode* chain) noexcept override {
+    uint64_t RegisterPrefab(const ChainInNode* chain) noexcept override {
+        const Result<uint64_t> hash = RegisterPrefabResult(chain);
+        if (hash.HasValue()) return hash.Value();
+        RecordAssetFailure(hash.Error(), "IAssetLibrary::RegisterPrefab", "prefab registration rejected");
+        return 0;
+    }
+
+    auto RegisterPrefabResult(const ChainInNode* chain) noexcept -> Result<uint64_t> {
         const auto info = ReadNode<PrefabRegistrationInfo>(chain);
-        if (!info.HasValue()) return info.error;
-        const auto& desc = info.value;
+        if (!info.HasValue()) return ToComError(info.Error());
+        const auto& desc = info.Value();
         if (!Valid(desc.virtualPath) || !Valid(desc.nodes) || !Valid(desc.parts) || !Valid(desc.skeletons) || !Valid(desc.joints) ||
             !Valid(desc.animations) || !Valid(desc.channels) || !Valid(desc.keyTimes) || !Valid(desc.keyValues) ||
             !Valid(desc.lights) || !Valid(desc.csgModifiers)) return Error::NullArgument;
@@ -2952,7 +2950,7 @@ class Engine final:
             if (authored.useBoxForMeshCollider) part.meshCollider = part.boxCollider;
             if (authored.additionalMeshCollision != CollisionAssetID {}) {
                 OwnedCompound combined;
-                if (part.meshCollider) AppendPrefabCollider(combined, *part.meshCollider);
+                if (!std::holds_alternative<std::monostate>(part.meshCollider)) AppendPrefabCollider(combined, part.meshCollider);
                 const auto extra = Library().FindCollisionMesh(authored.additionalMeshCollision);
                 if (extra) combined.meshOwners.push_back(extra);
                 // A missing snapshot keeps the old semantics: an unresolvable
@@ -3006,10 +3004,17 @@ class Engine final:
         return hash;
     }
 
-    Result<uint64_t> ReplacePrefabGPUResources(const ChainInNode* chain) noexcept override {
+    uint64_t ReplacePrefabGPUResources(const ChainInNode* chain) noexcept override {
+        const Result<uint64_t> revision = ReplacePrefabGPUResourcesResult(chain);
+        if (revision.HasValue()) return revision.Value();
+        RecordAssetFailure(revision.Error(), "IAssetLibrary::ReplacePrefabGPUResources", "GPU resource replacement rejected");
+        return 0;
+    }
+
+    auto ReplacePrefabGPUResourcesResult(const ChainInNode* chain) noexcept -> Result<uint64_t> {
         const auto info = ReadNode<PrefabGPUReplacementInfo>(chain);
-        if (!info.HasValue()) return info.error;
-        const auto& desc = info.value;
+        if (!info.HasValue()) return ToComError(info.Error());
+        const auto& desc = info.Value();
         if (!Valid(desc.parts)) return Error::NullArgument;
         AssetManager& library = Library();
         auto prefab = library.GetCachedPrefab(desc.hash);
@@ -3116,78 +3121,6 @@ class Engine final:
         return prefab->gpuRevision;
     }
 
-    Result<void> RegisterImporter(IAssetImporter* importer) noexcept override {
-        if (importer == nullptr) return Error::NullArgument;
-        const StringView format = importer->FormatName();
-        if (!Valid(format)) return Error::NullArgument;
-        if (format.size == 0) return Error::InvalidArgument;
-        for (const auto& existing: m_importers) {
-            if (existing.Get() == importer) return {};
-        }
-        m_importers.emplace_back(importer);
-        return {};
-    }
-
-    bool UnregisterImporter(IAssetImporter* importer) noexcept override {
-        if (importer == nullptr) return false;
-        for (auto it = m_importers.begin(); it != m_importers.end(); ++it) {
-            if (it->Get() == importer) {
-                m_importers.erase(it);
-                return true;
-            }
-        }
-        return false;
-    }
-
-    [[nodiscard]] bool HasImporter(StringView formatOrPath) const noexcept override {
-        if (!Valid(formatOrPath) || formatOrPath.size == 0) return false;
-        return FindImporter(SafeView(formatOrPath)) != nullptr;
-    }
-
-    [[nodiscard]] Result<uint64_t> LoadPrefabRaw(
-        StringView virtualPath, StringView formatOverride, const ChainInNode* options) noexcept override {
-        if (!Valid(virtualPath) || !Valid(formatOverride)) return Error::NullArgument;
-        if (virtualPath.size == 0 || virtualPath.size >= 256) return Error::InvalidArgument;
-
-        if (options == nullptr) {
-            const uint64_t hash = PrefabHash(virtualPath);
-            if (const auto* cached = Library().BorrowCachedPrefab(hash);
-                cached != nullptr && cached->gpuResourcesReady) {
-                return hash;
-            }
-        }
-
-        const std::string_view key      = formatOverride.size > 0 ? SafeView(formatOverride) : SafeView(virtualPath);
-        IAssetImporter*        importer = FindImporter(key);
-        if (importer == nullptr) return Error::NotRegistered;
-
-        return importer->LoadFromVirtualPath(
-            static_cast<IAssetLibrary*>(this),
-            static_cast<IGraphicsDevice*>(this),
-            virtualPath,
-            options
-        );
-    }
-
-    [[nodiscard]] Result<uint64_t> LoadPrefabFromBytesRaw(
-        Span<const std::byte> bytes, StringView virtualPath,
-        StringView formatOverride, const ChainInNode* options) noexcept override {
-        if (!Valid(bytes) || !Valid(virtualPath) || !Valid(formatOverride)) return Error::NullArgument;
-        if (bytes.size == 0 || virtualPath.size == 0 || virtualPath.size >= 256) return Error::InvalidArgument;
-
-        const std::string_view key      = formatOverride.size > 0 ? SafeView(formatOverride) : SafeView(virtualPath);
-        IAssetImporter*        importer = FindImporter(key);
-        if (importer == nullptr) return Error::NotRegistered;
-
-        return importer->LoadFromBytes(
-            static_cast<IAssetLibrary*>(this),
-            static_cast<IGraphicsDevice*>(this),
-            bytes,
-            virtualPath,
-            options
-        );
-    }
-
     // --------------------------------------------------------- IActionContext
     //
     // Every override below is written against the same three capability values
@@ -3206,7 +3139,7 @@ class Engine final:
         const Result<void>             chainRes =
             DispatchInChain<ActionMapConfig>(mapChain, [&](const ActionMapConfig& inCfg) -> Result<void> {
                 cfg = inCfg;
-                return {};
+                return Success;
             });
         if (!chainRes.HasValue()) return chainRes;
         if (!cfg.has_value()) return Error::InvalidArgument;
@@ -3216,7 +3149,7 @@ class Engine final:
 
         // One call: the capability owns the map, the COM override does not.
         Inputs().ConfigureActionMap(*cfg);
-        return {};
+        return Success;
     }
 
     bool RemoveActionMap(StringView mapName) noexcept override {
@@ -3250,9 +3183,9 @@ class Engine final:
         const Result<void>          chainRes =
             DispatchInChain<ActionConfig>(actionChain, [&](const ActionConfig& inCfg) -> Result<void> {
                 cfg = inCfg;
-                return {};
+                return Success;
             });
-        if (!chainRes.HasValue()) return chainRes.error;
+        if (!chainRes.HasValue()) return ToComError(chainRes.Error());
         if (!cfg.has_value()) return Error::InvalidArgument;
 
         const std::string_view mapName(cfg->mapName);
@@ -3271,14 +3204,14 @@ class Engine final:
     Result<void> AddBinding(StringView mapName, ActionID action, const InputBinding& binding) noexcept override {
         if (!Valid(mapName)) return Error::NullArgument;
         if (!Inputs().BindAction(SafeView(mapName), action, binding)) return Error::InvalidArgument;
-        return {};
+        return Success;
     }
 
     Result<void> RebindAction(
         StringView mapName, ActionID action, uint32_t slotIndex, const InputBinding& binding) noexcept override {
         if (!Valid(mapName)) return Error::NullArgument;
         if (!Inputs().RebindAction(SafeView(mapName), action, slotIndex, binding)) return Error::InvalidArgument;
-        return {};
+        return Success;
     }
 
     bool ClearBindings(StringView mapName, ActionID action) noexcept override {
@@ -3304,7 +3237,7 @@ class Engine final:
         const Result<void>                chainRes =
             DispatchInChain<InputRoutingConfig>(routingChain, [&](const InputRoutingConfig& inCfg) -> Result<void> {
                 cfg = inCfg;
-                return {};
+                return Success;
             });
         if (!chainRes.HasValue() || !cfg.has_value()) return;
 
@@ -3424,8 +3357,8 @@ class Engine final:
     Result<void> DeserializeBindings(StringView text) noexcept override {
         if (text.data == nullptr && text.size != 0) return Error::NullArgument;
         const auto outcome = Inputs().DeserializeBindings(text.size == 0 ? std::string_view {} : std::string_view(text));
-        if (!outcome) return outcome.error();
-        return {};
+        if (!outcome) return ToComError(outcome.error());
+        return Success;
     }
 
 private:
@@ -3443,24 +3376,9 @@ private:
       IFramePipeline>;
 
   ~Engine() {
-      m_importers.clear();
       for (const auto& [window, subscription]: m_dropSubscriptions)
           Session().SetWindowFileDropHandler(window, nullptr, nullptr);
   }
-    [[nodiscard]] auto FindImporter(std::string_view formatOrPath) const noexcept -> IAssetImporter* {
-        const std::string_view token = ExtractFormatToken(formatOrPath);
-        if (token.empty()) return nullptr;
-        for (auto it = m_importers.rbegin(); it != m_importers.rend(); ++it) {
-            IAssetImporter* candidate = it->Get();
-            if (candidate == nullptr) continue;
-            const StringView fmt = candidate->FormatName();
-            if (Valid(fmt) && ImporterMatchesToken(SafeView(fmt), token)) {
-                return candidate;
-            }
-        }
-        return nullptr;
-    }
-
     [[nodiscard]] bool WindowExists(WindowID window) const noexcept {
         const auto ids = m_engine->WindowIDs();
         return std::ranges::find(ids, window) != ids.end();
@@ -3521,11 +3439,10 @@ private:
     // Declared before m_engine: members are destroyed in reverse order, so the
     // logger and registry outlive every teardown log line and error record the
     // engine and its session produce.
-    Ref<ILogger>        m_logger;
-    Ref<IErrorRegistry> m_errors;
+    Ref<ILogger>                  m_logger;
+    Ref<IErrorRegistry>           m_errors;
     std::unique_ptr<ZHLN::Engine> m_engine;
     std::shared_ptr<DeviceLostListeners> m_deviceLostListeners;
-    std::vector<Ref<IAssetImporter>> m_importers;
 };
 
 void Engine::TraceDiagnostics() const noexcept {
@@ -3537,7 +3454,6 @@ void Engine::TraceDiagnostics() const noexcept {
 auto CreateEngineRaw(
     const ChainInNode* configChain,
     ILogger*           logger,
-    IErrorRegistry*    errorRegistry,
     uint64_t           contractHash
 ) noexcept -> Result<IEngine*> {
     if (contractHash != EngineContractHash()) {
@@ -3561,27 +3477,27 @@ auto CreateEngineRaw(
                     config.vsync      = node.vsync;
                     config.headless   = node.headless;
                 } else if constexpr (std::is_same_v<NodeT, RenderConfig>) {
-                    if (!Valid(node.crashDumpPath)) return Error::NullArgument;
                     config.validationMode            = node.validationMode;
                     config.enableMeshShading         = node.enableMeshShading;
                     config.enablePipelineBinaries    = node.enablePipelineBinaries;
                     config.initialPipelineBinaryData = std::span<const uint8_t>(node.initialPipelineBinary);
-                    config.crashDumpPath             = Text(node.crashDumpPath);
+                    config.crashDumpSink             = node.crashDumpSink;
+                    config.crashDumpSinkUser         = node.crashDumpSinkUser;
                 } else if constexpr (std::is_same_v<NodeT, PhysicsConfig>) {
                     config.physics = node;
                 }
-                return {};
+                return Success;
             });
-    if (!chainRes.HasValue()) return chainRes.error;
+    if (!chainRes.HasValue()) return ToComError(chainRes.Error());
 
     config.fpsLimit = maxFramesPerSecond;
 
-    // The logger and registry exist before the engine so startup failures
-    // log into the caller's sink and the returned code can be Described by
-    // the caller's registry. Defaults are created here when the caller did
-    // not supply them; the logger's level honors AppConfig::logLevel.
+    // The logger and the error registry exist before the engine so startup
+    // failures log into the caller's sink. The registry is engine-internal now
+    // (src/engine/com/IErrorRegistry.hpp): the engine always owns one, the host
+    // never supplies one, and the level still honors AppConfig::logLevel.
     Ref<ILoggerHub>     ownedLogger;
-    Ref<IErrorRegistry> errors(errorRegistry);
+    Ref<IErrorRegistry> errors;
     if (logger == nullptr) {
         // A sink published before this factory ran is a *host* sink: a test
         // framework's capture ring, a harness counter, an app's own writer. It
@@ -3597,27 +3513,21 @@ auto CreateEngineRaw(
         Ref<ILogger> hostAdapter;
         if (const ZHLN::LogSink previous = ZHLN::GetLogSink(); previous.write != nullptr) {
             auto* adapter = new (std::nothrow) RawSinkLogger(previous);
-            if (adapter == nullptr) return ErrorCode(Error::AllocationFailed);
+            if (adapter == nullptr) return Error::AllocationFailed;
             hostAdapter = Ref<ILogger>::Adopt(adapter);
         }
         auto made = hostAdapter
             ? CreateLogger(config.logLevel, ConsoleSinkConfig {.enabled = false})
             : CreateLogger(config.logLevel);
-        if (!made) return made.error();
+        if (!made) return ToComError(made.error());
         if (hostAdapter) {
             if (const auto added = (*made)->AddSink(hostAdapter.Get()); !added.HasValue()) {
-                return added.error;
+                return ToComError(added.Error());
             }
         }
         ownedLogger = std::move(*made);
         logger      = ownedLogger.Get();
     }
-    if (errors.Get() == nullptr) {
-        auto made = CreateErrorRegistry();
-        if (!made) return made.error();
-        errors = std::move(*made);
-    }
-
     // The engine is engine-first: it receives the host logger as a plain
     // Layer-0 sink (gate + writer in one value) and never names ILogger. The
     // Refs above keep the COM objects alive for the engine's whole life.
@@ -3627,15 +3537,23 @@ auto CreateEngineRaw(
     // pipeline as the engine's explicit lines: one format, one level. A minted
     // hub already chained whatever the host had installed (above), so nothing is
     // added behind a caller's back.
+    // The registry is engine-owned now: the host cannot pass one in, so it is
+    // always minted here and released with the engine.
+    {
+        auto made = CreateErrorRegistry();
+        if (!made) return ToComError(made.error());
+        errors = std::move(*made);
+    }
+
     const ZHLN::LogSink ambientSink = ZHLN::LogBridge::ToSink(logger);
     auto created = ZHLN::Engine::Create(config, ambientSink);
-    if (!created) return created.error();
+    if (!created) return ToComError(created.error());
 
     (*created)->SetMaxFramesPerSecond(maxFramesPerSecond);
     (*created)->EmplaceService<EngineConfig>((*created)->Configuration());
 
     auto* instance = new (std::nothrow) Engine(std::move(*created), Ref<ILogger>(logger), std::move(errors));
-    if (instance == nullptr) return ErrorCode(Error::AllocationFailed);
+    if (instance == nullptr) return Error::AllocationFailed;
     return static_cast<IEngine*>(instance);
 }
 

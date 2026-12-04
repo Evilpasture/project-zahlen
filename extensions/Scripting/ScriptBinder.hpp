@@ -15,7 +15,6 @@
 #include <Zahlen/Core/Reflection/Structs.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/ECS/Entity.hpp>
-#include <Zahlen/Error.hpp>
 #include <cstddef>
 #include <expected>
 #include <functional>
@@ -90,7 +89,7 @@ struct ScriptValueTrait<FixedString<N>> {
     static auto           To(const FixedString<N>& value) -> ScriptVal {
         return std::string(std::string_view(value));
     }
-    static auto From(const ScriptVal& value) -> std::expected<FixedString<N>, ErrorCode> {
+    static auto From(const ScriptVal& value) -> std::expected<FixedString<N>, ScriptError> {
         const auto* text = std::get_if<std::string>(&value);
         if (!text)
             return std::unexpected(ScriptError::TypeMismatch);
@@ -138,7 +137,7 @@ auto ToScriptVal(const T& val) -> ScriptVal {
 }
 
 template <typename T>
-auto FromScriptVal(const ScriptVal& sval) -> std::expected<T, ErrorCode> {
+auto FromScriptVal(const ScriptVal& sval) -> std::expected<T, ScriptError> {
     using Decayed = std::decay_t<T>;
     if constexpr (requires(const ScriptVal& s) { ScriptValueTrait<Decayed>::From(s); }) {
         return ScriptValueTrait<Decayed>::From(sval);
@@ -233,11 +232,11 @@ auto FromScriptVal(const ScriptVal& sval) -> std::expected<T, ErrorCode> {
 
 struct ScriptProperty {
     std::string_view                                                                      name;
-    std::function<std::expected<ScriptVal, ErrorCode>(const void* instance)>              get;
-    std::function<std::expected<void, ErrorCode>(void* instance, const ScriptVal& value)> set;
+    std::function<std::expected<ScriptVal, ScriptError>(const void* instance)>              get;
+    std::function<std::expected<void, ScriptError>(void* instance, const ScriptVal& value)> set;
 
-    std::function<std::expected<ScriptVal, ErrorCode>(const void* instance, size_t index)>              get_element_at = nullptr;
-    std::function<std::expected<void, ErrorCode>(void* instance, size_t index, const ScriptVal& value)> set_element_at = nullptr;
+    std::function<std::expected<ScriptVal, ScriptError>(const void* instance, size_t index)>              get_element_at = nullptr;
+    std::function<std::expected<void, ScriptError>(void* instance, size_t index, const ScriptVal& value)> set_element_at = nullptr;
 };
 
 struct ScriptClassInfo {
@@ -277,11 +276,11 @@ class ScriptBinder {
         ZHLN::Reflect::ForEachFieldAccessor<CurrentT>([&]<typename FieldT>(std::string_view name, auto const_getter, auto mut_getter, auto setter) -> auto {
             ScriptProperty prop {
                 .name = name,
-                .get  = [const_getter](const void* inst) -> std::expected<ScriptVal, ErrorCode> {
+                .get  = [const_getter](const void* inst) -> std::expected<ScriptVal, ScriptError> {
                     const auto* typedInst = static_cast<const CurrentT*>(static_cast<const ClassT*>(inst));
                     return ToScriptVal(const_getter(*typedInst));
                 },
-                .set = [setter](void* inst, const ScriptVal& val) -> std::expected<void, ErrorCode> {
+                .set = [setter](void* inst, const ScriptVal& val) -> std::expected<void, ScriptError> {
                     auto* typedInst = static_cast<CurrentT*>(static_cast<ClassT*>(inst));
                     if constexpr (std::is_array_v<FieldT> || !std::is_copy_constructible_v<FieldT> || !std::is_copy_assignable_v<FieldT>) {
                         return std::unexpected(ScriptError::UnsupportedConversion);
@@ -302,7 +301,7 @@ class ScriptBinder {
             if constexpr (std::ranges::random_access_range<DecayedField> && std::ranges::sized_range<DecayedField> && !std::is_same_v<DecayedField, std::string>) {
                 using ElementType = std::ranges::range_value_t<DecayedField>;
 
-                prop.get_element_at = [const_getter](const void* inst, size_t index) -> std::expected<ScriptVal, ErrorCode> {
+                prop.get_element_at = [const_getter](const void* inst, size_t index) -> std::expected<ScriptVal, ScriptError> {
                     const auto* typedInst = static_cast<const CurrentT*>(static_cast<const ClassT*>(inst));
                     const auto& container = const_getter(*typedInst);
                     if (index >= std::ranges::size(container)) {
@@ -317,7 +316,7 @@ class ScriptBinder {
                     }
                 };
 
-                prop.set_element_at = [mut_getter](void* inst, size_t index, const ScriptVal& val) -> std::expected<void, ErrorCode> {
+                prop.set_element_at = [mut_getter](void* inst, size_t index, const ScriptVal& val) -> std::expected<void, ScriptError> {
                     auto* typedInst = static_cast<CurrentT*>(static_cast<ClassT*>(inst));
                     auto& container = mut_getter(*typedInst);
                     if (index >= std::ranges::size(container)) {

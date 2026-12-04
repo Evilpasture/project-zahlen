@@ -7,7 +7,8 @@
 #include <Zahlen/Math/Vec3.hpp>
 #include "render/RenderInternal.hpp"
 #include "render/Resources.hpp"
-#include "Zahlen/Core/AssetID.hpp"
+#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Render/RenderIDs.hpp>
 #include "Zahlen/Math/Geometry2D.hpp"
 #include "Zahlen/Render/GraphicsSettings.hpp"
 #include "Zahlen/Render/RenderIDs.hpp"
@@ -24,6 +25,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <core/ErrorCode.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -35,6 +37,7 @@
 #include <utility>
 #include <vector>
 #include "render/RenderLog.hpp"
+#include <render/RenderOutcome.hpp>
 
 namespace ZHLN {
 
@@ -699,18 +702,6 @@ auto RenderContext::CreateMaterial(const MaterialBuildDesc& desc) -> std::expect
         .textureSamplers                = desc.textureSamplers,
         .textureTransforms              = desc.textureTransforms,
     };
-}
-
-void RenderDiagnostics::NotifyShaderChanged(std::string_view changedPath) {
-    if constexpr (isDev) {
-        shaderReloads.Dispatch(changedPath, [this] { vkDeviceWaitIdle(ctx.Device()); });
-    }
-}
-
-void RenderContext::NotifyShaderChanged(std::string_view changedPath) {
-    if constexpr (isDev) {
-        _impl->diagnostics.NotifyShaderChanged(changedPath);
-    }
 }
 
 auto RenderContext::CreateTexture(std::span<const std::byte> rgba, Extent2D extent, bool isSRGB) -> std::expected<TextureID, ErrorCode> {

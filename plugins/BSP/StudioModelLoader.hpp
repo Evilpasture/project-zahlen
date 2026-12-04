@@ -6,7 +6,6 @@
 #include <Zahlen/Math/Vec3.hpp>
 #include "BSPGeometry.hpp"
 #include "StudioModelTypes.hpp"
-#include <Zahlen/Core/ErrorCode.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Render/Vertex.hpp>
 #include <array>
@@ -68,6 +67,6 @@ struct StudioModelData {
     std::span<const std::byte> vtxBytes,
     std::span<const std::byte> phyBytes = {},
     const ImportOptions&       options  = {}
-) -> std::expected<StudioModelData, ErrorCode>;
+) -> std::expected<StudioModelData, Error>;
 
 } // namespace ZHLN::BSP

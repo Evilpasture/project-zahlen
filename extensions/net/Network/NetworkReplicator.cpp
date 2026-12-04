@@ -23,17 +23,16 @@ module;
 #include <expected>
 #include <span>
 
-
 module ZHLN.Network;
 
 namespace ZHLN::Net {
 
 auto ClientReplicator::ApplyInitialObjects(COM::IEntities& entities, std::span<const uint8_t> payload) noexcept
-    -> std::expected<void, ErrorCode> {
+    -> std::expected<void, Error> {
     auto message = DecodeInitialSnapshot(payload);
     if (!message) {
         ZHLN::Log<ZHLN::LogSeverity::Warning>(ZHLN::LogChannel{"Network"}, "Initial snapshot decode failed: {}", message.error().Format());
-        return std::unexpected(ErrorCode(Error::ReplicationFailed));
+        return std::unexpected(Error::ReplicationFailed);
     }
 
     for (const ObjectSnapshot& object : message->objects) {
@@ -53,11 +52,11 @@ auto ClientReplicator::ApplyInitialObjects(COM::IEntities& entities, std::span<c
 }
 
 auto ClientReplicator::ApplyPhysicsBatch(COM::IEntities& entities, std::span<const uint8_t> payload) noexcept
-    -> std::expected<void, ErrorCode> {
+    -> std::expected<void, Error> {
     auto message = DecodePhysicsBatch(payload);
     if (!message) {
         ZHLN::Log<ZHLN::LogSeverity::Warning>(ZHLN::LogChannel{"Network"}, "Physics batch decode failed: {}", message.error().Format());
-        return std::unexpected(ErrorCode(Error::ReplicationFailed));
+        return std::unexpected(Error::ReplicationFailed);
     }
 
     for (const PhysicsBodyState& body : message->bodies) {

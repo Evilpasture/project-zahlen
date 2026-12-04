@@ -18,7 +18,10 @@ namespace ZHLN::Vk {
 struct DiagnosticConfig {
     bool        enableMarkers    = true;
     bool        enableCrashDumps = true;
-    std::string crashDumpPath;
+    // Receives vendor fault binaries: (data, size, user). The engine opens no
+    // files, so a null sink drops the binary after reporting it on stderr.
+    void (*onVendorBinary)(const void* data, uint64_t size, void* user) = nullptr;
+    void*       onVendorBinaryUser = nullptr;
 };
 
 class GPUDiagnostics {

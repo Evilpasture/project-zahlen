@@ -33,7 +33,7 @@ auto CreateValue(const COM::ChainInNode* config, int32_t input) noexcept -> COM:
         config, [&](const ConfigPayload& value) noexcept { cfg = value; }
     );
     if (!checked.HasValue()) {
-        return checked.error;
+        return checked.Error();
     }
     return input * cfg.scale + cfg.bias;
 }

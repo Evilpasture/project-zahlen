@@ -61,10 +61,13 @@ foreach(SAMPLE_SRC IN LISTS SAMPLE_SOURCES)
         CXX_SCAN_FOR_MODULES ${ZHLN_SAMPLE_USES_MODULES}
     )
 
+    # A sample that mounts data/base.pak (or reads one through a plugin) needs
+    # the host filesystem archive: the engine DSO no longer carries it.
     target_link_libraries(${SAMPLE_NAME} PRIVATE
         zahlen_application
         zahlen_signal
         zahlen_warnings
+        zahlen_filesystem
     )
 
     foreach(ZHLN_SAMPLE_OPTIONAL_TARGET IN LISTS ZHLN_SAMPLE_OPTIONAL_TARGETS_${SAMPLE_NAME})

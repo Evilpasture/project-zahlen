@@ -17,7 +17,7 @@
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Core/Optional.hpp>
 #include <Zahlen/Core/String.hpp>
-#include <Zahlen/Error.hpp>
+#include <core/Error.hpp>
 #include <Zahlen/Render/FrameResult.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include "window/WindowInputReceiver.hpp"
@@ -27,6 +27,7 @@
 #include <optional>
 #include <span>
 #include <vector>
+#include <render/RenderOutcome.hpp>
 
 namespace ZHLN {
 
@@ -37,10 +38,6 @@ class RenderContext;
 class AudioContext;
 class AssetManager;
 struct FrameTarget;
-namespace FS {
-class FileSystemWatcher;
-}
-
 namespace ECS {
 class EventBus;
 }
@@ -96,15 +93,12 @@ class KernelSession {
     [[nodiscard]] auto Clipboard() const -> std::string;
     void               SetClipboard(std::string_view text);
 
-
     [[nodiscard]] auto AcquireTarget(WindowID window = WindowID::Primary) noexcept -> FrameOutcome<FrameTarget>;
     [[nodiscard]] auto GetAcquiredTarget(WindowID window = WindowID::Primary) noexcept -> std::optional<FrameTarget>;
 
-    auto GetRenderContext() -> RenderContext&;
-    auto GetAudioContext() -> AudioContext&;
-    auto GetAssetManager() -> AssetManager&;
-    auto GetFileSystemWatcher() -> FS::FileSystemWatcher&;
-
+    auto               GetRenderContext() -> RenderContext&;
+    auto               GetAudioContext() -> AudioContext&;
+    auto               GetAssetManager() -> AssetManager&;
     [[nodiscard]] auto GetConfig() const noexcept -> const EngineConfig&;
 
     // See Engine::HandleDeviceLost: `drainDevice` distinguishes a dead device

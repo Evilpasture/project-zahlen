@@ -6,7 +6,8 @@
 #include "../KernelSession.hpp"
 #include "CullingSystem.hpp"
 #include "LightingSystem.hpp"
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Core/Defer.hpp>
 #include <Zahlen/Core/Profiler.hpp>
 #include <Zahlen/Engine/Components.hpp>
@@ -19,6 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <core/ErrorCode.hpp>
 #include <cstdint>
 #include <cstring>
 #include <ecs/ECS.hpp>
@@ -38,6 +40,7 @@
 #include <vector>
 #include <window/PlatformHost.hpp>
 #include <window/Window.hpp>
+#include <render/RenderOutcome.hpp>
 
 namespace ZHLN {
 namespace {

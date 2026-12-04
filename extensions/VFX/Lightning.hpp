@@ -6,6 +6,10 @@
 #include <Zahlen/ECS/Entity.hpp>
 #include <expected>
 #include <memory>
+namespace ZHLN::COM {
+struct IAssetFileProvider;
+} // namespace ZHLN::COM
+
 namespace ZHLN::Lightning {
 // POD diagnostics; no owning GPU handles or registry access.
 struct BoltState {
@@ -21,9 +25,12 @@ class System {
     auto operator=(System&&) noexcept -> System&;
     System(const System&)                    = delete;
     auto operator=(const System&) -> System& = delete;
-    void Start(COM::IEngine&);
-    auto Spawn(FVec3 cloud, FVec3 ground, FVec3 camera, const ConfigInfo& = {}) -> std::expected<Entity, ErrorCode>;
-    auto BeforeRender(COM::IEngine&, float) -> std::expected<void, ErrorCode>;
+    // `files` is the host's provider: the lightning clip is one virtual-path
+    // read, done once at startup, and a host that passes no provider simply
+    // gets no clip.
+    void Start(COM::IEngine&, COM::IAssetFileProvider* files = nullptr);
+    auto Spawn(FVec3 cloud, FVec3 ground, FVec3 camera, const ConfigInfo& = {}) -> std::expected<Entity, COM::Error>;
+    auto BeforeRender(COM::IEngine&, float) -> std::expected<void, COM::Error>;
     void Remove(Entity);
     void Clear();
     void Stop(COM::IEngine&);

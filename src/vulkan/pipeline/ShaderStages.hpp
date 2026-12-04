@@ -7,7 +7,7 @@
 
 #include "vulkan/pipeline/ShaderProgram.hpp"
 #include <Zahlen/Core/Description.hpp>
-#include <Zahlen/Error.hpp>
+#include <core/Error.hpp>
 #include <array>
 #include <bit>
 #include <cstddef>

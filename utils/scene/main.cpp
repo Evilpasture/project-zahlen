@@ -27,6 +27,7 @@
 #include <cstdlib>
 #include <expected>
 #include <filesystem>
+#include <format>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -34,8 +35,24 @@
 #include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/COM/LoggerView.hpp>
 
+namespace SceneHost {
+// This host's own composition failures: which part of the scene it could not
+// stand up. They were sentences in a std::string, which said the same thing worse
+// -- no test could assert on one, and every run allocated it. The cause below them
+// is still the component's own code; this is what the host adds.
+enum class SceneHostError : uint8_t {
+    MissingImporterRegistry ZHLN_ANNOTATION(
+        ZHLN::Description<"The host has no importer registry, so no scene document can be built"> {}
+    ) = 1,
+    TerrainConflictsWithScene ZHLN_ANNOTATION(ZHLN::Description<"The terrain demo and a scene document are mutually exclusive"> {}),
+    TerrainNotBuilt ZHLN_ANNOTATION(ZHLN::Description<"This build has no terrain composition compiled in, so the terrain demo cannot run"> {}),
+    ConsoleNotBuilt ZHLN_ANNOTATION(ZHLN::Description<"This build has no console, so --console could not be honoured"> {}),
+};
+} // namespace SceneHost
 
 namespace {
+
+using SceneHost::SceneHostError;
 struct HostLaunchConfig {
     std::filesystem::path scenePath;
     bool                  rasterOnly         = false;
@@ -43,10 +60,11 @@ struct HostLaunchConfig {
     std::vector<std::string> consoleCommands;
 };
 
-
-
 struct DiagnosticHost {
     HostLaunchConfig*                            launch;
+    // Borrowed from the app that owns the registry: this host builds scenes from
+    // documents, and only the importer registry can turn a path into one.
+    ZHLN::COM::IAssetImporters*                  importers = nullptr;
     ZHLN::FallbackScene::DefaultPreset           fallback;
     std::unique_ptr<ZHLN::HostUI>                hostUI;
 #if defined(ZHLN_SCENE_HOST_HAS_DISCORD)
@@ -59,7 +77,10 @@ struct DiagnosticHost {
     ZHLN::GameConsole console;
 #endif
     float dt = 0;
-    auto  Start(ZHLN::COM::IEngine& engine) -> std::expected<void, ZHLN::ErrorCode> {
+    auto  Start(ZHLN::COM::IEngine& engine) -> std::expected<void, ZHLN::AppFailure> {
+        if (importers == nullptr) {
+            return std::unexpected(ZHLN::AppFailure::From(ZHLN::AppError::SceneInitFailed, SceneHostError::MissingImporterRegistry));
+        }
         hostUI = std::make_unique<ZHLN::HostUI>(engine);
 #if defined(ZHLN_SCENE_HOST_HAS_DISCORD)
         presence = std::make_unique<ZHLN::Discord::PresenceClient>("1548152303939358720");
@@ -78,16 +99,23 @@ struct DiagnosticHost {
 #endif
         if (launch->terrainDemo) {
             if (!launch->scenePath.empty())
-                return std::unexpected(ZHLN::COM::Error::InvalidArgument);
+                return std::unexpected(ZHLN::AppFailure(
+                    ZHLN::AppError::InvalidArguments, ZHLN::ErrorSummary::Of(SceneHostError::TerrainConflictsWithScene),
+                    launch->scenePath.string()
+                ));
 #if defined(ZHLN_SCENE_HOST_HAS_TERRAIN)
-            if (auto started = terrainDemo.Start(engine, !launch->rasterOnly); !started)
+            if (auto started = terrainDemo.Start(engine, *importers, !launch->rasterOnly); !started)
                 return started;
 #else
-            return std::unexpected(ZHLN::COM::Error::UnsupportedExtension);
+            // This build has no terrain composition compiled in: the host cannot
+            // run what it was asked for, and the phase says so.
+            return std::unexpected(ZHLN::AppFailure::From(ZHLN::AppError::SceneInitFailed, SceneHostError::TerrainNotBuilt));
 #endif
         } else if (launch->scenePath.empty()) {
-            fallback.BuildFallbackScene(engine, {.buildBLAS = !launch->rasterOnly});
-        } else if (!ZHLN::Tools::LoadSceneDocument(engine, launch->scenePath, {.buildBLAS = !launch->rasterOnly})) {
+            fallback.BuildFallbackScene(engine, *importers, {.buildBLAS = !launch->rasterOnly});
+        } else if (!ZHLN::Tools::LoadSceneDocument(
+                       engine, *importers, launch->scenePath, {.buildBLAS = !launch->rasterOnly}
+                   )) {
             engine.ClearScene();
             ZHLN::Log<ZHLN::LogSeverity::Warning>("continuing with the default scene after '{}' failed.", launch->scenePath.string());
         }
@@ -105,12 +133,12 @@ struct DiagnosticHost {
         }
 #else
         if (!launch->consoleCommands.empty())
-            return std::unexpected(ZHLN::COM::Error::UnsupportedExtension);
+            return std::unexpected(ZHLN::AppFailure::From(ZHLN::AppError::SceneInitFailed, SceneHostError::ConsoleNotBuilt));
 #endif
 
         return {};
     }
-    auto Tick(ZHLN::COM::IEngine& engine, float delta) -> std::expected<void, ZHLN::ErrorCode> {
+    auto Tick(ZHLN::COM::IEngine& engine, float delta) -> std::expected<void, ZHLN::AppFailure> {
         dt = delta;
         if (fallback.IsActive())
             fallback.Update(engine, delta);
@@ -126,11 +154,14 @@ struct DiagnosticHost {
             return terrainDemo.DrawUI(engine, *hostUI);
 #endif
         const auto result = fallback.DrawUI(engine, *hostUI, dt);
-        if (!result.HasValue())
-            return std::unexpected(result.error);
+        if (!result.HasValue()) {
+            // The preset's UI draw answers in COM::Error; the layer answers in the
+            // host's phase and carries the cause. App::ExitStatus is the one line.
+            return std::unexpected(ZHLN::AppFailure::From(ZHLN::AppError::FrameTickFailed, result.Error()));
+        }
         return {};
     }
-    auto BeforeRender(ZHLN::COM::IEngine& engine, float delta) -> std::expected<void, ZHLN::ErrorCode> {
+    auto BeforeRender(ZHLN::COM::IEngine& engine, float delta) -> std::expected<void, ZHLN::AppFailure> {
 #if defined(ZHLN_SCENE_HOST_HAS_TERRAIN)
         return terrainDemo.BeforeRender(engine, delta);
 #else
@@ -197,6 +228,6 @@ int main(int argc, char* argv[]) {
     auto app = ZHLN::App(ZHLN::EngineConfig {.appName = "Zahlen Scene Host"});
     app.WithCliOptions(handlers);
 
-    app.AddLayer(DiagnosticHost {.launch = &launch});
+    app.AddLayer(DiagnosticHost {.launch = &launch, .importers = app.Importers()});
     return app.Main(argc, argv);
 }

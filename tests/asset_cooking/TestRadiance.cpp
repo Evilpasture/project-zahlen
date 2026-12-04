@@ -7,9 +7,8 @@
 #include "helpers/TestScene.hpp"
 #include <AssetCooking/EnvironmentPreparation.hpp>
 #include <AssetCooking/RadianceDecoder.hpp>
-#include <Zahlen/COM/IErrorRegistry.hpp>
 #include <AssetCooking/RadianceEncoder.hpp>
-#include <Zahlen/FileSystem/VFS.hpp>
+#include <FileSystem/VFS.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -33,14 +32,6 @@ enum class RadianceTestError : uint8_t {
 };
 
 namespace {
-
-auto DescribeName(const ZHLN::ErrorCode code) -> std::string {
-    auto registry = ZHLN::Test::Scene::MakeErrorRegistry();
-    if (!registry) return {};
-    (void) ZHLN::COM::RegisterEnum<ZHLN::AssetCooking::RadianceAssetError>(*registry);
-    const auto desc = registry->Describe(code);
-    return desc.HasValue() ? std::string(std::string_view(desc.value.name)) : std::string {};
-}
 
 using ZHLN::Test::BinaryWriter;
 
@@ -147,7 +138,7 @@ struct RadianceFixture {
     }
 
     [[nodiscard]] auto Decode(std::span<const std::byte> bytes, std::string_view name = "environment.hdr")
-        -> std::expected<ZHLN::EnvironmentImage, ZHLN::ErrorCode> {
+        -> std::expected<ZHLN::EnvironmentImage, ZHLN::Test::TestFailure> {
         const fs::path path = sandbox.SubPath(name);
         if (!WriteRadianceFile(path, bytes)) {
             return std::unexpected(RadianceTestError::FixtureFailed);
@@ -162,7 +153,7 @@ namespace {
 
 struct RadianceTestSuite {
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> flat_rgbe_decodes_top_down() {
+        std::expected<void, ZHLN::Test::TestFailure> flat_rgbe_decodes_top_down() {
             const auto bytes = FlatHdr(4, 2, "-Y", 1.0f, 10, 20);
             RadianceFixture fixture;
             auto decoded = fixture.Decode(bytes);
@@ -187,7 +178,7 @@ struct RadianceTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> positive_y_is_flipped_to_top_down() {
+        std::expected<void, ZHLN::Test::TestFailure> positive_y_is_flipped_to_top_down() {
             const auto bytes = FlatHdr(4, 2, "+Y", 1.0f, 10, 20);
             RadianceFixture fixture;
             auto decoded = fixture.Decode(bytes);
@@ -201,7 +192,7 @@ struct RadianceTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> exposure_scales_pixels() {
+        std::expected<void, ZHLN::Test::TestFailure> exposure_scales_pixels() {
             const auto bytes = FlatHdr(4, 1, "-Y", 2.0f, 10, 10);
             RadianceFixture fixture;
             auto decoded = fixture.Decode(bytes);
@@ -214,7 +205,7 @@ struct RadianceTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> negative_x_is_flipped() {
+        std::expected<void, ZHLN::Test::TestFailure> negative_x_is_flipped() {
             // Width < 8, so the scanline is flat. The file stores the rightmost
             // column first; the decoder mirrors it back to +X on the left.
             BinaryWriter bytes;
@@ -234,7 +225,7 @@ struct RadianceTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> wide_scanline_without_rle_marker_is_flat() {
+        std::expected<void, ZHLN::Test::TestFailure> wide_scanline_without_rle_marker_is_flat() {
             BinaryWriter bytes;
             bytes.append_text("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 8\n");
             for (uint32_t x = 0; x < 8; ++x) {
@@ -252,7 +243,7 @@ struct RadianceTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> rle_scanline_decodes() {
+        std::expected<void, ZHLN::Test::TestFailure> rle_scanline_decodes() {
             RadianceFixture fixture;
             auto decoded = fixture.Decode(RleHdr());
             if (!decoded) {
@@ -265,7 +256,7 @@ struct RadianceTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> cooked_container_round_trips() {
+        std::expected<void, ZHLN::Test::TestFailure> cooked_container_round_trips() {
             RadianceFixture fixture;
             const fs::path rawPath    = fixture.sandbox.SubPath("environment.hdr");
             const fs::path cookedPath = fixture.sandbox.SubPath("environment.zrd");
@@ -302,23 +293,23 @@ struct RadianceTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> cooked_sun_separates_diffuse_and_specular_without_changing_sky() {
+        std::expected<void, ZHLN::Test::TestFailure> cooked_sun_separates_diffuse_and_specular_without_changing_sky() {
             auto image = HotspotEnvironment();
             const auto visibleSky = image.rgba;
             ZHLN::AssetCooking::PrepareEnvironmentImage(image);
             const size_t hotspot = (32u * 128u + 52u) * 4u;
-            if (!image.sun || image.lightingRgba.size() != image.rgba.size() ||
+            if (!image.hasSun || image.lightingRgba.size() != image.rgba.size() ||
                 !ZHLN::Test::ExpectEq(image.rgba[hotspot], 50000.0f) ||
                 !ZHLN::Test::ExpectLt(image.lightingRgba[hotspot], 1.0f) ||
-                !ZHLN::Test::ExpectGt(image.sun->irradiance[0], 30.0f) ||
-                !ZHLN::Test::ExpectLt(image.sun->direction[2], -0.4f) ||
+                !ZHLN::Test::ExpectGt(image.sun.irradiance[0], 30.0f) ||
+                !ZHLN::Test::ExpectLt(image.sun.direction[2], -0.4f) ||
                 !std::ranges::equal(image.rgba, visibleSky)) {
                 return std::unexpected(RadianceTestError::CookedRoundTripFailed);
             }
             // N=+Z faces away from the extracted sun. Its diffuse SH must be
             // the original flat RGB sky, not the teal/clamped SH of the spike.
             for (int channel = 0; channel < 3; ++channel) {
-                const auto& sh = image.sun->diffuseSH;
+                const auto& sh = image.sun.diffuseSH;
                 const float irradiance = sh[0][channel] * 0.282095f + sh[2][channel] * 0.488603f + sh[6][channel] * 0.630784f;
                 if (std::abs(irradiance - visibleSky[channel]) > 0.005f)
                     return std::unexpected(RadianceTestError::CookedRoundTripFailed);
@@ -328,12 +319,12 @@ struct RadianceTestSuite {
             ZHLN::AssetCooking::PrepareEnvironmentImage(image);
             const auto cooked = ZHLN::AssetCooking::EncodeCookedRadiance(image);
             auto restored = ZHLN::AssetCooking::DecodeRadiance(cooked);
-            if (cooked.empty() || !restored || !restored->sun || restored->contentHash == 0 ||
+            if (cooked.empty() || !restored || !restored->hasSun || restored->contentHash == 0 ||
                 !std::ranges::equal(restored->rgba, image.rgba) ||
                 !std::ranges::equal(restored->lightingRgba, image.lightingRgba) ||
-                !ZHLN::Test::ExpectEq(restored->sun->direction[0], image.sun->direction[0]) ||
-                !ZHLN::Test::ExpectEq(restored->sun->irradiance[1], image.sun->irradiance[1]) ||
-                !ZHLN::Test::ExpectEq(restored->sun->diffuseSH[3][2], image.sun->diffuseSH[3][2])) {
+                !ZHLN::Test::ExpectEq(restored->sun.direction[0], image.sun.direction[0]) ||
+                !ZHLN::Test::ExpectEq(restored->sun.irradiance[1], image.sun.irradiance[1]) ||
+                !ZHLN::Test::ExpectEq(restored->sun.diffuseSH[3][2], image.sun.diffuseSH[3][2])) {
                 return std::unexpected(RadianceTestError::CookedRoundTripFailed);
             }
             // Cooked metadata/lengths must not be treated as trusted input.
@@ -351,7 +342,7 @@ struct RadianceTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> legacy_zrd1_conditions_only_at_host_load() {
+        std::expected<void, ZHLN::Test::TestFailure> legacy_zrd1_conditions_only_at_host_load() {
             const auto image = HotspotEnvironment();
             const std::array<uint32_t, 5> header {0x3144525Au, 1u, image.width, image.height,
                                                   static_cast<uint32_t>(image.rgba.size() * sizeof(float))};
@@ -359,31 +350,31 @@ struct RadianceTestSuite {
             std::memcpy(legacy.data(), header.data(), sizeof(header));
             std::memcpy(legacy.data() + sizeof(header), image.rgba.data(), image.rgba.size() * sizeof(float));
             auto prepared = ZHLN::AssetCooking::DecodeRadiance(legacy);
-            if (!prepared || !prepared->sun || prepared->lightingRgba.size() != image.rgba.size() ||
+            if (!prepared || !prepared->hasSun || prepared->lightingRgba.size() != image.rgba.size() ||
                 !ZHLN::Test::ExpectEq(prepared->rgba[(32u * 128u + 52u) * 4u], 50000.0f)) {
                 return std::unexpected(RadianceTestError::CookedRoundTripFailed);
             }
             const auto newFormat = ZHLN::AssetCooking::EncodeCookedRadiance(*prepared);
             auto reloaded = ZHLN::AssetCooking::DecodeRadiance(newFormat);
-            if (!reloaded || !reloaded->sun || !ZHLN::Test::ExpectEq(reloaded->contentHash, prepared->contentHash) ||
+            if (!reloaded || !reloaded->hasSun || !ZHLN::Test::ExpectEq(reloaded->contentHash, prepared->contentHash) ||
                 !std::ranges::equal(reloaded->lightingRgba, prepared->lightingRgba)) {
                 return std::unexpected(RadianceTestError::CookedRoundTripFailed);
             }
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> multiple_bright_sources_stay_in_ordinary_ibl() {
+        std::expected<void, ZHLN::Test::TestFailure> multiple_bright_sources_stay_in_ordinary_ibl() {
             auto image = HotspotEnvironment(true);
             ZHLN::AssetCooking::PrepareEnvironmentImage(image);
-            if (image.sun || !image.lightingRgba.empty()) return std::unexpected(RadianceTestError::DecodeFailed);
+            if (image.hasSun || !image.lightingRgba.empty()) return std::unexpected(RadianceTestError::DecodeFailed);
             const auto cooked = ZHLN::AssetCooking::EncodeCookedRadiance(image);
             auto decoded = ZHLN::AssetCooking::DecodeRadiance(cooked);
-            if (!decoded || decoded->sun || !decoded->lightingRgba.empty() ||
+            if (!decoded || decoded->hasSun || !decoded->lightingRgba.empty() ||
                 !std::ranges::equal(decoded->rgba, image.rgba)) return std::unexpected(RadianceTestError::DecodeFailed);
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> ldr_jpeg_is_linearized_for_ibl() {
+        std::expected<void, ZHLN::Test::TestFailure> ldr_jpeg_is_linearized_for_ibl() {
             const auto bytes = std::as_bytes(std::span {kLdrJpeg});
             RadianceFixture fixture;
             auto decoded = fixture.Decode(bytes, "environment.jpg");
@@ -391,7 +382,7 @@ struct RadianceTestSuite {
                 return std::unexpected(decoded.error());
             }
             if (!ZHLN::Test::ExpectEq(decoded->width, 2u) || !ZHLN::Test::ExpectEq(decoded->height, 1u) ||
-                !ZHLN::Test::ExpectEq(decoded->rgba.size(), 8u) || decoded->sun || !decoded->lightingRgba.empty()) {
+                !ZHLN::Test::ExpectEq(decoded->rgba.size(), 8u) || decoded->hasSun || !decoded->lightingRgba.empty()) {
                 return std::unexpected(RadianceTestError::DecodeFailed);
             }
             // sRGB 128 must become ~0.216, not 128/255 or stb_image's
@@ -407,18 +398,20 @@ struct RadianceTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> truncated_ldr_jpeg_is_rejected() {
+        std::expected<void, ZHLN::Test::TestFailure> truncated_ldr_jpeg_is_rejected() {
             const auto headerOnly = std::as_bytes(std::span {kLdrJpeg}).first(3);
             RadianceFixture fixture;
             auto decoded = fixture.Decode(headerOnly, "truncated.jpg");
+            // The decoded failure is the cooker's own enumerator, compared
+            // where it is declared -- no registry, no describing pass.
             if (!ZHLN::Test::ExpectFalse(decoded.has_value()) ||
-                !ZHLN::Test::ExpectTrue(DescribeName(decoded.error()) == "LdrDecodeFailed")) {
+                !ZHLN::Test::ExpectTrue(decoded.error() == ZHLN::AssetCooking::RadianceAssetError::LdrDecodeFailed)) {
                 return std::unexpected(RadianceTestError::DecodeFailed);
             }
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> garbage_is_rejected() {
+        std::expected<void, ZHLN::Test::TestFailure> garbage_is_rejected() {
             const std::byte junk[] = {std::byte {1}, std::byte {2}, std::byte {3}, std::byte {4}};
             RadianceFixture fixture;
             auto decoded = fixture.Decode(junk);

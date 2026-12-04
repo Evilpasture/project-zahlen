@@ -227,12 +227,14 @@ set_target_properties(${TARGET_NAME} PROPERTIES
     POSITION_INDEPENDENT_CODE ON
 )
 
-# Core is a public dependency: SVG.hpp includes <Zahlen/Error.hpp> and every
-# signature in it returns std::expected<T, ZHLN::Error>, so a consumer needs
-# core's include path and its error-category registration, not just this
-# archive.
+# The engine is a public dependency, Core's private error model is not: SVG
+# answers in its own SVG::Error (SVGTypes.hpp), and SVG.hpp includes no header
+# from the build-only src/ root, so a consumer needs the public include path and
+# nothing else.
+# SVG.hpp names FS::VirtualFileSystem, and the engine no longer exports it.
 target_link_libraries(${TARGET_NAME} PUBLIC
     zahlen_engine
+    zahlen_filesystem
 )
 
 # resvg stays PRIVATE, the way simdjson does in ../json/CMakeLists.txt: SVG.hpp

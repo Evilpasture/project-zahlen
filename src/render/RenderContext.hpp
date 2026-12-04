@@ -4,9 +4,12 @@
 #pragma once
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Math/Matrix.hpp>
-#include <Zahlen/Config.hpp>
-#include <Zahlen/Core/AssetID.hpp>
-#include <Zahlen/Core/ErrorCode.hpp>
+#include <Zahlen/Core/BuildMode.hpp>
+#include <Zahlen/Core/ByteSink.hpp>
+#include <Zahlen/Render/ValidationMode.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Render/RenderIDs.hpp>
+#include <core/ErrorCode.hpp>
 #include <Zahlen/Core/Optional.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Math/Geometry2D.hpp>
@@ -39,6 +42,7 @@
 #include <string_view>
 #include <type_traits>
 #include <vector>
+#include <render/RenderOutcome.hpp>
 
 namespace ZHLN {
 
@@ -53,6 +57,30 @@ struct EnvironmentRadianceDesc {
     Extent2D                              extent {};
     uint64_t                              contentHash  = 0;
     bool                                  renderSkybox = false;
+};
+
+// Everything the renderer needs out of the engine's configuration, and nothing
+// else. KernelSession builds this from EngineConfig the same way it builds
+// AudioConfig, so no render TU can reach the engine's window, physics, logging
+// or frame-pacing knobs -- while EngineConfig, COM::RenderConfig and every
+// ConfigCli flag keep their shape.
+struct RendererConfig {
+    // Driver-visible instance metadata (VkApplicationInfo).
+    String64 appName {"Zahlen Engine"};
+    bool     vsync = true;
+    // Mirrored by Vk::ValidationMode: the renderer casts, it never translates.
+    ValidationMode validationMode = ValidationMode::On;
+    // A device (or ZHLN_NO_MESH_SHADING) may still refuse mesh-shader pipelines.
+    bool enableMeshShading = true;
+    // VK_KHR_pipeline_binary is only a cache; false skips the global-key query
+    // and every store lookup.
+    bool enablePipelineBinaries = true;
+    // Non-owning: the bytes must outlive Create().
+    std::span<const uint8_t> initialPipelineBinaryData;
+    // Where a VK_EXT_device_fault vendor binary goes. Null reports the fault on
+    // stderr and drops the binary.
+    ByteSink crashDumpSink     = nullptr;
+    void*    crashDumpSinkUser = nullptr;
 };
 
 class RenderContext {
@@ -111,12 +139,11 @@ class RenderContext {
     RenderContext(const RenderContext&)                    = delete;
     auto operator=(const RenderContext&) -> RenderContext& = delete;
 
+    // `requestedExtent` is the window/offscreen size the host asked for; it is
+    // only consulted when the target cannot report an extent of its own. Zero
+    // means "pick a default".
     [[nodiscard]] static std::expected<std::unique_ptr<RenderContext>, ErrorCode>
-        Create(PresentationTarget& target, const EngineConfig& cfg) noexcept;
-
-    // Host-pushed notification that a shader source file changed on disk; the
-    // renderer never watches or depends on the filesystem subsystem directly.
-    void NotifyShaderChanged(std::string_view changedPath);
+        Create(PresentationTarget& target, const RendererConfig& cfg, Extent2D requestedExtent = {}) noexcept;
 
     [[nodiscard]] std::optional<Extent2D> GetFramebufferSize() const;
 

@@ -13,16 +13,26 @@
 #include <Terrain/Terrain.hpp>
 
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/LoggerView.hpp>
 #include <Zahlen/COM/IPlugin.hpp>
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
+#include <Zahlen/COM/PluginServices.hpp>
 #include <new>
 #include <span>
+#include <string_view>
+#include <type_traits>
 
 namespace {
 
 using namespace ZHLN;
+
+// The one channel this plugin writes to. It is only used on the IAppLayer side,
+// where the protocol's vocabulary (COM::Error) has no word for a terrain failure
+// and the cause is therefore erased -- see OnBeforeRender. ITerrainLayer hands
+// the cause over as itself and logs nothing.
+inline constexpr std::string_view kPluginLog {"Terrain"};
 
 class TerrainPlugin final : public COM::Implements<TerrainPlugin, COM::IAppLayer, Terrain::ITerrainLayer> {
   public:
@@ -37,11 +47,11 @@ class TerrainPlugin final : public COM::Implements<TerrainPlugin, COM::IAppLayer
         }
         _engine = engine;
         _terrain.Start(*engine);
-        return {};
+        return COM::Success;
     }
 
     auto OnTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     auto OnBeforeRender(COM::IEngine* engine, float dt) noexcept -> COM::Result<void> override {
@@ -49,17 +59,23 @@ class TerrainPlugin final : public COM::Implements<TerrainPlugin, COM::IAppLayer
             return COM::Error::NullArgument;
         }
         if (!_config.enabled) {
-            return {};
+            return COM::Success;
         }
         const auto result = _terrain.BeforeRender(*engine, dt);
         if (!result) {
-            return result.error();
+            // IAppLayer answers in COM::Error, which has no word for "the terrain
+            // host lost its engine binding" or "a mesh upload was refused". This
+            // is the one place in the plugin where a typed cause is erased, so it
+            // is also the one place that writes it down -- through the host's own
+            // logger (dependency-injected, not the ambient sink), once.
+            COM::LoggerView {engine->Logger(), kPluginLog}.Error("{}", COM::FormatError(result.error()));
+            return COM::Error::SubsystemFailure;
         }
-        return {};
+        return COM::Success;
     }
 
     auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     void OnStop(COM::IEngine* engine) noexcept override {
@@ -74,7 +90,7 @@ class TerrainPlugin final : public COM::Implements<TerrainPlugin, COM::IAppLayer
     // --- Terrain::ITerrainLayer ----------------------------------------------
 
     auto GenerateTile(const Terrain::GenerateInfo& generate, const Terrain::CreateInfo& create) noexcept
-        -> COM::Result<Entity> override {
+        -> COM::Result<Entity, Terrain::Error> override {
         if (_engine == nullptr) {
             return Terrain::Error::NotStarted;
         }
@@ -95,12 +111,12 @@ class TerrainPlugin final : public COM::Implements<TerrainPlugin, COM::IAppLayer
         COM::Span<const float>    heights,
         COM::Span<const float>    colorsRGBA,
         const Terrain::CreateInfo& create
-    ) noexcept -> COM::Result<Entity> override {
+    ) noexcept -> COM::Result<Entity, Terrain::Error> override {
         if (_engine == nullptr) {
             return Terrain::Error::NotStarted;
         }
         if ((heights.size > 0 && heights.data == nullptr) || (colorsRGBA.size > 0 && colorsRGBA.data == nullptr)) {
-            return COM::Error::NullArgument;
+            return Terrain::Error::InvalidArgument;
         }
         auto geometry = Terrain::FromHeights(
             sampleCount,
@@ -149,10 +165,18 @@ namespace ZHLN::COM {
 
 ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
     ZHLN::Terrain::PluginConfig parsed {};
-    const auto                  checked = DispatchInChain<ZHLN::Terrain::PluginConfig>(
-        config, [&](const ZHLN::Terrain::PluginConfig& value) noexcept { parsed = value; });
+    [[maybe_unused]] PluginServices services {};
+    const auto                  checked = DispatchInChain<ZHLN::Terrain::PluginConfig, PluginServices>(
+        config,
+        [&]<typename T>(const T& value) noexcept {
+            if constexpr (std::is_same_v<T, PluginServices>) {
+                services = value;
+            } else {
+                parsed = value;
+            }
+        });
     if (!checked.HasValue()) {
-        return checked.error;
+        return checked.Error();
     }
     auto* instance = new (std::nothrow) TerrainPlugin(parsed);
     if (instance == nullptr) {

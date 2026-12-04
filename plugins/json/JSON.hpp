@@ -11,7 +11,6 @@
 // header. Include this one when you need a raw document; include
 // JSONSchema.hpp when mapping documents to and from C++ types is the point.
 
-#include <Zahlen/Error.hpp>
 #include <cstdint>
 #include <expected>
 #include <memory>
@@ -30,12 +29,12 @@ class ValueReader {
     ValueReader() = default;
     explicit ValueReader(const void* internalNode);
 
-    [[nodiscard]] auto GetInt() const noexcept -> std::expected<int64_t, ErrorCode>;
-    [[nodiscard]] auto GetUInt() const noexcept -> std::expected<uint64_t, ErrorCode>;
-    [[nodiscard]] auto GetDouble() const noexcept -> std::expected<double, ErrorCode>;
-    [[nodiscard]] auto GetBool() const noexcept -> std::expected<bool, ErrorCode>;
-    [[nodiscard]] auto GetString() const noexcept -> std::expected<std::string_view, ErrorCode>;
-    [[nodiscard]] auto GetKey(std::string_view key) const noexcept -> std::expected<ValueReader, ErrorCode>;
+    [[nodiscard]] auto GetInt() const noexcept -> std::expected<int64_t, JSONError>;
+    [[nodiscard]] auto GetUInt() const noexcept -> std::expected<uint64_t, JSONError>;
+    [[nodiscard]] auto GetDouble() const noexcept -> std::expected<double, JSONError>;
+    [[nodiscard]] auto GetBool() const noexcept -> std::expected<bool, JSONError>;
+    [[nodiscard]] auto GetString() const noexcept -> std::expected<std::string_view, JSONError>;
+    [[nodiscard]] auto GetKey(std::string_view key) const noexcept -> std::expected<ValueReader, JSONError>;
 
     // True only for a JSON null value. Lets the reflection layer read a null
     // as "no value": std::optional members parse disengaged, matching the
@@ -44,10 +43,10 @@ class ValueReader {
 
     // Object only (JSONError::TypeMismatch otherwise). Member keys in document
     // order; the views remain valid for the owning Document's lifetime.
-    [[nodiscard]] auto GetObjectKeys() const -> std::expected<std::vector<std::string_view>, ErrorCode>;
+    [[nodiscard]] auto GetObjectKeys() const -> std::expected<std::vector<std::string_view>, JSONError>;
 
     [[nodiscard]] auto GetArraySize() const noexcept -> size_t;
-    [[nodiscard]] auto GetArrayElement(size_t index) const noexcept -> std::expected<ValueReader, ErrorCode>;
+    [[nodiscard]] auto GetArrayElement(size_t index) const noexcept -> std::expected<ValueReader, JSONError>;
 
   private:
     uint64_t _opaque[2] = {0, 0};
@@ -65,7 +64,7 @@ class Document {
     Document(Document&&) noexcept;
     auto operator=(Document&&) noexcept -> Document&;
 
-    [[nodiscard]] static auto Parse(std::string_view jsonString) noexcept -> std::expected<Document, ErrorCode>;
+    [[nodiscard]] static auto Parse(std::string_view jsonString) noexcept -> std::expected<Document, JSONError>;
     [[nodiscard]] auto        GetRoot() const noexcept -> ValueReader;
 
   private:

@@ -3,7 +3,7 @@
 #include "StudioModelAssets.hpp"
 #include "AssetUpload.hpp"
 #include "StudioMaterial.hpp"
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -19,7 +19,7 @@ auto ValidPath(std::string_view path) -> bool {
 }
 
 auto RegisterStudioParts(COM::IAssetLibrary& assets, std::string_view path,
-                         std::span<const COM::PrefabPartInfo> parts) -> COM::Result<uint64_t> {
+                         std::span<const COM::PrefabPartInfo> parts) -> uint64_t {
     const std::array<COM::PrefabNodeInfo, 1> nodes {{
         {.name = String64("root"), .parentIndex = -1, .localTransform = Mat4x4::Identity(), .hasMesh = false}
     }};
@@ -29,8 +29,8 @@ auto RegisterStudioParts(COM::IAssetLibrary& assets, std::string_view path,
 }
 
 auto Placeholder(COM::IAssetLibrary& assets, std::string_view path, bool colliders)
-    -> std::expected<StudioAsset, ErrorCode> {
-    if (!ValidPath(path)) return std::unexpected(COM::Error::InvalidArgument);
+    -> std::expected<StudioAsset, Error> {
+    if (!ValidPath(path)) return std::unexpected(Error::InvalidArgument);
     const auto hash = assets.PrefabHash(path);
     if (assets.HasPrefab(hash)) return StudioAsset {.hash = hash};
     const auto key = std::string(path) + "#fallback";
@@ -39,17 +39,17 @@ auto Placeholder(COM::IAssetLibrary& assets, std::string_view path, bool collide
         .nodeIndex = 0, .boundingRadius = 0.433f,
         .localMin = {-0.25f, -0.25f, -0.25f}, .localMax = {0.25f, 0.25f, 0.25f},
         .hasBoxCollider = colliders, .boxHalfExtents = {0.25f, 0.25f, 0.25f}, .useBoxForMeshCollider = colliders};
-    const auto registered = RegisterStudioParts(assets, path, std::span(&part, 1));
-    if (!registered.HasValue()) return std::unexpected(registered.error);
-    return StudioAsset {.hash = registered.value};
+    const uint64_t registered = RegisterStudioParts(assets, path, std::span(&part, 1));
+    if (registered == 0) return std::unexpected(Error::InvalidArgument);
+    return StudioAsset {.hash = registered};
 }
 
 } // namespace
 
 auto UploadStudioAsset(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics,
     const SourceVFS& vfs, const StudioModelData& data, std::string_view virtualPath,
-    const StudioAssetOptions& options) -> std::expected<StudioAsset, ErrorCode> {
-    if (!ValidPath(virtualPath)) return std::unexpected(COM::Error::InvalidArgument);
+    const StudioAssetOptions& options) -> std::expected<StudioAsset, Error> {
+    if (!ValidPath(virtualPath)) return std::unexpected(Error::InvalidArgument);
     const auto hash = assets.PrefabHash(virtualPath);
     if (assets.HasPrefab(hash)) return StudioAsset {.hash = hash};
 
@@ -58,13 +58,13 @@ auto UploadStudioAsset(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphic
         if (source.positions.empty() || source.indices.empty()) continue;
         if (source.positions.size() > UINT32_MAX || source.indices.size() > UINT32_MAX ||
             source.tangentFrames.size() != source.positions.size() || source.surfaces.size() != source.positions.size() ||
-            source.indices.size() % 3 != 0) return std::unexpected(COM::Error::InvalidArgument);
+            source.indices.size() % 3 != 0) return std::unexpected(Error::InvalidArgument);
         for (const auto index: source.indices)
-            if (index >= source.positions.size()) return std::unexpected(COM::Error::InvalidArgument);
+            if (index >= source.positions.size()) return std::unexpected(Error::InvalidArgument);
         if (!std::isfinite(source.boundsMin.x) || !std::isfinite(source.boundsMin.y) || !std::isfinite(source.boundsMin.z) ||
             !std::isfinite(source.boundsMax.x) || !std::isfinite(source.boundsMax.y) || !std::isfinite(source.boundsMax.z) ||
             source.boundsMin.x > source.boundsMax.x || source.boundsMin.y > source.boundsMax.y || source.boundsMin.z > source.boundsMax.z)
-            return std::unexpected(COM::Error::InvalidArgument);
+            return std::unexpected(Error::InvalidArgument);
     }
 
     AssetAuthoring::Upload upload {graphics};
@@ -78,23 +78,23 @@ auto UploadStudioAsset(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphic
         };
         streams.SetIndices32(source.indices);
         const auto uploaded = graphics.UploadMesh(streams, options.buildBLAS);
-        if (!uploaded.HasValue()) return std::unexpected(uploaded.error);
-        upload.meshes.push_back(uploaded.value);
+        if (!uploaded.HasValue()) return std::unexpected(AssetAuthoring::MapComError(uploaded.Error()));
+        upload.meshes.push_back(uploaded.Value());
 
-        std::optional<ErrorCode> textureError;
+        std::optional<Error> textureError;
         const auto desc = StudioMaterial::Resolve(
             [&](std::string_view name, std::span<const std::byte> bytes, Extent2D extent, bool srgb) -> TextureID {
                 if (textureError) return TextureID {};
                 const auto texture = graphics.CreateNamedTexture(std::string_view(std::string(virtualPath) + "#studio_" + std::string(name)), extent, bytes, srgb);
-                if (!texture.HasValue()) { textureError = texture.error; return TextureID {}; }
-                if (std::find(upload.textures.begin(), upload.textures.end(), texture.value) == upload.textures.end())
-                    upload.textures.push_back(texture.value);
-                return texture.value;
+                if (!texture.HasValue()) { textureError = AssetAuthoring::MapComError(texture.Error()); return TextureID {}; }
+                if (std::find(upload.textures.begin(), upload.textures.end(), texture.Value()) == upload.textures.end())
+                    upload.textures.push_back(texture.Value());
+                return texture.Value();
             }, vfs, source.materialName);
         if (textureError) return std::unexpected(*textureError);
         const auto material = desc.Create(graphics);
-        if (!material.HasValue()) return std::unexpected(material.error);
-        upload.materials.push_back(material.value);
+        if (!material.HasValue()) return std::unexpected(AssetAuthoring::MapComError(material.Error()));
+        upload.materials.push_back(material.Value());
 
         const auto key = std::string(virtualPath) + "#part_" + std::to_string(parts.size());
         const FVec3 half {
@@ -104,7 +104,7 @@ auto UploadStudioAsset(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphic
         };
         COM::PrefabPartInfo part {.name = String64(source.materialName.c_str()),
             .meshAsset = assets.AssetHash(std::string_view(key)), .materialAsset = assets.MaterialHash(std::string_view(key + "_mat")),
-            .mesh = uploaded.value, .defaultMaterial = material.value, .nodeIndex = 0,
+            .mesh = uploaded.Value(), .defaultMaterial = material.Value(), .nodeIndex = 0,
             .boundingRadius = half.Length(),
             .localMin = {source.boundsMin.x, source.boundsMin.y, source.boundsMin.z},
             .localMax = {source.boundsMax.x, source.boundsMax.y, source.boundsMax.z},
@@ -112,17 +112,17 @@ auto UploadStudioAsset(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphic
             .useBoxForMeshCollider = options.import.buildColliders};
         parts.push_back(part);
     }
-    const auto registered = RegisterStudioParts(assets, virtualPath, parts);
-    if (!registered.HasValue()) return std::unexpected(registered.error);
+    const uint64_t registered = RegisterStudioParts(assets, virtualPath, parts);
+    if (registered == 0) return std::unexpected(Error::InvalidArgument);
     upload.committed = true;
-    return StudioAsset {.hash = registered.value, .textures = std::move(upload.textures)};
+    return StudioAsset {.hash = registered, .textures = std::move(upload.textures)};
 }
 
 auto LoadStudioAssetFromMemory(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics,
     const SourceVFS& vfs, std::span<const std::byte> mdl, std::span<const std::byte> vvd,
     std::span<const std::byte> vtx, std::span<const std::byte> phy, std::string_view virtualPath,
-    const StudioAssetOptions& options) -> std::expected<StudioAsset, ErrorCode> {
-    if (!ValidPath(virtualPath)) return std::unexpected(COM::Error::InvalidArgument);
+    const StudioAssetOptions& options) -> std::expected<StudioAsset, Error> {
+    if (!ValidPath(virtualPath)) return std::unexpected(Error::InvalidArgument);
     const auto hash = assets.PrefabHash(virtualPath);
     if (assets.HasPrefab(hash)) return StudioAsset {.hash = hash};
     const auto parsed = ParseStudioModel(mdl, vvd, vtx, phy, options.import);
@@ -132,8 +132,8 @@ auto LoadStudioAssetFromMemory(COM::IAssetLibrary& assets, COM::IGraphicsDevice&
 
 auto LoadStudioAsset(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics,
     const SourceVFS& vfs, std::string_view virtualPath, const StudioAssetOptions& options)
-    -> std::expected<StudioAsset, ErrorCode> {
-    if (!ValidPath(virtualPath)) return std::unexpected(COM::Error::InvalidArgument);
+    -> std::expected<StudioAsset, Error> {
+    if (!ValidPath(virtualPath)) return std::unexpected(Error::InvalidArgument);
     const auto hash = assets.PrefabHash(virtualPath);
     if (assets.HasPrefab(hash)) return StudioAsset {.hash = hash};
     const auto resolved = vfs.ResolveModel(virtualPath);

@@ -3,7 +3,6 @@
 
 #include <Benchmark/Benchmark.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Error.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <algorithm>
@@ -11,7 +10,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <utility>
-
 
 namespace ZHLN::Bench {
 
@@ -114,11 +112,11 @@ auto LogicBenchmark::SpawnFloor() -> void {
     Physics::Box  slab {.halfExtents = {kFloorHalfExtent, kFloorHalfHeight, kFloorHalfExtent}};
     Physics::Pose pose {.position = {0.0, -static_cast<double>(kFloorHalfHeight), 0.0}};
     auto          body = physics->CreateStaticBody(slab, pose);
-    if (!body.HasValue() || body.value == Physics::StaticBodyID {})
+    if (!body.HasValue() || body.Value() == Physics::StaticBodyID {})
         return;
     auto*        entities = m_world->Entities();
     const Entity e        = entities->CreateEntity();
-    entities->Attach(e, Components::StaticBodyComponent {.bodyID = body.value});
+    entities->Attach(e, Components::StaticBodyComponent {.bodyID = body.Value()});
     ++m_liveBodies;
 }
 
@@ -143,11 +141,11 @@ void LogicBenchmark::SpawnWorkload(size_t count) {
         const FVec3   position = LatticePosition(m_spawnedCubes);
         Physics::Pose pose {.position = position.Cast<double>()};
         auto          body = physics->CreateDynamicBody(cube, pose);
-        if (!body.HasValue() || body.value == Physics::DynamicBodyID {})
+        if (!body.HasValue() || body.Value() == Physics::DynamicBodyID {})
             break;
         const Entity entity = registry->CreateEntity();
         registry->Attach(entity, Components::TransformComponent {.position = position});
-        registry->Attach(entity, Components::DynamicBodyComponent {.bodyID = body.value});
+        registry->Attach(entity, Components::DynamicBodyComponent {.bodyID = body.Value()});
         m_entities.push_back(entity);
         ++m_spawnedCubes;
         ++m_liveBodies;
@@ -188,7 +186,7 @@ void LogicBenchmark::Step(float fixedDt) {
             continue;
         }
         if (auto transform = registry->Get<Components::TransformComponent>(entity)) {
-            transform->position = position.value.Cast<float>();
+            transform->position = position.Value().Cast<float>();
         }
     }
 

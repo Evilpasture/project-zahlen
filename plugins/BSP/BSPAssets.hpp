@@ -35,11 +35,11 @@ struct PreparedAssets {
 // avoid duplicating lights that BSPScene describes separately. Source material
 // policy, skybox placement, displacement and VRAD decoding remain shared.
 [[nodiscard]] auto PrepareAssets(const Map& map, SourceVFS source, std::string_view virtualPath, const ImportOptions& options = {})
-    -> std::expected<PreparedAssets, ErrorCode>;
+    -> std::expected<PreparedAssets, Error>;
 [[nodiscard]] auto DecodeAssets(std::span<const std::byte> bytes, SourceVFS source, std::string_view virtualPath, const ImportOptions& options = {})
-    -> std::expected<PreparedAssets, ErrorCode>;
+    -> std::expected<PreparedAssets, Error>;
 [[nodiscard]] auto
-    ReadAssets(SourceVFS source, std::string_view virtualPath, const ImportOptions& options = {}) -> std::expected<PreparedAssets, ErrorCode>;
+    ReadAssets(SourceVFS source, std::string_view virtualPath, const ImportOptions& options = {}) -> std::expected<PreparedAssets, Error>;
 
 // One copied prefab registration. Success transfers meshes to the cache and
 // returns the caller-owned texture manifest; failure retires unpublished GPU
@@ -52,5 +52,5 @@ struct PreparedAssets {
     const SourceVFS&        source,
     const AssetDocument& document,
     const AssetOptions&  options = {}
-) -> std::expected<SourceAsset, ErrorCode>;
+) -> std::expected<SourceAsset, Error>;
 } // namespace ZHLN::BSP

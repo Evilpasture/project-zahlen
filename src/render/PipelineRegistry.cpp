@@ -4,6 +4,7 @@
 #include "render/PipelineRegistry.hpp"
 
 #include <Zahlen/Log.hpp>
+#include <core/ErrorCode.hpp>
 #include <utility>
 
 namespace ZHLN {

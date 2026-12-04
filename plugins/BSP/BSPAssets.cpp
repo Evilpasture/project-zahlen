@@ -4,7 +4,8 @@
 #include "AssetUpload.hpp"
 #include "BSPMaterial.hpp"
 #include "BSPPreparation.hpp"
-#include <Zahlen/Core/AssetID.hpp>
+#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Physics/PhysicsIDs.hpp>
 #include <Zahlen/Math/Geometry2D.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <algorithm>
@@ -39,7 +40,7 @@ auto HasTriangles(const MaterialStreams& part) -> bool {
             return true;
     return false;
 }
-auto CacheStreams(COM::IAssetLibrary& assets, CollisionAssetID id, const MaterialStreams& part) -> COM::Result<void> {
+auto CacheStreams(COM::IAssetLibrary& assets, CollisionAssetID id, const MaterialStreams& part) -> bool {
     std::vector<FVec3> vertices;
     vertices.reserve(part.positions.size());
     for (const auto& v: part.positions)
@@ -49,9 +50,9 @@ auto CacheStreams(COM::IAssetLibrary& assets, CollisionAssetID id, const Materia
 } // namespace
 
 auto PrepareAssets(const Map& map, SourceVFS source, std::string_view virtualPath, const ImportOptions& options)
-    -> std::expected<PreparedAssets, ErrorCode> {
+    -> std::expected<PreparedAssets, Error> {
     if (!ValidAssetPath(virtualPath) || !std::isfinite(options.unitScale) || options.unitScale <= 0)
-        return std::unexpected(COM::Error::InvalidArgument);
+        return std::unexpected(Error::InvalidArgument);
     if (!options.virtualPrefix.empty())
         source.SetVirtualPrefix(options.virtualPrefix);
     const auto moving         = CollectInteractiveSubmodels(map, options);
@@ -61,7 +62,7 @@ auto PrepareAssets(const Map& map, SourceVFS source, std::string_view virtualPat
         worldOptions.skipModels.push_back(sub.modelIndex);
     auto world = ImportMapGeometry(map, worldOptions);
     if (world.parts.empty())
-        return std::unexpected(COM::Error::InvalidArgument);
+        return std::unexpected(Error::InvalidArgument);
     if (worldOptions.gatherEmissiveSurfaces)
         world.emissive = RefineEmissiveSurfaces(source, world.emissive, world);
     PreparedAssets result {.source = std::move(source)};
@@ -83,7 +84,7 @@ auto PrepareAssets(const Map& map, SourceVFS source, std::string_view virtualPat
             ShiftImportedGeometry(geometry, -sub.pivot);
         auto key = std::string(virtualPath) + "#model_" + std::to_string(sub.modelIndex);
         if (!ValidAssetPath(key))
-            return std::unexpected(COM::Error::InvalidArgument);
+            return std::unexpected(Error::InvalidArgument);
         result.prefabs.push_back({std::move(key), std::move(geometry)});
     }
     const auto request = [&](std::string_view name) {
@@ -101,7 +102,7 @@ auto PrepareAssets(const Map& map, SourceVFS source, std::string_view virtualPat
 }
 
 auto DecodeAssets(std::span<const std::byte> bytes, SourceVFS source, std::string_view virtualPath, const ImportOptions& options)
-    -> std::expected<PreparedAssets, ErrorCode> {
+    -> std::expected<PreparedAssets, Error> {
     const auto parsed = Parse(bytes);
     if (!parsed)
         return std::unexpected(parsed.error());
@@ -115,14 +116,14 @@ auto DecodeAssets(std::span<const std::byte> bytes, SourceVFS source, std::strin
     return PrepareAssets(*parsed, std::move(source), virtualPath, options);
 }
 
-auto ReadAssets(SourceVFS source, std::string_view virtualPath, const ImportOptions& options) -> std::expected<PreparedAssets, ErrorCode> {
+auto ReadAssets(SourceVFS source, std::string_view virtualPath, const ImportOptions& options) -> std::expected<PreparedAssets, Error> {
     if (!ValidAssetPath(virtualPath))
-        return std::unexpected(COM::Error::InvalidArgument);
+        return std::unexpected(Error::InvalidArgument);
     if (!options.virtualPrefix.empty())
         source.SetVirtualPrefix(options.virtualPrefix);
     const auto bytes = source.ReadFile(virtualPath);
     if (!bytes)
-        return std::unexpected(Error::ShortRead);
+        return std::unexpected(Error::FileNotFound);
     return DecodeAssets(*bytes, std::move(source), virtualPath, options);
 }
 
@@ -132,31 +133,31 @@ auto UploadAsset(
     const SourceVFS&        source,
     const AssetDocument& document,
     const AssetOptions&  options
-) -> std::expected<SourceAsset, ErrorCode> {
+) -> std::expected<SourceAsset, Error> {
     const auto& path     = document.virtualPath;
     const auto& geometry = document.geometry;
     if (!ValidAssetPath(path))
-        return std::unexpected(COM::Error::InvalidArgument);
+        return std::unexpected(Error::InvalidArgument);
     const auto hash = assets.PrefabHash(std::string_view(path));
     if (assets.HasPrefab(hash))
         return SourceAsset {.hash = hash};
     if (!std::isfinite(options.import.sourceLightmapScale))
-        return std::unexpected(COM::Error::InvalidArgument);
+        return std::unexpected(Error::InvalidArgument);
     for (const auto& part: geometry.parts) {
         if (!ValidStreams(part, true))
-            return std::unexpected(COM::Error::InvalidArgument);
+            return std::unexpected(Error::InvalidArgument);
         if (!std::isfinite(part.boundsMin.x) || !std::isfinite(part.boundsMin.y) || !std::isfinite(part.boundsMin.z) || !std::isfinite(part.boundsMax.x) ||
             !std::isfinite(part.boundsMax.y) || !std::isfinite(part.boundsMax.z) || part.boundsMin.x > part.boundsMax.x ||
             part.boundsMin.y > part.boundsMax.y || part.boundsMin.z > part.boundsMax.z)
-            return std::unexpected(COM::Error::InvalidArgument);
+            return std::unexpected(Error::InvalidArgument);
     }
     if (!ValidStreams(geometry.collisionOnly, false))
-        return std::unexpected(COM::Error::InvalidArgument);
+        return std::unexpected(Error::InvalidArgument);
     for (const auto& page: geometry.lightmaps.pages) {
         if (page.rgba16f.empty())
             continue;
         if (!page.width || !page.height || uint64_t(page.width) * page.height != page.rgba16f.size() / 4 || page.rgba16f.size() % 4)
-            return std::unexpected(COM::Error::InvalidArgument);
+            return std::unexpected(Error::InvalidArgument);
     }
 
     AssetAuthoring::Upload upload {graphics};
@@ -170,9 +171,9 @@ auto UploadAsset(
             std::string_view(name), {page.width, page.height}, page.rgba16f, false
         );
         if (!texture.HasValue())
-            return std::unexpected(texture.error);
-        lightmaps[i] = texture.value;
-        upload.textures.push_back(texture.value);
+            return std::unexpected(AssetAuthoring::MapComError(texture.Error()));
+        lightmaps[i] = texture.Value();
+        upload.textures.push_back(texture.Value());
     }
     std::vector<COM::PrefabPartInfo>                            parts;
     std::vector<const MaterialStreams*>                         authored;
@@ -188,12 +189,12 @@ auto UploadAsset(
         streams.SetIndices32(part.indices);
         const auto mesh = graphics.UploadMesh(streams, options.buildBLAS);
         if (!mesh.HasValue())
-            return std::unexpected(mesh.error);
-        upload.meshes.push_back(mesh.value);
+            return std::unexpected(AssetAuthoring::MapComError(mesh.Error()));
+        upload.meshes.push_back(mesh.Value());
         auto [vmt, inserted] = materials.try_emplace(part.materialName);
         if (inserted)
             vmt->second = LoadMaterialVmt(source, part.materialName);
-        std::optional<ErrorCode> textureError;
+        std::optional<Error> textureError;
         auto                     desc = BSPMaterial::Resolve(
             [&](std::string_view name, std::span<const std::byte> pixels, Extent2D extent, bool srgb) -> TextureID {
                 if (textureError)
@@ -201,12 +202,12 @@ auto UploadAsset(
                 const auto key     = path + "#source_" + std::string(name) + (srgb ? "#srgb" : "#linear");
                 const auto texture = graphics.CreateNamedTexture(std::string_view(key), extent, pixels, srgb);
                 if (!texture.HasValue()) {
-                    textureError = texture.error;
+                    textureError = AssetAuthoring::MapComError(texture.Error());
                     return TextureID {};
                 }
-                if (std::find(upload.textures.begin(), upload.textures.end(), texture.value) == upload.textures.end())
-                    upload.textures.push_back(texture.value);
-                return texture.value;
+                if (std::find(upload.textures.begin(), upload.textures.end(), texture.Value()) == upload.textures.end())
+                    upload.textures.push_back(texture.Value());
+                return texture.Value();
             },
             source, part, vmt->second ? &*vmt->second : nullptr
         );
@@ -221,8 +222,8 @@ auto UploadAsset(
         }
         const auto material = desc.Create(graphics);
         if (!material.HasValue())
-            return std::unexpected(material.error);
-        upload.materials.push_back(material.value);
+            return std::unexpected(AssetAuthoring::MapComError(material.Error()));
+        upload.materials.push_back(material.Value());
         const auto  key = path + "#part_" + std::to_string(parts.size());
         const FVec3 half {
             std::max((part.boundsMax.x - part.boundsMin.x) * 0.5f, 0.01f), std::max((part.boundsMax.y - part.boundsMin.y) * 0.5f, 0.01f),
@@ -237,8 +238,8 @@ auto UploadAsset(
                 .name            = String64(part.materialName.c_str()),
                 .meshAsset       = assets.AssetHash(std::string_view(key)),
                 .materialAsset   = assets.MaterialHash(std::string_view(key + "_mat")),
-                .mesh            = mesh.value,
-                .defaultMaterial = material.value,
+                .mesh            = mesh.Value(),
+                .defaultMaterial = material.Value(),
                 .nodeIndex       = 0,
                 .boundingRadius  = std::hypot(
                     std::max(std::abs(part.boundsMin.x), std::abs(part.boundsMax.x)), std::max(std::abs(part.boundsMin.y), std::abs(part.boundsMax.y)),
@@ -257,23 +258,21 @@ auto UploadAsset(
         authored.push_back(&part);
     }
     if (parts.empty())
-        return std::unexpected(COM::Error::InvalidArgument);
+        return std::unexpected(Error::InvalidArgument);
     // Collisions are committed only after all GPU allocation/material work has
     // succeeded. CacheCollisionMesh copies each stream; no caller memory escapes.
     for (size_t i = 0; i < parts.size(); ++i) {
         if (parts[i].collision == CollisionAssetID {})
             continue;
-        const auto cached = CacheStreams(assets, parts[i].collision, *authored[i]);
-        if (!cached.HasValue())
-            return std::unexpected(cached.error);
+        if (!CacheStreams(assets, parts[i].collision, *authored[i]))
+            return std::unexpected(Error::InvalidArgument);
     }
     if (options.import.buildColliders && HasTriangles(geometry.collisionOnly)) {
         const auto solid = std::find_if(parts.begin(), parts.end(), [](const auto& part) { return part.hasBoxCollider; });
         if (solid != parts.end()) {
             const auto id     = HashCollisionAssetID(path + "#collision_only");
-            const auto cached = CacheStreams(assets, id, geometry.collisionOnly);
-            if (!cached.HasValue())
-                return std::unexpected(cached.error);
+            if (!CacheStreams(assets, id, geometry.collisionOnly))
+                return std::unexpected(Error::InvalidArgument);
             solid->additionalMeshCollision = id;
         }
     }
@@ -292,14 +291,16 @@ auto UploadAsset(
              .outerConeAngle = light.type == LightType::Spot ? light.outerConeRadians : 0}
         );
     }
-    const auto registered = assets.RegisterPrefab(
+    // Zero is the library's "not registrable"; the reason it refused is in the
+    // engine's error sink.
+    const uint64_t registered = assets.RegisterPrefab(
         COM::InChain(
             COM::PrefabRegistrationInfo {.virtualPath = std::string_view(path), .emissiveFactorScale = 1.0f, .nodes = nodes, .parts = parts, .lights = lights}
         )
     );
-    if (!registered.HasValue())
-        return std::unexpected(registered.error);
+    if (registered == 0)
+        return std::unexpected(Error::InvalidArgument);
     upload.committed = true;
-    return SourceAsset {.hash = registered.value, .textures = std::move(upload.textures)};
+    return SourceAsset {.hash = registered, .textures = std::move(upload.textures)};
 }
 } // namespace ZHLN::BSP

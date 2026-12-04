@@ -5,6 +5,7 @@
 #include "render/RenderInternal.hpp"
 #include <render/Render.hpp>
 #include <Zahlen/Render/View.hpp>
+#include <render/RenderOutcome.hpp>
 
 namespace ZHLN::Pipelines {
 

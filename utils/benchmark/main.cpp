@@ -89,7 +89,12 @@ auto main(int argc, char* argv[]) -> int {
         std::span(argv, static_cast<size_t>(argc)), {},
         ZHLN::CliParseConfig {.programTitle = "Zahlen Logic Benchmark", .environmentDocs = docs}
     );
-    if (!parsed) return EXIT_FAILURE;
+    if (!parsed) {
+        // The tokenizer reports a value and prints no error line, so this tool says
+        // it: the verdict, and the token it choked on.
+        std::println(stderr, "Error: {}", parsed.error());
+        return EXIT_FAILURE;
+    }
     if (parsed->helpRequested || parsed->versionRequested) return EXIT_SUCCESS;
     return RunLogicBenchmark() ? EXIT_SUCCESS : EXIT_FAILURE;
 }

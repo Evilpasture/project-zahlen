@@ -3,7 +3,8 @@
 
 #pragma once
 
-#include <Zahlen/Error.hpp>
+#include <Zahlen/Core/Description.hpp>
+#include <Zahlen/Core/ErrorEnum.hpp>
 #include <cstdint>
 #include <type_traits>
 
@@ -14,21 +15,33 @@ namespace ZHLN::SVG {
 // mistyped scale factor would otherwise ask std::vector for terabytes.
 inline constexpr uint64_t kMaxRasterPixels = 268435456ULL;
 
+// What this rasterizer can say about a document it would not load or draw.
+//
+// It is a vocabulary, not a bag of numbers: every enumerator carries its own
+// sentence, and ISvgRasterizer hands these values across the COM vtable instead
+// of erasing them into COM::Error. A caller that got NodeNotFound can fall back
+// to the whole document; a caller that got FileOpenFailed can look somewhere
+// else; a caller that got RasterTooLarge can ask for a smaller pixmap. None of
+// those decisions needs a log line.
 enum class Error : uint8_t {
-    NotUTF8 = 1,           // A path, an id or the document text was not valid UTF-8.
-    SVGZUnsupported,       // A .svgz document, and this resvg was built without SVGZ decoding.
-    FileOpenFailed,        // No such file, or no read permission.
-    MalformedGZip,         // A compressed document whose gzip stream is broken.
-    ElementsLimitReached,  // Over resvg's 1,000,000-element security limit.
-    InvalidSize,           // width/height <= 0, and no viewBox to fall back on.
-    ParsingFailed,         // Not an SVG document.
-    NodeNotFound,          // No renderable node with that id (or a zero-sized one).
-    InvalidDimensions,     // A zero-sized pixmap, which resvg aborts on rather than returning.
-    RasterTooLarge,        // The requested pixmap is over kMaxRasterPixels.
-    FontLoadFailed,        // A font payload supplied in Options::fontData was empty or invalid.
-    OptionsCreationFailed, // resvg_options_create returned NULL, so the Rasterizer has no settings to parse with.
-    InvalidDocument,       // A default-constructed or moved-from Document (or Rasterizer) was used.
-    Unknown,               // A resvg error code this build of the wrapper has not seen.
+    NotUTF8              ZHLN_ANNOTATION(ZHLN::Description<"A path, an id or the document text was not valid UTF-8."> {}) = 1,
+    SVGZUnsupported      ZHLN_ANNOTATION(ZHLN::Description<"A .svgz document, and this resvg was built without SVGZ decoding."> {}),
+    FileOpenFailed       ZHLN_ANNOTATION(ZHLN::Description<"No such file, or no read permission."> {}),
+    MalformedGZip        ZHLN_ANNOTATION(ZHLN::Description<"A compressed document whose gzip stream is broken."> {}),
+    ElementsLimitReached ZHLN_ANNOTATION(ZHLN::Description<"Over resvg's 1,000,000-element security limit."> {}),
+    InvalidSize          ZHLN_ANNOTATION(ZHLN::Description<"width/height <= 0, and no viewBox to fall back on."> {}),
+    ParsingFailed        ZHLN_ANNOTATION(ZHLN::Description<"Not an SVG document."> {}),
+    NodeNotFound         ZHLN_ANNOTATION(ZHLN::Description<"No renderable node with that id (or a zero-sized one)."> {}),
+    InvalidDimensions    ZHLN_ANNOTATION(ZHLN::Description<"A zero-sized pixmap, which resvg aborts on rather than returning."> {}),
+    RasterTooLarge       ZHLN_ANNOTATION(ZHLN::Description<"The requested pixmap is over kMaxRasterPixels."> {}),
+    FontLoadFailed       ZHLN_ANNOTATION(ZHLN::Description<"A font payload supplied in Options::fontData was empty or invalid."> {}),
+    OptionsCreationFailed ZHLN_ANNOTATION(ZHLN::Description<"resvg_options_create returned NULL, so the Rasterizer has no settings to parse with."> {}),
+    InvalidDocument      ZHLN_ANNOTATION(ZHLN::Description<"A default-constructed or moved-from Document (or Rasterizer) was used."> {}),
+    Unknown              ZHLN_ANNOTATION(ZHLN::Description<"A resvg error code this build of the wrapper has not seen."> {}),
+    // The three the COM seam adds: they belong to the interface, not to resvg.
+    InvalidArgument      ZHLN_ANNOTATION(ZHLN::Description<"An argument was null, empty, out of range, or inconsistent"> {}),
+    ReleasedView         ZHLN_ANNOTATION(ZHLN::Description<"The rasterizer reported success and handed back no pixel view"> {}),
+    UploadFailed         ZHLN_ANNOTATION(ZHLN::Description<"The graphics device refused the texture created from the raster"> {}),
 };
 
 // Hints for elements whose own `shape-rendering` is `auto`. SVG.cpp maps each
@@ -104,3 +117,9 @@ static_assert(std::is_standard_layout_v<Transform> && std::is_trivially_copyable
 static_assert(std::is_standard_layout_v<Pixel> && std::is_trivially_copyable_v<Pixel>);
 
 } // namespace ZHLN::SVG
+
+// The opt-in that makes this enum a vocabulary rather than a bag of numbers. It
+// closes the namespace because a specialization has to be declared in the
+// namespace that owns the primary template.
+template <>
+inline constexpr bool ZHLN::EnableErrorEnum<ZHLN::SVG::Error> = true;

@@ -18,7 +18,6 @@
 #include <Zahlen/Engine/SceneResources.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
-#include <Zahlen/Error.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Camera.hpp>
@@ -237,11 +236,7 @@ void SpawnOrUpdatePartEntity(COM::IEngine& engine, SceneMirrorState& state, Repl
         const Physics::CollisionFilter filter {
             .mask = object.canCollide ? 0xFFFFFFFFu : 0u,
         };
-        const COM::SpawnVisualOverride visuals {
-            .color     = FVec4 {1.0f, 1.0f, 1.0f, 1.0f},
-            .roughness = object.roughness,
-            .metallic  = object.metallic,
-        };
+
         MaterialID matOverride = object.materialId != MaterialID {}
                                      ? object.materialId
                                      : HashMaterialID("project_light_replica_mat_" + std::to_string(object.uid));
@@ -250,22 +245,22 @@ void SpawnOrUpdatePartEntity(COM::IEngine& engine, SceneMirrorState& state, Repl
         matCfg.roughness              = object.roughness;
         matCfg.metallic               = object.metallic;
         if (const auto reg = engine.Graphics()->RegisterMaterial(matOverride, matCfg); !reg.HasValue()) {
-            ZHLN::Log<ZHLN::LogSeverity::Warning>("Could not create material for '{}': {}", object.name, reg.error);
+            ZHLN::Log<ZHLN::LogSeverity::Warning>("Could not create material for '{}': {}", object.name, ZHLN::COM::FormatError(reg.Error()));
             matOverride = MaterialID {};
         }
 
         const FVec3 halfExtents = FVec3::Splat(0.5f);
         auto* assets = engine.Assets();
         const auto spawnShape = [&]<COM::DynamicPrimitiveShape ShapeT>(const ShapeT& shape) -> Entity {
+            // The library's spawns answer with the entity; an invalid one is
+            // the miss, which is exactly what this lambda already reports.
             if (!createPhysics) {
-                return assets->SpawnVisual(shape, pose, visuals, matOverride).ValueOr(Entity {});
+                return assets->SpawnVisual(shape, pose, matOverride);
             }
             if (object.anchored) {
-                const auto res = assets->SpawnStatic(shape, pose, filter, visuals, matOverride);
-                return res.HasValue() ? res.value.entity : Entity {};
+                return assets->SpawnStatic(shape, pose, filter, matOverride).entity;
             }
-            const auto res = assets->SpawnDynamic(shape, pose, filter, visuals, matOverride);
-            return res.HasValue() ? res.value.entity : Entity {};
+            return assets->SpawnDynamic(shape, pose, filter, matOverride).entity;
         };
         switch (object.shape) {
             case PartShape::Sphere:
@@ -343,11 +338,11 @@ void SpawnOrUpdatePartEntity(COM::IEngine& engine, SceneMirrorState& state, Repl
 
     if (object.visualDirty && object.materialId != MaterialID {}) {
         if (auto material = engine.Graphics()->FindMaterial(object.materialId); material.HasValue()) {
-            material.value.baseColor = {object.color.x, object.color.y, object.color.z, 1.0f - object.transparency};
-            material.value.emissive  = {object.color.x * object.emission, object.color.y * object.emission, object.color.z * object.emission};
-            material.value.roughness = object.roughness;
-            material.value.metallic  = object.metallic;
-            (void)engine.Graphics()->RegisterMaterial(object.materialId, material.value);
+            material.Value().baseColor = {object.color.x, object.color.y, object.color.z, 1.0f - object.transparency};
+            material.Value().emissive  = {object.color.x * object.emission, object.color.y * object.emission, object.color.z * object.emission};
+            material.Value().roughness = object.roughness;
+            material.Value().metallic  = object.metallic;
+            (void)engine.Graphics()->RegisterMaterial(object.materialId, material.Value());
         }
         if (auto* pbr = entities.Get<Components::PBRComponent>(entity)) {
             pbr->roughness = object.roughness;
@@ -491,12 +486,8 @@ void UpdateRemoteCharacterParts(COM::IEngine& engine, SceneMirrorState& state, f
     }
 }
 // Reads a whole virtual-layer asset (disk or pak) into memory for CreateVoice.
-[[nodiscard]] static auto ReadVirtualAsset(COM::IEngine& engine, const std::string& path) -> std::vector<uint8_t> {
-    auto* assets = engine.Assets();
-    if (assets == nullptr) {
-        return {};
-    }
-    auto opened = assets->OpenVirtualFile(COM::StringView(path));
+[[nodiscard]] static auto ReadVirtualAsset(const COM::IAssetFileProvider& files, const std::string& path) -> std::vector<uint8_t> {
+    auto opened = files.OpenVirtualFile(COM::StringView(path));
     if (!opened) {
         return {};
     }
@@ -513,7 +504,7 @@ void UpdateSoundVoices(COM::IEngine& engine, SceneMirrorState& state) {
         if (object.playing) {
             if (object.audioID == VoiceID {} || !audio.IsVoiceValid(object.audioID)) {
                 if (object.soundId.empty()) continue;
-                if (auto bytes = ReadVirtualAsset(engine, object.soundId); !bytes.empty()) {
+                if (auto bytes = state.files != nullptr ? ReadVirtualAsset(*state.files, object.soundId) : std::vector<uint8_t> {}; !bytes.empty()) {
                     object.audioID = audio.CreateVoice(COM::Span<const uint8_t>(bytes.data(), bytes.size()), true, object.loops, object.volume);
                 }
                 if (object.audioID == VoiceID {}) {
@@ -684,7 +675,7 @@ void SceneMirror::UpdateLocalController(COM::IEngine& engine, SceneMirrorState& 
         .maxSlopeAngle = RadF {std::numbers::pi_v<float> / 4.0f},
     };
     const auto charRes        = sim.CreateCharacter(capsule, charRole);
-    state.localControllerBody = charRes.HasValue() ? charRes.value : Physics::CharacterID {};
+    state.localControllerBody = charRes.HasValue() ? charRes.Value() : Physics::CharacterID {};
     if (state.localControllerBody == Physics::CharacterID {}) {
         ZHLN::COM::LoggerView{engine.Logger()}.Warn("Could not create the local player CharacterVirtual body.");
         return;
@@ -716,8 +707,8 @@ void SceneMirror::UpdateLocalCharacterParts(COM::IEngine& engine, SceneMirrorSta
     // `bodyState` rather than `state`: in this file `state` is the session view.
     auto& sim = *engine.Simulation();
     const auto bodyStateResult = sim.BodyState(state.localControllerBody);
-    if (!bodyStateResult.HasValue() || !bodyStateResult.value.valid) return;
-    const auto& bodyState    = bodyStateResult.value;
+    if (!bodyStateResult.HasValue() || !bodyStateResult.Value().valid) return;
+    const auto& bodyState    = bodyStateResult.Value();
     const FVec3 rootPosition = bodyState.currentPosition.Cast<float>();
     const Quat  rootRotation = movement->orientation.Normalized();
     const FVec3 velocity     = sim.CharacterVelocity(state.localControllerBody);

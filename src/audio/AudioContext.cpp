@@ -18,10 +18,10 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
-#include <filesystem>
+#include <memory>
 #include <numbers>
 #include <string>
-#include <system_error>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -34,12 +34,58 @@
 
 namespace ZHLN {
 
+// A clip in the cache, in the two shapes the mixer plays.
+//
+// A Decompressed clip is decoded once, at CacheClip time, and every play binds
+// an ma_audio_buffer straight to that PCM; ma_audio_buffer does not copy the
+// samples, so holding this by shared_ptr is what keeps them alive for as long as
+// a sound refers to them. A Streamed clip keeps only the encoded bytes and each
+// voice decodes them itself, which is what streaming is for.
+struct DecodedClip {
+    std::vector<uint8_t> pcm {};
+    ma_format           format     = ma_format_f32;
+    uint32_t            channels   = 0;
+    uint32_t            sampleRate = 0;
+    ma_uint64           frameCount = 0;
+};
+
+struct CachedClip {
+    std::shared_ptr<const std::vector<uint8_t>> encoded;
+    std::shared_ptr<const DecodedClip>          decoded;
+};
+
 namespace {
 
 constexpr size_t SOUND_POOL_SIZE = 128;
 constexpr size_t BEEP_POOL_SIZE  = 64;
 constexpr size_t BURST_POOL_SIZE = 128;
 constexpr size_t SWEEP_POOL_SIZE = 128;
+
+// Decodes encoded clip bytes to interleaved f32 once. ma_decode_memory hands
+// back memory it owns, so it is copied into the clip and freed here; after this
+// the codec is out of the playback path entirely.
+[[nodiscard]] auto DecodeClipPCM(const std::vector<uint8_t>& encoded, uint32_t targetSampleRate) -> std::shared_ptr<const DecodedClip> {
+    ma_decoder_config decCfg     = ma_decoder_config_init(ma_format_f32, 0, targetSampleRate);
+    void*             pcm        = nullptr;
+    ma_uint64         frameCount = 0;
+    if (ma_decode_memory(encoded.data(), encoded.size(), &decCfg, &frameCount, &pcm) != MA_SUCCESS || pcm == nullptr || frameCount == 0) {
+        if (pcm != nullptr) {
+            ma_free(pcm, nullptr);
+        }
+        return nullptr;
+    }
+
+    auto        decoded     = std::make_shared<DecodedClip>();
+    decoded->format         = decCfg.format;
+    decoded->channels       = decCfg.channels;
+    decoded->sampleRate     = decCfg.sampleRate;
+    decoded->frameCount     = frameCount;
+    const auto  byteCount   = size_t(frameCount) * size_t(decCfg.channels) * size_t(ma_get_bytes_per_sample(decCfg.format));
+    const auto* pcmBytes    = static_cast<const uint8_t*>(pcm);
+    decoded->pcm.assign(pcmBytes, pcmBytes + byteCount);
+    ma_free(pcm, nullptr);
+    return decoded;
+}
 
 constexpr float    MIN_FREQUENCY            = 20.0f;
 constexpr float    MAX_CUTOFF_FREQUENCY     = 20000.0f;
@@ -55,14 +101,6 @@ constexpr uint64_t kIDIndexMask         = 0xFFFFFFFFull;
 constexpr float    kTwoPoleCompensation     = 1.55377397f; // 1 / sqrt(sqrt(2) - 1) so -3dB lands at cutoffHz
 constexpr float    kParamSmoothStep         = 0.004f;
 constexpr float    kDenormalFloor           = 1.0e-15f;
-
-[[nodiscard]] auto FileExistsNoThrow(const char* filepath) noexcept -> bool {
-    if (filepath == nullptr || filepath[0] == '\0') {
-        return false;
-    }
-    std::error_code ec;
-    return std::filesystem::exists(filepath, ec) && !ec;
-}
 
 [[nodiscard]] auto ComputeCascadeAlpha(float cutoffHz, uint32_t sampleRate) noexcept -> float {
     const float sr       = static_cast<float>(std::max(sampleRate, 8000u));
@@ -735,8 +773,10 @@ struct VoiceSlot {
     ma_sound               sound {};
     VoiceSendNode          sendNode {};
     ma_decoder             memoryDecoder {};
-    std::vector<uint8_t>   encodedBytes;
+    ma_audio_buffer        pcmBuffer {};
+    ClipRef                clip;
     bool                   hasMemoryDecoder = false;
+    bool                   hasPcmBuffer     = false;
 
     std::atomic<uint32_t> generation {1};
     std::atomic<bool>     inUse {false};
@@ -873,6 +913,17 @@ auto ComputeOcclusionDirectGain(const AudioOcclusionDesc& desc) noexcept -> floa
     return 1.0f - occ * (1.0f - floor);
 }
 
+// One transient one-shot. It owns a reference to the cached clip (never a copy
+// of its bytes) plus whichever data source the clip needed.
+struct OneShotClip {
+    ma_sound        sound {};
+    ma_audio_buffer pcmBuffer {};
+    ma_decoder      decoder {};
+    ClipRef         clip;
+    bool            hasPcmBuffer = false;
+    bool            hasDecoder   = false;
+};
+
 struct AudioContext::Impl {
     ma_resource_manager headlessResourceManager {};
     bool                hasHeadlessResourceManager = false;
@@ -887,12 +938,12 @@ struct AudioContext::Impl {
     ReverbAuxNode                       reverbNode {};
     AudioReverbConfig                   reverbConfig {};
 
-    ZHLN::ObjectPool<ma_sound, SOUND_POOL_SIZE>       soundPool;
+    ZHLN::ObjectPool<OneShotClip, SOUND_POOL_SIZE>    soundPool;
     ZHLN::ObjectPool<ProceduralBeep, BEEP_POOL_SIZE>  beepPool;
     ZHLN::ObjectPool<NoiseBurstData, BURST_POOL_SIZE> burstPool;
     ZHLN::ObjectPool<ToneSweepData, SWEEP_POOL_SIZE>  sweepPool;
 
-    std::vector<ma_sound*>       activeOneShots;
+    std::vector<OneShotClip*>    activeOneShots;
     std::vector<ProceduralBeep*> activeBeeps;
     std::vector<NoiseBurstData*> activeBursts;
     std::vector<ToneSweepData*>  activeSweeps;
@@ -902,8 +953,13 @@ struct AudioContext::Impl {
 
     std::vector<AudioEvent> eventQueue;
 
+    // Cached clips by AssetID: the whole of the engine's knowledge of audio
+    // content it did not synthesise itself. Shared, so a play costs a refcount.
+    std::unordered_map<uint64_t, ClipRef> clips;
+
     mutable ZHLN::Mutex busMutex {};
     mutable ZHLN::Mutex voiceMutex {};
+    mutable ZHLN::Mutex clipMutex {};
     ZHLN::Mutex         transientMutex {};
     ZHLN::Mutex         eventMutex {};
     ZHLN::Mutex         headlessJobMutex {};
@@ -1124,14 +1180,21 @@ struct AudioContext::Impl {
         slot.sendNode.targetReverbSend.store(wetSend, std::memory_order::relaxed);
     }
 
-    void TeardownVoiceSlotLocked(VoiceSlot& slot) noexcept {
-        ma_sound_uninit(&slot.sound);
+    void TeardownClipSourceLocked(VoiceSlot& slot) noexcept {
         if (slot.hasMemoryDecoder) {
             ma_decoder_uninit(&slot.memoryDecoder);
             slot.hasMemoryDecoder = false;
         }
-        slot.encodedBytes.clear();
-        slot.encodedBytes.shrink_to_fit();
+        if (slot.hasPcmBuffer) {
+            ma_audio_buffer_uninit(&slot.pcmBuffer);
+            slot.hasPcmBuffer = false;
+        }
+        slot.clip.reset();
+    }
+
+    void TeardownVoiceSlotLocked(VoiceSlot& slot) noexcept {
+        ma_sound_uninit(&slot.sound);
+        TeardownClipSourceLocked(slot);
         if (slot.sendNode.nodeInit) {
             ma_node_uninit(&slot.sendNode.base, nullptr);
             slot.sendNode.nodeInit = false;
@@ -1214,40 +1277,99 @@ struct AudioContext::Impl {
         slot.inUse.store(true, std::memory_order::release);
     }
 
+    static void ReleaseOneShotSource(OneShotClip& slot) noexcept {
+        if (slot.hasPcmBuffer) {
+            ma_audio_buffer_uninit(&slot.pcmBuffer);
+            slot.hasPcmBuffer = false;
+        }
+        if (slot.hasDecoder) {
+            ma_decoder_uninit(&slot.decoder);
+            slot.hasDecoder = false;
+        }
+        slot.clip.reset();
+    }
+
+    // Binds the cached clip to a pooled sound. Nothing is copied and nothing is
+    // decoded here for a Decompressed clip: the buffer points straight at the
+    // PCM the cache owns, and the refcount keeps it alive until the sound dies.
+    [[nodiscard]] bool InitOneShotClip(OneShotClip& slot, AssetID clip, ma_uint32 flags, ma_sound_group* group) {
+        ClipRef cached;
+        Lock(clipMutex, [&] -> void {
+            const auto it = clips.find(clip.raw);
+            if (it != clips.end()) {
+                cached = it->second;
+            }
+        });
+        if (cached == nullptr) {
+            return false;
+        }
+
+        ma_data_source* source = nullptr;
+        if (cached->decoded != nullptr) {
+            const auto&            pcm    = *cached->decoded;
+            ma_audio_buffer_config bufCfg = ma_audio_buffer_config_init(pcm.format, pcm.channels, pcm.frameCount, pcm.pcm.data(), nullptr);
+            if (ma_audio_buffer_init(&bufCfg, &slot.pcmBuffer) != MA_SUCCESS) {
+                return false;
+            }
+            slot.hasPcmBuffer = true;
+            source            = &slot.pcmBuffer;
+        } else if (cached->encoded != nullptr) {
+            ma_decoder_config decCfg = ma_decoder_config_init(ma_format_f32, 0, sampleRate);
+            if (ma_decoder_init_memory(cached->encoded->data(), cached->encoded->size(), &decCfg, &slot.decoder) != MA_SUCCESS) {
+                return false;
+            }
+            slot.hasDecoder = true;
+            source          = &slot.decoder;
+        } else {
+            return false;
+        }
+
+        slot.clip = std::move(cached);
+        if (ma_sound_init_from_data_source(&engine, source, flags, group, &slot.sound) != MA_SUCCESS) {
+            ReleaseOneShotSource(slot);
+            return false;
+        }
+        return true;
+    }
+
     void DispatchOneShot2D(const AudioEvent& ev) {
-        if (!initialized || !FileExistsNoThrow(ev.filepath.c_str())) {
+        if (!initialized) {
             return;
         }
-        auto*           sound = soundPool.Create();
+        auto*           slot  = soundPool.Create();
         ma_sound_group* group = ResolveGroupPtr(ev.bus);
-        if (ma_sound_init_from_file(&engine, ev.filepath.c_str(), MA_SOUND_FLAG_NO_SPATIALIZATION, group, nullptr, sound) == MA_SUCCESS) {
-            DrainHeadlessResourceManagerJobs();
-            ma_sound_set_volume(sound, std::max(0.0f, ev.volume));
-            ma_sound_set_pitch(sound, std::max(0.01f, ev.pitch));
-            ma_sound_start(sound);
-            Lock(transientMutex, [&] -> void { activeOneShots.push_back(sound); });
-        } else {
-            soundPool.Destroy(sound);
+        if (slot == nullptr || !InitOneShotClip(*slot, ev.clip, MA_SOUND_FLAG_NO_SPATIALIZATION, group)) {
+            if (slot != nullptr) {
+                soundPool.Destroy(slot);
+            }
+            return;
         }
+        DrainHeadlessResourceManagerJobs();
+        ma_sound_set_volume(&slot->sound, std::max(0.0f, ev.volume));
+        ma_sound_set_pitch(&slot->sound, std::max(0.01f, ev.pitch));
+        ma_sound_start(&slot->sound);
+        Lock(transientMutex, [&] -> void { activeOneShots.push_back(slot); });
     }
 
     void DispatchOneShot3D(const AudioEvent& ev) {
-        if (!initialized || !FileExistsNoThrow(ev.filepath.c_str())) {
+        if (!initialized) {
             return;
         }
-        auto*           sound = soundPool.Create();
+        auto*           slot  = soundPool.Create();
         ma_sound_group* group = ResolveGroupPtr(ev.bus);
-        if (ma_sound_init_from_file(&engine, ev.filepath.c_str(), 0, group, nullptr, sound) == MA_SUCCESS) {
-            DrainHeadlessResourceManagerJobs();
-            ma_sound_set_position(sound, ev.position.x, ev.position.y, ev.position.z);
-            ma_sound_set_volume(sound, std::max(0.0f, ev.volume));
-            ma_sound_set_pitch(sound, std::max(0.01f, ev.pitch));
-            ApplyMiniaudioAttenuation(sound, true, ev.attenuation);
-            ma_sound_start(sound);
-            Lock(transientMutex, [&] -> void { activeOneShots.push_back(sound); });
-        } else {
-            soundPool.Destroy(sound);
+        if (slot == nullptr || !InitOneShotClip(*slot, ev.clip, 0u, group)) {
+            if (slot != nullptr) {
+                soundPool.Destroy(slot);
+            }
+            return;
         }
+        DrainHeadlessResourceManagerJobs();
+        ma_sound_set_position(&slot->sound, ev.position.x, ev.position.y, ev.position.z);
+        ma_sound_set_volume(&slot->sound, std::max(0.0f, ev.volume));
+        ma_sound_set_pitch(&slot->sound, std::max(0.01f, ev.pitch));
+        ApplyMiniaudioAttenuation(&slot->sound, true, ev.attenuation);
+        ma_sound_start(&slot->sound);
+        Lock(transientMutex, [&] -> void { activeOneShots.push_back(slot); });
     }
 
     // NOLINTBEGIN(bugprone-easily-swappable-parameters)
@@ -1426,9 +1548,10 @@ AudioContext::AudioContext(const AudioConfig& cfg) : _impl(std::make_unique<Impl
 
 AudioContext::~AudioContext() {
     if (_impl != nullptr && _impl->initialized) {
-        for (auto* sound: _impl->activeOneShots) {
-            ma_sound_uninit(sound);
-            _impl->soundPool.Destroy(sound);
+        for (auto* slot: _impl->activeOneShots) {
+            ma_sound_uninit(&slot->sound);
+            Impl::ReleaseOneShotSource(*slot);
+            _impl->soundPool.Destroy(slot);
         }
         for (auto* burst: _impl->activeBursts) {
             ma_sound_uninit(&burst->sound);
@@ -1890,7 +2013,38 @@ auto AudioContext::CreateStreamVoice(
 }
 
 auto AudioContext::CreateVoice(std::span<const uint8_t> encodedBytes, const VoiceDesc& desc) -> VoiceID {
-    if (!_impl->initialized || encodedBytes.empty()) {
+    if (_impl == nullptr || !_impl->initialized || encodedBytes.empty()) {
+        return {};
+    }
+
+    // A caller that hands over bytes instead of a clip ID gets an uncached clip
+    // that lives as long as the voice. Hosts normally cache once and name an
+    // AssetID, which is what keeps bytes from being copied per play.
+    auto cached    = std::make_shared<CachedClip>();
+    cached->encoded = std::make_shared<const std::vector<uint8_t>>(encodedBytes.begin(), encodedBytes.end());
+    if (desc.playbackMode == AudioPlaybackMode::Decompressed) {
+        cached->decoded = DecodeClipPCM(*cached->encoded, _impl->sampleRate);
+    }
+    return CreateVoiceFromClip(std::move(cached), desc);
+}
+
+auto AudioContext::CreateVoice(AssetID clip, const VoiceDesc& desc) -> VoiceID {
+    if (_impl == nullptr || !clip.IsValid()) {
+        return {};
+    }
+
+    ClipRef cached;
+    Lock(_impl->clipMutex, [&] -> void {
+        const auto it = _impl->clips.find(clip.raw);
+        if (it != _impl->clips.end()) {
+            cached = it->second;
+        }
+    });
+    return CreateVoiceFromClip(std::move(cached), desc);
+}
+
+auto AudioContext::CreateVoiceFromClip(ClipRef clip, const VoiceDesc& desc) -> VoiceID {
+    if (_impl == nullptr || !_impl->initialized || clip == nullptr) {
         return {};
     }
 
@@ -1899,43 +2053,56 @@ auto AudioContext::CreateVoice(std::span<const uint8_t> encodedBytes, const Voic
     return Lock(_impl->voiceMutex, [&]() -> VoiceID {
         for (uint32_t i = 0; i < MAX_VOICE_SLOTS; ++i) {
             auto& slot = _impl->voiceSlots[i];
-            if (!slot.inUse.load(std::memory_order::relaxed)) {
-                slot.encodedBytes.assign(encodedBytes.begin(), encodedBytes.end());
+            if (slot.inUse.load(std::memory_order::relaxed)) {
+                continue;
+            }
 
+            // Decompressed clips bind their cached PCM (ma_audio_buffer does not
+            // copy it); streamed ones decode per voice. Either way the slot holds
+            // a reference to the cache entry, not a copy of it.
+            ma_data_source* source = nullptr;
+            if (clip->decoded != nullptr) {
+                const auto&            pcm    = *clip->decoded;
+                ma_audio_buffer_config bufCfg = ma_audio_buffer_config_init(pcm.format, pcm.channels, pcm.frameCount, pcm.pcm.data(), nullptr);
+                if (ma_audio_buffer_init(&bufCfg, &slot.pcmBuffer) != MA_SUCCESS) {
+                    return {};
+                }
+                slot.hasPcmBuffer = true;
+                source            = &slot.pcmBuffer;
+            } else if (clip->encoded != nullptr) {
                 ma_decoder_config decCfg = ma_decoder_config_init(ma_format_f32, 0, _impl->sampleRate);
-                if (ma_decoder_init_memory(slot.encodedBytes.data(), slot.encodedBytes.size(), &decCfg, &slot.memoryDecoder) != MA_SUCCESS) {
-                    slot.encodedBytes.clear();
+                if (ma_decoder_init_memory(clip->encoded->data(), clip->encoded->size(), &decCfg, &slot.memoryDecoder) != MA_SUCCESS) {
                     return {};
                 }
                 slot.hasMemoryDecoder = true;
-
-                if (!_impl->PrepareVoiceSendNodeLocked(slot, resolvedBus, desc)) {
-                    ma_decoder_uninit(&slot.memoryDecoder);
-                    slot.hasMemoryDecoder = false;
-                    slot.encodedBytes.clear();
-                    return {};
-                }
-
-                ma_sound_config soundCfg                = ma_sound_config_init_2(&_impl->engine);
-                soundCfg.pDataSource                    = &slot.memoryDecoder;
-                soundCfg.flags                          = desc.spatialized ? 0u : static_cast<ma_uint32>(MA_SOUND_FLAG_NO_SPATIALIZATION);
-                soundCfg.pInitialAttachment             = &slot.sendNode.base;
-                soundCfg.initialAttachmentInputBusIndex = 0;
-                soundCfg.isLooping                      = desc.looping ? MA_TRUE : MA_FALSE;
-
-                if (ma_sound_init_ex(&_impl->engine, &soundCfg, &slot.sound) != MA_SUCCESS) {
-                    ma_node_uninit(&slot.sendNode.base, nullptr);
-                    slot.sendNode.nodeInit = false;
-                    ma_decoder_uninit(&slot.memoryDecoder);
-                    slot.hasMemoryDecoder = false;
-                    slot.encodedBytes.clear();
-                    return {};
-                }
-
-                _impl->FinalizeVoiceSlotStateLocked(slot, i, resolvedBus, desc);
-                const uint32_t gen = slot.generation.load(std::memory_order::relaxed);
-                return VoiceID {PackID(i, gen)};
+                source                = &slot.memoryDecoder;
+            } else {
+                return {};
             }
+            slot.clip = std::move(clip);
+
+            if (!_impl->PrepareVoiceSendNodeLocked(slot, resolvedBus, desc)) {
+                _impl->TeardownClipSourceLocked(slot);
+                return {};
+            }
+
+            ma_sound_config soundCfg                = ma_sound_config_init_2(&_impl->engine);
+            soundCfg.pDataSource                    = source;
+            soundCfg.flags                          = desc.spatialized ? 0u : static_cast<ma_uint32>(MA_SOUND_FLAG_NO_SPATIALIZATION);
+            soundCfg.pInitialAttachment             = &slot.sendNode.base;
+            soundCfg.initialAttachmentInputBusIndex = 0;
+            soundCfg.isLooping                      = desc.looping ? MA_TRUE : MA_FALSE;
+
+            if (ma_sound_init_ex(&_impl->engine, &soundCfg, &slot.sound) != MA_SUCCESS) {
+                ma_node_uninit(&slot.sendNode.base, nullptr);
+                slot.sendNode.nodeInit = false;
+                _impl->TeardownClipSourceLocked(slot);
+                return {};
+            }
+
+            _impl->FinalizeVoiceSlotStateLocked(slot, i, resolvedBus, desc);
+            const uint32_t gen = slot.generation.load(std::memory_order::relaxed);
+            return VoiceID {PackID(i, gen)};
         }
         return {};
     });
@@ -2453,16 +2620,57 @@ void AudioContext::ProcessAudioFades(float dt) {
     });
 }
 
+void AudioContext::CacheClip(AssetID clip, std::span<const uint8_t> encodedBytes, AudioPlaybackMode mode) {
+    if (_impl == nullptr || !clip.IsValid() || encodedBytes.empty()) {
+        return;
+    }
+
+    auto cached     = std::make_shared<CachedClip>();
+    cached->encoded = std::make_shared<const std::vector<uint8_t>>(encodedBytes.begin(), encodedBytes.end());
+    if (mode == AudioPlaybackMode::Decompressed) {
+        // Decode once, here: a one-shot or a voice then binds PCM and never
+        // touches the codec again. The encoded copy is dropped when that works.
+        cached->decoded = DecodeClipPCM(*cached->encoded, _impl->sampleRate);
+        if (cached->decoded != nullptr) {
+            cached->encoded.reset();
+        }
+    }
+
+    Lock(_impl->clipMutex, [&] -> void { _impl->clips[clip.raw] = std::move(cached); });
+}
+
+void AudioContext::ReleaseClip(AssetID clip) {
+    if (_impl == nullptr) {
+        return;
+    }
+    Lock(_impl->clipMutex, [&] -> void { _impl->clips.erase(clip.raw); });
+}
+
+void AudioContext::ClearClips() {
+    if (_impl == nullptr) {
+        return;
+    }
+    Lock(_impl->clipMutex, [&] -> void { _impl->clips.clear(); });
+}
+
+auto AudioContext::HasClip(AssetID clip) const noexcept -> bool {
+    if (_impl == nullptr || !clip.IsValid()) {
+        return false;
+    }
+    return Lock(_impl->clipMutex, [&]() -> bool { return _impl->clips.contains(clip.raw); });
+}
+
 void AudioContext::CleanupFinishedSounds() {
     if (!_impl->initialized) {
         return;
     }
 
     Lock(_impl->transientMutex, [&] -> void {
-        std::erase_if(_impl->activeOneShots, [&](ma_sound* sound) -> bool {
-            if (ma_sound_is_playing(sound) == MA_FALSE) {
-                ma_sound_uninit(sound);
-                _impl->soundPool.Destroy(sound);
+        std::erase_if(_impl->activeOneShots, [&](OneShotClip* slot) -> bool {
+            if (ma_sound_is_playing(&slot->sound) == MA_FALSE) {
+                ma_sound_uninit(&slot->sound);
+                Impl::ReleaseOneShotSource(*slot);
+                _impl->soundPool.Destroy(slot);
                 return true;
             }
             return false;

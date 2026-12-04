@@ -9,7 +9,9 @@
 #include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
+#include <Zahlen/COM/PluginServices.hpp>
 #include <new>
+#include <type_traits>
 
 namespace {
 
@@ -30,11 +32,11 @@ class FreeCamPlugin final : public COM::Implements<FreeCamPlugin, COM::IAppLayer
                 _appliedCustom = true;
             }
         }
-        return {};
+        return COM::Success;
     }
 
     auto OnTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     auto OnBeforeRender(COM::IEngine* engine, float dt) noexcept -> COM::Result<void> override {
@@ -47,11 +49,11 @@ class FreeCamPlugin final : public COM::Implements<FreeCamPlugin, COM::IAppLayer
             }
         }
         FreeCam::Step(*engine, dt);
-        return {};
+        return COM::Success;
     }
 
     auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
-        return {};
+        return COM::Success;
     }
 
     void OnStop(COM::IEngine* engine) noexcept override {
@@ -75,13 +77,19 @@ namespace ZHLN::COM {
 ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
     FreeCam::Component knobs {};
     bool               hasKnobs = false;
-    const auto         checked  = DispatchInChain<FreeCam::Component>(
-        config, [&](const FreeCam::Component& value) noexcept {
-            knobs    = value;
-            hasKnobs = true;
+    [[maybe_unused]] PluginServices services {};
+    const auto         checked  = DispatchInChain<FreeCam::Component, PluginServices>(
+        config,
+        [&]<typename T>(const T& value) noexcept {
+            if constexpr (std::is_same_v<T, PluginServices>) {
+                services = value;
+            } else {
+                knobs    = value;
+                hasKnobs = true;
+            }
         });
     if (!checked.HasValue()) {
-        return checked.error;
+        return checked.Error();
     }
     auto* instance = new (std::nothrow) FreeCamPlugin(knobs, hasKnobs);
     if (instance == nullptr) {

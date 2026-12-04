@@ -41,7 +41,7 @@ struct TaskSystemTestSuite {
     ZHLN::TaskSystem::Scope _tasks {2, 32, ZHLN::kMinimumFiberStackSize};
 
     struct Tests {
-        std::expected<void, ZHLN::ErrorCode> lifecycle_is_idempotent_and_can_restart() {
+        std::expected<void, ZHLN::Test::TestFailure> lifecycle_is_idempotent_and_can_restart() {
             namespace tasks = ZHLN::TaskSystem;
             constexpr uint32_t workerThreads = 2;
             constexpr uint32_t fibers = 32;
@@ -139,7 +139,7 @@ struct TaskSystemTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> dispatch_and_wait() {
+        std::expected<void, ZHLN::Test::TestFailure> dispatch_and_wait() {
             std::atomic<int>          accum {0};
             ZHLN::TaskSystem::Counter counter;
 
@@ -168,7 +168,7 @@ struct TaskSystemTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> background_dispatch_runs_only_on_worker_slots() {
+        std::expected<void, ZHLN::Test::TestFailure> background_dispatch_runs_only_on_worker_slots() {
             struct Probe {
                 uint32_t workerIndex = 0;
                 std::atomic<bool> completed {false};
@@ -194,7 +194,7 @@ struct TaskSystemTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> parallel_invoke_joins_stack_callables() {
+        std::expected<void, ZHLN::Test::TestFailure> parallel_invoke_joins_stack_callables() {
             std::atomic<uint32_t> total {0};
             const auto add = [&](uint32_t value) { total.fetch_add(value, std::memory_order_relaxed); };
             const ZHLN::FunctionRef<void(uint32_t) const> view {add};
@@ -216,7 +216,7 @@ struct TaskSystemTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> parallel_for_processing() {
+        std::expected<void, ZHLN::Test::TestFailure> parallel_for_processing() {
             constexpr size_t arraySize = 512;
             std::vector<int> data(arraySize, 0);
 
@@ -236,7 +236,7 @@ struct TaskSystemTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> nested_parallel_for_survives_fiber_pool_saturation() {
+        std::expected<void, ZHLN::Test::TestFailure> nested_parallel_for_survives_fiber_pool_saturation() {
             constexpr size_t      outerTaskCount = 24;
             constexpr size_t      innerTaskCount = 64;
             std::atomic<uint32_t> completed {0};
@@ -266,7 +266,7 @@ struct TaskSystemTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::ErrorCode> work_stealing_imbalanced_chunks() {
+        std::expected<void, ZHLN::Test::TestFailure> work_stealing_imbalanced_chunks() {
             constexpr uint32_t    itemCount = 256;
             std::atomic<uint32_t> processed {0};
 

@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <format>
 #include <memory>
 #include <optional>
 #include <print>
@@ -37,8 +38,9 @@ auto SharedCrashState() -> CrashState& {
 
 // Process commands are host-owned: no flag handler lives in the engine, and
 // the tokenizer remains useful to non-engine utilities without linking Vulkan.
-auto ParseEngineConfig(std::span<char* const> args, EngineConfig& config, std::span<const CliFlag> extraFlags, CliParseConfig parseConfig)
-    -> std::expected<EngineCliResult, ErrorCode> {
+auto ParseEngineConfig(
+    std::span<char* const> args, EngineConfig& config, std::span<const CliFlag> extraFlags, CliParseConfig parseConfig
+) -> std::expected<EngineCliResult, CliFailure> {
     // Environment defaults are applied to the same config as reflected flags.
     // CLI values, when present, have the final say.
     if (const char* env = std::getenv("ZHLN_VALIDATION")) {
@@ -109,7 +111,11 @@ auto ParseEngineConfig(std::span<char* const> args, EngineConfig& config, std::s
     }
     if (!parsed->helpRequested && !parsed->versionRequested && !graphRequested &&
         (config.width == 0 || config.height == 0 || config.width > 16384 || config.height > 16384)) {
-        return std::unexpected(CommandLineError::InvalidValue);
+        // The size is runtime data, and it is the whole subject of this verdict.
+        return std::unexpected(CliFailure {
+            .code  = CommandLineError::InvalidValue,
+            .token = std::format("{}x{}", config.width, config.height),
+        });
     }
     return EngineCliResult {
         .helpRequested    = parsed->helpRequested,

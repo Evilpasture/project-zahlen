@@ -8,7 +8,7 @@
 #include "vulkan/VulkanLog.hpp"
 #include "vulkan/diagnostics/GPUDiagnostics.hpp"
 #include "vulkan/diagnostics/GpuProfiler.hpp"
-#include <Zahlen/Error.hpp>
+#include <core/Error.hpp>
 #include <Zahlen/Log.hpp>
 #include <cstdlib>
 #include <vector>
@@ -121,7 +121,7 @@ RenderContext::RenderContext(PrivateToken, std::unique_ptr<Impl> impl) noexcept:
 #pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
 #endif
 
-auto RenderContext::Create(PresentationTarget& target, const EngineConfig& cfg) noexcept
+auto RenderContext::Create(PresentationTarget& target, const RendererConfig& cfg, const Extent2D requestedExtent) noexcept
     -> std::expected<std::unique_ptr<RenderContext>, ErrorCode> {
     auto impl               = std::make_unique<Impl>(target);
 
@@ -150,8 +150,10 @@ auto RenderContext::Create(PresentationTarget& target, const EngineConfig& cfg) 
         })
         .and_then([&]() -> std::expected<void, ErrorCode> {
             if (mode == PresentationMode::OffscreenOnly || mode == PresentationMode::HostBlit) {
-                width  = 1280;
-                height = 720;
+                // Nothing to negotiate with: fall back to the size the host asked
+                // for, and only then to a default.
+                width  = static_cast<int>(requestedExtent.width != 0 ? requestedExtent.width : 1280);
+                height = static_cast<int>(requestedExtent.height != 0 ? requestedExtent.height : 720);
                 if (const Extent2D fb = target.GetFramebufferExtent(); fb.width > 0 && fb.height > 0) {
                     width  = static_cast<int>(fb.width);
                     height = static_cast<int>(fb.height);
@@ -239,7 +241,7 @@ auto RenderContext::Create(PresentationTarget& target, const EngineConfig& cfg) 
                                         break;
                                 }
                             }
-                            impl->diagnostics.gpuDiagnostics.Create(impl->ctx, {.crashDumpPath = cfg.crashDumpPath});
+                            impl->diagnostics.gpuDiagnostics.Create(impl->ctx, {.onVendorBinary = cfg.crashDumpSink, .onVendorBinaryUser = cfg.crashDumpSinkUser});
                         });
                 });
         })
