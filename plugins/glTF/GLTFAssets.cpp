@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "GLTFAssets.hpp"
 #include <Zahlen/COM/IAssetLibrary.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <algorithm>
 #include <array>
@@ -20,15 +21,15 @@ namespace {
 
 struct Pending {
     COM::IGraphicsDevice&   graphics;
-    std::vector<MeshID>     meshes;
+    std::vector<MeshBuffers> meshes;
     std::vector<MaterialID> materials;
     std::vector<TextureID>  textures;
     bool                    committed = false;
     ~Pending() {
         if (committed)
             return;
-        for (const auto mesh: meshes)
-            graphics.DestroyMesh(mesh);
+        for (const auto& mesh: meshes)
+            MeshUpload::Destroy(graphics, mesh);
         for (const auto mat: materials)
             graphics.UnregisterMaterial(mat);
         for (const auto texture: textures)
@@ -178,17 +179,17 @@ auto UploadImpl(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, cons
     std::vector<CollisionAssetID> collisions;
     for (size_t i = 0; i < document.primitives.size(); ++i) {
         const auto& p = document.primitives[i];
-        auto streams  = COM::MeshStreamsDesc {
-            .positions     = p.positions,
-            .tangentFrames = p.tangentFrames,
-            .surfaces      = p.surfaces,
-            .skin          = p.skins,
-        };
-        streams.SetIndices32(p.indices);
-        const auto mesh = graphics.UploadMesh(streams, options.buildBLAS);
-        if (!mesh.HasValue())
-            return std::unexpected(MapComError(mesh.Error()));
-        pending.meshes.push_back(mesh.Value());
+        // The importer owns what it decoded: it uploads the streams itself and
+        // keeps the buffers, so there is nothing to register and nothing to
+        // resolve later.
+        const auto mesh = MeshUpload::Upload(
+            graphics,
+            MeshUpload::Streams::Indexed32(p.positions, p.indices, p.tangentFrames, p.surfaces, p.skins),
+            MeshUpload::Options {.buildBLAS = options.buildBLAS}
+        );
+        if (!mesh.Valid())
+            return std::unexpected(ImportError::UploadFailed);
+        pending.meshes.push_back(mesh);
         auto desc = p.material;
         for (const auto& binding: p.textures)
             BindMaterialSlotTexture(desc, binding.slot, textures[binding.imageIndex]);

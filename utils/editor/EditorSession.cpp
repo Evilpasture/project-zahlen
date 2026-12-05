@@ -11,6 +11,8 @@
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Engine/Components.hpp>
+#include <Zahlen/Engine/SceneSpawn.hpp>
+#include <Zahlen/Render/GeometryPrimitives.hpp>
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -111,9 +113,8 @@ void Session::ReleaseFallbackMeshes(COM::IEngine& engine) {
     const uint64_t gen      = engine.DeviceGeneration();
     for (auto& [key, entry]: _fallbackMeshes) {
         (void)key;
-        if (entry.mesh != MeshID {} && entry.generation == gen) {
-            graphics.UnregisterMesh(entry.assetID);
-            graphics.DestroyMesh(entry.mesh);
+        if (entry.mesh.Valid() && entry.generation == gen) {
+            ZHLN::MeshUpload::Destroy(graphics, entry.mesh);
         }
     }
     _fallbackMeshes.clear();
@@ -129,9 +130,8 @@ auto Session::RefreshPrimitives(COM::IEngine& engine) -> std::expected<void, Ses
         const Entity entity = Entity::Unpack(entry.first);
         if (entities.IsAlive(entity) && !entities.Get<Components::PendingDestroy>(entity))
             return false;
-        if (entry.second.mesh != MeshID {} && entry.second.generation == gen) {
-            graphics.UnregisterMesh(entry.second.assetID);
-            graphics.DestroyMesh(entry.second.mesh);
+        if (entry.second.mesh.Valid() && entry.second.generation == gen) {
+            ZHLN::MeshUpload::Destroy(graphics, entry.second.mesh);
         }
         return true;
     });
@@ -160,42 +160,49 @@ auto Session::RefreshPrimitives(COM::IEngine& engine) -> std::expected<void, Ses
             it->second.roughness = pbr->roughness;
             it->second.metallic  = pbr->metallic;
         }
-        if (!graphics.FindMesh(binding->meshAsset).HasValue()) {
+        if (!binding->buffers.Valid()) {
             auto& fallback = _fallbackMeshes[entity.Pack()];
             if (fallback.generation != gen) {
                 fallback.mesh = {};
             }
-            if (fallback.mesh == MeshID {}) {
-                COM::Result<MeshID> result = COM::Error::InvalidArgument;
+            if (!fallback.mesh.Valid()) {
+                // The editor composes a fallback mesh from CPU geometry: the
+                // generator produces streams, the device uploads them, and this
+                // file keeps the handle for as long as the entity lives.
+                ZHLN::GeometryPrimitives::MeshData geometry;
                 switch (source.shape) {
                     case Scene::ShapeKind::Box:
-                        result = graphics.CreateMesh(COM::InChain(COM::BoxMeshDesc {.halfExtents = source.halfExtents}), _buildBLAS);
+                        geometry = ZHLN::GeometryPrimitives::MakeBox(source.halfExtents);
                         break;
                     case Scene::ShapeKind::Plane:
-                        result = graphics.CreateMesh(COM::InChain(COM::PlaneMeshDesc {.extent = source.extent}), _buildBLAS);
+                        geometry = ZHLN::GeometryPrimitives::MakePlane(source.extent);
                         break;
                     case Scene::ShapeKind::Sphere:
-                        result = graphics.CreateMesh(COM::InChain(COM::SphereMeshDesc {.radius = source.extent}), _buildBLAS);
+                        geometry = ZHLN::GeometryPrimitives::MakeSphere(source.extent);
                         break;
                     case Scene::ShapeKind::Cylinder:
-                        result = graphics.CreateMesh(
-                            COM::InChain(COM::CylinderMeshDesc {.radius = source.extent, .height = source.halfExtents.y * 2}), _buildBLAS
-                        );
+                        geometry = ZHLN::GeometryPrimitives::MakeCylinder(source.extent, source.halfExtents.y * 2);
                         break;
                     case Scene::ShapeKind::Cone:
-                        result = graphics.CreateMesh(
-                            COM::InChain(COM::ConeMeshDesc {.radius = source.extent, .height = source.halfExtents.y * 2}), _buildBLAS
-                        );
+                        geometry = ZHLN::GeometryPrimitives::MakeCone(source.extent, source.halfExtents.y * 2);
                         break;
                     default:
                         break;
                 }
-                if (!result.HasValue())
-                    return std::unexpected(SessionFailure::From(result.Error()));
-                fallback = {.assetID = binding->meshAsset, .mesh = result.Value(), .generation = gen};
+                if (geometry.Empty())
+                    return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
+                fallback.mesh       = ZHLN::MeshUpload::Upload(
+                    graphics,
+                    ZHLN::MeshUpload::Streams::Indexed32(geometry.positions, geometry.indices, geometry.tangentFrames, geometry.surfaces),
+                    ZHLN::MeshUpload::Options {.buildBLAS = _buildBLAS}
+                );
+                fallback.generation = gen;
+                if (!fallback.mesh.Valid())
+                    return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
             }
-            if (const auto reg = graphics.RegisterMesh(binding->meshAsset, fallback.mesh); !reg.HasValue())
-                return std::unexpected(SessionFailure::From(reg.Error()));
+            // The entity draws the fallback from now on: the component is where
+            // a mesh lives, so this is the whole of "publish it".
+            binding->buffers = fallback.mesh;
         }
         if (!material.HasValue()) {
             const auto& saved = it->second;
@@ -241,23 +248,38 @@ auto Session::SpawnShape(COM::IEngine& engine, int kind, FVec3 position) -> std:
     if (kind < 0 || kind > 4 || !std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z))
         return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
     const Physics::Pose pose {.position = position.Cast<double>()};
-    auto&       assets  = *engine.Assets();
-    Entity created {};
+    auto               scene = ZHLN::SceneSpawn::CtxOf(engine);
+    const auto         options = ZHLN::SceneSpawn::MeshOptions {.pose = pose, .buildBLAS = _buildBLAS};
+    Entity             created {};
     switch (kind) {
         case 0:
-            created = assets.SpawnVisualRaw(COM::InChain(COM::BoxMeshDesc {.halfExtents = {.5f, .5f, .5f}}, pose), _buildBLAS);
+            created = ZHLN::SceneSpawn::Visual(
+                scene, ZHLN::GeometryPrimitives::MakeBox(FVec3 {0.5f, 0.5f, 0.5f}), options, COM::MaterialConfig::Basic()
+            );
             break;
         case 1:
-            created = assets.SpawnVisualRaw(COM::InChain(COM::PlaneMeshDesc {.extent = 2}, pose), _buildBLAS);
+            created = ZHLN::SceneSpawn::Visual(
+                scene, ZHLN::GeometryPrimitives::MakePlane(2.0f), options,
+                COM::MaterialConfig::Basic()
+            );
             break;
         case 2:
-            created = assets.SpawnVisualRaw(COM::InChain(COM::SphereMeshDesc {.radius = .5f}, pose), _buildBLAS);
+            created = ZHLN::SceneSpawn::Visual(
+                scene, ZHLN::GeometryPrimitives::MakeSphere(0.5f), options,
+                COM::MaterialConfig::Basic()
+            );
             break;
         case 3:
-            created = assets.SpawnVisualRaw(COM::InChain(COM::CylinderMeshDesc {.radius = .5f, .height = 1}, pose), _buildBLAS);
+            created = ZHLN::SceneSpawn::Visual(
+                scene, ZHLN::GeometryPrimitives::MakeCylinder(0.5f, 1.0f),
+                options, COM::MaterialConfig::Basic()
+            );
             break;
         case 4:
-            created = assets.SpawnVisualRaw(COM::InChain(COM::ConeMeshDesc {.radius = .5f, .height = 1}, pose), _buildBLAS);
+            created = ZHLN::SceneSpawn::Visual(
+                scene, ZHLN::GeometryPrimitives::MakeCone(0.5f, 1.0f),
+                options, COM::MaterialConfig::Basic()
+            );
             break;
     }
     if (!created.IsValid())

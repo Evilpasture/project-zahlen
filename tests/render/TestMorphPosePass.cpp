@@ -52,6 +52,7 @@
 #include <Animation/Components.hpp>
 #include <Animation/PrefabRig.hpp>
 #include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
@@ -166,7 +167,7 @@ struct MorphPosePassSuite {
         }
 
         auto&              rc              = *engine.Graphics();
-        const ZHLN::MeshID box             = ZHLN::Test::Scene::MakeBoxMesh(rc, {0.6f, 0.6f, 0.6f});
+        const ZHLN::MeshBuffers box             = ZHLN::Test::Scene::MakeBoxMesh(rc, {0.6f, 0.6f, 0.6f});
         constexpr uint32_t kBoxVertexCount = 36u;
 
         std::vector<float> deltas(static_cast<size_t>(kBoxVertexCount) * kMorphTargets * 4, 0.0f);

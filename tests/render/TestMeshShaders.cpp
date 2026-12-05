@@ -13,6 +13,7 @@
 // expose mesh shading, so this binary stays green on lavapipe/older hardware.
 
 #include <Zahlen/Math/Angles.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Vec4.hpp>
 #include <Zahlen/Math/Vec3.hpp>
@@ -342,7 +343,7 @@ struct MeshShaderTestSuite {
 
             struct Case {
                 const char*  name;
-                ZHLN::MeshID mesh;
+                ZHLN::MeshBuffers mesh;
             };
 
             const std::array<Case, 3> cases = {
@@ -351,16 +352,14 @@ struct MeshShaderTestSuite {
                 Case {.name = "cone", .mesh = ZHLN::Test::Scene::MakeConeMesh(*engine->Graphics(), 0.5f, 1.0f)},
             };
 
+            // The uploads are the mesh: there is no registry to round-trip
+            // through, so the check is that each set came back whole.
             bool allOk = true;
             for (const auto& c: cases) {
-                allOk &= ZHLN::Test::ExpectTrue(c.mesh.IsValid());
-                const auto probeId = ZHLN::HashAssetID(std::string("meshlet_probe_") + c.name);
-                allOk &= ZHLN::Test::ExpectTrue(rc.RegisterMesh(probeId, c.mesh).HasValue());
-                allOk &= ZHLN::Test::ExpectEq(rc.GetMesh(probeId).ValueOr(ZHLN::MeshID {}), c.mesh);
-                rc.UnregisterMesh(probeId);
+                allOk &= ZHLN::Test::ExpectTrue(c.mesh.Valid());
             }
             for (const auto& c: cases) {
-                rc.DestroyMesh(c.mesh); // directly inspected meshes were never retained as assets
+                ZHLN::MeshUpload::Destroy(rc, c.mesh);
             }
 
             if (!allOk) {
@@ -857,9 +856,8 @@ struct MeshShaderTestSuite {
                     {},
                     ZHLN::Quat::FromAxisAngle(ZHLN::FVec3::UnitX(), ZHLN::RadF{-std::numbers::pi_v<float> * 0.5f})
                 );
-                const auto part = reg.Get<ZHLN::Components::MeshComponent>(plane);
-                const auto mesh = part ? rc.GetMesh(part->meshAsset) : ZHLN::COM::Option<ZHLN::MeshID> {};
-                return ZHLN::Test::ExpectTrue(mesh.HasValue() && mesh->IsValid());
+                const auto* part = reg.Get<ZHLN::Components::MeshComponent>(plane);
+                return ZHLN::Test::ExpectTrue(part != nullptr && part->buffers.Valid());
             };
 
             auto capture = [](ZHLN::COM::IEngine& engine, const char* path) -> Image { return ZHLN::Test::Headless::Capture(engine, path); };

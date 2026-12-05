@@ -30,7 +30,6 @@ set(RAW_ENGINE_SOURCES
     SystemWiring.cpp
     Hierarchy.cpp
     PrefabFactory.cpp
-    MeshBuilder.cpp
     Meshlet.cpp
     AssetManager.cpp
     Platform.cpp

@@ -17,13 +17,20 @@
 #include <Zahlen/Core/LogLevel.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Engine/Components.hpp>
+#include <Zahlen/Engine/SceneSpawn.hpp>
 #include <Zahlen/HostAssets.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Physics/PhysicsShapes.hpp>
 #include <Zahlen/Physics/PhysicsValues.hpp>
+#include <Zahlen/Render/GeometryPrimitives.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
+#include <algorithm>
+#include <array>
+#include <initializer_list>
+#include <bit>
+#include <cmath>
 #include <utility>
 
 namespace {
@@ -32,6 +39,8 @@ class ForwardingGraphicsProbe final: public ZHLN::COM::IGraphicsDevice {
   public:
     ZHLN::COM::IGraphicsDevice& next;
     bool                        failMaterial     = false;
+    // A mesh is a buffer set now, so "how many meshes were created" is
+    // "how many vertex streams were uploaded".
     uint32_t                    createdMeshes    = 0;
     uint32_t                    destroyedMeshes  = 0;
     uint32_t                    createdTextures  = 0;
@@ -88,9 +97,13 @@ class ForwardingGraphicsProbe final: public ZHLN::COM::IGraphicsDevice {
         ZHLN::COM::Span<const std::byte>  initialData,
         uint32_t                          stride
     ) noexcept -> ZHLN::COM::Result<ZHLN::BufferID> override {
-        return next.CreateBuffer(usage, initialData, stride);
+        const auto created = next.CreateBuffer(usage, initialData, stride);
+        if (created.HasValue() && usage == ZHLN::BufferUsage::Vertex)
+            ++createdMeshes;
+        return created;
     }
     void DestroyBuffer(ZHLN::BufferID handle) noexcept override {
+        ++destroyedMeshes;
         next.DestroyBuffer(handle);
     }
     auto UpdateBuffer(ZHLN::BufferID handle, ZHLN::COM::Span<const std::byte> data) noexcept
@@ -192,38 +205,9 @@ class ForwardingGraphicsProbe final: public ZHLN::COM::IGraphicsDevice {
         next.UnregisterMaterial(id);
     }
 
-    auto CreateMesh(const ZHLN::COM::ChainInNode* buildChain, bool buildBLAS) noexcept
-        -> ZHLN::COM::Result<ZHLN::MeshID> override {
-        const auto result = next.CreateMesh(buildChain, buildBLAS);
-        if (result.HasValue())
-            ++createdMeshes;
-        return result;
-    }
-    auto CreateTetrahedronMesh(bool buildBLAS) noexcept
-        -> ZHLN::COM::Result<ZHLN::MeshID> override {
-        const auto result = next.CreateTetrahedronMesh(buildBLAS);
-        if (result.HasValue())
-            ++createdMeshes;
-        return result;
-    }
-    void DestroyMesh(ZHLN::MeshID mesh) noexcept override {
-        ++destroyedMeshes;
-        next.DestroyMesh(mesh);
-    }
-    auto RegisterMesh(ZHLN::AssetID id, ZHLN::MeshID mesh) noexcept -> ZHLN::COM::Result<void> override {
-        return next.RegisterMesh(id, mesh);
-    }
-    auto GetMesh(ZHLN::AssetID id) const noexcept -> ZHLN::COM::Option<ZHLN::MeshID> override {
-        return next.GetMesh(id);
-    }
-    void UnregisterMesh(ZHLN::AssetID id) noexcept override {
-        next.UnregisterMesh(id);
-    }
-    auto BuildMeshBLAS(ZHLN::MeshID mesh) noexcept -> ZHLN::COM::Result<void> override {
-        return next.BuildMeshBLAS(mesh);
-    }
-    void SetMeshVertexCount(ZHLN::MeshID mesh, uint32_t vertexCount) noexcept override {
-        next.SetMeshVertexCount(mesh, vertexCount);
+    auto BuildBufferBLAS(ZHLN::BufferID positions, uint32_t vertexCount, ZHLN::BufferID indices, uint32_t indexCount) noexcept
+        -> ZHLN::COM::Result<void> override {
+        return next.BuildBufferBLAS(positions, vertexCount, indices, indexCount);
     }
 
     auto AllocateJoints(uint32_t count) noexcept -> ZHLN::COM::Result<uint32_t> override {
@@ -788,8 +772,29 @@ auto AddPointLight(COM::IEngine& engine, const PointLightSetup& light) -> Entity
     return AddLight(engine, setup);
 }
 
+// --- Caller-side composition -------------------------------------------------
+//
+// IAssetLibrary spawns nothing any more, so a fixture that wants a box builds the
+// box's streams, uploads them and composes the entity -- ZHLN::SceneSpawn is that
+// sequence written once, header-only, for the callers that want it.
+namespace {
+
+auto SpawnOptions(Physics::Pose pose, DrawFlags flags, float cullRadius = -1.0f) -> SceneSpawn::MeshOptions {
+    return SceneSpawn::MeshOptions {.pose = pose, .flags = flags, .cullRadius = cullRadius};
+}
+
+auto DefaultMaterial() -> COM::MaterialConfig {
+    return COM::MaterialConfig::Basic();
+}
+
+} // namespace
+
 auto AddFloor(COM::IEngine& engine, float extent, FVec4 color) -> Entity {
-    return engine.Assets()->SpawnVisual(COM::PlaneMeshDesc {.extent = extent}, COM::MaterialConfig::Basic(color));
+    auto ctx = SceneSpawn::CtxOf(engine);
+    return SceneSpawn::Visual(
+        ctx, GeometryPrimitives::MakePlane(extent),
+        SpawnOptions({}, DrawFlags::None), COM::MaterialConfig::Basic(color)
+    );
 }
 
 auto AddFloor(
@@ -800,13 +805,14 @@ auto AddFloor(
     DVec3         position,
     Quat          rotation
 ) -> Entity {
-    return engine.Assets()
-        ->SpawnVisual(
-            COM::PlaneMeshDesc {.extent = extent},
-            COM::MaterialConfig::Basic(color),
-            Physics::Pose {.position = position, .rotation = rotation},
-            material
-        );
+    // An explicit material ID wins over the colour: the caller named the
+    // material, and a tint on top of it would be a second source of truth.
+    (void)color;
+    auto ctx = SceneSpawn::CtxOf(engine);
+    return SceneSpawn::Visual(
+        ctx, GeometryPrimitives::MakePlane(extent),
+        SpawnOptions({.position = position, .rotation = rotation}, DrawFlags::None), material
+    );
 }
 
 auto AddFloor(
@@ -816,11 +822,11 @@ auto AddFloor(
     float         roughness,
     float         metallic
 ) -> Entity {
-    return engine.Assets()
-        ->SpawnVisual(
-            COM::PlaneMeshDesc {.extent = extent},
-            COM::MaterialConfig::Basic(color, roughness, metallic)
-        );
+    auto ctx = SceneSpawn::CtxOf(engine);
+    return SceneSpawn::Visual(
+        ctx, GeometryPrimitives::MakePlane(extent),
+        SpawnOptions({}, DrawFlags::None), COM::MaterialConfig::Basic(color, roughness, metallic)
+    );
 }
 
 auto AddPlane(
@@ -834,17 +840,20 @@ auto AddPlane(
     DrawFlags     flags,
     FVec3         scale
 ) -> Entity {
-    return engine.Assets()
-        ->SpawnVisual(
-            COM::PlaneMeshDesc {.extent = extent},
-            COM::MaterialConfig::Basic(color, roughness, metallic),
-            Physics::Pose {.position = position, .rotation = rotation, .scale = scale},
-            flags
-        );
+    auto ctx = SceneSpawn::CtxOf(engine);
+    return SceneSpawn::Visual(
+        ctx, GeometryPrimitives::MakePlane(extent),
+        SpawnOptions({.position = position, .rotation = rotation, .scale = scale}, flags),
+        COM::MaterialConfig::Basic(color, roughness, metallic)
+    );
 }
 
 auto AddStaticFloor(COM::IEngine& engine, float extent, FVec4 color) -> Entity {
-    return engine.Assets()->SpawnStatic(COM::PlaneMeshDesc {.extent = extent}, COM::MaterialConfig::Basic(color)).entity;
+    auto ctx = SceneSpawn::CtxOf(engine);
+    return SceneSpawn::Static(
+        ctx, GeometryPrimitives::MakePlane(extent), Physics::Plane {},
+        SpawnOptions({}, DrawFlags::None), COM::MaterialConfig::Basic(color)
+    );
 }
 
 auto AddBox(
@@ -854,12 +863,11 @@ auto AddBox(
     Quat          rotation,
     DrawFlags     flags
 ) -> Entity {
-    return engine.Assets()
-        ->SpawnVisual(
-            Physics::Box {halfExtents},
-            Physics::Pose {.position = position, .rotation = rotation},
-            flags
-        );
+    auto ctx = SceneSpawn::CtxOf(engine);
+    return SceneSpawn::Visual(
+        ctx, GeometryPrimitives::MakeBox(halfExtents),
+        SpawnOptions({.position = position, .rotation = rotation}, flags), DefaultMaterial()
+    );
 }
 
 auto AddBox(
@@ -870,13 +878,11 @@ auto AddBox(
     Quat          rotation,
     DrawFlags     flags
 ) -> Entity {
-    return engine.Assets()
-        ->SpawnVisual(
-            Physics::Box {halfExtents},
-            Physics::Pose {.position = position, .rotation = rotation},
-            material,
-            flags
-        );
+    auto ctx = SceneSpawn::CtxOf(engine);
+    return SceneSpawn::Visual(
+        ctx, GeometryPrimitives::MakeBox(halfExtents),
+        SpawnOptions({.position = position, .rotation = rotation}, flags), material
+    );
 }
 
 auto AddBox(
@@ -887,13 +893,11 @@ auto AddBox(
     Quat                       rotation,
     DrawFlags                  flags
 ) -> Entity {
-    return engine.Assets()
-        ->SpawnVisual(
-            Physics::Box {halfExtents},
-            Physics::Pose {.position = position, .rotation = rotation},
-            material,
-            flags
-        );
+    auto ctx = SceneSpawn::CtxOf(engine);
+    return SceneSpawn::Visual(
+        ctx, GeometryPrimitives::MakeBox(halfExtents),
+        SpawnOptions({.position = position, .rotation = rotation}, flags), material
+    );
 }
 
 auto AddColoredBox(
@@ -906,13 +910,12 @@ auto AddColoredBox(
     Quat          rotation,
     DrawFlags     flags
 ) -> Entity {
-    return engine.Assets()
-        ->SpawnVisual(
-            Physics::Box {halfExtents},
-            Physics::Pose {.position = position, .rotation = rotation},
-            COM::MaterialConfig::Basic(color, roughness, metallic),
-            flags
-        );
+    auto ctx = SceneSpawn::CtxOf(engine);
+    return SceneSpawn::Visual(
+        ctx, GeometryPrimitives::MakeBox(halfExtents),
+        SpawnOptions({.position = position, .rotation = rotation}, flags),
+        COM::MaterialConfig::Basic(color, roughness, metallic)
+    );
 }
 
 auto AddStaticBox(
@@ -922,11 +925,12 @@ auto AddStaticBox(
     FVec4         color,
     Quat          rotation
 ) -> Entity {
-    return engine.Assets()->SpawnStatic(
-        Physics::Box {halfExtents},
-        Physics::Pose {.position = position, .rotation = rotation},
+    auto ctx = SceneSpawn::CtxOf(engine);
+    return SceneSpawn::Static(
+        ctx, GeometryPrimitives::MakeBox(halfExtents), Physics::Box {halfExtents},
+        SpawnOptions({.position = position, .rotation = rotation}, DrawFlags::None),
         COM::MaterialConfig::Basic(color)
-    ).entity;
+    );
 }
 
 auto AddDynamicBox(
@@ -935,10 +939,11 @@ auto AddDynamicBox(
     DVec3         position,
     Quat          rotation
 ) -> Entity {
-    return engine.Assets()->SpawnDynamic(
-        Physics::Box {halfExtents},
-        Physics::Pose {.position = position, .rotation = rotation}
-    ).entity;
+    auto ctx = SceneSpawn::CtxOf(engine);
+    return SceneSpawn::Dynamic(
+        ctx, GeometryPrimitives::MakeBox(halfExtents), Physics::Box {halfExtents},
+        SpawnOptions({.position = position, .rotation = rotation}, DrawFlags::None), DefaultMaterial()
+    );
 }
 
 auto AddSphere(
@@ -947,8 +952,11 @@ auto AddSphere(
     DVec3         position,
     DrawFlags     flags
 ) -> Entity {
-    return engine.Assets()
-        ->SpawnVisual(Physics::Sphere {radius}, Physics::Pose {.position = position}, flags);
+    auto ctx = SceneSpawn::CtxOf(engine);
+    return SceneSpawn::Visual(
+        ctx, GeometryPrimitives::MakeSphere(radius),
+        SpawnOptions({.position = position}, flags), DefaultMaterial()
+    );
 }
 
 auto AddSphere(
@@ -958,8 +966,11 @@ auto AddSphere(
     MaterialID    material,
     DrawFlags     flags
 ) -> Entity {
-    return engine.Assets()
-        ->SpawnVisual(Physics::Sphere {radius}, Physics::Pose {.position = position}, material, flags);
+    auto ctx = SceneSpawn::CtxOf(engine);
+    return SceneSpawn::Visual(
+        ctx, GeometryPrimitives::MakeSphere(radius),
+        SpawnOptions({.position = position}, flags), material
+    );
 }
 
 auto AddSphere(
@@ -969,8 +980,11 @@ auto AddSphere(
     const COM::MaterialConfig& material,
     DrawFlags                  flags
 ) -> Entity {
-    return engine.Assets()
-        ->SpawnVisual(Physics::Sphere {radius}, Physics::Pose {.position = position}, material, flags);
+    auto ctx = SceneSpawn::CtxOf(engine);
+    return SceneSpawn::Visual(
+        ctx, GeometryPrimitives::MakeSphere(radius),
+        SpawnOptions({.position = position}, flags), material
+    );
 }
 
 auto SpawnPrefab(
@@ -1165,31 +1179,24 @@ auto UploadIndexedMesh(
     std::span<const VertexTangentFrame> tangentFrames,
     std::span<const VertexSurface>      surfaces,
     bool                                buildBLAS
-) -> MeshID {
-    const auto streams = COM::MeshStreamsDesc::Indexed32(
-        COM::Span<const VertexPosition>(positions.data(), positions.size()),
-        COM::Span<const uint32_t>(indices.data(), indices.size()),
-        COM::Span<const VertexTangentFrame>(tangentFrames.data(), tangentFrames.size()),
-        COM::Span<const VertexSurface>(surfaces.data(), surfaces.size())
+) -> MeshBuffers {
+    return MeshUpload::Upload(
+        gfx, MeshUpload::Streams::Indexed32(positions, indices, tangentFrames, surfaces), MeshUpload::Options {.buildBLAS = buildBLAS}
     );
-    if (buildBLAS) {
-        const auto built = gfx.UploadMesh(streams, true);
-        if (built.HasValue())
-            return built.Value();
-    }
-    return gfx.UploadMesh(streams, false).ValueOr(MeshID {});
 }
 
-auto MakeBoxMesh(COM::IGraphicsDevice& gfx, FVec3 halfExtents, bool buildBLAS) -> MeshID {
-    return gfx.CreateBoxMesh(halfExtents, buildBLAS).ValueOr(MeshID {});
+// The three shape uploads a suite borrows: the geometry comes from the CPU
+// generator, the device only sees streams.
+auto MakeBoxMesh(COM::IGraphicsDevice& gfx, FVec3 halfExtents, bool buildBLAS) -> MeshBuffers {
+    return SceneSpawn::Upload(SceneSpawn::Ctx {.graphics = &gfx}, GeometryPrimitives::MakeBox(halfExtents), buildBLAS);
 }
 
-auto MakePlaneMesh(COM::IGraphicsDevice& gfx, float extent, bool buildBLAS) -> MeshID {
-    return gfx.CreatePlaneMesh(extent, buildBLAS).ValueOr(MeshID {});
+auto MakePlaneMesh(COM::IGraphicsDevice& gfx, float extent, bool buildBLAS) -> MeshBuffers {
+    return SceneSpawn::Upload(SceneSpawn::Ctx {.graphics = &gfx}, GeometryPrimitives::MakePlane(extent), buildBLAS);
 }
 
-auto MakeConeMesh(COM::IGraphicsDevice& gfx, float radius, float height, bool buildBLAS) -> MeshID {
-    return gfx.CreateConeMesh(radius, height, buildBLAS).ValueOr(MeshID {});
+auto MakeConeMesh(COM::IGraphicsDevice& gfx, float radius, float height, bool buildBLAS) -> MeshBuffers {
+    return SceneSpawn::Upload(SceneSpawn::Ctx {.graphics = &gfx}, GeometryPrimitives::MakeCone(radius, height), buildBLAS);
 }
 
 auto AllocBuffer(
@@ -1216,11 +1223,11 @@ auto MakeBuffer(
 }
 
 auto UploadMesh(
-    COM::IGraphicsDevice&       gfx,
-    const COM::MeshStreamsDesc& streams,
-    bool                        buildBLAS
-) -> MeshID {
-    return gfx.UploadMesh(streams, buildBLAS).ValueOr(MeshID {});
+    COM::IGraphicsDevice&         gfx,
+    const MeshUpload::Streams&    streams,
+    bool                          buildBLAS
+) -> MeshBuffers {
+    return MeshUpload::Upload(gfx, streams, MeshUpload::Options {.buildBLAS = buildBLAS});
 }
 
 auto AddStaticBoxBody(

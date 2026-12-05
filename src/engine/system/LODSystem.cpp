@@ -60,7 +60,7 @@ void LODSystem::GraphUpdate(LODQuery query) {
 
             if (selectedLOD != lodGroup.currentLOD) {
                 lodGroup.currentLOD = selectedLOD;
-                meshComp->meshAsset = lodGroup.levels[selectedLOD].meshAsset;
+                meshComp->buffers = lodGroup.levels[selectedLOD].buffers;
             }
         }
     });

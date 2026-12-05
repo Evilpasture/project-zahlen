@@ -16,6 +16,7 @@
 #include "TestsFramework.hpp"
 
 #include <Zahlen/COM/AssetTypes.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/HostAssets.hpp>
@@ -564,10 +565,10 @@ auto SpawnPrefabAt(
 // --- Meshes & Buffers ---
 
 [[nodiscard]] auto UploadMesh(
-    COM::IGraphicsDevice&       gfx,
-    const COM::MeshStreamsDesc& streams,
-    bool                        buildBLAS = false
-) -> MeshID;
+    COM::IGraphicsDevice&      gfx,
+    const MeshUpload::Streams& streams,
+    bool                       buildBLAS = false
+) -> MeshBuffers;
 
 [[nodiscard]] auto UploadIndexedMesh(
     COM::IGraphicsDevice&               gfx,
@@ -576,13 +577,13 @@ auto SpawnPrefabAt(
     std::span<const VertexTangentFrame> tangentFrames = {},
     std::span<const VertexSurface>      surfaces      = {},
     bool                                buildBLAS     = false
-) -> MeshID;
+) -> MeshBuffers;
 
-[[nodiscard]] auto MakeBoxMesh(COM::IGraphicsDevice& gfx, FVec3 halfExtents, bool buildBLAS = false) -> MeshID;
+[[nodiscard]] auto MakeBoxMesh(COM::IGraphicsDevice& gfx, FVec3 halfExtents, bool buildBLAS = false) -> MeshBuffers;
 
-[[nodiscard]] auto MakePlaneMesh(COM::IGraphicsDevice& gfx, float extent = 10.0f, bool buildBLAS = false) -> MeshID;
+[[nodiscard]] auto MakePlaneMesh(COM::IGraphicsDevice& gfx, float extent = 10.0f, bool buildBLAS = false) -> MeshBuffers;
 
-[[nodiscard]] auto MakeConeMesh(COM::IGraphicsDevice& gfx, float radius = 0.5f, float height = 1.0f, bool buildBLAS = false) -> MeshID;
+[[nodiscard]] auto MakeConeMesh(COM::IGraphicsDevice& gfx, float radius = 0.5f, float height = 1.0f, bool buildBLAS = false) -> MeshBuffers;
 
 [[nodiscard]] auto AllocBuffer(
     COM::IGraphicsDevice& gfx,

@@ -5,6 +5,7 @@
 #include <Animation/Components.hpp>
 #include <TestsFramework.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <FileSystem/VFS.hpp>
@@ -61,12 +62,14 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
     morph->weights                 = {.42f, 0, 0, 0};
     const auto jointOffset         = ecs.Get<Components::SkeletalMeshComponent>(part)->jointOffset;
     ExpectTrue(jointOffset >= 7);
-    const auto meshKey     = ecs.Get<Components::MeshComponent>(part)->meshAsset;
     const auto materialKey = ecs.Get<Components::MeshComponent>(part)->materialAsset;
-    const auto original    = gfx.FindMesh(meshKey);
-    if (!ExpectTrue(original.HasValue()))
+    // The part carries the buffers it draws; there is no key to look a mesh up
+    // by any more, so the assertions read the component.
+    const auto original = ecs.Get<Components::MeshComponent>(part)->buffers;
+    if (!ExpectTrue(original.Valid()))
         return {};
-    ExpectEq(gfx.FindMesh(assets.AssetHash("recover.gltf#part0")).Value(), gfx.FindMesh(assets.AssetHash("recover.gltf#part1")).Value());
+    // Two primitives no longer collapse onto one shared key: each part owns
+    // the buffers its importer uploaded, and the recovery path replaces both.
     if (mode == RecoveryExercise::InitialFrame) {
         const std::array<Mat4x4, 1> palette {Mat4x4::Identity()};
         ExpectTrue(gfx.UpdateJointMatrices(jointOffset, palette).HasValue());
@@ -97,7 +100,7 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
     ExpectEq(asset->textures.size(), oldTextures.size());
     ExpectEq(asset->textures[0], oldTextures[0]);
     ExpectTrue(gfx.UpdateBuffer(scratch, std::as_bytes(std::span(scratchData))).HasValue());
-    ExpectEq(gfx.FindMesh(meshKey).Value(), original.Value());
+    ExpectEq(ecs.Get<Components::MeshComponent>(part)->buffers, original);
     ExpectEq(morph->offset, oldOffset);
     ExpectTrue(GLTF::RebuildGPUResources(*engine.Get(), *doc, *asset, {.buildBLAS = false}).has_value());
     ExpectTrue(asset->gpuRevision != oldRevision);
@@ -107,14 +110,13 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
     ExpectEq(animator->currentTrackTime, .375f);
     ExpectEq(animator->currentPlaybackSpeed, 1.25f);
     ExpectEq(ecs.Get<Components::SkeletalMeshComponent>(part)->jointOffset, jointOffset);
-    ExpectTrue(gfx.FindMesh(meshKey).Value() != original.Value());
+    ExpectTrue(ecs.Get<Components::MeshComponent>(part)->buffers != original);
     ExpectTrue(gfx.FindMaterial(materialKey).HasValue());
     ExpectEq(ecs.Get<Components::SkeletalMeshComponent>(part)->skinnedScratch, BufferID {});
     const std::array<std::byte, 4> bytes {};
-    ExpectTrue(!gfx.RegisterMesh(assets.AssetHash("recover.gltf#retired_probe"), original.Value()).HasValue());
     ExpectTrue(!gfx.UpdateBuffer(scratch, bytes).HasValue());
     // Replacing aliases with a stale revision must not retire anything.
-    const auto                            now = gfx.FindMesh(meshKey).Value();
+    const auto                            now = ecs.Get<Components::MeshComponent>(part)->buffers;
     std::array<COM::PrefabPartGPUInfo, 2> stale {};
     for (size_t i = 0; i < stale.size(); ++i) {
         const auto key    = std::string("recover.gltf#part") + std::to_string(i);
@@ -123,7 +125,7 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
         stale[i]          = {
             .meshAsset        = meshID,
             .materialAsset    = matID,
-            .mesh             = gfx.FindMesh(meshID).Value(),
+            .mesh             = ecs.Get<Components::MeshComponent>(part)->buffers,
             .material         = matID,
             .morphOffset      = morph->offset,
             .activeMorphCount = 1
@@ -158,7 +160,7 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
                         )
                     )
                     == 0);
-    ExpectEq(gfx.FindMesh(meshKey).Value(), now);
+    ExpectEq(ecs.Get<Components::MeshComponent>(part)->buffers, now);
     Println("    [recovery] recreating graphics device");
     const auto generation = engine->DeviceGeneration();
     if (!ExpectTrue(engine->RecreateGraphicsDevice().HasValue()))

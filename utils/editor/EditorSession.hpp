@@ -66,9 +66,8 @@ class Session {
 
   private:
     struct FallbackMesh {
-        AssetID  assetID {};
-        MeshID   mesh {};
-        uint64_t generation = 0;
+        MeshBuffers mesh {};
+        uint64_t    generation = 0;
     };
     auto                                               RefreshPrimitives(COM::IEngine&) -> std::expected<void, SessionFailure>;
     void                                               ReleaseFallbackMeshes(COM::IEngine&);

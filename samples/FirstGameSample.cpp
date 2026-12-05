@@ -10,6 +10,8 @@
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/COM/LoggerView.hpp>
 #include <Zahlen/Engine/Components.hpp>
+#include <Zahlen/Engine/SceneSpawn.hpp>
+#include <Zahlen/Render/GeometryPrimitives.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 
@@ -27,20 +29,33 @@ struct Game {
         graphics.environment.skyHorizon = {0.40f, 0.55f, 0.72f, 1.0f};
         engine.Graphics()->ApplySettings(graphics);
 
-        const auto floorRes = engine.Assets()->SpawnStatic(
-            ZHLN::COM::PlaneMeshDesc{.extent = 30.0f, .color = ZHLN::FVec4{0.25f, 0.29f, 0.34f, 1.0f}});
-        const auto boxRes = engine.Assets()->SpawnDynamic(
-            ZHLN::COM::BoxMeshDesc{.halfExtents = {0.55f, 0.55f, 0.55f}},
-            ZHLN::Physics::Pose{.position = {0.0, 4.0, 0.0}},
-            ZHLN::COM::MaterialConfig::Basic(ZHLN::FVec4{0.35f, 0.6f, 0.9f, 1.0f}));
-        const auto triggerRes = engine.Assets()->SpawnStatic(
-            ZHLN::COM::BoxMeshDesc{.halfExtents = {1.5f, 0.25f, 1.5f}},
-            ZHLN::Physics::Pose{.position = {0.0, 0.75, 0.0}},
-            ZHLN::Physics::Sensor{},
-            ZHLN::COM::MaterialConfig::Basic(ZHLN::FVec4{0.9f, 0.75f, 0.25f, 1.0f}));
-        const ZHLN::Entity floor = floorRes.entity;
-        box                      = boxRes.entity;
-        trigger                  = triggerRes.entity;
+        // Three primitives, generated here: the floor, one falling box, and a
+        // sensor volume. SceneSpawn uploads the streams, registers the handles
+        // and composes each entity with its body role.
+        const auto         ctx       = ZHLN::SceneSpawn::CtxOf(engine);
+        const auto         floorMesh = ZHLN::GeometryPrimitives::MakePlane(30.0f);
+        const ZHLN::Entity floor     = ZHLN::SceneSpawn::Static(
+            ctx, floorMesh, ZHLN::Physics::Plane {},
+            ZHLN::SceneSpawn::MeshOptions {},
+            ZHLN::COM::MaterialConfig::Basic(ZHLN::FVec4{0.25f, 0.29f, 0.34f, 1.0f})
+        );
+
+        const auto boxMesh = ZHLN::GeometryPrimitives::MakeBox(ZHLN::FVec3{0.55f, 0.55f, 0.55f});
+        box                = ZHLN::SceneSpawn::Dynamic(
+            ctx, boxMesh,
+            ZHLN::Physics::Box {ZHLN::FVec3{0.55f, 0.55f, 0.55f}},
+            ZHLN::SceneSpawn::MeshOptions {.pose = {.position = {0.0, 4.0, 0.0}}},
+            ZHLN::COM::MaterialConfig::Basic(ZHLN::FVec4{0.35f, 0.6f, 0.9f, 1.0f})
+        );
+
+        const auto triggerMesh = ZHLN::GeometryPrimitives::MakeBox(ZHLN::FVec3{1.5f, 0.25f, 1.5f});
+        trigger                = ZHLN::SceneSpawn::Static(
+            ctx, triggerMesh,
+            ZHLN::Physics::Box {ZHLN::FVec3{1.5f, 0.25f, 1.5f}},
+            ZHLN::SceneSpawn::MeshOptions {.pose = {.position = {0.0, 0.75, 0.0}}},
+            ZHLN::SceneSpawn::EnsureMaterial(ctx, ZHLN::COM::MaterialConfig::Basic(ZHLN::FVec4{0.9f, 0.75f, 0.25f, 1.0f})),
+            ZHLN::Physics::Sensor {}
+        );
         const auto sun = entities.Spawn(
             ZHLN::Components::SunTagComponent{},
             ZHLN::Components::LightComponent{

@@ -9,6 +9,7 @@
 // lit anisotropy never aliases the reserved unlit code.
 
 #include <Zahlen/Math/Angles.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
 #include <Zahlen/Math/Transform.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Vec4.hpp>
@@ -107,7 +108,7 @@ void ConfigureUnlitCapture(ZHLN::COM::IEngine& engine) {
 // rendered pixels equal the materials' base colors exactly: the shader
 // multiplies albedo x baseColor x vertex color, and unlit has no albedo map.
 // Meshlets and the BLAS mirror MeshBuilder so every draw path stays valid.
-[[nodiscard]] auto UploadChamferedMesh(ZHLN::COM::IGraphicsDevice& rc) -> ZHLN::MeshID {
+[[nodiscard]] auto UploadChamferedMesh(ZHLN::COM::IGraphicsDevice& rc) -> ZHLN::MeshBuffers {
     const auto box = ZHLN::Test::GltfFixtures::BuildChamferedBox();
     std::vector<ZHLN::VertexPosition>     positions;
     std::vector<ZHLN::VertexTangentFrame> frames;
@@ -157,14 +158,14 @@ void ConfigureUnlitCapture(ZHLN::COM::IEngine& engine) {
         indices.push_back(index);
     }
 
-    const auto streams = ZHLN::COM::MeshStreamsDesc::Indexed32(
-        ZHLN::COM::Span<const ZHLN::VertexPosition>(positions.data(), positions.size()),
-        ZHLN::COM::Span<const uint32_t>(indices.data(), indices.size()),
-        ZHLN::COM::Span<const ZHLN::VertexTangentFrame>(frames.data(), frames.size()),
-        ZHLN::COM::Span<const ZHLN::VertexSurface>(surfaces.data(), surfaces.size())
+    const auto streams = ZHLN::MeshUpload::Streams::Indexed32(
+        std::span<const ZHLN::VertexPosition>(positions.data(), positions.size()),
+        std::span<const uint32_t>(indices.data(), indices.size()),
+        std::span<const ZHLN::VertexTangentFrame>(frames.data(), frames.size()),
+        std::span<const ZHLN::VertexSurface>(surfaces.data(), surfaces.size())
     );
     const auto built = ZHLN::Test::Scene::UploadMesh(rc, streams, true);
-    if (!built.IsValid()) {
+    if (!built.Valid()) {
         return ZHLN::Test::Scene::UploadMesh(rc, streams, false);
     }
     return built;
@@ -174,14 +175,14 @@ struct ChamferBinding {
     ZHLN::Entity     entity {};
     ZHLN::AssetID    meshAsset {};
     ZHLN::MaterialID matAsset {};
-    ZHLN::MeshID     mesh {};
+    ZHLN::MeshBuffers     mesh {};
 };
 
 auto SpawnUnlitChamfer(ZHLN::COM::IEngine& engine, float x, const ZHLN::COM::MaterialConfig& material) -> ChamferBinding {
     auto& rc = *engine.Graphics();
     auto& reg = *engine.Entities();
-    const ZHLN::MeshID mesh = UploadChamferedMesh(rc);
-    if (!mesh.IsValid()) {
+    const ZHLN::MeshBuffers mesh = UploadChamferedMesh(rc);
+    if (!mesh.Valid()) {
         return {};
     }
 
@@ -189,10 +190,8 @@ auto SpawnUnlitChamfer(ZHLN::COM::IEngine& engine, float x, const ZHLN::COM::Mat
     const std::string  tag = std::to_string(e.index);
     const ZHLN::AssetID    meshAsset = ZHLN::HashAssetID("unlit_chamfer_mesh_" + tag);
     const ZHLN::MaterialID matAsset  = ZHLN::HashMaterialID("unlit_chamfer_mat_" + tag);
-    rc.RegisterMesh(meshAsset, mesh);
     if (!ZHLN::Test::Scene::RegisterMat(rc, matAsset, material)) {
-        rc.UnregisterMesh(meshAsset);
-        rc.DestroyMesh(mesh);
+        ZHLN::MeshUpload::Destroy(rc, mesh);
         return {};
     }
 
@@ -245,9 +244,8 @@ struct UnlitMaterialsTestSuite {
             ZHLN::defer cleanupChamfers([&] {
                 engine->ClearScene();
                 for (const auto& c: chamfers) {
-                    if (c.mesh.IsValid()) {
-                        rc.UnregisterMesh(c.meshAsset);
-                        rc.DestroyMesh(c.mesh);
+                    if (c.mesh.Valid()) {
+                        ZHLN::MeshUpload::Destroy(rc, c.mesh);
                     }
                     if (c.matAsset != ZHLN::MaterialID {}) {
                         rc.UnregisterMaterial(c.matAsset);

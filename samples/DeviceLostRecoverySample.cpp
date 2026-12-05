@@ -20,6 +20,7 @@
 #include <Zahlen/Core/SharedLibrary.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Engine/Components.hpp>
+#include <Zahlen/Engine/SceneSpawn.hpp>
 #include <Zahlen/Engine/Clock.hpp>
 #include <FileSystem/Paths.hpp>
 #include <Zahlen/HostAssets.hpp>
@@ -92,8 +93,7 @@ void ClearArena(ZHLN::COM::IEngine& engine, std::span<const ZHLN::Entity> entiti
 [[nodiscard]] auto BuildArena(ZHLN::COM::IEngine& engine, std::span<const ZHLN::Entity> previous = {}) -> std::vector<ZHLN::Entity> {
     ClearArena(engine, previous);
     std::vector<ZHLN::Entity> entities;
-    auto& ents   = *engine.Entities();
-    auto& assets = *engine.Assets();
+    auto& ents = *engine.Entities();
 
     ZHLN::GraphicsSettings gfx      = engine.Graphics()->Settings();
     gfx.environment.ambientExposure = kAmbientExposure;
@@ -102,30 +102,50 @@ void ClearArena(ZHLN::COM::IEngine& engine, std::span<const ZHLN::Entity> entiti
     gfx.environment.skyGround       = kSkyGround;
     engine.Graphics()->ApplySettings(gfx);
 
-    auto pushSpawned = [&]<typename BodyID>(const ZHLN::COM::Spawned<BodyID>& spawned) {
-        if (spawned.entity.IsValid()) entities.push_back(spawned.entity);
+    // Five shapes, each generated on the CPU and composed here. Nothing about
+    // them is cached inside the library: after a device loss the scene rebuilds
+    // them the same way it built them the first time.
+    const auto pushSpawned = [&entities](ZHLN::Entity entity) {
+        if (entity.IsValid()) entities.push_back(entity);
     };
 
-    pushSpawned(assets.SpawnStatic(ZHLN::COM::PlaneMeshDesc {.extent = 24.0f},
-        ZHLN::COM::MaterialConfig::Basic(ZHLN::FVec4 {0.32f, 0.34f, 0.38f, 1.0f})));
-    pushSpawned(assets.SpawnStatic(
-        ZHLN::COM::BoxMeshDesc {.halfExtents = {1.5f, 1.5f, 1.5f}},
-        ZHLN::Physics::Pose {.position = {-3.0, 1.5, 0.0}},
+    const auto ctx       = ZHLN::SceneSpawn::CtxOf(engine);
+    const auto floorMesh = ZHLN::GeometryPrimitives::MakePlane(24.0f);
+    pushSpawned(ZHLN::SceneSpawn::Static(
+        ctx, floorMesh, ZHLN::Physics::Plane {},
+        ZHLN::SceneSpawn::MeshOptions {},
+        ZHLN::COM::MaterialConfig::Basic(ZHLN::FVec4 {0.32f, 0.34f, 0.38f, 1.0f})
+    ));
+
+    const auto boxMesh = ZHLN::GeometryPrimitives::MakeBox(FVec3 {1.5f, 1.5f, 1.5f});
+    pushSpawned(ZHLN::SceneSpawn::Static(
+        ctx, boxMesh, ZHLN::Physics::Box {FVec3 {1.5f, 1.5f, 1.5f}},
+        ZHLN::SceneSpawn::MeshOptions {.pose = {.position = {-3.0, 1.5, 0.0}}},
         ZHLN::COM::MaterialConfig::Basic(FVec4 {0.85f, 0.35f, 0.20f, 1.0f}, 0.35f)
     ));
-    pushSpawned(assets.SpawnStatic(
-        ZHLN::COM::SphereMeshDesc {.radius = 1.25f},
-        ZHLN::Physics::Pose {.position = {3.0, 1.25, 0.0}},
+
+    const auto sphereMesh = ZHLN::GeometryPrimitives::MakeSphere(1.25f);
+    pushSpawned(ZHLN::SceneSpawn::Static(
+        ctx, sphereMesh, ZHLN::Physics::Sphere {1.25f},
+        ZHLN::SceneSpawn::MeshOptions {.pose = {.position = {3.0, 1.25, 0.0}}},
         ZHLN::COM::MaterialConfig::Basic(FVec4 {0.20f, 0.55f, 0.85f, 1.0f}, 0.20f, 0.80f)
     ));
-    pushSpawned(assets.SpawnStatic(
-        ZHLN::COM::CylinderMeshDesc {.radius = 0.70f, .height = 3.0f},
-        ZHLN::Physics::Pose {.position = {0.0, 1.5, -4.0}},
+
+    const auto cylinderMesh = ZHLN::GeometryPrimitives::MakeCylinder(0.70f, 3.0f);
+    pushSpawned(ZHLN::SceneSpawn::Static(
+        ctx, cylinderMesh,
+        ZHLN::Physics::Cylinder {.halfHeight = 1.5f, .radius = 0.70f},
+        ZHLN::SceneSpawn::MeshOptions {.pose = {.position = {0.0, 1.5, -4.0}}},
         ZHLN::COM::MaterialConfig::Basic(FVec4 {0.30f, 0.70f, 0.40f, 1.0f}, 0.45f)
     ));
-    pushSpawned(assets.SpawnStatic(
-        ZHLN::COM::ConeMeshDesc {.radius = 1.10f, .height = 2.4f},
-        ZHLN::Physics::Pose {.position = {0.0, 1.2, 4.0}},
+
+    const auto coneMesh = ZHLN::GeometryPrimitives::MakeCone(1.10f, 2.4f);
+    pushSpawned(ZHLN::SceneSpawn::Static(
+        ctx, coneMesh,
+        // A cone has no collision primitive of its own; a cylinder inscribed in
+        // the same bounds is what the engine's cone spawn always used.
+        ZHLN::Physics::Cylinder {.halfHeight = 1.2f, .radius = 0.55f},
+        ZHLN::SceneSpawn::MeshOptions {.pose = {.position = {0.0, 1.2, 4.0}}},
         ZHLN::COM::MaterialConfig::Basic(FVec4 {0.90f, 0.75f, 0.20f, 1.0f}, 0.40f)
     ));
 

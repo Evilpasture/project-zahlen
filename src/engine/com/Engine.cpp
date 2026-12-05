@@ -1362,202 +1362,10 @@ class Engine final:
         Device().UnregisterGPUMaterial(id);
     }
 
-    Result<MeshID> CreateMesh(const ChainInNode* buildChain, bool buildBLAS) noexcept override {
-        if (buildChain == nullptr) return Error::NullArgument;
-
-        std::optional<MeshStreamsDesc>  rawStreams;
-        std::optional<BoxMeshDesc>      boxDesc;
-        std::optional<PlaneMeshDesc>    planeDesc;
-        std::optional<SphereMeshDesc>   sphereDesc;
-        std::optional<CylinderMeshDesc> cylinderDesc;
-        std::optional<ConeMeshDesc>     coneDesc;
-        uint32_t                        geometryNodeCount = 0;
-
-        const Result<void> chainRes =
-            DispatchInChain<MeshStreamsDesc, BoxMeshDesc, PlaneMeshDesc, SphereMeshDesc, CylinderMeshDesc, ConeMeshDesc>(
-                buildChain, [&]<typename NodeT>(const NodeT& node) -> Result<void> {
-                    ++geometryNodeCount;
-                    if constexpr (std::is_same_v<NodeT, MeshStreamsDesc>) {
-                        rawStreams = node;
-                    } else if constexpr (std::is_same_v<NodeT, BoxMeshDesc>) {
-                        boxDesc = node;
-                    } else if constexpr (std::is_same_v<NodeT, PlaneMeshDesc>) {
-                        planeDesc = node;
-                    } else if constexpr (std::is_same_v<NodeT, SphereMeshDesc>) {
-                        sphereDesc = node;
-                    } else if constexpr (std::is_same_v<NodeT, CylinderMeshDesc>) {
-                        cylinderDesc = node;
-                    } else if constexpr (std::is_same_v<NodeT, ConeMeshDesc>) {
-                        coneDesc = node;
-                    }
-                    return Success;
-                });
-        if (!chainRes.HasValue()) return ToComError(chainRes.Error());
-        if (geometryNodeCount != 1U) return Error::InvalidArgument;
-
-        Renderer::RenderContext& gfx = Device();
-        ZHLN::Renderer::Mesh     createdMesh {};
-
-        if (rawStreams.has_value()) {
-            const MeshStreamsDesc& s = *rawStreams;
-            if (s.positions.data == nullptr || s.positions.size == 0) return Error::InvalidArgument;
-            if (!Valid(s.indices)) return Error::NullArgument;
-            if (s.indexSize != 0U && s.indexSize != 2U && s.indexSize != 4U) return Error::InvalidArgument;
-            if (s.indexSize == 0U && s.indices.size != 0U) return Error::InvalidArgument;
-            if (s.indexSize != 0U && (s.indices.data == nullptr || s.indices.size == 0U || (s.indices.size % s.indexSize) != 0U)) {
-                return Error::InvalidArgument;
-            }
-
-            const size_t vertexCount = s.positions.size;
-            if ((s.tangentFrames.size > 0 && s.tangentFrames.size != vertexCount) ||
-                (s.surfaces.size > 0 && s.surfaces.size != vertexCount) ||
-                (s.skin.size > 0 && s.skin.size != vertexCount)) {
-                return Error::InvalidArgument;
-            }
-
-            const std::span<const VertexPosition> posSpan(s.positions);
-            createdMesh.posBuffer   = gfx.CreateBuffer<BufferUsage::Vertex>(posSpan);
-            createdMesh.vertexCount = static_cast<uint32_t>(vertexCount);
-
-            if (s.tangentFrames.data != nullptr && s.tangentFrames.size > 0) {
-                createdMesh.tangentFrameBuffer =
-                    gfx.CreateBuffer<BufferUsage::Vertex>(std::span<const VertexTangentFrame>(s.tangentFrames));
-            } else {
-                const Packed1010102             defNormal  = Math::PackNormal(0.0F, 1.0F, 0.0F);
-                const Packed1010102             defTangent = Math::PackNormal(1.0F, 0.0F, 0.0F, 1.0F);
-                std::vector<VertexTangentFrame> fallbackFrames(
-                    vertexCount, VertexTangentFrame {.normal = defNormal, .tangent = defTangent});
-                createdMesh.tangentFrameBuffer = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {fallbackFrames});
-            }
-
-            if (s.surfaces.data != nullptr && s.surfaces.size > 0) {
-                createdMesh.surfaceBuffer =
-                    gfx.CreateBuffer<BufferUsage::Vertex>(std::span<const VertexSurface>(s.surfaces));
-            } else {
-                const PackedHalf2          defUV    = Math::PackUV(0.0F, 0.0F);
-                const PackedRGBA8          defColor = Math::PackColor(1.0F, 1.0F, 1.0F, 1.0F);
-                std::vector<VertexSurface> fallbackSurfaces(
-                    vertexCount, VertexSurface {.uv = defUV, .color = defColor, .uv1 = defUV});
-                createdMesh.surfaceBuffer = gfx.CreateBuffer<BufferUsage::Vertex>(std::span {fallbackSurfaces});
-            }
-
-            if (s.skin.data != nullptr && s.skin.size > 0) {
-                createdMesh.skinBuffer = gfx.CreateBuffer<BufferUsage::Vertex>(std::span<const VertexSkin>(s.skin));
-            }
-
-            if (s.indexSize != 0U) {
-                const size_t              indexCount = s.indices.size / s.indexSize;
-                std::vector<uint32_t>     widenedIndices(indexCount);
-                if (s.indexSize == 4U) {
-                    std::memcpy(widenedIndices.data(), s.indices.data, s.indices.size);
-                } else {
-                    for (size_t i = 0; i < indexCount; ++i) {
-                        uint16_t idx16 = 0;
-                        std::memcpy(&idx16, s.indices.data + i * sizeof(uint16_t), sizeof(uint16_t));
-                        widenedIndices[i] = idx16;
-                    }
-                }
-                const std::span<const uint32_t> idxSpan {widenedIndices};
-                createdMesh.indexBuffer         = gfx.CreateBuffer<BufferUsage::Index>(idxSpan);
-                createdMesh.indexCount          = static_cast<uint32_t>(idxSpan.size());
-                const Renderer::MeshletStreams ml         = gfx.UploadMeshlets(BuildMeshlets(idxSpan, posSpan));
-                createdMesh.meshletBuffer       = ml.meshlets;
-                createdMesh.meshletVertexBuffer = ml.vertices;
-                createdMesh.meshletTriBuffer    = ml.triangles;
-                createdMesh.meshletCount        = ml.count;
-            } else {
-                const Renderer::MeshletStreams ml         = gfx.UploadMeshlets(BuildMeshlets(posSpan));
-                createdMesh.meshletBuffer       = ml.meshlets;
-                createdMesh.meshletVertexBuffer = ml.vertices;
-                createdMesh.meshletTriBuffer    = ml.triangles;
-                createdMesh.meshletCount        = ml.count;
-            }
-
-            if (buildBLAS) {
-                auto blasRes = gfx.BuildMeshBLAS(createdMesh);
-                if (!blasRes && !(blasRes.error() == RenderFeatureError::FeatureNotSupported)) {
-                    gfx.DestroyMesh(createdMesh);
-                    return ToComError(blasRes.error());
-                }
-            }
-        } else if (boxDesc.has_value()) {
-            const FVec4 color = FVec4 {1.0f, 1.0f, 1.0f, 1.0f};
-            auto        built = PrefabFactory::BuildBoxMesh(gfx, boxDesc->halfExtents, color, buildBLAS);
-            if (!built) [[unlikely]] {
-                return ToComError(built.error());
-            }
-            createdMesh = std::move(*built);
-        } else if (planeDesc.has_value()) {
-            const FVec4 color = FVec4 {1.0f, 1.0f, 1.0f, 1.0f};
-            auto        built = PrefabFactory::BuildPlaneMesh(gfx, planeDesc->extent, color, buildBLAS);
-            if (!built) [[unlikely]] {
-                return ToComError(built.error());
-            }
-            createdMesh = std::move(*built);
-        } else if (sphereDesc.has_value()) {
-            const FVec4 color = FVec4 {1.0f, 1.0f, 1.0f, 1.0f};
-            auto        built = PrefabFactory::BuildSphereMesh(gfx, sphereDesc->radius, color, buildBLAS);
-            if (!built) [[unlikely]] {
-                return ToComError(built.error());
-            }
-            createdMesh = std::move(*built);
-        } else if (cylinderDesc.has_value()) {
-            const FVec4 color = FVec4 {1.0f, 1.0f, 1.0f, 1.0f};
-            auto        built = PrefabFactory::BuildCylinderMesh(gfx, cylinderDesc->radius, cylinderDesc->height, color, buildBLAS);
-            if (!built) [[unlikely]] {
-                return ToComError(built.error());
-            }
-            createdMesh = std::move(*built);
-        } else if (coneDesc.has_value()) {
-            const FVec4 color = FVec4 {1.0f, 1.0f, 1.0f, 1.0f};
-            auto        built = PrefabFactory::BuildConeMesh(gfx, coneDesc->radius, coneDesc->height, color, buildBLAS);
-            if (!built) [[unlikely]] {
-                return ToComError(built.error());
-            }
-            createdMesh = std::move(*built);
-        }
-
-        return gfx.CreateMeshID(createdMesh);
-    }
-
-    Result<MeshID> CreateTetrahedronMesh(bool buildBLAS) noexcept override {
-        Renderer::RenderContext& gfx   = Device();
-        auto                     built = PrefabFactory::BuildTetrahedronMesh(gfx, buildBLAS);
-        if (!built) [[unlikely]] {
-            return ToComError(built.error());
-        }
-        return gfx.CreateMeshID(*built);
-    }
-
-    void DestroyMesh(MeshID id) noexcept override {
-        Device().DestroyMeshID(id);
-    }
-
-    Result<void> RegisterMesh(AssetID id, MeshID mesh) noexcept override {
-        if (id == AssetID {} || mesh == MeshID {}) return Error::InvalidArgument;
-        if (!Device().RegisterGPUMeshID(id, mesh)) return Error::AssetNotCached;
+    Result<void> BuildBufferBLAS(BufferID positions, uint32_t vertexCount, BufferID indices, uint32_t indexCount) noexcept override {
+        const auto built = Device().BuildBufferBLAS(positions, vertexCount, indices, indexCount);
+        if (!built) return ToComError(built.error());
         return Success;
-    }
-
-    Option<MeshID> GetMesh(AssetID id) const noexcept override {
-        const std::optional<MeshID> found = Device().GetGPUMeshID(id);
-        if (!found.has_value()) return std::nullopt;
-        return *found;
-    }
-
-    void UnregisterMesh(AssetID id) noexcept override {
-        Device().UnregisterGPUMesh(id);
-    }
-
-    Result<void> BuildMeshBLAS(MeshID id) noexcept override {
-        if (id == MeshID {}) return Error::InvalidArgument;
-        auto blasRes = Device().BuildMeshBLAS(id);
-        if (!blasRes) return ToComError(blasRes.error());
-        return Success;
-    }
-
-    void SetMeshVertexCount(MeshID id, uint32_t vertexCount) noexcept override {
-        Device().SetMeshVertexCount(id, vertexCount);
     }
 
     // -------------------------------------------------------------- IEntities
@@ -2531,197 +2339,6 @@ class Engine final:
         return ToComError(code);
     }
 
-    template <bool AllowPlane, typename... AllowedSlices>
-    auto SpawnPrimitiveEntityImpl(
-        const ChainInNode*         primitiveChain,
-        bool                       buildBLAS,
-        PrefabFactory::SpawnParams params,
-        std::string_view           fnName
-    ) noexcept -> Result<Entity> {
-        if (primitiveChain == nullptr) {
-            return RecordAssetFailure(Error::NullArgument, fnName, "Primitive spawn received null chain");
-        }
-
-        SpawnUnpackState                unpackState {};
-        std::optional<BoxMeshDesc>      boxDesc;
-        std::optional<PlaneMeshDesc>    planeDesc;
-        std::optional<SphereMeshDesc>   sphereDesc;
-        std::optional<CylinderMeshDesc> cylinderDesc;
-        std::optional<ConeMeshDesc>     coneDesc;
-        uint32_t                        shapeCount = 0;
-
-        auto parseNode = [&]<typename NodeT>(const NodeT& node) -> Result<void> {
-            if constexpr (std::is_same_v<NodeT, BoxMeshDesc>) {
-                ++shapeCount;
-                boxDesc = node;
-                return Success;
-            } else if constexpr (std::is_same_v<NodeT, PlaneMeshDesc>) {
-                ++shapeCount;
-                planeDesc = node;
-                return Success;
-            } else if constexpr (std::is_same_v<NodeT, SphereMeshDesc>) {
-                ++shapeCount;
-                sphereDesc = node;
-                return Success;
-            } else if constexpr (std::is_same_v<NodeT, CylinderMeshDesc>) {
-                ++shapeCount;
-                cylinderDesc = node;
-                return Success;
-            } else if constexpr (std::is_same_v<NodeT, ConeMeshDesc>) {
-                ++shapeCount;
-                coneDesc = node;
-                return Success;
-            } else {
-                return ApplySpawnSlice(params, unpackState, node);
-            }
-        };
-
-        const Result<void> chainRes = [&]() noexcept -> Result<void> {
-            if constexpr (AllowPlane) {
-                return DispatchInChain<BoxMeshDesc, PlaneMeshDesc, SphereMeshDesc, CylinderMeshDesc, ConeMeshDesc, AllowedSlices...>(
-                    primitiveChain, parseNode
-                );
-            } else {
-                return DispatchInChain<BoxMeshDesc, SphereMeshDesc, CylinderMeshDesc, ConeMeshDesc, AllowedSlices...>(
-                    primitiveChain, parseNode
-                );
-            }
-        }();
-
-        if (!chainRes.HasValue()) return RecordAssetFailure(chainRes.Error(), fnName, "Primitive spawn chain validation failed");
-        if (shapeCount != 1U) return RecordAssetFailure(Error::InvalidArgument, fnName, "Primitive spawn requires exactly one shape node");
-        const Result<void> matRes = FinalizeSpawnMaterialOverride(params, unpackState);
-        if (!matRes.HasValue()) return RecordAssetFailure(matRes.Error(), fnName, "Primitive spawn material override invalid");
-
-        if (boxDesc.has_value()) {
-            const auto spawned = PrefabFactory::CreateBoxConfigured(*m_engine, boxDesc->halfExtents, params, buildBLAS);
-            if (!spawned) return RecordAssetFailure(spawned.error(), fnName, "SpawnBox failed");
-            return *spawned;
-        }
-        if constexpr (AllowPlane) {
-            if (planeDesc.has_value()) {
-                const auto spawned = PrefabFactory::CreatePlaneConfigured(*m_engine, planeDesc->extent, params, buildBLAS);
-                if (!spawned) return RecordAssetFailure(spawned.error(), fnName, "SpawnPlane failed");
-                return *spawned;
-            }
-        }
-        if (sphereDesc.has_value()) {
-            const auto spawned = PrefabFactory::CreateSphereConfigured(*m_engine, sphereDesc->radius, params, buildBLAS);
-            if (!spawned) return RecordAssetFailure(spawned.error(), fnName, "SpawnSphere failed");
-            return *spawned;
-        }
-        if (cylinderDesc.has_value()) {
-            const auto spawned = PrefabFactory::CreateCylinderConfigured(*m_engine, cylinderDesc->radius, cylinderDesc->height, params, buildBLAS);
-            if (!spawned) return RecordAssetFailure(spawned.error(), fnName, "SpawnCylinder failed");
-            return *spawned;
-        }
-        if (coneDesc.has_value()) {
-            const auto spawned = PrefabFactory::CreateConeConfigured(*m_engine, coneDesc->radius, coneDesc->height, params, buildBLAS);
-            if (!spawned) return RecordAssetFailure(spawned.error(), fnName, "SpawnCone failed");
-            return *spawned;
-        }
-        return RecordAssetFailure(Error::InvalidArgument, fnName, "Primitive spawn unsupported shape");
-    }
-
-    Entity SpawnVisualRaw(const ChainInNode* primitiveChain, bool buildBLAS) noexcept override {
-        // The reason for a miss is already in the error sink (RecordAssetFailure
-        // inside the helper); the handle is the whole answer.
-        const Result<Entity> spawned = SpawnVisualRawResult(primitiveChain, buildBLAS);
-        return spawned.HasValue() ? spawned.Value() : Entity {};
-    }
-
-    auto SpawnVisualRawResult(const ChainInNode* primitiveChain, bool buildBLAS) noexcept -> Result<Entity> {
-        PrefabFactory::SpawnParams params {};
-        params.createPhysics = false;
-        return SpawnPrimitiveEntityImpl<
-            true, Physics::Pose, DrawFlags, MaterialID, MaterialConfig>(
-            primitiveChain, buildBLAS, params, "IAssetLibrary::SpawnVisual"
-        );
-    }
-
-    Spawned<Physics::StaticBodyID> SpawnStaticRaw(const ChainInNode* primitiveChain, bool buildBLAS) noexcept override {
-        // The reason for a miss is already in the error sink (RecordAssetFailure
-        // inside the helper); the handle is the whole answer.
-        const Result<Spawned<Physics::StaticBodyID>> spawned = SpawnStaticRawResult(primitiveChain, buildBLAS);
-        return spawned.HasValue() ? spawned.Value() : Spawned<Physics::StaticBodyID> {};
-    }
-
-    auto SpawnStaticRawResult(const ChainInNode* primitiveChain, bool buildBLAS) noexcept -> Result<Spawned<Physics::StaticBodyID>> {
-        PrefabFactory::SpawnParams params {};
-        params.createPhysics      = true;
-        params.isStaticPhysics    = true;
-        params.isKinematicPhysics = false;
-        const Result<Entity> ent = SpawnPrimitiveEntityImpl<
-            true, Physics::Pose, DrawFlags, MaterialID, MaterialConfig,
-            Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter,
-            Physics::MovingBroadphase, Physics::Sensor>(
-            primitiveChain, buildBLAS, params, "IAssetLibrary::SpawnStatic"
-        );
-        if (!ent.HasValue()) return ToComError(ent.Error());
-        const auto comp       = m_engine->Registry().Get<Components::StaticBodyComponent>(ent.Value());
-        const auto sensorComp = m_engine->Registry().Get<Components::SensorComponent>(ent.Value());
-        const Physics::StaticBodyID bodyId = comp
-            ? Physics::StaticBodyID::From(comp->bodyID)
-            : (sensorComp ? Physics::StaticBodyID::From(sensorComp->bodyID) : Physics::StaticBodyID {});
-        if (bodyId == Physics::StaticBodyID {}) {
-            m_engine->Registry().Destroy(ent.Value());
-            return RecordAssetFailure(Error::InvalidArgument, "IAssetLibrary::SpawnStatic", "Physics body creation failed");
-        }
-        return Spawned<Physics::StaticBodyID> {.entity = ent.Value(), .body = bodyId};
-    }
-
-    Spawned<Physics::DynamicBodyID> SpawnDynamicRaw(const ChainInNode* primitiveChain, bool buildBLAS) noexcept override {
-        // The reason for a miss is already in the error sink (RecordAssetFailure
-        // inside the helper); the handle is the whole answer.
-        const Result<Spawned<Physics::DynamicBodyID>> spawned = SpawnDynamicRawResult(primitiveChain, buildBLAS);
-        return spawned.HasValue() ? spawned.Value() : Spawned<Physics::DynamicBodyID> {};
-    }
-
-    auto SpawnDynamicRawResult(const ChainInNode* primitiveChain, bool buildBLAS) noexcept -> Result<Spawned<Physics::DynamicBodyID>> {
-        PrefabFactory::SpawnParams params {};
-        params.createPhysics      = true;
-        params.isStaticPhysics    = false;
-        params.isKinematicPhysics = false;
-        const Result<Entity> ent = SpawnPrimitiveEntityImpl<
-            false, Physics::Pose, Physics::DynamicMotion, DrawFlags, MaterialID, MaterialConfig,
-            Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter, Physics::Sensor>(
-            primitiveChain, buildBLAS, params, "IAssetLibrary::SpawnDynamic"
-        );
-        if (!ent.HasValue()) return ToComError(ent.Error());
-        const auto comp = m_engine->Registry().Get<Components::DynamicBodyComponent>(ent.Value());
-        if (!comp || comp->bodyID == Physics::DynamicBodyID {}) {
-            m_engine->Registry().Destroy(ent.Value());
-            return RecordAssetFailure(Error::InvalidArgument, "IAssetLibrary::SpawnDynamic", "Physics body creation failed");
-        }
-        return Spawned<Physics::DynamicBodyID> {.entity = ent.Value(), .body = comp->bodyID};
-    }
-
-    Spawned<Physics::KinematicBodyID> SpawnKinematicRaw(const ChainInNode* primitiveChain, bool buildBLAS) noexcept override {
-        // The reason for a miss is already in the error sink (RecordAssetFailure
-        // inside the helper); the handle is the whole answer.
-        const Result<Spawned<Physics::KinematicBodyID>> spawned = SpawnKinematicRawResult(primitiveChain, buildBLAS);
-        return spawned.HasValue() ? spawned.Value() : Spawned<Physics::KinematicBodyID> {};
-    }
-
-    auto SpawnKinematicRawResult(const ChainInNode* primitiveChain, bool buildBLAS) noexcept -> Result<Spawned<Physics::KinematicBodyID>> {
-        PrefabFactory::SpawnParams params {};
-        params.createPhysics      = true;
-        params.isStaticPhysics    = true;
-        params.isKinematicPhysics = true;
-        const Result<Entity> ent = SpawnPrimitiveEntityImpl<
-            false, Physics::Pose, DrawFlags, MaterialID, MaterialConfig,
-            Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter, Physics::Sensor>(
-            primitiveChain, buildBLAS, params, "IAssetLibrary::SpawnKinematic"
-        );
-        if (!ent.HasValue()) return ToComError(ent.Error());
-        const auto comp = m_engine->Registry().Get<Components::KinematicBodyComponent>(ent.Value());
-        if (!comp || comp->bodyID == Physics::KinematicBodyID {}) {
-            m_engine->Registry().Destroy(ent.Value());
-            return RecordAssetFailure(Error::InvalidArgument, "IAssetLibrary::SpawnKinematic", "Physics body creation failed");
-        }
-        return Spawned<Physics::KinematicBodyID> {.entity = ent.Value(), .body = comp->bodyID};
-    }
-
     Option<EnvironmentImageInfo> FindEnvironmentImage(StringView key) const noexcept override {
         const std::optional<EnvironmentImageView> view = Library().FindEnvironmentImage(std::string_view(key));
         if (!view.has_value()) return std::nullopt;
@@ -2877,7 +2494,7 @@ class Engine final:
                 return Error::InvalidArgument;
             if (part.hasBoxCollider && (part.boxHalfExtents.x <= 0 || part.boxHalfExtents.y <= 0 || part.boxHalfExtents.z <= 0))
                 return Error::InvalidArgument;
-            if (part.mesh != MeshID {} && !Device().ResolveMeshID(part.mesh).has_value())
+            if (!part.mesh.Valid())
                 return Error::AssetNotCached;
             if (part.defaultMaterial != MaterialID {} && !Device().GetGPUMaterial(part.defaultMaterial).has_value())
                 return Error::AssetNotCached;
@@ -2915,15 +2532,9 @@ class Engine final:
             ModelPart part;
             part.name = authored.name; part.meshAsset = authored.meshAsset;
             part.materialAsset = authored.materialAsset != MaterialID {} ? authored.materialAsset : authored.defaultMaterial;
-            if (authored.mesh != MeshID {}) {
-                part.meshHandle = authored.mesh;
-                part.mesh       = *Device().ResolveMeshID(authored.mesh);
-            } else if (authored.meshAsset != AssetID {}) {
-                if (const auto registeredMesh = Device().GetGPUMesh(authored.meshAsset)) {
-                    part.mesh       = *registeredMesh;
-                    part.meshHandle = Device().GetGPUMeshID(authored.meshAsset).value_or(MeshID {});
-                }
-            }
+            // Geometry arrives as buffers and stays buffers: nothing to look up,
+            // nothing to alias, nothing to keep in sync with an asset key.
+            part.mesh = authored.mesh;
             if (authored.defaultMaterial != MaterialID {}) {
                 part.defaultMaterial = *Device().GetGPUMaterial(authored.defaultMaterial);
                 if (authored.defaultMaterial != part.materialAsset) {
@@ -2990,9 +2601,6 @@ class Engine final:
         Renderer::RenderContext& gfx = Device();
         Library().UseRenderContext(gfx);
         for (const auto& part: prefab->parts) {
-            if (part.meshAsset != AssetID {} && part.meshHandle != MeshID {}) {
-                (void)gfx.RegisterGPUMeshID(part.meshAsset, part.meshHandle);
-            }
             if (part.materialAsset != MaterialID {} && part.defaultMaterial.pipeline != PipelineID {}) {
                 gfx.RegisterGPUMaterial(part.materialAsset, part.defaultMaterial);
             }
@@ -3033,9 +2641,9 @@ class Engine final:
         nextMaterials.reserve(desc.parts.size);
         std::map<AssetID, const PrefabPartGPUInfo*> replacements;
         for (const auto& existing: prefab->parts) {
-            for (const auto buffer: {existing.mesh.posBuffer, existing.mesh.tangentFrameBuffer, existing.mesh.surfaceBuffer,
-                 existing.mesh.skinBuffer, existing.mesh.indexBuffer, existing.mesh.meshletBuffer,
-                 existing.mesh.meshletVertexBuffer, existing.mesh.meshletTriBuffer})
+            for (const auto buffer: {existing.mesh.positions, existing.mesh.tangentFrames, existing.mesh.surfaces,
+                 existing.mesh.skin, existing.mesh.indices, existing.mesh.meshlets,
+                 existing.mesh.meshletVertices, existing.mesh.meshletTriangles})
                 if (buffer != BufferID {}) oldBuffers.insert(buffer);
             if (existing.defaultMaterial.pipeline != PipelineID {}) oldPipelines.insert(existing.defaultMaterial.pipeline);
             if (existing.defaultMaterial.prePassPipeline != PipelineID {}) oldPipelines.insert(existing.defaultMaterial.prePassPipeline);
@@ -3045,25 +2653,25 @@ class Engine final:
             const auto& part = desc.parts.data[i];
             const auto& old = prefab->parts[i];
             if (part.meshAsset == AssetID {} || part.materialAsset == MaterialID {} ||
-                part.mesh == MeshID {} || part.material == MaterialID {} || part.meshAsset != old.meshAsset ||
+                !part.mesh.Valid() || part.material == MaterialID {} || part.meshAsset != old.meshAsset ||
                 part.materialAsset != old.materialAsset || part.activeMorphCount != old.activeMorphCount)
                 return Error::InvalidArgument;
-            const auto resolvedMesh = gfx.ResolveMeshID(part.mesh);
-            if (!resolvedMesh.has_value() || resolvedMesh->posBuffer == BufferID {} || !resolvedMesh->vertexCount)
-                return Error::InvalidArgument;
+            // The replacement's buffers are the caller's; all this can check is
+            // that they exist and were not borrowed from the parts being retired.
+            const MeshBuffers& resolvedMesh = part.mesh;
             const auto resolvedMat = gfx.GetGPUMaterial(part.material);
             if (!resolvedMat.has_value() || resolvedMat->pipeline == PipelineID {})
                 return Error::InvalidArgument;
             // New resources may be shared by new parts, never borrowed from
             // any old part: retirement must not destroy a replacement alias.
-            for (const auto fresh: {resolvedMesh->posBuffer, resolvedMesh->tangentFrameBuffer, resolvedMesh->surfaceBuffer,
-                 resolvedMesh->skinBuffer, resolvedMesh->indexBuffer, resolvedMesh->meshletBuffer,
-                 resolvedMesh->meshletVertexBuffer, resolvedMesh->meshletTriBuffer})
+            for (const auto fresh: {resolvedMesh.positions, resolvedMesh.tangentFrames, resolvedMesh.surfaces,
+                 resolvedMesh.skin, resolvedMesh.indices, resolvedMesh.meshlets,
+                 resolvedMesh.meshletVertices, resolvedMesh.meshletTriangles})
                 if (oldBuffers.contains(fresh)) return Error::InvalidArgument;
             if (oldPipelines.contains(resolvedMat->pipeline) || oldPipelines.contains(resolvedMat->prePassPipeline) ||
                 !replacements.emplace(part.meshAsset, &part).second || !replacementMaterialKeys.insert(part.materialAsset).second)
                 return Error::InvalidArgument;
-            nextMeshes.push_back(*resolvedMesh);
+            nextMeshes.push_back(resolvedMesh);
             nextMaterials.push_back(*resolvedMat);
             if (part.material != part.materialAsset) {
                 stagedMaterials.insert(part.material);
@@ -3073,17 +2681,17 @@ class Engine final:
         // Every subsequent operation is non-failing. Retire all aliases before
         // buffers (parts may share a primitive), then publish the complete set.
         for (const auto& old: prefab->parts) {
-            gfx.UnregisterGPUMesh(old.meshAsset);
             // The cache owns its default material even before first spawn;
             // an alias may not have been registered yet.
             gfx.RegisterGPUMaterial(old.materialAsset, old.defaultMaterial);
             gfx.UnregisterGPUMaterial(old.materialAsset);
         }
+        // Retiring a prefab's geometry is eight DestroyBuffer calls, and the
+        // replacement's buffers may not alias them -- checked above.
         for (const auto& old: prefab->parts) {
-            if (old.meshHandle != MeshID {}) {
-                gfx.DestroyMeshID(old.meshHandle);
-            } else if (old.mesh.posBuffer != BufferID {}) {
-                gfx.DestroyMesh(old.mesh);
+            for (const BufferID buffer: {old.mesh.positions, old.mesh.tangentFrames, old.mesh.surfaces, old.mesh.skin,
+                                         old.mesh.indices, old.mesh.meshlets, old.mesh.meshletVertices, old.mesh.meshletTriangles}) {
+                gfx.DestroyBuffer(buffer);
             }
         }
         auto& registry = m_engine->Registry();
@@ -3106,10 +2714,8 @@ class Engine final:
         }
         for (size_t i = 0; i < desc.parts.size; ++i) {
             const auto& part = desc.parts.data[i]; auto& target = prefab->parts[i];
-            target.meshHandle = part.mesh;
             target.mesh = nextMeshes[i]; target.defaultMaterial = nextMaterials[i];
             target.morphOffset = part.morphOffset;
-            (void)gfx.RegisterGPUMeshID(part.meshAsset, part.mesh);
             gfx.RegisterGPUMaterial(part.materialAsset, nextMaterials[i]);
         }
         for (const MaterialID staged: stagedMaterials) {

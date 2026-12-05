@@ -71,15 +71,13 @@ auto UploadStudioAsset(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphic
     std::vector<COM::PrefabPartInfo> parts;
     for (const auto& source: data.parts) {
         if (source.positions.empty() || source.indices.empty()) continue;
-        auto streams = COM::MeshStreamsDesc {
-            .positions     = source.positions,
-            .tangentFrames = source.tangentFrames,
-            .surfaces      = source.surfaces,
-        };
-        streams.SetIndices32(source.indices);
-        const auto uploaded = graphics.UploadMesh(streams, options.buildBLAS);
-        if (!uploaded.HasValue()) return std::unexpected(AssetAuthoring::MapComError(uploaded.Error()));
-        upload.meshes.push_back(uploaded.Value());
+        const auto uploaded = MeshUpload::Upload(
+            graphics,
+            MeshUpload::Streams::Indexed32(source.positions, source.indices, source.tangentFrames, source.surfaces),
+            MeshUpload::Options {.buildBLAS = options.buildBLAS}
+        );
+        if (!uploaded.Valid()) return std::unexpected(Error::UploadFailed);
+        upload.meshes.push_back(uploaded);
 
         std::optional<Error> textureError;
         const auto desc = StudioMaterial::Resolve(
@@ -104,7 +102,7 @@ auto UploadStudioAsset(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphic
         };
         COM::PrefabPartInfo part {.name = String64(source.materialName.c_str()),
             .meshAsset = assets.AssetHash(std::string_view(key)), .materialAsset = assets.MaterialHash(std::string_view(key + "_mat")),
-            .mesh = uploaded.Value(), .defaultMaterial = material.Value(), .nodeIndex = 0,
+            .mesh = uploaded, .defaultMaterial = material.Value(), .nodeIndex = 0,
             .boundingRadius = half.Length(),
             .localMin = {source.boundsMin.x, source.boundsMin.y, source.boundsMin.z},
             .localMax = {source.boundsMax.x, source.boundsMax.y, source.boundsMax.z},

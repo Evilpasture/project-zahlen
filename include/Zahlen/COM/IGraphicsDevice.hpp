@@ -126,18 +126,12 @@ struct IGraphicsDevice : IObject {
     [[nodiscard]] virtual Result<IMaterialView*> InspectMaterialRaw(MaterialID id) const noexcept = 0;
     virtual void                                 UnregisterMaterial(MaterialID id) noexcept = 0;
 
-    // Mesh creation, procedural generation, BLAS building and registration.
-    // CreateMesh accepts a single geometry node (MeshStreamsDesc, BoxMeshDesc,
-    // PlaneMeshDesc, SphereMeshDesc, CylinderMeshDesc, or ConeMeshDesc) in
-    // `buildChain`, and returns an opaque MeshID handle.
-    [[nodiscard]] virtual Result<MeshID> CreateMesh(const ChainInNode* buildChain, bool buildBLAS) noexcept = 0;
-    [[nodiscard]] virtual Result<MeshID> CreateTetrahedronMesh(bool buildBLAS) noexcept = 0;
-    virtual void                         DestroyMesh(MeshID id) noexcept = 0;
-    virtual Result<void>                 RegisterMesh(AssetID id, MeshID mesh) noexcept = 0;
-    [[nodiscard]] virtual Option<MeshID> GetMesh(AssetID id) const noexcept = 0;
-    virtual void                         UnregisterMesh(AssetID id) noexcept = 0;
-    virtual Result<void>                 BuildMeshBLAS(MeshID id) noexcept = 0;
-    virtual void                         SetMeshVertexCount(MeshID id, uint32_t vertexCount) noexcept = 0;
+    // An acceleration structure over buffers the caller already owns. The
+    // device builds no geometry: it traces the triangle list it is handed, so
+    // an unindexed mesh passes an invalid `indices` with indexCount 0.
+    virtual Result<void> BuildBufferBLAS(
+        BufferID positions, uint32_t vertexCount, BufferID indices, uint32_t indexCount
+    ) noexcept = 0;
 
     // Allocations share the renderer-owned joint palette.
     // Exhaustion fails without wrapping; allocations last for the engine lifetime.
@@ -279,89 +273,6 @@ struct IGraphicsDevice : IObject {
 
     [[nodiscard]] auto HasMaterial(MaterialID id) const noexcept -> bool {
         return GetMaterial(id).HasValue();
-    }
-
-    [[nodiscard]] auto UploadMesh(const MeshStreamsDesc& streams, bool buildBLAS = false) noexcept
-        -> Result<MeshID> {
-        return CreateMesh(InChain(streams), buildBLAS);
-    }
-
-    template <class Desc>
-        requires (
-            std::same_as<std::remove_cvref_t<Desc>, BoxMeshDesc> ||
-            std::same_as<std::remove_cvref_t<Desc>, PlaneMeshDesc> ||
-            std::same_as<std::remove_cvref_t<Desc>, SphereMeshDesc> ||
-            std::same_as<std::remove_cvref_t<Desc>, CylinderMeshDesc> ||
-            std::same_as<std::remove_cvref_t<Desc>, ConeMeshDesc>
-        )
-    [[nodiscard]] auto UploadMesh(const Desc& desc, bool buildBLAS = false) noexcept -> Result<MeshID> {
-        return CreateMesh(InChain(desc), buildBLAS);
-    }
-
-    [[nodiscard]] auto UploadMesh(
-        Span<const VertexPosition>     positions,
-        Span<const uint16_t>           indices16,
-        Span<const VertexTangentFrame> tangentFrames = {},
-        Span<const VertexSurface>      surfaces      = {},
-        Span<const VertexSkin>         skin          = {},
-        bool                           buildBLAS     = false
-    ) noexcept -> Result<MeshID> {
-        return UploadMesh(MeshStreamsDesc::Indexed16(positions, indices16, tangentFrames, surfaces, skin), buildBLAS);
-    }
-
-    [[nodiscard]] auto UploadMesh(
-        Span<const VertexPosition>     positions,
-        Span<const uint32_t>           indices32,
-        Span<const VertexTangentFrame> tangentFrames = {},
-        Span<const VertexSurface>      surfaces      = {},
-        Span<const VertexSkin>         skin          = {},
-        bool                           buildBLAS     = false
-    ) noexcept -> Result<MeshID> {
-        return UploadMesh(MeshStreamsDesc::Indexed32(positions, indices32, tangentFrames, surfaces, skin), buildBLAS);
-    }
-
-    [[nodiscard]] auto UploadMesh(
-        Span<const VertexPosition>     positions,
-        Span<const VertexTangentFrame> tangentFrames = {},
-        Span<const VertexSurface>      surfaces      = {},
-        Span<const VertexSkin>         skin          = {},
-        bool                           buildBLAS     = false
-    ) noexcept -> Result<MeshID> {
-        return UploadMesh(MeshStreamsDesc::Unindexed(positions, tangentFrames, surfaces, skin), buildBLAS);
-    }
-
-    [[nodiscard]] auto CreateBoxMesh(ZHLN::FVec3 halfExtents, bool buildBLAS = false) noexcept -> Result<MeshID> {
-        return CreateMesh(InChain(BoxMeshDesc {.halfExtents = halfExtents}), buildBLAS);
-    }
-
-    [[nodiscard]] auto CreateMesh(const ChainInNode* buildChain) noexcept -> Result<MeshID> {
-        return CreateMesh(buildChain, false);
-    }
-
-    [[nodiscard]] auto CreateTetrahedronMesh() noexcept -> Result<MeshID> {
-        return CreateTetrahedronMesh(false);
-    }
-
-    [[nodiscard]] auto CreatePlaneMesh(float extent = 10.0f, bool buildBLAS = false) noexcept -> Result<MeshID> {
-        return CreateMesh(InChain(PlaneMeshDesc {.extent = extent}), buildBLAS);
-    }
-
-    [[nodiscard]] auto CreateSphereMesh(float radius = 0.5f, bool buildBLAS = false) noexcept -> Result<MeshID> {
-        return CreateMesh(InChain(SphereMeshDesc {.radius = radius}), buildBLAS);
-    }
-
-    [[nodiscard]] auto CreateCylinderMesh(float radius = 0.5f, float height = 1.0f,
-                                          bool buildBLAS = false) noexcept -> Result<MeshID> {
-        return CreateMesh(InChain(CylinderMeshDesc {.radius = radius, .height = height}), buildBLAS);
-    }
-
-    [[nodiscard]] auto CreateConeMesh(float radius = 0.5f, float height = 1.0f,
-                                      bool buildBLAS = false) noexcept -> Result<MeshID> {
-        return CreateMesh(InChain(ConeMeshDesc {.radius = radius, .height = height}), buildBLAS);
-    }
-
-    [[nodiscard]] auto FindMesh(AssetID id) const noexcept -> Option<MeshID> {
-        return GetMesh(id);
     }
 
     [[nodiscard]] auto CaptureFrame() noexcept -> std::expected<Ref<ICapturedFrame>, Error> {

@@ -4,6 +4,7 @@
 #include "helpers/TestScene.hpp"
 #include <VFX/Lightning.hpp>
 #include <Zahlen/COM/IEntities.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
 #include <Zahlen/COM/IFramePipeline.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/Engine/Components.hpp>
@@ -70,23 +71,18 @@ struct LightningHostSuite {
             auto& entities = *engine->Entities();
             auto& gfx      = *engine->Graphics();
             float exposure = gfx.Settings().environment.ambientExposure;
-            auto  binding  = *entities.Get<Components::MeshComponent>(*bolt);
-            auto  initial  = gfx.FindMesh(binding.meshAsset);
-            if (!ExpectTrue(initial.HasValue() && initial.Value().IsValid()))
+            auto binding = *entities.Get<Components::MeshComponent>(*bolt);
+            if (!ExpectTrue(binding.buffers.Valid()))
                 return {};
             ExpectTrue(host.BeforeRender(*engine.Get(), .02f).has_value());
             auto state = *entities.Get<Lightning::BoltState>(*bolt);
             ExpectTrue(state.visibleVertices > 0);
-            gfx.UnregisterMesh(binding.meshAsset);
             gfx.UnregisterMaterial(binding.materialAsset);
             ExpectTrue(host.BeforeRender(*engine.Get(), 0).has_value());
-            auto rebound = gfx.FindMesh(binding.meshAsset);
-            ExpectTrue(rebound.HasValue());
-            if (rebound.HasValue())
-                ExpectEq(rebound.Value(), initial.Value());
+            // The bolt's buffers live on the component; nothing to re-register.
+            ExpectTrue(entities.Get<Components::MeshComponent>(*bolt)->buffers.Valid());
             ExpectTrue(engine->RecreateGraphicsDevice().HasValue());
             ExpectTrue(host.BeforeRender(*engine.Get(), 0).has_value());
-            ExpectTrue(gfx.FindMesh(binding.meshAsset).HasValue());
             ExpectTrue(gfx.FindMaterial(binding.materialAsset).HasValue());
             ExpectEq(entities.Get<Lightning::BoltState>(*bolt)->visibleVertices, state.visibleVertices);
             ExpectEq(gfx.Settings().environment.ambientExposure, exposure);

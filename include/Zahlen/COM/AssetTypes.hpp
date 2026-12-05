@@ -53,7 +53,9 @@ struct PrefabPartInfo {
     String64 name;
     AssetID meshAsset {};
     MaterialID materialAsset {};
-    MeshID mesh {};
+    // The buffers the importer uploaded. There is no mesh handle in this
+    // boundary any more: whoever decoded the geometry owns the result.
+    ZHLN::MeshBuffers mesh {};
     MaterialID defaultMaterial {};
     Mat4x4 localTransform = Mat4x4::Identity();
     uint32_t jointOffset = 0;
@@ -131,7 +133,9 @@ struct PrefabRegistrationInfo {
 struct PrefabPartGPUInfo {
     AssetID meshAsset {};
     MaterialID materialAsset {};
-    MeshID mesh {};
+    // The buffers the importer uploaded. There is no mesh handle in this
+    // boundary any more: whoever decoded the geometry owns the result.
+    ZHLN::MeshBuffers mesh {};
     MaterialID material {};
     uint32_t morphOffset = 0;
     uint32_t activeMorphCount = 0;
@@ -148,19 +152,6 @@ struct PrefabPartBoundsInfo {
     Mat4x4  localTransform = Mat4x4::Identity();
     FVec3   localMin       {};
     FVec3   localMax       {};
-};
-
-// Paired entity + role-typed physics body handle returned by
-// IAssetLibrary::SpawnStatic / SpawnDynamic / SpawnKinematic.
-template <typename BodyIDType>
-struct Spawned {
-    Entity     entity {};
-    BodyIDType body   {};
-
-    [[nodiscard]] constexpr explicit operator bool() const noexcept {
-        return entity.IsValid() && body.IsValid();
-    }
-    constexpr auto operator<=>(const Spawned&) const noexcept = default;
 };
 
 // Opt-in spawn flags for IAssetLibrary::Instantiate* (None = 0 is the no-op
@@ -181,9 +172,6 @@ static_assert(AssetWireValue<CollisionMeshInfo> && AssetWireValue<EnvironmentIma
 static_assert(AssetWireValue<AssetSlice> && AssetWireValue<PrefabNodeInfo> && AssetWireValue<PrefabPartInfo>);
 static_assert(AssetWireValue<PrefabJointInfo> && AssetWireValue<PrefabSkeletonInfo> && AssetWireValue<PrefabChannelInfo>);
 static_assert(AssetWireValue<PrefabAnimationInfo> && AssetWireValue<PrefabLightInfo> && AssetWireValue<PrefabRegistrationInfo>);
-static_assert(AssetWireValue<Spawned<Physics::StaticBodyID>> &&
-              AssetWireValue<Spawned<Physics::KinematicBodyID>> &&
-              AssetWireValue<Spawned<Physics::DynamicBodyID>>);
 } // namespace ZHLN::COM
 
 namespace ZHLN {

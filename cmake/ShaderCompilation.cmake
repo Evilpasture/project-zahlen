@@ -379,10 +379,6 @@ add_shader_target(bloom_up_cs
     STAGES "${SHADER_SRC_DIR}/bloom_up_cs.slang|CSMain|cs_6_0|SHADER_BLOOM_UP_CS_SLANG_CS_PATH"
 )
 
-add_shader_target(procedural_bake
-    STAGES "${SHADER_SRC_DIR}/procedural_bake.slang|CSMain|cs_6_0|SHADER_PROCEDURAL_BAKE_SLANG_CS_PATH"
-)
-
 add_shader_target(brdf_lut
     STAGES "${SHADER_SRC_DIR}/brdf_lut.slang|CSMain|cs_6_0|SHADER_BRDF_LUT_CS_PATH"
 )
@@ -567,7 +563,6 @@ set(ZHLN_SHADER_CATALOG_MODULES
     "DebugLineVS=SHADER_DEBUG_LINE_SLANG_VS_PATH"
     "DebugLinePS=SHADER_DEBUG_LINE_SLANG_PS_PATH"
     "HangGpuCS=SHADER_HANG_GPU_SLANG_CS_PATH"
-    "ProceduralBakeCS=SHADER_PROCEDURAL_BAKE_SLANG_CS_PATH"
     "BrdfLutCS=SHADER_BRDF_LUT_CS_PATH"
     "IblSpecularCS=SHADER_IBL_SPECULAR_CS_PATH"
     "IblShCS=SHADER_IBL_SH_CS_PATH"
@@ -601,7 +596,7 @@ set(ZHLN_SHADER_CATALOG_SETS
     "Culling=CullingCS"
     "ClusterBounds=ClusterBoundsCS"
     "ClusterCulling=ClusterCullingCS"
-    "Bake=ProceduralBakeCS,BrdfLutCS,SmaaLutCS"
+    "Bake=BrdfLutCS,SmaaLutCS"
     "IblBake=IblSpecularCS,IblShCS"
     "VolumetricClear=VolumetricClearCS"
     "VolumetricFogInject=VolumetricFogInjectCS"

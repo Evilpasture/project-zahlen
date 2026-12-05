@@ -5,8 +5,11 @@
 #include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Engine/Components.hpp>
+#include <Zahlen/Engine/SceneSpawn.hpp>
+#include <Zahlen/Render/GeometryPrimitives.hpp>
 #include <array>
 #include <string>
 namespace ZHLN::Explosion {
@@ -24,9 +27,8 @@ struct System::Impl {
     std::vector<Crater>    craters;
     Policy                 policy;
     Entity                 resources {};
-    AssetID                meshID {};
     MaterialID             materialID {};
-    MeshID                 debrisMesh {};
+    MeshBuffers            debrisMesh {};
     uint64_t               generation = 0;
     std::mt19937           rng {std::random_device {}()};
     auto                   Textures() {
@@ -34,9 +36,8 @@ struct System::Impl {
                                           &policy.s_GroundRingID, &policy.s_CraterTexID, &policy.s_CraterNormalTexID};
     }
     void DropDebrisMesh() {
-        if (debrisMesh != MeshID {} && generation == engine->DeviceGeneration()) {
-            engine->Graphics()->UnregisterMesh(meshID);
-            engine->Graphics()->DestroyMesh(debrisMesh);
+        if (debrisMesh.Valid() && generation == engine->DeviceGeneration()) {
+            MeshUpload::Destroy(*engine->Graphics(), debrisMesh);
         }
         debrisMesh = {};
     }
@@ -58,7 +59,6 @@ struct System::Impl {
             if (resources == Entity {})
                 return std::unexpected(COM::Error::InvalidArgument);
             auto id    = std::to_string(resources.index) + "_" + std::to_string(resources.generation);
-            meshID     = HashAssetID("host_explosion_debris_" + id);
             materialID = HashMaterialID("host_explosion_material_" + id);
         }
         if (generation != engine->DeviceGeneration()) {
@@ -83,14 +83,15 @@ struct System::Impl {
             }
             *textures[i] = built.Value();
         }
-        if (debrisMesh == MeshID {}) {
-            auto result = graphics.CreateMesh(COM::InChain(COM::BoxMeshDesc {.halfExtents = {.5f, .5f, .5f}}), false);
-            if (!result.HasValue())
-                return std::unexpected(result.Error());
-            debrisMesh = result.Value();
+        if (!debrisMesh.Valid()) {
+            // Debris is a unit box: generated here, uploaded as streams.
+            const auto geometry = ZHLN::GeometryPrimitives::MakeBox(ZHLN::FVec3 {0.5f, 0.5f, 0.5f});
+            debrisMesh          = ZHLN::MeshUpload::Upload(
+                graphics, ZHLN::MeshUpload::Streams::Indexed32(geometry.positions, geometry.indices, geometry.tangentFrames, geometry.surfaces)
+            );
+            if (!debrisMesh.Valid())
+                return std::unexpected(COM::Error::AllocationFailed);
         }
-        if (const auto reg = graphics.RegisterMesh(meshID, debrisMesh); !reg.HasValue())
-            return std::unexpected(reg.Error());
         if (!graphics.HasMaterial(materialID)) {
             COM::MaterialConfig desc = COM::MaterialConfig::Basic();
             desc.roughness              = .94f;
@@ -186,7 +187,7 @@ auto System::Spawn(const SpawnInfo& info) -> std::expected<Entity, COM::Error> {
             Components::NameComponent {.name = String64("HostArtilleryDebris")}, Components::TransformComponent {.position = info.origin},
             Components::HierarchyComponent {.parent = root},
             Components::MeshParticleEmitterComponent {
-                .meshAsset     = _impl->meshID,
+                .buffers       = _impl->debrisMesh,
                 .materialAsset = _impl->materialID,
                 .maxParticles  = 48,
                 .active        = true,

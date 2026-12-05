@@ -37,7 +37,9 @@ struct MeshParticleEmitterSubmission {
     uint64_t                 emitterId    = 0;
     uint32_t                 maxParticles = 0;
     MeshParticleEmitterDesc  desc {};
-    AssetID                  mesh {};
+    // The buffers this emitter draws, carried by value: the renderer resolves
+    // nothing when it submits the emitter.
+    MeshBuffers              mesh {};
     MaterialID               mat {};
 };
 

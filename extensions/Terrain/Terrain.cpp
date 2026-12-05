@@ -3,6 +3,7 @@
 #include "Terrain.hpp"
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
@@ -27,19 +28,16 @@ struct System::Impl {
     struct Tile {
         Entity     entity;
         Geometry   geometry;
-        CreateInfo info;
-        AssetID    meshID;
-        MaterialID materialID;
-        MeshID     mesh {};
+        CreateInfo  info;
+        MaterialID  materialID;
+        MeshBuffers mesh {};
         uint64_t   deviceGeneration = 0;
     };
     COM::Ref<COM::IEngine> engine;
     std::vector<Tile>      tiles;
     void                   ReleaseMesh(Tile& tile) {
-        if (engine && tile.mesh != MeshID {} && tile.deviceGeneration == engine->DeviceGeneration()) {
-            auto& graphics = *engine->Graphics();
-            graphics.UnregisterMesh(tile.meshID);
-            graphics.DestroyMesh(tile.mesh);
+        if (engine && tile.mesh.Valid() && tile.deviceGeneration == engine->DeviceGeneration()) {
+            MeshUpload::Destroy(*engine->Graphics(), tile.mesh);
         }
         tile.mesh = {};
     }
@@ -50,16 +48,16 @@ struct System::Impl {
         if (tile.deviceGeneration != gen) {
             tile.mesh = {};
         }
-        if (tile.mesh == MeshID {}) {
+        if (!tile.mesh.Valid()) {
             const auto& g     = tile.geometry;
-            const auto  built = graphics.UploadMesh({.positions = g.positions, .tangentFrames = g.frames, .surfaces = g.surfaces}, tile.info.buildBLAS);
-            if (!built.HasValue())
-                return std::unexpected(MapComError(built.Error()));
-            tile.mesh             = built.Value();
+            tile.mesh = MeshUpload::Upload(
+                graphics, MeshUpload::Streams::Unindexed(g.positions, g.frames, g.surfaces),
+                MeshUpload::Options {.buildBLAS = tile.info.buildBLAS}
+            );
+            if (!tile.mesh.Valid())
+                return std::unexpected(Error::UploadFailed);
             tile.deviceGeneration = gen;
         }
-        if (const auto reg = graphics.RegisterMesh(tile.meshID, tile.mesh); !reg.HasValue())
-            return std::unexpected(MapComError(reg.Error()));
         const auto* config    = entities.Get<TileComponent>(tile.entity);
         const float roughness = config ? config->roughness : tile.info.roughness;
         const float metallic  = config ? config->metallic : tile.info.metallic;
@@ -124,7 +122,6 @@ auto System::Create(Geometry geometry, const CreateInfo& info) -> std::expected<
         .entity     = entity,
         .geometry   = std::move(geometry),
         .info       = info,
-        .meshID     = HashAssetID("host_terrain_mesh_" + identity),
         .materialID = HashMaterialID("host_terrain_mat_" + identity)
     };
     const auto fail = [&](Error error) -> std::expected<Entity, Error> {
@@ -136,7 +133,7 @@ auto System::Create(Geometry geometry, const CreateInfo& info) -> std::expected<
     if (auto refreshed = _impl->Refresh(tile); !refreshed)
         return fail(refreshed.error());
     if (!entities.Attach(
-            entity, Components::MeshComponent {.meshAsset = tile.meshID, .materialAsset = tile.materialID, .cullRadius = tile.geometry.worldSize * 1.5f}
+            entity, Components::MeshComponent {.buffers = tile.mesh, .materialAsset = tile.materialID, .cullRadius = tile.geometry.worldSize * 1.5f}
         ))
         return fail(Error::InvalidArgument);
     if (info.createPhysics) {

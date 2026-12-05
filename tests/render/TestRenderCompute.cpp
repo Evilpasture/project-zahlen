@@ -24,7 +24,7 @@ struct RenderComputeTestSuite {
     }
     enum class RenderComputeTestError : uint8_t {
         EngineInitFailed     ZHLN_ANNOTATION(ZHLN::Description<"Failed to initialize headless Engine context for the compute bake test."> {}) = 1,
-        ProceduralBakeFailed ZHLN_ANNOTATION(ZHLN::Description<"BakeProceduralTexture did not return a registered texture ID."> {}),
+        TextureUploadFailed ZHLN_ANNOTATION(ZHLN::Description<"The upload did not return a registered texture ID."> {}),
     };
 
     struct Tests {
@@ -41,7 +41,7 @@ struct RenderComputeTestSuite {
             std::vector<uint32_t> pixels(128u * 128u, 0xFF804020u);
             const auto            bake = ZHLN::Test::Scene::MakeTex(rc, {128u, 128u}, pixels, false);
             if (!ZHLN::Test::ExpectTrue(bake.IsValid())) {
-                return std::unexpected(RenderComputeTestError::ProceduralBakeFailed);
+                return std::unexpected(RenderComputeTestError::TextureUploadFailed);
             }
             ZHLN::Test::ExpectTrue(bake != ZHLN::SystemTextures::Black && bake != ZHLN::SystemTextures::White &&
                                    bake != ZHLN::SystemTextures::FlatNormal);
@@ -50,7 +50,7 @@ struct RenderComputeTestSuite {
             // A fresh upload must not resurrect the retired handle.
             const auto rebaked = ZHLN::Test::Scene::MakeTex(rc, {128u, 128u}, pixels, false);
             if (!ZHLN::Test::ExpectTrue(rebaked.IsValid() && rebaked != bake)) {
-                return std::unexpected(RenderComputeTestError::ProceduralBakeFailed);
+                return std::unexpected(RenderComputeTestError::TextureUploadFailed);
             }
             rc.UnloadTexture(rebaked);
             return {};

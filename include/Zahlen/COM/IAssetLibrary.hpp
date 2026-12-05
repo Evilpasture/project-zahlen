@@ -5,12 +5,18 @@
 
 // Zahlen/COM/IAssetLibrary.hpp
 //
-// Assets and scene-owned primitives as the public API sees them. ModelPrefab
-// holds std::vector, Jolt shape references and a deleted copy constructor, so
-// the prefab itself never crosses: the caller names a prefab by the hash of its
-// virtual path, asks the library what is in it, and asks the library to spawn
-// it. Spawn options and procedural primitive descriptors cross via reflected
-// ChainInNode lists.
+// Assets as the public API sees them. ModelPrefab holds std::vector, Jolt shape
+// references and a deleted copy constructor, so the prefab itself never crosses:
+// the caller names a prefab by the hash of its virtual path, asks the library
+// what is in it, and asks the library to spawn it. Spawn options cross via
+// reflected ChainInNode lists.
+//
+// This library generates no geometry. There is no primitive spawn here and no
+// shape descriptor: a caller that wants a box builds the box's vertices
+// (<Zahlen/Render/GeometryPrimitives.hpp>), uploads the streams through
+// COM::IGraphicsDevice::UploadMesh, and composes the entity itself, exactly as
+// it would for an imported asset. What stays here is the cache and the prefab
+// instancer, which only ever copies what it was handed.
 //
 // There is no file surface here. The library caches what an importer already
 // decoded -- it does not mount, resolve, open or read anything, and it cannot
@@ -21,8 +27,8 @@
 //
 // Handles, not results. Every member here that could be written as
 // `Result<Handle>` returns the handle itself, and the miss is the handle's own
-// invalid state -- `Entity {}`, a `Spawned<T>` whose entity or body is invalid,
-// a null raw pointer, a zero hash. Callers ask `if (!entity)`, the same way
+// invalid state -- `Entity {}`, an empty entity span, a null raw pointer, a
+// zero hash. Callers ask `if (!entity)`, the same way
 // they already treat any other ID in the engine, instead of threading an error
 // code through their own signatures for a case they cannot act on differently.
 // Nothing is lost when it does fail: COM::IAssetLibrary is the only place that
@@ -67,29 +73,11 @@ namespace ZHLN::COM {
 struct IAssetImporter;
 
 template <typename T>
-concept VisualSpawnSlice =
+concept PrefabVisualSlice =
     std::same_as<std::remove_cvref_t<T>, Physics::Pose> ||
     std::same_as<std::remove_cvref_t<T>, DrawFlags> ||
     std::same_as<std::remove_cvref_t<T>, ZHLN::MaterialID> ||
-    std::same_as<std::remove_cvref_t<T>, MaterialConfig>;
-
-template <typename T>
-concept StaticSpawnSlice =
-    VisualSpawnSlice<T> || Physics::StaticBodyModifier<T>;
-
-template <typename T>
-concept KinematicSpawnSlice =
-    VisualSpawnSlice<T> || Physics::RigidBodyModifier<T>;
-
-template <typename T>
-concept DynamicSpawnSlice =
-    VisualSpawnSlice<T> ||
-    std::same_as<std::remove_cvref_t<T>, Physics::DynamicMotion> ||
-    Physics::RigidBodyModifier<T>;
-
-template <typename T>
-concept PrefabVisualSlice =
-    VisualSpawnSlice<T> ||
+    std::same_as<std::remove_cvref_t<T>, MaterialConfig> ||
     std::same_as<std::remove_cvref_t<T>, PrefabSpawnFlags>;
 
 template <typename T>
@@ -105,42 +93,6 @@ concept PrefabDynamicSlice =
     PrefabVisualSlice<T> ||
     std::same_as<std::remove_cvref_t<T>, Physics::DynamicMotion> ||
     Physics::RigidBodyModifier<T>;
-
-template <typename T>
-concept DynamicPrimitiveShape =
-    std::same_as<std::remove_cvref_t<T>, BoxMeshDesc> ||
-    std::same_as<std::remove_cvref_t<T>, SphereMeshDesc> ||
-    std::same_as<std::remove_cvref_t<T>, CylinderMeshDesc> ||
-    std::same_as<std::remove_cvref_t<T>, ConeMeshDesc> ||
-    std::same_as<std::remove_cvref_t<T>, Physics::Box> ||
-    std::same_as<std::remove_cvref_t<T>, Physics::Sphere> ||
-    std::same_as<std::remove_cvref_t<T>, Physics::Cylinder>;
-
-template <typename T>
-concept StaticPrimitiveShape =
-    DynamicPrimitiveShape<T> ||
-    std::same_as<std::remove_cvref_t<T>, PlaneMeshDesc>;
-
-template <typename T>
-concept VisualPrimitiveShape = StaticPrimitiveShape<T>;
-
-namespace TemplatedDetail {
-
-template <VisualPrimitiveShape Shape>
-[[nodiscard]] constexpr auto NormalizePrimitiveShape(const Shape& s) noexcept {
-    using Raw = std::remove_cvref_t<Shape>;
-    if constexpr (std::same_as<Raw, Physics::Box>) {
-        return BoxMeshDesc {.halfExtents = s.halfExtents};
-    } else if constexpr (std::same_as<Raw, Physics::Sphere>) {
-        return SphereMeshDesc {.radius = s.radius};
-    } else if constexpr (std::same_as<Raw, Physics::Cylinder>) {
-        return CylinderMeshDesc {.radius = s.radius, .height = s.halfHeight * 2.0f};
-    } else {
-        return s;
-    }
-}
-
-} // namespace TemplatedDetail
 
 // Refcounted read-only snapshot of a cached prefab's node hierarchy, part
 // bounds, skeletons, and animation clips owned by the engine DSO.
@@ -239,21 +191,6 @@ struct IAssetLibrary : IObject {
     virtual IArrayView<Entity>* InstantiateKinematicRaw(
         uint64_t hash, const ChainInNode* spawnChain) noexcept = 0;
 
-    // Spawns a procedural primitive entity (mesh, material, transforms, and
-    // role-typed body component when physical). Its procedural mesh and default
-    // material are cached by deterministic AssetID in the asset library and
-    // automatically rebuilt across device resets.
-    // An invalid Entity / a Spawned<T> that tests false when the primitive
-    // could not be built (bad chain, unsupported shape, body creation failed).
-    virtual Entity SpawnVisualRaw(
-        const ChainInNode* primitiveChain, bool buildBLAS) noexcept = 0;
-    virtual Spawned<Physics::StaticBodyID> SpawnStaticRaw(
-        const ChainInNode* primitiveChain, bool buildBLAS) noexcept = 0;
-    virtual Spawned<Physics::DynamicBodyID> SpawnDynamicRaw(
-        const ChainInNode* primitiveChain, bool buildBLAS) noexcept = 0;
-    virtual Spawned<Physics::KinematicBodyID> SpawnKinematicRaw(
-        const ChainInNode* primitiveChain, bool buildBLAS) noexcept = 0;
-
     virtual Option<EnvironmentImageInfo> FindEnvironmentImage(StringView key) const noexcept = 0;
 
     // Borrowed linear RGBA floats owned by the cache: valid until the cache is
@@ -337,39 +274,6 @@ struct IAssetLibrary : IObject {
     auto InstantiateKinematic(uint64_t hash, const Slices&... slices) -> std::vector<Entity> {
         const auto chain = InChain(slices...);
         return CollectArrayView<Entity>(InstantiateKinematicRaw(hash, chain));
-    }
-
-    template <VisualPrimitiveShape Shape, VisualSpawnSlice... Slices>
-    auto SpawnVisual(const Shape& shape, const Slices&... slices) noexcept -> Entity {
-        const auto desc = TemplatedDetail::NormalizePrimitiveShape(shape);
-        return SpawnVisualRaw(InChain(desc, slices...), true);
-    }
-
-    template <StaticPrimitiveShape Shape, StaticSpawnSlice... Slices>
-        requires (!((std::same_as<std::remove_cvref_t<Slices>, Physics::SurfaceMaterial> || ...) &&
-                    (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
-    auto SpawnStatic(const Shape& shape, const Slices&... slices) noexcept
-        -> Spawned<Physics::StaticBodyID> {
-        const auto desc = TemplatedDetail::NormalizePrimitiveShape(shape);
-        return SpawnStaticRaw(InChain(desc, slices...), true);
-    }
-
-    template <DynamicPrimitiveShape Shape, DynamicSpawnSlice... Slices>
-        requires (!((std::same_as<std::remove_cvref_t<Slices>, Physics::SurfaceMaterial> || ...) &&
-                    (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
-    auto SpawnDynamic(const Shape& shape, const Slices&... slices) noexcept
-        -> Spawned<Physics::DynamicBodyID> {
-        const auto desc = TemplatedDetail::NormalizePrimitiveShape(shape);
-        return SpawnDynamicRaw(InChain(desc, slices...), true);
-    }
-
-    template <DynamicPrimitiveShape Shape, KinematicSpawnSlice... Slices>
-        requires (!((std::same_as<std::remove_cvref_t<Slices>, Physics::SurfaceMaterial> || ...) &&
-                    (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
-    auto SpawnKinematic(const Shape& shape, const Slices&... slices) noexcept
-        -> Spawned<Physics::KinematicBodyID> {
-        const auto desc = TemplatedDetail::NormalizePrimitiveShape(shape);
-        return SpawnKinematicRaw(InChain(desc, slices...), true);
     }
 
     auto CacheEnvironmentImage(StringView key, const EnvironmentImage& img) noexcept -> bool {

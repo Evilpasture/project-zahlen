@@ -3,6 +3,7 @@
 #pragma once
 #include "BSPRead.hpp"
 #include <Zahlen/COM/IGraphicsDevice.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
 #include <vector>
 namespace ZHLN::BSP::AssetAuthoring {
 // Before registration this scope owns all uploaded meshes/textures. A failed
@@ -10,15 +11,15 @@ namespace ZHLN::BSP::AssetAuthoring {
 // On success the cache takes meshes; the caller receives the texture manifest.
 struct Upload {
     COM::IGraphicsDevice&   graphics;
-    std::vector<MeshID>     meshes;
+    std::vector<MeshBuffers> meshes;
     std::vector<MaterialID> materials;
     std::vector<TextureID>  textures;
     bool                    committed = false;
     ~Upload() {
         if (committed)
             return;
-        for (const auto mesh: meshes)
-            graphics.DestroyMesh(mesh);
+        for (const auto& mesh: meshes)
+            MeshUpload::Destroy(graphics, mesh);
         for (const auto mat: materials)
             graphics.UnregisterMaterial(mat);
         for (const auto texture: textures)

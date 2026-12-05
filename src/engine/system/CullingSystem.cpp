@@ -208,9 +208,9 @@ void CullingSystem::UpdateCore(CullingQuery query, const Renderer::RenderContext
 
         uint32_t tris = 0;
         for (size_t i = 0; i < entities.size(); ++i) {
-            auto gpuMeshOpt = rc.GetGPUMesh(meshes[i].meshAsset);
-            if (gpuMeshOpt.has_value()) {
-                tris += (gpuMeshOpt->indexCount > 0) ? (gpuMeshOpt->indexCount / 3) : (gpuMeshOpt->vertexCount / 3);
+            const MeshBuffers& gpuMesh = meshes[i].buffers;
+            if (gpuMesh.Valid()) {
+                tris += (gpuMesh.indexCount > 0) ? (gpuMesh.indexCount / 3) : (gpuMesh.vertexCount / 3);
             }
         }
         stats.TotalTriangles    = tris;
@@ -242,10 +242,10 @@ void CullingSystem::UpdateCore(CullingQuery query, const Renderer::RenderContext
             const Entity e          = entities[i];
             const auto&  meshComp   = meshes[i];
             const bool   hidden     = (meshComp.flags & DrawFlags::Hidden) != DrawFlags::None;
-            auto         gpuMeshOpt = rc.GetGPUMesh(meshComp.meshAsset);
-            uint32_t     meshTris   = 0;
-            if (gpuMeshOpt.has_value()) {
-                meshTris = (gpuMeshOpt->indexCount > 0) ? (gpuMeshOpt->indexCount / 3) : (gpuMeshOpt->vertexCount / 3);
+            const MeshBuffers& gpuMesh   = meshComp.buffers;
+            uint32_t           meshTris  = 0;
+            if (gpuMesh.Valid()) {
+                meshTris = (gpuMesh.indexCount > 0) ? (gpuMesh.indexCount / 3) : (gpuMesh.vertexCount / 3);
             }
 
             const auto worldTrans = query.Get<Components::WorldTransformComponent>(e);

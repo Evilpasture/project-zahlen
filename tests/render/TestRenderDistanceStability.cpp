@@ -43,6 +43,7 @@
 // PNG twin; a failing run leaves the whole series on disk for inspection.
 
 #include <Zahlen/Math/Angles.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
@@ -940,7 +941,7 @@ struct ZHLN_ANNOTATION(ZHLN::Test::Priority<100> {}) ZHLN_ANNOTATION(ZHLN::Test:
                             const auto  cullingStats   = eng.State()->CullingStats();
                             const auto& reg = *eng.Entities();
                             const auto  meshComp       = reg.Get<ZHLN::Components::MeshComponent>(ringEntities[i]);
-                            const bool  meshRegistered = meshComp && eng.Graphics()->GetMesh(meshComp->meshAsset).HasValue();
+                            const bool  meshRegistered = meshComp && meshComp->buffers.Valid();
                             const bool  matRegistered  = meshComp && eng.Graphics()->HasMaterial(meshComp->materialAsset);
                             const int cx = std::clamp((windows[i].first + windows[i].second) / 2, 0, frame.width - 1);
                             const int cy = frame.height / 2;

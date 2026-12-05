@@ -181,16 +181,14 @@ auto UploadAsset(
     for (const auto& part: geometry.parts) {
         if (part.positions.empty() || part.indices.empty())
             continue;
-        auto streams = COM::MeshStreamsDesc {
-            .positions     = part.positions,
-            .tangentFrames = part.tangentFrames,
-            .surfaces      = part.surfaces,
-        };
-        streams.SetIndices32(part.indices);
-        const auto mesh = graphics.UploadMesh(streams, options.buildBLAS);
-        if (!mesh.HasValue())
-            return std::unexpected(AssetAuthoring::MapComError(mesh.Error()));
-        upload.meshes.push_back(mesh.Value());
+        const auto mesh = MeshUpload::Upload(
+            graphics,
+            MeshUpload::Streams::Indexed32(part.positions, part.indices, part.tangentFrames, part.surfaces),
+            MeshUpload::Options {.buildBLAS = options.buildBLAS}
+        );
+        if (!mesh.Valid())
+            return std::unexpected(Error::UploadFailed);
+        upload.meshes.push_back(mesh);
         auto [vmt, inserted] = materials.try_emplace(part.materialName);
         if (inserted)
             vmt->second = LoadMaterialVmt(source, part.materialName);
@@ -238,7 +236,7 @@ auto UploadAsset(
                 .name            = String64(part.materialName.c_str()),
                 .meshAsset       = assets.AssetHash(std::string_view(key)),
                 .materialAsset   = assets.MaterialHash(std::string_view(key + "_mat")),
-                .mesh            = mesh.Value(),
+                .mesh            = mesh,
                 .defaultMaterial = material.Value(),
                 .nodeIndex       = 0,
                 .boundingRadius  = std::hypot(

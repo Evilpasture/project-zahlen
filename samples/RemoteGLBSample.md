@@ -191,11 +191,11 @@ Key plus two fills plus a floor, laid out around the subject's bounds:
   intensity `100 * r²` (so 25 at `r=0.5 m`), radius `r*0.15`, range `r*6`.
 * rim — `Point`, warm `(1.0, 0.72, 0.45)` from behind-right,
   `160 * r²` (40 at `r=0.5 m`), radius `r*0.15`, range `r*6`.
-* floor — `SpawnVisual(PlaneMeshDesc{extent = r * kFloorExtent, color = white},
-  Physics::Pose{pos = (cx, minY, cz)}, floorMaterial)`, `kFloorExtent 5.0` — wide enough that oblique
-  angles catch the floor in reflections instead of void. `CreatePlane`
-  hardcodes 0.35/0.15 unless a material arrives, so the finish (0.45
-  roughness, `(0.12,0.13,0.15)`) comes via override. Colour lives in the
+* floor — `SceneSpawn::Visual(MakePlane(r * kFloorExtent), key, MeshOptions{pos =
+  (cx, minY, cz)}, floorMaterial)`, `kFloorExtent 5.0` — wide enough that oblique
+  angles catch the floor in reflections instead of void. The plane carries an
+  explicit material, so the finish (0.45 roughness, `(0.12,0.13,0.15)`) is the
+  material's. Colour lives in the
   material only: `basic.slang` multiplies vertex colour by base-colour
   factor, so two tints would square. Extent was 8*r which made helmet look
   tiny; 3.5*r tightened it; 5.0*r widened it again to catch reflections at

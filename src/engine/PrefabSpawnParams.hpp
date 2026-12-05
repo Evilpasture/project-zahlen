@@ -7,7 +7,7 @@
 // from orthogonal COM::InChain spawn slices (Physics::Pose, Physics::DynamicMotion,
 // DrawFlags, PrefabSpawnFlags, MaterialID, MaterialConfig, and role-legal Physics
 // modifiers). Never crosses the COM boundary. Appearance is material-first: no
-// material slice resolves to ZHLN::SystemMaterials::Default.
+// material slice resolves to the neutral material the caller registers.
 
 #include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
@@ -41,7 +41,7 @@ struct SpawnParams {
     DrawFlags drawFlags = DrawFlags::None;
 
     // The material, and nothing else: a MaterialID or MaterialConfig slice
-    // resolves here; without one the spawn uses SystemMaterials::Default.
+    // resolves here; without one the spawn is unlit white and named by hash.
     MaterialID         materialOverrideAsset {};
     Renderer::Material materialOverride      = {.pipeline = PipelineID {}};
 };

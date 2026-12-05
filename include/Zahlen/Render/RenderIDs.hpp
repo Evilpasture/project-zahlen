@@ -47,18 +47,53 @@ using WindowID = ResourceID<WindowTag, 0>;
 struct TextureTag {};
 struct BufferTag {};
 struct PipelineTag {};
-struct MeshTag {};
 
 using TextureID  = ResourceID<TextureTag, 0>;
 using BufferID   = ResourceID<BufferTag, 0>;
 using PipelineID = ResourceID<PipelineTag, 0>;
-using MeshID     = ResourceID<MeshTag, 0>;
+
+// One mesh's GPU buffer set, as the caller holds it: eight BufferIDs and three
+// counts, which is everything a draw needs and nothing else. It lives on the
+// component rather than in a registry, so whoever uploaded the buffers owns
+// them, there is no AssetID -> MeshID alias to keep in sync, and there is no
+// second place a mesh can hide.
+struct MeshBuffers {
+    BufferID positions {};
+    BufferID tangentFrames {};
+    BufferID surfaces {};
+    BufferID skin {};
+    BufferID indices {};
+    BufferID meshlets {};
+    BufferID meshletVertices {};
+    BufferID meshletTriangles {};
+    uint32_t vertexCount  = 0;
+    uint32_t indexCount   = 0;
+    uint32_t meshletCount = 0;
+
+    [[nodiscard]] constexpr auto Valid() const noexcept -> bool {
+        return positions.IsValid() && vertexCount != 0;
+    }
+
+    [[nodiscard]] constexpr auto Indexed() const noexcept -> bool {
+        return indices.IsValid() && indexCount != 0;
+    }
+
+    // Mesh shading is optional: a caller that never cooked meshlets leaves the
+    // three buffers invalid and the draw falls back to vertex shading.
+    [[nodiscard]] constexpr auto HasMeshlets() const noexcept -> bool {
+        return meshletCount != 0 && meshlets.IsValid() && meshletVertices.IsValid() && meshletTriangles.IsValid();
+    }
+
+    // Two buffer sets are the same set when they name the same buffers. This is
+    // what a test means by "the frame drew what the component held".
+    [[nodiscard]] friend constexpr auto operator==(const MeshBuffers&, const MeshBuffers&) noexcept -> bool = default;
+};
 
 static_assert(sizeof(WindowID) == 8 && std::is_standard_layout_v<WindowID> && std::is_trivially_copyable_v<WindowID>);
 static_assert(sizeof(BufferID) == 8 && std::is_standard_layout_v<BufferID> && std::is_trivially_copyable_v<BufferID>);
 static_assert(sizeof(PipelineID) == 8 && std::is_standard_layout_v<PipelineID> && std::is_trivially_copyable_v<PipelineID>);
 static_assert(sizeof(TextureID) == 8 && std::is_standard_layout_v<TextureID> && std::is_trivially_copyable_v<TextureID>);
-static_assert(sizeof(MeshID) == 8 && std::is_standard_layout_v<MeshID> && std::is_trivially_copyable_v<MeshID>);
+static_assert(std::is_standard_layout_v<MeshBuffers> && std::is_trivially_copyable_v<MeshBuffers>);
 
 // A material key. Mesh IDs and material IDs are different domains and cannot
 // be mixed.
@@ -68,17 +103,6 @@ using MaterialID = ResourceID<MaterialTag, 0>;
 [[nodiscard]] constexpr auto HashMaterialID(std::string_view name) noexcept -> MaterialID {
     return MaterialID {Hash64(name)};
 }
-
-// The one engine-provided material. A spawn chain without a MaterialID or
-// MaterialConfig slice resolves to this: neutral matte gray
-// (baseColor 1,1,1,1, roughness 0.5, metallic 0). A host that wants a
-// different appearance registers its own material and passes the ID or the
-// config.
-namespace SystemMaterials {
-[[nodiscard]] constexpr auto Default() noexcept -> MaterialID {
-    return HashMaterialID("system/default");
-}
-} // namespace SystemMaterials
 
 static_assert(sizeof(MaterialID) == 8 && std::is_standard_layout_v<MaterialID> && std::is_trivially_copyable_v<MaterialID>);
 

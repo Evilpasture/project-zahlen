@@ -67,8 +67,8 @@ struct ResolvedMeshMaterial {
 };
 
 [[nodiscard]] inline bool MeshletsUsable(const Mesh& mesh, BufferID skinnedVertexBuffer) noexcept {
-    return mesh.meshletCount > 0 && mesh.meshletBuffer != BufferID {} && mesh.meshletVertexBuffer != BufferID {} &&
-           mesh.meshletTriBuffer != BufferID {} && skinnedVertexBuffer == BufferID {};
+    return mesh.meshletCount > 0 && mesh.meshlets != BufferID {} && mesh.meshletVertices != BufferID {} &&
+           mesh.meshletTriangles != BufferID {} && skinnedVertexBuffer == BufferID {};
 }
 
 struct BindlessIndices {
@@ -298,12 +298,12 @@ struct InstanceDataDesc {
 
 [[nodiscard]] std::optional<ResolvedMeshMaterial>
     ResolveDrawInputs(RenderContext::Impl* impl, const Material& material, const Mesh& mesh, BufferID skinnedVertexBuffer) noexcept {
-    auto* posMesh        = impl->geometry.Resolve(mesh.posBuffer);
-    auto* frameMesh      = impl->geometry.Resolve(mesh.tangentFrameBuffer);
-    auto* surfaceMesh    = impl->geometry.Resolve(mesh.surfaceBuffer);
+    auto* posMesh        = impl->geometry.Resolve(mesh.positions);
+    auto* frameMesh      = impl->geometry.Resolve(mesh.tangentFrames);
+    auto* surfaceMesh    = impl->geometry.Resolve(mesh.surfaces);
     auto* nativeMaterial = impl->pipelines.Resolve(material.pipeline);
 
-    if (posMesh == nullptr || surfaceMesh == nullptr || (mesh.tangentFrameBuffer.IsValid() && frameMesh == nullptr) ||
+    if (posMesh == nullptr || surfaceMesh == nullptr || (mesh.tangentFrames.IsValid() && frameMesh == nullptr) ||
         (skinnedVertexBuffer.IsValid() && frameMesh == nullptr) || nativeMaterial == nullptr) [[unlikely]] {
         return std::nullopt;
     }
@@ -318,8 +318,8 @@ struct InstanceDataDesc {
         res.prePassMaterial = impl->pipelines.Resolve(material.prePassPipeline);
     }
 
-    res.skinMesh  = mesh.skinBuffer.IsValid() ? impl->geometry.Resolve(mesh.skinBuffer) : nullptr;
-    res.indexMesh = mesh.indexBuffer.IsValid() ? impl->geometry.Resolve(mesh.indexBuffer) : nullptr;
+    res.skinMesh  = mesh.skin.IsValid() ? impl->geometry.Resolve(mesh.skin) : nullptr;
+    res.indexMesh = mesh.indices.IsValid() ? impl->geometry.Resolve(mesh.indices) : nullptr;
 
     res.finalPosMesh = skinnedVertexBuffer.IsValid() ? impl->geometry.Resolve(skinnedVertexBuffer) : res.posMesh;
 
@@ -338,9 +338,9 @@ struct InstanceDataDesc {
     res.surfaceAddr = Vk::DeviceAddress<VertexSurface>::Cast(res.surfaceMesh->vboAddress);
 
     if (MeshletsUsable(mesh, skinnedVertexBuffer)) {
-        auto* meshletMesh = impl->geometry.Resolve(mesh.meshletBuffer);
-        auto* meshletVtx  = impl->geometry.Resolve(mesh.meshletVertexBuffer);
-        auto* meshletTri  = impl->geometry.Resolve(mesh.meshletTriBuffer);
+        auto* meshletMesh = impl->geometry.Resolve(mesh.meshlets);
+        auto* meshletVtx  = impl->geometry.Resolve(mesh.meshletVertices);
+        auto* meshletTri  = impl->geometry.Resolve(mesh.meshletTriangles);
 
         if (meshletMesh != nullptr && meshletVtx != nullptr && meshletTri != nullptr) {
             res.meshletAddr       = Vk::DeviceAddress<GPUMeshlet>::Cast(meshletMesh->vboAddress);

@@ -89,9 +89,6 @@ struct RenderContext::Impl {
     std::unordered_set<uint64_t>              liveBuffers;
     std::unordered_set<uint64_t>              liveTextures {1, 2, 3};
     std::unordered_map<std::string, uint64_t> namedTextures;
-    std::unordered_map<MeshID, Mesh>          meshPool;
-    std::unordered_map<AssetID, Mesh>         gpuMeshes;
-    std::unordered_map<AssetID, MeshID>       meshAliases;
     std::unordered_map<MaterialID, Material>  gpuMaterials;
     std::unordered_map<uintptr_t, FrameTarget> acquiredTargets;
 
@@ -145,7 +142,6 @@ void RenderContext::ReleaseDevice() noexcept {
         return;
     }
     _released = true;
-    _impl->gpuMeshes.clear();
     _impl->gpuMaterials.clear();
     _impl->namedTextures.clear();
     _impl->liveTextures.clear();
@@ -257,103 +253,11 @@ auto RenderContext::GetPresentTiming() const noexcept -> PresentTimingMetrics {
     return {};
 }
 
-auto RenderContext::GetGPUMesh(AssetID id) const noexcept -> std::optional<Mesh> {
-    if (const auto it = _impl->gpuMeshes.find(id); it != _impl->gpuMeshes.end()) {
-        return it->second;
-    }
-    return std::nullopt;
-}
-
 auto RenderContext::GetGPUMaterial(MaterialID id) const noexcept -> std::optional<Material> {
     if (const auto it = _impl->gpuMaterials.find(id); it != _impl->gpuMaterials.end()) {
         return it->second;
     }
     return std::nullopt;
-}
-
-auto RenderContext::CreateMeshID(Mesh mesh) noexcept -> MeshID {
-    static std::atomic<uint64_t> s_nextNullMeshId {1};
-    const MeshID                 id {s_nextNullMeshId.fetch_add(1, std::memory_order_relaxed)};
-    _impl->meshPool.insert_or_assign(id, mesh);
-    return id;
-}
-
-auto RenderContext::ResolveMeshID(MeshID id) const noexcept -> std::optional<Mesh> {
-    if (const auto it = _impl->meshPool.find(id); it != _impl->meshPool.end()) {
-        return it->second;
-    }
-    return std::nullopt;
-}
-
-auto RenderContext::GetGPUMeshID(AssetID id) const noexcept -> std::optional<MeshID> {
-    if (const auto it = _impl->meshAliases.find(id); it != _impl->meshAliases.end()) {
-        return it->second;
-    }
-    return std::nullopt;
-}
-
-auto RenderContext::RegisterGPUMeshID(AssetID id, MeshID meshId) noexcept -> bool {
-    if (id == AssetID {} || meshId == MeshID {}) {
-        return false;
-    }
-    const auto it = _impl->meshPool.find(meshId);
-    if (it == _impl->meshPool.end()) {
-        return false;
-    }
-    _impl->gpuMeshes.insert_or_assign(id, it->second);
-    _impl->meshAliases.insert_or_assign(id, meshId);
-    return true;
-}
-
-void RenderContext::DestroyMeshID(MeshID id) noexcept {
-    if (const auto it = _impl->meshPool.find(id); it != _impl->meshPool.end()) {
-        const Mesh copy = it->second;
-        _impl->meshPool.erase(it);
-        DestroyMesh(copy);
-    }
-}
-
-void RenderContext::SetMeshVertexCount(MeshID id, uint32_t vertexCount) noexcept {
-    const auto it = _impl->meshPool.find(id);
-    if (it == _impl->meshPool.end()) {
-        return;
-    }
-    it->second.vertexCount = vertexCount;
-    for (const auto& [assetId, boundId]: _impl->meshAliases) {
-        if (boundId == id) {
-            _impl->gpuMeshes[assetId].vertexCount = vertexCount;
-        }
-    }
-}
-
-void RenderContext::RegisterGPUMesh(AssetID id, Mesh mesh) noexcept {
-    if (id == AssetID {}) {
-        return;
-    }
-    if (const auto existing = _impl->meshAliases.find(id); existing != _impl->meshAliases.end()) {
-        _impl->meshPool.insert_or_assign(existing->second, mesh);
-        _impl->gpuMeshes.insert_or_assign(id, mesh);
-        return;
-    }
-    const MeshID meshId = CreateMeshID(mesh);
-    _impl->gpuMeshes.insert_or_assign(id, mesh);
-    _impl->meshAliases.insert_or_assign(id, meshId);
-}
-
-void RenderContext::UnregisterGPUMesh(AssetID id) noexcept {
-    _impl->gpuMeshes.erase(id);
-    _impl->meshAliases.erase(id);
-}
-
-void RenderContext::DestroyMesh(const Mesh& mesh) noexcept {
-    DestroyBuffer(mesh.posBuffer);
-    DestroyBuffer(mesh.tangentFrameBuffer);
-    DestroyBuffer(mesh.surfaceBuffer);
-    DestroyBuffer(mesh.skinBuffer);
-    DestroyBuffer(mesh.indexBuffer);
-    DestroyBuffer(mesh.meshletBuffer);
-    DestroyBuffer(mesh.meshletVertexBuffer);
-    DestroyBuffer(mesh.meshletTriBuffer);
 }
 
 void RenderContext::RegisterGPUMaterial(MaterialID id, Material mat) noexcept {
@@ -364,15 +268,6 @@ void RenderContext::RegisterGPUMaterial(MaterialID id, Material mat) noexcept {
 
 void RenderContext::UnregisterGPUMaterial(MaterialID id) noexcept {
     _impl->gpuMaterials.erase(id);
-}
-
-void RenderContext::ClearGPUCaches() noexcept {
-    _impl->meshPool.clear();
-    _impl->gpuMeshes.clear();
-    _impl->meshAliases.clear();
-    _impl->gpuMaterials.clear();
-    _impl->namedTextures.clear();
-    _impl->liveTextures = {1, 2, 3};
 }
 
 auto RenderContext::CreateBuffer(BufferDesc desc) -> BufferID {
@@ -539,7 +434,8 @@ void RenderContext::DestroyRenderTexture(TextureID handle) noexcept {
     }
 }
 
-auto RenderContext::CreateTexture(std::span<const std::byte> rgba, Extent2D extent, bool /*isSRGB*/) -> std::expected<TextureID, ErrorCode> {
+auto RenderContext::CreateTexture(std::span<const std::byte> rgba, Extent2D extent, bool /*isSRGB*/, bool /*generateMips*/)
+    -> std::expected<TextureID, ErrorCode> {
     if (rgba.empty() || extent.width == 0 || extent.height == 0) {
         return TextureID {};
     }
@@ -644,19 +540,21 @@ auto RenderContext::CapturePipelineStats() noexcept -> PipelineStatsCapture {
     return PipelineStatsCapture {_impl.get()};
 }
 
-auto RenderContext::BuildMeshBLAS(Mesh& mesh) noexcept -> RenderResult {
-    if (!mesh.posBuffer || !_impl->liveBuffers.contains(mesh.posBuffer.raw)) {
+auto RenderContext::BuildBufferBLAS(BufferID positions, uint32_t vertexCount, BufferID indices, uint32_t indexCount) noexcept
+    -> RenderResult {
+    (void) indices;
+    (void) indexCount;
+    if (!positions || vertexCount == 0 || !_impl->liveBuffers.contains(positions.raw)) {
         return std::unexpected(RenderFeatureError::UnresolvedMeshID);
     }
     return std::unexpected(RenderFeatureError::FeatureNotSupported);
 }
 
-auto RenderContext::BuildMeshBLAS(MeshID id) noexcept -> RenderResult {
-    const auto it = _impl->meshPool.find(id);
-    if (it == _impl->meshPool.end()) {
+auto RenderContext::BuildMeshBLAS(Mesh& mesh) noexcept -> RenderResult {
+    if (!mesh.positions || !_impl->liveBuffers.contains(mesh.positions.raw)) {
         return std::unexpected(RenderFeatureError::UnresolvedMeshID);
     }
-    return BuildMeshBLAS(it->second);
+    return std::unexpected(RenderFeatureError::FeatureNotSupported);
 }
 
 auto RenderContext::SetShadowResolution(uint32_t resolution) -> std::expected<void, ErrorCode> {
@@ -669,24 +567,6 @@ auto RenderContext::ProvokeDeviceLost() -> std::expected<void, ErrorCode> {
     // the code the real renderer would produce, and the engine's recovery path
     // reports it exactly as it would in production.
     return std::unexpected(FrameResult::DeviceLost);
-}
-
-auto RenderContext::BakeProceduralTexture(
-    uint32_t width, uint32_t height, uint32_t /*variantIdx*/, float /*scale*/, float /*randomness*/
-) -> std::expected<TextureID, ErrorCode> {
-    if (width == 0 || height == 0) {
-        return TextureID {};
-    }
-    return _impl->AllocateTexture();
-}
-
-auto RenderContext::CreateProceduralTexture(
-    std::string_view name, Extent2D extent, std::span<const uint32_t> pixels, bool /*isSRGB*/, bool /*generateMips*/
-) -> TextureID {
-    if (pixels.empty() || extent.width == 0 || extent.height == 0) {
-        return TextureID {};
-    }
-    return _impl->AllocateNamedTexture(name);
 }
 
 auto RenderContext::CaptureFrame() noexcept -> std::expected<CapturedFrame, ErrorCode> {
@@ -742,7 +622,8 @@ void RenderContext::SubmitParticleEmitter(
 }
 
 void RenderContext::SubmitMeshParticleEmitter(
-    uint64_t /*emitterId*/, uint32_t /*maxParticles*/, const MeshParticleEmitterDesc& /*desc*/, AssetID /*mesh*/, MaterialID /*mat*/
+    uint64_t /*emitterId*/, uint32_t /*maxParticles*/, const MeshParticleEmitterDesc& /*desc*/, const MeshBuffers& /*mesh*/,
+    MaterialID /*mat*/
 ) {
 }
 

@@ -22,118 +22,6 @@ namespace {
 
 } // namespace
 
-auto HashProceduralMeshID(const ProceduralMeshRecipe& recipe) noexcept -> AssetID {
-    std::size_t h = static_cast<std::size_t>(Hash64("ZHLN::ProceduralMesh::v1"));
-    HashCombine(
-        h,
-        static_cast<std::size_t>(recipe.shape),
-        static_cast<std::size_t>(CanonicalFloatBits(recipe.dimensions.x)),
-        static_cast<std::size_t>(CanonicalFloatBits(recipe.dimensions.y)),
-        static_cast<std::size_t>(CanonicalFloatBits(recipe.dimensions.z)),
-        static_cast<std::size_t>(recipe.buildBLAS ? 1u : 0u)
-    );
-    const AssetID id {static_cast<uint64_t>(h)};
-    return id ? id : AssetID {1};
-}
-
-auto HashProceduralMaterialID(const ProceduralMaterialRecipe& recipe) noexcept -> MaterialID {
-    std::size_t h = static_cast<std::size_t>(Hash64("ZHLN::ProceduralMaterial::v1"));
-    HashCombine(
-        h,
-        static_cast<std::size_t>(CanonicalFloatBits(recipe.color.x)),
-        static_cast<std::size_t>(CanonicalFloatBits(recipe.color.y)),
-        static_cast<std::size_t>(CanonicalFloatBits(recipe.color.z)),
-        static_cast<std::size_t>(CanonicalFloatBits(recipe.color.w)),
-        static_cast<std::size_t>(CanonicalFloatBits(recipe.roughness)),
-        static_cast<std::size_t>(CanonicalFloatBits(recipe.metallic))
-    );
-    const MaterialID id {static_cast<uint64_t>(h)};
-    return id ? id : MaterialID {1};
-}
-
-auto HashMaterialOverrideID(const Renderer::Material& mat) noexcept -> MaterialID {
-    std::size_t h = static_cast<std::size_t>(Hash64("ZHLN::MaterialOverride::v1"));
-    HashCombine(
-        h,
-        static_cast<std::size_t>(mat.pipeline.raw),
-        static_cast<std::size_t>(mat.prePassPipeline.raw),
-        static_cast<std::size_t>(mat.albedoMap.raw),
-        static_cast<std::size_t>(mat.normalMap.raw),
-        static_cast<std::size_t>(mat.pbrMap.raw),
-        static_cast<std::size_t>(mat.emissiveMap.raw),
-        static_cast<std::size_t>(mat.bakedIrradianceMap.raw),
-        static_cast<std::size_t>(CanonicalFloatBits(mat.bakedIrradianceScale)),
-        static_cast<std::size_t>(CanonicalFloatBits(mat.baseColorFactor.x)),
-        static_cast<std::size_t>(CanonicalFloatBits(mat.baseColorFactor.y)),
-        static_cast<std::size_t>(CanonicalFloatBits(mat.baseColorFactor.z)),
-        static_cast<std::size_t>(CanonicalFloatBits(mat.baseColorFactor.w)),
-        static_cast<std::size_t>(CanonicalFloatBits(mat.emissiveFactor.x)),
-        static_cast<std::size_t>(CanonicalFloatBits(mat.emissiveFactor.y)),
-        static_cast<std::size_t>(CanonicalFloatBits(mat.emissiveFactor.z)),
-        static_cast<std::size_t>(CanonicalFloatBits(mat.emissiveFactor.w)),
-        static_cast<std::size_t>(CanonicalFloatBits(mat.metallicFactor)),
-        static_cast<std::size_t>(CanonicalFloatBits(mat.roughnessFactor)),
-        static_cast<std::size_t>(CanonicalFloatBits(mat.alphaCutoff)),
-        static_cast<std::size_t>(mat.alphaMode),
-        static_cast<std::size_t>(mat.doubleSided ? 1u : 0u),
-        static_cast<std::size_t>(mat.unlit ? 1u : 0u),
-        static_cast<std::size_t>(CanonicalFloatBits(mat.transmissionFactor)),
-        static_cast<std::size_t>(mat.transmissionMap.raw),
-        static_cast<std::size_t>(CanonicalFloatBits(mat.iridescenceFactor)),
-        static_cast<std::size_t>(CanonicalFloatBits(mat.filmThicknessNm)),
-        static_cast<std::size_t>(CanonicalFloatBits(mat.filmThicknessMinNm)),
-        static_cast<std::size_t>(CanonicalFloatBits(mat.volumeThicknessM)),
-        static_cast<std::size_t>(CanonicalFloatBits(mat.ior)),
-        static_cast<std::size_t>(CanonicalFloatBits(mat.normalScale)),
-        static_cast<std::size_t>(mat.filmThicknessMap.raw),
-        static_cast<std::size_t>(mat.iridescenceMap.raw),
-        static_cast<std::size_t>(mat.volumeThicknessMap.raw),
-        static_cast<std::size_t>(CanonicalFloatBits(mat.clearcoatFactor)),
-        static_cast<std::size_t>(CanonicalFloatBits(mat.clearcoatRoughnessFactor)),
-        static_cast<std::size_t>(CanonicalFloatBits(mat.clearcoatNormalScale)),
-        static_cast<std::size_t>(mat.clearcoatMap.raw),
-        static_cast<std::size_t>(mat.clearcoatRoughnessMap.raw),
-        static_cast<std::size_t>(mat.clearcoatNormalMap.raw),
-        static_cast<std::size_t>(CanonicalFloatBits(mat.anisotropyStrength)),
-        static_cast<std::size_t>(CanonicalFloatBits(mat.anisotropyRotation)),
-        static_cast<std::size_t>(mat.anisotropyMap.raw),
-        static_cast<std::size_t>(CanonicalFloatBits(mat.sheenColorFactor.x)),
-        static_cast<std::size_t>(CanonicalFloatBits(mat.sheenColorFactor.y)),
-        static_cast<std::size_t>(CanonicalFloatBits(mat.sheenColorFactor.z)),
-        static_cast<std::size_t>(CanonicalFloatBits(mat.sheenRoughnessFactor)),
-        static_cast<std::size_t>(mat.sheenColorMap.raw),
-        static_cast<std::size_t>(mat.sheenRoughnessMap.raw),
-        static_cast<std::size_t>(mat.occlusionMap.raw),
-        static_cast<std::size_t>(CanonicalFloatBits(mat.occlusionStrength)),
-        static_cast<std::size_t>(mat.specularEnabled ? 1u : 0u),
-        static_cast<std::size_t>(mat.environmentReflectionEnabled ? 1u : 0u),
-        static_cast<std::size_t>(mat.environmentReflectionAlphaMask ? 1u : 0u),
-        static_cast<std::size_t>(CanonicalFloatBits(mat.environmentReflectionFactor)),
-        static_cast<std::size_t>(CanonicalFloatBits(mat.specularFactor)),
-        static_cast<std::size_t>(CanonicalFloatBits(mat.specularColorFactor.x)),
-        static_cast<std::size_t>(CanonicalFloatBits(mat.specularColorFactor.y)),
-        static_cast<std::size_t>(CanonicalFloatBits(mat.specularColorFactor.z)),
-        static_cast<std::size_t>(mat.specularMap.raw),
-        static_cast<std::size_t>(mat.specularTexMode)
-    );
-    for (const auto& sampler: mat.textureSamplers) {
-        HashCombine(h, static_cast<std::size_t>(sampler.s), static_cast<std::size_t>(sampler.t));
-    }
-    for (const auto& xform: mat.textureTransforms) {
-        HashCombine(
-            h,
-            static_cast<std::size_t>(CanonicalFloatBits(xform.offset.x)),
-            static_cast<std::size_t>(CanonicalFloatBits(xform.offset.y)),
-            static_cast<std::size_t>(CanonicalFloatBits(xform.scale.x)),
-            static_cast<std::size_t>(CanonicalFloatBits(xform.scale.y)),
-            static_cast<std::size_t>(CanonicalFloatBits(xform.rotation)),
-            static_cast<std::size_t>(xform.texCoord)
-        );
-    }
-    const MaterialID id {static_cast<uint64_t>(h)};
-    return id ? id : MaterialID {1};
-}
-
 auto HashMaterialBuildDescID(const Renderer::MaterialBuildDesc& desc) noexcept -> MaterialID {
     // A stable identity seed, not a namespace path: the type moved to
     // ZHLN::Renderer and this string deliberately did not move with it, so
@@ -259,50 +147,17 @@ void AssetManager::ReleaseCachedMeshBuffers() noexcept {
     if (_renderContext == nullptr) {
         return;
     }
-    // First drop every alias, then retire buffers. Several ModelParts can
-    // reference the same compiled glTF primitive; DestroyMesh is idempotent
-    // for duplicate generational IDs.
-    _prefabCache.ForEach([this](ModelPrefab& prefab) {
-        for (const auto& part: prefab.parts) {
-            if (part.meshAsset != AssetID {}) {
-                _renderContext->UnregisterGPUMesh(part.meshAsset);
-            }
-        }
-    });
+    // Retire the buffers the parts hold. DestroyBuffer is idempotent for a
+    // generational ID, so two parts sharing a primitive is not a double free.
     _prefabCache.ForEach([this](ModelPrefab& prefab) {
         for (auto& part: prefab.parts) {
-            if (part.meshHandle != MeshID {}) {
-                _renderContext->DestroyMeshID(part.meshHandle);
-                part.meshHandle = {};
-            } else if (part.mesh.posBuffer != BufferID {}) {
-                _renderContext->DestroyMesh(part.mesh);
+            for (const BufferID buffer: {part.mesh.positions, part.mesh.tangentFrames, part.mesh.surfaces, part.mesh.skin,
+                                         part.mesh.indices, part.mesh.meshlets, part.mesh.meshletVertices, part.mesh.meshletTriangles}) {
+                _renderContext->DestroyBuffer(buffer);
             }
             part.mesh = {};
         }
     });
-    {
-        ZHLN::MutexGuard guard(_proceduralMutex);
-        for (auto& [id, entry]: _proceduralMeshes) {
-            if (id != AssetID {}) {
-                _renderContext->UnregisterGPUMesh(id);
-            }
-            if (entry.meshHandle != MeshID {}) {
-                _renderContext->DestroyMeshID(entry.meshHandle);
-                entry.meshHandle = {};
-                entry.mesh       = {};
-            } else if (entry.mesh.posBuffer != BufferID {}) {
-                _renderContext->DestroyMesh(entry.mesh);
-                entry.mesh = {};
-            }
-        }
-        for (auto& [id, entry]: _proceduralMaterials) {
-            if (id != MaterialID {}) {
-                _renderContext->UnregisterGPUMaterial(id);
-            }
-            entry.material.pipeline        = PipelineID {};
-            entry.material.prePassPipeline = PipelineID {};
-        }
-    }
 }
 
 void AssetManager::InvalidateGPUMeshes() noexcept {
@@ -312,118 +167,11 @@ void AssetManager::InvalidateGPUMeshes() noexcept {
         prefab.gpuResourcesReady = false;
         for (auto& part: prefab.parts) {
             part.mesh                            = {};
-            part.meshHandle                      = {};
             part.defaultMaterial.pipeline        = PipelineID {};
             part.defaultMaterial.prePassPipeline = PipelineID {};
         }
     });
-    {
-        ZHLN::MutexGuard guard(_proceduralMutex);
-        for (auto& [id, entry]: _proceduralMeshes) {
-            (void)id;
-            entry.mesh       = {};
-            entry.meshHandle = {};
-        }
-        for (auto& [id, entry]: _proceduralMaterials) {
-            (void)id;
-            entry.material.pipeline        = PipelineID {};
-            entry.material.prePassPipeline = PipelineID {};
-        }
-    }
     _renderContext = nullptr;
-}
-
-auto AssetManager::FindProceduralMesh(AssetID id) const noexcept -> std::optional<Renderer::Mesh> {
-    if (id == AssetID {}) {
-        return std::nullopt;
-    }
-    ZHLN::MutexGuard guard(_proceduralMutex);
-    const auto       it = _proceduralMeshes.find(id);
-    if (it == _proceduralMeshes.end() || it->second.mesh.posBuffer == BufferID {}) {
-        return std::nullopt;
-    }
-    return it->second.mesh;
-}
-
-auto AssetManager::FindProceduralMeshHandle(AssetID id) const noexcept -> MeshID {
-    if (id == AssetID {}) {
-        return {};
-    }
-    ZHLN::MutexGuard guard(_proceduralMutex);
-    const auto       it = _proceduralMeshes.find(id);
-    if (it == _proceduralMeshes.end()) {
-        return {};
-    }
-    return it->second.meshHandle;
-}
-
-void AssetManager::CacheProceduralMesh(AssetID id, const ProceduralMeshRecipe& recipe, const Renderer::Mesh& mesh, MeshID meshHandle) {
-    if (id == AssetID {}) {
-        return;
-    }
-    Renderer::Mesh replaced {};
-    MeshID         replacedHandle {};
-    {
-        ZHLN::MutexGuard guard(_proceduralMutex);
-        auto&            entry = _proceduralMeshes[id];
-        if (entry.meshHandle != MeshID {} && entry.meshHandle != meshHandle) {
-            replacedHandle = entry.meshHandle;
-        } else if (entry.mesh.posBuffer != BufferID {} && entry.mesh.posBuffer != mesh.posBuffer) {
-            replaced = entry.mesh;
-        }
-        entry.recipe     = recipe;
-        entry.mesh       = mesh;
-        entry.meshHandle = meshHandle;
-    }
-    if (_renderContext != nullptr) {
-        if (replacedHandle != MeshID {}) {
-            _renderContext->DestroyMeshID(replacedHandle);
-        } else if (replaced.posBuffer != BufferID {}) {
-            _renderContext->DestroyMesh(replaced);
-        }
-    }
-}
-
-auto AssetManager::FindProceduralMaterial(MaterialID id) const noexcept -> std::optional<Renderer::Material> {
-    if (id == MaterialID {}) {
-        return std::nullopt;
-    }
-    ZHLN::MutexGuard guard(_proceduralMutex);
-    const auto       it = _proceduralMaterials.find(id);
-    if (it == _proceduralMaterials.end() || it->second.material.pipeline == PipelineID {}) {
-        return std::nullopt;
-    }
-    return it->second.material;
-}
-
-void AssetManager::CacheProceduralMaterial(MaterialID id, const ProceduralMaterialRecipe& recipe, const Renderer::Material& material) {
-    if (id == MaterialID {}) {
-        return;
-    }
-    ZHLN::MutexGuard guard(_proceduralMutex);
-    auto&            entry = _proceduralMaterials[id];
-    entry.recipe           = recipe;
-    entry.material         = material;
-}
-
-auto AssetManager::CopyProceduralMeshRecipes() const -> std::vector<std::pair<AssetID, ProceduralMeshRecipe>> {
-    ZHLN::MutexGuard guard(_proceduralMutex);
-    std::vector<std::pair<AssetID, ProceduralMeshRecipe>> out;
-    out.reserve(_proceduralMeshes.size());
-    for (const auto& [id, entry]: _proceduralMeshes) {
-        out.emplace_back(id, entry.recipe);
-    }
-    return out;
-}
-
-auto AssetManager::CopyProceduralMaterialRecipes() const -> std::vector<std::pair<MaterialID, ProceduralMaterialRecipe>> {
-    ZHLN::MutexGuard guard(_proceduralMutex);
-    std::vector<std::pair<MaterialID, ProceduralMaterialRecipe>> out;
-    out.reserve(_proceduralMaterials.size());
-    for (const auto& [id, entry]: _proceduralMaterials) {
-        out.emplace_back(id, entry.recipe);
-    }
-    return out;
 }
 
 auto AssetManager::CacheCollisionMesh(CollisionAssetID id, Physics::MeshGeometry geometry) -> bool {
@@ -459,11 +207,6 @@ void AssetManager::ClearCache() noexcept {
         _collisionMeshes.Clear();
     }
     ReleaseCachedMeshBuffers();
-    {
-        ZHLN::MutexGuard guard(_proceduralMutex);
-        _proceduralMeshes.clear();
-        _proceduralMaterials.clear();
-    }
     _prefabCache.Clear();
     _environmentImages.Clear();
 }

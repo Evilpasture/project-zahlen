@@ -105,6 +105,7 @@
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Engine/Components.hpp>
+#include <Zahlen/Engine/SceneSpawn.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Engine/Clock.hpp>
 #include <UI/GUI.hpp>
@@ -634,13 +635,16 @@ void BuildStudio(ZHLN::COM::IEngine& engine, Studio& studio, const Subject& subj
     //     gets white.
     //   * its own roughness and metallic are hardcoded (0.35 / 0.15) unless a
     //     material override arrives, which is what a finish this glossy needs.
-    studio.floor = engine.Assets()->SpawnVisual(
-        ZHLN::COM::PlaneMeshDesc {.extent = radius * kFloorExtent},
-        ZHLN::Physics::Pose {
-            .position = {
-                static_cast<double>(center.x),
-                static_cast<double>(subject.boundsMin.y),
-                static_cast<double>(center.z),
+    const auto floorMesh = ZHLN::GeometryPrimitives::MakePlane(radius * kFloorExtent);
+    studio.floor         = ZHLN::SceneSpawn::Visual(
+        ZHLN::SceneSpawn::CtxOf(engine), floorMesh,
+        ZHLN::SceneSpawn::MeshOptions {
+            .pose = {
+                .position = {
+                    static_cast<double>(center.x),
+                    static_cast<double>(subject.boundsMin.y),
+                    static_cast<double>(center.z),
+                },
             },
         },
         ZHLN::COM::MaterialConfig {

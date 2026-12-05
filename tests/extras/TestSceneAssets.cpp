@@ -4,6 +4,7 @@
 #include <Scene/Scene.hpp>
 #include <TestsFramework.hpp>
 #include <Zahlen/COM/AssetTypes.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
 #include <Zahlen/COM/IAssetImporter.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Engine/Components.hpp>
@@ -79,94 +80,6 @@ struct SceneAssetsSuite {
             return {};
         }
 #endif
-        std::expected<void, ZHLN::Test::TestFailure> explicit_raster_primitive_policy_survives_device_recreation() {
-            using namespace ZHLN;
-            using Test::ExpectEq;
-            using Test::ExpectTrue;
-            auto created = SceneEngine();
-            if (!ExpectTrue(created.has_value()))
-                return {};
-            auto session = std::move(*created);
-            auto engine  = std::move(session.engine);
-            auto&      graphics  = *engine->Graphics();
-            auto&      assets    = *engine->Assets();
-            const auto checkMesh = [&](const auto& shape) {
-                const auto result = graphics.CreateMesh(COM::InChain(shape), false);
-                if (ExpectTrue(result.HasValue())) {
-                    ExpectTrue(result.Value().IsValid());
-                    graphics.DestroyMesh(result.Value());
-                }
-            };
-            checkMesh(COM::BoxMeshDesc {});
-            checkMesh(COM::PlaneMeshDesc {});
-            checkMesh(COM::SphereMeshDesc {});
-            checkMesh(COM::CylinderMeshDesc {});
-            checkMesh(COM::ConeMeshDesc {});
-            {
-                const auto tet = graphics.CreateTetrahedronMesh(false);
-                if (ExpectTrue(tet.HasValue())) {
-                    ExpectTrue(tet.Value().IsValid());
-                    graphics.DestroyMesh(tet.Value());
-                }
-            }
-            std::vector<Entity> spawned;
-            const auto          spawn = [&](const auto& shape) {
-                const Entity result = assets.SpawnVisualRaw(COM::InChain(shape), false);
-                if (ExpectTrue(result.IsValid()))
-                    spawned.push_back(result);
-            };
-            spawn(COM::BoxMeshDesc {});
-            spawn(COM::PlaneMeshDesc {});
-            spawn(COM::SphereMeshDesc {});
-            spawn(COM::CylinderMeshDesc {});
-            spawn(COM::ConeMeshDesc {});
-            ExpectEq(spawned.size(), size_t(5));
-            // Spawning an identical primitive reuses the same cached AssetID.
-            const Entity dupBox = assets.SpawnVisualRaw(COM::InChain(COM::BoxMeshDesc {}), false);
-            if (ExpectTrue(dupBox.IsValid())) {
-                const auto* firstMesh = engine->Entities()->Get<Components::MeshComponent>(spawned[0]);
-                const auto* dupMesh   = engine->Entities()->Get<Components::MeshComponent>(dupBox);
-                ExpectTrue(firstMesh && dupMesh && firstMesh->meshAsset == dupMesh->meshAsset);
-            }
-            // A procedural mesh is geometry: boxes with different materials
-            // share one mesh asset, and the material carries the tint.
-            const FVec4 gunMetal {0.18f, 0.19f, 0.21f, 1.0f};
-            const Entity matBox = assets.SpawnVisualRaw(
-                COM::InChain(
-                    COM::BoxMeshDesc {.halfExtents = {0.5f, 0.5f, 0.5f}},
-                    COM::MaterialConfig {.baseColor = gunMetal, .metallic = 0.7f, .roughness = 0.3f}
-                ),
-                false
-            );
-            if (ExpectTrue(matBox.IsValid())) {
-                const auto* firstMesh = engine->Entities()->Get<Components::MeshComponent>(spawned[0]);
-                const auto* matMesh   = engine->Entities()->Get<Components::MeshComponent>(matBox);
-                ExpectTrue(firstMesh && matMesh && firstMesh->meshAsset == matMesh->meshAsset);
-                ExpectTrue(firstMesh && matMesh && firstMesh->materialAsset != matMesh->materialAsset);
-                if (matMesh) {
-                    const auto matCfg = graphics.GetMaterial(matMesh->materialAsset);
-                    ExpectTrue(matCfg.HasValue());
-                    if (matCfg.HasValue()) {
-                        ExpectTrue(std::abs(matCfg.Value().baseColor.x - gunMetal.x) < 1.0e-5f);
-                        ExpectTrue(std::abs(matCfg.Value().baseColor.y - gunMetal.y) < 1.0e-5f);
-                        ExpectTrue(std::abs(matCfg.Value().baseColor.z - gunMetal.z) < 1.0e-5f);
-                    }
-                }
-            }
-            const auto generation = engine->DeviceGeneration();
-            ExpectTrue(engine->RecreateGraphicsDevice().HasValue());
-            ExpectTrue(engine->DeviceGeneration() > generation);
-            for (auto e: spawned) {
-                const auto* mesh = engine->Entities()->Get<Components::MeshComponent>(e);
-                ExpectTrue(mesh != nullptr);
-                if (mesh) {
-                    const auto gpuMesh = engine->Graphics()->FindMesh(mesh->meshAsset);
-                    ExpectTrue(gpuMesh.HasValue() && gpuMesh.Value().IsValid());
-                }
-            }
-            // Actual renderer recreation, but no draw is submitted by this state test.
-            return {};
-        }
         std::expected<void, ZHLN::Test::TestFailure> scene_roundtrip_uses_capabilities_and_preserves_authored_state() {
             using namespace ZHLN;
             using Test::ExpectEq;
@@ -269,12 +182,12 @@ struct SceneAssetsSuite {
             auto& gfx    = *engine->Graphics();
             auto& assets = *engine->Assets();
             Println("    [scene prefab] creating mesh/material");
-            const MeshID mesh = Test::Scene::MakeBoxMesh(gfx, {1, 2, 3});
-            if (!ExpectTrue(mesh.IsValid()))
+            const MeshBuffers mesh = Test::Scene::MakeBoxMesh(gfx, {1, 2, 3});
+            if (!ExpectTrue(mesh.Valid()))
                 return {};
             const MaterialID material = Test::Scene::MakeMat(gfx, COM::MaterialConfig {});
             if (!ExpectTrue(material.IsValid())) {
-                gfx.DestroyMesh(mesh);
+                ZHLN::MeshUpload::Destroy(gfx, mesh);
                 return {};
             }
             std::array<COM::PrefabPartInfo, 2> parts {};
@@ -291,7 +204,7 @@ struct SceneAssetsSuite {
             Println("    [scene prefab] registering two parts");
             const uint64_t cached = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {.virtualPath = "scene/cached", .parts = parts}));
             if (!ExpectTrue(cached != 0)) {
-                gfx.DestroyMesh(mesh);
+                ZHLN::MeshUpload::Destroy(gfx, mesh);
                 return {};
             }
             const auto bounds = assets.GetPrefabBounds(cached);
@@ -428,12 +341,10 @@ struct SceneAssetsSuite {
                     if (!optRes.HasValue())
                         return COM::AssetImportError::InvalidArgument;
 
-                    const MeshID mesh = Test::Scene::MakeBoxMesh(*graphics, {0.5f, 0.5f, 0.5f}, false);
-                    if (!mesh.IsValid())
+                    const MeshBuffers mesh = Test::Scene::MakeBoxMesh(*graphics, {0.5f, 0.5f, 0.5f}, false);
+                    if (!mesh.Valid())
                         return COM::AssetImportError::AllocationFailed;
                     const AssetID meshID = assets->AssetHash(virtualPath);
-                    if (const auto reg = graphics->RegisterMesh(meshID, mesh); !reg.HasValue())
-                        return COM::AssetImportError::GraphicsError;
 
                     const MaterialID mat = Test::Scene::MakeMat(*graphics, COM::MaterialConfig {});
                     if (!mat.IsValid())

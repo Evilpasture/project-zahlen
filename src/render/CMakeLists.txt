@@ -56,7 +56,6 @@ set(RAW_RENDER_SOURCES
     RenderResources.cpp
     TextureManager.cpp
     Resources.cpp
-    RenderProcedural.cpp
     RenderSetup.cpp
     pipelines/ComputeSimPipeline.cpp
     pipelines/DeferredPbrPipeline.cpp
