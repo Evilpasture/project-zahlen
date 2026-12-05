@@ -5,6 +5,7 @@
 #include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <algorithm>
@@ -43,9 +44,8 @@ struct System::Impl {
         Entity          entity, flash, impact;
         ConfigInfo      config;
         GeneratedRibbon ribbon;
-        AssetID         meshID;
         MaterialID      materialID;
-        MeshID          mesh {};
+        MeshBuffers     mesh {};
         uint64_t        deviceGeneration = 0;
         FVec3           ground;
         BoltState       state;
@@ -62,17 +62,19 @@ struct System::Impl {
         if (bolt.deviceGeneration != gen) {
             bolt.mesh = {};
         }
-        if (bolt.mesh == MeshID {}) {
-            const auto& r     = bolt.ribbon;
-            auto        built = graphics.UploadMesh({.positions = r.positions, .tangentFrames = r.frames, .surfaces = r.surfaces}, false);
-            if (!built.HasValue())
-                return std::unexpected(built.Error());
-            bolt.mesh             = built.Value();
+        if (!bolt.mesh.Valid()) {
+            const auto& r = bolt.ribbon;
+            bolt.mesh     = MeshUpload::Upload(graphics, MeshUpload::Streams::Unindexed(r.positions, r.frames, r.surfaces));
+            if (!bolt.mesh.Valid())
+                return std::unexpected(COM::Error::AllocationFailed);
             bolt.deviceGeneration = gen;
         }
-        graphics.SetMeshVertexCount(bolt.mesh, bolt.state.visibleVertices);
-        if (const auto reg = graphics.RegisterMesh(bolt.meshID, bolt.mesh); !reg.HasValue())
-            return std::unexpected(reg.Error());
+        // The ribbon grows while the bolt is drawn, so the *draw count* is what
+        // changes. It lives in the component's copy of the buffer set: no device
+        // call, no registry to keep in step.
+        bolt.mesh.vertexCount = bolt.state.visibleVertices;
+        if (auto* shell = entities.Get<Components::MeshComponent>(bolt.entity))
+            shell->buffers.vertexCount = bolt.mesh.vertexCount;
         COM::MaterialConfig cfg = graphics.FindMaterial(bolt.materialID).ValueOr(COM::MaterialConfig {
             .alphaMode   = COM::AlphaMode::Additive,
             .doubleSided = true,
@@ -92,9 +94,8 @@ struct System::Impl {
     void Release(Bolt& bolt) {
         auto& entities = *engine->Entities();
         auto& graphics = *engine->Graphics();
-        if (bolt.mesh != MeshID {} && bolt.deviceGeneration == engine->DeviceGeneration()) {
-            graphics.UnregisterMesh(bolt.meshID);
-            graphics.DestroyMesh(bolt.mesh);
+        if (bolt.mesh.Valid() && bolt.deviceGeneration == engine->DeviceGeneration()) {
+            MeshUpload::Destroy(graphics, bolt.mesh);
         }
         bolt.mesh = {};
         entities.Despawn(bolt.flash);
@@ -149,7 +150,6 @@ auto System::Spawn(FVec3 cloud, FVec3 ground, FVec3 camera, const ConfigInfo& cf
         .impact     = Entity {},
         .config     = cfg,
         .ribbon     = std::move(ribbon),
-        .meshID     = HashAssetID("host_lightning_mesh_" + identity),
         .materialID = HashMaterialID("host_lightning_mat_" + identity),
         .ground     = ground
     };
@@ -172,7 +172,7 @@ auto System::Spawn(FVec3 cloud, FVec3 ground, FVec3 camera, const ConfigInfo& cf
         return fail(result.error());
     if (!entities.Attach(
             entity,
-            Components::MeshComponent {.meshAsset = bolt.meshID, .materialAsset = bolt.materialID, .cullRadius = 20000, .flags = DrawFlags::ExcludeFromTLAS}
+            Components::MeshComponent {.materialAsset = bolt.materialID, .cullRadius = 20000, .flags = DrawFlags::ExcludeFromTLAS}
         ))
         return fail(COM::Error::InvalidArgument);
     _impl->bolts.push_back(std::move(bolt));

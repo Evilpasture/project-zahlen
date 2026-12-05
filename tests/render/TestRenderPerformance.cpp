@@ -197,8 +197,8 @@ auto RunGeometryTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> s
             if (!ZHLN::Test::ExpectTrue((meshComp != nullptr))) {
                 return std::unexpected(RenderPerfTestError::GeometryThroughputFailed);
             }
-            const auto meshOpt = rc.FindMesh(meshComp->meshAsset);
-            if (!ZHLN::Test::ExpectTrue(meshOpt.HasValue() && meshOpt->IsValid())) {
+            const bool meshUploaded = meshComp != nullptr && meshComp->buffers.Valid();
+            if (!ZHLN::Test::ExpectTrue(meshUploaded)) {
                 return std::unexpected(RenderPerfTestError::GeometryThroughputFailed);
             }
         }

@@ -219,8 +219,10 @@ auto Engine::HandleDeviceLost(const bool drainDevice) noexcept -> std::expected<
             .visibility    = _impl->world->VisibilityForServices(),
         });
     }
-    PrefabFactory::RebuildVulkanResources(Render(), Assets());
-
+    // Recovery is uniform: nothing procedural is rebuilt here because nothing
+    // procedural exists. Every GPU handle a component holds was invalidated
+    // before the old renderer died, and each subsystem that owns one re-uploads
+    // it through this callback list on DeviceGeneration() change.
     for (const auto& callback: _impl->deviceLostCallbacks) {
         if (callback) {
             callback(*this);
@@ -426,36 +428,6 @@ auto Engine::Present(Engine& engine, float dt, const FrameContext&) -> std::expe
 }
 
 namespace PrefabFactory {
-auto CreateBox(Engine& engine, ZHLN::FVec3 halfExtents, const SpawnParams& params) -> std::expected<Entity, ErrorCode> {
-    return CreateBoxInternal(engine.Render(), engine.Assets(), engine.Registry(), engine.Physics(), halfExtents, params);
-}
-auto CreateSphere(Engine& engine, float radius, const SpawnParams& params) -> std::expected<Entity, ErrorCode> {
-    return CreateSphereInternal(engine.Render(), engine.Assets(), engine.Registry(), engine.Physics(), radius, params);
-}
-auto CreateCylinder(Engine& engine, float radius, float height, const SpawnParams& params) -> std::expected<Entity, ErrorCode> {
-    return CreateCylinderInternal(engine.Render(), engine.Assets(), engine.Registry(), engine.Physics(), radius, height, params);
-}
-auto CreateCone(Engine& engine, float radius, float height, const SpawnParams& params) -> std::expected<Entity, ErrorCode> {
-    return CreateConeInternal(engine.Render(), engine.Assets(), engine.Registry(), engine.Physics(), radius, height, params);
-}
-auto CreatePlane(Engine& engine, float extent, const SpawnParams& params) -> std::expected<Entity, ErrorCode> {
-    return CreatePlaneInternal(engine.Render(), engine.Assets(), engine.Registry(), engine.Physics(), extent, params);
-}
-auto CreateBoxConfigured(Engine& engine, FVec3 halfExtents, const SpawnParams& params, bool buildBLAS) -> std::expected<Entity, ErrorCode> {
-    return CreateBoxInternal(engine.Render(), engine.Assets(), engine.Registry(), engine.Physics(), halfExtents, params, buildBLAS);
-}
-auto CreatePlaneConfigured(Engine& engine, float extent, const SpawnParams& params, bool buildBLAS) -> std::expected<Entity, ErrorCode> {
-    return CreatePlaneInternal(engine.Render(), engine.Assets(), engine.Registry(), engine.Physics(), extent, params, buildBLAS);
-}
-auto CreateSphereConfigured(Engine& engine, float radius, const SpawnParams& params, bool buildBLAS) -> std::expected<Entity, ErrorCode> {
-    return CreateSphereInternal(engine.Render(), engine.Assets(), engine.Registry(), engine.Physics(), radius, params, buildBLAS);
-}
-auto CreateCylinderConfigured(Engine& engine, float radius, float height, const SpawnParams& params, bool buildBLAS) -> std::expected<Entity, ErrorCode> {
-    return CreateCylinderInternal(engine.Render(), engine.Assets(), engine.Registry(), engine.Physics(), radius, height, params, buildBLAS);
-}
-auto CreateConeConfigured(Engine& engine, float radius, float height, const SpawnParams& params, bool buildBLAS) -> std::expected<Entity, ErrorCode> {
-    return CreateConeInternal(engine.Render(), engine.Assets(), engine.Registry(), engine.Physics(), radius, height, params, buildBLAS);
-}
 auto LoadModelPrefab(Engine& engine, std::string_view path) -> ZHLN::Optional<ModelPrefab&> {
     // A lookup, not a load: an importer has already cached the prefab by the
     // time a scene names it.

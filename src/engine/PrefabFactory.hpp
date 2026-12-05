@@ -28,16 +28,9 @@ class ArticulationContext;
 
 namespace ZHLN::PrefabFactory {
 
-// Entity spawners attach scene-owned cleanup; a mesh built through the COM
-// device is yours to DestroyMesh after its last draw.
-
-auto CreateBox(Engine& engine, ZHLN::FVec3 halfExtents, const SpawnParams& params = {}) -> std::expected<Entity, ErrorCode>;
-
-auto CreatePlane(Engine& engine, float extent = 10.0f, const SpawnParams& params = {}) -> std::expected<Entity, ErrorCode>;
-
-auto CreateSphere(Engine& engine, float radius, const SpawnParams& params = {}) -> std::expected<Entity, ErrorCode>;
-auto CreateCylinder(Engine& engine, float radius, float height, const SpawnParams& params = {}) -> std::expected<Entity, ErrorCode>;
-auto CreateCone(Engine& engine, float radius, float height, const SpawnParams& params = {}) -> std::expected<Entity, ErrorCode>;
+// This factory instantiates prefabs. It builds no primitives: a scene that wants
+// a box generates the box's streams and composes the entity itself, and the
+// entity cleanup a spawner used to attach is the caller's SceneResources call.
 
 auto LoadModelPrefab(Engine& engine, std::string_view path) -> ZHLN::Optional<ModelPrefab&>;
 

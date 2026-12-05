@@ -42,25 +42,10 @@ namespace Remote {
 class AsyncAssetFetcher;
 }
 
-enum class ProceduralShape : uint8_t { Box, Plane, Sphere, Cylinder, Cone };
-
-// Geometry only: a procedural mesh carries no appearance. Vertex paint is
-// neutral white; what the mesh looks like is the material's business.
-struct ProceduralMeshRecipe {
-    ProceduralShape shape      = ProceduralShape::Box;
-    FVec3           dimensions = FVec3::Zero();
-    bool            buildBLAS  = true;
-};
-
-struct ProceduralMaterialRecipe {
-    FVec4 color     = {1.0f, 1.0f, 1.0f, 1.0f};
-    float roughness = 0.3f;
-    float metallic  = 0.1f;
-};
-
-[[nodiscard]] auto HashProceduralMeshID(const ProceduralMeshRecipe& recipe) noexcept -> AssetID;
-[[nodiscard]] auto HashProceduralMaterialID(const ProceduralMaterialRecipe& recipe) noexcept -> MaterialID;
-[[nodiscard]] auto HashMaterialOverrideID(const Renderer::Material& material) noexcept -> MaterialID;
+// Content hash of a material build description: the cache key for an inline
+// material authored by a caller, nothing more. Geometry has no hash here: the
+// library keys only what a host handed it, and a mesh arrives as streams, not
+// as a recipe.
 [[nodiscard]] auto HashMaterialBuildDescID(const Renderer::MaterialBuildDesc& desc) noexcept -> MaterialID;
 
 // No caller outside the engine names this type: a host holds an AssetLibrary
@@ -127,18 +112,6 @@ class AssetManager {
     // leaves earlier views alive until then.
     [[nodiscard]] auto FindEnvironmentImage(std::string_view key) const noexcept -> std::optional<EnvironmentImageView>;
 
-    // Procedural primitive meshes and default materials cached by deterministic
-    // AssetID/MaterialID. Recipes survive device-loss recovery so
-    // RebuildVulkanResources can recreate their GPU buffers without storing
-    // mesh handles on ECS components.
-    [[nodiscard]] auto FindProceduralMesh(AssetID id) const noexcept -> std::optional<Renderer::Mesh>;
-    [[nodiscard]] auto FindProceduralMeshHandle(AssetID id) const noexcept -> MeshID;
-    void               CacheProceduralMesh(AssetID id, const ProceduralMeshRecipe& recipe, const Renderer::Mesh& mesh, MeshID meshHandle = {});
-    [[nodiscard]] auto FindProceduralMaterial(MaterialID id) const noexcept -> std::optional<Renderer::Material>;
-    void               CacheProceduralMaterial(MaterialID id, const ProceduralMaterialRecipe& recipe, const Renderer::Material& material);
-    [[nodiscard]] auto CopyProceduralMeshRecipes() const -> std::vector<std::pair<AssetID, ProceduralMeshRecipe>>;
-    [[nodiscard]] auto CopyProceduralMaterialRecipes() const -> std::vector<std::pair<MaterialID, ProceduralMaterialRecipe>>;
-
     // Cached model parts own their GPU buffers, shared by all instances of
     // each prefab. The context must outlive the cache (Kernel enforces this).
     // Importers bind their context before caching newly uploaded parts.
@@ -161,16 +134,6 @@ class AssetManager {
     }
 
   private:
-    struct ProceduralMeshEntry {
-        ProceduralMeshRecipe recipe {};
-        Renderer::Mesh       mesh {};
-        MeshID               meshHandle {};
-    };
-    struct ProceduralMaterialEntry {
-        ProceduralMaterialRecipe recipe {};
-        Renderer::Material       material {};
-    };
-
     void ReleaseCachedMeshBuffers() noexcept;
 
     // Borrowed from Kernel/GLTF's upload context, never a renderer-owned
@@ -184,10 +147,6 @@ class AssetManager {
     FS::AssetCache<std::shared_ptr<const Physics::MeshGeometry>> _collisionMeshes;
     FS::AssetCache<ModelPrefab> _prefabCache;
     FS::AssetCache<EnvironmentImage> _environmentImages;
-
-    mutable ZHLN::Mutex _proceduralMutex {};
-    std::unordered_map<AssetID, ProceduralMeshEntry>        _proceduralMeshes;
-    std::unordered_map<MaterialID, ProceduralMaterialEntry> _proceduralMaterials;
 };
 
 }

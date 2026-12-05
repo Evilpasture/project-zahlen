@@ -19,19 +19,9 @@ struct MeshletStreams {
     }
 };
 
-struct Mesh {
-    BufferID posBuffer {};
-    BufferID tangentFrameBuffer {};
-    BufferID surfaceBuffer {};
-    BufferID skinBuffer {};
-    BufferID indexBuffer {};
-    uint32_t vertexCount = 0;
-    uint32_t indexCount  = 0;
-
-    BufferID meshletBuffer {};
-    BufferID meshletVertexBuffer {};
-    BufferID meshletTriBuffer {};
-    uint32_t meshletCount = 0;
-};
+// A mesh in the renderer is exactly the buffer set the caller uploaded: no
+// handle, no copy, no lookup. The name survives because the draw path says
+// "mesh" and means these eight buffers.
+using Mesh = ZHLN::MeshBuffers;
 
 } // namespace ZHLN::Renderer

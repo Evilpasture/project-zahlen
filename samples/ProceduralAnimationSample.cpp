@@ -24,6 +24,7 @@
 #include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Engine/Components.hpp>
+#include <Zahlen/Engine/SceneSpawn.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Engine/Clock.hpp>
 #include <FileSystem/Paths.hpp>
@@ -339,30 +340,50 @@ auto BuildProceduralArena(ZHLN::COM::IEngine& engine, ZHLN::Terrain::System& ter
         (void)terrain.Create(std::move(*geom), {.position = {0.0f, 0.0f, 0.0f}, .roughness = 0.80f, .createPhysics = true});
     }
 
+    // The static furniture below is generated here and uploaded as streams; the
+    // box mesh is reused across call sites by its content key.
+    const auto scene = ZHLN::SceneSpawn::CtxOf(engine);
+
     // 3. Center Platform
-    engine.Assets()->SpawnStatic(
-        ZHLN::COM::BoxMeshDesc {.halfExtents = {10.0f, 0.50f, 10.0f}},
-        ZHLN::Physics::Pose {.position = {0.0, 0.50, 0.0}},
-        ZHLN::COM::MaterialConfig::Basic(FVec4 {0.32f, 0.34f, 0.38f, 1.0f}, 0.50f)
-    );
+    {
+        const FVec3  halfExtents {10.0f, 0.50f, 10.0f};
+        const auto   platformMesh = ZHLN::GeometryPrimitives::MakeBox(halfExtents);
+        ZHLN::SceneSpawn::Static(
+            scene, platformMesh,
+            ZHLN::Physics::Box {halfExtents}, ZHLN::SceneSpawn::MeshOptions {.pose = {.position = {0.0, 0.50, 0.0}}},
+            ZHLN::COM::MaterialConfig::Basic(FVec4 {0.32f, 0.34f, 0.38f, 1.0f}, 0.50f)
+        );
+    }
 
     // 4. 30-Degree Grounding Test Ramp
-    engine.Assets()->SpawnStatic(
-        ZHLN::COM::BoxMeshDesc {.halfExtents = {4.5f, 0.18f, 2.2f}},
-        ZHLN::Physics::Pose {
-            .position = {-14.0, 2.75, 5.0},
-            .rotation = Quat::FromAxisAngle(FVec3::UnitZ(), ZHLN::DegF{30.0f}.ToRadians()),
-        },
-        ZHLN::COM::MaterialConfig::Basic(FVec4 {0.25f, 0.50f, 0.72f, 1.0f}, 0.55f)
-    );
+    {
+        const FVec3 halfExtents {4.5f, 0.18f, 2.2f};
+        const auto  rampMesh = ZHLN::GeometryPrimitives::MakeBox(halfExtents);
+        ZHLN::SceneSpawn::Static(
+            scene, rampMesh,
+            ZHLN::Physics::Box {halfExtents},
+            ZHLN::SceneSpawn::MeshOptions {
+                .pose = {
+                    .position = {-14.0, 2.75, 5.0},
+                    .rotation = Quat::FromAxisAngle(FVec3::UnitZ(), ZHLN::DegF{30.0f}.ToRadians()),
+                },
+            },
+            ZHLN::COM::MaterialConfig::Basic(FVec4 {0.25f, 0.50f, 0.72f, 1.0f}, 0.55f)
+        );
+    }
 
     // 5. Stepping Stones
     for (int i = 0; i < 6; ++i) {
-        float stepHeight = 0.20f + (static_cast<float>(i) * 0.10f);
-        engine.Assets()->SpawnStatic(
-            ZHLN::COM::BoxMeshDesc {.halfExtents = {1.0f, stepHeight * 0.5f, 1.0f}},
-            ZHLN::Physics::Pose {
-                .position = {12.0 + (static_cast<double>(i) * 2.5), static_cast<double>(stepHeight * 0.5f), -4.0}
+        const float stepHeight  = 0.20f + (static_cast<float>(i) * 0.10f);
+        const FVec3 halfExtents {1.0f, stepHeight * 0.5f, 1.0f};
+        const auto  stoneMesh   = ZHLN::GeometryPrimitives::MakeBox(halfExtents);
+        ZHLN::SceneSpawn::Static(
+            scene, stoneMesh,
+            ZHLN::Physics::Box {halfExtents},
+            ZHLN::SceneSpawn::MeshOptions {
+                .pose = {
+                    .position = {12.0 + (static_cast<double>(i) * 2.5), static_cast<double>(stepHeight * 0.5f), -4.0},
+                },
             },
             ZHLN::COM::MaterialConfig::Basic(FVec4 {0.65f, 0.40f, 0.20f, 1.0f}, 0.45f)
         );
@@ -380,10 +401,13 @@ auto BuildProceduralArena(ZHLN::COM::IEngine& engine, ZHLN::Terrain::System& ter
          {.x = 14.0f, .z = -16.0f, .width = 2.0f, .height = 8.0f, .color = {0.28f, 0.38f, 0.52f, 1.0f}}}
     };
     for (const auto& p: pillars) {
-        engine.Assets()->SpawnStatic(
-            ZHLN::COM::BoxMeshDesc {.halfExtents = {p.width * 0.5f, p.height * 0.5f, p.width * 0.5f}},
-            ZHLN::Physics::Pose {
-                .position = {static_cast<double>(p.x), static_cast<double>(p.height * 0.5f), static_cast<double>(p.z)}
+        const FVec3 halfExtents {p.width * 0.5f, p.height * 0.5f, p.width * 0.5f};
+        const auto  pillarMesh  = ZHLN::GeometryPrimitives::MakeBox(halfExtents);
+        ZHLN::SceneSpawn::Static(
+            scene, pillarMesh,
+            ZHLN::Physics::Box {halfExtents},
+            ZHLN::SceneSpawn::MeshOptions {
+                .pose = {.position = {static_cast<double>(p.x), static_cast<double>(p.height * 0.5f), static_cast<double>(p.z)}},
             },
             ZHLN::COM::MaterialConfig::Basic(p.color)
         );
@@ -423,8 +447,10 @@ auto CreateTestHandgun(ZHLN::COM::IEngine& engine, ZHLN::Entity player, float it
 
     auto addPart = [&](std::string_view name, FVec3 halfExtents, FVec3 localPosition, Quat localRotation, FVec4 color,
                        float metallic) {
-        const ZHLN::Entity part = engine.Assets()->SpawnVisual(
-            ZHLN::COM::BoxMeshDesc {.halfExtents = FVec3{halfExtents} * scale},
+        const auto         partMesh = ZHLN::GeometryPrimitives::MakeBox(FVec3{halfExtents} * scale);
+        const ZHLN::Entity part     = ZHLN::SceneSpawn::Visual(
+            ZHLN::SceneSpawn::CtxOf(engine), partMesh,
+            ZHLN::SceneSpawn::MeshOptions {},
             ZHLN::COM::MaterialConfig {
                 .baseColor = {color.x, color.y, color.z, color.w},
                 .metallic  = metallic,

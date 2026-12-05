@@ -168,27 +168,13 @@ class RenderContext {
     [[nodiscard]] std::optional<float> GetPacedDeltaTime() const noexcept;
     [[nodiscard]] PresentTimingMetrics GetPresentTiming() const noexcept;
 
-    [[nodiscard]] MeshID                CreateMeshID(Mesh mesh) noexcept;
-    [[nodiscard]] std::optional<Mesh>   ResolveMeshID(MeshID id) const noexcept;
-    [[nodiscard]] std::optional<MeshID> GetGPUMeshID(AssetID id) const noexcept;
-    [[nodiscard]] bool                  RegisterGPUMeshID(AssetID id, MeshID meshId) noexcept;
-    void                                DestroyMeshID(MeshID id) noexcept;
-    void                                SetMeshVertexCount(MeshID id, uint32_t vertexCount) noexcept;
-
-    [[nodiscard]] std::optional<Mesh>     GetGPUMesh(AssetID id) const noexcept;
     [[nodiscard]] std::optional<Material> GetGPUMaterial(MaterialID id) const noexcept;
-    // Non-owning lookup: registration never transfers buffer ownership.
-    // Unregister before releasing the buffers; a cache clear only drops lookups.
-    void RegisterGPUMesh(AssetID id, Mesh mesh) noexcept;
-    void UnregisterGPUMesh(AssetID id) noexcept;
-    // Release all buffers referenced by one mesh (but not its registration).
-    void DestroyMesh(const Mesh& mesh) noexcept;
+    // Materials stay keyed: appearance is a value the device deduplicates, and
+    // a material handle is a lifetime the device owns. Geometry does not, so
+    // there is no mesh door here at all.
     void RegisterGPUMaterial(MaterialID id, Material mat) noexcept;
     // Retire a registered material's pipelines when the scene no longer uses it.
     void UnregisterGPUMaterial(MaterialID id) noexcept;
-    // Drops mesh lookups (not their caller-owned buffers), materials, and textures.
-    void ClearGPUCaches() noexcept;
-
     [[nodiscard]] auto CreateBuffer(BufferDesc desc) -> BufferID;
 
     // Usage is an NTTP so Index can reject non-integer element types at compile time.
@@ -246,7 +232,8 @@ class RenderContext {
     // stays inside; nothing out here can ask for it.
 
     // Unnamed uploads each get a fresh handle; release it with UnloadTexture.
-    [[nodiscard]] auto CreateTexture(std::span<const std::byte> rgba, Extent2D extent, bool isSRGB = true) -> std::expected<TextureID, ErrorCode>;
+    [[nodiscard]] auto CreateTexture(std::span<const std::byte> rgba, Extent2D extent, bool isSRGB = true, bool generateMips = true)
+        -> std::expected<TextureID, ErrorCode>;
     // A name gives repeat uploads a stable identity and deduplicates identical pixels.
     [[nodiscard]] auto
         CreateTexture(std::string_view name, std::span<const std::byte> rgba, Extent2D extent, bool isSRGB = true, bool generateMips = true) -> std::expected<TextureID, ErrorCode>;
@@ -259,24 +246,18 @@ class RenderContext {
     ) -> std::expected<TextureID, ErrorCode>;
     template <typename T, size_t SpanExtent>
         requires std::is_trivially_copyable_v<T>
-    [[nodiscard]] auto CreateTexture(std::span<T, SpanExtent> pixels, Extent2D extent, bool isSRGB = true) -> std::expected<TextureID, ErrorCode> {
-        return CreateTexture(std::span<const std::byte> {std::as_bytes(pixels)}, extent, isSRGB);
+    [[nodiscard]] auto CreateTexture(std::span<T, SpanExtent> pixels, Extent2D extent, bool isSRGB = true, bool generateMips = true)
+        -> std::expected<TextureID, ErrorCode> {
+        return CreateTexture(std::span<const std::byte> {std::as_bytes(pixels)}, extent, isSRGB, generateMips);
     }
     template <typename T, size_t SpanExtent>
         requires std::is_trivially_copyable_v<T>
-    [[nodiscard]] auto
-        CreateTexture(std::string_view name, std::span<T, SpanExtent> pixels, Extent2D extent, bool isSRGB = true) -> std::expected<TextureID, ErrorCode> {
-        return CreateTexture(name, std::span<const std::byte> {std::as_bytes(pixels)}, extent, isSRGB);
+    [[nodiscard]] auto CreateTexture(
+        std::string_view name, std::span<T, SpanExtent> pixels, Extent2D extent, bool isSRGB = true, bool generateMips = true
+    ) -> std::expected<TextureID, ErrorCode> {
+        return CreateTexture(name, std::span<const std::byte> {std::as_bytes(pixels)}, extent, isSRGB, generateMips);
     }
     void UnloadTexture(TextureID handle);
-
-    template <typename Func>
-        requires std::invocable<Func&, std::span<uint32_t>>
-    [[nodiscard]] auto CreateTextureProcedural(Extent2D extent, bool isSRGB, Func&& callback) -> std::expected<TextureID, ErrorCode> {
-        std::vector<uint32_t> pixels(static_cast<size_t>(extent.width) * extent.height);
-        std::forward<Func>(callback)(std::span<uint32_t> {pixels});
-        return CreateTexture(std::span {pixels}, extent, isSRGB);
-    }
 
     // Validates against this renderer's own joint buffers; no caller-side
     // palette bound check is needed (or permitted to duplicate it).
@@ -302,15 +283,11 @@ class RenderContext {
 
     [[nodiscard]] PipelineStatsCapture CapturePipelineStats() noexcept;
 
+    RenderResult BuildBufferBLAS(BufferID positions, uint32_t vertexCount, BufferID indices, uint32_t indexCount) noexcept;
     RenderResult BuildMeshBLAS(Mesh& mesh) noexcept;
-    RenderResult BuildMeshBLAS(MeshID id) noexcept;
 
     [[nodiscard]] std::expected<void, ErrorCode> SetShadowResolution(uint32_t resolution);
     [[nodiscard]] auto                           ProvokeDeviceLost() -> std::expected<void, ErrorCode>;
-
-    [[nodiscard]] auto
-        BakeProceduralTexture(uint32_t width, uint32_t height, uint32_t variantIdx, float scale, float randomness) -> std::expected<TextureID, ErrorCode>;
-    [[nodiscard]] TextureID CreateProceduralTexture(std::string_view name, Extent2D extent, std::span<const uint32_t> pixels, bool isSRGB = true, bool generateMips = true);
 
     // A captured frame: the pixels of the last completed frame, in memory, plus
     // the statistics a caller would otherwise compute by parsing the file it
@@ -337,7 +314,7 @@ class RenderContext {
     friend class FrameScope;
     auto RenderSubmittedUI(WindowID window, const FrameTarget& target) noexcept -> FrameOutcome<FrameSkipped>;
     void               SubmitParticleEmitter(uint64_t emitterId, uint32_t maxParticles, const ParticleEmitterDesc& desc, TextureID texture, bool additive);
-    void               SubmitMeshParticleEmitter(uint64_t emitterId, uint32_t maxParticles, const MeshParticleEmitterDesc& desc, AssetID mesh, MaterialID mat);
+    void SubmitMeshParticleEmitter(uint64_t emitterId, uint32_t maxParticles, const MeshParticleEmitterDesc& desc, const MeshBuffers& mesh, MaterialID mat);
     void               DrawBillboards(TextureID texture, std::span<const BillboardQuad> billboards, bool additive);
     [[nodiscard]] auto DispatchSimulations(float dt) noexcept -> RenderResult;
     void SetFrameData(const Camera& cam, const FrameData& frame, const ZHLN::Mat4x4& shadowProjView, std::span<const LightDesc> lights, float dt) noexcept;

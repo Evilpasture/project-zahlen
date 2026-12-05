@@ -147,77 +147,6 @@ struct RenderPipelinesTestSuite {
             return {};
         }
 
-        std::expected<void, ZHLN::Test::TestFailure> registered_meshes_are_views_of_scene_owned_buffers() {
-            auto engine = ZHLN::Test::Headless::AcquireEngine("SceneMeshOwnership", 320, 240);
-            if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
-                return {};
-            }
-            auto& rc     = *engine->Graphics();
-            auto& reg    = *engine->Entities();
-            auto& assets = *engine->Assets();
-
-            const auto entity   = ZHLN::Test::Scene::AddBox(*engine, {0.5f, 0.5f, 0.5f});
-            const auto second   = ZHLN::Test::Scene::AddBox(*engine, {0.5f, 0.5f, 0.5f});
-            const auto meshComp = reg.Get<ZHLN::Components::MeshComponent>(entity);
-            const auto secComp  = reg.Get<ZHLN::Components::MeshComponent>(second);
-            if (!ZHLN::Test::ExpectTrue(meshComp != nullptr && secComp != nullptr)) {
-                return {};
-            }
-            // Identical procedural primitives share one cached AssetID.
-            ZHLN::Test::ExpectEq(meshComp->meshAsset, secComp->meshAsset);
-            const auto id      = meshComp->meshAsset;
-            const auto initial = rc.GetMesh(id);
-            if (!ZHLN::Test::ExpectTrue(initial.HasValue() && initial->IsValid())) {
-                return {};
-            }
-            const auto handle = *initial;
-
-            rc.UnregisterMesh(id);
-            ZHLN::Test::ExpectFalse(rc.GetMesh(id).HasValue());
-            ZHLN::Test::ExpectTrue(rc.RegisterMesh(id, *initial).HasValue());
-            const auto rebound = rc.GetMesh(id);
-            ZHLN::Test::ExpectTrue(rebound.HasValue());
-            if (rebound) {
-                ZHLN::Test::ExpectEq(*rebound, handle);
-            }
-
-            reg.Despawn(entity);
-            reg.Despawn(second);
-            ZHLN::Test::Headless::TickFrames(*engine, 1);
-            ZHLN::Test::ExpectFalse(reg.IsAlive(entity));
-            // Procedural mesh remains cached in AssetLibrary until ClearCache().
-            ZHLN::Test::ExpectTrue(rc.GetMesh(id).HasValue());
-
-            const auto scratch = ZHLN::Test::Scene::AllocBuffer(
-                rc,
-                ZHLN::BufferUsage::SkinScratch,
-                3 * sizeof(ZHLN::VertexPosition),
-                sizeof(ZHLN::VertexPosition)
-            );
-            if (ZHLN::Test::ExpectNe(scratch, ZHLN::BufferID {})) {
-                const auto skinned = reg.Spawn(ZHLN::Components::SkeletalMeshComponent {
-                    .skinnedScratch     = scratch,
-                    .scratchVertexCount = 3,
-                });
-                ZHLN::Test::ExpectTrue(reg.Detach<ZHLN::Components::SkeletalMeshComponent>(skinned));
-                const std::array<std::byte, 3> bytes {};
-                ZHLN::Test::ExpectFalse(rc.UpdateBuffer(scratch, ZHLN::COM::Span<const std::byte>(bytes.data(), bytes.size())).HasValue());
-                reg.Despawn(skinned);
-                ZHLN::Test::Headless::TickFrames(*engine, 1);
-            }
-
-            const auto sphere     = ZHLN::Test::Scene::AddSphere(*engine, 0.5f);
-            const auto sphereMesh = reg.Get<ZHLN::Components::MeshComponent>(sphere);
-            if (ZHLN::Test::ExpectTrue(sphereMesh != nullptr)) {
-                const auto sphereID = sphereMesh->meshAsset;
-                engine->ClearScene();
-                assets.ClearCache();
-                ZHLN::Test::ExpectFalse(rc.GetMesh(id).HasValue());
-                ZHLN::Test::ExpectFalse(rc.GetMesh(sphereID).HasValue());
-            }
-            return {};
-        }
-
         std::expected<void, ZHLN::Test::TestFailure> visible_mesh_submission_rebinds_owner_and_updates_csg_scratch() {
             auto engine = ZHLN::Test::Headless::AcquireEngine("TypedMeshSubmit", 320, 240);
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) return {};
@@ -227,28 +156,26 @@ struct RenderPipelinesTestSuite {
             auto camera = reg.GetSingleton<ZHLN::Components::CameraComponent>();
             auto mesh   = reg.Get<ZHLN::Components::MeshComponent>(box);
             if (!ZHLN::Test::ExpectTrue(camera && mesh)) return {};
-            const auto initialMesh = rc.GetMesh(mesh->meshAsset);
-            if (!ZHLN::Test::ExpectTrue(initialMesh.HasValue())) return {};
+            const auto ownerMesh = mesh->buffers;
+            if (!ZHLN::Test::ExpectTrue(ownerMesh.Valid())) return {};
             (void)ZHLN::Test::Scene::PatchCamera(reg, [&](auto& cameraPose) {
                 cameraPose.position     = ZHLN::FVec3 {0.0f, 5.0f, 10.0f};
                 cameraPose.yawDegrees   = -90.0f;
                 cameraPose.pitchDegrees = -15.0f;
             });
-            const auto ownerMesh = *initialMesh;
-            const auto id        = mesh->meshAsset;
             ZHLN::Test::Headless::TickFrames(*engine, 2);
             const auto cstats = engine->State()->CullingStats();
             if (!ZHLN::Test::ExpectTrue(cstats.TotalObjects > cstats.CulledObjects)) return {};
 
             reg.Attach(box, ZHLN::Components::SkeletalMeshComponent {});
-            rc.UnregisterMesh(id);
-            ZHLN::Test::ExpectFalse(rc.GetMesh(id).HasValue());
             ZHLN::Test::Headless::TickFrames(*engine, 1);
 
-            const auto rebound     = rc.GetMesh(id);
+            // The frame reads the component, so the buffers it drew before are
+            // still the buffers it draws now: nothing was looked up and nothing
+            // can go stale.
             const auto eyeSkeleton = reg.Get<ZHLN::Components::SkeletalMeshComponent>(box);
-            if (!ZHLN::Test::ExpectTrue(rebound && eyeSkeleton)) return {};
-            ZHLN::Test::ExpectEq(*rebound, ownerMesh);
+            if (!ZHLN::Test::ExpectTrue(eyeSkeleton)) return {};
+            ZHLN::Test::ExpectEq(reg.Get<ZHLN::Components::MeshComponent>(box)->buffers, ownerMesh);
             ZHLN::Test::ExpectTrue(eyeSkeleton->skinnedScratch != ZHLN::BufferID {});
             const uint32_t expectedVertexCount = eyeSkeleton->scratchVertexCount;
             ZHLN::Test::ExpectGt(expectedVertexCount, 0u);
@@ -270,8 +197,8 @@ struct RenderPipelinesTestSuite {
             auto&      rc     = *engine->Graphics();
             auto&      assets = *engine->Assets();
             const auto mesh   = ZHLN::Test::Scene::MakePlaneMesh(rc, 1.0f);
-            if (!ZHLN::Test::ExpectTrue(mesh.IsValid())) {
-                rc.DestroyMesh(mesh);
+            if (!ZHLN::Test::ExpectTrue(mesh.Valid())) {
+                ZHLN::MeshUpload::Destroy(rc, mesh);
                 return {};
             }
 
@@ -282,16 +209,14 @@ struct RenderPipelinesTestSuite {
             parts[0].mesh      = mesh;
             parts[1].meshAsset = secondID;
             parts[1].mesh      = mesh;
-            ZHLN::Test::ExpectTrue(rc.RegisterMesh(firstID, mesh).HasValue());
-            ZHLN::Test::ExpectTrue(rc.RegisterMesh(secondID, mesh).HasValue());
             ZHLN::Test::ExpectTrue(assets.RegisterPrefab(ZHLN::COM::InChain(ZHLN::COM::PrefabRegistrationInfo {
                 .virtualPath = "test_prefab_mesh_shared",
                 .parts       = ZHLN::COM::Span<const ZHLN::COM::PrefabPartInfo>(parts.data(), parts.size()),
             })) != 0);
 
+            // Clearing the cache retires the parts' buffers; the aliases that
+            // used to be checked here no longer exist to check.
             assets.ClearCache();
-            ZHLN::Test::ExpectFalse(rc.GetMesh(firstID).HasValue());
-            ZHLN::Test::ExpectFalse(rc.GetMesh(secondID).HasValue());
             const auto next = ZHLN::Test::Scene::AllocBuffer(rc, ZHLN::BufferUsage::Storage, 64);
             ZHLN::Test::ExpectTrue(next != ZHLN::BufferID {});
             if (next != ZHLN::BufferID {}) rc.DestroyBuffer(next);

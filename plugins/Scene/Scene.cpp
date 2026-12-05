@@ -8,6 +8,8 @@
 #include <Zahlen/Core/Defer.hpp>
 #include <Zahlen/Core/Reflection/Enums.hpp>
 #include <Zahlen/Engine/Components.hpp>
+#include <Zahlen/Engine/SceneSpawn.hpp>
+#include <Zahlen/Render/GeometryPrimitives.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Camera.hpp>
@@ -110,36 +112,91 @@ auto StampSource(COM::IEntities& entities, ZHLN::Entity entity, const Entity& de
     return {};
 }
 
-template <COM::DynamicPrimitiveShape ShapeT>
-[[nodiscard]] auto SpawnSceneShape(
-    COM::IAssetLibrary&      assets,
-    const ShapeT&            shape,
-    BodyKind                 body,
-    const EntitySpawnSlices& slices,
-    bool                     buildBLAS
-) -> ZHLN::Entity {
-    // Each branch returns the entity the library created; an invalid entity is
-    // the miss, and the scene reports it as one code at the call site.
+// The scene description names a shape and a body role. This file turns that
+// into geometry (generated on the CPU), raw streams (uploaded by the device) and
+// the entity the description asked for. An invalid entity is the miss, and the
+// scene reports it as one code at the call site.
+[[nodiscard]] auto SpawnOptionsOf(const EntitySpawnSlices& slices, bool buildBLAS) -> ZHLN::SceneSpawn::MeshOptions {
+    return ZHLN::SceneSpawn::MeshOptions {
+        .pose      = slices.pose,
+        .motion    = slices.motion,
+        .flags     = slices.drawFlags,
+        .buildBLAS = buildBLAS,
+    };
+}
+
+[[nodiscard]] auto BodyRoleOf(BodyKind body) noexcept -> ZHLN::SceneSpawn::BodyRole {
     switch (body) {
         case BodyKind::None:
-            return assets.SpawnVisualRaw(
-                COM::InChain(shape, slices.pose, slices.drawFlags, slices.material), buildBLAS
-            );
+            return ZHLN::SceneSpawn::BodyRole::None;
         case BodyKind::Static:
-            return assets.SpawnStaticRaw(
-                COM::InChain(shape, slices.pose, slices.drawFlags, slices.material), buildBLAS
-            ).entity;
+            return ZHLN::SceneSpawn::BodyRole::Static;
         case BodyKind::Dynamic:
-            return assets.SpawnDynamicRaw(
-                COM::InChain(shape, slices.pose, slices.motion, slices.drawFlags, slices.material),
-                buildBLAS
-            ).entity;
+            return ZHLN::SceneSpawn::BodyRole::Dynamic;
         case BodyKind::Kinematic:
-            return assets.SpawnKinematicRaw(
-                COM::InChain(shape, slices.pose, slices.drawFlags, slices.material), buildBLAS
-            ).entity;
+            return ZHLN::SceneSpawn::BodyRole::Kinematic;
     }
-    return {};
+    return ZHLN::SceneSpawn::BodyRole::None;
+}
+
+[[nodiscard]] auto SpawnBoxShape(
+    ZHLN::SceneSpawn::Ctx& scene, FVec3 halfExtents, BodyKind body, const EntitySpawnSlices& slices, bool buildBLAS
+) -> ZHLN::Entity {
+    return ZHLN::SceneSpawn::Any(
+        scene, GeometryPrimitives::MakeBox(halfExtents), Physics::Box {halfExtents},
+        BodyRoleOf(body), SpawnOptionsOf(slices, buildBLAS), slices.material
+    );
+}
+
+[[nodiscard]] auto SpawnSphereShape(
+    ZHLN::SceneSpawn::Ctx& scene, float radius, BodyKind body, const EntitySpawnSlices& slices, bool buildBLAS
+) -> ZHLN::Entity {
+    return ZHLN::SceneSpawn::Any(
+        scene, GeometryPrimitives::MakeSphere(radius),
+        Physics::Sphere {radius}, BodyRoleOf(body), SpawnOptionsOf(slices, buildBLAS), slices.material
+    );
+}
+
+[[nodiscard]] auto SpawnCylinderShape(
+    ZHLN::SceneSpawn::Ctx& scene, float radius, float height, BodyKind body, const EntitySpawnSlices& slices, bool buildBLAS
+) -> ZHLN::Entity {
+    return ZHLN::SceneSpawn::Any(
+        scene, GeometryPrimitives::MakeCylinder(radius, height),
+        Physics::Cylinder {.halfHeight = height * 0.5f, .radius = radius}, BodyRoleOf(body),
+        SpawnOptionsOf(slices, buildBLAS), slices.material
+    );
+}
+
+[[nodiscard]] auto SpawnConeShape(
+    ZHLN::SceneSpawn::Ctx& scene, float radius, float height, BodyKind body, const EntitySpawnSlices& slices, bool buildBLAS
+) -> ZHLN::Entity {
+    // A cone has no collision primitive of its own: the same inscribed cylinder
+    // the engine's cone spawn always used carries the body.
+    return ZHLN::SceneSpawn::Any(
+        scene, GeometryPrimitives::MakeCone(radius, height),
+        Physics::Cylinder {.halfHeight = height * 0.5f, .radius = radius * 0.5f}, BodyRoleOf(body),
+        SpawnOptionsOf(slices, buildBLAS), slices.material
+    );
+}
+
+// A plane is static or nothing, and the two cases are different calls: the
+// compiler refuses a plane body on anything the body cannot be.
+[[nodiscard]] auto SpawnPlaneShape(
+    ZHLN::SceneSpawn::Ctx& scene, float extent, BodyKind body, const EntitySpawnSlices& slices, bool buildBLAS
+) -> ZHLN::Entity {
+    if (body == BodyKind::None) {
+        return ZHLN::SceneSpawn::Visual(
+            scene, GeometryPrimitives::MakePlane(extent),
+            SpawnOptionsOf(slices, buildBLAS), slices.material
+        );
+    }
+    if (body != BodyKind::Static) {
+        return {};
+    }
+    return ZHLN::SceneSpawn::Static(
+        scene, GeometryPrimitives::MakePlane(extent),
+        Physics::Plane {}, SpawnOptionsOf(slices, buildBLAS), slices.material
+    );
 }
 
 [[nodiscard]] auto EnsurePrefabsLoaded(
@@ -230,6 +287,13 @@ auto Instantiate(
                 graphics.UnregisterMaterial(m);
         }
     });
+    // Geometry, streams and bodies for the primitive shapes all come from here:
+    // the plugin composes entities exactly as any caller does.
+    ZHLN::SceneSpawn::Ctx scene {
+        .entities   = &entities,
+        .graphics   = &graphics,
+        .simulation = &simulation,
+    };
     for (const Entity& entity: description.entities) {
         EntitySpawnSlices slices = MakeSpawnSlices(entity);
 
@@ -248,10 +312,8 @@ auto Instantiate(
 
         switch (entity.shape) {
             case ShapeKind::Box: {
-                const ZHLN::Entity created = SpawnSceneShape(
-                    assets, COM::BoxMeshDesc {.halfExtents = entity.halfExtents}, entity.body, slices,
-                    options.buildBLAS
-                );
+                const ZHLN::Entity created =
+                    SpawnBoxShape(scene, entity.halfExtents, entity.body, slices, options.buildBLAS);
                 if (!created.IsValid())
                     return std::unexpected(SceneError::EntityCreationFailed);
                 instance.entities.push_back(created);
@@ -261,17 +323,8 @@ auto Instantiate(
                 break;
             }
             case ShapeKind::Plane: {
-                const COM::PlaneMeshDesc planeDesc {.extent = entity.extent};
-                const ZHLN::Entity       created   = entity.body == BodyKind::None
-                                                       ? assets.SpawnVisualRaw(
-                                                             COM::InChain(planeDesc, slices.pose, slices.drawFlags, slices.material),
-                                                             options.buildBLAS
-                                                         )
-                                                       : assets.SpawnStaticRaw(
-                                                             COM::InChain(planeDesc, slices.pose, slices.drawFlags, slices.material),
-                                                             options.buildBLAS
-                                                         )
-                                                             .entity;
+                const ZHLN::Entity created =
+                    SpawnPlaneShape(scene, entity.extent, entity.body, slices, options.buildBLAS);
                 if (!created.IsValid())
                     return std::unexpected(SceneError::EntityCreationFailed);
                 instance.entities.push_back(created);
@@ -284,23 +337,17 @@ auto Instantiate(
             case ShapeKind::Cylinder:
             case ShapeKind::Cone: {
                 ZHLN::Entity spawned {};
-                if (entity.shape == ShapeKind::Sphere)
-                    spawned = SpawnSceneShape(
-                        assets, COM::SphereMeshDesc {.radius = entity.extent}, entity.body, slices,
-                        options.buildBLAS
+                if (entity.shape == ShapeKind::Sphere) {
+                    spawned = SpawnSphereShape(scene, entity.extent, entity.body, slices, options.buildBLAS);
+                } else if (entity.shape == ShapeKind::Cylinder) {
+                    spawned = SpawnCylinderShape(
+                        scene, entity.extent, entity.halfExtents.y * 2, entity.body, slices, options.buildBLAS
                     );
-                else if (entity.shape == ShapeKind::Cylinder)
-                    spawned = SpawnSceneShape(
-                        assets,
-                        COM::CylinderMeshDesc {.radius = entity.extent, .height = entity.halfExtents.y * 2},
-                        entity.body, slices, options.buildBLAS
+                } else {
+                    spawned = SpawnConeShape(
+                        scene, entity.extent, entity.halfExtents.y * 2, entity.body, slices, options.buildBLAS
                     );
-                else
-                    spawned = SpawnSceneShape(
-                        assets,
-                        COM::ConeMeshDesc {.radius = entity.extent, .height = entity.halfExtents.y * 2},
-                        entity.body, slices, options.buildBLAS
-                    );
+                }
                 if (!spawned.IsValid())
                     return std::unexpected(SceneError::EntityCreationFailed);
                 instance.entities.push_back(spawned);

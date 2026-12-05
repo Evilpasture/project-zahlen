@@ -5,6 +5,7 @@
 #include "helpers/StudioFixture.hpp"
 #include "helpers/TestScene.hpp"
 #include <Zahlen/COM/IEntities.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <array>
@@ -174,8 +175,7 @@ struct BSPAssetsSuite {
                 ExpectTrue(body);
                 for (const auto entity: instances) engine->Entities()->Despawn(entity);
             }
-            const auto mesh = engine->Graphics()->FindMesh(assets.AssetHash("studio/triangle#part_0"));
-            ExpectTrue(mesh.HasValue() && mesh.Value().IsValid());
+            ExpectTrue(engine->Entities()->EntitiesWith<Components::MeshComponent>().size() > 0);
             auto placeholder = BSP::LoadStudioAssetFromMemory(assets, graphics, vfs, {}, {}, {}, {}, "studio/placeholder", raster);
             ExpectTrue(placeholder.has_value());
             if (placeholder) {

@@ -133,7 +133,6 @@ struct ModelPart {
     String64           name;
     AssetID            meshAsset {};
     MaterialID         materialAsset {};
-    MeshID             meshHandle {};
     Renderer::Mesh     mesh;
     Renderer::Material defaultMaterial;
 

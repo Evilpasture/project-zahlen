@@ -17,6 +17,8 @@
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Engine/SceneResources.hpp>
 #include <Zahlen/Engine/Components.hpp>
+#include <Zahlen/Engine/SceneSpawn.hpp>
+#include <Zahlen/Render/GeometryPrimitives.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Angles.hpp>
@@ -250,35 +252,55 @@ void SpawnOrUpdatePartEntity(COM::IEngine& engine, SceneMirrorState& state, Repl
         }
 
         const FVec3 halfExtents = FVec3::Splat(0.5f);
-        auto* assets = engine.Assets();
-        const auto spawnShape = [&]<COM::DynamicPrimitiveShape ShapeT>(const ShapeT& shape) -> Entity {
-            // The library's spawns answer with the entity; an invalid one is
-            // the miss, which is exactly what this lambda already reports.
+        const auto  scene       = ZHLN::SceneSpawn::CtxOf(engine);
+        const auto  meshOptions = ZHLN::SceneSpawn::MeshOptions {.pose = pose};
+        const auto  spawnShape  = [&]<typename ShapeT>(
+                                     const ZHLN::GeometryPrimitives::MeshData& geometry, ZHLN::AssetID key, const ShapeT& shape
+                                 ) -> Entity {
+            static_assert(
+                ZHLN::Physics::StaticShape<ShapeT> && ZHLN::Physics::DynamicShape<ShapeT>,
+                "a mirrored part is either anchored (static) or simulated (dynamic)"
+            );
+            // The part's geometry is generated here, uploaded as streams, and
+            // composed with the collision filter this replica was given. An
+            // invalid entity is the miss this lambda already reports.
             if (!createPhysics) {
-                return assets->SpawnVisual(shape, pose, matOverride);
+                return ZHLN::SceneSpawn::Visual(scene, geometry, meshOptions, matOverride);
             }
             if (object.anchored) {
-                return assets->SpawnStatic(shape, pose, filter, matOverride).entity;
+                return ZHLN::SceneSpawn::Static(scene, geometry, shape, meshOptions, matOverride, filter);
             }
-            return assets->SpawnDynamic(shape, pose, filter, matOverride).entity;
+            return ZHLN::SceneSpawn::Dynamic(scene, geometry, shape, meshOptions, matOverride, filter);
         };
         switch (object.shape) {
             case PartShape::Sphere:
             case PartShape::Head:
-                entity = spawnShape(COM::SphereMeshDesc {.radius = 0.5f});
+                entity = spawnShape(
+                    ZHLN::GeometryPrimitives::MakeSphere(0.5f),
+                    Physics::Sphere {0.5f}
+                );
                 break;
             case PartShape::Cylinder:
-                entity = spawnShape(COM::CylinderMeshDesc {.radius = 0.5f, .height = 1.0f});
+                entity = spawnShape(
+                    ZHLN::GeometryPrimitives::MakeCylinder(0.5f, 1.0f),
+                    Physics::Cylinder {.halfHeight = 0.5f, .radius = 0.5f}
+                );
                 break;
             case PartShape::Cone:
-                entity = spawnShape(COM::ConeMeshDesc {.radius = 0.5f, .height = 1.0f});
+                entity = spawnShape(
+                    ZHLN::GeometryPrimitives::MakeCone(0.5f, 1.0f),
+                    Physics::Cylinder {.halfHeight = 0.5f, .radius = 0.25f}
+                );
                 break;
             case PartShape::Cube:
             case PartShape::Wedge:
             case PartShape::CornerWedge:
             case PartShape::Capsule:
             default:
-                entity = spawnShape(COM::BoxMeshDesc {.halfExtents = halfExtents});
+                entity = spawnShape(
+                    ZHLN::GeometryPrimitives::MakeBox(halfExtents),
+                    Physics::Box {halfExtents}
+                );
                 break;
         }
 

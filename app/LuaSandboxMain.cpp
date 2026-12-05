@@ -25,6 +25,8 @@
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Engine/Components.hpp>
+#include <Zahlen/Engine/SceneSpawn.hpp>
+#include <Zahlen/Render/GeometryPrimitives.hpp>
 #include <FileSystem/Paths.hpp>
 #include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/Math/Angles.hpp>
@@ -106,8 +108,14 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
         env.skyHorizon      = {0.40f, 0.55f, 0.72f, 1.0f};
         engine.Graphics()->ApplySettings(env);
 
-        engine.Assets()->SpawnStatic(ZHLN::COM::PlaneMeshDesc {.extent = 30.0f},
-                                     ZHLN::COM::MaterialConfig::Basic(ZHLN::FVec4 {0.25f, 0.29f, 0.34f, 1.0f}));
+        // The floor is generated here and uploaded as streams; the library only
+        // caches the handle the device returned.
+        const auto floorMesh = ZHLN::GeometryPrimitives::MakePlane(30.0f);
+        ZHLN::SceneSpawn::Static(
+            ZHLN::SceneSpawn::CtxOf(engine), floorMesh,
+            ZHLN::Physics::Plane {}, ZHLN::SceneSpawn::MeshOptions {},
+            ZHLN::COM::MaterialConfig::Basic(ZHLN::FVec4 {0.25f, 0.29f, 0.34f, 1.0f})
+        );
         SpawnCubeGrid(engine);
         SpawnLights(engine, state.lampPos);
 
@@ -174,15 +182,19 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
         const float yaw     = camera->camera.yaw.ToRadians().value;
         const float pitch   = camera->camera.pitch.ToRadians().value;
         const FVec3 forward = FVec3 {std::cos(yaw) * std::cos(pitch), std::sin(pitch), std::sin(yaw) * std::cos(pitch)}.Normalized();
-        const auto  cube    = engine.Assets()->SpawnDynamic(
-            ZHLN::COM::BoxMeshDesc {.halfExtents = {0.30f, 0.30f, 0.30f}},
-            ZHLN::Physics::Pose {.position = (camera->camera.position + forward * 2.0f).Cast<double>()},
+        const auto shotMesh = ZHLN::GeometryPrimitives::MakeBox(FVec3 {0.30f, 0.30f, 0.30f});
+        const auto cube     = ZHLN::SceneSpawn::Dynamic(
+            ZHLN::SceneSpawn::CtxOf(engine), shotMesh,
+            ZHLN::Physics::Box {FVec3 {0.30f, 0.30f, 0.30f}},
+            ZHLN::SceneSpawn::MeshOptions {.pose = {.position = (camera->camera.position + forward * 2.0f).Cast<double>()}},
             ZHLN::COM::MaterialConfig::Basic(FVec4 {1.0f, 0.75f, 0.28f, 1.0f})
         );
-        if (!cube) {
+        if (!cube.IsValid()) {
             return;
         }
-        engine.Simulation()->AddImpulse(cube.body, forward * launchSpeed);
+        if (const auto* body = reg.Get<ZHLN::Components::DynamicBodyComponent>(cube)) {
+            engine.Simulation()->AddImpulse(body->bodyID, forward * launchSpeed);
+        }
         if (engine.Audio()->Initialized()) {
             engine.Audio()->PostEvent(ZHLN::AudioEvent {
                 .type = ZHLN::AudioEventType::ProceduralBeep, .volume = 0.22f, .param1 = 620.0f, .duration = 0.10f,
@@ -196,13 +208,14 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
             rng = rng * 1664525u + 1013904223u;
             return (static_cast<float>(rng >> 24) / 255.0f - 0.5f) * 0.6f;
         };
+        const auto mesh = ZHLN::GeometryPrimitives::MakeBox(FVec3 {0.55f, 0.55f, 0.55f});
         for (uint32_t i = 0; i < _launch->cubes; ++i) {
-            const double x      = (static_cast<double>(i % 8) - 2.0) * 1.65 + (_launch->seed != 0 ? static_cast<double>(jitter()) : 0.0);
-            const double z      = (static_cast<double>(i / 8) * 1.65) + (_launch->seed != 0 ? static_cast<double>(jitter()) : 0.0);
-            const float  stripe = static_cast<float>(i % 5);
-            engine.Assets()->SpawnDynamic(
-                ZHLN::COM::BoxMeshDesc {.halfExtents = {0.55f, 0.55f, 0.55f}},
-                ZHLN::Physics::Pose {.position = {x, 2.5 + static_cast<double>(stripe) * 0.35, z}},
+            const double x       = (static_cast<double>(i % 8) - 2.0) * 1.65 + (_launch->seed != 0 ? static_cast<double>(jitter()) : 0.0);
+            const double z       = (static_cast<double>(i / 8) * 1.65) + (_launch->seed != 0 ? static_cast<double>(jitter()) : 0.0);
+            const float  stripe  = static_cast<float>(i % 5);
+            ZHLN::SceneSpawn::Dynamic(
+                ZHLN::SceneSpawn::CtxOf(engine), mesh, ZHLN::Physics::Box {FVec3 {0.55f, 0.55f, 0.55f}},
+                ZHLN::SceneSpawn::MeshOptions {.pose = {.position = {x, 2.5 + static_cast<double>(stripe) * 0.35, z}}},
                 ZHLN::COM::MaterialConfig::Basic(FVec4 {0.35f + stripe * 0.10f, 0.6f, 0.9f - stripe * 0.10f, 1.0f})
             );
         }

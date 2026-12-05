@@ -7,6 +7,7 @@
 // paths must agree without making mirrored materials double-sided.
 
 #include <Zahlen/Math/Angles.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
 #include <Zahlen/Math/Transform.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Vec4.hpp>
@@ -63,7 +64,7 @@ struct CaptureResult {
 
 // Indices and meshlets both use these CCW (+Z) faces. Each entity below uses
 // this *same* mesh. No parity-dependent copies of its indices or pipelines.
-[[nodiscard]] auto MakePanel(ZHLN::COM::IGraphicsDevice& rc) -> ZHLN::MeshID {
+[[nodiscard]] auto MakePanel(ZHLN::COM::IGraphicsDevice& rc) -> ZHLN::MeshBuffers {
     const std::array<ZHLN::VertexPosition, 4> positions {{
         {{-0.45f, 0.45f, 0.0f}},
         {{-0.45f, -0.45f, 0.0f}},
@@ -82,8 +83,8 @@ struct CaptureResult {
     return ZHLN::Test::Scene::UploadIndexedMesh(rc, positions, indices, frames, surfaces);
 }
 
-[[nodiscard]] auto Complete(const ZHLN::MeshID& mesh) noexcept -> bool {
-    return mesh.IsValid();
+[[nodiscard]] auto Complete(const ZHLN::MeshBuffers& mesh) noexcept -> bool {
+    return mesh.Valid();
 }
 
 constexpr float kCameraDistance = 5.0f;
@@ -146,12 +147,11 @@ const std::array<ZHLN::FVec3, 5> kCenters {
         return std::unexpected(NegativeScaleError::ResourceCreationFailed);
     }
     bool         hasDoubleSided = false;
-    ZHLN::MeshID mesh {};
+    ZHLN::MeshBuffers mesh {};
     ZHLN::defer  _([&] {
         engine->ClearScene();
-        if (mesh.IsValid()) {
-            rc.UnregisterMesh(meshID);
-            rc.DestroyMesh(mesh);
+        if (mesh.Valid()) {
+            ZHLN::MeshUpload::Destroy(rc, mesh);
         }
         rc.UnregisterMaterial(oneSidedID);
         if (hasDoubleSided) rc.UnregisterMaterial(doubleSidedID);
@@ -165,11 +165,10 @@ const std::array<ZHLN::FVec3, 5> kCenters {
 
     mesh = MakePanel(rc);
     if (!Complete(mesh)) {
-        rc.DestroyMesh(mesh);
+        ZHLN::MeshUpload::Destroy(rc, mesh);
         mesh = {};
         return std::unexpected(NegativeScaleError::ResourceCreationFailed);
     }
-    rc.RegisterMesh(meshID, mesh);
 
     for (size_t i = 0; i < kCenters.size(); ++i) {
         // Panel 2 reverses its surface direction with a *proper* rotation;

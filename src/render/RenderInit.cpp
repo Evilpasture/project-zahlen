@@ -47,7 +47,6 @@ std::expected<void, ErrorCode> RenderContext::Impl::InitCorePipelines() {
         .and_then([&]() { return BuildEmissivePipeline(); })
         .and_then([&]() { return BuildHangGpuPipeline(); })
         .and_then([&]() { return BuildHiZPipeline(); })
-        .and_then([&]() { return BuildProceduralBakePipeline(); })
         .and_then([&]() {
             return shadows.CompileCascadePipelines(
                 *this, ctx.Device(), Vk::CreateShaderDesc<Shaders::Modules::BasicVSShadow>(), Vk::CreateShaderDesc<Shaders::Modules::ShadowPS>()

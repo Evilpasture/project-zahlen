@@ -48,6 +48,9 @@ struct AmbientCubeComponent {
 };
 
 struct MeshComponent {
+    // The buffers this entity draws, owned by whoever uploaded them. There is no
+    // asset key: an entity with valid buffers draws, one without does not.
+    MeshBuffers  buffers {};
     AssetID      meshAsset {};
     MaterialID   materialAsset {};
     float        cullRadius    = 1.0f;
@@ -74,7 +77,8 @@ struct MorphTargetComponent {
 struct LODComponent {
     static constexpr size_t MAX_LODS = 4;
     struct Level {
-        AssetID meshAsset {};
+        MeshBuffers buffers {};
+        AssetID     meshAsset {};
         float   distance  = 0.0f;
     };
     std::array<Level, MAX_LODS> levels;
@@ -163,6 +167,7 @@ struct ParticleEmitterComponent {
 };
 
 struct MeshParticleEmitterComponent {
+    MeshBuffers              buffers {};
     AssetID                 meshAsset {};
     MaterialID              materialAsset {};
     uint32_t                maxParticles  = 128;
