@@ -295,7 +295,7 @@ struct BSPWorldAssetsSuite {
                         ++bodies;
                 }
                 ExpectEq(bodies, 2u); // background skybox has no physics
-                const auto toolHit = engine->Simulation()->Raycast({offset + 4, 5, 0}, {0, -1, 0});
+                const auto toolHit = engine->Simulation()->Raycast({offset + 4, 5, 0}, {0, -1, 0}, 1000.0f, {});
                 ExpectEq(toolHit.hasHit, !box); // tool child belongs ONLY to mesh choice
                 const AssetID litMeshId   = assets.AssetHash("world/test#part_1");
                 const AssetID glassMeshId = assets.AssetHash("world/test#part_2");

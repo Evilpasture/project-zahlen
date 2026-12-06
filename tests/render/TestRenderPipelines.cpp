@@ -92,27 +92,27 @@ struct RenderPipelinesTestSuite {
                 }
             }
             const auto cstats = engine->State()->CullingStats();
-            if (!ZHLN::Test::ExpectTrue(cstats.TotalObjects > cstats.CulledObjects && rc.HasMaterial(boxMesh->materialAsset))) {
+            if (!ZHLN::Test::ExpectTrue(cstats.TotalObjects > cstats.CulledObjects && rc.GetMaterial(boxMesh->materialAsset).HasValue())) {
                 return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
 
             const auto validationErrors = ZHLN::Test::ValidationErrorCount();
             rc.UnregisterMaterial(boxMesh->materialAsset);
-            ZHLN::Test::ExpectFalse(rc.HasMaterial(boxMesh->materialAsset));
+            ZHLN::Test::ExpectFalse(rc.GetMaterial(boxMesh->materialAsset).HasValue());
 
             const ZHLN::MaterialID transientId = ZHLN::HashMaterialID("test_pipeline_cache_transient_material");
             if (!ZHLN::Test::Scene::RegisterMat(rc, transientId, ZHLN::COM::MaterialConfig::Basic())) {
                 return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
-            ZHLN::Test::ExpectTrue(rc.HasMaterial(transientId));
+            ZHLN::Test::ExpectTrue(rc.GetMaterial(transientId).HasValue());
             rc.UnregisterMaterial(transientId);
-            ZHLN::Test::ExpectFalse(rc.HasMaterial(transientId));
+            ZHLN::Test::ExpectFalse(rc.GetMaterial(transientId).HasValue());
             const auto recreated = ZHLN::Test::Scene::MakeMat(rc, ZHLN::COM::MaterialConfig::Basic());
             if (!recreated) {
                 return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
             ZHLN::Test::ExpectNe(recreated, ZHLN::MaterialID {});
-            ZHLN::Test::ExpectTrue(rc.HasMaterial(recreated));
+            ZHLN::Test::ExpectTrue(rc.GetMaterial(recreated).HasValue());
             rc.UnregisterMaterial(recreated);
             ZHLN::Test::ExpectEq(ZHLN::Test::ValidationErrorCount(), validationErrors);
             return {};

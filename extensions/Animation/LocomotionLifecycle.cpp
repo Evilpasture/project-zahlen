@@ -167,7 +167,9 @@ auto SpawnCharacter(
     auto*      services = engine.Services();
     const auto assets   = services != nullptr ? services->Query<COM::IAssetLibrary>() : COM::Ref<COM::IAssetLibrary> {};
     if (!assets) return {};
-    const uint64_t hash = assets->FindPrefab(COM::StringView {modelVirtualPath.data(), modelVirtualPath.size()});
+    const COM::StringView pathView {modelVirtualPath.data(), modelVirtualPath.size()};
+    const uint64_t        prefabHash = assets->PrefabHash(pathView);
+    const uint64_t        hash       = assets->HasPrefab(prefabHash) ? prefabHash : 0;
     if (hash == 0) {
         ZHLN::COM::LoggerView{engine.Logger()}.Error("Prefab '{}' is not cached (import it first).", modelVirtualPath);
         return {};

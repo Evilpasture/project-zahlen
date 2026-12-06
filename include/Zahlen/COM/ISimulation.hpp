@@ -152,20 +152,14 @@ struct ISimulation : IObject {
     [[nodiscard]] virtual IArrayView<Physics::ContactEvent>* ReadContactEvents() const noexcept = 0;
     [[nodiscard]] virtual IArrayView<TriggerEvent>*          ReadTriggerEvents() const noexcept = 0;
 
-    // --- Ergonomics: compiled in the consumer's TU, never in the library ---
-
-    // Default capsule hull (0.5 half-height, 0.3 radius), role defaults.
-    [[nodiscard]] auto CreateCharacter(DVec3 position) noexcept -> Result<Physics::CharacterID> {
-        return CreateCharacter(InChain(Physics::Capsule {.halfHeight = 0.5f, .radius = 0.3f},
-                                          Physics::CharacterBody {.position = position}));
-    }
+    // --- Inline bridge: compiled in the consumer's TU, never on the wire -----
 
     // Role-named creation without a hand-built chain: the shape and optional
     // Pose / DynamicMotion / CharacterBody + modifier slices travel as values
     // and the chain is assembled here. FixedCompound stamps its node array into
-    // this frame and goes through the same *Raw as any other compound -- the
-    // requires-clause enforces the role's child policy, so a FixedCompound<Placed<Plane>>
-    // into a dynamic body fails at compile time.
+    // this frame and goes through the same chain virtual as any other compound
+    // -- the requires-clause enforces the role's child policy, so a
+    // FixedCompound<Placed<Plane>> into a dynamic body fails at compile time.
     template <Physics::StaticShape S, Physics::StaticBodySlice... Slices>
         requires (!Physics::kIsFixedCompound<S> &&
                   !((std::same_as<std::remove_cvref_t<Slices>, Physics::SurfaceMaterial> || ...) &&
@@ -250,23 +244,11 @@ struct ISimulation : IObject {
         return Physics::TypedConstraintID<std::remove_cvref_t<C>>::From(created.Value());
     }
 
-    [[nodiscard]] auto Raycast(DVec3 origin, FVec3 direction) const noexcept -> Physics::RaycastResult {
-        return Raycast(origin, direction, 1000.0F, {});
-    }
-
-    [[nodiscard]] auto Raycast(DVec3 origin, FVec3 direction, float maxDistance) const noexcept -> Physics::RaycastResult {
-        return Raycast(origin, direction, maxDistance, {});
-    }
-
     template <Physics::ConvexShape S>
     [[nodiscard]] auto Shapecast(const S& shape, DVec3 position, Quat rotation, FVec3 direction,
                                  float maxDistance = 1000.0F, Physics::BodyID ignore = {}) const noexcept
         -> Result<Physics::ShapeCastResult> {
         return Shapecast(InChain(shape), position, rotation, direction, maxDistance, ignore);
-    }
-
-    [[nodiscard]] auto DebugGeometry() noexcept -> Physics::DebugDrawData {
-        return DebugGeometry(true, true, true);
     }
 
     [[nodiscard]] auto BodiesInSphereView(DVec3 center, float radius) const noexcept
@@ -279,17 +261,10 @@ struct ISimulation : IObject {
     }
 
     template <Physics::ConvexShape S>
-    [[nodiscard]] auto TryOverlap(const S& shape, DVec3 position, Quat rotation = Quat::Identity()) const
+    [[nodiscard]] auto Overlap(const S& shape, DVec3 position, Quat rotation = Quat::Identity()) const
         -> std::expected<std::vector<Physics::BodyID>, Error> {
         const auto chain = InChain(shape);
         return CollectArrayView<Physics::BodyID>(Overlap(static_cast<const ChainInNode*>(chain), position, rotation));
-    }
-
-    template <Physics::ConvexShape S>
-    [[nodiscard]] auto Overlap(const S& shape, DVec3 position, Quat rotation = Quat::Identity()) const
-        -> std::vector<Physics::BodyID> {
-        auto hits = TryOverlap(shape, position, rotation);
-        return hits ? std::move(*hits) : std::vector<Physics::BodyID> {};
     }
 
     [[nodiscard]] auto ContactEventsView() const noexcept -> Ref<IArrayView<Physics::ContactEvent>> {
@@ -298,12 +273,6 @@ struct ISimulation : IObject {
 
     [[nodiscard]] auto ContactEvents() const -> std::vector<Physics::ContactEvent> {
         return CollectArrayView<Physics::ContactEvent>(ReadContactEvents());
-    }
-
-    [[nodiscard]] auto SensorEvents() const -> std::vector<Physics::ContactEvent> {
-        auto events = ContactEvents();
-        std::erase_if(events, [](const Physics::ContactEvent& ev) noexcept { return !ev.isSensor; });
-        return events;
     }
 
     [[nodiscard]] auto TriggerEventsView() const noexcept -> Ref<IArrayView<TriggerEvent>> {

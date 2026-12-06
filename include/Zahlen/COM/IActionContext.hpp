@@ -29,7 +29,6 @@
 #include <Zahlen/Input/Input.hpp>
 
 #include <cstdint>
-#include <expected>
 #include <string>
 #include <type_traits>
 
@@ -130,82 +129,18 @@ struct IActionContext : IObject {
     }
     virtual Result<void> DeserializeBindings(StringView text) noexcept = 0;
 
-    // --- Ergonomics & derived reads: not in the vtable ----------------------
+    // --- Inline bridge: compiled in the consumer's TU, never on the wire -----
 
-    [[nodiscard]] auto TryCreateActionMap(StringView name, int32_t priority = 0, bool enabled = true) noexcept
-        -> Result<void> {
-        return ConfigureActionMap(InChain(ActionMapConfig {
-            .name     = String64(std::string_view(name)),
-            .priority = priority,
-            .enabled  = enabled,
-        }));
+    [[nodiscard]] auto ConfigureActionMap(const ActionMapConfig& config) noexcept -> Result<void> {
+        return ConfigureActionMap(InChain(config));
     }
 
-    auto CreateActionMap(StringView name, int32_t priority = 0, bool enabled = true) noexcept -> bool {
-        return TryCreateActionMap(name, priority, enabled).HasValue();
+    [[nodiscard]] auto ConfigureAction(const ActionConfig& config) noexcept -> Result<ActionID> {
+        return ConfigureAction(InChain(config));
     }
 
-    [[nodiscard]] auto TryAddAction(StringView mapName, StringView actionName, ActionKind kind = ActionKind::Digital,
-                                    Span<const InputBinding> bindings = {}) noexcept -> Result<ActionID> {
-        return ConfigureAction(InChain(ActionConfig {
-            .mapName         = String64(std::string_view(mapName)),
-            .actionName      = String64(std::string_view(actionName)),
-            .kind            = kind,
-            .replaceBindings = true,
-            .bindings        = bindings.data,
-            .bindingCount    = static_cast<uint32_t>(bindings.size),
-        }));
-    }
-
-    auto AddAction(StringView mapName, StringView actionName, ActionKind kind = ActionKind::Digital,
-                   Span<const InputBinding> bindings = {}) noexcept -> ActionID {
-        return TryAddAction(mapName, actionName, kind, bindings).ValueOr(ActionID {});
-    }
-
-    void SetRoutingPolicy(SeatRoutingPolicy policy) noexcept {
-        InputRoutingConfig current = GetRouting();
-        current.policy             = policy;
-        ConfigureRouting(InChain(current));
-    }
-
-    [[nodiscard]] auto RoutingPolicy() const noexcept -> SeatRoutingPolicy {
-        return GetRouting().policy;
-    }
-
-    auto SetKeyboardMouseSeat(PlayerSeat seat, bool enabled) noexcept -> bool {
-        if (!seat.IsValid()) return false;
-        InputRoutingConfig current = GetRouting();
-        if (enabled) {
-            current.keyboardMouseSeatMask.Set(seat);
-        } else {
-            current.keyboardMouseSeatMask.Clear(seat);
-        }
-        ConfigureRouting(InChain(current));
-        return true;
-    }
-
-    [[nodiscard]] auto ActionDown(ActionID id, PlayerSeat seat = kPrimarySeat) const noexcept -> bool {
-        return Action(id, seat).down;
-    }
-
-    [[nodiscard]] auto ActionPressed(ActionID id, PlayerSeat seat = kPrimarySeat) const noexcept -> bool {
-        return Action(id, seat).pressed;
-    }
-
-    [[nodiscard]] auto ActionHeld(ActionID id, PlayerSeat seat = kPrimarySeat) const noexcept -> bool {
-        return Action(id, seat).held;
-    }
-
-    [[nodiscard]] auto ActionReleased(ActionID id, PlayerSeat seat = kPrimarySeat) const noexcept -> bool {
-        return Action(id, seat).released;
-    }
-
-    [[nodiscard]] auto ActionAxis1D(ActionID id, PlayerSeat seat = kPrimarySeat) const noexcept -> float {
-        return Action(id, seat).x;
-    }
-
-    [[nodiscard]] auto ActionAxis2D(ActionID id, PlayerSeat seat = kPrimarySeat) const noexcept -> Axis2DValue {
-        return Action(id, seat).Value2D();
+    void ConfigureRouting(const InputRoutingConfig& config) noexcept {
+        ConfigureRouting(InChain(config));
     }
 
 protected:

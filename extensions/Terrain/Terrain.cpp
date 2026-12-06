@@ -144,9 +144,7 @@ struct System::Impl {
         const float metallic  = config ? config->metallic : tile.info.metallic;
         if (!std::isfinite(roughness) || roughness < 0 || roughness > 1 || !std::isfinite(metallic) || metallic < 0 || metallic > 1)
             return std::unexpected(Error::InvalidData);
-        COM::MaterialConfig cfg = graphics.FindMaterial(tile.materialID).HasValue()
-                                      ? graphics.FindMaterial(tile.materialID).Value()
-                                      : COM::MaterialConfig::Basic();
+        COM::MaterialConfig cfg = graphics.GetMaterial(tile.materialID).ValueOr(COM::MaterialConfig::Basic());
         cfg.roughness           = roughness;
         cfg.metallic            = metallic;
         if (const auto reg = graphics.RegisterMaterial(tile.materialID, cfg); !reg.HasValue())

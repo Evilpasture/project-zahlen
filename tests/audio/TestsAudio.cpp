@@ -50,7 +50,12 @@ struct AudioTestSuite {
             });
 
             // Empty data fails cleanly without crashing; mutators on invalid voice are safe no-ops.
-            const ZHLN::VoiceID missing = audio.CreateVoice(ZHLN::COM::Span<const uint8_t> {}, true, false, 0.5f);
+            const auto missingRes = audio.CreateVoice(
+                ZHLN::COM::Span<const uint8_t> {},
+                ZHLN::Audio::Voice {.spatialized = true, .looping = false, .volume = 0.5f}
+            );
+            ZHLN::Test::ExpectTrue(missingRes.HasValue());
+            const ZHLN::VoiceID missing = missingRes.ValueOr(ZHLN::VoiceID {});
             ZHLN::Test::ExpectEq(missing, ZHLN::VoiceID {});
             ZHLN::Test::ExpectFalse(audio.IsVoiceValid(ZHLN::VoiceID {}));
             audio.PlayVoice(missing);

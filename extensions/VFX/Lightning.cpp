@@ -49,7 +49,7 @@ void EnsureLightningClip(COM::IAssetFileProvider* files, COM::IAudioDevice* audi
     if (bytes.size == 0) {
         return;
     }
-    audio->CacheClip(kLightningClip, bytes);
+    audio->CacheClip(kLightningClip, bytes, AudioPlaybackMode::Decompressed);
 }
 } // namespace
 
@@ -160,7 +160,7 @@ struct System::Impl {
         drawBuffers.vertexCount = bolt.state.visibleVertices;
         if (auto* shell = entities.Get<Components::MeshComponent>(bolt.entity))
             shell->buffers = drawBuffers;
-        COM::MaterialConfig cfg = graphics.FindMaterial(bolt.materialID).ValueOr(COM::MaterialConfig {
+        COM::MaterialConfig cfg = graphics.GetMaterial(bolt.materialID).ValueOr(COM::MaterialConfig {
             .alphaMode   = COM::AlphaMode::Additive,
             .doubleSided = true,
         });

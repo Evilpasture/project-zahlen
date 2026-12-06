@@ -825,9 +825,9 @@ it. `Core/COM/` is the mechanism; this is the surface built on it.
 | `IServiceRegistry.hpp` | type-keyed COM service container accessed via `IEngine::Services()` (`Register`, `Unregister`, `Query<T>`) for host and plugin services |
 | `ISceneResourceCache.hpp` | optional runtime service interface (implemented by `zahlen_plugin_assets`) for deduplicated primitive meshes (`PrimitiveRecipe`) and inline materials with `AssetResourceBindingComponent` auto-retirement |
 | `ITextureCache.hpp` | optional runtime service interface (implemented by `zahlen_plugin_assets`) for name-keyed, reference-counted 2D RGBA8 and HDR texture caching (`RetainTexture` / `ReleaseTexture`) |
-| `ISimulation.hpp` | role-named rigid-body (`CreateStaticBody`, `CreateDynamicBody`, `CreateKinematicBody`) and character (`CreateCharacter`) creation over shapes (`Box`, `Sphere`, `Capsule`, `Cylinder`, `Plane`, `TriangleMesh`, `CollisionShapeID`, `HeightField`, `Compound`) and role-legal modifiers (`Pose`, `DynamicMotion`, `SurfaceMaterial` / `PhysicsMaterialID`, `CollisionFilter`, `MovingBroadphase`, presence-based `Sensor`, `CharacterBody`), raycasts, shapecasts, overlaps, velocities, kinematic poses, collision filters, per-step contact/sensor/trigger event queries (`ContactEvents`, `SensorEvents`, `TriggerEvents`), `IsSensor`, `EntityForBody`, and debug geometry |
-| `IAudioDevice.hpp` | chained `PostEvent` (`AudioEvent`) and `CreateVoice` (`Audio::Voice` + encoded-bytes span) plus voice playback, volume, looping and spatial position controls |
-| `IAssetLibrary.hpp` | optional runtime service interface (implemented by `zahlen_plugin_assets` and queried from `IEngine::Services()`) providing `AssetHash`, `MaterialHash`, prefab cache interrogation (`GetPrefabBounds`, `PrefabRevision`, `AcquirePrefabRig` -> `IPrefabRig`), role-named `Instantiate` / `InstantiateStatic` / `InstantiateDynamic` / `InstantiateKinematic` over orthogonal `COM::InChain` slices, GPU replacement (`ReplacePrefabGPUResources`), and environment-image registration. CPU primitive generation and entity spawn helpers live in `zahlen_toolkit` (`<Geometry/GeometryPrimitives.hpp>`, `<SceneSpawn/SceneSpawn.hpp>`) |
+| `ISimulation.hpp` | role-named rigid-body (`CreateStaticBody`, `CreateDynamicBody`, `CreateKinematicBody`) and character (`CreateCharacter`) creation over shapes (`Box`, `Sphere`, `Capsule`, `Cylinder`, `Plane`, `TriangleMesh`, `CollisionShapeID`, `HeightField`, `Compound`) and role-legal modifiers (`Pose`, `DynamicMotion`, `SurfaceMaterial` / `PhysicsMaterialID`, `CollisionFilter`, `MovingBroadphase`, presence-based `Sensor`, `CharacterBody`), raycasts, shapecasts, overlaps, velocities, kinematic poses, collision filters, per-step contact and trigger event queries (`ContactEvents`, `TriggerEvents`), `IsSensor`, `EntityForBody`, and debug geometry |
+| `IAudioDevice.hpp` | chained `PostEvent` (`AudioEvent`) and `CreateVoice` (`Audio::Voice` + encoded-bytes span returning `Result<VoiceID>`) plus voice playback, volume, looping and spatial position controls |
+| `IAssetLibrary.hpp` | optional runtime service interface (implemented by `zahlen_plugin_assets` and queried from `IEngine::Services()`) providing `AssetHash`, prefab cache interrogation (`GetPrefabBounds`, `PrefabRevision`, `AcquirePrefabRig` -> `IPrefabRig`), role-named `Instantiate` / `InstantiateStatic` / `InstantiateDynamic` / `InstantiateKinematic` over orthogonal `COM::InChain` slices, GPU replacement (`ReplacePrefabGPUResources`), and environment-image registration. CPU primitive generation and entity spawn helpers live in `zahlen_toolkit` (`<Geometry/GeometryPrimitives.hpp>`, `<SceneSpawn/SceneSpawn.hpp>`) |
 | `IActionContext.hpp` | action-map setup, direct `AddBinding` / `RebindAction` / `BindSeatDevice`, chained `ActionMapConfig` / `ActionConfig` / `InputRoutingConfig`, default-binding snapshots/resets, virtual actions and physical state |
 | `IState.hpp` | engine-level `CullingStats` readback, reset, and `SetCullingEnabled` / `SetFreezeFrustum` toggles |
 | `EngineFactory.hpp` | `CreateEngineRaw(const ChainInNode* configChain, ILogger* logger, uint64_t contractHash)` (`AppConfig`, `WindowConfig`, `RenderConfig`, `PhysicsConfig`), the single exported factory symbol verified against `EngineContractHash()`, and inline `CreateEngine()` wrappers. No error registry parameter: the engine mints its own, and IEngine exposes no accessor for it |
@@ -977,10 +977,17 @@ property, so `ForEachVirtualMethodSignature` lives in Reflection next to
 
 No virtual at this boundary takes a default argument: a default is baked into
 the caller's TU, so changing one would silently change already-compiled
-consumer code while the vtable stayed valid. Where a default is worth having,
-the inline tier supplies it and recompiles with the caller. `IActionContext`'s
-`ActionDown` / `Pressed` / `Held` / `Released` / `Axis1D` / `Axis2D` are the
-same idea: six derived reads over one `Action()` dispatch.
+consumer code while the vtable stayed valid. The inline tier on `struct I*` is
+deliberately minimal and holds only `<T>` type-erasure bridges, concept-checked
+chain/aggregate builders, and `+1` ownership adopters (`Ref<T>::Adopt`,
+`AdoptArrayView`, `CollectArrayView`). Inline bridges never swallow `Result`
+via `.ValueOr(`, never define `Try*` twins (enforced by
+`configure/check_com_boundary.py` rule 6), expose one canonical spelling per
+operation (e.g. `IGraphicsDevice::Settings` / `ApplySettings` / `PatchSettings`
+/ `GetDeviceInfo` / `GetMaterial`), and omit trivial field extractors (callers
+read `Action(id, seat).down` / `.pressed` / `.x` / `.Value2D()` directly) or
+legacy positional overloads when an aggregate struct supports designated
+initializers.
 
 **`Instantiate` is the exception to count-then-fill.** The engine's
 `InstantiatePrefab` treats its out-buffer as a *recording* device, not a dry

@@ -549,7 +549,7 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
             if (part.mesh != MeshBuffers {} && !part.mesh.Valid()) {
                 return Error::AssetNotCached;
             }
-            if (part.materialAsset != MaterialID {} && !graphics->HasMaterial(part.materialAsset)) {
+            if (part.materialAsset != MaterialID {} && !graphics->GetMaterial(part.materialAsset).HasValue()) {
                 return Error::AssetNotCached;
             }
         }

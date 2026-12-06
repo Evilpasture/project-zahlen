@@ -205,7 +205,7 @@ auto UploadAsset(
                 const auto key = std::string(name) + (srgb ? "#srgb" : "#linear");
                 if (const auto it = uploadedTextures.find(key); it != uploadedTextures.end())
                     return it->second;
-                const auto texture = graphics.CreateTexture(extent, pixels, srgb);
+                const auto texture = graphics.CreateTexture(extent, pixels, srgb, true);
                 if (!texture.HasValue()) {
                     textureError = AssetAuthoring::MapComError(texture.Error());
                     return TextureID {};

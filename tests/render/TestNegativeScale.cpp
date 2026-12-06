@@ -110,7 +110,7 @@ const std::array<ZHLN::FVec3, 5> kCenters {
 
     auto& rc = *engine->Graphics();
     auto& reg = *engine->Entities();
-    const auto info = rc.Info();
+    const auto info = rc.GetDeviceInfo();
     if (meshShading && !info.meshShadingActive) return std::unexpected(NegativeScaleError::MeshPathInactive);
 
     ZHLN::Test::Headless::DisableAA(*engine);

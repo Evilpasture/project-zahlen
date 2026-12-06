@@ -574,7 +574,7 @@ auto RunRayTracingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) ->
     ZHLN::Println("\n  {}--- GPU Subsystem 8: Hardware Ray Tracing (RTR / RT Shadows) [{}] ---{}", ZHLN::Color::Cyan, GetModeLabel(mode), ZHLN::Color::Reset);
 
     auto& rc = *engine.Graphics();
-    if (!rc.Info().rayTracingSupported) {
+    if (!rc.GetDeviceInfo().rayTracingSupported) {
         ZHLN::Println("    [SKIP] Device does not support Hardware Ray Tracing (VK_KHR_ray_tracing / VK_KHR_ray_query).");
         return {};
     }
@@ -671,7 +671,7 @@ auto RunGrandMasterTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -
     auto& reg = *engine.Entities();
     auto& rc = *engine.Graphics();
 
-    const bool useHardwareRT = rc.Info().rayTracingSupported;
+    const bool useHardwareRT = rc.GetDeviceInfo().rayTracingSupported;
     ZHLN::Println("    [Pipeline Configuration] Hardware Ray Tracing Available: {}", useHardwareRT ? "YES (RTR Active)" : "NO (SSR Fallback)");
 
     // 1. Scene Backdrop & Floor

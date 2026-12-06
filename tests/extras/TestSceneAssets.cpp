@@ -464,7 +464,7 @@ struct SceneAssetsSuite {
                 ExpectTrue(probeGfx.RegisterMaterial(matA, COM::MaterialConfig::Basic()).HasValue());
                 initial.Track(matA);
                 initial.Track(MaterialID {}); // invalid ignored
-                const auto tex = probeGfx.CreateTexture({1, 1}, pixel, true);
+                const auto tex = probeGfx.CreateTexture({1, 1}, pixel, true, true);
                 ExpectTrue(tex.HasValue());
                 initial.Track(tex.Value());
                 initial.Track(TextureID {}); // invalid ignored
@@ -482,7 +482,7 @@ struct SceneAssetsSuite {
             ExpectEq(probe.CreatedMeshes(), probe.DestroyedMeshes());
             ExpectEq(probe.CreatedTextures(), uint32_t {1});
             ExpectEq(probe.UnloadedTextures(), uint32_t {1});
-            ExpectTrue(!gfx.FindMaterial(matA).HasValue());
+            ExpectTrue(!gfx.GetMaterial(matA).HasValue());
 
             // 2. Commit() disarms release.
             const auto createdBeforeCommit = probe.CreatedMeshes();
@@ -521,7 +521,7 @@ struct SceneAssetsSuite {
             ExpectTrue(engine->Graphics()->RegisterMaterial(matB, COM::MaterialConfig::Basic()).HasValue());
             engineScope.Release();
             ExpectTrue(engineScope.Empty());
-            ExpectTrue(engine->Graphics()->FindMaterial(matB).HasValue());
+            ExpectTrue(engine->Graphics()->GetMaterial(matB).HasValue());
             engine->Graphics()->UnregisterMaterial(matB);
             return {};
         }
@@ -923,8 +923,8 @@ struct SceneAssetsSuite {
             ExpectFalse(sim.HasTriangleMeshShape(uniqueShapeA.Value()));
             ExpectTrue(sim.HasTriangleMeshShape(sharedShape.Value()));
             ExpectTrue(sim.HasTriangleMeshShape(uniqueShapeB.Value()));
-            ExpectFalse(gfx.HasMaterial(matA.Value()));
-            ExpectTrue(gfx.HasMaterial(matB.Value()));
+            ExpectFalse(gfx.GetMaterial(matA.Value()).HasValue());
+            ExpectTrue(gfx.GetMaterial(matB.Value()).HasValue());
             ExpectFalse(gfx.UpdateBuffer(posA.Value(), dummyPos).HasValue());
             ExpectTrue(gfx.UpdateBuffer(posB.Value(), dummyPos).HasValue());
 
@@ -932,7 +932,7 @@ struct SceneAssetsSuite {
             ExpectTrue(assets.UnloadPrefab(hashB));
             ExpectFalse(sim.HasTriangleMeshShape(sharedShape.Value()));
             ExpectFalse(sim.HasTriangleMeshShape(uniqueShapeB.Value()));
-            ExpectFalse(gfx.HasMaterial(matB.Value()));
+            ExpectFalse(gfx.GetMaterial(matB.Value()).HasValue());
             ExpectFalse(gfx.UpdateBuffer(posB.Value(), dummyPos).HasValue());
             return {};
         }
@@ -1055,7 +1055,7 @@ struct SceneAssetsSuite {
                 engine->Entities()->Despawn(e);
             (void)engine->Tick(1.0f / 60.0f);
             ExpectEq(cacheRef->Stats().liveMaterialEntries, baseMats);
-            ExpectFalse(gfx.HasMaterial(overrideSeen));
+            ExpectFalse(gfx.GetMaterial(overrideSeen).HasValue());
             return {};
         }
 
@@ -1117,13 +1117,13 @@ struct SceneAssetsSuite {
             texels.fill(0xFF3366CCu);
 
             // Empty name and mismatched extents rejected.
-            ExpectFalse(cache->AcquireTexture("", {4, 4}, std::span<const uint32_t>(texels), true).HasValue());
-            ExpectFalse(cache->AcquireTexture("bad_ext", {5, 4}, std::span<const uint32_t>(texels), true).HasValue());
+            ExpectFalse(cache->AcquireTexture("", {4, 4}, std::as_bytes(std::span(texels)), true, true).HasValue());
+            ExpectFalse(cache->AcquireTexture("bad_ext", {5, 4}, std::as_bytes(std::span(texels)), true, true).HasValue());
             ExpectEq(cache->CachedCount(), uint32_t {0});
 
             // Byte-identical re-acquire deduplicates and increments refcount.
-            const auto first = cache->AcquireTexture("albedo/brick", {4, 4}, std::span<const uint32_t>(texels), true);
-            const auto dup   = cache->AcquireTexture("albedo/brick", {4, 4}, std::as_bytes(std::span(texels)), true);
+            const auto first = cache->AcquireTexture("albedo/brick", {4, 4}, std::as_bytes(std::span(texels)), true, true);
+            const auto dup   = cache->AcquireTexture("albedo/brick", {4, 4}, std::as_bytes(std::span(texels)), true, true);
             if (!ExpectTrue(first.HasValue() && dup.HasValue()))
                 return {};
             ExpectEq(first.Value(), dup.Value());
@@ -1138,13 +1138,13 @@ struct SceneAssetsSuite {
             ExpectEq(cache->RefCountOf(first.Value()), uint32_t {2});
 
             // Failed replacement leaves existing mapping untouched.
-            ExpectFalse(cache->AcquireTexture("albedo/brick", {8, 8}, std::span<const uint32_t>(texels), true).HasValue());
+            ExpectFalse(cache->AcquireTexture("albedo/brick", {8, 8}, std::as_bytes(std::span(texels)), true, true).HasValue());
             ExpectEq(cache->Find("albedo/brick").ValueOr(TextureID {}), first.Value());
 
             // Changed pixels allocate a fresh handle; retired handle stays live
             // until existing holders balance ReleaseTexture().
             texels[0] = 0xFFAA11DDu;
-            const auto replaced = cache->AcquireTexture("albedo/brick", {4, 4}, std::span<const uint32_t>(texels), true);
+            const auto replaced = cache->AcquireTexture("albedo/brick", {4, 4}, std::as_bytes(std::span(texels)), true, true);
             if (!ExpectTrue(replaced.HasValue()))
                 return {};
             ExpectNe(replaced.Value(), first.Value());

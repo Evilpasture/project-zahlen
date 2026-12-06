@@ -169,7 +169,7 @@ struct RTRPBRReflectionTestSuite {
             (void)e;
             ZHLN::Test::Scene::DisableAA(engine);
         }
-        engine.Graphics()->SetAntiAliasing(ZHLN::AAState {.mode = ZHLN::AAMode::None});
+        engine.Graphics()->ApplySettings(ZHLN::AAState {.mode = ZHLN::AAMode::None});
     }
 
     static void SetReflectionFlags(ZHLN::COM::IEngine& engine, int enableSSR, int enableRTR) {
@@ -266,7 +266,7 @@ struct RTRPBRReflectionTestSuite {
         if (!s.engine) {
             return std::unexpected(RTRPBRError::EngineInitFailed);
         }
-        if (!s.engine->Graphics()->Info().rayTracingSupported) {
+        if (!s.engine->Graphics()->GetDeviceInfo().rayTracingSupported) {
             ZHLN::Println("    [SKIP] Device has no raytracing; RTR PBR colour checks are not applicable.");
             s.engine = {};
             return s;

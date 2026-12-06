@@ -344,7 +344,7 @@ void TickFrames(ZHLN::COM::IEngine& engine, uint32_t frames, float dt = 1.0f / 6
 // would perturb the frame-to-frame comparison at high-contrast edges.
 void DisableAA(ZHLN::COM::IEngine& engine) {
     ZHLN::Test::Scene::DisableAA(engine);
-    engine.Graphics()->SetAntiAliasing(ZHLN::AAState {.mode = ZHLN::AAMode::None});
+    engine.Graphics()->ApplySettings(ZHLN::AAState {.mode = ZHLN::AAMode::None});
 }
 
 // Captures through Engine::GetRenderContext() so the call always uses the
@@ -942,7 +942,7 @@ struct ZHLN_ANNOTATION(ZHLN::Test::Priority<100> {}) ZHLN_ANNOTATION(ZHLN::Test:
                             const auto& reg = *eng.Entities();
                             const auto  meshComp       = reg.Get<ZHLN::Components::MeshComponent>(ringEntities[i]);
                             const bool  meshRegistered = meshComp && meshComp->buffers.Valid();
-                            const bool  matRegistered  = meshComp && eng.Graphics()->HasMaterial(meshComp->materialAsset);
+                            const bool  matRegistered  = meshComp && eng.Graphics()->GetMaterial(meshComp->materialAsset).HasValue();
                             const int cx = std::clamp((windows[i].first + windows[i].second) / 2, 0, frame.width - 1);
                             const int cy = frame.height / 2;
                             const auto sample = [&](int x, int y) -> std::array<int, 3> {
@@ -971,7 +971,7 @@ struct ZHLN_ANNOTATION(ZHLN::Test::Priority<100> {}) ZHLN_ANNOTATION(ZHLN::Test:
                                 "    [INFO] ring {}: CPU main {}, shadow {}; GPU mesh {}, material {}; mesh shading {}; projected center ({},{}): RGB ({},{},{}), above ({},{},{}); patch mean ({},{},{}), cyan-leaning {}/{}, max chroma {}",
                                 i, cullingStats.TotalObjects - cullingStats.CulledObjects,
                                 cullingStats.RenderedTriangles,
-                                meshRegistered, matRegistered, eng.Graphics()->Info().meshShadingActive,
+                                meshRegistered, matRegistered, eng.Graphics()->GetDeviceInfo().meshShadingActive,
                                 cx, cy, center[0], center[1], center[2], above[0], above[1], above[2],
                                 sum[0] / n, sum[1] / n, sum[2] / n, cyanLeaning, n, maxChroma
                             );

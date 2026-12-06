@@ -93,8 +93,8 @@ can call their `Step`/`Apply` entry points explicitly.
 
 ## Copied graphics diagnostics
 
-`GetDeviceInfo` (and its `Info` alias) returns `Result<GraphicsDeviceInfo>`
-alongside `GetSettings` (`Settings`) returning `Result<GraphicsSettings>`.
+`GetDeviceInfo` returns `GraphicsDeviceInfo` alongside `Settings` returning
+`GraphicsSettings` (or any reflected `GraphicsSettingsSlice`).
 Renderer and GPU names are copied into fixed-capacity `String64` and `String256`
 values. Copies remain valid after renderer recreation.
 

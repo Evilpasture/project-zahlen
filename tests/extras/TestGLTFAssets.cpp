@@ -114,8 +114,8 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
     ExpectTrue(ecs.Get<Components::MeshComponent>(part)->buffers != original);
     const auto newMaterialKey = ecs.Get<Components::MeshComponent>(part)->materialAsset;
     ExpectTrue(newMaterialKey != materialKey);
-    ExpectTrue(gfx.FindMaterial(newMaterialKey).HasValue());
-    ExpectTrue(!gfx.FindMaterial(materialKey).HasValue());
+    ExpectTrue(gfx.GetMaterial(newMaterialKey).HasValue());
+    ExpectTrue(!gfx.GetMaterial(materialKey).HasValue());
     ExpectEq(ecs.Get<Components::SkeletalMeshComponent>(part)->skinnedScratch, BufferID {});
     const std::array<std::byte, 4> bytes {};
     ExpectTrue(!gfx.UpdateBuffer(scratch, bytes).HasValue());

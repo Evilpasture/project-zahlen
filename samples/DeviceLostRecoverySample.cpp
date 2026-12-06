@@ -315,7 +315,7 @@ auto main(int argc, char* argv[]) -> int {
     }
 
     const uint32_t autoProvokeFrame = EnvironmentU32("ZHLN_PROVOKE_DEVICE_LOST_FRAME");
-    const auto     info             = engine->Graphics()->Info();
+    const auto     info             = engine->Graphics()->GetDeviceInfo();
     ZHLN::COM::Log(engine->Logger(),
         "Ready (pid={}, {}, gpu={}). F9, Ctrl+\\, or kill -USR1 {} triggers RecreateGraphicsDevice.",
         ZHLN::GetPID(), engineConfig.headless ? "headless" : "windowed", std::string_view(info.gpuName), ZHLN::GetPID());

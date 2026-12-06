@@ -384,7 +384,7 @@ struct PhysicsTestSuite {
             ZHLN::Test::ExpectTrue(builtBody.HasValue() && builtBody.Value() != ZHLN::Physics::StaticBodyID {});
 
             // Raycast hits the nested inner sphere at world (10 + 1, 0 + 2, 0) = (11, 2, 0).
-            const auto hit = sim.Raycast(DVec3 {11.0, 6.0, 0.0}, FVec3 {0.0f, -1.0f, 0.0f}, 10.0f);
+            const auto hit = sim.Raycast(DVec3 {11.0, 6.0, 0.0}, FVec3 {0.0f, -1.0f, 0.0f}, 10.0f, {});
             ZHLN::Test::ExpectTrue(hit.hasHit && hit.bodyID == builtBody.Value());
             return {};
         }
@@ -431,8 +431,11 @@ struct PhysicsTestSuite {
             // Rotated convex Overlap query catches both crate and wall when stretched along Z.
             const ZHLN::Quat yaw90 = ZHLN::Quat::FromAxisAngle(FVec3 {0.0f, 1.0f, 0.0f}, ZHLN::RadF {std::numbers::pi_v<float> * 0.5f});
             const auto       hits  = sim.Overlap(ZHLN::Physics::Box {{4.0f, 2.0f, 1.0f}}, DVec3 {0.0, 1.5, 3.5}, yaw90);
-            ZHLN::Test::ExpectTrue(std::ranges::find(hits, ZHLN::Physics::BodyID(wall.Value())) != hits.end());
-            ZHLN::Test::ExpectTrue(std::ranges::find(hits, ZHLN::Physics::BodyID(crate.Value())) != hits.end());
+            ZHLN::Test::ExpectTrue(hits.has_value());
+            ZHLN::Test::ExpectTrue(std::ranges::find(*hits, ZHLN::Physics::BodyID(wall.Value())) != hits->end());
+            ZHLN::Test::ExpectTrue(std::ranges::find(*hits, ZHLN::Physics::BodyID(crate.Value())) != hits->end());
+            const auto badOverlap = sim.Overlap(ZHLN::Physics::Sphere {.radius = -1.0f}, DVec3 {});
+            ZHLN::Test::ExpectTrue(!badOverlap.has_value() && badOverlap.error() == ZHLN::COM::Error::InvalidArgument);
             return {};
         }
 
@@ -597,7 +600,8 @@ struct PhysicsTestSuite {
             ZHLN::Test::ExpectTrue(castDown.HasValue() && castDown.Value().hasHit && castDown.Value().bodyID == floor.Value());
 
             const auto overlapped = sim.Overlap(ZHLN::Physics::Sphere {0.5f}, DVec3 {0.0, 2.0, 0.0});
-            ZHLN::Test::ExpectTrue(std::ranges::find(overlapped, ZHLN::Physics::BodyID(sensor.Value())) != overlapped.end());
+            ZHLN::Test::ExpectTrue(overlapped.has_value());
+            ZHLN::Test::ExpectTrue(std::ranges::find(*overlapped, ZHLN::Physics::BodyID(sensor.Value())) != overlapped->end());
 
             bool sawAdded      = false;
             bool sawRemoved    = false;
@@ -612,12 +616,10 @@ struct PhysicsTestSuite {
                         if (ev.type == ZHLN::Physics::ContactType::Removed) sawRemoved = true;
                     }
                 }
-                for (const auto& sc : sim.SensorEvents()) {
-                    ZHLN::Test::ExpectTrue(sc.isSensor);
-                    ZHLN::Test::ExpectEq(sc.impulse, 0.0f);
-                }
                 for (const auto& c : sim.ContactEvents()) {
-                    if (!c.isSensor && (c.body1 == floor.Value() || c.body2 == floor.Value())) {
+                    if (c.isSensor) {
+                        ZHLN::Test::ExpectEq(c.impulse, 0.0f);
+                    } else if (c.body1 == floor.Value() || c.body2 == floor.Value()) {
                         sawFloorHit = true;
                     }
                 }

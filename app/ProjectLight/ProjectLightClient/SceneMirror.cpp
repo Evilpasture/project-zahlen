@@ -391,7 +391,7 @@ void SpawnOrUpdatePartEntity(
     }
 
     if (object.visualDirty && object.materialId != MaterialID {}) {
-        if (auto material = engine.Graphics()->FindMaterial(object.materialId); material.HasValue()) {
+        if (auto material = engine.Graphics()->GetMaterial(object.materialId); material.HasValue()) {
             material.Value().baseColor = {object.color.x, object.color.y, object.color.z, 1.0f - object.transparency};
             material.Value().emissive  = {object.color.x * object.emission, object.color.y * object.emission, object.color.z * object.emission};
             material.Value().roughness = object.roughness;
@@ -559,7 +559,10 @@ void UpdateSoundVoices(COM::IEngine& engine, SceneMirrorState& state) {
             if (object.audioID == VoiceID {} || !audio.IsVoiceValid(object.audioID)) {
                 if (object.soundId.empty()) continue;
                 if (auto bytes = state.files != nullptr ? ReadVirtualAsset(*state.files, object.soundId) : std::vector<uint8_t> {}; !bytes.empty()) {
-                    object.audioID = audio.CreateVoice(COM::Span<const uint8_t>(bytes.data(), bytes.size()), true, object.loops, object.volume);
+                    object.audioID = audio.CreateVoice(
+                        COM::Span<const uint8_t>(bytes.data(), bytes.size()),
+                        Audio::Voice {.spatialized = true, .looping = object.loops, .volume = object.volume}
+                    ).ValueOr(VoiceID {});
                 }
                 if (object.audioID == VoiceID {}) {
                     continue; // asset may not be present in the local Zahlen installation

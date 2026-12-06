@@ -78,9 +78,9 @@ struct IGraphicsDevice : IObject {
     [[nodiscard]] virtual uint32_t           FrameIndex() const noexcept = 0;
     [[nodiscard]] virtual GraphicsDeviceInfo GetDeviceInfo() const noexcept = 0;
 
-    // Keyed pipeline settings wire seam. Callers use inline Apply / Get / Patch
-    // over reflected C++ structs without freezing evolving renderer settings
-    // aggregates into the COM vtable.
+    // Keyed pipeline settings wire seam. Callers use inline ApplySettings /
+    // Settings / PatchSettings over reflected C++ structs without freezing
+    // evolving renderer settings aggregates into the COM vtable.
     virtual void                                       ApplySettings(Span<const SettingEntry> entries) noexcept = 0;
     [[nodiscard]] virtual Option<SettingEntry>         GetSetting(uint64_t keyHash) const noexcept = 0;
     [[nodiscard]] virtual IArrayView<SettingEntry>*    ReadSettingsSnapshot() const noexcept = 0;
@@ -154,11 +154,11 @@ struct IGraphicsDevice : IObject {
 
     [[nodiscard]] virtual Option<float> PacedDeltaTime() const noexcept = 0;
 
-    // --- Ergonomics: compiled in the consumer's TU, never in the library ---
+    // --- Inline bridge: compiled in the consumer's TU, never on the wire -----
 
     template <GraphicsSettingsSlice... Slices>
         requires(sizeof...(Slices) >= 1)
-    void Apply(const Slices&... slices) noexcept {
+    void ApplySettings(const Slices&... slices) noexcept {
         constexpr std::size_t kTotal = (SliceSettingsLeafCount<Slices>() + ...);
         std::array<SettingEntry, kTotal> entries {};
         std::size_t                      cursor = 0;
@@ -172,18 +172,8 @@ struct IGraphicsDevice : IObject {
         ApplySettings(Span<const SettingEntry> {entries.data(), entries.size()});
     }
 
-    template <GraphicsSettingsSlice... Slices>
-        requires(sizeof...(Slices) >= 1)
-    void ApplySettings(const Slices&... slices) noexcept {
-        Apply(slices...);
-    }
-
-    void ApplySettings(std::span<const SettingEntry> entries) noexcept {
-        ApplySettings(Span<const SettingEntry> {entries.data(), entries.size()});
-    }
-
     template <GraphicsSettingsSlice Slice = GraphicsSettings>
-    [[nodiscard]] auto Get() const noexcept -> Slice {
+    [[nodiscard]] auto Settings() const noexcept -> Slice {
         Slice                               out {};
         const Ref<IArrayView<SettingEntry>> snapshot = SnapshotSettingsView();
         if (!snapshot) {
@@ -196,17 +186,9 @@ struct IGraphicsDevice : IObject {
         return out;
     }
 
-    [[nodiscard]] auto GetSettings() const noexcept -> GraphicsSettings {
-        return Get<GraphicsSettings>();
-    }
-
-    [[nodiscard]] auto Settings() const noexcept -> GraphicsSettings {
-        return Get<GraphicsSettings>();
-    }
-
     template <GraphicsSettingsSlice Slice = GraphicsSettings, typename Fn>
-    void Patch(Fn&& fn) noexcept {
-        const Slice before = Get<Slice>();
+    void PatchSettings(Fn&& fn) noexcept {
+        const Slice before = Settings<Slice>();
         Slice       after  = before;
         std::forward<Fn>(fn)(after);
 
@@ -230,25 +212,12 @@ struct IGraphicsDevice : IObject {
         }
     }
 
-    template <typename Fn>
-    void PatchSettings(Fn&& fn) noexcept {
-        Patch<GraphicsSettings>(std::forward<Fn>(fn));
-    }
-
     [[nodiscard]] auto SnapshotSettingsView() const noexcept -> Ref<IArrayView<SettingEntry>> {
         return AdoptArrayView<SettingEntry>(ReadSettingsSnapshot());
     }
 
-    [[nodiscard]] auto SnapshotSettings() const -> std::vector<SettingEntry> {
-        return CollectArrayView<SettingEntry>(ReadSettingsSnapshot());
-    }
-
     [[nodiscard]] auto PipelineBinaryData() const -> std::expected<std::vector<uint8_t>, Error> {
         return CollectArrayView<uint8_t>(ReadPipelineBinaryData());
-    }
-
-    [[nodiscard]] auto Info() const noexcept -> GraphicsDeviceInfo {
-        return GetDeviceInfo();
     }
 
     template <MaterialDescriptorSlice... Slices>
@@ -263,10 +232,6 @@ struct IGraphicsDevice : IObject {
         return RegisterMaterial(id, InChain(slices...));
     }
 
-    [[nodiscard]] auto FindMaterial(MaterialID id) const noexcept -> Result<MaterialConfig> {
-        return GetMaterial(id);
-    }
-
     [[nodiscard]] auto InspectMaterial(MaterialID id) const noexcept -> std::expected<Ref<IMaterialView>, Error> {
         const Result<IMaterialView*> inspected = AcquireMaterialView(id);
         if (!inspected.HasValue()) return std::unexpected(inspected.Error());
@@ -274,67 +239,11 @@ struct IGraphicsDevice : IObject {
         return Ref<IMaterialView>::Adopt(inspected.Value());
     }
 
-    [[nodiscard]] auto HasMaterial(MaterialID id) const noexcept -> bool {
-        return GetMaterial(id).HasValue();
-    }
-
     [[nodiscard]] auto CaptureFrame() noexcept -> std::expected<Ref<ICapturedFrame>, Error> {
         const Result<ICapturedFrame*> captured = AcquireCapturedFrame();
         if (!captured.HasValue()) return std::unexpected(captured.Error());
         if (captured.Value() == nullptr) return std::unexpected(Error::NullArgument);
         return Ref<ICapturedFrame>::Adopt(captured.Value());
-    }
-
-    void SetAA(AAMode mode) noexcept {
-        Apply(AAState {.mode = mode});
-    }
-    void SetAA(const AAState& aa) noexcept {
-        Apply(aa);
-    }
-    void SetAntiAliasing(AAMode mode) noexcept {
-        SetAA(mode);
-    }
-    void SetAntiAliasing(const AAState& aa) noexcept {
-        SetAA(aa);
-    }
-
-    [[nodiscard]] auto AllocateBuffer(BufferUsage usage, size_t byteSize) noexcept -> Result<BufferID> {
-        return AllocateBuffer(usage, byteSize, 1u);
-    }
-    [[nodiscard]] auto CreateBuffer(BufferUsage usage, Span<const std::byte> data) noexcept -> Result<BufferID> {
-        return CreateBuffer(usage, data, 1u);
-    }
-    [[nodiscard]] auto CreateTexture(Extent2D extent, Span<const std::byte> rgba8) noexcept -> Result<TextureID> {
-        return CreateTexture(extent, rgba8, true, true);
-    }
-    [[nodiscard]] auto CreateTexture(Extent2D extent, Span<const std::byte> rgba8, bool isSRGB) noexcept
-        -> Result<TextureID> {
-        return CreateTexture(extent, rgba8, isSRGB, true);
-    }
-    [[nodiscard]] auto CreateHDRTexture(Extent2D extent, Span<const float> rgbaFloats) noexcept -> Result<TextureID> {
-        return CreateHDRTexture(extent, rgbaFloats, false);
-    }
-    [[nodiscard]] auto CreateHDRTexture16F(Extent2D extent, Span<const uint16_t> rgba16f) noexcept
-        -> Result<TextureID> {
-        return CreateHDRTexture16F(extent, rgba16f, false);
-    }
-    [[nodiscard]] auto CreateTexture(Extent2D extent, std::span<const uint8_t> rgba8, bool isSRGB = true,
-                                     bool generateMips = true) noexcept -> Result<TextureID> {
-        const auto bytes = std::as_bytes(rgba8);
-        return CreateTexture(extent, Span<const std::byte>(bytes.data(), bytes.size()), isSRGB, generateMips);
-    }
-    [[nodiscard]] auto CreateTexture(Extent2D extent, std::span<const uint32_t> rgba8, bool isSRGB = true,
-                                     bool generateMips = true) noexcept -> Result<TextureID> {
-        const auto bytes = std::as_bytes(rgba8);
-        return CreateTexture(extent, Span<const std::byte>(bytes.data(), bytes.size()), isSRGB, generateMips);
-    }
-    [[nodiscard]] auto CreateHDRTexture(Extent2D extent, Span<const FVec4> rgba32f,
-                                        bool generateMips = false) noexcept -> Result<TextureID> {
-        return CreateHDRTexture(extent, Span<const float>(rgba32f.data ? &rgba32f.data->x : nullptr, rgba32f.size * 4), generateMips);
-    }
-    [[nodiscard]] auto CreateHDRTexture(Extent2D extent, Span<const uint16_t> rgba16f,
-                                        bool generateMips = false) noexcept -> Result<TextureID> {
-        return CreateHDRTexture16F(extent, rgba16f, generateMips);
     }
 
 protected:

@@ -180,7 +180,7 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
             return raster.error();
         }
         const auto created =
-            graphics->CreateTexture(Extent2D {raster->width, raster->height}, std::as_bytes(std::span(raster->pixels)), isSRGB);
+            graphics->CreateTexture(Extent2D {raster->width, raster->height}, std::as_bytes(std::span(raster->pixels)), isSRGB, true);
         if (!created.HasValue()) {
             // The device refused the upload; that is this seam's only opinion
             // about the GPU, and the raster itself was fine.
@@ -211,7 +211,7 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
             return raster.error();
         }
         const auto created =
-            graphics->CreateTexture(Extent2D {raster->width, raster->height}, std::as_bytes(std::span(raster->pixels)), isSRGB);
+            graphics->CreateTexture(Extent2D {raster->width, raster->height}, std::as_bytes(std::span(raster->pixels)), isSRGB, true);
         if (!created.HasValue()) {
             return SVG::Error::UploadFailed;
         }

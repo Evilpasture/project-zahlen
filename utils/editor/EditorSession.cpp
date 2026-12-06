@@ -151,7 +151,7 @@ auto Session::RefreshPrimitives(COM::IEngine& engine) -> std::expected<void, Ses
                 initial = authored->material;
             it = _materials.emplace(entity.Pack(), initial).first;
         }
-        auto material = graphics.FindMaterial(binding->materialAsset);
+        auto material = graphics.GetMaterial(binding->materialAsset);
         if (material.HasValue()) {
             it->second.baseColor = material.Value().baseColor;
             it->second.roughness = material.Value().roughness;

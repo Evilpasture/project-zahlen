@@ -206,24 +206,11 @@ struct IAssetLibrary : IObject {
     // palette offsets are retained. Returns the new monotonic revision.
     virtual Result<uint64_t> ReplacePrefabGPUResources(const ChainInNode* chain) noexcept = 0;
 
-    // --- Ergonomics: compiled in the consumer's TU, never in the library ---
+    // --- Inline bridge: compiled in the consumer's TU, never on the wire -----
 
-    auto MaterialHash(StringView name) const noexcept -> MaterialID {
-        return MaterialID {AssetHash(name).raw};
-    }
-
-    // Cache conveniences, not file seams: both work from a hash the caller
-    // already has, or from a path string that is only ever hashed -- neither
-    // opens anything.
     // An empty Ref when the prefab is not cached.
     auto ReadPrefabRig(uint64_t hash) const noexcept -> Ref<IPrefabRig> {
         return Ref<IPrefabRig>::Adopt(AcquirePrefabRig(hash));
-    }
-
-    // The cache key, or zero when nothing is cached under that path.
-    auto FindPrefab(StringView virtualPath) const noexcept -> uint64_t {
-        const uint64_t hash = PrefabHash(virtualPath);
-        return HasPrefab(hash) ? hash : 0;
     }
 
     // Empty when nothing is cached under `hash`.

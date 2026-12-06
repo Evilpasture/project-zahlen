@@ -27,12 +27,10 @@
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/COM/Types.hpp>
-#include <Zahlen/Math/Vec4.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Render/Types.hpp>
 #include <cstddef>
 #include <cstdint>
-#include <span>
 
 namespace ZHLN::COM {
 
@@ -69,44 +67,6 @@ struct ITextureCache : IObject {
 
     [[nodiscard]] virtual uint32_t CachedCount() const noexcept            = 0;
     [[nodiscard]] virtual uint32_t RefCountOf(TextureID id) const noexcept = 0;
-
-    // --- Inline convenience overloads (never on the wire) --------------------
-
-    [[nodiscard]] auto AcquireTexture(StringView name, Extent2D extent, Span<const std::byte> rgba8) noexcept
-        -> Result<TextureID> {
-        return AcquireTexture(name, extent, rgba8, true, true);
-    }
-    [[nodiscard]] auto AcquireTexture(StringView name, Extent2D extent, Span<const std::byte> rgba8, bool isSRGB) noexcept
-        -> Result<TextureID> {
-        return AcquireTexture(name, extent, rgba8, isSRGB, true);
-    }
-    [[nodiscard]] auto AcquireTexture(
-        StringView name, Extent2D extent, std::span<const uint8_t> rgba8, bool isSRGB = true, bool generateMips = true
-    ) noexcept -> Result<TextureID> {
-        const auto bytes = std::as_bytes(rgba8);
-        return AcquireTexture(name, extent, Span<const std::byte>(bytes.data(), bytes.size()), isSRGB, generateMips);
-    }
-    [[nodiscard]] auto AcquireTexture(
-        StringView name, Extent2D extent, std::span<const uint32_t> rgba8, bool isSRGB = true, bool generateMips = true
-    ) noexcept -> Result<TextureID> {
-        const auto bytes = std::as_bytes(rgba8);
-        return AcquireTexture(name, extent, Span<const std::byte>(bytes.data(), bytes.size()), isSRGB, generateMips);
-    }
-    [[nodiscard]] auto AcquireHDRTexture(StringView name, Extent2D extent, Span<const float> rgbaFloats) noexcept
-        -> Result<TextureID> {
-        return AcquireHDRTexture(name, extent, rgbaFloats, false);
-    }
-    [[nodiscard]] auto AcquireHDRTexture(
-        StringView name, Extent2D extent, Span<const FVec4> rgba32f, bool generateMips = false
-    ) noexcept -> Result<TextureID> {
-        return AcquireHDRTexture(
-            name, extent, Span<const float>(rgba32f.data ? &rgba32f.data->x : nullptr, rgba32f.size * 4), generateMips
-        );
-    }
-    [[nodiscard]] auto AcquireHDRTexture16F(StringView name, Extent2D extent, Span<const uint16_t> rgba16f) noexcept
-        -> Result<TextureID> {
-        return AcquireHDRTexture16F(name, extent, rgba16f, false);
-    }
 
   protected:
     ~ITextureCache() = default;

@@ -35,7 +35,7 @@ struct RayTracedShadowsTestSuite {
                 return std::unexpected(LightingRTTestError::EngineInitFailed);
             }
 
-            if (!engine->Graphics()->Info().rayTracingSupported) {
+            if (!engine->Graphics()->GetDeviceInfo().rayTracingSupported) {
                 ZHLN::Println("    [SKIP] No raytracing support on this device; nothing to verify for RT shadows.");
                 return {};
             }

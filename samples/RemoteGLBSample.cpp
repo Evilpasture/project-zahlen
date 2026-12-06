@@ -783,7 +783,7 @@ void ApplyGraphicsSettings(ZHLN::COM::IEngine& engine, const ZHLN::GraphicsSetti
 // be noise.
 void UpdateShadowExtent(ZHLN::COM::IEngine& engine, float orbitDistance, float maxOrbitDistance, float subjectRadius) {
     const float wanted = ShadowBoxExtent(orbitDistance, maxOrbitDistance, subjectRadius);
-    engine.Graphics()->Patch<ZHLN::ShadowSettings>([wanted](ZHLN::ShadowSettings& shadows) {
+    engine.Graphics()->PatchSettings<ZHLN::ShadowSettings>([wanted](ZHLN::ShadowSettings& shadows) {
         if (std::abs(shadows.width - wanted) > (wanted * 0.02f)) {
             shadows.width = wanted;
         }
@@ -1140,7 +1140,7 @@ void HandleInput(ZHLN::COM::IEngine& engine, SampleState& state) {
     // that says whether the shimmer is the reflection or the sun shadow.
     if (KeyPressed(state, *input, ZHLN::KeyCode::S)) {
         state.studio.ssrOn = !state.studio.ssrOn;
-        engine.Graphics()->Patch<ZHLN::GISettings>([&](ZHLN::GISettings& post) { post.enableSSR = state.studio.ssrOn ? 1 : 0; });
+        engine.Graphics()->PatchSettings<ZHLN::GISettings>([&](ZHLN::GISettings& post) { post.enableSSR = state.studio.ssrOn ? 1 : 0; });
         ZHLN::COM::Log(engine.Logger(), "Screen-space reflections {}.", state.studio.ssrOn ? "on" : "off");
     }
     // H — hide the subject itself, shadow casters and reflections with it: the
@@ -1248,7 +1248,7 @@ void DrawHUD(ZHLN::COM::IEngine& engine, SampleState& state) {
     state.gui.SetFontAtlas(state.hostUI->GetFontAtlas());
     ZHLN::GUI::Frame ui = state.gui.BeginFrame(state.hostUI->ConsumeInput(state.dt));
 
-    const ZHLN::COM::GraphicsDeviceInfo info = engine.Graphics()->Info();
+    const ZHLN::COM::GraphicsDeviceInfo info = engine.Graphics()->GetDeviceInfo();
     const std::string      subject = state.subject.loaded ?
                                      std::format("{} part(s), {} triangle(s), {} texture(s), radius {:.3f} m", state.subject.document->parts.size(),
                                                  state.subject.triangles, state.subject.textures, state.subject.radius) :

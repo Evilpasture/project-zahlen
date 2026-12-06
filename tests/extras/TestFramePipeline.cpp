@@ -113,7 +113,7 @@ struct FramePipelineSuite {
             ExpectTrue(engine->RecreateGraphicsDevice().HasValue());
             ExpectTrue(engine->DeviceGeneration() > generation);
             ExpectEq(std::string(std::string_view(info.gpuName)), copiedName);
-            const auto current = engine->Graphics()->Info();
+            const auto current = engine->Graphics()->GetDeviceInfo();
             ExpectEq(std::string(std::string_view(current.gpuName)), copiedName);
             return {};
         }

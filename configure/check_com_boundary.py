@@ -268,6 +268,37 @@ def check_no_raw_virtuals(violations: list[str]) -> None:
                 )
 
 
+# ---- Rule 6: no `Try*` twins or `.ValueOr(` error-swallowing on COM `I*` ----
+# Inline bridges on COM `I*` structs must return the wire `Result<...>` /
+# `std::expected<...>` directly instead of discarding errors behind `.ValueOr(`
+# or duplicating an operation under a `Try*` prefix (ARCHITECTURE.md §3.7).
+TRY_METHOD_PATTERN = re.compile(r"\bTry[A-Z]\w*\s*\(")
+VALUE_OR_PATTERN = re.compile(r"\.ValueOr\s*\(")
+
+
+def check_inline_error_discipline(violations: list[str]) -> None:
+    """Forbid `Try*` twin methods and `.ValueOr(` error-swallowing in COM interface headers."""
+    for root in INTERFACE_HEADER_ROOTS:
+        for path in iter_sources(root):
+            if path.suffix.lower() not in {".h", ".hh", ".hpp", ".hxx"}:
+                continue
+            name = path.name
+            if not (name.startswith("I") and len(name) > 1 and name[1].isupper()) and name != "Plugin.hpp":
+                continue
+            body = strip_comments(path.read_text(encoding="utf-8", errors="replace"))
+            rel = relative(path)
+            for match in TRY_METHOD_PATTERN.finditer(body):
+                line = body[: match.start()].count("\n") + 1
+                violations.append(
+                    f"{rel}:{line}: COM interface defines a `Try*` twin; return Result/expected from the canonical method (rule 6)"
+                )
+            for match in VALUE_OR_PATTERN.finditer(body):
+                line = body[: match.start()].count("\n") + 1
+                violations.append(
+                    f"{rel}:{line}: COM interface calls `.ValueOr(` inside an inline helper; return Result directly to the caller (rule 6)"
+                )
+
+
 def main() -> int:
     violations: list[str] = []
     check_public_tree(violations)
@@ -275,6 +306,7 @@ def main() -> int:
     check_pure_data_plugins(violations)
     check_logger_parameters(violations)
     check_no_raw_virtuals(violations)
+    check_inline_error_discipline(violations)
 
     if violations:
         for violation in violations:
@@ -287,7 +319,10 @@ def main() -> int:
         )
         return 1
 
-    print("COM boundary OK (public headers, src/ outside src/engine/com/, pure-data plugins, logger parameters, zero *Raw virtuals)")
+    print(
+        "COM boundary OK (public headers, src/ outside src/engine/com/, pure-data plugins, "
+        "logger parameters, zero *Raw virtuals, zero Try*/.ValueOr inline wrappers)"
+    )
     return 0
 
 

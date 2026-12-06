@@ -83,14 +83,14 @@ struct LightningHostSuite {
             ExpectTrue(entities.Get<Components::MeshComponent>(*bolt)->buffers.Valid());
             ExpectTrue(engine->RecreateGraphicsDevice().HasValue());
             ExpectTrue(host.BeforeRender(*engine.Get(), 0).has_value());
-            ExpectTrue(gfx.FindMaterial(binding.materialAsset).HasValue());
+            ExpectTrue(gfx.GetMaterial(binding.materialAsset).HasValue());
             ExpectEq(entities.Get<Lightning::BoltState>(*bolt)->visibleVertices, state.visibleVertices);
             ExpectEq(gfx.Settings().environment.ambientExposure, exposure);
             ExpectTrue(host.BeforeRender(*engine.Get(), .03f).has_value());
             ExpectTrue(host.BeforeRender(*engine.Get(), .05f).has_value());
             auto* live = entities.Get<Lightning::BoltState>(*bolt);
             ExpectTrue(live && live->flashLuminance > 0);
-            auto material = gfx.FindMaterial(binding.materialAsset);
+            auto material = gfx.GetMaterial(binding.materialAsset);
             ExpectTrue(material.HasValue());
             if (material.HasValue())
                 ExpectTrue(material.Value().emissive.z > 0);

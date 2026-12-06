@@ -482,7 +482,6 @@ void SetAntialiasing(COM::IEngine& engine, AAMode mode) {
     GraphicsSettings gfx  = graphics->Settings();
     gfx.antiAliasing.mode = mode;
     graphics->ApplySettings(gfx);
-    graphics->SetAntiAliasing(mode);
 }
 
 void DisableAA(COM::IEngine& engine) {
@@ -1096,7 +1095,7 @@ auto MakeTex(
     bool                     isSRGB,
     bool                     generateMips
 ) -> TextureID {
-    return gfx.CreateTexture(extent, rgba8, isSRGB, generateMips).ValueOr(TextureID {});
+    return gfx.CreateTexture(extent, std::as_bytes(rgba8), isSRGB, generateMips).ValueOr(TextureID {});
 }
 
 auto MakeTex(
@@ -1106,7 +1105,7 @@ auto MakeTex(
     bool                      isSRGB,
     bool                      generateMips
 ) -> TextureID {
-    return gfx.CreateTexture(extent, rgba8, isSRGB, generateMips).ValueOr(TextureID {});
+    return gfx.CreateTexture(extent, std::as_bytes(rgba8), isSRGB, generateMips).ValueOr(TextureID {});
 }
 
 auto MakeCubeTex(
@@ -1251,7 +1250,10 @@ auto AddCharacter(
     COM::ISimulation& sim,
     DVec3             position
 ) -> Physics::CharacterID {
-    return sim.CreateCharacter(position).ValueOr(Physics::CharacterID {});
+    return sim.CreateCharacter(
+        Physics::Capsule {.halfHeight = 0.5f, .radius = 0.3f},
+        Physics::CharacterBody {.position = position}
+    ).ValueOr(Physics::CharacterID {});
 }
 
 } // namespace ZHLN::Test::Scene

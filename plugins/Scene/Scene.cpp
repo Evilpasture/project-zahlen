@@ -650,7 +650,7 @@ auto Extract(COM::IEngine& engine) -> Document {
     return Extract(
         cam ? cam->camera : ZHLN::Camera {}, graphics->Settings(), *entities,
         MaterialLookup {graphics, [](const void* ctx, MaterialID id) -> std::optional<COM::MaterialConfig> {
-                            const auto material = static_cast<const COM::IGraphicsDevice*>(ctx)->FindMaterial(id);
+                            const auto material = static_cast<const COM::IGraphicsDevice*>(ctx)->GetMaterial(id);
                             return material.HasValue() ? std::optional<COM::MaterialConfig>(material.Value()) : std::nullopt;
                         }}
     );

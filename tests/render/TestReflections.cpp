@@ -36,7 +36,7 @@ struct ReflectionsTestSuite {
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(LightingRTTestError::EngineInitFailed);
             }
-            if (!engine->Graphics()->Info().rayTracingSupported) {
+            if (!engine->Graphics()->GetDeviceInfo().rayTracingSupported) {
                 return {};
             }
 
@@ -184,7 +184,7 @@ struct ReflectionsTestSuite {
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(LightingRTTestError::EngineInitFailed);
             }
-            if (!engine->Graphics()->Info().rayTracingSupported) {
+            if (!engine->Graphics()->GetDeviceInfo().rayTracingSupported) {
                 return {};
             }
 

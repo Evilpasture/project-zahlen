@@ -84,7 +84,7 @@ struct SceneResourceCacheSuite {
             const MaterialID matId = mesh != nullptr ? mesh->materialAsset : MaterialID {};
             scope.Reset();
             ExpectEq(scope.MeshCount(), size_t {0});
-            ExpectFalse(engine->Graphics()->HasMaterial(matId));
+            ExpectFalse(engine->Graphics()->GetMaterial(matId).HasValue());
             return {};
         }
 
@@ -153,7 +153,7 @@ struct SceneResourceCacheSuite {
             ExpectEq(after99.totalMeshRefs, uint64_t {1});
             ExpectEq(after99.liveMaterialEntries, uint32_t {1});
             ExpectEq(after99.totalMaterialRefs, uint64_t {1});
-            ExpectTrue(engine->Graphics()->HasMaterial(firstMaterial));
+            ExpectTrue(engine->Graphics()->GetMaterial(firstMaterial).HasValue());
 
             // Despawning the last box frees both the GPU mesh and the inline material.
             engine->Entities()->Despawn(boxes[99]);
@@ -163,7 +163,7 @@ struct SceneResourceCacheSuite {
             ExpectEq(after100.totalMeshRefs, uint64_t {0});
             ExpectEq(after100.liveMaterialEntries, uint32_t {0});
             ExpectEq(after100.totalMaterialRefs, uint64_t {0});
-            ExpectFalse(engine->Graphics()->HasMaterial(firstMaterial));
+            ExpectFalse(engine->Graphics()->GetMaterial(firstMaterial).HasValue());
             const VertexPosition dummy {};
             ExpectFalse(engine->Graphics()->UpdateBuffer(firstBuffers.positions, std::as_bytes(std::span(&dummy, 1))).HasValue());
             return {};
@@ -560,7 +560,7 @@ struct SceneResourceCacheSuite {
             const auto* boxMeshAfter = engine->Entities()->Get<Components::MeshComponent>(unitBox);
             ExpectTrue(boxMeshAfter != nullptr && boxMeshAfter->buffers.Valid());
             ExpectEq(boxMeshAfter->materialAsset.raw, ccMat.Value().raw);
-            ExpectTrue(engine->Graphics()->HasMaterial(ccMat.Value()));
+            ExpectTrue(engine->Graphics()->GetMaterial(ccMat.Value()).HasValue());
             if (const auto inspected = engine->Graphics()->InspectMaterial(ccMat.Value()); ExpectTrue(inspected.has_value())) {
                 ExpectTrue(std::abs((*inspected)->Clearcoat().clearcoatFactor - 0.75f) < 1e-4f);
             }
@@ -585,7 +585,7 @@ struct SceneResourceCacheSuite {
             const auto* debrisAfter = engine->Entities()->Get<Components::MeshParticleEmitterComponent>(debrisEnt);
             ExpectTrue(debrisAfter != nullptr && debrisAfter->buffers.Valid());
             ExpectTrue(SameBuffers(debrisAfter->buffers, boxMeshAfter->buffers)); // Still sharing unit box!
-            ExpectTrue(engine->Graphics()->HasMaterial(debrisAfter->materialAsset));
+            ExpectTrue(engine->Graphics()->GetMaterial(debrisAfter->materialAsset).HasValue());
             const auto* prefabMeshAfter = engine->Entities()->Get<Components::MeshComponent>(prefabMeshEnt);
             ExpectTrue(prefabMeshAfter != nullptr && SameBuffers(prefabMeshAfter->buffers, prefabBuf2));
             ExpectEq(prefabMeshAfter->materialAsset.raw, prefabMat2.raw);

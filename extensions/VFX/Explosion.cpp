@@ -210,7 +210,7 @@ struct System::Impl {
                 continue;
             uint32_t size   = (i == 2 || i == 3) ? 512 : 256;
             auto     pixels = generators[i](size);
-            auto     built  = graphics.CreateTexture({size, size}, std::as_bytes(std::span(pixels)), i != 5);
+            auto     built  = graphics.CreateTexture({size, size}, std::as_bytes(std::span(pixels)), i != 5, true);
             if (!built.HasValue()) {
                 textureScope.Reset(*engine);
                 for (auto* t: textures) {
@@ -220,7 +220,7 @@ struct System::Impl {
             }
             *textures[i] = textureScope.Track(built.Value());
         }
-        if (!graphics.HasMaterial(materialID)) {
+        if (!graphics.GetMaterial(materialID).HasValue()) {
             COM::MaterialConfig desc = COM::MaterialConfig::Basic();
             desc.roughness           = .94f;
             desc.baseColor           = {.28f, .22f, .16f, 1};

@@ -62,35 +62,15 @@ struct IAudioDevice : IObject {
     // would cost an indirection for nothing.
     virtual void SetVoicePosition(VoiceID voice, FVec3 position) noexcept = 0;
 
-    // --- Ergonomics: compiled in the consumer's TU, never in the library ---
+    // --- Inline bridge: compiled in the consumer's TU, never on the wire -----
 
     void PostEvent(const AudioEvent& event) noexcept {
         PostEvent(InChain(event));
     }
 
-    // Short SFX are the common case, so they are the default: decode once now,
-    // play many times without touching the codec again.
-    void CacheClip(AssetID assetId, Span<const std::byte> encodedBytes) noexcept {
-        CacheClip(assetId, encodedBytes, AudioPlaybackMode::Decompressed);
-    }
-
-    [[nodiscard]] auto TryCreateVoice(Span<const uint8_t> encodedBytes, const Audio::Voice& desc) noexcept
+    [[nodiscard]] auto CreateVoice(Span<const uint8_t> encodedBytes, const Audio::Voice& desc) noexcept
         -> Result<VoiceID> {
         return CreateVoice(encodedBytes, InChain(desc));
-    }
-
-    auto CreateVoice(Span<const uint8_t> encodedBytes, const Audio::Voice& desc) noexcept -> VoiceID {
-        return TryCreateVoice(encodedBytes, desc).ValueOr(VoiceID {});
-    }
-
-    auto CreateVoice(Span<const uint8_t> encodedBytes, bool spatialized, bool looping = false,
-                     float volume = 1.0F, float pitch = 1.0F) noexcept -> VoiceID {
-        Audio::Voice desc {};
-        desc.spatialized = spatialized;
-        desc.looping     = looping;
-        desc.volume      = volume;
-        desc.pitch       = pitch;
-        return CreateVoice(encodedBytes, desc);
     }
 
 protected:

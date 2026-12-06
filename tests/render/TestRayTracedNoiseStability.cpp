@@ -159,7 +159,7 @@ struct RayTracedNoiseStabilityTestSuite {
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(NoiseStabilityError::EngineInitFailed);
             }
-            if (!engine->Graphics()->Info().rayTracingSupported) {
+            if (!engine->Graphics()->GetDeviceInfo().rayTracingSupported) {
                 ZHLN::Println("    [SKIP] Device has no ray tracing support; RT contact shadow check is not applicable.");
                 return {};
             }
@@ -213,7 +213,7 @@ struct RayTracedNoiseStabilityTestSuite {
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(NoiseStabilityError::EngineInitFailed);
             }
-            if (!engine->Graphics()->Info().rayTracingSupported) {
+            if (!engine->Graphics()->GetDeviceInfo().rayTracingSupported) {
                 ZHLN::Println("    [SKIP] Device has no ray tracing support; 3.0m cutoff check is not applicable.");
                 return {};
             }
@@ -268,7 +268,7 @@ struct RayTracedNoiseStabilityTestSuite {
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(NoiseStabilityError::EngineInitFailed);
             }
-            if (!engine->Graphics()->Info().rayTracingSupported) {
+            if (!engine->Graphics()->GetDeviceInfo().rayTracingSupported) {
                 ZHLN::Println("    [SKIP] Device has no ray tracing support; debris/motion check is not applicable.");
                 return {};
             }
