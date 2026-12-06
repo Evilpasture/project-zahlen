@@ -163,19 +163,19 @@ void test_com_app_max_frames_after_tick_and_iapp_layer() {
                             })
                             .Run([&](COM::IEngine& engine) {
                                 if (engine.CurrentFrame() == 0) {
-                                    // Negative BorrowRaw ABI checks: unknown ID or drifted contract hash -> nullptr,
+                                    // Negative Borrow ABI checks: unknown ID or drifted contract hash -> nullptr,
                                     // while typed Borrow<T>() and member subobject borrows succeed.
                                     const COM::InterfaceID unknownId {.high = 0xDEADBEEF12345678ULL, .low = 0x0123456789ABCDEFULL};
-                                    ExpectTrue(engine.BorrowRaw(unknownId, 0ULL) == nullptr);
-                                    ExpectTrue(engine.BorrowRaw(
+                                    ExpectTrue(engine.Borrow(unknownId, 0ULL) == nullptr);
+                                    ExpectTrue(engine.Borrow(
                                         COM::InterfaceIdOf<COM::IEntities>(),
                                         COM::ContractHashOf<COM::IEntities>() ^ 1ULL
                                     ) == nullptr);
-                                    ExpectTrue(engine.BorrowRaw(
+                                    ExpectTrue(engine.Borrow(
                                         COM::InterfaceIdOf<COM::ILogger>(),
                                         COM::ContractHashOf<COM::ILogger>() ^ 1ULL
                                     ) == nullptr);
-                                    ExpectTrue(engine.BorrowRaw(
+                                    ExpectTrue(engine.Borrow(
                                         COM::InterfaceIdOf<COM::IServiceRegistry>(),
                                         COM::ContractHashOf<COM::IServiceRegistry>() ^ 1ULL
                                     ) == nullptr);

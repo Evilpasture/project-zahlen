@@ -35,6 +35,7 @@ namespace ZHLN::COM {
 struct IAssetImporter;
 struct IAssetLibrary;
 struct IGraphicsDevice;
+struct ISimulation;
 
 struct IAssetImporters : IObject {
     // A plugin registers its importer capability here in OnStart and takes it
@@ -47,11 +48,12 @@ struct IAssetImporters : IObject {
 
     // Opens `virtualPath` on the provider the host owns, dispatches to the
     // matching importer and returns the primary prefab hash it registered in
-    // `assets`. The engine is not involved and sees neither the path nor the
-    // bytes.
+    // `assets`. `simulation` is forwarded for optional triangle-mesh collider
+    // creation (may be null when colliders are disabled).
     [[nodiscard]] virtual Result<uint64_t, AssetImportError> LoadFromVirtualPath(
         IAssetLibrary*     assets,
         IGraphicsDevice*   graphics,
+        ISimulation*       simulation,
         StringView         virtualPath,
         const ChainInNode* options
     ) noexcept = 0;
@@ -59,6 +61,7 @@ struct IAssetImporters : IObject {
     [[nodiscard]] virtual Result<uint64_t, AssetImportError> LoadFromBytes(
         IAssetLibrary*        assets,
         IGraphicsDevice*      graphics,
+        ISimulation*          simulation,
         Span<const std::byte> bytes,
         StringView            virtualPath,
         const ChainInNode*    options
@@ -67,15 +70,15 @@ struct IAssetImporters : IObject {
     // --- Ergonomics: compiled in the consumer's TU, never in the library ---
 
     [[nodiscard]] auto LoadFromVirtualPath(
-        IAssetLibrary* assets, IGraphicsDevice* graphics, StringView virtualPath
+        IAssetLibrary* assets, IGraphicsDevice* graphics, ISimulation* simulation, StringView virtualPath
     ) noexcept -> Result<uint64_t, AssetImportError> {
-        return LoadFromVirtualPath(assets, graphics, virtualPath, nullptr);
+        return LoadFromVirtualPath(assets, graphics, simulation, virtualPath, nullptr);
     }
 
     [[nodiscard]] auto LoadFromBytes(
-        IAssetLibrary* assets, IGraphicsDevice* graphics, Span<const std::byte> bytes, StringView virtualPath
+        IAssetLibrary* assets, IGraphicsDevice* graphics, ISimulation* simulation, Span<const std::byte> bytes, StringView virtualPath
     ) noexcept -> Result<uint64_t, AssetImportError> {
-        return LoadFromBytes(assets, graphics, bytes, virtualPath, nullptr);
+        return LoadFromBytes(assets, graphics, simulation, bytes, virtualPath, nullptr);
     }
 
   protected:
@@ -87,7 +90,7 @@ static_assert(AuditInterfaceABI<IAssetImporters>(), "IAssetImporters violates th
 template <>
 struct InterfaceContract<IAssetImporters> {
     [[nodiscard]] static consteval auto Hash() noexcept -> uint64_t {
-        return CombinedContractHash<IAssetImporters, IAssetImporter>();
+        return CombinedContractHash<IAssetImporters, IAssetImporter, ISimulation>();
     }
 };
 

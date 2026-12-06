@@ -389,7 +389,7 @@ enum class GripOrientationMode : uint8_t {
     ExplicitPalmFrame, // Grip rotation already supplies palm +X, thumb +Y, fingers +Z.
 };
 
-struct GraspDesc {
+struct Grasp {
     GraspShape         shape        = GraspShape::Cylinder;
     FingerCurlAxisMode curlAxisMode = FingerCurlAxisMode::AutomaticPalm;
     float              gripRadius   = 0.025f;
@@ -411,7 +411,7 @@ struct GripPoint {
     float               maxForearmTwistDeg = 55.0f;
     float               maxWristTwistDeg   = 40.0f;
     float               maxWristSwingDeg   = 50.0f;
-    GraspDesc           grasp;
+    Grasp           grasp;
 };
 
 struct ItemObstacleAvoidance {
@@ -454,7 +454,7 @@ struct ItemHandlingComponent {
     float                    torsoReachWeight   = 0.25f;
 };
 
-struct FingerCurlDesc {
+struct FingerCurl {
     float thumb  = 0.0f;
     float index  = 0.0f;
     float middle = 0.0f;
@@ -639,7 +639,7 @@ void SolveLimbIK(
     const Mat4x4& targetGripTransform,
     const GripPoint&  grip
 ) noexcept;
-[[nodiscard]] FingerCurlDesc EvaluateFingerCurl(const GraspDesc& grasp) noexcept;
+[[nodiscard]] FingerCurl EvaluateFingerCurl(const Grasp& grasp) noexcept;
 [[nodiscard]] Quat      ConstrainFingerHingeRotation(
     Quat authoredRotation,
     Quat desiredRotation,
@@ -652,7 +652,7 @@ void ApplyKinematicFingers(
     Mat4x4*           nodeTransforms,
     const RigBoneMap&     map,
     CharacterBone         handBone,
-    const FingerCurlDesc& curl,
+    const FingerCurl& curl,
     float                 weight,
     FingerCurlAxisMode    axisMode = FingerCurlAxisMode::AutomaticPalm
 ) noexcept;

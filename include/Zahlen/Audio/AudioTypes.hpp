@@ -101,7 +101,9 @@ static_assert(Reflect::EnumCount<AudioFilterType>() == kAudioFilterTypeCount);
 static_assert(Reflect::EnumCount<AudioNoiseType>() == kAudioNoiseTypeCount);
 #endif
 
-struct AudioAttenuationDesc {
+namespace Audio {
+
+struct Attenuation {
     AudioAttenuationModel model                        = AudioAttenuationModel::InverseDistance;
     float                 minDistance                  = 1.0f;
     float                 maxDistance                  = 100.0f;
@@ -114,19 +116,21 @@ struct AudioAttenuationDesc {
     float                 directionalAttenuationFactor = 1.0f;
     float                 dopplerFactor                = 1.0f;
 
-    constexpr auto operator==(const AudioAttenuationDesc&) const noexcept -> bool = default;
+    constexpr auto operator==(const Attenuation&) const noexcept -> bool = default;
 };
-static_assert(std::is_trivially_copyable_v<AudioAttenuationDesc>);
+static_assert(std::is_trivially_copyable_v<Attenuation>);
 
-struct AudioOcclusionDesc {
+struct Occlusion {
     float occlusion         = 0.0f;     // [0..1]: 0 = unobstructed, 1 = fully occluded
     float directGainFloor   = 0.25f;    // Direct-path linear gain floor at occlusion = 1.0
     float minLowPassCutoff  = 450.0f;   // Low-pass cutoff (Hz) at occlusion = 1.0
     float openLowPassCutoff = 20000.0f; // Low-pass cutoff (Hz) at occlusion = 0.0
 
-    constexpr auto operator==(const AudioOcclusionDesc&) const noexcept -> bool = default;
+    constexpr auto operator==(const Occlusion&) const noexcept -> bool = default;
 };
-static_assert(std::is_trivially_copyable_v<AudioOcclusionDesc>);
+static_assert(std::is_trivially_copyable_v<Occlusion>);
+
+} // namespace Audio
 
 struct AudioReverbConfig {
     bool  enabled    = false;

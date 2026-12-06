@@ -481,13 +481,13 @@ auto SpawnPrefabAt(
 [[nodiscard]] auto MakeMat(
     COM::IGraphicsDevice&                  gfx,
     const COM::MaterialConfig&             config,
-    const COM::MaterialTransmissionDesc&   transmission
+    const COM::Material::Transmission&   transmission
 ) -> MaterialID;
 
 [[nodiscard]] auto MakeMat(
     COM::IGraphicsDevice&                gfx,
     const COM::MaterialConfig&           config,
-    const COM::MaterialAnisotropyDesc&   anisotropy
+    const COM::Material::Anisotropy&   anisotropy
 ) -> MaterialID;
 
 [[nodiscard]] auto RegisterMat(

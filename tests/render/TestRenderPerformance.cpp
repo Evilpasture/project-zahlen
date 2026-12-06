@@ -26,7 +26,7 @@
 #include <UI/GUI.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <Zahlen/Render/Types.hpp>
-#include <Zahlen/Render/ParticleEmitterDesc.hpp>
+#include <Zahlen/Render/ParticleEmitter.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <algorithm>
 #include <array>

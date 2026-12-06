@@ -81,7 +81,7 @@ struct IAssetFileProvider: IObject {
 
     [[nodiscard]] virtual bool                                VirtualFileExists(StringView virtualPath) const noexcept  = 0;
     [[nodiscard]] virtual Result<uint64_t, AssetFileError>    VirtualFileSize(StringView virtualPath) const noexcept    = 0;
-    [[nodiscard]] virtual Result<IVirtualFile*, AssetFileError> OpenVirtualFileRaw(StringView virtualPath) const noexcept = 0;
+    [[nodiscard]] virtual Result<IVirtualFile*, AssetFileError> AcquireVirtualFile(StringView virtualPath) const noexcept = 0;
 
     // --- Ergonomics: compiled in the consumer's TU, never in the library ---
 
@@ -91,7 +91,7 @@ struct IAssetFileProvider: IObject {
     // A provider that answers success and hands back no handle is violating the
     // interface, and is reported as an allocation failure rather than guessed at.
     [[nodiscard]] auto OpenVirtualFile(StringView virtualPath) const noexcept -> std::expected<Ref<IVirtualFile>, AssetFileError> {
-        const Result<IVirtualFile*, AssetFileError> opened = OpenVirtualFileRaw(virtualPath);
+        const Result<IVirtualFile*, AssetFileError> opened = AcquireVirtualFile(virtualPath);
         if (!opened.HasValue()) return std::unexpected(opened.Error());
         if (opened.Value() == nullptr) return std::unexpected(AssetFileError::AllocationFailed);
         return Ref<IVirtualFile>::Adopt(opened.Value());

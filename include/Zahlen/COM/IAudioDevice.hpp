@@ -6,7 +6,7 @@
 // Zahlen/COM/IAudioDevice.hpp
 //
 // Audio playback as the public API sees it. Voices are addressed by ID and the
-// mixing context stays inside the library; AudioEvent and VoiceDesc cross via
+// mixing context stays inside the library; AudioEvent and Audio::Voice cross via
 // reflected ChainInNode headers so descriptor evolution is layout-checked.
 
 #include <Zahlen/Audio/AudioValues.hpp>
@@ -22,7 +22,7 @@
 namespace ZHLN::COM {
 
 static_assert(std::is_standard_layout_v<AudioEvent> && std::is_trivially_copyable_v<AudioEvent>);
-static_assert(std::is_standard_layout_v<VoiceDesc> && std::is_trivially_copyable_v<VoiceDesc>);
+static_assert(std::is_standard_layout_v<Audio::Voice> && std::is_trivially_copyable_v<Audio::Voice>);
 
 struct IAudioDevice : IObject {
     // False on a machine with no audio device, or in a headless run. Every
@@ -33,7 +33,7 @@ struct IAudioDevice : IObject {
     // Supported node: AudioEvent. No-op when uninitialized or headless.
     virtual void PostEvent(const ChainInNode* eventChain) noexcept = 0;
 
-    // Supported node: VoiceDesc (nullptr uses default VoiceDesc). Returns
+    // Supported node: Audio::Voice (nullptr uses default Audio::Voice). Returns
     // VoiceID {} inside the Result when the encoded bytes are empty or
     // every voice slot is taken; returns an Error on chain validation failure.
     virtual Result<VoiceID> CreateVoice(Span<const uint8_t> encodedBytes, const ChainInNode* voiceChain) noexcept = 0;
@@ -43,12 +43,12 @@ struct IAudioDevice : IObject {
     // downstream -- AudioEvent, Components::AudioSourceComponent,
     // CreateVoice(AssetID) -- names only that ID.
     //
-    // A Decompressed clip is decoded once, inside CacheClipRaw, into PCM the
+    // A Decompressed clip is decoded once, inside CacheClip, into PCM the
     // mixer binds straight to a sound; a Streamed clip keeps its encoded bytes
     // and each voice decodes them itself. HasClip() is what a loader should ask
     // before reading the file at all, and it is per device, not process-global.
-    virtual void CacheClipRaw(AssetID assetId, Span<const std::byte> encodedBytes, AudioPlaybackMode mode) noexcept = 0;
-    virtual void ReleaseClipRaw(AssetID assetId) noexcept                                               = 0;
+    virtual void CacheClip(AssetID assetId, Span<const std::byte> encodedBytes, AudioPlaybackMode mode) noexcept = 0;
+    virtual void ReleaseClip(AssetID assetId) noexcept                                               = 0;
     virtual void ClearClips() noexcept                                                                  = 0;
     [[nodiscard]] virtual bool HasClip(AssetID assetId) const noexcept                                  = 0;
 
@@ -70,22 +70,22 @@ struct IAudioDevice : IObject {
 
     // Short SFX are the common case, so they are the default: decode once now,
     // play many times without touching the codec again.
-    void CacheClip(AssetID assetId, Span<const std::byte> encodedBytes, AudioPlaybackMode mode = AudioPlaybackMode::Decompressed) noexcept {
-        CacheClipRaw(assetId, encodedBytes, mode);
+    void CacheClip(AssetID assetId, Span<const std::byte> encodedBytes) noexcept {
+        CacheClip(assetId, encodedBytes, AudioPlaybackMode::Decompressed);
     }
 
-    [[nodiscard]] auto TryCreateVoice(Span<const uint8_t> encodedBytes, const VoiceDesc& desc) noexcept
+    [[nodiscard]] auto TryCreateVoice(Span<const uint8_t> encodedBytes, const Audio::Voice& desc) noexcept
         -> Result<VoiceID> {
         return CreateVoice(encodedBytes, InChain(desc));
     }
 
-    auto CreateVoice(Span<const uint8_t> encodedBytes, const VoiceDesc& desc) noexcept -> VoiceID {
+    auto CreateVoice(Span<const uint8_t> encodedBytes, const Audio::Voice& desc) noexcept -> VoiceID {
         return TryCreateVoice(encodedBytes, desc).ValueOr(VoiceID {});
     }
 
     auto CreateVoice(Span<const uint8_t> encodedBytes, bool spatialized, bool looping = false,
                      float volume = 1.0F, float pitch = 1.0F) noexcept -> VoiceID {
-        VoiceDesc desc {};
+        Audio::Voice desc {};
         desc.spatialized = spatialized;
         desc.looping     = looping;
         desc.volume      = volume;

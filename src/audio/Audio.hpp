@@ -34,9 +34,9 @@ struct AudioConfig {
 };
 
 // Pure curve evaluators exposed for deterministic telemetry, editor visualization, and unit tests.
-[[nodiscard]] auto EvaluateDistanceAttenuation(const AudioAttenuationDesc& desc, float distance) noexcept -> float;
-[[nodiscard]] auto ComputeOcclusionCutoffHz(const AudioOcclusionDesc& desc) noexcept -> float;
-[[nodiscard]] auto ComputeOcclusionDirectGain(const AudioOcclusionDesc& desc) noexcept -> float;
+[[nodiscard]] auto EvaluateDistanceAttenuation(const Audio::Attenuation& desc, float distance) noexcept -> float;
+[[nodiscard]] auto ComputeOcclusionCutoffHz(const Audio::Occlusion& desc) noexcept -> float;
+[[nodiscard]] auto ComputeOcclusionDirectGain(const Audio::Occlusion& desc) noexcept -> float;
 
 class AudioContext {
   public:
@@ -91,7 +91,7 @@ class AudioContext {
     // Effective linear gain after mute, hierarchical solo isolation, ducking, and parent chain.
     [[nodiscard]] auto GetEffectiveBusVolume(AudioBusID bus) const noexcept -> float;
 
-    // Global Aux Reverb bus DSP (fed per-voice via VoiceDesc::reverbSend / SetVoiceReverbSend).
+    // Global Aux Reverb bus DSP (fed per-voice via Audio::Voice::reverbSend / SetVoiceReverbSend).
     void               SetReverbConfig(const AudioReverbConfig& config);
     void               SetReverbPreset(AudioReverbPreset preset);
     [[nodiscard]] auto GetReverbConfig() const noexcept -> AudioReverbConfig;
@@ -107,7 +107,7 @@ class AudioContext {
         float                    volume      = 1.0f,
         float                    pitch       = 1.0f
     ) -> VoiceID;
-    [[nodiscard]] auto CreateVoice(std::span<const uint8_t> encodedBytes, const VoiceDesc& desc) -> VoiceID;
+    [[nodiscard]] auto CreateVoice(std::span<const uint8_t> encodedBytes, const Audio::Voice& desc) -> VoiceID;
 
     // Clip cache, addressed by ID and never by path. CacheClip decodes a
     // Decompressed clip once, here, so playback never touches the codec; a
@@ -121,7 +121,7 @@ class AudioContext {
 
     // A voice over a cached clip: the slot binds the cached PCM or bytes and
     // copies neither.
-    [[nodiscard]] auto CreateVoice(AssetID clip, const VoiceDesc& desc) -> VoiceID;
+    [[nodiscard]] auto CreateVoice(AssetID clip, const Audio::Voice& desc) -> VoiceID;
     [[nodiscard]] auto CreateStreamVoice(
         std::span<const uint8_t> encodedBytes,
         AudioBusID               bus         = AudioBus::Music,
@@ -162,12 +162,12 @@ class AudioContext {
     void               SetVoiceLooping(VoiceID handle, bool looping);
     [[nodiscard]] auto IsVoiceLooping(VoiceID handle) const noexcept -> bool;
 
-    void               SetVoiceAttenuation(VoiceID handle, const AudioAttenuationDesc& desc);
-    [[nodiscard]] auto GetVoiceAttenuation(VoiceID handle) const noexcept -> AudioAttenuationDesc;
+    void               SetVoiceAttenuation(VoiceID handle, const Audio::Attenuation& desc);
+    [[nodiscard]] auto GetVoiceAttenuation(VoiceID handle) const noexcept -> Audio::Attenuation;
 
-    void               SetVoiceOcclusion(VoiceID handle, const AudioOcclusionDesc& desc);
+    void               SetVoiceOcclusion(VoiceID handle, const Audio::Occlusion& desc);
     void               SetVoiceOcclusionFactor(VoiceID handle, float occlusion);
-    [[nodiscard]] auto GetVoiceOcclusion(VoiceID handle) const noexcept -> AudioOcclusionDesc;
+    [[nodiscard]] auto GetVoiceOcclusion(VoiceID handle) const noexcept -> Audio::Occlusion;
 
     void               SetVoiceReverbSend(VoiceID handle, float sendLevel);
     [[nodiscard]] auto GetVoiceReverbSend(VoiceID handle) const noexcept -> float;
@@ -181,7 +181,7 @@ class AudioContext {
     auto RenderOfflineFrames(std::span<float> interleavedOutput) -> uint64_t;
 
   private:
-    [[nodiscard]] auto CreateVoiceFromClip(ClipRef clip, const VoiceDesc& desc) -> VoiceID;
+    [[nodiscard]] auto CreateVoiceFromClip(ClipRef clip, const Audio::Voice& desc) -> VoiceID;
 
     struct Impl;
     std::unique_ptr<Impl> _impl;

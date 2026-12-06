@@ -119,14 +119,14 @@ struct IActionContext : IObject {
 
     // Exact serialized UTF-8 bytes (no trailing NUL) returned as a refcounted
     // array view owned by the engine DSO.
-    [[nodiscard]] virtual IArrayView<char>* SerializeBindingsRaw() const noexcept = 0;
+    [[nodiscard]] virtual IArrayView<char>* ExportBindings() const noexcept = 0;
 
     [[nodiscard]] auto SerializeBindingsView() const noexcept -> Ref<IArrayView<char>> {
-        return AdoptArrayView<char>(SerializeBindingsRaw());
+        return AdoptArrayView<char>(ExportBindings());
     }
 
     [[nodiscard]] auto SerializeBindings() const -> std::string {
-        return CollectStringView(SerializeBindingsRaw());
+        return CollectStringView(ExportBindings());
     }
     virtual Result<void> DeserializeBindings(StringView text) noexcept = 0;
 

@@ -123,7 +123,7 @@ auto AttachPhysicsBody(
             return false;
         case SpawnBodyRole::Static:
             if constexpr (Physics::StaticShape<ShapeT>) {
-                const auto body = simulation.CreateStaticBodyRaw(nodes.data());
+                const auto body = simulation.CreateStaticBody(nodes.data());
                 if (body.HasValue() && body.Value() != Physics::StaticBodyID {}) {
                     if (params.physicsModifiers.isSensor) {
                         entities.Attach(entity, Components::SensorComponent {.bodyID = body.Value()});
@@ -136,7 +136,7 @@ auto AttachPhysicsBody(
             return false;
         case SpawnBodyRole::Kinematic:
             if constexpr (Physics::DynamicShape<ShapeT>) {
-                const auto body = simulation.CreateKinematicBodyRaw(nodes.data());
+                const auto body = simulation.CreateKinematicBody(nodes.data());
                 if (body.HasValue() && body.Value() != Physics::KinematicBodyID {}) {
                     entities.Attach(entity, Components::KinematicBodyComponent {.bodyID = body.Value()});
                     return true;
@@ -145,7 +145,7 @@ auto AttachPhysicsBody(
             return false;
         case SpawnBodyRole::Dynamic:
             if constexpr (Physics::DynamicShape<ShapeT>) {
-                const auto body = simulation.CreateDynamicBodyRaw(nodes.data());
+                const auto body = simulation.CreateDynamicBody(nodes.data());
                 if (body.HasValue() && body.Value() != Physics::DynamicBodyID {}) {
                     entities.Attach(entity, Components::DynamicBodyComponent {.bodyID = body.Value()});
                     return true;

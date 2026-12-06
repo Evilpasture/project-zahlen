@@ -11,7 +11,7 @@ auto files    = engine->Services()->Query<ZHLN::COM::IAssetFileProvider>();
 auto assets   = engine->Services()->Query<ZHLN::COM::IAssetLibrary>();
 auto document = ZHLN::GLTF::Read(*files, path, options);
 if (!document) return document.error();
-auto asset = ZHLN::GLTF::Upload(*assets, *engine->Graphics(),
+auto asset = ZHLN::GLTF::Upload(*assets, *engine->Graphics(), engine->Simulation(),
                                 *document, {.buildBLAS = true});
 if (!asset) return asset.error();
 auto entities = assets->Instantiate(asset->hash);

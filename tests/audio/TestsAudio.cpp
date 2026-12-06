@@ -28,7 +28,7 @@ struct AudioTestSuite {
             ZHLN::Test::ExpectEq(ZHLN::VoiceID {}, ZHLN::VoiceID {});
             const ZHLN::AudioEvent evt {};
             ZHLN::Test::ExpectTrue(evt.volume >= 0.0f);
-            const ZHLN::VoiceDesc desc {};
+            const ZHLN::Audio::Voice desc {};
             ZHLN::Test::ExpectTrue(desc.volume > 0.0f);
             return {};
         }

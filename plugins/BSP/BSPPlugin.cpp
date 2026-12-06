@@ -128,6 +128,7 @@ class BSPPlugin final : public COM::Implements<BSPPlugin, COM::IAppLayer, COM::I
         COM::IAssetFileProvider*   files,
         COM::IAssetLibrary*        assets,
         COM::IGraphicsDevice*      graphics,
+        COM::ISimulation*          simulation,
         COM::Span<const std::byte> bytes,
         COM::StringView            virtualPath,
         const COM::ChainInNode*    options
@@ -159,7 +160,7 @@ class BSPPlugin final : public COM::Implements<BSPPlugin, COM::IAppLayer, COM::I
         if (!prepared) {
             return ToImportError(prepared.error());
         }
-        const auto uploaded = UploadPrepared(*assets, *graphics, *prepared, assetOpts);
+        const auto uploaded = UploadPrepared(*assets, *graphics, simulation, *prepared, assetOpts);
         if (!uploaded.HasValue()) {
             return uploaded.Error();
         }
@@ -170,6 +171,7 @@ class BSPPlugin final : public COM::Implements<BSPPlugin, COM::IAppLayer, COM::I
         COM::IAssetFileProvider* files,
         COM::IAssetLibrary*      assets,
         COM::IGraphicsDevice*    graphics,
+        COM::ISimulation*        simulation,
         COM::StringView          virtualPath,
         const COM::ChainInNode*  options
     ) noexcept -> COM::Result<uint64_t, COM::AssetImportError> override {
@@ -193,7 +195,7 @@ class BSPPlugin final : public COM::Implements<BSPPlugin, COM::IAppLayer, COM::I
         if (!prepared) {
             return ToImportError(prepared.error());
         }
-        const auto uploaded = UploadPrepared(*assets, *graphics, *prepared, assetOpts);
+        const auto uploaded = UploadPrepared(*assets, *graphics, simulation, *prepared, assetOpts);
         if (!uploaded.HasValue()) {
             return uploaded.Error();
         }
@@ -235,17 +237,18 @@ class BSPPlugin final : public COM::Implements<BSPPlugin, COM::IAppLayer, COM::I
     }
 
     auto UploadPrepared(
-        COM::IAssetLibrary&       assets,
-        COM::IGraphicsDevice&     graphics,
+        COM::IAssetLibrary&        assets,
+        COM::IGraphicsDevice&      graphics,
+        COM::ISimulation*          simulation,
         const BSP::PreparedAssets& prepared,
-        const BSP::AssetOptions&  assetOpts
+        const BSP::AssetOptions&   assetOpts
     ) noexcept -> COM::Result<uint64_t, COM::AssetImportError> {
         if (prepared.prefabs.empty()) {
             return COM::AssetImportError::InvalidArgument;
         }
         uint64_t primaryHash = 0;
         for (size_t i = 0; i < prepared.prefabs.size(); ++i) {
-            const auto uploaded = BSP::UploadAsset(assets, graphics, prepared.source, prepared.prefabs[i], assetOpts);
+            const auto uploaded = BSP::UploadAsset(assets, graphics, simulation, prepared.source, prepared.prefabs[i], assetOpts);
             if (!uploaded) {
                 return ToImportError(uploaded.error());
             }

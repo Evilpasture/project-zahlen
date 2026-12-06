@@ -16,7 +16,7 @@
 // verifying size, alignment, and non-zero recursive leaf LayoutHash, and run
 // SceneResources retirement hooks on replacement and detach. Unpublished native
 // engine components and short-name aliases are refused. Consumer-defined types
-// auto-register dynamic raw byte storage on first AttachRaw.
+// auto-register dynamic raw byte storage on first Attach.
 
 #include <Zahlen/COM/IEntityLifecycle.hpp>
 #include <Zahlen/COM/Types.hpp>
@@ -27,6 +27,7 @@
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/Reflection/CanonicalName.hpp>
 #include <Zahlen/Core/Reflection/LayoutHash.hpp>
+#include <Zahlen/ECS/ComponentSlice.hpp>
 
 #include <cstdint>
 #include <expected>
@@ -38,6 +39,11 @@ namespace ZHLN::COM {
 
 template <typename T>
 concept Component = std::is_standard_layout_v<T> && std::is_trivially_copyable_v<T>;
+
+// Borrowed dense storage + sparse lookup table view shared directly with
+// internal ECS queries (<Zahlen/ECS/ComponentSlice.hpp>). Valid only inside a
+// scheduled system invocation or until the next structural ECS mutation.
+using ComponentSlice = ECS::ComponentSlice;
 
 struct IEntities : IObject {
     [[nodiscard]] virtual Entity CreateEntity() noexcept = 0;
@@ -57,37 +63,60 @@ struct IEntities : IObject {
     // - Unpublished native engine components and short-name aliases are refused.
     // - Consumer-defined components auto-register dynamic byte storage on first
     //   attach and validate size, alignment, and layoutHash on later attaches.
-    [[nodiscard]] virtual void* AttachRaw(Entity entity, StringView typeName, uint32_t size, uint32_t alignment,
+    [[nodiscard]] virtual void* Attach(Entity entity, StringView typeName, uint32_t size, uint32_t alignment,
                                           uint64_t layoutHash) noexcept = 0;
-    virtual bool                DetachRaw(Entity entity, StringView typeName) noexcept = 0;
-    [[nodiscard]] virtual void* GetRaw(Entity entity, StringView typeName) const noexcept = 0;
+    virtual bool                Detach(Entity entity, StringView typeName) noexcept = 0;
+    [[nodiscard]] virtual void* Get(Entity entity, StringView typeName) const noexcept = 0;
 
     // Returns a refcounted view over all entities owning `typeName` (published
     // engine component or dynamic consumer component). Empty component pools
     // return a static zero-allocation view.
-    [[nodiscard]] virtual IArrayView<Entity>* EntitiesWithRaw(StringView typeName) const noexcept = 0;
+    [[nodiscard]] virtual IArrayView<Entity>* ListEntitiesWith(StringView typeName) const noexcept = 0;
+
+    // Borrows a contiguous dense/sparse ComponentSlice for `typeName` after
+    // verifying `size`, `alignment`, and non-zero `layoutHash`.
+    // - Unknown (never-attached) consumer component pools return an empty valid
+    //   slice (`count == 0`, `stride == size`).
+    // - Unpublished native engine components and short-name aliases fail with
+    //   Error::InvalidArgument; schema drift fails with Error::LayoutMismatch.
+    // - Requesting `writable == true` on a read-only published resource-owning
+    //   component fails with Error::InvalidArgument.
+    [[nodiscard]] virtual Result<ComponentSlice> Slice(
+        StringView typeName,
+        uint32_t   size,
+        uint32_t   alignment,
+        uint64_t   layoutHash,
+        bool       writable
+    ) const noexcept = 0;
 
     // Compiled in the consumer's TU; not part of the vtable. The audit ignores
     // templates, and these never cross the boundary as symbols.
+    template <typename T>
+        requires Component<std::remove_const_t<T>>
+    [[nodiscard]] auto Slice() const noexcept -> Result<ComponentSlice> {
+        using Raw = std::remove_const_t<T>;
+        return Slice(ComponentName<Raw>(), sizeof(Raw), alignof(Raw), Reflect::LayoutHash<Raw>(), !std::is_const_v<T>);
+    }
+
     template <Component T>
     auto Attach(Entity entity, const T& component) noexcept -> T* {
-        void* storage = AttachRaw(entity, ComponentName<T>(), sizeof(T), alignof(T), Reflect::LayoutHash<T>());
+        void* storage = Attach(entity, ComponentName<T>(), sizeof(T), alignof(T), Reflect::LayoutHash<T>());
         if (storage == nullptr) return nullptr;
         return new (storage) T(component);
     }
 
     template <Component T>
     [[nodiscard]] auto Get(Entity entity) const noexcept -> T* {
-        return static_cast<T*>(GetRaw(entity, ComponentName<T>()));
+        return static_cast<T*>(Get(entity, ComponentName<T>()));
     }
 
     template <Component T>
     auto Detach(Entity entity) noexcept -> bool {
-        return DetachRaw(entity, ComponentName<T>());
+        return Detach(entity, ComponentName<T>());
     }
 
     [[nodiscard]] auto EntitiesWithView(StringView typeName) const noexcept -> Ref<IArrayView<Entity>> {
-        return AdoptArrayView<Entity>(EntitiesWithRaw(typeName));
+        return AdoptArrayView<Entity>(ListEntitiesWith(typeName));
     }
 
     template <Component T>
@@ -96,7 +125,7 @@ struct IEntities : IObject {
     }
 
     [[nodiscard]] auto EntitiesWith(StringView typeName) const -> std::vector<Entity> {
-        return CollectArrayView<Entity>(EntitiesWithRaw(typeName));
+        return CollectArrayView<Entity>(ListEntitiesWith(typeName));
     }
 
     template <Component T>
@@ -105,7 +134,7 @@ struct IEntities : IObject {
     }
 
     [[nodiscard]] auto SingletonEntity(StringView typeName) const noexcept -> Option<Entity> {
-        const Ref<IArrayView<Entity>> adopted = AdoptArrayView<Entity>(EntitiesWithRaw(typeName));
+        const Ref<IArrayView<Entity>> adopted = AdoptArrayView<Entity>(ListEntitiesWith(typeName));
         const Span<const Entity>      items   = adopted->Items();
         if (items.empty()) return std::nullopt;
         return items[0];

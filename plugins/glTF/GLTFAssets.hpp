@@ -5,6 +5,7 @@
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
+#include <Zahlen/COM/ISimulation.hpp>
 namespace ZHLN::GLTF {
 struct Asset {
     uint64_t hash             = 0;
@@ -20,8 +21,13 @@ struct UploadOptions {
     bool buildBLAS      = true;
     bool buildColliders = true;
 };
-[[nodiscard]] auto
-    Upload(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, const Document& document, UploadOptions options = {}) -> std::expected<Asset, ImportError>;
+[[nodiscard]] auto Upload(
+    COM::IAssetLibrary&   assets,
+    COM::IGraphicsDevice& graphics,
+    COM::ISimulation*     simulation,
+    const Document&       document,
+    UploadOptions         options = {}
+) -> std::expected<Asset, ImportError>;
 // Host calls this between frames after polling DeviceGeneration, or explicitly
 // for a same-device refresh. No callback subscription or source reread occurs.
 // The retained Document must describe the original CPU prefab, not a hot reload.

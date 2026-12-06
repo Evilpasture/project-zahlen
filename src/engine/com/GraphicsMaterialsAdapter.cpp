@@ -58,8 +58,8 @@ class MaterialViewCOM final : public Implements<MaterialViewCOM, IMaterialView> 
         return MaterialToConfig(_mat);
     }
 
-    [[nodiscard]] MaterialClearcoatDesc Clearcoat() const noexcept override {
-        return MaterialClearcoatDesc {
+    [[nodiscard]] Material::Clearcoat Clearcoat() const noexcept override {
+        return Material::Clearcoat {
             .clearcoatMap             = _mat.clearcoatMap,
             .clearcoatRoughnessMap    = _mat.clearcoatRoughnessMap,
             .clearcoatNormalMap       = _mat.clearcoatNormalMap,
@@ -69,8 +69,8 @@ class MaterialViewCOM final : public Implements<MaterialViewCOM, IMaterialView> 
         };
     }
 
-    [[nodiscard]] MaterialTransmissionDesc Transmission() const noexcept override {
-        return MaterialTransmissionDesc {
+    [[nodiscard]] Material::Transmission Transmission() const noexcept override {
+        return Material::Transmission {
             .transmissionMap    = _mat.transmissionMap,
             .volumeThicknessMap = _mat.volumeThicknessMap,
             .transmissionFactor = _mat.transmissionFactor,
@@ -79,8 +79,8 @@ class MaterialViewCOM final : public Implements<MaterialViewCOM, IMaterialView> 
         };
     }
 
-    [[nodiscard]] MaterialIridescenceDesc Iridescence() const noexcept override {
-        return MaterialIridescenceDesc {
+    [[nodiscard]] Material::Iridescence Iridescence() const noexcept override {
+        return Material::Iridescence {
             .iridescenceMap     = _mat.iridescenceMap,
             .filmThicknessMap   = _mat.filmThicknessMap,
             .iridescenceFactor  = _mat.iridescenceFactor,
@@ -89,8 +89,8 @@ class MaterialViewCOM final : public Implements<MaterialViewCOM, IMaterialView> 
         };
     }
 
-    [[nodiscard]] MaterialSheenDesc Sheen() const noexcept override {
-        return MaterialSheenDesc {
+    [[nodiscard]] Material::Sheen Sheen() const noexcept override {
+        return Material::Sheen {
             .sheenColorMap        = _mat.sheenColorMap,
             .sheenRoughnessMap    = _mat.sheenRoughnessMap,
             .sheenColorFactor     = _mat.sheenColorFactor,
@@ -98,16 +98,16 @@ class MaterialViewCOM final : public Implements<MaterialViewCOM, IMaterialView> 
         };
     }
 
-    [[nodiscard]] MaterialAnisotropyDesc Anisotropy() const noexcept override {
-        return MaterialAnisotropyDesc {
+    [[nodiscard]] Material::Anisotropy Anisotropy() const noexcept override {
+        return Material::Anisotropy {
             .anisotropyMap      = _mat.anisotropyMap,
             .anisotropyStrength = _mat.anisotropyStrength,
             .anisotropyRotation = _mat.anisotropyRotation,
         };
     }
 
-    [[nodiscard]] MaterialSpecularDesc Specular() const noexcept override {
-        return MaterialSpecularDesc {
+    [[nodiscard]] Material::Specular Specular() const noexcept override {
+        return Material::Specular {
             .specularMap         = _mat.specularMap,
             .specularColorFactor = _mat.specularColorFactor,
             .specularFactor      = _mat.specularFactor,
@@ -116,15 +116,15 @@ class MaterialViewCOM final : public Implements<MaterialViewCOM, IMaterialView> 
         };
     }
 
-    [[nodiscard]] MaterialBakedLightingDesc BakedLighting() const noexcept override {
-        return MaterialBakedLightingDesc {
+    [[nodiscard]] Material::BakedLighting BakedLighting() const noexcept override {
+        return Material::BakedLighting {
             .bakedIrradianceMap   = _mat.bakedIrradianceMap,
             .bakedIrradianceScale = _mat.bakedIrradianceScale,
         };
     }
 
-    [[nodiscard]] MaterialEnvironmentReflectionDesc EnvironmentReflection() const noexcept override {
-        return MaterialEnvironmentReflectionDesc {
+    [[nodiscard]] Material::EnvironmentReflection EnvironmentReflection() const noexcept override {
+        return Material::EnvironmentReflection {
             .environmentReflectionFactor    = _mat.environmentReflectionFactor,
             .environmentReflectionEnabled   = _mat.environmentReflectionEnabled,
             .environmentReflectionAlphaMask = _mat.environmentReflectionAlphaMask,
@@ -197,58 +197,58 @@ auto Engine::AssembleMaterialBuildDesc(const ChainInNode* descChain) noexcept ->
 
     const Result<void> chainRes = DispatchInChain<
         MaterialConfig,
-        MaterialClearcoatDesc,
-        MaterialTransmissionDesc,
-        MaterialIridescenceDesc,
-        MaterialSheenDesc,
-        MaterialAnisotropyDesc,
-        MaterialSpecularDesc,
-        MaterialBakedLightingDesc,
-        MaterialEnvironmentReflectionDesc,
+        Material::Clearcoat,
+        Material::Transmission,
+        Material::Iridescence,
+        Material::Sheen,
+        Material::Anisotropy,
+        Material::Specular,
+        Material::BakedLighting,
+        Material::EnvironmentReflection,
         MaterialSamplerOverrides,
         MaterialTransformOverrides>(
         descChain, [&]<typename NodeT>(const NodeT& node) -> Result<void> {
             sawSlice = true;
             if constexpr (std::is_same_v<NodeT, MaterialConfig>) {
                 return ApplyMaterialConfigSlice(desc, node);
-            } else if constexpr (std::is_same_v<NodeT, MaterialClearcoatDesc>) {
+            } else if constexpr (std::is_same_v<NodeT, Material::Clearcoat>) {
                 desc.clearcoatMap             = node.clearcoatMap;
                 desc.clearcoatRoughnessMap    = node.clearcoatRoughnessMap;
                 desc.clearcoatNormalMap       = node.clearcoatNormalMap;
                 desc.clearcoatFactor          = node.clearcoatFactor;
                 desc.clearcoatRoughnessFactor = node.clearcoatRoughnessFactor;
                 desc.clearcoatNormalScale     = node.clearcoatNormalScale;
-            } else if constexpr (std::is_same_v<NodeT, MaterialTransmissionDesc>) {
+            } else if constexpr (std::is_same_v<NodeT, Material::Transmission>) {
                 desc.transmissionMap    = node.transmissionMap;
                 desc.volumeThicknessMap = node.volumeThicknessMap;
                 desc.transmissionFactor = node.transmissionFactor;
                 desc.volumeThicknessM   = node.volumeThicknessM;
                 desc.ior                = node.ior;
-            } else if constexpr (std::is_same_v<NodeT, MaterialIridescenceDesc>) {
+            } else if constexpr (std::is_same_v<NodeT, Material::Iridescence>) {
                 desc.iridescenceMap     = node.iridescenceMap;
                 desc.filmThicknessMap   = node.filmThicknessMap;
                 desc.iridescenceFactor  = node.iridescenceFactor;
                 desc.filmThicknessNm    = node.filmThicknessNm;
                 desc.filmThicknessMinNm = node.filmThicknessMinNm;
-            } else if constexpr (std::is_same_v<NodeT, MaterialSheenDesc>) {
+            } else if constexpr (std::is_same_v<NodeT, Material::Sheen>) {
                 desc.sheenColorMap        = node.sheenColorMap;
                 desc.sheenRoughnessMap    = node.sheenRoughnessMap;
                 desc.sheenColorFactor     = node.sheenColorFactor;
                 desc.sheenRoughnessFactor = node.sheenRoughnessFactor;
-            } else if constexpr (std::is_same_v<NodeT, MaterialAnisotropyDesc>) {
+            } else if constexpr (std::is_same_v<NodeT, Material::Anisotropy>) {
                 desc.anisotropyMap      = node.anisotropyMap;
                 desc.anisotropyStrength = node.anisotropyStrength;
                 desc.anisotropyRotation = node.anisotropyRotation;
-            } else if constexpr (std::is_same_v<NodeT, MaterialSpecularDesc>) {
+            } else if constexpr (std::is_same_v<NodeT, Material::Specular>) {
                 desc.specularMap         = node.specularMap;
                 desc.specularColorFactor = node.specularColorFactor;
                 desc.specularFactor      = node.specularFactor;
                 desc.specularTexMode     = node.specularTexMode;
                 desc.specularEnabled     = node.specularEnabled;
-            } else if constexpr (std::is_same_v<NodeT, MaterialBakedLightingDesc>) {
+            } else if constexpr (std::is_same_v<NodeT, Material::BakedLighting>) {
                 desc.bakedIrradianceMap   = node.bakedIrradianceMap;
                 desc.bakedIrradianceScale = node.bakedIrradianceScale;
-            } else if constexpr (std::is_same_v<NodeT, MaterialEnvironmentReflectionDesc>) {
+            } else if constexpr (std::is_same_v<NodeT, Material::EnvironmentReflection>) {
                 desc.environmentReflectionFactor    = node.environmentReflectionFactor;
                 desc.environmentReflectionEnabled   = node.environmentReflectionEnabled;
                 desc.environmentReflectionAlphaMask = node.environmentReflectionAlphaMask;
@@ -305,7 +305,7 @@ Result<MaterialConfig> Engine::GetMaterial(MaterialID id) const noexcept {
     return MaterialToConfig(*found);
 }
 
-Result<IMaterialView*> Engine::InspectMaterialRaw(MaterialID id) const noexcept {
+Result<IMaterialView*> Engine::AcquireMaterialView(MaterialID id) const noexcept {
     const std::optional<ZHLN::Renderer::Material> found = Device().GetGPUMaterial(id);
     if (!found.has_value()) return Error::AssetNotCached;
     auto* view = new (std::nothrow) MaterialViewCOM(*found);

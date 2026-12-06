@@ -10,6 +10,7 @@
 #include <Zahlen/COM/HostTypes.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEntities.hpp>
+#include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/COM/LogicWorldFactory.hpp>
 #include <Zahlen/Core/COM/ArrayView.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
@@ -57,8 +58,11 @@ class ForwardingGraphicsProbe final: public ZHLN::COM::IGraphicsDevice {
     auto Release() noexcept -> uint32_t override {
         return 1;
     }
-    auto QueryRaw(ZHLN::COM::InterfaceID iid) noexcept -> void* override {
-        return next.QueryRaw(iid);
+    auto QueryInterface(ZHLN::COM::InterfaceID iid) noexcept -> void* override {
+        if (iid == ZHLN::COM::InterfaceIdOf<ZHLN::COM::ISimulation>()) {
+            return nullptr;
+        }
+        return next.QueryInterface(iid);
     }
 
     void SetResolution(ZHLN::Extent2D resolution) noexcept override {
@@ -82,12 +86,12 @@ class ForwardingGraphicsProbe final: public ZHLN::COM::IGraphicsDevice {
     auto GetSetting(uint64_t keyHash) const noexcept -> ZHLN::COM::Option<ZHLN::COM::SettingEntry> override {
         return next.GetSetting(keyHash);
     }
-    auto SnapshotSettingsRaw() const noexcept -> ZHLN::COM::IArrayView<ZHLN::COM::SettingEntry>* override {
-        return next.SnapshotSettingsRaw();
+    auto ReadSettingsSnapshot() const noexcept -> ZHLN::COM::IArrayView<ZHLN::COM::SettingEntry>* override {
+        return next.ReadSettingsSnapshot();
     }
 
-    auto PipelineBinaryDataRaw() const noexcept -> ZHLN::COM::Result<ZHLN::COM::IArrayView<uint8_t>*> override {
-        return next.PipelineBinaryDataRaw();
+    auto ReadPipelineBinaryData() const noexcept -> ZHLN::COM::Result<ZHLN::COM::IArrayView<uint8_t>*> override {
+        return next.ReadPipelineBinaryData();
     }
 
     auto AllocateBuffer(ZHLN::BufferUsage usage, size_t byteSize, uint32_t stride) noexcept
@@ -107,7 +111,7 @@ class ForwardingGraphicsProbe final: public ZHLN::COM::IGraphicsDevice {
             ++createdMeshes;
         return created;
     }
-    auto CreateMeshletBuffer(ZHLN::COM::Span<const ZHLN::MeshletDesc> meshlets) noexcept
+    auto CreateMeshletBuffer(ZHLN::COM::Span<const ZHLN::Render::Meshlet> meshlets) noexcept
         -> ZHLN::COM::Result<ZHLN::BufferID> override {
         const auto created = next.CreateMeshletBuffer(meshlets);
         if (created.HasValue())
@@ -176,9 +180,9 @@ class ForwardingGraphicsProbe final: public ZHLN::COM::IGraphicsDevice {
         -> ZHLN::COM::Result<ZHLN::COM::MaterialConfig> override {
         return next.GetMaterial(id);
     }
-    auto InspectMaterialRaw(ZHLN::MaterialID id) const noexcept
+    auto AcquireMaterialView(ZHLN::MaterialID id) const noexcept
         -> ZHLN::COM::Result<ZHLN::COM::IMaterialView*> override {
-        return next.InspectMaterialRaw(id);
+        return next.AcquireMaterialView(id);
     }
     void UnregisterMaterial(ZHLN::MaterialID id) noexcept override {
         next.UnregisterMaterial(id);
@@ -232,8 +236,8 @@ class ForwardingGraphicsProbe final: public ZHLN::COM::IGraphicsDevice {
     auto ClearEnvironmentRadiance() noexcept -> ZHLN::COM::Result<void> override {
         return next.ClearEnvironmentRadiance();
     }
-    auto CaptureFrameRaw() noexcept -> ZHLN::COM::Result<ZHLN::COM::ICapturedFrame*> override {
-        return next.CaptureFrameRaw();
+    auto AcquireCapturedFrame() noexcept -> ZHLN::COM::Result<ZHLN::COM::ICapturedFrame*> override {
+        return next.AcquireCapturedFrame();
     }
     auto PacedDeltaTime() const noexcept -> ZHLN::COM::Option<float> override {
         return next.PacedDeltaTime();
@@ -255,7 +259,7 @@ class NullEngine final: public ZHLN::COM::Implements<NullEngine, ZHLN::COM::IEng
     }
     void ClearScene() noexcept override {
     }
-    auto BorrowRaw(ZHLN::COM::InterfaceID, uint64_t) noexcept -> void* override {
+    auto Borrow(ZHLN::COM::InterfaceID, uint64_t) noexcept -> void* override {
         return nullptr;
     }
     void SetMaxFramesPerSecond(uint32_t) noexcept override {
@@ -280,7 +284,7 @@ class NullEngine final: public ZHLN::COM::Implements<NullEngine, ZHLN::COM::IEng
     auto PrimaryWindow() const noexcept -> ZHLN::WindowID override {
         return {};
     }
-    auto WindowsRaw() const noexcept -> ZHLN::COM::IArrayView<ZHLN::WindowID>* override {
+    auto ListWindows() const noexcept -> ZHLN::COM::IArrayView<ZHLN::WindowID>* override {
         return ZHLN::COM::MakeEmptyArrayView<ZHLN::WindowID>();
     }
     auto WindowExtent(ZHLN::WindowID) const noexcept -> ZHLN::Extent2D override {
@@ -314,7 +318,7 @@ class NullEngine final: public ZHLN::COM::Implements<NullEngine, ZHLN::COM::IEng
     auto SetClipboardText(ZHLN::COM::StringView) noexcept -> ZHLN::COM::Result<void> override {
         return ZHLN::COM::Success;
     }
-    auto ClipboardTextRaw() const noexcept -> ZHLN::COM::Result<ZHLN::COM::IArrayView<char>*> override {
+    auto ReadClipboardText() const noexcept -> ZHLN::COM::Result<ZHLN::COM::IArrayView<char>*> override {
         return ZHLN::COM::MakeEmptyArrayView<char>();
     }
     void SetFileDropCallback(ZHLN::WindowID, ZHLN::COM::FileDropCallback, void*) noexcept override {
@@ -1043,7 +1047,7 @@ auto MakeMat(
 auto MakeMat(
     COM::IGraphicsDevice&                gfx,
     const COM::MaterialConfig&           config,
-    const COM::MaterialTransmissionDesc& transmission
+    const COM::Material::Transmission& transmission
 ) -> MaterialID {
     return gfx.CreateMaterial(config, transmission).ValueOr(MaterialID {});
 }
@@ -1051,7 +1055,7 @@ auto MakeMat(
 auto MakeMat(
     COM::IGraphicsDevice&              gfx,
     const COM::MaterialConfig&         config,
-    const COM::MaterialAnisotropyDesc& anisotropy
+    const COM::Material::Anisotropy& anisotropy
 ) -> MaterialID {
     return gfx.CreateMaterial(config, anisotropy).ValueOr(MaterialID {});
 }

@@ -30,20 +30,20 @@ enum class CachedTextureFormat : uint8_t {
     RGBA16Float  = 3,
 };
 
-struct TextureKeyDesc {
+struct TextureKey {
     CachedTextureFormat format       = CachedTextureFormat::RGBA8Unorm;
     uint32_t            width        = 0;
     uint32_t            height       = 0;
     bool                generateMips = false;
     uint64_t            pixelHash    = 0;
 
-    [[nodiscard]] constexpr bool operator==(const TextureKeyDesc&) const noexcept = default;
+    [[nodiscard]] constexpr bool operator==(const TextureKey&) const noexcept = default;
 };
 
 struct CachedEntry {
     TextureID      id {};
     std::string    name;
-    TextureKeyDesc desc {};
+    TextureKey desc {};
     uint32_t       refCount        = 0;
     bool           activeInNameMap = false;
 };
@@ -93,7 +93,7 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, COM::IText
         if (pixels == 0 || pixels > std::numeric_limits<size_t>::max() / 4u || rgba8.size != static_cast<size_t>(pixels) * 4u) {
             return COM::Error::InvalidArgument;
         }
-        const TextureKeyDesc desc {
+        const TextureKey desc {
             .format       = isSRGB ? CachedTextureFormat::RGBA8Srgb : CachedTextureFormat::RGBA8Unorm,
             .width        = extent.width,
             .height       = extent.height,
@@ -123,7 +123,7 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, COM::IText
             rgbaFloats.size != static_cast<size_t>(pixels) * 4u) {
             return COM::Error::InvalidArgument;
         }
-        const TextureKeyDesc desc {
+        const TextureKey desc {
             .format       = CachedTextureFormat::RGBA32Float,
             .width        = extent.width,
             .height       = extent.height,
@@ -153,7 +153,7 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, COM::IText
             rgba16f.size != static_cast<size_t>(pixels) * 4u) {
             return COM::Error::InvalidArgument;
         }
-        const TextureKeyDesc desc {
+        const TextureKey desc {
             .format       = CachedTextureFormat::RGBA16Float,
             .width        = extent.width,
             .height       = extent.height,
@@ -298,7 +298,7 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, COM::IText
     }
 
     template <typename UploadFn>
-    auto AcquireImpl(std::string_view name, const TextureKeyDesc& desc, UploadFn&& upload) noexcept -> COM::Result<TextureID> {
+    auto AcquireImpl(std::string_view name, const TextureKey& desc, UploadFn&& upload) noexcept -> COM::Result<TextureID> {
         if (_engine == nullptr) {
             return COM::Error::SubsystemFailure;
         }

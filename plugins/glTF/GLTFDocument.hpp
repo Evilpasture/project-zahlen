@@ -40,12 +40,12 @@ struct TextureBinding {
 };
 struct MaterialDocument {
     COM::MaterialConfig                          config {};
-    std::optional<COM::MaterialClearcoatDesc>    clearcoat {};
-    std::optional<COM::MaterialTransmissionDesc> transmission {};
-    std::optional<COM::MaterialIridescenceDesc>  iridescence {};
-    std::optional<COM::MaterialSheenDesc>        sheen {};
-    std::optional<COM::MaterialAnisotropyDesc>   anisotropy {};
-    std::optional<COM::MaterialSpecularDesc>     specular {};
+    std::optional<COM::Material::Clearcoat>    clearcoat {};
+    std::optional<COM::Material::Transmission> transmission {};
+    std::optional<COM::Material::Iridescence>  iridescence {};
+    std::optional<COM::Material::Sheen>        sheen {};
+    std::optional<COM::Material::Anisotropy>   anisotropy {};
+    std::optional<COM::Material::Specular>     specular {};
     std::vector<COM::MaterialSlotSampler>        samplers;
     std::vector<COM::MaterialSlotTransform>      transforms;
 };

@@ -151,7 +151,7 @@ struct GLTFSampleAssetsTestSuite {
             if (!doc || !ZHLN::Test::ExpectGt(doc->parts.size(), size_t {0})) {
                 return std::unexpected(SampleAssetsError::ImportFailed);
             }
-            const auto uploaded = ZHLN::GLTF::Upload(assets, rc, *doc);
+            const auto uploaded = ZHLN::GLTF::Upload(assets, rc, engine->Simulation(), *doc);
             if (!uploaded) {
                 return std::unexpected(SampleAssetsError::ImportFailed);
             }

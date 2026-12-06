@@ -158,18 +158,166 @@ void SystemGraphCore::Compile() {
         node.initialDependencyCount = 0;
     }
 
+    auto addEdge = [&](uint32_t from, uint32_t to) {
+        auto& deps = _nodes[from].dependents;
+        if (std::ranges::find(deps, to) == deps.end()) {
+            deps.push_back(to);
+            _nodes[to].initialDependencyCount++;
+        }
+    };
+
     for (uint32_t i = 0; i < _nodes.size(); ++i) {
         const auto accI = _nodes[i].EffectiveAccessPattern();
         for (uint32_t j = i + 1; j < _nodes.size(); ++j) {
             if (HasConflict(accI, _nodes[j].EffectiveAccessPattern())) {
-                _nodes[i].dependents.push_back(j);
-                _nodes[j].initialDependencyCount++;
+                addEdge(i, j);
             }
         }
+    }
+
+    // Add explicit Before/After ordering edges for dynamic nodes. Insertion
+    // guarantees strict forward order (Before: i < anchor; After: anchor < i),
+    // preserving acyclicity even when component accesses are disjoint.
+    for (uint32_t i = 0; i < _nodes.size(); ++i) {
+        const Node& node = _nodes[i];
+        if (node.anchorPlacement == DynamicPlacement::Append || node.anchorName.empty()) {
+            continue;
+        }
+        for (uint32_t a = 0; a < _nodes.size(); ++a) {
+            if (a != i && std::string_view(_nodes[a].info.name) == node.anchorName) {
+                if (node.anchorPlacement == DynamicPlacement::Before && i < a) {
+                    addEdge(i, a);
+                } else if (node.anchorPlacement == DynamicPlacement::After && a < i) {
+                    addEdge(a, i);
+                }
+                break;
+            }
+        }
+    }
+
+    for (uint32_t i = 0; i < _nodes.size(); ++i) {
         if (_nodes[i].initialDependencyCount == 0) {
             _entryNodes.push_back(i);
         }
     }
+}
+
+void SystemGraphCore::RefreshOwnedPointers() noexcept {
+    for (auto& node: _nodes) {
+        if (!node.ownedName.empty()) {
+            node.info.name = node.ownedName.c_str();
+        }
+        if (!node.ownedAccesses.empty()) {
+            node.info.access_pattern = node.ownedAccesses;
+        }
+        if (!node.ownedQueryKeys.empty()) {
+            node.info.query_keys = node.ownedQueryKeys;
+        }
+    }
+}
+
+auto SystemGraphCore::AddDynamicSystem(DynamicSystemSpec spec) -> DynamicAddStatus {
+    if (_executing.active.load(std::memory_order::acquire)) {
+        return DynamicAddStatus::Busy;
+    }
+    if (spec.token == 0 || spec.name.empty() || spec.updateFunc == nullptr) {
+        return DynamicAddStatus::InvalidArgument;
+    }
+    if (HasSystem(spec.name)) {
+        return DynamicAddStatus::DuplicateName;
+    }
+
+    size_t insertPos = _nodes.size();
+    if (spec.placement == DynamicPlacement::Before || spec.placement == DynamicPlacement::After) {
+        if (spec.anchor.empty()) {
+            return DynamicAddStatus::AnchorNotFound;
+        }
+        bool found = false;
+        for (size_t i = 0; i < _nodes.size(); ++i) {
+            if (std::string_view(_nodes[i].info.name) == spec.anchor) {
+                insertPos = (spec.placement == DynamicPlacement::Before) ? i : (i + 1);
+                found     = true;
+                break;
+            }
+        }
+        if (!found) {
+            return DynamicAddStatus::AnchorNotFound;
+        }
+    }
+
+    Node node {};
+    node.dynamicToken           = spec.token;
+    node.ownedName              = std::move(spec.name);
+    node.anchorPlacement        = spec.placement;
+    node.anchorName             = std::move(spec.anchor);
+    node.ownedAccesses          = std::move(spec.accesses);
+    node.ownedQueryKeys         = std::move(spec.queryKeys);
+    if (!node.ownedQueryKeys.empty()) {
+        node.info.query_keys = node.ownedQueryKeys;
+    }
+    node.info.update_func       = spec.updateFunc;
+    node.info.userData          = spec.userData;
+    node.info.usesCommandBuffer = spec.usesCommandBuffer;
+    node.info.enabled           = spec.enabled;
+    AdoptLocal(node);
+
+    _nodes.insert(_nodes.begin() + static_cast<std::ptrdiff_t>(insertPos), std::move(node));
+    RefreshOwnedPointers();
+    Compile();
+    return DynamicAddStatus::Ok;
+}
+
+auto SystemGraphCore::RemoveDynamicSystem(uint64_t token) -> bool {
+    if (token == 0 || _executing.active.load(std::memory_order::acquire)) {
+        return false;
+    }
+    for (auto it = _nodes.begin(); it != _nodes.end(); ++it) {
+        if (it->dynamicToken == token) {
+            _nodes.erase(it);
+            RefreshOwnedPointers();
+            Compile();
+            return true;
+        }
+    }
+    return false;
+}
+
+auto SystemGraphCore::SetDynamicSystemEnabled(uint64_t token, bool enabled) noexcept -> bool {
+    if (token == 0 || _executing.active.load(std::memory_order::acquire)) {
+        return false;
+    }
+    for (auto& node: _nodes) {
+        if (node.dynamicToken == token) {
+            node.info.enabled = enabled;
+            return true;
+        }
+    }
+    return false;
+}
+
+void SystemGraphCore::ClearDynamicSystems() noexcept {
+    if (_executing.active.load(std::memory_order::acquire)) {
+        return;
+    }
+    const size_t before = _nodes.size();
+    std::erase_if(_nodes, [](const Node& n) noexcept { return n.dynamicToken != 0; });
+    if (_nodes.size() != before) {
+        RefreshOwnedPointers();
+        Compile();
+    }
+}
+
+auto SystemGraphCore::HasSystem(std::string_view name) const noexcept -> bool {
+    for (const auto& node: _nodes) {
+        if (node.info.name != nullptr && std::string_view(node.info.name) == name) {
+            return true;
+        }
+    }
+    return false;
+}
+
+auto SystemGraphCore::IsExecuting() const noexcept -> bool {
+    return _executing.active.load(std::memory_order::acquire);
 }
 
 void SystemGraphCore::DispatchTasks(std::span<const TaskSystem::Task> tasks) {
@@ -192,6 +340,16 @@ void SystemGraphCore::Execute(void* carrier) {
     if (_nodes.empty()) {
         return;
     }
+
+    struct ScopedExecFlag {
+        std::atomic<bool>& flag;
+        explicit ScopedExecFlag(std::atomic<bool>& f) noexcept : flag(f) {
+            flag.store(true, std::memory_order::release);
+        }
+        ~ScopedExecFlag() noexcept {
+            flag.store(false, std::memory_order::release);
+        }
+    } const execGuard {_executing.active};
 
     constexpr size_t kStackNodeLimit = 64;
     const size_t     nodeCount       = _nodes.size();
@@ -331,6 +489,7 @@ void SystemGraphCore::DispatchNode(ExecutionContext& ctx, uint32_t nodeIdx) {
                 .slotCount = node.local.SlotCount(),
                 .ecb       = node.ecb.get(),
                 .querySets = querySets,
+                .userData  = node.info.userData,
             };
             node.info.update_func(&call);
         }

@@ -12,6 +12,7 @@
 #include <Zahlen/Core/Reflection/TypeKey.hpp>
 #include <Zahlen/Core/Reflection/Utilities.hpp>
 #include <Zahlen/Core/Span.hpp>
+#include <Zahlen/ECS/ComponentSlice.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Threading/Mutex.hpp>
@@ -97,6 +98,15 @@ class SparseSet {
     [[nodiscard]] auto GetDataArray() const noexcept -> void* {
         return _data;
     }
+    [[nodiscard]] auto GetSparseArray() const noexcept -> const uint32_t* {
+        return _sparse;
+    }
+    [[nodiscard]] auto SparseCapacity() const noexcept -> size_t {
+        return _sparseCapacity;
+    }
+    [[nodiscard]] auto ElementSize() const noexcept -> size_t {
+        return _elementSize;
+    }
 
     void SetRetireHook(RetireFn fn, void* ctx) noexcept {
         _onRetire  = fn;
@@ -140,6 +150,18 @@ class SparseSet {
 struct ComponentPolicy {
     bool published = false;
     bool readOnly  = false;
+};
+
+enum class RawSlotStatus : uint8_t {
+    Ok = 0,
+    InvalidArgument,
+    LayoutMismatch,
+    NotAccessible,
+};
+
+struct RawSliceResult {
+    RawSlotStatus  status = RawSlotStatus::InvalidArgument;
+    ComponentSlice slice {};
 };
 
 struct ComponentOps {
@@ -508,6 +530,11 @@ class Registry {
     auto               DetachRaw(Entity entity, std::string_view typeName) -> bool;
     [[nodiscard]] auto GetRaw(Entity entity, std::string_view typeName) const noexcept -> void*;
     [[nodiscard]] auto EntitiesWithRaw(std::string_view typeName) const noexcept -> std::span<const Entity>;
+    [[nodiscard]] auto SliceRaw(std::string_view typeName, size_t size, size_t alignment, uint64_t layoutHash, bool writable) const noexcept
+        -> RawSliceResult;
+    [[nodiscard]] auto EnsureRawSlot(
+        std::string_view typeName, size_t size, size_t alignment, uint64_t layoutHash, bool writable, SparseSet*& outSet
+    ) -> RawSlotStatus;
 
     template <typename T, typename Fn>
     auto Patch(Entity e, Fn&& fn) -> bool {

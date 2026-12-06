@@ -86,22 +86,38 @@ bool Engine::IsEngineComponent(StringView typeName) const noexcept {
     return m_engine->Registry().IsPublishedComponent(SafeView(typeName));
 }
 
-void* Engine::AttachRaw(Entity entity, StringView typeName, uint32_t size, uint32_t alignment,
+void* Engine::Attach(Entity entity, StringView typeName, uint32_t size, uint32_t alignment,
  uint64_t layoutHash) noexcept {
     return m_engine->Registry().AttachRaw(entity, SafeView(typeName), size, alignment, layoutHash);
 }
 
-bool Engine::DetachRaw(Entity entity, StringView typeName) noexcept {
+bool Engine::Detach(Entity entity, StringView typeName) noexcept {
     return m_engine->Registry().DetachRaw(entity, SafeView(typeName));
 }
 
-void* Engine::GetRaw(Entity entity, StringView typeName) const noexcept {
+void* Engine::Get(Entity entity, StringView typeName) const noexcept {
     return m_engine->Registry().GetRaw(entity, SafeView(typeName));
 }
 
-IArrayView<Entity>* Engine::EntitiesWithRaw(StringView typeName) const noexcept {
+IArrayView<Entity>* Engine::ListEntitiesWith(StringView typeName) const noexcept {
     const std::span<const Entity> matching = m_engine->Registry().EntitiesWithRaw(SafeView(typeName));
     return MakeArrayViewCopy<Entity>(matching);
+}
+
+Result<ComponentSlice> Engine::Slice(
+    StringView typeName, uint32_t size, uint32_t alignment, uint64_t layoutHash, bool writable
+) const noexcept {
+    const ECS::RawSliceResult raw = m_engine->Registry().SliceRaw(SafeView(typeName), size, alignment, layoutHash, writable);
+    switch (raw.status) {
+        case ECS::RawSlotStatus::Ok:
+            return raw.slice;
+        case ECS::RawSlotStatus::LayoutMismatch:
+            return Error::LayoutMismatch;
+        case ECS::RawSlotStatus::NotAccessible:
+        case ECS::RawSlotStatus::InvalidArgument:
+        default:
+            return Error::InvalidArgument;
+    }
 }
 
 } // namespace ZHLN::COM

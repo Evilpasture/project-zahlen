@@ -41,6 +41,8 @@ struct IActionContext;
 struct IState;
 struct IDebugDraw;
 struct IServiceRegistry;
+struct ISystemScheduler;
+struct IEventBus;
 
 struct IEngine: IObject {
     [[nodiscard]] virtual bool IsRunning() const noexcept = 0;
@@ -58,7 +60,7 @@ struct IEngine: IObject {
     // count. Returns nullptr if the interface is unsupported or its ABI
     // contract has drifted. Must not be Released; use Query<T>() / Ref<T>::As()
     // when you need an independent owning reference.
-    [[nodiscard]] virtual void* BorrowRaw(InterfaceID id, uint64_t contractHash) noexcept = 0;
+    [[nodiscard]] virtual void* Borrow(InterfaceID id, uint64_t contractHash) noexcept = 0;
 
     template <typename Iface>
     [[nodiscard]] auto Borrow() noexcept -> Iface* {
@@ -66,7 +68,7 @@ struct IEngine: IObject {
             requires { sizeof(Iface); },
             "Include the subsystem COM header before borrowing this interface."
         );
-        return static_cast<Iface*>(BorrowRaw(InterfaceIdOf<Iface>(), ContractHashOf<Iface>()));
+        return static_cast<Iface*>(Borrow(InterfaceIdOf<Iface>(), ContractHashOf<Iface>()));
     }
 
     // Deferred-lookup inline accessors preserve IEngine.hpp's minimal forward
@@ -130,6 +132,21 @@ struct IEngine: IObject {
         return Borrow<R>();
     }
 
+    // Borrowed: parallel ECS system scheduler targeting UpdateGraph /
+    // RenderGraph with automatic component/event hazard analysis.
+    template <typename S = ISystemScheduler>
+        requires std::same_as<S, ISystemScheduler>
+    [[nodiscard]] auto Scheduler() noexcept -> S* {
+        return Borrow<S>();
+    }
+
+    // Borrowed: thread-safe, double-buffered typed COM event channel bus.
+    template <typename E = IEventBus>
+        requires std::same_as<E, IEventBus>
+    [[nodiscard]] auto Events() noexcept -> E* {
+        return Borrow<E>();
+    }
+
     // Zero FPS means uncapped. The frame and generation counters are reads,
     // not a way for a host to advance engine or device state.
     virtual void                   SetMaxFramesPerSecond(uint32_t fps) noexcept = 0;
@@ -158,14 +175,14 @@ struct IEngine: IObject {
 
     // Returns a refcounted view over all active window IDs in window order
     // (primary first).
-    [[nodiscard]] virtual IArrayView<WindowID>* WindowsRaw() const noexcept = 0;
+    [[nodiscard]] virtual IArrayView<WindowID>* ListWindows() const noexcept = 0;
 
     [[nodiscard]] auto WindowsView() const noexcept -> Ref<IArrayView<WindowID>> {
-        return AdoptArrayView<WindowID>(WindowsRaw());
+        return AdoptArrayView<WindowID>(ListWindows());
     }
 
     [[nodiscard]] auto Windows() const -> std::vector<WindowID> {
-        return CollectArrayView<WindowID>(WindowsRaw());
+        return CollectArrayView<WindowID>(ListWindows());
     }
 
     // The drawable extent of a window. A zero extent means the window is
@@ -187,10 +204,10 @@ struct IEngine: IObject {
     [[nodiscard]] virtual bool       IsMouseCaptured(WindowID window) const noexcept          = 0;
     virtual Result<void>             SetClipboardText(StringView text) noexcept               = 0;
     // Exact UTF-8 bytes, no trailing NUL.
-    [[nodiscard]] virtual Result<IArrayView<char>*> ClipboardTextRaw() const noexcept = 0;
+    [[nodiscard]] virtual Result<IArrayView<char>*> ReadClipboardText() const noexcept = 0;
 
     [[nodiscard]] auto ClipboardText() const -> std::expected<std::string, Error> {
-        return CollectStringView(ClipboardTextRaw());
+        return CollectStringView(ReadClipboardText());
     }
     // Views and their nested spans live only during callback. Null clears it;
     // unknown or closed window handles are ignored.

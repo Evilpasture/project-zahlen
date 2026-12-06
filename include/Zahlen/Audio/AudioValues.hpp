@@ -40,7 +40,7 @@ static_assert(Reflect::EnumCount<AudioEventType>() == kAudioEventTypeCount);
 struct AudioEvent {
     AudioEventType       type       = AudioEventType::OneShot2D;
     // The clip, by ID: a one-shot names a clip the host cached with
-    // CacheClipRaw(), so an event can play an asset from a pak, a network cache
+    // CacheClip(), so an event can play an asset from a pak, a network cache
     // or a literal without the engine ever seeing a path.
     AssetID              clip {};
     ZHLN::FVec3         position {};
@@ -53,29 +53,33 @@ struct AudioEvent {
     AudioFilterType      filterType = AudioFilterType::LowPass;
     AudioNoiseType       noiseType  = AudioNoiseType::White;
     AudioBusID           bus        = AudioBus::SFX;
-    float                reverbSend = 0.0f;
-    AudioAttenuationDesc attenuation {};
+    float              reverbSend = 0.0f;
+    Audio::Attenuation attenuation {};
 };
 static_assert(std::is_trivially_copyable_v<AudioEvent>);
 
-struct VoiceDesc {
-    AudioBusID           bus          = AudioBus::SFX;
-    AudioPlaybackMode    playbackMode = AudioPlaybackMode::Decompressed;
-    bool                 spatialized  = true;
-    bool                 looping      = false;
-    bool                 startPaused  = false;
-    float                volume       = 1.0f;
-    float                pitch        = 1.0f;
-    float                pan          = 0.0f;
-    float                reverbSend   = 0.0f;
-    ZHLN::FVec3         position {};
-    ZHLN::FVec3         velocity {};
-    ZHLN::FVec3         direction {0.0f, 0.0f, -1.0f};
-    AudioAttenuationDesc attenuation  {};
-    AudioOcclusionDesc   occlusion    {};
+namespace Audio {
+
+struct Voice {
+    AudioBusID         bus          = AudioBus::SFX;
+    AudioPlaybackMode  playbackMode = AudioPlaybackMode::Decompressed;
+    bool               spatialized  = true;
+    bool               looping      = false;
+    bool               startPaused  = false;
+    float              volume       = 1.0f;
+    float              pitch        = 1.0f;
+    float              pan          = 0.0f;
+    float              reverbSend   = 0.0f;
+    ZHLN::FVec3        position {};
+    ZHLN::FVec3        velocity {};
+    ZHLN::FVec3        direction {0.0f, 0.0f, -1.0f};
+    Audio::Attenuation attenuation {};
+    Audio::Occlusion   occlusion {};
 };
 
+} // namespace Audio
+
 static_assert(std::is_standard_layout_v<AudioEvent> && std::is_trivially_copyable_v<AudioEvent>);
-static_assert(std::is_standard_layout_v<VoiceDesc> && std::is_trivially_copyable_v<VoiceDesc>);
+static_assert(std::is_standard_layout_v<Audio::Voice> && std::is_trivially_copyable_v<Audio::Voice>);
 
 } // namespace ZHLN

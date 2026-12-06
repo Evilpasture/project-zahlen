@@ -251,7 +251,7 @@ void AppendSpan(std::vector<std::byte>& out, std::span<const T> values) {
 auto SerializeCookedMesh(const CompiledMesh& compiled) -> std::vector<std::byte> {
     CookedMeshHeader meshHeader {};
     meshHeader.magic   = 0x3048534D;
-    meshHeader.version = 8; // Version 8: serialize logical MeshletDesc records (60B) instead of GPU wire structs
+    meshHeader.version = 8; // Version 8: serialize logical Render::Meshlet records (60B) instead of GPU wire structs
 
     if (compiled.positions.empty()) {
         meshHeader.boundingBoxMin[0] = meshHeader.boundingBoxMin[1] = meshHeader.boundingBoxMax[0] = meshHeader.boundingBoxMax[1] =
@@ -284,7 +284,7 @@ auto SerializeCookedMesh(const CompiledMesh& compiled) -> std::vector<std::byte>
     }
     AppendSpan<uint32_t>(out, compiled.indices);
     if (!compiled.meshlets.Empty()) {
-        AppendSpan<MeshletDesc>(out, compiled.meshlets.meshlets);
+        AppendSpan<Render::Meshlet>(out, compiled.meshlets.meshlets);
         AppendSpan<uint32_t>(out, compiled.meshlets.vertices);
         AppendSpan<uint8_t>(out, compiled.meshlets.triangles);
     }

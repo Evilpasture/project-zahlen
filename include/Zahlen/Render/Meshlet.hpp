@@ -22,7 +22,9 @@ inline constexpr uint32_t kMeshShaderGroupSize = 64;
 // importers, the tests -- carries and serializes these directly; inside
 // zahlen_render, ZHLN::Renderer::GpuPack::PackMeshlet converts them field-by-field into the
 // Slang-generated GPUMeshlet at upload time.
-struct MeshletDesc {
+namespace Render {
+
+struct Meshlet {
     uint32_t vertexOffset;
     uint32_t triangleOffset;
     uint32_t vertexCount;
@@ -35,16 +37,18 @@ struct MeshletDesc {
     std::array<float, 3> coneAxis;
     float                coneCutoff;
 
-    constexpr auto operator==(const MeshletDesc&) const noexcept -> bool = default;
+    constexpr auto operator==(const Meshlet&) const noexcept -> bool = default;
 };
 
 static_assert(
-    sizeof(MeshletDesc) == 60 && std::is_trivially_copyable_v<MeshletDesc>,
-    "MeshletDesc cooked .zmesh record layout drifted"
+    sizeof(Meshlet) == 60 && std::is_trivially_copyable_v<Meshlet>,
+    "Render::Meshlet cooked .zmesh record layout drifted"
 );
 
+} // namespace Render
+
 struct MeshletBuildResult {
-    std::vector<MeshletDesc> meshlets;
+    std::vector<Render::Meshlet> meshlets;
     std::vector<uint32_t>   vertices;
     std::vector<uint8_t>    triangles;
 

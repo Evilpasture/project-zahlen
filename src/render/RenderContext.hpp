@@ -15,7 +15,7 @@
 #include <Zahlen/Math/Geometry2D.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <Zahlen/Render/Meshlet.hpp>
-#include <Zahlen/Render/ParticleEmitterDesc.hpp>
+#include <Zahlen/Render/ParticleEmitter.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
 #include <Zahlen/Render/FrameData.hpp>
 #include <Zahlen/Render/FrameResult.hpp>
@@ -175,7 +175,7 @@ class RenderContext {
     void RegisterGPUMaterial(MaterialID id, Material mat) noexcept;
     // Retire a registered material's pipelines when the scene no longer uses it.
     void UnregisterGPUMaterial(MaterialID id) noexcept;
-    [[nodiscard]] auto CreateBuffer(BufferDesc desc) -> BufferID;
+    [[nodiscard]] auto CreateBuffer(Render::Buffer desc) -> BufferID;
 
     // Usage is an NTTP so Index can reject non-integer element types at compile time.
     // (A runtime `if (usage == Index) static_assert` would fire for every T.)
@@ -186,7 +186,7 @@ class RenderContext {
             static_assert(ValidIndexType<T>, "Index buffers must use uint16_t or uint32_t elements.");
         }
         return CreateBuffer(
-            BufferDesc {
+            Render::Buffer {
                 .usage  = Usage,
                 .data   = std::as_bytes(elements),
                 .stride = static_cast<uint32_t>(sizeof(T)),
@@ -197,7 +197,7 @@ class RenderContext {
     template <BufferUsage Usage, typename T = std::byte>
     [[nodiscard]] auto CreateBuffer(size_t elementCount) -> BufferID {
         return CreateBuffer(
-            BufferDesc {
+            Render::Buffer {
                 .usage  = Usage,
                 .size   = elementCount * sizeof(T),
                 .stride = static_cast<uint32_t>(sizeof(T)),
@@ -205,7 +205,7 @@ class RenderContext {
         );
     }
 
-    [[nodiscard]] auto CreateMeshletBuffer(std::span<const MeshletDesc> meshlets) -> BufferID;
+    [[nodiscard]] auto CreateMeshletBuffer(std::span<const Render::Meshlet> meshlets) -> BufferID;
     [[nodiscard]] auto UploadMeshlets(const MeshletBuildResult& built) -> MeshletStreams;
 
     void DestroyBuffer(BufferID handle);
@@ -305,11 +305,11 @@ class RenderContext {
   private:
     friend class FrameScope;
     auto RenderSubmittedUI(WindowID window, const FrameTarget& target) noexcept -> FrameOutcome<FrameSkipped>;
-    void               SubmitParticleEmitter(uint64_t emitterId, uint32_t maxParticles, const ParticleEmitterDesc& desc, TextureID texture, bool additive);
-    void SubmitMeshParticleEmitter(uint64_t emitterId, uint32_t maxParticles, const MeshParticleEmitterDesc& desc, const MeshBuffers& mesh, MaterialID mat);
+    void               SubmitParticleEmitter(uint64_t emitterId, uint32_t maxParticles, const Particles::Emitter& desc, TextureID texture, bool additive);
+    void SubmitMeshParticleEmitter(uint64_t emitterId, uint32_t maxParticles, const Particles::MeshEmitter& desc, const MeshBuffers& mesh, MaterialID mat);
     void               DrawBillboards(TextureID texture, std::span<const BillboardQuad> billboards, bool additive);
     [[nodiscard]] auto DispatchSimulations(float dt) noexcept -> RenderResult;
-    void SetFrameData(const Camera& cam, const FrameData& frame, const ZHLN::Mat4x4& shadowProjView, std::span<const LightDesc> lights, float dt) noexcept;
+    void SetFrameData(const Camera& cam, const FrameData& frame, const ZHLN::Mat4x4& shadowProjView, std::span<const Render::Light> lights, float dt) noexcept;
     void ApplySimulationData(const SceneData& scene) noexcept;
     void ApplyDrawData(const SceneData& scene) noexcept;
     [[nodiscard]] auto                            RenderScene(const SceneView& view, const GraphicsSettings& settings) noexcept -> FrameOutcome<FrameSkipped>;

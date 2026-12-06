@@ -19,10 +19,12 @@
 #include <ecs/SystemParameters.hpp>
 #include <ecs/SystemSignature.hpp>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
 #include <memory>
+#include <string>
 #include <new>
 #include <ranges>
 #include <span>
@@ -60,6 +62,7 @@ struct SystemCall {
     size_t               slotCount = 0;
     EntityCommandBuffer*                  ecb       = nullptr;
     SparseSet* const*                     querySets = nullptr;
+    void*                                 userData  = nullptr;
 };
 
 // Parameters are deliberately matched by *exact* type. In particular a plain
@@ -592,8 +595,36 @@ struct SystemInfo {
     // that resolves a Local<T> without one stops at the resolver.
     LocalLayout local {};
 
-    bool usesCommandBuffer = false;
-    bool enabled           = true;
+    void* userData          = nullptr;
+    bool  usesCommandBuffer = false;
+    bool  enabled           = true;
+};
+
+enum class DynamicPlacement : uint8_t {
+    Append = 0,
+    Before = 1,
+    After  = 2,
+};
+
+enum class DynamicAddStatus : uint8_t {
+    Ok = 0,
+    Busy,
+    DuplicateName,
+    AnchorNotFound,
+    InvalidArgument,
+};
+
+struct DynamicSystemSpec {
+    uint64_t                    token             = 0;
+    std::string                 name {};
+    DynamicPlacement            placement         = DynamicPlacement::Append;
+    std::string                 anchor {};
+    SystemFunc                  updateFunc        = nullptr;
+    void*                       userData          = nullptr;
+    std::vector<ResourceAccess> accesses {};
+    std::vector<uint64_t>       queryKeys {};
+    bool                        usesCommandBuffer = false;
+    bool                        enabled           = true;
 };
 
 // The state one node owns: the bytes its signature asked for, plus the operations
@@ -713,6 +744,15 @@ class SystemGraphCore {
     auto AddSystemBefore(SystemInfo info, std::string_view beforeSystem) -> bool;
     auto AddSystemBefore(SystemInfo info, std::vector<ResourceAccess> ownedAccesses, std::string_view beforeSystem) -> bool;
 
+    // Runtime dynamic system management (used by the COM ISystemScheduler seam).
+    // Preserves core nodes and their Local<T> state in place across add/remove.
+    [[nodiscard]] auto AddDynamicSystem(DynamicSystemSpec spec) -> DynamicAddStatus;
+    auto               RemoveDynamicSystem(uint64_t token) -> bool;
+    auto               SetDynamicSystemEnabled(uint64_t token, bool enabled) noexcept -> bool;
+    void               ClearDynamicSystems() noexcept;
+    [[nodiscard]] auto HasSystem(std::string_view name) const noexcept -> bool;
+    [[nodiscard]] auto IsExecuting() const noexcept -> bool;
+
     void DeclareExternalWrites(const char* label, std::span<const ResourceAccess> accesses);
     void DeclareExternalWrites(const char* label, std::initializer_list<ResourceAccess> accesses);
 
@@ -740,9 +780,14 @@ class SystemGraphCore {
   private:
     struct Node {
         SystemInfo                           info {};
-        // Populated only for DeclareExternalWrites and hand-built dynamic
-        // nodes; constexpr SystemSignature nodes leave this empty.
+        // Populated only for DeclareExternalWrites and dynamic nodes;
+        // constexpr SystemSignature nodes leave these empty.
+        uint64_t                             dynamicToken = 0;
+        std::string                          ownedName {};
+        DynamicPlacement                     anchorPlacement = DynamicPlacement::Append;
+        std::string                          anchorName {};
         std::vector<ResourceAccess>          ownedAccesses {};
+        std::vector<uint64_t>                ownedQueryKeys {};
         std::vector<uint32_t>                dependents {};
         uint32_t                             initialDependencyCount = 0;
 
@@ -758,6 +803,16 @@ class SystemGraphCore {
         }
     };
 
+    struct ExecFlag {
+        std::atomic<bool> active {false};
+        ExecFlag() = default;
+        ExecFlag(ExecFlag&& other) noexcept : active(other.active.exchange(false, std::memory_order::acq_rel)) {}
+        auto operator=(ExecFlag&& other) noexcept -> ExecFlag& {
+            active.store(other.active.exchange(false, std::memory_order::acq_rel), std::memory_order::release);
+            return *this;
+        }
+    };
+
     struct ExecutionContext;
     struct NodePayload;
 
@@ -765,6 +820,7 @@ class SystemGraphCore {
     void        DispatchNode(ExecutionContext& ctx, uint32_t nodeIdx);
     void        DispatchTasks(std::span<const TaskSystem::Task> tasks);
     void        WaitForTasks(TaskSystem::Counter& completion);
+    void        RefreshOwnedPointers() noexcept;
 
     // Allocate this node's Local<T> storage and optional private command buffer
     // from the layout its signature produced. Every path that adds a node goes
@@ -776,6 +832,7 @@ class SystemGraphCore {
     GraphTaskScheduler*            _taskScheduler   = nullptr;
     std::vector<Node>              _nodes;
     std::vector<uint32_t>          _entryNodes;
+    ExecFlag                       _executing {};
 };
 
 // A graph that provides `Services`. The services are the graph's, not the

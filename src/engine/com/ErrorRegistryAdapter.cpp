@@ -12,6 +12,7 @@
 #include <engine/com/ErrorTypes.hpp>
 #include <Zahlen/COM/FrameTypes.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
+#include <Zahlen/COM/ISystemScheduler.hpp>
 #include <engine/com/IErrorRegistry.hpp>
 #include <core/ErrorDescribe.hpp>
 #include <Zahlen/Input/ActionValues.hpp>
@@ -148,6 +149,7 @@ auto CreateErrorRegistryRaw(IErrorRegistry* const seed, const uint64_t contractH
     (void) RegisterEnum<Error>(*registry);
     (void) RegisterEnum<FramePipelineError>(*registry);
     (void) RegisterEnum<ServiceRegistryError>(*registry);
+    (void) RegisterEnum<System::Error>(*registry);
     (void) RegisterEnum<FrameResult>(*registry);
     (void) RegisterEnum<RenderFeatureError>(*registry);
     (void) RegisterEnum<InputBindingParseError>(*registry);

@@ -31,10 +31,10 @@ void Engine::PostEvent(const ChainInNode* eventChain) noexcept {
 }
 
 Result<VoiceID> Engine::CreateVoice(Span<const uint8_t> encodedBytes, const ChainInNode* voiceChain) noexcept {
-    VoiceDesc desc {};
+    Audio::Voice desc {};
     if (voiceChain != nullptr) {
         const Result<void> chainRes =
-            DispatchInChain<VoiceDesc>(voiceChain, [&](const VoiceDesc& inDesc) -> Result<void> {
+            DispatchInChain<Audio::Voice>(voiceChain, [&](const Audio::Voice& inDesc) -> Result<void> {
                 desc = inDesc;
                 return Success;
             });
@@ -43,14 +43,14 @@ Result<VoiceID> Engine::CreateVoice(Span<const uint8_t> encodedBytes, const Chai
     return Sound().CreateVoice(std::span<const uint8_t>(encodedBytes.data, encodedBytes.size), desc);
 }
 
-void Engine::CacheClipRaw(AssetID assetId, Span<const std::byte> encodedBytes, AudioPlaybackMode mode) noexcept {
+void Engine::CacheClip(AssetID assetId, Span<const std::byte> encodedBytes, AudioPlaybackMode mode) noexcept {
     if (encodedBytes.data == nullptr || encodedBytes.size == 0) {
         return;
     }
     Sound().CacheClip(assetId, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(encodedBytes.data), encodedBytes.size), mode);
 }
 
-void Engine::ReleaseClipRaw(AssetID assetId) noexcept {
+void Engine::ReleaseClip(AssetID assetId) noexcept {
     Sound().ReleaseClip(assetId);
 }
 

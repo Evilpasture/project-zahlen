@@ -71,7 +71,7 @@ template <typename T>
     const auto inspected = graphics.InspectMaterial(id);
     if (!inspected) return std::nullopt;
     const MaterialConfig           cfg   = (*inspected)->Config();
-    const MaterialTransmissionDesc trans = (*inspected)->Transmission();
+    const Material::Transmission trans = (*inspected)->Transmission();
     return CachedMaterialTraits {
         .hasMaterial    = true,
         .unlit          = cfg.unlit,
@@ -262,7 +262,7 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
         return prefab->gpuRevision;
     }
 
-    IPrefabRig* ReadPrefabRigRaw(uint64_t hash) const noexcept override {
+    IPrefabRig* AcquirePrefabRig(uint64_t hash) const noexcept override {
         const ModelPrefab* prefabPtr = _manager.BorrowCachedPrefab(hash);
         if (prefabPtr == nullptr) return nullptr;
         const ModelPrefab& prefab = *prefabPtr;
@@ -366,20 +366,20 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
         return static_cast<IPrefabRig*>(rig);
     }
 
-    IArrayView<char>* PrefabVirtualPathRaw(uint64_t hash) const noexcept override {
+    IArrayView<char>* ReadPrefabVirtualPath(uint64_t hash) const noexcept override {
         const ModelPrefab* prefab = _manager.BorrowCachedPrefab(hash);
         if (prefab == nullptr) return nullptr;
         const std::string_view sv(prefab->virtualPath);
         return MakeArrayView<char>(std::vector<char>(sv.begin(), sv.end()));
     }
 
-    IArrayView<Entity>* InstantiateRaw(uint64_t hash, const ChainInNode* spawnChain) noexcept override {
+    IArrayView<Entity>* Instantiate(uint64_t hash, const ChainInNode* spawnChain) noexcept override {
         return InstantiateWithRole<Physics::Pose, PrefabSpawnFlags, DrawFlags, MaterialID>(
             hash, spawnChain, SpawnBodyRole::Visual, false
         );
     }
 
-    IArrayView<Entity>* InstantiateStaticRaw(uint64_t hash, const ChainInNode* spawnChain) noexcept override {
+    IArrayView<Entity>* InstantiateStatic(uint64_t hash, const ChainInNode* spawnChain) noexcept override {
         return InstantiateWithRole<
             Physics::Pose, PrefabSpawnFlags, DrawFlags, MaterialID,
             Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter,
@@ -388,7 +388,7 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
         );
     }
 
-    IArrayView<Entity>* InstantiateDynamicRaw(uint64_t hash, const ChainInNode* spawnChain) noexcept override {
+    IArrayView<Entity>* InstantiateDynamic(uint64_t hash, const ChainInNode* spawnChain) noexcept override {
         return InstantiateWithRole<
             Physics::Pose, Physics::DynamicMotion, PrefabSpawnFlags, DrawFlags, MaterialID,
             Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter,
@@ -397,7 +397,7 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
         );
     }
 
-    IArrayView<Entity>* InstantiateKinematicRaw(uint64_t hash, const ChainInNode* spawnChain) noexcept override {
+    IArrayView<Entity>* InstantiateKinematic(uint64_t hash, const ChainInNode* spawnChain) noexcept override {
         return InstantiateWithRole<
             Physics::Pose, PrefabSpawnFlags, DrawFlags, MaterialID,
             Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter,

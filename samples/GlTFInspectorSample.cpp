@@ -113,7 +113,7 @@ struct InspectorState {
         }
         for (const auto& warning : doc->warnings)
             ZHLN::Log<ZHLN::LogSeverity::Warning>("glTF: {}", warning);
-        auto uploaded = ZHLN::GLTF::Upload(*ZHLN::Assets::EnsureAssetLibrary(*engine), *engine->Graphics(), *doc);
+        auto uploaded = ZHLN::GLTF::Upload(*ZHLN::Assets::EnsureAssetLibrary(*engine), *engine->Graphics(), engine->Simulation(), *doc);
         if (!uploaded) {
             status = "Failed to upload: " + std::string(path);
             ZHLN::Log<ZHLN::LogSeverity::Error>("{}: {}", status, uploaded.error());

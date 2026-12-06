@@ -194,7 +194,7 @@ struct MaterialStreams {
 // A light recovered from the entity lump.
 //
 // `range` and `radius` are the engine's own windowed inverse-square terms
-// (LightDesc: 0 range = infinite / default falloff), derived by
+// (Render::Light: 0 range = infinite / default falloff), derived by
 // BSPLighting.hpp from Source's attenuation coefficients. `castShadows` /
 // `startsOn` come from the entity's spawnflags and keyvalues so a mapper's
 // "no shadow" or "start off" intent survives the import. `className` is kept

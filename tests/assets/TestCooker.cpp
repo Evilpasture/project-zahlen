@@ -118,7 +118,7 @@ std::expected<void, ZHLN::Test::TestFailure> test_locate_zcook_compiler_binary(C
 
             size_t expectedSize = sizeof(ZHLN::CookedMeshHeader) + (header.vertexCount * sizeof(ZHLN::VertexPosition)) +
                                   (header.vertexCount * sizeof(ZHLN::VertexTangentFrame)) + (header.vertexCount * sizeof(ZHLN::VertexSurface)) +
-                                  (header.indexCount * sizeof(uint32_t)) + (header.meshletCount * sizeof(ZHLN::MeshletDesc)) +
+                                  (header.indexCount * sizeof(uint32_t)) + (header.meshletCount * sizeof(ZHLN::Render::Meshlet)) +
                                   (header.meshletVertexCount * sizeof(uint32_t)) + header.meshletTriByteCount;
 
             ZHLN::Test::ExpectEq(static_cast<size_t>(fileSize), expectedSize);

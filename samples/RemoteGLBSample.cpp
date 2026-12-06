@@ -495,7 +495,7 @@ auto ImportSubject(
         ZHLN::COM::Log(engine.Logger(), "'{}' is not a glTF this importer can read; the previous subject stays on screen.", virtualPath);
         return false;
     }
-    auto asset = ZHLN::GLTF::Upload(*ZHLN::Assets::EnsureAssetLibrary(engine), *engine.Graphics(), *doc);
+    auto asset = ZHLN::GLTF::Upload(*ZHLN::Assets::EnsureAssetLibrary(engine), *engine.Graphics(), engine.Simulation(), *doc);
     if (!asset) {
         ZHLN::COM::LoggerView{engine.Logger()}.Error("'{}' failed to upload; the previous subject stays on screen.", virtualPath);
         return false;

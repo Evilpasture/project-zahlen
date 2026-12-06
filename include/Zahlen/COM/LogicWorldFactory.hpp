@@ -16,7 +16,7 @@
 #include <Zahlen/Physics/PhysicsValues.hpp>
 namespace ZHLN::COM {
 // Root creation contract: covers only ILogicWorld and ILogger/ILoggerHub.
-// IEntities and ISimulation closures are verified per caller via BorrowRaw.
+// IEntities and ISimulation closures are verified per caller via Borrow.
 [[nodiscard]] consteval auto LogicWorldContractHash() noexcept -> uint64_t {
     return CombinedContractHash<
         ILogicWorld,

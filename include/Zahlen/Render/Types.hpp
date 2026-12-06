@@ -44,12 +44,16 @@ enum class BufferUsage : uint8_t {
 template <typename T>
 concept ValidIndexType = std::same_as<std::remove_cv_t<T>, uint16_t> || std::same_as<std::remove_cv_t<T>, uint32_t>;
 
-struct BufferDesc {
+namespace Render {
+
+struct Buffer {
     BufferUsage                usage  = BufferUsage::Storage;
     std::span<const std::byte> data   = {}; // empty = zero-fill / uninitialized
     size_t                     size   = 0;  // used when data is empty
     uint32_t                   stride = 1;  // bytes per element
 };
+
+} // namespace Render
 
 // glTF sampler wrapping is attached to a texture *reference*, not its image:
 // multiple texture objects may share the same image with different S/T modes.

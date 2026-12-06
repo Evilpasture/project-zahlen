@@ -14,8 +14,8 @@ namespace ZHLN::COM {
 
 // Thread-safe engine-owned implementation of IServiceRegistry.
 //
-// QueryServiceRaw copies Ref<IObject> under a shared reader lock and releases
-// the lock before invoking QueryRaw(), avoiding lock inversion if a service
+// QueryService copies Ref<IObject> under a shared reader lock and releases
+// the lock before invoking QueryInterface(), avoiding lock inversion if a service
 // implementation inspects the registry or takes its own mutex. Unregister and
 // Clear likewise drop Ref<IObject> outside the exclusive writer lock.
 class ServiceRegistry final : public Implements<ServiceRegistry, IServiceRegistry> {
@@ -26,7 +26,7 @@ class ServiceRegistry final : public Implements<ServiceRegistry, IServiceRegistr
     ServiceRegistry(const ServiceRegistry&)            = delete;
     ServiceRegistry& operator=(const ServiceRegistry&) = delete;
 
-    [[nodiscard]] Result<uint64_t, ServiceRegistryError> RegisterServiceRaw(
+    [[nodiscard]] Result<uint64_t, ServiceRegistryError> RegisterService(
         InterfaceID          id,
         uint64_t             contractHash,
         IObject*             service,
@@ -35,7 +35,7 @@ class ServiceRegistry final : public Implements<ServiceRegistry, IServiceRegistr
 
     bool UnregisterService(uint64_t token) noexcept override;
 
-    [[nodiscard]] void* QueryServiceRaw(InterfaceID id, uint64_t contractHash) const noexcept override;
+    [[nodiscard]] void* QueryService(InterfaceID id, uint64_t contractHash) const noexcept override;
 
     [[nodiscard]] bool HasService(InterfaceID id, uint64_t contractHash) const noexcept override;
 

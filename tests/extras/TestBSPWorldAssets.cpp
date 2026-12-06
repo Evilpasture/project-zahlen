@@ -254,12 +254,12 @@ struct BSPWorldAssetsSuite {
             const BSP::AssetOptions raster {.buildBLAS = false};
             auto                       malformed   = document;
             malformed.geometry.parts[0].indices[0] = 100;
-            ExpectTrue(!BSP::UploadAsset(assets, graphics, source, malformed, raster).has_value());
+            ExpectTrue(!BSP::UploadAsset(assets, graphics, engine->Simulation(), source, malformed, raster).has_value());
             ExpectEq(graphics.CreatedMeshes(), 0u);
             ExpectEq(graphics.CreatedTextures(), 0u);
 
             graphics.SetFailMaterial(true);
-            auto failed = BSP::UploadAsset(assets, graphics, source, document, raster);
+            auto failed = BSP::UploadAsset(assets, graphics, engine->Simulation(), source, document, raster);
             ExpectTrue(!failed.has_value());
             if (!failed)
                 ExpectTrue(failed.error() == BSP::Error::InvalidArgument);
@@ -269,14 +269,14 @@ struct BSPWorldAssetsSuite {
             ExpectEq(graphics.UnloadedTextures(), 1u);
             ExpectTrue(!assets.HasPrefab(assets.PrefabHash("world/test")));
             graphics.SetFailMaterial(false);
-            auto imported = BSP::UploadAsset(assets, graphics, source, document, raster);
+            auto imported = BSP::UploadAsset(assets, graphics, engine->Simulation(), source, document, raster);
             if (!ExpectTrue(imported.has_value())) {
                 std::filesystem::remove_all(root);
                 return {};
             }
             ExpectEq(imported->textures.size(), size_t {1});
             const auto count  = graphics.CreatedMeshes();
-            auto       cached = BSP::UploadAsset(assets, graphics, source, document, raster);
+            auto       cached = BSP::UploadAsset(assets, graphics, engine->Simulation(), source, document, raster);
             ExpectTrue(cached.has_value() && cached->textures.empty());
             ExpectEq(graphics.CreatedMeshes(), count);
             // Registration copied the documents and collision data.

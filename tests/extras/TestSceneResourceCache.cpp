@@ -181,7 +181,7 @@ struct SceneResourceCacheSuite {
             }
 
             const auto tetra = GeometryPrimitives::MakeTetrahedron();
-            const COM::CachedMeshStreamsDesc desc {
+            const COM::SceneCache::MeshStreams desc {
                 .positions     = COM::Span<const VertexPosition>(tetra.positions.data(), tetra.positions.size()),
                 .tangentFrames = COM::Span<const VertexTangentFrame>(tetra.tangentFrames.data(), tetra.tangentFrames.size()),
                 .surfaces      = COM::Span<const VertexSurface>(tetra.surfaces.data(), tetra.surfaces.size()),
@@ -383,10 +383,10 @@ struct SceneResourceCacheSuite {
                 return {};
             }
 
-            // 1. Primitive with extended material descriptor chain (MaterialConfig + MaterialClearcoatDesc).
+            // 1. Primitive with extended material descriptor chain (MaterialConfig + Material::Clearcoat).
             const auto ccMat = cache->AcquireMaterial(
                 COM::MaterialConfig::Basic({0.85f, 0.25f, 0.20f, 1.0f}, 0.25f, 0.5f),
-                COM::MaterialClearcoatDesc {.clearcoatFactor = 0.75f, .clearcoatRoughnessFactor = 0.12f}
+                COM::Material::Clearcoat {.clearcoatFactor = 0.75f, .clearcoatRoughnessFactor = 0.12f}
             );
             if (!ExpectTrue(ccMat.HasValue())) {
                 return {};
@@ -402,7 +402,7 @@ struct SceneResourceCacheSuite {
 
             // 2. Retained & transient AcquireStreams meshes.
             const auto tetra = GeometryPrimitives::MakeTetrahedron();
-            const COM::CachedMeshStreamsDesc streamDesc {
+            const COM::SceneCache::MeshStreams streamDesc {
                 .positions     = COM::Span<const VertexPosition>(tetra.positions.data(), tetra.positions.size()),
                 .tangentFrames = COM::Span<const VertexTangentFrame>(tetra.tangentFrames.data(), tetra.tangentFrames.size()),
                 .surfaces      = COM::Span<const VertexSurface>(tetra.surfaces.data(), tetra.surfaces.size()),

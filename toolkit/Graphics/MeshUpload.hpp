@@ -50,7 +50,7 @@ struct Streams {
     std::span<const VertexSkin>         skin {};
     std::span<const std::byte>          indices {};
     uint8_t                             indexSize = 0;
-    std::span<const MeshletDesc>        meshlets {};
+    std::span<const Render::Meshlet>        meshlets {};
     std::span<const uint32_t>           meshletVertices {};
     std::span<const uint8_t>            meshletTriangles {};
 
@@ -115,7 +115,7 @@ struct Streams {
 
     // Attaches pre-cooked meshlet spans without copying or invoking BuildMeshlets.
     [[nodiscard]] auto WithMeshlets(
-        std::span<const MeshletDesc> descriptors,
+        std::span<const Render::Meshlet> descriptors,
         std::span<const uint32_t>    vertices,
         std::span<const uint8_t>     triangles
     ) const noexcept -> Streams {
@@ -266,7 +266,7 @@ template <typename T>
 
     if (allMeshlet) {
         const auto meshlets = graphics.CreateMeshletBuffer(
-            COM::Span<const MeshletDesc>(streams.meshlets.data(), streams.meshlets.size())
+            COM::Span<const Render::Meshlet>(streams.meshlets.data(), streams.meshlets.size())
         );
         if (!meshlets.HasValue()) {
             return destroy();

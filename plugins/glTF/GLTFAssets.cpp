@@ -129,8 +129,14 @@ struct Replacement {
     uint64_t generation;
     uint64_t revision;
 };
-auto UploadImpl(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, const Document& document, UploadOptions options, const Replacement* replacement)
-    -> std::expected<Asset, ImportError> {
+auto UploadImpl(
+    COM::IAssetLibrary&   assets,
+    COM::IGraphicsDevice& graphics,
+    COM::ISimulation*     simulation,
+    const Document&       document,
+    UploadOptions         options,
+    const Replacement*    replacement
+) -> std::expected<Asset, ImportError> {
     const auto& path = document.virtualPath;
     if (path.empty() || path.size() >= 256 || path.find('\0') != std::string::npos)
         return std::unexpected(ImportError::UploadRejected);
@@ -178,10 +184,7 @@ auto UploadImpl(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, cons
         if (std::find(pending.textures.begin(), pending.textures.end(), texture.Value()) == pending.textures.end())
             pending.textures.push_back(texture.Value());
     }
-    COM::Ref<COM::ISimulation> sim =
-        !replacement && options.buildColliders
-            ? COM::Ref<COM::ISimulation>::Adopt(static_cast<COM::ISimulation*>(graphics.QueryRaw(COM::InterfaceIdOf<COM::ISimulation>())))
-            : COM::Ref<COM::ISimulation> {};
+    COM::ISimulation* const sim = (!replacement && options.buildColliders) ? simulation : nullptr;
     struct ShapeRollback {
         COM::ISimulation*                      simulation = nullptr;
         std::vector<Physics::CollisionShapeID> shapes     {};
@@ -193,7 +196,7 @@ auto UploadImpl(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, cons
                 }
             }
         }
-    } pendingShapes {.simulation = sim.Get()};
+    } pendingShapes {.simulation = sim};
     std::vector<uint32_t>                  morphOffsets;
     std::vector<Physics::CollisionShapeID> collisions;
     for (size_t i = 0; i < document.primitives.size(); ++i) {
@@ -369,8 +372,14 @@ auto UploadImpl(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, cons
 }
 } // namespace
 
-auto Upload(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, const Document& document, UploadOptions options) -> std::expected<Asset, ImportError> {
-    return UploadImpl(assets, graphics, document, options, nullptr);
+auto Upload(
+    COM::IAssetLibrary&   assets,
+    COM::IGraphicsDevice& graphics,
+    COM::ISimulation*     simulation,
+    const Document&       document,
+    UploadOptions         options
+) -> std::expected<Asset, ImportError> {
+    return UploadImpl(assets, graphics, simulation, document, options, nullptr);
 }
 
 auto RebuildGPUResources(COM::IEngine& engine, const Document& document, Asset& asset, UploadOptions options) -> std::expected<void, ImportError> {
@@ -382,7 +391,7 @@ auto RebuildGPUResources(COM::IEngine& engine, const Document& document, Asset& 
     if (!asset.ownsResources || asset.hash != assets.PrefabHash(std::string_view(document.virtualPath)))
         return std::unexpected(ImportError::UploadRejected);
     const Replacement replacement {engine.DeviceGeneration(), asset.gpuRevision};
-    auto              uploaded = UploadImpl(assets, *engine.Graphics(), document, options, &replacement);
+    auto              uploaded = UploadImpl(assets, *engine.Graphics(), engine.Simulation(), document, options, &replacement);
     if (!uploaded)
         return std::unexpected(uploaded.error());
     // Texture IDs are renderer-scoped, not device-generation-tagged. Never

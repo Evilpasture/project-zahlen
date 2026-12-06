@@ -59,11 +59,11 @@ class VirtualMachineObject final: public COM::Implements<VirtualMachineObject, L
         return _vm.IsValid();
     }
 
-    auto ExecuteStringRaw(COM::StringView code, COM::StringView chunkName) noexcept -> COM::Result<void, Lua::Error> override {
+    auto ExecuteChunk(COM::StringView code, COM::StringView chunkName) noexcept -> COM::Result<void, Lua::Error> override {
         return ToCom(_vm.ExecuteString(std::string_view(code), std::string_view(chunkName)));
     }
 
-    auto LastErrorDetailRaw() const noexcept -> COM::Result<COM::IArrayView<char>*> override {
+    auto ReadLastErrorDetail() const noexcept -> COM::Result<COM::IArrayView<char>*> override {
         return COM::MakeCharArrayView(_vm.LastErrorDetail());
     }
 
@@ -96,7 +96,7 @@ class LuaPlugin final: public COM::Implements<LuaPlugin, COM::IAppLayer, Lua::IP
 
     // --- Lua::IPlugin --------------------------------------------------------
 
-    auto CreateVirtualMachineRaw(const COM::ChainInNode* config) noexcept -> COM::Result<Lua::IVirtualMachine*, Lua::Error> override {
+    auto AcquireVirtualMachine(const COM::ChainInNode* config) noexcept -> COM::Result<Lua::IVirtualMachine*, Lua::Error> override {
         auto budget = _defaultBudget;
         const auto checked = COM::DispatchInChain<Lua::Budget>(config, [&](const Lua::Budget& value) noexcept {
             budget = value;

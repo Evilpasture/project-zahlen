@@ -180,7 +180,7 @@ auto ApplyVmtLighting(const SourceVFS& vfs, const VMTMaterial& vmt, ResolvedSour
     desc.config.roughness = vmt.Has("$phong") ? 0.45f : (vmt.Has("$envmap") ? 0.60f : 0.85f);
 
     if (vmt.Has("$envmap")) {
-        desc.envReflection = COM::MaterialEnvironmentReflectionDesc {
+        desc.envReflection = COM::Material::EnvironmentReflection {
             .environmentReflectionFactor    = std::clamp((vmt.envMapTint.x + vmt.envMapTint.y + vmt.envMapTint.z) / 3.0f, 0.0f, 1.0f),
             .environmentReflectionEnabled   = true,
             .environmentReflectionAlphaMask = vmt.baseAlphaEnvMapMask,

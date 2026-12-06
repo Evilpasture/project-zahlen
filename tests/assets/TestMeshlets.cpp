@@ -51,14 +51,14 @@ std::vector<uint32_t> MakeGridIndices() {
     return out;
 }
 
-// Bit-exact comparison of the three logical meshlet streams. MeshletDesc consists
+// Bit-exact comparison of the three logical meshlet streams. Render::Meshlet consists
 // of 15 contiguous 32-bit fields (60 bytes, zero padding), so memcmp pins both
 // exact float bit patterns and cooked .zmesh reproducibility.
 bool StreamsEqual(const ZHLN::MeshletBuildResult& a, const ZHLN::MeshletBuildResult& b) {
     if (a != b) {
         return false;
     }
-    return std::memcmp(a.meshlets.data(), b.meshlets.data(), a.meshlets.size() * sizeof(ZHLN::MeshletDesc)) == 0 &&
+    return std::memcmp(a.meshlets.data(), b.meshlets.data(), a.meshlets.size() * sizeof(ZHLN::Render::Meshlet)) == 0 &&
            std::memcmp(a.vertices.data(), b.vertices.data(), a.vertices.size() * sizeof(uint32_t)) == 0 &&
            std::memcmp(a.triangles.data(), b.triangles.data(), a.triangles.size()) == 0;
 }

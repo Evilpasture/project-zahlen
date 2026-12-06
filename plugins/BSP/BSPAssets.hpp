@@ -6,6 +6,7 @@
 #include "SourceVFS.hpp"
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
+#include <Zahlen/COM/ISimulation.hpp>
 #include <expected>
 #include <span>
 #include <string>
@@ -47,10 +48,11 @@ struct PreparedAssets {
 // ClearCache even if a later registration fails. Upload documents explicitly so
 // a failed submodel never hides ownership of earlier successful imports.
 [[nodiscard]] auto UploadAsset(
-    COM::IAssetLibrary&     assets,
-    COM::IGraphicsDevice&   graphics,
-    const SourceVFS&        source,
-    const AssetDocument& document,
-    const AssetOptions&  options = {}
+    COM::IAssetLibrary&   assets,
+    COM::IGraphicsDevice& graphics,
+    COM::ISimulation*     simulation,
+    const SourceVFS&      source,
+    const AssetDocument&  document,
+    const AssetOptions&   options = {}
 ) -> std::expected<SourceAsset, Error>;
 } // namespace ZHLN::BSP

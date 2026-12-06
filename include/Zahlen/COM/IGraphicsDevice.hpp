@@ -53,14 +53,14 @@ static_assert(AuditInterfaceABI<ICapturedFrame>(), "ICapturedFrame violates the 
 // extension slices, and texture sampler / UV-transform overrides.
 struct IMaterialView : IObject {
     [[nodiscard]] virtual MaterialConfig                    Config() const noexcept = 0;
-    [[nodiscard]] virtual MaterialClearcoatDesc             Clearcoat() const noexcept = 0;
-    [[nodiscard]] virtual MaterialTransmissionDesc          Transmission() const noexcept = 0;
-    [[nodiscard]] virtual MaterialIridescenceDesc           Iridescence() const noexcept = 0;
-    [[nodiscard]] virtual MaterialSheenDesc                 Sheen() const noexcept = 0;
-    [[nodiscard]] virtual MaterialAnisotropyDesc            Anisotropy() const noexcept = 0;
-    [[nodiscard]] virtual MaterialSpecularDesc              Specular() const noexcept = 0;
-    [[nodiscard]] virtual MaterialBakedLightingDesc         BakedLighting() const noexcept = 0;
-    [[nodiscard]] virtual MaterialEnvironmentReflectionDesc EnvironmentReflection() const noexcept = 0;
+    [[nodiscard]] virtual Material::Clearcoat             Clearcoat() const noexcept = 0;
+    [[nodiscard]] virtual Material::Transmission          Transmission() const noexcept = 0;
+    [[nodiscard]] virtual Material::Iridescence           Iridescence() const noexcept = 0;
+    [[nodiscard]] virtual Material::Sheen                 Sheen() const noexcept = 0;
+    [[nodiscard]] virtual Material::Anisotropy            Anisotropy() const noexcept = 0;
+    [[nodiscard]] virtual Material::Specular              Specular() const noexcept = 0;
+    [[nodiscard]] virtual Material::BakedLighting         BakedLighting() const noexcept = 0;
+    [[nodiscard]] virtual Material::EnvironmentReflection EnvironmentReflection() const noexcept = 0;
     [[nodiscard]] virtual Span<const MaterialSlotSampler>   Samplers() const noexcept = 0;
     [[nodiscard]] virtual Span<const MaterialSlotTransform> Transforms() const noexcept = 0;
 
@@ -83,23 +83,23 @@ struct IGraphicsDevice : IObject {
     // aggregates into the COM vtable.
     virtual void                                       ApplySettings(Span<const SettingEntry> entries) noexcept = 0;
     [[nodiscard]] virtual Option<SettingEntry>         GetSetting(uint64_t keyHash) const noexcept = 0;
-    [[nodiscard]] virtual IArrayView<SettingEntry>*    SnapshotSettingsRaw() const noexcept = 0;
+    [[nodiscard]] virtual IArrayView<SettingEntry>*    ReadSettingsSnapshot() const noexcept = 0;
 
     // Vendor pipeline binaries (VK_KHR_pipeline_binary) for the host to persist
     // wherever it keeps such things. A pull getter and not a sink: this is a
     // cache, not an emergency, and the host decides when the engine goes away --
     // so one call before dropping it is all that is needed. Empty when the
     // device offers no binaries; after teardown there is nothing left to pull.
-    [[nodiscard]] virtual Result<IArrayView<uint8_t>*> PipelineBinaryDataRaw() const noexcept = 0;
+    [[nodiscard]] virtual Result<IArrayView<uint8_t>*> ReadPipelineBinaryData() const noexcept = 0;
 
     [[nodiscard]] virtual Result<BufferID> AllocateBuffer(BufferUsage usage, size_t byteSize,
                                                           uint32_t stride) noexcept = 0;
     [[nodiscard]] virtual Result<BufferID> CreateBuffer(BufferUsage usage, Span<const std::byte> data,
                                                         uint32_t stride) noexcept = 0;
-    // Packs caller-cooked MeshletDesc records into the renderer's private GPU
+    // Packs caller-cooked Render::Meshlet records into the renderer's private GPU
     // meshlet storage layout. Cooking stays above the engine; the device only
     // validates, packs, and uploads the storage buffer.
-    [[nodiscard]] virtual Result<BufferID> CreateMeshletBuffer(Span<const MeshletDesc> meshlets) noexcept = 0;
+    [[nodiscard]] virtual Result<BufferID> CreateMeshletBuffer(Span<const Render::Meshlet> meshlets) noexcept = 0;
     virtual void                           DestroyBuffer(BufferID handle) noexcept = 0;
     virtual Result<void>                   UpdateBuffer(BufferID handle, Span<const std::byte> data) noexcept = 0;
 
@@ -115,12 +115,12 @@ struct IGraphicsDevice : IObject {
     // MaterialID. CreateMaterial allocates a fresh unique MaterialID from any
     // combination of MaterialDescriptorSlice nodes. RegisterMaterial binds or
     // updates a caller-chosen MaterialID from the same slices. GetMaterial
-    // returns the core MaterialConfig; InspectMaterialRaw returns a refcounted
+    // returns the core MaterialConfig; AcquireMaterialView returns a refcounted
     // IMaterialView exposing every PBR extension slice and sampler/UV override.
     virtual Result<MaterialID>                   CreateMaterial(const ChainInNode* descChain) noexcept = 0;
     virtual Result<void>                         RegisterMaterial(MaterialID id, const ChainInNode* descChain) noexcept = 0;
     [[nodiscard]] virtual Result<MaterialConfig> GetMaterial(MaterialID id) const noexcept = 0;
-    [[nodiscard]] virtual Result<IMaterialView*> InspectMaterialRaw(MaterialID id) const noexcept = 0;
+    [[nodiscard]] virtual Result<IMaterialView*> AcquireMaterialView(MaterialID id) const noexcept = 0;
     virtual void                                 UnregisterMaterial(MaterialID id) noexcept = 0;
 
     // An acceleration structure over buffers the caller already owns. The
@@ -150,7 +150,7 @@ struct IGraphicsDevice : IObject {
 
     // Captures the last rendered frame into an engine-owned refcounted snapshot
     // (one GPU readback, carrying both CaptureInfo metadata and RGBA/HDR bytes).
-    [[nodiscard]] virtual Result<ICapturedFrame*> CaptureFrameRaw() noexcept = 0;
+    [[nodiscard]] virtual Result<ICapturedFrame*> AcquireCapturedFrame() noexcept = 0;
 
     [[nodiscard]] virtual Option<float> PacedDeltaTime() const noexcept = 0;
 
@@ -236,15 +236,15 @@ struct IGraphicsDevice : IObject {
     }
 
     [[nodiscard]] auto SnapshotSettingsView() const noexcept -> Ref<IArrayView<SettingEntry>> {
-        return AdoptArrayView<SettingEntry>(SnapshotSettingsRaw());
+        return AdoptArrayView<SettingEntry>(ReadSettingsSnapshot());
     }
 
     [[nodiscard]] auto SnapshotSettings() const -> std::vector<SettingEntry> {
-        return CollectArrayView<SettingEntry>(SnapshotSettingsRaw());
+        return CollectArrayView<SettingEntry>(ReadSettingsSnapshot());
     }
 
     [[nodiscard]] auto PipelineBinaryData() const -> std::expected<std::vector<uint8_t>, Error> {
-        return CollectArrayView<uint8_t>(PipelineBinaryDataRaw());
+        return CollectArrayView<uint8_t>(ReadPipelineBinaryData());
     }
 
     [[nodiscard]] auto Info() const noexcept -> GraphicsDeviceInfo {
@@ -268,7 +268,7 @@ struct IGraphicsDevice : IObject {
     }
 
     [[nodiscard]] auto InspectMaterial(MaterialID id) const noexcept -> std::expected<Ref<IMaterialView>, Error> {
-        const Result<IMaterialView*> inspected = InspectMaterialRaw(id);
+        const Result<IMaterialView*> inspected = AcquireMaterialView(id);
         if (!inspected.HasValue()) return std::unexpected(inspected.Error());
         if (inspected.Value() == nullptr) return std::unexpected(Error::NullArgument);
         return Ref<IMaterialView>::Adopt(inspected.Value());
@@ -279,7 +279,7 @@ struct IGraphicsDevice : IObject {
     }
 
     [[nodiscard]] auto CaptureFrame() noexcept -> std::expected<Ref<ICapturedFrame>, Error> {
-        const Result<ICapturedFrame*> captured = CaptureFrameRaw();
+        const Result<ICapturedFrame*> captured = AcquireCapturedFrame();
         if (!captured.HasValue()) return std::unexpected(captured.Error());
         if (captured.Value() == nullptr) return std::unexpected(Error::NullArgument);
         return Ref<ICapturedFrame>::Adopt(captured.Value());

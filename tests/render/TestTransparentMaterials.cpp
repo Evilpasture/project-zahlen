@@ -316,7 +316,7 @@ struct TransparentMaterialsTestSuite {
                     .albedoMap   = mask,
                     .alphaMode   = ZHLN::COM::AlphaMode::Mask
                 },
-                ZHLN::COM::MaterialTransmissionDesc {.transmissionMap = transmission, .transmissionFactor = 1.0f}
+                ZHLN::COM::Material::Transmission {.transmissionMap = transmission, .transmissionFactor = 1.0f}
             );
             if (!wallMat || !paneMat) {
                 return std::unexpected(TransparentMaterialError::MaterialCreationFailed);

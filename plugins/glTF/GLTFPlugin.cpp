@@ -123,6 +123,7 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, COM::IAppLayer, COM:
         COM::IAssetFileProvider*   files,
         COM::IAssetLibrary*        assets,
         COM::IGraphicsDevice*      graphics,
+        COM::ISimulation*          simulation,
         COM::Span<const std::byte> bytes,
         COM::StringView            virtualPath,
         const COM::ChainInNode*    options
@@ -156,7 +157,7 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, COM::IAppLayer, COM:
         if (!doc) {
             return ToImportError(doc.error());
         }
-        const auto uploaded = GLTF::Upload(*assets, *graphics, *doc, uploadOpts);
+        const auto uploaded = GLTF::Upload(*assets, *graphics, simulation, *doc, uploadOpts);
         if (!uploaded) {
             return ToImportError(uploaded.error());
         }
@@ -168,6 +169,7 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, COM::IAppLayer, COM:
         COM::IAssetFileProvider* files,
         COM::IAssetLibrary*      assets,
         COM::IGraphicsDevice*    graphics,
+        COM::ISimulation*        simulation,
         COM::StringView          virtualPath,
         const COM::ChainInNode*  options
     ) noexcept -> COM::Result<uint64_t, COM::AssetImportError> override {
@@ -188,7 +190,7 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, COM::IAppLayer, COM:
         if (!doc) {
             return ToImportError(doc.error());
         }
-        const auto uploaded = GLTF::Upload(*assets, *graphics, *doc, uploadOpts);
+        const auto uploaded = GLTF::Upload(*assets, *graphics, simulation, *doc, uploadOpts);
         if (!uploaded) {
             return ToImportError(uploaded.error());
         }

@@ -1370,7 +1370,7 @@ auto DecodeImpl(std::span<const uint8_t> bytes, std::string_view virtualPath, Im
             };
             if (primJob.clearcoatFactor > 0.0f || primJob.clearcoatRoughnessFactor > 0.0f || primJob.clearcoatImage != nullptr ||
                 primJob.clearcoatRoughnessImage != nullptr || primJob.clearcoatNormalImage != nullptr) {
-                primitive.material.clearcoat = COM::MaterialClearcoatDesc {
+                primitive.material.clearcoat = COM::Material::Clearcoat {
                     .clearcoatFactor          = primJob.clearcoatFactor,
                     .clearcoatRoughnessFactor = primJob.clearcoatRoughnessFactor,
                     .clearcoatNormalScale     = primJob.clearcoatNormalScale,
@@ -1378,7 +1378,7 @@ auto DecodeImpl(std::span<const uint8_t> bytes, std::string_view virtualPath, Im
             }
             if (primJob.transmissionFactor > 0.0f || primJob.volumeThicknessM > 0.0f || primJob.ior != 1.5f ||
                 primJob.transmissionImage != nullptr || primJob.volumeThicknessImage != nullptr) {
-                primitive.material.transmission = COM::MaterialTransmissionDesc {
+                primitive.material.transmission = COM::Material::Transmission {
                     .transmissionFactor = primJob.transmissionFactor,
                     .volumeThicknessM   = primJob.volumeThicknessM,
                     .ior                = primJob.ior,
@@ -1386,7 +1386,7 @@ auto DecodeImpl(std::span<const uint8_t> bytes, std::string_view virtualPath, Im
             }
             if (primJob.iridescenceFactor > 0.0f || primJob.filmThicknessNm > 0.0f || primJob.filmThicknessMinNm > 0.0f ||
                 primJob.iridescenceImage != nullptr || primJob.filmThicknessImage != nullptr) {
-                primitive.material.iridescence = COM::MaterialIridescenceDesc {
+                primitive.material.iridescence = COM::Material::Iridescence {
                     .iridescenceFactor  = primJob.iridescenceFactor,
                     .filmThicknessNm    = primJob.filmThicknessNm,
                     .filmThicknessMinNm = primJob.filmThicknessMinNm,
@@ -1394,19 +1394,19 @@ auto DecodeImpl(std::span<const uint8_t> bytes, std::string_view virtualPath, Im
             }
             if (primJob.sheenColorFactor[0] > 0.0f || primJob.sheenColorFactor[1] > 0.0f || primJob.sheenColorFactor[2] > 0.0f ||
                 primJob.sheenRoughnessFactor > 0.0f || primJob.sheenColorImage != nullptr || primJob.sheenRoughnessImage != nullptr) {
-                primitive.material.sheen = COM::MaterialSheenDesc {
+                primitive.material.sheen = COM::Material::Sheen {
                     .sheenColorFactor     = {primJob.sheenColorFactor[0], primJob.sheenColorFactor[1], primJob.sheenColorFactor[2]},
                     .sheenRoughnessFactor = primJob.sheenRoughnessFactor,
                 };
             }
             if (primJob.anisotropyStrength > 0.0f || primJob.anisotropyRotation != 0.0f || primJob.anisotropyImage != nullptr) {
-                primitive.material.anisotropy = COM::MaterialAnisotropyDesc {
+                primitive.material.anisotropy = COM::Material::Anisotropy {
                     .anisotropyStrength = primJob.anisotropyStrength,
                     .anisotropyRotation = primJob.anisotropyRotation,
                 };
             }
             if (primJob.specularEnabled) {
-                primitive.material.specular = COM::MaterialSpecularDesc {
+                primitive.material.specular = COM::Material::Specular {
                     .specularColorFactor = {primJob.specularColorFactor[0], primJob.specularColorFactor[1], primJob.specularColorFactor[2]},
                     .specularFactor      = primJob.specularFactor,
                     .specularTexMode     = primJob.specularTexMode,

@@ -118,8 +118,8 @@ my %FIRST_PARTY = (
     AudioAttenuationModel => ['include/Zahlen/Audio/AudioTypes.hpp'],
     AudioPlaybackMode     => ['include/Zahlen/Audio/AudioTypes.hpp'],
     AudioReverbPreset     => ['include/Zahlen/Audio/AudioTypes.hpp'],
-    AudioAttenuationDesc  => ['include/Zahlen/Audio/AudioTypes.hpp'],
-    AudioOcclusionDesc    => ['include/Zahlen/Audio/AudioTypes.hpp'],
+    'ZHLN::Audio::Attenuation' => ['include/Zahlen/Audio/AudioTypes.hpp'],
+    'ZHLN::Audio::Occlusion'   => ['include/Zahlen/Audio/AudioTypes.hpp'],
     AudioReverbConfig     => ['include/Zahlen/Audio/AudioTypes.hpp'],
     AudioWaveformType     => ['include/Zahlen/Audio/AudioTypes.hpp'],
     AudioFilterType       => ['include/Zahlen/Audio/AudioTypes.hpp'],
@@ -147,7 +147,7 @@ my %FIRST_PARTY = (
     CSGModifier      => ['include/Zahlen/Render/Types.hpp'],
     # Meshlet contract
     MeshletBuildResult => ['include/Zahlen/Render/Meshlet.hpp'],
-    MeshletDesc      => ['include/Zahlen/Render/Meshlet.hpp'],
+    'ZHLN::Render::Meshlet' => ['include/Zahlen/Render/Meshlet.hpp'],
     kMeshletMaxVertices => ['include/Zahlen/Render/Meshlet.hpp'],
     kMeshletMaxTriangles => ['include/Zahlen/Render/Meshlet.hpp'],
     kMeshletConeWeight => ['include/Zahlen/Render/Meshlet.hpp'],
@@ -158,7 +158,9 @@ my %FIRST_PARTY = (
     # The two enums answer to the C++/COM ABI and live with the type they
     # describe, not in a shader-ABI header.
     LightType        => ['include/Zahlen/Render/Types.hpp'],
-    ParticleAlignment => ['include/Zahlen/Render/ParticleEmitterDesc.hpp'],
+    ParticleAlignment => ['include/Zahlen/Render/ParticleEmitter.hpp'],
+    'ZHLN::Particles::Emitter'     => ['include/Zahlen/Render/ParticleEmitter.hpp'],
+    'ZHLN::Particles::MeshEmitter' => ['include/Zahlen/Render/ParticleEmitter.hpp'],
     QualityLevel     => ['include/Zahlen/Render/GraphicsSettings.hpp'],
     AAMode           => ['include/Zahlen/Render/GraphicsSettings.hpp'],
     AAState          => ['include/Zahlen/Render/GraphicsSettings.hpp'],
@@ -248,7 +250,21 @@ my %FIRST_PARTY = (
     'ZHLN::COM::IServiceRegistry'    => ['include/Zahlen/COM/IServiceRegistry.hpp'],
     'ZHLN::COM::ServiceRegistryError' => ['include/Zahlen/COM/IServiceRegistry.hpp'],
     'ZHLN::COM::ServiceRegisterFlags' => ['include/Zahlen/COM/IServiceRegistry.hpp'],
+    'ZHLN::ECS::ComponentSlice'      => ['include/Zahlen/ECS/ComponentSlice.hpp'],
+    'ZHLN::COM::ComponentSlice'      => ['include/Zahlen/COM/IEntities.hpp'],
+    'ZHLN::FrameDt'                  => ['include/Zahlen/Engine/FrameTypes.hpp', 'src/engine/Frame.hpp'],
+    'ZHLN::FrameAlpha'               => ['include/Zahlen/Engine/FrameTypes.hpp', 'src/engine/Frame.hpp'],
+    'ZHLN::FrameIndex'               => ['include/Zahlen/Engine/FrameTypes.hpp', 'src/engine/Frame.hpp'],
+    'ZHLN::COM::ICommandBuffer'      => ['include/Zahlen/COM/ICommandBuffer.hpp'],
+    'ZHLN::COM::IEventBus'           => ['include/Zahlen/COM/IEventBus.hpp'],
+    'ZHLN::COM::ISystemScheduler'        => ['include/Zahlen/COM/ISystemScheduler.hpp'],
+    'ZHLN::COM::System::Error'           => ['include/Zahlen/COM/ISystemScheduler.hpp'],
+    'ZHLN::COM::System::Spec'            => ['include/Zahlen/COM/ISystemScheduler.hpp'],
+    'ZHLN::COM::System::RunContext'      => ['include/Zahlen/COM/ISystemScheduler.hpp'],
+    'ZHLN::COM::System::ComponentAccess' => ['include/Zahlen/COM/ISystemScheduler.hpp'],
+    'ZHLN::COM::System::EventAccess'     => ['include/Zahlen/COM/ISystemScheduler.hpp'],
     'ZHLN::ScopedService'            => ['toolkit/Services/ScopedService.hpp'],
+    'ZHLN::ScopedSystem'             => ['toolkit/ECS/ScopedSystem.hpp'],
     'ZHLN::COM::PrefabInfo'          => ['include/Zahlen/COM/IAssetLibrary.hpp'],
     'ZHLN::COM::EnvironmentImageInfo' => ['include/Zahlen/COM/IAssetLibrary.hpp'],
     ParseCli           => ['extensions/CommandLine/CommandLine.hpp'],
@@ -305,7 +321,7 @@ my @SKIP_PREFIXES = ('src/vulkan/');
 # be found by looking for the names that exist, so a leftover
 # `#include "Types.hpp"` resolves nowhere and is indistinguishable from an
 # external header by spelling alone.
-my %RETIRED_HEADERS = map { $_ => 1 } ('Types.hpp', 'COMTypes.hpp', 'ExplosionHost.hpp', 'LightningHost.hpp', 'TerrainHost.hpp', 'AnimationContext.hpp', 'CrashState.hpp', 'CrashObservers.hpp', 'Pair.hpp', 'NativeSurfaceInternal.hpp', 'ValueTypes.hpp', 'SpawnParams.hpp');
+my %RETIRED_HEADERS = map { $_ => 1 } ('Types.hpp', 'COMTypes.hpp', 'ExplosionHost.hpp', 'LightningHost.hpp', 'TerrainHost.hpp', 'AnimationContext.hpp', 'CrashState.hpp', 'CrashObservers.hpp', 'Pair.hpp', 'NativeSurfaceInternal.hpp', 'ValueTypes.hpp', 'SpawnParams.hpp', 'ParticleEmitterDesc.hpp', 'SystemBinder.hpp');
 
 # Every tracked name in one alternation, so a file is scanned once for all of
 # them rather than once per symbol. Longest first: with word boundaries a

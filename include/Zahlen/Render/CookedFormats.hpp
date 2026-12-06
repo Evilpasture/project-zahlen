@@ -26,7 +26,7 @@ struct CookedTextureHeader {
 
 // Version 8 payload: positions[vertexCount], tangentFrames[vertexCount],
 // surfaces[vertexCount], optional skins[vertexCount], indices[indexCount],
-// then the three logical meshlet streams (MeshletDesc[meshletCount],
+// then the three logical meshlet streams (Render::Meshlet[meshletCount],
 // meshletVertices[meshletVertexCount], meshletTriangles[meshletTriByteCount]).
 // All vertices use independent SoA buffers.
 struct CookedMeshHeader {

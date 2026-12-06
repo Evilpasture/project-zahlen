@@ -735,7 +735,7 @@ auto main(int argc, char* argv[]) -> int {
     if (auto decoded = ZHLN::GLTF::Read(files, rigVirtualPath)) {
         for (const auto& warning : decoded->warnings)
             ZHLN::Log<ZHLN::LogSeverity::Warning>("glTF: {}", warning);
-        if (auto uploaded = ZHLN::GLTF::Upload(*ZHLN::Assets::EnsureAssetLibrary(*engine), *engine->Graphics(), *decoded)) {
+        if (auto uploaded = ZHLN::GLTF::Upload(*ZHLN::Assets::EnsureAssetLibrary(*engine), *engine->Graphics(), engine->Simulation(), *decoded)) {
             prefabDoc   = std::move(*decoded);
             prefabAsset = std::move(*uploaded);
             rigInfo     = ZHLN::Animation::LoadPrefabRig(*ZHLN::Assets::EnsureAssetLibrary(*engine), ZHLN::AssetID {prefabAsset.hash});

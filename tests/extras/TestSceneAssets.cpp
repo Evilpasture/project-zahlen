@@ -326,15 +326,16 @@ struct SceneAssetsSuite {
 
             class SceneMockImporter final: public COM::Implements<SceneMockImporter, COM::IAssetImporter> {
               public:
-                uint32_t loadCount    = 0;
-                bool     forwardedOpt = false;
+                uint32_t loadCount          = 0;
+                bool     forwardedOpt       = false;
+                bool     receivedSimulation = false;
 
                 auto FormatName() const noexcept -> COM::StringView override {
                     return COM::StringView("scenemock");
                 }
 
                 auto LoadFromBytes(
-                    COM::IAssetFileProvider*, COM::IAssetLibrary*, COM::IGraphicsDevice*, COM::Span<const std::byte>, COM::StringView, const COM::ChainInNode*
+                    COM::IAssetFileProvider*, COM::IAssetLibrary*, COM::IGraphicsDevice*, COM::ISimulation*, COM::Span<const std::byte>, COM::StringView, const COM::ChainInNode*
                 ) noexcept -> COM::Result<uint64_t, COM::AssetImportError> override {
                     return COM::AssetImportError::UnsupportedFeature;
                 }
@@ -343,12 +344,15 @@ struct SceneAssetsSuite {
                     COM::IAssetFileProvider* files,
                     COM::IAssetLibrary*      assets,
                     COM::IGraphicsDevice*    graphics,
+                    COM::ISimulation*        simulation,
                     COM::StringView          virtualPath,
                     const COM::ChainInNode*  options
                 ) noexcept -> COM::Result<uint64_t, COM::AssetImportError> override {
                     if (files == nullptr || assets == nullptr || graphics == nullptr)
                         return COM::AssetImportError::InvalidArgument;
                     ++loadCount;
+                    if (simulation != nullptr)
+                        receivedSimulation = true;
                     const auto optRes = COM::DispatchInChain<COM::AssetImportOptions>(options, [&](const COM::AssetImportOptions& opt) noexcept {
                         if (!opt.buildBLAS)
                             forwardedOpt = true;
@@ -422,6 +426,7 @@ struct SceneAssetsSuite {
             ExpectTrue(inst.has_value());
             ExpectEq(importer->loadCount, uint32_t {1});
             ExpectTrue(importer->forwardedOpt);
+            ExpectTrue(importer->receivedSimulation);
             if (inst.has_value() && ExpectTrue(!inst->entities.empty())) {
                 const auto* name = engine->Entities()->Get<Components::NameComponent>(inst->entities[0]);
                 ExpectTrue(name != nullptr && std::string_view(name->name) == "autoloaded_prop");
@@ -706,7 +711,7 @@ struct SceneAssetsSuite {
             auto engine  = std::move(session.engine);
 
             auto lifecycle = COM::Ref<COM::IEntityLifecycle>::Adopt(
-                static_cast<COM::IEntityLifecycle*>(engine->QueryRaw(COM::InterfaceIdOf<COM::IEntityLifecycle>()))
+                static_cast<COM::IEntityLifecycle*>(engine->QueryInterface(COM::InterfaceIdOf<COM::IEntityLifecycle>()))
             );
             if (!ExpectTrue(static_cast<bool>(lifecycle)))
                 return {};
@@ -897,7 +902,7 @@ struct SceneAssetsSuite {
 
             // Inline MaterialConfig spawn slice is no longer accepted (prevents untracked leaks).
             const auto inlineCfg = COM::MaterialConfig::Basic({0.2f, 0.3f, 0.4f, 1.0f});
-            ExpectTrue(assets.InstantiateRaw(hashA, COM::InChain(inlineCfg)) == nullptr);
+            ExpectTrue(assets.Instantiate(hashA, COM::InChain(inlineCfg)) == nullptr);
 
             // Static spawn with forwarded physics modifier slice (CollisionFilter + Sensor) works end-to-end.
             const auto sensorSpawn = assets.InstantiateStatic(

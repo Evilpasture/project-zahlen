@@ -93,7 +93,7 @@ void AudioSystem(
         }
 
         if (src.voiceID == VoiceID {} && src.playOnStart && src.clip.IsValid()) {
-            const VoiceDesc desc {
+            const Audio::Voice desc {
                 .bus          = src.bus,
                 .playbackMode = src.playbackMode,
                 .spatialized  = src.isSpatialized,

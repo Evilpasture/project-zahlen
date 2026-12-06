@@ -218,7 +218,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
         }
         PublishLogicComponents(Sim(), Registry());
     }
-    [[nodiscard]] void* BorrowRaw(InterfaceID id, uint64_t contractHash) noexcept override {
+    [[nodiscard]] void* Borrow(InterfaceID id, uint64_t contractHash) noexcept override {
         if (id == InterfaceIdOf<ILogger>() && contractHash == ContractHashOf<ILogger>()) {
             return m_logger.Get();
         }
@@ -280,18 +280,33 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
     bool IsEngineComponent(StringView name) const noexcept override {
         return Registry().IsPublishedComponent(SafeView(name));
     }
-    void* AttachRaw(Entity e, StringView name, uint32_t size, uint32_t alignment, uint64_t layoutHash) noexcept override {
+    void* Attach(Entity e, StringView name, uint32_t size, uint32_t alignment, uint64_t layoutHash) noexcept override {
         return Registry().AttachRaw(e, SafeView(name), size, alignment, layoutHash);
     }
-    bool DetachRaw(Entity e, StringView name) noexcept override {
+    bool Detach(Entity e, StringView name) noexcept override {
         return Registry().DetachRaw(e, SafeView(name));
     }
-    void* GetRaw(Entity e, StringView name) const noexcept override {
+    void* Get(Entity e, StringView name) const noexcept override {
         return Registry().GetRaw(e, SafeView(name));
     }
-    IArrayView<Entity>* EntitiesWithRaw(StringView name) const noexcept override {
+    IArrayView<Entity>* ListEntitiesWith(StringView name) const noexcept override {
         const auto matching = Registry().EntitiesWithRaw(SafeView(name));
         return MakeArrayViewCopy<Entity>(matching);
+    }
+    Result<ComponentSlice> Slice(
+        StringView name, uint32_t size, uint32_t alignment, uint64_t layoutHash, bool writable
+    ) const noexcept override {
+        const ECS::RawSliceResult raw = Registry().SliceRaw(SafeView(name), size, alignment, layoutHash, writable);
+        switch (raw.status) {
+            case ECS::RawSlotStatus::Ok:
+                return raw.slice;
+            case ECS::RawSlotStatus::LayoutMismatch:
+                return Error::LayoutMismatch;
+            case ECS::RawSlotStatus::NotAccessible:
+            case ECS::RawSlotStatus::InvalidArgument:
+            default:
+                return Error::InvalidArgument;
+        }
     }
     // ------------------------------------------------------------ ISimulation
     [[nodiscard]] Result<Physics::CollisionShapeID> CreateTriangleMeshShape(
@@ -320,7 +335,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
         return Sim().Raycast(origin, direction, maxDistance, ignore);
     }
 
-    [[nodiscard]] Result<Physics::ShapeCastResult> ShapecastRaw(
+    [[nodiscard]] Result<Physics::ShapeCastResult> Shapecast(
         const ChainInNode* shapeChain, DVec3 position, Quat rotation, FVec3 direction, float maxDistance,
         Physics::BodyID ignore
     ) const noexcept override {
@@ -330,11 +345,11 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
         return Sim().ShapecastVariant(parsed.Value(), position, rotation, direction, maxDistance, ignore);
     }
 
-    [[nodiscard]] IArrayView<Physics::BodyID>* BodiesInSphereRaw(DVec3 center, float radius) const noexcept override {
+    [[nodiscard]] IArrayView<Physics::BodyID>* QueryBodiesInSphere(DVec3 center, float radius) const noexcept override {
         return MakeArrayView<Physics::BodyID>(Sim().OverlapSphere(center, radius));
     }
 
-    [[nodiscard]] Result<IArrayView<Physics::BodyID>*> OverlapRaw(
+    [[nodiscard]] Result<IArrayView<Physics::BodyID>*> Overlap(
         const ChainInNode* shapeChain, DVec3 position, Quat rotation
     ) const noexcept override {
         const auto parsed = ParseConvexShapeChain(shapeChain);
@@ -413,7 +428,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
         Sim().SetPose(body, position);
     }
 
-    Result<Physics::ConstraintID> CreateConstraintRaw(
+    Result<Physics::ConstraintID> CreateConstraint(
         Physics::BodyID body1, Physics::BodyID body2, const ChainInNode* constraintChain
     ) noexcept override {
         const auto parsed = ParseConstraintChain(constraintChain);
@@ -468,7 +483,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
         Sim().Step(deltaTime);
     }
 
-    Result<Physics::StaticBodyID> CreateStaticBodyRaw(const ChainInNode* shapeChain) noexcept override {
+    Result<Physics::StaticBodyID> CreateStaticBody(const ChainInNode* shapeChain) noexcept override {
         if (shapeChain == nullptr) return Error::NullArgument;
 
         Physics::Pose                        pose {};
@@ -535,7 +550,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
         );
     }
 
-    Result<Physics::KinematicBodyID> CreateKinematicBodyRaw(const ChainInNode* shapeChain) noexcept override {
+    Result<Physics::KinematicBodyID> CreateKinematicBody(const ChainInNode* shapeChain) noexcept override {
         if (shapeChain == nullptr) return Error::NullArgument;
 
         Physics::Pose                        pose {};
@@ -592,7 +607,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
         );
     }
 
-    Result<Physics::DynamicBodyID> CreateDynamicBodyRaw(const ChainInNode* shapeChain) noexcept override {
+    Result<Physics::DynamicBodyID> CreateDynamicBody(const ChainInNode* shapeChain) noexcept override {
         if (shapeChain == nullptr) return Error::NullArgument;
 
         Physics::Pose                        pose {};
@@ -652,7 +667,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
         );
     }
 
-    Result<Physics::CharacterID> CreateCharacterRaw(const ChainInNode* shapeChain) noexcept override {
+    Result<Physics::CharacterID> CreateCharacter(const ChainInNode* shapeChain) noexcept override {
         if (shapeChain == nullptr) {
             // Historical default: capsule hull at the origin.
             const auto created = Sim().CreateCharacter(
@@ -723,7 +738,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
         return SimulationTriggerBridge::ResolveBodyEntity(Registry(), body);
     }
 
-    [[nodiscard]] IArrayView<Physics::ContactEvent>* ContactEventsRaw() const noexcept override {
+    [[nodiscard]] IArrayView<Physics::ContactEvent>* ReadContactEvents() const noexcept override {
         const uint32_t count = Sim().CopyContactEvents(nullptr, 0U);
         if (count == 0U) return MakeEmptyArrayView<Physics::ContactEvent>();
         std::vector<Physics::ContactEvent> out(count);
@@ -731,7 +746,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
         return MakeArrayView<Physics::ContactEvent>(std::move(out));
     }
 
-    [[nodiscard]] IArrayView<TriggerEvent>* TriggerEventsRaw() const noexcept override {
+    [[nodiscard]] IArrayView<TriggerEvent>* ReadTriggerEvents() const noexcept override {
         return SimulationTriggerBridge::CollectSimulationTriggerEvents(Sim(), Registry());
     }
 

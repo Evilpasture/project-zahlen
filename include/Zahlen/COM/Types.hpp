@@ -81,7 +81,9 @@ struct MaterialConfig {
 
 // Orthogonal material extension slices chained alongside MaterialConfig in
 // IGraphicsDevice::CreateMaterial / RegisterMaterial / GetMaterial.
-struct MaterialClearcoatDesc {
+namespace Material {
+
+struct Clearcoat {
     TextureID clearcoatMap {};
     TextureID clearcoatRoughnessMap {};
     TextureID clearcoatNormalMap {};
@@ -90,7 +92,7 @@ struct MaterialClearcoatDesc {
     float     clearcoatNormalScale     = 1.0f;
 };
 
-struct MaterialTransmissionDesc {
+struct Transmission {
     TextureID transmissionMap {};
     TextureID volumeThicknessMap {};
     float     transmissionFactor = 0.0f;
@@ -98,7 +100,7 @@ struct MaterialTransmissionDesc {
     float     ior                = 1.5f;
 };
 
-struct MaterialIridescenceDesc {
+struct Iridescence {
     TextureID iridescenceMap {};
     TextureID filmThicknessMap {};
     float     iridescenceFactor  = 0.0f;
@@ -106,20 +108,20 @@ struct MaterialIridescenceDesc {
     float     filmThicknessMinNm = 0.0f;
 };
 
-struct MaterialSheenDesc {
+struct Sheen {
     TextureID   sheenColorMap {};
     TextureID   sheenRoughnessMap {};
     ZHLN::FVec3 sheenColorFactor     {0.0f, 0.0f, 0.0f};
     float       sheenRoughnessFactor = 0.0f;
 };
 
-struct MaterialAnisotropyDesc {
+struct Anisotropy {
     TextureID anisotropyMap {};
     float     anisotropyStrength = 0.0f;
     float     anisotropyRotation = 0.0f;
 };
 
-struct MaterialSpecularDesc {
+struct Specular {
     TextureID   specularMap {};
     ZHLN::FVec3 specularColorFactor {1.0f, 1.0f, 1.0f};
     float       specularFactor      = 1.0f;
@@ -127,16 +129,18 @@ struct MaterialSpecularDesc {
     bool        specularEnabled     = true;
 };
 
-struct MaterialBakedLightingDesc {
+struct BakedLighting {
     TextureID bakedIrradianceMap {};
     float     bakedIrradianceScale = 1.0f;
 };
 
-struct MaterialEnvironmentReflectionDesc {
+struct EnvironmentReflection {
     float environmentReflectionFactor    = 1.0f;
     bool  environmentReflectionEnabled   = true;
     bool  environmentReflectionAlphaMask = false;
 };
+
+} // namespace Material
 
 struct MaterialSlotSampler {
     MaterialTextureSlot   slot    = MaterialTextureSlot::Albedo;
@@ -159,14 +163,14 @@ struct MaterialTransformOverrides {
 template <typename T>
 concept MaterialQuerySlice =
     std::same_as<std::remove_cvref_t<T>, MaterialConfig> ||
-    std::same_as<std::remove_cvref_t<T>, MaterialClearcoatDesc> ||
-    std::same_as<std::remove_cvref_t<T>, MaterialTransmissionDesc> ||
-    std::same_as<std::remove_cvref_t<T>, MaterialIridescenceDesc> ||
-    std::same_as<std::remove_cvref_t<T>, MaterialSheenDesc> ||
-    std::same_as<std::remove_cvref_t<T>, MaterialAnisotropyDesc> ||
-    std::same_as<std::remove_cvref_t<T>, MaterialSpecularDesc> ||
-    std::same_as<std::remove_cvref_t<T>, MaterialBakedLightingDesc> ||
-    std::same_as<std::remove_cvref_t<T>, MaterialEnvironmentReflectionDesc>;
+    std::same_as<std::remove_cvref_t<T>, Material::Clearcoat> ||
+    std::same_as<std::remove_cvref_t<T>, Material::Transmission> ||
+    std::same_as<std::remove_cvref_t<T>, Material::Iridescence> ||
+    std::same_as<std::remove_cvref_t<T>, Material::Sheen> ||
+    std::same_as<std::remove_cvref_t<T>, Material::Anisotropy> ||
+    std::same_as<std::remove_cvref_t<T>, Material::Specular> ||
+    std::same_as<std::remove_cvref_t<T>, Material::BakedLighting> ||
+    std::same_as<std::remove_cvref_t<T>, Material::EnvironmentReflection>;
 
 template <typename T>
 concept MaterialDescriptorSlice =
@@ -191,14 +195,14 @@ static_assert(std::is_standard_layout_v<VertexSkin> && std::is_trivially_copyabl
 
 static_assert(std::is_standard_layout_v<MaterialConfig> && std::is_trivially_copyable_v<MaterialConfig>);
 static_assert(sizeof(MaterialConfig) == 96);
-static_assert(std::is_standard_layout_v<MaterialClearcoatDesc> && std::is_trivially_copyable_v<MaterialClearcoatDesc>);
-static_assert(std::is_standard_layout_v<MaterialTransmissionDesc> && std::is_trivially_copyable_v<MaterialTransmissionDesc>);
-static_assert(std::is_standard_layout_v<MaterialIridescenceDesc> && std::is_trivially_copyable_v<MaterialIridescenceDesc>);
-static_assert(std::is_standard_layout_v<MaterialSheenDesc> && std::is_trivially_copyable_v<MaterialSheenDesc>);
-static_assert(std::is_standard_layout_v<MaterialAnisotropyDesc> && std::is_trivially_copyable_v<MaterialAnisotropyDesc>);
-static_assert(std::is_standard_layout_v<MaterialSpecularDesc> && std::is_trivially_copyable_v<MaterialSpecularDesc>);
-static_assert(std::is_standard_layout_v<MaterialBakedLightingDesc> && std::is_trivially_copyable_v<MaterialBakedLightingDesc>);
-static_assert(std::is_standard_layout_v<MaterialEnvironmentReflectionDesc> && std::is_trivially_copyable_v<MaterialEnvironmentReflectionDesc>);
+static_assert(std::is_standard_layout_v<Material::Clearcoat> && std::is_trivially_copyable_v<Material::Clearcoat>);
+static_assert(std::is_standard_layout_v<Material::Transmission> && std::is_trivially_copyable_v<Material::Transmission>);
+static_assert(std::is_standard_layout_v<Material::Iridescence> && std::is_trivially_copyable_v<Material::Iridescence>);
+static_assert(std::is_standard_layout_v<Material::Sheen> && std::is_trivially_copyable_v<Material::Sheen>);
+static_assert(std::is_standard_layout_v<Material::Anisotropy> && std::is_trivially_copyable_v<Material::Anisotropy>);
+static_assert(std::is_standard_layout_v<Material::Specular> && std::is_trivially_copyable_v<Material::Specular>);
+static_assert(std::is_standard_layout_v<Material::BakedLighting> && std::is_trivially_copyable_v<Material::BakedLighting>);
+static_assert(std::is_standard_layout_v<Material::EnvironmentReflection> && std::is_trivially_copyable_v<Material::EnvironmentReflection>);
 static_assert(std::is_standard_layout_v<MaterialSlotSampler> && std::is_trivially_copyable_v<MaterialSlotSampler>);
 static_assert(std::is_standard_layout_v<MaterialSlotTransform> && std::is_trivially_copyable_v<MaterialSlotTransform>);
 static_assert(std::is_standard_layout_v<MaterialSamplerOverrides> && std::is_trivially_copyable_v<MaterialSamplerOverrides>);

@@ -139,7 +139,7 @@ Result<void> Engine::ClearEnvironmentRadiance() noexcept {
     return Success;
 }
 
-Result<ICapturedFrame*> Engine::CaptureFrameRaw() noexcept {
+Result<ICapturedFrame*> Engine::AcquireCapturedFrame() noexcept {
     auto frame = Device().CaptureFrame();
     if (!frame) return ToComError(frame.error());
     auto* obj = new (std::nothrow) CapturedFrameCOM(std::move(*frame));
@@ -200,19 +200,19 @@ Option<SettingEntry> Engine::GetSetting(uint64_t keyHash) const noexcept {
     return FindSliceSetting(Device().GetSettings(), keyHash);
 }
 
-IArrayView<SettingEntry>* Engine::SnapshotSettingsRaw() const noexcept {
+IArrayView<SettingEntry>* Engine::ReadSettingsSnapshot() const noexcept {
     const auto packed = PackSliceSettings(Device().GetSettings());
     return MakeArrayViewCopy<SettingEntry>(packed);
 }
 
-Result<IArrayView<uint8_t>*> Engine::PipelineBinaryDataRaw() const noexcept {
+Result<IArrayView<uint8_t>*> Engine::ReadPipelineBinaryData() const noexcept {
     const std::vector<uint8_t> binaries = Device().GetPipelineBinaryData();
     return MakeArrayViewCopy<uint8_t>(binaries);
 }
 
 Result<BufferID> Engine::AllocateBuffer(BufferUsage usage, size_t byteSize, uint32_t stride) noexcept {
     if (byteSize == 0) return Error::InvalidArgument;
-    BufferDesc desc {};
+    Render::Buffer desc {};
     desc.usage  = usage;
     desc.size   = byteSize;
     desc.stride = stride;
@@ -221,7 +221,7 @@ Result<BufferID> Engine::AllocateBuffer(BufferUsage usage, size_t byteSize, uint
 
 Result<BufferID> Engine::CreateBuffer(BufferUsage usage, Span<const std::byte> initialData, uint32_t stride) noexcept {
     if (initialData.data == nullptr || initialData.size == 0) return Error::InvalidArgument;
-    BufferDesc desc {};
+    Render::Buffer desc {};
     desc.usage  = usage;
     desc.data   = std::span<const std::byte>(initialData);
     desc.size   = initialData.size;
@@ -229,10 +229,10 @@ Result<BufferID> Engine::CreateBuffer(BufferUsage usage, Span<const std::byte> i
     return Device().CreateBuffer(desc);
 }
 
-Result<BufferID> Engine::CreateMeshletBuffer(Span<const MeshletDesc> meshlets) noexcept {
+Result<BufferID> Engine::CreateMeshletBuffer(Span<const Render::Meshlet> meshlets) noexcept {
     if (!Valid(meshlets)) return Error::NullArgument;
     if (meshlets.size == 0) return Error::InvalidArgument;
-    const BufferID created = Device().CreateMeshletBuffer(std::span<const MeshletDesc>(meshlets.data, meshlets.size));
+    const BufferID created = Device().CreateMeshletBuffer(std::span<const Render::Meshlet>(meshlets.data, meshlets.size));
     if (!created.IsValid()) return Error::AllocationFailed;
     return created;
 }

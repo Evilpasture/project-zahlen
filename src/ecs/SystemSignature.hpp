@@ -93,6 +93,7 @@ struct EventParamTraits<EventWriter<T>> {
 template <auto SystemFn>
 consteval auto CollectAccessesVec() -> std::vector<ResourceAccess> {
     using Inspector = Reflect::CallableInspector<SystemFn>;
+    static_assert(!Inspector::isMemberFunction, "Unbound member functions need a receiver; use a free/static function or a callable object");
     std::vector<ResourceAccess> accesses;
 
     auto appendAccess = [&](ResourceAccess entry) {

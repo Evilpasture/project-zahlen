@@ -148,7 +148,7 @@ static_assert(std::is_standard_layout_v<InterfaceID> && std::is_trivially_copyab
 
 // Compile-time 128-bit identity of an interface: `high` hashes the canonical
 // reflected type name, and `low` hashes the full recursive virtual signature
-// and inline wire-type contract so QueryRaw rejects return-value/parameter
+// and inline wire-type contract so QueryInterface rejects return-value/parameter
 // layout drift across DSOs before any virtual call can corrupt sret.
 template <typename Iface>
 [[nodiscard]] consteval InterfaceID InterfaceIdOf() noexcept {
@@ -165,11 +165,11 @@ struct IObject {
 
     // The single virtual seam that crosses the shared library boundary. A
     // successful query has already added one reference.
-    virtual void* QueryRaw(InterfaceID id) noexcept = 0;
+    virtual void* QueryInterface(InterfaceID id) noexcept = 0;
 
     template <typename TargetInterface>
     [[nodiscard]] TargetInterface* Query() noexcept {
-        return static_cast<TargetInterface*>(QueryRaw(InterfaceIdOf<TargetInterface>()));
+        return static_cast<TargetInterface*>(QueryInterface(InterfaceIdOf<TargetInterface>()));
     }
 
 protected:

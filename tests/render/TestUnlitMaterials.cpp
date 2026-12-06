@@ -267,7 +267,7 @@ struct UnlitMaterialsTestSuite {
             const auto controlMaterial = ZHLN::Test::Scene::MakeMat(
                 *engine->Graphics(),
                 ZHLN::COM::MaterialConfig {.baseColor = {0.5f, 0.5f, 0.5f, 1.0f}, .metallic = 0.0f, .roughness = 1.0f},
-                ZHLN::COM::MaterialAnisotropyDesc {.anisotropyStrength = 1.0f}
+                ZHLN::COM::Material::Anisotropy {.anisotropyStrength = 1.0f}
             );
             if (!controlMaterial) return std::unexpected(UnlitMaterialError::MaterialCreationFailed);
             ZHLN::Test::Scene::AddBox(*engine, {0.45f, 0.45f, 0.45f}, {0.0, -1.6, 0.0}, controlMaterial);

@@ -84,11 +84,11 @@ struct ISceneService : COM::IObject {
     // Extracts a snapshot of the bound engine's authored scene content as UTF-8
     // TOML. Release any adopted Ref before unloading libzahlen_plugin_scene
     // (ExtractTOML() copies and releases immediately).
-    [[nodiscard]] virtual auto ExtractTOMLRaw() const noexcept
+    [[nodiscard]] virtual auto SerializeTOML() const noexcept
         -> COM::Result<COM::IArrayView<char>*, PluginError> = 0;
 
     [[nodiscard]] auto ExtractTOML() const -> std::expected<std::string, PluginError> {
-        const auto raw = ExtractTOMLRaw();
+        const auto raw = SerializeTOML();
         if (!raw.HasValue()) {
             return std::unexpected(raw.Error());
         }

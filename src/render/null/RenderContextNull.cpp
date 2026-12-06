@@ -11,7 +11,7 @@
 #include <Zahlen/Core/Optional.hpp>
 #include <Zahlen/Math/Geometry2D.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
-#include <Zahlen/Render/ParticleEmitterDesc.hpp>
+#include <Zahlen/Render/ParticleEmitter.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
 #include <Zahlen/Render/FrameData.hpp>
 #include <Zahlen/Render/FrameResult.hpp>
@@ -255,7 +255,7 @@ void RenderContext::UnregisterGPUMaterial(MaterialID id) noexcept {
     _impl->gpuMaterials.erase(id);
 }
 
-auto RenderContext::CreateBuffer(BufferDesc desc) -> BufferID {
+auto RenderContext::CreateBuffer(Render::Buffer desc) -> BufferID {
     const size_t byteSize = !desc.data.empty() ? desc.data.size_bytes() : desc.size;
     if (byteSize == 0) {
         return {};
@@ -265,7 +265,7 @@ auto RenderContext::CreateBuffer(BufferDesc desc) -> BufferID {
     return BufferID {id};
 }
 
-auto RenderContext::CreateMeshletBuffer(std::span<const MeshletDesc> meshlets) -> BufferID {
+auto RenderContext::CreateMeshletBuffer(std::span<const Render::Meshlet> meshlets) -> BufferID {
     if (meshlets.empty()) {
         return {};
     }
@@ -598,12 +598,12 @@ void RenderContext::DrawDecal(const DecalParams& /*params*/) noexcept {
 }
 
 void RenderContext::SubmitParticleEmitter(
-    uint64_t /*emitterId*/, uint32_t /*maxParticles*/, const ParticleEmitterDesc& /*desc*/, TextureID /*texture*/, bool /*additive*/
+    uint64_t /*emitterId*/, uint32_t /*maxParticles*/, const Particles::Emitter& /*desc*/, TextureID /*texture*/, bool /*additive*/
 ) {
 }
 
 void RenderContext::SubmitMeshParticleEmitter(
-    uint64_t /*emitterId*/, uint32_t /*maxParticles*/, const MeshParticleEmitterDesc& /*desc*/, const MeshBuffers& /*mesh*/,
+    uint64_t /*emitterId*/, uint32_t /*maxParticles*/, const Particles::MeshEmitter& /*desc*/, const MeshBuffers& /*mesh*/,
     MaterialID /*mat*/
 ) {
 }
@@ -616,7 +616,7 @@ auto RenderContext::DispatchSimulations(float /*dt*/) noexcept -> RenderResult {
 }
 
 void RenderContext::SetFrameData(
-    const Camera& /*cam*/, const FrameData& /*frame*/, const ZHLN::Mat4x4& /*shadowProjView*/, std::span<const LightDesc> /*lights*/, float /*dt*/
+    const Camera& /*cam*/, const FrameData& /*frame*/, const ZHLN::Mat4x4& /*shadowProjView*/, std::span<const Render::Light> /*lights*/, float /*dt*/
 ) noexcept {
 }
 
@@ -725,7 +725,7 @@ auto FrameScope::RenderScene(const SceneRenderPass& pass, const SceneData& scene
     if (_rc == nullptr) {
         return std::optional<FrameSkipped> {FrameSkipped {}};
     }
-    _rc->SetFrameData(pass.camera, pass.frame, pass.shadowProjView, std::span<const LightDesc> {scene.lights.data(), scene.lights.size()}, scene.dt);
+    _rc->SetFrameData(pass.camera, pass.frame, pass.shadowProjView, std::span<const Render::Light> {scene.lights.data(), scene.lights.size()}, scene.dt);
     _rc->ApplyDrawData(scene);
     return _rc->RenderScene(pass.view, pass.settings);
 }

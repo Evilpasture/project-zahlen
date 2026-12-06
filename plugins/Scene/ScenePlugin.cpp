@@ -174,7 +174,7 @@ class ScenePlugin final : public COM::Implements<ScenePlugin, COM::IAppLayer, Sc
         return InstantiateTOML(COM::StringView(text), options);
     }
 
-    auto ExtractTOMLRaw() const noexcept -> COM::Result<COM::IArrayView<char>*, Scene::PluginError> override {
+    auto SerializeTOML() const noexcept -> COM::Result<COM::IArrayView<char>*, Scene::PluginError> override {
         if (_engine == nullptr) {
             return Scene::PluginError::NotStarted;
         }

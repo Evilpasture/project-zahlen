@@ -32,9 +32,11 @@ enum class ParticleAlignment : uint8_t {
     GroundFlat,
 };
 
+namespace Particles {
+
 // One particle emitter's physics. Field for field what the update and render passes
 // need; the order here is the author's order, not the shader's.
-struct ParticleEmitterDesc {
+struct Emitter {
     ZHLN::FVec3 gravity {0.0f, -9.81f, 0.0f};
     float        drag = 0.2f;
 
@@ -68,7 +70,7 @@ struct ParticleEmitterDesc {
 
 // The same, for emitters whose particles are meshes: rotation velocities and a
 // uniform scale range stand in for the billboard sizes.
-struct MeshParticleEmitterDesc {
+struct MeshEmitter {
     ZHLN::FVec3 gravity {0.0f, -9.81f, 0.0f};
     float        drag = 0.2f;
 
@@ -93,5 +95,7 @@ struct MeshParticleEmitterDesc {
     ZHLN::FVec4 startColor {1.0f, 1.0f, 1.0f, 1.0f};
     ZHLN::FVec4 endColor {1.0f, 1.0f, 1.0f, 1.0f};
 };
+
+} // namespace Particles
 
 } // namespace ZHLN

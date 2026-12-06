@@ -196,7 +196,7 @@ void RenderContext::Impl::ClearEmitterBuffers() noexcept {
     }
 }
 
-auto RenderContext::CreateBuffer(BufferDesc desc) -> BufferID {
+auto RenderContext::CreateBuffer(Render::Buffer desc) -> BufferID {
     if (desc.usage == BufferUsage::SkinScratch) {
         const uint32_t vertexCount = desc.stride == 0 ? 0U : static_cast<uint32_t>(desc.size / desc.stride);
         return _impl->geometry.CreateSkinnedScratchBuffer(vertexCount);
@@ -228,7 +228,7 @@ auto RenderContext::CreateBuffer(BufferDesc desc) -> BufferID {
     return _impl->geometry.CreateBuffer(source, vkUsage).value_or(BufferID {});
 }
 
-auto RenderContext::CreateMeshletBuffer(std::span<const MeshletDesc> meshlets) -> BufferID {
+auto RenderContext::CreateMeshletBuffer(std::span<const Render::Meshlet> meshlets) -> BufferID {
     if (meshlets.empty()) {
         return BufferID {};
     }
@@ -265,7 +265,7 @@ auto RenderContext::UploadMeshlets(const MeshletBuildResult& built) -> MeshletSt
 void RenderContext::SubmitParticleEmitter(
     const uint64_t             emitterId,
     const uint32_t             maxParticles,
-    const ParticleEmitterDesc& desc,
+    const Particles::Emitter& desc,
     const TextureID        texture,
     const bool                 additive
 ) {
@@ -283,7 +283,7 @@ void RenderContext::SubmitParticleEmitter(
 void RenderContext::SubmitMeshParticleEmitter(
     const uint64_t                 emitterId,
     const uint32_t                 maxParticles,
-    const MeshParticleEmitterDesc& desc,
+    const Particles::MeshEmitter& desc,
     const MeshBuffers&             mesh,
     const MaterialID               mat
 ) {

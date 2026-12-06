@@ -35,10 +35,10 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
     if (!ExpectTrue(doc.has_value()))
         return {};
     doc->parts.push_back(doc->parts[0]); // two instances of one uploaded primitive
-    auto asset = GLTF::Upload(assets, gfx, *doc, {.buildBLAS = false});
+    auto asset = GLTF::Upload(assets, gfx, engine->Simulation(), *doc, {.buildBLAS = false});
     if (!ExpectTrue(asset.has_value()))
         return {};
-    auto hit = GLTF::Upload(assets, gfx, *doc, {.buildBLAS = false});
+    auto hit = GLTF::Upload(assets, gfx, engine->Simulation(), *doc, {.buildBLAS = false});
     if (ExpectTrue(hit.has_value()))
         ExpectTrue(!GLTF::RebuildGPUResources(*engine.Get(), *doc, *hit, {.buildBLAS = false}).has_value());
     ExpectTrue(gfx.AllocateJoints(7).HasValue()); // force a nonzero live palette offset
@@ -176,7 +176,7 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
         return {};
     ExpectEq(engine->DeviceGeneration(), generation + 1);
     ExpectTrue(!assets.DescribePrefab(asset->hash).Value().gpuResourcesReady);
-    ExpectTrue(!GLTF::Upload(assets, gfx, *doc, {.buildBLAS = false}).has_value());
+    ExpectTrue(!GLTF::Upload(assets, gfx, engine->Simulation(), *doc, {.buildBLAS = false}).has_value());
     const auto invalidatedRevision = asset->gpuRevision;
     ExpectTrue(!GLTF::RebuildGPUResources(*engine.Get(), incompatible, *asset, {.buildBLAS = false}).has_value());
     ExpectEq(asset->gpuRevision, invalidatedRevision);
@@ -293,7 +293,7 @@ struct GLTFAssetsSuite {
                 return {};
             auto engine   = std::move(*created);
             auto assetsRef = Assets::EnsureAssetLibrary(*engine);
-            auto uploaded = GLTF::Upload(*assetsRef, *engine->Graphics(), *doc, {.buildBLAS = false});
+            auto uploaded = GLTF::Upload(*assetsRef, *engine->Graphics(), engine->Simulation(), *doc, {.buildBLAS = false});
             if (!ExpectTrue(uploaded.has_value()))
                 return {};
             auto entities = Test::Scene::SpawnPrefab(*engine, uploaded->hash);
@@ -321,14 +321,14 @@ struct GLTFAssetsSuite {
             if (!ExpectTrue(doc.has_value()))
                 return {};
             probe.SetFailMaterial(true);
-            auto failed = GLTF::Upload(assets, probe, *doc, {.buildBLAS = false});
+            auto failed = GLTF::Upload(assets, probe, engine->Simulation(), *doc, {.buildBLAS = false});
             ExpectTrue(!failed.has_value());
             ExpectTrue(!assets.HasPrefab(assets.PrefabHash(std::string_view(doc->virtualPath))));
             ExpectTrue(probe.CreatedMeshes() > 0u);
             ExpectEq(probe.CreatedMeshes(), probe.DestroyedMeshes());
             ExpectEq(probe.CreatedTextures(), probe.UnloadedTextures());
             probe.SetFailMaterial(false);
-            auto uploaded = GLTF::Upload(assets, probe, *doc, {.buildBLAS = false});
+            auto uploaded = GLTF::Upload(assets, probe, engine->Simulation(), *doc, {.buildBLAS = false});
             if (!ExpectTrue(uploaded.has_value()))
                 return {};
             auto info = assets.DescribePrefab(uploaded->hash);
@@ -372,9 +372,9 @@ struct GLTFAssetsSuite {
             std::filesystem::remove_all(root);
             auto conflict                        = *doc;
             conflict.options.emissiveFactorScale = 1;
-            ExpectTrue(!GLTF::Upload(assets, probe, conflict, {.buildBLAS = false}).has_value());
+            ExpectTrue(!GLTF::Upload(assets, probe, engine->Simulation(), conflict, {.buildBLAS = false}).has_value());
             const auto count = probe.CreatedMeshes();
-            auto       hit   = GLTF::Upload(assets, probe, *doc, {.buildBLAS = false});
+            auto       hit   = GLTF::Upload(assets, probe, engine->Simulation(), *doc, {.buildBLAS = false});
             ExpectTrue(hit.has_value() && hit->textures.empty());
             ExpectEq(probe.CreatedMeshes(), count);
             const std::array<COM::PrefabNodeInfo, 2> nodes {{{.name = String64("parent")}, {.name = String64("child"), .parentIndex = 0}}};
@@ -398,7 +398,7 @@ struct GLTFAssetsSuite {
             auto       cubic     = GLTF::Decode({reinterpret_cast<const uint8_t*>(cubicText.data()), cubicText.size()}, "cubic.gltf");
             if (ExpectTrue(cubic.has_value())) {
                 ExpectEq(cubic->animations[0].channels[0].keyValues.size(), size_t(2));
-                auto cubicAsset = GLTF::Upload(assets, probe, *cubic, {.buildBLAS = false});
+                auto cubicAsset = GLTF::Upload(assets, probe, engine->Simulation(), *cubic, {.buildBLAS = false});
                 ExpectTrue(cubicAsset.has_value());
                 assets.ClearCache();
                 if (cubicAsset)
@@ -408,6 +408,20 @@ struct GLTFAssetsSuite {
                 assets.ClearCache();
             for (const auto texture: uploaded->textures)
                 probe.Device().UnloadTexture(texture);
+            // Nullable simulation: buildColliders=true with a primitive requesting a
+            // mesh collider fails cleanly (and rolls back GPU allocations) without
+            // ISimulation; buildColliders=false succeeds even when graphics denies ISimulation.
+            if (auto noSimDoc = Fixture("fixture-nosim.gltf"); ExpectTrue(noSimDoc.has_value())) {
+                for (auto& prim: noSimDoc->primitives)
+                    prim.wantsMeshCollider = true;
+                ExpectTrue(!GLTF::Upload(assets, probe, nullptr, *noSimDoc, {.buildBLAS = false, .buildColliders = true}).has_value());
+                auto visOnly = GLTF::Upload(assets, probe, nullptr, *noSimDoc, {.buildBLAS = false, .buildColliders = false});
+                ExpectTrue(visOnly.has_value());
+                assets.ClearCache();
+                if (visOnly)
+                    for (const auto texture: visOnly->textures)
+                        probe.Device().UnloadTexture(texture);
+            }
             return {};
         }
     };

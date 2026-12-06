@@ -123,7 +123,7 @@ Physics::RaycastResult Engine::Raycast(DVec3 origin, FVec3 direction, float maxD
     return Sim().Raycast(origin, direction, maxDistance, ignore);
 }
 
-Result<Physics::ShapeCastResult> Engine::ShapecastRaw(
+Result<Physics::ShapeCastResult> Engine::Shapecast(
  const ChainInNode* shapeChain, DVec3 position, Quat rotation, FVec3 direction, float maxDistance,
  Physics::BodyID ignore
  ) const noexcept {
@@ -135,11 +135,11 @@ Result<Physics::ShapeCastResult> Engine::ShapecastRaw(
 
 // The facade's std::vector is built and destroyed entirely inside this
 // library; what crosses is scalars into the caller's own storage.
-IArrayView<Physics::BodyID>* Engine::BodiesInSphereRaw(DVec3 center, float radius) const noexcept {
+IArrayView<Physics::BodyID>* Engine::QueryBodiesInSphere(DVec3 center, float radius) const noexcept {
     return MakeArrayView<Physics::BodyID>(Sim().OverlapSphere(center, radius));
 }
 
-Result<IArrayView<Physics::BodyID>*> Engine::OverlapRaw(
+Result<IArrayView<Physics::BodyID>*> Engine::Overlap(
  const ChainInNode* shapeChain, DVec3 position, Quat rotation
  ) const noexcept {
     const auto parsed = ParseConvexShapeChain(shapeChain);
@@ -219,7 +219,7 @@ void Engine::SetPose(Physics::CharacterID body, DVec3 position) noexcept {
     Sim().SetPose(body, position);
 }
 
-Result<Physics::ConstraintID> Engine::CreateConstraintRaw(
+Result<Physics::ConstraintID> Engine::CreateConstraint(
  Physics::BodyID body1, Physics::BodyID body2, const ChainInNode* constraintChain
  ) noexcept {
     const auto parsed = ParseConstraintChain(constraintChain);
@@ -286,7 +286,7 @@ Entity Engine::EntityForBody(Physics::BodyID body) const noexcept {
     return SimulationTriggerBridge::ResolveBodyEntity(m_engine->Registry(), body);
 }
 
-IArrayView<Physics::ContactEvent>* Engine::ContactEventsRaw() const noexcept {
+IArrayView<Physics::ContactEvent>* Engine::ReadContactEvents() const noexcept {
     const uint32_t count = Sim().CopyContactEvents(nullptr, 0U);
     if (count == 0U) return MakeEmptyArrayView<Physics::ContactEvent>();
     std::vector<Physics::ContactEvent> out(count);
@@ -294,7 +294,7 @@ IArrayView<Physics::ContactEvent>* Engine::ContactEventsRaw() const noexcept {
     return MakeArrayView<Physics::ContactEvent>(std::move(out));
 }
 
-IArrayView<TriggerEvent>* Engine::TriggerEventsRaw() const noexcept {
+IArrayView<TriggerEvent>* Engine::ReadTriggerEvents() const noexcept {
     return SimulationTriggerBridge::CollectSimulationTriggerEvents(Sim(), m_engine->Registry());
 }
 

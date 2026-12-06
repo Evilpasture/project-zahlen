@@ -21,7 +21,7 @@
 //     auto box = GeometryPrimitives::MakeBox({0.5f, 0.5f, 0.5f});
 //     auto id  = gfx.UploadMesh(SceneSpawn::Streams(box), /*buildBLAS=*/true);
 //
-// The COM::MeshStreamsDesc that UploadMesh takes is spelled at the seam, in
+// The COM::SceneCache::MeshStreams that UploadMesh takes is spelled at the seam, in
 // <SceneSpawn/SceneSpawn.hpp>, so this header names no COM type and every
 // layer -- including the ones that may not cross the seam -- can include it.
 // That view points into the MeshData, so the MeshData must outlive the call.

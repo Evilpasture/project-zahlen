@@ -260,7 +260,7 @@ Option<InputBinding> Engine::TakeCapturedBinding() noexcept {
 
 BindingCaptureStatus Engine::CaptureStatus() const noexcept { return Inputs().CaptureStatus(); }
 
-IArrayView<char>* Engine::SerializeBindingsRaw() const noexcept {
+IArrayView<char>* Engine::ExportBindings() const noexcept {
     const auto text = Inputs().SerializeBindings();
     return MakeCharArrayView(text);
 }

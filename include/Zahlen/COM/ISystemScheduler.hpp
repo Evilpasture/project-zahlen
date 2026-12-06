@@ -1,0 +1,199 @@
+// Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+// Zahlen/COM/ISystemScheduler.hpp
+//
+// Parallel ECS system scheduling over the COM ABI. Plugins register pure-data
+// System::Spec nodes into the engine's UpdateGraph or RenderGraph with explicit
+// component and event Read/Write access declarations (using System::Read<T>(),
+// System::Write<T>(), System::ReadEvent<E>(), and System::WriteEvent<E>()).
+//
+// Built-in core anchor names usable with System::Spec::anchor:
+//   - System::Stage::Update: "VisualInterpolationSystem", "ArticulationSystem",
+//     "TransformSystem", "AudioSystem"
+//   - System::Stage::Render: "ExternalPreRenderWrites", "LODSystem",
+//     "DecalSystem", "LightingSystem", "CullingSystem"
+
+#include <Zahlen/COM/ICommandBuffer.hpp>
+#include <Zahlen/COM/IEntities.hpp>
+#include <Zahlen/COM/IEventBus.hpp>
+#include <Zahlen/Core/COM/Chain.hpp>
+#include <Zahlen/Core/COM/Contract.hpp>
+#include <Zahlen/Core/COM/IObject.hpp>
+#include <Zahlen/Core/COM/Reflect.hpp>
+#include <Zahlen/Core/COM/Types.hpp>
+#include <Zahlen/Core/Description.hpp>
+#include <Zahlen/Core/ErrorEnum.hpp>
+#include <Zahlen/Core/Hash.hpp>
+#include <Zahlen/Core/Reflection/CanonicalName.hpp>
+#include <Zahlen/Core/Reflection/LayoutHash.hpp>
+
+#include <cstdint>
+#include <type_traits>
+
+namespace ZHLN::COM::System {
+
+enum class Error : uint8_t {
+    NullArgument            ZHLN_ANNOTATION(ZHLN::Description<"Required descriptor chain or callback pointer is null."> {})                            = 1,
+    InvalidArgument         ZHLN_ANNOTATION(ZHLN::Description<"System specification field is empty, malformed, or out of bounds."> {})                  = 2,
+    DuplicateName           ZHLN_ANNOTATION(ZHLN::Description<"A system with the same name is already registered in this stage."> {})                   = 3,
+    AnchorNotFound          ZHLN_ANNOTATION(ZHLN::Description<"Requested Before/After anchor system name does not exist in this stage."> {})            = 4,
+    ComponentLayoutMismatch ZHLN_ANNOTATION(ZHLN::Description<"Declared component size, alignment, or LayoutHash disagrees with ECS storage."> {})      = 5,
+    ComponentNotAccessible  ZHLN_ANNOTATION(ZHLN::Description<"Component is an unpublished native type or a read-only component requested writable."> {}) = 6,
+    ConflictingAccess       ZHLN_ANNOTATION(ZHLN::Description<"System declares conflicting overlapping accesses to the same component."> {})            = 7,
+    UnsupportedStage        ZHLN_ANNOTATION(ZHLN::Description<"Requested System::Stage value is not recognized."> {})                                   = 8,
+    SchedulerBusy           ZHLN_ANNOTATION(ZHLN::Description<"Cannot add or remove systems while a frame graph is executing."> {})                     = 9,
+    AllocationFailed        ZHLN_ANNOTATION(ZHLN::Description<"Failed to allocate scheduled system node state."> {})                                    = 10,
+};
+
+enum class Stage : uint8_t {
+    Update = 0, // Parallel simulation graph (UpdateGraph, before MainECBPlayback / SceneCleanup).
+    Render = 1, // Parallel visibility/extraction graph (RenderGraph, before RenderSystem).
+};
+
+enum class Placement : uint8_t {
+    Append = 0, // Append in registration order; runs in parallel unless hazard edges serialize it.
+    Before = 1, // Place immediately before `anchor` with an explicit ordering edge to `anchor`.
+    After  = 2, // Place immediately after `anchor` with an explicit ordering edge from `anchor`.
+};
+
+struct ComponentAccess {
+    StringView typeName {};
+    uint32_t   size       = 0;
+    uint32_t   alignment  = 0;
+    uint64_t   layoutHash = 0;
+    bool       writable   = false;
+};
+
+struct EventAccess {
+    StringView typeName {};
+    uint32_t   size       = 0;
+    uint32_t   alignment  = 0;
+    uint64_t   layoutHash = 0;
+    bool       writable   = false;
+};
+
+struct RunContext {
+    float                      dt         = 0.0f;
+    float                      alpha      = 0.0f;
+    uint64_t                   frameIndex = 0;
+    ICommandBuffer*            commands   = nullptr; // non-null only when System::Spec::usesCommandBuffer == true
+    IEventBus*                 events     = nullptr; // borrowed engine event bus
+    Span<const ComponentSlice> slices {};            // 1:1 with System::Spec::accesses, resolved fresh each run
+};
+
+using Callback = void (*)(const RunContext* ctx, void* userdata) noexcept;
+
+struct Spec {
+    StringView                  name {};
+    Stage                       stage             = Stage::Update;
+    Placement                   placement         = Placement::Append;
+    StringView                  anchor {};
+    Span<const ComponentAccess> accesses {};
+    Span<const EventAccess>     eventAccesses {};
+    Callback                    run               = nullptr;
+    void*                       userdata          = nullptr;
+    bool                        usesCommandBuffer = false;
+    bool                        enabled           = true;
+};
+
+static_assert(std::is_standard_layout_v<ComponentAccess> && std::is_trivially_copyable_v<ComponentAccess>);
+static_assert(std::is_standard_layout_v<EventAccess> && std::is_trivially_copyable_v<EventAccess>);
+static_assert(std::is_standard_layout_v<RunContext> && std::is_trivially_copyable_v<RunContext>);
+static_assert(std::is_standard_layout_v<Spec> && std::is_trivially_copyable_v<Spec>);
+
+template <Component T>
+[[nodiscard]] consteval auto Read() noexcept -> ComponentAccess {
+    return ComponentAccess {
+        .typeName   = Reflect::CanonicalTypeName<T>(),
+        .size       = static_cast<uint32_t>(sizeof(T)),
+        .alignment  = static_cast<uint32_t>(alignof(T)),
+        .layoutHash = Reflect::LayoutHash<T>(),
+        .writable   = false,
+    };
+}
+
+template <Component T>
+[[nodiscard]] consteval auto Write() noexcept -> ComponentAccess {
+    return ComponentAccess {
+        .typeName   = Reflect::CanonicalTypeName<T>(),
+        .size       = static_cast<uint32_t>(sizeof(T)),
+        .alignment  = static_cast<uint32_t>(alignof(T)),
+        .layoutHash = Reflect::LayoutHash<T>(),
+        .writable   = true,
+    };
+}
+
+template <Event E>
+[[nodiscard]] consteval auto ReadEvent() noexcept -> EventAccess {
+    return EventAccess {
+        .typeName   = Reflect::CanonicalTypeName<E>(),
+        .size       = static_cast<uint32_t>(sizeof(E)),
+        .alignment  = static_cast<uint32_t>(alignof(E)),
+        .layoutHash = Reflect::LayoutHash<E>(),
+        .writable   = false,
+    };
+}
+
+template <Event E>
+[[nodiscard]] consteval auto WriteEvent() noexcept -> EventAccess {
+    return EventAccess {
+        .typeName   = Reflect::CanonicalTypeName<E>(),
+        .size       = static_cast<uint32_t>(sizeof(E)),
+        .alignment  = static_cast<uint32_t>(alignof(E)),
+        .layoutHash = Reflect::LayoutHash<E>(),
+        .writable   = true,
+    };
+}
+
+} // namespace ZHLN::COM::System
+
+template <>
+inline constexpr bool ZHLN::EnableErrorEnum<ZHLN::COM::System::Error> = true;
+
+namespace ZHLN::COM {
+
+struct ISystemScheduler : IObject {
+    // Registers a system described by a COM::InChain(System::Spec{...}) node
+    // and recompiles the target graph. Returns a non-zero monotonic token.
+    [[nodiscard]] virtual Result<uint64_t, System::Error> RegisterSystem(
+        const ChainInNode* specChain
+    ) noexcept = 0;
+
+    virtual bool UnregisterSystem(uint64_t token) noexcept = 0;
+    virtual bool SetSystemEnabled(uint64_t token, bool enabled) noexcept = 0;
+
+    // True when any core or plugin system named `name` is present in `stage`.
+    [[nodiscard]] virtual bool     HasSystem(System::Stage stage, StringView name) const noexcept = 0;
+
+    // Total number of nodes (core + plugin) currently registered in `stage`.
+    [[nodiscard]] virtual uint32_t SystemCount(System::Stage stage) const noexcept = 0;
+
+    // --- Consumer-TU ergonomics ---------------------------------------------
+
+    [[nodiscard]] auto RegisterSystem(const System::Spec& spec) noexcept -> Result<uint64_t, System::Error> {
+        return RegisterSystem(InChain(spec));
+    }
+
+  protected:
+    ~ISystemScheduler() = default;
+};
+
+static_assert(AuditInterfaceABI<ISystemScheduler>(), "ISystemScheduler violates the COM ABI rules.");
+
+template <>
+struct InterfaceContract<ISystemScheduler> {
+    [[nodiscard]] static consteval auto Hash() noexcept -> uint64_t {
+        std::size_t h = CombinedContractHash<ISystemScheduler, ICommandBuffer, IEventBus>();
+        HashCombine(h, Reflect::LayoutHash<ComponentSlice>());
+        HashCombine(h, Reflect::LayoutHash<System::ComponentAccess>());
+        HashCombine(h, Reflect::LayoutHash<System::EventAccess>());
+        HashCombine(h, Reflect::LayoutHash<System::RunContext>());
+        HashCombine(h, Reflect::LayoutHash<System::Spec>());
+        return h;
+    }
+};
+
+} // namespace ZHLN::COM

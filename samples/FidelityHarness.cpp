@@ -291,7 +291,7 @@ uint32_t ImportModel(
         ZHLN::COM::Log(engine.Logger(), "'{}' is not a glTF this importer can read.", virtualPath);
         return 0;
     }
-    auto asset = ZHLN::GLTF::Upload(*ZHLN::Assets::EnsureAssetLibrary(engine), *engine.Graphics(), *doc);
+    auto asset = ZHLN::GLTF::Upload(*ZHLN::Assets::EnsureAssetLibrary(engine), *engine.Graphics(), engine.Simulation(), *doc);
     if (!asset) {
         ZHLN::Log<ZHLN::LogSeverity::Error>("'{}' failed to upload.", virtualPath);
         return 0;
@@ -497,14 +497,14 @@ enum class DiagnosticCapture {
             return false;
         }
         ZHLN::COM::MaterialConfig                    config         = (*matView)->Config();
-        ZHLN::COM::MaterialClearcoatDesc             clearcoat      = (*matView)->Clearcoat();
-        ZHLN::COM::MaterialTransmissionDesc          transmission   = (*matView)->Transmission();
-        ZHLN::COM::MaterialIridescenceDesc           iridescence    = (*matView)->Iridescence();
-        ZHLN::COM::MaterialSheenDesc                 sheen          = (*matView)->Sheen();
-        ZHLN::COM::MaterialAnisotropyDesc            anisotropy     = (*matView)->Anisotropy();
-        ZHLN::COM::MaterialSpecularDesc              specular       = (*matView)->Specular();
-        ZHLN::COM::MaterialBakedLightingDesc         baked          = (*matView)->BakedLighting();
-        ZHLN::COM::MaterialEnvironmentReflectionDesc envRefl        = (*matView)->EnvironmentReflection();
+        ZHLN::COM::Material::Clearcoat             clearcoat      = (*matView)->Clearcoat();
+        ZHLN::COM::Material::Transmission          transmission   = (*matView)->Transmission();
+        ZHLN::COM::Material::Iridescence           iridescence    = (*matView)->Iridescence();
+        ZHLN::COM::Material::Sheen                 sheen          = (*matView)->Sheen();
+        ZHLN::COM::Material::Anisotropy            anisotropy     = (*matView)->Anisotropy();
+        ZHLN::COM::Material::Specular              specular       = (*matView)->Specular();
+        ZHLN::COM::Material::BakedLighting         baked          = (*matView)->BakedLighting();
+        ZHLN::COM::Material::EnvironmentReflection envRefl        = (*matView)->EnvironmentReflection();
         const auto                                   commitMaterial = [&]() {
             (void) renderer.RegisterMaterial(mesh->materialAsset, config, clearcoat, transmission, iridescence, sheen, anisotropy, specular, baked, envRefl);
         };

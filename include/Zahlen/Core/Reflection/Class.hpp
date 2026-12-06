@@ -136,6 +136,18 @@ constexpr void ForEachVirtualMemberFunction(F&& f) {
     };
 }
 
+// True when any virtual member function declared by T ends with `suffix`.
+template <typename T>
+consteval auto HasVirtualMemberWithSuffix(std::string_view suffix) noexcept -> bool {
+    bool found = false;
+    ForEachVirtualMemberFunction<T>([&]<auto member>() -> auto {
+        if (std::meta::identifier_of(member).ends_with(suffix)) {
+            found = true;
+        }
+    });
+    return found;
+}
+
 // A domain-neutral description of one reflected member function. Consumers
 // decide what a return type or a noexcept bit means; this library does not.
 template <typename Return, bool Noexcept, typename... Parameters>

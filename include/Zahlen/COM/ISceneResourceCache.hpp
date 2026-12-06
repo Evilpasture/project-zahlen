@@ -24,6 +24,7 @@
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
+#include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/COM/Types.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Math/Vec3.hpp>
@@ -172,7 +173,9 @@ struct PrimitiveRecipe {
 // (uint32_t). Optional pre-cooked meshlet spans must either all be empty or all
 // populated; if empty and `buildMeshlets == true`, the cache cooks them via
 // zahlen_meshlet.
-struct CachedMeshStreamsDesc {
+namespace SceneCache {
+
+struct MeshStreams {
     Span<const VertexPosition>     positions {};
     Span<const VertexTangentFrame> tangentFrames {};
     Span<const VertexSurface>      surfaces {};
@@ -182,10 +185,12 @@ struct CachedMeshStreamsDesc {
     bool                           buildBLAS     = true;
     bool                           buildMeshlets = false;
     uint8_t                        reserved0     = 0;
-    Span<const MeshletDesc>        meshlets {};
+    Span<const Render::Meshlet>    meshlets {};
     Span<const uint32_t>           meshletVertices {};
     Span<const uint8_t>            meshletTriangles {};
 };
+
+} // namespace SceneCache
 
 struct CachedMeshInfo {
     AssetID     key {};
@@ -218,7 +223,7 @@ struct AssetResourceBindingComponent {
 };
 
 static_assert(std::is_standard_layout_v<PrimitiveRecipe> && std::is_trivially_copyable_v<PrimitiveRecipe>);
-static_assert(std::is_standard_layout_v<CachedMeshStreamsDesc> && std::is_trivially_copyable_v<CachedMeshStreamsDesc>);
+static_assert(std::is_standard_layout_v<SceneCache::MeshStreams> && std::is_trivially_copyable_v<SceneCache::MeshStreams>);
 static_assert(std::is_standard_layout_v<CachedMeshInfo> && std::is_trivially_copyable_v<CachedMeshInfo>);
 static_assert(std::is_standard_layout_v<SceneResourceCacheStats> && std::is_trivially_copyable_v<SceneResourceCacheStats>);
 static_assert(std::is_standard_layout_v<AssetResourceBindingComponent> && std::is_trivially_copyable_v<AssetResourceBindingComponent>);
@@ -248,7 +253,7 @@ struct ISceneResourceCache : IObject {
     // Acquires (or increments refcount on) an inline material keyed by the
     // canonical content hash of all chained MaterialDescriptorSlice nodes.
     // Re-registers under the exact same MaterialID after device loss.
-    [[nodiscard]] virtual Result<MaterialID> AcquireMaterialRaw(const ChainInNode* materialChain) noexcept = 0;
+    [[nodiscard]] virtual Result<MaterialID> AcquireMaterial(const ChainInNode* materialChain) noexcept = 0;
 
     virtual bool RetainMaterial(MaterialID id) noexcept  = 0;
     virtual bool ReleaseMaterial(MaterialID id) noexcept = 0;
@@ -279,7 +284,7 @@ struct ISceneResourceCache : IObject {
     // --- Typed C++ convenience wrappers (non-virtual) ----------------------
 
     [[nodiscard]] auto AcquireStreams(
-        AssetID contentKey, const CachedMeshStreamsDesc& desc, bool retainCpuForRecovery = false
+        AssetID contentKey, const SceneCache::MeshStreams& desc, bool retainCpuForRecovery = false
     ) noexcept -> Result<CachedMeshInfo> {
         return AcquireStreams(contentKey, InChain(desc), retainCpuForRecovery);
     }
@@ -287,7 +292,7 @@ struct ISceneResourceCache : IObject {
     template <MaterialDescriptorSlice... Slices>
         requires(sizeof...(Slices) > 0)
     [[nodiscard]] auto AcquireMaterial(const Slices&... slices) noexcept -> Result<MaterialID> {
-        return AcquireMaterialRaw(InChain(slices...));
+        return AcquireMaterial(InChain(slices...));
     }
 
   protected:

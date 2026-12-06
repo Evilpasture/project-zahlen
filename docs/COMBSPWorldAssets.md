@@ -25,7 +25,7 @@ BSP::SourceVFS source(*files);
 auto prepared = BSP::ReadAssets(std::move(source), "maps/level.bsp", options.import);
 if (!prepared) return std::unexpected(prepared.error());
 for (const auto& document: prepared->prefabs) {
-    auto uploaded = BSP::UploadAsset(*assets, *engine.Graphics(),
+    auto uploaded = BSP::UploadAsset(*assets, *engine.Graphics(), engine.Simulation(),
                                      prepared->source, document, options);
     if (!uploaded) return std::unexpected(uploaded.error());
     session.importedAssets.push_back(std::move(*uploaded)); // persistent ownership ledger

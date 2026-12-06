@@ -290,7 +290,7 @@ class PhysicsContext {
     // Typed constraint creation: the parameter struct names the kind, so a
     // hinge's limits can never be fed to a slider. The mailbox re-dispatches
     // through ConstraintVariant; no runtime type enum crosses this API.
-    template <Physics::ConstraintDesc C>
+    template <Physics::Constraint C>
     [[nodiscard]] auto CreateConstraint(Physics::BodyID b1, Physics::BodyID b2, const C& params)
         -> Physics::TypedConstraintID<std::remove_cvref_t<C>> {
         return Physics::TypedConstraintID<std::remove_cvref_t<C>>::From(

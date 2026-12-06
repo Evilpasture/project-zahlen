@@ -219,7 +219,7 @@ struct MeshShaderTestSuite {
         // This is the exact code path both zcook and the runtime glTF importer
         // use, so a regression here corrupts every cooked asset.
         std::expected<void, ZHLN::Test::TestFailure> meshlet_partitioning_invariants() {
-            static_assert(sizeof(ZHLN::MeshletDesc) == 60u, "cooked .zmesh MeshletDesc record stride");
+            static_assert(sizeof(ZHLN::Render::Meshlet) == 60u, "cooked .zmesh Render::Meshlet record stride");
             static_assert(ZHLN::kMeshletMaxTriangles % 4 == 0, "meshoptimizer requires max_triangles to be a multiple of 4");
             static_assert(ZHLN::kMeshletMaxVertices <= 255, "micro indices are 8 bit");
 

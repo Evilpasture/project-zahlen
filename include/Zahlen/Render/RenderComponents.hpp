@@ -22,7 +22,7 @@
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
-#include <Zahlen/Render/ParticleEmitterDesc.hpp> // the emitter parameters, not the shader's struct
+#include <Zahlen/Render/ParticleEmitter.hpp> // the emitter parameters, not the shader's struct
 #include <Zahlen/Render/SceneValues.hpp>
 #include <Zahlen/Render/Types.hpp>
 #include <array>
@@ -152,7 +152,7 @@ struct LightComponent {
 // Particle components are authoring/runtime data only. Persistent simulation
 // buffers are renderer-owned and keyed by the emitter entity's packed ID.
 struct ParticleEmitterComponent {
-    ParticleEmitterDesc params;
+    Particles::Emitter params;
     TextureID           textureAsset {};
     uint32_t            maxParticles   = 65536;
     bool                active         = true;
@@ -167,7 +167,7 @@ struct MeshParticleEmitterComponent {
     MaterialID              materialAsset {};
     uint32_t                maxParticles  = 128;
     bool                    active        = true;
-    MeshParticleEmitterDesc params;
+    Particles::MeshEmitter params;
 };
 
 struct DecalComponent {

@@ -12,12 +12,14 @@
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IEntityLifecycle.hpp>
+#include <Zahlen/COM/IEventBus.hpp>
 #include <Zahlen/COM/IFramePipeline.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/COM/IState.hpp>
+#include <Zahlen/COM/ISystemScheduler.hpp>
 #include <Zahlen/Core/COM/ArrayView.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
@@ -25,7 +27,9 @@
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <core/ErrorBridge.hpp>
 #include <engine/Engine.hpp>
+#include <engine/com/EventBusAdapter.hpp>
 #include <engine/com/IErrorRegistry.hpp>
+#include <engine/com/SystemSchedulerAdapter.hpp>
 
 #include <algorithm>
 #include <cstdint>
@@ -96,11 +100,13 @@ class Engine final:
         std::unique_ptr<ZHLN::Engine> engine,
         Ref<ILogger>                  logger,
         Ref<IErrorRegistry>           errors,
-        Ref<IServiceRegistry>         services
+        Ref<IServiceRegistry>         services,
+        Ref<EventBusAdapter>          events,
+        Ref<SystemSchedulerAdapter>   scheduler
     ) noexcept;
 
-    [[nodiscard]] void* QueryRaw(InterfaceID id) noexcept override;
-    [[nodiscard]] void* BorrowRaw(InterfaceID id, uint64_t contractHash) noexcept override;
+    [[nodiscard]] void* QueryInterface(InterfaceID id) noexcept override;
+    [[nodiscard]] void* Borrow(InterfaceID id, uint64_t contractHash) noexcept override;
     void                TraceDiagnostics() const noexcept override;
 
     // --- IEngine ---
@@ -126,12 +132,12 @@ class Engine final:
     void CaptureMouse(WindowID window, bool captured) noexcept override;
     [[nodiscard]] bool IsMouseCaptured(WindowID window) const noexcept override;
     Result<void> SetClipboardText(StringView text) noexcept override;
-    Result<IArrayView<char>*> ClipboardTextRaw() const noexcept override;
+    Result<IArrayView<char>*> ReadClipboardText() const noexcept override;
     void SetFileDropCallback(WindowID window, FileDropCallback callback, void* userdata) noexcept override;
     HostInputInfo ReadHostInput(WindowID window, bool consume) noexcept override;
     void SubmitUI(WindowID window, const ChainInNode* chain) noexcept override;
     [[nodiscard]] WindowID PrimaryWindow() const noexcept override;
-    [[nodiscard]] IArrayView<WindowID>* WindowsRaw() const noexcept override;
+    [[nodiscard]] IArrayView<WindowID>* ListWindows() const noexcept override;
     [[nodiscard]] Extent2D WindowExtent(WindowID window) const noexcept override;
     [[nodiscard]] bool IsWindowFocused(WindowID window) const noexcept override;
 
@@ -149,11 +155,14 @@ class Engine final:
     void Despawn(Entity entity) noexcept override;
     [[nodiscard]] bool IsAlive(Entity entity) const noexcept override;
     [[nodiscard]] bool IsEngineComponent(StringView typeName) const noexcept override;
-    [[nodiscard]] void* AttachRaw(Entity entity, StringView typeName, uint32_t size, uint32_t alignment,
+    [[nodiscard]] void* Attach(Entity entity, StringView typeName, uint32_t size, uint32_t alignment,
         uint64_t layoutHash) noexcept override;
-    bool DetachRaw(Entity entity, StringView typeName) noexcept override;
-    [[nodiscard]] void* GetRaw(Entity entity, StringView typeName) const noexcept override;
-    [[nodiscard]] IArrayView<Entity>* EntitiesWithRaw(StringView typeName) const noexcept override;
+    bool Detach(Entity entity, StringView typeName) noexcept override;
+    [[nodiscard]] void* Get(Entity entity, StringView typeName) const noexcept override;
+    [[nodiscard]] IArrayView<Entity>* ListEntitiesWith(StringView typeName) const noexcept override;
+    [[nodiscard]] Result<ComponentSlice> Slice(
+        StringView typeName, uint32_t size, uint32_t alignment, uint64_t layoutHash, bool writable
+    ) const noexcept override;
 
     // --- IState ---
     [[nodiscard]] ZHLN::CullingStats CullingStats() const noexcept override;
@@ -185,7 +194,7 @@ class Engine final:
     void DestroyRenderTexture(TextureID texture) noexcept override;
     Result<void> SetEnvironmentRadiance(const ChainInNode* chain) noexcept override;
     Result<void> ClearEnvironmentRadiance() noexcept override;
-    Result<ICapturedFrame*> CaptureFrameRaw() noexcept override;
+    Result<ICapturedFrame*> AcquireCapturedFrame() noexcept override;
     void SetResolution(Extent2D resolution) noexcept override;
     void SetViewport(ViewportRect viewport) noexcept override;
     [[nodiscard]] ViewportRect Viewport() const noexcept override;
@@ -193,11 +202,11 @@ class Engine final:
     [[nodiscard]] GraphicsDeviceInfo GetDeviceInfo() const noexcept override;
     void ApplySettings(Span<const SettingEntry> entries) noexcept override;
     [[nodiscard]] Option<SettingEntry> GetSetting(uint64_t keyHash) const noexcept override;
-    [[nodiscard]] IArrayView<SettingEntry>* SnapshotSettingsRaw() const noexcept override;
-    [[nodiscard]] Result<IArrayView<uint8_t>*> PipelineBinaryDataRaw() const noexcept override;
+    [[nodiscard]] IArrayView<SettingEntry>* ReadSettingsSnapshot() const noexcept override;
+    [[nodiscard]] Result<IArrayView<uint8_t>*> ReadPipelineBinaryData() const noexcept override;
     Result<BufferID> AllocateBuffer(BufferUsage usage, size_t byteSize, uint32_t stride) noexcept override;
     Result<BufferID> CreateBuffer(BufferUsage usage, Span<const std::byte> initialData, uint32_t stride) noexcept override;
-    Result<BufferID> CreateMeshletBuffer(Span<const MeshletDesc> meshlets) noexcept override;
+    Result<BufferID> CreateMeshletBuffer(Span<const Render::Meshlet> meshlets) noexcept override;
     void DestroyBuffer(BufferID handle) noexcept override;
     Result<void> UpdateBuffer(BufferID handle, Span<const std::byte> data) noexcept override;
     Result<TextureID> CreateTexture(
@@ -213,7 +222,7 @@ class Engine final:
     Result<MaterialID> CreateMaterial(const ChainInNode* descChain) noexcept override;
     Result<void> RegisterMaterial(MaterialID id, const ChainInNode* descChain) noexcept override;
     Result<MaterialConfig> GetMaterial(MaterialID id) const noexcept override;
-    Result<IMaterialView*> InspectMaterialRaw(MaterialID id) const noexcept override;
+    Result<IMaterialView*> AcquireMaterialView(MaterialID id) const noexcept override;
     void UnregisterMaterial(MaterialID id) noexcept override;
 
     // --- ISimulation ---
@@ -224,12 +233,12 @@ class Engine final:
     void DestroyTriangleMeshShape(Physics::CollisionShapeID id) noexcept override;
     [[nodiscard]] Physics::RaycastResult Raycast(DVec3 origin, FVec3 direction, float maxDistance,
         Physics::BodyID ignore) const noexcept override;
-    [[nodiscard]] Result<Physics::ShapeCastResult> ShapecastRaw(
+    [[nodiscard]] Result<Physics::ShapeCastResult> Shapecast(
         const ChainInNode* shapeChain, DVec3 position, Quat rotation, FVec3 direction, float maxDistance,
         Physics::BodyID ignore
         ) const noexcept override;
-    [[nodiscard]] IArrayView<Physics::BodyID>* BodiesInSphereRaw(DVec3 center, float radius) const noexcept override;
-    [[nodiscard]] Result<IArrayView<Physics::BodyID>*> OverlapRaw(
+    [[nodiscard]] IArrayView<Physics::BodyID>* QueryBodiesInSphere(DVec3 center, float radius) const noexcept override;
+    [[nodiscard]] Result<IArrayView<Physics::BodyID>*> Overlap(
         const ChainInNode* shapeChain, DVec3 position, Quat rotation
         ) const noexcept override;
     [[nodiscard]] Option<DVec3> BodyPosition(Physics::BodyID body) const noexcept override;
@@ -247,7 +256,7 @@ class Engine final:
     void SetVelocity(Physics::CharacterID body, FVec3 velocity) noexcept override;
     void SetPose(Physics::KinematicBodyID body, DVec3 position, Quat rotation) noexcept override;
     void SetPose(Physics::CharacterID body, DVec3 position) noexcept override;
-    Result<Physics::ConstraintID> CreateConstraintRaw(
+    Result<Physics::ConstraintID> CreateConstraint(
         Physics::BodyID body1, Physics::BodyID body2, const ChainInNode* constraintChain
         ) noexcept override;
     void SetTargetAngle(Physics::HingeConstraintID constraint, RadF angle) noexcept override;
@@ -260,22 +269,22 @@ class Engine final:
     void DestroyRagdolls(Span<const Physics::RagdollID> ragdolls) noexcept override;
     void ClearMeshShapeCache() noexcept override;
     void Step(float deltaTime) noexcept override;
-    Result<Physics::StaticBodyID> CreateStaticBodyRaw(const ChainInNode* shapeChain) noexcept override;
-    Result<Physics::KinematicBodyID> CreateKinematicBodyRaw(const ChainInNode* shapeChain) noexcept override;
-    Result<Physics::DynamicBodyID> CreateDynamicBodyRaw(const ChainInNode* shapeChain) noexcept override;
-    Result<Physics::CharacterID> CreateCharacterRaw(const ChainInNode* shapeChain) noexcept override;
+    Result<Physics::StaticBodyID> CreateStaticBody(const ChainInNode* shapeChain) noexcept override;
+    Result<Physics::KinematicBodyID> CreateKinematicBody(const ChainInNode* shapeChain) noexcept override;
+    Result<Physics::DynamicBodyID> CreateDynamicBody(const ChainInNode* shapeChain) noexcept override;
+    Result<Physics::CharacterID> CreateCharacter(const ChainInNode* shapeChain) noexcept override;
     [[nodiscard]] Physics::DebugDrawData DebugGeometry(bool shapes, bool constraints, bool wireframe) noexcept override;
     [[nodiscard]] bool IsSensor(Physics::BodyID body) const noexcept override;
     [[nodiscard]] Entity EntityForBody(Physics::BodyID body) const noexcept override;
-    [[nodiscard]] IArrayView<Physics::ContactEvent>* ContactEventsRaw() const noexcept override;
-    [[nodiscard]] IArrayView<TriggerEvent>* TriggerEventsRaw() const noexcept override;
+    [[nodiscard]] IArrayView<Physics::ContactEvent>* ReadContactEvents() const noexcept override;
+    [[nodiscard]] IArrayView<TriggerEvent>* ReadTriggerEvents() const noexcept override;
 
     // --- IAudioDevice ---
     [[nodiscard]] bool Initialized() const noexcept override;
     void PostEvent(const ChainInNode* eventChain) noexcept override;
     Result<VoiceID> CreateVoice(Span<const uint8_t> encodedBytes, const ChainInNode* voiceChain) noexcept override;
-    void CacheClipRaw(AssetID assetId, Span<const std::byte> encodedBytes, AudioPlaybackMode mode) noexcept override;
-    void ReleaseClipRaw(AssetID assetId) noexcept override;
+    void CacheClip(AssetID assetId, Span<const std::byte> encodedBytes, AudioPlaybackMode mode) noexcept override;
+    void ReleaseClip(AssetID assetId) noexcept override;
     void ClearClips() noexcept override;
     [[nodiscard]] bool HasClip(AssetID assetId) const noexcept override;
     void PlayVoice(VoiceID voice) noexcept override;
@@ -335,7 +344,7 @@ class Engine final:
     void CancelBindingCapture() noexcept override;
     [[nodiscard]] Option<InputBinding> TakeCapturedBinding() noexcept override;
     [[nodiscard]] BindingCaptureStatus CaptureStatus() const noexcept override;
-    IArrayView<char>* SerializeBindingsRaw() const noexcept override;
+    IArrayView<char>* ExportBindings() const noexcept override;
     Result<void> DeserializeBindings(StringView text) noexcept override;
 
   private:
@@ -403,8 +412,11 @@ class Engine final:
     Ref<IErrorRegistry>                     m_errors;
     std::unique_ptr<ZHLN::Engine>           m_engine;
     // Declared after m_logger/m_errors/m_engine and cleared explicitly at the
-    // start of ~Engine() so registered services unwind before subsystems die.
+    // start of ~Engine() so registered services and scheduled plugin systems
+    // unwind cleanly before subsystems die.
     Ref<IServiceRegistry>                   m_services;
+    Ref<EventBusAdapter>                    m_events;
+    Ref<SystemSchedulerAdapter>             m_scheduler;
     std::shared_ptr<DeviceLostListeners>    m_deviceLostListeners;
     std::shared_ptr<EntityCleanupListeners> m_cleanupListeners;
 };

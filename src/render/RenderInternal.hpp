@@ -43,7 +43,7 @@
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
-#include <Zahlen/Render/ParticleEmitterDesc.hpp>
+#include <Zahlen/Render/ParticleEmitter.hpp>
 #include <Zahlen/Render/Types.hpp>
 #include <Zahlen/Render/Vertex.hpp>
 #include <Zahlen/Threading/Mutex.hpp>
@@ -234,7 +234,7 @@ struct RenderContext::Impl: Device {
 
     ZHLN::Array<Light> gpuLights;
 
-    ZHLN::Array<LightDesc> submittedLights;
+    ZHLN::Array<Render::Light> submittedLights;
 
     uint32_t packedLightCount = 0;
 

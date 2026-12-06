@@ -31,7 +31,7 @@ bool ServiceRegistry::EnsureCapacity(const size_t required) noexcept {
     return true;
 }
 
-Result<uint64_t, ServiceRegistryError> ServiceRegistry::RegisterServiceRaw(
+Result<uint64_t, ServiceRegistryError> ServiceRegistry::RegisterService(
     const InterfaceID          id,
     const uint64_t             contractHash,
     IObject* const             service,
@@ -43,7 +43,7 @@ Result<uint64_t, ServiceRegistryError> ServiceRegistry::RegisterServiceRaw(
 
     // Verify interface identity and signature hash unlocked to prevent lock
     // inversion across plugin DSOs.
-    void* const probe = service->QueryRaw(id);
+    void* const probe = service->QueryInterface(id);
     if (probe == nullptr) {
         return ServiceRegistryError::UnsupportedInterface;
     }
@@ -109,7 +109,7 @@ bool ServiceRegistry::UnregisterService(const uint64_t token) noexcept {
     return removed;
 }
 
-void* ServiceRegistry::QueryServiceRaw(const InterfaceID id, const uint64_t contractHash) const noexcept {
+void* ServiceRegistry::QueryService(const InterfaceID id, const uint64_t contractHash) const noexcept {
     Ref<IObject> candidate {};
     {
         SharedLockGuard lock(_mutex);
@@ -130,7 +130,7 @@ void* ServiceRegistry::QueryServiceRaw(const InterfaceID id, const uint64_t cont
     }
     // Verify id.low (InterfaceSignatureHash<T>) in the provider's own DSO with
     // the reader lock released.
-    return candidate->QueryRaw(id);
+    return candidate->QueryInterface(id);
 }
 
 bool ServiceRegistry::HasService(const InterfaceID id, const uint64_t contractHash) const noexcept {

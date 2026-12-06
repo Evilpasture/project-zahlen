@@ -133,11 +133,12 @@ auto ReadAssets(SourceVFS source, std::string_view virtualPath, const ImportOpti
 }
 
 auto UploadAsset(
-    COM::IAssetLibrary&     assets,
-    COM::IGraphicsDevice&   graphics,
-    const SourceVFS&        source,
-    const AssetDocument& document,
-    const AssetOptions&  options
+    COM::IAssetLibrary&   assets,
+    COM::IGraphicsDevice& graphics,
+    COM::ISimulation*     simulation,
+    const SourceVFS&      source,
+    const AssetDocument&  document,
+    const AssetOptions&   options
 ) -> std::expected<SourceAsset, Error> {
     const auto& path     = document.virtualPath;
     const auto& geometry = document.geometry;
@@ -219,7 +220,7 @@ auto UploadAsset(
             return std::unexpected(*textureError);
         if (part.lightmapPage < lightmaps.size() && lightmaps[part.lightmapPage] != TextureID {} && !desc.config.unlit &&
             desc.config.alphaMode != COM::AlphaMode::Blend && desc.config.alphaMode != COM::AlphaMode::Additive) {
-            desc.bakedLighting = COM::MaterialBakedLightingDesc {
+            desc.bakedLighting = COM::Material::BakedLighting {
                 .bakedIrradianceMap   = lightmaps[part.lightmapPage],
                 .bakedIrradianceScale = options.import.sourceLightmapScale,
             };
@@ -265,13 +266,7 @@ auto UploadAsset(
         return std::unexpected(Error::InvalidArgument);
     // Create collision shapes inside Physics only after all GPU allocation and
     // material work succeeds; roll back any created shapes on later failure.
-    const bool needsAnyCollision =
-        std::any_of(wantCollision.begin(), wantCollision.end(), [](bool v) { return v; }) ||
-        (options.import.buildColliders && HasTriangles(geometry.collisionOnly));
-    COM::Ref<COM::ISimulation> sim =
-        needsAnyCollision
-            ? COM::Ref<COM::ISimulation>::Adopt(static_cast<COM::ISimulation*>(graphics.QueryRaw(COM::InterfaceIdOf<COM::ISimulation>())))
-            : COM::Ref<COM::ISimulation> {};
+    COM::ISimulation* const sim = simulation;
     struct ShapeRollback {
         COM::ISimulation*                      simulation = nullptr;
         std::vector<Physics::CollisionShapeID> shapes     {};
@@ -283,7 +278,7 @@ auto UploadAsset(
                 }
             }
         }
-    } pendingShapes {.simulation = sim.Get()};
+    } pendingShapes {.simulation = sim};
     for (size_t i = 0; i < parts.size(); ++i) {
         if (!wantCollision[i])
             continue;

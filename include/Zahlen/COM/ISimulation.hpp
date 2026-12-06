@@ -72,13 +72,13 @@ struct ISimulation : IObject {
     [[nodiscard]] virtual Physics::RaycastResult Raycast(DVec3 origin, FVec3 direction, float maxDistance,
                                                          Physics::BodyID ignore) const noexcept = 0;
 
-    [[nodiscard]] virtual Result<Physics::ShapeCastResult> ShapecastRaw(
+    [[nodiscard]] virtual Result<Physics::ShapeCastResult> Shapecast(
         const ChainInNode* shapeChain, DVec3 position, Quat rotation, FVec3 direction, float maxDistance,
         Physics::BodyID ignore) const noexcept = 0;
 
-    [[nodiscard]] virtual IArrayView<Physics::BodyID>* BodiesInSphereRaw(DVec3 center, float radius) const noexcept = 0;
+    [[nodiscard]] virtual IArrayView<Physics::BodyID>* QueryBodiesInSphere(DVec3 center, float radius) const noexcept = 0;
 
-    [[nodiscard]] virtual Result<IArrayView<Physics::BodyID>*> OverlapRaw(const ChainInNode* shapeChain, DVec3 position,
+    [[nodiscard]] virtual Result<IArrayView<Physics::BodyID>*> Overlap(const ChainInNode* shapeChain, DVec3 position,
                                                                           Quat rotation) const noexcept = 0;
 
     // COM::Option is the boundary's spelling of the facade's std::optional:
@@ -109,8 +109,8 @@ struct ISimulation : IObject {
     virtual void SetPose(Physics::CharacterID body, DVec3 position) noexcept = 0;
 
     // Constraints: creation takes a single-node ChainInNode carrying one
-    // ConstraintDesc struct; motor target setters require the role-typed ID.
-    [[nodiscard]] virtual Result<Physics::ConstraintID> CreateConstraintRaw(
+    // Constraint struct; motor target setters require the role-typed ID.
+    [[nodiscard]] virtual Result<Physics::ConstraintID> CreateConstraint(
         Physics::BodyID body1, Physics::BodyID body2, const ChainInNode* constraintChain) noexcept = 0;
     virtual void SetTargetAngle(Physics::HingeConstraintID constraint, RadF angle) noexcept = 0;
     virtual void SetTargetPosition(Physics::SliderConstraintID constraint, float position) noexcept = 0;
@@ -136,10 +136,10 @@ struct ISimulation : IObject {
     // the role accepts), optional Pose / DynamicMotion / CharacterBody slices,
     // and any role-legal modifiers (SurfaceMaterial or PhysicsMaterialID,
     // CollisionFilter, Sensor, and MovingBroadphase on statics only).
-    [[nodiscard]] virtual Result<Physics::StaticBodyID> CreateStaticBodyRaw(const ChainInNode* shapeChain) noexcept = 0;
-    [[nodiscard]] virtual Result<Physics::KinematicBodyID> CreateKinematicBodyRaw(const ChainInNode* shapeChain) noexcept = 0;
-    [[nodiscard]] virtual Result<Physics::DynamicBodyID> CreateDynamicBodyRaw(const ChainInNode* shapeChain) noexcept = 0;
-    [[nodiscard]] virtual Result<Physics::CharacterID> CreateCharacterRaw(const ChainInNode* shapeChain) noexcept = 0;
+    [[nodiscard]] virtual Result<Physics::StaticBodyID> CreateStaticBody(const ChainInNode* shapeChain) noexcept = 0;
+    [[nodiscard]] virtual Result<Physics::KinematicBodyID> CreateKinematicBody(const ChainInNode* shapeChain) noexcept = 0;
+    [[nodiscard]] virtual Result<Physics::DynamicBodyID> CreateDynamicBody(const ChainInNode* shapeChain) noexcept = 0;
+    [[nodiscard]] virtual Result<Physics::CharacterID> CreateCharacter(const ChainInNode* shapeChain) noexcept = 0;
 
     // Borrowed vertex spans owned by the engine's debug buffers. They stay
     // valid until the next call or the next step, and are never freed by the
@@ -149,14 +149,14 @@ struct ISimulation : IObject {
     // Sensor queries and per-frame/per-step contact and trigger event views.
     [[nodiscard]] virtual bool                          IsSensor(Physics::BodyID body) const noexcept = 0;
     [[nodiscard]] virtual Entity                        EntityForBody(Physics::BodyID body) const noexcept = 0;
-    [[nodiscard]] virtual IArrayView<Physics::ContactEvent>* ContactEventsRaw() const noexcept = 0;
-    [[nodiscard]] virtual IArrayView<TriggerEvent>*          TriggerEventsRaw() const noexcept = 0;
+    [[nodiscard]] virtual IArrayView<Physics::ContactEvent>* ReadContactEvents() const noexcept = 0;
+    [[nodiscard]] virtual IArrayView<TriggerEvent>*          ReadTriggerEvents() const noexcept = 0;
 
     // --- Ergonomics: compiled in the consumer's TU, never in the library ---
 
     // Default capsule hull (0.5 half-height, 0.3 radius), role defaults.
     [[nodiscard]] auto CreateCharacter(DVec3 position) noexcept -> Result<Physics::CharacterID> {
-        return CreateCharacterRaw(InChain(Physics::Capsule {.halfHeight = 0.5f, .radius = 0.3f},
+        return CreateCharacter(InChain(Physics::Capsule {.halfHeight = 0.5f, .radius = 0.3f},
                                           Physics::CharacterBody {.position = position}));
     }
 
@@ -172,7 +172,7 @@ struct ISimulation : IObject {
                     (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
     [[nodiscard]] auto CreateStaticBody(const S& shape, const Slices&... slices) noexcept
         -> Result<Physics::StaticBodyID> {
-        return CreateStaticBodyRaw(InChain(shape, slices...));
+        return CreateStaticBody(InChain(shape, slices...));
     }
     template <typename... Children, Physics::StaticBodySlice... Slices>
         requires ((Physics::StaticCompoundChild<Children> && ...) &&
@@ -182,7 +182,7 @@ struct ISimulation : IObject {
                                         const Slices&...                           slices) noexcept
         -> Result<Physics::StaticBodyID> {
         const auto nodes = shape.MakeNodes();
-        return CreateStaticBodyRaw(InChain(Physics::Compound {.children = nodes}, slices...));
+        return CreateStaticBody(InChain(Physics::Compound {.children = nodes}, slices...));
     }
 
     template <Physics::DynamicShape S, Physics::KinematicBodySlice... Slices>
@@ -191,7 +191,7 @@ struct ISimulation : IObject {
                     (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
     [[nodiscard]] auto CreateKinematicBody(const S& shape, const Slices&... slices) noexcept
         -> Result<Physics::KinematicBodyID> {
-        return CreateKinematicBodyRaw(InChain(shape, slices...));
+        return CreateKinematicBody(InChain(shape, slices...));
     }
     template <typename... Children, Physics::KinematicBodySlice... Slices>
         requires ((Physics::DynamicCompoundChild<Children> && ...) &&
@@ -201,7 +201,7 @@ struct ISimulation : IObject {
                                            const Slices&...                           slices) noexcept
         -> Result<Physics::KinematicBodyID> {
         const auto nodes = shape.MakeNodes();
-        return CreateKinematicBodyRaw(InChain(Physics::Compound {.children = nodes}, slices...));
+        return CreateKinematicBody(InChain(Physics::Compound {.children = nodes}, slices...));
     }
 
     template <Physics::DynamicShape S, Physics::DynamicBodySlice... Slices>
@@ -210,7 +210,7 @@ struct ISimulation : IObject {
                     (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
     [[nodiscard]] auto CreateDynamicBody(const S& shape, const Slices&... slices) noexcept
         -> Result<Physics::DynamicBodyID> {
-        return CreateDynamicBodyRaw(InChain(shape, slices...));
+        return CreateDynamicBody(InChain(shape, slices...));
     }
     template <typename... Children, Physics::DynamicBodySlice... Slices>
         requires ((Physics::DynamicCompoundChild<Children> && ...) &&
@@ -220,7 +220,7 @@ struct ISimulation : IObject {
                                          const Slices&...                           slices) noexcept
         -> Result<Physics::DynamicBodyID> {
         const auto nodes = shape.MakeNodes();
-        return CreateDynamicBodyRaw(InChain(Physics::Compound {.children = nodes}, slices...));
+        return CreateDynamicBody(InChain(Physics::Compound {.children = nodes}, slices...));
     }
 
     template <Physics::CharacterShape S, Physics::CharacterSlice... Slices>
@@ -229,7 +229,7 @@ struct ISimulation : IObject {
                     (std::same_as<std::remove_cvref_t<Slices>, Physics::CharacterBody> || ...)))
     [[nodiscard]] auto CreateCharacter(const S& shape, const Slices&... slices) noexcept
         -> Result<Physics::CharacterID> {
-        return CreateCharacterRaw(InChain(shape, slices...));
+        return CreateCharacter(InChain(shape, slices...));
     }
     template <typename... Children, Physics::CharacterSlice... Slices>
         requires ((Physics::DynamicCompoundChild<Children> && ...) &&
@@ -239,13 +239,13 @@ struct ISimulation : IObject {
                                        const Slices&...                           slices) noexcept
         -> Result<Physics::CharacterID> {
         const auto nodes = shape.MakeNodes();
-        return CreateCharacterRaw(InChain(Physics::Compound {.children = nodes}, slices...));
+        return CreateCharacter(InChain(Physics::Compound {.children = nodes}, slices...));
     }
 
-    template <Physics::ConstraintDesc C>
+    template <Physics::Constraint C>
     [[nodiscard]] auto CreateConstraint(Physics::BodyID body1, Physics::BodyID body2, const C& desc) noexcept
         -> Result<Physics::TypedConstraintID<std::remove_cvref_t<C>>> {
-        const Result<Physics::ConstraintID> created = CreateConstraintRaw(body1, body2, InChain(desc));
+        const Result<Physics::ConstraintID> created = CreateConstraint(body1, body2, InChain(desc));
         if (!created.HasValue()) return created.Error();
         return Physics::TypedConstraintID<std::remove_cvref_t<C>>::From(created.Value());
     }
@@ -262,7 +262,7 @@ struct ISimulation : IObject {
     [[nodiscard]] auto Shapecast(const S& shape, DVec3 position, Quat rotation, FVec3 direction,
                                  float maxDistance = 1000.0F, Physics::BodyID ignore = {}) const noexcept
         -> Result<Physics::ShapeCastResult> {
-        return ShapecastRaw(InChain(shape), position, rotation, direction, maxDistance, ignore);
+        return Shapecast(InChain(shape), position, rotation, direction, maxDistance, ignore);
     }
 
     [[nodiscard]] auto DebugGeometry() noexcept -> Physics::DebugDrawData {
@@ -271,18 +271,18 @@ struct ISimulation : IObject {
 
     [[nodiscard]] auto BodiesInSphereView(DVec3 center, float radius) const noexcept
         -> Ref<IArrayView<Physics::BodyID>> {
-        return AdoptArrayView<Physics::BodyID>(BodiesInSphereRaw(center, radius));
+        return AdoptArrayView<Physics::BodyID>(QueryBodiesInSphere(center, radius));
     }
 
     [[nodiscard]] auto BodiesInSphere(DVec3 center, float radius) const -> std::vector<Physics::BodyID> {
-        return CollectArrayView<Physics::BodyID>(BodiesInSphereRaw(center, radius));
+        return CollectArrayView<Physics::BodyID>(QueryBodiesInSphere(center, radius));
     }
 
     template <Physics::ConvexShape S>
     [[nodiscard]] auto TryOverlap(const S& shape, DVec3 position, Quat rotation = Quat::Identity()) const
         -> std::expected<std::vector<Physics::BodyID>, Error> {
         const auto chain = InChain(shape);
-        return CollectArrayView<Physics::BodyID>(OverlapRaw(static_cast<const ChainInNode*>(chain), position, rotation));
+        return CollectArrayView<Physics::BodyID>(Overlap(static_cast<const ChainInNode*>(chain), position, rotation));
     }
 
     template <Physics::ConvexShape S>
@@ -293,11 +293,11 @@ struct ISimulation : IObject {
     }
 
     [[nodiscard]] auto ContactEventsView() const noexcept -> Ref<IArrayView<Physics::ContactEvent>> {
-        return AdoptArrayView<Physics::ContactEvent>(ContactEventsRaw());
+        return AdoptArrayView<Physics::ContactEvent>(ReadContactEvents());
     }
 
     [[nodiscard]] auto ContactEvents() const -> std::vector<Physics::ContactEvent> {
-        return CollectArrayView<Physics::ContactEvent>(ContactEventsRaw());
+        return CollectArrayView<Physics::ContactEvent>(ReadContactEvents());
     }
 
     [[nodiscard]] auto SensorEvents() const -> std::vector<Physics::ContactEvent> {
@@ -307,11 +307,11 @@ struct ISimulation : IObject {
     }
 
     [[nodiscard]] auto TriggerEventsView() const noexcept -> Ref<IArrayView<TriggerEvent>> {
-        return AdoptArrayView<TriggerEvent>(TriggerEventsRaw());
+        return AdoptArrayView<TriggerEvent>(ReadTriggerEvents());
     }
 
     [[nodiscard]] auto TriggerEvents() const -> std::vector<TriggerEvent> {
-        return CollectArrayView<TriggerEvent>(TriggerEventsRaw());
+        return CollectArrayView<TriggerEvent>(ReadTriggerEvents());
     }
 
 protected:

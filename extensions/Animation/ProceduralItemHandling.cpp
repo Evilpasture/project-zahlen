@@ -110,7 +110,7 @@ void SpringRotation(Quat& value, FVec3& velocity, Quat target, float dt, float s
     }
 }
 
-[[nodiscard]] float CurlForDigit(FingerDigit digit, const FingerCurlDesc& curl) noexcept {
+[[nodiscard]] float CurlForDigit(FingerDigit digit, const FingerCurl& curl) noexcept {
     switch (digit) {
         case FingerDigit::Thumb:
             return curl.thumb;
@@ -501,8 +501,8 @@ void SolveLimbIK(
     SetModelTransformAndCarrySubtree(nodeTransforms, map, handNode, solvedHand);
 }
 
-FingerCurlDesc EvaluateFingerCurl(const GraspDesc& grasp) noexcept {
-    FingerCurlDesc curl;
+FingerCurl EvaluateFingerCurl(const Grasp& grasp) noexcept {
+    FingerCurl curl;
     switch (grasp.shape) {
         case GraspShape::Cylinder: {
             const float value = std::clamp(1.0f - grasp.gripRadius / 0.08f, 0.25f, 1.0f) * std::clamp(grasp.tightness, 0.0f, 1.0f);
@@ -564,7 +564,7 @@ void ApplyKinematicFingers(
     Mat4x4*           nodeTransforms,
     const RigBoneMap&     map,
     CharacterBone         handBone,
-    const FingerCurlDesc& curl,
+    const FingerCurl& curl,
     float                 weight,
     FingerCurlAxisMode    axisMode
 ) noexcept {

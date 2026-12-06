@@ -253,7 +253,7 @@ struct ConeConstraint {
 };
 
 template <typename C>
-concept ConstraintDesc =
+concept Constraint =
     std::same_as<std::remove_cvref_t<C>, FixedConstraint> ||
     std::same_as<std::remove_cvref_t<C>, PointConstraint> ||
     std::same_as<std::remove_cvref_t<C>, DistanceConstraint> ||

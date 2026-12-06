@@ -378,7 +378,11 @@ auto Engine::Configuration() const noexcept -> const EngineConfig& {
 }
 
 auto Engine::EvaluateInput(Engine& engine, float, const FrameContext&) -> std::expected<void, ErrorCode> {
-    engine._impl->kernel->InputFor().RefreshActionsForCurrentFrame(&engine._impl->world->GetEventBus());
+    auto& bus = engine._impl->world->GetEventBus();
+    engine._impl->kernel->InputFor().RefreshActionsForCurrentFrame(&bus);
+    // Promote pending events (previous frame + inter-frame + same-frame input
+    // hotplug events) into the committed read buffer before physics / graphs.
+    bus.SwapBuffersForFrame();
     return {};
 }
 
@@ -664,6 +668,9 @@ auto Engine::AdvanceFrame(float dt) -> std::expected<void, ErrorCode> {
         .fixedSteps = batch.steps,
         .alpha      = FrameAlpha {batch.alpha},
     };
+    auto& bus = _impl->world->GetEventBus();
+    bus.SetSwapBlocked(true);
+    ZHLN::defer unlockSwap([&]() noexcept { bus.SetSwapBlocked(false); });
     auto& ctx = _impl->activeFrameContext;
     const auto executed = ExecuteFrameRange(*this, _impl->activeFramePlan, 0, _impl->frameBoundary, dt, ctx);
     if (!executed) {
@@ -680,6 +687,9 @@ auto Engine::FinishFrame() -> std::expected<void, ErrorCode> {
     if (!FramePending())
         return std::unexpected(COM::FramePipelineError::NoPendingFrame);
     _impl->frameStage = Stage::Rendering;
+    auto& bus         = _impl->world->GetEventBus();
+    bus.SetSwapBlocked(true);
+    ZHLN::defer unlockSwap([&]() noexcept { bus.SetSwapBlocked(false); });
     auto& ctx         = _impl->activeFrameContext;
     const auto executed =
         ExecuteFrameRange(*this, _impl->activeFramePlan, _impl->frameBoundary, _impl->activeFramePlan.Count(), _impl->activeFrameDt, ctx);

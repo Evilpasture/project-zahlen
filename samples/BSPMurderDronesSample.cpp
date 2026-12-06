@@ -1391,7 +1391,7 @@ auto main(int argc, char* argv[]) -> int {
 
     uint64_t worldPrefabHash = 0;
     for (size_t i = 0; i < prepared->prefabs.size(); ++i) {
-        auto uploaded = ZHLN::BSP::UploadAsset(*ZHLN::Assets::EnsureAssetLibrary(*engine), *engine->Graphics(), prepared->source, prepared->prefabs[i], {.import = importOpts, .buildBLAS = true});
+        auto uploaded = ZHLN::BSP::UploadAsset(*ZHLN::Assets::EnsureAssetLibrary(*engine), *engine->Graphics(), engine->Simulation(), prepared->source, prepared->prefabs[i], {.import = importOpts, .buildBLAS = true});
         if (!uploaded) {
             if (i == 0) {
                 std::println(stderr, "[BSPSample] Failed to upload world BSP asset: {}", uploaded.error());
@@ -1472,7 +1472,7 @@ auto main(int argc, char* argv[]) -> int {
                 ZHLN::Log<ZHLN::LogSeverity::Warning>("glTF: {}", warning);
         }
         if (!d) return false;
-        auto u = ZHLN::GLTF::Upload(*ZHLN::Assets::EnsureAssetLibrary(*engine), *engine->Graphics(), *d);
+        auto u = ZHLN::GLTF::Upload(*ZHLN::Assets::EnsureAssetLibrary(*engine), *engine->Graphics(), engine->Simulation(), *d);
         if (!u) return false;
         rigDoc   = std::move(*d);
         rigAsset = std::move(*u);

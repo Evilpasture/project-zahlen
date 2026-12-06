@@ -52,7 +52,7 @@ inline constexpr int32_t kSurfNolight = 0x400;
 // Source `_light` brightness (the 4th component, typically 15-300) is in
 // Source lighting units, not renderer intensity. See BSPGeometry.hpp for the
 // point/spot derivation; the sun needs its own because the engine's
-// directional term is a different quantity (LightDesc documents it as lux
+// directional term is a different quantity (Render::Light documents it as lux
 // against LightingSystem::GetSun's own default of 180) while the point/spot
 // convention is single digits. Running a sun through the point/spot constant
 // lands a stock brightness-200 sun at 6.7 -- 27x below the engine's default --
@@ -147,7 +147,7 @@ inline constexpr uint32_t kEmissiveMaxLights = 192u;
 // the engine's: a stock brightness-200 `_quadratic_attn 1` light lights a room
 // several metres across in Source, while the same coefficients against the
 // engine's scale give 18 inches. The range is therefore derived from the
-// window the renderer actually evaluates -- LightDesc's
+// window the renderer actually evaluates -- Render::Light's
 // atten = intensity/(d^2 + 1), d in metres -- except when the mapper authored a
 // distance outright (`_zero_percent_distance` / `_distance` / `_fifty_percent_distance`),
 // which is a real inch measurement and always wins.

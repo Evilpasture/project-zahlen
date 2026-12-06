@@ -220,7 +220,7 @@ auto App::LoadPrefab(COM::IEngine& engine, std::string_view virtualPath) -> std:
     if (!library) {
         return std::unexpected(AppFailure(AppError::AssetContextFailed));
     }
-    const auto loaded = context->assets->LoadPrefab(library.Get(), engine.Graphics(), virtualPath);
+    const auto loaded = context->assets->LoadPrefab(library.Get(), engine.Graphics(), engine.Simulation(), virtualPath);
     if (!loaded.HasValue()) {
         // The importer seam hands over its own vocabulary (FileNotFound,
         // MalformedAsset, UnsupportedOptions...) but not the path it was reading,

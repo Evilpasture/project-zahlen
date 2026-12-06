@@ -27,7 +27,7 @@ static_assert(std::is_trivially_copyable_v<AudioListenerComponent>);
 
 struct AudioSourceComponent {
     // Which clip, not where it lives. A loader resolves a path once and caches
-    // the bytes under this ID (IAudioDevice::CacheClipRaw); the mixer copies
+    // the bytes under this ID (IAudioDevice::CacheClip); the mixer copies
     // nothing per play and the scene needs no filesystem to describe its audio.
     AssetID              clip {};
     float                volume        = 1.0f;
@@ -41,8 +41,8 @@ struct AudioSourceComponent {
     AudioPlaybackMode    playbackMode  = AudioPlaybackMode::Decompressed;
     float                reverbSend    = 0.0f;
     ZHLN::FVec3         velocity      = {};
-    AudioAttenuationDesc attenuation {};
-    AudioOcclusionDesc   occlusion {};
+    Audio::Attenuation attenuation {};
+    Audio::Occlusion   occlusion {};
 
     VoiceID voiceID {};
 };

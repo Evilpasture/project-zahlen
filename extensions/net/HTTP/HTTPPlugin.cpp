@@ -95,7 +95,7 @@ class HttpPlugin final : public COM::Implements<HttpPlugin, COM::IAppLayer, HTTP
 
     // --- HTTP::IHttpClient ---------------------------------------------------
 
-    auto FetchRaw(const HTTP::ComRequest& request) const noexcept -> COM::Result<HTTP::IHttpResponse*, HTTP::Error> override {
+    auto AcquireResponse(const HTTP::ComRequest& request) const noexcept -> COM::Result<HTTP::IHttpResponse*, HTTP::Error> override {
         if ((request.url.size > 0 && request.url.data == nullptr) ||
             (request.method.size > 0 && request.method.data == nullptr) ||
             (request.headers.size > 0 && request.headers.data == nullptr) ||

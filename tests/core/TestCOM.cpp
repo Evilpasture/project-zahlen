@@ -213,7 +213,7 @@ bool                         g_observedDestructorRan  = false;
 
 // Three interfaces, no virtual inheritance, no macros, and no handwritten
 // QueryInterface switch. Implements aggregates the interface branches so one
-// declaration of AddRef/Release/QueryRaw is the final overrider for all of them.
+// declaration of AddRef/Release/QueryInterface is the final overrider for all of them.
 class TestObject final : public ZHLN::COM::Implements<TestObject, ITestExtended, ITestBuffer> {
 public:
     int32_t Add(int32_t a, int32_t b) const noexcept override {
@@ -314,12 +314,26 @@ struct VirtualDtorInterface {
     virtual ~VirtualDtorInterface() = default;
 };
 
+struct RawSuffixVirtualInterface {
+    virtual int32_t FetchRaw() const noexcept = 0;
+  protected:
+    ~RawSuffixVirtualInterface() = default;
+};
+
+struct DerivedFromRawBaseInterface : RawSuffixVirtualInterface {
+    virtual int32_t Good() const noexcept = 0;
+  protected:
+    ~DerivedFromRawBaseInterface() = default;
+};
+
 static_assert(ZHLN::COM::AuditInterfaceABI<ITestMath>());
 static_assert(ZHLN::COM::AuditInterfaceABI<ITestExtended>());
 static_assert(ZHLN::COM::AuditInterfaceABI<ITestBuffer>());
 static_assert(ZHLN::COM::AuditInterfaceABI<ZHLN::COM::IArrayView<uint32_t>>());
 static_assert(!ZHLN::COM::InterfaceLayoutCompliant<ThrowingInterface>());
 static_assert(!ZHLN::COM::InterfaceLayoutCompliant<VirtualDtorInterface>());
+static_assert(!ZHLN::COM::InterfaceLayoutCompliant<RawSuffixVirtualInterface>());
+static_assert(!ZHLN::COM::InterfaceLayoutCompliant<DerivedFromRawBaseInterface>());
 static_assert(!ZHLN::COM::InterfaceLayoutCompliant<StringValueParamInterface>());
 static_assert(!ZHLN::COM::InterfaceLayoutCompliant<StringRefParamInterface>());
 static_assert(!ZHLN::COM::InterfaceLayoutCompliant<LateViolationParamInterface>());
@@ -660,16 +674,16 @@ struct COMTestSuite {
             const auto collectedStr = ZHLN::COM::CollectStringView(ZHLN::COM::MakeCharArrayView("zahlen-view"));
             ZHLN::Test::ExpectEq(collectedStr, std::string("zahlen-view"));
 
-            // QueryRaw enforces InterfaceSignatureHash in InterfaceID::low: tampering with .low rejects the cast.
+            // QueryInterface enforces InterfaceSignatureHash in InterfaceID::low: tampering with .low rejects the cast.
             auto obj = ZHLN::COM::Ref<ITestBuffer>::Adopt(static_cast<ITestBuffer*>(new TestObject()));
             const ZHLN::COM::InterfaceID exactId = ZHLN::COM::InterfaceIdOf<ITestMath>();
-            void* matched = obj->QueryRaw(exactId);
+            void* matched = obj->QueryInterface(exactId);
             ZHLN::Test::ExpectTrue(matched != nullptr);
             if (matched != nullptr) {
                 static_cast<ITestMath*>(matched)->Release();
             }
             const ZHLN::COM::InterfaceID driftedId {.high = exactId.high, .low = exactId.low ^ 0x1ULL};
-            ZHLN::Test::ExpectTrue(obj->QueryRaw(driftedId) == nullptr);
+            ZHLN::Test::ExpectTrue(obj->QueryInterface(driftedId) == nullptr);
             return {};
         }
 

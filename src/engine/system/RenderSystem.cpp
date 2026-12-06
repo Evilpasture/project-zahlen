@@ -104,7 +104,7 @@ void SubmitParticleEmitters(ParticleSubmitQuery query, Renderer::SceneData& scen
         }
         // The component's description goes to the renderer as it is; the only thing the
         // system owns here is the camera attachment, which is a scene decision.
-        ParticleEmitterDesc desc = emitter->params;
+        Particles::Emitter desc = emitter->params;
         if (emitter->attachToCamera) {
             desc.spawnOrigin = cam.position;
         }

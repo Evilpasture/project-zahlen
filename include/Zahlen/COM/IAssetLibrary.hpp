@@ -153,31 +153,31 @@ struct IAssetLibrary : IObject {
     virtual Option<uint64_t>         PrefabRevision(uint64_t hash) const noexcept = 0;
 
     // Null when nothing is cached under `hash`.
-    virtual IPrefabRig* ReadPrefabRigRaw(uint64_t hash) const noexcept = 0;
+    virtual IPrefabRig* AcquirePrefabRig(uint64_t hash) const noexcept = 0;
 
     // A refcounted view over the prefab's cached virtual path bytes, or null
     // when nothing is cached under `hash`.
-    virtual IArrayView<char>* PrefabVirtualPathRaw(uint64_t hash) const noexcept = 0;
+    virtual IArrayView<char>* ReadPrefabVirtualPath(uint64_t hash) const noexcept = 0;
 
     // Spawns the cached prefab in the chosen physics role and returns a
     // refcounted view of the entities it created (root first, followed by part
     // and light entities). PrefabSpawnFlags::None (= 0) is the default when no
     // PrefabSpawnFlags slice is passed: Animate, EmissiveVirtualLights, and
-    // BoxColliders are opt-in, while InstantiateDynamicRaw always enables box
+    // BoxColliders are opt-in, while InstantiateDynamic always enables box
     // colliders regardless of flags.
-    // - InstantiateRaw:          visual-only (no physics bodies created).
-    // - InstantiateStaticRaw:    authored static colliders (or part OBBs when
+    // - Instantiate:          visual-only (no physics bodies created).
+    // - InstantiateStatic:    authored static colliders (or part OBBs when
     //                            PrefabSpawnFlags::BoxColliders is set).
-    // - InstantiateDynamicRaw:   dynamic rigid bodies (part OBBs always on).
-    // - InstantiateKinematicRaw: kinematic rigid bodies.
+    // - InstantiateDynamic:   dynamic rigid bodies (part OBBs always on).
+    // - InstantiateKinematic: kinematic rigid bodies.
     // Null view when the prefab is not cached or the spawn chain is rejected.
-    virtual IArrayView<Entity>* InstantiateRaw(
+    virtual IArrayView<Entity>* Instantiate(
         uint64_t hash, const ChainInNode* spawnChain) noexcept = 0;
-    virtual IArrayView<Entity>* InstantiateStaticRaw(
+    virtual IArrayView<Entity>* InstantiateStatic(
         uint64_t hash, const ChainInNode* spawnChain) noexcept = 0;
-    virtual IArrayView<Entity>* InstantiateDynamicRaw(
+    virtual IArrayView<Entity>* InstantiateDynamic(
         uint64_t hash, const ChainInNode* spawnChain) noexcept = 0;
-    virtual IArrayView<Entity>* InstantiateKinematicRaw(
+    virtual IArrayView<Entity>* InstantiateKinematic(
         uint64_t hash, const ChainInNode* spawnChain) noexcept = 0;
 
     virtual Option<EnvironmentImageInfo> FindEnvironmentImage(StringView key) const noexcept = 0;
@@ -217,7 +217,7 @@ struct IAssetLibrary : IObject {
     // opens anything.
     // An empty Ref when the prefab is not cached.
     auto ReadPrefabRig(uint64_t hash) const noexcept -> Ref<IPrefabRig> {
-        return Ref<IPrefabRig>::Adopt(ReadPrefabRigRaw(hash));
+        return Ref<IPrefabRig>::Adopt(AcquirePrefabRig(hash));
     }
 
     // The cache key, or zero when nothing is cached under that path.
@@ -228,13 +228,13 @@ struct IAssetLibrary : IObject {
 
     // Empty when nothing is cached under `hash`.
     auto PrefabVirtualPath(uint64_t hash) const -> std::string {
-        return CollectStringView(PrefabVirtualPathRaw(hash));
+        return CollectStringView(ReadPrefabVirtualPath(hash));
     }
 
     template <PrefabVisualSlice... Slices>
     auto Instantiate(uint64_t hash, const Slices&... slices) -> std::vector<Entity> {
         const auto chain = InChain(slices...);
-        return CollectArrayView<Entity>(InstantiateRaw(hash, chain));
+        return CollectArrayView<Entity>(Instantiate(hash, static_cast<const ChainInNode*>(chain)));
     }
 
     template <PrefabStaticSlice... Slices>
@@ -242,7 +242,7 @@ struct IAssetLibrary : IObject {
                     (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
     auto InstantiateStatic(uint64_t hash, const Slices&... slices) -> std::vector<Entity> {
         const auto chain = InChain(slices...);
-        return CollectArrayView<Entity>(InstantiateStaticRaw(hash, chain));
+        return CollectArrayView<Entity>(InstantiateStatic(hash, static_cast<const ChainInNode*>(chain)));
     }
 
     template <PrefabDynamicSlice... Slices>
@@ -250,7 +250,7 @@ struct IAssetLibrary : IObject {
                     (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
     auto InstantiateDynamic(uint64_t hash, const Slices&... slices) -> std::vector<Entity> {
         const auto chain = InChain(slices...);
-        return CollectArrayView<Entity>(InstantiateDynamicRaw(hash, chain));
+        return CollectArrayView<Entity>(InstantiateDynamic(hash, static_cast<const ChainInNode*>(chain)));
     }
 
     template <PrefabKinematicSlice... Slices>
@@ -258,7 +258,7 @@ struct IAssetLibrary : IObject {
                     (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
     auto InstantiateKinematic(uint64_t hash, const Slices&... slices) -> std::vector<Entity> {
         const auto chain = InChain(slices...);
-        return CollectArrayView<Entity>(InstantiateKinematicRaw(hash, chain));
+        return CollectArrayView<Entity>(InstantiateKinematic(hash, static_cast<const ChainInNode*>(chain)));
     }
 
     auto CacheEnvironmentImage(StringView key, const EnvironmentImage& img) noexcept -> bool {

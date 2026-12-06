@@ -274,37 +274,37 @@ struct PhysicsTestSuite {
             const auto matID = sim.RegisterMaterial(ZHLN::Physics::SurfaceMaterial {.friction = 0.6f, .restitution = 0.1f});
 
             // Duplicate material specification (SurfaceMaterial + PhysicsMaterialID) -> DuplicateExtension.
-            const auto dupStatic = sim.CreateStaticBodyRaw(ZHLN::COM::InChain(
+            const auto dupStatic = sim.CreateStaticBody(ZHLN::COM::InChain(
                 ZHLN::Physics::Box {}, ZHLN::Physics::SurfaceMaterial {}, matID));
             ZHLN::Test::ExpectTrue(!dupStatic.HasValue() && dupStatic.Error() == ZHLN::COM::Error::DuplicateExtension);
 
-            const auto dupDynamic = sim.CreateDynamicBodyRaw(ZHLN::COM::InChain(
+            const auto dupDynamic = sim.CreateDynamicBody(ZHLN::COM::InChain(
                 ZHLN::Physics::Box {}, ZHLN::Physics::SurfaceMaterial {}, matID));
             ZHLN::Test::ExpectTrue(!dupDynamic.HasValue() && dupDynamic.Error() == ZHLN::COM::Error::DuplicateExtension);
 
             // MovingBroadphase is static-only; Kinematic, Dynamic, and Character reject it.
-            const auto movKin = sim.CreateKinematicBodyRaw(ZHLN::COM::InChain(
+            const auto movKin = sim.CreateKinematicBody(ZHLN::COM::InChain(
                 ZHLN::Physics::Box {}, ZHLN::Physics::MovingBroadphase {}));
             ZHLN::Test::ExpectTrue(!movKin.HasValue() && movKin.Error() == ZHLN::COM::Error::UnsupportedExtension);
 
-            const auto movDyn = sim.CreateDynamicBodyRaw(ZHLN::COM::InChain(
+            const auto movDyn = sim.CreateDynamicBody(ZHLN::COM::InChain(
                 ZHLN::Physics::Box {}, ZHLN::Physics::MovingBroadphase {}));
             ZHLN::Test::ExpectTrue(!movDyn.HasValue() && movDyn.Error() == ZHLN::COM::Error::UnsupportedExtension);
 
             // SurfaceMaterial / PhysicsMaterialID / Sensor on Character -> UnsupportedExtension; Pose + CharacterBody -> DuplicateExtension.
-            const auto charSurf = sim.CreateCharacterRaw(ZHLN::COM::InChain(
+            const auto charSurf = sim.CreateCharacter(ZHLN::COM::InChain(
                 ZHLN::Physics::Capsule {}, ZHLN::Physics::CharacterBody {}, ZHLN::Physics::SurfaceMaterial {}));
             ZHLN::Test::ExpectTrue(!charSurf.HasValue() && charSurf.Error() == ZHLN::COM::Error::UnsupportedExtension);
 
-            const auto charMat = sim.CreateCharacterRaw(ZHLN::COM::InChain(
+            const auto charMat = sim.CreateCharacter(ZHLN::COM::InChain(
                 ZHLN::Physics::Capsule {}, ZHLN::Physics::CharacterBody {}, matID));
             ZHLN::Test::ExpectTrue(!charMat.HasValue() && charMat.Error() == ZHLN::COM::Error::UnsupportedExtension);
 
-            const auto charSensor = sim.CreateCharacterRaw(ZHLN::COM::InChain(
+            const auto charSensor = sim.CreateCharacter(ZHLN::COM::InChain(
                 ZHLN::Physics::Capsule {}, ZHLN::Physics::CharacterBody {}, ZHLN::Physics::Sensor {}));
             ZHLN::Test::ExpectTrue(!charSensor.HasValue() && charSensor.Error() == ZHLN::COM::Error::UnsupportedExtension);
 
-            const auto charDupPose = sim.CreateCharacterRaw(ZHLN::COM::InChain(
+            const auto charDupPose = sim.CreateCharacter(ZHLN::COM::InChain(
                 ZHLN::Physics::Capsule {}, ZHLN::Physics::Pose {}, ZHLN::Physics::CharacterBody {}));
             ZHLN::Test::ExpectTrue(!charDupPose.HasValue() && charDupPose.Error() == ZHLN::COM::Error::DuplicateExtension);
 
@@ -416,11 +416,11 @@ struct PhysicsTestSuite {
                 ZHLN::Test::ExpectTrue(castRes.Value().contactNormal.z < -0.9f);
             }
 
-            // ShapecastRaw error handling.
-            const auto nullCast = sim.ShapecastRaw(nullptr, DVec3 {}, ZHLN::Quat::Identity(), FVec3 {0, 0, 1}, 5.0f, {});
+            // Shapecast error handling.
+            const auto nullCast = sim.Shapecast(nullptr, DVec3 {}, ZHLN::Quat::Identity(), FVec3 {0, 0, 1}, 5.0f, {});
             ZHLN::Test::ExpectTrue(!nullCast.HasValue() && nullCast.Error() == ZHLN::COM::Error::NullArgument);
 
-            const auto nonConvexCast = sim.ShapecastRaw(
+            const auto nonConvexCast = sim.Shapecast(
                 ZHLN::COM::InChain(ZHLN::Physics::Plane {}), DVec3 {}, ZHLN::Quat::Identity(), FVec3 {0, 0, 1}, 5.0f, {});
             ZHLN::Test::ExpectTrue(!nonConvexCast.HasValue() && nonConvexCast.Error() == ZHLN::COM::Error::UnsupportedExtension);
 
@@ -541,7 +541,7 @@ struct PhysicsTestSuite {
                 ZHLN::Test::ExpectTrue(d > 2.6 && d < 3.4);
             }
 
-            // Error paths on CreateConstraintRaw.
+            // Error paths on CreateConstraint.
             const auto selfConstraint = sim.CreateConstraint(anchor.Value(), anchor.Value(), ZHLN::Physics::FixedConstraint {});
             ZHLN::Test::ExpectTrue(!selfConstraint.HasValue() && selfConstraint.Error() == ZHLN::COM::Error::InvalidArgument);
 

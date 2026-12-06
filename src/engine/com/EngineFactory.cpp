@@ -142,8 +142,19 @@ auto CreateEngineRaw(
     Ref<IServiceRegistry> services = CreateServiceRegistry();
     if (!services) return Error::AllocationFailed;
 
+    Ref<EventBusAdapter> events = CreateEventBusAdapter(&(*created)->GetEventBus());
+    if (!events) return Error::AllocationFailed;
+
+    Ref<SystemSchedulerAdapter> scheduler = CreateSystemSchedulerAdapter(created->get(), events);
+    if (!scheduler) return Error::AllocationFailed;
+
     auto* instance = new (std::nothrow) Engine(
-        std::move(*created), Ref<ILogger>(logger), std::move(errors), std::move(services)
+        std::move(*created),
+        Ref<ILogger>(logger),
+        std::move(errors),
+        std::move(services),
+        std::move(events),
+        std::move(scheduler)
     );
     if (instance == nullptr) return Error::AllocationFailed;
     return static_cast<IEngine*>(instance);

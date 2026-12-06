@@ -370,11 +370,11 @@ struct RetainedMeshStreams {
     uint8_t                         indexSize     = 0;
     bool                            buildBLAS     = true;
     bool                            buildMeshlets = false;
-    std::vector<MeshletDesc>        meshlets;
+    std::vector<Render::Meshlet>        meshlets;
     std::vector<uint32_t>           meshletVertices;
     std::vector<uint8_t>            meshletTriangles;
 
-    [[nodiscard]] static auto CopyFrom(const COM::CachedMeshStreamsDesc& desc) -> RetainedMeshStreams {
+    [[nodiscard]] static auto CopyFrom(const COM::SceneCache::MeshStreams& desc) -> RetainedMeshStreams {
         RetainedMeshStreams out;
         out.positions.assign(desc.positions.data, desc.positions.data + desc.positions.size);
         if (desc.tangentFrames.size > 0) {
@@ -428,7 +428,7 @@ struct RetainedMeshStreams {
     return MeshUpload::Upload(graphics, streams, opts);
 }
 
-[[nodiscard]] auto ValidateStreamsDesc(const COM::CachedMeshStreamsDesc& desc) noexcept -> bool {
+[[nodiscard]] auto ValidateStreamsDesc(const COM::SceneCache::MeshStreams& desc) noexcept -> bool {
     if (desc.positions.size == 0 || desc.positions.data == nullptr) {
         return false;
     }
@@ -461,38 +461,38 @@ struct RetainedMeshStreams {
     return true;
 }
 
-struct RetainedMaterialDesc {
+struct RetainedMaterial {
     bool                                                  hasBase = false;
     COM::MaterialConfig                                   base {};
-    std::optional<COM::MaterialClearcoatDesc>             clearcoat {};
-    std::optional<COM::MaterialTransmissionDesc>          transmission {};
-    std::optional<COM::MaterialIridescenceDesc>           iridescence {};
-    std::optional<COM::MaterialSheenDesc>                 sheen {};
-    std::optional<COM::MaterialAnisotropyDesc>            anisotropy {};
-    std::optional<COM::MaterialSpecularDesc>              specular {};
-    std::optional<COM::MaterialBakedLightingDesc>         bakedLighting {};
-    std::optional<COM::MaterialEnvironmentReflectionDesc> envReflection {};
+    std::optional<COM::Material::Clearcoat>             clearcoat {};
+    std::optional<COM::Material::Transmission>          transmission {};
+    std::optional<COM::Material::Iridescence>           iridescence {};
+    std::optional<COM::Material::Sheen>                 sheen {};
+    std::optional<COM::Material::Anisotropy>            anisotropy {};
+    std::optional<COM::Material::Specular>              specular {};
+    std::optional<COM::Material::BakedLighting>         bakedLighting {};
+    std::optional<COM::Material::EnvironmentReflection> envReflection {};
     bool                                                  hasSamplers = false;
     std::vector<COM::MaterialSlotSampler>                 samplers {};
     bool                                                  hasTransforms = false;
     std::vector<COM::MaterialSlotTransform>               transforms {};
 };
 
-[[nodiscard]] auto UnpackMaterialChain(const COM::ChainInNode* chain) -> std::expected<RetainedMaterialDesc, COM::Error> {
+[[nodiscard]] auto UnpackMaterialChain(const COM::ChainInNode* chain) -> std::expected<RetainedMaterial, COM::Error> {
     if (chain == nullptr) {
         return std::unexpected(COM::Error::NullArgument);
     }
-    RetainedMaterialDesc out {};
+    RetainedMaterial out {};
     const COM::Result<void> res = COM::DispatchInChain<
         COM::MaterialConfig,
-        COM::MaterialClearcoatDesc,
-        COM::MaterialTransmissionDesc,
-        COM::MaterialIridescenceDesc,
-        COM::MaterialSheenDesc,
-        COM::MaterialAnisotropyDesc,
-        COM::MaterialSpecularDesc,
-        COM::MaterialBakedLightingDesc,
-        COM::MaterialEnvironmentReflectionDesc,
+        COM::Material::Clearcoat,
+        COM::Material::Transmission,
+        COM::Material::Iridescence,
+        COM::Material::Sheen,
+        COM::Material::Anisotropy,
+        COM::Material::Specular,
+        COM::Material::BakedLighting,
+        COM::Material::EnvironmentReflection,
         COM::MaterialSamplerOverrides,
         COM::MaterialTransformOverrides>(
         chain,
@@ -501,21 +501,21 @@ struct RetainedMaterialDesc {
             if constexpr (std::is_same_v<T, COM::MaterialConfig>) {
                 out.hasBase = true;
                 out.base    = node;
-            } else if constexpr (std::is_same_v<T, COM::MaterialClearcoatDesc>) {
+            } else if constexpr (std::is_same_v<T, COM::Material::Clearcoat>) {
                 out.clearcoat = node;
-            } else if constexpr (std::is_same_v<T, COM::MaterialTransmissionDesc>) {
+            } else if constexpr (std::is_same_v<T, COM::Material::Transmission>) {
                 out.transmission = node;
-            } else if constexpr (std::is_same_v<T, COM::MaterialIridescenceDesc>) {
+            } else if constexpr (std::is_same_v<T, COM::Material::Iridescence>) {
                 out.iridescence = node;
-            } else if constexpr (std::is_same_v<T, COM::MaterialSheenDesc>) {
+            } else if constexpr (std::is_same_v<T, COM::Material::Sheen>) {
                 out.sheen = node;
-            } else if constexpr (std::is_same_v<T, COM::MaterialAnisotropyDesc>) {
+            } else if constexpr (std::is_same_v<T, COM::Material::Anisotropy>) {
                 out.anisotropy = node;
-            } else if constexpr (std::is_same_v<T, COM::MaterialSpecularDesc>) {
+            } else if constexpr (std::is_same_v<T, COM::Material::Specular>) {
                 out.specular = node;
-            } else if constexpr (std::is_same_v<T, COM::MaterialBakedLightingDesc>) {
+            } else if constexpr (std::is_same_v<T, COM::Material::BakedLighting>) {
                 out.bakedLighting = node;
-            } else if constexpr (std::is_same_v<T, COM::MaterialEnvironmentReflectionDesc>) {
+            } else if constexpr (std::is_same_v<T, COM::Material::EnvironmentReflection>) {
                 out.envReflection = node;
             } else if constexpr (std::is_same_v<T, COM::MaterialSamplerOverrides>) {
                 if (node.samplers.size > 0 && node.samplers.data == nullptr) {
@@ -539,7 +539,7 @@ struct RetainedMaterialDesc {
     return out;
 }
 
-[[nodiscard]] auto HashMaterialDesc(const RetainedMaterialDesc& d) noexcept -> uint64_t {
+[[nodiscard]] auto HashMaterialDesc(const RetainedMaterial& d) noexcept -> uint64_t {
     constexpr char kDomain[] = "zhln.scene_resource_cache.mat.v1";
     Hasher         h;
     h.MixBytes(kDomain, sizeof(kDomain) - 1);
@@ -637,7 +637,7 @@ struct RetainedMaterialDesc {
     return h.NonZero();
 }
 
-[[nodiscard]] auto MaterialDescsEqual(const RetainedMaterialDesc& a, const RetainedMaterialDesc& b) noexcept -> bool {
+[[nodiscard]] auto MaterialDescsEqual(const RetainedMaterial& a, const RetainedMaterial& b) noexcept -> bool {
     if (a.hasBase != b.hasBase) return false;
     if (a.hasBase) {
         if (!Vec4BitEq(a.base.baseColor, b.base.baseColor) ||
@@ -735,7 +735,7 @@ struct RetainedMaterialDesc {
 }
 
 template <typename Fn>
-auto WithMaterialChain(const RetainedMaterialDesc& d, Fn&& fn) noexcept {
+auto WithMaterialChain(const RetainedMaterial& d, Fn&& fn) noexcept {
     std::array<COM::ChainInNode, 11> nodes {};
     size_t                           count = 0;
     COM::MaterialSamplerOverrides    samplerSlice {};
@@ -790,7 +790,7 @@ struct MaterialEntry {
     uint64_t             contentHash = 0;
     OwnedMaterialGPU     gpu {};
     uint64_t             refCount = 0;
-    RetainedMaterialDesc desc {};
+    RetainedMaterial desc {};
 };
 
 class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM, COM::ISceneResourceCache> {
@@ -940,10 +940,10 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
             return COM::Error::NullArgument;
         }
 
-        const COM::CachedMeshStreamsDesc* parsedDesc = nullptr;
-        const COM::Result<void>           walk       = COM::DispatchInChain<COM::CachedMeshStreamsDesc>(
+        const COM::SceneCache::MeshStreams* parsedDesc = nullptr;
+        const COM::Result<void>           walk       = COM::DispatchInChain<COM::SceneCache::MeshStreams>(
             streamDesc,
-            [&](const COM::CachedMeshStreamsDesc& desc) noexcept -> COM::Result<void> {
+            [&](const COM::SceneCache::MeshStreams& desc) noexcept -> COM::Result<void> {
                 parsedDesc = &desc;
                 return COM::Success;
             }
@@ -1100,7 +1100,7 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
         return released;
     }
 
-    auto AcquireMaterialRaw(const COM::ChainInNode* materialChain) noexcept -> COM::Result<MaterialID> override {
+    auto AcquireMaterial(const COM::ChainInNode* materialChain) noexcept -> COM::Result<MaterialID> override {
         if (_engine == nullptr || _engine->Graphics() == nullptr) {
             return COM::Error::InvalidArgument;
         }
@@ -1376,7 +1376,7 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
         };
         struct MaterialJob {
             MaterialID           id {};
-            RetainedMaterialDesc desc {};
+            RetainedMaterial desc {};
         };
 
         std::vector<MeshJob>     meshJobs;

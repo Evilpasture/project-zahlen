@@ -79,12 +79,12 @@ the sampler and the rasterizer read one definition of a tile. `LightType` and
 `Slang::ParticleAlignment` in the same header. Shader fields and
 comparisons stay enum-typed. The host's enums are separate types with their own
 size and order -- `LightType` in `Zahlen/Render/Types.hpp`, `ParticleAlignment`
-in `Zahlen/Render/ParticleEmitterDesc.hpp`, both `uint8_t` and governed by the
+in `Zahlen/Render/ParticleEmitter.hpp`, both `uint8_t` and governed by the
 C++/COM ABI -- and `src/render/GpuPack.cpp` maps one to the other through an
 exhaustive `constexpr` switch. Reorder, insert or renumber the Slang cases
 freely: the mapping is by name, so no public header, component layout or
 contract hash moves with the shader.
-The engine hands the renderer its own terms (`Zahlen/Render/ParticleEmitterDesc.hpp`,
+The engine hands the renderer its own terms (`Zahlen/Render/ParticleEmitter.hpp`,
 `Zahlen/Render/FrameData.hpp`) and `src/render/GpuPack.cpp` writes these structs
 field by field. A field added, removed, reordered
 or retyped here re-emits the host side on the next build; a Slang kind without a

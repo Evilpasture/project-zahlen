@@ -30,6 +30,7 @@ set(RAW_ENGINE_SOURCES
     com/EngineFactory.cpp
     com/EntitiesAdapter.cpp
     com/ErrorRegistryAdapter.cpp
+    com/EventBusAdapter.cpp
     com/FramePipelineAdapter.cpp
     com/GraphicsAdapter.cpp
     com/GraphicsMaterialsAdapter.cpp
@@ -39,6 +40,7 @@ set(RAW_ENGINE_SOURCES
     com/SimulationAdapter.cpp
     com/SimulationBodiesAdapter.cpp
     com/StateAdapter.cpp
+    com/SystemSchedulerAdapter.cpp
     SystemWiring.cpp
     Hierarchy.cpp
     Platform.cpp

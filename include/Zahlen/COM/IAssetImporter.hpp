@@ -18,6 +18,7 @@
 #include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
+#include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
@@ -44,10 +45,11 @@ struct IAssetImporter : IObject {
     [[nodiscard]] virtual StringView FormatName() const noexcept = 0;
 
     // Decode raw format bytes, resolve any external dependencies through
-    // `files`, upload GPU meshes/materials/textures through `graphics`, register
-    // the prefab(s) under `virtualPath` in `assets`, and return the primary
-    // prefab hash. Optional format/upload parameters arrive via `options` (a
-    // COM::ChainInNode chain).
+    // `files`, upload GPU meshes/materials/textures through `graphics`, create
+    // optional physics triangle-mesh colliders through `simulation` (may be
+    // null when colliders are not requested), register the prefab(s) under
+    // `virtualPath` in `assets`, and return the primary prefab hash. Optional
+    // format/upload parameters arrive via `options` (a COM::ChainInNode chain).
     //
     // The answer is AssetImportError: "these bytes are not this format" and "the
     // device refused the texture" are different facts and both cross as
@@ -56,20 +58,23 @@ struct IAssetImporter : IObject {
         IAssetFileProvider*   files,
         IAssetLibrary*        assets,
         IGraphicsDevice*      graphics,
+        ISimulation*          simulation,
         Span<const std::byte> bytes,
         StringView            virtualPath,
         const ChainInNode*    options
     ) noexcept = 0;
 
     // Read a format asset strictly from `virtualPath` (and any relative
-    // dependencies) through `files`, upload GPU resources, register the
-    // prefab(s) in `assets`, and return the primary prefab hash. Importers
-    // must never touch the OS filesystem directly, and never ask the engine for
-    // a file it does not have.
+    // dependencies) through `files`, upload GPU resources, create optional
+    // collision shapes through `simulation` (may be null when colliders are
+    // disabled), register the prefab(s) in `assets`, and return the primary
+    // prefab hash. Importers never touch the OS filesystem directly, and never
+    // query `graphics` for `ISimulation`.
     [[nodiscard]] virtual Result<uint64_t, AssetImportError> LoadFromVirtualPath(
         IAssetFileProvider* files,
         IAssetLibrary*      assets,
         IGraphicsDevice*    graphics,
+        ISimulation*        simulation,
         StringView          virtualPath,
         const ChainInNode*  options
     ) noexcept = 0;
@@ -85,19 +90,21 @@ struct IAssetImporter : IObject {
         IAssetFileProvider*   files,
         IAssetLibrary*        assets,
         IGraphicsDevice*      graphics,
+        ISimulation*          simulation,
         Span<const std::byte> bytes,
         StringView            virtualPath
     ) noexcept -> Result<uint64_t, AssetImportError> {
-        return LoadFromBytes(files, assets, graphics, bytes, virtualPath, nullptr);
+        return LoadFromBytes(files, assets, graphics, simulation, bytes, virtualPath, nullptr);
     }
 
     [[nodiscard]] auto LoadFromVirtualPath(
         IAssetFileProvider* files,
         IAssetLibrary*      assets,
         IGraphicsDevice*    graphics,
+        ISimulation*        simulation,
         StringView          virtualPath
     ) noexcept -> Result<uint64_t, AssetImportError> {
-        return LoadFromVirtualPath(files, assets, graphics, virtualPath, nullptr);
+        return LoadFromVirtualPath(files, assets, graphics, simulation, virtualPath, nullptr);
     }
 
   protected:

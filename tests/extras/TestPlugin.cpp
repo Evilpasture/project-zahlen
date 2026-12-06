@@ -508,14 +508,14 @@ void test_plugin_service_registry_contracts_and_lifo() {
     // Signature-hash mismatch (id.low tampered) rejected on register.
     COM::InterfaceID badSigId = COM::InterfaceIdOf<ITestServiceA>();
     badSigId.low ^= 0x1ULL;
-    const auto badSigReg = services->RegisterServiceRaw(
+    const auto badSigReg = services->RegisterService(
         badSigId, COM::ContractHashOf<ITestServiceA>(), a1.Get(), COM::ServiceRegisterFlags::None
     );
     ExpectTrue(!badSigReg.HasValue());
     ExpectEq(badSigReg.Error(), COM::ServiceRegistryError::UnsupportedInterface);
 
     // Wrong interface object rejected on register.
-    const auto wrongIfaceReg = services->RegisterServiceRaw(
+    const auto wrongIfaceReg = services->RegisterService(
         COM::InterfaceIdOf<ITestServiceA>(), COM::ContractHashOf<ITestServiceA>(), b1.Get(), COM::ServiceRegisterFlags::None
     );
     ExpectTrue(!wrongIfaceReg.HasValue());
@@ -535,10 +535,10 @@ void test_plugin_service_registry_contracts_and_lifo() {
     if (auto got = services->Query<ITestServiceA>(); ExpectTrue(static_cast<bool>(got))) {
         ExpectEq(got->Tag(), 1);
     }
-    ExpectTrue(services->QueryServiceRaw(badSigId, COM::ContractHashOf<ITestServiceA>()) == nullptr);
+    ExpectTrue(services->QueryService(badSigId, COM::ContractHashOf<ITestServiceA>()) == nullptr);
     ExpectTrue(!services->HasService(badSigId, COM::ContractHashOf<ITestServiceA>()));
     const uint64_t badContract = COM::ContractHashOf<ITestServiceA>() ^ 0xA5A5ULL;
-    ExpectTrue(services->QueryServiceRaw(COM::InterfaceIdOf<ITestServiceA>(), badContract) == nullptr);
+    ExpectTrue(services->QueryService(COM::InterfaceIdOf<ITestServiceA>(), badContract) == nullptr);
     ExpectTrue(!services->HasService(COM::InterfaceIdOf<ITestServiceA>(), badContract));
 
     // LIFO overrides with ReplaceExisting and restoration on unregister.
@@ -550,7 +550,7 @@ void test_plugin_service_registry_contracts_and_lifo() {
     ExpectEq(services->Query<ITestServiceA>()->Tag(), 3);
 
     // Override with mismatched contractHash must NOT silently fall through to shadowed entry.
-    const auto tokBadContract = services->RegisterServiceRaw(
+    const auto tokBadContract = services->RegisterService(
         COM::InterfaceIdOf<ITestServiceA>(), badContract, a1.Get(), COM::ServiceRegisterFlags::ReplaceExisting
     );
     if (!ExpectTrue(tokBadContract.HasValue())) {
@@ -647,9 +647,9 @@ void test_plugin_service_registry_cross_dso_and_unload() {
         // Cross-DSO signature-hash and contractHash mismatches both return nullptr.
         COM::InterfaceID tamperedId = COM::InterfaceIdOf<COM::IAssetImporter>();
         tamperedId.low ^= 0xFFULL;
-        ExpectTrue(services->QueryServiceRaw(tamperedId, COM::ContractHashOf<COM::IAssetImporter>()) == nullptr);
+        ExpectTrue(services->QueryService(tamperedId, COM::ContractHashOf<COM::IAssetImporter>()) == nullptr);
         ExpectTrue(
-            services->QueryServiceRaw(
+            services->QueryService(
                 COM::InterfaceIdOf<COM::IAssetImporter>(), COM::ContractHashOf<COM::IAssetImporter>() ^ 0xFFULL
             ) == nullptr
         );

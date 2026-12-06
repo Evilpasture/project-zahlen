@@ -124,14 +124,78 @@ struct FunctionTraits {
     }
 };
 
+template <typename MemberPtr>
+struct MemberFunctionTypeTraits {
+    static constexpr bool isMemberFunction = false;
+    static constexpr bool isConst          = false;
+    static constexpr bool isNoexcept       = false;
+    using ObjectType                       = void;
+    using ReturnType                       = void;
+    using ParameterTypes                   = std::tuple<>;
+};
+
+template <typename Obj, typename R, typename... Args>
+struct MemberFunctionTypeTraits<R (Obj::*)(Args...)> {
+    static constexpr bool isMemberFunction = true;
+    static constexpr bool isConst          = false;
+    static constexpr bool isNoexcept       = false;
+    using ObjectType                       = Obj;
+    using ReturnType                       = R;
+    using ParameterTypes                   = std::tuple<Args...>;
+};
+
+template <typename Obj, typename R, typename... Args>
+struct MemberFunctionTypeTraits<R (Obj::*)(Args...) noexcept> {
+    static constexpr bool isMemberFunction = true;
+    static constexpr bool isConst          = false;
+    static constexpr bool isNoexcept       = true;
+    using ObjectType                       = Obj;
+    using ReturnType                       = R;
+    using ParameterTypes                   = std::tuple<Args...>;
+};
+
+template <typename Obj, typename R, typename... Args>
+struct MemberFunctionTypeTraits<R (Obj::*)(Args...) const> {
+    static constexpr bool isMemberFunction = true;
+    static constexpr bool isConst          = true;
+    static constexpr bool isNoexcept       = false;
+    using ObjectType                       = const Obj;
+    using ReturnType                       = R;
+    using ParameterTypes                   = std::tuple<Args...>;
+};
+
+template <typename Obj, typename R, typename... Args>
+struct MemberFunctionTypeTraits<R (Obj::*)(Args...) const noexcept> {
+    static constexpr bool isMemberFunction = true;
+    static constexpr bool isConst          = true;
+    static constexpr bool isNoexcept       = true;
+    using ObjectType                       = const Obj;
+    using ReturnType                       = R;
+    using ParameterTypes                   = std::tuple<Args...>;
+};
+
 template <auto Fn>
 struct CallableInspector {
-    using Callable = std::remove_cvref_t<decltype(Fn)>;
-    static_assert(!std::is_member_function_pointer_v<Callable>, "Unbound member functions need a receiver; use a free/static function or a callable object");
+    using Callable                            = std::remove_cvref_t<decltype(Fn)>;
+    using MemberTraits                        = MemberFunctionTypeTraits<Callable>;
+    static constexpr bool isMemberFunction    = MemberTraits::isMemberFunction;
+    static constexpr bool isConstMember       = MemberTraits::isConst;
+    using ObjectType                          = typename MemberTraits::ObjectType;
+
+    static_assert(
+        !std::is_member_function_pointer_v<Callable> || isMemberFunction,
+        "Unsupported member function qualifier (only plain/const, throwing/noexcept member functions are supported)"
+    );
 
   private:
     static consteval auto FunctionEntity() -> std::meta::info {
-        if constexpr (std::is_pointer_v<Callable> && std::is_function_v<std::remove_pointer_t<Callable>>) {
+        if constexpr (isMemberFunction) {
+            static_assert(
+                !std::is_same_v<std::integral_constant<Callable, Fn>, std::integral_constant<Callable, nullptr>>,
+                "Cannot inspect a null member function pointer"
+            );
+            return std::meta::info {};
+        } else if constexpr (std::is_pointer_v<Callable> && std::is_function_v<std::remove_pointer_t<Callable>>) {
             // Same NTTP-identity comparison as FunctionTraits, and for the same
             // GCC reason (PR 71962).
             static_assert(
@@ -142,25 +206,53 @@ struct CallableInspector {
         } else if constexpr (std::is_class_v<Callable> && requires { &Callable::operator(); }) {
             return ^^Callable::operator();
         } else {
-            static_assert(std::is_function_v<Callable>, "Callable must be a free/static function or function object");
+            static_assert(std::is_function_v<Callable>, "Callable must be a free/static function, member function pointer, or function object");
             return std::meta::info {};
         }
     }
 
     static constexpr auto fnEntity = FunctionEntity();
 
+    template <std::size_t... Is>
+    static auto ParameterTupleFromMeta(std::index_sequence<Is...>) -> std::tuple<typename[:std::meta::type_of(std::meta::parameters_of(fnEntity)[Is]):]...>;
+
+    static consteval auto MakeParameterTupleIdentity() {
+        if constexpr (isMemberFunction) {
+            return std::type_identity<typename MemberTraits::ParameterTypes> {};
+        } else {
+            return std::type_identity<decltype(ParameterTupleFromMeta(std::make_index_sequence<std::meta::parameters_of(fnEntity).size()> {}))> {};
+        }
+    }
+
+    static consteval auto MakeReturnTypeIdentity() {
+        if constexpr (isMemberFunction) {
+            return std::type_identity<typename MemberTraits::ReturnType> {};
+        } else {
+            return std::type_identity<typename[:std::meta::return_type_of(fnEntity):]> {};
+        }
+    }
+
   public:
+    using ReturnType     = typename decltype(MakeReturnTypeIdentity())::type;
+    using ParameterTypes = typename decltype(MakeParameterTupleIdentity())::type;
+
     static consteval auto ParameterCount() -> std::size_t {
-        return std::meta::parameters_of(fnEntity).size();
+        if constexpr (isMemberFunction) {
+            return std::tuple_size_v<typename MemberTraits::ParameterTypes>;
+        } else {
+            return std::meta::parameters_of(fnEntity).size();
+        }
     }
 
     template <std::size_t I>
-    static consteval auto ParameterTypeInfo() -> std::meta::info {
+    static consteval auto ParameterTypeInfo() -> std::meta::info
+        requires (!isMemberFunction)
+    {
         return std::meta::type_of(std::meta::parameters_of(fnEntity)[I]);
     }
 
     template <std::size_t I>
-    using ParameterType = typename[:ParameterTypeInfo<I>():];
+    using ParameterType = std::tuple_element_t<I, ParameterTypes>;
 
   private:
     template <typename F, std::size_t... Is>
@@ -174,15 +266,27 @@ struct CallableInspector {
         std::invoke(callable, Resolver<ParameterType<Is>>::Resolve(ctx)...);
     }
 
+    template <template <typename> class Resolver, typename Receiver, typename Context, std::size_t... Is>
+    static void InvokeOnWithIndices(Receiver&& receiver, Context& ctx, std::index_sequence<Is...>) {
+        auto callable = Fn;
+        std::invoke(callable, std::forward<Receiver>(receiver), Resolver<ParameterType<Is>>::Resolve(ctx)...);
+    }
+
     static consteval auto HasUnnamedOwner() -> bool {
-        if constexpr (std::is_class_v<Callable>) {
+        if constexpr (isMemberFunction) {
+            return !std::meta::has_identifier(std::meta::dealias(^^std::remove_const_t<ObjectType>));
+        } else if constexpr (std::is_class_v<Callable>) {
             return !std::meta::has_identifier(std::meta::parent_of(fnEntity));
         }
         return false;
     }
 
     static consteval auto UnnamedOwnerLocation() -> std::source_location {
-        return std::meta::source_location_of(std::meta::parent_of(fnEntity));
+        if constexpr (isMemberFunction) {
+            return std::meta::source_location_of(std::meta::dealias(^^std::remove_const_t<ObjectType>));
+        } else {
+            return std::meta::source_location_of(std::meta::parent_of(fnEntity));
+        }
     }
 
   public:
@@ -192,15 +296,24 @@ struct CallableInspector {
     }
 
     static consteval auto Name() -> std::string_view {
-        constexpr auto parent = std::meta::parent_of(fnEntity);
-        if constexpr (std::meta::is_type(parent) && std::meta::has_identifier(parent)) {
-            return std::meta::identifier_of(parent);
-        } else if constexpr (std::is_class_v<Callable>) {
-            return std::meta::display_string_of(parent);
-        } else if constexpr (std::meta::has_identifier(fnEntity)) {
-            return std::meta::identifier_of(fnEntity);
+        if constexpr (isMemberFunction) {
+            constexpr auto owner = std::meta::dealias(^^std::remove_const_t<ObjectType>);
+            if constexpr (std::meta::has_identifier(owner)) {
+                return std::meta::identifier_of(owner);
+            } else {
+                return std::meta::display_string_of(owner);
+            }
         } else {
-            return "AnonymousCallable";
+            constexpr auto parent = std::meta::parent_of(fnEntity);
+            if constexpr (std::meta::is_type(parent) && std::meta::has_identifier(parent)) {
+                return std::meta::identifier_of(parent);
+            } else if constexpr (std::is_class_v<Callable>) {
+                return std::meta::display_string_of(parent);
+            } else if constexpr (std::meta::has_identifier(fnEntity)) {
+                return std::meta::identifier_of(fnEntity);
+            } else {
+                return "AnonymousCallable";
+            }
         }
     }
 
@@ -220,7 +333,14 @@ struct CallableInspector {
 
     template <template <typename> class Resolver, typename Context>
     static void Invoke(Context& ctx) {
+        static_assert(!isMemberFunction, "Unbound member functions need a receiver; use InvokeOn(receiver, ctx) or a free/static function");
         InvokeWithIndices<Resolver>(ctx, std::make_index_sequence<ParameterCount()> {});
+    }
+
+    template <template <typename> class Resolver, typename Receiver, typename Context>
+        requires isMemberFunction
+    static void InvokeOn(Receiver&& receiver, Context& ctx) {
+        InvokeOnWithIndices<Resolver>(std::forward<Receiver>(receiver), ctx, std::make_index_sequence<ParameterCount()> {});
     }
 };
 

@@ -56,7 +56,7 @@ MeshletBuildResult BuildMeshlets(std::span<const uint32_t> indices, const float*
             meshletTriangles.begin() + static_cast<ptrdiff_t>(m.triangle_offset) + (static_cast<ptrdiff_t>(m.triangle_count) * 3)
         );
 
-        out.meshlets[i] = MeshletDesc {
+        out.meshlets[i] = Render::Meshlet {
             .vertexOffset   = m.vertex_offset,
             .triangleOffset = alignedOffset,
             .vertexCount    = m.vertex_count,

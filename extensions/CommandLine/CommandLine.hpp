@@ -69,12 +69,16 @@ struct CliEnvDoc {
     std::string_view description;
 };
 
-struct CliFlagDesc {
+namespace CLI {
+
+struct FlagDoc {
     std::string_view key;
     std::string_view shortKey;
     std::string_view placeholder;
     std::string_view description;
 };
+
+} // namespace CLI
 
 struct CliFlag {
     std::string_view                                                       key;
@@ -107,7 +111,7 @@ struct CliParseResult {
 
 void PrintBuildVersion(std::string_view programTitle = "Zahlen Engine");
 
-void PrintCliHelp(std::string_view exeName, std::span<const CliFlagDesc> primaryFlags, std::span<const CliFlagDesc> secondaryFlags, CliParseConfig config);
+void PrintCliHelp(std::string_view exeName, std::span<const CLI::FlagDoc> primaryFlags, std::span<const CLI::FlagDoc> secondaryFlags, CliParseConfig config);
 
 // A rejected parse answers with `CliFailure`: the verdict and the token it is
 // about. The parser prints the usage block on an unknown argument (guidance, not

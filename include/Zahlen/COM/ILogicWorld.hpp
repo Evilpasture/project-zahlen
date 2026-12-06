@@ -17,11 +17,11 @@ struct LogicWorldInfo {
 };
 static_assert(std::is_standard_layout_v<LogicWorldInfo> && std::is_trivially_copyable_v<LogicWorldInfo>);
 // A renderer/window/audio-free engine-owned runtime. Capabilities are borrowed
-// from this reference-counted owner via contract-checked BorrowRaw, or
+// from this reference-counted owner via contract-checked Borrow, or
 // Query/Ref::As may retain them separately. One host thread drives it. No
 // registry, World or Jolt object crosses COM.
 struct ILogicWorld: IObject {
-    [[nodiscard]] virtual void* BorrowRaw(InterfaceID id, uint64_t contractHash) noexcept = 0;
+    [[nodiscard]] virtual void* Borrow(InterfaceID id, uint64_t contractHash) noexcept = 0;
 
     template <typename Iface>
     [[nodiscard]] auto Borrow() noexcept -> Iface* {
@@ -29,7 +29,7 @@ struct ILogicWorld: IObject {
             requires { sizeof(Iface); },
             "Include the subsystem COM header before borrowing this interface."
         );
-        return static_cast<Iface*>(BorrowRaw(InterfaceIdOf<Iface>(), ContractHashOf<Iface>()));
+        return static_cast<Iface*>(Borrow(InterfaceIdOf<Iface>(), ContractHashOf<Iface>()));
     }
 
     [[nodiscard]] auto Logger() noexcept -> ILogger* {

@@ -42,6 +42,13 @@ _zhln_configure_animation_target(zahlen_animation)
 
 add_library(zahlen_locomotion STATIC LocomotionLifecycle.cpp)
 set_source_files_properties(Locomotion.cppm PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    # GCC 16 (-fmodules + -freflection) hits a GC-sensitive segfault in
+    # mangle_return_type_p() when ggc collects mid-module-merge in this TU.
+    set_source_files_properties(LocomotionLifecycle.cpp PROPERTIES
+        COMPILE_OPTIONS "--param=ggc-min-heapsize=524288"
+    )
+endif()
 target_sources(zahlen_locomotion
     PUBLIC FILE_SET CXX_MODULES TYPE CXX_MODULES
     BASE_DIRS ${PROJECT_SOURCE_DIR}/extensions/Animation

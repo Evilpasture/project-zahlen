@@ -298,12 +298,12 @@ remaining "handle" spellings in the tree are OS/API words (`CloseHandle`,
 | `Physics::CollisionShapeID` | `Zahlen/Physics/PhysicsIDs.hpp` | physics- and prefab-facing headers that reference a runtime triangle-mesh collision shape |
 | `ScissorRect`, `ViewportRect` (with `Extent2D`, `Offset2D`) | `Zahlen/Math/Geometry2D.hpp` | GUI, windowing and renderer alike |
 | `VertexPosition`, `VertexTangentFrame`, `VertexSurface`, `VertexSkin`, `PackedRGBA8`, `Packed1010102`, `PackedHalf2` | `Zahlen/Render/Vertex.hpp` | the cooker and both consumers of a vertex |
-| `VoiceID`, `AudioBus`, `AudioBusID`, `AudioAttenuationModel`, `AudioPlaybackMode`, `AudioReverbPreset`, `AudioAttenuationDesc`, `AudioOcclusionDesc`, `AudioReverbConfig`, `AudioFilterType`, `AudioWaveformType`, `AudioNoiseType` | `Zahlen/Audio/AudioTypes.hpp` | audio and its callers; no renderer is involved |
+| `VoiceID`, `AudioBus`, `AudioBusID`, `AudioAttenuationModel`, `AudioPlaybackMode`, `AudioReverbPreset`, `Audio::Attenuation`, `Audio::Occlusion`, `AudioReverbConfig`, `AudioFilterType`, `AudioWaveformType`, `AudioNoiseType` | `Zahlen/Audio/AudioTypes.hpp` | audio and its callers; no renderer is involved |
 | `UIBatch`, `UIDrawData` | `Zahlen/GUI/UIData.hpp` | GUI produces it, the renderer's `RenderUI` consumes it |
 | `GlyphMetric`, `FontAtlas` | `Zahlen/GUI/Font.hpp` | text layout and the atlas bake |
 | `TextureID`, `RenderTextureID`, `BufferID`, `PipelineID`, `MeshID`, `ResourceGroupID`, `SystemTextures`, `FrameTarget` | `Zahlen/Render/RenderIDs.hpp` | the renderer and the components that hold a GPU resource — deliberately free of Jolt |
 | `DrawFlags`, `CSGOperation`, `CSGModifier` | `Zahlen/Render/Types.hpp` | the renderer (`Mesh`, `MeshletStreams`, `Material`, and `MaterialBuildDesc` stay private in `src/render/Mesh.hpp` and `src/render/Material.hpp`) |
-| `MeshletDesc`, `MeshletBuildResult`, the `kMeshlet*` limits | `Zahlen/Render/Meshlet.hpp` | the meshlet cooker and the renderer |
+| `Render::Meshlet`, `MeshletBuildResult`, the `kMeshlet*` limits | `Zahlen/Render/Meshlet.hpp` | the meshlet cooker and the renderer |
 
 Two consequences are the point of the split. Editing a renderer struct
 recompiles the renderer and its consumers instead of every translation unit that
@@ -333,7 +333,7 @@ struct -- `Particle`, `ParticleEmitterParams`, `MeshParticleEmitterParams`,
 offsets Slang seated them, the `_padN` between them and the `alignas` each lane
 carries, and asserts each struct against the reflection it came from. There is no
 hand-written half of the ABI to keep in sync, and no second spelling per concept.
-The engine authors its own terms (`Zahlen/Render/ParticleEmitterDesc.hpp`,
+The engine authors its own terms (`Zahlen/Render/ParticleEmitter.hpp`,
 `Zahlen/Render/FrameData.hpp`) and the renderer packs them at the submit boundary
 (`src/render/GpuPack.cpp`): a member the shader no longer declares breaks the
 build in that pack function, where the shader's layout is the only thing being
@@ -648,7 +648,7 @@ RenderContext state (SetFrameData packs the engine's FrameData into the shader's
 * **GPU ABI safety**: every generated GPU type (the buffers and uniform blocks
   the renderer uploads, generated from the compiled `gpu_abi.slang` by
   `utils/zshader`) stays inside `src/render/`; the types the engine also touches are
-  its own domain structs (`ParticleEmitterDesc`, `LightDesc`, `FrameData`), which
+  its own domain structs (`Particles::Emitter`, `Render::Light`, `FrameData`), which
   the renderer packs into the generated ones at the submit boundary. Each
   generated type is checked against that same module at compile time
   (`src/render/GpuAbi.hpp`, a renderer header beside the types
@@ -743,10 +743,10 @@ container object, allocator or exception crosses the boundary.
 | `Types.hpp` | `Error`, `StringView`, `Span<T>`, `Option<T>`, `Result<T>` / `Result<void>` -- fixed-layout values that convert to and from `std::string_view`, `std::span`, `std::optional` and `std::expected`, using `SafeSentinel<T>` (`nullptr` or `T{}`) on empty/error states. `Result<T>` requires a standard-layout, trivially copyable `T`; both variants keep the `E` they failed with (`COM::Error` unless a narrower enum is asked for) on failure. |
 | `ArrayView.hpp` | `IArrayView<T> : IObject`, a refcounted immutable span view (`Items() -> Span<const T>`), plus `MakeArrayView`, `MakeCharArrayView`, `AdoptArrayView`, `CollectArrayView`, and `CollectStringView` so variable-length sequences cross the boundary without two-pass size-probe out-parameters. |
 | `Chain.hpp` | `ChainInNode`, `ChainTypeID<T>()`, caller-side `COM::InChain(...)`, and callee-side `COM::DispatchInChain`. Non-intrusive `sType`/`layoutHash`/`size`/`pNext` input linked lists keep plain value structs standard-layout while allowing configuration and resource descriptors to evolve without shifting vtable slots or reading past caller-owned structs. |
-| `IObject.hpp` | `InterfaceID` and the three virtuals (`AddRef`, `Release`, `QueryRaw`). `InterfaceIdOf<T>()` combines the 64-bit hash of the canonical type name with the 64-bit `InterfaceSignatureHash<T>()` of its virtual method signatures and fixed-value layouts, so there is no GUID registry, no IDL, and no silent vtable drift across `QueryRaw`. `Query<T>()` is a caller-side template. |
+| `IObject.hpp` | `InterfaceID` and the three virtuals (`AddRef`, `Release`, `QueryInterface`). `InterfaceIdOf<T>()` combines the 64-bit hash of the canonical type name with the 64-bit `InterfaceSignatureHash<T>()` of its virtual method signatures and fixed-value layouts, so there is no GUID registry, no IDL, and no silent vtable drift across `QueryInterface`. `Query<T>()` is a caller-side template. |
 | `Contract.hpp` | `InterfaceSignatureHash<I>()`, `CombinedContractHash<Interfaces...>()`, and `EntryPointWitness<Fn>::Seal` for compile-time and runtime contract verification across factory entry points and DSO symbols. |
-| `Reflect.hpp` | `Implements<Derived, Interfaces...>` and `AuditInterfaceABI<I>()`. Reflection walks the whole base graph to build `QueryRaw`'s dispatch; there is no interface map, no switch and no macro. |
-| `Ref.hpp` | `Ref<T>`, an owning reference. `Adopt` takes a reference `QueryRaw` already added; the explicit constructor adds one. Assignment acquires before it releases. |
+| `Reflect.hpp` | `Implements<Derived, Interfaces...>` and `AuditInterfaceABI<I>()`. Reflection walks the whole base graph to build `QueryInterface`'s dispatch; there is no interface map, no switch and no macro. |
+| `Ref.hpp` | `Ref<T>`, an owning reference. `Adopt` takes a reference `QueryInterface` already added; the explicit constructor adds one. Assignment acquires before it releases. |
 
 An interface is a pure abstract class deriving **non-virtually** from `IObject`,
 with no virtual destructor and `noexcept` methods. `AuditInterfaceABI<I>()`
@@ -817,17 +817,17 @@ it. `Core/COM/` is the mechanism; this is the surface built on it.
 
 | header | contents |
 | :--- | :--- |
-| `Types.hpp` / `GraphicsTypes.hpp` | GPU resource, orthogonal material (`MaterialConfig` with `AlphaMode`, `MaterialClearcoatDesc`, `MaterialTransmissionDesc`, `MaterialIridescenceDesc`, `MaterialSheenDesc`, `MaterialAnisotropyDesc`, `MaterialSpecularDesc`, `MaterialBakedLightingDesc`, `MaterialEnvironmentReflectionDesc`, `MaterialSamplerOverrides`, `MaterialTransformOverrides`), cubemap (`TextureCubeCreateInfo`) and procedural mesh chain nodes (`MeshStreamsDesc`, `BoxMeshDesc`, ...) and static asserts keeping reused value types fixed-layout |
+| `Types.hpp` / `GraphicsTypes.hpp` | GPU resource, orthogonal material (`MaterialConfig` with `AlphaMode`, `Material::Clearcoat`, `Material::Transmission`, `Material::Iridescence`, `Material::Sheen`, `Material::Anisotropy`, `Material::Specular`, `Material::BakedLighting`, `Material::EnvironmentReflection`, `MaterialSamplerOverrides`, `MaterialTransformOverrides`), cubemap (`TextureCubeCreateInfo`) and procedural mesh chain nodes (`SceneCache::MeshStreams`, ...) and static asserts keeping reused value types fixed-layout |
 | `IEngine.hpp` | lifecycle (`IsRunning`, `ProcessEvents`, `RequestClose`, `Tick`, `ClearScene`) and borrowed accessors for the seven core capability interfaces (`Graphics`, `Entities`, `Simulation`, `Audio`, `Actions`, `State`, `Services`) |
-| `IGraphicsDevice.hpp` | resolution, viewport, keyed `ApplySettings` / `GetSetting` / `SnapshotSettingsRaw` (full `GraphicsSettings` or sub-slices), `GetDeviceInfo`, direct `AllocateBuffer` / `CreateBuffer`, anonymous texture allocation (`CreateTexture`, `CreateHDRTexture*`, `CreateRenderTexture`, `CreateHDRRenderTexture`), `MaterialID`-keyed material lifecycle & inspection (`GetMaterial`, `InspectMaterialRaw` -> `IMaterialView`), stream meshes (`UploadMesh`, `DestroyMesh`), mesh registries, BLAS builds, `CaptureFrameRaw` -> `ICapturedFrame`, and `PipelineBinaryDataRaw` |
-| `IEntities.hpp` | unified type-erased ECS operations (`IsEngineComponent`, `AttachRaw`, `GetRaw`, `DetachRaw`, `EntitiesWithRaw`), reflected fixed-layout `ZHLN::Components` with ECS component retirement hooks, and consumer-side typed templates |
+| `IGraphicsDevice.hpp` | resolution, viewport, keyed `ApplySettings` / `GetSetting` / `ReadSettingsSnapshot` (full `GraphicsSettings` or sub-slices), `GetDeviceInfo`, direct `AllocateBuffer` / `CreateBuffer`, anonymous texture allocation (`CreateTexture`, `CreateHDRTexture*`, `CreateRenderTexture`, `CreateHDRRenderTexture`), `MaterialID`-keyed material lifecycle & inspection (`GetMaterial`, `AcquireMaterialView` -> `IMaterialView`), stream meshes (`UploadMesh`, `DestroyMesh`), mesh registries, BLAS builds, `AcquireCapturedFrame` -> `ICapturedFrame`, and `ReadPipelineBinaryData` |
+| `IEntities.hpp` | unified type-erased ECS operations (`IsEngineComponent`, `Attach`, `Get`, `Detach`, `ListEntitiesWith`, `Slice`), reflected fixed-layout `ZHLN::Components` with ECS component retirement hooks, and consumer-side typed templates |
 | `IEntityLifecycle.hpp` | `IEntityLifecycle` teardown listener contract (`OnEntitiesPendingDestroy`, `OnSceneClearing`) for optional runtime services managing external per-entity resource bindings |
 | `IServiceRegistry.hpp` | type-keyed COM service container accessed via `IEngine::Services()` (`Register`, `Unregister`, `Query<T>`) for host and plugin services |
 | `ISceneResourceCache.hpp` | optional runtime service interface (implemented by `zahlen_plugin_assets`) for deduplicated primitive meshes (`PrimitiveRecipe`) and inline materials with `AssetResourceBindingComponent` auto-retirement |
 | `ITextureCache.hpp` | optional runtime service interface (implemented by `zahlen_plugin_assets`) for name-keyed, reference-counted 2D RGBA8 and HDR texture caching (`RetainTexture` / `ReleaseTexture`) |
 | `ISimulation.hpp` | role-named rigid-body (`CreateStaticBody`, `CreateDynamicBody`, `CreateKinematicBody`) and character (`CreateCharacter`) creation over shapes (`Box`, `Sphere`, `Capsule`, `Cylinder`, `Plane`, `TriangleMesh`, `CollisionShapeID`, `HeightField`, `Compound`) and role-legal modifiers (`Pose`, `DynamicMotion`, `SurfaceMaterial` / `PhysicsMaterialID`, `CollisionFilter`, `MovingBroadphase`, presence-based `Sensor`, `CharacterBody`), raycasts, shapecasts, overlaps, velocities, kinematic poses, collision filters, per-step contact/sensor/trigger event queries (`ContactEvents`, `SensorEvents`, `TriggerEvents`), `IsSensor`, `EntityForBody`, and debug geometry |
-| `IAudioDevice.hpp` | chained `PostEvent` (`AudioEvent`) and `CreateVoice` (`VoiceDesc` + encoded-bytes span) plus voice playback, volume, looping and spatial position controls |
-| `IAssetLibrary.hpp` | optional runtime service interface (implemented by `zahlen_plugin_assets` and queried from `IEngine::Services()`) providing `AssetHash`, `MaterialHash`, prefab cache interrogation (`GetPrefabBounds`, `PrefabRevision`, `ReadPrefabRigRaw` -> `IPrefabRig`), role-named `Instantiate` / `InstantiateStatic` / `InstantiateDynamic` / `InstantiateKinematic` over orthogonal `COM::InChain` slices, GPU replacement (`ReplacePrefabGPUResources`), and environment-image registration. CPU primitive generation and entity spawn helpers live in `zahlen_toolkit` (`<Geometry/GeometryPrimitives.hpp>`, `<SceneSpawn/SceneSpawn.hpp>`) |
+| `IAudioDevice.hpp` | chained `PostEvent` (`AudioEvent`) and `CreateVoice` (`Audio::Voice` + encoded-bytes span) plus voice playback, volume, looping and spatial position controls |
+| `IAssetLibrary.hpp` | optional runtime service interface (implemented by `zahlen_plugin_assets` and queried from `IEngine::Services()`) providing `AssetHash`, `MaterialHash`, prefab cache interrogation (`GetPrefabBounds`, `PrefabRevision`, `AcquirePrefabRig` -> `IPrefabRig`), role-named `Instantiate` / `InstantiateStatic` / `InstantiateDynamic` / `InstantiateKinematic` over orthogonal `COM::InChain` slices, GPU replacement (`ReplacePrefabGPUResources`), and environment-image registration. CPU primitive generation and entity spawn helpers live in `zahlen_toolkit` (`<Geometry/GeometryPrimitives.hpp>`, `<SceneSpawn/SceneSpawn.hpp>`) |
 | `IActionContext.hpp` | action-map setup, direct `AddBinding` / `RebindAction` / `BindSeatDevice`, chained `ActionMapConfig` / `ActionConfig` / `InputRoutingConfig`, default-binding snapshots/resets, virtual actions and physical state |
 | `IState.hpp` | engine-level `CullingStats` readback, reset, and `SetCullingEnabled` / `SetFreezeFrustum` toggles |
 | `EngineFactory.hpp` | `CreateEngineRaw(const ChainInNode* configChain, ILogger* logger, uint64_t contractHash)` (`AppConfig`, `WindowConfig`, `RenderConfig`, `PhysicsConfig`), the single exported factory symbol verified against `EngineContractHash()`, and inline `CreateEngine()` wrappers. No error registry parameter: the engine mints its own, and IEngine exposes no accessor for it |
@@ -870,12 +870,12 @@ COM::Error>` freely -- that type is built and consumed on one side and never
 crosses.
 
 Every method is `noexcept`, which costs nothing to honour: Zahlen compiles with
-`-fno-exceptions -fno-rtti`. The same flags are why `QueryRaw` is a reflected
+`-fno-exceptions -fno-rtti`. The same flags are why `QueryInterface` is a reflected
 `static_cast` chain rather than `dynamic_cast`.
 
 **The ECS seam.** A virtual function cannot be a template, so the vtable
-carries one unified set of raw operations (`IsEngineComponent`, `AttachRaw`,
-`GetRaw`, `DetachRaw`, `EntitiesWithRaw`) keyed on a component's canonical type
+carries one unified set of type-erased operations (`IsEngineComponent`, `Attach`,
+`Get`, `Detach`, `ListEntitiesWith`, `Slice`) keyed on a component's canonical type
 name (whose 64-bit hash matches `Reflect::TypeKey<T>()`) and recursive leaf
 `LayoutHash<T>()`, and `IEntities` rebuilds the typed API (`Attach<T>`,
 `Get<T>`, `Detach<T>`, `EntitiesWith<T>`, `SingletonEntity<T>`) from inline
@@ -890,28 +890,44 @@ consumer-defined components auto-register dynamic raw byte storage -- hence the
 Interface IDs combine the 64-bit hash of the qualified type name with the
 64-bit `InterfaceSignatureHash` of the interface's virtual methods and fixed
 struct layouts, so adding or evolving a capability interface needs no GUID and
-no registry while rejecting mismatched vtable contracts at `QueryRaw` time.
+no registry while rejecting mismatched vtable contracts at `QueryInterface` time.
 
 **Two tiers: the wire and the header.** An interface here has a virtual tier
 and a non-virtual tier, and they answer to different masters. The virtuals are
 the wire protocol: vtable slots that two separately compiled binaries must
 agree on byte for byte, restricted to pointers and fixed-layout values with
 zero out-parameters. The non-virtual members above them are ordinary inline
-code that the *consumer* compiles from this header into its own TU. They may
+code that the *consumer* compiles from this header into its own TU (so callers
+write `engine->Entities()->Attach(...)` directly rather than wrapping handles
+in stateless view temporaries; `LoggerView` is a sibling value wrapper solely
+because it binds extra `channel` state). They may
 allocate, they may name `std::expected`, `std::optional`, `std::vector` and
 `std::string`, and none of it reaches the library -- variable-length results
 arrive as a refcounted `IArrayView<T>*` whose `Items()` span is copied into the
 caller's `std::vector` or `std::string` before `Ref` releases the view on the
-producer's allocator.
+producer's allocator. Virtual slots never carry a `*Raw` suffix (enforced by
+both `AuditInterfaceABI<I>()` and `configure/check_com_boundary.py` Rule 5):
+when parameter lists differ, the inline helper overloads the same name directly
+(`Attach`, `Detach`, `Get`, `Slice`, `Borrow`, `Publish`, `Instantiate`,
+`CreateStaticBody`, `RegisterSystem`, `AcquireMaterial`, `CacheClip`); when the
+wire virtual and inline helper take the same arguments and differ only in return
+type, the virtual uses a verb-distinct wire name (`Acquire*` for AddRef'd
+sub-interfaces such as `AcquireVirtualFile`, `AcquirePrefabRig`,
+`AcquireMaterialView`, `AcquireCapturedFrame`, `AcquireResponse`,
+`AcquireVirtualMachine`; `List*` / `Read*` / `Query*` / `Export*` / `Serialize*`
+/ `*Buffer` for `IArrayView<T>*` snapshots; `ExecuteChunk` for `IVirtualMachine`;
+and `QueryInterface` on `IObject`). `*View()` remains reserved for inline helpers
+returning an owning `Ref<IArrayView<T>>`.
 
 So the restatement that the ABI forces is a wire detail, not the API. Infallible
-variable sequences cross directly via `IArrayView<T>*` (`WindowsRaw`,
-`EntitiesWithRaw`, `BodiesInSphereRaw`, `ContactEventsRaw`, `TriggerEventsRaw`,
-`SerializeBindingsRaw`, `SnapshotSettingsRaw`) and surface in the header as plain
+variable sequences cross directly via `IArrayView<T>*` (`ListWindows`,
+`ListEntitiesWith`, `QueryBodiesInSphere`, `ReadContactEvents`, `ReadTriggerEvents`,
+`ExportBindings`, `ReadSettingsSnapshot`) and surface in the header as plain
 `std::vector<T>` / `std::string` or zero-copy `Ref<IArrayView<T>>` (`*View()`),
-while genuinely fallible variable sequences cross via `Result<IArrayView<T>*>`
-(`ReadFileRaw`, `PrefabVirtualPathRaw`, `InstantiateRaw`) and surface as
-`std::expected<std::vector<T>, COM::Error>`. `GamepadState` is the one thing that
+while fallible variable sequences cross via `Result<IArrayView<T>*>`
+(`ReadClipboardText`, `ReadPipelineBinaryData`, `ReadLastErrorDetail`,
+`SerializeTOML`, `RasterizeDataBuffer`, `RasterizeVirtualFileBuffer`) and surface as
+`std::expected<std::vector<T> | std::string, E>`. `GamepadState` is the one thing that
 genuinely does not cross, because `std::bitset` is built out of a base class
 in libstdc++ and is therefore not standard layout -- the scalar queries answer
 the same questions.
@@ -991,7 +1007,7 @@ inline tier.
 
 Value headers were split out so a consumer of this boundary does not compile the
 subsystem behind it, the way `PhysicsValues.hpp` was split out of `Physics.hpp`:
-`Audio/AudioValues.hpp` (`AudioEvent`, `VoiceDesc`) and `Input/ActionValues.hpp`
+`Audio/AudioValues.hpp` (`AudioEvent`, `Audio::Voice`) and `Input/ActionValues.hpp`
 (`ActionID`, `ActionState`, `InputBinding`). Prefab and primitive spawning cross
 via role-named prefab entry points and frozen orthogonal COM slices in
 `COM/AssetTypes.hpp` (`PrefabSpawnFlags`) alongside

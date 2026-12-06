@@ -110,7 +110,7 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
         return doc->NativeSize();
     }
 
-    auto RasterizeDataRaw(
+    auto RasterizeDataBuffer(
         COM::Span<const uint8_t> svg,
         uint32_t                 width,
         uint32_t                 height,
@@ -134,7 +134,7 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
         return view;
     }
 
-    auto RasterizeVirtualFileRaw(
+    auto RasterizeVirtualFileBuffer(
         COM::IAssetFileProvider* files,
         COM::StringView     virtualPath,
         uint32_t            width,

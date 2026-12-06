@@ -41,7 +41,7 @@ namespace ZHLN::COM {
 
 // Root creation contract: covers only IEngine and the interfaces directly
 // reachable from its own virtual signatures. Subsystem capabilities are
-// verified lazily and independently per plugin/caller via IEngine::BorrowRaw.
+// verified lazily and independently per plugin/caller via IEngine::Borrow.
 [[nodiscard]] consteval auto EngineContractHash() noexcept -> uint64_t {
     return CombinedContractHash<
         IEngine,

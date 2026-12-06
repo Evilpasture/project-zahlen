@@ -20,20 +20,34 @@
 
 namespace ZHLN::COM {
 
-void* Engine::QueryRaw(InterfaceID id) noexcept {
+void* Engine::QueryInterface(InterfaceID id) noexcept {
     if (id == InterfaceIdOf<IServiceRegistry>() && m_services) {
         m_services->AddRef();
         return m_services.Get();
     }
-    return Implements::QueryRaw(id);
+    if (id == InterfaceIdOf<IEventBus>() && m_events) {
+        m_events->AddRef();
+        return static_cast<IEventBus*>(m_events.Get());
+    }
+    if (id == InterfaceIdOf<ISystemScheduler>() && m_scheduler) {
+        m_scheduler->AddRef();
+        return static_cast<ISystemScheduler*>(m_scheduler.Get());
+    }
+    return Implements::QueryInterface(id);
 }
 
-void* Engine::BorrowRaw(InterfaceID id, uint64_t contractHash) noexcept {
+void* Engine::Borrow(InterfaceID id, uint64_t contractHash) noexcept {
     if (id == InterfaceIdOf<ILogger>() && contractHash == ContractHashOf<ILogger>()) {
         return m_logger.Get();
     }
     if (id == InterfaceIdOf<IServiceRegistry>() && contractHash == ContractHashOf<IServiceRegistry>()) {
         return m_services.Get();
+    }
+    if (id == InterfaceIdOf<IEventBus>() && contractHash == ContractHashOf<IEventBus>()) {
+        return static_cast<IEventBus*>(m_events.Get());
+    }
+    if (id == InterfaceIdOf<ISystemScheduler>() && contractHash == ContractHashOf<ISystemScheduler>()) {
+        return static_cast<ISystemScheduler*>(m_scheduler.Get());
     }
     return this->BorrowDispatch(id, contractHash);
 }
@@ -46,12 +60,16 @@ Engine::Engine(
     std::unique_ptr<ZHLN::Engine> engine,
     Ref<ILogger>                  logger,
     Ref<IErrorRegistry>           errors,
-    Ref<IServiceRegistry>         services
+    Ref<IServiceRegistry>         services,
+    Ref<EventBusAdapter>          events,
+    Ref<SystemSchedulerAdapter>   scheduler
 ) noexcept
     : m_logger(std::move(logger))
     , m_errors(std::move(errors))
     , m_engine(std::move(engine))
-    , m_services(std::move(services)) {
+    , m_services(std::move(services))
+    , m_events(std::move(events))
+    , m_scheduler(std::move(scheduler)) {
     if (m_engine != nullptr) {
         PublishEngineComponents(*m_engine);
     }
@@ -179,7 +197,7 @@ Result<void> Engine::SetClipboardText(StringView text) noexcept {
     return Success;
 }
 
-Result<IArrayView<char>*> Engine::ClipboardTextRaw() const noexcept {
+Result<IArrayView<char>*> Engine::ReadClipboardText() const noexcept {
     const auto text = Session().Clipboard();
     return MakeCharArrayView(text);
 }
@@ -265,7 +283,7 @@ WindowID Engine::PrimaryWindow() const noexcept {
     return WindowID::Primary;
 }
 
-IArrayView<WindowID>* Engine::WindowsRaw() const noexcept {
+IArrayView<WindowID>* Engine::ListWindows() const noexcept {
     return MakeArrayViewCopy<WindowID>(m_engine->WindowIDs());
 }
 
@@ -275,9 +293,16 @@ bool Engine::IsWindowFocused(WindowID window) const noexcept { return Session().
 
 Engine::~Engine() {
   // Release all registered COM services in strict reverse registration
-  // order while the engine, logger, and error registry are still alive.
+  // order, then remove any dynamic plugin systems and clear buffered events
+  // while the engine, logger, and error registry are still alive.
   if (m_services) {
       m_services->ClearServices();
+  }
+  if (m_scheduler) {
+      m_scheduler->DetachEngine();
+  }
+  if (m_events) {
+      m_events->DetachBus();
   }
   for (const auto& [window, subscription]: m_dropSubscriptions)
       Session().SetWindowFileDropHandler(window, nullptr, nullptr);

@@ -227,6 +227,7 @@ auto StampSource(COM::IEntities& entities, ZHLN::Entity entity, const Entity& de
 [[nodiscard]] auto EnsurePrefabsLoaded(
     COM::IAssetLibrary*       assets,
     COM::IGraphicsDevice&     graphics,
+    COM::ISimulation&         simulation,
     const Document&           description,
     const InstantiateOptions& options,
     COM::IAssetImporters*     importers
@@ -248,16 +249,16 @@ auto StampSource(COM::IEntities& entities, ZHLN::Entity entity, const Entity& de
         // asked only to cache what comes back.
         COM::Result<uint64_t, COM::AssetImportError> loaded =
             options.buildBLAS
-                ? importers->LoadFromVirtualPath(assets, &graphics, sourceView)
+                ? importers->LoadFromVirtualPath(assets, &graphics, &simulation, sourceView)
                 : importers->LoadFromVirtualPath(
-                      assets, &graphics, sourceView,
+                      assets, &graphics, &simulation, sourceView,
                       COM::InChain(COM::AssetImportOptions {.buildBLAS = false, .buildColliders = true})
                   );
         // Only a rejected option chain is worth retrying without one. An asset
         // this importer cannot handle at all (an unsupported BSP version, say) is
         // not going to parse differently the second time, so it is not retried.
         if (!options.buildBLAS && !loaded.HasValue() && loaded.Error() == COM::AssetImportError::UnsupportedOptions) {
-            loaded = importers->LoadFromVirtualPath(assets, &graphics, sourceView);
+            loaded = importers->LoadFromVirtualPath(assets, &graphics, &simulation, sourceView);
         }
         if (!loaded.HasValue())
             return std::unexpected(SceneError::PrefabNotFound);
@@ -284,7 +285,7 @@ auto StampSource(COM::IEntities& entities, ZHLN::Entity entity, const Entity& de
 
     if (const auto structure = ValidateStructure(description); !structure)
         return std::unexpected(structure.error());
-    if (const auto prefabs = EnsurePrefabsLoaded(assets, graphics, description, options, importers); !prefabs)
+    if (const auto prefabs = EnsurePrefabsLoaded(assets, graphics, simulation, description, options, importers); !prefabs)
         return std::unexpected(prefabs.error());
     if (const auto valid = Validate(assets, description); !valid)
         return std::unexpected(valid.error());

@@ -43,7 +43,7 @@
 //
 //     auto assets = ZHLN::Host::HostAssets::Create();
 //     const auto library = engine->Services()->Query<ZHLN::COM::IAssetLibrary>();
-//     const auto prefab  = assets->LoadPrefab(library.Get(), engine->Graphics(), "models/foo.glb");
+//     const auto prefab  = assets->LoadPrefab(library.Get(), engine->Graphics(), engine->Simulation(), "models/foo.glb");
 //     const std::vector<ZHLN::Entity> parts = library->Instantiate(prefab.Value());
 //     if (parts.empty()) { /* the prefab never registered, or would not spawn */ }
 //
@@ -223,7 +223,7 @@ class HostAssets final:
         return *size;
     }
 
-    [[nodiscard]] COM::Result<COM::IVirtualFile*, COM::AssetFileError> OpenVirtualFileRaw(COM::StringView virtualPath) const noexcept override {
+    [[nodiscard]] COM::Result<COM::IVirtualFile*, COM::AssetFileError> AcquireVirtualFile(COM::StringView virtualPath) const noexcept override {
         auto opened = _vfs.Open(static_cast<std::string_view>(virtualPath));
         if (!opened) {
             return HostDetail::MapVfsError(opened.error());
@@ -277,6 +277,7 @@ class HostAssets final:
     [[nodiscard]] COM::Result<uint64_t, COM::AssetImportError> LoadFromVirtualPath(
         COM::IAssetLibrary*     assets,
         COM::IGraphicsDevice*   graphics,
+        COM::ISimulation*       simulation,
         COM::StringView         virtualPath,
         const COM::ChainInNode* options
     ) noexcept override {
@@ -287,12 +288,13 @@ class HostAssets final:
         if (importer == nullptr) {
             return COM::AssetImportError::NotRegistered;
         }
-        return importer->LoadFromVirtualPath(this, assets, graphics, virtualPath, options);
+        return importer->LoadFromVirtualPath(this, assets, graphics, simulation, virtualPath, options);
     }
 
     [[nodiscard]] COM::Result<uint64_t, COM::AssetImportError> LoadFromBytes(
         COM::IAssetLibrary*        assets,
         COM::IGraphicsDevice*      graphics,
+        COM::ISimulation*          simulation,
         COM::Span<const std::byte> bytes,
         COM::StringView            virtualPath,
         const COM::ChainInNode*    options
@@ -304,7 +306,7 @@ class HostAssets final:
         if (importer == nullptr) {
             return COM::AssetImportError::NotRegistered;
         }
-        return importer->LoadFromBytes(this, assets, graphics, bytes, virtualPath, options);
+        return importer->LoadFromBytes(this, assets, graphics, simulation, bytes, virtualPath, options);
     }
 
     // --- Host conveniences --------------------------------------------------
@@ -325,11 +327,12 @@ class HostAssets final:
     [[nodiscard]] auto LoadPrefab(
         COM::IAssetLibrary*     assets,
         COM::IGraphicsDevice*   graphics,
+        COM::ISimulation*       simulation,
         std::string_view        virtualPath,
         const COM::ChainInNode* options = nullptr
     ) noexcept -> COM::Result<uint64_t, COM::AssetImportError> {
         return LoadFromVirtualPath(
-            assets, graphics, COM::StringView(virtualPath.data(), virtualPath.size()), options
+            assets, graphics, simulation, COM::StringView(virtualPath.data(), virtualPath.size()), options
         );
     }
 

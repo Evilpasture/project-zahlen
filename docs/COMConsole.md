@@ -21,7 +21,7 @@ generic ScriptBinder still reflects host-owned STL values locally. COM does not
 expose native inspection. Metadata `types`/`type` can describe a reflected type
 without granting storage access.
 
-GetRaw, AttachRaw, DetachRaw, and EntitiesWithRaw form one unified canonical-name
+Get, Attach, Detach, and ListEntitiesWith form one unified canonical-name
 COM seam. Unpublished native engine components and short-name aliases are
 refused so a guessed native family name cannot expose unexported storage;
 published POD engine components route to their typed storage with exact size,

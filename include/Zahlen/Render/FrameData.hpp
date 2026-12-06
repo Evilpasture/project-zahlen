@@ -6,7 +6,7 @@
 // What the engine hands the renderer once a frame: the scene state it authored.
 //
 // Two structs, one boundary. `FrameData` carries the view, the sun, the sky, the
-// probe -- plus the settings the frame was authored with. `LightDesc`
+// probe -- plus the settings the frame was authored with. `Render::Light`
 // carries one light of the scene. Both are Jolt's compute types in named fields: no
 // padding a shader needs, no lane sharing, no field the renderer owns. The clock is
 // `frameClock`, not `camPos.w`; intensity is `sunIntensity`, not `lightDir.w`; a flag
@@ -66,7 +66,9 @@ struct FrameData {
 // that tile is, is the renderer's answer (src/render/features/ShadowAtlas.hpp),
 // not a property of the scene. Everything else is what the light *is*, in world
 // space.
-struct LightDesc {
+namespace Render {
+
+struct Light {
     LightType    type = LightType::Directional;
     ZHLN::FVec3 position {};
     ZHLN::FVec3 direction {};
@@ -90,5 +92,7 @@ struct LightDesc {
     float innerConeRadians = 0.0f;
     float outerConeRadians = 0.0f;
 };
+
+} // namespace Render
 
 } // namespace ZHLN

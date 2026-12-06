@@ -363,86 +363,31 @@ class Query {
 
     template <typename Fn>
     void ForEach(Fn&& fn) const {
-        for (const SparseSet* set: _sets) {
-            if (set == nullptr || set->Count() == 0) {
-                return;
+        const auto makeSlice = []<typename Comp>(SparseSet* set) noexcept -> ComponentSlice {
+            using Raw = TemplatedDetail::RawComponent<Comp>;
+            if (set == nullptr) {
+                return ComponentSlice {.stride = static_cast<uint32_t>(sizeof(Raw)), .readOnly = ReadOnly<Raw>};
             }
-        }
-
-        if constexpr (sizeof...(Comps) == 1) {
-            using Raw0             = std::tuple_element_t<0, std::tuple<TemplatedDetail::RawComponent<Comps>...>>;
-            using Elem0            = Element<Raw0>;
-            SparseSet*    set      = _sets[0];
-            const size_t  count    = set->Count();
-            const Entity* entities = set->GetDenseArray();
-            auto*         data     = static_cast<Elem0*>(set->GetDataArray());
-            for (size_t i = 0; i < count; ++i) {
-                std::invoke(fn, entities[i], data[i]);
-            }
-            return;
-        } else {
-            size_t bestIdx   = 0;
-            size_t bestCount = _sets[0]->Count();
-            for (size_t i = 1; i < sizeof...(Comps); ++i) {
-                const size_t c = _sets[i]->Count();
-                if (c < bestCount) {
-                    bestCount = c;
-                    bestIdx   = i;
-                }
-            }
-            DispatchForEach<0>(bestIdx, fn);
-        }
+            return ComponentSlice {
+                .entities       = set->GetDenseArray(),
+                .data           = set->GetDataArray(),
+                .sparse         = set->GetSparseArray(),
+                .sparseCapacity = static_cast<uint32_t>(set->SparseCapacity()),
+                .count          = static_cast<uint32_t>(set->Count()),
+                .stride         = static_cast<uint32_t>(sizeof(Raw)),
+                .readOnly       = ReadOnly<Raw>,
+            };
+        };
+        const std::array<ComponentSlice, sizeof...(Comps)> slices =
+            [&]<std::size_t... Is>(std::index_sequence<Is...>) noexcept {
+                return std::array<ComponentSlice, sizeof...(Comps)> {makeSlice.template operator()<Comps>(_sets[Is])...};
+            }(std::make_index_sequence<sizeof...(Comps)> {});
+        ForEachSliceIntersection<Element<TemplatedDetail::RawComponent<Comps>>...>(slices, std::forward<Fn>(fn));
     }
 
   protected:
     Registry*                                       _registry;
     mutable std::array<SparseSet*, sizeof...(Comps)> _sets;
-
-  private:
-    template <size_t DriveIdx, typename Fn>
-    void DispatchForEach(size_t bestIdx, Fn&& fn) const {
-        if (bestIdx == DriveIdx) {
-            RunWithDriver<DriveIdx>(fn, std::make_index_sequence<sizeof...(Comps)> {});
-            return;
-        }
-        if constexpr (DriveIdx + 1 < sizeof...(Comps)) {
-            DispatchForEach<DriveIdx + 1>(bestIdx, fn);
-        }
-    }
-
-    template <size_t DriveIdx, typename Fn, size_t... Is>
-    void RunWithDriver(Fn&& fn, std::index_sequence<Is...>) const {
-        using RawTuple  = std::tuple<TemplatedDetail::RawComponent<Comps>...>;
-        using DriveRaw  = std::tuple_element_t<DriveIdx, RawTuple>;
-        using DriveElem = Element<DriveRaw>;
-
-        SparseSet*    driver   = _sets[DriveIdx];
-        const size_t  count    = driver->Count();
-        const Entity* entities = driver->GetDenseArray();
-        auto*         driveArr = static_cast<DriveElem*>(driver->GetDataArray());
-
-        for (size_t i = 0; i < count; ++i) {
-            const Entity                        entity = entities[i];
-            std::array<void*, sizeof...(Comps)> ptrs {};
-            bool                                allPresent = true;
-            (
-                [&] {
-                    if constexpr (Is == DriveIdx) {
-                        ptrs[Is] = const_cast<void*>(static_cast<const void*>(&driveArr[i]));
-                    } else if (allPresent) {
-                        void* p  = _sets[Is]->Get(entity);
-                        ptrs[Is] = p;
-                        if (p == nullptr) {
-                            allPresent = false;
-                        }
-                    }
-                }(),
-                ...);
-            if (allPresent) {
-                std::invoke(fn, entity, *static_cast<Element<std::tuple_element_t<Is, RawTuple>>*>(ptrs[Is])...);
-            }
-        }
-    }
 };
 
 // Transitional view for systems that must make an immediate structural add
