@@ -42,8 +42,10 @@ Document and the owning Asset from the successful initial Upload:
 
 ```cpp
 // engine is a host-held COM::Ref<COM::IEngine>.
-auto document = GLTF::Read(path, options, engine->Assets());
-auto asset    = GLTF::Upload(*engine->Assets(), *engine->Graphics(), *document);
+auto files    = engine->Services()->Query<COM::IAssetFileProvider>();
+auto assets   = engine->Services()->Query<COM::IAssetLibrary>();
+auto document = GLTF::Read(*files, path, options);
+auto asset    = GLTF::Upload(*assets, *engine->Graphics(), *document);
 // Spawn, retain entity IDs, run normal host loop.
 
 // In the host loop, before the next animation/render step:

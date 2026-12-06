@@ -456,7 +456,7 @@ cmake -B "${build}" -S . -G Ninja \
 #       here only costs engine-linked compiles nobody publishes.
 #   ZHLN_BUILD_SVG=OFF        resvg is not packaged for jammy and building it needs
 #       cargo; without this the configure drops the plugin with a warning on every
-#       run. It is not one of the 30 released components.
+#       run. It is not one of the 35 released components.
 #   SLANG_VERSION_FULL        the pinned slang is built here, and its CMake can only
 #       read its version from git tags -- which a submodule checkout in a Docker
 #       context does not have. See the workflow, which passes the tag.

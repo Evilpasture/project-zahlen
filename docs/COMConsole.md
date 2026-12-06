@@ -31,10 +31,10 @@ LogicWorld adds the data-only PBR component to its explicit publication list so
 debugger commands can be exercised without initializing graphics/audio/windows.
 
 The shared data-only ComponentPolicy identifies external-resource owners. Those
-components can be read, but reflective set/element/nested mutations are
-refused; Lua patching is no longer part of Console. Replacing physics/audio/GPU handles must go through their owning
-COM capability's lifecycle operations, not overwrite resource fields in place.
-The policy used by engine SceneResources and the debugger is one definition.
+components can be read, while reflective set, element, and nested mutations are
+refused. Replacing physics, audio, or GPU handles uses their owning COM
+capability's lifecycle operations. Core ECS resource retirement hooks and the
+debugger share this single policy definition.
 
 ## Commands and host behavior
 

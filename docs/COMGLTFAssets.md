@@ -1,17 +1,20 @@
 # glTF CPU documents and capability authoring
 
-Link `zahlen_gltf_assets`, include `<glTF/GLTFAssets.hpp>`. The archive does
-not contain the native inspector module, `GLTFImporter.cpp`, or native
-Engine/RenderContext/AssetManager calls. `zahlen_gltf` remains the native
-compatibility/inspector archive and now uses the same CPU decoder.
+Link `zahlen_gltf_assets` (`Zahlen::GLTF`) and include `<glTF/GLTFAssets.hpp>`.
+The package decodes glTF/GLB sources with vendored `cgltf` and uploads through
+`COM::IAssetLibrary` and `COM::IGraphicsDevice`. Query `COM::IAssetFileProvider`
+and `COM::IAssetLibrary` from `engine->Services()` (populated when the host
+registers files and loads `zahlen_plugin_assets`).
 
 ```cpp
-auto document = ZHLN::GLTF::Read(path, options, engine->Assets());
+auto files    = engine->Services()->Query<ZHLN::COM::IAssetFileProvider>();
+auto assets   = engine->Services()->Query<ZHLN::COM::IAssetLibrary>();
+auto document = ZHLN::GLTF::Read(*files, path, options);
 if (!document) return document.error();
-auto asset = ZHLN::GLTF::Upload(*engine->Assets(), *engine->Graphics(),
-                              *document, {.buildBLAS = true});
+auto asset = ZHLN::GLTF::Upload(*assets, *engine->Graphics(),
+                                *document, {.buildBLAS = true});
 if (!asset) return asset.error();
-auto entities = engine->Assets()->Instantiate(asset->hash);
+auto entities = assets->Instantiate(asset->hash);
 if (entities.empty()) return {};   // nothing was registered or spawned
 ```
 
@@ -25,16 +28,17 @@ omits application-specific texture lifetime handling.
 ## Plugin importer registration
 
 When `zahlen_plugin_gltf` is loaded as an application plugin
-(`App::LoadPlugin("gltf")`), its `OnStart` hook registers a `COM::IAssetImporter`
-for `"gltf"` (matching `.gltf` and `.glb` paths) on `IAssetLibrary` and
-unregisters it in `OnStop`. Callers that do not need direct `GLTF::Document`
-access can load and spawn prefabs through `IAssetLibrary` without linking
-`zahlen_gltf_assets`:
+(`App::LoadPlugin("gltf")`), its `Start` hook registers a `COM::IAssetImporter`
+for `"gltf"` (matching `.gltf` and `.glb` paths) on `COM::IAssetImporters` via
+`IEngine::Services()` and unregisters it in `Stop`. Callers without direct
+`GLTF::Document` access load and spawn prefabs through `COM::IAssetImporters`
+and `COM::IAssetLibrary` without linking `zahlen_gltf_assets`:
 
 ```cpp
-auto hash = hostAssets->LoadPrefab(engine->Assets(), engine->Graphics(), "models/crate.glb");
-if (!hash.HasValue()) return hash.error;   // the host loader still reports a code
-auto spawned = engine->Assets()->Instantiate(
+auto assets = engine->Services()->Query<ZHLN::COM::IAssetLibrary>();
+auto hash   = hostAssets->LoadPrefab(assets.Get(), engine->Graphics(), "models/crate.glb");
+if (!hash.HasValue()) return hash.error;
+auto spawned = assets->Instantiate(
     hash.value, Physics::Pose {.position = {0.0, 1.0, 0.0}}
 );
 if (spawned.empty()) return {};

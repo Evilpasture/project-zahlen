@@ -242,6 +242,7 @@ my %FIRST_PARTY = (
     'ZHLN::COM::PrimitiveRecipe'     => ['include/Zahlen/COM/ISceneResourceCache.hpp'],
     'ZHLN::COM::AssetResourceBindingComponent' => ['include/Zahlen/COM/ISceneResourceCache.hpp'],
     'ZHLN::COM::ITextureCache'       => ['include/Zahlen/COM/ITextureCache.hpp'],
+    'ZHLN::COM::IEntityLifecycle'    => ['include/Zahlen/COM/IEntityLifecycle.hpp'],
     'ZHLN::COM::IActionContext'      => ['include/Zahlen/COM/IActionContext.hpp'],
     'ZHLN::COM::IState'              => ['include/Zahlen/COM/IState.hpp'],
     'ZHLN::COM::IServiceRegistry'    => ['include/Zahlen/COM/IServiceRegistry.hpp'],

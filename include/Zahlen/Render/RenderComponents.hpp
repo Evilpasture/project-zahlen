@@ -31,9 +31,6 @@
 
 namespace ZHLN {
 
-struct ModelPrefab;
-struct Skeleton;
-
 struct RenderComponents {
 
 struct PBRComponent {

@@ -70,9 +70,10 @@ zpkg=/tmp/zpkg-bin/zpkg
 # The toolchain ships libraries, headers and the cooker -- never content. This
 # script therefore packages no data pack: the consumer below cooks its own with
 # the zcook from the store, which is the whole point of the boundary.
-components=(Engine FileSystem CommandLine Image Signal Screenshot HostRunner Application Netpbm UI
-    UISchema Scene Serialization GLTF Fonts Lua Widgets Benchmark BenchmarkViewer Scripting
-    Console Editor Terrain VFX FreeCam Camera CharacterController AnimationControls Animation Cooker)
+components=(Engine FileSystem CommandLine Image Signal Screenshot HostRunner Toolkit Application
+    Netpbm UI UISchema Meshlet Assets Scene Serialization GLTF BSP Fonts Lua Widgets Benchmark
+    BenchmarkViewer Scripting Console Editor Terrain VFX FreeCam Camera CharacterController
+    AnimationControls Animation AssetCooking Cooker)
 for component in "${components[@]}"; do
     # Each artifact contains only this component plus its metadata. Only the
     # DESTDIR staging tree is what gets packaged: the /usr spelling is what the

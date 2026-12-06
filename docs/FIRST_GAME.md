@@ -38,27 +38,25 @@ and stop in reverse order while the engine still exists. See
 for supported signatures and error returns.
 
 The separate capability headers are needed where their methods are called:
-`IEntities` manages entities and components, `IAssetLibrary` loads and spawns
-assets, `ISimulation` runs physics queries and reads contact/trigger events,
-`IGraphicsDevice` controls graphics settings, and `IActionContext` reads input.
-`IEngine` provides the capability accessors. Borrowed engine/capability pointers
-remain valid for the app lifetime. Layers release owned resources in `Stop`.
+`IEntities` manages entities and components, `ISimulation` runs physics queries
+and reads contact/trigger events, `IGraphicsDevice` controls graphics settings,
+`IActionContext` reads input, and `IServiceRegistry` queries optional services
+such as `IAssetLibrary`, `ISceneResourceCache`, and `ITextureCache`.
+`IEngine` provides the core capability accessors. Borrowed engine and capability
+pointers remain valid for the app lifetime. Layers release owned resources in `Stop`.
 
 ## 3. Make it yours
 
-* **Change the scene:** `SpawnBox` takes *half* extents plus any combination of
-  orthogonal spawn slices (`COM::SpawnPose`, `COM::SpawnPhysicsDesc`,
-  `MaterialID`, `COM::MaterialConfig`, `Physics::Sensor`,
-  `Physics::CollisionFilter`). Passing `COM::SpawnPhysicsDesc{}` enables physics
-  (static by default; `.isStatic = false` makes a dynamic body) so the floor and
-  falling box interact through the simulation; omitting `SpawnPhysicsDesc`
-  creates a visual-only entity unless `Physics::Sensor{}` is present. Passing
+* **Change the scene:** `ZHLN::SceneSpawn::Static` and `Dynamic`
+  (`<SceneSpawn/SceneSpawn.hpp>`) spawn primitives from `COM::PrimitiveRecipe`
+  (half-extents for boxes, extents for planes) with a `Physics::` shape,
+  `SceneSpawn::MeshOptions`, and `COM::MaterialConfig`. Passing a
+  `Graphics::ResourceScope` fallback tracks GPU/physics handles when
+  `zahlen_plugin_assets` (`COM::ISceneResourceCache`) is absent. Passing
   `Physics::Sensor{}` creates a non-solid trigger volume (`SensorComponent` when
   static) whose overlaps are reported per frame through
   `ISimulation::TriggerEvents()`. Raycasts and shape casts skip sensor bodies;
-  overlap queries still include them. The convenience spawn methods return an
-  invalid `Entity{}` on failure; the lower-level `SpawnPrimitive` returns a result
-  with an error.
+  overlap queries include them.
 * **Keep game state:** add fields to `Game`, such as elapsed time or an entity
   handle, set them in `Start`, and use them in `Tick`. Before using a retained
   handle, check `engine.Entities()->IsAlive(handle)`. Use `Get<T>`, `Patch<T>`,
@@ -79,13 +77,13 @@ remain valid for the app lifetime. Layers release owned resources in `Stop`.
   it uses WASD, right mouse look and Shift sprint. See
   [plugin loading](COMApp.md#layers-and-dynamic-comiapplayer-plugins) for search
   paths and required plugins.
-* **Load assets:** append `.LoadPlugin("gltf")` before `.Main` so the glTF
-  importer plugin registers with `IAssetLibrary` on startup, then call
-  `engine.Assets()->SpawnPrefab("models/crate.glb", COM::SpawnPose{.position = {0.0, 1.0, 0.0}})` or
-  `engine.Assets()->LoadPrefab("models/crate.glb")`. For explicit CPU document
-  inspection and GPU recovery, see
+* **Load assets:** load `"assets"` (`zahlen_plugin_assets`) and `"gltf"`
+  (`zahlen_plugin_gltf`) before `.Main`, query `COM::IAssetLibrary` from
+  `engine.Services()`, and call `app.LoadPrefab(engine, "models/crate.glb")`
+  followed by `assets->Instantiate(*hash, Physics::Pose{.position = {0.0, 1.0, 0.0}})`.
+  For explicit CPU document inspection and GPU recovery, see
   [glTF CPU documents and capability authoring](COMGLTFAssets.md). Optional
-  modules need their own installed packages and CMake dependencies.
+  packages require their own `zpkg` install and CMake dependencies.
 
 For a larger working example with camera, physics, input and audio, read
 [`app/main.cpp`](../app/main.cpp). The [documentation index](README.md) lists

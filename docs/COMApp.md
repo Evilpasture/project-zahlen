@@ -7,14 +7,24 @@ Include `<Zahlen/App.hpp>`, find `ZahlenApplication`, and link
 
 ```cpp
 #include <Zahlen/App.hpp>
-#include <Zahlen/COM/IAssetLibrary.hpp>
+#include <Graphics/ResourceScope.hpp>
+#include <SceneSpawn/SceneSpawn.hpp>
 
 int main(int argc, char** argv) {
+    ZHLN::Graphics::ResourceScope scope;
     return ZHLN::App()
         .Title("My Game")
         .Resolution(1280, 720)
-        .OnStart([](ZHLN::COM::IEngine& engine) {
-            (void)engine.Assets()->SpawnBox({0.5f, 0.5f, 0.5f});
+        .OnStart([&](ZHLN::COM::IEngine& engine) {
+            const auto ctx = ZHLN::SceneSpawn::CtxOf(engine);
+            (void)ZHLN::SceneSpawn::Static(
+                ctx, scope, ZHLN::COM::PrimitiveRecipe::Box({0.5f, 0.5f, 0.5f}),
+                ZHLN::Physics::Box {{0.5f, 0.5f, 0.5f}},
+                ZHLN::SceneSpawn::MeshOptions {},
+                ZHLN::COM::MaterialConfig::Basic({0.7f, 0.7f, 0.7f, 1.0f}));
+        })
+        .OnStop([&](ZHLN::COM::IEngine& engine) {
+            scope.ReleaseAll(engine.Graphics(), engine.Simulation());
         })
         .Main(argc, argv);
 }
@@ -22,9 +32,12 @@ int main(int argc, char** argv) {
 
 Include capability headers (`<Zahlen/COM/IGraphicsDevice.hpp>`,
 `<Zahlen/COM/IEntities.hpp>`, `<Zahlen/COM/ISimulation.hpp>`,
-`<Zahlen/COM/IAudioDevice.hpp>`, `<Zahlen/COM/IAssetLibrary.hpp>`,
-`<Zahlen/COM/IActionContext.hpp>`, `<Zahlen/COM/IState.hpp>`) separately for the
-facades a translation unit calls.
+`<Zahlen/COM/IAudioDevice.hpp>`, `<Zahlen/COM/IActionContext.hpp>`,
+`<Zahlen/COM/IState.hpp>`, `<Zahlen/COM/IServiceRegistry.hpp>`) separately for
+the core facades a translation unit calls. Optional runtime services
+(`COM::IAssetLibrary`, `COM::ISceneResourceCache`, `COM::ITextureCache`,
+`Scene::ISceneService`, `COM::IAssetFileProvider`, `COM::IAssetImporters`) are
+queried through `engine.Services()->Query<T>()`.
 
 ## Built-in CLI Flags
 
@@ -93,11 +106,16 @@ line `Application` writes before returning.
     `zahlen_plugin_animation` (`requires = ["character_controller"]`).
   - **Lifecycle layers with secondary COM interfaces (Tier 2a, installed with
     toolchain packages):**
-    `zahlen_plugin_terrain` (`Terrain::ITerrainLayer` via `<Terrain/ITerrainLayer.hpp>`)
+    `zahlen_plugin_assets` (registers `COM::IAssetLibrary`,
+    `COM::ISceneResourceCache`, and `COM::ITextureCache` on
+    `IEngine::Services()`),
+    `zahlen_plugin_scene` (registers `Scene::ISceneService` via
+    `<Scene/ISceneService.hpp>` on `IEngine::Services()`),
+    `zahlen_plugin_terrain` (`Terrain::ITerrainLayer` via `<Terrain/ITerrainLayer.hpp>`),
     and `zahlen_plugin_vfx` (`VFX::IVfxLayer` via `<VFX/IVfxLayer.hpp>`).
   - **Heavy-dependency isolator capability plugins (Tier 2b):**
     `zahlen_plugin_gltf` (`COM::IAssetImporter`, installed in `ZahlenGLTF`),
-    `zahlen_plugin_bsp` (`COM::IAssetImporter`),
+    `zahlen_plugin_bsp` (`COM::IAssetImporter`, installed in `ZahlenBSP`),
     `zahlen_plugin_svg` (`SVG::ISvgRasterizer`, isolates `resvg`),
     `zahlen_plugin_http` (`HTTP::IHttpClient`, isolates `libcurl`),
     `zahlen_plugin_discord_rpc` (`Discord::IPresenceClient`), and

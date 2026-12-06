@@ -18,18 +18,20 @@ Neither the documents nor their strings/vectors enter Core. Their decoded
 geometry uses FVec3 bounds rather than vendor JPH::Float3 values.
 
 ```cpp
+auto files  = engine.Services()->Query<COM::IAssetFileProvider>();
+auto assets = engine.Services()->Query<COM::IAssetLibrary>();
 BSP::AssetOptions options;
-BSP::SourceVFS source(*engine.Assets());
+BSP::SourceVFS source(*files);
 auto prepared = BSP::ReadAssets(std::move(source), "maps/level.bsp", options.import);
 if (!prepared) return std::unexpected(prepared.error());
 for (const auto& document: prepared->prefabs) {
-    auto uploaded = BSP::UploadAsset(*engine.Assets(), *engine.Graphics(),
-                                      prepared->source, document, options);
+    auto uploaded = BSP::UploadAsset(*assets, *engine.Graphics(),
+                                     prepared->source, document, options);
     if (!uploaded) return std::unexpected(uploaded.error());
     session.importedAssets.push_back(std::move(*uploaded)); // persistent ownership ledger
 }
 for (const auto& model: prepared->studioModels) {
-    auto uploaded = BSP::LoadStudioAsset(*engine.Assets(), *engine.Graphics(),
+    auto uploaded = BSP::LoadStudioAsset(*assets, *engine.Graphics(),
         prepared->source, model, BSP::StudioAssetOptions {.import = options.import, .buildBLAS = options.buildBLAS});
     if (!uploaded) return std::unexpected(uploaded.error());
     session.importedAssets.push_back(std::move(*uploaded));

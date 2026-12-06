@@ -1,7 +1,9 @@
 # Scene documents and orchestration belong to the host
 
-Link `zahlen_scene` and include `<Scene/Scene.hpp>`. The consumer library owns
-scene storage, instantiation, validation, and extraction.
+Link `zahlen_scene` (`Zahlen::Scene`) and include `<Scene/Scene.hpp>`, or load
+`zahlen_plugin_scene` (`libzahlen_plugin_scene.so`) and query
+`Scene::ISceneService` (`<Scene/ISceneService.hpp>`) from `IEngine::Services()`.
+The package owns scene storage, instantiation, validation, and extraction.
 
 ## COM path
 
@@ -22,7 +24,8 @@ auto document = ZHLN::Tools::ReadSceneDocument(scenePath); // optional tools lib
 if (!document) return;
 // Host policy here: prepare each Prefab source through glTF/BSP capabilities,
 // retaining its Document + owning Asset as appropriate. No implicit import.
-if (!ZHLN::Scene::Validate(*engine.Assets(), *document)) return;
+auto assets = engine.Services()->Query<ZHLN::COM::IAssetLibrary>();
+if (!ZHLN::Scene::Validate(assets.Get(), *document)) return;
 engine.ClearScene();
 auto instance = ZHLN::Scene::Instantiate(engine, *document);
 // Later, at another phase boundary:
@@ -30,7 +33,9 @@ auto saved = ZHLN::Scene::Extract(engine);
 // Host chooses the saved document's name/path and serializes via TOML/Lua.
 ```
 
-Boxes/planes use IAssetLibrary::SpawnPrimitive. Camera and environment settings
+Boxes and planes are spawned through `ZHLN::SceneSpawn`
+(`<SceneSpawn/SceneSpawn.hpp>`) backed by `COM::ISceneResourceCache` when
+`zahlen_plugin_assets` is loaded, or a caller `Graphics::ResourceScope`. Camera and environment settings
 are applied through components/graphics. Lights retain spot cones, pinned and
 baked ownership flags. Prefabs use cached identity and composable COM spawn
 slices (`SpawnPose`, `SpawnPhysicsDesc`, `MaterialID`/`MaterialConfig`, `SpawnLightingDesc`);
@@ -61,8 +66,8 @@ Core's bounded Name/SceneSource strings retain their existing length limits.
 
 ## Explicit primitive BLAS policy
 
-`IAssetLibrary::SpawnPrimitive` and `Scene::InstantiateOptions` default to
-`buildBLAS = true`. `IGraphicsDevice::CreateMesh` defaults to false. Pass
+`SceneSpawn::MeshOptions` and `Scene::InstantiateOptions` default to
+`buildBLAS = true`. `IGraphicsDevice::UploadMesh` defaults to false. Pass
 `{.buildBLAS = false}` explicitly for raster-only scenes. The ownership component
 records this policy for renderer recreation; the host chooses it rather than
 relying on driver detection.
