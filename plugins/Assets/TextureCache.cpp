@@ -5,6 +5,7 @@
 
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
+#include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Threading/Mutex.hpp>
@@ -13,6 +14,7 @@
 #include <cstdint>
 #include <limits>
 #include <new>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -23,19 +25,12 @@ namespace ZHLN::Assets {
 
 namespace {
 
-enum class CachedTextureFormat : uint8_t {
-    RGBA8Unorm   = 0,
-    RGBA8Srgb    = 1,
-    RGBA32Float  = 2,
-    RGBA16Float  = 3,
-};
-
 struct TextureKey {
-    CachedTextureFormat format       = CachedTextureFormat::RGBA8Unorm;
-    uint32_t            width        = 0;
-    uint32_t            height       = 0;
-    bool                generateMips = false;
-    uint64_t            pixelHash    = 0;
+    COM::TextureFormat format    = COM::TextureFormat::RGBA8_UNorm;
+    uint32_t           width     = 0;
+    uint32_t           height    = 0;
+    COM::MipMode       mips      = COM::MipMode::Generate;
+    uint64_t           pixelHash = 0;
 
     [[nodiscard]] constexpr bool operator==(const TextureKey&) const noexcept = default;
 };
@@ -76,92 +71,55 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, COM::IText
     }
 
     auto AcquireTexture(
-        COM::StringView            name,
-        Extent2D                   extent,
-        COM::Span<const std::byte> rgba8,
-        bool                       isSRGB,
-        bool                       generateMips
+        COM::StringView          name,
+        const COM::ChainInNode*  chain
     ) noexcept -> COM::Result<TextureID> override {
         const auto validName = ValidateName(name);
         if (!validName.HasValue()) {
             return validName.Error();
         }
-        if (rgba8.data == nullptr) {
+        if (chain == nullptr) {
             return COM::Error::NullArgument;
         }
-        const uint64_t pixels = static_cast<uint64_t>(extent.width) * extent.height;
-        if (pixels == 0 || pixels > std::numeric_limits<size_t>::max() / 4u || rgba8.size != static_cast<size_t>(pixels) * 4u) {
+        std::optional<COM::Texture2DCreateInfo> info;
+        const auto dispatch = COM::DispatchInChain<COM::Texture2DCreateInfo>(
+            chain,
+            [&](const COM::Texture2DCreateInfo& node) noexcept -> COM::Result<void> {
+                if (info.has_value()) {
+                    return COM::Error::InvalidArgument;
+                }
+                info = node;
+                return COM::Success;
+            }
+        );
+        if (!dispatch.HasValue()) {
+            return dispatch.Error();
+        }
+        if (!info.has_value()) {
+            return COM::Error::InvalidArgument;
+        }
+        const auto& tex = *info;
+        if (tex.pixels.data == nullptr) {
+            return tex.pixels.size == 0u ? COM::Error::InvalidArgument : COM::Error::NullArgument;
+        }
+        if (tex.mips != COM::MipMode::Generate && tex.mips != COM::MipMode::Single) {
+            return COM::Error::InvalidArgument;
+        }
+        const size_t   bpp    = COM::BytesPerPixel(tex.format);
+        const uint64_t pixels = static_cast<uint64_t>(tex.extent.width) * tex.extent.height;
+        if (bpp == 0u || pixels == 0u || pixels > std::numeric_limits<size_t>::max() / bpp ||
+            tex.pixels.size != static_cast<size_t>(pixels) * bpp) {
             return COM::Error::InvalidArgument;
         }
         const TextureKey desc {
-            .format       = isSRGB ? CachedTextureFormat::RGBA8Srgb : CachedTextureFormat::RGBA8Unorm,
-            .width        = extent.width,
-            .height       = extent.height,
-            .generateMips = generateMips,
-            .pixelHash    = Hash64(reinterpret_cast<const char*>(rgba8.data), rgba8.size),
+            .format    = tex.format,
+            .width     = tex.extent.width,
+            .height    = tex.extent.height,
+            .mips      = tex.mips,
+            .pixelHash = Hash64(reinterpret_cast<const char*>(tex.pixels.data), tex.pixels.size),
         };
         return AcquireImpl(validName.Value(), desc, [&](COM::IGraphicsDevice& gfx) noexcept {
-            return gfx.CreateTexture(extent, rgba8, isSRGB, generateMips);
-        });
-    }
-
-    auto AcquireHDRTexture(
-        COM::StringView        name,
-        Extent2D               extent,
-        COM::Span<const float> rgbaFloats,
-        bool                   generateMips
-    ) noexcept -> COM::Result<TextureID> override {
-        const auto validName = ValidateName(name);
-        if (!validName.HasValue()) {
-            return validName.Error();
-        }
-        if (rgbaFloats.data == nullptr) {
-            return COM::Error::NullArgument;
-        }
-        const uint64_t pixels = static_cast<uint64_t>(extent.width) * extent.height;
-        if (pixels == 0 || pixels > std::numeric_limits<size_t>::max() / (4u * sizeof(float)) ||
-            rgbaFloats.size != static_cast<size_t>(pixels) * 4u) {
-            return COM::Error::InvalidArgument;
-        }
-        const TextureKey desc {
-            .format       = CachedTextureFormat::RGBA32Float,
-            .width        = extent.width,
-            .height       = extent.height,
-            .generateMips = generateMips,
-            .pixelHash    = Hash64(reinterpret_cast<const char*>(rgbaFloats.data), rgbaFloats.size * sizeof(float)),
-        };
-        return AcquireImpl(validName.Value(), desc, [&](COM::IGraphicsDevice& gfx) noexcept {
-            return gfx.CreateHDRTexture(extent, rgbaFloats, generateMips);
-        });
-    }
-
-    auto AcquireHDRTexture16F(
-        COM::StringView           name,
-        Extent2D                  extent,
-        COM::Span<const uint16_t> rgba16f,
-        bool                      generateMips
-    ) noexcept -> COM::Result<TextureID> override {
-        const auto validName = ValidateName(name);
-        if (!validName.HasValue()) {
-            return validName.Error();
-        }
-        if (rgba16f.data == nullptr) {
-            return COM::Error::NullArgument;
-        }
-        const uint64_t pixels = static_cast<uint64_t>(extent.width) * extent.height;
-        if (pixels == 0 || pixels > std::numeric_limits<size_t>::max() / (4u * sizeof(uint16_t)) ||
-            rgba16f.size != static_cast<size_t>(pixels) * 4u) {
-            return COM::Error::InvalidArgument;
-        }
-        const TextureKey desc {
-            .format       = CachedTextureFormat::RGBA16Float,
-            .width        = extent.width,
-            .height       = extent.height,
-            .generateMips = generateMips,
-            .pixelHash    = Hash64(reinterpret_cast<const char*>(rgba16f.data), rgba16f.size * sizeof(uint16_t)),
-        };
-        return AcquireImpl(validName.Value(), desc, [&](COM::IGraphicsDevice& gfx) noexcept {
-            return gfx.CreateHDRTexture16F(extent, rgba16f, generateMips);
+            return gfx.CreateTexture(chain);
         });
     }
 

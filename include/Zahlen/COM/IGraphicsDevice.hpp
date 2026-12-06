@@ -29,7 +29,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <ranges>
 #include <span>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -103,13 +105,11 @@ struct IGraphicsDevice : IObject {
     virtual void                           DestroyBuffer(BufferID handle) noexcept = 0;
     virtual Result<void>                   UpdateBuffer(BufferID handle, Span<const std::byte> data) noexcept = 0;
 
-    [[nodiscard]] virtual Result<TextureID> CreateTexture(Extent2D extent, Span<const std::byte> rgba8,
-                                                          bool isSRGB, bool generateMips) noexcept = 0;
-    [[nodiscard]] virtual Result<TextureID> CreateHDRTexture(Extent2D extent, Span<const float> rgbaFloats,
-                                                             bool generateMips) noexcept = 0;
-    [[nodiscard]] virtual Result<TextureID> CreateHDRTexture16F(Extent2D extent, Span<const uint16_t> rgba16f,
-                                                                bool generateMips) noexcept = 0;
-    virtual void                            UnloadTexture(TextureID handle) noexcept = 0;
+    // Supported chain: Texture2DCreateInfo (RGBA8_SRGB, RGBA8_UNorm, RGBA16F,
+    // RGBA32F). Callers normally use the inline contiguous_range or struct
+    // CreateTexture bridges below.
+    [[nodiscard]] virtual Result<TextureID> CreateTexture(const ChainInNode* chain) noexcept = 0;
+    virtual void                            UnloadTexture(TextureID handle) noexcept         = 0;
 
     // Material lifecycle: builds and stores GPU pipelines behind an opaque
     // MaterialID. CreateMaterial allocates a fresh unique MaterialID from any
@@ -141,12 +141,13 @@ struct IGraphicsDevice : IObject {
     virtual Result<uint32_t> AllocateMorphDeltas(Span<const float> deltas) noexcept = 0;
     virtual void             FreeMorphDeltas(uint32_t offset, uint32_t count) noexcept = 0;
     // Supported chain: TextureCubeCreateInfo.
-    virtual Result<TextureID> CreateTextureCube(const ChainInNode* chain) noexcept = 0;
-    [[nodiscard]] virtual Result<TextureID> CreateRenderTexture(Extent2D extent) noexcept = 0;
-    [[nodiscard]] virtual Result<TextureID> CreateHDRRenderTexture(Extent2D extent) noexcept = 0;
-    virtual void              DestroyRenderTexture(TextureID texture) noexcept = 0;
-    virtual Result<void>      SetEnvironmentRadiance(const ChainInNode* chain) noexcept = 0;
-    virtual Result<void>      ClearEnvironmentRadiance() noexcept = 0;
+    virtual Result<TextureID>               CreateTextureCube(const ChainInNode* chain) noexcept                 = 0;
+    // Supported formats: TextureFormat::RGBA8_UNorm (SDR) and TextureFormat::RGBA16F (HDR).
+    [[nodiscard]] virtual Result<TextureID> CreateRenderTexture(Extent2D extent, TextureFormat format) noexcept  = 0;
+    virtual void                            DestroyRenderTexture(TextureID texture) noexcept                     = 0;
+    // Supported chain: EnvironmentRadianceInfo.
+    virtual Result<void>                    SetEnvironmentRadiance(const ChainInNode* chain) noexcept            = 0;
+    virtual Result<void>                    ClearEnvironmentRadiance() noexcept                                  = 0;
 
     // Captures the last rendered frame into an engine-owned refcounted snapshot
     // (one GPU readback, carrying both CaptureInfo metadata and RGBA/HDR bytes).
@@ -244,6 +245,57 @@ struct IGraphicsDevice : IObject {
         if (!captured.HasValue()) return std::unexpected(captured.Error());
         if (captured.Value() == nullptr) return std::unexpected(Error::NullArgument);
         return Ref<ICapturedFrame>::Adopt(captured.Value());
+    }
+
+    template <std::ranges::contiguous_range R>
+        requires std::is_trivially_copyable_v<std::ranges::range_value_t<R>>
+    [[nodiscard]] auto CreateBuffer(BufferUsage usage, const R& elements) noexcept -> Result<BufferID> {
+        using Elem       = std::remove_cv_t<std::ranges::range_value_t<R>>;
+        const auto bytes = std::as_bytes(std::span {std::ranges::data(elements), std::ranges::size(elements)});
+        return CreateBuffer(usage, Span<const std::byte>(bytes.data(), bytes.size()), static_cast<uint32_t>(sizeof(Elem)));
+    }
+
+    template <std::ranges::contiguous_range R>
+        requires std::is_trivially_copyable_v<std::ranges::range_value_t<R>> &&
+                 (!std::same_as<std::remove_cvref_t<R>, Span<const std::byte>>)
+    auto UpdateBuffer(BufferID handle, const R& elements) noexcept -> Result<void> {
+        const auto bytes = std::as_bytes(std::span {std::ranges::data(elements), std::ranges::size(elements)});
+        return UpdateBuffer(handle, Span<const std::byte>(bytes.data(), bytes.size()));
+    }
+
+    [[nodiscard]] auto CreateTexture(const Texture2DCreateInfo& info) noexcept -> Result<TextureID> {
+        return CreateTexture(InChain(info));
+    }
+
+    template <std::ranges::contiguous_range R>
+        requires TexturePixelElement<std::ranges::range_value_t<R>>
+    [[nodiscard]] auto CreateTexture(
+        Extent2D      extent,
+        const R&      pixels,
+        TextureFormat format = DefaultTextureFormat<std::ranges::range_value_t<R>>(),
+        MipMode       mips   = MipMode::Generate
+    ) noexcept -> Result<TextureID> {
+        const auto packed = TemplatedDetail::PackTexture2D(extent, pixels, format, mips);
+        if (!packed.HasValue()) return packed.Error();
+        return CreateTexture(InChain(packed.Value()));
+    }
+
+    template <std::ranges::contiguous_range R>
+        requires TexturePixelElement<std::ranges::range_value_t<R>>
+    [[nodiscard]] auto CreateTexture(Extent2D extent, const R& pixels, MipMode mips) noexcept -> Result<TextureID> {
+        return CreateTexture(extent, pixels, DefaultTextureFormat<std::ranges::range_value_t<R>>(), mips);
+    }
+
+    [[nodiscard]] auto CreateTextureCube(const TextureCubeCreateInfo& info) noexcept -> Result<TextureID> {
+        return CreateTextureCube(InChain(info));
+    }
+
+    [[nodiscard]] auto CreateRenderTexture(Extent2D extent) noexcept -> Result<TextureID> {
+        return CreateRenderTexture(extent, TextureFormat::RGBA8_UNorm);
+    }
+
+    auto SetEnvironmentRadiance(const EnvironmentRadianceInfo& info) noexcept -> Result<void> {
+        return SetEnvironmentRadiance(InChain(info));
     }
 
 protected:

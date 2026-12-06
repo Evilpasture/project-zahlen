@@ -38,6 +38,7 @@
 #include <expected>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string_view>
 #include <type_traits>
@@ -179,16 +180,18 @@ class RenderContext {
 
     // Usage is an NTTP so Index can reject non-integer element types at compile time.
     // (A runtime `if (usage == Index) static_assert` would fire for every T.)
-    template <BufferUsage Usage, typename T, size_t SpanExtent>
-        requires std::is_trivially_copyable_v<T>
-    [[nodiscard]] auto CreateBuffer(std::span<T, SpanExtent> elements) -> BufferID {
+    template <BufferUsage Usage, std::ranges::contiguous_range R>
+        requires std::is_trivially_copyable_v<std::ranges::range_value_t<R>>
+    [[nodiscard]] auto CreateBuffer(const R& elements) -> BufferID {
+        using T = std::remove_cv_t<std::ranges::range_value_t<R>>;
         if constexpr (Usage == BufferUsage::Index) {
             static_assert(ValidIndexType<T>, "Index buffers must use uint16_t or uint32_t elements.");
         }
+        const auto view = std::span {std::ranges::data(elements), std::ranges::size(elements)};
         return CreateBuffer(
             Render::Buffer {
                 .usage  = Usage,
-                .data   = std::as_bytes(elements),
+                .data   = std::as_bytes(view),
                 .stride = static_cast<uint32_t>(sizeof(T)),
             }
         );
@@ -211,10 +214,12 @@ class RenderContext {
     void DestroyBuffer(BufferID handle);
     [[nodiscard]] auto UpdateBuffer(BufferID handle, std::span<const std::byte> bytes) noexcept -> std::expected<void, ErrorCode>;
 
-    template <typename T, size_t SpanExtent>
-        requires std::is_trivially_copyable_v<T>
-    [[nodiscard]] auto UpdateBuffer(BufferID handle, std::span<T, SpanExtent> elements) noexcept -> std::expected<void, ErrorCode> {
-        return UpdateBuffer(handle, std::span<const std::byte> {std::as_bytes(elements)});
+    template <std::ranges::contiguous_range R>
+        requires std::is_trivially_copyable_v<std::ranges::range_value_t<R>> &&
+                 (!std::same_as<std::remove_cvref_t<R>, std::span<const std::byte>>)
+    [[nodiscard]] auto UpdateBuffer(BufferID handle, const R& elements) noexcept -> std::expected<void, ErrorCode> {
+        const auto view = std::span {std::ranges::data(elements), std::ranges::size(elements)};
+        return UpdateBuffer(handle, std::as_bytes(view));
     }
     [[nodiscard]] std::expected<Material, ErrorCode> CreateMaterial(const MaterialBuildDesc& desc);
 
@@ -242,11 +247,13 @@ class RenderContext {
     [[nodiscard]] auto CreateTextureHDR(
         std::span<const std::byte> rgba16f, Extent2D extent, bool generateMips = false
     ) -> std::expected<TextureID, ErrorCode>;
-    template <typename T, size_t SpanExtent>
-        requires std::is_trivially_copyable_v<T>
-    [[nodiscard]] auto CreateTexture(std::span<T, SpanExtent> pixels, Extent2D extent, bool isSRGB = true, bool generateMips = true)
+    template <std::ranges::contiguous_range R>
+        requires std::is_trivially_copyable_v<std::ranges::range_value_t<R>> &&
+                 (!std::same_as<std::remove_cvref_t<R>, std::span<const std::byte>>)
+    [[nodiscard]] auto CreateTexture(const R& pixels, Extent2D extent, bool isSRGB = true, bool generateMips = true)
         -> std::expected<TextureID, ErrorCode> {
-        return CreateTexture(std::span<const std::byte> {std::as_bytes(pixels)}, extent, isSRGB, generateMips);
+        const auto view = std::span {std::ranges::data(pixels), std::ranges::size(pixels)};
+        return CreateTexture(std::as_bytes(view), extent, isSRGB, generateMips);
     }
     void UnloadTexture(TextureID handle);
 

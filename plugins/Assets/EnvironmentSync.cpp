@@ -132,14 +132,14 @@ auto SyncEnvironment(COM::IEngine& engine, const COM::IAssetLibrary& assets) noe
         img.sun.HasValue() ? COM::Span<const std::array<float, 3>>(img.sun.Value().diffuseSH.data(), img.sun.Value().diffuseSH.size())
                            : COM::Span<const std::array<float, 3>> {};
 
-    return graphics->SetEnvironmentRadiance(COM::InChain(COM::EnvironmentRadianceInfo {
+    return graphics->SetEnvironmentRadiance(COM::EnvironmentRadianceInfo {
         .rgba         = img.rgba,
         .lightingRgba = img.lightingRgba,
         .diffuseSH    = sh,
         .extent       = img.extent,
         .contentHash  = img.contentHash,
         .renderSkybox = env->renderSkybox != 0,
-    }));
+    });
 }
 
 auto SyncEnvironment(COM::IEngine& engine) noexcept -> COM::Result<void> {

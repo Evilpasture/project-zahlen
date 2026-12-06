@@ -172,7 +172,7 @@ auto UploadAsset(
         const auto& page = geometry.lightmaps.pages[i];
         if (page.rgba16f.empty())
             continue;
-        const auto texture = graphics.CreateHDRTexture16F({page.width, page.height}, page.rgba16f, false);
+        const auto texture = graphics.CreateTexture({page.width, page.height}, page.rgba16f, COM::MipMode::Single);
         if (!texture.HasValue())
             return std::unexpected(AssetAuthoring::MapComError(texture.Error()));
         lightmaps[i] = texture.Value();
@@ -205,7 +205,9 @@ auto UploadAsset(
                 const auto key = std::string(name) + (srgb ? "#srgb" : "#linear");
                 if (const auto it = uploadedTextures.find(key); it != uploadedTextures.end())
                     return it->second;
-                const auto texture = graphics.CreateTexture(extent, pixels, srgb, true);
+                const auto texture = graphics.CreateTexture(
+                    extent, pixels, srgb ? COM::TextureFormat::RGBA8_SRGB : COM::TextureFormat::RGBA8_UNorm
+                );
                 if (!texture.HasValue()) {
                     textureError = AssetAuthoring::MapComError(texture.Error());
                     return TextureID {};

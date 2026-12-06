@@ -236,7 +236,7 @@ auto RenderContext::CreateMeshletBuffer(std::span<const Render::Meshlet> meshlet
     for (size_t i = 0; i < meshlets.size(); ++i) {
         packed[i] = GpuPack::PackMeshlet(meshlets[i]);
     }
-    return CreateBuffer<BufferUsage::Storage>(std::span<const GPUMeshlet> {packed});
+    return CreateBuffer<BufferUsage::Storage>(packed);
 }
 
 auto RenderContext::UploadMeshlets(const MeshletBuildResult& built) -> MeshletStreams {
@@ -245,8 +245,8 @@ auto RenderContext::UploadMeshlets(const MeshletBuildResult& built) -> MeshletSt
     }
 
     const BufferID meshlets  = CreateMeshletBuffer(built.meshlets);
-    const BufferID vertices  = CreateBuffer<BufferUsage::Storage>(std::span {built.vertices});
-    const BufferID triangles = CreateBuffer<BufferUsage::Storage>(std::span {built.triangles});
+    const BufferID vertices  = CreateBuffer<BufferUsage::Storage>(built.vertices);
+    const BufferID triangles = CreateBuffer<BufferUsage::Storage>(built.triangles);
     if (meshlets == BufferID {} || vertices == BufferID {} || triangles == BufferID {}) {
         DestroyBuffer(meshlets);
         DestroyBuffer(vertices);
@@ -365,7 +365,7 @@ void RenderContext::DrawBillboards(TextureID texture, std::span<const BillboardQ
             continue;
         }
 
-        if (auto updated = UpdateBuffer(slotBuf, std::as_bytes(std::span {_impl->billboardStaging})); !updated) [[unlikely]] {
+        if (auto updated = UpdateBuffer(slotBuf, _impl->billboardStaging); !updated) [[unlikely]] {
             kRenderLog.Warn("Particle buffer update failed.");
             continue;
         }

@@ -281,7 +281,7 @@ struct DescriptorHeapsSuite {
             std::array<uint32_t, 16 * 16> texels {};
             texels.fill(0xFF3366CCu);
 
-            const ZHLN::TextureID first = texCache->AcquireTexture("dheap_slot_reuse", {16, 16}, std::as_bytes(std::span(texels)), false, true).ValueOr(ZHLN::TextureID {});
+            const ZHLN::TextureID first = texCache->AcquireTexture("dheap_slot_reuse", {16, 16}, texels, ZHLN::COM::TextureFormat::RGBA8_UNorm).ValueOr(ZHLN::TextureID {});
             if (first == ZHLN::TextureID {}) {
                 return std::unexpected(DescriptorHeapsTestError::TextureCreationFailed);
             }
@@ -289,7 +289,7 @@ struct DescriptorHeapsSuite {
             // slot, no new upload. Before the guard each of these consumed a
             // fresh globalTextures[] index and leaked the previous image.
             for (uint32_t attempt = 0; attempt < 10; ++attempt) {
-                const ZHLN::TextureID again = texCache->AcquireTexture("dheap_slot_reuse", {16, 16}, std::as_bytes(std::span(texels)), false, true).ValueOr(ZHLN::TextureID {});
+                const ZHLN::TextureID again = texCache->AcquireTexture("dheap_slot_reuse", {16, 16}, texels, ZHLN::COM::TextureFormat::RGBA8_UNorm).ValueOr(ZHLN::TextureID {});
                 ZHLN::Test::ExpectTrue(again == first);
             }
 
@@ -297,7 +297,7 @@ struct DescriptorHeapsSuite {
             // the dedupe is by cache key and content, not a blanket refusal.
             std::array<uint32_t, 16 * 16> otherTexels {};
             otherTexels.fill(0xFF22AA55u);
-            const ZHLN::TextureID other = texCache->AcquireTexture("dheap_slot_reuse_other", {16, 16}, std::as_bytes(std::span(otherTexels)), false, true).ValueOr(ZHLN::TextureID {});
+            const ZHLN::TextureID other = texCache->AcquireTexture("dheap_slot_reuse_other", {16, 16}, otherTexels, ZHLN::COM::TextureFormat::RGBA8_UNorm).ValueOr(ZHLN::TextureID {});
             ZHLN::Test::ExpectTrue(other != first);
             // The slot still samples: one frame with the reused texture on a
             // box has to render rather than trip a validation error.
@@ -351,22 +351,22 @@ struct DescriptorHeapsSuite {
             if (!ZHLN::Test::ExpectTrue(static_cast<bool>(texCache))) {
                 return std::unexpected(DescriptorHeapsTestError::TextureCreationFailed);
             }
-            const auto named = texCache->AcquireTexture("dheap_named_upload", {4, 4}, std::as_bytes(std::span(texels)), false, true).ValueOr(ZHLN::TextureID {});
-            const auto same  = texCache->AcquireTexture("dheap_named_upload", {4, 4}, std::as_bytes(std::span {texels}), false, true).ValueOr(ZHLN::TextureID {});
+            const auto named = texCache->AcquireTexture("dheap_named_upload", {4, 4}, texels, ZHLN::COM::TextureFormat::RGBA8_UNorm).ValueOr(ZHLN::TextureID {});
+            const auto same  = texCache->AcquireTexture("dheap_named_upload", {4, 4}, std::as_bytes(std::span {texels}), ZHLN::COM::TextureFormat::RGBA8_UNorm).ValueOr(ZHLN::TextureID {});
             if (!ZHLN::Test::ExpectTrue(named.IsValid() && same.IsValid())) {
                 return std::unexpected(DescriptorHeapsTestError::TextureCreationFailed);
             }
             ZHLN::Test::ExpectEq(named, same);
             texels[0] = 0xFFAA11DDu;
-            const auto updated = texCache->AcquireTexture("dheap_named_upload", {4, 4}, std::as_bytes(std::span(texels)), false, true).ValueOr(ZHLN::TextureID {});
+            const auto updated = texCache->AcquireTexture("dheap_named_upload", {4, 4}, texels, ZHLN::COM::TextureFormat::RGBA8_UNorm).ValueOr(ZHLN::TextureID {});
             if (!ZHLN::Test::ExpectTrue(updated.IsValid())) {
                 return std::unexpected(DescriptorHeapsTestError::TextureCreationFailed);
             }
             // Changed pixels allocate a fresh anonymous TextureID while the
             // retired handle stays alive until existing holders release it.
             ZHLN::Test::ExpectNe(updated, named);
-            ZHLN::Test::ExpectEq(texCache->AcquireTexture("dheap_named_upload", {4, 4}, std::as_bytes(std::span(texels)), false, true).ValueOr(ZHLN::TextureID {}), updated);
-            ZHLN::Test::ExpectTrue(!texCache->AcquireTexture("dheap_named_upload", {5, 5}, std::as_bytes(std::span(texels)), true, true).HasValue());
+            ZHLN::Test::ExpectEq(texCache->AcquireTexture("dheap_named_upload", {4, 4}, texels, ZHLN::COM::TextureFormat::RGBA8_UNorm).ValueOr(ZHLN::TextureID {}), updated);
+            ZHLN::Test::ExpectTrue(!texCache->AcquireTexture("dheap_named_upload", {5, 5}, texels).HasValue());
             texCache->ClearCache();
 
             std::array<std::array<std::byte, 4 * 4 * 4>, 6> faces {};

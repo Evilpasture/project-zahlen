@@ -100,7 +100,7 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
     ExpectEq(asset->gpuRevision, oldRevision);
     ExpectEq(asset->textures.size(), oldTextures.size());
     ExpectEq(asset->textures[0], oldTextures[0]);
-    ExpectTrue(gfx.UpdateBuffer(scratch, std::as_bytes(std::span(scratchData))).HasValue());
+    ExpectTrue(gfx.UpdateBuffer(scratch, scratchData).HasValue());
     ExpectEq(ecs.Get<Components::MeshComponent>(part)->buffers, original);
     ExpectEq(morph->offset, oldOffset);
     ExpectTrue(GLTF::RebuildGPUResources(*engine.Get(), *doc, *asset, {.buildBLAS = false}).has_value());

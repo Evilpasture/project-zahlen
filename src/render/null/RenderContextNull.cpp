@@ -280,8 +280,8 @@ auto RenderContext::UploadMeshlets(const MeshletBuildResult& built) -> MeshletSt
     }
 
     const BufferID meshlets  = CreateMeshletBuffer(built.meshlets);
-    const BufferID vertices  = CreateBuffer<BufferUsage::Storage>(std::span {built.vertices});
-    const BufferID triangles = CreateBuffer<BufferUsage::Storage>(std::span {built.triangles});
+    const BufferID vertices  = CreateBuffer<BufferUsage::Storage>(built.vertices);
+    const BufferID triangles = CreateBuffer<BufferUsage::Storage>(built.triangles);
     if (!meshlets || !vertices || !triangles) {
         DestroyBuffer(meshlets);
         DestroyBuffer(vertices);

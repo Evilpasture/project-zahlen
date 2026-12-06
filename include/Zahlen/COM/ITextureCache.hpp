@@ -23,39 +23,24 @@
 //   * On graphics device recreation, SyncDevice() clears stale handles without
 //     calling UnloadTexture() on the new device.
 
+#include <Zahlen/COM/GraphicsTypes.hpp>
 #include <Zahlen/COM/Types.hpp>
+#include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/COM/Types.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Render/Types.hpp>
-#include <cstddef>
 #include <cstdint>
+#include <ranges>
 
 namespace ZHLN::COM {
 
 struct ITextureCache : IObject {
-    [[nodiscard]] virtual Result<TextureID> AcquireTexture(
-        StringView            name,
-        Extent2D              extent,
-        Span<const std::byte> rgba8,
-        bool                  isSRGB,
-        bool                  generateMips
-    ) noexcept = 0;
-
-    [[nodiscard]] virtual Result<TextureID> AcquireHDRTexture(
-        StringView        name,
-        Extent2D          extent,
-        Span<const float> rgbaFloats,
-        bool              generateMips
-    ) noexcept = 0;
-
-    [[nodiscard]] virtual Result<TextureID> AcquireHDRTexture16F(
-        StringView           name,
-        Extent2D             extent,
-        Span<const uint16_t> rgba16f,
-        bool                 generateMips
-    ) noexcept = 0;
+    // Supported chain: Texture2DCreateInfo (RGBA8_SRGB, RGBA8_UNorm, RGBA16F,
+    // RGBA32F). Deduplicates by {name, format, extent, mips, pixelHash} on the
+    // active device generation.
+    [[nodiscard]] virtual Result<TextureID> AcquireTexture(StringView name, const ChainInNode* chain) noexcept = 0;
 
     virtual bool RetainTexture(TextureID id) noexcept  = 0;
     virtual void ReleaseTexture(TextureID id) noexcept = 0;
@@ -67,6 +52,33 @@ struct ITextureCache : IObject {
 
     [[nodiscard]] virtual uint32_t CachedCount() const noexcept            = 0;
     [[nodiscard]] virtual uint32_t RefCountOf(TextureID id) const noexcept = 0;
+
+    // --- Inline bridge: compiled in the consumer's TU, never on the wire -----
+
+    [[nodiscard]] auto AcquireTexture(StringView name, const Texture2DCreateInfo& info) noexcept -> Result<TextureID> {
+        return AcquireTexture(name, InChain(info));
+    }
+
+    template <std::ranges::contiguous_range R>
+        requires TexturePixelElement<std::ranges::range_value_t<R>>
+    [[nodiscard]] auto AcquireTexture(
+        StringView    name,
+        Extent2D      extent,
+        const R&      pixels,
+        TextureFormat format = DefaultTextureFormat<std::ranges::range_value_t<R>>(),
+        MipMode       mips   = MipMode::Generate
+    ) noexcept -> Result<TextureID> {
+        const auto packed = TemplatedDetail::PackTexture2D(extent, pixels, format, mips);
+        if (!packed.HasValue()) return packed.Error();
+        return AcquireTexture(name, InChain(packed.Value()));
+    }
+
+    template <std::ranges::contiguous_range R>
+        requires TexturePixelElement<std::ranges::range_value_t<R>>
+    [[nodiscard]] auto AcquireTexture(StringView name, Extent2D extent, const R& pixels, MipMode mips) noexcept
+        -> Result<TextureID> {
+        return AcquireTexture(name, extent, pixels, DefaultTextureFormat<std::ranges::range_value_t<R>>(), mips);
+    }
 
   protected:
     ~ITextureCache() = default;

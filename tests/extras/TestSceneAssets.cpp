@@ -29,7 +29,9 @@
 #include <filesystem>
 #include <fstream>
 #include <new>
+#include <ranges>
 #include <toml/SceneTOML.hpp>
+#include <vector>
 #if defined(ZHLN_TEST_SCENE_DOCUMENTS)
 #include <SceneDocument.hpp>
 #endif
@@ -464,7 +466,7 @@ struct SceneAssetsSuite {
                 ExpectTrue(probeGfx.RegisterMaterial(matA, COM::MaterialConfig::Basic()).HasValue());
                 initial.Track(matA);
                 initial.Track(MaterialID {}); // invalid ignored
-                const auto tex = probeGfx.CreateTexture({1, 1}, pixel, true, true);
+                const auto tex = probeGfx.CreateTexture({1, 1}, pixel);
                 ExpectTrue(tex.HasValue());
                 initial.Track(tex.Value());
                 initial.Track(TextureID {}); // invalid ignored
@@ -1116,14 +1118,16 @@ struct SceneAssetsSuite {
             std::array<uint32_t, 4 * 4> texels {};
             texels.fill(0xFF3366CCu);
 
-            // Empty name and mismatched extents rejected.
-            ExpectFalse(cache->AcquireTexture("", {4, 4}, std::as_bytes(std::span(texels)), true, true).HasValue());
-            ExpectFalse(cache->AcquireTexture("bad_ext", {5, 4}, std::as_bytes(std::span(texels)), true, true).HasValue());
+            // Empty name, null chain, mismatched extents, and element/format mismatches rejected.
+            ExpectFalse(cache->AcquireTexture("", {4, 4}, texels).HasValue());
+            ExpectEq(cache->AcquireTexture("null_chain", nullptr).Error(), COM::Error::NullArgument);
+            ExpectFalse(cache->AcquireTexture("bad_ext", {5, 4}, texels).HasValue());
+            ExpectEq(cache->AcquireTexture("bad_fmt", {4, 4}, texels, COM::TextureFormat::RGBA32F).Error(), COM::Error::InvalidArgument);
             ExpectEq(cache->CachedCount(), uint32_t {0});
 
             // Byte-identical re-acquire deduplicates and increments refcount.
-            const auto first = cache->AcquireTexture("albedo/brick", {4, 4}, std::as_bytes(std::span(texels)), true, true);
-            const auto dup   = cache->AcquireTexture("albedo/brick", {4, 4}, std::as_bytes(std::span(texels)), true, true);
+            const auto first = cache->AcquireTexture("albedo/brick", {4, 4}, texels);
+            const auto dup   = cache->AcquireTexture("albedo/brick", {4, 4}, std::as_bytes(std::span(texels)));
             if (!ExpectTrue(first.HasValue() && dup.HasValue()))
                 return {};
             ExpectEq(first.Value(), dup.Value());
@@ -1138,13 +1142,13 @@ struct SceneAssetsSuite {
             ExpectEq(cache->RefCountOf(first.Value()), uint32_t {2});
 
             // Failed replacement leaves existing mapping untouched.
-            ExpectFalse(cache->AcquireTexture("albedo/brick", {8, 8}, std::as_bytes(std::span(texels)), true, true).HasValue());
+            ExpectFalse(cache->AcquireTexture("albedo/brick", {8, 8}, texels).HasValue());
             ExpectEq(cache->Find("albedo/brick").ValueOr(TextureID {}), first.Value());
 
             // Changed pixels allocate a fresh handle; retired handle stays live
             // until existing holders balance ReleaseTexture().
             texels[0] = 0xFFAA11DDu;
-            const auto replaced = cache->AcquireTexture("albedo/brick", {4, 4}, std::as_bytes(std::span(texels)), true, true);
+            const auto replaced = cache->AcquireTexture("albedo/brick", {4, 4}, texels);
             if (!ExpectTrue(replaced.HasValue()))
                 return {};
             ExpectNe(replaced.Value(), first.Value());
@@ -1160,18 +1164,107 @@ struct SceneAssetsSuite {
             ExpectEq(cache->RefCountOf(first.Value()), uint32_t {0});
             ExpectEq(cache->Find("albedo/brick").ValueOr(TextureID {}), replaced.Value());
 
-            // HDR 32F and HDR 16F deduplicate cleanly as well.
+            // HDR 32F and HDR 16F infer format from element type and deduplicate cleanly.
             std::array<float, 2 * 2 * 4> hdr32 {};
             hdr32.fill(2.5f);
-            const auto h32a = cache->AcquireHDRTexture("ibl/probe32", {2, 2}, hdr32, false);
-            const auto h32b = cache->AcquireHDRTexture("ibl/probe32", {2, 2}, hdr32, false);
+            const auto h32a = cache->AcquireTexture("ibl/probe32", {2, 2}, hdr32, COM::MipMode::Single);
+            const auto h32b = cache->AcquireTexture(
+                "ibl/probe32",
+                COM::Texture2DCreateInfo {
+                    .extent = {2, 2},
+                    .pixels = std::as_bytes(std::span(hdr32)),
+                    .format = COM::TextureFormat::RGBA32F,
+                    .mips   = COM::MipMode::Single,
+                }
+            );
             ExpectTrue(h32a.HasValue() && h32b.HasValue() && h32a.Value() == h32b.Value());
             std::array<uint16_t, 2 * 2 * 4> hdr16 {};
             hdr16.fill(0x3C00u);
-            const auto h16a = cache->AcquireHDRTexture16F("lightmap/page0", {2, 2}, hdr16, false);
-            const auto h16b = cache->AcquireHDRTexture16F("lightmap/page0", {2, 2}, hdr16, false);
+            const auto h16a = cache->AcquireTexture("lightmap/page0", {2, 2}, hdr16, COM::MipMode::Single);
+            const auto h16b = cache->AcquireTexture("lightmap/page0", {2, 2}, hdr16, COM::MipMode::Single);
             ExpectTrue(h16a.HasValue() && h16b.HasValue() && h16a.Value() == h16b.Value());
             ExpectEq(cache->CachedCount(), uint32_t {3});
+
+            // Unified IGraphicsDevice bridges: format inference, unaligned RGBA32F,
+            // render texture format validation, chain struct wrappers, and typed buffers.
+            static_assert(COM::TexturePixelElement<std::byte>);
+            static_assert(COM::TexturePixelElement<uint8_t>);
+            static_assert(COM::TexturePixelElement<uint16_t>);
+            static_assert(COM::TexturePixelElement<uint32_t>);
+            static_assert(COM::TexturePixelElement<float>);
+            static_assert(COM::TexturePixelElement<FVec4>);
+            static_assert(!COM::TexturePixelElement<char>);
+            static_assert(!COM::TexturePixelElement<double>);
+            static_assert(!COM::TexturePixelElement<int32_t>);
+            static_assert(COM::DefaultTextureFormat<uint8_t>() == COM::TextureFormat::RGBA8_SRGB);
+            static_assert(COM::DefaultTextureFormat<uint32_t>() == COM::TextureFormat::RGBA8_SRGB);
+            static_assert(COM::DefaultTextureFormat<std::byte>() == COM::TextureFormat::RGBA8_SRGB);
+            static_assert(COM::DefaultTextureFormat<uint16_t>() == COM::TextureFormat::RGBA16F);
+            static_assert(COM::DefaultTextureFormat<float>() == COM::TextureFormat::RGBA32F);
+            static_assert(COM::DefaultTextureFormat<FVec4>() == COM::TextureFormat::RGBA32F);
+            static_assert(std::ranges::contiguous_range<COM::Span<const std::byte>>);
+            constexpr auto canCreateTex = []<typename R>() consteval {
+                return requires(COM::IGraphicsDevice& d, const R& r) { d.CreateTexture(Extent2D {1, 1}, r); };
+            };
+            static_assert(canCreateTex.template operator()<std::vector<uint8_t>>());
+            static_assert(canCreateTex.template operator()<std::array<float, 4>>());
+            static_assert(canCreateTex.template operator()<uint16_t[4]>());
+            static_assert(canCreateTex.template operator()<COM::Span<const std::byte>>());
+            static_assert(!canCreateTex.template operator()<std::vector<double>>());
+            static_assert(!canCreateTex.template operator()<char[5]>());
+
+            auto& gfx = *engine->Graphics();
+            ExpectEq(gfx.CreateTexture(nullptr).Error(), COM::Error::NullArgument);
+            ExpectEq(
+                gfx.CreateTexture(COM::Texture2DCreateInfo {
+                    .extent = {1, 1},
+                    .pixels = COM::Span<const std::byte>(nullptr, 4),
+                }).Error(),
+                COM::Error::NullArgument
+            );
+            ExpectEq(gfx.CreateTexture({2, 2}, hdr32, COM::TextureFormat::RGBA8_SRGB).Error(), COM::Error::InvalidArgument);
+            ExpectEq(gfx.CreateTexture({2, 2}, hdr16, COM::TextureFormat::RGBA32F).Error(), COM::Error::InvalidArgument);
+            ExpectEq(gfx.CreateTexture({4, 4}, texels, COM::TextureFormat::RGBA16F).Error(), COM::Error::InvalidArgument);
+
+            // Unaligned RGBA32F byte span is decoded safely via std::memcpy.
+            std::array<std::byte, 1 + 16> unalignedF32 {};
+            const auto                    unalignedSpan = std::span(unalignedF32).subspan(1, 16);
+            const auto                    f32Tex = gfx.CreateTexture({1, 1}, unalignedSpan, COM::TextureFormat::RGBA32F, COM::MipMode::Single);
+            ExpectTrue(f32Tex.HasValue());
+            if (f32Tex.HasValue()) gfx.UnloadTexture(f32Tex.Value());
+
+            const auto rtSdr = gfx.CreateRenderTexture({8, 8});
+            const auto rtHdr = gfx.CreateRenderTexture({8, 8}, COM::TextureFormat::RGBA16F);
+            ExpectTrue(rtSdr.HasValue() && rtHdr.HasValue());
+            ExpectEq(gfx.CreateRenderTexture({8, 8}, COM::TextureFormat::RGBA32F).Error(), COM::Error::InvalidArgument);
+            ExpectEq(gfx.CreateRenderTexture({8, 8}, COM::TextureFormat::RGBA8_SRGB).Error(), COM::Error::InvalidArgument);
+            if (rtSdr.HasValue()) gfx.DestroyRenderTexture(rtSdr.Value());
+            if (rtHdr.HasValue()) gfx.DestroyRenderTexture(rtHdr.Value());
+
+            const std::array<VertexPosition, 3> verts {};
+            const auto                          vbuf = gfx.CreateBuffer(BufferUsage::Vertex, verts);
+            ExpectTrue(vbuf.HasValue());
+            if (vbuf.HasValue()) {
+                ExpectTrue(gfx.UpdateBuffer(vbuf.Value(), verts).HasValue());
+                const auto rawBytes = std::as_bytes(std::span(verts));
+                ExpectTrue(gfx.UpdateBuffer(vbuf.Value(), COM::Span<const std::byte>(rawBytes.data(), rawBytes.size())).HasValue());
+                gfx.DestroyBuffer(vbuf.Value());
+            }
+
+            std::array<std::array<std::byte, 4>, 6> cubeFaces {};
+            COM::TextureCubeCreateInfo              cubeInfo {.faceSize = 1};
+            for (size_t i = 0; i < 6; ++i) {
+                cubeInfo.faces[i] = cubeFaces[i];
+            }
+            const auto cubeTex = gfx.CreateTextureCube(cubeInfo);
+            ExpectTrue(cubeTex.HasValue());
+            if (cubeTex.HasValue()) gfx.UnloadTexture(cubeTex.Value());
+
+            ExpectTrue(gfx.SetEnvironmentRadiance(COM::EnvironmentRadianceInfo {
+                .rgba   = hdr32,
+                .extent = {2, 2},
+            }).HasValue());
+            ExpectTrue(gfx.ClearEnvironmentRadiance().HasValue());
 
             // Device recreation clears stale entries without unloading on new device.
             ExpectTrue(engine->RecreateGraphicsDevice().HasValue());

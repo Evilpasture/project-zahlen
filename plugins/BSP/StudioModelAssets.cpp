@@ -88,7 +88,9 @@ auto UploadStudioAsset(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphic
                 const auto key = std::string(name) + (srgb ? "#srgb" : "#linear");
                 if (const auto it = uploadedTextures.find(key); it != uploadedTextures.end())
                     return it->second;
-                const auto texture = graphics.CreateTexture(extent, bytes, srgb, true);
+                const auto texture = graphics.CreateTexture(
+                    extent, bytes, srgb ? COM::TextureFormat::RGBA8_SRGB : COM::TextureFormat::RGBA8_UNorm
+                );
                 if (!texture.HasValue()) { textureError = AssetAuthoring::MapComError(texture.Error()); return TextureID {}; }
                 uploadedTextures.emplace(key, texture.Value());
                 upload.textures.push_back(texture.Value());

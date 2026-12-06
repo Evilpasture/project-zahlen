@@ -143,15 +143,6 @@ struct Options {
 // Declared before Upload because a failed upload cleans up through it.
 inline void Destroy(COM::IGraphicsDevice& graphics, const MeshBuffers& buffers) noexcept;
 
-namespace TemplatedDetail {
-
-template <typename T>
-[[nodiscard]] inline auto Bytes(std::span<const T> values) noexcept -> COM::Span<const std::byte> {
-    return COM::Span<const std::byte>(reinterpret_cast<const std::byte*>(values.data()), values.size() * sizeof(T));
-}
-
-} // namespace TemplatedDetail
-
 // Uploads every stream into its own buffer. On any failure the buffers created
 // so far are destroyed and an invalid set is returned, so a half-uploaded mesh
 // is not a state the caller has to check for twice.
@@ -186,8 +177,7 @@ template <typename T>
         return MeshBuffers {};
     };
 
-    const auto positions =
-        graphics.CreateBuffer(BufferUsage::Vertex, TemplatedDetail::Bytes(streams.positions), sizeof(VertexPosition));
+    const auto positions = graphics.CreateBuffer(BufferUsage::Vertex, streams.positions);
     if (!positions.HasValue()) {
         return {};
     }
@@ -207,7 +197,7 @@ template <typename T>
         frames = neutralFrames;
     }
     if (!frames.empty()) {
-        const auto uploaded = graphics.CreateBuffer(BufferUsage::Vertex, TemplatedDetail::Bytes(frames), sizeof(VertexTangentFrame));
+        const auto uploaded = graphics.CreateBuffer(BufferUsage::Vertex, frames);
         if (!uploaded.HasValue()) {
             return destroy();
         }
@@ -228,7 +218,7 @@ template <typename T>
         surfaces = neutralSurfaces;
     }
     if (!surfaces.empty()) {
-        const auto uploaded = graphics.CreateBuffer(BufferUsage::Vertex, TemplatedDetail::Bytes(surfaces), sizeof(VertexSurface));
+        const auto uploaded = graphics.CreateBuffer(BufferUsage::Vertex, surfaces);
         if (!uploaded.HasValue()) {
             return destroy();
         }
@@ -236,7 +226,7 @@ template <typename T>
     }
 
     if (!streams.skin.empty()) {
-        const auto uploaded = graphics.CreateBuffer(BufferUsage::Vertex, TemplatedDetail::Bytes(streams.skin), sizeof(VertexSkin));
+        const auto uploaded = graphics.CreateBuffer(BufferUsage::Vertex, streams.skin);
         if (!uploaded.HasValue()) {
             return destroy();
         }
@@ -256,7 +246,7 @@ template <typename T>
                 widened[i] = index16;
             }
         }
-        const auto uploaded = graphics.CreateBuffer(BufferUsage::Index, TemplatedDetail::Bytes(std::span<const uint32_t>(widened)), sizeof(uint32_t));
+        const auto uploaded = graphics.CreateBuffer(BufferUsage::Index, widened);
         if (!uploaded.HasValue()) {
             return destroy();
         }
@@ -273,17 +263,13 @@ template <typename T>
         }
         buffers.meshlets = meshlets.Value();
 
-        const auto meshletVertices = graphics.CreateBuffer(
-            BufferUsage::Storage, TemplatedDetail::Bytes(streams.meshletVertices), sizeof(uint32_t)
-        );
+        const auto meshletVertices = graphics.CreateBuffer(BufferUsage::Storage, streams.meshletVertices);
         if (!meshletVertices.HasValue()) {
             return destroy();
         }
         buffers.meshletVertices = meshletVertices.Value();
 
-        const auto meshletTriangles = graphics.CreateBuffer(
-            BufferUsage::Storage, TemplatedDetail::Bytes(streams.meshletTriangles), sizeof(uint8_t)
-        );
+        const auto meshletTriangles = graphics.CreateBuffer(BufferUsage::Storage, streams.meshletTriangles);
         if (!meshletTriangles.HasValue()) {
             return destroy();
         }

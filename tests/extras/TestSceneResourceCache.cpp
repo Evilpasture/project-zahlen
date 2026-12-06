@@ -165,7 +165,7 @@ struct SceneResourceCacheSuite {
             ExpectEq(after100.totalMaterialRefs, uint64_t {0});
             ExpectFalse(engine->Graphics()->GetMaterial(firstMaterial).HasValue());
             const VertexPosition dummy {};
-            ExpectFalse(engine->Graphics()->UpdateBuffer(firstBuffers.positions, std::as_bytes(std::span(&dummy, 1))).HasValue());
+            ExpectFalse(engine->Graphics()->UpdateBuffer(firstBuffers.positions, std::span(&dummy, 1)).HasValue());
             return {};
         }
 

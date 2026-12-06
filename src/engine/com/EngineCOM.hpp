@@ -189,8 +189,7 @@ class Engine final:
     Result<uint32_t> AllocateMorphDeltas(Span<const float> deltas) noexcept override;
     void FreeMorphDeltas(uint32_t offset, uint32_t count) noexcept override;
     Result<TextureID> CreateTextureCube(const ChainInNode* chain) noexcept override;
-    Result<TextureID> CreateRenderTexture(Extent2D extent) noexcept override;
-    Result<TextureID> CreateHDRRenderTexture(Extent2D extent) noexcept override;
+    Result<TextureID> CreateRenderTexture(Extent2D extent, TextureFormat format) noexcept override;
     void DestroyRenderTexture(TextureID texture) noexcept override;
     Result<void> SetEnvironmentRadiance(const ChainInNode* chain) noexcept override;
     Result<void> ClearEnvironmentRadiance() noexcept override;
@@ -209,14 +208,7 @@ class Engine final:
     Result<BufferID> CreateMeshletBuffer(Span<const Render::Meshlet> meshlets) noexcept override;
     void DestroyBuffer(BufferID handle) noexcept override;
     Result<void> UpdateBuffer(BufferID handle, Span<const std::byte> data) noexcept override;
-    Result<TextureID> CreateTexture(
-        Extent2D extent, Span<const std::byte> rgba8, bool isSRGB, bool generateMips) noexcept override;
-    static auto ConvertRgba32fToHalf(Extent2D extent, Span<const float> rgbaFloats) noexcept
-        -> std::expected<std::vector<uint16_t>, ErrorCode>;
-    Result<TextureID> CreateHDRTexture(
-        Extent2D extent, Span<const float> rgbaFloats, bool generateMips) noexcept override;
-    Result<TextureID> CreateHDRTexture16F(
-        Extent2D extent, Span<const uint16_t> rgba16f, bool generateMips) noexcept override;
+    Result<TextureID> CreateTexture(const ChainInNode* chain) noexcept override;
     void UnloadTexture(TextureID handle) noexcept override;
     Result<void> BuildBufferBLAS(BufferID positions, uint32_t vertexCount, BufferID indices, uint32_t indexCount) noexcept override;
     Result<MaterialID> CreateMaterial(const ChainInNode* descChain) noexcept override;

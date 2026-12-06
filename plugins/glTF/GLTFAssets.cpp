@@ -177,7 +177,11 @@ auto UploadImpl(
             continue; // original best-effort image policy
         if (!image.extent.width || !image.extent.height || uint64_t(image.extent.width) * image.extent.height * 4 != image.rgba.size())
             return std::unexpected(ImportError::UploadRejected);
-        const auto texture = graphics.CreateTexture(image.extent, std::as_bytes(std::span(image.rgba)), image.isSRGB, true);
+        const auto texture = graphics.CreateTexture(
+            image.extent,
+            image.rgba,
+            image.isSRGB ? COM::TextureFormat::RGBA8_SRGB : COM::TextureFormat::RGBA8_UNorm
+        );
         if (!texture.HasValue())
             return std::unexpected(MapComError(texture.Error()));
         textures[i] = texture.Value();

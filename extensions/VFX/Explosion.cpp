@@ -210,7 +210,9 @@ struct System::Impl {
                 continue;
             uint32_t size   = (i == 2 || i == 3) ? 512 : 256;
             auto     pixels = generators[i](size);
-            auto     built  = graphics.CreateTexture({size, size}, std::as_bytes(std::span(pixels)), i != 5, true);
+            auto     built  = graphics.CreateTexture(
+                {size, size}, pixels, i != 5 ? COM::TextureFormat::RGBA8_SRGB : COM::TextureFormat::RGBA8_UNorm
+            );
             if (!built.HasValue()) {
                 textureScope.Reset(*engine);
                 for (auto* t: textures) {

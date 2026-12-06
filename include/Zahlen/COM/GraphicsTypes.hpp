@@ -8,6 +8,7 @@
 #include <Zahlen/Core/Reflection/Structs.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Math/Matrix.hpp>
+#include <Zahlen/Math/Vec4.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <Zahlen/Render/Info.hpp>
@@ -16,6 +17,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <ranges>
 #include <span>
 #include <string_view>
 #include <type_traits>
@@ -427,6 +429,25 @@ struct GraphicsDeviceInfo {
 };
 static_assert(std::is_standard_layout_v<GraphicsDeviceInfo> && std::is_trivially_copyable_v<GraphicsDeviceInfo>);
 
+enum class TextureFormat : uint8_t {
+    RGBA8_SRGB  = 0,
+    RGBA8_UNorm = 1,
+    RGBA16F     = 2,
+    RGBA32F     = 3,
+};
+
+enum class MipMode : uint8_t {
+    Generate = 0,
+    Single   = 1,
+};
+
+struct Texture2DCreateInfo {
+    Extent2D              extent {};
+    Span<const std::byte> pixels {};
+    TextureFormat         format = TextureFormat::RGBA8_SRGB;
+    MipMode               mips   = MipMode::Generate;
+};
+
 struct TextureCubeCreateInfo {
     Span<const std::byte> faces[6] {};
     uint32_t faceSize = 0;
@@ -445,7 +466,77 @@ struct CaptureInfo {
     FrameCaptureMetrics metrics {};
     uint64_t byteCount = 0;
 };
+static_assert(std::is_standard_layout_v<Texture2DCreateInfo> && std::is_trivially_copyable_v<Texture2DCreateInfo>);
 static_assert(std::is_standard_layout_v<TextureCubeCreateInfo> && std::is_trivially_copyable_v<TextureCubeCreateInfo>);
 static_assert(std::is_standard_layout_v<EnvironmentRadianceInfo> && std::is_trivially_copyable_v<EnvironmentRadianceInfo>);
 static_assert(std::is_standard_layout_v<CaptureInfo> && std::is_trivially_copyable_v<CaptureInfo>);
+
+[[nodiscard]] constexpr auto BytesPerPixel(TextureFormat format) noexcept -> size_t {
+    switch (format) {
+        case TextureFormat::RGBA8_SRGB:
+        case TextureFormat::RGBA8_UNorm:
+            return 4u;
+        case TextureFormat::RGBA16F:
+            return 8u;
+        case TextureFormat::RGBA32F:
+            return 16u;
+    }
+    return 0u;
+}
+
+template <typename Elem>
+concept TexturePixelElement =
+    std::same_as<std::remove_cv_t<Elem>, std::byte> ||
+    std::same_as<std::remove_cv_t<Elem>, uint8_t>   ||
+    std::same_as<std::remove_cv_t<Elem>, uint16_t>  ||
+    std::same_as<std::remove_cv_t<Elem>, uint32_t>  ||
+    std::same_as<std::remove_cv_t<Elem>, float>     ||
+    std::same_as<std::remove_cv_t<Elem>, FVec4>;
+
+template <TexturePixelElement Elem>
+[[nodiscard]] consteval auto DefaultTextureFormat() noexcept -> TextureFormat {
+    using E = std::remove_cv_t<Elem>;
+    if constexpr (std::same_as<E, float> || std::same_as<E, FVec4>) return TextureFormat::RGBA32F;
+    if constexpr (std::same_as<E, uint16_t>)                        return TextureFormat::RGBA16F;
+    return TextureFormat::RGBA8_SRGB;
+}
+
+template <TexturePixelElement Elem>
+[[nodiscard]] constexpr auto TextureElementMatchesFormat(TextureFormat format) noexcept -> bool {
+    using E = std::remove_cv_t<Elem>;
+    if constexpr (std::same_as<E, std::byte>) {
+        return BytesPerPixel(format) != 0u;
+    } else if constexpr (std::same_as<E, uint8_t> || std::same_as<E, uint32_t>) {
+        return format == TextureFormat::RGBA8_SRGB || format == TextureFormat::RGBA8_UNorm;
+    } else if constexpr (std::same_as<E, uint16_t>) {
+        return format == TextureFormat::RGBA16F;
+    } else {
+        return format == TextureFormat::RGBA32F;
+    }
+}
+
+namespace TemplatedDetail {
+
+template <std::ranges::contiguous_range R>
+    requires TexturePixelElement<std::ranges::range_value_t<R>>
+[[nodiscard]] auto PackTexture2D(
+    Extent2D      extent,
+    const R&      pixels,
+    TextureFormat format,
+    MipMode       mips
+) noexcept -> Result<Texture2DCreateInfo> {
+    using Elem = std::remove_cv_t<std::ranges::range_value_t<R>>;
+    if (!TextureElementMatchesFormat<Elem>(format)) {
+        return Error::InvalidArgument;
+    }
+    const auto bytes = std::as_bytes(std::span {std::ranges::data(pixels), std::ranges::size(pixels)});
+    return Texture2DCreateInfo {
+        .extent = extent,
+        .pixels = Span<const std::byte>(bytes.data(), bytes.size()),
+        .format = format,
+        .mips   = mips,
+    };
+}
+
+} // namespace TemplatedDetail
 }

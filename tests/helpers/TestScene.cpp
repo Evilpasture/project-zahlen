@@ -40,6 +40,13 @@ namespace {
 
 class ForwardingGraphicsProbe final: public ZHLN::COM::IGraphicsDevice {
   public:
+    using ZHLN::COM::IGraphicsDevice::CreateBuffer;
+    using ZHLN::COM::IGraphicsDevice::CreateRenderTexture;
+    using ZHLN::COM::IGraphicsDevice::CreateTexture;
+    using ZHLN::COM::IGraphicsDevice::CreateTextureCube;
+    using ZHLN::COM::IGraphicsDevice::SetEnvironmentRadiance;
+    using ZHLN::COM::IGraphicsDevice::UpdateBuffer;
+
     ZHLN::COM::IGraphicsDevice& next;
     bool                        failMaterial     = false;
     // A mesh is a buffer set now, so track every created and destroyed GPU buffer
@@ -128,33 +135,8 @@ class ForwardingGraphicsProbe final: public ZHLN::COM::IGraphicsDevice {
         return next.UpdateBuffer(handle, data);
     }
 
-    auto CreateTexture(
-        ZHLN::Extent2D                   extent,
-        ZHLN::COM::Span<const std::byte> rgba8,
-        bool                             isSRGB,
-        bool                             generateMips
-    ) noexcept -> ZHLN::COM::Result<ZHLN::TextureID> override {
-        const auto result = next.CreateTexture(extent, rgba8, isSRGB, generateMips);
-        if (result.HasValue())
-            ++createdTextures;
-        return result;
-    }
-    auto CreateHDRTexture(
-        ZHLN::Extent2D               extent,
-        ZHLN::COM::Span<const float> rgbaFloats,
-        bool                         generateMips
-    ) noexcept -> ZHLN::COM::Result<ZHLN::TextureID> override {
-        const auto result = next.CreateHDRTexture(extent, rgbaFloats, generateMips);
-        if (result.HasValue())
-            ++createdTextures;
-        return result;
-    }
-    auto CreateHDRTexture16F(
-        ZHLN::Extent2D                  extent,
-        ZHLN::COM::Span<const uint16_t> rgba16f,
-        bool                            generateMips
-    ) noexcept -> ZHLN::COM::Result<ZHLN::TextureID> override {
-        const auto result = next.CreateHDRTexture16F(extent, rgba16f, generateMips);
+    auto CreateTexture(const ZHLN::COM::ChainInNode* chain) noexcept -> ZHLN::COM::Result<ZHLN::TextureID> override {
+        const auto result = next.CreateTexture(chain);
         if (result.HasValue())
             ++createdTextures;
         return result;
@@ -218,13 +200,9 @@ class ForwardingGraphicsProbe final: public ZHLN::COM::IGraphicsDevice {
         -> ZHLN::COM::Result<ZHLN::TextureID> override {
         return next.CreateTextureCube(chain);
     }
-    auto CreateRenderTexture(ZHLN::Extent2D extent) noexcept
+    auto CreateRenderTexture(ZHLN::Extent2D extent, ZHLN::COM::TextureFormat format) noexcept
         -> ZHLN::COM::Result<ZHLN::TextureID> override {
-        return next.CreateRenderTexture(extent);
-    }
-    auto CreateHDRRenderTexture(ZHLN::Extent2D extent) noexcept
-        -> ZHLN::COM::Result<ZHLN::TextureID> override {
-        return next.CreateHDRRenderTexture(extent);
+        return next.CreateRenderTexture(extent, format);
     }
     void DestroyRenderTexture(ZHLN::TextureID texture) noexcept override {
         next.DestroyRenderTexture(texture);
@@ -1085,7 +1063,9 @@ auto MakeTex(
     bool                       isSRGB,
     bool                       generateMips
 ) -> TextureID {
-    return gfx.CreateTexture(extent, rgba8, isSRGB, generateMips).ValueOr(TextureID {});
+    const auto format = isSRGB ? COM::TextureFormat::RGBA8_SRGB : COM::TextureFormat::RGBA8_UNorm;
+    const auto mips   = generateMips ? COM::MipMode::Generate : COM::MipMode::Single;
+    return gfx.CreateTexture(extent, rgba8, format, mips).ValueOr(TextureID {});
 }
 
 auto MakeTex(
@@ -1095,7 +1075,9 @@ auto MakeTex(
     bool                     isSRGB,
     bool                     generateMips
 ) -> TextureID {
-    return gfx.CreateTexture(extent, std::as_bytes(rgba8), isSRGB, generateMips).ValueOr(TextureID {});
+    const auto format = isSRGB ? COM::TextureFormat::RGBA8_SRGB : COM::TextureFormat::RGBA8_UNorm;
+    const auto mips   = generateMips ? COM::MipMode::Generate : COM::MipMode::Single;
+    return gfx.CreateTexture(extent, rgba8, format, mips).ValueOr(TextureID {});
 }
 
 auto MakeTex(
@@ -1105,7 +1087,9 @@ auto MakeTex(
     bool                      isSRGB,
     bool                      generateMips
 ) -> TextureID {
-    return gfx.CreateTexture(extent, std::as_bytes(rgba8), isSRGB, generateMips).ValueOr(TextureID {});
+    const auto format = isSRGB ? COM::TextureFormat::RGBA8_SRGB : COM::TextureFormat::RGBA8_UNorm;
+    const auto mips   = generateMips ? COM::MipMode::Generate : COM::MipMode::Single;
+    return gfx.CreateTexture(extent, rgba8, format, mips).ValueOr(TextureID {});
 }
 
 auto MakeCubeTex(
@@ -1117,11 +1101,12 @@ auto MakeCubeTex(
     for (size_t i = 0; i < 6; ++i) {
         info.faces[i] = COM::Span<const std::byte>(faces[i].data(), faces[i].size());
     }
-    return gfx.CreateTextureCube(COM::InChain(info)).ValueOr(TextureID {});
+    return gfx.CreateTextureCube(info).ValueOr(TextureID {});
 }
 
 auto MakeRenderTex(COM::IGraphicsDevice& gfx, Extent2D extent, bool hdr) -> TextureID {
-    return (hdr ? gfx.CreateHDRRenderTexture(extent) : gfx.CreateRenderTexture(extent)).ValueOr(TextureID {});
+    const auto format = hdr ? COM::TextureFormat::RGBA16F : COM::TextureFormat::RGBA8_UNorm;
+    return gfx.CreateRenderTexture(extent, format).ValueOr(TextureID {});
 }
 
 auto UploadIndexedMesh(

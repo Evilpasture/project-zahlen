@@ -101,16 +101,15 @@ Result<TextureID> Engine::CreateTextureCube(const ChainInNode* chain) noexcept {
     return *result;
 }
 
-Result<TextureID> Engine::CreateRenderTexture(Extent2D extent) noexcept {
+Result<TextureID> Engine::CreateRenderTexture(Extent2D extent, TextureFormat format) noexcept {
     if (!extent.width || !extent.height) return Error::InvalidArgument;
-    const auto result = Device().CreateRenderTexture(extent.width, extent.height, false);
-    if (!result) return ToComError(result.error());
-    return *result;
-}
-
-Result<TextureID> Engine::CreateHDRRenderTexture(Extent2D extent) noexcept {
-    if (!extent.width || !extent.height) return Error::InvalidArgument;
-    const auto result = Device().CreateRenderTexture(extent.width, extent.height, true);
+    bool hdr = false;
+    switch (format) {
+        case TextureFormat::RGBA8_UNorm: hdr = false; break;
+        case TextureFormat::RGBA16F:     hdr = true;  break;
+        default:                         return Error::InvalidArgument;
+    }
+    const auto result = Device().CreateRenderTexture(extent.width, extent.height, hdr);
     if (!result) return ToComError(result.error());
     return *result;
 }
@@ -247,52 +246,53 @@ Result<void> Engine::UpdateBuffer(BufferID handle, Span<const std::byte> data) n
     return Success;
 }
 
-Result<TextureID> Engine::CreateTexture(
- Extent2D extent, Span<const std::byte> rgba8, bool isSRGB, bool generateMips) noexcept {
-    if (!Valid(rgba8)) return Error::NullArgument;
-    if (rgba8.size == 0 || extent.width == 0 || extent.height == 0) {
+Result<TextureID> Engine::CreateTexture(const ChainInNode* chain) noexcept {
+    const auto info = ReadNode<Texture2DCreateInfo>(chain);
+    if (!info.HasValue()) return ToComError(info.Error());
+    const auto& tex = info.Value();
+    if (!Valid(tex.pixels)) return Error::NullArgument;
+    if (tex.mips != MipMode::Generate && tex.mips != MipMode::Single) {
         return Error::InvalidArgument;
     }
-    auto texRes = Device().CreateTexture(std::span<const std::byte>(rgba8), extent, isSRGB, generateMips);
-    if (!texRes) return ToComError(texRes.error());
-    return *texRes;
-}
-
-auto Engine::ConvertRgba32fToHalf(Extent2D extent, Span<const float> rgbaFloats) noexcept
- -> std::expected<std::vector<uint16_t>, ErrorCode> {
-    if (!Valid(rgbaFloats)) return std::unexpected(Error::NullArgument);
-    const uint64_t texels = uint64_t(extent.width) * extent.height;
-    if (!texels || texels > SIZE_MAX / 8 || rgbaFloats.size != texels * 4U) {
-        return std::unexpected(Error::InvalidArgument);
-    }
-    std::vector<uint16_t> halfs(rgbaFloats.size);
-    for (size_t i = 0; i < rgbaFloats.size; ++i) {
-        halfs[i] = Math::FloatToHalf(rgbaFloats.data[i]);
-    }
-    return halfs;
-}
-
-Result<TextureID> Engine::CreateHDRTexture(
- Extent2D extent, Span<const float> rgbaFloats, bool generateMips) noexcept {
-    auto halfs = ConvertRgba32fToHalf(extent, rgbaFloats);
-    if (!halfs.has_value()) return ToComError(halfs.error());
-    auto hdrRes = Device().CreateTextureHDR(
-        std::as_bytes(std::span<const uint16_t>(*halfs)), extent, generateMips);
-    if (!hdrRes) return ToComError(hdrRes.error());
-    return *hdrRes;
-}
-
-Result<TextureID> Engine::CreateHDRTexture16F(
- Extent2D extent, Span<const uint16_t> rgba16f, bool generateMips) noexcept {
-    if (!Valid(rgba16f)) return Error::NullArgument;
-    const uint64_t texels = uint64_t(extent.width) * extent.height;
-    if (!texels || rgba16f.size != texels * 4U) {
+    const size_t   bpp    = BytesPerPixel(tex.format);
+    const uint64_t texels = uint64_t(tex.extent.width) * tex.extent.height;
+    if (bpp == 0u || texels == 0u || texels > SIZE_MAX / bpp || tex.pixels.size != static_cast<size_t>(texels) * bpp) {
         return Error::InvalidArgument;
     }
-    auto hdrRes = Device().CreateTextureHDR(
-        std::as_bytes(std::span<const uint16_t>(rgba16f.data, rgba16f.size)), extent, generateMips);
-    if (!hdrRes) return ToComError(hdrRes.error());
-    return *hdrRes;
+    const bool generateMips = (tex.mips == MipMode::Generate);
+    switch (tex.format) {
+        case TextureFormat::RGBA8_SRGB:
+        case TextureFormat::RGBA8_UNorm: {
+            const bool isSRGB = (tex.format == TextureFormat::RGBA8_SRGB);
+            auto       texRes = Device().CreateTexture(
+                std::span<const std::byte>(tex.pixels), tex.extent, isSRGB, generateMips
+            );
+            if (!texRes) return ToComError(texRes.error());
+            return *texRes;
+        }
+        case TextureFormat::RGBA16F: {
+            auto hdrRes = Device().CreateTextureHDR(
+                std::span<const std::byte>(tex.pixels), tex.extent, generateMips
+            );
+            if (!hdrRes) return ToComError(hdrRes.error());
+            return *hdrRes;
+        }
+        case TextureFormat::RGBA32F: {
+            const size_t          channelCount = static_cast<size_t>(texels) * 4u;
+            std::vector<uint16_t> halfs(channelCount);
+            for (size_t i = 0; i < channelCount; ++i) {
+                float value = 0.0f;
+                std::memcpy(&value, tex.pixels.data + i * sizeof(float), sizeof(float));
+                halfs[i] = Math::FloatToHalf(value);
+            }
+            auto hdrRes = Device().CreateTextureHDR(
+                std::as_bytes(std::span<const uint16_t>(halfs)), tex.extent, generateMips
+            );
+            if (!hdrRes) return ToComError(hdrRes.error());
+            return *hdrRes;
+        }
+    }
+    return Error::InvalidArgument;
 }
 
 void Engine::UnloadTexture(TextureID handle) noexcept {

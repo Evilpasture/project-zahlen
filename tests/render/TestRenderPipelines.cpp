@@ -186,7 +186,7 @@ struct RenderPipelinesTestSuite {
             ZHLN::Test::Headless::TickFrames(*engine, 1);
             ZHLN::Test::ExpectEq(reg.Get<ZHLN::Components::SkeletalMeshComponent>(box)->scratchVertexCount, expectedVertexCount);
             const std::array<std::byte, 1> data {};
-            ZHLN::Test::ExpectFalse(rc.UpdateBuffer(oldEye, ZHLN::COM::Span<const std::byte>(data.data(), data.size())).HasValue());
+            ZHLN::Test::ExpectFalse(rc.UpdateBuffer(oldEye, data).HasValue());
             return {};
         }
 
