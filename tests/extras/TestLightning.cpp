@@ -4,7 +4,7 @@
 #include "helpers/TestScene.hpp"
 #include <VFX/Lightning.hpp>
 #include <Zahlen/COM/IEntities.hpp>
-#include <Zahlen/Render/MeshUpload.hpp>
+#include <Graphics/MeshUpload.hpp>
 #include <Zahlen/COM/IFramePipeline.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/Engine/Components.hpp>
@@ -72,7 +72,7 @@ struct LightningHostSuite {
             auto& gfx      = *engine->Graphics();
             float exposure = gfx.Settings().environment.ambientExposure;
             auto binding = *entities.Get<Components::MeshComponent>(*bolt);
-            if (!ExpectTrue(binding.buffers.Valid()))
+            if (!ExpectTrue(binding.buffers.positions.IsValid()))
                 return {};
             ExpectTrue(host.BeforeRender(*engine.Get(), .02f).has_value());
             auto state = *entities.Get<Lightning::BoltState>(*bolt);

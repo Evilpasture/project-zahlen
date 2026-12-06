@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include <Graphics/ResourceScope.hpp>
 #include <Scene/Scene.hpp>
 #include <Zahlen/COM/FrameTypes.hpp>
 #include <Zahlen/COM/GraphicsTypes.hpp>
@@ -65,14 +66,9 @@ class Session {
     auto        Pick(COM::IEngine&, const Camera&, const ViewportRect&, float mouseX, float mouseY) -> Entity;
 
   private:
-    struct FallbackMesh {
-        MeshBuffers mesh {};
-        uint64_t    generation = 0;
-    };
     auto                                               RefreshPrimitives(COM::IEngine&) -> std::expected<void, SessionFailure>;
-    void                                               ReleaseFallbackMeshes(COM::IEngine&);
-    std::unordered_map<uint64_t, Scene::Material> _materials;
-    std::unordered_map<uint64_t, FallbackMesh>         _fallbackMeshes;
+    std::unordered_map<uint64_t, Scene::Material>      _materials;
+    ResourceScope                                      _fallbackScope {};
     auto                                               Draw(COM::IEngine&, HostUI&, float) -> std::expected<void, SessionFailure>;
     bool                                               _started   = false;
     bool                                               _buildBLAS = true, _saveDown = false, _escapeDown = false, _mouseDown = false;

@@ -1,20 +1,34 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 #include "Lightning.hpp"
+
+#include <Graphics/MeshUpload.hpp>
+#include <Graphics/ResourceScope.hpp>
 #include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/COM/IEntities.hpp>
+#include <Zahlen/COM/IEntityLifecycle.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
-#include <Zahlen/Render/MeshUpload.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <algorithm>
 #include <cmath>
 #include <string>
+
 namespace ZHLN::Lightning {
 namespace {
 bool Finite(FVec3 p) {
     return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z);
+}
+
+[[nodiscard]] auto ContainsEntity(COM::Span<const Entity> span, Entity target) noexcept -> bool {
+    for (size_t i = 0; i < span.size; ++i) {
+        if (span.data[i] == target) {
+            return true;
+        }
+    }
+    return false;
 }
 
 constexpr AssetID kLightningClip = HashAssetID("vfx/lightning");
@@ -37,8 +51,8 @@ void EnsureLightningClip(COM::IAssetFileProvider* files, COM::IAudioDevice* audi
     }
     audio->CacheClip(kLightningClip, bytes);
 }
-
 } // namespace
+
 struct System::Impl {
     struct Bolt {
         Entity          entity, flash, impact;
@@ -46,35 +60,106 @@ struct System::Impl {
         GeneratedRibbon ribbon;
         MaterialID      materialID;
         MeshBuffers     mesh {};
-        uint64_t        deviceGeneration = 0;
+        ResourceScope   resources {};
+        bool            materialTracked = false;
         FVec3           ground;
         BoltState       state;
     };
+
     COM::Ref<COM::IEngine> engine;
     std::vector<Bolt>      bolts;
+    uint64_t               cleanupToken    = 0;
+    uint64_t               deviceLostToken = 0;
     std::mt19937           rng {std::random_device {}()};
+
+    static void OnCleanupThunk(void* userdata, COM::Span<const Entity> pendingDestroy, bool clearAll) noexcept {
+        if (userdata != nullptr) {
+            static_cast<Impl*>(userdata)->OnCleanup(pendingDestroy, clearAll);
+        }
+    }
+
+    static void OnDeviceLostThunk(void* userdata) noexcept {
+        if (userdata != nullptr) {
+            auto* self = static_cast<Impl*>(userdata);
+            if (!self->engine) {
+                return;
+            }
+            for (auto& bolt: self->bolts) {
+                (void)self->Refresh(bolt);
+            }
+        }
+    }
+
+    void AttachHooks() noexcept {
+        if (!engine) {
+            return;
+        }
+        if (cleanupToken == 0) {
+            if (auto lifecycle = COM::Ref<COM::IEntityLifecycle>::Adopt(engine->Query<COM::IEntityLifecycle>())) {
+                if (const auto tok = lifecycle->AddCleanupCallback(&Impl::OnCleanupThunk, this); tok.HasValue()) {
+                    cleanupToken = tok.Value();
+                }
+            }
+        }
+        if (deviceLostToken == 0) {
+            if (const auto tok = engine->AddDeviceLostCallback(&Impl::OnDeviceLostThunk, this); tok.HasValue()) {
+                deviceLostToken = tok.Value();
+            }
+        }
+    }
+
+    void DetachHooks() noexcept {
+        if (!engine) {
+            cleanupToken    = 0;
+            deviceLostToken = 0;
+            return;
+        }
+        if (cleanupToken != 0) {
+            if (auto lifecycle = COM::Ref<COM::IEntityLifecycle>::Adopt(engine->Query<COM::IEntityLifecycle>())) {
+                lifecycle->RemoveCleanupCallback(cleanupToken);
+            }
+            cleanupToken = 0;
+        }
+        if (deviceLostToken != 0) {
+            engine->RemoveDeviceLostCallback(deviceLostToken);
+            deviceLostToken = 0;
+        }
+    }
+
+    void OnCleanup(COM::Span<const Entity> pendingDestroy, bool clearAll) noexcept {
+        if (clearAll) {
+            // Each Bolt's ResourceScope releases its GPU mesh and material on
+            // the current device generation without calling Despawn during ClearAll.
+            bolts.clear();
+            return;
+        }
+        std::erase_if(bolts, [&](const Bolt& bolt) { return ContainsEntity(pendingDestroy, bolt.entity); });
+    }
+
     // Exposure is deliberately not a global write: independent hosts cannot
     // safely restore another host's settings. Flash uses owned light entities.
     auto Refresh(Bolt& bolt) -> std::expected<void, COM::Error> {
-        auto&          entities = *engine->Entities();
-        auto&          graphics = *engine->Graphics();
-        const uint64_t gen      = engine->DeviceGeneration();
-        if (bolt.deviceGeneration != gen) {
-            bolt.mesh = {};
+        auto& entities = *engine->Entities();
+        auto& graphics = *engine->Graphics();
+        if (!bolt.resources.MatchesDevice()) {
+            bolt.resources.Reset(*engine);
+            bolt.mesh            = {};
+            bolt.materialTracked = false;
         }
         if (!bolt.mesh.Valid()) {
             const auto& r = bolt.ribbon;
             bolt.mesh     = MeshUpload::Upload(graphics, MeshUpload::Streams::Unindexed(r.positions, r.frames, r.surfaces));
             if (!bolt.mesh.Valid())
                 return std::unexpected(COM::Error::AllocationFailed);
-            bolt.deviceGeneration = gen;
+            (void)bolt.resources.Track(bolt.mesh);
         }
         // The ribbon grows while the bolt is drawn, so the *draw count* is what
-        // changes. It lives in the component's copy of the buffer set: no device
-        // call, no registry to keep in step.
-        bolt.mesh.vertexCount = bolt.state.visibleVertices;
+        // changes. Keep bolt.mesh.vertexCount at the full uploaded capacity so
+        // bolt.mesh.Valid() tracks GPU buffer ownership even while visibleVertices == 0.
+        MeshBuffers drawBuffers = bolt.mesh;
+        drawBuffers.vertexCount = bolt.state.visibleVertices;
         if (auto* shell = entities.Get<Components::MeshComponent>(bolt.entity))
-            shell->buffers.vertexCount = bolt.mesh.vertexCount;
+            shell->buffers = drawBuffers;
         COM::MaterialConfig cfg = graphics.FindMaterial(bolt.materialID).ValueOr(COM::MaterialConfig {
             .alphaMode   = COM::AlphaMode::Additive,
             .doubleSided = true,
@@ -83,6 +168,10 @@ struct System::Impl {
         cfg.emissive    = {.88f * intensity, .95f * intensity, intensity};
         if (const auto reg = graphics.RegisterMaterial(bolt.materialID, cfg); !reg.HasValue())
             return std::unexpected(reg.Error());
+        if (!bolt.materialTracked) {
+            (void)bolt.resources.Track(bolt.materialID);
+            bolt.materialTracked = true;
+        }
         if (!entities.Attach(bolt.entity, bolt.state))
             return std::unexpected(COM::Error::InvalidArgument);
         if (auto* light = entities.Get<Components::LightComponent>(bolt.flash))
@@ -91,43 +180,55 @@ struct System::Impl {
             light->intensity = bolt.state.flashLuminance * 4000000;
         return {};
     }
+
     void Release(Bolt& bolt) {
         auto& entities = *engine->Entities();
-        auto& graphics = *engine->Graphics();
-        if (bolt.mesh.Valid() && bolt.deviceGeneration == engine->DeviceGeneration()) {
-            MeshUpload::Destroy(graphics, bolt.mesh);
-        }
-        bolt.mesh = {};
+        bolt.resources.Reset();
+        bolt.mesh            = {};
+        bolt.materialTracked = false;
         entities.Despawn(bolt.flash);
         entities.Despawn(bolt.impact);
         entities.Despawn(bolt.entity);
-        graphics.UnregisterMaterial(bolt.materialID);
     }
 };
+
 System::System(): _impl(std::make_unique<Impl>()) {
 }
+
 System::~System() {
+    if (_impl) {
+        _impl->DetachHooks();
+    }
     Clear();
 }
+
 System::System(System&&) noexcept = default;
+
 auto System::operator=(System&& other) noexcept -> System& {
     if (this != &other) {
+        if (_impl) {
+            _impl->DetachHooks();
+        }
         Clear();
         _impl = std::move(other._impl);
     }
     return *this;
 }
+
 void System::Start(COM::IEngine& engine, COM::IAssetFileProvider* files) {
     if (!_impl)
         _impl = std::make_unique<Impl>();
     if (_impl->engine.Get() == &engine)
         return;
+    _impl->DetachHooks();
     Clear();
     _impl->engine = COM::Ref<COM::IEngine>(&engine);
+    _impl->AttachHooks();
     // First-use VFS reads belong here, not inside BeforeRender, and they go
     // through the host's provider: the engine has no file surface to offer.
     EnsureLightningClip(files, engine.Audio());
 }
+
 auto System::Spawn(FVec3 cloud, FVec3 ground, FVec3 camera, const ConfigInfo& cfg) -> std::expected<Entity, COM::Error> {
     if (!_impl || !_impl->engine || !Finite(cloud) || !Finite(ground) || !Finite(camera) || !std::isfinite(cfg.eta) || cfg.eta < 0 || cfg.eta > 8 ||
         !std::isfinite(cfg.peakCurrentKA) || cfg.peakCurrentKA < 0 || cfg.peakCurrentKA > 1000 || !std::isfinite(cfg.timeDilation) ||
@@ -151,7 +252,8 @@ auto System::Spawn(FVec3 cloud, FVec3 ground, FVec3 camera, const ConfigInfo& cf
         .config     = cfg,
         .ribbon     = std::move(ribbon),
         .materialID = HashMaterialID("host_lightning_mat_" + identity),
-        .ground     = ground
+        .resources  = ResourceScope(*_impl->engine),
+        .ground     = ground,
     };
     bolt.state.maxVertices = bolt.ribbon.maxVertices;
     const auto light       = [&](FVec3 position, float radius, float range) {
@@ -170,20 +272,25 @@ auto System::Spawn(FVec3 cloud, FVec3 ground, FVec3 camera, const ConfigInfo& cf
         return fail(COM::Error::InvalidArgument);
     if (auto result = _impl->Refresh(bolt); !result)
         return fail(result.error());
+    MeshBuffers drawBuffers = bolt.mesh;
+    drawBuffers.vertexCount = bolt.state.visibleVertices;
     if (!entities.Attach(
             entity,
-            Components::MeshComponent {.materialAsset = bolt.materialID, .cullRadius = 20000, .flags = DrawFlags::ExcludeFromTLAS}
+            Components::MeshComponent {.buffers = drawBuffers, .materialAsset = bolt.materialID, .cullRadius = 20000, .flags = DrawFlags::ExcludeFromTLAS}
         ))
         return fail(COM::Error::InvalidArgument);
     _impl->bolts.push_back(std::move(bolt));
     return entity;
 }
+
 auto System::BeforeRender(COM::IEngine& engine, float dt) -> std::expected<void, COM::Error> {
     if (!_impl || _impl->engine.Get() != &engine || !std::isfinite(dt) || dt < 0 || dt > 60)
         return std::unexpected(COM::Error::InvalidArgument);
     auto& entities = *engine.Entities();
+    // IEntityLifecycle owns teardown on ClearScene() and ProcessPending();
+    // also honor deferred Despawn() calls made immediately before BeforeRender().
     for (auto it = _impl->bolts.begin(); it != _impl->bolts.end();) {
-        if (!entities.IsAlive(it->entity) || entities.Get<Components::PendingDestroy>(it->entity)) {
+        if (entities.Get<Components::PendingDestroy>(it->entity) != nullptr) {
             _impl->Release(*it);
             it = _impl->bolts.erase(it);
             continue;
@@ -232,7 +339,7 @@ auto System::BeforeRender(COM::IEngine& engine, float dt) -> std::expected<void,
                 break;
         }
         if (dead) {
-            _impl->Release(bolt);
+            _impl->Release(*it);
             it = _impl->bolts.erase(it);
             continue;
         }
@@ -242,6 +349,7 @@ auto System::BeforeRender(COM::IEngine& engine, float dt) -> std::expected<void,
     }
     return {};
 }
+
 void System::Remove(Entity entity) {
     if (!_impl || !_impl->engine)
         return;
@@ -252,6 +360,7 @@ void System::Remove(Entity entity) {
         return true;
     });
 }
+
 void System::Clear() {
     if (!_impl || !_impl->engine)
         return;
@@ -259,11 +368,16 @@ void System::Clear() {
         _impl->Release(bolt);
     _impl->bolts.clear();
 }
+
 void System::Stop(COM::IEngine&) {
+    if (_impl) {
+        _impl->DetachHooks();
+    }
     Clear();
     if (_impl)
         _impl->engine = {};
 }
+
 auto System::Size() const noexcept -> size_t {
     return _impl ? _impl->bolts.size() : 0;
 }

@@ -93,6 +93,7 @@ def violations_in(path: Path, shipped: str) -> list[str]:
 # written against that SDK the way any out-of-tree host is.
 SCAN_ROOTS: tuple[tuple[Path, str], ...] = (
     (INCLUDE, "include/ is installed and src/ is not"),
+    (ROOT / "toolkit", "toolkit/ is installed and src/ is not"),
     (APP_INCLUDE, "app/include/ is installed and src/ is not"),
     (APP, "the app layer builds against the SDK; a consumer has no src/ to include"),
     (ROOT / "plugins", "plugins are out-of-tree shared libraries: src/ is not shipped and not linkable"),

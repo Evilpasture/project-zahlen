@@ -4,8 +4,9 @@
 #include "helpers/TestScene.hpp"
 #include <Animation/Components.hpp>
 #include <TestsFramework.hpp>
+#include <Assets/AssetLibrary.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
-#include <Zahlen/Render/MeshUpload.hpp>
+#include <Graphics/MeshUpload.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <FileSystem/VFS.hpp>
@@ -27,7 +28,7 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
     if (!ExpectTrue(created.has_value()))
         return {};
     auto  engine = std::move(*created);
-    auto& assets = *engine->Assets();
+    auto assetsRef = Assets::EnsureAssetLibrary(*engine); auto& assets = *assetsRef;
     auto& gfx    = *engine->Graphics();
     auto& ecs    = *engine->Entities();
     auto  doc    = Fixture("recover.gltf");
@@ -111,56 +112,64 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
     ExpectEq(animator->currentPlaybackSpeed, 1.25f);
     ExpectEq(ecs.Get<Components::SkeletalMeshComponent>(part)->jointOffset, jointOffset);
     ExpectTrue(ecs.Get<Components::MeshComponent>(part)->buffers != original);
-    ExpectTrue(gfx.FindMaterial(materialKey).HasValue());
+    const auto newMaterialKey = ecs.Get<Components::MeshComponent>(part)->materialAsset;
+    ExpectTrue(newMaterialKey != materialKey);
+    ExpectTrue(gfx.FindMaterial(newMaterialKey).HasValue());
+    ExpectTrue(!gfx.FindMaterial(materialKey).HasValue());
     ExpectEq(ecs.Get<Components::SkeletalMeshComponent>(part)->skinnedScratch, BufferID {});
     const std::array<std::byte, 4> bytes {};
     ExpectTrue(!gfx.UpdateBuffer(scratch, bytes).HasValue());
-    // Replacing aliases with a stale revision must not retire anything.
+    // Replacing GPU resources with a stale revision must not retire anything.
     const auto                            now = ecs.Get<Components::MeshComponent>(part)->buffers;
     std::array<COM::PrefabPartGPUInfo, 2> stale {};
     for (size_t i = 0; i < stale.size(); ++i) {
         const auto key    = std::string("recover.gltf#part") + std::to_string(i);
         const auto meshID = assets.AssetHash(std::string_view(key));
-        const auto matID  = assets.MaterialHash(std::string_view(key + "_mat"));
         stale[i]          = {
             .meshAsset        = meshID,
-            .materialAsset    = matID,
-            .mesh             = ecs.Get<Components::MeshComponent>(part)->buffers,
-            .material         = matID,
+            .mesh             = now,
+            .material         = newMaterialKey,
             .morphOffset      = morph->offset,
             .activeMorphCount = 1
         };
     }
-    ExpectTrue(assets
-                    .ReplacePrefabGPUResources(
-                        COM::InChain(
-                            COM::PrefabGPUReplacementInfo {
-                                .hash = asset->hash, .deviceGeneration = engine->DeviceGeneration(), .expectedRevision = oldRevision, .parts = stale
-                            }
-                        )
-                    )
-                    == 0);
+    ExpectTrue(
+        !assets
+             .ReplacePrefabGPUResources(
+                 COM::InChain(
+                     COM::PrefabGPUReplacementInfo {
+                         .hash = asset->hash, .deviceGeneration = engine->DeviceGeneration(), .expectedRevision = oldRevision, .parts = stale
+                     }
+                 )
+             )
+             .HasValue()
+    );
     // With a current revision the same descriptor is still rejected:
-    // it borrows buffers/material slots that commit would retire.
-    ExpectTrue(assets
-                    .ReplacePrefabGPUResources(
-                        COM::InChain(
-                            COM::PrefabGPUReplacementInfo {
-                                .hash = asset->hash, .deviceGeneration = engine->DeviceGeneration(), .expectedRevision = asset->gpuRevision, .parts = stale
-                            }
-                        )
-                    )
-                    == 0);
-    ExpectTrue(assets
-                    .ReplacePrefabGPUResources(
-                        COM::InChain(
-                            COM::PrefabGPUReplacementInfo {
-                                .hash = asset->hash, .deviceGeneration = engine->DeviceGeneration() + 1, .expectedRevision = asset->gpuRevision, .parts = stale
-                            }
-                        )
-                    )
-                    == 0);
+    // it borrows buffers/material IDs that commit would retire.
+    ExpectTrue(
+        !assets
+             .ReplacePrefabGPUResources(
+                 COM::InChain(
+                     COM::PrefabGPUReplacementInfo {
+                         .hash = asset->hash, .deviceGeneration = engine->DeviceGeneration(), .expectedRevision = asset->gpuRevision, .parts = stale
+                     }
+                 )
+             )
+             .HasValue()
+    );
+    ExpectTrue(
+        !assets
+             .ReplacePrefabGPUResources(
+                 COM::InChain(
+                     COM::PrefabGPUReplacementInfo {
+                         .hash = asset->hash, .deviceGeneration = engine->DeviceGeneration() + 1, .expectedRevision = asset->gpuRevision, .parts = stale
+                     }
+                 )
+             )
+             .HasValue()
+    );
     ExpectEq(ecs.Get<Components::MeshComponent>(part)->buffers, now);
+    ExpectEq(ecs.Get<Components::MeshComponent>(part)->materialAsset, newMaterialKey);
     Println("    [recovery] recreating graphics device");
     const auto generation = engine->DeviceGeneration();
     if (!ExpectTrue(engine->RecreateGraphicsDevice().HasValue()))
@@ -184,20 +193,42 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
     if (mode == RecoveryExercise::RecoveredFrame)
         ExpectTrue(engine->Tick(1.0f / 60.0f).HasValue());
     Println("    [recovery] checking future instances and cleanup");
-    const auto liveOffset = ecs.Get<Components::MorphTargetComponent>(part)->offset;
+    const auto* liveMorph  = ecs.Get<Components::MorphTargetComponent>(part);
+    const auto* liveMesh   = ecs.Get<Components::MeshComponent>(part);
+    const auto  liveOffset = liveMorph->offset;
+    ExpectTrue(liveMesh != nullptr && liveMesh->buffers.Valid());
+    ExpectEq(liveMorph->morphDeltaCount, liveMorph->activeCount * liveMesh->buffers.vertexCount);
     const auto future     = Test::Scene::SpawnPrefab(assets, asset->hash, COM::PrefabSpawnFlags::Animate);
     if (ExpectTrue(!future.empty())) {
         for (const auto e: future)
             if (const auto other = ecs.Get<Components::MorphTargetComponent>(e)) {
                 ExpectEq(other->offset, liveOffset);
+                ExpectEq(other->morphDeltaCount, liveMorph->morphDeltaCount);
                 ExpectEq(other->weights.x, .75f);
             }
         for (const auto e: future)
             ecs.Despawn(e);
+        if (mode == RecoveryExercise::RecoveredFrame) {
+            ExpectTrue(engine->Tick(1.0f / 60.0f).HasValue());
+            // Despawning a sibling instance must not free the prefab-owned morph delta range.
+            const std::array<float, 4> probeDelta {1.0f, 2.0f, 3.0f, 4.0f};
+            const auto                 probeAlloc = gfx.AllocateMorphDeltas(probeDelta);
+            ExpectTrue(probeAlloc.HasValue());
+            if (probeAlloc.HasValue())
+                ExpectTrue(probeAlloc.Value() != liveOffset);
+        }
     }
     for (const auto e: entities)
         ecs.Despawn(e);
     assets.ClearCache();
+    if (mode == RecoveryExercise::RecoveredFrame) {
+        // Clearing the prefab cache releases the shared morph delta range back to the allocator.
+        const std::array<float, 4> probeDelta {5.0f, 6.0f, 7.0f, 8.0f};
+        const auto                 reclaimed = gfx.AllocateMorphDeltas(probeDelta);
+        ExpectTrue(reclaimed.HasValue());
+        if (reclaimed.HasValue())
+            ExpectEq(reclaimed.Value(), liveOffset);
+    }
     for (const auto texture: asset->textures)
         gfx.UnloadTexture(texture);
     return {};
@@ -261,7 +292,8 @@ struct GLTFAssetsSuite {
             if (!ExpectTrue(created.has_value()))
                 return {};
             auto engine   = std::move(*created);
-            auto uploaded = GLTF::Upload(*engine->Assets(), *engine->Graphics(), *doc, {.buildBLAS = false});
+            auto assetsRef = Assets::EnsureAssetLibrary(*engine);
+            auto uploaded = GLTF::Upload(*assetsRef, *engine->Graphics(), *doc, {.buildBLAS = false});
             if (!ExpectTrue(uploaded.has_value()))
                 return {};
             auto entities = Test::Scene::SpawnPrefab(*engine, uploaded->hash);
@@ -269,7 +301,7 @@ struct GLTFAssetsSuite {
                 for (const auto entity: entities)
                     engine->Entities()->Despawn(entity);
             }
-            engine->Assets()->ClearCache();
+            assetsRef->ClearCache();
             for (const auto texture: uploaded->textures)
                 engine->Graphics()->UnloadTexture(texture);
             return {};
@@ -282,7 +314,8 @@ struct GLTFAssetsSuite {
             if (!ExpectTrue(created.has_value()))
                 return {};
             auto                        engine = std::move(*created);
-            auto&                       assets = *engine->Assets();
+            auto                        assetsRef = Assets::EnsureAssetLibrary(*engine);
+            auto&                       assets    = *assetsRef;
             Test::GraphicsRollbackProbe probe(*engine->Graphics());
             auto                        doc = Fixture("fixture-upload.gltf");
             if (!ExpectTrue(doc.has_value()))
@@ -291,6 +324,7 @@ struct GLTFAssetsSuite {
             auto failed = GLTF::Upload(assets, probe, *doc, {.buildBLAS = false});
             ExpectTrue(!failed.has_value());
             ExpectTrue(!assets.HasPrefab(assets.PrefabHash(std::string_view(doc->virtualPath))));
+            ExpectTrue(probe.CreatedMeshes() > 0u);
             ExpectEq(probe.CreatedMeshes(), probe.DestroyedMeshes());
             ExpectEq(probe.CreatedTextures(), probe.UnloadedTextures());
             probe.SetFailMaterial(false);
@@ -352,15 +386,14 @@ struct GLTFAssetsSuite {
                 assets
                     .RegisterPrefab(
                         COM::InChain(COM::PrefabRegistrationInfo {.virtualPath = "reverse-joints", .nodes = nodes, .skeletons = skeletons, .joints = joints})
-                    ) != 0
+                    )
+                    .HasValue()
             );
             joints[1].parentIndex = 0;
-            ExpectTrue(
-                assets
-                     .RegisterPrefab(
-                         COM::InChain(COM::PrefabRegistrationInfo {.virtualPath = "cyclic-joints", .nodes = nodes, .skeletons = skeletons, .joints = joints})
-                     ) == 0
+            const auto cyclic = assets.RegisterPrefab(
+                COM::InChain(COM::PrefabRegistrationInfo {.virtualPath = "cyclic-joints", .nodes = nodes, .skeletons = skeletons, .joints = joints})
             );
+            ExpectTrue(!cyclic.HasValue() && cyclic.Error() == COM::Error::InvalidArgument);
             const auto cubicText = Test::GLTFCubicFixture;
             auto       cubic     = GLTF::Decode({reinterpret_cast<const uint8_t*>(cubicText.data()), cubicText.size()}, "cubic.gltf");
             if (ExpectTrue(cubic.has_value())) {

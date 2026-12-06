@@ -30,6 +30,93 @@ namespace COMIdentityTest {
 
 enum class COMTestError : uint8_t { DivisionByZero = 1, UnknownInterface = 2 };
 
+struct SpanElemV1 {
+    uint32_t id;
+    float    weight;
+};
+struct SpanElemV2 {
+    uint32_t id;
+    uint32_t weight; // field type drift, identical sizeof/alignof
+};
+struct SpanElemV3 {
+    uint32_t id;
+    float    weight;
+    uint32_t flags; // added field
+};
+struct SpanElemV4 {
+    float    weight; // reordered fields
+    uint32_t id;
+};
+struct NestedSpanV1 {
+    ZHLN::COM::Span<const SpanElemV1> items;
+};
+struct NestedSpanV2 {
+    ZHLN::COM::Span<const SpanElemV2> items;
+};
+
+template <typename Elem>
+[[nodiscard]] consteval auto SpanHashWithoutPointee() -> uint64_t {
+    using S          = ZHLN::COM::Span<const Elem>;
+    std::size_t hash = ZHLN::Hash64(ZHLN::Reflect::CanonicalTypeName<S>());
+    ZHLN::HashCombine(hash, std::size_t {0}, std::size_t {0}, std::size_t {0}, std::size_t {0});
+    ZHLN::HashCombine(hash, ZHLN::Reflect::LayoutHash<S>());
+    ZHLN::Reflect::ForEachDeclaredFieldType<S>([&]<typename Field>(std::string_view name) consteval {
+        ZHLN::HashCombine(hash, ZHLN::Hash64(name), ZHLN::COM::WireContractHash<Field>());
+    });
+    return hash;
+}
+
+template <typename Elem>
+[[nodiscard]] consteval auto SpanHashWithPointee() -> uint64_t {
+    using S          = ZHLN::COM::Span<const Elem>;
+    std::size_t hash = ZHLN::Hash64(ZHLN::Reflect::CanonicalTypeName<S>());
+    ZHLN::HashCombine(hash, std::size_t {0}, std::size_t {0}, std::size_t {0}, std::size_t {0});
+    ZHLN::HashCombine(hash, ZHLN::Reflect::LayoutHash<S>());
+    ZHLN::HashCombine(hash, ZHLN::COM::WireContractHash<Elem>());
+    ZHLN::Reflect::ForEachDeclaredFieldType<S>([&]<typename Field>(std::string_view name) consteval {
+        ZHLN::HashCombine(hash, ZHLN::Hash64(name), ZHLN::COM::WireContractHash<Field>());
+    });
+    return hash;
+}
+
+static_assert(std::is_same_v<typename ZHLN::COM::WirePointeeTrait<ZHLN::COM::Span<const SpanElemV1>>::type, SpanElemV1>);
+static_assert(std::is_same_v<typename ZHLN::COM::WirePointeeTrait<ZHLN::COM::Span<SpanElemV1>>::type, SpanElemV1>);
+static_assert(std::is_same_v<typename ZHLN::COM::WirePointeeTrait<uint32_t>::type, void>);
+static_assert(ZHLN::COM::WireContractHash<ZHLN::COM::Span<const SpanElemV1>>() != SpanHashWithoutPointee<SpanElemV1>());
+static_assert(ZHLN::COM::WireContractHash<ZHLN::COM::Span<const SpanElemV1>>() == SpanHashWithPointee<SpanElemV1>());
+static_assert(
+    ZHLN::COM::WireContractHash<ZHLN::COM::Span<const SpanElemV1>>() !=
+    ZHLN::COM::WireContractHash<ZHLN::COM::Span<const SpanElemV2>>()
+);
+static_assert(
+    ZHLN::COM::WireContractHash<ZHLN::COM::Span<const SpanElemV1>>() !=
+    ZHLN::COM::WireContractHash<ZHLN::COM::Span<const SpanElemV3>>()
+);
+static_assert(
+    ZHLN::COM::WireContractHash<ZHLN::COM::Span<const SpanElemV1>>() !=
+    ZHLN::COM::WireContractHash<ZHLN::COM::Span<const SpanElemV4>>()
+);
+static_assert(
+    ZHLN::COM::WireContractHash<ZHLN::COM::Span<SpanElemV1>>() !=
+    ZHLN::COM::WireContractHash<ZHLN::COM::Span<SpanElemV2>>()
+);
+static_assert(
+    ZHLN::COM::WireContractHash<ZHLN::COM::Span<const NestedSpanV1>>() !=
+    ZHLN::COM::WireContractHash<ZHLN::COM::Span<const NestedSpanV2>>()
+);
+static_assert(
+    ZHLN::COM::InterfaceSignatureHash<ZHLN::COM::IArrayView<SpanElemV1>>() !=
+    ZHLN::COM::InterfaceSignatureHash<ZHLN::COM::IArrayView<SpanElemV2>>()
+);
+static_assert(
+    ZHLN::COM::InterfaceSignatureHash<ZHLN::COM::IArrayView<SpanElemV1>>() !=
+    ZHLN::COM::InterfaceSignatureHash<ZHLN::COM::IArrayView<SpanElemV3>>()
+);
+static_assert(
+    ZHLN::COM::InterfaceSignatureHash<ZHLN::COM::IArrayView<SpanElemV1>>() !=
+    ZHLN::COM::InterfaceSignatureHash<ZHLN::COM::IArrayView<SpanElemV4>>()
+);
+
 struct ITestMath : ZHLN::COM::IObject {
     virtual int32_t Add(int32_t a, int32_t b) const noexcept = 0;
     virtual ZHLN::COM::StringView Name() const noexcept = 0;
@@ -583,6 +670,37 @@ struct COMTestSuite {
             }
             const ZHLN::COM::InterfaceID driftedId {.high = exactId.high, .low = exactId.low ^ 0x1ULL};
             ZHLN::Test::ExpectTrue(obj->QueryRaw(driftedId) == nullptr);
+            return {};
+        }
+
+        std::expected<void, ZHLN::Test::TestFailure> span_pointee_layout_hash_and_borrow_dispatch_detect_drift() {
+            // WirePointeeTrait<Span<T>> compile-time assertions live at namespace scope
+            // in COMIdentityTest (CanonicalTypeName forbids function-local types).
+            ZHLN::Test::ExpectTrue(
+                ZHLN::COM::WireContractHash<ZHLN::COM::Span<const SpanElemV1>>() ==
+                SpanHashWithPointee<SpanElemV1>()
+            );
+            ZHLN::Test::ExpectTrue(
+                ZHLN::COM::WireContractHash<ZHLN::COM::Span<const SpanElemV1>>() !=
+                SpanHashWithoutPointee<SpanElemV1>()
+            );
+            ZHLN::Test::ExpectTrue(
+                ZHLN::COM::InterfaceSignatureHash<ZHLN::COM::IArrayView<SpanElemV1>>() !=
+                ZHLN::COM::InterfaceSignatureHash<ZHLN::COM::IArrayView<SpanElemV2>>()
+            );
+
+            // Implements::BorrowDispatch rejects unknown IDs and mismatched contract hashes
+            // without altering the object's refcount.
+            auto* raw   = new TestObject();
+            auto  guard = ZHLN::COM::Ref<ITestBuffer>::Adopt(static_cast<ITestBuffer*>(raw));
+            const ZHLN::COM::InterfaceID unknownId {.high = 0xDEADBEEF12345678ULL, .low = 0xCAFEBABE87654321ULL};
+            ZHLN::Test::ExpectTrue(raw->BorrowDispatch(unknownId, 0ULL) == nullptr);
+
+            const ZHLN::COM::InterfaceID mathId   = ZHLN::COM::InterfaceIdOf<ITestMath>();
+            const uint64_t               mathHash = ZHLN::COM::ContractHashOf<ITestMath>();
+            ZHLN::Test::ExpectTrue(raw->BorrowDispatch(mathId, mathHash ^ 1ULL) == nullptr);
+            void* borrowed = raw->BorrowDispatch(mathId, mathHash);
+            ZHLN::Test::ExpectTrue(borrowed == static_cast<void*>(static_cast<ITestMath*>(raw)));
             return {};
         }
     };

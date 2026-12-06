@@ -10,14 +10,15 @@
 
 #include <Zahlen/COM/IAssetImporter.hpp>
 #include <Zahlen/COM/IAssetImporters.hpp>
-#include <Zahlen/COM/PluginServices.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/LoggerView.hpp>
 #include <Zahlen/COM/IPlugin.hpp>
 #include <Zahlen/Common.h>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
+#include <Zahlen/Core/COM/Ref.hpp>
 #include <algorithm>
 #include <new>
 #include <span>
@@ -64,23 +65,25 @@ inline constexpr std::string_view kPluginLog {"glTF"};
 
 class GLTFPlugin final : public COM::Implements<GLTFPlugin, COM::IAppLayer, COM::IAssetImporter> {
   public:
-    explicit GLTFPlugin(COM::PluginServices services) noexcept: _services(services) {
-    }
+    GLTFPlugin() noexcept = default;
 
     // --- COM::IAppLayer ------------------------------------------------------
 
     auto OnStart(COM::IEngine* engine) noexcept -> COM::Result<void> override {
-        // The host's registry is the only registry: it is where dispatch lives
-        // and where a path becomes a format. A plugin created without services
-        // (a tool that calls it directly) simply is not registered anywhere.
-        if (_services.importers != nullptr) {
-            if (const auto reg = _services.importers->Register(static_cast<COM::IAssetImporter*>(this)); !reg.HasValue()) {
-                // COM::Error has no word for a registry refusal; the cause is
-                // still typed here, so this is where its one line is written.
-                if (engine != nullptr) {
+        // The host's registry is published on IEngine::Services(): it is where
+        // dispatch lives and where a path becomes a format. A plugin started
+        // without a registered IAssetImporters (e.g. a tool calling it
+        // directly) simply stays unregistered.
+        if (engine != nullptr && engine->Services() != nullptr) {
+            auto importers = engine->Services()->Query<COM::IAssetImporters>();
+            if (importers) {
+                if (const auto reg = importers->Register(static_cast<COM::IAssetImporter*>(this)); !reg.HasValue()) {
+                    // COM::Error has no word for a registry refusal; the cause
+                    // is still typed here, so this is where its one line is written.
                     COM::LoggerView {engine->Logger(), kPluginLog}.Error("{}", COM::FormatError(reg.Error()));
+                    return COM::Error::SubsystemFailure;
                 }
-                return COM::Error::SubsystemFailure;
+                _importers = std::move(importers);
             }
         }
         return COM::Success;
@@ -99,8 +102,9 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, COM::IAppLayer, COM:
     }
 
     void OnStop(COM::IEngine* engine) noexcept override {
-        if (_services.importers != nullptr) {
-            (void)_services.importers->Unregister(static_cast<COM::IAssetImporter*>(this));
+        if (_importers) {
+            (void)_importers->Unregister(static_cast<COM::IAssetImporter*>(this));
+            _importers = {};
         }
         if (engine != nullptr) {
             if (engine->Graphics() != nullptr) {
@@ -202,7 +206,7 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, COM::IAppLayer, COM:
     }
 
   private:
-    COM::PluginServices _services {};
+    COM::Ref<COM::IAssetImporters> _importers {};
 
     static auto ParseOptions(
         const COM::ChainInNode* options,
@@ -242,18 +246,10 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, COM::IAppLayer, COM:
 namespace ZHLN::COM {
 
 ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
-    PluginServices services {};
-    const auto     checked = DispatchInChain<PluginServices>(
-        config,
-        [&]<typename T>(const T& value) noexcept {
-            if constexpr (std::is_same_v<T, PluginServices>) {
-                services = value;
-            }
-        });
-    if (!checked.HasValue()) {
-        return checked.Error();
+    if (config != nullptr) {
+        return config->data == nullptr ? Error::NullArgument : Error::UnsupportedExtension;
     }
-    auto* instance = new (std::nothrow) GLTFPlugin(services);
+    auto* instance = new (std::nothrow) GLTFPlugin();
     if (instance == nullptr) {
         return Error::AllocationFailed;
     }

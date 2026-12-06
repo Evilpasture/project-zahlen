@@ -3,24 +3,26 @@
 
 #include <Zahlen/App.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
-#include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ILogger.hpp>
+#include <Zahlen/COM/ISceneResourceCache.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/COM/LoggerView.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Engine/SceneSpawn.hpp>
-#include <Zahlen/Render/GeometryPrimitives.hpp>
+#include <Graphics/ResourceScope.hpp>
+#include <SceneSpawn/SceneSpawn.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 
 
 struct Game {
-    ZHLN::Entity box {};
-    ZHLN::Entity trigger {};
+    ZHLN::Entity        box {};
+    ZHLN::Entity        trigger {};
+    ZHLN::ResourceScope fallbackScope {};
 
     void Start(ZHLN::COM::IEngine& engine) {
+        fallbackScope.Reset(engine);
         auto& entities = *engine.Entities();
 
         auto graphics = engine.Graphics()->Settings();
@@ -29,31 +31,28 @@ struct Game {
         graphics.environment.skyHorizon = {0.40f, 0.55f, 0.72f, 1.0f};
         engine.Graphics()->ApplySettings(graphics);
 
-        // Three primitives, generated here: the floor, one falling box, and a
-        // sensor volume. SceneSpawn uploads the streams, registers the handles
-        // and composes each entity with its body role.
-        const auto         ctx       = ZHLN::SceneSpawn::CtxOf(engine);
-        const auto         floorMesh = ZHLN::GeometryPrimitives::MakePlane(30.0f);
-        const ZHLN::Entity floor     = ZHLN::SceneSpawn::Static(
-            ctx, floorMesh, ZHLN::Physics::Plane {},
+        // Three primitives: the floor, one falling box, and a sensor volume.
+        // Deduplicated and auto-retired via ISceneResourceCache when the assets
+        // plugin is loaded, or explicitly owned by fallbackScope otherwise.
+        const auto         ctx   = ZHLN::SceneSpawn::CtxOf(engine);
+        const ZHLN::Entity floor = ZHLN::SceneSpawn::Static(
+            ctx, fallbackScope, ZHLN::COM::PrimitiveRecipe::Plane(30.0f), ZHLN::Physics::Plane {},
             ZHLN::SceneSpawn::MeshOptions {},
             ZHLN::COM::MaterialConfig::Basic(ZHLN::FVec4{0.25f, 0.29f, 0.34f, 1.0f})
         );
 
-        const auto boxMesh = ZHLN::GeometryPrimitives::MakeBox(ZHLN::FVec3{0.55f, 0.55f, 0.55f});
-        box                = ZHLN::SceneSpawn::Dynamic(
-            ctx, boxMesh,
+        box = ZHLN::SceneSpawn::Dynamic(
+            ctx, fallbackScope, ZHLN::COM::PrimitiveRecipe::Box(ZHLN::FVec3{0.55f, 0.55f, 0.55f}),
             ZHLN::Physics::Box {ZHLN::FVec3{0.55f, 0.55f, 0.55f}},
             ZHLN::SceneSpawn::MeshOptions {.pose = {.position = {0.0, 4.0, 0.0}}},
             ZHLN::COM::MaterialConfig::Basic(ZHLN::FVec4{0.35f, 0.6f, 0.9f, 1.0f})
         );
 
-        const auto triggerMesh = ZHLN::GeometryPrimitives::MakeBox(ZHLN::FVec3{1.5f, 0.25f, 1.5f});
-        trigger                = ZHLN::SceneSpawn::Static(
-            ctx, triggerMesh,
+        trigger = ZHLN::SceneSpawn::Static(
+            ctx, fallbackScope, ZHLN::COM::PrimitiveRecipe::Box(ZHLN::FVec3{1.5f, 0.25f, 1.5f}),
             ZHLN::Physics::Box {ZHLN::FVec3{1.5f, 0.25f, 1.5f}},
             ZHLN::SceneSpawn::MeshOptions {.pose = {.position = {0.0, 0.75, 0.0}}},
-            ZHLN::SceneSpawn::EnsureMaterial(ctx, ZHLN::COM::MaterialConfig::Basic(ZHLN::FVec4{0.9f, 0.75f, 0.25f, 1.0f})),
+            ZHLN::COM::MaterialConfig::Basic(ZHLN::FVec4{0.9f, 0.75f, 0.25f, 1.0f}),
             ZHLN::Physics::Sensor {}
         );
         const auto sun = entities.Spawn(
@@ -99,6 +98,10 @@ struct Game {
             engine.RequestClose();
         }
     }
+
+    void Stop(ZHLN::COM::IEngine&) {
+        fallbackScope.Reset();
+    }
 };
 
 int main(int argc, char* argv[]) {
@@ -106,5 +109,6 @@ int main(int argc, char* argv[]) {
         .Title("My First Game")
         .Resolution(1280, 720)
         .AddLayer(Game{})
+        .LoadPlugin("assets", nullptr, false)
         .Main(argc, argv);
 }

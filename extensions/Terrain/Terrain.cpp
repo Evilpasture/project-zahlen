@@ -1,19 +1,24 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 #include "Terrain.hpp"
-#include <Zahlen/COM/IEntities.hpp>
-#include <Zahlen/COM/IGraphicsDevice.hpp>
-#include <Zahlen/Render/MeshUpload.hpp>
-#include <Zahlen/COM/ISimulation.hpp>
+
+#include <Graphics/MeshUpload.hpp>
+#include <Graphics/ResourceScope.hpp>
 #include <Zahlen/Asset/AssetID.hpp>
-#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/COM/IEntities.hpp>
+#include <Zahlen/COM/IEntityLifecycle.hpp>
+#include <Zahlen/COM/IGraphicsDevice.hpp>
+#include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Math/Transform.hpp>
+#include <Zahlen/Render/RenderIDs.hpp>
 #include <algorithm>
 #include <cmath>
 #include <string>
 #include <utility>
+
 namespace ZHLN::Terrain {
 namespace {
 // The graphics device answers in COM::Error; this extension answers in its own
@@ -22,41 +27,117 @@ namespace {
 [[nodiscard]] auto MapComError(const COM::Error /*err*/) noexcept -> Error {
     return Error::UploadFailed;
 }
+
+[[nodiscard]] auto ContainsEntity(COM::Span<const Entity> span, Entity target) noexcept -> bool {
+    for (size_t i = 0; i < span.size; ++i) {
+        if (span.data[i] == target) {
+            return true;
+        }
+    }
+    return false;
+}
 } // namespace
 
 struct System::Impl {
     struct Tile {
-        Entity     entity;
-        Geometry   geometry;
-        CreateInfo  info;
-        MaterialID  materialID;
-        MeshBuffers mesh {};
-        uint64_t   deviceGeneration = 0;
+        Entity        entity;
+        Geometry      geometry;
+        CreateInfo    info;
+        MaterialID    materialID;
+        MeshBuffers   mesh {};
+        ResourceScope resources {};
+        bool          materialTracked = false;
     };
+
     COM::Ref<COM::IEngine> engine;
     std::vector<Tile>      tiles;
-    void                   ReleaseMesh(Tile& tile) {
-        if (engine && tile.mesh.Valid() && tile.deviceGeneration == engine->DeviceGeneration()) {
-            MeshUpload::Destroy(*engine->Graphics(), tile.mesh);
+    uint64_t               cleanupToken    = 0;
+    uint64_t               deviceLostToken = 0;
+
+    static void OnCleanupThunk(void* userdata, COM::Span<const Entity> pendingDestroy, bool clearAll) noexcept {
+        if (userdata != nullptr) {
+            static_cast<Impl*>(userdata)->OnCleanup(pendingDestroy, clearAll);
         }
-        tile.mesh = {};
     }
+
+    static void OnDeviceLostThunk(void* userdata) noexcept {
+        if (userdata != nullptr) {
+            auto* self = static_cast<Impl*>(userdata);
+            if (!self->engine) {
+                return;
+            }
+            for (auto& tile: self->tiles) {
+                (void)self->Refresh(tile);
+            }
+        }
+    }
+
+    void AttachHooks() noexcept {
+        if (!engine) {
+            return;
+        }
+        if (cleanupToken == 0) {
+            if (auto lifecycle = COM::Ref<COM::IEntityLifecycle>::Adopt(engine->Query<COM::IEntityLifecycle>())) {
+                if (const auto tok = lifecycle->AddCleanupCallback(&Impl::OnCleanupThunk, this); tok.HasValue()) {
+                    cleanupToken = tok.Value();
+                }
+            }
+        }
+        if (deviceLostToken == 0) {
+            if (const auto tok = engine->AddDeviceLostCallback(&Impl::OnDeviceLostThunk, this); tok.HasValue()) {
+                deviceLostToken = tok.Value();
+            }
+        }
+    }
+
+    void DetachHooks() noexcept {
+        if (!engine) {
+            cleanupToken    = 0;
+            deviceLostToken = 0;
+            return;
+        }
+        if (cleanupToken != 0) {
+            if (auto lifecycle = COM::Ref<COM::IEntityLifecycle>::Adopt(engine->Query<COM::IEntityLifecycle>())) {
+                lifecycle->RemoveCleanupCallback(cleanupToken);
+            }
+            cleanupToken = 0;
+        }
+        if (deviceLostToken != 0) {
+            engine->RemoveDeviceLostCallback(deviceLostToken);
+            deviceLostToken = 0;
+        }
+    }
+
+    void OnCleanup(COM::Span<const Entity> pendingDestroy, bool clearAll) noexcept {
+        if (clearAll) {
+            // Destroying tiles runs each tile's ResourceScope destructor on the
+            // matching device generation without calling Despawn during ClearAll.
+            tiles.clear();
+            return;
+        }
+        std::erase_if(tiles, [&](const Tile& tile) { return ContainsEntity(pendingDestroy, tile.entity); });
+    }
+
     auto Refresh(Tile& tile) -> std::expected<void, Error> {
-        auto&          entities = *engine->Entities();
-        auto&          graphics = *engine->Graphics();
-        const uint64_t gen      = engine->DeviceGeneration();
-        if (tile.deviceGeneration != gen) {
-            tile.mesh = {};
+        auto& entities = *engine->Entities();
+        auto& graphics = *engine->Graphics();
+        if (!tile.resources.MatchesDevice()) {
+            tile.resources.Reset(*engine);
+            tile.mesh            = {};
+            tile.materialTracked = false;
         }
         if (!tile.mesh.Valid()) {
-            const auto& g     = tile.geometry;
-            tile.mesh = MeshUpload::Upload(
+            const auto& g = tile.geometry;
+            tile.mesh     = MeshUpload::Upload(
                 graphics, MeshUpload::Streams::Unindexed(g.positions, g.frames, g.surfaces),
                 MeshUpload::Options {.buildBLAS = tile.info.buildBLAS}
             );
             if (!tile.mesh.Valid())
                 return std::unexpected(Error::UploadFailed);
-            tile.deviceGeneration = gen;
+            (void)tile.resources.Track(tile.mesh);
+            if (auto* mesh = entities.Get<Components::MeshComponent>(tile.entity)) {
+                mesh->buffers = tile.mesh;
+            }
         }
         const auto* config    = entities.Get<TileComponent>(tile.entity);
         const float roughness = config ? config->roughness : tile.info.roughness;
@@ -64,21 +145,29 @@ struct System::Impl {
         if (!std::isfinite(roughness) || roughness < 0 || roughness > 1 || !std::isfinite(metallic) || metallic < 0 || metallic > 1)
             return std::unexpected(Error::InvalidData);
         COM::MaterialConfig cfg = graphics.FindMaterial(tile.materialID).HasValue()
-                                         ? graphics.FindMaterial(tile.materialID).Value()
-                                         : COM::MaterialConfig::Basic();
-        cfg.roughness = roughness;
-        cfg.metallic  = metallic;
+                                      ? graphics.FindMaterial(tile.materialID).Value()
+                                      : COM::MaterialConfig::Basic();
+        cfg.roughness           = roughness;
+        cfg.metallic            = metallic;
         if (const auto reg = graphics.RegisterMaterial(tile.materialID, cfg); !reg.HasValue())
             return std::unexpected(MapComError(reg.Error()));
+        if (!tile.materialTracked) {
+            (void)tile.resources.Track(tile.materialID);
+            tile.materialTracked = true;
+        }
         return {};
     }
 };
+
 System::System(): _impl(std::make_unique<Impl>()) {
 }
+
 System::~System() {
     Clear();
 }
+
 System::System(System&&) noexcept = default;
+
 auto System::operator=(System&& other) noexcept -> System& {
     if (this != &other) {
         Clear();
@@ -86,6 +175,7 @@ auto System::operator=(System&& other) noexcept -> System& {
     }
     return *this;
 }
+
 void System::Start(COM::IEngine& engine) {
     if (!_impl)
         _impl = std::make_unique<Impl>();
@@ -93,7 +183,9 @@ void System::Start(COM::IEngine& engine) {
         return;
     Clear();
     _impl->engine = COM::Ref<COM::IEngine>(&engine);
+    _impl->AttachHooks();
 }
+
 auto System::Create(Geometry geometry, const CreateInfo& info) -> std::expected<Entity, Error> {
     if (!_impl || !_impl->engine)
         return std::unexpected(Error::NotStarted);
@@ -122,11 +214,11 @@ auto System::Create(Geometry geometry, const CreateInfo& info) -> std::expected<
         .entity     = entity,
         .geometry   = std::move(geometry),
         .info       = info,
-        .materialID = HashMaterialID("host_terrain_mat_" + identity)
+        .materialID = HashMaterialID("host_terrain_mat_" + identity),
+        .resources  = ResourceScope(engine),
     };
     const auto fail = [&](Error error) -> std::expected<Entity, Error> {
-        _impl->ReleaseMesh(tile);
-        engine.Graphics()->UnregisterMaterial(tile.materialID);
+        tile.resources.Reset();
         entities.Despawn(entity);
         return std::unexpected(error);
     };
@@ -151,23 +243,22 @@ auto System::Create(Geometry geometry, const CreateInfo& info) -> std::expected<
     _impl->tiles.push_back(std::move(tile));
     return entity;
 }
+
 auto System::BeforeRender(COM::IEngine& engine, float) -> std::expected<void, Error> {
     if (!_impl || _impl->engine.Get() != &engine)
         return std::unexpected(Error::NotStarted);
     auto& entities = *engine.Entities();
-    auto& graphics = *engine.Graphics();
-    std::erase_if(_impl->tiles, [&](auto& tile) {
-        if (entities.IsAlive(tile.entity) && !entities.Get<Components::PendingDestroy>(tile.entity))
-            return false;
-        _impl->ReleaseMesh(tile);
-        graphics.UnregisterMaterial(tile.materialID);
-        return true;
+    // IEntityLifecycle owns destruction teardown on ClearScene() and ProcessPending();
+    // skip/drop any tile explicitly tagged PendingDestroy before the frame's cleanup pass.
+    std::erase_if(_impl->tiles, [&](const Impl::Tile& tile) {
+        return entities.Get<Components::PendingDestroy>(tile.entity) != nullptr;
     });
     for (auto& tile: _impl->tiles)
         if (auto refreshed = _impl->Refresh(tile); !refreshed)
             return refreshed;
     return {};
 }
+
 auto System::SampleHeightAt(float x, float z) const noexcept -> float {
     if (!_impl || !_impl->engine || !std::isfinite(x) || !std::isfinite(z))
         return 0;
@@ -192,38 +283,39 @@ auto System::SampleHeightAt(float x, float z) const noexcept -> float {
     }
     return 0;
 }
+
 auto System::Size() const noexcept -> size_t {
     return _impl ? _impl->tiles.size() : 0;
 }
+
 void System::Remove(Entity entity) {
     if (!_impl || !_impl->engine)
         return;
     auto& entities = *_impl->engine->Entities();
-    auto& graphics = *_impl->engine->Graphics();
-    std::erase_if(_impl->tiles, [&](auto& tile) {
+    std::erase_if(_impl->tiles, [&](Impl::Tile& tile) {
         if (tile.entity != entity)
             return false;
-        _impl->ReleaseMesh(tile);
-        graphics.UnregisterMaterial(tile.materialID);
+        tile.resources.Reset();
         entities.Despawn(entity);
         return true;
     });
 }
+
 void System::Clear() {
     if (!_impl)
         return;
+    _impl->DetachHooks();
     if (_impl->engine) {
         auto& entities = *_impl->engine->Entities();
-        auto& graphics = *_impl->engine->Graphics();
         for (auto& tile: _impl->tiles) {
-            _impl->ReleaseMesh(tile);
-            graphics.UnregisterMaterial(tile.materialID);
+            tile.resources.Reset();
             entities.Despawn(tile.entity);
         }
     }
     _impl->tiles.clear();
     _impl->engine = {};
 }
+
 void System::Stop(COM::IEngine&) {
     Clear();
 }

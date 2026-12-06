@@ -13,12 +13,14 @@
 #include <VFX/IVfxLayer.hpp>
 #include <VFX/Lightning.hpp>
 
+#include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IPlugin.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
-#include <Zahlen/COM/PluginServices.hpp>
+#include <Zahlen/Core/COM/Ref.hpp>
 #include <new>
 #include <type_traits>
 
@@ -28,7 +30,7 @@ using namespace ZHLN;
 
 class VFXPlugin final : public COM::Implements<VFXPlugin, COM::IAppLayer, VFX::IVfxLayer> {
   public:
-    explicit VFXPlugin(VFX::PluginConfig config, COM::IAssetFileProvider* files) noexcept : _config(config), _files(files) {}
+    explicit VFXPlugin(VFX::PluginConfig config) noexcept : _config(config) {}
 
     // --- COM::IAppLayer ------------------------------------------------------
 
@@ -39,7 +41,11 @@ class VFXPlugin final : public COM::Implements<VFXPlugin, COM::IAppLayer, VFX::I
         if (const auto result = _explosion.Start(*engine); !result) {
             return result.error();
         }
-        _lightning.Start(*engine, _files);
+        COM::Ref<COM::IAssetFileProvider> files {};
+        if (COM::IServiceRegistry* services = engine->Services(); services != nullptr) {
+            files = services->Query<COM::IAssetFileProvider>();
+        }
+        _lightning.Start(*engine, files.Get());
         return COM::Success;
     }
 
@@ -130,9 +136,6 @@ class VFXPlugin final : public COM::Implements<VFXPlugin, COM::IAppLayer, VFX::I
     Explosion::System _explosion {};
     Lightning::System _lightning {};
     VFX::PluginConfig _config {};
-    // The host's provider, from COM::PluginServices: a clip is one virtual-path
-    // read at startup and nothing else here touches a file.
-    COM::IAssetFileProvider* _files = nullptr;
 };
 
 } // namespace
@@ -141,20 +144,15 @@ namespace ZHLN::COM {
 
 ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
     ZHLN::VFX::PluginConfig parsed {};
-    [[maybe_unused]] PluginServices services {};
-    const auto              checked = DispatchInChain<ZHLN::VFX::PluginConfig, PluginServices>(
+    const auto              checked = DispatchInChain<ZHLN::VFX::PluginConfig>(
         config,
-        [&]<typename T>(const T& value) noexcept {
-            if constexpr (std::is_same_v<T, PluginServices>) {
-                services = value;
-            } else {
-                parsed = value;
-            }
+        [&](const ZHLN::VFX::PluginConfig& value) noexcept {
+            parsed = value;
         });
     if (!checked.HasValue()) {
         return checked.Error();
     }
-    auto* instance = new (std::nothrow) VFXPlugin(parsed, services.files);
+    auto* instance = new (std::nothrow) VFXPlugin(parsed);
     if (instance == nullptr) {
         return Error::AllocationFailed;
     }

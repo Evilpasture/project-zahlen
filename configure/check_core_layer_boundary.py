@@ -24,8 +24,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE_ROOTS = (ROOT / "src", ROOT / "include", ROOT / "modules")
-LAYER_ROOTS = (ROOT / "plugins", ROOT / "extensions", ROOT / "gameplay", ROOT / "app")
+LAYER_ROOTS = (ROOT / "toolkit", ROOT / "plugins", ROOT / "extensions", ROOT / "gameplay", ROOT / "app")
 LAYER_INCLUDE_ROOTS = (
+    ROOT / "toolkit",
     ROOT / "app" / "include",
     ROOT / "plugins",
     ROOT / "extensions",

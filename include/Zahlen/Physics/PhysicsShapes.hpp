@@ -60,15 +60,12 @@ struct Plane {
 
 // Borrows `vertices` and `indices` only for the duration of body creation
 // (ShapeCache::Resolve copies into Jolt); the spans must outlive that call.
+// To reuse a triangle-mesh shape across bodies without re-passing vertex spans,
+// call ISimulation::CreateTriangleMeshShape and pass the returned
+// CollisionShapeID directly as a StaticShape / Placed<CollisionShapeID>.
 struct TriangleMesh {
     COM::Span<const FVec3>    vertices {};
     COM::Span<const uint32_t> indices {};
-};
-
-// A pre-cached collision mesh resolved through CollisionAssetResolver at
-// body-creation time; the cache keeps its own snapshot.
-struct MeshAsset {
-    CollisionAssetID id {};
 };
 
 struct HeightField {
@@ -102,7 +99,7 @@ struct Compound {
 // OwnedCompound). Value semantics -- a copy of the variant copies the
 // Placed<T> payload, so appending never repoints an already-stamped node.
 using CompoundChild = std::variant<Placed<Box>, Placed<Sphere>, Placed<Capsule>, Placed<Cylinder>, Placed<Plane>,
-                                   Placed<TriangleMesh>, Placed<MeshAsset>, Placed<Compound>>;
+                                   Placed<TriangleMesh>, Placed<CollisionShapeID>, Placed<Compound>>;
 
 // Stamp one payload as a Compound child node. ChainTypeID strips cv/ref
 // internally, so T is the bare payload type either way.
@@ -172,8 +169,8 @@ template <typename... Shapes>
                         }
                     }
                 }
-            } else if constexpr (std::is_same_v<S, MeshAsset>) {
-                valid = child.shape.id.IsValid();
+            } else if constexpr (std::is_same_v<S, CollisionShapeID>) {
+                valid = child.shape.IsValid();
             } else if constexpr (std::is_same_v<S, Compound>) {
                 valid = ValidateCompound<Shapes...>(child.shape, depth + 1U);
             }
@@ -195,17 +192,6 @@ template <typename... Shapes>
     }
     return Compound {.children = {scratch.data(), scratch.size()}};
 }
-
-// --- Owned geometry (non-wire) -----------------------------------------------
-// Imported prefabs own geometry; spans inside TriangleMesh/Compound point into
-// these vectors, which must outlive the body-creation call.
-struct MeshGeometry {
-    std::vector<FVec3>    vertices;
-    std::vector<uint32_t> indices;
-};
-
-// The returned immutable snapshot pins asset data across cache clears/reloads.
-using CollisionAssetResolver = std::shared_ptr<const MeshGeometry> (*)(void*, CollisionAssetID) noexcept;
 
 // Compile-time compound: the child list lives as a tuple, so CreateBody can
 // stamp a ChainInNode array on the stack and hand Jolt a zero-allocation
@@ -335,8 +321,8 @@ class CompoundBuilder {
         m_children.emplace_back(Placed<TriangleMesh> {shape, position, rotation});
         return *this;
     }
-    auto Add(MeshAsset shape, FVec3 position = {}, Quat rotation = Quat::Identity()) -> CompoundBuilder& {
-        m_children.emplace_back(Placed<MeshAsset> {shape, position, rotation});
+    auto Add(CollisionShapeID shape, FVec3 position = {}, Quat rotation = Quat::Identity()) -> CompoundBuilder& {
+        m_children.emplace_back(Placed<CollisionShapeID> {shape, position, rotation});
         return *this;
     }
     auto Add(Compound shape, FVec3 position = {}, Quat rotation = Quat::Identity()) -> CompoundBuilder& {
@@ -386,7 +372,7 @@ concept DynamicCompoundChild =
 template <typename T>
 concept StaticCompoundChild =
     DynamicCompoundChild<T> || std::same_as<std::remove_cvref_t<T>, Plane> ||
-    std::same_as<std::remove_cvref_t<T>, TriangleMesh> || std::same_as<std::remove_cvref_t<T>, MeshAsset> ||
+    std::same_as<std::remove_cvref_t<T>, TriangleMesh> || std::same_as<std::remove_cvref_t<T>, CollisionShapeID> ||
     FixedCompoundTraits<std::remove_cvref_t<T>>::staticChildren;
 
 template <typename... Children>
@@ -419,14 +405,15 @@ template <typename T>
 concept StaticShape =
     ConvexShape<T> ||
     std::same_as<std::remove_cvref_t<T>, Plane> ||
-    std::same_as<std::remove_cvref_t<T>, TriangleMesh> || std::same_as<std::remove_cvref_t<T>, MeshAsset> ||
+    std::same_as<std::remove_cvref_t<T>, TriangleMesh> || std::same_as<std::remove_cvref_t<T>, CollisionShapeID> ||
     std::same_as<std::remove_cvref_t<T>, HeightField> || std::same_as<std::remove_cvref_t<T>, Compound> ||
     (kIsFixedCompound<T> && FixedCompoundTraits<std::remove_cvref_t<T>>::staticChildren);
 
-static_assert(StaticShape<Box> && DynamicShape<Sphere> && CharacterShape<Capsule> && CharacterShape<Box> &&
-              CharacterShape<Compound>);
-static_assert(!DynamicShape<Plane> && !DynamicShape<TriangleMesh> && !DynamicShape<HeightField>);
-static_assert(!CharacterShape<Plane> && !CharacterShape<TriangleMesh>);
+static_assert(StaticShape<Box> && StaticShape<CollisionShapeID> && DynamicShape<Sphere> &&
+              CharacterShape<Capsule> && CharacterShape<Box> && CharacterShape<Compound>);
+static_assert(!DynamicShape<Plane> && !DynamicShape<TriangleMesh> && !DynamicShape<CollisionShapeID> &&
+              !DynamicShape<HeightField>);
+static_assert(!CharacterShape<Plane> && !CharacterShape<TriangleMesh> && !CharacterShape<CollisionShapeID>);
 
 // FixedCompound follows the child policy at compile time (recursively across
 // nested FixedCompounds): convex children are accepted by every body kind, a
@@ -449,7 +436,7 @@ static_assert(std::is_standard_layout_v<Capsule> && std::is_trivially_copyable_v
 static_assert(std::is_standard_layout_v<Cylinder> && std::is_trivially_copyable_v<Cylinder>);
 static_assert(std::is_standard_layout_v<Plane> && std::is_trivially_copyable_v<Plane>);
 static_assert(std::is_standard_layout_v<TriangleMesh> && std::is_trivially_copyable_v<TriangleMesh>);
-static_assert(std::is_standard_layout_v<MeshAsset> && std::is_trivially_copyable_v<MeshAsset>);
+static_assert(std::is_standard_layout_v<CollisionShapeID> && std::is_trivially_copyable_v<CollisionShapeID>);
 static_assert(std::is_standard_layout_v<HeightField> && std::is_trivially_copyable_v<HeightField>);
 static_assert(std::is_standard_layout_v<Compound> && std::is_trivially_copyable_v<Compound>);
 // Stamped child payloads must be chain-safe. FixedCompound itself is

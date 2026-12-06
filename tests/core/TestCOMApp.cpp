@@ -5,7 +5,11 @@
 #include <Zahlen/App.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
+#include <Zahlen/COM/IEntityLifecycle.hpp>
+#include <Zahlen/COM/IFramePipeline.hpp>
+#include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/COM/IPlugin.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/IState.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Engine/Components.hpp>
@@ -158,6 +162,34 @@ void test_com_app_max_frames_after_tick_and_iapp_layer() {
                                 events.push_back("appAfter@" + std::to_string(engine.CurrentFrame()));
                             })
                             .Run([&](COM::IEngine& engine) {
+                                if (engine.CurrentFrame() == 0) {
+                                    // Negative BorrowRaw ABI checks: unknown ID or drifted contract hash -> nullptr,
+                                    // while typed Borrow<T>() and member subobject borrows succeed.
+                                    const COM::InterfaceID unknownId {.high = 0xDEADBEEF12345678ULL, .low = 0x0123456789ABCDEFULL};
+                                    ExpectTrue(engine.BorrowRaw(unknownId, 0ULL) == nullptr);
+                                    ExpectTrue(engine.BorrowRaw(
+                                        COM::InterfaceIdOf<COM::IEntities>(),
+                                        COM::ContractHashOf<COM::IEntities>() ^ 1ULL
+                                    ) == nullptr);
+                                    ExpectTrue(engine.BorrowRaw(
+                                        COM::InterfaceIdOf<COM::ILogger>(),
+                                        COM::ContractHashOf<COM::ILogger>() ^ 1ULL
+                                    ) == nullptr);
+                                    ExpectTrue(engine.BorrowRaw(
+                                        COM::InterfaceIdOf<COM::IServiceRegistry>(),
+                                        COM::ContractHashOf<COM::IServiceRegistry>() ^ 1ULL
+                                    ) == nullptr);
+                                    ExpectTrue(engine.Borrow<COM::IEntities>() != nullptr);
+                                    ExpectTrue(engine.Borrow<COM::IEntities>() == engine.Entities());
+                                    ExpectTrue(engine.Borrow<COM::IEntityLifecycle>() != nullptr);
+                                    ExpectTrue(engine.Borrow<COM::IFramePipeline>() != nullptr);
+                                    ExpectTrue(engine.Borrow<COM::ILogger>() != nullptr);
+                                    ExpectTrue(engine.Borrow<COM::ILogger>() == engine.Logger());
+                                    ExpectTrue(engine.Borrow<COM::IServiceRegistry>() != nullptr);
+                                    ExpectTrue(engine.Borrow<COM::IServiceRegistry>() == engine.Services());
+                                    auto queriedServices = COM::Ref<COM::IServiceRegistry>::Adopt(engine.Query<COM::IServiceRegistry>());
+                                    ExpectTrue(queriedServices.Get() == engine.Services());
+                                }
                                 events.push_back("update@" + std::to_string(engine.CurrentFrame()));
                             });
     ExpectTrue(pluginDestroyed);

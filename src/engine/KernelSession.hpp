@@ -38,7 +38,6 @@ namespace Renderer {
 class RenderContext;
 } // namespace Renderer
 class AudioContext;
-class AssetManager;
 struct FrameTarget;
 namespace ECS {
 class EventBus;
@@ -100,7 +99,6 @@ class KernelSession {
 
     auto               GetRenderContext() -> Renderer::RenderContext&;
     auto               GetAudioContext() -> AudioContext&;
-    auto               GetAssetManager() -> AssetManager&;
     [[nodiscard]] auto GetConfig() const noexcept -> const EngineConfig&;
 
     // See Engine::HandleDeviceLost: `drainDevice` distinguishes a dead device

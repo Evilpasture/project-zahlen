@@ -29,6 +29,7 @@
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Core/Description.hpp>
 #include <Zahlen/Core/ErrorEnum.hpp>
+#include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
@@ -101,5 +102,12 @@ struct IAssetFileProvider: IObject {
 };
 
 static_assert(AuditInterfaceABI<IAssetFileProvider>(), "IAssetFileProvider violates the COM ABI rules.");
+
+template <>
+struct InterfaceContract<IAssetFileProvider> {
+    [[nodiscard]] static consteval auto Hash() noexcept -> uint64_t {
+        return CombinedContractHash<IAssetFileProvider, IVirtualFile>();
+    }
+};
 
 } // namespace ZHLN::COM

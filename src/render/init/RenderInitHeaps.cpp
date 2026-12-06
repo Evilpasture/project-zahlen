@@ -415,6 +415,10 @@ auto RenderContext::Impl::InitBakeHeapBindings() noexcept -> std::expected<void,
     return {};
 }
 
+auto RenderContext::HasEnvironmentRadiance() const noexcept -> bool {
+    return _impl && _impl->iblPayload.environmentMode != 0;
+}
+
 auto RenderContext::SetEnvironmentRadiance(const EnvironmentRadianceDesc& desc) noexcept -> std::expected<void, ErrorCode> {
     auto* const impl      = _impl.get();
     const bool  hasPixels = !desc.rgba.empty();

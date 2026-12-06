@@ -4,6 +4,7 @@
 #include "TangentGenerator.hpp"
 #include <Image/Image.hpp>
 #include <Zahlen/Math/Math3D.hpp>
+#include <AssetCooking/Meshlet.hpp>
 #include <Zahlen/Render/Meshlet.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
 #include <algorithm>

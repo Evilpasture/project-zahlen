@@ -12,8 +12,10 @@
 #include <Zahlen/COM/HostTypes.hpp>
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Core/COM/ArrayView.hpp>
+#include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
+#include <concepts>
 #include <cstdint>
 #include <expected>
 #include <vector>
@@ -35,10 +37,10 @@ struct IGraphicsDevice;
 struct IEntities;
 struct ISimulation;
 struct IAudioDevice;
-struct IAssetLibrary;
 struct IActionContext;
 struct IState;
 struct IDebugDraw;
+struct IServiceRegistry;
 
 struct IEngine: IObject {
     [[nodiscard]] virtual bool IsRunning() const noexcept = 0;
@@ -50,22 +52,83 @@ struct IEngine: IObject {
     virtual Result<void> Tick(float dt) noexcept = 0;
     virtual void         ClearScene() noexcept   = 0;
 
-    // Borrowed, not retained. These are the same object as this IEngine, so
-    // they live exactly as long as the reference you already hold and must not
-    // be Released. Use Query<T>() / Ref<T>::As<T>() when you want to own one
-    // independently; that path adds a reference the way COM expects.
-    // Borrowed: owned by whoever created the engine (or by the engine
-    // itself when the factory made defaults). Valid while the engine lives.
-    [[nodiscard]] virtual ILogger*         Logger() noexcept     = 0;
-    [[nodiscard]] virtual IGraphicsDevice* Graphics() noexcept   = 0;
-    [[nodiscard]] virtual IEntities*       Entities() noexcept   = 0;
-    [[nodiscard]] virtual ISimulation*     Simulation() noexcept = 0;
-    [[nodiscard]] virtual IAudioDevice*    Audio() noexcept      = 0;
-    [[nodiscard]] virtual IAssetLibrary*   Assets() noexcept     = 0;
-    [[nodiscard]] virtual IActionContext*  Actions() noexcept    = 0;
-    [[nodiscard]] virtual IState*          State() noexcept      = 0;
+    // Borrowed, not retained. Verifies BOTH InterfaceIdOf<Iface>() and the
+    // full transitive closure ContractHashOf<Iface>() (including returned view
+    // interfaces and Span<T> element layouts) without touching the reference
+    // count. Returns nullptr if the interface is unsupported or its ABI
+    // contract has drifted. Must not be Released; use Query<T>() / Ref<T>::As()
+    // when you need an independent owning reference.
+    [[nodiscard]] virtual void* BorrowRaw(InterfaceID id, uint64_t contractHash) noexcept = 0;
 
-    [[nodiscard]] virtual IDebugDraw* Debug() noexcept = 0;
+    template <typename Iface>
+    [[nodiscard]] auto Borrow() noexcept -> Iface* {
+        static_assert(
+            requires { sizeof(Iface); },
+            "Include the subsystem COM header before borrowing this interface."
+        );
+        return static_cast<Iface*>(BorrowRaw(InterfaceIdOf<Iface>(), ContractHashOf<Iface>()));
+    }
+
+    // Deferred-lookup inline accessors preserve IEngine.hpp's minimal forward
+    // declarations while binding each caller to the concrete InterfaceContract
+    // specialization from the subsystem header it includes.
+    template <typename L = ILogger>
+        requires std::same_as<L, ILogger>
+    [[nodiscard]] auto Logger() noexcept -> L* {
+        return Borrow<L>();
+    }
+
+    template <typename G = IGraphicsDevice>
+        requires std::same_as<G, IGraphicsDevice>
+    [[nodiscard]] auto Graphics() noexcept -> G* {
+        return Borrow<G>();
+    }
+
+    template <typename E = IEntities>
+        requires std::same_as<E, IEntities>
+    [[nodiscard]] auto Entities() noexcept -> E* {
+        return Borrow<E>();
+    }
+
+    template <typename S = ISimulation>
+        requires std::same_as<S, ISimulation>
+    [[nodiscard]] auto Simulation() noexcept -> S* {
+        return Borrow<S>();
+    }
+
+    template <typename A = IAudioDevice>
+        requires std::same_as<A, IAudioDevice>
+    [[nodiscard]] auto Audio() noexcept -> A* {
+        return Borrow<A>();
+    }
+
+    template <typename A = IActionContext>
+        requires std::same_as<A, IActionContext>
+    [[nodiscard]] auto Actions() noexcept -> A* {
+        return Borrow<A>();
+    }
+
+    template <typename S = IState>
+        requires std::same_as<S, IState>
+    [[nodiscard]] auto State() noexcept -> S* {
+        return Borrow<S>();
+    }
+
+    template <typename D = IDebugDraw>
+        requires std::same_as<D, IDebugDraw>
+    [[nodiscard]] auto Debug() noexcept -> D* {
+        return Borrow<D>();
+    }
+
+    // Borrowed: engine-owned generic COM service registry. Host code and
+    // plugins register cross-cutting services here and query them across DSO
+    // boundaries. Valid while the engine lives; cleared at teardown before the
+    // engine destroys its internal subsystems.
+    template <typename R = IServiceRegistry>
+        requires std::same_as<R, IServiceRegistry>
+    [[nodiscard]] auto Services() noexcept -> R* {
+        return Borrow<R>();
+    }
 
     // Zero FPS means uncapped. The frame and generation counters are reads,
     // not a way for a host to advance engine or device state.

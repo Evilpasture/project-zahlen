@@ -64,8 +64,7 @@ void PublishLogicComponents(PhysicsContext& physics, ECS::Registry& registry) {
 // Parses one shape node of a creation chain into `built`, applying the
 // validation the creation path used to perform inline. Exactly one
 // shape node must succeed across the whole chain (checked by the caller).
-// A standalone logic world binds no asset resolver, so valid MeshAsset nodes
-// fail here with AssetNotCached.
+// CollisionShapeID presence in ShapeCache is checked after dispatch.
 template <typename NodeT>
 [[nodiscard]] auto ParseShapeNode(const NodeT& node, std::optional<Physics::ShapeVariant>& built) -> Result<void> {
     if constexpr (std::is_same_v<NodeT, Physics::Box>) {
@@ -92,11 +91,9 @@ template <typename NodeT>
             if (index >= node.vertices.size) return Error::InvalidArgument;
         }
         built = node;
-    } else if constexpr (std::is_same_v<NodeT, Physics::MeshAsset>) {
-        if (node.id == CollisionAssetID {}) return Error::InvalidArgument;
-        // A standalone logic world binds no asset resolver, so a
-        // cached-collider node can never resolve here.
-        return Error::AssetNotCached;
+    } else if constexpr (std::is_same_v<NodeT, Physics::CollisionShapeID>) {
+        if (!node.IsValid()) return Error::InvalidArgument;
+        built = node;
     } else if constexpr (std::is_same_v<NodeT, Physics::HeightField>) {
         if (node.sampleCount < 2U || node.worldSize <= 0.0F) return Error::InvalidArgument;
         const size_t totalSamples = static_cast<size_t>(node.sampleCount) * node.sampleCount;
@@ -111,16 +108,20 @@ template <typename NodeT>
     return Success;
 }
 
-[[nodiscard]] auto VerifyCompoundAssets(const Physics::Compound& compound, uint32_t depth = 0U) noexcept -> Result<void> {
+[[nodiscard]] auto VerifyCompoundMeshShapes(
+    const Physics::Compound& compound, const PhysicsContext& physics, uint32_t depth = 0U
+) noexcept -> Result<void> {
     if (depth >= Physics::kMaxCompoundDepth) return Error::InvalidArgument;
     for (size_t index = 0; index < compound.children.size; ++index) {
         Result<void> childRes = Success;
-        (void)Physics::VisitCompoundChild<Physics::MeshAsset, Physics::Compound>(
+        (void)Physics::VisitCompoundChild<Physics::CollisionShapeID, Physics::Compound>(
             compound.children[index], [&]<typename S>(const Physics::Placed<S>& child) {
-                if constexpr (std::is_same_v<S, Physics::MeshAsset>) {
-                    childRes = Error::AssetNotCached;
+                if constexpr (std::is_same_v<S, Physics::CollisionShapeID>) {
+                    if (!physics.HasTriangleMeshShape(child.shape)) {
+                        childRes = Error::AssetNotCached;
+                    }
                 } else if constexpr (std::is_same_v<S, Physics::Compound>) {
-                    childRes = VerifyCompoundAssets(child.shape, depth + 1U);
+                    childRes = VerifyCompoundMeshShapes(child.shape, physics, depth + 1U);
                 }
             });
         if (!childRes.HasValue()) return childRes;
@@ -217,12 +218,11 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
         }
         PublishLogicComponents(Sim(), Registry());
     }
-    [[nodiscard]] ILogger* Logger() noexcept override {
-        return m_logger.Get();
-    }
-    IEntities* Entities() noexcept override;
-    ISimulation* Simulation() noexcept override {
-        return this;
+    [[nodiscard]] void* BorrowRaw(InterfaceID id, uint64_t contractHash) noexcept override {
+        if (id == InterfaceIdOf<ILogger>() && contractHash == ContractHashOf<ILogger>()) {
+            return m_logger.Get();
+        }
+        return this->BorrowDispatch(id, contractHash);
     }
     LogicWorldInfo GetInfo() const noexcept override {
         return LogicWorldInfo {
@@ -294,6 +294,28 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
         return MakeArrayViewCopy<Entity>(matching);
     }
     // ------------------------------------------------------------ ISimulation
+    [[nodiscard]] Result<Physics::CollisionShapeID> CreateTriangleMeshShape(
+        Span<const FVec3> vertices, Span<const uint32_t> indices
+    ) noexcept override {
+        if ((vertices.size > 0 && vertices.data == nullptr) || (indices.size > 0 && indices.data == nullptr)) {
+            return Error::NullArgument;
+        }
+        const auto id = Sim().CreateTriangleMeshShape(
+            std::span<const FVec3>(vertices.data, vertices.size),
+            std::span<const uint32_t>(indices.data, indices.size)
+        );
+        if (!id.IsValid()) {
+            return Error::InvalidArgument;
+        }
+        return id;
+    }
+    [[nodiscard]] bool HasTriangleMeshShape(Physics::CollisionShapeID id) const noexcept override {
+        return Sim().HasTriangleMeshShape(id);
+    }
+    void DestroyTriangleMeshShape(Physics::CollisionShapeID id) noexcept override {
+        Sim().DestroyTriangleMeshShape(id);
+    }
+
     [[nodiscard]] Physics::RaycastResult Raycast(DVec3 origin, FVec3 direction, float maxDistance, Physics::BodyID ignore) const noexcept override {
         return Sim().Raycast(origin, direction, maxDistance, ignore);
     }
@@ -456,7 +478,7 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
 
         const Result<void> chainRes = DispatchInChain<
             Physics::Box, Physics::Sphere, Physics::Capsule, Physics::Cylinder, Physics::Plane, Physics::TriangleMesh,
-            Physics::MeshAsset, Physics::HeightField, Physics::Compound, Physics::Pose,
+            Physics::CollisionShapeID, Physics::HeightField, Physics::Compound, Physics::Pose,
             Physics::SurfaceMaterial, Physics::PhysicsMaterialID, Physics::CollisionFilter, Physics::MovingBroadphase,
             Physics::Sensor>(
             shapeChain, [&]<typename NodeT>(const NodeT& node) -> Result<void> {
@@ -485,6 +507,10 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
             });
         if (!chainRes.HasValue()) return ToComError(chainRes.Error());
         if (shapeNodeCount != 1U || !builtShape.has_value()) return Error::InvalidArgument;
+        if (auto* meshShape = std::get_if<Physics::CollisionShapeID>(&*builtShape); meshShape != nullptr &&
+            !Sim().HasTriangleMeshShape(*meshShape)) {
+            return Error::AssetNotCached;
+        }
 
         return std::visit(
             [&]<typename S>(const S& shape) -> Result<Physics::StaticBodyID> {
@@ -492,10 +518,10 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
                     if constexpr (std::is_same_v<S, Physics::Compound>) {
                         if (!Physics::ValidateCompound<Physics::Box, Physics::Sphere, Physics::Capsule,
                                                       Physics::Cylinder, Physics::Plane, Physics::TriangleMesh,
-                                                      Physics::MeshAsset, Physics::Compound>(shape)) {
+                                                      Physics::CollisionShapeID, Physics::Compound>(shape)) {
                             return Error::InvalidArgument;
                         }
-                        const auto assetCheck = VerifyCompoundAssets(shape);
+                        const auto assetCheck = VerifyCompoundMeshShapes(shape, Sim());
                         if (!assetCheck.HasValue()) return ToComError(assetCheck.Error());
                     }
                     const auto created = Sim().CreateStaticBody(shape, pose, mods);
@@ -750,9 +776,6 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
     bool                                 m_installedSink = false;
 };
 
-IEntities* LogicWorld::Entities() noexcept {
-    return this;
-}
 auto CreateLogicWorldRaw(
     const ChainInNode* configChain,
     ILogger* const     callerLogger,

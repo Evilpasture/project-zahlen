@@ -4,8 +4,9 @@
 #include <TestsFramework.hpp>
 #include "helpers/StudioFixture.hpp"
 #include "helpers/TestScene.hpp"
+#include <Assets/AssetLibrary.hpp>
 #include <Zahlen/COM/IEntities.hpp>
-#include <Zahlen/Render/MeshUpload.hpp>
+#include <Graphics/MeshUpload.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <array>
@@ -51,7 +52,7 @@ struct BSPAssetsSuite {
             auto created = Test::Scene::CreateHostEngine("COM Studio files");
             if (!ExpectTrue(created.has_value())) return {};
             auto  engine = std::move(created->engine);
-            auto& assets = *engine->Assets();
+            auto assetsRef = Assets::EnsureAssetLibrary(*engine); auto& assets = *assetsRef;
             auto& files  = *created->assets;
             auto& graphics = *engine->Graphics();
             SourceAssetDirectory directory;
@@ -104,7 +105,7 @@ struct BSPAssetsSuite {
             auto created = Test::Scene::CreateHostEngine("COM Source assets");
             if (!ExpectTrue(created.has_value())) return {};
             auto  engine = std::move(created->engine);
-            auto& assets = *engine->Assets();
+            auto assetsRef = Assets::EnsureAssetLibrary(*engine); auto& assets = *assetsRef;
             auto& files  = *created->assets;
             Test::GraphicsRollbackProbe graphics(*engine->Graphics());
             SourceAssetDirectory directory;
@@ -139,8 +140,8 @@ struct BSPAssetsSuite {
             auto failed = BSP::UploadStudioAsset(assets, graphics, vfs, data, "studio/rollback", raster);
             ExpectTrue(!failed.has_value());
             if (!failed) ExpectTrue(failed.error() == BSP::Error::InvalidArgument);
-            ExpectEq(graphics.CreatedMeshes(), 1u);
-            ExpectEq(graphics.DestroyedMeshes(), 1u);
+            ExpectEq(graphics.CreatedMeshes(), 4u);
+            ExpectEq(graphics.DestroyedMeshes(), 4u);
             ExpectEq(graphics.CreatedTextures(), 1u);
             ExpectEq(graphics.UnloadedTextures(), 1u);
             ExpectTrue(!assets.HasPrefab(assets.PrefabHash("studio/rollback")));
@@ -187,9 +188,9 @@ struct BSPAssetsSuite {
 
             // Reject contradictory collider policy at the public boundary.
             const std::array<COM::PrefabPartInfo, 1> invalidParts {{{.useBoxForMeshCollider = true}}};
-            const uint64_t invalid = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {
+            const auto invalid = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {
                 .virtualPath = "studio/invalid-collider", .parts = invalidParts}));
-            ExpectTrue(invalid == 0);
+            ExpectTrue(!invalid.HasValue() && invalid.Error() == COM::Error::InvalidArgument);
             ExpectTrue(!assets.HasPrefab(assets.PrefabHash("studio/invalid-collider")));
 
             assets.ClearCache();

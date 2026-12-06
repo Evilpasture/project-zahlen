@@ -5,6 +5,7 @@
 #include <Animation/Components.hpp>
 #include <Animation/IK.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
@@ -209,10 +210,11 @@ void Step(
 void Step(COM::IEngine& engine, Context& anim, float dt) {
     auto* entities = engine.Entities();
     if (entities == nullptr) return;
-    const auto* assets   = engine.Assets();
-    auto*       graphics = engine.Graphics();
-    auto*       sim      = engine.Simulation();
-    Step(*entities, anim, dt, assets, graphics, sim);
+    auto*      services = engine.Services();
+    const auto assets   = services != nullptr ? services->Query<COM::IAssetLibrary>() : COM::Ref<COM::IAssetLibrary> {};
+    auto*      graphics = engine.Graphics();
+    auto*      sim      = engine.Simulation();
+    Step(*entities, anim, dt, assets.Get(), graphics, sim);
 }
 
 } // namespace ZHLN::Animation

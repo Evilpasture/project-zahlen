@@ -7,7 +7,7 @@
 // paths must agree without making mirrored materials double-sided.
 
 #include <Zahlen/Math/Angles.hpp>
-#include <Zahlen/Render/MeshUpload.hpp>
+#include <Graphics/MeshUpload.hpp>
 #include <Zahlen/Math/Transform.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Vec4.hpp>
@@ -24,6 +24,7 @@
 #include <Zahlen/Core/Defer.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Math/Math3D.hpp>
+#include <AssetCooking/Meshlet.hpp>
 #include <Zahlen/Render/Meshlet.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
 #include <Zahlen/Render/Vertex.hpp>
@@ -80,7 +81,12 @@ struct CaptureResult {
                        .color = ZHLN::Math::PackColor(1.0f, 1.0f, 1.0f, 1.0f)};
     }
     constexpr std::array<uint32_t, 6> indices {0, 1, 2, 0, 2, 3};
-    return ZHLN::Test::Scene::UploadIndexedMesh(rc, positions, indices, frames, surfaces);
+    const auto                        built   = ZHLN::BuildMeshlets(indices, positions);
+    auto                              streams = ZHLN::MeshUpload::Streams::From(positions, indices, frames, surfaces);
+    if (!built.Empty() && !built.vertices.empty() && !built.triangles.empty()) {
+        streams = streams.WithMeshlets(built);
+    }
+    return ZHLN::MeshUpload::Upload(rc, streams);
 }
 
 [[nodiscard]] auto Complete(const ZHLN::MeshBuffers& mesh) noexcept -> bool {
@@ -182,6 +188,7 @@ const std::array<ZHLN::FVec3, 5> kCenters {
             ZHLN::Components::TransformComponent {.position = kCenters[i], .rotation = rotation, .scale = scale},
             ZHLN::Components::WorldTransformComponent {.world = world, .previous = world},
             ZHLN::Components::MeshComponent {
+                .buffers = mesh,
                 .meshAsset = meshID,
                 .materialAsset = i < 3 ? oneSidedID : doubleSidedID,
                 .cullRadius = 0.65f,

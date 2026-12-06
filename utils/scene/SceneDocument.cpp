@@ -3,6 +3,8 @@
 #include <print>
 #include "SceneDocument.hpp"
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IAssetLibrary.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/Log.hpp>
 #include <toml/SceneTOML.hpp>
 #include <toml/TOML.hpp>
@@ -50,7 +52,10 @@ auto LoadSceneDocument(
         ZHLN::Log<ZHLN::LogSeverity::Error>("document '{}': {}", path.string(), parsed.error());
         return false;
     }
-    if (const auto valid = Scene::Validate(*engine.Assets(), *parsed); !valid) {
+    const auto assetLibrary = engine.Services() != nullptr
+                                  ? engine.Services()->Query<COM::IAssetLibrary>()
+                                  : COM::Ref<COM::IAssetLibrary> {};
+    if (const auto valid = Scene::Validate(assetLibrary.Get(), *parsed); !valid) {
         ZHLN::Log<ZHLN::LogSeverity::Error>("document dependencies '{}': {}", path.string(), valid.error());
         return false;
     }

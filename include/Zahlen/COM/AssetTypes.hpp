@@ -19,11 +19,6 @@
 namespace ZHLN::COM {
 // Phase 2 COM naming: *Info for chain and nested descriptor values;
 // *View for borrowed callback payloads. AssetSlice is an offset/count helper.
-struct CollisionMeshInfo {
-    CollisionAssetID id {};
-    Span<const FVec3> vertices {};
-    Span<const uint32_t> indices {};
-};
 struct EnvironmentImageCacheInfo {
     StringView key {};
     Extent2D extent {};
@@ -52,11 +47,13 @@ struct PrefabBoundsInfo {
 struct PrefabPartInfo {
     String64 name;
     AssetID meshAsset {};
+    // Registered MaterialID created on IGraphicsDevice (e.g. via CreateMaterial).
+    // Ownership transfers to the cache on successful RegisterPrefab; empty is
+    // permitted for placeholder parts without a GPU material.
     MaterialID materialAsset {};
     // The buffers the importer uploaded. There is no mesh handle in this
     // boundary any more: whoever decoded the geometry owns the result.
     ZHLN::MeshBuffers mesh {};
-    MaterialID defaultMaterial {};
     Mat4x4 localTransform = Mat4x4::Identity();
     uint32_t jointOffset = 0;
     bool isSkinned = false;
@@ -68,7 +65,7 @@ struct PrefabPartInfo {
     float boundingRadius = 1.0f;
     FVec3 localMin {};
     FVec3 localMax {};
-    CollisionAssetID collision {};
+    Physics::CollisionShapeID collision {};
     bool hasBoxCollider = false;
     FVec3 boxHalfExtents {0.5f, 0.5f, 0.5f};
     FVec3 boxCenter {};
@@ -80,7 +77,7 @@ struct PrefabPartInfo {
     // Optional second mesh child, e.g. BSP invisible-but-solid tool faces.
     // Combined with the selected mesh/box fallback as an engine-owned compound;
     // does not enlarge or replace the independent box-collider choice.
-    CollisionAssetID additionalMeshCollision {};
+    Physics::CollisionShapeID additionalMeshCollision {};
     DrawFlags drawFlags = DrawFlags::None;
     AssetSlice csgModifiers {};
 };
@@ -128,11 +125,12 @@ struct PrefabRegistrationInfo {
     Span<const PrefabCSGModifierInfo> csgModifiers {};
 };
 // GPU-only replacement, never a replacement of CPU prefab/animation storage.
-// One entry per cached part, in the original order. Mesh ownership transfers
-// only on success; caller owns everything on failure. Call between frames.
+// One entry per cached part, in the original order. Mesh and material ownership
+// transfers only on success; caller owns everything on failure. Live
+// MeshComponent::buffers and MeshComponent::materialAsset (when not overridden)
+// are rebound directly to the replacement handles. Call between frames.
 struct PrefabPartGPUInfo {
     AssetID meshAsset {};
-    MaterialID materialAsset {};
     // The buffers the importer uploaded. There is no mesh handle in this
     // boundary any more: whoever decoded the geometry owns the result.
     ZHLN::MeshBuffers mesh {};
@@ -168,7 +166,7 @@ template <typename T> inline constexpr bool AssetWireValue = std::is_standard_la
 static_assert(AssetWireValue<PrefabBoundsInfo> && AssetWireValue<PrefabPartBoundsInfo>);
 static_assert(AssetWireValue<PrefabCSGModifierInfo>);
 static_assert(AssetWireValue<PrefabPartGPUInfo> && AssetWireValue<PrefabGPUReplacementInfo>);
-static_assert(AssetWireValue<CollisionMeshInfo> && AssetWireValue<EnvironmentImageCacheInfo>);
+static_assert(AssetWireValue<EnvironmentImageCacheInfo>);
 static_assert(AssetWireValue<AssetSlice> && AssetWireValue<PrefabNodeInfo> && AssetWireValue<PrefabPartInfo>);
 static_assert(AssetWireValue<PrefabJointInfo> && AssetWireValue<PrefabSkeletonInfo> && AssetWireValue<PrefabChannelInfo>);
 static_assert(AssetWireValue<PrefabAnimationInfo> && AssetWireValue<PrefabLightInfo> && AssetWireValue<PrefabRegistrationInfo>);

@@ -328,7 +328,7 @@ auto RunParticlesTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> 
     auto& rc = *engine.Graphics();
 
     constexpr uint32_t kMaxParticles = 20000;
-    ZHLN::TextureID    fireTex       = ZHLN::Test::Scene::MakeNamedTex(rc, "vfx_perf_spark", {64, 64}, GenerateProceduralDecalTexture(64, 255, 200, 50), true);
+    ZHLN::TextureID    fireTex       = ZHLN::Test::Scene::MakeTex(rc, {64, 64}, GenerateProceduralDecalTexture(64, 255, 200, 50), true);
 
     reg.Spawn(
         ZHLN::Components::TransformComponent {.position = ZHLN::FVec3{0.0f, 0.0f, 0.0f}}, ZHLN::Components::ParticleEmitterComponent {
@@ -439,7 +439,7 @@ auto RunDecalsTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> std
     ZHLN::Test::Scene::AddColoredBox(engine, {25.0f, 15.0f, 0.5f}, {0, 7.5, 0}, {0.2f, 0.2f, 0.2f, 1.0f});
 
     auto decalPixels = GenerateProceduralDecalTexture(64, 255, 40, 20);
-    auto decalTex    = ZHLN::Test::Scene::MakeNamedTex(rc, "vfx_perf_decal", {64, 64}, decalPixels, true);
+    auto decalTex    = ZHLN::Test::Scene::MakeTex(rc, {64, 64}, decalPixels, true);
 
     constexpr size_t kDecalCount = 100;
     for (size_t i = 0; i < kDecalCount; ++i) {
@@ -722,7 +722,7 @@ auto RunGrandMasterTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -
     }
 
     // 4. GPU Particle Emitter (10,000 Particles)
-    auto sparkTex = ZHLN::Test::Scene::MakeNamedTex(rc, "vfx_perf_spark", {64, 64}, GenerateProceduralDecalTexture(64, 255, 180, 40), true);
+    auto sparkTex = ZHLN::Test::Scene::MakeTex(rc, {64, 64}, GenerateProceduralDecalTexture(64, 255, 180, 40), true);
     reg.Spawn(
         ZHLN::Components::TransformComponent {.position = ZHLN::FVec3{0.0f, 1.0f, 0.0f}}, ZHLN::Components::ParticleEmitterComponent {
                                                                                             .params =

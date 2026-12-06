@@ -15,17 +15,13 @@
 #include <Zahlen/Physics/PhysicsIDs.hpp>
 #include <Zahlen/Physics/PhysicsValues.hpp>
 namespace ZHLN::COM {
+// Root creation contract: covers only ILogicWorld and ILogger/ILoggerHub.
+// IEntities and ISimulation closures are verified per caller via BorrowRaw.
 [[nodiscard]] consteval auto LogicWorldContractHash() noexcept -> uint64_t {
     return CombinedContractHash<
         ILogicWorld,
-        IEntities,
-        ISimulation,
         ILogger,
-        ILoggerHub,
-        IArrayView<Entity>,
-        IArrayView<Physics::BodyID>,
-        IArrayView<Physics::ContactEvent>,
-        IArrayView<TriggerEvent>>();
+        ILoggerHub>();
 }
 // Accepts PhysicsConfig in `configChain` (or nullptr for defaults) plus an
 // optional caller-owned ILogger* service. Acquires Jolt

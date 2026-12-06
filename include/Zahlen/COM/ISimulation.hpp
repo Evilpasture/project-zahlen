@@ -17,6 +17,7 @@
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Core/COM/ArrayView.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
+#include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/ECS/Entity.hpp>
@@ -48,6 +49,7 @@ struct TriggerEvent {
 
 // The physics vocabulary, checked rather than assumed.
 static_assert(std::is_standard_layout_v<Physics::BodyID> && std::is_trivially_copyable_v<Physics::BodyID>);
+static_assert(std::is_standard_layout_v<Physics::CollisionShapeID> && std::is_trivially_copyable_v<Physics::CollisionShapeID>);
 static_assert(std::is_standard_layout_v<Physics::RaycastResult> && std::is_trivially_copyable_v<Physics::RaycastResult>);
 static_assert(std::is_standard_layout_v<Physics::BodyStateSnapshot> && std::is_trivially_copyable_v<Physics::BodyStateSnapshot>);
 static_assert(std::is_standard_layout_v<Physics::ContactEvent> && std::is_trivially_copyable_v<Physics::ContactEvent>);
@@ -58,6 +60,15 @@ static_assert(std::is_standard_layout_v<DVec3> && std::is_trivially_copyable_v<D
 static_assert(std::is_standard_layout_v<Quat> && std::is_trivially_copyable_v<Quat>);
 
 struct ISimulation : IObject {
+    // Creates an immutable triangle-mesh collision shape inside the physics engine
+    // without retaining CPU vertex/index copies. Destroying the ID drops the
+    // cached slot; live rigid bodies retain their own internal shape reference.
+    [[nodiscard]] virtual Result<Physics::CollisionShapeID> CreateTriangleMeshShape(
+        Span<const FVec3> vertices, Span<const uint32_t> indices
+    ) noexcept = 0;
+    [[nodiscard]] virtual bool HasTriangleMeshShape(Physics::CollisionShapeID id) const noexcept = 0;
+    virtual void               DestroyTriangleMeshShape(Physics::CollisionShapeID id) noexcept = 0;
+
     [[nodiscard]] virtual Physics::RaycastResult Raycast(DVec3 origin, FVec3 direction, float maxDistance,
                                                          Physics::BodyID ignore) const noexcept = 0;
 
@@ -308,5 +319,16 @@ protected:
 };
 
 static_assert(AuditInterfaceABI<ISimulation>(), "ISimulation violates the COM ABI rules.");
+
+template <>
+struct InterfaceContract<ISimulation> {
+    [[nodiscard]] static consteval auto Hash() noexcept -> uint64_t {
+        return CombinedContractHash<
+            ISimulation,
+            IArrayView<Physics::BodyID>,
+            IArrayView<Physics::ContactEvent>,
+            IArrayView<TriggerEvent>>();
+    }
+};
 
 } // namespace ZHLN::COM

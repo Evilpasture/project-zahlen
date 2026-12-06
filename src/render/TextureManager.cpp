@@ -3,8 +3,6 @@
 
 #include "render/RenderLog.hpp"
 #include "render/TextureManager.hpp"
-#include <Zahlen/Asset/AssetID.hpp>
-#include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Core/Reflection/Annotations.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Threading/Mutex.hpp>
@@ -16,8 +14,7 @@
 namespace ZHLN::Renderer {
 
 enum class TextureUploadError : uint8_t {
-    NoPixelData     ZHLN_ANNOTATION(ZHLN::Description<"Texture upload was handed no pixel data"> {}) = 1,
-    HandleCollision ZHLN_ANNOTATION(ZHLN::Description<"Texture name hashes to a reserved or different texture ID"> {}),
+    NoPixelData ZHLN_ANNOTATION(ZHLN::Description<"Texture upload was handed no pixel data"> {}) = 1,
 };
 
 }
@@ -84,92 +81,6 @@ auto TextureManager::UploadUnnamed(const void* pixels, uint32_t width, uint32_t 
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic pop
 #endif
-
-auto TextureManager::Upload(std::string_view identifier, const void* pixels, uint32_t width, uint32_t height, VkFormat format, bool generateMips)
-    -> std::expected<TextureID, ErrorCode> {
-    const uint64_t id         = HashAssetID(identifier).raw;
-    const auto     handle     = TextureID {id};
-    const size_t   texelBytes = TextureTexelBytes(format);
-    const size_t   pixelBytes = static_cast<size_t>(width) * static_cast<size_t>(height) * texelBytes;
-
-    ZHLN::Assert(pixels != nullptr && texelBytes != 0u && pixelBytes > 0, "TextureManager::Upload('{}'): no pixel data for a {}x{} texture", identifier, width, height);
-    if (pixels == nullptr || pixelBytes == 0) {
-        kLog.Warn("Refusing upload '{}': {}x{} with {} pixel data.", identifier, width, height, pixels == nullptr ? "no" : "empty");
-        return std::unexpected(TextureUploadError::NoPixelData);
-    }
-    if (id <= SystemTextures::FlatNormal.raw) {
-        return std::unexpected(TextureUploadError::HandleCollision);
-    }
-
-    const uint64_t pixelHash = Hash64(static_cast<const char*>(pixels), pixelBytes);
-
-    enum class ExistingTexture : uint8_t { Missing, Duplicate, Changed, Collision };
-    const auto stateOf = [&](ZHLN::Optional<const TextureRecord&> existing) -> ExistingTexture {
-        if (!existing) {
-            return ExistingTexture::Missing;
-        }
-        if (!existing->named || existing->identifier != identifier) {
-            return ExistingTexture::Collision;
-        }
-
-        if (existing->gpuBindlessIndex > kFallbackNormalTextureIndex && existing->format == format && existing->width == width && existing->height == height &&
-            existing->pixelHash == pixelHash) {
-            return ExistingTexture::Duplicate;
-        }
-        return ExistingTexture::Changed;
-    };
-    const auto initialState = Lock(_mutex, [&] { return stateOf(_textures.Find(id)); });
-    if (initialState == ExistingTexture::Collision) {
-        return std::unexpected(TextureUploadError::HandleCollision);
-    }
-    if (initialState == ExistingTexture::Duplicate) {
-        return handle;
-    }
-
-    auto uploaded = Upload2D(pixels, width, height, format, generateMips);
-    if (!uploaded) {
-        return std::unexpected(uploaded.error());
-    }
-
-    std::optional<uint32_t> oldSlot;
-    const auto              committedState = Lock(_mutex, [&] {
-        const auto previous = _textures.Find(id);
-        const auto state    = stateOf(previous);
-        if (state == ExistingTexture::Collision || state == ExistingTexture::Duplicate) {
-            return state;
-        }
-        if (state == ExistingTexture::Changed) {
-            oldSlot = previous->gpuBindlessIndex;
-            Log(
-                "Texture '{}' re-uploaded with different contents ({}x{} -> {}x{}); retiring bindless slot {}.", identifier, previous->width,
-                previous->height, width, height, *oldSlot
-            );
-        }
-        _textures.Insert(
-            id, TextureRecord {
-                    .textureID           = handle,
-                    .identifier       = std::string(identifier),
-                    .named            = true,
-                    .format           = format,
-                    .width            = width,
-                    .height           = height,
-                    .pixelHash        = pixelHash,
-                    .gpuBindlessIndex = *uploaded
-                }
-        );
-        return state;
-    });
-
-    if (committedState == ExistingTexture::Collision || committedState == ExistingTexture::Duplicate) {
-        ReleaseSlot(*uploaded);
-        if (committedState == ExistingTexture::Collision) {
-            return std::unexpected(TextureUploadError::HandleCollision);
-        }
-    } else if (oldSlot) {
-        ReleaseSlot(*oldSlot);
-    }
-    return handle;
-}
 
 auto TextureManager::RegisterAnonymous(uint32_t bindlessIndex, VkFormat format, uint32_t width, uint32_t height) -> TextureID {
     return Lock(_mutex, [&] {

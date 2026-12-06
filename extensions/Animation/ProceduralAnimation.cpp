@@ -20,6 +20,7 @@ module;
 #include <Animation/PrefabRig.hpp>
 #include <CharacterController/CharacterComponents.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/IDebugDraw.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
@@ -1675,9 +1676,10 @@ void ProceduralAnimation::Step(COM::IEngine& engine, Animation::Context& anim, f
     if (entities == nullptr)
         return;
     const auto* sim      = engine.Simulation();
-    const auto* assets   = engine.Assets();
+    auto*       services = engine.Services();
+    const auto  assets   = services != nullptr ? services->Query<COM::IAssetLibrary>() : COM::Ref<COM::IAssetLibrary> {};
     auto*       graphics = engine.Graphics();
-    Step(*entities, anim, dt, sim, assets, graphics);
+    Step(*entities, anim, dt, sim, assets.Get(), graphics);
 }
 
 void ProceduralAnimation::ResolveModelTransforms(RigBoneMap& boneMap) noexcept {

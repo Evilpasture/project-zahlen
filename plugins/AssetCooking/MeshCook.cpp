@@ -6,6 +6,7 @@
 #include <Zahlen/Render/CookedFormats.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Math3D.hpp>
+#include <AssetCooking/Meshlet.hpp>
 #include <Zahlen/Render/Meshlet.hpp>
 #include <cmath>
 #include <cstdio>

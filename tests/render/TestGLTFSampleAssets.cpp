@@ -13,6 +13,7 @@
 // (an A/B capture against the empty scene differs). No pixel goldens, no
 // absolute counts: a fidelity improvement must not fail this suite.
 
+#include <Assets/AssetLibrary.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
@@ -138,7 +139,7 @@ struct GLTFSampleAssetsTestSuite {
                 return std::unexpected(SampleAssetsError::EngineInitFailed);
             }
             auto& rc = *engine->Graphics();
-            auto& assets = *engine->Assets();
+            auto assetsRef = ZHLN::Assets::EnsureAssetLibrary(*engine); auto& assets = *assetsRef;
             ZHLN::Test::Headless::DisableAA(*engine);
 
             // Fidelity import units: authored linear emission, full texture

@@ -102,12 +102,4 @@ void Release(Engine& engine, Components::SkeletalMeshComponent& component) {
     component.scratchVertexCount = 0;
 }
 
-void Release(Engine& engine, Components::MorphTargetComponent& component) {
-    if (component.morphDeltaCount > 0) {
-        engine.Render().FreeMorphDeltas(component.offset, component.morphDeltaCount);
-        component.offset          = 0;
-        component.morphDeltaCount = 0;
-    }
-}
-
 } // namespace ZHLN::SceneResources

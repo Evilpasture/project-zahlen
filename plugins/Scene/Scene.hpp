@@ -8,6 +8,7 @@
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
+#include <Zahlen/COM/ISceneResourceCache.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
@@ -195,11 +196,12 @@ struct InstantiateOptions {
 };
 
 [[nodiscard]] auto Validate(const COM::IAssetLibrary& assets, const Document& description) -> std::expected<void, SceneError>;
+[[nodiscard]] auto Validate(const COM::IAssetLibrary* assets, const Document& description) -> std::expected<void, SceneError>;
 
 // Uncached prefabs are loaded on demand through `importers`, the host's importer
 // registry, which opens the path on the host's provider and registers the prefab
-// in `assets`. There is no fallback: the engine cannot open a path, so a caller
-// that has no registry has nothing to instantiate through.
+// in `assets`. Prefab-free documents succeed even when `IAssetLibrary` or
+// `importers` is absent; already-cached prefabs succeed when `importers` is null.
 [[nodiscard]] auto Instantiate(
     COM::IEngine&         engine,
     const Document&       description,
@@ -207,13 +209,20 @@ struct InstantiateOptions {
     InstantiateOptions    options   = {}
 ) -> std::expected<Instance, SceneError>;
 [[nodiscard]] auto Instantiate(
-    COM::IEntities&       entities,
-    COM::IAssetLibrary&   assets,
-    COM::IGraphicsDevice& graphics,
-    COM::ISimulation&     simulation,
+    COM::IEngine&         engine,
     const Document&       description,
-    COM::IAssetImporters& importers,
-    InstantiateOptions    options = {}
+    COM::IAssetImporters* importers,
+    InstantiateOptions    options   = {}
+) -> std::expected<Instance, SceneError>;
+[[nodiscard]] auto Instantiate(
+    COM::IEntities&           entities,
+    COM::IAssetLibrary&       assets,
+    COM::IGraphicsDevice&     graphics,
+    COM::ISimulation&         simulation,
+    const Document&           description,
+    COM::IAssetImporters&     importers,
+    InstantiateOptions        options       = {},
+    COM::ISceneResourceCache* resourceCache = nullptr
 ) -> std::expected<Instance, SceneError>;
 
 [[nodiscard]] auto Extract(COM::IEngine& engine) -> Document;

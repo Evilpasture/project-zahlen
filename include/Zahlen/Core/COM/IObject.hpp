@@ -26,6 +26,15 @@
 
 namespace ZHLN::COM {
 
+// Extension point for wire-view types (e.g. Span<T>) whose fixed layout stores
+// a raw pointer to contiguous elements of type T. Returning a non-void pointee
+// causes ComputeWireContractHash to fold the element's recursive wire contract
+// hash so changing a field inside T invalidates interface signature hashes.
+template <typename T>
+struct WirePointeeTrait {
+    using type = void;
+};
+
 // Hash inline values recursively. Pointer fields have a wire representation
 // and a declared type, but do not recursively own the pointed-to object.
 template <typename T>
@@ -46,6 +55,10 @@ template <typename T>
                       static_cast<std::size_t>(std::is_rvalue_reference_v<T>));
     if constexpr (!std::is_void_v<Bare>) {
         HashCombine(hash, Reflect::LayoutHash<Bare>());
+        using Pointee = typename WirePointeeTrait<Bare>::type;
+        if constexpr (!std::is_void_v<Pointee>) {
+            HashCombine(hash, WireContractHash<Pointee>());
+        }
         if constexpr (std::is_enum_v<Bare>) {
             HashCombine(hash, WireContractHash<std::underlying_type_t<Bare>>());
         } else if constexpr (std::is_bounded_array_v<Bare>) {

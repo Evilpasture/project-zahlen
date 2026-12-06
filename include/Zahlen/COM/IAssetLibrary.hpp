@@ -13,7 +13,7 @@
 //
 // This library generates no geometry. There is no primitive spawn here and no
 // shape descriptor: a caller that wants a box builds the box's vertices
-// (<Zahlen/Render/GeometryPrimitives.hpp>), uploads the streams through
+// (<Geometry/GeometryPrimitives.hpp>), uploads the streams through
 // COM::IGraphicsDevice::UploadMesh, and composes the entity itself, exactly as
 // it would for an imported asset. What stays here is the cache and the prefab
 // instancer, which only ever copies what it was handed.
@@ -25,23 +25,12 @@
 // only ever sees the registered result. That is why a prefab is named by hash:
 // the hash is the cache key, and computing it from a path is the host's job.
 //
-// Handles, not results. Every member here that could be written as
-// `Result<Handle>` returns the handle itself, and the miss is the handle's own
-// invalid state -- `Entity {}`, an empty entity span, a null raw pointer, a
-// zero hash. Callers ask `if (!entity)`, the same way
-// they already treat any other ID in the engine, instead of threading an error
-// code through their own signatures for a case they cannot act on differently.
-// Nothing is lost when it does fail: COM::IAssetLibrary is the only place that
-// decides *why*, and it records that detail in the engine's error sink
-// (m_errors->RecordDetail, channel Engine.Assets) before returning the invalid
-// handle, so a diagnostic is still one `--log` away.
-//
-// Handles are identifiers into engine-owned state, not owned resources: the
-// world owns the entity, the prefab cache owns the mesh, the rig is refcounted
-// by the cache. Dropping one frees nothing and breaks nothing, so no member
-// of IAssetLibrary is `[[nodiscard]]` -- a caller that does not care where it goes
-// just does not keep it. Same for the verdict returns (Option<T>, bool, the
-// cache-mutator uint64_t): the reason for a refusal is already in the sink.
+// Queries and spawn calls return handles/options directly (`Entity {}`, an
+// empty entity span, a null raw pointer, `std::nullopt`) because callers
+// branch only on presence. Cache mutators that validate caller-authored GPU
+// registrations (`RegisterPrefab`, `ReplacePrefabGPUResources`) return typed
+// `COM::Result<uint64_t>` so validation failures propagate explicitly without
+// relying on an engine-internal error sink.
 
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/COM/AssetTypes.hpp>
@@ -51,6 +40,7 @@
 #include <Zahlen/Physics/PhysicsIDs.hpp>
 #include <Zahlen/Core/COM/ArrayView.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
+#include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
@@ -77,7 +67,6 @@ concept PrefabVisualSlice =
     std::same_as<std::remove_cvref_t<T>, Physics::Pose> ||
     std::same_as<std::remove_cvref_t<T>, DrawFlags> ||
     std::same_as<std::remove_cvref_t<T>, ZHLN::MaterialID> ||
-    std::same_as<std::remove_cvref_t<T>, MaterialConfig> ||
     std::same_as<std::remove_cvref_t<T>, PrefabSpawnFlags>;
 
 template <typename T>
@@ -197,34 +186,30 @@ struct IAssetLibrary : IObject {
     // cleared or the engine is destroyed. Empty when the key is unknown.
     virtual Span<const float> EnvironmentPixels(StringView key) const noexcept = 0;
 
+    // Unloads a single cached prefab, releasing its owned GPU buffers, morph
+    // delta slices, default material bindings (when on the current device
+    // generation), and any triangle-mesh collision shapes no longer referenced
+    // by another cached prefab. Returns false if `hash` is not cached.
+    virtual bool UnloadPrefab(uint64_t hash) noexcept = 0;
     virtual void ClearCache() noexcept = 0;
-    // False when the chain is malformed or the cache refused the mesh.
-    virtual bool CacheCollisionMesh(const ChainInNode* chain) noexcept = 0;
-    // Borrowed collision spans remain valid until cache replacement/clear or
-    // destruction; never retain them across those operations.
-    virtual Option<CollisionMeshInfo> GetCollisionMesh(CollisionAssetID id) const noexcept = 0;
     virtual bool CacheEnvironmentImage(const ChainInNode* chain) noexcept = 0;
     virtual Option<EnvironmentImageCacheInfo> GetEnvironmentImage(StringView key) const noexcept = 0;
-    // Copies flat data. Cached prefab GPU resources become cache-owned.
-    // Do not destroy transferred mesh resources independently after success.
-    // Zero when the chain did not describe a registrable prefab.
-    virtual uint64_t RegisterPrefab(const ChainInNode* chain) noexcept = 0;
+    // Copies flat data. Cached prefab GPU resources (buffers, morph ranges, and
+    // registered part materialAsset handles) become cache-owned on success.
+    // Do not destroy transferred resources independently after success.
+    virtual Result<uint64_t> RegisterPrefab(const ChainInNode* chain) noexcept = 0;
 
-    // Validates every part before replacing aliases/retiring old buffers.
-    // CPU nodes, colliders, animations and prefab address remain unchanged.
-    // Live morph offsets/scratch buffers are rebound; animated weights and
-    // joint palette offsets are retained. Returns the new monotonic revision,
-    // or zero when validation rejected the prefab.
-    virtual uint64_t ReplacePrefabGPUResources(const ChainInNode* chain) noexcept = 0;
+    // Validates every part before rebinding live MeshComponents and retiring
+    // old GPU resources. CPU nodes, colliders, animations and prefab address
+    // remain unchanged. Live buffers, un-overridden materialAsset IDs, morph
+    // offsets and scratch buffers are rebound; animated weights and joint
+    // palette offsets are retained. Returns the new monotonic revision.
+    virtual Result<uint64_t> ReplacePrefabGPUResources(const ChainInNode* chain) noexcept = 0;
 
     // --- Ergonomics: compiled in the consumer's TU, never in the library ---
 
     auto MaterialHash(StringView name) const noexcept -> MaterialID {
         return MaterialID {AssetHash(name).raw};
-    }
-
-    auto CollisionAssetHash(StringView name) const noexcept -> CollisionAssetID {
-        return CollisionAssetID {AssetHash(name).raw};
     }
 
     // Cache conveniences, not file seams: both work from a hash the caller
@@ -292,5 +277,16 @@ protected:
 };
 
 static_assert(AuditInterfaceABI<IAssetLibrary>(), "IAssetLibrary violates the COM ABI rules.");
+
+template <>
+struct InterfaceContract<IAssetLibrary> {
+    [[nodiscard]] static consteval auto Hash() noexcept -> uint64_t {
+        return CombinedContractHash<
+            IAssetLibrary,
+            IPrefabRig,
+            IArrayView<char>,
+            IArrayView<Entity>>();
+    }
+};
 
 } // namespace ZHLN::COM

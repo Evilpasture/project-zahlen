@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "TestsFramework.hpp"
+#include <AssetCooking/Meshlet.hpp>
 #include <Zahlen/Render/Meshlet.hpp>
 #include <Zahlen/Render/Vertex.hpp>
 #include <cmath>

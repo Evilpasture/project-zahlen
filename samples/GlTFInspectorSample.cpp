@@ -12,6 +12,8 @@
 #include <Camera/TargetCamera.hpp>
 #include <CommandLine/CommandLine.hpp>
 #include <Signal/CrashHandler.hpp>
+#include <Assets/AssetLibrary.hpp>
+#include <Assets/SceneResourceCache.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
@@ -21,7 +23,7 @@
 #include <Zahlen/ConfigCli.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Engine/SceneSpawn.hpp>
+#include <SceneSpawn/SceneSpawn.hpp>
 #include <Zahlen/Engine/Clock.hpp>
 #include <FileSystem/Paths.hpp>
 #include <UI/GUI.hpp>
@@ -111,7 +113,7 @@ struct InspectorState {
         }
         for (const auto& warning : doc->warnings)
             ZHLN::Log<ZHLN::LogSeverity::Warning>("glTF: {}", warning);
-        auto uploaded = ZHLN::GLTF::Upload(*engine->Assets(), *engine->Graphics(), *doc);
+        auto uploaded = ZHLN::GLTF::Upload(*ZHLN::Assets::EnsureAssetLibrary(*engine), *engine->Graphics(), *doc);
         if (!uploaded) {
             status = "Failed to upload: " + std::string(path);
             ZHLN::Log<ZHLN::LogSeverity::Error>("{}: {}", status, uploaded.error());
@@ -119,7 +121,7 @@ struct InspectorState {
         }
         ClearModel();
         const bool animated = !doc->animations.empty();
-        spawned = engine->Assets()->Instantiate(
+        spawned = ZHLN::Assets::EnsureAssetLibrary(*engine)->Instantiate(
             uploaded->hash,
             animated ? ZHLN::COM::PrefabSpawnFlags::Animate : ZHLN::COM::PrefabSpawnFlags::None
         );
@@ -133,7 +135,7 @@ struct InspectorState {
 
         ZHLN::FVec3 bmin {-1.0f, -1.0f, -1.0f};
         ZHLN::FVec3 bmax {1.0f, 1.0f, 1.0f};
-        if (const auto b = engine->Assets()->GetPrefabBounds(uploaded->hash); b.HasValue() && b.Value().hasParts) { bmin = b.Value().min; bmax = b.Value().max; }
+        if (const auto b = ZHLN::Assets::EnsureAssetLibrary(*engine)->GetPrefabBounds(uploaded->hash); b.HasValue() && b.Value().hasParts) { bmin = b.Value().min; bmax = b.Value().max; }
         const ZHLN::FVec3 center = (bmin + bmax) * 0.5f;
         const float radius = std::max((bmax - bmin).Length() * 0.5f, 0.5f);
 
@@ -240,9 +242,9 @@ auto main(int argc, char* argv[]) -> int {
 #endif
 
     // Default studio sun + floor so any dropped model reads immediately.
-    const auto studioFloor = ZHLN::GeometryPrimitives::MakePlane(24.0f);
-    ZHLN::SceneSpawn::Visual(
-        ZHLN::SceneSpawn::CtxOf(*engine), studioFloor,
+    (void)ZHLN::Assets::EnsureSceneResourceCache(*engine);
+    (void)ZHLN::SceneSpawn::Visual(
+        ZHLN::SceneSpawn::CtxOf(*engine), ZHLN::COM::PrimitiveRecipe::Plane(24.0f),
         ZHLN::SceneSpawn::MeshOptions {}, ZHLN::COM::MaterialConfig::Basic(ZHLN::FVec4 {0.22f, 0.24f, 0.28f, 1.0f})
     );
     engine->Entities()->Spawn(

@@ -231,31 +231,22 @@ class RenderContext {
     // The descriptor index a handle maps to is draw-submission business and
     // stays inside; nothing out here can ask for it.
 
-    // Unnamed uploads each get a fresh handle; release it with UnloadTexture.
+    // Each upload allocates a fresh handle; release it with UnloadTexture.
+    // String-keyed deduplication lives above the device in COM::ITextureCache.
     [[nodiscard]] auto CreateTexture(std::span<const std::byte> rgba, Extent2D extent, bool isSRGB = true, bool generateMips = true)
         -> std::expected<TextureID, ErrorCode>;
-    // A name gives repeat uploads a stable identity and deduplicates identical pixels.
-    [[nodiscard]] auto
-        CreateTexture(std::string_view name, std::span<const std::byte> rgba, Extent2D extent, bool isSRGB = true, bool generateMips = true) -> std::expected<TextureID, ErrorCode>;
     [[nodiscard]] auto CreateTextureCube(std::array<std::span<const std::byte>, 6> faces, uint32_t faceSize) -> std::expected<TextureID, ErrorCode>;
     // Linear RGBA16F upload for authored radiance fields such as Source VRAD.
     // Mip generation is opt-in because most initial imported lightmaps use
     // exact luxel filtering with atlas gutters at mip zero.
     [[nodiscard]] auto CreateTextureHDR(
-        std::string_view name, std::span<const std::byte> rgba16f, Extent2D extent, bool generateMips = false
+        std::span<const std::byte> rgba16f, Extent2D extent, bool generateMips = false
     ) -> std::expected<TextureID, ErrorCode>;
     template <typename T, size_t SpanExtent>
         requires std::is_trivially_copyable_v<T>
     [[nodiscard]] auto CreateTexture(std::span<T, SpanExtent> pixels, Extent2D extent, bool isSRGB = true, bool generateMips = true)
         -> std::expected<TextureID, ErrorCode> {
         return CreateTexture(std::span<const std::byte> {std::as_bytes(pixels)}, extent, isSRGB, generateMips);
-    }
-    template <typename T, size_t SpanExtent>
-        requires std::is_trivially_copyable_v<T>
-    [[nodiscard]] auto CreateTexture(
-        std::string_view name, std::span<T, SpanExtent> pixels, Extent2D extent, bool isSRGB = true, bool generateMips = true
-    ) -> std::expected<TextureID, ErrorCode> {
-        return CreateTexture(name, std::span<const std::byte> {std::as_bytes(pixels)}, extent, isSRGB, generateMips);
     }
     void UnloadTexture(TextureID handle);
 
@@ -297,6 +288,7 @@ class RenderContext {
     [[nodiscard]] std::expected<CapturedFrame, ErrorCode> CaptureFrame() noexcept;
 
     [[nodiscard]] std::expected<void, ErrorCode> SetEnvironmentRadiance(const EnvironmentRadianceDesc& desc) noexcept;
+    [[nodiscard]] bool                           HasEnvironmentRadiance() const noexcept;
 
     void ClearDrawQueues() noexcept;
 

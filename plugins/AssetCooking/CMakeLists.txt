@@ -1,6 +1,24 @@
 # Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+# Dedicated meshlet partitioning helper (Zahlen::Meshlet). Kept separate from
+# zahlen_asset_cooking so runtime importers (glTF, BSP, Terrain) can partition
+# geometry without pulling in stb_truetype, zahlen_image, or zahlen_filesystem.
+add_library(zahlen_meshlet STATIC Meshlet.cpp)
+add_library(Zahlen::Meshlet ALIAS zahlen_meshlet)
+set_target_properties(zahlen_meshlet PROPERTIES
+    CXX_STANDARD 26
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
+    POSITION_INDEPENDENT_CODE ON
+)
+target_include_directories(zahlen_meshlet PUBLIC ${PROJECT_SOURCE_DIR}/plugins)
+target_link_libraries(zahlen_meshlet
+    PUBLIC zahlen_engine
+    PRIVATE meshoptimizer zahlen_warnings
+)
+zahlen_enable_reflection(zahlen_meshlet)
+
 # Offline/host-side codecs and bakers: the single reusable cooking library
 # (Zahlen::AssetCooking). Configured from plugins/CMakeLists.txt, or from
 # the root when only the cooker CLI is enabled -- never from AssetPipeline.
@@ -37,7 +55,7 @@ target_link_libraries(zahlen_asset_cooking PRIVATE zahlen_image)
 # still comes from the .so, exactly once. PUBLIC because RadianceDecoder.hpp
 # takes a const FS::VirtualFileSystem&.
 target_link_libraries(zahlen_asset_cooking
-    PUBLIC zahlen_engine zahlen_filesystem
+    PUBLIC zahlen_engine zahlen_filesystem zahlen_meshlet
     PRIVATE zahlen_warnings
 )
 

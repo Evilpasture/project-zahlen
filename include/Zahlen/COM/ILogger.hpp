@@ -155,6 +155,12 @@ template <ChainPayload... SinkTs>
 // ZHLN::GetLogSink() is what a host saves to restore it. ILogger itself has no
 // AsSink member -- the interface stays a pure vtable.
 
+template <>
+struct InterfaceContract<ILogger> {
+    [[nodiscard]] static consteval auto Hash() noexcept -> uint64_t {
+        return CombinedContractHash<ILogger, ILoggerHub>();
+    }
+};
 
 } // namespace ZHLN::COM
 

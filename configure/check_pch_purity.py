@@ -48,7 +48,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 # Include roots, most public first. A first-party include is resolved against
 # these in order; the first hit decides what it is.
-PUBLIC_ROOTS = (ROOT / "include", ROOT / "app" / "include")
+PUBLIC_ROOTS = (ROOT / "include", ROOT / "toolkit", ROOT / "app" / "include")
 PRIVATE_ROOT = ROOT / "src"
 
 # The shared bottom layer: never a PCH dependency, directly or transitively.

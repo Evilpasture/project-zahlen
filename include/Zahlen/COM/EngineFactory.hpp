@@ -19,22 +19,10 @@
 // caller-allocated struct, and accidental layout edits to a shipped slice fail
 // cleanly with Error::LayoutMismatch.
 
-#include <Zahlen/COM/Types.hpp>
-#include <Zahlen/COM/IActionContext.hpp>
-#include <Zahlen/COM/IAssetImporter.hpp>
-#include <Zahlen/COM/IAssetLibrary.hpp>
-#include <Zahlen/COM/IAudioDevice.hpp>
-#include <Zahlen/COM/IDebugDraw.hpp>
 #include <Zahlen/COM/IEngine.hpp>
-#include <Zahlen/COM/IEntities.hpp>
-#include <Zahlen/COM/IFramePipeline.hpp>
-#include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ILogger.hpp>
-#include <Zahlen/COM/ISimulation.hpp>
-#include <Zahlen/COM/IState.hpp>
 #include <Zahlen/COM/LoggerTypes.hpp>
-#include <Zahlen/Render/GraphicsSettings.hpp>
-#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Common.h>
 #include <Zahlen/Config.hpp>
 #include <Zahlen/Core/COM/ArrayView.hpp>
@@ -44,9 +32,6 @@
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/LogLevel.hpp>
 #include <Zahlen/Core/String.hpp>
-#include <Zahlen/ECS/Entity.hpp>
-#include <Zahlen/Physics/PhysicsIDs.hpp>
-#include <Zahlen/Physics/PhysicsValues.hpp>
 
 #include <cstdint>
 #include <expected>
@@ -54,32 +39,16 @@
 
 namespace ZHLN::COM {
 
+// Root creation contract: covers only IEngine and the interfaces directly
+// reachable from its own virtual signatures. Subsystem capabilities are
+// verified lazily and independently per plugin/caller via IEngine::BorrowRaw.
 [[nodiscard]] consteval auto EngineContractHash() noexcept -> uint64_t {
     return CombinedContractHash<
         IEngine,
-        IGraphicsDevice,
-        ICapturedFrame,
-        IMaterialView,
-        IEntities,
-        ISimulation,
-        IAudioDevice,
-        IAssetLibrary,
-        IVirtualFile,
-        IPrefabRig,
-        IAssetImporter,
-        IActionContext,
-        IState,
-        IDebugDraw,
-        IFramePipeline,
         ILogger,
         ILoggerHub,
         IArrayView<WindowID>,
-        IArrayView<char>,
-        IArrayView<Entity>,
-        IArrayView<Physics::BodyID>,
-        IArrayView<Physics::ContactEvent>,
-        IArrayView<TriggerEvent>,
-        IArrayView<SettingEntry>>();
+        IArrayView<char>>();
 }
 
 struct AppConfig {

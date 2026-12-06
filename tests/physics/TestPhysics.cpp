@@ -308,23 +308,53 @@ struct PhysicsTestSuite {
                 ZHLN::Physics::Capsule {}, ZHLN::Physics::Pose {}, ZHLN::Physics::CharacterBody {}));
             ZHLN::Test::ExpectTrue(!charDupPose.HasValue() && charDupPose.Error() == ZHLN::COM::Error::DuplicateExtension);
 
-            // Top-level and nested MeshAsset validation: Invalid ID -> InvalidArgument, uncached valid ID -> AssetNotCached.
-            const auto badTopMesh = sim.CreateStaticBody(ZHLN::Physics::MeshAsset {.id = {}});
+            // Top-level and nested CollisionShapeID validation: Invalid ID -> InvalidArgument, unknown valid ID -> AssetNotCached.
+            const auto badTopMesh = sim.CreateStaticBody(ZHLN::Physics::CollisionShapeID {});
             ZHLN::Test::ExpectTrue(!badTopMesh.HasValue() && badTopMesh.Error() == ZHLN::COM::Error::InvalidArgument);
 
-            const auto uncachedTopMesh = sim.CreateStaticBody(ZHLN::Physics::MeshAsset {.id = ZHLN::CollisionAssetID {99u}});
+            const auto uncachedTopMesh = sim.CreateStaticBody(ZHLN::Physics::CollisionShapeID {99u});
             ZHLN::Test::ExpectTrue(!uncachedTopMesh.HasValue() && uncachedTopMesh.Error() == ZHLN::COM::Error::AssetNotCached);
 
             const auto invalidNestedCompound = ZHLN::Physics::MakeCompound(
-                ZHLN::Physics::Placed {ZHLN::Physics::MeshAsset {.id = {}}});
+                ZHLN::Physics::Placed {ZHLN::Physics::CollisionShapeID {}});
             const auto badNestedRes = sim.CreateStaticBody(invalidNestedCompound);
             ZHLN::Test::ExpectTrue(!badNestedRes.HasValue() && badNestedRes.Error() == ZHLN::COM::Error::InvalidArgument);
 
             const auto uncachedNestedCompound = ZHLN::Physics::MakeCompound(
                 ZHLN::Physics::Placed {ZHLN::Physics::Box {{0.5f, 0.5f, 0.5f}}},
-                ZHLN::Physics::Placed {ZHLN::Physics::MeshAsset {.id = ZHLN::CollisionAssetID {77u}}});
+                ZHLN::Physics::Placed {ZHLN::Physics::CollisionShapeID {77u}});
             const auto uncachedNestedRes = sim.CreateStaticBody(uncachedNestedCompound);
             ZHLN::Test::ExpectTrue(!uncachedNestedRes.HasValue() && uncachedNestedRes.Error() == ZHLN::COM::Error::AssetNotCached);
+
+            // CreateTriangleMeshShape / DestroyTriangleMeshShape round-trip in standalone LogicWorld:
+            // invalid inputs rejected; live bodies survive DestroyTriangleMeshShape; stale ID fails reuse.
+            const std::array<ZHLN::FVec3, 3> triVerts {
+                ZHLN::FVec3 {0.0f, 0.0f, 0.0f}, ZHLN::FVec3 {2.0f, 0.0f, 0.0f}, ZHLN::FVec3 {0.0f, 2.0f, 0.0f}};
+            const std::array<uint32_t, 3> triIdx {0, 1, 2};
+            const std::array<uint32_t, 3> badIdx {0, 1, 9};
+            const std::array<uint32_t, 3> degenIdx {0, 0, 1};
+            ZHLN::Test::ExpectTrue(!sim.CreateTriangleMeshShape({}, {}).HasValue());
+            ZHLN::Test::ExpectTrue(!sim.CreateTriangleMeshShape(triVerts, badIdx).HasValue());
+            ZHLN::Test::ExpectTrue(!sim.CreateTriangleMeshShape(triVerts, degenIdx).HasValue());
+
+            const auto shapeId = sim.CreateTriangleMeshShape(triVerts, triIdx);
+            if (!ZHLN::Test::ExpectTrue(shapeId.HasValue() && shapeId.Value().IsValid())) return {};
+            const auto meshBody = sim.CreateStaticBody(shapeId.Value());
+            if (!ZHLN::Test::ExpectTrue(meshBody.HasValue())) return {};
+            // Nested inside a Compound via CompoundBuilder.
+            ZHLN::Physics::CompoundBuilder cb;
+            cb.Add(shapeId.Value(), {10.0f, 0.0f, 0.0f});
+            std::vector<ZHLN::COM::ChainInNode> compoundScratch;
+            const auto compoundBody = sim.CreateStaticBody(cb.View(compoundScratch));
+            ZHLN::Test::ExpectTrue(compoundBody.HasValue());
+
+            // Destroying the shape ID invalidates future creates, while existing live bodies stay hit-testable.
+            sim.DestroyTriangleMeshShape(shapeId.Value());
+            const auto staleBody = sim.CreateStaticBody(shapeId.Value());
+            ZHLN::Test::ExpectTrue(!staleBody.HasValue() && staleBody.Error() == ZHLN::COM::Error::AssetNotCached);
+            sim.Step(1.0f / 60.0f);
+            const auto hit = sim.Raycast(ZHLN::DVec3 {0.25, 0.25, 5.0}, ZHLN::FVec3 {0.0f, 0.0f, -1.0f}, 10.0f, {});
+            ZHLN::Test::ExpectTrue(hit.hasHit && hit.bodyID == meshBody.Value());
             return {};
         }
 

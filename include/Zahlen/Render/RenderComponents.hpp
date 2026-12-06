@@ -69,7 +69,7 @@ struct SkeletalMeshComponent {
 
 struct MorphTargetComponent {
     uint32_t    offset      = 0;   // offset into the morph delta palette (floats)
-    uint32_t    morphDeltaCount = 0; // number of floats allocated at offset (for retirement)
+    uint32_t    morphDeltaCount = 0; // number of vec4 delta slots allocated at offset (owned by prefab cache)
     uint32_t    activeCount = 0;
     ZHLN::FVec4 weights    = {0.0f, 0.0f, 0.0f, 0.0f}; // literally the four lanes DrawParams carries
 };
@@ -78,8 +78,7 @@ struct LODComponent {
     static constexpr size_t MAX_LODS = 4;
     struct Level {
         MeshBuffers buffers {};
-        AssetID     meshAsset {};
-        float   distance  = 0.0f;
+        float       distance = 0.0f;
     };
     std::array<Level, MAX_LODS> levels;
     uint8_t                     count      = 0;
@@ -167,8 +166,7 @@ struct ParticleEmitterComponent {
 };
 
 struct MeshParticleEmitterComponent {
-    MeshBuffers              buffers {};
-    AssetID                 meshAsset {};
+    MeshBuffers             buffers {};
     MaterialID              materialAsset {};
     uint32_t                maxParticles  = 128;
     bool                    active        = true;

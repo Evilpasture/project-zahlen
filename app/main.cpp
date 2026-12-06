@@ -6,14 +6,14 @@
 // teardown; optional fly-camera support loads dynamically when present.
 #include <Zahlen/App.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
-#include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
+#include <Zahlen/COM/ISceneResourceCache.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Engine/SceneSpawn.hpp>
-#include <Zahlen/Render/GeometryPrimitives.hpp>
+#include <Graphics/ResourceScope.hpp>
+#include <SceneSpawn/SceneSpawn.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
@@ -33,11 +33,19 @@ struct GameLaunchConfig {
 };
 
 struct SandboxGame {
-    GameLaunchConfig& launch;
-    ZHLN::Entity      lamp {};
-    float             elapsed = 0.0f;
+    GameLaunchConfig&   launch;
+    ZHLN::Entity        lamp {};
+    ZHLN::ResourceScope fallbackScope {};
+    ZHLN::MeshBuffers   fallbackBoxBuffers {};
+    float               fallbackBoxRadius = 0.0f;
+    ZHLN::MeshBuffers   fallbackShotBuffers {};
+    float               fallbackShotRadius = 0.0f;
+    float               elapsed            = 0.0f;
 
     void Start(ZHLN::COM::IEngine& engine) {
+        fallbackScope.Reset(engine);
+        fallbackBoxBuffers  = {};
+        fallbackShotBuffers = {};
         auto&      reg     = *engine.Entities();
         const auto cameras = reg.EntitiesWith<ZHLN::Components::CameraComponent>();
         if (!cameras.empty()) {
@@ -54,13 +62,13 @@ struct SandboxGame {
         gfx.environment.skyHorizon      = {0.40f, 0.55f, 0.72f, 1.0f};
         engine.Graphics()->ApplySettings(gfx);
 
-        // The floor is the caller's geometry: generate it, upload the streams,
-        // compose the entity and hang a static body on it (SceneSpawn does the
-        // four steps in order; the library only ever sees streams).
-        const auto floorMesh  = ZHLN::GeometryPrimitives::MakePlane(30.0f);
+        // When the optional assets plugin is loaded, SceneSpawn deduplicates
+        // primitives and inline materials via ISceneResourceCache (auto-retired
+        // on Despawn/ClearScene and recovered on device reset). In core-only
+        // runs without it, fallbackScope owns a single shared upload per shape.
         const auto scene = ZHLN::SceneSpawn::CtxOf(engine);
-        ZHLN::SceneSpawn::Static(
-            scene, floorMesh, ZHLN::Physics::Plane {},
+        (void)ZHLN::SceneSpawn::Static(
+            scene, fallbackScope, ZHLN::COM::PrimitiveRecipe::Plane(30.0f), ZHLN::Physics::Plane {},
             ZHLN::SceneSpawn::MeshOptions {.pose = {}, .flags = ZHLN::DrawFlags::None, .buildBLAS = false},
             ZHLN::COM::MaterialConfig::Basic(ZHLN::FVec4 {0.25f, 0.29f, 0.34f, 1.0f})
         );
@@ -71,16 +79,26 @@ struct SandboxGame {
             random = random * 1664525u + 1013904223u;
             return (static_cast<float>(random >> 24) / 255.0f - 0.5f) * 0.6f;
         };
-        const auto boxMesh  = ZHLN::GeometryPrimitives::MakeBox(FVec3 {0.55f, 0.55f, 0.55f});
+        const auto boxRecipe = ZHLN::COM::PrimitiveRecipe::Box(FVec3 {0.55f, 0.55f, 0.55f});
+        if (!scene.cache && launch.cubes > 0) {
+            const auto boxGeom = ZHLN::SceneSpawn::BuildGeometry(boxRecipe);
+            fallbackBoxRadius  = boxGeom.BoundsRadius();
+            fallbackBoxBuffers = ZHLN::SceneSpawn::Upload(scene, fallbackScope, boxGeom, false);
+        }
         for (uint32_t i = 0; i < launch.cubes; ++i) {
             const float x      = (static_cast<float>(i % 8) - 2.0f) * 1.65f + (seed ? jitter() : 0.0f);
             const float z      = static_cast<float>(i / 8) * 1.65f + (seed ? jitter() : 0.0f);
             const float stripe = static_cast<float>(i % 5);
-            ZHLN::SceneSpawn::Dynamic(
-                scene, boxMesh, ZHLN::Physics::Box {FVec3 {0.55f, 0.55f, 0.55f}},
-                ZHLN::SceneSpawn::MeshOptions {.pose = {.position = {x, 2.5f + stripe * 0.35f, z}}},
-                ZHLN::COM::MaterialConfig::Basic(FVec4 {0.35f + stripe * 0.10f, 0.6f, 0.9f - stripe * 0.10f, 1.0f})
-            );
+            const auto  matCfg = ZHLN::COM::MaterialConfig::Basic(FVec4 {0.35f + stripe * 0.10f, 0.6f, 0.9f - stripe * 0.10f, 1.0f});
+            const auto  opts   = ZHLN::SceneSpawn::MeshOptions {.pose = {.position = {x, 2.5f + stripe * 0.35f, z}}};
+            if (scene.cache) {
+                (void)ZHLN::SceneSpawn::Dynamic(scene, boxRecipe, ZHLN::Physics::Box {FVec3 {0.55f, 0.55f, 0.55f}}, opts, matCfg);
+            } else {
+                const auto mat = ZHLN::SceneSpawn::EnsureMaterial(scene, fallbackScope, matCfg);
+                (void)ZHLN::SceneSpawn::Dynamic(
+                    scene, fallbackBoxBuffers, fallbackBoxRadius, ZHLN::Physics::Box {FVec3 {0.55f, 0.55f, 0.55f}}, opts, mat
+                );
+            }
         }
 
         reg.Spawn(
@@ -141,13 +159,26 @@ struct SandboxGame {
         const float yaw     = cam.yaw.ToRadians().value;
         const float pitch   = cam.pitch.ToRadians().value;
         const FVec3 forward = FVec3 {std::cos(yaw) * std::cos(pitch), std::sin(pitch), std::sin(yaw) * std::cos(pitch)}.Normalized();
-        const auto shotMesh = ZHLN::GeometryPrimitives::MakeBox(FVec3 {0.30f, 0.30f, 0.30f});
-        const auto cube     = ZHLN::SceneSpawn::Dynamic(
-            ZHLN::SceneSpawn::CtxOf(engine), shotMesh,
-            ZHLN::Physics::Box {FVec3 {0.30f, 0.30f, 0.30f}},
-            ZHLN::SceneSpawn::MeshOptions {.pose = {.position = (cam.position + forward * 2.0f).Cast<double>()}},
-            ZHLN::COM::MaterialConfig::Basic(FVec4 {1.0f, 0.75f, 0.28f, 1.0f})
-        );
+        const auto  scene      = ZHLN::SceneSpawn::CtxOf(engine);
+        const auto  shotRecipe = ZHLN::COM::PrimitiveRecipe::Box(FVec3 {0.30f, 0.30f, 0.30f});
+        const auto  shotOpts   = ZHLN::SceneSpawn::MeshOptions {.pose = {.position = (cam.position + forward * 2.0f).Cast<double>()}};
+        const auto  shotMatCfg = ZHLN::COM::MaterialConfig::Basic(FVec4 {1.0f, 0.75f, 0.28f, 1.0f});
+        ZHLN::Entity cube {};
+        if (scene.cache) {
+            cube = ZHLN::SceneSpawn::Dynamic(scene, shotRecipe, ZHLN::Physics::Box {FVec3 {0.30f, 0.30f, 0.30f}}, shotOpts, shotMatCfg);
+        } else {
+            if (!fallbackShotBuffers.Valid() || !fallbackScope.MatchesDevice()) {
+                if (!fallbackScope.MatchesDevice()) {
+                    fallbackScope.Reset(engine);
+                    fallbackBoxBuffers = {};
+                }
+                const auto shotGeom = ZHLN::SceneSpawn::BuildGeometry(shotRecipe);
+                fallbackShotRadius  = shotGeom.BoundsRadius();
+                fallbackShotBuffers = ZHLN::SceneSpawn::Upload(scene, fallbackScope, shotGeom, false);
+            }
+            const auto mat = ZHLN::SceneSpawn::EnsureMaterial(scene, fallbackScope, shotMatCfg);
+            cube = ZHLN::SceneSpawn::Dynamic(scene, fallbackShotBuffers, fallbackShotRadius, ZHLN::Physics::Box {FVec3 {0.30f, 0.30f, 0.30f}}, shotOpts, mat);
+        }
         if (cube.IsValid()) {
             if (const auto* body = engine.Entities()->Get<ZHLN::Components::DynamicBodyComponent>(cube)) {
                 engine.Simulation()->AddImpulse(body->bodyID, forward * 12.0f);
@@ -164,6 +195,13 @@ struct SandboxGame {
             );
         }
     }
+
+    void Stop(ZHLN::COM::IEngine&) {
+        fallbackScope.Reset();
+        fallbackBoxBuffers  = {};
+        fallbackShotBuffers = {};
+        lamp                = ZHLN::Entity {};
+    }
 };
 
 } // namespace
@@ -174,6 +212,7 @@ int main(int argc, char* argv[]) {
         .Title("Zahlen Sandbox")
         .WithConfig(launch)
         .AddLayer(SandboxGame {.launch = launch})
+        .LoadPlugin("assets", nullptr, false)
         .LoadPlugin("freecam", nullptr, false)
         .Main(argc, argv);
 }

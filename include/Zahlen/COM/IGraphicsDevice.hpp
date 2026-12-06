@@ -18,9 +18,11 @@
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Core/COM/ArrayView.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
+#include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
+#include <Zahlen/Render/Meshlet.hpp>
 
 #include <array>
 #include <concepts>
@@ -94,24 +96,19 @@ struct IGraphicsDevice : IObject {
                                                           uint32_t stride) noexcept = 0;
     [[nodiscard]] virtual Result<BufferID> CreateBuffer(BufferUsage usage, Span<const std::byte> data,
                                                         uint32_t stride) noexcept = 0;
+    // Packs caller-cooked MeshletDesc records into the renderer's private GPU
+    // meshlet storage layout. Cooking stays above the engine; the device only
+    // validates, packs, and uploads the storage buffer.
+    [[nodiscard]] virtual Result<BufferID> CreateMeshletBuffer(Span<const MeshletDesc> meshlets) noexcept = 0;
     virtual void                           DestroyBuffer(BufferID handle) noexcept = 0;
     virtual Result<void>                   UpdateBuffer(BufferID handle, Span<const std::byte> data) noexcept = 0;
 
     [[nodiscard]] virtual Result<TextureID> CreateTexture(Extent2D extent, Span<const std::byte> rgba8,
                                                           bool isSRGB, bool generateMips) noexcept = 0;
-    [[nodiscard]] virtual Result<TextureID> CreateNamedTexture(StringView name, Extent2D extent,
-                                                               Span<const std::byte> rgba8, bool isSRGB,
-                                                               bool generateMips) noexcept = 0;
     [[nodiscard]] virtual Result<TextureID> CreateHDRTexture(Extent2D extent, Span<const float> rgbaFloats,
                                                              bool generateMips) noexcept = 0;
-    [[nodiscard]] virtual Result<TextureID> CreateNamedHDRTexture(StringView name, Extent2D extent,
-                                                                  Span<const float> rgbaFloats,
-                                                                  bool generateMips) noexcept = 0;
     [[nodiscard]] virtual Result<TextureID> CreateHDRTexture16F(Extent2D extent, Span<const uint16_t> rgba16f,
                                                                 bool generateMips) noexcept = 0;
-    [[nodiscard]] virtual Result<TextureID> CreateNamedHDRTexture16F(StringView name, Extent2D extent,
-                                                                     Span<const uint16_t> rgba16f,
-                                                                     bool generateMips) noexcept = 0;
     virtual void                            UnloadTexture(TextureID handle) noexcept = 0;
 
     // Material lifecycle: builds and stores GPU pipelines behind an opaque
@@ -134,16 +131,22 @@ struct IGraphicsDevice : IObject {
     ) noexcept = 0;
 
     // Allocations share the renderer-owned joint palette.
-    // Exhaustion fails without wrapping; allocations last for the engine lifetime.
+    // Exhaustion fails without wrapping; release ranges with FreeJoints when no
+    // live component or asset references them.
     virtual Result<uint32_t> AllocateJoints(uint32_t count) noexcept = 0;
+    virtual Result<void>     RetainJoints(uint32_t offset) noexcept = 0;
+    virtual void             FreeJoints(uint32_t offset, uint32_t count) noexcept = 0;
     virtual Result<void>     UpdateJointMatrices(uint32_t offset, Span<const Mat4x4> matrices) noexcept = 0;
+    // Morph delta offsets and counts are indexed in vec4 slots (deltas.size() / 4).
     virtual Result<uint32_t> AllocateMorphDeltas(Span<const float> deltas) noexcept = 0;
+    virtual void             FreeMorphDeltas(uint32_t offset, uint32_t count) noexcept = 0;
     // Supported chain: TextureCubeCreateInfo.
     virtual Result<TextureID> CreateTextureCube(const ChainInNode* chain) noexcept = 0;
     [[nodiscard]] virtual Result<TextureID> CreateRenderTexture(Extent2D extent) noexcept = 0;
     [[nodiscard]] virtual Result<TextureID> CreateHDRRenderTexture(Extent2D extent) noexcept = 0;
     virtual void              DestroyRenderTexture(TextureID texture) noexcept = 0;
     virtual Result<void>      SetEnvironmentRadiance(const ChainInNode* chain) noexcept = 0;
+    virtual Result<void>      ClearEnvironmentRadiance() noexcept = 0;
 
     // Captures the last rendered frame into an engine-owned refcounted snapshot
     // (one GPU readback, carrying both CaptureInfo metadata and RGBA/HDR bytes).
@@ -308,28 +311,12 @@ struct IGraphicsDevice : IObject {
         -> Result<TextureID> {
         return CreateTexture(extent, rgba8, isSRGB, true);
     }
-    [[nodiscard]] auto CreateNamedTexture(StringView name, Extent2D extent, Span<const std::byte> rgba8) noexcept
-        -> Result<TextureID> {
-        return CreateNamedTexture(name, extent, rgba8, true, true);
-    }
-    [[nodiscard]] auto CreateNamedTexture(StringView name, Extent2D extent, Span<const std::byte> rgba8,
-                                          bool isSRGB) noexcept -> Result<TextureID> {
-        return CreateNamedTexture(name, extent, rgba8, isSRGB, true);
-    }
     [[nodiscard]] auto CreateHDRTexture(Extent2D extent, Span<const float> rgbaFloats) noexcept -> Result<TextureID> {
         return CreateHDRTexture(extent, rgbaFloats, false);
-    }
-    [[nodiscard]] auto CreateNamedHDRTexture(StringView name, Extent2D extent, Span<const float> rgbaFloats) noexcept
-        -> Result<TextureID> {
-        return CreateNamedHDRTexture(name, extent, rgbaFloats, false);
     }
     [[nodiscard]] auto CreateHDRTexture16F(Extent2D extent, Span<const uint16_t> rgba16f) noexcept
         -> Result<TextureID> {
         return CreateHDRTexture16F(extent, rgba16f, false);
-    }
-    [[nodiscard]] auto CreateNamedHDRTexture16F(StringView name, Extent2D extent,
-                                                Span<const uint16_t> rgba16f) noexcept -> Result<TextureID> {
-        return CreateNamedHDRTexture16F(name, extent, rgba16f, false);
     }
     [[nodiscard]] auto CreateTexture(Extent2D extent, std::span<const uint8_t> rgba8, bool isSRGB = true,
                                      bool generateMips = true) noexcept -> Result<TextureID> {
@@ -341,31 +328,13 @@ struct IGraphicsDevice : IObject {
         const auto bytes = std::as_bytes(rgba8);
         return CreateTexture(extent, Span<const std::byte>(bytes.data(), bytes.size()), isSRGB, generateMips);
     }
-    [[nodiscard]] auto CreateNamedTexture(StringView name, Extent2D extent, std::span<const uint8_t> rgba8,
-                                          bool isSRGB = true, bool generateMips = true) noexcept -> Result<TextureID> {
-        const auto bytes = std::as_bytes(rgba8);
-        return CreateNamedTexture(name, extent, Span<const std::byte>(bytes.data(), bytes.size()), isSRGB, generateMips);
-    }
-    [[nodiscard]] auto CreateNamedTexture(StringView name, Extent2D extent, std::span<const uint32_t> rgba8,
-                                          bool isSRGB = true, bool generateMips = true) noexcept -> Result<TextureID> {
-        const auto bytes = std::as_bytes(rgba8);
-        return CreateNamedTexture(name, extent, Span<const std::byte>(bytes.data(), bytes.size()), isSRGB, generateMips);
-    }
     [[nodiscard]] auto CreateHDRTexture(Extent2D extent, Span<const FVec4> rgba32f,
                                         bool generateMips = false) noexcept -> Result<TextureID> {
         return CreateHDRTexture(extent, Span<const float>(rgba32f.data ? &rgba32f.data->x : nullptr, rgba32f.size * 4), generateMips);
     }
-    [[nodiscard]] auto CreateNamedHDRTexture(StringView name, Extent2D extent, Span<const FVec4> rgba32f,
-                                             bool generateMips = false) noexcept -> Result<TextureID> {
-        return CreateNamedHDRTexture(name, extent, Span<const float>(rgba32f.data ? &rgba32f.data->x : nullptr, rgba32f.size * 4), generateMips);
-    }
     [[nodiscard]] auto CreateHDRTexture(Extent2D extent, Span<const uint16_t> rgba16f,
                                         bool generateMips = false) noexcept -> Result<TextureID> {
         return CreateHDRTexture16F(extent, rgba16f, generateMips);
-    }
-    [[nodiscard]] auto CreateNamedHDRTexture(StringView name, Extent2D extent, Span<const uint16_t> rgba16f,
-                                             bool generateMips = false) noexcept -> Result<TextureID> {
-        return CreateNamedHDRTexture16F(name, extent, rgba16f, generateMips);
     }
 
 protected:
@@ -373,5 +342,17 @@ protected:
 };
 
 static_assert(AuditInterfaceABI<IGraphicsDevice>(), "IGraphicsDevice violates the COM ABI rules.");
+
+template <>
+struct InterfaceContract<IGraphicsDevice> {
+    [[nodiscard]] static consteval auto Hash() noexcept -> uint64_t {
+        return CombinedContractHash<
+            IGraphicsDevice,
+            ICapturedFrame,
+            IMaterialView,
+            IArrayView<SettingEntry>,
+            IArrayView<uint8_t>>();
+    }
+};
 
 } // namespace ZHLN::COM

@@ -24,11 +24,14 @@
 // an earlier one (a spawn needs the sampled pose) relies on that order and on
 // nothing else.
 
+#include <Graphics/ResourceScope.hpp>
 #include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Replication/ReplicaState.hpp>
 #include <Replication/ReplicationComponents.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Physics/PhysicsIDs.hpp>
+#include <Zahlen/Render/Types.hpp>
+#include <array>
 #include <cstdint>
 #include <unordered_map>
 #include <vector>
@@ -88,6 +91,21 @@ class SceneMirror {
 
     // Drives this client's own character parts from its controller.
     void UpdateLocalCharacterParts(COM::IEngine& engine, SceneMirrorState& state, float dt);
+
+    // Releases any fallback GPU resources when running without ISceneResourceCache.
+    void ResetFallbackResources() noexcept {
+        _fallbackScope.Reset();
+        _fallbackShapes = {};
+    }
+
+    struct FallbackShapeMesh {
+        MeshBuffers buffers {};
+        float       boundsRadius = 0.0f;
+    };
+
+  private:
+    ResourceScope                     _fallbackScope {};
+    std::array<FallbackShapeMesh, 4>  _fallbackShapes {}; // box, sphere, cylinder, cone
 };
 
 } // namespace ZHLN::ProjectLight

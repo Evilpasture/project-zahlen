@@ -3,11 +3,25 @@
 #include "helpers/TestScene.hpp"
 #include <Scene/Scene.hpp>
 #include <TestsFramework.hpp>
+#include <Assets/AssetLibrary.hpp>
+#include <Assets/SceneResourceCache.hpp>
+#include <Assets/TextureCache.hpp>
 #include <Zahlen/COM/AssetTypes.hpp>
-#include <Zahlen/Render/MeshUpload.hpp>
+#include <Zahlen/COM/ITextureCache.hpp>
+#include <Geometry/GeometryPrimitives.hpp>
+#include <Graphics/MeshUpload.hpp>
+#include <Graphics/ResourceScope.hpp>
+#include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IAssetImporter.hpp>
+#include <Zahlen/COM/IEntityLifecycle.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
+#include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
+#include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Engine/Components.hpp>
+#include <Zahlen/Physics/PhysicsIDs.hpp>
+#include <Zahlen/Physics/PhysicsShapes.hpp>
+#include <Zahlen/Render/RenderComponents.hpp>
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <algorithm>
@@ -180,7 +194,7 @@ struct SceneAssetsSuite {
             auto engine  = std::move(session.engine);
             auto& host   = *session.assets;
             auto& gfx    = *engine->Graphics();
-            auto& assets = *engine->Assets();
+            auto assetsRef = Assets::EnsureAssetLibrary(*engine); auto& assets = *assetsRef;
             Println("    [scene prefab] creating mesh/material");
             const MeshBuffers mesh = Test::Scene::MakeBoxMesh(gfx, {1, 2, 3});
             if (!ExpectTrue(mesh.Valid()))
@@ -192,21 +206,21 @@ struct SceneAssetsSuite {
             }
             std::array<COM::PrefabPartInfo, 2> parts {};
             for (size_t i = 0; i < parts.size(); ++i) {
-                parts[i].name            = String64(i ? "leaf2" : "leaf1");
-                parts[i].meshAsset       = assets.AssetHash(i ? "scene/mesh2" : "scene/mesh1");
-                parts[i].materialAsset   = assets.MaterialHash(i ? "scene/mat2" : "scene/mat1");
-                parts[i].mesh            = mesh;
-                parts[i].defaultMaterial = material;
-                parts[i].localMin        = {-1, -2, -3};
-                parts[i].localMax        = {1, 2, 3};
+                parts[i].name          = String64(i ? "leaf2" : "leaf1");
+                parts[i].meshAsset     = assets.AssetHash(i ? "scene/mesh2" : "scene/mesh1");
+                parts[i].materialAsset = material;
+                parts[i].mesh          = mesh;
+                parts[i].localMin      = {-1, -2, -3};
+                parts[i].localMax      = {1, 2, 3};
             }
-            // Both parts alias one mesh; cache retirement must deduplicate it.
+            // Both parts alias one mesh and material; cache retirement must deduplicate them.
             Println("    [scene prefab] registering two parts");
-            const uint64_t cached = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {.virtualPath = "scene/cached", .parts = parts}));
-            if (!ExpectTrue(cached != 0)) {
+            const auto cachedRes = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {.virtualPath = "scene/cached", .parts = parts}));
+            if (!ExpectTrue(cachedRes.HasValue())) {
                 ZHLN::MeshUpload::Destroy(gfx, mesh);
                 return {};
             }
+            const uint64_t cached = cachedRes.Value();
             const auto bounds = assets.GetPrefabBounds(cached);
             ExpectTrue(bounds.HasValue());
             if (bounds.HasValue()) {
@@ -288,14 +302,15 @@ struct SceneAssetsSuite {
             doc.entities.push_back({.shape = Scene::ShapeKind::Prefab, .source = "missing/not-loaded.glb"});
             bad = Scene::Instantiate(*engine.Get(), doc, host, {.buildBLAS = false});
             ExpectTrue(!bad.has_value());
-            ExpectTrue(!engine->Assets()->HasPrefab(engine->Assets()->PrefabHash("missing/not-loaded.glb")));
+            auto assetsRef = Assets::EnsureAssetLibrary(*engine);
+            ExpectTrue(!assetsRef->HasPrefab(assetsRef->PrefabHash("missing/not-loaded.glb")));
             ExpectEq(engine->Entities()->EntitiesWith<Components::SceneSourceComponent>().size(), before);
             // A GPU-stage failure after one entity was spawned rolls it back.
             doc.entities.pop_back();
             doc.entities.push_back({.shape = Scene::ShapeKind::Box, .material = {.emissive = {3, 2, 1}}});
             Test::GraphicsRollbackProbe failing(*engine->Graphics());
             failing.SetFailMaterial(true);
-            bad = Scene::Instantiate(*engine->Entities(), *engine->Assets(), failing, *engine->Simulation(), doc, host, {.buildBLAS = false});
+            bad = Scene::Instantiate(*engine->Entities(), *assetsRef, failing, *engine->Simulation(), doc, host, {.buildBLAS = false});
             ExpectTrue(!bad.has_value());
             // Despawn is intentionally deferred by IEntities; cleanup remains Core-owned.
             const auto pending = engine->Entities()->EntitiesWith<Components::PendingDestroy>();
@@ -349,23 +364,21 @@ struct SceneAssetsSuite {
                     const MaterialID mat = Test::Scene::MakeMat(*graphics, COM::MaterialConfig {});
                     if (!mat.IsValid())
                         return COM::AssetImportError::AllocationFailed;
-                    const MaterialID matID = assets->MaterialHash("scenemock://mat");
 
                     const std::array<COM::PrefabNodeInfo, 1> nodes {
                         {{.name = String64("root"), .parentIndex = -1, .localTransform = Mat4x4::Identity(), .hasMesh = false}}
                     };
                     const std::array<COM::PrefabPartInfo, 1> parts {{COM::PrefabPartInfo {
-                        .name            = String64("mock_box"),
-                        .meshAsset       = meshID,
-                        .materialAsset   = matID,
-                        .mesh            = mesh,
-                        .defaultMaterial = mat,
-                        .nodeIndex       = 0,
-                        .boundingRadius  = 1.0f,
-                        .localMin        = {-0.5f, -0.5f, -0.5f},
-                        .localMax        = {0.5f, 0.5f, 0.5f},
+                        .name           = String64("mock_box"),
+                        .meshAsset      = meshID,
+                        .materialAsset  = mat,
+                        .mesh           = mesh,
+                        .nodeIndex      = 0,
+                        .boundingRadius = 1.0f,
+                        .localMin       = {-0.5f, -0.5f, -0.5f},
+                        .localMax       = {0.5f, 0.5f, 0.5f},
                     }}};
-                    return assets->RegisterPrefab(
+                    const auto reg = assets->RegisterPrefab(
                         COM::InChain(
                             COM::PrefabRegistrationInfo {
                                 .virtualPath         = virtualPath,
@@ -375,6 +388,9 @@ struct SceneAssetsSuite {
                             }
                         )
                     );
+                    if (!reg.HasValue())
+                        return COM::AssetImportError::InvalidArgument;
+                    return reg.Value();
                 }
 
                 void UnloadTextures(COM::IGraphicsDevice*) noexcept override {
@@ -412,6 +428,752 @@ struct SceneAssetsSuite {
             }
 
             ExpectTrue(host.Unregister(importer.Get()));
+            return {};
+        }
+
+        std::expected<void, ZHLN::Test::TestFailure> sdk_resource_scope_tracks_commits_moves_and_respects_device_generation() {
+            using namespace ZHLN;
+            using Test::ExpectEq;
+            using Test::ExpectTrue;
+            auto created = SceneEngine();
+            if (!ExpectTrue(created.has_value()))
+                return {};
+            auto  engine = std::move(created->engine);
+            auto& gfx    = *engine->Graphics();
+            const auto box = GeometryPrimitives::MakeBox(FVec3 {0.5f, 0.5f, 0.5f});
+            const std::array<std::byte, 4> pixel {std::byte {0xff}, std::byte {0x80}, std::byte {0x40}, std::byte {0xff}};
+
+            // 1. Device-bound scope releases meshes, materials, and textures on destruction;
+            //    move construction transfers ownership without double-free.
+            Test::GraphicsRollbackProbe probe(gfx);
+            COM::IGraphicsDevice&       probeGfx = probe;
+            const MaterialID            matA     = HashMaterialID("sdk_scope_mat_a");
+            {
+                ResourceScope initial(probeGfx);
+                const auto mesh = MeshUpload::Upload(
+                    probeGfx, MeshUpload::Streams::From(box.positions, box.indices, box.tangentFrames, box.surfaces)
+                );
+                ExpectTrue(mesh.Valid());
+                initial.Track(mesh);
+                initial.Track(MeshBuffers {}); // empty ignored
+                ExpectTrue(probeGfx.RegisterMaterial(matA, COM::MaterialConfig::Basic()).HasValue());
+                initial.Track(matA);
+                initial.Track(MaterialID {}); // invalid ignored
+                const auto tex = probeGfx.CreateTexture({1, 1}, pixel, true);
+                ExpectTrue(tex.HasValue());
+                initial.Track(tex.Value());
+                initial.Track(TextureID {}); // invalid ignored
+                ExpectEq(initial.MeshCount(), size_t {1});
+                ExpectEq(initial.MaterialCount(), size_t {1});
+                ExpectEq(initial.TextureCount(), size_t {1});
+
+                ResourceScope moved(std::move(initial));
+                ExpectTrue(initial.Empty());
+                ExpectEq(moved.MeshCount(), size_t {1});
+                ExpectEq(probe.DestroyedMeshes(), uint32_t {0});
+                ExpectEq(probe.UnloadedTextures(), uint32_t {0});
+            }
+            ExpectTrue(probe.CreatedMeshes() > 0u);
+            ExpectEq(probe.CreatedMeshes(), probe.DestroyedMeshes());
+            ExpectEq(probe.CreatedTextures(), uint32_t {1});
+            ExpectEq(probe.UnloadedTextures(), uint32_t {1});
+            ExpectTrue(!gfx.FindMaterial(matA).HasValue());
+
+            // 2. Commit() disarms release.
+            const auto createdBeforeCommit = probe.CreatedMeshes();
+            MeshBuffers committedMesh {};
+            {
+                ResourceScope scope(probeGfx);
+                committedMesh = scope.Track(MeshUpload::Upload(
+                    probeGfx, MeshUpload::Streams::From(box.positions, box.indices, box.tangentFrames, box.surfaces)
+                ));
+                ExpectTrue(committedMesh.Valid());
+                scope.Commit();
+                ExpectTrue(scope.Empty());
+            }
+            ExpectEq(probe.DestroyedMeshes(), createdBeforeCommit);
+            MeshUpload::Destroy(probeGfx, committedMesh);
+            ExpectEq(probe.CreatedMeshes(), probe.DestroyedMeshes());
+
+            // 3. Engine-bound scope checks DeviceGeneration(): after device recreation,
+            //    stale handles are dropped without touching the new device's resources.
+            const MaterialID matB = HashMaterialID("sdk_scope_mat_b");
+            ResourceScope engineScope(*engine.Get());
+            const auto genBefore = engine->DeviceGeneration();
+            ExpectEq(engineScope.DeviceGeneration(), genBefore);
+            ExpectTrue(engineScope.MatchesDevice());
+            const auto oldMesh = engineScope.Track(MeshUpload::Upload(
+                gfx, MeshUpload::Streams::From(box.positions, box.indices, box.tangentFrames, box.surfaces)
+            ));
+            ExpectTrue(oldMesh.Valid());
+            ExpectTrue(gfx.RegisterMaterial(matB, COM::MaterialConfig::Basic()).HasValue());
+            engineScope.Track(matB);
+
+            ExpectTrue(engine->RecreateGraphicsDevice().HasValue());
+            ExpectTrue(!engineScope.MatchesDevice());
+            // Re-register the same MaterialID on the new device; releasing the stale scope
+            // must NOT unregister the new generation's material.
+            ExpectTrue(engine->Graphics()->RegisterMaterial(matB, COM::MaterialConfig::Basic()).HasValue());
+            engineScope.Release();
+            ExpectTrue(engineScope.Empty());
+            ExpectTrue(engine->Graphics()->FindMaterial(matB).HasValue());
+            engine->Graphics()->UnregisterMaterial(matB);
+            return {};
+        }
+
+        std::expected<void, ZHLN::Test::TestFailure> graphics_device_joint_morph_and_environment_free_seams() {
+            using namespace ZHLN;
+            using Test::ExpectTrue;
+            auto created = SceneEngine();
+            if (!ExpectTrue(created.has_value()))
+                return {};
+            auto  session = std::move(*created);
+            auto  engine  = std::move(session.engine);
+            auto& gfx     = *engine->Graphics();
+
+            // Zero-count frees are documented safe no-ops.
+            gfx.FreeJoints(0, 0);
+            gfx.FreeMorphDeltas(0, 0);
+
+            const auto joints = gfx.AllocateJoints(16);
+            if (ExpectTrue(joints.HasValue())) {
+                gfx.FreeJoints(joints.Value(), 16);
+            }
+            const auto jointsAgain = gfx.AllocateJoints(16);
+            if (ExpectTrue(jointsAgain.HasValue())) {
+                gfx.FreeJoints(jointsAgain.Value(), 16);
+            }
+
+            // AllocateMorphDeltas takes flat float4 delta elements; FreeMorphDeltas count is vec4 slots (size / 4).
+            const std::array<float, 12> deltas {
+                1.0f, 0.0f, 0.0f, 0.0f,
+                0.0f, 1.0f, 0.0f, 0.0f,
+                0.0f, 0.0f, 1.0f, 0.0f
+            };
+            const auto morph = gfx.AllocateMorphDeltas(deltas);
+            if (ExpectTrue(morph.HasValue())) {
+                gfx.FreeMorphDeltas(morph.Value(), static_cast<uint32_t>(deltas.size() / 4));
+            }
+
+            // Clearing environment radiance succeeds on a null or live device.
+            ExpectTrue(gfx.ClearEnvironmentRadiance().HasValue());
+            return {};
+        }
+
+        std::expected<void, ZHLN::Test::TestFailure> shared_morph_target_despawn_and_clear_scene_safe() {
+            using namespace ZHLN;
+            using Test::ExpectTrue;
+            auto created = SceneEngine();
+            if (!ExpectTrue(created.has_value()))
+                return {};
+            auto  session  = std::move(*created);
+            auto  engine   = std::move(session.engine);
+            auto& gfx      = *engine->Graphics();
+            auto& entities = *engine->Entities();
+
+            const std::array<float, 16> deltas {};
+            const auto                  morph = gfx.AllocateMorphDeltas(deltas);
+            if (!ExpectTrue(morph.HasValue()))
+                return {};
+            const uint32_t slotCount = static_cast<uint32_t>(deltas.size() / 4);
+
+            // Two entities intentionally share the same morph delta allocation (prefab-owned).
+            const Entity e1 = entities.CreateEntity();
+            const Entity e2 = entities.CreateEntity();
+            const Components::MorphTargetComponent shared {
+                .offset          = morph.Value(),
+                .morphDeltaCount = slotCount,
+                .activeCount     = 1,
+                .weights         = {0.5f, 0.0f, 0.0f, 0.0f}
+            };
+            ExpectTrue(entities.Attach(e1, shared) != nullptr);
+            ExpectTrue(entities.Attach(e2, shared) != nullptr);
+
+            // Despawning the first entity and clearing the second must not free/double-free
+            // the shared prefab-owned morph slab.
+            entities.Despawn(e1);
+            ExpectTrue(engine->Tick(1.0f / 60.0f).HasValue());
+            ExpectTrue(!entities.IsAlive(e1));
+            ExpectTrue(entities.IsAlive(e2));
+
+            engine->ClearScene();
+            ExpectTrue(!entities.IsAlive(e2));
+
+            // Owner releases the slab exactly once.
+            gfx.FreeMorphDeltas(morph.Value(), slotCount);
+            return {};
+        }
+
+        std::expected<void, ZHLN::Test::TestFailure> clear_cache_destroys_prefab_collision_shapes() {
+            using namespace ZHLN;
+            using Test::ExpectEq;
+            using Test::ExpectTrue;
+            auto created = SceneEngine();
+            if (!ExpectTrue(created.has_value()))
+                return {};
+            auto  session = std::move(*created);
+            auto  engine  = std::move(session.engine);
+            auto& gfx     = *engine->Graphics();
+            auto assetsRef = Assets::EnsureAssetLibrary(*engine); auto& assets = *assetsRef;
+            auto& sim     = *engine->Simulation();
+
+            const MeshBuffers mesh = Test::Scene::MakeBoxMesh(gfx, {1, 1, 1});
+            if (!ExpectTrue(mesh.Valid()))
+                return {};
+            const MaterialID material = Test::Scene::MakeMat(gfx, COM::MaterialConfig {});
+            if (!ExpectTrue(material.IsValid())) {
+                MeshUpload::Destroy(gfx, mesh);
+                return {};
+            }
+
+            const std::array<FVec3, 3>    triVerts {{{0.0f, 0.0f, 0.0f}, {2.0f, 0.0f, 0.0f}, {0.0f, 2.0f, 0.0f}}};
+            const std::array<uint32_t, 3> triIdx {0, 1, 2};
+            const auto                    primaryShape = sim.CreateTriangleMeshShape(triVerts, triIdx);
+            const auto                    extraShape   = sim.CreateTriangleMeshShape(triVerts, triIdx);
+            if (!ExpectTrue(primaryShape.HasValue() && primaryShape.Value().IsValid() &&
+                            extraShape.HasValue() && extraShape.Value().IsValid())) {
+                if (primaryShape.HasValue()) sim.DestroyTriangleMeshShape(primaryShape.Value());
+                if (extraShape.HasValue()) sim.DestroyTriangleMeshShape(extraShape.Value());
+                MeshUpload::Destroy(gfx, mesh);
+                return {};
+            }
+
+            // Two parts alias primaryShape (one via a compound with extraShape)
+            // so append-only deduplication and compound tracking are both exercised.
+            std::array<COM::PrefabPartInfo, 2> parts {};
+            parts[0].name                    = String64("tri_a");
+            parts[0].meshAsset               = assets.AssetHash("scene/tri_mesh_a");
+            parts[0].materialAsset           = material;
+            parts[0].mesh                    = mesh;
+            parts[0].localMin                = {0, 0, 0};
+            parts[0].localMax                = {2, 2, 0};
+            parts[0].collision               = primaryShape.Value();
+            parts[1]                         = parts[0];
+            parts[1].name                    = String64("tri_b");
+            parts[1].meshAsset               = assets.AssetHash("scene/tri_mesh_b");
+            parts[1].additionalMeshCollision = extraShape.Value();
+
+            const auto prefabRes = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {
+                .virtualPath = "scene/mesh_collision_tri",
+                .parts       = parts
+            }));
+            if (!ExpectTrue(prefabRes.HasValue())) {
+                sim.DestroyTriangleMeshShape(primaryShape.Value());
+                sim.DestroyTriangleMeshShape(extraShape.Value());
+                MeshUpload::Destroy(gfx, mesh);
+                return {};
+            }
+            const uint64_t prefab = prefabRes.Value();
+
+            // A live body created directly from CollisionShapeID keeps an internal Jolt RefConst<Shape>.
+            const auto liveBody = sim.CreateStaticBody(primaryShape.Value());
+            ExpectTrue(liveBody.HasValue());
+
+            // ClearCache destroys both top-level and compound CollisionShapeIDs from Physics::ShapeCache.
+            assets.ClearCache();
+            const auto reusedPrimary = sim.CreateStaticBody(primaryShape.Value());
+            ExpectTrue(!reusedPrimary.HasValue());
+            if (!reusedPrimary.HasValue()) {
+                ExpectEq(reusedPrimary.Error(), COM::Error::AssetNotCached);
+            }
+            const auto reusedExtra = sim.CreateStaticBody(extraShape.Value());
+            ExpectTrue(!reusedExtra.HasValue());
+            if (!reusedExtra.HasValue()) {
+                ExpectEq(reusedExtra.Error(), COM::Error::AssetNotCached);
+            }
+
+            // Existing body survives ClearCache and remains raycastable.
+            sim.Step(1.0f / 60.0f);
+            const auto hit = sim.Raycast({0.25, 0.25, 5.0}, {0.0f, 0.0f, -1.0f}, 10.0f, {});
+            ExpectTrue(hit.hasHit);
+            if (liveBody.HasValue()) {
+                ExpectEq(hit.bodyID, Physics::BodyID(liveBody.Value()));
+            }
+
+            // Subsequent ClearCache on an empty cache is a safe no-op.
+            assets.ClearCache();
+            return {};
+        }
+
+        std::expected<void, ZHLN::Test::TestFailure> entity_lifecycle_cleanup_callbacks_order_and_reentrancy() {
+            using namespace ZHLN;
+            using Test::ExpectEq;
+            using Test::ExpectTrue;
+            auto created = SceneEngine();
+            if (!ExpectTrue(created.has_value()))
+                return {};
+            auto session = std::move(*created);
+            auto engine  = std::move(session.engine);
+
+            auto lifecycle = COM::Ref<COM::IEntityLifecycle>::Adopt(
+                static_cast<COM::IEntityLifecycle*>(engine->QueryRaw(COM::InterfaceIdOf<COM::IEntityLifecycle>()))
+            );
+            if (!ExpectTrue(static_cast<bool>(lifecycle)))
+                return {};
+
+            // Null callback fails with NullArgument; zero/unknown removal is a no-op.
+            const auto nullReg = lifecycle->AddCleanupCallback(nullptr, nullptr);
+            ExpectTrue(!nullReg.HasValue() && nullReg.Error() == COM::Error::NullArgument);
+            lifecycle->RemoveCleanupCallback(0);
+            lifecycle->RemoveCleanupCallback(999999);
+
+            struct ProbeState {
+                COM::IEntities*       entities       = nullptr;
+                COM::IEntityLifecycle* lifecycle     = nullptr;
+                Entity                parent         {};
+                Entity                child          {};
+                Entity                survivor       {};
+                uint32_t              despawnCalls   = 0;
+                uint32_t              clearAllCalls  = 0;
+                bool                  sawParentName  = false;
+                bool                  sawChildName   = false;
+                bool                  sawSurvivorOnClear = false;
+                bool                  clearSpanEmpty = false;
+                uint64_t              tokenToRemove  = 0;
+                uint64_t              lateToken      = 0;
+                uint32_t              removedCalls   = 0;
+                uint32_t              lateCalls      = 0;
+            } state {.entities = engine->Entities(), .lifecycle = lifecycle.Get()};
+
+            auto removedCb = +[](void* ud, COM::Span<const Entity>, bool) noexcept {
+                ++static_cast<ProbeState*>(ud)->removedCalls;
+            };
+            auto mainCb = +[](void* ud, COM::Span<const Entity> pending, bool clearAll) noexcept {
+                auto* s = static_cast<ProbeState*>(ud);
+                if (!clearAll) {
+                    ++s->despawnCalls;
+                    for (size_t i = 0; i < pending.size; ++i) {
+                        const Entity e = pending.data[i];
+                        if (e == s->parent) {
+                            const auto* name = s->entities->Get<Components::NameComponent>(e);
+                            s->sawParentName = (name != nullptr && std::string_view(name->name.c_str()) == "parent");
+                        }
+                        if (e == s->child) {
+                            const auto* name = s->entities->Get<Components::NameComponent>(e);
+                            s->sawChildName  = (name != nullptr && std::string_view(name->name.c_str()) == "child");
+                        }
+                    }
+                    // Re-entrantly remove a sibling listener (must take effect immediately)
+                    // and register a new listener (must wait until the next cleanup event).
+                    if (s->tokenToRemove != 0) {
+                        s->lifecycle->RemoveCleanupCallback(s->tokenToRemove);
+                        s->tokenToRemove = 0;
+                    }
+                    if (s->lateToken == 0) {
+                        auto reg = s->lifecycle->AddCleanupCallback(
+                            +[](void* innerUd, COM::Span<const Entity>, bool) noexcept {
+                                ++static_cast<ProbeState*>(innerUd)->lateCalls;
+                            },
+                            s
+                        );
+                        if (reg.HasValue())
+                            s->lateToken = reg.Value();
+                    }
+                } else {
+                    ++s->clearAllCalls;
+                    s->clearSpanEmpty = (pending.size == 0);
+                    const auto* name  = s->entities->Get<Components::NameComponent>(s->survivor);
+                    s->sawSurvivorOnClear = (name != nullptr && std::string_view(name->name.c_str()) == "survivor");
+                }
+            };
+
+            const auto mainTok = lifecycle->AddCleanupCallback(mainCb, &state);
+            const auto remTok  = lifecycle->AddCleanupCallback(removedCb, &state);
+            if (!ExpectTrue(mainTok.HasValue() && remTok.HasValue()))
+                return {};
+            state.tokenToRemove = remTok.Value();
+
+            auto& entities = *engine->Entities();
+            state.parent   = entities.CreateEntity();
+            state.child    = entities.CreateEntity();
+            state.survivor = entities.CreateEntity();
+            ExpectTrue(entities.Attach(state.parent, Components::NameComponent {String64("parent")}) != nullptr);
+            ExpectTrue(entities.Attach(state.child, Components::NameComponent {String64("child")}) != nullptr);
+            ExpectTrue(entities.Attach(state.child, Components::HierarchyComponent {.parent = state.parent}) != nullptr);
+            ExpectTrue(entities.Attach(state.survivor, Components::NameComponent {String64("survivor")}) != nullptr);
+
+            entities.Despawn(state.parent);
+            ExpectTrue(engine->Tick(1.0f / 60.0f).HasValue());
+
+            ExpectEq(state.despawnCalls, 1u);
+            ExpectTrue(state.sawParentName);
+            ExpectTrue(state.sawChildName);
+            ExpectEq(state.removedCalls, 0u);
+            ExpectEq(state.lateCalls, 0u);
+            ExpectTrue(!entities.IsAlive(state.parent));
+            ExpectTrue(!entities.IsAlive(state.child));
+            ExpectTrue(entities.IsAlive(state.survivor));
+
+            // ClearScene notifies with clearAll == true, empty span, components still readable,
+            // and now invokes the callback added during the previous pass.
+            engine->ClearScene();
+            ExpectEq(state.clearAllCalls, 1u);
+            ExpectTrue(state.clearSpanEmpty);
+            ExpectTrue(state.sawSurvivorOnClear);
+            ExpectEq(state.lateCalls, 1u);
+            ExpectEq(state.removedCalls, 0u);
+
+            // Removing twice is a safe no-op.
+            lifecycle->RemoveCleanupCallback(mainTok.Value());
+            lifecycle->RemoveCleanupCallback(mainTok.Value());
+            if (state.lateToken != 0)
+                lifecycle->RemoveCleanupCallback(state.lateToken);
+            engine->ClearScene();
+            ExpectEq(state.clearAllCalls, 1u);
+            ExpectEq(state.lateCalls, 1u);
+            return {};
+        }
+
+        std::expected<void, ZHLN::Test::TestFailure> unload_prefab_releases_single_prefab_and_unshared_shapes() {
+            using namespace ZHLN;
+            using Test::ExpectFalse;
+            using Test::ExpectTrue;
+
+            auto engineRes = Test::Scene::CreateHeadlessEngine("UnloadPrefabTest");
+            if (!engineRes || !*engineRes) return {};
+            auto  engine    = std::move(*engineRes);
+            auto  assetsRef = Assets::EnsureAssetLibrary(*engine);
+            auto& assets    = *assetsRef;
+            auto& gfx       = *engine->Graphics();
+            auto& sim       = *engine->Simulation();
+
+            const std::array<FVec3, 3>    triVerts {{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}}};
+            const std::array<uint32_t, 3> triIdx {0, 1, 2};
+            const auto sharedShape  = sim.CreateTriangleMeshShape(triVerts, triIdx);
+            const auto uniqueShapeA = sim.CreateTriangleMeshShape(triVerts, triIdx);
+            const auto uniqueShapeB = sim.CreateTriangleMeshShape(triVerts, triIdx);
+            ExpectTrue(sharedShape.HasValue() && uniqueShapeA.HasValue() && uniqueShapeB.HasValue());
+            ExpectTrue(sim.HasTriangleMeshShape(sharedShape.Value()));
+            ExpectTrue(sim.HasTriangleMeshShape(uniqueShapeA.Value()));
+            ExpectTrue(sim.HasTriangleMeshShape(uniqueShapeB.Value()));
+
+            const std::array<std::byte, 36> dummyPos {};
+            const auto posA = gfx.CreateBuffer(BufferUsage::Vertex, dummyPos, 12);
+            const auto posB = gfx.CreateBuffer(BufferUsage::Vertex, dummyPos, 12);
+            const auto tanA = gfx.CreateBuffer(BufferUsage::Vertex, dummyPos, 12);
+            const auto tanB = gfx.CreateBuffer(BufferUsage::Vertex, dummyPos, 12);
+            const auto sufA = gfx.CreateBuffer(BufferUsage::Vertex, dummyPos, 12);
+            const auto sufB = gfx.CreateBuffer(BufferUsage::Vertex, dummyPos, 12);
+            ExpectTrue(posA.HasValue() && posB.HasValue() && tanA.HasValue() && tanB.HasValue() && sufA.HasValue() && sufB.HasValue());
+
+            const MeshBuffers meshA {.positions = posA.Value(), .tangentFrames = tanA.Value(), .surfaces = sufA.Value(), .vertexCount = 3};
+            const MeshBuffers meshB {.positions = posB.Value(), .tangentFrames = tanB.Value(), .surfaces = sufB.Value(), .vertexCount = 3};
+            const auto matA = gfx.CreateMaterial(COM::MaterialConfig::Basic({1, 0, 0, 1}));
+            const auto matB = gfx.CreateMaterial(COM::MaterialConfig::Basic({0, 1, 0, 1}));
+            ExpectTrue(matA.HasValue() && matB.HasValue());
+
+            // Unregistered materialAsset is rejected with a typed COM::Error.
+            const std::array<COM::PrefabPartInfo, 1> badMatParts {{
+                {.name = String64("bad"), .meshAsset = assets.AssetHash("bad"), .materialAsset = MaterialID {0xDEADu}, .mesh = meshA},
+            }};
+            const auto badMatRes = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {
+                .virtualPath = "unload/bad_mat.glb", .parts = badMatParts
+            }));
+            ExpectTrue(!badMatRes.HasValue() && badMatRes.Error() == COM::Error::AssetNotCached);
+
+            // Prefab A has two parts sharing the exact same GPU primitive (meshA) + sharedShape + uniqueShapeA.
+            const std::array<COM::PrefabPartInfo, 2> partsA {{
+                {.name = String64("a0"), .meshAsset = assets.AssetHash("a0"), .materialAsset = matA.Value(),
+                 .mesh = meshA, .collision = sharedShape.Value()},
+                {.name = String64("a1"), .meshAsset = assets.AssetHash("a1"), .materialAsset = matA.Value(),
+                 .mesh = meshA, .collision = uniqueShapeA.Value()},
+            }};
+            const std::array<COM::PrefabPartInfo, 1> partsB {{
+                {.name = String64("b0"), .meshAsset = assets.AssetHash("b0"), .materialAsset = matB.Value(),
+                 .mesh = meshB, .collision = sharedShape.Value(),
+                 .additionalMeshCollision = uniqueShapeB.Value()},
+            }};
+            const auto hashARes = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {
+                .virtualPath = "unload/a.glb", .parts = partsA
+            }));
+            const auto hashBRes = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {
+                .virtualPath = "unload/b.glb", .parts = partsB
+            }));
+            ExpectTrue(hashARes.HasValue() && hashBRes.HasValue());
+            if (!hashARes.HasValue() || !hashBRes.HasValue()) return {};
+            const uint64_t hashA = hashARes.Value();
+            const uint64_t hashB = hashBRes.Value();
+            ExpectFalse(assets.UnloadPrefab(assets.PrefabHash("unload/missing.glb")));
+
+            // Inline MaterialConfig spawn slice is no longer accepted (prevents untracked leaks).
+            const auto inlineCfg = COM::MaterialConfig::Basic({0.2f, 0.3f, 0.4f, 1.0f});
+            ExpectTrue(assets.InstantiateRaw(hashA, COM::InChain(inlineCfg)) == nullptr);
+
+            // Static spawn with forwarded physics modifier slice (CollisionFilter + Sensor) works end-to-end.
+            const auto sensorSpawn = assets.InstantiateStatic(
+                hashB, Physics::CollisionFilter {}, Physics::Sensor {}
+            );
+            Test::ExpectEq(sensorSpawn.size(), size_t {1});
+            if (!sensorSpawn.empty()) {
+                ExpectTrue(engine->Entities()->Get<Components::SensorComponent>(sensorSpawn[0]) != nullptr);
+                engine->Entities()->Despawn(sensorSpawn[0]);
+            }
+
+            // Unload A: A's mesh buffers, material, and uniqueShapeA are destroyed;
+            // sharedShape and B's resources survive because B still references them.
+            ExpectTrue(assets.UnloadPrefab(hashA));
+            ExpectFalse(assets.HasPrefab(hashA));
+            ExpectFalse(assets.UnloadPrefab(hashA));
+            ExpectTrue(assets.HasPrefab(hashB));
+            ExpectFalse(sim.HasTriangleMeshShape(uniqueShapeA.Value()));
+            ExpectTrue(sim.HasTriangleMeshShape(sharedShape.Value()));
+            ExpectTrue(sim.HasTriangleMeshShape(uniqueShapeB.Value()));
+            ExpectFalse(gfx.HasMaterial(matA.Value()));
+            ExpectTrue(gfx.HasMaterial(matB.Value()));
+            ExpectFalse(gfx.UpdateBuffer(posA.Value(), dummyPos).HasValue());
+            ExpectTrue(gfx.UpdateBuffer(posB.Value(), dummyPos).HasValue());
+
+            // Unload B: remaining shapes, material, and buffers are destroyed.
+            ExpectTrue(assets.UnloadPrefab(hashB));
+            ExpectFalse(sim.HasTriangleMeshShape(sharedShape.Value()));
+            ExpectFalse(sim.HasTriangleMeshShape(uniqueShapeB.Value()));
+            ExpectFalse(gfx.HasMaterial(matB.Value()));
+            ExpectFalse(gfx.UpdateBuffer(posB.Value(), dummyPos).HasValue());
+            return {};
+        }
+
+        std::expected<void, ZHLN::Test::TestFailure> prefab_preserves_authored_materials_by_default_and_honors_explicit_override() {
+            using namespace ZHLN;
+            using Test::ExpectEq;
+            using Test::ExpectFalse;
+            using Test::ExpectNe;
+            using Test::ExpectTrue;
+
+            auto created = SceneEngine();
+            if (!ExpectTrue(created.has_value()))
+                return {};
+            auto  session   = std::move(*created);
+            auto  engine    = std::move(session.engine);
+            auto& host      = *session.assets;
+            auto& gfx       = *engine->Graphics();
+            auto  assetsRef = Assets::EnsureAssetLibrary(*engine);
+            auto  cacheRef  = Assets::EnsureSceneResourceCache(*engine);
+            if (!ExpectTrue(static_cast<bool>(assetsRef) && static_cast<bool>(cacheRef)))
+                return {};
+            auto& assets = *assetsRef;
+
+            const MeshBuffers mesh = Test::Scene::MakeBoxMesh(gfx, {0.5f, 0.5f, 0.5f});
+            const MaterialID  matA = Test::Scene::MakeMat(gfx, COM::MaterialConfig::Basic({0.1f, 0.2f, 0.9f, 1.0f}));
+            const MaterialID  matB = Test::Scene::MakeMat(gfx, COM::MaterialConfig::Basic({0.1f, 0.8f, 0.3f, 1.0f}));
+            if (!ExpectTrue(mesh.Valid() && matA.IsValid() && matB.IsValid())) {
+                ZHLN::MeshUpload::Destroy(gfx, mesh);
+                return {};
+            }
+
+            const AssetID idA = assets.AssetHash("scene/mat_preserve_a");
+            const AssetID idB = assets.AssetHash("scene/mat_preserve_b");
+            std::array<COM::PrefabPartInfo, 2> parts {};
+            parts[0] = {.name = String64("blue"), .meshAsset = idA, .materialAsset = matA, .mesh = mesh, .localMin = {-1, -1, -1}, .localMax = {1, 1, 1}};
+            parts[1] = {.name = String64("green"), .meshAsset = idB, .materialAsset = matB, .mesh = mesh, .localMin = {-1, -1, -1}, .localMax = {1, 1, 1}};
+            const auto reg = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {.virtualPath = "scene/two_mat", .parts = parts}));
+            if (!ExpectTrue(reg.HasValue())) {
+                ZHLN::MeshUpload::Destroy(gfx, mesh);
+                return {};
+            }
+
+            // Default surface material (even with emissiveVirtualLights = true)
+            // must preserve each part's authored material and acquire zero inline
+            // override materials from ISceneResourceCache.
+            Scene::Document defaultDoc;
+            defaultDoc.entities.push_back({
+                .name     = "authored_prop",
+                .shape    = Scene::ShapeKind::Prefab,
+                .source   = "scene/two_mat",
+                .body     = Scene::BodyKind::None,
+                .material = {.emissiveVirtualLights = true},
+            });
+            const auto baseMats = cacheRef->Stats().liveMaterialEntries;
+            const auto defaultInst = Scene::Instantiate(*engine, defaultDoc, host, {.buildBLAS = false});
+            if (!ExpectTrue(defaultInst.has_value()))
+                return {};
+            ExpectEq(cacheRef->Stats().liveMaterialEntries, baseMats);
+
+            MaterialID seenA {}, seenB {};
+            for (const auto e: defaultInst->entities) {
+                if (const auto* mc = engine->Entities()->Get<Components::MeshComponent>(e)) {
+                    if (mc->meshAsset == idA) seenA = mc->materialAsset;
+                    if (mc->meshAsset == idB) seenB = mc->materialAsset;
+                }
+            }
+            ExpectEq(seenA, matA);
+            ExpectEq(seenB, matB);
+
+            // ReplacePrefabGPUResources rebinds un-overridden live parts cleanly.
+            const MeshBuffers mesh2 = Test::Scene::MakeBoxMesh(gfx, {0.5f, 0.5f, 0.5f});
+            const MaterialID  matA2 = Test::Scene::MakeMat(gfx, COM::MaterialConfig::Basic({0.2f, 0.3f, 1.0f, 1.0f}));
+            const MaterialID  matB2 = Test::Scene::MakeMat(gfx, COM::MaterialConfig::Basic({0.2f, 0.9f, 0.4f, 1.0f}));
+            const std::array<COM::PrefabPartGPUInfo, 2> replacements {{
+                {.meshAsset = idA, .mesh = mesh2, .material = matA2},
+                {.meshAsset = idB, .mesh = mesh2, .material = matB2},
+            }};
+            ExpectTrue(assets.ReplacePrefabGPUResources(COM::InChain(COM::PrefabGPUReplacementInfo {
+                .hash             = reg.Value(),
+                .deviceGeneration = engine->DeviceGeneration(),
+                .expectedRevision = 1,
+                .parts            = COM::Span<const COM::PrefabPartGPUInfo>(replacements.data(), replacements.size()),
+            })).HasValue());
+            seenA = {};
+            seenB = {};
+            for (const auto e: defaultInst->entities) {
+                if (const auto* mc = engine->Entities()->Get<Components::MeshComponent>(e)) {
+                    if (mc->meshAsset == idA) seenA = mc->materialAsset;
+                    if (mc->meshAsset == idB) seenB = mc->materialAsset;
+                }
+            }
+            ExpectEq(seenA, matA2);
+            ExpectEq(seenB, matB2);
+
+            // Explicit non-default surface material overrides both parts and
+            // releases its cached material when all spawned parts are despawned.
+            Scene::Document overrideDoc;
+            overrideDoc.entities.push_back({
+                .name     = "tinted_prop",
+                .shape    = Scene::ShapeKind::Prefab,
+                .source   = "scene/two_mat",
+                .body     = Scene::BodyKind::None,
+                .material = {.baseColor = {1.0f, 0.05f, 0.05f, 1.0f}},
+            });
+            const auto overrideInst = Scene::Instantiate(*engine, overrideDoc, host, {.buildBLAS = false});
+            if (!ExpectTrue(overrideInst.has_value()))
+                return {};
+            ExpectEq(cacheRef->Stats().liveMaterialEntries, baseMats + 1u);
+            MaterialID overrideSeen {};
+            for (const auto e: overrideInst->entities) {
+                if (const auto* mc = engine->Entities()->Get<Components::MeshComponent>(e)) {
+                    ExpectNe(mc->materialAsset, matA2);
+                    ExpectNe(mc->materialAsset, matB2);
+                    overrideSeen = mc->materialAsset;
+                }
+            }
+            ExpectTrue(overrideSeen.IsValid());
+            for (const auto e: overrideInst->entities)
+                engine->Entities()->Despawn(e);
+            (void)engine->Tick(1.0f / 60.0f);
+            ExpectEq(cacheRef->Stats().liveMaterialEntries, baseMats);
+            ExpectFalse(gfx.HasMaterial(overrideSeen));
+            return {};
+        }
+
+        std::expected<void, ZHLN::Test::TestFailure> prefab_free_scene_instantiates_without_asset_library() {
+            using namespace ZHLN;
+            using Test::ExpectEq;
+            using Test::ExpectFalse;
+            using Test::ExpectTrue;
+
+            auto raw = COM::CreateEngine(COM::InChain(COM::WindowConfig {.headless = true}));
+            if (!ExpectTrue(raw.has_value()))
+                return {};
+            COM::Ref<COM::IEngine> engine = std::move(*raw);
+            ExpectFalse(static_cast<bool>(engine->Services()->Query<COM::IAssetLibrary>()));
+
+            Scene::Document doc;
+            doc.entities.push_back({.name = "box", .shape = Scene::ShapeKind::Box, .halfExtents = {1, 1, 1}, .body = Scene::BodyKind::Static});
+            // Sphere ignores halfExtents; zero halfExtents must still validate.
+            doc.entities.push_back({.name = "ball", .shape = Scene::ShapeKind::Sphere, .halfExtents = {0, 0, 0}, .extent = 1.5f});
+            doc.entities.push_back({.name = "trigger", .shape = Scene::ShapeKind::Empty, .transform = {.position = {1, 2, 3}}});
+            doc.lights.push_back({.name = "lamp", .type = "Point", .position = {0, 5, 0}});
+
+            ExpectTrue(Scene::Validate(nullptr, doc).has_value());
+            const auto inst = Scene::Instantiate(*engine, doc, nullptr, {.buildBLAS = false});
+            if (!ExpectTrue(inst.has_value()))
+                return {};
+            ExpectEq(inst->entities.size(), size_t {3});
+            ExpectEq(inst->lights.size(), size_t {1});
+
+            // Adding a prefab without IAssetLibrary cleanly fails with PrefabNotFound.
+            doc.entities.push_back({.name = "needs_assets", .shape = Scene::ShapeKind::Prefab, .source = "props/crate.glb"});
+            const auto valBad = Scene::Validate(nullptr, doc);
+            ExpectFalse(valBad.has_value());
+            if (!valBad.has_value())
+                ExpectEq(valBad.error(), Scene::SceneError::PrefabNotFound);
+            const auto instBad = Scene::Instantiate(*engine, doc, nullptr, {.buildBLAS = false});
+            ExpectFalse(instBad.has_value());
+            if (!instBad.has_value())
+                ExpectEq(instBad.error(), Scene::SceneError::PrefabNotFound);
+            return {};
+        }
+
+        std::expected<void, ZHLN::Test::TestFailure> texture_cache_dedupes_replaces_refcounts_and_syncs_device() {
+            using namespace ZHLN;
+            using Test::ExpectEq;
+            using Test::ExpectFalse;
+            using Test::ExpectNe;
+            using Test::ExpectTrue;
+
+            auto created = SceneEngine();
+            if (!ExpectTrue(created.has_value()))
+                return {};
+            auto engine = std::move(created->engine);
+            auto cache  = Assets::EnsureTextureCache(*engine);
+            if (!ExpectTrue(static_cast<bool>(cache)))
+                return {};
+
+            std::array<uint32_t, 4 * 4> texels {};
+            texels.fill(0xFF3366CCu);
+
+            // Empty name and mismatched extents rejected.
+            ExpectFalse(cache->AcquireTexture("", {4, 4}, std::span<const uint32_t>(texels), true).HasValue());
+            ExpectFalse(cache->AcquireTexture("bad_ext", {5, 4}, std::span<const uint32_t>(texels), true).HasValue());
+            ExpectEq(cache->CachedCount(), uint32_t {0});
+
+            // Byte-identical re-acquire deduplicates and increments refcount.
+            const auto first = cache->AcquireTexture("albedo/brick", {4, 4}, std::span<const uint32_t>(texels), true);
+            const auto dup   = cache->AcquireTexture("albedo/brick", {4, 4}, std::as_bytes(std::span(texels)), true);
+            if (!ExpectTrue(first.HasValue() && dup.HasValue()))
+                return {};
+            ExpectEq(first.Value(), dup.Value());
+            ExpectEq(cache->CachedCount(), uint32_t {1});
+            ExpectEq(cache->RefCountOf(first.Value()), uint32_t {2});
+            ExpectEq(cache->Find("albedo/brick").ValueOr(TextureID {}), first.Value());
+
+            // Explicit RetainTexture + ReleaseTexture balance.
+            ExpectTrue(cache->RetainTexture(first.Value()));
+            ExpectEq(cache->RefCountOf(first.Value()), uint32_t {3});
+            cache->ReleaseTexture(first.Value());
+            ExpectEq(cache->RefCountOf(first.Value()), uint32_t {2});
+
+            // Failed replacement leaves existing mapping untouched.
+            ExpectFalse(cache->AcquireTexture("albedo/brick", {8, 8}, std::span<const uint32_t>(texels), true).HasValue());
+            ExpectEq(cache->Find("albedo/brick").ValueOr(TextureID {}), first.Value());
+
+            // Changed pixels allocate a fresh handle; retired handle stays live
+            // until existing holders balance ReleaseTexture().
+            texels[0] = 0xFFAA11DDu;
+            const auto replaced = cache->AcquireTexture("albedo/brick", {4, 4}, std::span<const uint32_t>(texels), true);
+            if (!ExpectTrue(replaced.HasValue()))
+                return {};
+            ExpectNe(replaced.Value(), first.Value());
+            ExpectEq(cache->Find("albedo/brick").ValueOr(TextureID {}), replaced.Value());
+            ExpectEq(cache->CachedCount(), uint32_t {2});
+            ExpectEq(cache->RefCountOf(first.Value()), uint32_t {2});
+            ExpectEq(cache->RefCountOf(replaced.Value()), uint32_t {1});
+
+            cache->ReleaseTexture(first.Value());
+            ExpectEq(cache->CachedCount(), uint32_t {2});
+            cache->ReleaseTexture(first.Value());
+            ExpectEq(cache->CachedCount(), uint32_t {1});
+            ExpectEq(cache->RefCountOf(first.Value()), uint32_t {0});
+            ExpectEq(cache->Find("albedo/brick").ValueOr(TextureID {}), replaced.Value());
+
+            // HDR 32F and HDR 16F deduplicate cleanly as well.
+            std::array<float, 2 * 2 * 4> hdr32 {};
+            hdr32.fill(2.5f);
+            const auto h32a = cache->AcquireHDRTexture("ibl/probe32", {2, 2}, hdr32, false);
+            const auto h32b = cache->AcquireHDRTexture("ibl/probe32", {2, 2}, hdr32, false);
+            ExpectTrue(h32a.HasValue() && h32b.HasValue() && h32a.Value() == h32b.Value());
+            std::array<uint16_t, 2 * 2 * 4> hdr16 {};
+            hdr16.fill(0x3C00u);
+            const auto h16a = cache->AcquireHDRTexture16F("lightmap/page0", {2, 2}, hdr16, false);
+            const auto h16b = cache->AcquireHDRTexture16F("lightmap/page0", {2, 2}, hdr16, false);
+            ExpectTrue(h16a.HasValue() && h16b.HasValue() && h16a.Value() == h16b.Value());
+            ExpectEq(cache->CachedCount(), uint32_t {3});
+
+            // Device recreation clears stale entries without unloading on new device.
+            ExpectTrue(engine->RecreateGraphicsDevice().HasValue());
+            ExpectEq(cache->CachedCount(), uint32_t {0});
+            ExpectFalse(cache->Find("albedo/brick").HasValue());
+            ExpectFalse(cache->RetainTexture(replaced.Value()));
+            cache->ReleaseTexture(replaced.Value()); // safe no-op after reset
             return {};
         }
     };

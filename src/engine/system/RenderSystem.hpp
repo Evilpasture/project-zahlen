@@ -31,7 +31,7 @@ class RenderSystem {
     // can move scene gathering out of presentation without changing frame order.
     using RenderFrameQuery = ECS::Query<
         const Components::CameraComponent, const Components::MainCameraTagComponent,
-        const Components::EnvironmentMapComponent, const Components::MeshComponent,
+        const Components::MeshComponent,
         Components::SkeletalMeshComponent&, const Components::MorphTargetComponent,
         const Components::WorldTransformComponent, const Components::TransformComponent, const Components::PBRComponent,
         const Components::CSGCutterComponent, const Components::AmbientCubeComponent, const Components::LightComponent,

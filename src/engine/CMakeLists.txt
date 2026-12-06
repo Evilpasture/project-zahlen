@@ -23,15 +23,24 @@ set(RAW_ENGINE_SOURCES
     KernelSession.cpp
     World.cpp
     system/CharacterMotorSystem.cpp
-    com/Engine.cpp
+    com/ActionAdapter.cpp
+    com/AudioAdapter.cpp
+    com/DebugDrawAdapter.cpp
+    com/EngineAdapter.cpp
+    com/EngineFactory.cpp
+    com/EntitiesAdapter.cpp
     com/ErrorRegistryAdapter.cpp
+    com/FramePipelineAdapter.cpp
+    com/GraphicsAdapter.cpp
+    com/GraphicsMaterialsAdapter.cpp
     com/LoggerHub.cpp
     com/LogicWorld.cpp
+    com/ServiceRegistry.cpp
+    com/SimulationAdapter.cpp
+    com/SimulationBodiesAdapter.cpp
+    com/StateAdapter.cpp
     SystemWiring.cpp
     Hierarchy.cpp
-    PrefabFactory.cpp
-    Meshlet.cpp
-    AssetManager.cpp
     Platform.cpp
     Profiler.cpp
     system/RenderSystem.cpp
@@ -48,7 +57,6 @@ set(RAW_ENGINE_SOURCES
     system/TransformSystem.cpp
     system/PhysicsStateSystem.cpp
     system/LightingSystem.cpp
-    system/EnvironmentSunSystem.cpp
     system/CameraSystem.cpp
 )
 

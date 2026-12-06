@@ -25,10 +25,8 @@
 #include <cstring>
 #include <ecs/ECS.hpp>
 #include <ecs/SystemParameters.hpp>
-#include <engine/AssetManager.hpp>
 #include <engine/Engine.hpp>
 #include <engine/PoseUploads.hpp>
-#include <engine/PrefabFactory.hpp>
 #include <engine/World.hpp>
 #include <optional>
 #include <physics/Physics.hpp>
@@ -79,30 +77,6 @@ using SceneSunQuery = ECS::Query<const Components::LightComponent, const Compone
         }
     }
     return !query.Entities<Components::SunTagComponent>().empty();
-}
-
-using EnvironmentQuery = ECS::Query<const Components::EnvironmentMapComponent>;
-
-[[nodiscard]] auto SyncEnvironmentMap(EnvironmentQuery query, Renderer::RenderContext& rc, const AssetManager& assets) -> std::expected<void, ErrorCode> {
-    const auto env = query.GetSingleton<Components::EnvironmentMapComponent>();
-    if (!env || env->source.empty()) {
-        return rc.SetEnvironmentRadiance({});
-    }
-    const auto pixels = assets.FindEnvironmentImage(std::string_view(env->source));
-    if (!pixels) {
-        kLog.Warn("No prepared environment pixels registered for '{}'", std::string_view(env->source));
-        return std::unexpected(RenderSystemError::EnvironmentImageUnavailable);
-    }
-    const std::span<const std::array<float, 3>> sh = pixels->sun ? std::span<const std::array<float, 3>> {pixels->sun->diffuseSH} :
-                                                                   std::span<const std::array<float, 3>> {};
-    return rc.SetEnvironmentRadiance({
-        .rgba         = pixels->rgba,
-        .lightingRgba = pixels->lightingRgba,
-        .diffuseSH    = sh,
-        .extent       = {.width = pixels->width, .height = pixels->height},
-        .contentHash  = pixels->contentHash,
-        .renderSkybox = env->renderSkybox != 0,
-    });
 }
 
 constexpr float    kFrameTimeStep  = 0.015625f;
@@ -473,9 +447,6 @@ Renderer::FrameOutcome<FrameSkipped>
         return FrameSkipped {};
     }
     Renderer::FrameScope gpuFrame = std::move(**begin_res);
-    if (auto env = SyncEnvironmentMap(query.Project<EnvironmentQuery>(), rc, engine.Assets()); !env) {
-        return std::unexpected(env.error());
-    }
     Entity cameraEntity = cameraEntities[0];
 
     if (auto cComp = query.Get<Components::CameraComponent>(cameraEntity)) {
@@ -487,10 +458,8 @@ Renderer::FrameOutcome<FrameSkipped>
     }
 
     auto sun = LightingSystem::GetSun(query.Project<LightingSystem::SunQuery>());
-    if (const auto env = query.GetSingleton<Components::EnvironmentMapComponent>(); env && !HasSceneSun(query.Project<SceneSunQuery>())) {
-        if (!env->source.empty()) {
-            sun.intensity = 0.0f;
-        }
+    if (rc.HasEnvironmentRadiance() && !HasSceneSun(query.Project<SceneSunQuery>())) {
+        sun.intensity = 0.0f;
     }
     const FVec3 sunDirection = sun.direction;
     // The extracted emitter used to live in EvaluateSH and inherited the

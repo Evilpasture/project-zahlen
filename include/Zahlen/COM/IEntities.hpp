@@ -18,8 +18,10 @@
 // engine components and short-name aliases are refused. Consumer-defined types
 // auto-register dynamic raw byte storage on first AttachRaw.
 
+#include <Zahlen/COM/IEntityLifecycle.hpp>
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Core/COM/ArrayView.hpp>
+#include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
@@ -157,5 +159,15 @@ protected:
 };
 
 static_assert(AuditInterfaceABI<IEntities>(), "IEntities violates the COM ABI rules.");
+
+template <>
+struct InterfaceContract<IEntities> {
+    [[nodiscard]] static consteval auto Hash() noexcept -> uint64_t {
+        return CombinedContractHash<
+            IEntities,
+            IEntityLifecycle,
+            IArrayView<Entity>>();
+    }
+};
 
 } // namespace ZHLN::COM

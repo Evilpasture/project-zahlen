@@ -1,0 +1,158 @@
+// Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "EngineCOM.hpp"
+#include "LogBridge.hpp"
+#include "RawSinkLogger.hpp"
+#include "ServiceRegistry.hpp"
+
+#include <Zahlen/COM/EngineFactory.hpp>
+#include <Zahlen/Config.hpp>
+#include <render/RenderGraphDump.hpp>
+
+#include <cstdint>
+#include <memory>
+#include <new>
+#include <span>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+
+namespace ZHLN::COM {
+
+static_assert(AuditInterfaceABI<ILogger>(), "ILogger violates the COM ABI rules.");
+static_assert(AuditInterfaceABI<ILoggerHub>(), "ILoggerHub violates the COM ABI rules.");
+static_assert(AuditInterfaceABI<IErrorRegistry>(), "IErrorRegistry violates the COM ABI rules.");
+
+static_assert(AuditInterfaceABI<IEngine>());
+static_assert(AuditInterfaceABI<IFramePipeline>());
+static_assert(AuditInterfaceABI<IGraphicsDevice>());
+static_assert(AuditInterfaceABI<IEntities>());
+static_assert(AuditInterfaceABI<IEntityLifecycle>());
+static_assert(AuditInterfaceABI<ISimulation>());
+static_assert(AuditInterfaceABI<IAudioDevice>());
+static_assert(AuditInterfaceABI<IActionContext>());
+static_assert(AuditInterfaceABI<IState>());
+static_assert(AuditInterfaceABI<IDebugDraw>());
+static_assert(AuditInterfaceABI<IServiceRegistry>());
+
+// --- Factory ----------------------------------------------------------------
+
+auto CreateEngineRaw(
+    const ChainInNode* configChain,
+    ILogger*           logger,
+    uint64_t           contractHash
+) noexcept -> Result<IEngine*> {
+    if (contractHash != EngineContractHash()) {
+        return Error::LayoutMismatch;
+    }
+    EngineConfig config {};
+    uint32_t     maxFramesPerSecond = 0;
+
+    const Result<void> chainRes =
+        DispatchInChain<AppConfig, WindowConfig, RenderConfig, PhysicsConfig>(
+            configChain, [&]<typename NodeT>(const NodeT& node) -> Result<void> {
+                if constexpr (std::is_same_v<NodeT, AppConfig>) {
+                    const std::string_view nameView(node.appName);
+                    if (!nameView.empty()) config.appName = node.appName;
+                    config.logLevel    = node.logLevel;
+                    maxFramesPerSecond = node.maxFramesPerSecond;
+                } else if constexpr (std::is_same_v<NodeT, WindowConfig>) {
+                    config.width      = node.width;
+                    config.height     = node.height;
+                    config.fullscreen = node.fullscreen;
+                    config.vsync      = node.vsync;
+                    config.headless   = node.headless;
+                } else if constexpr (std::is_same_v<NodeT, RenderConfig>) {
+                    config.validationMode            = node.validationMode;
+                    config.enableMeshShading         = node.enableMeshShading;
+                    config.enablePipelineBinaries    = node.enablePipelineBinaries;
+                    config.initialPipelineBinaryData = std::span<const uint8_t>(node.initialPipelineBinary);
+                    config.crashDumpSink             = node.crashDumpSink;
+                    config.crashDumpSinkUser         = node.crashDumpSinkUser;
+                } else if constexpr (std::is_same_v<NodeT, PhysicsConfig>) {
+                    config.physics = node;
+                }
+                return Success;
+            });
+    if (!chainRes.HasValue()) return ToComError(chainRes.Error());
+
+    config.fpsLimit = maxFramesPerSecond;
+
+    // The logger and the error registry exist before the engine so startup
+    // failures log into the caller's sink. The registry is engine-internal now
+    // (src/engine/com/IErrorRegistry.hpp): the engine always owns one, the host
+    // never supplies one, and the level still honors AppConfig::logLevel.
+    Ref<ILoggerHub>     ownedLogger;
+    Ref<IErrorRegistry> errors;
+    if (logger == nullptr) {
+        // A sink published before this factory ran is a *host* sink: a test
+        // framework's capture ring, a harness counter, an app's own writer. It
+        // must keep seeing every line -- DeviceLostCount and friends read from
+        // it -- but the minted hub must not join it with a console sink behind
+        // the host's back: that second stderr sink answers to config.logLevel,
+        // not to `ztest -q`'s SetLogLevel(Off), so quiet test runs grew a
+        // duplicate copy of every engine line on stderr.
+        //
+        // So when a host sink is present, the hub disables the default console
+        // sink via ConsoleSinkConfig{.enabled = false} and attaches only the
+        // host sink adapter via AddSink.
+        Ref<ILogger> hostAdapter;
+        if (const ZHLN::LogSink previous = ZHLN::GetLogSink(); previous.write != nullptr) {
+            auto* adapter = new (std::nothrow) RawSinkLogger(previous);
+            if (adapter == nullptr) return Error::AllocationFailed;
+            hostAdapter = Ref<ILogger>::Adopt(adapter);
+        }
+        auto made = hostAdapter
+            ? CreateLogger(config.logLevel, ConsoleSinkConfig {.enabled = false})
+            : CreateLogger(config.logLevel);
+        if (!made) return ToComError(made.error());
+        if (hostAdapter) {
+            if (const auto added = (*made)->AddSink(hostAdapter.Get()); !added.HasValue()) {
+                return ToComError(added.Error());
+            }
+        }
+        ownedLogger = std::move(*made);
+        logger      = ownedLogger.Get();
+    }
+    // The engine is engine-first: it receives the host logger as a plain
+    // Layer-0 sink (gate + writer in one value) and never names ILogger. The
+    // Refs above keep the COM objects alive for the engine's whole life.
+    //
+    // That sink becomes the process ambient sink in BOTH cases, so every ambient
+    // ZHLN::Log inside Vulkan, Render, Audio and the frame loop lands in the same
+    // pipeline as the engine's explicit lines: one format, one level. A minted
+    // hub already chained whatever the host had installed (above), so nothing is
+    // added behind a caller's back.
+    // The registry is engine-owned now: the host cannot pass one in, so it is
+    // always minted here and released with the engine.
+    {
+        auto made = CreateErrorRegistry();
+        if (!made) return ToComError(made.error());
+        errors = std::move(*made);
+    }
+
+    const ZHLN::LogSink ambientSink = ZHLN::LogBridge::ToSink(logger);
+    auto created = ZHLN::Engine::Create(config, ambientSink);
+    if (!created) return ToComError(created.error());
+
+    (*created)->SetMaxFramesPerSecond(maxFramesPerSecond);
+    (*created)->EmplaceService<EngineConfig>((*created)->Configuration());
+
+    Ref<IServiceRegistry> services = CreateServiceRegistry();
+    if (!services) return Error::AllocationFailed;
+
+    auto* instance = new (std::nothrow) Engine(
+        std::move(*created), Ref<ILogger>(logger), std::move(errors), std::move(services)
+    );
+    if (instance == nullptr) return Error::AllocationFailed;
+    return static_cast<IEngine*>(instance);
+}
+
+
+auto RenderGraphDump(AAMode mode) noexcept -> StringView {
+    const std::string_view dump = ZHLN::Renderer::GetRenderGraphDump(mode);
+    return StringView(dump.data(), dump.size());
+}
+
+} // namespace ZHLN::COM

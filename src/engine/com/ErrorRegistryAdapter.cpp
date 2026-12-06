@@ -11,6 +11,7 @@
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <engine/com/ErrorTypes.hpp>
 #include <Zahlen/COM/FrameTypes.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <engine/com/IErrorRegistry.hpp>
 #include <core/ErrorDescribe.hpp>
 #include <Zahlen/Input/ActionValues.hpp>
@@ -146,6 +147,7 @@ auto CreateErrorRegistryRaw(IErrorRegistry* const seed, const uint64_t contractH
     // cannot fail here (fresh registry, distinct categories); ignore results.
     (void) RegisterEnum<Error>(*registry);
     (void) RegisterEnum<FramePipelineError>(*registry);
+    (void) RegisterEnum<ServiceRegistryError>(*registry);
     (void) RegisterEnum<FrameResult>(*registry);
     (void) RegisterEnum<RenderFeatureError>(*registry);
     (void) RegisterEnum<InputBindingParseError>(*registry);

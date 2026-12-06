@@ -49,6 +49,22 @@ template <typename Interface>
     return TemplatedDetail::kInterfaceContractHash<Interface>;
 }
 
+// Primary contract-hash trait for a COM interface. Interfaces whose methods
+// return additional sub-interfaces or IArrayView<T> types specialize this trait
+// to fold their full transitive closure via CombinedContractHash<...>().
+// Shared by IServiceRegistry and deferred capability lookup.
+template <typename Interface>
+struct InterfaceContract {
+    [[nodiscard]] static consteval auto Hash() noexcept -> uint64_t {
+        return InterfaceContractHash<Interface>();
+    }
+};
+
+template <typename Interface>
+[[nodiscard]] consteval auto ContractHashOf() noexcept -> uint64_t {
+    return InterfaceContract<Interface>::Hash();
+}
+
 template <typename... Interfaces>
     requires (sizeof...(Interfaces) >= 1)
 [[nodiscard]] consteval auto CombinedContractHash() -> uint64_t {

@@ -20,8 +20,10 @@
 // plugin the provider, the asset library (prefabs out) and the graphics device.
 
 #include <Zahlen/COM/AssetImportError.hpp>
+#include <Zahlen/COM/IAssetImporter.hpp>
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
+#include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <cstddef>
@@ -81,5 +83,12 @@ struct IAssetImporters : IObject {
 };
 
 static_assert(AuditInterfaceABI<IAssetImporters>(), "IAssetImporters violates the COM ABI rules.");
+
+template <>
+struct InterfaceContract<IAssetImporters> {
+    [[nodiscard]] static consteval auto Hash() noexcept -> uint64_t {
+        return CombinedContractHash<IAssetImporters, IAssetImporter>();
+    }
+};
 
 } // namespace ZHLN::COM

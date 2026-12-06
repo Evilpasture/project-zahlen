@@ -9,6 +9,7 @@ module;
 #include <CharacterController/CharacterController.hpp>
 #include <FreeCam/FreeCam.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/IDebugDraw.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
@@ -81,10 +82,11 @@ auto SpawnCharacter(
     FVec3                 spawnFootPosition,
     DegF                  initialYaw,
     const CharacterSetup& setup) -> CharacterSpawnResult {
-    auto* entities = engine.Entities();
-    auto* assets   = engine.Assets();
-    auto* sim      = engine.Simulation();
-    if (entities == nullptr || assets == nullptr || sim == nullptr) return {};
+    auto*      entities = engine.Entities();
+    auto*      services = engine.Services();
+    const auto assets   = services != nullptr ? services->Query<COM::IAssetLibrary>() : COM::Ref<COM::IAssetLibrary> {};
+    auto*      sim      = engine.Simulation();
+    if (entities == nullptr || !assets || sim == nullptr) return {};
 
     if (!prefabHash) {
         prefabHash = AssetID {assets->PrefabHash(COM::StringView {modelVirtualPath.data(), modelVirtualPath.size()})};
@@ -162,8 +164,9 @@ auto SpawnCharacter(
     FVec3                 spawnFootPosition,
     DegF                  initialYaw,
     const CharacterSetup& setup) -> CharacterSpawnResult {
-    auto* assets = engine.Assets();
-    if (assets == nullptr) return {};
+    auto*      services = engine.Services();
+    const auto assets   = services != nullptr ? services->Query<COM::IAssetLibrary>() : COM::Ref<COM::IAssetLibrary> {};
+    if (!assets) return {};
     const uint64_t hash = assets->FindPrefab(COM::StringView {modelVirtualPath.data(), modelVirtualPath.size()});
     if (hash == 0) {
         ZHLN::COM::LoggerView{engine.Logger()}.Error("Prefab '{}' is not cached (import it first).", modelVirtualPath);

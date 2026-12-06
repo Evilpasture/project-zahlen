@@ -3,7 +3,7 @@
 
 #pragma once
 
-// Zahlen/Render/MeshUpload.hpp
+// Graphics/MeshUpload.hpp
 //
 // Turning streams a caller already holds into buffers a caller then owns. This
 // is the whole of "mesh creation" now: eight CreateBuffer calls and, if the
@@ -19,12 +19,14 @@
 //     ...
 //     ZHLN::MeshUpload::Destroy(graphics, box);   // when the caller is done
 //
-// Meshlet streams are not uploaded here: they are cooked (meshoptimizer lives
-// above the engine, not in it) and the packed buffers are handed to the same
-// CreateBuffer door. A mesh with meshletCount == 0 is a complete, drawable mesh.
+// Pre-cooked meshlet streams may be attached via Streams::WithMeshlets and are
+// uploaded through IGraphicsDevice::CreateMeshletBuffer + CreateBuffer. Cooking
+// itself stays above the engine (this header never invokes BuildMeshlets). A
+// mesh with meshletCount == 0 is a complete, drawable mesh on the vertex path.
 
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/Math/Math3D.hpp>
+#include <Zahlen/Render/Meshlet.hpp>
 #include <Zahlen/Render/Vertex.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Render/Types.hpp>
@@ -40,6 +42,7 @@ namespace ZHLN::MeshUpload {
 
 // The streams of one mesh, as the caller decoded them. `positions` is the only
 // required one; `indexSize` is 0 (unindexed), 2 (uint16_t) or 4 (uint32_t).
+// Optional pre-cooked meshlet streams must either all be empty or all populated.
 struct Streams {
     std::span<const VertexPosition>     positions {};
     std::span<const VertexTangentFrame> tangentFrames {};
@@ -47,6 +50,9 @@ struct Streams {
     std::span<const VertexSkin>         skin {};
     std::span<const std::byte>          indices {};
     uint8_t                             indexSize = 0;
+    std::span<const MeshletDesc>        meshlets {};
+    std::span<const uint32_t>           meshletVertices {};
+    std::span<const uint8_t>            meshletTriangles {};
 
     [[nodiscard]] static auto Unindexed(
         std::span<const VertexPosition>     positions,
@@ -92,6 +98,37 @@ struct Streams {
             .indexSize     = 4,
         };
     }
+
+    // Chooses Unindexed when `indices32` is empty and Indexed32 otherwise.
+    [[nodiscard]] static auto From(
+        std::span<const VertexPosition>     positions,
+        std::span<const uint32_t>           indices32,
+        std::span<const VertexTangentFrame> tangentFrames = {},
+        std::span<const VertexSurface>      surfaces      = {},
+        std::span<const VertexSkin>         skin          = {}
+    ) noexcept -> Streams {
+        if (indices32.empty()) {
+            return Unindexed(positions, tangentFrames, surfaces, skin);
+        }
+        return Indexed32(positions, indices32, tangentFrames, surfaces, skin);
+    }
+
+    // Attaches pre-cooked meshlet spans without copying or invoking BuildMeshlets.
+    [[nodiscard]] auto WithMeshlets(
+        std::span<const MeshletDesc> descriptors,
+        std::span<const uint32_t>    vertices,
+        std::span<const uint8_t>     triangles
+    ) const noexcept -> Streams {
+        Streams copy          = *this;
+        copy.meshlets         = descriptors;
+        copy.meshletVertices  = vertices;
+        copy.meshletTriangles = triangles;
+        return copy;
+    }
+
+    [[nodiscard]] auto WithMeshlets(const MeshletBuildResult& built) const noexcept -> Streams {
+        return WithMeshlets(built.meshlets, built.vertices, built.triangles);
+    }
 };
 
 struct Options {
@@ -131,6 +168,15 @@ template <typename T>
     if ((!streams.tangentFrames.empty() && streams.tangentFrames.size() != vertexCount) ||
         (!streams.surfaces.empty() && streams.surfaces.size() != vertexCount) ||
         (!streams.skin.empty() && streams.skin.size() != vertexCount)) {
+        return {};
+    }
+    const bool anyMeshlet =
+        !streams.meshlets.empty() || !streams.meshletVertices.empty() || !streams.meshletTriangles.empty();
+    const bool allMeshlet =
+        !streams.meshlets.empty() && streams.meshlets.data() != nullptr &&
+        !streams.meshletVertices.empty() && streams.meshletVertices.data() != nullptr &&
+        !streams.meshletTriangles.empty() && streams.meshletTriangles.data() != nullptr;
+    if (anyMeshlet && !allMeshlet) {
         return {};
     }
 
@@ -218,6 +264,33 @@ template <typename T>
         buffers.indexCount = static_cast<uint32_t>(widened.size());
     }
 
+    if (allMeshlet) {
+        const auto meshlets = graphics.CreateMeshletBuffer(
+            COM::Span<const MeshletDesc>(streams.meshlets.data(), streams.meshlets.size())
+        );
+        if (!meshlets.HasValue()) {
+            return destroy();
+        }
+        buffers.meshlets = meshlets.Value();
+
+        const auto meshletVertices = graphics.CreateBuffer(
+            BufferUsage::Storage, TemplatedDetail::Bytes(streams.meshletVertices), sizeof(uint32_t)
+        );
+        if (!meshletVertices.HasValue()) {
+            return destroy();
+        }
+        buffers.meshletVertices = meshletVertices.Value();
+
+        const auto meshletTriangles = graphics.CreateBuffer(
+            BufferUsage::Storage, TemplatedDetail::Bytes(streams.meshletTriangles), sizeof(uint8_t)
+        );
+        if (!meshletTriangles.HasValue()) {
+            return destroy();
+        }
+        buffers.meshletTriangles = meshletTriangles.Value();
+        buffers.meshletCount     = static_cast<uint32_t>(streams.meshlets.size());
+    }
+
     if (options.buildBLAS &&
         !graphics.BuildBufferBLAS(buffers.positions, buffers.vertexCount, buffers.indices, buffers.indexCount).HasValue()) {
         return destroy();
@@ -231,7 +304,9 @@ inline void Destroy(COM::IGraphicsDevice& graphics, const MeshBuffers& buffers) 
     for (const BufferID handle:
          {buffers.positions, buffers.tangentFrames, buffers.surfaces, buffers.skin, buffers.indices, buffers.meshlets,
           buffers.meshletVertices, buffers.meshletTriangles}) {
-        graphics.DestroyBuffer(handle);
+        if (handle.IsValid()) {
+            graphics.DestroyBuffer(handle);
+        }
     }
 }
 

@@ -108,27 +108,6 @@ PUBLIC_ALLOWLIST: dict[str, str] = {
         "constraint wire structs carry optional pivots/limits as COM::Option; same bargain "
         "as PhysicsShapes.hpp, and the struct must stay chain-safe"
     ),
-    "include/Zahlen/Render/MeshUpload.hpp": (
-        "the caller-side upload seam: turning streams a caller already holds into buffers the "
-        "caller then owns, by way of the same CreateBuffer/BuildBufferBLAS calls that caller "
-        "could write by hand. It exists because the engine used to do this for callers "
-        "(IGraphicsDevice::CreateMesh plus a MeshID registry with an AssetID alias), and that "
-        "was the thing this round deleted: with it gone, every importer, extension and test "
-        "would otherwise carry its own copy of the eight upload calls. It cannot be COM-free, "
-        "because the device IS the seam, and it is never included from src/, so the engine "
-        "still never hears of COM"
-    ),
-    "include/Zahlen/Engine/SceneSpawn.hpp": (
-        "the caller-side composition seam: it is written against the COM surface a game, sample, "
-        "plugin or editor already holds (IEngine, IEntities, IGraphicsDevice, ISimulation, "
-        "IAssetLibrary) and adds no capability of its own -- it only orders the three calls a "
-        "caller makes by hand today (upload, register under a content key, spawn the entity and "
-        "hang a body on it). It cannot be COM-free, because the interfaces it composes ARE the "
-        "seam, and it must not be COM-free either: this header is the single definition of that "
-        "step, and the alternative is the per-caller copy of it -- six of them, drifting -- that "
-        "it replaced. It is never included by anything under src/, so the engine side of the seam "
-        "still never hears of COM; the pure geometry it consumes names no COM type at all"
-    ),
 }
 
 # ---- Rule 3: pure-data format plugins have no COM at all --------------------

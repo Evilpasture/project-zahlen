@@ -255,7 +255,7 @@ auto UploadFontAtlas(COM::IGraphicsDevice& graphics, const GUI::BakedFontAsset& 
         return std::unexpected(BMError::BadPage);
     std::vector<uint32_t> rgba(asset.coverage.size());
     for (size_t i = 0; i < rgba.size(); ++i) rgba[i] = (uint32_t(asset.coverage[i]) << 24) | 0x00ffffffu;
-    const auto texture = graphics.CreateNamedTexture("BakedFontAtlas", {asset.atlasWidth, asset.atlasHeight}, std::as_bytes(std::span(rgba)), false);
+    const auto texture = graphics.CreateTexture({asset.atlasWidth, asset.atlasHeight}, std::as_bytes(std::span(rgba)), false);
     if (!texture.HasValue()) return std::unexpected(BMError::TextureUploadFailed);
     return GUI::BuildFontAtlas(asset, texture.Value());
 }

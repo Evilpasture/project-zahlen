@@ -3,7 +3,7 @@
 
 #pragma once
 
-// Zahlen/Render/GeometryPrimitives.hpp
+// Geometry/GeometryPrimitives.hpp
 //
 // The shapes a scene needs before any asset exists: a box to stand on, a
 // sphere to throw, a plane to catch shadows. They are *geometry*, generated on
@@ -22,7 +22,7 @@
 //     auto id  = gfx.UploadMesh(SceneSpawn::Streams(box), /*buildBLAS=*/true);
 //
 // The COM::MeshStreamsDesc that UploadMesh takes is spelled at the seam, in
-// <Zahlen/Engine/SceneSpawn.hpp>, so this header names no COM type and every
+// <SceneSpawn/SceneSpawn.hpp>, so this header names no COM type and every
 // layer -- including the ones that may not cross the seam -- can include it.
 // That view points into the MeshData, so the MeshData must outlive the call.
 // Copy it into a mesh cache if you need it later; nothing here writes to a
@@ -290,7 +290,6 @@ inline constexpr float kMinimumExtent = 1e-4f;
     constexpr int kSegments = 24;
     const float   r         = ClampExtent(radius);
     const float   hy        = ClampExtent(height) * 0.5f;
-    const PackedRGBA8 rgba  = Math::PackColor(color.x, color.y, color.z, color.w);
 
     MeshData mesh;
     mesh.Reserve(static_cast<size_t>((kSegments + 1) * 2 + (kSegments + 1) * 2 + 2));
@@ -336,7 +335,6 @@ inline constexpr float kMinimumExtent = 1e-4f;
     const float   r         = ClampExtent(radius);
     const float   h         = ClampExtent(height);
     const float   hy        = h * 0.5f;
-    const PackedRGBA8 rgba  = Math::PackColor(color.x, color.y, color.z, color.w);
 
     const float slant = std::atan2(r, h);
     const float ny    = std::sin(slant);

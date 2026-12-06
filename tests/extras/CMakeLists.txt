@@ -507,8 +507,8 @@ zahlen_register_extras_test(Extras_GLTFAssets POOL gpu TIMEOUT 180 LABELS GPU Ex
 
 # Scene orchestration is a consumer library; this executable links no native adapter.
 zahlen_add_extras_group(Extras_SceneAssets
-    ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestSceneAssets.cpp)
-target_link_libraries(Extras_SceneAssets PRIVATE zahlen_scene zahlen_serialization zahlen_signal zahlen_command_line)
+    ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestSceneAssets.cpp TestSceneResourceCache.cpp)
+target_link_libraries(Extras_SceneAssets PRIVATE zahlen_scene zahlen_terrain zahlen_vfx zahlen_serialization zahlen_signal zahlen_command_line)
 zahlen_register_extras_test(Extras_SceneAssets POOL gpu LABELS GPU Extras)
 if(TARGET zahlen_scene_documents)
     target_link_libraries(Extras_SceneAssets PRIVATE zahlen_scene_documents)

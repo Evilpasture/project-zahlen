@@ -10,7 +10,6 @@
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <engine/FramePlan.hpp>
-#include <engine/GameModule.hpp>
 #include <engine/SystemContext.hpp>
 #include <core/Error.hpp>
 #include <Zahlen/Math/Geometry2D.hpp>
@@ -39,7 +38,6 @@ struct SceneData;
 } // namespace Renderer
 class PhysicsContext;
 class AudioContext;
-class AssetManager;
 class Window;
 class PlatformHost;
 struct Camera;
@@ -89,14 +87,12 @@ class Engine {
         void (*postStep)(Engine&)               = nullptr;
     };
 
-    // The hooks GameModule.hpp declares, spelled here too because they are part
-    // of this class's own API. Same types either way.
-    using TeardownHook = ZHLN::TeardownHook;
     // Bulk extension systems run while marked components still exist. `all`
     // selects scene teardown rather than just PendingDestroy entities.
-    using SceneCleanupPass = ZHLN::SceneCleanupPass;
+    using SceneCleanupPass = void (*)(Engine& engine, bool all);
 
-    using DeviceLostCallback = std::function<void(Engine&)>;
+    using DeviceLostCallback    = std::function<void(Engine&)>;
+    using EntityCleanupListener = std::function<void(std::span<const Entity>, bool)>;
 
     Engine();
     ~Engine();
@@ -145,8 +141,6 @@ class Engine {
     [[nodiscard]] auto Physics() const noexcept -> const PhysicsContext&;
     [[nodiscard]] auto Audio() noexcept -> AudioContext&;
     [[nodiscard]] auto Audio() const noexcept -> const AudioContext&;
-    [[nodiscard]] auto Assets() noexcept -> AssetManager&;
-    [[nodiscard]] auto Assets() const noexcept -> const AssetManager&;
     [[nodiscard]] auto Scene() noexcept -> Renderer::SceneData&;
     [[nodiscard]] auto Scene() const noexcept -> const Renderer::SceneData&;
     [[nodiscard]] auto Registry() noexcept -> ECS::Registry&;
@@ -187,7 +181,8 @@ class Engine {
     void ClearScene();
     // Register an extra bulk cleanup system once per Engine, not per entity.
     auto AddSceneCleanupPass(SceneCleanupPass pass) -> bool;
-    void RunSceneCleanupPasses(bool all);
+    void AddEntityCleanupListener(EntityCleanupListener listener);
+    void RunSceneCleanupPasses(std::span<const Entity> pendingDestroy, bool all);
 
     [[nodiscard]] auto GetVisibleEntities() const noexcept -> std::span<const Entity>;
     [[nodiscard]] auto GetVisibleShadowEntities() const noexcept -> std::span<const Entity>;
@@ -222,33 +217,7 @@ class Engine {
 
     void AddDeviceLostCallback(DeviceLostCallback callback);
 
-    // --- Composition ---------------------------------------------------------
-    //
-    // What a module contributes arrives here, because installing one is an act
-    // the application performs -- not something a module does to the engine on
-    // its way past. Installing:
-    //
-    //   * composes the module's declared frame steps into the frame plan, which
-    //     is all-or-nothing and reports FramePlanError::AnchorMissing rather
-    //     than placing a step somewhere it was not asked to be;
-    //   * registers the module's components (idempotent; families survive a
-    //     scene reset);
-    //   * records the module, so its graph systems, scene cleanup, teardown and
-    //     script verbs are applied by the engine-owned lifecycle that needs them
-    //     and so the composition can be reported.
-    //
-    // A failure leaves nothing half-applied: the plan is untouched and no
-    // components are registered.
-    [[nodiscard]] auto InstallModule(const Module& module) -> std::expected<void, FramePlanError>;
-
-    // What the application installed, in install order. Read-only: the engine
-    // keeps these as the record of the composition, not as a registry of
-    // callbacks to replay.
-    [[nodiscard]] auto GetInstalledModules() const noexcept -> std::span<const Module>;
-
-    // The frame schedule as data, for diagnostics and profilers. Read-only:
-    // the plan is mutated only by InstallModule(const Module&), which composes
-    // a module's declared steps all-or-nothing against core's anchors.
+    // The core frame schedule as data, for diagnostics and profilers.
     [[nodiscard]] auto Steps() const noexcept -> std::span<const FrameStep>;
 
     void               PushKinematicPose(uint32_t jointOffset, std::span<const Mat4x4> modelJoints);
@@ -272,8 +241,6 @@ class Engine {
     [[nodiscard]] auto Service() const noexcept -> ZHLN::Optional<const T&> {
         return Services().Get<T>();
     }
-
-    void AddTeardownHook(TeardownHook hook);
 
     [[nodiscard]] auto DeviceLostCallbackCount() const noexcept -> size_t;
     [[nodiscard]] auto DeviceGeneration() const noexcept -> uint64_t;

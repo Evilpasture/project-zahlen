@@ -85,10 +85,10 @@ struct RenderContext::Impl {
     // FreeMorphDeltas, kept sorted and coalesced for reuse.
     ZHLN::Mutex                               _morphDeltaMutex;
     std::vector<std::pair<uint32_t, uint32_t>> _freeMorphDeltaRanges;
-    bool                                      frameOpen       = false;
+    bool                                      frameOpen               = false;
+    bool                                      hasEnvironmentRadiance  = false;
     std::unordered_set<uint64_t>              liveBuffers;
     std::unordered_set<uint64_t>              liveTextures {1, 2, 3};
-    std::unordered_map<std::string, uint64_t> namedTextures;
     std::unordered_map<MaterialID, Material>  gpuMaterials;
     std::unordered_map<uintptr_t, FrameTarget> acquiredTargets;
 
@@ -107,19 +107,6 @@ struct RenderContext::Impl {
         const uint64_t id = nextTextureId++;
         liveTextures.insert(id);
         return TextureID {id};
-    }
-
-    [[nodiscard]] auto AllocateNamedTexture(std::string_view name) -> TextureID {
-        if (!name.empty()) {
-            const std::string key {name};
-            if (const auto it = namedTextures.find(key); it != namedTextures.end()) {
-                return TextureID {it->second};
-            }
-            const TextureID handle = AllocateTexture();
-            namedTextures.emplace(key, handle.raw);
-            return handle;
-        }
-        return AllocateTexture();
     }
 };
 
@@ -143,10 +130,10 @@ void RenderContext::ReleaseDevice() noexcept {
     }
     _released = true;
     _impl->gpuMaterials.clear();
-    _impl->namedTextures.clear();
     _impl->liveTextures.clear();
     _impl->liveBuffers.clear();
     _impl->acquiredTargets.clear();
+    _impl->morphCursor = 0;
     _impl->_freeMorphDeltaRanges.clear();
     _impl->frameOpen = false;
 }
@@ -191,10 +178,8 @@ auto RenderContext::BeginFrame() noexcept -> FrameOutcome<FrameScope> {
     if (!fbSize.has_value() || fbSize->width == 0 || fbSize->height == 0) {
         return std::optional<FrameScope> {};
     }
-    _impl->resolution  = *fbSize;
-    _impl->frameOpen   = true;
-    _impl->morphCursor = 0;
-    _impl->_freeMorphDeltaRanges.clear();
+    _impl->resolution = *fbSize;
+    _impl->frameOpen  = true;
     return std::optional<FrameScope> {FrameScope {*this}};
 }
 
@@ -442,15 +427,6 @@ auto RenderContext::CreateTexture(std::span<const std::byte> rgba, Extent2D exte
     return _impl->AllocateTexture();
 }
 
-auto RenderContext::CreateTexture(
-    std::string_view name, std::span<const std::byte> rgba, Extent2D extent, bool /*isSRGB*/, bool /*generateMips*/
-) -> std::expected<TextureID, ErrorCode> {
-    if (rgba.empty() || extent.width == 0 || extent.height == 0) {
-        return TextureID {};
-    }
-    return _impl->AllocateNamedTexture(name);
-}
-
 auto RenderContext::CreateTextureCube(std::array<std::span<const std::byte>, 6> faces, uint32_t faceSize) -> std::expected<TextureID, ErrorCode> {
     if (faceSize == 0 || faces[0].empty()) {
         return TextureID {};
@@ -459,12 +435,12 @@ auto RenderContext::CreateTextureCube(std::array<std::span<const std::byte>, 6> 
 }
 
 auto RenderContext::CreateTextureHDR(
-    std::string_view name, std::span<const std::byte> rgba16f, Extent2D extent, bool /*generateMips*/
+    std::span<const std::byte> rgba16f, Extent2D extent, bool /*generateMips*/
 ) -> std::expected<TextureID, ErrorCode> {
     if (rgba16f.empty() || extent.width == 0 || extent.height == 0) {
         return TextureID {};
     }
-    return _impl->AllocateNamedTexture(name);
+    return _impl->AllocateTexture();
 }
 
 void RenderContext::UnloadTexture(TextureID handle) {
@@ -584,8 +560,13 @@ auto RenderContext::CaptureFrame() noexcept -> std::expected<CapturedFrame, Erro
     };
 }
 
-auto RenderContext::SetEnvironmentRadiance(const EnvironmentRadianceDesc& /*desc*/) noexcept -> std::expected<void, ErrorCode> {
+auto RenderContext::SetEnvironmentRadiance(const EnvironmentRadianceDesc& desc) noexcept -> std::expected<void, ErrorCode> {
+    _impl->hasEnvironmentRadiance = !desc.rgba.empty();
     return {};
+}
+
+auto RenderContext::HasEnvironmentRadiance() const noexcept -> bool {
+    return _impl && _impl->hasEnvironmentRadiance;
 }
 
 void RenderContext::ClearDrawQueues() noexcept {

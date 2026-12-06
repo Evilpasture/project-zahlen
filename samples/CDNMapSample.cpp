@@ -12,6 +12,7 @@
 #include <FreeCam/FreeCam.hpp>
 #include <RemoteAsset/DiskCache.hpp>
 #include <Signal/CrashHandler.hpp>
+#include <Assets/AssetLibrary.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
@@ -117,13 +118,13 @@ auto main(int argc, char* argv[]) -> int {
         ZHLN::Log<ZHLN::LogSeverity::Error>("glTF decode failed for '{}': {}", kAsset, doc.error());
         return EXIT_FAILURE;
     }
-    auto asset = ZHLN::GLTF::Upload(*engine->Assets(), *engine->Graphics(), *doc);
+    auto asset = ZHLN::GLTF::Upload(*ZHLN::Assets::EnsureAssetLibrary(*engine), *engine->Graphics(), *doc);
     if (!asset) {
         ZHLN::Log<ZHLN::LogSeverity::Error>("glTF upload failed for '{}': {}", kAsset, asset.error());
         return EXIT_FAILURE;
     }
 
-    const std::vector<ZHLN::Entity> instances = engine->Assets()->Instantiate(
+    const std::vector<ZHLN::Entity> instances = ZHLN::Assets::EnsureAssetLibrary(*engine)->Instantiate(
         asset->hash,
         !doc->animations.empty() ? ZHLN::COM::PrefabSpawnFlags::Animate : ZHLN::COM::PrefabSpawnFlags::None
     );
@@ -135,7 +136,7 @@ auto main(int argc, char* argv[]) -> int {
 
     FVec3 boundsMin {-1.0f, -1.0f, -1.0f};
     FVec3 boundsMax {1.0f, 1.0f, 1.0f};
-    if (const auto b = engine->Assets()->GetPrefabBounds(asset->hash); b.HasValue() && b.Value().hasParts) { boundsMin = b.Value().min; boundsMax = b.Value().max; }
+    if (const auto b = ZHLN::Assets::EnsureAssetLibrary(*engine)->GetPrefabBounds(asset->hash); b.HasValue() && b.Value().hasParts) { boundsMin = b.Value().min; boundsMax = b.Value().max; }
     const FVec3 center    = (boundsMin + boundsMax) * 0.5f;
     const float radius    = std::max((boundsMax - boundsMin).Length() * 0.5f, 1.0f);
     const float moveSpeed = std::clamp(radius * 0.35f, 8.0f, 400.0f);

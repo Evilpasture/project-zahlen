@@ -85,7 +85,7 @@ struct DecalTestSuite {
 
             // 1. Create a 64x64 bright yellow procedural decal texture
             auto            yellowPixels = GenerateCircularDecalTexture(64, 255, 230, 20);
-            ZHLN::TextureID decalTex     = ZHLN::Test::Scene::MakeNamedTex(rc, "vfx_test_decal_yellow", {64, 64}, yellowPixels, true);
+            ZHLN::TextureID decalTex     = ZHLN::Test::Scene::MakeTex(rc, {64, 64}, yellowPixels, true);
 
             ZHLN::Test::ExpectTrue(decalTex != ZHLN::TextureID {});
             if (decalTex == ZHLN::TextureID {}) {
@@ -173,7 +173,7 @@ struct DecalTestSuite {
 
             // 3. Create solid red procedural decal texture (R=255, G=0, B=0, A=255)
             auto            redPixels   = GenerateCircularDecalTexture(64, 255, 0, 0);
-            ZHLN::TextureID redDecalTex = ZHLN::Test::Scene::MakeNamedTex(rc, "vfx_test_decal_red", {64, 64}, redPixels, true);
+            ZHLN::TextureID redDecalTex = ZHLN::Test::Scene::MakeTex(rc, {64, 64}, redPixels, true);
 
             // 4. Spawn Decal centered on the wall (at Z = -2.0m, Scale 2.5m x 2.5m x 2.0m depth)
             const ZHLN::FVec3  decalPos{0.0f, 1.5f, -2.0f};
@@ -264,7 +264,7 @@ struct DecalTestSuite {
 
             // 3. Small decal positioned tightly around the front wall (depth extent = 1.0m)
             auto            bluePixels   = GenerateCircularDecalTexture(64, 0, 120, 255);
-            ZHLN::TextureID blueDecalTex = ZHLN::Test::Scene::MakeNamedTex(rc, "vfx_test_decal_blue", {64, 64}, bluePixels, true);
+            ZHLN::TextureID blueDecalTex = ZHLN::Test::Scene::MakeTex(rc, {64, 64}, bluePixels, true);
 
             const ZHLN::FVec3  decalPos{0.0f, 1.5f, -2.0f};
             const auto worldMat = ZHLN::ComposeTransform(decalPos, ZHLN::Quat::Identity(), {1.5f, 1.5f, 1.0f});

@@ -1320,6 +1320,7 @@ void ClientSession::ResetSceneBindings(COM::IEngine& engine) noexcept {
 void ClientSession::OnEngineTeardown(COM::IEngine& engine) noexcept {
     Disconnect();
     ResetSceneBindings(engine);
+    m_mirror.ResetFallbackResources();
 }
 
 } // namespace ZHLN::ProjectLight

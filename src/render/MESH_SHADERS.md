@@ -8,7 +8,7 @@ support, configuration, material, and geometry. See the
 ## Geometry data
 
 [`Meshlet.hpp`](../../include/Zahlen/Render/Meshlet.hpp) declares meshlet
-partitioning and stream types. [`BuildMeshlets`](../engine/Meshlet.cpp) supplies
+partitioning and stream types. [`BuildMeshlets`](../../plugins/AssetCooking/Meshlet.cpp) supplies
 the shared implementation used to partition geometry. Meshlet streams contain
 cluster metadata, vertex indices, and triangle micro-indices; the original
 vertex/index streams remain available for vertex rendering and BLAS builds.

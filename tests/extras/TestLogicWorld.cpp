@@ -154,6 +154,14 @@ struct LogicWorldSuite {
             if (!ExpectTrue(benchmark.Initialize(64, PhysicsConfig {.maxBodies = 1})))
                 return {};
             auto*      world = benchmark.GetWorld();
+            const COM::InterfaceID unknownId {.high = 0xDEADBEEF00000001ULL, .low = 0xCAFEBABE00000002ULL};
+            ExpectTrue(world->BorrowRaw(unknownId, 0ULL) == nullptr);
+            ExpectTrue(world->BorrowRaw(
+                COM::InterfaceIdOf<COM::IEntities>(),
+                COM::ContractHashOf<COM::IEntities>() ^ 1ULL
+            ) == nullptr);
+            ExpectTrue(world->Borrow<COM::IEntities>() != nullptr);
+            ExpectTrue(world->Borrow<COM::IEntities>() == world->Entities());
             const auto info  = world->GetInfo();
             ExpectTrue(info.physics.maxBodies >= 64 + Bench::LogicBenchmark::kBodyReserve);
             ExpectTrue(info.physics.maxBodyPairs >= 4 * (64 + Bench::LogicBenchmark::kBodyReserve));

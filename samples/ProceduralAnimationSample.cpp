@@ -12,6 +12,8 @@
 #include <Signal/CrashHandler.hpp>
 #include <Terrain/TerrainGeometry.hpp>
 #include <Terrain/Terrain.hpp>
+#include <Assets/AssetLibrary.hpp>
+#include <Assets/SceneResourceCache.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
@@ -24,7 +26,7 @@
 #include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Engine/SceneSpawn.hpp>
+#include <SceneSpawn/SceneSpawn.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Engine/Clock.hpp>
 #include <FileSystem/Paths.hpp>
@@ -340,16 +342,15 @@ auto BuildProceduralArena(ZHLN::COM::IEngine& engine, ZHLN::Terrain::System& ter
         (void)terrain.Create(std::move(*geom), {.position = {0.0f, 0.0f, 0.0f}, .roughness = 0.80f, .createPhysics = true});
     }
 
-    // The static furniture below is generated here and uploaded as streams; the
-    // box mesh is reused across call sites by its content key.
+    // Deduplicate static furniture and auto-recover across device loss via ISceneResourceCache.
+    (void)ZHLN::Assets::EnsureSceneResourceCache(engine);
     const auto scene = ZHLN::SceneSpawn::CtxOf(engine);
 
     // 3. Center Platform
     {
-        const FVec3  halfExtents {10.0f, 0.50f, 10.0f};
-        const auto   platformMesh = ZHLN::GeometryPrimitives::MakeBox(halfExtents);
-        ZHLN::SceneSpawn::Static(
-            scene, platformMesh,
+        const FVec3 halfExtents {10.0f, 0.50f, 10.0f};
+        (void)ZHLN::SceneSpawn::Static(
+            scene, ZHLN::COM::PrimitiveRecipe::Box(halfExtents),
             ZHLN::Physics::Box {halfExtents}, ZHLN::SceneSpawn::MeshOptions {.pose = {.position = {0.0, 0.50, 0.0}}},
             ZHLN::COM::MaterialConfig::Basic(FVec4 {0.32f, 0.34f, 0.38f, 1.0f}, 0.50f)
         );
@@ -358,9 +359,8 @@ auto BuildProceduralArena(ZHLN::COM::IEngine& engine, ZHLN::Terrain::System& ter
     // 4. 30-Degree Grounding Test Ramp
     {
         const FVec3 halfExtents {4.5f, 0.18f, 2.2f};
-        const auto  rampMesh = ZHLN::GeometryPrimitives::MakeBox(halfExtents);
-        ZHLN::SceneSpawn::Static(
-            scene, rampMesh,
+        (void)ZHLN::SceneSpawn::Static(
+            scene, ZHLN::COM::PrimitiveRecipe::Box(halfExtents),
             ZHLN::Physics::Box {halfExtents},
             ZHLN::SceneSpawn::MeshOptions {
                 .pose = {
@@ -376,9 +376,8 @@ auto BuildProceduralArena(ZHLN::COM::IEngine& engine, ZHLN::Terrain::System& ter
     for (int i = 0; i < 6; ++i) {
         const float stepHeight  = 0.20f + (static_cast<float>(i) * 0.10f);
         const FVec3 halfExtents {1.0f, stepHeight * 0.5f, 1.0f};
-        const auto  stoneMesh   = ZHLN::GeometryPrimitives::MakeBox(halfExtents);
-        ZHLN::SceneSpawn::Static(
-            scene, stoneMesh,
+        (void)ZHLN::SceneSpawn::Static(
+            scene, ZHLN::COM::PrimitiveRecipe::Box(halfExtents),
             ZHLN::Physics::Box {halfExtents},
             ZHLN::SceneSpawn::MeshOptions {
                 .pose = {
@@ -402,9 +401,8 @@ auto BuildProceduralArena(ZHLN::COM::IEngine& engine, ZHLN::Terrain::System& ter
     };
     for (const auto& p: pillars) {
         const FVec3 halfExtents {p.width * 0.5f, p.height * 0.5f, p.width * 0.5f};
-        const auto  pillarMesh  = ZHLN::GeometryPrimitives::MakeBox(halfExtents);
-        ZHLN::SceneSpawn::Static(
-            scene, pillarMesh,
+        (void)ZHLN::SceneSpawn::Static(
+            scene, ZHLN::COM::PrimitiveRecipe::Box(halfExtents),
             ZHLN::Physics::Box {halfExtents},
             ZHLN::SceneSpawn::MeshOptions {
                 .pose = {.position = {static_cast<double>(p.x), static_cast<double>(p.height * 0.5f), static_cast<double>(p.z)}},
@@ -445,11 +443,11 @@ auto CreateTestHandgun(ZHLN::COM::IEngine& engine, ZHLN::Entity player, float it
         ZHLN::Components::WorldTransformComponent {}, ZHLN::Components::HierarchyComponent {.parent = player}
     );
 
+    (void)ZHLN::Assets::EnsureSceneResourceCache(engine);
     auto addPart = [&](std::string_view name, FVec3 halfExtents, FVec3 localPosition, Quat localRotation, FVec4 color,
                        float metallic) {
-        const auto         partMesh = ZHLN::GeometryPrimitives::MakeBox(FVec3{halfExtents} * scale);
-        const ZHLN::Entity part     = ZHLN::SceneSpawn::Visual(
-            ZHLN::SceneSpawn::CtxOf(engine), partMesh,
+        const ZHLN::Entity part = ZHLN::SceneSpawn::Visual(
+            ZHLN::SceneSpawn::CtxOf(engine), ZHLN::COM::PrimitiveRecipe::Box(FVec3 {halfExtents} * scale),
             ZHLN::SceneSpawn::MeshOptions {},
             ZHLN::COM::MaterialConfig {
                 .baseColor = {color.x, color.y, color.z, color.w},
@@ -614,7 +612,7 @@ auto AttachCharacterRig(
         // can emit one root, one entity per part, and at most one emissive VPL
         // per part. Size the output dynamically: InstantiatePrefab returns the
         // total number spawned even when the caller's output span is smaller.
-        const std::vector<ZHLN::Entity> parts = engine.Assets()->Instantiate(
+        const std::vector<ZHLN::Entity> parts = ZHLN::Assets::EnsureAssetLibrary(engine)->Instantiate(
             prefabHash.raw,
             ZHLN::Physics::Pose {.position = {0.0, 1.20, 0.0}},
             ZHLN::COM::PrefabSpawnFlags::Animate
@@ -737,10 +735,10 @@ auto main(int argc, char* argv[]) -> int {
     if (auto decoded = ZHLN::GLTF::Read(files, rigVirtualPath)) {
         for (const auto& warning : decoded->warnings)
             ZHLN::Log<ZHLN::LogSeverity::Warning>("glTF: {}", warning);
-        if (auto uploaded = ZHLN::GLTF::Upload(*engine->Assets(), *engine->Graphics(), *decoded)) {
+        if (auto uploaded = ZHLN::GLTF::Upload(*ZHLN::Assets::EnsureAssetLibrary(*engine), *engine->Graphics(), *decoded)) {
             prefabDoc   = std::move(*decoded);
             prefabAsset = std::move(*uploaded);
-            rigInfo     = ZHLN::Animation::LoadPrefabRig(*engine->Assets(), ZHLN::AssetID {prefabAsset.hash});
+            rigInfo     = ZHLN::Animation::LoadPrefabRig(*ZHLN::Assets::EnsureAssetLibrary(*engine), ZHLN::AssetID {prefabAsset.hash});
         }
     }
 

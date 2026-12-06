@@ -1,0 +1,125 @@
+// Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+// Zahlen/COM/IServiceRegistry.hpp
+//
+// Generic, thread-safe COM service registry owned by IEngine. Hosts register
+// cross-cutting services (such as IAssetFileProvider and IAssetImporters)
+// before starting layers, and dynamically loaded plugins register or query
+// sibling plugin capabilities across DSO boundaries without touching the
+// engine's header set or core binary.
+//
+// Lookup validates both:
+//   * id.low       -- InterfaceSignatureHash<Iface>() checked via QueryRaw()
+//                     inside the provider's own DSO (with the lock released),
+//   * contractHash -- ContractHashOf<Iface>() covering the interface's full
+//                     transitive closure of returned sub-interfaces and views.
+//
+// Lifetime invariant: every shared library that allocated a registered service
+// must stay mapped until its token is unregistered or ClearServices() completes.
+
+#include <Zahlen/Core/COM/Contract.hpp>
+#include <Zahlen/Core/COM/IObject.hpp>
+#include <Zahlen/Core/COM/Ref.hpp>
+#include <Zahlen/Core/COM/Reflect.hpp>
+#include <Zahlen/Core/COM/Types.hpp>
+#include <Zahlen/Core/Description.hpp>
+#include <Zahlen/Core/EnumFlags.hpp>
+#include <Zahlen/Core/ErrorEnum.hpp>
+
+#include <cstdint>
+#include <type_traits>
+
+namespace ZHLN::COM {
+
+enum class ServiceRegistryError : uint8_t {
+    NullArgument         ZHLN_ANNOTATION(ZHLN::Description<"Service pointer passed to the registry is null."> {})                                = 1,
+    UnsupportedInterface ZHLN_ANNOTATION(ZHLN::Description<"Service object failed QueryRaw verification for the requested InterfaceID."> {})       = 2,
+    AlreadyRegistered    ZHLN_ANNOTATION(ZHLN::Description<"An active binding already exists for this interface without ReplaceExisting set."> {}) = 3,
+    AllocationFailed     ZHLN_ANNOTATION(ZHLN::Description<"Registry entry allocation failed."> {})                                                = 4,
+};
+
+enum class ServiceRegisterFlags : uint32_t {
+    None            = 0,
+    ReplaceExisting = 1u << 0, // Push on top of existing binding (LIFO override).
+};
+
+} // namespace ZHLN::COM
+
+// Opt-ins must precede the first Result<_, ServiceRegistryError> and flag ops.
+template <>
+inline constexpr bool ZHLN::EnableErrorEnum<ZHLN::COM::ServiceRegistryError> = true;
+
+namespace ZHLN {
+template <>
+inline constexpr bool EnableEnumFlags<COM::ServiceRegisterFlags> = true;
+} // namespace ZHLN
+
+namespace ZHLN::COM {
+
+struct IServiceRegistry : IObject {
+    // Verifies `service->QueryRaw(id) != nullptr` before storing Ref<IObject>
+    // alongside `contractHash` (full closure hash of returned sub-interfaces
+    // and views). Returns a non-zero monotonic registration token on success.
+    [[nodiscard]] virtual Result<uint64_t, ServiceRegistryError> RegisterServiceRaw(
+        InterfaceID          id,
+        uint64_t             contractHash,
+        IObject*             service,
+        ServiceRegisterFlags flags
+    ) noexcept = 0;
+
+    // Removes the exact registration minted by RegisterServiceRaw and releases
+    // its reference outside the registry lock. Unknown or zero tokens return
+    // false without side effects.
+    virtual bool UnregisterService(uint64_t token) noexcept = 0;
+
+    // Looks up the top-most active entry for `id.high`, verifies
+    // `entry.contractHash == contractHash`, releases the reader lock, then
+    // invokes `QueryRaw(id)` so `id.low` (InterfaceSignatureHash<T>) is checked
+    // across DSOs. Returns an already-AddRef'd pointer (adopt via
+    // Ref<T>::Adopt), or nullptr when absent or when either hash mismatches.
+    [[nodiscard]] virtual void* QueryServiceRaw(InterfaceID id, uint64_t contractHash) const noexcept = 0;
+
+    // True when the top-most active entry for `id.high` matches both `id.low`
+    // and `contractHash`.
+    [[nodiscard]] virtual bool HasService(InterfaceID id, uint64_t contractHash) const noexcept = 0;
+
+    // Releases every registered Ref<IObject> in strict reverse registration
+    // order (outside the registry lock).
+    virtual void ClearServices() noexcept = 0;
+
+    // --- Caller-side inline templates (compiled in consumer TU) ---
+    template <typename Iface>
+        requires std::is_base_of_v<IObject, Iface>
+    [[nodiscard]] auto Register(
+        Iface*               service,
+        ServiceRegisterFlags flags = ServiceRegisterFlags::None
+    ) noexcept -> Result<uint64_t, ServiceRegistryError> {
+        return RegisterServiceRaw(
+            InterfaceIdOf<Iface>(), ContractHashOf<Iface>(), static_cast<IObject*>(service), flags
+        );
+    }
+
+    template <typename Iface>
+        requires std::is_base_of_v<IObject, Iface>
+    [[nodiscard]] auto Query() const noexcept -> Ref<Iface> {
+        return Ref<Iface>::Adopt(
+            static_cast<Iface*>(QueryServiceRaw(InterfaceIdOf<Iface>(), ContractHashOf<Iface>()))
+        );
+    }
+
+    template <typename Iface>
+        requires std::is_base_of_v<IObject, Iface>
+    [[nodiscard]] auto Has() const noexcept -> bool {
+        return HasService(InterfaceIdOf<Iface>(), ContractHashOf<Iface>());
+    }
+
+  protected:
+    ~IServiceRegistry() = default;
+};
+
+static_assert(AuditInterfaceABI<IServiceRegistry>(), "IServiceRegistry violates the COM ABI rules.");
+
+} // namespace ZHLN::COM

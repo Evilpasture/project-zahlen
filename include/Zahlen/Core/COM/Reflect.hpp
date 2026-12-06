@@ -226,6 +226,9 @@ template <auto Fn>
     return FunctionTypeCompliant<FnPtr>();
 }
 
+template <typename Interface>
+struct InterfaceContract;
+
 template <typename Derived, typename... Interfaces>
 class Implements : public ImplementationTag, public Interfaces... {
     static_assert(sizeof...(Interfaces) > 0, "Implements<Derived, ...> needs at least one interface.");
@@ -265,6 +268,24 @@ public:
         if (result != nullptr) {
             AddRef();
         }
+        return result;
+    }
+
+    // Non-AddRef'ing dispatch for borrowed sub-interfaces (IEngine::BorrowRaw,
+    // ILogicWorld::BorrowRaw). Verifies BOTH the interface ID (name + vtable
+    // signature) and the caller's transitive closure contract hash so drift in
+    // returned sub-interfaces or IArrayView<T> element layouts yields nullptr.
+    // Callers must include <Zahlen/Core/COM/Contract.hpp> and the concrete
+    // interface headers before instantiating this helper.
+    template <typename Self = Derived>
+    [[nodiscard]] void* BorrowDispatch(InterfaceID id, uint64_t contractHash) noexcept {
+        void* result = nullptr;
+        ForEachInterfaceBase<Self>([&]<typename Base>() -> auto {
+            static_assert(AuditInterfaceABI<Base>(), "A reflected base interface violates the COM ABI rules.");
+            if (!result && id == InterfaceIdOf<Base>() && contractHash == InterfaceContract<Base>::Hash()) {
+                result = static_cast<Base*>(static_cast<Self*>(this));
+            }
+        });
         return result;
     }
 

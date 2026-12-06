@@ -6,6 +6,7 @@
 #include "TestsFramework.hpp"
 #include "helpers/ImageTesting.hpp"
 #include "helpers/TestScene.hpp"
+#include <Assets/EnvironmentSync.hpp>
 #include <Screenshot/Screenshot.hpp>
 #include <Zahlen/COM/HostTypes.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
@@ -146,6 +147,8 @@ inline void TickFrames(ZHLN::COM::IEngine& engine, uint32_t frames, float dt = 1
         if (Detail::Slot().preTickHook != nullptr) {
             Detail::Slot().preTickHook(engine, dt);
         }
+        const auto envStatus = ZHLN::Assets::SyncEnvironment(engine);
+        ZHLN::Test::ExpectTrue(envStatus.HasValue());
         const auto status = engine.Tick(dt);
         ZHLN::Test::ExpectTrue(status.HasValue());
     }

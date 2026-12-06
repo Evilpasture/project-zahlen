@@ -1,0 +1,299 @@
+// Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+// Flat COM service contract for refcounted primitive/procedural mesh geometry
+// and inline material caching, automatic entity teardown via IEntityLifecycle,
+// and single-point device-lost recovery.
+//
+// Implemented outside src/ in plugins/Assets/ (co-hosted alongside
+// IAssetLibrary in zahlen_plugin_assets, or installed in static hosts via
+// Assets::EnsureSceneResourceCache(engine)).
+//
+// Ownership and Detach / overwrite rule:
+//   * Every non-empty slot in AssetResourceBindingComponent (`meshKey`,
+//     `materialKey`, and each `lodMeshKeys[0 .. lodCount)`) holds one reference
+//     in the engine's ISceneResourceCache.
+//   * IEntityLifecycle fires only on entity Despawn() and ClearScene().
+//     Callers that manually call IEntities::Detach<MeshComponent>(entity) or
+//     overwrite MeshComponent::buffers in place MUST call RebindEntityMesh()
+//     (or pair RetainMesh()/ReleaseMesh() explicitly) so leases stay balanced.
+
+#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/COM/Types.hpp>
+#include <Zahlen/Core/COM/Chain.hpp>
+#include <Zahlen/Core/COM/IObject.hpp>
+#include <Zahlen/Core/COM/Types.hpp>
+#include <Zahlen/ECS/Entity.hpp>
+#include <Zahlen/Math/Vec3.hpp>
+#include <Zahlen/Math/Vec4.hpp>
+#include <Zahlen/Render/Meshlet.hpp>
+#include <Zahlen/Render/RenderComponents.hpp>
+#include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Render/Types.hpp>
+#include <Zahlen/Render/Vertex.hpp>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <type_traits>
+
+namespace ZHLN::COM {
+
+enum class PrimitiveKind : uint8_t {
+    Box         = 0,
+    Plane       = 1,
+    Sphere      = 2,
+    Cylinder    = 3,
+    Cone        = 4,
+    Tetrahedron = 5,
+};
+
+// Fixed-layout POD recipe describing a procedural primitive mesh. Unused
+// dimension fields for a given `kind` are ignored during canonical hashing so
+// identical primitives deduplicate to a single GPU upload regardless of how
+// unused fields were initialized.
+struct PrimitiveRecipe {
+    PrimitiveKind kind          = PrimitiveKind::Box;
+    bool          buildBLAS     = false;
+    bool          buildMeshlets = false;
+    uint8_t       reserved0     = 0;
+    ZHLN::FVec3   halfExtents   = {0.5f, 0.5f, 0.5f};
+    float         radius        = 0.5f; // Plane stores half-extent/extent here.
+    float         height        = 1.0f;
+    ZHLN::FVec4   color         = {1.0f, 1.0f, 1.0f, 1.0f};
+
+    [[nodiscard]] static constexpr auto Box(
+        ZHLN::FVec3 halfExtents   = {0.5f, 0.5f, 0.5f},
+        ZHLN::FVec4 color         = {1.0f, 1.0f, 1.0f, 1.0f},
+        bool        buildBLAS     = false,
+        bool        buildMeshlets = false
+    ) noexcept -> PrimitiveRecipe {
+        return PrimitiveRecipe {
+            .kind          = PrimitiveKind::Box,
+            .buildBLAS     = buildBLAS,
+            .buildMeshlets = buildMeshlets,
+            .halfExtents   = halfExtents,
+            .radius        = 0.0f,
+            .height        = 0.0f,
+            .color         = color,
+        };
+    }
+
+    [[nodiscard]] static constexpr auto Plane(
+        float       extent        = 10.0f,
+        ZHLN::FVec4 color         = {1.0f, 1.0f, 1.0f, 1.0f},
+        bool        buildBLAS     = false,
+        bool        buildMeshlets = false
+    ) noexcept -> PrimitiveRecipe {
+        return PrimitiveRecipe {
+            .kind          = PrimitiveKind::Plane,
+            .buildBLAS     = buildBLAS,
+            .buildMeshlets = buildMeshlets,
+            .halfExtents   = {0.0f, 0.0f, 0.0f},
+            .radius        = extent,
+            .height        = 0.0f,
+            .color         = color,
+        };
+    }
+
+    [[nodiscard]] static constexpr auto Sphere(
+        float       radius        = 0.5f,
+        ZHLN::FVec4 color         = {1.0f, 1.0f, 1.0f, 1.0f},
+        bool        buildBLAS     = false,
+        bool        buildMeshlets = false
+    ) noexcept -> PrimitiveRecipe {
+        return PrimitiveRecipe {
+            .kind          = PrimitiveKind::Sphere,
+            .buildBLAS     = buildBLAS,
+            .buildMeshlets = buildMeshlets,
+            .halfExtents   = {0.0f, 0.0f, 0.0f},
+            .radius        = radius,
+            .height        = 0.0f,
+            .color         = color,
+        };
+    }
+
+    [[nodiscard]] static constexpr auto Cylinder(
+        float       radius        = 0.5f,
+        float       height        = 1.0f,
+        ZHLN::FVec4 color         = {1.0f, 1.0f, 1.0f, 1.0f},
+        bool        buildBLAS     = false,
+        bool        buildMeshlets = false
+    ) noexcept -> PrimitiveRecipe {
+        return PrimitiveRecipe {
+            .kind          = PrimitiveKind::Cylinder,
+            .buildBLAS     = buildBLAS,
+            .buildMeshlets = buildMeshlets,
+            .halfExtents   = {0.0f, 0.0f, 0.0f},
+            .radius        = radius,
+            .height        = height,
+            .color         = color,
+        };
+    }
+
+    [[nodiscard]] static constexpr auto Cone(
+        float       radius        = 0.5f,
+        float       height        = 1.0f,
+        ZHLN::FVec4 color         = {1.0f, 1.0f, 1.0f, 1.0f},
+        bool        buildBLAS     = false,
+        bool        buildMeshlets = false
+    ) noexcept -> PrimitiveRecipe {
+        return PrimitiveRecipe {
+            .kind          = PrimitiveKind::Cone,
+            .buildBLAS     = buildBLAS,
+            .buildMeshlets = buildMeshlets,
+            .halfExtents   = {0.0f, 0.0f, 0.0f},
+            .radius        = radius,
+            .height        = height,
+            .color         = color,
+        };
+    }
+
+    [[nodiscard]] static constexpr auto Tetrahedron(
+        ZHLN::FVec4 color         = {1.0f, 1.0f, 1.0f, 1.0f},
+        bool        buildBLAS     = false,
+        bool        buildMeshlets = false
+    ) noexcept -> PrimitiveRecipe {
+        return PrimitiveRecipe {
+            .kind          = PrimitiveKind::Tetrahedron,
+            .buildBLAS     = buildBLAS,
+            .buildMeshlets = buildMeshlets,
+            .halfExtents   = {0.0f, 0.0f, 0.0f},
+            .radius        = 0.0f,
+            .height        = 0.0f,
+            .color         = color,
+        };
+    }
+};
+
+// Chainable input descriptor passed to ISceneResourceCache::AcquireStreams.
+// `positions` is required; `indexSize` is 0 (unindexed), 2 (uint16_t), or 4
+// (uint32_t). Optional pre-cooked meshlet spans must either all be empty or all
+// populated; if empty and `buildMeshlets == true`, the cache cooks them via
+// zahlen_meshlet.
+struct CachedMeshStreamsDesc {
+    Span<const VertexPosition>     positions {};
+    Span<const VertexTangentFrame> tangentFrames {};
+    Span<const VertexSurface>      surfaces {};
+    Span<const VertexSkin>         skin {};
+    Span<const std::byte>          indices {};
+    uint8_t                        indexSize     = 0;
+    bool                           buildBLAS     = true;
+    bool                           buildMeshlets = false;
+    uint8_t                        reserved0     = 0;
+    Span<const MeshletDesc>        meshlets {};
+    Span<const uint32_t>           meshletVertices {};
+    Span<const uint8_t>            meshletTriangles {};
+};
+
+struct CachedMeshInfo {
+    AssetID     key {};
+    MeshBuffers buffers {};
+    float       boundsRadius = 0.0f;
+};
+
+struct SceneResourceCacheStats {
+    uint32_t liveMeshEntries      = 0;
+    uint32_t liveMaterialEntries  = 0;
+    uint64_t totalMeshUploads     = 0;
+    uint64_t totalMaterialCreates = 0;
+    uint64_t totalMeshRefs        = 0;
+    uint64_t totalMaterialRefs    = 0;
+    uint64_t deviceRecoveries     = 0;
+};
+
+// Consumer dynamic component binding an entity to its leased cache keys.
+// Automatically inspected and drained by ISceneResourceCache's IEntityLifecycle
+// cleanup callback on both deferred Despawn() (`clearAll == false`) and
+// ClearScene() (`clearAll == true`).
+struct AssetResourceBindingComponent {
+    AssetID                                                 meshKey {};
+    MaterialID                                              materialKey {};
+    // Mirrors Components::LODComponent::MAX_LODS (RenderComponents.hpp).
+    // Every non-empty slot holds one reference so despawning releases all LOD
+    // level meshes rather than only levels[0].
+    std::array<AssetID, RenderComponents::LODComponent::MAX_LODS> lodMeshKeys {};
+    uint8_t                                                 lodCount = 0;
+};
+
+static_assert(std::is_standard_layout_v<PrimitiveRecipe> && std::is_trivially_copyable_v<PrimitiveRecipe>);
+static_assert(std::is_standard_layout_v<CachedMeshStreamsDesc> && std::is_trivially_copyable_v<CachedMeshStreamsDesc>);
+static_assert(std::is_standard_layout_v<CachedMeshInfo> && std::is_trivially_copyable_v<CachedMeshInfo>);
+static_assert(std::is_standard_layout_v<SceneResourceCacheStats> && std::is_trivially_copyable_v<SceneResourceCacheStats>);
+static_assert(std::is_standard_layout_v<AssetResourceBindingComponent> && std::is_trivially_copyable_v<AssetResourceBindingComponent>);
+
+struct ISceneResourceCache : IObject {
+    // Acquires (or increments refcount on) a cached procedural primitive mesh.
+    // Identical canonical recipes share a single GPU upload.
+    [[nodiscard]] virtual Result<CachedMeshInfo> AcquirePrimitive(const PrimitiveRecipe& recipe) noexcept = 0;
+
+    // Acquires (or increments refcount on) a caller-keyed stream mesh. Rejects
+    // zero/invalid `contentKey` with Error::InvalidArgument (never key caches
+    // by pointer addresses). When `retainCpuForRecovery` is true, stream bytes
+    // are copied so the cache automatically re-uploads them on device loss.
+    [[nodiscard]] virtual Result<CachedMeshInfo> AcquireStreams(
+        AssetID contentKey, const ChainInNode* streamDesc, bool retainCpuForRecovery
+    ) noexcept = 0;
+
+    // Non-retaining lookup for an already-cached mesh entry.
+    [[nodiscard]] virtual Result<CachedMeshInfo> LookupMesh(AssetID key) const noexcept = 0;
+
+    // Explicit reference counting for meshes not solely managed through
+    // AssetResourceBindingComponent. When the last reference is released on the
+    // matching DeviceGeneration(), the underlying GPU buffers are destroyed.
+    virtual bool RetainMesh(AssetID key) noexcept  = 0;
+    virtual bool ReleaseMesh(AssetID key) noexcept = 0;
+
+    // Acquires (or increments refcount on) an inline material keyed by the
+    // canonical content hash of all chained MaterialDescriptorSlice nodes.
+    // Re-registers under the exact same MaterialID after device loss.
+    [[nodiscard]] virtual Result<MaterialID> AcquireMaterialRaw(const ChainInNode* materialChain) noexcept = 0;
+
+    virtual bool RetainMaterial(MaterialID id) noexcept  = 0;
+    virtual bool ReleaseMaterial(MaterialID id) noexcept = 0;
+
+    // Safely updates an entity's primary cached mesh lease: retains `newKey`
+    // (when non-zero), updates AssetResourceBindingComponent::meshKey, releases
+    // the previous key, and refreshes MeshComponent::buffers and/or
+    // MeshParticleEmitterComponent::buffers if attached.
+    virtual Result<void> RebindEntityMesh(Entity entity, AssetID newKey) noexcept = 0;
+
+    // Safely binds up to LODComponent::MAX_LODS cached mesh keys onto an
+    // entity's AssetResourceBindingComponent: retains all new keys before
+    // releasing any previous LOD keys, patches LODComponent::levels[i].buffers,
+    // and syncs MeshComponent::buffers to the active currentLOD level.
+    virtual Result<void> BindEntityLODs(Entity entity, Span<const AssetID> lodKeys) noexcept = 0;
+
+    // Idempotent device-generation synchronization. Triggered automatically by
+    // the cache's IEngine::AddDeviceLostCallback registration; exposed so hosts
+    // or tests with explicit recovery ordering can force sync directly.
+    virtual Result<void> SyncDevice() noexcept = 0;
+
+    // Drops all cached entries, destroying GPU buffers and unregistering inline
+    // materials belonging to the current DeviceGeneration().
+    virtual void ClearCache() noexcept = 0;
+
+    [[nodiscard]] virtual SceneResourceCacheStats Stats() const noexcept = 0;
+
+    // --- Typed C++ convenience wrappers (non-virtual) ----------------------
+
+    [[nodiscard]] auto AcquireStreams(
+        AssetID contentKey, const CachedMeshStreamsDesc& desc, bool retainCpuForRecovery = false
+    ) noexcept -> Result<CachedMeshInfo> {
+        return AcquireStreams(contentKey, InChain(desc), retainCpuForRecovery);
+    }
+
+    template <MaterialDescriptorSlice... Slices>
+        requires(sizeof...(Slices) > 0)
+    [[nodiscard]] auto AcquireMaterial(const Slices&... slices) noexcept -> Result<MaterialID> {
+        return AcquireMaterialRaw(InChain(slices...));
+    }
+
+  protected:
+    ~ISceneResourceCache() = default;
+};
+
+static_assert(AuditInterfaceABI<ISceneResourceCache>(), "ISceneResourceCache violates the COM ABI rules.");
+
+} // namespace ZHLN::COM

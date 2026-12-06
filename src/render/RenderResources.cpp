@@ -628,24 +628,13 @@ auto RenderContext::CreateTexture(std::span<const std::byte> rgba, Extent2D exte
     return _impl->textureManager.UploadUnnamed(rgba.data(), extent.width, extent.height, Rgba8Format(isSRGB), generateMips);
 }
 
-auto RenderContext::CreateTexture(std::string_view name, std::span<const std::byte> rgba, Extent2D extent, bool isSRGB, bool generateMips)
-    -> std::expected<TextureID, ErrorCode> {
-    const uint64_t pixels = static_cast<uint64_t>(extent.width) * extent.height;
-    if (pixels == 0 || pixels > std::numeric_limits<size_t>::max() / 4 || rgba.size() != static_cast<size_t>(pixels) * 4) {
-        return std::unexpected(TextureDataError::InvalidPixels);
-    }
-    if (name.empty())
-        return _impl->textureManager.UploadUnnamed(rgba.data(), extent.width, extent.height, Rgba8Format(isSRGB), generateMips);
-    return _impl->textureManager.Upload(name, rgba.data(), extent.width, extent.height, Rgba8Format(isSRGB), generateMips);
-}
-
-auto RenderContext::CreateTextureHDR(std::string_view name, std::span<const std::byte> rgba16f, Extent2D extent, bool generateMips)
+auto RenderContext::CreateTextureHDR(std::span<const std::byte> rgba16f, Extent2D extent, bool generateMips)
     -> std::expected<TextureID, ErrorCode> {
     const uint64_t pixels = static_cast<uint64_t>(extent.width) * extent.height;
     if (pixels == 0 || pixels > std::numeric_limits<size_t>::max() / 8 || rgba16f.size() != static_cast<size_t>(pixels) * 8u) {
         return std::unexpected(TextureDataError::InvalidPixels);
     }
-    return _impl->textureManager.Upload(name, rgba16f.data(), extent.width, extent.height, VK_FORMAT_R16G16B16A16_SFLOAT, generateMips);
+    return _impl->textureManager.UploadUnnamed(rgba16f.data(), extent.width, extent.height, VK_FORMAT_R16G16B16A16_SFLOAT, generateMips);
 }
 
 auto RenderContext::CreateTextureCube(std::array<std::span<const std::byte>, 6> faces, uint32_t faceSize) -> std::expected<TextureID, ErrorCode> {
@@ -879,40 +868,44 @@ auto RenderContext::ExtractJointAllocator() noexcept -> JointRangeAllocator { re
 void RenderContext::AdoptJointAllocator(JointRangeAllocator allocator) noexcept { _impl->jointAllocator = std::move(allocator); }
 
 auto RenderContext::AllocateMorphDeltas(std::span<const float> deltas) -> uint32_t {
-    const uint32_t floatCount = static_cast<uint32_t>(deltas.size() / 4);
-    const size_t   capacity   = _impl->morphDeltasBuffer.Size() / sizeof(float);
-    if (deltas.size() % 4 != 0 || floatCount == 0 || floatCount > static_cast<uint32_t>(capacity)) {
+    const size_t vec4Size     = deltas.size() / 4;
+    const size_t vec4Capacity = _impl->morphDeltasBuffer.Size() / (sizeof(float) * 4);
+    if (deltas.size() % 4 != 0 || vec4Size == 0 || vec4Size > vec4Capacity || vec4Size > UINT32_MAX) {
         return UINT32_MAX;
     }
+    const auto vec4Count = static_cast<uint32_t>(vec4Size);
 
     ZHLN::MutexGuard guard(_impl->_morphDeltaMutex);
 
+    const auto writeDeltas = [&](uint32_t dstOffset) {
+        auto mapped = _impl->morphDeltasBuffer.Map(_impl->allocator);
+        if (mapped) {
+            std::memcpy(mapped->cast<float>() + static_cast<size_t>(dstOffset) * 4, deltas.data(), deltas.size_bytes());
+        }
+    };
+
     // Reuse a retired range from the free list before bumping the cursor.
     for (auto it = _impl->_freeMorphDeltaRanges.begin(); it != _impl->_freeMorphDeltaRanges.end(); ++it) {
-        if (it->second >= floatCount) {
+        if (it->second >= vec4Count) {
             const auto offset = it->first;
-            if (it->second == floatCount) {
+            if (it->second == vec4Count) {
                 _impl->_freeMorphDeltaRanges.erase(it);
             } else {
-                it->first += floatCount;
-                it->second -= floatCount;
+                it->first += vec4Count;
+                it->second -= vec4Count;
             }
+            writeDeltas(offset);
             return offset;
         }
     }
 
     // Fall back to monotonic bump allocation.
     const auto offset = _impl->nextMorphDeltaIndex;
-    if (static_cast<size_t>(offset) * 4 > capacity || floatCount > static_cast<uint32_t>(capacity) - offset) {
+    if (static_cast<size_t>(offset) > vec4Capacity || vec4Count > vec4Capacity - offset) {
         return UINT32_MAX;
     }
-    if (!deltas.empty()) {
-        auto mapped = _impl->morphDeltasBuffer.Map(_impl->allocator);
-        if (mapped) {
-            std::memcpy(mapped->cast<float>() + static_cast<size_t>(offset) * 4, deltas.data(), deltas.size_bytes());
-        }
-    }
-    _impl->nextMorphDeltaIndex += floatCount;
+    writeDeltas(offset);
+    _impl->nextMorphDeltaIndex += vec4Count;
     return offset;
 }
 
@@ -920,8 +913,8 @@ void RenderContext::FreeMorphDeltas(uint32_t offset, uint32_t count) noexcept {
     if (count == 0) {
         return;
     }
-    const size_t capacity = _impl->morphDeltasBuffer.Size() / sizeof(float);
-    if (static_cast<size_t>(offset) * 4 > capacity || count > static_cast<uint32_t>(capacity)) {
+    const size_t vec4Capacity = _impl->morphDeltasBuffer.Size() / (sizeof(float) * 4);
+    if (static_cast<size_t>(offset) > vec4Capacity || count > vec4Capacity - offset) {
         return; // out-of-range: nothing to retire
     }
     ZHLN::MutexGuard guard(_impl->_morphDeltaMutex);

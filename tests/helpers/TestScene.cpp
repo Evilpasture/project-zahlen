@@ -3,6 +3,8 @@
 
 #include "helpers/TestScene.hpp"
 
+#include <Assets/AssetLibrary.hpp>
+#include <Assets/SceneResourceCache.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/GraphicsTypes.hpp>
 #include <Zahlen/COM/HostTypes.hpp>
@@ -17,14 +19,14 @@
 #include <Zahlen/Core/LogLevel.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Engine/SceneSpawn.hpp>
+#include <SceneSpawn/SceneSpawn.hpp>
 #include <Zahlen/HostAssets.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Physics/PhysicsShapes.hpp>
 #include <Zahlen/Physics/PhysicsValues.hpp>
-#include <Zahlen/Render/GeometryPrimitives.hpp>
+#include <Geometry/GeometryPrimitives.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <algorithm>
 #include <array>
@@ -39,8 +41,8 @@ class ForwardingGraphicsProbe final: public ZHLN::COM::IGraphicsDevice {
   public:
     ZHLN::COM::IGraphicsDevice& next;
     bool                        failMaterial     = false;
-    // A mesh is a buffer set now, so "how many meshes were created" is
-    // "how many vertex streams were uploaded".
+    // A mesh is a buffer set now, so track every created and destroyed GPU buffer
+    // to verify exact symmetric cleanup across vertex, index, and meshlet streams.
     uint32_t                    createdMeshes    = 0;
     uint32_t                    destroyedMeshes  = 0;
     uint32_t                    createdTextures  = 0;
@@ -55,8 +57,8 @@ class ForwardingGraphicsProbe final: public ZHLN::COM::IGraphicsDevice {
     auto Release() noexcept -> uint32_t override {
         return 1;
     }
-    auto QueryRaw(ZHLN::COM::InterfaceID) noexcept -> void* override {
-        return nullptr;
+    auto QueryRaw(ZHLN::COM::InterfaceID iid) noexcept -> void* override {
+        return next.QueryRaw(iid);
     }
 
     void SetResolution(ZHLN::Extent2D resolution) noexcept override {
@@ -90,7 +92,10 @@ class ForwardingGraphicsProbe final: public ZHLN::COM::IGraphicsDevice {
 
     auto AllocateBuffer(ZHLN::BufferUsage usage, size_t byteSize, uint32_t stride) noexcept
         -> ZHLN::COM::Result<ZHLN::BufferID> override {
-        return next.AllocateBuffer(usage, byteSize, stride);
+        const auto allocated = next.AllocateBuffer(usage, byteSize, stride);
+        if (allocated.HasValue())
+            ++createdMeshes;
+        return allocated;
     }
     auto CreateBuffer(
         ZHLN::BufferUsage                 usage,
@@ -98,12 +103,20 @@ class ForwardingGraphicsProbe final: public ZHLN::COM::IGraphicsDevice {
         uint32_t                          stride
     ) noexcept -> ZHLN::COM::Result<ZHLN::BufferID> override {
         const auto created = next.CreateBuffer(usage, initialData, stride);
-        if (created.HasValue() && usage == ZHLN::BufferUsage::Vertex)
+        if (created.HasValue())
+            ++createdMeshes;
+        return created;
+    }
+    auto CreateMeshletBuffer(ZHLN::COM::Span<const ZHLN::MeshletDesc> meshlets) noexcept
+        -> ZHLN::COM::Result<ZHLN::BufferID> override {
+        const auto created = next.CreateMeshletBuffer(meshlets);
+        if (created.HasValue())
             ++createdMeshes;
         return created;
     }
     void DestroyBuffer(ZHLN::BufferID handle) noexcept override {
-        ++destroyedMeshes;
+        if (handle.IsValid())
+            ++destroyedMeshes;
         next.DestroyBuffer(handle);
     }
     auto UpdateBuffer(ZHLN::BufferID handle, ZHLN::COM::Span<const std::byte> data) noexcept
@@ -122,18 +135,6 @@ class ForwardingGraphicsProbe final: public ZHLN::COM::IGraphicsDevice {
             ++createdTextures;
         return result;
     }
-    auto CreateNamedTexture(
-        ZHLN::COM::StringView            name,
-        ZHLN::Extent2D                   extent,
-        ZHLN::COM::Span<const std::byte> rgba8,
-        bool                             isSRGB,
-        bool                             generateMips
-    ) noexcept -> ZHLN::COM::Result<ZHLN::TextureID> override {
-        const auto result = next.CreateNamedTexture(name, extent, rgba8, isSRGB, generateMips);
-        if (result.HasValue())
-            ++createdTextures;
-        return result;
-    }
     auto CreateHDRTexture(
         ZHLN::Extent2D               extent,
         ZHLN::COM::Span<const float> rgbaFloats,
@@ -144,34 +145,12 @@ class ForwardingGraphicsProbe final: public ZHLN::COM::IGraphicsDevice {
             ++createdTextures;
         return result;
     }
-    auto CreateNamedHDRTexture(
-        ZHLN::COM::StringView        name,
-        ZHLN::Extent2D               extent,
-        ZHLN::COM::Span<const float> rgbaFloats,
-        bool                         generateMips
-    ) noexcept -> ZHLN::COM::Result<ZHLN::TextureID> override {
-        const auto result = next.CreateNamedHDRTexture(name, extent, rgbaFloats, generateMips);
-        if (result.HasValue())
-            ++createdTextures;
-        return result;
-    }
     auto CreateHDRTexture16F(
         ZHLN::Extent2D                  extent,
         ZHLN::COM::Span<const uint16_t> rgba16f,
         bool                            generateMips
     ) noexcept -> ZHLN::COM::Result<ZHLN::TextureID> override {
         const auto result = next.CreateHDRTexture16F(extent, rgba16f, generateMips);
-        if (result.HasValue())
-            ++createdTextures;
-        return result;
-    }
-    auto CreateNamedHDRTexture16F(
-        ZHLN::COM::StringView           name,
-        ZHLN::Extent2D                  extent,
-        ZHLN::COM::Span<const uint16_t> rgba16f,
-        bool                            generateMips
-    ) noexcept -> ZHLN::COM::Result<ZHLN::TextureID> override {
-        const auto result = next.CreateNamedHDRTexture16F(name, extent, rgba16f, generateMips);
         if (result.HasValue())
             ++createdTextures;
         return result;
@@ -213,6 +192,12 @@ class ForwardingGraphicsProbe final: public ZHLN::COM::IGraphicsDevice {
     auto AllocateJoints(uint32_t count) noexcept -> ZHLN::COM::Result<uint32_t> override {
         return next.AllocateJoints(count);
     }
+    auto RetainJoints(uint32_t offset) noexcept -> ZHLN::COM::Result<void> override {
+        return next.RetainJoints(offset);
+    }
+    void FreeJoints(uint32_t offset, uint32_t count) noexcept override {
+        next.FreeJoints(offset, count);
+    }
     auto UpdateJointMatrices(uint32_t offset, ZHLN::COM::Span<const ZHLN::Mat4x4> matrices) noexcept
         -> ZHLN::COM::Result<void> override {
         return next.UpdateJointMatrices(offset, matrices);
@@ -220,6 +205,9 @@ class ForwardingGraphicsProbe final: public ZHLN::COM::IGraphicsDevice {
     auto AllocateMorphDeltas(ZHLN::COM::Span<const float> deltas) noexcept
         -> ZHLN::COM::Result<uint32_t> override {
         return next.AllocateMorphDeltas(deltas);
+    }
+    void FreeMorphDeltas(uint32_t offset, uint32_t count) noexcept override {
+        next.FreeMorphDeltas(offset, count);
     }
 
     auto CreateTextureCube(const ZHLN::COM::ChainInNode* chain) noexcept
@@ -240,6 +228,9 @@ class ForwardingGraphicsProbe final: public ZHLN::COM::IGraphicsDevice {
     auto SetEnvironmentRadiance(const ZHLN::COM::ChainInNode* chain) noexcept
         -> ZHLN::COM::Result<void> override {
         return next.SetEnvironmentRadiance(chain);
+    }
+    auto ClearEnvironmentRadiance() noexcept -> ZHLN::COM::Result<void> override {
+        return next.ClearEnvironmentRadiance();
     }
     auto CaptureFrameRaw() noexcept -> ZHLN::COM::Result<ZHLN::COM::ICapturedFrame*> override {
         return next.CaptureFrameRaw();
@@ -264,31 +255,7 @@ class NullEngine final: public ZHLN::COM::Implements<NullEngine, ZHLN::COM::IEng
     }
     void ClearScene() noexcept override {
     }
-    auto Logger() noexcept -> ZHLN::COM::ILogger* override {
-        return nullptr;
-    }
-    auto Graphics() noexcept -> ZHLN::COM::IGraphicsDevice* override {
-        return nullptr;
-    }
-    auto Entities() noexcept -> ZHLN::COM::IEntities* override {
-        return nullptr;
-    }
-    auto Simulation() noexcept -> ZHLN::COM::ISimulation* override {
-        return nullptr;
-    }
-    auto Audio() noexcept -> ZHLN::COM::IAudioDevice* override {
-        return nullptr;
-    }
-    auto Assets() noexcept -> ZHLN::COM::IAssetLibrary* override {
-        return nullptr;
-    }
-    auto Actions() noexcept -> ZHLN::COM::IActionContext* override {
-        return nullptr;
-    }
-    auto State() noexcept -> ZHLN::COM::IState* override {
-        return nullptr;
-    }
-    auto Debug() noexcept -> ZHLN::COM::IDebugDraw* override {
+    auto BorrowRaw(ZHLN::COM::InterfaceID, uint64_t) noexcept -> void* override {
         return nullptr;
     }
     void SetMaxFramesPerSecond(uint32_t) noexcept override {
@@ -414,6 +381,10 @@ auto CreateHostEngine(const EngineConfig& cfg) -> std::expected<HostEngine, ZHLN
     if (!engine) {
         return std::unexpected(engine.error());
     }
+    if (*engine) {
+        (void)Assets::EnsureAssetLibrary(**engine);
+        (void)Assets::EnsureSceneResourceCache(**engine);
+    }
     return HostEngine {.assets = std::move(assets), .engine = std::move(*engine)};
 }
 
@@ -438,11 +409,20 @@ auto CreateHostEngine(
     if (!engine) {
         return std::unexpected(engine.error());
     }
+    if (*engine) {
+        (void)Assets::EnsureAssetLibrary(**engine);
+        (void)Assets::EnsureSceneResourceCache(**engine);
+    }
     return HostEngine {.assets = std::move(assets), .engine = std::move(*engine)};
 }
 
 auto CreateHeadlessEngine(const EngineConfig& cfg) -> std::expected<COM::Ref<COM::IEngine>, ZHLN::Test::TestFailure> {
-    return COM::CreateEngine(cfg);
+    auto created = COM::CreateEngine(cfg);
+    if (created && *created) {
+        (void)Assets::EnsureAssetLibrary(**created);
+        (void)Assets::EnsureSceneResourceCache(**created);
+    }
+    return created;
 }
 
 auto CreateHeadlessEngine(
@@ -452,13 +432,18 @@ auto CreateHeadlessEngine(
     ValidationMode   validationMode,
     LogLevel         logLevel
 ) -> std::expected<COM::Ref<COM::IEngine>, ZHLN::Test::TestFailure> {
-    return COM::CreateEngine(
+    auto created = COM::CreateEngine(
         COM::InChain(
             COM::AppConfig {.appName = String64(appName), .logLevel = logLevel},
             COM::WindowConfig {.width = width, .height = height, .vsync = false, .headless = true},
             COM::RenderConfig {.validationMode = validationMode}
         )
     );
+    if (created && *created) {
+        (void)Assets::EnsureAssetLibrary(**created);
+        (void)Assets::EnsureSceneResourceCache(**created);
+    }
+    return created;
 }
 
 auto CreateLogicWorld() -> std::expected<COM::Ref<COM::ILogicWorld>, ZHLN::Test::TestFailure> {
@@ -787,12 +772,19 @@ auto DefaultMaterial() -> COM::MaterialConfig {
     return COM::MaterialConfig::Basic();
 }
 
+auto CachedSpawnCtx(COM::IEngine& engine) -> SceneSpawn::Ctx {
+    const auto cache = Assets::EnsureSceneResourceCache(engine);
+    if (cache) {
+        return SceneSpawn::CtxOf(engine, *cache);
+    }
+    return SceneSpawn::CtxOf(engine);
+}
+
 } // namespace
 
 auto AddFloor(COM::IEngine& engine, float extent, FVec4 color) -> Entity {
-    auto ctx = SceneSpawn::CtxOf(engine);
     return SceneSpawn::Visual(
-        ctx, GeometryPrimitives::MakePlane(extent),
+        CachedSpawnCtx(engine), COM::PrimitiveRecipe::Plane(extent),
         SpawnOptions({}, DrawFlags::None), COM::MaterialConfig::Basic(color)
     );
 }
@@ -808,9 +800,8 @@ auto AddFloor(
     // An explicit material ID wins over the colour: the caller named the
     // material, and a tint on top of it would be a second source of truth.
     (void)color;
-    auto ctx = SceneSpawn::CtxOf(engine);
     return SceneSpawn::Visual(
-        ctx, GeometryPrimitives::MakePlane(extent),
+        CachedSpawnCtx(engine), COM::PrimitiveRecipe::Plane(extent),
         SpawnOptions({.position = position, .rotation = rotation}, DrawFlags::None), material
     );
 }
@@ -822,9 +813,8 @@ auto AddFloor(
     float         roughness,
     float         metallic
 ) -> Entity {
-    auto ctx = SceneSpawn::CtxOf(engine);
     return SceneSpawn::Visual(
-        ctx, GeometryPrimitives::MakePlane(extent),
+        CachedSpawnCtx(engine), COM::PrimitiveRecipe::Plane(extent),
         SpawnOptions({}, DrawFlags::None), COM::MaterialConfig::Basic(color, roughness, metallic)
     );
 }
@@ -840,18 +830,16 @@ auto AddPlane(
     DrawFlags     flags,
     FVec3         scale
 ) -> Entity {
-    auto ctx = SceneSpawn::CtxOf(engine);
     return SceneSpawn::Visual(
-        ctx, GeometryPrimitives::MakePlane(extent),
+        CachedSpawnCtx(engine), COM::PrimitiveRecipe::Plane(extent),
         SpawnOptions({.position = position, .rotation = rotation, .scale = scale}, flags),
         COM::MaterialConfig::Basic(color, roughness, metallic)
     );
 }
 
 auto AddStaticFloor(COM::IEngine& engine, float extent, FVec4 color) -> Entity {
-    auto ctx = SceneSpawn::CtxOf(engine);
     return SceneSpawn::Static(
-        ctx, GeometryPrimitives::MakePlane(extent), Physics::Plane {},
+        CachedSpawnCtx(engine), COM::PrimitiveRecipe::Plane(extent), Physics::Plane {},
         SpawnOptions({}, DrawFlags::None), COM::MaterialConfig::Basic(color)
     );
 }
@@ -863,9 +851,8 @@ auto AddBox(
     Quat          rotation,
     DrawFlags     flags
 ) -> Entity {
-    auto ctx = SceneSpawn::CtxOf(engine);
     return SceneSpawn::Visual(
-        ctx, GeometryPrimitives::MakeBox(halfExtents),
+        CachedSpawnCtx(engine), COM::PrimitiveRecipe::Box(halfExtents),
         SpawnOptions({.position = position, .rotation = rotation}, flags), DefaultMaterial()
     );
 }
@@ -878,9 +865,8 @@ auto AddBox(
     Quat          rotation,
     DrawFlags     flags
 ) -> Entity {
-    auto ctx = SceneSpawn::CtxOf(engine);
     return SceneSpawn::Visual(
-        ctx, GeometryPrimitives::MakeBox(halfExtents),
+        CachedSpawnCtx(engine), COM::PrimitiveRecipe::Box(halfExtents),
         SpawnOptions({.position = position, .rotation = rotation}, flags), material
     );
 }
@@ -893,9 +879,8 @@ auto AddBox(
     Quat                       rotation,
     DrawFlags                  flags
 ) -> Entity {
-    auto ctx = SceneSpawn::CtxOf(engine);
     return SceneSpawn::Visual(
-        ctx, GeometryPrimitives::MakeBox(halfExtents),
+        CachedSpawnCtx(engine), COM::PrimitiveRecipe::Box(halfExtents),
         SpawnOptions({.position = position, .rotation = rotation}, flags), material
     );
 }
@@ -910,9 +895,8 @@ auto AddColoredBox(
     Quat          rotation,
     DrawFlags     flags
 ) -> Entity {
-    auto ctx = SceneSpawn::CtxOf(engine);
     return SceneSpawn::Visual(
-        ctx, GeometryPrimitives::MakeBox(halfExtents),
+        CachedSpawnCtx(engine), COM::PrimitiveRecipe::Box(halfExtents),
         SpawnOptions({.position = position, .rotation = rotation}, flags),
         COM::MaterialConfig::Basic(color, roughness, metallic)
     );
@@ -925,9 +909,8 @@ auto AddStaticBox(
     FVec4         color,
     Quat          rotation
 ) -> Entity {
-    auto ctx = SceneSpawn::CtxOf(engine);
     return SceneSpawn::Static(
-        ctx, GeometryPrimitives::MakeBox(halfExtents), Physics::Box {halfExtents},
+        CachedSpawnCtx(engine), COM::PrimitiveRecipe::Box(halfExtents), Physics::Box {halfExtents},
         SpawnOptions({.position = position, .rotation = rotation}, DrawFlags::None),
         COM::MaterialConfig::Basic(color)
     );
@@ -939,9 +922,8 @@ auto AddDynamicBox(
     DVec3         position,
     Quat          rotation
 ) -> Entity {
-    auto ctx = SceneSpawn::CtxOf(engine);
     return SceneSpawn::Dynamic(
-        ctx, GeometryPrimitives::MakeBox(halfExtents), Physics::Box {halfExtents},
+        CachedSpawnCtx(engine), COM::PrimitiveRecipe::Box(halfExtents), Physics::Box {halfExtents},
         SpawnOptions({.position = position, .rotation = rotation}, DrawFlags::None), DefaultMaterial()
     );
 }
@@ -952,9 +934,8 @@ auto AddSphere(
     DVec3         position,
     DrawFlags     flags
 ) -> Entity {
-    auto ctx = SceneSpawn::CtxOf(engine);
     return SceneSpawn::Visual(
-        ctx, GeometryPrimitives::MakeSphere(radius),
+        CachedSpawnCtx(engine), COM::PrimitiveRecipe::Sphere(radius),
         SpawnOptions({.position = position}, flags), DefaultMaterial()
     );
 }
@@ -966,9 +947,8 @@ auto AddSphere(
     MaterialID    material,
     DrawFlags     flags
 ) -> Entity {
-    auto ctx = SceneSpawn::CtxOf(engine);
     return SceneSpawn::Visual(
-        ctx, GeometryPrimitives::MakeSphere(radius),
+        CachedSpawnCtx(engine), COM::PrimitiveRecipe::Sphere(radius),
         SpawnOptions({.position = position}, flags), material
     );
 }
@@ -980,9 +960,8 @@ auto AddSphere(
     const COM::MaterialConfig& material,
     DrawFlags                  flags
 ) -> Entity {
-    auto ctx = SceneSpawn::CtxOf(engine);
     return SceneSpawn::Visual(
-        ctx, GeometryPrimitives::MakeSphere(radius),
+        CachedSpawnCtx(engine), COM::PrimitiveRecipe::Sphere(radius),
         SpawnOptions({.position = position}, flags), material
     );
 }
@@ -1000,7 +979,8 @@ auto SpawnPrefab(
     uint64_t              hash,
     COM::PrefabSpawnFlags flags
 ) -> std::vector<Entity> {
-    return SpawnPrefab(*engine.Assets(), hash, flags);
+    const auto assets = Assets::EnsureAssetLibrary(engine);
+    return assets ? SpawnPrefab(*assets, hash, flags) : std::vector<Entity> {};
 }
 
 auto SpawnPrefabAt(
@@ -1010,9 +990,11 @@ auto SpawnPrefabAt(
     MaterialID            material,
     COM::PrefabSpawnFlags flags
 ) -> std::vector<Entity> {
+    const auto assets = Assets::EnsureAssetLibrary(engine);
+    if (!assets) return {};
     return material.IsValid()
-               ? engine.Assets()->Instantiate(hash, Physics::Pose {.position = position}, flags, material)
-               : engine.Assets()->Instantiate(hash, Physics::Pose {.position = position}, flags);
+               ? assets->Instantiate(hash, Physics::Pose {.position = position}, flags, material)
+               : assets->Instantiate(hash, Physics::Pose {.position = position}, flags);
 }
 
 auto SpawnStaticPrefab(
@@ -1123,39 +1105,6 @@ auto MakeTex(
     return gfx.CreateTexture(extent, rgba8, isSRGB, generateMips).ValueOr(TextureID {});
 }
 
-auto MakeNamedTex(
-    COM::IGraphicsDevice&      gfx,
-    std::string_view           name,
-    Extent2D                   extent,
-    std::span<const std::byte> rgba8,
-    bool                       isSRGB,
-    bool                       generateMips
-) -> TextureID {
-    return gfx.CreateNamedTexture(name, extent, rgba8, isSRGB, generateMips).ValueOr(TextureID {});
-}
-
-auto MakeNamedTex(
-    COM::IGraphicsDevice&    gfx,
-    std::string_view         name,
-    Extent2D                 extent,
-    std::span<const uint8_t> rgba8,
-    bool                     isSRGB,
-    bool                     generateMips
-) -> TextureID {
-    return gfx.CreateNamedTexture(name, extent, rgba8, isSRGB, generateMips).ValueOr(TextureID {});
-}
-
-auto MakeNamedTex(
-    COM::IGraphicsDevice&     gfx,
-    std::string_view          name,
-    Extent2D                  extent,
-    std::span<const uint32_t> rgba8,
-    bool                      isSRGB,
-    bool                      generateMips
-) -> TextureID {
-    return gfx.CreateNamedTexture(name, extent, rgba8, isSRGB, generateMips).ValueOr(TextureID {});
-}
-
 auto MakeCubeTex(
     COM::IGraphicsDevice&                          gfx,
     std::span<const std::span<const std::byte>, 6> faces,
@@ -1181,22 +1130,34 @@ auto UploadIndexedMesh(
     bool                                buildBLAS
 ) -> MeshBuffers {
     return MeshUpload::Upload(
-        gfx, MeshUpload::Streams::Indexed32(positions, indices, tangentFrames, surfaces), MeshUpload::Options {.buildBLAS = buildBLAS}
+        gfx, MeshUpload::Streams::From(positions, indices, tangentFrames, surfaces), MeshUpload::Options {.buildBLAS = buildBLAS}
     );
 }
 
 // The three shape uploads a suite borrows: the geometry comes from the CPU
-// generator, the device only sees streams.
+// generator, the device only sees streams, and the caller owns MeshUpload::Destroy.
 auto MakeBoxMesh(COM::IGraphicsDevice& gfx, FVec3 halfExtents, bool buildBLAS) -> MeshBuffers {
-    return SceneSpawn::Upload(SceneSpawn::Ctx {.graphics = &gfx}, GeometryPrimitives::MakeBox(halfExtents), buildBLAS);
+    const auto mesh = GeometryPrimitives::MakeBox(halfExtents);
+    return MeshUpload::Upload(
+        gfx, MeshUpload::Streams::From(mesh.positions, mesh.indices, mesh.tangentFrames, mesh.surfaces),
+        MeshUpload::Options {.buildBLAS = buildBLAS}
+    );
 }
 
 auto MakePlaneMesh(COM::IGraphicsDevice& gfx, float extent, bool buildBLAS) -> MeshBuffers {
-    return SceneSpawn::Upload(SceneSpawn::Ctx {.graphics = &gfx}, GeometryPrimitives::MakePlane(extent), buildBLAS);
+    const auto mesh = GeometryPrimitives::MakePlane(extent);
+    return MeshUpload::Upload(
+        gfx, MeshUpload::Streams::From(mesh.positions, mesh.indices, mesh.tangentFrames, mesh.surfaces),
+        MeshUpload::Options {.buildBLAS = buildBLAS}
+    );
 }
 
 auto MakeConeMesh(COM::IGraphicsDevice& gfx, float radius, float height, bool buildBLAS) -> MeshBuffers {
-    return SceneSpawn::Upload(SceneSpawn::Ctx {.graphics = &gfx}, GeometryPrimitives::MakeCone(radius, height), buildBLAS);
+    const auto mesh = GeometryPrimitives::MakeCone(radius, height);
+    return MeshUpload::Upload(
+        gfx, MeshUpload::Streams::From(mesh.positions, mesh.indices, mesh.tangentFrames, mesh.surfaces),
+        MeshUpload::Options {.buildBLAS = buildBLAS}
+    );
 }
 
 auto AllocBuffer(
@@ -1244,13 +1205,13 @@ auto AddStaticBoxBody(
 }
 
 auto AddStaticMeshBody(
-    COM::ISimulation& sim,
-    CollisionAssetID  meshAsset,
-    DVec3             position,
-    Quat              rotation
+    COM::ISimulation&         sim,
+    Physics::CollisionShapeID shapeId,
+    DVec3                     position,
+    Quat                      rotation
 ) -> Physics::StaticBodyID {
     return sim.CreateStaticBody(
-                  Physics::MeshAsset {.id = meshAsset},
+                  shapeId,
                   Physics::Pose {.position = position, .rotation = rotation}
               )
         .ValueOr(Physics::StaticBodyID {});

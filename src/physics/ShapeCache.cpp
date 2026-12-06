@@ -14,8 +14,10 @@
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 #include <Zahlen/Render/Vertex.hpp>
-#include <vector>
 #include <Zahlen/Threading/Mutex.hpp>
+#include <cmath>
+#include <utility>
+#include <vector>
 #include <algorithm>
 
 namespace ZHLN::Physics {
@@ -101,13 +103,108 @@ auto BuildMeshShape(std::span<const FVec3> vertices, std::span<const uint32_t> i
     for (auto v: vertices) positions.push_back(VertexPosition {{v.x, v.y, v.z}});
     return Physics::CreateMeshShape(positions.data(), static_cast<uint32_t>(positions.size()), indices.data(), static_cast<uint32_t>(indices.size()));
 }
+[[nodiscard]] constexpr auto PackMeshShapeID(uint32_t index, uint32_t generation) noexcept -> CollisionShapeID {
+    return CollisionShapeID {(static_cast<uint64_t>(generation) << 32) | static_cast<uint64_t>(index)};
+}
+
+[[nodiscard]] constexpr auto UnpackMeshShapeIndex(CollisionShapeID id) noexcept -> uint32_t {
+    return static_cast<uint32_t>(id.raw & 0xFFFFFFFFULL);
+}
+
+[[nodiscard]] constexpr auto UnpackMeshShapeGeneration(CollisionShapeID id) noexcept -> uint32_t {
+    return static_cast<uint32_t>(id.raw >> 32);
+}
+
+[[nodiscard]] constexpr auto NextMeshShapeGeneration(uint32_t current) noexcept -> uint32_t {
+    const uint32_t next = current + 1U;
+    return next == 0U ? 1U : next;
+}
 } // namespace
 
-void ShapeCache::BindCollisionAssetResolver(CollisionAssetResolver lookup, void* context) noexcept {
+auto ShapeCache::CreateTriangleMeshShape(
+    std::span<const FVec3> vertices, std::span<const uint32_t> indices
+) noexcept -> CollisionShapeID {
+    if (vertices.size() < 3U || indices.size() < 3U || (indices.size() % 3U) != 0U ||
+        vertices.size() > UINT32_MAX || indices.size() > UINT32_MAX) {
+        return {};
+    }
+    for (const auto& v: vertices) {
+        if (!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z)) {
+            return {};
+        }
+    }
+    bool anyTriangle = false;
+    for (size_t i = 0; i < indices.size(); i += 3U) {
+        const uint32_t a = indices[i];
+        const uint32_t b = indices[i + 1U];
+        const uint32_t c = indices[i + 2U];
+        if (a >= vertices.size() || b >= vertices.size() || c >= vertices.size()) {
+            return {};
+        }
+        anyTriangle |= (a != b && b != c && a != c);
+    }
+    if (!anyTriangle) {
+        return {};
+    }
+
+    // Build the immutable Jolt MeshShape immediately outside the lock; retain
+    // zero CPU vertex/index copies inside src/physics/.
+    JPH::ShapeRefC built = BuildMeshShape(vertices, indices);
+    if (!built) {
+        return {};
+    }
+
     ZHLN::MutexGuard guard(mutex);
-    resolver = lookup;
-    resolverContext = context;
-    assetMeshes.clear();
+    if (!freeMeshShapeSlots.empty()) {
+        const uint32_t index = freeMeshShapeSlots.back();
+        freeMeshShapeSlots.pop_back();
+        MeshShapeSlot& slot = meshShapeSlots[index];
+        slot.shape          = std::move(built);
+        return PackMeshShapeID(index, slot.generation);
+    }
+    if (meshShapeSlots.size() >= UINT32_MAX) {
+        return {};
+    }
+    const auto index = static_cast<uint32_t>(meshShapeSlots.size());
+    meshShapeSlots.push_back(MeshShapeSlot {.generation = 1U, .shape = std::move(built)});
+    return PackMeshShapeID(index, 1U);
+}
+
+void ShapeCache::DestroyTriangleMeshShape(CollisionShapeID id) noexcept {
+    if (!id.IsValid()) {
+        return;
+    }
+    const uint32_t index      = UnpackMeshShapeIndex(id);
+    const uint32_t generation = UnpackMeshShapeGeneration(id);
+    if (generation == 0U) {
+        return;
+    }
+    JPH::ShapeRefC released;
+    {
+        ZHLN::MutexGuard guard(mutex);
+        if (index < meshShapeSlots.size()) {
+            MeshShapeSlot& slot = meshShapeSlots[index];
+            if (slot.generation == generation && slot.shape != nullptr) {
+                released        = std::move(slot.shape);
+                slot.generation = NextMeshShapeGeneration(slot.generation);
+                freeMeshShapeSlots.push_back(index);
+            }
+        }
+    }
+}
+
+auto ShapeCache::HasTriangleMeshShape(CollisionShapeID id) const noexcept -> bool {
+    if (!id.IsValid()) {
+        return false;
+    }
+    const uint32_t index      = UnpackMeshShapeIndex(id);
+    const uint32_t generation = UnpackMeshShapeGeneration(id);
+    if (generation == 0U) {
+        return false;
+    }
+    ZHLN::MutexGuard guard(mutex);
+    return index < meshShapeSlots.size() && meshShapeSlots[index].generation == generation &&
+           meshShapeSlots[index].shape != nullptr;
 }
 
 auto ShapeCache::Resolve(const Box& shape) -> JPH::ShapeRefC {
@@ -153,30 +250,20 @@ auto ShapeCache::Resolve(const TriangleMesh& shape) -> JPH::ShapeRefC {
     return meshes.emplace(key, created).first->second;
 }
 
-auto ShapeCache::Resolve(const MeshAsset& shape) -> JPH::ShapeRefC {
-    if (shape.id == CollisionAssetID {}) return nullptr;
-    CollisionAssetResolver lookup;
-    void* context;
-    {
-        ZHLN::MutexGuard guard(mutex);
-        lookup = resolver;
-        context = resolverContext;
+auto ShapeCache::Resolve(CollisionShapeID id) -> JPH::ShapeRefC {
+    if (!id.IsValid()) {
+        return nullptr;
     }
-    if (!lookup) return nullptr;
-    auto snapshot = lookup(context, shape.id);
-    if (!snapshot) return nullptr;
-    {
-        ZHLN::MutexGuard guard(mutex);
-        const auto found = assetMeshes.find(shape.id);
-        if (found != assetMeshes.end() && found->second.snapshot.lock() == snapshot) return found->second.shape;
+    const uint32_t index      = UnpackMeshShapeIndex(id);
+    const uint32_t generation = UnpackMeshShapeGeneration(id);
+    if (generation == 0U) {
+        return nullptr;
     }
-    auto created = BuildMeshShape(snapshot->vertices, snapshot->indices);
-    if (!created) return nullptr;
     ZHLN::MutexGuard guard(mutex);
-    auto found = assetMeshes.find(shape.id);
-    if (found != assetMeshes.end() && found->second.snapshot.lock() == snapshot) return found->second.shape;
-    assetMeshes.insert_or_assign(shape.id, AssetShapeEntry {snapshot, created});
-    return created;
+    if (index >= meshShapeSlots.size() || meshShapeSlots[index].generation != generation) {
+        return nullptr;
+    }
+    return meshShapeSlots[index].shape;
 }
 
 auto ShapeCache::Resolve(const HeightField& shape) -> JPH::ShapeRefC {
@@ -199,7 +286,7 @@ namespace {
     JPH::StaticCompoundShapeSettings settings;
     for (size_t index = 0; index < compound.children.size; ++index) {
         bool valid   = true;
-        const bool matched = VisitCompoundChild<Box, Sphere, Capsule, Cylinder, Plane, TriangleMesh, MeshAsset, Compound>(
+        const bool matched = VisitCompoundChild<Box, Sphere, Capsule, Cylinder, Plane, TriangleMesh, CollisionShapeID, Compound>(
             compound.children[index], [&](const auto& child) {
                 using T = std::remove_cvref_t<decltype(child)>;
                 if constexpr (std::is_same_v<T, Placed<Compound>>) {
@@ -236,16 +323,34 @@ auto ShapeCache::Resolve(const Compound& shape) -> JPH::ShapeRefC {
 }
 
 void ShapeCache::ClearMeshes() noexcept {
-    ZHLN::MutexGuard guard(mutex);
-    meshes.clear();
-    assetMeshes.clear();
+    std::vector<JPH::ShapeRefC> released;
+    {
+        ZHLN::MutexGuard guard(mutex);
+        meshes.clear();
+        for (size_t i = 0; i < meshShapeSlots.size(); ++i) {
+            if (meshShapeSlots[i].shape != nullptr) {
+                released.push_back(std::move(meshShapeSlots[i].shape));
+                meshShapeSlots[i].generation = NextMeshShapeGeneration(meshShapeSlots[i].generation);
+                freeMeshShapeSlots.push_back(static_cast<uint32_t>(i));
+            }
+        }
+    }
 }
 
 void ShapeCache::Clear() noexcept {
-    ZHLN::MutexGuard guard(mutex);
-    entries.clear();
-    meshes.clear();
-    assetMeshes.clear();
+    std::vector<JPH::ShapeRefC> released;
+    {
+        ZHLN::MutexGuard guard(mutex);
+        entries.clear();
+        meshes.clear();
+        for (auto& slot: meshShapeSlots) {
+            if (slot.shape != nullptr) {
+                released.push_back(std::move(slot.shape));
+            }
+        }
+        meshShapeSlots.clear();
+        freeMeshShapeSlots.clear();
+    }
 }
 
 } // namespace ZHLN::Physics

@@ -558,9 +558,7 @@ target_link_libraries(
           zahlen_threading
           zahlen_ecs
           zahlen_audio
-          meshoptimizer
           glfw
-          ${ZSTD_LIBRARY}
           zahlen_warnings)
 
 
@@ -677,10 +675,6 @@ target_include_directories(
           ${CMAKE_CURRENT_SOURCE_DIR}/third_party/renderdoc)
 target_include_directories(
   zahlen_engine SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include ${ZHLN_GENERATED_INCLUDE_DIR})
-target_include_directories(
-  zahlen_engine SYSTEM
-  PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/extern/cgltf
-)
 
 target_compile_options(
   zahlen_engine
@@ -695,6 +689,7 @@ if(WIN32)
 endif()
 
 include(PluginTarget)
+add_subdirectory(toolkit)
 add_subdirectory(extensions/Signal)
 add_subdirectory(extensions/CommandLine)
 # Screenshot encoding and its optional COM plugin are available even in a core-only build.
@@ -903,6 +898,7 @@ if(ZHLN_BUILD_TESTS)
     # (AssetCooking's CMakeLists supports being configured from the root).
     if(NOT ZHLN_BUILD_EXTRAS)
         add_subdirectory(plugins/AssetCooking)
+        add_subdirectory(plugins/Assets)
     endif()
     add_subdirectory(tests)
     zahlen_finalize_ztest_manifest()

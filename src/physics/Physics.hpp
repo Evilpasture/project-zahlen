@@ -86,7 +86,7 @@ static_assert(
 // wire type and never an argument to creation: a caller that only knows the
 // shape at runtime holds one of these, then re-dispatches through the typed
 // CreateBody<S> so each creation call still names its shape statically.
-using ShapeVariant = std::variant<Box, Sphere, Capsule, Cylinder, Plane, TriangleMesh, MeshAsset, HeightField, Compound>;
+using ShapeVariant = std::variant<Box, Sphere, Capsule, Cylinder, Plane, TriangleMesh, CollisionShapeID, HeightField, Compound>;
 
 using ConvexShapeVariant = std::variant<Box, Sphere, Capsule, Cylinder>;
 
@@ -139,9 +139,13 @@ class PhysicsContext {
     // commands keep their own shape references. Primitive cache is unchanged.
     void ClearMeshShapeCache() noexcept;
 
-    // Bind only while no threads are resolving shapes. The caller keeps the
-    // resolver context alive until this PhysicsContext is destroyed or unbound.
-    void BindCollisionAssetResolver(Physics::CollisionAssetResolver resolver, void* context) noexcept;
+    // Bake an immutable triangle-mesh shape immediately without retaining CPU
+    // vertex/index copies. Returns invalid CollisionShapeID{} on bad input.
+    [[nodiscard]] auto CreateTriangleMeshShape(
+        std::span<const FVec3> vertices, std::span<const uint32_t> indices
+    ) noexcept -> Physics::CollisionShapeID;
+    void               DestroyTriangleMeshShape(Physics::CollisionShapeID id) noexcept;
+    [[nodiscard]] auto HasTriangleMeshShape(Physics::CollisionShapeID id) const noexcept -> bool;
 
     // --- Role-named body creation --------------------------------------------
     // Layer, activation and sleep policy are derived from the creation method

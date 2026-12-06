@@ -95,6 +95,8 @@
 #include <RemoteAsset/DiskCache.hpp>
 #include <RemoteAsset/URLResolver.hpp>
 #include <Signal/CrashHandler.hpp>
+#include <Assets/AssetLibrary.hpp>
+#include <Assets/SceneResourceCache.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
@@ -105,7 +107,7 @@
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Engine/SceneSpawn.hpp>
+#include <SceneSpawn/SceneSpawn.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Engine/Clock.hpp>
 #include <UI/GUI.hpp>
@@ -493,14 +495,14 @@ auto ImportSubject(
         ZHLN::COM::Log(engine.Logger(), "'{}' is not a glTF this importer can read; the previous subject stays on screen.", virtualPath);
         return false;
     }
-    auto asset = ZHLN::GLTF::Upload(*engine.Assets(), *engine.Graphics(), *doc);
+    auto asset = ZHLN::GLTF::Upload(*ZHLN::Assets::EnsureAssetLibrary(engine), *engine.Graphics(), *doc);
     if (!asset) {
         ZHLN::COM::LoggerView{engine.Logger()}.Error("'{}' failed to upload; the previous subject stays on screen.", virtualPath);
         return false;
     }
     ClearSubject(engine, subject);
 
-    subject.instances = engine.Assets()->Instantiate(
+    subject.instances = ZHLN::Assets::EnsureAssetLibrary(engine)->Instantiate(
         asset->hash,
         !doc->animations.empty() ? ZHLN::COM::PrefabSpawnFlags::Animate : ZHLN::COM::PrefabSpawnFlags::None
     );
@@ -510,7 +512,7 @@ auto ImportSubject(
 
     subject.boundsMin = FVec3(-1.0f, -1.0f, -1.0f);
     subject.boundsMax = FVec3(1.0f, 1.0f, 1.0f);
-    if (const auto b = engine.Assets()->GetPrefabBounds(asset->hash); b.HasValue() && b.Value().hasParts) { subject.boundsMin = b.Value().min; subject.boundsMax = b.Value().max; }
+    if (const auto b = ZHLN::Assets::EnsureAssetLibrary(engine)->GetPrefabBounds(asset->hash); b.HasValue() && b.Value().hasParts) { subject.boundsMin = b.Value().min; subject.boundsMax = b.Value().max; }
     subject.center = (subject.boundsMin + subject.boundsMax) * 0.5f;
     subject.radius = std::max((subject.boundsMax - subject.boundsMin).Length() * 0.5f, 0.01f);
 
@@ -635,9 +637,9 @@ void BuildStudio(ZHLN::COM::IEngine& engine, Studio& studio, const Subject& subj
     //     gets white.
     //   * its own roughness and metallic are hardcoded (0.35 / 0.15) unless a
     //     material override arrives, which is what a finish this glossy needs.
-    const auto floorMesh = ZHLN::GeometryPrimitives::MakePlane(radius * kFloorExtent);
-    studio.floor         = ZHLN::SceneSpawn::Visual(
-        ZHLN::SceneSpawn::CtxOf(engine), floorMesh,
+    (void)ZHLN::Assets::EnsureSceneResourceCache(engine);
+    studio.floor = ZHLN::SceneSpawn::Visual(
+        ZHLN::SceneSpawn::CtxOf(engine), ZHLN::COM::PrimitiveRecipe::Plane(radius * kFloorExtent),
         ZHLN::SceneSpawn::MeshOptions {
             .pose = {
                 .position = {

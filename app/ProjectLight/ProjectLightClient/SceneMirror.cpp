@@ -8,17 +8,16 @@
 #include <Replication/ClassVocabulary.hpp>
 #include <Zahlen/Audio/AudioValues.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
-#include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
+#include <Zahlen/COM/ISceneResourceCache.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Engine/SceneResources.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Engine/SceneSpawn.hpp>
-#include <Zahlen/Render/GeometryPrimitives.hpp>
+#include <SceneSpawn/SceneSpawn.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Angles.hpp>
@@ -199,7 +198,13 @@ auto ShouldCreatePhysics(const SceneMirrorState& state, const ReplicatedObject& 
     if (object.anchored) return object.canCollide;
     return !state.serverAuthority && state.localPlayerUid != 0 && object.networkOwnerUid == state.localPlayerUid;
 }
-void SpawnOrUpdatePartEntity(COM::IEngine& engine, SceneMirrorState& state, ReplicatedObject& object) {
+void SpawnOrUpdatePartEntity(
+    COM::IEngine&                                   engine,
+    SceneMirrorState&                               state,
+    ReplicatedObject&                               object,
+    ResourceScope&                                  fallbackScope,
+    std::array<SceneMirror::FallbackShapeMesh, 4>&  fallbackShapes
+) {
     auto& entities = *engine.Entities();
     const FVec3 size = {std::clamp(std::abs(object.size.x), 0.001f, 100000.0f),
     std::clamp(std::abs(object.size.y), 0.001f, 100000.0f),
@@ -246,62 +251,89 @@ void SpawnOrUpdatePartEntity(COM::IEngine& engine, SceneMirrorState& state, Repl
         matCfg.baseColor              = {1.0f, 1.0f, 1.0f, 1.0f};
         matCfg.roughness              = object.roughness;
         matCfg.metallic               = object.metallic;
+        const auto scene = ZHLN::SceneSpawn::CtxOf(engine);
+        if (!scene.cache && !fallbackScope.MatchesDevice()) {
+            fallbackScope.Reset(engine);
+            fallbackShapes = {};
+        }
+        MaterialID cachedFallbackMat {};
         if (const auto reg = engine.Graphics()->RegisterMaterial(matOverride, matCfg); !reg.HasValue()) {
             ZHLN::Log<ZHLN::LogSeverity::Warning>("Could not create material for '{}': {}", object.name, ZHLN::COM::FormatError(reg.Error()));
-            matOverride = MaterialID {};
+            if (scene.cache) {
+                cachedFallbackMat = ZHLN::SceneSpawn::AcquireMaterial(*scene.cache, COM::MaterialConfig::Basic());
+                matOverride       = cachedFallbackMat;
+            } else {
+                matOverride = ZHLN::SceneSpawn::DefaultMaterial(scene, fallbackScope);
+            }
         }
 
         const FVec3 halfExtents = FVec3::Splat(0.5f);
-        const auto  scene       = ZHLN::SceneSpawn::CtxOf(engine);
         const auto  meshOptions = ZHLN::SceneSpawn::MeshOptions {.pose = pose};
         const auto  spawnShape  = [&]<typename ShapeT>(
-                                     const ZHLN::GeometryPrimitives::MeshData& geometry, ZHLN::AssetID key, const ShapeT& shape
+                                     size_t slot, const COM::PrimitiveRecipe& recipe, const ShapeT& shape
                                  ) -> Entity {
             static_assert(
                 ZHLN::Physics::StaticShape<ShapeT> && ZHLN::Physics::DynamicShape<ShapeT>,
                 "a mirrored part is either anchored (static) or simulated (dynamic)"
             );
-            // The part's geometry is generated here, uploaded as streams, and
-            // composed with the collision filter this replica was given. An
-            // invalid entity is the miss this lambda already reports.
+            // Share one GPU upload per unit shape across all mirrored replicas:
+            // via ISceneResourceCache when the assets plugin is loaded, or via
+            // SceneMirror's own four-slot fallback table otherwise.
+            if (scene.cache) {
+                if (!createPhysics) {
+                    return ZHLN::SceneSpawn::Visual(scene, recipe, meshOptions, matOverride);
+                }
+                if (object.anchored) {
+                    return ZHLN::SceneSpawn::Static(scene, recipe, shape, meshOptions, matOverride, filter);
+                }
+                return ZHLN::SceneSpawn::Dynamic(scene, recipe, shape, meshOptions, matOverride, filter);
+            }
+            auto& entry = fallbackShapes[slot];
+            if (!entry.buffers.Valid()) {
+                const auto geometry = ZHLN::SceneSpawn::BuildGeometry(recipe);
+                entry.boundsRadius  = geometry.BoundsRadius();
+                entry.buffers       = ZHLN::SceneSpawn::Upload(scene, fallbackScope, geometry, false);
+            }
+            if (!entry.buffers.Valid()) {
+                return Entity {};
+            }
             if (!createPhysics) {
-                return ZHLN::SceneSpawn::Visual(scene, geometry, meshOptions, matOverride);
+                return ZHLN::SceneSpawn::Visual(scene, entry.buffers, entry.boundsRadius, meshOptions, matOverride);
             }
             if (object.anchored) {
-                return ZHLN::SceneSpawn::Static(scene, geometry, shape, meshOptions, matOverride, filter);
+                return ZHLN::SceneSpawn::Static(scene, entry.buffers, entry.boundsRadius, shape, meshOptions, matOverride, filter);
             }
-            return ZHLN::SceneSpawn::Dynamic(scene, geometry, shape, meshOptions, matOverride, filter);
+            return ZHLN::SceneSpawn::Dynamic(scene, entry.buffers, entry.boundsRadius, shape, meshOptions, matOverride, filter);
         };
         switch (object.shape) {
             case PartShape::Sphere:
             case PartShape::Head:
-                entity = spawnShape(
-                    ZHLN::GeometryPrimitives::MakeSphere(0.5f),
-                    Physics::Sphere {0.5f}
-                );
+                entity = spawnShape(1, COM::PrimitiveRecipe::Sphere(0.5f), Physics::Sphere {0.5f});
                 break;
             case PartShape::Cylinder:
-                entity = spawnShape(
-                    ZHLN::GeometryPrimitives::MakeCylinder(0.5f, 1.0f),
-                    Physics::Cylinder {.halfHeight = 0.5f, .radius = 0.5f}
-                );
+                entity = spawnShape(2, COM::PrimitiveRecipe::Cylinder(0.5f, 1.0f), Physics::Cylinder {.halfHeight = 0.5f, .radius = 0.5f});
                 break;
             case PartShape::Cone:
-                entity = spawnShape(
-                    ZHLN::GeometryPrimitives::MakeCone(0.5f, 1.0f),
-                    Physics::Cylinder {.halfHeight = 0.5f, .radius = 0.25f}
-                );
+                entity = spawnShape(3, COM::PrimitiveRecipe::Cone(0.5f, 1.0f), Physics::Cylinder {.halfHeight = 0.5f, .radius = 0.25f});
                 break;
             case PartShape::Cube:
             case PartShape::Wedge:
             case PartShape::CornerWedge:
             case PartShape::Capsule:
             default:
-                entity = spawnShape(
-                    ZHLN::GeometryPrimitives::MakeBox(halfExtents),
-                    Physics::Box {halfExtents}
-                );
+                entity = spawnShape(0, COM::PrimitiveRecipe::Box(halfExtents), Physics::Box {halfExtents});
                 break;
+        }
+        if (cachedFallbackMat.IsValid() && scene.cache) {
+            if (entity.IsValid() && entities.IsAlive(entity)) {
+                if (auto* binding = entities.Get<COM::AssetResourceBindingComponent>(entity)) {
+                    binding->materialKey = cachedFallbackMat;
+                } else {
+                    scene.cache->ReleaseMaterial(cachedFallbackMat);
+                }
+            } else {
+                scene.cache->ReleaseMaterial(cachedFallbackMat);
+            }
         }
 
         if (entity == Entity {} || !entities.IsAlive(entity)) {
@@ -590,7 +622,7 @@ void SceneMirror::SyncSceneEntities(COM::IEngine& engine, SceneMirrorState& stat
     for (auto& [uid, object]: state.objects) {
         (void)uid;
         if (object.removalPending) continue;
-        if (IsPartClass(object.className)) SpawnOrUpdatePartEntity(engine, state, object);
+        if (IsPartClass(object.className)) SpawnOrUpdatePartEntity(engine, state, object, _fallbackScope, _fallbackShapes);
         else if (IsLightClass(object.className)) SpawnOrUpdateLightEntity(engine, state, object);
     }
 

@@ -16,7 +16,7 @@
 #include "TestsFramework.hpp"
 
 #include <Zahlen/COM/AssetTypes.hpp>
-#include <Zahlen/Render/MeshUpload.hpp>
+#include <Graphics/MeshUpload.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/HostAssets.hpp>
@@ -523,33 +523,6 @@ auto SpawnPrefabAt(
     bool                      generateMips = true
 ) -> TextureID;
 
-[[nodiscard]] auto MakeNamedTex(
-    COM::IGraphicsDevice&      gfx,
-    std::string_view           name,
-    Extent2D                   extent,
-    std::span<const std::byte> rgba8,
-    bool                       isSRGB       = true,
-    bool                       generateMips = true
-) -> TextureID;
-
-[[nodiscard]] auto MakeNamedTex(
-    COM::IGraphicsDevice&    gfx,
-    std::string_view         name,
-    Extent2D                 extent,
-    std::span<const uint8_t> rgba8,
-    bool                     isSRGB       = true,
-    bool                     generateMips = true
-) -> TextureID;
-
-[[nodiscard]] auto MakeNamedTex(
-    COM::IGraphicsDevice&     gfx,
-    std::string_view          name,
-    Extent2D                  extent,
-    std::span<const uint32_t> rgba8,
-    bool                      isSRGB       = true,
-    bool                      generateMips = true
-) -> TextureID;
-
 [[nodiscard]] auto MakeCubeTex(
     COM::IGraphicsDevice&                          gfx,
     std::span<const std::span<const std::byte>, 6> faces,
@@ -610,7 +583,7 @@ auto AddStaticBoxBody(
 
 auto AddStaticMeshBody(
     COM::ISimulation& sim,
-    CollisionAssetID  meshAsset,
+    Physics::CollisionShapeID shapeId,
     DVec3             position = {},
     Quat              rotation = Quat::Identity()
 ) -> Physics::StaticBodyID;

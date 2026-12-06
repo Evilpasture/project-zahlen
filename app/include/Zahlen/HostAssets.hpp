@@ -42,13 +42,15 @@
 // creates one itself and keeps it alive for the whole run:
 //
 //     auto assets = ZHLN::Host::HostAssets::Create();
-//     const auto prefab = assets->LoadPrefab(engine->Assets(), engine->Graphics(), "models/foo.glb");
-//     const std::vector<ZHLN::Entity> parts = engine->Assets()->Instantiate(prefab.Value());
+//     const auto library = engine->Services()->Query<ZHLN::COM::IAssetLibrary>();
+//     const auto prefab  = assets->LoadPrefab(library.Get(), engine->Graphics(), "models/foo.glb");
+//     const std::vector<ZHLN::Entity> parts = library->Instantiate(prefab.Value());
 //     if (parts.empty()) { /* the prefab never registered, or would not spawn */ }
 //
-// Either way the object is host code and outlives the engine. It reaches a
-// dynamically loaded plugin as the wire payload `COM::PluginServices`, which is
-// built in Application.cpp and named nowhere above this line.
+// Either way the object is host code and outlives the engine. Dynamically
+// loaded plugins discover its COM::IAssetFileProvider and COM::IAssetImporters
+// interfaces through IEngine::Services() (COM::IServiceRegistry), which
+// Application.cpp populates before running any installer or layer OnStart.
 //
 // A platform with no filesystem of its own -- wasm, a dedicated server, a
 // console container -- writes its own thirty-line COM::IAssetFileProvider and
@@ -307,8 +309,8 @@ class HostAssets final:
 
     // --- Host conveniences --------------------------------------------------
 
-    // The two interfaces this object carries, named for the structures that
-    // want exactly one of them (COM::PluginServices, the format loaders).
+    // The two interfaces this object carries, registered separately on
+    // IEngine::Services() for callers and format plugins that want one of them.
     [[nodiscard]] auto Files() noexcept -> COM::IAssetFileProvider* {
         return this;
     }

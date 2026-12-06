@@ -128,9 +128,6 @@
     _ZN4ZHLN10TaskSystem4Wait[BE]*;                                 /* @api ZHLN::TaskSystem::Wait */
     _ZN4ZHLN10TaskSystem6WakeUp[BE]*;                                /* @api ZHLN::TaskSystem::WakeUp */
 
-    /* include/Zahlen/Render/Meshlet.hpp */
-    _ZN4ZHLN13BuildMeshlets[BE]*;                                   /* @api ZHLN::BuildMeshlets */
-
   local:
     *;
 };

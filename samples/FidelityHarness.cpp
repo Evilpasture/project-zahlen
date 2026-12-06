@@ -37,6 +37,8 @@
 #include <AssetCooking/RadianceDecoder.hpp>
 #include <Screenshot/Screenshot.hpp>
 #include <Signal/CrashHandler.hpp>
+#include <Assets/AssetLibrary.hpp>
+#include <Assets/EnvironmentSync.hpp>
 #include <Zahlen/COM/AssetTypes.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
@@ -289,7 +291,7 @@ uint32_t ImportModel(
         ZHLN::COM::Log(engine.Logger(), "'{}' is not a glTF this importer can read.", virtualPath);
         return 0;
     }
-    auto asset = ZHLN::GLTF::Upload(*engine.Assets(), *engine.Graphics(), *doc);
+    auto asset = ZHLN::GLTF::Upload(*ZHLN::Assets::EnsureAssetLibrary(engine), *engine.Graphics(), *doc);
     if (!asset) {
         ZHLN::Log<ZHLN::LogSeverity::Error>("'{}' failed to upload.", virtualPath);
         return 0;
@@ -299,7 +301,7 @@ uint32_t ImportModel(
     }
 
     const std::vector<ZHLN::Entity> instances =
-        engine.Assets()->Instantiate(asset->hash, !doc->animations.empty() ? ZHLN::COM::PrefabSpawnFlags::Animate : ZHLN::COM::PrefabSpawnFlags::None);
+        ZHLN::Assets::EnsureAssetLibrary(engine)->Instantiate(asset->hash, !doc->animations.empty() ? ZHLN::COM::PrefabSpawnFlags::Animate : ZHLN::COM::PrefabSpawnFlags::None);
     if (instances.empty()) {
         return 0;
     }
@@ -767,7 +769,7 @@ auto main(int argc, char* argv[]) -> int {
             .sun          = decoded->hasSun ? ZHLN::COM::Option<ZHLN::EnvironmentSun>(decoded->sun) : ZHLN::COM::Option<ZHLN::EnvironmentSun> {},
             .contentHash  = decoded->contentHash,
         };
-        if (!engine->Assets()->CacheEnvironmentImage(ZHLN::COM::InChain(cacheInfo))) {
+        if (!ZHLN::Assets::EnsureAssetLibrary(*engine)->CacheEnvironmentImage(ZHLN::COM::InChain(cacheInfo))) {
             ZHLN::Log<ZHLN::LogSeverity::Error>("Lighting '{}' has invalid pixel dimensions or data.", scenario.lighting);
             return EXIT_FAILURE;
         }
@@ -777,6 +779,7 @@ auto main(int argc, char* argv[]) -> int {
         env.source.assign(scenario.lighting);
         env.renderSkybox = scenario.renderSkybox;
         engine->Entities()->Spawn(std::move(env));
+        (void)ZHLN::Assets::SyncEnvironment(*engine);
     }
 
     bool       cameraValid = false;

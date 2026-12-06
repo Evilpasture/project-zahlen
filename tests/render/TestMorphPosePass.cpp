@@ -51,8 +51,9 @@
 #include <Animation/Context.hpp>
 #include <Animation/Components.hpp>
 #include <Animation/PrefabRig.hpp>
+#include <Assets/AssetLibrary.hpp>
 #include <Zahlen/Asset/AssetID.hpp>
-#include <Zahlen/Render/MeshUpload.hpp>
+#include <Graphics/MeshUpload.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
@@ -161,8 +162,8 @@ struct MorphPosePassSuite {
     // escapes this function: readers use AssetLibrary::BorrowCachedPrefab.
     [[nodiscard]] static auto BuildMorphPrefab(ZHLN::COM::IEngine& engine, bool degenerateClip) -> uint64_t {
         const std::string_view vPath = degenerateClip ? "zahlen_test_morph_pose_prefab_degenerate" : "zahlen_test_morph_pose_prefab";
-        const uint64_t existing = engine.Assets()->PrefabHash(vPath);
-        if (engine.Assets()->HasPrefab(existing)) {
+        const uint64_t existing = ZHLN::Assets::EnsureAssetLibrary(engine)->PrefabHash(vPath);
+        if (ZHLN::Assets::EnsureAssetLibrary(engine)->HasPrefab(existing)) {
             return existing;
         }
 
@@ -183,7 +184,6 @@ struct MorphPosePassSuite {
         part.localTransform        = ZHLN::Mat4x4::Identity();
         part.mesh                  = box;
         part.meshAsset             = ZHLN::HashAssetID(degenerateClip ? "zahlen_test_morph_pose_box_mesh_deg" : "zahlen_test_morph_pose_box_mesh");
-        part.materialAsset         = ZHLN::HashMaterialID("zahlen_test_morph_pose_box_material");
         part.boundingRadius        = 2.0f;
         part.localMin              = ZHLN::FVec3 {-0.6f, -0.6f, -0.6f};
         part.localMax              = ZHLN::FVec3 {0.6f, 0.6f, 0.6f};
@@ -220,7 +220,7 @@ struct MorphPosePassSuite {
             .channels = {.first = 0, .count = 1},
         });
 
-        const uint64_t reg = engine.Assets()->RegisterPrefab(ZHLN::COM::InChain(ZHLN::COM::PrefabRegistrationInfo {
+        const auto regRes = ZHLN::Assets::EnsureAssetLibrary(engine)->RegisterPrefab(ZHLN::COM::InChain(ZHLN::COM::PrefabRegistrationInfo {
             .virtualPath = vPath,
             .nodes       = ZHLN::COM::Span<const ZHLN::COM::PrefabNodeInfo>(nodes.data(), nodes.size()),
             .parts       = ZHLN::COM::Span<const ZHLN::COM::PrefabPartInfo>(&part, 1),
@@ -229,10 +229,11 @@ struct MorphPosePassSuite {
             .keyTimes    = ZHLN::COM::Span<const float>(keyTimes.data(), keyTimes.size()),
             .keyValues   = ZHLN::COM::Span<const float>(keyValues.data(), keyValues.size()),
         }));
-        if (reg == 0) return 0u;
+        if (!regRes.HasValue()) return 0u;
+        const uint64_t reg = regRes.Value();
         if (degenerateClip) {
             const ZHLN::AssetID prefabAsset {reg};
-            auto rig = ZHLN::Animation::LoadPrefabRig(*engine.Assets(), prefabAsset);
+            auto rig = ZHLN::Animation::LoadPrefabRig(*ZHLN::Assets::EnsureAssetLibrary(engine), prefabAsset);
             if (!rig.has_value()) return 0u;
             ZHLN::AnimationClip badClip {};
             badClip.name     = ZHLN::String64("MorphWeightsNoKeys");
@@ -267,7 +268,7 @@ struct MorphPosePassSuite {
         }
 
         ZHLN::Animation::Sync(reg, s_animCtx);
-        const std::string   vPath         = engine.Assets()->PrefabVirtualPath(prefabHash);
+        const std::string   vPath         = ZHLN::Assets::EnsureAssetLibrary(engine)->PrefabVirtualPath(prefabHash);
         const ZHLN::AssetID expectedAsset {ZHLN::HashAssetPath(std::string_view(vPath))};
         std::vector<Instance> instances;
         for (ZHLN::Entity mesh: reg.EntitiesWith<ZHLN::Components::MeshComponent>()) {
@@ -316,7 +317,7 @@ struct MorphPosePassSuite {
             }
 
             const auto  prefabID  = MorphPosePassSuite::BuildMorphPrefab(*engine, /*degenerateClip=*/false);
-            const bool prefabValid = (prefabID != 0u && engine->Assets()->HasPrefab(prefabID));
+            const bool prefabValid = (prefabID != 0u && ZHLN::Assets::EnsureAssetLibrary(*engine)->HasPrefab(prefabID));
             if (!prefabValid) {
                 return std::unexpected(MorphPosePassTestError::PrefabCacheMissing);
             }
@@ -356,7 +357,7 @@ struct MorphPosePassSuite {
             }
 
             const auto  prefabID  = MorphPosePassSuite::BuildMorphPrefab(*engine, /*degenerateClip=*/false);
-            const bool prefabValid = (prefabID != 0u && engine->Assets()->HasPrefab(prefabID));
+            const bool prefabValid = (prefabID != 0u && ZHLN::Assets::EnsureAssetLibrary(*engine)->HasPrefab(prefabID));
             if (!prefabValid) {
                 return std::unexpected(MorphPosePassTestError::PrefabCacheMissing);
             }
@@ -418,7 +419,7 @@ struct MorphPosePassSuite {
             }
 
             const auto  prefabID  = MorphPosePassSuite::BuildMorphPrefab(*engine, /*degenerateClip=*/true);
-            const bool prefabValid = (prefabID != 0u && engine->Assets()->HasPrefab(prefabID));
+            const bool prefabValid = (prefabID != 0u && ZHLN::Assets::EnsureAssetLibrary(*engine)->HasPrefab(prefabID));
             if (!prefabValid) {
                 return std::unexpected(MorphPosePassTestError::PrefabCacheMissing);
             }
@@ -426,7 +427,7 @@ struct MorphPosePassSuite {
             if (instances.size() != MorphPosePassSuite::kDegenerateInstances) {
                 return std::unexpected(MorphPosePassTestError::InstanceSpawnFailed);
             }
-            if (const auto info = engine->Assets()->DescribePrefab(prefabID); !info.HasValue() || info->animationCount < 1) {
+            if (const auto info = ZHLN::Assets::EnsureAssetLibrary(*engine)->DescribePrefab(prefabID); !info.HasValue() || info->animationCount < 1) {
                 return std::unexpected(MorphPosePassTestError::DegenerateClipMissing);
             }
 
@@ -511,7 +512,7 @@ struct MorphPosePassSuite {
             }
 
             const auto  prefabID  = MorphPosePassSuite::BuildMorphPrefab(*engine, /*degenerateClip=*/false);
-            const bool prefabValid = (prefabID != 0u && engine->Assets()->HasPrefab(prefabID));
+            const bool prefabValid = (prefabID != 0u && ZHLN::Assets::EnsureAssetLibrary(*engine)->HasPrefab(prefabID));
             if (!prefabValid) {
                 return std::unexpected(MorphPosePassTestError::PrefabCacheMissing);
             }

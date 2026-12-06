@@ -3,12 +3,8 @@
 
 #pragma once
 
-#include <Zahlen/Common.h>
-#include <Zahlen/Render/Vertex.hpp>
 #include <array>
-#include <cstddef>
 #include <cstdint>
-#include <span>
 #include <type_traits>
 #include <vector>
 
@@ -21,7 +17,8 @@ inline constexpr uint32_t kMeshletsPerTaskGroup = 32;
 inline constexpr uint32_t kMeshShaderGroupSize = 64;
 
 // One meshlet as logic, not GPU wire layout: the offsets, counts and bounds
-// BuildMeshlets computes. Host code -- the offline .zmesh cooker, the runtime
+// produced by the meshlet cooker (plugins/AssetCooking/Meshlet.hpp, target
+// zahlen_meshlet). Host code -- the offline .zmesh cooker, the runtime
 // importers, the tests -- carries and serializes these directly; inside
 // zahlen_render, ZHLN::Renderer::GpuPack::PackMeshlet converts them field-by-field into the
 // Slang-generated GPUMeshlet at upload time.
@@ -57,21 +54,5 @@ struct MeshletBuildResult {
 
     constexpr auto operator==(const MeshletBuildResult&) const noexcept -> bool = default;
 };
-
-[[nodiscard]] ZHLN_API MeshletBuildResult BuildMeshlets(
-    std::span<const uint32_t> indices,
-    const float*              positions,
-    size_t                    vertexCount,
-    size_t                    posStride
-) noexcept;
-
-[[nodiscard]] ZHLN_API MeshletBuildResult BuildMeshlets(
-    std::span<const uint32_t>       indices,
-    std::span<const VertexPosition> positions
-) noexcept;
-
-[[nodiscard]] ZHLN_API MeshletBuildResult BuildMeshlets(
-    std::span<const VertexPosition> positions
-) noexcept;
 
 }

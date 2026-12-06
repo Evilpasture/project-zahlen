@@ -3,6 +3,7 @@
 #include "helpers/TestScene.hpp"
 #include <BSP/BSPAssets.hpp>
 #include <TestsFramework.hpp>
+#include <Assets/AssetLibrary.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Engine/Components.hpp>
@@ -233,7 +234,8 @@ struct BSPWorldAssetsSuite {
             if (!ExpectTrue(created.has_value()))
                 return {};
             auto                        engine  = std::move(created->engine);
-            auto&                       assets  = *engine->Assets();
+            auto                        assetsRef = Assets::EnsureAssetLibrary(*engine);
+            auto&                       assets    = *assetsRef;
             auto&                       files   = *created->assets;
             Test::GraphicsRollbackProbe graphics(*engine->Graphics());
             const auto                  root = std::filesystem::temp_directory_path() /
@@ -261,8 +263,8 @@ struct BSPWorldAssetsSuite {
             ExpectTrue(!failed.has_value());
             if (!failed)
                 ExpectTrue(failed.error() == BSP::Error::InvalidArgument);
-            ExpectEq(graphics.CreatedMeshes(), 1u);
-            ExpectEq(graphics.DestroyedMeshes(), 1u);
+            ExpectEq(graphics.CreatedMeshes(), 4u);
+            ExpectEq(graphics.DestroyedMeshes(), 4u);
             ExpectEq(graphics.CreatedTextures(), 1u);
             ExpectEq(graphics.UnloadedTextures(), 1u);
             ExpectTrue(!assets.HasPrefab(assets.PrefabHash("world/test")));
@@ -295,12 +297,22 @@ struct BSPWorldAssetsSuite {
                 ExpectEq(bodies, 2u); // background skybox has no physics
                 const auto toolHit = engine->Simulation()->Raycast({offset + 4, 5, 0}, {0, -1, 0});
                 ExpectEq(toolHit.hasHit, !box); // tool child belongs ONLY to mesh choice
-                const auto litView = engine->Graphics()->InspectMaterial(assets.MaterialHash("world/test#part_1_mat"));
+                const AssetID litMeshId   = assets.AssetHash("world/test#part_1");
+                const AssetID glassMeshId = assets.AssetHash("world/test#part_2");
+                MaterialID    litMat {};
+                MaterialID    glassMat {};
+                for (const auto entity: entities) {
+                    if (const auto* mesh = engine->Entities()->Get<Components::MeshComponent>(entity)) {
+                        if (mesh->meshAsset == litMeshId) litMat = mesh->materialAsset;
+                        if (mesh->meshAsset == glassMeshId) glassMat = mesh->materialAsset;
+                    }
+                }
+                const auto litView = engine->Graphics()->InspectMaterial(litMat);
                 ExpectTrue(litView.has_value());
                 if (litView.has_value()) {
                     ExpectTrue((*litView)->BakedLighting().bakedIrradianceMap != TextureID {});
                 }
-                const auto glassView = engine->Graphics()->InspectMaterial(assets.MaterialHash("world/test#part_2_mat"));
+                const auto glassView = engine->Graphics()->InspectMaterial(glassMat);
                 ExpectTrue(glassView.has_value());
                 if (glassView.has_value()) {
                     ExpectEq((*glassView)->BakedLighting().bakedIrradianceMap, TextureID {});
@@ -308,9 +320,9 @@ struct BSPWorldAssetsSuite {
                 for (const auto entity: entities)
                     engine->Entities()->Despawn(entity);
             }
-            const std::array<COM::PrefabPartInfo, 1> noBase {{{.additionalMeshCollision = HashCollisionAssetID("not-cached")}}};
-            const uint64_t invalid = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {.virtualPath = "invalid-compound", .parts = noBase}));
-            ExpectTrue(invalid == 0);
+            const std::array<COM::PrefabPartInfo, 1> noBase {{{.additionalMeshCollision = Physics::CollisionShapeID {0xBEEFu}}}};
+            const auto invalid = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {.virtualPath = "invalid-compound", .parts = noBase}));
+            ExpectTrue(!invalid.HasValue() && invalid.Error() == COM::Error::InvalidArgument);
             assets.ClearCache();
             for (const auto texture: imported->textures)
                 engine->Graphics()->UnloadTexture(texture);

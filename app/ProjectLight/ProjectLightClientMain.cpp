@@ -125,7 +125,8 @@ int main(int argc, char* argv[]) {
     session.SetAssetProvider(app.Files());
     app.AddLayer(ZHLN::ProjectLight::Layer {.session = &session})
         .AddLayer(ZHLN::Character::Layer {})
-        .AddLayer(ZHLN::CameraRig::Layer {});
+        .AddLayer(ZHLN::CameraRig::Layer {})
+        .LoadPlugin("assets", nullptr, false);
     const auto result = app.Run(std::span<char* const>(filteredArgPointers));
     if (!result) {
         // One line, and it carries the detail the failure was built with.

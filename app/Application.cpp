@@ -8,7 +8,8 @@
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/IAssetImporters.hpp>
 #include <Zahlen/COM/IPlugin.hpp>
-#include <Zahlen/COM/PluginServices.hpp>
+#include <Zahlen/COM/IAssetLibrary.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/ItaniumMangle.hpp>
 #include <Zahlen/Core/Reflection/Annotations.hpp>
@@ -214,7 +215,12 @@ auto App::LoadPrefab(COM::IEngine& engine, std::string_view virtualPath) -> std:
     if (context == nullptr) {
         return std::unexpected(AppFailure(AppError::AssetContextFailed));
     }
-    const auto loaded = context->assets->LoadPrefab(engine.Assets(), engine.Graphics(), virtualPath);
+    COM::IServiceRegistry* services = engine.Services();
+    const auto             library  = services != nullptr ? services->Query<COM::IAssetLibrary>() : COM::Ref<COM::IAssetLibrary> {};
+    if (!library) {
+        return std::unexpected(AppFailure(AppError::AssetContextFailed));
+    }
+    const auto loaded = context->assets->LoadPrefab(library.Get(), engine.Graphics(), virtualPath);
     if (!loaded.HasValue()) {
         // The importer seam hands over its own vocabulary (FileNotFound,
         // MalformedAsset, UnsupportedOptions...) but not the path it was reading,
@@ -475,37 +481,14 @@ auto App::RunConfigured(
     };
 
     // The host's asset context: the mounts App owns and the registry the format
-    // plugins install themselves into. It is created on first use -- here, if
-    // the host never mounted anything -- because plugins are instantiated before
-    // the engine exists and need it. COM::PluginServices exists only in this
-    // function: it is the wire payload for a plugin's config chain, and no layer,
-    // installer or application callback ever sees it.
+    // plugins install themselves into. Created on first use here (if the host
+    // never mounted anything) and registered onto engine->Services() once the
+    // engine is created, before any installer or layer OnStart runs.
     const auto* assetContext = EnsureAssetContext();
     if (assetContext == nullptr) {
         closePluginLibraries();
         return std::unexpected(AppFailure(AppError::AssetContextFailed));
     }
-    COM::PluginServices pluginServices {
-        .files     = assetContext->assets->Files(),
-        .importers = assetContext->assets->Importers(),
-    };
-
-    // Appends the services node after the plugin's own config and re-links the
-    // chain, so `wireNodes.data()` is the head. The node points at
-    // `pluginServices`, which outlives every plugin the host loads.
-    auto withServices = [&pluginServices](std::vector<COM::ChainInNode>& wireNodes) {
-        wireNodes.push_back(COM::ChainInNode {
-            .sType      = COM::ChainTypeID<COM::PluginServices>(),
-            .layoutHash = ZHLN::Reflect::LayoutHash<COM::PluginServices>(),
-            .size       = static_cast<uint32_t>(sizeof(COM::PluginServices)),
-            .reserved   = 0,
-            .data       = &pluginServices,
-            .pNext      = nullptr,
-        });
-        for (size_t i = 0; i + 1 < wireNodes.size(); ++i) {
-            wireNodes[i].pNext = &wireNodes[i + 1];
-        }
-    };
 
     auto buildWireNodes = [](const std::vector<StoredChainNode>& chain) -> std::vector<COM::ChainInNode> {
         std::vector<COM::ChainInNode> wireNodes(chain.size());
@@ -553,9 +536,8 @@ auto App::RunConfigured(
             return std::unexpected(AppFailure(AppError::PluginSymbolMissing, std::string(req.spec)));
         }
 
-        auto wireNodes = buildWireNodes(req.chain);
-        withServices(wireNodes);
-        const COM::ChainInNode* head = wireNodes.data();
+        auto                    wireNodes = buildWireNodes(req.chain);
+        const COM::ChainInNode* head      = wireNodes.empty() ? nullptr : wireNodes.data();
 
         auto created = COM::CreateAppLayer(factory, head);
         if (!created) {
@@ -856,6 +838,24 @@ auto App::RunConfigured(
         return std::unexpected(AppFailure(AppError::FramePipelineMissing));
     }
 
+    // Publish host-owned services on the engine's generic COM registry before
+    // any installer or plugin layer OnStart queries them.
+    if (COM::IServiceRegistry* services = engine->Services(); services != nullptr) {
+        const auto regFiles = services->Register<COM::IAssetFileProvider>(assetContext->assets->Files());
+        const auto regImps  = regFiles.HasValue()
+                                  ? services->Register<COM::IAssetImporters>(assetContext->assets->Importers())
+                                  : COM::Result<uint64_t, COM::ServiceRegistryError>(regFiles.Error());
+        if (!regImps.HasValue()) {
+            log.Error("Failed to register host asset services: {}.", COM::FormatError(regImps.Error()));
+            services->ClearServices();
+            layers.clear();
+            pipeline = {};
+            engine   = {};
+            closePluginLibraries();
+            return std::unexpected(AppFailure(AppError::AssetContextFailed));
+        }
+    }
+
     Screenshot::CaptureOutcome              captureOutcome;
     std::optional<Screenshot::CaptureLayer> builtinCapture;
     const uint32_t                          captureFrame = maxFrames > 0 ? maxFrames : 1u;
@@ -930,9 +930,8 @@ auto App::RunConfigured(
                 hr.lastWrite = mtime;
                 continue;
             }
-            auto wireNodes = buildWireNodes(hr.request.chain);
-            withServices(wireNodes);
-            const COM::ChainInNode* head = wireNodes.data();
+            auto                    wireNodes = buildWireNodes(hr.request.chain);
+            const COM::ChainInNode* head      = wireNodes.empty() ? nullptr : wireNodes.data();
             auto                    recreated = COM::CreateAppLayer(factory, head);
             if (!recreated) {
                 log.Error("Hot-reloaded plugin '{}' failed to initialize: {}.", hr.libraryStem, recreated.error());
@@ -1054,6 +1053,12 @@ auto App::RunConfigured(
         }
     }
     layers.clear();
+
+    // Release any remaining service registrations in reverse registration order
+    // while plugin DSOs and the engine are still alive (before ~Engine and dlclose).
+    if (COM::IServiceRegistry* services = engine->Services(); services != nullptr) {
+        services->ClearServices();
+    }
 
     // Pull, not push: the binaries are a cache, and the host is the one deciding
     // that the engine ends here, so it takes them now instead of being called

@@ -4,7 +4,7 @@
 #include "helpers/TestScene.hpp"
 #include <VFX/Explosion.hpp>
 #include <Zahlen/COM/IEntities.hpp>
-#include <Zahlen/Render/MeshUpload.hpp>
+#include <Graphics/MeshUpload.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <limits>

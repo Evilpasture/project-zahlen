@@ -5,6 +5,8 @@
 #include "BSPMaterial.hpp"
 #include "BSPPreparation.hpp"
 #include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/COM/ISimulation.hpp>
+#include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Physics/PhysicsIDs.hpp>
 #include <Zahlen/Math/Geometry2D.hpp>
 #include <Zahlen/Math/Matrix.hpp>
@@ -40,12 +42,15 @@ auto HasTriangles(const MaterialStreams& part) -> bool {
             return true;
     return false;
 }
-auto CacheStreams(COM::IAssetLibrary& assets, CollisionAssetID id, const MaterialStreams& part) -> bool {
+auto CreateMeshShape(COM::ISimulation& sim, const MaterialStreams& part) -> COM::Result<Physics::CollisionShapeID> {
     std::vector<FVec3> vertices;
     vertices.reserve(part.positions.size());
     for (const auto& v: part.positions)
         vertices.push_back({v.position[0], v.position[1], v.position[2]});
-    return assets.CacheCollisionMesh(COM::InChain(COM::CollisionMeshInfo {.id = id, .vertices = vertices, .indices = part.indices}));
+    return sim.CreateTriangleMeshShape(
+        COM::Span<const FVec3>(vertices.data(), vertices.size()),
+        COM::Span<const uint32_t>(part.indices.data(), part.indices.size())
+    );
 }
 } // namespace
 
@@ -166,10 +171,7 @@ auto UploadAsset(
         const auto& page = geometry.lightmaps.pages[i];
         if (page.rgba16f.empty())
             continue;
-        const auto name    = path + "#vrad_lightmap_" + std::to_string(i);
-        const auto texture = graphics.CreateNamedHDRTexture16F(
-            std::string_view(name), {page.width, page.height}, page.rgba16f, false
-        );
+        const auto texture = graphics.CreateHDRTexture16F({page.width, page.height}, page.rgba16f, false);
         if (!texture.HasValue())
             return std::unexpected(AssetAuthoring::MapComError(texture.Error()));
         lightmaps[i] = texture.Value();
@@ -177,7 +179,9 @@ auto UploadAsset(
     }
     std::vector<COM::PrefabPartInfo>                            parts;
     std::vector<const MaterialStreams*>                         authored;
+    std::vector<bool>                                           wantCollision;
     std::unordered_map<std::string, std::optional<VMTMaterial>> materials;
+    std::unordered_map<std::string, TextureID>                  uploadedTextures;
     for (const auto& part: geometry.parts) {
         if (part.positions.empty() || part.indices.empty())
             continue;
@@ -197,14 +201,16 @@ auto UploadAsset(
             [&](std::string_view name, std::span<const std::byte> pixels, Extent2D extent, bool srgb) -> TextureID {
                 if (textureError)
                     return TextureID {};
-                const auto key     = path + "#source_" + std::string(name) + (srgb ? "#srgb" : "#linear");
-                const auto texture = graphics.CreateNamedTexture(std::string_view(key), extent, pixels, srgb);
+                const auto key = std::string(name) + (srgb ? "#srgb" : "#linear");
+                if (const auto it = uploadedTextures.find(key); it != uploadedTextures.end())
+                    return it->second;
+                const auto texture = graphics.CreateTexture(extent, pixels, srgb);
                 if (!texture.HasValue()) {
                     textureError = AssetAuthoring::MapComError(texture.Error());
                     return TextureID {};
                 }
-                if (std::find(upload.textures.begin(), upload.textures.end(), texture.Value()) == upload.textures.end())
-                    upload.textures.push_back(texture.Value());
+                uploadedTextures.emplace(key, texture.Value());
+                upload.textures.push_back(texture.Value());
                 return texture.Value();
             },
             source, part, vmt->second ? &*vmt->second : nullptr
@@ -235,9 +241,8 @@ auto UploadAsset(
             COM::PrefabPartInfo {
                 .name            = String64(part.materialName.c_str()),
                 .meshAsset       = assets.AssetHash(std::string_view(key)),
-                .materialAsset   = assets.MaterialHash(std::string_view(key + "_mat")),
+                .materialAsset   = material.Value(),
                 .mesh            = mesh,
-                .defaultMaterial = material.Value(),
                 .nodeIndex       = 0,
                 .boundingRadius  = std::hypot(
                     std::max(std::abs(part.boundsMin.x), std::abs(part.boundsMax.x)), std::max(std::abs(part.boundsMin.y), std::abs(part.boundsMax.y)),
@@ -245,7 +250,7 @@ auto UploadAsset(
                 ),
                 .localMin              = part.boundsMin,
                 .localMax              = part.boundsMax,
-                .collision             = collider && HasTriangles(part) ? HashCollisionAssetID(key + "#collision") : CollisionAssetID {},
+                .collision             = Physics::CollisionShapeID {},
                 .hasBoxCollider        = collider,
                 .boxHalfExtents        = half,
                 .boxCenter             = center,
@@ -254,24 +259,52 @@ auto UploadAsset(
             }
         );
         authored.push_back(&part);
+        wantCollision.push_back(collider && HasTriangles(part));
     }
     if (parts.empty())
         return std::unexpected(Error::InvalidArgument);
-    // Collisions are committed only after all GPU allocation/material work has
-    // succeeded. CacheCollisionMesh copies each stream; no caller memory escapes.
+    // Create collision shapes inside Physics only after all GPU allocation and
+    // material work succeeds; roll back any created shapes on later failure.
+    const bool needsAnyCollision =
+        std::any_of(wantCollision.begin(), wantCollision.end(), [](bool v) { return v; }) ||
+        (options.import.buildColliders && HasTriangles(geometry.collisionOnly));
+    COM::Ref<COM::ISimulation> sim =
+        needsAnyCollision
+            ? COM::Ref<COM::ISimulation>::Adopt(static_cast<COM::ISimulation*>(graphics.QueryRaw(COM::InterfaceIdOf<COM::ISimulation>())))
+            : COM::Ref<COM::ISimulation> {};
+    struct ShapeRollback {
+        COM::ISimulation*                      simulation = nullptr;
+        std::vector<Physics::CollisionShapeID> shapes     {};
+        bool                                   committed  = false;
+        ~ShapeRollback() noexcept {
+            if (!committed && simulation != nullptr) {
+                for (const auto id: shapes) {
+                    simulation->DestroyTriangleMeshShape(id);
+                }
+            }
+        }
+    } pendingShapes {.simulation = sim.Get()};
     for (size_t i = 0; i < parts.size(); ++i) {
-        if (parts[i].collision == CollisionAssetID {})
+        if (!wantCollision[i])
             continue;
-        if (!CacheStreams(assets, parts[i].collision, *authored[i]))
+        if (!sim)
             return std::unexpected(Error::InvalidArgument);
+        const auto created = CreateMeshShape(*sim, *authored[i]);
+        if (!created.HasValue())
+            return std::unexpected(Error::InvalidArgument);
+        parts[i].collision = created.Value();
+        pendingShapes.shapes.push_back(created.Value());
     }
     if (options.import.buildColliders && HasTriangles(geometry.collisionOnly)) {
         const auto solid = std::find_if(parts.begin(), parts.end(), [](const auto& part) { return part.hasBoxCollider; });
         if (solid != parts.end()) {
-            const auto id     = HashCollisionAssetID(path + "#collision_only");
-            if (!CacheStreams(assets, id, geometry.collisionOnly))
+            if (!sim)
                 return std::unexpected(Error::InvalidArgument);
-            solid->additionalMeshCollision = id;
+            const auto created = CreateMeshShape(*sim, geometry.collisionOnly);
+            if (!created.HasValue())
+                return std::unexpected(Error::InvalidArgument);
+            solid->additionalMeshCollision = created.Value();
+            pendingShapes.shapes.push_back(created.Value());
         }
     }
     std::vector<COM::PrefabNodeInfo>  nodes {{.name = String64("bsp_root")}};
@@ -289,16 +322,15 @@ auto UploadAsset(
              .outerConeAngle = light.type == LightType::Spot ? light.outerConeRadians : 0}
         );
     }
-    // Zero is the library's "not registrable"; the reason it refused is in the
-    // engine's error sink.
-    const uint64_t registered = assets.RegisterPrefab(
+    const auto registered = assets.RegisterPrefab(
         COM::InChain(
             COM::PrefabRegistrationInfo {.virtualPath = std::string_view(path), .emissiveFactorScale = 1.0f, .nodes = nodes, .parts = parts, .lights = lights}
         )
     );
-    if (registered == 0)
-        return std::unexpected(Error::InvalidArgument);
-    upload.committed = true;
-    return SourceAsset {.hash = registered, .textures = std::move(upload.textures)};
+    if (!registered.HasValue())
+        return std::unexpected(AssetAuthoring::MapComError(registered.Error()));
+    upload.committed        = true;
+    pendingShapes.committed = true;
+    return SourceAsset {.hash = registered.Value(), .textures = std::move(upload.textures)};
 }
 } // namespace ZHLN::BSP

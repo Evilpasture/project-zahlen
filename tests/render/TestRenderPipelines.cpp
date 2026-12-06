@@ -4,6 +4,7 @@
 #include "TestsFramework.hpp"
 #include "helpers/TestScene.hpp"
 #include "helpers/HeadlessEngineFixture.hpp"
+#include <Assets/AssetLibrary.hpp>
 #include <Zahlen/COM/AssetTypes.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
@@ -47,17 +48,17 @@ struct RenderPipelinesTestSuite {
             ZHLN::Test::Headless::ShutdownPooledEngines();
             auto engine = ZHLN::Test::Headless::CreateEngine("CollisionAssetBeforeGraph", 320, 240);
             if (!ZHLN::Test::ExpectTrue(static_cast<bool>(engine))) return {};
-            const auto id = ZHLN::HashCollisionAssetID("tests/before-first-frame");
             const std::array<ZHLN::FVec3, 3> vertices {ZHLN::FVec3 {0, 0, 0}, ZHLN::FVec3 {1, 0, 0}, ZHLN::FVec3 {0, 1, 0}};
             const std::array<uint32_t, 3>    indices {0, 1, 2};
-            ZHLN::Test::ExpectTrue(engine->Assets()->CacheCollisionMesh(ZHLN::COM::InChain(ZHLN::COM::CollisionMeshInfo {
-                .id       = id,
-                .vertices = ZHLN::COM::Span<const ZHLN::FVec3>(vertices.data(), vertices.size()),
-                .indices  = ZHLN::COM::Span<const uint32_t>(indices.data(), indices.size()),
-            })));
-            auto&      physics = *engine->Simulation();
-            const auto body    = ZHLN::Test::Scene::AddStaticMeshBody(physics, id);
+            auto&                            physics = *engine->Simulation();
+            const auto                       shape   = physics.CreateTriangleMeshShape(
+                ZHLN::COM::Span<const ZHLN::FVec3>(vertices.data(), vertices.size()),
+                ZHLN::COM::Span<const uint32_t>(indices.data(), indices.size())
+            );
+            if (!ZHLN::Test::ExpectTrue(shape.HasValue())) return {};
+            const auto body = ZHLN::Test::Scene::AddStaticMeshBody(physics, shape.Value());
             ZHLN::Test::ExpectTrue(body != ZHLN::Physics::BodyID {});
+            physics.DestroyTriangleMeshShape(shape.Value());
             physics.Step(1.0f / 60.0f);
             const auto hit = physics.Raycast(ZHLN::DVec3 {0.2, 0.2, 5.0}, ZHLN::FVec3 {0.0f, 0.0f, -1.0f}, 10.0f, ZHLN::Physics::BodyID {});
             ZHLN::Test::ExpectTrue(hit.hasHit && hit.bodyID == body);
@@ -195,7 +196,8 @@ struct RenderPipelinesTestSuite {
                 return {};
             }
             auto&      rc     = *engine->Graphics();
-            auto&      assets = *engine->Assets();
+            auto       assetsRef = ZHLN::Assets::EnsureAssetLibrary(*engine);
+            auto&      assets    = *assetsRef;
             const auto mesh   = ZHLN::Test::Scene::MakePlaneMesh(rc, 1.0f);
             if (!ZHLN::Test::ExpectTrue(mesh.Valid())) {
                 ZHLN::MeshUpload::Destroy(rc, mesh);
@@ -212,7 +214,7 @@ struct RenderPipelinesTestSuite {
             ZHLN::Test::ExpectTrue(assets.RegisterPrefab(ZHLN::COM::InChain(ZHLN::COM::PrefabRegistrationInfo {
                 .virtualPath = "test_prefab_mesh_shared",
                 .parts       = ZHLN::COM::Span<const ZHLN::COM::PrefabPartInfo>(parts.data(), parts.size()),
-            })) != 0);
+            })).HasValue());
 
             // Clearing the cache retires the parts' buffers; the aliases that
             // used to be checked here no longer exist to check.

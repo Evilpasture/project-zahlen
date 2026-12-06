@@ -9,7 +9,7 @@
 // lit anisotropy never aliases the reserved unlit code.
 
 #include <Zahlen/Math/Angles.hpp>
-#include <Zahlen/Render/MeshUpload.hpp>
+#include <Graphics/MeshUpload.hpp>
 #include <Zahlen/Math/Transform.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Vec4.hpp>
@@ -201,7 +201,7 @@ auto SpawnUnlitChamfer(ZHLN::COM::IEngine& engine, float x, const ZHLN::COM::Mat
         e, ZHLN::Components::NameComponent {.name = ZHLN::String64("UnlitChamfer_" + tag)},
         ZHLN::Components::TransformComponent {.position = position, .rotation = ZHLN::Quat::Identity(), .scale = ZHLN::FVec3::Splat(1.0f)},
         ZHLN::Components::WorldTransformComponent {.world = worldMat, .previous = worldMat},
-        ZHLN::Components::MeshComponent {.meshAsset = meshAsset, .materialAsset = matAsset, .cullRadius = 2.0f},
+        ZHLN::Components::MeshComponent {.buffers = mesh, .meshAsset = meshAsset, .materialAsset = matAsset, .cullRadius = 2.0f},
         ZHLN::Components::PBRComponent {.roughness = material.roughness, .metallic = material.metallic}
     );
     return {.entity = e, .meshAsset = meshAsset, .matAsset = matAsset, .mesh = mesh};
