@@ -31,7 +31,9 @@ void Release(Engine& engine, Components::SensorComponent& component);
 void Release(Engine& engine, Components::RagdollComponent& component);
 void Release(Engine& engine, Components::AudioSourceComponent& component);
 void Release(Engine& engine, Components::SkeletalMeshComponent& component);
-void Release(Engine& engine, Components::MorphTargetComponent& component);
+// MorphTargetComponent deltas are allocated once per prefab primitive and shared
+// across every spawned instance; they are retired by AssetManager on cache clear
+// or same-device GPU resource replacement rather than per-entity despawn/detach.
 
 // Engine-owned scenes go through Engine::Entities(), whose Attach/Detach call
 // the overloads above with the engine as the release owner. There is no

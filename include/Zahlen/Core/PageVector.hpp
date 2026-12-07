@@ -169,6 +169,15 @@ class PageVector {
         }
     }
 
+    void resize(size_t count)
+        requires std::is_trivially_default_constructible_v<T>
+    {
+        if (count > capacity()) {
+            reserve(count);
+        }
+        _items.resize(count);
+    }
+
     void clear() noexcept { _items.clear(); }
     void swap(PageVector& other) noexcept { _items.swap(other._items); }
 

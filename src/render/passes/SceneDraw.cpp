@@ -74,22 +74,22 @@ void Draw3DParticles(RenderFrame& ctx, Vk::CommandEncoder& encoder, const MeshPa
 
     for (const auto& emitter: ctx.renderer.queues.MeshParticleEmitters()) {
         const auto* const pBuf    = ctx.renderer.geometry.Resolve(emitter.gpuBuffer);
-        const auto        gpuMesh = ctx.renderer.geometry.FindMesh(emitter.meshAsset);
-        const auto        gpuMat  = ctx.renderer.geometry.FindMaterial(emitter.materialAsset);
+        const MeshBuffers& gpuMesh = emitter.mesh;
+        const auto         gpuMat  = ctx.renderer.geometry.FindMaterial(emitter.materialAsset);
 
-        if ((pBuf == nullptr) || !gpuMesh || !gpuMat) {
+        if ((pBuf == nullptr) || !gpuMesh.Valid() || !gpuMat) {
             continue;
         }
 
-        const auto* const posMesh     = ctx.renderer.geometry.Resolve(gpuMesh->posBuffer);
-        const auto* const frameMesh   = ctx.renderer.geometry.Resolve(gpuMesh->tangentFrameBuffer);
-        const auto* const surfaceMesh = ctx.renderer.geometry.Resolve(gpuMesh->surfaceBuffer);
-        const auto* const iboMesh     = (gpuMesh->indexBuffer != BufferID {}) ? ctx.renderer.geometry.Resolve(gpuMesh->indexBuffer) : nullptr;
+        const auto* const posMesh     = ctx.renderer.geometry.Resolve(gpuMesh.positions);
+        const auto* const frameMesh   = ctx.renderer.geometry.Resolve(gpuMesh.tangentFrames);
+        const auto* const surfaceMesh = ctx.renderer.geometry.Resolve(gpuMesh.surfaces);
+        const auto* const iboMesh     = (gpuMesh.indices != BufferID {}) ? ctx.renderer.geometry.Resolve(gpuMesh.indices) : nullptr;
         if (posMesh == nullptr || frameMesh == nullptr || surfaceMesh == nullptr || iboMesh == nullptr) {
             continue;
         }
 
-        auto drawVertexCount = (iboMesh != nullptr) ? gpuMesh->indexCount : gpuMesh->vertexCount;
+        auto drawVertexCount = (iboMesh != nullptr) ? gpuMesh.indexCount : gpuMesh.vertexCount;
 
         encoder.DrawInstanced<Shaders::Modules::MeshParticleRenderVS>(
             {.pipeline = particles.render.Get(), .vertexCount = drawVertexCount, .instanceCount = emitter.maxParticles, .firstVertex = 0, .firstInstance = 0},
@@ -101,7 +101,7 @@ void Draw3DParticles(RenderFrame& ctx, Vk::CommandEncoder& encoder, const MeshPa
                 .tangentFrameAddress = (frameMesh != nullptr) ? frameMesh->vboAddress.Get() : 0,
                 .surfaceAddress      = (surfaceMesh != nullptr) ? surfaceMesh->vboAddress.Get() : 0,
                 .iboAddress          = (iboMesh != nullptr) ? iboMesh->vboAddress.Get() : 0,
-                .indexCount          = gpuMesh->indexCount,
+                .indexCount          = gpuMesh.indexCount,
                 .albedoIdx           = ctx.renderer.textureManager.GetBindlessIndex(gpuMat->albedoMap),
                 .normalIdx           = ctx.renderer.textureManager.GetBindlessIndex(gpuMat->normalMap),
                 .pbrIdx              = ctx.renderer.textureManager.GetBindlessIndex(gpuMat->pbrMap),
@@ -125,16 +125,16 @@ void Draw3DParticleShadows(RenderFrame& ctx, Vk::CommandEncoder& encoder, const 
 
     for (const auto& emitter: ctx.renderer.queues.MeshParticleEmitters()) {
         const auto* const pBuf    = ctx.renderer.geometry.Resolve(emitter.gpuBuffer);
-        const auto        gpuMesh = ctx.renderer.geometry.FindMesh(emitter.meshAsset);
-        const auto        gpuMat  = ctx.renderer.geometry.FindMaterial(emitter.materialAsset);
+        const MeshBuffers& gpuMesh = emitter.mesh;
+        const auto         gpuMat  = ctx.renderer.geometry.FindMaterial(emitter.materialAsset);
 
-        if ((pBuf == nullptr) || !gpuMesh || !gpuMat) {
+        if ((pBuf == nullptr) || !gpuMesh.Valid() || !gpuMat) {
             continue;
         }
 
-        const auto* const posMesh     = ctx.renderer.geometry.Resolve(gpuMesh->posBuffer);
-        const auto* const surfaceMesh = ctx.renderer.geometry.Resolve(gpuMesh->surfaceBuffer);
-        const auto* const iboMesh     = (gpuMesh->indexBuffer != BufferID {}) ? ctx.renderer.geometry.Resolve(gpuMesh->indexBuffer) : nullptr;
+        const auto* const posMesh     = ctx.renderer.geometry.Resolve(gpuMesh.positions);
+        const auto* const surfaceMesh = ctx.renderer.geometry.Resolve(gpuMesh.surfaces);
+        const auto* const iboMesh     = (gpuMesh.indices != BufferID {}) ? ctx.renderer.geometry.Resolve(gpuMesh.indices) : nullptr;
         if (posMesh == nullptr || surfaceMesh == nullptr || iboMesh == nullptr) {
             continue;
         }
@@ -147,7 +147,7 @@ void Draw3DParticleShadows(RenderFrame& ctx, Vk::CommandEncoder& encoder, const 
             .tangentFrameAddress = 0,
             .surfaceAddress      = (surfaceMesh != nullptr) ? surfaceMesh->vboAddress.Get() : 0,
             .iboAddress          = (iboMesh != nullptr) ? iboMesh->vboAddress.Get() : 0,
-            .indexCount          = gpuMesh->indexCount,
+            .indexCount          = gpuMesh.indexCount,
             .albedoIdx           = ctx.renderer.textureManager.GetBindlessIndex(gpuMat->albedoMap),
             .normalIdx           = 0,
             .pbrIdx              = 0,
@@ -161,7 +161,7 @@ void Draw3DParticleShadows(RenderFrame& ctx, Vk::CommandEncoder& encoder, const 
             .unlit               = 0u
         };
 
-        uint32_t drawVertexCount = (iboMesh != nullptr) ? gpuMesh->indexCount : gpuMesh->vertexCount;
+        uint32_t drawVertexCount = (iboMesh != nullptr) ? gpuMesh.indexCount : gpuMesh.vertexCount;
 
         encoder.DrawInstanced<Shaders::Modules::MeshParticleShadowVS>(
             {.pipeline = particles.shadow.Get(), .vertexCount = drawVertexCount, .instanceCount = emitter.maxParticles, .firstVertex = 0, .firstInstance = 0},

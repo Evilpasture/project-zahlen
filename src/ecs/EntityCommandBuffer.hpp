@@ -8,6 +8,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <new>
+#include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -115,8 +117,18 @@ class EntityCommandBuffer {
     void RemoveComponent(Entity e) {
         using ComponentType = std::decay_t<T>;
         auto applyFn        = +[](Registry& reg, Entity target, void*) { reg.Remove<ComponentType>(target); };
-        _commands.push_back({CommandType::RemoveComponent, e, nullptr, nullptr, applyFn});
+        _commands.push_back({CommandType::RemoveComponent, e, nullptr, nullptr, applyFn, 0});
     }
+
+    // Raw schema-checked byte commands used across the COM ICommandBuffer seam.
+    // Payloads and canonical names are packed into contiguous growable slabs
+    // (`_rawBytes` / `_rawNames`) retained across Reset() — zero per-command
+    // heap allocations, and large dynamic plugin bursts grow safely without
+    // tripping LinearArena's hard panic budget.
+    [[nodiscard]] auto AddComponentRaw(
+        Entity e, std::string_view typeName, uint32_t size, uint32_t alignment, uint64_t layoutHash, const void* payload
+    ) -> bool;
+    void RemoveComponentRaw(Entity e, std::string_view typeName);
 
     [[nodiscard]] auto Targets(const Registry& registry) const noexcept -> bool {
         return _registry == &registry;
@@ -130,7 +142,7 @@ class EntityCommandBuffer {
     void Reset() noexcept;
 
   private:
-    enum class CommandType : uint8_t { Create, Destroy, AddComponent, RemoveComponent };
+    enum class CommandType : uint8_t { Create, Destroy, AddComponent, RemoveComponent, AddComponentRaw, RemoveComponentRaw };
 
     struct Command {
         CommandType type;
@@ -138,13 +150,26 @@ class EntityCommandBuffer {
         void*       componentData;
         void (*destructor)(void*);
         void (*applyFn)(Registry&, Entity, void*);
+        uint32_t    rawIndex = 0;
     };
 
-    Registry*            _registry = nullptr;
-    DestroyFn            _destroy  = nullptr;
-    std::vector<Command> _commands;
-    LinearArena          _arena;
-    uint32_t             _tempIndexCounter = 0;
+    struct RawCommand {
+        size_t   nameOffset    = 0;
+        uint32_t nameLength    = 0;
+        size_t   payloadOffset = 0;
+        uint32_t size          = 0;
+        uint32_t alignment     = 0;
+        uint64_t layoutHash    = 0;
+    };
+
+    Registry*               _registry = nullptr;
+    DestroyFn               _destroy  = nullptr;
+    std::vector<Command>    _commands;
+    std::vector<RawCommand> _rawCommands;
+    std::string             _rawNames;
+    std::vector<std::byte>  _rawBytes;
+    LinearArena             _arena;
+    uint32_t                _tempIndexCounter = 0;
 };
 
 } // namespace ZHLN::ECS

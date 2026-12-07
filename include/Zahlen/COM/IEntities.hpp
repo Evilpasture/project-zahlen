@@ -16,15 +16,18 @@
 // verifying size, alignment, and non-zero recursive leaf LayoutHash, and run
 // SceneResources retirement hooks on replacement and detach. Unpublished native
 // engine components and short-name aliases are refused. Consumer-defined types
-// auto-register dynamic raw byte storage on first AttachRaw.
+// auto-register dynamic raw byte storage on first Attach.
 
+#include <Zahlen/COM/IEntityLifecycle.hpp>
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Core/COM/ArrayView.hpp>
+#include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/Reflection/CanonicalName.hpp>
 #include <Zahlen/Core/Reflection/LayoutHash.hpp>
+#include <Zahlen/ECS/ComponentSlice.hpp>
 
 #include <cstdint>
 #include <expected>
@@ -32,12 +35,17 @@
 #include <type_traits>
 #include <vector>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 
 template <typename T>
-concept Component = std::is_standard_layout_v<T> && std::is_trivially_copyable_v<T>;
+concept FixedComponent = std::is_standard_layout_v<T> && std::is_trivially_copyable_v<T>;
 
-struct IEntities : IObject {
+// Borrowed dense storage + sparse lookup table view shared directly with
+// internal ECS queries (<Zahlen/ECS/ComponentSlice.hpp>). Valid only inside a
+// scheduled system invocation or until the next structural ECS mutation.
+using ComponentSlice = ECS::ComponentSlice;
+
+struct IEntities : COM::IObject {
     [[nodiscard]] virtual Entity CreateEntity() noexcept = 0;
     virtual void                 Despawn(Entity entity) noexcept = 0;
     [[nodiscard]] virtual bool   IsAlive(Entity entity) const noexcept = 0;
@@ -45,7 +53,7 @@ struct IEntities : IObject {
     // Reports whether `typeName` names a published engine component in typed
     // storage (false for unpublished native engine types and consumer dynamic
     // components).
-    [[nodiscard]] virtual bool IsEngineComponent(StringView typeName) const noexcept = 0;
+    [[nodiscard]] virtual bool IsEngineComponent(COM::StringView typeName) const noexcept = 0;
 
     // Unified raw component seam keyed on canonical `typeName` (hashed with
     // Hash64 to match Reflect::TypeKey<T>()).
@@ -55,99 +63,122 @@ struct IEntities : IObject {
     // - Unpublished native engine components and short-name aliases are refused.
     // - Consumer-defined components auto-register dynamic byte storage on first
     //   attach and validate size, alignment, and layoutHash on later attaches.
-    [[nodiscard]] virtual void* AttachRaw(Entity entity, StringView typeName, uint32_t size, uint32_t alignment,
+    [[nodiscard]] virtual void* Attach(Entity entity, COM::StringView typeName, uint32_t size, uint32_t alignment,
                                           uint64_t layoutHash) noexcept = 0;
-    virtual bool                DetachRaw(Entity entity, StringView typeName) noexcept = 0;
-    [[nodiscard]] virtual void* GetRaw(Entity entity, StringView typeName) const noexcept = 0;
+    virtual bool                Detach(Entity entity, COM::StringView typeName) noexcept = 0;
+    [[nodiscard]] virtual void* Get(Entity entity, COM::StringView typeName) const noexcept = 0;
 
     // Returns a refcounted view over all entities owning `typeName` (published
     // engine component or dynamic consumer component). Empty component pools
     // return a static zero-allocation view.
-    [[nodiscard]] virtual IArrayView<Entity>* EntitiesWithRaw(StringView typeName) const noexcept = 0;
+    [[nodiscard]] virtual COM::IArrayView<Entity>* ListEntitiesWith(COM::StringView typeName) const noexcept = 0;
+
+    // Borrows a contiguous dense/sparse ComponentSlice for `typeName` after
+    // verifying `size`, `alignment`, and non-zero `layoutHash`.
+    // - Unknown (never-attached) consumer component pools return an empty valid
+    //   slice (`count == 0`, `stride == size`).
+    // - Unpublished native engine components and short-name aliases fail with
+    //   Error::InvalidArgument; schema drift fails with Error::LayoutMismatch.
+    // - Requesting `writable == true` on a read-only published resource-owning
+    //   component fails with Error::InvalidArgument.
+    [[nodiscard]] virtual COM::Result<ComponentSlice> Slice(
+        COM::StringView typeName,
+        uint32_t   size,
+        uint32_t   alignment,
+        uint64_t   layoutHash,
+        bool       writable
+    ) const noexcept = 0;
 
     // Compiled in the consumer's TU; not part of the vtable. The audit ignores
     // templates, and these never cross the boundary as symbols.
-    template <Component T>
+    template <typename T>
+        requires FixedComponent<std::remove_const_t<T>>
+    [[nodiscard]] auto Slice() const noexcept -> COM::Result<ComponentSlice> {
+        using Raw = std::remove_const_t<T>;
+        return Slice(ComponentName<Raw>(), sizeof(Raw), alignof(Raw), Reflect::LayoutHash<Raw>(), !std::is_const_v<T>);
+    }
+
+    template <FixedComponent T>
     auto Attach(Entity entity, const T& component) noexcept -> T* {
-        void* storage = AttachRaw(entity, ComponentName<T>(), sizeof(T), alignof(T), Reflect::LayoutHash<T>());
+        void* storage = Attach(entity, ComponentName<T>(), sizeof(T), alignof(T), Reflect::LayoutHash<T>());
         if (storage == nullptr) return nullptr;
         return new (storage) T(component);
     }
 
-    template <Component T>
+    template <FixedComponent T>
     [[nodiscard]] auto Get(Entity entity) const noexcept -> T* {
-        return static_cast<T*>(GetRaw(entity, ComponentName<T>()));
+        return static_cast<T*>(Get(entity, ComponentName<T>()));
     }
 
-    template <Component T>
+    template <FixedComponent T>
     auto Detach(Entity entity) noexcept -> bool {
-        return DetachRaw(entity, ComponentName<T>());
+        return Detach(entity, ComponentName<T>());
     }
 
-    [[nodiscard]] auto EntitiesWithView(StringView typeName) const noexcept -> Ref<IArrayView<Entity>> {
-        return AdoptArrayView<Entity>(EntitiesWithRaw(typeName));
+    [[nodiscard]] auto EntitiesWithView(COM::StringView typeName) const noexcept -> COM::Ref<COM::IArrayView<Entity>> {
+        return COM::AdoptArrayView<Entity>(ListEntitiesWith(typeName));
     }
 
-    template <Component T>
-    [[nodiscard]] auto EntitiesWithView() const noexcept -> Ref<IArrayView<Entity>> {
+    template <FixedComponent T>
+    [[nodiscard]] auto EntitiesWithView() const noexcept -> COM::Ref<COM::IArrayView<Entity>> {
         return EntitiesWithView(ComponentName<T>());
     }
 
-    [[nodiscard]] auto EntitiesWith(StringView typeName) const -> std::vector<Entity> {
-        return CollectArrayView<Entity>(EntitiesWithRaw(typeName));
+    [[nodiscard]] auto EntitiesWith(COM::StringView typeName) const -> std::vector<Entity> {
+        return COM::CollectArrayView<Entity>(ListEntitiesWith(typeName));
     }
 
-    template <Component T>
+    template <FixedComponent T>
     [[nodiscard]] auto EntitiesWith() const -> std::vector<Entity> {
         return EntitiesWith(ComponentName<T>());
     }
 
-    [[nodiscard]] auto SingletonEntity(StringView typeName) const noexcept -> Option<Entity> {
-        const Ref<IArrayView<Entity>> adopted = AdoptArrayView<Entity>(EntitiesWithRaw(typeName));
-        const Span<const Entity>      items   = adopted->Items();
+    [[nodiscard]] auto SingletonEntity(COM::StringView typeName) const noexcept -> COM::Option<Entity> {
+        const COM::Ref<COM::IArrayView<Entity>> adopted = COM::AdoptArrayView<Entity>(ListEntitiesWith(typeName));
+        const COM::Span<const Entity>      items   = adopted->Items();
         if (items.empty()) return std::nullopt;
         return items[0];
     }
 
-    template <Component T>
-    [[nodiscard]] auto SingletonEntity() const noexcept -> Option<Entity> {
+    template <FixedComponent T>
+    [[nodiscard]] auto SingletonEntity() const noexcept -> COM::Option<Entity> {
         return SingletonEntity(ComponentName<T>());
     }
 
     // The qualified name, so two components called Transform in different
     // namespaces are different families.
     template <typename T>
-    [[nodiscard]] static consteval auto ComponentName() noexcept -> StringView {
+    [[nodiscard]] static consteval auto ComponentName() noexcept -> COM::StringView {
         return Reflect::CanonicalTypeName<T>();
     }
 
-    template <Component T>
+    template <FixedComponent T>
     [[nodiscard]] auto GetSingleton() const noexcept -> T* {
         const auto entity = SingletonEntity<T>();
         return entity.HasValue() ? Get<T>(entity.Value()) : nullptr;
     }
-    template <Component T, typename Fn>
+    template <FixedComponent T, typename Fn>
     auto Patch(Entity entity, Fn&& patch) noexcept -> bool {
         if (auto* value = Get<T>(entity)) { patch(*value); return true; }
         return false;
     }
-    template <Component T, typename Fn>
+    template <FixedComponent T, typename Fn>
     auto PatchSingleton(Fn&& patch) noexcept -> bool {
         if (auto* value = GetSingleton<T>()) { patch(*value); return true; }
         return false;
     }
-    template <Component... T>
+    template <FixedComponent... T>
     auto AttachMany(Entity entity, const T&... components) noexcept -> bool {
         return ((Attach<T>(entity, components) != nullptr) && ...);
     }
-    template <Component... T>
+    template <FixedComponent... T>
     auto Spawn(const T&... components) noexcept -> Entity {
         const auto entity = CreateEntity();
         if (!((Attach<T>(entity, components) != nullptr) && ...)) { Despawn(entity); return {}; }
         return entity;
     }
 
-    template <Component T>
+    template <FixedComponent T>
     [[nodiscard]] auto Has(Entity entity) const noexcept -> bool {
         return Get<T>(entity) != nullptr;
     }
@@ -156,6 +187,20 @@ protected:
     ~IEntities() = default;
 };
 
-static_assert(AuditInterfaceABI<IEntities>(), "IEntities violates the COM ABI rules.");
+static_assert(COM::AuditInterfaceABI<IEntities>(), "IEntities violates the COM ABI rules.");
+
+} // namespace ZHLN
+
+namespace ZHLN::COM {
+
+template <>
+struct InterfaceContract<IEntities> {
+    [[nodiscard]] static consteval auto Hash() noexcept -> uint64_t {
+        return CombinedContractHash<
+            IEntities,
+            IEntityLifecycle,
+            IArrayView<Entity>>();
+    }
+};
 
 } // namespace ZHLN::COM

@@ -12,7 +12,9 @@
 
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Vec3.hpp>
+#include <Assets/TextureCache.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
+#include <Zahlen/COM/ITextureCache.hpp>
 #include "TestsFramework.hpp"
 #include "helpers/TestScene.hpp"
 #include "helpers/HeadlessEngineFixture.hpp"
@@ -102,7 +104,7 @@ struct DescriptorHeapsSuite {
 
     // Captures a frame and returns its tightly packed RGB pixels. The pixels never
     // touch a file: `path` names the .ppm mirrored for inspection, not a source.
-    [[nodiscard]] static auto CapturePixels(ZHLN::COM::IGraphicsDevice& rc, std::string_view path, uint32_t& outWidth, uint32_t& outHeight)
+    [[nodiscard]] static auto CapturePixels(ZHLN::IGraphicsDevice& rc, std::string_view path, uint32_t& outWidth, uint32_t& outHeight)
         -> std::expected<std::vector<uint8_t>, ZHLN::Test::TestFailure> {
         const auto vp = rc.Viewport();
         const ZHLN::Extent2D ext {.width = vp.width ? vp.width : 640u, .height = vp.height ? vp.height : 480u};
@@ -173,15 +175,14 @@ struct DescriptorHeapsSuite {
                 std::array<uint32_t, 8 * 8> texelBlock {};
                 texelBlock.fill(texel);
 
-                const std::string texName = std::format("dheap_tex_{:02}", i);
-                ZHLN::TextureID   tex     = ZHLN::Test::Scene::MakeNamedTex(rc, texName, {8, 8}, texelBlock, true);
+                ZHLN::TextureID tex = ZHLN::Test::Scene::MakeTex(rc, {8, 8}, texelBlock, true);
                 if (tex == ZHLN::TextureID {}) {
                     return std::unexpected(DescriptorHeapsTestError::TextureCreationFailed);
                 }
 
                 const ZHLN::MaterialID mat = ZHLN::Test::Scene::MakeMat(
                     rc,
-                    ZHLN::COM::MaterialConfig {.baseColor = {1.0f, 1.0f, 1.0f, 1.0f}, .metallic = 0.0f, .roughness = 1.0f, .albedoMap = tex}
+                    ZHLN::MaterialConfig {.baseColor = {1.0f, 1.0f, 1.0f, 1.0f}, .metallic = 0.0f, .roughness = 1.0f, .albedoMap = tex}
                 );
                 if (!mat) {
                     return std::unexpected(DescriptorHeapsTestError::MaterialCreationFailed);
@@ -272,12 +273,15 @@ struct DescriptorHeapsSuite {
                 return std::unexpected(DescriptorHeapsTestError::EngineInitFailed);
             }
 
-            auto& rc = *engine->Graphics();
+            auto texCache = ZHLN::Assets::EnsureTextureCache(*engine);
+            if (!ZHLN::Test::ExpectTrue(static_cast<bool>(texCache))) {
+                return std::unexpected(DescriptorHeapsTestError::TextureCreationFailed);
+            }
 
             std::array<uint32_t, 16 * 16> texels {};
             texels.fill(0xFF3366CCu);
 
-            const ZHLN::TextureID first = ZHLN::Test::Scene::MakeNamedTex(rc, "dheap_slot_reuse", {16, 16}, texels, false);
+            const ZHLN::TextureID first = texCache->AcquireTexture("dheap_slot_reuse", {16, 16}, texels, ZHLN::TextureFormat::RGBA8_UNorm).ValueOr(ZHLN::TextureID {});
             if (first == ZHLN::TextureID {}) {
                 return std::unexpected(DescriptorHeapsTestError::TextureCreationFailed);
             }
@@ -285,19 +289,20 @@ struct DescriptorHeapsSuite {
             // slot, no new upload. Before the guard each of these consumed a
             // fresh globalTextures[] index and leaked the previous image.
             for (uint32_t attempt = 0; attempt < 10; ++attempt) {
-                const ZHLN::TextureID again = ZHLN::Test::Scene::MakeNamedTex(rc, "dheap_slot_reuse", {16, 16}, texels, false);
+                const ZHLN::TextureID again = texCache->AcquireTexture("dheap_slot_reuse", {16, 16}, texels, ZHLN::TextureFormat::RGBA8_UNorm).ValueOr(ZHLN::TextureID {});
                 ZHLN::Test::ExpectTrue(again == first);
             }
 
             // A different name is still a different texture in its own slot --
-            // the dedupe is by asset id and content, not a blanket refusal.
+            // the dedupe is by cache key and content, not a blanket refusal.
             std::array<uint32_t, 16 * 16> otherTexels {};
             otherTexels.fill(0xFF22AA55u);
-            const ZHLN::TextureID other = ZHLN::Test::Scene::MakeNamedTex(rc, "dheap_slot_reuse_other", {16, 16}, otherTexels, false);
+            const ZHLN::TextureID other = texCache->AcquireTexture("dheap_slot_reuse_other", {16, 16}, otherTexels, ZHLN::TextureFormat::RGBA8_UNorm).ValueOr(ZHLN::TextureID {});
             ZHLN::Test::ExpectTrue(other != first);
             // The slot still samples: one frame with the reused texture on a
             // box has to render rather than trip a validation error.
             ZHLN::Test::Headless::TickFrames(*engine, 2);
+            texCache->ClearCache();
             return {};
         }
 
@@ -342,23 +347,27 @@ struct DescriptorHeapsSuite {
             ZHLN::Test::ExpectTrue(callback != ZHLN::SystemTextures::Black && callback != ZHLN::SystemTextures::White &&
                                    callback != ZHLN::SystemTextures::FlatNormal);
 
-            const auto named = ZHLN::Test::Scene::MakeNamedTex(rc, "dheap_named_upload", {4, 4}, texels, false);
-            const auto same  = ZHLN::Test::Scene::MakeNamedTex(rc, "dheap_named_upload", {4, 4}, std::as_bytes(std::span {texels}), false);
+            auto texCache = ZHLN::Assets::EnsureTextureCache(*engine);
+            if (!ZHLN::Test::ExpectTrue(static_cast<bool>(texCache))) {
+                return std::unexpected(DescriptorHeapsTestError::TextureCreationFailed);
+            }
+            const auto named = texCache->AcquireTexture("dheap_named_upload", {4, 4}, texels, ZHLN::TextureFormat::RGBA8_UNorm).ValueOr(ZHLN::TextureID {});
+            const auto same  = texCache->AcquireTexture("dheap_named_upload", {4, 4}, std::as_bytes(std::span {texels}), ZHLN::TextureFormat::RGBA8_UNorm).ValueOr(ZHLN::TextureID {});
             if (!ZHLN::Test::ExpectTrue(named.IsValid() && same.IsValid())) {
                 return std::unexpected(DescriptorHeapsTestError::TextureCreationFailed);
             }
             ZHLN::Test::ExpectEq(named, same);
             texels[0] = 0xFFAA11DDu;
-            const auto updated = ZHLN::Test::Scene::MakeNamedTex(rc, "dheap_named_upload", {4, 4}, texels, false);
+            const auto updated = texCache->AcquireTexture("dheap_named_upload", {4, 4}, texels, ZHLN::TextureFormat::RGBA8_UNorm).ValueOr(ZHLN::TextureID {});
             if (!ZHLN::Test::ExpectTrue(updated.IsValid())) {
                 return std::unexpected(DescriptorHeapsTestError::TextureCreationFailed);
             }
-            // Changed pixels keep the name's handle; which descriptor slot
-            // the new image migrates to is internal, but the identity the
-            // caller holds must not move.
-            ZHLN::Test::ExpectEq(updated, named);
-            ZHLN::Test::ExpectEq(ZHLN::Test::Scene::MakeNamedTex(rc, "dheap_named_upload", {4, 4}, texels, false), named);
-            ZHLN::Test::ExpectTrue(!ZHLN::Test::Scene::MakeNamedTex(rc, "dheap_named_upload", {5, 5}, texels).IsValid());
+            // Changed pixels allocate a fresh anonymous TextureID while the
+            // retired handle stays alive until existing holders release it.
+            ZHLN::Test::ExpectNe(updated, named);
+            ZHLN::Test::ExpectEq(texCache->AcquireTexture("dheap_named_upload", {4, 4}, texels, ZHLN::TextureFormat::RGBA8_UNorm).ValueOr(ZHLN::TextureID {}), updated);
+            ZHLN::Test::ExpectTrue(!texCache->AcquireTexture("dheap_named_upload", {5, 5}, texels).HasValue());
+            texCache->ClearCache();
 
             std::array<std::array<std::byte, 4 * 4 * 4>, 6> faces {};
             std::array<std::span<const std::byte>, 6> faceSpans {};

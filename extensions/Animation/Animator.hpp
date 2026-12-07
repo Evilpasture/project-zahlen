@@ -6,7 +6,7 @@
 #include "Components.hpp"
 #include <Animation/IKControls.hpp>
 #include <Zahlen/ECS/Entity.hpp>
-namespace ZHLN::COM {
+namespace ZHLN {
 struct IEntities;
 }
 namespace ZHLN::Animator {
@@ -20,13 +20,13 @@ struct PlaybackSnapshot {
     bool    finished   = false;
 };
 // Requires a live animated prefab root; never creates/copies a runtime handle.
-bool Attach(COM::IEntities&, Entity);
-[[nodiscard]] auto Read(COM::IEntities& entities, Entity entity) noexcept -> std::optional<PlaybackSnapshot>;
-bool Play(COM::IEntities&, Entity, int32_t track, float blendDuration = 0.15f, bool loop = true);
-bool Seek(COM::IEntities&, Entity, float seconds);
-bool Speed(COM::IEntities&, Entity, float multiplier);
-bool SetIK(COM::IEntities&, Entity, const IK::TwoBoneComponent&);
+bool Attach(IEntities&, Entity);
+[[nodiscard]] auto Read(IEntities& entities, Entity entity) noexcept -> std::optional<PlaybackSnapshot>;
+bool Play(IEntities&, Entity, int32_t track, float blendDuration = 0.15f, bool loop = true);
+bool Seek(IEntities&, Entity, float seconds);
+bool Speed(IEntities&, Entity, float multiplier);
+bool SetIK(IEntities&, Entity, const IK::TwoBoneComponent&);
 // Removes host controls/IK, not the Animator or prefab resources. Playback
 // continues with its last state unless Speed(0)/Play(-1) was requested first.
-void Detach(COM::IEntities&, Entity);
+void Detach(IEntities&, Entity);
 } // namespace ZHLN::Animator

@@ -33,6 +33,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGINS_ROOT = ROOT / "plugins"
+TOOLKIT_ROOT = ROOT / "toolkit"
 
 SOURCE_SUFFIXES = frozenset({
     ".h", ".hh", ".hpp", ".hxx", ".inl", ".ipp",
@@ -77,14 +78,15 @@ def strip_comments(text: str) -> str:
 
 
 def iter_plugin_sources():
-    if not PLUGINS_ROOT.is_dir():
-        return
-    for path in sorted(PLUGINS_ROOT.rglob("*")):
-        if not path.is_file() or path.suffix.lower() not in SOURCE_SUFFIXES:
+    for scan_root in (PLUGINS_ROOT, TOOLKIT_ROOT):
+        if not scan_root.is_dir():
             continue
-        if any(part in {".git", "build", "__pycache__"} for part in path.parts):
-            continue
-        yield path
+        for path in sorted(scan_root.rglob("*")):
+            if not path.is_file() or path.suffix.lower() not in SOURCE_SUFFIXES:
+                continue
+            if any(part in {".git", "build", "__pycache__"} for part in path.parts):
+                continue
+            yield path
 
 
 def main() -> int:
@@ -125,7 +127,7 @@ def main() -> int:
 
     print(
         f"Plugin filesystem-boundary check passed "
-        f"({scanned} files scanned under plugins/, {len(HOST_FILE_WRAPPER_ALLOWLIST)} opt-in host wrappers allowlisted)."
+        f"({scanned} files scanned under plugins/ and toolkit/, {len(HOST_FILE_WRAPPER_ALLOWLIST)} opt-in host wrappers allowlisted)."
     )
     return 0
 

@@ -58,7 +58,7 @@ class EmptyArrayView final: public IArrayView<T> {
         return 1;
     }
 
-    void* QueryRaw(InterfaceID id) noexcept override {
+    void* QueryInterface(InterfaceID id) noexcept override {
         if (id == InterfaceIdOf<IArrayView<T>>() || id == InterfaceIdOf<IObject>()) {
             return static_cast<IArrayView<T>*>(this);
         }

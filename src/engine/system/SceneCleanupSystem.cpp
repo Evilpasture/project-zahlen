@@ -88,15 +88,19 @@ void ReleasePhysics(Engine& engine, PhysicsCleanupQuery query, bool all) {
     }
 }
 
-void ReleaseOwnedResources(Engine& engine, ECS::Registry& registry, bool all) {
+void ReleaseOwnedResources(Engine& engine, ECS::Registry& registry, std::span<const Entity> pendingDestroy, bool all) {
+    // Notify external cleanup listeners first while every component (including
+    // physics body IDs, audio sources, and mesh views) is still intact.
+    // On full scene clear (`all == true`), explicitly pass an empty span so
+    // listeners unconditionally retire all tracked bindings.
+    engine.RunSceneCleanupPasses(all ? std::span<const Entity> {} : pendingDestroy, all);
+
     // This lifecycle boundary must also work before graph initialization and
     // during teardown. Construct narrow queries here rather than scheduling
     // cleanup into a graph or playing an unrelated command buffer.
     ReleasePhysics(engine, PhysicsCleanupQuery {registry}, all);
     ReleaseSelected<Components::AudioSourceComponent>(engine, ECS::Query<Components::AudioSourceComponent&, const Components::PendingDestroy> {registry}, all);
     ReleaseSelected<Components::SkeletalMeshComponent>(engine, ECS::Query<Components::SkeletalMeshComponent&, const Components::PendingDestroy> {registry}, all);
-    ReleaseSelected<Components::MorphTargetComponent>(engine, ECS::Query<Components::MorphTargetComponent&, const Components::PendingDestroy> {registry}, all);
-    engine.RunSceneCleanupPasses(all);
 }
 
 } // namespace
@@ -108,20 +112,23 @@ void SceneCleanupSystem::ProcessPending(Engine& engine, ECS::Registry& registry)
     }
 
     // Expand all marked roots in one hierarchy pass (also catches children
-    // attached after a parent was marked), then query the intact owners.
+    // attached after a parent was marked), then snapshot and notify while
+    // every component on those entities is still intact.
     ExpandPendingDestroy(registry);
-    ReleaseOwnedResources(engine, registry, false);
-
-    // Destroy compacts the PendingDestroy sparse set: snapshot it first.
-    const auto pending = registry.GetEntitiesWith<Components::PendingDestroy>();
+    const auto                pending = registry.GetEntitiesWith<Components::PendingDestroy>();
     const std::vector<Entity> toDestroy(pending.begin(), pending.end());
+    ReleaseOwnedResources(engine, registry, std::span<const Entity> {toDestroy}, false);
+
+    // Destroy compacts the PendingDestroy sparse set: destroy via the snapshot.
     for (Entity entity: toDestroy) {
-        registry.Destroy(entity);
+        if (registry.IsAlive(entity)) {
+            registry.Destroy(entity);
+        }
     }
 }
 
 void SceneCleanupSystem::ClearAll(Engine& engine, ECS::Registry& registry) {
-    ReleaseOwnedResources(engine, registry, true);
+    ReleaseOwnedResources(engine, registry, std::span<const Entity> {}, true);
     engine.Commands().Reset();
     registry.Clear();
 }

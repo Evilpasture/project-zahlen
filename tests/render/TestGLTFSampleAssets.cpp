@@ -13,6 +13,7 @@
 // (an A/B capture against the empty scene differs). No pixel goldens, no
 // absolute counts: a fidelity improvement must not fail this suite.
 
+#include <Assets/AssetLibrary.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
@@ -95,7 +96,7 @@ constexpr std::array kModelCandidates {
 // Frames whatever the prefab contains: scene radius from part offsets plus
 // their bounding spheres, camera on +Z at the fov fit distance. Khronos
 // models are origin-centered, so the target is the origin.
-void FitCameraToPrefab(ZHLN::Camera& camera, const ZHLN::COM::PrefabBoundsInfo& bounds, float fovDegrees) {
+void FitCameraToPrefab(ZHLN::Camera& camera, const ZHLN::PrefabBoundsInfo& bounds, float fovDegrees) {
     const ZHLN::FVec3 ext = (bounds.max - bounds.min) * 0.5f;
     double radius = bounds.hasParts ? static_cast<double>(ext.Length() + ((bounds.min + bounds.max) * 0.5f).Length()) : 0.0;
     if (!(radius > 0.5)) {
@@ -138,7 +139,7 @@ struct GLTFSampleAssetsTestSuite {
                 return std::unexpected(SampleAssetsError::EngineInitFailed);
             }
             auto& rc = *engine->Graphics();
-            auto& assets = *engine->Assets();
+            auto assetsRef = ZHLN::Assets::EnsureAssetLibrary(*engine); auto& assets = *assetsRef;
             ZHLN::Test::Headless::DisableAA(*engine);
 
             // Fidelity import units: authored linear emission, full texture
@@ -150,11 +151,11 @@ struct GLTFSampleAssetsTestSuite {
             if (!doc || !ZHLN::Test::ExpectGt(doc->parts.size(), size_t {0})) {
                 return std::unexpected(SampleAssetsError::ImportFailed);
             }
-            const auto uploaded = ZHLN::GLTF::Upload(assets, rc, *doc);
+            const auto uploaded = ZHLN::GLTF::Upload(assets, rc, engine->Simulation(), *doc);
             if (!uploaded) {
                 return std::unexpected(SampleAssetsError::ImportFailed);
             }
-            const ZHLN::COM::PrefabBoundsInfo bounds = assets.GetPrefabBounds(uploaded->hash).ValueOr(ZHLN::COM::PrefabBoundsInfo {});
+            const ZHLN::PrefabBoundsInfo bounds = assets.GetPrefabBounds(uploaded->hash).ValueOr(ZHLN::PrefabBoundsInfo {});
 
             // Empty-scene baseline first: the model-visibility check below is
             // a differential A/B, so exposure and sky changes cancel out.

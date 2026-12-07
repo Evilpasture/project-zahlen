@@ -89,8 +89,8 @@ SRC_ALLOWLIST: dict[str, str] = {
         "else under src/ outside src/engine/com/ stays COM-free"
     ),
     "src/engine/Engine.cpp": (
-        "returns COM::FramePipelineError ordinals, which are defined at the COM boundary because "
-        "they cross IFramePipeline; moving the enum would change its anchored error category hash"
+        "returns FramePipelineError ordinals (Zahlen/COM/FrameTypes.hpp), which are defined at the "
+        "COM boundary because they cross IFramePipeline"
     ),
 }
 
@@ -230,12 +230,83 @@ def check_logger_parameters(violations: list[str]) -> None:
                 )
 
 
+# ---- Rule 5: zero `*Raw(` virtual methods on COM interfaces -----------------
+# COM interfaces follow the two-tier `struct I*` design (ARCHITECTURE.md §3.7):
+# pure-virtual ABI slots plus caller-TU inline helpers/templates on the same
+# struct. Virtual wire slots never carry a `*Raw` suffix: overload directly when
+# parameter lists differ, or use a verb-distinct wire name (`Acquire*`, `List*`,
+# `Read*`, `Query*`, `Export*`, `Serialize*`, `*Buffer`, `ExecuteChunk`) when a
+# helper differs only by return type.
+INTERFACE_HEADER_ROOTS = (
+    ROOT / "include" / "Zahlen" / "COM",
+    ROOT / "include" / "Zahlen" / "Core" / "COM",
+    ROOT / "plugins",
+    ROOT / "extensions",
+)
+RAW_VIRTUAL_PATTERN = re.compile(r"\bvirtual\b[^;{}]*?\b[A-Za-z_]\w*Raw\s*\(", re.DOTALL)
+
+
+def check_no_raw_virtuals(violations: list[str]) -> None:
+    """Enforce zero `*Raw(` virtual method declarations across COM interface headers."""
+    for root in INTERFACE_HEADER_ROOTS:
+        for path in iter_sources(root):
+            if path.suffix.lower() not in {".h", ".hh", ".hpp", ".hxx"}:
+                continue
+            name = path.name
+            is_core_com = is_under(path, ROOT / "include" / "Zahlen" / "COM") or is_under(
+                path, ROOT / "include" / "Zahlen" / "Core" / "COM"
+            )
+            if not is_core_com and not (name.startswith("I") and len(name) > 1 and name[1].isupper()) and name != "Plugin.hpp":
+                continue
+            body = strip_comments(path.read_text(encoding="utf-8", errors="replace"))
+            rel = relative(path)
+            for match in RAW_VIRTUAL_PATTERN.finditer(body):
+                line = body[: match.start()].count("\n") + 1
+                violations.append(
+                    f"{rel}:{line}: COM interface declares a `*Raw(` virtual method; "
+                    "overload on parameters or use a verb-distinct wire name (rule 5)"
+                )
+
+
+# ---- Rule 6: no `Try*` twins or `.ValueOr(` error-swallowing on COM `I*` ----
+# Inline bridges on COM `I*` structs must return the wire `Result<...>` /
+# `std::expected<...>` directly instead of discarding errors behind `.ValueOr(`
+# or duplicating an operation under a `Try*` prefix (ARCHITECTURE.md §3.7).
+TRY_METHOD_PATTERN = re.compile(r"\bTry[A-Z]\w*\s*\(")
+VALUE_OR_PATTERN = re.compile(r"\.ValueOr\s*\(")
+
+
+def check_inline_error_discipline(violations: list[str]) -> None:
+    """Forbid `Try*` twin methods and `.ValueOr(` error-swallowing in COM interface headers."""
+    for root in INTERFACE_HEADER_ROOTS:
+        for path in iter_sources(root):
+            if path.suffix.lower() not in {".h", ".hh", ".hpp", ".hxx"}:
+                continue
+            name = path.name
+            if not (name.startswith("I") and len(name) > 1 and name[1].isupper()) and name != "Plugin.hpp":
+                continue
+            body = strip_comments(path.read_text(encoding="utf-8", errors="replace"))
+            rel = relative(path)
+            for match in TRY_METHOD_PATTERN.finditer(body):
+                line = body[: match.start()].count("\n") + 1
+                violations.append(
+                    f"{rel}:{line}: COM interface defines a `Try*` twin; return Result/expected from the canonical method (rule 6)"
+                )
+            for match in VALUE_OR_PATTERN.finditer(body):
+                line = body[: match.start()].count("\n") + 1
+                violations.append(
+                    f"{rel}:{line}: COM interface calls `.ValueOr(` inside an inline helper; return Result directly to the caller (rule 6)"
+                )
+
+
 def main() -> int:
     violations: list[str] = []
     check_public_tree(violations)
     check_src_tree(violations)
     check_pure_data_plugins(violations)
     check_logger_parameters(violations)
+    check_no_raw_virtuals(violations)
+    check_inline_error_discipline(violations)
 
     if violations:
         for violation in violations:
@@ -248,7 +319,10 @@ def main() -> int:
         )
         return 1
 
-    print("COM boundary OK (public headers, src/ outside src/engine/com/, pure-data plugins, logger parameters)")
+    print(
+        "COM boundary OK (public headers, src/ outside src/engine/com/, pure-data plugins, "
+        "logger parameters, zero *Raw virtuals, zero Try*/.ValueOr inline wrappers)"
+    )
     return 0
 
 

@@ -12,7 +12,6 @@
 #include <Zahlen/COM/IPlugin.hpp>
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/COM/Contract.hpp>
-#include <Zahlen/COM/PluginServices.hpp>
 #include <new>
 #include <string>
 #include <string_view>
@@ -70,33 +69,33 @@ class HttpResponseObject final : public COM::Implements<HttpResponseObject, HTTP
     HTTP::Response _response;
 };
 
-class HttpPlugin final : public COM::Implements<HttpPlugin, COM::IAppLayer, HTTP::IHttpClient> {
+class HttpPlugin final : public COM::Implements<HttpPlugin, IAppLayer, HTTP::IHttpClient> {
   public:
     HttpPlugin() noexcept = default;
 
     // --- COM::IAppLayer ------------------------------------------------------
 
-    auto OnStart(COM::IEngine*) noexcept -> COM::Result<void> override {
+    auto OnStart(IEngine*) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnBeforeRender(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnBeforeRender(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    void OnStop(COM::IEngine*) noexcept override {}
+    void OnStop(IEngine*) noexcept override {}
 
     // --- HTTP::IHttpClient ---------------------------------------------------
 
-    auto FetchRaw(const HTTP::ComRequest& request) const noexcept -> COM::Result<HTTP::IHttpResponse*, HTTP::Error> override {
+    auto AcquireResponse(const HTTP::ComRequest& request) const noexcept -> COM::Result<HTTP::IHttpResponse*, HTTP::Error> override {
         if ((request.url.size > 0 && request.url.data == nullptr) ||
             (request.method.size > 0 && request.method.data == nullptr) ||
             (request.headers.size > 0 && request.headers.data == nullptr) ||
@@ -151,18 +150,8 @@ class HttpPlugin final : public COM::Implements<HttpPlugin, COM::IAppLayer, HTTP
 namespace ZHLN::COM {
 
 ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
-    // The host appends a PluginServices node to every plugin it loads. HTTP needs
-    // neither half of it, but the chain still has to parse.
-    [[maybe_unused]] PluginServices services {};
-    const auto checked = DispatchInChain<PluginServices>(
-        config,
-        [&]<typename T>(const T& value) noexcept {
-            if constexpr (std::is_same_v<T, PluginServices>) {
-                services = value;
-            }
-        });
-    if (!checked.HasValue()) {
-        return checked.Error();
+    if (config != nullptr) {
+        return config->data == nullptr ? Error::NullArgument : Error::UnsupportedExtension;
     }
     auto* instance = new (std::nothrow) HttpPlugin();
     if (instance == nullptr) {

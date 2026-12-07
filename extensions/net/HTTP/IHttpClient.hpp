@@ -66,7 +66,7 @@ struct IHttpClient : COM::IObject {
     // fact the caller can act on (retry, fall back, surface it) and it crosses
     // the ABI as itself. Nothing is logged on this path -- there is no cause
     // being erased here, so there is nothing to write down.
-    [[nodiscard]] virtual COM::Result<IHttpResponse*, Error> FetchRaw(const ComRequest& request) const noexcept = 0;
+    [[nodiscard]] virtual COM::Result<IHttpResponse*, Error> AcquireResponse(const ComRequest& request) const noexcept = 0;
 
     // Ergonomic owning wrappers (compiled in the consumer TU, never on the wire).
     // They answer in the same vocabulary as the raw call; the only case they add
@@ -74,7 +74,7 @@ struct IHttpClient : COM::IObject {
     // protocol violation on the plugin's side and is reported as InternalError.
     [[nodiscard]] auto Fetch(const ComRequest& request) const noexcept
         -> std::expected<COM::Ref<IHttpResponse>, Error> {
-        const auto res = FetchRaw(request);
+        const auto res = AcquireResponse(request);
         if (!res.HasValue()) {
             return std::unexpected(res.Error());
         }

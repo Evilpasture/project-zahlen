@@ -51,7 +51,7 @@ struct ISvgRasterizer : COM::IObject {
     ) const noexcept = 0;
 
     [[nodiscard]] virtual COM::Result<Size, Error> MeasureVirtualFile(
-        COM::IAssetFileProvider* files,
+        IAssetFileProvider* files,
         COM::StringView     virtualPath
     ) const noexcept = 0;
 
@@ -59,7 +59,7 @@ struct ISvgRasterizer : COM::IObject {
     // view over the plugin-owned pixel buffer. Release any adopted Ref before
     // unloading libzahlen_plugin_svg (RasterizeData / RasterizeVirtualFile copy
     // and release immediately).
-    [[nodiscard]] virtual COM::Result<COM::IArrayView<uint8_t>*, Error> RasterizeDataRaw(
+    [[nodiscard]] virtual COM::Result<COM::IArrayView<uint8_t>*, Error> RasterizeDataBuffer(
         COM::Span<const uint8_t> svg,
         uint32_t                 width,
         uint32_t                 height,
@@ -67,8 +67,8 @@ struct ISvgRasterizer : COM::IObject {
         AlphaMode                alpha
     ) const noexcept = 0;
 
-    [[nodiscard]] virtual COM::Result<COM::IArrayView<uint8_t>*, Error> RasterizeVirtualFileRaw(
-        COM::IAssetFileProvider* files,
+    [[nodiscard]] virtual COM::Result<COM::IArrayView<uint8_t>*, Error> RasterizeVirtualFileBuffer(
+        IAssetFileProvider* files,
         COM::StringView     virtualPath,
         uint32_t            width,
         uint32_t            height,
@@ -87,7 +87,7 @@ struct ISvgRasterizer : COM::IObject {
         FitMode                  fit,
         AlphaMode                alpha
     ) const -> std::expected<std::vector<uint8_t>, Error> {
-        const auto raw = RasterizeDataRaw(svg, width, height, fit, alpha);
+        const auto raw = RasterizeDataBuffer(svg, width, height, fit, alpha);
         if (!raw.HasValue()) {
             return std::unexpected(raw.Error());
         }
@@ -98,14 +98,14 @@ struct ISvgRasterizer : COM::IObject {
     }
 
     [[nodiscard]] auto RasterizeVirtualFile(
-        COM::IAssetFileProvider* files,
+        IAssetFileProvider* files,
         COM::StringView     virtualPath,
         uint32_t            width,
         uint32_t            height,
         FitMode             fit,
         AlphaMode           alpha
     ) const -> std::expected<std::vector<uint8_t>, Error> {
-        const auto raw = RasterizeVirtualFileRaw(files, virtualPath, width, height, fit, alpha);
+        const auto raw = RasterizeVirtualFileBuffer(files, virtualPath, width, height, fit, alpha);
         if (!raw.HasValue()) {
             return std::unexpected(raw.Error());
         }
@@ -117,8 +117,7 @@ struct ISvgRasterizer : COM::IObject {
 
     // Rasterizes straight-alpha RGBA8888 and uploads directly to `graphics`.
     [[nodiscard]] virtual COM::Result<TextureID, Error> UploadDataTexture(
-        COM::IGraphicsDevice*    graphics,
-        COM::StringView          name,
+        IGraphicsDevice*    graphics,
         COM::Span<const uint8_t> svg,
         uint32_t                 width,
         uint32_t                 height,
@@ -127,14 +126,13 @@ struct ISvgRasterizer : COM::IObject {
     ) const noexcept = 0;
 
     [[nodiscard]] virtual COM::Result<TextureID, Error> UploadVirtualTexture(
-        COM::IGraphicsDevice* graphics,
-        COM::IAssetFileProvider* files,
-        COM::StringView       name,
-        COM::StringView       virtualPath,
-        uint32_t              width,
-        uint32_t              height,
-        FitMode               fit,
-        bool                  isSRGB
+        IGraphicsDevice*    graphics,
+        IAssetFileProvider* files,
+        COM::StringView          virtualPath,
+        uint32_t                 width,
+        uint32_t                 height,
+        FitMode                  fit,
+        bool                     isSRGB
     ) const noexcept = 0;
 
   protected:

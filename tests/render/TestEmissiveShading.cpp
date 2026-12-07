@@ -124,7 +124,7 @@ constexpr float kHaloBloomStrength = 0.003f;
 // Returns false when material creation fails, which is a setup failure rather
 // than a rendering result.
 [[nodiscard]] bool BuildUnlitBoxScene(
-    ZHLN::COM::IEngine& engine, const ZHLN::FVec4& emissiveFactor, std::optional<float> glowIntensity, std::optional<float> bloomStrength
+    ZHLN::IEngine& engine, const ZHLN::FVec4& emissiveFactor, std::optional<float> glowIntensity, std::optional<float> bloomStrength
 ) {
     auto& renderCtx = *engine.Graphics();
 

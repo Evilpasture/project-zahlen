@@ -22,10 +22,10 @@ module;
 
 // Forward-declared rather than including COM/*.hpp so C++26 <meta> reflection
 // clusters are not streamed through this module interface BMI.
-namespace ZHLN::COM {
+namespace ZHLN {
 struct IDebugDraw;
 struct IEngine;
-} // namespace ZHLN::COM
+} // namespace ZHLN
 
 export module ZHLN.Locomotion;
 
@@ -153,7 +153,7 @@ struct PrefabBounds {
     return DualShape {.lifterRadius = lifterRadius, .bumperRadiusXZ = bumperRadiusXZ, .bumperRadiusY = bumperRadiusY};
 }
 
-void DrawDualShapeDebug(COM::IDebugDraw& debug, FVec3 footPosition, const DualShape& config);
+void DrawDualShapeDebug(IDebugDraw& debug, FVec3 footPosition, const DualShape& config);
 
 // The spawn collider for a DualShape: a normal Compound of a lifter sphere
 // and a capsule bumper -- the geometry Physics::CreateDualShape used to
@@ -171,7 +171,7 @@ void DrawDualShapeDebug(COM::IDebugDraw& debug, FVec3 footPosition, const DualSh
 }
 
 [[nodiscard]] auto SpawnCharacter(
-    COM::IEngine&         engine,
+    IEngine&         engine,
     AssetID               prefabHash,
     std::string_view      modelVirtualPath,
     FVec3                 spawnFootPosition,
@@ -179,14 +179,14 @@ void DrawDualShapeDebug(COM::IDebugDraw& debug, FVec3 footPosition, const DualSh
     const CharacterSetup& setup = {}) -> CharacterSpawnResult;
 
 [[nodiscard]] auto SpawnCharacter(
-    COM::IEngine&         engine,
+    IEngine&         engine,
     std::string_view      modelVirtualPath,
     FVec3                 spawnFootPosition,
     DegF                  initialYaw,
     const CharacterSetup& setup = {}) -> CharacterSpawnResult;
 
-void DestroyCharacter(COM::IEngine& engine, Entity characterEntity);
-void SwitchToFollowCamera(COM::IEngine& engine, Entity characterEntity, const CharacterSetup& setup = {});
-void RecenterFollowCamera(COM::IEngine& engine, Entity characterEntity);
+void DestroyCharacter(IEngine& engine, Entity characterEntity);
+void SwitchToFollowCamera(IEngine& engine, Entity characterEntity, const CharacterSetup& setup = {});
+void RecenterFollowCamera(IEngine& engine, Entity characterEntity);
 
 } // namespace ZHLN::Locomotion

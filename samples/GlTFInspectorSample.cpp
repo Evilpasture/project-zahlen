@@ -12,6 +12,8 @@
 #include <Camera/TargetCamera.hpp>
 #include <CommandLine/CommandLine.hpp>
 #include <Signal/CrashHandler.hpp>
+#include <Assets/AssetLibrary.hpp>
+#include <Assets/SceneResourceCache.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
@@ -21,6 +23,7 @@
 #include <Zahlen/ConfigCli.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Engine/Components.hpp>
+#include <Toolkit/SceneSpawn/SceneSpawn.hpp>
 #include <Zahlen/Engine/Clock.hpp>
 #include <FileSystem/Paths.hpp>
 #include <UI/GUI.hpp>
@@ -51,10 +54,10 @@
 namespace {
 
 struct InspectorState {
-    ZHLN::COM::IEngine*           engine = nullptr;
+    ZHLN::IEngine*           engine = nullptr;
     // The host's provider: this sample opens dropped files through it and
     // mounts their directory on it. It is not the engine's.
-    ZHLN::COM::IAssetFileProvider* files = nullptr;
+    ZHLN::IAssetFileProvider* files = nullptr;
     ZHLN::Animation::Context animCtx {};
     std::optional<ZHLN::GLTF::Document> document;
     ZHLN::GLTF::Asset             asset {};
@@ -110,7 +113,7 @@ struct InspectorState {
         }
         for (const auto& warning : doc->warnings)
             ZHLN::Log<ZHLN::LogSeverity::Warning>("glTF: {}", warning);
-        auto uploaded = ZHLN::GLTF::Upload(*engine->Assets(), *engine->Graphics(), *doc);
+        auto uploaded = ZHLN::GLTF::Upload(*ZHLN::Assets::EnsureAssetLibrary(*engine), *engine->Graphics(), engine->Simulation(), *doc);
         if (!uploaded) {
             status = "Failed to upload: " + std::string(path);
             ZHLN::Log<ZHLN::LogSeverity::Error>("{}: {}", status, uploaded.error());
@@ -118,9 +121,9 @@ struct InspectorState {
         }
         ClearModel();
         const bool animated = !doc->animations.empty();
-        spawned = engine->Assets()->Instantiate(
+        spawned = ZHLN::Assets::EnsureAssetLibrary(*engine)->Instantiate(
             uploaded->hash,
-            animated ? ZHLN::COM::PrefabSpawnFlags::Animate : ZHLN::COM::PrefabSpawnFlags::None
+            animated ? ZHLN::PrefabSpawnFlags::Animate : ZHLN::PrefabSpawnFlags::None
         );
         if (spawned.empty()) {
             status = "Failed to instantiate: " + std::string(path);
@@ -132,7 +135,7 @@ struct InspectorState {
 
         ZHLN::FVec3 bmin {-1.0f, -1.0f, -1.0f};
         ZHLN::FVec3 bmax {1.0f, 1.0f, 1.0f};
-        if (const auto b = engine->Assets()->GetPrefabBounds(uploaded->hash); b.HasValue() && b.Value().hasParts) { bmin = b.Value().min; bmax = b.Value().max; }
+        if (const auto b = ZHLN::Assets::EnsureAssetLibrary(*engine)->GetPrefabBounds(uploaded->hash); b.HasValue() && b.Value().hasParts) { bmin = b.Value().min; bmax = b.Value().max; }
         const ZHLN::FVec3 center = (bmin + bmax) * 0.5f;
         const float radius = std::max((bmax - bmin).Length() * 0.5f, 0.5f);
 
@@ -157,11 +160,11 @@ struct InspectorState {
         asset          = std::move(*uploaded);
         lastGeneration = engine->DeviceGeneration();
         status         = std::string(path);
-        ZHLN::COM::Log(engine->Logger(), "Loaded '{}' ({} entity/ies).", path, spawned.size());
+        ZHLN::Log(engine->Logger(), "Loaded '{}' ({} entity/ies).", path, spawned.size());
     }
 };
 
-void OnFileDrop(void* userdata, ZHLN::WindowID, ZHLN::COM::Span<const ZHLN::COM::FileDropView> drops) {
+void OnFileDrop(void* userdata, ZHLN::WindowID, ZHLN::COM::Span<const ZHLN::FileDropView> drops) {
     if (userdata == nullptr || drops.empty()) return;
     auto& state = *static_cast<InspectorState*>(userdata);
     const auto p = std::string_view(drops[0].sourcePath);
@@ -203,7 +206,7 @@ auto main(int argc, char* argv[]) -> int {
     ZHLN::SetupSignalHandler(crashState);
     ZHLN::TaskSystem::Scope taskScope;
 
-    auto engineRes = ZHLN::COM::CreateEngine(engineConfig);
+    auto engineRes = ZHLN::CreateEngine(engineConfig);
     if (!engineRes) {
         std::println(stderr, "Failed to initialize Engine: {}", engineRes.error());
         return EXIT_FAILURE;
@@ -239,8 +242,12 @@ auto main(int argc, char* argv[]) -> int {
 #endif
 
     // Default studio sun + floor so any dropped model reads immediately.
-    engine->Assets()->SpawnVisual(ZHLN::COM::PlaneMeshDesc {.extent = 24.0f},
-                                ZHLN::COM::MaterialConfig::Basic(ZHLN::FVec4 {0.22f, 0.24f, 0.28f, 1.0f}));
+    (void)ZHLN::Assets::EnsureSceneResourceCache(*engine);
+    ZHLN::SceneSpawner spawner(*engine);
+    spawner.Visual(
+        ZHLN::PrimitiveRecipe::Plane(24.0f), {},
+        ZHLN::MaterialConfig::Basic(ZHLN::FVec4 {0.22f, 0.24f, 0.28f, 1.0f})
+    );
     engine->Entities()->Spawn(
         ZHLN::Components::SunTagComponent {},
         ZHLN::Components::LightComponent {

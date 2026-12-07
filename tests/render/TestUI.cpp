@@ -58,7 +58,7 @@ struct SolidPayload {
 // A single-colour box, plus same-colour text so the payload carries geometry
 // even if a childless box were laid out to nothing -- the colour is what the
 // capture is asked about, and the text never is a different hue than the box.
-[[nodiscard]] auto BuildSolidBox(ZHLN::COM::IEngine& engine, const ZHLN::FVec4& color, float size) -> SolidPayload {
+[[nodiscard]] auto BuildSolidBox(ZHLN::IEngine& engine, const ZHLN::FVec4& color, float size) -> SolidPayload {
     ZHLN::HostUI hostUI(engine);
     ZHLN::GUI::Context gui(hostUI.GetFontAtlas());
     ZHLN::GUI::Frame   ui = gui.BeginFrame(ZHLN::GUI::UIInput {.viewport = engine.WindowExtent(engine.PrimaryWindow()), .dt = 1.0f / 60.0f});

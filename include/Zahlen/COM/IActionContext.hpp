@@ -22,50 +22,50 @@
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Core/COM/ArrayView.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
+#include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Input/ActionValues.hpp>
 #include <Zahlen/Input/Input.hpp>
 
 #include <cstdint>
-#include <expected>
 #include <string>
 #include <type_traits>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 
 static_assert(std::is_standard_layout_v<ActionID> && std::is_trivially_copyable_v<ActionID>);
 static_assert(std::is_standard_layout_v<ActionState> && std::is_trivially_copyable_v<ActionState>);
 static_assert(std::is_standard_layout_v<Axis2DValue> && std::is_trivially_copyable_v<Axis2DValue>);
 
-struct IActionContext : IObject {
+struct IActionContext : COM::IObject {
     // --- Action-map & binding setup -----------------------------------------
 
     // Creates or updates an action map. Supported node: ActionMapConfig.
-    virtual Result<void> ConfigureActionMap(const ChainInNode* mapChain) noexcept = 0;
-    virtual bool                       RemoveActionMap(StringView mapName) noexcept = 0;
-    [[nodiscard]] virtual bool         HasActionMap(StringView mapName) const noexcept = 0;
-    [[nodiscard]] virtual bool         IsActionMapEnabled(StringView mapName) const noexcept = 0;
-    virtual bool                       SetActionMapEnabled(StringView mapName, bool enabled) noexcept = 0;
-    virtual bool                       SetActionMapEnabledForSeat(StringView mapName, PlayerSeat seat,
+    virtual COM::Result<void> ConfigureActionMap(const COM::ChainInNode* mapChain) noexcept = 0;
+    virtual bool                       RemoveActionMap(COM::StringView mapName) noexcept = 0;
+    [[nodiscard]] virtual bool         HasActionMap(COM::StringView mapName) const noexcept = 0;
+    [[nodiscard]] virtual bool         IsActionMapEnabled(COM::StringView mapName) const noexcept = 0;
+    virtual bool                       SetActionMapEnabled(COM::StringView mapName, bool enabled) noexcept = 0;
+    virtual bool                       SetActionMapEnabledForSeat(COM::StringView mapName, PlayerSeat seat,
                                                                   bool enabled) noexcept = 0;
 
     // Creates or updates an action within a map and returns its ActionID.
     // Supported node: ActionConfig.
-    virtual Result<ActionID> ConfigureAction(const ChainInNode* actionChain) noexcept = 0;
+    virtual COM::Result<ActionID> ConfigureAction(const COM::ChainInNode* actionChain) noexcept = 0;
 
     // Appends or replaces a binding on an existing action.
-    virtual Result<void> AddBinding(StringView mapName, ActionID action, const InputBinding& binding) noexcept = 0;
-    virtual Result<void> RebindAction(StringView mapName, ActionID action, uint32_t slotIndex,
+    virtual COM::Result<void> AddBinding(COM::StringView mapName, ActionID action, const InputBinding& binding) noexcept = 0;
+    virtual COM::Result<void> RebindAction(COM::StringView mapName, ActionID action, uint32_t slotIndex,
                                       const InputBinding& binding) noexcept = 0;
-    virtual bool         ClearBindings(StringView mapName, ActionID action) noexcept = 0;
+    virtual bool         ClearBindings(COM::StringView mapName, ActionID action) noexcept = 0;
 
     virtual void SnapshotDefaults() noexcept = 0;
-    virtual bool ResetActionMapToDefaults(StringView mapName) noexcept = 0;
+    virtual bool ResetActionMapToDefaults(COM::StringView mapName) noexcept = 0;
     virtual void ResetAllToDefaults() noexcept = 0;
 
     // Multi-seat routing configuration. Supported node: InputRoutingConfig.
-    virtual void                               ConfigureRouting(const ChainInNode* routingChain) noexcept = 0;
+    virtual void                               ConfigureRouting(const COM::ChainInNode* routingChain) noexcept = 0;
     [[nodiscard]] virtual InputRoutingConfig   GetRouting() const noexcept = 0;
 
     // --- Virtual actions ----------------------------------------------------
@@ -113,104 +113,53 @@ struct IActionContext : IObject {
 
     virtual void BeginBindingCapture(PlayerSeat seat, bool captureAxes, KeyCode cancelKey) noexcept = 0;
     virtual void CancelBindingCapture() noexcept = 0;
-    [[nodiscard]] virtual Option<InputBinding> TakeCapturedBinding() noexcept = 0;
+    [[nodiscard]] virtual COM::Option<InputBinding> TakeCapturedBinding() noexcept = 0;
     [[nodiscard]] virtual BindingCaptureStatus CaptureStatus() const noexcept = 0;
 
     // Exact serialized UTF-8 bytes (no trailing NUL) returned as a refcounted
     // array view owned by the engine DSO.
-    [[nodiscard]] virtual IArrayView<char>* SerializeBindingsRaw() const noexcept = 0;
+    [[nodiscard]] virtual COM::IArrayView<char>* ExportBindings() const noexcept = 0;
 
-    [[nodiscard]] auto SerializeBindingsView() const noexcept -> Ref<IArrayView<char>> {
-        return AdoptArrayView<char>(SerializeBindingsRaw());
+    [[nodiscard]] auto SerializeBindingsView() const noexcept -> COM::Ref<COM::IArrayView<char>> {
+        return COM::AdoptArrayView<char>(ExportBindings());
     }
 
     [[nodiscard]] auto SerializeBindings() const -> std::string {
-        return CollectStringView(SerializeBindingsRaw());
+        return COM::CollectStringView(ExportBindings());
     }
-    virtual Result<void> DeserializeBindings(StringView text) noexcept = 0;
+    virtual COM::Result<void> DeserializeBindings(COM::StringView text) noexcept = 0;
 
-    // --- Ergonomics & derived reads: not in the vtable ----------------------
+    // --- Inline bridge: compiled in the consumer's TU, never on the wire -----
 
-    [[nodiscard]] auto TryCreateActionMap(StringView name, int32_t priority = 0, bool enabled = true) noexcept
-        -> Result<void> {
-        return ConfigureActionMap(InChain(ActionMapConfig {
-            .name     = String64(std::string_view(name)),
-            .priority = priority,
-            .enabled  = enabled,
-        }));
+    [[nodiscard]] auto ConfigureActionMap(const ActionMapConfig& config) noexcept -> COM::Result<void> {
+        return ConfigureActionMap(COM::InChain(config));
     }
 
-    auto CreateActionMap(StringView name, int32_t priority = 0, bool enabled = true) noexcept -> bool {
-        return TryCreateActionMap(name, priority, enabled).HasValue();
+    [[nodiscard]] auto ConfigureAction(const ActionConfig& config) noexcept -> COM::Result<ActionID> {
+        return ConfigureAction(COM::InChain(config));
     }
 
-    [[nodiscard]] auto TryAddAction(StringView mapName, StringView actionName, ActionKind kind = ActionKind::Digital,
-                                    Span<const InputBinding> bindings = {}) noexcept -> Result<ActionID> {
-        return ConfigureAction(InChain(ActionConfig {
-            .mapName         = String64(std::string_view(mapName)),
-            .actionName      = String64(std::string_view(actionName)),
-            .kind            = kind,
-            .replaceBindings = true,
-            .bindings        = bindings.data,
-            .bindingCount    = static_cast<uint32_t>(bindings.size),
-        }));
-    }
-
-    auto AddAction(StringView mapName, StringView actionName, ActionKind kind = ActionKind::Digital,
-                   Span<const InputBinding> bindings = {}) noexcept -> ActionID {
-        return TryAddAction(mapName, actionName, kind, bindings).ValueOr(ActionID {});
-    }
-
-    void SetRoutingPolicy(SeatRoutingPolicy policy) noexcept {
-        InputRoutingConfig current = GetRouting();
-        current.policy             = policy;
-        ConfigureRouting(InChain(current));
-    }
-
-    [[nodiscard]] auto RoutingPolicy() const noexcept -> SeatRoutingPolicy {
-        return GetRouting().policy;
-    }
-
-    auto SetKeyboardMouseSeat(PlayerSeat seat, bool enabled) noexcept -> bool {
-        if (!seat.IsValid()) return false;
-        InputRoutingConfig current = GetRouting();
-        if (enabled) {
-            current.keyboardMouseSeatMask.Set(seat);
-        } else {
-            current.keyboardMouseSeatMask.Clear(seat);
-        }
-        ConfigureRouting(InChain(current));
-        return true;
-    }
-
-    [[nodiscard]] auto ActionDown(ActionID id, PlayerSeat seat = kPrimarySeat) const noexcept -> bool {
-        return Action(id, seat).down;
-    }
-
-    [[nodiscard]] auto ActionPressed(ActionID id, PlayerSeat seat = kPrimarySeat) const noexcept -> bool {
-        return Action(id, seat).pressed;
-    }
-
-    [[nodiscard]] auto ActionHeld(ActionID id, PlayerSeat seat = kPrimarySeat) const noexcept -> bool {
-        return Action(id, seat).held;
-    }
-
-    [[nodiscard]] auto ActionReleased(ActionID id, PlayerSeat seat = kPrimarySeat) const noexcept -> bool {
-        return Action(id, seat).released;
-    }
-
-    [[nodiscard]] auto ActionAxis1D(ActionID id, PlayerSeat seat = kPrimarySeat) const noexcept -> float {
-        return Action(id, seat).x;
-    }
-
-    [[nodiscard]] auto ActionAxis2D(ActionID id, PlayerSeat seat = kPrimarySeat) const noexcept -> Axis2DValue {
-        return Action(id, seat).Value2D();
+    void ConfigureRouting(const InputRoutingConfig& config) noexcept {
+        ConfigureRouting(COM::InChain(config));
     }
 
 protected:
     ~IActionContext() = default;
 };
 
-static_assert(AuditInterfaceABI<IActionContext>(), "IActionContext violates the COM ABI rules.");
+static_assert(COM::AuditInterfaceABI<IActionContext>(), "IActionContext violates the COM ABI rules.");
+
+} // namespace ZHLN
+
+namespace ZHLN::COM {
+
+template <>
+struct InterfaceContract<IActionContext> {
+    [[nodiscard]] static consteval auto Hash() noexcept -> uint64_t {
+        return CombinedContractHash<
+            IActionContext,
+            IArrayView<char>>();
+    }
+};
 
 } // namespace ZHLN::COM

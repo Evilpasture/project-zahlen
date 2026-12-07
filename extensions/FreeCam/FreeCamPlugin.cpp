@@ -9,7 +9,6 @@
 #include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
-#include <Zahlen/COM/PluginServices.hpp>
 #include <new>
 #include <type_traits>
 
@@ -17,12 +16,12 @@ namespace {
 
 using namespace ZHLN;
 
-class FreeCamPlugin final : public COM::Implements<FreeCamPlugin, COM::IAppLayer> {
+class FreeCamPlugin final : public COM::Implements<FreeCamPlugin, IAppLayer> {
   public:
     constexpr FreeCamPlugin(FreeCam::Component config, bool customConfig) noexcept
         : _config(config), _customConfig(customConfig) {}
 
-    auto OnStart(COM::IEngine* engine) noexcept -> COM::Result<void> override {
+    auto OnStart(IEngine* engine) noexcept -> COM::Result<void> override {
         if (engine == nullptr) {
             return COM::Error::NullArgument;
         }
@@ -35,11 +34,11 @@ class FreeCamPlugin final : public COM::Implements<FreeCamPlugin, COM::IAppLayer
         return COM::Success;
     }
 
-    auto OnTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnBeforeRender(COM::IEngine* engine, float dt) noexcept -> COM::Result<void> override {
+    auto OnBeforeRender(IEngine* engine, float dt) noexcept -> COM::Result<void> override {
         if (engine == nullptr) {
             return COM::Error::NullArgument;
         }
@@ -52,11 +51,11 @@ class FreeCamPlugin final : public COM::Implements<FreeCamPlugin, COM::IAppLayer
         return COM::Success;
     }
 
-    auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    void OnStop(COM::IEngine* engine) noexcept override {
+    void OnStop(IEngine* engine) noexcept override {
         if (engine != nullptr) {
             if (auto* entities = engine->Entities()) {
                 FreeCam::Detach(*entities);
@@ -77,16 +76,11 @@ namespace ZHLN::COM {
 ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
     FreeCam::Component knobs {};
     bool               hasKnobs = false;
-    [[maybe_unused]] PluginServices services {};
-    const auto         checked  = DispatchInChain<FreeCam::Component, PluginServices>(
+    const auto         checked  = DispatchInChain<FreeCam::Component>(
         config,
-        [&]<typename T>(const T& value) noexcept {
-            if constexpr (std::is_same_v<T, PluginServices>) {
-                services = value;
-            } else {
-                knobs    = value;
-                hasKnobs = true;
-            }
+        [&](const FreeCam::Component& value) noexcept {
+            knobs    = value;
+            hasKnobs = true;
         });
     if (!checked.HasValue()) {
         return checked.Error();

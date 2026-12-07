@@ -12,11 +12,11 @@
 namespace ZHLN::BSP {
 
 struct ResolvedSourceMaterial {
-    COM::MaterialConfig                                    config = COM::MaterialConfig::Basic();
-    std::optional<COM::MaterialBakedLightingDesc>          bakedLighting {};
-    std::optional<COM::MaterialEnvironmentReflectionDesc>  envReflection {};
+    MaterialConfig                                    config = MaterialConfig::Basic();
+    std::optional<Material::BakedLighting>          bakedLighting {};
+    std::optional<Material::EnvironmentReflection>  envReflection {};
 
-    [[nodiscard]] auto Create(COM::IGraphicsDevice& graphics) const noexcept -> COM::Result<MaterialID> {
+    [[nodiscard]] auto Create(IGraphicsDevice& graphics) const noexcept -> COM::Result<MaterialID> {
         std::array<COM::ChainInNode, 3> nodes {};
         size_t                          count = 0;
         const auto                      push  = [&]<COM::ChainPayload T>(const T& payload) noexcept {

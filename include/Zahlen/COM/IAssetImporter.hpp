@@ -18,6 +18,7 @@
 #include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
+#include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
@@ -26,7 +27,7 @@
 #include <cstdint>
 #include <type_traits>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 
 // Generic import options accepted via COM::InChain by IAssetImporter plugins.
 // Format-specific plugins may also accept their own POD chain nodes alongside
@@ -38,40 +39,44 @@ struct AssetImportOptions {
 
 static_assert(std::is_standard_layout_v<AssetImportOptions> && std::is_trivially_copyable_v<AssetImportOptions>);
 
-struct IAssetImporter : IObject {
+struct IAssetImporter : COM::IObject {
     // Short lowercase identifier for the format handled by this plugin
     // (e.g. "gltf", "bsp").
-    [[nodiscard]] virtual StringView FormatName() const noexcept = 0;
+    [[nodiscard]] virtual COM::StringView FormatName() const noexcept = 0;
 
     // Decode raw format bytes, resolve any external dependencies through
-    // `files`, upload GPU meshes/materials/textures through `graphics`, register
-    // the prefab(s) under `virtualPath` in `assets`, and return the primary
-    // prefab hash. Optional format/upload parameters arrive via `options` (a
-    // COM::ChainInNode chain).
+    // `files`, upload GPU meshes/materials/textures through `graphics`, create
+    // optional physics triangle-mesh colliders through `simulation` (may be
+    // null when colliders are not requested), register the prefab(s) under
+    // `virtualPath` in `assets`, and return the primary prefab hash. Optional
+    // format/upload parameters arrive via `options` (a COM::ChainInNode chain).
     //
     // The answer is AssetImportError: "these bytes are not this format" and "the
     // device refused the texture" are different facts and both cross as
     // themselves. Nothing is logged on this path.
-    [[nodiscard]] virtual Result<uint64_t, AssetImportError> LoadFromBytes(
+    [[nodiscard]] virtual COM::Result<uint64_t, AssetImportError> LoadFromBytes(
         IAssetFileProvider*   files,
         IAssetLibrary*        assets,
         IGraphicsDevice*      graphics,
-        Span<const std::byte> bytes,
-        StringView            virtualPath,
-        const ChainInNode*    options
+        ISimulation*          simulation,
+        COM::Span<const std::byte> bytes,
+        COM::StringView            virtualPath,
+        const COM::ChainInNode*    options
     ) noexcept = 0;
 
     // Read a format asset strictly from `virtualPath` (and any relative
-    // dependencies) through `files`, upload GPU resources, register the
-    // prefab(s) in `assets`, and return the primary prefab hash. Importers
-    // must never touch the OS filesystem directly, and never ask the engine for
-    // a file it does not have.
-    [[nodiscard]] virtual Result<uint64_t, AssetImportError> LoadFromVirtualPath(
+    // dependencies) through `files`, upload GPU resources, create optional
+    // collision shapes through `simulation` (may be null when colliders are
+    // disabled), register the prefab(s) in `assets`, and return the primary
+    // prefab hash. Importers never touch the OS filesystem directly, and never
+    // query `graphics` for `ISimulation`.
+    [[nodiscard]] virtual COM::Result<uint64_t, AssetImportError> LoadFromVirtualPath(
         IAssetFileProvider* files,
         IAssetLibrary*      assets,
         IGraphicsDevice*    graphics,
-        StringView          virtualPath,
-        const ChainInNode*  options
+        ISimulation*        simulation,
+        COM::StringView          virtualPath,
+        const COM::ChainInNode*  options
     ) noexcept = 0;
 
     // Unload every TextureID created and owned by this importer instance. Call
@@ -85,25 +90,27 @@ struct IAssetImporter : IObject {
         IAssetFileProvider*   files,
         IAssetLibrary*        assets,
         IGraphicsDevice*      graphics,
-        Span<const std::byte> bytes,
-        StringView            virtualPath
-    ) noexcept -> Result<uint64_t, AssetImportError> {
-        return LoadFromBytes(files, assets, graphics, bytes, virtualPath, nullptr);
+        ISimulation*          simulation,
+        COM::Span<const std::byte> bytes,
+        COM::StringView            virtualPath
+    ) noexcept -> COM::Result<uint64_t, AssetImportError> {
+        return LoadFromBytes(files, assets, graphics, simulation, bytes, virtualPath, nullptr);
     }
 
     [[nodiscard]] auto LoadFromVirtualPath(
         IAssetFileProvider* files,
         IAssetLibrary*      assets,
         IGraphicsDevice*    graphics,
-        StringView          virtualPath
-    ) noexcept -> Result<uint64_t, AssetImportError> {
-        return LoadFromVirtualPath(files, assets, graphics, virtualPath, nullptr);
+        ISimulation*        simulation,
+        COM::StringView          virtualPath
+    ) noexcept -> COM::Result<uint64_t, AssetImportError> {
+        return LoadFromVirtualPath(files, assets, graphics, simulation, virtualPath, nullptr);
     }
 
   protected:
     ~IAssetImporter() = default;
 };
 
-static_assert(AuditInterfaceABI<IAssetImporter>(), "IAssetImporter violates the COM ABI rules.");
+static_assert(COM::AuditInterfaceABI<IAssetImporter>(), "IAssetImporter violates the COM ABI rules.");
 
-} // namespace ZHLN::COM
+} // namespace ZHLN

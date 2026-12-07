@@ -4,9 +4,12 @@
 #pragma once
 
 #include <Zahlen/Core/Defer.hpp>
+#include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Core/Math.hpp>
 #include <Zahlen/Core/PageVector.hpp>
 #include <Zahlen/Core/Pages.hpp>
+#include <Zahlen/Core/Reflection/CanonicalName.hpp>
+#include <Zahlen/Core/Reflection/LayoutHash.hpp>
 #include <Zahlen/Core/Reflection/TypeKey.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Threading/Mutex.hpp>
@@ -17,12 +20,14 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <memory_resource>
 #include <new>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <thread>
 #include <type_traits>
 #include <utility>
@@ -35,24 +40,43 @@ class EventReader;
 template <typename T>
 class EventWriter;
 
-// Page-slab-backed typed ECS event bus.
+// Standard-layout, trivially copyable event types share one unified page-aligned
+// byte channel across internal typed C++ publishers/readers and raw COM ABI
+// publishers/readers (regardless of which side opens the channel first).
+template <typename T>
+inline constexpr bool IsByteEvent = std::is_standard_layout_v<T> && std::is_trivially_copyable_v<T>;
+
+enum class RawEventStatus : uint8_t {
+    Ok = 0,
+    InvalidArgument,
+    LayoutMismatch,
+};
+
+struct RawEventReadResult {
+    RawEventStatus             status = RawEventStatus::Ok;
+    std::span<const std::byte> bytes {};
+};
+
+// Page-slab-backed, double-buffered ECS event bus shared between core C++
+// systems and the COM IEventBus adapter.
 //
 // Design:
-//   * Channel descriptors are bump-allocated from page-aligned slabs. Each
-//     typed channel owns two PageVectors (`primary` and `scratch`); vector
-//     lifetime/move semantics live in that reusable core primitive, not here.
-//     The default memory resource maps OS pages; callers can supply a resource
-//     to observe or customize all bus-owned allocations without examining the
-//     buffers or changing the event API.
-//   * Zero steady-state allocation across frames and `Drain<T>()`: draining swaps
-//     `primary` with `scratch`, visits the captured events while allowing re-entrant
-//     `Push<T>()` calls to land cleanly in the fresh `primary` buffer, destroys the
-//     visited payloads, and retains both page mappings for reuse on future frames.
+//   * Channel descriptors are bump-allocated from page-aligned slabs. Every
+//     channel maintains a pending write buffer (`primary`) guarded by a
+//     per-channel write mutex, plus a committed front read buffer (`committed`)
+//     populated atomically at frame boundaries via `SwapBuffers()`.
+//   * POD event types (`IsByteEvent<T>`) use a single `ByteChannel` backed by
+//     page-aligned `PageVector<std::byte>` (automatically satisfying every
+//     alignment up to OS page size, e.g. 32/64-byte SIMD events) keyed by
+//     `Reflect::TypeKey<T>() == Hash64(CanonicalTypeName<T>())`. Non-POD C++
+//     events use `TypedChannel<T>` and reject raw COM byte access cleanly.
+//   * Zero steady-state allocation across frames and `Drain<T>()`: swapping
+//     flips `primary` <-> `committed` and clears the new `primary` while
+//     retaining both mapped page allocations.
 //   * Lock-free channel directory reads: channel nodes live at permanent slab
-//     addresses in an atomic prepend-only intrusive list. `View<T>()` and
-//     warm `Push<T>()` lookups never acquire a mutex; checked writers take a
-//     read lease, so `Clear()` and moves wait for their in-flight operations.
-//     `SystemGraph` can run writers for distinct event types concurrently.
+//     addresses in an atomic prepend-only intrusive list. Readers walk
+//     `committed` with zero contention against concurrent multi-threaded
+//     publishers appending to `primary`.
 class EventBus {
   public:
     // The supplied resource must return memory aligned to GetPageSize() for
@@ -88,7 +112,11 @@ class EventBus {
         requires std::copy_constructible<T>
     void Push(const T& event) {
         static_assert(std::is_object_v<T> && !std::is_const_v<T>, "Event types must be non-const value types");
-        EnsureChannel<T>().Emplace(event);
+        if constexpr (IsByteEvent<T>) {
+            EnsureTypedByteChannel<T>().AppendBytes(std::addressof(event), 1);
+        } else {
+            EnsureTypedChannel<T>().Emplace(event);
+        }
     }
 
     template <typename T>
@@ -97,14 +125,22 @@ class EventBus {
         requires(!std::is_lvalue_reference_v<T>)
     {
         static_assert(std::is_object_v<T> && !std::is_const_v<T>, "Event types must be non-const value types");
-        EnsureChannel<T>().Emplace(std::move(event));
+        if constexpr (IsByteEvent<T>) {
+            EnsureTypedByteChannel<T>().AppendBytes(std::addressof(event), 1);
+        } else {
+            EnsureTypedChannel<T>().Emplace(std::move(event));
+        }
     }
 
     template <typename T, typename... Args>
         requires std::constructible_from<T, Args...>
     auto Emplace(Args&&... args) -> T& {
         static_assert(std::is_object_v<T> && !std::is_const_v<T>, "Event types must be non-const value types");
-        return EnsureChannel<T>().Emplace(std::forward<Args>(args)...);
+        if constexpr (IsByteEvent<T>) {
+            return EnsureTypedByteChannel<T>().template EmplaceAs<T>(std::forward<Args>(args)...);
+        } else {
+            return EnsureTypedChannel<T>().Emplace(std::forward<Args>(args)...);
+        }
     }
 
     template <typename T>
@@ -114,17 +150,63 @@ class EventBus {
         if (events.empty()) {
             return;
         }
-        EnsureChannel<T>().AppendRange(events);
+        if constexpr (IsByteEvent<T>) {
+            EnsureTypedByteChannel<T>().AppendBytes(events.data(), events.size());
+        } else {
+            EnsureTypedChannel<T>().AppendRange(events);
+        }
     }
 
-    // Pending events of type `T` in push order (empty if none are queued).
+    // Committed (front-buffer) events of type `T` in publish order (promoted
+    // by `SwapBuffers()`). Safe to read concurrently with `Push`/`PublishRaw`.
     template <typename T>
     [[nodiscard]] auto View() const noexcept -> std::span<const T> {
         static_assert(std::is_object_v<T> && !std::is_const_v<T>, "Event types must be non-const value types");
-        if (const auto* channel = FindChannel<T>()) {
-            return channel->View();
+        if constexpr (IsByteEvent<T>) {
+            if (const auto* channel = FindByteChannelTyped<T>()) {
+                return channel->template CommittedAs<T>();
+            }
+            return {};
+        } else {
+            if (const auto* channel = FindTypedChannel<T>()) {
+                return channel->View();
+            }
+            return {};
         }
-        return {};
+    }
+
+    // Unswapped (back-buffer) events of type `T` queued since the last swap.
+    // Call only when no concurrent publisher is modifying `T`.
+    template <typename T>
+    [[nodiscard]] auto PendingView() const noexcept -> std::span<const T> {
+        static_assert(std::is_object_v<T> && !std::is_const_v<T>, "Event types must be non-const value types");
+        if constexpr (IsByteEvent<T>) {
+            if (const auto* channel = FindByteChannelTyped<T>()) {
+                return channel->template PendingAs<T>();
+            }
+            return {};
+        } else {
+            if (const auto* channel = FindTypedChannel<T>()) {
+                return channel->PendingView();
+            }
+            return {};
+        }
+    }
+
+    template <typename T>
+    [[nodiscard]] auto PendingCount() const noexcept -> size_t {
+        static_assert(std::is_object_v<T> && !std::is_const_v<T>, "Event types must be non-const value types");
+        if constexpr (IsByteEvent<T>) {
+            if (const auto* channel = FindByteChannelTyped<T>()) {
+                return channel->PendingCount();
+            }
+            return 0;
+        } else {
+            if (const auto* channel = FindTypedChannel<T>()) {
+                return channel->PendingCount();
+            }
+            return 0;
+        }
     }
 
     template <typename T>
@@ -143,31 +225,119 @@ class EventBus {
     template <typename T>
     [[nodiscard]] auto Writer() -> EventWriter<T>;
 
-    // Visits every currently pending event of type `T` in push order and consumes
-    // them while retaining the channel's mapped pages for reuse. Events pushed
-    // re-entrantly from inside `fn` land in the next batch rather than invalidating
-    // or disappearing during the current walk.
+    // Visits every pending (back-buffer) event of type `T` in push order and
+    // consumes them while retaining mapped pages for reuse. Events pushed
+    // re-entrantly from inside `fn` land in the fresh `primary` buffer.
     template <typename T, typename Fn>
     auto Drain(Fn&& fn) -> size_t {
         static_assert(std::is_object_v<T> && !std::is_const_v<T>, "Event types must be non-const value types");
-        auto* channel = FindChannel<T>();
-        if (channel == nullptr) {
-            return 0;
+        if constexpr (IsByteEvent<T>) {
+            auto* channel = FindByteChannelTyped<T>();
+            return channel != nullptr ? channel->template DrainAs<T>(std::forward<Fn>(fn)) : 0;
+        } else {
+            auto* channel = FindTypedChannel<T>();
+            return channel != nullptr ? channel->Drain(std::forward<Fn>(fn)) : 0;
         }
-        return channel->Drain(std::forward<Fn>(fn));
     }
 
-    // Clears pending events for `T` while keeping its mapped page buffers warm.
+    // --- Raw schema-checked byte API (used by the COM IEventBus adapter) -----
+
+    [[nodiscard]] auto EnsureRawChannel(
+        std::string_view typeName, uint32_t size, uint32_t alignment, uint64_t layoutHash
+    ) noexcept -> RawEventStatus {
+        ByteChannel* channel = nullptr;
+        return GetOrCreateRawChannel(typeName, size, alignment, layoutHash, channel);
+    }
+
+    [[nodiscard]] auto PublishRaw(
+        std::string_view typeName, uint32_t size, uint32_t alignment, uint64_t layoutHash, const void* payload
+    ) noexcept -> RawEventStatus {
+        if (payload == nullptr) {
+            return RawEventStatus::InvalidArgument;
+        }
+        ByteChannel*         channel = nullptr;
+        const RawEventStatus st      = GetOrCreateRawChannel(typeName, size, alignment, layoutHash, channel);
+        if (st != RawEventStatus::Ok) {
+            return st;
+        }
+        channel->AppendBytes(payload, 1);
+        return RawEventStatus::Ok;
+    }
+
+    [[nodiscard]] auto PublishBatchRaw(
+        std::string_view           typeName,
+        uint32_t                   size,
+        uint32_t                   alignment,
+        uint64_t                   layoutHash,
+        std::span<const std::byte> payloads,
+        uint32_t                   count
+    ) noexcept -> RawEventStatus {
+        if (count == 0) {
+            return EnsureRawChannel(typeName, size, alignment, layoutHash);
+        }
+        if (payloads.data() == nullptr || payloads.size() != static_cast<size_t>(size) * static_cast<size_t>(count)) {
+            return RawEventStatus::InvalidArgument;
+        }
+        ByteChannel*         channel = nullptr;
+        const RawEventStatus st      = GetOrCreateRawChannel(typeName, size, alignment, layoutHash, channel);
+        if (st != RawEventStatus::Ok) {
+            return st;
+        }
+        channel->AppendBytes(payloads.data(), count);
+        return RawEventStatus::Ok;
+    }
+
+    [[nodiscard]] auto ReadEventsRaw(
+        std::string_view typeName, uint32_t size, uint32_t alignment, uint64_t layoutHash
+    ) const noexcept -> RawEventReadResult {
+        if (!ValidRawSchemaArgs(typeName, size, alignment, layoutHash)) {
+            return {.status = RawEventStatus::InvalidArgument};
+        }
+        const ChannelNode* node = FindNodeByKey(Hash64(typeName));
+        if (node == nullptr) {
+            return {.status = RawEventStatus::Ok, .bytes = {}};
+        }
+        if (!SchemaMatches(*node, typeName, size, alignment, layoutHash)) {
+            return {.status = RawEventStatus::LayoutMismatch};
+        }
+        return {.status = RawEventStatus::Ok, .bytes = static_cast<const ByteChannel*>(node)->CommittedBytes()};
+    }
+
+    // Promotes every channel's pending write buffer into its committed read
+    // buffer and clears the write buffer (retaining mapped pages). No-op while
+    // `SetSwapBlocked(true)` is active (re-entrant plugin calls during a frame).
+    void SwapBuffers() noexcept {
+        if (_swapBlocked.load(std::memory_order::acquire)) {
+            return;
+        }
+        SwapBuffersForFrame();
+    }
+
+    // Unconditional frame-boundary flip invoked by Engine::EvaluateInput after
+    // flushing same-frame input events, before physics / system graphs run.
+    void SwapBuffersForFrame() noexcept {
+        for (ChannelNode* node = _head.load(std::memory_order::acquire); node != nullptr;
+             node              = node->next.load(std::memory_order::acquire)) {
+            node->swapBuffersFn(node);
+        }
+    }
+
+    void SetSwapBlocked(bool blocked) noexcept {
+        _swapBlocked.store(blocked, std::memory_order::release);
+    }
+
+    // Clears both pending and committed events for `T` while keeping mapped
+    // page buffers warm.
     template <typename T>
     void ClearChannel() noexcept {
         static_assert(std::is_object_v<T> && !std::is_const_v<T>, "Event types must be non-const value types");
-        if (auto* channel = FindChannel<T>()) {
-            channel->ClearEvents();
+        if (auto* node = FindNodeByKey(Reflect::TypeKey<T>())) {
+            node->clearEventsFn(node);
         }
     }
 
-    // Clears pending events across every registered channel while retaining all
-    // channel descriptors and mapped page buffers for zero-allocation frame reuse.
+    // Clears both pending and committed events across every registered channel
+    // while retaining all channel descriptors and mapped page buffers.
     void ClearEvents() noexcept {
         for (ChannelNode* node = _head.load(std::memory_order::acquire); node != nullptr;
              node              = node->next.load(std::memory_order::acquire)) {
@@ -339,56 +509,242 @@ class EventBus {
     };
 
     struct ChannelNode {
-        uint64_t                  typeKey       = 0;
+        uint64_t                  typeKey          = 0;
+        std::string_view          typeName {};
+        uint32_t                  elementSize      = 0;
+        uint32_t                  elementAlignment = 0;
+        uint64_t                  layoutHash       = 0;
+        bool                      byteCompatible   = false;
         std::atomic<ChannelNode*> next {nullptr};
         void (*destroyFn)(ChannelNode*) noexcept     = nullptr;
         void (*clearEventsFn)(ChannelNode*) noexcept = nullptr;
+        void (*swapBuffersFn)(ChannelNode*) noexcept = nullptr;
+    };
+
+    // Unified page-aligned byte channel used for every standard-layout,
+    // trivially copyable event type (`IsByteEvent<T>`) and every raw COM event.
+    // PageAllocator<std::byte> returns OS-page-aligned memory (>= alignof(T)
+    // for all alignments up to GetPageSize()), so SIMD-aligned events satisfy
+    // alignment without any separate allocator wrapper.
+    struct ByteChannel final : ChannelNode {
+        mutable Mutex         writeMutex {};
+        PageVector<std::byte> primary;
+        PageVector<std::byte> committed;
+        PageVector<std::byte> scratch;
+        bool                  draining = false;
+
+        ByteChannel(
+            uint64_t                   key,
+            std::string_view           name,
+            uint32_t                   size,
+            uint32_t                   alignment,
+            uint64_t                   hash,
+            std::pmr::memory_resource* pages
+        ) noexcept:
+            primary(pages), committed(pages), scratch(pages) {
+            typeKey          = key;
+            typeName         = name;
+            elementSize      = size;
+            elementAlignment = alignment;
+            layoutHash       = hash;
+            byteCompatible   = true;
+            destroyFn        = &DestroySelf;
+            clearEventsFn    = &ClearSelf;
+            swapBuffersFn    = &SwapSelf;
+        }
+
+        void AppendBytes(const void* src, size_t count) {
+            if (count == 0) {
+                return;
+            }
+            const size_t totalBytes = count * static_cast<size_t>(elementSize);
+            MutexGuard   guard(writeMutex);
+            const size_t offset = primary.size();
+            primary.resize(offset + totalBytes);
+            std::memcpy(primary.data() + offset, src, totalBytes);
+        }
+
+        template <typename T, typename... Args>
+        auto EmplaceAs(Args&&... args) -> T& {
+            MutexGuard   guard(writeMutex);
+            const size_t offset = primary.size();
+            primary.resize(offset + sizeof(T));
+            return *::new (primary.data() + offset) T(std::forward<Args>(args)...);
+        }
+
+        [[nodiscard]] auto CommittedBytes() const noexcept -> std::span<const std::byte> {
+            return committed.empty() ? std::span<const std::byte> {} : committed.view();
+        }
+
+        template <typename T>
+        [[nodiscard]] auto CommittedAs() const noexcept -> std::span<const T> {
+            if (committed.empty()) {
+                return {};
+            }
+            return std::span<const T>(reinterpret_cast<const T*>(committed.data()), committed.size() / sizeof(T));
+        }
+
+        template <typename T>
+        [[nodiscard]] auto PendingAs() const noexcept -> std::span<const T> {
+            if (primary.empty()) {
+                return {};
+            }
+            return std::span<const T>(reinterpret_cast<const T*>(primary.data()), primary.size() / sizeof(T));
+        }
+
+        [[nodiscard]] auto PendingCount() const noexcept -> size_t {
+            MutexGuard guard(writeMutex);
+            return elementSize != 0 ? primary.size() / static_cast<size_t>(elementSize) : 0;
+        }
+
+        void SwapBuffers() noexcept {
+            MutexGuard guard(writeMutex);
+            primary.swap(committed);
+            primary.clear();
+        }
+
+        void ClearEvents() noexcept {
+            MutexGuard guard(writeMutex);
+            primary.clear();
+            committed.clear();
+        }
+
+        template <typename T, typename Fn>
+        auto DrainAs(Fn&& fn) -> size_t {
+            bool useScratch = false;
+            PageVector<std::byte> nested {primary.resource()};
+            {
+                MutexGuard guard(writeMutex);
+                if (primary.empty()) {
+                    return 0;
+                }
+                if (!draining) {
+                    draining   = true;
+                    useScratch = true;
+                    primary.swap(scratch);
+                } else {
+                    primary.swap(nested);
+                }
+            }
+
+            if (useScratch) {
+                ZHLN::defer _([&]() noexcept {
+                    scratch.clear();
+                    MutexGuard guard(writeMutex);
+                    draining = false;
+                });
+                const size_t count = scratch.size() / sizeof(T);
+                auto*        items = reinterpret_cast<T*>(scratch.data());
+                for (size_t i = 0; i < count; ++i) {
+                    fn(items[i]);
+                }
+                return count;
+            }
+
+            const size_t count = nested.size() / sizeof(T);
+            auto*        items = reinterpret_cast<T*>(nested.data());
+            for (size_t i = 0; i < count; ++i) {
+                fn(items[i]);
+            }
+            return count;
+        }
+
+        static void DestroySelf(ChannelNode* base) noexcept {
+            std::destroy_at(static_cast<ByteChannel*>(base));
+        }
+
+        static void ClearSelf(ChannelNode* base) noexcept {
+            static_cast<ByteChannel*>(base)->ClearEvents();
+        }
+
+        static void SwapSelf(ChannelNode* base) noexcept {
+            static_cast<ByteChannel*>(base)->SwapBuffers();
+        }
     };
 
     template <typename T>
     struct TypedChannel final : ChannelNode {
+        mutable Mutex writeMutex {};
         PageVector<T> primary;
+        PageVector<T> committed;
         PageVector<T> scratch;
         bool          draining = false;
 
-        explicit TypedChannel(uint64_t key, std::pmr::memory_resource* pages) noexcept: primary(pages), scratch(pages) {
-            typeKey       = key;
-            destroyFn     = &DestroySelf;
-            clearEventsFn = &ClearSelf;
+        explicit TypedChannel(uint64_t key, std::pmr::memory_resource* pages) noexcept:
+            primary(pages), committed(pages), scratch(pages) {
+            typeKey          = key;
+            typeName         = Reflect::CanonicalTypeName<T>();
+            elementSize      = static_cast<uint32_t>(sizeof(T));
+            elementAlignment = static_cast<uint32_t>(alignof(T));
+            layoutHash       = 0;
+            byteCompatible   = false;
+            destroyFn        = &DestroySelf;
+            clearEventsFn    = &ClearSelf;
+            swapBuffersFn    = &SwapSelf;
         }
 
         template <typename... Args>
         auto Emplace(Args&&... args) -> T& {
+            MutexGuard guard(writeMutex);
             return primary.emplace_back(std::forward<Args>(args)...);
         }
 
         void AppendRange(std::span<const T> events)
             requires std::copy_constructible<T>
         {
+            MutexGuard guard(writeMutex);
             primary.append(events);
         }
 
         [[nodiscard]] auto View() const noexcept -> std::span<const T> {
+            return committed.empty() ? std::span<const T> {} : committed.view();
+        }
+
+        [[nodiscard]] auto PendingView() const noexcept -> std::span<const T> {
             return primary.empty() ? std::span<const T> {} : primary.view();
         }
 
-        void ClearEvents() noexcept {
+        [[nodiscard]] auto PendingCount() const noexcept -> size_t {
+            MutexGuard guard(writeMutex);
+            return primary.size();
+        }
+
+        void SwapBuffers() noexcept {
+            MutexGuard guard(writeMutex);
+            primary.swap(committed);
             primary.clear();
+        }
+
+        void ClearEvents() noexcept {
+            MutexGuard guard(writeMutex);
+            primary.clear();
+            committed.clear();
         }
 
         template <typename Fn>
         auto Drain(Fn&& fn) -> size_t {
-            if (primary.empty()) {
-                return 0;
+            bool          useScratch = false;
+            PageVector<T> nested {primary.resource()};
+            {
+                MutexGuard guard(writeMutex);
+                if (primary.empty()) {
+                    return 0;
+                }
+                if (!draining) {
+                    draining   = true;
+                    useScratch = true;
+                    primary.swap(scratch);
+                } else {
+                    primary.swap(nested);
+                }
             }
 
-            if (!draining) {
-                draining = true;
+            if (useScratch) {
                 ZHLN::defer _([&]() noexcept {
                     scratch.clear();
+                    MutexGuard guard(writeMutex);
                     draining = false;
                 });
-                primary.swap(scratch);
                 const size_t drained = scratch.size();
                 for (size_t i = 0; i < drained; ++i) {
                     fn(scratch[i]);
@@ -396,10 +752,6 @@ class EventBus {
                 return drained;
             }
 
-            // Re-entrant `Drain<T>` inside a `Drain<T>` callback: isolate into a
-            // temporary page buffer so the outer walk's `scratch` stays intact.
-            PageVector<T> nested {primary.resource()};
-            primary.swap(nested);
             const size_t drained = nested.size();
             for (size_t i = 0; i < drained; ++i) {
                 fn(nested[i]);
@@ -413,6 +765,10 @@ class EventBus {
 
         static void ClearSelf(ChannelNode* base) noexcept {
             static_cast<TypedChannel<T>*>(base)->ClearEvents();
+        }
+
+        static void SwapSelf(ChannelNode* base) noexcept {
+            static_cast<TypedChannel<T>*>(base)->SwapBuffers();
         }
     };
 
@@ -534,30 +890,144 @@ class EventBus {
         return reinterpret_cast<std::byte*>(raw) + headerEnd;
     }
 
-    template <typename T>
-    [[nodiscard]] auto FindChannel() const noexcept -> const TypedChannel<T>* {
-        constexpr uint64_t target = Reflect::TypeKey<T>();
+    [[nodiscard]] static auto ValidRawSchemaArgs(
+        std::string_view typeName, uint32_t size, uint32_t alignment, uint64_t layoutHash
+    ) noexcept -> bool {
+        return !typeName.empty() && size != 0 && alignment != 0 && (alignment & (alignment - 1)) == 0 &&
+               (size % alignment) == 0 && alignment <= GetPageSize() && layoutHash != 0;
+    }
+
+    [[nodiscard]] static auto SchemaMatches(
+        const ChannelNode& node, std::string_view typeName, uint32_t size, uint32_t alignment, uint64_t layoutHash
+    ) noexcept -> bool {
+        return node.byteCompatible && node.typeName == typeName && node.elementSize == size &&
+               node.elementAlignment == alignment && node.layoutHash == layoutHash;
+    }
+
+    [[nodiscard]] auto CopyNameInSlabLocked(std::string_view name) -> std::string_view {
+        void* mem = AllocateInSlabLocked(name.size(), alignof(char));
+        std::memcpy(mem, name.data(), name.size());
+        return std::string_view(static_cast<const char*>(mem), name.size());
+    }
+
+    [[nodiscard]] auto FindNodeByKey(uint64_t target) const noexcept -> const ChannelNode* {
         for (const ChannelNode* node = _head.load(std::memory_order::acquire); node != nullptr;
              node                    = node->next.load(std::memory_order::acquire)) {
             if (node->typeKey == target) {
-                return static_cast<const TypedChannel<T>*>(node);
+                return node;
             }
         }
         return nullptr;
     }
 
-    template <typename T>
-    [[nodiscard]] auto FindChannel() noexcept -> TypedChannel<T>* {
-        return const_cast<TypedChannel<T>*>(std::as_const(*this).FindChannel<T>());
+    [[nodiscard]] auto FindNodeByKey(uint64_t target) noexcept -> ChannelNode* {
+        return const_cast<ChannelNode*>(std::as_const(*this).FindNodeByKey(target));
     }
 
     template <typename T>
-    auto EnsureChannel() -> TypedChannel<T>& {
-        if (auto* existing = FindChannel<T>()) {
+        requires IsByteEvent<T>
+    [[nodiscard]] auto FindByteChannelTyped() const noexcept -> const ByteChannel* {
+        const ChannelNode* node = FindNodeByKey(Reflect::TypeKey<T>());
+        if (node == nullptr) {
+            return nullptr;
+        }
+        Assert(
+            SchemaMatches(*node, Reflect::CanonicalTypeName<T>(), sizeof(T), alignof(T), Reflect::LayoutHash<T>()),
+            "EventBus typed access collided with an incompatible raw channel schema"
+        );
+        return static_cast<const ByteChannel*>(node);
+    }
+
+    template <typename T>
+        requires IsByteEvent<T>
+    [[nodiscard]] auto FindByteChannelTyped() noexcept -> ByteChannel* {
+        return const_cast<ByteChannel*>(std::as_const(*this).template FindByteChannelTyped<T>());
+    }
+
+    template <typename T>
+        requires IsByteEvent<T>
+    auto EnsureTypedByteChannel() -> ByteChannel& {
+        if (auto* existing = FindByteChannelTyped<T>()) {
+            return *existing;
+        }
+        constexpr uint64_t         key  = Reflect::TypeKey<T>();
+        constexpr std::string_view name = Reflect::CanonicalTypeName<T>();
+        constexpr uint32_t         sz   = static_cast<uint32_t>(sizeof(T));
+        constexpr uint32_t         al   = static_cast<uint32_t>(alignof(T));
+        constexpr uint64_t         hash = Reflect::LayoutHash<T>();
+        return *Lock(_channelCreateMutex, [&]() -> ByteChannel* {
+            if (auto* existing = FindByteChannelTyped<T>()) {
+                return existing;
+            }
+            void* memory  = AllocateInSlabLocked(sizeof(ByteChannel), alignof(ByteChannel));
+            auto* channel = std::construct_at(static_cast<ByteChannel*>(memory), key, name, sz, al, hash, _pages);
+            channel->next.store(_head.load(std::memory_order::relaxed), std::memory_order::relaxed);
+            _head.store(channel, std::memory_order::release);
+            _channelCount.fetch_add(1, std::memory_order::release);
+            return channel;
+        });
+    }
+
+    [[nodiscard]] auto GetOrCreateRawChannel(
+        std::string_view typeName, uint32_t size, uint32_t alignment, uint64_t layoutHash, ByteChannel*& outChannel
+    ) noexcept -> RawEventStatus {
+        outChannel = nullptr;
+        if (!ValidRawSchemaArgs(typeName, size, alignment, layoutHash)) {
+            return RawEventStatus::InvalidArgument;
+        }
+        const uint64_t key = Hash64(typeName);
+        if (ChannelNode* existing = FindNodeByKey(key)) {
+            if (!SchemaMatches(*existing, typeName, size, alignment, layoutHash)) {
+                return RawEventStatus::LayoutMismatch;
+            }
+            outChannel = static_cast<ByteChannel*>(existing);
+            return RawEventStatus::Ok;
+        }
+        return Lock(_channelCreateMutex, [&]() noexcept -> RawEventStatus {
+            if (ChannelNode* existing = FindNodeByKey(key)) {
+                if (!SchemaMatches(*existing, typeName, size, alignment, layoutHash)) {
+                    return RawEventStatus::LayoutMismatch;
+                }
+                outChannel = static_cast<ByteChannel*>(existing);
+                return RawEventStatus::Ok;
+            }
+            const std::string_view ownedName = CopyNameInSlabLocked(typeName);
+            void*                  memory    = AllocateInSlabLocked(sizeof(ByteChannel), alignof(ByteChannel));
+            auto*                  channel =
+                std::construct_at(static_cast<ByteChannel*>(memory), key, ownedName, size, alignment, layoutHash, _pages);
+            channel->next.store(_head.load(std::memory_order::relaxed), std::memory_order::relaxed);
+            _head.store(channel, std::memory_order::release);
+            _channelCount.fetch_add(1, std::memory_order::release);
+            outChannel = channel;
+            return RawEventStatus::Ok;
+        });
+    }
+
+    template <typename T>
+        requires (!IsByteEvent<T>)
+    [[nodiscard]] auto FindTypedChannel() const noexcept -> const TypedChannel<T>* {
+        const ChannelNode* node = FindNodeByKey(Reflect::TypeKey<T>());
+        if (node == nullptr) {
+            return nullptr;
+        }
+        Assert(!node->byteCompatible, "EventBus non-POD typed access collided with a raw byte channel");
+        return static_cast<const TypedChannel<T>*>(node);
+    }
+
+    template <typename T>
+        requires (!IsByteEvent<T>)
+    [[nodiscard]] auto FindTypedChannel() noexcept -> TypedChannel<T>* {
+        return const_cast<TypedChannel<T>*>(std::as_const(*this).template FindTypedChannel<T>());
+    }
+
+    template <typename T>
+        requires (!IsByteEvent<T>)
+    auto EnsureTypedChannel() -> TypedChannel<T>& {
+        if (auto* existing = FindTypedChannel<T>()) {
             return *existing;
         }
         return *Lock(_channelCreateMutex, [&]() -> TypedChannel<T>* {
-            if (auto* existing = FindChannel<T>()) {
+            if (auto* existing = FindTypedChannel<T>()) {
                 return existing;
             }
             void* memory  = AllocateInSlabLocked(sizeof(TypedChannel<T>), alignof(TypedChannel<T>));
@@ -569,10 +1039,20 @@ class EventBus {
         });
     }
 
+    template <typename T>
+    void EnsureChannel() {
+        if constexpr (IsByteEvent<T>) {
+            (void)EnsureTypedByteChannel<T>();
+        } else {
+            (void)EnsureTypedChannel<T>();
+        }
+    }
+
     std::pmr::memory_resource*                 _pages        = nullptr;
     std::atomic<ChannelNode*>                  _head {nullptr};
     SlabChunk*                                 _slab         = nullptr;
     std::atomic<size_t>                        _channelCount {0};
+    std::atomic<bool>                          _swapBlocked {false};
     WriterBindingSlot                          _writerBinding;
     mutable Mutex                              _writerInitMutex {};
     mutable Mutex                              _channelCreateMutex {};
@@ -701,7 +1181,7 @@ class EventWriter {
 
     [[nodiscard]] auto PendingCount() const noexcept -> size_t {
         std::optional<size_t> count;
-        if (!Visit([&](EventBus& bus) { count = bus.Count<T>(); })) {
+        if (!Visit([&](EventBus& bus) { count = bus.PendingCount<T>(); })) {
             Panic("EventWriter<T>::PendingCount called with an expired or moved-from writer");
         }
         return *count;

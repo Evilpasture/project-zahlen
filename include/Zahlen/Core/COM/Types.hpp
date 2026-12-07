@@ -110,6 +110,17 @@ struct Span {
 
 static_assert(std::is_standard_layout_v<Span<const std::byte>> && std::is_trivially_copyable_v<Span<const std::byte>>);
 
+// Forward declaration matches Core/COM/IObject.hpp so Types.hpp avoids adding
+// a reflection header include while still folding Span<Elem>'s element layout
+// into every WireContractHash / InterfaceSignatureHash evaluation.
+template <typename T>
+struct WirePointeeTrait;
+
+template <typename Elem>
+struct WirePointeeTrait<Span<Elem>> {
+    using type = std::remove_cv_t<Elem>;
+};
+
 // Safe fallback value stored inside disengaged Option<T> and failed Result<T>
 // payloads. All IDs, pointers and query results self-initialize to their
 // invalid/null state via T {}.

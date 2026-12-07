@@ -26,11 +26,9 @@
 #include <string_view>
 
 namespace ZHLN {
-namespace COM {
 struct IEngine;
 struct IEntities;
-struct HostInputInfo;
-} // namespace COM
+struct HostInputInfo; // namespace COM
 struct Camera;
 }
 
@@ -141,7 +139,7 @@ struct State {
 // something the editor cannot conjure -- a GPU mesh and material, a body in
 // the physics world -- so "new entity" cannot mean "new box" from in here.
 // Spawning geometry belongs to the host through IAssetLibrary.
-ZHLN_STATIC_API auto CreateEntity(ZHLN::COM::IEntities& reg, std::string_view name = {}) -> ZHLN::Entity;
+ZHLN_STATIC_API auto CreateEntity(ZHLN::IEntities& reg, std::string_view name = {}) -> ZHLN::Entity;
 
 // Destroys `state.selectedEntity` and clears the selection.
 //
@@ -149,16 +147,16 @@ ZHLN_STATIC_API auto CreateEntity(ZHLN::COM::IEntities& reg, std::string_view na
 // in the editor state even if the entity turns out to be gone already. The
 // engine-owned lifecycle pipeline cascades children before their parent and
 // notifies external resource systems before each registry destroy.
-ZHLN_STATIC_API void DestroySelected(ZHLN::COM::IEngine& engine, State& state) noexcept;
+ZHLN_STATIC_API void DestroySelected(ZHLN::IEngine& engine, State& state) noexcept;
 
 // One component the editor knows how to add to an entity, remove from it, and
 // display. Function pointers rather than a std::function, so the table is a
 // constant and a caller needs no allocation to walk it.
 struct ComponentKind {
     std::string_view name;
-    bool (*has)(const ZHLN::COM::IEntities& reg, ZHLN::Entity entity);
-    void (*add)(ZHLN::COM::IEntities& reg, ZHLN::Entity entity);
-    void (*remove)(ZHLN::COM::IEntities& reg, ZHLN::Entity entity);
+    bool (*has)(const ZHLN::IEntities& reg, ZHLN::Entity entity);
+    void (*add)(ZHLN::IEntities& reg, ZHLN::Entity entity);
+    void (*remove)(ZHLN::IEntities& reg, ZHLN::Entity entity);
 };
 
 // The components the editor can add, in the order the inspector lists them.
@@ -208,8 +206,8 @@ struct SceneViewport {
 };
 
 ZHLN_STATIC_API void UpdateTransformMode(
-    ZHLN::COM::IEntities&           reg,
-    const ZHLN::COM::HostInputInfo& input,
+    ZHLN::IEntities&           reg,
+    const ZHLN::HostInputInfo& input,
     State&                    state,
     const Camera&                   camera,
     const SceneViewport&            viewport,
@@ -226,7 +224,7 @@ ZHLN_STATIC_API void UpdateTransformMode(
 // `engine` is explicit because Delete must use its ordered resource-lifecycle
 // pipeline; the panel edits that engine's registry. GUI::Context itself remains
 // stateless with respect to the ECS.
-ZHLN_STATIC_API void DrawHierarchyPanel(ZHLN::GUI::Frame& gui, ZHLN::COM::IEngine& engine, State& state, std::string_view id = "Hierarchy");
+ZHLN_STATIC_API void DrawHierarchyPanel(ZHLN::GUI::Frame& gui, ZHLN::IEngine& engine, State& state, std::string_view id = "Hierarchy");
 
 // Draws the inspector for `state.selectedEntity`: a labelled header plus one
 // collapsing section per editable component present on the entity, and a
@@ -237,7 +235,7 @@ ZHLN_STATIC_API void DrawHierarchyPanel(ZHLN::GUI::Frame& gui, ZHLN::COM::IEngin
 // entity that is showing it rather than from a list kept elsewhere.
 //
 // NOTE: `reg` is separate from `gui` for the same reason as above.
-ZHLN_STATIC_API void DrawInspectorPanel(ZHLN::GUI::Frame& gui, ZHLN::COM::IEntities& reg, State& state, std::string_view id = "Inspector");
+ZHLN_STATIC_API void DrawInspectorPanel(ZHLN::GUI::Frame& gui, ZHLN::IEntities& reg, State& state, std::string_view id = "Inspector");
 
 } // namespace ZHLN::Editor
 

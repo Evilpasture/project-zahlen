@@ -69,8 +69,6 @@ class TextureManager {
         return Vk::TextureSlotID {_bindlessBaseSlot};
     }
 
-    [[nodiscard]] auto Upload(std::string_view identifier, const void* pixels, uint32_t width, uint32_t height, VkFormat format, bool generateMips = true)
-        -> std::expected<TextureID, ErrorCode>;
     [[nodiscard]] auto UploadUnnamed(const void* pixels, uint32_t width, uint32_t height, VkFormat format, bool generateMips = true)
         -> std::expected<TextureID, ErrorCode>;
     [[nodiscard]] auto UploadCube(const void* const* faceData, uint32_t size) -> std::expected<TextureID, ErrorCode>;
@@ -107,13 +105,10 @@ class TextureManager {
   private:
     struct TextureRecord {
         TextureID textureID {};
-        std::string   identifier;
-        bool          named            = false;
-        VkFormat      format           = VK_FORMAT_UNDEFINED;
-        uint32_t      width            = 0;
-        uint32_t      height           = 0;
-        uint64_t      pixelHash        = 0;
-        uint32_t      gpuBindlessIndex = kFallbackWhiteTextureIndex;
+        VkFormat  format           = VK_FORMAT_UNDEFINED;
+        uint32_t  width            = 0;
+        uint32_t  height           = 0;
+        uint32_t  gpuBindlessIndex = kFallbackWhiteTextureIndex;
     };
 
     struct ReleasedSlot {

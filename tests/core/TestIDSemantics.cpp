@@ -37,7 +37,7 @@ consteval bool CheckABISafeIDLayout(std::size_t expectedSize) {
 
 static_assert(CheckABISafeIDLayout<ZHLN::AssetID>(8));
 static_assert(CheckABISafeIDLayout<ZHLN::MaterialID>(8));
-static_assert(CheckABISafeIDLayout<ZHLN::CollisionAssetID>(8));
+static_assert(CheckABISafeIDLayout<ZHLN::Physics::CollisionShapeID>(8));
 static_assert(CheckABISafeIDLayout<ZHLN::WindowID>(8));
 static_assert(CheckABISafeIDLayout<ZHLN::TextureID>(8));
 static_assert(CheckABISafeIDLayout<ZHLN::BufferID>(8));
@@ -125,7 +125,7 @@ struct IDSemanticsTestSuite {
         std::expected<void, ZHLN::Test::TestFailure> default_init_and_sentinels_across_all_id_families() {
             VerifyDefaultInvalidAndValid(ZHLN::AssetID {42});
             VerifyDefaultInvalidAndValid(ZHLN::MaterialID {7});
-            VerifyDefaultInvalidAndValid(ZHLN::CollisionAssetID {9});
+            VerifyDefaultInvalidAndValid(ZHLN::Physics::CollisionShapeID {9});
             VerifyDefaultInvalidAndValid(ZHLN::WindowID::Primary);
             VerifyDefaultInvalidAndValid(ZHLN::SystemTextures::White);
             VerifyDefaultInvalidAndValid(ZHLN::BufferID {1});
@@ -166,7 +166,7 @@ struct IDSemanticsTestSuite {
         std::expected<void, ZHLN::Test::TestFailure> com_result_option_containers_and_formatting() {
             VerifyCOMWrappers(ZHLN::AssetID {123});
             VerifyCOMWrappers(ZHLN::MaterialID {456});
-            VerifyCOMWrappers(ZHLN::CollisionAssetID {789});
+            VerifyCOMWrappers(ZHLN::Physics::CollisionShapeID {789});
             VerifyCOMWrappers(ZHLN::WindowID::Primary);
             VerifyCOMWrappers(ZHLN::TextureID {5});
             VerifyCOMWrappers(ZHLN::BufferID {6});

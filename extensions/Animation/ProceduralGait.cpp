@@ -491,7 +491,7 @@ void ApplyPelvisGaitOffset(const ProceduralLocomotionComponent& gait, Mat4x4* no
 
 /** Stage 3: terrain projection, pelvis reach correction, and analytic leg IK. */
 void SolveLegGrounding(
-    const COM::ISimulation*        physics,
+    const ISimulation*        physics,
     FVec3                   rootPosition,
     Quat                   rootRotation,
     ProceduralLocomotionComponent& gait,

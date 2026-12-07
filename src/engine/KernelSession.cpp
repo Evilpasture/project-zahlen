@@ -8,7 +8,6 @@
 #include "tty/TTYBackend.hpp"
 #include <audio/Audio.hpp>
 #include <core/ErrorCode.hpp>
-#include <engine/AssetManager.hpp>
 #include "KernelSession.hpp"
 #include "InputContext.hpp"
 #include <unordered_map>
@@ -88,7 +87,6 @@ struct KernelSession::Impl {
     ZHLN::LogSink                            ambientSink {};
     std::unique_ptr<Renderer::RenderContext> renderContext;
     std::unique_ptr<AudioContext>            audioContext;
-    std::unique_ptr<AssetManager>            assetManager;
 
     PlatformHost primaryHost;
     Extent2D     primaryExtent {}; // last size synchronized during ProcessEvents
@@ -194,8 +192,6 @@ auto KernelSession::InitInternal(const EngineConfig& cfg, const ZHLN::LogSink am
     // AudioContext logs its device init through the ambient logger
     // installed above -- no second, redundant scope needed.
     _impl->audioContext = std::make_unique<AudioContext>(AudioConfig {.headless = cfg.headless});
-    _impl->assetManager = std::make_unique<AssetManager>();
-    _impl->assetManager->UseRenderContext(*_impl->renderContext);
 
     // The engine owns no store: the host keeps its provider, its mounts and
     // its importer registry. Nothing here
@@ -213,10 +209,6 @@ KernelSession::~KernelSession() {
     }
 
 
-    // Prefab buffers belong to the asset cache; it must release them while
-    // the renderer that allocated them is still alive. The cache holds no file
-    // source to let go of: opening a path was never its job.
-    _impl->assetManager.reset();
     // Nothing to persist here: the binaries are a cache, not an event, so the
     // host pulls them from Graphics()->PipelineBinaryData() before it drops the
     // engine, and Destroy() stays free of storage policy.
@@ -423,9 +415,6 @@ auto KernelSession::GetRenderContext() -> Renderer::RenderContext& {
 auto KernelSession::GetAudioContext() -> AudioContext& {
     return *_impl->audioContext;
 }
-auto KernelSession::GetAssetManager() -> AssetManager& {
-    return *_impl->assetManager;
-}
 auto KernelSession::GetConfig() const noexcept -> const EngineConfig& {
     return _impl->config;
 }
@@ -441,7 +430,6 @@ auto KernelSession::HandleDeviceLost(const bool drainDevice) noexcept -> std::ex
     // deliberate reset takes (IEngine::RecreateGraphicsDevice), and a reset is not a
     // loss. The loss line is emitted where a loss is observed -- Engine::Present and
     // Engine::ProvokeDeviceLost.
-    _impl->assetManager->InvalidateGPUMeshes();
     // jointOffset must survive device loss (IAssetLibrary contract): move
     // the tiny allocator state across RenderContext recreation here, in the
     // owner of RenderContext lifetime, instead of putting it back in World.
@@ -470,7 +458,6 @@ auto KernelSession::HandleDeviceLost(const bool drainDevice) noexcept -> std::ex
     }
     rc_res.value()->AdoptJointAllocator(std::move(jointAllocator));
     _impl->renderContext = std::move(rc_res.value());
-    _impl->assetManager->UseRenderContext(*_impl->renderContext);
     return {};
 }
 

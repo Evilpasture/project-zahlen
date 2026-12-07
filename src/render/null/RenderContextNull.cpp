@@ -11,7 +11,7 @@
 #include <Zahlen/Core/Optional.hpp>
 #include <Zahlen/Math/Geometry2D.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
-#include <Zahlen/Render/ParticleEmitterDesc.hpp>
+#include <Zahlen/Render/ParticleEmitter.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
 #include <Zahlen/Render/FrameData.hpp>
 #include <Zahlen/Render/FrameResult.hpp>
@@ -85,13 +85,10 @@ struct RenderContext::Impl {
     // FreeMorphDeltas, kept sorted and coalesced for reuse.
     ZHLN::Mutex                               _morphDeltaMutex;
     std::vector<std::pair<uint32_t, uint32_t>> _freeMorphDeltaRanges;
-    bool                                      frameOpen       = false;
+    bool                                      frameOpen               = false;
+    bool                                      hasEnvironmentRadiance  = false;
     std::unordered_set<uint64_t>              liveBuffers;
     std::unordered_set<uint64_t>              liveTextures {1, 2, 3};
-    std::unordered_map<std::string, uint64_t> namedTextures;
-    std::unordered_map<MeshID, Mesh>          meshPool;
-    std::unordered_map<AssetID, Mesh>         gpuMeshes;
-    std::unordered_map<AssetID, MeshID>       meshAliases;
     std::unordered_map<MaterialID, Material>  gpuMaterials;
     std::unordered_map<uintptr_t, FrameTarget> acquiredTargets;
 
@@ -110,19 +107,6 @@ struct RenderContext::Impl {
         const uint64_t id = nextTextureId++;
         liveTextures.insert(id);
         return TextureID {id};
-    }
-
-    [[nodiscard]] auto AllocateNamedTexture(std::string_view name) -> TextureID {
-        if (!name.empty()) {
-            const std::string key {name};
-            if (const auto it = namedTextures.find(key); it != namedTextures.end()) {
-                return TextureID {it->second};
-            }
-            const TextureID handle = AllocateTexture();
-            namedTextures.emplace(key, handle.raw);
-            return handle;
-        }
-        return AllocateTexture();
     }
 };
 
@@ -145,12 +129,11 @@ void RenderContext::ReleaseDevice() noexcept {
         return;
     }
     _released = true;
-    _impl->gpuMeshes.clear();
     _impl->gpuMaterials.clear();
-    _impl->namedTextures.clear();
     _impl->liveTextures.clear();
     _impl->liveBuffers.clear();
     _impl->acquiredTargets.clear();
+    _impl->morphCursor = 0;
     _impl->_freeMorphDeltaRanges.clear();
     _impl->frameOpen = false;
 }
@@ -195,10 +178,8 @@ auto RenderContext::BeginFrame() noexcept -> FrameOutcome<FrameScope> {
     if (!fbSize.has_value() || fbSize->width == 0 || fbSize->height == 0) {
         return std::optional<FrameScope> {};
     }
-    _impl->resolution  = *fbSize;
-    _impl->frameOpen   = true;
-    _impl->morphCursor = 0;
-    _impl->_freeMorphDeltaRanges.clear();
+    _impl->resolution = *fbSize;
+    _impl->frameOpen  = true;
     return std::optional<FrameScope> {FrameScope {*this}};
 }
 
@@ -257,103 +238,11 @@ auto RenderContext::GetPresentTiming() const noexcept -> PresentTimingMetrics {
     return {};
 }
 
-auto RenderContext::GetGPUMesh(AssetID id) const noexcept -> std::optional<Mesh> {
-    if (const auto it = _impl->gpuMeshes.find(id); it != _impl->gpuMeshes.end()) {
-        return it->second;
-    }
-    return std::nullopt;
-}
-
 auto RenderContext::GetGPUMaterial(MaterialID id) const noexcept -> std::optional<Material> {
     if (const auto it = _impl->gpuMaterials.find(id); it != _impl->gpuMaterials.end()) {
         return it->second;
     }
     return std::nullopt;
-}
-
-auto RenderContext::CreateMeshID(Mesh mesh) noexcept -> MeshID {
-    static std::atomic<uint64_t> s_nextNullMeshId {1};
-    const MeshID                 id {s_nextNullMeshId.fetch_add(1, std::memory_order_relaxed)};
-    _impl->meshPool.insert_or_assign(id, mesh);
-    return id;
-}
-
-auto RenderContext::ResolveMeshID(MeshID id) const noexcept -> std::optional<Mesh> {
-    if (const auto it = _impl->meshPool.find(id); it != _impl->meshPool.end()) {
-        return it->second;
-    }
-    return std::nullopt;
-}
-
-auto RenderContext::GetGPUMeshID(AssetID id) const noexcept -> std::optional<MeshID> {
-    if (const auto it = _impl->meshAliases.find(id); it != _impl->meshAliases.end()) {
-        return it->second;
-    }
-    return std::nullopt;
-}
-
-auto RenderContext::RegisterGPUMeshID(AssetID id, MeshID meshId) noexcept -> bool {
-    if (id == AssetID {} || meshId == MeshID {}) {
-        return false;
-    }
-    const auto it = _impl->meshPool.find(meshId);
-    if (it == _impl->meshPool.end()) {
-        return false;
-    }
-    _impl->gpuMeshes.insert_or_assign(id, it->second);
-    _impl->meshAliases.insert_or_assign(id, meshId);
-    return true;
-}
-
-void RenderContext::DestroyMeshID(MeshID id) noexcept {
-    if (const auto it = _impl->meshPool.find(id); it != _impl->meshPool.end()) {
-        const Mesh copy = it->second;
-        _impl->meshPool.erase(it);
-        DestroyMesh(copy);
-    }
-}
-
-void RenderContext::SetMeshVertexCount(MeshID id, uint32_t vertexCount) noexcept {
-    const auto it = _impl->meshPool.find(id);
-    if (it == _impl->meshPool.end()) {
-        return;
-    }
-    it->second.vertexCount = vertexCount;
-    for (const auto& [assetId, boundId]: _impl->meshAliases) {
-        if (boundId == id) {
-            _impl->gpuMeshes[assetId].vertexCount = vertexCount;
-        }
-    }
-}
-
-void RenderContext::RegisterGPUMesh(AssetID id, Mesh mesh) noexcept {
-    if (id == AssetID {}) {
-        return;
-    }
-    if (const auto existing = _impl->meshAliases.find(id); existing != _impl->meshAliases.end()) {
-        _impl->meshPool.insert_or_assign(existing->second, mesh);
-        _impl->gpuMeshes.insert_or_assign(id, mesh);
-        return;
-    }
-    const MeshID meshId = CreateMeshID(mesh);
-    _impl->gpuMeshes.insert_or_assign(id, mesh);
-    _impl->meshAliases.insert_or_assign(id, meshId);
-}
-
-void RenderContext::UnregisterGPUMesh(AssetID id) noexcept {
-    _impl->gpuMeshes.erase(id);
-    _impl->meshAliases.erase(id);
-}
-
-void RenderContext::DestroyMesh(const Mesh& mesh) noexcept {
-    DestroyBuffer(mesh.posBuffer);
-    DestroyBuffer(mesh.tangentFrameBuffer);
-    DestroyBuffer(mesh.surfaceBuffer);
-    DestroyBuffer(mesh.skinBuffer);
-    DestroyBuffer(mesh.indexBuffer);
-    DestroyBuffer(mesh.meshletBuffer);
-    DestroyBuffer(mesh.meshletVertexBuffer);
-    DestroyBuffer(mesh.meshletTriBuffer);
 }
 
 void RenderContext::RegisterGPUMaterial(MaterialID id, Material mat) noexcept {
@@ -366,16 +255,7 @@ void RenderContext::UnregisterGPUMaterial(MaterialID id) noexcept {
     _impl->gpuMaterials.erase(id);
 }
 
-void RenderContext::ClearGPUCaches() noexcept {
-    _impl->meshPool.clear();
-    _impl->gpuMeshes.clear();
-    _impl->meshAliases.clear();
-    _impl->gpuMaterials.clear();
-    _impl->namedTextures.clear();
-    _impl->liveTextures = {1, 2, 3};
-}
-
-auto RenderContext::CreateBuffer(BufferDesc desc) -> BufferID {
+auto RenderContext::CreateBuffer(Render::Buffer desc) -> BufferID {
     const size_t byteSize = !desc.data.empty() ? desc.data.size_bytes() : desc.size;
     if (byteSize == 0) {
         return {};
@@ -385,7 +265,7 @@ auto RenderContext::CreateBuffer(BufferDesc desc) -> BufferID {
     return BufferID {id};
 }
 
-auto RenderContext::CreateMeshletBuffer(std::span<const MeshletDesc> meshlets) -> BufferID {
+auto RenderContext::CreateMeshletBuffer(std::span<const Render::Meshlet> meshlets) -> BufferID {
     if (meshlets.empty()) {
         return {};
     }
@@ -400,8 +280,8 @@ auto RenderContext::UploadMeshlets(const MeshletBuildResult& built) -> MeshletSt
     }
 
     const BufferID meshlets  = CreateMeshletBuffer(built.meshlets);
-    const BufferID vertices  = CreateBuffer<BufferUsage::Storage>(std::span {built.vertices});
-    const BufferID triangles = CreateBuffer<BufferUsage::Storage>(std::span {built.triangles});
+    const BufferID vertices  = CreateBuffer<BufferUsage::Storage>(built.vertices);
+    const BufferID triangles = CreateBuffer<BufferUsage::Storage>(built.triangles);
     if (!meshlets || !vertices || !triangles) {
         DestroyBuffer(meshlets);
         DestroyBuffer(vertices);
@@ -526,9 +406,12 @@ auto RenderContext::ReleaseTarget(const PresentationTarget& target) noexcept -> 
     return {};
 }
 
-auto RenderContext::CreateRenderTexture(uint32_t width, uint32_t height, bool /*hdr*/) -> std::expected<TextureID, ErrorCode> {
-    if (width == 0 || height == 0) {
+auto RenderContext::CreateRenderTexture(Extent2D extent, TextureFormat format) -> std::expected<TextureID, ErrorCode> {
+    if (extent.width == 0 || extent.height == 0) {
         return TextureID {};
+    }
+    if (format != TextureFormat::RGBA8_UNorm && format != TextureFormat::RGBA16F) {
+        return std::unexpected(TextureDataError::UnsupportedFormat);
     }
     return _impl->AllocateTexture();
 }
@@ -539,20 +422,21 @@ void RenderContext::DestroyRenderTexture(TextureID handle) noexcept {
     }
 }
 
-auto RenderContext::CreateTexture(std::span<const std::byte> rgba, Extent2D extent, bool /*isSRGB*/) -> std::expected<TextureID, ErrorCode> {
-    if (rgba.empty() || extent.width == 0 || extent.height == 0) {
-        return TextureID {};
+auto RenderContext::CreateTexture(
+    Extent2D                   extent,
+    std::span<const std::byte> pixels,
+    TextureFormat              format,
+    MipMode                    mips
+) -> std::expected<TextureID, ErrorCode> {
+    if (mips != MipMode::Generate && mips != MipMode::Single) {
+        return std::unexpected(TextureDataError::InvalidPixels);
+    }
+    const size_t   bpp    = BytesPerPixel(format);
+    const uint64_t texels = static_cast<uint64_t>(extent.width) * extent.height;
+    if (bpp == 0u || texels == 0u || texels > SIZE_MAX / bpp || pixels.size() != static_cast<size_t>(texels) * bpp) {
+        return std::unexpected(TextureDataError::InvalidPixels);
     }
     return _impl->AllocateTexture();
-}
-
-auto RenderContext::CreateTexture(
-    std::string_view name, std::span<const std::byte> rgba, Extent2D extent, bool /*isSRGB*/, bool /*generateMips*/
-) -> std::expected<TextureID, ErrorCode> {
-    if (rgba.empty() || extent.width == 0 || extent.height == 0) {
-        return TextureID {};
-    }
-    return _impl->AllocateNamedTexture(name);
 }
 
 auto RenderContext::CreateTextureCube(std::array<std::span<const std::byte>, 6> faces, uint32_t faceSize) -> std::expected<TextureID, ErrorCode> {
@@ -560,15 +444,6 @@ auto RenderContext::CreateTextureCube(std::array<std::span<const std::byte>, 6> 
         return TextureID {};
     }
     return _impl->AllocateTexture();
-}
-
-auto RenderContext::CreateTextureHDR(
-    std::string_view name, std::span<const std::byte> rgba16f, Extent2D extent, bool /*generateMips*/
-) -> std::expected<TextureID, ErrorCode> {
-    if (rgba16f.empty() || extent.width == 0 || extent.height == 0) {
-        return TextureID {};
-    }
-    return _impl->AllocateNamedTexture(name);
 }
 
 void RenderContext::UnloadTexture(TextureID handle) {
@@ -644,19 +519,21 @@ auto RenderContext::CapturePipelineStats() noexcept -> PipelineStatsCapture {
     return PipelineStatsCapture {_impl.get()};
 }
 
-auto RenderContext::BuildMeshBLAS(Mesh& mesh) noexcept -> RenderResult {
-    if (!mesh.posBuffer || !_impl->liveBuffers.contains(mesh.posBuffer.raw)) {
+auto RenderContext::BuildBufferBLAS(BufferID positions, uint32_t vertexCount, BufferID indices, uint32_t indexCount) noexcept
+    -> RenderResult {
+    (void) indices;
+    (void) indexCount;
+    if (!positions || vertexCount == 0 || !_impl->liveBuffers.contains(positions.raw)) {
         return std::unexpected(RenderFeatureError::UnresolvedMeshID);
     }
     return std::unexpected(RenderFeatureError::FeatureNotSupported);
 }
 
-auto RenderContext::BuildMeshBLAS(MeshID id) noexcept -> RenderResult {
-    const auto it = _impl->meshPool.find(id);
-    if (it == _impl->meshPool.end()) {
+auto RenderContext::BuildMeshBLAS(Mesh& mesh) noexcept -> RenderResult {
+    if (!mesh.positions || !_impl->liveBuffers.contains(mesh.positions.raw)) {
         return std::unexpected(RenderFeatureError::UnresolvedMeshID);
     }
-    return BuildMeshBLAS(it->second);
+    return std::unexpected(RenderFeatureError::FeatureNotSupported);
 }
 
 auto RenderContext::SetShadowResolution(uint32_t resolution) -> std::expected<void, ErrorCode> {
@@ -669,24 +546,6 @@ auto RenderContext::ProvokeDeviceLost() -> std::expected<void, ErrorCode> {
     // the code the real renderer would produce, and the engine's recovery path
     // reports it exactly as it would in production.
     return std::unexpected(FrameResult::DeviceLost);
-}
-
-auto RenderContext::BakeProceduralTexture(
-    uint32_t width, uint32_t height, uint32_t /*variantIdx*/, float /*scale*/, float /*randomness*/
-) -> std::expected<TextureID, ErrorCode> {
-    if (width == 0 || height == 0) {
-        return TextureID {};
-    }
-    return _impl->AllocateTexture();
-}
-
-auto RenderContext::CreateProceduralTexture(
-    std::string_view name, Extent2D extent, std::span<const uint32_t> pixels, bool /*isSRGB*/, bool /*generateMips*/
-) -> TextureID {
-    if (pixels.empty() || extent.width == 0 || extent.height == 0) {
-        return TextureID {};
-    }
-    return _impl->AllocateNamedTexture(name);
 }
 
 auto RenderContext::CaptureFrame() noexcept -> std::expected<CapturedFrame, ErrorCode> {
@@ -704,8 +563,13 @@ auto RenderContext::CaptureFrame() noexcept -> std::expected<CapturedFrame, Erro
     };
 }
 
-auto RenderContext::SetEnvironmentRadiance(const EnvironmentRadianceDesc& /*desc*/) noexcept -> std::expected<void, ErrorCode> {
+auto RenderContext::SetEnvironmentRadiance(const EnvironmentRadianceDesc& desc) noexcept -> std::expected<void, ErrorCode> {
+    _impl->hasEnvironmentRadiance = !desc.rgba.empty();
     return {};
+}
+
+auto RenderContext::HasEnvironmentRadiance() const noexcept -> bool {
+    return _impl && _impl->hasEnvironmentRadiance;
 }
 
 void RenderContext::ClearDrawQueues() noexcept {
@@ -737,12 +601,13 @@ void RenderContext::DrawDecal(const DecalParams& /*params*/) noexcept {
 }
 
 void RenderContext::SubmitParticleEmitter(
-    uint64_t /*emitterId*/, uint32_t /*maxParticles*/, const ParticleEmitterDesc& /*desc*/, TextureID /*texture*/, bool /*additive*/
+    uint64_t /*emitterId*/, uint32_t /*maxParticles*/, const Particles::Emitter& /*desc*/, TextureID /*texture*/, bool /*additive*/
 ) {
 }
 
 void RenderContext::SubmitMeshParticleEmitter(
-    uint64_t /*emitterId*/, uint32_t /*maxParticles*/, const MeshParticleEmitterDesc& /*desc*/, AssetID /*mesh*/, MaterialID /*mat*/
+    uint64_t /*emitterId*/, uint32_t /*maxParticles*/, const Particles::MeshEmitter& /*desc*/, const MeshBuffers& /*mesh*/,
+    MaterialID /*mat*/
 ) {
 }
 
@@ -754,7 +619,7 @@ auto RenderContext::DispatchSimulations(float /*dt*/) noexcept -> RenderResult {
 }
 
 void RenderContext::SetFrameData(
-    const Camera& /*cam*/, const FrameData& /*frame*/, const ZHLN::Mat4x4& /*shadowProjView*/, std::span<const LightDesc> /*lights*/, float /*dt*/
+    const Camera& /*cam*/, const FrameData& /*frame*/, const ZHLN::Mat4x4& /*shadowProjView*/, std::span<const Render::Light> /*lights*/, float /*dt*/
 ) noexcept {
 }
 
@@ -863,7 +728,7 @@ auto FrameScope::RenderScene(const SceneRenderPass& pass, const SceneData& scene
     if (_rc == nullptr) {
         return std::optional<FrameSkipped> {FrameSkipped {}};
     }
-    _rc->SetFrameData(pass.camera, pass.frame, pass.shadowProjView, std::span<const LightDesc> {scene.lights.data(), scene.lights.size()}, scene.dt);
+    _rc->SetFrameData(pass.camera, pass.frame, pass.shadowProjView, std::span<const Render::Light> {scene.lights.data(), scene.lights.size()}, scene.dt);
     _rc->ApplyDrawData(scene);
     return _rc->RenderScene(pass.view, pass.settings);
 }

@@ -13,7 +13,6 @@
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
-#include <Zahlen/COM/PluginServices.hpp>
 #include <new>
 #include <type_traits>
 
@@ -31,16 +30,16 @@ namespace {
 
 using namespace ZHLN;
 
-class InteractionPlugin final : public COM::Implements<InteractionPlugin, COM::IAppLayer> {
+class InteractionPlugin final : public COM::Implements<InteractionPlugin, IAppLayer> {
   public:
     explicit InteractionPlugin(Interaction::PluginConfig config) noexcept
         : _config(config) {}
 
-    auto OnStart(COM::IEngine*) noexcept -> COM::Result<void> override {
+    auto OnStart(IEngine*) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnTick(COM::IEngine* engine, float dt) noexcept -> COM::Result<void> override {
+    auto OnTick(IEngine* engine, float dt) noexcept -> COM::Result<void> override {
         if (engine == nullptr) {
             return COM::Error::NullArgument;
         }
@@ -51,15 +50,15 @@ class InteractionPlugin final : public COM::Implements<InteractionPlugin, COM::I
         return COM::Success;
     }
 
-    auto OnBeforeRender(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnBeforeRender(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    void OnStop(COM::IEngine* engine) noexcept override {
+    void OnStop(IEngine* engine) noexcept override {
         if (engine != nullptr) {
             _layer.Stop(*engine);
         }
@@ -76,15 +75,10 @@ namespace ZHLN::COM {
 
 ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
     ZHLN::Interaction::PluginConfig parsed {};
-    [[maybe_unused]] PluginServices services {};
-    const auto                      checked = DispatchInChain<ZHLN::Interaction::PluginConfig, PluginServices>(
+    const auto                      checked = DispatchInChain<ZHLN::Interaction::PluginConfig>(
         config,
-        [&]<typename T>(const T& value) noexcept {
-            if constexpr (std::is_same_v<T, PluginServices>) {
-                services = value;
-            } else {
-                parsed = value;
-            }
+        [&](const ZHLN::Interaction::PluginConfig& value) noexcept {
+            parsed = value;
         });
     if (!checked.HasValue()) {
         return checked.Error();

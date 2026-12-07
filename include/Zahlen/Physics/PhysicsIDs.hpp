@@ -3,32 +3,24 @@
 
 #pragma once
 
-#include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Core/ResourceID.hpp>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <string_view>
 #include <type_traits>
 
-// A cooked collision-mesh key, named at ZHLN scope: prefab parts and physics
-// shapes both carry one. It is a different domain from render or asset IDs
-// and cannot be mixed with them.
-namespace ZHLN {
-
-struct CollisionAssetTag {};
-using CollisionAssetID = ResourceID<CollisionAssetTag, 0>;
-
-[[nodiscard]] constexpr auto HashCollisionAssetID(std::string_view name) noexcept -> CollisionAssetID {
-    return CollisionAssetID {Hash64(name)};
-}
-
-static_assert(sizeof(CollisionAssetID) == 8 && std::is_standard_layout_v<CollisionAssetID> && std::is_trivially_copyable_v<CollisionAssetID>);
-
-} // namespace ZHLN
-
 namespace ZHLN::Physics {
+
+// Generational handle to a runtime triangle-mesh collision shape stored inside
+// the physics ShapeCache (created via ISimulation::CreateTriangleMeshShape).
+// Zero is the invalid sentinel; live handles carry a non-zero generation in
+// the upper 32 bits and a slot index in the lower 32 bits.
+struct CollisionShapeTag {};
+using CollisionShapeID = ZHLN::ResourceID<CollisionShapeTag, 0>;
+
+static_assert(sizeof(CollisionShapeID) == 8 && std::is_standard_layout_v<CollisionShapeID> &&
+              std::is_trivially_copyable_v<CollisionShapeID>);
 
 // Naming taxonomy for the four concepts that used to share the word "Handle":
 //

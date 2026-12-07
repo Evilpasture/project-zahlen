@@ -797,8 +797,8 @@ struct VoiceSlot {
     FVec3            position        = FVec3::Zero();
     FVec3            velocity        = FVec3::Zero();
     FVec3            direction       = {0.0f, 0.0f, -1.0f};
-    AudioAttenuationDesc attenuation {};
-    AudioOcclusionDesc   occlusion {};
+    Audio::Attenuation attenuation {};
+    Audio::Occlusion   occlusion {};
 };
 
 [[nodiscard]] constexpr auto PackID(uint32_t slotIdx, uint32_t gen) noexcept -> uint64_t {
@@ -809,7 +809,7 @@ struct VoiceSlot {
     return {static_cast<uint32_t>(raw & kIDIndexMask), static_cast<uint32_t>(raw >> kIDGenerationShift)};
 }
 
-void ApplyMiniaudioAttenuation(ma_sound* sound, bool spatialized, const AudioAttenuationDesc& desc) noexcept {
+void ApplyMiniaudioAttenuation(ma_sound* sound, bool spatialized, const Audio::Attenuation& desc) noexcept {
     if (!spatialized) {
         ma_sound_set_spatialization_enabled(sound, MA_FALSE);
         return;
@@ -857,7 +857,7 @@ void ApplyMiniaudioAttenuation(ma_sound* sound, bool spatialized, const AudioAtt
 
 } // namespace
 
-auto EvaluateDistanceAttenuation(const AudioAttenuationDesc& desc, float distance) noexcept -> float {
+auto EvaluateDistanceAttenuation(const Audio::Attenuation& desc, float distance) noexcept -> float {
     const float minD    = std::max(desc.minDistance, 1.0e-4f);
     const float maxD    = std::max(desc.maxDistance, minD);
     const float rolloff = std::max(desc.rolloff, 0.0f);
@@ -897,7 +897,7 @@ auto EvaluateDistanceAttenuation(const AudioAttenuationDesc& desc, float distanc
     return std::clamp(rawGain, minG, maxG);
 }
 
-auto ComputeOcclusionCutoffHz(const AudioOcclusionDesc& desc) noexcept -> float {
+auto ComputeOcclusionCutoffHz(const Audio::Occlusion& desc) noexcept -> float {
     const float occ    = std::clamp(desc.occlusion, 0.0f, 1.0f);
     const float openHz = std::clamp(desc.openLowPassCutoff, MIN_FREQUENCY, MAX_CUTOFF_FREQUENCY);
     const float minHz  = std::clamp(desc.minLowPassCutoff, MIN_FREQUENCY, openHz);
@@ -907,7 +907,7 @@ auto ComputeOcclusionCutoffHz(const AudioOcclusionDesc& desc) noexcept -> float 
     return std::clamp(openHz * std::pow(minHz / openHz, occ), MIN_FREQUENCY, MAX_CUTOFF_FREQUENCY);
 }
 
-auto ComputeOcclusionDirectGain(const AudioOcclusionDesc& desc) noexcept -> float {
+auto ComputeOcclusionDirectGain(const Audio::Occlusion& desc) noexcept -> float {
     const float occ   = std::clamp(desc.occlusion, 0.0f, 1.0f);
     const float floor = std::clamp(desc.directGainFloor, 0.0f, 1.0f);
     return 1.0f - occ * (1.0f - floor);
@@ -1203,7 +1203,7 @@ struct AudioContext::Impl {
         slot.inUse.store(false, std::memory_order::release);
     }
 
-    [[nodiscard]] auto PrepareVoiceSendNodeLocked(VoiceSlot& slot, AudioBusID bus, const VoiceDesc& desc) -> bool {
+    [[nodiscard]] auto PrepareVoiceSendNodeLocked(VoiceSlot& slot, AudioBusID bus, const Audio::Voice& desc) -> bool {
         slot.sendNode.channels = channels;
         const float initCutoff = ComputeOcclusionCutoffHz(desc.occlusion);
         const float initAlpha  = ComputeCascadeAlpha(initCutoff, sampleRate);
@@ -1243,7 +1243,7 @@ struct AudioContext::Impl {
         return true;
     }
 
-    void FinalizeVoiceSlotStateLocked(VoiceSlot& slot, uint32_t slotIdx, AudioBusID bus, const VoiceDesc& desc) {
+    void FinalizeVoiceSlotStateLocked(VoiceSlot& slot, uint32_t slotIdx, AudioBusID bus, const Audio::Voice& desc) {
         slot.bus             = bus;
         slot.playbackMode    = desc.playbackMode;
         slot.spatialized     = desc.spatialized;
@@ -1980,7 +1980,7 @@ auto AudioContext::GetReverbConfig() const noexcept -> AudioReverbConfig {
 auto AudioContext::CreateVoice(std::span<const uint8_t> encodedBytes, bool spatialized, bool looping, float volume, float pitch) -> VoiceID {
     return CreateVoice(
         encodedBytes,
-        VoiceDesc {
+        Audio::Voice {
             .bus          = AudioBus::SFX,
             .playbackMode = AudioPlaybackMode::Decompressed,
             .spatialized  = spatialized,
@@ -2001,7 +2001,7 @@ auto AudioContext::CreateStreamVoice(
 ) -> VoiceID {
     return CreateVoice(
         encodedBytes,
-        VoiceDesc {
+        Audio::Voice {
             .bus          = bus,
             .playbackMode = AudioPlaybackMode::Streamed,
             .spatialized  = spatialized,
@@ -2012,7 +2012,7 @@ auto AudioContext::CreateStreamVoice(
     );
 }
 
-auto AudioContext::CreateVoice(std::span<const uint8_t> encodedBytes, const VoiceDesc& desc) -> VoiceID {
+auto AudioContext::CreateVoice(std::span<const uint8_t> encodedBytes, const Audio::Voice& desc) -> VoiceID {
     if (_impl == nullptr || !_impl->initialized || encodedBytes.empty()) {
         return {};
     }
@@ -2028,7 +2028,7 @@ auto AudioContext::CreateVoice(std::span<const uint8_t> encodedBytes, const Voic
     return CreateVoiceFromClip(std::move(cached), desc);
 }
 
-auto AudioContext::CreateVoice(AssetID clip, const VoiceDesc& desc) -> VoiceID {
+auto AudioContext::CreateVoice(AssetID clip, const Audio::Voice& desc) -> VoiceID {
     if (_impl == nullptr || !clip.IsValid()) {
         return {};
     }
@@ -2043,7 +2043,7 @@ auto AudioContext::CreateVoice(AssetID clip, const VoiceDesc& desc) -> VoiceID {
     return CreateVoiceFromClip(std::move(cached), desc);
 }
 
-auto AudioContext::CreateVoiceFromClip(ClipRef clip, const VoiceDesc& desc) -> VoiceID {
+auto AudioContext::CreateVoiceFromClip(ClipRef clip, const Audio::Voice& desc) -> VoiceID {
     if (_impl == nullptr || !_impl->initialized || clip == nullptr) {
         return {};
     }
@@ -2449,7 +2449,7 @@ auto AudioContext::IsVoiceLooping(VoiceID handle) const noexcept -> bool {
     });
 }
 
-void AudioContext::SetVoiceAttenuation(VoiceID handle, const AudioAttenuationDesc& desc) {
+void AudioContext::SetVoiceAttenuation(VoiceID handle, const Audio::Attenuation& desc) {
     const auto [idx, gen] = UnpackID(handle.raw);
     if (idx >= MAX_VOICE_SLOTS) return;
 
@@ -2467,19 +2467,19 @@ void AudioContext::SetVoiceAttenuation(VoiceID handle, const AudioAttenuationDes
     });
 }
 
-auto AudioContext::GetVoiceAttenuation(VoiceID handle) const noexcept -> AudioAttenuationDesc {
+auto AudioContext::GetVoiceAttenuation(VoiceID handle) const noexcept -> Audio::Attenuation {
     const auto [idx, gen] = UnpackID(handle.raw);
     if (idx >= MAX_VOICE_SLOTS) return {};
 
-    return Lock(_impl->voiceMutex, [&]() noexcept -> AudioAttenuationDesc {
+    return Lock(_impl->voiceMutex, [&]() noexcept -> Audio::Attenuation {
         const auto& slot = _impl->voiceSlots[idx];
         return (slot.inUse.load(std::memory_order::acquire) && slot.generation.load(std::memory_order::relaxed) == gen)
             ? slot.attenuation
-            : AudioAttenuationDesc {};
+            : Audio::Attenuation {};
     });
 }
 
-void AudioContext::SetVoiceOcclusion(VoiceID handle, const AudioOcclusionDesc& desc) {
+void AudioContext::SetVoiceOcclusion(VoiceID handle, const Audio::Occlusion& desc) {
     const auto [idx, gen] = UnpackID(handle.raw);
     if (idx >= MAX_VOICE_SLOTS) return;
 
@@ -2514,15 +2514,15 @@ void AudioContext::SetVoiceOcclusionFactor(VoiceID handle, float occlusion) {
     });
 }
 
-auto AudioContext::GetVoiceOcclusion(VoiceID handle) const noexcept -> AudioOcclusionDesc {
+auto AudioContext::GetVoiceOcclusion(VoiceID handle) const noexcept -> Audio::Occlusion {
     const auto [idx, gen] = UnpackID(handle.raw);
     if (idx >= MAX_VOICE_SLOTS) return {};
 
-    return Lock(_impl->voiceMutex, [&]() noexcept -> AudioOcclusionDesc {
+    return Lock(_impl->voiceMutex, [&]() noexcept -> Audio::Occlusion {
         const auto& slot = _impl->voiceSlots[idx];
         return (slot.inUse.load(std::memory_order::acquire) && slot.generation.load(std::memory_order::relaxed) == gen)
             ? slot.occlusion
-            : AudioOcclusionDesc {};
+            : Audio::Occlusion {};
     });
 }
 

@@ -1,70 +1,206 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 #include "Explosion.hpp"
 #include "ExplosionPolicy.hpp"
+
+#include <Toolkit/Geometry/GeometryPrimitives.hpp>
+#include <Toolkit/Graphics/MeshUpload.hpp>
+#include <Toolkit/Graphics/ResourceScope.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/COM/IEntities.hpp>
+#include <Zahlen/COM/IEntityLifecycle.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
+#include <Zahlen/COM/ISceneResourceCache.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <array>
 #include <string>
+
 namespace ZHLN::Explosion {
+namespace {
+constexpr PrimitiveRecipe kDebrisBoxRecipe = PrimitiveRecipe::Box(FVec3 {0.5f, 0.5f, 0.5f});
+
+[[nodiscard]] auto ContainsEntity(COM::Span<const Entity> span, Entity target) noexcept -> bool {
+    for (size_t i = 0; i < span.size; ++i) {
+        if (span.data[i] == target) {
+            return true;
+        }
+    }
+    return false;
+}
+
+[[nodiscard]] auto QueryCache(IEngine& engine) noexcept -> COM::Ref<ISceneResourceCache> {
+    if (auto* services = engine.Services(); services != nullptr) {
+        return services->Query<ISceneResourceCache>();
+    }
+    return {};
+}
+} // namespace
+
 struct System::Impl {
     struct Emitter {
-        Entity             entity, debris;
+        Entity    entity, debris;
         Component particles;
     };
     struct Crater {
         Entity               entity;
         CraterDecalComponent info;
     };
-    COM::Ref<COM::IEngine> engine;
+
+    COM::Ref<IEngine> engine;
     std::vector<Emitter>   emitters;
     std::vector<Crater>    craters;
     Policy                 policy;
     Entity                 resources {};
-    AssetID                meshID {};
     MaterialID             materialID {};
-    MeshID                 debrisMesh {};
-    uint64_t               generation = 0;
+    ResourceScope          textureScope {};
+    ResourceScope          fallbackDebrisScope {};
+    MeshBuffers            fallbackDebrisMesh {};
+    uint64_t               cleanupToken    = 0;
+    uint64_t               deviceLostToken = 0;
     std::mt19937           rng {std::random_device {}()};
-    auto                   Textures() {
+
+    static void OnCleanupThunk(void* userdata, COM::Span<const Entity> pendingDestroy, bool clearAll) noexcept {
+        if (userdata != nullptr) {
+            static_cast<Impl*>(userdata)->OnCleanup(pendingDestroy, clearAll);
+        }
+    }
+
+    static void OnDeviceLostThunk(void* userdata) noexcept {
+        if (userdata != nullptr) {
+            auto* self = static_cast<Impl*>(userdata);
+            if (!self->engine) {
+                return;
+            }
+            if (!self->emitters.empty() || !self->craters.empty() || self->resources.IsValid()) {
+                (void)self->Ensure();
+            } else {
+                self->DropSharedGPU();
+            }
+        }
+    }
+
+    void AttachHooks() noexcept {
+        if (!engine) {
+            return;
+        }
+        if (cleanupToken == 0) {
+            if (auto lifecycle = COM::Ref<IEntityLifecycle>::Adopt(engine->Query<IEntityLifecycle>())) {
+                if (const auto tok = lifecycle->AddCleanupCallback(&Impl::OnCleanupThunk, this); tok.HasValue()) {
+                    cleanupToken = tok.Value();
+                }
+            }
+        }
+        if (deviceLostToken == 0) {
+            if (const auto tok = engine->AddDeviceLostCallback(&Impl::OnDeviceLostThunk, this); tok.HasValue()) {
+                deviceLostToken = tok.Value();
+            }
+        }
+    }
+
+    void DetachHooks() noexcept {
+        if (!engine) {
+            cleanupToken    = 0;
+            deviceLostToken = 0;
+            return;
+        }
+        if (cleanupToken != 0) {
+            if (auto lifecycle = COM::Ref<IEntityLifecycle>::Adopt(engine->Query<IEntityLifecycle>())) {
+                lifecycle->RemoveCleanupCallback(cleanupToken);
+            }
+            cleanupToken = 0;
+        }
+        if (deviceLostToken != 0) {
+            engine->RemoveDeviceLostCallback(deviceLostToken);
+            deviceLostToken = 0;
+        }
+    }
+
+    auto Textures() {
         return std::array<TextureID*, 6> {&policy.s_FireTexID,    &policy.s_SoilTexID,   &policy.s_ShockwaveTexID,
                                           &policy.s_GroundRingID, &policy.s_CraterTexID, &policy.s_CraterNormalTexID};
     }
-    void DropDebrisMesh() {
-        if (debrisMesh != MeshID {} && generation == engine->DeviceGeneration()) {
-            engine->Graphics()->UnregisterMesh(meshID);
-            engine->Graphics()->DestroyMesh(debrisMesh);
-        }
-        debrisMesh = {};
-    }
-    void DropTextures() {
+
+    void DropSharedGPU() noexcept {
+        textureScope.Reset();
+        fallbackDebrisScope.Reset();
+        fallbackDebrisMesh = {};
         for (auto* texture: Textures()) {
-            if (*texture != TextureID {} && generation == engine->DeviceGeneration())
-                engine->Graphics()->UnloadTexture(*texture);
             *texture = TextureID {};
         }
     }
+
+    void OnCleanup(COM::Span<const Entity> pendingDestroy, bool clearAll) noexcept {
+        if (clearAll) {
+            // SceneCleanupSystem::ClearAll wipes every entity; drop bookkeeping
+            // and release non-entity textures/material/fallback mesh now. Any
+            // cached debris box leases on debris entities are freed by
+            // ISceneResourceCache's own cleanup callback.
+            emitters.clear();
+            craters.clear();
+            resources = Entity {};
+            DropSharedGPU();
+            if (engine && materialID.IsValid()) {
+                engine->Graphics()->UnregisterMaterial(materialID);
+            }
+            materialID = MaterialID {};
+            return;
+        }
+        std::erase_if(emitters, [&](const Emitter& emitter) {
+            return ContainsEntity(pendingDestroy, emitter.entity);
+        });
+        std::erase_if(craters, [&](const Crater& crater) {
+            return ContainsEntity(pendingDestroy, crater.entity);
+        });
+        if (resources.IsValid() && ContainsEntity(pendingDestroy, resources)) {
+            resources = Entity {};
+            DropSharedGPU();
+            if (engine && materialID.IsValid()) {
+                engine->Graphics()->UnregisterMaterial(materialID);
+            }
+            materialID = MaterialID {};
+        }
+    }
+
+    auto EnsureFallbackDebrisMesh() -> std::expected<MeshBuffers, COM::Error> {
+        if (!fallbackDebrisScope.MatchesDevice()) {
+            fallbackDebrisScope.Reset(*engine);
+            fallbackDebrisMesh = {};
+        }
+        if (!fallbackDebrisMesh.Valid()) {
+            const auto geometry = GeometryPrimitives::MakeBox(FVec3 {0.5f, 0.5f, 0.5f});
+            const auto uploaded = MeshUpload::Upload(
+                *engine->Graphics(),
+                MeshUpload::Streams::From(geometry.positions, geometry.indices, geometry.tangentFrames, geometry.surfaces)
+            );
+            if (!uploaded.HasValue()) {
+                return std::unexpected(uploaded.Error());
+            }
+            fallbackDebrisMesh = uploaded.Value();
+            (void)fallbackDebrisScope.Track(fallbackDebrisMesh);
+        }
+        return fallbackDebrisMesh;
+    }
+
     auto Ensure() -> std::expected<void, COM::Error> {
         auto& entities = *engine->Entities();
         auto& graphics = *engine->Graphics();
         if (!entities.IsAlive(resources) || entities.Get<Components::PendingDestroy>(resources)) {
-            DropDebrisMesh();
-            DropTextures();
-            graphics.UnregisterMaterial(materialID);
+            DropSharedGPU();
+            if (materialID.IsValid()) {
+                graphics.UnregisterMaterial(materialID);
+            }
             resources = entities.Spawn(Components::NameComponent {.name = String64("HostExplosionResources")});
             if (resources == Entity {})
                 return std::unexpected(COM::Error::InvalidArgument);
             auto id    = std::to_string(resources.index) + "_" + std::to_string(resources.generation);
-            meshID     = HashAssetID("host_explosion_debris_" + id);
             materialID = HashMaterialID("host_explosion_material_" + id);
         }
-        if (generation != engine->DeviceGeneration()) {
-            DropDebrisMesh();
-            DropTextures();
-            generation = engine->DeviceGeneration();
+        if (!textureScope.MatchesDevice()) {
+            DropSharedGPU();
+            textureScope.Reset(*engine);
         }
         auto textures   = Textures();
         using Generator = std::vector<uint32_t> (*)(uint32_t);
@@ -75,37 +211,59 @@ struct System::Impl {
                 continue;
             uint32_t size   = (i == 2 || i == 3) ? 512 : 256;
             auto     pixels = generators[i](size);
-            auto     name   = "host_explosion_" + std::to_string(resources.index) + "_" + std::to_string(resources.generation) + "_" + std::to_string(i);
-            auto     built  = graphics.CreateNamedTexture(std::string_view(name), {size, size}, std::as_bytes(std::span(pixels)), i != 5);
+            auto     built  = graphics.CreateTexture(
+                {size, size}, pixels, i != 5 ? TextureFormat::RGBA8_SRGB : TextureFormat::RGBA8_UNorm
+            );
             if (!built.HasValue()) {
-                DropTextures();
+                textureScope.Reset(*engine);
+                for (auto* t: textures) {
+                    *t = TextureID {};
+                }
                 return std::unexpected(built.Error());
             }
-            *textures[i] = built.Value();
+            *textures[i] = textureScope.Track(built.Value());
         }
-        if (debrisMesh == MeshID {}) {
-            auto result = graphics.CreateMesh(COM::InChain(COM::BoxMeshDesc {.halfExtents = {.5f, .5f, .5f}}), false);
-            if (!result.HasValue())
-                return std::unexpected(result.Error());
-            debrisMesh = result.Value();
-        }
-        if (const auto reg = graphics.RegisterMesh(meshID, debrisMesh); !reg.HasValue())
-            return std::unexpected(reg.Error());
-        if (!graphics.HasMaterial(materialID)) {
-            COM::MaterialConfig desc = COM::MaterialConfig::Basic();
-            desc.roughness              = .94f;
-            desc.baseColor              = {.28f, .22f, .16f, 1};
-            const auto registered       = graphics.RegisterMaterial(materialID, desc);
+        if (!graphics.GetMaterial(materialID).HasValue()) {
+            MaterialConfig desc = MaterialConfig::Basic();
+            desc.roughness           = .94f;
+            desc.baseColor           = {.28f, .22f, .16f, 1};
+            const auto registered    = graphics.RegisterMaterial(materialID, desc);
             if (!registered.HasValue())
                 return std::unexpected(registered.Error());
         }
-        for (auto& crater: craters)
+
+        const auto cache = QueryCache(*engine);
+        if (cache) {
+            (void)cache->SyncDevice();
+        }
+        for (auto& crater: craters) {
             if (auto* decal = entities.Get<Components::DecalComponent>(crater.entity)) {
                 decal->albedoMap = policy.s_CraterTexID;
                 decal->normalMap = policy.s_CraterNormalTexID;
             }
+        }
+        for (auto& emitter: emitters) {
+            if (emitter.debris == Entity {}) {
+                continue;
+            }
+            auto* meshEmitter = entities.Get<Components::MeshParticleEmitterComponent>(emitter.debris);
+            if (meshEmitter == nullptr) {
+                continue;
+            }
+            meshEmitter->materialAsset = materialID;
+            // Entities backed by ISceneResourceCache already had their buffers
+            // patched by cache->SyncDevice(). Only fill un-cached fallback emitters.
+            if (!meshEmitter->buffers.Valid() && !entities.Get<AssetResourceBindingComponent>(emitter.debris)) {
+                auto fb = EnsureFallbackDebrisMesh();
+                if (!fb) {
+                    return std::unexpected(fb.error());
+                }
+                meshEmitter->buffers = *fb;
+            }
+        }
         return {};
     }
+
     auto SpawnCrater(Component& exp) -> std::expected<void, COM::Error> {
         auto  yaw      = Quat::FromAxisAngle(FVec3::UnitY(), RadF {Hash31(exp.origin) * 6.2831853f});
         auto  base     = Quat::FromAxisAngle(FVec3::UnitX(), RadF {-std::numbers::pi_v<float> * .5f});
@@ -126,33 +284,48 @@ struct System::Impl {
         exp.craterSpawned = true;
         return {};
     }
+
     void Release(Emitter& emitter) {
         engine->Entities()->Despawn(emitter.debris);
         engine->Entities()->Despawn(emitter.entity);
     }
 };
+
 System::System(): _impl(std::make_unique<Impl>()) {
 }
+
 System::~System() {
+    if (_impl) {
+        _impl->DetachHooks();
+    }
     Clear();
 }
+
 System::System(System&&) noexcept = default;
+
 auto System::operator=(System&& other) noexcept -> System& {
     if (this != &other) {
+        if (_impl) {
+            _impl->DetachHooks();
+        }
         Clear();
         _impl = std::move(other._impl);
     }
     return *this;
 }
-auto System::Start(COM::IEngine& engine) -> std::expected<void, COM::Error> {
+
+auto System::Start(IEngine& engine) -> std::expected<void, COM::Error> {
     if (!_impl)
         _impl = std::make_unique<Impl>();
     if (_impl->engine.Get() != &engine) {
+        _impl->DetachHooks();
         Clear();
-        _impl->engine = COM::Ref<COM::IEngine>(&engine);
+        _impl->engine = COM::Ref<IEngine>(&engine);
+        _impl->AttachHooks();
     }
     return _impl->Ensure();
 }
+
 auto System::Spawn(const SpawnInfo& info) -> std::expected<Entity, COM::Error> {
     if (!_impl || !_impl->engine || !std::isfinite(info.origin.x) || !std::isfinite(info.origin.y) || !std::isfinite(info.origin.z) ||
         !std::isfinite(info.scale) || info.scale <= 0 || info.scale > 100 || (info.kind != Kind::StandardFireball && info.kind != Kind::ArtilleryMortar))
@@ -181,12 +354,32 @@ auto System::Spawn(const SpawnInfo& info) -> std::expected<Entity, COM::Error> {
         return std::unexpected(COM::Error::InvalidArgument);
     Entity debris {};
     if (info.kind == Kind::ArtilleryMortar) {
+        const auto  cache = QueryCache(*_impl->engine);
+        MeshBuffers debrisBuffers {};
+        AssetID     debrisKey {};
+        if (cache) {
+            const auto acquired = cache->AcquirePrimitive(kDebrisBoxRecipe);
+            if (!acquired.HasValue()) {
+                entities.Despawn(root);
+                return std::unexpected(acquired.Error());
+            }
+            debrisBuffers = acquired.Value().buffers;
+            debrisKey     = acquired.Value().key;
+        } else {
+            auto fb = _impl->EnsureFallbackDebrisMesh();
+            if (!fb) {
+                entities.Despawn(root);
+                return std::unexpected(fb.error());
+            }
+            debrisBuffers = *fb;
+        }
+
         float scale = info.scale;
         debris      = entities.Spawn(
             Components::NameComponent {.name = String64("HostArtilleryDebris")}, Components::TransformComponent {.position = info.origin},
             Components::HierarchyComponent {.parent = root},
             Components::MeshParticleEmitterComponent {
-                .meshAsset     = _impl->meshID,
+                .buffers       = debrisBuffers,
                 .materialAsset = _impl->materialID,
                 .maxParticles  = 48,
                 .active        = true,
@@ -208,8 +401,19 @@ auto System::Spawn(const SpawnInfo& info) -> std::expected<Entity, COM::Error> {
             }
         );
         if (debris == Entity {}) {
+            if (cache && debrisKey.IsValid()) {
+                cache->ReleaseMesh(debrisKey);
+            }
             entities.Despawn(root);
             return std::unexpected(COM::Error::InvalidArgument);
+        }
+        if (cache && debrisKey.IsValid()) {
+            if (entities.Attach(debris, AssetResourceBindingComponent {.meshKey = debrisKey}) == nullptr) {
+                cache->ReleaseMesh(debrisKey);
+                entities.Despawn(debris);
+                entities.Despawn(root);
+                return std::unexpected(COM::Error::AllocationFailed);
+            }
         }
     }
     _impl->emitters.push_back({root, debris, std::move(exp)});
@@ -245,22 +449,26 @@ auto System::Spawn(const SpawnInfo& info) -> std::expected<Entity, COM::Error> {
     );
     return root;
 }
-auto System::BeforeRender(COM::IEngine& engine, float dt) -> std::expected<void, COM::Error> {
+
+auto System::BeforeRender(IEngine& engine, float dt) -> std::expected<void, COM::Error> {
     if (!_impl || _impl->engine.Get() != &engine || !std::isfinite(dt) || dt < 0 || dt > 60)
         return std::unexpected(COM::Error::InvalidArgument);
     auto& entities = *engine.Entities();
-    std::erase_if(_impl->emitters, [&](auto& emitter) {
-        if (entities.IsAlive(emitter.entity) && !entities.Get<Components::PendingDestroy>(emitter.entity))
+    // IEntityLifecycle releases entries on ClearScene() and ProcessPending();
+    // also honor deferred Despawn() calls made right before BeforeRender().
+    std::erase_if(_impl->emitters, [&](Impl::Emitter& emitter) {
+        if (entities.Get<Components::PendingDestroy>(emitter.entity) == nullptr)
             return false;
         _impl->Release(emitter);
         return true;
     });
-    std::erase_if(_impl->craters, [&](auto& crater) { return !entities.IsAlive(crater.entity) || entities.Get<Components::PendingDestroy>(crater.entity); });
+    std::erase_if(_impl->craters, [&](const Impl::Crater& crater) {
+        return entities.Get<Components::PendingDestroy>(crater.entity) != nullptr;
+    });
     if (_impl->emitters.empty() && _impl->craters.empty())
         return {};
     if (auto ready = _impl->Ensure(); !ready)
         return ready;
-    // Host-owned vectors, not registry mappings or unprofiled bulk escape APIs.
     for (auto it = _impl->emitters.begin(); it != _impl->emitters.end();) {
         auto& exp = it->particles;
         exp.age += dt;
@@ -307,6 +515,7 @@ auto System::BeforeRender(COM::IEngine& engine, float dt) -> std::expected<void,
     }
     return {};
 }
+
 void System::Remove(Entity entity) {
     if (!_impl || !_impl->engine)
         return;
@@ -323,6 +532,7 @@ void System::Remove(Entity entity) {
         return true;
     });
 }
+
 void System::Clear() {
     if (!_impl || !_impl->engine)
         return;
@@ -334,18 +544,26 @@ void System::Clear() {
     _impl->craters.clear();
     _impl->engine->Entities()->Despawn(_impl->resources);
     _impl->resources = Entity {};
-    _impl->engine->Graphics()->UnregisterMaterial(_impl->materialID);
-    _impl->DropDebrisMesh();
-    _impl->DropTextures();
+    if (_impl->materialID.IsValid()) {
+        _impl->engine->Graphics()->UnregisterMaterial(_impl->materialID);
+        _impl->materialID = MaterialID {};
+    }
+    _impl->DropSharedGPU();
 }
-void System::Stop(COM::IEngine&) {
+
+void System::Stop(IEngine&) {
+    if (_impl) {
+        _impl->DetachHooks();
+    }
     Clear();
     if (_impl)
         _impl->engine = {};
 }
+
 auto System::Size() const noexcept -> size_t {
     return _impl ? _impl->emitters.size() : 0;
 }
+
 auto System::CraterCount() const noexcept -> size_t {
     return _impl ? _impl->craters.size() : 0;
 }

@@ -14,9 +14,9 @@
 
 namespace {
 
-[[nodiscard]] auto MakeInputEngine() -> ZHLN::COM::Ref<ZHLN::COM::IEngine> {
+[[nodiscard]] auto MakeInputEngine() -> ZHLN::COM::Ref<ZHLN::IEngine> {
     auto res = ZHLN::Test::Scene::CreateHeadlessEngine("InputLiveTest", 64, 64);
-    return res ? std::move(*res) : ZHLN::COM::Ref<ZHLN::COM::IEngine>{};
+    return res ? std::move(*res) : ZHLN::COM::Ref<ZHLN::IEngine>{};
 }
 
 struct InputLiveTestSuite {
@@ -28,12 +28,28 @@ struct InputLiveTestSuite {
             if (!engine) return {};
             auto& actions = *engine->Actions();
 
-            actions.CreateActionMap("Gameplay", 10, true);
+            ZHLN::Test::ExpectTrue(actions.ConfigureActionMap(ZHLN::ActionMapConfig {
+                .name     = ZHLN::String64("Gameplay"),
+                .priority = 10,
+                .enabled  = true,
+            }).HasValue());
             ZHLN::Test::ExpectTrue(actions.HasActionMap("Gameplay"));
             ZHLN::Test::ExpectTrue(actions.IsActionMapEnabled("Gameplay"));
 
-            const auto jumpId = actions.AddAction("Gameplay", "Jump", ZHLN::ActionKind::Digital);
-            const auto moveId = actions.AddAction("Gameplay", "Move", ZHLN::ActionKind::Axis2D);
+            const auto jumpRes = actions.ConfigureAction(ZHLN::ActionConfig {
+                .mapName    = ZHLN::String64("Gameplay"),
+                .actionName = ZHLN::String64("Jump"),
+                .kind       = ZHLN::ActionKind::Digital,
+            });
+            const auto moveRes = actions.ConfigureAction(ZHLN::ActionConfig {
+                .mapName    = ZHLN::String64("Gameplay"),
+                .actionName = ZHLN::String64("Move"),
+                .kind       = ZHLN::ActionKind::Axis2D,
+            });
+            ZHLN::Test::ExpectTrue(jumpRes.HasValue());
+            ZHLN::Test::ExpectTrue(moveRes.HasValue());
+            const auto jumpId = jumpRes.ValueOr(ZHLN::ActionID {});
+            const auto moveId = moveRes.ValueOr(ZHLN::ActionID {});
             ZHLN::Test::ExpectTrue(jumpId.IsValid());
             ZHLN::Test::ExpectTrue(static_cast<bool>(moveId));
 
@@ -49,7 +65,7 @@ struct InputLiveTestSuite {
             ZHLN::Test::ExpectTrue(actions.DeserializeBindings(std::string_view(json)).HasValue());
             ZHLN::Test::ExpectTrue(actions.ResetActionMapToDefaults("Gameplay"));
 
-            ZHLN::Test::ExpectFalse(actions.ActionDown(jumpId));
+            ZHLN::Test::ExpectFalse(actions.Action(jumpId, ZHLN::kPrimarySeat).down);
             ZHLN::Test::ExpectFalse(actions.KeyDown(ZHLN::KeyCode::Space, ZHLN::kPrimarySeat));
             ZHLN::Test::ExpectTrue(actions.SetActionMapEnabled("Gameplay", false));
             ZHLN::Test::ExpectFalse(actions.IsActionMapEnabled("Gameplay"));
@@ -63,7 +79,9 @@ struct InputLiveTestSuite {
             if (!engine) return {};
             auto& actions = *engine->Actions();
 
-            actions.SetKeyboardMouseSeat(ZHLN::kPrimarySeat, true);
+            ZHLN::InputRoutingConfig routing = actions.GetRouting();
+            routing.keyboardMouseSeatMask.Set(ZHLN::kPrimarySeat);
+            actions.ConfigureRouting(routing);
             actions.BeginBindingCapture(ZHLN::kPrimarySeat, false, ZHLN::KeyCode::Escape);
             actions.CancelBindingCapture();
             ZHLN::Test::ExpectFalse(actions.TakeCapturedBinding().HasValue());

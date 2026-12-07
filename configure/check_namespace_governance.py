@@ -88,6 +88,7 @@ ALLOWLIST = ROOT / "configure" / "namespace_allowlist.json"
 SOURCE_ROOTS = (
     ROOT / "src",
     ROOT / "include",
+    ROOT / "toolkit",
     ROOT / "app",
     ROOT / "tests",
     ROOT / "samples",

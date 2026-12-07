@@ -699,7 +699,7 @@ void Context::InvalidateRigs() noexcept {
     _impl->rigCache.clear();
 }
 
-auto Context::ResolveRig(const COM::IAssetLibrary* assets, AssetID id) -> const PrefabRig* {
+auto Context::ResolveRig(const IAssetLibrary* assets, AssetID id) -> const PrefabRig* {
     if (!id) return nullptr;
     auto it = _impl->rigCache.find(id);
     if (it != _impl->rigCache.end()) {
@@ -722,9 +722,9 @@ auto Context::ResolveRig(const COM::IAssetLibrary* assets, AssetID id) -> const 
 
 void Context::Step(
     float                     dt,
-    const COM::IAssetLibrary* assets,
-    COM::IGraphicsDevice*     graphics,
-    COM::ISimulation*         simulation,
+    const IAssetLibrary* assets,
+    IGraphicsDevice*     graphics,
+    ISimulation*         simulation,
     PoseUploadCallback        sink) {
     const size_t activeCount = _impl->instances.size();
     if (activeCount == 0) {
@@ -1013,9 +1013,9 @@ auto Context::ModelPose(AnimationID handle) const noexcept -> std::span<const Ma
 
 namespace ZHLN::Animation {
 
-std::optional<PrefabRig> LoadPrefabRig(const COM::IAssetLibrary& assets, AssetID hash) {
+std::optional<PrefabRig> LoadPrefabRig(const IAssetLibrary& assets, AssetID hash) {
     if (!hash) return std::nullopt;
-    const COM::Ref<COM::IPrefabRig> loaded = assets.ReadPrefabRig(hash.raw);
+    const COM::Ref<IPrefabRig> loaded = assets.ReadPrefabRig(hash.raw);
     if (!loaded) {
         return std::nullopt;
     }

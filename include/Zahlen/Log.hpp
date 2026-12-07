@@ -8,7 +8,7 @@
 // The Layer-0 logging primitive: severity/domain/source values, the LogSink
 // function-pointer type, the ambient sink entry point, and Panic/Assert.
 //
-// Logging in engine-owned code is dependency-injected through COM::ILogger
+// Logging in engine-owned code is dependency-injected through ILogger
 // (Zahlen/COM/ILogger.hpp): whoever creates an engine decides where its lines
 // go. Leaf code that cannot hold a logger (a Vulkan helper, an audio backend,
 // a task running on a worker thread) calls the ambient ZHLN::Log above, which
@@ -26,6 +26,7 @@
 // (src/engine/diagnostics/Diagnostics.cpp).
 
 #include <Zahlen/Config.hpp>
+#include <Zahlen/Core/LogLevel.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Core/ResourceID.hpp>
 #include <Zahlen/Threading/Thread.hpp>
@@ -53,16 +54,15 @@ enum class LogTarget : uint8_t { StdErr, StdOut, File };
 // ---- Logging primitives (Core, Layer 0) -----------------------------------
 // Severity, source and context live here in ZHLN::, not in ZHLN::COM: leaf code
 // in pure libraries logs through these without naming a COM interface.
-// COM::ILogger (Zahlen/COM/ILogger.hpp) declares its own wire-shaped copies
-// (COM::LogSource over COM::StringView) and never includes this header.
+// ILogger (Zahlen/COM/ILogger.hpp) shares LogSeverity via Core/LogLevel.hpp,
+// declares its own wire-shaped WireLogSource (over COM::StringView) and
+// WireLogContext, and never includes this header.
 //
 // Layer 0 knows NO subsystem: there is no closed domain enum here. The channel
 // a line belongs to is an optional open name (LogSource::channel), declared by
 // whoever owns it, in its own header or file:
 //     inline constexpr ZHLN::LogChannel kVkLog {"Vulkan"};
 // so a new plugin, extension or test can add a channel with no change to Core.
-enum class LogSeverity : uint8_t { Debug, Info, Warning, Error, Off };
-
 // Where a line came from. The two views point into static storage: file and
 // function out of std::source_location, channel out of a subsystem's own
 // literal. Anything that must outlive the recording DSO (COM::ErrorRecord)

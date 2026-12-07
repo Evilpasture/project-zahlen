@@ -25,10 +25,8 @@
 #include <cstring>
 #include <ecs/ECS.hpp>
 #include <ecs/SystemParameters.hpp>
-#include <engine/AssetManager.hpp>
 #include <engine/Engine.hpp>
 #include <engine/PoseUploads.hpp>
-#include <engine/PrefabFactory.hpp>
 #include <engine/World.hpp>
 #include <optional>
 #include <physics/Physics.hpp>
@@ -81,30 +79,6 @@ using SceneSunQuery = ECS::Query<const Components::LightComponent, const Compone
     return !query.Entities<Components::SunTagComponent>().empty();
 }
 
-using EnvironmentQuery = ECS::Query<const Components::EnvironmentMapComponent>;
-
-[[nodiscard]] auto SyncEnvironmentMap(EnvironmentQuery query, Renderer::RenderContext& rc, const AssetManager& assets) -> std::expected<void, ErrorCode> {
-    const auto env = query.GetSingleton<Components::EnvironmentMapComponent>();
-    if (!env || env->source.empty()) {
-        return rc.SetEnvironmentRadiance({});
-    }
-    const auto pixels = assets.FindEnvironmentImage(std::string_view(env->source));
-    if (!pixels) {
-        kLog.Warn("No prepared environment pixels registered for '{}'", std::string_view(env->source));
-        return std::unexpected(RenderSystemError::EnvironmentImageUnavailable);
-    }
-    const std::span<const std::array<float, 3>> sh = pixels->sun ? std::span<const std::array<float, 3>> {pixels->sun->diffuseSH} :
-                                                                   std::span<const std::array<float, 3>> {};
-    return rc.SetEnvironmentRadiance({
-        .rgba         = pixels->rgba,
-        .lightingRgba = pixels->lightingRgba,
-        .diffuseSH    = sh,
-        .extent       = {.width = pixels->width, .height = pixels->height},
-        .contentHash  = pixels->contentHash,
-        .renderSkybox = env->renderSkybox != 0,
-    });
-}
-
 constexpr float    kFrameTimeStep  = 0.015625f;
 constexpr uint64_t kFrameClockMask = 0xFFFFFFull;
 
@@ -130,7 +104,7 @@ void SubmitParticleEmitters(ParticleSubmitQuery query, Renderer::SceneData& scen
         }
         // The component's description goes to the renderer as it is; the only thing the
         // system owns here is the camera attachment, which is a scene decision.
-        ParticleEmitterDesc desc = emitter->params;
+        Particles::Emitter desc = emitter->params;
         if (emitter->attachToCamera) {
             desc.spawnOrigin = cam.position;
         }
@@ -148,7 +122,7 @@ void SubmitParticleEmitters(ParticleSubmitQuery query, Renderer::SceneData& scen
             {.emitterId    = entity.Pack(),
              .maxParticles = emitter->maxParticles,
              .desc         = emitter->params,
-             .mesh         = emitter->meshAsset,
+             .mesh         = emitter->buffers,
              .mat          = emitter->materialAsset}
         );
     }
@@ -177,39 +151,12 @@ using MeshSubmitQuery = ECS::Query<
 }
 
 void SubmitVisibleMeshes(
-    MeshSubmitQuery          query,
+    MeshSubmitQuery         query,
     Renderer::RenderContext& rc,
-    const AssetManager&      assets,
-    std::span<const Entity>  mainVisible,
-    std::span<const Entity>  shadowVisible
+    std::span<const Entity> mainVisible,
+    std::span<const Entity> shadowVisible
 ) {
     auto IsInList = [](std::span<const Entity> list, Entity e) -> bool { return std::ranges::find(list, e) != list.end(); };
-    auto ResolveMesh = [&](AssetID meshAsset) -> std::optional<Renderer::Mesh> {
-        auto opt = rc.GetGPUMesh(meshAsset);
-        if (!opt.has_value()) {
-            // Explicit cache clears discard GPU lookups, not AssetManager-owned
-            // procedural buffers. Rebind the cached view without reallocating.
-            if (const auto cached = assets.FindProceduralMesh(meshAsset)) {
-                const MeshID handle = assets.FindProceduralMeshHandle(meshAsset);
-                if (handle == MeshID {} || !rc.RegisterGPUMeshID(meshAsset, handle)) {
-                    rc.RegisterGPUMesh(meshAsset, *cached);
-                }
-                opt = *cached;
-            }
-        }
-        return opt;
-    };
-    auto ResolveMaterial = [&](MaterialID matAsset) -> std::optional<Renderer::Material> {
-        auto opt = rc.GetGPUMaterial(matAsset);
-        if (!opt.has_value()) {
-            if (const auto cached = assets.FindProceduralMaterial(matAsset)) {
-                rc.RegisterGPUMaterial(matAsset, *cached);
-                opt = *cached;
-            }
-        }
-        return opt;
-    };
-
     struct CutterBinding {
         Entity       cutter;
         CSGOperation operation;
@@ -236,14 +183,15 @@ void SubmitVisibleMeshes(
             continue;
         }
 
-        auto gpuMeshOpt = ResolveMesh(meshComp->meshAsset);
-        auto gpuMatOpt  = ResolveMaterial(meshComp->materialAsset);
-        if (!gpuMeshOpt.has_value() || !gpuMatOpt.has_value()) {
+        // The component carries the buffers it draws. There is no registry to
+        // consult and no second cache to fall back to: no buffers, no draw.
+        const MeshBuffers& gpuMesh   = meshComp->buffers;
+        auto               gpuMatOpt = rc.GetGPUMaterial(meshComp->materialAsset);
+        if (!gpuMesh.Valid() || !gpuMatOpt.has_value()) {
             continue;
         }
 
-        Renderer::Mesh     gpuMesh = *gpuMeshOpt;
-        Renderer::Material gpuMat  = *gpuMatOpt;
+        Renderer::Material gpuMat = *gpuMatOpt;
 
         auto skelMesh   = query.Get<Components::SkeletalMeshComponent>(e);
         auto morphComp  = query.Get<Components::MorphTargetComponent>(e);
@@ -316,9 +264,9 @@ void SubmitVisibleMeshes(
                         // Cutters typically carry DrawFlags::Hidden so they are
                         // skipped by visibility culling above; rebind procedural
                         // caches here too after ClearGPUCaches().
-                        auto cutGpuMeshOpt = ResolveMesh(cutMesh->meshAsset);
-                        auto cutGpuMatOpt  = ResolveMaterial(cutMesh->materialAsset);
-                        if (cutGpuMeshOpt && cutGpuMatOpt) {
+                        const MeshBuffers& cutGpuMesh   = cutMesh->buffers;
+                        auto               cutGpuMatOpt = rc.GetGPUMaterial(cutMesh->materialAsset);
+                        if (cutGpuMesh.Valid() && cutGpuMatOpt) {
                             auto cutSkelMesh   = query.Get<Components::SkeletalMeshComponent>(mod.cutter);
                             auto cutWorldTrans = query.Get<Components::WorldTransformComponent>(mod.cutter);
                             auto cutWorldMat   = Mat4x4::Identity();
@@ -330,11 +278,11 @@ void SubmitVisibleMeshes(
 
                             BufferID cutScratchVbo {};
                             if (cutSkelMesh) {
-                                cutScratchVbo = EnsureSkinnedScratch(rc, *cutSkelMesh, cutGpuMeshOpt->vertexCount);
+                                cutScratchVbo = EnsureSkinnedScratch(rc, *cutSkelMesh, cutGpuMesh.vertexCount);
                             }
 
                             csgParams.cutters.push_back(
-                                {.mesh                = *cutGpuMeshOpt,
+                                {.mesh                = cutGpuMesh,
                                  .material            = *cutGpuMatOpt,
                                  .transform           = cutWorldMat,
                                  .prevTransform       = cutPrevMat,
@@ -499,9 +447,6 @@ Renderer::FrameOutcome<FrameSkipped>
         return FrameSkipped {};
     }
     Renderer::FrameScope gpuFrame = std::move(**begin_res);
-    if (auto env = SyncEnvironmentMap(query.Project<EnvironmentQuery>(), rc, engine.Assets()); !env) {
-        return std::unexpected(env.error());
-    }
     Entity cameraEntity = cameraEntities[0];
 
     if (auto cComp = query.Get<Components::CameraComponent>(cameraEntity)) {
@@ -513,10 +458,8 @@ Renderer::FrameOutcome<FrameSkipped>
     }
 
     auto sun = LightingSystem::GetSun(query.Project<LightingSystem::SunQuery>());
-    if (const auto env = query.GetSingleton<Components::EnvironmentMapComponent>(); env && !HasSceneSun(query.Project<SceneSunQuery>())) {
-        if (!env->source.empty()) {
-            sun.intensity = 0.0f;
-        }
+    if (rc.HasEnvironmentRadiance() && !HasSceneSun(query.Project<SceneSunQuery>())) {
+        sun.intensity = 0.0f;
     }
     const FVec3 sunDirection = sun.direction;
     // The extracted emitter used to live in EvaluateSH and inherited the
@@ -581,7 +524,7 @@ Renderer::FrameOutcome<FrameSkipped>
     UploadPosePalettes(rc, poseUploads);
 
     if (physicsDrawMode == 0) {
-        SubmitVisibleMeshes(query.Project<MeshSubmitQuery>(), rc, engine.Assets(), engine.GetVisibleEntities(), engine.GetVisibleShadowEntities());
+        SubmitVisibleMeshes(query.Project<MeshSubmitQuery>(), rc, engine.GetVisibleEntities(), engine.GetVisibleShadowEntities());
     }
 
     if (auto sim_res = gpuFrame.DispatchSimulations(sceneData, dt); !sim_res) {

@@ -114,6 +114,7 @@ auto DefaultPreset::IsActive() const noexcept -> bool {
 }
 
 void DefaultPreset::ClearFallback() noexcept {
+    _fallbackResources.Reset();
     _active     = false;
     _owner      = {};
     _emblem     = Entity {};
@@ -123,15 +124,15 @@ void DefaultPreset::ClearFallback() noexcept {
     _animate    = true;
 }
 
-void DefaultPreset::BuildFallbackScene(COM::IEngine& engine, COM::IAssetImporters& importers, Scene::InstantiateOptions options) {
+void DefaultPreset::BuildFallbackScene(IEngine& engine, IAssetImporters& importers, Scene::InstantiateOptions options) {
     if (_active && _owner.Get() == &engine)
         return;
     ClearFallback();
     _active = true;
-    _owner  = COM::Ref<COM::IEngine>(&engine);
+    _owner  = COM::Ref<IEngine>(&engine);
     _popup  = true;
 
-    ZHLN::COM::Log(engine.Logger(), "No scene document selected; showing diagnostic scene.");
+    ZHLN::Log(engine.Logger(), "No scene document selected; showing diagnostic scene.");
 
     // ========================================================================
     // 1. 3D SCENE SETUP
@@ -140,7 +141,7 @@ void DefaultPreset::BuildFallbackScene(COM::IEngine& engine, COM::IAssetImporter
     auto description = FallbackScene();
     if (!options.buildBLAS)
         description.environment.enableRTR = false;
-    const auto instance = Scene::Instantiate(engine, description, importers, options);
+    auto instance = Scene::Instantiate(engine, description, importers, options);
     if (!instance) {
         // Reaching here means a material could not be created or a prefab did
         // not resolve -- the description itself is compiled in, so there is
@@ -148,8 +149,9 @@ void DefaultPreset::BuildFallbackScene(COM::IEngine& engine, COM::IAssetImporter
         // did not boot is the half of this scene that matters, so it is still
         // built: the handles below stay null and Update()'s animation patches
         // nothing.
-        ZHLN::COM::Log(engine.Logger(), "fallback scene rejected: {}", instance.error());
+        ZHLN::Log(engine.Logger(), "fallback scene rejected: {}", instance.error());
     } else {
+        _fallbackResources = std::move(instance->fallbackResources);
         if (instance->entities.size() > kEmblemIndex) {
             _emblem = instance->entities[kEmblemIndex];
         }
@@ -159,7 +161,7 @@ void DefaultPreset::BuildFallbackScene(COM::IEngine& engine, COM::IAssetImporter
     }
 }
 
-void DefaultPreset::Update(COM::IEngine& engine, float dt) {
+void DefaultPreset::Update(IEngine& engine, float dt) {
     // Owner check: the handles below belong to the registry of the engine that
     // built the scene, and resolving them against a different registry patches
     // unrelated entities that happen to occupy the same slots.
@@ -173,7 +175,7 @@ void DefaultPreset::Update(COM::IEngine& engine, float dt) {
     // --- TOGGLE POPUP VISIBILITY WITH ESCAPE KEY ---
     if (engine.Actions()->KeyPressed(KeyCode::Escape, kPrimarySeat)) {
         _popup = !_popup;
-        ZHLN::COM::Log(engine.Logger(), "GUI Popup {}.", _popup ? "Restored" : "Minimized");
+        ZHLN::Log(engine.Logger(), "GUI Popup {}.", _popup ? "Restored" : "Minimized");
     }
 
     // 1. Animate 3D Emblem & Orbit Light
@@ -192,10 +194,10 @@ void DefaultPreset::Update(COM::IEngine& engine, float dt) {
     }
 }
 
-auto DefaultPreset::DrawUI(COM::IEngine& engine, HostUI& hostUI, float dt) -> COM::Result<void> {
+auto DefaultPreset::DrawUI(IEngine& engine, HostUI& hostUI, float dt) -> COM::Result<void> {
     if (!_active || _owner.Get() != &engine)
         return COM::Success;
-    const auto info = engine.Graphics()->Info();
+    const auto info = engine.Graphics()->GetDeviceInfo();
     // 2. IMMEDIATE-MODE CLAY 2D UI EVALUATION
     if (_popup) {
         GUI::Frame ui = hostUI.Context().BeginFrame(hostUI.ConsumeInput(dt));

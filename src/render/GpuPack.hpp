@@ -5,7 +5,7 @@
 
 #include "render/GpuLayout.hpp"
 #include <Zahlen/Render/Meshlet.hpp>
-#include <Zahlen/Render/ParticleEmitterDesc.hpp>
+#include <Zahlen/Render/ParticleEmitter.hpp>
 #include <Zahlen/Render/FrameData.hpp>
 #include <Zahlen/Render/Types.hpp>
 #include <Zahlen/Math/Matrix.hpp>
@@ -18,7 +18,7 @@ namespace ZHLN::Renderer::GpuPack {
 // The shader's enums are emitted from uniforms.slang by utils/zshader and are the
 // shader's business: a graphics programmer may reorder, insert or renumber them
 // without touching a public header, a component layout or a contract hash. The
-// host enums in Render/Types.hpp and Render/ParticleEmitterDesc.hpp answer to the
+// host enums in Render/Types.hpp and Render/ParticleEmitter.hpp answer to the
 // C++/COM ABI instead. These two functions are the only place the pair is
 // related, so a mismatch is a compile error here rather than a static_assert that
 // ties the two ABIs together.
@@ -45,14 +45,14 @@ namespace ZHLN::Renderer::GpuPack {
     return Slang::ParticleAlignment::CameraBillboard;
 }
 
-[[nodiscard]] auto PackMeshlet(const MeshletDesc& desc) noexcept -> GPUMeshlet;
+[[nodiscard]] auto PackMeshlet(const Render::Meshlet& desc) noexcept -> GPUMeshlet;
 
-[[nodiscard]] auto PackParticleEmitter(const ParticleEmitterDesc& desc, uint32_t textureIndex, uint32_t blendMode) noexcept
+[[nodiscard]] auto PackParticleEmitter(const Particles::Emitter& desc, uint32_t textureIndex, uint32_t blendMode) noexcept
     -> ParticleEmitterParams;
 
-[[nodiscard]] auto PackMeshParticleEmitter(const MeshParticleEmitterDesc& desc) noexcept -> MeshParticleEmitterParams;
+[[nodiscard]] auto PackMeshParticleEmitter(const Particles::MeshEmitter& desc) noexcept -> MeshParticleEmitterParams;
 
-[[nodiscard]] auto PackLight(const LightDesc& desc, const Mat4x4& worldToView, int32_t shadowTileBase) noexcept -> Light;
+[[nodiscard]] auto PackLight(const Render::Light& desc, const Mat4x4& worldToView, int32_t shadowTileBase) noexcept -> Light;
 
 [[nodiscard]] auto PackFrameData(const FrameData& frame) noexcept -> FrameUniforms;
 

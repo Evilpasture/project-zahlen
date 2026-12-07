@@ -20,66 +20,82 @@
 // plugin the provider, the asset library (prefabs out) and the graphics device.
 
 #include <Zahlen/COM/AssetImportError.hpp>
+#include <Zahlen/COM/IAssetImporter.hpp>
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
+#include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 
 struct IAssetImporter;
 struct IAssetLibrary;
 struct IGraphicsDevice;
+struct ISimulation;
 
-struct IAssetImporters : IObject {
+struct IAssetImporters : COM::IObject {
     // A plugin registers its importer capability here in OnStart and takes it
     // back out in OnStop. The registry keeps its own reference.
-    [[nodiscard]] virtual Result<void, AssetImportError> Register(IAssetImporter* importer) noexcept = 0;
+    [[nodiscard]] virtual COM::Result<void, AssetImportError> Register(IAssetImporter* importer) noexcept = 0;
     virtual bool                       Unregister(IAssetImporter* importer) noexcept = 0;
 
     // True when some registered importer claims `formatOrPath` ("gltf", "a/b.glb").
-    [[nodiscard]] virtual bool Has(StringView formatOrPath) const noexcept = 0;
+    [[nodiscard]] virtual bool Has(COM::StringView formatOrPath) const noexcept = 0;
 
     // Opens `virtualPath` on the provider the host owns, dispatches to the
     // matching importer and returns the primary prefab hash it registered in
-    // `assets`. The engine is not involved and sees neither the path nor the
-    // bytes.
-    [[nodiscard]] virtual Result<uint64_t, AssetImportError> LoadFromVirtualPath(
+    // `assets`. `simulation` is forwarded for optional triangle-mesh collider
+    // creation (may be null when colliders are disabled).
+    [[nodiscard]] virtual COM::Result<uint64_t, AssetImportError> LoadFromVirtualPath(
         IAssetLibrary*     assets,
         IGraphicsDevice*   graphics,
-        StringView         virtualPath,
-        const ChainInNode* options
+        ISimulation*       simulation,
+        COM::StringView         virtualPath,
+        const COM::ChainInNode* options
     ) noexcept = 0;
 
-    [[nodiscard]] virtual Result<uint64_t, AssetImportError> LoadFromBytes(
+    [[nodiscard]] virtual COM::Result<uint64_t, AssetImportError> LoadFromBytes(
         IAssetLibrary*        assets,
         IGraphicsDevice*      graphics,
-        Span<const std::byte> bytes,
-        StringView            virtualPath,
-        const ChainInNode*    options
+        ISimulation*          simulation,
+        COM::Span<const std::byte> bytes,
+        COM::StringView            virtualPath,
+        const COM::ChainInNode*    options
     ) noexcept = 0;
 
     // --- Ergonomics: compiled in the consumer's TU, never in the library ---
 
     [[nodiscard]] auto LoadFromVirtualPath(
-        IAssetLibrary* assets, IGraphicsDevice* graphics, StringView virtualPath
-    ) noexcept -> Result<uint64_t, AssetImportError> {
-        return LoadFromVirtualPath(assets, graphics, virtualPath, nullptr);
+        IAssetLibrary* assets, IGraphicsDevice* graphics, ISimulation* simulation, COM::StringView virtualPath
+    ) noexcept -> COM::Result<uint64_t, AssetImportError> {
+        return LoadFromVirtualPath(assets, graphics, simulation, virtualPath, nullptr);
     }
 
     [[nodiscard]] auto LoadFromBytes(
-        IAssetLibrary* assets, IGraphicsDevice* graphics, Span<const std::byte> bytes, StringView virtualPath
-    ) noexcept -> Result<uint64_t, AssetImportError> {
-        return LoadFromBytes(assets, graphics, bytes, virtualPath, nullptr);
+        IAssetLibrary* assets, IGraphicsDevice* graphics, ISimulation* simulation, COM::Span<const std::byte> bytes, COM::StringView virtualPath
+    ) noexcept -> COM::Result<uint64_t, AssetImportError> {
+        return LoadFromBytes(assets, graphics, simulation, bytes, virtualPath, nullptr);
     }
 
   protected:
     ~IAssetImporters() = default;
 };
 
-static_assert(AuditInterfaceABI<IAssetImporters>(), "IAssetImporters violates the COM ABI rules.");
+static_assert(COM::AuditInterfaceABI<IAssetImporters>(), "IAssetImporters violates the COM ABI rules.");
+
+} // namespace ZHLN
+
+namespace ZHLN::COM {
+
+template <>
+struct InterfaceContract<IAssetImporters> {
+    [[nodiscard]] static consteval auto Hash() noexcept -> uint64_t {
+        return CombinedContractHash<IAssetImporters, IAssetImporter, ISimulation>();
+    }
+};
 
 } // namespace ZHLN::COM

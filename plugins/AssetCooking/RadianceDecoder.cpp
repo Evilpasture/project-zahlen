@@ -467,11 +467,11 @@ auto MapVfsError(const FS::VFSError err) noexcept -> RadianceAssetError {
     return RadianceAssetError::Truncated;
 }
 
-auto MapVfsError(const COM::AssetFileError err) noexcept -> RadianceAssetError {
-    if (err == COM::AssetFileError::NotFound || err == COM::AssetFileError::InvalidArgument) {
+auto MapVfsError(const AssetFileError err) noexcept -> RadianceAssetError {
+    if (err == AssetFileError::NotFound || err == AssetFileError::InvalidArgument) {
         return RadianceAssetError::NotFound;
     }
-    if (err == COM::AssetFileError::FileTooLarge) {
+    if (err == AssetFileError::FileTooLarge) {
         return RadianceAssetError::BadDimensions;
     }
     return RadianceAssetError::Truncated;
@@ -522,7 +522,7 @@ auto ReadEnvironmentImage(const FS::VirtualFileSystem& vfs, std::string_view vir
     return DecodeRadiance(bytes);
 }
 
-auto ReadEnvironmentImage(const COM::IAssetFileProvider& files, std::string_view virtualPath) -> std::expected<EnvironmentImage, RadianceAssetError> {
+auto ReadEnvironmentImage(const IAssetFileProvider& files, std::string_view virtualPath) -> std::expected<EnvironmentImage, RadianceAssetError> {
     if (virtualPath.empty()) {
         return std::unexpected(RadianceAssetError::NotFound);
     }

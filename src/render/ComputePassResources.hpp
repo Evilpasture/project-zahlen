@@ -10,7 +10,6 @@ namespace ZHLN::Renderer {
 
 struct ComputePassResources {
     Vk::DynamicComputePass skinning;
-    Vk::DynamicComputePass proceduralBake;
     Vk::DynamicComputePass hangGpu;
 };
 

@@ -130,10 +130,12 @@ struct DecalDrawCommand {
 };
 
 struct MeshParticleEmitterCommand {
-    BufferID              gpuBuffer;
+    BufferID                  gpuBuffer;
     uint32_t                  maxParticles;
     MeshParticleEmitterParams params;
-    AssetID                   meshAsset;
+    // The emitter draws this buffer set. It used to name an AssetID and let the
+    // renderer look the mesh up; the command now carries what it draws.
+    ZHLN::MeshBuffers         mesh;
     MaterialID                materialAsset;
 };
 

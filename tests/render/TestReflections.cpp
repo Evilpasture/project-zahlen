@@ -36,7 +36,7 @@ struct ReflectionsTestSuite {
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(LightingRTTestError::EngineInitFailed);
             }
-            if (!engine->Graphics()->Info().rayTracingSupported) {
+            if (!engine->Graphics()->GetDeviceInfo().rayTracingSupported) {
                 return {};
             }
 
@@ -106,7 +106,7 @@ struct ReflectionsTestSuite {
             // against the noise floor instead of absolute counts.)
             const auto stable = RunStableScene(
                 *engine, 10, "raytraced_reflection_coverage_and_artifacts",
-                [&](ZHLN::COM::IEngine& eng) -> bool {
+                [&](ZHLN::IEngine& eng) -> bool {
                     captureFailed = false;
                     reflectionMissing = false;
 
@@ -184,7 +184,7 @@ struct ReflectionsTestSuite {
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(LightingRTTestError::EngineInitFailed);
             }
-            if (!engine->Graphics()->Info().rayTracingSupported) {
+            if (!engine->Graphics()->GetDeviceInfo().rayTracingSupported) {
                 return {};
             }
 
@@ -253,7 +253,7 @@ struct ReflectionsTestSuite {
 
             const auto stable = RunStableScene(
                 *engine, 8, "multi_emissive_sources_and_surface_reflection_interaction",
-                [&](ZHLN::COM::IEngine& eng) -> bool {
+                [&](ZHLN::IEngine& eng) -> bool {
                     captureFailed = false;
                     // Two RTR-on frames (noise baseline) plus one RTR-off
                     // frame: the A/B proves a reflection lands in each strip,
@@ -513,7 +513,7 @@ struct ReflectionsTestSuite {
 
             const auto stable = RunStableScene(
                 *engine, 10, "dense_multi_light_emissive_materials_cross_interaction",
-                [&](ZHLN::COM::IEngine& eng) -> bool {
+                [&](ZHLN::IEngine& eng) -> bool {
                     captureFailed = false;
                     const RgbImage frame      = Capture(eng, "headless_lighting_dense_interaction.ppm");
                     if (!ZHLN::Test::ExpectTrue(frame.Valid())) {

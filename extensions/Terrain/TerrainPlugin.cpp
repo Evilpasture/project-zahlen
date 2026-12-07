@@ -18,7 +18,6 @@
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
-#include <Zahlen/COM/PluginServices.hpp>
 #include <new>
 #include <span>
 #include <string_view>
@@ -34,14 +33,14 @@ using namespace ZHLN;
 // the cause over as itself and logs nothing.
 inline constexpr std::string_view kPluginLog {"Terrain"};
 
-class TerrainPlugin final : public COM::Implements<TerrainPlugin, COM::IAppLayer, Terrain::ITerrainLayer> {
+class TerrainPlugin final : public COM::Implements<TerrainPlugin, IAppLayer, Terrain::ITerrainLayer> {
   public:
     explicit TerrainPlugin(Terrain::PluginConfig config) noexcept
         : _config(config) {}
 
     // --- COM::IAppLayer ------------------------------------------------------
 
-    auto OnStart(COM::IEngine* engine) noexcept -> COM::Result<void> override {
+    auto OnStart(IEngine* engine) noexcept -> COM::Result<void> override {
         if (engine == nullptr) {
             return COM::Error::NullArgument;
         }
@@ -50,11 +49,11 @@ class TerrainPlugin final : public COM::Implements<TerrainPlugin, COM::IAppLayer
         return COM::Success;
     }
 
-    auto OnTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnBeforeRender(COM::IEngine* engine, float dt) noexcept -> COM::Result<void> override {
+    auto OnBeforeRender(IEngine* engine, float dt) noexcept -> COM::Result<void> override {
         if (engine == nullptr) {
             return COM::Error::NullArgument;
         }
@@ -68,17 +67,17 @@ class TerrainPlugin final : public COM::Implements<TerrainPlugin, COM::IAppLayer
             // is the one place in the plugin where a typed cause is erased, so it
             // is also the one place that writes it down -- through the host's own
             // logger (dependency-injected, not the ambient sink), once.
-            COM::LoggerView {engine->Logger(), kPluginLog}.Error("{}", COM::FormatError(result.error()));
+            LoggerView {engine->Logger(), kPluginLog}.Error("{}", COM::FormatError(result.error()));
             return COM::Error::SubsystemFailure;
         }
         return COM::Success;
     }
 
-    auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    void OnStop(COM::IEngine* engine) noexcept override {
+    void OnStop(IEngine* engine) noexcept override {
         _engine = nullptr;
         if (engine != nullptr) {
             _terrain.Stop(*engine);
@@ -154,7 +153,7 @@ class TerrainPlugin final : public COM::Implements<TerrainPlugin, COM::IAppLayer
     }
 
   private:
-    COM::IEngine*         _engine = nullptr;
+    IEngine*         _engine = nullptr;
     Terrain::System       _terrain {};
     Terrain::PluginConfig _config {};
 };
@@ -165,15 +164,10 @@ namespace ZHLN::COM {
 
 ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
     ZHLN::Terrain::PluginConfig parsed {};
-    [[maybe_unused]] PluginServices services {};
-    const auto                  checked = DispatchInChain<ZHLN::Terrain::PluginConfig, PluginServices>(
+    const auto                  checked = DispatchInChain<ZHLN::Terrain::PluginConfig>(
         config,
-        [&]<typename T>(const T& value) noexcept {
-            if constexpr (std::is_same_v<T, PluginServices>) {
-                services = value;
-            } else {
-                parsed = value;
-            }
+        [&](const ZHLN::Terrain::PluginConfig& value) noexcept {
+            parsed = value;
         });
     if (!checked.HasValue()) {
         return checked.Error();

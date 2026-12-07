@@ -11,10 +11,10 @@
 #include <string_view>
 #include <utility>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 struct IEngine;
 struct IGraphicsDevice;
-} // namespace ZHLN::COM
+} // namespace ZHLN
 
 // The renderer owns readback. This extension owns encoding, file I/O, and the
 // optional single-shot host capture layer.
@@ -36,7 +36,7 @@ enum class Error : uint8_t {
 // destruction. Neither this object nor its returned frame owns the device.
 class CaptureBuffer {
 public:
-    [[nodiscard]] auto Read(COM::IGraphicsDevice& graphics, Extent2D extent)
+    [[nodiscard]] auto Read(IGraphicsDevice& graphics, Extent2D extent)
         -> std::expected<const CapturedFrame*, Error>;
 private:
     CapturedFrame _frame;
@@ -100,8 +100,8 @@ public:
     static auto Bind(const std::string&, uint32_t&&, CaptureOutcome&) = delete;
     static auto Bind(std::string&&, uint32_t&&, CaptureOutcome&)      = delete;
 
-    void Start(COM::IEngine& engine) noexcept;
-    void AfterTick(COM::IEngine& engine);
+    void Start(IEngine& engine) noexcept;
+    void AfterTick(IEngine& engine);
 
 private:
     CaptureLayer(

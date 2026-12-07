@@ -95,13 +95,13 @@ class System {
     auto operator=(const System&) -> System& = delete;
     System(System&&) noexcept                = default;
     auto operator=(System&&) -> System&      = delete;
-    auto Start(COM::IEngine& engine) -> std::expected<void, COM::Error> {
+    auto Start(IEngine& engine) -> std::expected<void, COM::Error> {
         return Init(engine);
     }
-    void Stop(COM::IEngine&) {
+    void Stop(IEngine&) {
         Release();
     }
-    auto BeforeRender(COM::IEngine& engine, float dt) -> std::expected<void, COM::Error> {
+    auto BeforeRender(IEngine& engine, float dt) -> std::expected<void, COM::Error> {
         return Update(engine, dt);
     }
     [[nodiscard]] auto TracerCount() const noexcept -> size_t {
@@ -120,15 +120,15 @@ class System {
     /**
      * @brief Registers default procedural textures (bullet hole, spark shapes).
      */
-    [[nodiscard]] auto Init(COM::IEngine& engine) -> std::expected<void, COM::Error> {
+    [[nodiscard]] auto Init(IEngine& engine) -> std::expected<void, COM::Error> {
         if (m_engine.Get() != &engine) {
             Release();
-            m_engine = COM::Ref<COM::IEngine>(&engine);
+            m_engine = COM::Ref<IEngine>(&engine);
         }
         if (m_initialized && m_generation == engine.DeviceGeneration())
             return {};
         const auto pixels  = GenerateBulletHoleTexture(128);
-        const auto texture = engine.Graphics()->CreateTexture({128, 128}, std::as_bytes(std::span(pixels)), true);
+        const auto texture = engine.Graphics()->CreateTexture({128, 128}, pixels);
         if (!texture.HasValue())
             return std::unexpected(texture.Error());
         const auto oldTexture = m_defaultHoleTex;
@@ -209,7 +209,7 @@ class System {
     /**
      * @brief Spawns visual and acoustic impact effects given a hit position and normal.
      */
-    [[nodiscard]] auto SpawnImpact(COM::IEngine& engine, const FVec3& point, const FVec3& normal, uint32_t surfaceId = 0) -> std::expected<void, COM::Error>;
+    [[nodiscard]] auto SpawnImpact(IEngine& engine, const FVec3& point, const FVec3& normal, uint32_t surfaceId = 0) -> std::expected<void, COM::Error>;
 
     /**
      * @brief Spawns a high-speed ballistic tracer beam.
@@ -267,7 +267,7 @@ class System {
     /**
      * @brief Simulates active effects and submits GPU batches.
      */
-    [[nodiscard]] auto Update(COM::IEngine& engine, float dt) -> std::expected<void, COM::Error> {
+    [[nodiscard]] auto Update(IEngine& engine, float dt) -> std::expected<void, COM::Error> {
         if (!std::isfinite(dt) || dt < 0)
             return std::unexpected(COM::Error::InvalidArgument);
         if (auto ready = Init(engine); !ready)
@@ -389,7 +389,7 @@ class System {
         bool   usesDefault;
     };
     std::vector<Decal>     m_decals;
-    COM::Ref<COM::IEngine> m_engine;
+    COM::Ref<IEngine> m_engine;
     uint64_t               m_generation = 0;
     void                   Release() {
         if (m_engine) {

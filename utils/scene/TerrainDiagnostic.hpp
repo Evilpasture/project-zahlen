@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <FallbackScene/FallbackScene.hpp>
+#include <Toolkit/Graphics/ResourceScope.hpp>
 #include <Terrain/Terrain.hpp>
 #include <VFX/CombatFX.hpp>
 #include <VFX/Explosion.hpp>
@@ -36,12 +37,13 @@ struct TerrainDiagnostic {
     Explosion::System explosions;
     Terrain::System       terrain;
     CombatFX::System    combat;
+    ResourceScope       fallbackResources;
     bool                active     = false;
     bool                paused     = false;
     float               time       = 0;
     float               nextImpact = 0;
     float               dt         = 0;
-    auto                Start(COM::IEngine& engine, COM::IAssetImporters& importers, bool buildBLAS)
+    auto                Start(IEngine& engine, IAssetImporters& importers, bool buildBLAS)
         -> std::expected<void, AppFailure> {
         auto description                  = FallbackScene::DefaultPreset::FallbackScene();
         description.name                  = "Host terrain and combat";
@@ -57,8 +59,10 @@ struct TerrainDiagnostic {
             stone.material.baseColor = {.35f, .3f, .25f, 1};
             description.entities.push_back(stone);
         }
-        if (auto scene = Scene::Instantiate(engine, description, importers, {.buildBLAS = buildBLAS}); !scene)
+        auto scene = Scene::Instantiate(engine, description, importers, {.buildBLAS = buildBLAS});
+        if (!scene)
             return std::unexpected(TerrainDemoDetail::Refuse(scene.error(), AppError::SceneInitFailed, "scene instantiation"));
+        fallbackResources = std::move(scene->fallbackResources);
         lightning.Start(engine);
         if (auto ready = explosions.Start(engine); !ready)
             return std::unexpected(TerrainDemoDetail::Refuse(ready.error(), AppError::SceneInitFailed, "explosion system start"));
@@ -76,7 +80,7 @@ struct TerrainDiagnostic {
         nextImpact = 0;
         return {};
     }
-    auto Tick(COM::IEngine& engine, float delta) -> std::expected<void, AppFailure> {
+    auto Tick(IEngine& engine, float delta) -> std::expected<void, AppFailure> {
         dt = delta;
         if (!active || paused)
             return {};
@@ -103,7 +107,7 @@ struct TerrainDiagnostic {
         }
         return {};
     }
-    auto BeforeRender(COM::IEngine& engine, float delta) -> std::expected<void, AppFailure> {
+    auto BeforeRender(IEngine& engine, float delta) -> std::expected<void, AppFailure> {
         if (!active)
             return {};
         if (auto ready = terrain.BeforeRender(engine, delta); !ready)
@@ -116,7 +120,7 @@ struct TerrainDiagnostic {
             return std::unexpected(TerrainDemoDetail::Refuse(ready.error(), AppError::FrameTickFailed, "combat pre-render"));
         return {};
     }
-    auto DrawUI(COM::IEngine& engine, HostUI& hostUI) -> std::expected<void, AppFailure> {
+    auto DrawUI(IEngine& engine, HostUI& hostUI) -> std::expected<void, AppFailure> {
         if (!active)
             return {};
         auto ui = hostUI.Context().BeginFrame(hostUI.ConsumeInput(dt));
@@ -134,11 +138,12 @@ struct TerrainDiagnostic {
         hostUI.Submit(std::move(ui).End());
         return {};
     }
-    void Stop(COM::IEngine& engine) {
+    void Stop(IEngine& engine) {
         combat.Stop(engine);
         explosions.Stop(engine);
         lightning.Stop(engine);
         terrain.Stop(engine);
+        fallbackResources.Reset();
         active = false;
     }
 };

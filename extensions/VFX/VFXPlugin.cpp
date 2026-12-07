@@ -13,12 +13,14 @@
 #include <VFX/IVfxLayer.hpp>
 #include <VFX/Lightning.hpp>
 
+#include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IPlugin.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
-#include <Zahlen/COM/PluginServices.hpp>
+#include <Zahlen/Core/COM/Ref.hpp>
 #include <new>
 #include <type_traits>
 
@@ -26,28 +28,32 @@ namespace {
 
 using namespace ZHLN;
 
-class VFXPlugin final : public COM::Implements<VFXPlugin, COM::IAppLayer, VFX::IVfxLayer> {
+class VFXPlugin final : public COM::Implements<VFXPlugin, IAppLayer, VFX::IVfxLayer> {
   public:
-    explicit VFXPlugin(VFX::PluginConfig config, COM::IAssetFileProvider* files) noexcept : _config(config), _files(files) {}
+    explicit VFXPlugin(VFX::PluginConfig config) noexcept : _config(config) {}
 
     // --- COM::IAppLayer ------------------------------------------------------
 
-    auto OnStart(COM::IEngine* engine) noexcept -> COM::Result<void> override {
+    auto OnStart(IEngine* engine) noexcept -> COM::Result<void> override {
         if (engine == nullptr) {
             return COM::Error::NullArgument;
         }
         if (const auto result = _explosion.Start(*engine); !result) {
             return result.error();
         }
-        _lightning.Start(*engine, _files);
+        COM::Ref<IAssetFileProvider> files {};
+        if (IServiceRegistry* services = engine->Services(); services != nullptr) {
+            files = services->Query<IAssetFileProvider>();
+        }
+        _lightning.Start(*engine, files.Get());
         return COM::Success;
     }
 
-    auto OnTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnBeforeRender(COM::IEngine* engine, float dt) noexcept -> COM::Result<void> override {
+    auto OnBeforeRender(IEngine* engine, float dt) noexcept -> COM::Result<void> override {
         if (engine == nullptr) {
             return COM::Error::NullArgument;
         }
@@ -63,11 +69,11 @@ class VFXPlugin final : public COM::Implements<VFXPlugin, COM::IAppLayer, VFX::I
         return COM::Success;
     }
 
-    auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    void OnStop(COM::IEngine* engine) noexcept override {
+    void OnStop(IEngine* engine) noexcept override {
         if (engine == nullptr) {
             return;
         }
@@ -130,9 +136,6 @@ class VFXPlugin final : public COM::Implements<VFXPlugin, COM::IAppLayer, VFX::I
     Explosion::System _explosion {};
     Lightning::System _lightning {};
     VFX::PluginConfig _config {};
-    // The host's provider, from COM::PluginServices: a clip is one virtual-path
-    // read at startup and nothing else here touches a file.
-    COM::IAssetFileProvider* _files = nullptr;
 };
 
 } // namespace
@@ -141,20 +144,15 @@ namespace ZHLN::COM {
 
 ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
     ZHLN::VFX::PluginConfig parsed {};
-    [[maybe_unused]] PluginServices services {};
-    const auto              checked = DispatchInChain<ZHLN::VFX::PluginConfig, PluginServices>(
+    const auto              checked = DispatchInChain<ZHLN::VFX::PluginConfig>(
         config,
-        [&]<typename T>(const T& value) noexcept {
-            if constexpr (std::is_same_v<T, PluginServices>) {
-                services = value;
-            } else {
-                parsed = value;
-            }
+        [&](const ZHLN::VFX::PluginConfig& value) noexcept {
+            parsed = value;
         });
     if (!checked.HasValue()) {
         return checked.Error();
     }
-    auto* instance = new (std::nothrow) VFXPlugin(parsed, services.files);
+    auto* instance = new (std::nothrow) VFXPlugin(parsed);
     if (instance == nullptr) {
         return Error::AllocationFailed;
     }

@@ -42,13 +42,15 @@
 // creates one itself and keeps it alive for the whole run:
 //
 //     auto assets = ZHLN::Host::HostAssets::Create();
-//     const auto prefab = assets->LoadPrefab(engine->Assets(), engine->Graphics(), "models/foo.glb");
-//     const std::vector<ZHLN::Entity> parts = engine->Assets()->Instantiate(prefab.Value());
+//     const auto library = engine->Services()->Query<ZHLN::COM::IAssetLibrary>();
+//     const auto prefab  = assets->LoadPrefab(library.Get(), engine->Graphics(), engine->Simulation(), "models/foo.glb");
+//     const std::vector<ZHLN::Entity> parts = library->Instantiate(prefab.Value());
 //     if (parts.empty()) { /* the prefab never registered, or would not spawn */ }
 //
-// Either way the object is host code and outlives the engine. It reaches a
-// dynamically loaded plugin as the wire payload `COM::PluginServices`, which is
-// built in Application.cpp and named nowhere above this line.
+// Either way the object is host code and outlives the engine. Dynamically
+// loaded plugins discover its COM::IAssetFileProvider and COM::IAssetImporters
+// interfaces through IEngine::Services() (COM::IServiceRegistry), which
+// Application.cpp populates before running any installer or layer OnStart.
 //
 // A platform with no filesystem of its own -- wasm, a dedicated server, a
 // console container -- writes its own thirty-line COM::IAssetFileProvider and
@@ -83,7 +85,7 @@ namespace HostDetail {
 
 // Refcounted view over an FS::VirtualFile: the pin IS the handle, so an
 // uncompressed .pak entry stays zero-copy from the archive to the caller.
-class VirtualFile final: public COM::Implements<VirtualFile, COM::IVirtualFile> {
+class VirtualFile final: public COM::Implements<VirtualFile, IVirtualFile> {
   public:
     explicit VirtualFile(FS::VirtualFile file) noexcept: _file(std::move(file)) {
     }
@@ -135,16 +137,16 @@ class VirtualFile final: public COM::Implements<VirtualFile, COM::IVirtualFile> 
 // a question the caller asked, and "no" is the answer. Probing for an optional
 // sidecar is normal traffic, so a log line per miss was noise; whoever decides a
 // miss matters logs it once, with the code in hand.
-[[nodiscard]] constexpr auto MapVfsError(const FS::VFSError failure) noexcept -> COM::AssetFileError {
+[[nodiscard]] constexpr auto MapVfsError(const FS::VFSError failure) noexcept -> AssetFileError {
     switch (failure) {
-        case FS::VFSError::InvalidPath:  return COM::AssetFileError::InvalidArgument;
-        case FS::VFSError::NotFound:     return COM::AssetFileError::NotFound;
-        case FS::VFSError::BadArchive:   return COM::AssetFileError::BadArchive;
-        case FS::VFSError::MountFailed:  return COM::AssetFileError::MountFailed;
-        case FS::VFSError::ReadFailed:   return COM::AssetFileError::ReadFailed;
-        case FS::VFSError::FileTooLarge: return COM::AssetFileError::FileTooLarge;
+        case FS::VFSError::InvalidPath:  return AssetFileError::InvalidArgument;
+        case FS::VFSError::NotFound:     return AssetFileError::NotFound;
+        case FS::VFSError::BadArchive:   return AssetFileError::BadArchive;
+        case FS::VFSError::MountFailed:  return AssetFileError::MountFailed;
+        case FS::VFSError::ReadFailed:   return AssetFileError::ReadFailed;
+        case FS::VFSError::FileTooLarge: return AssetFileError::FileTooLarge;
     }
-    return COM::AssetFileError::ReadFailed;
+    return AssetFileError::ReadFailed;
 }
 
 } // namespace HostDetail
@@ -156,7 +158,7 @@ class VirtualFile final: public COM::Implements<VirtualFile, COM::IVirtualFile> 
 // every seam that asks for one, and nothing has to agree on ownership beyond
 // "the host outlives its engine".
 class HostAssets final:
-    public COM::Implements<HostAssets, COM::IAssetFileProvider, COM::IAssetImporters> {
+    public COM::Implements<HostAssets, IAssetFileProvider, IAssetImporters> {
   public:
     // Mounts `pakName` when the process can find it; a missing pak is not an
     // error here, it just leaves the virtual tree empty until the host mounts
@@ -180,7 +182,7 @@ class HostAssets final:
         return _vfs;
     }
 
-    [[nodiscard]] COM::Result<void, COM::AssetFileError> MountDirectory(
+    [[nodiscard]] COM::Result<void, AssetFileError> MountDirectory(
         COM::StringView hostPath, COM::StringView virtualPrefix, bool caseInsensitive
     ) noexcept override {
         const auto mounted = _vfs.MountDirectory(
@@ -193,7 +195,7 @@ class HostAssets final:
         return COM::Success;
     }
 
-    [[nodiscard]] COM::Result<void, COM::AssetFileError> MountPak(COM::StringView hostPath) noexcept override {
+    [[nodiscard]] COM::Result<void, AssetFileError> MountPak(COM::StringView hostPath) noexcept override {
         const auto mounted = _vfs.MountPak(static_cast<std::string_view>(hostPath));
         if (!mounted) {
             return HostDetail::MapVfsError(mounted.error());
@@ -201,7 +203,7 @@ class HostAssets final:
         return COM::Success;
     }
 
-    [[nodiscard]] COM::Result<void, COM::AssetFileError> UnmountDirectory(COM::StringView hostPath) noexcept override {
+    [[nodiscard]] COM::Result<void, AssetFileError> UnmountDirectory(COM::StringView hostPath) noexcept override {
         const auto unmounted = _vfs.UnmountDirectory(static_cast<std::string_view>(hostPath));
         if (!unmounted) {
             return HostDetail::MapVfsError(unmounted.error());
@@ -213,7 +215,7 @@ class HostAssets final:
         return _vfs.Exists(static_cast<std::string_view>(virtualPath));
     }
 
-    [[nodiscard]] COM::Result<uint64_t, COM::AssetFileError> VirtualFileSize(COM::StringView virtualPath) const noexcept override {
+    [[nodiscard]] COM::Result<uint64_t, AssetFileError> VirtualFileSize(COM::StringView virtualPath) const noexcept override {
         const auto size = _vfs.FileSize(static_cast<std::string_view>(virtualPath));
         if (!size) {
             return HostDetail::MapVfsError(size.error());
@@ -221,27 +223,27 @@ class HostAssets final:
         return *size;
     }
 
-    [[nodiscard]] COM::Result<COM::IVirtualFile*, COM::AssetFileError> OpenVirtualFileRaw(COM::StringView virtualPath) const noexcept override {
+    [[nodiscard]] COM::Result<IVirtualFile*, AssetFileError> AcquireVirtualFile(COM::StringView virtualPath) const noexcept override {
         auto opened = _vfs.Open(static_cast<std::string_view>(virtualPath));
         if (!opened) {
             return HostDetail::MapVfsError(opened.error());
         }
         auto* file = new (std::nothrow) HostDetail::VirtualFile(std::move(*opened));
         if (file == nullptr) {
-            return COM::AssetFileError::AllocationFailed;
+            return AssetFileError::AllocationFailed;
         }
-        return static_cast<COM::IVirtualFile*>(file);
+        return static_cast<IVirtualFile*>(file);
     }
 
     // --- COM::IAssetImporters: which format claims which path --------------
 
-    [[nodiscard]] COM::Result<void, COM::AssetImportError> Register(COM::IAssetImporter* importer) noexcept override {
+    [[nodiscard]] COM::Result<void, AssetImportError> Register(IAssetImporter* importer) noexcept override {
         if (importer == nullptr) {
-            return COM::AssetImportError::InvalidArgument;
+            return AssetImportError::InvalidArgument;
         }
         const COM::StringView format = importer->FormatName();
         if (format.data == nullptr || format.size == 0) {
-            return COM::AssetImportError::InvalidArgument;
+            return AssetImportError::InvalidArgument;
         }
         for (const auto& existing: _importers) {
             if (existing.Get() == importer) {
@@ -252,7 +254,7 @@ class HostAssets final:
         return COM::Success;
     }
 
-    bool Unregister(COM::IAssetImporter* importer) noexcept override {
+    bool Unregister(IAssetImporter* importer) noexcept override {
         if (importer == nullptr) {
             return false;
         }
@@ -272,48 +274,50 @@ class HostAssets final:
         return Find(std::string_view(formatOrPath.data, formatOrPath.size)) != nullptr;
     }
 
-    [[nodiscard]] COM::Result<uint64_t, COM::AssetImportError> LoadFromVirtualPath(
-        COM::IAssetLibrary*     assets,
-        COM::IGraphicsDevice*   graphics,
+    [[nodiscard]] COM::Result<uint64_t, AssetImportError> LoadFromVirtualPath(
+        IAssetLibrary*     assets,
+        IGraphicsDevice*   graphics,
+        ISimulation*       simulation,
         COM::StringView         virtualPath,
         const COM::ChainInNode* options
     ) noexcept override {
         if (assets == nullptr || graphics == nullptr || virtualPath.data == nullptr || virtualPath.size == 0) {
-            return COM::AssetImportError::InvalidArgument;
+            return AssetImportError::InvalidArgument;
         }
-        COM::IAssetImporter* importer = Find(std::string_view(virtualPath.data, virtualPath.size));
+        IAssetImporter* importer = Find(std::string_view(virtualPath.data, virtualPath.size));
         if (importer == nullptr) {
-            return COM::AssetImportError::NotRegistered;
+            return AssetImportError::NotRegistered;
         }
-        return importer->LoadFromVirtualPath(this, assets, graphics, virtualPath, options);
+        return importer->LoadFromVirtualPath(this, assets, graphics, simulation, virtualPath, options);
     }
 
-    [[nodiscard]] COM::Result<uint64_t, COM::AssetImportError> LoadFromBytes(
-        COM::IAssetLibrary*        assets,
-        COM::IGraphicsDevice*      graphics,
+    [[nodiscard]] COM::Result<uint64_t, AssetImportError> LoadFromBytes(
+        IAssetLibrary*        assets,
+        IGraphicsDevice*      graphics,
+        ISimulation*          simulation,
         COM::Span<const std::byte> bytes,
         COM::StringView            virtualPath,
         const COM::ChainInNode*    options
     ) noexcept override {
         if (assets == nullptr || graphics == nullptr || virtualPath.data == nullptr || virtualPath.size == 0) {
-            return COM::AssetImportError::InvalidArgument;
+            return AssetImportError::InvalidArgument;
         }
-        COM::IAssetImporter* importer = Find(std::string_view(virtualPath.data, virtualPath.size));
+        IAssetImporter* importer = Find(std::string_view(virtualPath.data, virtualPath.size));
         if (importer == nullptr) {
-            return COM::AssetImportError::NotRegistered;
+            return AssetImportError::NotRegistered;
         }
-        return importer->LoadFromBytes(this, assets, graphics, bytes, virtualPath, options);
+        return importer->LoadFromBytes(this, assets, graphics, simulation, bytes, virtualPath, options);
     }
 
     // --- Host conveniences --------------------------------------------------
 
-    // The two interfaces this object carries, named for the structures that
-    // want exactly one of them (COM::PluginServices, the format loaders).
-    [[nodiscard]] auto Files() noexcept -> COM::IAssetFileProvider* {
+    // The two interfaces this object carries, registered separately on
+    // IEngine::Services() for callers and format plugins that want one of them.
+    [[nodiscard]] auto Files() noexcept -> IAssetFileProvider* {
         return this;
     }
 
-    [[nodiscard]] auto Importers() noexcept -> COM::IAssetImporters* {
+    [[nodiscard]] auto Importers() noexcept -> IAssetImporters* {
         return this;
     }
 
@@ -321,13 +325,14 @@ class HostAssets final:
     // engine had to hold the provider that opened the file. It reads the same
     // way here and the engine only ever sees the registered hash.
     [[nodiscard]] auto LoadPrefab(
-        COM::IAssetLibrary*     assets,
-        COM::IGraphicsDevice*   graphics,
+        IAssetLibrary*     assets,
+        IGraphicsDevice*   graphics,
+        ISimulation*       simulation,
         std::string_view        virtualPath,
         const COM::ChainInNode* options = nullptr
-    ) noexcept -> COM::Result<uint64_t, COM::AssetImportError> {
+    ) noexcept -> COM::Result<uint64_t, AssetImportError> {
         return LoadFromVirtualPath(
-            assets, graphics, COM::StringView(virtualPath.data(), virtualPath.size()), options
+            assets, graphics, simulation, COM::StringView(virtualPath.data(), virtualPath.size()), options
         );
     }
 
@@ -338,7 +343,7 @@ class HostAssets final:
         }
     }
 
-    [[nodiscard]] auto Find(std::string_view formatOrPath) const noexcept -> COM::IAssetImporter* {
+    [[nodiscard]] auto Find(std::string_view formatOrPath) const noexcept -> IAssetImporter* {
         using namespace HostDetail;
         const std::string_view token = FormatToken(formatOrPath);
         if (token.empty()) {
@@ -348,7 +353,7 @@ class HostAssets final:
         // without unloading the one it overrides -- and "glb" is a glTF file
         // with a shorter name.
         for (auto it = _importers.rbegin(); it != _importers.rend(); ++it) {
-            COM::IAssetImporter* candidate = it->Get();
+            IAssetImporter* candidate = it->Get();
             if (candidate == nullptr) {
                 continue;
             }
@@ -368,7 +373,7 @@ class HostAssets final:
     }
 
     FS::VirtualFileSystem                      _vfs;
-    std::vector<COM::Ref<COM::IAssetImporter>> _importers;
+    std::vector<COM::Ref<IAssetImporter>> _importers;
 };
 
 } // namespace ZHLN::Host

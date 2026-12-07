@@ -2,7 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "GLTFAssets.hpp"
 #include <Zahlen/COM/IAssetLibrary.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
+#include <Zahlen/COM/ISimulation.hpp>
+#include <Toolkit/Graphics/MeshUpload.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
+#include <Zahlen/Core/COM/Ref.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -19,16 +23,16 @@ namespace {
 }
 
 struct Pending {
-    COM::IGraphicsDevice&   graphics;
-    std::vector<MeshID>     meshes;
+    IGraphicsDevice&   graphics;
+    std::vector<MeshBuffers> meshes;
     std::vector<MaterialID> materials;
     std::vector<TextureID>  textures;
     bool                    committed = false;
     ~Pending() {
         if (committed)
             return;
-        for (const auto mesh: meshes)
-            graphics.DestroyMesh(mesh);
+        for (const auto& mesh: meshes)
+            MeshUpload::Destroy(graphics, mesh);
         for (const auto mat: materials)
             graphics.UnregisterMaterial(mat);
         for (const auto texture: textures)
@@ -100,9 +104,9 @@ void BindMaterialSlotTexture(MaterialDocument& mat, MaterialTextureSlot slot, Te
     }
 }
 
-[[nodiscard]] auto CreateGLTFMaterial(COM::IGraphicsDevice& graphics, const MaterialDocument& doc) noexcept -> COM::Result<MaterialID> {
-    const COM::MaterialSamplerOverrides   samplerView {.samplers = doc.samplers};
-    const COM::MaterialTransformOverrides transformView {.transforms = doc.transforms};
+[[nodiscard]] auto CreateGLTFMaterial(IGraphicsDevice& graphics, const MaterialDocument& doc) noexcept -> COM::Result<MaterialID> {
+    const MaterialSamplerOverrides   samplerView {.samplers = doc.samplers};
+    const MaterialTransformOverrides transformView {.transforms = doc.transforms};
     std::array<COM::ChainInNode, 9>       nodes {};
     size_t                                count = 0;
     const auto                            push  = [&]<COM::ChainPayload T>(const T& payload) noexcept {
@@ -125,8 +129,14 @@ struct Replacement {
     uint64_t generation;
     uint64_t revision;
 };
-auto UploadImpl(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, const Document& document, UploadOptions options, const Replacement* replacement)
-    -> std::expected<Asset, ImportError> {
+auto UploadImpl(
+    IAssetLibrary&   assets,
+    IGraphicsDevice& graphics,
+    ISimulation*     simulation,
+    const Document&       document,
+    UploadOptions         options,
+    const Replacement*    replacement
+) -> std::expected<Asset, ImportError> {
     const auto& path = document.virtualPath;
     if (path.empty() || path.size() >= 256 || path.find('\0') != std::string::npos)
         return std::unexpected(ImportError::UploadRejected);
@@ -167,27 +177,48 @@ auto UploadImpl(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, cons
             continue; // original best-effort image policy
         if (!image.extent.width || !image.extent.height || uint64_t(image.extent.width) * image.extent.height * 4 != image.rgba.size())
             return std::unexpected(ImportError::UploadRejected);
-        const auto texture = graphics.CreateTexture(image.extent, std::as_bytes(std::span(image.rgba)), image.isSRGB);
+        const auto texture = graphics.CreateTexture(
+            image.extent,
+            image.rgba,
+            image.isSRGB ? TextureFormat::RGBA8_SRGB : TextureFormat::RGBA8_UNorm
+        );
         if (!texture.HasValue())
             return std::unexpected(MapComError(texture.Error()));
         textures[i] = texture.Value();
         if (std::find(pending.textures.begin(), pending.textures.end(), texture.Value()) == pending.textures.end())
             pending.textures.push_back(texture.Value());
     }
-    std::vector<uint32_t>         morphOffsets;
-    std::vector<CollisionAssetID> collisions;
+    ISimulation* const sim = (!replacement && options.buildColliders) ? simulation : nullptr;
+    struct ShapeRollback {
+        ISimulation*                      simulation = nullptr;
+        std::vector<Physics::CollisionShapeID> shapes     {};
+        bool                                   committed  = false;
+        ~ShapeRollback() noexcept {
+            if (!committed && simulation != nullptr) {
+                for (const auto id: shapes) {
+                    simulation->DestroyTriangleMeshShape(id);
+                }
+            }
+        }
+    } pendingShapes {.simulation = sim};
+    std::vector<uint32_t>                  morphOffsets;
+    std::vector<Physics::CollisionShapeID> collisions;
     for (size_t i = 0; i < document.primitives.size(); ++i) {
         const auto& p = document.primitives[i];
-        auto streams  = COM::MeshStreamsDesc {
-            .positions     = p.positions,
-            .tangentFrames = p.tangentFrames,
-            .surfaces      = p.surfaces,
-            .skin          = p.skins,
-        };
-        streams.SetIndices32(p.indices);
-        const auto mesh = graphics.UploadMesh(streams, options.buildBLAS);
+        // The importer owns what it decoded: it uploads the streams itself and
+        // keeps the buffers, so there is nothing to register and nothing to
+        // resolve later.
+        auto streams = MeshUpload::Streams::From(p.positions, p.indices, p.tangentFrames, p.surfaces, p.skins);
+        if (!p.meshlets.Empty() && !p.meshlets.vertices.empty() && !p.meshlets.triangles.empty()) {
+            streams = streams.WithMeshlets(p.meshlets);
+        }
+        const auto mesh = MeshUpload::Upload(
+            graphics,
+            streams,
+            MeshUpload::Options {.buildBLAS = options.buildBLAS}
+        );
         if (!mesh.HasValue())
-            return std::unexpected(MapComError(mesh.Error()));
+            return std::unexpected(ImportError::UploadFailed);
         pending.meshes.push_back(mesh.Value());
         auto desc = p.material;
         for (const auto& binding: p.textures)
@@ -204,61 +235,67 @@ auto UploadImpl(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, cons
             offset = allocation.Value();
         }
         morphOffsets.push_back(offset);
-        CollisionAssetID collision {};
+        Physics::CollisionShapeID collision {};
         if (!replacement && options.buildColliders && p.wantsMeshCollider && !p.indices.empty()) {
-            collision = assets.CollisionAssetHash(std::string_view(path + "#collision_" + std::to_string(i)));
+            if (!sim)
+                return std::unexpected(ImportError::UploadRejected);
             std::vector<FVec3> vertices;
+            vertices.reserve(p.positions.size());
             for (const auto& v: p.positions)
                 vertices.push_back({v.position[0], v.position[1], v.position[2]});
-            if (!assets.CacheCollisionMesh(COM::InChain(COM::CollisionMeshInfo {.id = collision, .vertices = vertices, .indices = p.indices})))
+            const auto created = sim->CreateTriangleMeshShape(
+                COM::Span<const FVec3>(vertices.data(), vertices.size()),
+                COM::Span<const uint32_t>(p.indices.data(), p.indices.size())
+            );
+            if (!created.HasValue())
                 return std::unexpected(ImportError::UploadRejected);
+            collision = created.Value();
+            pendingShapes.shapes.push_back(collision);
         }
         collisions.push_back(collision);
     }
     if (replacement) {
-        std::vector<COM::PrefabPartGPUInfo> parts;
+        std::vector<PrefabPartGPUInfo> parts;
         for (size_t i = 0; i < document.parts.size(); ++i) {
             const auto primitive = document.parts[i].primitive;
             const auto key       = path + "#part" + std::to_string(i);
             parts.push_back(
                 {.meshAsset        = assets.AssetHash(std::string_view(key)),
-                 .materialAsset    = assets.MaterialHash(std::string_view(key + "_mat")),
                  .mesh             = pending.meshes[primitive],
                  .material         = pending.materials[primitive],
                  .morphOffset      = morphOffsets[primitive],
                  .activeMorphCount = document.primitives[primitive].activeMorphCount}
             );
         }
-        const uint64_t revision = assets.ReplacePrefabGPUResources(
+        const auto revision = assets.ReplacePrefabGPUResources(
             COM::InChain(
-                COM::PrefabGPUReplacementInfo {
+                PrefabGPUReplacementInfo {
                     .hash = hash, .deviceGeneration = replacement->generation, .expectedRevision = replacement->revision, .parts = parts
                 }
             )
         );
-        if (revision == 0)
+        if (!revision.HasValue())
             return std::unexpected(ImportError::UploadRejected);
         pending.committed = true;
         return Asset {
             .hash             = hash,
             .deviceGeneration = replacement->generation,
-            .gpuRevision      = revision,
+            .gpuRevision      = revision.Value(),
             .ownsResources    = true,
             .textures         = std::move(pending.textures)
         };
     }
-    std::vector<COM::PrefabPartInfo>        parts;
-    std::vector<COM::PrefabCSGModifierInfo> csg;
+    std::vector<PrefabPartInfo>        parts;
+    std::vector<PrefabCSGModifierInfo> csg;
     for (size_t i = 0; i < document.parts.size(); ++i) {
         const auto&         source    = document.parts[i];
         const auto&         primitive = document.primitives[source.primitive];
         const auto          key       = path + "#part" + std::to_string(i);
-        COM::PrefabPartInfo part {
+        PrefabPartInfo part {
             .name                = source.name,
             .meshAsset           = assets.AssetHash(std::string_view(key)),
-            .materialAsset       = assets.MaterialHash(std::string_view(key + "_mat")),
+            .materialAsset       = pending.materials[source.primitive],
             .mesh                = pending.meshes[source.primitive],
-            .defaultMaterial     = pending.materials[source.primitive],
             .isSkinned           = source.isSkinned,
             .nodeIndex           = source.nodeIndex,
             .skeletonIndex       = source.skeletonIndex,
@@ -281,15 +318,15 @@ auto UploadImpl(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, cons
             csg.push_back({modifier.operation, String64(modifier.operand_name.c_str())});
         parts.push_back(part);
     }
-    std::vector<COM::PrefabSkeletonInfo> skeletons;
-    std::vector<COM::PrefabJointInfo>    joints;
+    std::vector<PrefabSkeletonInfo> skeletons;
+    std::vector<PrefabJointInfo>    joints;
     for (const auto& source: document.skeletons) {
         skeletons.push_back({source.name, {static_cast<uint32_t>(joints.size()), static_cast<uint32_t>(source.joints.size())}});
         for (const auto& joint: source.joints)
             joints.push_back({joint.name, joint.parentIndex, joint.nodeIndex, joint.inverseBindMatrix});
     }
-    std::vector<COM::PrefabAnimationInfo> animations;
-    std::vector<COM::PrefabChannelInfo>   channels;
+    std::vector<PrefabAnimationInfo> animations;
+    std::vector<PrefabChannelInfo>   channels;
     std::vector<float>                    times, values;
     for (const auto& clip: document.animations) {
         animations.push_back({clip.name, clip.duration, {static_cast<uint32_t>(channels.size()), static_cast<uint32_t>(clip.channels.size())}});
@@ -305,9 +342,9 @@ auto UploadImpl(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, cons
             values.insert(values.end(), channel.keyValues.begin(), channel.keyValues.end());
         }
     }
-    const uint64_t registered = assets.RegisterPrefab(
+    const auto registered = assets.RegisterPrefab(
         COM::InChain(
-            COM::PrefabRegistrationInfo {
+            PrefabRegistrationInfo {
                 .virtualPath         = std::string_view(path),
                 .emissiveFactorScale = document.options.emissiveFactorScale,
                 .maxTextureDimension = document.options.maxTextureDimension,
@@ -324,12 +361,13 @@ auto UploadImpl(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, cons
             }
         )
     );
-    if (registered == 0)
+    if (!registered.HasValue())
         return std::unexpected(ImportError::UploadRejected);
-    pending.committed = true;
-    const auto info   = assets.DescribePrefab(registered);
+    pending.committed       = true;
+    pendingShapes.committed = true;
+    const auto info   = assets.DescribePrefab(registered.Value());
     return Asset {
-        .hash             = registered,
+        .hash             = registered.Value(),
         .deviceGeneration = info.Value().gpuDeviceGeneration,
         .gpuRevision      = info.Value().gpuRevision,
         .ownsResources    = true,
@@ -338,16 +376,26 @@ auto UploadImpl(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, cons
 }
 } // namespace
 
-auto Upload(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics, const Document& document, UploadOptions options) -> std::expected<Asset, ImportError> {
-    return UploadImpl(assets, graphics, document, options, nullptr);
+auto Upload(
+    IAssetLibrary&   assets,
+    IGraphicsDevice& graphics,
+    ISimulation*     simulation,
+    const Document&       document,
+    UploadOptions         options
+) -> std::expected<Asset, ImportError> {
+    return UploadImpl(assets, graphics, simulation, document, options, nullptr);
 }
 
-auto RebuildGPUResources(COM::IEngine& engine, const Document& document, Asset& asset, UploadOptions options) -> std::expected<void, ImportError> {
-    auto& assets = *engine.Assets();
+auto RebuildGPUResources(IEngine& engine, const Document& document, Asset& asset, UploadOptions options) -> std::expected<void, ImportError> {
+    IServiceRegistry* services = engine.Services();
+    auto                   assetsRef = services != nullptr ? services->Query<IAssetLibrary>() : COM::Ref<IAssetLibrary> {};
+    if (!assetsRef)
+        return std::unexpected(ImportError::UploadRejected);
+    auto& assets = *assetsRef;
     if (!asset.ownsResources || asset.hash != assets.PrefabHash(std::string_view(document.virtualPath)))
         return std::unexpected(ImportError::UploadRejected);
     const Replacement replacement {engine.DeviceGeneration(), asset.gpuRevision};
-    auto              uploaded = UploadImpl(assets, *engine.Graphics(), document, options, &replacement);
+    auto              uploaded = UploadImpl(assets, *engine.Graphics(), engine.Simulation(), document, options, &replacement);
     if (!uploaded)
         return std::unexpected(uploaded.error());
     // Texture IDs are renderer-scoped, not device-generation-tagged. Never

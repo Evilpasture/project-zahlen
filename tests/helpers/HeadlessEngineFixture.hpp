@@ -6,6 +6,7 @@
 #include "TestsFramework.hpp"
 #include "helpers/ImageTesting.hpp"
 #include "helpers/TestScene.hpp"
+#include <Assets/EnvironmentSync.hpp>
 #include <Screenshot/Screenshot.hpp>
 #include <Zahlen/COM/HostTypes.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
@@ -51,7 +52,7 @@ struct EngineOptions {
     bool             enableMeshShading     = true;
 };
 
-[[nodiscard]] inline auto CreateEngine(const EngineOptions& opts = {}) -> ZHLN::COM::Ref<ZHLN::COM::IEngine> {
+[[nodiscard]] inline auto CreateEngine(const EngineOptions& opts = {}) -> ZHLN::COM::Ref<ZHLN::IEngine> {
     const ZHLN::EngineConfig cfg {
         .physics = {
             .maxBodies             = opts.maxBodies,
@@ -69,31 +70,31 @@ struct EngineOptions {
         .enableMeshShading = opts.enableMeshShading,
     };
     auto res = ZHLN::Test::Scene::CreateHeadlessEngine(cfg);
-    return res ? std::move(*res) : ZHLN::COM::Ref<ZHLN::COM::IEngine>{};
+    return res ? std::move(*res) : ZHLN::COM::Ref<ZHLN::IEngine>{};
 }
 
 [[nodiscard]] inline auto CreateEngine(std::string_view appName, uint32_t width = 640, uint32_t height = 480)
-    -> ZHLN::COM::Ref<ZHLN::COM::IEngine> {
+    -> ZHLN::COM::Ref<ZHLN::IEngine> {
     return CreateEngine(EngineOptions {.appName = appName, .width = width, .height = height});
 }
 
 class EngineView {
   public:
     constexpr EngineView() noexcept = default;
-    explicit EngineView(ZHLN::COM::IEngine& engine) noexcept: _engine(&engine) {}
+    explicit EngineView(ZHLN::IEngine& engine) noexcept: _engine(&engine) {}
 
     [[nodiscard]] constexpr auto Valid() const noexcept -> bool { return _engine != nullptr; }
     explicit constexpr operator bool() const noexcept { return Valid(); }
-    auto operator->() const noexcept -> ZHLN::COM::IEngine* { return _engine; }
-    auto operator*() const noexcept -> ZHLN::COM::IEngine& { return *_engine; }
+    auto operator->() const noexcept -> ZHLN::IEngine* { return _engine; }
+    auto operator*() const noexcept -> ZHLN::IEngine& { return *_engine; }
 
   private:
-    ZHLN::COM::IEngine* _engine = nullptr;
+    ZHLN::IEngine* _engine = nullptr;
 };
 
 static_assert(std::is_trivially_copyable_v<EngineView> && std::is_trivially_destructible_v<EngineView>);
 
-inline void ResetScene(ZHLN::COM::IEngine& engine) {
+inline void ResetScene(ZHLN::IEngine& engine) {
     ZHLN::Test::Scene::ResetScene(engine);
 }
 
@@ -101,8 +102,8 @@ namespace Detail {
 
 struct EngineSlot {
     EngineOptions                      opts {};
-    ZHLN::COM::Ref<ZHLN::COM::IEngine> engine;
-    void (*preTickHook)(ZHLN::COM::IEngine&, float) = nullptr;
+    ZHLN::COM::Ref<ZHLN::IEngine> engine;
+    void (*preTickHook)(ZHLN::IEngine&, float) = nullptr;
 };
 
 [[nodiscard]] inline auto Slot() -> EngineSlot& {
@@ -136,16 +137,18 @@ namespace Detail {
 
 } // namespace Detail
 
-inline void SetPreTickHook(void (*hook)(ZHLN::COM::IEngine&, float)) noexcept {
+inline void SetPreTickHook(void (*hook)(ZHLN::IEngine&, float)) noexcept {
     Detail::Slot().preTickHook = hook;
 }
 
-inline void TickFrames(ZHLN::COM::IEngine& engine, uint32_t frames, float dt = 1.0f / 60.0f) {
+inline void TickFrames(ZHLN::IEngine& engine, uint32_t frames, float dt = 1.0f / 60.0f) {
     for (uint32_t i = 0; i < frames; ++i) {
         engine.ProcessEvents();
         if (Detail::Slot().preTickHook != nullptr) {
             Detail::Slot().preTickHook(engine, dt);
         }
+        const auto envStatus = ZHLN::Assets::SyncEnvironment(engine);
+        ZHLN::Test::ExpectTrue(envStatus.HasValue());
         const auto status = engine.Tick(dt);
         ZHLN::Test::ExpectTrue(status.HasValue());
     }
@@ -167,7 +170,7 @@ inline void TickFrames(ZHLN::COM::IEngine& engine, uint32_t frames, float dt = 1
     }
 
     const EngineOptions widened = slot.engine ? Detail::Widen(slot.opts, opts) : opts;
-    slot.engine = ZHLN::COM::Ref<ZHLN::COM::IEngine>{};
+    slot.engine = ZHLN::COM::Ref<ZHLN::IEngine>{};
     slot.engine = CreateEngine(widened);
     if (!slot.engine) return {};
     slot.opts = widened;
@@ -181,7 +184,7 @@ inline void TickFrames(ZHLN::COM::IEngine& engine, uint32_t frames, float dt = 1
 inline void ShutdownPooledEngines() {
     auto& slot = Detail::Slot();
     slot.preTickHook = nullptr;
-    slot.engine = ZHLN::COM::Ref<ZHLN::COM::IEngine>{};
+    slot.engine = ZHLN::COM::Ref<ZHLN::IEngine>{};
     slot.opts   = {};
 }
 
@@ -216,15 +219,15 @@ class ZHLN_ANNOTATION(ZHLN::Test::FunctionFixture {}) PooledEngine {
     PooledEngine& operator=(PooledEngine&&)      = delete;
 
     [[nodiscard]] auto View() const noexcept -> EngineView { return _view; }
-    auto operator->() const noexcept -> ZHLN::COM::IEngine* { return _view.operator->(); }
-    auto operator*() const noexcept -> ZHLN::COM::IEngine& { return *_view; }
+    auto operator->() const noexcept -> ZHLN::IEngine* { return _view.operator->(); }
+    auto operator*() const noexcept -> ZHLN::IEngine& { return *_view; }
     explicit operator bool() const noexcept { return _view.Valid(); }
 
   private:
     EngineView _view;
 };
 
-inline void DisableAA(ZHLN::COM::IEngine& engine) {
+inline void DisableAA(ZHLN::IEngine& engine) {
     ZHLN::Test::Scene::DisableAA(engine);
 }
 
@@ -261,7 +264,7 @@ inline void DisableAA(ZHLN::COM::IEngine& engine) {
     return img.Valid() ? img : Image::RgbImage{};
 }
 
-[[nodiscard]] inline auto Capture(ZHLN::COM::IEngine& engine, std::string_view ppmPath = {}) -> Image::RgbImage {
+[[nodiscard]] inline auto Capture(ZHLN::IEngine& engine, std::string_view ppmPath = {}) -> Image::RgbImage {
     const auto vp = engine.Graphics()->Viewport();
     const ZHLN::Extent2D ext {.width = vp.width ? vp.width : 640u, .height = vp.height ? vp.height : 480u};
     ZHLN::Screenshot::CaptureBuffer buffer;
@@ -281,7 +284,7 @@ constexpr uint32_t kMaxDeviceLostRecoveries = 2;
 
 template <typename SceneFn>
 [[nodiscard]] StableRunResult
-    RunStableScene(ZHLN::COM::IEngine& engine, uint32_t warmupFrames, const char* label, SceneFn&& sceneFn, uint32_t* outValidationDelta = nullptr) {
+    RunStableScene(ZHLN::IEngine& engine, uint32_t warmupFrames, const char* label, SceneFn&& sceneFn, uint32_t* outValidationDelta = nullptr) {
     auto&        ctx         = ZHLN::Test::GetThreadLocalContext();
     const size_t failureMark = ctx.failures.size();
     for (uint32_t attempt = 0; attempt <= kMaxDeviceLostRecoveries; ++attempt) {

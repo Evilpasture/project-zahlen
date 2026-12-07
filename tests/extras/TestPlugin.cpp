@@ -9,15 +9,23 @@
 #include <HTTP/IHttpClient.hpp>
 #include <Image/Image.hpp>
 #include <SVG/ISvgRasterizer.hpp>
+#include <Scene/ISceneService.hpp>
 #include <Screenshot/Screenshot.hpp>
+#include <Toolkit/Services/ScopedService.hpp>
 #include <Terrain/ITerrainLayer.hpp>
 #include <VFX/IVfxLayer.hpp>
 #include <Zahlen/App.hpp>
+#include <Zahlen/COM/EngineFactory.hpp>
+#include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/COM/IAssetImporter.hpp>
+#include <Zahlen/COM/IAssetImporters.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IPlugin.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
+#include <Zahlen/COM/ITextureCache.hpp>
+#include <Zahlen/COM/LoggerView.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/ItaniumMangle.hpp>
@@ -72,7 +80,7 @@ struct UnrecognizedPluginExtension {
 void test_plugin_missing_optional_malformed_and_chain_rejection() {
     // Missing required plugin fails before engine creation.
     bool       started = false;
-    const auto missing = BaseHeadlessApp("MissingPlugin").LoadPlugin("definitely_nonexistent_plugin_xyz").OnStart([&](COM::IEngine&) { started = true; }).Run();
+    const auto missing = BaseHeadlessApp("MissingPlugin").LoadPlugin("definitely_nonexistent_plugin_xyz").OnStart([&](IEngine&) { started = true; }).Run();
     ExpectFalse(missing.has_value());
     if (!missing)
         ExpectTrue(missing.error() == AppError::PluginNotFound);
@@ -94,7 +102,7 @@ void test_plugin_missing_optional_malformed_and_chain_rejection() {
                                     .MaxFrames(1)
                                     .LoadPlugin("definitely_nonexistent_plugin_xyz", nullptr, false)
                                     .LoadPlugin((std::filesystem::temp_directory_path() / "zhln_absent_plugin_xyz.so").string(), nullptr, false)
-                                    .AfterTick([&](COM::IEngine& e) { optionalFrames = e.CurrentFrame(); })
+                                    .AfterTick([&](IEngine& e) { optionalFrames = e.CurrentFrame(); })
                                     .Run();
     ExpectTrue(optionalOk.has_value());
     ExpectEq(optionalFrames, uint64_t {1});
@@ -309,7 +317,7 @@ namespace {
 struct OpenedTestPlugin {
     // Library must outlive layer so Release() executes while plugin text is mapped.
     SharedLibrary            library;
-    COM::Ref<COM::IAppLayer> layer;
+    COM::Ref<IAppLayer> layer;
 };
 
 [[nodiscard]] auto OpenTestPlugin(std::string_view name, const COM::ChainInNode* config = nullptr)
@@ -327,7 +335,7 @@ struct OpenedTestPlugin {
     if (factory == nullptr) {
         return std::unexpected(AppError::PluginAbiMismatch);
     }
-    auto created = COM::CreateAppLayer(factory, config);
+    auto created = CreateAppLayer(factory, config);
     if (!created) {
         return std::unexpected(created.error());
     }
@@ -377,7 +385,7 @@ void test_plugin_tier1_manifests_and_dependency_resolution() {
             if (!ExpectTrue(factory != nullptr)) {
                 continue;
             }
-            auto layer = COM::CreateAppLayer(factory, nullptr);
+            auto layer = CreateAppLayer(factory, nullptr);
             ExpectTrue(layer.has_value());
         }
     }
@@ -388,10 +396,435 @@ void test_plugin_tier1_manifests_and_dependency_resolution() {
     const auto res    = BaseHeadlessApp("Tier1Animation")
                             .MaxFrames(1)
                             .LoadPlugin("animation")
-                            .AfterTick([&](COM::IEngine& e) { frames = e.CurrentFrame(); })
+                            .AfterTick([&](IEngine& e) { frames = e.CurrentFrame(); })
                             .Run();
     ExpectTrue(res.has_value());
     ExpectEq(frames, uint64_t {1});
+}
+
+namespace ServiceRegistryTest {
+
+struct ITestServiceA : COM::IObject {
+    [[nodiscard]] virtual int32_t Tag() const noexcept = 0;
+
+  protected:
+    ~ITestServiceA() = default;
+};
+
+struct ITestServiceB : COM::IObject {
+    [[nodiscard]] virtual int32_t Tag() const noexcept = 0;
+
+  protected:
+    ~ITestServiceB() = default;
+};
+
+static_assert(COM::AuditInterfaceABI<ITestServiceA>());
+static_assert(COM::AuditInterfaceABI<ITestServiceB>());
+
+} // namespace ServiceRegistryTest
+
+namespace {
+
+using ServiceRegistryTest::ITestServiceA;
+using ServiceRegistryTest::ITestServiceB;
+
+class TestServiceAImpl final : public COM::Implements<TestServiceAImpl, ITestServiceA> {
+  public:
+    TestServiceAImpl(
+        int32_t                tag,
+        std::vector<int32_t>*  releaseLog  = nullptr,
+        IServiceRegistry* reenterWith = nullptr
+    ) noexcept
+        : _tag(tag), _releaseLog(releaseLog), _reenterWith(reenterWith) {
+    }
+
+    ~TestServiceAImpl() noexcept {
+        if (_reenterWith != nullptr) {
+            // Proves Ref<IObject>::Release runs outside the registry write lock.
+            (void) _reenterWith->Query<ITestServiceA>();
+        }
+        if (_releaseLog != nullptr) {
+            _releaseLog->push_back(_tag);
+        }
+    }
+
+    [[nodiscard]] auto Tag() const noexcept -> int32_t override {
+        return _tag;
+    }
+
+  private:
+    int32_t                _tag         = 0;
+    std::vector<int32_t>*  _releaseLog  = nullptr;
+    IServiceRegistry* _reenterWith = nullptr;
+};
+
+class TestServiceBImpl final : public COM::Implements<TestServiceBImpl, ITestServiceB> {
+  public:
+    explicit TestServiceBImpl(int32_t tag, std::vector<int32_t>* releaseLog = nullptr) noexcept
+        : _tag(tag), _releaseLog(releaseLog) {
+    }
+
+    ~TestServiceBImpl() noexcept {
+        if (_releaseLog != nullptr) {
+            _releaseLog->push_back(_tag);
+        }
+    }
+
+    [[nodiscard]] auto Tag() const noexcept -> int32_t override {
+        return _tag;
+    }
+
+  private:
+    int32_t               _tag        = 0;
+    std::vector<int32_t>* _releaseLog = nullptr;
+};
+
+} // namespace
+
+void test_plugin_service_registry_contracts_and_lifo() {
+    auto engineRes = CreateEngine(COM::InChain(WindowConfig {.headless = true}));
+    if (!ExpectTrue(engineRes.has_value())) {
+        return;
+    }
+    COM::Ref<IEngine> engine   = std::move(*engineRes);
+    IServiceRegistry* services = engine->Services();
+    if (!ExpectTrue(services != nullptr)) {
+        return;
+    }
+
+    // Error descriptions are registered and formattable.
+    ExpectTrue(!COM::FormatError(ServiceRegistryError::AlreadyRegistered).empty());
+
+    // Null rejection.
+    const auto nullReg = services->Register<ITestServiceA>(nullptr);
+    ExpectTrue(!nullReg.HasValue());
+    ExpectEq(nullReg.Error(), ServiceRegistryError::NullArgument);
+
+    auto a1 = COM::Ref<ITestServiceA>::Adopt(new TestServiceAImpl(1));
+    auto a2 = COM::Ref<ITestServiceA>::Adopt(new TestServiceAImpl(2));
+    auto a3 = COM::Ref<ITestServiceA>::Adopt(new TestServiceAImpl(3));
+    auto b1 = COM::Ref<ITestServiceB>::Adopt(new TestServiceBImpl(99));
+
+    // Signature-hash mismatch (id.low tampered) rejected on register.
+    COM::InterfaceID badSigId = COM::InterfaceIdOf<ITestServiceA>();
+    badSigId.low ^= 0x1ULL;
+    const auto badSigReg = services->RegisterService(
+        badSigId, COM::ContractHashOf<ITestServiceA>(), a1.Get(), ServiceRegisterFlags::None
+    );
+    ExpectTrue(!badSigReg.HasValue());
+    ExpectEq(badSigReg.Error(), ServiceRegistryError::UnsupportedInterface);
+
+    // Wrong interface object rejected on register.
+    const auto wrongIfaceReg = services->RegisterService(
+        COM::InterfaceIdOf<ITestServiceA>(), COM::ContractHashOf<ITestServiceA>(), b1.Get(), ServiceRegisterFlags::None
+    );
+    ExpectTrue(!wrongIfaceReg.HasValue());
+    ExpectEq(wrongIfaceReg.Error(), ServiceRegistryError::UnsupportedInterface);
+
+    // Register A1, reject duplicate without ReplaceExisting.
+    const auto tok1 = services->Register<ITestServiceA>(a1.Get());
+    if (!ExpectTrue(tok1.HasValue() && tok1.Value() != 0)) {
+        return;
+    }
+    const auto dup = services->Register<ITestServiceA>(a2.Get());
+    ExpectTrue(!dup.HasValue());
+    ExpectEq(dup.Error(), ServiceRegistryError::AlreadyRegistered);
+
+    // Verify normal lookup, signature mismatch rejection, and contractHash mismatch rejection.
+    ExpectTrue(services->Has<ITestServiceA>());
+    if (auto got = services->Query<ITestServiceA>(); ExpectTrue(static_cast<bool>(got))) {
+        ExpectEq(got->Tag(), 1);
+    }
+    ExpectTrue(services->QueryService(badSigId, COM::ContractHashOf<ITestServiceA>()) == nullptr);
+    ExpectTrue(!services->HasService(badSigId, COM::ContractHashOf<ITestServiceA>()));
+    const uint64_t badContract = COM::ContractHashOf<ITestServiceA>() ^ 0xA5A5ULL;
+    ExpectTrue(services->QueryService(COM::InterfaceIdOf<ITestServiceA>(), badContract) == nullptr);
+    ExpectTrue(!services->HasService(COM::InterfaceIdOf<ITestServiceA>(), badContract));
+
+    // LIFO overrides with ReplaceExisting and restoration on unregister.
+    const auto tok2 = services->Register<ITestServiceA>(a2.Get(), ServiceRegisterFlags::ReplaceExisting);
+    const auto tok3 = services->Register<ITestServiceA>(a3.Get(), ServiceRegisterFlags::ReplaceExisting);
+    if (!ExpectTrue(tok2.HasValue() && tok3.HasValue())) {
+        return;
+    }
+    ExpectEq(services->Query<ITestServiceA>()->Tag(), 3);
+
+    // Override with mismatched contractHash must NOT silently fall through to shadowed entry.
+    const auto tokBadContract = services->RegisterService(
+        COM::InterfaceIdOf<ITestServiceA>(), badContract, a1.Get(), ServiceRegisterFlags::ReplaceExisting
+    );
+    if (!ExpectTrue(tokBadContract.HasValue())) {
+        return;
+    }
+    ExpectTrue(!services->Has<ITestServiceA>());
+    ExpectTrue(!static_cast<bool>(services->Query<ITestServiceA>()));
+    ExpectTrue(services->UnregisterService(tokBadContract.Value()));
+    ExpectEq(services->Query<ITestServiceA>()->Tag(), 3);
+
+    // Removing middle override preserves top; removing top restores A1.
+    ExpectTrue(services->UnregisterService(tok2.Value()));
+    ExpectTrue(!services->UnregisterService(tok2.Value()));
+    ExpectTrue(!services->UnregisterService(0));
+    ExpectEq(services->Query<ITestServiceA>()->Tag(), 3);
+    ExpectTrue(services->UnregisterService(tok3.Value()));
+    ExpectEq(services->Query<ITestServiceA>()->Tag(), 1);
+    ExpectTrue(services->UnregisterService(tok1.Value()));
+    ExpectTrue(!services->Has<ITestServiceA>());
+
+    // ScopedService RAII registration, move semantics, Release, and Reset.
+    {
+        ScopedService guard;
+        ExpectTrue(!guard.Active());
+        const auto sr = guard.Register<ITestServiceB>(*services, b1.Get());
+        ExpectTrue(sr.HasValue());
+        ExpectTrue(guard.Active());
+        ExpectTrue(services->Has<ITestServiceB>());
+
+        ScopedService moved(std::move(guard));
+        ExpectTrue(!guard.Active());
+        ExpectTrue(moved.Active());
+        ExpectEq(services->Query<ITestServiceB>()->Tag(), 99);
+    }
+    ExpectTrue(!services->Has<ITestServiceB>());
+
+    {
+        ScopedService guard;
+        ExpectTrue(guard.Register<ITestServiceB>(*services, b1.Get()).HasValue());
+        const uint64_t releasedToken = guard.Release();
+        ExpectTrue(!guard.Active());
+        ExpectTrue(releasedToken != 0);
+        ExpectTrue(services->Has<ITestServiceB>());
+        ExpectTrue(services->UnregisterService(releasedToken));
+    }
+    ExpectTrue(!services->Has<ITestServiceB>());
+
+    // Strict reverse-order release on ClearServices() + re-entrant Query() inside dtor.
+    std::vector<int32_t> releaseOrder;
+    {
+        auto r10 = COM::Ref<ITestServiceA>::Adopt(new TestServiceAImpl(10, &releaseOrder, services));
+        auto r20 = COM::Ref<ITestServiceB>::Adopt(new TestServiceBImpl(20, &releaseOrder));
+        auto r30 = COM::Ref<ITestServiceA>::Adopt(new TestServiceAImpl(30, &releaseOrder, services));
+        ExpectTrue(services->Register<ITestServiceA>(r10.Get()).HasValue());
+        ExpectTrue(services->Register<ITestServiceB>(r20.Get()).HasValue());
+        ExpectTrue(services->Register<ITestServiceA>(r30.Get(), ServiceRegisterFlags::ReplaceExisting).HasValue());
+    }
+    ExpectTrue(releaseOrder.empty());
+    services->ClearServices();
+    if (ExpectEq(releaseOrder.size(), size_t {3})) {
+        ExpectEq(releaseOrder[0], 30);
+        ExpectEq(releaseOrder[1], 20);
+        ExpectEq(releaseOrder[2], 10);
+    }
+}
+
+void test_plugin_service_registry_cross_dso_and_unload() {
+    // Part 1: Register and query a plugin-allocated COM interface across a .so
+    // boundary, verify hash mismatches are rejected, then clear before dlclose.
+    {
+        auto opened = OpenTestPlugin("gltf", nullptr);
+        if (!ExpectTrue(opened.has_value())) {
+            return;
+        }
+        auto engineRes = CreateEngine(COM::InChain(WindowConfig {.headless = true}));
+        if (!ExpectTrue(engineRes.has_value())) {
+            return;
+        }
+        COM::Ref<IEngine> engine   = std::move(*engineRes);
+        IServiceRegistry* services = engine->Services();
+        auto                   importer = opened->layer.cast<IAssetImporter>();
+        if (!ExpectTrue(services != nullptr && static_cast<bool>(importer))) {
+            return;
+        }
+        const auto reg = services->Register<IAssetImporter>(importer.Get());
+        ExpectTrue(reg.HasValue());
+
+        auto queried = services->Query<IAssetImporter>();
+        if (ExpectTrue(static_cast<bool>(queried))) {
+            const COM::StringView fmt = queried->FormatName();
+            ExpectTrue(fmt.size > 0 && fmt.data != nullptr);
+        }
+
+        // Cross-DSO signature-hash and contractHash mismatches both return nullptr.
+        COM::InterfaceID tamperedId = COM::InterfaceIdOf<IAssetImporter>();
+        tamperedId.low ^= 0xFFULL;
+        ExpectTrue(services->QueryService(tamperedId, COM::ContractHashOf<IAssetImporter>()) == nullptr);
+        ExpectTrue(
+            services->QueryService(
+                COM::InterfaceIdOf<IAssetImporter>(), COM::ContractHashOf<IAssetImporter>() ^ 0xFFULL
+            ) == nullptr
+        );
+
+        queried       = {};
+        importer      = {};
+        opened->layer = {};
+        // Clear services while plugin DSO is still mapped, before engine & library tear down.
+        services->ClearServices();
+        engine = {};
+    }
+
+    // Part 2: End-to-end App::Run registers host IAssetFileProvider and
+    // IAssetImporters on IEngine::Services(); glTF, BSP, VFX, and HTTP plugins
+    // start, register importers, tick, stop (unregister), and unload cleanly.
+    bool sawFiles     = false;
+    bool sawImporters = false;
+    bool hasGltf      = false;
+    bool hasBsp       = false;
+    auto app          = BaseHeadlessApp("ServiceRegistryPlugins")
+                   .MaxFrames(1)
+                   .LoadPlugin("gltf")
+                   .LoadPlugin("bsp")
+                   .LoadPlugin("vfx")
+                   .LoadPlugin("http")
+                   .OnStart([&](IEngine& e) {
+                       IServiceRegistry* svc = e.Services();
+                       if (svc == nullptr) {
+                           return;
+                       }
+                       auto files     = svc->Query<IAssetFileProvider>();
+                       auto importers = svc->Query<IAssetImporters>();
+                       sawFiles       = static_cast<bool>(files);
+                       sawImporters   = static_cast<bool>(importers);
+                       if (importers) {
+                           hasGltf = importers->Has(COM::StringView("mesh.glb", 8));
+                           hasBsp  = importers->Has(COM::StringView("map.bsp", 7));
+                       }
+                   });
+    const auto runRes = app.Run();
+    ExpectTrue(runRes.has_value());
+    ExpectTrue(sawFiles);
+    ExpectTrue(sawImporters);
+    ExpectTrue(hasGltf);
+    ExpectTrue(hasBsp);
+    // OnStop unregistered both format importers before unloading the .so files.
+    ExpectTrue(!app.Importers()->Has(COM::StringView("mesh.glb", 8)));
+    ExpectTrue(!app.Importers()->Has(COM::StringView("map.bsp", 7)));
+
+    // Config-less plugins reject unexpected chain nodes cleanly.
+    for (const std::string_view pluginName: {"gltf", "bsp", "http", "scene"}) {
+        const auto rejected = BaseHeadlessApp("RejectUnexpectedChain")
+                                  .LoadPlugin(std::string(pluginName), COM::InChain(UnrecognizedPluginExtension {}))
+                                  .Run();
+        ExpectTrue(!rejected.has_value());
+    }
+}
+
+void test_plugin_scene_manifest_service_and_toml_roundtrip() {
+    using ZHLN::Plugin::PluginManifestRegistry;
+
+    // 1. Manifest discovery finds zahlen_plugin_scene beside its .so with
+    //    optional_requires = ["assets"].
+    auto discoveryDirs = BuildTreePluginSearchDirs();
+    std::reverse(discoveryDirs.begin(), discoveryDirs.end());
+    PluginManifestRegistry registry;
+    const auto             discovered = registry.Discover(std::move(discoveryDirs));
+    if (!ExpectTrue(discovered.has_value())) {
+        return;
+    }
+    const auto sceneIt = std::ranges::find_if(*discovered, [](const auto& d) { return d.name == "scene"; });
+    if (ExpectTrue(sceneIt != discovered->end())) {
+        ExpectTrue(sceneIt->hasManifest);
+        ExpectTrue(sceneIt->libraryFound);
+        ExpectEq(sceneIt->libraryStem, std::string("zahlen_plugin_scene"));
+        ExpectTrue(std::ranges::find(sceneIt->manifest.optional, std::string_view("assets")) != sceneIt->manifest.optional.end());
+    }
+
+    // 2. Loading "scene" standalone (without "assets") works for prefab-free
+    //    TOML documents, validates, instantiates, extracts, and checks errors.
+    constexpr std::string_view kSampleToml = R"(
+name = "plugin_smoke"
+
+[camera]
+position = [1.0, 2.0, 3.0]
+fov = 65.0
+
+[[entities]]
+name = "crate"
+shape = "Box"
+halfExtents = [0.5, 0.5, 0.5]
+body = "Static"
+
+[[entities]]
+name = "trigger"
+shape = "Empty"
+
+[[lights]]
+name = "sun"
+type = "Point"
+intensity = 2.0
+)";
+
+    bool sawServiceStandalone  = false;
+    bool sawTextureCacheAssets = false;
+    {
+        auto app = BaseHeadlessApp("ScenePluginStandalone")
+                       .MaxFrames(1)
+                       .LoadPlugin("scene")
+                       .OnStart([&](IEngine& e) {
+                           auto svc = e.Services()->Query<ZHLN::Scene::ISceneService>();
+                           sawServiceStandalone = static_cast<bool>(svc);
+                           if (!svc) {
+                               return;
+                           }
+                           ExpectTrue(svc->ValidateTOML(kSampleToml).HasValue());
+                           const auto badParse = svc->ValidateTOML("name = [unterminated");
+                           ExpectTrue(!badParse.HasValue() && badParse.Error() == ZHLN::Scene::PluginError::ParseFailed);
+
+                           const auto missingVirtual = svc->LoadVirtualTOML("scenes/does_not_exist.toml", {.buildBLAS = false});
+                           ExpectTrue(!missingVirtual.HasValue() && missingVirtual.Error() == ZHLN::Scene::PluginError::FileReadFailed);
+
+                           const auto summary = svc->InstantiateTOML(kSampleToml, {.buildBLAS = false, .clearBeforeLoad = false});
+                           if (ExpectTrue(summary.HasValue())) {
+                               ExpectEq(summary.Value().entityCount, uint32_t {2});
+                               ExpectEq(summary.Value().lightCount, uint32_t {1});
+                           }
+
+                           const auto extracted = svc->ExtractTOML();
+                           if (ExpectTrue(extracted.has_value())) {
+                               ExpectTrue(extracted->find("crate") != std::string::npos);
+                               ExpectTrue(extracted->find("trigger") != std::string::npos);
+                               ExpectTrue(extracted->find("sun") != std::string::npos);
+                           }
+                       });
+        ExpectTrue(app.Run().has_value());
+        ExpectTrue(sawServiceStandalone);
+    }
+
+    // 3. Loading "assets" + "scene" also publishes COM::ITextureCache and
+    //    serves virtual .toml files strictly through COM::IAssetFileProvider.
+    const auto tmpDir = std::filesystem::temp_directory_path() / "zahlen_test_scene_plugin_vfs";
+    std::error_code ec;
+    std::filesystem::remove_all(tmpDir, ec);
+    std::filesystem::create_directories(tmpDir, ec);
+    {
+        std::ofstream out(tmpDir / "level.toml", std::ios::binary);
+        out << kSampleToml;
+    }
+    bool loadedVirtual = false;
+    {
+        auto app = BaseHeadlessApp("ScenePluginWithAssets")
+                       .MaxFrames(1)
+                       .MountDirectory(tmpDir.string(), "scenes")
+                       .LoadPlugin("assets")
+                       .LoadPlugin("scene")
+                       .OnStart([&](IEngine& e) {
+                           auto texCache = e.Services()->Query<ITextureCache>();
+                           sawTextureCacheAssets = static_cast<bool>(texCache);
+                           auto svc = e.Services()->Query<ZHLN::Scene::ISceneService>();
+                           if (!ExpectTrue(static_cast<bool>(svc))) {
+                               return;
+                           }
+                           const auto summary = svc->LoadVirtualTOML("scenes/level.toml", {.buildBLAS = false, .clearBeforeLoad = true});
+                           if (ExpectTrue(summary.HasValue())) {
+                               ExpectEq(summary.Value().entityCount, uint32_t {2});
+                               ExpectEq(summary.Value().lightCount, uint32_t {1});
+                               loadedVirtual = true;
+                           }
+                       });
+        ExpectTrue(app.Run().has_value());
+    }
+    std::filesystem::remove_all(tmpDir, ec);
+    ExpectTrue(sawTextureCacheAssets);
+    ExpectTrue(loadedVirtual);
 }
 
 } // namespace ZHLN::Test

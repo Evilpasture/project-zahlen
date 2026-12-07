@@ -95,6 +95,8 @@
 #include <RemoteAsset/DiskCache.hpp>
 #include <RemoteAsset/URLResolver.hpp>
 #include <Signal/CrashHandler.hpp>
+#include <Assets/AssetLibrary.hpp>
+#include <Assets/SceneResourceCache.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
@@ -105,6 +107,7 @@
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Engine/Components.hpp>
+#include <Toolkit/SceneSpawn/SceneSpawn.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Engine/Clock.hpp>
 #include <UI/GUI.hpp>
@@ -460,7 +463,7 @@ struct Subject {
 // A part's node transform, accumulated up the hierarchy -- the same product
 // PrefabFactory::InstantiatePrefab places the part with, and the same walk
 // ProceduralAnimationSample uses to estimate a character's bounds.
-void ClearSubject(ZHLN::COM::IEngine& engine, Subject& subject) {
+void ClearSubject(ZHLN::IEngine& engine, Subject& subject) {
     auto& entities = *engine.Entities();
     for (const ZHLN::Entity entity: subject.instances) {
         if (entity != ZHLN::Entity {} && entities.IsAlive(entity)) {
@@ -481,27 +484,27 @@ void ClearSubject(ZHLN::COM::IEngine& engine, Subject& subject) {
 // Downloaded bytes are self-contained GLBs, so the provider is only there for a
 // document that names a sibling file; it is the host's, never the engine's.
 auto ImportSubject(
-    ZHLN::COM::IEngine&            engine,
-    const ZHLN::COM::IAssetFileProvider& files,
+    ZHLN::IEngine&            engine,
+    const ZHLN::IAssetFileProvider& files,
     Subject&                       subject,
     std::span<const uint8_t>       bytes,
     std::string_view               virtualPath
 ) -> bool {
     auto doc = ZHLN::GLTF::Decode(bytes, virtualPath, {}, &files);
     if (!doc) {
-        ZHLN::COM::Log(engine.Logger(), "'{}' is not a glTF this importer can read; the previous subject stays on screen.", virtualPath);
+        ZHLN::Log(engine.Logger(), "'{}' is not a glTF this importer can read; the previous subject stays on screen.", virtualPath);
         return false;
     }
-    auto asset = ZHLN::GLTF::Upload(*engine.Assets(), *engine.Graphics(), *doc);
+    auto asset = ZHLN::GLTF::Upload(*ZHLN::Assets::EnsureAssetLibrary(engine), *engine.Graphics(), engine.Simulation(), *doc);
     if (!asset) {
-        ZHLN::COM::LoggerView{engine.Logger()}.Error("'{}' failed to upload; the previous subject stays on screen.", virtualPath);
+        ZHLN::LoggerView{engine.Logger()}.Error("'{}' failed to upload; the previous subject stays on screen.", virtualPath);
         return false;
     }
     ClearSubject(engine, subject);
 
-    subject.instances = engine.Assets()->Instantiate(
+    subject.instances = ZHLN::Assets::EnsureAssetLibrary(engine)->Instantiate(
         asset->hash,
-        !doc->animations.empty() ? ZHLN::COM::PrefabSpawnFlags::Animate : ZHLN::COM::PrefabSpawnFlags::None
+        !doc->animations.empty() ? ZHLN::PrefabSpawnFlags::Animate : ZHLN::PrefabSpawnFlags::None
     );
     if (!doc->animations.empty() && !subject.instances.empty()) {
         engine.Entities()->Attach(subject.instances.front(), ZHLN::Animation::AnimatorComponent {.prefabAsset = ZHLN::AssetID {asset->hash}, .currentTrackIdx = 0, .currentLoop = true});
@@ -509,7 +512,7 @@ auto ImportSubject(
 
     subject.boundsMin = FVec3(-1.0f, -1.0f, -1.0f);
     subject.boundsMax = FVec3(1.0f, 1.0f, 1.0f);
-    if (const auto b = engine.Assets()->GetPrefabBounds(asset->hash); b.HasValue() && b.Value().hasParts) { subject.boundsMin = b.Value().min; subject.boundsMax = b.Value().max; }
+    if (const auto b = ZHLN::Assets::EnsureAssetLibrary(engine)->GetPrefabBounds(asset->hash); b.HasValue() && b.Value().hasParts) { subject.boundsMin = b.Value().min; subject.boundsMax = b.Value().max; }
     subject.center = (subject.boundsMin + subject.boundsMax) * 0.5f;
     subject.radius = std::max((subject.boundsMax - subject.boundsMin).Length() * 0.5f, 0.01f);
 
@@ -525,7 +528,7 @@ auto ImportSubject(
     subject.document  = std::move(*doc);
     subject.asset     = std::move(*asset);
     subject.loaded    = true;
-    ZHLN::COM::Log(engine.Logger(), "Imported '{}': {} part(s), {} node(s), {} triangle(s), {} texture(s), centre ({:.3f}, {:.3f}, {:.3f}), radius {:.3f} m, {} instance(s).", virtualPath, subject.document->parts.size(), subject.document->nodes.size(), subject.triangles, subject.textures,
+    ZHLN::Log(engine.Logger(), "Imported '{}': {} part(s), {} node(s), {} triangle(s), {} texture(s), centre ({:.3f}, {:.3f}, {:.3f}), radius {:.3f} m, {} instance(s).", virtualPath, subject.document->parts.size(), subject.document->nodes.size(), subject.triangles, subject.textures,
         subject.center.x, subject.center.y, subject.center.z, subject.radius, subject.instances.size());
     return true;
 }
@@ -545,7 +548,7 @@ struct Studio {
 };
 
 [[nodiscard]] auto MakeLight(
-    ZHLN::COM::IEngine& engine,
+    ZHLN::IEngine& engine,
     std::string_view name,
     ZHLN::LightType  type,
     FVec3     position,
@@ -564,7 +567,7 @@ struct Studio {
     );
 }
 
-void ClearStudio(ZHLN::COM::IEngine& engine, Studio& studio) {
+void ClearStudio(ZHLN::IEngine& engine, Studio& studio) {
     auto& entities = *engine.Entities();
     for (const ZHLN::Entity entity: {studio.sun, studio.fill, studio.rim, studio.floor}) {
         if (entity != ZHLN::Entity {} && entities.IsAlive(entity)) {
@@ -577,7 +580,7 @@ void ClearStudio(ZHLN::COM::IEngine& engine, Studio& studio) {
     studio.floor = ZHLN::Entity {};
 }
 
-void SetFloorVisible(ZHLN::COM::IEngine& engine, const Studio& studio) {
+void SetFloorVisible(ZHLN::IEngine& engine, const Studio& studio) {
     engine.Entities()->Patch<ZHLN::Components::MeshComponent>(studio.floor, [&studio](auto& mesh) -> auto {
         if (studio.floorOn) {
             mesh.flags &= ~ZHLN::DrawFlags::Hidden;
@@ -590,7 +593,7 @@ void SetFloorVisible(ZHLN::COM::IEngine& engine, const Studio& studio) {
 // Hides the subject's mesh instances (shadow casters and reflections with it).
 // The floor-shimmer diagnostic: if the flicker follows the subject into
 // invisibility, it is the subject's shadow or reflection, not the floor.
-void SetSubjectVisible(ZHLN::COM::IEngine& engine, const Subject& subject, const Studio& studio) {
+void SetSubjectVisible(ZHLN::IEngine& engine, const Subject& subject, const Studio& studio) {
     auto& entities = *engine.Entities();
     for (const ZHLN::Entity entity: subject.instances) {
         entities.Patch<ZHLN::Components::MeshComponent>(entity, [&studio](auto& mesh) -> auto {
@@ -606,7 +609,7 @@ void SetSubjectVisible(ZHLN::COM::IEngine& engine, const Subject& subject, const
 // Key plus two fills plus a floor, laid out around the subject's bounds. The sun
 // needs no subject and could be built earlier; keeping the whole rig in one
 // function is what lets a device-lost recovery rebuild it in one call.
-void BuildStudio(ZHLN::COM::IEngine& engine, Studio& studio, const Subject& subject) {
+void BuildStudio(ZHLN::IEngine& engine, Studio& studio, const Subject& subject) {
     ClearStudio(engine, studio);
     auto& entities = *engine.Entities();
 
@@ -634,16 +637,19 @@ void BuildStudio(ZHLN::COM::IEngine& engine, Studio& studio, const Subject& subj
     //     gets white.
     //   * its own roughness and metallic are hardcoded (0.35 / 0.15) unless a
     //     material override arrives, which is what a finish this glossy needs.
-    studio.floor = engine.Assets()->SpawnVisual(
-        ZHLN::COM::PlaneMeshDesc {.extent = radius * kFloorExtent},
-        ZHLN::Physics::Pose {
-            .position = {
-                static_cast<double>(center.x),
-                static_cast<double>(subject.boundsMin.y),
-                static_cast<double>(center.z),
+    (void)ZHLN::Assets::EnsureSceneResourceCache(engine);
+    studio.floor = ZHLN::SceneSpawner(engine).Visual(
+        ZHLN::PrimitiveRecipe::Plane(radius * kFloorExtent),
+        {
+            .pose = {
+                .position = {
+                    static_cast<double>(center.x),
+                    static_cast<double>(subject.boundsMin.y),
+                    static_cast<double>(center.z),
+                },
             },
         },
-        ZHLN::COM::MaterialConfig {
+        ZHLN::MaterialConfig {
             .baseColor = {kFloorColor.x, kFloorColor.y, kFloorColor.z, kFloorColor.w},
             .metallic  = 0.0f,
             .roughness = kFloorRoughness,
@@ -757,7 +763,7 @@ void BuildStudio(ZHLN::COM::IEngine& engine, Studio& studio, const Subject& subj
 // Hands a GraphicsSettings to the device that owns them. The whole value goes
 // across in one call, so the renderer sees one transition rather than a field
 // at a time -- which is also the honest way to show what a preset is.
-void ApplyGraphicsSettings(ZHLN::COM::IEngine& engine, const ZHLN::GraphicsSettings& gfx) {
+void ApplyGraphicsSettings(ZHLN::IEngine& engine, const ZHLN::GraphicsSettings& gfx) {
     engine.Graphics()->ApplySettings(gfx);
 }
 
@@ -775,9 +781,9 @@ void ApplyGraphicsSettings(ZHLN::COM::IEngine& engine, const ZHLN::GraphicsSetti
 // the orbit or the subject leaves it and stops casting. Written only when it moves
 // by more than 2%: a value that changed with every pixel of wheel travel would
 // be noise.
-void UpdateShadowExtent(ZHLN::COM::IEngine& engine, float orbitDistance, float maxOrbitDistance, float subjectRadius) {
+void UpdateShadowExtent(ZHLN::IEngine& engine, float orbitDistance, float maxOrbitDistance, float subjectRadius) {
     const float wanted = ShadowBoxExtent(orbitDistance, maxOrbitDistance, subjectRadius);
-    engine.Graphics()->Patch<ZHLN::ShadowSettings>([wanted](ZHLN::ShadowSettings& shadows) {
+    engine.Graphics()->PatchSettings<ZHLN::ShadowSettings>([wanted](ZHLN::ShadowSettings& shadows) {
         if (std::abs(shadows.width - wanted) > (wanted * 0.02f)) {
             shadows.width = wanted;
         }
@@ -841,7 +847,7 @@ void FrameSubject(OrbitCamera& orbit, const Subject& subject) {
     orbit.maxDistance    = std::max(subject.radius * 60.0f, 100.0f);
 }
 
-void UpdateOrbit(OrbitCamera& orbit, const ZHLN::COM::IActionContext& input, float dt) {
+void UpdateOrbit(OrbitCamera& orbit, const ZHLN::IActionContext& input, float dt) {
     const bool  lmb   = input.MouseButtonDown(ZHLN::MouseButton::Left, ZHLN::kPrimarySeat);
     const bool  rmb   = input.MouseButtonDown(ZHLN::MouseButton::Right, ZHLN::kPrimarySeat);
     const bool  mmb   = input.MouseButtonDown(ZHLN::MouseButton::Middle, ZHLN::kPrimarySeat);
@@ -882,7 +888,7 @@ void UpdateOrbit(OrbitCamera& orbit, const ZHLN::COM::IActionContext& input, flo
     orbit.target   += (orbit.wantedTarget - orbit.target) * follow;
 }
 
-void ApplyOrbit(ZHLN::COM::IEngine& engine, const OrbitCamera& orbit, const Subject& subject) {
+void ApplyOrbit(ZHLN::IEngine& engine, const OrbitCamera& orbit, const Subject& subject) {
     if (const auto _cam = engine.Entities()->SingletonEntity<ZHLN::Components::MainCameraTagComponent>(); _cam.HasValue()) engine.Entities()->Patch<ZHLN::Components::CameraComponent>(_cam.Value(), [&](auto& cameraComp) {
         ZHLN::Camera& camera = cameraComp.camera;
         camera.position      = orbit.target - (OrbitDirection(orbit.yaw, orbit.pitch) * orbit.distance);
@@ -1043,7 +1049,7 @@ void SelectModel(SampleState& state, int index) {
 
 // Edge detection for the handful of keys the sample owns: the level is in the
 // input singleton, the previous frame's level is here.
-[[nodiscard]] auto KeyPressed(SampleState& state, const ZHLN::COM::IActionContext& input, ZHLN::KeyCode key) -> bool {
+[[nodiscard]] auto KeyPressed(SampleState& state, const ZHLN::IActionContext& input, ZHLN::KeyCode key) -> bool {
     const size_t idx  = ZHLN::EnumIndex(key);
     const bool   down = input.KeyDown(key, ZHLN::kPrimarySeat);
     const bool   was  = state.keyWasDown[idx];
@@ -1053,7 +1059,7 @@ void SelectModel(SampleState& state, int index) {
 
 // The studio is built around the subject's bounds, so it waits for the import;
 // until then the backdrop and the HUD are the whole scene.
-void RebuildLook(ZHLN::COM::IEngine& engine, SampleState& state) {
+void RebuildLook(ZHLN::IEngine& engine, SampleState& state) {
     state.settings = MakeStudioSettings(state.subject.radius, state.rayTraced);
     ApplyGraphicsSettings(engine, state.settings);
     BuildStudio(engine, state.studio, state.subject);
@@ -1066,7 +1072,7 @@ void RebuildLook(ZHLN::COM::IEngine& engine, SampleState& state) {
 // Reaps the workers that are done and, exactly once per download, imports
 // what arrived. All of it runs on the frame thread: the importer uploads GPU
 // resources and writes the registry.
-void PollFetch(ZHLN::COM::IEngine& engine, const ZHLN::COM::IAssetFileProvider& files, SampleState& state) {
+void PollFetch(ZHLN::IEngine& engine, const ZHLN::IAssetFileProvider& files, SampleState& state) {
     state.fetcher->Poll();
 
     const auto status = state.fetcher->Status(state.activeRequest);
@@ -1088,15 +1094,15 @@ void PollFetch(ZHLN::COM::IEngine& engine, const ZHLN::COM::IAssetFileProvider& 
     state.fetchDetail   = std::move(result->errorMessage);
 
     if (status == ZHLN::Remote::FetchStatus::Failed) {
-        ZHLN::COM::LoggerView{engine.Logger()}.Error("Fetch failed after {:.1f}s: {}", elapsed, state.fetchDetail);
-        ZHLN::COM::Log(engine.Logger(), "Check the URL and the network, then press R to try again.");
+        ZHLN::LoggerView{engine.Logger()}.Error("Fetch failed after {:.1f}s: {}", elapsed, state.fetchDetail);
+        ZHLN::Log(engine.Logger(), "Check the URL and the network, then press R to try again.");
         return;
     }
 
     if (!state.fetchDetail.empty()) {
-        ZHLN::COM::Log(engine.Logger(), "{}", state.fetchDetail);
+        ZHLN::Log(engine.Logger(), "{}", state.fetchDetail);
     }
-    ZHLN::COM::Log(engine.Logger(), "{} {} KiB in {:.2f}s: {}", state.lastFromCache ? "Cache hit," : "Downloaded", result->data.size() / 1024U, elapsed,
+    ZHLN::Log(engine.Logger(), "{} {} KiB in {:.2f}s: {}", state.lastFromCache ? "Cache hit," : "Downloaded", result->data.size() / 1024U, elapsed,
         state.lastSource);
 
     // The cache file's name is the model's identity in the prefab cache, so a
@@ -1109,11 +1115,11 @@ void PollFetch(ZHLN::COM::IEngine& engine, const ZHLN::COM::IAssetFileProvider& 
     }
 }
 
-void HandleInput(ZHLN::COM::IEngine& engine, SampleState& state) {
+void HandleInput(ZHLN::IEngine& engine, SampleState& state) {
     // One value snapshot for the helpers below, which are pure functions over
     // InputState. Snapshot() hands out a copy, so nothing here aliases the
     // engine's router.
-    const ZHLN::COM::IActionContext* input = engine.Actions();
+    const ZHLN::IActionContext* input = engine.Actions();
     const ZHLN::Axis2DValue mousePos = input->MousePosition(ZHLN::kPrimarySeat);
     const bool overPanel = (mousePos.x >= 0.0f) && (mousePos.x <= (kPanelWidth + kPanelMargin));
     if (!overPanel) {
@@ -1122,7 +1128,7 @@ void HandleInput(ZHLN::COM::IEngine& engine, SampleState& state) {
 
     if (KeyPressed(state, *input, ZHLN::KeyCode::F) && state.subject.loaded) {
         FrameSubject(state.orbit, state.subject);
-        ZHLN::COM::Log(engine.Logger(), "Re-framed: {:.3f} m from ({:.2f}, {:.2f}, {:.2f}).", state.orbit.distance, state.subject.center.x, state.subject.center.y, state.subject.center.z);
+        ZHLN::Log(engine.Logger(), "Re-framed: {:.3f} m from ({:.2f}, {:.2f}, {:.2f}).", state.orbit.distance, state.subject.center.x, state.subject.center.y, state.subject.center.z);
     }
     if (KeyPressed(state, *input, ZHLN::KeyCode::G) && state.studio.floor != ZHLN::Entity {}) {
         state.studio.floorOn = !state.studio.floorOn;
@@ -1134,8 +1140,8 @@ void HandleInput(ZHLN::COM::IEngine& engine, SampleState& state) {
     // that says whether the shimmer is the reflection or the sun shadow.
     if (KeyPressed(state, *input, ZHLN::KeyCode::S)) {
         state.studio.ssrOn = !state.studio.ssrOn;
-        engine.Graphics()->Patch<ZHLN::GISettings>([&](ZHLN::GISettings& post) { post.enableSSR = state.studio.ssrOn ? 1 : 0; });
-        ZHLN::COM::Log(engine.Logger(), "Screen-space reflections {}.", state.studio.ssrOn ? "on" : "off");
+        engine.Graphics()->PatchSettings<ZHLN::GISettings>([&](ZHLN::GISettings& post) { post.enableSSR = state.studio.ssrOn ? 1 : 0; });
+        ZHLN::Log(engine.Logger(), "Screen-space reflections {}.", state.studio.ssrOn ? "on" : "off");
     }
     // H — hide the subject itself, shadow casters and reflections with it: the
     // other half of the floor-shimmer A/B test. If the shimmer follows the
@@ -1146,7 +1152,7 @@ void HandleInput(ZHLN::COM::IEngine& engine, SampleState& state) {
         SetSubjectVisible(engine, state.subject, state.studio);
     }
     if (KeyPressed(state, *input, ZHLN::KeyCode::R)) {
-        ZHLN::COM::Log(engine.Logger(), "Re-downloading '{}', ignoring the cache.", state.assetUrl);
+        ZHLN::Log(engine.Logger(), "Re-downloading '{}', ignoring the cache.", state.assetUrl);
         state.reported = false;
         state.fetchDetail.clear();
         state.activeRequest = state.fetcher->Request(state.assetUrl, ZHLN::Remote::Validators::IsGLB, true);
@@ -1156,7 +1162,7 @@ void HandleInput(ZHLN::COM::IEngine& engine, SampleState& state) {
     // it is one small request, and its result will be Ready or Failed either
     // way -- and the frame never starts a second crawl underneath one.
     if (KeyPressed(state, *input, ZHLN::KeyCode::C) && (state.catalog.phase.load(std::memory_order::acquire) != CatalogPhase::Loading)) {
-        ZHLN::COM::Log(engine.Logger(), "Re-crawling the model list: {}", ZHLN::GitHub::TreeURL(state.catalog.repo, state.catalog.branch));
+        ZHLN::Log(engine.Logger(), "Re-crawling the model list: {}", ZHLN::GitHub::TreeURL(state.catalog.repo, state.catalog.branch));
         state.catalogSeeded = false; // seed again once the new listing arrives
         StartCatalogCrawl(state.catalog, EnvironmentU32("ZHLN_REMOTE_GLB_TIMEOUT", kFetchTimeout));
     }
@@ -1212,7 +1218,7 @@ void HandleInput(ZHLN::COM::IEngine& engine, SampleState& state) {
         gfx.post.enableSSR = state.studio.ssrOn ? 1 : 0;
         state.settings = gfx;
         ApplyGraphicsSettings(engine, gfx);
-        ZHLN::COM::Log(engine.Logger(), "Quality: {} ({} shadow map, {} GI samples, SSR {}, RTR {}, AA {}, denoise {}).", QualityName(ZHLN::DetectPreset(gfx)), gfx.shadows.resolution, gfx.post.giSamples, gfx.post.enableSSR, gfx.rayTracing.enableReflections, AAName(gfx.antiAliasing.mode), gfx.rayTracing.denoiserPasses);
+        ZHLN::Log(engine.Logger(), "Quality: {} ({} shadow map, {} GI samples, SSR {}, RTR {}, AA {}, denoise {}).", QualityName(ZHLN::DetectPreset(gfx)), gfx.shadows.resolution, gfx.post.giSamples, gfx.post.enableSSR, gfx.rayTracing.enableReflections, AAName(gfx.antiAliasing.mode), gfx.rayTracing.denoiserPasses);
     }
 }
 
@@ -1238,11 +1244,11 @@ void HandleInput(ZHLN::COM::IEngine& engine, SampleState& state) {
     return "idle";
 }
 
-void DrawHUD(ZHLN::COM::IEngine& engine, SampleState& state) {
+void DrawHUD(ZHLN::IEngine& engine, SampleState& state) {
     state.gui.SetFontAtlas(state.hostUI->GetFontAtlas());
     ZHLN::GUI::Frame ui = state.gui.BeginFrame(state.hostUI->ConsumeInput(state.dt));
 
-    const ZHLN::COM::GraphicsDeviceInfo info = engine.Graphics()->Info();
+    const ZHLN::GraphicsDeviceInfo info = engine.Graphics()->GetDeviceInfo();
     const std::string      subject = state.subject.loaded ?
                                      std::format("{} part(s), {} triangle(s), {} texture(s), radius {:.3f} m", state.subject.document->parts.size(),
                                                  state.subject.triangles, state.subject.textures, state.subject.radius) :
@@ -1325,7 +1331,7 @@ auto main(int argc, char* argv[]) -> int {
     ZHLN::TaskSystem::Scope taskScope;
 
     ZHLN::Platform::Init();
-    auto engineRes = ZHLN::COM::CreateEngine(engineConfig);
+    auto engineRes = ZHLN::CreateEngine(engineConfig);
     if (!engineRes) {
         std::println(stderr, "Failed to initialize Engine: {}", engineRes.error());
         return EXIT_FAILURE;
@@ -1354,7 +1360,7 @@ auto main(int argc, char* argv[]) -> int {
         }
     }
     if (auto fontID = ZHLN::Fonts::LoadBakedFont(*hostAssets, ZHLN::Fonts::VendoredDefaultFontSource()); !fontID) {
-        ZHLN::COM::LoggerView{engine->Logger()}.Warn("Font asset failed to load ({}), using embedded default.", fontID.error());
+        ZHLN::LoggerView{engine->Logger()}.Warn("Font asset failed to load ({}), using embedded default.", fontID.error());
     } else {
         ZHLN::GUI::SetDefaultBakedFont(std::move(*fontID));
     }
@@ -1416,15 +1422,15 @@ auto main(int argc, char* argv[]) -> int {
     // The crawl and the first download run side by side, on their own workers:
     // the listing is one small API call, and neither should hold up the other.
     if (EnvironmentFlag("ZHLN_REMOTE_GLB_NO_CATALOG")) {
-        ZHLN::COM::Log(engine->Logger(), "Catalog: disabled (ZHLN_REMOTE_GLB_NO_CATALOG=1)");
+        ZHLN::Log(engine->Logger(), "Catalog: disabled (ZHLN_REMOTE_GLB_NO_CATALOG=1)");
     } else {
-        ZHLN::COM::Log(engine->Logger(), "Catalog: {}", ZHLN::GitHub::TreeURL(state.catalog.repo, state.catalog.branch));
+        ZHLN::Log(engine->Logger(), "Catalog: {}", ZHLN::GitHub::TreeURL(state.catalog.repo, state.catalog.branch));
         StartCatalogCrawl(state.catalog, timeoutSeconds);
     }
 
     const ZHLN::Remote::ResolvedURL resolvedAsset = ZHLN::Remote::ResolveURL(state.assetUrl);
-    ZHLN::COM::Log(engine->Logger(), "Asset: {}", state.assetUrl);
-    ZHLN::COM::Log(engine->Logger(), "Cache: {}", (diskCache.Root() / resolvedAsset.cacheFileName).string());
+    ZHLN::Log(engine->Logger(), "Asset: {}", state.assetUrl);
+    ZHLN::Log(engine->Logger(), "Cache: {}", (diskCache.Root() / resolvedAsset.cacheFileName).string());
     state.activeRequest = fetcher.Request(state.assetUrl, ZHLN::Remote::Validators::IsGLB, EnvironmentFlag("ZHLN_REMOTE_GLB_REFRESH"));
     state.fetchStartedAt = clock.WallTimeSinceStart();
 
@@ -1467,12 +1473,12 @@ auto main(int argc, char* argv[]) -> int {
         }
         const auto result = engine->Tick(state.dt);
         if (!result.HasValue()) {
-            ZHLN::COM::LoggerView{engine->Logger()}.Error("frame failed: {}", result.Error());
+            ZHLN::LoggerView{engine->Logger()}.Error("frame failed: {}", result.Error());
             break;
         }
 
         if (state.frameBudget != 0 && engine->CurrentFrame() >= state.frameBudget) {
-            ZHLN::COM::Log(engine->Logger(), "Frame budget of {} reached; exiting.", state.frameBudget);
+            ZHLN::Log(engine->Logger(), "Frame budget of {} reached; exiting.", state.frameBudget);
             break;
         }
     }

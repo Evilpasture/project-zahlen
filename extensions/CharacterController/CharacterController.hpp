@@ -4,12 +4,12 @@
 #include "CharacterComponents.hpp"
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Input/Input.hpp>
-namespace ZHLN::COM {
+namespace ZHLN {
 struct IEngine;
 struct IEntities;
 struct IActionContext;
 struct ISimulation;
-} // namespace ZHLN::COM
+} // namespace ZHLN
 namespace ZHLN::Character {
 // Host policy only. The engine owns fixed-step gravity, integration, character
 // velocity commits, grounded readback, and render interpolation. Do not combine
@@ -31,20 +31,20 @@ struct InputSnapshot {
 };
 // Pure arithmetic shared with the retained native input adapter.
 auto TranslateSeatIntent(const InputSnapshot&) noexcept -> SeatIntent;
-auto ReadInput(const COM::IActionContext&, PlayerSeat seat = kPrimarySeat) -> SeatIntent;
+auto ReadInput(const IActionContext&, PlayerSeat seat = kPrimarySeat) -> SeatIntent;
 // Attach requires an existing live entity. No physics body is created,
 // overwritten or retired here. These calls explicitly own the host/motor data.
-bool Attach(COM::IEntities&, Entity, const MovementComponent& = {}, const ControllerComponent& = {});
-void Detach(COM::IEntities&, Entity);
+bool Attach(IEntities&, Entity, const MovementComponent& = {}, const ControllerComponent& = {});
+void Detach(IEntities&, Entity);
 // Feed an explicit snapshot (AI, replay, deterministic tests), or call Step to
 // read each entity's routed seat and the previous resolved main-camera yaw.
-void Apply(COM::IEntities&, Entity, const SeatIntent&, float cameraYawDegrees, float dt, bool freeze = false);
-void PushProps(COM::IEntities&, COM::ISimulation&, float dt);
-void Step(COM::IEngine&, float dt);
+void Apply(IEntities&, Entity, const SeatIntent&, float cameraYawDegrees, float dt, bool freeze = false);
+void PushProps(IEntities&, ISimulation&, float dt);
+void Step(IEngine&, float dt);
 struct Layer {
-    void Tick(COM::IEngine& engine, float dt) {
+    void Tick(IEngine& engine, float dt) {
         Step(engine, dt);
     }
-    void Stop(COM::IEngine& engine);
+    void Stop(IEngine& engine);
 };
 } // namespace ZHLN::Character

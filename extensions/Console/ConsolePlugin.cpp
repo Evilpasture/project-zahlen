@@ -16,7 +16,6 @@
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
-#include <Zahlen/COM/PluginServices.hpp>
 #include <new>
 #include <type_traits>
 
@@ -35,18 +34,18 @@ namespace {
 
 using namespace ZHLN;
 
-class ConsolePlugin final : public COM::Implements<ConsolePlugin, COM::IAppLayer> {
+class ConsolePlugin final : public COM::Implements<ConsolePlugin, IAppLayer> {
   public:
     explicit ConsolePlugin(Console::PluginConfig config) noexcept
         : _config(std::move(config)) {}
 
-    auto OnStart(COM::IEngine*) noexcept -> COM::Result<void> override {
+    auto OnStart(IEngine*) noexcept -> COM::Result<void> override {
         // GameConsole is default-constructed as a member; no engine state to
         // acquire. The host writes entries and reads history directly.
         return COM::Success;
     }
 
-    auto OnTick(COM::IEngine* engine, float) noexcept -> COM::Result<void> override {
+    auto OnTick(IEngine* engine, float) noexcept -> COM::Result<void> override {
         if (engine == nullptr) {
             return COM::Error::NullArgument;
         }
@@ -59,15 +58,15 @@ class ConsolePlugin final : public COM::Implements<ConsolePlugin, COM::IAppLayer
         return COM::Success;
     }
 
-    auto OnBeforeRender(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnBeforeRender(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    void OnStop(COM::IEngine*) noexcept override {}
+    void OnStop(IEngine*) noexcept override {}
 
   private:
     GameConsole        _console {};
@@ -80,15 +79,10 @@ namespace ZHLN::COM {
 
 ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
     ZHLN::Console::PluginConfig parsed {};
-    [[maybe_unused]] PluginServices services {};
-    const auto                checked = DispatchInChain<ZHLN::Console::PluginConfig, PluginServices>(
+    const auto                checked = DispatchInChain<ZHLN::Console::PluginConfig>(
         config,
-        [&]<typename T>(const T& value) noexcept {
-            if constexpr (std::is_same_v<T, PluginServices>) {
-                services = value;
-            } else {
-                parsed = value;
-            }
+        [&](const ZHLN::Console::PluginConfig& value) noexcept {
+            parsed = value;
         });
     if (!checked.HasValue()) {
         return checked.Error();

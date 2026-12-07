@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 struct IEntities;
 }
 
@@ -22,9 +22,9 @@ class ZHLN_STATIC_API SpatialGrid {
     SpatialGrid(uint32_t w, uint32_t h, float cell_size);
 
     void               Clear() noexcept;
-    void               UpdateEntity(COM::IEntities& entities, Entity handle, DVec3 old_pos);
-    void               RemoveEntity(COM::IEntities& entities, Entity handle);
-    [[nodiscard]] auto Query(const COM::IEntities& entities, DVec3 pos, float radius, std::vector<Entity> reusable = {}) const -> std::vector<Entity>;
+    void               UpdateEntity(IEntities& entities, Entity handle, DVec3 old_pos);
+    void               RemoveEntity(IEntities& entities, Entity handle);
+    [[nodiscard]] auto Query(const IEntities& entities, DVec3 pos, float radius, std::vector<Entity> reusable = {}) const -> std::vector<Entity>;
     [[nodiscard]] auto GetCellIndex(DVec3 pos) const noexcept -> int32_t;
 
     std::vector<Entity> _cellHeads;

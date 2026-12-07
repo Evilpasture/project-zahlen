@@ -212,7 +212,7 @@ struct SandboxMirror {
 };
 
 template <typename LayerType>
-inline constexpr bool kCanTick = requires(LayerType& layer, ZHLN::COM::IEngine& engine, float dt) {
+inline constexpr bool kCanTick = requires(LayerType& layer, ZHLN::IEngine& engine, float dt) {
     layer.Tick(engine, dt);
 };
 
@@ -1061,28 +1061,28 @@ struct RecordingHost final: ZHLN::Lua::Runtime<HostState> {
     // so a host can read what the script authored before the first frame --
     // here the `out.spawn` one-shot the chunk set, which is the state a real
     // host acts on.
-    void OnStart(ZHLN::COM::IEngine& engine, HostState& state) override {
+    void OnStart(ZHLN::IEngine& engine, HostState& state) override {
         (void) engine;
         ++_journal->starts;
         _journal->startedWithSpawn = state.out.spawn;
     }
-    void OnPrepare(ZHLN::COM::IEngine& engine, HostState& state, float dt) override {
+    void OnPrepare(ZHLN::IEngine& engine, HostState& state, float dt) override {
         (void) engine;
         ++_journal->prepares;
         _journal->lastDt                   = dt;
         _journal->preparedWithMutableState = true;
         state.in.elapsed += dt;
     }
-    void OnCommit(ZHLN::COM::IEngine& engine, const HostState& state) override {
+    void OnCommit(ZHLN::IEngine& engine, const HostState& state) override {
         (void) engine;
         ++_journal->commits;
         _journal->elapsedAtCommit = state.in.elapsed;
     }
-    void OnStop(ZHLN::COM::IEngine& engine) override {
+    void OnStop(ZHLN::IEngine& engine) override {
         (void) engine;
         ++_journal->stops;
     }
-    void OnError(ZHLN::COM::IEngine& engine, const ZHLN::Lua::Failure& failure) override {
+    void OnError(ZHLN::IEngine& engine, const ZHLN::Lua::Failure& failure) override {
         (void) engine;
         ++_journal->errors;
         _journal->lastPhase   = failure.phase;

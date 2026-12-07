@@ -12,7 +12,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace ZHLN::COM { struct IAssetFileProvider; }
+namespace ZHLN { struct IAssetFileProvider; }
 namespace ZHLN::FS { class VirtualFileSystem; }
 
 namespace ZHLN::BSP {
@@ -32,7 +32,7 @@ class SourceVFS {
     // Embedded map Lump 40 pak data always takes precedence over the backing VFS.
     // The host's file provider: the seam a plugin is handed, and the only one
     // whose mounts the host actually owns.
-    explicit SourceVFS(const COM::IAssetFileProvider& files, std::string_view virtualPrefix = {})
+    explicit SourceVFS(const IAssetFileProvider& files, std::string_view virtualPrefix = {})
         : _files(&files), _virtualPrefix(NormalizePath(virtualPrefix)) {}
 
     explicit SourceVFS(const FS::VirtualFileSystem& vfs, std::string_view virtualPrefix = {})
@@ -81,7 +81,7 @@ class SourceVFS {
     [[nodiscard]] auto BackingRead(std::string_view candidatePath) const -> std::optional<std::vector<std::byte>>;
     void               IndexPakfile(std::span<const std::byte> pakData);
 
-    const COM::IAssetFileProvider* _files  = nullptr;
+    const IAssetFileProvider* _files  = nullptr;
     const FS::VirtualFileSystem*   _vfs    = nullptr;
     std::string                    _virtualPrefix;
     // Map from normalized lowercase path -> pakfile entry

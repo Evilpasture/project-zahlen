@@ -15,9 +15,9 @@
 
 namespace {
 
-[[nodiscard]] auto MakeAudioTestEngine() -> ZHLN::COM::Ref<ZHLN::COM::IEngine> {
+[[nodiscard]] auto MakeAudioTestEngine() -> ZHLN::COM::Ref<ZHLN::IEngine> {
     auto res = ZHLN::Test::Scene::CreateHeadlessEngine("TestsAudio", 64, 64);
-    return res ? std::move(*res) : ZHLN::COM::Ref<ZHLN::COM::IEngine>{};
+    return res ? std::move(*res) : ZHLN::COM::Ref<ZHLN::IEngine>{};
 }
 
 struct AudioTestSuite {
@@ -28,7 +28,7 @@ struct AudioTestSuite {
             ZHLN::Test::ExpectEq(ZHLN::VoiceID {}, ZHLN::VoiceID {});
             const ZHLN::AudioEvent evt {};
             ZHLN::Test::ExpectTrue(evt.volume >= 0.0f);
-            const ZHLN::VoiceDesc desc {};
+            const ZHLN::Audio::Voice desc {};
             ZHLN::Test::ExpectTrue(desc.volume > 0.0f);
             return {};
         }
@@ -50,7 +50,12 @@ struct AudioTestSuite {
             });
 
             // Empty data fails cleanly without crashing; mutators on invalid voice are safe no-ops.
-            const ZHLN::VoiceID missing = audio.CreateVoice(ZHLN::COM::Span<const uint8_t> {}, true, false, 0.5f);
+            const auto missingRes = audio.CreateVoice(
+                ZHLN::COM::Span<const uint8_t> {},
+                ZHLN::Audio::Voice {.spatialized = true, .looping = false, .volume = 0.5f}
+            );
+            ZHLN::Test::ExpectTrue(missingRes.HasValue());
+            const ZHLN::VoiceID missing = missingRes.ValueOr(ZHLN::VoiceID {});
             ZHLN::Test::ExpectEq(missing, ZHLN::VoiceID {});
             ZHLN::Test::ExpectFalse(audio.IsVoiceValid(ZHLN::VoiceID {}));
             audio.PlayVoice(missing);

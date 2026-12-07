@@ -517,7 +517,7 @@ inline std::atomic<bool> g_captureEchoToStderr {false};
 
 // Wire -> native, for the two things a captured line needs (formatting and
 // domain matching).
-[[nodiscard]] inline auto NativeLogSource(const COM::LogSource source) noexcept -> ZHLN::LogSource {
+[[nodiscard]] inline auto NativeLogSource(const WireLogSource source) noexcept -> ZHLN::LogSource {
     return ZHLN::LogSource {
         .file     = source.file.size != 0 ? std::string_view(source.file.data, source.file.size) : std::string_view {},
         .function = source.function.size != 0 ? std::string_view(source.function.data, source.function.size) : std::string_view {},
@@ -526,20 +526,20 @@ inline std::atomic<bool> g_captureEchoToStderr {false};
     };
 }
 
-class CaptureLogger final: public COM::Implements<CaptureLogger, COM::ILogger> {
+class CaptureLogger final: public COM::Implements<CaptureLogger, ILogger> {
   public:
-    [[nodiscard]] auto IsEnabled(COM::LogSeverity) const noexcept -> bool override {
+    [[nodiscard]] auto IsEnabled(LogSeverity) const noexcept -> bool override {
         return true;
     }
 
-    void Write(COM::LogSeverity severity, COM::LogSource source, COM::StringView message) const noexcept override {
+    void Write(LogSeverity severity, WireLogSource source, COM::StringView message) const noexcept override {
         // Validation and device-lost lines are told apart by their open channel
         // names -- no substring-matching on messages or source paths.
         // Device-lost lines count as device-lost only: recovery tests
         // assert ValidationErrorCount() == 0 across a simulated loss.
         if (source.channel == std::string_view {"DeviceLost"}) {
             g_deviceLost.fetch_add(1, std::memory_order::relaxed);
-        } else if (source.channel == std::string_view {"Vulkan"} && severity == COM::LogSeverity::Error) {
+        } else if (source.channel == std::string_view {"Vulkan"} && severity == LogSeverity::Error) {
             g_validationErrors.fetch_add(1, std::memory_order::relaxed);
         }
         // One formatting pass, the same one the console sink runs: a captured
@@ -605,25 +605,25 @@ inline auto CaptureSink() noexcept -> CaptureLogger* {
 // The capture sink is three captureless noexcept lambdas, exactly like the
 // engine's LogBridge::ToSink: each converts to its plain function pointer, so
 // the thunks need no namespace and no exported symbol to hide behind.
-inline auto MakeCaptureSink(COM::ILogger* logger) noexcept -> ZHLN::LogSink {
+inline auto MakeCaptureSink(ILogger* logger) noexcept -> ZHLN::LogSink {
     if (logger == nullptr) {
         return {};
     }
     return ZHLN::LogSink {
         .filter = [](const ZHLN::LogSeverity severity, void* const userData) noexcept -> bool {
-            const auto* target = static_cast<const COM::ILogger*>(userData);
-            return target != nullptr && target->IsEnabled(static_cast<COM::LogSeverity>(severity));
+            const auto* target = static_cast<const ILogger*>(userData);
+            return target != nullptr && target->IsEnabled(severity);
         },
         .write = [](const ZHLN::LogSeverity severity, const ZHLN::LogSource source, const std::string_view message, void* const userData) noexcept -> void {
-            if (const auto* target = static_cast<const COM::ILogger*>(userData); target != nullptr) {
-                const COM::LogSource wire {
+            if (const auto* target = static_cast<const ILogger*>(userData); target != nullptr) {
+                const WireLogSource wire {
                     .file     = COM::StringView(source.file),
                     .function = COM::StringView(source.function),
                     .channel  = COM::StringView(source.channel),
                     .line     = source.line,
                 };
                 target->Write(
-                    static_cast<COM::LogSeverity>(severity), wire, COM::StringView(message.data(), message.size())
+                    severity, wire, COM::StringView(message.data(), message.size())
                 );
             }
         },
@@ -632,10 +632,10 @@ inline auto MakeCaptureSink(COM::ILogger* logger) noexcept -> ZHLN::LogSink {
     };
 }
 
-inline auto CaptureHub() noexcept -> COM::ILoggerHub* {
-    static const COM::Ref<COM::ILoggerHub> hub = []() noexcept {
-        auto made = COM::CreateLogger(ZHLN::LogLevel::Verbose, COM::ConsoleSinkConfig {.enabled = false});
-        if (!made) return COM::Ref<COM::ILoggerHub> {};
+inline auto CaptureHub() noexcept -> ILoggerHub* {
+    static const COM::Ref<ILoggerHub> hub = []() noexcept {
+        auto made = CreateLogger(ZHLN::LogLevel::Verbose, ConsoleSinkConfig {.enabled = false});
+        if (!made) return COM::Ref<ILoggerHub> {};
         (void) (*made)->AddSink(CaptureSink());
         return std::move(*made);
     }();
@@ -2115,7 +2115,7 @@ inline auto ParseRunnerOptions(int argc, char** argv) -> RunnerOptions {
                 // Debug lines, while the process default silences anything that
                 // still owns a console sink.
                 ZHLN::SetLogLevel(ZHLN::LogSeverity::Off);
-                if (auto* hub = CaptureHub()) hub->SetMinSeverity(COM::LogSeverity::Off);
+                if (auto* hub = CaptureHub()) hub->SetMinSeverity(LogSeverity::Off);
                 return {};
             },
         },

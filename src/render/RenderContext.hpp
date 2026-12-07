@@ -11,11 +11,12 @@
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <core/ErrorCode.hpp>
 #include <Zahlen/Core/Optional.hpp>
+#include <Zahlen/Core/Reflection/Annotations.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Math/Geometry2D.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <Zahlen/Render/Meshlet.hpp>
-#include <Zahlen/Render/ParticleEmitterDesc.hpp>
+#include <Zahlen/Render/ParticleEmitter.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
 #include <Zahlen/Render/FrameData.hpp>
 #include <Zahlen/Render/FrameResult.hpp>
@@ -38,6 +39,7 @@
 #include <expected>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string_view>
 #include <type_traits>
@@ -52,6 +54,11 @@ class PresentationTarget;
 } // namespace ZHLN
 
 namespace ZHLN::Renderer {
+
+enum class TextureDataError : uint8_t {
+    InvalidPixels ZHLN_ANNOTATION(ZHLN::Description<"Texture pixels do not match the nonzero extent and format"> {}) = 1,
+    UnsupportedFormat ZHLN_ANNOTATION(ZHLN::Description<"Texture format is not supported by this upload path"> {})   = 2,
+};
 
 class PipelineStatsCapture;
 
@@ -168,41 +175,29 @@ class RenderContext {
     [[nodiscard]] std::optional<float> GetPacedDeltaTime() const noexcept;
     [[nodiscard]] PresentTimingMetrics GetPresentTiming() const noexcept;
 
-    [[nodiscard]] MeshID                CreateMeshID(Mesh mesh) noexcept;
-    [[nodiscard]] std::optional<Mesh>   ResolveMeshID(MeshID id) const noexcept;
-    [[nodiscard]] std::optional<MeshID> GetGPUMeshID(AssetID id) const noexcept;
-    [[nodiscard]] bool                  RegisterGPUMeshID(AssetID id, MeshID meshId) noexcept;
-    void                                DestroyMeshID(MeshID id) noexcept;
-    void                                SetMeshVertexCount(MeshID id, uint32_t vertexCount) noexcept;
-
-    [[nodiscard]] std::optional<Mesh>     GetGPUMesh(AssetID id) const noexcept;
     [[nodiscard]] std::optional<Material> GetGPUMaterial(MaterialID id) const noexcept;
-    // Non-owning lookup: registration never transfers buffer ownership.
-    // Unregister before releasing the buffers; a cache clear only drops lookups.
-    void RegisterGPUMesh(AssetID id, Mesh mesh) noexcept;
-    void UnregisterGPUMesh(AssetID id) noexcept;
-    // Release all buffers referenced by one mesh (but not its registration).
-    void DestroyMesh(const Mesh& mesh) noexcept;
+    // Materials stay keyed: appearance is a value the device deduplicates, and
+    // a material handle is a lifetime the device owns. Geometry does not, so
+    // there is no mesh door here at all.
     void RegisterGPUMaterial(MaterialID id, Material mat) noexcept;
     // Retire a registered material's pipelines when the scene no longer uses it.
     void UnregisterGPUMaterial(MaterialID id) noexcept;
-    // Drops mesh lookups (not their caller-owned buffers), materials, and textures.
-    void ClearGPUCaches() noexcept;
-
-    [[nodiscard]] auto CreateBuffer(BufferDesc desc) -> BufferID;
+    [[nodiscard]] auto CreateBuffer(Render::Buffer desc) -> BufferID;
 
     // Usage is an NTTP so Index can reject non-integer element types at compile time.
     // (A runtime `if (usage == Index) static_assert` would fire for every T.)
-    template <BufferUsage Usage, typename T, size_t SpanExtent>
-        requires std::is_trivially_copyable_v<T>
-    [[nodiscard]] auto CreateBuffer(std::span<T, SpanExtent> elements) -> BufferID {
+    template <BufferUsage Usage, std::ranges::contiguous_range R>
+        requires std::is_trivially_copyable_v<std::ranges::range_value_t<R>>
+    [[nodiscard]] auto CreateBuffer(const R& elements) -> BufferID {
+        using T = std::remove_cv_t<std::ranges::range_value_t<R>>;
         if constexpr (Usage == BufferUsage::Index) {
             static_assert(ValidIndexType<T>, "Index buffers must use uint16_t or uint32_t elements.");
         }
+        const auto view = std::span {std::ranges::data(elements), std::ranges::size(elements)};
         return CreateBuffer(
-            BufferDesc {
+            Render::Buffer {
                 .usage  = Usage,
-                .data   = std::as_bytes(elements),
+                .data   = std::as_bytes(view),
                 .stride = static_cast<uint32_t>(sizeof(T)),
             }
         );
@@ -211,7 +206,7 @@ class RenderContext {
     template <BufferUsage Usage, typename T = std::byte>
     [[nodiscard]] auto CreateBuffer(size_t elementCount) -> BufferID {
         return CreateBuffer(
-            BufferDesc {
+            Render::Buffer {
                 .usage  = Usage,
                 .size   = elementCount * sizeof(T),
                 .stride = static_cast<uint32_t>(sizeof(T)),
@@ -219,16 +214,18 @@ class RenderContext {
         );
     }
 
-    [[nodiscard]] auto CreateMeshletBuffer(std::span<const MeshletDesc> meshlets) -> BufferID;
+    [[nodiscard]] auto CreateMeshletBuffer(std::span<const Render::Meshlet> meshlets) -> BufferID;
     [[nodiscard]] auto UploadMeshlets(const MeshletBuildResult& built) -> MeshletStreams;
 
     void DestroyBuffer(BufferID handle);
     [[nodiscard]] auto UpdateBuffer(BufferID handle, std::span<const std::byte> bytes) noexcept -> std::expected<void, ErrorCode>;
 
-    template <typename T, size_t SpanExtent>
-        requires std::is_trivially_copyable_v<T>
-    [[nodiscard]] auto UpdateBuffer(BufferID handle, std::span<T, SpanExtent> elements) noexcept -> std::expected<void, ErrorCode> {
-        return UpdateBuffer(handle, std::span<const std::byte> {std::as_bytes(elements)});
+    template <std::ranges::contiguous_range R>
+        requires std::is_trivially_copyable_v<std::ranges::range_value_t<R>> &&
+                 (!std::same_as<std::remove_cvref_t<R>, std::span<const std::byte>>)
+    [[nodiscard]] auto UpdateBuffer(BufferID handle, const R& elements) noexcept -> std::expected<void, ErrorCode> {
+        const auto view = std::span {std::ranges::data(elements), std::ranges::size(elements)};
+        return UpdateBuffer(handle, std::as_bytes(view));
     }
     [[nodiscard]] std::expected<Material, ErrorCode> CreateMaterial(const MaterialBuildDesc& desc);
 
@@ -238,45 +235,49 @@ class RenderContext {
 
     [[nodiscard]] auto ReleaseTarget(const PresentationTarget& target) noexcept -> std::expected<void, ErrorCode>;
 
-    [[nodiscard]] auto CreateRenderTexture(uint32_t width, uint32_t height, bool hdr = false) -> std::expected<TextureID, ErrorCode>;
-    void               DestroyRenderTexture(TextureID handle) noexcept;
+    // Supported formats: TextureFormat::RGBA8_UNorm (SDR) and TextureFormat::RGBA16F (HDR).
+    [[nodiscard]] auto CreateRenderTexture(Extent2D extent, TextureFormat format = TextureFormat::RGBA8_UNorm)
+        -> std::expected<TextureID, ErrorCode>;
+    void DestroyRenderTexture(TextureID handle) noexcept;
 
     // TextureIDs are the only texture identity outside the renderer.
     // The descriptor index a handle maps to is draw-submission business and
     // stays inside; nothing out here can ask for it.
 
-    // Unnamed uploads each get a fresh handle; release it with UnloadTexture.
-    [[nodiscard]] auto CreateTexture(std::span<const std::byte> rgba, Extent2D extent, bool isSRGB = true) -> std::expected<TextureID, ErrorCode>;
-    // A name gives repeat uploads a stable identity and deduplicates identical pixels.
-    [[nodiscard]] auto
-        CreateTexture(std::string_view name, std::span<const std::byte> rgba, Extent2D extent, bool isSRGB = true, bool generateMips = true) -> std::expected<TextureID, ErrorCode>;
-    [[nodiscard]] auto CreateTextureCube(std::array<std::span<const std::byte>, 6> faces, uint32_t faceSize) -> std::expected<TextureID, ErrorCode>;
-    // Linear RGBA16F upload for authored radiance fields such as Source VRAD.
-    // Mip generation is opt-in because most initial imported lightmaps use
-    // exact luxel filtering with atlas gutters at mip zero.
-    [[nodiscard]] auto CreateTextureHDR(
-        std::string_view name, std::span<const std::byte> rgba16f, Extent2D extent, bool generateMips = false
+    // Each upload allocates a fresh handle; release it with UnloadTexture.
+    // String-keyed deduplication lives above the device in COM::ITextureCache.
+    // Argument order mirrors IGraphicsDevice::CreateTexture: (extent, pixels, format, mips).
+    [[nodiscard]] auto CreateTexture(
+        Extent2D                   extent,
+        std::span<const std::byte> pixels,
+        TextureFormat              format = TextureFormat::RGBA8_SRGB,
+        MipMode                    mips   = MipMode::Generate
     ) -> std::expected<TextureID, ErrorCode>;
-    template <typename T, size_t SpanExtent>
-        requires std::is_trivially_copyable_v<T>
-    [[nodiscard]] auto CreateTexture(std::span<T, SpanExtent> pixels, Extent2D extent, bool isSRGB = true) -> std::expected<TextureID, ErrorCode> {
-        return CreateTexture(std::span<const std::byte> {std::as_bytes(pixels)}, extent, isSRGB);
+    template <std::ranges::contiguous_range R>
+        requires TexturePixelElement<std::ranges::range_value_t<R>> &&
+                 (!std::same_as<std::remove_cvref_t<R>, std::span<const std::byte>>)
+    [[nodiscard]] auto CreateTexture(
+        Extent2D      extent,
+        const R&      pixels,
+        TextureFormat format = DefaultTextureFormat<std::ranges::range_value_t<R>>(),
+        MipMode       mips   = MipMode::Generate
+    ) -> std::expected<TextureID, ErrorCode> {
+        using Elem = std::remove_cv_t<std::ranges::range_value_t<R>>;
+        if (!TextureElementMatchesFormat<Elem>(format)) {
+            return std::unexpected(TextureDataError::InvalidPixels);
+        }
+        const auto view = std::span {std::ranges::data(pixels), std::ranges::size(pixels)};
+        return CreateTexture(extent, std::as_bytes(view), format, mips);
     }
-    template <typename T, size_t SpanExtent>
-        requires std::is_trivially_copyable_v<T>
-    [[nodiscard]] auto
-        CreateTexture(std::string_view name, std::span<T, SpanExtent> pixels, Extent2D extent, bool isSRGB = true) -> std::expected<TextureID, ErrorCode> {
-        return CreateTexture(name, std::span<const std::byte> {std::as_bytes(pixels)}, extent, isSRGB);
+    template <std::ranges::contiguous_range R>
+        requires TexturePixelElement<std::ranges::range_value_t<R>> &&
+                 (!std::same_as<std::remove_cvref_t<R>, std::span<const std::byte>>)
+    [[nodiscard]] auto CreateTexture(Extent2D extent, const R& pixels, MipMode mips)
+        -> std::expected<TextureID, ErrorCode> {
+        return CreateTexture(extent, pixels, DefaultTextureFormat<std::ranges::range_value_t<R>>(), mips);
     }
+    [[nodiscard]] auto CreateTextureCube(std::array<std::span<const std::byte>, 6> faces, uint32_t faceSize) -> std::expected<TextureID, ErrorCode>;
     void UnloadTexture(TextureID handle);
-
-    template <typename Func>
-        requires std::invocable<Func&, std::span<uint32_t>>
-    [[nodiscard]] auto CreateTextureProcedural(Extent2D extent, bool isSRGB, Func&& callback) -> std::expected<TextureID, ErrorCode> {
-        std::vector<uint32_t> pixels(static_cast<size_t>(extent.width) * extent.height);
-        std::forward<Func>(callback)(std::span<uint32_t> {pixels});
-        return CreateTexture(std::span {pixels}, extent, isSRGB);
-    }
 
     // Validates against this renderer's own joint buffers; no caller-side
     // palette bound check is needed (or permitted to duplicate it).
@@ -302,15 +303,11 @@ class RenderContext {
 
     [[nodiscard]] PipelineStatsCapture CapturePipelineStats() noexcept;
 
+    RenderResult BuildBufferBLAS(BufferID positions, uint32_t vertexCount, BufferID indices, uint32_t indexCount) noexcept;
     RenderResult BuildMeshBLAS(Mesh& mesh) noexcept;
-    RenderResult BuildMeshBLAS(MeshID id) noexcept;
 
     [[nodiscard]] std::expected<void, ErrorCode> SetShadowResolution(uint32_t resolution);
     [[nodiscard]] auto                           ProvokeDeviceLost() -> std::expected<void, ErrorCode>;
-
-    [[nodiscard]] auto
-        BakeProceduralTexture(uint32_t width, uint32_t height, uint32_t variantIdx, float scale, float randomness) -> std::expected<TextureID, ErrorCode>;
-    [[nodiscard]] TextureID CreateProceduralTexture(std::string_view name, Extent2D extent, std::span<const uint32_t> pixels, bool isSRGB = true, bool generateMips = true);
 
     // A captured frame: the pixels of the last completed frame, in memory, plus
     // the statistics a caller would otherwise compute by parsing the file it
@@ -320,6 +317,7 @@ class RenderContext {
     [[nodiscard]] std::expected<CapturedFrame, ErrorCode> CaptureFrame() noexcept;
 
     [[nodiscard]] std::expected<void, ErrorCode> SetEnvironmentRadiance(const EnvironmentRadianceDesc& desc) noexcept;
+    [[nodiscard]] bool                           HasEnvironmentRadiance() const noexcept;
 
     void ClearDrawQueues() noexcept;
 
@@ -336,11 +334,11 @@ class RenderContext {
   private:
     friend class FrameScope;
     auto RenderSubmittedUI(WindowID window, const FrameTarget& target) noexcept -> FrameOutcome<FrameSkipped>;
-    void               SubmitParticleEmitter(uint64_t emitterId, uint32_t maxParticles, const ParticleEmitterDesc& desc, TextureID texture, bool additive);
-    void               SubmitMeshParticleEmitter(uint64_t emitterId, uint32_t maxParticles, const MeshParticleEmitterDesc& desc, AssetID mesh, MaterialID mat);
+    void               SubmitParticleEmitter(uint64_t emitterId, uint32_t maxParticles, const Particles::Emitter& desc, TextureID texture, bool additive);
+    void SubmitMeshParticleEmitter(uint64_t emitterId, uint32_t maxParticles, const Particles::MeshEmitter& desc, const MeshBuffers& mesh, MaterialID mat);
     void               DrawBillboards(TextureID texture, std::span<const BillboardQuad> billboards, bool additive);
     [[nodiscard]] auto DispatchSimulations(float dt) noexcept -> RenderResult;
-    void SetFrameData(const Camera& cam, const FrameData& frame, const ZHLN::Mat4x4& shadowProjView, std::span<const LightDesc> lights, float dt) noexcept;
+    void SetFrameData(const Camera& cam, const FrameData& frame, const ZHLN::Mat4x4& shadowProjView, std::span<const Render::Light> lights, float dt) noexcept;
     void ApplySimulationData(const SceneData& scene) noexcept;
     void ApplyDrawData(const SceneData& scene) noexcept;
     [[nodiscard]] auto                            RenderScene(const SceneView& view, const GraphicsSettings& settings) noexcept -> FrameOutcome<FrameSkipped>;

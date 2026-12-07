@@ -16,7 +16,6 @@ struct SceneData;
 } // namespace Renderer
 class VisibilityState;
 struct CullingStats;
-class AssetManager;
 class PhysicsContext;
 class AudioContext;
 class ArticulationContext;
@@ -29,7 +28,6 @@ class EventBus;
 struct SimServices {
     PhysicsContext&         physics;
     AudioContext&           audio;
-    AssetManager&           assets;
     InputContext&           input;
     ArticulationContext&    articulation;
     ECS::EventBus&          events;
@@ -40,7 +38,6 @@ struct SimServices {
 struct RenderServices {
     Renderer::RenderContext& render;
     Renderer::SceneData&     scene;
-    AssetManager&            assets;
     InputContext&            input;
     ECS::ExtensionServices&  extensions;
     CullingStats&            cullingStats;

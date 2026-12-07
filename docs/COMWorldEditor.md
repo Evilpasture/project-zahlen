@@ -8,7 +8,7 @@ PrefabFactory service, native GUI callback or registry bridge in this host.
 `zahlen_editor` / installed `Zahlen::Editor` exports the actual hierarchy,
 reflection-driven inspector, component CRUD table, camera-ray G/R/S modal
 transforms, axis constraints, confirm/cancel and selection deletion. Public
-API: `editor/GUIEditor.hpp`. Input is copied `COM::HostInputInfo`; rotations use
+API: `editor/GUIEditor.hpp`. Input is copied `HostInputInfo`; rotations use
 the engine-independent Quat vocabulary rather than Jolt types.
 
 ## Frame and document behavior

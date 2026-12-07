@@ -324,7 +324,7 @@ static std::vector<uint32_t> GenerateCraterNormalTexture(uint32_t size) {
 }
 
 struct Sink {
-    COM::IDebugDraw& draw;
+    IDebugDraw& draw;
     void             AddBillboards(TextureID texture, std::span<const BillboardQuad> quads, bool additive) {
         draw.AddBillboards(texture, quads, additive);
     }

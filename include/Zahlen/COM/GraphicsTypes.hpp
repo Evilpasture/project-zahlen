@@ -8,20 +8,25 @@
 #include <Zahlen/Core/Reflection/Structs.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Math/Matrix.hpp>
+#include <Zahlen/Math/Vec4.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <Zahlen/Render/Info.hpp>
+#include <Zahlen/Render/Meshlet.hpp>
+#include <Zahlen/Render/Types.hpp>
+#include <Zahlen/Render/Vertex.hpp>
 #include <array>
 #include <bit>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <ranges>
 #include <span>
 #include <string_view>
 #include <type_traits>
 #include <utility>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 enum class SettingKind : uint8_t {
     Bool   = 0,
     Int32  = 1,
@@ -32,7 +37,7 @@ enum class SettingKind : uint8_t {
 };
 
 struct SettingEntry {
-    StringView  key {};
+    COM::StringView  key {};
     uint64_t    keyHash = 0;
     SettingKind kind    = SettingKind::Bool;
     uint8_t     pad[3]  = {};
@@ -202,7 +207,7 @@ template <ValidGraphicsSettingsSlice Slice>
                 }
 
                 schema[index++] = SettingEntry {
-                    .key     = StringView(view),
+                    .key     = COM::StringView(view),
                     .keyHash = ZHLN::Hash64(view),
                     .kind    = kind,
                 };
@@ -347,7 +352,7 @@ constexpr auto UnpackSliceSettings(Slice& dst, std::span<const SettingEntry> ent
 }
 
 template <ValidGraphicsSettingsSlice Slice>
-[[nodiscard]] constexpr auto FindSliceSetting(const Slice& src, uint64_t keyHash) noexcept -> Option<SettingEntry> {
+[[nodiscard]] constexpr auto FindSliceSetting(const Slice& src, uint64_t keyHash) noexcept -> COM::Option<SettingEntry> {
     constexpr auto kSchema     = SliceSettingsSchema<Slice>();
     std::size_t    targetIndex = kSchema.size();
     for (std::size_t i = 0; i < kSchema.size(); ++i) {
@@ -360,7 +365,7 @@ template <ValidGraphicsSettingsSlice Slice>
         return {};
     }
 
-    Option<SettingEntry> found {};
+    COM::Option<SettingEntry> found {};
     std::size_t          index = 0;
 
     const auto findWalk = [&](auto&& self, const auto& obj) noexcept -> void {
@@ -427,14 +432,21 @@ struct GraphicsDeviceInfo {
 };
 static_assert(std::is_standard_layout_v<GraphicsDeviceInfo> && std::is_trivially_copyable_v<GraphicsDeviceInfo>);
 
+struct Texture2DCreateInfo {
+    Extent2D              extent {};
+    COM::Span<const std::byte> pixels {};
+    TextureFormat         format = TextureFormat::RGBA8_SRGB;
+    MipMode               mips   = MipMode::Generate;
+};
+
 struct TextureCubeCreateInfo {
-    Span<const std::byte> faces[6] {};
+    COM::Span<const std::byte> faces[6] {};
     uint32_t faceSize = 0;
 };
 struct EnvironmentRadianceInfo {
-    Span<const float> rgba {};
-    Span<const float> lightingRgba {};
-    Span<const std::array<float, 3>> diffuseSH {};
+    COM::Span<const float> rgba {};
+    COM::Span<const float> lightingRgba {};
+    COM::Span<const std::array<float, 3>> diffuseSH {};
     Extent2D extent {};
     uint64_t contentHash = 0;
     bool renderSkybox = false;
@@ -445,7 +457,133 @@ struct CaptureInfo {
     FrameCaptureMetrics metrics {};
     uint64_t byteCount = 0;
 };
+static_assert(std::is_standard_layout_v<Texture2DCreateInfo> && std::is_trivially_copyable_v<Texture2DCreateInfo>);
 static_assert(std::is_standard_layout_v<TextureCubeCreateInfo> && std::is_trivially_copyable_v<TextureCubeCreateInfo>);
 static_assert(std::is_standard_layout_v<EnvironmentRadianceInfo> && std::is_trivially_copyable_v<EnvironmentRadianceInfo>);
 static_assert(std::is_standard_layout_v<CaptureInfo> && std::is_trivially_copyable_v<CaptureInfo>);
+
+// Fixed-layout, chainable mesh stream view shared by direct GPU upload
+// (<Toolkit/Graphics/MeshUpload.hpp>, via `MeshUpload::Streams`) and
+// `ISceneResourceCache::AcquireStreams` (also aliased as
+// `SceneCache::MeshStreams`).
+// `positions` is required; `indexSize` is 0 (unindexed), 2 (uint16_t), or 4
+// (uint32_t). Optional pre-cooked meshlet spans must either all be empty or all
+// populated; if empty and `buildMeshlets == true`, `ISceneResourceCache` cooks
+// them via zahlen_meshlet (`MeshUpload::Upload` never invokes meshlet cooking).
+struct MeshStreams {
+    COM::Span<const VertexPosition>     positions {};
+    COM::Span<const VertexTangentFrame> tangentFrames {};
+    COM::Span<const VertexSurface>      surfaces {};
+    COM::Span<const VertexSkin>         skin {};
+    COM::Span<const std::byte>          indices {};
+    uint8_t                             indexSize     = 0;
+    bool                                buildBLAS     = true;
+    bool                                buildMeshlets = false;
+    uint8_t                             reserved0     = 0;
+    COM::Span<const Render::Meshlet>    meshlets {};
+    COM::Span<const uint32_t>           meshletVertices {};
+    COM::Span<const uint8_t>            meshletTriangles {};
+
+    [[nodiscard]] static constexpr auto Unindexed(
+        std::span<const VertexPosition>     positions,
+        std::span<const VertexTangentFrame> tangentFrames = {},
+        std::span<const VertexSurface>      surfaces      = {},
+        std::span<const VertexSkin>         skin          = {}
+    ) noexcept -> MeshStreams {
+        return {.positions = positions, .tangentFrames = tangentFrames, .surfaces = surfaces, .skin = skin};
+    }
+
+    [[nodiscard]] static auto Indexed16(
+        std::span<const VertexPosition>     positions,
+        std::span<const uint16_t>           indices16,
+        std::span<const VertexTangentFrame> tangentFrames = {},
+        std::span<const VertexSurface>      surfaces      = {},
+        std::span<const VertexSkin>         skin          = {}
+    ) noexcept -> MeshStreams {
+        const auto bytes = std::as_bytes(indices16);
+        return {
+            .positions     = positions,
+            .tangentFrames = tangentFrames,
+            .surfaces      = surfaces,
+            .skin          = skin,
+            .indices       = bytes,
+            .indexSize     = 2,
+        };
+    }
+
+    [[nodiscard]] static auto Indexed32(
+        std::span<const VertexPosition>     positions,
+        std::span<const uint32_t>           indices32,
+        std::span<const VertexTangentFrame> tangentFrames = {},
+        std::span<const VertexSurface>      surfaces      = {},
+        std::span<const VertexSkin>         skin          = {}
+    ) noexcept -> MeshStreams {
+        const auto bytes = std::as_bytes(indices32);
+        return {
+            .positions     = positions,
+            .tangentFrames = tangentFrames,
+            .surfaces      = surfaces,
+            .skin          = skin,
+            .indices       = bytes,
+            .indexSize     = 4,
+        };
+    }
+
+    // Chooses Unindexed when `indices32` is empty and Indexed32 otherwise.
+    [[nodiscard]] static auto From(
+        std::span<const VertexPosition>     positions,
+        std::span<const uint32_t>           indices32,
+        std::span<const VertexTangentFrame> tangentFrames = {},
+        std::span<const VertexSurface>      surfaces      = {},
+        std::span<const VertexSkin>         skin          = {}
+    ) noexcept -> MeshStreams {
+        if (indices32.empty()) {
+            return Unindexed(positions, tangentFrames, surfaces, skin);
+        }
+        return Indexed32(positions, indices32, tangentFrames, surfaces, skin);
+    }
+
+    // Attaches pre-cooked meshlet spans without copying or invoking BuildMeshlets.
+    [[nodiscard]] constexpr auto WithMeshlets(
+        std::span<const Render::Meshlet> descriptors,
+        std::span<const uint32_t>        vertices,
+        std::span<const uint8_t>         triangles
+    ) const noexcept -> MeshStreams {
+        MeshStreams copy      = *this;
+        copy.meshlets         = descriptors;
+        copy.meshletVertices  = vertices;
+        copy.meshletTriangles = triangles;
+        return copy;
+    }
+
+    [[nodiscard]] auto WithMeshlets(const MeshletBuildResult& built) const noexcept -> MeshStreams {
+        return WithMeshlets(built.meshlets, built.vertices, built.triangles);
+    }
+};
+static_assert(std::is_standard_layout_v<MeshStreams> && std::is_trivially_copyable_v<MeshStreams>);
+
+namespace TemplatedDetail {
+
+template <std::ranges::contiguous_range R>
+    requires TexturePixelElement<std::ranges::range_value_t<R>>
+[[nodiscard]] auto PackTexture2D(
+    Extent2D      extent,
+    const R&      pixels,
+    TextureFormat format,
+    MipMode       mips
+) noexcept -> COM::Result<Texture2DCreateInfo> {
+    using Elem = std::remove_cv_t<std::ranges::range_value_t<R>>;
+    if (!TextureElementMatchesFormat<Elem>(format)) {
+        return COM::Error::InvalidArgument;
+    }
+    const auto bytes = std::as_bytes(std::span {std::ranges::data(pixels), std::ranges::size(pixels)});
+    return Texture2DCreateInfo {
+        .extent = extent,
+        .pixels = COM::Span<const std::byte>(bytes.data(), bytes.size()),
+        .format = format,
+        .mips   = mips,
+    };
+}
+
+} // namespace TemplatedDetail
 }

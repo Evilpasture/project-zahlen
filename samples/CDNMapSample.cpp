@@ -12,6 +12,7 @@
 #include <FreeCam/FreeCam.hpp>
 #include <RemoteAsset/DiskCache.hpp>
 #include <Signal/CrashHandler.hpp>
+#include <Assets/AssetLibrary.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
@@ -74,7 +75,7 @@ auto main(int argc, char* argv[]) -> int {
     ZHLN::SetupSignalHandler(crashState);
     ZHLN::TaskSystem::Scope taskScope;
 
-    auto engineRes = ZHLN::COM::CreateEngine(engineConfig);
+    auto engineRes = ZHLN::CreateEngine(engineConfig);
     if (!engineRes) {
         std::println(stderr, "Failed to initialize Engine: {}", engineRes.error());
         return EXIT_FAILURE;
@@ -104,43 +105,43 @@ auto main(int argc, char* argv[]) -> int {
         return EXIT_FAILURE;
     }
 
-    ZHLN::COM::Log(engine->Logger(), "Fetching {}/{}", kBaseURL, kAsset);
+    ZHLN::Log(engine->Logger(), "Fetching {}/{}", kBaseURL, kAsset);
     auto bytes = cdn->Load(kAsset, ZHLN::Remote::Validators::IsGLB);
     if (!bytes) {
         ZHLN::Log<ZHLN::LogSeverity::Error>("Load failed: {}", bytes.error());
         return EXIT_FAILURE;
     }
-    ZHLN::COM::Log(engine->Logger(), "{} KiB", bytes->size() / 1024U);
+    ZHLN::Log(engine->Logger(), "{} KiB", bytes->size() / 1024U);
 
     auto doc = ZHLN::GLTF::Decode(std::span<const uint8_t>(*bytes), kAsset, {}, hostAssets->Files());
     if (!doc) {
         ZHLN::Log<ZHLN::LogSeverity::Error>("glTF decode failed for '{}': {}", kAsset, doc.error());
         return EXIT_FAILURE;
     }
-    auto asset = ZHLN::GLTF::Upload(*engine->Assets(), *engine->Graphics(), *doc);
+    auto asset = ZHLN::GLTF::Upload(*ZHLN::Assets::EnsureAssetLibrary(*engine), *engine->Graphics(), engine->Simulation(), *doc);
     if (!asset) {
         ZHLN::Log<ZHLN::LogSeverity::Error>("glTF upload failed for '{}': {}", kAsset, asset.error());
         return EXIT_FAILURE;
     }
 
-    const std::vector<ZHLN::Entity> instances = engine->Assets()->Instantiate(
+    const std::vector<ZHLN::Entity> instances = ZHLN::Assets::EnsureAssetLibrary(*engine)->Instantiate(
         asset->hash,
-        !doc->animations.empty() ? ZHLN::COM::PrefabSpawnFlags::Animate : ZHLN::COM::PrefabSpawnFlags::None
+        !doc->animations.empty() ? ZHLN::PrefabSpawnFlags::Animate : ZHLN::PrefabSpawnFlags::None
     );
     const auto written = static_cast<uint32_t>(instances.size());
     if (!doc->animations.empty() && !instances.empty()) {
         engine->Entities()->Attach(instances.front(), ZHLN::Animation::AnimatorComponent {.prefabAsset = ZHLN::AssetID {asset->hash}, .currentTrackIdx = 0, .currentLoop = true});
     }
-    ZHLN::COM::Log(engine->Logger(), "Spawned {} instance(s), {} part(s).", written, doc->parts.size());
+    ZHLN::Log(engine->Logger(), "Spawned {} instance(s), {} part(s).", written, doc->parts.size());
 
     FVec3 boundsMin {-1.0f, -1.0f, -1.0f};
     FVec3 boundsMax {1.0f, 1.0f, 1.0f};
-    if (const auto b = engine->Assets()->GetPrefabBounds(asset->hash); b.HasValue() && b.Value().hasParts) { boundsMin = b.Value().min; boundsMax = b.Value().max; }
+    if (const auto b = ZHLN::Assets::EnsureAssetLibrary(*engine)->GetPrefabBounds(asset->hash); b.HasValue() && b.Value().hasParts) { boundsMin = b.Value().min; boundsMax = b.Value().max; }
     const FVec3 center    = (boundsMin + boundsMax) * 0.5f;
     const float radius    = std::max((boundsMax - boundsMin).Length() * 0.5f, 1.0f);
     const float moveSpeed = std::clamp(radius * 0.35f, 8.0f, 400.0f);
     ZHLN::FreeCam::Attach(*engine->Entities(), moveSpeed);
-    ZHLN::COM::Log(engine->Logger(), "Bounds centre ({:.1f}, {:.1f}, {:.1f}), radius {:.1f} m.", center.x, center.y, center.z, radius);
+    ZHLN::Log(engine->Logger(), "Bounds centre ({:.1f}, {:.1f}, {:.1f}), radius {:.1f} m.", center.x, center.y, center.z, radius);
 
     {
         auto& entities = *engine->Entities();

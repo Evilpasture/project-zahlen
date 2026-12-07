@@ -9,6 +9,7 @@ module;
 #include <CharacterController/CharacterController.hpp>
 #include <FreeCam/FreeCam.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/IDebugDraw.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
@@ -32,7 +33,7 @@ namespace ZHLN::Locomotion {
 
 namespace {
 
-[[nodiscard]] auto CreateCharacterBody(COM::ISimulation& sim, FVec3 footPosition, const DualShape& config) -> Physics::CharacterID {
+[[nodiscard]] auto CreateCharacterBody(ISimulation& sim, FVec3 footPosition, const DualShape& config) -> Physics::CharacterID {
     const Physics::CharacterBody role {
         .position                 = footPosition.Cast<double>(),
         .maxSlopeAngle            = DegF {50.0f}.ToRadians(),
@@ -48,12 +49,12 @@ namespace {
     return res.HasValue() ? res.Value() : Physics::CharacterID {};
 }
 
-[[nodiscard]] auto FindActiveCamera(const COM::IEntities& entities) -> Entity {
+[[nodiscard]] auto FindActiveCamera(const IEntities& entities) -> Entity {
     const auto cameras = entities.EntitiesWith<Components::MainCameraTagComponent>();
     return !cameras.empty() ? cameras[0] : Entity {};
 }
 
-void DespawnHierarchy(COM::IEntities& entities, Entity root) {
+void DespawnHierarchy(IEntities& entities, Entity root) {
     std::vector<Entity> stack {root};
     std::vector<Entity> order;
     while (!stack.empty()) {
@@ -75,23 +76,24 @@ void DespawnHierarchy(COM::IEntities& entities, Entity root) {
 } // namespace
 
 auto SpawnCharacter(
-    COM::IEngine&         engine,
+    IEngine&         engine,
     AssetID               prefabHash,
     std::string_view      modelVirtualPath,
     FVec3                 spawnFootPosition,
     DegF                  initialYaw,
     const CharacterSetup& setup) -> CharacterSpawnResult {
-    auto* entities = engine.Entities();
-    auto* assets   = engine.Assets();
-    auto* sim      = engine.Simulation();
-    if (entities == nullptr || assets == nullptr || sim == nullptr) return {};
+    auto*      entities = engine.Entities();
+    auto*      services = engine.Services();
+    const auto assets   = services != nullptr ? services->Query<IAssetLibrary>() : COM::Ref<IAssetLibrary> {};
+    auto*      sim      = engine.Simulation();
+    if (entities == nullptr || !assets || sim == nullptr) return {};
 
     if (!prefabHash) {
         prefabHash = AssetID {assets->PrefabHash(COM::StringView {modelVirtualPath.data(), modelVirtualPath.size()})};
     }
     const auto rigOpt = Animation::LoadPrefabRig(*assets, prefabHash);
     if (!rigOpt.has_value()) {
-        ZHLN::COM::LoggerView{engine.Logger()}.Error("Cannot spawn character: prefab '{}' is not cached.", modelVirtualPath);
+        ZHLN::LoggerView{engine.Logger()}.Error("Cannot spawn character: prefab '{}' is not cached.", modelVirtualPath);
         return {};
     }
     const Animation::PrefabRig& prefab = *rigOpt;
@@ -114,10 +116,10 @@ auto SpawnCharacter(
             .rotation = rotation,
             .scale    = scale,
         },
-        COM::PrefabSpawnFlags::Animate
+        PrefabSpawnFlags::Animate
     );
     if (spawned.empty() || !spawned.front().IsValid()) {
-        ZHLN::COM::LoggerView{engine.Logger()}.Error("Failed to spawn character entity for '{}'.", modelVirtualPath);
+        ZHLN::LoggerView{engine.Logger()}.Error("Failed to spawn character entity for '{}'.", modelVirtualPath);
         return {};
     }
     const Entity entity = spawned.front();
@@ -157,22 +159,25 @@ auto SpawnCharacter(
 }
 
 auto SpawnCharacter(
-    COM::IEngine&         engine,
+    IEngine&         engine,
     std::string_view      modelVirtualPath,
     FVec3                 spawnFootPosition,
     DegF                  initialYaw,
     const CharacterSetup& setup) -> CharacterSpawnResult {
-    auto* assets = engine.Assets();
-    if (assets == nullptr) return {};
-    const uint64_t hash = assets->FindPrefab(COM::StringView {modelVirtualPath.data(), modelVirtualPath.size()});
+    auto*      services = engine.Services();
+    const auto assets   = services != nullptr ? services->Query<IAssetLibrary>() : COM::Ref<IAssetLibrary> {};
+    if (!assets) return {};
+    const COM::StringView pathView {modelVirtualPath.data(), modelVirtualPath.size()};
+    const uint64_t        prefabHash = assets->PrefabHash(pathView);
+    const uint64_t        hash       = assets->HasPrefab(prefabHash) ? prefabHash : 0;
     if (hash == 0) {
-        ZHLN::COM::LoggerView{engine.Logger()}.Error("Prefab '{}' is not cached (import it first).", modelVirtualPath);
+        ZHLN::LoggerView{engine.Logger()}.Error("Prefab '{}' is not cached (import it first).", modelVirtualPath);
         return {};
     }
     return SpawnCharacter(engine, AssetID {hash}, modelVirtualPath, spawnFootPosition, initialYaw, setup);
 }
 
-void DestroyCharacter(COM::IEngine& engine, Entity characterEntity) {
+void DestroyCharacter(IEngine& engine, Entity characterEntity) {
     auto* entities = engine.Entities();
     if (entities == nullptr || !entities->IsAlive(characterEntity)) return;
 
@@ -191,7 +196,7 @@ void DestroyCharacter(COM::IEngine& engine, Entity characterEntity) {
     DespawnHierarchy(*entities, characterEntity);
 }
 
-void SwitchToFollowCamera(COM::IEngine& engine, Entity characterEntity, const CharacterSetup& setup) {
+void SwitchToFollowCamera(IEngine& engine, Entity characterEntity, const CharacterSetup& setup) {
     auto* entities = engine.Entities();
     if (entities == nullptr) return;
     FreeCam::Detach(*entities);
@@ -222,7 +227,7 @@ void SwitchToFollowCamera(COM::IEngine& engine, Entity characterEntity, const Ch
     entities->Attach(activeCam, rig);
 }
 
-void RecenterFollowCamera(COM::IEngine& engine, Entity characterEntity) {
+void RecenterFollowCamera(IEngine& engine, Entity characterEntity) {
     auto* entities = engine.Entities();
     if (entities == nullptr) return;
     const Entity activeCam = FindActiveCamera(*entities);
@@ -235,7 +240,7 @@ void RecenterFollowCamera(COM::IEngine& engine, Entity characterEntity) {
     }
 }
 
-void DrawDualShapeDebug(COM::IDebugDraw& debug, FVec3 footPosition, const DualShape& config) {
+void DrawDualShapeDebug(IDebugDraw& debug, FVec3 footPosition, const DualShape& config) {
     constexpr int   segments    = 28;
     constexpr FVec4 lifterColor = {0.15f, 0.90f, 1.00f, 1.0f};
     constexpr FVec4 bumperColor = {1.00f, 0.72f, 0.15f, 1.0f};

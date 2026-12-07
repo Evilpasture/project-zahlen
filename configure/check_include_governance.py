@@ -7,9 +7,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE_ROOTS = ("src", "include", "app", "tests", "samples", "plugins", "extensions", "gameplay", "modules", "utils", "scripts")
+SOURCE_ROOTS = ("src", "include", "toolkit", "app", "tests", "samples", "plugins", "extensions", "gameplay", "modules", "utils", "scripts")
 SUFFIXES = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".cppm", ".ixx", ".inl", ".ipp"}
-APPLICATION_ROOTS = {"app", "samples", "plugins", "extensions", "gameplay"}
+APPLICATION_ROOTS = {"toolkit", "app", "samples", "plugins", "extensions", "gameplay"}
 PLATFORM = re.compile(r'^\s*#\s*include\s*[<"]Zahlen/Core/Platform\.hpp[>"]')
 DIRECT_JOLT = re.compile(r'^\s*#\s*include\s*[<"]Jolt/Jolt\.h[>"]')
 CONDITIONAL = re.compile(r'^\s*#\s*(if|ifdef|ifndef)\b')

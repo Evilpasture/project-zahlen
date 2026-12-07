@@ -56,7 +56,7 @@ struct PresentPacingSuite {
             if (!ZHLN::Test::ExpectTrue(!rc.PacedDeltaTime().HasValue())) {
                 return std::unexpected(PresentPacingTestError::UnexpectedPacedDelta);
             }
-            if (!ZHLN::Test::ExpectEq(rc.Info().pacingPolicy, ZHLN::PacingPolicy::Decoupled)) {
+            if (!ZHLN::Test::ExpectEq(rc.GetDeviceInfo().pacingPolicy, ZHLN::PacingPolicy::Decoupled)) {
                 return std::unexpected(PresentPacingTestError::InfoPolicyMismatch);
             }
             return {};

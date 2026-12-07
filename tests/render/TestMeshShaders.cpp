@@ -13,6 +13,7 @@
 // expose mesh shading, so this binary stays green on lavapipe/older hardware.
 
 #include <Zahlen/Math/Angles.hpp>
+#include <Toolkit/Graphics/MeshUpload.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Vec4.hpp>
 #include <Zahlen/Math/Vec3.hpp>
@@ -24,6 +25,7 @@
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Math/Math3D.hpp>
+#include <AssetCooking/Meshlet.hpp>
 #include <Zahlen/Render/Meshlet.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
@@ -217,7 +219,7 @@ struct MeshShaderTestSuite {
         // This is the exact code path both zcook and the runtime glTF importer
         // use, so a regression here corrupts every cooked asset.
         std::expected<void, ZHLN::Test::TestFailure> meshlet_partitioning_invariants() {
-            static_assert(sizeof(ZHLN::MeshletDesc) == 60u, "cooked .zmesh MeshletDesc record stride");
+            static_assert(sizeof(ZHLN::Render::Meshlet) == 60u, "cooked .zmesh Render::Meshlet record stride");
             static_assert(ZHLN::kMeshletMaxTriangles % 4 == 0, "meshoptimizer requires max_triangles to be a multiple of 4");
             static_assert(ZHLN::kMeshletMaxVertices <= 255, "micro indices are 8 bit");
 
@@ -342,7 +344,7 @@ struct MeshShaderTestSuite {
 
             struct Case {
                 const char*  name;
-                ZHLN::MeshID mesh;
+                ZHLN::MeshBuffers mesh;
             };
 
             const std::array<Case, 3> cases = {
@@ -351,16 +353,14 @@ struct MeshShaderTestSuite {
                 Case {.name = "cone", .mesh = ZHLN::Test::Scene::MakeConeMesh(*engine->Graphics(), 0.5f, 1.0f)},
             };
 
+            // The uploads are the mesh: there is no registry to round-trip
+            // through, so the check is that each set came back whole.
             bool allOk = true;
             for (const auto& c: cases) {
-                allOk &= ZHLN::Test::ExpectTrue(c.mesh.IsValid());
-                const auto probeId = ZHLN::HashAssetID(std::string("meshlet_probe_") + c.name);
-                allOk &= ZHLN::Test::ExpectTrue(rc.RegisterMesh(probeId, c.mesh).HasValue());
-                allOk &= ZHLN::Test::ExpectEq(rc.GetMesh(probeId).ValueOr(ZHLN::MeshID {}), c.mesh);
-                rc.UnregisterMesh(probeId);
+                allOk &= ZHLN::Test::ExpectTrue(c.mesh.Valid());
             }
             for (const auto& c: cases) {
-                rc.DestroyMesh(c.mesh); // directly inspected meshes were never retained as assets
+                ZHLN::MeshUpload::Destroy(rc, c.mesh);
             }
 
             if (!allOk) {
@@ -383,7 +383,7 @@ struct MeshShaderTestSuite {
                 return std::unexpected(MeshShaderTestError::EngineInitFailed);
             }
 
-            const auto enabledInfo = enabledEngine->Graphics()->Info();
+            const auto enabledInfo = enabledEngine->Graphics()->GetDeviceInfo();
             if (!enabledInfo.meshShadingSupported) {
                 // Unsupported hardware must never claim the path is active.
                 ZHLN::Test::ExpectFalse(enabledInfo.meshShadingActive);
@@ -406,7 +406,7 @@ struct MeshShaderTestSuite {
                 return std::unexpected(MeshShaderTestError::EngineInitFailed);
             }
 
-            const auto disabledInfo = disabledEngine->Graphics()->Info();
+            const auto disabledInfo = disabledEngine->Graphics()->GetDeviceInfo();
             ZHLN::Test::ExpectFalse(disabledInfo.meshShadingActive);
             if (disabledInfo.meshShadingActive) {
                 return std::unexpected(MeshShaderTestError::ConfigDidNotSelectPath);
@@ -432,14 +432,14 @@ struct MeshShaderTestSuite {
                 return std::unexpected(MeshShaderTestError::EngineInitFailed);
             }
 
-            if (!vertexEngine->Graphics()->Info().meshShadingSupported) {
+            if (!vertexEngine->Graphics()->GetDeviceInfo().meshShadingSupported) {
                 ZHLN::Println("    [SKIP] VK_EXT_mesh_shader unsupported on this device; nothing to compare.");
                 return {};
             }
 
             // Declared (not deduced) return: every path returns, so a missing
             // camera fails the test instead of flowing off the end (-Wreturn-type).
-            auto setupScene = [](ZHLN::COM::IEngine& engine) -> std::expected<void, ZHLN::Test::TestFailure> {
+            auto setupScene = [](ZHLN::IEngine& engine) -> std::expected<void, ZHLN::Test::TestFailure> {
                 auto& rc = *engine.Graphics();
 
                 // --- Determinism ---------------------------------------------
@@ -454,7 +454,7 @@ struct MeshShaderTestSuite {
                 // every high-contrast edge, which has nothing to do with the
                 // geometry pipeline.
                 ZHLN::Test::Scene::DisableAA(engine);
-                rc.SetAntiAliasing(ZHLN::AAState {.mode = ZHLN::AAMode::None});
+                rc.ApplySettings(ZHLN::AAState {.mode = ZHLN::AAMode::None});
 
                 const bool camOk = ZHLN::Test::Scene::PatchCamera(engine, [&](auto& cameraPose) {
                     cameraPose.position     = ZHLN::FVec3 {0.0f, 1.0f, 4.0f};
@@ -476,7 +476,7 @@ struct MeshShaderTestSuite {
             };
 
             constexpr float dt = 1.0f / 60.0f;
-            auto            capture = [&](ZHLN::COM::IEngine& engine, std::string_view path) -> Image {
+            auto            capture = [&](ZHLN::IEngine& engine, std::string_view path) -> Image {
                 for (uint32_t frame = 0; frame < 6; ++frame) {
                     engine.ProcessEvents();
                     (void) engine.Tick(dt);
@@ -499,7 +499,7 @@ struct MeshShaderTestSuite {
                 return std::unexpected(setupResult.error());
             }
             const Image vertexA = capture(*vertexEngine, "headless_meshshader_vertex_a.ppm");
-            ZHLN::Test::ExpectFalse(vertexEngine->Graphics()->Info().meshShadingActive);
+            ZHLN::Test::ExpectFalse(vertexEngine->Graphics()->GetDeviceInfo().meshShadingActive);
             const Image vertexB = capture(*vertexEngine, "headless_meshshader_vertex_b.ppm");
 
             auto meshEngine = acquire(true);
@@ -510,7 +510,7 @@ struct MeshShaderTestSuite {
                 return std::unexpected(setupResult.error());
             }
             const Image meshImage = capture(*meshEngine, "headless_meshshader_mesh.ppm");
-            ZHLN::Test::ExpectTrue(meshEngine->Graphics()->Info().meshShadingActive);
+            ZHLN::Test::ExpectTrue(meshEngine->Graphics()->GetDeviceInfo().meshShadingActive);
 
             const uint32_t validationRaised = ZHLN::Test::ValidationErrorCount() - validationBefore;
 
@@ -559,7 +559,7 @@ struct MeshShaderTestSuite {
                 diff.pixelsOverHigh
             );
 
-            const double basePixelTol   = (meshEngine->Graphics()->Info().deviceType == ZHLN::PhysicalDeviceType::CPU) ? 0.002 : kMaxFractionOverTol;
+            const double basePixelTol   = (meshEngine->Graphics()->GetDeviceInfo().deviceType == ZHLN::PhysicalDeviceType::CPU) ? 0.002 : kMaxFractionOverTol;
             const double pixelBudget    = std::max(basePixelTol, control.fractionOverTol * kControlSlack);
             const double maskBudget     = std::max(kMaxMaskMismatch, control.maskMismatchRate * kControlSlack);
             const double coverageBudget = kMaxCoverageDelta;
@@ -643,21 +643,21 @@ struct MeshShaderTestSuite {
             if (!ZHLN::Test::ExpectTrue(vertexEngine.Valid())) {
                 return std::unexpected(MeshShaderTestError::EngineInitFailed);
             }
-            if (!vertexEngine->Graphics()->Info().meshShadingSupported) {
+            if (!vertexEngine->Graphics()->GetDeviceInfo().meshShadingSupported) {
                 ZHLN::Println("    [SKIP] mesh shading unsupported; closeup test skipped.");
                 return {};
             }
 
             // Declared (not deduced) return: every path returns, so a missing
             // camera fails the test instead of flowing off the end (-Wreturn-type).
-            auto setupCloseup = [](ZHLN::COM::IEngine& engine, const CloseupSubject& subject) -> std::expected<void, ZHLN::Test::TestFailure> {
+            auto setupCloseup = [](ZHLN::IEngine& engine, const CloseupSubject& subject) -> std::expected<void, ZHLN::Test::TestFailure> {
                 (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(engine, [&](auto& sceneCapture) {
                     sceneCapture.fullBright             = true;
                     sceneCapture.screenSpaceReflections = false;
                     sceneCapture.rayTracedReflections   = false;
                 }));
                 ZHLN::Test::Scene::DisableAA(engine);
-                engine.Graphics()->SetAntiAliasing(ZHLN::AAState{.mode = ZHLN::AAMode::None});
+                engine.Graphics()->ApplySettings(ZHLN::AAState{.mode = ZHLN::AAMode::None});
 
                 // Camera 0.1-0.2m off the surface it is aimed at, the regime
                 // where the apex formulation used to cull what it was facing.
@@ -689,7 +689,7 @@ struct MeshShaderTestSuite {
             };
 
             constexpr float dt = 1.0f / 60.0f;
-            auto capture = [&](ZHLN::COM::IEngine& engine, std::string_view path) -> Image {
+            auto capture = [&](ZHLN::IEngine& engine, std::string_view path) -> Image {
                 for (uint32_t f = 0; f < 6; ++f) {
                     engine.ProcessEvents();
                     (void) engine.Tick(dt);
@@ -809,12 +809,12 @@ struct MeshShaderTestSuite {
             if (!ZHLN::Test::ExpectTrue(vertexEngine.Valid())) {
                 return std::unexpected(MeshShaderTestError::EngineInitFailed);
             }
-            if (!vertexEngine->Graphics()->Info().meshShadingSupported) {
+            if (!vertexEngine->Graphics()->GetDeviceInfo().meshShadingSupported) {
                 ZHLN::Println("    [SKIP] mesh shading unsupported; double-sided plane test skipped.");
                 return {};
             }
 
-            auto setupBackplane = [](ZHLN::COM::IEngine& engine) -> bool {
+            auto setupBackplane = [](ZHLN::IEngine& engine) -> bool {
                 ZHLN::Test::Headless::DisableAA(engine);
                 auto& reg = *engine.Entities();
                 (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(engine, [&](auto& sceneCapture) {
@@ -829,7 +829,7 @@ struct MeshShaderTestSuite {
                 }));
 
                 auto&      rc       = *engine.Graphics();
-                const auto material = ZHLN::Test::Scene::MakeMat(rc, ZHLN::COM::MaterialConfig {
+                const auto material = ZHLN::Test::Scene::MakeMat(rc, ZHLN::MaterialConfig {
                     .baseColor = {0.9f, 0.1f, 0.1f, 1.0f}, .metallic = 0.0f, .roughness = 1.0f, .doubleSided = true
                 });
                 if (!ZHLN::Test::ExpectTrue(material.IsValid())) {
@@ -857,12 +857,11 @@ struct MeshShaderTestSuite {
                     {},
                     ZHLN::Quat::FromAxisAngle(ZHLN::FVec3::UnitX(), ZHLN::RadF{-std::numbers::pi_v<float> * 0.5f})
                 );
-                const auto part = reg.Get<ZHLN::Components::MeshComponent>(plane);
-                const auto mesh = part ? rc.GetMesh(part->meshAsset) : ZHLN::COM::Option<ZHLN::MeshID> {};
-                return ZHLN::Test::ExpectTrue(mesh.HasValue() && mesh->IsValid());
+                const auto* part = reg.Get<ZHLN::Components::MeshComponent>(plane);
+                return ZHLN::Test::ExpectTrue(part != nullptr && part->buffers.Valid());
             };
 
-            auto capture = [](ZHLN::COM::IEngine& engine, const char* path) -> Image { return ZHLN::Test::Headless::Capture(engine, path); };
+            auto capture = [](ZHLN::IEngine& engine, const char* path) -> Image { return ZHLN::Test::Headless::Capture(engine, path); };
 
             if (!setupBackplane(*vertexEngine)) {
                 return std::unexpected(MeshShaderTestError::DoubleSidedSetupFailed);
@@ -874,7 +873,7 @@ struct MeshShaderTestSuite {
             if (!ZHLN::Test::ExpectTrue(meshEngine.Valid())) {
                 return std::unexpected(MeshShaderTestError::EngineInitFailed);
             }
-            if (!ZHLN::Test::ExpectTrue(meshEngine->Graphics()->Info().meshShadingActive)) {
+            if (!ZHLN::Test::ExpectTrue(meshEngine->Graphics()->GetDeviceInfo().meshShadingActive)) {
                 return std::unexpected(MeshShaderTestError::ConfigDidNotSelectPath);
             }
             if (!setupBackplane(*meshEngine)) {

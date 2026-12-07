@@ -8,11 +8,12 @@
 #include <Signal/CrashHandler.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
-#include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/IPlugin.hpp>
+#include <Zahlen/COM/ISceneResourceCache.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/ConfigCli.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/Platform.hpp>
@@ -20,6 +21,7 @@
 #include <Zahlen/Core/SharedLibrary.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Engine/Components.hpp>
+#include <Toolkit/SceneSpawn/SceneSpawn.hpp>
 #include <Zahlen/Engine/Clock.hpp>
 #include <FileSystem/Paths.hpp>
 #include <Zahlen/HostAssets.hpp>
@@ -80,7 +82,7 @@ inline const FVec4     kSkyGround {0.20f, 0.28f, 0.20f, 1.0f};
     return end != value ? parsed : 0;
 }
 
-void ClearArena(ZHLN::COM::IEngine& engine, std::span<const ZHLN::Entity> entities) {
+void ClearArena(ZHLN::IEngine& engine, std::span<const ZHLN::Entity> entities) {
     auto& ents = *engine.Entities();
     for (ZHLN::Entity entity : entities) {
         if (ents.IsAlive(entity)) {
@@ -89,11 +91,13 @@ void ClearArena(ZHLN::COM::IEngine& engine, std::span<const ZHLN::Entity> entiti
     }
 }
 
-[[nodiscard]] auto BuildArena(ZHLN::COM::IEngine& engine, std::span<const ZHLN::Entity> previous = {}) -> std::vector<ZHLN::Entity> {
+[[nodiscard]] auto BuildArena(
+    ZHLN::IEngine& engine, ZHLN::SceneSpawner& spawner, std::span<const ZHLN::Entity> previous = {}
+) -> std::vector<ZHLN::Entity> {
     ClearArena(engine, previous);
+    spawner.Reset(engine);
     std::vector<ZHLN::Entity> entities;
-    auto& ents   = *engine.Entities();
-    auto& assets = *engine.Assets();
+    auto& ents = *engine.Entities();
 
     ZHLN::GraphicsSettings gfx      = engine.Graphics()->Settings();
     gfx.environment.ambientExposure = kAmbientExposure;
@@ -102,31 +106,41 @@ void ClearArena(ZHLN::COM::IEngine& engine, std::span<const ZHLN::Entity> entiti
     gfx.environment.skyGround       = kSkyGround;
     engine.Graphics()->ApplySettings(gfx);
 
-    auto pushSpawned = [&]<typename BodyID>(const ZHLN::COM::Spawned<BodyID>& spawned) {
-        if (spawned.entity.IsValid()) entities.push_back(spawned.entity);
+    // Five primitive shapes. When the optional assets plugin is loaded,
+    // ISceneResourceCache deduplicates them, retires them via IEntityLifecycle,
+    // and re-uploads them in place on RecreateGraphicsDevice(); otherwise
+    // spawner owns the deduplicated fallback GPU resources across rebuilds.
+    const auto pushSpawned = [&entities](ZHLN::Entity entity) {
+        if (entity.IsValid()) entities.push_back(entity);
     };
 
-    pushSpawned(assets.SpawnStatic(ZHLN::COM::PlaneMeshDesc {.extent = 24.0f},
-        ZHLN::COM::MaterialConfig::Basic(ZHLN::FVec4 {0.32f, 0.34f, 0.38f, 1.0f})));
-    pushSpawned(assets.SpawnStatic(
-        ZHLN::COM::BoxMeshDesc {.halfExtents = {1.5f, 1.5f, 1.5f}},
-        ZHLN::Physics::Pose {.position = {-3.0, 1.5, 0.0}},
-        ZHLN::COM::MaterialConfig::Basic(FVec4 {0.85f, 0.35f, 0.20f, 1.0f}, 0.35f)
+    pushSpawned(spawner.Static(
+        ZHLN::PrimitiveRecipe::Plane(24.0f), {},
+        ZHLN::MaterialConfig::Basic(ZHLN::FVec4 {0.32f, 0.34f, 0.38f, 1.0f})
     ));
-    pushSpawned(assets.SpawnStatic(
-        ZHLN::COM::SphereMeshDesc {.radius = 1.25f},
-        ZHLN::Physics::Pose {.position = {3.0, 1.25, 0.0}},
-        ZHLN::COM::MaterialConfig::Basic(FVec4 {0.20f, 0.55f, 0.85f, 1.0f}, 0.20f, 0.80f)
+
+    pushSpawned(spawner.Static(
+        ZHLN::PrimitiveRecipe::Box(FVec3 {1.5f, 1.5f, 1.5f}),
+        {.pose = {.position = {-3.0, 1.5, 0.0}}},
+        ZHLN::MaterialConfig::Basic(FVec4 {0.85f, 0.35f, 0.20f, 1.0f}, 0.35f)
     ));
-    pushSpawned(assets.SpawnStatic(
-        ZHLN::COM::CylinderMeshDesc {.radius = 0.70f, .height = 3.0f},
-        ZHLN::Physics::Pose {.position = {0.0, 1.5, -4.0}},
-        ZHLN::COM::MaterialConfig::Basic(FVec4 {0.30f, 0.70f, 0.40f, 1.0f}, 0.45f)
+
+    pushSpawned(spawner.Static(
+        ZHLN::PrimitiveRecipe::Sphere(1.25f),
+        {.pose = {.position = {3.0, 1.25, 0.0}}},
+        ZHLN::MaterialConfig::Basic(FVec4 {0.20f, 0.55f, 0.85f, 1.0f}, 0.20f, 0.80f)
     ));
-    pushSpawned(assets.SpawnStatic(
-        ZHLN::COM::ConeMeshDesc {.radius = 1.10f, .height = 2.4f},
-        ZHLN::Physics::Pose {.position = {0.0, 1.2, 4.0}},
-        ZHLN::COM::MaterialConfig::Basic(FVec4 {0.90f, 0.75f, 0.20f, 1.0f}, 0.40f)
+
+    pushSpawned(spawner.Static(
+        ZHLN::PrimitiveRecipe::Cylinder(0.70f, 3.0f),
+        {.pose = {.position = {0.0, 1.5, -4.0}}},
+        ZHLN::MaterialConfig::Basic(FVec4 {0.30f, 0.70f, 0.40f, 1.0f}, 0.45f)
+    ));
+
+    pushSpawned(spawner.Static(
+        ZHLN::PrimitiveRecipe::Cone(1.10f, 2.4f),
+        {.pose = {.position = {0.0, 1.2, 4.0}}},
+        ZHLN::MaterialConfig::Basic(FVec4 {0.90f, 0.75f, 0.20f, 1.0f}, 0.40f)
     ));
 
     entities.push_back(ents.Spawn(
@@ -143,7 +157,8 @@ void ClearArena(ZHLN::COM::IEngine& engine, std::span<const ZHLN::Entity> entiti
 }
 
 struct RecoveryContext {
-    ZHLN::COM::IEngine*       engine     = nullptr;
+    ZHLN::IEngine*            engine     = nullptr;
+    ZHLN::SceneSpawner        spawner {};
     std::vector<ZHLN::Entity> arena      = {};
     uint32_t                  recoveries = 0;
     bool                      rebuildDue = false;
@@ -159,10 +174,10 @@ void OnDeviceLost(void* userdata) noexcept {
 struct LoadedAppLayerPlugin {
     // Library must outlive layer so Release() runs while plugin code is mapped.
     ZHLN::SharedLibrary                 library;
-    ZHLN::COM::Ref<ZHLN::COM::IAppLayer> layer;
+    ZHLN::COM::Ref<ZHLN::IAppLayer> layer;
 };
 
-[[nodiscard]] auto LoadOptionalRuntimePlugin(std::string_view pluginName, ZHLN::COM::ILogger* logger) -> LoadedAppLayerPlugin {
+[[nodiscard]] auto LoadOptionalRuntimePlugin(std::string_view pluginName, ZHLN::ILogger* logger) -> LoadedAppLayerPlugin {
     std::vector<std::filesystem::path> searchDirs;
     if (const auto exeDir = ZHLN::FS::Paths::ExecutableDir(); !exeDir.empty()) {
         searchDirs.push_back(exeDir);
@@ -218,12 +233,12 @@ struct LoadedAppLayerPlugin {
     ZHLN::SharedLibrary library = std::move((*opened)->library);
     const auto          factory = ZHLN::COM::ResolveVerifiedSymbol<&ZHLN::COM::CreateAppLayerRaw>(library);
     if (factory == nullptr) {
-        ZHLN::COM::LoggerView {logger}.Warn("Skipping optional plugin '{}': missing or incompatible ABI witness.", pluginName);
+        ZHLN::LoggerView {logger}.Warn("Skipping optional plugin '{}': missing or incompatible ABI witness.", pluginName);
         return {};
     }
-    auto created = ZHLN::COM::CreateAppLayer(factory, nullptr);
+    auto created = ZHLN::CreateAppLayer(factory, nullptr);
     if (!created) {
-        ZHLN::COM::LoggerView {logger}.Warn("Skipping optional plugin '{}': {}", pluginName, created.error());
+        ZHLN::LoggerView {logger}.Warn("Skipping optional plugin '{}': {}", pluginName, created.error());
         return {};
     }
     return LoadedAppLayerPlugin {.library = std::move(library), .layer = std::move(*created)};
@@ -252,7 +267,7 @@ auto main(int argc, char* argv[]) -> int {
     InstallProvokeSignal();
     ZHLN::TaskSystem::Scope taskScope;
 
-    auto engineRes = ZHLN::COM::CreateEngine(engineConfig);
+    auto engineRes = ZHLN::CreateEngine(engineConfig);
     if (!engineRes) {
         std::println(stderr, "Failed to initialize Engine: {}", engineRes.error());
         return EXIT_FAILURE;
@@ -271,28 +286,33 @@ auto main(int argc, char* argv[]) -> int {
     if (!engineConfig.headless) {
         engine->FocusWindow(engine->PrimaryWindow());
     }
+    LoadedAppLayerPlugin assetsPlugin = LoadOptionalRuntimePlugin("assets", engine->Logger());
+    if (assetsPlugin.layer) {
+        (void)assetsPlugin.layer->OnStart(engine.Get());
+    }
     LoadedAppLayerPlugin freecam = LoadOptionalRuntimePlugin("freecam", engine->Logger());
     if (freecam.layer) {
         if (const auto started = freecam.layer->OnStart(engine.Get()); !started.HasValue()) {
-            ZHLN::COM::LoggerView {engine->Logger()}.Warn("Optional freecam plugin failed to start: {}", started.Error());
+            ZHLN::LoggerView {engine->Logger()}.Warn("Optional freecam plugin failed to start: {}", started.Error());
             freecam.layer = {};
             freecam.library.Close();
         }
     }
 
-    RecoveryContext ctx {.engine = engine.Get(), .arena = BuildArena(*engine)};
+    RecoveryContext ctx {.engine = engine.Get()};
+    ctx.arena = BuildArena(*engine, ctx.spawner);
     uint64_t callbackToken = 0;
     if (const auto reg = engine->AddDeviceLostCallback(&OnDeviceLost, &ctx); reg.HasValue()) {
         callbackToken = reg.Value();
     }
 
     const uint32_t autoProvokeFrame = EnvironmentU32("ZHLN_PROVOKE_DEVICE_LOST_FRAME");
-    const auto     info             = engine->Graphics()->Info();
-    ZHLN::COM::Log(engine->Logger(),
+    const auto     info             = engine->Graphics()->GetDeviceInfo();
+    ZHLN::Log(engine->Logger(),
         "Ready (pid={}, {}, gpu={}). F9, Ctrl+\\, or kill -USR1 {} triggers RecreateGraphicsDevice.",
         ZHLN::GetPID(), engineConfig.headless ? "headless" : "windowed", std::string_view(info.gpuName), ZHLN::GetPID());
     if (autoProvokeFrame != 0) {
-        ZHLN::COM::Log(engine->Logger(), "Will RecreateGraphicsDevice on frame {}.", autoProvokeFrame);
+        ZHLN::Log(engine->Logger(), "Will RecreateGraphicsDevice on frame {}.", autoProvokeFrame);
     }
 
     ZHLN::Clock clock({.maxDeltaTime = 0.05f});
@@ -313,9 +333,9 @@ auto main(int argc, char* argv[]) -> int {
         const bool signalNow = g_ProvokeRequested.exchange(false, std::memory_order::relaxed);
         const bool autoNow   = !autoProvoked && autoProvokeFrame != 0 && engine->CurrentFrame() >= autoProvokeFrame;
         if ((f9Down && !f9WasDown) || signalNow || autoNow) {
-            ZHLN::COM::Log(engine->Logger(), "Recreating graphics device on frame {} (gen={}).", engine->CurrentFrame(), engine->DeviceGeneration());
+            ZHLN::Log(engine->Logger(), "Recreating graphics device on frame {} (gen={}).", engine->CurrentFrame(), engine->DeviceGeneration());
             if (auto lost = engine->RecreateGraphicsDevice(); !lost.HasValue()) {
-                ZHLN::COM::LoggerView{engine->Logger()}.Error("Recovery failed: {}", lost.Error());
+                ZHLN::LoggerView{engine->Logger()}.Error("Recovery failed: {}", lost.Error());
                 engine->RequestClose();
                 break;
             }
@@ -325,8 +345,15 @@ auto main(int argc, char* argv[]) -> int {
 
         if (ctx.rebuildDue) {
             ctx.rebuildDue = false;
-            ZHLN::COM::Log(engine->Logger(), "Device-lost callback #{} (gen={}). Re-uploading arena.", ctx.recoveries, engine->DeviceGeneration());
-            ctx.arena = BuildArena(*engine, ctx.arena);
+            const auto cache = engine->Services() ? engine->Services()->Query<ZHLN::ISceneResourceCache>() : ZHLN::COM::Ref<ZHLN::ISceneResourceCache> {};
+            if (cache) {
+                // ISceneResourceCache already re-uploaded primitives & inline materials in place.
+                (void)cache->SyncDevice();
+                ZHLN::Log(engine->Logger(), "Device-lost callback #{} (gen={}). Recovered arena in place via ISceneResourceCache.", ctx.recoveries, engine->DeviceGeneration());
+            } else {
+                ZHLN::Log(engine->Logger(), "Device-lost callback #{} (gen={}). Re-uploading arena.", ctx.recoveries, engine->DeviceGeneration());
+                ctx.arena = BuildArena(*engine, ctx.spawner, ctx.arena);
+            }
         }
 
         if (freecam.layer) {
@@ -334,19 +361,29 @@ auto main(int argc, char* argv[]) -> int {
         }
         const auto result = engine->Tick(dt);
         if (!result.HasValue()) {
-            ZHLN::COM::LoggerView{engine->Logger()}.Error("frame failed: {}", result.Error());
+            ZHLN::LoggerView{engine->Logger()}.Error("frame failed: {}", result.Error());
+            ctx.spawner.Reset();
             if (freecam.layer) {
                 freecam.layer->OnStop(engine.Get());
                 freecam.layer = {};
+            }
+            if (assetsPlugin.layer) {
+                assetsPlugin.layer->OnStop(engine.Get());
+                assetsPlugin.layer = {};
             }
             engine->RemoveDeviceLostCallback(callbackToken);
             return EXIT_FAILURE;
         }
     }
 
+    ctx.spawner.Reset();
     if (freecam.layer) {
         freecam.layer->OnStop(engine.Get());
         freecam.layer = {};
+    }
+    if (assetsPlugin.layer) {
+        assetsPlugin.layer->OnStop(engine.Get());
+        assetsPlugin.layer = {};
     }
     engine->RemoveDeviceLostCallback(callbackToken);
     return EXIT_SUCCESS;

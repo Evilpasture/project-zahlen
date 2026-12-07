@@ -3,34 +3,15 @@
 
 #pragma once
 
+#include <Zahlen/Engine/FrameTypes.hpp>
 #include <cstdint>
 
 namespace ZHLN {
 
 class WorkerScratchPool;
 
-// The ambient values a system can ask for are engine vocabulary, not ECS
-// vocabulary: Frame carries them, and the system-graph resolvers hand them
-// back. Unlike raw float/uint64_t they cannot be confused with one another by
-// the parameter resolver.
-struct FrameDt {
-    float value;
-    constexpr operator float() const noexcept {
-        return value;
-    }
-};
-struct FrameAlpha {
-    float value;
-    constexpr operator float() const noexcept {
-        return value;
-    }
-};
-struct FrameIndex {
-    uint64_t value;
-    constexpr operator uint64_t() const noexcept {
-        return value;
-    }
-};
+// FrameDt, FrameAlpha, and FrameIndex live in <Zahlen/Engine/FrameTypes.hpp>
+// so internal systems and COM plugin systems share one set of scalar types.
 
 // The engine's fixed simulation rate and per-frame step budget. Engine::Tick
 // drains Clock::ConsumeFixedSteps(kFixedStepDt, kMaxFixedSteps) once per frame;

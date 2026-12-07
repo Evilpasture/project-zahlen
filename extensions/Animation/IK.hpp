@@ -19,15 +19,13 @@
 #include <type_traits>
 
 namespace ZHLN {
-namespace COM {
 struct IEntities;
-}
 namespace Animation {
 class Context;
 }
 namespace IK {
 
-ZHLN_STATIC_API void ApplyTwoBone(const COM::IEntities& entities, Animation::Context& anim);
+ZHLN_STATIC_API void ApplyTwoBone(const IEntities& entities, Animation::Context& anim);
 
 struct TwoBoneSolverInput {
     FVec3 upperPosition;

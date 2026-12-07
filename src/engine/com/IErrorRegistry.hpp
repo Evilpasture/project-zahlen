@@ -58,7 +58,7 @@ struct IErrorRegistry : IObject {
     // `detail` are borrowed for the duration of the call only: the registry
     // copies what it keeps, because the caller is typically a plugin that is
     // about to be unloaded.
-    virtual void RecordDetail(ErrorCode code, LogSource source, StringView detail) noexcept              = 0;
+    virtual void RecordDetail(ErrorCode code, WireLogSource source, StringView detail) noexcept              = 0;
     // Fails with Error::NotRegistered until this registry has recorded a detail.
     [[nodiscard]] virtual auto LastError() const noexcept -> Result<ErrorRecord>                         = 0;
 

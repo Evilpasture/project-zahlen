@@ -7,6 +7,7 @@
 // paths must agree without making mirrored materials double-sided.
 
 #include <Zahlen/Math/Angles.hpp>
+#include <Toolkit/Graphics/MeshUpload.hpp>
 #include <Zahlen/Math/Transform.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Vec4.hpp>
@@ -23,6 +24,7 @@
 #include <Zahlen/Core/Defer.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Math/Math3D.hpp>
+#include <AssetCooking/Meshlet.hpp>
 #include <Zahlen/Render/Meshlet.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
 #include <Zahlen/Render/Vertex.hpp>
@@ -63,7 +65,7 @@ struct CaptureResult {
 
 // Indices and meshlets both use these CCW (+Z) faces. Each entity below uses
 // this *same* mesh. No parity-dependent copies of its indices or pipelines.
-[[nodiscard]] auto MakePanel(ZHLN::COM::IGraphicsDevice& rc) -> ZHLN::MeshID {
+[[nodiscard]] auto MakePanel(ZHLN::IGraphicsDevice& rc) -> ZHLN::MeshBuffers {
     const std::array<ZHLN::VertexPosition, 4> positions {{
         {{-0.45f, 0.45f, 0.0f}},
         {{-0.45f, -0.45f, 0.0f}},
@@ -79,11 +81,16 @@ struct CaptureResult {
                        .color = ZHLN::Math::PackColor(1.0f, 1.0f, 1.0f, 1.0f)};
     }
     constexpr std::array<uint32_t, 6> indices {0, 1, 2, 0, 2, 3};
-    return ZHLN::Test::Scene::UploadIndexedMesh(rc, positions, indices, frames, surfaces);
+    const auto                        built   = ZHLN::BuildMeshlets(indices, positions);
+    auto                              streams = ZHLN::MeshUpload::Streams::From(positions, indices, frames, surfaces);
+    if (!built.Empty() && !built.vertices.empty() && !built.triangles.empty()) {
+        streams = streams.WithMeshlets(built);
+    }
+    return ZHLN::MeshUpload::Upload(rc, streams).ValueOr(ZHLN::MeshBuffers {});
 }
 
-[[nodiscard]] auto Complete(const ZHLN::MeshID& mesh) noexcept -> bool {
-    return mesh.IsValid();
+[[nodiscard]] auto Complete(const ZHLN::MeshBuffers& mesh) noexcept -> bool {
+    return mesh.Valid();
 }
 
 constexpr float kCameraDistance = 5.0f;
@@ -103,7 +110,7 @@ const std::array<ZHLN::FVec3, 5> kCenters {
 
     auto& rc = *engine->Graphics();
     auto& reg = *engine->Entities();
-    const auto info = rc.Info();
+    const auto info = rc.GetDeviceInfo();
     if (meshShading && !info.meshShadingActive) return std::unexpected(NegativeScaleError::MeshPathInactive);
 
     ZHLN::Test::Headless::DisableAA(*engine);
@@ -140,23 +147,22 @@ const std::array<ZHLN::FVec3, 5> kCenters {
     constexpr auto meshID        = ZHLN::HashAssetID("negative_scale_shared_panel");
     constexpr auto oneSidedID    = ZHLN::HashMaterialID("negative_scale_one_sided");
     constexpr auto doubleSidedID = ZHLN::HashMaterialID("negative_scale_double_sided");
-    if (!ZHLN::Test::Scene::RegisterMat(rc, oneSidedID, ZHLN::COM::MaterialConfig {
+    if (!ZHLN::Test::Scene::RegisterMat(rc, oneSidedID, ZHLN::MaterialConfig {
             .baseColor = {0.05f, 0.9f, 0.05f, 1.0f}, .metallic = 0.0f, .roughness = 1.0f, .unlit = true
         })) {
         return std::unexpected(NegativeScaleError::ResourceCreationFailed);
     }
     bool         hasDoubleSided = false;
-    ZHLN::MeshID mesh {};
+    ZHLN::MeshBuffers mesh {};
     ZHLN::defer  _([&] {
         engine->ClearScene();
-        if (mesh.IsValid()) {
-            rc.UnregisterMesh(meshID);
-            rc.DestroyMesh(mesh);
+        if (mesh.Valid()) {
+            ZHLN::MeshUpload::Destroy(rc, mesh);
         }
         rc.UnregisterMaterial(oneSidedID);
         if (hasDoubleSided) rc.UnregisterMaterial(doubleSidedID);
     });
-    if (!ZHLN::Test::Scene::RegisterMat(rc, doubleSidedID, ZHLN::COM::MaterialConfig {
+    if (!ZHLN::Test::Scene::RegisterMat(rc, doubleSidedID, ZHLN::MaterialConfig {
             .baseColor = {0.8f, 0.8f, 0.8f, 1.0f}, .metallic = 0.0f, .roughness = 1.0f, .doubleSided = true
         })) {
         return std::unexpected(NegativeScaleError::ResourceCreationFailed);
@@ -165,11 +171,10 @@ const std::array<ZHLN::FVec3, 5> kCenters {
 
     mesh = MakePanel(rc);
     if (!Complete(mesh)) {
-        rc.DestroyMesh(mesh);
+        ZHLN::MeshUpload::Destroy(rc, mesh);
         mesh = {};
         return std::unexpected(NegativeScaleError::ResourceCreationFailed);
     }
-    rc.RegisterMesh(meshID, mesh);
 
     for (size_t i = 0; i < kCenters.size(); ++i) {
         // Panel 2 reverses its surface direction with a *proper* rotation;
@@ -183,6 +188,7 @@ const std::array<ZHLN::FVec3, 5> kCenters {
             ZHLN::Components::TransformComponent {.position = kCenters[i], .rotation = rotation, .scale = scale},
             ZHLN::Components::WorldTransformComponent {.world = world, .previous = world},
             ZHLN::Components::MeshComponent {
+                .buffers = mesh,
                 .meshAsset = meshID,
                 .materialAsset = i < 3 ? oneSidedID : doubleSidedID,
                 .cullRadius = 0.65f,

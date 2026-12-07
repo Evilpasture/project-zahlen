@@ -6,20 +6,20 @@
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 // Optional queryable capability; IEngine's existing vtable stays unchanged.
 // One synchronous host thread owns the frame. No callbacks are registered.
-struct IFramePipeline: IObject {
+struct IFramePipeline: COM::IObject {
     // Runs input evaluation, fixed physics, simulation/interpolation, transform
     // propagation, command playback and cleanup. Stops before camera projection.
     // dt must be finite and nonnegative. A second advance or Tick is refused
     // until this frame is finished/cancelled; no clock time is consumed on
     // refusal. Both halves answer in this pipeline's own vocabulary -- the
     // refusals above are states a host switches on, not a subsystem failure.
-    virtual Result<void, FramePipelineError> AdvanceFrame(float dt) noexcept = 0;
+    virtual COM::Result<void, FramePipelineError> AdvanceFrame(float dt) noexcept = 0;
     // Projects the host's final camera poses, culls, renders and commits history.
     // Exactly once per successful advance; CurrentFrame advances on completion.
-    virtual Result<void, FramePipelineError> FinishFrame() noexcept = 0;
+    virtual COM::Result<void, FramePipelineError> FinishFrame() noexcept = 0;
     // No render, input re-evaluation or physics replay. Preserves presentation
     // history and counts the consumed simulation frame when a frame is pending;
     // idempotent no-op otherwise. Not a simulation rollback.
@@ -30,6 +30,6 @@ struct IFramePipeline: IObject {
     ~IFramePipeline() = default;
 };
 
-static_assert(AuditInterfaceABI<IFramePipeline>(), "IFramePipeline violates the COM ABI rules.");
+static_assert(COM::AuditInterfaceABI<IFramePipeline>(), "IFramePipeline violates the COM ABI rules.");
 
-} // namespace ZHLN::COM
+} // namespace ZHLN

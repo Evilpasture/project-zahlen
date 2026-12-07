@@ -128,14 +128,14 @@ static_assert(!CreateLayerTraits::isGlobalScope);
 static_assert(!CreateLayerTraits::isTemplateSpecialization);
 
 // Positive COM free-function ABI audit checks (including by-value Result<T>).
-using CreateEngineChainFn = COM::Result<COM::IEngine*> (*)(const COM::ChainInNode*, COM::ILogger*, uint64_t) noexcept;
+using CreateEngineChainFn = COM::Result<IEngine*> (*)(const COM::ChainInNode*, ILogger*, uint64_t) noexcept;
 static_assert(COM::EntryPointContract<static_cast<CreateEngineChainFn>(&COM::CreateEngineRaw)>() != 0);
 
 static_assert(
     COM::MangleFunction<static_cast<CreateEngineChainFn>(&COM::CreateEngineRaw)>() ==
     (std::is_same_v<uint64_t, unsigned long>
-         ? std::string_view("_ZN4ZHLN3COM15CreateEngineRawEPKNS0_11ChainInNodeEPNS0_7ILoggerEm")
-         : std::string_view("_ZN4ZHLN3COM15CreateEngineRawEPKNS0_11ChainInNodeEPNS0_7ILoggerEy"))
+         ? std::string_view("_ZN4ZHLN3COM15CreateEngineRawEPKNS0_11ChainInNodeEPNS_7ILoggerEm")
+         : std::string_view("_ZN4ZHLN3COM15CreateEngineRawEPKNS0_11ChainInNodeEPNS_7ILoggerEy"))
 );
 static_assert(COM::AuditFunctionABI<&COM::CreateAppLayerRaw>());
 static_assert(COM::AuditFunctionABI<static_cast<CreateEngineChainFn>(&COM::CreateEngineRaw)>());
@@ -146,9 +146,9 @@ static_assert(COM::AuditFunctionABI<&Mangle::CreateValue>());
 static_assert(COM::AuditFunctionABI<&Mangle::StaticHost::Entry>());
 
 // Negative COM free-function ABI audit checks.
-[[maybe_unused]] auto ThrowingFactory(const COM::ChainInNode*) -> COM::Result<COM::IAppLayer*> { return nullptr; }
+[[maybe_unused]] auto ThrowingFactory(const COM::ChainInNode*) -> COM::Result<IAppLayer*> { return nullptr; }
 [[maybe_unused]] auto NonComReturn() noexcept -> std::string { return {}; }
-[[maybe_unused]] auto SmartPtrReturn() noexcept -> COM::Ref<COM::IAppLayer> { return {}; }
+[[maybe_unused]] auto SmartPtrReturn() noexcept -> COM::Ref<IAppLayer> { return {}; }
 [[maybe_unused]] void NonComValueParam(std::string) noexcept {}
 [[maybe_unused]] void NonComRefParam(const std::string&) noexcept {}
 [[maybe_unused]] void OutParamFn(int32_t*) noexcept {}

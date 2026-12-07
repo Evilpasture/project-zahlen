@@ -136,9 +136,9 @@ ProcessScope::ProcessScope() {
 
 ProcessScope::~ProcessScope() = default;
 
-void ProcessScope::PollCrashes(COM::IEngine* engine) {
+void ProcessScope::PollCrashes(IEngine* engine) {
     struct Diagnostics {
-        COM::IEngine* engine;
+        IEngine* engine;
         void TraceDiagnostics() const { engine->State()->TraceDiagnostics(); }
     } target {engine};
     if (engine) CheckForCrashes(SharedCrashState(), &target);

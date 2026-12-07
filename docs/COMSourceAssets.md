@@ -7,21 +7,24 @@ contains Source CPU formats and the capability-only StudioModel authoring path;
 it does not link `zahlen_bsp`, Interaction, NativeHostUI or any native host.
 
 ```cpp
-BSP::SourceVFS source(*engine.Assets()); // borrowed capability
+auto files  = engine.Services()->Query<IAssetFileProvider>();
+auto assets = engine.Services()->Query<IAssetLibrary>();
+BSP::SourceVFS source(*files); // borrowed file provider
 source.AddSearchPath("import/source"); // optional disk fallback
-BSP::StudioAssetOptions options;         // native import defaults, BLAS enabled
-auto asset = BSP::LoadStudioAsset(*engine.Assets(), *engine.Graphics(), source,
-                                 "models/props/chair.mdl", options);
+BSP::StudioAssetOptions options;       // native import defaults, BLAS enabled
+auto asset = BSP::LoadStudioAsset(*assets, *engine.Graphics(), source,
+                                  "models/props/chair.mdl", options);
 if (!asset) return std::unexpected(asset.error());
-auto entities = engine.Assets()->Instantiate(asset->hash, COM::SpawnPhysicsDesc {});
+auto entities = assets->Instantiate(asset->hash, SpawnPhysicsDesc {});
 if (entities.empty()) return std::unexpected(Error::AssetNotCached);
 ```
 
 `LoadStudioAssetFromMemory` accepts caller byte spans; `UploadStudioAsset`
 accepts parsed `StudioModelData`. CPU bounds use `FVec3`.
 
-SourceVFS optionally borrows IAssetLibrary. Reads prefer the embedded map pak,
-then that capability's VFS, then the existing case-insensitive disk search.
+SourceVFS optionally borrows `IAssetFileProvider` or
+`FS::VirtualFileSystem`. Reads prefer the embedded map pak,
+then that file provider's VFS, then case-insensitive disk search.
 Mounted Source models, their VVD/VTX/optional PHY companions, VMT includes and
 texture bytes therefore work without a native asset-cache borrow. The supplied
 capability must outlive SourceVFS and all of its copies. Empty and missing files

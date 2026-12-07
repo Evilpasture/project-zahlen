@@ -54,7 +54,7 @@ template <typename Reader>
 ) -> Material {
     const auto pbr = registry.template Get<Components::PBRComponent>(entity);
 
-    std::optional<COM::MaterialConfig> gpu;
+    std::optional<MaterialConfig> gpu;
     if (materials.find != nullptr) {
         gpu = materials.find(materials.userdata, mesh.materialAsset);
     }

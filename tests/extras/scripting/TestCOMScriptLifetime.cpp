@@ -114,7 +114,7 @@ struct COMScriptLifetimeSuite {
         }
         std::expected<void, ZHLN::Test::TestFailure> boxed_values_retain_world_after_bridge_and_factory_owner_leave_scope() {
             std::optional<ScriptVal> held;
-            COM::IEntities*          borrowed = nullptr;
+            IEntities*          borrowed = nullptr;
             {
                 auto world = Test::Scene::CreateLogicWorld();
                 if (!world)

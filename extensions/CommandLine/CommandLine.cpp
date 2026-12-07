@@ -43,7 +43,7 @@ constexpr auto MatchesFlag(const CliFlag& flag, std::string_view key) noexcept -
     return flag.key == key || (!flag.shortKey.empty() && flag.shortKey == key);
 }
 
-void PrintFlagRow(const CliFlagDesc& flag) {
+void PrintFlagRow(const CLI::FlagDoc& flag) {
     const size_t shortPart = flag.shortKey.empty() ? 0 : (flag.shortKey.size() + 2);
     const size_t placePart = flag.placeholder.empty() ? 0 : (1 + flag.placeholder.size());
     const size_t rawLen    = shortPart + flag.key.size() + placePart;
@@ -68,12 +68,12 @@ void PrintFlagRow(const CliFlagDesc& flag) {
     std::println("{}", line);
 }
 
-auto ToFlagDescs(std::span<const CliFlag> flags, bool includeHelp, bool includeVersion) -> std::vector<CliFlagDesc> {
-    std::vector<CliFlagDesc> descs;
+auto ToFlagDescs(std::span<const CliFlag> flags, bool includeHelp, bool includeVersion) -> std::vector<CLI::FlagDoc> {
+    std::vector<CLI::FlagDoc> descs;
     descs.reserve(flags.size() + 2);
     if (includeHelp) {
         descs.push_back(
-            CliFlagDesc {
+            CLI::FlagDoc {
                 .key         = "--help",
                 .shortKey    = "-h",
                 .placeholder = "",
@@ -83,7 +83,7 @@ auto ToFlagDescs(std::span<const CliFlag> flags, bool includeHelp, bool includeV
     }
     if (includeVersion) {
         descs.push_back(
-            CliFlagDesc {
+            CLI::FlagDoc {
                 .key         = "--version",
                 .shortKey    = "",
                 .placeholder = "",
@@ -93,7 +93,7 @@ auto ToFlagDescs(std::span<const CliFlag> flags, bool includeHelp, bool includeV
     }
     for (const auto& flag: flags) {
         descs.push_back(
-            CliFlagDesc {
+            CLI::FlagDoc {
                 .key         = flag.key,
                 .shortKey    = flag.shortKey,
                 .placeholder = flag.placeholder,
@@ -166,8 +166,8 @@ void PrintBuildVersion(std::string_view programTitle) {
 
 void PrintCliHelp(
     std::string_view             exeName,
-    std::span<const CliFlagDesc> primaryFlags,
-    std::span<const CliFlagDesc> secondaryFlags,
+    std::span<const CLI::FlagDoc> primaryFlags,
+    std::span<const CLI::FlagDoc> secondaryFlags,
     const CliParseConfig         config
 ) {
     std::println(

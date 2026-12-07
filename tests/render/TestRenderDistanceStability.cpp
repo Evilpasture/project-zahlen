@@ -43,6 +43,7 @@
 // PNG twin; a failing run leaves the whole series on disk for inspection.
 
 #include <Zahlen/Math/Angles.hpp>
+#include <Toolkit/Graphics/MeshUpload.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
@@ -329,7 +330,7 @@ struct RingLayout {
 // Engine Harness
 // ============================================================================
 
-void TickFrames(ZHLN::COM::IEngine& engine, uint32_t frames, float dt = 1.0f / 60.0f) {
+void TickFrames(ZHLN::IEngine& engine, uint32_t frames, float dt = 1.0f / 60.0f) {
     for (uint32_t i = 0; i < frames; ++i) {
         engine.ProcessEvents();
         const auto status = engine.Tick(dt);
@@ -341,15 +342,15 @@ void TickFrames(ZHLN::COM::IEngine& engine, uint32_t frames, float dt = 1.0f / 6
 // camera's AA state into the RenderContext every tick, so a SetAAState call
 // alone gets overwritten. Both remaining AA modes are spatial filters that
 // would perturb the frame-to-frame comparison at high-contrast edges.
-void DisableAA(ZHLN::COM::IEngine& engine) {
+void DisableAA(ZHLN::IEngine& engine) {
     ZHLN::Test::Scene::DisableAA(engine);
-    engine.Graphics()->SetAntiAliasing(ZHLN::AAState {.mode = ZHLN::AAMode::None});
+    engine.Graphics()->ApplySettings(ZHLN::AAState {.mode = ZHLN::AAMode::None});
 }
 
 // Captures through Engine::GetRenderContext() so the call always uses the
 // CURRENT context, never a reference that may dangle after a hot-rebuild.
 // The pixels come back in memory; PPM + PNG are written only as diagnostics.
-[[nodiscard]] RgbImage Capture(ZHLN::COM::IEngine& engine, std::string_view path) {
+[[nodiscard]] RgbImage Capture(ZHLN::IEngine& engine, std::string_view path) {
     RgbImage img = ZHLN::Test::Headless::Capture(engine, path);
     if (img.Valid()) {
         ZHLN::Test::Image::SavePNG(ZHLN::Test::Image::PngPathOf(path), img);
@@ -366,7 +367,7 @@ enum class StableRunResult : uint8_t { Ok, AssertionsFailed, PersistentDeviceLos
 constexpr uint32_t kMaxDeviceLostRecoveries = 2; // 3 attempts total
 
 template <typename SceneFn>
-[[nodiscard]] StableRunResult RunStableScene(ZHLN::COM::IEngine& engine, uint32_t warmupFrames, const char* label, SceneFn&& sceneFn, uint32_t* outValidationDelta = nullptr) {
+[[nodiscard]] StableRunResult RunStableScene(ZHLN::IEngine& engine, uint32_t warmupFrames, const char* label, SceneFn&& sceneFn, uint32_t* outValidationDelta = nullptr) {
     auto&        ctx         = ZHLN::Test::GetThreadLocalContext();
     const size_t failureMark = ctx.failures.size();
 
@@ -456,7 +457,7 @@ struct ZHLN_ANNOTATION(ZHLN::Test::Priority<100> {}) ZHLN_ANNOTATION(ZHLN::Test:
         ZHLN::Test::Headless::EndSession();
     }
 
-    static auto CreateTestEngine() -> ZHLN::COM::Ref<ZHLN::COM::IEngine> {
+    static auto CreateTestEngine() -> ZHLN::COM::Ref<ZHLN::IEngine> {
         // Exclusive engine: only one Vulkan instance may be live at a
         // time (see engines_are_serial_and_the_slot_is_released), so the
         // pool must not be holding one when this builds its own.
@@ -629,7 +630,7 @@ struct ZHLN_ANNOTATION(ZHLN::Test::Priority<100> {}) ZHLN_ANNOTATION(ZHLN::Test:
 
         const auto stable = RunStableScene(
             *engine, 20, "pbr_distance_stability",
-            [&](ZHLN::COM::IEngine& eng) -> bool {
+            [&](ZHLN::IEngine& eng) -> bool {
                 const auto rings = BuildRingLayout();
                 const float tanH = HorizontalHalfTan();
                 // A device-loss retry can start from the middle of a sweep.
@@ -940,8 +941,8 @@ struct ZHLN_ANNOTATION(ZHLN::Test::Priority<100> {}) ZHLN_ANNOTATION(ZHLN::Test:
                             const auto  cullingStats   = eng.State()->CullingStats();
                             const auto& reg = *eng.Entities();
                             const auto  meshComp       = reg.Get<ZHLN::Components::MeshComponent>(ringEntities[i]);
-                            const bool  meshRegistered = meshComp && eng.Graphics()->GetMesh(meshComp->meshAsset).HasValue();
-                            const bool  matRegistered  = meshComp && eng.Graphics()->HasMaterial(meshComp->materialAsset);
+                            const bool  meshRegistered = meshComp && meshComp->buffers.Valid();
+                            const bool  matRegistered  = meshComp && eng.Graphics()->GetMaterial(meshComp->materialAsset).HasValue();
                             const int cx = std::clamp((windows[i].first + windows[i].second) / 2, 0, frame.width - 1);
                             const int cy = frame.height / 2;
                             const auto sample = [&](int x, int y) -> std::array<int, 3> {
@@ -970,7 +971,7 @@ struct ZHLN_ANNOTATION(ZHLN::Test::Priority<100> {}) ZHLN_ANNOTATION(ZHLN::Test:
                                 "    [INFO] ring {}: CPU main {}, shadow {}; GPU mesh {}, material {}; mesh shading {}; projected center ({},{}): RGB ({},{},{}), above ({},{},{}); patch mean ({},{},{}), cyan-leaning {}/{}, max chroma {}",
                                 i, cullingStats.TotalObjects - cullingStats.CulledObjects,
                                 cullingStats.RenderedTriangles,
-                                meshRegistered, matRegistered, eng.Graphics()->Info().meshShadingActive,
+                                meshRegistered, matRegistered, eng.Graphics()->GetDeviceInfo().meshShadingActive,
                                 cx, cy, center[0], center[1], center[2], above[0], above[1], above[2],
                                 sum[0] / n, sum[1] / n, sum[2] / n, cyanLeaning, n, maxChroma
                             );

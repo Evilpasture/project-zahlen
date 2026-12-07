@@ -17,7 +17,7 @@ COM consumers link `Zahlen::AnimationControls`, include `<Animation/Context.hpp>
 and explicitly use `Animation::CreateEngineRef(configChain)`. This extension
 factory installs the optional runtime before returning the ordinary COM engine;
 it does not add an animation interface or hidden native accessor to IEngine.
-`COM::CreateEngineRef` remains a plain, animation-free engine factory.
+`CreateEngineRef` remains a plain, animation-free engine factory.
 
 `<Animation/Animator.hpp>` provides capability-only helpers for attach/read,
 play/restart, seek, pause/speed and validated IK input. Runtime types are owned

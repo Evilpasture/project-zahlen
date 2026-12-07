@@ -41,9 +41,11 @@ Link `zahlen_gltf_assets` and include `<glTF/GLTFAssets.hpp>`. Retain the CPU
 Document and the owning Asset from the successful initial Upload:
 
 ```cpp
-// engine is a host-held COM::Ref<COM::IEngine>.
-auto document = GLTF::Read(path, options, engine->Assets());
-auto asset    = GLTF::Upload(*engine->Assets(), *engine->Graphics(), *document);
+// engine is a host-held COM::Ref<IEngine>.
+auto files    = engine->Services()->Query<IAssetFileProvider>();
+auto assets   = engine->Services()->Query<IAssetLibrary>();
+auto document = GLTF::Read(*files, path, options);
+auto asset    = GLTF::Upload(*assets, *engine->Graphics(), engine->Simulation(), *document);
 // Spawn, retain entity IDs, run normal host loop.
 
 // In the host loop, before the next animation/render step:

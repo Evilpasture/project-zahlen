@@ -6,7 +6,7 @@
 #include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
-#include <Zahlen/Render/ParticleEmitterDesc.hpp>
+#include <Zahlen/Render/ParticleEmitter.hpp>
 
 namespace ZHLN {
 struct BillboardQuad {
@@ -28,7 +28,7 @@ struct LineSegment {
 struct ParticleEmitterSubmission {
     uint64_t             emitterId    = 0;
     uint32_t             maxParticles = 0;
-    ParticleEmitterDesc  desc {};
+    Particles::Emitter  desc {};
     TextureID            texture {};
     bool                 additive = false;
 };
@@ -36,8 +36,10 @@ struct ParticleEmitterSubmission {
 struct MeshParticleEmitterSubmission {
     uint64_t                 emitterId    = 0;
     uint32_t                 maxParticles = 0;
-    MeshParticleEmitterDesc  desc {};
-    AssetID                  mesh {};
+    Particles::MeshEmitter  desc {};
+    // The buffers this emitter draws, carried by value: the renderer resolves
+    // nothing when it submits the emitter.
+    MeshBuffers              mesh {};
     MaterialID               mat {};
 };
 

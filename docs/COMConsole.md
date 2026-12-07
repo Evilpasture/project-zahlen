@@ -1,7 +1,7 @@
 # COM Console and scripting inspection
 
-ConsoleDebugger accepts COM::IEngine, COM::IEntities or a host-owned
-ScriptComponentAccess. ScriptECSBridge accepts COM::IEntities or that same
+ConsoleDebugger accepts IEngine, IEntities or a host-owned
+ScriptComponentAccess. ScriptECSBridge accepts IEntities or that same
 host-owned access table. There is no native Engine, ECS::Inspection, Registry,
 RenderContext or Jolt dependency in either consumer. The capability remains
 reference-counted. Release bridges and retained boxes before the host ProcessScope
@@ -21,7 +21,7 @@ generic ScriptBinder still reflects host-owned STL values locally. COM does not
 expose native inspection. Metadata `types`/`type` can describe a reflected type
 without granting storage access.
 
-GetRaw, AttachRaw, DetachRaw, and EntitiesWithRaw form one unified canonical-name
+Get, Attach, Detach, and ListEntitiesWith form one unified canonical-name
 COM seam. Unpublished native engine components and short-name aliases are
 refused so a guessed native family name cannot expose unexported storage;
 published POD engine components route to their typed storage with exact size,
@@ -31,10 +31,10 @@ LogicWorld adds the data-only PBR component to its explicit publication list so
 debugger commands can be exercised without initializing graphics/audio/windows.
 
 The shared data-only ComponentPolicy identifies external-resource owners. Those
-components can be read, but reflective set/element/nested mutations are
-refused; Lua patching is no longer part of Console. Replacing physics/audio/GPU handles must go through their owning
-COM capability's lifecycle operations, not overwrite resource fields in place.
-The policy used by engine SceneResources and the debugger is one definition.
+components can be read, while reflective set, element, and nested mutations are
+refused. Replacing physics, audio, or GPU handles uses their owning COM
+capability's lifecycle operations. Core ECS resource retirement hooks and the
+debugger share this single policy definition.
 
 ## Commands and host behavior
 

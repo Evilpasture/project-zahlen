@@ -632,8 +632,8 @@ auto RenderContext::ReleaseTarget(const PresentationTarget& target) noexcept -> 
     return _impl->ReleaseTarget(target);
 }
 
-auto RenderContext::CreateRenderTexture(uint32_t width, uint32_t height, bool hdr) -> std::expected<TextureID, ErrorCode> {
-    return _impl->CreateRenderTexture(width, height, hdr);
+auto RenderContext::CreateRenderTexture(Extent2D extent, TextureFormat format) -> std::expected<TextureID, ErrorCode> {
+    return _impl->CreateRenderTexture(extent, format);
 }
 
 void RenderContext::DestroyRenderTexture(TextureID handle) noexcept {
@@ -795,7 +795,7 @@ auto FrameScope::RenderScene(const SceneRenderPass& pass, const SceneData& scene
     if (_rc == nullptr) {
         return FrameSkipped {};
     }
-    _rc->SetFrameData(pass.camera, pass.frame, pass.shadowProjView, std::span<const LightDesc> {scene.lights.data(), scene.lights.size()}, scene.dt);
+    _rc->SetFrameData(pass.camera, pass.frame, pass.shadowProjView, std::span<const Render::Light> {scene.lights.data(), scene.lights.size()}, scene.dt);
     _rc->ApplyDrawData(scene);
     return _rc->RenderScene(pass.view, pass.settings);
 }

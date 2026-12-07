@@ -9,6 +9,7 @@
 #include <Animation/Context.hpp>
 #include <Animation/AnimationSystem.hpp>
 #include <Animation/Components.hpp>
+#include <Assets/AssetLibrary.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Math/Angles.hpp>
@@ -96,9 +97,9 @@ struct RenderAnimatedMeshTestSuite {
             // 3. Instantiate Prefab Directly From Embedded In-Memory Byte Stream
             auto decodedUzi = ZHLN::GLTF::Decode(kUziGlbData, "Uzi.glb");
             if (!decodedUzi) return std::unexpected(AnimatedMeshTestError::PrefabLoadFailed);
-            auto uploadedUzi = ZHLN::GLTF::Upload(*engine->Assets(), *engine->Graphics(), *decodedUzi);
+            auto uploadedUzi = ZHLN::GLTF::Upload(*ZHLN::Assets::EnsureAssetLibrary(*engine), *engine->Graphics(), engine->Simulation(), *decodedUzi);
             if (!uploadedUzi) return std::unexpected(AnimatedMeshTestError::PrefabLoadFailed);
-            const auto spawned = ZHLN::Test::Scene::SpawnPrefab(*engine, uploadedUzi->hash, ZHLN::COM::PrefabSpawnFlags::Animate);
+            const auto spawned = ZHLN::Test::Scene::SpawnPrefab(*engine, uploadedUzi->hash, ZHLN::PrefabSpawnFlags::Animate);
             if (spawned.empty()) {
                 return std::unexpected(AnimatedMeshTestError::PrefabLoadFailed);
             }

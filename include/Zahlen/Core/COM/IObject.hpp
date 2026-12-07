@@ -26,6 +26,15 @@
 
 namespace ZHLN::COM {
 
+// Extension point for wire-view types (e.g. Span<T>) whose fixed layout stores
+// a raw pointer to contiguous elements of type T. Returning a non-void pointee
+// causes ComputeWireContractHash to fold the element's recursive wire contract
+// hash so changing a field inside T invalidates interface signature hashes.
+template <typename T>
+struct WirePointeeTrait {
+    using type = void;
+};
+
 // Hash inline values recursively. Pointer fields have a wire representation
 // and a declared type, but do not recursively own the pointed-to object.
 template <typename T>
@@ -46,6 +55,10 @@ template <typename T>
                       static_cast<std::size_t>(std::is_rvalue_reference_v<T>));
     if constexpr (!std::is_void_v<Bare>) {
         HashCombine(hash, Reflect::LayoutHash<Bare>());
+        using Pointee = typename WirePointeeTrait<Bare>::type;
+        if constexpr (!std::is_void_v<Pointee>) {
+            HashCombine(hash, WireContractHash<Pointee>());
+        }
         if constexpr (std::is_enum_v<Bare>) {
             HashCombine(hash, WireContractHash<std::underlying_type_t<Bare>>());
         } else if constexpr (std::is_bounded_array_v<Bare>) {
@@ -135,7 +148,7 @@ static_assert(std::is_standard_layout_v<InterfaceID> && std::is_trivially_copyab
 
 // Compile-time 128-bit identity of an interface: `high` hashes the canonical
 // reflected type name, and `low` hashes the full recursive virtual signature
-// and inline wire-type contract so QueryRaw rejects return-value/parameter
+// and inline wire-type contract so QueryInterface rejects return-value/parameter
 // layout drift across DSOs before any virtual call can corrupt sret.
 template <typename Iface>
 [[nodiscard]] consteval InterfaceID InterfaceIdOf() noexcept {
@@ -152,11 +165,11 @@ struct IObject {
 
     // The single virtual seam that crosses the shared library boundary. A
     // successful query has already added one reference.
-    virtual void* QueryRaw(InterfaceID id) noexcept = 0;
+    virtual void* QueryInterface(InterfaceID id) noexcept = 0;
 
     template <typename TargetInterface>
     [[nodiscard]] TargetInterface* Query() noexcept {
-        return static_cast<TargetInterface*>(QueryRaw(InterfaceIdOf<TargetInterface>()));
+        return static_cast<TargetInterface*>(QueryInterface(InterfaceIdOf<TargetInterface>()));
     }
 
 protected:

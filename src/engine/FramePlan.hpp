@@ -122,14 +122,8 @@ struct ModuleStep {
 // The ordered timeline.
 //
 // The plan does not own the engine and the engine does not own the plan's
-// contents: whoever composes it -- the composition root for the application's
-// steps, SystemWiring for core's -- decides what is in it, and Engine::Tick only
+// contents: SystemWiring composes core's steps into it, and Engine::Tick only
 // executes what it was given.
-// because the definitions are out of line and the callers are not all
-// in the engine image: a module's Install reaches InstallModule, which composes
-// into this, and FramePlan.cpp is compiled once into zahlen_engine. Off Windows
-// the macro is default visibility and changes nothing; on Windows it is the
-// dllexport that keeps the definition from being private to the DLL.
 class FramePlan {
   public:
     // Single-step forms of Compose. Reported, never repaired: a step that cannot

@@ -245,7 +245,7 @@ auto AttenuationRangeMetres(const SourceAttenuation& atten, float engineIntensit
     }
 
     // 3. Otherwise derive from the window the renderer actually evaluates:
-    //    LightDesc's falloff is atten = intensity/(d^2 + 1) with d in metres,
+    //    Render::Light's falloff is atten = intensity/(d^2 + 1) with d in metres,
     //    so the surviving fraction drops under kAttenuationCutoff at
     //    d = sqrt(intensity/cutoff - 1). Source's `_constant_attn` /
     //    `_linear_attn` / `_quadratic_attn` coefficients are deliberately not

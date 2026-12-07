@@ -93,7 +93,7 @@ void LightingSystem::Update(ECS::Query<const Components::LightComponent, const C
     // beside you. Ranking here fixes that: pinned (geometry-derived) lights
     // first, then nearest-and-brightest.
     struct RankedLight {
-        LightDesc desc;
+        Render::Light desc;
         Entity    entity {};
         float     score    = 0.0f;
         bool      pinned   = false;
@@ -106,7 +106,7 @@ void LightingSystem::Update(ECS::Query<const Components::LightComponent, const C
 
     for (Entity e: query.GetEntitiesWith<Components::LightComponent>()) {
         query.Patch<Components::LightComponent>(e, [&](const auto& light) {
-            LightDesc desc {};
+            Render::Light desc {};
             desc.type             = light.type;
             desc.intensity        = light.intensity;
             desc.radius           = light.radius;
@@ -184,7 +184,7 @@ void LightingSystem::Update(ECS::Query<const Components::LightComponent, const C
     // rather than its shadows -- which is what the slot assignment and its
     // hysteresis patch were both working around.
 
-    ZHLN::Array<LightDesc> sceneLights;
+    ZHLN::Array<Render::Light> sceneLights;
     sceneLights.reserve(ranked.size());
     for (RankedLight& entry: ranked) {
         sceneLights.push_back(std::move(entry.desc));

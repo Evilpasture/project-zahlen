@@ -344,8 +344,18 @@ void PhysicsContext::TraceDiagnostics() const {
     ZHLN::Trace(_impl->world);
 }
 
-void PhysicsContext::BindCollisionAssetResolver(Physics::CollisionAssetResolver resolver, void* context) noexcept {
-    _impl->shapeCache.BindCollisionAssetResolver(resolver, context);
+auto PhysicsContext::CreateTriangleMeshShape(
+    std::span<const FVec3> vertices, std::span<const uint32_t> indices
+) noexcept -> Physics::CollisionShapeID {
+    return _impl->shapeCache.CreateTriangleMeshShape(vertices, indices);
+}
+
+void PhysicsContext::DestroyTriangleMeshShape(Physics::CollisionShapeID id) noexcept {
+    _impl->shapeCache.DestroyTriangleMeshShape(id);
+}
+
+auto PhysicsContext::HasTriangleMeshShape(Physics::CollisionShapeID id) const noexcept -> bool {
+    return _impl->shapeCache.HasTriangleMeshShape(id);
 }
 
 void PhysicsContext::ClearMeshShapeCache() noexcept {

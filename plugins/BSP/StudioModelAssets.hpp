@@ -27,19 +27,19 @@ using StudioAsset = SourceAsset;
 // No Engine, native prefab, physics shape or render-context borrow is involved.
 // Upload accepts parsed CPU data, so tools and tests can author assets without
 // inventing MDL/VVD/VTX containers. All descriptors are copied by RegisterPrefab.
-[[nodiscard]] auto UploadStudioAsset(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics,
+[[nodiscard]] auto UploadStudioAsset(IAssetLibrary& assets, IGraphicsDevice& graphics,
     const SourceVFS& vfs, const StudioModelData& data, std::string_view virtualPath,
     const StudioAssetOptions& options = {}) -> std::expected<StudioAsset, Error>;
 
 // As with the existing Studio importer, unreadable/malformed Source models get
 // an identity-root, box-collider placeholder. Capability/upload errors are NOT
 // converted into placeholders: their typed errors propagate to the host.
-[[nodiscard]] auto LoadStudioAssetFromMemory(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics,
+[[nodiscard]] auto LoadStudioAssetFromMemory(IAssetLibrary& assets, IGraphicsDevice& graphics,
     const SourceVFS& vfs, std::span<const std::byte> mdl, std::span<const std::byte> vvd,
     std::span<const std::byte> vtx, std::span<const std::byte> phy, std::string_view virtualPath,
     const StudioAssetOptions& options = {}) -> std::expected<StudioAsset, Error>;
 
-[[nodiscard]] auto LoadStudioAsset(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics,
+[[nodiscard]] auto LoadStudioAsset(IAssetLibrary& assets, IGraphicsDevice& graphics,
     const SourceVFS& vfs, std::string_view virtualPath,
     const StudioAssetOptions& options = {}) -> std::expected<StudioAsset, Error>;
 } // namespace ZHLN::BSP

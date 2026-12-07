@@ -383,12 +383,16 @@ auto RenderContext::Impl::InitLightingLUTs() -> std::expected<void, ErrorCode> {
 }
 
 auto RenderContext::Impl::InitBakeHeapBindings() noexcept -> std::expected<void, ErrorCode> {
-    const auto shader = Vk::CreateShaderDesc<Shaders::Modules::ProceduralBakeCS>();
-    if (!proceduralBakeDescLayout.Build(ctx.Device(), shader, VK_SHADER_STAGE_COMPUTE_BIT)) {
+    // The bake bindings are the BRDF integration pass's bindings: one storage
+    // image, written by `brdf_lut.slang` and by nothing else. The layout is
+    // reflected from that shader locally -- there is no procedural-bake shader
+    // any more, so there is no second layout to keep in sync with it.
+    auto bakeLayout = Vk::ReflectedLayout {};
+    if (!bakeLayout.Build(ctx.Device(), Vk::CreateShaderDesc<Shaders::Modules::BrdfLutCS>(), VK_SHADER_STAGE_COMPUTE_BIT)) {
         return std::unexpected(Vk::PipelineBuilderError::PipelineCreationFailed);
     }
     if (auto built = Vk::BuildHeapPassBindings(
-            heapManager, proceduralBakeDescLayout.sets[0], 0, GpuAbi::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Immediate, bakeHeapBindings
+            heapManager, bakeLayout.sets[0], 0, GpuAbi::kScenePushLayout.heapIndexOffset, Vk::HeapLifecycle::Immediate, bakeHeapBindings
         );
         !built) {
         return std::unexpected(built.error());
@@ -409,6 +413,10 @@ auto RenderContext::Impl::InitBakeHeapBindings() noexcept -> std::expected<void,
     );
     Vk::InitHeapPassSamplers<Shaders::IblBake>(heapManager, iblBakeHeapBindings, Vk::SamplerSlot<"radianceSampler">(equirectSampler));
     return {};
+}
+
+auto RenderContext::HasEnvironmentRadiance() const noexcept -> bool {
+    return _impl && _impl->iblPayload.environmentMode != 0;
 }
 
 auto RenderContext::SetEnvironmentRadiance(const EnvironmentRadianceDesc& desc) noexcept -> std::expected<void, ErrorCode> {

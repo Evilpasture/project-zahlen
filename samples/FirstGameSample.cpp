@@ -3,22 +3,25 @@
 
 #include <Zahlen/App.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
-#include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ILogger.hpp>
+#include <Zahlen/COM/ISceneResourceCache.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/COM/LoggerView.hpp>
 #include <Zahlen/Engine/Components.hpp>
+#include <Toolkit/SceneSpawn/SceneSpawn.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 
 
 struct Game {
-    ZHLN::Entity box {};
-    ZHLN::Entity trigger {};
+    ZHLN::Entity       box {};
+    ZHLN::Entity       trigger {};
+    ZHLN::SceneSpawner spawner {};
 
-    void Start(ZHLN::COM::IEngine& engine) {
+    void Start(ZHLN::IEngine& engine) {
+        spawner.Reset(engine);
         auto& entities = *engine.Entities();
 
         auto graphics = engine.Graphics()->Settings();
@@ -27,20 +30,26 @@ struct Game {
         graphics.environment.skyHorizon = {0.40f, 0.55f, 0.72f, 1.0f};
         engine.Graphics()->ApplySettings(graphics);
 
-        const auto floorRes = engine.Assets()->SpawnStatic(
-            ZHLN::COM::PlaneMeshDesc{.extent = 30.0f, .color = ZHLN::FVec4{0.25f, 0.29f, 0.34f, 1.0f}});
-        const auto boxRes = engine.Assets()->SpawnDynamic(
-            ZHLN::COM::BoxMeshDesc{.halfExtents = {0.55f, 0.55f, 0.55f}},
-            ZHLN::Physics::Pose{.position = {0.0, 4.0, 0.0}},
-            ZHLN::COM::MaterialConfig::Basic(ZHLN::FVec4{0.35f, 0.6f, 0.9f, 1.0f}));
-        const auto triggerRes = engine.Assets()->SpawnStatic(
-            ZHLN::COM::BoxMeshDesc{.halfExtents = {1.5f, 0.25f, 1.5f}},
-            ZHLN::Physics::Pose{.position = {0.0, 0.75, 0.0}},
-            ZHLN::Physics::Sensor{},
-            ZHLN::COM::MaterialConfig::Basic(ZHLN::FVec4{0.9f, 0.75f, 0.25f, 1.0f}));
-        const ZHLN::Entity floor = floorRes.entity;
-        box                      = boxRes.entity;
-        trigger                  = triggerRes.entity;
+        // Three primitives: the floor, one falling box, and a sensor volume.
+        // Deduplicated and auto-retired via ISceneResourceCache when the assets
+        // plugin is loaded, or owned by spawner's fallback cache otherwise.
+        const ZHLN::Entity floor = spawner.Static(
+            ZHLN::PrimitiveRecipe::Plane(30.0f), {},
+            ZHLN::MaterialConfig::Basic(ZHLN::FVec4{0.25f, 0.29f, 0.34f, 1.0f})
+        );
+
+        box = spawner.Dynamic(
+            ZHLN::PrimitiveRecipe::Box(ZHLN::FVec3{0.55f, 0.55f, 0.55f}),
+            {.pose = {.position = {0.0, 4.0, 0.0}}},
+            ZHLN::MaterialConfig::Basic(ZHLN::FVec4{0.35f, 0.6f, 0.9f, 1.0f})
+        );
+
+        trigger = spawner.Static(
+            ZHLN::PrimitiveRecipe::Box(ZHLN::FVec3{1.5f, 0.25f, 1.5f}),
+            {.pose = {.position = {0.0, 0.75, 0.0}}},
+            ZHLN::MaterialConfig::Basic(ZHLN::FVec4{0.9f, 0.75f, 0.25f, 1.0f}),
+            ZHLN::Physics::Sensor {}
+        );
         const auto sun = entities.Spawn(
             ZHLN::Components::SunTagComponent{},
             ZHLN::Components::LightComponent{
@@ -51,7 +60,7 @@ struct Game {
                 .castsShadow = true});
         if (floor == ZHLN::Entity {} || box == ZHLN::Entity {} ||
             trigger == ZHLN::Entity {} || sun == ZHLN::Entity {}) {
-            ZHLN::COM::LoggerView{engine.Logger()}.Error("Could not create the example scene");
+            ZHLN::LoggerView{engine.Logger()}.Error("Could not create the example scene");
             engine.RequestClose();
             return;
         }
@@ -72,17 +81,21 @@ struct Game {
         }
     }
 
-    void Tick(ZHLN::COM::IEngine& engine, float dt) {
+    void Tick(ZHLN::IEngine& engine, float dt) {
         (void)dt; // seconds since the previous frame; use for time-based logic
         for (const auto& ev : engine.Simulation()->TriggerEvents()) {
             if (ev.type == ZHLN::Physics::ContactType::Added &&
                 ev.sensorEntity == trigger && ev.otherEntity == box) {
-                ZHLN::COM::LoggerView{engine.Logger()}.Info("Box entered trigger volume");
+                ZHLN::LoggerView{engine.Logger()}.Info("Box entered trigger volume");
             }
         }
         if (engine.Actions()->KeyPressed(ZHLN::KeyCode::Escape, ZHLN::kPrimarySeat)) {
             engine.RequestClose();
         }
+    }
+
+    void Stop(ZHLN::IEngine&) {
+        spawner.Reset();
     }
 };
 
@@ -91,5 +104,6 @@ int main(int argc, char* argv[]) {
         .Title("My First Game")
         .Resolution(1280, 720)
         .AddLayer(Game{})
+        .LoadPlugin("assets", nullptr, false)
         .Main(argc, argv);
 }

@@ -5,11 +5,11 @@
 #include <Zahlen/Input/ActionValues.hpp>
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Math/Vec3.hpp>
-namespace ZHLN::COM {
+namespace ZHLN {
 struct IEngine;
 struct IEntities;
 struct IActionContext;
-} // namespace ZHLN::COM
+} // namespace ZHLN
 namespace ZHLN::FreeCam {
 struct TagComponent {};
 
@@ -34,17 +34,17 @@ struct InputSnapshot {
     bool        lookButton = false;
     bool        sprint     = false;
 };
-auto ReadInput(const COM::IActionContext& input) -> InputSnapshot;
+auto ReadInput(const IActionContext& input) -> InputSnapshot;
 void Drive(Camera& camera, const Component& knobs, const InputSnapshot& input, float dt);
 // Apply only drives already attached cameras; Step also seeds the boot camera.
-void Apply(COM::IEntities&, const InputSnapshot&, float dt);
-void Step(COM::IEngine&, float dt);
-bool Attach(COM::IEntities&, const Component& config);
-bool Attach(COM::IEntities&, float speed = 12.0f, bool lookRequiresButton = true);
-void Detach(COM::IEntities&);
+void Apply(IEntities&, const InputSnapshot&, float dt);
+void Step(IEngine&, float dt);
+bool Attach(IEntities&, const Component& config);
+bool Attach(IEntities&, float speed = 12.0f, bool lookRequiresButton = true);
+void Detach(IEntities&);
 // Explicit Application::AddLayer composition. No automatic installation.
 struct Layer {
-    void BeforeRender(COM::IEngine& engine, float dt) {
+    void BeforeRender(IEngine& engine, float dt) {
         Step(engine, dt);
     }
 };

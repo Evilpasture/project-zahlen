@@ -13,7 +13,7 @@
 
 namespace ZHLN::Renderer::GpuPack {
 
-auto PackMeshlet(const MeshletDesc& desc) noexcept -> GPUMeshlet {
+auto PackMeshlet(const Render::Meshlet& desc) noexcept -> GPUMeshlet {
     GPUMeshlet packed {};
     packed.vertexOffset   = desc.vertexOffset;
     packed.triangleOffset = desc.triangleOffset;
@@ -27,7 +27,7 @@ auto PackMeshlet(const MeshletDesc& desc) noexcept -> GPUMeshlet {
     return packed;
 }
 
-auto PackParticleEmitter(const ParticleEmitterDesc& desc, uint32_t textureIndex, uint32_t blendMode) noexcept -> ParticleEmitterParams {
+auto PackParticleEmitter(const Particles::Emitter& desc, uint32_t textureIndex, uint32_t blendMode) noexcept -> ParticleEmitterParams {
     ParticleEmitterParams packed {};
 
     packed.gravity = desc.gravity;
@@ -60,7 +60,7 @@ auto PackParticleEmitter(const ParticleEmitterDesc& desc, uint32_t textureIndex,
     return packed;
 }
 
-auto PackMeshParticleEmitter(const MeshParticleEmitterDesc& desc) noexcept -> MeshParticleEmitterParams {
+auto PackMeshParticleEmitter(const Particles::MeshEmitter& desc) noexcept -> MeshParticleEmitterParams {
     MeshParticleEmitterParams packed {};
 
     packed.gravity = desc.gravity;
@@ -90,7 +90,7 @@ auto PackMeshParticleEmitter(const MeshParticleEmitterDesc& desc) noexcept -> Me
     return packed;
 }
 
-auto PackLight(const LightDesc& desc, const Mat4x4& worldToView, int32_t shadowTileBase) noexcept -> Light {
+auto PackLight(const Render::Light& desc, const Mat4x4& worldToView, int32_t shadowTileBase) noexcept -> Light {
     Light packed {};
 
     packed.type           = ToGpuLightType(desc.type);

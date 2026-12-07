@@ -25,7 +25,7 @@ void RenderContext::SetFrameData(
     const Camera&              cam,
     const FrameData&           frame,
     const ZHLN::Mat4x4&         shadowProjView,
-    std::span<const LightDesc> lights,
+    std::span<const Render::Light> lights,
     float                      dt
 ) noexcept {
     _impl->shadowProjView       = shadowProjView;
@@ -108,7 +108,7 @@ void RenderContext::Impl::AllocateShadowTiles(const FVec3& viewPos) noexcept {
 
     std::array<Mat4x4, ShadowAtlas::kPointFaces> faces {};
     for (size_t index = 0; index < submittedLights.size(); ++index) {
-        const LightDesc& desc          = submittedLights[index];
+        const Render::Light& desc          = submittedLights[index];
         const FVec3  lightPosition = desc.position;
         const bool       isPoint       = desc.type == LightType::Point;
         const bool       isSpot        = desc.type == LightType::Spot;

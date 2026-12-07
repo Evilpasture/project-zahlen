@@ -20,7 +20,7 @@ auto Finite(float value) -> float {
 auto NonNegative(float value) -> float {
     return std::max(Finite(value), 0.0f);
 }
-bool Usable(COM::IEntities& entities, Entity entity) {
+bool Usable(IEntities& entities, Entity entity) {
     return entities.IsAlive(entity) && !entities.Get<Components::PendingDestroy>(entity);
 }
 } // namespace
@@ -54,7 +54,7 @@ auto TranslateSeatIntent(const InputSnapshot& snapshot) noexcept -> SeatIntent {
     }
     return intent;
 }
-auto ReadInput(const COM::IActionContext& input, PlayerSeat seat) -> SeatIntent {
+auto ReadInput(const IActionContext& input, PlayerSeat seat) -> SeatIntent {
     if (!seat.IsValid())
         return {};
     const InputRoutingConfig routing = input.GetRouting();
@@ -86,7 +86,7 @@ auto ReadInput(const COM::IActionContext& input, PlayerSeat seat) -> SeatIntent 
     intent.zoom += padZoom;
     return intent;
 }
-bool Attach(COM::IEntities& entities, Entity entity, const MovementComponent& movement, const ControllerComponent& policy) {
+bool Attach(IEntities& entities, Entity entity, const MovementComponent& movement, const ControllerComponent& policy) {
     if (!Usable(entities, entity))
         return false;
     // Fail closed on a native typed Movement family rather than creating a
@@ -99,14 +99,14 @@ bool Attach(COM::IEntities& entities, Entity entity, const MovementComponent& mo
     }
     return true;
 }
-void Detach(COM::IEntities& entities, Entity entity) {
+void Detach(IEntities& entities, Entity entity) {
     entities.Detach<ControllerComponent>(entity);
     entities.Detach<InputComponent>(entity);
     entities.Detach<MovementComponent>(entity);
     entities.Detach<Components::CharacterMotorComponent>(entity);
     entities.Detach<Components::CharacterMotorStateComponent>(entity);
 }
-void Apply(COM::IEntities& entities, Entity entity, const SeatIntent& intent, float yawDegrees, float dt, bool freeze) {
+void Apply(IEntities& entities, Entity entity, const SeatIntent& intent, float yawDegrees, float dt, bool freeze) {
     if (!std::isfinite(dt) || dt <= 0 || !Usable(entities, entity))
         return;
     auto*       movement = entities.Get<MovementComponent>(entity);
@@ -175,7 +175,7 @@ void Apply(COM::IEntities& entities, Entity entity, const SeatIntent& intent, fl
     };
     entities.Patch<InputComponent>(entity, [&](auto& output) { output = input; });
 }
-void PushProps(COM::IEntities& entities, COM::ISimulation& physics, float dt) {
+void PushProps(IEntities& entities, ISimulation& physics, float dt) {
     if (!std::isfinite(dt) || dt <= 0)
         return;
     // Native policy applied an impulse each fixed tick. Scale by elapsed host
@@ -216,7 +216,7 @@ void PushProps(COM::IEntities& entities, COM::ISimulation& physics, float dt) {
         }
     }
 }
-void Step(COM::IEngine& engine, float dt) {
+void Step(IEngine& engine, float dt) {
     if (!std::isfinite(dt) || dt <= 0)
         return;
     auto&      entities = *engine.Entities();
@@ -235,7 +235,7 @@ void Step(COM::IEngine& engine, float dt) {
     }
     PushProps(entities, *engine.Simulation(), dt);
 }
-void Layer::Stop(COM::IEngine& engine) {
+void Layer::Stop(IEngine& engine) {
     auto& entities = *engine.Entities();
     for (const auto entity: entities.EntitiesWith<ControllerComponent>())
         Detach(entities, entity);

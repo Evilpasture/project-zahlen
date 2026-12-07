@@ -35,7 +35,7 @@ struct RayTracedShadowsTestSuite {
                 return std::unexpected(LightingRTTestError::EngineInitFailed);
             }
 
-            if (!engine->Graphics()->Info().rayTracingSupported) {
+            if (!engine->Graphics()->GetDeviceInfo().rayTracingSupported) {
                 ZHLN::Println("    [SKIP] No raytracing support on this device; nothing to verify for RT shadows.");
                 return {};
             }
@@ -86,7 +86,7 @@ struct RayTracedShadowsTestSuite {
 
             const auto stable = RunStableScene(
                 *engine, 8, "raytraced_shadow_occlusion_and_stability",
-                [&](ZHLN::COM::IEngine& eng) -> bool {
+                [&](ZHLN::IEngine& eng) -> bool {
                     captureFailed = false;
                     auto& reg = *eng.Entities();
 

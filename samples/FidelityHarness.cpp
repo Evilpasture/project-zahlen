@@ -37,6 +37,8 @@
 #include <AssetCooking/RadianceDecoder.hpp>
 #include <Screenshot/Screenshot.hpp>
 #include <Signal/CrashHandler.hpp>
+#include <Assets/AssetLibrary.hpp>
+#include <Assets/EnvironmentSync.hpp>
 #include <Zahlen/COM/AssetTypes.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
@@ -92,13 +94,13 @@ std::atomic<uint32_t> g_validationErrors {0};
 
 // Counts Vulkan validation errors through a sink on the sample's own hub,
 // replacing the old global log observer.
-class FidelityLogSink final: public ZHLN::COM::Implements<FidelityLogSink, ZHLN::COM::ILogger> {
+class FidelityLogSink final: public ZHLN::COM::Implements<FidelityLogSink, ZHLN::ILogger> {
   public:
-    [[nodiscard]] auto IsEnabled(ZHLN::COM::LogSeverity) const noexcept -> bool override {
+    [[nodiscard]] auto IsEnabled(ZHLN::LogSeverity) const noexcept -> bool override {
         return true;
     }
-    void Write(ZHLN::COM::LogSeverity severity, ZHLN::COM::LogSource source, ZHLN::COM::StringView /*message*/) const noexcept override {
-        if (severity == ZHLN::COM::LogSeverity::Error && source.channel == std::string_view {"Vulkan"}) {
+    void Write(ZHLN::LogSeverity severity, ZHLN::WireLogSource source, ZHLN::COM::StringView /*message*/) const noexcept override {
+        if (severity == ZHLN::LogSeverity::Error && source.channel == std::string_view {"Vulkan"}) {
             g_validationErrors.fetch_add(1, std::memory_order::relaxed);
         }
     }
@@ -267,8 +269,8 @@ auto ReadFileBytes(std::string_view path) -> std::optional<std::vector<uint8_t>>
 // `virtualPath` (the resolved model path, unique per asset in the suite), so
 // repeated imports of the same asset and options reuse the same entry.
 uint32_t ImportModel(
-    ZHLN::COM::IEngine&          engine,
-    ZHLN::COM::IAssetFileProvider& files,
+    ZHLN::IEngine&          engine,
+    ZHLN::IAssetFileProvider& files,
     std::span<const uint8_t>     bytes,
     std::string_view             modelPath,
     std::vector<ZHLN::TextureID>& ownedTextures
@@ -286,10 +288,10 @@ uint32_t ImportModel(
         (void) files.UnmountDirectory(std::string_view(mountedDir));
     }
     if (!doc) {
-        ZHLN::COM::Log(engine.Logger(), "'{}' is not a glTF this importer can read.", virtualPath);
+        ZHLN::Log(engine.Logger(), "'{}' is not a glTF this importer can read.", virtualPath);
         return 0;
     }
-    auto asset = ZHLN::GLTF::Upload(*engine.Assets(), *engine.Graphics(), *doc);
+    auto asset = ZHLN::GLTF::Upload(*ZHLN::Assets::EnsureAssetLibrary(engine), *engine.Graphics(), engine.Simulation(), *doc);
     if (!asset) {
         ZHLN::Log<ZHLN::LogSeverity::Error>("'{}' failed to upload.", virtualPath);
         return 0;
@@ -299,7 +301,7 @@ uint32_t ImportModel(
     }
 
     const std::vector<ZHLN::Entity> instances =
-        engine.Assets()->Instantiate(asset->hash, !doc->animations.empty() ? ZHLN::COM::PrefabSpawnFlags::Animate : ZHLN::COM::PrefabSpawnFlags::None);
+        ZHLN::Assets::EnsureAssetLibrary(engine)->Instantiate(asset->hash, !doc->animations.empty() ? ZHLN::PrefabSpawnFlags::Animate : ZHLN::PrefabSpawnFlags::None);
     if (instances.empty()) {
         return 0;
     }
@@ -419,7 +421,7 @@ void SetFidelityCamera(ZHLN::Camera& camera, const FidelityScenario& scenario) {
 // collector reads every frame -- post/GI/environment on the global-settings
 // Hands the conformance settings to the device that owns them: one transition,
 // no per-field write-back.
-void ApplyGraphicsSettings(ZHLN::COM::IEngine& engine, const ZHLN::GraphicsSettings& gfx) {
+void ApplyGraphicsSettings(ZHLN::IEngine& engine, const ZHLN::GraphicsSettings& gfx) {
     engine.Graphics()->ApplySettings(gfx);
 }
 
@@ -427,7 +429,7 @@ void ApplyGraphicsSettings(ZHLN::COM::IEngine& engine, const ZHLN::GraphicsSetti
 // before marking: cleanup compacts the dense arrays the spans view. These are
 // normally data-only lights, but the Engine path also safely releases any
 // owners attached to a light entity.
-void StripSceneLights(ZHLN::COM::IEngine& engine) {
+void StripSceneLights(ZHLN::IEngine& engine) {
     auto&      entities = *engine.Entities();
     const auto lights   = entities.EntitiesWith<ZHLN::Components::LightComponent>();
     const auto suns     = entities.EntitiesWith<ZHLN::Components::SunTagComponent>();
@@ -439,7 +441,7 @@ void StripSceneLights(ZHLN::COM::IEngine& engine) {
     }
     if (!lights.empty() || !suns.empty()) {
         (void) 0;
-        ZHLN::COM::Log(engine.Logger(), "Removed {} light(s) and {} sun tag(s). The panorama is the only light.", lights.size(), suns.size());
+        ZHLN::Log(engine.Logger(), "Removed {} light(s) and {} sun tag(s). The panorama is the only light.", lights.size(), suns.size());
     }
 }
 
@@ -472,7 +474,7 @@ enum class DiagnosticCapture {
     return std::nullopt;
 }
 
-[[nodiscard]] bool ApplyDiagnosticCapture(ZHLN::COM::IEngine& engine, DiagnosticCapture mode) {
+[[nodiscard]] bool ApplyDiagnosticCapture(ZHLN::IEngine& engine, DiagnosticCapture mode) {
     if (mode == DiagnosticCapture::None) {
         return true;
     }
@@ -494,15 +496,15 @@ enum class DiagnosticCapture {
             ZHLN::Log<ZHLN::LogSeverity::Warning>("Diagnostic cannot find a material for an imported mesh.");
             return false;
         }
-        ZHLN::COM::MaterialConfig                    config         = (*matView)->Config();
-        ZHLN::COM::MaterialClearcoatDesc             clearcoat      = (*matView)->Clearcoat();
-        ZHLN::COM::MaterialTransmissionDesc          transmission   = (*matView)->Transmission();
-        ZHLN::COM::MaterialIridescenceDesc           iridescence    = (*matView)->Iridescence();
-        ZHLN::COM::MaterialSheenDesc                 sheen          = (*matView)->Sheen();
-        ZHLN::COM::MaterialAnisotropyDesc            anisotropy     = (*matView)->Anisotropy();
-        ZHLN::COM::MaterialSpecularDesc              specular       = (*matView)->Specular();
-        ZHLN::COM::MaterialBakedLightingDesc         baked          = (*matView)->BakedLighting();
-        ZHLN::COM::MaterialEnvironmentReflectionDesc envRefl        = (*matView)->EnvironmentReflection();
+        ZHLN::MaterialConfig                    config         = (*matView)->Config();
+        ZHLN::Material::Clearcoat             clearcoat      = (*matView)->Clearcoat();
+        ZHLN::Material::Transmission          transmission   = (*matView)->Transmission();
+        ZHLN::Material::Iridescence           iridescence    = (*matView)->Iridescence();
+        ZHLN::Material::Sheen                 sheen          = (*matView)->Sheen();
+        ZHLN::Material::Anisotropy            anisotropy     = (*matView)->Anisotropy();
+        ZHLN::Material::Specular              specular       = (*matView)->Specular();
+        ZHLN::Material::BakedLighting         baked          = (*matView)->BakedLighting();
+        ZHLN::Material::EnvironmentReflection envRefl        = (*matView)->EnvironmentReflection();
         const auto                                   commitMaterial = [&]() {
             (void) renderer.RegisterMaterial(mesh->materialAsset, config, clearcoat, transmission, iridescence, sheen, anisotropy, specular, baked, envRefl);
         };
@@ -514,12 +516,12 @@ enum class DiagnosticCapture {
                     return false;
                 }
             } else if (mode == DiagnosticCapture::TransmissionCoverage) {
-                if (config.alphaMode != ZHLN::COM::AlphaMode::Opaque || config.albedoMap != ZHLN::TextureID {}) {
-                    ZHLN::COM::Log(engine.Logger(), "Transmission coverage requires untextured OPAQUE glass; this material is unsupported.");
+                if (config.alphaMode != ZHLN::AlphaMode::Opaque || config.albedoMap != ZHLN::TextureID {}) {
+                    ZHLN::Log(engine.Logger(), "Transmission coverage requires untextured OPAQUE glass; this material is unsupported.");
                     return false;
                 }
                 config.unlit     = true;
-                config.alphaMode = ZHLN::COM::AlphaMode::Blend;
+                config.alphaMode = ZHLN::AlphaMode::Blend;
                 config.baseColor = {1.0f, 1.0f, 1.0f, 1.0f};
                 commitMaterial();
             } else if (mode == DiagnosticCapture::TransmissionWithoutIridescence) {
@@ -541,10 +543,10 @@ enum class DiagnosticCapture {
 
     if (transmitting == 0 || (mode == DiagnosticCapture::DielectricSpecular && opaque == 0) ||
         (mode == DiagnosticCapture::TransmissionWithoutIridescence && iridescent == 0)) {
-        ZHLN::COM::Log(engine.Logger(), "Diagnostic has no applicable transmitting/opaque/iridescent mesh; refusing an unchanged capture.");
+        ZHLN::Log(engine.Logger(), "Diagnostic has no applicable transmitting/opaque/iridescent mesh; refusing an unchanged capture.");
         return false;
     }
-    ZHLN::COM::Log(engine.Logger(), "Diagnostic: {} transmitting, {} black-albedo opaque, {} iridescent mesh(es).", transmitting, opaque, iridescent);
+    ZHLN::Log(engine.Logger(), "Diagnostic: {} transmitting, {} black-albedo opaque, {} iridescent mesh(es).", transmitting, opaque, iridescent);
     return true;
 }
 
@@ -674,12 +676,12 @@ auto main(int argc, char* argv[]) -> int {
     auto fidelitySink = ZHLN::COM::Ref<FidelityLogSink>::Adopt(new (std::nothrow) FidelityLogSink());
     // The hub carries the run's level, so --quiet/--verbose reach it, and the
     // engine receives the same hub below: one pipeline, one level, one format.
-    auto fidelityHub = ZHLN::COM::CreateLogger(engineConfig.logLevel);
+    auto fidelityHub = ZHLN::CreateLogger(engineConfig.logLevel);
     if (fidelityHub)
         (void) (*fidelityHub)->AddSink(fidelitySink.Get());
 
     ZHLN::Platform::Init();
-    auto engineRes = ZHLN::COM::CreateEngine(engineConfig, fidelityHub ? fidelityHub->Get() : nullptr);
+    auto engineRes = ZHLN::CreateEngine(engineConfig, fidelityHub ? fidelityHub->Get() : nullptr);
     if (!engineRes) {
         std::println(stderr, "Failed to initialize Engine: {}", engineRes.error());
         return EXIT_FAILURE;
@@ -701,13 +703,13 @@ auto main(int argc, char* argv[]) -> int {
 
     ZHLN::Animation::Context animCtx {};
 
-    ZHLN::COM::Log(
+    ZHLN::Log(
         engine->Logger(), "'{}': model='{}', lighting='{}', {}x{}, orbit(theta={:.1f}, phi={:.1f}, radius={:.3f}), fov={:.1f}.",
         scenario.name.empty() ? std::string_view {"(untitled)"} : std::string_view {scenario.name}, scenario.model, scenario.lighting,
         scenario.dimensions.width, scenario.dimensions.height, scenario.orbit.theta, scenario.orbit.phi, scenario.orbit.radius, scenario.verticalFov
     );
     if (!scenario.lighting.empty()) {
-        ZHLN::COM::Log(engine->Logger(), "Radiance '{}' (skybox {}).", scenario.lighting, scenario.renderSkybox);
+        ZHLN::Log(engine->Logger(), "Radiance '{}' (skybox {}).", scenario.lighting, scenario.renderSkybox);
     }
 
     // The harness owns the camera. Nothing else drives it: the freecam layer is
@@ -724,7 +726,7 @@ auto main(int argc, char* argv[]) -> int {
     // ambient scale defaults to 1:1; --no-aa is only for unfiltered A/B captures.
     const ZHLN::GraphicsSettings settings = MakeConformanceSettings(config.ambientScale, config.noAA);
     ApplyGraphicsSettings(*engine, settings);
-    ZHLN::COM::Log(engine->Logger(), "Antialiasing: {}.", config.noAA ? "none (--no-aa)" : "SMAA (spatial)");
+    ZHLN::Log(engine->Logger(), "Antialiasing: {}.", config.noAA ? "none (--no-aa)" : "SMAA (spatial)");
 
     // The environment is an ECS key, not a renderer-side file load. Decode
     // the scenario's raw HDR/JPEG (or cooked ZRD1/ZRD2) through the optional
@@ -733,7 +735,7 @@ auto main(int argc, char* argv[]) -> int {
     // image. Preflight here: Engine::Tick does not surface all render errors.
     if (!scenario.lighting.empty()) {
         if (scenario.lighting.size() > ZHLN::String256::kMaxTextLength) {
-            ZHLN::COM::Log(engine->Logger(), "Lighting path exceeds {} characters.", ZHLN::String256::kMaxTextLength);
+            ZHLN::Log(engine->Logger(), "Lighting path exceeds {} characters.", ZHLN::String256::kMaxTextLength);
             return EXIT_FAILURE;
         }
         auto  decoded = [&]() -> std::expected<ZHLN::EnvironmentImage, ZHLN::AssetCooking::RadianceAssetError> {
@@ -759,7 +761,7 @@ auto main(int argc, char* argv[]) -> int {
             ZHLN::Log<ZHLN::LogSeverity::Error>("Cannot decode lighting '{}': {}", scenario.lighting, decoded.error());
             return EXIT_FAILURE;
         }
-        const ZHLN::COM::EnvironmentImageCacheInfo cacheInfo {
+        const ZHLN::EnvironmentImageCacheInfo cacheInfo {
             .key          = {scenario.lighting.data(), scenario.lighting.size()},
             .extent       = {decoded->width, decoded->height},
             .rgba         = decoded->rgba,
@@ -767,7 +769,7 @@ auto main(int argc, char* argv[]) -> int {
             .sun          = decoded->hasSun ? ZHLN::COM::Option<ZHLN::EnvironmentSun>(decoded->sun) : ZHLN::COM::Option<ZHLN::EnvironmentSun> {},
             .contentHash  = decoded->contentHash,
         };
-        if (!engine->Assets()->CacheEnvironmentImage(ZHLN::COM::InChain(cacheInfo))) {
+        if (!ZHLN::Assets::EnsureAssetLibrary(*engine)->CacheEnvironmentImage(ZHLN::COM::InChain(cacheInfo))) {
             ZHLN::Log<ZHLN::LogSeverity::Error>("Lighting '{}' has invalid pixel dimensions or data.", scenario.lighting);
             return EXIT_FAILURE;
         }
@@ -777,6 +779,7 @@ auto main(int argc, char* argv[]) -> int {
         env.source.assign(scenario.lighting);
         env.renderSkybox = scenario.renderSkybox;
         engine->Entities()->Spawn(std::move(env));
+        (void)ZHLN::Assets::SyncEnvironment(*engine);
     }
 
     bool       cameraValid = false;
@@ -787,7 +790,7 @@ auto main(int argc, char* argv[]) -> int {
                       std::isfinite(camera.yaw.value) && std::isfinite(camera.pitch.value);
     });
     if (!hasCamera) {
-        ZHLN::COM::LoggerView {engine->Logger()}.Warn("No main camera entity for '{}'; refusing an empty capture.", scenario.name);
+        ZHLN::LoggerView {engine->Logger()}.Warn("No main camera entity for '{}'; refusing an empty capture.", scenario.name);
         return EXIT_FAILURE;
     }
     if (!cameraValid) {
@@ -810,7 +813,7 @@ auto main(int argc, char* argv[]) -> int {
     }
     std::vector<ZHLN::TextureID> ownedTextures;
     if (ImportModel(*engine, *hostAssets, *modelBytes, scenario.model, ownedTextures) == 0) {
-        ZHLN::COM::Log(engine->Logger(), "Model import produced no geometry; nothing to render.");
+        ZHLN::Log(engine->Logger(), "Model import produced no geometry; nothing to render.");
         return EXIT_FAILURE;
     }
     // Defensively remove any scene lights: neither the model nor the default
@@ -840,7 +843,7 @@ auto main(int argc, char* argv[]) -> int {
         }
     }
     if (!engine->IsRunning()) {
-        ZHLN::COM::Log(engine->Logger(), "Render host stopped before capture.");
+        ZHLN::Log(engine->Logger(), "Render host stopped before capture.");
         return EXIT_FAILURE;
     }
     if (const uint32_t errors = g_validationErrors.load(std::memory_order::relaxed); errors != 0) {
@@ -866,13 +869,13 @@ auto main(int argc, char* argv[]) -> int {
     const bool                 outputKeepsAlpha = std::string_view(config.outputPath).ends_with(".pam");
     const std::vector<uint8_t> encoded          = ZHLN::Netpbm::EncodePPM(*capture, outputKeepsAlpha);
     if (encoded.empty()) {
-        ZHLN::COM::Log(engine->Logger(), "Capture produced no encodable pixels.");
+        ZHLN::Log(engine->Logger(), "Capture produced no encodable pixels.");
         return EXIT_FAILURE;
     }
     if (!WriteBytes(config.outputPath, encoded)) {
         return EXIT_FAILURE;
     }
 
-    ZHLN::COM::Log(engine->Logger(), "Wrote {} ({}x{}, {} bytes).", config.outputPath, capture->extent.width, capture->extent.height, encoded.size());
+    ZHLN::Log(engine->Logger(), "Wrote {} ({}x{}, {} bytes).", config.outputPath, capture->extent.width, capture->extent.height, encoded.size());
     return EXIT_SUCCESS;
 }

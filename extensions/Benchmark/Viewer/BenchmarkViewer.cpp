@@ -305,7 +305,7 @@ struct Viewer::Impl {
     float      telemetryWidth   = kTelemetryWidthDefault;
     float      telemetryContent = kTelemetryWidthDefault - (kPanelPadding * 2.0f);
 
-    void BuildTableStyles(ZHLN::COM::IEngine& engine, std::span<const FrameStageRow> gpu, std::span<const FrameStageRow> cpu);
+    void BuildTableStyles(ZHLN::IEngine& engine, std::span<const FrameStageRow> gpu, std::span<const FrameStageRow> cpu);
 
     // The per-character advance at another size, from the one the table measured
     // off the atlas: a line measured at the wrong size is a line that either
@@ -336,7 +336,7 @@ struct Viewer::Impl {
     const FontAtlas* atlas = nullptr;
 
     void DrawBenchmarkPanel(GUI::Frame& ui);
-    void DrawTelemetryPanel(GUI::Frame& ui, ZHLN::COM::IEngine& engine);
+    void DrawTelemetryPanel(GUI::Frame& ui, ZHLN::IEngine& engine);
 
     // The machine under the frames: CPU usage and clock (machine-wide, then
     // every core as a cell), and the GPU's utilization and clock. Reads the
@@ -380,7 +380,7 @@ void Viewer::Impl::Advance() noexcept {
     }
 }
 
-void Viewer::Impl::BuildTableStyles(ZHLN::COM::IEngine& engine, std::span<const FrameStageRow> gpu, std::span<const FrameStageRow> cpu) {
+void Viewer::Impl::BuildTableStyles(ZHLN::IEngine& engine, std::span<const FrameStageRow> gpu, std::span<const FrameStageRow> cpu) {
     // The atlas the Context will draw with, so the columns are sized against the
     // font that is actually on screen rather than a guess at its metrics.
     const ZHLN::FontAtlas* fontAtlas = atlas;
@@ -911,7 +911,7 @@ void Viewer::Impl::ToggleCapture() {
     ZHLN::Log<ZHLN::LogSeverity::Warning>("telemetry capture could not be started; running without it.");
 }
 
-void Viewer::Impl::DrawTelemetryPanel(GUI::Frame& ui, ZHLN::COM::IEngine& engine) {
+void Viewer::Impl::DrawTelemetryPanel(GUI::Frame& ui, ZHLN::IEngine& engine) {
     const FrameTelemetrySnapshot&        stats    = telemetry.Snapshot();
     SystemTelemetry&                     system   = telemetry.System();
     const std::span<const float>         chart    = telemetry.ChartSamples();
@@ -1049,7 +1049,7 @@ Viewer::Viewer(): m_impl(std::make_unique<Impl>()) {
 
 Viewer::~Viewer() = default;
 
-void Viewer::Attach(ZHLN::COM::IEngine& engine, size_t initialEntities) {
+void Viewer::Attach(ZHLN::IEngine& engine, size_t initialEntities) {
     m_impl->frameTicked     = false;
     m_impl->gpuNameTaken    = false;
     m_impl->pendingEntities = initialEntities;
@@ -1063,16 +1063,16 @@ void Viewer::Attach(ZHLN::COM::IEngine& engine, size_t initialEntities) {
 
     m_impl->benchmark = std::make_unique<LogicBenchmark>();
     if (!m_impl->benchmark->Initialize(initialEntities)) {
-        ZHLN::COM::LoggerView {engine.Logger()}.Error("the benchmark world failed to initialize, so there is nothing to draw.");
+        ZHLN::LoggerView {engine.Logger()}.Error("the benchmark world failed to initialize, so there is nothing to draw.");
         m_impl->benchmark.reset();
         return;
     }
 
     m_impl->frameClock.Reset();
-    ZHLN::COM::Log(engine.Logger(), "viewer attached to the engine: {} entities, panel {}.", initialEntities, m_impl->visible ? "shown" : "hidden");
+    ZHLN::Log(engine.Logger(), "viewer attached to the engine: {} entities, panel {}.", initialEntities, m_impl->visible ? "shown" : "hidden");
 }
 
-void Viewer::Tick(ZHLN::COM::IEngine& engine) {
+void Viewer::Tick(ZHLN::IEngine& engine) {
     const uint64_t frameId = engine.CurrentFrame();
     if (m_impl->frameTicked && frameId == m_impl->lastFrameId) {
         return; // this engine frame has been ticked already: one frame, one sample
@@ -1089,7 +1089,7 @@ void Viewer::Tick(ZHLN::COM::IEngine& engine) {
     // actually appears, so a host that ticked before its device was up is still
     // matched on the frame it comes up.
     if (!m_impl->gpuNameTaken) {
-        const auto graphicsInfo = engine.Graphics()->Info();
+        const auto graphicsInfo = engine.Graphics()->GetDeviceInfo();
         if (const std::string_view device = graphicsInfo.gpuName; !device.empty()) {
             m_impl->gpuNameTaken = true;
             m_impl->telemetry.SetGpuNameHint(device);
@@ -1111,7 +1111,7 @@ void Viewer::Tick(ZHLN::COM::IEngine& engine) {
     }
 }
 
-void Viewer::DrawPanel(GUI::Frame& ui, ZHLN::COM::IEngine& engine) {
+void Viewer::DrawPanel(GUI::Frame& ui, ZHLN::IEngine& engine) {
     if (m_impl->benchmark == nullptr) {
         Attach(engine, m_impl->pendingEntities);
     }
@@ -1121,12 +1121,12 @@ void Viewer::DrawPanel(GUI::Frame& ui, ZHLN::COM::IEngine& engine) {
     }
 }
 
-void Viewer::DrawTelemetryPanel(GUI::Frame& ui, ZHLN::COM::IEngine& engine) {
+void Viewer::DrawTelemetryPanel(GUI::Frame& ui, ZHLN::IEngine& engine) {
     Tick(engine);
     m_impl->DrawTelemetryPanel(ui, engine);
 }
 
-void Viewer::DrawPanels(GUI::Frame& ui, ZHLN::COM::IEngine& engine) {
+void Viewer::DrawPanels(GUI::Frame& ui, ZHLN::IEngine& engine) {
     if (m_impl->benchmark == nullptr) {
         Attach(engine, m_impl->pendingEntities);
     }

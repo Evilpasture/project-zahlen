@@ -15,7 +15,6 @@
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
-#include <Zahlen/COM/PluginServices.hpp>
 #include <cstring>
 #include <new>
 #include <span>
@@ -55,30 +54,30 @@ using namespace ZHLN;
     return opts;
 }
 
-class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::ISvgRasterizer> {
+class SvgPlugin final : public COM::Implements<SvgPlugin, IAppLayer, SVG::ISvgRasterizer> {
   public:
     explicit SvgPlugin(const SVG::Options& options)
         : _rasterizer(options) {}
 
     // --- COM::IAppLayer ------------------------------------------------------
 
-    auto OnStart(COM::IEngine*) noexcept -> COM::Result<void> override {
+    auto OnStart(IEngine*) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnBeforeRender(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnBeforeRender(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    void OnStop(COM::IEngine*) noexcept override {}
+    void OnStop(IEngine*) noexcept override {}
 
     // --- SVG::ISvgRasterizer -------------------------------------------------
 
@@ -97,7 +96,7 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
         return doc->NativeSize();
     }
 
-    auto MeasureVirtualFile(COM::IAssetFileProvider* files, COM::StringView virtualPath) const noexcept -> COM::Result<SVG::Size, SVG::Error> override {
+    auto MeasureVirtualFile(IAssetFileProvider* files, COM::StringView virtualPath) const noexcept -> COM::Result<SVG::Size, SVG::Error> override {
         if (files == nullptr) {
             return SVG::Error::InvalidArgument;
         }
@@ -111,7 +110,7 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
         return doc->NativeSize();
     }
 
-    auto RasterizeDataRaw(
+    auto RasterizeDataBuffer(
         COM::Span<const uint8_t> svg,
         uint32_t                 width,
         uint32_t                 height,
@@ -135,8 +134,8 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
         return view;
     }
 
-    auto RasterizeVirtualFileRaw(
-        COM::IAssetFileProvider* files,
+    auto RasterizeVirtualFileBuffer(
+        IAssetFileProvider* files,
         COM::StringView     virtualPath,
         uint32_t            width,
         uint32_t            height,
@@ -164,8 +163,7 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
     }
 
     auto UploadDataTexture(
-        COM::IGraphicsDevice*    graphics,
-        COM::StringView          name,
+        IGraphicsDevice*    graphics,
         COM::Span<const uint8_t> svg,
         uint32_t                 width,
         uint32_t                 height,
@@ -181,8 +179,11 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
         if (!raster) {
             return raster.error();
         }
-        const auto created =
-            graphics->CreateNamedTexture(name, Extent2D {raster->width, raster->height}, std::as_bytes(std::span(raster->pixels)), isSRGB);
+        const auto created = graphics->CreateTexture(
+            Extent2D {raster->width, raster->height},
+            raster->pixels,
+            isSRGB ? TextureFormat::RGBA8_SRGB : TextureFormat::RGBA8_UNorm
+        );
         if (!created.HasValue()) {
             // The device refused the upload; that is this seam's only opinion
             // about the GPU, and the raster itself was fine.
@@ -192,14 +193,13 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
     }
 
     auto UploadVirtualTexture(
-        COM::IGraphicsDevice* graphics,
-        COM::IAssetFileProvider* files,
-        COM::StringView       name,
-        COM::StringView       virtualPath,
-        uint32_t              width,
-        uint32_t              height,
-        SVG::FitMode          fit,
-        bool                  isSRGB
+        IGraphicsDevice*    graphics,
+        IAssetFileProvider* files,
+        COM::StringView          virtualPath,
+        uint32_t                 width,
+        uint32_t                 height,
+        SVG::FitMode             fit,
+        bool                     isSRGB
     ) const noexcept -> COM::Result<TextureID, SVG::Error> override {
         if (graphics == nullptr || files == nullptr) {
             return SVG::Error::InvalidArgument;
@@ -213,8 +213,11 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
         if (!raster) {
             return raster.error();
         }
-        const auto created =
-            graphics->CreateNamedTexture(name, Extent2D {raster->width, raster->height}, std::as_bytes(std::span(raster->pixels)), isSRGB);
+        const auto created = graphics->CreateTexture(
+            Extent2D {raster->width, raster->height},
+            raster->pixels,
+            isSRGB ? TextureFormat::RGBA8_SRGB : TextureFormat::RGBA8_UNorm
+        );
         if (!created.HasValue()) {
             return SVG::Error::UploadFailed;
         }
@@ -231,15 +234,10 @@ namespace ZHLN::COM {
 
 ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
     ZHLN::SVG::PluginConfig parsed {};
-    [[maybe_unused]] PluginServices services {};
-    const auto              checked = DispatchInChain<ZHLN::SVG::PluginConfig, PluginServices>(
+    const auto              checked = DispatchInChain<ZHLN::SVG::PluginConfig>(
         config,
-        [&]<typename T>(const T& value) noexcept {
-            if constexpr (std::is_same_v<T, PluginServices>) {
-                services = value;
-            } else {
-                parsed = value;
-            }
+        [&](const ZHLN::SVG::PluginConfig& value) noexcept {
+            parsed = value;
         });
     if (!checked.HasValue()) {
         return checked.Error();

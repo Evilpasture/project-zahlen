@@ -12,7 +12,6 @@
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
-#include <Zahlen/COM/PluginServices.hpp>
 #include <new>
 #include <string>
 #include <utility>
@@ -22,33 +21,33 @@ namespace {
 
 using namespace ZHLN;
 
-class DiscordPlugin final : public COM::Implements<DiscordPlugin, COM::IAppLayer, Discord::IPresenceClient> {
+class DiscordPlugin final : public COM::Implements<DiscordPlugin, IAppLayer, Discord::IPresenceClient> {
   public:
     DiscordPlugin(std::string applicationId, bool autoStart)
         : _client(std::move(applicationId)), _autoStart(autoStart) {}
 
     // --- COM::IAppLayer ------------------------------------------------------
 
-    auto OnStart(COM::IEngine*) noexcept -> COM::Result<void> override {
+    auto OnStart(IEngine*) noexcept -> COM::Result<void> override {
         if (_autoStart) {
             return Start();
         }
         return COM::Success;
     }
 
-    auto OnTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnBeforeRender(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnBeforeRender(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    void OnStop(COM::IEngine*) noexcept override {
+    void OnStop(IEngine*) noexcept override {
         _client.Stop();
     }
 
@@ -107,15 +106,10 @@ namespace ZHLN::COM {
 
 ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
     ZHLN::Discord::PluginConfig parsed {};
-    [[maybe_unused]] PluginServices services {};
-    const auto                  checked = DispatchInChain<ZHLN::Discord::PluginConfig, PluginServices>(
+    const auto                  checked = DispatchInChain<ZHLN::Discord::PluginConfig>(
         config,
-        [&]<typename T>(const T& value) noexcept {
-            if constexpr (std::is_same_v<T, PluginServices>) {
-                services = value;
-            } else {
-                parsed = value;
-            }
+        [&](const ZHLN::Discord::PluginConfig& value) noexcept {
+            parsed = value;
         });
     if (!checked.HasValue()) {
         return checked.Error();

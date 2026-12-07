@@ -13,11 +13,11 @@
 
 #include <type_traits>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 
 static_assert(std::is_standard_layout_v<ZHLN::CullingStats> && std::is_trivially_copyable_v<ZHLN::CullingStats>);
 
-struct IState : IObject {
+struct IState : COM::IObject {
     [[nodiscard]] virtual ZHLN::CullingStats CullingStats() const noexcept = 0;
     virtual void                             ResetCullingStats() noexcept = 0;
     virtual void                             SetCullingEnabled(bool enabled) noexcept = 0;
@@ -31,6 +31,6 @@ protected:
     ~IState() = default;
 };
 
-static_assert(AuditInterfaceABI<IState>(), "IState violates the COM ABI rules.");
+static_assert(COM::AuditInterfaceABI<IState>(), "IState violates the COM ABI rules.");
 
-} // namespace ZHLN::COM
+} // namespace ZHLN

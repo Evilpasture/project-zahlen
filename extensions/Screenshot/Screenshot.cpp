@@ -17,7 +17,7 @@
 #include <string_view>
 #include <vector>
 
-auto ZHLN::Screenshot::CaptureBuffer::Read(COM::IGraphicsDevice& graphics, Extent2D extent)
+auto ZHLN::Screenshot::CaptureBuffer::Read(IGraphicsDevice& graphics, Extent2D extent)
     -> std::expected<const CapturedFrame*, Error> {
     _frame.extent = {};
     _frame.metrics = {};
@@ -25,7 +25,7 @@ auto ZHLN::Screenshot::CaptureBuffer::Read(COM::IGraphicsDevice& graphics, Exten
     if (!texels || texels > _frame.pixels.max_size() / 8) return std::unexpected(Error::InvalidArgument);
     auto captured = graphics.CaptureFrame();
     if (!captured.has_value()) return std::unexpected(Error::ReadFailed);
-    const COM::CaptureInfo     info   = (*captured)->Info();
+    const CaptureInfo     info   = (*captured)->Info();
     const COM::Span<const uint8_t> pixels = (*captured)->Pixels();
     if (pixels.size != info.byteCount || pixels.size > _frame.pixels.max_size())
         return std::unexpected(Error::InvalidArgument);
@@ -65,11 +65,11 @@ auto ZHLN::Screenshot::WritePNG(std::string_view path, const ZHLN::CapturedFrame
     return ZHLN::Image::WritePNG(path, rgb, frame.extent.width, frame.extent.height, 3).has_value();
 }
 
-void ZHLN::Screenshot::CaptureLayer::Start(COM::IEngine&) noexcept {
+void ZHLN::Screenshot::CaptureLayer::Start(IEngine&) noexcept {
     if (_outcome != nullptr) *_outcome = {};
 }
 
-void ZHLN::Screenshot::CaptureLayer::AfterTick(COM::IEngine& engine) {
+void ZHLN::Screenshot::CaptureLayer::AfterTick(IEngine& engine) {
     if (_outcome == nullptr || _outcome->Attempted()) return;
     const std::string_view path = _boundPath != nullptr ? std::string_view(*_boundPath) : std::string_view(_path);
     if (path.empty()) return;

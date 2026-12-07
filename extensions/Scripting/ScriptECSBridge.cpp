@@ -5,7 +5,7 @@
 #include <Scripting/ScriptBinderRegistry.hpp>
 
 namespace ZHLN {
-ScriptECSBridge::ScriptECSBridge(COM::IEntities& entities): m_inspection(entities) {
+ScriptECSBridge::ScriptECSBridge(IEntities& entities): m_inspection(entities) {
     RegisterCoreScriptTypes();
     m_inspection.RegisterSceneComponents(true);
 }

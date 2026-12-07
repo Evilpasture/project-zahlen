@@ -7,6 +7,7 @@
 // vertex/fragment shaders, which testing the imported Material alone cannot.
 
 #include <Zahlen/Math/Angles.hpp>
+#include <Toolkit/Graphics/MeshUpload.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/COM/IEntities.hpp>
@@ -94,7 +95,7 @@ constexpr std::array kSampleUV {
     return rgba;
 }
 
-[[nodiscard]] auto MakePanel(ZHLN::COM::IGraphicsDevice& rc, uint32_t column) -> ZHLN::MeshID {
+[[nodiscard]] auto MakePanel(ZHLN::IGraphicsDevice& rc, uint32_t column) -> ZHLN::MeshBuffers {
     std::array<ZHLN::VertexPosition, 4> positions {{
         {{-0.45f, 0.45f, 0.0f}}, {{-0.45f, -0.45f, 0.0f}},
         {{0.45f, -0.45f, 0.0f}}, {{0.45f, 0.45f, 0.0f}}
@@ -113,11 +114,11 @@ constexpr std::array kSampleUV {
     constexpr std::array<uint32_t, 6> indices {0, 1, 2, 0, 2, 3};
     return ZHLN::Test::Scene::UploadMesh(
         rc,
-        ZHLN::COM::MeshStreamsDesc::Indexed32(
-            ZHLN::COM::Span<const ZHLN::VertexPosition>(positions.data(), positions.size()),
-            ZHLN::COM::Span<const uint32_t>(indices.data(), indices.size()),
-            ZHLN::COM::Span<const ZHLN::VertexTangentFrame>(frames.data(), frames.size()),
-            ZHLN::COM::Span<const ZHLN::VertexSurface>(surfaces.data(), surfaces.size())
+        ZHLN::MeshUpload::Streams::Indexed32(
+            std::span<const ZHLN::VertexPosition>(positions.data(), positions.size()),
+            std::span<const uint32_t>(indices.data(), indices.size()),
+            std::span<const ZHLN::VertexTangentFrame>(frames.data(), frames.size()),
+            std::span<const ZHLN::VertexSurface>(surfaces.data(), surfaces.size())
         )
     );
 }
@@ -173,13 +174,12 @@ struct TextureTransformsTestSuite {
             constexpr std::array<std::string_view, 3> materialKeys {"uv_transform_0_mat", "uv_transform_1_mat", "uv_transform_sample_mat"};
             std::array<ZHLN::MaterialID, 3> registeredMaterials {};
             size_t registeredCount = 0;
-            std::array<std::pair<ZHLN::AssetID, ZHLN::MeshID>, 3> registeredMeshes {};
+            std::array<ZHLN::MeshBuffers, 3> ownedMeshes {};
             size_t meshCount = 0;
             ZHLN::defer _([&] {
                 engine->ClearScene();
                 for (size_t i = 0; i < meshCount; ++i) {
-                    rc.UnregisterMesh(registeredMeshes[i].first);
-                    rc.DestroyMesh(registeredMeshes[i].second);
+                    ZHLN::MeshUpload::Destroy(rc, ownedMeshes[i]);
                 }
                 for (size_t i = 0; i < registeredCount; ++i) {
                     rc.UnregisterMaterial(registeredMaterials[i]);
@@ -188,13 +188,13 @@ struct TextureTransformsTestSuite {
             });
 
             for (uint32_t column = 0; column < 3; ++column) {
-                const ZHLN::COM::MaterialConfig desc {
+                const ZHLN::MaterialConfig desc {
                     .metallic = 0.0f, .roughness = 1.0f, .albedoMap = texture, .doubleSided = true
                 };
                 const auto materialID = ZHLN::HashMaterialID(materialKeys[column]);
                 bool       regMat     = false;
                 if (column != 2) {
-                    const std::array<ZHLN::COM::MaterialSlotTransform, 1> xforms {{
+                    const std::array<ZHLN::MaterialSlotTransform, 1> xforms {{
                         {
                             .slot      = ZHLN::MaterialTextureSlot::Albedo,
                             .transform = {.offset = {0.705f, 0.285f}, .scale = {0.35f, 0.35f}, .rotation = 1.57079637f, .texCoord = column}
@@ -207,20 +207,18 @@ struct TextureTransformsTestSuite {
                 if (!regMat) return std::unexpected(TextureTransformError::ResourceCreationFailed);
                 registeredMaterials[registeredCount++] = materialID;
 
-                ZHLN::MeshID mesh = MakePanel(rc, column);
-                if (!mesh.IsValid()) {
-                    rc.DestroyMesh(mesh);
+                ZHLN::MeshBuffers mesh = MakePanel(rc, column);
+                if (!mesh.Valid()) {
+                    ZHLN::MeshUpload::Destroy(rc, mesh);
                     return std::unexpected(TextureTransformError::ResourceCreationFailed);
                 }
-                const auto meshID = ZHLN::HashAssetID(meshKeys[column]);
-                rc.RegisterMesh(meshID, mesh);
-                registeredMeshes[meshCount++] = {meshID, mesh};
+                ownedMeshes[meshCount++] = mesh;
                 const ZHLN::FVec3 offset{kPanelX[column], 0.0f, 0.0f};
                 const auto world = ZHLN::CreateTranslation(offset);
                 reg.Spawn(
                     ZHLN::Components::TransformComponent {.position = offset},
                     ZHLN::Components::WorldTransformComponent {.world = world, .previous = world},
-                    ZHLN::Components::MeshComponent {.meshAsset = meshID, .materialAsset = materialID, .cullRadius = 1.0f}
+                    ZHLN::Components::MeshComponent {.buffers = mesh, .materialAsset = materialID, .cullRadius = 1.0f}
                 );
             }
 

@@ -40,7 +40,7 @@ set_target_properties(zahlen_application PROPERTIES
 # the host's provider lives: whoever includes it needs the archive's headers, and
 # the engine SDK no longer carries them.
 target_link_libraries(zahlen_application
-    PUBLIC zahlen_engine zahlen_command_line zahlen_filesystem
+    PUBLIC zahlen_engine zahlen_toolkit zahlen_command_line zahlen_filesystem
     PRIVATE zahlen_host_runner zahlen_screenshot zahlen_warnings
 )
 target_include_directories(zahlen_application

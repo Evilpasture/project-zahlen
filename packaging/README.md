@@ -52,19 +52,25 @@ derived from the same inputs as the ABI hash.
 | Signal | Signal | Engine |
 | Screenshot | Screenshot + `libzahlen_plugin_screenshot.so` + manifest | Engine, Image |
 | HostRunner | HostRunner | Engine, CommandLine, Signal |
-| Application | Application | Engine, CommandLine, HostRunner, Screenshot, FileSystem |
+| Toolkit | Toolkit (header-only `<Toolkit/...>`: ECS, Geometry, Graphics, SceneSpawn, Services) | Engine |
+| Application | Application | Engine, Toolkit, CommandLine, HostRunner, Screenshot, FileSystem |
 | UI | UI (`GUI::Context`, `HostUI`, embedded default font) | Engine |
 | UISchema | UISchema | Engine, UI |
-| Serialization | Serialization | Engine, UISchema, system simdjson |
-| GLTF | GLTF + `libzahlen_plugin_gltf.so` + manifest | Engine, Serialization, Image, FileSystem |
+| Meshlet | Meshlet (`AssetCooking/Meshlet*.hpp`, vendored meshoptimizer subset) | Engine, Toolkit |
+| Assets | Assets + `libzahlen_plugin_assets.so` + manifest | Engine, Toolkit, Meshlet |
+| Scene | Scene + `libzahlen_plugin_scene.so` + manifest | Engine, Toolkit |
+| Serialization | Serialization | Engine, UISchema, Scene, system simdjson |
+| GLTF | GLTF + `libzahlen_plugin_gltf.so` + manifest | Engine, Toolkit, Meshlet, Serialization, Image, FileSystem |
+| BSP | BSP + `libzahlen_plugin_bsp.so` + manifest | Engine, Toolkit, Scene, FileSystem, Image |
 | Netpbm | Netpbm (header-only) | Engine |
-| Terrain | Terrain + `libzahlen_plugin_terrain.so` + manifest | Engine |
-| VFX | VFX + `libzahlen_plugin_vfx.so` + manifest | Engine |
+| Terrain | Terrain + `libzahlen_plugin_terrain.so` + manifest | Engine, Toolkit |
+| VFX | VFX + `libzahlen_plugin_vfx.so` + manifest | Engine, Toolkit |
 | FreeCam | FreeCam + `libzahlen_plugin_freecam.so` + manifest | Engine |
 | Camera | Camera | Engine |
 | CharacterController | CharacterController + `libzahlen_plugin_character_controller.so` + manifest | Engine |
 | AnimationControls | AnimationControls | Engine |
 | Animation | Animation + `libzahlen_plugin_animation.so` + manifest | Engine, AnimationControls, CharacterController, Camera, FreeCam |
+| AssetCooking | AssetCooking (image/radiance/mesh/anim/font/pak codecs) | Engine, Image, FileSystem, Meshlet |
 | Cooker | zcook (installed as `bin/zcook`) | Engine |
 
 All targets use the `Zahlen::` namespace. The `Requires` column is what the
@@ -100,27 +106,30 @@ configure their own library search paths.
 
 `ZahlenEngine` ships a **single** shared library (`libzahlen_engine.so`) and the
 stripped public COM/Core headers; `ZahlenCooker` ships `bin/zcook`. Every
-optional extension and plugin (`FileSystem`, `Application`, `HostRunner`, `UI`,
-`CommandLine`, `Signal`, `Image`, `GLTF`, `Scene`, `Serialization`, `Fonts`,
-`UISchema`, `Screenshot`, `Netpbm`, `FreeCam`, `Camera`, `CharacterController`,
-`AnimationControls`, `Animation`, `Terrain`, `VFX`, `Widgets`, `Console`,
-`Editor`, `Benchmark`, `BenchmarkViewer`, `Scripting`, `Lua`) ships as a
+optional extension and plugin (`FileSystem`, `Toolkit`, `Application`,
+`HostRunner`, `UI`, `CommandLine`, `Signal`, `Image`, `Meshlet`, `Assets`,
+`GLTF`, `BSP`, `Scene`, `Serialization`, `Fonts`, `UISchema`, `Screenshot`,
+`Netpbm`, `FreeCam`, `Camera`, `CharacterController`, `AnimationControls`,
+`Animation`, `Terrain`, `VFX`, `Widgets`, `Console`, `Editor`, `Benchmark`,
+`BenchmarkViewer`, `Scripting`, `Lua`, `AssetCooking`) ships as a
 relocatable **source/header package** under `share/zahlen/src/<pkg>` — zero
-prebuilt `.a` archives and zero compiler-specific module BMIs. `ZahlenFreeCam`
-and `ZahlenScreenshot` additionally ship dynamically loadable `COM::IAppLayer`
-shared libraries (`lib/zahlen/plugins/libzahlen_plugin_{freecam,screenshot}.so`,
-exporting `ZHLN::COM::CreateAppLayer` and its ABI witness) for `App::LoadPlugin`,
-`App::TryLoadPlugin`, and `--plugin`. Consumers compile
+prebuilt `.a` archives and zero compiler-specific module BMIs. Plugin packages
+(`Assets`, `Scene`, `GLTF`, `BSP`, `Terrain`, `VFX`, `FreeCam`, `Screenshot`,
+`CharacterController`, `Animation`) additionally ship dynamically loadable
+`COM::IAppLayer` shared libraries (`lib/zahlen/plugins/libzahlen_plugin_<name>.so`,
+exporting `ZHLN::COM::CreateAppLayerRaw` and its ABI witness) and manifests for
+`App::LoadPlugin`, `App::TryLoadPlugin`, and `--plugin`. Consumers compile
 those sources with their own compiler release, flags, and build type (`Debug`,
 `RelWithDebInfo`, or `Release`) directly against the single Release
 `libzahlen_engine.so`.
 
-Jolt Physics, Vulkan/volk/VMA, miniaudio, meshoptimizer, SPIRV-Reflect,
-and vendored GLFW/zstd archives are completely sealed inside
-`libzahlen_engine.so` via hidden visibility presets, `-Wl,--exclude-libs,ALL`,
-and the linker export allowlist (`cmake/zahlen_engine.map`), audited by
-`configure/check_engine_exports.py`; no `libJolt*` library, header, compile
-definition, or third-party symbol is installed or leaked to consumers.
+Jolt Physics, Vulkan/volk/VMA, miniaudio, SPIRV-Reflect, and vendored GLFW
+archives are sealed inside `libzahlen_engine.so` via hidden visibility presets,
+`-Wl,--exclude-libs,ALL`, and the linker export allowlist
+(`cmake/zahlen_engine.map`). Vendored meshoptimizer subset sources live inside
+`ZahlenMeshlet`, cgltf inside `ZahlenGLTF`, and zstd inside `ZahlenFileSystem`.
+No `libJolt*` library, header, compile definition, or third-party symbol is
+installed or leaked to consumers.
 `libzahlen_engine.so` does not embed or interpose an allocator; SDK consumers
 select the allocator for their process.
 

@@ -38,7 +38,7 @@ struct SceneRenderPass {
 
 struct SceneData {
     float                                dt = 0.0166f;
-    Array<LightDesc>                     lights;
+    Array<Render::Light>                     lights;
     Array<LineSegment>                   lines;
     Array<VertexPosition>                debugTriPositions;
     Array<VertexSurface>                 debugTriSurfaces;

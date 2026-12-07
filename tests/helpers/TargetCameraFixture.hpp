@@ -9,12 +9,12 @@
 
 namespace ZHLN::Test::Headless {
 
-inline void InstallTargetCameraRig(ZHLN::COM::IEngine& engine) {
+inline void InstallTargetCameraRig(ZHLN::IEngine& engine) {
     engine.ClearScene();
     auto&      camReg    = *engine.Entities();
     const auto camEntity = camReg.SingletonEntity<ZHLN::Components::MainCameraTagComponent>();
     if (camEntity) camReg.Patch<ZHLN::Components::CameraComponent>(*camEntity, [](ZHLN::Components::CameraComponent& c) { c.camera = ZHLN::Camera {}; });
-    SetPreTickHook(+[](ZHLN::COM::IEngine& eng, float dt) { ZHLN::CameraRig::Step(eng, dt); });
+    SetPreTickHook(+[](ZHLN::IEngine& eng, float dt) { ZHLN::CameraRig::Step(eng, dt); });
 }
 
 } // namespace ZHLN::Test::Headless

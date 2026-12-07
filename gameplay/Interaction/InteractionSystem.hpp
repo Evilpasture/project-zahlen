@@ -6,13 +6,13 @@
 #include "InteractionComponents.hpp"
 #include <Zahlen/Common.h>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 struct IActionContext;
 struct IAudioDevice;
 struct IEngine;
 struct IEntities;
 struct ISimulation;
-} // namespace ZHLN::COM
+} // namespace ZHLN
 
 namespace ZHLN::Interaction {
 
@@ -30,33 +30,33 @@ class ZHLN_STATIC_API InteractionSystem {
   public:
     using UseIntent = Interaction::UseIntent;
 
-    static void Update(COM::IEntities& entities, UseIntent useIntent = {}, COM::ISimulation* physics = nullptr,
-                       COM::IAudioDevice* audio = nullptr);
+    static void Update(IEntities& entities, UseIntent useIntent = {}, ISimulation* physics = nullptr,
+                       IAudioDevice* audio = nullptr);
 };
 
 // Linear (sliding) and angular (rotating) door movement over COM::IEntities.
 class ZHLN_STATIC_API DoorMovementSystem {
   public:
-    static void Update(COM::IEntities& entities, float dt, COM::ISimulation* physics = nullptr,
-                       COM::IAudioDevice* audio = nullptr);
+    static void Update(IEntities& entities, float dt, ISimulation* physics = nullptr,
+                       IAudioDevice* audio = nullptr);
 };
 
 // Button depression, wait timer, return animation and output firing over COM::IEntities.
 class ZHLN_STATIC_API ButtonMovementSystem {
   public:
-    static void Update(COM::IEntities& entities, float dt, COM::ISimulation* physics = nullptr,
-                       COM::IAudioDevice* audio = nullptr);
+    static void Update(IEntities& entities, float dt, ISimulation* physics = nullptr,
+                       IAudioDevice* audio = nullptr);
 };
 
-ZHLN_STATIC_API void Step(COM::IEngine& engine, float dt, bool& wasUseDown);
+ZHLN_STATIC_API void Step(IEngine& engine, float dt, bool& wasUseDown);
 
 struct Layer {
     bool wasUseDown = false;
 
-    void Tick(COM::IEngine& engine, float dt) {
+    void Tick(IEngine& engine, float dt) {
         Step(engine, dt, wasUseDown);
     }
-    void Stop(COM::IEngine&) noexcept {
+    void Stop(IEngine&) noexcept {
         wasUseDown = false;
     }
 };

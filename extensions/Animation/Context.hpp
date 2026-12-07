@@ -18,14 +18,12 @@
 #include <span>
 
 namespace ZHLN {
-namespace COM {
 struct IAssetLibrary;
 struct IDebugDraw;
 struct IEngine;
 struct IEntities;
 struct IGraphicsDevice;
-struct ISimulation;
-} // namespace COM
+struct ISimulation; // namespace COM
 
 namespace Animation {
 
@@ -97,13 +95,13 @@ class ZHLN_STATIC_API Context {
 
     void                           CacheRig(AssetID id, PrefabRig rig);
     void                           InvalidateRigs() noexcept;
-    [[nodiscard]] auto             ResolveRig(const COM::IAssetLibrary* assets, AssetID id) -> const PrefabRig*;
+    [[nodiscard]] auto             ResolveRig(const IAssetLibrary* assets, AssetID id) -> const PrefabRig*;
 
     void Step(
         float                     dt,
-        const COM::IAssetLibrary* assets     = nullptr,
-        COM::IGraphicsDevice*     graphics   = nullptr,
-        COM::ISimulation*         simulation = nullptr,
+        const IAssetLibrary* assets     = nullptr,
+        IGraphicsDevice*     graphics   = nullptr,
+        ISimulation*         simulation = nullptr,
         PoseUploadCallback        sink       = {});
 
     [[nodiscard]] auto Playback(AnimationID handle) const noexcept -> ZHLN::Optional<PlaybackState>;

@@ -22,7 +22,7 @@
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
-#include <Zahlen/Render/ParticleEmitterDesc.hpp> // the emitter parameters, not the shader's struct
+#include <Zahlen/Render/ParticleEmitter.hpp> // the emitter parameters, not the shader's struct
 #include <Zahlen/Render/SceneValues.hpp>
 #include <Zahlen/Render/Types.hpp>
 #include <array>
@@ -30,9 +30,6 @@
 #include <type_traits>
 
 namespace ZHLN {
-
-struct ModelPrefab;
-struct Skeleton;
 
 struct RenderComponents {
 
@@ -48,6 +45,9 @@ struct AmbientCubeComponent {
 };
 
 struct MeshComponent {
+    // The buffers this entity draws, owned by whoever uploaded them. There is no
+    // asset key: an entity with valid buffers draws, one without does not.
+    MeshBuffers  buffers {};
     AssetID      meshAsset {};
     MaterialID   materialAsset {};
     float        cullRadius    = 1.0f;
@@ -66,7 +66,7 @@ struct SkeletalMeshComponent {
 
 struct MorphTargetComponent {
     uint32_t    offset      = 0;   // offset into the morph delta palette (floats)
-    uint32_t    morphDeltaCount = 0; // number of floats allocated at offset (for retirement)
+    uint32_t    morphDeltaCount = 0; // number of vec4 delta slots allocated at offset (owned by prefab cache)
     uint32_t    activeCount = 0;
     ZHLN::FVec4 weights    = {0.0f, 0.0f, 0.0f, 0.0f}; // literally the four lanes DrawParams carries
 };
@@ -74,8 +74,8 @@ struct MorphTargetComponent {
 struct LODComponent {
     static constexpr size_t MAX_LODS = 4;
     struct Level {
-        AssetID meshAsset {};
-        float   distance  = 0.0f;
+        MeshBuffers buffers {};
+        float       distance = 0.0f;
     };
     std::array<Level, MAX_LODS> levels;
     uint8_t                     count      = 0;
@@ -152,7 +152,7 @@ struct LightComponent {
 // Particle components are authoring/runtime data only. Persistent simulation
 // buffers are renderer-owned and keyed by the emitter entity's packed ID.
 struct ParticleEmitterComponent {
-    ParticleEmitterDesc params;
+    Particles::Emitter params;
     TextureID           textureAsset {};
     uint32_t            maxParticles   = 65536;
     bool                active         = true;
@@ -163,11 +163,11 @@ struct ParticleEmitterComponent {
 };
 
 struct MeshParticleEmitterComponent {
-    AssetID                 meshAsset {};
+    MeshBuffers             buffers {};
     MaterialID              materialAsset {};
     uint32_t                maxParticles  = 128;
     bool                    active        = true;
-    MeshParticleEmitterDesc params;
+    Particles::MeshEmitter params;
 };
 
 struct DecalComponent {

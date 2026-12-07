@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include <Toolkit/Graphics/ResourceScope.hpp>
 #include <Scene/Scene.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
@@ -18,17 +19,19 @@ class DefaultPreset {
     auto operator=(const DefaultPreset&) -> DefaultPreset&                          = delete;
     DefaultPreset(DefaultPreset&&) noexcept                                         = default;
     auto                      operator=(DefaultPreset&&) noexcept -> DefaultPreset& = default;
-    void BuildFallbackScene(COM::IEngine&, COM::IAssetImporters&, Scene::InstantiateOptions options = {});
+    void BuildFallbackScene(IEngine&, IAssetImporters&, Scene::InstantiateOptions options = {});
     [[nodiscard]] static auto FallbackScene() noexcept -> const Scene::Document&;
-    void                      Update(COM::IEngine&, float dt);
-    [[nodiscard]] auto        DrawUI(COM::IEngine&, HostUI&, float dt) -> COM::Result<void>;
+    void                      Update(IEngine&, float dt);
+    [[nodiscard]] auto        DrawUI(IEngine&, HostUI&, float dt) -> COM::Result<void>;
     [[nodiscard]] bool        IsActive() const noexcept;
     void                      ClearFallback() noexcept;
 
   private:
-    bool                   _active = false;
-    COM::Ref<COM::IEngine> _owner;
-    Entity                 _emblem {};
+    bool              _active = false;
+    COM::Ref<IEngine> _owner;
+    // Retained GPU handles when ISceneResourceCache is not mounted; destroyed before _owner.
+    ResourceScope     _fallbackResources;
+    Entity            _emblem {};
     Entity                 _pointLight {};
     float                  _time       = 0;
     bool                   _animate    = true;

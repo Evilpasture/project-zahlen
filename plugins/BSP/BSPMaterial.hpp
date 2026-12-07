@@ -8,13 +8,13 @@ namespace ZHLN::BSP::BSPMaterial {
 template <typename Upload>
 auto Resolve(Upload&& upload, const SourceVFS& vfs, const MaterialStreams& part, const VMTMaterial* vmt) -> ResolvedSourceMaterial {
     if (part.materialName.starts_with("tools/")) {
-        return ResolvedSourceMaterial {.config = COM::MaterialConfig::Unlit({0.4f, 0.4f, 0.4f, 1.0f})};
+        return ResolvedSourceMaterial {.config = MaterialConfig::Unlit({0.4f, 0.4f, 0.4f, 1.0f})};
     }
 
     // Neutral grey, not white: this desc is what ships when the VMT cannot be
     // found or parsed, and a pure-white fallback turns every missing material
     // into a blinding surface under direct light.
-    ResolvedSourceMaterial desc {.config = COM::MaterialConfig::Basic({0.5f, 0.5f, 0.5f, 1.0f}, 0.8f, 0.0f, false)};
+    ResolvedSourceMaterial desc {.config = MaterialConfig::Basic({0.5f, 0.5f, 0.5f, 1.0f}, 0.8f, 0.0f, false)};
 
     if (vmt == nullptr) {
         return desc;
@@ -24,9 +24,9 @@ auto Resolve(Upload&& upload, const SourceVFS& vfs, const MaterialStreams& part,
     desc.config.baseColor          = {material.baseColor.x, material.baseColor.y, material.baseColor.z, material.baseColor.w};
     desc.config.doubleSided        = material.noCull || part.forceDoubleSided;
     if (material.isTranslucent) {
-        desc.config.alphaMode = COM::AlphaMode::Blend;
+        desc.config.alphaMode = AlphaMode::Blend;
     } else if (material.isAlphaTest) {
-        desc.config.alphaMode   = COM::AlphaMode::Mask;
+        desc.config.alphaMode   = AlphaMode::Mask;
         desc.config.alphaCutoff = material.alphaCutoff;
     }
 

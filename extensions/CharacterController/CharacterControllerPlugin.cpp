@@ -15,7 +15,6 @@
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
-#include <Zahlen/COM/PluginServices.hpp>
 #include <new>
 #include <type_traits>
 
@@ -36,18 +35,18 @@ namespace {
 using namespace ZHLN;
 
 class CharacterControllerPlugin final
-    : public COM::Implements<CharacterControllerPlugin, COM::IAppLayer> {
+    : public COM::Implements<CharacterControllerPlugin, IAppLayer> {
   public:
     explicit CharacterControllerPlugin(Character::PluginConfig config) noexcept
         : _config(std::move(config)) {}
 
-    auto OnStart(COM::IEngine*) noexcept -> COM::Result<void> override {
+    auto OnStart(IEngine*) noexcept -> COM::Result<void> override {
         // Character::Layer is default-constructed; attachment of specific
         // entities is host-driven, so there is nothing to acquire here.
         return COM::Success;
     }
 
-    auto OnTick(COM::IEngine* engine, float dt) noexcept -> COM::Result<void> override {
+    auto OnTick(IEngine* engine, float dt) noexcept -> COM::Result<void> override {
         if (engine == nullptr) {
             return COM::Error::NullArgument;
         }
@@ -58,15 +57,15 @@ class CharacterControllerPlugin final
         return COM::Success;
     }
 
-    auto OnBeforeRender(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnBeforeRender(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    void OnStop(COM::IEngine* engine) noexcept override {
+    void OnStop(IEngine* engine) noexcept override {
         if (engine == nullptr) {
             return;
         }
@@ -86,15 +85,10 @@ namespace ZHLN::COM {
 
 ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
     ZHLN::Character::PluginConfig parsed {};
-    [[maybe_unused]] PluginServices services {};
-    const auto                  checked = DispatchInChain<ZHLN::Character::PluginConfig, PluginServices>(
+    const auto                  checked = DispatchInChain<ZHLN::Character::PluginConfig>(
         config,
-        [&]<typename T>(const T& value) noexcept {
-            if constexpr (std::is_same_v<T, PluginServices>) {
-                services = value;
-            } else {
-                parsed = value;
-            }
+        [&](const ZHLN::Character::PluginConfig& value) noexcept {
+            parsed = value;
         });
     if (!checked.HasValue()) {
         return checked.Error();

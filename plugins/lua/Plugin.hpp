@@ -76,10 +76,10 @@ struct IVirtualMachine: COM::IObject {
     // themselves and nothing is logged. (The detail view below is a *handle*
     // accessor -- its failures are a null argument or a failed allocation -- so it
     // keeps the protocol's code.)
-    [[nodiscard]] virtual auto ExecuteStringRaw(COM::StringView code, COM::StringView chunkName) noexcept -> COM::Result<void, Error> = 0;
+    [[nodiscard]] virtual auto ExecuteChunk(COM::StringView code, COM::StringView chunkName) noexcept -> COM::Result<void, Error> = 0;
     // Release any adopted Ref<IArrayView<char>> before unloading libzahlen_plugin_lua
     // (LastErrorDetail() copies and releases immediately).
-    [[nodiscard]] virtual auto LastErrorDetailRaw() const noexcept -> COM::Result<COM::IArrayView<char>*>                      = 0;
+    [[nodiscard]] virtual auto ReadLastErrorDetail() const noexcept -> COM::Result<COM::IArrayView<char>*>                      = 0;
 
     // Ergonomic wrapper compiled in the consumer TU, never on the wire.
     // These two wrap the raw COM calls and fail exactly the way those calls
@@ -87,12 +87,12 @@ struct IVirtualMachine: COM::IObject {
     // Translating that into the script-level Error below would invent a
     // diagnosis (SyntaxError? RuntimeError?) the wrapper cannot make.
     [[nodiscard]] auto LastErrorDetail() const -> std::expected<std::string, COM::Error> {
-        return COM::CollectStringView(LastErrorDetailRaw());
+        return COM::CollectStringView(ReadLastErrorDetail());
     }
 
     [[nodiscard]] auto ExecuteString(std::string_view code, std::string_view chunkName) noexcept
         -> std::expected<void, Error> {
-        const auto executed = ExecuteStringRaw(COM::StringView(code), COM::StringView(chunkName));
+        const auto executed = ExecuteChunk(COM::StringView(code), COM::StringView(chunkName));
         if (!executed.HasValue()) {
             return std::unexpected(executed.Error());
         }
@@ -106,11 +106,11 @@ struct IVirtualMachine: COM::IObject {
 static_assert(COM::AuditInterfaceABI<IVirtualMachine>(), "IVirtualMachine violates the COM ABI rules.");
 
 struct IPlugin: COM::IObject {
-    [[nodiscard]] virtual auto CreateVirtualMachineRaw(const COM::ChainInNode* config) noexcept -> COM::Result<IVirtualMachine*, Error> = 0;
+    [[nodiscard]] virtual auto AcquireVirtualMachine(const COM::ChainInNode* config) noexcept -> COM::Result<IVirtualMachine*, Error> = 0;
 
     [[nodiscard]] auto CreateVirtualMachine(const COM::ChainInNode* config) noexcept
         -> std::expected<COM::Ref<IVirtualMachine>, Error> {
-        const auto created = CreateVirtualMachineRaw(config);
+        const auto created = AcquireVirtualMachine(config);
         if (!created.HasValue()) {
             // The raw factory answers in this plugin's vocabulary now, so its word
             // is the one the consumer gets: a malformed config stays InvalidArgument.

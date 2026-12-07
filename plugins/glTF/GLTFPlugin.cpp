@@ -10,14 +10,15 @@
 
 #include <Zahlen/COM/IAssetImporter.hpp>
 #include <Zahlen/COM/IAssetImporters.hpp>
-#include <Zahlen/COM/PluginServices.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/LoggerView.hpp>
 #include <Zahlen/COM/IPlugin.hpp>
 #include <Zahlen/Common.h>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
+#include <Zahlen/Core/COM/Ref.hpp>
 #include <algorithm>
 #include <new>
 #include <span>
@@ -37,70 +38,73 @@ inline constexpr std::string_view kPluginLog {"glTF"};
 // The importer speaks GLTF::ImportError, the seam speaks COM::AssetImportError.
 // A parse failure and a refused upload are different facts, and both reach the
 // caller as themselves -- no line is written on the way across.
-[[nodiscard]] constexpr auto ToImportError(const GLTF::ImportError failure) noexcept -> COM::AssetImportError {
+[[nodiscard]] constexpr auto ToImportError(const GLTF::ImportError failure) noexcept -> AssetImportError {
     switch (failure) {
-        case GLTF::ImportError::ParseFailed:       return COM::AssetImportError::MalformedAsset;
-        case GLTF::ImportError::FileNotFound:      return COM::AssetImportError::FileNotFound;
-        case GLTF::ImportError::BufferReadFailed:  return COM::AssetImportError::FileUnreadable;
-        case GLTF::ImportError::InvalidDocument:   return COM::AssetImportError::MalformedAsset;
-        case GLTF::ImportError::UploadRejected:    return COM::AssetImportError::GraphicsError;
-        case GLTF::ImportError::PrefabNotCached:   return COM::AssetImportError::GraphicsError;
-        case GLTF::ImportError::UploadFailed:      return COM::AssetImportError::TextureUploadFailed;
+        case GLTF::ImportError::ParseFailed:       return AssetImportError::MalformedAsset;
+        case GLTF::ImportError::FileNotFound:      return AssetImportError::FileNotFound;
+        case GLTF::ImportError::BufferReadFailed:  return AssetImportError::FileUnreadable;
+        case GLTF::ImportError::InvalidDocument:   return AssetImportError::MalformedAsset;
+        case GLTF::ImportError::UploadRejected:    return AssetImportError::GraphicsError;
+        case GLTF::ImportError::PrefabNotCached:   return AssetImportError::GraphicsError;
+        case GLTF::ImportError::UploadFailed:      return AssetImportError::TextureUploadFailed;
     }
-    return COM::AssetImportError::MalformedAsset;
+    return AssetImportError::MalformedAsset;
 }
 
-[[nodiscard]] constexpr auto ToImportError(const COM::Error failure) noexcept -> COM::AssetImportError {
+[[nodiscard]] constexpr auto ToImportError(const COM::Error failure) noexcept -> AssetImportError {
     switch (failure) {
         case COM::Error::NullArgument:
-        case COM::Error::InvalidArgument:      return COM::AssetImportError::InvalidArgument;
-        case COM::Error::AllocationFailed:     return COM::AssetImportError::AllocationFailed;
-        case COM::Error::UnsupportedExtension: return COM::AssetImportError::UnsupportedOptions;
-        case COM::Error::NotRegistered:        return COM::AssetImportError::NotRegistered;
-        default:                               return COM::AssetImportError::GraphicsError;
+        case COM::Error::InvalidArgument:      return AssetImportError::InvalidArgument;
+        case COM::Error::AllocationFailed:     return AssetImportError::AllocationFailed;
+        case COM::Error::UnsupportedExtension: return AssetImportError::UnsupportedOptions;
+        case COM::Error::NotRegistered:        return AssetImportError::NotRegistered;
+        default:                               return AssetImportError::GraphicsError;
     }
 }
 
 
-class GLTFPlugin final : public COM::Implements<GLTFPlugin, COM::IAppLayer, COM::IAssetImporter> {
+class GLTFPlugin final : public COM::Implements<GLTFPlugin, IAppLayer, IAssetImporter> {
   public:
-    explicit GLTFPlugin(COM::PluginServices services) noexcept: _services(services) {
-    }
+    GLTFPlugin() noexcept = default;
 
     // --- COM::IAppLayer ------------------------------------------------------
 
-    auto OnStart(COM::IEngine* engine) noexcept -> COM::Result<void> override {
-        // The host's registry is the only registry: it is where dispatch lives
-        // and where a path becomes a format. A plugin created without services
-        // (a tool that calls it directly) simply is not registered anywhere.
-        if (_services.importers != nullptr) {
-            if (const auto reg = _services.importers->Register(static_cast<COM::IAssetImporter*>(this)); !reg.HasValue()) {
-                // COM::Error has no word for a registry refusal; the cause is
-                // still typed here, so this is where its one line is written.
-                if (engine != nullptr) {
-                    COM::LoggerView {engine->Logger(), kPluginLog}.Error("{}", COM::FormatError(reg.Error()));
+    auto OnStart(IEngine* engine) noexcept -> COM::Result<void> override {
+        // The host's registry is published on IEngine::Services(): it is where
+        // dispatch lives and where a path becomes a format. A plugin started
+        // without a registered IAssetImporters (e.g. a tool calling it
+        // directly) simply stays unregistered.
+        if (engine != nullptr && engine->Services() != nullptr) {
+            auto importers = engine->Services()->Query<IAssetImporters>();
+            if (importers) {
+                if (const auto reg = importers->Register(static_cast<IAssetImporter*>(this)); !reg.HasValue()) {
+                    // COM::Error has no word for a registry refusal; the cause
+                    // is still typed here, so this is where its one line is written.
+                    LoggerView {engine->Logger(), kPluginLog}.Error("{}", COM::FormatError(reg.Error()));
+                    return COM::Error::SubsystemFailure;
                 }
-                return COM::Error::SubsystemFailure;
+                _importers = std::move(importers);
             }
         }
         return COM::Success;
     }
 
-    auto OnTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnBeforeRender(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnBeforeRender(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    void OnStop(COM::IEngine* engine) noexcept override {
-        if (_services.importers != nullptr) {
-            (void)_services.importers->Unregister(static_cast<COM::IAssetImporter*>(this));
+    void OnStop(IEngine* engine) noexcept override {
+        if (_importers) {
+            (void)_importers->Unregister(static_cast<IAssetImporter*>(this));
+            _importers = {};
         }
         if (engine != nullptr) {
             if (engine->Graphics() != nullptr) {
@@ -116,21 +120,22 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, COM::IAppLayer, COM:
     }
 
     auto LoadFromBytes(
-        COM::IAssetFileProvider*   files,
-        COM::IAssetLibrary*        assets,
-        COM::IGraphicsDevice*      graphics,
+        IAssetFileProvider*   files,
+        IAssetLibrary*        assets,
+        IGraphicsDevice*      graphics,
+        ISimulation*          simulation,
         COM::Span<const std::byte> bytes,
         COM::StringView            virtualPath,
         const COM::ChainInNode*    options
-    ) noexcept -> COM::Result<uint64_t, COM::AssetImportError> override {
+    ) noexcept -> COM::Result<uint64_t, AssetImportError> override {
         if (assets == nullptr || graphics == nullptr) {
-            return COM::AssetImportError::InvalidArgument;
+            return AssetImportError::InvalidArgument;
         }
         if (bytes.size > 0 && bytes.data == nullptr) {
-            return COM::AssetImportError::InvalidArgument;
+            return AssetImportError::InvalidArgument;
         }
         if (virtualPath.size == 0 || virtualPath.data == nullptr) {
-            return COM::AssetImportError::InvalidArgument;
+            return AssetImportError::InvalidArgument;
         }
 
         GLTF::ImportOptions importOpts {};
@@ -152,7 +157,7 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, COM::IAppLayer, COM:
         if (!doc) {
             return ToImportError(doc.error());
         }
-        const auto uploaded = GLTF::Upload(*assets, *graphics, *doc, uploadOpts);
+        const auto uploaded = GLTF::Upload(*assets, *graphics, simulation, *doc, uploadOpts);
         if (!uploaded) {
             return ToImportError(uploaded.error());
         }
@@ -161,17 +166,18 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, COM::IAppLayer, COM:
     }
 
     auto LoadFromVirtualPath(
-        COM::IAssetFileProvider* files,
-        COM::IAssetLibrary*      assets,
-        COM::IGraphicsDevice*    graphics,
+        IAssetFileProvider* files,
+        IAssetLibrary*      assets,
+        IGraphicsDevice*    graphics,
+        ISimulation*        simulation,
         COM::StringView          virtualPath,
         const COM::ChainInNode*  options
-    ) noexcept -> COM::Result<uint64_t, COM::AssetImportError> override {
+    ) noexcept -> COM::Result<uint64_t, AssetImportError> override {
         if (files == nullptr || assets == nullptr || graphics == nullptr) {
-            return COM::AssetImportError::InvalidArgument;
+            return AssetImportError::InvalidArgument;
         }
         if (virtualPath.size == 0 || virtualPath.data == nullptr) {
-            return COM::AssetImportError::InvalidArgument;
+            return AssetImportError::InvalidArgument;
         }
 
         GLTF::ImportOptions importOpts {};
@@ -184,7 +190,7 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, COM::IAppLayer, COM:
         if (!doc) {
             return ToImportError(doc.error());
         }
-        const auto uploaded = GLTF::Upload(*assets, *graphics, *doc, uploadOpts);
+        const auto uploaded = GLTF::Upload(*assets, *graphics, simulation, *doc, uploadOpts);
         if (!uploaded) {
             return ToImportError(uploaded.error());
         }
@@ -192,7 +198,7 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, COM::IAppLayer, COM:
         return uploaded->hash;
     }
 
-    void UnloadTextures(COM::IGraphicsDevice* graphics) noexcept override {
+    void UnloadTextures(IGraphicsDevice* graphics) noexcept override {
         if (graphics != nullptr) {
             for (const TextureID tex: _ownedTextures) {
                 graphics->UnloadTexture(tex);
@@ -202,17 +208,17 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, COM::IAppLayer, COM:
     }
 
   private:
-    COM::PluginServices _services {};
+    COM::Ref<IAssetImporters> _importers {};
 
     static auto ParseOptions(
         const COM::ChainInNode* options,
         GLTF::ImportOptions&    importOpts,
         GLTF::UploadOptions&    uploadOpts
     ) noexcept -> COM::Result<void> {
-        return COM::DispatchInChain<COM::AssetImportOptions, GLTF::ImportOptions>(
+        return COM::DispatchInChain<AssetImportOptions, GLTF::ImportOptions>(
             options,
             [&]<typename T>(const T& value) noexcept {
-                if constexpr (std::is_same_v<T, COM::AssetImportOptions>) {
+                if constexpr (std::is_same_v<T, AssetImportOptions>) {
                     uploadOpts.buildBLAS      = value.buildBLAS;
                     uploadOpts.buildColliders = value.buildColliders;
                 } else if constexpr (std::is_same_v<T, GLTF::ImportOptions>) {
@@ -242,18 +248,10 @@ class GLTFPlugin final : public COM::Implements<GLTFPlugin, COM::IAppLayer, COM:
 namespace ZHLN::COM {
 
 ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
-    PluginServices services {};
-    const auto     checked = DispatchInChain<PluginServices>(
-        config,
-        [&]<typename T>(const T& value) noexcept {
-            if constexpr (std::is_same_v<T, PluginServices>) {
-                services = value;
-            }
-        });
-    if (!checked.HasValue()) {
-        return checked.Error();
+    if (config != nullptr) {
+        return config->data == nullptr ? Error::NullArgument : Error::UnsupportedExtension;
     }
-    auto* instance = new (std::nothrow) GLTFPlugin(services);
+    auto* instance = new (std::nothrow) GLTFPlugin();
     if (instance == nullptr) {
         return Error::AllocationFailed;
     }

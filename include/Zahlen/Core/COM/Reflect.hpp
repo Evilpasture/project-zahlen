@@ -8,7 +8,7 @@
 // The generated half of the protocol. There is no interface map, no switch
 // statement, no GUID table and no macro: the implementation declares its
 // interfaces once as template arguments and reflection walks the base graph to
-// synthesise QueryRaw's dispatch. No std::meta token leaves Reflection/.
+// synthesise QueryInterface's dispatch. No std::meta token leaves Reflection/.
 //
 // The interfaces are aggregated by Implements itself. That is what makes a
 // plain `: IObject` inheritance chain work without virtual inheritance: the
@@ -180,9 +180,17 @@ template <typename Iface>
         return false;
     }
 
+    if constexpr (Reflect::HasVirtualMemberWithSuffix<Iface>("Raw")) {
+        return false;
+    }
     bool compliant = true;
     Reflect::ForEachVirtualMethodSignature<Iface>([&]<typename Signature>() -> auto {
         if constexpr (!MethodCompliant<Signature>()) {
+            compliant = false;
+        }
+    });
+    Reflect::ForEachBase<Iface>([&]<typename Base>() -> auto {
+        if constexpr (!InterfaceLayoutCompliant<Base>()) {
             compliant = false;
         }
     });
@@ -226,6 +234,9 @@ template <auto Fn>
     return FunctionTypeCompliant<FnPtr>();
 }
 
+template <typename Interface>
+struct InterfaceContract;
+
 template <typename Derived, typename... Interfaces>
 class Implements : public ImplementationTag, public Interfaces... {
     static_assert(sizeof...(Interfaces) > 0, "Implements<Derived, ...> needs at least one interface.");
@@ -245,7 +256,7 @@ public:
         return count;
     }
 
-    void* QueryRaw(InterfaceID id) noexcept override {
+    void* QueryInterface(InterfaceID id) noexcept override {
         void* result = nullptr;
         ForEachInterfaceBase<Derived>([&]<typename Base>() -> auto {
             static_assert(AuditInterfaceABI<Base>(), "A reflected base interface violates the COM ABI rules.");
@@ -265,6 +276,24 @@ public:
         if (result != nullptr) {
             AddRef();
         }
+        return result;
+    }
+
+    // Non-AddRef'ing dispatch for borrowed sub-interfaces (IEngine::Borrow,
+    // ILogicWorld::Borrow). Verifies BOTH the interface ID (name + vtable
+    // signature) and the caller's transitive closure contract hash so drift in
+    // returned sub-interfaces or IArrayView<T> element layouts yields nullptr.
+    // Callers must include <Zahlen/Core/COM/Contract.hpp> and the concrete
+    // interface headers before instantiating this helper.
+    template <typename Self = Derived>
+    [[nodiscard]] void* BorrowDispatch(InterfaceID id, uint64_t contractHash) noexcept {
+        void* result = nullptr;
+        ForEachInterfaceBase<Self>([&]<typename Base>() -> auto {
+            static_assert(AuditInterfaceABI<Base>(), "A reflected base interface violates the COM ABI rules.");
+            if (!result && id == InterfaceIdOf<Base>() && contractHash == InterfaceContract<Base>::Hash()) {
+                result = static_cast<Base*>(static_cast<Self*>(this));
+            }
+        });
         return result;
     }
 

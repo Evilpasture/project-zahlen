@@ -613,7 +613,7 @@ auto Rasterizer::LoadString(std::string_view svgText) const noexcept -> std::exp
     return LoadData({reinterpret_cast<const uint8_t*>(svgText.data()), svgText.size()});
 }
 
-auto Rasterizer::LoadVirtual(const COM::IAssetFileProvider& files, std::string_view virtualPath) const noexcept -> std::expected<Document, Error> {
+auto Rasterizer::LoadVirtual(const IAssetFileProvider& files, std::string_view virtualPath) const noexcept -> std::expected<Document, Error> {
     if (!IsValid()) {
         return std::unexpected(BuildError());
     }
@@ -653,7 +653,7 @@ auto Rasterizer::RasterizeData(std::span<const uint8_t> svg, uint32_t width, uin
 }
 
 auto Rasterizer::RasterizeVirtual(
-    const COM::IAssetFileProvider& files,
+    const IAssetFileProvider& files,
     std::string_view          virtualPath,
     uint32_t                  width,
     uint32_t                  height,
@@ -694,7 +694,7 @@ auto LoadString(std::string_view svgText, const Options& options) noexcept -> st
     return rasterizer.LoadString(svgText);
 }
 
-auto LoadVirtual(const COM::IAssetFileProvider& files, std::string_view virtualPath, const Options& options) noexcept
+auto LoadVirtual(const IAssetFileProvider& files, std::string_view virtualPath, const Options& options) noexcept
     -> std::expected<Document, Error> {
     const Rasterizer rasterizer(options);
     return rasterizer.LoadVirtual(files, virtualPath);
@@ -713,7 +713,7 @@ auto RasterizeData(std::span<const uint8_t> svg, uint32_t width, uint32_t height
 }
 
 auto RasterizeVirtual(
-    const COM::IAssetFileProvider& files,
+    const IAssetFileProvider& files,
     std::string_view          virtualPath,
     uint32_t                  width,
     uint32_t                  height,

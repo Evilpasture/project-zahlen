@@ -3,11 +3,13 @@
 
 #pragma once
 
+#include <Toolkit/Graphics/ResourceScope.hpp>
 #include <Zahlen/COM/IAssetImporters.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
+#include <Zahlen/COM/ISceneResourceCache.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
@@ -57,7 +59,7 @@ struct AuthoringComponent {
     bool                 hasAmbientCube = false;
     std::array<FVec4, 6> ambientCube {};
 };
-static_assert(COM::Component<AuthoringComponent>);
+static_assert(FixedComponent<AuthoringComponent>);
 
 struct Entity {
     std::string name;
@@ -179,6 +181,10 @@ struct Document {
 struct Instance {
     std::vector<ZHLN::Entity> entities;
     std::vector<ZHLN::Entity> lights;
+    // Owns deduplicated primitive GPU buffers and inline materials uploaded
+    // when ISceneResourceCache is absent at Instantiate() time. Empty when
+    // ISceneResourceCache manages entity resource leases.
+    ZHLN::ResourceScope       fallbackResources {};
 };
 
 enum class SceneError : uint8_t {
@@ -194,37 +200,45 @@ struct InstantiateOptions {
     bool buildBLAS = true;
 };
 
-[[nodiscard]] auto Validate(const COM::IAssetLibrary& assets, const Document& description) -> std::expected<void, SceneError>;
+[[nodiscard]] auto Validate(const IAssetLibrary& assets, const Document& description) -> std::expected<void, SceneError>;
+[[nodiscard]] auto Validate(const IAssetLibrary* assets, const Document& description) -> std::expected<void, SceneError>;
 
 // Uncached prefabs are loaded on demand through `importers`, the host's importer
 // registry, which opens the path on the host's provider and registers the prefab
-// in `assets`. There is no fallback: the engine cannot open a path, so a caller
-// that has no registry has nothing to instantiate through.
+// in `assets`. Prefab-free documents succeed even when `IAssetLibrary` or
+// `importers` is absent; already-cached prefabs succeed when `importers` is null.
 [[nodiscard]] auto Instantiate(
-    COM::IEngine&         engine,
+    IEngine&         engine,
     const Document&       description,
-    COM::IAssetImporters& importers,
+    IAssetImporters& importers,
     InstantiateOptions    options   = {}
 ) -> std::expected<Instance, SceneError>;
 [[nodiscard]] auto Instantiate(
-    COM::IEntities&       entities,
-    COM::IAssetLibrary&   assets,
-    COM::IGraphicsDevice& graphics,
-    COM::ISimulation&     simulation,
+    IEngine&         engine,
     const Document&       description,
-    COM::IAssetImporters& importers,
-    InstantiateOptions    options = {}
+    IAssetImporters* importers,
+    InstantiateOptions    options   = {}
+) -> std::expected<Instance, SceneError>;
+[[nodiscard]] auto Instantiate(
+    IEntities&           entities,
+    IAssetLibrary&       assets,
+    IGraphicsDevice&     graphics,
+    ISimulation&         simulation,
+    const Document&           description,
+    IAssetImporters&     importers,
+    InstantiateOptions        options       = {},
+    ISceneResourceCache* resourceCache = nullptr
 ) -> std::expected<Instance, SceneError>;
 
-[[nodiscard]] auto Extract(COM::IEngine& engine) -> Document;
+[[nodiscard]] auto Extract(IEngine& engine) -> Document;
 
 struct MaterialLookup {
     const void* userdata                                                            = nullptr;
-    std::optional<COM::MaterialConfig> (*find)(const void* userdata, MaterialID id) = nullptr;
+    std::optional<MaterialConfig> (*find)(const void* userdata, MaterialID id) = nullptr;
 };
 
 // Snapshot at a host phase boundary. Returned document owns all its storage.
-[[nodiscard]] auto Extract(const ZHLN::Camera& camera, const GraphicsSettings& gfx, const COM::IEntities& entities, MaterialLookup materials = {}) -> Document;
+[[nodiscard]] auto Extract(const ZHLN::Camera& camera, const GraphicsSettings& gfx, const IEntities& entities, MaterialLookup materials = {}) -> Document;
 
 } // namespace Scene
 } // namespace ZHLN

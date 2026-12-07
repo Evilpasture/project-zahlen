@@ -33,7 +33,7 @@ struct VMTMaterial {
     bool  noCull        = false; // $nocull 1
 
     FVec4 baseColor {1.0f, 1.0f, 1.0f, 1.0f};  // $color / $color2
-    FVec4 envMapTint {1.0f, 1.0f, 1.0f, 1.0f}; // $envmaptint, scalar use is preserved in MaterialEnvironmentReflectionDesc
+    FVec4 envMapTint {1.0f, 1.0f, 1.0f, 1.0f}; // $envmaptint, scalar use is preserved in Material::EnvironmentReflection
     bool  baseAlphaEnvMapMask = false;         // $basealphaenvmapmask 1
 
     // All parameters preserved in lowercase (e.g. "$basetexture", "$surfaceprop")

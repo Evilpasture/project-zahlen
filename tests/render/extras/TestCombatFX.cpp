@@ -33,9 +33,9 @@ struct CombatFXTestSuite {
         ZHLN::TaskSystem::Shutdown();
     }
 
-    static auto CreateTestEngine() -> ZHLN::COM::Ref<ZHLN::COM::IEngine> {
+    static auto CreateTestEngine() -> ZHLN::COM::Ref<ZHLN::IEngine> {
         auto created = ZHLN::Test::Scene::CreateHeadlessEngine("Combat host", 160, 120, ZHLN::ValidationMode::Off);
-        return created ? std::move(*created) : ZHLN::COM::Ref<ZHLN::COM::IEngine> {};
+        return created ? std::move(*created) : ZHLN::COM::Ref<ZHLN::IEngine> {};
     }
 
     struct Tests {

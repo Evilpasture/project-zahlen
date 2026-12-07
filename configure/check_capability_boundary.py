@@ -85,6 +85,7 @@ COM_HOST_PORTS = frozenset({
     "extensions/Camera/TargetCamera.cpp", "extensions/Camera/TargetCamera.hpp",
     "utils/scene/SceneDocument.cpp", "utils/scene/SceneDocument.hpp",
     "plugins/Scene/Scene.cpp", "plugins/Scene/Scene.hpp",
+    "plugins/Scene/ISceneService.hpp", "plugins/Scene/ScenePlugin.cpp",
     "plugins/BSP/BSPScene.cpp", "plugins/BSP/BSPScene.hpp",
     "plugins/Scene/SceneFields.hpp", "plugins/Scene/SceneExtraction.hpp",
     "app/Application.cpp", "app/HostRunner.cpp", "app/cube.cpp", "app/main.cpp", "app/UIEditor.cpp",
@@ -100,12 +101,18 @@ COM_HOST_PORTS = frozenset({
     "plugins/glTF/GLTFDocument.cpp", "plugins/glTF/GLTFDocument.hpp",
     "plugins/glTF/GLTFAssets.cpp", "plugins/glTF/GLTFAssets.hpp", "plugins/glTF/GLTFOptions.hpp",
     "plugins/glTF/GLTFPlugin.cpp",
+    "plugins/Assets/AssetCache.hpp", "plugins/Assets/AssetLibrary.hpp", "plugins/Assets/AssetLibrary.cpp",
+    "plugins/Assets/AssetManager.hpp", "plugins/Assets/AssetManager.cpp", "plugins/Assets/AssetsPlugin.cpp",
+    "plugins/Assets/EnvironmentSync.hpp", "plugins/Assets/EnvironmentSync.cpp", "plugins/Assets/ModelPrefab.hpp",
+    "plugins/Assets/PrefabFactory.hpp", "plugins/Assets/PrefabFactory.cpp", "plugins/Assets/PrefabSpawnParams.hpp",
+    "plugins/Assets/SceneResourceCache.hpp", "plugins/Assets/SceneResourceCache.cpp",
+    "plugins/Assets/TextureCache.hpp", "plugins/Assets/TextureCache.cpp",
     "plugins/SVG/SVGTypes.hpp", "plugins/SVG/ISvgRasterizer.hpp", "plugins/SVG/SVGPlugin.cpp",
 })
 NATIVE_HOST_HEADER = re.compile(r"^(?:FreeCam/NativeFreeCam\.hpp|Camera/NativeTargetCamera\.hpp|CharacterController/(?:NativeCharacterController|CharacterMovement|PlayerInput)\.hpp|NativeHostUI/|Scene/NativeScene\.hpp|NativeSceneDocument\.hpp|Zahlen/(?:Animation/Native[^/]*\.hpp|Engine/(?:Engine|ModelPrefab|PrefabFactory|FramePlan|GameModule|Scene)\.hpp|Engine/Capabilities/|ECS/(?:ECS|Inspection)\.hpp|Physics/Jolt\.hpp|Render/(?:Render|RenderContext)\.hpp|Window/(?:Window|PlatformHost)\.hpp))")
 
 # The internal cache header, and the paths allowed to include it.
-INTERNAL_HEADERS = {"engine/AssetManager.hpp": "COM::IEngine::Assets() -> COM::IAssetLibrary"}
+INTERNAL_HEADERS = {"engine/AssetManager.hpp": "IEngine::Services()->Query<IAssetLibrary>()"}
 ALLOWED_INTERNAL_HEADER_INCLUDERS: set[str] = set()
 
 # Removed accessors, and what replaces each.
@@ -122,7 +129,7 @@ REMOVED_ACCESSORS = {
 # SimServices/RenderServices, and a node in the owning graph resolves them by
 # type on purpose. The cache is the one the bundles stopped carrying.
 WITHHELD_PARAMETERS = {
-    "AssetManager": "Engine::Assets()",
+    "AssetManager": "IEngine::Services()->Query<IAssetLibrary>()",
     "PlatformHost": "Engine::Host()",
 }
 

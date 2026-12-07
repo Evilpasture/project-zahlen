@@ -1091,4 +1091,87 @@ auto Registry::EntitiesWithRaw(std::string_view typeName) const noexcept -> std:
     });
 }
 
+auto Registry::SliceRaw(std::string_view typeName, size_t size, size_t alignment, uint64_t layoutHash, bool writable) const noexcept
+    -> RawSliceResult {
+    if (typeName.empty() || size == 0 || alignment == 0 || (alignment & (alignment - 1)) != 0 || layoutHash == 0) {
+        return {.status = RawSlotStatus::InvalidArgument};
+    }
+    const uint64_t key = Hash64(typeName);
+    return ZHLN::Lock(sync.shadowLock, [&] -> RawSliceResult {
+        const uint32_t slotIdx = FindSlotIndexByKeyLocked(key);
+        if (slotIdx == InvalidSlot) {
+            if (FindSlotIndexByNameLocked(typeName) != InvalidSlot) {
+                return {.status = RawSlotStatus::NotAccessible};
+            }
+            return {
+                .status = RawSlotStatus::Ok,
+                .slice  = ComponentSlice {.stride = static_cast<uint32_t>(size), .readOnly = !writable},
+            };
+        }
+        const ComponentSlot& slot = _slots[slotIdx];
+        if (!slot.ops.isDynamic) {
+            if (!slot.ops.published || (writable && slot.ops.readOnly)) {
+                return {.status = RawSlotStatus::NotAccessible};
+            }
+        } else if (slot.name != typeName) {
+            return {.status = RawSlotStatus::InvalidArgument};
+        }
+        if (slot.ops.size != size || slot.ops.alignment != alignment || slot.ops.layoutHash != layoutHash) {
+            return {.status = RawSlotStatus::LayoutMismatch};
+        }
+        if (slot.set == nullptr) {
+            return {
+                .status = RawSlotStatus::Ok,
+                .slice  = ComponentSlice {.stride = static_cast<uint32_t>(slot.ops.size), .readOnly = !writable},
+            };
+        }
+        return {
+            .status = RawSlotStatus::Ok,
+            .slice  = ComponentSlice {
+                .entities       = slot.set->GetDenseArray(),
+                .data           = slot.set->GetDataArray(),
+                .sparse         = slot.set->GetSparseArray(),
+                .sparseCapacity = static_cast<uint32_t>(slot.set->SparseCapacity()),
+                .count          = static_cast<uint32_t>(slot.set->Count()),
+                .stride         = static_cast<uint32_t>(slot.ops.size),
+                .readOnly       = !writable,
+            },
+        };
+    });
+}
+
+auto Registry::EnsureRawSlot(
+    std::string_view typeName, size_t size, size_t alignment, uint64_t layoutHash, bool writable, SparseSet*& outSet
+) -> RawSlotStatus {
+    outSet = nullptr;
+    if (typeName.empty() || size == 0 || alignment == 0 || (alignment & (alignment - 1)) != 0 || layoutHash == 0) {
+        return RawSlotStatus::InvalidArgument;
+    }
+    const uint64_t key = Hash64(typeName);
+    return ZHLN::Lock(sync.shadowLock, [&] -> RawSlotStatus {
+        const uint32_t slotIdx = FindSlotIndexByKeyLocked(key);
+        if (slotIdx != InvalidSlot) {
+            const ComponentSlot& slot = _slots[slotIdx];
+            if (!slot.ops.isDynamic) {
+                if (!slot.ops.published || (writable && slot.ops.readOnly)) {
+                    return RawSlotStatus::NotAccessible;
+                }
+            } else if (slot.name != typeName) {
+                return RawSlotStatus::InvalidArgument;
+            }
+            if (slot.ops.size != size || slot.ops.alignment != alignment || slot.ops.layoutHash != layoutHash) {
+                return RawSlotStatus::LayoutMismatch;
+            }
+            outSet = EnsureLiveSetLocked(slotIdx);
+            return RawSlotStatus::Ok;
+        }
+        if (FindSlotIndexByNameLocked(typeName) != InvalidSlot) {
+            return RawSlotStatus::NotAccessible;
+        }
+        const uint32_t newSlotIdx = CreateDynamicSlotLocked(typeName, key, size, alignment, layoutHash);
+        outSet                    = EnsureLiveSetLocked(newSlotIdx);
+        return RawSlotStatus::Ok;
+    });
+}
+
 } // namespace ZHLN::ECS

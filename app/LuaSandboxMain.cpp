@@ -16,15 +16,16 @@
 //     per frame.
 
 #include <Zahlen/App.hpp>
-#include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
+#include <Zahlen/COM/ISceneResourceCache.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Engine/Components.hpp>
+#include <Toolkit/SceneSpawn/SceneSpawn.hpp>
 #include <FileSystem/Paths.hpp>
 #include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/Math/Angles.hpp>
@@ -95,7 +96,7 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
 
     // The startup Lua patch has already landed, so `state.lampPos` is where the
     // script wants the lamp -- not the default SandboxState carries.
-    void OnStart(ZHLN::COM::IEngine& engine, SandboxState& state) override {
+    void OnStart(ZHLN::IEngine& engine, SandboxState& state) override {
         ResetCamera(engine);
 
         // The sandbox is lit for a night scene, so the environment slice is set
@@ -106,9 +107,14 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
         env.skyHorizon      = {0.40f, 0.55f, 0.72f, 1.0f};
         engine.Graphics()->ApplySettings(env);
 
-        engine.Assets()->SpawnStatic(ZHLN::COM::PlaneMeshDesc {.extent = 30.0f},
-                                     ZHLN::COM::MaterialConfig::Basic(ZHLN::FVec4 {0.25f, 0.29f, 0.34f, 1.0f}));
-        SpawnCubeGrid(engine);
+        // Deduplicate via ISceneResourceCache when the optional assets plugin
+        // is active, or inside _spawner's generation-aware fallback cache otherwise.
+        _spawner.Reset(engine);
+        _spawner.Static(
+            ZHLN::PrimitiveRecipe::Plane(30.0f), {},
+            ZHLN::MaterialConfig::Basic(ZHLN::FVec4 {0.25f, 0.29f, 0.34f, 1.0f})
+        );
+        SpawnCubeGrid();
         SpawnLights(engine, state.lampPos);
 
         std::println(stderr, "[Sandbox] F: launch a cube | R: reset view | Esc: quit. With freecam plugin: WASD fly, RMB look, Shift sprint.");
@@ -116,7 +122,7 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
 
     // Runs at the frame boundary, before the chunk: sample this frame's input
     // into the state the script will read.
-    void OnPrepare(ZHLN::COM::IEngine& engine, SandboxState& state, float dt) override {
+    void OnPrepare(ZHLN::IEngine& engine, SandboxState& state, float dt) override {
         state.in.elapsed += dt;
         const auto& input = *engine.Actions();
         state.in.keyF     = input.KeyPressed(ZHLN::KeyCode::F, ZHLN::kPrimarySeat);
@@ -126,7 +132,7 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
 
     // Runs after the chunk's patch is committed: turn the intents it produced
     // into scene mutations.
-    void OnCommit(ZHLN::COM::IEngine& engine, const SandboxState& state) override {
+    void OnCommit(ZHLN::IEngine& engine, const SandboxState& state) override {
         if (state.out.quit) {
             engine.RequestClose();
             return;
@@ -142,7 +148,8 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
         }
     }
 
-    void OnStop(ZHLN::COM::IEngine&) override {
+    void OnStop(ZHLN::IEngine&) override {
+        _spawner.Reset();
         _lamp = ZHLN::Entity {};
     }
 
@@ -151,11 +158,11 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
     // well would put a third line on stderr for one script error (the layer's,
     // this one, and App::ExitStatus's). A host that shows failures in-game
     // rather than in a log is where this hook earns its keep.
-    void OnError(ZHLN::COM::IEngine&, const ZHLN::Lua::Failure&) override {
+    void OnError(ZHLN::IEngine&, const ZHLN::Lua::Failure&) override {
     }
 
   private:
-    void ResetCamera(ZHLN::COM::IEngine& engine) {
+    void ResetCamera(ZHLN::IEngine& engine) {
         // PatchSingleton is the whole lookup: the sandbox has exactly one
         // camera, and a nil patch result just means there is none yet.
         engine.Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& cameraComponent) {
@@ -165,7 +172,7 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
         });
     }
 
-    void SpawnLaunchedCube(ZHLN::COM::IEngine& engine, float launchSpeed) {
+    void SpawnLaunchedCube(ZHLN::IEngine& engine, float launchSpeed) {
         auto& reg  = *engine.Entities();
         auto* camera = reg.GetSingleton<ZHLN::Components::CameraComponent>();
         if (camera == nullptr) {
@@ -173,16 +180,18 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
         }
         const float yaw     = camera->camera.yaw.ToRadians().value;
         const float pitch   = camera->camera.pitch.ToRadians().value;
-        const FVec3 forward = FVec3 {std::cos(yaw) * std::cos(pitch), std::sin(pitch), std::sin(yaw) * std::cos(pitch)}.Normalized();
-        const auto  cube    = engine.Assets()->SpawnDynamic(
-            ZHLN::COM::BoxMeshDesc {.halfExtents = {0.30f, 0.30f, 0.30f}},
-            ZHLN::Physics::Pose {.position = (camera->camera.position + forward * 2.0f).Cast<double>()},
-            ZHLN::COM::MaterialConfig::Basic(FVec4 {1.0f, 0.75f, 0.28f, 1.0f})
+        const FVec3        forward = FVec3 {std::cos(yaw) * std::cos(pitch), std::sin(pitch), std::sin(yaw) * std::cos(pitch)}.Normalized();
+        const ZHLN::Entity cube    = _spawner.Dynamic(
+            ZHLN::PrimitiveRecipe::Box(FVec3 {0.30f, 0.30f, 0.30f}),
+            {.pose = {.position = (camera->camera.position + forward * 2.0f).Cast<double>()}},
+            ZHLN::MaterialConfig::Basic(FVec4 {1.0f, 0.75f, 0.28f, 1.0f})
         );
-        if (!cube) {
+        if (!cube.IsValid()) {
             return;
         }
-        engine.Simulation()->AddImpulse(cube.body, forward * launchSpeed);
+        if (const auto* body = reg.Get<ZHLN::Components::DynamicBodyComponent>(cube)) {
+            engine.Simulation()->AddImpulse(body->bodyID, forward * launchSpeed);
+        }
         if (engine.Audio()->Initialized()) {
             engine.Audio()->PostEvent(ZHLN::AudioEvent {
                 .type = ZHLN::AudioEventType::ProceduralBeep, .volume = 0.22f, .param1 = 620.0f, .duration = 0.10f,
@@ -190,27 +199,28 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
         }
     }
 
-    void SpawnCubeGrid(ZHLN::COM::IEngine& engine) {
+    void SpawnCubeGrid() {
         uint32_t   rng    = _launch->seed;
         const auto jitter = [&rng]() -> float {
             rng = rng * 1664525u + 1013904223u;
             return (static_cast<float>(rng >> 24) / 255.0f - 0.5f) * 0.6f;
         };
+        const auto boxRecipe = ZHLN::PrimitiveRecipe::Box(FVec3 {0.55f, 0.55f, 0.55f});
         for (uint32_t i = 0; i < _launch->cubes; ++i) {
             const double x      = (static_cast<double>(i % 8) - 2.0) * 1.65 + (_launch->seed != 0 ? static_cast<double>(jitter()) : 0.0);
             const double z      = (static_cast<double>(i / 8) * 1.65) + (_launch->seed != 0 ? static_cast<double>(jitter()) : 0.0);
             const float  stripe = static_cast<float>(i % 5);
-            engine.Assets()->SpawnDynamic(
-                ZHLN::COM::BoxMeshDesc {.halfExtents = {0.55f, 0.55f, 0.55f}},
-                ZHLN::Physics::Pose {.position = {x, 2.5 + static_cast<double>(stripe) * 0.35, z}},
-                ZHLN::COM::MaterialConfig::Basic(FVec4 {0.35f + stripe * 0.10f, 0.6f, 0.9f - stripe * 0.10f, 1.0f})
+            _spawner.Dynamic(
+                boxRecipe,
+                {.pose = {.position = {x, 2.5 + static_cast<double>(stripe) * 0.35, z}}},
+                ZHLN::MaterialConfig::Basic(FVec4 {0.35f + stripe * 0.10f, 0.6f, 0.9f - stripe * 0.10f, 1.0f})
             );
         }
     }
 
     // Taking the engine keeps every helper below the same shape; `lampPos` is
     // the position the startup patch authored, not a second default.
-    void SpawnLights(ZHLN::COM::IEngine& engine, const FVec3& lampPos) {
+    void SpawnLights(ZHLN::IEngine& engine, const FVec3& lampPos) {
         auto& reg = *engine.Entities();
         reg.Spawn(
             ZHLN::Components::SunTagComponent {},
@@ -230,6 +240,7 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
 
     const GameLaunchConfig* _launch = nullptr;
     ZHLN::Entity            _lamp {};
+    ZHLN::SceneSpawner      _spawner {};
 };
 
 } // namespace
@@ -266,6 +277,7 @@ int main(int argc, char* argv[]) {
             .Bind<SandboxHost>(launch)
             .Files(app.Files())
     );
+    app.LoadPlugin("assets", nullptr, false);
     app.LoadPlugin("freecam", nullptr, false);
     return app.Main(argc, argv);
 }

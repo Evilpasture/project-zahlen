@@ -43,7 +43,7 @@
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
-#include <Zahlen/Render/ParticleEmitterDesc.hpp>
+#include <Zahlen/Render/ParticleEmitter.hpp>
 #include <Zahlen/Render/Types.hpp>
 #include <Zahlen/Render/Vertex.hpp>
 #include <Zahlen/Threading/Mutex.hpp>
@@ -213,7 +213,6 @@ struct RenderContext::Impl: Device {
     [[nodiscard]] auto BakeComputeTexture2D(const Vk::DynamicComputePass& pass, uint32_t width, uint32_t height, VkFormat format, const PushT& push)
         -> std::expected<uint32_t, ErrorCode>;
 
-    Vk::ReflectedLayout proceduralBakeDescLayout;
     Vk::ReflectedLayout iblBakeDescLayout;
 
     Vk::Image ltcMatImage;
@@ -235,7 +234,7 @@ struct RenderContext::Impl: Device {
 
     ZHLN::Array<Light> gpuLights;
 
-    ZHLN::Array<LightDesc> submittedLights;
+    ZHLN::Array<Render::Light> submittedLights;
 
     uint32_t packedLightCount = 0;
 
@@ -293,7 +292,7 @@ struct RenderContext::Impl: Device {
     [[nodiscard]] auto FrameCommand() const noexcept -> VkCommandBuffer;
     [[nodiscard]] auto ReleaseTarget(const PresentationTarget& aux) noexcept -> std::expected<void, ErrorCode>;
     void               DestroyDestinations() noexcept;
-    [[nodiscard]] auto CreateRenderTexture(uint32_t width, uint32_t height, bool hdr) noexcept -> std::expected<TextureID, ErrorCode>;
+    [[nodiscard]] auto CreateRenderTexture(Extent2D extent, TextureFormat format) noexcept -> std::expected<TextureID, ErrorCode>;
     void               DestroyRenderTexture(TextureID handle) noexcept;
     [[nodiscard]] auto EnsureEmitterStorage(EmitterStorageMap& emitters, uint64_t emitterId, uint32_t maxParticles, size_t particleStride) -> BufferID;
     void               EvictInactiveEmitters() noexcept;
@@ -393,10 +392,6 @@ struct RenderContext::Impl: Device {
 
     [[nodiscard]] auto DispatchSkinningPasses(VkCommandBuffer cmd) -> BatchResult<SkinnedBlasEntry, ErrorCode>;
 
-    [[nodiscard]] std::expected<void, ErrorCode> BuildProceduralBakePipeline();
-    [[nodiscard]] auto BakeProceduralTexture(uint32_t width, uint32_t height, uint32_t variantIdx, float scale, float randomness, float distortion)
-        -> std::expected<TextureID, ErrorCode>;
-
     void BuildTLAS(VkCommandBuffer cmd, std::span<const SkinnedBlasEntry> skinnedBlas) noexcept;
 
     [[nodiscard]] std::expected<void, ErrorCode> InitShadowResources();
@@ -425,7 +420,6 @@ struct RenderContext::Impl: Device {
     [[nodiscard]] std::expected<void, ErrorCode> BuildHiZPipeline();
 
     [[nodiscard]] auto InitializeSystemTextures() noexcept -> std::expected<void, ErrorCode>;
-    [[nodiscard]] auto InitializeVolumetricNoiseTexture() noexcept -> std::expected<void, ErrorCode>;
     [[nodiscard]] auto InitializeBlueNoiseTexture() -> std::expected<void, ErrorCode>;
 
     void RecordSceneFrame(Vk::CommandBuffer<Vk::QueueType::Graphics> cmd, const SceneView& view, const GraphicsSettings& settings);

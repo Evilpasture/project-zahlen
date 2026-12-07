@@ -4,7 +4,9 @@
 #include <TestsFramework.hpp>
 #include "helpers/StudioFixture.hpp"
 #include "helpers/TestScene.hpp"
+#include <Assets/AssetLibrary.hpp>
 #include <Zahlen/COM/IEntities.hpp>
+#include <Toolkit/Graphics/MeshUpload.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <array>
@@ -50,7 +52,7 @@ struct BSPAssetsSuite {
             auto created = Test::Scene::CreateHostEngine("COM Studio files");
             if (!ExpectTrue(created.has_value())) return {};
             auto  engine = std::move(created->engine);
-            auto& assets = *engine->Assets();
+            auto assetsRef = Assets::EnsureAssetLibrary(*engine); auto& assets = *assetsRef;
             auto& files  = *created->assets;
             auto& graphics = *engine->Graphics();
             SourceAssetDirectory directory;
@@ -103,7 +105,7 @@ struct BSPAssetsSuite {
             auto created = Test::Scene::CreateHostEngine("COM Source assets");
             if (!ExpectTrue(created.has_value())) return {};
             auto  engine = std::move(created->engine);
-            auto& assets = *engine->Assets();
+            auto assetsRef = Assets::EnsureAssetLibrary(*engine); auto& assets = *assetsRef;
             auto& files  = *created->assets;
             Test::GraphicsRollbackProbe graphics(*engine->Graphics());
             SourceAssetDirectory directory;
@@ -138,8 +140,8 @@ struct BSPAssetsSuite {
             auto failed = BSP::UploadStudioAsset(assets, graphics, vfs, data, "studio/rollback", raster);
             ExpectTrue(!failed.has_value());
             if (!failed) ExpectTrue(failed.error() == BSP::Error::InvalidArgument);
-            ExpectEq(graphics.CreatedMeshes(), 1u);
-            ExpectEq(graphics.DestroyedMeshes(), 1u);
+            ExpectEq(graphics.CreatedMeshes(), 4u);
+            ExpectEq(graphics.DestroyedMeshes(), 4u);
             ExpectEq(graphics.CreatedTextures(), 1u);
             ExpectEq(graphics.UnloadedTextures(), 1u);
             ExpectTrue(!assets.HasPrefab(assets.PrefabHash("studio/rollback")));
@@ -159,7 +161,7 @@ struct BSPAssetsSuite {
             // Both collider selection modes retain the original Studio box,
             // including the mesh/static choice (not triangulated substitutes).
             for (const bool box: {false, true}) {
-                const auto flags = box ? COM::PrefabSpawnFlags::BoxColliders : COM::PrefabSpawnFlags::None;
+                const auto flags = box ? PrefabSpawnFlags::BoxColliders : PrefabSpawnFlags::None;
                 auto instances = Test::Scene::SpawnStaticPrefab(assets, uploaded->hash, {box ? 4.0 : 0.0, 0, 0}, flags);
                 if (!ExpectTrue(!instances.empty())) continue;
                 bool body = false;
@@ -174,8 +176,7 @@ struct BSPAssetsSuite {
                 ExpectTrue(body);
                 for (const auto entity: instances) engine->Entities()->Despawn(entity);
             }
-            const auto mesh = engine->Graphics()->FindMesh(assets.AssetHash("studio/triangle#part_0"));
-            ExpectTrue(mesh.HasValue() && mesh.Value().IsValid());
+            ExpectTrue(engine->Entities()->EntitiesWith<Components::MeshComponent>().size() > 0);
             auto placeholder = BSP::LoadStudioAssetFromMemory(assets, graphics, vfs, {}, {}, {}, {}, "studio/placeholder", raster);
             ExpectTrue(placeholder.has_value());
             if (placeholder) {
@@ -186,10 +187,10 @@ struct BSPAssetsSuite {
             ExpectTrue(missing.has_value());
 
             // Reject contradictory collider policy at the public boundary.
-            const std::array<COM::PrefabPartInfo, 1> invalidParts {{{.useBoxForMeshCollider = true}}};
-            const uint64_t invalid = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {
+            const std::array<PrefabPartInfo, 1> invalidParts {{{.useBoxForMeshCollider = true}}};
+            const auto invalid = assets.RegisterPrefab(COM::InChain(PrefabRegistrationInfo {
                 .virtualPath = "studio/invalid-collider", .parts = invalidParts}));
-            ExpectTrue(invalid == 0);
+            ExpectTrue(!invalid.HasValue() && invalid.Error() == COM::Error::InvalidArgument);
             ExpectTrue(!assets.HasPrefab(assets.PrefabHash("studio/invalid-collider")));
 
             assets.ClearCache();

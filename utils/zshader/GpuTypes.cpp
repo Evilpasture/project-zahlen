@@ -26,7 +26,7 @@
 // pack the host compiler could choose that the text has not already fixed, and
 // a check that cannot fail is ceremony, not safety. So a Slang edit cannot
 // reshape a type the engine names, because the engine no longer names one: it
-// hands the renderer ParticleEmitterDesc, LightDesc and FrameData, and
+// hands the renderer Particles::Emitter, Render::Light and FrameData, and
 // src/render/GpuPack.cpp writes the generated structs field by field.
 //
 // The scene push blob is emitted from the same walk: kScenePushLayout, the
@@ -543,7 +543,7 @@ constexpr std::string_view kStructsPreamble = R"ZHLN(// Copyright (C) 2026 Evilp
 // which is the point.
 //
 // Nothing under include/ names what is in here. The engine authors its own
-// terms (Zahlen/Render/ParticleEmitterDesc.hpp, Zahlen/Render/FrameData.hpp) and
+// terms (Zahlen/Render/ParticleEmitter.hpp, Zahlen/Render/FrameData.hpp) and
 // src/render/GpuPack.cpp packs them into these structs. The enum declarations
 // here are the GPU-side, Slang-derived wire types; packing converts the engine's
 // domain enums explicitly at that boundary.

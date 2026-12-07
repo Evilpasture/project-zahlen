@@ -15,7 +15,6 @@
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
-#include <Zahlen/COM/PluginServices.hpp>
 #include <algorithm>
 #include <cstdint>
 #include <expected>
@@ -60,11 +59,11 @@ class VirtualMachineObject final: public COM::Implements<VirtualMachineObject, L
         return _vm.IsValid();
     }
 
-    auto ExecuteStringRaw(COM::StringView code, COM::StringView chunkName) noexcept -> COM::Result<void, Lua::Error> override {
+    auto ExecuteChunk(COM::StringView code, COM::StringView chunkName) noexcept -> COM::Result<void, Lua::Error> override {
         return ToCom(_vm.ExecuteString(std::string_view(code), std::string_view(chunkName)));
     }
 
-    auto LastErrorDetailRaw() const noexcept -> COM::Result<COM::IArrayView<char>*> override {
+    auto ReadLastErrorDetail() const noexcept -> COM::Result<COM::IArrayView<char>*> override {
         return COM::MakeCharArrayView(_vm.LastErrorDetail());
     }
 
@@ -72,7 +71,7 @@ class VirtualMachineObject final: public COM::Implements<VirtualMachineObject, L
     Lua::VirtualMachine _vm;
 };
 
-class LuaPlugin final: public COM::Implements<LuaPlugin, COM::IAppLayer, Lua::IPlugin> {
+class LuaPlugin final: public COM::Implements<LuaPlugin, IAppLayer, Lua::IPlugin> {
   public:
     explicit LuaPlugin(Lua::Budget budget) noexcept:
         _defaultBudget(budget) {
@@ -80,24 +79,24 @@ class LuaPlugin final: public COM::Implements<LuaPlugin, COM::IAppLayer, Lua::IP
 
     // --- COM::IAppLayer (no game state to own) ------------------------------
 
-    auto OnStart(COM::IEngine*) noexcept -> COM::Result<void> override {
+    auto OnStart(IEngine*) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
-    auto OnTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
-    auto OnBeforeRender(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnBeforeRender(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
-    auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
-    void OnStop(COM::IEngine*) noexcept override {
+    void OnStop(IEngine*) noexcept override {
     }
 
     // --- Lua::IPlugin --------------------------------------------------------
 
-    auto CreateVirtualMachineRaw(const COM::ChainInNode* config) noexcept -> COM::Result<Lua::IVirtualMachine*, Lua::Error> override {
+    auto AcquireVirtualMachine(const COM::ChainInNode* config) noexcept -> COM::Result<Lua::IVirtualMachine*, Lua::Error> override {
         auto budget = _defaultBudget;
         const auto checked = COM::DispatchInChain<Lua::Budget>(config, [&](const Lua::Budget& value) noexcept {
             budget = value;
@@ -122,15 +121,10 @@ namespace ZHLN::COM {
 
 ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
     Lua::Budget budget {};
-    [[maybe_unused]] PluginServices services {};
-    const auto checked = DispatchInChain<Lua::Budget, PluginServices>(
+    const auto checked = DispatchInChain<Lua::Budget>(
         config,
-        [&]<typename T>(const T& value) noexcept {
-            if constexpr (std::is_same_v<T, PluginServices>) {
-                services = value;
-            } else {
-                budget = value;
-            }
+        [&](const Lua::Budget& value) noexcept {
+            budget = value;
         });
     if (!checked.HasValue()) {
         return checked.Error();

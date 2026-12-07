@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <Assets/AssetLibrary.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Vec4.hpp>
@@ -434,7 +435,7 @@ struct PBRTestSuite {
             ZHLN::AssetCooking::PrepareEnvironmentImage(hotspot);
             if (!hotspot.hasSun || hotspot.lightingRgba.empty()) return std::unexpected(PBRTestError::EnvironmentBakeFailed);
             const auto expectedSun = hotspot.sun;
-            auto& assets = *engine->Assets();
+            auto assetsRef = ZHLN::Assets::EnsureAssetLibrary(*engine); auto& assets = *assetsRef;
             if (!assets.CacheEnvironmentImage("pbr_flat_hdr", std::move(flat)) ||
                 !assets.CacheEnvironmentImage("pbr_compact_hdr", std::move(hotspot))) {
                 return std::unexpected(PBRTestError::EnvironmentBakeFailed);
@@ -579,7 +580,7 @@ struct PBRTestSuite {
             ZHLN::AssetCooking::PrepareEnvironmentImage(env);
             if (!env.hasSun) return std::unexpected(PBRTestError::EnvironmentBakeFailed);
             const auto sunDirection = env.sun.direction;
-            if (!engine->Assets()->CacheEnvironmentImage("pbr_shadowed_hdr", std::move(env)))
+            if (!ZHLN::Assets::EnsureAssetLibrary(*engine)->CacheEnvironmentImage("pbr_shadowed_hdr", std::move(env)))
                 return std::unexpected(PBRTestError::EnvironmentBakeFailed);
             ZHLN::Components::EnvironmentMapComponent environment;
             environment.source.assign("pbr_shadowed_hdr");
@@ -651,7 +652,7 @@ struct PBRTestSuite {
             }
             ZHLN::AssetCooking::PrepareEnvironmentImage(env);
             if (env.hasSun ||
-                !engine->Assets()->CacheEnvironmentImage("pbr_black_emissive_flat_ibl", std::move(env)))
+                !ZHLN::Assets::EnsureAssetLibrary(*engine)->CacheEnvironmentImage("pbr_black_emissive_flat_ibl", std::move(env)))
                 return std::unexpected(PBRTestError::EnvironmentBakeFailed);
             ZHLN::Components::EnvironmentMapComponent map;
             map.source.assign("pbr_black_emissive_flat_ibl");
@@ -661,7 +662,7 @@ struct PBRTestSuite {
             const auto black = ZHLN::Test::Scene::MakeTex(rc, {1, 1}, blackRgba, true);
             if (!black) return std::unexpected(PBRTestError::MaterialCreationFailed);
             const auto control = ZHLN::Test::Scene::MakeMat(rc, {0.9f, 0.7f, 0.35f, 1.0f}, 0.6f, 1.0f);
-            const auto mapped  = ZHLN::Test::Scene::MakeMat(rc, ZHLN::COM::MaterialConfig {
+            const auto mapped  = ZHLN::Test::Scene::MakeMat(rc, ZHLN::MaterialConfig {
                 .baseColor   = {0.9f, 0.7f, 0.35f, 1.0f},
                 .emissive    = {1.0f, 1.0f, 1.0f},
                 .metallic    = 1.0f,

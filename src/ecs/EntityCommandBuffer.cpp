@@ -4,6 +4,7 @@
 #include <ecs/EntityCommandBuffer.hpp>
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <vector>
 
 namespace ZHLN::ECS {
@@ -61,9 +62,61 @@ void EntityCommandBuffer::Playback() {
                 }
                 break;
             }
+            case CommandType::AddComponentRaw: {
+                const RawCommand&      raw  = _rawCommands[cmd.rawIndex];
+                const std::string_view name {_rawNames.data() + raw.nameOffset, raw.nameLength};
+                if (void* dst = _registry->AttachRaw(target, name, raw.size, raw.alignment, raw.layoutHash); dst != nullptr) {
+                    std::memcpy(dst, _rawBytes.data() + raw.payloadOffset, raw.size);
+                }
+                break;
+            }
+            case CommandType::RemoveComponentRaw: {
+                const RawCommand&      raw  = _rawCommands[cmd.rawIndex];
+                const std::string_view name {_rawNames.data() + raw.nameOffset, raw.nameLength};
+                (void)_registry->DetachRaw(target, name);
+                break;
+            }
         }
     }
     Reset();
+}
+
+auto EntityCommandBuffer::AddComponentRaw(
+    Entity e, std::string_view typeName, uint32_t size, uint32_t alignment, uint64_t layoutHash, const void* payload
+) -> bool {
+    if (typeName.empty() || size == 0 || alignment == 0 || (alignment & (alignment - 1)) != 0 || layoutHash == 0 || payload == nullptr) {
+        return false;
+    }
+    const size_t nameOffset    = _rawNames.size();
+    const size_t payloadOffset = _rawBytes.size();
+    _rawNames.append(typeName.data(), typeName.size());
+    _rawBytes.resize(payloadOffset + size);
+    std::memcpy(_rawBytes.data() + payloadOffset, payload, size);
+    const uint32_t idx = static_cast<uint32_t>(_rawCommands.size());
+    _rawCommands.push_back(RawCommand {
+        .nameOffset    = nameOffset,
+        .nameLength    = static_cast<uint32_t>(typeName.size()),
+        .payloadOffset = payloadOffset,
+        .size          = size,
+        .alignment     = alignment,
+        .layoutHash    = layoutHash,
+    });
+    _commands.push_back({CommandType::AddComponentRaw, e, nullptr, nullptr, nullptr, idx});
+    return true;
+}
+
+void EntityCommandBuffer::RemoveComponentRaw(Entity e, std::string_view typeName) {
+    if (typeName.empty()) {
+        return;
+    }
+    const size_t nameOffset = _rawNames.size();
+    _rawNames.append(typeName.data(), typeName.size());
+    const uint32_t idx = static_cast<uint32_t>(_rawCommands.size());
+    _rawCommands.push_back(RawCommand {
+        .nameOffset = nameOffset,
+        .nameLength = static_cast<uint32_t>(typeName.size()),
+    });
+    _commands.push_back({CommandType::RemoveComponentRaw, e, nullptr, nullptr, nullptr, idx});
 }
 
 void EntityCommandBuffer::Reset() noexcept {
@@ -76,6 +129,9 @@ void EntityCommandBuffer::Reset() noexcept {
         }
     }
     _commands.clear();
+    _rawCommands.clear();
+    _rawNames.clear();
+    _rawBytes.clear();
     // Every payload lived in the arena, so the storage the destructors just ran
     // against is reclaimed in one store. Playback() nulls each payload it
     // consumed, which is why a Reset after one cannot destroy anything twice.

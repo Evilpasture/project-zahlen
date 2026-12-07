@@ -12,8 +12,10 @@
 #include <Zahlen/Core/Hash.hpp>
 #include <physics/Physics.hpp>
 #include <cstdint>
+#include <span>
 #include <type_traits>
 #include <unordered_map>
+#include <vector>
 
 namespace ZHLN::Physics {
 
@@ -50,20 +52,19 @@ struct MeshKeyHash {
     }
 };
 
-struct AssetShapeEntry {
-    std::weak_ptr<const MeshGeometry> snapshot;
-    JPH::ShapeRefC shape;
+struct MeshShapeSlot {
+    uint32_t       generation = 1;
+    JPH::ShapeRefC shape      {};
 };
 
 // Jolt shapes are immutable and reference counted; lookups and insertions
 // take this mutex, but simulation steps do not.
 struct alignas(64) ShapeCache {
-    mutable ZHLN::Mutex    mutex {};
-    JPH::Array<ShapeEntry> entries;
+    mutable ZHLN::Mutex                                      mutex {};
+    JPH::Array<ShapeEntry>                                   entries;
     std::unordered_map<MeshKey, JPH::ShapeRefC, MeshKeyHash> meshes;
-    std::unordered_map<CollisionAssetID, AssetShapeEntry> assetMeshes;
-    CollisionAssetResolver resolver = nullptr;
-    void* resolverContext = nullptr;
+    std::vector<MeshShapeSlot>                               meshShapeSlots;
+    std::vector<uint32_t>                                    freeMeshShapeSlots;
 
     // One typed overload per shape: no runtime type enum crosses into the
     // cache API, so a wrong-shape/wrong-argument pairing cannot compile.
@@ -73,11 +74,15 @@ struct alignas(64) ShapeCache {
     [[nodiscard]] auto Resolve(const Cylinder& shape) -> JPH::ShapeRefC;
     [[nodiscard]] auto Resolve(const Plane& shape) -> JPH::ShapeRefC;
     [[nodiscard]] auto Resolve(const TriangleMesh& shape) -> JPH::ShapeRefC;
-    [[nodiscard]] auto Resolve(const MeshAsset& shape) -> JPH::ShapeRefC;
+    [[nodiscard]] auto Resolve(CollisionShapeID id) -> JPH::ShapeRefC;
     [[nodiscard]] auto Resolve(const HeightField& shape) -> JPH::ShapeRefC;
     [[nodiscard]] auto Resolve(const Compound& shape) -> JPH::ShapeRefC;
 
-    void               BindCollisionAssetResolver(CollisionAssetResolver lookup, void* context) noexcept;
+    [[nodiscard]] auto CreateTriangleMeshShape(
+        std::span<const FVec3> vertices, std::span<const uint32_t> indices
+    ) noexcept -> CollisionShapeID;
+    void               DestroyTriangleMeshShape(CollisionShapeID id) noexcept;
+    [[nodiscard]] auto HasTriangleMeshShape(CollisionShapeID id) const noexcept -> bool;
     void               ClearMeshes() noexcept;
     void               Clear() noexcept;
 

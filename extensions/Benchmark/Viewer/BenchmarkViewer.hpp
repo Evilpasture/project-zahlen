@@ -36,21 +36,21 @@ class ZHLN_STATIC_API Viewer {
     // created here, and the Engine is asked for exactly one thing -- whether
     // there is a window to draw into. A headless host keeps the metrics and
     // loses the overlay.
-    void Attach(COM::IEngine& engine, size_t initialEntities = 250);
+    void Attach(IEngine& engine, size_t initialEntities = 250);
 
     // The benchmark panel inside a frame the host owns, for a host with a HUD
     // of its own: call it on the active GUI::Frame token between BeginFrame and
     // std::move(frame).End(), and let it be one of the frame's authors.
-    void DrawPanel(GUI::Frame& ui, COM::IEngine& engine);
+    void DrawPanel(GUI::Frame& ui, IEngine& engine);
 
     // The same, for the telemetry panel: FPS and frame-time lows for the host's
     // own frames, then every GPU stage and CPU scope the engine's profiler
     // holds, on the right-hand side of the window.
-    void DrawTelemetryPanel(GUI::Frame& ui, COM::IEngine& engine);
+    void DrawTelemetryPanel(GUI::Frame& ui, IEngine& engine);
 
     // Both panels, in one call, for a host that shows either -- what the sample
     // uses. Whichever is hidden is skipped; the frame is still the host's.
-    void DrawPanels(GUI::Frame& ui, COM::IEngine& engine);
+    void DrawPanels(GUI::Frame& ui, IEngine& engine);
     // Borrowed until replaced or the viewer is destroyed. Caller keeps the
     // atlas alive across drawing calls. Null uses
     // conservative text metrics (drawing still uses the host frame's font).
@@ -68,7 +68,7 @@ class ZHLN_STATIC_API Viewer {
     // the profiler's metrics, and no benchmark world -- the viewer attaches
     // lazily in the drawing entry points, and stepping happens only while the
     // benchmark panel is visible.
-    void Tick(COM::IEngine& engine);
+    void Tick(IEngine& engine);
 
     // The telemetry half: the frame window, the profiler rows and the capture,
     // for a host that wants the numbers without the panel -- a logger, a

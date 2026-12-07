@@ -6,11 +6,11 @@
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Input/ActionValues.hpp>
 #include <Zahlen/Math/Vec3.hpp>
-namespace ZHLN::COM {
+namespace ZHLN {
 struct IEngine;
 struct IEntities;
 struct IActionContext;
-} // namespace ZHLN::COM
+} // namespace ZHLN
 namespace ZHLN::CameraRig {
 struct TargetComponent {
     Entity    target {};
@@ -38,15 +38,15 @@ struct InputSnapshot {
     float       wheel      = 0;
     bool        lookButton = false;
 };
-auto ReadInput(const COM::IActionContext&) -> InputSnapshot;
+auto ReadInput(const IActionContext&) -> InputSnapshot;
 // Each rig writes its own CameraComponent; free-cam tagged cameras are skipped.
 // Prefer WorldTransform, with a local Transform fallback. No simulation step,
 // command playback or matrix projection is hidden here. Call between
 // IFramePipeline::AdvanceFrame and FinishFrame (or use the Application layer).
-void Apply(COM::IEntities&, const InputSnapshot&, float dt);
-void Step(COM::IEngine&, float dt);
+void Apply(IEntities&, const InputSnapshot&, float dt);
+void Step(IEngine&, float dt);
 struct Layer {
-    void BeforeRender(COM::IEngine& engine, float dt) {
+    void BeforeRender(IEngine& engine, float dt) {
         Step(engine, dt);
     }
 };

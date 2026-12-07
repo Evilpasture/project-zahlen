@@ -34,9 +34,9 @@
 #include <span>
 #include <type_traits>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 
-// --- Chainable material & procedural geometry descriptors --------------------
+// --- Chainable material descriptors and the raw mesh stream upload -----------
 
 enum class AlphaMode : uint8_t {
     Opaque   = 0,
@@ -81,7 +81,9 @@ struct MaterialConfig {
 
 // Orthogonal material extension slices chained alongside MaterialConfig in
 // IGraphicsDevice::CreateMaterial / RegisterMaterial / GetMaterial.
-struct MaterialClearcoatDesc {
+namespace Material {
+
+struct Clearcoat {
     TextureID clearcoatMap {};
     TextureID clearcoatRoughnessMap {};
     TextureID clearcoatNormalMap {};
@@ -90,7 +92,7 @@ struct MaterialClearcoatDesc {
     float     clearcoatNormalScale     = 1.0f;
 };
 
-struct MaterialTransmissionDesc {
+struct Transmission {
     TextureID transmissionMap {};
     TextureID volumeThicknessMap {};
     float     transmissionFactor = 0.0f;
@@ -98,7 +100,7 @@ struct MaterialTransmissionDesc {
     float     ior                = 1.5f;
 };
 
-struct MaterialIridescenceDesc {
+struct Iridescence {
     TextureID iridescenceMap {};
     TextureID filmThicknessMap {};
     float     iridescenceFactor  = 0.0f;
@@ -106,20 +108,20 @@ struct MaterialIridescenceDesc {
     float     filmThicknessMinNm = 0.0f;
 };
 
-struct MaterialSheenDesc {
+struct Sheen {
     TextureID   sheenColorMap {};
     TextureID   sheenRoughnessMap {};
     ZHLN::FVec3 sheenColorFactor     {0.0f, 0.0f, 0.0f};
     float       sheenRoughnessFactor = 0.0f;
 };
 
-struct MaterialAnisotropyDesc {
+struct Anisotropy {
     TextureID anisotropyMap {};
     float     anisotropyStrength = 0.0f;
     float     anisotropyRotation = 0.0f;
 };
 
-struct MaterialSpecularDesc {
+struct Specular {
     TextureID   specularMap {};
     ZHLN::FVec3 specularColorFactor {1.0f, 1.0f, 1.0f};
     float       specularFactor      = 1.0f;
@@ -127,16 +129,18 @@ struct MaterialSpecularDesc {
     bool        specularEnabled     = true;
 };
 
-struct MaterialBakedLightingDesc {
+struct BakedLighting {
     TextureID bakedIrradianceMap {};
     float     bakedIrradianceScale = 1.0f;
 };
 
-struct MaterialEnvironmentReflectionDesc {
+struct EnvironmentReflection {
     float environmentReflectionFactor    = 1.0f;
     bool  environmentReflectionEnabled   = true;
     bool  environmentReflectionAlphaMask = false;
 };
+
+} // namespace Material
 
 struct MaterialSlotSampler {
     MaterialTextureSlot   slot    = MaterialTextureSlot::Albedo;
@@ -149,120 +153,30 @@ struct MaterialSlotTransform {
 };
 
 struct MaterialSamplerOverrides {
-    Span<const MaterialSlotSampler> samplers {};
+    COM::Span<const MaterialSlotSampler> samplers {};
 };
 
 struct MaterialTransformOverrides {
-    Span<const MaterialSlotTransform> transforms {};
+    COM::Span<const MaterialSlotTransform> transforms {};
 };
 
 template <typename T>
 concept MaterialQuerySlice =
     std::same_as<std::remove_cvref_t<T>, MaterialConfig> ||
-    std::same_as<std::remove_cvref_t<T>, MaterialClearcoatDesc> ||
-    std::same_as<std::remove_cvref_t<T>, MaterialTransmissionDesc> ||
-    std::same_as<std::remove_cvref_t<T>, MaterialIridescenceDesc> ||
-    std::same_as<std::remove_cvref_t<T>, MaterialSheenDesc> ||
-    std::same_as<std::remove_cvref_t<T>, MaterialAnisotropyDesc> ||
-    std::same_as<std::remove_cvref_t<T>, MaterialSpecularDesc> ||
-    std::same_as<std::remove_cvref_t<T>, MaterialBakedLightingDesc> ||
-    std::same_as<std::remove_cvref_t<T>, MaterialEnvironmentReflectionDesc>;
+    std::same_as<std::remove_cvref_t<T>, Material::Clearcoat> ||
+    std::same_as<std::remove_cvref_t<T>, Material::Transmission> ||
+    std::same_as<std::remove_cvref_t<T>, Material::Iridescence> ||
+    std::same_as<std::remove_cvref_t<T>, Material::Sheen> ||
+    std::same_as<std::remove_cvref_t<T>, Material::Anisotropy> ||
+    std::same_as<std::remove_cvref_t<T>, Material::Specular> ||
+    std::same_as<std::remove_cvref_t<T>, Material::BakedLighting> ||
+    std::same_as<std::remove_cvref_t<T>, Material::EnvironmentReflection>;
 
 template <typename T>
 concept MaterialDescriptorSlice =
     MaterialQuerySlice<T> ||
     std::same_as<std::remove_cvref_t<T>, MaterialSamplerOverrides> ||
     std::same_as<std::remove_cvref_t<T>, MaterialTransformOverrides>;
-
-// Raw vertex/index stream upload descriptor. `positions` is required;
-// `indexSize` is 0 (unindexed), 2 (uint16_t indices), or 4 (uint32_t indices).
-struct MeshStreamsDesc {
-    Span<const VertexPosition>     positions     = {};
-    Span<const VertexTangentFrame> tangentFrames = {};
-    Span<const VertexSurface>      surfaces      = {};
-    Span<const VertexSkin>         skin          = {};
-    Span<const std::byte>          indices       = {};
-    uint8_t                        indexSize     = 0;
-
-    void SetIndices16(Span<const uint16_t> indices16) noexcept {
-        const auto bytes = std::as_bytes(std::span<const uint16_t>(indices16.data, indices16.size));
-        indices          = Span<const std::byte>(bytes.data(), bytes.size());
-        indexSize        = 2;
-    }
-
-    void SetIndices32(Span<const uint32_t> indices32) noexcept {
-        const auto bytes = std::as_bytes(std::span<const uint32_t>(indices32.data, indices32.size));
-        indices          = Span<const std::byte>(bytes.data(), bytes.size());
-        indexSize        = 4;
-    }
-
-    [[nodiscard]] static constexpr auto Unindexed(
-        Span<const VertexPosition>     positions,
-        Span<const VertexTangentFrame> tangentFrames = {},
-        Span<const VertexSurface>      surfaces      = {},
-        Span<const VertexSkin>         skin          = {}
-    ) noexcept -> MeshStreamsDesc {
-        return {.positions = positions, .tangentFrames = tangentFrames, .surfaces = surfaces, .skin = skin};
-    }
-
-    [[nodiscard]] static auto Indexed16(
-        Span<const VertexPosition>     positions,
-        Span<const uint16_t>           indices16,
-        Span<const VertexTangentFrame> tangentFrames = {},
-        Span<const VertexSurface>      surfaces      = {},
-        Span<const VertexSkin>         skin          = {}
-    ) noexcept -> MeshStreamsDesc {
-        const auto bytes = std::as_bytes(std::span<const uint16_t>(indices16.data, indices16.size));
-        return {
-            .positions     = positions,
-            .tangentFrames = tangentFrames,
-            .surfaces      = surfaces,
-            .skin          = skin,
-            .indices       = Span<const std::byte>(bytes.data(), bytes.size()),
-            .indexSize     = 2,
-        };
-    }
-
-    [[nodiscard]] static auto Indexed32(
-        Span<const VertexPosition>     positions,
-        Span<const uint32_t>           indices32,
-        Span<const VertexTangentFrame> tangentFrames = {},
-        Span<const VertexSurface>      surfaces      = {},
-        Span<const VertexSkin>         skin          = {}
-    ) noexcept -> MeshStreamsDesc {
-        const auto bytes = std::as_bytes(std::span<const uint32_t>(indices32.data, indices32.size));
-        return {
-            .positions     = positions,
-            .tangentFrames = tangentFrames,
-            .surfaces      = surfaces,
-            .skin          = skin,
-            .indices       = Span<const std::byte>(bytes.data(), bytes.size()),
-            .indexSize     = 4,
-        };
-    }
-};
-
-struct BoxMeshDesc {
-    ZHLN::FVec3 halfExtents {0.5f, 0.5f, 0.5f};
-};
-
-struct PlaneMeshDesc {
-    float extent = 10.0f;
-};
-
-struct SphereMeshDesc {
-    float radius = 0.5f;
-};
-
-struct CylinderMeshDesc {
-    float radius = 0.5f;
-    float height = 1.0f;
-};
-
-struct ConeMeshDesc {
-    float radius = 0.5f;
-    float height = 1.0f;
-};
 
 // The engine vocabulary this boundary hands across, checked rather than
 // assumed. A type that stops satisfying these rules breaks the boundary, and it
@@ -273,7 +187,6 @@ static_assert(std::is_standard_layout_v<Entity> && std::is_trivially_copyable_v<
 static_assert(std::is_standard_layout_v<BufferID> && std::is_trivially_copyable_v<BufferID>);
 static_assert(std::is_standard_layout_v<TextureID> && std::is_trivially_copyable_v<TextureID>);
 static_assert(std::is_standard_layout_v<MaterialID> && std::is_trivially_copyable_v<MaterialID>);
-static_assert(std::is_standard_layout_v<MeshID> && std::is_trivially_copyable_v<MeshID>);
 static_assert(std::is_standard_layout_v<BufferUsage> && std::is_trivially_copyable_v<BufferUsage>);
 static_assert(std::is_standard_layout_v<VertexPosition> && std::is_trivially_copyable_v<VertexPosition>);
 static_assert(std::is_standard_layout_v<VertexTangentFrame> && std::is_trivially_copyable_v<VertexTangentFrame>);
@@ -282,23 +195,17 @@ static_assert(std::is_standard_layout_v<VertexSkin> && std::is_trivially_copyabl
 
 static_assert(std::is_standard_layout_v<MaterialConfig> && std::is_trivially_copyable_v<MaterialConfig>);
 static_assert(sizeof(MaterialConfig) == 96);
-static_assert(std::is_standard_layout_v<MaterialClearcoatDesc> && std::is_trivially_copyable_v<MaterialClearcoatDesc>);
-static_assert(std::is_standard_layout_v<MaterialTransmissionDesc> && std::is_trivially_copyable_v<MaterialTransmissionDesc>);
-static_assert(std::is_standard_layout_v<MaterialIridescenceDesc> && std::is_trivially_copyable_v<MaterialIridescenceDesc>);
-static_assert(std::is_standard_layout_v<MaterialSheenDesc> && std::is_trivially_copyable_v<MaterialSheenDesc>);
-static_assert(std::is_standard_layout_v<MaterialAnisotropyDesc> && std::is_trivially_copyable_v<MaterialAnisotropyDesc>);
-static_assert(std::is_standard_layout_v<MaterialSpecularDesc> && std::is_trivially_copyable_v<MaterialSpecularDesc>);
-static_assert(std::is_standard_layout_v<MaterialBakedLightingDesc> && std::is_trivially_copyable_v<MaterialBakedLightingDesc>);
-static_assert(std::is_standard_layout_v<MaterialEnvironmentReflectionDesc> && std::is_trivially_copyable_v<MaterialEnvironmentReflectionDesc>);
+static_assert(std::is_standard_layout_v<Material::Clearcoat> && std::is_trivially_copyable_v<Material::Clearcoat>);
+static_assert(std::is_standard_layout_v<Material::Transmission> && std::is_trivially_copyable_v<Material::Transmission>);
+static_assert(std::is_standard_layout_v<Material::Iridescence> && std::is_trivially_copyable_v<Material::Iridescence>);
+static_assert(std::is_standard_layout_v<Material::Sheen> && std::is_trivially_copyable_v<Material::Sheen>);
+static_assert(std::is_standard_layout_v<Material::Anisotropy> && std::is_trivially_copyable_v<Material::Anisotropy>);
+static_assert(std::is_standard_layout_v<Material::Specular> && std::is_trivially_copyable_v<Material::Specular>);
+static_assert(std::is_standard_layout_v<Material::BakedLighting> && std::is_trivially_copyable_v<Material::BakedLighting>);
+static_assert(std::is_standard_layout_v<Material::EnvironmentReflection> && std::is_trivially_copyable_v<Material::EnvironmentReflection>);
 static_assert(std::is_standard_layout_v<MaterialSlotSampler> && std::is_trivially_copyable_v<MaterialSlotSampler>);
 static_assert(std::is_standard_layout_v<MaterialSlotTransform> && std::is_trivially_copyable_v<MaterialSlotTransform>);
 static_assert(std::is_standard_layout_v<MaterialSamplerOverrides> && std::is_trivially_copyable_v<MaterialSamplerOverrides>);
 static_assert(std::is_standard_layout_v<MaterialTransformOverrides> && std::is_trivially_copyable_v<MaterialTransformOverrides>);
-static_assert(std::is_standard_layout_v<MeshStreamsDesc> && std::is_trivially_copyable_v<MeshStreamsDesc>);
-static_assert(std::is_standard_layout_v<BoxMeshDesc> && std::is_trivially_copyable_v<BoxMeshDesc>);
-static_assert(std::is_standard_layout_v<PlaneMeshDesc> && std::is_trivially_copyable_v<PlaneMeshDesc>);
-static_assert(std::is_standard_layout_v<SphereMeshDesc> && std::is_trivially_copyable_v<SphereMeshDesc>);
-static_assert(std::is_standard_layout_v<CylinderMeshDesc> && std::is_trivially_copyable_v<CylinderMeshDesc>);
-static_assert(std::is_standard_layout_v<ConeMeshDesc> && std::is_trivially_copyable_v<ConeMeshDesc>);
 
-} // namespace ZHLN::COM
+} // namespace ZHLN

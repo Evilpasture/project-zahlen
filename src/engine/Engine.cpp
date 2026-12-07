@@ -10,7 +10,6 @@
 #include "InputContext.hpp"
 #include "KernelSession.hpp"
 #include "Platform.hpp"
-#include "PrefabFactoryInternal.hpp"
 #include "RenderSystem.hpp"
 #include "SceneCleanupSystem.hpp"
 #include "SystemWiring.hpp"
@@ -27,13 +26,11 @@
 #include <ecs/EntityCommandBuffer.hpp>
 #include <ecs/EventBus.hpp>
 #include <ecs/SystemGraph.hpp>
-#include <engine/AssetManager.hpp>
 #include <Zahlen/Engine/Clock.hpp>
 #include <engine/Engine.hpp>
 #include <engine/Frame.hpp>
 #include <engine/FramePlan.hpp>
 #include <engine/PoseUploads.hpp>
-#include <engine/PrefabFactory.hpp>
 #include <engine/VisibilityState.hpp>
 #include <engine/World.hpp>
 #include <Zahlen/Input/Input.hpp>
@@ -76,18 +73,14 @@ struct EngineImpl {
     std::vector<Engine::DeviceLostCallback> deviceLostCallbacks;
     uint64_t                                deviceGeneration = 0;
 
-    // The composition: what the application installed, in install order, and the
-    // timeline those modules' declared steps resolved into. The engine keeps the
-    // Module values rather than a list of callbacks, so a graph rebuild can ask
-    // each module for its systems and a report can say what is running.
-    std::vector<Module> modules;
-    FramePlan           framePlan;
-    bool                framePlanBuilt = false;
+    // Core frame timeline built once at startup.
+    FramePlan framePlan;
+    bool      framePlanBuilt = false;
 
-    Engine::PhysicsSubstepHooks           physicsSubstepHooks;
-    ECS::ExtensionServices                extensions;
-    std::vector<Engine::TeardownHook>     teardownHooks;
-    std::vector<Engine::SceneCleanupPass> sceneCleanupPasses;
+    Engine::PhysicsSubstepHooks                physicsSubstepHooks;
+    ECS::ExtensionServices                     extensions;
+    std::vector<Engine::SceneCleanupPass>      sceneCleanupPasses;
+    std::vector<Engine::EntityCleanupListener> entityCleanupListeners;
 
     // The simulation clock owns the fixed-step accumulator. Engine::Tick feeds
     // it once per frame and drains it with ConsumeFixedSteps; no mutable alpha
@@ -212,15 +205,16 @@ auto Engine::HandleDeviceLost(const bool drainDevice) noexcept -> std::expected<
         std::construct_at(_impl->renderServices.get(), RenderServices {
             .render        = _impl->kernel->GetRenderContext(),
             .scene         = _impl->sceneData,
-            .assets        = _impl->kernel->GetAssetManager(),
             .input         = _impl->kernel->InputFor(),
             .extensions    = _impl->extensions,
             .cullingStats  = _impl->world->GetCullingStats(),
             .visibility    = _impl->world->VisibilityForServices(),
         });
     }
-    PrefabFactory::RebuildVulkanResources(Render(), Assets());
-
+    // Recovery is uniform: nothing procedural is rebuilt here because nothing
+    // procedural exists. Every GPU handle a component holds was invalidated
+    // before the old renderer died, and each subsystem that owns one re-uploads
+    // it through this callback list on DeviceGeneration() change.
     for (const auto& callback: _impl->deviceLostCallbacks) {
         if (callback) {
             callback(*this);
@@ -263,15 +257,6 @@ auto Engine::InitInternal(const EngineConfig& cfg, const ZHLN::LogSink ambientSi
     }
     _impl->kernel = std::move(kernel_res.value());
 
-    // World and KernelSession outlive the binding; it must exist before the
-    // SimServices graph is initialized and before the first Engine::Physics call.
-    _impl->world->GetPhysics().BindCollisionAssetResolver(
-        [](void* context, CollisionAssetID id) noexcept -> std::shared_ptr<const Physics::MeshGeometry> {
-            return static_cast<AssetManager*>(context)->FindCollisionMesh(id);
-        },
-        &_impl->kernel->GetAssetManager()
-    );
-
     _impl->kernel->InputFor().SetRumbleSink(
         [](void* userdata, GamepadSlot slot, const GamepadRumble& rumble) noexcept { static_cast<PlatformHost*>(userdata)->SetGamepadRumble(slot, rumble); },
         &_impl->kernel->GetPlatformHost()
@@ -292,10 +277,6 @@ Engine::~Engine() {
     }
 
     if (_impl->kernel != nullptr && _impl->world != nullptr) {
-        for (const auto hook: _impl->teardownHooks) {
-            hook(*this);
-        }
-
         // Release external handles while both the World and KernelSession still live.
         // The World destructor can safely clear its already-empty registry.
         ReleaseSceneContents();
@@ -367,8 +348,6 @@ auto Engine::Physics() noexcept -> PhysicsContext& { return _impl->world->GetPhy
 auto Engine::Physics() const noexcept -> const PhysicsContext& { return _impl->world->GetPhysics(); }
 auto Engine::Audio() noexcept -> AudioContext& { return _impl->kernel->GetAudioContext(); }
 auto Engine::Audio() const noexcept -> const AudioContext& { return _impl->kernel->GetAudioContext(); }
-auto Engine::Assets() noexcept -> AssetManager& { return _impl->kernel->GetAssetManager(); }
-auto Engine::Assets() const noexcept -> const AssetManager& { return _impl->kernel->GetAssetManager(); }
 auto Engine::Scene() noexcept -> Renderer::SceneData& { return _impl->sceneData; }
 auto Engine::Scene() const noexcept -> const Renderer::SceneData& { return _impl->sceneData; }
 auto Engine::Registry() noexcept -> ECS::Registry& { return _impl->world->GetRegistry(); }
@@ -399,7 +378,11 @@ auto Engine::Configuration() const noexcept -> const EngineConfig& {
 }
 
 auto Engine::EvaluateInput(Engine& engine, float, const FrameContext&) -> std::expected<void, ErrorCode> {
-    engine._impl->kernel->InputFor().RefreshActionsForCurrentFrame(&engine._impl->world->GetEventBus());
+    auto& bus = engine._impl->world->GetEventBus();
+    engine._impl->kernel->InputFor().RefreshActionsForCurrentFrame(&bus);
+    // Promote pending events (previous frame + inter-frame + same-frame input
+    // hotplug events) into the committed read buffer before physics / graphs.
+    bus.SwapBuffersForFrame();
     return {};
 }
 
@@ -425,50 +408,6 @@ auto Engine::Present(Engine& engine, float dt, const FrameContext&) -> std::expe
     return {};
 }
 
-namespace PrefabFactory {
-auto CreateBox(Engine& engine, ZHLN::FVec3 halfExtents, const SpawnParams& params) -> std::expected<Entity, ErrorCode> {
-    return CreateBoxInternal(engine.Render(), engine.Assets(), engine.Registry(), engine.Physics(), halfExtents, params);
-}
-auto CreateSphere(Engine& engine, float radius, const SpawnParams& params) -> std::expected<Entity, ErrorCode> {
-    return CreateSphereInternal(engine.Render(), engine.Assets(), engine.Registry(), engine.Physics(), radius, params);
-}
-auto CreateCylinder(Engine& engine, float radius, float height, const SpawnParams& params) -> std::expected<Entity, ErrorCode> {
-    return CreateCylinderInternal(engine.Render(), engine.Assets(), engine.Registry(), engine.Physics(), radius, height, params);
-}
-auto CreateCone(Engine& engine, float radius, float height, const SpawnParams& params) -> std::expected<Entity, ErrorCode> {
-    return CreateConeInternal(engine.Render(), engine.Assets(), engine.Registry(), engine.Physics(), radius, height, params);
-}
-auto CreatePlane(Engine& engine, float extent, const SpawnParams& params) -> std::expected<Entity, ErrorCode> {
-    return CreatePlaneInternal(engine.Render(), engine.Assets(), engine.Registry(), engine.Physics(), extent, params);
-}
-auto CreateBoxConfigured(Engine& engine, FVec3 halfExtents, const SpawnParams& params, bool buildBLAS) -> std::expected<Entity, ErrorCode> {
-    return CreateBoxInternal(engine.Render(), engine.Assets(), engine.Registry(), engine.Physics(), halfExtents, params, buildBLAS);
-}
-auto CreatePlaneConfigured(Engine& engine, float extent, const SpawnParams& params, bool buildBLAS) -> std::expected<Entity, ErrorCode> {
-    return CreatePlaneInternal(engine.Render(), engine.Assets(), engine.Registry(), engine.Physics(), extent, params, buildBLAS);
-}
-auto CreateSphereConfigured(Engine& engine, float radius, const SpawnParams& params, bool buildBLAS) -> std::expected<Entity, ErrorCode> {
-    return CreateSphereInternal(engine.Render(), engine.Assets(), engine.Registry(), engine.Physics(), radius, params, buildBLAS);
-}
-auto CreateCylinderConfigured(Engine& engine, float radius, float height, const SpawnParams& params, bool buildBLAS) -> std::expected<Entity, ErrorCode> {
-    return CreateCylinderInternal(engine.Render(), engine.Assets(), engine.Registry(), engine.Physics(), radius, height, params, buildBLAS);
-}
-auto CreateConeConfigured(Engine& engine, float radius, float height, const SpawnParams& params, bool buildBLAS) -> std::expected<Entity, ErrorCode> {
-    return CreateConeInternal(engine.Render(), engine.Assets(), engine.Registry(), engine.Physics(), radius, height, params, buildBLAS);
-}
-auto LoadModelPrefab(Engine& engine, std::string_view path) -> ZHLN::Optional<ModelPrefab&> {
-    // A lookup, not a load: an importer has already cached the prefab by the
-    // time a scene names it.
-    return engine.Assets().GetCachedPrefab(HashAssetPath(path));
-}
-auto InstantiatePrefab(Engine& engine, const ModelPrefab& prefab, const SpawnParams& params, Entity* outBuffer, uint32_t maxCount) -> uint32_t {
-    return InstantiatePrefabInternal(
-        engine.Render(), engine.Registry(), engine.Physics(), prefab, params, outBuffer, maxCount,
-        nullptr, nullptr
-    );
-}
-} // namespace PrefabFactory
-
 namespace {
 // Per-worker scratch. A system's SoAScratch allocation is capped by this, so it
 // is the number to raise when a system reports that its scratch does not fit --
@@ -482,7 +421,6 @@ void Engine::InitializeSystemGraphs() {
     _impl->simServices = std::make_unique<SimServices>(SimServices {
         .physics      = _impl->world->GetPhysics(),
         .audio        = _impl->kernel->GetAudioContext(),
-        .assets       = _impl->kernel->GetAssetManager(),
         .input        = _impl->kernel->InputFor(),
         .articulation = _impl->world->GetArticulationContext(),
         .events       = _impl->world->GetEventBus(),
@@ -493,7 +431,6 @@ void Engine::InitializeSystemGraphs() {
     _impl->renderServices = std::make_unique<RenderServices>(RenderServices {
         .render        = render,
         .scene         = _impl->sceneData,
-        .assets        = _impl->kernel->GetAssetManager(),
         .input         = _impl->kernel->InputFor(),
         .extensions    = _impl->extensions,
         .cullingStats  = _impl->world->GetCullingStats(),
@@ -580,9 +517,19 @@ auto Engine::AddSceneCleanupPass(SceneCleanupPass pass) -> bool {
     return true;
 }
 
-void Engine::RunSceneCleanupPasses(bool all) {
+void Engine::AddEntityCleanupListener(EntityCleanupListener listener) {
+    if (listener) {
+        _impl->entityCleanupListeners.push_back(std::move(listener));
+    }
+}
+
+void Engine::RunSceneCleanupPasses(std::span<const Entity> pendingDestroy, bool all) {
     for (const auto pass: _impl->sceneCleanupPasses) {
         pass(*this, all);
+    }
+    const auto listeners = _impl->entityCleanupListeners;
+    for (const auto& listener: listeners) {
+        listener(pendingDestroy, all);
     }
 }
 
@@ -630,43 +577,6 @@ auto Engine::DeviceGeneration() const noexcept -> uint64_t {
     return _impl->deviceGeneration;
 }
 
-auto Engine::InstallModule(const Module& module) -> std::expected<void, FramePlanError> {
-    if (!module.name.empty() && std::ranges::any_of(_impl->modules, [&](const Module& existing) { return existing.name == module.name; })) {
-        return {};
-    }
-
-    // The plan first, and on a plan that core has already seeded: a module's
-    // steps are placed against names core owns, and placing them can fail. Doing
-    // it before anything else is applied is what makes the failure clean -- a
-    // module whose steps cannot be placed registers nothing at all.
-    EnsureFramePlan();
-    if (auto composed = _impl->framePlan.Compose(module.frameSteps); !composed) {
-        return composed;
-    }
-
-    if (module.registerComponents != nullptr) {
-        module.registerComponents(Registry());
-    }
-    if (module.sceneCleanup != nullptr) {
-        AddSceneCleanupPass(module.sceneCleanup);
-    }
-    if (module.teardown != nullptr) {
-        AddTeardownHook(module.teardown);
-    }
-
-    _impl->modules.push_back(module);
-    if (module.addGraphSystems != nullptr) {
-        // Installation is the mutation boundary. Consumers observe a complete,
-        // compiled graph as soon as this call returns, never on a later read.
-        BuildSystemGraphs(*this);
-    }
-    return {};
-}
-
-auto Engine::GetInstalledModules() const noexcept -> std::span<const Module> {
-    return _impl->modules;
-}
-
 auto Engine::Steps() const noexcept -> std::span<const FrameStep> {
     if (_impl == nullptr) {
         return {};
@@ -696,12 +606,6 @@ auto Engine::Services() noexcept -> ECS::ExtensionServices& {
 
 auto Engine::Services() const noexcept -> const ECS::ExtensionServices& {
     return _impl->extensions;
-}
-
-void Engine::AddTeardownHook(TeardownHook hook) {
-    if (hook != nullptr) {
-        _impl->teardownHooks.push_back(hook);
-    }
 }
 
 // The test hook. Recovery only runs when the provoked submission *reports* the
@@ -744,9 +648,9 @@ auto Engine::FramePending() const noexcept -> bool {
 auto Engine::AdvanceFrame(float dt) -> std::expected<void, ErrorCode> {
     using Stage = EngineImpl::FrameStage;
     if (_impl->frameStage != Stage::Idle)
-        return std::unexpected(COM::FramePipelineError::FrameInProgress);
+        return std::unexpected(FramePipelineError::FrameInProgress);
     if (!std::isfinite(dt) || dt < 0.0f)
-        return std::unexpected(COM::FramePipelineError::InvalidDeltaTime);
+        return std::unexpected(FramePipelineError::InvalidDeltaTime);
     EnsureFramePlan();
     // Freeze the composition across both halves. Installation affects a later
     // frame; indices cannot drift while the host owns the staging interval.
@@ -764,6 +668,9 @@ auto Engine::AdvanceFrame(float dt) -> std::expected<void, ErrorCode> {
         .fixedSteps = batch.steps,
         .alpha      = FrameAlpha {batch.alpha},
     };
+    auto& bus = _impl->world->GetEventBus();
+    bus.SetSwapBlocked(true);
+    ZHLN::defer unlockSwap([&]() noexcept { bus.SetSwapBlocked(false); });
     auto& ctx = _impl->activeFrameContext;
     const auto executed = ExecuteFrameRange(*this, _impl->activeFramePlan, 0, _impl->frameBoundary, dt, ctx);
     if (!executed) {
@@ -778,8 +685,11 @@ auto Engine::AdvanceFrame(float dt) -> std::expected<void, ErrorCode> {
 auto Engine::FinishFrame() -> std::expected<void, ErrorCode> {
     using Stage = EngineImpl::FrameStage;
     if (!FramePending())
-        return std::unexpected(COM::FramePipelineError::NoPendingFrame);
+        return std::unexpected(FramePipelineError::NoPendingFrame);
     _impl->frameStage = Stage::Rendering;
+    auto& bus         = _impl->world->GetEventBus();
+    bus.SetSwapBlocked(true);
+    ZHLN::defer unlockSwap([&]() noexcept { bus.SetSwapBlocked(false); });
     auto& ctx         = _impl->activeFrameContext;
     const auto executed =
         ExecuteFrameRange(*this, _impl->activeFramePlan, _impl->frameBoundary, _impl->activeFramePlan.Count(), _impl->activeFrameDt, ctx);
@@ -791,7 +701,7 @@ auto Engine::FinishFrame() -> std::expected<void, ErrorCode> {
 auto Engine::CancelFrame() -> std::expected<void, ErrorCode> {
     using Stage = EngineImpl::FrameStage;
     if (!FramePending())
-        return std::unexpected(COM::FramePipelineError::NoPendingFrame);
+        return std::unexpected(FramePipelineError::NoPendingFrame);
     // Simulation is consumed, but no image will be presented. Preserve the
     // last presented transform/camera history for the next rendered frame.
     _impl->poseUploads.Clear(); // consumed simulation must not retain unpublished palettes

@@ -61,9 +61,9 @@ consteval auto MakeComponentKind() -> ComponentKind {
     return ComponentKind {// The same spelling the registry registers the component under, so the
                           // dropdown and Registry::DebugDumpEntity cannot disagree about a name.
                           .name   = ZHLN::Reflect::TypeName<C>(),
-                          .has    = [](const ZHLN::COM::IEntities& reg, ZHLN::Entity entity) -> bool { return reg.Get<C>(entity) != nullptr; },
-                          .add    = [](ZHLN::COM::IEntities& reg, ZHLN::Entity entity) -> void { reg.Attach<C>(entity, C {}); },
-                          .remove = [](ZHLN::COM::IEntities& reg, ZHLN::Entity entity) -> void { reg.Detach<C>(entity); }
+                          .has    = [](const ZHLN::IEntities& reg, ZHLN::Entity entity) -> bool { return reg.Get<C>(entity) != nullptr; },
+                          .add    = [](ZHLN::IEntities& reg, ZHLN::Entity entity) -> void { reg.Attach<C>(entity, C {}); },
+                          .remove = [](ZHLN::IEntities& reg, ZHLN::Entity entity) -> void { reg.Detach<C>(entity); }
     };
 }
 
@@ -80,7 +80,7 @@ constexpr auto kComponentKinds = MakeComponentKinds<Comp::NameComponent, Comp::T
 // has to know which subtree is chrome. Walk HierarchyComponent upward
 // from `e`; anything that reaches `editorRoot` is the editor's own.
 // Bounded so a corrupted parent cycle cannot hang the frame.
-[[nodiscard]] auto IsEditorEntity(ZHLN::Entity e, const ZHLN::COM::IEntities& reg, ZHLN::Entity editorRoot) -> bool {
+[[nodiscard]] auto IsEditorEntity(ZHLN::Entity e, const ZHLN::IEntities& reg, ZHLN::Entity editorRoot) -> bool {
     if (editorRoot == ZHLN::Entity {}) {
         return false;
     }
@@ -203,7 +203,7 @@ auto ComponentKinds() noexcept -> std::span<const ComponentKind> {
     return kComponentKinds;
 }
 
-auto CreateEntity(ZHLN::COM::IEntities& reg, std::string_view name) -> ZHLN::Entity {
+auto CreateEntity(ZHLN::IEntities& reg, std::string_view name) -> ZHLN::Entity {
     const ZHLN::Entity entity = reg.CreateEntity();
 
     std::array<char, 64>   nameBuf {};
@@ -227,7 +227,7 @@ auto CreateEntity(ZHLN::COM::IEntities& reg, std::string_view name) -> ZHLN::Ent
     return entity;
 }
 
-void DestroySelected(ZHLN::COM::IEngine& engine, State& state) noexcept {
+void DestroySelected(ZHLN::IEngine& engine, State& state) noexcept {
     auto&              reg    = *engine.Entities();
     const ZHLN::Entity victim = state.selectedEntity;
 
@@ -255,7 +255,7 @@ void DestroySelected(ZHLN::COM::IEngine& engine, State& state) noexcept {
 
 namespace {
 
-auto ReadTransformInput(const ZHLN::COM::HostInputInfo& input) noexcept -> TransformInput {
+auto ReadTransformInput(const ZHLN::HostInputInfo& input) noexcept -> TransformInput {
     TransformInput bits = TransformInput::None;
     auto           key  = [&](ZHLN::KeyCode k) -> bool { return input.IsKeyDown(k); };
     if (key(ZHLN::KeyCode::G))
@@ -372,8 +372,8 @@ auto SpawnShapeNames() noexcept -> std::span<const std::string_view> {
 }
 
 void UpdateTransformMode(
-    ZHLN::COM::IEntities&           reg,
-    const ZHLN::COM::HostInputInfo& input,
+    ZHLN::IEntities&           reg,
+    const ZHLN::HostInputInfo& input,
     State&                    state,
     const Camera&                   camera,
     const SceneViewport&            viewport,
@@ -521,7 +521,7 @@ void UpdateTransformMode(
     state.transformPrevInput = level;
 }
 
-void DrawHierarchyPanel(GUI::Frame& gui, ZHLN::COM::IEngine& engine, State& state, std::string_view id) {
+void DrawHierarchyPanel(GUI::Frame& gui, ZHLN::IEngine& engine, State& state, std::string_view id) {
     auto& reg = *engine.Entities();
     struct Row {
         ZHLN::Entity entity;
@@ -628,7 +628,7 @@ void DrawHierarchyPanel(GUI::Frame& gui, ZHLN::COM::IEngine& engine, State& stat
     gui.EndColumn();
 }
 
-void DrawInspectorPanel(GUI::Frame& gui, ZHLN::COM::IEntities& reg, State& state, std::string_view id) {
+void DrawInspectorPanel(GUI::Frame& gui, ZHLN::IEntities& reg, State& state, std::string_view id) {
     gui.BeginColumn(4.0f);
     gui.Text(id, 14.0f, {0.6f, 0.7f, 0.8f, 1.0f});
 

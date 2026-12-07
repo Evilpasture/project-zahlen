@@ -203,6 +203,7 @@ zahlen_register_extras_test(${TARGET_NAME})
 zahlen_add_extras_group(Extras_Application
     ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp
     TestApplication.cpp
+    TestCOMPluginErgonomics.cpp
     TestScreenshot.cpp
     TestPlugin.cpp
 )
@@ -211,7 +212,7 @@ zahlen_add_extras_group(Extras_Application
 # zahlen_bsp_assets, zahlen_svg, zahlen_http, zahlen_discord_rpc,
 # zahlen_interaction, or any plugin .so: TestPlugin loads every plugin .so
 # dynamically at runtime through PluginManifestRegistry / SharedLibrary / App.
-target_link_libraries(Extras_Application PRIVATE zahlen_application zahlen_screenshot zahlen_image)
+target_link_libraries(Extras_Application PRIVATE zahlen_application zahlen_toolkit zahlen_screenshot zahlen_image)
 set_property(TARGET Extras_Application APPEND PROPERTY BUILD_RPATH "${CMAKE_BINARY_DIR}/lib")
 foreach(_zhln_app_plugin IN ITEMS
     zahlen_plugin_freecam
@@ -507,8 +508,8 @@ zahlen_register_extras_test(Extras_GLTFAssets POOL gpu TIMEOUT 180 LABELS GPU Ex
 
 # Scene orchestration is a consumer library; this executable links no native adapter.
 zahlen_add_extras_group(Extras_SceneAssets
-    ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestSceneAssets.cpp)
-target_link_libraries(Extras_SceneAssets PRIVATE zahlen_scene zahlen_serialization zahlen_signal zahlen_command_line)
+    ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestSceneAssets.cpp TestSceneResourceCache.cpp)
+target_link_libraries(Extras_SceneAssets PRIVATE zahlen_scene zahlen_terrain zahlen_vfx zahlen_serialization zahlen_signal zahlen_command_line)
 zahlen_register_extras_test(Extras_SceneAssets POOL gpu LABELS GPU Extras)
 if(TARGET zahlen_scene_documents)
     target_link_libraries(Extras_SceneAssets PRIVATE zahlen_scene_documents)

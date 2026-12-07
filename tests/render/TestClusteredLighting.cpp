@@ -107,7 +107,7 @@ struct ClusteredLightingTestSuite {
 
             const auto stable = RunStableScene(
                 *engine, 14, "lit_scene_static_frame_stability",
-                [&](ZHLN::COM::IEngine& eng) -> bool {
+                [&](ZHLN::IEngine& eng) -> bool {
                     captureFailed = false;
                     const RgbImage  repeatA    = Capture(eng, "headless_lighting_rt_static_r0.ppm");
                     const RgbImage  repeatB    = Capture(eng, "headless_lighting_rt_static_r1.ppm");
@@ -275,7 +275,7 @@ struct ClusteredLightingTestSuite {
 
             const auto stable = RunStableScene(
                 *engine, 8, "point_light_cluster_culling_sweep",
-                [&](ZHLN::COM::IEngine& eng) -> bool {
+                [&](ZHLN::IEngine& eng) -> bool {
                     captureFailed = false;
                     lightCullingPop = false;
                     auto& reg = *eng.Entities();
@@ -488,7 +488,7 @@ struct ClusteredLightingTestSuite {
 
             const auto stable = RunStableScene(
                 *engine, 8, "point_light_static_reference_no_history",
-                [&](ZHLN::COM::IEngine& eng) -> bool {
+                [&](ZHLN::IEngine& eng) -> bool {
                     captureFailed = false;
                     constexpr uint32_t                  kStableFrames = 8;
                     std::array<RgbImage, kStableFrames> frames {};
@@ -638,7 +638,7 @@ struct ClusteredLightingTestSuite {
 
             const auto stable = RunStableScene(
                 *engine, 8, "multi_light_cluster_accumulation_and_chromatic_interaction",
-                [&](ZHLN::COM::IEngine& eng) -> bool {
+                [&](ZHLN::IEngine& eng) -> bool {
                     captureFailed = false;
                     const RgbImage frame      = Capture(eng, "headless_lighting_multi_cluster.ppm");
                     if (!ZHLN::Test::ExpectTrue(frame.Valid())) {
@@ -856,7 +856,7 @@ struct ClusteredLightingTestSuite {
 
             const auto result = RunStableScene(
                 *engine, 8, "clustered_lighting_no_flat_black_tile",
-                [&](ZHLN::COM::IEngine& eng) -> bool {
+                [&](ZHLN::IEngine& eng) -> bool {
                     captureFailed = false;
 
                     // A black tile is only a lighting defect if geometry

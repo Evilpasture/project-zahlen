@@ -79,11 +79,11 @@ struct RayTracedNoiseStabilityTestSuite {
         });
     }
 
-    static void SetAA(ZHLN::COM::IEngine& engine, ZHLN::AAMode mode) {
+    static void SetAA(ZHLN::IEngine& engine, ZHLN::AAMode mode) {
         ZHLN::Test::Scene::SetAntialiasing(engine, mode);
     }
 
-    static void SetRayTracedShadows(ZHLN::COM::IEngine& engine, int enableRTR) {
+    static void SetRayTracedShadows(ZHLN::IEngine& engine, int enableRTR) {
         (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(engine, [&](auto& sceneCapture) {
             sceneCapture.fullBright             = false;
             sceneCapture.screenSpaceReflections = false;
@@ -101,7 +101,7 @@ struct RayTracedNoiseStabilityTestSuite {
     // Rough floor + raking sun from +Z so contact seams project directly toward
     // the camera on the floor. Every material stays rough (>= 0.70 > 0.40) and
     // SSR is off, isolating pc.enableRTR to TraceSunContactShadow in lighting.slang.
-    static auto BuildContactBaseScene(ZHLN::COM::IEngine& engine, ZHLN::MaterialID& outBoxMat) -> bool {
+    static auto BuildContactBaseScene(ZHLN::IEngine& engine, ZHLN::MaterialID& outBoxMat) -> bool {
         auto& reg = *engine.Entities();
 
         const auto floorMat = ZHLN::Test::Scene::MakeMat(engine, {0.8f, 0.8f, 0.82f, 1.0f}, 0.85f, 0.0f);
@@ -134,7 +134,7 @@ struct RayTracedNoiseStabilityTestSuite {
         return true;
     }
 
-    static void TickFrames(ZHLN::COM::IEngine& engine, uint32_t frames) {
+    static void TickFrames(ZHLN::IEngine& engine, uint32_t frames) {
         constexpr float dt = 1.0f / 60.0f;
         for (uint32_t i = 0; i < frames; ++i) {
             engine.ProcessEvents();
@@ -142,11 +142,11 @@ struct RayTracedNoiseStabilityTestSuite {
         }
     }
 
-    static RgbImage Capture(ZHLN::COM::IEngine& engine, std::string_view name) {
+    static RgbImage Capture(ZHLN::IEngine& engine, std::string_view name) {
         return ZHLN::Test::Headless::Capture(engine, name);
     }
 
-    static RgbImage SettleAndCapture(ZHLN::COM::IEngine& engine, std::string_view name) {
+    static RgbImage SettleAndCapture(ZHLN::IEngine& engine, std::string_view name) {
         TickFrames(engine, 2);
         return Capture(engine, name);
     }
@@ -159,7 +159,7 @@ struct RayTracedNoiseStabilityTestSuite {
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(NoiseStabilityError::EngineInitFailed);
             }
-            if (!engine->Graphics()->Info().rayTracingSupported) {
+            if (!engine->Graphics()->GetDeviceInfo().rayTracingSupported) {
                 ZHLN::Println("    [SKIP] Device has no ray tracing support; RT contact shadow check is not applicable.");
                 return {};
             }
@@ -213,7 +213,7 @@ struct RayTracedNoiseStabilityTestSuite {
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(NoiseStabilityError::EngineInitFailed);
             }
-            if (!engine->Graphics()->Info().rayTracingSupported) {
+            if (!engine->Graphics()->GetDeviceInfo().rayTracingSupported) {
                 ZHLN::Println("    [SKIP] Device has no ray tracing support; 3.0m cutoff check is not applicable.");
                 return {};
             }
@@ -268,7 +268,7 @@ struct RayTracedNoiseStabilityTestSuite {
             if (!ZHLN::Test::ExpectTrue(engine.Valid())) {
                 return std::unexpected(NoiseStabilityError::EngineInitFailed);
             }
-            if (!engine->Graphics()->Info().rayTracingSupported) {
+            if (!engine->Graphics()->GetDeviceInfo().rayTracingSupported) {
                 ZHLN::Println("    [SKIP] Device has no ray tracing support; debris/motion check is not applicable.");
                 return {};
             }

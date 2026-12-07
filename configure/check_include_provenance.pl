@@ -50,7 +50,7 @@ use File::Basename qw(basename dirname);
 
 my $ROOT = dirname(dirname(abs_path($0)));
 
-my @SOURCE_ROOTS = qw(include src plugins extensions gameplay utils scripts tests samples app);
+my @SOURCE_ROOTS = qw(include toolkit src plugins extensions gameplay utils scripts tests samples app);
 my %SOURCE_SUFFIXES = map { $_ => 1 }
     qw(.h .hh .hpp .hxx .inl .ipp .c .cc .cpp .cxx .ixx .cppm);
 my %HEADER_SUFFIXES = map { $_ => 1 } qw(.h .hh .hpp .hxx .inl .ipp);
@@ -74,8 +74,7 @@ my %FIRST_PARTY = (
     HashAssetPath         => ['include/Zahlen/Asset/AssetID.hpp'],
     MaterialID            => ['include/Zahlen/Render/RenderIDs.hpp'],
     HashMaterialID        => ['include/Zahlen/Render/RenderIDs.hpp'],
-    CollisionAssetID      => ['include/Zahlen/Physics/PhysicsIDs.hpp'],
-    HashCollisionAssetID  => ['include/Zahlen/Physics/PhysicsIDs.hpp'],
+    CollisionShapeID      => ['include/Zahlen/Physics/PhysicsIDs.hpp'],
     EnableEnumFlags  => ['include/Zahlen/Core/EnumFlags.hpp'],
     EnumBitMask      => ['include/Zahlen/Core/EnumFlags.hpp'],
     EnumFlag         => ['include/Zahlen/Core/EnumFlags.hpp'],
@@ -119,8 +118,8 @@ my %FIRST_PARTY = (
     AudioAttenuationModel => ['include/Zahlen/Audio/AudioTypes.hpp'],
     AudioPlaybackMode     => ['include/Zahlen/Audio/AudioTypes.hpp'],
     AudioReverbPreset     => ['include/Zahlen/Audio/AudioTypes.hpp'],
-    AudioAttenuationDesc  => ['include/Zahlen/Audio/AudioTypes.hpp'],
-    AudioOcclusionDesc    => ['include/Zahlen/Audio/AudioTypes.hpp'],
+    'ZHLN::Audio::Attenuation' => ['include/Zahlen/Audio/AudioTypes.hpp'],
+    'ZHLN::Audio::Occlusion'   => ['include/Zahlen/Audio/AudioTypes.hpp'],
     AudioReverbConfig     => ['include/Zahlen/Audio/AudioTypes.hpp'],
     AudioWaveformType     => ['include/Zahlen/Audio/AudioTypes.hpp'],
     AudioFilterType       => ['include/Zahlen/Audio/AudioTypes.hpp'],
@@ -141,14 +140,14 @@ my %FIRST_PARTY = (
     FrameTarget      => ['include/Zahlen/Render/RenderIDs.hpp'],
     'ZHLN::Mesh'     => ['src/render/Mesh.hpp'],
     MeshletStreams   => ['src/render/Mesh.hpp'],
-    'ZHLN::Material' => ['src/render/Material.hpp'],
+    'ZHLN::Material' => ['src/render/Material.hpp', 'include/Zahlen/COM/Types.hpp'],
     MaterialBuildDesc => ['src/render/Material.hpp'],
     DrawFlags        => ['include/Zahlen/Render/Types.hpp'],
     CSGOperation     => ['include/Zahlen/Render/Types.hpp'],
     CSGModifier      => ['include/Zahlen/Render/Types.hpp'],
     # Meshlet contract
     MeshletBuildResult => ['include/Zahlen/Render/Meshlet.hpp'],
-    MeshletDesc      => ['include/Zahlen/Render/Meshlet.hpp'],
+    'ZHLN::Render::Meshlet' => ['include/Zahlen/Render/Meshlet.hpp'],
     kMeshletMaxVertices => ['include/Zahlen/Render/Meshlet.hpp'],
     kMeshletMaxTriangles => ['include/Zahlen/Render/Meshlet.hpp'],
     kMeshletConeWeight => ['include/Zahlen/Render/Meshlet.hpp'],
@@ -159,7 +158,9 @@ my %FIRST_PARTY = (
     # The two enums answer to the C++/COM ABI and live with the type they
     # describe, not in a shader-ABI header.
     LightType        => ['include/Zahlen/Render/Types.hpp'],
-    ParticleAlignment => ['include/Zahlen/Render/ParticleEmitterDesc.hpp'],
+    ParticleAlignment => ['include/Zahlen/Render/ParticleEmitter.hpp'],
+    'ZHLN::Particles::Emitter'     => ['include/Zahlen/Render/ParticleEmitter.hpp'],
+    'ZHLN::Particles::MeshEmitter' => ['include/Zahlen/Render/ParticleEmitter.hpp'],
     QualityLevel     => ['include/Zahlen/Render/GraphicsSettings.hpp'],
     AAMode           => ['include/Zahlen/Render/GraphicsSettings.hpp'],
     AAState          => ['include/Zahlen/Render/GraphicsSettings.hpp'],
@@ -214,9 +215,9 @@ my %FIRST_PARTY = (
     'Paths::ExecutableDir'                   => ['extensions/FileSystem/Paths.hpp'],
     FunctionTypeCompliant                    => ['include/Zahlen/Core/COM/Reflect.hpp'],
     AuditFunctionABI                         => ['include/Zahlen/Core/COM/Reflect.hpp'],
-    'ZHLN::COM::AppConfig'       => ['include/Zahlen/COM/EngineFactory.hpp'],
-    'ZHLN::COM::WindowConfig'    => ['include/Zahlen/COM/EngineFactory.hpp'],
-    'ZHLN::COM::RenderConfig'    => ['include/Zahlen/COM/EngineFactory.hpp'],
+    'ZHLN::AppConfig'       => ['include/Zahlen/COM/EngineFactory.hpp'],
+    'ZHLN::WindowConfig'    => ['include/Zahlen/COM/EngineFactory.hpp'],
+    'ZHLN::RenderConfig'    => ['include/Zahlen/COM/EngineFactory.hpp'],
     QualifiedTypeName     => ['include/Zahlen/Core/Reflection/Core.hpp'],
     MethodSignature       => ['include/Zahlen/Core/Reflection/Class.hpp'],
     ForEachMethodSignature => ['include/Zahlen/Core/Reflection/Class.hpp'],
@@ -227,26 +228,54 @@ my %FIRST_PARTY = (
     IEngine          => ['include/Zahlen/COM/IEngine.hpp'],
     IGraphicsDevice  => ['include/Zahlen/COM/IGraphicsDevice.hpp'],
     IEntities        => ['include/Zahlen/COM/IEntities.hpp'],
-    'ZHLN::COM::Component' => ['include/Zahlen/COM/IEntities.hpp'],
+    'ZHLN::FixedComponent' => ['include/Zahlen/COM/IEntities.hpp'],
     # Qualified: tests/helpers/HeadlessEngineFixture.hpp has its own unrelated
     # ZHLN::Test::Headless::CreateEngine, and a bare key here would claim every
     # call to it -- including the unqualified ones a `using` makes possible.
     'ZHLN::COM::CreateEngineRaw' => ['include/Zahlen/COM/EngineFactory.hpp'],
-    'ZHLN::COM::CreateEngine'    => ['include/Zahlen/COM/EngineFactory.hpp'],
+    'ZHLN::CreateEngine'         => ['include/Zahlen/COM/EngineFactory.hpp'],
     # Qualified for the same reason: Simulation, Audio, Assets and Actions are
     # ordinary words elsewhere in this tree, and PrefabInfo is the kind of name
     # a tool or importer invents independently.
-    'ZHLN::COM::ISimulation'         => ['include/Zahlen/COM/ISimulation.hpp'],
-    'ZHLN::COM::IAudioDevice'        => ['include/Zahlen/COM/IAudioDevice.hpp'],
-    'ZHLN::COM::IAssetLibrary'       => ['include/Zahlen/COM/IAssetLibrary.hpp'],
-    'ZHLN::COM::IActionContext'      => ['include/Zahlen/COM/IActionContext.hpp'],
-    'ZHLN::COM::IState'              => ['include/Zahlen/COM/IState.hpp'],
-    'ZHLN::COM::PrefabInfo'          => ['include/Zahlen/COM/IAssetLibrary.hpp'],
-    'ZHLN::COM::EnvironmentImageInfo' => ['include/Zahlen/COM/IAssetLibrary.hpp'],
+    'ZHLN::ISimulation'         => ['include/Zahlen/COM/ISimulation.hpp'],
+    'ZHLN::IAudioDevice'        => ['include/Zahlen/COM/IAudioDevice.hpp'],
+    'ZHLN::IAssetLibrary'       => ['include/Zahlen/COM/IAssetLibrary.hpp'],
+    'ZHLN::ISceneResourceCache' => ['include/Zahlen/COM/ISceneResourceCache.hpp'],
+    'ZHLN::PrimitiveRecipe'     => ['include/Zahlen/COM/ISceneResourceCache.hpp'],
+    'ZHLN::AssetResourceBindingComponent' => ['include/Zahlen/COM/ISceneResourceCache.hpp'],
+    'ZHLN::ITextureCache'       => ['include/Zahlen/COM/ITextureCache.hpp'],
+    'ZHLN::IEntityLifecycle'    => ['include/Zahlen/COM/IEntityLifecycle.hpp'],
+    'ZHLN::IActionContext'      => ['include/Zahlen/COM/IActionContext.hpp'],
+    'ZHLN::IState'              => ['include/Zahlen/COM/IState.hpp'],
+    'ZHLN::IServiceRegistry'    => ['include/Zahlen/COM/IServiceRegistry.hpp'],
+    'ZHLN::ServiceRegistryError' => ['include/Zahlen/COM/IServiceRegistry.hpp'],
+    'ZHLN::ServiceRegisterFlags' => ['include/Zahlen/COM/IServiceRegistry.hpp'],
+    'ZHLN::ECS::ComponentSlice'      => ['include/Zahlen/ECS/ComponentSlice.hpp'],
+    'ZHLN::ComponentSlice'           => ['include/Zahlen/COM/IEntities.hpp'],
+    'ZHLN::FrameDt'                  => ['include/Zahlen/Engine/FrameTypes.hpp', 'src/engine/Frame.hpp'],
+    'ZHLN::FrameAlpha'               => ['include/Zahlen/Engine/FrameTypes.hpp', 'src/engine/Frame.hpp'],
+    'ZHLN::FrameIndex'               => ['include/Zahlen/Engine/FrameTypes.hpp', 'src/engine/Frame.hpp'],
+    'ZHLN::ICommandBuffer'           => ['include/Zahlen/COM/ICommandBuffer.hpp'],
+    'ZHLN::IEventBus'                => ['include/Zahlen/COM/IEventBus.hpp'],
+    'ZHLN::ISystemScheduler'         => ['include/Zahlen/COM/ISystemScheduler.hpp'],
+    'ZHLN::System::Error'            => ['include/Zahlen/COM/ISystemScheduler.hpp'],
+    'ZHLN::System::Spec'             => ['include/Zahlen/COM/ISystemScheduler.hpp'],
+    'ZHLN::System::RunContext'       => ['include/Zahlen/COM/ISystemScheduler.hpp'],
+    'ZHLN::System::ComponentAccess'  => ['include/Zahlen/COM/ISystemScheduler.hpp'],
+    'ZHLN::System::EventAccess'      => ['include/Zahlen/COM/ISystemScheduler.hpp'],
+    'ZHLN::ScopedService'            => ['toolkit/Toolkit/Services/ScopedService.hpp'],
+    'ZHLN::ScopedSystem'             => ['toolkit/Toolkit/ECS/ScopedSystem.hpp'],
+    'ZHLN::SceneSpawner'             => ['toolkit/Toolkit/SceneSpawn/SceneSpawn.hpp'],
+    'ZHLN::PrefabInfo'               => ['include/Zahlen/COM/IAssetLibrary.hpp'],
+    'ZHLN::EnvironmentImageInfo'     => ['include/Zahlen/COM/IAssetLibrary.hpp'],
     ParseCli           => ['extensions/CommandLine/CommandLine.hpp'],
     CliFlag           => ['extensions/CommandLine/CommandLine.hpp'],
     ConfigCli         => ['app/include/Zahlen/ConfigCli.hpp'],
     ParseEngineConfig => ['app/include/Zahlen/ConfigCli.hpp'],
+    GeometryPrimitives => ['toolkit/Toolkit/Geometry/GeometryPrimitives.hpp'],
+    MeshUpload         => ['toolkit/Toolkit/Graphics/MeshUpload.hpp'],
+    SceneSpawner       => ['toolkit/Toolkit/SceneSpawn/SceneSpawn.hpp'],
+    ResourceScope      => ['toolkit/Toolkit/Graphics/ResourceScope.hpp'],
     SignalManager      => ['extensions/Signal/SignalManager.hpp'],
     CrashState         => ['extensions/Signal/CrashHandler.hpp'],
     SetupSignalHandler => ['extensions/Signal/CrashHandler.hpp'],
@@ -293,7 +322,7 @@ my @SKIP_PREFIXES = ('src/vulkan/');
 # be found by looking for the names that exist, so a leftover
 # `#include "Types.hpp"` resolves nowhere and is indistinguishable from an
 # external header by spelling alone.
-my %RETIRED_HEADERS = map { $_ => 1 } ('Types.hpp', 'COMTypes.hpp', 'ExplosionHost.hpp', 'LightningHost.hpp', 'TerrainHost.hpp', 'AnimationContext.hpp', 'CrashState.hpp', 'CrashObservers.hpp', 'Pair.hpp', 'NativeSurfaceInternal.hpp', 'ValueTypes.hpp', 'SpawnParams.hpp');
+my %RETIRED_HEADERS = map { $_ => 1 } ('Types.hpp', 'COMTypes.hpp', 'ExplosionHost.hpp', 'LightningHost.hpp', 'TerrainHost.hpp', 'AnimationContext.hpp', 'CrashState.hpp', 'CrashObservers.hpp', 'Pair.hpp', 'NativeSurfaceInternal.hpp', 'ValueTypes.hpp', 'SpawnParams.hpp', 'ParticleEmitterDesc.hpp', 'SystemBinder.hpp');
 
 # Every tracked name in one alternation, so a file is scanned once for all of
 # them rather than once per symbol. Longest first: with word boundaries a
@@ -491,8 +520,8 @@ for my $rel (keys %tree_files) {
     my $name = basename($abs);
     $entries{$parent}{$name} = 1;
 }
-my @search_roots = ($ROOT, "$ROOT/include", "$ROOT/src");
-for my $name (qw(src plugins extensions gameplay extern third_party tests modules utils scripts samples app include)) {
+my @search_roots = ($ROOT, "$ROOT/include", "$ROOT/toolkit", "$ROOT/src");
+for my $name (qw(src toolkit plugins extensions gameplay extern third_party tests modules utils scripts samples app include)) {
     my $base = "$ROOT/$name";
     next unless -d $base;
     push @search_roots, $base;

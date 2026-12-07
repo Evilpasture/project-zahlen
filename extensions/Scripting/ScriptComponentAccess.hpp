@@ -19,16 +19,16 @@ namespace ZHLN {
 // synchronously at a host phase boundary, never across structural mutations.
 class ScriptComponentAccess {
   public:
-    explicit ScriptComponentAccess(COM::IEntities& entities): m_entities(&entities), m_scope(std::make_shared<COM::Ref<COM::IEntities>>(m_entities)) {
+    explicit ScriptComponentAccess(IEntities& entities): m_entities(&entities), m_scope(std::make_shared<COM::Ref<IEntities>>(m_entities)) {
     }
     template <class T>
     void Register(bool requirePublished = false, bool writable = !SceneResources::ReadOnlyReflective<T>) {
-        if constexpr (COM::Component<T>) {
+        if constexpr (FixedComponent<T>) {
             constexpr auto canonical = Reflect::CanonicalTypeName<T>();
             if (requirePublished && !m_entities->IsEngineComponent(canonical))
                 return;
             Binding b {
-                +[](COM::IEntities& e, Entity entity) -> void* { return e.Get<T>(entity); },
+                +[](IEntities& e, Entity entity) -> void* { return e.Get<T>(entity); },
                 +[](const void* p, std::string& out) { out += Reflect::ToDebugString(*static_cast<const T*>(p)); }, writable
             };
             m_bindings[std::string(Reflect::TypeName<T>())] = b;
@@ -77,28 +77,28 @@ class ScriptComponentAccess {
             }
         }
     }
-    template <COM::Component T>
+    template <FixedComponent T>
     auto EntitiesWith() const {
         return m_entities->EntitiesWith<T>();
     }
-    template <COM::Component T>
+    template <FixedComponent T>
     auto Read(Entity e) const -> const T* {
         return m_entities->Get<T>(e);
     }
     auto Scope() const noexcept -> std::shared_ptr<void> {
         return m_scope;
     }
-    auto Entities() const noexcept -> COM::IEntities& {
+    auto Entities() const noexcept -> IEntities& {
         return *m_entities.Get();
     }
 
   private:
     struct Binding {
-        void* (*get)(COM::IEntities&, Entity);
+        void* (*get)(IEntities&, Entity);
         void (*dump)(const void*, std::string&);
         bool writable;
     };
-    COM::Ref<COM::IEntities>                 m_entities;
+    COM::Ref<IEntities>                 m_entities;
     std::shared_ptr<void>                    m_scope;
     std::unordered_map<std::string, Binding> m_bindings;
 };

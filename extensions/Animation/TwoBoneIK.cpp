@@ -11,7 +11,7 @@
 
 namespace ZHLN::IK {
 
-void ApplyTwoBone(const COM::IEntities& entities, Animation::Context& anim) {
+void ApplyTwoBone(const IEntities& entities, Animation::Context& anim) {
     for (const Entity entity : entities.EntitiesWith<TwoBoneComponent>()) {
         const auto* animComp = entities.Get<Animation::AnimatorComponent>(entity);
         const auto* ikComp   = entities.Get<TwoBoneComponent>(entity);

@@ -12,26 +12,26 @@
 #include <Zahlen/Common.h>
 #include <string_view>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 struct IAudioDevice;
 struct IEngine;
 struct IEntities;
-} // namespace ZHLN::COM
+} // namespace ZHLN
 
 namespace ZHLN::Interaction {
 
 // Runtime I/O dispatch over COM::IEntities.
-ZHLN_STATIC_API void     FireEntityInput(COM::IEntities& entities, std::string_view targetname, std::string_view input,
-                                         std::string_view parameter = "", COM::IAudioDevice* audio = nullptr);
-ZHLN_STATIC_API void     FireEntityInput(COM::IEntities& entities, Entity entity, std::string_view input,
-                                         std::string_view parameter = "", COM::IAudioDevice* audio = nullptr);
-ZHLN_STATIC_API uint32_t FireEntityOutputs(COM::IEntities& entities, Entity entity, std::string_view event,
-                                           COM::IAudioDevice* audio = nullptr);
+ZHLN_STATIC_API void     FireEntityInput(IEntities& entities, std::string_view targetname, std::string_view input,
+                                         std::string_view parameter = "", IAudioDevice* audio = nullptr);
+ZHLN_STATIC_API void     FireEntityInput(IEntities& entities, Entity entity, std::string_view input,
+                                         std::string_view parameter = "", IAudioDevice* audio = nullptr);
+ZHLN_STATIC_API uint32_t FireEntityOutputs(IEntities& entities, Entity entity, std::string_view event,
+                                           IAudioDevice* audio = nullptr);
 
 // Translates decoded BSP interactive records into Interaction components.
-ZHLN_STATIC_API void InitializeBSPEntities(COM::IEntities& entities, const BSP::Map& map,
+ZHLN_STATIC_API void InitializeBSPEntities(IEntities& entities, const BSP::Map& map,
                                            const Scene::Instance& instance, const BSP::ImportOptions& options = {});
-ZHLN_STATIC_API void InitializeBSPEntities(COM::IEngine& engine, const BSP::Map& map,
+ZHLN_STATIC_API void InitializeBSPEntities(IEngine& engine, const BSP::Map& map,
                                            const Scene::Instance& instance, const BSP::ImportOptions& options = {});
 
 } // namespace ZHLN::Interaction

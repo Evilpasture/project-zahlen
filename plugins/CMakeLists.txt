@@ -17,6 +17,7 @@
 # document layer, while neither format should define a second serializer
 # library. Their own subdirectories list the implementation sources.
 add_subdirectory(AssetCooking)
+add_subdirectory(Assets)
 add_subdirectory(Scene)
 
 add_library(zahlen_serialization STATIC)

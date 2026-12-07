@@ -1,11 +1,13 @@
 # Scene documents and orchestration belong to the host
 
-Link `zahlen_scene` and include `<Scene/Scene.hpp>`. The consumer library owns
-scene storage, instantiation, validation, and extraction.
+Link `zahlen_scene` (`Zahlen::Scene`) and include `<Scene/Scene.hpp>`, or load
+`zahlen_plugin_scene` (`libzahlen_plugin_scene.so`) and query
+`Scene::ISceneService` (`<Scene/ISceneService.hpp>`) from `IEngine::Services()`.
+The package owns scene storage, instantiation, validation, and extraction.
 
 ## COM path
 
-`Instantiate` accepts either `COM::IEngine&` or the four explicit capabilities:
+`Instantiate` accepts either `IEngine&` or the four explicit capabilities:
 IEntities, IAssetLibrary, IGraphicsDevice and ISimulation. No Registry, native
 Engine, ModelPrefab, renderer or importer callback is exposed by this path.
 The library's STL return values remain consumer-side C++ objects. COM signatures
@@ -22,7 +24,8 @@ auto document = ZHLN::Tools::ReadSceneDocument(scenePath); // optional tools lib
 if (!document) return;
 // Host policy here: prepare each Prefab source through glTF/BSP capabilities,
 // retaining its Document + owning Asset as appropriate. No implicit import.
-if (!ZHLN::Scene::Validate(*engine.Assets(), *document)) return;
+auto assets = engine.Services()->Query<ZHLN::IAssetLibrary>();
+if (!ZHLN::Scene::Validate(assets.Get(), *document)) return;
 engine.ClearScene();
 auto instance = ZHLN::Scene::Instantiate(engine, *document);
 // Later, at another phase boundary:
@@ -30,7 +33,11 @@ auto saved = ZHLN::Scene::Extract(engine);
 // Host chooses the saved document's name/path and serializes via TOML/Lua.
 ```
 
-Boxes/planes use IAssetLibrary::SpawnPrimitive. Camera and environment settings
+Boxes and planes are spawned through `ZHLN::SceneSpawner`
+(`<Toolkit/SceneSpawn/SceneSpawn.hpp>`), backed by `ISceneResourceCache` when
+`zahlen_plugin_assets` is loaded, or deduplicated into `SceneSpawner`'s fallback
+cache and transferred to `Scene::Instance::fallbackResources` (`ResourceScope`)
+when absent. Camera and environment settings
 are applied through components/graphics. Lights retain spot cones, pinned and
 baked ownership flags. Prefabs use cached identity and composable COM spawn
 slices (`SpawnPose`, `SpawnPhysicsDesc`, `MaterialID`/`MaterialConfig`, `SpawnLightingDesc`);
@@ -39,7 +46,10 @@ kinematic prefabs receive one root box body, not a body per visual part.
 part-local AABBs needed to preserve that existing collider policy. No prefab is
 borrowed.
 
-`Instance` owns entity-ID vectors, not GPU resources. Core still owns scene
+`Instance` owns entity-ID vectors plus `fallbackResources` (`ResourceScope`),
+which is empty when `ISceneResourceCache` is mounted and otherwise owns the
+scene's deduplicated fallback GPU handles until the `Instance` (or transferred
+scope) is destroyed or reset. Core still owns scene
 cleanup. On an instantiation failure, newly recorded entities are Despawned
 through IEntities (deferred cleanup), not erased through raw registry access.
 PendingDestroy is published so extraction excludes retiring entities. Runtime
@@ -61,8 +71,8 @@ Core's bounded Name/SceneSource strings retain their existing length limits.
 
 ## Explicit primitive BLAS policy
 
-`IAssetLibrary::SpawnPrimitive` and `Scene::InstantiateOptions` default to
-`buildBLAS = true`. `IGraphicsDevice::CreateMesh` defaults to false. Pass
+`ZHLN::MeshOptions` and `Scene::InstantiateOptions` default to
+`buildBLAS = true`. `IGraphicsDevice::UploadMesh` defaults to false. Pass
 `{.buildBLAS = false}` explicitly for raster-only scenes. The ownership component
 records this policy for renderer recreation; the host chooses it rather than
 relying on driver detection.

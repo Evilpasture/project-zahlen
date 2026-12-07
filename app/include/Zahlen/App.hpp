@@ -30,10 +30,8 @@
 
 namespace ZHLN {
 
-namespace COM {
 struct IAssetFileProvider;
-struct IAssetImporters;
-} // namespace COM
+struct IAssetImporters; // namespace COM
 
 // A layer may implement any subset of Start, Tick, BeforeRender, AfterTick,
 // and Stop. Start runs once after engine creation; Tick runs after event/input
@@ -44,12 +42,12 @@ struct IAssetImporters;
 // or std::expected<void, AppFailure>. Stop runs in reverse order before engine
 // teardown for all entered layers (including a partially failed Start).
 template <typename T>
-concept AppLayer = requires(std::remove_cvref_t<T>& layer, COM::IEngine& engine) { layer.Start(engine); } ||
-                   requires(std::remove_cvref_t<T>& layer, COM::IEngine& engine, float dt) { layer.Tick(engine, dt); } ||
-                   requires(std::remove_cvref_t<T>& layer, COM::IEngine& engine, float dt) { layer.BeforeRender(engine, dt); } ||
-                   requires(std::remove_cvref_t<T>& layer, COM::IEngine& engine) { layer.AfterTick(engine); } ||
-                   requires(std::remove_cvref_t<T>& layer, COM::IEngine& engine, float dt) { layer.AfterTick(engine, dt); } ||
-                   requires(std::remove_cvref_t<T>& layer, COM::IEngine& engine) { layer.Stop(engine); };
+concept AppLayer = requires(std::remove_cvref_t<T>& layer, IEngine& engine) { layer.Start(engine); } ||
+                   requires(std::remove_cvref_t<T>& layer, IEngine& engine, float dt) { layer.Tick(engine, dt); } ||
+                   requires(std::remove_cvref_t<T>& layer, IEngine& engine, float dt) { layer.BeforeRender(engine, dt); } ||
+                   requires(std::remove_cvref_t<T>& layer, IEngine& engine) { layer.AfterTick(engine); } ||
+                   requires(std::remove_cvref_t<T>& layer, IEngine& engine, float dt) { layer.AfterTick(engine, dt); } ||
+                   requires(std::remove_cvref_t<T>& layer, IEngine& engine) { layer.Stop(engine); };
 
 // App is compiled into zahlen_application (a static/source host library), not
 // into libzahlen_engine, so it carries ZHLN_STATIC_API rather than ZHLN_API.
@@ -114,7 +112,7 @@ class ZHLN_STATIC_API App {
         return *this;
     }
 
-    auto Logger(COM::ILogger* logger) noexcept -> App& {
+    auto Logger(ILogger* logger) noexcept -> App& {
         _logger = logger;
         return *this;
     }
@@ -212,7 +210,7 @@ class ZHLN_STATIC_API App {
     template <typename Installer>
         requires(
             !std::same_as<std::remove_cvref_t<Installer>, std::nullptr_t> && std::copy_constructible<std::decay_t<Installer>> &&
-            std::invocable<std::decay_t<Installer>&, COM::IEngine&>
+            std::invocable<std::decay_t<Installer>&, IEngine&>
         )
     auto Install(Installer&& installer) -> App& {
         using Stored = std::decay_t<Installer>;
@@ -221,7 +219,7 @@ class ZHLN_STATIC_API App {
                 return *this;
             }
         }
-        _installers.push_back([fn = Stored(std::forward<Installer>(installer))](COM::IEngine& engine) mutable -> std::expected<void, AppFailure> {
+        _installers.push_back([fn = Stored(std::forward<Installer>(installer))](IEngine& engine) mutable -> std::expected<void, AppFailure> {
             return InvokeAppCallback(fn, engine);
         });
         return *this;
@@ -247,13 +245,13 @@ class ZHLN_STATIC_API App {
     // registry. Both are borrowed from App and live as long as it does. They are
     // null only when the context could not be allocated at all, which Run()
     // reports as COM::Error::AllocationFailed before it creates an engine.
-    [[nodiscard]] auto Files() const noexcept -> COM::IAssetFileProvider*;
-    [[nodiscard]] auto Importers() const noexcept -> COM::IAssetImporters*;
+    [[nodiscard]] auto Files() const noexcept -> IAssetFileProvider*;
+    [[nodiscard]] auto Importers() const noexcept -> IAssetImporters*;
 
     // Virtual path in, registered prefab hash out. The engine never sees the
     // path, so this is the one loading convenience the host owes a game: read
     // through the provider, dispatch on the registry, cache in the library.
-    [[nodiscard]] auto LoadPrefab(COM::IEngine& engine, std::string_view virtualPath) -> std::expected<uint64_t, AppFailure>;
+    [[nodiscard]] auto LoadPrefab(IEngine& engine, std::string_view virtualPath) -> std::expected<uint64_t, AppFailure>;
 
     // Validate or acquire application resources after CLI parsing and early
     // exits, before process setup, plugin loading, or engine creation.
@@ -279,42 +277,42 @@ class ZHLN_STATIC_API App {
         using Stored = std::remove_cvref_t<Layer>;
         LayerSlot slot;
         slot.state = std::make_shared<Stored>(std::forward<Layer>(layer));
-        if constexpr (requires(Stored& l, COM::IEngine& engine) { l.Start(engine); }) {
-            slot.start = [](void* state, COM::IEngine& engine) -> std::expected<void, AppFailure> {
+        if constexpr (requires(Stored& l, IEngine& engine) { l.Start(engine); }) {
+            slot.start = [](void* state, IEngine& engine) -> std::expected<void, AppFailure> {
                 return InvokeAppCallback(
-                    [](Stored& l, COM::IEngine& e) -> decltype(auto) { return l.Start(e); }, *static_cast<Stored*>(state), engine
+                    [](Stored& l, IEngine& e) -> decltype(auto) { return l.Start(e); }, *static_cast<Stored*>(state), engine
                 );
             };
         }
-        if constexpr (requires(Stored& l, COM::IEngine& engine, float dt) { l.Tick(engine, dt); }) {
-            slot.tick = [](void* state, COM::IEngine& engine, float dt) -> std::expected<void, AppFailure> {
+        if constexpr (requires(Stored& l, IEngine& engine, float dt) { l.Tick(engine, dt); }) {
+            slot.tick = [](void* state, IEngine& engine, float dt) -> std::expected<void, AppFailure> {
                 return InvokeAppCallback(
-                    [](Stored& l, COM::IEngine& e, float step) -> decltype(auto) { return l.Tick(e, step); }, *static_cast<Stored*>(state), engine, dt
+                    [](Stored& l, IEngine& e, float step) -> decltype(auto) { return l.Tick(e, step); }, *static_cast<Stored*>(state), engine, dt
                 );
             };
         }
-        if constexpr (requires(Stored& l, COM::IEngine& engine, float dt) { l.BeforeRender(engine, dt); }) {
-            slot.beforeRender = [](void* state, COM::IEngine& engine, float dt) -> std::expected<void, AppFailure> {
+        if constexpr (requires(Stored& l, IEngine& engine, float dt) { l.BeforeRender(engine, dt); }) {
+            slot.beforeRender = [](void* state, IEngine& engine, float dt) -> std::expected<void, AppFailure> {
                 return InvokeAppCallback(
-                    [](Stored& l, COM::IEngine& e, float step) -> decltype(auto) { return l.BeforeRender(e, step); }, *static_cast<Stored*>(state), engine, dt
+                    [](Stored& l, IEngine& e, float step) -> decltype(auto) { return l.BeforeRender(e, step); }, *static_cast<Stored*>(state), engine, dt
                 );
             };
         }
-        if constexpr (requires(Stored& l, COM::IEngine& engine, float dt) { l.AfterTick(engine, dt); }) {
-            slot.afterTick = [](void* state, COM::IEngine& engine, float dt) -> std::expected<void, AppFailure> {
+        if constexpr (requires(Stored& l, IEngine& engine, float dt) { l.AfterTick(engine, dt); }) {
+            slot.afterTick = [](void* state, IEngine& engine, float dt) -> std::expected<void, AppFailure> {
                 return InvokeAppCallback(
-                    [](Stored& l, COM::IEngine& e, float step) -> decltype(auto) { return l.AfterTick(e, step); }, *static_cast<Stored*>(state), engine, dt
+                    [](Stored& l, IEngine& e, float step) -> decltype(auto) { return l.AfterTick(e, step); }, *static_cast<Stored*>(state), engine, dt
                 );
             };
-        } else if constexpr (requires(Stored& l, COM::IEngine& engine) { l.AfterTick(engine); }) {
-            slot.afterTick = [](void* state, COM::IEngine& engine, float) -> std::expected<void, AppFailure> {
+        } else if constexpr (requires(Stored& l, IEngine& engine) { l.AfterTick(engine); }) {
+            slot.afterTick = [](void* state, IEngine& engine, float) -> std::expected<void, AppFailure> {
                 return InvokeAppCallback(
-                    [](Stored& l, COM::IEngine& e) -> decltype(auto) { return l.AfterTick(e); }, *static_cast<Stored*>(state), engine
+                    [](Stored& l, IEngine& e) -> decltype(auto) { return l.AfterTick(e); }, *static_cast<Stored*>(state), engine
                 );
             };
         }
-        if constexpr (requires(Stored& l, COM::IEngine& engine) { l.Stop(engine); }) {
-            slot.stop = [](void* state, COM::IEngine& engine) { static_cast<Stored*>(state)->Stop(engine); };
+        if constexpr (requires(Stored& l, IEngine& engine) { l.Stop(engine); }) {
+            slot.stop = [](void* state, IEngine& engine) { static_cast<Stored*>(state)->Stop(engine); };
         }
         _entries.push_back(LayerEntry {.slot = std::move(slot)});
         return *this;
@@ -322,7 +320,7 @@ class ZHLN_STATIC_API App {
 
     // Wrap an already-created COM::IAppLayer into the layer list at this point
     // in registration order.
-    auto AddPlugin(COM::Ref<COM::IAppLayer> plugin) -> App&;
+    auto AddPlugin(COM::Ref<IAppLayer> plugin) -> App&;
 
     // Load a COM::IAppLayer shared library during Run/Main at this point in
     // registration order. `spec` may be an explicit file path or a bare plugin
@@ -343,7 +341,7 @@ class ZHLN_STATIC_API App {
     template <typename StartFn>
         requires(
             !std::same_as<std::remove_cvref_t<StartFn>, std::nullptr_t> && std::copy_constructible<std::decay_t<StartFn>> &&
-            std::invocable<std::decay_t<StartFn>&, COM::IEngine&>
+            std::invocable<std::decay_t<StartFn>&, IEngine&>
         )
     auto OnStart(StartFn&& start) -> App& {
         using Stored = std::decay_t<StartFn>;
@@ -353,7 +351,7 @@ class ZHLN_STATIC_API App {
                 return *this;
             }
         }
-        _start = [fn = Stored(std::forward<StartFn>(start))](COM::IEngine& engine) mutable -> std::expected<void, AppFailure> {
+        _start = [fn = Stored(std::forward<StartFn>(start))](IEngine& engine) mutable -> std::expected<void, AppFailure> {
             return InvokeAppCallback(fn, engine);
         };
         return *this;
@@ -367,7 +365,7 @@ class ZHLN_STATIC_API App {
     template <typename PostFrame>
         requires(
             !std::same_as<std::remove_cvref_t<PostFrame>, std::nullptr_t> && std::copy_constructible<std::decay_t<PostFrame>> &&
-            (std::invocable<std::decay_t<PostFrame>&, COM::IEngine&> || std::invocable<std::decay_t<PostFrame>&, COM::IEngine&, float>)
+            (std::invocable<std::decay_t<PostFrame>&, IEngine&> || std::invocable<std::decay_t<PostFrame>&, IEngine&, float>)
         )
     auto AfterTick(PostFrame&& callback) -> App& {
         using Stored = std::decay_t<PostFrame>;
@@ -377,12 +375,12 @@ class ZHLN_STATIC_API App {
                 return *this;
             }
         }
-        if constexpr (std::invocable<Stored&, COM::IEngine&, float>) {
-            _afterTick = [fn = Stored(std::forward<PostFrame>(callback))](COM::IEngine& engine, float dt) mutable -> std::expected<void, AppFailure> {
+        if constexpr (std::invocable<Stored&, IEngine&, float>) {
+            _afterTick = [fn = Stored(std::forward<PostFrame>(callback))](IEngine& engine, float dt) mutable -> std::expected<void, AppFailure> {
                 return InvokeAppCallback(fn, engine, dt);
             };
         } else {
-            _afterTick = [fn = Stored(std::forward<PostFrame>(callback))](COM::IEngine& engine, float) mutable -> std::expected<void, AppFailure> {
+            _afterTick = [fn = Stored(std::forward<PostFrame>(callback))](IEngine& engine, float) mutable -> std::expected<void, AppFailure> {
                 return InvokeAppCallback(fn, engine);
             };
         }
@@ -404,19 +402,19 @@ class ZHLN_STATIC_API App {
     }
 
     template <typename GameLogic>
-        requires(std::invocable<GameLogic&, COM::IEngine&> || std::invocable<GameLogic&, COM::IEngine&, float>)
+        requires(std::invocable<GameLogic&, IEngine&> || std::invocable<GameLogic&, IEngine&, float>)
     [[nodiscard]] auto Run(GameLogic&& logic) const -> AppRunResult {
         return RunConfigured(_config, BindLogic(logic), _maxFrames, _capturePath, {});
     }
 
     template <typename GameLogic>
-        requires(std::invocable<GameLogic&, COM::IEngine&> || std::invocable<GameLogic&, COM::IEngine&, float>)
+        requires(std::invocable<GameLogic&, IEngine&> || std::invocable<GameLogic&, IEngine&, float>)
     [[nodiscard]] auto Run(std::span<char* const> args, GameLogic&& logic) const -> AppRunResult {
         return RunFromCLI(_config, args, BindLogic(logic));
     }
 
     template <typename GameLogic>
-        requires(std::invocable<GameLogic&, COM::IEngine&> || std::invocable<GameLogic&, COM::IEngine&, float>)
+        requires(std::invocable<GameLogic&, IEngine&> || std::invocable<GameLogic&, IEngine&, float>)
     [[nodiscard]] auto Run(int argc, char* argv[], GameLogic&& logic) const -> AppRunResult {
         if (argc < 0 || (argc > 0 && argv == nullptr)) {
             return std::unexpected(AppFailure(AppError::NullArgumentVector));
@@ -436,19 +434,19 @@ class ZHLN_STATIC_API App {
     }
 
     template <typename GameLogic>
-        requires(std::invocable<GameLogic&, COM::IEngine&> || std::invocable<GameLogic&, COM::IEngine&, float>)
+        requires(std::invocable<GameLogic&, IEngine&> || std::invocable<GameLogic&, IEngine&, float>)
     [[nodiscard]] auto Main(GameLogic&& logic) const -> int {
         return ExitStatus(Run(std::forward<GameLogic>(logic)));
     }
 
     template <typename GameLogic>
-        requires(std::invocable<GameLogic&, COM::IEngine&> || std::invocable<GameLogic&, COM::IEngine&, float>)
+        requires(std::invocable<GameLogic&, IEngine&> || std::invocable<GameLogic&, IEngine&, float>)
     [[nodiscard]] auto Main(std::span<char* const> args, GameLogic&& logic) const -> int {
         return ExitStatus(Run(args, std::forward<GameLogic>(logic)));
     }
 
     template <typename GameLogic>
-        requires(std::invocable<GameLogic&, COM::IEngine&> || std::invocable<GameLogic&, COM::IEngine&, float>)
+        requires(std::invocable<GameLogic&, IEngine&> || std::invocable<GameLogic&, IEngine&, float>)
     [[nodiscard]] auto Main(int argc, char* argv[], GameLogic&& logic) const -> int {
         return ExitStatus(Run(argc, argv, std::forward<GameLogic>(logic)));
     }
@@ -530,11 +528,11 @@ class ZHLN_STATIC_API App {
 
     struct LayerSlot {
         std::shared_ptr<void> state;
-        std::expected<void, AppFailure> (*start)(void*, COM::IEngine&)               = nullptr;
-        std::expected<void, AppFailure> (*tick)(void*, COM::IEngine&, float)         = nullptr;
-        std::expected<void, AppFailure> (*beforeRender)(void*, COM::IEngine&, float) = nullptr;
-        std::expected<void, AppFailure> (*afterTick)(void*, COM::IEngine&, float)    = nullptr;
-        void (*stop)(void*, COM::IEngine&)                                           = nullptr;
+        std::expected<void, AppFailure> (*start)(void*, IEngine&)               = nullptr;
+        std::expected<void, AppFailure> (*tick)(void*, IEngine&, float)         = nullptr;
+        std::expected<void, AppFailure> (*beforeRender)(void*, IEngine&, float) = nullptr;
+        std::expected<void, AppFailure> (*afterTick)(void*, IEngine&, float)    = nullptr;
+        void (*stop)(void*, IEngine&)                                           = nullptr;
     };
 
     struct StoredChainNode {
@@ -558,8 +556,8 @@ class ZHLN_STATIC_API App {
         bool          isPlugin = false;
     };
 
-    using EngineHook = std::function<std::expected<void, AppFailure>(COM::IEngine&)>;
-    using Update     = std::function<std::expected<void, AppFailure>(COM::IEngine&, float)>;
+    using EngineHook = std::function<std::expected<void, AppFailure>(IEngine&)>;
+    using Update     = std::function<std::expected<void, AppFailure>(IEngine&, float)>;
 
     [[nodiscard]] static constexpr auto MakeSpan(int argc, char* argv[]) noexcept -> std::span<char* const> {
         return argc > 0 ? std::span<char* const>(argv, static_cast<size_t>(argc)) : std::span<char* const> {};
@@ -567,15 +565,15 @@ class ZHLN_STATIC_API App {
 
     template <typename GameLogic>
     static auto BindLogic(GameLogic& logic) -> Update {
-        if constexpr (std::invocable<GameLogic&, COM::IEngine&, float>) {
+        if constexpr (std::invocable<GameLogic&, IEngine&, float>) {
             return
-                [&logic](COM::IEngine& engine, float dt) -> std::expected<void, AppFailure> { return InvokeAppCallback(logic, engine, dt); };
+                [&logic](IEngine& engine, float dt) -> std::expected<void, AppFailure> { return InvokeAppCallback(logic, engine, dt); };
         } else {
-            return [&logic](COM::IEngine& engine, float) -> std::expected<void, AppFailure> { return InvokeAppCallback(logic, engine); };
+            return [&logic](IEngine& engine, float) -> std::expected<void, AppFailure> { return InvokeAppCallback(logic, engine); };
         }
     }
 
-    static auto MakePluginSlot(COM::Ref<COM::IAppLayer> plugin) -> LayerSlot;
+    static auto MakePluginSlot(COM::Ref<IAppLayer> plugin) -> LayerSlot;
     static auto CapturePluginRequest(std::string_view spec, bool required, const COM::ChainInNode* config) -> PluginRequest;
     static auto ExitStatus(const AppRunResult& result) -> int;
 
@@ -596,7 +594,7 @@ class ZHLN_STATIC_API App {
 
     // Borrowed; the caller owns the logger's lifetime. When unset,
     // RunConfigured creates a default hub honoring EngineConfig::logLevel.
-    COM::ILogger*                                    _logger = nullptr;
+    ILogger*                                    _logger = nullptr;
     EngineConfig                                     _config;
     std::function<std::expected<void, AppFailure>()> _prepare;
     EngineHook                                       _start;

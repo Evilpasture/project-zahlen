@@ -20,13 +20,13 @@ namespace {
 auto Run(const ZHLN::EngineConfig& config, uint32_t frames) -> std::expected<void, ZHLN::AppFailure> {
     using namespace ZHLN;
     ProcessScope process;
-    auto         created = COM::CreateEngine(
+    auto         created = CreateEngine(
         COM::InChain(
-            COM::AppConfig {.appName = config.appName, .logLevel = config.logLevel, .maxFramesPerSecond = config.fpsLimit},
-            COM::WindowConfig {
+            AppConfig {.appName = config.appName, .logLevel = config.logLevel, .maxFramesPerSecond = config.fpsLimit},
+            WindowConfig {
                 .width = config.width, .height = config.height, .fullscreen = config.fullscreen, .vsync = config.vsync, .headless = config.headless
             },
-            COM::RenderConfig {.validationMode = config.validationMode, .enableMeshShading = config.enableMeshShading}, config.physics
+            RenderConfig {.validationMode = config.validationMode, .enableMeshShading = config.enableMeshShading}, config.physics
         )
     );
     if (!created) {

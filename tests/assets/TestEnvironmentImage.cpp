@@ -3,9 +3,15 @@
 
 #include "TestsFramework.hpp"
 #include "helpers/TestScene.hpp"
+#include <Assets/AssetLibrary.hpp>
+#include <Assets/EnvironmentSync.hpp>
 #include <Zahlen/COM/AssetTypes.hpp>
+#include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
+#include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Core/Description.hpp>
 #include <Zahlen/Render/EnvironmentImage.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
@@ -25,8 +31,8 @@ namespace {
     return {.width = 2, .height = 1, .rgba = {red, 0.0f, 0.0f, 1.0f, red, 0.0f, 0.0f, 1.0f}};
 }
 
-[[nodiscard]] auto CacheEnv(ZHLN::COM::IAssetLibrary& library, std::string_view key, const ZHLN::EnvironmentImage& img) -> bool {
-    const ZHLN::COM::EnvironmentImageCacheInfo info {
+[[nodiscard]] auto CacheEnv(ZHLN::IAssetLibrary& library, std::string_view key, const ZHLN::EnvironmentImage& img) -> bool {
+    const ZHLN::EnvironmentImageCacheInfo info {
         .key          = {key.data(), key.size()},
         .extent       = {img.width, img.height},
         .rgba         = img.rgba,
@@ -37,9 +43,9 @@ namespace {
     return library.CacheEnvironmentImage(ZHLN::COM::InChain(info));
 }
 
-[[nodiscard]] auto MakeHeadlessEngine() -> ZHLN::COM::Ref<ZHLN::COM::IEngine> {
+[[nodiscard]] auto MakeHeadlessEngine() -> ZHLN::COM::Ref<ZHLN::IEngine> {
     auto res = ZHLN::Test::Scene::CreateHeadlessEngine("EnvironmentImageTest", 64, 64);
-    return res ? std::move(*res) : ZHLN::COM::Ref<ZHLN::COM::IEngine>{};
+    return res ? std::move(*res) : ZHLN::COM::Ref<ZHLN::IEngine>{};
 }
 
 struct EnvironmentImageTestSuite {
@@ -49,7 +55,8 @@ struct EnvironmentImageTestSuite {
         auto missing_environment_is_not_loaded_implicitly() -> std::expected<void, ZHLN::Test::TestFailure> {
             auto engine = MakeHeadlessEngine();
             if (!engine) return {};
-            auto& library = *engine->Assets();
+            auto libraryRef = ZHLN::Assets::EnsureAssetLibrary(*engine);
+            auto& library   = *libraryRef;
             if (!ZHLN::Test::ExpectFalse(library.FindEnvironmentImage("environment.hdr").HasValue())) {
                 return std::unexpected(EnvironmentImageTestError::CacheFailed);
             }
@@ -59,7 +66,8 @@ struct EnvironmentImageTestSuite {
         auto rejects_malformed_pixels_without_changing_cache() -> std::expected<void, ZHLN::Test::TestFailure> {
             auto engine = MakeHeadlessEngine();
             if (!engine) return {};
-            auto& library = *engine->Assets();
+            auto libraryRef = ZHLN::Assets::EnsureAssetLibrary(*engine);
+            auto& library   = *libraryRef;
             if (!CacheEnv(library, "lighting", Pixels(1.0f))) {
                 return std::unexpected(EnvironmentImageTestError::CacheFailed);
             }
@@ -89,7 +97,8 @@ struct EnvironmentImageTestSuite {
         auto validates_prepared_sun_and_replacement() -> std::expected<void, ZHLN::Test::TestFailure> {
             auto engine = MakeHeadlessEngine();
             if (!engine) return {};
-            auto& library = *engine->Assets();
+            auto libraryRef = ZHLN::Assets::EnsureAssetLibrary(*engine);
+            auto& library   = *libraryRef;
             auto prepared = Pixels(2.0f);
             prepared.lightingRgba = Pixels(0.5f).rgba;
             prepared.hasSun        = true;
@@ -119,6 +128,53 @@ struct EnvironmentImageTestSuite {
             }
             library.ClearCache();
             if (library.FindEnvironmentImage("cooked").HasValue()) {
+                return std::unexpected(EnvironmentImageTestError::InvalidRegistration);
+            }
+            return {};
+        }
+
+        auto raw_engine_has_no_builtin_asset_library_and_sync_reconciles_sun() -> std::expected<void, ZHLN::Test::TestFailure> {
+            auto created = ZHLN::CreateEngine(
+                ZHLN::COM::InChain(
+                    ZHLN::AppConfig {.appName = ZHLN::String64("CoreOnlyEnvTest"), .logLevel = ZHLN::LogLevel::Quiet},
+                    ZHLN::WindowConfig {.width = 64, .height = 64, .vsync = false, .headless = true},
+                    ZHLN::RenderConfig {.validationMode = ZHLN::ValidationMode::Off}
+                )
+            );
+            if (!created || !*created) return {};
+            auto engine = std::move(*created);
+            // Core engine DSO registers no IAssetLibrary on its own.
+            if (!ZHLN::Test::ExpectFalse(static_cast<bool>(engine->Services()->Query<ZHLN::IAssetLibrary>()))) {
+                return std::unexpected(EnvironmentImageTestError::InvalidRegistration);
+            }
+            auto library = ZHLN::Assets::EnsureAssetLibrary(*engine);
+            if (!ZHLN::Test::ExpectTrue(static_cast<bool>(library)) ||
+                !ZHLN::Test::ExpectTrue(engine->Services()->Query<ZHLN::IAssetLibrary>().Get() == library.Get())) {
+                return std::unexpected(EnvironmentImageTestError::CacheFailed);
+            }
+
+            auto prepared           = Pixels(1.0f);
+            prepared.lightingRgba   = Pixels(0.5f).rgba;
+            prepared.hasSun         = true;
+            prepared.sun.direction  = {0.0f, -1.0f, 0.0f};
+            prepared.sun.irradiance = {1.0f, 1.0f, 1.0f};
+            if (!CacheEnv(*library, "sky_with_sun", prepared)) {
+                return std::unexpected(EnvironmentImageTestError::CacheFailed);
+            }
+            auto& reg = *engine->Entities();
+            ZHLN::Components::EnvironmentMapComponent envComp;
+            envComp.source.assign("sky_with_sun");
+            const ZHLN::Entity envEnt = reg.Spawn(std::move(envComp));
+            if (!ZHLN::Test::ExpectTrue(ZHLN::Assets::SyncEnvironment(*engine).HasValue()) ||
+                !ZHLN::Test::ExpectEq(reg.EntitiesWith<ZHLN::Components::EnvironmentSunTagComponent>().size(), size_t {1})) {
+                return std::unexpected(EnvironmentImageTestError::CacheFailed);
+            }
+
+            // Missing source reports AssetNotCached and despawns extracted sun.
+            reg.Patch<ZHLN::Components::EnvironmentMapComponent>(envEnt, [](auto& e) { e.source.assign("missing_sky"); });
+            const auto missingRes = ZHLN::Assets::SyncEnvironment(*engine);
+            if (!ZHLN::Test::ExpectFalse(missingRes.HasValue()) ||
+                !ZHLN::Test::ExpectTrue(missingRes.Error() == ZHLN::COM::Error::AssetNotCached)) {
                 return std::unexpected(EnvironmentImageTestError::InvalidRegistration);
             }
             return {};

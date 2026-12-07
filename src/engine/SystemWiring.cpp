@@ -7,7 +7,6 @@
 #include "CameraSystem.hpp"
 #include "CullingSystem.hpp"
 #include "DecalSystem.hpp"
-#include "EnvironmentSunSystem.hpp"
 #include "LODSystem.hpp"
 #include "LightingSystem.hpp"
 #include "PhysicsStateSystem.hpp"
@@ -155,24 +154,12 @@ void BuildSystemGraphs(Engine& engine) {
     updateGraph.AddSystem<&ArticulationSystem::Update>();
     updateGraph.AddSystem<&TransformSystem::Update>();
     updateGraph.AddSystem<&AudioSystem>();
-    updateGraph.AddSystem<&EnvironmentSunSystem::Update>();
 
     renderGraph.DeclareExternalWrites("ExternalPreRenderWrites", {ECS::Write<Components::CameraComponent>()});
     renderGraph.AddSystem<&LODSystem::GraphUpdate>();
     renderGraph.AddSystem<&DecalSystem::Update>();
     renderGraph.AddSystem<&LightingSystem::Update>();
     renderGraph.AddSystem<&CullingSystem::GraphUpdate>();
-
-    // Every module the application installed contributes its nodes here, in
-    // install order, and each one's signature-derived hazards are what order
-    // them against core's. Nothing a module declared survives into this loop as
-    // a callback the engine did not ask for: the modules themselves are the
-    // record, and GetInstalledModules is what this reads.
-    for (const Module& module: engine.GetInstalledModules()) {
-        if (module.addGraphSystems != nullptr) {
-            module.addGraphSystems(updateGraph, renderGraph);
-        }
-    }
 
     updateGraph.Compile();
     renderGraph.Compile();

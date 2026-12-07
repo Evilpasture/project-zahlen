@@ -67,7 +67,7 @@ enum class PaneKind : uint8_t { None, Glass, Opaque };
 
 enum class SceneBuild : uint8_t { Ok, Material, Camera };
 
-[[nodiscard]] auto SpawnWallAndPane(ZHLN::COM::IEngine& engine, PaneKind pane) -> SceneBuild {
+[[nodiscard]] auto SpawnWallAndPane(ZHLN::IEngine& engine, PaneKind pane) -> SceneBuild {
     auto& registry = *engine.Entities();
     auto& renderCtx = *engine.Graphics();
 
@@ -102,11 +102,11 @@ enum class SceneBuild : uint8_t { Ok, Material, Camera };
         const bool glass   = pane == PaneKind::Glass;
         const auto paneMat = ZHLN::Test::Scene::MakeMat(
             renderCtx,
-            ZHLN::COM::MaterialConfig {
+            ZHLN::MaterialConfig {
                 .baseColor   = glass ? kPaneCyan : kPaneOpaqueCyan,
                 .metallic    = 0.0f,
                 .roughness   = 0.15f,
-                .alphaMode   = glass ? ZHLN::COM::AlphaMode::Blend : ZHLN::COM::AlphaMode::Opaque,
+                .alphaMode   = glass ? ZHLN::AlphaMode::Blend : ZHLN::AlphaMode::Opaque,
                 .doubleSided = true
             }
         );
@@ -308,15 +308,15 @@ struct TransparentMaterialsTestSuite {
             const auto wallMat = ZHLN::Test::Scene::MakeMat(rc, {1.0f, 1.0f, 1.0f, 1.0f}, 1.0f, 0.0f, {2.0f, 2.0f, 2.0f});
             const auto paneMat = ZHLN::Test::Scene::MakeMat(
                 rc,
-                ZHLN::COM::MaterialConfig {
+                ZHLN::MaterialConfig {
                     .baseColor   = {1.0f, 1.0f, 1.0f, 1.0f},
                     .metallic    = 0.0f,
                     .roughness   = 0.05f,
                     .alphaCutoff = 0.5f,
                     .albedoMap   = mask,
-                    .alphaMode   = ZHLN::COM::AlphaMode::Mask
+                    .alphaMode   = ZHLN::AlphaMode::Mask
                 },
-                ZHLN::COM::MaterialTransmissionDesc {.transmissionMap = transmission, .transmissionFactor = 1.0f}
+                ZHLN::Material::Transmission {.transmissionMap = transmission, .transmissionFactor = 1.0f}
             );
             if (!wallMat || !paneMat) {
                 return std::unexpected(TransparentMaterialError::MaterialCreationFailed);

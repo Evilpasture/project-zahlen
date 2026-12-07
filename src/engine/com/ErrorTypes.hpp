@@ -67,7 +67,7 @@ struct ErrorRecord {
 };
 
 static_assert(std::is_standard_layout_v<ErrorEnumEntry> && std::is_trivially_copyable_v<ErrorEnumEntry>);
-static_assert(std::is_standard_layout_v<LogSource> && std::is_trivially_copyable_v<LogSource>);
+static_assert(std::is_standard_layout_v<WireLogSource> && std::is_trivially_copyable_v<WireLogSource>);
 static_assert(std::is_standard_layout_v<ErrorDescription> && std::is_trivially_copyable_v<ErrorDescription>);
 static_assert(std::is_standard_layout_v<ErrorRecord> && std::is_trivially_copyable_v<ErrorRecord>);
 

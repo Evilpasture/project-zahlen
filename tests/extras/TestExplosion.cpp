@@ -4,6 +4,7 @@
 #include "helpers/TestScene.hpp"
 #include <VFX/Explosion.hpp>
 #include <Zahlen/COM/IEntities.hpp>
+#include <Toolkit/Graphics/MeshUpload.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <limits>
@@ -94,13 +95,12 @@ struct ExplosionHostSuite {
             if (!ExpectTrue(emitters.size() == 1 && decals.size() == 1))
                 return {};
             auto binding = *engine->Entities()->Get<Components::MeshParticleEmitterComponent>(emitters[0]);
-            engine->Graphics()->UnregisterMesh(binding.meshAsset);
             engine->Graphics()->UnregisterMaterial(binding.materialAsset);
             ExpectTrue(host.BeforeRender(*engine.Get(), 0).has_value());
             ExpectTrue(engine->RecreateGraphicsDevice().HasValue());
             ExpectTrue(host.BeforeRender(*engine.Get(), 0).has_value());
-            ExpectTrue(engine->Graphics()->FindMesh(binding.meshAsset).HasValue());
-            ExpectTrue(engine->Graphics()->FindMaterial(binding.materialAsset).HasValue());
+            ExpectTrue(engine->Entities()->Get<Components::MeshParticleEmitterComponent>(emitters[0])->buffers.Valid());
+            ExpectTrue(engine->Graphics()->GetMaterial(binding.materialAsset).HasValue());
             auto* decal = engine->Entities()->Get<Components::DecalComponent>(decals[0]);
             ExpectTrue(decal && decal->albedoMap != TextureID {} && decal->normalMap != TextureID {});
             ExpectEq(engine->Entities()->Get<Explosion::EmitterState>(*root)->age, .25f);

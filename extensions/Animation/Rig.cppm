@@ -60,7 +60,7 @@ enum class Limb : uint8_t { Root, Spine, Head, LeftArm, RightArm, LeftLeg, Right
  * @brief Metadata for a single joint within the standardized rig.
  * Bind pose values are native constexpr math types.
  */
-struct JointDesc {
+struct JointInfo {
     Joint                id;
     std::string_view     name;
     int32_t              parentIndex; // -1 for root (Hips)
@@ -90,7 +90,7 @@ struct HitCapsule {
 // STANDARD RIG DEFINITION (T-Pose Base Data)
 // ============================================================================
 
-inline constexpr std::array<JointDesc, JointCount> StandardHierarchy = {
+inline constexpr std::array<JointInfo, JointCount> StandardHierarchy = {
     {{Joint::Hips, "hips", -1, Limb::Root, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 1.0f}},
      {Joint::Spine, "spine", static_cast<int32_t>(Joint::Hips), Limb::Spine, {0.0f, 0.14f, 0.0f}, {0.0f, 0.0f, 0.0f, 1.0f}},
      {Joint::Chest, "chest", static_cast<int32_t>(Joint::Spine), Limb::Spine, {0.0f, 0.18f, 0.0f}, {0.0f, 0.0f, 0.0f, 1.0f}},

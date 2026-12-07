@@ -27,6 +27,8 @@ set_target_properties(zahlen_test_support PROPERTIES
 # exports it: every test executable reaches the archive through here.
 target_link_libraries(zahlen_test_support PUBLIC
     zahlen_engine
+    zahlen_assets
+    zahlen_toolkit
     zahlen_filesystem
 )
 

@@ -3,7 +3,7 @@
 #pragma once
 #include <Zahlen/Core/Description.hpp>
 #include <cstdint>
-namespace ZHLN::COM {
+namespace ZHLN {
 enum class FramePipelineError : uint8_t {
     FrameInProgress  ZHLN_ANNOTATION(ZHLN::Description<"A frame is already advancing or waiting for completion."> {}) = 1,
     NoPendingFrame   ZHLN_ANNOTATION(ZHLN::Description<"No advanced frame is waiting for completion."> {})            = 2,
@@ -12,4 +12,4 @@ enum class FramePipelineError : uint8_t {
     // this vocabulary; the reason was written to the log.
     SubsystemFailure ZHLN_ANNOTATION(ZHLN::Description<"A frame stage failed inside the engine; the reason is in the log."> {}) = 4,
 };
-} // namespace ZHLN::COM
+} // namespace ZHLN

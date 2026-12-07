@@ -45,7 +45,7 @@ using ZHLN::Quat;
     for (const auto& part : doc.parts) {
         if (part.primitive >= doc.primitives.size()) continue;
         const auto& prim = doc.primitives[part.primitive];
-        rig.parts.push_back(ZHLN::COM::PrefabPartBoundsInfo {
+        rig.parts.push_back(ZHLN::PrefabPartBoundsInfo {
             .nodeIndex      = part.nodeIndex,
             .localTransform = Mat4x4::Identity(),
             .localMin       = prim.localMin,

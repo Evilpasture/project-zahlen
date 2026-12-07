@@ -131,12 +131,12 @@ void test_screenshot_com_host_empty_scene_capture_and_cli(TempDir& tmp) {
     bool started = false;
     const auto neverCaptured = tmp.Path() / "never.png";
     ExpectEq(
-        InvokeAppMain(baseApp().OnStart([&](COM::IEngine&) { started = true; }), {"--help", "--capture", neverCaptured.string()}),
+        InvokeAppMain(baseApp().OnStart([&](IEngine&) { started = true; }), {"--help", "--capture", neverCaptured.string()}),
         EXIT_SUCCESS
     );
-    ExpectEq(InvokeAppMain(baseApp().OnStart([&](COM::IEngine&) { started = true; }), {"--version"}), EXIT_SUCCESS);
-    ExpectEq(InvokeAppMain(baseApp().OnStart([&](COM::IEngine&) { started = true; }), {"--width", "0"}), EXIT_FAILURE);
-    ExpectEq(InvokeAppMain(baseApp().OnStart([&](COM::IEngine&) { started = true; }), {"--unknown"}), EXIT_FAILURE);
+    ExpectEq(InvokeAppMain(baseApp().OnStart([&](IEngine&) { started = true; }), {"--version"}), EXIT_SUCCESS);
+    ExpectEq(InvokeAppMain(baseApp().OnStart([&](IEngine&) { started = true; }), {"--width", "0"}), EXIT_FAILURE);
+    ExpectEq(InvokeAppMain(baseApp().OnStart([&](IEngine&) { started = true; }), {"--unknown"}), EXIT_FAILURE);
     ExpectFalse(started);
     ExpectFalse(std::filesystem::exists(neverCaptured));
 
@@ -147,7 +147,7 @@ void test_screenshot_com_host_empty_scene_capture_and_cli(TempDir& tmp) {
             .Resolution(64, 48)
             .Headless(true)
             .MaxFrames(1)
-            .AfterTick([&](COM::IEngine& e) { emptySpanFrames = e.CurrentFrame(); })
+            .AfterTick([&](IEngine& e) { emptySpanFrames = e.CurrentFrame(); })
             .Main(std::span<char* const> {}),
         EXIT_SUCCESS
     );
@@ -157,7 +157,7 @@ void test_screenshot_com_host_empty_scene_capture_and_cli(TempDir& tmp) {
     uint64_t boundedFrames = 0;
     ExpectEq(
         InvokeAppMain(
-            baseApp().AfterTick([&](COM::IEngine& e) { boundedFrames = e.CurrentFrame(); }),
+            baseApp().AfterTick([&](IEngine& e) { boundedFrames = e.CurrentFrame(); }),
             {"--headless", "--frames", "2", "--width", "64", "--height", "48"}
         ),
         EXIT_SUCCESS
@@ -169,7 +169,7 @@ void test_screenshot_com_host_empty_scene_capture_and_cli(TempDir& tmp) {
     const auto emptyPng = tmp.Path() / "empty.png";
     ExpectEq(
         InvokeAppMain(
-            baseApp().AfterTick([&](COM::IEngine& e) { lastFrame = e.CurrentFrame(); }),
+            baseApp().AfterTick([&](IEngine& e) { lastFrame = e.CurrentFrame(); }),
             {"--headless", "--frames", "2", "--width", "64", "--height", "48", "--capture", emptyPng.string()}
         ),
         EXIT_SUCCESS
@@ -197,7 +197,7 @@ void test_screenshot_com_host_empty_scene_capture_and_cli(TempDir& tmp) {
     const auto earlyPng = tmp.Path() / "early.png";
     ExpectEq(
         InvokeAppMain(
-            baseApp().OnStart([](COM::IEngine& e) { e.RequestClose(); }),
+            baseApp().OnStart([](IEngine& e) { e.RequestClose(); }),
             {"--headless", "--frames", "2", "--width", "64", "--height", "48", "--capture", earlyPng.string()}
         ),
         EXIT_FAILURE
@@ -223,8 +223,8 @@ void test_screenshot_capture_layer_in_application(TempDir& tmp) {
 
     const auto result = App(cfg)
         .AddLayer(Screenshot::CaptureLayer::Bind(path, afterFrames, outcome))
-        .OnStart([](COM::IEngine&) {})
-        .Run([&](COM::IEngine& e) { completed = e.CurrentFrame() + 1; });
+        .OnStart([](IEngine&) {})
+        .Run([&](IEngine& e) { completed = e.CurrentFrame() + 1; });
     if (!ExpectTrue(result.has_value())) return;
     ExpectTrue(*result == AppExitReason::UserClosed);
     ExpectTrue(outcome.Succeeded());

@@ -595,11 +595,11 @@ class ClientReplicator {
   public:
     HashMap<uint64_t, Entity> uidToEntityMap;
 
-    auto ApplyInitialObjects(COM::IEntities& entities, std::span<const uint8_t> payload) noexcept -> std::expected<void, Error>;
-    auto ApplyPhysicsBatch(COM::IEntities& entities, std::span<const uint8_t> payload) noexcept -> std::expected<void, Error>;
+    auto ApplyInitialObjects(IEntities& entities, std::span<const uint8_t> payload) noexcept -> std::expected<void, Error>;
+    auto ApplyPhysicsBatch(IEntities& entities, std::span<const uint8_t> payload) noexcept -> std::expected<void, Error>;
 
   private:
-    auto GetOrCreateEntity(COM::IEntities& entities, uint64_t uid) -> Entity;
+    auto GetOrCreateEntity(IEntities& entities, uint64_t uid) -> Entity;
 };
 
 } // namespace ZHLN::Net
@@ -619,8 +619,8 @@ class ZHLN_STATIC_API Client {
     [[nodiscard]] auto Connect(std::string_view host, uint16_t port, uint64_t userId, std::string_view token) noexcept -> std::expected<void, Error>;
     void               Disconnect() noexcept;
 
-    [[nodiscard]] auto PollEvents(COM::IEntities& entities) noexcept -> std::expected<void, Error>;
-    [[nodiscard]] auto PollEvents(COM::IEngine& engine) noexcept -> std::expected<void, Error>;
+    [[nodiscard]] auto PollEvents(IEntities& entities) noexcept -> std::expected<void, Error>;
+    [[nodiscard]] auto PollEvents(IEngine& engine) noexcept -> std::expected<void, Error>;
     void               SendInputs(bool forward, bool backward, bool left, bool right, bool jump, float yaw) noexcept;
 
     [[nodiscard]] bool IsConnected() const noexcept;
@@ -631,12 +631,12 @@ class ZHLN_STATIC_API Client {
     std::unique_ptr<Impl> _impl;
 };
 
-ZHLN_STATIC_API void Step(COM::IEntities& entities, float dt) noexcept;
-ZHLN_STATIC_API void Step(COM::IEngine& engine, float dt) noexcept;
+ZHLN_STATIC_API void Step(IEntities& entities, float dt) noexcept;
+ZHLN_STATIC_API void Step(IEngine& engine, float dt) noexcept;
 
 struct Layer {
-    void Tick(COM::IEngine& engine, float dt) noexcept { Step(engine, dt); }
-    void Stop(COM::IEngine&) noexcept {}
+    void Tick(IEngine& engine, float dt) noexcept { Step(engine, dt); }
+    void Stop(IEngine&) noexcept {}
 };
 
 } // namespace ZHLN::Net
