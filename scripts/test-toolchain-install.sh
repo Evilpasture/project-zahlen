@@ -127,7 +127,7 @@ sign_file "$out/SHA256SUMS"
 sign_file "$out/index.json"
 
 "$zpkg" install "$out" \
-    --only Engine,FileSystem,CommandLine,Image,Signal,Screenshot,HostRunner,Application,Netpbm,Cooker \
+    --only Engine,FileSystem,CommandLine,Image,Signal,Screenshot,HostRunner,Toolkit,Application,Netpbm,Cooker \
     --require-checksums --require-signatures
 
 prefix=$("$zpkg" prefix)
@@ -143,8 +143,15 @@ esac
 "$zpkg" list | tee "$out/zpkg-list.txt"
 "$zpkg" info "$id" | tee "$out/zpkg-info.txt"
 
-for component in Engine FileSystem CommandLine Image Signal Screenshot HostRunner Application Netpbm Cooker; do
+for component in Engine FileSystem CommandLine Image Signal Screenshot HostRunner Toolkit Application Netpbm Cooker; do
     test -f "$prefix/share/zahlen/manifests/zahlen-${component,,}.json"
+done
+test -f "$prefix/include/Toolkit/SceneSpawn/SceneSpawn.hpp"
+for legacy_leaf in ECS Geometry Graphics SceneSpawn Services; do
+    if [ -e "$prefix/include/${legacy_leaf}" ]; then
+        echo "FAIL: legacy unprefixed toolkit header dir (${legacy_leaf}) leaked into ${prefix}/include" >&2
+        exit 1
+    fi
 done
 # Single-.so boundary assertions: no libJolt, no Jolt headers, no prebuilt .a archives,
 # and zero leaked internal, third-party, stdlib, or allocator symbols in .dynsym.

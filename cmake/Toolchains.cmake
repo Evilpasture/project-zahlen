@@ -551,8 +551,7 @@ zhln_toolchain_source_package(Scene
     DEPENDS Engine Toolkit
     HEADER_DIRS plugins/Scene
     SOURCES plugins/Scene/Scene.cpp
-    PUBLIC_LINKS Zahlen::Engine
-    PRIVATE_LINKS Zahlen::Toolkit)
+    PUBLIC_LINKS Zahlen::Engine Zahlen::Toolkit)
 zhln_toolchain_install_plugin(zahlen_plugin_scene ZahlenScene
     plugins/Scene/zahlen_plugin_scene.manifest.toml)
 
