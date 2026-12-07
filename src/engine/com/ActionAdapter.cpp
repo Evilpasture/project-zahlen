@@ -23,7 +23,7 @@ namespace ZHLN::COM {
 // are constructed by it; the calls themselves are the same value operations
 // a caller makes.
 
-Result<void> Engine::ConfigureActionMap(const ChainInNode* mapChain) noexcept {
+Result<void> EngineCOM::ConfigureActionMap(const ChainInNode* mapChain) noexcept {
     if (mapChain == nullptr) return Error::NullArgument;
 
     std::optional<ActionMapConfig> cfg;
@@ -43,7 +43,7 @@ Result<void> Engine::ConfigureActionMap(const ChainInNode* mapChain) noexcept {
     return Success;
 }
 
-bool Engine::RemoveActionMap(StringView mapName) noexcept {
+bool EngineCOM::RemoveActionMap(StringView mapName) noexcept {
     return Inputs().RemoveActionMap(std::string_view(mapName));
 }
 
@@ -51,23 +51,23 @@ bool Engine::RemoveActionMap(StringView mapName) noexcept {
 // from reads alone, so they take the reader capability instead of asking a
 // non-const InputActions for the same answer -- no const_cast, and the
 // method says by its callee that it mutates nothing.
-bool Engine::HasActionMap(StringView mapName) const noexcept {
+bool EngineCOM::HasActionMap(StringView mapName) const noexcept {
     return Reader().HasActionMap(std::string_view(mapName));
 }
 
-bool Engine::IsActionMapEnabled(StringView mapName) const noexcept {
+bool EngineCOM::IsActionMapEnabled(StringView mapName) const noexcept {
     return Reader().IsActionMapEnabled(std::string_view(mapName));
 }
 
-bool Engine::SetActionMapEnabled(StringView mapName, bool enabled) noexcept {
+bool EngineCOM::SetActionMapEnabled(StringView mapName, bool enabled) noexcept {
     return Inputs().SetActionMapEnabled(std::string_view(mapName), enabled);
 }
 
-bool Engine::SetActionMapEnabledForSeat(StringView mapName, PlayerSeat seat, bool enabled) noexcept {
+bool EngineCOM::SetActionMapEnabledForSeat(StringView mapName, PlayerSeat seat, bool enabled) noexcept {
     return Inputs().SetActionMapEnabledForSeat(std::string_view(mapName), seat, enabled);
 }
 
-Result<ActionID> Engine::ConfigureAction(const ChainInNode* actionChain) noexcept {
+Result<ActionID> EngineCOM::ConfigureAction(const ChainInNode* actionChain) noexcept {
     if (actionChain == nullptr) return Error::NullArgument;
 
     std::optional<ActionConfig> cfg;
@@ -92,36 +92,36 @@ Result<ActionID> Engine::ConfigureAction(const ChainInNode* actionChain) noexcep
     return action;
 }
 
-Result<void> Engine::AddBinding(StringView mapName, ActionID action, const InputBinding& binding) noexcept {
+Result<void> EngineCOM::AddBinding(StringView mapName, ActionID action, const InputBinding& binding) noexcept {
     if (!Valid(mapName)) return Error::NullArgument;
     if (!Inputs().BindAction(SafeView(mapName), action, binding)) return Error::InvalidArgument;
     return Success;
 }
 
-Result<void> Engine::RebindAction(
+Result<void> EngineCOM::RebindAction(
  StringView mapName, ActionID action, uint32_t slotIndex, const InputBinding& binding) noexcept {
     if (!Valid(mapName)) return Error::NullArgument;
     if (!Inputs().RebindAction(SafeView(mapName), action, slotIndex, binding)) return Error::InvalidArgument;
     return Success;
 }
 
-bool Engine::ClearBindings(StringView mapName, ActionID action) noexcept {
+bool EngineCOM::ClearBindings(StringView mapName, ActionID action) noexcept {
     return Inputs().ClearActionBindings(std::string_view(mapName), action);
 }
 
-void Engine::SnapshotDefaults() noexcept {
+void EngineCOM::SnapshotDefaults() noexcept {
     Inputs().SnapshotAllDefaults();
 }
 
-bool Engine::ResetActionMapToDefaults(StringView mapName) noexcept {
+bool EngineCOM::ResetActionMapToDefaults(StringView mapName) noexcept {
     return Inputs().ResetActionMapToDefaults(std::string_view(mapName));
 }
 
-void Engine::ResetAllToDefaults() noexcept {
+void EngineCOM::ResetAllToDefaults() noexcept {
     Inputs().ResetAllToDefaults();
 }
 
-void Engine::ConfigureRouting(const ChainInNode* routingChain) noexcept {
+void EngineCOM::ConfigureRouting(const ChainInNode* routingChain) noexcept {
     if (routingChain == nullptr) return;
 
     std::optional<InputRoutingConfig> cfg;
@@ -139,7 +139,7 @@ void Engine::ConfigureRouting(const ChainInNode* routingChain) noexcept {
     }
 }
 
-InputRoutingConfig Engine::GetRouting() const noexcept {
+InputRoutingConfig EngineCOM::GetRouting() const noexcept {
     SeatMask mask = SeatMask::None();
     for (size_t seatIdx = 0; seatIdx < kMaxPlayerSeats; ++seatIdx) {
         const PlayerSeat seat {static_cast<uint8_t>(seatIdx)};
@@ -153,119 +153,119 @@ InputRoutingConfig Engine::GetRouting() const noexcept {
     };
 }
 
-ActionState Engine::Action(ActionID id, PlayerSeat seat) const noexcept {
+ActionState EngineCOM::Action(ActionID id, PlayerSeat seat) const noexcept {
     return Reader().Action(id, seat);
 }
 
 // The COM contract is deliberately *physical*: a host asking whether a key is
 // down is asking about the device, not about who currently owns the keyboard.
 // InputReader answers exactly that way, so the two surfaces agree.
-bool Engine::KeyDown(KeyCode key, PlayerSeat seat) const noexcept {
+bool EngineCOM::KeyDown(KeyCode key, PlayerSeat seat) const noexcept {
     return Reader().SeatKeyboardMouse(seat).IsKeyDown(key);
 }
 
-bool Engine::KeyPressed(KeyCode key, PlayerSeat seat) const noexcept {
+bool EngineCOM::KeyPressed(KeyCode key, PlayerSeat seat) const noexcept {
     return Reader().SeatKeyboardMouse(seat).IsKeyPressed(key);
 }
 
-bool Engine::KeyReleased(KeyCode key, PlayerSeat seat) const noexcept {
+bool EngineCOM::KeyReleased(KeyCode key, PlayerSeat seat) const noexcept {
     return Reader().SeatKeyboardMouse(seat).IsKeyReleased(key);
 }
 
-Axis2DValue Engine::MousePosition(PlayerSeat seat) const noexcept {
+Axis2DValue EngineCOM::MousePosition(PlayerSeat seat) const noexcept {
     return Axis2DValue {.x = Reader().SeatKeyboardMouse(seat).mouseX, .y = Reader().SeatKeyboardMouse(seat).mouseY};
 }
 
-Axis2DValue Engine::MouseDelta(PlayerSeat seat) const noexcept {
+Axis2DValue EngineCOM::MouseDelta(PlayerSeat seat) const noexcept {
     return Axis2DValue {.x = Reader().SeatKeyboardMouse(seat).mouseDeltaX, .y = Reader().SeatKeyboardMouse(seat).mouseDeltaY};
 }
 
-float Engine::MouseWheel(PlayerSeat seat) const noexcept {
+float EngineCOM::MouseWheel(PlayerSeat seat) const noexcept {
     return Reader().SeatKeyboardMouse(seat).mouseWheel;
 }
 
-InputDeviceKind Engine::LastActiveDevice(PlayerSeat seat) const noexcept {
+InputDeviceKind EngineCOM::LastActiveDevice(PlayerSeat seat) const noexcept {
     return Reader().LastActiveDevice(seat);
 }
 
-uint32_t Engine::ConnectedGamepadCount() const noexcept {
+uint32_t EngineCOM::ConnectedGamepadCount() const noexcept {
     return static_cast<uint32_t>(Reader().ConnectedGamepadCount());
 }
 
-bool Engine::GamepadConnected(GamepadSlot slot) const noexcept {
+bool EngineCOM::GamepadConnected(GamepadSlot slot) const noexcept {
     return (static_cast<bool>(Reader().Gamepad(slot)) && Reader().Gamepad(slot)->connected);
 }
 
-bool Engine::GamepadButtonDown(GamepadSlot slot, GamepadButton button) const noexcept {
+bool EngineCOM::GamepadButtonDown(GamepadSlot slot, GamepadButton button) const noexcept {
     return (static_cast<bool>(Reader().Gamepad(slot)) && Reader().Gamepad(slot)->IsButtonDown(button));
 }
 
-float Engine::GamepadAxisValue(GamepadSlot slot, GamepadAxis axis) const noexcept {
+float EngineCOM::GamepadAxisValue(GamepadSlot slot, GamepadAxis axis) const noexcept {
     return (static_cast<bool>(Reader().Gamepad(slot)) ? Reader().Gamepad(slot)->Axis(axis) : 0.0f);
 }
 
-PlayerSeat Engine::GamepadSeat(GamepadSlot slot) const noexcept {
+PlayerSeat EngineCOM::GamepadSeat(GamepadSlot slot) const noexcept {
     return Reader().GamepadSeat(slot);
 }
 
-bool Engine::AssignGamepadToSeat(GamepadSlot slot, PlayerSeat seat) noexcept {
+bool EngineCOM::AssignGamepadToSeat(GamepadSlot slot, PlayerSeat seat) noexcept {
     return Inputs().AssignGamepadToSeat(slot, seat);
 }
 
-bool Engine::MouseButtonDown(MouseButton button, PlayerSeat seat) const noexcept { return Reader().SeatKeyboardMouse(seat).IsMouseButtonDown(button); }
+bool EngineCOM::MouseButtonDown(MouseButton button, PlayerSeat seat) const noexcept { return Reader().SeatKeyboardMouse(seat).IsMouseButtonDown(button); }
 
-bool Engine::MouseButtonPressed(MouseButton button, PlayerSeat seat) const noexcept { return Reader().SeatKeyboardMouse(seat).IsMouseButtonPressed(button); }
+bool EngineCOM::MouseButtonPressed(MouseButton button, PlayerSeat seat) const noexcept { return Reader().SeatKeyboardMouse(seat).IsMouseButtonPressed(button); }
 
-bool Engine::MouseButtonReleased(MouseButton button, PlayerSeat seat) const noexcept { return Reader().SeatKeyboardMouse(seat).IsMouseButtonReleased(button); }
+bool EngineCOM::MouseButtonReleased(MouseButton button, PlayerSeat seat) const noexcept { return Reader().SeatKeyboardMouse(seat).IsMouseButtonReleased(button); }
 
-KeyModifiers Engine::Modifiers(PlayerSeat seat) const noexcept { return Reader().SeatKeyboardMouse(seat).Modifiers(); }
+KeyModifiers EngineCOM::Modifiers(PlayerSeat seat) const noexcept { return Reader().SeatKeyboardMouse(seat).Modifiers(); }
 
-bool Engine::HasModifiers(KeyModifiers required, bool exact, PlayerSeat seat) const noexcept { return Reader().SeatKeyboardMouse(seat).HasModifiers(required, exact); }
+bool EngineCOM::HasModifiers(KeyModifiers required, bool exact, PlayerSeat seat) const noexcept { return Reader().SeatKeyboardMouse(seat).HasModifiers(required, exact); }
 
-bool Engine::GamepadButtonPressed(GamepadSlot slot, GamepadButton button) const noexcept { return (static_cast<bool>(Reader().Gamepad(slot)) && Reader().Gamepad(slot)->IsButtonPressed(button)); }
+bool EngineCOM::GamepadButtonPressed(GamepadSlot slot, GamepadButton button) const noexcept { return (static_cast<bool>(Reader().Gamepad(slot)) && Reader().Gamepad(slot)->IsButtonPressed(button)); }
 
-bool Engine::GamepadButtonReleased(GamepadSlot slot, GamepadButton button) const noexcept { return (static_cast<bool>(Reader().Gamepad(slot)) && Reader().Gamepad(slot)->IsButtonReleased(button)); }
+bool EngineCOM::GamepadButtonReleased(GamepadSlot slot, GamepadButton button) const noexcept { return (static_cast<bool>(Reader().Gamepad(slot)) && Reader().Gamepad(slot)->IsButtonReleased(button)); }
 
-StickSample Engine::GamepadLeftStick(GamepadSlot slot) const noexcept { return (static_cast<bool>(Reader().Gamepad(slot)) ? Reader().Gamepad(slot)->LeftStick() : StickSample {}); }
+StickSample EngineCOM::GamepadLeftStick(GamepadSlot slot) const noexcept { return (static_cast<bool>(Reader().Gamepad(slot)) ? Reader().Gamepad(slot)->LeftStick() : StickSample {}); }
 
-StickSample Engine::GamepadRightStick(GamepadSlot slot) const noexcept { return (static_cast<bool>(Reader().Gamepad(slot)) ? Reader().Gamepad(slot)->RightStick() : StickSample {}); }
+StickSample EngineCOM::GamepadRightStick(GamepadSlot slot) const noexcept { return (static_cast<bool>(Reader().Gamepad(slot)) ? Reader().Gamepad(slot)->RightStick() : StickSample {}); }
 
-float Engine::GamepadLeftTrigger(GamepadSlot slot) const noexcept { return (static_cast<bool>(Reader().Gamepad(slot)) ? Reader().Gamepad(slot)->LeftTrigger() : 0.0f); }
+float EngineCOM::GamepadLeftTrigger(GamepadSlot slot) const noexcept { return (static_cast<bool>(Reader().Gamepad(slot)) ? Reader().Gamepad(slot)->LeftTrigger() : 0.0f); }
 
-float Engine::GamepadRightTrigger(GamepadSlot slot) const noexcept { return (static_cast<bool>(Reader().Gamepad(slot)) ? Reader().Gamepad(slot)->RightTrigger() : 0.0f); }
+float EngineCOM::GamepadRightTrigger(GamepadSlot slot) const noexcept { return (static_cast<bool>(Reader().Gamepad(slot)) ? Reader().Gamepad(slot)->RightTrigger() : 0.0f); }
 
-bool Engine::SetGamepadRumble(GamepadSlot slot, const GamepadRumble& rumble) noexcept {
+bool EngineCOM::SetGamepadRumble(GamepadSlot slot, const GamepadRumble& rumble) noexcept {
     return Inputs().SetGamepadRumble(slot, rumble);
 }
 
-uint32_t Engine::RumbleSeat(PlayerSeat seat, const GamepadRumble& rumble) noexcept {
+uint32_t EngineCOM::RumbleSeat(PlayerSeat seat, const GamepadRumble& rumble) noexcept {
     return Inputs().RumbleSeat(seat, rumble);
 }
 
-void Engine::StopRumble(GamepadSlot slot) noexcept { Inputs().StopRumble(slot); }
+void EngineCOM::StopRumble(GamepadSlot slot) noexcept { Inputs().StopRumble(slot); }
 
-void Engine::StopAllRumble() noexcept { Inputs().StopAllRumble(); }
+void EngineCOM::StopAllRumble() noexcept { Inputs().StopAllRumble(); }
 
-void Engine::BeginBindingCapture(PlayerSeat seat, bool captureAxes, KeyCode cancelKey) noexcept {
+void EngineCOM::BeginBindingCapture(PlayerSeat seat, bool captureAxes, KeyCode cancelKey) noexcept {
     Inputs().BeginBindingCapture(seat, captureAxes, cancelKey);
 }
 
-void Engine::CancelBindingCapture() noexcept { Inputs().CancelBindingCapture(); }
+void EngineCOM::CancelBindingCapture() noexcept { Inputs().CancelBindingCapture(); }
 
-Option<InputBinding> Engine::TakeCapturedBinding() noexcept {
+Option<InputBinding> EngineCOM::TakeCapturedBinding() noexcept {
     const auto captured = Inputs().TakeCapturedBinding();
     if (!captured) return std::nullopt;
     return *captured;
 }
 
-BindingCaptureStatus Engine::CaptureStatus() const noexcept { return Inputs().CaptureStatus(); }
+BindingCaptureStatus EngineCOM::CaptureStatus() const noexcept { return Inputs().CaptureStatus(); }
 
-IArrayView<char>* Engine::ExportBindings() const noexcept {
+IArrayView<char>* EngineCOM::ExportBindings() const noexcept {
     const auto text = Inputs().SerializeBindings();
     return MakeCharArrayView(text);
 }
 
-Result<void> Engine::DeserializeBindings(StringView text) noexcept {
+Result<void> EngineCOM::DeserializeBindings(StringView text) noexcept {
     if (text.data == nullptr && text.size != 0) return Error::NullArgument;
     const auto outcome = Inputs().DeserializeBindings(text.size == 0 ? std::string_view {} : std::string_view(text));
     if (!outcome) return ToComError(outcome.error());

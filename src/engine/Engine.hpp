@@ -52,11 +52,11 @@ class EventBus;
 } // namespace ECS
 
 
-// COM::Engine is the host-facing adapter and the only caller of the private
+// COM::EngineCOM is the host-facing adapter and the only caller of the private
 // frame-staging seam below. Declared, not included: no COM header (and so no
 // Chain.hpp/<meta>) reaches this file.
 namespace COM {
-class Engine;
+class EngineCOM;
 } // namespace COM
 
 class ArticulationContext;
@@ -275,7 +275,7 @@ class Engine {
             -> std::expected<void, ErrorCode>;
 
   private:
-    friend class COM::Engine;
+    friend class COM::EngineCOM;
 
     static auto EvaluateInput(Engine& engine, float dt, const FrameContext& ctx) -> std::expected<void, ErrorCode>;
     static auto Present(Engine& engine, float dt, const FrameContext& ctx) -> std::expected<void, ErrorCode>;

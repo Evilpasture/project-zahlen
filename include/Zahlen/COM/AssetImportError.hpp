@@ -23,7 +23,7 @@
 #include <Zahlen/Core/ErrorEnum.hpp>
 #include <cstdint>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 
 enum class AssetImportError : uint8_t {
     InvalidArgument ZHLN_ANNOTATION(ZHLN::Description<"An argument was null, empty, or inconsistent"> {}) = 1,
@@ -38,10 +38,10 @@ enum class AssetImportError : uint8_t {
     UnsupportedOptions ZHLN_ANNOTATION(ZHLN::Description<"A node in the import option chain was not recognised by this importer"> {}),
 };
 
-} // namespace ZHLN::COM
+} // namespace ZHLN
 
 // The opt-in that makes this enum a vocabulary rather than a bag of numbers. It
 // precedes every `Result<_, AssetImportError>` in the headers that include this
 // one, because an explicit specialization has to come before its first use.
 template <>
-inline constexpr bool ZHLN::EnableErrorEnum<ZHLN::COM::AssetImportError> = true;
+inline constexpr bool ZHLN::EnableErrorEnum<ZHLN::AssetImportError> = true;

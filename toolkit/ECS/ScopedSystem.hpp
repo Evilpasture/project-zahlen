@@ -41,23 +41,23 @@ class ScopedSystem {
         return *this;
     }
 
-    [[nodiscard]] auto Register(COM::ISystemScheduler* scheduler, const COM::ChainInNode* specChain) noexcept
-        -> COM::Result<void, COM::System::Error> {
+    [[nodiscard]] auto Register(ISystemScheduler* scheduler, const COM::ChainInNode* specChain) noexcept
+        -> COM::Result<void, System::Error> {
         Reset();
         if (scheduler == nullptr || specChain == nullptr) {
-            return COM::System::Error::NullArgument;
+            return System::Error::NullArgument;
         }
         const auto reg = scheduler->RegisterSystem(specChain);
         if (!reg.HasValue()) {
             return reg.Error();
         }
-        _scheduler = COM::Ref<COM::ISystemScheduler>(scheduler);
+        _scheduler = COM::Ref<ISystemScheduler>(scheduler);
         _token     = reg.Value();
         return COM::Success;
     }
 
-    [[nodiscard]] auto Register(COM::ISystemScheduler* scheduler, const COM::System::Spec& spec) noexcept
-        -> COM::Result<void, COM::System::Error> {
+    [[nodiscard]] auto Register(ISystemScheduler* scheduler, const System::Spec& spec) noexcept
+        -> COM::Result<void, System::Error> {
         return Register(scheduler, COM::InChain(spec));
     }
 
@@ -91,7 +91,7 @@ class ScopedSystem {
     }
 
   private:
-    COM::Ref<COM::ISystemScheduler> _scheduler {};
+    COM::Ref<ISystemScheduler> _scheduler {};
     uint64_t                        _token = 0;
 };
 

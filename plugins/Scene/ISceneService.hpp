@@ -33,7 +33,7 @@ enum class PluginError : uint8_t {
     NullArgument            ZHLN_ANNOTATION(ZHLN::Description<"A required input span or string view pointer was null"> {}),
     InvalidArgument         ZHLN_ANNOTATION(ZHLN::Description<"A required scene path or document payload was empty or malformed"> {}),
     AllocationFailed        ZHLN_ANNOTATION(ZHLN::Description<"Failed to allocate scene plugin buffer or view"> {}),
-    FileProviderUnavailable ZHLN_ANNOTATION(ZHLN::Description<"No COM::IAssetFileProvider service is registered on the engine"> {}),
+    FileProviderUnavailable ZHLN_ANNOTATION(ZHLN::Description<"No IAssetFileProvider service is registered on the engine"> {}),
     FileReadFailed          ZHLN_ANNOTATION(ZHLN::Description<"Could not open or read the virtual scene document"> {}),
     ParseFailed             ZHLN_ANNOTATION(ZHLN::Description<"TOML scene document failed syntax or schema parsing"> {}),
     MaterialCreationFailed  ZHLN_ANNOTATION(ZHLN::Description<"Failed to create or acquire a scene material"> {}),

@@ -65,7 +65,7 @@ struct CaptureResult {
 
 // Indices and meshlets both use these CCW (+Z) faces. Each entity below uses
 // this *same* mesh. No parity-dependent copies of its indices or pipelines.
-[[nodiscard]] auto MakePanel(ZHLN::COM::IGraphicsDevice& rc) -> ZHLN::MeshBuffers {
+[[nodiscard]] auto MakePanel(ZHLN::IGraphicsDevice& rc) -> ZHLN::MeshBuffers {
     const std::array<ZHLN::VertexPosition, 4> positions {{
         {{-0.45f, 0.45f, 0.0f}},
         {{-0.45f, -0.45f, 0.0f}},
@@ -147,7 +147,7 @@ const std::array<ZHLN::FVec3, 5> kCenters {
     constexpr auto meshID        = ZHLN::HashAssetID("negative_scale_shared_panel");
     constexpr auto oneSidedID    = ZHLN::HashMaterialID("negative_scale_one_sided");
     constexpr auto doubleSidedID = ZHLN::HashMaterialID("negative_scale_double_sided");
-    if (!ZHLN::Test::Scene::RegisterMat(rc, oneSidedID, ZHLN::COM::MaterialConfig {
+    if (!ZHLN::Test::Scene::RegisterMat(rc, oneSidedID, ZHLN::MaterialConfig {
             .baseColor = {0.05f, 0.9f, 0.05f, 1.0f}, .metallic = 0.0f, .roughness = 1.0f, .unlit = true
         })) {
         return std::unexpected(NegativeScaleError::ResourceCreationFailed);
@@ -162,7 +162,7 @@ const std::array<ZHLN::FVec3, 5> kCenters {
         rc.UnregisterMaterial(oneSidedID);
         if (hasDoubleSided) rc.UnregisterMaterial(doubleSidedID);
     });
-    if (!ZHLN::Test::Scene::RegisterMat(rc, doubleSidedID, ZHLN::COM::MaterialConfig {
+    if (!ZHLN::Test::Scene::RegisterMat(rc, doubleSidedID, ZHLN::MaterialConfig {
             .baseColor = {0.8f, 0.8f, 0.8f, 1.0f}, .metallic = 0.0f, .roughness = 1.0f, .doubleSided = true
         })) {
         return std::unexpected(NegativeScaleError::ResourceCreationFailed);

@@ -34,7 +34,7 @@
 #include <span>
 #include <type_traits>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 
 // --- Chainable material descriptors and the raw mesh stream upload -----------
 
@@ -153,11 +153,11 @@ struct MaterialSlotTransform {
 };
 
 struct MaterialSamplerOverrides {
-    Span<const MaterialSlotSampler> samplers {};
+    COM::Span<const MaterialSlotSampler> samplers {};
 };
 
 struct MaterialTransformOverrides {
-    Span<const MaterialSlotTransform> transforms {};
+    COM::Span<const MaterialSlotTransform> transforms {};
 };
 
 template <typename T>
@@ -208,4 +208,4 @@ static_assert(std::is_standard_layout_v<MaterialSlotTransform> && std::is_trivia
 static_assert(std::is_standard_layout_v<MaterialSamplerOverrides> && std::is_trivially_copyable_v<MaterialSamplerOverrides>);
 static_assert(std::is_standard_layout_v<MaterialTransformOverrides> && std::is_trivially_copyable_v<MaterialTransformOverrides>);
 
-} // namespace ZHLN::COM
+} // namespace ZHLN

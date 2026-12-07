@@ -83,9 +83,9 @@ struct OrderLog {
     uint64_t                 lastFrameIndex = 0;
 };
 
-void IntegrateVelocity(const COM::System::RunContext* ctx, void*) noexcept {
+void IntegrateVelocity(const System::RunContext* ctx, void*) noexcept {
     const float dt = ctx->dt;
-    COM::Query<const Velocity&, Components::TransformComponent&>::FromSliceSpan(ctx->slices).Each(
+    Query<const Velocity&, Components::TransformComponent&>::FromSliceSpan(ctx->slices).Each(
         [dt](const Velocity& v, Components::TransformComponent& t) noexcept {
             t.position.x += v.vx * dt;
             t.position.y += v.vy * dt;
@@ -94,35 +94,35 @@ void IntegrateVelocity(const COM::System::RunContext* ctx, void*) noexcept {
     );
 }
 
-void RecordBeforeTransform(const COM::System::RunContext* ctx, void* userdata) noexcept {
+void RecordBeforeTransform(const System::RunContext* ctx, void* userdata) noexcept {
     auto* log = static_cast<OrderLog*>(userdata);
     log->entries.emplace_back("before_transform");
     log->lastDt         = ctx->dt;
     log->lastFrameIndex = ctx->frameIndex;
 }
 
-void RecordAfterTransform(const COM::System::RunContext* ctx, void* userdata) noexcept {
+void RecordAfterTransform(const System::RunContext* ctx, void* userdata) noexcept {
     auto* log    = static_cast<OrderLog*>(userdata);
-    const auto q = COM::Query<const Components::WorldTransformComponent&>::FromSliceSpan(ctx->slices);
+    const auto q = Query<const Components::WorldTransformComponent&>::FromSliceSpan(ctx->slices);
     log->entries.emplace_back("after_transform:" + std::to_string(q.Count()));
 }
 
-void IndependentTagA(const COM::System::RunContext* ctx, void*) noexcept {
-    COM::Query<TagA&>::FromSliceSpan(ctx->slices).Each([](TagA& a) noexcept { a.id += 1; });
+void IndependentTagA(const System::RunContext* ctx, void*) noexcept {
+    Query<TagA&>::FromSliceSpan(ctx->slices).Each([](TagA& a) noexcept { a.id += 1; });
 }
 
-void IndependentTagB(const COM::System::RunContext* ctx, void*) noexcept {
-    COM::Query<TagB&>::FromSliceSpan(ctx->slices).Each([](TagB& b) noexcept { b.id += 10; });
+void IndependentTagB(const System::RunContext* ctx, void*) noexcept {
+    Query<TagB&>::FromSliceSpan(ctx->slices).Each([](TagB& b) noexcept { b.id += 10; });
 }
 
 struct MemberPlugin {
     uint32_t ticks = 0;
     uint32_t hits  = 0;
 
-    void Tick(const COM::System::RunContext& ctx) noexcept {
+    void Tick(const System::RunContext& ctx) noexcept {
         ++ticks;
-        const auto              q      = COM::Query<const Position&, Health&>::FromSliceSpan(ctx.slices);
-        COM::IEventBus* events = ctx.events;
+        const auto              q      = Query<const Position&, Health&>::FromSliceSpan(ctx.slices);
+        IEventBus* events = ctx.events;
         const auto              reader = events->Read<DamageEvent>();
         if (!reader.HasValue()) {
             return;
@@ -141,13 +141,13 @@ struct MemberPlugin {
         }
     }
 
-    static void Run(const COM::System::RunContext* ctx, void* userdata) noexcept {
+    static void Run(const System::RunContext* ctx, void* userdata) noexcept {
         static_cast<MemberPlugin*>(userdata)->Tick(*ctx);
     }
 };
 
 // Shared public vocabulary & unified CallableInspector checks.
-static_assert(std::is_same_v<ZHLN::ECS::ComponentSlice, ZHLN::COM::ComponentSlice>);
+static_assert(std::is_same_v<ZHLN::ECS::ComponentSlice, ZHLN::ComponentSlice>);
 static_assert(ZHLN::Reflect::CallableInspector<&MemberPlugin::Tick>::isMemberFunction);
 static_assert(!ZHLN::Reflect::CallableInspector<&MemberPlugin::Tick>::isConstMember);
 static_assert(std::is_same_v<ZHLN::Reflect::CallableInspector<&MemberPlugin::Tick>::ObjectType, MemberPlugin>);
@@ -157,15 +157,15 @@ static_assert(ZHLN::Reflect::CallableInspector<&MemberPlugin::Tick>::Name() == "
 struct CommandTestState {
     Entity               existingTarget {};
     Entity               despawnTarget {};
-    COM::ICommandBuffer* leakedPtr       = nullptr;
+    ICommandBuffer* leakedPtr       = nullptr;
     uint32_t             spawnBurstCount = 0;
     bool                 emitBigBurst    = false;
     bool                 executed        = false;
 };
 
-void CommandSystem(const COM::System::RunContext* ctx, void* userdata) noexcept {
+void CommandSystem(const System::RunContext* ctx, void* userdata) noexcept {
     auto*                        state = static_cast<CommandTestState*>(userdata);
-    COM::ICommandBuffer* cmds = ctx->commands;
+    ICommandBuffer* cmds = ctx->commands;
     state->executed  = true;
     state->leakedPtr = cmds;
     if (state->existingTarget.IsValid()) {
@@ -190,27 +190,27 @@ void CommandSystem(const COM::System::RunContext* ctx, void* userdata) noexcept 
 }
 
 struct BusyAttemptState {
-    COM::ISystemScheduler* scheduler          = nullptr;
+    ISystemScheduler* scheduler          = nullptr;
     uint64_t               selfToken          = 0;
     bool                   addRejectedBusy    = false;
     bool                   removeRejectedBusy = false;
     bool                   swapWasBlocked     = false;
 };
 
-void DummyNoop(const COM::System::RunContext*, void*) noexcept {}
+void DummyNoop(const System::RunContext*, void*) noexcept {}
 
-void MidGraphGuardSystem(const COM::System::RunContext* ctx, void* userdata) noexcept {
+void MidGraphGuardSystem(const System::RunContext* ctx, void* userdata) noexcept {
     auto* state = static_cast<BusyAttemptState*>(userdata);
     if (state->scheduler != nullptr) {
-        const auto add = state->scheduler->RegisterSystem(COM::System::Spec {
+        const auto add = state->scheduler->RegisterSystem(System::Spec {
             .name = "Ergonomics::LateSystem",
             .run  = &DummyNoop,
         });
-        state->addRejectedBusy    = (!add.HasValue() && add.Error() == COM::System::Error::SchedulerBusy);
+        state->addRejectedBusy    = (!add.HasValue() && add.Error() == System::Error::SchedulerBusy);
         state->removeRejectedBusy = !state->scheduler->UnregisterSystem(state->selfToken);
     }
     if (ctx->events != nullptr) {
-        COM::IEventBus* bus = ctx->events;
+        IEventBus* bus = ctx->events;
         const DamageEvent       marker {.target = {}, .amount = 99};
         (void)bus->Publish(marker);
         // Must be ignored while the graph is executing so sibling fibers' read
@@ -225,13 +225,13 @@ struct RenderCounterState {
     std::atomic<uint32_t> count {0};
 };
 
-void RenderStageSystem(const COM::System::RunContext*, void* userdata) noexcept {
+void RenderStageSystem(const System::RunContext*, void* userdata) noexcept {
     static_cast<RenderCounterState*>(userdata)->count.fetch_add(1, std::memory_order::relaxed);
 }
 
-class SimulationSeamImporter final : public COM::Implements<SimulationSeamImporter, COM::IAssetImporter> {
+class SimulationSeamImporter final : public COM::Implements<SimulationSeamImporter, IAssetImporter> {
   public:
-    COM::ISimulation* lastSimulation = nullptr;
+    ISimulation* lastSimulation = nullptr;
     uint32_t          calls          = 0;
 
     auto FormatName() const noexcept -> COM::StringView override {
@@ -239,49 +239,49 @@ class SimulationSeamImporter final : public COM::Implements<SimulationSeamImport
     }
 
     auto LoadFromBytes(
-        COM::IAssetFileProvider*,
-        COM::IAssetLibrary*,
-        COM::IGraphicsDevice* graphics,
-        COM::ISimulation*     simulation,
+        IAssetFileProvider*,
+        IAssetLibrary*,
+        IGraphicsDevice* graphics,
+        ISimulation*     simulation,
         COM::Span<const std::byte>,
         COM::StringView,
         const COM::ChainInNode*
-    ) noexcept -> COM::Result<uint64_t, COM::AssetImportError> override {
+    ) noexcept -> COM::Result<uint64_t, AssetImportError> override {
         if (graphics == nullptr) {
-            return COM::AssetImportError::InvalidArgument;
+            return AssetImportError::InvalidArgument;
         }
         ++calls;
         lastSimulation = simulation;
         if (simulation == nullptr) {
-            return COM::AssetImportError::InvalidArgument;
+            return AssetImportError::InvalidArgument;
         }
         const FVec3    verts[3] {{0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}};
         const uint32_t idx[3] {0, 1, 2};
         const auto     shape = simulation->CreateTriangleMeshShape(COM::Span<const FVec3>(verts, 3), COM::Span<const uint32_t>(idx, 3));
         if (!shape.HasValue()) {
-            return COM::AssetImportError::InvalidArgument;
+            return AssetImportError::InvalidArgument;
         }
         simulation->DestroyTriangleMeshShape(shape.Value());
         return uint64_t {0x5EA11ULL};
     }
 
     auto LoadFromVirtualPath(
-        COM::IAssetFileProvider*,
-        COM::IAssetLibrary*,
-        COM::IGraphicsDevice* graphics,
-        COM::ISimulation*     simulation,
+        IAssetFileProvider*,
+        IAssetLibrary*,
+        IGraphicsDevice* graphics,
+        ISimulation*     simulation,
         COM::StringView,
         const COM::ChainInNode*
-    ) noexcept -> COM::Result<uint64_t, COM::AssetImportError> override {
+    ) noexcept -> COM::Result<uint64_t, AssetImportError> override {
         if (graphics == nullptr) {
-            return COM::AssetImportError::InvalidArgument;
+            return AssetImportError::InvalidArgument;
         }
         ++calls;
         lastSimulation = simulation;
         return uint64_t {0x5EA12ULL};
     }
 
-    void UnloadTextures(COM::IGraphicsDevice*) noexcept override {}
+    void UnloadTextures(IGraphicsDevice*) noexcept override {}
 };
 
 } // namespace ZHLN::TestPluginErgonomics
@@ -301,7 +301,7 @@ struct COMPluginErgonomicsTestSuite {
             if (!ExpectTrue(created.has_value()))
                 return {};
             auto                   engine = std::move(*created);
-            COM::IEntities* entities = engine->Entities();
+            IEntities* entities = engine->Entities();
             if (!ExpectTrue(static_cast<bool>(entities)))
                 return {};
 
@@ -328,13 +328,13 @@ struct COMPluginErgonomicsTestSuite {
             (void)entities->Attach(velOnly, Velocity {.vx = 9.0f, .vy = 9.0f, .vz = 9.0f});
 
             // 1-component fast path.
-            auto q1 = COM::Query<const Position&>::From(*entities);
+            auto q1 = Query<const Position&>::From(*entities);
             if (!ExpectTrue(q1.HasValue()))
                 return {};
             ExpectEq(q1.Value().Count(), size_t {16});
 
             // 3-component mutation over raw contiguous buffers.
-            auto q3 = COM::Query<Position&, const Velocity&, const Health&>::From(*entities);
+            auto q3 = Query<Position&, const Velocity&, const Health&>::From(*entities);
             if (!ExpectTrue(q3.HasValue()))
                 return {};
             ExpectEq(q3.Value().Count(), size_t {3});
@@ -378,12 +378,12 @@ struct COMPluginErgonomicsTestSuite {
             ExpectTrue(roRead.HasValue() && roRead.Value().readOnly);
 
             // LogicWorld also supports Slice cleanly.
-            auto logic = COM::CreateLogicWorld();
+            auto logic = CreateLogicWorld();
             if (ExpectTrue(logic.has_value())) {
-                COM::IEntities* le = (*logic)->Entities();
+                IEntities* le = (*logic)->Entities();
                 Entity                  e = le->CreateEntity();
                 (void)le->Attach(e, Position {.x = 7.0f, .y = 8.0f, .z = 9.0f});
-                auto lq = COM::Query<const Position&>::From(*le);
+                auto lq = Query<const Position&>::From(*le);
                 ExpectTrue(lq.HasValue() && lq.Value().Count() == 1);
             }
             return {};
@@ -400,16 +400,16 @@ struct COMPluginErgonomicsTestSuite {
             if (!ExpectTrue(created.has_value()))
                 return {};
             auto                   engine    = std::move(*created);
-            COM::ISystemScheduler* scheduler = engine->Scheduler();
-            COM::IEntities*        entities  = engine->Entities();
-            COM::IFramePipeline*   pipeline  = engine->Borrow<COM::IFramePipeline>();
+            ISystemScheduler* scheduler = engine->Scheduler();
+            IEntities*        entities  = engine->Entities();
+            IFramePipeline*   pipeline  = engine->Borrow<IFramePipeline>();
             if (!ExpectTrue(scheduler != nullptr && entities != nullptr && pipeline != nullptr))
                 return {};
 
             // Core TransformSystem anchor is discoverable.
-            ExpectTrue(scheduler->HasSystem(COM::System::Stage::Update, "TransformSystem"));
-            const uint32_t baseUpdateCount = scheduler->SystemCount(COM::System::Stage::Update);
-            const uint32_t baseRenderCount = scheduler->SystemCount(COM::System::Stage::Render);
+            ExpectTrue(scheduler->HasSystem(System::Stage::Update, "TransformSystem"));
+            const uint32_t baseUpdateCount = scheduler->SystemCount(System::Stage::Update);
+            const uint32_t baseRenderCount = scheduler->SystemCount(System::Stage::Render);
 
             Entity mover = entities->CreateEntity();
             (void)entities->Attach(mover, Components::TransformComponent {.position = {1.0f, 2.0f, 3.0f}});
@@ -424,10 +424,10 @@ struct COMPluginErgonomicsTestSuite {
             OrderLog           orderLog {};
             RenderCounterState renderState {};
 
-            static constexpr auto kMoveAccess  = COM::Query<const Velocity&, Components::TransformComponent&>::Accesses();
-            static constexpr auto kWorldAccess = COM::Query<const Components::WorldTransformComponent&>::Accesses();
-            static constexpr std::array kTagAAccess {COM::System::Write<TagA>()};
-            static constexpr std::array kTagBAccess {COM::System::Write<TagB>()};
+            static constexpr auto kMoveAccess  = Query<const Velocity&, Components::TransformComponent&>::Accesses();
+            static constexpr auto kWorldAccess = Query<const Components::WorldTransformComponent&>::Accesses();
+            static constexpr std::array kTagAAccess {System::Write<TagA>()};
+            static constexpr std::array kTagBAccess {System::Write<TagB>()};
 
             {
                 ScopedSystem sysMove;
@@ -437,87 +437,87 @@ struct COMPluginErgonomicsTestSuite {
                 ScopedSystem sysB;
                 ScopedSystem sysRender;
 
-                ExpectTrue(sysMove.Register(scheduler, COM::System::Spec {
+                ExpectTrue(sysMove.Register(scheduler, System::Spec {
                     .name      = "Ergonomics::Move",
-                    .placement = COM::System::Placement::Before,
+                    .placement = System::Placement::Before,
                     .anchor    = "TransformSystem",
-                    .accesses  = COM::Span<const COM::System::ComponentAccess>(kMoveAccess.data(), kMoveAccess.size()),
+                    .accesses  = COM::Span<const System::ComponentAccess>(kMoveAccess.data(), kMoveAccess.size()),
                     .run       = &IntegrateVelocity,
                 }).HasValue());
-                ExpectTrue(sysBefore.Register(scheduler, COM::System::Spec {
+                ExpectTrue(sysBefore.Register(scheduler, System::Spec {
                     .name      = "Ergonomics::Before",
-                    .placement = COM::System::Placement::Before,
+                    .placement = System::Placement::Before,
                     .anchor    = "TransformSystem",
                     .run       = &RecordBeforeTransform,
                     .userdata  = &orderLog,
                 }).HasValue());
-                ExpectTrue(sysAfter.Register(scheduler, COM::System::Spec {
+                ExpectTrue(sysAfter.Register(scheduler, System::Spec {
                     .name      = "Ergonomics::After",
-                    .placement = COM::System::Placement::After,
+                    .placement = System::Placement::After,
                     .anchor    = "TransformSystem",
-                    .accesses  = COM::Span<const COM::System::ComponentAccess>(kWorldAccess.data(), kWorldAccess.size()),
+                    .accesses  = COM::Span<const System::ComponentAccess>(kWorldAccess.data(), kWorldAccess.size()),
                     .run       = &RecordAfterTransform,
                     .userdata  = &orderLog,
                 }).HasValue());
-                ExpectTrue(sysA.Register(scheduler, COM::System::Spec {
+                ExpectTrue(sysA.Register(scheduler, System::Spec {
                     .name     = "Ergonomics::TagA",
-                    .accesses = COM::Span<const COM::System::ComponentAccess>(kTagAAccess.data(), kTagAAccess.size()),
+                    .accesses = COM::Span<const System::ComponentAccess>(kTagAAccess.data(), kTagAAccess.size()),
                     .run      = &IndependentTagA,
                 }).HasValue());
-                ExpectTrue(sysB.Register(scheduler, COM::System::Spec {
+                ExpectTrue(sysB.Register(scheduler, System::Spec {
                     .name     = "Ergonomics::TagB",
-                    .accesses = COM::Span<const COM::System::ComponentAccess>(kTagBAccess.data(), kTagBAccess.size()),
+                    .accesses = COM::Span<const System::ComponentAccess>(kTagBAccess.data(), kTagBAccess.size()),
                     .run      = &IndependentTagB,
                 }).HasValue());
-                ExpectTrue(sysRender.Register(scheduler, COM::System::Spec {
+                ExpectTrue(sysRender.Register(scheduler, System::Spec {
                     .name     = "Ergonomics::Render",
-                    .stage    = COM::System::Stage::Render,
+                    .stage    = System::Stage::Render,
                     .run      = &RenderStageSystem,
                     .userdata = &renderState,
                 }).HasValue());
 
-                ExpectEq(scheduler->SystemCount(COM::System::Stage::Update), baseUpdateCount + 5u);
-                ExpectEq(scheduler->SystemCount(COM::System::Stage::Render), baseRenderCount + 1u);
+                ExpectEq(scheduler->SystemCount(System::Stage::Update), baseUpdateCount + 5u);
+                ExpectEq(scheduler->SystemCount(System::Stage::Render), baseRenderCount + 1u);
 
                 // Validation errors.
-                const auto dup = scheduler->RegisterSystem(COM::System::Spec {.name = "Ergonomics::Move", .run = &DummyNoop});
-                ExpectTrue(!dup.HasValue() && dup.Error() == COM::System::Error::DuplicateName);
+                const auto dup = scheduler->RegisterSystem(System::Spec {.name = "Ergonomics::Move", .run = &DummyNoop});
+                ExpectTrue(!dup.HasValue() && dup.Error() == System::Error::DuplicateName);
 
-                const auto missingAnchor = scheduler->RegisterSystem(COM::System::Spec {
+                const auto missingAnchor = scheduler->RegisterSystem(System::Spec {
                     .name      = "Ergonomics::Orphan",
-                    .placement = COM::System::Placement::Before,
+                    .placement = System::Placement::Before,
                     .anchor    = "NoSuchSystem",
                     .run       = &DummyNoop,
                 });
-                ExpectTrue(!missingAnchor.HasValue() && missingAnchor.Error() == COM::System::Error::AnchorNotFound);
+                ExpectTrue(!missingAnchor.HasValue() && missingAnchor.Error() == System::Error::AnchorNotFound);
 
                 // Drifted layout hash fails at registration.
-                COM::System::ComponentAccess badAcc = COM::System::Read<Velocity>();
+                System::ComponentAccess badAcc = System::Read<Velocity>();
                 badAcc.layoutHash ^= 0x1ULL;
-                const auto badDescRes = scheduler->RegisterSystem(COM::System::Spec {
+                const auto badDescRes = scheduler->RegisterSystem(System::Spec {
                     .name     = "Ergonomics::BadHash",
-                    .accesses = COM::Span<const COM::System::ComponentAccess>(&badAcc, 1),
+                    .accesses = COM::Span<const System::ComponentAccess>(&badAcc, 1),
                     .run      = &DummyNoop,
                 });
-                ExpectTrue(!badDescRes.HasValue() && badDescRes.Error() == COM::System::Error::ComponentLayoutMismatch);
+                ExpectTrue(!badDescRes.HasValue() && badDescRes.Error() == System::Error::ComponentLayoutMismatch);
 
                 // Writable read-only published component rejected.
-                const COM::System::ComponentAccess roAcc = COM::System::Write<Components::AudioSourceComponent>();
-                const auto roRes = scheduler->RegisterSystem(COM::System::Spec {
+                const System::ComponentAccess roAcc = System::Write<Components::AudioSourceComponent>();
+                const auto roRes = scheduler->RegisterSystem(System::Spec {
                     .name     = "Ergonomics::WriteAudioSource",
-                    .accesses = COM::Span<const COM::System::ComponentAccess>(&roAcc, 1),
+                    .accesses = COM::Span<const System::ComponentAccess>(&roAcc, 1),
                     .run      = &DummyNoop,
                 });
-                ExpectTrue(!roRes.HasValue() && roRes.Error() == COM::System::Error::ComponentNotAccessible);
+                ExpectTrue(!roRes.HasValue() && roRes.Error() == System::Error::ComponentNotAccessible);
 
                 // Conflicting Read + Write same component rejected.
-                const COM::System::ComponentAccess dupAcc[2] {COM::System::Read<TagA>(), COM::System::Write<TagA>()};
-                const auto conflictRes = scheduler->RegisterSystem(COM::System::Spec {
+                const System::ComponentAccess dupAcc[2] {System::Read<TagA>(), System::Write<TagA>()};
+                const auto conflictRes = scheduler->RegisterSystem(System::Spec {
                     .name     = "Ergonomics::Conflict",
-                    .accesses = COM::Span<const COM::System::ComponentAccess>(dupAcc, 2),
+                    .accesses = COM::Span<const System::ComponentAccess>(dupAcc, 2),
                     .run      = &DummyNoop,
                 });
-                ExpectTrue(!conflictRes.HasValue() && conflictRes.Error() == COM::System::Error::ConflictingAccess);
+                ExpectTrue(!conflictRes.HasValue() && conflictRes.Error() == System::Error::ConflictingAccess);
 
                 ExpectTrue(sysB.SetEnabled(false));
 
@@ -555,15 +555,15 @@ struct COMPluginErgonomicsTestSuite {
                 ExpectEq(renderState.count.load(), 2u);
             }
 
-            ExpectEq(scheduler->SystemCount(COM::System::Stage::Update), baseUpdateCount);
-            ExpectEq(scheduler->SystemCount(COM::System::Stage::Render), baseRenderCount);
-            ExpectFalse(scheduler->HasSystem(COM::System::Stage::Update, "Ergonomics::Move"));
+            ExpectEq(scheduler->SystemCount(System::Stage::Update), baseUpdateCount);
+            ExpectEq(scheduler->SystemCount(System::Stage::Render), baseRenderCount);
+            ExpectFalse(scheduler->HasSystem(System::Stage::Update, "Ergonomics::Move"));
 
-            auto retained = engine.cast<COM::ISystemScheduler>();
+            auto retained = engine.cast<ISystemScheduler>();
             ExpectTrue(static_cast<bool>(retained));
             engine = {};
-            ExpectEq(retained->SystemCount(COM::System::Stage::Update), 0u);
-            ExpectFalse(retained->HasSystem(COM::System::Stage::Update, "TransformSystem"));
+            ExpectEq(retained->SystemCount(System::Stage::Update), 0u);
+            ExpectFalse(retained->HasSystem(System::Stage::Update, "TransformSystem"));
             ExpectFalse(retained->UnregisterSystem(1));
             return {};
         }
@@ -579,10 +579,10 @@ struct COMPluginErgonomicsTestSuite {
             if (!ExpectTrue(created.has_value()))
                 return {};
             auto                   engine    = std::move(*created);
-            COM::ISystemScheduler* scheduler = engine->Scheduler();
-            COM::IEntities*        entities  = engine->Entities();
-            COM::IFramePipeline*   pipeline  = engine->Borrow<COM::IFramePipeline>();
-            auto                   lifecycle = engine.cast<COM::IEntityLifecycle>();
+            ISystemScheduler* scheduler = engine->Scheduler();
+            IEntities*        entities  = engine->Entities();
+            IFramePipeline*   pipeline  = engine->Borrow<IFramePipeline>();
+            auto                   lifecycle = engine.cast<IEntityLifecycle>();
             if (!ExpectTrue(scheduler != nullptr && entities != nullptr && pipeline != nullptr && static_cast<bool>(lifecycle)))
                 return {};
 
@@ -610,7 +610,7 @@ struct COMPluginErgonomicsTestSuite {
                 .emitBigBurst    = true,
             };
             ScopedSystem cmdSys;
-            ExpectTrue(cmdSys.Register(scheduler, COM::System::Spec {
+            ExpectTrue(cmdSys.Register(scheduler, System::Spec {
                 .name              = "Ergonomics::Cmds",
                 .run               = &CommandSystem,
                 .userdata          = &cmdState,
@@ -619,7 +619,7 @@ struct COMPluginErgonomicsTestSuite {
 
             BusyAttemptState busyState {.scheduler = scheduler};
             ScopedSystem     busySys;
-            ExpectTrue(busySys.Register(scheduler, COM::System::Spec {
+            ExpectTrue(busySys.Register(scheduler, System::Spec {
                 .name     = "Ergonomics::BusyGuard",
                 .run      = &MidGraphGuardSystem,
                 .userdata = &busyState,
@@ -643,9 +643,9 @@ struct COMPluginErgonomicsTestSuite {
                 ExpectTrue(cleanedUp[0] == doomed);
             }
 
-            auto qPos = COM::Query<const Position&, const TagA&>::From(*entities);
+            auto qPos = Query<const Position&, const TagA&>::From(*entities);
             ExpectTrue(qPos.HasValue() && qPos.Value().Count() == 5);
-            auto qBlob = COM::Query<const BigBlob&>::From(*entities);
+            auto qBlob = Query<const BigBlob&>::From(*entities);
             ExpectTrue(qBlob.HasValue() && qBlob.Value().Count() == 80);
 
             ExpectTrue(cmdState.leakedPtr != nullptr);
@@ -669,9 +669,9 @@ struct COMPluginErgonomicsTestSuite {
             if (!ExpectTrue(created.has_value()))
                 return {};
             auto                   engine    = std::move(*created);
-            COM::IEventBus*        events    = engine->Events();
-            COM::ISystemScheduler* scheduler = engine->Scheduler();
-            COM::IEntities*        entities  = engine->Entities();
+            IEventBus*        events    = engine->Events();
+            ISystemScheduler* scheduler = engine->Scheduler();
+            IEntities*        entities  = engine->Entities();
             if (!ExpectTrue(events != nullptr && scheduler != nullptr && entities != nullptr))
                 return {};
 
@@ -679,18 +679,18 @@ struct COMPluginErgonomicsTestSuite {
             (void)entities->Attach(hero, Position {.x = 0.0f, .y = 0.0f, .z = 0.0f});
             (void)entities->Attach(hero, Health {.current = 100, .max = 100});
 
-            static constexpr auto kCompAccess = COM::Query<const Position&, Health&>::Accesses();
+            static constexpr auto kCompAccess = Query<const Position&, Health&>::Accesses();
             static constexpr std::array kEvAccess {
-                COM::System::ReadEvent<DamageEvent>(),
-                COM::System::WriteEvent<SimdEvent>(),
+                System::ReadEvent<DamageEvent>(),
+                System::WriteEvent<SimdEvent>(),
             };
 
             MemberPlugin plugin {};
             ScopedSystem memberSys;
-            ExpectTrue(memberSys.Register(scheduler, COM::System::Spec {
+            ExpectTrue(memberSys.Register(scheduler, System::Spec {
                 .name          = "Ergonomics::MemberTick",
-                .accesses      = COM::Span<const COM::System::ComponentAccess>(kCompAccess.data(), kCompAccess.size()),
-                .eventAccesses = COM::Span<const COM::System::EventAccess>(kEvAccess.data(), kEvAccess.size()),
+                .accesses      = COM::Span<const System::ComponentAccess>(kCompAccess.data(), kCompAccess.size()),
+                .eventAccesses = COM::Span<const System::EventAccess>(kEvAccess.data(), kEvAccess.size()),
                 .run           = &MemberPlugin::Run,
                 .userdata      = &plugin,
             }).HasValue());
@@ -755,7 +755,7 @@ struct COMPluginErgonomicsTestSuite {
             const auto padRead = events->Read<GamepadConnectionEvent>();
             ExpectTrue(padRead.HasValue() && padRead.Value().size == 1 && padRead.Value().data[0].connected);
 
-            auto retainedBus = engine.cast<COM::IEventBus>();
+            auto retainedBus = engine.cast<IEventBus>();
             ExpectTrue(static_cast<bool>(retainedBus));
             memberSys.Reset();
             engine = {};
@@ -784,9 +784,9 @@ struct COMPluginErgonomicsTestSuite {
             ExpectTrue(host.Register(importer.Get()).HasValue());
 
             Test::GraphicsRollbackProbe proxy(*engine->Graphics());
-            ExpectTrue(proxy.Device().QueryInterface(COM::InterfaceIdOf<COM::ISimulation>()) == nullptr);
+            ExpectTrue(proxy.Device().QueryInterface(COM::InterfaceIdOf<ISimulation>()) == nullptr);
 
-            auto lib = engine->Services()->Query<COM::IAssetLibrary>();
+            auto lib = engine->Services()->Query<IAssetLibrary>();
             const std::byte sampleByte[4] {std::byte {1}, std::byte {2}, std::byte {3}, std::byte {4}};
 
             if (lib) {
@@ -798,7 +798,7 @@ struct COMPluginErgonomicsTestSuite {
                 const auto noSim = host.LoadFromBytes(
                     lib.Get(), &proxy.Device(), nullptr, COM::Span<const std::byte>(sampleByte, 4), "probe/box.seamtest", nullptr
                 );
-                ExpectTrue(!noSim.HasValue() && noSim.Error() == COM::AssetImportError::InvalidArgument);
+                ExpectTrue(!noSim.HasValue() && noSim.Error() == AssetImportError::InvalidArgument);
             } else {
                 const auto direct = importer->LoadFromBytes(
                     host.Files(), nullptr, &proxy.Device(), engine->Simulation(), COM::Span<const std::byte>(sampleByte, 4), "probe/box.seamtest", nullptr
@@ -808,7 +808,7 @@ struct COMPluginErgonomicsTestSuite {
                 const auto noSim = importer->LoadFromBytes(
                     host.Files(), nullptr, &proxy.Device(), nullptr, COM::Span<const std::byte>(sampleByte, 4), "probe/box.seamtest", nullptr
                 );
-                ExpectTrue(!noSim.HasValue() && noSim.Error() == COM::AssetImportError::InvalidArgument);
+                ExpectTrue(!noSim.HasValue() && noSim.Error() == AssetImportError::InvalidArgument);
             }
             ExpectTrue(host.Unregister(importer.Get()));
             return {};

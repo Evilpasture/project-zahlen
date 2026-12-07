@@ -23,22 +23,22 @@
 
 namespace ZHLN::Test {
 
-static_assert(COM::AuditInterfaceABI<COM::IAppLayer>());
+static_assert(COM::AuditInterfaceABI<IAppLayer>());
 
 namespace {
 struct Layer {
     int                       id;
     std::vector<std::string>* events;
     std::unique_ptr<int>      moveOnly = std::make_unique<int>(1);
-    void Start(COM::IEngine&) { events->push_back("start" + std::to_string(id)); }
-    void Tick(COM::IEngine&, float dt) {
+    void Start(IEngine&) { events->push_back("start" + std::to_string(id)); }
+    void Tick(IEngine&, float dt) {
         ExpectTrue(dt >= 0);
         events->push_back("tick" + std::to_string(id));
     }
-    void Stop(COM::IEngine&) { events->push_back("stop" + std::to_string(id)); }
+    void Stop(IEngine&) { events->push_back("stop" + std::to_string(id)); }
 };
 
-class InlinePlugin final : public COM::Implements<InlinePlugin, COM::IAppLayer> {
+class InlinePlugin final : public COM::Implements<InlinePlugin, IAppLayer> {
   public:
     InlinePlugin(std::vector<std::string>* events, bool* destroyed) noexcept
         : _events(events), _destroyed(destroyed) {}
@@ -46,23 +46,23 @@ class InlinePlugin final : public COM::Implements<InlinePlugin, COM::IAppLayer> 
         if (_destroyed != nullptr) *_destroyed = true;
     }
 
-    auto OnStart(COM::IEngine*) noexcept -> COM::Result<void> override {
+    auto OnStart(IEngine*) noexcept -> COM::Result<void> override {
         _events->push_back("plugin:start");
         return COM::Success;
     }
-    auto OnTick(COM::IEngine* e, float) noexcept -> COM::Result<void> override {
+    auto OnTick(IEngine* e, float) noexcept -> COM::Result<void> override {
         _events->push_back("plugin:tick@" + std::to_string(e->CurrentFrame()));
         return COM::Success;
     }
-    auto OnBeforeRender(COM::IEngine* e, float) noexcept -> COM::Result<void> override {
+    auto OnBeforeRender(IEngine* e, float) noexcept -> COM::Result<void> override {
         _events->push_back("plugin:before@" + std::to_string(e->CurrentFrame()));
         return COM::Success;
     }
-    auto OnAfterTick(COM::IEngine* e, float) noexcept -> COM::Result<void> override {
+    auto OnAfterTick(IEngine* e, float) noexcept -> COM::Result<void> override {
         _events->push_back("plugin:after@" + std::to_string(e->CurrentFrame()));
         return COM::Success;
     }
-    void OnStop(COM::IEngine*) noexcept override { _events->push_back("plugin:stop"); }
+    void OnStop(IEngine*) noexcept override { _events->push_back("plugin:stop"); }
 
   private:
     std::vector<std::string>* _events    = nullptr;
@@ -84,7 +84,7 @@ void test_com_app_runs_layers_and_update() {
         .PhysicsLimits(100, 200, 200, 8 * 1024 * 1024)
         .AddLayer(Layer {1, &events})
         .AddLayer(Layer {2, &events})
-        .OnStart([&](COM::IEngine& engine) {
+        .OnStart([&](IEngine& engine) {
             // Typed lookups, not canonical-name strings: the name a component is
             // published under follows the struct that declares it, so pinning the
             // spelling here would re-fail every time the vocabulary moves.
@@ -102,7 +102,7 @@ void test_com_app_runs_layers_and_update() {
     ExpectTrue(app.Headless());
 
     int  updates = 0;
-    auto result  = app.Run([&](COM::IEngine& engine, float dt) {
+    auto result  = app.Run([&](IEngine& engine, float dt) {
         ExpectTrue(dt >= 0);
         events.push_back("update");
         if (++updates == 1) {
@@ -128,22 +128,22 @@ void test_com_app_max_frames_after_tick_and_iapp_layer() {
         int                       id;
         std::vector<std::string>* events;
         bool                      closeOnFirstAfterTick = false;
-        void Start(COM::IEngine&) { events->push_back("start" + std::to_string(id)); }
-        void Tick(COM::IEngine& engine, float) {
+        void Start(IEngine&) { events->push_back("start" + std::to_string(id)); }
+        void Tick(IEngine& engine, float) {
             events->push_back("tick" + std::to_string(id) + "@" + std::to_string(engine.CurrentFrame()));
         }
-        void AfterTick(COM::IEngine& engine) {
+        void AfterTick(IEngine& engine) {
             events->push_back("after" + std::to_string(id) + "@" + std::to_string(engine.CurrentFrame()));
             if (closeOnFirstAfterTick) engine.RequestClose();
         }
-        void Stop(COM::IEngine&) { events->push_back("stop" + std::to_string(id)); }
+        void Stop(IEngine&) { events->push_back("stop" + std::to_string(id)); }
     };
 
     std::vector<std::string> events;
     bool                     pluginDestroyed = false;
-    auto                     plugin          = COM::Ref<COM::IAppLayer>::Adopt(new InlinePlugin(&events, &pluginDestroyed));
+    auto                     plugin          = COM::Ref<IAppLayer>::Adopt(new InlinePlugin(&events, &pluginDestroyed));
     ExpectTrue(plugin.cast<COM::IObject>().Get() != nullptr);
-    ExpectTrue(plugin.cast<COM::IAppLayer>().Get() != nullptr);
+    ExpectTrue(plugin.cast<IAppLayer>().Get() != nullptr);
 
     const auto result = App()
                             .Title("Unified App frame limit")
@@ -157,37 +157,37 @@ void test_com_app_max_frames_after_tick_and_iapp_layer() {
                             .AddLayer(PostTickLayer {1, &events})
                             .AddPlugin(std::move(plugin))
                             .AddLayer(PostTickLayer {2, &events})
-                            .AfterTick([&](COM::IEngine& engine, float dt) {
+                            .AfterTick([&](IEngine& engine, float dt) {
                                 ExpectTrue(dt >= 0.0f && dt <= 0.1f);
                                 events.push_back("appAfter@" + std::to_string(engine.CurrentFrame()));
                             })
-                            .Run([&](COM::IEngine& engine) {
+                            .Run([&](IEngine& engine) {
                                 if (engine.CurrentFrame() == 0) {
                                     // Negative Borrow ABI checks: unknown ID or drifted contract hash -> nullptr,
                                     // while typed Borrow<T>() and member subobject borrows succeed.
                                     const COM::InterfaceID unknownId {.high = 0xDEADBEEF12345678ULL, .low = 0x0123456789ABCDEFULL};
                                     ExpectTrue(engine.Borrow(unknownId, 0ULL) == nullptr);
                                     ExpectTrue(engine.Borrow(
-                                        COM::InterfaceIdOf<COM::IEntities>(),
-                                        COM::ContractHashOf<COM::IEntities>() ^ 1ULL
+                                        COM::InterfaceIdOf<IEntities>(),
+                                        COM::ContractHashOf<IEntities>() ^ 1ULL
                                     ) == nullptr);
                                     ExpectTrue(engine.Borrow(
-                                        COM::InterfaceIdOf<COM::ILogger>(),
-                                        COM::ContractHashOf<COM::ILogger>() ^ 1ULL
+                                        COM::InterfaceIdOf<ILogger>(),
+                                        COM::ContractHashOf<ILogger>() ^ 1ULL
                                     ) == nullptr);
                                     ExpectTrue(engine.Borrow(
-                                        COM::InterfaceIdOf<COM::IServiceRegistry>(),
-                                        COM::ContractHashOf<COM::IServiceRegistry>() ^ 1ULL
+                                        COM::InterfaceIdOf<IServiceRegistry>(),
+                                        COM::ContractHashOf<IServiceRegistry>() ^ 1ULL
                                     ) == nullptr);
-                                    ExpectTrue(engine.Borrow<COM::IEntities>() != nullptr);
-                                    ExpectTrue(engine.Borrow<COM::IEntities>() == engine.Entities());
-                                    ExpectTrue(engine.Borrow<COM::IEntityLifecycle>() != nullptr);
-                                    ExpectTrue(engine.Borrow<COM::IFramePipeline>() != nullptr);
-                                    ExpectTrue(engine.Borrow<COM::ILogger>() != nullptr);
-                                    ExpectTrue(engine.Borrow<COM::ILogger>() == engine.Logger());
-                                    ExpectTrue(engine.Borrow<COM::IServiceRegistry>() != nullptr);
-                                    ExpectTrue(engine.Borrow<COM::IServiceRegistry>() == engine.Services());
-                                    auto queriedServices = COM::Ref<COM::IServiceRegistry>::Adopt(engine.Query<COM::IServiceRegistry>());
+                                    ExpectTrue(engine.Borrow<IEntities>() != nullptr);
+                                    ExpectTrue(engine.Borrow<IEntities>() == engine.Entities());
+                                    ExpectTrue(engine.Borrow<IEntityLifecycle>() != nullptr);
+                                    ExpectTrue(engine.Borrow<IFramePipeline>() != nullptr);
+                                    ExpectTrue(engine.Borrow<ILogger>() != nullptr);
+                                    ExpectTrue(engine.Borrow<ILogger>() == engine.Logger());
+                                    ExpectTrue(engine.Borrow<IServiceRegistry>() != nullptr);
+                                    ExpectTrue(engine.Borrow<IServiceRegistry>() == engine.Services());
+                                    auto queriedServices = COM::Ref<IServiceRegistry>::Adopt(engine.Query<IServiceRegistry>());
                                     ExpectTrue(queriedServices.Get() == engine.Services());
                                 }
                                 events.push_back("update@" + std::to_string(engine.CurrentFrame()));
@@ -219,7 +219,7 @@ void test_com_app_max_frames_after_tick_and_iapp_layer() {
                                 .MaxFrames(5)
                                 .AddLayer(PostTickLayer {1, &events, true})
                                 .AddLayer(PostTickLayer {2, &events, false})
-                                .AfterTick([&](COM::IEngine&) { events.push_back("appAfter"); })
+                                .AfterTick([&](IEngine&) { events.push_back("appAfter"); })
                                 .Run();
     if (!ExpectTrue(earlyClose.has_value())) return;
     const std::vector<std::string> expectedEarly {

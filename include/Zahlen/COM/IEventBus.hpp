@@ -32,17 +32,17 @@
 #include <cstdint>
 #include <type_traits>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 
 template <typename E>
 concept Event = std::is_standard_layout_v<E> && std::is_trivially_copyable_v<E>;
 
-struct IEventBus : IObject {
+struct IEventBus : COM::IObject {
     // Appends one event payload of `size` bytes to the channel's write buffer.
     // Auto-registers the channel on first publish; subsequent publishes validate
     // exact size, alignment, and non-zero layoutHash (Error::LayoutMismatch on drift).
-    [[nodiscard]] virtual Result<void> Publish(
-        StringView  typeName,
+    [[nodiscard]] virtual COM::Result<void> Publish(
+        COM::StringView  typeName,
         uint32_t    size,
         uint32_t    alignment,
         uint64_t    layoutHash,
@@ -51,12 +51,12 @@ struct IEventBus : IObject {
 
     // Appends `count` contiguous packed elements (payloads.size == size * count)
     // to the channel's write buffer under a single channel lock.
-    [[nodiscard]] virtual Result<void> PublishBatch(
-        StringView            typeName,
+    [[nodiscard]] virtual COM::Result<void> PublishBatch(
+        COM::StringView            typeName,
         uint32_t              size,
         uint32_t              alignment,
         uint64_t              layoutHash,
-        Span<const std::byte> payloads,
+        COM::Span<const std::byte> payloads,
         uint32_t              count
     ) noexcept = 0;
 
@@ -64,8 +64,8 @@ struct IEventBus : IObject {
     // Returns an empty span if the channel has never been published or has no
     // events in the active read buffer. Fails with Error::LayoutMismatch if the
     // channel was registered with a different size, alignment, or layoutHash.
-    [[nodiscard]] virtual Result<Span<const std::byte>> ReadEvents(
-        StringView typeName,
+    [[nodiscard]] virtual COM::Result<COM::Span<const std::byte>> ReadEvents(
+        COM::StringView typeName,
         uint32_t   size,
         uint32_t   alignment,
         uint64_t   layoutHash
@@ -83,12 +83,12 @@ struct IEventBus : IObject {
     // --- Consumer-TU typed ergonomics ---------------------------------------
 
     template <typename E>
-    [[nodiscard]] static consteval auto EventName() noexcept -> StringView {
+    [[nodiscard]] static consteval auto EventName() noexcept -> COM::StringView {
         return Reflect::CanonicalTypeName<E>();
     }
 
     template <Event E>
-    auto Publish(const E& event) noexcept -> Result<void> {
+    auto Publish(const E& event) noexcept -> COM::Result<void> {
         return Publish(
             EventName<E>(),
             static_cast<uint32_t>(sizeof(E)),
@@ -99,25 +99,25 @@ struct IEventBus : IObject {
     }
 
     template <Event E>
-    auto PublishBatch(Span<const E> events) noexcept -> Result<void> {
+    auto PublishBatch(COM::Span<const E> events) noexcept -> COM::Result<void> {
         if (events.size == 0) {
-            return Success;
+            return COM::Success;
         }
         if (events.data == nullptr) {
-            return Error::NullArgument;
+            return COM::Error::NullArgument;
         }
         return PublishBatch(
             EventName<E>(),
             static_cast<uint32_t>(sizeof(E)),
             static_cast<uint32_t>(alignof(E)),
             Reflect::LayoutHash<E>(),
-            Span<const std::byte>(reinterpret_cast<const std::byte*>(events.data), events.size * sizeof(E)),
+            COM::Span<const std::byte>(reinterpret_cast<const std::byte*>(events.data), events.size * sizeof(E)),
             static_cast<uint32_t>(events.size)
         );
     }
 
     template <Event E>
-    [[nodiscard]] auto Read() const noexcept -> Result<Span<const E>> {
+    [[nodiscard]] auto Read() const noexcept -> COM::Result<COM::Span<const E>> {
         const auto bytes = ReadEvents(
             EventName<E>(),
             static_cast<uint32_t>(sizeof(E)),
@@ -127,17 +127,17 @@ struct IEventBus : IObject {
         if (!bytes.HasValue()) {
             return bytes.Error();
         }
-        const Span<const std::byte> raw = bytes.Value();
+        const COM::Span<const std::byte> raw = bytes.Value();
         if (raw.size == 0 || raw.data == nullptr) {
-            return Span<const E> {};
+            return COM::Span<const E> {};
         }
-        return Span<const E>(reinterpret_cast<const E*>(raw.data), raw.size / sizeof(E));
+        return COM::Span<const E>(reinterpret_cast<const E*>(raw.data), raw.size / sizeof(E));
     }
 
   protected:
     ~IEventBus() = default;
 };
 
-static_assert(AuditInterfaceABI<IEventBus>(), "IEventBus violates the COM ABI rules.");
+static_assert(COM::AuditInterfaceABI<IEventBus>(), "IEventBus violates the COM ABI rules.");
 
-} // namespace ZHLN::COM
+} // namespace ZHLN

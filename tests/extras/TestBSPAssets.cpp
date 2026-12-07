@@ -161,7 +161,7 @@ struct BSPAssetsSuite {
             // Both collider selection modes retain the original Studio box,
             // including the mesh/static choice (not triangulated substitutes).
             for (const bool box: {false, true}) {
-                const auto flags = box ? COM::PrefabSpawnFlags::BoxColliders : COM::PrefabSpawnFlags::None;
+                const auto flags = box ? PrefabSpawnFlags::BoxColliders : PrefabSpawnFlags::None;
                 auto instances = Test::Scene::SpawnStaticPrefab(assets, uploaded->hash, {box ? 4.0 : 0.0, 0, 0}, flags);
                 if (!ExpectTrue(!instances.empty())) continue;
                 bool body = false;
@@ -187,8 +187,8 @@ struct BSPAssetsSuite {
             ExpectTrue(missing.has_value());
 
             // Reject contradictory collider policy at the public boundary.
-            const std::array<COM::PrefabPartInfo, 1> invalidParts {{{.useBoxForMeshCollider = true}}};
-            const auto invalid = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {
+            const std::array<PrefabPartInfo, 1> invalidParts {{{.useBoxForMeshCollider = true}}};
+            const auto invalid = assets.RegisterPrefab(COM::InChain(PrefabRegistrationInfo {
                 .virtualPath = "studio/invalid-collider", .parts = invalidParts}));
             ExpectTrue(!invalid.HasValue() && invalid.Error() == COM::Error::InvalidArgument);
             ExpectTrue(!assets.HasPrefab(assets.PrefabHash("studio/invalid-collider")));

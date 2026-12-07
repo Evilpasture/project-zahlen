@@ -20,7 +20,7 @@
 
 namespace ZHLN::Explosion {
 namespace {
-constexpr COM::PrimitiveRecipe kDebrisBoxRecipe = COM::PrimitiveRecipe::Box(FVec3 {0.5f, 0.5f, 0.5f});
+constexpr PrimitiveRecipe kDebrisBoxRecipe = PrimitiveRecipe::Box(FVec3 {0.5f, 0.5f, 0.5f});
 
 [[nodiscard]] auto ContainsEntity(COM::Span<const Entity> span, Entity target) noexcept -> bool {
     for (size_t i = 0; i < span.size; ++i) {
@@ -31,9 +31,9 @@ constexpr COM::PrimitiveRecipe kDebrisBoxRecipe = COM::PrimitiveRecipe::Box(FVec
     return false;
 }
 
-[[nodiscard]] auto QueryCache(COM::IEngine& engine) noexcept -> COM::Ref<COM::ISceneResourceCache> {
+[[nodiscard]] auto QueryCache(IEngine& engine) noexcept -> COM::Ref<ISceneResourceCache> {
     if (auto* services = engine.Services(); services != nullptr) {
-        return services->Query<COM::ISceneResourceCache>();
+        return services->Query<ISceneResourceCache>();
     }
     return {};
 }
@@ -49,7 +49,7 @@ struct System::Impl {
         CraterDecalComponent info;
     };
 
-    COM::Ref<COM::IEngine> engine;
+    COM::Ref<IEngine> engine;
     std::vector<Emitter>   emitters;
     std::vector<Crater>    craters;
     Policy                 policy;
@@ -87,7 +87,7 @@ struct System::Impl {
             return;
         }
         if (cleanupToken == 0) {
-            if (auto lifecycle = COM::Ref<COM::IEntityLifecycle>::Adopt(engine->Query<COM::IEntityLifecycle>())) {
+            if (auto lifecycle = COM::Ref<IEntityLifecycle>::Adopt(engine->Query<IEntityLifecycle>())) {
                 if (const auto tok = lifecycle->AddCleanupCallback(&Impl::OnCleanupThunk, this); tok.HasValue()) {
                     cleanupToken = tok.Value();
                 }
@@ -107,7 +107,7 @@ struct System::Impl {
             return;
         }
         if (cleanupToken != 0) {
-            if (auto lifecycle = COM::Ref<COM::IEntityLifecycle>::Adopt(engine->Query<COM::IEntityLifecycle>())) {
+            if (auto lifecycle = COM::Ref<IEntityLifecycle>::Adopt(engine->Query<IEntityLifecycle>())) {
                 lifecycle->RemoveCleanupCallback(cleanupToken);
             }
             cleanupToken = 0;
@@ -211,7 +211,7 @@ struct System::Impl {
             uint32_t size   = (i == 2 || i == 3) ? 512 : 256;
             auto     pixels = generators[i](size);
             auto     built  = graphics.CreateTexture(
-                {size, size}, pixels, i != 5 ? COM::TextureFormat::RGBA8_SRGB : COM::TextureFormat::RGBA8_UNorm
+                {size, size}, pixels, i != 5 ? TextureFormat::RGBA8_SRGB : TextureFormat::RGBA8_UNorm
             );
             if (!built.HasValue()) {
                 textureScope.Reset(*engine);
@@ -223,7 +223,7 @@ struct System::Impl {
             *textures[i] = textureScope.Track(built.Value());
         }
         if (!graphics.GetMaterial(materialID).HasValue()) {
-            COM::MaterialConfig desc = COM::MaterialConfig::Basic();
+            MaterialConfig desc = MaterialConfig::Basic();
             desc.roughness           = .94f;
             desc.baseColor           = {.28f, .22f, .16f, 1};
             const auto registered    = graphics.RegisterMaterial(materialID, desc);
@@ -252,7 +252,7 @@ struct System::Impl {
             meshEmitter->materialAsset = materialID;
             // Entities backed by ISceneResourceCache already had their buffers
             // patched by cache->SyncDevice(). Only fill un-cached fallback emitters.
-            if (!meshEmitter->buffers.Valid() && !entities.Get<COM::AssetResourceBindingComponent>(emitter.debris)) {
+            if (!meshEmitter->buffers.Valid() && !entities.Get<AssetResourceBindingComponent>(emitter.debris)) {
                 auto fb = EnsureFallbackDebrisMesh();
                 if (!fb) {
                     return std::unexpected(fb.error());
@@ -313,13 +313,13 @@ auto System::operator=(System&& other) noexcept -> System& {
     return *this;
 }
 
-auto System::Start(COM::IEngine& engine) -> std::expected<void, COM::Error> {
+auto System::Start(IEngine& engine) -> std::expected<void, COM::Error> {
     if (!_impl)
         _impl = std::make_unique<Impl>();
     if (_impl->engine.Get() != &engine) {
         _impl->DetachHooks();
         Clear();
-        _impl->engine = COM::Ref<COM::IEngine>(&engine);
+        _impl->engine = COM::Ref<IEngine>(&engine);
         _impl->AttachHooks();
     }
     return _impl->Ensure();
@@ -407,7 +407,7 @@ auto System::Spawn(const SpawnInfo& info) -> std::expected<Entity, COM::Error> {
             return std::unexpected(COM::Error::InvalidArgument);
         }
         if (cache && debrisKey.IsValid()) {
-            if (entities.Attach(debris, COM::AssetResourceBindingComponent {.meshKey = debrisKey}) == nullptr) {
+            if (entities.Attach(debris, AssetResourceBindingComponent {.meshKey = debrisKey}) == nullptr) {
                 cache->ReleaseMesh(debrisKey);
                 entities.Despawn(debris);
                 entities.Despawn(root);
@@ -449,7 +449,7 @@ auto System::Spawn(const SpawnInfo& info) -> std::expected<Entity, COM::Error> {
     return root;
 }
 
-auto System::BeforeRender(COM::IEngine& engine, float dt) -> std::expected<void, COM::Error> {
+auto System::BeforeRender(IEngine& engine, float dt) -> std::expected<void, COM::Error> {
     if (!_impl || _impl->engine.Get() != &engine || !std::isfinite(dt) || dt < 0 || dt > 60)
         return std::unexpected(COM::Error::InvalidArgument);
     auto& entities = *engine.Entities();
@@ -550,7 +550,7 @@ void System::Clear() {
     _impl->DropSharedGPU();
 }
 
-void System::Stop(COM::IEngine&) {
+void System::Stop(IEngine&) {
     if (_impl) {
         _impl->DetachHooks();
     }

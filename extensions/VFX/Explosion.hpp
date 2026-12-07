@@ -23,12 +23,12 @@ class System {
     auto operator=(System&&) noexcept -> System&;
     System(const System&)                    = delete;
     auto operator=(const System&) -> System& = delete;
-    auto Start(COM::IEngine&) -> std::expected<void, COM::Error>;
+    auto Start(IEngine&) -> std::expected<void, COM::Error>;
     auto Spawn(const SpawnInfo&) -> std::expected<Entity, COM::Error>;
-    auto BeforeRender(COM::IEngine&, float) -> std::expected<void, COM::Error>;
+    auto BeforeRender(IEngine&, float) -> std::expected<void, COM::Error>;
     void Remove(Entity);
     void Clear();
-    void Stop(COM::IEngine&);
+    void Stop(IEngine&);
     auto Size() const noexcept -> size_t;
     auto CraterCount() const noexcept -> size_t;
 

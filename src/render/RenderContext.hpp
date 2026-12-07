@@ -11,6 +11,7 @@
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <core/ErrorCode.hpp>
 #include <Zahlen/Core/Optional.hpp>
+#include <Zahlen/Core/Reflection/Annotations.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Math/Geometry2D.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
@@ -53,6 +54,11 @@ class PresentationTarget;
 } // namespace ZHLN
 
 namespace ZHLN::Renderer {
+
+enum class TextureDataError : uint8_t {
+    InvalidPixels ZHLN_ANNOTATION(ZHLN::Description<"Texture pixels do not match the nonzero extent and format"> {}) = 1,
+    UnsupportedFormat ZHLN_ANNOTATION(ZHLN::Description<"Texture format is not supported by this upload path"> {})   = 2,
+};
 
 class PipelineStatsCapture;
 
@@ -229,8 +235,10 @@ class RenderContext {
 
     [[nodiscard]] auto ReleaseTarget(const PresentationTarget& target) noexcept -> std::expected<void, ErrorCode>;
 
-    [[nodiscard]] auto CreateRenderTexture(uint32_t width, uint32_t height, bool hdr = false) -> std::expected<TextureID, ErrorCode>;
-    void               DestroyRenderTexture(TextureID handle) noexcept;
+    // Supported formats: TextureFormat::RGBA8_UNorm (SDR) and TextureFormat::RGBA16F (HDR).
+    [[nodiscard]] auto CreateRenderTexture(Extent2D extent, TextureFormat format = TextureFormat::RGBA8_UNorm)
+        -> std::expected<TextureID, ErrorCode>;
+    void DestroyRenderTexture(TextureID handle) noexcept;
 
     // TextureIDs are the only texture identity outside the renderer.
     // The descriptor index a handle maps to is draw-submission business and
@@ -238,23 +246,37 @@ class RenderContext {
 
     // Each upload allocates a fresh handle; release it with UnloadTexture.
     // String-keyed deduplication lives above the device in COM::ITextureCache.
-    [[nodiscard]] auto CreateTexture(std::span<const std::byte> rgba, Extent2D extent, bool isSRGB = true, bool generateMips = true)
-        -> std::expected<TextureID, ErrorCode>;
-    [[nodiscard]] auto CreateTextureCube(std::array<std::span<const std::byte>, 6> faces, uint32_t faceSize) -> std::expected<TextureID, ErrorCode>;
-    // Linear RGBA16F upload for authored radiance fields such as Source VRAD.
-    // Mip generation is opt-in because most initial imported lightmaps use
-    // exact luxel filtering with atlas gutters at mip zero.
-    [[nodiscard]] auto CreateTextureHDR(
-        std::span<const std::byte> rgba16f, Extent2D extent, bool generateMips = false
+    // Argument order mirrors IGraphicsDevice::CreateTexture: (extent, pixels, format, mips).
+    [[nodiscard]] auto CreateTexture(
+        Extent2D                   extent,
+        std::span<const std::byte> pixels,
+        TextureFormat              format = TextureFormat::RGBA8_SRGB,
+        MipMode                    mips   = MipMode::Generate
     ) -> std::expected<TextureID, ErrorCode>;
     template <std::ranges::contiguous_range R>
-        requires std::is_trivially_copyable_v<std::ranges::range_value_t<R>> &&
+        requires TexturePixelElement<std::ranges::range_value_t<R>> &&
                  (!std::same_as<std::remove_cvref_t<R>, std::span<const std::byte>>)
-    [[nodiscard]] auto CreateTexture(const R& pixels, Extent2D extent, bool isSRGB = true, bool generateMips = true)
-        -> std::expected<TextureID, ErrorCode> {
+    [[nodiscard]] auto CreateTexture(
+        Extent2D      extent,
+        const R&      pixels,
+        TextureFormat format = DefaultTextureFormat<std::ranges::range_value_t<R>>(),
+        MipMode       mips   = MipMode::Generate
+    ) -> std::expected<TextureID, ErrorCode> {
+        using Elem = std::remove_cv_t<std::ranges::range_value_t<R>>;
+        if (!TextureElementMatchesFormat<Elem>(format)) {
+            return std::unexpected(TextureDataError::InvalidPixels);
+        }
         const auto view = std::span {std::ranges::data(pixels), std::ranges::size(pixels)};
-        return CreateTexture(std::as_bytes(view), extent, isSRGB, generateMips);
+        return CreateTexture(extent, std::as_bytes(view), format, mips);
     }
+    template <std::ranges::contiguous_range R>
+        requires TexturePixelElement<std::ranges::range_value_t<R>> &&
+                 (!std::same_as<std::remove_cvref_t<R>, std::span<const std::byte>>)
+    [[nodiscard]] auto CreateTexture(Extent2D extent, const R& pixels, MipMode mips)
+        -> std::expected<TextureID, ErrorCode> {
+        return CreateTexture(extent, pixels, DefaultTextureFormat<std::ranges::range_value_t<R>>(), mips);
+    }
+    [[nodiscard]] auto CreateTextureCube(std::array<std::span<const std::byte>, 6> faces, uint32_t faceSize) -> std::expected<TextureID, ErrorCode>;
     void UnloadTexture(TextureID handle);
 
     // Validates against this renderer's own joint buffers; no caller-side

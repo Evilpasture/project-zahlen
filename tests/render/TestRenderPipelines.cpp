@@ -101,13 +101,13 @@ struct RenderPipelinesTestSuite {
             ZHLN::Test::ExpectFalse(rc.GetMaterial(boxMesh->materialAsset).HasValue());
 
             const ZHLN::MaterialID transientId = ZHLN::HashMaterialID("test_pipeline_cache_transient_material");
-            if (!ZHLN::Test::Scene::RegisterMat(rc, transientId, ZHLN::COM::MaterialConfig::Basic())) {
+            if (!ZHLN::Test::Scene::RegisterMat(rc, transientId, ZHLN::MaterialConfig::Basic())) {
                 return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
             ZHLN::Test::ExpectTrue(rc.GetMaterial(transientId).HasValue());
             rc.UnregisterMaterial(transientId);
             ZHLN::Test::ExpectFalse(rc.GetMaterial(transientId).HasValue());
-            const auto recreated = ZHLN::Test::Scene::MakeMat(rc, ZHLN::COM::MaterialConfig::Basic());
+            const auto recreated = ZHLN::Test::Scene::MakeMat(rc, ZHLN::MaterialConfig::Basic());
             if (!recreated) {
                 return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
@@ -206,14 +206,14 @@ struct RenderPipelinesTestSuite {
 
             const auto firstID  = ZHLN::HashAssetID("test_prefab_mesh_shared_first");
             const auto secondID = ZHLN::HashAssetID("test_prefab_mesh_shared_second");
-            std::array<ZHLN::COM::PrefabPartInfo, 2> parts {};
+            std::array<ZHLN::PrefabPartInfo, 2> parts {};
             parts[0].meshAsset = firstID;
             parts[0].mesh      = mesh;
             parts[1].meshAsset = secondID;
             parts[1].mesh      = mesh;
-            ZHLN::Test::ExpectTrue(assets.RegisterPrefab(ZHLN::COM::InChain(ZHLN::COM::PrefabRegistrationInfo {
+            ZHLN::Test::ExpectTrue(assets.RegisterPrefab(ZHLN::COM::InChain(ZHLN::PrefabRegistrationInfo {
                 .virtualPath = "test_prefab_mesh_shared",
-                .parts       = ZHLN::COM::Span<const ZHLN::COM::PrefabPartInfo>(parts.data(), parts.size()),
+                .parts       = ZHLN::COM::Span<const ZHLN::PrefabPartInfo>(parts.data(), parts.size()),
             })).HasValue());
 
             // Clearing the cache retires the parts' buffers; the aliases that
@@ -341,7 +341,7 @@ struct RenderPipelinesTestSuite {
                 };
             };
 
-            const auto reportFall = [](ZHLN::COM::IEngine& eng, ZHLN::Entity box, const char* which) -> void {
+            const auto reportFall = [](ZHLN::IEngine& eng, ZHLN::Entity box, const char* which) -> void {
                 auto&       reg   = *eng.Entities();
                 const auto  trans = reg.Get<ZHLN::Components::TransformComponent>(box);
                 const auto  phys  = reg.Get<ZHLN::Components::DynamicBodyComponent>(box);

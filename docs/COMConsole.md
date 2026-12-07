@@ -1,7 +1,7 @@
 # COM Console and scripting inspection
 
-ConsoleDebugger accepts COM::IEngine, COM::IEntities or a host-owned
-ScriptComponentAccess. ScriptECSBridge accepts COM::IEntities or that same
+ConsoleDebugger accepts IEngine, IEntities or a host-owned
+ScriptComponentAccess. ScriptECSBridge accepts IEntities or that same
 host-owned access table. There is no native Engine, ECS::Inspection, Registry,
 RenderContext or Jolt dependency in either consumer. The capability remains
 reference-counted. Release bridges and retained boxes before the host ProcessScope

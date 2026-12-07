@@ -632,8 +632,8 @@ auto RenderContext::ReleaseTarget(const PresentationTarget& target) noexcept -> 
     return _impl->ReleaseTarget(target);
 }
 
-auto RenderContext::CreateRenderTexture(uint32_t width, uint32_t height, bool hdr) -> std::expected<TextureID, ErrorCode> {
-    return _impl->CreateRenderTexture(width, height, hdr);
+auto RenderContext::CreateRenderTexture(Extent2D extent, TextureFormat format) -> std::expected<TextureID, ErrorCode> {
+    return _impl->CreateRenderTexture(extent, format);
 }
 
 void RenderContext::DestroyRenderTexture(TextureID handle) noexcept {

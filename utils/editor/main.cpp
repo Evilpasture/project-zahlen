@@ -34,7 +34,7 @@ template <typename E>
 auto Run(const ZHLN::EngineConfig& config, const std::filesystem::path& scenePath, uint32_t frames, bool rasterOnly) -> int {
     using namespace ZHLN;
     ProcessScope process;
-    auto         created = COM::CreateEngine(config);
+    auto         created = CreateEngine(config);
     if (!created)
         return Report("engine creation", created.error());
     auto engine = std::move(*created);

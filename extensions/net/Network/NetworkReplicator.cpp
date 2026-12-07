@@ -27,7 +27,7 @@ module ZHLN.Network;
 
 namespace ZHLN::Net {
 
-auto ClientReplicator::ApplyInitialObjects(COM::IEntities& entities, std::span<const uint8_t> payload) noexcept
+auto ClientReplicator::ApplyInitialObjects(IEntities& entities, std::span<const uint8_t> payload) noexcept
     -> std::expected<void, Error> {
     auto message = DecodeInitialSnapshot(payload);
     if (!message) {
@@ -51,7 +51,7 @@ auto ClientReplicator::ApplyInitialObjects(COM::IEntities& entities, std::span<c
     return {};
 }
 
-auto ClientReplicator::ApplyPhysicsBatch(COM::IEntities& entities, std::span<const uint8_t> payload) noexcept
+auto ClientReplicator::ApplyPhysicsBatch(IEntities& entities, std::span<const uint8_t> payload) noexcept
     -> std::expected<void, Error> {
     auto message = DecodePhysicsBatch(payload);
     if (!message) {
@@ -71,7 +71,7 @@ auto ClientReplicator::ApplyPhysicsBatch(COM::IEntities& entities, std::span<con
     return {};
 }
 
-auto ClientReplicator::GetOrCreateEntity(COM::IEntities& entities, uint64_t uid) -> Entity {
+auto ClientReplicator::GetOrCreateEntity(IEntities& entities, uint64_t uid) -> Entity {
     if (const auto found = uidToEntityMap.Find(uid)) {
         if (entities.IsAlive(*found)) {
             return *found;
@@ -82,7 +82,7 @@ auto ClientReplicator::GetOrCreateEntity(COM::IEntities& entities, uint64_t uid)
     return newEntity;
 }
 
-void Step(COM::IEntities& entities, float dt) noexcept {
+void Step(IEntities& entities, float dt) noexcept {
     ZHLN::ScopedTimer timer("Network: Interpolation");
 
     const float clampedDt = std::max(0.0f, dt);
@@ -101,7 +101,7 @@ void Step(COM::IEntities& entities, float dt) noexcept {
     }
 }
 
-void Step(COM::IEngine& engine, float dt) noexcept {
+void Step(IEngine& engine, float dt) noexcept {
     if (auto* entities = engine.Entities()) {
         Step(*entities, dt);
     }

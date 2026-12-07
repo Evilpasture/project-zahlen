@@ -39,7 +39,7 @@ enum class SessionError : uint8_t {
 // the CLI prints this struct once when it decides to stop.
 struct SessionFailure {
     std::optional<SessionError>                                       code {};
-    std::variant<std::monostate, COM::Error, COM::FramePipelineError> cause {};
+    std::variant<std::monostate, COM::Error, FramePipelineError> cause {};
 
     [[nodiscard]] static constexpr auto Of(const SessionError verdict) noexcept -> SessionFailure {
         return SessionFailure {.code = verdict};
@@ -58,21 +58,21 @@ class Session {
     auto        operator=(const Session&) -> Session& = delete;
     State state;
     bool        simulationRunning = false;
-    auto        Start(COM::IEngine&, bool buildBLAS = true) -> std::expected<void, SessionFailure>;
-    auto        Frame(COM::IEngine&, HostUI&, float) -> std::expected<void, SessionFailure>;
-    void        Stop(COM::IEngine&);
-    auto        Save(COM::IEngine&, const std::filesystem::path&) -> std::expected<void, SessionFailure>;
-    auto        SpawnShape(COM::IEngine&, int kind, FVec3 position) -> std::expected<Entity, SessionFailure>;
-    auto        Pick(COM::IEngine&, const Camera&, const ViewportRect&, float mouseX, float mouseY) -> Entity;
+    auto        Start(IEngine&, bool buildBLAS = true) -> std::expected<void, SessionFailure>;
+    auto        Frame(IEngine&, HostUI&, float) -> std::expected<void, SessionFailure>;
+    void        Stop(IEngine&);
+    auto        Save(IEngine&, const std::filesystem::path&) -> std::expected<void, SessionFailure>;
+    auto        SpawnShape(IEngine&, int kind, FVec3 position) -> std::expected<Entity, SessionFailure>;
+    auto        Pick(IEngine&, const Camera&, const ViewportRect&, float mouseX, float mouseY) -> Entity;
 
   private:
-    auto                                               RefreshPrimitives(COM::IEngine&) -> std::expected<void, SessionFailure>;
+    auto                                               RefreshPrimitives(IEngine&) -> std::expected<void, SessionFailure>;
     std::unordered_map<uint64_t, Scene::Material>      _materials;
     ResourceScope                                      _fallbackScope {};
-    auto                                               Draw(COM::IEngine&, HostUI&, float) -> std::expected<void, SessionFailure>;
+    auto                                               Draw(IEngine&, HostUI&, float) -> std::expected<void, SessionFailure>;
     bool                                               _started   = false;
     bool                                               _buildBLAS = true, _saveDown = false, _escapeDown = false, _mouseDown = false;
-    COM::Ref<COM::IEngine>                             _engine;
+    COM::Ref<IEngine>                             _engine;
     ViewportRect                                       _previousViewport {};
 };
 } // namespace ZHLN::Editor

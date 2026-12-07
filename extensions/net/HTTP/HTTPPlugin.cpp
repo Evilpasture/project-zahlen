@@ -69,29 +69,29 @@ class HttpResponseObject final : public COM::Implements<HttpResponseObject, HTTP
     HTTP::Response _response;
 };
 
-class HttpPlugin final : public COM::Implements<HttpPlugin, COM::IAppLayer, HTTP::IHttpClient> {
+class HttpPlugin final : public COM::Implements<HttpPlugin, IAppLayer, HTTP::IHttpClient> {
   public:
     HttpPlugin() noexcept = default;
 
     // --- COM::IAppLayer ------------------------------------------------------
 
-    auto OnStart(COM::IEngine*) noexcept -> COM::Result<void> override {
+    auto OnStart(IEngine*) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnBeforeRender(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnBeforeRender(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    void OnStop(COM::IEngine*) noexcept override {}
+    void OnStop(IEngine*) noexcept override {}
 
     // --- HTTP::IHttpClient ---------------------------------------------------
 

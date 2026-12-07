@@ -7,7 +7,7 @@
 #include <cmath>
 namespace ZHLN::Animator {
 namespace {
-auto EnsureAnimator(COM::IEntities& entities, Entity entity) -> const Animation::AnimatorComponent* {
+auto EnsureAnimator(IEntities& entities, Entity entity) -> const Animation::AnimatorComponent* {
     if (!entities.IsAlive(entity) || entities.Get<Components::PendingDestroy>(entity))
         return nullptr;
     if (const auto* existing = entities.Get<Animation::AnimatorComponent>(entity))
@@ -25,7 +25,7 @@ auto EnsureAnimator(COM::IEntities& entities, Entity entity) -> const Animation:
     );
 }
 } // namespace
-bool Attach(COM::IEntities& entities, Entity entity) {
+bool Attach(IEntities& entities, Entity entity) {
     const auto* state = EnsureAnimator(entities, entity);
     if (state == nullptr)
         return false;
@@ -37,7 +37,7 @@ bool Attach(COM::IEntities& entities, Entity entity) {
     };
     return entities.Attach(entity, control) != nullptr;
 }
-auto Read(COM::IEntities& entities, Entity entity) noexcept -> std::optional<PlaybackSnapshot> {
+auto Read(IEntities& entities, Entity entity) noexcept -> std::optional<PlaybackSnapshot> {
     if (!entities.IsAlive(entity))
         return std::nullopt;
     const auto* state = entities.Get<Animation::AnimatorComponent>(entity);
@@ -51,7 +51,7 @@ auto Read(COM::IEntities& entities, Entity entity) noexcept -> std::optional<Pla
         .finished   = state->isFinished
     };
 }
-bool Play(COM::IEntities& entities, Entity entity, int32_t track, float blendDuration, bool loop) {
+bool Play(IEntities& entities, Entity entity, int32_t track, float blendDuration, bool loop) {
     if (track < -1 || !std::isfinite(blendDuration) || blendDuration < 0 || !Attach(entities, entity))
         return false;
     auto* control          = entities.Get<Animation::AnimatorControlComponent>(entity);
@@ -62,7 +62,7 @@ bool Play(COM::IEntities& entities, Entity entity, int32_t track, float blendDur
     control->seekRequested = true;
     return true;
 }
-bool Seek(COM::IEntities& entities, Entity entity, float seconds) {
+bool Seek(IEntities& entities, Entity entity, float seconds) {
     if (!std::isfinite(seconds) || seconds < 0 || !Attach(entities, entity))
         return false;
     auto* control          = entities.Get<Animation::AnimatorControlComponent>(entity);
@@ -70,13 +70,13 @@ bool Seek(COM::IEntities& entities, Entity entity, float seconds) {
     control->seekRequested = true;
     return true;
 }
-bool Speed(COM::IEntities& entities, Entity entity, float multiplier) {
+bool Speed(IEntities& entities, Entity entity, float multiplier) {
     if (!std::isfinite(multiplier) || !Attach(entities, entity))
         return false;
     entities.Get<Animation::AnimatorControlComponent>(entity)->playbackSpeed = multiplier;
     return true;
 }
-bool SetIK(COM::IEntities& entities, Entity entity, const IK::TwoBoneComponent& ik) {
+bool SetIK(IEntities& entities, Entity entity, const IK::TwoBoneComponent& ik) {
     if (EnsureAnimator(entities, entity) == nullptr || ik.chainCount > ik.chains.size())
         return false;
     for (const auto& chain: ik.ActiveChains()) {
@@ -89,7 +89,7 @@ bool SetIK(COM::IEntities& entities, Entity entity, const IK::TwoBoneComponent& 
     }
     return entities.Attach(entity, ik) != nullptr;
 }
-void Detach(COM::IEntities& entities, Entity entity) {
+void Detach(IEntities& entities, Entity entity) {
     entities.Detach<Animation::AnimatorControlComponent>(entity);
     entities.Detach<IK::TwoBoneComponent>(entity);
 }

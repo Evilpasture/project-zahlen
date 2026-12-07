@@ -64,7 +64,7 @@ struct DiagnosticHost {
     HostLaunchConfig*                            launch;
     // Borrowed from the app that owns the registry: this host builds scenes from
     // documents, and only the importer registry can turn a path into one.
-    ZHLN::COM::IAssetImporters*                  importers = nullptr;
+    ZHLN::IAssetImporters*                  importers = nullptr;
     ZHLN::FallbackScene::DefaultPreset           fallback;
     std::unique_ptr<ZHLN::HostUI>                hostUI;
 #if defined(ZHLN_SCENE_HOST_HAS_DISCORD)
@@ -77,7 +77,7 @@ struct DiagnosticHost {
     ZHLN::GameConsole console;
 #endif
     float dt = 0;
-    auto  Start(ZHLN::COM::IEngine& engine) -> std::expected<void, ZHLN::AppFailure> {
+    auto  Start(ZHLN::IEngine& engine) -> std::expected<void, ZHLN::AppFailure> {
         if (importers == nullptr) {
             return std::unexpected(ZHLN::AppFailure::From(ZHLN::AppError::SceneInitFailed, SceneHostError::MissingImporterRegistry));
         }
@@ -129,7 +129,7 @@ struct DiagnosticHost {
             if (!entry) continue;
             const std::string_view line = entry->text;
             [[maybe_unused]] const float r = entry->color.r, g = entry->color.g, b = entry->color.b, a = entry->color.a;
-            ZHLN::COM::Log(engine.Logger(), "{}", line);
+            ZHLN::Log(engine.Logger(), "{}", line);
         }
 #else
         if (!launch->consoleCommands.empty())
@@ -138,7 +138,7 @@ struct DiagnosticHost {
 
         return {};
     }
-    auto Tick(ZHLN::COM::IEngine& engine, float delta) -> std::expected<void, ZHLN::AppFailure> {
+    auto Tick(ZHLN::IEngine& engine, float delta) -> std::expected<void, ZHLN::AppFailure> {
         dt = delta;
         if (fallback.IsActive())
             fallback.Update(engine, delta);
@@ -161,14 +161,14 @@ struct DiagnosticHost {
         }
         return {};
     }
-    auto BeforeRender(ZHLN::COM::IEngine& engine, float delta) -> std::expected<void, ZHLN::AppFailure> {
+    auto BeforeRender(ZHLN::IEngine& engine, float delta) -> std::expected<void, ZHLN::AppFailure> {
 #if defined(ZHLN_SCENE_HOST_HAS_TERRAIN)
         return terrainDemo.BeforeRender(engine, delta);
 #else
         return {};
 #endif
     }
-    void Stop(ZHLN::COM::IEngine& engine) {
+    void Stop(ZHLN::IEngine& engine) {
 #if defined(ZHLN_SCENE_HOST_HAS_TERRAIN)
         terrainDemo.Stop(engine);
 #endif

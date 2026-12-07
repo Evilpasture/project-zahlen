@@ -10,9 +10,9 @@
 #include <string>
 #include <vector>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 struct IAssetLibrary;
-} // namespace ZHLN::COM
+} // namespace ZHLN
 
 namespace ZHLN::Animation {
 
@@ -20,12 +20,12 @@ struct PrefabRig {
     std::string                            virtualPath;
     AssetID                                hash {};
     uint64_t                               revision = 0;
-    std::vector<COM::PrefabNodeInfo>       nodes;
-    std::vector<COM::PrefabPartBoundsInfo> parts;
+    std::vector<PrefabNodeInfo>       nodes;
+    std::vector<PrefabPartBoundsInfo> parts;
     std::vector<Skeleton>                  skeletons;
     std::vector<AnimationClip>             animations;
 };
 
-[[nodiscard]] std::optional<PrefabRig> LoadPrefabRig(const COM::IAssetLibrary& assets, AssetID hash);
+[[nodiscard]] std::optional<PrefabRig> LoadPrefabRig(const IAssetLibrary& assets, AssetID hash);
 
 } // namespace ZHLN::Animation

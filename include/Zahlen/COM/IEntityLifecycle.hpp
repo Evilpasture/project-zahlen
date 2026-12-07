@@ -32,12 +32,12 @@
 
 #include <cstdint>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 
-using EntityCleanupCallback = void (*)(void* userdata, Span<const Entity> pendingDestroy, bool clearAll) noexcept;
+using EntityCleanupCallback = void (*)(void* userdata, COM::Span<const Entity> pendingDestroy, bool clearAll) noexcept;
 
-struct IEntityLifecycle : IObject {
-    [[nodiscard]] virtual Result<uint64_t> AddCleanupCallback(
+struct IEntityLifecycle : COM::IObject {
+    [[nodiscard]] virtual COM::Result<uint64_t> AddCleanupCallback(
         EntityCleanupCallback callback,
         void*                 userdata
     ) noexcept = 0;
@@ -48,6 +48,6 @@ struct IEntityLifecycle : IObject {
     ~IEntityLifecycle() = default;
 };
 
-static_assert(AuditInterfaceABI<IEntityLifecycle>(), "IEntityLifecycle violates the COM ABI rules.");
+static_assert(COM::AuditInterfaceABI<IEntityLifecycle>(), "IEntityLifecycle violates the COM ABI rules.");
 
-} // namespace ZHLN::COM
+} // namespace ZHLN

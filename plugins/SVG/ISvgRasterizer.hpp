@@ -51,7 +51,7 @@ struct ISvgRasterizer : COM::IObject {
     ) const noexcept = 0;
 
     [[nodiscard]] virtual COM::Result<Size, Error> MeasureVirtualFile(
-        COM::IAssetFileProvider* files,
+        IAssetFileProvider* files,
         COM::StringView     virtualPath
     ) const noexcept = 0;
 
@@ -68,7 +68,7 @@ struct ISvgRasterizer : COM::IObject {
     ) const noexcept = 0;
 
     [[nodiscard]] virtual COM::Result<COM::IArrayView<uint8_t>*, Error> RasterizeVirtualFileBuffer(
-        COM::IAssetFileProvider* files,
+        IAssetFileProvider* files,
         COM::StringView     virtualPath,
         uint32_t            width,
         uint32_t            height,
@@ -98,7 +98,7 @@ struct ISvgRasterizer : COM::IObject {
     }
 
     [[nodiscard]] auto RasterizeVirtualFile(
-        COM::IAssetFileProvider* files,
+        IAssetFileProvider* files,
         COM::StringView     virtualPath,
         uint32_t            width,
         uint32_t            height,
@@ -117,7 +117,7 @@ struct ISvgRasterizer : COM::IObject {
 
     // Rasterizes straight-alpha RGBA8888 and uploads directly to `graphics`.
     [[nodiscard]] virtual COM::Result<TextureID, Error> UploadDataTexture(
-        COM::IGraphicsDevice*    graphics,
+        IGraphicsDevice*    graphics,
         COM::Span<const uint8_t> svg,
         uint32_t                 width,
         uint32_t                 height,
@@ -126,8 +126,8 @@ struct ISvgRasterizer : COM::IObject {
     ) const noexcept = 0;
 
     [[nodiscard]] virtual COM::Result<TextureID, Error> UploadVirtualTexture(
-        COM::IGraphicsDevice*    graphics,
-        COM::IAssetFileProvider* files,
+        IGraphicsDevice*    graphics,
+        IAssetFileProvider* files,
         COM::StringView          virtualPath,
         uint32_t                 width,
         uint32_t                 height,

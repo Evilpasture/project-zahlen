@@ -8,15 +8,22 @@
 
 namespace ZHLN::Renderer {
 
-auto RenderContext::Impl::CreateRenderTexture(uint32_t width, uint32_t height, bool hdr) noexcept -> std::expected<TextureID, ErrorCode> {
-    if (width == 0 || height == 0 || ctx.Device() == VK_NULL_HANDLE) {
+auto RenderContext::Impl::CreateRenderTexture(Extent2D extent, TextureFormat format) noexcept -> std::expected<TextureID, ErrorCode> {
+    if (extent.width == 0 || extent.height == 0 || ctx.Device() == VK_NULL_HANDLE) {
         return std::unexpected(Vk::DescriptorHeapError::AllocationFailed);
     }
 
-    const VkFormat format = hdr ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM;
-    const Vk::ImageUsage usage = Vk::ImageUsage::ColorAttachment | Vk::ImageUsage::Sampled | Vk::ImageUsage::TransferSrc;
+    VkFormat vkFormat = VK_FORMAT_UNDEFINED;
+    switch (format) {
+        case TextureFormat::RGBA8_UNorm: vkFormat = VK_FORMAT_R8G8B8A8_UNORM; break;
+        case TextureFormat::RGBA16F:     vkFormat = VK_FORMAT_R16G16B16A16_SFLOAT; break;
+        default:                         return std::unexpected(TextureDataError::UnsupportedFormat);
+    }
+    const uint32_t       width       = extent.width;
+    const uint32_t       height      = extent.height;
+    const Vk::ImageUsage usage       = Vk::ImageUsage::ColorAttachment | Vk::ImageUsage::Sampled | Vk::ImageUsage::TransferSrc;
 
-    const auto imageConfig = Vk::ImageConfig::Texture2D({width, height}, format, usage);
+    const auto imageConfig = Vk::ImageConfig::Texture2D({width, height}, vkFormat, usage);
     auto imageRes = Vk::Image::Create(allocator, imageConfig);
     if (!imageRes) {
         return std::unexpected(imageRes.error());
@@ -39,7 +46,7 @@ auto RenderContext::Impl::CreateRenderTexture(uint32_t width, uint32_t height, b
 
     auto& entry = renderTextures.emplace(*texture, RenderTexture {}).first->second;
     entry.attachmentView = std::move(attachmentView);
-    entry.image = Vk::ImageSlice {imageID, entry.attachmentView, VkExtent2D {width, height}, format};
+    entry.image = Vk::ImageSlice {imageID, entry.attachmentView, VkExtent2D {width, height}, vkFormat};
     return *texture;
 }
 

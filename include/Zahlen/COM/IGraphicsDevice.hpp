@@ -35,25 +35,25 @@
 #include <utility>
 #include <vector>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 
 template <typename T>
 concept GraphicsSettingsSlice = ValidGraphicsSettingsSlice<T>;
 
 // Refcounted snapshot of a captured frame owned by the engine DSO.
-struct ICapturedFrame : IObject {
+struct ICapturedFrame : COM::IObject {
     [[nodiscard]] virtual CaptureInfo         Info() const noexcept = 0;
-    [[nodiscard]] virtual Span<const uint8_t> Pixels() const noexcept = 0;
+    [[nodiscard]] virtual COM::Span<const uint8_t> Pixels() const noexcept = 0;
 
 protected:
     ~ICapturedFrame() = default;
 };
 
-static_assert(AuditInterfaceABI<ICapturedFrame>(), "ICapturedFrame violates the COM ABI rules.");
+static_assert(COM::AuditInterfaceABI<ICapturedFrame>(), "ICapturedFrame violates the COM ABI rules.");
 
 // Refcounted read-only snapshot of a registered material's core config, PBR
 // extension slices, and texture sampler / UV-transform overrides.
-struct IMaterialView : IObject {
+struct IMaterialView : COM::IObject {
     [[nodiscard]] virtual MaterialConfig                    Config() const noexcept = 0;
     [[nodiscard]] virtual Material::Clearcoat             Clearcoat() const noexcept = 0;
     [[nodiscard]] virtual Material::Transmission          Transmission() const noexcept = 0;
@@ -63,16 +63,16 @@ struct IMaterialView : IObject {
     [[nodiscard]] virtual Material::Specular              Specular() const noexcept = 0;
     [[nodiscard]] virtual Material::BakedLighting         BakedLighting() const noexcept = 0;
     [[nodiscard]] virtual Material::EnvironmentReflection EnvironmentReflection() const noexcept = 0;
-    [[nodiscard]] virtual Span<const MaterialSlotSampler>   Samplers() const noexcept = 0;
-    [[nodiscard]] virtual Span<const MaterialSlotTransform> Transforms() const noexcept = 0;
+    [[nodiscard]] virtual COM::Span<const MaterialSlotSampler>   Samplers() const noexcept = 0;
+    [[nodiscard]] virtual COM::Span<const MaterialSlotTransform> Transforms() const noexcept = 0;
 
 protected:
     ~IMaterialView() = default;
 };
 
-static_assert(AuditInterfaceABI<IMaterialView>(), "IMaterialView violates the COM ABI rules.");
+static_assert(COM::AuditInterfaceABI<IMaterialView>(), "IMaterialView violates the COM ABI rules.");
 
-struct IGraphicsDevice : IObject {
+struct IGraphicsDevice : COM::IObject {
     virtual void SetResolution(Extent2D resolution) noexcept = 0;
     virtual void SetViewport(ViewportRect viewport) noexcept = 0;
 
@@ -83,32 +83,32 @@ struct IGraphicsDevice : IObject {
     // Keyed pipeline settings wire seam. Callers use inline ApplySettings /
     // Settings / PatchSettings over reflected C++ structs without freezing
     // evolving renderer settings aggregates into the COM vtable.
-    virtual void                                       ApplySettings(Span<const SettingEntry> entries) noexcept = 0;
-    [[nodiscard]] virtual Option<SettingEntry>         GetSetting(uint64_t keyHash) const noexcept = 0;
-    [[nodiscard]] virtual IArrayView<SettingEntry>*    ReadSettingsSnapshot() const noexcept = 0;
+    virtual void                                       ApplySettings(COM::Span<const SettingEntry> entries) noexcept = 0;
+    [[nodiscard]] virtual COM::Option<SettingEntry>         GetSetting(uint64_t keyHash) const noexcept = 0;
+    [[nodiscard]] virtual COM::IArrayView<SettingEntry>*    ReadSettingsSnapshot() const noexcept = 0;
 
     // Vendor pipeline binaries (VK_KHR_pipeline_binary) for the host to persist
     // wherever it keeps such things. A pull getter and not a sink: this is a
     // cache, not an emergency, and the host decides when the engine goes away --
     // so one call before dropping it is all that is needed. Empty when the
     // device offers no binaries; after teardown there is nothing left to pull.
-    [[nodiscard]] virtual Result<IArrayView<uint8_t>*> ReadPipelineBinaryData() const noexcept = 0;
+    [[nodiscard]] virtual COM::Result<COM::IArrayView<uint8_t>*> ReadPipelineBinaryData() const noexcept = 0;
 
-    [[nodiscard]] virtual Result<BufferID> AllocateBuffer(BufferUsage usage, size_t byteSize,
+    [[nodiscard]] virtual COM::Result<BufferID> AllocateBuffer(BufferUsage usage, size_t byteSize,
                                                           uint32_t stride) noexcept = 0;
-    [[nodiscard]] virtual Result<BufferID> CreateBuffer(BufferUsage usage, Span<const std::byte> data,
+    [[nodiscard]] virtual COM::Result<BufferID> CreateBuffer(BufferUsage usage, COM::Span<const std::byte> data,
                                                         uint32_t stride) noexcept = 0;
     // Packs caller-cooked Render::Meshlet records into the renderer's private GPU
     // meshlet storage layout. Cooking stays above the engine; the device only
     // validates, packs, and uploads the storage buffer.
-    [[nodiscard]] virtual Result<BufferID> CreateMeshletBuffer(Span<const Render::Meshlet> meshlets) noexcept = 0;
+    [[nodiscard]] virtual COM::Result<BufferID> CreateMeshletBuffer(COM::Span<const Render::Meshlet> meshlets) noexcept = 0;
     virtual void                           DestroyBuffer(BufferID handle) noexcept = 0;
-    virtual Result<void>                   UpdateBuffer(BufferID handle, Span<const std::byte> data) noexcept = 0;
+    virtual COM::Result<void>                   UpdateBuffer(BufferID handle, COM::Span<const std::byte> data) noexcept = 0;
 
     // Supported chain: Texture2DCreateInfo (RGBA8_SRGB, RGBA8_UNorm, RGBA16F,
     // RGBA32F). Callers normally use the inline contiguous_range or struct
     // CreateTexture bridges below.
-    [[nodiscard]] virtual Result<TextureID> CreateTexture(const ChainInNode* chain) noexcept = 0;
+    [[nodiscard]] virtual COM::Result<TextureID> CreateTexture(const COM::ChainInNode* chain) noexcept = 0;
     virtual void                            UnloadTexture(TextureID handle) noexcept         = 0;
 
     // Material lifecycle: builds and stores GPU pipelines behind an opaque
@@ -117,43 +117,43 @@ struct IGraphicsDevice : IObject {
     // updates a caller-chosen MaterialID from the same slices. GetMaterial
     // returns the core MaterialConfig; AcquireMaterialView returns a refcounted
     // IMaterialView exposing every PBR extension slice and sampler/UV override.
-    virtual Result<MaterialID>                   CreateMaterial(const ChainInNode* descChain) noexcept = 0;
-    virtual Result<void>                         RegisterMaterial(MaterialID id, const ChainInNode* descChain) noexcept = 0;
-    [[nodiscard]] virtual Result<MaterialConfig> GetMaterial(MaterialID id) const noexcept = 0;
-    [[nodiscard]] virtual Result<IMaterialView*> AcquireMaterialView(MaterialID id) const noexcept = 0;
+    virtual COM::Result<MaterialID>                   CreateMaterial(const COM::ChainInNode* descChain) noexcept = 0;
+    virtual COM::Result<void>                         RegisterMaterial(MaterialID id, const COM::ChainInNode* descChain) noexcept = 0;
+    [[nodiscard]] virtual COM::Result<MaterialConfig> GetMaterial(MaterialID id) const noexcept = 0;
+    [[nodiscard]] virtual COM::Result<IMaterialView*> AcquireMaterialView(MaterialID id) const noexcept = 0;
     virtual void                                 UnregisterMaterial(MaterialID id) noexcept = 0;
 
     // An acceleration structure over buffers the caller already owns. The
     // device builds no geometry: it traces the triangle list it is handed, so
     // an unindexed mesh passes an invalid `indices` with indexCount 0.
-    virtual Result<void> BuildBufferBLAS(
+    virtual COM::Result<void> BuildBufferBLAS(
         BufferID positions, uint32_t vertexCount, BufferID indices, uint32_t indexCount
     ) noexcept = 0;
 
     // Allocations share the renderer-owned joint palette.
     // Exhaustion fails without wrapping; release ranges with FreeJoints when no
     // live component or asset references them.
-    virtual Result<uint32_t> AllocateJoints(uint32_t count) noexcept = 0;
-    virtual Result<void>     RetainJoints(uint32_t offset) noexcept = 0;
+    virtual COM::Result<uint32_t> AllocateJoints(uint32_t count) noexcept = 0;
+    virtual COM::Result<void>     RetainJoints(uint32_t offset) noexcept = 0;
     virtual void             FreeJoints(uint32_t offset, uint32_t count) noexcept = 0;
-    virtual Result<void>     UpdateJointMatrices(uint32_t offset, Span<const Mat4x4> matrices) noexcept = 0;
+    virtual COM::Result<void>     UpdateJointMatrices(uint32_t offset, COM::Span<const Mat4x4> matrices) noexcept = 0;
     // Morph delta offsets and counts are indexed in vec4 slots (deltas.size() / 4).
-    virtual Result<uint32_t> AllocateMorphDeltas(Span<const float> deltas) noexcept = 0;
+    virtual COM::Result<uint32_t> AllocateMorphDeltas(COM::Span<const float> deltas) noexcept = 0;
     virtual void             FreeMorphDeltas(uint32_t offset, uint32_t count) noexcept = 0;
     // Supported chain: TextureCubeCreateInfo.
-    virtual Result<TextureID>               CreateTextureCube(const ChainInNode* chain) noexcept                 = 0;
+    virtual COM::Result<TextureID>               CreateTextureCube(const COM::ChainInNode* chain) noexcept                 = 0;
     // Supported formats: TextureFormat::RGBA8_UNorm (SDR) and TextureFormat::RGBA16F (HDR).
-    [[nodiscard]] virtual Result<TextureID> CreateRenderTexture(Extent2D extent, TextureFormat format) noexcept  = 0;
+    [[nodiscard]] virtual COM::Result<TextureID> CreateRenderTexture(Extent2D extent, TextureFormat format) noexcept  = 0;
     virtual void                            DestroyRenderTexture(TextureID texture) noexcept                     = 0;
     // Supported chain: EnvironmentRadianceInfo.
-    virtual Result<void>                    SetEnvironmentRadiance(const ChainInNode* chain) noexcept            = 0;
-    virtual Result<void>                    ClearEnvironmentRadiance() noexcept                                  = 0;
+    virtual COM::Result<void>                    SetEnvironmentRadiance(const COM::ChainInNode* chain) noexcept            = 0;
+    virtual COM::Result<void>                    ClearEnvironmentRadiance() noexcept                                  = 0;
 
     // Captures the last rendered frame into an engine-owned refcounted snapshot
     // (one GPU readback, carrying both CaptureInfo metadata and RGBA/HDR bytes).
-    [[nodiscard]] virtual Result<ICapturedFrame*> AcquireCapturedFrame() noexcept = 0;
+    [[nodiscard]] virtual COM::Result<ICapturedFrame*> AcquireCapturedFrame() noexcept = 0;
 
-    [[nodiscard]] virtual Option<float> PacedDeltaTime() const noexcept = 0;
+    [[nodiscard]] virtual COM::Option<float> PacedDeltaTime() const noexcept = 0;
 
     // --- Inline bridge: compiled in the consumer's TU, never on the wire -----
 
@@ -170,17 +170,17 @@ struct IGraphicsDevice : IObject {
             }
         };
         (appendSlice(slices), ...);
-        ApplySettings(Span<const SettingEntry> {entries.data(), entries.size()});
+        ApplySettings(COM::Span<const SettingEntry> {entries.data(), entries.size()});
     }
 
     template <GraphicsSettingsSlice Slice = GraphicsSettings>
     [[nodiscard]] auto Settings() const noexcept -> Slice {
         Slice                               out {};
-        const Ref<IArrayView<SettingEntry>> snapshot = SnapshotSettingsView();
+        const COM::Ref<COM::IArrayView<SettingEntry>> snapshot = SnapshotSettingsView();
         if (!snapshot) {
             return out;
         }
-        const Span<const SettingEntry> items = snapshot->Items();
+        const COM::Span<const SettingEntry> items = snapshot->Items();
         if (!items.empty()) {
             (void)UnpackSliceSettings(out, std::span<const SettingEntry>(items.data, items.size));
         }
@@ -209,62 +209,62 @@ struct IGraphicsDevice : IObject {
             }
         }
         if (changedCount > 0) {
-            ApplySettings(Span<const SettingEntry> {changed.data(), changedCount});
+            ApplySettings(COM::Span<const SettingEntry> {changed.data(), changedCount});
         }
     }
 
-    [[nodiscard]] auto SnapshotSettingsView() const noexcept -> Ref<IArrayView<SettingEntry>> {
-        return AdoptArrayView<SettingEntry>(ReadSettingsSnapshot());
+    [[nodiscard]] auto SnapshotSettingsView() const noexcept -> COM::Ref<COM::IArrayView<SettingEntry>> {
+        return COM::AdoptArrayView<SettingEntry>(ReadSettingsSnapshot());
     }
 
-    [[nodiscard]] auto PipelineBinaryData() const -> std::expected<std::vector<uint8_t>, Error> {
-        return CollectArrayView<uint8_t>(ReadPipelineBinaryData());
-    }
-
-    template <MaterialDescriptorSlice... Slices>
-        requires(sizeof...(Slices) >= 1)
-    [[nodiscard]] auto CreateMaterial(const Slices&... slices) noexcept -> Result<MaterialID> {
-        return CreateMaterial(InChain(slices...));
+    [[nodiscard]] auto PipelineBinaryData() const -> std::expected<std::vector<uint8_t>, COM::Error> {
+        return COM::CollectArrayView<uint8_t>(ReadPipelineBinaryData());
     }
 
     template <MaterialDescriptorSlice... Slices>
         requires(sizeof...(Slices) >= 1)
-    auto RegisterMaterial(MaterialID id, const Slices&... slices) noexcept -> Result<void> {
-        return RegisterMaterial(id, InChain(slices...));
+    [[nodiscard]] auto CreateMaterial(const Slices&... slices) noexcept -> COM::Result<MaterialID> {
+        return CreateMaterial(COM::InChain(slices...));
     }
 
-    [[nodiscard]] auto InspectMaterial(MaterialID id) const noexcept -> std::expected<Ref<IMaterialView>, Error> {
-        const Result<IMaterialView*> inspected = AcquireMaterialView(id);
+    template <MaterialDescriptorSlice... Slices>
+        requires(sizeof...(Slices) >= 1)
+    auto RegisterMaterial(MaterialID id, const Slices&... slices) noexcept -> COM::Result<void> {
+        return RegisterMaterial(id, COM::InChain(slices...));
+    }
+
+    [[nodiscard]] auto InspectMaterial(MaterialID id) const noexcept -> std::expected<COM::Ref<IMaterialView>, COM::Error> {
+        const COM::Result<IMaterialView*> inspected = AcquireMaterialView(id);
         if (!inspected.HasValue()) return std::unexpected(inspected.Error());
-        if (inspected.Value() == nullptr) return std::unexpected(Error::NullArgument);
-        return Ref<IMaterialView>::Adopt(inspected.Value());
+        if (inspected.Value() == nullptr) return std::unexpected(COM::Error::NullArgument);
+        return COM::Ref<IMaterialView>::Adopt(inspected.Value());
     }
 
-    [[nodiscard]] auto CaptureFrame() noexcept -> std::expected<Ref<ICapturedFrame>, Error> {
-        const Result<ICapturedFrame*> captured = AcquireCapturedFrame();
+    [[nodiscard]] auto CaptureFrame() noexcept -> std::expected<COM::Ref<ICapturedFrame>, COM::Error> {
+        const COM::Result<ICapturedFrame*> captured = AcquireCapturedFrame();
         if (!captured.HasValue()) return std::unexpected(captured.Error());
-        if (captured.Value() == nullptr) return std::unexpected(Error::NullArgument);
-        return Ref<ICapturedFrame>::Adopt(captured.Value());
+        if (captured.Value() == nullptr) return std::unexpected(COM::Error::NullArgument);
+        return COM::Ref<ICapturedFrame>::Adopt(captured.Value());
     }
 
     template <std::ranges::contiguous_range R>
         requires std::is_trivially_copyable_v<std::ranges::range_value_t<R>>
-    [[nodiscard]] auto CreateBuffer(BufferUsage usage, const R& elements) noexcept -> Result<BufferID> {
+    [[nodiscard]] auto CreateBuffer(BufferUsage usage, const R& elements) noexcept -> COM::Result<BufferID> {
         using Elem       = std::remove_cv_t<std::ranges::range_value_t<R>>;
         const auto bytes = std::as_bytes(std::span {std::ranges::data(elements), std::ranges::size(elements)});
-        return CreateBuffer(usage, Span<const std::byte>(bytes.data(), bytes.size()), static_cast<uint32_t>(sizeof(Elem)));
+        return CreateBuffer(usage, COM::Span<const std::byte>(bytes.data(), bytes.size()), static_cast<uint32_t>(sizeof(Elem)));
     }
 
     template <std::ranges::contiguous_range R>
         requires std::is_trivially_copyable_v<std::ranges::range_value_t<R>> &&
-                 (!std::same_as<std::remove_cvref_t<R>, Span<const std::byte>>)
-    auto UpdateBuffer(BufferID handle, const R& elements) noexcept -> Result<void> {
+                 (!std::same_as<std::remove_cvref_t<R>, COM::Span<const std::byte>>)
+    auto UpdateBuffer(BufferID handle, const R& elements) noexcept -> COM::Result<void> {
         const auto bytes = std::as_bytes(std::span {std::ranges::data(elements), std::ranges::size(elements)});
-        return UpdateBuffer(handle, Span<const std::byte>(bytes.data(), bytes.size()));
+        return UpdateBuffer(handle, COM::Span<const std::byte>(bytes.data(), bytes.size()));
     }
 
-    [[nodiscard]] auto CreateTexture(const Texture2DCreateInfo& info) noexcept -> Result<TextureID> {
-        return CreateTexture(InChain(info));
+    [[nodiscard]] auto CreateTexture(const Texture2DCreateInfo& info) noexcept -> COM::Result<TextureID> {
+        return CreateTexture(COM::InChain(info));
     }
 
     template <std::ranges::contiguous_range R>
@@ -274,35 +274,39 @@ struct IGraphicsDevice : IObject {
         const R&      pixels,
         TextureFormat format = DefaultTextureFormat<std::ranges::range_value_t<R>>(),
         MipMode       mips   = MipMode::Generate
-    ) noexcept -> Result<TextureID> {
+    ) noexcept -> COM::Result<TextureID> {
         const auto packed = TemplatedDetail::PackTexture2D(extent, pixels, format, mips);
         if (!packed.HasValue()) return packed.Error();
-        return CreateTexture(InChain(packed.Value()));
+        return CreateTexture(COM::InChain(packed.Value()));
     }
 
     template <std::ranges::contiguous_range R>
         requires TexturePixelElement<std::ranges::range_value_t<R>>
-    [[nodiscard]] auto CreateTexture(Extent2D extent, const R& pixels, MipMode mips) noexcept -> Result<TextureID> {
+    [[nodiscard]] auto CreateTexture(Extent2D extent, const R& pixels, MipMode mips) noexcept -> COM::Result<TextureID> {
         return CreateTexture(extent, pixels, DefaultTextureFormat<std::ranges::range_value_t<R>>(), mips);
     }
 
-    [[nodiscard]] auto CreateTextureCube(const TextureCubeCreateInfo& info) noexcept -> Result<TextureID> {
-        return CreateTextureCube(InChain(info));
+    [[nodiscard]] auto CreateTextureCube(const TextureCubeCreateInfo& info) noexcept -> COM::Result<TextureID> {
+        return CreateTextureCube(COM::InChain(info));
     }
 
-    [[nodiscard]] auto CreateRenderTexture(Extent2D extent) noexcept -> Result<TextureID> {
+    [[nodiscard]] auto CreateRenderTexture(Extent2D extent) noexcept -> COM::Result<TextureID> {
         return CreateRenderTexture(extent, TextureFormat::RGBA8_UNorm);
     }
 
-    auto SetEnvironmentRadiance(const EnvironmentRadianceInfo& info) noexcept -> Result<void> {
-        return SetEnvironmentRadiance(InChain(info));
+    auto SetEnvironmentRadiance(const EnvironmentRadianceInfo& info) noexcept -> COM::Result<void> {
+        return SetEnvironmentRadiance(COM::InChain(info));
     }
 
 protected:
     ~IGraphicsDevice() = default;
 };
 
-static_assert(AuditInterfaceABI<IGraphicsDevice>(), "IGraphicsDevice violates the COM ABI rules.");
+static_assert(COM::AuditInterfaceABI<IGraphicsDevice>(), "IGraphicsDevice violates the COM ABI rules.");
+
+} // namespace ZHLN
+
+namespace ZHLN::COM {
 
 template <>
 struct InterfaceContract<IGraphicsDevice> {

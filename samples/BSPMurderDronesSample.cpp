@@ -182,7 +182,7 @@ float g_frameDt = 0.0f;
 // session that never presses F3 never builds the benchmark's world.
 ZHLN::Bench::Viewer* g_benchmarkViewer = nullptr;
 
-void SetMouseCaptured(ZHLN::COM::IEngine& engine, bool captured) {
+void SetMouseCaptured(ZHLN::IEngine& engine, bool captured) {
     g_mouseCaptured = captured;
     engine.CaptureMouse(engine.PrimaryWindow(), captured);
 }
@@ -199,7 +199,7 @@ void SetMouseCaptured(ZHLN::COM::IEngine& engine, bool captured) {
 // classname/targetname the interaction layer dispatches on, then the ECS name,
 // then the raw entity id -- the same ladder InteractionSystem's own debug aid
 // uses, so a name here means the same thing it means there.
-[[nodiscard]] auto PickLabel(ZHLN::COM::IEntities& reg, ZHLN::Entity e) -> std::string {
+[[nodiscard]] auto PickLabel(ZHLN::IEntities& reg, ZHLN::Entity e) -> std::string {
     if (const auto meta = reg.Get<ZHLN::Interaction::BSPEntityMetadataComponent>(e)) {
         if (!meta->className.empty()) {
             return std::string(meta->className.c_str()) + (meta->targetName.empty() ? std::string {} : (" '" + std::string(meta->targetName.c_str()) + "'"));
@@ -216,7 +216,7 @@ void SetMouseCaptured(ZHLN::COM::IEngine& engine, bool captured) {
 // literally what you would bump into. PhysicsContext::Raycast returns an empty
 // result while the world is stepping, which is why this runs after Tick rather
 // than from inside a frame step.
-void UpdateCrosshairPick(ZHLN::COM::IEngine& engine) {
+void UpdateCrosshairPick(ZHLN::IEngine& engine) {
     g_pick = CrosshairPick {};
 
     auto&              reg    = *engine.Entities();
@@ -280,7 +280,7 @@ void UpdateCrosshairPick(ZHLN::COM::IEngine& engine) {
 //
 // The host submits copied draw streams explicitly through GraphicsDevice.
 
-void DrawCrosshairHUD(ZHLN::COM::IEngine& engine, ZHLN::GUI::Context& hudGui, ZHLN::HostUI& hostUI) {
+void DrawCrosshairHUD(ZHLN::IEngine& engine, ZHLN::GUI::Context& hudGui, ZHLN::HostUI& hostUI) {
     hudGui.SetFontAtlas(hostUI.GetFontAtlas());
     ZHLN::GUI::Frame ui = hudGui.BeginFrame(hostUI.ConsumeInput(g_frameDt));
 
@@ -412,7 +412,7 @@ std::vector<ZHLN::Entity>       g_playerRigParts;
 const ZHLN::BSP::Map*        g_rigCubeMap = nullptr;
 ZHLN::BSP::ImportOptions        g_rigImportOpts {};
 
-void UpdatePlayerRigAmbientCube(ZHLN::COM::IEngine& engine) {
+void UpdatePlayerRigAmbientCube(ZHLN::IEngine& engine) {
     if (g_rigCubeMap == nullptr || g_player == ZHLN::Entity {} || g_playerRigParts.empty()) {
         return;
     }
@@ -706,7 +706,7 @@ ProceduralViewState g_view;
 }
 
 void CollectFirstPersonHeadMeshes(
-    ZHLN::COM::IEntities&                registry,
+    ZHLN::IEntities&                registry,
     const ZHLN::GLTF::Document&   prefab,
     std::span<const ZHLN::Entity> visualParts,
     ProceduralViewState&          state
@@ -745,7 +745,7 @@ void CollectFirstPersonHeadMeshes(
 }
 
 /** Turns the sample's first-person head/hair hiding on or off for the collected parts. */
-void SetHeadMeshesHidden(ZHLN::COM::IEntities& registry, const ProceduralViewState& state, bool hidden) {
+void SetHeadMeshesHidden(ZHLN::IEntities& registry, const ProceduralViewState& state, bool hidden) {
     for (const HiddenHeadMesh& headMesh: state.headMeshes) {
         registry.Patch<ZHLN::Components::MeshComponent>(headMesh.entity, [&](auto& mesh) {
             mesh.flags = hidden ? headMesh.originalFlags | ZHLN::DrawFlags::Hidden : headMesh.originalFlags;
@@ -764,7 +764,7 @@ void SetHeadMeshesHidden(ZHLN::COM::IEntities& registry, const ProceduralViewSta
  * against; the prefab's own container root is despawned.
  */
 auto AttachCharacterRig(
-    ZHLN::COM::IEngine&                      engine,
+    ZHLN::IEngine&                      engine,
     ZHLN::Entity                       player,
     std::string_view                   glbPath,
     const std::optional<ZHLN::GLTF::Document>& prefab,
@@ -825,18 +825,18 @@ auto AttachCharacterRig(
     firstPerson.hideHead       = true;
     firstPerson.hideHair       = true;
 
-    ZHLN::COM::Log(engine.Logger(), "Pose interpolation: {} (stiffness={}, damping factor={}, bicubic tension={}).", useBicubic ? "bicubic" : "spring-damper", animationConfig.springStiffness, animationConfig.springDampingFactor, animationConfig.bicubicTension);
-    ZHLN::COM::Log(engine.Logger(), "Procedural layers: gait={}, gravity bounce={}, leg IK={}, acceleration tilt={}, upper body={}, secondary motion={}.", animationConfig.enableGait, animationConfig.enableGravityBounce, animationConfig.enableLegIK, animationConfig.enableAccelerationTilt, animationConfig.enableUpperBody, animationConfig.enableSecondaryMotion);
-    ZHLN::COM::Log(engine.Logger(), "Leg IK weight={}; authored X/Z=true; world lock={}; max height correction={}; pelvis-drop weight={}.", animationConfig.enableLegIK ? animationConfig.legIKWeight : 0.0f, animationConfig.worldLockFeet, animationConfig.maxFootHeightCorrection, animationConfig.pelvisDropWeight);
-    ZHLN::COM::Log(engine.Logger(), "IK limits: extension={}, body tilt={} deg, ankle sideways={} deg, ankle forward={} deg.", animationConfig.maxLegExtension, animationConfig.maxIKBodyTiltDegrees, animationConfig.maxAnkleSidewaysDegrees, animationConfig.maxAnkleForwardDegrees);
+    ZHLN::Log(engine.Logger(), "Pose interpolation: {} (stiffness={}, damping factor={}, bicubic tension={}).", useBicubic ? "bicubic" : "spring-damper", animationConfig.springStiffness, animationConfig.springDampingFactor, animationConfig.bicubicTension);
+    ZHLN::Log(engine.Logger(), "Procedural layers: gait={}, gravity bounce={}, leg IK={}, acceleration tilt={}, upper body={}, secondary motion={}.", animationConfig.enableGait, animationConfig.enableGravityBounce, animationConfig.enableLegIK, animationConfig.enableAccelerationTilt, animationConfig.enableUpperBody, animationConfig.enableSecondaryMotion);
+    ZHLN::Log(engine.Logger(), "Leg IK weight={}; authored X/Z=true; world lock={}; max height correction={}; pelvis-drop weight={}.", animationConfig.enableLegIK ? animationConfig.legIKWeight : 0.0f, animationConfig.worldLockFeet, animationConfig.maxFootHeightCorrection, animationConfig.pelvisDropWeight);
+    ZHLN::Log(engine.Logger(), "IK limits: extension={}, body tilt={} deg, ankle sideways={} deg, ankle forward={} deg.", animationConfig.maxLegExtension, animationConfig.maxIKBodyTiltDegrees, animationConfig.maxAnkleSidewaysDegrees, animationConfig.maxAnkleForwardDegrees);
     if (animationConfig.authoredPoseOnly) {
-        ZHLN::COM::Log(engine.Logger(), "Authored-pose-only isolation enabled; all procedural layers are bypassed.");
+        ZHLN::Log(engine.Logger(), "Authored-pose-only isolation enabled; all procedural layers are bypassed.");
     } else if (!animationConfig.enableLegIK) {
-        ZHLN::COM::Log(engine.Logger(), "Leg IK disabled; gait/keyframe layers remain active.");
+        ZHLN::Log(engine.Logger(), "Leg IK disabled; gait/keyframe layers remain active.");
     }
 
     if (prefab) {
-        ZHLN::COM::Log(engine.Logger(), "GLB model '{}' loaded successfully. Instantiating visual parts...", glbPath);
+        ZHLN::Log(engine.Logger(), "GLB model '{}' loaded successfully. Instantiating visual parts...", glbPath);
 
         int32_t idleTrack = rigInfo ? ZHLN::FindAnimationTrack(*rigInfo, "idle") : -1;
         if (idleTrack < 0 && !prefab->animations.empty()) {
@@ -846,17 +846,17 @@ auto AttachCharacterRig(
         const int32_t runTrack  = rigInfo ? ZHLN::FindAnimationTrack(*rigInfo, "run") : -1;
         if (idleTrack >= 0) {
             const auto& clip = prefab->animations[static_cast<size_t>(idleTrack)];
-            ZHLN::COM::Log(engine.Logger(), "Selected idle track {}: '{}' (duration={}, channels={}).", idleTrack, std::string_view(clip.name), clip.duration, clip.channels.size());
-            ZHLN::COM::Log(engine.Logger(), "Locomotion tracks: idle={}, walk={}, run={}.", idleTrack, walkTrack, runTrack);
+            ZHLN::Log(engine.Logger(), "Selected idle track {}: '{}' (duration={}, channels={}).", idleTrack, std::string_view(clip.name), clip.duration, clip.channels.size());
+            ZHLN::Log(engine.Logger(), "Locomotion tracks: idle={}, walk={}, run={}.", idleTrack, walkTrack, runTrack);
         } else {
-            ZHLN::COM::LoggerView{engine.Logger()}.Warn("'{}' contains no authored animation track; bind pose will be shown.", glbPath);
+            ZHLN::LoggerView{engine.Logger()}.Warn("'{}' contains no authored animation track; bind pose will be shown.", glbPath);
         }
 
         // Instantiate the visual hierarchy without physics colliders. A prefab
         // can emit one root, one entity per part, and at most one emissive VPL
         // per part. Size the output dynamically: InstantiatePrefab returns the
         // total number spawned even when the caller's output span is smaller.
-        const std::vector<ZHLN::Entity> parts = ZHLN::Assets::EnsureAssetLibrary(engine)->Instantiate(prefabHash, ZHLN::COM::PrefabSpawnFlags::Animate);
+        const std::vector<ZHLN::Entity> parts = ZHLN::Assets::EnsureAssetLibrary(engine)->Instantiate(prefabHash, ZHLN::PrefabSpawnFlags::Animate);
         const auto writtenCount = static_cast<uint32_t>(parts.size());
 
         // Re-parent every returned visual mesh part directly under the player
@@ -897,7 +897,7 @@ auto AttachCharacterRig(
             std::move(locomotion), std::move(hair), std::move(lookAt), animationConfig, std::move(firstPerson)
         );
     } else {
-        ZHLN::COM::LoggerView{engine.Logger()}.Warn("'{}' not found; falling back to the in-memory procedural rig.", glbPath);
+        ZHLN::LoggerView{engine.Logger()}.Warn("'{}' not found; falling back to the in-memory procedural rig.", glbPath);
 
         ZHLN::RigBoneMap proceduralRig {};
         ZHLN::BuildStandardProceduralRig(proceduralRig);
@@ -926,7 +926,7 @@ auto AttachCharacterRig(
  * hidden" can never disagree -- SetHeadMeshesHidden is idempotent, and calling
  * this twice with the same value is harmless.
  */
-void SetFirstPersonView(ZHLN::COM::IEngine& engine, bool enabled) {
+void SetFirstPersonView(ZHLN::IEngine& engine, bool enabled) {
     auto& entities = *engine.Entities();
     if (g_player == ZHLN::Entity {} || !entities.IsAlive(g_player)) {
         return;
@@ -948,7 +948,7 @@ void SetFirstPersonView(ZHLN::COM::IEngine& engine, bool enabled) {
  * (extensions/Camera) tracks the character, the head is visible again, and the
  * autonomous look-at layer is restored so the rig's gaze follows the aim.
  */
-void ApplyProceduralView(ZHLN::COM::IEngine& engine, bool firstPerson) {
+void ApplyProceduralView(ZHLN::IEngine& engine, bool firstPerson) {
     auto& registry = *engine.Entities();
     if (g_player == ZHLN::Entity {} || !registry.IsAlive(g_player)) {
         return;
@@ -1011,11 +1011,11 @@ void ApplyProceduralView(ZHLN::COM::IEngine& engine, bool firstPerson) {
     }
 
     g_view.firstPerson = firstPerson;
-    ZHLN::COM::Log(engine.Logger(), "Character view: {}.", firstPerson ? "FIRST PERSON / FREE LOOK, HEAD HIDDEN" : "THIRD PERSON / PROCEDURAL ORBIT (hold RMB to orbit, T returns to the eye)");
+    ZHLN::Log(engine.Logger(), "Character view: {}.", firstPerson ? "FIRST PERSON / FREE LOOK, HEAD HIDDEN" : "THIRD PERSON / PROCEDURAL ORBIT (hold RMB to orbit, T returns to the eye)");
 }
 
 /** Adopts whatever is currently driving the camera as the sample's own look. */
-void SyncViewLookFromCamera(ZHLN::COM::IEntities& registry, ZHLN::Entity camEnt) {
+void SyncViewLookFromCamera(ZHLN::IEntities& registry, ZHLN::Entity camEnt) {
     if (const auto camera = registry.Get<ZHLN::Components::CameraComponent>(camEnt); camera) {
         g_view.yaw = camera->camera.yaw.value;
         // The first-person clamp is far wider than anything the sample can
@@ -1038,7 +1038,7 @@ void SyncViewLookFromCamera(ZHLN::COM::IEntities& registry, ZHLN::Entity camEnt)
 // Simulation phase, and this step has to put the player's own look back before
 // the matrices are projected -- otherwise the view would sit wherever the body
 // happens to be facing.
-void FirstPersonCameraStep(ZHLN::COM::IEngine& engine) {
+void FirstPersonCameraStep(ZHLN::IEngine& engine) {
     if (g_player == ZHLN::Entity {}) {
         return;
     }
@@ -1197,7 +1197,7 @@ struct VoidPropTracker {
         armed = true;
     }
 
-    void Poll(ZHLN::COM::IEntities& reg) {
+    void Poll(ZHLN::IEntities& reg) {
         if (!armed) return;
         for (const ZHLN::Entity e : reg.EntitiesWith<ZHLN::Components::DynamicBodyComponent>()) {
             if (reported.contains(e.index)) continue;
@@ -1309,7 +1309,7 @@ auto main(int argc, char* argv[]) -> int {
 
     // 4. Initialize Engine
     ZHLN::Platform::Init();
-    auto engineRes = ZHLN::COM::CreateEngine(engineConfig);
+    auto engineRes = ZHLN::CreateEngine(engineConfig);
     if (!engineRes) {
         std::println(stderr, "[BSPSample] Failed to initialize Engine: {}", engineRes.error());
         return EXIT_FAILURE;
@@ -1534,7 +1534,7 @@ auto main(int argc, char* argv[]) -> int {
         AttachCharacterRig(*engine, g_player, rigPath, rigDoc, rigInfo, rigAsset.hash, g_view, characterHeight);
         ApplyProceduralView(*engine, g_view.firstPerson);
 
-        ZHLN::COM::Log(engine->Logger(),
+        ZHLN::Log(engine->Logger(),
             "Spawned procedural character ({}) at ({:.2f}, {:.2f}, {:.2f})",
             hasPlayerStart ? "info_player_start" : "fallback view position", spawnCenter.x, spawnCenter.y, spawnCenter.z);
     }
@@ -1622,12 +1622,12 @@ auto main(int argc, char* argv[]) -> int {
             const bool pickKeyDown = input.KeyDown(ZHLN::KeyCode::F, ZHLN::kPrimarySeat);
             if (pickKeyDown && !pickKeyWasDown) {
                 if (g_pick.hasHit) {
-                    ZHLN::COM::Log(engine->Logger(),
+                    ZHLN::Log(engine->Logger(),
                         "CROSSHAIR hit '{}' at {:.2f} m -- pos ({:.2f}, {:.2f}, {:.2f})  normal ({:.2f}, {:.2f}, {:.2f})  body {}",
                         g_pick.label, g_pick.distance, g_pick.position.x, g_pick.position.y, g_pick.position.z,
                         g_pick.normal.x, g_pick.normal.y, g_pick.normal.z, g_pick.bodyIndex);
                 } else {
-                    ZHLN::COM::Log(engine->Logger(), "CROSSHAIR no hit within {:.1f} m.", kPickDistance);
+                    ZHLN::Log(engine->Logger(), "CROSSHAIR no hit within {:.1f} m.", kPickDistance);
                 }
             }
             pickKeyWasDown = pickKeyDown;
@@ -1683,6 +1683,6 @@ auto main(int argc, char* argv[]) -> int {
     for (ZHLN::TextureID tex : ownedTextures) {
         if (tex != ZHLN::TextureID {}) engine->Graphics()->UnloadTexture(tex);
     }
-    ZHLN::COM::Log(engine->Logger(), "Exiting cleanly.");
+    ZHLN::Log(engine->Logger(), "Exiting cleanly.");
     return EXIT_SUCCESS;
 }

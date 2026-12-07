@@ -10,12 +10,12 @@
 #include <cmath>
 
 namespace ZHLN::CameraRig {
-auto ReadInput(const COM::IActionContext& input) -> InputSnapshot {
+auto ReadInput(const IActionContext& input) -> InputSnapshot {
     return {
         .look = input.MouseDelta(kPrimarySeat), .wheel = input.MouseWheel(kPrimarySeat), .lookButton = input.MouseButtonDown(MouseButton::Right, kPrimarySeat)
     };
 }
-void Apply(COM::IEntities& entities, const InputSnapshot& input, float dt) {
+void Apply(IEntities& entities, const InputSnapshot& input, float dt) {
     if (!std::isfinite(dt) || dt < 0.0f)
         return;
     for (const auto entity: entities.EntitiesWith<TargetComponent>()) {
@@ -62,7 +62,7 @@ void Apply(COM::IEntities& entities, const InputSnapshot& input, float dt) {
         cam.position = rig->smoothTargetPos - direction.Normalized() * rig->distance + rig->targetOffset;
     }
 }
-void Step(COM::IEngine& engine, float dt) {
+void Step(IEngine& engine, float dt) {
     auto&      entities = *engine.Entities();
     const auto camera   = entities.SingletonEntity<Components::MainCameraTagComponent>();
     if (camera.HasValue() && !entities.Get<Components::PendingDestroy>(camera.Value()) && !entities.Get<TargetComponent>(camera.Value()))

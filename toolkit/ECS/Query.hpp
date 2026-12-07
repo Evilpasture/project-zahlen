@@ -37,7 +37,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 
 namespace TemplatedDetail {
 
@@ -48,10 +48,10 @@ struct QueryParamInfo {
     using Reference                = std::conditional_t<isConst, const Bare&, Bare&>;
     using Pointer                  = std::conditional_t<isConst, const Bare*, Bare*>;
 
-    static_assert(Component<Bare>, "COM::Query component type must be standard-layout and trivially copyable.");
+    static_assert(FixedComponent<Bare>, "Query component type must be standard-layout and trivially copyable.");
     static_assert(
         !std::is_pointer_v<Bare> && !std::is_rvalue_reference_v<Param>,
-        "COM::Query parameters must be value or lvalue reference types (e.g. const A&, B&)."
+        "Query parameters must be value or lvalue reference types (e.g. const A&, B&)."
     );
 };
 
@@ -93,7 +93,7 @@ class Query {
 
     static_assert(
         !TemplatedDetail::QueryHasConflictingComponents<Params...>(),
-        "COM::Query declares conflicting writable/overlapping access to the same component type."
+        "Query declares conflicting writable/overlapping access to the same component type."
     );
 
     constexpr Query() noexcept = default;
@@ -102,9 +102,9 @@ class Query {
 
     // Borrows slices from `entities` using `Slice`. Valid until the next
     // structural ECS mutation (Create/Attach/Detach/Despawn).
-    [[nodiscard]] static auto From(const IEntities& entities) noexcept -> Result<Query> {
+    [[nodiscard]] static auto From(const IEntities& entities) noexcept -> COM::Result<Query> {
         std::array<ComponentSlice, kComponentCount> slices {};
-        Error                                       firstError = Error::InvalidArgument;
+        COM::Error                                       firstError = COM::Error::InvalidArgument;
         bool                                        ok         = true;
         auto borrowOne = [&]<std::size_t I>() noexcept {
             if (!ok) {
@@ -130,7 +130,7 @@ class Query {
         return Query(slices);
     }
 
-    [[nodiscard]] static auto FromSliceSpan(Span<const ComponentSlice> span, std::size_t offset = 0) noexcept -> Query {
+    [[nodiscard]] static auto FromSliceSpan(COM::Span<const ComponentSlice> span, std::size_t offset = 0) noexcept -> Query {
         std::array<ComponentSlice, kComponentCount> slices {};
         if (span.data != nullptr && offset + kComponentCount <= span.size) {
             for (std::size_t i = 0; i < kComponentCount; ++i) {
@@ -204,4 +204,4 @@ class Query {
     std::array<ComponentSlice, kComponentCount> _slices {};
 };
 
-} // namespace ZHLN::COM
+} // namespace ZHLN

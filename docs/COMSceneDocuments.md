@@ -7,7 +7,7 @@ The package owns scene storage, instantiation, validation, and extraction.
 
 ## COM path
 
-`Instantiate` accepts either `COM::IEngine&` or the four explicit capabilities:
+`Instantiate` accepts either `IEngine&` or the four explicit capabilities:
 IEntities, IAssetLibrary, IGraphicsDevice and ISimulation. No Registry, native
 Engine, ModelPrefab, renderer or importer callback is exposed by this path.
 The library's STL return values remain consumer-side C++ objects. COM signatures
@@ -24,7 +24,7 @@ auto document = ZHLN::Tools::ReadSceneDocument(scenePath); // optional tools lib
 if (!document) return;
 // Host policy here: prepare each Prefab source through glTF/BSP capabilities,
 // retaining its Document + owning Asset as appropriate. No implicit import.
-auto assets = engine.Services()->Query<ZHLN::COM::IAssetLibrary>();
+auto assets = engine.Services()->Query<ZHLN::IAssetLibrary>();
 if (!ZHLN::Scene::Validate(assets.Get(), *document)) return;
 engine.ClearScene();
 auto instance = ZHLN::Scene::Instantiate(engine, *document);
@@ -34,7 +34,7 @@ auto saved = ZHLN::Scene::Extract(engine);
 ```
 
 Boxes and planes are spawned through `ZHLN::SceneSpawn`
-(`<SceneSpawn/SceneSpawn.hpp>`) backed by `COM::ISceneResourceCache` when
+(`<SceneSpawn/SceneSpawn.hpp>`) backed by `ISceneResourceCache` when
 `zahlen_plugin_assets` is loaded, or a caller `Graphics::ResourceScope`. Camera and environment settings
 are applied through components/graphics. Lights retain spot cones, pinned and
 baked ownership flags. Prefabs use cached identity and composable COM spawn

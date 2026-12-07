@@ -47,22 +47,22 @@ class CapturedFrameCOM final : public Implements<CapturedFrameCOM, ICapturedFram
 
 } // namespace
 
-Result<uint32_t> Engine::AllocateJoints(uint32_t count) noexcept {
+Result<uint32_t> EngineCOM::AllocateJoints(uint32_t count) noexcept {
     const auto offset = Device().AllocateJoints(count);
     if (offset == UINT32_MAX) return Error::InvalidArgument;
     return offset;
 }
 
-Result<void> Engine::RetainJoints(uint32_t offset) noexcept {
+Result<void> EngineCOM::RetainJoints(uint32_t offset) noexcept {
     return Device().RetainJoints(offset) ? Result<void>(Success) : Result<void>(Error::InvalidArgument);
 }
 
-void Engine::FreeJoints(uint32_t offset, uint32_t count) noexcept {
+void EngineCOM::FreeJoints(uint32_t offset, uint32_t count) noexcept {
     if (count == 0) return;
     Device().FreeJoints(offset, count);
 }
 
-Result<void> Engine::UpdateJointMatrices(uint32_t offset, Span<const Mat4x4> matrices) noexcept {
+Result<void> EngineCOM::UpdateJointMatrices(uint32_t offset, Span<const Mat4x4> matrices) noexcept {
     if (!Valid(matrices)) return Error::NullArgument;
     // Bounds are validated by RenderContext against its own joint buffers.
     if (matrices.size) {
@@ -71,7 +71,7 @@ Result<void> Engine::UpdateJointMatrices(uint32_t offset, Span<const Mat4x4> mat
     return Success;
 }
 
-Result<uint32_t> Engine::AllocateMorphDeltas(Span<const float> deltas) noexcept {
+Result<uint32_t> EngineCOM::AllocateMorphDeltas(Span<const float> deltas) noexcept {
     if (!Valid(deltas)) return Error::NullArgument;
     if (deltas.size == 0 || deltas.size > UINT32_MAX || deltas.size % 4 != 0) return Error::InvalidArgument;
     const auto offset = Device().AllocateMorphDeltas(deltas);
@@ -79,12 +79,12 @@ Result<uint32_t> Engine::AllocateMorphDeltas(Span<const float> deltas) noexcept 
     return offset;
 }
 
-void Engine::FreeMorphDeltas(uint32_t offset, uint32_t count) noexcept {
+void EngineCOM::FreeMorphDeltas(uint32_t offset, uint32_t count) noexcept {
     if (count == 0) return;
     Device().FreeMorphDeltas(offset, count);
 }
 
-Result<TextureID> Engine::CreateTextureCube(const ChainInNode* chain) noexcept {
+Result<TextureID> EngineCOM::CreateTextureCube(const ChainInNode* chain) noexcept {
     const auto info = ReadNode<TextureCubeCreateInfo>(chain);
     if (!info.HasValue()) return ToComError(info.Error());
     const auto& cube = info.Value();
@@ -101,22 +101,19 @@ Result<TextureID> Engine::CreateTextureCube(const ChainInNode* chain) noexcept {
     return *result;
 }
 
-Result<TextureID> Engine::CreateRenderTexture(Extent2D extent, TextureFormat format) noexcept {
+Result<TextureID> EngineCOM::CreateRenderTexture(Extent2D extent, TextureFormat format) noexcept {
     if (!extent.width || !extent.height) return Error::InvalidArgument;
-    bool hdr = false;
-    switch (format) {
-        case TextureFormat::RGBA8_UNorm: hdr = false; break;
-        case TextureFormat::RGBA16F:     hdr = true;  break;
-        default:                         return Error::InvalidArgument;
+    if (format != TextureFormat::RGBA8_UNorm && format != TextureFormat::RGBA16F) {
+        return Error::InvalidArgument;
     }
-    const auto result = Device().CreateRenderTexture(extent.width, extent.height, hdr);
+    const auto result = Device().CreateRenderTexture(extent, format);
     if (!result) return ToComError(result.error());
     return *result;
 }
 
-void Engine::DestroyRenderTexture(TextureID texture) noexcept { Device().DestroyRenderTexture(texture); }
+void EngineCOM::DestroyRenderTexture(TextureID texture) noexcept { Device().DestroyRenderTexture(texture); }
 
-Result<void> Engine::SetEnvironmentRadiance(const ChainInNode* chain) noexcept {
+Result<void> EngineCOM::SetEnvironmentRadiance(const ChainInNode* chain) noexcept {
     const auto info = ReadNode<EnvironmentRadianceInfo>(chain);
     if (!info.HasValue()) return ToComError(info.Error());
     const auto& env = info.Value();
@@ -132,13 +129,13 @@ Result<void> Engine::SetEnvironmentRadiance(const ChainInNode* chain) noexcept {
     return Success;
 }
 
-Result<void> Engine::ClearEnvironmentRadiance() noexcept {
+Result<void> EngineCOM::ClearEnvironmentRadiance() noexcept {
     const auto result = Device().SetEnvironmentRadiance({});
     if (!result) return ToComError(result.error());
     return Success;
 }
 
-Result<ICapturedFrame*> Engine::AcquireCapturedFrame() noexcept {
+Result<ICapturedFrame*> EngineCOM::AcquireCapturedFrame() noexcept {
     auto frame = Device().CaptureFrame();
     if (!frame) return ToComError(frame.error());
     auto* obj = new (std::nothrow) CapturedFrameCOM(std::move(*frame));
@@ -147,23 +144,23 @@ Result<ICapturedFrame*> Engine::AcquireCapturedFrame() noexcept {
 }
 
 // -------------------------------------------------------- IGraphicsDevice
-void Engine::SetResolution(Extent2D resolution) noexcept {
+void EngineCOM::SetResolution(Extent2D resolution) noexcept {
     Device().SetResolution(resolution);
 }
 
-void Engine::SetViewport(ViewportRect viewport) noexcept {
+void EngineCOM::SetViewport(ViewportRect viewport) noexcept {
     Device().SetViewport(viewport);
 }
 
-ViewportRect Engine::Viewport() const noexcept {
+ViewportRect EngineCOM::Viewport() const noexcept {
     return Device().GetViewport();
 }
 
-uint32_t Engine::FrameIndex() const noexcept {
+uint32_t EngineCOM::FrameIndex() const noexcept {
     return Device().GetFrameIndex();
 }
 
-GraphicsDeviceInfo Engine::GetDeviceInfo() const noexcept {
+GraphicsDeviceInfo EngineCOM::GetDeviceInfo() const noexcept {
     const auto info = Device().GetInfo();
     return GraphicsDeviceInfo {
         .rendererName         = String64(info.rendererName),
@@ -177,12 +174,12 @@ GraphicsDeviceInfo Engine::GetDeviceInfo() const noexcept {
     };
 }
 
-void Engine::ApplySettings(Span<const SettingEntry> entries) noexcept {
+void EngineCOM::ApplySettings(Span<const SettingEntry> entries) noexcept {
     if (!Valid(entries)) {
         if (m_errors) {
             m_errors->RecordDetail(
                 Error::NullArgument,
-                LogSource {.function = StringView("IGraphicsDevice::ApplySettings"), .channel = StringView("Engine.Graphics")},
+                WireLogSource {.function = StringView("IGraphicsDevice::ApplySettings"), .channel = StringView("Engine.Graphics")},
                 StringView("entries.data is null with non-zero size")
             );
         }
@@ -195,21 +192,21 @@ void Engine::ApplySettings(Span<const SettingEntry> entries) noexcept {
     }
 }
 
-Option<SettingEntry> Engine::GetSetting(uint64_t keyHash) const noexcept {
+Option<SettingEntry> EngineCOM::GetSetting(uint64_t keyHash) const noexcept {
     return FindSliceSetting(Device().GetSettings(), keyHash);
 }
 
-IArrayView<SettingEntry>* Engine::ReadSettingsSnapshot() const noexcept {
+IArrayView<SettingEntry>* EngineCOM::ReadSettingsSnapshot() const noexcept {
     const auto packed = PackSliceSettings(Device().GetSettings());
     return MakeArrayViewCopy<SettingEntry>(packed);
 }
 
-Result<IArrayView<uint8_t>*> Engine::ReadPipelineBinaryData() const noexcept {
+Result<IArrayView<uint8_t>*> EngineCOM::ReadPipelineBinaryData() const noexcept {
     const std::vector<uint8_t> binaries = Device().GetPipelineBinaryData();
     return MakeArrayViewCopy<uint8_t>(binaries);
 }
 
-Result<BufferID> Engine::AllocateBuffer(BufferUsage usage, size_t byteSize, uint32_t stride) noexcept {
+Result<BufferID> EngineCOM::AllocateBuffer(BufferUsage usage, size_t byteSize, uint32_t stride) noexcept {
     if (byteSize == 0) return Error::InvalidArgument;
     Render::Buffer desc {};
     desc.usage  = usage;
@@ -218,7 +215,7 @@ Result<BufferID> Engine::AllocateBuffer(BufferUsage usage, size_t byteSize, uint
     return Device().CreateBuffer(desc);
 }
 
-Result<BufferID> Engine::CreateBuffer(BufferUsage usage, Span<const std::byte> initialData, uint32_t stride) noexcept {
+Result<BufferID> EngineCOM::CreateBuffer(BufferUsage usage, Span<const std::byte> initialData, uint32_t stride) noexcept {
     if (initialData.data == nullptr || initialData.size == 0) return Error::InvalidArgument;
     Render::Buffer desc {};
     desc.usage  = usage;
@@ -228,7 +225,7 @@ Result<BufferID> Engine::CreateBuffer(BufferUsage usage, Span<const std::byte> i
     return Device().CreateBuffer(desc);
 }
 
-Result<BufferID> Engine::CreateMeshletBuffer(Span<const Render::Meshlet> meshlets) noexcept {
+Result<BufferID> EngineCOM::CreateMeshletBuffer(Span<const Render::Meshlet> meshlets) noexcept {
     if (!Valid(meshlets)) return Error::NullArgument;
     if (meshlets.size == 0) return Error::InvalidArgument;
     const BufferID created = Device().CreateMeshletBuffer(std::span<const Render::Meshlet>(meshlets.data, meshlets.size));
@@ -236,17 +233,17 @@ Result<BufferID> Engine::CreateMeshletBuffer(Span<const Render::Meshlet> meshlet
     return created;
 }
 
-void Engine::DestroyBuffer(BufferID handle) noexcept {
+void EngineCOM::DestroyBuffer(BufferID handle) noexcept {
     Device().DestroyBuffer(handle);
 }
 
-Result<void> Engine::UpdateBuffer(BufferID handle, Span<const std::byte> data) noexcept {
+Result<void> EngineCOM::UpdateBuffer(BufferID handle, Span<const std::byte> data) noexcept {
     const auto outcome = Device().UpdateBuffer(handle, std::span<const std::byte>(data));
     if (!outcome) return ToComError(outcome.error());
     return Success;
 }
 
-Result<TextureID> Engine::CreateTexture(const ChainInNode* chain) noexcept {
+Result<TextureID> EngineCOM::CreateTexture(const ChainInNode* chain) noexcept {
     const auto info = ReadNode<Texture2DCreateInfo>(chain);
     if (!info.HasValue()) return ToComError(info.Error());
     const auto& tex = info.Value();
@@ -259,47 +256,18 @@ Result<TextureID> Engine::CreateTexture(const ChainInNode* chain) noexcept {
     if (bpp == 0u || texels == 0u || texels > SIZE_MAX / bpp || tex.pixels.size != static_cast<size_t>(texels) * bpp) {
         return Error::InvalidArgument;
     }
-    const bool generateMips = (tex.mips == MipMode::Generate);
-    switch (tex.format) {
-        case TextureFormat::RGBA8_SRGB:
-        case TextureFormat::RGBA8_UNorm: {
-            const bool isSRGB = (tex.format == TextureFormat::RGBA8_SRGB);
-            auto       texRes = Device().CreateTexture(
-                std::span<const std::byte>(tex.pixels), tex.extent, isSRGB, generateMips
-            );
-            if (!texRes) return ToComError(texRes.error());
-            return *texRes;
-        }
-        case TextureFormat::RGBA16F: {
-            auto hdrRes = Device().CreateTextureHDR(
-                std::span<const std::byte>(tex.pixels), tex.extent, generateMips
-            );
-            if (!hdrRes) return ToComError(hdrRes.error());
-            return *hdrRes;
-        }
-        case TextureFormat::RGBA32F: {
-            const size_t          channelCount = static_cast<size_t>(texels) * 4u;
-            std::vector<uint16_t> halfs(channelCount);
-            for (size_t i = 0; i < channelCount; ++i) {
-                float value = 0.0f;
-                std::memcpy(&value, tex.pixels.data + i * sizeof(float), sizeof(float));
-                halfs[i] = Math::FloatToHalf(value);
-            }
-            auto hdrRes = Device().CreateTextureHDR(
-                std::as_bytes(std::span<const uint16_t>(halfs)), tex.extent, generateMips
-            );
-            if (!hdrRes) return ToComError(hdrRes.error());
-            return *hdrRes;
-        }
-    }
-    return Error::InvalidArgument;
+    auto texRes = Device().CreateTexture(
+        tex.extent, std::span<const std::byte>(tex.pixels), tex.format, tex.mips
+    );
+    if (!texRes) return ToComError(texRes.error());
+    return *texRes;
 }
 
-void Engine::UnloadTexture(TextureID handle) noexcept {
+void EngineCOM::UnloadTexture(TextureID handle) noexcept {
     Device().UnloadTexture(handle);
 }
 
-Result<void> Engine::BuildBufferBLAS(BufferID positions, uint32_t vertexCount, BufferID indices, uint32_t indexCount) noexcept {
+Result<void> EngineCOM::BuildBufferBLAS(BufferID positions, uint32_t vertexCount, BufferID indices, uint32_t indexCount) noexcept {
     const auto built = Device().BuildBufferBLAS(positions, vertexCount, indices, indexCount);
     if (!built) return ToComError(built.error());
     return Success;

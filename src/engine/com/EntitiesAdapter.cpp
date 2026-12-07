@@ -34,7 +34,7 @@ void PublishEngineComponents(ZHLN::Engine& engine) {
 }
 
 // ------------------------------------------------------- IEntityLifecycle
-Result<uint64_t> Engine::AddCleanupCallback(EntityCleanupCallback callback, void* userdata) noexcept {
+Result<uint64_t> EngineCOM::AddCleanupCallback(EntityCleanupCallback callback, void* userdata) noexcept {
     if (callback == nullptr) return Error::NullArgument;
     if (!m_cleanupListeners) {
         m_cleanupListeners = std::make_shared<EntityCleanupListeners>();
@@ -64,47 +64,47 @@ Result<uint64_t> Engine::AddCleanupCallback(EntityCleanupCallback callback, void
     return token;
 }
 
-void Engine::RemoveCleanupCallback(uint64_t token) noexcept {
+void EngineCOM::RemoveCleanupCallback(uint64_t token) noexcept {
     if (token == 0 || !m_cleanupListeners) return;
     std::erase_if(m_cleanupListeners->entries, [token](const auto& entry) { return entry.token == token; });
 }
 
 // -------------------------------------------------------------- IEntities
-Entity Engine::CreateEntity() noexcept {
+Entity EngineCOM::CreateEntity() noexcept {
     return m_engine->Registry().Create();
 }
 
-void Engine::Despawn(Entity entity) noexcept {
+void EngineCOM::Despawn(Entity entity) noexcept {
     DespawnEntity(*m_engine, entity);
 }
 
-bool Engine::IsAlive(Entity entity) const noexcept {
+bool EngineCOM::IsAlive(Entity entity) const noexcept {
     return m_engine->Registry().IsAlive(entity);
 }
 
-bool Engine::IsEngineComponent(StringView typeName) const noexcept {
+bool EngineCOM::IsEngineComponent(StringView typeName) const noexcept {
     return m_engine->Registry().IsPublishedComponent(SafeView(typeName));
 }
 
-void* Engine::Attach(Entity entity, StringView typeName, uint32_t size, uint32_t alignment,
+void* EngineCOM::Attach(Entity entity, StringView typeName, uint32_t size, uint32_t alignment,
  uint64_t layoutHash) noexcept {
     return m_engine->Registry().AttachRaw(entity, SafeView(typeName), size, alignment, layoutHash);
 }
 
-bool Engine::Detach(Entity entity, StringView typeName) noexcept {
+bool EngineCOM::Detach(Entity entity, StringView typeName) noexcept {
     return m_engine->Registry().DetachRaw(entity, SafeView(typeName));
 }
 
-void* Engine::Get(Entity entity, StringView typeName) const noexcept {
+void* EngineCOM::Get(Entity entity, StringView typeName) const noexcept {
     return m_engine->Registry().GetRaw(entity, SafeView(typeName));
 }
 
-IArrayView<Entity>* Engine::ListEntitiesWith(StringView typeName) const noexcept {
+IArrayView<Entity>* EngineCOM::ListEntitiesWith(StringView typeName) const noexcept {
     const std::span<const Entity> matching = m_engine->Registry().EntitiesWithRaw(SafeView(typeName));
     return MakeArrayViewCopy<Entity>(matching);
 }
 
-Result<ComponentSlice> Engine::Slice(
+Result<ComponentSlice> EngineCOM::Slice(
     StringView typeName, uint32_t size, uint32_t alignment, uint64_t layoutHash, bool writable
 ) const noexcept {
     const ECS::RawSliceResult raw = m_engine->Registry().SliceRaw(SafeView(typeName), size, alignment, layoutHash, writable);

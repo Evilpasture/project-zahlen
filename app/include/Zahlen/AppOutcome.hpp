@@ -54,7 +54,7 @@ enum class AppError : uint8_t {
     PluginChainTooDeep ZHLN_ANNOTATION(ZHLN::Description<"A plugin's configuration chain is deeper than the host will follow"> {}),
     NullArgumentVector ZHLN_ANNOTATION(ZHLN::Description<"The argument vector was null while argc was not"> {}),
     AssetContextFailed ZHLN_ANNOTATION(ZHLN::Description<"The host asset context (mounts and importer registry) could not be created"> {}),
-    FramePipelineMissing ZHLN_ANNOTATION(ZHLN::Description<"The engine does not expose COM::IFramePipeline, so the host cannot stage frames"> {}),
+    FramePipelineMissing ZHLN_ANNOTATION(ZHLN::Description<"The engine does not expose IFramePipeline, so the host cannot stage frames"> {}),
     CaptureReadFailed ZHLN_ANNOTATION(ZHLN::Description<"The captured frame could not be read back from the graphics device"> {}),
     CaptureWriteFailed ZHLN_ANNOTATION(ZHLN::Description<"The captured frame could not be written to the requested PNG"> {}),
     CaptureClosedEarly ZHLN_ANNOTATION(ZHLN::Description<"The window closed before the target capture frame"> {}),

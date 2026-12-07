@@ -201,12 +201,12 @@ struct SceneAssetsSuite {
             const MeshBuffers mesh = Test::Scene::MakeBoxMesh(gfx, {1, 2, 3});
             if (!ExpectTrue(mesh.Valid()))
                 return {};
-            const MaterialID material = Test::Scene::MakeMat(gfx, COM::MaterialConfig {});
+            const MaterialID material = Test::Scene::MakeMat(gfx, MaterialConfig {});
             if (!ExpectTrue(material.IsValid())) {
                 ZHLN::MeshUpload::Destroy(gfx, mesh);
                 return {};
             }
-            std::array<COM::PrefabPartInfo, 2> parts {};
+            std::array<PrefabPartInfo, 2> parts {};
             for (size_t i = 0; i < parts.size(); ++i) {
                 parts[i].name          = String64(i ? "leaf2" : "leaf1");
                 parts[i].meshAsset     = assets.AssetHash(i ? "scene/mesh2" : "scene/mesh1");
@@ -217,7 +217,7 @@ struct SceneAssetsSuite {
             }
             // Both parts alias one mesh and material; cache retirement must deduplicate them.
             Println("    [scene prefab] registering two parts");
-            const auto cachedRes = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {.virtualPath = "scene/cached", .parts = parts}));
+            const auto cachedRes = assets.RegisterPrefab(COM::InChain(PrefabRegistrationInfo {.virtualPath = "scene/cached", .parts = parts}));
             if (!ExpectTrue(cachedRes.HasValue())) {
                 ZHLN::MeshUpload::Destroy(gfx, mesh);
                 return {};
@@ -326,7 +326,7 @@ struct SceneAssetsSuite {
             using Test::ExpectEq;
             using Test::ExpectTrue;
 
-            class SceneMockImporter final: public COM::Implements<SceneMockImporter, COM::IAssetImporter> {
+            class SceneMockImporter final: public COM::Implements<SceneMockImporter, IAssetImporter> {
               public:
                 uint32_t loadCount          = 0;
                 bool     forwardedOpt       = false;
@@ -337,44 +337,44 @@ struct SceneAssetsSuite {
                 }
 
                 auto LoadFromBytes(
-                    COM::IAssetFileProvider*, COM::IAssetLibrary*, COM::IGraphicsDevice*, COM::ISimulation*, COM::Span<const std::byte>, COM::StringView, const COM::ChainInNode*
-                ) noexcept -> COM::Result<uint64_t, COM::AssetImportError> override {
-                    return COM::AssetImportError::UnsupportedFeature;
+                    IAssetFileProvider*, IAssetLibrary*, IGraphicsDevice*, ISimulation*, COM::Span<const std::byte>, COM::StringView, const COM::ChainInNode*
+                ) noexcept -> COM::Result<uint64_t, AssetImportError> override {
+                    return AssetImportError::UnsupportedFeature;
                 }
 
                 auto LoadFromVirtualPath(
-                    COM::IAssetFileProvider* files,
-                    COM::IAssetLibrary*      assets,
-                    COM::IGraphicsDevice*    graphics,
-                    COM::ISimulation*        simulation,
+                    IAssetFileProvider* files,
+                    IAssetLibrary*      assets,
+                    IGraphicsDevice*    graphics,
+                    ISimulation*        simulation,
                     COM::StringView          virtualPath,
                     const COM::ChainInNode*  options
-                ) noexcept -> COM::Result<uint64_t, COM::AssetImportError> override {
+                ) noexcept -> COM::Result<uint64_t, AssetImportError> override {
                     if (files == nullptr || assets == nullptr || graphics == nullptr)
-                        return COM::AssetImportError::InvalidArgument;
+                        return AssetImportError::InvalidArgument;
                     ++loadCount;
                     if (simulation != nullptr)
                         receivedSimulation = true;
-                    const auto optRes = COM::DispatchInChain<COM::AssetImportOptions>(options, [&](const COM::AssetImportOptions& opt) noexcept {
+                    const auto optRes = COM::DispatchInChain<AssetImportOptions>(options, [&](const AssetImportOptions& opt) noexcept {
                         if (!opt.buildBLAS)
                             forwardedOpt = true;
                     });
                     if (!optRes.HasValue())
-                        return COM::AssetImportError::InvalidArgument;
+                        return AssetImportError::InvalidArgument;
 
                     const MeshBuffers mesh = Test::Scene::MakeBoxMesh(*graphics, {0.5f, 0.5f, 0.5f}, false);
                     if (!mesh.Valid())
-                        return COM::AssetImportError::AllocationFailed;
+                        return AssetImportError::AllocationFailed;
                     const AssetID meshID = assets->AssetHash(virtualPath);
 
-                    const MaterialID mat = Test::Scene::MakeMat(*graphics, COM::MaterialConfig {});
+                    const MaterialID mat = Test::Scene::MakeMat(*graphics, MaterialConfig {});
                     if (!mat.IsValid())
-                        return COM::AssetImportError::AllocationFailed;
+                        return AssetImportError::AllocationFailed;
 
-                    const std::array<COM::PrefabNodeInfo, 1> nodes {
+                    const std::array<PrefabNodeInfo, 1> nodes {
                         {{.name = String64("root"), .parentIndex = -1, .localTransform = Mat4x4::Identity(), .hasMesh = false}}
                     };
-                    const std::array<COM::PrefabPartInfo, 1> parts {{COM::PrefabPartInfo {
+                    const std::array<PrefabPartInfo, 1> parts {{PrefabPartInfo {
                         .name           = String64("mock_box"),
                         .meshAsset      = meshID,
                         .materialAsset  = mat,
@@ -386,20 +386,20 @@ struct SceneAssetsSuite {
                     }}};
                     const auto reg = assets->RegisterPrefab(
                         COM::InChain(
-                            COM::PrefabRegistrationInfo {
+                            PrefabRegistrationInfo {
                                 .virtualPath         = virtualPath,
                                 .emissiveFactorScale = 1.0f,
-                                .nodes               = COM::Span<const COM::PrefabNodeInfo>(nodes.data(), nodes.size()),
-                                .parts               = COM::Span<const COM::PrefabPartInfo>(parts.data(), parts.size()),
+                                .nodes               = COM::Span<const PrefabNodeInfo>(nodes.data(), nodes.size()),
+                                .parts               = COM::Span<const PrefabPartInfo>(parts.data(), parts.size()),
                             }
                         )
                     );
                     if (!reg.HasValue())
-                        return COM::AssetImportError::InvalidArgument;
+                        return AssetImportError::InvalidArgument;
                     return reg.Value();
                 }
 
-                void UnloadTextures(COM::IGraphicsDevice*) noexcept override {
+                void UnloadTextures(IGraphicsDevice*) noexcept override {
                 }
             };
 
@@ -453,7 +453,7 @@ struct SceneAssetsSuite {
             // 1. Device-bound scope releases meshes, materials, and textures on destruction;
             //    move construction transfers ownership without double-free.
             Test::GraphicsRollbackProbe probe(gfx);
-            COM::IGraphicsDevice&       probeGfx = probe;
+            IGraphicsDevice&       probeGfx = probe;
             const MaterialID            matA     = HashMaterialID("sdk_scope_mat_a");
             {
                 ResourceScope initial(probeGfx);
@@ -463,7 +463,7 @@ struct SceneAssetsSuite {
                 ExpectTrue(mesh.Valid());
                 initial.Track(mesh);
                 initial.Track(MeshBuffers {}); // empty ignored
-                ExpectTrue(probeGfx.RegisterMaterial(matA, COM::MaterialConfig::Basic()).HasValue());
+                ExpectTrue(probeGfx.RegisterMaterial(matA, MaterialConfig::Basic()).HasValue());
                 initial.Track(matA);
                 initial.Track(MaterialID {}); // invalid ignored
                 const auto tex = probeGfx.CreateTexture({1, 1}, pixel);
@@ -513,14 +513,14 @@ struct SceneAssetsSuite {
                 gfx, MeshUpload::Streams::From(box.positions, box.indices, box.tangentFrames, box.surfaces)
             ));
             ExpectTrue(oldMesh.Valid());
-            ExpectTrue(gfx.RegisterMaterial(matB, COM::MaterialConfig::Basic()).HasValue());
+            ExpectTrue(gfx.RegisterMaterial(matB, MaterialConfig::Basic()).HasValue());
             engineScope.Track(matB);
 
             ExpectTrue(engine->RecreateGraphicsDevice().HasValue());
             ExpectTrue(!engineScope.MatchesDevice());
             // Re-register the same MaterialID on the new device; releasing the stale scope
             // must NOT unregister the new generation's material.
-            ExpectTrue(engine->Graphics()->RegisterMaterial(matB, COM::MaterialConfig::Basic()).HasValue());
+            ExpectTrue(engine->Graphics()->RegisterMaterial(matB, MaterialConfig::Basic()).HasValue());
             engineScope.Release();
             ExpectTrue(engineScope.Empty());
             ExpectTrue(engine->Graphics()->GetMaterial(matB).HasValue());
@@ -627,7 +627,7 @@ struct SceneAssetsSuite {
             const MeshBuffers mesh = Test::Scene::MakeBoxMesh(gfx, {1, 1, 1});
             if (!ExpectTrue(mesh.Valid()))
                 return {};
-            const MaterialID material = Test::Scene::MakeMat(gfx, COM::MaterialConfig {});
+            const MaterialID material = Test::Scene::MakeMat(gfx, MaterialConfig {});
             if (!ExpectTrue(material.IsValid())) {
                 MeshUpload::Destroy(gfx, mesh);
                 return {};
@@ -647,7 +647,7 @@ struct SceneAssetsSuite {
 
             // Two parts alias primaryShape (one via a compound with extraShape)
             // so append-only deduplication and compound tracking are both exercised.
-            std::array<COM::PrefabPartInfo, 2> parts {};
+            std::array<PrefabPartInfo, 2> parts {};
             parts[0].name                    = String64("tri_a");
             parts[0].meshAsset               = assets.AssetHash("scene/tri_mesh_a");
             parts[0].materialAsset           = material;
@@ -660,7 +660,7 @@ struct SceneAssetsSuite {
             parts[1].meshAsset               = assets.AssetHash("scene/tri_mesh_b");
             parts[1].additionalMeshCollision = extraShape.Value();
 
-            const auto prefabRes = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {
+            const auto prefabRes = assets.RegisterPrefab(COM::InChain(PrefabRegistrationInfo {
                 .virtualPath = "scene/mesh_collision_tri",
                 .parts       = parts
             }));
@@ -712,8 +712,8 @@ struct SceneAssetsSuite {
             auto session = std::move(*created);
             auto engine  = std::move(session.engine);
 
-            auto lifecycle = COM::Ref<COM::IEntityLifecycle>::Adopt(
-                static_cast<COM::IEntityLifecycle*>(engine->QueryInterface(COM::InterfaceIdOf<COM::IEntityLifecycle>()))
+            auto lifecycle = COM::Ref<IEntityLifecycle>::Adopt(
+                static_cast<IEntityLifecycle*>(engine->QueryInterface(COM::InterfaceIdOf<IEntityLifecycle>()))
             );
             if (!ExpectTrue(static_cast<bool>(lifecycle)))
                 return {};
@@ -725,8 +725,8 @@ struct SceneAssetsSuite {
             lifecycle->RemoveCleanupCallback(999999);
 
             struct ProbeState {
-                COM::IEntities*       entities       = nullptr;
-                COM::IEntityLifecycle* lifecycle     = nullptr;
+                IEntities*       entities       = nullptr;
+                IEntityLifecycle* lifecycle     = nullptr;
                 Entity                parent         {};
                 Entity                child          {};
                 Entity                survivor       {};
@@ -865,35 +865,35 @@ struct SceneAssetsSuite {
 
             const MeshBuffers meshA {.positions = posA.Value(), .tangentFrames = tanA.Value(), .surfaces = sufA.Value(), .vertexCount = 3};
             const MeshBuffers meshB {.positions = posB.Value(), .tangentFrames = tanB.Value(), .surfaces = sufB.Value(), .vertexCount = 3};
-            const auto matA = gfx.CreateMaterial(COM::MaterialConfig::Basic({1, 0, 0, 1}));
-            const auto matB = gfx.CreateMaterial(COM::MaterialConfig::Basic({0, 1, 0, 1}));
+            const auto matA = gfx.CreateMaterial(MaterialConfig::Basic({1, 0, 0, 1}));
+            const auto matB = gfx.CreateMaterial(MaterialConfig::Basic({0, 1, 0, 1}));
             ExpectTrue(matA.HasValue() && matB.HasValue());
 
             // Unregistered materialAsset is rejected with a typed COM::Error.
-            const std::array<COM::PrefabPartInfo, 1> badMatParts {{
+            const std::array<PrefabPartInfo, 1> badMatParts {{
                 {.name = String64("bad"), .meshAsset = assets.AssetHash("bad"), .materialAsset = MaterialID {0xDEADu}, .mesh = meshA},
             }};
-            const auto badMatRes = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {
+            const auto badMatRes = assets.RegisterPrefab(COM::InChain(PrefabRegistrationInfo {
                 .virtualPath = "unload/bad_mat.glb", .parts = badMatParts
             }));
             ExpectTrue(!badMatRes.HasValue() && badMatRes.Error() == COM::Error::AssetNotCached);
 
             // Prefab A has two parts sharing the exact same GPU primitive (meshA) + sharedShape + uniqueShapeA.
-            const std::array<COM::PrefabPartInfo, 2> partsA {{
+            const std::array<PrefabPartInfo, 2> partsA {{
                 {.name = String64("a0"), .meshAsset = assets.AssetHash("a0"), .materialAsset = matA.Value(),
                  .mesh = meshA, .collision = sharedShape.Value()},
                 {.name = String64("a1"), .meshAsset = assets.AssetHash("a1"), .materialAsset = matA.Value(),
                  .mesh = meshA, .collision = uniqueShapeA.Value()},
             }};
-            const std::array<COM::PrefabPartInfo, 1> partsB {{
+            const std::array<PrefabPartInfo, 1> partsB {{
                 {.name = String64("b0"), .meshAsset = assets.AssetHash("b0"), .materialAsset = matB.Value(),
                  .mesh = meshB, .collision = sharedShape.Value(),
                  .additionalMeshCollision = uniqueShapeB.Value()},
             }};
-            const auto hashARes = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {
+            const auto hashARes = assets.RegisterPrefab(COM::InChain(PrefabRegistrationInfo {
                 .virtualPath = "unload/a.glb", .parts = partsA
             }));
-            const auto hashBRes = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {
+            const auto hashBRes = assets.RegisterPrefab(COM::InChain(PrefabRegistrationInfo {
                 .virtualPath = "unload/b.glb", .parts = partsB
             }));
             ExpectTrue(hashARes.HasValue() && hashBRes.HasValue());
@@ -903,7 +903,7 @@ struct SceneAssetsSuite {
             ExpectFalse(assets.UnloadPrefab(assets.PrefabHash("unload/missing.glb")));
 
             // Inline MaterialConfig spawn slice is no longer accepted (prevents untracked leaks).
-            const auto inlineCfg = COM::MaterialConfig::Basic({0.2f, 0.3f, 0.4f, 1.0f});
+            const auto inlineCfg = MaterialConfig::Basic({0.2f, 0.3f, 0.4f, 1.0f});
             ExpectTrue(assets.Instantiate(hashA, COM::InChain(inlineCfg)) == nullptr);
 
             // Static spawn with forwarded physics modifier slice (CollisionFilter + Sensor) works end-to-end.
@@ -960,8 +960,8 @@ struct SceneAssetsSuite {
             auto& assets = *assetsRef;
 
             const MeshBuffers mesh = Test::Scene::MakeBoxMesh(gfx, {0.5f, 0.5f, 0.5f});
-            const MaterialID  matA = Test::Scene::MakeMat(gfx, COM::MaterialConfig::Basic({0.1f, 0.2f, 0.9f, 1.0f}));
-            const MaterialID  matB = Test::Scene::MakeMat(gfx, COM::MaterialConfig::Basic({0.1f, 0.8f, 0.3f, 1.0f}));
+            const MaterialID  matA = Test::Scene::MakeMat(gfx, MaterialConfig::Basic({0.1f, 0.2f, 0.9f, 1.0f}));
+            const MaterialID  matB = Test::Scene::MakeMat(gfx, MaterialConfig::Basic({0.1f, 0.8f, 0.3f, 1.0f}));
             if (!ExpectTrue(mesh.Valid() && matA.IsValid() && matB.IsValid())) {
                 ZHLN::MeshUpload::Destroy(gfx, mesh);
                 return {};
@@ -969,10 +969,10 @@ struct SceneAssetsSuite {
 
             const AssetID idA = assets.AssetHash("scene/mat_preserve_a");
             const AssetID idB = assets.AssetHash("scene/mat_preserve_b");
-            std::array<COM::PrefabPartInfo, 2> parts {};
+            std::array<PrefabPartInfo, 2> parts {};
             parts[0] = {.name = String64("blue"), .meshAsset = idA, .materialAsset = matA, .mesh = mesh, .localMin = {-1, -1, -1}, .localMax = {1, 1, 1}};
             parts[1] = {.name = String64("green"), .meshAsset = idB, .materialAsset = matB, .mesh = mesh, .localMin = {-1, -1, -1}, .localMax = {1, 1, 1}};
-            const auto reg = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {.virtualPath = "scene/two_mat", .parts = parts}));
+            const auto reg = assets.RegisterPrefab(COM::InChain(PrefabRegistrationInfo {.virtualPath = "scene/two_mat", .parts = parts}));
             if (!ExpectTrue(reg.HasValue())) {
                 ZHLN::MeshUpload::Destroy(gfx, mesh);
                 return {};
@@ -1007,17 +1007,17 @@ struct SceneAssetsSuite {
 
             // ReplacePrefabGPUResources rebinds un-overridden live parts cleanly.
             const MeshBuffers mesh2 = Test::Scene::MakeBoxMesh(gfx, {0.5f, 0.5f, 0.5f});
-            const MaterialID  matA2 = Test::Scene::MakeMat(gfx, COM::MaterialConfig::Basic({0.2f, 0.3f, 1.0f, 1.0f}));
-            const MaterialID  matB2 = Test::Scene::MakeMat(gfx, COM::MaterialConfig::Basic({0.2f, 0.9f, 0.4f, 1.0f}));
-            const std::array<COM::PrefabPartGPUInfo, 2> replacements {{
+            const MaterialID  matA2 = Test::Scene::MakeMat(gfx, MaterialConfig::Basic({0.2f, 0.3f, 1.0f, 1.0f}));
+            const MaterialID  matB2 = Test::Scene::MakeMat(gfx, MaterialConfig::Basic({0.2f, 0.9f, 0.4f, 1.0f}));
+            const std::array<PrefabPartGPUInfo, 2> replacements {{
                 {.meshAsset = idA, .mesh = mesh2, .material = matA2},
                 {.meshAsset = idB, .mesh = mesh2, .material = matB2},
             }};
-            ExpectTrue(assets.ReplacePrefabGPUResources(COM::InChain(COM::PrefabGPUReplacementInfo {
+            ExpectTrue(assets.ReplacePrefabGPUResources(COM::InChain(PrefabGPUReplacementInfo {
                 .hash             = reg.Value(),
                 .deviceGeneration = engine->DeviceGeneration(),
                 .expectedRevision = 1,
-                .parts            = COM::Span<const COM::PrefabPartGPUInfo>(replacements.data(), replacements.size()),
+                .parts            = COM::Span<const PrefabPartGPUInfo>(replacements.data(), replacements.size()),
             })).HasValue());
             seenA = {};
             seenB = {};
@@ -1067,11 +1067,11 @@ struct SceneAssetsSuite {
             using Test::ExpectFalse;
             using Test::ExpectTrue;
 
-            auto raw = COM::CreateEngine(COM::InChain(COM::WindowConfig {.headless = true}));
+            auto raw = CreateEngine(COM::InChain(WindowConfig {.headless = true}));
             if (!ExpectTrue(raw.has_value()))
                 return {};
-            COM::Ref<COM::IEngine> engine = std::move(*raw);
-            ExpectFalse(static_cast<bool>(engine->Services()->Query<COM::IAssetLibrary>()));
+            COM::Ref<IEngine> engine = std::move(*raw);
+            ExpectFalse(static_cast<bool>(engine->Services()->Query<IAssetLibrary>()));
 
             Scene::Document doc;
             doc.entities.push_back({.name = "box", .shape = Scene::ShapeKind::Box, .halfExtents = {1, 1, 1}, .body = Scene::BodyKind::Static});
@@ -1122,7 +1122,7 @@ struct SceneAssetsSuite {
             ExpectFalse(cache->AcquireTexture("", {4, 4}, texels).HasValue());
             ExpectEq(cache->AcquireTexture("null_chain", nullptr).Error(), COM::Error::NullArgument);
             ExpectFalse(cache->AcquireTexture("bad_ext", {5, 4}, texels).HasValue());
-            ExpectEq(cache->AcquireTexture("bad_fmt", {4, 4}, texels, COM::TextureFormat::RGBA32F).Error(), COM::Error::InvalidArgument);
+            ExpectEq(cache->AcquireTexture("bad_fmt", {4, 4}, texels, TextureFormat::RGBA32F).Error(), COM::Error::InvalidArgument);
             ExpectEq(cache->CachedCount(), uint32_t {0});
 
             // Byte-identical re-acquire deduplicates and increments refcount.
@@ -1167,46 +1167,54 @@ struct SceneAssetsSuite {
             // HDR 32F and HDR 16F infer format from element type and deduplicate cleanly.
             std::array<float, 2 * 2 * 4> hdr32 {};
             hdr32.fill(2.5f);
-            const auto h32a = cache->AcquireTexture("ibl/probe32", {2, 2}, hdr32, COM::MipMode::Single);
+            const auto h32a = cache->AcquireTexture("ibl/probe32", {2, 2}, hdr32, MipMode::Single);
             const auto h32b = cache->AcquireTexture(
                 "ibl/probe32",
-                COM::Texture2DCreateInfo {
+                Texture2DCreateInfo {
                     .extent = {2, 2},
                     .pixels = std::as_bytes(std::span(hdr32)),
-                    .format = COM::TextureFormat::RGBA32F,
-                    .mips   = COM::MipMode::Single,
+                    .format = TextureFormat::RGBA32F,
+                    .mips   = MipMode::Single,
                 }
             );
             ExpectTrue(h32a.HasValue() && h32b.HasValue() && h32a.Value() == h32b.Value());
             std::array<uint16_t, 2 * 2 * 4> hdr16 {};
             hdr16.fill(0x3C00u);
-            const auto h16a = cache->AcquireTexture("lightmap/page0", {2, 2}, hdr16, COM::MipMode::Single);
-            const auto h16b = cache->AcquireTexture("lightmap/page0", {2, 2}, hdr16, COM::MipMode::Single);
+            const auto h16a = cache->AcquireTexture("lightmap/page0", {2, 2}, hdr16, MipMode::Single);
+            const auto h16b = cache->AcquireTexture("lightmap/page0", {2, 2}, hdr16, MipMode::Single);
             ExpectTrue(h16a.HasValue() && h16b.HasValue() && h16a.Value() == h16b.Value());
             ExpectEq(cache->CachedCount(), uint32_t {3});
 
-            // Unified IGraphicsDevice bridges: format inference, unaligned RGBA32F,
-            // render texture format validation, chain struct wrappers, and typed buffers.
-            static_assert(COM::TexturePixelElement<std::byte>);
-            static_assert(COM::TexturePixelElement<uint8_t>);
-            static_assert(COM::TexturePixelElement<uint16_t>);
-            static_assert(COM::TexturePixelElement<uint32_t>);
-            static_assert(COM::TexturePixelElement<float>);
-            static_assert(COM::TexturePixelElement<FVec4>);
-            static_assert(!COM::TexturePixelElement<char>);
-            static_assert(!COM::TexturePixelElement<double>);
-            static_assert(!COM::TexturePixelElement<int32_t>);
-            static_assert(COM::DefaultTextureFormat<uint8_t>() == COM::TextureFormat::RGBA8_SRGB);
-            static_assert(COM::DefaultTextureFormat<uint32_t>() == COM::TextureFormat::RGBA8_SRGB);
-            static_assert(COM::DefaultTextureFormat<std::byte>() == COM::TextureFormat::RGBA8_SRGB);
-            static_assert(COM::DefaultTextureFormat<uint16_t>() == COM::TextureFormat::RGBA16F);
-            static_assert(COM::DefaultTextureFormat<float>() == COM::TextureFormat::RGBA32F);
-            static_assert(COM::DefaultTextureFormat<FVec4>() == COM::TextureFormat::RGBA32F);
+            // Unified IGraphicsDevice bridges: format inference (incl. PackedRGBA8),
+            // unaligned RGBA32F, render texture format validation, chain struct
+            // wrappers, and typed buffers.
+            static_assert(TexturePixelElement<std::byte>);
+            static_assert(TexturePixelElement<uint8_t>);
+            static_assert(TexturePixelElement<uint16_t>);
+            static_assert(TexturePixelElement<uint32_t>);
+            static_assert(TexturePixelElement<PackedRGBA8>);
+            static_assert(TexturePixelElement<float>);
+            static_assert(TexturePixelElement<FVec4>);
+            static_assert(!TexturePixelElement<char>);
+            static_assert(!TexturePixelElement<double>);
+            static_assert(!TexturePixelElement<int32_t>);
+            static_assert(DefaultTextureFormat<uint8_t>() == TextureFormat::RGBA8_SRGB);
+            static_assert(DefaultTextureFormat<uint32_t>() == TextureFormat::RGBA8_SRGB);
+            static_assert(DefaultTextureFormat<PackedRGBA8>() == TextureFormat::RGBA8_SRGB);
+            static_assert(DefaultTextureFormat<std::byte>() == TextureFormat::RGBA8_SRGB);
+            static_assert(DefaultTextureFormat<uint16_t>() == TextureFormat::RGBA16F);
+            static_assert(DefaultTextureFormat<float>() == TextureFormat::RGBA32F);
+            static_assert(DefaultTextureFormat<FVec4>() == TextureFormat::RGBA32F);
+            static_assert(TextureElementMatchesFormat<PackedRGBA8>(TextureFormat::RGBA8_SRGB));
+            static_assert(TextureElementMatchesFormat<PackedRGBA8>(TextureFormat::RGBA8_UNorm));
+            static_assert(!TextureElementMatchesFormat<PackedRGBA8>(TextureFormat::RGBA16F));
+            static_assert(!TextureElementMatchesFormat<PackedRGBA8>(TextureFormat::RGBA32F));
             static_assert(std::ranges::contiguous_range<COM::Span<const std::byte>>);
             constexpr auto canCreateTex = []<typename R>() consteval {
-                return requires(COM::IGraphicsDevice& d, const R& r) { d.CreateTexture(Extent2D {1, 1}, r); };
+                return requires(IGraphicsDevice& d, const R& r) { d.CreateTexture(Extent2D {1, 1}, r); };
             };
             static_assert(canCreateTex.template operator()<std::vector<uint8_t>>());
+            static_assert(canCreateTex.template operator()<std::vector<PackedRGBA8>>());
             static_assert(canCreateTex.template operator()<std::array<float, 4>>());
             static_assert(canCreateTex.template operator()<uint16_t[4]>());
             static_assert(canCreateTex.template operator()<COM::Span<const std::byte>>());
@@ -1216,28 +1224,39 @@ struct SceneAssetsSuite {
             auto& gfx = *engine->Graphics();
             ExpectEq(gfx.CreateTexture(nullptr).Error(), COM::Error::NullArgument);
             ExpectEq(
-                gfx.CreateTexture(COM::Texture2DCreateInfo {
+                gfx.CreateTexture(Texture2DCreateInfo {
                     .extent = {1, 1},
                     .pixels = COM::Span<const std::byte>(nullptr, 4),
                 }).Error(),
                 COM::Error::NullArgument
             );
-            ExpectEq(gfx.CreateTexture({2, 2}, hdr32, COM::TextureFormat::RGBA8_SRGB).Error(), COM::Error::InvalidArgument);
-            ExpectEq(gfx.CreateTexture({2, 2}, hdr16, COM::TextureFormat::RGBA32F).Error(), COM::Error::InvalidArgument);
-            ExpectEq(gfx.CreateTexture({4, 4}, texels, COM::TextureFormat::RGBA16F).Error(), COM::Error::InvalidArgument);
+            ExpectEq(gfx.CreateTexture({2, 2}, hdr32, TextureFormat::RGBA8_SRGB).Error(), COM::Error::InvalidArgument);
+            ExpectEq(gfx.CreateTexture({2, 2}, hdr16, TextureFormat::RGBA32F).Error(), COM::Error::InvalidArgument);
+            ExpectEq(gfx.CreateTexture({4, 4}, texels, TextureFormat::RGBA16F).Error(), COM::Error::InvalidArgument);
+
+            const std::array<PackedRGBA8, 4> packedPixels {
+                PackedRGBA8 {.data = 0xFFFFFFFFu},
+                PackedRGBA8 {.data = 0xFF0000FFu},
+                PackedRGBA8 {.data = 0xFF00FF00u},
+                PackedRGBA8 {.data = 0xFFFF0000u},
+            };
+            const auto packedTex = gfx.CreateTexture({2, 2}, packedPixels, MipMode::Single);
+            ExpectTrue(packedTex.HasValue());
+            if (packedTex.HasValue()) gfx.UnloadTexture(packedTex.Value());
+            ExpectEq(gfx.CreateTexture({2, 2}, packedPixels, TextureFormat::RGBA16F).Error(), COM::Error::InvalidArgument);
 
             // Unaligned RGBA32F byte span is decoded safely via std::memcpy.
             std::array<std::byte, 1 + 16> unalignedF32 {};
             const auto                    unalignedSpan = std::span(unalignedF32).subspan(1, 16);
-            const auto                    f32Tex = gfx.CreateTexture({1, 1}, unalignedSpan, COM::TextureFormat::RGBA32F, COM::MipMode::Single);
+            const auto                    f32Tex = gfx.CreateTexture({1, 1}, unalignedSpan, TextureFormat::RGBA32F, MipMode::Single);
             ExpectTrue(f32Tex.HasValue());
             if (f32Tex.HasValue()) gfx.UnloadTexture(f32Tex.Value());
 
             const auto rtSdr = gfx.CreateRenderTexture({8, 8});
-            const auto rtHdr = gfx.CreateRenderTexture({8, 8}, COM::TextureFormat::RGBA16F);
+            const auto rtHdr = gfx.CreateRenderTexture({8, 8}, TextureFormat::RGBA16F);
             ExpectTrue(rtSdr.HasValue() && rtHdr.HasValue());
-            ExpectEq(gfx.CreateRenderTexture({8, 8}, COM::TextureFormat::RGBA32F).Error(), COM::Error::InvalidArgument);
-            ExpectEq(gfx.CreateRenderTexture({8, 8}, COM::TextureFormat::RGBA8_SRGB).Error(), COM::Error::InvalidArgument);
+            ExpectEq(gfx.CreateRenderTexture({8, 8}, TextureFormat::RGBA32F).Error(), COM::Error::InvalidArgument);
+            ExpectEq(gfx.CreateRenderTexture({8, 8}, TextureFormat::RGBA8_SRGB).Error(), COM::Error::InvalidArgument);
             if (rtSdr.HasValue()) gfx.DestroyRenderTexture(rtSdr.Value());
             if (rtHdr.HasValue()) gfx.DestroyRenderTexture(rtHdr.Value());
 
@@ -1252,7 +1271,7 @@ struct SceneAssetsSuite {
             }
 
             std::array<std::array<std::byte, 4>, 6> cubeFaces {};
-            COM::TextureCubeCreateInfo              cubeInfo {.faceSize = 1};
+            TextureCubeCreateInfo              cubeInfo {.faceSize = 1};
             for (size_t i = 0; i < 6; ++i) {
                 cubeInfo.faces[i] = cubeFaces[i];
             }
@@ -1260,7 +1279,7 @@ struct SceneAssetsSuite {
             ExpectTrue(cubeTex.HasValue());
             if (cubeTex.HasValue()) gfx.UnloadTexture(cubeTex.Value());
 
-            ExpectTrue(gfx.SetEnvironmentRadiance(COM::EnvironmentRadianceInfo {
+            ExpectTrue(gfx.SetEnvironmentRadiance(EnvironmentRadianceInfo {
                 .rgba   = hdr32,
                 .extent = {2, 2},
             }).HasValue());

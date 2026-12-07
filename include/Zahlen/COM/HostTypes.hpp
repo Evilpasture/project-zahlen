@@ -5,7 +5,7 @@
 #include <Zahlen/GUI/UIData.hpp>
 #include <Zahlen/Input/Input.hpp>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 // Read-only physical UI input, per window. No router/injection/evaluation API.
 struct HostInputInfo {
     float mouseX = 0, mouseY = 0, mouseWheel = 0;
@@ -22,7 +22,7 @@ struct HostInputInfo {
 };
 static_assert(std::is_standard_layout_v<HostInputInfo> && std::is_trivially_copyable_v<HostInputInfo>);
 struct WindowCreateInfo {
-    StringView title {};
+    COM::StringView title {};
     uint32_t width = 1280;
     uint32_t height = 720;
     bool fullscreen = false;
@@ -30,16 +30,16 @@ struct WindowCreateInfo {
 // Path only: the engine reads no files, so a drop reports where the file is
 // and the host opens it.
 struct FileDropView {
-    StringView format {};
-    StringView fileName {};
-    StringView sourcePath {};
+    COM::StringView format {};
+    COM::StringView fileName {};
+    COM::StringView sourcePath {};
 };
-using FileDropCallback = void (*)(void*, WindowID, Span<const FileDropView>);
+using FileDropCallback = void (*)(void*, WindowID, COM::Span<const FileDropView>);
 // Geometry is copied during SubmitUI. Caller spans need live only for the call.
 struct UISubmitInfo {
-    Span<const UIBatch> batches {};
-    Span<const VertexPosition> positions {};
-    Span<const VertexSurface> surfaces {};
+    COM::Span<const UIBatch> batches {};
+    COM::Span<const VertexPosition> positions {};
+    COM::Span<const VertexSurface> surfaces {};
     bool wantsCaptureMouse = false;
     bool wantsCaptureKeyboard = false;
     bool append = false;

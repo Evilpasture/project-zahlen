@@ -112,7 +112,7 @@ COM_HOST_PORTS = frozenset({
 NATIVE_HOST_HEADER = re.compile(r"^(?:FreeCam/NativeFreeCam\.hpp|Camera/NativeTargetCamera\.hpp|CharacterController/(?:NativeCharacterController|CharacterMovement|PlayerInput)\.hpp|NativeHostUI/|Scene/NativeScene\.hpp|NativeSceneDocument\.hpp|Zahlen/(?:Animation/Native[^/]*\.hpp|Engine/(?:Engine|ModelPrefab|PrefabFactory|FramePlan|GameModule|Scene)\.hpp|Engine/Capabilities/|ECS/(?:ECS|Inspection)\.hpp|Physics/Jolt\.hpp|Render/(?:Render|RenderContext)\.hpp|Window/(?:Window|PlatformHost)\.hpp))")
 
 # The internal cache header, and the paths allowed to include it.
-INTERNAL_HEADERS = {"engine/AssetManager.hpp": "COM::IEngine::Services()->Query<COM::IAssetLibrary>()"}
+INTERNAL_HEADERS = {"engine/AssetManager.hpp": "IEngine::Services()->Query<IAssetLibrary>()"}
 ALLOWED_INTERNAL_HEADER_INCLUDERS: set[str] = set()
 
 # Removed accessors, and what replaces each.
@@ -129,7 +129,7 @@ REMOVED_ACCESSORS = {
 # SimServices/RenderServices, and a node in the owning graph resolves them by
 # type on purpose. The cache is the one the bundles stopped carrying.
 WITHHELD_PARAMETERS = {
-    "AssetManager": "IEngine::Services()->Query<COM::IAssetLibrary>()",
+    "AssetManager": "IEngine::Services()->Query<IAssetLibrary>()",
     "PlatformHost": "Engine::Host()",
 }
 

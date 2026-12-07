@@ -89,8 +89,8 @@ SRC_ALLOWLIST: dict[str, str] = {
         "else under src/ outside src/engine/com/ stays COM-free"
     ),
     "src/engine/Engine.cpp": (
-        "returns COM::FramePipelineError ordinals, which are defined at the COM boundary because "
-        "they cross IFramePipeline; moving the enum would change its anchored error category hash"
+        "returns FramePipelineError ordinals (Zahlen/COM/FrameTypes.hpp), which are defined at the "
+        "COM boundary because they cross IFramePipeline"
     ),
 }
 

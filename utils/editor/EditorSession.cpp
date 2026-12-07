@@ -23,18 +23,18 @@ namespace {
 constexpr float kLeftPanelWidth = 260, kRightPanelWidth = 320;
 
 [[nodiscard]] auto RecipeForSource(const Components::SceneSourceComponent& source, bool buildBLAS) noexcept
-    -> std::optional<COM::PrimitiveRecipe> {
+    -> std::optional<PrimitiveRecipe> {
     switch (source.shape) {
         case Scene::ShapeKind::Box:
-            return COM::PrimitiveRecipe::Box(source.halfExtents, {1.0f, 1.0f, 1.0f, 1.0f}, buildBLAS);
+            return PrimitiveRecipe::Box(source.halfExtents, {1.0f, 1.0f, 1.0f, 1.0f}, buildBLAS);
         case Scene::ShapeKind::Plane:
-            return COM::PrimitiveRecipe::Plane(source.extent, {1.0f, 1.0f, 1.0f, 1.0f}, buildBLAS);
+            return PrimitiveRecipe::Plane(source.extent, {1.0f, 1.0f, 1.0f, 1.0f}, buildBLAS);
         case Scene::ShapeKind::Sphere:
-            return COM::PrimitiveRecipe::Sphere(source.extent, {1.0f, 1.0f, 1.0f, 1.0f}, buildBLAS);
+            return PrimitiveRecipe::Sphere(source.extent, {1.0f, 1.0f, 1.0f, 1.0f}, buildBLAS);
         case Scene::ShapeKind::Cylinder:
-            return COM::PrimitiveRecipe::Cylinder(source.extent, source.halfExtents.y * 2.0f, {1.0f, 1.0f, 1.0f, 1.0f}, buildBLAS);
+            return PrimitiveRecipe::Cylinder(source.extent, source.halfExtents.y * 2.0f, {1.0f, 1.0f, 1.0f, 1.0f}, buildBLAS);
         case Scene::ShapeKind::Cone:
-            return COM::PrimitiveRecipe::Cone(source.extent, source.halfExtents.y * 2.0f, {1.0f, 1.0f, 1.0f, 1.0f}, buildBLAS);
+            return PrimitiveRecipe::Cone(source.extent, source.halfExtents.y * 2.0f, {1.0f, 1.0f, 1.0f, 1.0f}, buildBLAS);
         default:
             return std::nullopt;
     }
@@ -44,7 +44,7 @@ constexpr float kLeftPanelWidth = 260, kRightPanelWidth = 320;
 // writes to the log: the CLI prints the SessionFailure it is handed, once, and
 // the engine's own failure keeps the name the engine gave it.
 }
-auto Session::Draw(COM::IEngine& engine, HostUI& hostUI, float dt) -> std::expected<void, SessionFailure> {
+auto Session::Draw(IEngine& engine, HostUI& hostUI, float dt) -> std::expected<void, SessionFailure> {
     auto& entities = *engine.Entities();
     auto& gui      = hostUI.Context();
     gui.SetFontAtlas(hostUI.GetFontAtlas());
@@ -125,7 +125,7 @@ auto Session::Draw(COM::IEngine& engine, HostUI& hostUI, float dt) -> std::expec
     hostUI.Submit(std::move(ui).End());
     return {};
 }
-auto Session::RefreshPrimitives(COM::IEngine& engine) -> std::expected<void, SessionFailure> {
+auto Session::RefreshPrimitives(IEngine& engine) -> std::expected<void, SessionFailure> {
     auto&      entities = *engine.Entities();
     auto&      graphics = *engine.Graphics();
     const auto scene    = ZHLN::SceneSpawn::CtxOf(engine);
@@ -191,12 +191,12 @@ auto Session::RefreshPrimitives(COM::IEngine& engine) -> std::expected<void, Ses
             const auto& saved = it->second;
             const auto  reg   = graphics.RegisterMaterial(
                 binding->materialAsset,
-                COM::MaterialConfig {
+                MaterialConfig {
                     .baseColor = saved.baseColor,
                     .emissive  = saved.emissive,
                     .metallic  = saved.metallic,
                     .roughness = saved.roughness,
-                    .alphaMode = saved.baseColor.w < 1.0f ? COM::AlphaMode::Blend : COM::AlphaMode::Opaque,
+                    .alphaMode = saved.baseColor.w < 1.0f ? AlphaMode::Blend : AlphaMode::Opaque,
                 }
             );
             if (!reg.HasValue())
@@ -209,12 +209,12 @@ Session::~Session() {
     if (_engine)
         Stop(*_engine.Get());
 }
-auto Session::Start(COM::IEngine& engine, bool buildBLAS) -> std::expected<void, SessionFailure> {
+auto Session::Start(IEngine& engine, bool buildBLAS) -> std::expected<void, SessionFailure> {
     if (_engine.Get() == &engine && _started)
         return {};
     if (_engine)
         Stop(*_engine.Get());
-    _engine           = COM::Ref<COM::IEngine>(&engine);
+    _engine           = COM::Ref<IEngine>(&engine);
     _buildBLAS        = buildBLAS;
     _previousViewport = engine.Graphics()->Viewport();
     _fallbackScope.Reset(engine);
@@ -226,7 +226,7 @@ auto Session::Start(COM::IEngine& engine, bool buildBLAS) -> std::expected<void,
     _started = true;
     return {};
 }
-auto Session::SpawnShape(COM::IEngine& engine, int kind, FVec3 position) -> std::expected<Entity, SessionFailure> {
+auto Session::SpawnShape(IEngine& engine, int kind, FVec3 position) -> std::expected<Entity, SessionFailure> {
     if (!_started || _engine.Get() != &engine)
         return std::unexpected(SessionFailure::Of(SessionError::NotStarted));
     if (kind < 0 || kind > 4 || !std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z))
@@ -234,14 +234,14 @@ auto Session::SpawnShape(COM::IEngine& engine, int kind, FVec3 position) -> std:
     const Physics::Pose pose {.position = position.Cast<double>()};
     const auto          scene   = ZHLN::SceneSpawn::CtxOf(engine);
     const auto          options = ZHLN::SceneSpawn::MeshOptions {.pose = pose, .buildBLAS = _buildBLAS};
-    const COM::PrimitiveRecipe recipes[] {
-        COM::PrimitiveRecipe::Box(FVec3 {0.5f, 0.5f, 0.5f}),
-        COM::PrimitiveRecipe::Plane(2.0f),
-        COM::PrimitiveRecipe::Sphere(0.5f),
-        COM::PrimitiveRecipe::Cylinder(0.5f, 1.0f),
-        COM::PrimitiveRecipe::Cone(0.5f, 1.0f),
+    const PrimitiveRecipe recipes[] {
+        PrimitiveRecipe::Box(FVec3 {0.5f, 0.5f, 0.5f}),
+        PrimitiveRecipe::Plane(2.0f),
+        PrimitiveRecipe::Sphere(0.5f),
+        PrimitiveRecipe::Cylinder(0.5f, 1.0f),
+        PrimitiveRecipe::Cone(0.5f, 1.0f),
     };
-    const Entity created = ZHLN::SceneSpawn::Visual(scene, _fallbackScope, recipes[kind], options, COM::MaterialConfig::Basic());
+    const Entity created = ZHLN::SceneSpawn::Visual(scene, _fallbackScope, recipes[kind], options, MaterialConfig::Basic());
     if (!created.IsValid())
         return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
     const Scene::ShapeKind shapes[] {
@@ -260,7 +260,7 @@ auto Session::SpawnShape(COM::IEngine& engine, int kind, FVec3 position) -> std:
     state.selectedEntity = created;
     return created;
 }
-auto Session::Save(COM::IEngine& engine, const std::filesystem::path& path) -> std::expected<void, SessionFailure> {
+auto Session::Save(IEngine& engine, const std::filesystem::path& path) -> std::expected<void, SessionFailure> {
     if (!_started || _engine.Get() != &engine)
         return std::unexpected(SessionFailure::Of(SessionError::NotStarted));
     if (auto ready = RefreshPrimitives(engine); !ready)
@@ -277,7 +277,7 @@ auto Session::Save(COM::IEngine& engine, const std::filesystem::path& path) -> s
         return std::unexpected(SessionFailure::Of(SessionError::WriteFailed));
     return {};
 }
-auto Session::Pick(COM::IEngine& engine, const Camera& camera, const ViewportRect& viewport, float mouseX, float mouseY) -> Entity {
+auto Session::Pick(IEngine& engine, const Camera& camera, const ViewportRect& viewport, float mouseX, float mouseY) -> Entity {
     if (!viewport.width || !viewport.height || !std::isfinite(mouseX) || !std::isfinite(mouseY) || mouseX < float(viewport.x) || mouseY < float(viewport.y) ||
         double(mouseX) >= double(viewport.x) + viewport.width || double(mouseY) >= double(viewport.y) + viewport.height)
         return Entity {};
@@ -311,7 +311,7 @@ auto Session::Pick(COM::IEngine& engine, const Camera& camera, const ViewportRec
     }
     return Entity {};
 }
-auto Session::Frame(COM::IEngine& engine, HostUI& hostUI, float dt) -> std::expected<void, SessionFailure> {
+auto Session::Frame(IEngine& engine, HostUI& hostUI, float dt) -> std::expected<void, SessionFailure> {
     if (!_started || _engine.Get() != &engine)
         return std::unexpected(SessionFailure::Of(SessionError::NotStarted));
     if (!std::isfinite(dt) || dt < 0)
@@ -319,7 +319,7 @@ auto Session::Frame(COM::IEngine& engine, HostUI& hostUI, float dt) -> std::expe
     if (auto ready = RefreshPrimitives(engine); !ready)
         return ready;
     hostUI.BeginFrame();
-    const COM::HostInputInfo input = engine.ReadHostInput(engine.PrimaryWindow(), false);
+    const HostInputInfo input = engine.ReadHostInput(engine.PrimaryWindow(), false);
     auto& entities     = *engine.Entities();
     auto& gui          = hostUI.Context();
     auto  cameraEntity = entities.SingletonEntity<Components::MainCameraTagComponent>();
@@ -363,7 +363,7 @@ auto Session::Frame(COM::IEngine& engine, HostUI& hostUI, float dt) -> std::expe
     }
     // UI submits capture first; Advance evaluates actions and runs only the
     // requested simulation time. The host poses its camera before Finish.
-    auto pipeline = COM::Ref<COM::IFramePipeline>::Adopt(engine.Query<COM::IFramePipeline>());
+    auto pipeline = COM::Ref<IFramePipeline>::Adopt(engine.Query<IFramePipeline>());
     if (!pipeline)
         return std::unexpected(SessionFailure::Of(SessionError::MissingCapability));
     auto advanced = pipeline->AdvanceFrame(simulationRunning ? dt : 0);
@@ -379,10 +379,10 @@ auto Session::Frame(COM::IEngine& engine, HostUI& hostUI, float dt) -> std::expe
     }
     return {};
 }
-void Session::Stop(COM::IEngine& engine) {
+void Session::Stop(IEngine& engine) {
     if (_engine.Get() != &engine)
         return;
-    if (auto pipeline = COM::Ref<COM::IFramePipeline>::Adopt(engine.Query<COM::IFramePipeline>()); pipeline && pipeline->FramePending())
+    if (auto pipeline = COM::Ref<IFramePipeline>::Adopt(engine.Query<IFramePipeline>()); pipeline && pipeline->FramePending())
         pipeline->CancelFrame();
     engine.Graphics()->SetViewport(_previousViewport);
     _fallbackScope.Reset();

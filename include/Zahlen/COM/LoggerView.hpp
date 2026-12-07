@@ -14,7 +14,7 @@
 // vtable, no exported symbol, zero ABI. The logging still goes through the same
 // free LogTo -- gate first, format second -- so a disabled line costs a branch.
 //
-//   const ZHLN::COM::LoggerView log {engine->Logger(), "RemoteGLB"};
+//   const ZHLN::LoggerView log {engine->Logger(), "RemoteGLB"};
 //   log.Info("Imported '{}'", virtualPath);
 //   log.Warn("Font asset failed to load ({})", fontID.error());
 //
@@ -24,28 +24,28 @@
 #include <string_view>
 #include <utility>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 
 struct LoggerView {
     ILogger*         logger  = nullptr;
     std::string_view channel {};
 
     template <typename... Args>
-    void Debug(const LogContext ctx, Args&&... args) const noexcept {
+    void Debug(const WireLogContext ctx, Args&&... args) const noexcept {
         LogTo<LogSeverity::Debug>(logger, channel, ctx, std::forward<Args>(args)...);
     }
     template <typename... Args>
-    void Info(const LogContext ctx, Args&&... args) const noexcept {
+    void Info(const WireLogContext ctx, Args&&... args) const noexcept {
         LogTo<LogSeverity::Info>(logger, channel, ctx, std::forward<Args>(args)...);
     }
     template <typename... Args>
-    void Warn(const LogContext ctx, Args&&... args) const noexcept {
+    void Warn(const WireLogContext ctx, Args&&... args) const noexcept {
         LogTo<LogSeverity::Warning>(logger, channel, ctx, std::forward<Args>(args)...);
     }
     template <typename... Args>
-    void Error(const LogContext ctx, Args&&... args) const noexcept {
+    void Error(const WireLogContext ctx, Args&&... args) const noexcept {
         LogTo<LogSeverity::Error>(logger, channel, ctx, std::forward<Args>(args)...);
     }
 };
 
-} // namespace ZHLN::COM
+} // namespace ZHLN

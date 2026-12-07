@@ -35,18 +35,18 @@ namespace {
 using namespace ZHLN;
 
 class CharacterControllerPlugin final
-    : public COM::Implements<CharacterControllerPlugin, COM::IAppLayer> {
+    : public COM::Implements<CharacterControllerPlugin, IAppLayer> {
   public:
     explicit CharacterControllerPlugin(Character::PluginConfig config) noexcept
         : _config(std::move(config)) {}
 
-    auto OnStart(COM::IEngine*) noexcept -> COM::Result<void> override {
+    auto OnStart(IEngine*) noexcept -> COM::Result<void> override {
         // Character::Layer is default-constructed; attachment of specific
         // entities is host-driven, so there is nothing to acquire here.
         return COM::Success;
     }
 
-    auto OnTick(COM::IEngine* engine, float dt) noexcept -> COM::Result<void> override {
+    auto OnTick(IEngine* engine, float dt) noexcept -> COM::Result<void> override {
         if (engine == nullptr) {
             return COM::Error::NullArgument;
         }
@@ -57,15 +57,15 @@ class CharacterControllerPlugin final
         return COM::Success;
     }
 
-    auto OnBeforeRender(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnBeforeRender(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    void OnStop(COM::IEngine* engine) noexcept override {
+    void OnStop(IEngine* engine) noexcept override {
         if (engine == nullptr) {
             return;
         }

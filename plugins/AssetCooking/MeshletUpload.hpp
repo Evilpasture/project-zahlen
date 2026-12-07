@@ -41,7 +41,7 @@ namespace ZHLN::MeshUpload {
 }
 
 [[nodiscard]] inline auto UploadWithMeshlets(
-    COM::IGraphicsDevice& graphics,
+    IGraphicsDevice& graphics,
     const Streams&        streams,
     Options               options = {}
 ) -> MeshBuffers {

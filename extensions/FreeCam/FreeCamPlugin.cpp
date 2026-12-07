@@ -16,12 +16,12 @@ namespace {
 
 using namespace ZHLN;
 
-class FreeCamPlugin final : public COM::Implements<FreeCamPlugin, COM::IAppLayer> {
+class FreeCamPlugin final : public COM::Implements<FreeCamPlugin, IAppLayer> {
   public:
     constexpr FreeCamPlugin(FreeCam::Component config, bool customConfig) noexcept
         : _config(config), _customConfig(customConfig) {}
 
-    auto OnStart(COM::IEngine* engine) noexcept -> COM::Result<void> override {
+    auto OnStart(IEngine* engine) noexcept -> COM::Result<void> override {
         if (engine == nullptr) {
             return COM::Error::NullArgument;
         }
@@ -34,11 +34,11 @@ class FreeCamPlugin final : public COM::Implements<FreeCamPlugin, COM::IAppLayer
         return COM::Success;
     }
 
-    auto OnTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnBeforeRender(COM::IEngine* engine, float dt) noexcept -> COM::Result<void> override {
+    auto OnBeforeRender(IEngine* engine, float dt) noexcept -> COM::Result<void> override {
         if (engine == nullptr) {
             return COM::Error::NullArgument;
         }
@@ -51,11 +51,11 @@ class FreeCamPlugin final : public COM::Implements<FreeCamPlugin, COM::IAppLayer
         return COM::Success;
     }
 
-    auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    void OnStop(COM::IEngine* engine) noexcept override {
+    void OnStop(IEngine* engine) noexcept override {
         if (engine != nullptr) {
             if (auto* entities = engine->Entities()) {
                 FreeCam::Detach(*entities);

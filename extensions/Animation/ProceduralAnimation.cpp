@@ -50,7 +50,7 @@ namespace ZHLN {
 namespace Animation {
 void UpdateItemDynamics(
     Physics::BodyID         ignoredPhysics,
-    const COM::ISimulation* physics,
+    const ISimulation* physics,
     ItemHandlingComponent&  handling,
     FVec3                   rootPosition,
     Quat                    rootRotation,
@@ -1082,7 +1082,7 @@ void ConfigureFootAttachmentConstraints(const Animation::PrefabRig& prefab, RigB
     }
 
     std::array<bool, kMaxRigNodes> skinnedNodes {};
-    for (const COM::PrefabPartBoundsInfo& part: prefab.parts) {
+    for (const PrefabPartBoundsInfo& part: prefab.parts) {
         const RigNodeIndex node = part.nodeIndex >= 0 ? static_cast<RigNodeIndex>(part.nodeIndex) : InvalidRigNode;
         if (part.isSkinned && IsValidRigNode(node, map.nodeCount)) {
             skinnedNodes[node] = true;
@@ -1199,7 +1199,7 @@ void ConfigureFootAttachmentConstraints(const Animation::PrefabRig& prefab, RigB
     std::array<bool, kMaxRigNodes>  candidateRoots {};
     std::array<FVec3, kMaxRigNodes> candidateMin {};
     std::array<FVec3, kMaxRigNodes> candidateMax {};
-    for (const COM::PrefabPartBoundsInfo& part: prefab.parts) {
+    for (const PrefabPartBoundsInfo& part: prefab.parts) {
         const RigNodeIndex meshNode = part.nodeIndex >= 0 ? static_cast<RigNodeIndex>(part.nodeIndex) : InvalidRigNode;
         if (!IsValidRigNode(meshNode, map.nodeCount) || isSemanticNode(meshNode) || constrainedNodes[meshNode]) {
             continue;
@@ -1303,7 +1303,7 @@ struct SkinBinding {
     return coreMatches * 1000u + hairMatches;
 }
 
-[[nodiscard]] SkinBinding FindSkinBinding(const COM::IEntities& entities, Entity root, const Animation::PrefabRig* prefab) noexcept {
+[[nodiscard]] SkinBinding FindSkinBinding(const IEntities& entities, Entity root, const Animation::PrefabRig* prefab) noexcept {
     if (prefab == nullptr) {
         return {};
     }
@@ -1646,18 +1646,18 @@ void BuildStandardProceduralRig(RigBoneMap& outMap) noexcept {
 }
 
 namespace {
-bool HasProceduralLocomotion(const COM::IEntities& entities, Entity entity) {
+bool HasProceduralLocomotion(const IEntities& entities, Entity entity) {
     return entities.Has<ProceduralLocomotionComponent>(entity);
 }
 } // namespace
 
 void ProceduralAnimation::Step(
-    COM::IEntities&               entities,
+    IEntities&               entities,
     Animation::Context&           anim,
     float                         dt,
-    const COM::ISimulation*       physics,
-    const COM::IAssetLibrary*     assets,
-    COM::IGraphicsDevice*         graphics,
+    const ISimulation*       physics,
+    const IAssetLibrary*     assets,
+    IGraphicsDevice*         graphics,
     Animation::PoseUploadCallback sink
 ) {
     Animation::Sync(entities, anim);
@@ -1666,18 +1666,18 @@ void ProceduralAnimation::Step(
             anim.SuppressPaletteUpload(animator->animationID);
         }
     }
-    anim.Step(dt, assets, graphics, const_cast<COM::ISimulation*>(physics), sink);
+    anim.Step(dt, assets, graphics, const_cast<ISimulation*>(physics), sink);
     Animation::PublishResults(entities, anim, &HasProceduralLocomotion);
     Evaluate(entities, anim, dt, physics, assets, graphics, sink);
 }
 
-void ProceduralAnimation::Step(COM::IEngine& engine, Animation::Context& anim, float dt) {
+void ProceduralAnimation::Step(IEngine& engine, Animation::Context& anim, float dt) {
     auto* entities = engine.Entities();
     if (entities == nullptr)
         return;
     const auto* sim      = engine.Simulation();
     auto*       services = engine.Services();
-    const auto  assets   = services != nullptr ? services->Query<COM::IAssetLibrary>() : COM::Ref<COM::IAssetLibrary> {};
+    const auto  assets   = services != nullptr ? services->Query<IAssetLibrary>() : COM::Ref<IAssetLibrary> {};
     auto*       graphics = engine.Graphics();
     Step(*entities, anim, dt, sim, assets.Get(), graphics);
 }
@@ -1860,16 +1860,16 @@ size_t ProceduralAnimation::MaskFirstPersonPalette(
 }
 
 void ProceduralAnimation::Evaluate(
-    COM::IEntities&               entities,
+    IEntities&               entities,
     Animation::Context&           animContext,
     float                         dt,
-    const COM::ISimulation*       physics,
-    const COM::IAssetLibrary*     assets,
-    COM::IGraphicsDevice*         graphics,
+    const ISimulation*       physics,
+    const IAssetLibrary*     assets,
+    IGraphicsDevice*         graphics,
     Animation::PoseUploadCallback sink
 ) noexcept {
     ZHLN::ScopedTimer timer("ECS System: Procedural Animation");
-    auto*             mutablePhysics = const_cast<COM::ISimulation*>(physics);
+    auto*             mutablePhysics = const_cast<ISimulation*>(physics);
 
     const auto locoEntities = entities.EntitiesWith<ProceduralLocomotionComponent>();
     for (const Entity entity: locoEntities) {
@@ -2541,7 +2541,7 @@ void DrawProceduralDebugRig(
 }
 
 void ProceduralAnimation::DrawDebugRig(
-    COM::IDebugDraw&                     debug,
+    IDebugDraw&                     debug,
     FVec3                                rootPosition,
     Quat                                 rootRotation,
     const RigBoneMap&                    boneMap,

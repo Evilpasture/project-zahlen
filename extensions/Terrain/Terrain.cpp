@@ -49,7 +49,7 @@ struct System::Impl {
         bool          materialTracked = false;
     };
 
-    COM::Ref<COM::IEngine> engine;
+    COM::Ref<IEngine> engine;
     std::vector<Tile>      tiles;
     uint64_t               cleanupToken    = 0;
     uint64_t               deviceLostToken = 0;
@@ -77,7 +77,7 @@ struct System::Impl {
             return;
         }
         if (cleanupToken == 0) {
-            if (auto lifecycle = COM::Ref<COM::IEntityLifecycle>::Adopt(engine->Query<COM::IEntityLifecycle>())) {
+            if (auto lifecycle = COM::Ref<IEntityLifecycle>::Adopt(engine->Query<IEntityLifecycle>())) {
                 if (const auto tok = lifecycle->AddCleanupCallback(&Impl::OnCleanupThunk, this); tok.HasValue()) {
                     cleanupToken = tok.Value();
                 }
@@ -97,7 +97,7 @@ struct System::Impl {
             return;
         }
         if (cleanupToken != 0) {
-            if (auto lifecycle = COM::Ref<COM::IEntityLifecycle>::Adopt(engine->Query<COM::IEntityLifecycle>())) {
+            if (auto lifecycle = COM::Ref<IEntityLifecycle>::Adopt(engine->Query<IEntityLifecycle>())) {
                 lifecycle->RemoveCleanupCallback(cleanupToken);
             }
             cleanupToken = 0;
@@ -144,7 +144,7 @@ struct System::Impl {
         const float metallic  = config ? config->metallic : tile.info.metallic;
         if (!std::isfinite(roughness) || roughness < 0 || roughness > 1 || !std::isfinite(metallic) || metallic < 0 || metallic > 1)
             return std::unexpected(Error::InvalidData);
-        COM::MaterialConfig cfg = graphics.GetMaterial(tile.materialID).ValueOr(COM::MaterialConfig::Basic());
+        MaterialConfig cfg = graphics.GetMaterial(tile.materialID).ValueOr(MaterialConfig::Basic());
         cfg.roughness           = roughness;
         cfg.metallic            = metallic;
         if (const auto reg = graphics.RegisterMaterial(tile.materialID, cfg); !reg.HasValue())
@@ -174,13 +174,13 @@ auto System::operator=(System&& other) noexcept -> System& {
     return *this;
 }
 
-void System::Start(COM::IEngine& engine) {
+void System::Start(IEngine& engine) {
     if (!_impl)
         _impl = std::make_unique<Impl>();
     if (_impl->engine.Get() == &engine)
         return;
     Clear();
-    _impl->engine = COM::Ref<COM::IEngine>(&engine);
+    _impl->engine = COM::Ref<IEngine>(&engine);
     _impl->AttachHooks();
 }
 
@@ -242,7 +242,7 @@ auto System::Create(Geometry geometry, const CreateInfo& info) -> std::expected<
     return entity;
 }
 
-auto System::BeforeRender(COM::IEngine& engine, float) -> std::expected<void, Error> {
+auto System::BeforeRender(IEngine& engine, float) -> std::expected<void, Error> {
     if (!_impl || _impl->engine.Get() != &engine)
         return std::unexpected(Error::NotStarted);
     auto& entities = *engine.Entities();
@@ -314,7 +314,7 @@ void System::Clear() {
     _impl->engine = {};
 }
 
-void System::Stop(COM::IEngine&) {
+void System::Stop(IEngine&) {
     Clear();
 }
 } // namespace ZHLN::Terrain

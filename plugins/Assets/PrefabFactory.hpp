@@ -15,9 +15,9 @@
 namespace ZHLN::Assets {
 
 [[nodiscard]] auto InstantiatePrefab(
-    COM::IGraphicsDevice& graphics,
-    COM::IEntities&       entities,
-    COM::ISimulation&     simulation,
+    IGraphicsDevice& graphics,
+    IEntities&       entities,
+    ISimulation&     simulation,
     const ModelPrefab&    prefab,
     const SpawnParams&    params
 ) -> std::vector<Entity>;

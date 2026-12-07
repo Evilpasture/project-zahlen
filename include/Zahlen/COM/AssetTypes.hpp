@@ -16,15 +16,15 @@
 #include <Zahlen/Render/SkeletalAnimation.hpp>
 #include <Zahlen/Render/Types.hpp>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 // Phase 2 COM naming: *Info for chain and nested descriptor values;
 // *View for borrowed callback payloads. AssetSlice is an offset/count helper.
 struct EnvironmentImageCacheInfo {
-    StringView key {};
+    COM::StringView key {};
     Extent2D extent {};
-    Span<const float> rgba {};
-    Span<const float> lightingRgba {};
-    Option<EnvironmentSun> sun {};
+    COM::Span<const float> rgba {};
+    COM::Span<const float> lightingRgba {};
+    COM::Option<EnvironmentSun> sun {};
     uint64_t contentHash = 0;
 };
 // All variable-length prefab data lives in flat caller spans. Slice offsets
@@ -110,19 +110,19 @@ struct PrefabLightInfo {
 };
 struct PrefabCSGModifierInfo { CSGOperation operation {}; String64 operandName; };
 struct PrefabRegistrationInfo {
-    StringView virtualPath {};
+    COM::StringView virtualPath {};
     float emissiveFactorScale = 100.0f;
     uint32_t maxTextureDimension = 1024;
-    Span<const PrefabNodeInfo> nodes {};
-    Span<const PrefabPartInfo> parts {};
-    Span<const PrefabSkeletonInfo> skeletons {};
-    Span<const PrefabJointInfo> joints {};
-    Span<const PrefabAnimationInfo> animations {};
-    Span<const PrefabChannelInfo> channels {};
-    Span<const float> keyTimes {};
-    Span<const float> keyValues {};
-    Span<const PrefabLightInfo> lights {};
-    Span<const PrefabCSGModifierInfo> csgModifiers {};
+    COM::Span<const PrefabNodeInfo> nodes {};
+    COM::Span<const PrefabPartInfo> parts {};
+    COM::Span<const PrefabSkeletonInfo> skeletons {};
+    COM::Span<const PrefabJointInfo> joints {};
+    COM::Span<const PrefabAnimationInfo> animations {};
+    COM::Span<const PrefabChannelInfo> channels {};
+    COM::Span<const float> keyTimes {};
+    COM::Span<const float> keyValues {};
+    COM::Span<const PrefabLightInfo> lights {};
+    COM::Span<const PrefabCSGModifierInfo> csgModifiers {};
 };
 // GPU-only replacement, never a replacement of CPU prefab/animation storage.
 // One entry per cached part, in the original order. Mesh and material ownership
@@ -142,7 +142,7 @@ struct PrefabGPUReplacementInfo {
     uint64_t hash = 0;
     uint64_t deviceGeneration = 0;
     uint64_t expectedRevision = 0;
-    Span<const PrefabPartGPUInfo> parts {};
+    COM::Span<const PrefabPartGPUInfo> parts {};
 };
 struct PrefabPartBoundsInfo {
     int32_t nodeIndex      = -1;
@@ -170,9 +170,9 @@ static_assert(AssetWireValue<EnvironmentImageCacheInfo>);
 static_assert(AssetWireValue<AssetSlice> && AssetWireValue<PrefabNodeInfo> && AssetWireValue<PrefabPartInfo>);
 static_assert(AssetWireValue<PrefabJointInfo> && AssetWireValue<PrefabSkeletonInfo> && AssetWireValue<PrefabChannelInfo>);
 static_assert(AssetWireValue<PrefabAnimationInfo> && AssetWireValue<PrefabLightInfo> && AssetWireValue<PrefabRegistrationInfo>);
-} // namespace ZHLN::COM
+} // namespace ZHLN
 
 namespace ZHLN {
 template <>
-inline constexpr bool EnableEnumFlags<COM::PrefabSpawnFlags> = true;
+inline constexpr bool EnableEnumFlags<PrefabSpawnFlags> = true;
 } // namespace ZHLN

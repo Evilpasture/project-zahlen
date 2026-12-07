@@ -95,7 +95,7 @@ constexpr std::array kSampleUV {
     return rgba;
 }
 
-[[nodiscard]] auto MakePanel(ZHLN::COM::IGraphicsDevice& rc, uint32_t column) -> ZHLN::MeshBuffers {
+[[nodiscard]] auto MakePanel(ZHLN::IGraphicsDevice& rc, uint32_t column) -> ZHLN::MeshBuffers {
     std::array<ZHLN::VertexPosition, 4> positions {{
         {{-0.45f, 0.45f, 0.0f}}, {{-0.45f, -0.45f, 0.0f}},
         {{0.45f, -0.45f, 0.0f}}, {{0.45f, 0.45f, 0.0f}}
@@ -188,13 +188,13 @@ struct TextureTransformsTestSuite {
             });
 
             for (uint32_t column = 0; column < 3; ++column) {
-                const ZHLN::COM::MaterialConfig desc {
+                const ZHLN::MaterialConfig desc {
                     .metallic = 0.0f, .roughness = 1.0f, .albedoMap = texture, .doubleSided = true
                 };
                 const auto materialID = ZHLN::HashMaterialID(materialKeys[column]);
                 bool       regMat     = false;
                 if (column != 2) {
-                    const std::array<ZHLN::COM::MaterialSlotTransform, 1> xforms {{
+                    const std::array<ZHLN::MaterialSlotTransform, 1> xforms {{
                         {
                             .slot      = ZHLN::MaterialTextureSlot::Albedo,
                             .transform = {.offset = {0.705f, 0.285f}, .scale = {0.35f, 0.35f}, .rotation = 1.57079637f, .texCoord = column}

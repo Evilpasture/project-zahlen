@@ -21,7 +21,7 @@ struct Game {
     ZHLN::Entity        trigger {};
     ZHLN::ResourceScope fallbackScope {};
 
-    void Start(ZHLN::COM::IEngine& engine) {
+    void Start(ZHLN::IEngine& engine) {
         fallbackScope.Reset(engine);
         auto& entities = *engine.Entities();
 
@@ -36,23 +36,23 @@ struct Game {
         // plugin is loaded, or explicitly owned by fallbackScope otherwise.
         const auto         ctx   = ZHLN::SceneSpawn::CtxOf(engine);
         const ZHLN::Entity floor = ZHLN::SceneSpawn::Static(
-            ctx, fallbackScope, ZHLN::COM::PrimitiveRecipe::Plane(30.0f), ZHLN::Physics::Plane {},
+            ctx, fallbackScope, ZHLN::PrimitiveRecipe::Plane(30.0f), ZHLN::Physics::Plane {},
             ZHLN::SceneSpawn::MeshOptions {},
-            ZHLN::COM::MaterialConfig::Basic(ZHLN::FVec4{0.25f, 0.29f, 0.34f, 1.0f})
+            ZHLN::MaterialConfig::Basic(ZHLN::FVec4{0.25f, 0.29f, 0.34f, 1.0f})
         );
 
         box = ZHLN::SceneSpawn::Dynamic(
-            ctx, fallbackScope, ZHLN::COM::PrimitiveRecipe::Box(ZHLN::FVec3{0.55f, 0.55f, 0.55f}),
+            ctx, fallbackScope, ZHLN::PrimitiveRecipe::Box(ZHLN::FVec3{0.55f, 0.55f, 0.55f}),
             ZHLN::Physics::Box {ZHLN::FVec3{0.55f, 0.55f, 0.55f}},
             ZHLN::SceneSpawn::MeshOptions {.pose = {.position = {0.0, 4.0, 0.0}}},
-            ZHLN::COM::MaterialConfig::Basic(ZHLN::FVec4{0.35f, 0.6f, 0.9f, 1.0f})
+            ZHLN::MaterialConfig::Basic(ZHLN::FVec4{0.35f, 0.6f, 0.9f, 1.0f})
         );
 
         trigger = ZHLN::SceneSpawn::Static(
-            ctx, fallbackScope, ZHLN::COM::PrimitiveRecipe::Box(ZHLN::FVec3{1.5f, 0.25f, 1.5f}),
+            ctx, fallbackScope, ZHLN::PrimitiveRecipe::Box(ZHLN::FVec3{1.5f, 0.25f, 1.5f}),
             ZHLN::Physics::Box {ZHLN::FVec3{1.5f, 0.25f, 1.5f}},
             ZHLN::SceneSpawn::MeshOptions {.pose = {.position = {0.0, 0.75, 0.0}}},
-            ZHLN::COM::MaterialConfig::Basic(ZHLN::FVec4{0.9f, 0.75f, 0.25f, 1.0f}),
+            ZHLN::MaterialConfig::Basic(ZHLN::FVec4{0.9f, 0.75f, 0.25f, 1.0f}),
             ZHLN::Physics::Sensor {}
         );
         const auto sun = entities.Spawn(
@@ -65,7 +65,7 @@ struct Game {
                 .castsShadow = true});
         if (floor == ZHLN::Entity {} || box == ZHLN::Entity {} ||
             trigger == ZHLN::Entity {} || sun == ZHLN::Entity {}) {
-            ZHLN::COM::LoggerView{engine.Logger()}.Error("Could not create the example scene");
+            ZHLN::LoggerView{engine.Logger()}.Error("Could not create the example scene");
             engine.RequestClose();
             return;
         }
@@ -86,12 +86,12 @@ struct Game {
         }
     }
 
-    void Tick(ZHLN::COM::IEngine& engine, float dt) {
+    void Tick(ZHLN::IEngine& engine, float dt) {
         (void)dt; // seconds since the previous frame; use for time-based logic
         for (const auto& ev : engine.Simulation()->TriggerEvents()) {
             if (ev.type == ZHLN::Physics::ContactType::Added &&
                 ev.sensorEntity == trigger && ev.otherEntity == box) {
-                ZHLN::COM::LoggerView{engine.Logger()}.Info("Box entered trigger volume");
+                ZHLN::LoggerView{engine.Logger()}.Info("Box entered trigger volume");
             }
         }
         if (engine.Actions()->KeyPressed(ZHLN::KeyCode::Escape, ZHLN::kPrimarySeat)) {
@@ -99,7 +99,7 @@ struct Game {
         }
     }
 
-    void Stop(ZHLN::COM::IEngine&) {
+    void Stop(ZHLN::IEngine&) {
         fallbackScope.Reset();
     }
 };

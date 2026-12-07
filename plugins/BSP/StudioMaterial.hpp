@@ -22,7 +22,7 @@ auto LoadTextureFromBytes(Upload& upload, std::string_view name, std::span<const
 
 template <typename Upload>
 auto Resolve(Upload&& upload, const SourceVFS& vfs, std::string_view materialName) -> ResolvedSourceMaterial {
-    ResolvedSourceMaterial desc {.config = COM::MaterialConfig::Basic({1.0f, 1.0f, 1.0f, 1.0f}, 0.8f, 0.0f, false)};
+    ResolvedSourceMaterial desc {.config = MaterialConfig::Basic({1.0f, 1.0f, 1.0f, 1.0f}, 0.8f, 0.0f, false)};
     const auto             vmtPath = vfs.ResolveMaterial(materialName);
     if (!vmtPath.has_value()) {
         return desc;
@@ -52,9 +52,9 @@ auto Resolve(Upload&& upload, const SourceVFS& vfs, std::string_view materialNam
     desc.config.baseColor    = {vmt.baseColor.x, vmt.baseColor.y, vmt.baseColor.z, vmt.baseColor.w};
     desc.config.doubleSided  = vmt.noCull;
     if (vmt.isTranslucent) {
-        desc.config.alphaMode = COM::AlphaMode::Blend;
+        desc.config.alphaMode = AlphaMode::Blend;
     } else if (vmt.isAlphaTest) {
-        desc.config.alphaMode   = COM::AlphaMode::Mask;
+        desc.config.alphaMode   = AlphaMode::Mask;
         desc.config.alphaCutoff = vmt.alphaCutoff;
     }
 

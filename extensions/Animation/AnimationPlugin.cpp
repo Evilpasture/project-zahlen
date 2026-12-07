@@ -35,18 +35,18 @@ namespace {
 
 using namespace ZHLN;
 
-class AnimationPlugin final : public COM::Implements<AnimationPlugin, COM::IAppLayer> {
+class AnimationPlugin final : public COM::Implements<AnimationPlugin, IAppLayer> {
   public:
     explicit AnimationPlugin(Animation::PluginConfig config) noexcept
         : _config(std::move(config)) {}
 
-    auto OnStart(COM::IEngine*) noexcept -> COM::Result<void> override {
+    auto OnStart(IEngine*) noexcept -> COM::Result<void> override {
         // Animation::Layer is default-constructed and starts lazily on first
         // tick; there is no engine state to acquire here.
         return COM::Success;
     }
 
-    auto OnTick(COM::IEngine* engine, float dt) noexcept -> COM::Result<void> override {
+    auto OnTick(IEngine* engine, float dt) noexcept -> COM::Result<void> override {
         if (engine == nullptr) {
             return COM::Error::NullArgument;
         }
@@ -57,15 +57,15 @@ class AnimationPlugin final : public COM::Implements<AnimationPlugin, COM::IAppL
         return COM::Success;
     }
 
-    auto OnBeforeRender(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnBeforeRender(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    void OnStop(COM::IEngine* engine) noexcept override {
+    void OnStop(IEngine* engine) noexcept override {
         if (engine == nullptr) {
             return;
         }

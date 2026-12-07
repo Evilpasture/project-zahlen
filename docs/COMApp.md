@@ -15,15 +15,15 @@ int main(int argc, char** argv) {
     return ZHLN::App()
         .Title("My Game")
         .Resolution(1280, 720)
-        .OnStart([&](ZHLN::COM::IEngine& engine) {
+        .OnStart([&](ZHLN::IEngine& engine) {
             const auto ctx = ZHLN::SceneSpawn::CtxOf(engine);
             (void)ZHLN::SceneSpawn::Static(
-                ctx, scope, ZHLN::COM::PrimitiveRecipe::Box({0.5f, 0.5f, 0.5f}),
+                ctx, scope, ZHLN::PrimitiveRecipe::Box({0.5f, 0.5f, 0.5f}),
                 ZHLN::Physics::Box {{0.5f, 0.5f, 0.5f}},
                 ZHLN::SceneSpawn::MeshOptions {},
-                ZHLN::COM::MaterialConfig::Basic({0.7f, 0.7f, 0.7f, 1.0f}));
+                ZHLN::MaterialConfig::Basic({0.7f, 0.7f, 0.7f, 1.0f}));
         })
-        .OnStop([&](ZHLN::COM::IEngine& engine) {
+        .OnStop([&](ZHLN::IEngine& engine) {
             scope.ReleaseAll(engine.Graphics(), engine.Simulation());
         })
         .Main(argc, argv);
@@ -35,8 +35,8 @@ Include capability headers (`<Zahlen/COM/IGraphicsDevice.hpp>`,
 `<Zahlen/COM/IAudioDevice.hpp>`, `<Zahlen/COM/IActionContext.hpp>`,
 `<Zahlen/COM/IState.hpp>`, `<Zahlen/COM/IServiceRegistry.hpp>`) separately for
 the core facades a translation unit calls. Optional runtime services
-(`COM::IAssetLibrary`, `COM::ISceneResourceCache`, `COM::ITextureCache`,
-`Scene::ISceneService`, `COM::IAssetFileProvider`, `COM::IAssetImporters`) are
+(`IAssetLibrary`, `ISceneResourceCache`, `ITextureCache`,
+`Scene::ISceneService`, `IAssetFileProvider`, `IAssetImporters`) are
 queried through `engine.Services()->Query<T>()`.
 
 ## Built-in CLI Flags
@@ -49,13 +49,13 @@ and provide:
 - `--frames <N>` — stop after `N` completed frames (`0`: unlimited)
 - `--capture <path.png>` — read back the primary window and write a PNG after
   `--frames` completed frames (default `1` when `--frames` is omitted), then exit
-- `--plugin <name|path>` — dynamically load a `COM::IAppLayer` shared library
+- `--plugin <name|path>` — dynamically load a `IAppLayer` shared library
   (repeatable; preserves registration order)
 
 Programmatic `app.Run()` / `app.Run(update)` bypass CLI parsing and run with the
 builder's configured `EngineConfig`, `MaxFrames`, `Capture`, layers, and plugins.
 
-## Layers and Dynamic `COM::IAppLayer` Plugins
+## Layers and Dynamic `IAppLayer` Plugins
 
 C++ layers registered with `.AddLayer(layer)` may implement any subset of
 `Start(IEngine&)`, `Tick(IEngine&, float dt)`, `BeforeRender(IEngine&, float dt)`,
@@ -63,8 +63,8 @@ C++ layers registered with `.AddLayer(layer)` may implement any subset of
 returning `void` or `std::expected<void, COM::Error>`.
 
 Dynamically loaded plugins (`<Zahlen/COM/IPlugin.hpp>`) implement
-`ZHLN::COM::IAppLayer` (and optionally additional COM capability interfaces via
-`COM::Implements<Impl, COM::IAppLayer, ISecondary...>`) and define the ordinary,
+`ZHLN::IAppLayer` (and optionally additional COM capability interfaces via
+`COM::Implements<Impl, IAppLayer, ISecondary...>`) and define the ordinary,
 by-value `CreateAppLayerRaw` factory declared in that header. In the same
 source file, include `<Zahlen/Core/COM/Contract.hpp>` and export the factory's
 witness:
@@ -86,7 +86,7 @@ configuration, not about a broken library. Anything else the factory can report
 crosses as `AppError::SubsystemFailure`, and the factory's own code is on the log
 line `Application` writes before returning.
 
-- `app.AddPlugin(COM::Ref<COM::IAppLayer>)` attaches an in-process COM layer
+- `app.AddPlugin(COM::Ref<IAppLayer>)` attaches an in-process COM layer
   (including a layer opened directly with `SharedLibrary::OpenPlugin` and
   cast to a secondary COM interface).
 - `app.LoadPlugin("freecam", COM::InChain(FreeCam::Component{...}))` loads a
@@ -106,20 +106,20 @@ line `Application` writes before returning.
     `zahlen_plugin_animation` (`requires = ["character_controller"]`).
   - **Lifecycle layers with secondary COM interfaces (Tier 2a, installed with
     toolchain packages):**
-    `zahlen_plugin_assets` (registers `COM::IAssetLibrary`,
-    `COM::ISceneResourceCache`, and `COM::ITextureCache` on
+    `zahlen_plugin_assets` (registers `IAssetLibrary`,
+    `ISceneResourceCache`, and `ITextureCache` on
     `IEngine::Services()`),
     `zahlen_plugin_scene` (registers `Scene::ISceneService` via
     `<Scene/ISceneService.hpp>` on `IEngine::Services()`),
     `zahlen_plugin_terrain` (`Terrain::ITerrainLayer` via `<Terrain/ITerrainLayer.hpp>`),
     and `zahlen_plugin_vfx` (`VFX::IVfxLayer` via `<VFX/IVfxLayer.hpp>`).
   - **Heavy-dependency isolator capability plugins (Tier 2b):**
-    `zahlen_plugin_gltf` (`COM::IAssetImporter`, installed in `ZahlenGLTF`),
-    `zahlen_plugin_bsp` (`COM::IAssetImporter`, installed in `ZahlenBSP`),
+    `zahlen_plugin_gltf` (`IAssetImporter`, installed in `ZahlenGLTF`),
+    `zahlen_plugin_bsp` (`IAssetImporter`, installed in `ZahlenBSP`),
     `zahlen_plugin_svg` (`SVG::ISvgRasterizer`, isolates `resvg`),
     `zahlen_plugin_http` (`HTTP::IHttpClient`, isolates `libcurl`),
     `zahlen_plugin_discord_rpc` (`Discord::IPresenceClient`), and
-    `zahlen_plugin_interaction` (`COM::IAppLayer`).
+    `zahlen_plugin_interaction` (`IAppLayer`).
 - Shutdown runs `Stop` / `OnStop` in reverse registration order while `IEngine`
   is still alive, destroys all layer objects (releasing `Ref<IAppLayer>`), drops
   `IEngine`, and only then closes plugin `SharedLibrary` handles.

@@ -12,12 +12,12 @@
 namespace ZHLN::FreeCam {
 struct HostFreeCamOptOutComponent {};
 namespace {
-auto MainCamera(COM::IEntities& entities) -> Entity {
+auto MainCamera(IEntities& entities) -> Entity {
     const auto camera = entities.SingletonEntity<Components::MainCameraTagComponent>();
     return camera.HasValue() ? camera.Value() : Entity {};
 }
 }
-auto ReadInput(const COM::IActionContext& input) -> InputSnapshot {
+auto ReadInput(const IActionContext& input) -> InputSnapshot {
     const auto down = [&](KeyCode key) { return input.KeyDown(key, kPrimarySeat); };
     return {
         .movement =
@@ -45,7 +45,7 @@ void Drive(Camera& cam, const Component& knobs, const InputSnapshot& input, floa
     if (move.LengthSquared() > 0.0f)
         cam.position += move.Normalized() * knobs.speed * (input.sprint ? knobs.sprintMultiplier : 1.0f) * dt;
 }
-void Apply(COM::IEntities& entities, const InputSnapshot& input, float dt) {
+void Apply(IEntities& entities, const InputSnapshot& input, float dt) {
     for (const auto entity: entities.EntitiesWith<TagComponent>()) {
         if (entities.Get<Components::PendingDestroy>(entity))
             continue;
@@ -54,7 +54,7 @@ void Apply(COM::IEntities& entities, const InputSnapshot& input, float dt) {
         entities.Patch<Components::CameraComponent>(entity, [&](auto& cc) { Drive(cc.camera, config, input, dt); });
     }
 }
-bool Attach(COM::IEntities& entities, const Component& config) {
+bool Attach(IEntities& entities, const Component& config) {
     const auto camera = MainCamera(entities);
     if (camera == Entity {} || entities.Get<Components::PendingDestroy>(camera))
         return false;
@@ -68,7 +68,7 @@ bool Attach(COM::IEntities& entities, const Component& config) {
     entities.Detach<HostFreeCamOptOutComponent>(camera);
     return true;
 }
-bool Attach(COM::IEntities& entities, float speed, bool lookRequiresButton) {
+bool Attach(IEntities& entities, float speed, bool lookRequiresButton) {
     const auto camera = MainCamera(entities);
     Component config {.speed = speed, .lookRequiresButton = lookRequiresButton};
     if (camera != Entity {}) {
@@ -80,7 +80,7 @@ bool Attach(COM::IEntities& entities, float speed, bool lookRequiresButton) {
     }
     return Attach(entities, config);
 }
-void Detach(COM::IEntities& entities) {
+void Detach(IEntities& entities) {
     const auto camera = MainCamera(entities);
     if (camera == Entity {})
         return;
@@ -90,7 +90,7 @@ void Detach(COM::IEntities& entities) {
     entities.Detach<TagComponent>(camera);
     entities.Detach<Component>(camera);
 }
-void Step(COM::IEngine& engine, float dt) {
+void Step(IEngine& engine, float dt) {
     auto&      entities = *engine.Entities();
     const auto camera   = MainCamera(entities);
     if (camera != Entity {} && !entities.Get<HostFreeCamOptOutComponent>(camera) && !entities.Get<Components::PendingDestroy>(camera)) {

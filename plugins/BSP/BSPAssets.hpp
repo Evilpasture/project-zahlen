@@ -48,9 +48,9 @@ struct PreparedAssets {
 // ClearCache even if a later registration fails. Upload documents explicitly so
 // a failed submodel never hides ownership of earlier successful imports.
 [[nodiscard]] auto UploadAsset(
-    COM::IAssetLibrary&   assets,
-    COM::IGraphicsDevice& graphics,
-    COM::ISimulation*     simulation,
+    IAssetLibrary&   assets,
+    IGraphicsDevice& graphics,
+    ISimulation*     simulation,
     const SourceVFS&      source,
     const AssetDocument&  document,
     const AssetOptions&   options = {}

@@ -25,10 +25,10 @@
 
 namespace ZHLN::Assets {
 
-[[nodiscard]] auto SyncEnvironment(COM::IEngine& engine, const COM::IAssetLibrary& assets) noexcept -> COM::Result<void>;
+[[nodiscard]] auto SyncEnvironment(IEngine& engine, const IAssetLibrary& assets) noexcept -> COM::Result<void>;
 
 // Convenience overload querying COM::IAssetLibrary from engine.Services().
 // Succeeds as a no-op when no asset library service is registered.
-[[nodiscard]] auto SyncEnvironment(COM::IEngine& engine) noexcept -> COM::Result<void>;
+[[nodiscard]] auto SyncEnvironment(IEngine& engine) noexcept -> COM::Result<void>;
 
 } // namespace ZHLN::Assets

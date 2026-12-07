@@ -46,7 +46,7 @@ void Simulator::BroadcastEvent(const Event& event) {
 
 // --- Main Simulation Loop ---
 
-void Simulator::Update(COM::IEntities& world, float dt, DVec3 observer_pos) {
+void Simulator::Update(IEntities& world, float dt, DVec3 observer_pos) {
     ZHLN::ScopedTimer profTimer("ALife Simulator Update");
 
     // 1. Advance Game Time
@@ -184,7 +184,7 @@ void Simulator::Update(COM::IEntities& world, float dt, DVec3 observer_pos) {
 
 // --- Interaction Math ---
 
-void Simulator::ResolveOfflineInteraction(COM::IEntities& world, Entity e1, Entity e2) {
+void Simulator::ResolveOfflineInteraction(IEntities& world, Entity e1, Entity e2) {
     auto* c1 = world.Get<ALifeComponent>(e1);
     auto* c2 = world.Get<ALifeComponent>(e2);
     if (!c1 || !c2) {
@@ -258,7 +258,7 @@ struct SaveRecord {
     ALifeComponent comp;
 };
 
-auto Simulator::Save(const COM::IEntities& entities, const char* filename) const -> bool {
+auto Simulator::Save(const IEntities& entities, const char* filename) const -> bool {
     std::ofstream file(filename, std::ios::binary);
     if (!file.is_open()) return false;
     const auto list = entities.EntitiesWith<ALifeComponent>();
@@ -277,7 +277,7 @@ auto Simulator::Save(const COM::IEntities& entities, const char* filename) const
     return static_cast<bool>(file);
 }
 
-auto Simulator::Load(COM::IEntities& entities, const char* filename) -> bool {
+auto Simulator::Load(IEntities& entities, const char* filename) -> bool {
     std::ifstream file(filename, std::ios::binary);
     if (!file.is_open()) return false;
     SaveHeader header {};

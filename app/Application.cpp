@@ -105,12 +105,12 @@ struct BuiltinHostOptions {
 [[nodiscard]] auto OpenPluginLibrary(
     std::string_view spec,
     bool             required,
-    COM::ILogger*    logger,
+    ILogger*    logger,
     bool             useDefaultStemPrefix = true
 ) -> std::expected<std::optional<SharedLibrary>, AppFailure> {
     // One view for the whole function: the null check, the channel and the
     // severity all live in the wrapper instead of in every call.
-    const COM::LoggerView log {logger};
+    const LoggerView log {logger};
 
     // std::getenv returns null when the variable is unset and a string_view must
     // never be built from null, so the pointer is narrowed exactly once, here.
@@ -173,12 +173,12 @@ auto App::EnsureAssetContext() const noexcept -> AssetContext* {
     return _assets->assets ? _assets.get() : nullptr;
 }
 
-auto App::Files() const noexcept -> COM::IAssetFileProvider* {
+auto App::Files() const noexcept -> IAssetFileProvider* {
     const auto* context = EnsureAssetContext();
     return context != nullptr ? context->assets->Files() : nullptr;
 }
 
-auto App::Importers() const noexcept -> COM::IAssetImporters* {
+auto App::Importers() const noexcept -> IAssetImporters* {
     const auto* context = EnsureAssetContext();
     return context != nullptr ? context->assets->Importers() : nullptr;
 }
@@ -210,13 +210,13 @@ auto App::MountDirectory(std::string_view hostPath, std::string_view virtualPref
     return *this;
 }
 
-auto App::LoadPrefab(COM::IEngine& engine, std::string_view virtualPath) -> std::expected<uint64_t, AppFailure> {
+auto App::LoadPrefab(IEngine& engine, std::string_view virtualPath) -> std::expected<uint64_t, AppFailure> {
     const auto* context = EnsureAssetContext();
     if (context == nullptr) {
         return std::unexpected(AppFailure(AppError::AssetContextFailed));
     }
-    COM::IServiceRegistry* services = engine.Services();
-    const auto             library  = services != nullptr ? services->Query<COM::IAssetLibrary>() : COM::Ref<COM::IAssetLibrary> {};
+    IServiceRegistry* services = engine.Services();
+    const auto             library  = services != nullptr ? services->Query<IAssetLibrary>() : COM::Ref<IAssetLibrary> {};
     if (!library) {
         return std::unexpected(AppFailure(AppError::AssetContextFailed));
     }
@@ -234,8 +234,8 @@ auto App::LoadPrefab(COM::IEngine& engine, std::string_view virtualPath) -> std:
     return loaded.Value();
 }
 
-auto App::MakePluginSlot(COM::Ref<COM::IAppLayer> plugin) -> LayerSlot {
-    using Holder = COM::Ref<COM::IAppLayer>;
+auto App::MakePluginSlot(COM::Ref<IAppLayer> plugin) -> LayerSlot {
+    using Holder = COM::Ref<IAppLayer>;
     LayerSlot slot;
     if (!plugin) {
         return slot;
@@ -245,35 +245,35 @@ auto App::MakePluginSlot(COM::Ref<COM::IAppLayer> plugin) -> LayerSlot {
     // the app's phase plus the plugin's own code. A plugin that already wrote the
     // reason and answered SubsystemFailure stays quiet at the top; a concrete
     // code is news, and ExitStatus prints it.
-    slot.start = [](void* state, COM::IEngine& engine) -> std::expected<void, AppFailure> {
+    slot.start = [](void* state, IEngine& engine) -> std::expected<void, AppFailure> {
         const auto res = (*static_cast<Holder*>(state))->OnStart(&engine);
         if (!res.HasValue()) {
             return std::unexpected(AppFailure::From(AppError::SubsystemFailure, res.Error()));
         }
         return {};
     };
-    slot.tick = [](void* state, COM::IEngine& engine, float dt) -> std::expected<void, AppFailure> {
+    slot.tick = [](void* state, IEngine& engine, float dt) -> std::expected<void, AppFailure> {
         const auto res = (*static_cast<Holder*>(state))->OnTick(&engine, dt);
         if (!res.HasValue()) {
             return std::unexpected(AppFailure::From(AppError::FrameTickFailed, res.Error()));
         }
         return {};
     };
-    slot.beforeRender = [](void* state, COM::IEngine& engine, float dt) -> std::expected<void, AppFailure> {
+    slot.beforeRender = [](void* state, IEngine& engine, float dt) -> std::expected<void, AppFailure> {
         const auto res = (*static_cast<Holder*>(state))->OnBeforeRender(&engine, dt);
         if (!res.HasValue()) {
             return std::unexpected(AppFailure::From(AppError::FrameTickFailed, res.Error()));
         }
         return {};
     };
-    slot.afterTick = [](void* state, COM::IEngine& engine, float dt) -> std::expected<void, AppFailure> {
+    slot.afterTick = [](void* state, IEngine& engine, float dt) -> std::expected<void, AppFailure> {
         const auto res = (*static_cast<Holder*>(state))->OnAfterTick(&engine, dt);
         if (!res.HasValue()) {
             return std::unexpected(AppFailure::From(AppError::FrameTickFailed, res.Error()));
         }
         return {};
     };
-    slot.stop = [](void* state, COM::IEngine& engine) { (*static_cast<Holder*>(state))->OnStop(&engine); };
+    slot.stop = [](void* state, IEngine& engine) { (*static_cast<Holder*>(state))->OnStop(&engine); };
     return slot;
 }
 
@@ -304,7 +304,7 @@ auto App::CapturePluginRequest(std::string_view spec, bool required, const COM::
     return req;
 }
 
-auto App::AddPlugin(COM::Ref<COM::IAppLayer> plugin) -> App& {
+auto App::AddPlugin(COM::Ref<IAppLayer> plugin) -> App& {
     if (plugin) {
         _entries.push_back(LayerEntry {.slot = MakePluginSlot(std::move(plugin))});
     }
@@ -341,7 +341,7 @@ auto App::RunFromCLI(EngineConfig config, std::span<char* const> args, const Upd
         CliFlag {
             .key         = "--plugin",
             .placeholder = "<name|path>",
-            .description = "Load a COM::IAppLayer shared library plugin (repeatable)",
+            .description = "Load an IAppLayer shared library plugin (repeatable)",
             .action      = [&cliPlugins](std::string_view value) -> std::expected<void, CommandLineError> {
                 if (value.empty()) {
                     return std::unexpected(CommandLineError::MissingValue);
@@ -451,15 +451,15 @@ auto App::RunConfigured(
     // Plugin libraries are opened before the engine exists, so their load
     // failures already have somewhere to go; a second run in the same
     // process creates a fresh hub honoring its own config.logLevel.
-    COM::Ref<COM::ILoggerHub> ownedLogger;
-    COM::ILogger*             runLog = _logger;
+    COM::Ref<ILoggerHub> ownedLogger;
+    ILogger*             runLog = _logger;
     if (runLog == nullptr) {
-        if (auto made = COM::CreateLogger(config.logLevel)) {
+        if (auto made = CreateLogger(config.logLevel)) {
             ownedLogger = std::move(*made);
             runLog      = ownedLogger.Get();
         }
     }
-    const COM::LoggerView log {runLog};
+    const LoggerView log {runLog};
     // Leaf logging anywhere in this run resolves through the ambient
     // sink: the engine installs its hub at creation; before that, lines
     // go to the default (stderr) sink. No scoped install needed here.
@@ -539,7 +539,7 @@ auto App::RunConfigured(
         auto                    wireNodes = buildWireNodes(req.chain);
         const COM::ChainInNode* head      = wireNodes.empty() ? nullptr : wireNodes.data();
 
-        auto created = COM::CreateAppLayer(factory, head);
+        auto created = CreateAppLayer(factory, head);
         if (!created) {
             // The factory answers in COM's protocol vocabulary. A chain it refuses
             // and an ABI witness it rejects are plugin verdicts, not a subsystem
@@ -816,7 +816,7 @@ auto App::RunConfigured(
         hostConfig.initialPipelineBinaryData = hostPipelineBytes;
     }
 
-    auto created = COM::CreateEngine(hostConfig, runLog);
+    auto created = CreateEngine(hostConfig, runLog);
     if (!created) {
         // Nothing below wrote this down: a concrete COM code is news, and an
         // erased one (SubsystemFailure) was written by the bridge that erased it.
@@ -825,9 +825,9 @@ auto App::RunConfigured(
         closePluginLibraries();
         return std::unexpected(AppFailure::From(AppError::SubsystemFailure, created.error()));
     }
-    COM::Ref<COM::IEngine> engine = std::move(*created);
+    COM::Ref<IEngine> engine = std::move(*created);
 
-    auto pipeline = engine.cast<COM::IFramePipeline>();
+    auto pipeline = engine.cast<IFramePipeline>();
     if (!pipeline) {
         // No plugin was involved: the engine came up without the capability the
         // host stages frames through.
@@ -840,11 +840,11 @@ auto App::RunConfigured(
 
     // Publish host-owned services on the engine's generic COM registry before
     // any installer or plugin layer OnStart queries them.
-    if (COM::IServiceRegistry* services = engine->Services(); services != nullptr) {
-        const auto regFiles = services->Register<COM::IAssetFileProvider>(assetContext->assets->Files());
+    if (IServiceRegistry* services = engine->Services(); services != nullptr) {
+        const auto regFiles = services->Register<IAssetFileProvider>(assetContext->assets->Files());
         const auto regImps  = regFiles.HasValue()
-                                  ? services->Register<COM::IAssetImporters>(assetContext->assets->Importers())
-                                  : COM::Result<uint64_t, COM::ServiceRegistryError>(regFiles.Error());
+                                  ? services->Register<IAssetImporters>(assetContext->assets->Importers())
+                                  : COM::Result<uint64_t, ServiceRegistryError>(regFiles.Error());
         if (!regImps.HasValue()) {
             log.Error("Failed to register host asset services: {}.", COM::FormatError(regImps.Error()));
             services->ClearServices();
@@ -909,7 +909,7 @@ auto App::RunConfigured(
             if (ec || mtime == hr.lastWrite) {
                 continue;
             }
-            COM::IEngine& engineRef = *engine.Get();
+            IEngine& engineRef = *engine.Get();
             auto&         slot      = layers[hr.layerIndex];
             auto&         lib       = pluginLibraries[hr.libraryIndex];
             if (slot.stop != nullptr) {
@@ -932,7 +932,7 @@ auto App::RunConfigured(
             }
             auto                    wireNodes = buildWireNodes(hr.request.chain);
             const COM::ChainInNode* head      = wireNodes.empty() ? nullptr : wireNodes.data();
-            auto                    recreated = COM::CreateAppLayer(factory, head);
+            auto                    recreated = CreateAppLayer(factory, head);
             if (!recreated) {
                 log.Error("Hot-reloaded plugin '{}' failed to initialize: {}.", hr.libraryStem, recreated.error());
                 hr.lastWrite = mtime;
@@ -1056,7 +1056,7 @@ auto App::RunConfigured(
 
     // Release any remaining service registrations in reverse registration order
     // while plugin DSOs and the engine are still alive (before ~Engine and dlclose).
-    if (COM::IServiceRegistry* services = engine->Services(); services != nullptr) {
+    if (IServiceRegistry* services = engine->Services(); services != nullptr) {
         services->ClearServices();
     }
 

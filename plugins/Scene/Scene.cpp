@@ -29,7 +29,7 @@ struct EntitySpawnSlices {
     Physics::Pose          pose {};
     Physics::DynamicMotion motion {};
     DrawFlags              drawFlags = DrawFlags::None;
-    COM::PrefabSpawnFlags  prefabFlags = COM::PrefabSpawnFlags::None;
+    PrefabSpawnFlags  prefabFlags = PrefabSpawnFlags::None;
     MaterialID             material {};
 };
 
@@ -47,8 +47,8 @@ struct EntitySpawnSlices {
             .startAsleep = entity.startsAsleep,
         },
         .drawFlags = entity.drawFlags,
-        .prefabFlags = COM::PrefabSpawnFlags::Animate |
-                       (entity.material.emissiveVirtualLights ? COM::PrefabSpawnFlags::EmissiveVirtualLights : COM::PrefabSpawnFlags::None),
+        .prefabFlags = PrefabSpawnFlags::Animate |
+                       (entity.material.emissiveVirtualLights ? PrefabSpawnFlags::EmissiveVirtualLights : PrefabSpawnFlags::None),
     };
 }
 
@@ -65,17 +65,17 @@ struct EntitySpawnSlices {
            material.emissive.z  != kDefault.emissive.z;
 }
 
-[[nodiscard]] auto ToMaterialConfig(const Material& material) noexcept -> COM::MaterialConfig {
-    return COM::MaterialConfig {
+[[nodiscard]] auto ToMaterialConfig(const Material& material) noexcept -> MaterialConfig {
+    return MaterialConfig {
         .baseColor = {material.baseColor.x, material.baseColor.y, material.baseColor.z, material.baseColor.w},
         .emissive  = {material.emissive.x, material.emissive.y, material.emissive.z},
         .metallic  = material.metallic,
         .roughness = material.roughness,
-        .alphaMode = material.baseColor.w < 1.0f ? COM::AlphaMode::Blend : COM::AlphaMode::Opaque,
+        .alphaMode = material.baseColor.w < 1.0f ? AlphaMode::Blend : AlphaMode::Opaque,
     };
 }
 
-[[nodiscard]] auto BuildMaterial(COM::IGraphicsDevice& gfx, const Material& material) -> std::expected<MaterialID, SceneError> {
+[[nodiscard]] auto BuildMaterial(IGraphicsDevice& gfx, const Material& material) -> std::expected<MaterialID, SceneError> {
     const auto result = gfx.CreateMaterial(ToMaterialConfig(material));
     if (!result.HasValue()) {
         return std::unexpected(SceneError::MaterialCreationFailed);
@@ -83,14 +83,14 @@ struct EntitySpawnSlices {
     return result.Value();
 }
 
-auto NameEntity(COM::IEntities& entities, ZHLN::Entity entity, std::string_view name) -> bool {
+auto NameEntity(IEntities& entities, ZHLN::Entity entity, std::string_view name) -> bool {
     if (name.empty() || entity == ZHLN::Entity {}) {
         return entity != ZHLN::Entity {};
     }
     return entities.Attach(entity, Components::NameComponent {.name = String64(name)}) != nullptr;
 }
 
-auto StampSource(COM::IEntities& entities, ZHLN::Entity entity, const Entity& description) -> bool {
+auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& description) -> bool {
     if (entity == ZHLN::Entity {}) {
         return entity != ZHLN::Entity {};
     }
@@ -164,7 +164,7 @@ auto StampSource(COM::IEntities& entities, ZHLN::Entity entity, const Entity& de
     const EntitySpawnSlices& slices, bool buildBLAS
 ) -> ZHLN::Entity {
     return ZHLN::SceneSpawn::Any(
-        scene, fallbackScope, COM::PrimitiveRecipe::Box(halfExtents), Physics::Box {halfExtents},
+        scene, fallbackScope, PrimitiveRecipe::Box(halfExtents), Physics::Box {halfExtents},
         BodyRoleOf(body), SpawnOptionsOf(slices, buildBLAS), slices.material
     );
 }
@@ -174,7 +174,7 @@ auto StampSource(COM::IEntities& entities, ZHLN::Entity entity, const Entity& de
     const EntitySpawnSlices& slices, bool buildBLAS
 ) -> ZHLN::Entity {
     return ZHLN::SceneSpawn::Any(
-        scene, fallbackScope, COM::PrimitiveRecipe::Sphere(radius),
+        scene, fallbackScope, PrimitiveRecipe::Sphere(radius),
         Physics::Sphere {radius}, BodyRoleOf(body), SpawnOptionsOf(slices, buildBLAS), slices.material
     );
 }
@@ -184,7 +184,7 @@ auto StampSource(COM::IEntities& entities, ZHLN::Entity entity, const Entity& de
     const EntitySpawnSlices& slices, bool buildBLAS
 ) -> ZHLN::Entity {
     return ZHLN::SceneSpawn::Any(
-        scene, fallbackScope, COM::PrimitiveRecipe::Cylinder(radius, height),
+        scene, fallbackScope, PrimitiveRecipe::Cylinder(radius, height),
         Physics::Cylinder {.halfHeight = height * 0.5f, .radius = radius}, BodyRoleOf(body),
         SpawnOptionsOf(slices, buildBLAS), slices.material
     );
@@ -197,7 +197,7 @@ auto StampSource(COM::IEntities& entities, ZHLN::Entity entity, const Entity& de
     // A cone has no collision primitive of its own: the same inscribed cylinder
     // the engine's cone spawn always used carries the body.
     return ZHLN::SceneSpawn::Any(
-        scene, fallbackScope, COM::PrimitiveRecipe::Cone(radius, height),
+        scene, fallbackScope, PrimitiveRecipe::Cone(radius, height),
         Physics::Cylinder {.halfHeight = height * 0.5f, .radius = radius * 0.5f}, BodyRoleOf(body),
         SpawnOptionsOf(slices, buildBLAS), slices.material
     );
@@ -211,7 +211,7 @@ auto StampSource(COM::IEntities& entities, ZHLN::Entity entity, const Entity& de
 ) -> ZHLN::Entity {
     if (body == BodyKind::None) {
         return ZHLN::SceneSpawn::Visual(
-            scene, fallbackScope, COM::PrimitiveRecipe::Plane(extent),
+            scene, fallbackScope, PrimitiveRecipe::Plane(extent),
             SpawnOptionsOf(slices, buildBLAS), slices.material
         );
     }
@@ -219,18 +219,18 @@ auto StampSource(COM::IEntities& entities, ZHLN::Entity entity, const Entity& de
         return {};
     }
     return ZHLN::SceneSpawn::Static(
-        scene, fallbackScope, COM::PrimitiveRecipe::Plane(extent),
+        scene, fallbackScope, PrimitiveRecipe::Plane(extent),
         Physics::Plane {}, SpawnOptionsOf(slices, buildBLAS), slices.material
     );
 }
 
 [[nodiscard]] auto EnsurePrefabsLoaded(
-    COM::IAssetLibrary*       assets,
-    COM::IGraphicsDevice&     graphics,
-    COM::ISimulation&         simulation,
+    IAssetLibrary*       assets,
+    IGraphicsDevice&     graphics,
+    ISimulation&         simulation,
     const Document&           description,
     const InstantiateOptions& options,
-    COM::IAssetImporters*     importers
+    IAssetImporters*     importers
 ) -> std::expected<void, SceneError> {
     for (const auto& entity: description.entities) {
         if (entity.shape != ShapeKind::Prefab)
@@ -247,17 +247,17 @@ auto StampSource(COM::IEntities& entities, ZHLN::Entity entity, const Entity& de
         // The host's registry opens the path on the host's provider and
         // dispatches it to whichever importer claims the format; the engine is
         // asked only to cache what comes back.
-        COM::Result<uint64_t, COM::AssetImportError> loaded =
+        COM::Result<uint64_t, AssetImportError> loaded =
             options.buildBLAS
                 ? importers->LoadFromVirtualPath(assets, &graphics, &simulation, sourceView)
                 : importers->LoadFromVirtualPath(
                       assets, &graphics, &simulation, sourceView,
-                      COM::InChain(COM::AssetImportOptions {.buildBLAS = false, .buildColliders = true})
+                      COM::InChain(AssetImportOptions {.buildBLAS = false, .buildColliders = true})
                   );
         // Only a rejected option chain is worth retrying without one. An asset
         // this importer cannot handle at all (an unsupported BSP version, say) is
         // not going to parse differently the second time, so it is not retried.
-        if (!options.buildBLAS && !loaded.HasValue() && loaded.Error() == COM::AssetImportError::UnsupportedOptions) {
+        if (!options.buildBLAS && !loaded.HasValue() && loaded.Error() == AssetImportError::UnsupportedOptions) {
             loaded = importers->LoadFromVirtualPath(assets, &graphics, &simulation, sourceView);
         }
         if (!loaded.HasValue())
@@ -270,14 +270,14 @@ auto StampSource(COM::IEntities& entities, ZHLN::Entity entity, const Entity& de
 }
 
 [[nodiscard]] auto InstantiateImpl(
-    COM::IEntities&           entities,
-    COM::IAssetLibrary*       assets,
-    COM::IGraphicsDevice&     graphics,
-    COM::ISimulation&         simulation,
+    IEntities&           entities,
+    IAssetLibrary*       assets,
+    IGraphicsDevice&     graphics,
+    ISimulation&         simulation,
     const Document&           description,
-    COM::IAssetImporters*     importers,
+    IAssetImporters*     importers,
     InstantiateOptions        options,
-    COM::ISceneResourceCache* resourceCache
+    ISceneResourceCache* resourceCache
 ) -> std::expected<Instance, SceneError> {
     Instance instance;
     instance.entities.reserve(description.entities.size());
@@ -319,12 +319,12 @@ auto StampSource(COM::IEntities& entities, ZHLN::Entity entity, const Entity& de
         if (resourceCache == nullptr || !mat.IsValid()) {
             return;
         }
-        if (auto* binding = entities.Get<COM::AssetResourceBindingComponent>(target)) {
+        if (auto* binding = entities.Get<AssetResourceBindingComponent>(target)) {
             if (!binding->materialKey.IsValid()) {
                 binding->materialKey = mat;
                 return;
             }
-        } else if (entities.Attach(target, COM::AssetResourceBindingComponent {.materialKey = mat}) != nullptr) {
+        } else if (entities.Attach(target, AssetResourceBindingComponent {.materialKey = mat}) != nullptr) {
             return;
         }
         resourceCache->ReleaseMaterial(mat);
@@ -336,7 +336,7 @@ auto StampSource(COM::IEntities& entities, ZHLN::Entity entity, const Entity& de
         .entities   = &entities,
         .graphics   = &graphics,
         .simulation = &simulation,
-        .cache      = COM::Ref<COM::ISceneResourceCache>(resourceCache),
+        .cache      = COM::Ref<ISceneResourceCache>(resourceCache),
     };
     for (const Entity& entity: description.entities) {
         EntitySpawnSlices slices = MakeSpawnSlices(entity);
@@ -436,7 +436,7 @@ auto StampSource(COM::IEntities& entities, ZHLN::Entity entity, const Entity& de
                     parts = assets->InstantiateStatic(hash, slices.pose, slices.prefabFlags, slices.drawFlags, slices.material);
                 } else if (entity.body == BodyKind::Dynamic) {
                     parts = assets->InstantiateDynamic(
-                        hash, slices.pose, slices.motion, slices.prefabFlags | COM::PrefabSpawnFlags::BoxColliders,
+                        hash, slices.pose, slices.motion, slices.prefabFlags | PrefabSpawnFlags::BoxColliders,
                         slices.drawFlags, slices.material
                     );
                 }
@@ -583,7 +583,7 @@ auto StampSource(COM::IEntities& entities, ZHLN::Entity entity, const Entity& de
 
 } // namespace
 
-auto Validate(const COM::IAssetLibrary* assets, const Document& description) -> std::expected<void, SceneError> {
+auto Validate(const IAssetLibrary* assets, const Document& description) -> std::expected<void, SceneError> {
     if (const auto structure = ValidateStructure(description); !structure)
         return structure;
     for (const auto& entity: description.entities) {
@@ -598,48 +598,48 @@ auto Validate(const COM::IAssetLibrary* assets, const Document& description) -> 
     return {};
 }
 
-auto Validate(const COM::IAssetLibrary& assets, const Document& description) -> std::expected<void, SceneError> {
+auto Validate(const IAssetLibrary& assets, const Document& description) -> std::expected<void, SceneError> {
     return Validate(&assets, description);
 }
 
 auto Instantiate(
-    COM::IEntities&           entities,
-    COM::IAssetLibrary&       assets,
-    COM::IGraphicsDevice&     graphics,
-    COM::ISimulation&         simulation,
+    IEntities&           entities,
+    IAssetLibrary&       assets,
+    IGraphicsDevice&     graphics,
+    ISimulation&         simulation,
     const Document&           description,
-    COM::IAssetImporters&     importers,
+    IAssetImporters&     importers,
     InstantiateOptions        options,
-    COM::ISceneResourceCache* resourceCache
+    ISceneResourceCache* resourceCache
 ) -> std::expected<Instance, SceneError> {
     return InstantiateImpl(entities, &assets, graphics, simulation, description, &importers, options, resourceCache);
 }
 
-auto Instantiate(COM::IEngine& engine, const Document& description, COM::IAssetImporters* importers, InstantiateOptions options)
+auto Instantiate(IEngine& engine, const Document& description, IAssetImporters* importers, InstantiateOptions options)
     -> std::expected<Instance, SceneError> {
-    COM::IEntities*       entities   = engine.Entities();
-    COM::IGraphicsDevice* graphics   = engine.Graphics();
-    COM::ISimulation*     simulation = engine.Simulation();
+    IEntities*       entities   = engine.Entities();
+    IGraphicsDevice* graphics   = engine.Graphics();
+    ISimulation*     simulation = engine.Simulation();
     if (entities == nullptr || graphics == nullptr || simulation == nullptr) {
         return std::unexpected(SceneError::EntityCreationFailed);
     }
-    COM::IServiceRegistry* services      = engine.Services();
-    const auto             assets        = services != nullptr ? services->Query<COM::IAssetLibrary>() : COM::Ref<COM::IAssetLibrary> {};
-    const auto             resourceCache = services != nullptr ? services->Query<COM::ISceneResourceCache>() : COM::Ref<COM::ISceneResourceCache> {};
+    IServiceRegistry* services      = engine.Services();
+    const auto             assets        = services != nullptr ? services->Query<IAssetLibrary>() : COM::Ref<IAssetLibrary> {};
+    const auto             resourceCache = services != nullptr ? services->Query<ISceneResourceCache>() : COM::Ref<ISceneResourceCache> {};
     return InstantiateImpl(
         *entities, assets.Get(), *graphics, *simulation, description, importers, options, resourceCache.Get()
     );
 }
 
-auto Instantiate(COM::IEngine& engine, const Document& description, COM::IAssetImporters& importers, InstantiateOptions options)
+auto Instantiate(IEngine& engine, const Document& description, IAssetImporters& importers, InstantiateOptions options)
     -> std::expected<Instance, SceneError> {
     return Instantiate(engine, description, &importers, options);
 }
 
-auto Extract(const ZHLN::Camera& camera, const GraphicsSettings& gfx, const COM::IEntities& entities, MaterialLookup materials) -> Document {
+auto Extract(const ZHLN::Camera& camera, const GraphicsSettings& gfx, const IEntities& entities, MaterialLookup materials) -> Document {
     return ExtractSnapshot(camera, gfx, entities, materials);
 }
-auto Extract(COM::IEngine& engine) -> Document {
+auto Extract(IEngine& engine) -> Document {
     const auto* entities = engine.Entities();
     const auto* graphics = engine.Graphics();
     if (entities == nullptr || graphics == nullptr) {
@@ -649,9 +649,9 @@ auto Extract(COM::IEngine& engine) -> Document {
     const auto* cam        = mainCamera.HasValue() ? entities->Get<Components::CameraComponent>(mainCamera.Value()) : nullptr;
     return Extract(
         cam ? cam->camera : ZHLN::Camera {}, graphics->Settings(), *entities,
-        MaterialLookup {graphics, [](const void* ctx, MaterialID id) -> std::optional<COM::MaterialConfig> {
-                            const auto material = static_cast<const COM::IGraphicsDevice*>(ctx)->GetMaterial(id);
-                            return material.HasValue() ? std::optional<COM::MaterialConfig>(material.Value()) : std::nullopt;
+        MaterialLookup {graphics, [](const void* ctx, MaterialID id) -> std::optional<MaterialConfig> {
+                            const auto material = static_cast<const IGraphicsDevice*>(ctx)->GetMaterial(id);
+                            return material.HasValue() ? std::optional<MaterialConfig>(material.Value()) : std::nullopt;
                         }}
     );
 }

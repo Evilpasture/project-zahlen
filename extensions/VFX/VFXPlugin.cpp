@@ -28,32 +28,32 @@ namespace {
 
 using namespace ZHLN;
 
-class VFXPlugin final : public COM::Implements<VFXPlugin, COM::IAppLayer, VFX::IVfxLayer> {
+class VFXPlugin final : public COM::Implements<VFXPlugin, IAppLayer, VFX::IVfxLayer> {
   public:
     explicit VFXPlugin(VFX::PluginConfig config) noexcept : _config(config) {}
 
     // --- COM::IAppLayer ------------------------------------------------------
 
-    auto OnStart(COM::IEngine* engine) noexcept -> COM::Result<void> override {
+    auto OnStart(IEngine* engine) noexcept -> COM::Result<void> override {
         if (engine == nullptr) {
             return COM::Error::NullArgument;
         }
         if (const auto result = _explosion.Start(*engine); !result) {
             return result.error();
         }
-        COM::Ref<COM::IAssetFileProvider> files {};
-        if (COM::IServiceRegistry* services = engine->Services(); services != nullptr) {
-            files = services->Query<COM::IAssetFileProvider>();
+        COM::Ref<IAssetFileProvider> files {};
+        if (IServiceRegistry* services = engine->Services(); services != nullptr) {
+            files = services->Query<IAssetFileProvider>();
         }
         _lightning.Start(*engine, files.Get());
         return COM::Success;
     }
 
-    auto OnTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnBeforeRender(COM::IEngine* engine, float dt) noexcept -> COM::Result<void> override {
+    auto OnBeforeRender(IEngine* engine, float dt) noexcept -> COM::Result<void> override {
         if (engine == nullptr) {
             return COM::Error::NullArgument;
         }
@@ -69,11 +69,11 @@ class VFXPlugin final : public COM::Implements<VFXPlugin, COM::IAppLayer, VFX::I
         return COM::Success;
     }
 
-    auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    void OnStop(COM::IEngine* engine) noexcept override {
+    void OnStop(IEngine* engine) noexcept override {
         if (engine == nullptr) {
             return;
         }

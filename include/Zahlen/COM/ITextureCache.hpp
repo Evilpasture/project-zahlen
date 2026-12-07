@@ -34,18 +34,18 @@
 #include <cstdint>
 #include <ranges>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 
-struct ITextureCache : IObject {
+struct ITextureCache : COM::IObject {
     // Supported chain: Texture2DCreateInfo (RGBA8_SRGB, RGBA8_UNorm, RGBA16F,
     // RGBA32F). Deduplicates by {name, format, extent, mips, pixelHash} on the
     // active device generation.
-    [[nodiscard]] virtual Result<TextureID> AcquireTexture(StringView name, const ChainInNode* chain) noexcept = 0;
+    [[nodiscard]] virtual COM::Result<TextureID> AcquireTexture(COM::StringView name, const COM::ChainInNode* chain) noexcept = 0;
 
     virtual bool RetainTexture(TextureID id) noexcept  = 0;
     virtual void ReleaseTexture(TextureID id) noexcept = 0;
 
-    [[nodiscard]] virtual Result<TextureID> Find(StringView name) const noexcept = 0;
+    [[nodiscard]] virtual COM::Result<TextureID> Find(COM::StringView name) const noexcept = 0;
 
     virtual void SyncDevice() noexcept = 0;
     virtual void ClearCache() noexcept = 0;
@@ -55,28 +55,28 @@ struct ITextureCache : IObject {
 
     // --- Inline bridge: compiled in the consumer's TU, never on the wire -----
 
-    [[nodiscard]] auto AcquireTexture(StringView name, const Texture2DCreateInfo& info) noexcept -> Result<TextureID> {
-        return AcquireTexture(name, InChain(info));
+    [[nodiscard]] auto AcquireTexture(COM::StringView name, const Texture2DCreateInfo& info) noexcept -> COM::Result<TextureID> {
+        return AcquireTexture(name, COM::InChain(info));
     }
 
     template <std::ranges::contiguous_range R>
         requires TexturePixelElement<std::ranges::range_value_t<R>>
     [[nodiscard]] auto AcquireTexture(
-        StringView    name,
+        COM::StringView    name,
         Extent2D      extent,
         const R&      pixels,
         TextureFormat format = DefaultTextureFormat<std::ranges::range_value_t<R>>(),
         MipMode       mips   = MipMode::Generate
-    ) noexcept -> Result<TextureID> {
+    ) noexcept -> COM::Result<TextureID> {
         const auto packed = TemplatedDetail::PackTexture2D(extent, pixels, format, mips);
         if (!packed.HasValue()) return packed.Error();
-        return AcquireTexture(name, InChain(packed.Value()));
+        return AcquireTexture(name, COM::InChain(packed.Value()));
     }
 
     template <std::ranges::contiguous_range R>
         requires TexturePixelElement<std::ranges::range_value_t<R>>
-    [[nodiscard]] auto AcquireTexture(StringView name, Extent2D extent, const R& pixels, MipMode mips) noexcept
-        -> Result<TextureID> {
+    [[nodiscard]] auto AcquireTexture(COM::StringView name, Extent2D extent, const R& pixels, MipMode mips) noexcept
+        -> COM::Result<TextureID> {
         return AcquireTexture(name, extent, pixels, DefaultTextureFormat<std::ranges::range_value_t<R>>(), mips);
     }
 
@@ -84,6 +84,6 @@ struct ITextureCache : IObject {
     ~ITextureCache() = default;
 };
 
-static_assert(AuditInterfaceABI<ITextureCache>(), "ITextureCache violates the COM ABI rules.");
+static_assert(COM::AuditInterfaceABI<ITextureCache>(), "ITextureCache violates the COM ABI rules.");
 
-} // namespace ZHLN::COM
+} // namespace ZHLN

@@ -13,11 +13,7 @@
 // Creation options cross as a non-intrusive reflected ChainInNode list
 // (COM::InChain(...)) over granular config slices (AppConfig, WindowConfig,
 // RenderConfig, PhysicsConfig). The ILogger* service travels directly as a
-// nullable factory parameter rather than single-pointer
-// wrapper nodes. An older consumer passes only the slices it knows; new slices
-// are added as separate structs without shifting a vtable or reading past a
-// caller-allocated struct, and accidental layout edits to a shipped slice fail
-// cleanly with Error::LayoutMismatch.
+// nullable factory parameter rather than single-pointer wrapper nodes.
 
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/ILogger.hpp>
@@ -37,18 +33,18 @@
 #include <expected>
 #include <type_traits>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 
 // Root creation contract: covers only IEngine and the interfaces directly
 // reachable from its own virtual signatures. Subsystem capabilities are
 // verified lazily and independently per plugin/caller via IEngine::Borrow.
 [[nodiscard]] consteval auto EngineContractHash() noexcept -> uint64_t {
-    return CombinedContractHash<
+    return COM::CombinedContractHash<
         IEngine,
         ILogger,
         ILoggerHub,
-        IArrayView<WindowID>,
-        IArrayView<char>>();
+        COM::IArrayView<WindowID>,
+        COM::IArrayView<char>>();
 }
 
 struct AppConfig {
@@ -66,12 +62,12 @@ struct WindowConfig {
 };
 
 struct RenderConfig {
-    ValidationMode      validationMode         = ValidationMode::On;
-    bool                enableMeshShading      = true;
-    bool                enablePipelineBinaries = true;
-    Span<const uint8_t> initialPipelineBinary  = {};
-    ByteSink            crashDumpSink          = nullptr;
-    void*               crashDumpSinkUser      = nullptr;
+    ValidationMode           validationMode         = ValidationMode::On;
+    bool                     enableMeshShading      = true;
+    bool                     enablePipelineBinaries = true;
+    COM::Span<const uint8_t> initialPipelineBinary  = {};
+    ByteSink                 crashDumpSink          = nullptr;
+    void*                    crashDumpSinkUser      = nullptr;
 };
 
 static_assert(std::is_standard_layout_v<AppConfig> && std::is_trivially_copyable_v<AppConfig>);
@@ -79,43 +75,44 @@ static_assert(std::is_standard_layout_v<WindowConfig> && std::is_trivially_copya
 static_assert(std::is_standard_layout_v<RenderConfig> && std::is_trivially_copyable_v<RenderConfig>);
 static_assert(std::is_standard_layout_v<PhysicsConfig> && std::is_trivially_copyable_v<PhysicsConfig>);
 
+namespace COM {
+
+// Exported raw DSO entrypoints stay in ZHLN::COM for stable version-script rules.
 // Returns a raw pointer rather than Ref<IEngine>: Result<T> carries T across
 // the boundary by value and so requires a trivially copyable T, which a
 // reference-counting handle is not. The reference is already taken -- adopt
 // it, do not AddRef it. Pass nullptr (or COM::InChain()) for defaults.
-// `contractHash` stamps the caller's compile-time view of every engine COM
-// interface and inline Result<T>/Option<T> return layout; mismatches fail
-// cleanly with Error::LayoutMismatch before any engine state is created.
 ZHLN_API auto CreateEngineRaw(
     const ChainInNode* configChain  = nullptr,
     ILogger*           logger       = nullptr,
     uint64_t           contractHash = EngineContractHash()
-) noexcept -> Result<IEngine*>;
+) noexcept -> COM::Result<IEngine*>;
 
-// A third service pointer (the error registry) used to travel here. It is
-// engine-internal now: the engine always owns one, diagnostics reach the host
-// through ILogger, and failures come back typed in Result<T, E>.
 using CreateEngineRawFn = Result<IEngine*> (*)(const ChainInNode*, ILogger*, uint64_t) noexcept;
 static_assert(AuditFunctionABI<static_cast<CreateEngineRawFn>(&CreateEngineRaw)>(),
               "CreateEngineRaw violates the COM ABI rules.");
 
+[[nodiscard]] ZHLN_API auto RenderGraphDump(AAMode mode) noexcept -> COM::StringView;
+
+} // namespace COM
+
 // Inline, so std::expected is built and consumed in the consumer's own
 // translation unit and never travels across the boundary.
 [[nodiscard]] inline auto CreateEngine(
-    const ChainInNode* configChain = nullptr,
-    ILogger*           logger      = nullptr
-) noexcept -> std::expected<Ref<IEngine>, Error> {
-    const Result<IEngine*> created = CreateEngineRaw(configChain, logger);
+    const COM::ChainInNode* configChain = nullptr,
+    ILogger*                logger      = nullptr
+) noexcept -> std::expected<COM::Ref<IEngine>, COM::Error> {
+    const COM::Result<IEngine*> created = COM::CreateEngineRaw(configChain, logger);
     if (!created.HasValue()) return std::unexpected(created.Error());
-    return Ref<IEngine>::Adopt(created.Value());
+    return COM::Ref<IEngine>::Adopt(created.Value());
 }
 
 [[nodiscard]] inline auto CreateEngine(
     const EngineConfig& cfg,
     ILogger*            logger = nullptr
-) noexcept -> std::expected<Ref<IEngine>, Error> {
-    const Result<IEngine*> created = CreateEngineRaw(
-        InChain(
+) noexcept -> std::expected<COM::Ref<IEngine>, COM::Error> {
+    const COM::Result<IEngine*> created = COM::CreateEngineRaw(
+        COM::InChain(
             AppConfig {
                 .appName            = cfg.appName,
                 .logLevel           = cfg.logLevel,
@@ -132,7 +129,7 @@ static_assert(AuditFunctionABI<static_cast<CreateEngineRawFn>(&CreateEngineRaw)>
                 .validationMode         = cfg.validationMode,
                 .enableMeshShading      = cfg.enableMeshShading,
                 .enablePipelineBinaries = cfg.enablePipelineBinaries,
-                .initialPipelineBinary  = Span<const uint8_t>(cfg.initialPipelineBinaryData.data(), cfg.initialPipelineBinaryData.size()),
+                .initialPipelineBinary  = COM::Span<const uint8_t>(cfg.initialPipelineBinaryData.data(), cfg.initialPipelineBinaryData.size()),
                 .crashDumpSink          = cfg.crashDumpSink,
                 .crashDumpSinkUser      = cfg.crashDumpSinkUser,
             },
@@ -141,9 +138,7 @@ static_assert(AuditFunctionABI<static_cast<CreateEngineRawFn>(&CreateEngineRaw)>
         logger
     );
     if (!created.HasValue()) return std::unexpected(created.Error());
-    return Ref<IEngine>::Adopt(created.Value());
+    return COM::Ref<IEngine>::Adopt(created.Value());
 }
 
-[[nodiscard]] ZHLN_API auto RenderGraphDump(AAMode mode) noexcept -> StringView;
-
-} // namespace ZHLN::COM
+} // namespace ZHLN

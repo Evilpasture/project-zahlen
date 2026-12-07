@@ -49,7 +49,7 @@ void AssetManager::CachePrefab(uint64_t hash, std::unique_ptr<ModelPrefab> prefa
     _prefabCache.Insert(hash, std::move(prefab));
 }
 
-auto AssetManager::UnloadPrefab(uint64_t hash, COM::ISimulation* simulation) noexcept -> bool {
+auto AssetManager::UnloadPrefab(uint64_t hash, ISimulation* simulation) noexcept -> bool {
     std::unique_ptr<ModelPrefab> extracted = _prefabCache.Extract(hash);
     if (!extracted) return false;
     ReleasePrefabCollisionShapes(*extracted, simulation);
@@ -67,7 +67,7 @@ void AssetManager::RecordPrefabCollisionShapes(const ModelPrefab& prefab) {
     });
 }
 
-void AssetManager::ReleasePrefabCollisionShapes(const ModelPrefab& prefab, COM::ISimulation* simulation) noexcept {
+void AssetManager::ReleasePrefabCollisionShapes(const ModelPrefab& prefab, ISimulation* simulation) noexcept {
     ForEachPrefabCollisionShape(prefab, [this, simulation](Physics::CollisionShapeID id) {
         const auto it = _shapeRefs.find(id.raw);
         if (it == _shapeRefs.end()) return;
@@ -91,7 +91,7 @@ void AssetManager::ReleasePrefabCollisionShapes(const ModelPrefab& prefab, COM::
     });
 }
 
-void AssetManager::ClearCache(COM::ISimulation* simulation) noexcept {
+void AssetManager::ClearCache(ISimulation* simulation) noexcept {
     if (simulation != nullptr) {
         for (const Physics::CollisionShapeID id: CachedCollisionShapes()) {
             simulation->DestroyTriangleMeshShape(id);

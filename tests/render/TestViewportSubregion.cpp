@@ -118,7 +118,7 @@ struct BBox {
     return leaked;
 }
 
-void DisableJitterVignetteAndTargetDrive(ZHLN::COM::IEngine& engine) {
+void DisableJitterVignetteAndTargetDrive(ZHLN::IEngine& engine) {
     auto& reg = *engine.Entities();
     for (ZHLN::Entity camEnt: reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>()) {
         // The test drives the main camera through the registry; the target-orbit lerp
@@ -182,7 +182,7 @@ struct ViewportSubregionTestSuite {
             // The engine is pooled across suites; whatever band this test
             // leaves set must not leak into the next suite's captures.
             struct ViewportRestore {
-                ZHLN::COM::IGraphicsDevice& rc;
+                ZHLN::IGraphicsDevice& rc;
                 ZHLN::ViewportRect   full;
                 ~ViewportRestore() { rc.SetViewport(full); }
             } restore {rc, rc.Viewport()};

@@ -31,8 +31,8 @@ namespace {
     return {.width = 2, .height = 1, .rgba = {red, 0.0f, 0.0f, 1.0f, red, 0.0f, 0.0f, 1.0f}};
 }
 
-[[nodiscard]] auto CacheEnv(ZHLN::COM::IAssetLibrary& library, std::string_view key, const ZHLN::EnvironmentImage& img) -> bool {
-    const ZHLN::COM::EnvironmentImageCacheInfo info {
+[[nodiscard]] auto CacheEnv(ZHLN::IAssetLibrary& library, std::string_view key, const ZHLN::EnvironmentImage& img) -> bool {
+    const ZHLN::EnvironmentImageCacheInfo info {
         .key          = {key.data(), key.size()},
         .extent       = {img.width, img.height},
         .rgba         = img.rgba,
@@ -43,9 +43,9 @@ namespace {
     return library.CacheEnvironmentImage(ZHLN::COM::InChain(info));
 }
 
-[[nodiscard]] auto MakeHeadlessEngine() -> ZHLN::COM::Ref<ZHLN::COM::IEngine> {
+[[nodiscard]] auto MakeHeadlessEngine() -> ZHLN::COM::Ref<ZHLN::IEngine> {
     auto res = ZHLN::Test::Scene::CreateHeadlessEngine("EnvironmentImageTest", 64, 64);
-    return res ? std::move(*res) : ZHLN::COM::Ref<ZHLN::COM::IEngine>{};
+    return res ? std::move(*res) : ZHLN::COM::Ref<ZHLN::IEngine>{};
 }
 
 struct EnvironmentImageTestSuite {
@@ -134,22 +134,22 @@ struct EnvironmentImageTestSuite {
         }
 
         auto raw_engine_has_no_builtin_asset_library_and_sync_reconciles_sun() -> std::expected<void, ZHLN::Test::TestFailure> {
-            auto created = ZHLN::COM::CreateEngine(
+            auto created = ZHLN::CreateEngine(
                 ZHLN::COM::InChain(
-                    ZHLN::COM::AppConfig {.appName = ZHLN::String64("CoreOnlyEnvTest"), .logLevel = ZHLN::LogLevel::Quiet},
-                    ZHLN::COM::WindowConfig {.width = 64, .height = 64, .vsync = false, .headless = true},
-                    ZHLN::COM::RenderConfig {.validationMode = ZHLN::ValidationMode::Off}
+                    ZHLN::AppConfig {.appName = ZHLN::String64("CoreOnlyEnvTest"), .logLevel = ZHLN::LogLevel::Quiet},
+                    ZHLN::WindowConfig {.width = 64, .height = 64, .vsync = false, .headless = true},
+                    ZHLN::RenderConfig {.validationMode = ZHLN::ValidationMode::Off}
                 )
             );
             if (!created || !*created) return {};
             auto engine = std::move(*created);
             // Core engine DSO registers no IAssetLibrary on its own.
-            if (!ZHLN::Test::ExpectFalse(static_cast<bool>(engine->Services()->Query<ZHLN::COM::IAssetLibrary>()))) {
+            if (!ZHLN::Test::ExpectFalse(static_cast<bool>(engine->Services()->Query<ZHLN::IAssetLibrary>()))) {
                 return std::unexpected(EnvironmentImageTestError::InvalidRegistration);
             }
             auto library = ZHLN::Assets::EnsureAssetLibrary(*engine);
             if (!ZHLN::Test::ExpectTrue(static_cast<bool>(library)) ||
-                !ZHLN::Test::ExpectTrue(engine->Services()->Query<ZHLN::COM::IAssetLibrary>().Get() == library.Get())) {
+                !ZHLN::Test::ExpectTrue(engine->Services()->Query<ZHLN::IAssetLibrary>().Get() == library.Get())) {
                 return std::unexpected(EnvironmentImageTestError::CacheFailed);
             }
 

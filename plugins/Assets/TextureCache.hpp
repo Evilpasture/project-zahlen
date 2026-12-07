@@ -17,11 +17,11 @@
 namespace ZHLN::Assets {
 
 // Creates an unregistered COM::ITextureCache bound to `engine`.
-[[nodiscard]] auto CreateTextureCache(COM::IEngine& engine) noexcept -> COM::Ref<COM::ITextureCache>;
+[[nodiscard]] auto CreateTextureCache(IEngine& engine) noexcept -> COM::Ref<ITextureCache>;
 
 // Queries `engine.Services()` for an existing COM::ITextureCache; if none is
 // registered, creates one, registers it on `engine.Services()`, and returns it.
 // Returns an empty Ref if allocation or service registration fails.
-[[nodiscard]] auto EnsureTextureCache(COM::IEngine& engine) noexcept -> COM::Ref<COM::ITextureCache>;
+[[nodiscard]] auto EnsureTextureCache(IEngine& engine) noexcept -> COM::Ref<ITextureCache>;
 
 } // namespace ZHLN::Assets

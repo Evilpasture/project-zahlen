@@ -23,6 +23,6 @@ enum class SceneDocumentError : uint8_t {
 // `importers` is the host registry that prepares them: a prefab the document
 // names is loaded through it, never through the engine.
 [[nodiscard]] auto LoadSceneDocument(
-    COM::IEngine&, COM::IAssetImporters&, const std::filesystem::path&, Scene::InstantiateOptions options = {}
+    IEngine&, IAssetImporters&, const std::filesystem::path&, Scene::InstantiateOptions options = {}
 ) -> bool;
 }

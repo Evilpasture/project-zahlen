@@ -20,12 +20,12 @@
 #include <string_view>
 #include <type_traits>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 
 // Refcounted read-only virtual file view. Uncompressed .pak entries pin the
 // underlying mapped archive for zero-copy reads.
-struct IVirtualFile : IObject {
-    [[nodiscard]] virtual Span<const std::byte> Bytes() const noexcept = 0;
+struct IVirtualFile : COM::IObject {
+    [[nodiscard]] virtual COM::Span<const std::byte> Bytes() const noexcept = 0;
     [[nodiscard]] virtual bool                  IsZeroCopy() const noexcept = 0;
 
     [[nodiscard]] auto Text() const noexcept -> std::string_view {
@@ -37,6 +37,6 @@ struct IVirtualFile : IObject {
     ~IVirtualFile() = default;
 };
 
-static_assert(AuditInterfaceABI<IVirtualFile>(), "IVirtualFile violates the COM ABI rules.");
+static_assert(COM::AuditInterfaceABI<IVirtualFile>(), "IVirtualFile violates the COM ABI rules.");
 
-} // namespace ZHLN::COM
+} // namespace ZHLN

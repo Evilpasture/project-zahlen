@@ -7,42 +7,42 @@
 #include <Zahlen/Common.h>
 #include <Zahlen/ECS/Entity.hpp>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 struct IEngine;
 struct IEntities;
 struct IAssetLibrary;
 struct IGraphicsDevice;
 struct ISimulation;
-} // namespace ZHLN::COM
+} // namespace ZHLN
 
 namespace ZHLN::Animation {
 
-ZHLN_STATIC_API void Sync(COM::IEntities& entities, Context& anim);
+ZHLN_STATIC_API void Sync(IEntities& entities, Context& anim);
 
 ZHLN_STATIC_API void PublishResults(
-    COM::IEntities&         entities,
+    IEntities&         entities,
     const Context& anim,
-    bool (*skipRigidNodes)(const COM::IEntities&, Entity) = nullptr);
+    bool (*skipRigidNodes)(const IEntities&, Entity) = nullptr);
 
 ZHLN_STATIC_API void Step(
-    COM::IEntities&           entities,
+    IEntities&           entities,
     Context&         anim,
     float                     dt,
-    const COM::IAssetLibrary* assets     = nullptr,
-    COM::IGraphicsDevice*     graphics   = nullptr,
-    COM::ISimulation*         simulation = nullptr,
+    const IAssetLibrary* assets     = nullptr,
+    IGraphicsDevice*     graphics   = nullptr,
+    ISimulation*         simulation = nullptr,
     PoseUploadCallback        sink       = {});
 
-ZHLN_STATIC_API void Step(COM::IEngine& engine, Context& anim, float dt);
+ZHLN_STATIC_API void Step(IEngine& engine, Context& anim, float dt);
 
 struct Layer {
     Context context;
 
-    void Tick(COM::IEngine& engine, float dt) {
+    void Tick(IEngine& engine, float dt) {
         Step(engine, context, dt);
     }
 
-    void Stop(COM::IEngine&) noexcept {
+    void Stop(IEngine&) noexcept {
         context.Clear();
         context.InvalidateRigs();
     }

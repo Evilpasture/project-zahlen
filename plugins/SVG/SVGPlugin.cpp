@@ -54,30 +54,30 @@ using namespace ZHLN;
     return opts;
 }
 
-class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::ISvgRasterizer> {
+class SvgPlugin final : public COM::Implements<SvgPlugin, IAppLayer, SVG::ISvgRasterizer> {
   public:
     explicit SvgPlugin(const SVG::Options& options)
         : _rasterizer(options) {}
 
     // --- COM::IAppLayer ------------------------------------------------------
 
-    auto OnStart(COM::IEngine*) noexcept -> COM::Result<void> override {
+    auto OnStart(IEngine*) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnBeforeRender(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnBeforeRender(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    void OnStop(COM::IEngine*) noexcept override {}
+    void OnStop(IEngine*) noexcept override {}
 
     // --- SVG::ISvgRasterizer -------------------------------------------------
 
@@ -96,7 +96,7 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
         return doc->NativeSize();
     }
 
-    auto MeasureVirtualFile(COM::IAssetFileProvider* files, COM::StringView virtualPath) const noexcept -> COM::Result<SVG::Size, SVG::Error> override {
+    auto MeasureVirtualFile(IAssetFileProvider* files, COM::StringView virtualPath) const noexcept -> COM::Result<SVG::Size, SVG::Error> override {
         if (files == nullptr) {
             return SVG::Error::InvalidArgument;
         }
@@ -135,7 +135,7 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
     }
 
     auto RasterizeVirtualFileBuffer(
-        COM::IAssetFileProvider* files,
+        IAssetFileProvider* files,
         COM::StringView     virtualPath,
         uint32_t            width,
         uint32_t            height,
@@ -163,7 +163,7 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
     }
 
     auto UploadDataTexture(
-        COM::IGraphicsDevice*    graphics,
+        IGraphicsDevice*    graphics,
         COM::Span<const uint8_t> svg,
         uint32_t                 width,
         uint32_t                 height,
@@ -182,7 +182,7 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
         const auto created = graphics->CreateTexture(
             Extent2D {raster->width, raster->height},
             raster->pixels,
-            isSRGB ? COM::TextureFormat::RGBA8_SRGB : COM::TextureFormat::RGBA8_UNorm
+            isSRGB ? TextureFormat::RGBA8_SRGB : TextureFormat::RGBA8_UNorm
         );
         if (!created.HasValue()) {
             // The device refused the upload; that is this seam's only opinion
@@ -193,8 +193,8 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
     }
 
     auto UploadVirtualTexture(
-        COM::IGraphicsDevice*    graphics,
-        COM::IAssetFileProvider* files,
+        IGraphicsDevice*    graphics,
+        IAssetFileProvider* files,
         COM::StringView          virtualPath,
         uint32_t                 width,
         uint32_t                 height,
@@ -216,7 +216,7 @@ class SvgPlugin final : public COM::Implements<SvgPlugin, COM::IAppLayer, SVG::I
         const auto created = graphics->CreateTexture(
             Extent2D {raster->width, raster->height},
             raster->pixels,
-            isSRGB ? COM::TextureFormat::RGBA8_SRGB : COM::TextureFormat::RGBA8_UNorm
+            isSRGB ? TextureFormat::RGBA8_SRGB : TextureFormat::RGBA8_UNorm
         );
         if (!created.HasValue()) {
             return SVG::Error::UploadFailed;

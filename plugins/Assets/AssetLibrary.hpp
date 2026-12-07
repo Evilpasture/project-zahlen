@@ -24,11 +24,11 @@
 namespace ZHLN::Assets {
 
 // Creates an unregistered COM::IAssetLibrary bound to `engine`.
-[[nodiscard]] auto CreateAssetLibrary(COM::IEngine& engine) noexcept -> COM::Ref<COM::IAssetLibrary>;
+[[nodiscard]] auto CreateAssetLibrary(IEngine& engine) noexcept -> COM::Ref<IAssetLibrary>;
 
 // Queries `engine.Services()` for an existing COM::IAssetLibrary; if none is
 // registered, creates one, registers it on `engine.Services()`, and returns it.
 // Returns an empty Ref if allocation or service registration fails.
-[[nodiscard]] auto EnsureAssetLibrary(COM::IEngine& engine) noexcept -> COM::Ref<COM::IAssetLibrary>;
+[[nodiscard]] auto EnsureAssetLibrary(IEngine& engine) noexcept -> COM::Ref<IAssetLibrary>;
 
 } // namespace ZHLN::Assets

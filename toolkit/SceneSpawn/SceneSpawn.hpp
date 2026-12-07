@@ -58,16 +58,16 @@ namespace ZHLN::SceneSpawn {
 // pure visuals; `cache` is populated automatically by `CtxOf(engine)` whenever
 // zahlen_plugin_assets (or Assets::EnsureSceneResourceCache) is active.
 struct Ctx {
-    COM::IEntities*                    entities   = nullptr;
-    COM::IGraphicsDevice*              graphics   = nullptr;
-    COM::ISimulation*                  simulation = nullptr;
-    COM::Ref<COM::ISceneResourceCache> cache {};
+    IEntities*                    entities   = nullptr;
+    IGraphicsDevice*              graphics   = nullptr;
+    ISimulation*                  simulation = nullptr;
+    COM::Ref<ISceneResourceCache> cache {};
 };
 
-[[nodiscard]] inline auto CtxOf(COM::IEngine& engine) noexcept -> Ctx {
-    COM::Ref<COM::ISceneResourceCache> cache {};
-    if (COM::IServiceRegistry* services = engine.Services(); services != nullptr) {
-        cache = services->Query<COM::ISceneResourceCache>();
+[[nodiscard]] inline auto CtxOf(IEngine& engine) noexcept -> Ctx {
+    COM::Ref<ISceneResourceCache> cache {};
+    if (IServiceRegistry* services = engine.Services(); services != nullptr) {
+        cache = services->Query<ISceneResourceCache>();
     }
     return Ctx {
         .entities   = engine.Entities(),
@@ -77,12 +77,12 @@ struct Ctx {
     };
 }
 
-[[nodiscard]] inline auto CtxOf(COM::IEngine& engine, COM::ISceneResourceCache& cache) noexcept -> Ctx {
+[[nodiscard]] inline auto CtxOf(IEngine& engine, ISceneResourceCache& cache) noexcept -> Ctx {
     return Ctx {
         .entities   = engine.Entities(),
         .graphics   = engine.Graphics(),
         .simulation = engine.Simulation(),
-        .cache      = COM::Ref<COM::ISceneResourceCache>(&cache),
+        .cache      = COM::Ref<ISceneResourceCache>(&cache),
     };
 }
 
@@ -111,7 +111,7 @@ struct Ctx {
     return sz > max ? sz : max;
 }
 
-[[nodiscard]] inline auto KeyOfMaterial(const COM::MaterialConfig& material) -> MaterialID {
+[[nodiscard]] inline auto KeyOfMaterial(const MaterialConfig& material) -> MaterialID {
     std::size_t seed = static_cast<std::size_t>(Hash64("ZHLN::SceneMaterial::v1"));
     HashCombine(seed, ScalarBits(material.baseColor.x));
     HashCombine(seed, ScalarBits(material.baseColor.y));
@@ -132,7 +132,7 @@ struct Ctx {
 // Acquires a refcounted inline material from `cache`. Caller owns the returned
 // ref (attach via AssetResourceBindingComponent::materialKey or call
 // `cache.ReleaseMaterial(id)`).
-[[nodiscard]] inline auto AcquireMaterial(COM::ISceneResourceCache& cache, const COM::MaterialConfig& material) noexcept -> MaterialID {
+[[nodiscard]] inline auto AcquireMaterial(ISceneResourceCache& cache, const MaterialConfig& material) noexcept -> MaterialID {
     const auto res = cache.AcquireMaterial(material);
     return res.HasValue() ? res.Value() : MaterialID {};
 }
@@ -140,7 +140,7 @@ struct Ctx {
 // Registers an inline material under its deterministic content key if not yet
 // present, tracking newly created IDs inside `scope` so they are unregistered
 // when `scope` releases on the matching device generation.
-[[nodiscard]] inline auto EnsureMaterial(const Ctx& ctx, ResourceScope& scope, const COM::MaterialConfig& material) -> MaterialID {
+[[nodiscard]] inline auto EnsureMaterial(const Ctx& ctx, ResourceScope& scope, const MaterialConfig& material) -> MaterialID {
     if (ctx.graphics == nullptr) {
         return MaterialID {};
     }
@@ -159,24 +159,24 @@ struct Ctx {
 
 // Registers (or reuses) a neutral opaque fallback material tracked in `scope`.
 [[nodiscard]] inline auto DefaultMaterial(const Ctx& ctx, ResourceScope& scope) -> MaterialID {
-    return EnsureMaterial(ctx, scope, COM::MaterialConfig::Basic());
+    return EnsureMaterial(ctx, scope, MaterialConfig::Basic());
 }
 
 // Builds CPU vertices for a PrimitiveRecipe (used only on the scoped fallback
 // path when ISceneResourceCache is not loaded).
-[[nodiscard]] inline auto BuildGeometry(const COM::PrimitiveRecipe& recipe) -> GeometryPrimitives::MeshData {
+[[nodiscard]] inline auto BuildGeometry(const PrimitiveRecipe& recipe) -> GeometryPrimitives::MeshData {
     switch (recipe.kind) {
-        case COM::PrimitiveKind::Box:
+        case PrimitiveKind::Box:
             return GeometryPrimitives::MakeBox(recipe.halfExtents, recipe.color);
-        case COM::PrimitiveKind::Plane:
+        case PrimitiveKind::Plane:
             return GeometryPrimitives::MakePlane(recipe.radius, recipe.color);
-        case COM::PrimitiveKind::Sphere:
+        case PrimitiveKind::Sphere:
             return GeometryPrimitives::MakeSphere(recipe.radius, recipe.color);
-        case COM::PrimitiveKind::Cylinder:
+        case PrimitiveKind::Cylinder:
             return GeometryPrimitives::MakeCylinder(recipe.radius, recipe.height, recipe.color);
-        case COM::PrimitiveKind::Cone:
+        case PrimitiveKind::Cone:
             return GeometryPrimitives::MakeCone(recipe.radius, recipe.height, recipe.color);
-        case COM::PrimitiveKind::Tetrahedron:
+        case PrimitiveKind::Tetrahedron:
             return GeometryPrimitives::MakeTetrahedron(recipe.color);
     }
     return {};
@@ -226,8 +226,8 @@ struct MeshOptions {
     return CullRadiusOf(mesh.BoundsRadius(), options);
 }
 
-[[nodiscard]] inline auto EffectiveRecipe(const COM::PrimitiveRecipe& recipe, const MeshOptions& options) noexcept -> COM::PrimitiveRecipe {
-    COM::PrimitiveRecipe effective = recipe;
+[[nodiscard]] inline auto EffectiveRecipe(const PrimitiveRecipe& recipe, const MeshOptions& options) noexcept -> PrimitiveRecipe {
+    PrimitiveRecipe effective = recipe;
     effective.buildBLAS            = recipe.buildBLAS || options.buildBLAS;
     return effective;
 }
@@ -382,10 +382,10 @@ namespace TemplatedDetail {
 template <typename ComposeFn>
 [[nodiscard]] inline auto SpawnCached(
     const Ctx&                  ctx,
-    const COM::PrimitiveRecipe& recipe,
+    const PrimitiveRecipe& recipe,
     const MeshOptions&          options,
     MaterialID                  explicitMaterial,
-    const COM::MaterialConfig*  inlineMaterial,
+    const MaterialConfig*  inlineMaterial,
     ComposeFn&&                 composeFn
 ) -> Entity {
     if (!Usable(ctx) || !ctx.cache) {
@@ -419,7 +419,7 @@ template <typename ComposeFn>
 
     // Attach lease binding last so any earlier failure rolls back synchronously
     // without risking double-release during deferred Despawn cleanup.
-    const COM::AssetResourceBindingComponent binding {
+    const AssetResourceBindingComponent binding {
         .meshKey     = mesh.Value().key,
         .materialKey = ownedMaterial,
     };
@@ -441,7 +441,7 @@ template <typename ComposeFn>
     const GeometryPrimitives::MeshData& mesh,
     const MeshOptions&                  options,
     MaterialID                          explicitMaterial,
-    const COM::MaterialConfig*          inlineMaterial,
+    const MaterialConfig*          inlineMaterial,
     ComposeFn&&                         composeFn
 ) -> Entity {
     if (!Usable(ctx) || mesh.Empty()) {
@@ -479,7 +479,7 @@ template <typename ComposeFn>
 // --- Primary cached PrimitiveRecipe overloads (require `ctx.cache`) ----------
 
 [[nodiscard]] inline auto Visual(
-    const Ctx& ctx, const COM::PrimitiveRecipe& recipe, const MeshOptions& options, MaterialID material
+    const Ctx& ctx, const PrimitiveRecipe& recipe, const MeshOptions& options, MaterialID material
 ) -> Entity {
     return TemplatedDetail::SpawnCached(ctx, recipe, options, material, nullptr, [&](const MeshBuffers& b, float r, MaterialID m) {
         return Compose(ctx, b, r, options, m);
@@ -487,7 +487,7 @@ template <typename ComposeFn>
 }
 
 [[nodiscard]] inline auto Visual(
-    const Ctx& ctx, const COM::PrimitiveRecipe& recipe, const MeshOptions& options, const COM::MaterialConfig& material
+    const Ctx& ctx, const PrimitiveRecipe& recipe, const MeshOptions& options, const MaterialConfig& material
 ) -> Entity {
     return TemplatedDetail::SpawnCached(ctx, recipe, options, MaterialID {}, &material, [&](const MeshBuffers& b, float r, MaterialID m) {
         return Compose(ctx, b, r, options, m);
@@ -496,7 +496,7 @@ template <typename ComposeFn>
 
 template <Physics::StaticShape Shape, typename... Modifiers>
 [[nodiscard]] inline auto Static(
-    const Ctx& ctx, const COM::PrimitiveRecipe& recipe, const Shape& shape, const MeshOptions& options, MaterialID material,
+    const Ctx& ctx, const PrimitiveRecipe& recipe, const Shape& shape, const MeshOptions& options, MaterialID material,
     const Modifiers&... modifiers
 ) -> Entity {
     return TemplatedDetail::SpawnCached(ctx, recipe, options, material, nullptr, [&](const MeshBuffers& b, float r, MaterialID m) {
@@ -506,8 +506,8 @@ template <Physics::StaticShape Shape, typename... Modifiers>
 
 template <Physics::StaticShape Shape, typename... Modifiers>
 [[nodiscard]] inline auto Static(
-    const Ctx& ctx, const COM::PrimitiveRecipe& recipe, const Shape& shape, const MeshOptions& options,
-    const COM::MaterialConfig& material, const Modifiers&... modifiers
+    const Ctx& ctx, const PrimitiveRecipe& recipe, const Shape& shape, const MeshOptions& options,
+    const MaterialConfig& material, const Modifiers&... modifiers
 ) -> Entity {
     return TemplatedDetail::SpawnCached(ctx, recipe, options, MaterialID {}, &material, [&](const MeshBuffers& b, float r, MaterialID m) {
         return Static(ctx, b, r, shape, options, m, modifiers...);
@@ -516,7 +516,7 @@ template <Physics::StaticShape Shape, typename... Modifiers>
 
 template <Physics::DynamicShape Shape, typename... Modifiers>
 [[nodiscard]] inline auto Dynamic(
-    const Ctx& ctx, const COM::PrimitiveRecipe& recipe, const Shape& shape, const MeshOptions& options, MaterialID material,
+    const Ctx& ctx, const PrimitiveRecipe& recipe, const Shape& shape, const MeshOptions& options, MaterialID material,
     const Modifiers&... modifiers
 ) -> Entity {
     return TemplatedDetail::SpawnCached(ctx, recipe, options, material, nullptr, [&](const MeshBuffers& b, float r, MaterialID m) {
@@ -526,8 +526,8 @@ template <Physics::DynamicShape Shape, typename... Modifiers>
 
 template <Physics::DynamicShape Shape, typename... Modifiers>
 [[nodiscard]] inline auto Dynamic(
-    const Ctx& ctx, const COM::PrimitiveRecipe& recipe, const Shape& shape, const MeshOptions& options,
-    const COM::MaterialConfig& material, const Modifiers&... modifiers
+    const Ctx& ctx, const PrimitiveRecipe& recipe, const Shape& shape, const MeshOptions& options,
+    const MaterialConfig& material, const Modifiers&... modifiers
 ) -> Entity {
     return TemplatedDetail::SpawnCached(ctx, recipe, options, MaterialID {}, &material, [&](const MeshBuffers& b, float r, MaterialID m) {
         return Dynamic(ctx, b, r, shape, options, m, modifiers...);
@@ -536,7 +536,7 @@ template <Physics::DynamicShape Shape, typename... Modifiers>
 
 template <Physics::DynamicShape Shape, typename... Modifiers>
 [[nodiscard]] inline auto Kinematic(
-    const Ctx& ctx, const COM::PrimitiveRecipe& recipe, const Shape& shape, const MeshOptions& options, MaterialID material,
+    const Ctx& ctx, const PrimitiveRecipe& recipe, const Shape& shape, const MeshOptions& options, MaterialID material,
     const Modifiers&... modifiers
 ) -> Entity {
     return TemplatedDetail::SpawnCached(ctx, recipe, options, material, nullptr, [&](const MeshBuffers& b, float r, MaterialID m) {
@@ -546,8 +546,8 @@ template <Physics::DynamicShape Shape, typename... Modifiers>
 
 template <Physics::DynamicShape Shape, typename... Modifiers>
 [[nodiscard]] inline auto Kinematic(
-    const Ctx& ctx, const COM::PrimitiveRecipe& recipe, const Shape& shape, const MeshOptions& options,
-    const COM::MaterialConfig& material, const Modifiers&... modifiers
+    const Ctx& ctx, const PrimitiveRecipe& recipe, const Shape& shape, const MeshOptions& options,
+    const MaterialConfig& material, const Modifiers&... modifiers
 ) -> Entity {
     return TemplatedDetail::SpawnCached(ctx, recipe, options, MaterialID {}, &material, [&](const MeshBuffers& b, float r, MaterialID m) {
         return Kinematic(ctx, b, r, shape, options, m, modifiers...);
@@ -557,7 +557,7 @@ template <Physics::DynamicShape Shape, typename... Modifiers>
 template <typename Shape, typename... Modifiers>
     requires Physics::StaticShape<Shape> && Physics::DynamicShape<Shape>
 [[nodiscard]] inline auto Any(
-    const Ctx& ctx, const COM::PrimitiveRecipe& recipe, const Shape& shape, BodyRole role, const MeshOptions& options,
+    const Ctx& ctx, const PrimitiveRecipe& recipe, const Shape& shape, BodyRole role, const MeshOptions& options,
     MaterialID material, const Modifiers&... modifiers
 ) -> Entity {
     return TemplatedDetail::SpawnCached(ctx, recipe, options, material, nullptr, [&](const MeshBuffers& b, float r, MaterialID m) {
@@ -568,8 +568,8 @@ template <typename Shape, typename... Modifiers>
 template <typename Shape, typename... Modifiers>
     requires Physics::StaticShape<Shape> && Physics::DynamicShape<Shape>
 [[nodiscard]] inline auto Any(
-    const Ctx& ctx, const COM::PrimitiveRecipe& recipe, const Shape& shape, BodyRole role, const MeshOptions& options,
-    const COM::MaterialConfig& material, const Modifiers&... modifiers
+    const Ctx& ctx, const PrimitiveRecipe& recipe, const Shape& shape, BodyRole role, const MeshOptions& options,
+    const MaterialConfig& material, const Modifiers&... modifiers
 ) -> Entity {
     return TemplatedDetail::SpawnCached(ctx, recipe, options, MaterialID {}, &material, [&](const MeshBuffers& b, float r, MaterialID m) {
         return Any(ctx, b, r, shape, role, options, m, modifiers...);
@@ -588,7 +588,7 @@ template <typename Shape, typename... Modifiers>
 
 [[nodiscard]] inline auto Visual(
     const Ctx& ctx, ResourceScope& scope, const GeometryPrimitives::MeshData& mesh, const MeshOptions& options,
-    const COM::MaterialConfig& material
+    const MaterialConfig& material
 ) -> Entity {
     return TemplatedDetail::SpawnScopedMesh(ctx, scope, mesh, options, MaterialID {}, &material, [&](const MeshBuffers& b, float r, MaterialID m) {
         return Compose(ctx, b, r, options, m);
@@ -608,7 +608,7 @@ template <Physics::StaticShape Shape, typename... Modifiers>
 template <Physics::StaticShape Shape, typename... Modifiers>
 [[nodiscard]] inline auto Static(
     const Ctx& ctx, ResourceScope& scope, const GeometryPrimitives::MeshData& mesh, const Shape& shape, const MeshOptions& options,
-    const COM::MaterialConfig& material, const Modifiers&... modifiers
+    const MaterialConfig& material, const Modifiers&... modifiers
 ) -> Entity {
     return TemplatedDetail::SpawnScopedMesh(ctx, scope, mesh, options, MaterialID {}, &material, [&](const MeshBuffers& b, float r, MaterialID m) {
         return Static(ctx, b, r, shape, options, m, modifiers...);
@@ -628,7 +628,7 @@ template <Physics::DynamicShape Shape, typename... Modifiers>
 template <Physics::DynamicShape Shape, typename... Modifiers>
 [[nodiscard]] inline auto Dynamic(
     const Ctx& ctx, ResourceScope& scope, const GeometryPrimitives::MeshData& mesh, const Shape& shape, const MeshOptions& options,
-    const COM::MaterialConfig& material, const Modifiers&... modifiers
+    const MaterialConfig& material, const Modifiers&... modifiers
 ) -> Entity {
     return TemplatedDetail::SpawnScopedMesh(ctx, scope, mesh, options, MaterialID {}, &material, [&](const MeshBuffers& b, float r, MaterialID m) {
         return Dynamic(ctx, b, r, shape, options, m, modifiers...);
@@ -648,7 +648,7 @@ template <Physics::DynamicShape Shape, typename... Modifiers>
 template <Physics::DynamicShape Shape, typename... Modifiers>
 [[nodiscard]] inline auto Kinematic(
     const Ctx& ctx, ResourceScope& scope, const GeometryPrimitives::MeshData& mesh, const Shape& shape, const MeshOptions& options,
-    const COM::MaterialConfig& material, const Modifiers&... modifiers
+    const MaterialConfig& material, const Modifiers&... modifiers
 ) -> Entity {
     return TemplatedDetail::SpawnScopedMesh(ctx, scope, mesh, options, MaterialID {}, &material, [&](const MeshBuffers& b, float r, MaterialID m) {
         return Kinematic(ctx, b, r, shape, options, m, modifiers...);
@@ -670,7 +670,7 @@ template <typename Shape, typename... Modifiers>
     requires Physics::StaticShape<Shape> && Physics::DynamicShape<Shape>
 [[nodiscard]] inline auto Any(
     const Ctx& ctx, ResourceScope& scope, const GeometryPrimitives::MeshData& mesh, const Shape& shape, BodyRole role,
-    const MeshOptions& options, const COM::MaterialConfig& material, const Modifiers&... modifiers
+    const MeshOptions& options, const MaterialConfig& material, const Modifiers&... modifiers
 ) -> Entity {
     return TemplatedDetail::SpawnScopedMesh(ctx, scope, mesh, options, MaterialID {}, &material, [&](const MeshBuffers& b, float r, MaterialID m) {
         return Any(ctx, b, r, shape, role, options, m, modifiers...);
@@ -683,7 +683,7 @@ template <typename Shape, typename... Modifiers>
 // run without zahlen_plugin_assets.
 
 [[nodiscard]] inline auto Visual(
-    const Ctx& ctx, ResourceScope& scope, const COM::PrimitiveRecipe& recipe, const MeshOptions& options, MaterialID material
+    const Ctx& ctx, ResourceScope& scope, const PrimitiveRecipe& recipe, const MeshOptions& options, MaterialID material
 ) -> Entity {
     if (ctx.cache) {
         return Visual(ctx, recipe, options, material);
@@ -694,8 +694,8 @@ template <typename Shape, typename... Modifiers>
 }
 
 [[nodiscard]] inline auto Visual(
-    const Ctx& ctx, ResourceScope& scope, const COM::PrimitiveRecipe& recipe, const MeshOptions& options,
-    const COM::MaterialConfig& material
+    const Ctx& ctx, ResourceScope& scope, const PrimitiveRecipe& recipe, const MeshOptions& options,
+    const MaterialConfig& material
 ) -> Entity {
     if (ctx.cache) {
         return Visual(ctx, recipe, options, material);
@@ -707,7 +707,7 @@ template <typename Shape, typename... Modifiers>
 
 template <Physics::StaticShape Shape, typename... Modifiers>
 [[nodiscard]] inline auto Static(
-    const Ctx& ctx, ResourceScope& scope, const COM::PrimitiveRecipe& recipe, const Shape& shape, const MeshOptions& options,
+    const Ctx& ctx, ResourceScope& scope, const PrimitiveRecipe& recipe, const Shape& shape, const MeshOptions& options,
     MaterialID material, const Modifiers&... modifiers
 ) -> Entity {
     if (ctx.cache) {
@@ -720,8 +720,8 @@ template <Physics::StaticShape Shape, typename... Modifiers>
 
 template <Physics::StaticShape Shape, typename... Modifiers>
 [[nodiscard]] inline auto Static(
-    const Ctx& ctx, ResourceScope& scope, const COM::PrimitiveRecipe& recipe, const Shape& shape, const MeshOptions& options,
-    const COM::MaterialConfig& material, const Modifiers&... modifiers
+    const Ctx& ctx, ResourceScope& scope, const PrimitiveRecipe& recipe, const Shape& shape, const MeshOptions& options,
+    const MaterialConfig& material, const Modifiers&... modifiers
 ) -> Entity {
     if (ctx.cache) {
         return Static(ctx, recipe, shape, options, material, modifiers...);
@@ -733,7 +733,7 @@ template <Physics::StaticShape Shape, typename... Modifiers>
 
 template <Physics::DynamicShape Shape, typename... Modifiers>
 [[nodiscard]] inline auto Dynamic(
-    const Ctx& ctx, ResourceScope& scope, const COM::PrimitiveRecipe& recipe, const Shape& shape, const MeshOptions& options,
+    const Ctx& ctx, ResourceScope& scope, const PrimitiveRecipe& recipe, const Shape& shape, const MeshOptions& options,
     MaterialID material, const Modifiers&... modifiers
 ) -> Entity {
     if (ctx.cache) {
@@ -746,8 +746,8 @@ template <Physics::DynamicShape Shape, typename... Modifiers>
 
 template <Physics::DynamicShape Shape, typename... Modifiers>
 [[nodiscard]] inline auto Dynamic(
-    const Ctx& ctx, ResourceScope& scope, const COM::PrimitiveRecipe& recipe, const Shape& shape, const MeshOptions& options,
-    const COM::MaterialConfig& material, const Modifiers&... modifiers
+    const Ctx& ctx, ResourceScope& scope, const PrimitiveRecipe& recipe, const Shape& shape, const MeshOptions& options,
+    const MaterialConfig& material, const Modifiers&... modifiers
 ) -> Entity {
     if (ctx.cache) {
         return Dynamic(ctx, recipe, shape, options, material, modifiers...);
@@ -759,7 +759,7 @@ template <Physics::DynamicShape Shape, typename... Modifiers>
 
 template <Physics::DynamicShape Shape, typename... Modifiers>
 [[nodiscard]] inline auto Kinematic(
-    const Ctx& ctx, ResourceScope& scope, const COM::PrimitiveRecipe& recipe, const Shape& shape, const MeshOptions& options,
+    const Ctx& ctx, ResourceScope& scope, const PrimitiveRecipe& recipe, const Shape& shape, const MeshOptions& options,
     MaterialID material, const Modifiers&... modifiers
 ) -> Entity {
     if (ctx.cache) {
@@ -772,8 +772,8 @@ template <Physics::DynamicShape Shape, typename... Modifiers>
 
 template <Physics::DynamicShape Shape, typename... Modifiers>
 [[nodiscard]] inline auto Kinematic(
-    const Ctx& ctx, ResourceScope& scope, const COM::PrimitiveRecipe& recipe, const Shape& shape, const MeshOptions& options,
-    const COM::MaterialConfig& material, const Modifiers&... modifiers
+    const Ctx& ctx, ResourceScope& scope, const PrimitiveRecipe& recipe, const Shape& shape, const MeshOptions& options,
+    const MaterialConfig& material, const Modifiers&... modifiers
 ) -> Entity {
     if (ctx.cache) {
         return Kinematic(ctx, recipe, shape, options, material, modifiers...);
@@ -786,7 +786,7 @@ template <Physics::DynamicShape Shape, typename... Modifiers>
 template <typename Shape, typename... Modifiers>
     requires Physics::StaticShape<Shape> && Physics::DynamicShape<Shape>
 [[nodiscard]] inline auto Any(
-    const Ctx& ctx, ResourceScope& scope, const COM::PrimitiveRecipe& recipe, const Shape& shape, BodyRole role,
+    const Ctx& ctx, ResourceScope& scope, const PrimitiveRecipe& recipe, const Shape& shape, BodyRole role,
     const MeshOptions& options, MaterialID material, const Modifiers&... modifiers
 ) -> Entity {
     if (ctx.cache) {
@@ -800,8 +800,8 @@ template <typename Shape, typename... Modifiers>
 template <typename Shape, typename... Modifiers>
     requires Physics::StaticShape<Shape> && Physics::DynamicShape<Shape>
 [[nodiscard]] inline auto Any(
-    const Ctx& ctx, ResourceScope& scope, const COM::PrimitiveRecipe& recipe, const Shape& shape, BodyRole role,
-    const MeshOptions& options, const COM::MaterialConfig& material, const Modifiers&... modifiers
+    const Ctx& ctx, ResourceScope& scope, const PrimitiveRecipe& recipe, const Shape& shape, BodyRole role,
+    const MeshOptions& options, const MaterialConfig& material, const Modifiers&... modifiers
 ) -> Entity {
     if (ctx.cache) {
         return Any(ctx, recipe, shape, role, options, material, modifiers...);

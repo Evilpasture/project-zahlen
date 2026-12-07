@@ -26,11 +26,11 @@ namespace ZHLN::Assets {
 namespace {
 
 struct TextureKey {
-    COM::TextureFormat format    = COM::TextureFormat::RGBA8_UNorm;
-    uint32_t           width     = 0;
-    uint32_t           height    = 0;
-    COM::MipMode       mips      = COM::MipMode::Generate;
-    uint64_t           pixelHash = 0;
+    TextureFormat format    = TextureFormat::RGBA8_UNorm;
+    uint32_t      width     = 0;
+    uint32_t      height    = 0;
+    MipMode       mips      = MipMode::Generate;
+    uint64_t      pixelHash = 0;
 
     [[nodiscard]] constexpr bool operator==(const TextureKey&) const noexcept = default;
 };
@@ -53,9 +53,11 @@ struct CachedEntry {
     return std::string_view(name.data, name.size);
 }
 
-class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, COM::ITextureCache> {
+class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, ITextureCache> {
   public:
-    explicit TextureCacheCOM(COM::IEngine& engine) noexcept
+    using ITextureCache::AcquireTexture;
+
+    explicit TextureCacheCOM(IEngine& engine) noexcept
         : _engine(&engine), _deviceGeneration(engine.DeviceGeneration()) {
         if (const auto tok = engine.AddDeviceLostCallback(&TextureCacheCOM::OnDeviceLostThunk, this); tok.HasValue()) {
             _deviceLostToken = tok.Value();
@@ -81,10 +83,10 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, COM::IText
         if (chain == nullptr) {
             return COM::Error::NullArgument;
         }
-        std::optional<COM::Texture2DCreateInfo> info;
-        const auto dispatch = COM::DispatchInChain<COM::Texture2DCreateInfo>(
+        std::optional<Texture2DCreateInfo> info;
+        const auto dispatch = COM::DispatchInChain<Texture2DCreateInfo>(
             chain,
-            [&](const COM::Texture2DCreateInfo& node) noexcept -> COM::Result<void> {
+            [&](const Texture2DCreateInfo& node) noexcept -> COM::Result<void> {
                 if (info.has_value()) {
                     return COM::Error::InvalidArgument;
                 }
@@ -102,10 +104,10 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, COM::IText
         if (tex.pixels.data == nullptr) {
             return tex.pixels.size == 0u ? COM::Error::InvalidArgument : COM::Error::NullArgument;
         }
-        if (tex.mips != COM::MipMode::Generate && tex.mips != COM::MipMode::Single) {
+        if (tex.mips != MipMode::Generate && tex.mips != MipMode::Single) {
             return COM::Error::InvalidArgument;
         }
-        const size_t   bpp    = COM::BytesPerPixel(tex.format);
+        const size_t   bpp    = BytesPerPixel(tex.format);
         const uint64_t pixels = static_cast<uint64_t>(tex.extent.width) * tex.extent.height;
         if (bpp == 0u || pixels == 0u || pixels > std::numeric_limits<size_t>::max() / bpp ||
             tex.pixels.size != static_cast<size_t>(pixels) * bpp) {
@@ -118,7 +120,7 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, COM::IText
             .mips      = tex.mips,
             .pixelHash = Hash64(reinterpret_cast<const char*>(tex.pixels.data), tex.pixels.size),
         };
-        return AcquireImpl(validName.Value(), desc, [&](COM::IGraphicsDevice& gfx) noexcept {
+        return AcquireImpl(validName.Value(), desc, [&](IGraphicsDevice& gfx) noexcept {
             return gfx.CreateTexture(chain);
         });
     }
@@ -162,7 +164,7 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, COM::IText
             _byId.erase(it);
         });
         if (toUnload.IsValid() && _engine != nullptr) {
-            if (COM::IGraphicsDevice* gfx = _engine->Graphics(); gfx != nullptr) {
+            if (IGraphicsDevice* gfx = _engine->Graphics(); gfx != nullptr) {
                 gfx->UnloadTexture(toUnload);
             }
         }
@@ -205,7 +207,7 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, COM::IText
             _deviceGeneration = currentGen;
         });
         if (!toUnload.empty() && _engine != nullptr) {
-            if (COM::IGraphicsDevice* gfx = _engine->Graphics(); gfx != nullptr) {
+            if (IGraphicsDevice* gfx = _engine->Graphics(); gfx != nullptr) {
                 for (const TextureID id: toUnload) {
                     gfx->UnloadTexture(id);
                 }
@@ -260,7 +262,7 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, COM::IText
         if (_engine == nullptr) {
             return COM::Error::SubsystemFailure;
         }
-        COM::IGraphicsDevice* gfx = _engine->Graphics();
+        IGraphicsDevice* gfx = _engine->Graphics();
         if (gfx == nullptr) {
             return COM::Error::SubsystemFailure;
         }
@@ -337,7 +339,7 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, COM::IText
         return result;
     }
 
-    COM::IEngine*                              _engine = nullptr;
+    IEngine*                              _engine = nullptr;
     uint64_t                                   _deviceLostToken = 0;
     mutable ZHLN::Mutex                        _mutex;
     uint64_t                                   _deviceGeneration = 0;
@@ -347,27 +349,27 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, COM::IText
 
 } // namespace
 
-auto CreateTextureCache(COM::IEngine& engine) noexcept -> COM::Ref<COM::ITextureCache> {
+auto CreateTextureCache(IEngine& engine) noexcept -> COM::Ref<ITextureCache> {
     auto* instance = new (std::nothrow) TextureCacheCOM(engine);
     if (instance == nullptr) {
         return {};
     }
-    return COM::Ref<COM::ITextureCache>::Adopt(static_cast<COM::ITextureCache*>(instance));
+    return COM::Ref<ITextureCache>::Adopt(static_cast<ITextureCache*>(instance));
 }
 
-auto EnsureTextureCache(COM::IEngine& engine) noexcept -> COM::Ref<COM::ITextureCache> {
-    COM::IServiceRegistry* services = engine.Services();
+auto EnsureTextureCache(IEngine& engine) noexcept -> COM::Ref<ITextureCache> {
+    IServiceRegistry* services = engine.Services();
     if (services == nullptr) {
         return {};
     }
-    if (auto existing = services->Query<COM::ITextureCache>()) {
+    if (auto existing = services->Query<ITextureCache>()) {
         return existing;
     }
     auto created = CreateTextureCache(engine);
     if (!created) {
         return {};
     }
-    if (const auto reg = services->Register<COM::ITextureCache>(created.Get()); !reg.HasValue()) {
+    if (const auto reg = services->Register<ITextureCache>(created.Get()); !reg.HasValue()) {
         return {};
     }
     return created;

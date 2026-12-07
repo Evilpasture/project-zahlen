@@ -30,16 +30,16 @@ namespace {
 
 using namespace ZHLN;
 
-class InteractionPlugin final : public COM::Implements<InteractionPlugin, COM::IAppLayer> {
+class InteractionPlugin final : public COM::Implements<InteractionPlugin, IAppLayer> {
   public:
     explicit InteractionPlugin(Interaction::PluginConfig config) noexcept
         : _config(config) {}
 
-    auto OnStart(COM::IEngine*) noexcept -> COM::Result<void> override {
+    auto OnStart(IEngine*) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnTick(COM::IEngine* engine, float dt) noexcept -> COM::Result<void> override {
+    auto OnTick(IEngine* engine, float dt) noexcept -> COM::Result<void> override {
         if (engine == nullptr) {
             return COM::Error::NullArgument;
         }
@@ -50,15 +50,15 @@ class InteractionPlugin final : public COM::Implements<InteractionPlugin, COM::I
         return COM::Success;
     }
 
-    auto OnBeforeRender(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnBeforeRender(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    void OnStop(COM::IEngine* engine) noexcept override {
+    void OnStop(IEngine* engine) noexcept override {
         if (engine != nullptr) {
             _layer.Stop(*engine);
         }

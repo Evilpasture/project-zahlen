@@ -33,7 +33,7 @@
 #include <cstdint>
 #include <type_traits>
 
-namespace ZHLN::COM::System {
+namespace ZHLN::System {
 
 enum class Error : uint8_t {
     NullArgument            ZHLN_ANNOTATION(ZHLN::Description<"Required descriptor chain or callback pointer is null."> {})                            = 1,
@@ -60,7 +60,7 @@ enum class Placement : uint8_t {
 };
 
 struct ComponentAccess {
-    StringView typeName {};
+    COM::StringView typeName {};
     uint32_t   size       = 0;
     uint32_t   alignment  = 0;
     uint64_t   layoutHash = 0;
@@ -68,7 +68,7 @@ struct ComponentAccess {
 };
 
 struct EventAccess {
-    StringView typeName {};
+    COM::StringView typeName {};
     uint32_t   size       = 0;
     uint32_t   alignment  = 0;
     uint64_t   layoutHash = 0;
@@ -81,18 +81,18 @@ struct RunContext {
     uint64_t                   frameIndex = 0;
     ICommandBuffer*            commands   = nullptr; // non-null only when System::Spec::usesCommandBuffer == true
     IEventBus*                 events     = nullptr; // borrowed engine event bus
-    Span<const ComponentSlice> slices {};            // 1:1 with System::Spec::accesses, resolved fresh each run
+    COM::Span<const ComponentSlice> slices {};            // 1:1 with System::Spec::accesses, resolved fresh each run
 };
 
 using Callback = void (*)(const RunContext* ctx, void* userdata) noexcept;
 
 struct Spec {
-    StringView                  name {};
+    COM::StringView                  name {};
     Stage                       stage             = Stage::Update;
     Placement                   placement         = Placement::Append;
-    StringView                  anchor {};
-    Span<const ComponentAccess> accesses {};
-    Span<const EventAccess>     eventAccesses {};
+    COM::StringView                  anchor {};
+    COM::Span<const ComponentAccess> accesses {};
+    COM::Span<const EventAccess>     eventAccesses {};
     Callback                    run               = nullptr;
     void*                       userdata          = nullptr;
     bool                        usesCommandBuffer = false;
@@ -104,7 +104,7 @@ static_assert(std::is_standard_layout_v<EventAccess> && std::is_trivially_copyab
 static_assert(std::is_standard_layout_v<RunContext> && std::is_trivially_copyable_v<RunContext>);
 static_assert(std::is_standard_layout_v<Spec> && std::is_trivially_copyable_v<Spec>);
 
-template <Component T>
+template <FixedComponent T>
 [[nodiscard]] consteval auto Read() noexcept -> ComponentAccess {
     return ComponentAccess {
         .typeName   = Reflect::CanonicalTypeName<T>(),
@@ -115,7 +115,7 @@ template <Component T>
     };
 }
 
-template <Component T>
+template <FixedComponent T>
 [[nodiscard]] consteval auto Write() noexcept -> ComponentAccess {
     return ComponentAccess {
         .typeName   = Reflect::CanonicalTypeName<T>(),
@@ -148,40 +148,44 @@ template <Event E>
     };
 }
 
-} // namespace ZHLN::COM::System
+} // namespace ZHLN::System
 
 template <>
-inline constexpr bool ZHLN::EnableErrorEnum<ZHLN::COM::System::Error> = true;
+inline constexpr bool ZHLN::EnableErrorEnum<ZHLN::System::Error> = true;
 
-namespace ZHLN::COM {
+namespace ZHLN {
 
-struct ISystemScheduler : IObject {
+struct ISystemScheduler : COM::IObject {
     // Registers a system described by a COM::InChain(System::Spec{...}) node
     // and recompiles the target graph. Returns a non-zero monotonic token.
-    [[nodiscard]] virtual Result<uint64_t, System::Error> RegisterSystem(
-        const ChainInNode* specChain
+    [[nodiscard]] virtual COM::Result<uint64_t, System::Error> RegisterSystem(
+        const COM::ChainInNode* specChain
     ) noexcept = 0;
 
     virtual bool UnregisterSystem(uint64_t token) noexcept = 0;
     virtual bool SetSystemEnabled(uint64_t token, bool enabled) noexcept = 0;
 
     // True when any core or plugin system named `name` is present in `stage`.
-    [[nodiscard]] virtual bool     HasSystem(System::Stage stage, StringView name) const noexcept = 0;
+    [[nodiscard]] virtual bool     HasSystem(System::Stage stage, COM::StringView name) const noexcept = 0;
 
     // Total number of nodes (core + plugin) currently registered in `stage`.
     [[nodiscard]] virtual uint32_t SystemCount(System::Stage stage) const noexcept = 0;
 
     // --- Consumer-TU ergonomics ---------------------------------------------
 
-    [[nodiscard]] auto RegisterSystem(const System::Spec& spec) noexcept -> Result<uint64_t, System::Error> {
-        return RegisterSystem(InChain(spec));
+    [[nodiscard]] auto RegisterSystem(const System::Spec& spec) noexcept -> COM::Result<uint64_t, System::Error> {
+        return RegisterSystem(COM::InChain(spec));
     }
 
   protected:
     ~ISystemScheduler() = default;
 };
 
-static_assert(AuditInterfaceABI<ISystemScheduler>(), "ISystemScheduler violates the COM ABI rules.");
+static_assert(COM::AuditInterfaceABI<ISystemScheduler>(), "ISystemScheduler violates the COM ABI rules.");
+
+} // namespace ZHLN
+
+namespace ZHLN::COM {
 
 template <>
 struct InterfaceContract<ISystemScheduler> {

@@ -76,11 +76,11 @@ namespace {
 
 } // namespace
 
-void ConsoleDebugger::Execute(COM::IEngine& engine, GameConsole& console, std::string_view commandLine) {
+void ConsoleDebugger::Execute(IEngine& engine, GameConsole& console, std::string_view commandLine) {
     Execute(*engine.Entities(), console, commandLine);
 }
 
-void ConsoleDebugger::Execute(COM::IEntities& entities, GameConsole& console, std::string_view commandLine) {
+void ConsoleDebugger::Execute(IEntities& entities, GameConsole& console, std::string_view commandLine) {
     RegisterCoreScriptTypes();
     ScriptComponentAccess access(entities);
     access.RegisterSceneComponents(true);

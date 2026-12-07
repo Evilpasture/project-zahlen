@@ -106,14 +106,14 @@ class ZHLN_STATIC_API LogicBenchmark {
 
     // Borrowed COM world, null before Initialize()/after Reset(). Use Query or
     // Ref to retain it independently. No native World/registry access.
-    [[nodiscard]] auto GetWorld() noexcept -> COM::ILogicWorld*;
+    [[nodiscard]] auto GetWorld() noexcept -> ILogicWorld*;
 
   private:
     // The static slab the workload lands on, and the per-run bookkeeping the
     // spawn ceiling needs. Defined in Benchmark.cpp.
     auto SpawnFloor() -> void;
 
-    COM::Ref<COM::ILogicWorld> m_world;
+    COM::Ref<ILogicWorld> m_world;
     std::vector<Entity>        m_entities;
     // The run clock: wall time since the object was constructed, so Initialize
     // seeds m_runStartSeconds from it and totalTimeSec is the difference.

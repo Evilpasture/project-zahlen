@@ -33,14 +33,14 @@ using namespace ZHLN;
 // the cause over as itself and logs nothing.
 inline constexpr std::string_view kPluginLog {"Terrain"};
 
-class TerrainPlugin final : public COM::Implements<TerrainPlugin, COM::IAppLayer, Terrain::ITerrainLayer> {
+class TerrainPlugin final : public COM::Implements<TerrainPlugin, IAppLayer, Terrain::ITerrainLayer> {
   public:
     explicit TerrainPlugin(Terrain::PluginConfig config) noexcept
         : _config(config) {}
 
     // --- COM::IAppLayer ------------------------------------------------------
 
-    auto OnStart(COM::IEngine* engine) noexcept -> COM::Result<void> override {
+    auto OnStart(IEngine* engine) noexcept -> COM::Result<void> override {
         if (engine == nullptr) {
             return COM::Error::NullArgument;
         }
@@ -49,11 +49,11 @@ class TerrainPlugin final : public COM::Implements<TerrainPlugin, COM::IAppLayer
         return COM::Success;
     }
 
-    auto OnTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnBeforeRender(COM::IEngine* engine, float dt) noexcept -> COM::Result<void> override {
+    auto OnBeforeRender(IEngine* engine, float dt) noexcept -> COM::Result<void> override {
         if (engine == nullptr) {
             return COM::Error::NullArgument;
         }
@@ -67,17 +67,17 @@ class TerrainPlugin final : public COM::Implements<TerrainPlugin, COM::IAppLayer
             // is the one place in the plugin where a typed cause is erased, so it
             // is also the one place that writes it down -- through the host's own
             // logger (dependency-injected, not the ambient sink), once.
-            COM::LoggerView {engine->Logger(), kPluginLog}.Error("{}", COM::FormatError(result.error()));
+            LoggerView {engine->Logger(), kPluginLog}.Error("{}", COM::FormatError(result.error()));
             return COM::Error::SubsystemFailure;
         }
         return COM::Success;
     }
 
-    auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    void OnStop(COM::IEngine* engine) noexcept override {
+    void OnStop(IEngine* engine) noexcept override {
         _engine = nullptr;
         if (engine != nullptr) {
             _terrain.Stop(*engine);
@@ -153,7 +153,7 @@ class TerrainPlugin final : public COM::Implements<TerrainPlugin, COM::IAppLayer
     }
 
   private:
-    COM::IEngine*         _engine = nullptr;
+    IEngine*         _engine = nullptr;
     Terrain::System       _terrain {};
     Terrain::PluginConfig _config {};
 };

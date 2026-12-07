@@ -113,7 +113,7 @@ struct RenderPerfEnvironment {
     }
 };
 
-auto CreateTestEngine(uint32_t width, uint32_t height, ZHLN::ValidationMode mode) -> ZHLN::COM::Ref<ZHLN::COM::IEngine> {
+auto CreateTestEngine(uint32_t width, uint32_t height, ZHLN::ValidationMode mode) -> ZHLN::COM::Ref<ZHLN::IEngine> {
 
     const ZHLN::EngineConfig cfg {
         .physics = {.maxBodies = 2048, .maxBodyPairs = 4096, .maxContactConstraints = 4096, .tempAllocatorSize = 16 * 1024 * 1024},
@@ -135,11 +135,11 @@ auto CreateTestEngine(uint32_t width, uint32_t height, ZHLN::ValidationMode mode
     return engine;
 }
 
-void PrepareEngineForTest(ZHLN::COM::IEngine& engine) {
+void PrepareEngineForTest(ZHLN::IEngine& engine) {
     auto& rc = *engine.Graphics();
 
     // 1. Reset UI callbacks
-    engine.SubmitUI(engine.PrimaryWindow(), ZHLN::COM::UISubmitInfo {});
+    engine.SubmitUI(engine.PrimaryWindow(), ZHLN::UISubmitInfo {});
 
     // 2. Clear ECS entities, reset graph locals, reset World culling counters,
     //    and re-seed the baseline camera/input/debug entities.
@@ -154,7 +154,7 @@ void PrepareEngineForTest(ZHLN::COM::IEngine& engine) {
     engine.State()->ResetCullingStats();
 }
 
-void TickEngine(ZHLN::COM::IEngine& engine, uint32_t frameCount, float dt = 1.0f / 60.0f, const std::function<void(float)>& drawUI = {}) {
+void TickEngine(ZHLN::IEngine& engine, uint32_t frameCount, float dt = 1.0f / 60.0f, const std::function<void(float)>& drawUI = {}) {
     for (uint32_t i = 0; i < frameCount; ++i) {
         engine.ProcessEvents();
         if (drawUI) drawUI(dt);
@@ -170,7 +170,7 @@ const char* GetModeLabel(ZHLN::ValidationMode mode) {
 // Benchmark Execution Functions (Reusing Engine)
 // ============================================================================
 
-auto RunGeometryTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> std::expected<void, ZHLN::Test::TestFailure> {
+auto RunGeometryTest(ZHLN::IEngine& engine, ZHLN::ValidationMode mode) -> std::expected<void, ZHLN::Test::TestFailure> {
     ZHLN::Test::SetTimeout(30);
     ZHLN::Println("\n  {}--- GPU Subsystem 1: Mass Geometry & Culling [{}] ---{}", ZHLN::Color::Cyan, GetModeLabel(mode), ZHLN::Color::Reset);
 
@@ -252,7 +252,7 @@ auto RunGeometryTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> s
     return {};
 }
 
-auto RunLightingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> std::expected<void, ZHLN::Test::TestFailure> {
+auto RunLightingTest(ZHLN::IEngine& engine, ZHLN::ValidationMode mode) -> std::expected<void, ZHLN::Test::TestFailure> {
     ZHLN::Test::SetTimeout(30);
     ZHLN::Println("\n  {}--- GPU Subsystem 2: Clustered Forward+ Lighting [{}] ---{}", ZHLN::Color::Cyan, GetModeLabel(mode), ZHLN::Color::Reset);
 
@@ -318,7 +318,7 @@ auto RunLightingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> s
     return {};
 }
 
-auto RunParticlesTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> std::expected<void, ZHLN::Test::TestFailure> {
+auto RunParticlesTest(ZHLN::IEngine& engine, ZHLN::ValidationMode mode) -> std::expected<void, ZHLN::Test::TestFailure> {
     ZHLN::Test::SetTimeout(30);
     ZHLN::Println("\n  {}--- GPU Subsystem 3: GPU Particle System [{}] ---{}", ZHLN::Color::Cyan, GetModeLabel(mode), ZHLN::Color::Reset);
 
@@ -375,7 +375,7 @@ auto RunParticlesTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> 
     return {};
 }
 
-auto RunVolumetricsTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> std::expected<void, ZHLN::Test::TestFailure> {
+auto RunVolumetricsTest(ZHLN::IEngine& engine, ZHLN::ValidationMode mode) -> std::expected<void, ZHLN::Test::TestFailure> {
     ZHLN::Test::SetTimeout(30);
     ZHLN::Println("\n  {}--- GPU Subsystem 4: Volumetric Fog & Scattering [{}] ---{}", ZHLN::Color::Cyan, GetModeLabel(mode), ZHLN::Color::Reset);
 
@@ -427,7 +427,7 @@ auto RunVolumetricsTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -
     return {};
 }
 
-auto RunDecalsTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> std::expected<void, ZHLN::Test::TestFailure> {
+auto RunDecalsTest(ZHLN::IEngine& engine, ZHLN::ValidationMode mode) -> std::expected<void, ZHLN::Test::TestFailure> {
     ZHLN::Test::SetTimeout(30);
     ZHLN::Println("\n  {}--- GPU Subsystem 5: Screen-Space Decal Projections [{}] ---{}", ZHLN::Color::Cyan, GetModeLabel(mode), ZHLN::Color::Reset);
 
@@ -476,7 +476,7 @@ auto RunDecalsTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> std
     return {};
 }
 
-auto RunUITest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> std::expected<void, ZHLN::Test::TestFailure> {
+auto RunUITest(ZHLN::IEngine& engine, ZHLN::ValidationMode mode) -> std::expected<void, ZHLN::Test::TestFailure> {
     ZHLN::Test::SetTimeout(30);
     ZHLN::Println("\n  {}--- GPU Subsystem 6: Immediate-Mode UI Compositing [{}] ---{}", ZHLN::Color::Cyan, GetModeLabel(mode), ZHLN::Color::Reset);
 
@@ -533,7 +533,7 @@ auto RunUITest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> std::ex
     return {};
 }
 
-auto RunPostProcessingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> std::expected<void, ZHLN::Test::TestFailure> {
+auto RunPostProcessingTest(ZHLN::IEngine& engine, ZHLN::ValidationMode mode) -> std::expected<void, ZHLN::Test::TestFailure> {
     ZHLN::Test::SetTimeout(30);
     ZHLN::Println("\n  {}--- GPU Subsystem 7: Post-Processing & AA Stack [{}] ---{}", ZHLN::Color::Cyan, GetModeLabel(mode), ZHLN::Color::Reset);
 
@@ -569,7 +569,7 @@ auto RunPostProcessingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode
     return {};
 }
 
-auto RunRayTracingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> std::expected<void, ZHLN::Test::TestFailure> {
+auto RunRayTracingTest(ZHLN::IEngine& engine, ZHLN::ValidationMode mode) -> std::expected<void, ZHLN::Test::TestFailure> {
     ZHLN::Test::SetTimeout(30);
     ZHLN::Println("\n  {}--- GPU Subsystem 8: Hardware Ray Tracing (RTR / RT Shadows) [{}] ---{}", ZHLN::Color::Cyan, GetModeLabel(mode), ZHLN::Color::Reset);
 
@@ -659,7 +659,7 @@ auto RunRayTracingTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) ->
     return {};
 }
 
-auto RunGrandMasterTest(ZHLN::COM::IEngine& engine, ZHLN::ValidationMode mode) -> std::expected<void, ZHLN::Test::TestFailure> {
+auto RunGrandMasterTest(ZHLN::IEngine& engine, ZHLN::ValidationMode mode) -> std::expected<void, ZHLN::Test::TestFailure> {
     ZHLN::Test::SetTimeout(60);
 
     ZHLN::Println("\n  {}================================================================{}", ZHLN::Color::Yellow, ZHLN::Color::Reset);
@@ -914,7 +914,7 @@ namespace {
 // baseline, so a reading taken beside other workers is a report about the host
 // rather than about the renderer.
 struct ZHLN_ANNOTATION(ZHLN::Test::WaitIdle<"baseline comparison reads the GPU alone"> {}) RenderPerformanceValidationSuite {
-    static inline ZHLN::COM::Ref<ZHLN::COM::IEngine> s_engine;
+    static inline ZHLN::COM::Ref<ZHLN::IEngine> s_engine;
 
     RenderPerformanceValidationSuite() {
         RenderPerfEnvironment::Init();
@@ -995,7 +995,7 @@ namespace {
 // about the machine, not about the renderer. WaitIdle quiesces the other pools
 // for the duration of the case.
 struct ZHLN_ANNOTATION(ZHLN::Test::WaitIdle<"throughput gate reads the GPU alone"> {}) RenderPerformanceThroughputSuite {
-    static inline ZHLN::COM::Ref<ZHLN::COM::IEngine> s_engine;
+    static inline ZHLN::COM::Ref<ZHLN::IEngine> s_engine;
 
     RenderPerformanceThroughputSuite() {
         RenderPerfEnvironment::Init();

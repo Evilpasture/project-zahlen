@@ -141,12 +141,12 @@ struct Options {
 };
 
 // Declared before Upload because a failed upload cleans up through it.
-inline void Destroy(COM::IGraphicsDevice& graphics, const MeshBuffers& buffers) noexcept;
+inline void Destroy(IGraphicsDevice& graphics, const MeshBuffers& buffers) noexcept;
 
 // Uploads every stream into its own buffer. On any failure the buffers created
 // so far are destroyed and an invalid set is returned, so a half-uploaded mesh
 // is not a state the caller has to check for twice.
-[[nodiscard]] inline auto Upload(COM::IGraphicsDevice& graphics, const Streams& streams, Options options = {}) -> MeshBuffers {
+[[nodiscard]] inline auto Upload(IGraphicsDevice& graphics, const Streams& streams, Options options = {}) -> MeshBuffers {
     const size_t vertexCount = streams.positions.size();
     if (vertexCount == 0 || streams.positions.data() == nullptr) {
         return {};
@@ -286,7 +286,7 @@ inline void Destroy(COM::IGraphicsDevice& graphics, const MeshBuffers& buffers) 
 
 // Destroys every buffer in the set. The caller owns them, so the caller ends
 // them; nothing else can know a mesh exists.
-inline void Destroy(COM::IGraphicsDevice& graphics, const MeshBuffers& buffers) noexcept {
+inline void Destroy(IGraphicsDevice& graphics, const MeshBuffers& buffers) noexcept {
     for (const BufferID handle:
          {buffers.positions, buffers.tangentFrames, buffers.surfaces, buffers.skin, buffers.indices, buffers.meshlets,
           buffers.meshletVertices, buffers.meshletTriangles}) {

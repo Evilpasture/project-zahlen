@@ -18,7 +18,7 @@ namespace ZHLN::Animation {
 
 namespace {
 
-void SeedAnimatedPrefabRoots(COM::IEntities& entities) {
+void SeedAnimatedPrefabRoots(IEntities& entities) {
     for (const Entity entity : entities.EntitiesWith<Components::PrefabInstanceComponent>()) {
         const auto* inst = entities.Get<Components::PrefabInstanceComponent>(entity);
         if (inst == nullptr || !inst->animated || inst->prefabAsset == AssetID {}) continue;
@@ -43,7 +43,7 @@ void AppendUniqueBinding(std::vector<SkeletonBinding>& bindings, SkeletonBinding
 
 } // namespace
 
-void Sync(COM::IEntities& entities, Context& anim) {
+void Sync(IEntities& entities, Context& anim) {
     SeedAnimatedPrefabRoots(entities);
 
     const auto animatorEntities = entities.EntitiesWith<AnimatorComponent>();
@@ -135,9 +135,9 @@ void Sync(COM::IEntities& entities, Context& anim) {
 }
 
 void PublishResults(
-    COM::IEntities&         entities,
+    IEntities&         entities,
     const Context& anim,
-    bool (*skipRigidNodes)(const COM::IEntities&, Entity)) {
+    bool (*skipRigidNodes)(const IEntities&, Entity)) {
     const auto animatorEntities = entities.EntitiesWith<AnimatorComponent>();
     if (animatorEntities.empty()) return;
 
@@ -195,23 +195,23 @@ void PublishResults(
 }
 
 void Step(
-    COM::IEntities&           entities,
+    IEntities&           entities,
     Context&         anim,
     float                     dt,
-    const COM::IAssetLibrary* assets,
-    COM::IGraphicsDevice*     graphics,
-    COM::ISimulation*         simulation,
+    const IAssetLibrary* assets,
+    IGraphicsDevice*     graphics,
+    ISimulation*         simulation,
     PoseUploadCallback        sink) {
     Sync(entities, anim);
     anim.Step(dt, assets, graphics, simulation, sink);
     PublishResults(entities, anim);
 }
 
-void Step(COM::IEngine& engine, Context& anim, float dt) {
+void Step(IEngine& engine, Context& anim, float dt) {
     auto* entities = engine.Entities();
     if (entities == nullptr) return;
     auto*      services = engine.Services();
-    const auto assets   = services != nullptr ? services->Query<COM::IAssetLibrary>() : COM::Ref<COM::IAssetLibrary> {};
+    const auto assets   = services != nullptr ? services->Query<IAssetLibrary>() : COM::Ref<IAssetLibrary> {};
     auto*      graphics = engine.Graphics();
     auto*      sim      = engine.Simulation();
     Step(*entities, anim, dt, assets.Get(), graphics, sim);

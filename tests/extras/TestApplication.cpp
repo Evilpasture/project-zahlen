@@ -26,7 +26,7 @@ namespace ZHLN::Test {
 namespace {
 struct MoveOnlyFrameLogic {
     std::unique_ptr<int> counter;
-    void operator()(COM::IEngine&, float) { ++*counter; }
+    void operator()(IEngine&, float) { ++*counter; }
 };
 static_assert(!std::copy_constructible<MoveOnlyFrameLogic>);
 static_assert(requires { App().Run(std::declval<MoveOnlyFrameLogic>()); });
@@ -61,25 +61,25 @@ struct RichLaunchOptions {
     String64       server {"localhost"};
     QualitySetting quality ZHLN_ANNOTATION(Description<"Quality preset"> {}, = CliShort<'q'> {}) = QualitySetting::Low;
 };
-struct StartOnlyLayer { void Start(COM::IEngine&) {} };
-struct TickOnlyLayer { void Tick(COM::IEngine&, float) {} };
+struct StartOnlyLayer { void Start(IEngine&) {} };
+struct TickOnlyLayer { void Tick(IEngine&, float) {} };
 struct LegacyStopOnlyLayer {
-    void UI(COM::IEngine&) {}
+    void UI(IEngine&) {}
 };
 struct BeforeRenderOnlyLayer {
-    void BeforeRender(COM::IEngine&, float) {}
+    void BeforeRender(IEngine&, float) {}
 };
 struct StopOnlyLayer {
     bool* called = nullptr;
-    void Stop(COM::IEngine&) { if (called) *called = true; }
+    void Stop(IEngine&) { if (called) *called = true; }
 };
-struct NotALayer { void Update(COM::IEngine&) {} };
+struct NotALayer { void Update(IEngine&) {} };
 struct MoveOnlyLayer {
     std::unique_ptr<int> value;
     bool* called = nullptr;
-    void Start(COM::IEngine&) { *called = true; }
-    void Tick(COM::IEngine&, float) { *called = true; }
-    void Stop(COM::IEngine&) { *called = true; }
+    void Start(IEngine&) { *called = true; }
+    void Tick(IEngine&, float) { *called = true; }
+    void Stop(IEngine&) { *called = true; }
 };
 static_assert(AppLayer<StartOnlyLayer>);
 static_assert(AppLayer<TickOnlyLayer>);
@@ -90,7 +90,7 @@ static_assert(AppLayer<MoveOnlyLayer>);
 static_assert(!AppLayer<NotALayer>);
 static_assert(!std::copy_constructible<MoveOnlyLayer>);
 template <typename T>
-concept HasApplicationOnUI = requires(T& app, std::function<void(COM::IEngine&, WindowID)> callback) { app.OnUI(std::move(callback)); };
+concept HasApplicationOnUI = requires(T& app, std::function<void(IEngine&, WindowID)> callback) { app.OnUI(std::move(callback)); };
 static_assert(!HasApplicationOnUI<App>);
 static_assert(std::copy_constructible<App>); // reflected keys, plugin requests, and layers survive copies
 static_assert(std::same_as<decltype(App().Run()), AppRunResult>);
@@ -133,7 +133,7 @@ void test_app_help_exits_without_running_gameplay() {
     char option[]  = "--help";
     char* args[]   = {program, option};
     bool  ran      = false;
-    ExpectExit(App().Run(2, args, [&](COM::IEngine&) { ran = true; }), AppExitReason::CliHelpRequested);
+    ExpectExit(App().Run(2, args, [&](IEngine&) { ran = true; }), AppExitReason::CliHelpRequested);
     Expect(!ran);
 }
 
@@ -160,9 +160,9 @@ void test_app_rejects_removed_tool_mode_flags_without_starting_engine() {
     // The parser rejects the flag and says so on stderr; the run reports the app
     // layer's own verdict, which is what a host branches on. TestCommandLine
     // pins the specific reason.
-    ExpectError(App().Run(2, args, [&](COM::IEngine&) { ran = true; }), AppError::InvalidArguments);
+    ExpectError(App().Run(2, args, [&](IEngine&) { ran = true; }), AppError::InvalidArguments);
     args[1] = bench;
-    ExpectError(App().Run(2, args, [&](COM::IEngine&) { ran = true; }), AppError::InvalidArguments);
+    ExpectError(App().Run(2, args, [&](IEngine&) { ran = true; }), AppError::InvalidArguments);
     Expect(!ran);
 }
 
@@ -182,8 +182,8 @@ void test_app_preparation_preserves_typed_failure_and_skips_cli_early_exits() {
         Expect(!installed && !started);
         return std::unexpected(AppFailure(AppError::PreparationFailed));
     });
-    app.Install([&](COM::IEngine&) { installed = true; });
-    app.OnStart([&](COM::IEngine&) { started = true; });
+    app.Install([&](IEngine&) { installed = true; });
+    app.OnStart([&](IEngine&) { started = true; });
 
     ExpectError(RunConfigCli(app, {"--scene=ready"}), AppError::PreparationFailed);
     Expect(prepared && cliActions == 1 && !installed && !started);
@@ -212,8 +212,8 @@ void test_app_rejects_invalid_args_before_engine_creation() {
     // longer has to pretend it is: it has its own enumerator.
     ExpectError(App().Run(-1, args), AppError::NullArgumentVector);
     ExpectError(App().Run(1, nullptr), AppError::NullArgumentVector);
-    ExpectError(App().Run(-1, args, [](COM::IEngine&) {}), AppError::NullArgumentVector);
-    ExpectError(App().Run(1, nullptr, [](COM::IEngine&) {}), AppError::NullArgumentVector);
+    ExpectError(App().Run(-1, args, [](IEngine&) {}), AppError::NullArgumentVector);
+    ExpectError(App().Run(1, nullptr, [](IEngine&) {}), AppError::NullArgumentVector);
 }
 
 // BeforeEngineCreate takes what a layer lifecycle takes, so a host can answer in
@@ -286,7 +286,7 @@ void test_app_custom_flags_bulk_registration_and_help_via_span() {
     char dry[]     = "--dry-run";
     char help[]    = "--help";
     char* args[]   = {program, stage, number, dry, help};
-    ExpectExit(app.Run(std::span<char* const>(args), [&](COM::IEngine&) { ran = true; }), AppExitReason::CliHelpRequested);
+    ExpectExit(app.Run(std::span<char* const>(args), [&](IEngine&) { ran = true; }), AppExitReason::CliHelpRequested);
     Expect(!ran); // --help exits before Engine::Create
     Expect(level == "ruins");
     Expect(seed == 19);
@@ -334,18 +334,18 @@ void test_frame_pacer_prefers_display_timing_only_when_it_meets_cap() {
 void test_layer_tick_precedes_update_and_stops_on_host_error() {
     struct HostLayer {
         std::vector<std::string_view>* calls;
-        void Start(COM::IEngine&) { calls->push_back("start"); }
-        void Tick(COM::IEngine& engine, float) {
+        void Start(IEngine&) { calls->push_back("start"); }
+        void Tick(IEngine& engine, float) {
             ExpectEq(engine.CurrentFrame(), uint64_t {0});
-            engine.SubmitUI(engine.PrimaryWindow(), COM::UISubmitInfo {});
+            engine.SubmitUI(engine.PrimaryWindow(), UISubmitInfo {});
             calls->push_back("tick");
         }
-        void Stop(COM::IEngine&) { calls->push_back("stop"); }
+        void Stop(IEngine&) { calls->push_back("stop"); }
     };
     std::vector<std::string_view> calls;
     auto app = App().Title("HostLifecycle").Resolution(96, 64).Validation(false).Headless(true).LogLevel(LogLevel::Quiet);
     app.AddLayer(HostLayer {&calls});
-    const auto result = app.Run([&](COM::IEngine&, float) -> std::expected<void, AppFailure> {
+    const auto result = app.Run([&](IEngine&, float) -> std::expected<void, AppFailure> {
         calls.push_back("update");
         return std::unexpected(AppFailure(AppError::PreparationFailed));
     });
@@ -358,14 +358,14 @@ void test_layer_tick_errors_stop_entered_layers_in_reverse() {
     struct Layer {
         int               id;
         std::vector<int>* calls;
-        void Start(COM::IEngine&) { calls->push_back(id); }
-        auto Tick(COM::IEngine& engine, float) -> std::expected<void, AppFailure> {
+        void Start(IEngine&) { calls->push_back(id); }
+        auto Tick(IEngine& engine, float) -> std::expected<void, AppFailure> {
             ExpectEq(engine.CurrentFrame(), uint64_t {0});
             calls->push_back(10 + id);
             return std::unexpected(AppFailure(AppError::PreparationFailed));
         }
-        void Stop(COM::IEngine& engine) {
-            engine.SubmitUI(engine.PrimaryWindow(), COM::UISubmitInfo {});
+        void Stop(IEngine& engine) {
+            engine.SubmitUI(engine.PrimaryWindow(), UISubmitInfo {});
             calls->push_back(-id);
         }
     };
@@ -400,16 +400,16 @@ void test_application_max_frames_frame_limit_cli_and_after_tick() {
 
     struct PostLayer {
         std::vector<std::string>* events;
-        void Tick(COM::IEngine& engine, float) {
+        void Tick(IEngine& engine, float) {
             events->push_back("tick@" + std::to_string(engine.CurrentFrame()));
         }
-        void BeforeRender(COM::IEngine& engine, float) {
+        void BeforeRender(IEngine& engine, float) {
             events->push_back("before@" + std::to_string(engine.CurrentFrame()));
         }
-        void AfterTick(COM::IEngine& engine) {
+        void AfterTick(IEngine& engine) {
             events->push_back("after@" + std::to_string(engine.CurrentFrame()));
         }
-        void Stop(COM::IEngine& engine) {
+        void Stop(IEngine& engine) {
             events->push_back("stop@" + std::to_string(engine.CurrentFrame()));
         }
     };
@@ -424,7 +424,7 @@ void test_application_max_frames_frame_limit_cli_and_after_tick() {
         .headless       = true,
         .logLevel       = LogLevel::Quiet,
     });
-    app.MaxFrames(4).AddLayer(PostLayer {&events}).AfterTick([&](COM::IEngine& engine) {
+    app.MaxFrames(4).AddLayer(PostLayer {&events}).AfterTick([&](IEngine& engine) {
         events.push_back("appAfter@" + std::to_string(engine.CurrentFrame()));
     });
     ExpectExit(RunConfigCli(app, {"--frames=2"}), AppExitReason::UserClosed);

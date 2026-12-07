@@ -18,16 +18,16 @@ class DefaultPreset {
     auto operator=(const DefaultPreset&) -> DefaultPreset&                          = delete;
     DefaultPreset(DefaultPreset&&) noexcept                                         = default;
     auto                      operator=(DefaultPreset&&) noexcept -> DefaultPreset& = default;
-    void BuildFallbackScene(COM::IEngine&, COM::IAssetImporters&, Scene::InstantiateOptions options = {});
+    void BuildFallbackScene(IEngine&, IAssetImporters&, Scene::InstantiateOptions options = {});
     [[nodiscard]] static auto FallbackScene() noexcept -> const Scene::Document&;
-    void                      Update(COM::IEngine&, float dt);
-    [[nodiscard]] auto        DrawUI(COM::IEngine&, HostUI&, float dt) -> COM::Result<void>;
+    void                      Update(IEngine&, float dt);
+    [[nodiscard]] auto        DrawUI(IEngine&, HostUI&, float dt) -> COM::Result<void>;
     [[nodiscard]] bool        IsActive() const noexcept;
     void                      ClearFallback() noexcept;
 
   private:
     bool                   _active = false;
-    COM::Ref<COM::IEngine> _owner;
+    COM::Ref<IEngine> _owner;
     Entity                 _emblem {};
     Entity                 _pointLight {};
     float                  _time       = 0;

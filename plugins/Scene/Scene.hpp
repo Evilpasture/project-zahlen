@@ -58,7 +58,7 @@ struct AuthoringComponent {
     bool                 hasAmbientCube = false;
     std::array<FVec4, 6> ambientCube {};
 };
-static_assert(COM::Component<AuthoringComponent>);
+static_assert(FixedComponent<AuthoringComponent>);
 
 struct Entity {
     std::string name;
@@ -195,45 +195,45 @@ struct InstantiateOptions {
     bool buildBLAS = true;
 };
 
-[[nodiscard]] auto Validate(const COM::IAssetLibrary& assets, const Document& description) -> std::expected<void, SceneError>;
-[[nodiscard]] auto Validate(const COM::IAssetLibrary* assets, const Document& description) -> std::expected<void, SceneError>;
+[[nodiscard]] auto Validate(const IAssetLibrary& assets, const Document& description) -> std::expected<void, SceneError>;
+[[nodiscard]] auto Validate(const IAssetLibrary* assets, const Document& description) -> std::expected<void, SceneError>;
 
 // Uncached prefabs are loaded on demand through `importers`, the host's importer
 // registry, which opens the path on the host's provider and registers the prefab
 // in `assets`. Prefab-free documents succeed even when `IAssetLibrary` or
 // `importers` is absent; already-cached prefabs succeed when `importers` is null.
 [[nodiscard]] auto Instantiate(
-    COM::IEngine&         engine,
+    IEngine&         engine,
     const Document&       description,
-    COM::IAssetImporters& importers,
+    IAssetImporters& importers,
     InstantiateOptions    options   = {}
 ) -> std::expected<Instance, SceneError>;
 [[nodiscard]] auto Instantiate(
-    COM::IEngine&         engine,
+    IEngine&         engine,
     const Document&       description,
-    COM::IAssetImporters* importers,
+    IAssetImporters* importers,
     InstantiateOptions    options   = {}
 ) -> std::expected<Instance, SceneError>;
 [[nodiscard]] auto Instantiate(
-    COM::IEntities&           entities,
-    COM::IAssetLibrary&       assets,
-    COM::IGraphicsDevice&     graphics,
-    COM::ISimulation&         simulation,
+    IEntities&           entities,
+    IAssetLibrary&       assets,
+    IGraphicsDevice&     graphics,
+    ISimulation&         simulation,
     const Document&           description,
-    COM::IAssetImporters&     importers,
+    IAssetImporters&     importers,
     InstantiateOptions        options       = {},
-    COM::ISceneResourceCache* resourceCache = nullptr
+    ISceneResourceCache* resourceCache = nullptr
 ) -> std::expected<Instance, SceneError>;
 
-[[nodiscard]] auto Extract(COM::IEngine& engine) -> Document;
+[[nodiscard]] auto Extract(IEngine& engine) -> Document;
 
 struct MaterialLookup {
     const void* userdata                                                            = nullptr;
-    std::optional<COM::MaterialConfig> (*find)(const void* userdata, MaterialID id) = nullptr;
+    std::optional<MaterialConfig> (*find)(const void* userdata, MaterialID id) = nullptr;
 };
 
 // Snapshot at a host phase boundary. Returned document owns all its storage.
-[[nodiscard]] auto Extract(const ZHLN::Camera& camera, const GraphicsSettings& gfx, const COM::IEntities& entities, MaterialLookup materials = {}) -> Document;
+[[nodiscard]] auto Extract(const ZHLN::Camera& camera, const GraphicsSettings& gfx, const IEntities& entities, MaterialLookup materials = {}) -> Document;
 
 } // namespace Scene
 } // namespace ZHLN

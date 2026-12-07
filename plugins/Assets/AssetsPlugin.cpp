@@ -27,33 +27,33 @@ using namespace ZHLN;
 
 inline constexpr std::string_view kPluginLog {"Assets"};
 
-class AssetsPlugin final: public COM::Implements<AssetsPlugin, COM::IAppLayer> {
+class AssetsPlugin final: public COM::Implements<AssetsPlugin, IAppLayer> {
   public:
     AssetsPlugin() noexcept = default;
 
-    auto OnStart(COM::IEngine* engine) noexcept -> COM::Result<void> override {
+    auto OnStart(IEngine* engine) noexcept -> COM::Result<void> override {
         if (engine == nullptr || engine->Services() == nullptr) {
             return COM::Error::NullArgument;
         }
 
         // Reuse an already-published library/cache if the host called Ensure* first;
         // otherwise create and own both services for the lifetime of this plugin.
-        if (!engine->Services()->Query<COM::IAssetLibrary>()) {
+        if (!engine->Services()->Query<IAssetLibrary>()) {
             auto library = Assets::CreateAssetLibrary(*engine);
             if (!library) {
                 return COM::Error::AllocationFailed;
             }
-            const auto reg = _libraryRegistration.Register<COM::IAssetLibrary>(*engine->Services(), library.Get());
+            const auto reg = _libraryRegistration.Register<IAssetLibrary>(*engine->Services(), library.Get());
             if (!reg.HasValue()) {
-                COM::LoggerView {engine->Logger(), kPluginLog}.Error(
-                    "Failed to register COM::IAssetLibrary service: {}", COM::FormatError(reg.Error())
+                LoggerView {engine->Logger(), kPluginLog}.Error(
+                    "Failed to register IAssetLibrary service: {}", COM::FormatError(reg.Error())
                 );
                 return COM::Error::SubsystemFailure;
             }
             _library = std::move(library);
         }
 
-        if (!engine->Services()->Query<COM::ISceneResourceCache>()) {
+        if (!engine->Services()->Query<ISceneResourceCache>()) {
             auto cache = Assets::CreateSceneResourceCache(*engine);
             if (!cache) {
                 _libraryRegistration.Reset();
@@ -63,10 +63,10 @@ class AssetsPlugin final: public COM::Implements<AssetsPlugin, COM::IAppLayer> {
                 }
                 return COM::Error::AllocationFailed;
             }
-            const auto reg = _cacheRegistration.Register<COM::ISceneResourceCache>(*engine->Services(), cache.Get());
+            const auto reg = _cacheRegistration.Register<ISceneResourceCache>(*engine->Services(), cache.Get());
             if (!reg.HasValue()) {
-                COM::LoggerView {engine->Logger(), kPluginLog}.Error(
-                    "Failed to register COM::ISceneResourceCache service: {}", COM::FormatError(reg.Error())
+                LoggerView {engine->Logger(), kPluginLog}.Error(
+                    "Failed to register ISceneResourceCache service: {}", COM::FormatError(reg.Error())
                 );
                 cache->ClearCache();
                 _libraryRegistration.Reset();
@@ -79,16 +79,16 @@ class AssetsPlugin final: public COM::Implements<AssetsPlugin, COM::IAppLayer> {
             _cache = std::move(cache);
         }
 
-        if (!engine->Services()->Query<COM::ITextureCache>()) {
+        if (!engine->Services()->Query<ITextureCache>()) {
             auto textures = Assets::CreateTextureCache(*engine);
             if (!textures) {
                 OnStop(engine);
                 return COM::Error::AllocationFailed;
             }
-            const auto reg = _textureRegistration.Register<COM::ITextureCache>(*engine->Services(), textures.Get());
+            const auto reg = _textureRegistration.Register<ITextureCache>(*engine->Services(), textures.Get());
             if (!reg.HasValue()) {
-                COM::LoggerView {engine->Logger(), kPluginLog}.Error(
-                    "Failed to register COM::ITextureCache service: {}", COM::FormatError(reg.Error())
+                LoggerView {engine->Logger(), kPluginLog}.Error(
+                    "Failed to register ITextureCache service: {}", COM::FormatError(reg.Error())
                 );
                 textures->ClearCache();
                 OnStop(engine);
@@ -100,29 +100,29 @@ class AssetsPlugin final: public COM::Implements<AssetsPlugin, COM::IAppLayer> {
         return COM::Success;
     }
 
-    auto OnTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnBeforeRender(COM::IEngine* engine, float) noexcept -> COM::Result<void> override {
+    auto OnBeforeRender(IEngine* engine, float) noexcept -> COM::Result<void> override {
         if (engine == nullptr) {
             return COM::Success;
         }
-        if (const auto textures = _textures ? _textures : engine->Services()->Query<COM::ITextureCache>()) {
+        if (const auto textures = _textures ? _textures : engine->Services()->Query<ITextureCache>()) {
             textures->SyncDevice();
         }
-        if (const auto cache = _cache ? _cache : engine->Services()->Query<COM::ISceneResourceCache>()) {
+        if (const auto cache = _cache ? _cache : engine->Services()->Query<ISceneResourceCache>()) {
             const auto syncedCache = cache->SyncDevice();
             if (!syncedCache.HasValue()) {
-                COM::LoggerView {engine->Logger(), kPluginLog}.Warn(
+                LoggerView {engine->Logger(), kPluginLog}.Warn(
                     "Scene resource cache device sync failed: {}", COM::FormatError(syncedCache.Error())
                 );
             }
         }
-        if (const auto library = _library ? _library : engine->Services()->Query<COM::IAssetLibrary>()) {
+        if (const auto library = _library ? _library : engine->Services()->Query<IAssetLibrary>()) {
             const auto synced = Assets::SyncEnvironment(*engine, *library);
             if (!synced.HasValue()) {
-                COM::LoggerView {engine->Logger(), kPluginLog}.Warn(
+                LoggerView {engine->Logger(), kPluginLog}.Warn(
                     "Environment synchronization failed: {}", COM::FormatError(synced.Error())
                 );
             }
@@ -130,11 +130,11 @@ class AssetsPlugin final: public COM::Implements<AssetsPlugin, COM::IAppLayer> {
         return COM::Success;
     }
 
-    auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    void OnStop(COM::IEngine*) noexcept override {
+    void OnStop(IEngine*) noexcept override {
         _textureRegistration.Reset();
         if (_textures) {
             _textures->ClearCache();
@@ -153,11 +153,11 @@ class AssetsPlugin final: public COM::Implements<AssetsPlugin, COM::IAppLayer> {
     }
 
   private:
-    COM::Ref<COM::IAssetLibrary>       _library {};
+    COM::Ref<IAssetLibrary>       _library {};
     ScopedService                      _libraryRegistration {};
-    COM::Ref<COM::ISceneResourceCache> _cache {};
+    COM::Ref<ISceneResourceCache> _cache {};
     ScopedService                      _cacheRegistration {};
-    COM::Ref<COM::ITextureCache>       _textures {};
+    COM::Ref<ITextureCache>       _textures {};
     ScopedService                      _textureRegistration {};
 };
 

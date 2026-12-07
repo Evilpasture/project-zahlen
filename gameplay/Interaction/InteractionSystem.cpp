@@ -25,7 +25,7 @@
 namespace ZHLN::Interaction {
 namespace {
 
-void PostBeep(COM::IAudioDevice* audio, float volume, float frequency, float duration) noexcept {
+void PostBeep(IAudioDevice* audio, float volume, float frequency, float duration) noexcept {
     if (audio != nullptr && audio->Initialized()) {
         audio->PostEvent(
             AudioEvent {
@@ -38,7 +38,7 @@ void PostBeep(COM::IAudioDevice* audio, float volume, float frequency, float dur
     }
 }
 
-[[nodiscard]] auto FindPlayerEntity(const COM::IEntities& entities) noexcept -> Entity {
+[[nodiscard]] auto FindPlayerEntity(const IEntities& entities) noexcept -> Entity {
     if (const auto player = entities.SingletonEntity<Character::MovementComponent>(); player.HasValue()) {
         return player.Value();
     }
@@ -51,7 +51,7 @@ void PostBeep(COM::IAudioDevice* audio, float volume, float frequency, float dur
     return Entity {};
 }
 
-void TeleportPlayer(COM::IEntities& entities, COM::ISimulation* physics, Entity playerEnt, std::string_view destination, COM::IAudioDevice* audio) {
+void TeleportPlayer(IEntities& entities, ISimulation* physics, Entity playerEnt, std::string_view destination, IAudioDevice* audio) {
     if (destination.empty() || physics == nullptr) {
         return;
     }
@@ -99,7 +99,7 @@ void TeleportPlayer(COM::IEntities& entities, COM::ISimulation* physics, Entity 
 
 } // namespace
 
-void InteractionSystem::Update(COM::IEntities& entities, UseIntent useIntent, COM::ISimulation* physics, COM::IAudioDevice* audio) {
+void InteractionSystem::Update(IEntities& entities, UseIntent useIntent, ISimulation* physics, IAudioDevice* audio) {
     const Entity playerEnt = FindPlayerEntity(entities);
     if (playerEnt == Entity {}) {
         return;
@@ -260,7 +260,7 @@ void InteractionSystem::Update(COM::IEntities& entities, UseIntent useIntent, CO
     }
 }
 
-void DoorMovementSystem::Update(COM::IEntities& entities, float dt, COM::ISimulation* physics, COM::IAudioDevice* audio) {
+void DoorMovementSystem::Update(IEntities& entities, float dt, ISimulation* physics, IAudioDevice* audio) {
     for (const Entity e: entities.EntitiesWith<DoorComponent>()) {
         auto* door  = entities.Get<DoorComponent>(e);
         auto* trans = entities.Get<Components::TransformComponent>(e);
@@ -335,7 +335,7 @@ void DoorMovementSystem::Update(COM::IEntities& entities, float dt, COM::ISimula
     }
 }
 
-void ButtonMovementSystem::Update(COM::IEntities& entities, float dt, COM::ISimulation* physics, COM::IAudioDevice* audio) {
+void ButtonMovementSystem::Update(IEntities& entities, float dt, ISimulation* physics, IAudioDevice* audio) {
     for (const Entity e: entities.EntitiesWith<ButtonComponent>()) {
         auto* button = entities.Get<ButtonComponent>(e);
         auto* trans  = entities.Get<Components::TransformComponent>(e);
@@ -404,7 +404,7 @@ void ButtonMovementSystem::Update(COM::IEntities& entities, float dt, COM::ISimu
     }
 }
 
-void Step(COM::IEngine& engine, float dt, bool& wasUseDown) {
+void Step(IEngine& engine, float dt, bool& wasUseDown) {
     auto* entities = engine.Entities();
     if (!entities) {
         return;

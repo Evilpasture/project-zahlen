@@ -28,7 +28,7 @@ auto HostUI::GetFontAtlas() -> const FontAtlas& {
         std::vector<uint32_t> rgba(_baked.coverage.size());
         for (size_t i = 0; i < rgba.size(); ++i) rgba[i] = (uint32_t(_baked.coverage[i]) << 24) | 0x00ffffffu;
         auto texture = _engine.Graphics()->CreateTexture(
-            {_baked.atlasWidth, _baked.atlasHeight}, rgba, COM::TextureFormat::RGBA8_UNorm
+            {_baked.atlasWidth, _baked.atlasHeight}, rgba, TextureFormat::RGBA8_UNorm
         );
         if (texture.HasValue()) { _texture = texture.Value(); _font = GUI::BuildFontAtlas(_baked, _texture); }
     }
@@ -47,7 +47,7 @@ auto HostUI::ConsumeInput(float dt, WindowID window) -> GUI::UIInput {
         out.pressedKeys = _suppliedKeys; out.characterStream = _suppliedChars;
         _supplied.reset(); return out;
     }
-    const COM::HostInputInfo state = _engine.ReadHostInput(window, true);
+    const HostInputInfo state = _engine.ReadHostInput(window, true);
     _keys.assign(state.pressedKeys, state.pressedKeys + state.pressedKeyCount);
     _chars.assign(state.characters, state.characters + state.characterCount);
     return GUI::UIInput {
@@ -57,9 +57,9 @@ auto HostUI::ConsumeInput(float dt, WindowID window) -> GUI::UIInput {
         .modifiers = state.modifiers, .pressedKeys = _keys, .characterStream = _chars,
         .clipboard = {
             .userdata = &_engine,
-            .set = +[](void* data, std::string_view text) { (void)static_cast<COM::IEngine*>(data)->SetClipboardText(text); },
+            .set = +[](void* data, std::string_view text) { (void)static_cast<IEngine*>(data)->SetClipboardText(text); },
             .get = +[](void* data) -> std::string {
-                auto& engine = *static_cast<COM::IEngine*>(data);
+                auto& engine = *static_cast<IEngine*>(data);
                 auto  text   = engine.ClipboardText();
                 if (!text.has_value()) return {};
                 return std::move(*text);
@@ -69,11 +69,11 @@ auto HostUI::ConsumeInput(float dt, WindowID window) -> GUI::UIInput {
 }
 void HostUI::BeginFrame() {
     for (const auto id: _engine.Windows()) {
-        _engine.SubmitUI(id, COM::UISubmitInfo {});
+        _engine.SubmitUI(id, UISubmitInfo {});
     }
 }
 void HostUI::Submit(UIDrawData data, WindowID window) {
-    _engine.SubmitUI(window, COM::UISubmitInfo {
+    _engine.SubmitUI(window, UISubmitInfo {
         .batches = data.batches, .positions = data.positions, .surfaces = data.surfaces,
         .wantsCaptureMouse = data.wantsCaptureMouse, .wantsCaptureKeyboard = data.wantsCaptureKeyboard});
     const auto size = _engine.WindowExtent(window);
@@ -81,7 +81,7 @@ void HostUI::Submit(UIDrawData data, WindowID window) {
         const auto state = _engine.ReadHostInput(window, false);
         const CustomCursor cursor(std::clamp(state.mouseX, 0.0f, float(size.width - 1)), std::clamp(state.mouseY, 0.0f, float(size.height - 1)));
         const auto draw = cursor.DrawData();
-        _engine.SubmitUI(window, COM::UISubmitInfo {.batches = draw.batches, .positions = draw.positions, .surfaces = draw.surfaces,
+        _engine.SubmitUI(window, UISubmitInfo {.batches = draw.batches, .positions = draw.positions, .surfaces = draw.surfaces,
             .wantsCaptureMouse = data.wantsCaptureMouse, .wantsCaptureKeyboard = data.wantsCaptureKeyboard, .append = true});
     }
 }

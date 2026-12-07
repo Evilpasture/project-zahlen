@@ -10,7 +10,7 @@ namespace ZHLN {
 
 class ZHLN_STATIC_API ScriptECSBridge {
   public:
-    explicit ScriptECSBridge(COM::IEntities& entities);
+    explicit ScriptECSBridge(IEntities& entities);
     explicit ScriptECSBridge(ScriptComponentAccess inspection): m_inspection(std::move(inspection)) {
     }
 
@@ -18,7 +18,7 @@ class ZHLN_STATIC_API ScriptECSBridge {
     void RegisterComponentManifest() {
         ZHLN::RegisterManifest<Manifest>();
         ZHLN::Reflect::ForEachNestedType<Manifest>([this]<typename Comp>() -> auto {
-            static_assert(COM::Component<Comp>, "COM component manifests require POD roots; keep STL-owning data host-side");
+            static_assert(FixedComponent<Comp>, "COM component manifests require POD roots; keep STL-owning data host-side");
             m_inspection.Register<Comp>();
         });
     }

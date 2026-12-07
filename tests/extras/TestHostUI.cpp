@@ -16,8 +16,8 @@ void test_explicit_host_ui_owns_atlas_and_renders() {
         int*                    frames = nullptr;
         std::unique_ptr<HostUI> ui;
 
-        void Start(COM::IEngine& engine) { ui = std::make_unique<HostUI>(engine); }
-        void Tick(COM::IEngine& engine, float dt) {
+        void Start(IEngine& engine) { ui = std::make_unique<HostUI>(engine); }
+        void Tick(IEngine& engine, float dt) {
             ui->BeginFrame();
             const auto& atlas = ui->GetFontAtlas();
             Expect(atlas.texture != TextureID {});
@@ -28,7 +28,7 @@ void test_explicit_host_ui_owns_atlas_and_renders() {
             ++*frames;
             if (engine.CurrentFrame() >= 1) engine.RequestClose();
         }
-        void Stop(COM::IEngine&) { ui.reset(); }
+        void Stop(IEngine&) { ui.reset(); }
     };
 
     int  frames = 0;
@@ -46,7 +46,7 @@ void test_explicit_host_ui_owns_atlas_and_renders() {
 
 void test_explicit_host_ui_injected_input_owns_spans() {
     struct Layer {
-        void Start(COM::IEngine& engine) {
+        void Start(IEngine& engine) {
             HostUI                ui(engine);
             std::vector<KeyCode>  keys {KeyCode::A, KeyCode::B};
             std::vector<uint32_t> chars {U'a', U'b'};

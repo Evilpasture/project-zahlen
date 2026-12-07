@@ -148,7 +148,7 @@ auto CreateEngineRaw(
     Ref<SystemSchedulerAdapter> scheduler = CreateSystemSchedulerAdapter(created->get(), events);
     if (!scheduler) return Error::AllocationFailed;
 
-    auto* instance = new (std::nothrow) Engine(
+    auto* instance = new (std::nothrow) EngineCOM(
         std::move(*created),
         Ref<ILogger>(logger),
         std::move(errors),

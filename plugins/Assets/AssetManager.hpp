@@ -39,12 +39,12 @@ class AssetManager {
     // Removes a single cached prefab (its RAII PrefabGPUOwnership releases
     // owned GPU resources when on the live device generation) and destroys any
     // triangle-mesh collision shapes whose refcount drops to zero.
-    [[nodiscard]] auto UnloadPrefab(uint64_t hash, COM::ISimulation* simulation) noexcept -> bool;
+    [[nodiscard]] auto UnloadPrefab(uint64_t hash, ISimulation* simulation) noexcept -> bool;
 
     [[nodiscard]] auto CacheEnvironmentImage(std::string_view key, EnvironmentImage image) -> bool;
     [[nodiscard]] auto FindEnvironmentImage(std::string_view key) const noexcept -> std::optional<EnvironmentImageView>;
 
-    void ClearCache(COM::ISimulation* simulation) noexcept;
+    void ClearCache(ISimulation* simulation) noexcept;
 
   private:
     struct ShapeRefEntry {
@@ -53,7 +53,7 @@ class AssetManager {
     };
 
     void RecordPrefabCollisionShapes(const ModelPrefab& prefab);
-    void ReleasePrefabCollisionShapes(const ModelPrefab& prefab, COM::ISimulation* simulation) noexcept;
+    void ReleasePrefabCollisionShapes(const ModelPrefab& prefab, ISimulation* simulation) noexcept;
 
     AssetCache<ModelPrefab, false>              _prefabCache;
     AssetCache<EnvironmentImage, true>          _environmentImages;

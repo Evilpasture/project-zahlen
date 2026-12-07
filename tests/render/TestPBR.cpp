@@ -662,7 +662,7 @@ struct PBRTestSuite {
             const auto black = ZHLN::Test::Scene::MakeTex(rc, {1, 1}, blackRgba, true);
             if (!black) return std::unexpected(PBRTestError::MaterialCreationFailed);
             const auto control = ZHLN::Test::Scene::MakeMat(rc, {0.9f, 0.7f, 0.35f, 1.0f}, 0.6f, 1.0f);
-            const auto mapped  = ZHLN::Test::Scene::MakeMat(rc, ZHLN::COM::MaterialConfig {
+            const auto mapped  = ZHLN::Test::Scene::MakeMat(rc, ZHLN::MaterialConfig {
                 .baseColor   = {0.9f, 0.7f, 0.35f, 1.0f},
                 .emissive    = {1.0f, 1.0f, 1.0f},
                 .metallic    = 1.0f,

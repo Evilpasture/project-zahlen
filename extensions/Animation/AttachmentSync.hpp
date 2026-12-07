@@ -23,7 +23,7 @@ namespace AttachmentMath {
 } // namespace AttachmentMath
 
 template <typename RigMap>
-size_t SyncNonSkinnedAttachments(COM::IEntities& entities, Entity rootEntity, const RigMap& boneMap) noexcept {
+size_t SyncNonSkinnedAttachments(IEntities& entities, Entity rootEntity, const RigMap& boneMap) noexcept {
     size_t count = 0;
     for (const Entity child : entities.EntitiesWith<Components::MeshComponent>()) {
         const auto* hierarchy = entities.Get<Components::HierarchyComponent>(child);

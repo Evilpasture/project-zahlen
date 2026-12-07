@@ -31,7 +31,7 @@ enum class CameraLookAtError : uint8_t {
 
 namespace {
 
-void DisableJitterAndVignette(ZHLN::COM::IEngine& engine) {
+void DisableJitterAndVignette(ZHLN::IEngine& engine) {
     (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(engine, [&](auto& sceneCapture) {
         sceneCapture.antialiasing           = false;
         sceneCapture.fullBright             = true;

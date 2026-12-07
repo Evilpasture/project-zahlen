@@ -98,7 +98,7 @@ namespace {
 } // namespace
 
 // ------------------------------------------------------------ ISimulation
-Result<Physics::CollisionShapeID> Engine::CreateTriangleMeshShape(
+Result<Physics::CollisionShapeID> EngineCOM::CreateTriangleMeshShape(
  Span<const FVec3> vertices, Span<const uint32_t> indices
  ) noexcept {
     if (!Valid(vertices) || !Valid(indices)) return Error::NullArgument;
@@ -110,20 +110,20 @@ Result<Physics::CollisionShapeID> Engine::CreateTriangleMeshShape(
     return id;
 }
 
-bool Engine::HasTriangleMeshShape(Physics::CollisionShapeID id) const noexcept {
+bool EngineCOM::HasTriangleMeshShape(Physics::CollisionShapeID id) const noexcept {
     return Sim().HasTriangleMeshShape(id);
 }
 
-void Engine::DestroyTriangleMeshShape(Physics::CollisionShapeID id) noexcept {
+void EngineCOM::DestroyTriangleMeshShape(Physics::CollisionShapeID id) noexcept {
     Sim().DestroyTriangleMeshShape(id);
 }
 
-Physics::RaycastResult Engine::Raycast(DVec3 origin, FVec3 direction, float maxDistance,
+Physics::RaycastResult EngineCOM::Raycast(DVec3 origin, FVec3 direction, float maxDistance,
  Physics::BodyID ignore) const noexcept {
     return Sim().Raycast(origin, direction, maxDistance, ignore);
 }
 
-Result<Physics::ShapeCastResult> Engine::Shapecast(
+Result<Physics::ShapeCastResult> EngineCOM::Shapecast(
  const ChainInNode* shapeChain, DVec3 position, Quat rotation, FVec3 direction, float maxDistance,
  Physics::BodyID ignore
  ) const noexcept {
@@ -135,11 +135,11 @@ Result<Physics::ShapeCastResult> Engine::Shapecast(
 
 // The facade's std::vector is built and destroyed entirely inside this
 // library; what crosses is scalars into the caller's own storage.
-IArrayView<Physics::BodyID>* Engine::QueryBodiesInSphere(DVec3 center, float radius) const noexcept {
+IArrayView<Physics::BodyID>* EngineCOM::QueryBodiesInSphere(DVec3 center, float radius) const noexcept {
     return MakeArrayView<Physics::BodyID>(Sim().OverlapSphere(center, radius));
 }
 
-Result<IArrayView<Physics::BodyID>*> Engine::Overlap(
+Result<IArrayView<Physics::BodyID>*> EngineCOM::Overlap(
  const ChainInNode* shapeChain, DVec3 position, Quat rotation
  ) const noexcept {
     const auto parsed = ParseConvexShapeChain(shapeChain);
@@ -147,79 +147,79 @@ Result<IArrayView<Physics::BodyID>*> Engine::Overlap(
     return MakeArrayView<Physics::BodyID>(Sim().OverlapVariant(parsed.Value(), position, rotation));
 }
 
-Option<DVec3> Engine::BodyPosition(Physics::BodyID body) const noexcept {
+Option<DVec3> EngineCOM::BodyPosition(Physics::BodyID body) const noexcept {
     const std::optional<DVec3> found = Sim().BodyPosition(body);
     if (!found.has_value()) return std::nullopt;
     return *found;
 }
 
-Option<Physics::BodyStateSnapshot> Engine::BodyState(Physics::BodyID body) const noexcept {
+Option<Physics::BodyStateSnapshot> EngineCOM::BodyState(Physics::BodyID body) const noexcept {
     const std::optional<Physics::BodyStateSnapshot> found = Sim().BodyState(body);
     if (!found.has_value()) return std::nullopt;
     return *found;
 }
 
-Option<FVec3> Engine::BodyLinearVelocity(Physics::BodyID body) const noexcept {
+Option<FVec3> EngineCOM::BodyLinearVelocity(Physics::BodyID body) const noexcept {
     const std::optional<FVec3> found = Sim().BodyLinearVelocity(body);
     if (!found.has_value()) return std::nullopt;
     return *found;
 }
 
-float Engine::CharacterGroundOffset(Physics::CharacterID body) const noexcept {
+float EngineCOM::CharacterGroundOffset(Physics::CharacterID body) const noexcept {
     return Sim().GetCharacterGroundOffset(body);
 }
 
-FVec3 Engine::CharacterVelocity(Physics::CharacterID body) const noexcept {
+FVec3 EngineCOM::CharacterVelocity(Physics::CharacterID body) const noexcept {
     return Sim().CharacterVelocity(body);
 }
 
-bool Engine::IsCharacterOnGround(Physics::CharacterID body) const noexcept {
+bool EngineCOM::IsCharacterOnGround(Physics::CharacterID body) const noexcept {
     return Sim().IsCharacterOnGround(body);
 }
 
-bool Engine::IsBodyDynamic(Physics::BodyID body) const noexcept {
+bool EngineCOM::IsBodyDynamic(Physics::BodyID body) const noexcept {
     return Sim().IsBodyDynamic(body);
 }
 
-Option<Physics::DynamicBodyID> Engine::AsDynamic(Physics::BodyID body) const noexcept {
+Option<Physics::DynamicBodyID> EngineCOM::AsDynamic(Physics::BodyID body) const noexcept {
     const std::optional<Physics::DynamicBodyID> found = Sim().AsDynamic(body);
     if (!found.has_value()) return std::nullopt;
     return *found;
 }
 
-Option<Physics::KinematicBodyID> Engine::AsKinematic(Physics::BodyID body) const noexcept {
+Option<Physics::KinematicBodyID> EngineCOM::AsKinematic(Physics::BodyID body) const noexcept {
     const std::optional<Physics::KinematicBodyID> found = Sim().AsKinematic(body);
     if (!found.has_value()) return std::nullopt;
     return *found;
 }
 
-Option<Physics::CharacterID> Engine::AsCharacter(Physics::BodyID body) const noexcept {
+Option<Physics::CharacterID> EngineCOM::AsCharacter(Physics::BodyID body) const noexcept {
     const std::optional<Physics::CharacterID> found = Sim().AsCharacter(body);
     if (!found.has_value()) return std::nullopt;
     return *found;
 }
 
-void Engine::AddImpulse(Physics::DynamicBodyID body, FVec3 impulse) noexcept {
+void EngineCOM::AddImpulse(Physics::DynamicBodyID body, FVec3 impulse) noexcept {
     Sim().AddImpulse(body, impulse);
 }
 
-void Engine::SetVelocity(Physics::DynamicBodyID body, FVec3 velocity) noexcept {
+void EngineCOM::SetVelocity(Physics::DynamicBodyID body, FVec3 velocity) noexcept {
     Sim().SetVelocity(body, velocity);
 }
 
-void Engine::SetVelocity(Physics::CharacterID body, FVec3 velocity) noexcept {
+void EngineCOM::SetVelocity(Physics::CharacterID body, FVec3 velocity) noexcept {
     Sim().SetVelocity(body, velocity);
 }
 
-void Engine::SetPose(Physics::KinematicBodyID body, DVec3 position, Quat rotation) noexcept {
+void EngineCOM::SetPose(Physics::KinematicBodyID body, DVec3 position, Quat rotation) noexcept {
     Sim().SetPose(body, position, rotation);
 }
 
-void Engine::SetPose(Physics::CharacterID body, DVec3 position) noexcept {
+void EngineCOM::SetPose(Physics::CharacterID body, DVec3 position) noexcept {
     Sim().SetPose(body, position);
 }
 
-Result<Physics::ConstraintID> Engine::CreateConstraint(
+Result<Physics::ConstraintID> EngineCOM::CreateConstraint(
  Physics::BodyID body1, Physics::BodyID body2, const ChainInNode* constraintChain
  ) noexcept {
     const auto parsed = ParseConstraintChain(constraintChain);
@@ -232,61 +232,61 @@ Result<Physics::ConstraintID> Engine::CreateConstraint(
     return created;
 }
 
-void Engine::SetTargetAngle(Physics::HingeConstraintID constraint, RadF angle) noexcept {
+void EngineCOM::SetTargetAngle(Physics::HingeConstraintID constraint, RadF angle) noexcept {
     Sim().SetTargetAngle(constraint, angle);
 }
 
-void Engine::SetTargetPosition(Physics::SliderConstraintID constraint, float position) noexcept {
+void EngineCOM::SetTargetPosition(Physics::SliderConstraintID constraint, float position) noexcept {
     Sim().SetTargetPosition(constraint, position);
 }
 
-void Engine::SetCollisionFilter(Physics::BodyID body, Physics::CollisionFilter filter) noexcept {
+void EngineCOM::SetCollisionFilter(Physics::BodyID body, Physics::CollisionFilter filter) noexcept {
     Sim().SetCollisionFilter(body, filter);
 }
 
-Physics::PhysicsMaterialID Engine::RegisterMaterial(Physics::SurfaceMaterial material) noexcept {
+Physics::PhysicsMaterialID EngineCOM::RegisterMaterial(Physics::SurfaceMaterial material) noexcept {
     return Sim().RegisterMaterial(material);
 }
 
-void Engine::DestroyBody(Physics::BodyID body) noexcept {
+void EngineCOM::DestroyBody(Physics::BodyID body) noexcept {
     Sim().DestroyBody(body);
 }
 
-void Engine::DestroyBodies(Span<const Physics::BodyID> bodies) noexcept {
+void EngineCOM::DestroyBodies(Span<const Physics::BodyID> bodies) noexcept {
     Sim().DestroyBodies(std::span<const Physics::BodyID>(bodies));
 }
 
-void Engine::QueueKinematicPose(uint32_t jointOffset, Span<const Mat4x4> modelJoints) noexcept {
+void EngineCOM::QueueKinematicPose(uint32_t jointOffset, Span<const Mat4x4> modelJoints) noexcept {
     if (modelJoints.data == nullptr || modelJoints.size == 0) return;
     m_engine->PushKinematicPose(jointOffset, std::span<const Mat4x4> {modelJoints.data, modelJoints.size});
 }
 
-void Engine::DestroyRagdolls(Span<const Physics::RagdollID> ragdolls) noexcept {
+void EngineCOM::DestroyRagdolls(Span<const Physics::RagdollID> ragdolls) noexcept {
     Sim().DestroyRagdolls(std::span<const Physics::RagdollID>(ragdolls));
 }
 
-void Engine::ClearMeshShapeCache() noexcept {
+void EngineCOM::ClearMeshShapeCache() noexcept {
     Sim().ClearMeshShapeCache();
 }
 
-void Engine::Step(float deltaTime) noexcept {
+void EngineCOM::Step(float deltaTime) noexcept {
     Sim().ClearContactEvents();
     Sim().Step(deltaTime);
 }
 
-Physics::DebugDrawData Engine::DebugGeometry(bool shapes, bool constraints, bool wireframe) noexcept {
+Physics::DebugDrawData EngineCOM::DebugGeometry(bool shapes, bool constraints, bool wireframe) noexcept {
     return Sim().GetDebugDrawData(shapes, constraints, wireframe);
 }
 
-bool Engine::IsSensor(Physics::BodyID body) const noexcept {
+bool EngineCOM::IsSensor(Physics::BodyID body) const noexcept {
     return Sim().IsSensor(body);
 }
 
-Entity Engine::EntityForBody(Physics::BodyID body) const noexcept {
+Entity EngineCOM::EntityForBody(Physics::BodyID body) const noexcept {
     return SimulationTriggerBridge::ResolveBodyEntity(m_engine->Registry(), body);
 }
 
-IArrayView<Physics::ContactEvent>* Engine::ReadContactEvents() const noexcept {
+IArrayView<Physics::ContactEvent>* EngineCOM::ReadContactEvents() const noexcept {
     const uint32_t count = Sim().CopyContactEvents(nullptr, 0U);
     if (count == 0U) return MakeEmptyArrayView<Physics::ContactEvent>();
     std::vector<Physics::ContactEvent> out(count);
@@ -294,7 +294,7 @@ IArrayView<Physics::ContactEvent>* Engine::ReadContactEvents() const noexcept {
     return MakeArrayView<Physics::ContactEvent>(std::move(out));
 }
 
-IArrayView<TriggerEvent>* Engine::ReadTriggerEvents() const noexcept {
+IArrayView<TriggerEvent>* EngineCOM::ReadTriggerEvents() const noexcept {
     return SimulationTriggerBridge::CollectSimulationTriggerEvents(Sim(), m_engine->Registry());
 }
 

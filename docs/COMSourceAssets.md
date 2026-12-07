@@ -7,22 +7,22 @@ contains Source CPU formats and the capability-only StudioModel authoring path;
 it does not link `zahlen_bsp`, Interaction, NativeHostUI or any native host.
 
 ```cpp
-auto files  = engine.Services()->Query<COM::IAssetFileProvider>();
-auto assets = engine.Services()->Query<COM::IAssetLibrary>();
+auto files  = engine.Services()->Query<IAssetFileProvider>();
+auto assets = engine.Services()->Query<IAssetLibrary>();
 BSP::SourceVFS source(*files); // borrowed file provider
 source.AddSearchPath("import/source"); // optional disk fallback
 BSP::StudioAssetOptions options;       // native import defaults, BLAS enabled
 auto asset = BSP::LoadStudioAsset(*assets, *engine.Graphics(), source,
                                   "models/props/chair.mdl", options);
 if (!asset) return std::unexpected(asset.error());
-auto entities = assets->Instantiate(asset->hash, COM::SpawnPhysicsDesc {});
+auto entities = assets->Instantiate(asset->hash, SpawnPhysicsDesc {});
 if (entities.empty()) return std::unexpected(Error::AssetNotCached);
 ```
 
 `LoadStudioAssetFromMemory` accepts caller byte spans; `UploadStudioAsset`
 accepts parsed `StudioModelData`. CPU bounds use `FVec3`.
 
-SourceVFS optionally borrows `COM::IAssetFileProvider` or
+SourceVFS optionally borrows `IAssetFileProvider` or
 `FS::VirtualFileSystem`. Reads prefer the embedded map pak,
 then that file provider's VFS, then case-insensitive disk search.
 Mounted Source models, their VVD/VTX/optional PHY companions, VMT includes and

@@ -10,17 +10,17 @@ namespace {
 using namespace ZHLN;
 using Test::ExpectEq;
 using Test::ExpectTrue;
-auto Body(COM::ISimulation& sim, DVec3 position = {0, 8, 0}) {
+auto Body(ISimulation& sim, DVec3 position = {0, 8, 0}) {
     return sim.CreateDynamicBody(Physics::Box {}, Physics::Pose {.position = position});
 }
 struct LogicWorldSuite {
     struct Tests {
         std::expected<void, ZHLN::Test::TestFailure> renderer_free_factory_validates_chain_and_configuration() {
-            auto invalid = COM::CreateLogicWorld(COM::InChain(PhysicsConfig {.maxBodies = 0}));
+            auto invalid = CreateLogicWorld(COM::InChain(PhysicsConfig {.maxBodies = 0}));
             ExpectTrue(!invalid);
-            auto unsupported = COM::CreateLogicWorld(COM::InChain(COM::LogicWorldInfo {}));
+            auto unsupported = CreateLogicWorld(COM::InChain(LogicWorldInfo {}));
             ExpectTrue(!unsupported);
-            auto made = COM::CreateLogicWorld();
+            auto made = CreateLogicWorld();
             if (!ExpectTrue(made.has_value()))
                 return {};
             const auto info = (*made)->GetInfo();
@@ -32,10 +32,10 @@ struct LogicWorldSuite {
             return {};
         }
         std::expected<void, ZHLN::Test::TestFailure> retained_capability_owns_world_and_real_body_motion() {
-            auto made = COM::CreateLogicWorld();
+            auto made = CreateLogicWorld();
             if (!made)
                 return std::unexpected(made.error());
-            auto sim  = made->cast<COM::ISimulation>();
+            auto sim  = made->cast<ISimulation>();
             auto body = Body(*sim.Get());
             if (!ExpectTrue(body.HasValue()))
                 return {};
@@ -51,7 +51,7 @@ struct LogicWorldSuite {
             return {};
         }
         std::expected<void, ZHLN::Test::TestFailure> typed_physics_replacement_detach_and_deferred_despawn_release_bodies() {
-            auto made = COM::CreateLogicWorld();
+            auto made = CreateLogicWorld();
             if (!made)
                 return std::unexpected(made.error());
             auto&      world    = *made->Get();
@@ -82,12 +82,12 @@ struct LogicWorldSuite {
             return {};
         }
         std::expected<void, ZHLN::Test::TestFailure> layout_rejection_and_dynamic_storage_do_not_expose_native_components() {
-            auto made = COM::CreateLogicWorld();
+            auto made = CreateLogicWorld();
             if (!made)
                 return std::unexpected(made.error());
             auto*      e      = (*made)->Entities();
             auto       entity = e->CreateEntity();
-            const auto name   = COM::IEntities::ComponentName<Components::DynamicBodyComponent>();
+            const auto name   = IEntities::ComponentName<Components::DynamicBodyComponent>();
             ExpectTrue(e->Attach(entity, name, sizeof(Components::DynamicBodyComponent), alignof(Components::DynamicBodyComponent), 0) == nullptr);
             ExpectTrue(e->Attach(entity, "DynamicBodyComponent", sizeof(Components::DynamicBodyComponent), alignof(Components::DynamicBodyComponent),
                                     Reflect::LayoutHash<Components::DynamicBodyComponent>()) == nullptr);
@@ -110,7 +110,7 @@ struct LogicWorldSuite {
         std::expected<void, ZHLN::Test::TestFailure> per_world_dynamic_schema_is_isolated_across_worlds() {
             constexpr std::string_view kSharedName = "logic_world.isolated_dynamic";
             {
-                auto worldA = COM::CreateLogicWorld();
+                auto worldA = CreateLogicWorld();
                 if (!worldA)
                     return std::unexpected(worldA.error());
                 auto*      e  = (*worldA)->Entities();
@@ -126,7 +126,7 @@ struct LogicWorldSuite {
                     ExpectEq(*got, uint64_t(0xCAFEBABEULL));
             }
             {
-                auto worldB = COM::CreateLogicWorld();
+                auto worldB = CreateLogicWorld();
                 if (!worldB)
                     return std::unexpected(worldB.error());
                 auto*      e  = (*worldB)->Entities();
@@ -157,11 +157,11 @@ struct LogicWorldSuite {
             const COM::InterfaceID unknownId {.high = 0xDEADBEEF00000001ULL, .low = 0xCAFEBABE00000002ULL};
             ExpectTrue(world->Borrow(unknownId, 0ULL) == nullptr);
             ExpectTrue(world->Borrow(
-                COM::InterfaceIdOf<COM::IEntities>(),
-                COM::ContractHashOf<COM::IEntities>() ^ 1ULL
+                COM::InterfaceIdOf<IEntities>(),
+                COM::ContractHashOf<IEntities>() ^ 1ULL
             ) == nullptr);
-            ExpectTrue(world->Borrow<COM::IEntities>() != nullptr);
-            ExpectTrue(world->Borrow<COM::IEntities>() == world->Entities());
+            ExpectTrue(world->Borrow<IEntities>() != nullptr);
+            ExpectTrue(world->Borrow<IEntities>() == world->Entities());
             const auto info  = world->GetInfo();
             ExpectTrue(info.physics.maxBodies >= 64 + Bench::LogicBenchmark::kBodyReserve);
             ExpectTrue(info.physics.maxBodyPairs >= 4 * (64 + Bench::LogicBenchmark::kBodyReserve));

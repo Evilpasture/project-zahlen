@@ -14,32 +14,40 @@
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Physics/PhysicsIDs.hpp>
 #include <Zahlen/Physics/PhysicsValues.hpp>
-namespace ZHLN::COM {
+
+namespace ZHLN {
+
 // Root creation contract: covers only ILogicWorld and ILogger/ILoggerHub.
 // IEntities and ISimulation closures are verified per caller via Borrow.
 [[nodiscard]] consteval auto LogicWorldContractHash() noexcept -> uint64_t {
-    return CombinedContractHash<
+    return COM::CombinedContractHash<
         ILogicWorld,
         ILogger,
         ILoggerHub>();
 }
+
+namespace COM {
+
 // Accepts PhysicsConfig in `configChain` (or nullptr for defaults) plus an
-// optional caller-owned ILogger* service. Acquires Jolt
-// registration through the engine runtime, but never initializes a window, GPU
-// or audio.
+// optional caller-owned ILogger* service. Kept in ZHLN::COM for stable DSO
+// version-script exports.
 ZHLN_API auto CreateLogicWorldRaw(
     const ChainInNode* configChain  = nullptr,
     ILogger*           logger       = nullptr,
     uint64_t           contractHash = LogicWorldContractHash()
-) noexcept -> Result<ILogicWorld*>;
+) noexcept -> COM::Result<ILogicWorld*>;
 static_assert(AuditFunctionABI<&CreateLogicWorldRaw>(), "CreateLogicWorldRaw violates the COM ABI rules.");
+
+} // namespace COM
+
 [[nodiscard]] inline auto CreateLogicWorld(
-    const ChainInNode* configChain = nullptr,
-    ILogger*           logger      = nullptr
-) noexcept -> std::expected<Ref<ILogicWorld>, Error> {
-    auto created = CreateLogicWorldRaw(configChain, logger);
+    const COM::ChainInNode* configChain = nullptr,
+    ILogger*                logger      = nullptr
+) noexcept -> std::expected<COM::Ref<ILogicWorld>, COM::Error> {
+    auto created = COM::CreateLogicWorldRaw(configChain, logger);
     if (!created.HasValue())
         return std::unexpected(created.Error());
-    return Ref<ILogicWorld>::Adopt(created.Value());
+    return COM::Ref<ILogicWorld>::Adopt(created.Value());
 }
-} // namespace ZHLN::COM
+
+} // namespace ZHLN

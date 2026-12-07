@@ -13,7 +13,7 @@
 #include <span>
 #include <string_view>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 struct IAssetFileProvider;
 }
 
@@ -45,6 +45,6 @@ enum class RadianceAssetError : uint8_t {
 // RenderSystem: the provider is the host's, and one it never mounted simply
 // fails to open.
 [[nodiscard]] auto ReadEnvironmentImage(const FS::VirtualFileSystem& vfs, std::string_view virtualPath) -> std::expected<EnvironmentImage, RadianceAssetError>;
-[[nodiscard]] auto ReadEnvironmentImage(const COM::IAssetFileProvider& files, std::string_view virtualPath) -> std::expected<EnvironmentImage, RadianceAssetError>;
+[[nodiscard]] auto ReadEnvironmentImage(const IAssetFileProvider& files, std::string_view virtualPath) -> std::expected<EnvironmentImage, RadianceAssetError>;
 
 } // namespace ZHLN::AssetCooking

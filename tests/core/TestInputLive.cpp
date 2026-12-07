@@ -14,9 +14,9 @@
 
 namespace {
 
-[[nodiscard]] auto MakeInputEngine() -> ZHLN::COM::Ref<ZHLN::COM::IEngine> {
+[[nodiscard]] auto MakeInputEngine() -> ZHLN::COM::Ref<ZHLN::IEngine> {
     auto res = ZHLN::Test::Scene::CreateHeadlessEngine("InputLiveTest", 64, 64);
-    return res ? std::move(*res) : ZHLN::COM::Ref<ZHLN::COM::IEngine>{};
+    return res ? std::move(*res) : ZHLN::COM::Ref<ZHLN::IEngine>{};
 }
 
 struct InputLiveTestSuite {

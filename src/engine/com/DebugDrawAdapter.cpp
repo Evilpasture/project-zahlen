@@ -12,16 +12,16 @@
 namespace ZHLN::COM {
 
 // ------------------------------------------------------------- IDebugDraw
-void Engine::AddLine(const FVec3& start, const FVec3& end, const FVec4& colorStart, const FVec4& colorEnd) noexcept {
+void EngineCOM::AddLine(const FVec3& start, const FVec3& end, const FVec4& colorStart, const FVec4& colorEnd) noexcept {
     m_engine->Scene().AddLine(start, end, colorStart, colorEnd);
 }
 
-void Engine::AddBillboards(TextureID texture, Span<const BillboardQuad> quads, bool additive) noexcept {
+void EngineCOM::AddBillboards(TextureID texture, Span<const BillboardQuad> quads, bool additive) noexcept {
     if (quads.size != 0 && quads.data == nullptr) {
         if (m_errors) {
             m_errors->RecordDetail(
                 Error::NullArgument,
-                LogSource {.function = StringView("IDebugDraw::AddBillboards"), .channel = StringView("Engine.DebugDraw")},
+                WireLogSource {.function = StringView("IDebugDraw::AddBillboards"), .channel = StringView("Engine.DebugDraw")},
                 StringView("AddBillboards received null quad pointer with non-zero count")
             );
         }
@@ -33,14 +33,14 @@ void Engine::AddBillboards(TextureID texture, Span<const BillboardQuad> quads, b
     if (quads.size != 0) m_engine->Scene().AddBillboards(texture, std::span<const BillboardQuad>(quads), additive);
 }
 
-void Engine::AddDebugTriangles(Span<const VertexPosition> positions,
+void EngineCOM::AddDebugTriangles(Span<const VertexPosition> positions,
  Span<const VertexSurface> surfaces) noexcept {
     if ((positions.size != 0 && positions.data == nullptr) ||
         (surfaces.size != 0 && surfaces.data == nullptr)) {
         if (m_errors) {
             m_errors->RecordDetail(
                 Error::NullArgument,
-                LogSource {.function = StringView("IDebugDraw::AddDebugTriangles"), .channel = StringView("Engine.DebugDraw")},
+                WireLogSource {.function = StringView("IDebugDraw::AddDebugTriangles"), .channel = StringView("Engine.DebugDraw")},
                 StringView("AddDebugTriangles received null vertex span")
             );
         }
@@ -53,7 +53,7 @@ void Engine::AddDebugTriangles(Span<const VertexPosition> positions,
         if (m_errors) {
             m_errors->RecordDetail(
                 Error::InvalidArgument,
-                LogSource {.function = StringView("IDebugDraw::AddDebugTriangles"), .channel = StringView("Engine.DebugDraw")},
+                WireLogSource {.function = StringView("IDebugDraw::AddDebugTriangles"), .channel = StringView("Engine.DebugDraw")},
                 StringView("AddDebugTriangles received mismatched or non-triangle vertex count")
             );
         }
@@ -68,12 +68,12 @@ void Engine::AddDebugTriangles(Span<const VertexPosition> positions,
                                                                  std::span<const VertexSurface>(surfaces));
 }
 
-void Engine::SubmitParticles(const ChainInNode* chain) noexcept {
+void EngineCOM::SubmitParticles(const ChainInNode* chain) noexcept {
     if (chain == nullptr) {
         if (m_errors) {
             m_errors->RecordDetail(
                 Error::NullArgument,
-                LogSource {.function = StringView("IDebugDraw::SubmitParticles"), .channel = StringView("Engine.DebugDraw")},
+                WireLogSource {.function = StringView("IDebugDraw::SubmitParticles"), .channel = StringView("Engine.DebugDraw")},
                 StringView("SubmitParticles received null chain")
             );
         }
@@ -88,7 +88,7 @@ void Engine::SubmitParticles(const ChainInNode* chain) noexcept {
         if (m_errors) {
             m_errors->RecordDetail(
                 !valid.HasValue() ? ErrorCode(valid.Error()) : ErrorCode(Error::InvalidArgument),
-                LogSource {.function = StringView("IDebugDraw::SubmitParticles"), .channel = StringView("Engine.DebugDraw")},
+                WireLogSource {.function = StringView("IDebugDraw::SubmitParticles"), .channel = StringView("Engine.DebugDraw")},
                 StringView("SubmitParticles skipped invalid emitter submission")
             );
         }
@@ -97,12 +97,12 @@ void Engine::SubmitParticles(const ChainInNode* chain) noexcept {
     m_engine->Scene().particleEmitters.push_back(*submission);
 }
 
-void Engine::SubmitMeshParticles(const ChainInNode* chain) noexcept {
+void EngineCOM::SubmitMeshParticles(const ChainInNode* chain) noexcept {
     if (chain == nullptr) {
         if (m_errors) {
             m_errors->RecordDetail(
                 Error::NullArgument,
-                LogSource {.function = StringView("IDebugDraw::SubmitMeshParticles"), .channel = StringView("Engine.DebugDraw")},
+                WireLogSource {.function = StringView("IDebugDraw::SubmitMeshParticles"), .channel = StringView("Engine.DebugDraw")},
                 StringView("SubmitMeshParticles received null chain")
             );
         }
@@ -117,7 +117,7 @@ void Engine::SubmitMeshParticles(const ChainInNode* chain) noexcept {
         if (m_errors) {
             m_errors->RecordDetail(
                 !valid.HasValue() ? ErrorCode(valid.Error()) : ErrorCode(Error::InvalidArgument),
-                LogSource {.function = StringView("IDebugDraw::SubmitMeshParticles"), .channel = StringView("Engine.DebugDraw")},
+                WireLogSource {.function = StringView("IDebugDraw::SubmitMeshParticles"), .channel = StringView("Engine.DebugDraw")},
                 StringView("SubmitMeshParticles skipped invalid emitter submission")
             );
         }
@@ -126,6 +126,6 @@ void Engine::SubmitMeshParticles(const ChainInNode* chain) noexcept {
     m_engine->Scene().meshParticleEmitters.push_back(*submission);
 }
 
-void Engine::Clear() noexcept { m_engine->Scene().Clear(); }
+void EngineCOM::Clear() noexcept { m_engine->Scene().Clear(); }
 
 } // namespace ZHLN::COM

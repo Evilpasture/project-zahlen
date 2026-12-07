@@ -57,10 +57,10 @@ class LoggerHub final: public Implements<LoggerHub, ILoggerHub> {
     }
 
     [[nodiscard]] bool IsEnabled(const LogSeverity severity) const noexcept override {
-        return _logger->IsEnabled(static_cast<ZHLN::LogSeverity>(severity));
+        return _logger->IsEnabled(severity);
     }
 
-    void Write(const LogSeverity severity, const LogSource source, const StringView message) const noexcept override {
+    void Write(const LogSeverity severity, const WireLogSource source, const StringView message) const noexcept override {
         // An empty channel means untagged and is legal; a non-empty one is a
         // wire string like any other and must be well-formed before it is read.
         if (!Valid(source.file) || !Valid(source.function) || !Valid(message) ||
@@ -69,7 +69,7 @@ class LoggerHub final: public Implements<LoggerHub, ILoggerHub> {
         }
         // Wire -> native, once, at the only point that knows both shapes.
         _logger->Write(
-            static_cast<ZHLN::LogSeverity>(severity),
+            severity,
             ZHLN::LogSource {
                 .file     = Text(source.file),
                 .function = Text(source.function),
@@ -85,7 +85,7 @@ class LoggerHub final: public Implements<LoggerHub, ILoggerHub> {
     }
 
     void SetMinSeverity(const LogSeverity minSeverity) noexcept override {
-        _logger->SetMinimumSeverity(static_cast<ZHLN::LogSeverity>(minSeverity));
+        _logger->SetMinimumSeverity(minSeverity);
     }
 
     auto AddSink(ILogger* sink) noexcept -> Result<uint64_t> override {

@@ -24,7 +24,7 @@
 namespace ZHLN::GLTF {
 namespace {
 struct VirtualByteSource {
-    const COM::IAssetFileProvider* files = nullptr;
+    const IAssetFileProvider* files = nullptr;
     const FS::VirtualFileSystem*   vfs   = nullptr;
 };
 
@@ -1139,7 +1139,7 @@ auto DecodeImpl(std::span<const uint8_t> bytes, std::string_view virtualPath, Im
                 localTransform[row, col] = m[col * 4 + row];
 
         document.nodes.push_back(
-            COM::PrefabNodeInfo {
+            PrefabNodeInfo {
                 .name           = (node->name != nullptr) ? String64(node->name) : String64("Unnamed"),
                 .parentIndex    = -1,
                 .localTransform = localTransform,
@@ -1319,7 +1319,7 @@ auto DecodeImpl(std::span<const uint8_t> bytes, std::string_view virtualPath, Im
             continue; // Still need a guard for unknown types anyway, lol. I could use a simple switch case but screw that.
         }
 
-        const COM::PrefabLightInfo light {
+        const PrefabLightInfo light {
             .name      = (gltfLight->name != nullptr) ? String64(gltfLight->name) : String64("Light"),
             .nodeIndex = nodeMap[node],
             .type      = (gltfLight->type == cgltf_light_type_directional) ? LightType::Directional :
@@ -1350,11 +1350,11 @@ auto DecodeImpl(std::span<const uint8_t> bytes, std::string_view virtualPath, Im
         auto found = primitiveMap.find(primJob.prim);
         if (found == primitiveMap.end()) {
             PrimitiveDocument primitive;
-            COM::AlphaMode alphaMode = COM::AlphaMode::Opaque;
+            AlphaMode alphaMode = AlphaMode::Opaque;
             if (primJob.alphaMode == 1U) {
-                alphaMode = COM::AlphaMode::Mask;
+                alphaMode = AlphaMode::Mask;
             } else if (primJob.alphaMode == 2U) {
-                alphaMode = COM::AlphaMode::Blend;
+                alphaMode = AlphaMode::Blend;
             }
             primitive.material.config = {
                 .baseColor         = {primJob.baseColorFactor[0], primJob.baseColorFactor[1], primJob.baseColorFactor[2], primJob.baseColorFactor[3]},
@@ -1370,7 +1370,7 @@ auto DecodeImpl(std::span<const uint8_t> bytes, std::string_view virtualPath, Im
             };
             if (primJob.clearcoatFactor > 0.0f || primJob.clearcoatRoughnessFactor > 0.0f || primJob.clearcoatImage != nullptr ||
                 primJob.clearcoatRoughnessImage != nullptr || primJob.clearcoatNormalImage != nullptr) {
-                primitive.material.clearcoat = COM::Material::Clearcoat {
+                primitive.material.clearcoat = Material::Clearcoat {
                     .clearcoatFactor          = primJob.clearcoatFactor,
                     .clearcoatRoughnessFactor = primJob.clearcoatRoughnessFactor,
                     .clearcoatNormalScale     = primJob.clearcoatNormalScale,
@@ -1378,7 +1378,7 @@ auto DecodeImpl(std::span<const uint8_t> bytes, std::string_view virtualPath, Im
             }
             if (primJob.transmissionFactor > 0.0f || primJob.volumeThicknessM > 0.0f || primJob.ior != 1.5f ||
                 primJob.transmissionImage != nullptr || primJob.volumeThicknessImage != nullptr) {
-                primitive.material.transmission = COM::Material::Transmission {
+                primitive.material.transmission = Material::Transmission {
                     .transmissionFactor = primJob.transmissionFactor,
                     .volumeThicknessM   = primJob.volumeThicknessM,
                     .ior                = primJob.ior,
@@ -1386,7 +1386,7 @@ auto DecodeImpl(std::span<const uint8_t> bytes, std::string_view virtualPath, Im
             }
             if (primJob.iridescenceFactor > 0.0f || primJob.filmThicknessNm > 0.0f || primJob.filmThicknessMinNm > 0.0f ||
                 primJob.iridescenceImage != nullptr || primJob.filmThicknessImage != nullptr) {
-                primitive.material.iridescence = COM::Material::Iridescence {
+                primitive.material.iridescence = Material::Iridescence {
                     .iridescenceFactor  = primJob.iridescenceFactor,
                     .filmThicknessNm    = primJob.filmThicknessNm,
                     .filmThicknessMinNm = primJob.filmThicknessMinNm,
@@ -1394,19 +1394,19 @@ auto DecodeImpl(std::span<const uint8_t> bytes, std::string_view virtualPath, Im
             }
             if (primJob.sheenColorFactor[0] > 0.0f || primJob.sheenColorFactor[1] > 0.0f || primJob.sheenColorFactor[2] > 0.0f ||
                 primJob.sheenRoughnessFactor > 0.0f || primJob.sheenColorImage != nullptr || primJob.sheenRoughnessImage != nullptr) {
-                primitive.material.sheen = COM::Material::Sheen {
+                primitive.material.sheen = Material::Sheen {
                     .sheenColorFactor     = {primJob.sheenColorFactor[0], primJob.sheenColorFactor[1], primJob.sheenColorFactor[2]},
                     .sheenRoughnessFactor = primJob.sheenRoughnessFactor,
                 };
             }
             if (primJob.anisotropyStrength > 0.0f || primJob.anisotropyRotation != 0.0f || primJob.anisotropyImage != nullptr) {
-                primitive.material.anisotropy = COM::Material::Anisotropy {
+                primitive.material.anisotropy = Material::Anisotropy {
                     .anisotropyStrength = primJob.anisotropyStrength,
                     .anisotropyRotation = primJob.anisotropyRotation,
                 };
             }
             if (primJob.specularEnabled) {
-                primitive.material.specular = COM::Material::Specular {
+                primitive.material.specular = Material::Specular {
                     .specularColorFactor = {primJob.specularColorFactor[0], primJob.specularColorFactor[1], primJob.specularColorFactor[2]},
                     .specularFactor      = primJob.specularFactor,
                     .specularTexMode     = primJob.specularTexMode,
@@ -1486,7 +1486,7 @@ auto DecodeImpl(std::span<const uint8_t> bytes, std::string_view virtualPath, Im
 
 } // namespace
 
-auto Decode(std::span<const uint8_t> bytes, std::string_view virtualPath, ImportOptions options, const COM::IAssetFileProvider* files)
+auto Decode(std::span<const uint8_t> bytes, std::string_view virtualPath, ImportOptions options, const IAssetFileProvider* files)
     -> std::expected<Document, ImportError> {
     return DecodeImpl(bytes, virtualPath, options, VirtualByteSource {.files = files});
 }
@@ -1496,13 +1496,13 @@ auto Decode(std::span<const uint8_t> bytes, std::string_view virtualPath, Import
     return DecodeImpl(bytes, virtualPath, options, VirtualByteSource {.vfs = vfs});
 }
 
-auto Read(const COM::IAssetFileProvider& files, std::string_view virtualPath, ImportOptions options) -> std::expected<Document, ImportError> {
+auto Read(const IAssetFileProvider& files, std::string_view virtualPath, ImportOptions options) -> std::expected<Document, ImportError> {
     auto file = files.OpenVirtualFile(COM::StringView(virtualPath.data(), virtualPath.size()));
     if (!file) {
         // A miss is a miss: the caller is told the document is not there, which is
         // a different answer from "the bytes would not come out".
         return std::unexpected(
-            file.error() == COM::AssetFileError::NotFound ? ImportError::FileNotFound : ImportError::BufferReadFailed
+            file.error() == AssetFileError::NotFound ? ImportError::FileNotFound : ImportError::BufferReadFailed
         );
     }
     const auto                     span = (*file)->Bytes();

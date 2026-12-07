@@ -99,7 +99,7 @@ struct RenderAnimatedMeshTestSuite {
             if (!decodedUzi) return std::unexpected(AnimatedMeshTestError::PrefabLoadFailed);
             auto uploadedUzi = ZHLN::GLTF::Upload(*ZHLN::Assets::EnsureAssetLibrary(*engine), *engine->Graphics(), engine->Simulation(), *decodedUzi);
             if (!uploadedUzi) return std::unexpected(AnimatedMeshTestError::PrefabLoadFailed);
-            const auto spawned = ZHLN::Test::Scene::SpawnPrefab(*engine, uploadedUzi->hash, ZHLN::COM::PrefabSpawnFlags::Animate);
+            const auto spawned = ZHLN::Test::Scene::SpawnPrefab(*engine, uploadedUzi->hash, ZHLN::PrefabSpawnFlags::Animate);
             if (spawned.empty()) {
                 return std::unexpected(AnimatedMeshTestError::PrefabLoadFailed);
             }

@@ -22,7 +22,7 @@ class ScopedService final {
   public:
     ScopedService() noexcept = default;
 
-    ScopedService(COM::IServiceRegistry* registry, uint64_t token) noexcept
+    ScopedService(IServiceRegistry* registry, uint64_t token) noexcept
         : _registry(token != 0 ? registry : nullptr), _token(registry != nullptr ? token : 0) {
     }
 
@@ -52,16 +52,16 @@ class ScopedService final {
     template <typename Iface>
         requires std::is_base_of_v<COM::IObject, Iface>
     [[nodiscard]] auto Register(
-        COM::IServiceRegistry&    registry,
+        IServiceRegistry&    registry,
         Iface*                    service,
-        COM::ServiceRegisterFlags flags = COM::ServiceRegisterFlags::None
-    ) noexcept -> COM::Result<void, COM::ServiceRegistryError> {
+        ServiceRegisterFlags flags = ServiceRegisterFlags::None
+    ) noexcept -> COM::Result<void, ServiceRegistryError> {
         Reset();
         const auto token = registry.Register<Iface>(service, flags);
         if (!token.HasValue()) {
             return token.Error();
         }
-        _registry = COM::Ref<COM::IServiceRegistry>(&registry);
+        _registry = COM::Ref<IServiceRegistry>(&registry);
         _token    = token.Value();
         return COM::Success;
     }
@@ -94,7 +94,7 @@ class ScopedService final {
     }
 
   private:
-    COM::Ref<COM::IServiceRegistry> _registry {};
+    COM::Ref<IServiceRegistry> _registry {};
     uint64_t                        _token = 0;
 };
 

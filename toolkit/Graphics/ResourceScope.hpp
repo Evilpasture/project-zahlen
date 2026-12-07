@@ -43,12 +43,12 @@ class ResourceScope {
   public:
     ResourceScope() noexcept = default;
 
-    explicit ResourceScope(COM::IEngine& engine) noexcept
+    explicit ResourceScope(IEngine& engine) noexcept
         : _engine(&engine),
           _deviceGeneration(engine.DeviceGeneration()) {
     }
 
-    explicit ResourceScope(COM::IGraphicsDevice& graphics, uint64_t deviceGeneration = 0) noexcept
+    explicit ResourceScope(IGraphicsDevice& graphics, uint64_t deviceGeneration = 0) noexcept
         : _graphics(&graphics),
           _deviceGeneration(deviceGeneration) {
     }
@@ -110,7 +110,7 @@ class ResourceScope {
     // is still live, then clear the tracked lists (keeping the scope bound to
     // the same engine/device unless Reset() is called).
     void Release() noexcept {
-        COM::IGraphicsDevice* gfx = nullptr;
+        IGraphicsDevice* gfx = nullptr;
         if (_engine.Get() != nullptr) {
             if (_engine->DeviceGeneration() == _deviceGeneration) {
                 gfx = _engine->Graphics();
@@ -146,14 +146,14 @@ class ResourceScope {
 
     // Release any currently tracked resources and rebind to a live engine /
     // device generation (typically called after observing a device reset).
-    void Reset(COM::IEngine& engine) noexcept {
+    void Reset(IEngine& engine) noexcept {
         Release();
-        _engine           = COM::Ref<COM::IEngine>(&engine);
+        _engine           = COM::Ref<IEngine>(&engine);
         _graphics         = nullptr;
         _deviceGeneration = engine.DeviceGeneration();
     }
 
-    void Reset(COM::IGraphicsDevice& graphics, uint64_t deviceGeneration = 0) noexcept {
+    void Reset(IGraphicsDevice& graphics, uint64_t deviceGeneration = 0) noexcept {
         Release();
         _engine           = {};
         _graphics         = &graphics;
@@ -195,8 +195,8 @@ class ResourceScope {
     }
 
   private:
-    COM::Ref<COM::IEngine>   _engine {};
-    COM::IGraphicsDevice*    _graphics         = nullptr;
+    COM::Ref<IEngine>   _engine {};
+    IGraphicsDevice*    _graphics         = nullptr;
     uint64_t                 _deviceGeneration = 0;
     std::vector<MeshBuffers> _meshes;
     std::vector<MaterialID>  _materials;

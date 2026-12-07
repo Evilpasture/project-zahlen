@@ -42,7 +42,7 @@ namespace {
 // The capture API reads the current frame back without advancing the
 // engine, so each capture is preceded by one tick -- the same rhythm the
 // other headless suites use when sampling consecutive frames.
-[[nodiscard]] RgbImage CaptureAveraged(ZHLN::COM::IEngine& engine, uint32_t frames, std::string_view rawPath) {
+[[nodiscard]] RgbImage CaptureAveraged(ZHLN::IEngine& engine, uint32_t frames, std::string_view rawPath) {
     std::vector<double> acc;
     RgbImage            avg;
     for (uint32_t f = 0; f < frames; ++f) {
@@ -180,7 +180,7 @@ void PrintReportRow(int mode, const char* name, double meanLuma, const AoDeltaSt
 // darkening is measurable. SSR/RTR stay off so the deltas measure AO
 // alone. The sample budget exercises the high-quality GTAO tier
 // (8 slices, 6 steps per side).
-void BuildAoScene(ZHLN::COM::IEngine& engine) {
+void BuildAoScene(ZHLN::IEngine& engine) {
     auto& reg = *engine.Entities();
     auto& rc = *engine.Graphics();
 
@@ -233,11 +233,11 @@ void BuildAoScene(ZHLN::COM::IEngine& engine) {
     }
 }
 
-void SetGiMode(ZHLN::COM::IEngine& engine, int mode) {
+void SetGiMode(ZHLN::IEngine& engine, int mode) {
     (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(engine, [&](auto& sceneCapture) { sceneCapture.postMode = mode; }));
 }
 
-void SetAoRadius(ZHLN::COM::IEngine& engine, float radius) {
+void SetAoRadius(ZHLN::IEngine& engine, float radius) {
     (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(engine, [&](auto& sceneCapture) { sceneCapture.aoRadius = radius; }));
 }
 
@@ -295,7 +295,7 @@ struct AmbientOcclusionTestSuite {
 
             const auto stable = RunStableScene(
                 *engine, 8, "all_ao_modes_produce_their_signature",
-                [&](ZHLN::COM::IEngine& eng) -> bool {
+                [&](ZHLN::IEngine& eng) -> bool {
                     captureFailed = false;
 
                     for (size_t i = 0; i < runs.size(); ++i) {
@@ -444,7 +444,7 @@ struct AmbientOcclusionTestSuite {
 
             const auto stable = RunStableScene(
                 *engine, 2, "gtao_radius_responds_to_settings",
-                [&](ZHLN::COM::IEngine& eng) -> bool {
+                [&](ZHLN::IEngine& eng) -> bool {
                     captureFailed = false;
 
                     SetAoRadius(eng, 0.3f);

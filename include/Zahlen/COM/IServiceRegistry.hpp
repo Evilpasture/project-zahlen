@@ -32,7 +32,7 @@
 #include <cstdint>
 #include <type_traits>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 
 enum class ServiceRegistryError : uint8_t {
     NullArgument         ZHLN_ANNOTATION(ZHLN::Description<"Service pointer passed to the registry is null."> {})                                = 1,
@@ -46,27 +46,27 @@ enum class ServiceRegisterFlags : uint32_t {
     ReplaceExisting = 1u << 0, // Push on top of existing binding (LIFO override).
 };
 
-} // namespace ZHLN::COM
+} // namespace ZHLN
 
 // Opt-ins must precede the first Result<_, ServiceRegistryError> and flag ops.
 template <>
-inline constexpr bool ZHLN::EnableErrorEnum<ZHLN::COM::ServiceRegistryError> = true;
+inline constexpr bool ZHLN::EnableErrorEnum<ZHLN::ServiceRegistryError> = true;
 
 namespace ZHLN {
 template <>
-inline constexpr bool EnableEnumFlags<COM::ServiceRegisterFlags> = true;
+inline constexpr bool EnableEnumFlags<ServiceRegisterFlags> = true;
 } // namespace ZHLN
 
-namespace ZHLN::COM {
+namespace ZHLN {
 
-struct IServiceRegistry : IObject {
+struct IServiceRegistry : COM::IObject {
     // Verifies `service->QueryInterface(id) != nullptr` before storing Ref<IObject>
     // alongside `contractHash` (full closure hash of returned sub-interfaces
     // and views). Returns a non-zero monotonic registration token on success.
-    [[nodiscard]] virtual Result<uint64_t, ServiceRegistryError> RegisterService(
-        InterfaceID          id,
+    [[nodiscard]] virtual COM::Result<uint64_t, ServiceRegistryError> RegisterService(
+        COM::InterfaceID          id,
         uint64_t             contractHash,
-        IObject*             service,
+        COM::IObject*             service,
         ServiceRegisterFlags flags
     ) noexcept = 0;
 
@@ -80,11 +80,11 @@ struct IServiceRegistry : IObject {
     // invokes `QueryInterface(id)` so `id.low` (InterfaceSignatureHash<T>) is checked
     // across DSOs. Returns an already-AddRef'd pointer (adopt via
     // Ref<T>::Adopt), or nullptr when absent or when either hash mismatches.
-    [[nodiscard]] virtual void* QueryService(InterfaceID id, uint64_t contractHash) const noexcept = 0;
+    [[nodiscard]] virtual void* QueryService(COM::InterfaceID id, uint64_t contractHash) const noexcept = 0;
 
     // True when the top-most active entry for `id.high` matches both `id.low`
     // and `contractHash`.
-    [[nodiscard]] virtual bool HasService(InterfaceID id, uint64_t contractHash) const noexcept = 0;
+    [[nodiscard]] virtual bool HasService(COM::InterfaceID id, uint64_t contractHash) const noexcept = 0;
 
     // Releases every registered Ref<IObject> in strict reverse registration
     // order (outside the registry lock).
@@ -92,34 +92,34 @@ struct IServiceRegistry : IObject {
 
     // --- Caller-side inline templates (compiled in consumer TU) ---
     template <typename Iface>
-        requires std::is_base_of_v<IObject, Iface>
+        requires std::is_base_of_v<COM::IObject, Iface>
     [[nodiscard]] auto Register(
         Iface*               service,
         ServiceRegisterFlags flags = ServiceRegisterFlags::None
-    ) noexcept -> Result<uint64_t, ServiceRegistryError> {
+    ) noexcept -> COM::Result<uint64_t, ServiceRegistryError> {
         return RegisterService(
-            InterfaceIdOf<Iface>(), ContractHashOf<Iface>(), static_cast<IObject*>(service), flags
+            COM::InterfaceIdOf<Iface>(), COM::ContractHashOf<Iface>(), static_cast<COM::IObject*>(service), flags
         );
     }
 
     template <typename Iface>
-        requires std::is_base_of_v<IObject, Iface>
-    [[nodiscard]] auto Query() const noexcept -> Ref<Iface> {
-        return Ref<Iface>::Adopt(
-            static_cast<Iface*>(QueryService(InterfaceIdOf<Iface>(), ContractHashOf<Iface>()))
+        requires std::is_base_of_v<COM::IObject, Iface>
+    [[nodiscard]] auto Query() const noexcept -> COM::Ref<Iface> {
+        return COM::Ref<Iface>::Adopt(
+            static_cast<Iface*>(QueryService(COM::InterfaceIdOf<Iface>(), COM::ContractHashOf<Iface>()))
         );
     }
 
     template <typename Iface>
-        requires std::is_base_of_v<IObject, Iface>
+        requires std::is_base_of_v<COM::IObject, Iface>
     [[nodiscard]] auto Has() const noexcept -> bool {
-        return HasService(InterfaceIdOf<Iface>(), ContractHashOf<Iface>());
+        return HasService(COM::InterfaceIdOf<Iface>(), COM::ContractHashOf<Iface>());
     }
 
   protected:
     ~IServiceRegistry() = default;
 };
 
-static_assert(AuditInterfaceABI<IServiceRegistry>(), "IServiceRegistry violates the COM ABI rules.");
+static_assert(COM::AuditInterfaceABI<IServiceRegistry>(), "IServiceRegistry violates the COM ABI rules.");
 
-} // namespace ZHLN::COM
+} // namespace ZHLN

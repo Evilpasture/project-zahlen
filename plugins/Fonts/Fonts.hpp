@@ -26,10 +26,8 @@
 #include <string_view>
 
 namespace ZHLN {
-namespace COM {
 struct IAssetFileProvider;
-struct IGraphicsDevice;
-} // namespace COM
+struct IGraphicsDevice; // namespace COM
 } // namespace ZHLN
 
 namespace ZHLN::Fonts {
@@ -83,11 +81,11 @@ inline constexpr std::string_view kVendoredFontDataRelPath = "resources/fonts/Je
 
 /// Explicit VFS-only decode through the host's COM::IAssetFileProvider (no OS
 /// filesystem access: the provider is the only thing that has one).
-[[nodiscard]] auto LoadBakedFont(const COM::IAssetFileProvider& files, const BakedFontSource& source = {})
+[[nodiscard]] auto LoadBakedFont(const IAssetFileProvider& files, const BakedFontSource& source = {})
     -> std::expected<GUI::BakedFontAsset, BMError>;
 
 /// Caller owns the returned texture; unload through the same live device.
-[[nodiscard]] auto UploadFontAtlas(COM::IGraphicsDevice& graphics, const GUI::BakedFontAsset& asset)
+[[nodiscard]] auto UploadFontAtlas(IGraphicsDevice& graphics, const GUI::BakedFontAsset& asset)
     -> std::expected<FontAtlas, BMError>;
 
 } // namespace ZHLN::Fonts

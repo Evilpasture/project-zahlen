@@ -15,9 +15,9 @@
 
 namespace {
 
-[[nodiscard]] auto MakeAudioTestEngine() -> ZHLN::COM::Ref<ZHLN::COM::IEngine> {
+[[nodiscard]] auto MakeAudioTestEngine() -> ZHLN::COM::Ref<ZHLN::IEngine> {
     auto res = ZHLN::Test::Scene::CreateHeadlessEngine("TestsAudio", 64, 64);
-    return res ? std::move(*res) : ZHLN::COM::Ref<ZHLN::COM::IEngine>{};
+    return res ? std::move(*res) : ZHLN::COM::Ref<ZHLN::IEngine>{};
 }
 
 struct AudioTestSuite {

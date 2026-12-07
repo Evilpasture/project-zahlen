@@ -2,13 +2,13 @@
 
 Link `zahlen_gltf_assets` (`Zahlen::GLTF`) and include `<glTF/GLTFAssets.hpp>`.
 The package decodes glTF/GLB sources with vendored `cgltf` and uploads through
-`COM::IAssetLibrary` and `COM::IGraphicsDevice`. Query `COM::IAssetFileProvider`
-and `COM::IAssetLibrary` from `engine->Services()` (populated when the host
+`IAssetLibrary` and `IGraphicsDevice`. Query `IAssetFileProvider`
+and `IAssetLibrary` from `engine->Services()` (populated when the host
 registers files and loads `zahlen_plugin_assets`).
 
 ```cpp
-auto files    = engine->Services()->Query<ZHLN::COM::IAssetFileProvider>();
-auto assets   = engine->Services()->Query<ZHLN::COM::IAssetLibrary>();
+auto files    = engine->Services()->Query<ZHLN::IAssetFileProvider>();
+auto assets   = engine->Services()->Query<ZHLN::IAssetLibrary>();
 auto document = ZHLN::GLTF::Read(*files, path, options);
 if (!document) return document.error();
 auto asset = ZHLN::GLTF::Upload(*assets, *engine->Graphics(), engine->Simulation(),
@@ -18,7 +18,7 @@ auto entities = assets->Instantiate(asset->hash);
 if (entities.empty()) return {};   // nothing was registered or spawned
 ```
 
-`engine` above is a host-held `COM::Ref<COM::IEngine>`. Instantiation uses
+`engine` above is a host-held `COM::Ref<IEngine>`. Instantiation uses
 Core's capability boundary; the document and orchestration remain host data.
 `Instantiate` answers with the entities it created, so an empty vector is the
 whole failure signal -- the engine records *why* in its error sink
@@ -28,14 +28,14 @@ omits application-specific texture lifetime handling.
 ## Plugin importer registration
 
 When `zahlen_plugin_gltf` is loaded as an application plugin
-(`App::LoadPlugin("gltf")`), its `Start` hook registers a `COM::IAssetImporter`
-for `"gltf"` (matching `.gltf` and `.glb` paths) on `COM::IAssetImporters` via
+(`App::LoadPlugin("gltf")`), its `Start` hook registers a `IAssetImporter`
+for `"gltf"` (matching `.gltf` and `.glb` paths) on `IAssetImporters` via
 `IEngine::Services()` and unregisters it in `Stop`. Callers without direct
-`GLTF::Document` access load and spawn prefabs through `COM::IAssetImporters`
-and `COM::IAssetLibrary` without linking `zahlen_gltf_assets`:
+`GLTF::Document` access load and spawn prefabs through `IAssetImporters`
+and `IAssetLibrary` without linking `zahlen_gltf_assets`:
 
 ```cpp
-auto assets = engine->Services()->Query<ZHLN::COM::IAssetLibrary>();
+auto assets = engine->Services()->Query<ZHLN::IAssetLibrary>();
 auto hash   = hostAssets->LoadPrefab(assets.Get(), engine->Graphics(), "models/crate.glb");
 if (!hash.HasValue()) return hash.error;
 auto spawned = assets->Instantiate(
@@ -46,8 +46,8 @@ Entity root = spawned.front();
 ```
 
 `LoadPrefabFromBytes` accepts borrowed memory and an optional
-`COM::ImporterFormatDesc` chain node when `virtualPath` has no file extension;
-remaining chain nodes such as `COM::AssetImportOptions` or `GLTF::ImportOptions`
+`ImporterFormatDesc` chain node when `virtualPath` has no file extension;
+remaining chain nodes such as `AssetImportOptions` or `GLTF::ImportOptions`
 are forwarded to the importer. `Scene::Instantiate` resolves uncached
 `ShapeKind::Prefab` entries through `IAssetLibrary::LoadPrefab` before spawning
 entities. Textures uploaded through the plugin are owned by the plugin instance

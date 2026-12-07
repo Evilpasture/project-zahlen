@@ -27,9 +27,9 @@
 #include <utility>
 #include <vector>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 struct IEngine;
-} // namespace ZHLN::COM
+} // namespace ZHLN
 
 namespace ZHLN::ProjectLight {
 
@@ -221,17 +221,17 @@ class ClientSession {
 
     // The host installs its provider once, before the first packet lands: a
     // Sound object names a virtual path, and only the host can open one.
-    void SetAssetProvider(const COM::IAssetFileProvider* files) noexcept {
+    void SetAssetProvider(const IAssetFileProvider* files) noexcept {
         m_files = files;
     }
 
     // Public packet hook is useful for deterministic, socket-free protocol tests.
     auto HandlePacket(const MsgPackValue& packet) -> bool;
-    void PollNetwork(COM::IEngine& engine);
-    void PrePhysicsTick(COM::IEngine& engine, float dt);
-    void PostPhysicsTick(COM::IEngine& engine, float dt);
-    void ResetSceneBindings(COM::IEngine& engine) noexcept;
-    void OnEngineTeardown(COM::IEngine& engine) noexcept;
+    void PollNetwork(IEngine& engine);
+    void PrePhysicsTick(IEngine& engine, float dt);
+    void PostPhysicsTick(IEngine& engine, float dt);
+    void ResetSceneBindings(IEngine& engine) noexcept;
+    void OnEngineTeardown(IEngine& engine) noexcept;
 
   private:
     void               ApplySnapshotMap(const MsgPackValue& snapshot);
@@ -251,14 +251,14 @@ class ClientSession {
     // members above stay the owners, the mirror only visits them.
     [[nodiscard]] auto MirrorState() noexcept -> SceneMirrorState;
 
-    void SendRealtimeFrame(COM::IEngine& engine);
+    void SendRealtimeFrame(IEngine& engine);
 
     [[nodiscard]] auto SendTcpPacket(const MsgPackValue& packet) -> bool;
     [[nodiscard]] auto SendRealtimePacket(const MsgPackValue& packet) -> bool;
     void               FlushTcpTxBuffer() noexcept;
     void               CloseSockets() noexcept;
 
-    const COM::IAssetFileProvider* m_files = nullptr;
+    const IAssetFileProvider* m_files = nullptr;
     LaunchConfig                   m_config {};
     Net::Socket  m_tcpSocket;
     Net::Socket  m_udpSocket;
@@ -320,7 +320,7 @@ class ClientSession {
 struct Layer {
     ClientSession* session = nullptr;
 
-    void Tick(COM::IEngine& engine, float dt) {
+    void Tick(IEngine& engine, float dt) {
         if (session != nullptr) {
             // The session's leaf logging resolves through the ambient
             // sink (the engine's hub, installed at engine creation).
@@ -328,11 +328,11 @@ struct Layer {
         }
     }
 
-    void BeforeRender(COM::IEngine& engine, float dt) {
+    void BeforeRender(IEngine& engine, float dt) {
         if (session != nullptr) session->PostPhysicsTick(engine, dt);
     }
 
-    void Stop(COM::IEngine& engine) noexcept {
+    void Stop(IEngine& engine) noexcept {
         if (session != nullptr) {
             session->OnEngineTeardown(engine);
         }

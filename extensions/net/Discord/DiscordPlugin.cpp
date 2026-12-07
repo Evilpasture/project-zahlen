@@ -21,33 +21,33 @@ namespace {
 
 using namespace ZHLN;
 
-class DiscordPlugin final : public COM::Implements<DiscordPlugin, COM::IAppLayer, Discord::IPresenceClient> {
+class DiscordPlugin final : public COM::Implements<DiscordPlugin, IAppLayer, Discord::IPresenceClient> {
   public:
     DiscordPlugin(std::string applicationId, bool autoStart)
         : _client(std::move(applicationId)), _autoStart(autoStart) {}
 
     // --- COM::IAppLayer ------------------------------------------------------
 
-    auto OnStart(COM::IEngine*) noexcept -> COM::Result<void> override {
+    auto OnStart(IEngine*) noexcept -> COM::Result<void> override {
         if (_autoStart) {
             return Start();
         }
         return COM::Success;
     }
 
-    auto OnTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnBeforeRender(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnBeforeRender(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    void OnStop(COM::IEngine*) noexcept override {
+    void OnStop(IEngine*) noexcept override {
         _client.Stop();
     }
 

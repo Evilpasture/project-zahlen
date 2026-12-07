@@ -24,34 +24,34 @@ struct FramePipelineSuite {
             std::vector<int> order;
             struct First {
                 std::vector<int>* order;
-                void              Start(COM::IEngine&) {
+                void              Start(IEngine&) {
                     order->push_back(1);
                 }
-                void Stop(COM::IEngine& e) {
+                void Stop(IEngine& e) {
                     ExpectEq(e.CurrentFrame(), uint64_t(0));
                     order->push_back(5);
                 }
             };
             struct Fails {
                 std::vector<int>* order;
-                auto              Start(COM::IEngine&) -> std::expected<void, AppFailure> {
+                auto              Start(IEngine&) -> std::expected<void, AppFailure> {
                     order->push_back(2);
                     return std::unexpected(AppFailure(AppError::SubsystemFailure));
                 }
-                void Tick(COM::IEngine&, float) {
+                void Tick(IEngine&, float) {
                     order->push_back(99);
                 }
-                void Stop(COM::IEngine& e) {
+                void Stop(IEngine& e) {
                     ExpectEq(e.CurrentFrame(), uint64_t(0));
                     order->push_back(4);
                 }
             };
             struct Unvisited {
                 std::vector<int>* order;
-                void              Start(COM::IEngine&) {
+                void              Start(IEngine&) {
                     order->push_back(98);
                 }
-                void Stop(COM::IEngine&) {
+                void Stop(IEngine&) {
                     order->push_back(97);
                 }
             };
@@ -70,20 +70,20 @@ struct FramePipelineSuite {
             int later = 0, stopped = 0;
             struct Fails {
                 int* stopped;
-                auto Tick(COM::IEngine&, float) -> std::expected<void, AppFailure> {
+                auto Tick(IEngine&, float) -> std::expected<void, AppFailure> {
                     return std::unexpected(AppFailure(AppError::SubsystemFailure));
                 }
-                void UI(COM::IEngine&) {
+                void UI(IEngine&) {
                     ExpectTrue(false);
                 }
-                void Stop(COM::IEngine& e) {
+                void Stop(IEngine& e) {
                     ExpectEq(e.CurrentFrame(), uint64_t(0));
                     ++*stopped;
                 }
             };
             struct Later {
                 int* later;
-                void Tick(COM::IEngine&, float) {
+                void Tick(IEngine&, float) {
                     ++*later;
                 }
             };
@@ -122,21 +122,21 @@ struct FramePipelineSuite {
             if (!ExpectTrue(created.has_value()))
                 return {};
             auto engine   = std::move(*created);
-            auto pipeline = engine.cast<COM::IFramePipeline>();
+            auto pipeline = engine.cast<IFramePipeline>();
             if (!ExpectTrue(bool(pipeline)))
                 return {};
-            auto root = pipeline.cast<COM::IEngine>();
+            auto root = pipeline.cast<IEngine>();
             ExpectEq(root.Get(), engine.Get());
             ExpectTrue(!pipeline->FramePending());
             const auto initialViewport = engine->Graphics()->Viewport();
             ExpectEq(initialViewport.width, uint32_t {160});
             ExpectEq(initialViewport.height, uint32_t {120});
             const auto noFrame = pipeline->FinishFrame();
-            ExpectTrue(!noFrame.HasValue() && noFrame.Error() == COM::FramePipelineError::NoPendingFrame);
+            ExpectTrue(!noFrame.HasValue() && noFrame.Error() == FramePipelineError::NoPendingFrame);
             pipeline->CancelFrame();
             for (const float dt: {-1.0f, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()}) {
                 const auto bad = pipeline->AdvanceFrame(dt);
-                ExpectTrue(!bad.HasValue() && bad.Error() == COM::FramePipelineError::InvalidDeltaTime);
+                ExpectTrue(!bad.HasValue() && bad.Error() == FramePipelineError::InvalidDeltaTime);
             }
             ExpectEq(engine->CurrentFrame(), uint64_t {0});
             ExpectTrue(pipeline->AdvanceFrame(0).HasValue());
@@ -146,7 +146,7 @@ struct FramePipelineSuite {
             if (camera)
                 ExpectEq(camera->frameCounter, uint32_t {0});
             const auto duplicate = pipeline->AdvanceFrame(10.0f);
-            ExpectTrue(!duplicate.HasValue() && duplicate.Error() == COM::FramePipelineError::FrameInProgress);
+            ExpectTrue(!duplicate.HasValue() && duplicate.Error() == FramePipelineError::FrameInProgress);
             ExpectTrue(!engine->Tick(10.0f).HasValue());
             ExpectTrue(!engine->RecreateGraphicsDevice().HasValue());
             ExpectEq(engine->CurrentFrame(), uint64_t {0});
@@ -171,7 +171,7 @@ struct FramePipelineSuite {
             if (!ExpectTrue(created.has_value()))
                 return {};
             auto       engine   = std::move(*created);
-            auto       pipeline = engine.cast<COM::IFramePipeline>();
+            auto       pipeline = engine.cast<IFramePipeline>();
             auto&      entities = *engine->Entities();
             const auto body     = Test::Scene::AddDynamicBoxBody(*engine->Simulation(), {0.5f, 0.5f, 0.5f}, {0, 10, 0});
             if (!ExpectTrue(body != Physics::DynamicBodyID {}))
@@ -221,7 +221,7 @@ struct FramePipelineSuite {
             if (!ExpectTrue(created.has_value()))
                 return {};
             auto       engine   = std::move(*created);
-            auto       pipeline = engine.cast<COM::IFramePipeline>();
+            auto       pipeline = engine.cast<IFramePipeline>();
             auto&      entities = *engine->Entities();
             const auto target   = entities.Spawn(Components::TransformComponent {.position = {4, 3, 2}}, Components::WorldTransformComponent {});
             const auto camera   = entities.Spawn(
@@ -249,7 +249,7 @@ struct FramePipelineSuite {
             if (!ExpectTrue(created.has_value()))
                 return {};
             auto       engine   = std::move(*created);
-            auto       pipeline = engine.cast<COM::IFramePipeline>();
+            auto       pipeline = engine.cast<IFramePipeline>();
             const auto entity   = engine->Entities()->Spawn(Components::TransformComponent {});
             ExpectTrue(pipeline->AdvanceFrame(0).HasValue());
             engine->ClearScene();
@@ -265,7 +265,7 @@ struct FramePipelineSuite {
             struct Monitor {
                 Entity* target;
                 int*    observations;
-                void    BeforeRender(COM::IEngine& engine, float) {
+                void    BeforeRender(IEngine& engine, float) {
                     const auto* world  = engine.Entities()->Get<Components::WorldTransformComponent>(*target);
                     const auto* camera = engine.Entities()->GetSingleton<Components::CameraComponent>();
                     ExpectTrue(world && camera);
@@ -280,7 +280,7 @@ struct FramePipelineSuite {
             int        observations = 0;
             const auto result =
                 App(EngineConfig {.appName = "Current frame orbit", .width = 160, .height = 120, .validationMode = ValidationMode::Off, .headless = true})
-                    .OnStart([&](COM::IEngine& engine) {
+                    .OnStart([&](IEngine& engine) {
                         auto& entities  = *engine.Entities();
                         target          = entities.Spawn(Components::TransformComponent {}, Components::WorldTransformComponent {});
                         const auto main = entities.SingletonEntity<Components::MainCameraTagComponent>();
@@ -294,7 +294,7 @@ struct FramePipelineSuite {
                     })
                     .AddLayer(CameraRig::Layer {})
                     .AddLayer(Monitor {&target, &observations})
-                    .Run([&](COM::IEngine& engine, float) {
+                    .Run([&](IEngine& engine, float) {
                         if (engine.CurrentFrame() >= 2) {
                             engine.RequestClose();
                             return;
@@ -308,14 +308,14 @@ struct FramePipelineSuite {
         std::expected<void, ZHLN::Test::TestFailure> application_before_render_failure_cancels_before_stop() {
             struct Layer {
                 bool* stopped;
-                auto  BeforeRender(COM::IEngine& engine, float) -> std::expected<void, AppFailure> {
-                    auto pipeline = COM::Ref<COM::IFramePipeline>::Adopt(engine.Query<COM::IFramePipeline>());
+                auto  BeforeRender(IEngine& engine, float) -> std::expected<void, AppFailure> {
+                    auto pipeline = COM::Ref<IFramePipeline>::Adopt(engine.Query<IFramePipeline>());
                     ExpectTrue(pipeline->FramePending());
                     ExpectEq(engine.CurrentFrame(), uint64_t {0});
                     return std::unexpected(AppFailure(AppError::SubsystemFailure));
                 }
-                void Stop(COM::IEngine& engine) {
-                    auto pipeline = COM::Ref<COM::IFramePipeline>::Adopt(engine.Query<COM::IFramePipeline>());
+                void Stop(IEngine& engine) {
+                    auto pipeline = COM::Ref<IFramePipeline>::Adopt(engine.Query<IFramePipeline>());
                     ExpectTrue(!pipeline->FramePending());
                     ExpectEq(engine.CurrentFrame(), uint64_t {1});
                     const auto camera = engine.Entities()->GetSingleton<Components::CameraComponent>();

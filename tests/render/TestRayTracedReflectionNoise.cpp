@@ -121,7 +121,7 @@ struct RayTracedReflectionNoiseTestSuite {
         });
     }
 
-    static void SetAA(ZHLN::COM::IEngine& engine, ZHLN::AAMode mode) {
+    static void SetAA(ZHLN::IEngine& engine, ZHLN::AAMode mode) {
         ZHLN::Test::Scene::SetAntialiasing(engine, mode);
     }
 
@@ -129,7 +129,7 @@ struct RayTracedReflectionNoiseTestSuite {
     // one stored fact, which RenderGraphBuilder ANDs with a non-null TLAS to
     // form pc.enableRTR and to select the RTR pipeline variants for lighting
     // and reflection.
-    static void SetRTR(ZHLN::COM::IEngine& engine, int enableSSR, int enableRTR) {
+    static void SetRTR(ZHLN::IEngine& engine, int enableSSR, int enableRTR) {
         (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(engine, [&](auto& sceneCapture) {
             sceneCapture.fullBright             = false;
             sceneCapture.screenSpaceReflections = enableSSR;
@@ -163,7 +163,7 @@ struct RayTracedReflectionNoiseTestSuite {
     // measured a perfect zero: with sky and sun both black, every surface --
     // and the reflection of every surface -- rendered black, so the RTR term
     // had nothing to add. The switch worked; the scene was black-on-black.
-    static bool BuildReflectionScene(ZHLN::COM::IEngine& engine) {
+    static bool BuildReflectionScene(ZHLN::IEngine& engine) {
         auto& reg = *engine.Entities();
 
         const auto floorMat = ZHLN::Test::Scene::MakeMat(engine, {0.05f, 0.05f, 0.06f, 1.0f}, 0.8f, 1.0f);
@@ -208,7 +208,7 @@ struct RayTracedReflectionNoiseTestSuite {
         return true;
     }
 
-    static void TickFrames(ZHLN::COM::IEngine& engine, uint32_t frames) {
+    static void TickFrames(ZHLN::IEngine& engine, uint32_t frames) {
         constexpr float dt = 1.0f / 60.0f;
         for (uint32_t i = 0; i < frames; ++i) {
             engine.ProcessEvents();
@@ -216,11 +216,11 @@ struct RayTracedReflectionNoiseTestSuite {
         }
     }
 
-    static RgbImage Capture(ZHLN::COM::IEngine& engine, std::string_view name) {
+    static RgbImage Capture(ZHLN::IEngine& engine, std::string_view name) {
         return ZHLN::Test::Headless::Capture(engine, name);
     }
 
-    static RgbImage SettleAndCapture(ZHLN::COM::IEngine& engine, std::string_view name) {
+    static RgbImage SettleAndCapture(ZHLN::IEngine& engine, std::string_view name) {
         TickFrames(engine, 2);
         return Capture(engine, name);
     }

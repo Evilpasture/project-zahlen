@@ -42,7 +42,7 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
     if (ExpectTrue(hit.has_value()))
         ExpectTrue(!GLTF::RebuildGPUResources(*engine.Get(), *doc, *hit, {.buildBLAS = false}).has_value());
     ExpectTrue(gfx.AllocateJoints(7).HasValue()); // force a nonzero live palette offset
-    const auto entities = Test::Scene::SpawnPrefab(assets, asset->hash, COM::PrefabSpawnFlags::Animate);
+    const auto entities = Test::Scene::SpawnPrefab(assets, asset->hash, PrefabSpawnFlags::Animate);
     if (!ExpectTrue(!entities.empty()))
         return {};
     Entity root = Entity {}, part = Entity {};
@@ -121,7 +121,7 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
     ExpectTrue(!gfx.UpdateBuffer(scratch, bytes).HasValue());
     // Replacing GPU resources with a stale revision must not retire anything.
     const auto                            now = ecs.Get<Components::MeshComponent>(part)->buffers;
-    std::array<COM::PrefabPartGPUInfo, 2> stale {};
+    std::array<PrefabPartGPUInfo, 2> stale {};
     for (size_t i = 0; i < stale.size(); ++i) {
         const auto key    = std::string("recover.gltf#part") + std::to_string(i);
         const auto meshID = assets.AssetHash(std::string_view(key));
@@ -137,7 +137,7 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
         !assets
              .ReplacePrefabGPUResources(
                  COM::InChain(
-                     COM::PrefabGPUReplacementInfo {
+                     PrefabGPUReplacementInfo {
                          .hash = asset->hash, .deviceGeneration = engine->DeviceGeneration(), .expectedRevision = oldRevision, .parts = stale
                      }
                  )
@@ -150,7 +150,7 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
         !assets
              .ReplacePrefabGPUResources(
                  COM::InChain(
-                     COM::PrefabGPUReplacementInfo {
+                     PrefabGPUReplacementInfo {
                          .hash = asset->hash, .deviceGeneration = engine->DeviceGeneration(), .expectedRevision = asset->gpuRevision, .parts = stale
                      }
                  )
@@ -161,7 +161,7 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
         !assets
              .ReplacePrefabGPUResources(
                  COM::InChain(
-                     COM::PrefabGPUReplacementInfo {
+                     PrefabGPUReplacementInfo {
                          .hash = asset->hash, .deviceGeneration = engine->DeviceGeneration() + 1, .expectedRevision = asset->gpuRevision, .parts = stale
                      }
                  )
@@ -198,7 +198,7 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
     const auto  liveOffset = liveMorph->offset;
     ExpectTrue(liveMesh != nullptr && liveMesh->buffers.Valid());
     ExpectEq(liveMorph->morphDeltaCount, liveMorph->activeCount * liveMesh->buffers.vertexCount);
-    const auto future     = Test::Scene::SpawnPrefab(assets, asset->hash, COM::PrefabSpawnFlags::Animate);
+    const auto future     = Test::Scene::SpawnPrefab(assets, asset->hash, PrefabSpawnFlags::Animate);
     if (ExpectTrue(!future.empty())) {
         for (const auto e: future)
             if (const auto other = ecs.Get<Components::MorphTargetComponent>(e)) {
@@ -377,21 +377,21 @@ struct GLTFAssetsSuite {
             auto       hit   = GLTF::Upload(assets, probe, engine->Simulation(), *doc, {.buildBLAS = false});
             ExpectTrue(hit.has_value() && hit->textures.empty());
             ExpectEq(probe.CreatedMeshes(), count);
-            const std::array<COM::PrefabNodeInfo, 2> nodes {{{.name = String64("parent")}, {.name = String64("child"), .parentIndex = 0}}};
-            std::array<COM::PrefabJointInfo, 2>      joints {
+            const std::array<PrefabNodeInfo, 2> nodes {{{.name = String64("parent")}, {.name = String64("child"), .parentIndex = 0}}};
+            std::array<PrefabJointInfo, 2>      joints {
                 {{.name = String64("child"), .parentIndex = 1, .nodeIndex = 1}, {.name = String64("parent"), .nodeIndex = 0}}
             };
-            const std::array<COM::PrefabSkeletonInfo, 1> skeletons {{{.name = String64("reverse"), .joints = {0, 2}}}};
+            const std::array<PrefabSkeletonInfo, 1> skeletons {{{.name = String64("reverse"), .joints = {0, 2}}}};
             ExpectTrue(
                 assets
                     .RegisterPrefab(
-                        COM::InChain(COM::PrefabRegistrationInfo {.virtualPath = "reverse-joints", .nodes = nodes, .skeletons = skeletons, .joints = joints})
+                        COM::InChain(PrefabRegistrationInfo {.virtualPath = "reverse-joints", .nodes = nodes, .skeletons = skeletons, .joints = joints})
                     )
                     .HasValue()
             );
             joints[1].parentIndex = 0;
             const auto cyclic = assets.RegisterPrefab(
-                COM::InChain(COM::PrefabRegistrationInfo {.virtualPath = "cyclic-joints", .nodes = nodes, .skeletons = skeletons, .joints = joints})
+                COM::InChain(PrefabRegistrationInfo {.virtualPath = "cyclic-joints", .nodes = nodes, .skeletons = skeletons, .joints = joints})
             );
             ExpectTrue(!cyclic.HasValue() && cyclic.Error() == COM::Error::InvalidArgument);
             const auto cubicText = Test::GLTFCubicFixture;

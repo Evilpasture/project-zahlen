@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "render/GpuPack.hpp"
+#include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Math/Vec4.hpp>
 #include <Zahlen/Math/Vec3.hpp>
@@ -28,6 +29,7 @@
 #include <core/ErrorCode.hpp>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -43,10 +45,6 @@ namespace ZHLN::Renderer {
 
 enum class BlueNoiseError : uint8_t {
     UnexpectedLayout ZHLN_ANNOTATION(ZHLN::Description<"Blue noise blob is not a whole square of 8-bit RGBA texels"> {}) = 1,
-};
-
-enum class TextureDataError : uint8_t {
-    InvalidPixels ZHLN_ANNOTATION(ZHLN::Description<"RGBA pixels do not match the texture's nonzero extent"> {}) = 1,
 };
 
 } // namespace ZHLN::Renderer
@@ -619,22 +617,46 @@ auto RenderContext::CreateMaterial(const MaterialBuildDesc& desc) -> std::expect
     };
 }
 
-auto RenderContext::CreateTexture(std::span<const std::byte> rgba, Extent2D extent, bool isSRGB, bool generateMips)
-    -> std::expected<TextureID, ErrorCode> {
-    const uint64_t pixels = static_cast<uint64_t>(extent.width) * extent.height;
-    if (pixels == 0 || pixels > std::numeric_limits<size_t>::max() / 4 || rgba.size() != static_cast<size_t>(pixels) * 4) {
+auto RenderContext::CreateTexture(
+    Extent2D                   extent,
+    std::span<const std::byte> pixels,
+    TextureFormat              format,
+    MipMode                    mips
+) -> std::expected<TextureID, ErrorCode> {
+    if (mips != MipMode::Generate && mips != MipMode::Single) {
         return std::unexpected(TextureDataError::InvalidPixels);
     }
-    return _impl->textureManager.UploadUnnamed(rgba.data(), extent.width, extent.height, Rgba8Format(isSRGB), generateMips);
-}
-
-auto RenderContext::CreateTextureHDR(std::span<const std::byte> rgba16f, Extent2D extent, bool generateMips)
-    -> std::expected<TextureID, ErrorCode> {
-    const uint64_t pixels = static_cast<uint64_t>(extent.width) * extent.height;
-    if (pixels == 0 || pixels > std::numeric_limits<size_t>::max() / 8 || rgba16f.size() != static_cast<size_t>(pixels) * 8u) {
+    const size_t   bpp    = BytesPerPixel(format);
+    const uint64_t texels = static_cast<uint64_t>(extent.width) * extent.height;
+    if (bpp == 0u || texels == 0u || texels > std::numeric_limits<size_t>::max() / bpp ||
+        pixels.size() != static_cast<size_t>(texels) * bpp) {
         return std::unexpected(TextureDataError::InvalidPixels);
     }
-    return _impl->textureManager.UploadUnnamed(rgba16f.data(), extent.width, extent.height, VK_FORMAT_R16G16B16A16_SFLOAT, generateMips);
+    const bool generateMips = (mips == MipMode::Generate);
+    switch (format) {
+        case TextureFormat::RGBA8_SRGB:
+        case TextureFormat::RGBA8_UNorm:
+            return _impl->textureManager.UploadUnnamed(
+                pixels.data(), extent.width, extent.height, Rgba8Format(format == TextureFormat::RGBA8_SRGB), generateMips
+            );
+        case TextureFormat::RGBA16F:
+            return _impl->textureManager.UploadUnnamed(
+                pixels.data(), extent.width, extent.height, VK_FORMAT_R16G16B16A16_SFLOAT, generateMips
+            );
+        case TextureFormat::RGBA32F: {
+            const size_t          channelCount = static_cast<size_t>(texels) * 4u;
+            std::vector<uint16_t> halfs(channelCount);
+            for (size_t i = 0; i < channelCount; ++i) {
+                float value = 0.0f;
+                std::memcpy(&value, pixels.data() + i * sizeof(float), sizeof(float));
+                halfs[i] = Math::FloatToHalf(value);
+            }
+            return _impl->textureManager.UploadUnnamed(
+                halfs.data(), extent.width, extent.height, VK_FORMAT_R16G16B16A16_SFLOAT, generateMips
+            );
+        }
+    }
+    return std::unexpected(TextureDataError::UnsupportedFormat);
 }
 
 auto RenderContext::CreateTextureCube(std::array<std::span<const std::byte>, 6> faces, uint32_t faceSize) -> std::expected<TextureID, ErrorCode> {

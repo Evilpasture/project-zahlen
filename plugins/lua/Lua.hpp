@@ -1372,14 +1372,14 @@ class Runtime {
     // here means the startup Lua patch (if any) already landed, so `state` is
     // what the script authored: the one place a host may read it before the
     // first frame. Mutable, so a host can seed what the script left unset.
-    virtual void OnStart(COM::IEngine& engine, StateT& state) {
+    virtual void OnStart(IEngine& engine, StateT& state) {
         (void) engine;
         (void) state;
     }
     // Called at the frame boundary, before the chunk runs, with the frame delta
     // the phase was driven with. This is the only place a host may write the
     // state the script is about to read (sampled input, elapsed time).
-    virtual void OnPrepare(COM::IEngine& engine, StateT& state, float dt) {
+    virtual void OnPrepare(IEngine& engine, StateT& state, float dt) {
         (void) engine;
         (void) state;
         (void) dt;
@@ -1393,7 +1393,7 @@ class Runtime {
     // the next frame's reset, and OnCommit is where a host drains them.
     // `state` is const: a host acts on the decision the script made rather than
     // rewriting it before anyone else sees it.
-    virtual void OnCommit(COM::IEngine& engine, const StateT& state) {
+    virtual void OnCommit(IEngine& engine, const StateT& state) {
         (void) engine;
         (void) state;
     }
@@ -1402,13 +1402,13 @@ class Runtime {
     // starts "successfully" with no chunk, so OnStart runs and OnStop will too,
     // and a host must therefore create its world in OnStart rather than lazily
     // on the first frame.
-    virtual void OnStop(COM::IEngine& engine) {
+    virtual void OnStop(IEngine& engine) {
         (void) engine;
     }
     // Called for every failure, including the ones ErrorPolicy::LogAndSkip
     // swallows. Never called with a stale Failure: the layer passes what the
     // failing phase produced.
-    virtual void OnError(COM::IEngine& engine, const Failure& failure) {
+    virtual void OnError(IEngine& engine, const Failure& failure) {
         (void) engine;
         (void) failure;
     }
@@ -2091,12 +2091,12 @@ class Layer {
         (void) fn;
         return Clone<decltype(Policy {}.Host(fn))>();
     }
-    [[nodiscard]] auto Files(COM::IAssetFileProvider* provider) && -> Layer {
+    [[nodiscard]] auto Files(IAssetFileProvider* provider) && -> Layer {
         auto copy   = std::move(*this);
         copy._files = provider;
         return copy;
     }
-    [[nodiscard]] auto Files(COM::IAssetFileProvider* provider) const& -> Layer
+    [[nodiscard]] auto Files(IAssetFileProvider* provider) const& -> Layer
         requires std::is_void_v<HostT>
     {
         auto copy   = Clone<Policy>();
@@ -2134,7 +2134,7 @@ class Layer {
     // builder input (`.Files(app.Files())`), not a lifecycle parameter: a layer
     // given none has nothing to read and reports FileReadFailed through its own
     // error policy, which is the same shape as any other compile failure.
-    [[nodiscard]] auto Start(COM::IEngine& engine) -> std::expected<void, Error> {
+    [[nodiscard]] auto Start(IEngine& engine) -> std::expected<void, Error> {
         if (_started) {
             return {};
         }
@@ -2158,13 +2158,13 @@ class Layer {
         return {};
     }
 
-    [[nodiscard]] auto Tick(COM::IEngine& engine, float dt) -> std::expected<void, Error>
+    [[nodiscard]] auto Tick(IEngine& engine, float dt) -> std::expected<void, Error>
         requires((Policy::yes & static_cast<uint64_t>(Permission::Bit::Tick)) != 0u)
     {
         return RunFramePhase(engine, dt, Phase::Tick);
     }
 
-    [[nodiscard]] auto BeforeRender(COM::IEngine& engine, float dt) -> std::expected<void, Error>
+    [[nodiscard]] auto BeforeRender(IEngine& engine, float dt) -> std::expected<void, Error>
         requires((Policy::yes & static_cast<uint64_t>(Permission::Bit::BeforeRender)) != 0u)
     {
         return RunFramePhase(engine, dt, Phase::BeforeRender);
@@ -2172,7 +2172,7 @@ class Layer {
 
     // dt is forwarded, not zeroed: a host that accumulates elapsed time in
     // OnPrepare must measure the frame the engine just simulated.
-    [[nodiscard]] auto AfterTick(COM::IEngine& engine, float dt) -> std::expected<void, Error>
+    [[nodiscard]] auto AfterTick(IEngine& engine, float dt) -> std::expected<void, Error>
         requires((Policy::yes & static_cast<uint64_t>(Permission::Bit::AfterTick)) != 0u)
     {
         return RunFramePhase(engine, dt, Phase::AfterTick);
@@ -2180,13 +2180,13 @@ class Layer {
 
     // Recompile from the configured source without re-entering the host's
     // OnStart: a reload swaps the chunk, it does not rebuild the world.
-    [[nodiscard]] auto Reload(COM::IEngine& engine) -> std::expected<void, Error>
+    [[nodiscard]] auto Reload(IEngine& engine) -> std::expected<void, Error>
         requires((Policy::yes & static_cast<uint64_t>(Permission::Bit::HotReload)) != 0u)
     {
         return LoadAndCompile(engine, Phase::HotReload);
     }
 
-    auto Stop(COM::IEngine& engine) -> void {
+    auto Stop(IEngine& engine) -> void {
         // App calls Stop on every layer it entered, including one whose Start
         // returned an error, so the host is torn down only if OnStart ran.
         if constexpr (!std::is_void_v<HostT>) {
@@ -2202,7 +2202,7 @@ class Layer {
     // Rebuild the compiled chunk from text handed in by the caller (a file
     // watcher, an editor bridge). The text becomes the configured source only
     // once it compiles, so a later Reload never resurrects a broken buffer.
-    [[nodiscard]] auto HotReloadSource(COM::IEngine& engine, std::string_view source) -> std::expected<void, Error> {
+    [[nodiscard]] auto HotReloadSource(IEngine& engine, std::string_view source) -> std::expected<void, Error> {
         auto compiled = Script<StateT>::template CompileWithDiagnostics<Policy>(source, _name, _budget);
         if (!compiled) {
             return Fail(engine, Phase::HotReload, compiled.error().code, compiled.error().detail);
@@ -2271,7 +2271,7 @@ class Layer {
     // Reads (or compiles) the source into `_script`. A failed recompile keeps
     // the previous chunk, so a botched hot reload under ErrorPolicy::LogAndSkip
     // leaves the last good script running instead of blanking the layer.
-    [[nodiscard]] auto LoadAndCompile(COM::IEngine& engine, Phase phase) -> std::expected<void, Error> {
+    [[nodiscard]] auto LoadAndCompile(IEngine& engine, Phase phase) -> std::expected<void, Error> {
         // The only runtime fact worth adding here is which asset failed; the
         // codes for the rest already read correctly on their own.
         if (_loadError) {
@@ -2303,7 +2303,7 @@ class Layer {
     // Runs the reducer once and commits its patch. A layer that started with
     // ErrorPolicy::LogAndSkip and no chunk (LoadAndCompile failed) skips the
     // call instead of failing, and re-recording, every frame.
-    [[nodiscard]] auto Evaluate(COM::IEngine& engine, Phase phase) -> std::expected<void, Error> {
+    [[nodiscard]] auto Evaluate(IEngine& engine, Phase phase) -> std::expected<void, Error> {
         if (!_script.has_value()) {
             return {};
         }
@@ -2314,7 +2314,7 @@ class Layer {
         return {};
     }
 
-    [[nodiscard]] auto RunFramePhase(COM::IEngine& engine, float dt, Phase phase) -> std::expected<void, Error> {
+    [[nodiscard]] auto RunFramePhase(IEngine& engine, float dt, Phase phase) -> std::expected<void, Error> {
         if (!_started || _state == nullptr) {
             return Fail(engine, phase, Error::ScriptLoadFailed, {});
         }
@@ -2354,10 +2354,10 @@ class Layer {
     // That registry is engine-internal now and no longer reachable from an
     // optional layer, so the log line is the single record -- which is also one
     // fewer copy on the failure path.
-    [[nodiscard]] auto Fail(COM::IEngine& engine, Phase phase, Error code, std::string_view detail) -> std::expected<void, Error> {
+    [[nodiscard]] auto Fail(IEngine& engine, Phase phase, Error code, std::string_view detail) -> std::expected<void, Error> {
         const auto failure = Failure {.phase = phase, .code = code, .detail = detail};
         constexpr std::string_view kChannel = "Lua";
-        const auto log = COM::LoggerView {engine.Logger(), kChannel};
+        const auto log = LoggerView {engine.Logger(), kChannel};
         if (_errorPolicy == ErrorPolicy::LogAndSkip) {
             log.Warn("{}", failure.Describe());
         } else {
@@ -2378,7 +2378,7 @@ class Layer {
     std::string                   _name;
     bool                          _fromAsset = false;
     // Borrowed: the host's provider, set by the two-argument Start.
-    COM::IAssetFileProvider*      _files = nullptr;
+    IAssetFileProvider*      _files = nullptr;
     std::optional<Error>      _loadError;
     Lua::Budget                   _budget {};
     ErrorPolicy                   _errorPolicy = ErrorPolicy::Fail;

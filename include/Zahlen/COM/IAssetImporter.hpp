@@ -27,7 +27,7 @@
 #include <cstdint>
 #include <type_traits>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 
 // Generic import options accepted via COM::InChain by IAssetImporter plugins.
 // Format-specific plugins may also accept their own POD chain nodes alongside
@@ -39,10 +39,10 @@ struct AssetImportOptions {
 
 static_assert(std::is_standard_layout_v<AssetImportOptions> && std::is_trivially_copyable_v<AssetImportOptions>);
 
-struct IAssetImporter : IObject {
+struct IAssetImporter : COM::IObject {
     // Short lowercase identifier for the format handled by this plugin
     // (e.g. "gltf", "bsp").
-    [[nodiscard]] virtual StringView FormatName() const noexcept = 0;
+    [[nodiscard]] virtual COM::StringView FormatName() const noexcept = 0;
 
     // Decode raw format bytes, resolve any external dependencies through
     // `files`, upload GPU meshes/materials/textures through `graphics`, create
@@ -54,14 +54,14 @@ struct IAssetImporter : IObject {
     // The answer is AssetImportError: "these bytes are not this format" and "the
     // device refused the texture" are different facts and both cross as
     // themselves. Nothing is logged on this path.
-    [[nodiscard]] virtual Result<uint64_t, AssetImportError> LoadFromBytes(
+    [[nodiscard]] virtual COM::Result<uint64_t, AssetImportError> LoadFromBytes(
         IAssetFileProvider*   files,
         IAssetLibrary*        assets,
         IGraphicsDevice*      graphics,
         ISimulation*          simulation,
-        Span<const std::byte> bytes,
-        StringView            virtualPath,
-        const ChainInNode*    options
+        COM::Span<const std::byte> bytes,
+        COM::StringView            virtualPath,
+        const COM::ChainInNode*    options
     ) noexcept = 0;
 
     // Read a format asset strictly from `virtualPath` (and any relative
@@ -70,13 +70,13 @@ struct IAssetImporter : IObject {
     // disabled), register the prefab(s) in `assets`, and return the primary
     // prefab hash. Importers never touch the OS filesystem directly, and never
     // query `graphics` for `ISimulation`.
-    [[nodiscard]] virtual Result<uint64_t, AssetImportError> LoadFromVirtualPath(
+    [[nodiscard]] virtual COM::Result<uint64_t, AssetImportError> LoadFromVirtualPath(
         IAssetFileProvider* files,
         IAssetLibrary*      assets,
         IGraphicsDevice*    graphics,
         ISimulation*        simulation,
-        StringView          virtualPath,
-        const ChainInNode*  options
+        COM::StringView          virtualPath,
+        const COM::ChainInNode*  options
     ) noexcept = 0;
 
     // Unload every TextureID created and owned by this importer instance. Call
@@ -91,9 +91,9 @@ struct IAssetImporter : IObject {
         IAssetLibrary*        assets,
         IGraphicsDevice*      graphics,
         ISimulation*          simulation,
-        Span<const std::byte> bytes,
-        StringView            virtualPath
-    ) noexcept -> Result<uint64_t, AssetImportError> {
+        COM::Span<const std::byte> bytes,
+        COM::StringView            virtualPath
+    ) noexcept -> COM::Result<uint64_t, AssetImportError> {
         return LoadFromBytes(files, assets, graphics, simulation, bytes, virtualPath, nullptr);
     }
 
@@ -102,8 +102,8 @@ struct IAssetImporter : IObject {
         IAssetLibrary*      assets,
         IGraphicsDevice*    graphics,
         ISimulation*        simulation,
-        StringView          virtualPath
-    ) noexcept -> Result<uint64_t, AssetImportError> {
+        COM::StringView          virtualPath
+    ) noexcept -> COM::Result<uint64_t, AssetImportError> {
         return LoadFromVirtualPath(files, assets, graphics, simulation, virtualPath, nullptr);
     }
 
@@ -111,6 +111,6 @@ struct IAssetImporter : IObject {
     ~IAssetImporter() = default;
 };
 
-static_assert(AuditInterfaceABI<IAssetImporter>(), "IAssetImporter violates the COM ABI rules.");
+static_assert(COM::AuditInterfaceABI<IAssetImporter>(), "IAssetImporter violates the COM ABI rules.");
 
-} // namespace ZHLN::COM
+} // namespace ZHLN

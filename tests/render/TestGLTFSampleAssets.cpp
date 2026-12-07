@@ -96,7 +96,7 @@ constexpr std::array kModelCandidates {
 // Frames whatever the prefab contains: scene radius from part offsets plus
 // their bounding spheres, camera on +Z at the fov fit distance. Khronos
 // models are origin-centered, so the target is the origin.
-void FitCameraToPrefab(ZHLN::Camera& camera, const ZHLN::COM::PrefabBoundsInfo& bounds, float fovDegrees) {
+void FitCameraToPrefab(ZHLN::Camera& camera, const ZHLN::PrefabBoundsInfo& bounds, float fovDegrees) {
     const ZHLN::FVec3 ext = (bounds.max - bounds.min) * 0.5f;
     double radius = bounds.hasParts ? static_cast<double>(ext.Length() + ((bounds.min + bounds.max) * 0.5f).Length()) : 0.0;
     if (!(radius > 0.5)) {
@@ -155,7 +155,7 @@ struct GLTFSampleAssetsTestSuite {
             if (!uploaded) {
                 return std::unexpected(SampleAssetsError::ImportFailed);
             }
-            const ZHLN::COM::PrefabBoundsInfo bounds = assets.GetPrefabBounds(uploaded->hash).ValueOr(ZHLN::COM::PrefabBoundsInfo {});
+            const ZHLN::PrefabBoundsInfo bounds = assets.GetPrefabBounds(uploaded->hash).ValueOr(ZHLN::PrefabBoundsInfo {});
 
             // Empty-scene baseline first: the model-visibility check below is
             // a differential A/B, so exposure and sky changes cancel out.

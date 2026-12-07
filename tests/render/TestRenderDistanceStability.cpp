@@ -330,7 +330,7 @@ struct RingLayout {
 // Engine Harness
 // ============================================================================
 
-void TickFrames(ZHLN::COM::IEngine& engine, uint32_t frames, float dt = 1.0f / 60.0f) {
+void TickFrames(ZHLN::IEngine& engine, uint32_t frames, float dt = 1.0f / 60.0f) {
     for (uint32_t i = 0; i < frames; ++i) {
         engine.ProcessEvents();
         const auto status = engine.Tick(dt);
@@ -342,7 +342,7 @@ void TickFrames(ZHLN::COM::IEngine& engine, uint32_t frames, float dt = 1.0f / 6
 // camera's AA state into the RenderContext every tick, so a SetAAState call
 // alone gets overwritten. Both remaining AA modes are spatial filters that
 // would perturb the frame-to-frame comparison at high-contrast edges.
-void DisableAA(ZHLN::COM::IEngine& engine) {
+void DisableAA(ZHLN::IEngine& engine) {
     ZHLN::Test::Scene::DisableAA(engine);
     engine.Graphics()->ApplySettings(ZHLN::AAState {.mode = ZHLN::AAMode::None});
 }
@@ -350,7 +350,7 @@ void DisableAA(ZHLN::COM::IEngine& engine) {
 // Captures through Engine::GetRenderContext() so the call always uses the
 // CURRENT context, never a reference that may dangle after a hot-rebuild.
 // The pixels come back in memory; PPM + PNG are written only as diagnostics.
-[[nodiscard]] RgbImage Capture(ZHLN::COM::IEngine& engine, std::string_view path) {
+[[nodiscard]] RgbImage Capture(ZHLN::IEngine& engine, std::string_view path) {
     RgbImage img = ZHLN::Test::Headless::Capture(engine, path);
     if (img.Valid()) {
         ZHLN::Test::Image::SavePNG(ZHLN::Test::Image::PngPathOf(path), img);
@@ -367,7 +367,7 @@ enum class StableRunResult : uint8_t { Ok, AssertionsFailed, PersistentDeviceLos
 constexpr uint32_t kMaxDeviceLostRecoveries = 2; // 3 attempts total
 
 template <typename SceneFn>
-[[nodiscard]] StableRunResult RunStableScene(ZHLN::COM::IEngine& engine, uint32_t warmupFrames, const char* label, SceneFn&& sceneFn, uint32_t* outValidationDelta = nullptr) {
+[[nodiscard]] StableRunResult RunStableScene(ZHLN::IEngine& engine, uint32_t warmupFrames, const char* label, SceneFn&& sceneFn, uint32_t* outValidationDelta = nullptr) {
     auto&        ctx         = ZHLN::Test::GetThreadLocalContext();
     const size_t failureMark = ctx.failures.size();
 
@@ -457,7 +457,7 @@ struct ZHLN_ANNOTATION(ZHLN::Test::Priority<100> {}) ZHLN_ANNOTATION(ZHLN::Test:
         ZHLN::Test::Headless::EndSession();
     }
 
-    static auto CreateTestEngine() -> ZHLN::COM::Ref<ZHLN::COM::IEngine> {
+    static auto CreateTestEngine() -> ZHLN::COM::Ref<ZHLN::IEngine> {
         // Exclusive engine: only one Vulkan instance may be live at a
         // time (see engines_are_serial_and_the_slot_is_released), so the
         // pool must not be holding one when this builds its own.
@@ -630,7 +630,7 @@ struct ZHLN_ANNOTATION(ZHLN::Test::Priority<100> {}) ZHLN_ANNOTATION(ZHLN::Test:
 
         const auto stable = RunStableScene(
             *engine, 20, "pbr_distance_stability",
-            [&](ZHLN::COM::IEngine& eng) -> bool {
+            [&](ZHLN::IEngine& eng) -> bool {
                 const auto rings = BuildRingLayout();
                 const float tanH = HorizontalHalfTan();
                 // A device-loss retry can start from the middle of a sweep.

@@ -42,8 +42,8 @@ auto ReadSceneDocument(const std::filesystem::path& path) -> std::expected<Scene
     return std::unexpected(SceneDocumentError::UnsupportedFormat);
 }
 auto LoadSceneDocument(
-    COM::IEngine&          engine,
-    COM::IAssetImporters&  importers,
+    IEngine&          engine,
+    IAssetImporters&  importers,
     const std::filesystem::path& path,
     Scene::InstantiateOptions    options
 ) -> bool {
@@ -53,8 +53,8 @@ auto LoadSceneDocument(
         return false;
     }
     const auto assetLibrary = engine.Services() != nullptr
-                                  ? engine.Services()->Query<COM::IAssetLibrary>()
-                                  : COM::Ref<COM::IAssetLibrary> {};
+                                  ? engine.Services()->Query<IAssetLibrary>()
+                                  : COM::Ref<IAssetLibrary> {};
     if (const auto valid = Scene::Validate(assetLibrary.Get(), *parsed); !valid) {
         ZHLN::Log<ZHLN::LogSeverity::Error>("document dependencies '{}': {}", path.string(), valid.error());
         return false;

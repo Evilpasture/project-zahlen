@@ -10,6 +10,7 @@
 #include <Zahlen/Math/Vec4.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
+#include <Zahlen/Render/Vertex.hpp>
 #include <array>
 #include <concepts>
 #include <cstddef>
@@ -63,6 +64,66 @@ struct TextureSamplerAddress {
     TextureWrap    t                                                       = TextureWrap::Repeat;
     constexpr bool operator==(const TextureSamplerAddress&) const noexcept = default;
 };
+
+// Public 2D / render-texture pixel formats and mipmap generation policy shared
+// across both the internal RenderContext and the public IGraphicsDevice /
+// ITextureCache boundaries.
+enum class TextureFormat : uint8_t {
+    RGBA8_SRGB  = 0,
+    RGBA8_UNorm = 1,
+    RGBA16F     = 2,
+    RGBA32F     = 3,
+};
+
+enum class MipMode : uint8_t {
+    Generate = 0,
+    Single   = 1,
+};
+
+[[nodiscard]] constexpr auto BytesPerPixel(TextureFormat format) noexcept -> size_t {
+    switch (format) {
+        case TextureFormat::RGBA8_SRGB:
+        case TextureFormat::RGBA8_UNorm:
+            return 4u;
+        case TextureFormat::RGBA16F:
+            return 8u;
+        case TextureFormat::RGBA32F:
+            return 16u;
+    }
+    return 0u;
+}
+
+template <typename Elem>
+concept TexturePixelElement =
+    std::same_as<std::remove_cv_t<Elem>, std::byte>   ||
+    std::same_as<std::remove_cv_t<Elem>, uint8_t>     ||
+    std::same_as<std::remove_cv_t<Elem>, uint16_t>    ||
+    std::same_as<std::remove_cv_t<Elem>, uint32_t>    ||
+    std::same_as<std::remove_cv_t<Elem>, PackedRGBA8> ||
+    std::same_as<std::remove_cv_t<Elem>, float>       ||
+    std::same_as<std::remove_cv_t<Elem>, FVec4>;
+
+template <TexturePixelElement Elem>
+[[nodiscard]] consteval auto DefaultTextureFormat() noexcept -> TextureFormat {
+    using E = std::remove_cv_t<Elem>;
+    if constexpr (std::same_as<E, float> || std::same_as<E, FVec4>) return TextureFormat::RGBA32F;
+    if constexpr (std::same_as<E, uint16_t>)                        return TextureFormat::RGBA16F;
+    return TextureFormat::RGBA8_SRGB;
+}
+
+template <TexturePixelElement Elem>
+[[nodiscard]] constexpr auto TextureElementMatchesFormat(TextureFormat format) noexcept -> bool {
+    using E = std::remove_cv_t<Elem>;
+    if constexpr (std::same_as<E, std::byte>) {
+        return BytesPerPixel(format) != 0u;
+    } else if constexpr (std::same_as<E, uint8_t> || std::same_as<E, uint32_t> || std::same_as<E, PackedRGBA8>) {
+        return format == TextureFormat::RGBA8_SRGB || format == TextureFormat::RGBA8_UNorm;
+    } else if constexpr (std::same_as<E, uint16_t>) {
+        return format == TextureFormat::RGBA16F;
+    } else {
+        return format == TextureFormat::RGBA32F;
+    }
+}
 
 // Each material texture reference can choose its own S/T wrap modes.
 enum class MaterialTextureSlot : uint8_t {

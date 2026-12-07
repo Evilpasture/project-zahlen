@@ -29,28 +29,28 @@ namespace ZHLN::LogBridge {
 // them in, no exported symbol, nothing added to the ABI. Nothing compares these
 // pointers for equality (only against nullptr), so being inline in a header
 // several engine TUs include is ODR-safe.
-[[nodiscard]] inline auto ToSink(COM::ILogger* logger) noexcept -> LogSink {
+[[nodiscard]] inline auto ToSink(ILogger* logger) noexcept -> LogSink {
     if (logger == nullptr) {
         return {};
     }
     return LogSink {
         .filter = [](const LogSeverity severity, void* const userData) noexcept -> bool {
-            const auto* target = static_cast<const COM::ILogger*>(userData);
-            return target != nullptr && target->IsEnabled(static_cast<COM::LogSeverity>(severity));
+            const auto* target = static_cast<const ILogger*>(userData);
+            return target != nullptr && target->IsEnabled(severity);
         },
         .write = [](const LogSeverity severity, const LogSource source, const std::string_view message, void* const userData) noexcept -> void {
-            if (const auto* target = static_cast<const COM::ILogger*>(userData); target != nullptr) {
-                const COM::LogSource wire {
+            if (const auto* target = static_cast<const ILogger*>(userData); target != nullptr) {
+                const WireLogSource wire {
                     .file     = COM::StringView(source.file),
                     .function = COM::StringView(source.function),
                     .channel  = COM::StringView(source.channel),
                     .line     = source.line,
                 };
-                target->Write(static_cast<COM::LogSeverity>(severity), wire, COM::StringView(message.data(), message.size()));
+                target->Write(severity, wire, COM::StringView(message.data(), message.size()));
             }
         },
         .flush = [](void* const userData) noexcept -> void {
-            if (const auto* target = static_cast<const COM::ILogger*>(userData); target != nullptr) {
+            if (const auto* target = static_cast<const ILogger*>(userData); target != nullptr) {
                 target->Flush();
             }
         },
@@ -58,7 +58,7 @@ namespace ZHLN::LogBridge {
     };
 }
 
-[[nodiscard]] inline auto InstallAmbientSink(COM::ILogger* logger) noexcept -> LogSink {
+[[nodiscard]] inline auto InstallAmbientSink(ILogger* logger) noexcept -> LogSink {
     const LogSink previous = GetLogSink();
     SetLogSink(ToSink(logger));
     return previous;

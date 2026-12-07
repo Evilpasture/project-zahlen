@@ -11,16 +11,16 @@ namespace {
 struct CubeLayer {
     ZHLN::ResourceScope fallbackScope {};
 
-    void Start(ZHLN::COM::IEngine& e) {
+    void Start(ZHLN::IEngine& e) {
         fallbackScope.Reset(e);
         (void)ZHLN::SceneSpawn::Visual(
             ZHLN::SceneSpawn::CtxOf(e), fallbackScope,
-            ZHLN::COM::PrimitiveRecipe::Box(ZHLN::FVec3 {1.0f, 1.0f, 1.0f}),
-            ZHLN::SceneSpawn::MeshOptions {}, ZHLN::COM::MaterialConfig::Basic()
+            ZHLN::PrimitiveRecipe::Box(ZHLN::FVec3 {1.0f, 1.0f, 1.0f}),
+            ZHLN::SceneSpawn::MeshOptions {}, ZHLN::MaterialConfig::Basic()
         );
     }
 
-    void Stop(ZHLN::COM::IEngine&) {
+    void Stop(ZHLN::IEngine&) {
         fallbackScope.Reset();
     }
 };

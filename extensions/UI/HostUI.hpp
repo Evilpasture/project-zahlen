@@ -13,7 +13,7 @@ namespace ZHLN {
 // No callbacks: the host composes each window and submits before Tick.
 class ZHLN_STATIC_API HostUI {
 public:
-    explicit HostUI(COM::IEngine& engine): _engine(engine) {}
+    explicit HostUI(IEngine& engine): _engine(engine) {}
     ~HostUI();
     HostUI(const HostUI&) = delete;
     HostUI& operator=(const HostUI&) = delete;
@@ -25,7 +25,7 @@ public:
     void Submit(UIDrawData data, WindowID window = WindowID::Primary);
     void BeginFrame();
 private:
-    COM::IEngine& _engine; // borrowed from the owning host's Ref
+    IEngine& _engine; // borrowed from the owning host's Ref
     FontAtlas _font {};
     GUI::BakedFontAsset _baked;
     TextureID _texture {};

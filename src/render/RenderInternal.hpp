@@ -292,7 +292,7 @@ struct RenderContext::Impl: Device {
     [[nodiscard]] auto FrameCommand() const noexcept -> VkCommandBuffer;
     [[nodiscard]] auto ReleaseTarget(const PresentationTarget& aux) noexcept -> std::expected<void, ErrorCode>;
     void               DestroyDestinations() noexcept;
-    [[nodiscard]] auto CreateRenderTexture(uint32_t width, uint32_t height, bool hdr) noexcept -> std::expected<TextureID, ErrorCode>;
+    [[nodiscard]] auto CreateRenderTexture(Extent2D extent, TextureFormat format) noexcept -> std::expected<TextureID, ErrorCode>;
     void               DestroyRenderTexture(TextureID handle) noexcept;
     [[nodiscard]] auto EnsureEmitterStorage(EmitterStorageMap& emitters, uint64_t emitterId, uint32_t maxParticles, size_t particleStride) -> BufferID;
     void               EvictInactiveEmitters() noexcept;

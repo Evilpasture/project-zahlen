@@ -179,7 +179,7 @@ auto ParseMoveDirection(const Entity& entity, const ImportOptions& options) -> F
 
 // --- Resolution -------------------------------------------------------------
 
-auto FindMatchingEntity(const COM::IEntities& entities, std::string_view matchName, std::string_view modelSource) -> ZHLN::Entity {
+auto FindMatchingEntity(const IEntities& entities, std::string_view matchName, std::string_view modelSource) -> ZHLN::Entity {
     if (!modelSource.empty()) {
         // A targetname is not an entity identity: Source deliberately allows
         // many brush entities to share one so an input can address the whole
@@ -289,7 +289,7 @@ namespace {
 
 } // namespace
 
-auto DescribeInteractiveEntities(const COM::IEntities& entities, const Map& map, const ImportOptions& options) -> std::vector<EntityRecord> {
+auto DescribeInteractiveEntities(const IEntities& entities, const Map& map, const ImportOptions& options) -> std::vector<EntityRecord> {
     std::vector<EntityRecord> records;
     records.reserve(map.entities.size() / 4);
 

@@ -41,7 +41,7 @@ struct TerrainDiagnostic {
     float               time       = 0;
     float               nextImpact = 0;
     float               dt         = 0;
-    auto                Start(COM::IEngine& engine, COM::IAssetImporters& importers, bool buildBLAS)
+    auto                Start(IEngine& engine, IAssetImporters& importers, bool buildBLAS)
         -> std::expected<void, AppFailure> {
         auto description                  = FallbackScene::DefaultPreset::FallbackScene();
         description.name                  = "Host terrain and combat";
@@ -76,7 +76,7 @@ struct TerrainDiagnostic {
         nextImpact = 0;
         return {};
     }
-    auto Tick(COM::IEngine& engine, float delta) -> std::expected<void, AppFailure> {
+    auto Tick(IEngine& engine, float delta) -> std::expected<void, AppFailure> {
         dt = delta;
         if (!active || paused)
             return {};
@@ -103,7 +103,7 @@ struct TerrainDiagnostic {
         }
         return {};
     }
-    auto BeforeRender(COM::IEngine& engine, float delta) -> std::expected<void, AppFailure> {
+    auto BeforeRender(IEngine& engine, float delta) -> std::expected<void, AppFailure> {
         if (!active)
             return {};
         if (auto ready = terrain.BeforeRender(engine, delta); !ready)
@@ -116,7 +116,7 @@ struct TerrainDiagnostic {
             return std::unexpected(TerrainDemoDetail::Refuse(ready.error(), AppError::FrameTickFailed, "combat pre-render"));
         return {};
     }
-    auto DrawUI(COM::IEngine& engine, HostUI& hostUI) -> std::expected<void, AppFailure> {
+    auto DrawUI(IEngine& engine, HostUI& hostUI) -> std::expected<void, AppFailure> {
         if (!active)
             return {};
         auto ui = hostUI.Context().BeginFrame(hostUI.ConsumeInput(dt));
@@ -134,7 +134,7 @@ struct TerrainDiagnostic {
         hostUI.Submit(std::move(ui).End());
         return {};
     }
-    void Stop(COM::IEngine& engine) {
+    void Stop(IEngine& engine) {
         combat.Stop(engine);
         explosions.Stop(engine);
         lightning.Stop(engine);

@@ -22,9 +22,9 @@ struct UploadOptions {
     bool buildColliders = true;
 };
 [[nodiscard]] auto Upload(
-    COM::IAssetLibrary&   assets,
-    COM::IGraphicsDevice& graphics,
-    COM::ISimulation*     simulation,
+    IAssetLibrary&   assets,
+    IGraphicsDevice& graphics,
+    ISimulation*     simulation,
     const Document&       document,
     UploadOptions         options = {}
 ) -> std::expected<Asset, ImportError>;
@@ -34,5 +34,5 @@ struct UploadOptions {
 // On failure asset and published resources are unchanged. On success old
 // textures are retired only when they belong to the current device generation.
 [[nodiscard]] auto
-    RebuildGPUResources(COM::IEngine& engine, const Document& document, Asset& asset, UploadOptions options = {}) -> std::expected<void, ImportError>;
+    RebuildGPUResources(IEngine& engine, const Document& document, Asset& asset, UploadOptions options = {}) -> std::expected<void, ImportError>;
 } // namespace ZHLN::GLTF

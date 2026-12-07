@@ -7,7 +7,7 @@ loop and input/UI composition.
 
 ```cpp
 #include <Zahlen/COM/IFramePipeline.hpp>
-auto pipeline = engine.cast<ZHLN::COM::IFramePipeline>();
+auto pipeline = engine.cast<ZHLN::IFramePipeline>();
 if (!pipeline) { /* engine does not support staged frames */ }
 engine->ProcessEvents();
 // host gameplay, animation authoring and explicit SubmitUI
@@ -82,7 +82,7 @@ AdvanceFrame still observe the previous committed world snapshot.
 
 ## Application layers
 
-A layer may implement `BeforeRender(COM::IEngine&, float dt)` as void or
+A layer may implement `BeforeRender(IEngine&, float dt)` as void or
 `std::expected<void, COM::Error>`. Application executes it in registration order
 after a successful AdvanceFrame and before FinishFrame. A typed failure or
 RequestClose at this seam cancels the pending presentation before reverse-order

@@ -86,7 +86,7 @@ struct RayTracedShadowsTestSuite {
 
             const auto stable = RunStableScene(
                 *engine, 8, "raytraced_shadow_occlusion_and_stability",
-                [&](ZHLN::COM::IEngine& eng) -> bool {
+                [&](ZHLN::IEngine& eng) -> bool {
                     captureFailed = false;
                     auto& reg = *eng.Entities();
 

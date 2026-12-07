@@ -89,7 +89,7 @@ template <typename NodeT>
 
 } // namespace
 
-Result<Physics::StaticBodyID> Engine::CreateStaticBody(const ChainInNode* shapeChain) noexcept {
+Result<Physics::StaticBodyID> EngineCOM::CreateStaticBody(const ChainInNode* shapeChain) noexcept {
     if (shapeChain == nullptr) return Error::NullArgument;
 
     Physics::Pose                        pose {};
@@ -156,7 +156,7 @@ Result<Physics::StaticBodyID> Engine::CreateStaticBody(const ChainInNode* shapeC
     );
 }
 
-Result<Physics::KinematicBodyID> Engine::CreateKinematicBody(const ChainInNode* shapeChain) noexcept {
+Result<Physics::KinematicBodyID> EngineCOM::CreateKinematicBody(const ChainInNode* shapeChain) noexcept {
     if (shapeChain == nullptr) return Error::NullArgument;
 
     Physics::Pose                        pose {};
@@ -213,7 +213,7 @@ Result<Physics::KinematicBodyID> Engine::CreateKinematicBody(const ChainInNode* 
     );
 }
 
-Result<Physics::DynamicBodyID> Engine::CreateDynamicBody(const ChainInNode* shapeChain) noexcept {
+Result<Physics::DynamicBodyID> EngineCOM::CreateDynamicBody(const ChainInNode* shapeChain) noexcept {
     if (shapeChain == nullptr) return Error::NullArgument;
 
     Physics::Pose                        pose {};
@@ -273,7 +273,7 @@ Result<Physics::DynamicBodyID> Engine::CreateDynamicBody(const ChainInNode* shap
     );
 }
 
-Result<Physics::CharacterID> Engine::CreateCharacter(const ChainInNode* shapeChain) noexcept {
+Result<Physics::CharacterID> EngineCOM::CreateCharacter(const ChainInNode* shapeChain) noexcept {
     if (shapeChain == nullptr) {
         // Historical default: capsule hull at the origin.
         const auto created = Sim().CreateCharacter(

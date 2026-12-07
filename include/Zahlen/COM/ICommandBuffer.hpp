@@ -24,9 +24,9 @@
 #include <Zahlen/ECS/Entity.hpp>
 #include <cstdint>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 
-struct ICommandBuffer: IObject {
+struct ICommandBuffer: COM::IObject {
     // Reserves a temporary placeholder Entity valid for subsequent Attach,
     // Detach, and Despawn calls on this same command buffer before playback.
     [[nodiscard]] virtual Entity CreateEntity() noexcept = 0;
@@ -38,27 +38,27 @@ struct ICommandBuffer: IObject {
     // Copies `size` bytes from `payload` and schedules Attach on `entity`
     // during playback. Rejects null payload, empty typeName, zero size/hash, or
     // non-power-of-two alignment.
-    [[nodiscard]] virtual Result<void>
-        Attach(Entity entity, StringView typeName, uint32_t size, uint32_t alignment, uint64_t layoutHash, const void* payload) noexcept = 0;
+    [[nodiscard]] virtual COM::Result<void>
+        Attach(Entity entity, COM::StringView typeName, uint32_t size, uint32_t alignment, uint64_t layoutHash, const void* payload) noexcept = 0;
 
     // Schedules Detach for `typeName` on `entity` during playback.
-    virtual void Detach(Entity entity, StringView typeName) noexcept = 0;
+    virtual void Detach(Entity entity, COM::StringView typeName) noexcept = 0;
 
     // --- Consumer-TU typed ergonomics ---------------------------------------
 
-    template <Component T>
-    auto Attach(Entity entity, const T& component) noexcept -> Result<void> {
+    template <FixedComponent T>
+    auto Attach(Entity entity, const T& component) noexcept -> COM::Result<void> {
         return Attach(
             entity, Reflect::CanonicalTypeName<T>(), static_cast<uint32_t>(sizeof(T)), static_cast<uint32_t>(alignof(T)), Reflect::LayoutHash<T>(), &component
         );
     }
 
-    template <Component T>
+    template <FixedComponent T>
     void Detach(Entity entity) noexcept {
         Detach(entity, Reflect::CanonicalTypeName<T>());
     }
 
-    template <Component... Ts>
+    template <FixedComponent... Ts>
     auto Spawn(const Ts&... components) noexcept -> Entity {
         const Entity entity = CreateEntity();
         if (!entity.IsValid()) {
@@ -75,6 +75,6 @@ struct ICommandBuffer: IObject {
     ~ICommandBuffer() = default;
 };
 
-static_assert(AuditInterfaceABI<ICommandBuffer>(), "ICommandBuffer violates the COM ABI rules.");
+static_assert(COM::AuditInterfaceABI<ICommandBuffer>(), "ICommandBuffer violates the COM ABI rules.");
 
-} // namespace ZHLN::COM
+} // namespace ZHLN

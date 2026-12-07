@@ -19,24 +19,24 @@
 
 #include <type_traits>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 
 static_assert(std::is_standard_layout_v<AudioEvent> && std::is_trivially_copyable_v<AudioEvent>);
 static_assert(std::is_standard_layout_v<Audio::Voice> && std::is_trivially_copyable_v<Audio::Voice>);
 
-struct IAudioDevice : IObject {
+struct IAudioDevice : COM::IObject {
     // False on a machine with no audio device, or in a headless run. Every
     // other call below stays safe to make; they become no-ops.
     [[nodiscard]] virtual bool Initialized() const noexcept = 0;
 
     // Queued, not played here: the mixer drains events on its own thread.
     // Supported node: AudioEvent. No-op when uninitialized or headless.
-    virtual void PostEvent(const ChainInNode* eventChain) noexcept = 0;
+    virtual void PostEvent(const COM::ChainInNode* eventChain) noexcept = 0;
 
     // Supported node: Audio::Voice (nullptr uses default Audio::Voice). Returns
     // VoiceID {} inside the Result when the encoded bytes are empty or
     // every voice slot is taken; returns an Error on chain validation failure.
-    virtual Result<VoiceID> CreateVoice(Span<const uint8_t> encodedBytes, const ChainInNode* voiceChain) noexcept = 0;
+    virtual COM::Result<VoiceID> CreateVoice(COM::Span<const uint8_t> encodedBytes, const COM::ChainInNode* voiceChain) noexcept = 0;
 
     // Clip cache, addressed by ID and never by path. A loader reads the bytes
     // (pak, network, literal), caches them once under an AssetID, and everything
@@ -47,7 +47,7 @@ struct IAudioDevice : IObject {
     // mixer binds straight to a sound; a Streamed clip keeps its encoded bytes
     // and each voice decodes them itself. HasClip() is what a loader should ask
     // before reading the file at all, and it is per device, not process-global.
-    virtual void CacheClip(AssetID assetId, Span<const std::byte> encodedBytes, AudioPlaybackMode mode) noexcept = 0;
+    virtual void CacheClip(AssetID assetId, COM::Span<const std::byte> encodedBytes, AudioPlaybackMode mode) noexcept = 0;
     virtual void ReleaseClip(AssetID assetId) noexcept                                               = 0;
     virtual void ClearClips() noexcept                                                                  = 0;
     [[nodiscard]] virtual bool HasClip(AssetID assetId) const noexcept                                  = 0;
@@ -65,18 +65,18 @@ struct IAudioDevice : IObject {
     // --- Inline bridge: compiled in the consumer's TU, never on the wire -----
 
     void PostEvent(const AudioEvent& event) noexcept {
-        PostEvent(InChain(event));
+        PostEvent(COM::InChain(event));
     }
 
-    [[nodiscard]] auto CreateVoice(Span<const uint8_t> encodedBytes, const Audio::Voice& desc) noexcept
-        -> Result<VoiceID> {
-        return CreateVoice(encodedBytes, InChain(desc));
+    [[nodiscard]] auto CreateVoice(COM::Span<const uint8_t> encodedBytes, const Audio::Voice& desc) noexcept
+        -> COM::Result<VoiceID> {
+        return CreateVoice(encodedBytes, COM::InChain(desc));
     }
 
 protected:
     ~IAudioDevice() = default;
 };
 
-static_assert(AuditInterfaceABI<IAudioDevice>(), "IAudioDevice violates the COM ABI rules.");
+static_assert(COM::AuditInterfaceABI<IAudioDevice>(), "IAudioDevice violates the COM ABI rules.");
 
-} // namespace ZHLN::COM
+} // namespace ZHLN

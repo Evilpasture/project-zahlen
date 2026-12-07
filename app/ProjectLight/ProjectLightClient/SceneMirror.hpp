@@ -36,9 +36,9 @@
 #include <unordered_map>
 #include <vector>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 struct IEngine;
-} // namespace ZHLN::COM
+} // namespace ZHLN
 
 namespace ZHLN::ProjectLight {
 
@@ -48,7 +48,7 @@ namespace ZHLN::ProjectLight {
 struct SceneMirrorState {
     // The host's file provider, borrowed from the session. Sounds are read
     // through it; the engine has no path seam to offer.
-    const COM::IAssetFileProvider*                          files;
+    const IAssetFileProvider*                          files;
     std::unordered_map<InstanceId, ReplicatedObject>&       objects;
     std::unordered_map<InstanceId, NetworkTransformHistory>& controllerStates;
     std::vector<InstanceId>&                                pendingRemovals;
@@ -83,14 +83,14 @@ class SceneMirror {
 
     // The whole reconcile: removals, poses, spawns/updates, then rigs,
     // environment and audio voices.
-    void SyncSceneEntities(COM::IEngine& engine, SceneMirrorState& state);
+    void SyncSceneEntities(IEngine& engine, SceneMirrorState& state);
 
     // Prepares, repairs or tears down the local character controller to match
     // what the server says about this player, and points the camera at it.
-    void UpdateLocalController(COM::IEngine& engine, SceneMirrorState& state);
+    void UpdateLocalController(IEngine& engine, SceneMirrorState& state);
 
     // Drives this client's own character parts from its controller.
-    void UpdateLocalCharacterParts(COM::IEngine& engine, SceneMirrorState& state, float dt);
+    void UpdateLocalCharacterParts(IEngine& engine, SceneMirrorState& state, float dt);
 
     // Releases any fallback GPU resources when running without ISceneResourceCache.
     void ResetFallbackResources() noexcept {

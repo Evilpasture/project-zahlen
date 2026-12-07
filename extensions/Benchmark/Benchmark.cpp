@@ -84,7 +84,7 @@ auto LogicBenchmark::Initialize(size_t initialEntityCount, const PhysicsConfig& 
     const PhysicsConfig config = RaisedFor(physCfg, initialEntityCount);
 
     auto chain = COM::InChain(config);
-    auto world = COM::CreateLogicWorld(chain.Head());
+    auto world = CreateLogicWorld(chain.Head());
     if (!world) {
         return false;
     }
@@ -234,7 +234,7 @@ auto LogicBenchmark::HasWorld() const noexcept -> bool {
     return static_cast<bool>(m_world);
 }
 
-auto LogicBenchmark::GetWorld() noexcept -> COM::ILogicWorld* {
+auto LogicBenchmark::GetWorld() noexcept -> ILogicWorld* {
     return m_world.Get();
 }
 

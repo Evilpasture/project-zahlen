@@ -168,7 +168,7 @@ struct EntityRecord {
 // Every interactive entity in @p map, decoded, with `entity` resolved against
 // the entities already in @p query. The registry is read, never written:
 // this describes what should happen, and the caller does it.
-[[nodiscard]] auto DescribeInteractiveEntities(const COM::IEntities& entities, const Map& map, const ImportOptions& options = {}) -> std::vector<EntityRecord>;
+[[nodiscard]] auto DescribeInteractiveEntities(const IEntities& entities, const Map& map, const ImportOptions& options = {}) -> std::vector<EntityRecord>;
 
 // The entity the lump entry @p matchName / @p modelSource refers to, or
 // Entity {}. A model source ("*12") is matched against the scene's brush
@@ -176,6 +176,6 @@ struct EntityRecord {
 // lets many brush entities share one so an input can address the whole group,
 // and matching by name alone attaches every member of a named door bank to the
 // first entity that answers.
-[[nodiscard]] auto FindMatchingEntity(const COM::IEntities& entities, std::string_view matchName, std::string_view modelSource) -> ZHLN::Entity;
+[[nodiscard]] auto FindMatchingEntity(const IEntities& entities, std::string_view matchName, std::string_view modelSource) -> ZHLN::Entity;
 
 } // namespace ZHLN::BSP

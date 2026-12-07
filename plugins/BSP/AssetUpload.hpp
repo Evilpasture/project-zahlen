@@ -10,7 +10,7 @@ namespace ZHLN::BSP::AssetAuthoring {
 // later material, collision or registration operation cannot leak GPU buffers.
 // On success the cache takes meshes; the caller receives the texture manifest.
 struct Upload {
-    COM::IGraphicsDevice&   graphics;
+    IGraphicsDevice&   graphics;
     std::vector<MeshBuffers> meshes;
     std::vector<MaterialID> materials;
     std::vector<TextureID>  textures;

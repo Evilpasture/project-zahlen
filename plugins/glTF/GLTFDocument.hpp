@@ -39,15 +39,15 @@ struct TextureBinding {
     uint32_t            imageIndex = 0;
 };
 struct MaterialDocument {
-    COM::MaterialConfig                          config {};
-    std::optional<COM::Material::Clearcoat>    clearcoat {};
-    std::optional<COM::Material::Transmission> transmission {};
-    std::optional<COM::Material::Iridescence>  iridescence {};
-    std::optional<COM::Material::Sheen>        sheen {};
-    std::optional<COM::Material::Anisotropy>   anisotropy {};
-    std::optional<COM::Material::Specular>     specular {};
-    std::vector<COM::MaterialSlotSampler>        samplers;
-    std::vector<COM::MaterialSlotTransform>      transforms;
+    MaterialConfig                          config {};
+    std::optional<Material::Clearcoat>    clearcoat {};
+    std::optional<Material::Transmission> transmission {};
+    std::optional<Material::Iridescence>  iridescence {};
+    std::optional<Material::Sheen>        sheen {};
+    std::optional<Material::Anisotropy>   anisotropy {};
+    std::optional<Material::Specular>     specular {};
+    std::vector<MaterialSlotSampler>        samplers;
+    std::vector<MaterialSlotTransform>      transforms;
 };
 struct PrimitiveDocument {
     std::vector<VertexPosition>     positions;
@@ -75,10 +75,10 @@ struct PartDocument {
 struct Document {
     std::string                       virtualPath;
     ImportOptions                     options {};
-    std::vector<COM::PrefabNodeInfo>  nodes;
+    std::vector<PrefabNodeInfo>  nodes;
     std::vector<Skeleton>             skeletons;
     std::vector<AnimationClip>        animations;
-    std::vector<COM::PrefabLightInfo> lights;
+    std::vector<PrefabLightInfo> lights;
     std::vector<TextureDocument>      textures;
     std::vector<PrimitiveDocument>    primitives; // shared source primitives uploaded once
     std::vector<PartDocument>         parts;      // one instance binding per source node
@@ -93,7 +93,7 @@ struct Document {
     std::span<const uint8_t>       bytes,
     std::string_view               virtualPath,
     ImportOptions                  options = {},
-    const COM::IAssetFileProvider* files   = nullptr
+    const IAssetFileProvider* files   = nullptr
 ) -> std::expected<Document, ImportError>;
 
 [[nodiscard]] auto Decode(
@@ -107,7 +107,7 @@ struct Document {
 // through `files` (the host's provider) or `vfs` (core, for cook tools). Never
 // touches the OS filesystem directly.
 [[nodiscard]] auto Read(
-    const COM::IAssetFileProvider& files,
+    const IAssetFileProvider& files,
     std::string_view               virtualPath,
     ImportOptions                  options = {}
 ) -> std::expected<Document, ImportError>;

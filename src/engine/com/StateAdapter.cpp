@@ -9,27 +9,27 @@
 namespace ZHLN::COM {
 
 // ----------------------------------------------------------------- IState
-ZHLN::CullingStats Engine::CullingStats() const noexcept {
+ZHLN::CullingStats EngineCOM::CullingStats() const noexcept {
     return m_engine->CullingStatsSnapshot();
 }
 
-void Engine::ResetCullingStats() noexcept {
+void EngineCOM::ResetCullingStats() noexcept {
     m_engine->ResetCullingStats();
 }
 
-void Engine::SetCullingEnabled(bool enabled) noexcept {
+void EngineCOM::SetCullingEnabled(bool enabled) noexcept {
     m_engine->SetCullingEnabled(enabled);
 }
 
-void Engine::SetFreezeFrustum(bool freeze) noexcept {
+void EngineCOM::SetFreezeFrustum(bool freeze) noexcept {
     m_engine->SetFreezeFrustum(freeze);
 }
 
-int Engine::PhysicsDrawMode() const noexcept {
+int EngineCOM::PhysicsDrawMode() const noexcept {
     return m_engine->PhysicsDrawMode();
 }
 
-void Engine::SetPhysicsDrawMode(int mode) noexcept {
+void EngineCOM::SetPhysicsDrawMode(int mode) noexcept {
     m_engine->SetPhysicsDrawMode(mode);
 }
 

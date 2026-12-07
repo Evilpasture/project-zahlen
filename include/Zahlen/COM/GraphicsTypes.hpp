@@ -12,6 +12,7 @@
 #include <Zahlen/Render/CapturedFrame.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <Zahlen/Render/Info.hpp>
+#include <Zahlen/Render/Types.hpp>
 #include <array>
 #include <bit>
 #include <concepts>
@@ -23,7 +24,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 enum class SettingKind : uint8_t {
     Bool   = 0,
     Int32  = 1,
@@ -34,7 +35,7 @@ enum class SettingKind : uint8_t {
 };
 
 struct SettingEntry {
-    StringView  key {};
+    COM::StringView  key {};
     uint64_t    keyHash = 0;
     SettingKind kind    = SettingKind::Bool;
     uint8_t     pad[3]  = {};
@@ -204,7 +205,7 @@ template <ValidGraphicsSettingsSlice Slice>
                 }
 
                 schema[index++] = SettingEntry {
-                    .key     = StringView(view),
+                    .key     = COM::StringView(view),
                     .keyHash = ZHLN::Hash64(view),
                     .kind    = kind,
                 };
@@ -349,7 +350,7 @@ constexpr auto UnpackSliceSettings(Slice& dst, std::span<const SettingEntry> ent
 }
 
 template <ValidGraphicsSettingsSlice Slice>
-[[nodiscard]] constexpr auto FindSliceSetting(const Slice& src, uint64_t keyHash) noexcept -> Option<SettingEntry> {
+[[nodiscard]] constexpr auto FindSliceSetting(const Slice& src, uint64_t keyHash) noexcept -> COM::Option<SettingEntry> {
     constexpr auto kSchema     = SliceSettingsSchema<Slice>();
     std::size_t    targetIndex = kSchema.size();
     for (std::size_t i = 0; i < kSchema.size(); ++i) {
@@ -362,7 +363,7 @@ template <ValidGraphicsSettingsSlice Slice>
         return {};
     }
 
-    Option<SettingEntry> found {};
+    COM::Option<SettingEntry> found {};
     std::size_t          index = 0;
 
     const auto findWalk = [&](auto&& self, const auto& obj) noexcept -> void {
@@ -429,33 +430,21 @@ struct GraphicsDeviceInfo {
 };
 static_assert(std::is_standard_layout_v<GraphicsDeviceInfo> && std::is_trivially_copyable_v<GraphicsDeviceInfo>);
 
-enum class TextureFormat : uint8_t {
-    RGBA8_SRGB  = 0,
-    RGBA8_UNorm = 1,
-    RGBA16F     = 2,
-    RGBA32F     = 3,
-};
-
-enum class MipMode : uint8_t {
-    Generate = 0,
-    Single   = 1,
-};
-
 struct Texture2DCreateInfo {
     Extent2D              extent {};
-    Span<const std::byte> pixels {};
+    COM::Span<const std::byte> pixels {};
     TextureFormat         format = TextureFormat::RGBA8_SRGB;
     MipMode               mips   = MipMode::Generate;
 };
 
 struct TextureCubeCreateInfo {
-    Span<const std::byte> faces[6] {};
+    COM::Span<const std::byte> faces[6] {};
     uint32_t faceSize = 0;
 };
 struct EnvironmentRadianceInfo {
-    Span<const float> rgba {};
-    Span<const float> lightingRgba {};
-    Span<const std::array<float, 3>> diffuseSH {};
+    COM::Span<const float> rgba {};
+    COM::Span<const float> lightingRgba {};
+    COM::Span<const std::array<float, 3>> diffuseSH {};
     Extent2D extent {};
     uint64_t contentHash = 0;
     bool renderSkybox = false;
@@ -471,50 +460,6 @@ static_assert(std::is_standard_layout_v<TextureCubeCreateInfo> && std::is_trivia
 static_assert(std::is_standard_layout_v<EnvironmentRadianceInfo> && std::is_trivially_copyable_v<EnvironmentRadianceInfo>);
 static_assert(std::is_standard_layout_v<CaptureInfo> && std::is_trivially_copyable_v<CaptureInfo>);
 
-[[nodiscard]] constexpr auto BytesPerPixel(TextureFormat format) noexcept -> size_t {
-    switch (format) {
-        case TextureFormat::RGBA8_SRGB:
-        case TextureFormat::RGBA8_UNorm:
-            return 4u;
-        case TextureFormat::RGBA16F:
-            return 8u;
-        case TextureFormat::RGBA32F:
-            return 16u;
-    }
-    return 0u;
-}
-
-template <typename Elem>
-concept TexturePixelElement =
-    std::same_as<std::remove_cv_t<Elem>, std::byte> ||
-    std::same_as<std::remove_cv_t<Elem>, uint8_t>   ||
-    std::same_as<std::remove_cv_t<Elem>, uint16_t>  ||
-    std::same_as<std::remove_cv_t<Elem>, uint32_t>  ||
-    std::same_as<std::remove_cv_t<Elem>, float>     ||
-    std::same_as<std::remove_cv_t<Elem>, FVec4>;
-
-template <TexturePixelElement Elem>
-[[nodiscard]] consteval auto DefaultTextureFormat() noexcept -> TextureFormat {
-    using E = std::remove_cv_t<Elem>;
-    if constexpr (std::same_as<E, float> || std::same_as<E, FVec4>) return TextureFormat::RGBA32F;
-    if constexpr (std::same_as<E, uint16_t>)                        return TextureFormat::RGBA16F;
-    return TextureFormat::RGBA8_SRGB;
-}
-
-template <TexturePixelElement Elem>
-[[nodiscard]] constexpr auto TextureElementMatchesFormat(TextureFormat format) noexcept -> bool {
-    using E = std::remove_cv_t<Elem>;
-    if constexpr (std::same_as<E, std::byte>) {
-        return BytesPerPixel(format) != 0u;
-    } else if constexpr (std::same_as<E, uint8_t> || std::same_as<E, uint32_t>) {
-        return format == TextureFormat::RGBA8_SRGB || format == TextureFormat::RGBA8_UNorm;
-    } else if constexpr (std::same_as<E, uint16_t>) {
-        return format == TextureFormat::RGBA16F;
-    } else {
-        return format == TextureFormat::RGBA32F;
-    }
-}
-
 namespace TemplatedDetail {
 
 template <std::ranges::contiguous_range R>
@@ -524,15 +469,15 @@ template <std::ranges::contiguous_range R>
     const R&      pixels,
     TextureFormat format,
     MipMode       mips
-) noexcept -> Result<Texture2DCreateInfo> {
+) noexcept -> COM::Result<Texture2DCreateInfo> {
     using Elem = std::remove_cv_t<std::ranges::range_value_t<R>>;
     if (!TextureElementMatchesFormat<Elem>(format)) {
-        return Error::InvalidArgument;
+        return COM::Error::InvalidArgument;
     }
     const auto bytes = std::as_bytes(std::span {std::ranges::data(pixels), std::ranges::size(pixels)});
     return Texture2DCreateInfo {
         .extent = extent,
-        .pixels = Span<const std::byte>(bytes.data(), bytes.size()),
+        .pixels = COM::Span<const std::byte>(bytes.data(), bytes.size()),
         .format = format,
         .mips   = mips,
     };

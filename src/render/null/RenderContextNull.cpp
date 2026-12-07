@@ -406,9 +406,12 @@ auto RenderContext::ReleaseTarget(const PresentationTarget& target) noexcept -> 
     return {};
 }
 
-auto RenderContext::CreateRenderTexture(uint32_t width, uint32_t height, bool /*hdr*/) -> std::expected<TextureID, ErrorCode> {
-    if (width == 0 || height == 0) {
+auto RenderContext::CreateRenderTexture(Extent2D extent, TextureFormat format) -> std::expected<TextureID, ErrorCode> {
+    if (extent.width == 0 || extent.height == 0) {
         return TextureID {};
+    }
+    if (format != TextureFormat::RGBA8_UNorm && format != TextureFormat::RGBA16F) {
+        return std::unexpected(TextureDataError::UnsupportedFormat);
     }
     return _impl->AllocateTexture();
 }
@@ -419,25 +422,25 @@ void RenderContext::DestroyRenderTexture(TextureID handle) noexcept {
     }
 }
 
-auto RenderContext::CreateTexture(std::span<const std::byte> rgba, Extent2D extent, bool /*isSRGB*/, bool /*generateMips*/)
-    -> std::expected<TextureID, ErrorCode> {
-    if (rgba.empty() || extent.width == 0 || extent.height == 0) {
-        return TextureID {};
+auto RenderContext::CreateTexture(
+    Extent2D                   extent,
+    std::span<const std::byte> pixels,
+    TextureFormat              format,
+    MipMode                    mips
+) -> std::expected<TextureID, ErrorCode> {
+    if (mips != MipMode::Generate && mips != MipMode::Single) {
+        return std::unexpected(TextureDataError::InvalidPixels);
+    }
+    const size_t   bpp    = BytesPerPixel(format);
+    const uint64_t texels = static_cast<uint64_t>(extent.width) * extent.height;
+    if (bpp == 0u || texels == 0u || texels > SIZE_MAX / bpp || pixels.size() != static_cast<size_t>(texels) * bpp) {
+        return std::unexpected(TextureDataError::InvalidPixels);
     }
     return _impl->AllocateTexture();
 }
 
 auto RenderContext::CreateTextureCube(std::array<std::span<const std::byte>, 6> faces, uint32_t faceSize) -> std::expected<TextureID, ErrorCode> {
     if (faceSize == 0 || faces[0].empty()) {
-        return TextureID {};
-    }
-    return _impl->AllocateTexture();
-}
-
-auto RenderContext::CreateTextureHDR(
-    std::span<const std::byte> rgba16f, Extent2D extent, bool /*generateMips*/
-) -> std::expected<TextureID, ErrorCode> {
-    if (rgba16f.empty() || extent.width == 0 || extent.height == 0) {
         return TextureID {};
     }
     return _impl->AllocateTexture();

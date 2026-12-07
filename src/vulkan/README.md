@@ -426,7 +426,7 @@ MaterialBuildDesc materialDesc = {
     .metallic = 1.0f,
     .roughness = 0.5f
 };
-materialDesc.albedoMap = renderContext.CreateTexture(pixels, {width, height}).value(); // registered TextureID
+materialDesc.albedoMap = renderContext.CreateTexture({width, height}, pixels).value(); // registered TextureID
 Material material = renderContext.CreateMaterial(materialDesc).value();
 
 Mesh mesh = { .vertexBuffer = vbo, .vertexCount = vertices.size() };

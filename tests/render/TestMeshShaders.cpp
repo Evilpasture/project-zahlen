@@ -439,7 +439,7 @@ struct MeshShaderTestSuite {
 
             // Declared (not deduced) return: every path returns, so a missing
             // camera fails the test instead of flowing off the end (-Wreturn-type).
-            auto setupScene = [](ZHLN::COM::IEngine& engine) -> std::expected<void, ZHLN::Test::TestFailure> {
+            auto setupScene = [](ZHLN::IEngine& engine) -> std::expected<void, ZHLN::Test::TestFailure> {
                 auto& rc = *engine.Graphics();
 
                 // --- Determinism ---------------------------------------------
@@ -476,7 +476,7 @@ struct MeshShaderTestSuite {
             };
 
             constexpr float dt = 1.0f / 60.0f;
-            auto            capture = [&](ZHLN::COM::IEngine& engine, std::string_view path) -> Image {
+            auto            capture = [&](ZHLN::IEngine& engine, std::string_view path) -> Image {
                 for (uint32_t frame = 0; frame < 6; ++frame) {
                     engine.ProcessEvents();
                     (void) engine.Tick(dt);
@@ -650,7 +650,7 @@ struct MeshShaderTestSuite {
 
             // Declared (not deduced) return: every path returns, so a missing
             // camera fails the test instead of flowing off the end (-Wreturn-type).
-            auto setupCloseup = [](ZHLN::COM::IEngine& engine, const CloseupSubject& subject) -> std::expected<void, ZHLN::Test::TestFailure> {
+            auto setupCloseup = [](ZHLN::IEngine& engine, const CloseupSubject& subject) -> std::expected<void, ZHLN::Test::TestFailure> {
                 (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(engine, [&](auto& sceneCapture) {
                     sceneCapture.fullBright             = true;
                     sceneCapture.screenSpaceReflections = false;
@@ -689,7 +689,7 @@ struct MeshShaderTestSuite {
             };
 
             constexpr float dt = 1.0f / 60.0f;
-            auto capture = [&](ZHLN::COM::IEngine& engine, std::string_view path) -> Image {
+            auto capture = [&](ZHLN::IEngine& engine, std::string_view path) -> Image {
                 for (uint32_t f = 0; f < 6; ++f) {
                     engine.ProcessEvents();
                     (void) engine.Tick(dt);
@@ -814,7 +814,7 @@ struct MeshShaderTestSuite {
                 return {};
             }
 
-            auto setupBackplane = [](ZHLN::COM::IEngine& engine) -> bool {
+            auto setupBackplane = [](ZHLN::IEngine& engine) -> bool {
                 ZHLN::Test::Headless::DisableAA(engine);
                 auto& reg = *engine.Entities();
                 (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(engine, [&](auto& sceneCapture) {
@@ -829,7 +829,7 @@ struct MeshShaderTestSuite {
                 }));
 
                 auto&      rc       = *engine.Graphics();
-                const auto material = ZHLN::Test::Scene::MakeMat(rc, ZHLN::COM::MaterialConfig {
+                const auto material = ZHLN::Test::Scene::MakeMat(rc, ZHLN::MaterialConfig {
                     .baseColor = {0.9f, 0.1f, 0.1f, 1.0f}, .metallic = 0.0f, .roughness = 1.0f, .doubleSided = true
                 });
                 if (!ZHLN::Test::ExpectTrue(material.IsValid())) {
@@ -861,7 +861,7 @@ struct MeshShaderTestSuite {
                 return ZHLN::Test::ExpectTrue(part != nullptr && part->buffers.Valid());
             };
 
-            auto capture = [](ZHLN::COM::IEngine& engine, const char* path) -> Image { return ZHLN::Test::Headless::Capture(engine, path); };
+            auto capture = [](ZHLN::IEngine& engine, const char* path) -> Image { return ZHLN::Test::Headless::Capture(engine, path); };
 
             if (!setupBackplane(*vertexEngine)) {
                 return std::unexpected(MeshShaderTestError::DoubleSidedSetupFailed);

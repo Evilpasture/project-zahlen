@@ -37,7 +37,7 @@ constexpr AssetID kLightningClip = HashAssetID("vfx/lightning");
 // vocabulary, and the bytes cross the boundary once. HasClip() is asked on this
 // device rather than cached in a static, so a second engine in the same process
 // (tests, a second window) caches its own copy.
-void EnsureLightningClip(COM::IAssetFileProvider* files, COM::IAudioDevice* audio) noexcept {
+void EnsureLightningClip(IAssetFileProvider* files, IAudioDevice* audio) noexcept {
     if (audio == nullptr || files == nullptr || audio->HasClip(kLightningClip)) {
         return;
     }
@@ -66,7 +66,7 @@ struct System::Impl {
         BoltState       state;
     };
 
-    COM::Ref<COM::IEngine> engine;
+    COM::Ref<IEngine> engine;
     std::vector<Bolt>      bolts;
     uint64_t               cleanupToken    = 0;
     uint64_t               deviceLostToken = 0;
@@ -95,7 +95,7 @@ struct System::Impl {
             return;
         }
         if (cleanupToken == 0) {
-            if (auto lifecycle = COM::Ref<COM::IEntityLifecycle>::Adopt(engine->Query<COM::IEntityLifecycle>())) {
+            if (auto lifecycle = COM::Ref<IEntityLifecycle>::Adopt(engine->Query<IEntityLifecycle>())) {
                 if (const auto tok = lifecycle->AddCleanupCallback(&Impl::OnCleanupThunk, this); tok.HasValue()) {
                     cleanupToken = tok.Value();
                 }
@@ -115,7 +115,7 @@ struct System::Impl {
             return;
         }
         if (cleanupToken != 0) {
-            if (auto lifecycle = COM::Ref<COM::IEntityLifecycle>::Adopt(engine->Query<COM::IEntityLifecycle>())) {
+            if (auto lifecycle = COM::Ref<IEntityLifecycle>::Adopt(engine->Query<IEntityLifecycle>())) {
                 lifecycle->RemoveCleanupCallback(cleanupToken);
             }
             cleanupToken = 0;
@@ -160,8 +160,8 @@ struct System::Impl {
         drawBuffers.vertexCount = bolt.state.visibleVertices;
         if (auto* shell = entities.Get<Components::MeshComponent>(bolt.entity))
             shell->buffers = drawBuffers;
-        COM::MaterialConfig cfg = graphics.GetMaterial(bolt.materialID).ValueOr(COM::MaterialConfig {
-            .alphaMode   = COM::AlphaMode::Additive,
+        MaterialConfig cfg = graphics.GetMaterial(bolt.materialID).ValueOr(MaterialConfig {
+            .alphaMode   = AlphaMode::Additive,
             .doubleSided = true,
         });
         float intensity = bolt.state.phase == Phase::SteppedLeader ? 15 : bolt.state.flashLuminance * bolt.config.emissiveIntensity;
@@ -215,14 +215,14 @@ auto System::operator=(System&& other) noexcept -> System& {
     return *this;
 }
 
-void System::Start(COM::IEngine& engine, COM::IAssetFileProvider* files) {
+void System::Start(IEngine& engine, IAssetFileProvider* files) {
     if (!_impl)
         _impl = std::make_unique<Impl>();
     if (_impl->engine.Get() == &engine)
         return;
     _impl->DetachHooks();
     Clear();
-    _impl->engine = COM::Ref<COM::IEngine>(&engine);
+    _impl->engine = COM::Ref<IEngine>(&engine);
     _impl->AttachHooks();
     // First-use VFS reads belong here, not inside BeforeRender, and they go
     // through the host's provider: the engine has no file surface to offer.
@@ -283,7 +283,7 @@ auto System::Spawn(FVec3 cloud, FVec3 ground, FVec3 camera, const ConfigInfo& cf
     return entity;
 }
 
-auto System::BeforeRender(COM::IEngine& engine, float dt) -> std::expected<void, COM::Error> {
+auto System::BeforeRender(IEngine& engine, float dt) -> std::expected<void, COM::Error> {
     if (!_impl || _impl->engine.Get() != &engine || !std::isfinite(dt) || dt < 0 || dt > 60)
         return std::unexpected(COM::Error::InvalidArgument);
     auto& entities = *engine.Entities();
@@ -369,7 +369,7 @@ void System::Clear() {
     _impl->bolts.clear();
 }
 
-void System::Stop(COM::IEngine&) {
+void System::Stop(IEngine&) {
     if (_impl) {
         _impl->DetachHooks();
     }

@@ -163,7 +163,7 @@ struct RTRPBRReflectionTestSuite {
         });
     }
 
-    static void DisableAAAndFreeCam(ZHLN::COM::IEngine& engine) {
+    static void DisableAAAndFreeCam(ZHLN::IEngine& engine) {
         auto& reg = *engine.Entities();
         for (const ZHLN::Entity e: reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>()) {
             (void)e;
@@ -172,7 +172,7 @@ struct RTRPBRReflectionTestSuite {
         engine.Graphics()->ApplySettings(ZHLN::AAState {.mode = ZHLN::AAMode::None});
     }
 
-    static void SetReflectionFlags(ZHLN::COM::IEngine& engine, int enableSSR, int enableRTR) {
+    static void SetReflectionFlags(ZHLN::IEngine& engine, int enableSSR, int enableRTR) {
         (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(engine, [&](auto& sceneCapture) {
             sceneCapture.fullBright             = false;
             sceneCapture.screenSpaceReflections = enableSSR;
@@ -187,7 +187,7 @@ struct RTRPBRReflectionTestSuite {
         }));
     }
 
-    static void PlaceSunAndCamera(ZHLN::COM::IEngine& engine) {
+    static void PlaceSunAndCamera(ZHLN::IEngine& engine) {
         auto& reg = *engine.Entities();
         // Intensity 0: LightingSystem falls back to a 180-nit default sun if
         // no Sun exists, which floods dielectric albedo and hides F0 tint.
@@ -211,22 +211,22 @@ struct RTRPBRReflectionTestSuite {
         }
     }
 
-    static auto MakeMat(ZHLN::COM::IEngine& engine, float metallic, float roughness, ZHLN::FVec4 base, ZHLN::FVec4 emissive = ZHLN::FVec4 {0.0f, 0.0f, 0.0f, 1.0f})
+    static auto MakeMat(ZHLN::IEngine& engine, float metallic, float roughness, ZHLN::FVec4 base, ZHLN::FVec4 emissive = ZHLN::FVec4 {0.0f, 0.0f, 0.0f, 1.0f})
         -> std::expected<ZHLN::MaterialID, ZHLN::Test::TestFailure> {
         const auto mat = ZHLN::Test::Scene::MakeMat(engine, base, roughness, metallic, emissive.XYZ());
         if (!mat) return std::unexpected(RTRPBRError::MaterialCreationFailed);
         return mat;
     }
 
-    static ZHLN::Entity SpawnMirror(ZHLN::COM::IEngine& engine, ZHLN::MaterialID mat) {
+    static ZHLN::Entity SpawnMirror(ZHLN::IEngine& engine, ZHLN::MaterialID mat) {
         return ZHLN::Test::Scene::AddFloor(engine, 16.0f, {0.85f, 0.85f, 0.88f, 1.0f}, mat);
     }
 
-    static ZHLN::Entity SpawnEmitter(ZHLN::COM::IEngine& engine, ZHLN::MaterialID mat, float x = 0.0f) {
+    static ZHLN::Entity SpawnEmitter(ZHLN::IEngine& engine, ZHLN::MaterialID mat, float x = 0.0f) {
         return ZHLN::Test::Scene::AddBox(engine, {2.4f, 1.1f, 0.12f}, {x, 3.2, -1.2}, mat);
     }
 
-    static bool TickFrames(ZHLN::COM::IEngine& engine, uint32_t frames, uint32_t lostBefore) {
+    static bool TickFrames(ZHLN::IEngine& engine, uint32_t frames, uint32_t lostBefore) {
         constexpr float dt = 1.0f / 60.0f;
         for (uint32_t i = 0; i < frames; ++i) {
             engine.ProcessEvents();
@@ -239,7 +239,7 @@ struct RTRPBRReflectionTestSuite {
         return true;
     }
 
-    static auto Capture(ZHLN::COM::IEngine& engine, std::string_view path) -> RgbImage {
+    static auto Capture(ZHLN::IEngine& engine, std::string_view path) -> RgbImage {
         return ZHLN::Test::Headless::Capture(engine, path);
     }
 

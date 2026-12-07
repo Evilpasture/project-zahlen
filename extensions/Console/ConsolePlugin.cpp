@@ -34,18 +34,18 @@ namespace {
 
 using namespace ZHLN;
 
-class ConsolePlugin final : public COM::Implements<ConsolePlugin, COM::IAppLayer> {
+class ConsolePlugin final : public COM::Implements<ConsolePlugin, IAppLayer> {
   public:
     explicit ConsolePlugin(Console::PluginConfig config) noexcept
         : _config(std::move(config)) {}
 
-    auto OnStart(COM::IEngine*) noexcept -> COM::Result<void> override {
+    auto OnStart(IEngine*) noexcept -> COM::Result<void> override {
         // GameConsole is default-constructed as a member; no engine state to
         // acquire. The host writes entries and reads history directly.
         return COM::Success;
     }
 
-    auto OnTick(COM::IEngine* engine, float) noexcept -> COM::Result<void> override {
+    auto OnTick(IEngine* engine, float) noexcept -> COM::Result<void> override {
         if (engine == nullptr) {
             return COM::Error::NullArgument;
         }
@@ -58,15 +58,15 @@ class ConsolePlugin final : public COM::Implements<ConsolePlugin, COM::IAppLayer
         return COM::Success;
     }
 
-    auto OnBeforeRender(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnBeforeRender(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    void OnStop(COM::IEngine*) noexcept override {}
+    void OnStop(IEngine*) noexcept override {}
 
   private:
     GameConsole        _console {};

@@ -21,7 +21,7 @@ namespace ZHLN::Interaction {
 
 namespace {
 
-void PostBeep(COM::IAudioDevice* audio, float volume, float frequency, float duration) noexcept {
+void PostBeep(IAudioDevice* audio, float volume, float frequency, float duration) noexcept {
     if (audio != nullptr && audio->Initialized()) {
         audio->PostEvent(AudioEvent {
             .type     = AudioEventType::ProceduralBeep,
@@ -71,12 +71,12 @@ constexpr float kMinLinearTravel     = 0.5f;
     return flags;
 }
 
-[[nodiscard]] auto HalfExtentsOf(const COM::IEntities& entities, Entity e) noexcept -> FVec3 {
+[[nodiscard]] auto HalfExtentsOf(const IEntities& entities, Entity e) noexcept -> FVec3 {
     const auto* source = entities.Get<Components::SceneSourceComponent>(e);
     return source != nullptr ? FVec3 {source->halfExtents} : FVec3::Zero();
 }
 
-void AttachOutputs(COM::IEntities& entities, Entity e, const std::vector<BSP::EntityOutput>& outputs) {
+void AttachOutputs(IEntities& entities, Entity e, const std::vector<BSP::EntityOutput>& outputs) {
     if (outputs.empty()) {
         return;
     }
@@ -96,7 +96,7 @@ void AttachOutputs(COM::IEntities& entities, Entity e, const std::vector<BSP::En
     }
 }
 
-void AttachDoor(COM::IEntities& entities, const BSP::EntityRecord& record, const BSP::ImportOptions& options,
+void AttachDoor(IEntities& entities, const BSP::EntityRecord& record, const BSP::ImportOptions& options,
                 bool hasTransform, FVec3 initialPos, Quat initialRot) {
     const bool      rotating = record.kind == BSP::InteractiveKind::DoorRotating;
     const DoorFlags flags    = DoorFlagsFrom(*record.door, rotating);
@@ -168,7 +168,7 @@ void AttachDoor(COM::IEntities& entities, const BSP::EntityRecord& record, const
     });
 }
 
-void AttachButton(COM::IEntities& entities, const BSP::EntityRecord& record, const BSP::ImportOptions& options,
+void AttachButton(IEntities& entities, const BSP::EntityRecord& record, const BSP::ImportOptions& options,
                   bool hasTransform, FVec3 initialPos) {
     const ButtonFlags flags = ButtonFlagsFrom(*record.button);
     const float       speed = record.speed.value_or(kDefaultButtonSpeed);
@@ -201,7 +201,7 @@ void AttachButton(COM::IEntities& entities, const BSP::EntityRecord& record, con
     });
 }
 
-void AttachTrigger(COM::IEntities& entities, const BSP::EntityRecord& record) {
+void AttachTrigger(IEntities& entities, const BSP::EntityRecord& record) {
     const float        wait   = record.wait.value_or(kDefaultTriggerWait);
     const TriggerFlags flags  = TriggerFlagsFrom(record.kind);
     const FVec3        half   = HalfExtentsOf(entities, record.entity);
@@ -221,8 +221,8 @@ void AttachTrigger(COM::IEntities& entities, const BSP::EntityRecord& record) {
 
 } // namespace
 
-void FireEntityInput(COM::IEntities& entities, Entity entity, std::string_view input, std::string_view parameter,
-                     COM::IAudioDevice* audio) {
+void FireEntityInput(IEntities& entities, Entity entity, std::string_view input, std::string_view parameter,
+                     IAudioDevice* audio) {
     std::string_view label = "<unnamed>";
     if (const auto* nameComp = entities.Get<Components::NameComponent>(entity)) {
         label = std::string_view(nameComp->name);
@@ -322,8 +322,8 @@ void FireEntityInput(COM::IEntities& entities, Entity entity, std::string_view i
     // carries it and the script layer dispatches it, this function does not.
 }
 
-void FireEntityInput(COM::IEntities& entities, std::string_view targetname, std::string_view input,
-                     std::string_view parameter, COM::IAudioDevice* audio) {
+void FireEntityInput(IEntities& entities, std::string_view targetname, std::string_view input,
+                     std::string_view parameter, IAudioDevice* audio) {
     if (targetname.empty()) {
         return;
     }
@@ -338,7 +338,7 @@ void FireEntityInput(COM::IEntities& entities, std::string_view targetname, std:
     }
 }
 
-uint32_t FireEntityOutputs(COM::IEntities& entities, Entity entity, std::string_view event, COM::IAudioDevice* audio) {
+uint32_t FireEntityOutputs(IEntities& entities, Entity entity, std::string_view event, IAudioDevice* audio) {
     auto* conn = entities.Get<EntityConnectionComponent>(entity);
     if (conn == nullptr) {
         return 0;
@@ -369,7 +369,7 @@ uint32_t FireEntityOutputs(COM::IEntities& entities, Entity entity, std::string_
     return fired;
 }
 
-void InitializeBSPEntities(COM::IEntities& entities, const BSP::Map& map, const Scene::Instance& /*instance*/,
+void InitializeBSPEntities(IEntities& entities, const BSP::Map& map, const Scene::Instance& /*instance*/,
                            const BSP::ImportOptions& options) {
     const auto records = BSP::DescribeInteractiveEntities(entities, map, options);
     for (const BSP::EntityRecord& record : records) {
@@ -425,7 +425,7 @@ void InitializeBSPEntities(COM::IEntities& entities, const BSP::Map& map, const 
     }
 }
 
-void InitializeBSPEntities(COM::IEngine& engine, const BSP::Map& map, const Scene::Instance& instance,
+void InitializeBSPEntities(IEngine& engine, const BSP::Map& map, const Scene::Instance& instance,
                            const BSP::ImportOptions& options) {
     if (auto* entities = engine.Entities()) {
         InitializeBSPEntities(*entities, map, instance, options);

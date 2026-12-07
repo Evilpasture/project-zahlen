@@ -648,9 +648,9 @@ auto Engine::FramePending() const noexcept -> bool {
 auto Engine::AdvanceFrame(float dt) -> std::expected<void, ErrorCode> {
     using Stage = EngineImpl::FrameStage;
     if (_impl->frameStage != Stage::Idle)
-        return std::unexpected(COM::FramePipelineError::FrameInProgress);
+        return std::unexpected(FramePipelineError::FrameInProgress);
     if (!std::isfinite(dt) || dt < 0.0f)
-        return std::unexpected(COM::FramePipelineError::InvalidDeltaTime);
+        return std::unexpected(FramePipelineError::InvalidDeltaTime);
     EnsureFramePlan();
     // Freeze the composition across both halves. Installation affects a later
     // frame; indices cannot drift while the host owns the staging interval.
@@ -685,7 +685,7 @@ auto Engine::AdvanceFrame(float dt) -> std::expected<void, ErrorCode> {
 auto Engine::FinishFrame() -> std::expected<void, ErrorCode> {
     using Stage = EngineImpl::FrameStage;
     if (!FramePending())
-        return std::unexpected(COM::FramePipelineError::NoPendingFrame);
+        return std::unexpected(FramePipelineError::NoPendingFrame);
     _impl->frameStage = Stage::Rendering;
     auto& bus         = _impl->world->GetEventBus();
     bus.SetSwapBlocked(true);
@@ -701,7 +701,7 @@ auto Engine::FinishFrame() -> std::expected<void, ErrorCode> {
 auto Engine::CancelFrame() -> std::expected<void, ErrorCode> {
     using Stage = EngineImpl::FrameStage;
     if (!FramePending())
-        return std::unexpected(COM::FramePipelineError::NoPendingFrame);
+        return std::unexpected(FramePipelineError::NoPendingFrame);
     // Simulation is consumed, but no image will be presented. Preserve the
     // last presented transform/camera history for the next rendered frame.
     _impl->poseUploads.Clear(); // consumed simulation must not retain unpublished palettes

@@ -77,7 +77,7 @@ struct MeanRgb {
     return std::max({std::abs(a.r - b.r), std::abs(a.g - b.g), std::abs(a.b - b.b)});
 }
 
-void ConfigureUnlitCapture(ZHLN::COM::IEngine& engine) {
+void ConfigureUnlitCapture(ZHLN::IEngine& engine) {
     // An unlit capture needs no AA, no SSR, no ray-traced pass, flat exposure and
     // no vignette/glow/bloom, and names each of them rather than inheriting a
     // default. fullBright stays off on purpose -- it bypasses all shading and so
@@ -108,7 +108,7 @@ void ConfigureUnlitCapture(ZHLN::COM::IEngine& engine) {
 // rendered pixels equal the materials' base colors exactly: the shader
 // multiplies albedo x baseColor x vertex color, and unlit has no albedo map.
 // Meshlets and the BLAS mirror MeshBuilder so every draw path stays valid.
-[[nodiscard]] auto UploadChamferedMesh(ZHLN::COM::IGraphicsDevice& rc) -> ZHLN::MeshBuffers {
+[[nodiscard]] auto UploadChamferedMesh(ZHLN::IGraphicsDevice& rc) -> ZHLN::MeshBuffers {
     const auto box = ZHLN::Test::GltfFixtures::BuildChamferedBox();
     std::vector<ZHLN::VertexPosition>     positions;
     std::vector<ZHLN::VertexTangentFrame> frames;
@@ -178,7 +178,7 @@ struct ChamferBinding {
     ZHLN::MeshBuffers     mesh {};
 };
 
-auto SpawnUnlitChamfer(ZHLN::COM::IEngine& engine, float x, const ZHLN::COM::MaterialConfig& material) -> ChamferBinding {
+auto SpawnUnlitChamfer(ZHLN::IEngine& engine, float x, const ZHLN::MaterialConfig& material) -> ChamferBinding {
     auto& rc = *engine.Graphics();
     auto& reg = *engine.Entities();
     const ZHLN::MeshBuffers mesh = UploadChamferedMesh(rc);
@@ -238,8 +238,8 @@ struct UnlitMaterialsTestSuite {
             ConfigureUnlitCapture(*engine);
 
             auto& rc = *engine->Graphics();
-            const auto orangeMat = ZHLN::COM::MaterialConfig::Unlit({1.0f, 0.21763764f, 0.0f, 1.0f});
-            const auto blueMat   = ZHLN::COM::MaterialConfig::Unlit({0.0f, 0.21763764f, 1.0f, 1.0f});
+            const auto orangeMat = ZHLN::MaterialConfig::Unlit({1.0f, 0.21763764f, 0.0f, 1.0f});
+            const auto blueMat   = ZHLN::MaterialConfig::Unlit({0.0f, 0.21763764f, 1.0f, 1.0f});
             std::array<ChamferBinding, 2> chamfers {};
             ZHLN::defer cleanupChamfers([&] {
                 engine->ClearScene();
@@ -266,8 +266,8 @@ struct UnlitMaterialsTestSuite {
             );
             const auto controlMaterial = ZHLN::Test::Scene::MakeMat(
                 *engine->Graphics(),
-                ZHLN::COM::MaterialConfig {.baseColor = {0.5f, 0.5f, 0.5f, 1.0f}, .metallic = 0.0f, .roughness = 1.0f},
-                ZHLN::COM::Material::Anisotropy {.anisotropyStrength = 1.0f}
+                ZHLN::MaterialConfig {.baseColor = {0.5f, 0.5f, 0.5f, 1.0f}, .metallic = 0.0f, .roughness = 1.0f},
+                ZHLN::Material::Anisotropy {.anisotropyStrength = 1.0f}
             );
             if (!controlMaterial) return std::unexpected(UnlitMaterialError::MaterialCreationFailed);
             ZHLN::Test::Scene::AddBox(*engine, {0.45f, 0.45f, 0.45f}, {0.0, -1.6, 0.0}, controlMaterial);
@@ -338,18 +338,18 @@ struct UnlitMaterialsTestSuite {
             });
 
             const auto wall  = ZHLN::Test::Scene::MakeMat(rc, {0.0f, 0.0f, 0.0f, 1.0f}, 1.0f, 0.0f, {0.8f, 0.0f, 0.0f});
-            const auto mask  = ZHLN::Test::Scene::MakeMat(rc, ZHLN::COM::MaterialConfig {
+            const auto mask  = ZHLN::Test::Scene::MakeMat(rc, ZHLN::MaterialConfig {
                 .baseColor   = {0.0f, 1.0f, 1.0f, 1.0f},
                 .alphaCutoff = 0.5f,
                 .albedoMap   = texture,
-                .alphaMode   = ZHLN::COM::AlphaMode::Mask,
+                .alphaMode   = ZHLN::AlphaMode::Mask,
                 .doubleSided = true,
                 .unlit       = true
             });
-            const auto blend = ZHLN::Test::Scene::MakeMat(rc, ZHLN::COM::MaterialConfig {
+            const auto blend = ZHLN::Test::Scene::MakeMat(rc, ZHLN::MaterialConfig {
                 .baseColor   = {0.0f, 1.0f, 1.0f, 0.5f},
                 .albedoMap   = texture,
-                .alphaMode   = ZHLN::COM::AlphaMode::Blend,
+                .alphaMode   = ZHLN::AlphaMode::Blend,
                 .doubleSided = true,
                 .unlit       = true
             });

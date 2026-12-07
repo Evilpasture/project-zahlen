@@ -221,7 +221,7 @@ struct Client::Impl {
     // One message in, one batch out: the type it applied, or the miss that
     // stopped it. The caller merges these into the poll's ledger, so a message
     // that fails no longer decides for every message behind it.
-    auto ApplyMessage(COM::IEntities& entities, const MessageEnvelope& envelope, Channel channel) -> MessageBatch {
+    auto ApplyMessage(IEntities& entities, const MessageEnvelope& envelope, Channel channel) -> MessageBatch {
         MessageBatch applied;
         const auto   record = [&applied, &envelope, channel](const std::expected<void, Error>& outcome) {
             if (outcome) {
@@ -251,7 +251,7 @@ struct Client::Impl {
     // failure -- the socket is closed, nothing after it can be trusted -- so the
     // error comes back as the return value, and `nullopt` when the stream is
     // healthy. What each individual message did is the ledger's business.
-    auto PumpTcp(COM::IEntities& entities, MessageBatch& ledger) -> std::optional<Error> {
+    auto PumpTcp(IEntities& entities, MessageBatch& ledger) -> std::optional<Error> {
         uint8_t chunk[RECV_CHUNK_BYTES];
         while (true) {
             const RecvResult received = RecvSome(tcpSocket, std::span<uint8_t>(chunk));
@@ -305,7 +305,7 @@ struct Client::Impl {
         return {};
     }
 
-    auto PumpUdp(COM::IEntities& entities, MessageBatch& ledger) -> std::optional<Error> {
+    auto PumpUdp(IEntities& entities, MessageBatch& ledger) -> std::optional<Error> {
         if (!udpSocket.IsOpen()) {
             return {};
         }
@@ -450,7 +450,7 @@ void Client::Disconnect() noexcept {
     _impl->CloseSockets();
 }
 
-auto Client::PollEvents(COM::IEntities& entities) noexcept -> std::expected<void, Error> {
+auto Client::PollEvents(IEntities& entities) noexcept -> std::expected<void, Error> {
     if (!_impl->isConnected || !_impl->tcpSocket.IsOpen()) {
         return {};
     }
@@ -488,7 +488,7 @@ auto Client::PollEvents(COM::IEntities& entities) noexcept -> std::expected<void
     return {};
 }
 
-auto Client::PollEvents(COM::IEngine& engine) noexcept -> std::expected<void, Error> {
+auto Client::PollEvents(IEngine& engine) noexcept -> std::expected<void, Error> {
     auto* entities = engine.Entities();
     if (!entities) {
         return std::unexpected(Error::ReplicationFailed);

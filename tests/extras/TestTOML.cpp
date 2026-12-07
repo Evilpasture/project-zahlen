@@ -668,8 +668,8 @@ onClickAction = "editor.save_scene"
             // The one thing a registry cannot answer is a material's colour:
             // that lives in the material table. Extract asks for a lookup rather
             // than a RenderContext, so this supplies one directly -- no device.
-            std::unordered_map<ZHLN::MaterialID, ZHLN::COM::MaterialConfig> materials;
-            ZHLN::COM::MaterialConfig                                       boxMaterial {};
+            std::unordered_map<ZHLN::MaterialID, ZHLN::MaterialConfig> materials;
+            ZHLN::MaterialConfig                                       boxMaterial {};
             boxMaterial.baseColor           = {0.1f, 0.6f, 0.95f, 1.0f};
             boxMaterial.emissive.x          = 80.0f;
             materials[ZHLN::MaterialID {2}] = boxMaterial;
@@ -677,10 +677,10 @@ onClickAction = "editor.save_scene"
             const auto scene = ZHLN::Scene::Extract(
                 camera, gfx, registry,
                 ZHLN::Scene::MaterialLookup {
-                    .userdata = &materials, .find = [](const void* userdata, ZHLN::MaterialID id) -> std::optional<ZHLN::COM::MaterialConfig> {
-                        const auto& table = *static_cast<const std::unordered_map<ZHLN::MaterialID, ZHLN::COM::MaterialConfig>*>(userdata);
+                    .userdata = &materials, .find = [](const void* userdata, ZHLN::MaterialID id) -> std::optional<ZHLN::MaterialConfig> {
+                        const auto& table = *static_cast<const std::unordered_map<ZHLN::MaterialID, ZHLN::MaterialConfig>*>(userdata);
                         const auto  hit   = table.find(id);
-                        return hit == table.end() ? std::nullopt : std::optional<ZHLN::COM::MaterialConfig> {hit->second};
+                        return hit == table.end() ? std::nullopt : std::optional<ZHLN::MaterialConfig> {hit->second};
                     }
                 }
             );

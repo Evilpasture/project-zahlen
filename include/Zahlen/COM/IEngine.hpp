@@ -20,7 +20,7 @@
 #include <expected>
 #include <vector>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 
 // Forward declarations, not includes: IEngine is included by nearly every
 // consumer and the logging interface brings the format surface with it. A
@@ -44,14 +44,14 @@ struct IServiceRegistry;
 struct ISystemScheduler;
 struct IEventBus;
 
-struct IEngine: IObject {
+struct IEngine: COM::IObject {
     [[nodiscard]] virtual bool IsRunning() const noexcept = 0;
     virtual void               ProcessEvents() noexcept   = 0;
     // Asks the platform host to close. IsRunning() reports false from the
     // next ProcessEvents(); nothing else a consumer can call ever made it
     // false, so without this no COM-driven loop could terminate.
     virtual void         RequestClose() noexcept = 0;
-    virtual Result<void> Tick(float dt) noexcept = 0;
+    virtual COM::Result<void> Tick(float dt) noexcept = 0;
     virtual void         ClearScene() noexcept   = 0;
 
     // Borrowed, not retained. Verifies BOTH InterfaceIdOf<Iface>() and the
@@ -60,7 +60,7 @@ struct IEngine: IObject {
     // count. Returns nullptr if the interface is unsupported or its ABI
     // contract has drifted. Must not be Released; use Query<T>() / Ref<T>::As()
     // when you need an independent owning reference.
-    [[nodiscard]] virtual void* Borrow(InterfaceID id, uint64_t contractHash) noexcept = 0;
+    [[nodiscard]] virtual void* Borrow(COM::InterfaceID id, uint64_t contractHash) noexcept = 0;
 
     template <typename Iface>
     [[nodiscard]] auto Borrow() noexcept -> Iface* {
@@ -68,7 +68,7 @@ struct IEngine: IObject {
             requires { sizeof(Iface); },
             "Include the subsystem COM header before borrowing this interface."
         );
-        return static_cast<Iface*>(Borrow(InterfaceIdOf<Iface>(), ContractHashOf<Iface>()));
+        return static_cast<Iface*>(Borrow(COM::InterfaceIdOf<Iface>(), COM::ContractHashOf<Iface>()));
     }
 
     // Deferred-lookup inline accessors preserve IEngine.hpp's minimal forward
@@ -156,13 +156,13 @@ struct IEngine: IObject {
     // Explicit, synchronous renderer recreation between frames (also useful
     // for controlled resets). CPU scene state survives. Host assets must poll
     // DeviceGeneration and re-upload before ticking/rendering their next frame.
-    virtual Result<void> RecreateGraphicsDevice() noexcept = 0;
+    virtual COM::Result<void> RecreateGraphicsDevice() noexcept = 0;
 
     // Registration tokens belong to this engine. Null callbacks are rejected;
     // unknown/zero tokens are inert on removal. Callbacks run on the recovery
     // caller's thread. Registrations added during notification wait until the
     // next recovery; removals take effect before any later callback runs.
-    virtual Result<uint64_t> AddDeviceLostCallback(void (*callback)(void*), void* userdata) noexcept = 0;
+    virtual COM::Result<uint64_t> AddDeviceLostCallback(void (*callback)(void*), void* userdata) noexcept = 0;
     virtual void             RemoveDeviceLostCallback(uint64_t token) noexcept                       = 0;
 
     // --- windows -----------------------------------------------------------
@@ -175,14 +175,14 @@ struct IEngine: IObject {
 
     // Returns a refcounted view over all active window IDs in window order
     // (primary first).
-    [[nodiscard]] virtual IArrayView<WindowID>* ListWindows() const noexcept = 0;
+    [[nodiscard]] virtual COM::IArrayView<WindowID>* ListWindows() const noexcept = 0;
 
-    [[nodiscard]] auto WindowsView() const noexcept -> Ref<IArrayView<WindowID>> {
-        return AdoptArrayView<WindowID>(ListWindows());
+    [[nodiscard]] auto WindowsView() const noexcept -> COM::Ref<COM::IArrayView<WindowID>> {
+        return COM::AdoptArrayView<WindowID>(ListWindows());
     }
 
     [[nodiscard]] auto Windows() const -> std::vector<WindowID> {
-        return CollectArrayView<WindowID>(ListWindows());
+        return COM::CollectArrayView<WindowID>(ListWindows());
     }
 
     // The drawable extent of a window. A zero extent means the window is
@@ -193,7 +193,7 @@ struct IEngine: IObject {
     // decide whether its own input belongs to this window.
     [[nodiscard]] virtual bool IsWindowFocused(WindowID window) const noexcept = 0;
 
-    virtual Result<WindowID>         AddWindow(const ChainInNode* windowChain) noexcept       = 0;
+    virtual COM::Result<WindowID>         AddWindow(const COM::ChainInNode* windowChain) noexcept       = 0;
     virtual void                     RemoveWindow(WindowID window) noexcept                   = 0;
     [[nodiscard]] virtual bool       IsWindowRunning(WindowID window) const noexcept          = 0;
     virtual void                     CloseWindow(WindowID window) noexcept                    = 0;
@@ -202,12 +202,12 @@ struct IEngine: IObject {
     [[nodiscard]] virtual CursorMode GetCursorMode(WindowID window) const noexcept            = 0;
     virtual void                     CaptureMouse(WindowID window, bool captured) noexcept    = 0;
     [[nodiscard]] virtual bool       IsMouseCaptured(WindowID window) const noexcept          = 0;
-    virtual Result<void>             SetClipboardText(StringView text) noexcept               = 0;
+    virtual COM::Result<void>             SetClipboardText(COM::StringView text) noexcept               = 0;
     // Exact UTF-8 bytes, no trailing NUL.
-    [[nodiscard]] virtual Result<IArrayView<char>*> ReadClipboardText() const noexcept = 0;
+    [[nodiscard]] virtual COM::Result<COM::IArrayView<char>*> ReadClipboardText() const noexcept = 0;
 
-    [[nodiscard]] auto ClipboardText() const -> std::expected<std::string, Error> {
-        return CollectStringView(ReadClipboardText());
+    [[nodiscard]] auto ClipboardText() const -> std::expected<std::string, COM::Error> {
+        return COM::CollectStringView(ReadClipboardText());
     }
     // Views and their nested spans live only during callback. Null clears it;
     // unknown or closed window handles are ignored.
@@ -218,19 +218,19 @@ struct IEngine: IObject {
     [[nodiscard]] virtual HostInputInfo ReadHostInput(WindowID window, bool consume) noexcept = 0;
     // Supported chain: UISubmitInfo. Validates and copies all geometry now;
     // closed/headless windows are ignored and malformed buffers assert in dev.
-    virtual void SubmitUI(WindowID window, const ChainInNode* uiChain) noexcept = 0;
+    virtual void SubmitUI(WindowID window, const COM::ChainInNode* uiChain) noexcept = 0;
 
-    auto AddWindow(const WindowCreateInfo& info) noexcept -> Result<WindowID> {
-        return AddWindow(InChain(info));
+    auto AddWindow(const WindowCreateInfo& info) noexcept -> COM::Result<WindowID> {
+        return AddWindow(COM::InChain(info));
     }
     void SubmitUI(WindowID window, const UISubmitInfo& info) noexcept {
-        SubmitUI(window, InChain(info));
+        SubmitUI(window, COM::InChain(info));
     }
 
   protected:
     ~IEngine() = default;
 };
 
-static_assert(AuditInterfaceABI<IEngine>(), "IEngine violates the COM ABI rules.");
+static_assert(COM::AuditInterfaceABI<IEngine>(), "IEngine violates the COM ABI rules.");
 
-} // namespace ZHLN::COM
+} // namespace ZHLN

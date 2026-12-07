@@ -52,7 +52,7 @@ initialization. ZHLN_BENCH_ENTITIES and ZHLN_BENCH_TICKS are unchanged.
 
 ## Host-owned viewer
 
-Viewer accepts COM::IEngine and draws panels into the host's active
+Viewer accepts IEngine and draws panels into the host's active
 GUI::Frame. The host owns context, atlas lifetime, input, BeginFrame, End and
 SubmitUI. No Run/UI callback inversion or hidden UI compositor is installed.
 SetFontAtlas borrows a host-owned atlas until replaced/destruction, or null uses

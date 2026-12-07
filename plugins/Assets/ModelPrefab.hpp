@@ -105,7 +105,7 @@ struct MorphDeltaRange {
 // handles on destruction or replacement only when the engine is still on the
 // matching device generation (preventing ABA hazards after device loss).
 struct PrefabGPUOwnership {
-    COM::IEngine*                engine           = nullptr;
+    IEngine*                engine           = nullptr;
     uint64_t                     deviceGeneration = 0;
     bool                         ready            = false;
     std::vector<BufferID>        buffers;
@@ -146,7 +146,7 @@ struct PrefabGPUOwnership {
 
     void Release(std::span<const uint32_t> keepMorphOffsets = {}) noexcept {
         if (IsLive()) {
-            if (COM::IGraphicsDevice* graphics = engine->Graphics(); graphics != nullptr) {
+            if (IGraphicsDevice* graphics = engine->Graphics(); graphics != nullptr) {
                 for (const MaterialID mat: materials) {
                     graphics->UnregisterMaterial(mat);
                 }
@@ -251,7 +251,7 @@ struct ModelPrefab {
     // material ownership from `parts` once (on commit or replacement). Callers
     // transferring replacement handles must move out the prior `gpu` first if
     // morph offsets are preserved across the swap.
-    void RebuildPrimitiveOwnership(COM::IEngine& ownerEngine, uint64_t generation) {
+    void RebuildPrimitiveOwnership(IEngine& ownerEngine, uint64_t generation) {
         primitives.clear();
         PrefabGPUOwnership next {};
         next.engine           = &ownerEngine;

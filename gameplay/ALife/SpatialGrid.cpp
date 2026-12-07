@@ -26,7 +26,7 @@ auto SpatialGrid::GetCellIndex(DVec3 pos) const noexcept -> int32_t {
     return (gz * static_cast<int32_t>(_width)) + gx;
 }
 
-void SpatialGrid::UpdateEntity(COM::IEntities& entities, Entity handle, DVec3 old_pos) {
+void SpatialGrid::UpdateEntity(IEntities& entities, Entity handle, DVec3 old_pos) {
     auto* comp = entities.Get<ALifeComponent>(handle);
     if (comp == nullptr) return;
     if (comp->self_entity == Entity {}) comp->self_entity = handle;
@@ -55,7 +55,7 @@ void SpatialGrid::UpdateEntity(COM::IEntities& entities, Entity handle, DVec3 ol
     }
 }
 
-void SpatialGrid::RemoveEntity(COM::IEntities& entities, Entity handle) {
+void SpatialGrid::RemoveEntity(IEntities& entities, Entity handle) {
     auto* comp = entities.Get<ALifeComponent>(handle);
     if (comp == nullptr) return;
 
@@ -75,7 +75,7 @@ void SpatialGrid::RemoveEntity(COM::IEntities& entities, Entity handle) {
     }
 }
 
-auto SpatialGrid::Query(const COM::IEntities& entities, DVec3 pos, float radius, std::vector<Entity> reusable) const -> std::vector<Entity> {
+auto SpatialGrid::Query(const IEntities& entities, DVec3 pos, float radius, std::vector<Entity> reusable) const -> std::vector<Entity> {
     reusable.clear();
     const auto cell_size = static_cast<double>(_cellSize);
     const auto rad       = static_cast<double>(radius);

@@ -21,7 +21,7 @@ namespace ZHLN::Assets {
 namespace {
 
 void ReconcileEnvironmentSun(
-    COM::IEntities&                               entities,
+    IEntities&                               entities,
     const COM::Option<EnvironmentSun>&            cookedSun
 ) noexcept {
     using EnvironmentSunTagComponent = Components::EnvironmentSunTagComponent;
@@ -97,9 +97,9 @@ void ReconcileEnvironmentSun(
 
 } // namespace
 
-auto SyncEnvironment(COM::IEngine& engine, const COM::IAssetLibrary& assets) noexcept -> COM::Result<void> {
-    COM::IEntities*       entities = engine.Entities();
-    COM::IGraphicsDevice* graphics = engine.Graphics();
+auto SyncEnvironment(IEngine& engine, const IAssetLibrary& assets) noexcept -> COM::Result<void> {
+    IEntities*       entities = engine.Entities();
+    IGraphicsDevice* graphics = engine.Graphics();
     if (entities == nullptr || graphics == nullptr) {
         return COM::Error::SubsystemFailure;
     }
@@ -132,7 +132,7 @@ auto SyncEnvironment(COM::IEngine& engine, const COM::IAssetLibrary& assets) noe
         img.sun.HasValue() ? COM::Span<const std::array<float, 3>>(img.sun.Value().diffuseSH.data(), img.sun.Value().diffuseSH.size())
                            : COM::Span<const std::array<float, 3>> {};
 
-    return graphics->SetEnvironmentRadiance(COM::EnvironmentRadianceInfo {
+    return graphics->SetEnvironmentRadiance(EnvironmentRadianceInfo {
         .rgba         = img.rgba,
         .lightingRgba = img.lightingRgba,
         .diffuseSH    = sh,
@@ -142,10 +142,10 @@ auto SyncEnvironment(COM::IEngine& engine, const COM::IAssetLibrary& assets) noe
     });
 }
 
-auto SyncEnvironment(COM::IEngine& engine) noexcept -> COM::Result<void> {
-    COM::IServiceRegistry* services = engine.Services();
+auto SyncEnvironment(IEngine& engine) noexcept -> COM::Result<void> {
+    IServiceRegistry* services = engine.Services();
     if (services == nullptr) return COM::Success;
-    const auto assets = services->Query<COM::IAssetLibrary>();
+    const auto assets = services->Query<IAssetLibrary>();
     if (!assets) return COM::Success;
     return SyncEnvironment(engine, *assets);
 }

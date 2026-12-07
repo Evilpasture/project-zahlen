@@ -39,7 +39,7 @@ namespace {
     return ComposeTransform(transform.position, transform.rotation, transform.scale);
 }
 
-auto SpawnPrefabRoot(COM::IEntities& entities, std::string_view vPath, const SpawnParams& params) -> Entity {
+auto SpawnPrefabRoot(IEntities& entities, std::string_view vPath, const SpawnParams& params) -> Entity {
     const Entity root     = entities.CreateEntity();
     const Mat4x4 localMat = SpawnMatrix(params);
     entities.Attach(root, SpawnLocalTransform(params));
@@ -93,8 +93,8 @@ auto PreparePrefabParts(const ModelPrefab& prefab, const Mat4x4& baseTransform, 
 
 template <typename ShapeT>
 auto AttachPhysicsBody(
-    COM::ISimulation&   simulation,
-    COM::IEntities&     entities,
+    ISimulation&   simulation,
+    IEntities&     entities,
     Entity              entity,
     const ShapeT&       shape,
     const PreparedPart& prep,
@@ -157,9 +157,9 @@ auto AttachPhysicsBody(
 }
 
 auto InstantiateMeshPart(
-    COM::IGraphicsDevice&                  graphics,
-    COM::IEntities&                        entities,
-    COM::ISimulation&                      simulation,
+    IGraphicsDevice&                  graphics,
+    IEntities&                        entities,
+    ISimulation&                      simulation,
     const ModelPrefab&                     prefab,
     const ModelPart&                       part,
     const PreparedPart&                    prep,
@@ -296,7 +296,7 @@ auto InstantiateMeshPart(
 }
 
 auto SpawnEmissiveVPL(
-    COM::IEntities&  entities,
+    IEntities&  entities,
     const ModelPart& part,
     Entity           parentEntity,
     float            scaleMult,
@@ -339,9 +339,9 @@ auto SpawnEmissiveVPL(
 } // namespace
 
 auto InstantiatePrefab(
-    COM::IGraphicsDevice& graphics,
-    COM::IEntities&       entities,
-    COM::ISimulation&     simulation,
+    IGraphicsDevice& graphics,
+    IEntities&       entities,
+    ISimulation&     simulation,
     const ModelPrefab&    prefab,
     const SpawnParams&    params
 ) -> std::vector<Entity> {

@@ -147,7 +147,7 @@ class MaterialViewCOM final : public Implements<MaterialViewCOM, IMaterialView> 
 
 } // namespace
 
-auto Engine::ApplyMaterialConfigSlice(Renderer::MaterialBuildDesc& out, const MaterialConfig& node) noexcept -> Result<void> {
+auto EngineCOM::ApplyMaterialConfigSlice(Renderer::MaterialBuildDesc& out, const MaterialConfig& node) noexcept -> Result<void> {
     out.baseColor         = node.baseColor;
     out.emissive          = FVec4 {node.emissive.x, node.emissive.y, node.emissive.z, 1.0f};
     out.metallic          = node.metallic;
@@ -189,7 +189,7 @@ auto Engine::ApplyMaterialConfigSlice(Renderer::MaterialBuildDesc& out, const Ma
     return Success;
 }
 
-auto Engine::AssembleMaterialBuildDesc(const ChainInNode* descChain) noexcept -> Result<Renderer::MaterialBuildDesc> {
+auto EngineCOM::AssembleMaterialBuildDesc(const ChainInNode* descChain) noexcept -> Result<Renderer::MaterialBuildDesc> {
     if (descChain == nullptr) return Error::NullArgument;
 
     Renderer::MaterialBuildDesc desc {};
@@ -274,7 +274,7 @@ auto Engine::AssembleMaterialBuildDesc(const ChainInNode* descChain) noexcept ->
     return desc;
 }
 
-Result<MaterialID> Engine::CreateMaterial(const ChainInNode* descChain) noexcept {
+Result<MaterialID> EngineCOM::CreateMaterial(const ChainInNode* descChain) noexcept {
     const auto desc = AssembleMaterialBuildDesc(descChain);
     if (!desc.HasValue()) return ToComError(desc.Error());
 
@@ -287,7 +287,7 @@ Result<MaterialID> Engine::CreateMaterial(const ChainInNode* descChain) noexcept
     return id;
 }
 
-Result<void> Engine::RegisterMaterial(MaterialID id, const ChainInNode* descChain) noexcept {
+Result<void> EngineCOM::RegisterMaterial(MaterialID id, const ChainInNode* descChain) noexcept {
     if (!id) return Error::InvalidArgument;
     const auto desc = AssembleMaterialBuildDesc(descChain);
     if (!desc.HasValue()) return ToComError(desc.Error());
@@ -299,13 +299,13 @@ Result<void> Engine::RegisterMaterial(MaterialID id, const ChainInNode* descChai
     return Success;
 }
 
-Result<MaterialConfig> Engine::GetMaterial(MaterialID id) const noexcept {
+Result<MaterialConfig> EngineCOM::GetMaterial(MaterialID id) const noexcept {
     const std::optional<ZHLN::Renderer::Material> found = Device().GetGPUMaterial(id);
     if (!found.has_value()) return Error::AssetNotCached;
     return MaterialToConfig(*found);
 }
 
-Result<IMaterialView*> Engine::AcquireMaterialView(MaterialID id) const noexcept {
+Result<IMaterialView*> EngineCOM::AcquireMaterialView(MaterialID id) const noexcept {
     const std::optional<ZHLN::Renderer::Material> found = Device().GetGPUMaterial(id);
     if (!found.has_value()) return Error::AssetNotCached;
     auto* view = new (std::nothrow) MaterialViewCOM(*found);
@@ -314,7 +314,7 @@ Result<IMaterialView*> Engine::AcquireMaterialView(MaterialID id) const noexcept
     return static_cast<IMaterialView*>(view);
 }
 
-void Engine::UnregisterMaterial(MaterialID id) noexcept {
+void EngineCOM::UnregisterMaterial(MaterialID id) noexcept {
     Device().UnregisterGPUMaterial(id);
 }
 

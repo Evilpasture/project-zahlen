@@ -19,23 +19,23 @@ auto ValidPath(std::string_view path) -> bool {
     return !path.empty() && path.size() < 256 && path.find('\0') == std::string_view::npos;
 }
 
-auto RegisterStudioParts(COM::IAssetLibrary& assets, std::string_view path,
-                         std::span<const COM::PrefabPartInfo> parts) -> COM::Result<uint64_t> {
-    const std::array<COM::PrefabNodeInfo, 1> nodes {{
+auto RegisterStudioParts(IAssetLibrary& assets, std::string_view path,
+                         std::span<const PrefabPartInfo> parts) -> COM::Result<uint64_t> {
+    const std::array<PrefabNodeInfo, 1> nodes {{
         {.name = String64("root"), .parentIndex = -1, .localTransform = Mat4x4::Identity(), .hasMesh = false}
     }};
-    return assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {
+    return assets.RegisterPrefab(COM::InChain(PrefabRegistrationInfo {
         .virtualPath = path, .emissiveFactorScale = 1.0f, .nodes = nodes, .parts = parts
     }));
 }
 
-auto Placeholder(COM::IAssetLibrary& assets, std::string_view path, bool colliders)
+auto Placeholder(IAssetLibrary& assets, std::string_view path, bool colliders)
     -> std::expected<StudioAsset, Error> {
     if (!ValidPath(path)) return std::unexpected(Error::InvalidArgument);
     const auto hash = assets.PrefabHash(path);
     if (assets.HasPrefab(hash)) return StudioAsset {.hash = hash};
     const auto key = std::string(path) + "#fallback";
-    COM::PrefabPartInfo part {.name = String64("placeholder"),
+    PrefabPartInfo part {.name = String64("placeholder"),
         .meshAsset = assets.AssetHash(std::string_view(key)),
         .nodeIndex = 0, .boundingRadius = 0.433f,
         .localMin = {-0.25f, -0.25f, -0.25f}, .localMax = {0.25f, 0.25f, 0.25f},
@@ -47,7 +47,7 @@ auto Placeholder(COM::IAssetLibrary& assets, std::string_view path, bool collide
 
 } // namespace
 
-auto UploadStudioAsset(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics,
+auto UploadStudioAsset(IAssetLibrary& assets, IGraphicsDevice& graphics,
     const SourceVFS& vfs, const StudioModelData& data, std::string_view virtualPath,
     const StudioAssetOptions& options) -> std::expected<StudioAsset, Error> {
     if (!ValidPath(virtualPath)) return std::unexpected(Error::InvalidArgument);
@@ -69,7 +69,7 @@ auto UploadStudioAsset(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphic
     }
 
     AssetAuthoring::Upload                     upload {graphics};
-    std::vector<COM::PrefabPartInfo>           parts;
+    std::vector<PrefabPartInfo>           parts;
     std::unordered_map<std::string, TextureID> uploadedTextures;
     for (const auto& source: data.parts) {
         if (source.positions.empty() || source.indices.empty()) continue;
@@ -89,7 +89,7 @@ auto UploadStudioAsset(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphic
                 if (const auto it = uploadedTextures.find(key); it != uploadedTextures.end())
                     return it->second;
                 const auto texture = graphics.CreateTexture(
-                    extent, bytes, srgb ? COM::TextureFormat::RGBA8_SRGB : COM::TextureFormat::RGBA8_UNorm
+                    extent, bytes, srgb ? TextureFormat::RGBA8_SRGB : TextureFormat::RGBA8_UNorm
                 );
                 if (!texture.HasValue()) { textureError = AssetAuthoring::MapComError(texture.Error()); return TextureID {}; }
                 uploadedTextures.emplace(key, texture.Value());
@@ -107,7 +107,7 @@ auto UploadStudioAsset(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphic
             std::max(0.01f, (source.boundsMax.y - source.boundsMin.y) * 0.5f),
             std::max(0.01f, (source.boundsMax.z - source.boundsMin.z) * 0.5f)
         };
-        COM::PrefabPartInfo part {.name = String64(source.materialName.c_str()),
+        PrefabPartInfo part {.name = String64(source.materialName.c_str()),
             .meshAsset = assets.AssetHash(std::string_view(key)), .materialAsset = material.Value(),
             .mesh = uploaded, .nodeIndex = 0,
             .boundingRadius = half.Length(),
@@ -123,7 +123,7 @@ auto UploadStudioAsset(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphic
     return StudioAsset {.hash = registered.Value(), .textures = std::move(upload.textures)};
 }
 
-auto LoadStudioAssetFromMemory(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics,
+auto LoadStudioAssetFromMemory(IAssetLibrary& assets, IGraphicsDevice& graphics,
     const SourceVFS& vfs, std::span<const std::byte> mdl, std::span<const std::byte> vvd,
     std::span<const std::byte> vtx, std::span<const std::byte> phy, std::string_view virtualPath,
     const StudioAssetOptions& options) -> std::expected<StudioAsset, Error> {
@@ -135,7 +135,7 @@ auto LoadStudioAssetFromMemory(COM::IAssetLibrary& assets, COM::IGraphicsDevice&
     return UploadStudioAsset(assets, graphics, vfs, *parsed, virtualPath, options);
 }
 
-auto LoadStudioAsset(COM::IAssetLibrary& assets, COM::IGraphicsDevice& graphics,
+auto LoadStudioAsset(IAssetLibrary& assets, IGraphicsDevice& graphics,
     const SourceVFS& vfs, std::string_view virtualPath, const StudioAssetOptions& options)
     -> std::expected<StudioAsset, Error> {
     if (!ValidPath(virtualPath)) return std::unexpected(Error::InvalidArgument);

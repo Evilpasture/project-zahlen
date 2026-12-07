@@ -25,17 +25,17 @@ class RawSinkLogger final: public Implements<RawSinkLogger, ILogger> {
 
     [[nodiscard]] auto IsEnabled(const LogSeverity severity) const noexcept -> bool override {
         if (_sink.filter != nullptr) {
-            return _sink.filter(static_cast<ZHLN::LogSeverity>(severity), _sink.userData);
+            return _sink.filter(severity, _sink.userData);
         }
         return true;
     }
 
-    void Write(const LogSeverity severity, const LogSource source, const StringView message) const noexcept override {
+    void Write(const LogSeverity severity, const WireLogSource source, const StringView message) const noexcept override {
         if (_sink.write == nullptr) {
             return;
         }
         _sink.write(
-            static_cast<ZHLN::LogSeverity>(severity),
+            severity,
             ZHLN::LogSource {
                 .file     = std::string_view(source.file.data, source.file.size),
                 .function = std::string_view(source.function.data, source.function.size),

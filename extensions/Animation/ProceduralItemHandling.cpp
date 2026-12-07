@@ -169,7 +169,7 @@ float UpdateGripWeight(GripPoint& grip, float dt) noexcept {
 // callers of the module's existing API.
 void UpdateItemDynamics(
     Physics::BodyID        ignoredPhysics,
-    const COM::ISimulation* physics,
+    const ISimulation* physics,
     ItemHandlingComponent& handling,
     FVec3           rootPosition,
     Quat           rootRotation,

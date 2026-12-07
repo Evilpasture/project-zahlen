@@ -48,11 +48,11 @@ pointers remain valid for the app lifetime. Layers release owned resources in `S
 ## 3. Make it yours
 
 * **Change the scene:** `ZHLN::SceneSpawn::Static` and `Dynamic`
-  (`<SceneSpawn/SceneSpawn.hpp>`) spawn primitives from `COM::PrimitiveRecipe`
+  (`<SceneSpawn/SceneSpawn.hpp>`) spawn primitives from `PrimitiveRecipe`
   (half-extents for boxes, extents for planes) with a `Physics::` shape,
-  `SceneSpawn::MeshOptions`, and `COM::MaterialConfig`. Passing a
+  `SceneSpawn::MeshOptions`, and `MaterialConfig`. Passing a
   `Graphics::ResourceScope` fallback tracks GPU/physics handles when
-  `zahlen_plugin_assets` (`COM::ISceneResourceCache`) is absent. Passing
+  `zahlen_plugin_assets` (`ISceneResourceCache`) is absent. Passing
   `Physics::Sensor{}` creates a non-solid trigger volume (`SensorComponent` when
   static) whose overlaps are reported per frame through
   `ISimulation::TriggerEvents()`. Raycasts and shape casts skip sensor bodies;
@@ -78,7 +78,7 @@ pointers remain valid for the app lifetime. Layers release owned resources in `S
   [plugin loading](COMApp.md#layers-and-dynamic-comiapplayer-plugins) for search
   paths and required plugins.
 * **Load assets:** load `"assets"` (`zahlen_plugin_assets`) and `"gltf"`
-  (`zahlen_plugin_gltf`) before `.Main`, query `COM::IAssetLibrary` from
+  (`zahlen_plugin_gltf`) before `.Main`, query `IAssetLibrary` from
   `engine.Services()`, and call `app.LoadPrefab(engine, "models/crate.glb")`
   followed by `assets->Instantiate(*hash, Physics::Pose{.position = {0.0, 1.0, 0.0}})`.
   For explicit CPU document inspection and GPU recovery, see

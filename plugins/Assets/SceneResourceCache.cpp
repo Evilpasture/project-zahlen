@@ -120,30 +120,30 @@ struct Hasher {
     return std::isfinite(v) && v > 0.0f;
 }
 
-[[nodiscard]] auto ValidateRecipe(const COM::PrimitiveRecipe& recipe) noexcept -> bool {
+[[nodiscard]] auto ValidateRecipe(const PrimitiveRecipe& recipe) noexcept -> bool {
     if (!std::isfinite(recipe.color.x) || !std::isfinite(recipe.color.y) ||
         !std::isfinite(recipe.color.z) || !std::isfinite(recipe.color.w)) {
         return false;
     }
     switch (recipe.kind) {
-        case COM::PrimitiveKind::Box:
+        case PrimitiveKind::Box:
             return IsPositiveFinite(recipe.halfExtents.x) &&
                    IsPositiveFinite(recipe.halfExtents.y) &&
                    IsPositiveFinite(recipe.halfExtents.z);
-        case COM::PrimitiveKind::Plane:
-        case COM::PrimitiveKind::Sphere:
+        case PrimitiveKind::Plane:
+        case PrimitiveKind::Sphere:
             return IsPositiveFinite(recipe.radius);
-        case COM::PrimitiveKind::Cylinder:
-        case COM::PrimitiveKind::Cone:
+        case PrimitiveKind::Cylinder:
+        case PrimitiveKind::Cone:
             return IsPositiveFinite(recipe.radius) && IsPositiveFinite(recipe.height);
-        case COM::PrimitiveKind::Tetrahedron:
+        case PrimitiveKind::Tetrahedron:
             return true;
     }
     return false;
 }
 
-[[nodiscard]] auto CanonicalizeRecipe(const COM::PrimitiveRecipe& recipe) noexcept -> COM::PrimitiveRecipe {
-    COM::PrimitiveRecipe out {};
+[[nodiscard]] auto CanonicalizeRecipe(const PrimitiveRecipe& recipe) noexcept -> PrimitiveRecipe {
+    PrimitiveRecipe out {};
     out.kind          = recipe.kind;
     out.buildBLAS     = recipe.buildBLAS;
     out.buildMeshlets = recipe.buildMeshlets;
@@ -158,29 +158,29 @@ struct Hasher {
     out.radius      = 0.0f;
     out.height      = 0.0f;
     switch (recipe.kind) {
-        case COM::PrimitiveKind::Box:
+        case PrimitiveKind::Box:
             out.halfExtents = {
                 CanonicalFloat(recipe.halfExtents.x),
                 CanonicalFloat(recipe.halfExtents.y),
                 CanonicalFloat(recipe.halfExtents.z),
             };
             break;
-        case COM::PrimitiveKind::Plane:
-        case COM::PrimitiveKind::Sphere:
+        case PrimitiveKind::Plane:
+        case PrimitiveKind::Sphere:
             out.radius = CanonicalFloat(recipe.radius);
             break;
-        case COM::PrimitiveKind::Cylinder:
-        case COM::PrimitiveKind::Cone:
+        case PrimitiveKind::Cylinder:
+        case PrimitiveKind::Cone:
             out.radius = CanonicalFloat(recipe.radius);
             out.height = CanonicalFloat(recipe.height);
             break;
-        case COM::PrimitiveKind::Tetrahedron:
+        case PrimitiveKind::Tetrahedron:
             break;
     }
     return out;
 }
 
-[[nodiscard]] auto RecipesEqual(const COM::PrimitiveRecipe& a, const COM::PrimitiveRecipe& b) noexcept -> bool {
+[[nodiscard]] auto RecipesEqual(const PrimitiveRecipe& a, const PrimitiveRecipe& b) noexcept -> bool {
     return a.kind == b.kind &&
            a.buildBLAS == b.buildBLAS &&
            a.buildMeshlets == b.buildMeshlets &&
@@ -190,7 +190,7 @@ struct Hasher {
            Vec4BitEq(a.color, b.color);
 }
 
-[[nodiscard]] auto HashRecipe(const COM::PrimitiveRecipe& canonical, uint64_t salt = 0) noexcept -> AssetID {
+[[nodiscard]] auto HashRecipe(const PrimitiveRecipe& canonical, uint64_t salt = 0) noexcept -> AssetID {
     constexpr char kDomain[] = "zhln.scene_resource_cache.prim.v1";
     Hasher         h;
     h.MixBytes(kDomain, sizeof(kDomain) - 1);
@@ -205,19 +205,19 @@ struct Hasher {
     return AssetID {h.NonZero()};
 }
 
-[[nodiscard]] auto BuildPrimitiveGeometry(const COM::PrimitiveRecipe& recipe) -> GeometryPrimitives::MeshData {
+[[nodiscard]] auto BuildPrimitiveGeometry(const PrimitiveRecipe& recipe) -> GeometryPrimitives::MeshData {
     switch (recipe.kind) {
-        case COM::PrimitiveKind::Box:
+        case PrimitiveKind::Box:
             return GeometryPrimitives::MakeBox(recipe.halfExtents, recipe.color);
-        case COM::PrimitiveKind::Plane:
+        case PrimitiveKind::Plane:
             return GeometryPrimitives::MakePlane(recipe.radius, recipe.color);
-        case COM::PrimitiveKind::Sphere:
+        case PrimitiveKind::Sphere:
             return GeometryPrimitives::MakeSphere(recipe.radius, recipe.color);
-        case COM::PrimitiveKind::Cylinder:
+        case PrimitiveKind::Cylinder:
             return GeometryPrimitives::MakeCylinder(recipe.radius, recipe.height, recipe.color);
-        case COM::PrimitiveKind::Cone:
+        case PrimitiveKind::Cone:
             return GeometryPrimitives::MakeCone(recipe.radius, recipe.height, recipe.color);
-        case COM::PrimitiveKind::Tetrahedron:
+        case PrimitiveKind::Tetrahedron:
             return GeometryPrimitives::MakeTetrahedron(recipe.color);
     }
     return {};
@@ -244,7 +244,7 @@ struct Hasher {
 class OwnedMeshGPU {
   public:
     OwnedMeshGPU() noexcept = default;
-    OwnedMeshGPU(COM::IEngine* engine, MeshBuffers buffers, uint64_t generation) noexcept
+    OwnedMeshGPU(IEngine* engine, MeshBuffers buffers, uint64_t generation) noexcept
         : _engine(engine),
           _buffers(buffers),
           _generation(generation) {
@@ -298,7 +298,7 @@ class OwnedMeshGPU {
     }
 
   private:
-    COM::IEngine* _engine     = nullptr;
+    IEngine* _engine     = nullptr;
     MeshBuffers   _buffers {};
     uint64_t      _generation = 0;
 };
@@ -306,7 +306,7 @@ class OwnedMeshGPU {
 class OwnedMaterialGPU {
   public:
     OwnedMaterialGPU() noexcept = default;
-    OwnedMaterialGPU(COM::IEngine* engine, MaterialID id, uint64_t generation) noexcept
+    OwnedMaterialGPU(IEngine* engine, MaterialID id, uint64_t generation) noexcept
         : _engine(engine),
           _id(id),
           _generation(generation) {
@@ -356,7 +356,7 @@ class OwnedMaterialGPU {
     }
 
   private:
-    COM::IEngine* _engine     = nullptr;
+    IEngine* _engine     = nullptr;
     MaterialID    _id {};
     uint64_t      _generation = 0;
 };
@@ -374,7 +374,7 @@ struct RetainedMeshStreams {
     std::vector<uint32_t>           meshletVertices;
     std::vector<uint8_t>            meshletTriangles;
 
-    [[nodiscard]] static auto CopyFrom(const COM::SceneCache::MeshStreams& desc) -> RetainedMeshStreams {
+    [[nodiscard]] static auto CopyFrom(const SceneCache::MeshStreams& desc) -> RetainedMeshStreams {
         RetainedMeshStreams out;
         out.positions.assign(desc.positions.data, desc.positions.data + desc.positions.size);
         if (desc.tangentFrames.size > 0) {
@@ -416,7 +416,7 @@ struct RetainedMeshStreams {
 };
 
 [[nodiscard]] auto UploadStreams(
-    COM::IGraphicsDevice&      graphics,
+    IGraphicsDevice&      graphics,
     const MeshUpload::Streams& streams,
     bool                       buildBLAS,
     bool                       buildMeshlets
@@ -428,7 +428,7 @@ struct RetainedMeshStreams {
     return MeshUpload::Upload(graphics, streams, opts);
 }
 
-[[nodiscard]] auto ValidateStreamsDesc(const COM::SceneCache::MeshStreams& desc) noexcept -> bool {
+[[nodiscard]] auto ValidateStreamsDesc(const SceneCache::MeshStreams& desc) noexcept -> bool {
     if (desc.positions.size == 0 || desc.positions.data == nullptr) {
         return false;
     }
@@ -463,19 +463,19 @@ struct RetainedMeshStreams {
 
 struct RetainedMaterial {
     bool                                                  hasBase = false;
-    COM::MaterialConfig                                   base {};
-    std::optional<COM::Material::Clearcoat>             clearcoat {};
-    std::optional<COM::Material::Transmission>          transmission {};
-    std::optional<COM::Material::Iridescence>           iridescence {};
-    std::optional<COM::Material::Sheen>                 sheen {};
-    std::optional<COM::Material::Anisotropy>            anisotropy {};
-    std::optional<COM::Material::Specular>              specular {};
-    std::optional<COM::Material::BakedLighting>         bakedLighting {};
-    std::optional<COM::Material::EnvironmentReflection> envReflection {};
+    MaterialConfig                                   base {};
+    std::optional<Material::Clearcoat>             clearcoat {};
+    std::optional<Material::Transmission>          transmission {};
+    std::optional<Material::Iridescence>           iridescence {};
+    std::optional<Material::Sheen>                 sheen {};
+    std::optional<Material::Anisotropy>            anisotropy {};
+    std::optional<Material::Specular>              specular {};
+    std::optional<Material::BakedLighting>         bakedLighting {};
+    std::optional<Material::EnvironmentReflection> envReflection {};
     bool                                                  hasSamplers = false;
-    std::vector<COM::MaterialSlotSampler>                 samplers {};
+    std::vector<MaterialSlotSampler>                 samplers {};
     bool                                                  hasTransforms = false;
-    std::vector<COM::MaterialSlotTransform>               transforms {};
+    std::vector<MaterialSlotTransform>               transforms {};
 };
 
 [[nodiscard]] auto UnpackMaterialChain(const COM::ChainInNode* chain) -> std::expected<RetainedMaterial, COM::Error> {
@@ -484,46 +484,46 @@ struct RetainedMaterial {
     }
     RetainedMaterial out {};
     const COM::Result<void> res = COM::DispatchInChain<
-        COM::MaterialConfig,
-        COM::Material::Clearcoat,
-        COM::Material::Transmission,
-        COM::Material::Iridescence,
-        COM::Material::Sheen,
-        COM::Material::Anisotropy,
-        COM::Material::Specular,
-        COM::Material::BakedLighting,
-        COM::Material::EnvironmentReflection,
-        COM::MaterialSamplerOverrides,
-        COM::MaterialTransformOverrides>(
+        MaterialConfig,
+        Material::Clearcoat,
+        Material::Transmission,
+        Material::Iridescence,
+        Material::Sheen,
+        Material::Anisotropy,
+        Material::Specular,
+        Material::BakedLighting,
+        Material::EnvironmentReflection,
+        MaterialSamplerOverrides,
+        MaterialTransformOverrides>(
         chain,
         [&](const auto& node) noexcept -> COM::Result<void> {
             using T = std::remove_cvref_t<decltype(node)>;
-            if constexpr (std::is_same_v<T, COM::MaterialConfig>) {
+            if constexpr (std::is_same_v<T, MaterialConfig>) {
                 out.hasBase = true;
                 out.base    = node;
-            } else if constexpr (std::is_same_v<T, COM::Material::Clearcoat>) {
+            } else if constexpr (std::is_same_v<T, Material::Clearcoat>) {
                 out.clearcoat = node;
-            } else if constexpr (std::is_same_v<T, COM::Material::Transmission>) {
+            } else if constexpr (std::is_same_v<T, Material::Transmission>) {
                 out.transmission = node;
-            } else if constexpr (std::is_same_v<T, COM::Material::Iridescence>) {
+            } else if constexpr (std::is_same_v<T, Material::Iridescence>) {
                 out.iridescence = node;
-            } else if constexpr (std::is_same_v<T, COM::Material::Sheen>) {
+            } else if constexpr (std::is_same_v<T, Material::Sheen>) {
                 out.sheen = node;
-            } else if constexpr (std::is_same_v<T, COM::Material::Anisotropy>) {
+            } else if constexpr (std::is_same_v<T, Material::Anisotropy>) {
                 out.anisotropy = node;
-            } else if constexpr (std::is_same_v<T, COM::Material::Specular>) {
+            } else if constexpr (std::is_same_v<T, Material::Specular>) {
                 out.specular = node;
-            } else if constexpr (std::is_same_v<T, COM::Material::BakedLighting>) {
+            } else if constexpr (std::is_same_v<T, Material::BakedLighting>) {
                 out.bakedLighting = node;
-            } else if constexpr (std::is_same_v<T, COM::Material::EnvironmentReflection>) {
+            } else if constexpr (std::is_same_v<T, Material::EnvironmentReflection>) {
                 out.envReflection = node;
-            } else if constexpr (std::is_same_v<T, COM::MaterialSamplerOverrides>) {
+            } else if constexpr (std::is_same_v<T, MaterialSamplerOverrides>) {
                 if (node.samplers.size > 0 && node.samplers.data == nullptr) {
                     return COM::Error::InvalidArgument;
                 }
                 out.hasSamplers = true;
                 out.samplers.assign(node.samplers.data, node.samplers.data + node.samplers.size);
-            } else if constexpr (std::is_same_v<T, COM::MaterialTransformOverrides>) {
+            } else if constexpr (std::is_same_v<T, MaterialTransformOverrides>) {
                 if (node.transforms.size > 0 && node.transforms.data == nullptr) {
                     return COM::Error::InvalidArgument;
                 }
@@ -738,8 +738,8 @@ template <typename Fn>
 auto WithMaterialChain(const RetainedMaterial& d, Fn&& fn) noexcept {
     std::array<COM::ChainInNode, 11> nodes {};
     size_t                           count = 0;
-    COM::MaterialSamplerOverrides    samplerSlice {};
-    COM::MaterialTransformOverrides  transformSlice {};
+    MaterialSamplerOverrides    samplerSlice {};
+    MaterialTransformOverrides  transformSlice {};
 
     auto push = [&]<COM::ChainPayload T>(const T& value) noexcept {
         const auto single   = COM::InChain(value);
@@ -758,11 +758,11 @@ auto WithMaterialChain(const RetainedMaterial& d, Fn&& fn) noexcept {
     if (d.bakedLighting) push(*d.bakedLighting);
     if (d.envReflection) push(*d.envReflection);
     if (d.hasSamplers) {
-        samplerSlice.samplers = COM::Span<const COM::MaterialSlotSampler>(d.samplers.data(), d.samplers.size());
+        samplerSlice.samplers = COM::Span<const MaterialSlotSampler>(d.samplers.data(), d.samplers.size());
         push(samplerSlice);
     }
     if (d.hasTransforms) {
-        transformSlice.transforms = COM::Span<const COM::MaterialSlotTransform>(d.transforms.data(), d.transforms.size());
+        transformSlice.transforms = COM::Span<const MaterialSlotTransform>(d.transforms.data(), d.transforms.size());
         push(transformSlice);
     }
     const COM::ChainInNode* head = (count > 0) ? &nodes[count - 1] : nullptr;
@@ -781,7 +781,7 @@ struct MeshEntry {
     float               boundsRadius = 0.0f;
     uint64_t            refCount     = 0;
     MeshSourceKind      sourceKind   = MeshSourceKind::TransientStreams;
-    COM::PrimitiveRecipe recipe {};
+    PrimitiveRecipe recipe {};
     RetainedMeshStreams retainedStreams {};
 };
 
@@ -793,12 +793,12 @@ struct MaterialEntry {
     RetainedMaterial desc {};
 };
 
-class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM, COM::ISceneResourceCache> {
+class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM, ISceneResourceCache> {
   public:
-    explicit SceneResourceCacheCOM(COM::IEngine& engine) noexcept
+    explicit SceneResourceCacheCOM(IEngine& engine) noexcept
         : _engine(&engine),
           _deviceGeneration(engine.DeviceGeneration()) {
-        if (auto lifecycle = COM::Ref<COM::IEntityLifecycle>::Adopt(engine.Query<COM::IEntityLifecycle>())) {
+        if (auto lifecycle = COM::Ref<IEntityLifecycle>::Adopt(engine.Query<IEntityLifecycle>())) {
             if (const auto tok = lifecycle->AddCleanupCallback(&SceneResourceCacheCOM::OnEntityCleanupThunk, this); tok.HasValue()) {
                 _lifecycle    = lifecycle.Get();
                 _cleanupToken = tok.Value();
@@ -827,7 +827,7 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
         ClearCache();
     }
 
-    auto AcquirePrimitive(const COM::PrimitiveRecipe& recipe) noexcept -> COM::Result<COM::CachedMeshInfo> override {
+    auto AcquirePrimitive(const PrimitiveRecipe& recipe) noexcept -> COM::Result<CachedMeshInfo> override {
         if (_engine == nullptr || _engine->Graphics() == nullptr) {
             return COM::Error::InvalidArgument;
         }
@@ -836,9 +836,9 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
         }
         EnsureDeviceCurrent();
 
-        const COM::PrimitiveRecipe canonical = CanonicalizeRecipe(recipe);
+        const PrimitiveRecipe canonical = CanonicalizeRecipe(recipe);
 
-        std::optional<COM::CachedMeshInfo> hit;
+        std::optional<CachedMeshInfo> hit;
         AssetID                            targetKey {};
         Lock(_mutex, [&]() {
             for (uint64_t salt = 0;; ++salt) {
@@ -851,7 +851,7 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
                 if (it->second.sourceKind == MeshSourceKind::Primitive && RecipesEqual(it->second.recipe, canonical)) {
                     ++it->second.refCount;
                     ++_totalMeshRefs;
-                    hit = COM::CachedMeshInfo {
+                    hit = CachedMeshInfo {
                         .key          = it->second.key,
                         .buffers      = it->second.gpu.Buffers(),
                         .boundsRadius = it->second.boundsRadius,
@@ -882,7 +882,7 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
         }
 
         OwnedMeshGPU owned(_engine, uploaded, gen);
-        COM::CachedMeshInfo result {};
+        CachedMeshInfo result {};
         OwnedMeshGPU        discard {};
 
         Lock(_mutex, [&]() {
@@ -898,7 +898,7 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
                     ++it->second.refCount;
                     ++_totalMeshRefs;
                     discard = std::move(owned);
-                    result  = COM::CachedMeshInfo {
+                    result  = CachedMeshInfo {
                         .key          = it->second.key,
                         .buffers      = it->second.gpu.Buffers(),
                         .boundsRadius = it->second.boundsRadius,
@@ -914,7 +914,7 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
             entry.refCount     = 1;
             entry.sourceKind   = MeshSourceKind::Primitive;
             entry.recipe       = canonical;
-            result             = COM::CachedMeshInfo {
+            result             = CachedMeshInfo {
                 .key          = entry.key,
                 .buffers      = entry.gpu.Buffers(),
                 .boundsRadius = entry.boundsRadius,
@@ -929,7 +929,7 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
 
     auto AcquireStreams(
         AssetID contentKey, const COM::ChainInNode* streamDesc, bool retainCpuForRecovery
-    ) noexcept -> COM::Result<COM::CachedMeshInfo> override {
+    ) noexcept -> COM::Result<CachedMeshInfo> override {
         if (_engine == nullptr || _engine->Graphics() == nullptr) {
             return COM::Error::InvalidArgument;
         }
@@ -940,10 +940,10 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
             return COM::Error::NullArgument;
         }
 
-        const COM::SceneCache::MeshStreams* parsedDesc = nullptr;
-        const COM::Result<void>           walk       = COM::DispatchInChain<COM::SceneCache::MeshStreams>(
+        const SceneCache::MeshStreams* parsedDesc = nullptr;
+        const COM::Result<void>           walk       = COM::DispatchInChain<SceneCache::MeshStreams>(
             streamDesc,
-            [&](const COM::SceneCache::MeshStreams& desc) noexcept -> COM::Result<void> {
+            [&](const SceneCache::MeshStreams& desc) noexcept -> COM::Result<void> {
                 parsedDesc = &desc;
                 return COM::Success;
             }
@@ -957,7 +957,7 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
 
         EnsureDeviceCurrent();
 
-        std::optional<COM::CachedMeshInfo> hit;
+        std::optional<CachedMeshInfo> hit;
         Lock(_mutex, [&]() {
             const auto it = _meshes.find(contentKey);
             if (it == _meshes.end()) {
@@ -969,7 +969,7 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
             }
             ++it->second.refCount;
             ++_totalMeshRefs;
-            hit = COM::CachedMeshInfo {
+            hit = CachedMeshInfo {
                 .key          = it->second.key,
                 .buffers      = it->second.gpu.Buffers(),
                 .boundsRadius = it->second.boundsRadius,
@@ -1004,7 +1004,7 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
 
         OwnedMeshGPU        owned(_engine, uploaded, gen);
         OwnedMeshGPU        discard {};
-        COM::CachedMeshInfo result {};
+        CachedMeshInfo result {};
 
         Lock(_mutex, [&]() {
             if (const auto it = _meshes.find(contentKey); it != _meshes.end()) {
@@ -1015,7 +1015,7 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
                 ++it->second.refCount;
                 ++_totalMeshRefs;
                 discard = std::move(owned);
-                result  = COM::CachedMeshInfo {
+                result  = CachedMeshInfo {
                     .key          = it->second.key,
                     .buffers      = it->second.gpu.Buffers(),
                     .boundsRadius = it->second.boundsRadius,
@@ -1030,7 +1030,7 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
             entry.refCount        = 1;
             entry.sourceKind      = retainCpuForRecovery ? MeshSourceKind::RetainedStreams : MeshSourceKind::TransientStreams;
             entry.retainedStreams = std::move(cpuCopy);
-            result                = COM::CachedMeshInfo {
+            result                = CachedMeshInfo {
                 .key          = entry.key,
                 .buffers      = entry.gpu.Buffers(),
                 .boundsRadius = entry.boundsRadius,
@@ -1042,14 +1042,14 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
         return result;
     }
 
-    auto LookupMesh(AssetID key) const noexcept -> COM::Result<COM::CachedMeshInfo> override {
+    auto LookupMesh(AssetID key) const noexcept -> COM::Result<CachedMeshInfo> override {
         if (!key.IsValid()) {
             return COM::Error::InvalidArgument;
         }
-        std::optional<COM::CachedMeshInfo> found;
+        std::optional<CachedMeshInfo> found;
         Lock(_mutex, [&]() {
             if (const auto it = _meshes.find(key); it != _meshes.end()) {
-                found = COM::CachedMeshInfo {
+                found = CachedMeshInfo {
                     .key          = it->second.key,
                     .buffers      = it->second.gpu.Buffers(),
                     .boundsRadius = it->second.boundsRadius,
@@ -1236,10 +1236,10 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
         }
 
         AssetID previousKey {};
-        auto*   binding = entities.Get<COM::AssetResourceBindingComponent>(entity);
+        auto*   binding = entities.Get<AssetResourceBindingComponent>(entity);
         if (binding == nullptr) {
             if (newKey.IsValid()) {
-                if (entities.Attach(entity, COM::AssetResourceBindingComponent {.meshKey = newKey}) == nullptr) {
+                if (entities.Attach(entity, AssetResourceBindingComponent {.meshKey = newKey}) == nullptr) {
                     ReleaseMesh(newKey);
                     return COM::Error::SubsystemFailure;
                 }
@@ -1306,9 +1306,9 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
 
         std::array<AssetID, Components::LODComponent::MAX_LODS> oldKeys {};
         uint8_t                                                 oldCount = 0;
-        auto* binding = entities.Get<COM::AssetResourceBindingComponent>(entity);
+        auto* binding = entities.Get<AssetResourceBindingComponent>(entity);
         if (binding == nullptr) {
-            COM::AssetResourceBindingComponent fresh {};
+            AssetResourceBindingComponent fresh {};
             fresh.lodCount = newCount;
             for (uint8_t i = 0; i < newCount; ++i) {
                 fresh.lodMeshKeys[i] = lodKeys.data[i];
@@ -1371,7 +1371,7 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
         struct MeshJob {
             AssetID              key {};
             MeshSourceKind       sourceKind = MeshSourceKind::TransientStreams;
-            COM::PrimitiveRecipe recipe {};
+            PrimitiveRecipe recipe {};
             RetainedMeshStreams  streams {};
         };
         struct MaterialJob {
@@ -1446,7 +1446,7 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
                 }
                 if (!uploaded.Valid()) {
                     anyError = true;
-                    COM::LoggerView {_engine->Logger()}.Warn(
+                    LoggerView {_engine->Logger()}.Warn(
                         "SceneResourceCache: failed to re-upload primitive mesh 0x{:016x} after device reset", job.key.raw
                     );
                 }
@@ -1454,7 +1454,7 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
                 uploaded = UploadStreams(graphics, job.streams.View(), job.streams.buildBLAS, job.streams.buildMeshlets);
                 if (!uploaded.Valid()) {
                     anyError = true;
-                    COM::LoggerView {_engine->Logger()}.Warn(
+                    LoggerView {_engine->Logger()}.Warn(
                         "SceneResourceCache: failed to re-upload retained stream mesh 0x{:016x} after device reset", job.key.raw
                     );
                 }
@@ -1478,7 +1478,7 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
                 rebuiltMaterials.push_back(RebuiltMaterial {.id = job.id, .gpu = OwnedMaterialGPU(_engine, job.id, currentGen)});
             } else {
                 anyError = true;
-                COM::LoggerView {_engine->Logger()}.Warn(
+                LoggerView {_engine->Logger()}.Warn(
                     "SceneResourceCache: failed to re-register inline material 0x{:016x} after device reset", job.id.raw
                 );
             }
@@ -1511,12 +1511,12 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
         orphanMaterials.clear();
 
         auto& entities = *_engine->Entities();
-        for (const Entity entity: entities.EntitiesWith<COM::AssetResourceBindingComponent>()) {
-            const auto* bindingPtr = entities.Get<COM::AssetResourceBindingComponent>(entity);
+        for (const Entity entity: entities.EntitiesWith<AssetResourceBindingComponent>()) {
+            const auto* bindingPtr = entities.Get<AssetResourceBindingComponent>(entity);
             if (bindingPtr == nullptr) {
                 continue;
             }
-            const COM::AssetResourceBindingComponent binding = *bindingPtr;
+            const AssetResourceBindingComponent binding = *bindingPtr;
 
             if (binding.meshKey.IsValid()) {
                 if (const auto it = patchMap.find(binding.meshKey); it != patchMap.end()) {
@@ -1588,8 +1588,8 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
         // RAII owners destroy outside `_mutex`.
     }
 
-    auto Stats() const noexcept -> COM::SceneResourceCacheStats override {
-        COM::SceneResourceCacheStats out {};
+    auto Stats() const noexcept -> SceneResourceCacheStats override {
+        SceneResourceCacheStats out {};
         Lock(_mutex, [&]() {
             out.liveMeshEntries      = static_cast<uint32_t>(_meshes.size());
             out.liveMaterialEntries  = static_cast<uint32_t>(_materials.size());
@@ -1650,11 +1650,11 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
         std::vector<AssetID>    meshesToRelease;
         std::vector<MaterialID> materialsToRelease;
         auto drainEntity = [&](Entity entity) {
-            auto* binding = entities->Get<COM::AssetResourceBindingComponent>(entity);
+            auto* binding = entities->Get<AssetResourceBindingComponent>(entity);
             if (binding == nullptr) {
                 return;
             }
-            const COM::AssetResourceBindingComponent copy = *binding;
+            const AssetResourceBindingComponent copy = *binding;
             *binding                                      = {};
             if (copy.meshKey.IsValid()) {
                 meshesToRelease.push_back(copy.meshKey);
@@ -1673,7 +1673,7 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
         if (clearAll) {
             // SceneCleanupSystem::ClearAll passes an empty `pendingDestroy` span
             // without tagging entities PendingDestroy; drain every live binding.
-            for (const Entity entity: entities->EntitiesWith<COM::AssetResourceBindingComponent>()) {
+            for (const Entity entity: entities->EntitiesWith<AssetResourceBindingComponent>()) {
                 drainEntity(entity);
             }
         } else {
@@ -1718,8 +1718,8 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
         // `retiredMeshes` and `retiredMaterials` destroy outside `_mutex`.
     }
 
-    COM::IEngine*          _engine          = nullptr; // Borrowed (never cycles with engine.Services()).
-    COM::IEntityLifecycle* _lifecycle       = nullptr; // Borrowed subobject of _engine; avoids Query() AddRef during ~Engine().
+    IEngine*          _engine          = nullptr; // Borrowed (never cycles with engine.Services()).
+    IEntityLifecycle* _lifecycle       = nullptr; // Borrowed subobject of _engine; avoids Query() AddRef during ~Engine().
     uint64_t               _cleanupToken    = 0;
     uint64_t               _deviceLostToken = 0;
 
@@ -1737,30 +1737,30 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
 
 } // namespace
 
-auto CreateSceneResourceCache(COM::IEngine& engine) noexcept -> COM::Ref<COM::ISceneResourceCache> {
+auto CreateSceneResourceCache(IEngine& engine) noexcept -> COM::Ref<ISceneResourceCache> {
     auto* raw = new (std::nothrow) SceneResourceCacheCOM(engine);
     if (raw == nullptr) {
         return {};
     }
-    return COM::Ref<COM::ISceneResourceCache>::Adopt(raw);
+    return COM::Ref<ISceneResourceCache>::Adopt(raw);
 }
 
-auto EnsureSceneResourceCache(COM::IEngine& engine) noexcept -> COM::Ref<COM::ISceneResourceCache> {
-    COM::IServiceRegistry* services = engine.Services();
+auto EnsureSceneResourceCache(IEngine& engine) noexcept -> COM::Ref<ISceneResourceCache> {
+    IServiceRegistry* services = engine.Services();
     if (services == nullptr) {
         return {};
     }
-    if (auto existing = services->Query<COM::ISceneResourceCache>()) {
+    if (auto existing = services->Query<ISceneResourceCache>()) {
         return existing;
     }
     auto created = CreateSceneResourceCache(engine);
     if (!created) {
         return {};
     }
-    const auto reg = services->Register<COM::ISceneResourceCache>(created.Get());
+    const auto reg = services->Register<ISceneResourceCache>(created.Get());
     if (!reg.HasValue()) {
-        if (reg.Error() == COM::ServiceRegistryError::AlreadyRegistered) {
-            return services->Query<COM::ISceneResourceCache>();
+        if (reg.Error() == ServiceRegistryError::AlreadyRegistered) {
+            return services->Query<ISceneResourceCache>();
         }
         return {};
     }

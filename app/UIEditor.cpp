@@ -518,7 +518,7 @@ void ApplyXform(Session& session, float mx, float my) {
     }
 }
 
-void UpdateCanvasXform(const GUI::Context& gui, Session& session, const ZHLN::COM::HostInputInfo& state, bool uiOwnsKeyboard) {
+void UpdateCanvasXform(const GUI::Context& gui, Session& session, const ZHLN::HostInputInfo& state, bool uiOwnsKeyboard) {
     const float mx          = state.mouseX;
     const float my          = state.mouseY;
     const bool  controlDown = state.IsKeyDown(ZHLN::KeyCode::LControl) || state.IsKeyDown(ZHLN::KeyCode::RControl);
@@ -562,7 +562,7 @@ void SaveTree(const GUI::UINode& tree, std::string_view path);
 void LoadTree(Session& session, std::string_view path);
 
 // Explicit host composition: both windows submit copied geometry before Tick.
-void DrawPreview(ZHLN::COM::IEngine& engine, Session& session) {
+void DrawPreview(ZHLN::IEngine& engine, Session& session) {
     const auto previewSize = engine.WindowExtent(session.previewID);
     if (!previewSize.width || !previewSize.height) return;
     session.previewGui.SetFontAtlas(session.fontAtlas);
@@ -586,26 +586,26 @@ void DrawPreview(ZHLN::COM::IEngine& engine, Session& session) {
     session.hostUI->Submit(uiData, session.previewID);
 }
 
-[[nodiscard]] auto PreviewIsRunning(ZHLN::COM::IEngine& engine, const Session& session) -> bool {
+[[nodiscard]] auto PreviewIsRunning(ZHLN::IEngine& engine, const Session& session) -> bool {
     if (session.previewID == ZHLN::WindowID {}) {
         return false;
     }
     return engine.IsWindowRunning(session.previewID);
 }
 
-void StopPreview(ZHLN::COM::IEngine& engine, Session& session) {
+void StopPreview(ZHLN::IEngine& engine, Session& session) {
     if (session.previewID != ZHLN::WindowID {}) {
         engine.RemoveWindow(session.previewID);
         session.previewID = ZHLN::WindowID {};
     }
 }
 
-void StopPreview(ZHLN::COM::IEngine& engine, Session& session);
-void OpenPreview(ZHLN::COM::IEngine& engine, Session& session);
+void StopPreview(ZHLN::IEngine& engine, Session& session);
+void OpenPreview(ZHLN::IEngine& engine, Session& session);
 
 // Once per frame, before the engine's Tick: the editor's clock, the preview
 // window's life, and actions queued by the previous host UI composition.
-void UpdateEditor(ZHLN::COM::IEngine& engine, Session& session, float dt) {
+void UpdateEditor(ZHLN::IEngine& engine, Session& session, float dt) {
     session.dt = dt;
     if (session.previewID != ZHLN::WindowID {} && !PreviewIsRunning(engine, session)) {
         StopPreview(engine, session);
@@ -616,14 +616,14 @@ void UpdateEditor(ZHLN::COM::IEngine& engine, Session& session, float dt) {
     }
     session.events.Drain<GUI::UiActionEvent>([&engine](const GUI::UiActionEvent& event) {
         if (event.id == "editor.save_scene") {
-            ZHLN::COM::Log(engine.Logger(), "editor.save_scene");
+            ZHLN::Log(engine.Logger(), "editor.save_scene");
         }
     });
 }
 
-void OpenPreview(ZHLN::COM::IEngine& engine, Session& session) {
+void OpenPreview(ZHLN::IEngine& engine, Session& session) {
     if (PreviewIsRunning(engine, session)) {
-        ZHLN::COM::Log(engine.Logger(), "Preview window already open");
+        ZHLN::Log(engine.Logger(), "Preview window already open");
         return;
     }
     StopPreview(engine, session);
@@ -634,14 +634,14 @@ void OpenPreview(ZHLN::COM::IEngine& engine, Session& session) {
     // The preview window is an ordinary destination: the editor draws its 2D
     // tree into (and only into) it, so nothing about the window has to declare
     // what kind of content it accepts.
-    const auto previewWindow = engine.AddWindow(ZHLN::COM::WindowCreateInfo {.title = "UI Preview", .width = 800, .height = 600});
+    const auto previewWindow = engine.AddWindow(ZHLN::WindowCreateInfo {.title = "UI Preview", .width = 800, .height = 600});
     if (!previewWindow.HasValue()) {
-        ZHLN::COM::LoggerView{engine.Logger()}.Warn("Preview AddWindow failed");
+        ZHLN::LoggerView{engine.Logger()}.Warn("Preview AddWindow failed");
         return;
     }
     session.previewID = previewWindow.Value();
 
-    ZHLN::COM::Log(engine.Logger(), "Preview window open");
+    ZHLN::Log(engine.Logger(), "Preview window open");
 }
 
 void SaveTree(const GUI::UINode& tree, std::string_view path) {
@@ -681,8 +681,8 @@ void LoadTree(Session& session, std::string_view path) {
 // published for a window into that window's acquired target, which is why this
 // does not touch a FrameScope: it runs in the UI phase, before any frame is
 // acquired.
-void SubmitEditorUI(ZHLN::COM::IEngine& engine, Session& session) {
-    const ZHLN::COM::HostInputInfo state = engine.ReadHostInput(engine.PrimaryWindow(), false);
+void SubmitEditorUI(ZHLN::IEngine& engine, Session& session) {
+    const ZHLN::HostInputInfo state = engine.ReadHostInput(engine.PrimaryWindow(), false);
     const bool uiOwnsKeyboard = session.editorGui.IsTextInputFocused() || session.editorCaptureKeyboard;
 
     const bool xformWasActive = session.xform != XformMode::None;
@@ -831,10 +831,10 @@ auto main(int argc, char* argv[]) -> int {
         Session*                      session = nullptr;
         // Borrowed from the app that owns it; the mount happens in main(), at
         // configuration time, because it needs no engine and no callback.
-        ZHLN::COM::IAssetFileProvider* files = nullptr;
+        ZHLN::IAssetFileProvider* files = nullptr;
         std::unique_ptr<ZHLN::HostUI>  ui;
 
-        void Start(ZHLN::COM::IEngine& engine) {
+        void Start(ZHLN::IEngine& engine) {
             ui              = std::make_unique<ZHLN::HostUI>(engine);
             session->hostUI = ui.get();
             if (files == nullptr) {
@@ -844,10 +844,10 @@ auto main(int argc, char* argv[]) -> int {
             if (baked) {
                 ui->SetBakedFont(std::move(*baked));
             } else {
-                ZHLN::COM::LoggerView{engine.Logger()}.Warn("Font load failed ({}); using embedded default.", baked.error());
+                ZHLN::LoggerView{engine.Logger()}.Warn("Font load failed ({}); using embedded default.", baked.error());
             }
         }
-        void Tick(ZHLN::COM::IEngine& engine, float dt) {
+        void Tick(ZHLN::IEngine& engine, float dt) {
             ui->BeginFrame();
             UpdateEditor(engine, *session, dt);
             session->fontAtlas = ui->GetFontAtlas();
@@ -858,7 +858,7 @@ auto main(int argc, char* argv[]) -> int {
                 DrawPreview(engine, *session);
             }
         }
-        void Stop(ZHLN::COM::IEngine& engine) {
+        void Stop(ZHLN::IEngine& engine) {
             StopPreview(engine, *session);
             session->hostUI = nullptr;
             ui.reset();

@@ -50,25 +50,25 @@ inline constexpr std::string_view kPluginLog {"Scene"};
     return Scene::PluginError::InvalidEntity;
 }
 
-class ScenePlugin final : public COM::Implements<ScenePlugin, COM::IAppLayer, Scene::ISceneService> {
+class ScenePlugin final : public COM::Implements<ScenePlugin, IAppLayer, Scene::ISceneService> {
   public:
     ScenePlugin() noexcept = default;
 
     // --- COM::IAppLayer ------------------------------------------------------
 
-    auto OnStart(COM::IEngine* engine) noexcept -> COM::Result<void> override {
+    auto OnStart(IEngine* engine) noexcept -> COM::Result<void> override {
         if (engine == nullptr) {
             return COM::Error::NullArgument;
         }
         _engine = engine;
-        if (COM::IServiceRegistry* services = engine->Services(); services != nullptr) {
+        if (IServiceRegistry* services = engine->Services(); services != nullptr) {
             if (!services->Query<Scene::ISceneService>()) {
                 const auto reg = _serviceRegistration.Register<Scene::ISceneService>(
                     *services, static_cast<Scene::ISceneService*>(this)
                 );
                 if (!reg.HasValue()) {
                     _engine = nullptr;
-                    COM::LoggerView {engine->Logger(), kPluginLog}.Error(
+                    LoggerView {engine->Logger(), kPluginLog}.Error(
                         "Failed to register Scene::ISceneService: {}", COM::FormatError(reg.Error())
                     );
                     return COM::Error::SubsystemFailure;
@@ -78,19 +78,19 @@ class ScenePlugin final : public COM::Implements<ScenePlugin, COM::IAppLayer, Sc
         return COM::Success;
     }
 
-    auto OnTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnBeforeRender(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnBeforeRender(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    void OnStop(COM::IEngine*) noexcept override {
+    void OnStop(IEngine*) noexcept override {
         _serviceRegistration.Reset();
         _engine = nullptr;
     }
@@ -110,8 +110,8 @@ class ScenePlugin final : public COM::Implements<ScenePlugin, COM::IAppLayer, Sc
             return Scene::PluginError::ParseFailed;
         }
         const auto assets = _engine->Services() != nullptr
-                                ? _engine->Services()->Query<COM::IAssetLibrary>()
-                                : COM::Ref<COM::IAssetLibrary> {};
+                                ? _engine->Services()->Query<IAssetLibrary>()
+                                : COM::Ref<IAssetLibrary> {};
         if (const auto valid = Scene::Validate(assets.Get(), *parsed); !valid) {
             return ToPluginError(valid.error());
         }
@@ -135,8 +135,8 @@ class ScenePlugin final : public COM::Implements<ScenePlugin, COM::IAppLayer, Sc
             _engine->ClearScene();
         }
         const auto importers = _engine->Services() != nullptr
-                                   ? _engine->Services()->Query<COM::IAssetImporters>()
-                                   : COM::Ref<COM::IAssetImporters> {};
+                                   ? _engine->Services()->Query<IAssetImporters>()
+                                   : COM::Ref<IAssetImporters> {};
         const auto built = Scene::Instantiate(
             *_engine, *parsed, importers.Get(), Scene::InstantiateOptions {.buildBLAS = options.buildBLAS}
         );
@@ -161,8 +161,8 @@ class ScenePlugin final : public COM::Implements<ScenePlugin, COM::IAppLayer, Sc
             return Scene::PluginError::InvalidArgument;
         }
         const auto files = _engine->Services() != nullptr
-                               ? _engine->Services()->Query<COM::IAssetFileProvider>()
-                               : COM::Ref<COM::IAssetFileProvider> {};
+                               ? _engine->Services()->Query<IAssetFileProvider>()
+                               : COM::Ref<IAssetFileProvider> {};
         if (!files) {
             return Scene::PluginError::FileProviderUnavailable;
         }
@@ -188,7 +188,7 @@ class ScenePlugin final : public COM::Implements<ScenePlugin, COM::IAppLayer, Sc
     }
 
   private:
-    COM::IEngine* _engine = nullptr;
+    IEngine* _engine = nullptr;
     ScopedService _serviceRegistration {};
 };
 

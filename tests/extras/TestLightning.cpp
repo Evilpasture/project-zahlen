@@ -111,8 +111,8 @@ struct LightningHostSuite {
             for (int i = 0; i < 30; ++i)
                 ExpectTrue(host.BeforeRender(*engine.Get(), .05f).has_value());
             ExpectEq(host.Size(), size_t(0));
-            ExpectTrue(engine.cast<COM::IFramePipeline>()->AdvanceFrame(0).HasValue());
-            engine.cast<COM::IFramePipeline>()->CancelFrame();
+            ExpectTrue(engine.cast<IFramePipeline>()->AdvanceFrame(0).HasValue());
+            engine.cast<IFramePipeline>()->CancelFrame();
             ExpectEq(engine->Entities()->EntitiesWith<Components::LightComponent>().size(), size_t(0));
             ExpectTrue(host.Spawn({0, 30, 0}, {}, {0, 10, 30}).has_value());
             engine->ClearScene();

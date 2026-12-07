@@ -3,7 +3,7 @@
 
 #pragma once
 
-// Internal single-allocation COM::Engine declaration shared by the focused
+// Internal single-allocation COM::EngineCOM declaration shared by the focused
 // per-interface adapter translation units under src/engine/com/.
 
 #include <Zahlen/COM/IActionContext.hpp>
@@ -82,9 +82,9 @@ template <typename T>
 
 void PublishEngineComponents(ZHLN::Engine& engine);
 
-class Engine final:
+class EngineCOM final:
     public Implements<
-        Engine,
+        EngineCOM,
         IEngine,
         IGraphicsDevice,
         IEntities,
@@ -96,7 +96,14 @@ class Engine final:
         IDebugDraw,
         IFramePipeline> {
   public:
-    Engine(
+    using IGraphicsDevice::CreateBuffer;
+    using IGraphicsDevice::CreateRenderTexture;
+    using IGraphicsDevice::CreateTexture;
+    using IGraphicsDevice::CreateTextureCube;
+    using IGraphicsDevice::SetEnvironmentRadiance;
+    using IGraphicsDevice::UpdateBuffer;
+
+    EngineCOM(
         std::unique_ptr<ZHLN::Engine> engine,
         Ref<ILogger>                  logger,
         Ref<IErrorRegistry>           errors,
@@ -341,7 +348,7 @@ class Engine final:
 
   private:
     friend class Implements<
-        Engine,
+        EngineCOM,
         IEngine,
         IGraphicsDevice,
         IEntities,
@@ -353,7 +360,7 @@ class Engine final:
         IDebugDraw,
         IFramePipeline>;
 
-    ~Engine();
+    ~EngineCOM();
 
     [[nodiscard]] static auto FrameFailure(ErrorCode code) noexcept -> FramePipelineError;
     [[nodiscard]] static auto ApplyMaterialConfigSlice(Renderer::MaterialBuildDesc& out, const MaterialConfig& node) noexcept -> Result<void>;

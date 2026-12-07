@@ -49,32 +49,32 @@ using Test::ExpectTrue;
 struct SceneResourceCacheSuite {
     struct Tests {
         std::expected<void, Test::TestFailure> raw_engine_has_no_builtin_resource_cache_and_rejects_uncached_recipe() {
-            auto created = COM::CreateEngine(
+            auto created = CreateEngine(
                 COM::InChain(
-                    COM::AppConfig {.appName = String64("RawCacheCheck")},
-                    COM::WindowConfig {.width = 64, .height = 64, .vsync = false, .headless = true},
-                    COM::RenderConfig {.validationMode = ValidationMode::Off}
+                    AppConfig {.appName = String64("RawCacheCheck")},
+                    WindowConfig {.width = 64, .height = 64, .vsync = false, .headless = true},
+                    RenderConfig {.validationMode = ValidationMode::Off}
                 )
             );
             if (!ExpectTrue(created.has_value())) {
                 return {};
             }
             auto engine = std::move(*created);
-            ExpectTrue(!engine->Services()->Query<COM::ISceneResourceCache>());
+            ExpectTrue(!engine->Services()->Query<ISceneResourceCache>());
 
             // Without ISceneResourceCache registered, un-scoped PrimitiveRecipe spawn
             // must fail cleanly instead of silently leaking GPU buffers.
             const Entity uncached = SceneSpawn::Visual(
-                SceneSpawn::CtxOf(*engine), COM::PrimitiveRecipe::Box({0.5f, 0.5f, 0.5f}),
-                SceneSpawn::MeshOptions {}, COM::MaterialConfig::Basic()
+                SceneSpawn::CtxOf(*engine), PrimitiveRecipe::Box({0.5f, 0.5f, 0.5f}),
+                SceneSpawn::MeshOptions {}, MaterialConfig::Basic()
             );
             ExpectFalse(uncached.IsValid());
 
             // With an explicit ResourceScope fallback, core-only hosts spawn and free cleanly.
             ResourceScope scope(*engine);
             const Entity  scoped = SceneSpawn::Visual(
-                SceneSpawn::CtxOf(*engine), scope, COM::PrimitiveRecipe::Box({0.5f, 0.5f, 0.5f}),
-                SceneSpawn::MeshOptions {}, COM::MaterialConfig::Basic()
+                SceneSpawn::CtxOf(*engine), scope, PrimitiveRecipe::Box({0.5f, 0.5f, 0.5f}),
+                SceneSpawn::MeshOptions {}, MaterialConfig::Basic()
             );
             ExpectTrue(scoped.IsValid());
             ExpectEq(scope.MeshCount(), size_t {1});
@@ -94,13 +94,13 @@ struct SceneResourceCacheSuite {
                 return {};
             }
             auto engine = std::move(*created);
-            auto cache  = engine->Services()->Query<COM::ISceneResourceCache>();
+            auto cache  = engine->Services()->Query<ISceneResourceCache>();
             if (!ExpectTrue(static_cast<bool>(cache))) {
                 return {};
             }
 
             const auto ctx    = SceneSpawn::CtxOf(*engine);
-            const auto matCfg = COM::MaterialConfig::Basic({0.4f, 0.6f, 0.8f, 1.0f}, 0.35f, 0.1f);
+            const auto matCfg = MaterialConfig::Basic({0.4f, 0.6f, 0.8f, 1.0f}, 0.35f, 0.1f);
 
             std::vector<Entity> boxes;
             boxes.reserve(100);
@@ -109,10 +109,10 @@ struct SceneResourceCacheSuite {
             for (uint32_t i = 0; i < 100; ++i) {
                 // Vary unused fields (`radius`, `height`) and -0.0f vs +0.0f to verify
                 // canonical recipe deduplication.
-                COM::PrimitiveRecipe recipe = COM::PrimitiveRecipe::Box({0.5f, 0.5f, 0.5f});
+                PrimitiveRecipe recipe = PrimitiveRecipe::Box({0.5f, 0.5f, 0.5f});
                 recipe.radius               = static_cast<float>(i) * 3.0f;
                 recipe.height               = static_cast<float>(i) * 7.0f;
-                COM::MaterialConfig cfg     = matCfg;
+                MaterialConfig cfg     = matCfg;
                 cfg.emissive                = {(i & 1u) ? -0.0f : 0.0f, 0.0f, 0.0f};
 
                 const Entity e = SceneSpawn::Visual(
@@ -175,13 +175,13 @@ struct SceneResourceCacheSuite {
                 return {};
             }
             auto engine = std::move(*created);
-            auto cache  = engine->Services()->Query<COM::ISceneResourceCache>();
+            auto cache  = engine->Services()->Query<ISceneResourceCache>();
             if (!ExpectTrue(static_cast<bool>(cache))) {
                 return {};
             }
 
             const auto tetra = GeometryPrimitives::MakeTetrahedron();
-            const COM::SceneCache::MeshStreams desc {
+            const SceneCache::MeshStreams desc {
                 .positions     = COM::Span<const VertexPosition>(tetra.positions.data(), tetra.positions.size()),
                 .tangentFrames = COM::Span<const VertexTangentFrame>(tetra.tangentFrames.data(), tetra.tangentFrames.size()),
                 .surfaces      = COM::Span<const VertexSurface>(tetra.surfaces.data(), tetra.surfaces.size()),
@@ -199,8 +199,8 @@ struct SceneResourceCacheSuite {
             ExpectEq(badZero.Error(), COM::Error::InvalidArgument);
 
             // Invalid primitive recipes are rejected.
-            ExpectFalse(cache->AcquirePrimitive(COM::PrimitiveRecipe::Box({0.0f, 1.0f, 1.0f})).HasValue());
-            ExpectFalse(cache->AcquirePrimitive(COM::PrimitiveRecipe::Sphere(std::numeric_limits<float>::quiet_NaN())).HasValue());
+            ExpectFalse(cache->AcquirePrimitive(PrimitiveRecipe::Box({0.0f, 1.0f, 1.0f})).HasValue());
+            ExpectFalse(cache->AcquirePrimitive(PrimitiveRecipe::Sphere(std::numeric_limits<float>::quiet_NaN())).HasValue());
 
             const AssetID keyStream = HashAssetID("test/custom_tetra_meshlet");
             const auto    first     = cache->AcquireStreams(keyStream, desc, /*retainCpuForRecovery=*/true);
@@ -219,13 +219,13 @@ struct SceneResourceCacheSuite {
 
             // RebindEntityMesh switches an entity from box -> stream mesh and releases box.
             const Entity e = SceneSpawn::Visual(
-                SceneSpawn::CtxOf(*engine), COM::PrimitiveRecipe::Box({1.0f, 1.0f, 1.0f}),
-                SceneSpawn::MeshOptions {}, COM::MaterialConfig::Basic()
+                SceneSpawn::CtxOf(*engine), PrimitiveRecipe::Box({1.0f, 1.0f, 1.0f}),
+                SceneSpawn::MeshOptions {}, MaterialConfig::Basic()
             );
             if (!ExpectTrue(e.IsValid())) {
                 return {};
             }
-            const AssetID oldBoxKey = engine->Entities()->Get<COM::AssetResourceBindingComponent>(e)->meshKey;
+            const AssetID oldBoxKey = engine->Entities()->Get<AssetResourceBindingComponent>(e)->meshKey;
             ExpectEq(cache->Stats().liveMeshEntries, uint32_t {2});
 
             ExpectTrue(cache->RebindEntityMesh(e, keyStream).HasValue());
@@ -249,15 +249,15 @@ struct SceneResourceCacheSuite {
                 return {};
             }
             auto engine = std::move(*created);
-            auto cache  = engine->Services()->Query<COM::ISceneResourceCache>();
+            auto cache  = engine->Services()->Query<ISceneResourceCache>();
             if (!ExpectTrue(static_cast<bool>(cache))) {
                 return {};
             }
 
-            const auto lod0 = cache->AcquirePrimitive(COM::PrimitiveRecipe::Sphere(1.0f));
-            const auto lod1 = cache->AcquirePrimitive(COM::PrimitiveRecipe::Box({0.8f, 0.8f, 0.8f}));
-            const auto lod2 = cache->AcquirePrimitive(COM::PrimitiveRecipe::Tetrahedron());
-            const auto mat  = cache->AcquireMaterial(COM::MaterialConfig::Basic({0.7f, 0.5f, 0.3f, 1.0f}));
+            const auto lod0 = cache->AcquirePrimitive(PrimitiveRecipe::Sphere(1.0f));
+            const auto lod1 = cache->AcquirePrimitive(PrimitiveRecipe::Box({0.8f, 0.8f, 0.8f}));
+            const auto lod2 = cache->AcquirePrimitive(PrimitiveRecipe::Tetrahedron());
+            const auto mat  = cache->AcquireMaterial(MaterialConfig::Basic({0.7f, 0.5f, 0.3f, 1.0f}));
             if (!ExpectTrue(lod0.HasValue() && lod1.HasValue() && lod2.HasValue() && mat.HasValue())) {
                 return {};
             }
@@ -282,7 +282,7 @@ struct SceneResourceCacheSuite {
 
             const std::array<AssetID, 3> keys {lod0.Value().key, lod1.Value().key, lod2.Value().key};
             ExpectTrue(cache->BindEntityLODs(e, COM::Span<const AssetID>(keys.data(), keys.size())).HasValue());
-            engine->Entities()->Get<COM::AssetResourceBindingComponent>(e)->materialKey = mat.Value();
+            engine->Entities()->Get<AssetResourceBindingComponent>(e)->materialKey = mat.Value();
 
             // Drop caller's temporary acquire refs so only the entity holds the 3 LODs.
             ExpectTrue(cache->ReleaseMesh(keys[0]));
@@ -327,7 +327,7 @@ struct SceneResourceCacheSuite {
                 return {};
             }
             auto engine = std::move(*created);
-            auto cache  = engine->Services()->Query<COM::ISceneResourceCache>();
+            auto cache  = engine->Services()->Query<ISceneResourceCache>();
             if (!ExpectTrue(static_cast<bool>(cache))) {
                 return {};
             }
@@ -335,19 +335,19 @@ struct SceneResourceCacheSuite {
             const auto ctx = SceneSpawn::CtxOf(*engine);
             for (int i = 0; i < 8; ++i) {
                 ExpectTrue(SceneSpawn::Visual(
-                    ctx, COM::PrimitiveRecipe::Box({0.5f, 0.5f, 0.5f}), SceneSpawn::MeshOptions {},
-                    COM::MaterialConfig::Basic({0.1f * static_cast<float>(i + 1), 0.2f, 0.3f, 1.0f})
+                    ctx, PrimitiveRecipe::Box({0.5f, 0.5f, 0.5f}), SceneSpawn::MeshOptions {},
+                    MaterialConfig::Basic({0.1f * static_cast<float>(i + 1), 0.2f, 0.3f, 1.0f})
                 ).IsValid());
             }
             ExpectTrue(SceneSpawn::Visual(
-                ctx, COM::PrimitiveRecipe::Sphere(1.2f), SceneSpawn::MeshOptions {}, COM::MaterialConfig::Basic()
+                ctx, PrimitiveRecipe::Sphere(1.2f), SceneSpawn::MeshOptions {}, MaterialConfig::Basic()
             ).IsValid());
             ExpectTrue(SceneSpawn::Visual(
-                ctx, COM::PrimitiveRecipe::Cone(0.5f, 1.5f), SceneSpawn::MeshOptions {}, COM::MaterialConfig::Basic()
+                ctx, PrimitiveRecipe::Cone(0.5f, 1.5f), SceneSpawn::MeshOptions {}, MaterialConfig::Basic()
             ).IsValid());
 
-            const auto lodA = cache->AcquirePrimitive(COM::PrimitiveRecipe::Cylinder(0.4f, 1.0f));
-            const auto lodB = cache->AcquirePrimitive(COM::PrimitiveRecipe::Plane(5.0f));
+            const auto lodA = cache->AcquirePrimitive(PrimitiveRecipe::Cylinder(0.4f, 1.0f));
+            const auto lodB = cache->AcquirePrimitive(PrimitiveRecipe::Plane(5.0f));
             if (!ExpectTrue(lodA.HasValue() && lodB.HasValue())) {
                 return {};
             }
@@ -377,32 +377,32 @@ struct SceneResourceCacheSuite {
                 return {};
             }
             auto engine = std::move(*created);
-            auto cache  = engine->Services()->Query<COM::ISceneResourceCache>();
-            auto assets = engine->Services()->Query<COM::IAssetLibrary>();
+            auto cache  = engine->Services()->Query<ISceneResourceCache>();
+            auto assets = engine->Services()->Query<IAssetLibrary>();
             if (!ExpectTrue(static_cast<bool>(cache) && static_cast<bool>(assets))) {
                 return {};
             }
 
             // 1. Primitive with extended material descriptor chain (MaterialConfig + Material::Clearcoat).
             const auto ccMat = cache->AcquireMaterial(
-                COM::MaterialConfig::Basic({0.85f, 0.25f, 0.20f, 1.0f}, 0.25f, 0.5f),
-                COM::Material::Clearcoat {.clearcoatFactor = 0.75f, .clearcoatRoughnessFactor = 0.12f}
+                MaterialConfig::Basic({0.85f, 0.25f, 0.20f, 1.0f}, 0.25f, 0.5f),
+                Material::Clearcoat {.clearcoatFactor = 0.75f, .clearcoatRoughnessFactor = 0.12f}
             );
             if (!ExpectTrue(ccMat.HasValue())) {
                 return {};
             }
             const Entity unitBox = SceneSpawn::Visual(
-                SceneSpawn::CtxOf(*engine), COM::PrimitiveRecipe::Box({0.5f, 0.5f, 0.5f}),
+                SceneSpawn::CtxOf(*engine), PrimitiveRecipe::Box({0.5f, 0.5f, 0.5f}),
                 SceneSpawn::MeshOptions {}, ccMat.Value()
             );
             if (!ExpectTrue(unitBox.IsValid())) {
                 return {};
             }
-            engine->Entities()->Get<COM::AssetResourceBindingComponent>(unitBox)->materialKey = ccMat.Value();
+            engine->Entities()->Get<AssetResourceBindingComponent>(unitBox)->materialKey = ccMat.Value();
 
             // 2. Retained & transient AcquireStreams meshes.
             const auto tetra = GeometryPrimitives::MakeTetrahedron();
-            const COM::SceneCache::MeshStreams streamDesc {
+            const SceneCache::MeshStreams streamDesc {
                 .positions     = COM::Span<const VertexPosition>(tetra.positions.data(), tetra.positions.size()),
                 .tangentFrames = COM::Span<const VertexTangentFrame>(tetra.tangentFrames.data(), tetra.tangentFrames.size()),
                 .surfaces      = COM::Span<const VertexSurface>(tetra.surfaces.data(), tetra.surfaces.size()),
@@ -416,17 +416,17 @@ struct SceneResourceCacheSuite {
             }
             const Entity retainedEnt = engine->Entities()->Spawn(
                 Components::MeshComponent {.buffers = retainedInfo.Value().buffers, .materialAsset = ccMat.Value()},
-                COM::AssetResourceBindingComponent {.meshKey = retainedInfo.Value().key}
+                AssetResourceBindingComponent {.meshKey = retainedInfo.Value().key}
             );
             const Entity transientEnt = engine->Entities()->Spawn(
                 Components::MeshComponent {.buffers = transientInfo.Value().buffers, .materialAsset = ccMat.Value()},
-                COM::AssetResourceBindingComponent {.meshKey = transientInfo.Value().key}
+                AssetResourceBindingComponent {.meshKey = transientInfo.Value().key}
             );
 
             // 3. 3-level LOD entity with active currentLOD == 1 (must stay synced on MeshComponent!).
-            const auto l0 = cache->AcquirePrimitive(COM::PrimitiveRecipe::Sphere(1.0f));
-            const auto l1 = cache->AcquirePrimitive(COM::PrimitiveRecipe::Cylinder(0.6f, 2.0f));
-            const auto l2 = cache->AcquirePrimitive(COM::PrimitiveRecipe::Cone(0.6f, 2.0f));
+            const auto l0 = cache->AcquirePrimitive(PrimitiveRecipe::Sphere(1.0f));
+            const auto l1 = cache->AcquirePrimitive(PrimitiveRecipe::Cylinder(0.6f, 2.0f));
+            const auto l2 = cache->AcquirePrimitive(PrimitiveRecipe::Cone(0.6f, 2.0f));
             if (!ExpectTrue(l0.HasValue() && l1.HasValue() && l2.HasValue())) {
                 return {};
             }
@@ -499,15 +499,15 @@ struct SceneResourceCacheSuite {
                     *engine->Graphics(),
                     MeshUpload::Streams::From(box.positions, box.indices, box.tangentFrames, box.surfaces)
                 );
-                const auto mat = engine->Graphics()->CreateMaterial(COM::MaterialConfig::Basic({0.2f, 0.8f, 0.3f, 1.0f}));
+                const auto mat = engine->Graphics()->CreateMaterial(MaterialConfig::Basic({0.2f, 0.8f, 0.3f, 1.0f}));
                 return {buf, mat.HasValue() ? mat.Value() : MaterialID {}};
             };
             const auto [prefabBuf1, prefabMat1] = uploadPrefabMesh();
             const AssetID prefabPartMesh = HashAssetID("recover/box_part");
-            const COM::PrefabPartInfo part1 {.meshAsset = prefabPartMesh, .materialAsset = prefabMat1, .mesh = prefabBuf1};
-            const auto prefabHash = assets->RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {
+            const PrefabPartInfo part1 {.meshAsset = prefabPartMesh, .materialAsset = prefabMat1, .mesh = prefabBuf1};
+            const auto prefabHash = assets->RegisterPrefab(COM::InChain(PrefabRegistrationInfo {
                 .virtualPath = "recover/box.glb",
-                .parts       = COM::Span<const COM::PrefabPartInfo>(&part1, 1),
+                .parts       = COM::Span<const PrefabPartInfo>(&part1, 1),
             }));
             if (!ExpectTrue(prefabHash.HasValue())) {
                 return {};
@@ -526,7 +526,7 @@ struct SceneResourceCacheSuite {
 
             // 8. HDR IBL environment image.
             const std::vector<float> hdrPixels(4u * 2u * 4u, 0.5f);
-            const auto envCached = assets->CacheEnvironmentImage(COM::InChain(COM::EnvironmentImageCacheInfo {
+            const auto envCached = assets->CacheEnvironmentImage(COM::InChain(EnvironmentImageCacheInfo {
                 .key    = "recover/sky.hdr",
                 .extent = {.width = 4, .height = 2},
                 .rgba   = COM::Span<const float>(hdrPixels.data(), hdrPixels.size()),
@@ -541,12 +541,12 @@ struct SceneResourceCacheSuite {
 
             // Replace prefab GPU buffers for the new generation and sync HDR IBL + extensions, then tick 1 frame.
             const auto [prefabBuf2, prefabMat2] = uploadPrefabMesh();
-            const COM::PrefabPartGPUInfo part2 {.meshAsset = prefabPartMesh, .mesh = prefabBuf2, .material = prefabMat2};
-            ExpectTrue(assets->ReplacePrefabGPUResources(COM::InChain(COM::PrefabGPUReplacementInfo {
+            const PrefabPartGPUInfo part2 {.meshAsset = prefabPartMesh, .mesh = prefabBuf2, .material = prefabMat2};
+            ExpectTrue(assets->ReplacePrefabGPUResources(COM::InChain(PrefabGPUReplacementInfo {
                 .hash             = prefabHash.Value(),
                 .deviceGeneration = engine->DeviceGeneration(),
                 .expectedRevision = 1,
-                .parts            = COM::Span<const COM::PrefabPartGPUInfo>(&part2, 1),
+                .parts            = COM::Span<const PrefabPartGPUInfo>(&part2, 1),
             })).HasValue());
             ExpectTrue(Assets::SyncEnvironment(*engine).HasValue());
             ExpectTrue(terrain.BeforeRender(*engine, 0.016f).has_value());

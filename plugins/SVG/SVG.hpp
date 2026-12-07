@@ -166,7 +166,7 @@ class Rasterizer {
     [[nodiscard]] auto LoadString(std::string_view svgText) const noexcept -> std::expected<Document, Error>;
 
     // Parses an SVG strictly from the provided VFS. Never touches the OS filesystem directly.
-    [[nodiscard]] auto LoadVirtual(const COM::IAssetFileProvider& files, std::string_view virtualPath) const noexcept
+    [[nodiscard]] auto LoadVirtual(const IAssetFileProvider& files, std::string_view virtualPath) const noexcept
         -> std::expected<Document, Error>;
     [[nodiscard]] auto LoadVirtual(const FS::VirtualFileSystem& vfs, std::string_view virtualPath) const noexcept
         -> std::expected<Document, Error>;
@@ -180,7 +180,7 @@ class Rasterizer {
     ) const noexcept -> std::expected<Raster, Error>;
 
     [[nodiscard]] auto RasterizeVirtual(
-        const COM::IAssetFileProvider& files,
+        const IAssetFileProvider& files,
         std::string_view          virtualPath,
         uint32_t                  width,
         uint32_t                  height,
@@ -208,7 +208,7 @@ class Rasterizer {
 
 [[nodiscard]] auto LoadData(std::span<const uint8_t> svg, const Options& options = {}) noexcept -> std::expected<Document, Error>;
 [[nodiscard]] auto LoadString(std::string_view svgText, const Options& options = {}) noexcept -> std::expected<Document, Error>;
-[[nodiscard]] auto LoadVirtual(const COM::IAssetFileProvider& files, std::string_view virtualPath, const Options& options = {}) noexcept
+[[nodiscard]] auto LoadVirtual(const IAssetFileProvider& files, std::string_view virtualPath, const Options& options = {}) noexcept
     -> std::expected<Document, Error>;
 [[nodiscard]] auto LoadVirtual(const FS::VirtualFileSystem& vfs, std::string_view virtualPath, const Options& options = {}) noexcept
     -> std::expected<Document, Error>;
@@ -223,7 +223,7 @@ class Rasterizer {
 ) noexcept -> std::expected<Raster, Error>;
 
 [[nodiscard]] auto RasterizeVirtual(
-    const COM::IAssetFileProvider& files,
+    const IAssetFileProvider& files,
     std::string_view          virtualPath,
     uint32_t                  width,
     uint32_t                  height,

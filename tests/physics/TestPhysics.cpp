@@ -31,7 +31,7 @@ static_assert([]<typename B = ZHLN::Physics::Box> {
     return !requires { ZHLN::Physics::MakeCompound(ZHLN::Physics::Placed {B {}}).MakeNodes(); };
 }(), "FixedCompound::MakeNodes() must reject rvalues so spans never dangle.");
 
-static_assert([]<typename Sim = ZHLN::COM::ISimulation> {
+static_assert([]<typename Sim = ZHLN::ISimulation> {
     return requires(Sim& s, ZHLN::Physics::PhysicsMaterialID mat) {
         s.CreateStaticBody(ZHLN::Physics::Box {}, ZHLN::Physics::Pose {}, mat, ZHLN::Physics::MovingBroadphase {});
         s.CreateStaticBody(ZHLN::Physics::Box {}, ZHLN::Physics::Sensor {});
@@ -42,45 +42,45 @@ static_assert([]<typename Sim = ZHLN::COM::ISimulation> {
     };
 }());
 
-static_assert([]<typename Sim = ZHLN::COM::ISimulation> {
+static_assert([]<typename Sim = ZHLN::ISimulation> {
     return !requires(Sim& s) {
         s.CreateCharacter(ZHLN::Physics::Capsule {}, ZHLN::Physics::CharacterBody {}, ZHLN::Physics::Sensor {});
     };
 }());
 
-static_assert([]<typename Sim = ZHLN::COM::ISimulation> {
+static_assert([]<typename Sim = ZHLN::ISimulation> {
     return !requires(Sim& s, ZHLN::Physics::SurfaceMaterial surf, ZHLN::Physics::PhysicsMaterialID mat) {
         s.CreateDynamicBody(ZHLN::Physics::Box {}, surf, mat);
     };
 }());
-static_assert([]<typename Sim = ZHLN::COM::ISimulation> {
+static_assert([]<typename Sim = ZHLN::ISimulation> {
     return !requires(Sim& s) {
         s.CreateDynamicBody(ZHLN::Physics::Box {}, ZHLN::Physics::MovingBroadphase {});
     };
 }());
-static_assert([]<typename Sim = ZHLN::COM::ISimulation> {
+static_assert([]<typename Sim = ZHLN::ISimulation> {
     return !requires(Sim& s) {
         s.CreateKinematicBody(ZHLN::Physics::Box {}, ZHLN::Physics::MovingBroadphase {});
     };
 }());
-static_assert([]<typename Sim = ZHLN::COM::ISimulation> {
+static_assert([]<typename Sim = ZHLN::ISimulation> {
     return !requires(Sim& s, ZHLN::Physics::SurfaceMaterial surf) {
         s.CreateCharacter(ZHLN::Physics::Capsule {}, ZHLN::Physics::CharacterBody {}, surf);
     };
 }());
-static_assert([]<typename Sim = ZHLN::COM::ISimulation> {
+static_assert([]<typename Sim = ZHLN::ISimulation> {
     return !requires(Sim& s, ZHLN::Physics::PhysicsMaterialID mat) {
         s.CreateCharacter(ZHLN::Physics::Capsule {}, ZHLN::Physics::CharacterBody {}, mat);
     };
 }());
-static_assert([]<typename Sim = ZHLN::COM::ISimulation> {
+static_assert([]<typename Sim = ZHLN::ISimulation> {
     return !requires(Sim& s) {
         s.CreateCharacter(ZHLN::Physics::Capsule {}, ZHLN::Physics::Pose {}, ZHLN::Physics::CharacterBody {});
     };
 }());
 
-[[nodiscard]] auto MakePhysicsWorld() -> ZHLN::COM::Ref<ZHLN::COM::ILogicWorld> {
-    auto res = ZHLN::COM::CreateLogicWorld();
+[[nodiscard]] auto MakePhysicsWorld() -> ZHLN::COM::Ref<ZHLN::ILogicWorld> {
+    auto res = ZHLN::CreateLogicWorld();
     ZHLN::Test::ExpectTrue(res.has_value());
     return std::move(*res);
 }

@@ -91,7 +91,7 @@ class ErrorRegistry final: public Implements<ErrorRegistry, IErrorRegistry> {
         };
     }
 
-    void RecordDetail(const ErrorCode code, const LogSource source, const StringView detail) noexcept override {
+    void RecordDetail(const ErrorCode code, const WireLogSource source, const StringView detail) noexcept override {
         // Same rule as LoggerHub::Write: empty channel is untagged, non-empty
         // must be a well-formed wire string.
         if (!Valid(detail) || !Valid(source.file) || !Valid(source.function) ||
@@ -165,7 +165,7 @@ auto CreateErrorRegistryRaw(IErrorRegistry* const seed, const uint64_t contractH
         // registry would otherwise lose is the one record that says why the
         // caller is creating a second one.
         if (const Result<ErrorRecord> record = seed->LastError(); record.HasValue()) {
-            LogSource source;
+            WireLogSource source;
             source.file     = StringView(std::string_view(record.Value().file));
             source.function = StringView(std::string_view(record.Value().function));
             source.line     = record.Value().line;

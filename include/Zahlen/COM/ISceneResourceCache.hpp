@@ -39,7 +39,7 @@
 #include <cstdint>
 #include <type_traits>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 
 enum class PrimitiveKind : uint8_t {
     Box         = 0,
@@ -176,18 +176,18 @@ struct PrimitiveRecipe {
 namespace SceneCache {
 
 struct MeshStreams {
-    Span<const VertexPosition>     positions {};
-    Span<const VertexTangentFrame> tangentFrames {};
-    Span<const VertexSurface>      surfaces {};
-    Span<const VertexSkin>         skin {};
-    Span<const std::byte>          indices {};
+    COM::Span<const VertexPosition>     positions {};
+    COM::Span<const VertexTangentFrame> tangentFrames {};
+    COM::Span<const VertexSurface>      surfaces {};
+    COM::Span<const VertexSkin>         skin {};
+    COM::Span<const std::byte>          indices {};
     uint8_t                        indexSize     = 0;
     bool                           buildBLAS     = true;
     bool                           buildMeshlets = false;
     uint8_t                        reserved0     = 0;
-    Span<const Render::Meshlet>    meshlets {};
-    Span<const uint32_t>           meshletVertices {};
-    Span<const uint8_t>            meshletTriangles {};
+    COM::Span<const Render::Meshlet>    meshlets {};
+    COM::Span<const uint32_t>           meshletVertices {};
+    COM::Span<const uint8_t>            meshletTriangles {};
 };
 
 } // namespace SceneCache
@@ -228,21 +228,21 @@ static_assert(std::is_standard_layout_v<CachedMeshInfo> && std::is_trivially_cop
 static_assert(std::is_standard_layout_v<SceneResourceCacheStats> && std::is_trivially_copyable_v<SceneResourceCacheStats>);
 static_assert(std::is_standard_layout_v<AssetResourceBindingComponent> && std::is_trivially_copyable_v<AssetResourceBindingComponent>);
 
-struct ISceneResourceCache : IObject {
+struct ISceneResourceCache : COM::IObject {
     // Acquires (or increments refcount on) a cached procedural primitive mesh.
     // Identical canonical recipes share a single GPU upload.
-    [[nodiscard]] virtual Result<CachedMeshInfo> AcquirePrimitive(const PrimitiveRecipe& recipe) noexcept = 0;
+    [[nodiscard]] virtual COM::Result<CachedMeshInfo> AcquirePrimitive(const PrimitiveRecipe& recipe) noexcept = 0;
 
     // Acquires (or increments refcount on) a caller-keyed stream mesh. Rejects
     // zero/invalid `contentKey` with Error::InvalidArgument (never key caches
     // by pointer addresses). When `retainCpuForRecovery` is true, stream bytes
     // are copied so the cache automatically re-uploads them on device loss.
-    [[nodiscard]] virtual Result<CachedMeshInfo> AcquireStreams(
-        AssetID contentKey, const ChainInNode* streamDesc, bool retainCpuForRecovery
+    [[nodiscard]] virtual COM::Result<CachedMeshInfo> AcquireStreams(
+        AssetID contentKey, const COM::ChainInNode* streamDesc, bool retainCpuForRecovery
     ) noexcept = 0;
 
     // Non-retaining lookup for an already-cached mesh entry.
-    [[nodiscard]] virtual Result<CachedMeshInfo> LookupMesh(AssetID key) const noexcept = 0;
+    [[nodiscard]] virtual COM::Result<CachedMeshInfo> LookupMesh(AssetID key) const noexcept = 0;
 
     // Explicit reference counting for meshes not solely managed through
     // AssetResourceBindingComponent. When the last reference is released on the
@@ -253,7 +253,7 @@ struct ISceneResourceCache : IObject {
     // Acquires (or increments refcount on) an inline material keyed by the
     // canonical content hash of all chained MaterialDescriptorSlice nodes.
     // Re-registers under the exact same MaterialID after device loss.
-    [[nodiscard]] virtual Result<MaterialID> AcquireMaterial(const ChainInNode* materialChain) noexcept = 0;
+    [[nodiscard]] virtual COM::Result<MaterialID> AcquireMaterial(const COM::ChainInNode* materialChain) noexcept = 0;
 
     virtual bool RetainMaterial(MaterialID id) noexcept  = 0;
     virtual bool ReleaseMaterial(MaterialID id) noexcept = 0;
@@ -262,18 +262,18 @@ struct ISceneResourceCache : IObject {
     // (when non-zero), updates AssetResourceBindingComponent::meshKey, releases
     // the previous key, and refreshes MeshComponent::buffers and/or
     // MeshParticleEmitterComponent::buffers if attached.
-    virtual Result<void> RebindEntityMesh(Entity entity, AssetID newKey) noexcept = 0;
+    virtual COM::Result<void> RebindEntityMesh(Entity entity, AssetID newKey) noexcept = 0;
 
     // Safely binds up to LODComponent::MAX_LODS cached mesh keys onto an
     // entity's AssetResourceBindingComponent: retains all new keys before
     // releasing any previous LOD keys, patches LODComponent::levels[i].buffers,
     // and syncs MeshComponent::buffers to the active currentLOD level.
-    virtual Result<void> BindEntityLODs(Entity entity, Span<const AssetID> lodKeys) noexcept = 0;
+    virtual COM::Result<void> BindEntityLODs(Entity entity, COM::Span<const AssetID> lodKeys) noexcept = 0;
 
     // Idempotent device-generation synchronization. Triggered automatically by
     // the cache's IEngine::AddDeviceLostCallback registration; exposed so hosts
     // or tests with explicit recovery ordering can force sync directly.
-    virtual Result<void> SyncDevice() noexcept = 0;
+    virtual COM::Result<void> SyncDevice() noexcept = 0;
 
     // Drops all cached entries, destroying GPU buffers and unregistering inline
     // materials belonging to the current DeviceGeneration().
@@ -285,20 +285,20 @@ struct ISceneResourceCache : IObject {
 
     [[nodiscard]] auto AcquireStreams(
         AssetID contentKey, const SceneCache::MeshStreams& desc, bool retainCpuForRecovery = false
-    ) noexcept -> Result<CachedMeshInfo> {
-        return AcquireStreams(contentKey, InChain(desc), retainCpuForRecovery);
+    ) noexcept -> COM::Result<CachedMeshInfo> {
+        return AcquireStreams(contentKey, COM::InChain(desc), retainCpuForRecovery);
     }
 
     template <MaterialDescriptorSlice... Slices>
         requires(sizeof...(Slices) > 0)
-    [[nodiscard]] auto AcquireMaterial(const Slices&... slices) noexcept -> Result<MaterialID> {
-        return AcquireMaterial(InChain(slices...));
+    [[nodiscard]] auto AcquireMaterial(const Slices&... slices) noexcept -> COM::Result<MaterialID> {
+        return AcquireMaterial(COM::InChain(slices...));
     }
 
   protected:
     ~ISceneResourceCache() = default;
 };
 
-static_assert(AuditInterfaceABI<ISceneResourceCache>(), "ISceneResourceCache violates the COM ABI rules.");
+static_assert(COM::AuditInterfaceABI<ISceneResourceCache>(), "ISceneResourceCache violates the COM ABI rules.");
 
-} // namespace ZHLN::COM
+} // namespace ZHLN

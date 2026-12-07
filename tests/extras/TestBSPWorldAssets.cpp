@@ -283,7 +283,7 @@ struct BSPWorldAssetsSuite {
             document.geometry = {};
             for (const bool box: {false, true}) {
                 const double offset   = box ? 20.0 : 0.0;
-                const auto   flags    = box ? COM::PrefabSpawnFlags::BoxColliders : COM::PrefabSpawnFlags::None;
+                const auto   flags    = box ? PrefabSpawnFlags::BoxColliders : PrefabSpawnFlags::None;
                 const auto   entities = Test::Scene::SpawnStaticPrefab(assets, imported->hash, {offset, 0, 0}, flags);
                 if (!ExpectTrue(!entities.empty())) continue;
                 uint32_t bodies = 0;
@@ -320,8 +320,8 @@ struct BSPWorldAssetsSuite {
                 for (const auto entity: entities)
                     engine->Entities()->Despawn(entity);
             }
-            const std::array<COM::PrefabPartInfo, 1> noBase {{{.additionalMeshCollision = Physics::CollisionShapeID {0xBEEFu}}}};
-            const auto invalid = assets.RegisterPrefab(COM::InChain(COM::PrefabRegistrationInfo {.virtualPath = "invalid-compound", .parts = noBase}));
+            const std::array<PrefabPartInfo, 1> noBase {{{.additionalMeshCollision = Physics::CollisionShapeID {0xBEEFu}}}};
+            const auto invalid = assets.RegisterPrefab(COM::InChain(PrefabRegistrationInfo {.virtualPath = "invalid-compound", .parts = noBase}));
             ExpectTrue(!invalid.HasValue() && invalid.Error() == COM::Error::InvalidArgument);
             assets.ClearCache();
             for (const auto texture: imported->textures)

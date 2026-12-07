@@ -20,7 +20,7 @@
 
 namespace ZHLN::COM {
 
-void* Engine::QueryInterface(InterfaceID id) noexcept {
+void* EngineCOM::QueryInterface(InterfaceID id) noexcept {
     if (id == InterfaceIdOf<IServiceRegistry>() && m_services) {
         m_services->AddRef();
         return m_services.Get();
@@ -36,7 +36,7 @@ void* Engine::QueryInterface(InterfaceID id) noexcept {
     return Implements::QueryInterface(id);
 }
 
-void* Engine::Borrow(InterfaceID id, uint64_t contractHash) noexcept {
+void* EngineCOM::Borrow(InterfaceID id, uint64_t contractHash) noexcept {
     if (id == InterfaceIdOf<ILogger>() && contractHash == ContractHashOf<ILogger>()) {
         return m_logger.Get();
     }
@@ -52,11 +52,11 @@ void* Engine::Borrow(InterfaceID id, uint64_t contractHash) noexcept {
     return this->BorrowDispatch(id, contractHash);
 }
 
-void Engine::TraceDiagnostics() const noexcept {
+void EngineCOM::TraceDiagnostics() const noexcept {
     m_engine->TraceDiagnostics();
 }
 
-Engine::Engine(
+EngineCOM::EngineCOM(
     std::unique_ptr<ZHLN::Engine> engine,
     Ref<ILogger>                  logger,
     Ref<IErrorRegistry>           errors,
@@ -76,37 +76,37 @@ Engine::Engine(
 }
 
 // ---------------------------------------------------------------- IEngine
-bool Engine::IsRunning() const noexcept {
+bool EngineCOM::IsRunning() const noexcept {
     return m_engine->IsRunning();
 }
 
-void Engine::ProcessEvents() noexcept {
+void EngineCOM::ProcessEvents() noexcept {
     m_engine->ProcessEvents();
 }
 
-void Engine::RequestClose() noexcept {
+void EngineCOM::RequestClose() noexcept {
     Session().CloseWindow();
 }
 
-Result<void> Engine::Tick(float dt) noexcept {
+Result<void> EngineCOM::Tick(float dt) noexcept {
     const auto outcome = m_engine->Tick(dt);
     if (!outcome) return ToComError(outcome.error());
     return Success;
 }
 
-void Engine::ClearScene() noexcept {
+void EngineCOM::ClearScene() noexcept {
     m_engine->ClearScene();
 }
 
-void Engine::SetMaxFramesPerSecond(uint32_t fps) noexcept { m_engine->SetMaxFramesPerSecond(fps); }
+void EngineCOM::SetMaxFramesPerSecond(uint32_t fps) noexcept { m_engine->SetMaxFramesPerSecond(fps); }
 
-uint32_t Engine::MaxFramesPerSecond() const noexcept { return m_engine->MaxFramesPerSecond(); }
+uint32_t EngineCOM::MaxFramesPerSecond() const noexcept { return m_engine->MaxFramesPerSecond(); }
 
-uint64_t Engine::CurrentFrame() const noexcept { return m_engine->GetCurrentFrame(); }
+uint64_t EngineCOM::CurrentFrame() const noexcept { return m_engine->GetCurrentFrame(); }
 
-uint64_t Engine::DeviceGeneration() const noexcept { return m_engine->DeviceGeneration(); }
+uint64_t EngineCOM::DeviceGeneration() const noexcept { return m_engine->DeviceGeneration(); }
 
-Result<void> Engine::RecreateGraphicsDevice() noexcept {
+Result<void> EngineCOM::RecreateGraphicsDevice() noexcept {
     if (m_engine->FramePending()) {
         // A frame is in flight. FramePipelineError is the renderer's own
         // vocabulary and this method answers in COM's, so the reason is said
@@ -125,7 +125,7 @@ Result<void> Engine::RecreateGraphicsDevice() noexcept {
     return Success;
 }
 
-Result<uint64_t> Engine::AddDeviceLostCallback(void (*callback)(void*), void* userdata) noexcept {
+Result<uint64_t> EngineCOM::AddDeviceLostCallback(void (*callback)(void*), void* userdata) noexcept {
     if (callback == nullptr) return Error::NullArgument;
     if (!m_deviceLostListeners) {
         m_deviceLostListeners = std::make_shared<DeviceLostListeners>();
@@ -154,13 +154,13 @@ Result<uint64_t> Engine::AddDeviceLostCallback(void (*callback)(void*), void* us
     return token;
 }
 
-void Engine::RemoveDeviceLostCallback(uint64_t token) noexcept {
+void EngineCOM::RemoveDeviceLostCallback(uint64_t token) noexcept {
     if (m_deviceLostListeners) {
         std::erase_if(m_deviceLostListeners->entries, [token](const auto& entry) { return entry.token == token; });
     }
 }
 
-Result<WindowID> Engine::AddWindow(const ChainInNode* chain) noexcept {
+Result<WindowID> EngineCOM::AddWindow(const ChainInNode* chain) noexcept {
     const auto info = ReadNode<WindowCreateInfo>(chain);
     if (!info.HasValue()) return ToComError(info.Error());
     if (!Valid(info.Value().title)) return Error::NullArgument;
@@ -170,39 +170,39 @@ Result<WindowID> Engine::AddWindow(const ChainInNode* chain) noexcept {
     return id;
 }
 
-void Engine::RemoveWindow(WindowID window) noexcept {
+void EngineCOM::RemoveWindow(WindowID window) noexcept {
     if (window == WindowID::Primary) return;
     Session().SetWindowFileDropHandler(window, nullptr, nullptr);
     m_dropSubscriptions.erase(window);
     m_engine->RemoveWindow(window);
 }
 
-bool Engine::IsWindowRunning(WindowID window) const noexcept { return Session().WindowRunning(window); }
+bool EngineCOM::IsWindowRunning(WindowID window) const noexcept { return Session().WindowRunning(window); }
 
-void Engine::CloseWindow(WindowID window) noexcept { Session().CloseWindow(window); }
+void EngineCOM::CloseWindow(WindowID window) noexcept { Session().CloseWindow(window); }
 
-void Engine::FocusWindow(WindowID window) noexcept { Session().FocusWindow(window); }
+void EngineCOM::FocusWindow(WindowID window) noexcept { Session().FocusWindow(window); }
 
-void Engine::SetCursorMode(WindowID window, CursorMode mode) noexcept { Session().SetWindowCursorMode(window, mode); }
+void EngineCOM::SetCursorMode(WindowID window, CursorMode mode) noexcept { Session().SetWindowCursorMode(window, mode); }
 
-CursorMode Engine::GetCursorMode(WindowID window) const noexcept { return Session().WindowCursorMode(window); }
+CursorMode EngineCOM::GetCursorMode(WindowID window) const noexcept { return Session().WindowCursorMode(window); }
 
-void Engine::CaptureMouse(WindowID window, bool captured) noexcept { Session().CaptureWindowMouse(window, captured); }
+void EngineCOM::CaptureMouse(WindowID window, bool captured) noexcept { Session().CaptureWindowMouse(window, captured); }
 
-bool Engine::IsMouseCaptured(WindowID window) const noexcept { return Session().WindowMouseCaptured(window); }
+bool EngineCOM::IsMouseCaptured(WindowID window) const noexcept { return Session().WindowMouseCaptured(window); }
 
-Result<void> Engine::SetClipboardText(StringView text) noexcept {
+Result<void> EngineCOM::SetClipboardText(StringView text) noexcept {
     if (!Valid(text)) return Error::NullArgument;
     Session().SetClipboard(Text(text));
     return Success;
 }
 
-Result<IArrayView<char>*> Engine::ReadClipboardText() const noexcept {
+Result<IArrayView<char>*> EngineCOM::ReadClipboardText() const noexcept {
     const auto text = Session().Clipboard();
     return MakeCharArrayView(text);
 }
 
-void Engine::SetFileDropCallback(WindowID window, FileDropCallback callback, void* userdata) noexcept {
+void EngineCOM::SetFileDropCallback(WindowID window, FileDropCallback callback, void* userdata) noexcept {
     if (!WindowExists(window)) return;
     // Detach before releasing the stable userdata object. A callback may
     // replace/remove itself; the trampoline copies call state first.
@@ -224,7 +224,7 @@ void Engine::SetFileDropCallback(WindowID window, FileDropCallback callback, voi
     }, stable);
 }
 
-HostInputInfo Engine::ReadHostInput(WindowID window, bool consume) noexcept {
+HostInputInfo EngineCOM::ReadHostInput(WindowID window, bool consume) noexcept {
     if (!WindowExists(window)) return {};
     const auto state = consume ? Session().InputFor(window).ConsumePhysicalInput() : Session().InputFor(window).SeatKeyboardMouse();
     HostInputInfo info;
@@ -239,13 +239,13 @@ HostInputInfo Engine::ReadHostInput(WindowID window, bool consume) noexcept {
     return info;
 }
 
-void Engine::SubmitUI(WindowID window, const ChainInNode* chain) noexcept {
+void EngineCOM::SubmitUI(WindowID window, const ChainInNode* chain) noexcept {
     if (!WindowExists(window)) return;
     const auto reportInvalid = [this](ErrorCode code, std::string_view detail) noexcept {
         if (m_errors) {
             m_errors->RecordDetail(
                 code,
-                LogSource {.function = StringView("IEngine::SubmitUI"), .channel = StringView("Engine.UI")},
+                WireLogSource {.function = StringView("IEngine::SubmitUI"), .channel = StringView("Engine.UI")},
                 StringView(detail)
             );
         }
@@ -279,19 +279,19 @@ void Engine::SubmitUI(WindowID window, const ChainInNode* chain) noexcept {
 }
 
 // ----------------------------------------------------------------- windows
-WindowID Engine::PrimaryWindow() const noexcept {
+WindowID EngineCOM::PrimaryWindow() const noexcept {
     return WindowID::Primary;
 }
 
-IArrayView<WindowID>* Engine::ListWindows() const noexcept {
+IArrayView<WindowID>* EngineCOM::ListWindows() const noexcept {
     return MakeArrayViewCopy<WindowID>(m_engine->WindowIDs());
 }
 
-Extent2D Engine::WindowExtent(WindowID window) const noexcept { return Session().WindowExtent(window); }
+Extent2D EngineCOM::WindowExtent(WindowID window) const noexcept { return Session().WindowExtent(window); }
 
-bool Engine::IsWindowFocused(WindowID window) const noexcept { return Session().WindowFocused(window); }
+bool EngineCOM::IsWindowFocused(WindowID window) const noexcept { return Session().WindowFocused(window); }
 
-Engine::~Engine() {
+EngineCOM::~EngineCOM() {
   // Release all registered COM services in strict reverse registration
   // order, then remove any dynamic plugin systems and clear buffered events
   // while the engine, logger, and error registry are still alive.

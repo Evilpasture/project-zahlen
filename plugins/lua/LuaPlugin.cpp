@@ -71,7 +71,7 @@ class VirtualMachineObject final: public COM::Implements<VirtualMachineObject, L
     Lua::VirtualMachine _vm;
 };
 
-class LuaPlugin final: public COM::Implements<LuaPlugin, COM::IAppLayer, Lua::IPlugin> {
+class LuaPlugin final: public COM::Implements<LuaPlugin, IAppLayer, Lua::IPlugin> {
   public:
     explicit LuaPlugin(Lua::Budget budget) noexcept:
         _defaultBudget(budget) {
@@ -79,19 +79,19 @@ class LuaPlugin final: public COM::Implements<LuaPlugin, COM::IAppLayer, Lua::IP
 
     // --- COM::IAppLayer (no game state to own) ------------------------------
 
-    auto OnStart(COM::IEngine*) noexcept -> COM::Result<void> override {
+    auto OnStart(IEngine*) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
-    auto OnTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
-    auto OnBeforeRender(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnBeforeRender(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
-    auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
-    void OnStop(COM::IEngine*) noexcept override {
+    void OnStop(IEngine*) noexcept override {
     }
 
     // --- Lua::IPlugin --------------------------------------------------------

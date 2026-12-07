@@ -23,11 +23,11 @@
 namespace ZHLN::Assets {
 
 // Creates an unregistered COM::ISceneResourceCache bound to `engine`.
-[[nodiscard]] auto CreateSceneResourceCache(COM::IEngine& engine) noexcept -> COM::Ref<COM::ISceneResourceCache>;
+[[nodiscard]] auto CreateSceneResourceCache(IEngine& engine) noexcept -> COM::Ref<ISceneResourceCache>;
 
 // Queries `engine.Services()` for an existing COM::ISceneResourceCache; if none
 // is registered, creates one, registers it on `engine.Services()`, and returns
 // it. Returns an empty Ref if allocation or service registration fails.
-[[nodiscard]] auto EnsureSceneResourceCache(COM::IEngine& engine) noexcept -> COM::Ref<COM::ISceneResourceCache>;
+[[nodiscard]] auto EnsureSceneResourceCache(IEngine& engine) noexcept -> COM::Ref<ISceneResourceCache>;
 
 } // namespace ZHLN::Assets

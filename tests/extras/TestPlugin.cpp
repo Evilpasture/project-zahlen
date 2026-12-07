@@ -80,7 +80,7 @@ struct UnrecognizedPluginExtension {
 void test_plugin_missing_optional_malformed_and_chain_rejection() {
     // Missing required plugin fails before engine creation.
     bool       started = false;
-    const auto missing = BaseHeadlessApp("MissingPlugin").LoadPlugin("definitely_nonexistent_plugin_xyz").OnStart([&](COM::IEngine&) { started = true; }).Run();
+    const auto missing = BaseHeadlessApp("MissingPlugin").LoadPlugin("definitely_nonexistent_plugin_xyz").OnStart([&](IEngine&) { started = true; }).Run();
     ExpectFalse(missing.has_value());
     if (!missing)
         ExpectTrue(missing.error() == AppError::PluginNotFound);
@@ -102,7 +102,7 @@ void test_plugin_missing_optional_malformed_and_chain_rejection() {
                                     .MaxFrames(1)
                                     .LoadPlugin("definitely_nonexistent_plugin_xyz", nullptr, false)
                                     .LoadPlugin((std::filesystem::temp_directory_path() / "zhln_absent_plugin_xyz.so").string(), nullptr, false)
-                                    .AfterTick([&](COM::IEngine& e) { optionalFrames = e.CurrentFrame(); })
+                                    .AfterTick([&](IEngine& e) { optionalFrames = e.CurrentFrame(); })
                                     .Run();
     ExpectTrue(optionalOk.has_value());
     ExpectEq(optionalFrames, uint64_t {1});
@@ -317,7 +317,7 @@ namespace {
 struct OpenedTestPlugin {
     // Library must outlive layer so Release() executes while plugin text is mapped.
     SharedLibrary            library;
-    COM::Ref<COM::IAppLayer> layer;
+    COM::Ref<IAppLayer> layer;
 };
 
 [[nodiscard]] auto OpenTestPlugin(std::string_view name, const COM::ChainInNode* config = nullptr)
@@ -335,7 +335,7 @@ struct OpenedTestPlugin {
     if (factory == nullptr) {
         return std::unexpected(AppError::PluginAbiMismatch);
     }
-    auto created = COM::CreateAppLayer(factory, config);
+    auto created = CreateAppLayer(factory, config);
     if (!created) {
         return std::unexpected(created.error());
     }
@@ -385,7 +385,7 @@ void test_plugin_tier1_manifests_and_dependency_resolution() {
             if (!ExpectTrue(factory != nullptr)) {
                 continue;
             }
-            auto layer = COM::CreateAppLayer(factory, nullptr);
+            auto layer = CreateAppLayer(factory, nullptr);
             ExpectTrue(layer.has_value());
         }
     }
@@ -396,7 +396,7 @@ void test_plugin_tier1_manifests_and_dependency_resolution() {
     const auto res    = BaseHeadlessApp("Tier1Animation")
                             .MaxFrames(1)
                             .LoadPlugin("animation")
-                            .AfterTick([&](COM::IEngine& e) { frames = e.CurrentFrame(); })
+                            .AfterTick([&](IEngine& e) { frames = e.CurrentFrame(); })
                             .Run();
     ExpectTrue(res.has_value());
     ExpectEq(frames, uint64_t {1});
@@ -433,7 +433,7 @@ class TestServiceAImpl final : public COM::Implements<TestServiceAImpl, ITestSer
     TestServiceAImpl(
         int32_t                tag,
         std::vector<int32_t>*  releaseLog  = nullptr,
-        COM::IServiceRegistry* reenterWith = nullptr
+        IServiceRegistry* reenterWith = nullptr
     ) noexcept
         : _tag(tag), _releaseLog(releaseLog), _reenterWith(reenterWith) {
     }
@@ -455,7 +455,7 @@ class TestServiceAImpl final : public COM::Implements<TestServiceAImpl, ITestSer
   private:
     int32_t                _tag         = 0;
     std::vector<int32_t>*  _releaseLog  = nullptr;
-    COM::IServiceRegistry* _reenterWith = nullptr;
+    IServiceRegistry* _reenterWith = nullptr;
 };
 
 class TestServiceBImpl final : public COM::Implements<TestServiceBImpl, ITestServiceB> {
@@ -482,23 +482,23 @@ class TestServiceBImpl final : public COM::Implements<TestServiceBImpl, ITestSer
 } // namespace
 
 void test_plugin_service_registry_contracts_and_lifo() {
-    auto engineRes = COM::CreateEngine(COM::InChain(COM::WindowConfig {.headless = true}));
+    auto engineRes = CreateEngine(COM::InChain(WindowConfig {.headless = true}));
     if (!ExpectTrue(engineRes.has_value())) {
         return;
     }
-    COM::Ref<COM::IEngine> engine   = std::move(*engineRes);
-    COM::IServiceRegistry* services = engine->Services();
+    COM::Ref<IEngine> engine   = std::move(*engineRes);
+    IServiceRegistry* services = engine->Services();
     if (!ExpectTrue(services != nullptr)) {
         return;
     }
 
     // Error descriptions are registered and formattable.
-    ExpectTrue(!COM::FormatError(COM::ServiceRegistryError::AlreadyRegistered).empty());
+    ExpectTrue(!COM::FormatError(ServiceRegistryError::AlreadyRegistered).empty());
 
     // Null rejection.
     const auto nullReg = services->Register<ITestServiceA>(nullptr);
     ExpectTrue(!nullReg.HasValue());
-    ExpectEq(nullReg.Error(), COM::ServiceRegistryError::NullArgument);
+    ExpectEq(nullReg.Error(), ServiceRegistryError::NullArgument);
 
     auto a1 = COM::Ref<ITestServiceA>::Adopt(new TestServiceAImpl(1));
     auto a2 = COM::Ref<ITestServiceA>::Adopt(new TestServiceAImpl(2));
@@ -509,17 +509,17 @@ void test_plugin_service_registry_contracts_and_lifo() {
     COM::InterfaceID badSigId = COM::InterfaceIdOf<ITestServiceA>();
     badSigId.low ^= 0x1ULL;
     const auto badSigReg = services->RegisterService(
-        badSigId, COM::ContractHashOf<ITestServiceA>(), a1.Get(), COM::ServiceRegisterFlags::None
+        badSigId, COM::ContractHashOf<ITestServiceA>(), a1.Get(), ServiceRegisterFlags::None
     );
     ExpectTrue(!badSigReg.HasValue());
-    ExpectEq(badSigReg.Error(), COM::ServiceRegistryError::UnsupportedInterface);
+    ExpectEq(badSigReg.Error(), ServiceRegistryError::UnsupportedInterface);
 
     // Wrong interface object rejected on register.
     const auto wrongIfaceReg = services->RegisterService(
-        COM::InterfaceIdOf<ITestServiceA>(), COM::ContractHashOf<ITestServiceA>(), b1.Get(), COM::ServiceRegisterFlags::None
+        COM::InterfaceIdOf<ITestServiceA>(), COM::ContractHashOf<ITestServiceA>(), b1.Get(), ServiceRegisterFlags::None
     );
     ExpectTrue(!wrongIfaceReg.HasValue());
-    ExpectEq(wrongIfaceReg.Error(), COM::ServiceRegistryError::UnsupportedInterface);
+    ExpectEq(wrongIfaceReg.Error(), ServiceRegistryError::UnsupportedInterface);
 
     // Register A1, reject duplicate without ReplaceExisting.
     const auto tok1 = services->Register<ITestServiceA>(a1.Get());
@@ -528,7 +528,7 @@ void test_plugin_service_registry_contracts_and_lifo() {
     }
     const auto dup = services->Register<ITestServiceA>(a2.Get());
     ExpectTrue(!dup.HasValue());
-    ExpectEq(dup.Error(), COM::ServiceRegistryError::AlreadyRegistered);
+    ExpectEq(dup.Error(), ServiceRegistryError::AlreadyRegistered);
 
     // Verify normal lookup, signature mismatch rejection, and contractHash mismatch rejection.
     ExpectTrue(services->Has<ITestServiceA>());
@@ -542,8 +542,8 @@ void test_plugin_service_registry_contracts_and_lifo() {
     ExpectTrue(!services->HasService(COM::InterfaceIdOf<ITestServiceA>(), badContract));
 
     // LIFO overrides with ReplaceExisting and restoration on unregister.
-    const auto tok2 = services->Register<ITestServiceA>(a2.Get(), COM::ServiceRegisterFlags::ReplaceExisting);
-    const auto tok3 = services->Register<ITestServiceA>(a3.Get(), COM::ServiceRegisterFlags::ReplaceExisting);
+    const auto tok2 = services->Register<ITestServiceA>(a2.Get(), ServiceRegisterFlags::ReplaceExisting);
+    const auto tok3 = services->Register<ITestServiceA>(a3.Get(), ServiceRegisterFlags::ReplaceExisting);
     if (!ExpectTrue(tok2.HasValue() && tok3.HasValue())) {
         return;
     }
@@ -551,7 +551,7 @@ void test_plugin_service_registry_contracts_and_lifo() {
 
     // Override with mismatched contractHash must NOT silently fall through to shadowed entry.
     const auto tokBadContract = services->RegisterService(
-        COM::InterfaceIdOf<ITestServiceA>(), badContract, a1.Get(), COM::ServiceRegisterFlags::ReplaceExisting
+        COM::InterfaceIdOf<ITestServiceA>(), badContract, a1.Get(), ServiceRegisterFlags::ReplaceExisting
     );
     if (!ExpectTrue(tokBadContract.HasValue())) {
         return;
@@ -606,7 +606,7 @@ void test_plugin_service_registry_contracts_and_lifo() {
         auto r30 = COM::Ref<ITestServiceA>::Adopt(new TestServiceAImpl(30, &releaseOrder, services));
         ExpectTrue(services->Register<ITestServiceA>(r10.Get()).HasValue());
         ExpectTrue(services->Register<ITestServiceB>(r20.Get()).HasValue());
-        ExpectTrue(services->Register<ITestServiceA>(r30.Get(), COM::ServiceRegisterFlags::ReplaceExisting).HasValue());
+        ExpectTrue(services->Register<ITestServiceA>(r30.Get(), ServiceRegisterFlags::ReplaceExisting).HasValue());
     }
     ExpectTrue(releaseOrder.empty());
     services->ClearServices();
@@ -625,32 +625,32 @@ void test_plugin_service_registry_cross_dso_and_unload() {
         if (!ExpectTrue(opened.has_value())) {
             return;
         }
-        auto engineRes = COM::CreateEngine(COM::InChain(COM::WindowConfig {.headless = true}));
+        auto engineRes = CreateEngine(COM::InChain(WindowConfig {.headless = true}));
         if (!ExpectTrue(engineRes.has_value())) {
             return;
         }
-        COM::Ref<COM::IEngine> engine   = std::move(*engineRes);
-        COM::IServiceRegistry* services = engine->Services();
-        auto                   importer = opened->layer.cast<COM::IAssetImporter>();
+        COM::Ref<IEngine> engine   = std::move(*engineRes);
+        IServiceRegistry* services = engine->Services();
+        auto                   importer = opened->layer.cast<IAssetImporter>();
         if (!ExpectTrue(services != nullptr && static_cast<bool>(importer))) {
             return;
         }
-        const auto reg = services->Register<COM::IAssetImporter>(importer.Get());
+        const auto reg = services->Register<IAssetImporter>(importer.Get());
         ExpectTrue(reg.HasValue());
 
-        auto queried = services->Query<COM::IAssetImporter>();
+        auto queried = services->Query<IAssetImporter>();
         if (ExpectTrue(static_cast<bool>(queried))) {
             const COM::StringView fmt = queried->FormatName();
             ExpectTrue(fmt.size > 0 && fmt.data != nullptr);
         }
 
         // Cross-DSO signature-hash and contractHash mismatches both return nullptr.
-        COM::InterfaceID tamperedId = COM::InterfaceIdOf<COM::IAssetImporter>();
+        COM::InterfaceID tamperedId = COM::InterfaceIdOf<IAssetImporter>();
         tamperedId.low ^= 0xFFULL;
-        ExpectTrue(services->QueryService(tamperedId, COM::ContractHashOf<COM::IAssetImporter>()) == nullptr);
+        ExpectTrue(services->QueryService(tamperedId, COM::ContractHashOf<IAssetImporter>()) == nullptr);
         ExpectTrue(
             services->QueryService(
-                COM::InterfaceIdOf<COM::IAssetImporter>(), COM::ContractHashOf<COM::IAssetImporter>() ^ 0xFFULL
+                COM::InterfaceIdOf<IAssetImporter>(), COM::ContractHashOf<IAssetImporter>() ^ 0xFFULL
             ) == nullptr
         );
 
@@ -675,13 +675,13 @@ void test_plugin_service_registry_cross_dso_and_unload() {
                    .LoadPlugin("bsp")
                    .LoadPlugin("vfx")
                    .LoadPlugin("http")
-                   .OnStart([&](COM::IEngine& e) {
-                       COM::IServiceRegistry* svc = e.Services();
+                   .OnStart([&](IEngine& e) {
+                       IServiceRegistry* svc = e.Services();
                        if (svc == nullptr) {
                            return;
                        }
-                       auto files     = svc->Query<COM::IAssetFileProvider>();
-                       auto importers = svc->Query<COM::IAssetImporters>();
+                       auto files     = svc->Query<IAssetFileProvider>();
+                       auto importers = svc->Query<IAssetImporters>();
                        sawFiles       = static_cast<bool>(files);
                        sawImporters   = static_cast<bool>(importers);
                        if (importers) {
@@ -759,7 +759,7 @@ intensity = 2.0
         auto app = BaseHeadlessApp("ScenePluginStandalone")
                        .MaxFrames(1)
                        .LoadPlugin("scene")
-                       .OnStart([&](COM::IEngine& e) {
+                       .OnStart([&](IEngine& e) {
                            auto svc = e.Services()->Query<ZHLN::Scene::ISceneService>();
                            sawServiceStandalone = static_cast<bool>(svc);
                            if (!svc) {
@@ -806,8 +806,8 @@ intensity = 2.0
                        .MountDirectory(tmpDir.string(), "scenes")
                        .LoadPlugin("assets")
                        .LoadPlugin("scene")
-                       .OnStart([&](COM::IEngine& e) {
-                           auto texCache = e.Services()->Query<COM::ITextureCache>();
+                       .OnStart([&](IEngine& e) {
+                           auto texCache = e.Services()->Query<ITextureCache>();
                            sawTextureCacheAssets = static_cast<bool>(texCache);
                            auto svc = e.Services()->Query<ZHLN::Scene::ISceneService>();
                            if (!ExpectTrue(static_cast<bool>(svc))) {

@@ -38,19 +38,19 @@ namespace {
 
 using namespace ZHLN;
 
-class EditorPlugin final : public COM::Implements<EditorPlugin, COM::IAppLayer> {
+class EditorPlugin final : public COM::Implements<EditorPlugin, IAppLayer> {
   public:
     explicit EditorPlugin(Editor::PluginConfig config) noexcept
         : _config(std::move(config)) {}
 
-    auto OnStart(COM::IEngine*) noexcept -> COM::Result<void> override {
+    auto OnStart(IEngine*) noexcept -> COM::Result<void> override {
         // Editor::State is default-constructed as a member. The host obtains
         // the state (e.g. through its own editor context) and draws the
         // Hierarchy/Inspector panels against it each frame.
         return COM::Success;
     }
 
-    auto OnTick(COM::IEngine* engine, float) noexcept -> COM::Result<void> override {
+    auto OnTick(IEngine* engine, float) noexcept -> COM::Result<void> override {
         if (engine == nullptr) {
             return COM::Error::NullArgument;
         }
@@ -65,15 +65,15 @@ class EditorPlugin final : public COM::Implements<EditorPlugin, COM::IAppLayer> 
         return COM::Success;
     }
 
-    auto OnBeforeRender(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnBeforeRender(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    auto OnAfterTick(COM::IEngine*, float) noexcept -> COM::Result<void> override {
+    auto OnAfterTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
-    void OnStop(COM::IEngine*) noexcept override {
+    void OnStop(IEngine*) noexcept override {
         _state = Editor::State {};
     }
 

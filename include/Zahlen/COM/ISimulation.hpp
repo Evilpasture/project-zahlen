@@ -32,7 +32,7 @@
 #include <type_traits>
 #include <vector>
 
-namespace ZHLN::COM {
+namespace ZHLN {
 
 // Normalized sensor/trigger overlap event resolved to ECS entity handles when
 // owned by components. Either entity is default-invalid when the corresponding
@@ -59,12 +59,12 @@ static_assert(std::is_standard_layout_v<FVec3> && std::is_trivially_copyable_v<F
 static_assert(std::is_standard_layout_v<DVec3> && std::is_trivially_copyable_v<DVec3>);
 static_assert(std::is_standard_layout_v<Quat> && std::is_trivially_copyable_v<Quat>);
 
-struct ISimulation : IObject {
+struct ISimulation : COM::IObject {
     // Creates an immutable triangle-mesh collision shape inside the physics engine
     // without retaining CPU vertex/index copies. Destroying the ID drops the
     // cached slot; live rigid bodies retain their own internal shape reference.
-    [[nodiscard]] virtual Result<Physics::CollisionShapeID> CreateTriangleMeshShape(
-        Span<const FVec3> vertices, Span<const uint32_t> indices
+    [[nodiscard]] virtual COM::Result<Physics::CollisionShapeID> CreateTriangleMeshShape(
+        COM::Span<const FVec3> vertices, COM::Span<const uint32_t> indices
     ) noexcept = 0;
     [[nodiscard]] virtual bool HasTriangleMeshShape(Physics::CollisionShapeID id) const noexcept = 0;
     virtual void               DestroyTriangleMeshShape(Physics::CollisionShapeID id) noexcept = 0;
@@ -72,21 +72,21 @@ struct ISimulation : IObject {
     [[nodiscard]] virtual Physics::RaycastResult Raycast(DVec3 origin, FVec3 direction, float maxDistance,
                                                          Physics::BodyID ignore) const noexcept = 0;
 
-    [[nodiscard]] virtual Result<Physics::ShapeCastResult> Shapecast(
-        const ChainInNode* shapeChain, DVec3 position, Quat rotation, FVec3 direction, float maxDistance,
+    [[nodiscard]] virtual COM::Result<Physics::ShapeCastResult> Shapecast(
+        const COM::ChainInNode* shapeChain, DVec3 position, Quat rotation, FVec3 direction, float maxDistance,
         Physics::BodyID ignore) const noexcept = 0;
 
-    [[nodiscard]] virtual IArrayView<Physics::BodyID>* QueryBodiesInSphere(DVec3 center, float radius) const noexcept = 0;
+    [[nodiscard]] virtual COM::IArrayView<Physics::BodyID>* QueryBodiesInSphere(DVec3 center, float radius) const noexcept = 0;
 
-    [[nodiscard]] virtual Result<IArrayView<Physics::BodyID>*> Overlap(const ChainInNode* shapeChain, DVec3 position,
+    [[nodiscard]] virtual COM::Result<COM::IArrayView<Physics::BodyID>*> Overlap(const COM::ChainInNode* shapeChain, DVec3 position,
                                                                           Quat rotation) const noexcept = 0;
 
     // COM::Option is the boundary's spelling of the facade's std::optional:
     // a fixed layout of the value plus a flag, returned by value, with an
     // implicit conversion to std::optional in the caller's own TU.
-    [[nodiscard]] virtual Option<DVec3>                      BodyPosition(Physics::BodyID body) const noexcept = 0;
-    [[nodiscard]] virtual Option<Physics::BodyStateSnapshot> BodyState(Physics::BodyID body) const noexcept = 0;
-    [[nodiscard]] virtual Option<FVec3>                      BodyLinearVelocity(Physics::BodyID body) const noexcept = 0;
+    [[nodiscard]] virtual COM::Option<DVec3>                      BodyPosition(Physics::BodyID body) const noexcept = 0;
+    [[nodiscard]] virtual COM::Option<Physics::BodyStateSnapshot> BodyState(Physics::BodyID body) const noexcept = 0;
+    [[nodiscard]] virtual COM::Option<FVec3>                      BodyLinearVelocity(Physics::BodyID body) const noexcept = 0;
 
     [[nodiscard]] virtual FVec3 CharacterVelocity(Physics::CharacterID body) const noexcept = 0;
     [[nodiscard]] virtual float CharacterGroundOffset(Physics::CharacterID body) const noexcept = 0;
@@ -96,9 +96,9 @@ struct ISimulation : IObject {
     // Role narrowing: BodyID -> typed ID while the slot is alive with that
     // role's motion type. Query hits (Raycast / Overlap / BodiesInSphere) hand
     // back role-agnostic BodyIDs and narrow here before mutating.
-    [[nodiscard]] virtual Option<Physics::DynamicBodyID>   AsDynamic(Physics::BodyID body) const noexcept = 0;
-    [[nodiscard]] virtual Option<Physics::KinematicBodyID> AsKinematic(Physics::BodyID body) const noexcept = 0;
-    [[nodiscard]] virtual Option<Physics::CharacterID>     AsCharacter(Physics::BodyID body) const noexcept = 0;
+    [[nodiscard]] virtual COM::Option<Physics::DynamicBodyID>   AsDynamic(Physics::BodyID body) const noexcept = 0;
+    [[nodiscard]] virtual COM::Option<Physics::KinematicBodyID> AsKinematic(Physics::BodyID body) const noexcept = 0;
+    [[nodiscard]] virtual COM::Option<Physics::CharacterID>     AsCharacter(Physics::BodyID body) const noexcept = 0;
 
     // Role-scoped mutations: the typed ID is the proof of role, so a
     // character velocity can never be written to a box.
@@ -110,8 +110,8 @@ struct ISimulation : IObject {
 
     // Constraints: creation takes a single-node ChainInNode carrying one
     // Constraint struct; motor target setters require the role-typed ID.
-    [[nodiscard]] virtual Result<Physics::ConstraintID> CreateConstraint(
-        Physics::BodyID body1, Physics::BodyID body2, const ChainInNode* constraintChain) noexcept = 0;
+    [[nodiscard]] virtual COM::Result<Physics::ConstraintID> CreateConstraint(
+        Physics::BodyID body1, Physics::BodyID body2, const COM::ChainInNode* constraintChain) noexcept = 0;
     virtual void SetTargetAngle(Physics::HingeConstraintID constraint, RadF angle) noexcept = 0;
     virtual void SetTargetPosition(Physics::SliderConstraintID constraint, float position) noexcept = 0;
 
@@ -121,10 +121,10 @@ struct ISimulation : IObject {
     // reuses one PhysicsMaterialID (Default = 0 is Jolt 0.2/0.0).
     virtual Physics::PhysicsMaterialID RegisterMaterial(Physics::SurfaceMaterial material) noexcept = 0;
     virtual void DestroyBody(Physics::BodyID body) noexcept = 0;
-    virtual void DestroyBodies(Span<const Physics::BodyID> bodies) noexcept = 0;
-    virtual void DestroyRagdolls(Span<const Physics::RagdollID> ragdolls) noexcept = 0;
+    virtual void DestroyBodies(COM::Span<const Physics::BodyID> bodies) noexcept = 0;
+    virtual void DestroyRagdolls(COM::Span<const Physics::RagdollID> ragdolls) noexcept = 0;
     // Publishes model-space joint matrices for blended/kinematic ragdoll drive.
-    virtual void QueueKinematicPose(uint32_t jointOffset, Span<const Mat4x4> modelJoints) noexcept = 0;
+    virtual void QueueKinematicPose(uint32_t jointOffset, COM::Span<const Mat4x4> modelJoints) noexcept = 0;
     virtual void ClearMeshShapeCache() noexcept = 0;
 
     // Advances physics by one step. Note that IEngine::Tick already steps the
@@ -136,10 +136,10 @@ struct ISimulation : IObject {
     // the role accepts), optional Pose / DynamicMotion / CharacterBody slices,
     // and any role-legal modifiers (SurfaceMaterial or PhysicsMaterialID,
     // CollisionFilter, Sensor, and MovingBroadphase on statics only).
-    [[nodiscard]] virtual Result<Physics::StaticBodyID> CreateStaticBody(const ChainInNode* shapeChain) noexcept = 0;
-    [[nodiscard]] virtual Result<Physics::KinematicBodyID> CreateKinematicBody(const ChainInNode* shapeChain) noexcept = 0;
-    [[nodiscard]] virtual Result<Physics::DynamicBodyID> CreateDynamicBody(const ChainInNode* shapeChain) noexcept = 0;
-    [[nodiscard]] virtual Result<Physics::CharacterID> CreateCharacter(const ChainInNode* shapeChain) noexcept = 0;
+    [[nodiscard]] virtual COM::Result<Physics::StaticBodyID> CreateStaticBody(const COM::ChainInNode* shapeChain) noexcept = 0;
+    [[nodiscard]] virtual COM::Result<Physics::KinematicBodyID> CreateKinematicBody(const COM::ChainInNode* shapeChain) noexcept = 0;
+    [[nodiscard]] virtual COM::Result<Physics::DynamicBodyID> CreateDynamicBody(const COM::ChainInNode* shapeChain) noexcept = 0;
+    [[nodiscard]] virtual COM::Result<Physics::CharacterID> CreateCharacter(const COM::ChainInNode* shapeChain) noexcept = 0;
 
     // Borrowed vertex spans owned by the engine's debug buffers. They stay
     // valid until the next call or the next step, and are never freed by the
@@ -149,8 +149,8 @@ struct ISimulation : IObject {
     // Sensor queries and per-frame/per-step contact and trigger event views.
     [[nodiscard]] virtual bool                          IsSensor(Physics::BodyID body) const noexcept = 0;
     [[nodiscard]] virtual Entity                        EntityForBody(Physics::BodyID body) const noexcept = 0;
-    [[nodiscard]] virtual IArrayView<Physics::ContactEvent>* ReadContactEvents() const noexcept = 0;
-    [[nodiscard]] virtual IArrayView<TriggerEvent>*          ReadTriggerEvents() const noexcept = 0;
+    [[nodiscard]] virtual COM::IArrayView<Physics::ContactEvent>* ReadContactEvents() const noexcept = 0;
+    [[nodiscard]] virtual COM::IArrayView<TriggerEvent>*          ReadTriggerEvents() const noexcept = 0;
 
     // --- Inline bridge: compiled in the consumer's TU, never on the wire -----
 
@@ -165,8 +165,8 @@ struct ISimulation : IObject {
                   !((std::same_as<std::remove_cvref_t<Slices>, Physics::SurfaceMaterial> || ...) &&
                     (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
     [[nodiscard]] auto CreateStaticBody(const S& shape, const Slices&... slices) noexcept
-        -> Result<Physics::StaticBodyID> {
-        return CreateStaticBody(InChain(shape, slices...));
+        -> COM::Result<Physics::StaticBodyID> {
+        return CreateStaticBody(COM::InChain(shape, slices...));
     }
     template <typename... Children, Physics::StaticBodySlice... Slices>
         requires ((Physics::StaticCompoundChild<Children> && ...) &&
@@ -174,9 +174,9 @@ struct ISimulation : IObject {
                     (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
     [[nodiscard]] auto CreateStaticBody(const Physics::FixedCompound<Children...>& shape,
                                         const Slices&...                           slices) noexcept
-        -> Result<Physics::StaticBodyID> {
+        -> COM::Result<Physics::StaticBodyID> {
         const auto nodes = shape.MakeNodes();
-        return CreateStaticBody(InChain(Physics::Compound {.children = nodes}, slices...));
+        return CreateStaticBody(COM::InChain(Physics::Compound {.children = nodes}, slices...));
     }
 
     template <Physics::DynamicShape S, Physics::KinematicBodySlice... Slices>
@@ -184,8 +184,8 @@ struct ISimulation : IObject {
                   !((std::same_as<std::remove_cvref_t<Slices>, Physics::SurfaceMaterial> || ...) &&
                     (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
     [[nodiscard]] auto CreateKinematicBody(const S& shape, const Slices&... slices) noexcept
-        -> Result<Physics::KinematicBodyID> {
-        return CreateKinematicBody(InChain(shape, slices...));
+        -> COM::Result<Physics::KinematicBodyID> {
+        return CreateKinematicBody(COM::InChain(shape, slices...));
     }
     template <typename... Children, Physics::KinematicBodySlice... Slices>
         requires ((Physics::DynamicCompoundChild<Children> && ...) &&
@@ -193,9 +193,9 @@ struct ISimulation : IObject {
                     (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
     [[nodiscard]] auto CreateKinematicBody(const Physics::FixedCompound<Children...>& shape,
                                            const Slices&...                           slices) noexcept
-        -> Result<Physics::KinematicBodyID> {
+        -> COM::Result<Physics::KinematicBodyID> {
         const auto nodes = shape.MakeNodes();
-        return CreateKinematicBody(InChain(Physics::Compound {.children = nodes}, slices...));
+        return CreateKinematicBody(COM::InChain(Physics::Compound {.children = nodes}, slices...));
     }
 
     template <Physics::DynamicShape S, Physics::DynamicBodySlice... Slices>
@@ -203,8 +203,8 @@ struct ISimulation : IObject {
                   !((std::same_as<std::remove_cvref_t<Slices>, Physics::SurfaceMaterial> || ...) &&
                     (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
     [[nodiscard]] auto CreateDynamicBody(const S& shape, const Slices&... slices) noexcept
-        -> Result<Physics::DynamicBodyID> {
-        return CreateDynamicBody(InChain(shape, slices...));
+        -> COM::Result<Physics::DynamicBodyID> {
+        return CreateDynamicBody(COM::InChain(shape, slices...));
     }
     template <typename... Children, Physics::DynamicBodySlice... Slices>
         requires ((Physics::DynamicCompoundChild<Children> && ...) &&
@@ -212,9 +212,9 @@ struct ISimulation : IObject {
                     (std::same_as<std::remove_cvref_t<Slices>, Physics::PhysicsMaterialID> || ...)))
     [[nodiscard]] auto CreateDynamicBody(const Physics::FixedCompound<Children...>& shape,
                                          const Slices&...                           slices) noexcept
-        -> Result<Physics::DynamicBodyID> {
+        -> COM::Result<Physics::DynamicBodyID> {
         const auto nodes = shape.MakeNodes();
-        return CreateDynamicBody(InChain(Physics::Compound {.children = nodes}, slices...));
+        return CreateDynamicBody(COM::InChain(Physics::Compound {.children = nodes}, slices...));
     }
 
     template <Physics::CharacterShape S, Physics::CharacterSlice... Slices>
@@ -222,8 +222,8 @@ struct ISimulation : IObject {
                   !((std::same_as<std::remove_cvref_t<Slices>, Physics::Pose> || ...) &&
                     (std::same_as<std::remove_cvref_t<Slices>, Physics::CharacterBody> || ...)))
     [[nodiscard]] auto CreateCharacter(const S& shape, const Slices&... slices) noexcept
-        -> Result<Physics::CharacterID> {
-        return CreateCharacter(InChain(shape, slices...));
+        -> COM::Result<Physics::CharacterID> {
+        return CreateCharacter(COM::InChain(shape, slices...));
     }
     template <typename... Children, Physics::CharacterSlice... Slices>
         requires ((Physics::DynamicCompoundChild<Children> && ...) &&
@@ -231,15 +231,15 @@ struct ISimulation : IObject {
                     (std::same_as<std::remove_cvref_t<Slices>, Physics::CharacterBody> || ...)))
     [[nodiscard]] auto CreateCharacter(const Physics::FixedCompound<Children...>& shape,
                                        const Slices&...                           slices) noexcept
-        -> Result<Physics::CharacterID> {
+        -> COM::Result<Physics::CharacterID> {
         const auto nodes = shape.MakeNodes();
-        return CreateCharacter(InChain(Physics::Compound {.children = nodes}, slices...));
+        return CreateCharacter(COM::InChain(Physics::Compound {.children = nodes}, slices...));
     }
 
     template <Physics::Constraint C>
     [[nodiscard]] auto CreateConstraint(Physics::BodyID body1, Physics::BodyID body2, const C& desc) noexcept
-        -> Result<Physics::TypedConstraintID<std::remove_cvref_t<C>>> {
-        const Result<Physics::ConstraintID> created = CreateConstraint(body1, body2, InChain(desc));
+        -> COM::Result<Physics::TypedConstraintID<std::remove_cvref_t<C>>> {
+        const COM::Result<Physics::ConstraintID> created = CreateConstraint(body1, body2, COM::InChain(desc));
         if (!created.HasValue()) return created.Error();
         return Physics::TypedConstraintID<std::remove_cvref_t<C>>::From(created.Value());
     }
@@ -247,47 +247,51 @@ struct ISimulation : IObject {
     template <Physics::ConvexShape S>
     [[nodiscard]] auto Shapecast(const S& shape, DVec3 position, Quat rotation, FVec3 direction,
                                  float maxDistance = 1000.0F, Physics::BodyID ignore = {}) const noexcept
-        -> Result<Physics::ShapeCastResult> {
-        return Shapecast(InChain(shape), position, rotation, direction, maxDistance, ignore);
+        -> COM::Result<Physics::ShapeCastResult> {
+        return Shapecast(COM::InChain(shape), position, rotation, direction, maxDistance, ignore);
     }
 
     [[nodiscard]] auto BodiesInSphereView(DVec3 center, float radius) const noexcept
-        -> Ref<IArrayView<Physics::BodyID>> {
-        return AdoptArrayView<Physics::BodyID>(QueryBodiesInSphere(center, radius));
+        -> COM::Ref<COM::IArrayView<Physics::BodyID>> {
+        return COM::AdoptArrayView<Physics::BodyID>(QueryBodiesInSphere(center, radius));
     }
 
     [[nodiscard]] auto BodiesInSphere(DVec3 center, float radius) const -> std::vector<Physics::BodyID> {
-        return CollectArrayView<Physics::BodyID>(QueryBodiesInSphere(center, radius));
+        return COM::CollectArrayView<Physics::BodyID>(QueryBodiesInSphere(center, radius));
     }
 
     template <Physics::ConvexShape S>
     [[nodiscard]] auto Overlap(const S& shape, DVec3 position, Quat rotation = Quat::Identity()) const
-        -> std::expected<std::vector<Physics::BodyID>, Error> {
-        const auto chain = InChain(shape);
-        return CollectArrayView<Physics::BodyID>(Overlap(static_cast<const ChainInNode*>(chain), position, rotation));
+        -> std::expected<std::vector<Physics::BodyID>, COM::Error> {
+        const auto chain = COM::InChain(shape);
+        return COM::CollectArrayView<Physics::BodyID>(Overlap(static_cast<const COM::ChainInNode*>(chain), position, rotation));
     }
 
-    [[nodiscard]] auto ContactEventsView() const noexcept -> Ref<IArrayView<Physics::ContactEvent>> {
-        return AdoptArrayView<Physics::ContactEvent>(ReadContactEvents());
+    [[nodiscard]] auto ContactEventsView() const noexcept -> COM::Ref<COM::IArrayView<Physics::ContactEvent>> {
+        return COM::AdoptArrayView<Physics::ContactEvent>(ReadContactEvents());
     }
 
     [[nodiscard]] auto ContactEvents() const -> std::vector<Physics::ContactEvent> {
-        return CollectArrayView<Physics::ContactEvent>(ReadContactEvents());
+        return COM::CollectArrayView<Physics::ContactEvent>(ReadContactEvents());
     }
 
-    [[nodiscard]] auto TriggerEventsView() const noexcept -> Ref<IArrayView<TriggerEvent>> {
-        return AdoptArrayView<TriggerEvent>(ReadTriggerEvents());
+    [[nodiscard]] auto TriggerEventsView() const noexcept -> COM::Ref<COM::IArrayView<TriggerEvent>> {
+        return COM::AdoptArrayView<TriggerEvent>(ReadTriggerEvents());
     }
 
     [[nodiscard]] auto TriggerEvents() const -> std::vector<TriggerEvent> {
-        return CollectArrayView<TriggerEvent>(ReadTriggerEvents());
+        return COM::CollectArrayView<TriggerEvent>(ReadTriggerEvents());
     }
 
 protected:
     ~ISimulation() = default;
 };
 
-static_assert(AuditInterfaceABI<ISimulation>(), "ISimulation violates the COM ABI rules.");
+static_assert(COM::AuditInterfaceABI<ISimulation>(), "ISimulation violates the COM ABI rules.");
+
+} // namespace ZHLN
+
+namespace ZHLN::COM {
 
 template <>
 struct InterfaceContract<ISimulation> {
