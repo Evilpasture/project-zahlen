@@ -59,13 +59,11 @@ void EngineCOM::TraceDiagnostics() const noexcept {
 EngineCOM::EngineCOM(
     std::unique_ptr<ZHLN::Engine> engine,
     Ref<ILogger>                  logger,
-    Ref<IErrorRegistry>           errors,
     Ref<IServiceRegistry>         services,
     Ref<EventBusAdapter>          events,
     Ref<SystemSchedulerAdapter>   scheduler
 ) noexcept
     : m_logger(std::move(logger))
-    , m_errors(std::move(errors))
     , m_engine(std::move(engine))
     , m_services(std::move(services))
     , m_events(std::move(events))
@@ -241,35 +239,28 @@ HostInputInfo EngineCOM::ReadHostInput(WindowID window, bool consume) noexcept {
 
 void EngineCOM::SubmitUI(WindowID window, const ChainInNode* chain) noexcept {
     if (!WindowExists(window)) return;
-    const auto reportInvalid = [this](ErrorCode code, std::string_view detail) noexcept {
-        if (m_errors) {
-            m_errors->RecordDetail(
-                code,
-                WireLogSource {.function = StringView("IEngine::SubmitUI"), .channel = StringView("Engine.UI")},
-                StringView(detail)
-            );
-        }
+    const auto reportInvalid = [&]([[maybe_unused]] std::string_view detail) noexcept {
         if constexpr (isDev) {
             LogTo<LogSeverity::Warning>(m_logger.Get(), "Engine.UI", "SubmitUI skipped invalid submission: {}", detail);
         }
     };
     const auto info = ReadNode<UISubmitInfo>(chain);
     if (!info.HasValue()) {
-        reportInvalid(info.Error(), "Malformed UISubmitInfo chain");
+        reportInvalid("Malformed UISubmitInfo chain");
         return;
     }
     const auto& ui = info.Value();
     if (!Valid(ui.batches) || !Valid(ui.positions) || !Valid(ui.surfaces)) {
-        reportInvalid(Error::NullArgument, "Null UI buffer span");
+        reportInvalid("Null UI buffer span");
         return;
     }
     if (ui.positions.size != ui.surfaces.size) {
-        reportInvalid(Error::InvalidArgument, "UI position/surface count mismatch");
+        reportInvalid("UI position/surface count mismatch");
         return;
     }
     for (const auto& batch: std::span<const UIBatch>(ui.batches)) {
         if (batch.vertexStart > ui.positions.size || batch.vertexCount > ui.positions.size - batch.vertexStart || batch.vertexCount % 3 != 0) {
-            reportInvalid(Error::InvalidArgument, "UI batch out of bounds or non-triangle vertex count");
+            reportInvalid("UI batch out of bounds or non-triangle vertex count");
             return;
         }
     }
@@ -294,7 +285,7 @@ bool EngineCOM::IsWindowFocused(WindowID window) const noexcept { return Session
 EngineCOM::~EngineCOM() {
   // Release all registered COM services in strict reverse registration
   // order, then remove any dynamic plugin systems and clear buffered events
-  // while the engine, logger, and error registry are still alive.
+  // while the engine and logger are still alive.
   if (m_services) {
       m_services->ClearServices();
   }

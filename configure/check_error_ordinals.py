@@ -22,10 +22,10 @@ survive it, which is what this check watches:
      reopen the question silently.
 
 `bit_cast` and `reinterpret_cast` are in the trigger list because they are the
-other two ways to read a trivially copyable type's bytes. The floor under all of
-this is real and deliberate: an eight-byte trivially copyable pair is what the
-FFI and the wire format read, so the bytes cannot be hidden -- only the typed
-paths to them can be, which is every path but the ones this check names.
+other two ways to read a trivially copyable type's bytes. Keeping ErrorCode
+trivially copyable means its raw representation cannot be hidden from byte
+casts -- only the typed paths to the ordinal can be, which is every path but
+the ones this check names.
 """
 
 from __future__ import annotations

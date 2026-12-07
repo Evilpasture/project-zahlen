@@ -504,7 +504,7 @@ acquiring the ambient sink. All domain interfaces and value types under
 paths as the visual ABI fence); `namespace ZHLN::COM` is reserved strictly for
 the transport/ABI protocol (`include/Zahlen/Core/COM/`) and the exported raw
 DSO entrypoints (`CreateEngineRaw`, `CreateLogicWorldRaw`, `CreateLoggerRaw`,
-`CreateAppLayerRaw`, `RenderGraphDump`, internal `CreateErrorRegistryRaw`). The two worlds meet in
+`CreateAppLayerRaw`, `RenderGraphDump`). The two worlds meet in
 exactly one place, `src/engine/com/`: `LogBridge.hpp` publishes an `ILogger` as a
 Layer-0 `LogSink`, `RawSinkLogger.hpp` does the reverse for a host sink chained
 into a minted hub, and `configure/check_com_boundary.py` keeps it that way.
@@ -990,13 +990,14 @@ of an enumerator and returns a `std::string_view` into the compile-time table;
 it wants text. Neither allocates inside a `Result`, and a `Result` never holds a
 `std::string` or a `std::error_code`.
 
-The engine's own error model (`src/core/Error.hpp`, `src/core/ErrorCode.hpp`, the COM
-error registry) is *not* in this SDK surface. It lives under `src/core/` -- the
-private half of this same Core layer, beside `Pages.cpp` and `SharedLibrary.cpp`
--- and its COM adapter sits in `src/engine/com/`. It crosses to the public
-vocabulary through `src/core/ErrorBridge.hpp` at the one seam allowed to know both, and is never
-installed. `configure/check_public_header_purity.py` fails the configure if any
-installed header includes one of those files again.
+The engine's own error model (`src/core/Error.hpp`, `src/core/ErrorCode.hpp`) is
+*not* in this SDK surface. It lives under `src/core/` -- the private half of
+this same Core layer, beside `Pages.cpp` and `SharedLibrary.cpp` -- and carries
+each enum's `.rodata` descriptor inline with no runtime registry or exported
+symbols. It crosses to the public vocabulary through `src/core/ErrorBridge.hpp`
+at the one seam allowed to know both, and is never installed.
+`configure/check_public_header_purity.py` fails the configure if any installed
+header includes one of those files again.
 
 Repeated strings -- log channels, categories, the names a plugin registers --
 use `ZHLN::StringID` (`include/Zahlen/Core/StringID.hpp`): 4 bytes, interned in

@@ -27,10 +27,9 @@ namespace ZHLN {
 // caller that *uses* the returned object -- rather than handing the pointer
 // straight back to the engine -- includes <Zahlen/COM/ILogger.hpp> itself.
 //
-// There is no Errors() accessor. The registry is the engine's own object
-// (src/engine/com/IErrorRegistry.hpp) and nothing in this interface returns it:
-// failures arrive typed in COM::Result<T, E> and their text through ILogger, so
-// the proprietary model never has to be named to use the engine.
+// There is no Errors() accessor or COM error registry: failures arrive typed
+// in COM::Result<T, E> and their text through ILogger, so the engine-internal
+// error carrier (src/core/ErrorCode.hpp) never crosses this boundary.
 struct ILogger;
 struct ILoggerHub;
 struct IGraphicsDevice;

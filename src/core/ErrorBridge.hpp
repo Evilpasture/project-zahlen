@@ -31,7 +31,7 @@
 // subsystem that wants to spell out its failures declares its own E and maps
 // them here; GraphicsError is the first one.
 
-#include <core/ErrorCode.hpp>
+#include <core/Error.hpp>
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Log.hpp>
 

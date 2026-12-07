@@ -3,10 +3,9 @@
 
 #pragma once
 
-// Engine-private error enums, consolidated from the .cpp files that used to
-// define them locally (Engine.cpp, KernelSession.cpp, World.cpp,
-// system/RenderSystem.cpp) so CreateErrorRegistryRaw can pre-register every
-// category the engine itself can return.
+// Engine-private error enums shared across Engine.cpp, KernelSession.cpp,
+// World.cpp, and system/RenderSystem.cpp. ErrorCode carries each enum's
+// .rodata descriptor directly, so no central registration is required.
 
 #include <Zahlen/Core/Description.hpp>
 #include <cstdint>
@@ -32,8 +31,6 @@ enum class WorldInitError : uint8_t {
 enum class RenderSystemError : uint8_t {
     NoMainCamera ZHLN_ANNOTATION(ZHLN::Description<"The frame has no main camera entity to render the scene from"> {}) = 1,
     EnvironmentImageUnavailable ZHLN_ANNOTATION(ZHLN::Description<"The scene's environment image was not supplied to the asset library"> {}),
-    // Appended, not inserted: RenderSystemError is registered (ErrorRegistryAdapter),
-    // so an existing member's ordinal is part of what the table publishes.
     RenderContextUnavailable ZHLN_ANNOTATION(ZHLN::Description<"No render context is available: it was never created or has already been torn down"> {}),
 };
 

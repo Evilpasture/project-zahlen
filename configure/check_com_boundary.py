@@ -3,7 +3,7 @@
 
 `include/Zahlen/COM/` exists so objects cross DSO boundaries through vtables
 and fixed-layout payloads. Everything on the *engine side* of that seam is
-plain C++: ZHLN::Logger, ZHLN::ErrorRegistry, ZHLN::AudioContext,
+plain C++: ZHLN::Logger, ZHLN::AudioContext,
 ZHLN::RenderContext, ... This check keeps that true, because the boundary is
 easy to invert by accident: pass a COM::ILogger* "just" to log a line from an
 importer, and Chain.hpp, <meta> reflection and refcount semantics leak into

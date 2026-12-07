@@ -5,24 +5,18 @@
 
 // INTERNAL (src/): not part of the public API. Public code uses
 // COM::Result<T, E> (Zahlen/Core/COM/Types.hpp) with per-subsystem E enums and
-// StringID for interned messages. src/engine/com/ErrorBridge.hpp is the one
-// place that translates this model to a public E; everywhere else includes
-// this header, or core/ErrorCode.hpp, because it names the type itself.
+// StringID for interned messages. src/core/ErrorBridge.hpp is the one place
+// that translates this model to a public E; everywhere else includes this
+// header, or core/ErrorCode.hpp, because it names the type itself.
 
 // core/Error.hpp
 //
-// Error and ErrorCode used to be two 8-byte wrappers around the same words,
-// hashing the category through different type names. They are one type now:
-// ZHLN::ErrorCode (core/ErrorCode.hpp). Human-readable text for a
-// statically anchored category comes from core/ErrorDescribe.hpp:
-// RegisterEnum<E> anchors E's compile-time reflection entries into a static
-// table, so the std::formatter below prints "Category::Name: message" with
-// no IErrorRegistry instance. Call sites with a registry can still Describe
-// for the structured form; dynamically loaded plugin categories that were
-// never statically anchored fall back to the raw "error 0x...:N" words.
+// Formats ZHLN::ErrorCode directly from its .rodata ErrorCategoryDesc pointer
+// as "Category::Name: message" (falling back to "error 0x...:N" for an empty
+// code or an unlisted enumerator value). No registry, no mutex, no heap
+// allocation beyond the caller's format target.
 
 #include <core/ErrorCode.hpp>
-#include <core/ErrorDescribe.hpp>
 #include <format>
 
 namespace std {
@@ -33,7 +27,12 @@ struct formatter<ZHLN::ErrorCode, char> {
     }
 
     auto format(const ZHLN::ErrorCode& code, format_context& ctx) const -> format_context::iterator {
-        return std::format_to(ctx.out(), "{}", ZHLN::DescribeStaticError(code));
+        if (const auto* desc = code.Category()) {
+            if (const auto* entry = desc->Find(code.Value())) {
+                return std::format_to(ctx.out(), "{}::{}: {}", desc->name, entry->name, entry->message);
+            }
+        }
+        return std::format_to(ctx.out(), "error {:#010x}:{}", code.CategoryHash(), code.Value());
     }
 };
 } // namespace std

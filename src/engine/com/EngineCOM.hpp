@@ -28,7 +28,6 @@
 #include <core/ErrorBridge.hpp>
 #include <engine/Engine.hpp>
 #include <engine/com/EventBusAdapter.hpp>
-#include <engine/com/IErrorRegistry.hpp>
 #include <engine/com/SystemSchedulerAdapter.hpp>
 
 #include <algorithm>
@@ -106,7 +105,6 @@ class EngineCOM final:
     EngineCOM(
         std::unique_ptr<ZHLN::Engine> engine,
         Ref<ILogger>                  logger,
-        Ref<IErrorRegistry>           errors,
         Ref<IServiceRegistry>         services,
         Ref<EventBusAdapter>          events,
         Ref<SystemSchedulerAdapter>   scheduler
@@ -406,13 +404,12 @@ class EngineCOM final:
 
     uint64_t m_nextCreatedMaterialId = 1;
     // Declared before m_engine: members destroy in reverse order so the logger
-    // and error registry outlive every teardown log line and error record.
+    // outlives every teardown log line.
     Ref<ILogger>                            m_logger;
-    Ref<IErrorRegistry>                     m_errors;
     std::unique_ptr<ZHLN::Engine>           m_engine;
-    // Declared after m_logger/m_errors/m_engine and cleared explicitly at the
-    // start of ~Engine() so registered services and scheduled plugin systems
-    // unwind cleanly before subsystems die.
+    // Declared after m_logger/m_engine and cleared explicitly at the start of
+    // ~EngineCOM() so registered services and scheduled plugin systems unwind
+    // cleanly before subsystems die.
     Ref<IServiceRegistry>                   m_services;
     Ref<EventBusAdapter>                    m_events;
     Ref<SystemSchedulerAdapter>             m_scheduler;

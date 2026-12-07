@@ -426,9 +426,9 @@ void test_mangle_matches_live_engine_dso_exports() {
     (void) ExpectExactEngineSymbol<&COM::CreateLoggerRaw>(engineLib, enginePath);
     // Layer 0 surface: the sink/level entry points every consumer DSO resolves
     // to route its ambient lines. Only the ABI-clean signatures are asserted
-    // here -- DescribeStaticError / WriteAmbientLog / RegisterStaticErrorCategoryRaw
-    // carry std:: types by design, so ItaniumMangle refuses them; their export
-    // rules are pinned by cmake/zahlen_engine.map via check_engine_exports.
+    // here -- WriteAmbientLog carries std:: types by design, so ItaniumMangle
+    // refuses it; its export rule is pinned by cmake/zahlen_engine.map via
+    // check_engine_exports.
     (void) ExpectExactEngineSymbol<static_cast<void (*)(ZHLN::LogSink) noexcept>(&ZHLN::SetLogSink)>(engineLib, enginePath);
     (void) ExpectExactEngineSymbol<&ZHLN::GetLogSink>(engineLib, enginePath);
     (void) ExpectExactEngineSymbol<&ZHLN::SetLogLevel>(engineLib, enginePath);

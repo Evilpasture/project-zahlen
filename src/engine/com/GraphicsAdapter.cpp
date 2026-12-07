@@ -176,13 +176,6 @@ GraphicsDeviceInfo EngineCOM::GetDeviceInfo() const noexcept {
 
 void EngineCOM::ApplySettings(Span<const SettingEntry> entries) noexcept {
     if (!Valid(entries)) {
-        if (m_errors) {
-            m_errors->RecordDetail(
-                Error::NullArgument,
-                WireLogSource {.function = StringView("IGraphicsDevice::ApplySettings"), .channel = StringView("Engine.Graphics")},
-                StringView("entries.data is null with non-zero size")
-            );
-        }
         return;
     }
     if (entries.size == 0) return;

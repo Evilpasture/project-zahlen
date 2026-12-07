@@ -47,8 +47,7 @@ struct WireLogSource {
     COM::StringView function {};
     //: Open channel name ("Vulkan", "DeviceLost", "MyPlugin"). Empty when the
     //: call site named none. A *view*: it points into the recording code's
-    //: storage, so anything that outlives that code copies it (see
-    //: src/engine/com/ErrorTypes.hpp's ErrorRecord).
+    //: storage, so anything that outlives that code copies it.
     COM::StringView channel {};
     uint32_t        line = 0;
 };

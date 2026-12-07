@@ -22,7 +22,6 @@ namespace ZHLN::COM {
 
 static_assert(AuditInterfaceABI<ILogger>(), "ILogger violates the COM ABI rules.");
 static_assert(AuditInterfaceABI<ILoggerHub>(), "ILoggerHub violates the COM ABI rules.");
-static_assert(AuditInterfaceABI<IErrorRegistry>(), "IErrorRegistry violates the COM ABI rules.");
 
 static_assert(AuditInterfaceABI<IEngine>());
 static_assert(AuditInterfaceABI<IFramePipeline>());
@@ -79,12 +78,9 @@ auto CreateEngineRaw(
 
     config.fpsLimit = maxFramesPerSecond;
 
-    // The logger and the error registry exist before the engine so startup
-    // failures log into the caller's sink. The registry is engine-internal now
-    // (src/engine/com/IErrorRegistry.hpp): the engine always owns one, the host
-    // never supplies one, and the level still honors AppConfig::logLevel.
-    Ref<ILoggerHub>     ownedLogger;
-    Ref<IErrorRegistry> errors;
+    // The logger exists before the engine so startup failures log into the
+    // caller's sink, honoring AppConfig::logLevel.
+    Ref<ILoggerHub> ownedLogger;
     if (logger == nullptr) {
         // A sink published before this factory ran is a *host* sink: a test
         // framework's capture ring, a harness counter, an app's own writer. It
@@ -124,13 +120,6 @@ auto CreateEngineRaw(
     // pipeline as the engine's explicit lines: one format, one level. A minted
     // hub already chained whatever the host had installed (above), so nothing is
     // added behind a caller's back.
-    // The registry is engine-owned now: the host cannot pass one in, so it is
-    // always minted here and released with the engine.
-    {
-        auto made = CreateErrorRegistry();
-        if (!made) return ToComError(made.error());
-        errors = std::move(*made);
-    }
 
     const ZHLN::LogSink ambientSink = ZHLN::LogBridge::ToSink(logger);
     auto created = ZHLN::Engine::Create(config, ambientSink);
@@ -151,7 +140,6 @@ auto CreateEngineRaw(
     auto* instance = new (std::nothrow) EngineCOM(
         std::move(*created),
         Ref<ILogger>(logger),
-        std::move(errors),
         std::move(services),
         std::move(events),
         std::move(scheduler)

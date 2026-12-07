@@ -10,7 +10,6 @@
 # two steps away from the omission.
 
 set(RAW_ENGINE_SOURCES
-    ErrorRegistry.cpp
     Logger.cpp
     diagnostics/Diagnostics.cpp
     diagnostics/StackTrace.cpp
@@ -29,7 +28,6 @@ set(RAW_ENGINE_SOURCES
     com/EngineAdapter.cpp
     com/EngineFactory.cpp
     com/EntitiesAdapter.cpp
-    com/ErrorRegistryAdapter.cpp
     com/EventBusAdapter.cpp
     com/FramePipelineAdapter.cpp
     com/GraphicsAdapter.cpp

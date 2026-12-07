@@ -65,8 +65,7 @@ enum class LogTarget : uint8_t { StdErr, StdOut, File };
 // so a new plugin, extension or test can add a channel with no change to Core.
 // Where a line came from. The two views point into static storage: file and
 // function out of std::source_location, channel out of a subsystem's own
-// literal. Anything that must outlive the recording DSO (COM::ErrorRecord)
-// copies them.
+// literal. Anything that must outlive the recording DSO copies them.
 struct LogSource {
     std::string_view file {};
 

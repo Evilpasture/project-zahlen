@@ -4,10 +4,8 @@
 """Audit libzahlen_engine symbol visibility, export allowlist, and linked DSO .dynsym.
 
 Configure-time mode (no arguments):
-  1. Forbids ZHLN_API outside include/Zahlen/ and the two private export homes
-     (src/core/, src/engine/com/) that are built into libzahlen_engine but never
-     installed (static/source consumer layers use ZHLN_STATIC_API;
-     every other internal src/ header stays unannotated).
+  1. Forbids ZHLN_API outside include/Zahlen/ (static/source consumer layers use
+     ZHLN_STATIC_API; internal src/ headers stay unannotated).
   2. Extracts every ZHLN_API function and out-of-line class member declared in
      include/Zahlen/, rejects internal engine/ECS/render/physics/audio/Jolt names,
      and enforces exact bidirectional parity with cmake/zahlen_engine.map (while
@@ -49,17 +47,6 @@ SOURCE_SUFFIXES = frozenset({
 
 NON_PUBLIC_DIRS = (
     "src", "modules", "plugins", "extensions", "gameplay", "utils", "samples", "tests", "app",
-)
-
-# Private export homes that are compiled into libzahlen_engine but never
-# installed: src/core/ is the private half of the Core layer, src/engine/com/ is
-# its COM adapter. The error model and its registry live here after the public
-# surface stopped exposing them; their symbols still have to be exported (and
-# therefore declared ZHLN_API and listed in the version script) because in-tree
-# DSOs -- plugins, extensions, the app -- anchor error categories through them.
-INTERNAL_EXPORT_DIRS = (
-    "src/core",
-    "src/engine/com",
 )
 
 CONSUMER_DIRS = (
@@ -220,7 +207,6 @@ FORBIDDEN_CANARY_SYMBOLS: tuple[str, ...] = (
 REQUIRED_DSO_PREFIXES: tuple[tuple[str, str], ...] = (
     ("ZHLN::COM::CreateEngineRaw", "_ZN4ZHLN3COM15CreateEngineRaw"),
     ("ZHLN::COM::CreateLogicWorldRaw", "_ZN4ZHLN3COM19CreateLogicWorldRaw"),
-    ("ZHLN::COM::CreateErrorRegistryRaw", "_ZN4ZHLN3COM22CreateErrorRegistryRaw"),
     ("ZHLN::COM::CreateLoggerRaw", "_ZN4ZHLN3COM15CreateLoggerRaw"),
     ("ZHLN::COM::RenderGraphDump", "_ZN4ZHLN3COM15RenderGraphDump"),
 )
@@ -685,7 +671,7 @@ def _iter_source_files(*rel_dirs: str) -> list[Path]:
 def collect_public_api_decls(errors: list[str]) -> tuple[list[HeaderApiDecl], list[HeaderApiDecl]]:
     decls: list[HeaderApiDecl] = []
     private_helpers: list[HeaderApiDecl] = []
-    for path in _iter_source_files("include/Zahlen", *INTERNAL_EXPORT_DIRS):
+    for path in _iter_source_files("include/Zahlen"):
         rel = path.relative_to(ROOT).as_posix()
         if rel == "include/Zahlen/Common.h":
             continue
@@ -710,15 +696,8 @@ def collect_public_api_decls(errors: list[str]) -> tuple[list[HeaderApiDecl], li
     return decls, private_helpers
 
 
-def _is_internal_export_home(path: Path) -> bool:
-    rel = path.relative_to(ROOT).as_posix()
-    return any(rel.startswith(f"{home}/") for home in INTERNAL_EXPORT_DIRS)
-
-
 def check_non_public_zhln_api(errors: list[str]) -> None:
     for path in _iter_source_files(*NON_PUBLIC_DIRS):
-        if _is_internal_export_home(path):
-            continue
         raw = path.read_text(encoding="utf-8", errors="ignore")
         if "ZHLN_API" not in raw:
             continue
@@ -761,8 +740,7 @@ def check_parity(
         if idx not in matched_rules and rule.api_tag not in decl_labels:
             errors.append(
                 f"cmake/zahlen_engine.map:{rule.line}: stale export rule '{rule.pattern}' "
-                f"(@api {rule.api_tag}) has no matching ZHLN_API declaration in "
-                    "include/Zahlen/ or src/core/ or src/engine/com/"
+                f"(@api {rule.api_tag}) has no matching ZHLN_API declaration in include/Zahlen/"
             )
 
     for decl in decls:
