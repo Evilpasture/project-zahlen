@@ -587,7 +587,11 @@ jobs:
           zpkg sync --version "${RELEASE_TAG}" --activate
           zpkg list
           expected=$(sed -n 's/.*"id":"\([^"]*\)".*/\1/p' dist/toolchain.json)
-          test "$(zpkg list | awk '/\*/ {print $2}')" = "${expected}"
+          actual=$(zpkg list --json | jq -r .active)
+          test "${actual}" = "${expected}" || {
+            echo "expected active toolchain '${expected}', got '${actual}'" >&2
+            exit 1
+          }
 
   staleness:
     name: Verify the published release is not stale
