@@ -1,63 +1,58 @@
-# Lightning and Explosion capability hosts
+# Lightning and explosion VFX hosts
 
-The `zahlen_vfx` / installed `Zahlen::VFX` target provides three ordinary
-host-owned COM policies: CombatFX, `Lightning::System`, and
-`Explosion::System`. New public entry points are `VFX/Lightning.hpp` and
-`VFX/Explosion.hpp`. They retain their engine reference and expose no
-native Engine, renderer context, registry, or service installation API.
+Find `ZahlenVFX` and link `Zahlen::VFX` (`zahlen_vfx`) for three host-owned VFX
+systems: `CombatFX`, `Lightning::System` (`<VFX/Lightning.hpp>`), and
+`Explosion::System` (`<VFX/Explosion.hpp>`).
 
 ## Lightning
 
 Start the host, then call `Spawn(cloud, ground, camera, ConfigInfo)` with an
-explicit camera position; there is no fabricated main-camera fallback.
-`BeforeRender(engine, dt)` advances stepped leader, Heidler return-stroke and
-exponential dissipation, updates emissive material/visible triangles, and
-submits the authored thunder event. The fractal ribbon generator is shared
-with the native compatibility adapter. Input validation bounds subdivisions,
-width, current, time dilation, sound and emissive magnitude.
+explicit camera position (there is no automatic main-camera fallback). Cloud and
+ground positions are used as given, including cloud X and Z coordinates. Input
+validation bounds subdivisions, width, current, time dilation, sound, and
+emissive magnitude.
 
-`BoltState` is a POD diagnostic component. CPU geometry and GPU mesh handles
-are retained by the host keyed on device generation. Cache rebinding does
-not reupload, and device recovery reuploads from retained geometry without
-resetting phase.
+Calling `BeforeRender(engine, dt)` advances the stepped leader, Heidler
+return-stroke, and exponential dissipation, updates emissive materials and
+visible triangles, and submits the thunder audio event.
 
-Unlike the native adapter, this host does **not** overwrite global ambient
-exposure. Owned flash/impact light entities provide flashes without one host
-restoring settings over another host's effect. The host uses ground and cloud
-positions as supplied, including cloud X/Z.
+- `BoltState` is a POD diagnostic component exposed through `IEntities`.
+- CPU geometry and GPU mesh handles are keyed by device generation. Rebinding
+  does not re-upload, and device recovery re-uploads from retained geometry
+  without resetting effect phase.
+- Flash effects use owned flash and impact light entities rather than modifying
+  global ambient exposure, so multiple active effects do not interfere with each
+  other.
 
 ## Explosion
 
-`Start`, `Spawn(SpawnInfo)` and `BeforeRender` return typed errors.
-`SpawnInfo::kind` selects the authored artillery or standard-fireball policy.
-The host preserves the real particle distributions, drag/gravity, fire/smoke
-billboard batches, four air fronts and ground ring, fading flash light,
-48-particle mesh-debris emitter, procedural DSP audio, and autonomous crater
-projection/fade.
+`Start`, `Spawn(SpawnInfo)`, and `BeforeRender` return typed errors.
+`SpawnInfo::kind` selects either the artillery or standard-fireball preset,
+driving particle distributions, drag and gravity, fire and smoke billboard
+batches, four air fronts and a ground ring, a fading flash light, a 48-particle
+mesh-debris emitter, procedural DSP audio, and autonomous crater projection and
+fade.
 
-> [!WARNING]
-> Explosion effects omit blast impulses; physics bodies receive no impulse.
+Explosion effects are visual and audio only and do not apply blast impulses to
+physics bodies.
 
-The STL simulation vectors and procedural texture policy stay in private host
-storage, not Core or an ECS component. Only POD `EmitterState` and `CraterState`
-diagnostics cross the entities capability. `ExplosionPolicy.hpp` is a private
-implementation header, not an installed public API. It preserves the authored
-native equations/textures; the legacy native implementation remains separate
-for unported callers.
+- Simulation buffers and procedural textures live in host storage. Only POD
+  `EmitterState` and `CraterState` diagnostic components are written to
+  `IEntities`.
+- Each host instance owns independent RNG state, texture handles, asset IDs,
+  emitters, craters, and its resource entity. Six procedural textures, the
+  debris mesh and material, and crater bindings are recreated automatically
+  after device reset.
+- Craters outlive their emitter, shrink during their final six seconds, and
+  expire at 28 seconds.
+- `Clear`, `Stop`, move assignment, pending destruction, and scene replacement
+  affect only entities and resources owned by that host instance.
+- Audio playback errors are ignored, while graphics and draw-submission failures
+  return errors to the application loop.
 
-Each host has independent RNG, texture handles, asset IDs, emitters, craters and
-resource entity. Six procedural textures, debris mesh/material and crater
-bindings are restored on device recreation. Craters outlive their emitter,
-shrink over the last six seconds, then expire at 28 seconds. Clear/Stop,
-move assignment, pending destruction and scene replacement affect only owned
-entities/resources. Audio events are best effort (as in the native demo);
-graphics and draw-submission failures propagate to Application cleanup.
+## Demo scene
 
-## Scene host
-
-`zahlen-scene-host --terrain-demo --raster-only` combines the snow
-heightfield/falling-body host with Lightning and Explosion as well as CombatFX.
-HostUI owns the panel and pause/quit controls. Pausing freezes effect clocks;
-resource rebinding and rendering continue.
-
-For an installed consumer, find `ZahlenVFX` and link `Zahlen::VFX`.
+Run `zahlen-scene-host --terrain-demo --raster-only` to see the snow heightfield
+and falling-body scene combined with `Lightning`, `Explosion`, and `CombatFX`.
+Pausing through `HostUI` freezes effect clocks while resource rebinding and
+rendering continue.

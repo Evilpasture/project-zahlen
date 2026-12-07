@@ -1,54 +1,50 @@
-# Optional animation runtime and engine character motor
+# Optional animation runtime and character motor
 
-Animation is not an Engine subsystem. `zahlen_engine` does not compile or link
-Context, skeletal evaluation, playback synchronization or TwoBoneIK.
-Plain Engine/COM engine creation installs no animation modules, owns no animation
-state and publishes no Animator or IK components.
+Animation is packaged separately from `zahlen_engine`. Plain `CreateEngineRef`
+creates an engine without animation modules, animation state, or `Animator` and
+`IK` components.
 
-## Explicit composition
+## Composing the animation runtime
 
-Native composition roots link `zahlen_animation_controls` and call
-`Animation::Install(engine)` and, when required, `IK::Install(engine)`. Both are
-idempotent. IK installs its animation prerequisite. The optional runtime owns
-its context, graph systems, prefab-root seeding, component publication and scene
-cleanup through generic extension services and lifecycle hooks.
+- **COM hosts:** Link `Zahlen::AnimationControls`, include
+  `<Animation/Context.hpp>`, and construct the engine with
+  `Animation::CreateEngineRef(configChain)`. It installs the optional animation
+  runtime before returning a regular `IEngine` reference.
+- **Native composition roots:** Link `zahlen_animation_controls` and call
+  `Animation::Install(engine)` and, if needed, `IK::Install(engine)`. Both calls
+  are idempotent, and `IK::Install` installs its animation prerequisite.
 
-COM consumers link `Zahlen::AnimationControls`, include `<Animation/Context.hpp>`
-and explicitly use `Animation::CreateEngineRef(configChain)`. This extension
-factory installs the optional runtime before returning the ordinary COM engine;
-it does not add an animation interface or hidden native accessor to IEngine.
-`CreateEngineRef` remains a plain, animation-free engine factory.
+Use `<Animation/Animator.hpp>` for capability-based helpers (`Attach`, `Read`,
+`Play`, `Seek`, `Speed`, `SetIK`, and `Detach`). Runtime component types live in
+`<Animation/Components.hpp>` (`Animation::AnimatorComponent` and
+`Animation::AnimatorControlComponent`). IK controls and `AnimationID` are also
+declared in the animation extension headers.
 
-`<Animation/Animator.hpp>` provides capability-only helpers for attach/read,
-play/restart, seek, pause/speed and validated IK input. Runtime types are owned
-by `<Animation/Components.hpp>` (`Animation::AnimatorComponent` and
-`Animation::AnimatorControlComponent`), not by core's `Components` container.
-IK controls and AnimationID are also declared in extension headers.
+Renderer skin and palette upload and imported model data belong to the graphics
+and asset subsystems. They do not instantiate or step an animation evaluator on
+their own.
 
-The engine supplies generic native module composition, optional component
-publication and prefab notification mechanisms. It has no animation-specific
-branch in its factory, graph wiring, resource release or prefab construction.
-Renderer skin/palette upload and imported model data remain graphics/asset
-facilities; they neither instantiate nor execute an animation evaluator.
+## Handle ownership
 
-## Ownership
+The animation extension reclaims managed runtime handles when entities are
+marked `PendingDestroy`, when the scene is cleared, or when animation components
+are removed or replaced. Clients allocating handles directly on a raw `Context`
+remain responsible for releasing them.
 
-The extension reclaims runtime handles for pending entities and scene clear.
-Its managed-handle sweep also reclaims handles after generic component removal
-or replacement, without teaching Engine's ECS bridge about animation resources.
-Explicit raw Context clients still own their non-managed handles.
-Animator::Detach removes host controls/IK, not the prefab or Animator state.
-Cancelled frames and scene clear discard unpublished graphics palette uploads.
+`Animator::Detach` removes control and IK components without destroying the
+prefab or `Animator` state. Cancelled frames and `ClearScene` discard
+unpublished graphics palette uploads.
 
 ## Character motor
 
-The fixed-step character motor remains a physics-facing engine facility. Hosts
-supply POD desired velocity, acceleration/deceleration, gravity, jump and facing
-controls. Input routing, camera-relative movement and gait decisions are host
-policy. See [COMCharacterHost](COMCharacterHost.md).
+The fixed-step character motor is built into the physics layer. Your host writes
+POD desired velocity, acceleration, deceleration, gravity, jump, and facing
+values, while input routing, camera-relative movement, and gait selection belong
+to host code. See [COMCharacterHost](COMCharacterHost.md).
 
-## Known limitations
+## Known issues
 
-The Uzi rendered workload has an unresolved fault/timeout on the second
-rendered tick. ProceduralAnimation, Locomotion and Rig use native extension
-APIs. Clang 22.1.8 rejects the required `-freflection` option.
+- The Uzi rendered workload can fault or time out on the second rendered tick
+  under Mesa `llvmpipe`.
+- `ProceduralAnimation`, `Locomotion`, and `Rig` samples use native extension
+  APIs.

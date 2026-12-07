@@ -1,123 +1,110 @@
 # Host-driven prefab GPU replacement and glTF recovery
 
-`IAssetLibrary::ReplacePrefabGPUResources` accepts the fixed-layout
-`PrefabGPUReplacementInfo` chain node and returns a new revision. This is a
-GPU-only commit, not a new prefab registration or general asset hot reload.
+`IAssetLibrary::ReplacePrefabGPUResources` accepts a fixed-layout
+`PrefabGPUReplacementInfo` chain node and returns a new revision number. It
+replaces only GPU resources in place without registering a new prefab or
+reloading CPU asset data.
 
-- The cached ModelPrefab object, node/skeleton/animation vectors, transforms,
-  bounds and collision objects stay in place. Live CPU animation bindings are
-  not invalidated by replacing the cache entry.
-- One `PrefabPartGPUInfo` per original part, in original order, with the same
-  unique mesh/material keys and morph target count. New parts may share the
-  same uploaded primitive.
+## Contract and validation
 
-> [!WARNING]
-> Do not borrow buffers or material slots from old parts; successful replacement retires those resources.
-- The supplied device generation must match the current engine. The expected
-  revision must match the cached prefab. Revisions minted through COM are
-  monotonic within that engine, including across cache clears; a stale owning
-  lease cannot replace a later registration of the same path.
-- All descriptor validation precedes publication/retirement. On validation
-  failure, ownership remains with the caller and old aliases remain usable.
-  On success, Core retires the old mesh/material resources, updates aliases,
-  and takes ownership of the new resources. Call only between frames on the
-  host/engine thread; this is not a cross-thread transaction API.
-- Core walks its own entity storage to rebind live morph offsets/counts and
-  invalidate skinning scratch buffers. Animated morph weights, animator
-  handles/track/time/speed, skeleton indices and palette offsets are retained.
-  No Registry or mapped column escapes to the consumer.
-- Joint palettes are not copied back from the old GPU: the normal animation
-  step, or explicit `IGraphicsDevice::UpdateJointMatrices`, republishes CPU pose
-  matrices before the next frame. This API does not install an animation
-  subsystem or snapshot GPU pose data.
+Call `ReplacePrefabGPUResources` only between frames on the host engine thread.
 
-Default material aliases are restored by replacement. A host that applies
-material overrides must reapply them afterward and remains responsible for
-resources it owns outside the prefab's default material set.
+- The cached `ModelPrefab`, node hierarchy, skeletons, animation tracks,
+  transforms, bounds, and collision geometry stay in place, so live CPU
+  animation bindings remain valid.
+- Provide one `PrefabPartGPUInfo` per original part, in original order, with the
+  same unique mesh and material keys and morph target count. New parts may share
+  the same uploaded primitive.
+- The supplied device generation must match the engine's current generation, and
+  the expected revision must match the cached prefab. Revisions are monotonic
+  within an engine (including across cache clears), so a stale resource owner
+  cannot overwrite a later registration of the same path.
+- All descriptors are validated before anything is published or retired. If
+  validation fails, the caller keeps ownership of the new uploads and the old
+  aliases remain usable. On success, the engine retires the old mesh and
+  material resources, updates aliases, and takes ownership of the new resources.
+- After replacement, the engine rebinds live morph offsets and counts on
+  existing entities and invalidates skinning scratch buffers. Animated morph
+  weights, animator handles, track, time, speed, skeleton indices, and palette
+  offsets are preserved.
+- Joint palettes are not copied back from the previous GPU device. Run the
+  normal animation step or call `IGraphicsDevice::UpdateJointMatrices` to
+  republish CPU pose matrices before the next frame.
+- Default material aliases are restored by replacement. If your host applies
+  material overrides, reapply them afterward. You remain responsible for any
+  resources you own outside the prefab's default material set.
 
-## glTF owner workflow
+Do not reuse buffers or material slots from old parts, because a successful
+replacement retires those resources.
 
-Link `zahlen_gltf_assets` and include `<glTF/GLTFAssets.hpp>`. Retain the CPU
-Document and the owning Asset from the successful initial Upload:
+## glTF recovery workflow
+
+Link `zahlen_gltf_assets` and include `<glTF/GLTFAssets.hpp>`. Keep the CPU
+`Document` and the initial owning `Asset` returned by `GLTF::Upload`:
 
 ```cpp
-// engine is a host-held COM::Ref<IEngine>.
+// engine is a host-held COM::Ref<IEngine>. Check errors in production code.
 auto files    = engine->Services()->Query<IAssetFileProvider>();
 auto assets   = engine->Services()->Query<IAssetLibrary>();
 auto document = GLTF::Read(*files, path, options);
 auto asset    = GLTF::Upload(*assets, *engine->Graphics(), engine->Simulation(), *document);
-// Spawn, retain entity IDs, run normal host loop.
+// Spawn entities, retain IDs, and run your normal host loop.
 
-// In the host loop, before the next animation/render step:
+// Before the next animation or render step:
 if (asset->deviceGeneration != engine->DeviceGeneration()) {
     auto rebuilt = GLTF::RebuildGPUResources(*engine.Get(), *document, *asset);
-    if (!rebuilt) { /* stop rendering this asset and handle/retry the error */
+    if (!rebuilt) {
+        // Stop rendering this asset and handle or retry the error.
     }
 }
 ```
 
-Check errors in production code; the example omits initial error handling.
-`RebuildGPUResources` can also be called explicitly for a same-device refresh.
-Use the retained original CPU document, not a reimport whose nodes, skeletons,
-colliders or animation meaning changed. No source I/O, cache clear, new prefab
-registration, or callback subscription is needed for this rebuild.
+You can also call `GLTF::RebuildGPUResources` explicitly for a same-device
+refresh. Always pass the original retained CPU `Document` rather than a reimport
+whose nodes, skeletons, colliders, or animations may differ. Recovery needs no
+disk I/O, cache clear, or new prefab registration.
 
-Only the initial uploader receives `Asset::ownsResources=true`. Cache-hit
-Assets own no texture/replacement lease and cannot drive recovery. Keep one
-logical owner. A copied stale owner is rejected after a successful replacement
-by the revision check; copying is not a way to acquire another lease.
+### Ownership and texture retirement
 
-The helper uploads fresh anonymous RGBA8 textures, meshes, materials and morph
-storage, then commits the GPU-only descriptor. Empty-name RGBA8 creation now
-uses the renderer's anonymous upload path (including its mip-generation
-option), rather than a single shared hash of the empty string. Thus a failed
-replacement cannot unload/overwrite another asset's named texture or the
-currently published image set.
-
-On success the owning Asset is updated in place. Same-device old textures are
-unloaded only after commit. After device recreation, old texture IDs are
-renderer-scoped and can be numerically reused. Discard old IDs without unloading
-them through the new renderer.
-
-> [!WARNING]
-> Do not unload an old-generation manifest through a new-generation device; reused IDs may refer to current-generation resources.
-
-Unpublished GPU mesh and texture uploads roll back on error. Failed uploads
-preserve the owner and cached prefab revision. Successful replacement retires old
-default material slots and mesh buffers. Recovery leaves collision geometry
-unchanged.
+- Only the initial uploader receives `Asset::ownsResources = true`. Cache-hit
+  `Asset` values do not own textures and cannot drive recovery. Keep a single
+  logical owner: copying an `Asset` does not grant a second ownership right, and
+  stale copies are rejected by the revision check after replacement.
+- `GLTF::RebuildGPUResources` uploads fresh anonymous RGBA8 textures, meshes,
+  materials, and morph storage before committing the descriptor, so a failed
+  rebuild cannot unload or overwrite another asset's named textures or the
+  currently published images.
+- On success, the owning `Asset` is updated in place. For a same-device refresh,
+  old textures are unloaded only after the commit succeeds. On failure,
+  unpublished GPU mesh and texture uploads roll back and the cached prefab
+  revision stays intact. Collision geometry is untouched.
+- At shutdown, despawn all entities using the prefab, call `ClearCache` (note
+  that `ClearCache` invalidates live animator bindings), and then unload the
+  current `Asset`'s texture manifest using its owning device generation.
 
 > [!WARNING]
-> Failed attempts can consume material and morph arena space until renderer teardown.
-
-At final shutdown: despawn users, clear the cache, then unload the current
-Asset's texture manifest using its owning device generation.
+> After device recreation, discard old texture IDs without unloading them through the new device. Texture IDs are renderer-scoped and may be reused by current-generation resources, so unloading an old-generation manifest can destroy live textures.
 
 > [!WARNING]
-> ClearCache invalidates live animator bindings.
+> Failed replacement attempts do not reclaim material or morph arena space until the renderer is torn down.
+
+> [!WARNING]
+> Do not use a native mutable loader and a COM resource owner for the same virtual path at the same time, because both can mutate resource ownership.
 
 ## Controlled renderer reset
 
-`IEngine::RecreateGraphicsDevice()` exposes synchronous renderer recreation
-for controlled resets. Invoke it between frames. Success advances
-`DeviceGeneration` and clears prefab GPU readiness. The host republishes
-assets/UI before the next frame. Engine-detected device loss uses the same path.
-Host code polls generations without registering callbacks.
+Call `IEngine::RecreateGraphicsDevice()` between frames for a synchronous
+renderer reset. On success, `DeviceGeneration` advances and prefab GPU readiness
+is cleared, so your host should republish assets and UI before the next frame.
+Engine-detected device loss follows the same path, which your host detects by
+polling `DeviceGeneration`.
 
 > [!WARNING]
-> Failed renderer recreation leaves the device unusable without a host recovery policy.
+> If `RecreateGraphicsDevice()` fails, the graphics device is left unusable until your host handles recovery or exits.
 
-The state/alias checks ran on VM lavapipe with live entities, renderer
-teardown/recreation and `buildBLAS=false`, without a draw submission. The
-`initial_skin_morph_frame` and `recovered_skin_morph_frame` tests remain enabled.
+## Known issues
 
-> [!WARNING]
-> Repeated frame submissions intermittently SIGSEGV on this VM, including the initial-frame diagnostic with the original glTF Upload implementation and no replacement/reset. Recovered-frame rendering remains unverified; the cause remains open.
-
-> [!WARNING]
-> NVIDIA hardware device-loss and animation-playback conformance remain untested.
-
-Native compatibility entry points remain available.
-
-> [!WARNING]
-> Do not use a native mutable loader and a COM owning lease for the same virtual path; both can mutate ownership of its resources.
+- Headless Mesa lavapipe intermittently segfaults on repeated skinned/morph
+  frame submissions, including initial unrecovered glTF frames.
+- Hardware device-loss recovery and animation-playback conformance have not yet
+  been validated on NVIDIA GPUs.

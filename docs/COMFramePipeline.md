@@ -1,125 +1,134 @@
 # Explicit host frame staging
 
-`IFramePipeline` is a separately queryable COM capability on the engine object.
-It adds no slot to IEngine's existing vtable, installs no callback/module, and
-exposes no graph, Registry, renderer or mutable clock. Hosts still own their
-loop and input/UI composition.
+Query `IFramePipeline` from `IEngine` when your host needs to read updated world
+transforms and finalize camera poses after physics runs, before rendering
+submits.
 
 ```cpp
 #include <Zahlen/COM/IFramePipeline.hpp>
+
 auto pipeline = engine.cast<ZHLN::IFramePipeline>();
-if (!pipeline) { /* engine does not support staged frames */ }
+if (!pipeline) {
+    // Engine does not support staged frames.
+}
+
 engine->ProcessEvents();
-// host gameplay, animation authoring and explicit SubmitUI
+// Run gameplay logic, animation authoring, and SubmitUI here.
+
 if (auto advanced = pipeline->AdvanceFrame(dt); !advanced.HasValue()) {
-    // report advanced.error; no pending frame remains on a step failure
+    // Report advanced.error. No pending frame remains on failure.
 } else {
-    // Read current interpolated WorldTransform components, set camera poses.
+    // Read current interpolated WorldTransform components and set camera poses.
     ZHLN::CameraRig::Step(*engine.Get(), dt);
     const auto finished = pipeline->FinishFrame();
-    // report finished.error if needed
+    // Report finished.error if needed.
 }
 ```
 
-All operations are synchronous on the single host/frame-owner thread. This seam
-handles camera/tool presentation after physics and transform propagation.
+All calls are synchronous and must run on the single host thread that owns the
+frame loop.
 
 > [!WARNING]
-> Do not pump events, run another simulation step or concurrently mutate the world between AdvanceFrame and FinishFrame; these actions invalidate the pending frame state.
+> Do not pump events, run another simulation step, or concurrently mutate the world between `AdvanceFrame` and `FinishFrame`, because doing so corrupts the pending frame state.
 
-## Order and state
+## Execution order and state
 
-AdvanceFrame freezes the current native compatibility plan, advances haptics
-and the fixed-step clock once, and executes through core SceneCleanup:
+`AdvanceFrame(dt)` freezes the active frame plan, advances haptics and the
+fixed-step clock once, and runs the simulation prefix:
 
 1. Input evaluation and reload work.
-2. Fixed physics and the core simulation/interpolation/transform graph.
+2. Fixed physics and the simulation, interpolation, and transform propagation
+   graph.
 3. Main command playback and pending scene cleanup.
 
-It leaves the engine ready for host-owned camera policy. FinishFrame executes
-the remaining frozen plan: compatibility camera steps (if explicitly installed),
-core camera projection, visibility/render/presentation and transform history.
-New native plan entries are not added to a pending frame's step snapshot.
+`FinishFrame()` runs the remaining frozen plan: camera projection, visibility,
+rendering, presentation, and transform history (plus any installed compatibility
+camera steps). Entries registered while a frame is pending do not execute until
+the next frame.
 
-> [!WARNING]
-> Do not install a native camera writer on an entity with a host camera writer; competing writers can overwrite camera state.
+Do not attach two camera writers (such as a native camera writer and a host
+camera writer) to the same entity, because the later writer will overwrite the
+earlier pose.
 
-The delta and fixed-step batch cannot change between halves. The old Tick(dt)
-remains supported and advances and finishes through the same code.
-A second AdvanceFrame or Tick while a frame is active returns
-FramePipelineError::FrameInProgress, without consuming additional clock time.
-A finish/cancel without a ready frame returns NoPendingFrame. Negative,
-infinite and NaN deltas are refused with InvalidDeltaTime. Zero is supported.
-`AdvanceFrame` and `FinishFrame` answer in `FramePipelineError`, not in the
-protocol's general `COM::Error`. A stage that fails for a reason this vocabulary
-does not name returns `FramePipelineError::SubsystemFailure`; the reason is then
-on the `FramePipeline` log channel, written at the point where the engine's own
-code was collapsed.
-CurrentFrame advances exactly once when a consumed frame completes or is
-cancelled, and once on a consumed frame-step failure, preserving the previous
-Tick failure-counting convention. CurrentFrame counts consumed frames. Invalid
-protocol calls leave it unchanged.
+### Error codes and frame counting
 
-CancelFrame does not roll back simulation. It discards the entire suffix and
-counts the consumed frame, without committing camera or transform presentation
-history. History records the previous presented image. Cancelled intermediate
-poses remain unpresented. No native extension suffix steps are replayed. Destroying an engine with a pending frame is safe: the
-synchronous prefix owns no in-flight graph work, and normal teardown releases
-its world without submitting the suffix.
+The delta time and fixed-step batch cannot change between `AdvanceFrame` and
+`FinishFrame`. Calling `Tick(dt)` executes both halves through the same path.
 
-ClearScene between halves automatically cancels the pending render before
-replacing the scene. A subsequent FinishFrame is therefore refused. Explicit
-RecreateGraphicsDevice is refused while a frame is pending; cancel or finish
-first. Device-loss recovery encountered during normal presentation retains the
-existing renderer recovery path.
+`AdvanceFrame` and `FinishFrame` return `FramePipelineError`:
 
-WorldTransform is committed **before** the host seam. Writing a local Transform
-or adding/removing entities during BeforeRender does not secretly re-run
-simulation, cleanup or hierarchy propagation. Do those authoring operations in
-Tick/the gameplay update, before AdvanceFrame. Use BeforeRender to read the
-resulting output and finalize camera poses. Likewise, direct Apply calls before
-AdvanceFrame still observe the previous committed world snapshot.
+- `FramePipelineError::FrameInProgress` — `AdvanceFrame` or `Tick` was called
+  while a frame is already pending. No clock time is consumed.
+- `FramePipelineError::NoPendingFrame` — `FinishFrame` or `CancelFrame` was
+  called without an active pending frame.
+- `FramePipelineError::InvalidDeltaTime` — `dt` is negative, infinite, or NaN
+  (`0` is valid).
+- `FramePipelineError::SubsystemFailure` — a stage failed for a reason outside
+  this enum. Check the `FramePipeline` log channel for the underlying engine
+  error.
+
+`CurrentFrame` counts consumed frames. It increments once when a frame finishes,
+once when a pending frame is cancelled, and once when a frame step fails.
+Invalid calls (such as `FrameInProgress` or `InvalidDeltaTime`) do not advance
+`CurrentFrame`.
+
+### Cancellation, reset, and transform writes
+
+- `CancelFrame()` discards the pending render suffix and counts the consumed
+  frame without rolling back simulation or committing camera and transform
+  history. Cancelled intermediate poses are not presented.
+- Destroying the engine while a frame is pending is safe: teardown releases the
+  world without submitting the render suffix.
+- Calling `ClearScene()` between halves cancels the pending render before
+  replacing the scene, so a subsequent `FinishFrame()` returns `NoPendingFrame`.
+- Calling `RecreateGraphicsDevice()` while a frame is pending is rejected. Call
+  `FinishFrame()` or `CancelFrame()` first. Device-loss recovery during normal
+  presentation works as usual.
+- `WorldTransform` is committed before control returns from `AdvanceFrame`.
+  Writing a local `Transform` or spawning/despawning entities inside
+  `BeforeRender` does not re-run simulation, cleanup, or hierarchy propagation.
+  Perform scene mutations in `Tick` before `AdvanceFrame`, and reserve
+  `BeforeRender` for reading transforms and updating cameras. Calling camera
+  `Apply` before `AdvanceFrame` reads the previous committed world snapshot.
 
 ## Application layers
 
-A layer may implement `BeforeRender(IEngine&, float dt)` as void or
-`std::expected<void, COM::Error>`. Application executes it in registration order
-after a successful AdvanceFrame and before FinishFrame. A typed failure or
-RequestClose at this seam cancels the pending presentation before reverse-order
-Stop hooks, while preserving the original typed failure.
+A layer can implement `BeforeRender(IEngine&, float dt)` returning `void` or
+`std::expected<void, COM::Error>`. `Application` invokes `BeforeRender` in
+registration order after a successful `AdvanceFrame` and before `FinishFrame`.
+If a layer returns an error or calls `RequestClose` during `BeforeRender`, `App`
+cancels the pending presentation before running `Stop` hooks in reverse order
+and preserves the original error.
 
-`FreeCam::Layer` and `CameraRig::Layer` implement `BeforeRender`. Bespoke hosts
-can call their `Step`/`Apply` entry points explicitly.
+`FreeCam::Layer` and `CameraRig::Layer` implement `BeforeRender`. Custom hosts
+can also call their `Step` and `Apply` functions directly.
 
 ## Copied graphics diagnostics
 
-`GetDeviceInfo` returns `GraphicsDeviceInfo` alongside `Settings` returning
-`GraphicsSettings` (or any reflected `GraphicsSettingsSlice`).
-Renderer and GPU names are copied into fixed-capacity `String64` and `String256`
-values. Copies remain valid after renderer recreation.
+`GetDeviceInfo` returns `GraphicsDeviceInfo`, and `Settings` returns
+`GraphicsSettings` (or any reflected `GraphicsSettingsSlice`). Renderer and GPU
+names are copied into fixed-capacity `String64` and `String256` fields so they
+stay valid across renderer recreation.
 
-Before graph resources have an extent, `GetViewport` uses the framebuffer
-extent and clamps the requested subregion.
+Before render graph resources have an extent, `GetViewport` uses the
+framebuffer extent and clamps the requested subregion.
 
-## Diagnostic scene host and fallback
+## Scene host CLI and fallback scene
 
-`zahlen_scene_host` is an Application with COM document loading, host-owned
-HostUI and an instance-owned DefaultPreset. Its optional FileSystemWatcher and
-PresenceClient belong to the host layer and are retired in Stop while
-the process/task scope is alive. It neither installs engine services nor links
-the native Scene/document/HostUI or Discord engine-integration adapters.
+`zahlen_scene_host` loads scene documents, displays a host-owned `HostUI`, and
+provides a per-instance `DefaultPreset` fallback scene (orbiting light, emblem
+animation, and popup). Its optional `FileSystemWatcher` and `PresenceClient`
+stop in the layer's `Stop` hook while the process scope is still alive.
 
-DefaultPreset's scene, orbiting light, emblem animation and popup remain. All
-mutable preset state is per-instance, including popup/animation settings and
-entity handles; a retained COM reference prevents stale handles from silently
-binding to a different engine allocation. ClearFallback releases that reference
-and resets host state; geometry remains engine scene-owned. The preset does not
-despawn geometry as a side effect of dropping UI state. The host explicitly
-clears/replaces scene contents when changing documents.
+All mutable preset state (popup and animation settings, plus entity handles) is
+per-instance, and a retained COM reference stops stale handles from binding to a
+different engine allocation. `ClearFallback` releases that reference and resets
+UI state without despawning scene geometry. When switching documents, clear or
+replace the scene explicitly.
 
-The CLI retains --scene and adds --frames (0 unlimited)
-and --raster-only (explicit no-BLAS scene upload); graphics settings come from
-the scene document, not a Lua profile. BLAS remains enabled by
-default; there is no environment/device detection workaround. The fallback's
-RTR setting is disabled for its explicit raster-only build. Source prefabs must
-be prepared by the host before a document references them.
+CLI options include `--scene <path>`, `--frames <N>` (`0` for unlimited), and
+`--raster-only` (uploads scenes without building BLAS acceleration structures).
+Graphics settings come from the scene document. BLAS generation is enabled by
+default, while the fallback scene disables ray-traced reflections in
+`--raster-only` mode. Prepare any referenced prefab sources before loading a
+scene document.

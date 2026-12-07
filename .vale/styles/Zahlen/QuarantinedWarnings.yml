@@ -1,12 +1,9 @@
 extends: existence
-message: "Prohibitions and warnings must be quarantined inside a '> [!WARNING]' block, not inline text ('%s')."
-level: error
+message: "Format critical warnings as a '> [!WARNING]' block or replace stiff phrasing ('%s') with plain prose."
+level: warning
 scope: raw
 nonword: true
 ignorecase: true
 tokens:
-  - '(?<!>\s*)\bdo not\b'
-  - '(?<!>\s*)\bmust not\b'
-  - '(?<!>\s*)\bnever\b(?! mind)'
   - '(?<!>\s*)\brefrain from\b'
-  - '(?<!>\s*)\bwarning:'
+  - '(?m)^(?!\s*>)\s*(?:\*\*)?warning:\s*'

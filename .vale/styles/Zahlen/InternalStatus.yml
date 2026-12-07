@@ -1,0 +1,20 @@
+extends: existence
+message: "Remove PR status, internal test log, or negative architecture detail ('%s') from user documentation."
+level: error
+nonword: true
+ignorecase: true
+tokens:
+  - '\b(?:this|migration|remaining) slice\b'
+  - '\bstill pending\b'
+  - '\bremains? unported\b'
+  - '\bunported callers?\b'
+  - '\btransitional native\b'
+  - '\bGCC PR c\+\+/\d+\b'
+  - '\bExtras_[A-Za-z0-9_]+\b'
+  - '\badds no slot to\b'
+  - '\bno (?:native )?(?:shape or )?registry escapes?\b'
+  - '\bvtable changes?\b'
+  - '\bon (?:this|the existing) VM\b'
+  - '\bVM lavapipe\b'
+  - '\b(?:formerly|replaces the old)\b'
+  - '\b(?:is|are|stays?|remains?) unchanged\b'

@@ -1,0 +1,11 @@
+extends: existence
+message: "Replace internal jargon ('%s') with plain English in user documentation."
+level: warning
+nonword: true
+ignorecase: true
+tokens:
+  - '\bCalVer\b'
+  - '\b(?:GCC|glibc|compiler|driver|ABI) floor\b'
+  - '\bowning lease\b'
+  - '\b(?:host|COM|BeforeRender|lifecycle) seam\b'
+  - '\b(?:host|fallback|material|capture|BLAS|collider|document|interaction|placeholder|texture|reload) policy\b'

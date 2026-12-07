@@ -1,68 +1,68 @@
-# Upgrading an installed Zahlen toolchain
+# Upgrading Zahlen
 
-Two different things carry a version number:
+The package manager and the engine release are versioned separately:
 
-* **zpkg**, the package manager, uses CalVer (`YYYY.MM.DD`).
-  On Arch the manager is packaged as `zpkg`. `zpkg --version` shows it.
-* **the installed engine toolchain** uses the engine release tag
-  (`0.7.0-gnu-x86_64-release`, `v0.7.0`). `zpkg list` shows it.
+| Component | Version format | Check with |
+| --- | --- | --- |
+| `zpkg` (manager) | Date-based (`YYYY.MM.DD`) | `zpkg --version` |
+| Engine toolchain | Release tag (`v0.8.0`, `0.8.0-gnu-x86_64-release`) | `zpkg list` |
 
-Upgrading the PKGBUILD bumps **only the manager**. It does not touch the
-per-user store at `$ZHLN_ROOT/store/<toolchain-id>/`, so an engine upgrade is a
-separate step. Each release is installed into its own immutable toolchain
-directory; nothing is overwritten in place, and `zpkg install` leaves the active toolchain unchanged.
+Updating the `zpkg` system package (for example on Arch Linux) updates only the
+manager. Your installed toolchains under `$ZHLN_ROOT/store/` are not modified,
+so upgrading the engine is always an explicit step.
 
-## Normal upgrade
+## Upgrade to the latest release
 
 ```sh
-zpkg --version                 # manager CalVer
-zpkg list                      # installed toolchains, active marked with *
-zpkg sync --activate           # install the active toolchain's package set from
-                               # the latest official release, then make it active
-zpkg list
-zpkg prefix                    # now the new toolchain's prefix
+zpkg sync --activate
 ```
 
-`zpkg sync` reinstalls the installed packages and their dependency closure from
-the official release into a new toolchain id. It fails if the release omits or
-renames an installed package. The active prefix remains unchanged. Flags:
-
-| Flag | Effect |
-|---|---|
-| `--version <tag>` | sync to a specific release tag instead of `latest` |
-| `--from <remote>` | sync from a configured remote instead of `official` |
-| `--activate` | run `zpkg use <new-id>` after a successful install |
-| `--dry-run` | print the package set and target without downloading anything |
-| `--force` | passed through to `install` |
+`zpkg sync` reads the packages currently installed in your active toolchain,
+downloads that same set (plus any new dependencies) from the latest release into
+a new directory, and switches the active toolchain when `--activate` is passed.
+Existing toolchains are never overwritten. If the new release omits or renames
+an installed package, `sync` fails and leaves the active toolchain intact.
 
 Without `--activate`, `sync` installs the new toolchain and prints the
-`zpkg use <id>` command, leaving your current build alone.
+`zpkg use <id>` command so you can inspect or switch later.
+
+| Flag | Effect |
+| --- | --- |
+| `--version <tag>` | Sync to a specific release tag instead of `latest`. |
+| `--from <remote>` | Sync from a configured remote instead of `official`. |
+| `--activate` | Switch the active toolchain after a successful install. |
+| `--dry-run` | Print the package set and target without downloading anything. |
+| `--force` | Overwrite an existing toolchain payload if already present. |
 
 ## Rebuild your game
 
-Switching the active toolchain only affects **future** builds; an already-linked
-binary keeps the toolchain it was built against. Reconfigure with the new
-installed toolchain file:
+Switching the active toolchain affects future builds only. Already-compiled
+binaries keep using the toolchain they were linked against. Reconfigure and
+rebuild your project with the new toolchain file:
 
 ```sh
 cmake -S my-game -B build --toolchain="$(zpkg prefix)/share/zahlen/ZahlenToolchain.cmake"
 cmake --build build
 ```
 
-## Cleanup
+## Remove old toolchains
+
+Once your game builds and runs on the new version, remove older toolchains with:
 
 ```sh
-zpkg remove 0.5.0-gnu-x86_64-release  # old toolchain, once the game works
+zpkg remove 0.7.0-gnu-x86_64-release
 ```
 
-## If you prefer the explicit form
+## Pinning a release manually
 
-`sync` is a convenience over these commands; both are valid:
+Instead of `sync`, you can install and activate a pinned release directly:
 
 ```sh
-zpkg install official --version v0.7.0        # all packages of a pinned release
-# or: zpkg install --version v0.7.0           # Application + its dependencies
-zpkg use 0.7.0-gnu-x86_64-release
+zpkg install official --version v0.8.0   # all packages in the release
+# or:
+zpkg install --version v0.8.0            # Application and its dependencies
+zpkg use 0.8.0-gnu-x86_64-release
 ```
 
-For a fresh install and the game build itself, see [Consuming Zahlen](CONSUMING.md).
+For fresh setup and project configuration, see
+[Consuming Zahlen](CONSUMING.md).

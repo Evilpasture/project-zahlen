@@ -1,53 +1,51 @@
-# COM world-editor consumer
+# World editor host
 
-`zahlen-editor` owns its custom loop, HostUI/context/atlas, document policy,
-selection/modal state and primitive recovery. It calls engine capabilities and
-stages frames through IFramePipeline; there is no Engine, native renderer,
-PrefabFactory service, native GUI callback or registry bridge in this host.
+Find `ZahlenEditor` and link `Zahlen::Editor` (`zahlen_editor`), including
+`<editor/GUIEditor.hpp>`. It exports the scene hierarchy, reflection-driven
+inspector, component CRUD table, camera-ray G/R/S modal transforms, axis
+constraints, confirm/cancel controls, and selection deletion. The standalone
+`zahlen-editor` executable runs its own frame loop using `IFramePipeline`,
+`HostUI`, selection and modal state, and primitive GPU recovery.
 
-`zahlen_editor` / installed `Zahlen::Editor` exports the actual hierarchy,
-reflection-driven inspector, component CRUD table, camera-ray G/R/S modal
-transforms, axis constraints, confirm/cancel and selection deletion. Public
-API: `editor/GUIEditor.hpp`. Input is copied `HostInputInfo`; rotations use
-the engine-independent Quat vocabulary rather than Jolt types.
+Input uses copied `HostInputInfo` values, and rotations use `Quat`.
 
 ## Frame and document behavior
 
-- Simulation starts paused. Input, picking, inspector, camera motion, font
-  reupload and rendering continue. AdvanceFrame receives zero simulation time
-  when paused; the host drives its camera before FinishFrame.
-- HostUI submits the hierarchy/toolbar/inspector directly. No UI callback is
-  installed in Core. ProcessScope and FramePacer remain above COM.
-- The actual panel rectangles determine the centre viewport. Picking and modal
-  unprojection use that same rectangle and Vulkan Y-down NDC convention.
-- `IGraphicsDevice::SetViewport(viewport)` updates the active render viewport
-  via a reflected `SettingKind::Viewport` entry in `ApplySettingsRaw`; the
-  whole settings slice validates before any settings or viewport is committed,
-  and `Viewport()` reads it back.
-- The five Add Shape requests use IAssetLibrary's procedural capabilities,
-  honouring the host's buildBLAS policy. Empty objects receive source provenance.
-  Document extraction preserves that provenance.
-- In scene documents, `extent` is the
-  plane extent or round-primitive radius; cylinder/cone `halfExtents.y` is their
-  half-height. Primitive shapes are preserved across TOML save/read/instantiate.
-- Primitive material source values are retained in a generation-keyed host
-  document table. Cache clear rebinds live owned meshes; device loss recreates
-  primitive mesh/material data through graphics capabilities, publishes only
-  after ownership replacement, and preserves entity IDs/physics/selection.
-  Imported prefabs still follow their format host's explicit prepare/rebuild
-  contract; this does not install a hidden importer or add automatic source I/O.
-- Ctrl+S writes `scene.toml`; the reusable Save API accepts another path. Scene
-  parsing/validation/creation and session failures preserve their typed errors.
-- A session retains its engine, rejects use before Start or with another engine,
-  restores the previous viewport at Stop/destruction, and cancels any unfinished
-  staged frame. Edited world objects remain owned by the world, not the UI.
+- **Paused startup:** Simulation starts paused while input, picking, inspector
+  updates, camera movement, font re-upload, and rendering keep running. While
+  paused, `AdvanceFrame` receives `dt = 0` and the editor updates its camera
+  before `FinishFrame`.
+- **Viewport and picking:** Panel rectangles determine the center viewport.
+  Picking and modal unprojection use that same rectangle and Vulkan Y-down NDC.
+  `IGraphicsDevice::SetViewport(viewport)` updates the active render viewport
+  via `SettingKind::Viewport` in `ApplySettingsRaw`, validating the full
+  settings slice before committing any change. Read it back with `Viewport()`.
+- **Primitives and provenance:** The five Add Shape actions use `IAssetLibrary`
+  procedural shapes and respect the host's `buildBLAS` setting. Empty objects
+  receive source provenance, which document extraction preserves. In scene
+  documents, `extent` is the plane extent or round-primitive radius, while
+  cylinder and cone `halfExtents.y` hold their half-height. Primitive shapes
+  round-trip across TOML save, read, and instantiate.
+- **Primitive GPU recovery:** Primitive material source values stay in a
+  generation-keyed host table. On cache clear, live owned meshes rebind. On
+  device loss, primitive mesh and material data are recreated, published after
+  ownership replacement, and keep their entity IDs, physics, and selection
+  state. Imported prefabs still require explicit preparation and rebuild through
+  their format library.
+- **Saving and sessions:** `Ctrl+S` writes `scene.toml`, and the `Save` API
+  accepts any target path. Parsing, validation, creation, and session errors
+  preserve their typed error codes. Each session retains its engine reference,
+  rejects calls before `Start` or against a different engine, restores the
+  previous viewport on `Stop` or destruction, and cancels any unfinished staged
+  frame. Edited entities stay owned by the world rather than the UI.
 
-Example smoke run:
+## Running `zahlen-editor`
 
-```
+```sh
 zahlen-editor --headless --frames 3 --raster-only --width 800 --height 480 --validation-mode Off
 zahlen-editor --scene scene.toml --headless --frames 2 --raster-only --validation-mode Off
 ```
 
-Headless operation requires bounded --frames. Ordinary windowed editing has no
-frame limit. --raster-only avoids BLAS creation on software Vulkan drivers.
+Headless runs require a bounded `--frames` count, while windowed editing runs
+without a frame limit. Pass `--raster-only` to skip BLAS creation on software
+Vulkan drivers.

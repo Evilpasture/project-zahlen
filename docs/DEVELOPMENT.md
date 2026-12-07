@@ -1,64 +1,71 @@
 # Developing Zahlen itself
 
 Audience: engine contributors working in this repository. Game developers should
-start with [Consuming Zahlen](CONSUMING.md), not these source-build steps.
-These notes describe the current branch; release consumers must use docs for
-their release tag.
+start with [Consuming Zahlen](CONSUMING.md) instead of these source-build steps.
+These notes describe the current branch, so release consumers should read the
+documentation at their release tag.
 
 ## Build requirements
 
 See [Requirements](REQUIREMENTS.md) for compiler and runtime requirements.
-Source-build dependencies are listed in the [development container](../docker/README.md)
-configuration.
+Source-build dependencies are listed in the
+[development container](../docker/README.md) configuration.
 
-## Build Instructions
+## Build instructions
 
-For creative works, the build system expects Blender files in `./blender/` depending on your CMakeLists.txt.
-Blender itself is optional: `cmake/BlenderProbe.cmake` resolves it from `BLENDER_PATH`, then `PATH`, then the
-platform's own install locations, and reports the answer as `ZHLN_HAS_BLENDER`. Without it the cook graph
-carries no `.blend` extraction edge; textures, fonts, glTF and the pak still cook.
-Trees without `.blend` sources configure without Blender. Set
-`-DZHLN_HAS_BLENDER=OFF` to disable Blender support, or
-`-DZHLN_HAS_BLENDER=ON` to require it at configure time.
-For compiled assets, the build system expects usually in resources/assets/ as an unofficial convention.
+Depending on your `CMakeLists.txt`, the build system looks for Blender source
+files in `./blender/`. Blender itself is optional: `cmake/BlenderProbe.cmake`
+resolves it from `BLENDER_PATH`, then `PATH`, then standard platform install
+locations, and reports the result as `ZHLN_HAS_BLENDER`. Without Blender, the
+cook graph skips `.blend` extraction while textures, fonts, glTF, and the pak
+still cook. Trees without `.blend` sources configure without Blender. Set
+`-DZHLN_HAS_BLENDER=OFF` to disable Blender support, or `-DZHLN_HAS_BLENDER=ON`
+to require it at configure time. Compiled assets usually live in
+`resources/assets/` by convention.
 
-Run scripts/build.sh and fix every error you go along the way if you're missing dependencies.
+Run `scripts/build.sh` and install any missing dependencies reported during
+configure or build.
 
 ### Configuring the build (TUI)
 
-`ccmake` is not the only way to browse the options. The tree carries a
-[Kconfiglib](../https://github.com/ulfalizer/Kconfiglib) menu for the `ZHLN_*`
-switches, wired in as a preset:
+In addition to `ccmake`, the repository includes a
+[Kconfiglib](https://github.com/ulfalizer/Kconfiglib) menu for the `ZHLN_*`
+switches, wired in as a CMake preset:
 
 ```sh
 pip install -r scripts/requirements-menuconfig.txt    # once; optional
 ./scripts/menuconfig.sh                                # menu, then configure
 ```
 
-The script opens the menu and, when it exits,
-configures the same build directory from the `.config` it wrote. Pass a
-directory to work somewhere other than `build/menuconfig`, or `--no-configure`
-to stop after writing the file.
+The script opens the menu and, on exit, configures the same build directory from
+the `.config` file it wrote. Pass a directory path to build somewhere other than
+`build/menuconfig`, or pass `--no-configure` to stop after writing `.config`.
 
-An already-configured directory is reconfigured with whatever generator it
-already has; a fresh one uses Ninja (override with `MENUCONFIG_GENERATOR`), which
-is what the presets use. `cmake --preset menuconfig` is the same thing in preset
-form.
+An already-configured directory keeps its existing generator. A fresh directory
+uses Ninja (matching the presets), which you can override with
+`MENUCONFIG_GENERATOR`. `cmake --preset menuconfig` runs the same flow.
 
-Configuration precedence: explicit `-D` values, then edited `.config` values,
-then CMake option defaults.
+Configuration precedence is explicit `-D` values first, edited `.config` values
+second, and CMake option defaults last.
 
 ### Runtime data
 
-See [runtime directories](../include/ARCHITECTURE.md#9-runtime-directories--distribution)
+See
+[runtime directories](../include/ARCHITECTURE.md#9-runtime-directories--distribution)
 for data and cache paths, and [CDN caching](../extensions/net/CDN/README.md) for
 remote-cache configuration.
 
 ## Architecture
 
-The optional source tree is split by role: `plugins/` contains asset formats and codecs, `extensions/` contains reusable engine subsystems plus network/platform I/O, and `gameplay/` contains domain-specific systems and project integrations. The existing top-level `modules/` remains reserved for Core C++ module interfaces.
+The optional source tree is split by role:
 
-For a detailed breakdown of the engine's architecture, frame loop execution order and deferred render graph topology, see [include/ARCHITECTURE.md](../include/ARCHITECTURE.md).
+* `plugins/` contains asset formats and codecs.
+* `extensions/` contains reusable engine subsystems plus network and platform I/O.
+* `gameplay/` contains domain-specific systems and project integrations.
+* `modules/` is reserved for core C++ module interfaces.
+
+For the engine architecture, frame loop execution order, and deferred render
+graph topology, see [include/ARCHITECTURE.md](../include/ARCHITECTURE.md).
 
 ## Tools
 
@@ -69,7 +76,7 @@ See the [host-program reference](../utils/README.md) for engine tools and the
 
 See [container usage](../docker/README.md) for image selection and local builds.
 
-With Podman or Docker installed, from a checkout of this repository:
+With Podman or Docker installed, run from a checkout of this repository:
 
 ```sh
 scripts/dev-container.sh init
@@ -80,8 +87,9 @@ scripts/dev-container.sh test
 ```
 
 `build` syncs only `.zahlen-dev/main.cpp`, not engine or CMake edits. `reset`
-removes container changes but preserves that local file. Copy any other edits
-out before resetting. The container uses host networking; run trusted code only.
+removes container changes while keeping that local file, so copy any other edits
+out before resetting. The container uses host networking, so run trusted code
+only.
 
 ### Capture a frame
 
@@ -92,6 +100,7 @@ The `zahlen` executable can capture the sandbox scene to a PNG and exit:
   --capture frame.png --frames 10
 ```
 
-For capture flag semantics, see [Application CLI flags](COMApp.md#built-in-cli-flags).
-With the persistent container, capture to `/workspace/frame.png` and copy it out
-with `podman cp zahlen-dev:/workspace/frame.png ./frame.png` (or `docker cp`).
+For capture flag semantics, see
+[Application CLI flags](COMApp.md#built-in-cli-flags). With the persistent
+container, capture to `/workspace/frame.png` and copy it out with
+`podman cp zahlen-dev:/workspace/frame.png ./frame.png` (or `docker cp`).

@@ -1,78 +1,90 @@
 # Documentation Rules (`*.md`, `CMakeLists.txt` / workflow user comments)
 
-All documentation in this repository must read like a POSIX man page or compiler specification: declarative, imperative, and strictly factual.
+Write documentation to be direct, concrete, and readable like a good manual page
+or API guide. State what the caller passes, what happens, what fails, and why a
+step matters when skipping it would cause a problem.
 
-## 1. Hard Content Rules
-- **State only what is, what is required, what happens, and what fails.** Never state *why* a design is good, clever, or superior to an alternative.
-- **Evergreen present tense only.** Describe current behavior. Never write changelog-style transitions (*"formerly"*, *"replaces the old X"*, *"no longer does Y"*, *"now supports"*).
-- **No external comparisons.** Do not analogize mechanisms to `pacman`, `apt`, `cargo`, `ubuntu-keyring`, browsers, or other ecosystems.
-- **No unsolicited tutorials on basics.** Assume the reader understands standard C++, CMake, Git, and cryptographic signing. State the verification behavior; do not lecture on why out-of-band trust or checksums matter.
-- **No defensive disclaimers.** State preconditions and limits directly.
-- **No explanatory clauses.** Never use connector phrases like "which ensures", "in order to", "allowing you to", or "because it". 
-- If a sentence requires an explanation of *how* or *why* a background mechanism works, delete the explanation entirely. State only the imperative command or the raw fact.
+## 1. Content and User-Perspective Rules
+- **Write for the reader, not a PR reviewer.** State what the caller must pass
+  and what they get back. Do not document what a subsystem lacks or avoids
+  internally (for example, *"adds no slot to the vtable"* or *"no Registry
+  escapes"*).
+- **No PR status, test logs, or compiler bug numbers in user docs.** Keep slice
+  tracking, internal test counts, VM observations, and GCC PR numbers in `todo/`,
+  commit messages, or maintainer docs. If a user-visible bug exists, list it
+  under a concise **Known issues** section.
+- **Evergreen present tense.** Describe current behavior rather than changelog
+  transitions (*"formerly"*, *"replaces the old X"*, *"now supports"*, *"remains
+  unchanged"*).
+- **Use real causal and temporal connectors.** Connect steps and consequences
+  with `because`, `since`, `if`, `when`, `before`, `after`, `so`, and
+  `otherwise`. Do not splice independent clauses together with semicolons (`;`).
+- **Cut empty filler clauses, not meaning.** Avoid padded phrases such as *"in
+  order to"*, *"thereby ensuring"*, *"which ensures that"*, *"gives you the
+  ability to"*, and *"serves to"*.
+- **No external comparisons or unsolicited tutorials.** Do not analogize
+  mechanisms to `pacman`, `apt`, `cargo`, or browsers, and do not lecture on
+  basics such as why checksums matter.
+- **Apply the deletion test:** *"If a developer only reads the header and this
+  doc to ship a game, what breaks if I delete this sentence?"* If nothing
+  breaks, delete it or move it to `include/ARCHITECTURE.md`.
 
-## 2. Banned Syntactic Patterns & Phrases
-Before finalizing any documentation edit, reject and rewrite any sentence matching these LLM prose patterns:
-- **Contrastive antithesis / "X, not Y" framing:**
-  - *"is a refusal, not an instruction to..."*
-  - *"proves nothing"*
-  - *"the whole point of..."*
-  - *"instead of silently..."*
-  - *"by design, not by accident"*
-- **Self-congratulatory / marketing qualifiers:**
-  - *"nothing to trust by hand"*, *"never has to"*, *"out of the box"*, *"first-class"*, *"seamless"*, *"hermetic"*, *"honest"*, *"cleanly"*, *"baked into"* (use *"embedded in"* or *"compiled into"*).
-- **Maintainer rationalization:**
-  - *"deliberately"*, *"intentionally"*, *"for the same reason"*, *"this is why"*.
+## 2. Plain English Over Internal Slang
+In user-facing docs (`docs/*.md` except `docs/DEVELOPMENT.md`, and
+`utils/zpkg/README.md`), replace codebase slang with plain terms:
+- `CalVer` -> `version` (or *"date-based version (`YYYY.MM.DD`)"* once when
+  introducing the format).
+- `GCC 16.1.1 floor` / `glibc floor` -> `GCC 16.1.1 or newer` / `minimum glibc 2.35`.
+- `witness` -> introduce once as the **ABI export macro** (`EntryPointWitness`).
+- `owning lease` -> **resource owner** or the owning `Asset` returned by `Upload`.
+- `seam` -> **phase**, **step**, or **hook** (for example, *"between `AdvanceFrame` and `FinishFrame`"*).
+- Vague `policy` (*"host policy"*, *"material policy"*, *"fallback policy"*) ->
+  name the actual thing (**settings**, **logic**, **handling**, **defaults**).
 
-## 3. Audience Boundaries (Strict Partitioning)
+## 3. Banned LLM Prose Patterns
+Enforced by `.vale/styles/Zahlen/` (`vale` from repo root):
+- **Contrastive antithesis (`Antithesis.yml`):** *"is a refusal, not an
+  instruction"*, *"proves nothing"*, *"the whole point of"*, *"instead of
+  silently"*, *"by design, not by accident"*.
+- **Promotional / trivializing qualifiers (`SelfPraise.yml`):** *"out of the
+  box"*, *"first-class"*, *"seamless"*, *"effortless"*, *"robust"*, *"powerful"*,
+  *"cleanly"*, *"simply"*, *"just"*, *"easily"*.
+- **Maintainer rationalization (`Rationalization.yml`):** *"deliberately"*,
+  *"intentionally"*, *"for the same reason"*, *"this is why"*, *"by design"*.
+- **Wordy substitutions (`Substitution.yml`):** *"baked into"* (-> *"embedded
+  in"*), *"in order to"* (-> *"to"*), *"utilize"* / *"leverage"* (-> *"use"*),
+  *"prior to"* (-> *"before"*), *"facilitate"* (-> *"support"*).
+- **LLM buzzwords and transitions (`LLMisms.yml`):** *"delve"*, *"tapestry"*,
+  *"cornerstone"*, *"streamline"*, *"empower"*, *"showcase"*, *"under the hood"*,
+  *"deep dive"*, *"it is worth noting"*, *"importantly,"*, *"furthermore,"*,
+  *"moreover,"*, *"in summary,"*, *"plays a crucial role"*, *"not only X but
+  also Y"*, paired mid-sentence em dashes (`— ... —`).
+- **Semicolon splices (`SemicolonSplice.yml`):** replace `clause; clause` with
+  separate sentences or a real connector (`because`, `if`, `when`, `so`).
+
+## 4. Audience Boundaries
 Never mix maintainer internals into consumer documentation.
 
 | Paths | Audience | Forbidden Content |
 |---|---|---|
-| `docs/CONSUMING.md`, `docs/UPGRADING.md`, `docs/FIRST_GAME.md`, `docs/REQUIREMENTS.md`, `docs/Image.md`, `docs/COM*.md` | External game developer using released packages | CI jobs, `scripts/test-*.sh`, `scripts/check-*.sh`, `USE_SANITIZERS`, internal CMake governance checks, maintainer rationales, removed legacy flags/packages |
-| `packaging/*.md`, `packaging/keys/README.md`, `utils/zpkg/README.md`, `utils/README.md` | Packagers, release maintainers, tool users | Editorializing on trust models, internal CI test assertions, legacy bash/python rewrites, sanitizer CI lanes |
+| `docs/CONSUMING.md`, `docs/UPGRADING.md`, `docs/FIRST_GAME.md`, `docs/REQUIREMENTS.md`, `docs/Image.md`, `docs/COM*.md` | External game developer using released packages | CI jobs, `scripts/test-*.sh`, `scripts/check-*.sh`, `USE_SANITIZERS`, internal test names (`Extras_*`), PR-slice status, compiler bug numbers, negative vtable/internal remarks |
+| `packaging/*.md`, `packaging/keys/README.md`, `utils/zpkg/README.md`, `utils/README.md` | Packagers, release maintainers, tool users | Editorializing on trust models, internal CI test counts, legacy rewrites, sanitizer CI lanes |
 | `docs/DEVELOPMENT.md`, `include/ARCHITECTURE.md` | Engine contributors | Conversational storytelling; state invariants, ownership rules, file paths, and enforcement scripts directly |
 
-## 4. Required Structure by Section Type
-- **CLI / Config Setup:** 1-sentence behavior summary -> code block -> flag/option table or list -> failure condition.
-- **API / Subsystem Contract:** Ownership -> valid preconditions/thread rules -> error/failure behavior -> minimal usage snippet.
-- **Workflow / Pipeline:** Inputs -> exact command -> outputs -> failure modes.
+## 5. Required Structure by Document Type
+- **CLI tool guides (`utils/zpkg/README.md`):** Quick start and CLI reference
+  first (grouped by task with option tables), then store/file formats, then
+  building and contributing at the bottom.
+- **API / subsystem guides:** Minimal code snippet -> required headers/targets ->
+  inputs, ownership, and lifecycle rules -> failure modes -> known issues (if any).
+- **Workflow / pipeline guides:** Inputs -> exact command -> outputs -> failure modes.
 
-## 5. Tone Calibration (Before -> After)
+## 6. Inline Prohibitions vs. Warning Callouts
+- Ordinary negative API contracts belong inline in normal prose (for example,
+  *"Do not call this during a frame"* or *"Never pass a null handle"*).
+- Reserve GitHub-flavored `> [!WARNING]` blocks strictly for silent data loss,
+  undefined behavior, or irreversible state corruption. Each callout states one
+  hazard and its consequence directly.
 
-**Bad (rejected — lecturing, analogies, rhetorical antithesis):**
-> The project key is long-lived and pinned in `packaging/keys/zahlen-release.pub`. It is baked into `zpkg` at build time, so no manual trust step is needed — the binary you already trust carries the key it verifies with, the same model as `pacman` (`archlinux-keyring`) and `apt` (`ubuntu-keyring`). A release signed by an unknown key is a refusal, not an instruction to trust it.
-
-**Good (accepted — factual contract only):**
-> Official release archives are signed with the key at `packaging/keys/zahlen-release.pub`, which is embedded in `zpkg` at build time. `zpkg install` verifies archive signatures and checksums automatically. Use `zpkg key add` to trust keys from other publishers.
-
-**Bad (rejected — CI dogma leaked into user tutorial):**
-> Copy `samples/FirstGameSample.cpp` to `main.cpp`. It is documentation only and is deliberately not a CMake target in this tree; examples must never be inputs to CI jobs.
-
-**Good (accepted — actionable instructions only):**
-> Copy `samples/FirstGameSample.cpp` from the release tag matching your installed engine to your game directory as `main.cpp`.
-
-**Bad (rejected — legacy transition trivia & sanitizer CI notes):**
-> On Arch it comes from `zpkg` (which replaces the former `zahlen-zpkg` package). Release archives use `USE_SANITIZERS=OFF`; sanitizer-enabled in-tree builds still configure the package targets for testing.
-
-**Good (accepted — current state only):**
-> On Arch the manager is packaged as `zpkg`.
-
-## 6. Mandatory Self-Audit Gate
-Before outputting or committing edits to any `.md` file or user-facing comment:
-1. Delete every clause explaining *why* an engineering choice was made unless the document's scope is explicitly architectural rationale.
-2. Delete every mention of `scripts/`, CI workflows, `USE_SANITIZERS`, or historical tool versions from consumer guides (`docs/CONSUMING.md`, `docs/UPGRADING.md`, `docs/FIRST_GAME.md`, `docs/REQUIREMENTS.md`).
-3. Verify every remaining sentence states a testable fact, path, command, precondition, or failure mode.
-
-## 7. Prohibitions, Invariants, and Warnings
-
-Plain prose paragraphs describe affirmative facts, valid states, inputs, and commands. Do not put inline prohibitions such as “do not,” “never,” or “must not” in standard body paragraphs.
-
-Place each critical failure condition, destructive caveat, or negative invariant in its own GitHub-flavored Markdown alert block:
-
-> [!WARNING]
-> Do not mix native mutable loaders and a COM owning lease for the same virtual path; both can mutate its asset ownership.
-
-Rules:
-1. Standard paragraphs contain affirmative, declarative facts or imperative instructions.
-2. Each alert block contains exactly one warning. State the prohibited action and its immediate failure mode directly. Omit conversational padding.
+## 7. Pre-Commit Check
+Run `vale` on modified Markdown files from the repository root (`vale docs/ utils/zpkg/README.md`) and resolve all errors and warnings before committing.

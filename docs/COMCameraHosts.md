@@ -1,58 +1,53 @@
-# Host-driven camera policy
+# Camera controllers and follow components
 
-`zahlen_freecam` and `zahlen_camera` are consumer libraries. Their implementations
-use `IEntities`, `IActionContext` and POD camera/transform components; neither
-installs a Module, invokes a graph, borrows Registry, or retains a native Engine.
-Core continues to own camera matrix projection.
+`zahlen_freecam` and `zahlen_camera` provide host-side fly and orbit camera
+controllers built on `IEntities`, `IActionContext`, and POD camera and transform
+components. The engine handles camera matrix projection.
 
-## Composition
+## Composing fly and orbit layers
 
 ```cpp
 #include <Zahlen/App.hpp>
 #include <FreeCam/FreeCam.hpp>
 #include <Camera/TargetCamera.hpp>
 
-// Explicitly opt in to fly-camera behavior. The ordinary game now does this
-// when the optional target exists; Application itself has no optional defaults.
 auto app = ZHLN::App();
 app.AddLayer(ZHLN::FreeCam::Layer {});
-// Or choose the orbit layer, and set TargetComponent::target yourself:
+// Or use the orbit layer and set TargetComponent::target on your camera entity:
 // app.AddLayer(ZHLN::CameraRig::Layer {});
 ```
 
-`Step(IEngine&, dt)` is the same ordinary host operation called by each layer.
-Call it once between IFramePipeline::AdvanceFrame and FinishFrame. The
-Application layer uses BeforeRender for that ordering. It seeds only the main camera,
-including after ClearScene replaces it. Attach/Detach operate through IEntities;
-Detach records a consumer-owned opt-out so Step does not undo the choice.
-Explicit Attach clears that opt-out and preserves the existing sensitivity,
-sprint and enabled settings while changing speed/capture policy.
+Each layer calls `Step(IEngine&, dt)` inside `BeforeRender` (between
+`IFramePipeline::AdvanceFrame` and `FinishFrame`). `Step` seeds only the main
+camera, including after `ClearScene` replaces it.
 
-For custom scheduling, call `ReadInput(IActionContext&)`, retain the copied
-InputSnapshot in the host, then `Apply(IEntities&, snapshot, dt)`. Apply does not
-seed or install anything. Physical input is sampled for the primary seat; like
-the native implementation it does not apply UI capture filtering. Hosts that
-own UI capture should suppress or replace the corresponding snapshot fields.
-The engine exposes no device-injection API.
+- `Attach` and `Detach` operate through `IEntities`. Calling `Detach` records an
+  opt-out component so subsequent `Step` calls do not re-attach the controller.
+  Calling `Attach` clears that opt-out and keeps existing sensitivity, sprint,
+  and enabled values while updating speed and mouse-capture settings.
+- For custom scheduling, call `ReadInput(IActionContext&)`, keep the copied
+  `InputSnapshot`, and call `Apply(IEntities&, snapshot, dt)`. `Apply` does not
+  seed cameras. Input is sampled from the primary seat without UI capture
+  filtering, so clear or replace snapshot fields when your UI holds focus.
+- `FreeCam::Drive(Camera&, settings, snapshot, dt)` exposes standalone fly math
+  with normalized movement, sprint, right-mouse or captured-mouse look, and
+  pitch clamping. A zero delta seeds the camera without changing its pose, while
+  movement and rotation require a positive finite delta.
+- Orbit `Apply` visits each rig entity and writes the camera on that same
+  entity. If a fly tag is also attached, the fly controller wins ownership.
+  Missing, dead, or `PendingDestroy` targets or cameras are skipped. Orbit reads
+  `WorldTransform` when present and falls back to local `Transform`. It supports
+  zoom limits, linear distance and FOV convergence, exponential target
+  smoothing, and teleport snapping. A zero delta initializes or snaps authored
+  orbit state without consuming mouse-look input, and negative or non-finite
+  deltas are ignored.
 
-FreeCam::Drive(Camera&, settings, snapshot, dt) is also a standalone policy
-function: normalized movement, sprint, RMB-gated look or captured-mouse look,
-and pitch clamps. Step seeds on a zero delta and leaves the pose unchanged.
-Fly movement and rotation require a positive finite delta.
+## Declarative follow without extra libraries
 
-The orbit Apply visits every rig and writes the camera on that same entity,
-instead of applying the first rig to an unrelated camera singleton. A fly tag
-wins ownership. Missing/dead/pending-destroy targets or cameras are skipped.
-WorldTransform is preferred, with local Transform fallback. Zoom limits, linear
-distance/FOV convergence, exponential target smoothing and teleport snapping
-are retained. A zero delta may initialize/snap authored orbit state but does
-not consume mouse-look motion. Negative/nonfinite deltas are ignored.
-
-## Declarative follow without host layers
-
-Core also publishes `Components::CameraFollowComponent` (`Zahlen/Render/RenderComponents.hpp`)
-and `Camera::LookAt(FVec3)` (`Zahlen/Math/Camera.hpp`) for fixed or smoothed
-target tracking that requires no input polling or extra library link:
+For fixed or smoothed target tracking without input polling or extra links,
+attach `Components::CameraFollowComponent`
+(`Zahlen/Render/RenderComponents.hpp`) and use `Camera::LookAt(FVec3)`
+(`Zahlen/Math/Camera.hpp`):
 
 ```cpp
 entities.Attach(cameraEntity, ZHLN::Components::CameraFollowComponent {
@@ -67,36 +62,24 @@ entities.Attach(cameraEntity, ZHLN::Components::CameraFollowComponent {
 ```
 
 Each frame after transform propagation and before projection, the camera system
-resolves `target`'s world position (or local `TransformComponent` fallback),
-rotates `offset` and `lookAtOffset` when `localSpaceOffset` is set, snaps on the
-first evaluation or when target distance exceeds `snapDistance` (`> 0`), applies
-exponential convergence (`1 - exp(-smoothing * dt)`) when `smoothing > 0`, and
-calls `Camera::LookAt` toward the offset target point when `lookAtTarget` is
-true. Null, dead, or pending-destroy targets leave the camera unchanged. Use
-`zahlen_camera` or `zahlen_freecam` instead when mouse-driven orbit, zoom
-limits, or fly controls are needed.
+resolves `target`'s world position (falling back to `TransformComponent`),
+rotates `offset` and `lookAtOffset` when `localSpaceOffset` is true, snaps on
+the first update or when target distance exceeds `snapDistance` (`> 0`), applies
+exponential smoothing (`1 - exp(-smoothing * dt)`) when `smoothing > 0`, and
+calls `Camera::LookAt` toward the offset point when `lookAtTarget` is true.
+Null, dead, or `PendingDestroy` targets leave the camera pose alone. Use
+`zahlen_camera` or `zahlen_freecam` when you need mouse-driven orbit, zoom
+limits, or fly controls.
 
 ## Same-frame target timing
 
-Application's BeforeRender seam runs after physics/interpolation, transform
-propagation and cleanup, and before camera projection/culling/presentation.
-The supplied layers use that seam, so a target's world pose is current for the
-frame being rendered. Bespoke hosts use the queryable IFramePipeline capability
-explicitly. See COMFramePipeline.md for protocol, cancellation and failure rules.
+`App`'s `BeforeRender` phase runs after physics, interpolation, transform
+propagation, and cleanup, and before camera projection and rendering. Running
+camera controllers there reads each target's current world pose for the frame
+being rendered. Custom hosts should use `IFramePipeline` directly (see
+[COMFramePipeline.md](COMFramePipeline.md) for cancellation and error rules).
 
-Apply itself does not advance anything: a direct call before AdvanceFrame still
-reads the previous committed WorldTransform. Make local target edits before
-AdvanceFrame. Propagation does not replay between frame halves.
-
-## Tests
-
-`Extras_CameraHosts` covers standalone fly math/capture/pause, main-camera
-seeding and opt-out, scene reset, sequential engine recreation, independent
-multi-camera orbit state and fly ownership, world-transform selection,
-zoom/pitch limits, smoothing/teleport, and explicit Application-layer composition
-through two actual empty-world engine frames. Native compatibility targets are
-separately build-checked; a COM build or empty-world frame is not a physics-follow
-timing acceptance test.
-
-> [!WARNING]
-> Do not use these tests as device-input or scene-pixel evidence; they cover host logic in empty-world frames.
+Calling `Apply` directly before `AdvanceFrame` reads the previous frame's
+committed `WorldTransform`. Always apply local target edits before
+`AdvanceFrame`, because hierarchy propagation does not re-run between
+`AdvanceFrame` and `FinishFrame`.

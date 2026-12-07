@@ -1,95 +1,98 @@
-# Scene documents and orchestration belong to the host
+# Scene documents and host orchestration
 
 Link `zahlen_scene` (`Zahlen::Scene`) and include `<Scene/Scene.hpp>`, or load
 `zahlen_plugin_scene` (`libzahlen_plugin_scene.so`) and query
 `Scene::ISceneService` (`<Scene/ISceneService.hpp>`) from `IEngine::Services()`.
-The package owns scene storage, instantiation, validation, and extraction.
+This package handles scene storage, instantiation, validation, and extraction.
 
-## COM path
+## Instantiation and extraction
 
-`Instantiate` accepts either `IEngine&` or the four explicit capabilities:
-IEntities, IAssetLibrary, IGraphicsDevice and ISimulation. No Registry, native
-Engine, ModelPrefab, renderer or importer callback is exposed by this path.
-The library's STL return values remain consumer-side C++ objects. COM signatures
-use the declared capability types.
+`Scene::Instantiate` accepts either `IEngine&` or the four capability interfaces
+`IEntities`, `IAssetLibrary`, `IGraphicsDevice`, and `ISimulation`.
 
-The host must decode/upload all prefab sources first using its chosen glTF/BSP
-asset library, and retain their ownership manifests for recovery/texture
-retirement. Naming a source in a document does not load a file. `Validate`
-checks shape/body kinds, light types and cached GPU readiness before mutation.
+Decode and upload all referenced prefab sources before instantiating a document
+(using your glTF or BSP asset library), and keep their `Asset` manifests for GPU
+recovery and texture cleanup. Naming a prefab in a document does not trigger
+file loading. Call `Scene::Validate` to check shape and body kinds, light types,
+and cached GPU readiness before modifying the scene.
 
 ```cpp
-// A host phase boundary, not concurrent with Tick or structural ECS writes.
+// Run between frames, outside Tick and concurrent ECS writes.
 auto document = ZHLN::Tools::ReadSceneDocument(scenePath); // optional tools library
 if (!document) return;
-// Host policy here: prepare each Prefab source through glTF/BSP capabilities,
-// retaining its Document + owning Asset as appropriate. No implicit import.
+
+// Upload each prefab source referenced by the document first, retaining its
+// Document and owning Asset as needed.
 auto assets = engine.Services()->Query<ZHLN::IAssetLibrary>();
 if (!ZHLN::Scene::Validate(assets.Get(), *document)) return;
+
 engine.ClearScene();
 auto instance = ZHLN::Scene::Instantiate(engine, *document);
-// Later, at another phase boundary:
+
+// Later, between frames:
 auto saved = ZHLN::Scene::Extract(engine);
-// Host chooses the saved document's name/path and serializes via TOML/Lua.
+// Serialize saved via TOML or Lua to your chosen output path.
 ```
 
-Boxes and planes are spawned through `ZHLN::SceneSpawner`
-(`<Toolkit/SceneSpawn/SceneSpawn.hpp>`), backed by `ISceneResourceCache` when
-`zahlen_plugin_assets` is loaded, or deduplicated into `SceneSpawner`'s fallback
-cache and transferred to `Scene::Instance::fallbackResources` (`ResourceScope`)
-when absent. Camera and environment settings
-are applied through components/graphics. Lights retain spot cones, pinned and
-baked ownership flags. Prefabs use cached identity and composable COM spawn
-slices (`SpawnPose`, `SpawnPhysicsDesc`, `MaterialID`/`MaterialConfig`, `SpawnLightingDesc`);
-kinematic prefabs receive one root box body, not a body per visual part.
-`GetPrefabBounds(hash)` returns `Result<PrefabBoundsInfo>` with the union of
-part-local AABBs needed to preserve that existing collider policy. No prefab is
-borrowed.
-
-`Instance` owns entity-ID vectors plus `fallbackResources` (`ResourceScope`),
-which is empty when `ISceneResourceCache` is mounted and otherwise owns the
-scene's deduplicated fallback GPU handles until the `Instance` (or transferred
-scope) is destroyed or reset. Core still owns scene
-cleanup. On an instantiation failure, newly recorded entities are Despawned
-through IEntities (deferred cleanup), not erased through raw registry access.
-PendingDestroy is published so extraction excludes retiring entities. Runtime
-mesh/light entities without scene provenance remain excluded.
+- **Primitives:** Boxes and planes spawn through `ZHLN::SceneSpawner`
+  (`<Toolkit/SceneSpawn/SceneSpawn.hpp>`). When `zahlen_plugin_assets` is
+  loaded, handles are shared via `ISceneResourceCache`. Otherwise they are
+  deduplicated in `SceneSpawner`'s fallback cache and moved into
+  `Scene::Instance::fallbackResources` (`ResourceScope`).
+- **Cameras, environment, and lights:** Applied through engine components and
+  graphics settings. Lights preserve spot cone angles along with pinned and
+  baked flags.
+- **Prefabs:** Spawn using cached identity and composable spawn structs
+  (`SpawnPose`, `SpawnPhysicsDesc`, `MaterialID` or `MaterialConfig`, and
+  `SpawnLightingDesc`). Kinematic prefabs get a single root box collider sized
+  from the union of part-local AABBs (`GetPrefabBounds(hash)`), rather than one
+  body per visual part.
+- **Ownership and rollback:** `Scene::Instance` holds spawned entity IDs plus
+  `fallbackResources` (`ResourceScope`), which stays empty when
+  `ISceneResourceCache` is loaded and otherwise keeps fallback GPU handles alive
+  until the `Instance` (or transferred scope) is destroyed or reset. If
+  instantiation fails partway through, newly recorded entities are despawned
+  through `IEntities` (deferred cleanup). Entities marked `PendingDestroy` and
+  runtime entities without scene provenance are excluded from extraction.
 
 ## Extraction fidelity
 
-The host library stores a trivially-copyable `Scene::AuthoringComponent` through
-the consumer-component path. This retains material/body/start-asleep/draw-layer/
-ambient-cube authoring values on prefab roots that have no MeshComponent.
-Extraction includes logic-only entities and both spot-cone angles.
-Mesh-bearing entities still read live PBR/material values through capabilities.
+`zahlen_scene` attaches a trivially copyable `Scene::AuthoringComponent` through
+the consumer-component API to preserve material, body, start-asleep, draw-layer,
+and ambient-cube values on prefab roots that have no `MeshComponent`. Extraction
+includes logic-only entities and both spot-cone angles. Mesh-bearing entities
+read live PBR and material values through capabilities.
 
-The document is not a lossless arbitrary ECS snapshot: runtime-only entities,
-per-part custom material policies, animation playback and arbitrary consumer
-components need their own host persistence. Prefab roots preserve authored
-material policy rather than attempting to collapse distinct per-part edits.
-Core's bounded Name/SceneSource strings retain their existing length limits.
+A scene document is not a lossless ECS snapshot. Persist runtime-only entities,
+per-part custom material overrides, animation playback state, and custom game
+components separately. Prefab roots keep their authored material settings
+instead of flattening distinct per-part edits. `Name` and `SceneSource` strings
+follow the engine's fixed length limits.
 
-## Explicit primitive BLAS policy
+## Primitive BLAS generation
 
 `ZHLN::MeshOptions` and `Scene::InstantiateOptions` default to
-`buildBLAS = true`. `IGraphicsDevice::UploadMesh` defaults to false. Pass
-`{.buildBLAS = false}` explicitly for raster-only scenes. The ownership component
-records this policy for renderer recreation; the host chooses it rather than
-relying on driver detection.
+`buildBLAS = true`, while `IGraphicsDevice::UploadMesh` defaults to `false`. For
+raster-only scenes, pass `{.buildBLAS = false}` explicitly. The ownership
+component records this setting so renderer recreation reproduces the same build
+choice.
 
 ## Document parsing and replacement
 
-Optional `zahlen_scene_documents` exposes engine-free `ReadSceneDocument(path)`
-(TOML and Lua when enabled), plus COM `LoadSceneDocument(engine, path, options)`.
-Read/parse errors and failed preflight leave the existing world intact. After
-successful preflight, Load explicitly clears the old world and instantiates;
-a later allocation failure clears the partial replacement to an empty default.
-This convenience is **not** transactional restoration of the previous world.
-Hosts needing staged replacement should orchestrate it themselves.
+The optional `zahlen_scene_documents` library provides engine-free
+`ReadSceneDocument(path)` (TOML and Lua when enabled) and
+`LoadSceneDocument(engine, path, options)`.
+
+Read errors, parse errors, and failed preflight checks leave the existing world
+intact. Once preflight succeeds, `LoadSceneDocument` clears the old world and
+instantiates the new one. If an allocation fails during instantiation, the
+partial replacement is cleared to an empty world rather than restoring the
+previous one. If you need transactional replacement, stage the load yourself.
 
 > [!WARNING]
-> Failed instantiation can consume material/morph arena space until renderer teardown. Entity rollback does not reclaim these allocations, and Instantiate does not roll back arbitrary decorator side effects.
+> Failed instantiation does not reclaim material or morph arena space until renderer teardown, and entity rollback does not undo custom decorator side effects.
 
-## Limitations
+## Known issues
 
-Intermittent skin/morph frame failures remain unresolved.
+- Headless Mesa lavapipe has intermittent failures on skinned and morph frame
+  submissions.

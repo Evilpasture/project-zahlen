@@ -1,92 +1,85 @@
-# COM logic world and real Benchmark hosts
+# Standalone logic world and benchmark host
 
-## Boundary
+Use `find_package(ZahlenBenchmarkViewer CONFIG REQUIRED)` and link
+`Zahlen::Benchmark`, `Zahlen::Viewer`, and `Zahlen::Widgets`. The engine exports
+`CreateLogicWorld` and `CreateLogicWorldRef`.
 
-`CreateLogicWorld` / `CreateLogicWorldRef` creates a reference-counted,
-engine-owned standalone runtime. It acquires the existing World/Jolt lifetime,
-but **does not create Engine, KernelSession, GPU, window, audio or input**.
-Task dispatch uses the existing inline fallback when no host scheduler exists.
-The host still owns any ProcessScope and must release runtimes before retiring
-its scheduler. `ILogicWorld` exposes borrowed `IEntities` and `ISimulation`;
-Query/Ref::As retains either capability independently. No native World, registry,
-physics context, Jolt shape, STL owner or callback crosses the interface.
+## Standalone logic world
 
-The factory accepts the reflected PhysicsConfig chain (or defaults), rejects
-unsupported/malformed chains and zero capacities. LogicWorldInfo is a reflected
-output chain carrying effective capacities and active body count. Advance
-rejects non-finite/non-positive dt, flushes deferred hierarchy deletion and steps
-physics once. It does not run a game loop or synchronize transforms.
-Direct ISimulation::Step retains the existing simulation contract.
+`CreateLogicWorld` and `CreateLogicWorldRef` create a reference-counted,
+CPU-only runtime for ECS and Jolt physics without creating a GPU device, window,
+audio backend, or input context. When no host task scheduler is active, task
+dispatch runs inline. Release all `ILogicWorld` runtimes and any retained
+capabilities before retiring your host `ProcessScope` scheduler.
 
-The logic component publication is restricted to Transform, WorldTransform,
-Hierarchy, Name, PBR, Physics and PendingDestroy. Physics replacement,
-detach, deferred hierarchical despawn and Clear release bodies before storage.
-Clear removes entity-owned bodies/components; unattached simulation bodies
-remain explicitly caller-managed until DestroyBody or world teardown. Canonical
-names for **all** native components are reserved, including unpublished GPU/audio
-owners, so the dynamic POD path cannot spoof one. Dynamic queries cannot fetch
-native typed storage. Dead entities and layout mismatches are refused.
-All operations are synchronous and require an isolated single host thread.
+`ILogicWorld` exposes borrowed `IEntities` and `ISimulation` pointers. Use
+`Query` or `Ref::As` when you need to retain either capability independently.
 
-The standalone world supports ISimulation's existing body descriptors, inline
-mesh geometry, heightfields, compounds, characters, queries and mutations.
-Asset-ID-only collision meshes are not available without an asset library and
-return AssetNotCached; supply an inline mesh with Invalid asset instead.
+- **Configuration:** The factory accepts a reflected `PhysicsConfig` chain (or
+  uses defaults) and rejects unsupported chains, malformed chains, and zero
+  capacities. `LogicWorldInfo` is a reflected output chain reporting effective
+  capacities and the active body count.
+- **Stepping:** `Advance(dt)` rejects non-finite or non-positive `dt`, flushes
+  deferred hierarchy deletions, and steps physics once. It does not run a game
+  loop or synchronize transforms. Calling `ISimulation::Step` directly works as
+  usual.
+- **Components:** Published typed components are limited to `Transform`,
+  `WorldTransform`, `Hierarchy`, `Name`, `PBR`, `Physics`, and `PendingDestroy`.
+  Canonical names for all engine components (including GPU and audio types) are
+  reserved so dynamic POD registration cannot collide with them. Dynamic queries
+  cannot access typed engine storage. Dead entities and layout mismatches are
+  rejected.
+- **Cleanup:** Replacing or detaching `Physics`, deferred hierarchical despawn,
+  and `Clear` release physics bodies before removing storage. `Clear` removes
+  entity-owned bodies and components, while unattached simulation bodies stay
+  caller-managed until you call `DestroyBody` or destroy the world.
+- **Physics features:** Body descriptors, inline mesh geometry, heightfields,
+  compounds, characters, queries, and mutations are supported. Asset-ID-only
+  collision meshes require an asset library and return `AssetNotCached`, so
+  supply an inline mesh with an invalid asset ID instead.
+- **Threading:** All operations are synchronous and must run on a single host
+  thread.
 
-## Actual workload
+## Physics benchmark workload
 
-LogicBenchmark now owns a COM Ref, not World or Registry. The same falling cube
-lattice, floor slab, growing batches, body ceiling, fixed physics ticks, scalar
-per-body position readback and writes into engine-owned Transform storage remain.
-The entity iteration is spawn-order host IDs, not a borrowed dense storage map.
-The measurement includes scalar COM overhead. Report that cost when comparing it
-with native query measurements. No bulk mapping was added without a profiling
-case. History stays oldest-first and bounded to 256 ticks; min/max,
-online average and monotonic tick timer retain their semantics. Reset drops
-ownership and counters; a separately retained capability may keep its world alive.
+`LogicBenchmark` runs a falling cube lattice over a floor slab with growing
+batches, a configurable body ceiling, fixed physics ticks, per-body position
+readback, and writes into `Transform` storage. Because it iterates entity IDs in
+spawn order through scalar COM calls, reported timings include that call
+overhead.
 
-Sizing preserves caller capacities or raises them. Initial sizing also budgets
-the floor when the requested capacity equals the body count.
-The no-display `zahlen-benchmark` CLI still measures real physics without renderer
-initialization. ZHLN_BENCH_ENTITIES and ZHLN_BENCH_TICKS are unchanged.
+Tick history is stored oldest-first and capped at 256 ticks, tracking min, max,
+online average, and a monotonic tick timer. `Reset` drops world ownership and
+counters (though a separately retained capability keeps its underlying world
+alive until released). Initial capacity sizing preserves caller-supplied limits
+or raises them, budgeting an extra slot for the floor when the requested
+capacity equals the body count.
 
-## Host-owned viewer
+The headless `zahlen-benchmark` CLI runs the workload without initializing a
+renderer. Configure its size with `ZHLN_BENCH_ENTITIES` (entity count, default
+`2000`) and `ZHLN_BENCH_TICKS` (fixed-step updates to measure, default `5000`).
 
-Viewer accepts IEngine and draws panels into the host's active
-GUI::Frame. The host owns context, atlas lifetime, input, BeginFrame, End and
-SubmitUI. No Run/UI callback inversion or hidden UI compositor is installed.
-SetFontAtlas borrows a host-owned atlas until replaced/destruction, or null uses
-conservative text metrics. Tick is idempotent per host frame; hidden benchmark
-panels leave physics unchanged, while explicitly requested telemetry still samples.
-Attaching resets the host-frame identity/device hint and creates a fresh real
-logic benchmark. Pause, fixed-step budget, spawn/reset UI, hardware telemetry,
-stage histories and CSV capture remain. The first telemetry Tick seeds its clock,
-so three fresh host ticks produce two measured capture intervals.
+## Benchmark viewer
 
-`zahlen-benchmark-viewer` is the real COM composition root and owns its GUI frame
-and submission loop. `--headless` requires `--frames N`; common EngineConfig CLI
-flags remain host policy. Example:
+`Viewer` accepts an `IEngine` reference and draws panels (pause, fixed-step
+budget, spawn/reset controls, hardware telemetry, stage histories, and CSV
+capture) into the host's active `GUI::Frame`. The host owns the GUI context,
+font atlas lifetime, input, `BeginFrame`, `End`, and `SubmitUI`.
 
-```
+- `SetFontAtlas` borrows a host-owned atlas until replaced or destroyed. Passing
+  null falls back to conservative text metrics.
+- `Tick` is idempotent within a host frame. When benchmark panels are hidden,
+  physics does not step, while explicitly requested telemetry continues to
+  sample.
+- Attaching resets the host frame identity and device hint and creates a fresh
+  `LogicBenchmark`.
+- The first telemetry `Tick` seeds its clock, so three fresh host ticks produce
+  two measured capture intervals.
+
+The `zahlen-benchmark-viewer` executable owns its GUI frame and submission loop
+and accepts standard `EngineConfig` CLI flags. When `--headless` is set, you
+must also pass `--frames N`:
+
+```sh
 zahlen-benchmark-viewer --headless --frames 5 --validation-mode Off
 ```
-
-All benchmark hosts and samples consume `zahlen_benchmark_viewer` exclusively
-through COM; the transitional native benchmark viewer target has been removed.
-
-## Verification and packaging
-
-- Extras_LogicWorld: five CPU cases covering actual motion, retained capability
-  lifetime, typed cleanup/hierarchy, layout/dynamic isolation, sizing, ceiling,
-  transform synchronization, 270 ticks/history rollover and reinitialization.
-- Extras_BenchmarkHost: real headless COM host, nonempty GUI geometry, submission,
-  screenshot lit pixels, telemetry deduplication/CSV output and reattachment.
-- Actual headless workload and bounded viewer CLIs run on the existing VM.
-- Installed C++26 external find_package(ZahlenBenchmarkViewer) consumer links and
-  runs the real Benchmark and constructs the viewer. Packages: Zahlen::Benchmark,
-  Zahlen::Viewer and supporting Zahlen::Widgets; Engine exports factory.
-  Native viewer header is not installed.
-
-Console / ScriptECSBridge and Option B engine-owned Animator/CharacterMotor are
-still pending. This slice makes no claim that those or native compatibility
-bridges have been migrated. The accepted independent Image package is unchanged.

@@ -1,0 +1,7 @@
+extends: existence
+message: "Avoid semicolon splices in prose ('%s'); split into separate sentences or use a connector ('because', 'if', 'when', 'so')."
+level: warning
+nonword: true
+ignorecase: false
+tokens:
+  - '(?<!&[a-zA-Z0-9#]{1,10});(?=\s+[a-zA-Z`])'

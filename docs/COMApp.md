@@ -28,103 +28,116 @@ int main(int argc, char** argv) {
 }
 ```
 
-Include capability headers (`<Zahlen/COM/IGraphicsDevice.hpp>`,
-`<Zahlen/COM/IEntities.hpp>`, `<Zahlen/COM/ISimulation.hpp>`,
-`<Zahlen/COM/IAudioDevice.hpp>`, `<Zahlen/COM/IActionContext.hpp>`,
-`<Zahlen/COM/IState.hpp>`, `<Zahlen/COM/IServiceRegistry.hpp>`) separately for
-the core facades a translation unit calls. Optional runtime services
+Include each capability header separately for the core interfaces a translation
+unit calls: `<Zahlen/COM/IGraphicsDevice.hpp>`, `<Zahlen/COM/IEntities.hpp>`,
+`<Zahlen/COM/ISimulation.hpp>`, `<Zahlen/COM/IAudioDevice.hpp>`,
+`<Zahlen/COM/IActionContext.hpp>`, `<Zahlen/COM/IState.hpp>`, and
+`<Zahlen/COM/IServiceRegistry.hpp>`. Query optional runtime services
 (`IAssetLibrary`, `ISceneResourceCache`, `ITextureCache`,
-`Scene::ISceneService`, `IAssetFileProvider`, `IAssetImporters`) are
-queried through `engine.Services()->Query<T>()`.
+`Scene::ISceneService`, `IAssetFileProvider`, `IAssetImporters`) through
+`engine.Services()->Query<T>()`.
 
 ## Built-in CLI Flags
 
 `App::Run(argv)` and `App::Main(argc, argv)` bind every scalar field of
-`EngineConfig` (plus any caller `.WithConfig(cfg)` or `.AddFlag(...)` bindings)
-and provide:
+`EngineConfig` (plus any `.WithConfig(cfg)` or `.AddFlag(...)` bindings) and
+provide:
 
 - `--help` / `-h`, `--version`, `--print-graph [none|fxaa|smaa]`, `--debug-attach`
-- `--frames <N>` — stop after `N` completed frames (`0`: unlimited)
+- `--frames <N>` — stop after `N` completed frames (`0` means unlimited)
 - `--capture <path.png>` — read back the primary window and write a PNG after
-  `--frames` completed frames (default `1` when `--frames` is omitted), then exit
-- `--plugin <name|path>` — dynamically load a `IAppLayer` shared library
-  (repeatable; preserves registration order)
+  `--frames` completed frames (defaults to `1` when `--frames` is omitted), then
+  exit
+- `--plugin <name|path>` — dynamically load an `IAppLayer` shared library
+  (repeatable, preserving registration order)
 
-Programmatic `app.Run()` / `app.Run(update)` bypass CLI parsing and run with the
-builder's configured `EngineConfig`, `MaxFrames`, `Capture`, layers, and plugins.
+Calling `app.Run()` or `app.Run(update)` bypasses CLI parsing and runs with the
+builder's configured `EngineConfig`, `MaxFrames`, `Capture`, layers, and
+plugins.
 
 ## Layers and Dynamic `IAppLayer` Plugins
 
-C++ layers registered with `.AddLayer(layer)` may implement any subset of
+C++ layers registered with `.AddLayer(layer)` can implement any subset of
 `Start(IEngine&)`, `Tick(IEngine&, float dt)`, `BeforeRender(IEngine&, float dt)`,
 `AfterTick(IEngine&)` (or `AfterTick(IEngine&, float dt)`), and `Stop(IEngine&)`,
 returning `void` or `std::expected<void, COM::Error>`.
 
 Dynamically loaded plugins (`<Zahlen/COM/IPlugin.hpp>`) implement
 `ZHLN::IAppLayer` (and optionally additional COM capability interfaces via
-`COM::Implements<Impl, IAppLayer, ISecondary...>`) and define the ordinary,
-by-value `CreateAppLayerRaw` factory declared in that header. In the same
-source file, include `<Zahlen/Core/COM/Contract.hpp>` and export the factory's
-witness:
+`COM::Implements<Impl, IAppLayer, ISecondary...>`) and define the by-value
+`CreateAppLayerRaw` factory declared in that header. In the same source file,
+include `<Zahlen/Core/COM/Contract.hpp>` and specialize the ABI export macro
+(`EntryPointWitness`) so the loader can verify the plugin's compiled signature:
 
 ```cpp
 template <>
 ZHLN_EXPORT void ZHLN::COM::EntryPointWitness<&ZHLN::COM::CreateAppLayerRaw>::Seal() noexcept {}
 ```
 
-Plugins must export a matching ABI witness and ship a companion
-`zahlen_plugin_<name>.manifest.toml` declaring their name, library stem, API
-version (`api = 1`), dependency edges (`requires` / `optional_requires`), and
-hot-reload policy. A missing or incompatible witness fails with
-`AppError::PluginAbiMismatch`; rebuild the plugin against the installed
-toolchain. A factory that refuses the chain it was handed (an unsupported or
-duplicated extension, a null or invalid configuration node) fails with
-`AppError::PluginChainRejected` instead: the host is being told about its own
-configuration, not about a broken library. Anything else the factory can report
-crosses as `AppError::SubsystemFailure`, and the factory's own code is on the log
-line `Application` writes before returning.
+Each plugin must export that matching `EntryPointWitness` specialization and
+ship a companion `zahlen_plugin_<name>.manifest.toml` declaring its name,
+library stem, API version (`api = 1`), dependencies (`requires` and
+`optional_requires`), and hot-reload setting.
+
+Loading failures map to specific `AppError` values:
+
+- `AppError::PluginAbiMismatch` — the ABI export symbol is missing or
+  incompatible, so rebuild the plugin against the installed toolchain.
+- `AppError::PluginChainRejected` — the factory rejected the configuration chain
+  it received (such as an unsupported or duplicate extension, or a null or
+  invalid config node).
+- `AppError::SubsystemFailure` — any other factory error. `Application` writes
+  the factory's own error code to the log before returning.
+- `AppError::PluginNotFound`, `PluginLoadFailed`, or `PluginSymbolMissing` — a
+  required plugin library could not be found, loaded, or resolved.
+
+Registration helpers on `App`:
 
 - `app.AddPlugin(COM::Ref<IAppLayer>)` attaches an in-process COM layer
-  (including a layer opened directly with `SharedLibrary::OpenPlugin` and
-  cast to a secondary COM interface).
+  (including one opened directly with `SharedLibrary::OpenPlugin` and cast to a
+  secondary COM interface).
 - `app.LoadPlugin("freecam", COM::InChain(FreeCam::Component{...}))` loads a
   required plugin (`libzahlen_plugin_<name>.so`/`.dylib`/`.dll` or an explicit
-  path), resolving required manifest dependencies (for example, `"animation"`
-  automatically pulls in `"character_controller"` before itself) and failing
-  with `AppError::PluginNotFound` / `PluginLoadFailed` / `PluginSymbolMissing`
-  if unavailable.
-- `app.LoadPlugin("freecam", nullptr, /*required=*/false)` loads the plugin
-  when found (`ZHLN_PLUGIN_PATH`, next to the executable, `../lib`, or
-  `<engine-lib>/zahlen/plugins`) and skips it if the library file is absent.
-- Runtime COM plugins built with `zahlen_add_plugin`:
-  - **Lifecycle layers (Tier 1, installed with toolchain packages):**
-    `zahlen_plugin_freecam` (`FreeCam::Component`),
-    `zahlen_plugin_screenshot` (`Screenshot::PluginConfig`),
-    `zahlen_plugin_character_controller`, and
-    `zahlen_plugin_animation` (`requires = ["character_controller"]`).
-  - **Lifecycle layers with secondary COM interfaces (Tier 2a, installed with
-    toolchain packages):**
-    `zahlen_plugin_assets` (registers `IAssetLibrary`,
-    `ISceneResourceCache`, and `ITextureCache` on
-    `IEngine::Services()`),
-    `zahlen_plugin_scene` (registers `Scene::ISceneService` via
-    `<Scene/ISceneService.hpp>` on `IEngine::Services()`),
-    `zahlen_plugin_terrain` (`Terrain::ITerrainLayer` via `<Terrain/ITerrainLayer.hpp>`),
-    and `zahlen_plugin_vfx` (`VFX::IVfxLayer` via `<VFX/IVfxLayer.hpp>`).
-  - **Heavy-dependency isolator capability plugins (Tier 2b):**
-    `zahlen_plugin_gltf` (`IAssetImporter`, installed in `ZahlenGLTF`),
-    `zahlen_plugin_bsp` (`IAssetImporter`, installed in `ZahlenBSP`),
-    `zahlen_plugin_svg` (`SVG::ISvgRasterizer`, isolates `resvg`),
-    `zahlen_plugin_http` (`HTTP::IHttpClient`, isolates `libcurl`),
-    `zahlen_plugin_discord_rpc` (`Discord::IPresenceClient`), and
-    `zahlen_plugin_interaction` (`IAppLayer`).
-- Shutdown runs `Stop` / `OnStop` in reverse registration order while `IEngine`
-  is still alive, destroys all layer objects (releasing `Ref<IAppLayer>`), drops
-  `IEngine`, and only then closes plugin `SharedLibrary` handles.
+  path) and resolves required manifest dependencies automatically (for example,
+  `"animation"` loads `"character_controller"` first).
+- `app.LoadPlugin("freecam", nullptr, /*required=*/false)` searches
+  `ZHLN_PLUGIN_PATH`, next to the executable, `../lib`, and
+  `<engine-lib>/zahlen/plugins`, and skips the plugin when the library file is
+  absent.
+
+### Built-in runtime plugins
+
+Plugins built with `zahlen_add_plugin`:
+
+- **Lifecycle layers (installed with toolchain packages):**
+  `zahlen_plugin_freecam` (`FreeCam::Component`),
+  `zahlen_plugin_screenshot` (`Screenshot::PluginConfig`),
+  `zahlen_plugin_character_controller`, and
+  `zahlen_plugin_animation` (`requires = ["character_controller"]`).
+- **Lifecycle layers exposing secondary COM interfaces (installed with toolchain
+  packages):**
+  `zahlen_plugin_assets` (registers `IAssetLibrary`, `ISceneResourceCache`, and
+  `ITextureCache` on `IEngine::Services()`),
+  `zahlen_plugin_scene` (registers `Scene::ISceneService` via
+  `<Scene/ISceneService.hpp>` on `IEngine::Services()`),
+  `zahlen_plugin_terrain` (`Terrain::ITerrainLayer` via `<Terrain/ITerrainLayer.hpp>`),
+  and `zahlen_plugin_vfx` (`VFX::IVfxLayer` via `<VFX/IVfxLayer.hpp>`).
+- **Asset and external-service plugins:**
+  `zahlen_plugin_gltf` (`IAssetImporter`, in `ZahlenGLTF`),
+  `zahlen_plugin_bsp` (`IAssetImporter`, in `ZahlenBSP`),
+  `zahlen_plugin_svg` (`SVG::ISvgRasterizer`),
+  `zahlen_plugin_http` (`HTTP::IHttpClient`),
+  `zahlen_plugin_discord_rpc` (`Discord::IPresenceClient`), and
+  `zahlen_plugin_interaction` (`IAppLayer`).
+
+During shutdown, `App` calls `Stop` and `OnStop` in reverse registration order
+while `IEngine` is still alive, destroys all layer objects (releasing
+`Ref<IAppLayer>`), destroys `IEngine`, and then closes plugin `SharedLibrary`
+handles.
 
 ## Optional immediate-mode UI
 
-Applications and tools that render immediate-mode Clay panels find `ZahlenUI`
-and link `Zahlen::UI`, include `<UI/HostUI.hpp>`, construct `HostUI(engine)` inside
-their layer's `Start`, call `ui.BeginFrame()` + `ui.Submit(...)` in `Tick`, and
-destroy `HostUI` in `Stop` before `IEngine` shuts down.
+To render immediate-mode Clay panels, find `ZahlenUI`, link `Zahlen::UI`, and
+include `<UI/HostUI.hpp>`. Construct `HostUI(engine)` inside your layer's
+`Start`, call `ui.BeginFrame()` and `ui.Submit(...)` in `Tick`, and destroy
+`HostUI` in `Stop` before `IEngine` shuts down.

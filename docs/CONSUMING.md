@@ -1,45 +1,41 @@
 # Consuming Zahlen as a game developer
 
-Audience: game developers using released Linux x86_64 packages. This page is the
-canonical consumer setup guide for this revision; use the version at your release
-tag when consuming an older release.
-
-Install the released Linux x86_64 toolchain with `zpkg`. The Engine package
-provides a prebuilt shared library; source packages such as Application are
-compiled by CMake as part of your game.
+This guide covers building a game against released Linux x86_64 Zahlen packages.
+If you are using an older release, read the copy of this guide at that release
+tag.
 
 ## Prerequisites
 
-See [Requirements](REQUIREMENTS.md) for build tools, runtime libraries,
-windowing, and Vulkan driver and hardware support for this release.
+See [Requirements](REQUIREMENTS.md) for compiler versions, runtime libraries,
+windowing, and Vulkan driver support.
 
 ## 1. Get zpkg
 
 Download `zpkg-linux-x86_64` from the
-[GitHub release](https://github.com/Evilpasture/project-zahlen/releases) you intend
-to use, make it executable, and put it on `PATH`. The release supplies
-`SHA256SUMS.tools` for the manager binary; verify it before execution.
-Checksums detect corruption, but are not an independent source of publisher trust.
+[GitHub release](https://github.com/Evilpasture/project-zahlen/releases) you
+plan to use, make it executable, and place it on `PATH`. Before running it,
+verify it against `SHA256SUMS.tools` from the same release. Checksums detect
+file corruption, though they are not an independent source of publisher trust.
 
-To build `zpkg` from source, use a C++23 compiler with simdjson and zlib;
-OpenSSL enables signature verification, while zstd and libcurl enable additional
-archive formats and HTTPS remotes. See the
+To build `zpkg` from source, you need a C++23 compiler with simdjson and zlib.
+OpenSSL adds signature verification, zstd adds `.tar.zst` support, and libcurl
+adds `https://` remotes. See the
 [zpkg build reference](../utils/zpkg/README.md#building).
 
 ## 2. Install the engine
 
 Official release archives are signed. `zpkg install` verifies their signatures
-and archive checksums, then installs Application and its dependencies from the
-latest release:
+and checksums, then installs Application and its dependencies from the latest
+release:
 
 ```sh
 zpkg install
 ```
 
 Key rotation releases are dual-signed so stores trusting either key can verify
-the transition. See [Upgrading](UPGRADING.md) for the version lifecycle.
+the transition. See [Upgrading](UPGRADING.md) for version management.
 
-To select components or pin a release:
+To pick specific components or pin a release:
 
 ```sh
 zpkg install application image
@@ -47,12 +43,12 @@ zpkg install application --version <release-tag>
 ```
 
 The first installed toolchain becomes active. Later installs preserve the active
-toolchain; `zpkg sync --activate` installs the same package set from a newer
-release and switches it, or `zpkg use <id>` switches explicitly. Repeated installs
-keep packages already present. `zpkg list` shows installed toolchains and
-`zpkg prefix` prints the active prefix. For reproducible builds, use
-`zpkg prefix <id>`. `zpkg --version` reports the manager's CalVer;
-`zpkg list` and `zpkg info` report the installed engine toolchain version.
+selection until you switch with `zpkg use <id>` or run `zpkg sync --activate`.
+Repeated installs keep packages that are already present. Run `zpkg list` to see
+installed toolchains and `zpkg prefix` to print the active prefix (or pass
+`zpkg prefix <id>` for reproducible builds). `zpkg --version` prints the
+manager's date-based version, while `zpkg list` and `zpkg info` show the
+installed engine toolchain version.
 
 For offline archives and custom remotes, see the
 [zpkg reference](../utils/zpkg/README.md#commands).
@@ -79,27 +75,25 @@ int main(int argc, char* argv[]) {
 }
 ```
 
-This creates a minimal host executable. The
-[From an empty host to a first scene](FIRST_GAME.md) guide adds a layer, scene,
-physics and input. Optional modules are separate packages: install each module
-with `zpkg` and link its corresponding `Zahlen::<Name>` target.
+This creates a minimal host executable. To add a layer, scene, physics, and
+input, continue with
+[From an empty host to a first scene](FIRST_GAME.md). Optional modules ship as
+separate packages: install each one with `zpkg`, call
+`find_package(Zahlen<Name> CONFIG REQUIRED)`, and link `Zahlen::<Name>`.
+
+Configure and build using the installed toolchain file:
 
 ```sh
 cmake -S my-game -B build --toolchain="$(zpkg prefix)/share/zahlen/ZahlenToolchain.cmake"
 cmake --build build
 ```
 
-The installed toolchain file uses the system `g++` when it meets the GCC 16.1.1
-floor, and falls back to `g++-16` when the default is older. Set
-`CMAKE_CXX_COMPILER` or `CXX` to select another compiler; the package config
-checks its ABI and reflection support. The toolchain file sets C++26 and
-reflection, adds the active prefix to package discovery, and configures runtime
-paths to the installed engine library. Imported targets propagate
-`-fno-exceptions` and `-fno-rtti` where required.
-`Zahlen::Engine` refers to the prebuilt `libzahlen_engine.so`;
-`Zahlen::Application` builds the application support sources shipped in the store.
-Additional APIs require their own `find_package(Zahlen<Name> CONFIG REQUIRED)`
-and `Zahlen::<Name>` link dependency.
+The toolchain file expects GCC 16.1.1 or newer (`g++` or `g++-16`). Override it
+with `-DCMAKE_CXX_COMPILER=...` or `CXX` if your compiler lives elsewhere. The
+package config checks compiler ABI and C++26 reflection support, enables C++26
+with reflection, adds the active prefix to package search paths, sets runtime
+library paths for the build tree, and propagates `-fno-exceptions` and
+`-fno-rtti` where required.
 
 ## 4. Run
 
@@ -111,14 +105,22 @@ and `Zahlen::<Name>` link dependency.
 ```
 
 Application supports `--frames`, `--capture`, `--headless`, and `--fps-limit`.
-Run `./build/my-game --help` for the complete command-line options.
+Run `./build/my-game --help` for the full list of command-line options.
 
-Installed store libraries carry runtime search paths, and CMake gives
-build-tree executables an RPATH to the imported engine library. For a deployed
-game, include the engine library, plugins and assets in the deployment layout
-and configure the executable's install RPATH for that location. A scoped
-`LD_LIBRARY_PATH="$(zpkg prefix)/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"`
-can help diagnose library lookup issues.
+### Deploy
+
+`Zahlen::Engine` links against the prebuilt `libzahlen_engine.so`, while source
+packages such as `Zahlen::Application` compile directly into your build. During
+development, CMake configures a build-tree RPATH pointing into the `zpkg` store.
+
+When shipping a game, bundle `libzahlen_engine.so`, any loaded plugins, and your
+assets alongside the executable, and configure your install RPATH for that
+layout. To debug shared-library lookup issues locally, set `LD_LIBRARY_PATH`
+when launching the binary:
+
+```sh
+LD_LIBRARY_PATH="$(zpkg prefix)/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ./build/my-game
+```
 
 ## License
 
