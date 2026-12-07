@@ -12,8 +12,10 @@ name: Release (Ubuntu 22.04 baseline)
 # normal dev environment and the release itself.
 #
 # Four jobs, deliberately different in kind:
-#   version    resolve the engine tag from CMakeLists.txt and zpkg's CalVer from
-#              the release date. Two version schemes, two sources of truth.
+#   version    resolve the engine tag from CMakeLists.txt, zpkg's CalVer from
+#              utils/zpkg/CMakeLists.txt, the release date, and the previous
+#              release tag; verify zpkg source integrity before enforcing any
+#              CalVer bump so unbumped zpkg edits fail fast before building.
 #   toolchain  build *inside* Ubuntu 22.04 (docker/release-jammy/Containerfile: apt
 #              packages, and GCC 16 from the Ubuntu toolchain PPA since the tree
 #              needs -freflection), package, sign with the PINNED project key,
@@ -93,6 +95,8 @@ jobs:
       tag: ${{ steps.version.outputs.tag }}
       version: ${{ steps.version.outputs.version }}
       calver: ${{ steps.version.outputs.calver }}
+      release_date: ${{ steps.version.outputs.release_date }}
+      prev_tag: ${{ steps.version.outputs.prev_tag }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -109,11 +113,42 @@ jobs:
             version=$(scripts/release-tag.sh --print-version)
             tag=$(scripts/release-tag.sh)
           fi
-          calver=$(date -u +%Y.%m.%d)
+          release_date=$(date -u +%Y.%m.%d)
+          calver=$(sed -nE 's/^[[:space:]]*project\(zpkg VERSION ([0-9]+\.[0-9]+\.[0-9]+) LANGUAGES CXX\)[[:space:]]*$/\1/p' utils/zpkg/CMakeLists.txt | head -n 1)
+          prev_tag=$(git ls-remote --tags --refs origin 'refs/tags/v*' | python3 -c '
+          import re, sys
+          current = sys.argv[1].strip()
+          cm = re.match(r"^v(\d+)\.(\d+)\.(\d+)(.*)$", current)
+          cur_ver = (int(cm.group(1)), int(cm.group(2)), int(cm.group(3))) if cm else None
+          cur_pre = bool(cm and cm.group(4))
+          cands = []
+          for line in sys.stdin:
+              parts = line.strip().split()
+              if len(parts) < 2 or not parts[1].startswith("refs/tags/"):
+                  continue
+              t = parts[1][len("refs/tags/"):]
+              if t == current:
+                  continue
+              tm = re.match(r"^v(\d+)\.(\d+)\.(\d+)$", t)
+              if not tm:
+                  continue
+              tv = (int(tm.group(1)), int(tm.group(2)), int(tm.group(3)))
+              if cur_ver is not None:
+                  if cur_pre and tv > cur_ver:
+                      continue
+                  if not cur_pre and tv >= cur_ver:
+                      continue
+              cands.append((tv, t))
+          if cands:
+              cands.sort()
+              print(cands[-1][1])
+          ' "${tag}")
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
           echo "calver=${calver}" >> "$GITHUB_OUTPUT"
-          echo "release ${tag} (engine ${version}, zpkg CalVer ${calver})" >> "$GITHUB_STEP_SUMMARY"
+          echo "release_date=${release_date}" >> "$GITHUB_OUTPUT"
+          echo "prev_tag=${prev_tag}" >> "$GITHUB_OUTPUT"
+          echo "release ${tag} (engine ${version}, zpkg CalVer ${calver:-unknown}, date ${release_date}, baseline ${prev_tag:-none})" >> "$GITHUB_STEP_SUMMARY"
 
       - name: A tag push must agree with the tree
         if: github.event_name == 'push'
@@ -126,9 +161,24 @@ jobs:
             echo "       Bump CMakeLists.txt, or delete the tag and re-create it from that commit." >&2
             exit 1
           fi
-          # Engine semver copies are checked here; zpkg's separate CalVer is
-          # checked against the release date in the toolchain job below.
           python3 tests/version_test.py --check --tag "${RESOLVED_TAG}"
+
+      - name: Check zpkg source integrity and versioning before building
+        env:
+          RESOLVED_TAG: ${{ steps.version.outputs.tag }}
+          RELEASE_DATE: ${{ steps.version.outputs.release_date }}
+          PREV_TAG: ${{ steps.version.outputs.prev_tag }}
+        run: |
+          baseline_args=()
+          if [ -n "${PREV_TAG}" ]; then
+            git fetch --no-tags --depth=1 origin "refs/tags/${PREV_TAG}:refs/tags/${PREV_TAG}"
+            baseline_args=(--zpkg-baseline "${PREV_TAG}")
+          fi
+          scripts/check-release-consistency.sh \
+            --versions-only \
+            --tag "${RESOLVED_TAG}" \
+            --date "${RELEASE_DATE}" \
+            "${baseline_args[@]}"
 
   toolchain:
     name: Toolchain (native Ubuntu 22.04, glibc 2.35)
@@ -318,12 +368,19 @@ jobs:
       # fingerprint in the notes that did not match the published key.
       - name: Reject stale release assets and notes before publishing
         env:
-          CALVER: ${{ needs.version.outputs.calver }}
+          RELEASE_DATE: ${{ needs.version.outputs.release_date }}
+          PREV_TAG: ${{ needs.version.outputs.prev_tag }}
         run: |
+          baseline_args=()
+          if [ -n "${PREV_TAG}" ]; then
+            git fetch --no-tags --depth=1 origin "refs/tags/${PREV_TAG}:refs/tags/${PREV_TAG}"
+            baseline_args=(--zpkg-baseline "${PREV_TAG}")
+          fi
           scripts/check-release-consistency.sh \
             --assets dist/packages --tools dist/tools \
             --notes dist/release-notes.md \
-            --versions --date "${CALVER}" \
+            --versions --tag "${RELEASE_TAG}" --date "${RELEASE_DATE}" \
+            "${baseline_args[@]}" \
             --zpkg dist/tools/zpkg-linux-x86_64
 
       - name: Publish the release
@@ -539,7 +596,8 @@ jobs:
     timeout-minutes: 15
     env:
       RELEASE_TAG: ${{ needs.version.outputs.tag }}
-      CALVER: ${{ needs.version.outputs.calver }}
+      RELEASE_DATE: ${{ needs.version.outputs.release_date }}
+      PREV_TAG: ${{ needs.version.outputs.prev_tag }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Checkout repository (checks, keys and CalVer only)
@@ -564,9 +622,15 @@ jobs:
 
       - name: Everything published must agree with everything pinned
         run: |
+          baseline_args=()
+          if [ -n "${PREV_TAG}" ]; then
+            git fetch --no-tags --depth=1 origin "refs/tags/${PREV_TAG}:refs/tags/${PREV_TAG}"
+            baseline_args=(--zpkg-baseline "${PREV_TAG}")
+          fi
           scripts/check-release-consistency.sh \
             --assets dist --tools dist \
             --notes dist/published-notes.md \
             --asset-list dist/asset-names.txt \
-            --versions --date "${CALVER}" \
+            --versions --tag "${RELEASE_TAG}" --date "${RELEASE_DATE}" \
+            "${baseline_args[@]}" \
             --zpkg dist/zpkg-linux-x86_64
