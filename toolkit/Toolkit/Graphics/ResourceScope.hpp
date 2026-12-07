@@ -4,7 +4,7 @@
 #pragma once
 
 // =============================================================================
-// Graphics/ResourceScope.hpp
+// Toolkit/Graphics/ResourceScope.hpp
 // =============================================================================
 //
 // Move-only RAII scope for caller-owned GPU resources created across the COM
@@ -30,7 +30,7 @@
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
-#include <Graphics/MeshUpload.hpp>
+#include <Toolkit/Graphics/MeshUpload.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -144,6 +144,25 @@ class ResourceScope {
         _textures.clear();
     }
 
+    // If bound to an IEngine whose graphics device has been recreated since
+    // this scope was bound, drops the dead-generation handles without issuing
+    // cross-generation DestroyBuffer / UnregisterMaterial / UnloadTexture calls,
+    // advances the tracked device generation, and returns true.
+    auto SyncGeneration() noexcept -> bool {
+        if (_engine.Get() == nullptr) {
+            return false;
+        }
+        const uint64_t current = _engine->DeviceGeneration();
+        if (current == _deviceGeneration) {
+            return false;
+        }
+        _meshes.clear();
+        _materials.clear();
+        _textures.clear();
+        _deviceGeneration = current;
+        return true;
+    }
+
     // Release any currently tracked resources and rebind to a live engine /
     // device generation (typically called after observing a device reset).
     void Reset(IEngine& engine) noexcept {
@@ -153,6 +172,9 @@ class ResourceScope {
         _deviceGeneration = engine.DeviceGeneration();
     }
 
+    // Rebinds to a borrowed IGraphicsDevice without engine generation tracking.
+    // Do not call on an engine-bound scope when recovering from a device reset;
+    // prefer SyncGeneration() or Reset(IEngine&) so device generation checks stay armed.
     void Reset(IGraphicsDevice& graphics, uint64_t deviceGeneration = 0) noexcept {
         Release();
         _engine           = {};

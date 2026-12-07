@@ -4,8 +4,8 @@
 #include "SceneResourceCache.hpp"
 
 #include <AssetCooking/MeshletUpload.hpp>
-#include <Geometry/GeometryPrimitives.hpp>
-#include <Graphics/MeshUpload.hpp>
+#include <Toolkit/Geometry/GeometryPrimitives.hpp>
+#include <Toolkit/Graphics/MeshUpload.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IEntityLifecycle.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
@@ -234,11 +234,6 @@ struct Hasher {
     return std::sqrt(radiusSq);
 }
 
-[[nodiscard]] auto ToStdSpan(auto s) noexcept {
-    using Elem = std::remove_pointer_t<decltype(s.data)>;
-    return std::span<Elem>(s.data, s.size);
-}
-
 // Move-only RAII owners for GPU allocations tied to one device generation.
 // Safe to destroy outside the cache mutex after swapping/extracting an entry.
 class OwnedMeshGPU {
@@ -374,7 +369,7 @@ struct RetainedMeshStreams {
     std::vector<uint32_t>           meshletVertices;
     std::vector<uint8_t>            meshletTriangles;
 
-    [[nodiscard]] static auto CopyFrom(const SceneCache::MeshStreams& desc) -> RetainedMeshStreams {
+    [[nodiscard]] static auto CopyFrom(const MeshStreams& desc) -> RetainedMeshStreams {
         RetainedMeshStreams out;
         out.positions.assign(desc.positions.data, desc.positions.data + desc.positions.size);
         if (desc.tangentFrames.size > 0) {
@@ -416,11 +411,11 @@ struct RetainedMeshStreams {
 };
 
 [[nodiscard]] auto UploadStreams(
-    IGraphicsDevice&      graphics,
+    IGraphicsDevice&           graphics,
     const MeshUpload::Streams& streams,
     bool                       buildBLAS,
     bool                       buildMeshlets
-) -> MeshBuffers {
+) -> COM::Result<MeshBuffers> {
     const MeshUpload::Options opts {.buildBLAS = buildBLAS, .fillMissingStreams = true};
     if (buildMeshlets && streams.meshlets.empty()) {
         return MeshUpload::UploadWithMeshlets(graphics, streams, opts);
@@ -428,7 +423,7 @@ struct RetainedMeshStreams {
     return MeshUpload::Upload(graphics, streams, opts);
 }
 
-[[nodiscard]] auto ValidateStreamsDesc(const SceneCache::MeshStreams& desc) noexcept -> bool {
+[[nodiscard]] auto ValidateStreamsDesc(const MeshStreams& desc) noexcept -> bool {
     if (desc.positions.size == 0 || desc.positions.data == nullptr) {
         return false;
     }
@@ -870,18 +865,18 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
         }
         const float boundsRadius = geometry.BoundsRadius();
 
-        const uint64_t    gen = _engine->DeviceGeneration();
-        const MeshBuffers uploaded = UploadStreams(
+        const uint64_t gen      = _engine->DeviceGeneration();
+        const auto     uploaded = UploadStreams(
             *_engine->Graphics(),
             MeshUpload::Streams::From(geometry.positions, geometry.indices, geometry.tangentFrames, geometry.surfaces),
             canonical.buildBLAS,
             canonical.buildMeshlets
         );
-        if (!uploaded.Valid()) {
-            return COM::Error::SubsystemFailure;
+        if (!uploaded.HasValue()) {
+            return uploaded.Error();
         }
 
-        OwnedMeshGPU owned(_engine, uploaded, gen);
+        OwnedMeshGPU owned(_engine, uploaded.Value(), gen);
         CachedMeshInfo result {};
         OwnedMeshGPU        discard {};
 
@@ -940,10 +935,10 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
             return COM::Error::NullArgument;
         }
 
-        const SceneCache::MeshStreams* parsedDesc = nullptr;
-        const COM::Result<void>           walk       = COM::DispatchInChain<SceneCache::MeshStreams>(
+        const MeshStreams*      parsedDesc = nullptr;
+        const COM::Result<void> walk       = COM::DispatchInChain<MeshStreams>(
             streamDesc,
-            [&](const SceneCache::MeshStreams& desc) noexcept -> COM::Result<void> {
+            [&](const MeshStreams& desc) noexcept -> COM::Result<void> {
                 parsedDesc = &desc;
                 return COM::Success;
             }
@@ -979,22 +974,11 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
             return *hit;
         }
 
-        MeshUpload::Streams streams {};
-        streams.positions        = ToStdSpan(parsedDesc->positions);
-        streams.tangentFrames    = ToStdSpan(parsedDesc->tangentFrames);
-        streams.surfaces         = ToStdSpan(parsedDesc->surfaces);
-        streams.skin             = ToStdSpan(parsedDesc->skin);
-        streams.indices          = ToStdSpan(parsedDesc->indices);
-        streams.indexSize        = parsedDesc->indexSize;
-        streams.meshlets         = ToStdSpan(parsedDesc->meshlets);
-        streams.meshletVertices  = ToStdSpan(parsedDesc->meshletVertices);
-        streams.meshletTriangles = ToStdSpan(parsedDesc->meshletTriangles);
-
-        const float       boundsRadius = ComputeBoundsRadius(streams.positions);
-        const uint64_t    gen          = _engine->DeviceGeneration();
-        const MeshBuffers uploaded     = UploadStreams(*_engine->Graphics(), streams, parsedDesc->buildBLAS, parsedDesc->buildMeshlets);
-        if (!uploaded.Valid()) {
-            return COM::Error::SubsystemFailure;
+        const float    boundsRadius = ComputeBoundsRadius(std::span<const VertexPosition>(parsedDesc->positions));
+        const uint64_t gen          = _engine->DeviceGeneration();
+        const auto     uploaded     = UploadStreams(*_engine->Graphics(), *parsedDesc, parsedDesc->buildBLAS, parsedDesc->buildMeshlets);
+        if (!uploaded.HasValue()) {
+            return uploaded.Error();
         }
 
         RetainedMeshStreams cpuCopy {};
@@ -1002,7 +986,7 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
             cpuCopy = RetainedMeshStreams::CopyFrom(*parsedDesc);
         }
 
-        OwnedMeshGPU        owned(_engine, uploaded, gen);
+        OwnedMeshGPU        owned(_engine, uploaded.Value(), gen);
         OwnedMeshGPU        discard {};
         CachedMeshInfo result {};
 
@@ -1437,12 +1421,15 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
             if (job.sourceKind == MeshSourceKind::Primitive) {
                 const GeometryPrimitives::MeshData geometry = BuildPrimitiveGeometry(job.recipe);
                 if (!geometry.Empty()) {
-                    uploaded = UploadStreams(
+                    const auto res = UploadStreams(
                         graphics,
                         MeshUpload::Streams::From(geometry.positions, geometry.indices, geometry.tangentFrames, geometry.surfaces),
                         job.recipe.buildBLAS,
                         job.recipe.buildMeshlets
                     );
+                    if (res.HasValue()) {
+                        uploaded = res.Value();
+                    }
                 }
                 if (!uploaded.Valid()) {
                     anyError = true;
@@ -1451,7 +1438,10 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
                     );
                 }
             } else if (job.sourceKind == MeshSourceKind::RetainedStreams) {
-                uploaded = UploadStreams(graphics, job.streams.View(), job.streams.buildBLAS, job.streams.buildMeshlets);
+                const auto res = UploadStreams(graphics, job.streams.View(), job.streams.buildBLAS, job.streams.buildMeshlets);
+                if (res.HasValue()) {
+                    uploaded = res.Value();
+                }
                 if (!uploaded.Valid()) {
                     anyError = true;
                     LoggerView {_engine->Logger()}.Warn(

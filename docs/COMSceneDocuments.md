@@ -33,9 +33,11 @@ auto saved = ZHLN::Scene::Extract(engine);
 // Host chooses the saved document's name/path and serializes via TOML/Lua.
 ```
 
-Boxes and planes are spawned through `ZHLN::SceneSpawn`
-(`<SceneSpawn/SceneSpawn.hpp>`) backed by `ISceneResourceCache` when
-`zahlen_plugin_assets` is loaded, or a caller `Graphics::ResourceScope`. Camera and environment settings
+Boxes and planes are spawned through `ZHLN::SceneSpawner`
+(`<Toolkit/SceneSpawn/SceneSpawn.hpp>`), backed by `ISceneResourceCache` when
+`zahlen_plugin_assets` is loaded, or deduplicated into `SceneSpawner`'s fallback
+cache and transferred to `Scene::Instance::fallbackResources` (`ResourceScope`)
+when absent. Camera and environment settings
 are applied through components/graphics. Lights retain spot cones, pinned and
 baked ownership flags. Prefabs use cached identity and composable COM spawn
 slices (`SpawnPose`, `SpawnPhysicsDesc`, `MaterialID`/`MaterialConfig`, `SpawnLightingDesc`);
@@ -44,7 +46,10 @@ kinematic prefabs receive one root box body, not a body per visual part.
 part-local AABBs needed to preserve that existing collider policy. No prefab is
 borrowed.
 
-`Instance` owns entity-ID vectors, not GPU resources. Core still owns scene
+`Instance` owns entity-ID vectors plus `fallbackResources` (`ResourceScope`),
+which is empty when `ISceneResourceCache` is mounted and otherwise owns the
+scene's deduplicated fallback GPU handles until the `Instance` (or transferred
+scope) is destroyed or reset. Core still owns scene
 cleanup. On an instantiation failure, newly recorded entities are Despawned
 through IEntities (deferred cleanup), not erased through raw registry access.
 PendingDestroy is published so extraction excludes retiring entities. Runtime
@@ -66,7 +71,7 @@ Core's bounded Name/SceneSource strings retain their existing length limits.
 
 ## Explicit primitive BLAS policy
 
-`SceneSpawn::MeshOptions` and `Scene::InstantiateOptions` default to
+`ZHLN::MeshOptions` and `Scene::InstantiateOptions` default to
 `buildBLAS = true`. `IGraphicsDevice::UploadMesh` defaults to false. Pass
 `{.buildBLAS = false}` explicitly for raster-only scenes. The ownership component
 records this policy for renderer recreation; the host chooses it rather than

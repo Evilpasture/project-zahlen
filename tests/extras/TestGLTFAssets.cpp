@@ -6,7 +6,7 @@
 #include <TestsFramework.hpp>
 #include <Assets/AssetLibrary.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
-#include <Graphics/MeshUpload.hpp>
+#include <Toolkit/Graphics/MeshUpload.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <FileSystem/VFS.hpp>

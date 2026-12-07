@@ -466,7 +466,7 @@ zhln_toolchain_source_package(HostRunner
 zhln_toolchain_source_package(Toolkit
     CHECK_TARGET zahlen_toolkit
     DEPENDS Engine
-    HEADER_DIRS toolkit/ECS toolkit/Geometry toolkit/Graphics toolkit/SceneSpawn toolkit/Services
+    HEADER_DIRS toolkit/Toolkit
     PUBLIC_LINKS Zahlen::Engine)
 
 zhln_toolchain_source_package(Application

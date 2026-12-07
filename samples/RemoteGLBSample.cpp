@@ -107,7 +107,7 @@
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <SceneSpawn/SceneSpawn.hpp>
+#include <Toolkit/SceneSpawn/SceneSpawn.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Engine/Clock.hpp>
 #include <UI/GUI.hpp>
@@ -638,9 +638,9 @@ void BuildStudio(ZHLN::IEngine& engine, Studio& studio, const Subject& subject) 
     //   * its own roughness and metallic are hardcoded (0.35 / 0.15) unless a
     //     material override arrives, which is what a finish this glossy needs.
     (void)ZHLN::Assets::EnsureSceneResourceCache(engine);
-    studio.floor = ZHLN::SceneSpawn::Visual(
-        ZHLN::SceneSpawn::CtxOf(engine), ZHLN::PrimitiveRecipe::Plane(radius * kFloorExtent),
-        ZHLN::SceneSpawn::MeshOptions {
+    studio.floor = ZHLN::SceneSpawner(engine).Visual(
+        ZHLN::PrimitiveRecipe::Plane(radius * kFloorExtent),
+        {
             .pose = {
                 .position = {
                     static_cast<double>(center.x),

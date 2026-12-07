@@ -3,7 +3,7 @@
 
 #pragma once
 
-// ECS/Query.hpp
+// Toolkit/ECS/Query.hpp
 //
 // Zero-overhead, header-only dense ECS query helper compiled strictly in the
 // consumer's translation unit over borrowed COM::ComponentSlice spans.
@@ -130,12 +130,17 @@ class Query {
         return Query(slices);
     }
 
-    [[nodiscard]] static auto FromSliceSpan(COM::Span<const ComponentSlice> span, std::size_t offset = 0) noexcept -> Query {
+    [[nodiscard]] static auto FromSliceSpan(COM::Span<const ComponentSlice> span, std::size_t offset = 0) noexcept
+        -> COM::Result<Query> {
+        if (span.data == nullptr) {
+            return COM::Error::NullArgument;
+        }
+        if (offset > span.size || kComponentCount > span.size - offset) {
+            return COM::Error::InvalidArgument;
+        }
         std::array<ComponentSlice, kComponentCount> slices {};
-        if (span.data != nullptr && offset + kComponentCount <= span.size) {
-            for (std::size_t i = 0; i < kComponentCount; ++i) {
-                slices[i] = span.data[offset + i];
-            }
+        for (std::size_t i = 0; i < kComponentCount; ++i) {
+            slices[i] = span.data[offset + i];
         }
         return Query(slices);
     }

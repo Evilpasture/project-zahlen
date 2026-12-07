@@ -7,24 +7,22 @@ Include `<Zahlen/App.hpp>`, find `ZahlenApplication`, and link
 
 ```cpp
 #include <Zahlen/App.hpp>
-#include <Graphics/ResourceScope.hpp>
-#include <SceneSpawn/SceneSpawn.hpp>
+#include <Toolkit/SceneSpawn/SceneSpawn.hpp>
 
 int main(int argc, char** argv) {
-    ZHLN::Graphics::ResourceScope scope;
+    ZHLN::SceneSpawner spawner;
     return ZHLN::App()
         .Title("My Game")
         .Resolution(1280, 720)
         .OnStart([&](ZHLN::IEngine& engine) {
-            const auto ctx = ZHLN::SceneSpawn::CtxOf(engine);
-            (void)ZHLN::SceneSpawn::Static(
-                ctx, scope, ZHLN::PrimitiveRecipe::Box({0.5f, 0.5f, 0.5f}),
-                ZHLN::Physics::Box {{0.5f, 0.5f, 0.5f}},
-                ZHLN::SceneSpawn::MeshOptions {},
+            spawner.Reset(engine);
+            spawner.Static(
+                ZHLN::PrimitiveRecipe::Box({0.5f, 0.5f, 0.5f}),
+                ZHLN::MeshOptions {},
                 ZHLN::MaterialConfig::Basic({0.7f, 0.7f, 0.7f, 1.0f}));
         })
-        .OnStop([&](ZHLN::IEngine& engine) {
-            scope.ReleaseAll(engine.Graphics(), engine.Simulation());
+        .OnStop([&](ZHLN::IEngine&) {
+            spawner.Reset();
         })
         .Main(argc, argv);
 }

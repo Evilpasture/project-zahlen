@@ -7,7 +7,7 @@
 // paths must agree without making mirrored materials double-sided.
 
 #include <Zahlen/Math/Angles.hpp>
-#include <Graphics/MeshUpload.hpp>
+#include <Toolkit/Graphics/MeshUpload.hpp>
 #include <Zahlen/Math/Transform.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Vec4.hpp>
@@ -86,7 +86,7 @@ struct CaptureResult {
     if (!built.Empty() && !built.vertices.empty() && !built.triangles.empty()) {
         streams = streams.WithMeshlets(built);
     }
-    return ZHLN::MeshUpload::Upload(rc, streams);
+    return ZHLN::MeshUpload::Upload(rc, streams).ValueOr(ZHLN::MeshBuffers {});
 }
 
 [[nodiscard]] auto Complete(const ZHLN::MeshBuffers& mesh) noexcept -> bool {

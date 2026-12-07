@@ -13,6 +13,7 @@
 #include "TerrainDiagnostic.hpp"
 #endif
 #include <FallbackScene/FallbackScene.hpp>
+#include <Toolkit/Graphics/ResourceScope.hpp>
 #include <UI/HostUI.hpp>
 #include <Zahlen/App.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
@@ -66,6 +67,7 @@ struct DiagnosticHost {
     // documents, and only the importer registry can turn a path into one.
     ZHLN::IAssetImporters*                  importers = nullptr;
     ZHLN::FallbackScene::DefaultPreset           fallback;
+    ZHLN::ResourceScope                          sceneFallbackResources;
     std::unique_ptr<ZHLN::HostUI>                hostUI;
 #if defined(ZHLN_SCENE_HOST_HAS_DISCORD)
     std::unique_ptr<ZHLN::Discord::PresenceClient> presence;
@@ -114,7 +116,7 @@ struct DiagnosticHost {
         } else if (launch->scenePath.empty()) {
             fallback.BuildFallbackScene(engine, *importers, {.buildBLAS = !launch->rasterOnly});
         } else if (!ZHLN::Tools::LoadSceneDocument(
-                       engine, *importers, launch->scenePath, {.buildBLAS = !launch->rasterOnly}
+                       engine, *importers, launch->scenePath, {.buildBLAS = !launch->rasterOnly}, &sceneFallbackResources
                    )) {
             engine.ClearScene();
             ZHLN::Log<ZHLN::LogSeverity::Warning>("continuing with the default scene after '{}' failed.", launch->scenePath.string());
@@ -178,6 +180,7 @@ struct DiagnosticHost {
         presence.reset();
 #endif
         fallback.ClearFallback();
+        sceneFallbackResources.Reset();
         hostUI.reset();
     }
 };

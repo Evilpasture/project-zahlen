@@ -21,6 +21,7 @@
 //     (or pair RetainMesh()/ReleaseMesh() explicitly) so leases stay balanced.
 
 #include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/COM/GraphicsTypes.hpp>
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
@@ -29,13 +30,10 @@
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
-#include <Zahlen/Render/Meshlet.hpp>
 #include <Zahlen/Render/RenderComponents.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Render/Types.hpp>
-#include <Zahlen/Render/Vertex.hpp>
 #include <array>
-#include <cstddef>
 #include <cstdint>
 #include <type_traits>
 
@@ -168,28 +166,10 @@ struct PrimitiveRecipe {
     }
 };
 
-// Chainable input descriptor passed to ISceneResourceCache::AcquireStreams.
-// `positions` is required; `indexSize` is 0 (unindexed), 2 (uint16_t), or 4
-// (uint32_t). Optional pre-cooked meshlet spans must either all be empty or all
-// populated; if empty and `buildMeshlets == true`, the cache cooks them via
-// zahlen_meshlet.
+// Backwards-compatible alias for canonical `ZHLN::MeshStreams` defined in
+// <Zahlen/COM/GraphicsTypes.hpp>.
 namespace SceneCache {
-
-struct MeshStreams {
-    COM::Span<const VertexPosition>     positions {};
-    COM::Span<const VertexTangentFrame> tangentFrames {};
-    COM::Span<const VertexSurface>      surfaces {};
-    COM::Span<const VertexSkin>         skin {};
-    COM::Span<const std::byte>          indices {};
-    uint8_t                        indexSize     = 0;
-    bool                           buildBLAS     = true;
-    bool                           buildMeshlets = false;
-    uint8_t                        reserved0     = 0;
-    COM::Span<const Render::Meshlet>    meshlets {};
-    COM::Span<const uint32_t>           meshletVertices {};
-    COM::Span<const uint8_t>            meshletTriangles {};
-};
-
+using MeshStreams = ZHLN::MeshStreams;
 } // namespace SceneCache
 
 struct CachedMeshInfo {
@@ -223,7 +203,6 @@ struct AssetResourceBindingComponent {
 };
 
 static_assert(std::is_standard_layout_v<PrimitiveRecipe> && std::is_trivially_copyable_v<PrimitiveRecipe>);
-static_assert(std::is_standard_layout_v<SceneCache::MeshStreams> && std::is_trivially_copyable_v<SceneCache::MeshStreams>);
 static_assert(std::is_standard_layout_v<CachedMeshInfo> && std::is_trivially_copyable_v<CachedMeshInfo>);
 static_assert(std::is_standard_layout_v<SceneResourceCacheStats> && std::is_trivially_copyable_v<SceneResourceCacheStats>);
 static_assert(std::is_standard_layout_v<AssetResourceBindingComponent> && std::is_trivially_copyable_v<AssetResourceBindingComponent>);
@@ -284,7 +263,7 @@ struct ISceneResourceCache : COM::IObject {
     // --- Typed C++ convenience wrappers (non-virtual) ----------------------
 
     [[nodiscard]] auto AcquireStreams(
-        AssetID contentKey, const SceneCache::MeshStreams& desc, bool retainCpuForRecovery = false
+        AssetID contentKey, const MeshStreams& desc, bool retainCpuForRecovery = false
     ) noexcept -> COM::Result<CachedMeshInfo> {
         return AcquireStreams(contentKey, COM::InChain(desc), retainCpuForRecovery);
     }

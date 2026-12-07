@@ -5,7 +5,7 @@
 add_library(zahlen_scene STATIC Scene.cpp)
 set_target_properties(zahlen_scene PROPERTIES CXX_STANDARD 26 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF POSITION_INDEPENDENT_CODE ON)
 target_include_directories(zahlen_scene PUBLIC ${PROJECT_SOURCE_DIR}/plugins)
-target_link_libraries(zahlen_scene PUBLIC zahlen_engine PRIVATE zahlen_toolkit zahlen_warnings)
+target_link_libraries(zahlen_scene PUBLIC zahlen_engine zahlen_toolkit PRIVATE zahlen_warnings)
 if(COMMAND zahlen_enable_reflection)
     zahlen_enable_reflection(zahlen_scene)
 endif()

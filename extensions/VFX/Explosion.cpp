@@ -4,9 +4,9 @@
 #include "Explosion.hpp"
 #include "ExplosionPolicy.hpp"
 
-#include <Geometry/GeometryPrimitives.hpp>
-#include <Graphics/MeshUpload.hpp>
-#include <Graphics/ResourceScope.hpp>
+#include <Toolkit/Geometry/GeometryPrimitives.hpp>
+#include <Toolkit/Graphics/MeshUpload.hpp>
+#include <Toolkit/Graphics/ResourceScope.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IEntityLifecycle.hpp>
@@ -171,13 +171,14 @@ struct System::Impl {
         }
         if (!fallbackDebrisMesh.Valid()) {
             const auto geometry = GeometryPrimitives::MakeBox(FVec3 {0.5f, 0.5f, 0.5f});
-            fallbackDebrisMesh  = MeshUpload::Upload(
+            const auto uploaded = MeshUpload::Upload(
                 *engine->Graphics(),
                 MeshUpload::Streams::From(geometry.positions, geometry.indices, geometry.tangentFrames, geometry.surfaces)
             );
-            if (!fallbackDebrisMesh.Valid()) {
-                return std::unexpected(COM::Error::AllocationFailed);
+            if (!uploaded.HasValue()) {
+                return std::unexpected(uploaded.Error());
             }
+            fallbackDebrisMesh = uploaded.Value();
             (void)fallbackDebrisScope.Track(fallbackDebrisMesh);
         }
         return fallbackDebrisMesh;

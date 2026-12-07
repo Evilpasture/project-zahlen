@@ -17,7 +17,7 @@
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Engine/SceneResources.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <SceneSpawn/SceneSpawn.hpp>
+#include <Toolkit/SceneSpawn/SceneSpawn.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Angles.hpp>
@@ -199,11 +199,10 @@ auto ShouldCreatePhysics(const SceneMirrorState& state, const ReplicatedObject& 
     return !state.serverAuthority && state.localPlayerUid != 0 && object.networkOwnerUid == state.localPlayerUid;
 }
 void SpawnOrUpdatePartEntity(
-    IEngine&                                   engine,
-    SceneMirrorState&                               state,
-    ReplicatedObject&                               object,
-    ResourceScope&                                  fallbackScope,
-    std::array<SceneMirror::FallbackShapeMesh, 4>&  fallbackShapes
+    IEngine&          engine,
+    SceneMirrorState& state,
+    ReplicatedObject& object,
+    SceneSpawner&     spawner
 ) {
     auto& entities = *engine.Entities();
     const FVec3 size = {std::clamp(std::abs(object.size.x), 0.001f, 100000.0f),
@@ -251,88 +250,54 @@ void SpawnOrUpdatePartEntity(
         matCfg.baseColor              = {1.0f, 1.0f, 1.0f, 1.0f};
         matCfg.roughness              = object.roughness;
         matCfg.metallic               = object.metallic;
-        const auto scene = ZHLN::SceneSpawn::CtxOf(engine);
-        if (!scene.cache && !fallbackScope.MatchesDevice()) {
-            fallbackScope.Reset(engine);
-            fallbackShapes = {};
-        }
         MaterialID cachedFallbackMat {};
         if (const auto reg = engine.Graphics()->RegisterMaterial(matOverride, matCfg); !reg.HasValue()) {
             ZHLN::Log<ZHLN::LogSeverity::Warning>("Could not create material for '{}': {}", object.name, ZHLN::COM::FormatError(reg.Error()));
-            if (scene.cache) {
-                cachedFallbackMat = ZHLN::SceneSpawn::AcquireMaterial(*scene.cache, MaterialConfig::Basic());
-                matOverride       = cachedFallbackMat;
+            if (auto* cache = spawner.Cache(); cache != nullptr) {
+                if (const auto acquired = cache->AcquireMaterial(MaterialConfig::Basic()); acquired.HasValue()) {
+                    cachedFallbackMat = acquired.Value();
+                    matOverride       = cachedFallbackMat;
+                } else {
+                    matOverride = MaterialID {};
+                }
             } else {
-                matOverride = ZHLN::SceneSpawn::DefaultMaterial(scene, fallbackScope);
+                const auto ensured = spawner.EnsureMaterial(MaterialConfig::Basic());
+                matOverride        = ensured.HasValue() ? ensured.Value() : MaterialID {};
             }
         }
 
-        const FVec3 halfExtents = FVec3::Splat(0.5f);
-        const auto  meshOptions = ZHLN::SceneSpawn::MeshOptions {.pose = pose};
-        const auto  spawnShape  = [&]<typename ShapeT>(
-                                     size_t slot, const PrimitiveRecipe& recipe, const ShapeT& shape
-                                 ) -> Entity {
-            static_assert(
-                ZHLN::Physics::StaticShape<ShapeT> && ZHLN::Physics::DynamicShape<ShapeT>,
-                "a mirrored part is either anchored (static) or simulated (dynamic)"
-            );
-            // Share one GPU upload per unit shape across all mirrored replicas:
-            // via ISceneResourceCache when the assets plugin is loaded, or via
-            // SceneMirror's own four-slot fallback table otherwise.
-            if (scene.cache) {
-                if (!createPhysics) {
-                    return ZHLN::SceneSpawn::Visual(scene, recipe, meshOptions, matOverride);
-                }
-                if (object.anchored) {
-                    return ZHLN::SceneSpawn::Static(scene, recipe, shape, meshOptions, matOverride, filter);
-                }
-                return ZHLN::SceneSpawn::Dynamic(scene, recipe, shape, meshOptions, matOverride, filter);
-            }
-            auto& entry = fallbackShapes[slot];
-            if (!entry.buffers.Valid()) {
-                const auto geometry = ZHLN::SceneSpawn::BuildGeometry(recipe);
-                entry.boundsRadius  = geometry.BoundsRadius();
-                entry.buffers       = ZHLN::SceneSpawn::Upload(scene, fallbackScope, geometry, false);
-            }
-            if (!entry.buffers.Valid()) {
-                return Entity {};
-            }
-            if (!createPhysics) {
-                return ZHLN::SceneSpawn::Visual(scene, entry.buffers, entry.boundsRadius, meshOptions, matOverride);
-            }
-            if (object.anchored) {
-                return ZHLN::SceneSpawn::Static(scene, entry.buffers, entry.boundsRadius, shape, meshOptions, matOverride, filter);
-            }
-            return ZHLN::SceneSpawn::Dynamic(scene, entry.buffers, entry.boundsRadius, shape, meshOptions, matOverride, filter);
-        };
+        const BodyRole    role        = !createPhysics ? BodyRole::None : (object.anchored ? BodyRole::Static : BodyRole::Dynamic);
+        const MeshOptions meshOptions {.pose = pose};
+        PrimitiveRecipe   recipe {};
         switch (object.shape) {
             case PartShape::Sphere:
             case PartShape::Head:
-                entity = spawnShape(1, PrimitiveRecipe::Sphere(0.5f), Physics::Sphere {0.5f});
+                recipe = PrimitiveRecipe::Sphere(0.5f);
                 break;
             case PartShape::Cylinder:
-                entity = spawnShape(2, PrimitiveRecipe::Cylinder(0.5f, 1.0f), Physics::Cylinder {.halfHeight = 0.5f, .radius = 0.5f});
+                recipe = PrimitiveRecipe::Cylinder(0.5f, 1.0f);
                 break;
             case PartShape::Cone:
-                entity = spawnShape(3, PrimitiveRecipe::Cone(0.5f, 1.0f), Physics::Cylinder {.halfHeight = 0.5f, .radius = 0.25f});
+                recipe = PrimitiveRecipe::Cone(0.5f, 1.0f);
                 break;
             case PartShape::Cube:
             case PartShape::Wedge:
             case PartShape::CornerWedge:
             case PartShape::Capsule:
             default:
-                entity = spawnShape(0, PrimitiveRecipe::Box(halfExtents), Physics::Box {halfExtents});
+                recipe = PrimitiveRecipe::Box(FVec3::Splat(0.5f));
                 break;
         }
-        if (cachedFallbackMat.IsValid() && scene.cache) {
+        entity = spawner.Any(recipe, role, meshOptions, matOverride, filter);
+        if (cachedFallbackMat.IsValid() && spawner.Cache() != nullptr) {
             if (entity.IsValid() && entities.IsAlive(entity)) {
                 if (auto* binding = entities.Get<AssetResourceBindingComponent>(entity)) {
                     binding->materialKey = cachedFallbackMat;
                 } else {
-                    scene.cache->ReleaseMaterial(cachedFallbackMat);
+                    spawner.Cache()->ReleaseMaterial(cachedFallbackMat);
                 }
             } else {
-                scene.cache->ReleaseMaterial(cachedFallbackMat);
+                spawner.Cache()->ReleaseMaterial(cachedFallbackMat);
             }
         }
 
@@ -625,7 +590,10 @@ void SceneMirror::SyncSceneEntities(IEngine& engine, SceneMirrorState& state) {
     for (auto& [uid, object]: state.objects) {
         (void)uid;
         if (object.removalPending) continue;
-        if (IsPartClass(object.className)) SpawnOrUpdatePartEntity(engine, state, object, _fallbackScope, _fallbackShapes);
+        if (_spawner.BoundEngine() != &engine) {
+            _spawner.Reset(engine);
+        }
+        if (IsPartClass(object.className)) SpawnOrUpdatePartEntity(engine, state, object, _spawner);
         else if (IsLightClass(object.className)) SpawnOrUpdateLightEntity(engine, state, object);
     }
 

@@ -191,7 +191,7 @@ Key plus two fills plus a floor, laid out around the subject's bounds:
   intensity `100 * r²` (so 25 at `r=0.5 m`), radius `r*0.15`, range `r*6`.
 * rim — `Point`, warm `(1.0, 0.72, 0.45)` from behind-right,
   `160 * r²` (40 at `r=0.5 m`), radius `r*0.15`, range `r*6`.
-* floor — `SceneSpawn::Visual(MakePlane(r * kFloorExtent), key, MeshOptions{pos =
+* floor — `spawner.Visual(PrimitiveRecipe::Plane(r * kFloorExtent, ...), MeshOptions{pos =
   (cx, minY, cz)}, floorMaterial)`, `kFloorExtent 5.0` — wide enough that oblique
   angles catch the floor in reflections instead of void. The plane carries an
   explicit material, so the finish (0.45 roughness, `(0.12,0.13,0.15)`) is the

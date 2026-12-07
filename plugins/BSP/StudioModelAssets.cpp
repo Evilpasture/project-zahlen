@@ -78,8 +78,8 @@ auto UploadStudioAsset(IAssetLibrary& assets, IGraphicsDevice& graphics,
             MeshUpload::Streams::Indexed32(source.positions, source.indices, source.tangentFrames, source.surfaces),
             MeshUpload::Options {.buildBLAS = options.buildBLAS}
         );
-        if (!uploaded.Valid()) return std::unexpected(Error::UploadFailed);
-        upload.meshes.push_back(uploaded);
+        if (!uploaded.HasValue()) return std::unexpected(Error::UploadFailed);
+        upload.meshes.push_back(uploaded.Value());
 
         std::optional<Error> textureError;
         const auto desc = StudioMaterial::Resolve(
@@ -109,7 +109,7 @@ auto UploadStudioAsset(IAssetLibrary& assets, IGraphicsDevice& graphics,
         };
         PrefabPartInfo part {.name = String64(source.materialName.c_str()),
             .meshAsset = assets.AssetHash(std::string_view(key)), .materialAsset = material.Value(),
-            .mesh = uploaded, .nodeIndex = 0,
+            .mesh = uploaded.Value(), .nodeIndex = 0,
             .boundingRadius = half.Length(),
             .localMin = {source.boundsMin.x, source.boundsMin.y, source.boundsMin.z},
             .localMax = {source.boundsMax.x, source.boundsMax.y, source.boundsMax.z},

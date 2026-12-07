@@ -191,9 +191,9 @@ auto UploadAsset(
             MeshUpload::Streams::Indexed32(part.positions, part.indices, part.tangentFrames, part.surfaces),
             MeshUpload::Options {.buildBLAS = options.buildBLAS}
         );
-        if (!mesh.Valid())
+        if (!mesh.HasValue())
             return std::unexpected(Error::UploadFailed);
-        upload.meshes.push_back(mesh);
+        upload.meshes.push_back(mesh.Value());
         auto [vmt, inserted] = materials.try_emplace(part.materialName);
         if (inserted)
             vmt->second = LoadMaterialVmt(source, part.materialName);
@@ -245,7 +245,7 @@ auto UploadAsset(
                 .name            = String64(part.materialName.c_str()),
                 .meshAsset       = assets.AssetHash(std::string_view(key)),
                 .materialAsset   = material.Value(),
-                .mesh            = mesh,
+                .mesh            = mesh.Value(),
                 .nodeIndex       = 0,
                 .boundingRadius  = std::hypot(
                     std::max(std::abs(part.boundsMin.x), std::abs(part.boundsMax.x)), std::max(std::abs(part.boundsMin.y), std::abs(part.boundsMax.y)),

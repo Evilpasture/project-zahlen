@@ -3,8 +3,8 @@
 
 #include "Terrain.hpp"
 
-#include <Graphics/MeshUpload.hpp>
-#include <Graphics/ResourceScope.hpp>
+#include <Toolkit/Graphics/MeshUpload.hpp>
+#include <Toolkit/Graphics/ResourceScope.hpp>
 #include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IEntityLifecycle.hpp>
@@ -127,13 +127,14 @@ struct System::Impl {
             tile.materialTracked = false;
         }
         if (!tile.mesh.Valid()) {
-            const auto& g = tile.geometry;
-            tile.mesh     = MeshUpload::Upload(
+            const auto& g        = tile.geometry;
+            const auto  uploaded = MeshUpload::Upload(
                 graphics, MeshUpload::Streams::Unindexed(g.positions, g.frames, g.surfaces),
                 MeshUpload::Options {.buildBLAS = tile.info.buildBLAS}
             );
-            if (!tile.mesh.Valid())
+            if (!uploaded.HasValue())
                 return std::unexpected(Error::UploadFailed);
+            tile.mesh = uploaded.Value();
             (void)tile.resources.Track(tile.mesh);
             if (auto* mesh = entities.Get<Components::MeshComponent>(tile.entity)) {
                 mesh->buffers = tile.mesh;

@@ -3,8 +3,8 @@
 
 #include "Lightning.hpp"
 
-#include <Graphics/MeshUpload.hpp>
-#include <Graphics/ResourceScope.hpp>
+#include <Toolkit/Graphics/MeshUpload.hpp>
+#include <Toolkit/Graphics/ResourceScope.hpp>
 #include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/COM/IEntities.hpp>
@@ -147,10 +147,11 @@ struct System::Impl {
             bolt.materialTracked = false;
         }
         if (!bolt.mesh.Valid()) {
-            const auto& r = bolt.ribbon;
-            bolt.mesh     = MeshUpload::Upload(graphics, MeshUpload::Streams::Unindexed(r.positions, r.frames, r.surfaces));
-            if (!bolt.mesh.Valid())
-                return std::unexpected(COM::Error::AllocationFailed);
+            const auto& r        = bolt.ribbon;
+            const auto  uploaded = MeshUpload::Upload(graphics, MeshUpload::Streams::Unindexed(r.positions, r.frames, r.surfaces));
+            if (!uploaded.HasValue())
+                return std::unexpected(uploaded.Error());
+            bolt.mesh = uploaded.Value();
             (void)bolt.resources.Track(bolt.mesh);
         }
         // The ribbon grows while the bolt is drawn, so the *draw count* is what

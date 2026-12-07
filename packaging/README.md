@@ -52,7 +52,7 @@ derived from the same inputs as the ABI hash.
 | Signal | Signal | Engine |
 | Screenshot | Screenshot + `libzahlen_plugin_screenshot.so` + manifest | Engine, Image |
 | HostRunner | HostRunner | Engine, CommandLine, Signal |
-| Toolkit | Toolkit (header-only: Geometry, Graphics, SceneSpawn, Services) | Engine |
+| Toolkit | Toolkit (header-only `<Toolkit/...>`: ECS, Geometry, Graphics, SceneSpawn, Services) | Engine |
 | Application | Application | Engine, Toolkit, CommandLine, HostRunner, Screenshot, FileSystem |
 | UI | UI (`GUI::Context`, `HostUI`, embedded default font) | Engine |
 | UISchema | UISchema | Engine, UI |

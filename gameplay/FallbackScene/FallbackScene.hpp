@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include <Toolkit/Graphics/ResourceScope.hpp>
 #include <Scene/Scene.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
@@ -26,9 +27,11 @@ class DefaultPreset {
     void                      ClearFallback() noexcept;
 
   private:
-    bool                   _active = false;
+    bool              _active = false;
     COM::Ref<IEngine> _owner;
-    Entity                 _emblem {};
+    // Retained GPU handles when ISceneResourceCache is not mounted; destroyed before _owner.
+    ResourceScope     _fallbackResources;
+    Entity            _emblem {};
     Entity                 _pointLight {};
     float                  _time       = 0;
     bool                   _animate    = true;

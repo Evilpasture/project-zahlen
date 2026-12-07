@@ -8,9 +8,9 @@
 #include <Assets/TextureCache.hpp>
 #include <Zahlen/COM/AssetTypes.hpp>
 #include <Zahlen/COM/ITextureCache.hpp>
-#include <Geometry/GeometryPrimitives.hpp>
-#include <Graphics/MeshUpload.hpp>
-#include <Graphics/ResourceScope.hpp>
+#include <Toolkit/Geometry/GeometryPrimitives.hpp>
+#include <Toolkit/Graphics/MeshUpload.hpp>
+#include <Toolkit/Graphics/ResourceScope.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IAssetImporter.hpp>
 #include <Zahlen/COM/IEntityLifecycle.hpp>
@@ -460,8 +460,8 @@ struct SceneAssetsSuite {
                 const auto mesh = MeshUpload::Upload(
                     probeGfx, MeshUpload::Streams::From(box.positions, box.indices, box.tangentFrames, box.surfaces)
                 );
-                ExpectTrue(mesh.Valid());
-                initial.Track(mesh);
+                ExpectTrue(mesh.HasValue() && mesh.Value().Valid());
+                initial.Track(mesh.Value());
                 initial.Track(MeshBuffers {}); // empty ignored
                 ExpectTrue(probeGfx.RegisterMaterial(matA, MaterialConfig::Basic()).HasValue());
                 initial.Track(matA);
@@ -491,9 +491,11 @@ struct SceneAssetsSuite {
             MeshBuffers committedMesh {};
             {
                 ResourceScope scope(probeGfx);
-                committedMesh = scope.Track(MeshUpload::Upload(
+                const auto uploaded = MeshUpload::Upload(
                     probeGfx, MeshUpload::Streams::From(box.positions, box.indices, box.tangentFrames, box.surfaces)
-                ));
+                );
+                ExpectTrue(uploaded.HasValue());
+                committedMesh = scope.Track(uploaded.Value());
                 ExpectTrue(committedMesh.Valid());
                 scope.Commit();
                 ExpectTrue(scope.Empty());
@@ -509,9 +511,11 @@ struct SceneAssetsSuite {
             const auto genBefore = engine->DeviceGeneration();
             ExpectEq(engineScope.DeviceGeneration(), genBefore);
             ExpectTrue(engineScope.MatchesDevice());
-            const auto oldMesh = engineScope.Track(MeshUpload::Upload(
+            const auto uploadedOld = MeshUpload::Upload(
                 gfx, MeshUpload::Streams::From(box.positions, box.indices, box.tangentFrames, box.surfaces)
-            ));
+            );
+            ExpectTrue(uploadedOld.HasValue());
+            const auto oldMesh = engineScope.Track(uploadedOld.Value());
             ExpectTrue(oldMesh.Valid());
             ExpectTrue(gfx.RegisterMaterial(matB, MaterialConfig::Basic()).HasValue());
             engineScope.Track(matB);
@@ -1081,11 +1085,25 @@ struct SceneAssetsSuite {
             doc.lights.push_back({.name = "lamp", .type = "Point", .position = {0, 5, 0}});
 
             ExpectTrue(Scene::Validate(nullptr, doc).has_value());
-            const auto inst = Scene::Instantiate(*engine, doc, nullptr, {.buildBLAS = false});
-            if (!ExpectTrue(inst.has_value()))
-                return {};
-            ExpectEq(inst->entities.size(), size_t {3});
-            ExpectEq(inst->lights.size(), size_t {1});
+            MaterialID boxMat {};
+            {
+                const auto inst = Scene::Instantiate(*engine, doc, nullptr, {.buildBLAS = false});
+                if (!ExpectTrue(inst.has_value()))
+                    return {};
+                ExpectEq(inst->entities.size(), size_t {3});
+                ExpectEq(inst->lights.size(), size_t {1});
+                // Without ISceneResourceCache, Instance owns fallback GPU handles
+                // (2 distinct primitive meshes + 1 deduplicated material) instead
+                // of leaking them via ResourceScope::Commit().
+                ExpectEq(inst->fallbackResources.MeshCount(), size_t {2});
+                ExpectEq(inst->fallbackResources.MaterialCount(), size_t {1});
+                if (const auto* meshComp = engine->Entities()->Get<Components::MeshComponent>(inst->entities[0])) {
+                    boxMat = meshComp->materialAsset;
+                }
+                ExpectTrue(boxMat.IsValid() && engine->Graphics()->GetMaterial(boxMat).HasValue());
+            }
+            // Dropping Scene::Instance releases its owned fallback materials cleanly.
+            ExpectFalse(engine->Graphics()->GetMaterial(boxMat).HasValue());
 
             // Adding a prefab without IAssetLibrary cleanly fails with PrefabNotFound.
             doc.entities.push_back({.name = "needs_assets", .shape = Scene::ShapeKind::Prefab, .source = "props/crate.glb"});

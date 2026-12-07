@@ -10,19 +10,18 @@
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/COM/LoggerView.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Graphics/ResourceScope.hpp>
-#include <SceneSpawn/SceneSpawn.hpp>
+#include <Toolkit/SceneSpawn/SceneSpawn.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 
 
 struct Game {
-    ZHLN::Entity        box {};
-    ZHLN::Entity        trigger {};
-    ZHLN::ResourceScope fallbackScope {};
+    ZHLN::Entity       box {};
+    ZHLN::Entity       trigger {};
+    ZHLN::SceneSpawner spawner {};
 
     void Start(ZHLN::IEngine& engine) {
-        fallbackScope.Reset(engine);
+        spawner.Reset(engine);
         auto& entities = *engine.Entities();
 
         auto graphics = engine.Graphics()->Settings();
@@ -33,25 +32,21 @@ struct Game {
 
         // Three primitives: the floor, one falling box, and a sensor volume.
         // Deduplicated and auto-retired via ISceneResourceCache when the assets
-        // plugin is loaded, or explicitly owned by fallbackScope otherwise.
-        const auto         ctx   = ZHLN::SceneSpawn::CtxOf(engine);
-        const ZHLN::Entity floor = ZHLN::SceneSpawn::Static(
-            ctx, fallbackScope, ZHLN::PrimitiveRecipe::Plane(30.0f), ZHLN::Physics::Plane {},
-            ZHLN::SceneSpawn::MeshOptions {},
+        // plugin is loaded, or owned by spawner's fallback cache otherwise.
+        const ZHLN::Entity floor = spawner.Static(
+            ZHLN::PrimitiveRecipe::Plane(30.0f), {},
             ZHLN::MaterialConfig::Basic(ZHLN::FVec4{0.25f, 0.29f, 0.34f, 1.0f})
         );
 
-        box = ZHLN::SceneSpawn::Dynamic(
-            ctx, fallbackScope, ZHLN::PrimitiveRecipe::Box(ZHLN::FVec3{0.55f, 0.55f, 0.55f}),
-            ZHLN::Physics::Box {ZHLN::FVec3{0.55f, 0.55f, 0.55f}},
-            ZHLN::SceneSpawn::MeshOptions {.pose = {.position = {0.0, 4.0, 0.0}}},
+        box = spawner.Dynamic(
+            ZHLN::PrimitiveRecipe::Box(ZHLN::FVec3{0.55f, 0.55f, 0.55f}),
+            {.pose = {.position = {0.0, 4.0, 0.0}}},
             ZHLN::MaterialConfig::Basic(ZHLN::FVec4{0.35f, 0.6f, 0.9f, 1.0f})
         );
 
-        trigger = ZHLN::SceneSpawn::Static(
-            ctx, fallbackScope, ZHLN::PrimitiveRecipe::Box(ZHLN::FVec3{1.5f, 0.25f, 1.5f}),
-            ZHLN::Physics::Box {ZHLN::FVec3{1.5f, 0.25f, 1.5f}},
-            ZHLN::SceneSpawn::MeshOptions {.pose = {.position = {0.0, 0.75, 0.0}}},
+        trigger = spawner.Static(
+            ZHLN::PrimitiveRecipe::Box(ZHLN::FVec3{1.5f, 0.25f, 1.5f}),
+            {.pose = {.position = {0.0, 0.75, 0.0}}},
             ZHLN::MaterialConfig::Basic(ZHLN::FVec4{0.9f, 0.75f, 0.25f, 1.0f}),
             ZHLN::Physics::Sensor {}
         );
@@ -100,7 +95,7 @@ struct Game {
     }
 
     void Stop(ZHLN::IEngine&) {
-        fallbackScope.Reset();
+        spawner.Reset();
     }
 };
 

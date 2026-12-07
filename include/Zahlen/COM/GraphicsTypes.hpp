@@ -12,7 +12,9 @@
 #include <Zahlen/Render/CapturedFrame.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <Zahlen/Render/Info.hpp>
+#include <Zahlen/Render/Meshlet.hpp>
 #include <Zahlen/Render/Types.hpp>
+#include <Zahlen/Render/Vertex.hpp>
 #include <array>
 #include <bit>
 #include <concepts>
@@ -459,6 +461,106 @@ static_assert(std::is_standard_layout_v<Texture2DCreateInfo> && std::is_triviall
 static_assert(std::is_standard_layout_v<TextureCubeCreateInfo> && std::is_trivially_copyable_v<TextureCubeCreateInfo>);
 static_assert(std::is_standard_layout_v<EnvironmentRadianceInfo> && std::is_trivially_copyable_v<EnvironmentRadianceInfo>);
 static_assert(std::is_standard_layout_v<CaptureInfo> && std::is_trivially_copyable_v<CaptureInfo>);
+
+// Fixed-layout, chainable mesh stream view shared by direct GPU upload
+// (<Toolkit/Graphics/MeshUpload.hpp>, via `MeshUpload::Streams`) and
+// `ISceneResourceCache::AcquireStreams` (also aliased as
+// `SceneCache::MeshStreams`).
+// `positions` is required; `indexSize` is 0 (unindexed), 2 (uint16_t), or 4
+// (uint32_t). Optional pre-cooked meshlet spans must either all be empty or all
+// populated; if empty and `buildMeshlets == true`, `ISceneResourceCache` cooks
+// them via zahlen_meshlet (`MeshUpload::Upload` never invokes meshlet cooking).
+struct MeshStreams {
+    COM::Span<const VertexPosition>     positions {};
+    COM::Span<const VertexTangentFrame> tangentFrames {};
+    COM::Span<const VertexSurface>      surfaces {};
+    COM::Span<const VertexSkin>         skin {};
+    COM::Span<const std::byte>          indices {};
+    uint8_t                             indexSize     = 0;
+    bool                                buildBLAS     = true;
+    bool                                buildMeshlets = false;
+    uint8_t                             reserved0     = 0;
+    COM::Span<const Render::Meshlet>    meshlets {};
+    COM::Span<const uint32_t>           meshletVertices {};
+    COM::Span<const uint8_t>            meshletTriangles {};
+
+    [[nodiscard]] static constexpr auto Unindexed(
+        std::span<const VertexPosition>     positions,
+        std::span<const VertexTangentFrame> tangentFrames = {},
+        std::span<const VertexSurface>      surfaces      = {},
+        std::span<const VertexSkin>         skin          = {}
+    ) noexcept -> MeshStreams {
+        return {.positions = positions, .tangentFrames = tangentFrames, .surfaces = surfaces, .skin = skin};
+    }
+
+    [[nodiscard]] static auto Indexed16(
+        std::span<const VertexPosition>     positions,
+        std::span<const uint16_t>           indices16,
+        std::span<const VertexTangentFrame> tangentFrames = {},
+        std::span<const VertexSurface>      surfaces      = {},
+        std::span<const VertexSkin>         skin          = {}
+    ) noexcept -> MeshStreams {
+        const auto bytes = std::as_bytes(indices16);
+        return {
+            .positions     = positions,
+            .tangentFrames = tangentFrames,
+            .surfaces      = surfaces,
+            .skin          = skin,
+            .indices       = bytes,
+            .indexSize     = 2,
+        };
+    }
+
+    [[nodiscard]] static auto Indexed32(
+        std::span<const VertexPosition>     positions,
+        std::span<const uint32_t>           indices32,
+        std::span<const VertexTangentFrame> tangentFrames = {},
+        std::span<const VertexSurface>      surfaces      = {},
+        std::span<const VertexSkin>         skin          = {}
+    ) noexcept -> MeshStreams {
+        const auto bytes = std::as_bytes(indices32);
+        return {
+            .positions     = positions,
+            .tangentFrames = tangentFrames,
+            .surfaces      = surfaces,
+            .skin          = skin,
+            .indices       = bytes,
+            .indexSize     = 4,
+        };
+    }
+
+    // Chooses Unindexed when `indices32` is empty and Indexed32 otherwise.
+    [[nodiscard]] static auto From(
+        std::span<const VertexPosition>     positions,
+        std::span<const uint32_t>           indices32,
+        std::span<const VertexTangentFrame> tangentFrames = {},
+        std::span<const VertexSurface>      surfaces      = {},
+        std::span<const VertexSkin>         skin          = {}
+    ) noexcept -> MeshStreams {
+        if (indices32.empty()) {
+            return Unindexed(positions, tangentFrames, surfaces, skin);
+        }
+        return Indexed32(positions, indices32, tangentFrames, surfaces, skin);
+    }
+
+    // Attaches pre-cooked meshlet spans without copying or invoking BuildMeshlets.
+    [[nodiscard]] constexpr auto WithMeshlets(
+        std::span<const Render::Meshlet> descriptors,
+        std::span<const uint32_t>        vertices,
+        std::span<const uint8_t>         triangles
+    ) const noexcept -> MeshStreams {
+        MeshStreams copy      = *this;
+        copy.meshlets         = descriptors;
+        copy.meshletVertices  = vertices;
+        copy.meshletTriangles = triangles;
+        return copy;
+    }
+
+    [[nodiscard]] auto WithMeshlets(const MeshletBuildResult& built) const noexcept -> MeshStreams {
+        return WithMeshlets(built.meshlets, built.vertices, built.triangles);
+    }
+};
+static_assert(std::is_standard_layout_v<MeshStreams> && std::is_trivially_copyable_v<MeshStreams>);
 
 namespace TemplatedDetail {
 

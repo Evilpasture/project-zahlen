@@ -165,7 +165,7 @@ and optional third-party dependencies stay local to the owning target.
 
 | Target | Directory | Role |
 | :--- | :--- | :--- |
-| `zahlen_toolkit` | `toolkit/` | Header-only consumer utilities (`GeometryPrimitives`, `MeshUpload`, `ResourceScope`, `SceneSpawn`, `ScopedService`) |
+| `zahlen_toolkit` | `toolkit/Toolkit/` | Header-only consumer utilities included under `<Toolkit/...>` (`Query`, `ScopedSystem`, `GeometryPrimitives`, `MeshUpload`, `ResourceScope`, `SceneSpawner`, `ScopedService`) |
 | `zahlen_meshlet` | `plugins/AssetCooking/` | Meshlet builder (`Meshlet.hpp`, `MeshletUpload.hpp`); owns vendored `meshoptimizer` |
 | `zahlen_assets` / `zahlen_plugin_assets` | `plugins/Assets/` | Runtime prefab cache, spawner, environment sync, `ISceneResourceCache`, and `ITextureCache` registered on `IEngine::Services()` |
 | `zahlen_scene` / `zahlen_plugin_scene` | `plugins/Scene/` | Scene document validation, instantiation, extraction, and `Scene::ISceneService` |
@@ -360,7 +360,7 @@ runtime services and format plugins live in `plugins/` and `extensions/`:
 | `include/Zahlen/Input/` | `zahlen_engine` (`Zahlen::Engine`) | Header-only input key/axis constants and types |
 | `include/Zahlen/GUI/` | `zahlen_engine` (`Zahlen::Engine`) | Header-only POD submission/font structs (`UIData.hpp`, `Font.hpp`); Clay & `HostUI` live in `extensions/UI/` (`zahlen_ui`) |
 | `include/Zahlen/Engine/` | `zahlen_engine` (`Zahlen::Engine`) | `Clock.hpp`, `Components.hpp`, `ComponentWalk.hpp`, and `SceneResources.hpp` (component retirement policies) |
-| `toolkit/` | `zahlen_toolkit` (`Zahlen::Toolkit`) | Header-only consumer utilities (`Geometry/`, `Graphics/`, `SceneSpawn/`, `Services/`) |
+| `toolkit/Toolkit/` | `zahlen_toolkit` (`Zahlen::Toolkit`) | Header-only consumer utilities included via `<Toolkit/...>` (`ECS/`, `Geometry/`, `Graphics/`, `SceneSpawn/`, `Services/`) |
 | `extensions/FileSystem/` | `zahlen_filesystem` (`Zahlen::FileSystem`) | Static host VFS and `.pak` archive library (never linked by `libzahlen_engine.so`) |
 | `plugins/AssetCooking/` | `zahlen_meshlet` (`Zahlen::Meshlet`), `zahlen_asset_cooking` (`Zahlen::AssetCooking`) | Meshlet builder (`Meshlet.hpp`, `MeshletUpload.hpp`) and offline codecs |
 | `plugins/Assets/` | `zahlen_assets` / `zahlen_plugin_assets` (`Zahlen::Assets`) | Runtime prefab cache, spawner, environment sync, `ISceneResourceCache`, and `ITextureCache` |
@@ -368,6 +368,40 @@ runtime services and format plugins live in `plugins/` and `extensions/`:
 
 Engine implementation headers (`Engine.hpp`, `FramePlan.hpp`, `World.hpp`,
 `SystemWiring.hpp`, window backends) live privately under `src/`.
+
+**Client toolkit (`zahlen_toolkit`, `<Toolkit/...>`).** All seven headers are
+header-only layers built strictly above the public Core/COM ABI and never seen
+by `src/`:
+
+- `ZHLN::SceneSpawner` (`<Toolkit/SceneSpawn/SceneSpawn.hpp>`) is the canonical
+  stateful helper for authoring procedural scene primitives (`Visual`, `Static`,
+  `Dynamic`, `Kinematic`, plus `ZHLN::BodyRole` / `ZHLN::MeshOptions`). Spawn
+  methods default `MeshOptions{}` and `MaterialConfig::Basic()`, infer matching
+  `Physics::*` collider shapes from `PrimitiveRecipe` when omitted (preserving
+  explicit-shape overloads), and return plain `Entity` (matching
+  `IEntities::Spawn`). When `ISceneResourceCache` is mounted it delegates all
+  sharing and retirement to the cache; when absent it owns a deduplicated
+  fallback GPU cache (keyed by exact recipe and full `MaterialConfig`, with
+  per-instance salted fallback `MaterialID`s) that tracks `IEngine::DeviceGeneration()`,
+  automatically discards stale handles and refreshes its `IGraphicsDevice*`
+  across device resets, and transfers ownership via `TakeFallbackResources()`
+  (for example into `Scene::Instance::fallbackResources`).
+- `ZHLN::MeshUpload::Upload` (`<Toolkit/Graphics/MeshUpload.hpp>`) takes
+  `MeshUpload::Streams` (an alias of canonical `ZHLN::MeshStreams` in
+  `<Zahlen/COM/GraphicsTypes.hpp>`, with no dependency on
+  `ISceneResourceCache.hpp`) and returns `[[nodiscard]] COM::Result<MeshBuffers>`
+  (as does `AssetCooking::UploadWithMeshlets`).
+- `ZHLN::ResourceScope` (`<Toolkit/Graphics/ResourceScope.hpp>`) is strictly
+  for caller-owned procedural, temporary, or rollback GPU allocations
+  (terrain tiles, VFX bursts, importer rollback, and `Scene::Instance`
+  fallback ownership), with `SyncGeneration()` to retire stale handle lists
+  across `DeviceGeneration()` changes.
+- `ZHLN::Query` (`<Toolkit/ECS/Query.hpp>`, with `FromSliceSpan` returning
+  `[[nodiscard]] COM::Result<Query>`) plus symmetrical RAII guards
+  `ZHLN::ScopedSystem` (`<Toolkit/ECS/ScopedSystem.hpp>`) and
+  `ZHLN::ScopedService` (`<Toolkit/Services/ScopedService.hpp>` — both `final`,
+  adopting constructors, reference `Register`, `Active()`, and
+  `explicit operator bool()`).
 
 Components follow the same rule as the code that runs on them. `zahlen_ecs`
 stores components; it does not define them, because a mesh component that names
@@ -823,17 +857,17 @@ it. `Core/COM/` is the mechanism; this is the surface built on it.
 
 | header | contents |
 | :--- | :--- |
-| `Types.hpp` / `GraphicsTypes.hpp` | GPU resource, orthogonal material (`MaterialConfig` with `AlphaMode`, `Material::Clearcoat`, `Material::Transmission`, `Material::Iridescence`, `Material::Sheen`, `Material::Anisotropy`, `Material::Specular`, `Material::BakedLighting`, `Material::EnvironmentReflection`, `MaterialSamplerOverrides`, `MaterialTransformOverrides`), 2D/cube texture (`Texture2DCreateInfo`, `TextureCubeCreateInfo`, `EnvironmentRadianceInfo`; shared `TextureFormat`/`MipMode`/`TexturePixelElement` live in `Zahlen/Render/Types.hpp`) and procedural mesh chain nodes (`SceneCache::MeshStreams`, ...) and static asserts keeping reused value types fixed-layout |
+| `Types.hpp` / `GraphicsTypes.hpp` | GPU resource, orthogonal material (`MaterialConfig` with `AlphaMode`, `Material::Clearcoat`, `Material::Transmission`, `Material::Iridescence`, `Material::Sheen`, `Material::Anisotropy`, `Material::Specular`, `Material::BakedLighting`, `Material::EnvironmentReflection`, `MaterialSamplerOverrides`, `MaterialTransformOverrides`), 2D/cube texture (`Texture2DCreateInfo`, `TextureCubeCreateInfo`, `EnvironmentRadianceInfo`; shared `TextureFormat`/`MipMode`/`TexturePixelElement` live in `Zahlen/Render/Types.hpp`), canonical procedural mesh stream descriptor (`ZHLN::MeshStreams`, aliased by `SceneCache::MeshStreams` and `MeshUpload::Streams`), and static asserts keeping reused value types fixed-layout |
 | `IEngine.hpp` | lifecycle (`IsRunning`, `ProcessEvents`, `RequestClose`, `Tick`, `ClearScene`) and borrowed accessors for the seven core capability interfaces (`Graphics`, `Entities`, `Simulation`, `Audio`, `Actions`, `State`, `Services`) |
 | `IGraphicsDevice.hpp` | resolution, viewport, keyed `ApplySettings` / `GetSetting` / `ReadSettingsSnapshot` (full `GraphicsSettings` or sub-slices), `GetDeviceInfo`, direct `AllocateBuffer` / `CreateBuffer` / `UpdateBuffer` (with `contiguous_range` typed inline bridges), unified anonymous texture allocation (`CreateTexture` over `Texture2DCreateInfo` chain with `TexturePixelElement` format-inferring `contiguous_range` bridges, `CreateTextureCube`, `CreateRenderTexture(extent, format)`), `SetEnvironmentRadiance`, `MaterialID`-keyed material lifecycle & inspection (`GetMaterial`, `AcquireMaterialView` -> `IMaterialView`), stream meshes (`UploadMesh`, `DestroyMesh`), mesh registries, BLAS builds, `AcquireCapturedFrame` -> `ICapturedFrame`, and `ReadPipelineBinaryData` |
 | `IEntities.hpp` | unified type-erased ECS operations (`IsEngineComponent`, `Attach`, `Get`, `Detach`, `ListEntitiesWith`, `Slice`), reflected fixed-layout `ZHLN::Components` with ECS component retirement hooks, and consumer-side typed templates |
 | `IEntityLifecycle.hpp` | `IEntityLifecycle` teardown listener contract (`OnEntitiesPendingDestroy`, `OnSceneClearing`) for optional runtime services managing external per-entity resource bindings |
 | `IServiceRegistry.hpp` | type-keyed COM service container accessed via `IEngine::Services()` (`Register`, `Unregister`, `Query<T>`) for host and plugin services |
-| `ISceneResourceCache.hpp` | optional runtime service interface (implemented by `zahlen_plugin_assets`) for deduplicated primitive meshes (`PrimitiveRecipe`) and inline materials with `AssetResourceBindingComponent` auto-retirement |
+| `ISceneResourceCache.hpp` | optional runtime service interface (implemented by `zahlen_plugin_assets`) for deduplicated primitive meshes (`PrimitiveRecipe`), caller-keyed stream meshes (`ZHLN::MeshStreams`, aliased as `SceneCache::MeshStreams`), and inline materials with `AssetResourceBindingComponent` auto-retirement; when absent, `ZHLN::SceneSpawner` maintains an owned deduplicated fallback cache |
 | `ITextureCache.hpp` | optional runtime service interface (implemented by `zahlen_plugin_assets`) for name-keyed, reference-counted 2D texture caching over `Texture2DCreateInfo` chains (`AcquireTexture` with `contiguous_range` format-inferring bridges, `RetainTexture` / `ReleaseTexture`) |
 | `ISimulation.hpp` | role-named rigid-body (`CreateStaticBody`, `CreateDynamicBody`, `CreateKinematicBody`) and character (`CreateCharacter`) creation over shapes (`Box`, `Sphere`, `Capsule`, `Cylinder`, `Plane`, `TriangleMesh`, `CollisionShapeID`, `HeightField`, `Compound`) and role-legal modifiers (`Pose`, `DynamicMotion`, `SurfaceMaterial` / `PhysicsMaterialID`, `CollisionFilter`, `MovingBroadphase`, presence-based `Sensor`, `CharacterBody`), raycasts, shapecasts, overlaps, velocities, kinematic poses, collision filters, per-step contact and trigger event queries (`ContactEvents`, `TriggerEvents`), `IsSensor`, `EntityForBody`, and debug geometry |
 | `IAudioDevice.hpp` | chained `PostEvent` (`AudioEvent`) and `CreateVoice` (`Audio::Voice` + encoded-bytes span returning `Result<VoiceID>`) plus voice playback, volume, looping and spatial position controls |
-| `IAssetLibrary.hpp` | optional runtime service interface (implemented by `zahlen_plugin_assets` and queried from `IEngine::Services()`) providing `AssetHash`, prefab cache interrogation (`GetPrefabBounds`, `PrefabRevision`, `AcquirePrefabRig` -> `IPrefabRig`), role-named `Instantiate` / `InstantiateStatic` / `InstantiateDynamic` / `InstantiateKinematic` over orthogonal `COM::InChain` slices, GPU replacement (`ReplacePrefabGPUResources`), and environment-image registration. CPU primitive generation and entity spawn helpers live in `zahlen_toolkit` (`<Geometry/GeometryPrimitives.hpp>`, `<SceneSpawn/SceneSpawn.hpp>`) |
+| `IAssetLibrary.hpp` | optional runtime service interface (implemented by `zahlen_plugin_assets` and queried from `IEngine::Services()`) providing `AssetHash`, prefab cache interrogation (`GetPrefabBounds`, `PrefabRevision`, `AcquirePrefabRig` -> `IPrefabRig`), role-named `Instantiate` / `InstantiateStatic` / `InstantiateDynamic` / `InstantiateKinematic` over orthogonal `COM::InChain` slices, GPU replacement (`ReplacePrefabGPUResources`), and environment-image registration. CPU primitive generation and stateful entity spawn helpers (`ZHLN::SceneSpawner`) live in `zahlen_toolkit` (`<Toolkit/Geometry/GeometryPrimitives.hpp>`, `<Toolkit/SceneSpawn/SceneSpawn.hpp>`) |
 | `IActionContext.hpp` | action-map setup, direct `AddBinding` / `RebindAction` / `BindSeatDevice`, chained `ActionMapConfig` / `ActionConfig` / `InputRoutingConfig`, default-binding snapshots/resets, virtual actions and physical state |
 | `IState.hpp` | engine-level `CullingStats` readback, reset, and `SetCullingEnabled` / `SetFreezeFrustum` toggles |
 | `EngineFactory.hpp` | `CreateEngineRaw(const ChainInNode* configChain, ILogger* logger, uint64_t contractHash)` (`AppConfig`, `WindowConfig`, `RenderConfig`, `PhysicsConfig`), the single exported factory symbol verified against `EngineContractHash()`, and inline `CreateEngine()` wrappers. No error registry parameter: the engine mints its own, and IEngine exposes no accessor for it |

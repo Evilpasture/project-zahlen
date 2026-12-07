@@ -9,9 +9,10 @@
 // Strictly VFS/bytes-only: opens virtual paths through COM::IAssetFileProvider
 // published on IEngine::Services(), never touches the host OS filesystem.
 
+#include <Toolkit/Graphics/ResourceScope.hpp>
 #include <Scene/ISceneService.hpp>
 #include <Scene/Scene.hpp>
-#include <Services/ScopedService.hpp>
+#include <Toolkit/Services/ScopedService.hpp>
 #include <toml/SceneTOML.hpp>
 #include <toml/TOML.hpp>
 
@@ -91,6 +92,7 @@ class ScenePlugin final : public COM::Implements<ScenePlugin, IAppLayer, Scene::
     }
 
     void OnStop(IEngine*) noexcept override {
+        _fallbackScopes.clear();
         _serviceRegistration.Reset();
         _engine = nullptr;
     }
@@ -132,16 +134,20 @@ class ScenePlugin final : public COM::Implements<ScenePlugin, IAppLayer, Scene::
             return Scene::PluginError::ParseFailed;
         }
         if (options.clearBeforeLoad) {
+            _fallbackScopes.clear();
             _engine->ClearScene();
         }
         const auto importers = _engine->Services() != nullptr
                                    ? _engine->Services()->Query<IAssetImporters>()
                                    : COM::Ref<IAssetImporters> {};
-        const auto built = Scene::Instantiate(
+        auto built = Scene::Instantiate(
             *_engine, *parsed, importers.Get(), Scene::InstantiateOptions {.buildBLAS = options.buildBLAS}
         );
         if (!built) {
             return ToPluginError(built.error());
+        }
+        if (!built->fallbackResources.Empty()) {
+            _fallbackScopes.push_back(std::move(built->fallbackResources));
         }
         return Scene::InstantiateSummary {
             .entityCount = static_cast<uint32_t>(built->entities.size()),
@@ -188,8 +194,9 @@ class ScenePlugin final : public COM::Implements<ScenePlugin, IAppLayer, Scene::
     }
 
   private:
-    IEngine* _engine = nullptr;
-    ScopedService _serviceRegistration {};
+    IEngine*                   _engine = nullptr;
+    ScopedService              _serviceRegistration {};
+    std::vector<ResourceScope> _fallbackScopes {};
 };
 
 } // namespace

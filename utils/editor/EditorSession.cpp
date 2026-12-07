@@ -11,7 +11,7 @@
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <SceneSpawn/SceneSpawn.hpp>
+#include <Toolkit/SceneSpawn/SceneSpawn.hpp>
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -126,13 +126,11 @@ auto Session::Draw(IEngine& engine, HostUI& hostUI, float dt) -> std::expected<v
     return {};
 }
 auto Session::RefreshPrimitives(IEngine& engine) -> std::expected<void, SessionFailure> {
-    auto&      entities = *engine.Entities();
-    auto&      graphics = *engine.Graphics();
-    const auto scene    = ZHLN::SceneSpawn::CtxOf(engine);
-    if (scene.cache) {
-        (void)scene.cache->SyncDevice();
-    } else if (!_fallbackScope.MatchesDevice()) {
-        _fallbackScope.Reset(engine);
+    auto& entities = *engine.Entities();
+    auto& graphics = *engine.Graphics();
+    _spawner.RefreshCache();
+    if (auto* cache = _spawner.Cache(); cache != nullptr) {
+        (void)cache->SyncDevice();
     }
     std::erase_if(_materials, [&](const auto& entry) {
         return !entities.IsAlive(Entity::Unpack(entry.first)) || entities.Get<Components::PendingDestroy>(Entity::Unpack(entry.first));
@@ -166,25 +164,22 @@ auto Session::RefreshPrimitives(IEngine& engine) -> std::expected<void, SessionF
             const auto recipe = RecipeForSource(source, _buildBLAS);
             if (!recipe)
                 return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
-            if (scene.cache) {
+            if (auto* cache = _spawner.Cache(); cache != nullptr) {
                 // Delegate primitive deduplication, lifetime, and device-lost
                 // recovery to ISceneResourceCache instead of a sidecar map.
-                const auto acquired = scene.cache->AcquirePrimitive(*recipe);
+                const auto acquired = cache->AcquirePrimitive(*recipe);
                 if (!acquired.HasValue())
                     return std::unexpected(SessionFailure::From(acquired.Error()));
-                const auto rebound = scene.cache->RebindEntityMesh(entity, acquired.Value().key);
-                scene.cache->ReleaseMesh(acquired.Value().key);
+                const auto rebound = cache->RebindEntityMesh(entity, acquired.Value().key);
+                cache->ReleaseMesh(acquired.Value().key);
                 if (!rebound.HasValue())
                     return std::unexpected(SessionFailure::From(rebound.Error()));
                 binding = entities.Get<Components::MeshComponent>(entity);
             } else {
-                const auto geometry = ZHLN::SceneSpawn::BuildGeometry(*recipe);
-                if (geometry.Empty())
-                    return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
-                const MeshBuffers uploaded = ZHLN::SceneSpawn::Upload(scene, _fallbackScope, geometry, _buildBLAS);
-                if (!uploaded.Valid())
-                    return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
-                binding->buffers = uploaded;
+                const auto acquired = _spawner.AcquireFallbackMesh(*recipe, _buildBLAS);
+                if (!acquired.HasValue())
+                    return std::unexpected(SessionFailure::From(acquired.Error()));
+                binding->buffers = acquired.Value().buffers;
             }
         }
         if (!material.HasValue()) {
@@ -217,7 +212,7 @@ auto Session::Start(IEngine& engine, bool buildBLAS) -> std::expected<void, Sess
     _engine           = COM::Ref<IEngine>(&engine);
     _buildBLAS        = buildBLAS;
     _previousViewport = engine.Graphics()->Viewport();
-    _fallbackScope.Reset(engine);
+    _spawner.Reset(engine);
     auto camera       = engine.Entities()->SingletonEntity<Components::MainCameraTagComponent>();
     if (!camera.HasValue() || !engine.Entities()->Get<Components::CameraComponent>(camera.Value()))
         return std::unexpected(SessionFailure::Of(SessionError::MissingCamera));
@@ -232,8 +227,7 @@ auto Session::SpawnShape(IEngine& engine, int kind, FVec3 position) -> std::expe
     if (kind < 0 || kind > 4 || !std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z))
         return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
     const Physics::Pose pose {.position = position.Cast<double>()};
-    const auto          scene   = ZHLN::SceneSpawn::CtxOf(engine);
-    const auto          options = ZHLN::SceneSpawn::MeshOptions {.pose = pose, .buildBLAS = _buildBLAS};
+    const MeshOptions   options {.pose = pose, .buildBLAS = _buildBLAS};
     const PrimitiveRecipe recipes[] {
         PrimitiveRecipe::Box(FVec3 {0.5f, 0.5f, 0.5f}),
         PrimitiveRecipe::Plane(2.0f),
@@ -241,7 +235,7 @@ auto Session::SpawnShape(IEngine& engine, int kind, FVec3 position) -> std::expe
         PrimitiveRecipe::Cylinder(0.5f, 1.0f),
         PrimitiveRecipe::Cone(0.5f, 1.0f),
     };
-    const Entity created = ZHLN::SceneSpawn::Visual(scene, _fallbackScope, recipes[kind], options, MaterialConfig::Basic());
+    const Entity created = _spawner.Visual(recipes[kind], options);
     if (!created.IsValid())
         return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
     const Scene::ShapeKind shapes[] {
@@ -385,7 +379,7 @@ void Session::Stop(IEngine& engine) {
     if (auto pipeline = COM::Ref<IFramePipeline>::Adopt(engine.Query<IFramePipeline>()); pipeline && pipeline->FramePending())
         pipeline->CancelFrame();
     engine.Graphics()->SetViewport(_previousViewport);
-    _fallbackScope.Reset();
+    _spawner.Reset();
     _started = false;
     _materials.clear();
     _engine   = {};

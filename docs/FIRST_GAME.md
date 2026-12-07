@@ -47,12 +47,14 @@ pointers remain valid for the app lifetime. Layers release owned resources in `S
 
 ## 3. Make it yours
 
-* **Change the scene:** `ZHLN::SceneSpawn::Static` and `Dynamic`
-  (`<SceneSpawn/SceneSpawn.hpp>`) spawn primitives from `PrimitiveRecipe`
-  (half-extents for boxes, extents for planes) with a `Physics::` shape,
-  `SceneSpawn::MeshOptions`, and `MaterialConfig`. Passing a
-  `Graphics::ResourceScope` fallback tracks GPU/physics handles when
-  `zahlen_plugin_assets` (`ISceneResourceCache`) is absent. Passing
+* **Change the scene:** `ZHLN::SceneSpawner::Static` and `Dynamic`
+  (`<Toolkit/SceneSpawn/SceneSpawn.hpp>`) spawn primitives from `PrimitiveRecipe`
+  (half-extents for boxes, extents for planes), inferring a matching `Physics::`
+  shape when omitted (or taking an explicit shape override), with defaulted
+  `MeshOptions` and `MaterialConfig::Basic()`. When `zahlen_plugin_assets`
+  (`ISceneResourceCache`) is absent, `SceneSpawner` owns and deduplicates
+  fallback GPU handles itself and resets them automatically across device
+  generations. Passing
   `Physics::Sensor{}` creates a non-solid trigger volume (`SensorComponent` when
   static) whose overlaps are reported per frame through
   `ISimulation::TriggerEvents()`. Raycasts and shape casts skip sensor bodies;

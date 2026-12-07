@@ -9,10 +9,10 @@
 // contiguous dense storage and sparse entity-index table, plus pure-data
 // smallest-driver dense-intersection helpers shared between internal
 // `ECS::Query` (src/ecs/SystemParameters.hpp) and consumer-side `COM::Query`
-// (toolkit/ECS/Query.hpp).
+// (toolkit/Toolkit/ECS/Query.hpp).
 //
 // COM-free by design: safe to include from both internal `src/ecs/` and public
-// `include/Zahlen/COM/` / `toolkit/ECS/`.
+// `include/Zahlen/COM/` / `toolkit/Toolkit/ECS/`.
 //
 // Lifetime: a ComponentSlice borrows raw pointers into ECS storage and is
 // valid ONLY inside the active system invocation or until the next structural

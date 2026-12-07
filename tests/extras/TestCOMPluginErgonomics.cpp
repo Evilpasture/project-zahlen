@@ -4,8 +4,8 @@
 #include "TestsFramework.hpp"
 #include "helpers/TestScene.hpp"
 
-#include <ECS/Query.hpp>
-#include <ECS/ScopedSystem.hpp>
+#include <Toolkit/ECS/Query.hpp>
+#include <Toolkit/ECS/ScopedSystem.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IAssetImporter.hpp>
 #include <Zahlen/COM/IAssetImporters.hpp>
@@ -85,13 +85,15 @@ struct OrderLog {
 
 void IntegrateVelocity(const System::RunContext* ctx, void*) noexcept {
     const float dt = ctx->dt;
-    Query<const Velocity&, Components::TransformComponent&>::FromSliceSpan(ctx->slices).Each(
-        [dt](const Velocity& v, Components::TransformComponent& t) noexcept {
-            t.position.x += v.vx * dt;
-            t.position.y += v.vy * dt;
-            t.position.z += v.vz * dt;
-        }
-    );
+    if (const auto q = Query<const Velocity&, Components::TransformComponent&>::FromSliceSpan(ctx->slices); q.HasValue()) {
+        q.Value().Each(
+            [dt](const Velocity& v, Components::TransformComponent& t) noexcept {
+                t.position.x += v.vx * dt;
+                t.position.y += v.vy * dt;
+                t.position.z += v.vz * dt;
+            }
+        );
+    }
 }
 
 void RecordBeforeTransform(const System::RunContext* ctx, void* userdata) noexcept {
@@ -102,17 +104,21 @@ void RecordBeforeTransform(const System::RunContext* ctx, void* userdata) noexce
 }
 
 void RecordAfterTransform(const System::RunContext* ctx, void* userdata) noexcept {
-    auto* log    = static_cast<OrderLog*>(userdata);
+    auto* log = static_cast<OrderLog*>(userdata);
     const auto q = Query<const Components::WorldTransformComponent&>::FromSliceSpan(ctx->slices);
-    log->entries.emplace_back("after_transform:" + std::to_string(q.Count()));
+    log->entries.emplace_back("after_transform:" + std::to_string(q.HasValue() ? q.Value().Count() : 0u));
 }
 
 void IndependentTagA(const System::RunContext* ctx, void*) noexcept {
-    Query<TagA&>::FromSliceSpan(ctx->slices).Each([](TagA& a) noexcept { a.id += 1; });
+    if (const auto q = Query<TagA&>::FromSliceSpan(ctx->slices); q.HasValue()) {
+        q.Value().Each([](TagA& a) noexcept { a.id += 1; });
+    }
 }
 
 void IndependentTagB(const System::RunContext* ctx, void*) noexcept {
-    Query<TagB&>::FromSliceSpan(ctx->slices).Each([](TagB& b) noexcept { b.id += 10; });
+    if (const auto q = Query<TagB&>::FromSliceSpan(ctx->slices); q.HasValue()) {
+        q.Value().Each([](TagB& b) noexcept { b.id += 10; });
+    }
 }
 
 struct MemberPlugin {
@@ -121,16 +127,19 @@ struct MemberPlugin {
 
     void Tick(const System::RunContext& ctx) noexcept {
         ++ticks;
-        const auto              q      = Query<const Position&, Health&>::FromSliceSpan(ctx.slices);
+        const auto q = Query<const Position&, Health&>::FromSliceSpan(ctx.slices);
+        if (!q.HasValue()) {
+            return;
+        }
         IEventBus* events = ctx.events;
-        const auto              reader = events->Read<DamageEvent>();
+        const auto reader = events->Read<DamageEvent>();
         if (!reader.HasValue()) {
             return;
         }
         const auto span = reader.Value();
         for (size_t i = 0; i < span.size; ++i) {
             const DamageEvent& ev = span.data[i];
-            (void)q.Visit(ev.target, [&](const Position&, Health& h) noexcept {
+            (void)q.Value().Visit(ev.target, [&](const Position&, Health& h) noexcept {
                 h.current -= ev.amount;
                 ++hits;
             });
@@ -437,21 +446,21 @@ struct COMPluginErgonomicsTestSuite {
                 ScopedSystem sysB;
                 ScopedSystem sysRender;
 
-                ExpectTrue(sysMove.Register(scheduler, System::Spec {
+                ExpectTrue(sysMove.Register(*scheduler, System::Spec {
                     .name      = "Ergonomics::Move",
                     .placement = System::Placement::Before,
                     .anchor    = "TransformSystem",
                     .accesses  = COM::Span<const System::ComponentAccess>(kMoveAccess.data(), kMoveAccess.size()),
                     .run       = &IntegrateVelocity,
                 }).HasValue());
-                ExpectTrue(sysBefore.Register(scheduler, System::Spec {
+                ExpectTrue(sysBefore.Register(*scheduler, System::Spec {
                     .name      = "Ergonomics::Before",
                     .placement = System::Placement::Before,
                     .anchor    = "TransformSystem",
                     .run       = &RecordBeforeTransform,
                     .userdata  = &orderLog,
                 }).HasValue());
-                ExpectTrue(sysAfter.Register(scheduler, System::Spec {
+                ExpectTrue(sysAfter.Register(*scheduler, System::Spec {
                     .name      = "Ergonomics::After",
                     .placement = System::Placement::After,
                     .anchor    = "TransformSystem",
@@ -459,17 +468,17 @@ struct COMPluginErgonomicsTestSuite {
                     .run       = &RecordAfterTransform,
                     .userdata  = &orderLog,
                 }).HasValue());
-                ExpectTrue(sysA.Register(scheduler, System::Spec {
+                ExpectTrue(sysA.Register(*scheduler, System::Spec {
                     .name     = "Ergonomics::TagA",
                     .accesses = COM::Span<const System::ComponentAccess>(kTagAAccess.data(), kTagAAccess.size()),
                     .run      = &IndependentTagA,
                 }).HasValue());
-                ExpectTrue(sysB.Register(scheduler, System::Spec {
+                ExpectTrue(sysB.Register(*scheduler, System::Spec {
                     .name     = "Ergonomics::TagB",
                     .accesses = COM::Span<const System::ComponentAccess>(kTagBAccess.data(), kTagBAccess.size()),
                     .run      = &IndependentTagB,
                 }).HasValue());
-                ExpectTrue(sysRender.Register(scheduler, System::Spec {
+                ExpectTrue(sysRender.Register(*scheduler, System::Spec {
                     .name     = "Ergonomics::Render",
                     .stage    = System::Stage::Render,
                     .run      = &RenderStageSystem,
@@ -545,9 +554,30 @@ struct COMPluginErgonomicsTestSuite {
                 ExpectEq(renderState.count.load(), 1u);
 
                 ScopedSystem movedB = std::move(sysB);
-                ExpectFalse(sysB.IsRegistered());
-                ExpectTrue(movedB.IsRegistered());
+                ExpectFalse(sysB.Active());
+                ExpectTrue(movedB.Active());
+                ExpectTrue(static_cast<bool>(movedB));
+                // Verify adopting (ISystemScheduler*, uint64_t) ctor mirrors ScopedService.
+                const uint64_t releasedToken = movedB.Release();
+                ExpectFalse(movedB.Active());
+                movedB = ScopedSystem(scheduler, releasedToken);
+                ExpectTrue(movedB.Active());
+                ExpectEq(movedB.Token(), releasedToken);
                 ExpectTrue(movedB.SetEnabled(true));
+
+                // Verify Query::FromSliceSpan returns COM::Error on null / OOB / overflow.
+                static_assert(std::is_final_v<ScopedSystem>);
+                const auto nullSpan = Query<const Position&>::FromSliceSpan(COM::Span<const ComponentSlice> {});
+                ExpectFalse(nullSpan.HasValue());
+                ExpectEq(nullSpan.Error(), COM::Error::NullArgument);
+                const ComponentSlice oneSlice {};
+                const COM::Span<const ComponentSlice> span1(&oneSlice, 1);
+                const auto tooShort = Query<const Position&, Health&>::FromSliceSpan(span1);
+                ExpectFalse(tooShort.HasValue());
+                ExpectEq(tooShort.Error(), COM::Error::InvalidArgument);
+                const auto overflowOffset = Query<const Position&>::FromSliceSpan(span1, static_cast<size_t>(-1));
+                ExpectFalse(overflowOffset.HasValue());
+                ExpectEq(overflowOffset.Error(), COM::Error::InvalidArgument);
 
                 ExpectTrue(engine->Tick(0.25f).HasValue());
                 ExpectEq(entities->Get<TagA>(eA)->id, 7u);
@@ -610,7 +640,7 @@ struct COMPluginErgonomicsTestSuite {
                 .emitBigBurst    = true,
             };
             ScopedSystem cmdSys;
-            ExpectTrue(cmdSys.Register(scheduler, System::Spec {
+            ExpectTrue(cmdSys.Register(*scheduler, System::Spec {
                 .name              = "Ergonomics::Cmds",
                 .run               = &CommandSystem,
                 .userdata          = &cmdState,
@@ -619,7 +649,7 @@ struct COMPluginErgonomicsTestSuite {
 
             BusyAttemptState busyState {.scheduler = scheduler};
             ScopedSystem     busySys;
-            ExpectTrue(busySys.Register(scheduler, System::Spec {
+            ExpectTrue(busySys.Register(*scheduler, System::Spec {
                 .name     = "Ergonomics::BusyGuard",
                 .run      = &MidGraphGuardSystem,
                 .userdata = &busyState,
@@ -687,7 +717,7 @@ struct COMPluginErgonomicsTestSuite {
 
             MemberPlugin plugin {};
             ScopedSystem memberSys;
-            ExpectTrue(memberSys.Register(scheduler, System::Spec {
+            ExpectTrue(memberSys.Register(*scheduler, System::Spec {
                 .name          = "Ergonomics::MemberTick",
                 .accesses      = COM::Span<const System::ComponentAccess>(kCompAccess.data(), kCompAccess.size()),
                 .eventAccesses = COM::Span<const System::EventAccess>(kEvAccess.data(), kEvAccess.size()),

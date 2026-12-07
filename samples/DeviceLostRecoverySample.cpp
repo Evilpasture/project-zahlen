@@ -21,8 +21,7 @@
 #include <Zahlen/Core/SharedLibrary.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Graphics/ResourceScope.hpp>
-#include <SceneSpawn/SceneSpawn.hpp>
+#include <Toolkit/SceneSpawn/SceneSpawn.hpp>
 #include <Zahlen/Engine/Clock.hpp>
 #include <FileSystem/Paths.hpp>
 #include <Zahlen/HostAssets.hpp>
@@ -93,10 +92,10 @@ void ClearArena(ZHLN::IEngine& engine, std::span<const ZHLN::Entity> entities) {
 }
 
 [[nodiscard]] auto BuildArena(
-    ZHLN::IEngine& engine, ZHLN::ResourceScope& fallbackScope, std::span<const ZHLN::Entity> previous = {}
+    ZHLN::IEngine& engine, ZHLN::SceneSpawner& spawner, std::span<const ZHLN::Entity> previous = {}
 ) -> std::vector<ZHLN::Entity> {
     ClearArena(engine, previous);
-    fallbackScope.Reset(engine);
+    spawner.Reset(engine);
     std::vector<ZHLN::Entity> entities;
     auto& ents = *engine.Entities();
 
@@ -110,44 +109,37 @@ void ClearArena(ZHLN::IEngine& engine, std::span<const ZHLN::Entity> entities) {
     // Five primitive shapes. When the optional assets plugin is loaded,
     // ISceneResourceCache deduplicates them, retires them via IEntityLifecycle,
     // and re-uploads them in place on RecreateGraphicsDevice(); otherwise
-    // fallbackScope owns the GPU resources across manual arena rebuilds.
+    // spawner owns the deduplicated fallback GPU resources across rebuilds.
     const auto pushSpawned = [&entities](ZHLN::Entity entity) {
         if (entity.IsValid()) entities.push_back(entity);
     };
 
-    const auto ctx = ZHLN::SceneSpawn::CtxOf(engine);
-    pushSpawned(ZHLN::SceneSpawn::Static(
-        ctx, fallbackScope, ZHLN::PrimitiveRecipe::Plane(24.0f), ZHLN::Physics::Plane {},
-        ZHLN::SceneSpawn::MeshOptions {},
+    pushSpawned(spawner.Static(
+        ZHLN::PrimitiveRecipe::Plane(24.0f), {},
         ZHLN::MaterialConfig::Basic(ZHLN::FVec4 {0.32f, 0.34f, 0.38f, 1.0f})
     ));
 
-    pushSpawned(ZHLN::SceneSpawn::Static(
-        ctx, fallbackScope, ZHLN::PrimitiveRecipe::Box(FVec3 {1.5f, 1.5f, 1.5f}),
-        ZHLN::Physics::Box {FVec3 {1.5f, 1.5f, 1.5f}},
-        ZHLN::SceneSpawn::MeshOptions {.pose = {.position = {-3.0, 1.5, 0.0}}},
+    pushSpawned(spawner.Static(
+        ZHLN::PrimitiveRecipe::Box(FVec3 {1.5f, 1.5f, 1.5f}),
+        {.pose = {.position = {-3.0, 1.5, 0.0}}},
         ZHLN::MaterialConfig::Basic(FVec4 {0.85f, 0.35f, 0.20f, 1.0f}, 0.35f)
     ));
 
-    pushSpawned(ZHLN::SceneSpawn::Static(
-        ctx, fallbackScope, ZHLN::PrimitiveRecipe::Sphere(1.25f), ZHLN::Physics::Sphere {1.25f},
-        ZHLN::SceneSpawn::MeshOptions {.pose = {.position = {3.0, 1.25, 0.0}}},
+    pushSpawned(spawner.Static(
+        ZHLN::PrimitiveRecipe::Sphere(1.25f),
+        {.pose = {.position = {3.0, 1.25, 0.0}}},
         ZHLN::MaterialConfig::Basic(FVec4 {0.20f, 0.55f, 0.85f, 1.0f}, 0.20f, 0.80f)
     ));
 
-    pushSpawned(ZHLN::SceneSpawn::Static(
-        ctx, fallbackScope, ZHLN::PrimitiveRecipe::Cylinder(0.70f, 3.0f),
-        ZHLN::Physics::Cylinder {.halfHeight = 1.5f, .radius = 0.70f},
-        ZHLN::SceneSpawn::MeshOptions {.pose = {.position = {0.0, 1.5, -4.0}}},
+    pushSpawned(spawner.Static(
+        ZHLN::PrimitiveRecipe::Cylinder(0.70f, 3.0f),
+        {.pose = {.position = {0.0, 1.5, -4.0}}},
         ZHLN::MaterialConfig::Basic(FVec4 {0.30f, 0.70f, 0.40f, 1.0f}, 0.45f)
     ));
 
-    pushSpawned(ZHLN::SceneSpawn::Static(
-        ctx, fallbackScope, ZHLN::PrimitiveRecipe::Cone(1.10f, 2.4f),
-        // A cone has no collision primitive of its own; a cylinder inscribed in
-        // the same bounds is what the engine's cone spawn always used.
-        ZHLN::Physics::Cylinder {.halfHeight = 1.2f, .radius = 0.55f},
-        ZHLN::SceneSpawn::MeshOptions {.pose = {.position = {0.0, 1.2, 4.0}}},
+    pushSpawned(spawner.Static(
+        ZHLN::PrimitiveRecipe::Cone(1.10f, 2.4f),
+        {.pose = {.position = {0.0, 1.2, 4.0}}},
         ZHLN::MaterialConfig::Basic(FVec4 {0.90f, 0.75f, 0.20f, 1.0f}, 0.40f)
     ));
 
@@ -165,11 +157,11 @@ void ClearArena(ZHLN::IEngine& engine, std::span<const ZHLN::Entity> entities) {
 }
 
 struct RecoveryContext {
-    ZHLN::IEngine*       engine        = nullptr;
-    ZHLN::ResourceScope       fallbackScope {};
-    std::vector<ZHLN::Entity> arena         = {};
-    uint32_t                  recoveries    = 0;
-    bool                      rebuildDue    = false;
+    ZHLN::IEngine*            engine     = nullptr;
+    ZHLN::SceneSpawner        spawner {};
+    std::vector<ZHLN::Entity> arena      = {};
+    uint32_t                  recoveries = 0;
+    bool                      rebuildDue = false;
 };
 
 void OnDeviceLost(void* userdata) noexcept {
@@ -308,7 +300,7 @@ auto main(int argc, char* argv[]) -> int {
     }
 
     RecoveryContext ctx {.engine = engine.Get()};
-    ctx.arena = BuildArena(*engine, ctx.fallbackScope);
+    ctx.arena = BuildArena(*engine, ctx.spawner);
     uint64_t callbackToken = 0;
     if (const auto reg = engine->AddDeviceLostCallback(&OnDeviceLost, &ctx); reg.HasValue()) {
         callbackToken = reg.Value();
@@ -360,7 +352,7 @@ auto main(int argc, char* argv[]) -> int {
                 ZHLN::Log(engine->Logger(), "Device-lost callback #{} (gen={}). Recovered arena in place via ISceneResourceCache.", ctx.recoveries, engine->DeviceGeneration());
             } else {
                 ZHLN::Log(engine->Logger(), "Device-lost callback #{} (gen={}). Re-uploading arena.", ctx.recoveries, engine->DeviceGeneration());
-                ctx.arena = BuildArena(*engine, ctx.fallbackScope, ctx.arena);
+                ctx.arena = BuildArena(*engine, ctx.spawner, ctx.arena);
             }
         }
 
@@ -370,7 +362,7 @@ auto main(int argc, char* argv[]) -> int {
         const auto result = engine->Tick(dt);
         if (!result.HasValue()) {
             ZHLN::LoggerView{engine->Logger()}.Error("frame failed: {}", result.Error());
-            ctx.fallbackScope.Reset();
+            ctx.spawner.Reset();
             if (freecam.layer) {
                 freecam.layer->OnStop(engine.Get());
                 freecam.layer = {};
@@ -384,7 +376,7 @@ auto main(int argc, char* argv[]) -> int {
         }
     }
 
-    ctx.fallbackScope.Reset();
+    ctx.spawner.Reset();
     if (freecam.layer) {
         freecam.layer->OnStop(engine.Get());
         freecam.layer = {};

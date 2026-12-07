@@ -11,7 +11,7 @@
 #include <SVG/ISvgRasterizer.hpp>
 #include <Scene/ISceneService.hpp>
 #include <Screenshot/Screenshot.hpp>
-#include <Services/ScopedService.hpp>
+#include <Toolkit/Services/ScopedService.hpp>
 #include <Terrain/ITerrainLayer.hpp>
 #include <VFX/IVfxLayer.hpp>
 #include <Zahlen/App.hpp>

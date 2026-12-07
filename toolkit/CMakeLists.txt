@@ -3,10 +3,12 @@
 
 # Header-only, domain-scoped client convenience helpers built strictly on top of
 # the public Core/COM ABI (<Zahlen/...> belongs exclusively to libzahlen_engine.so).
-# Headers are included by domain (<ECS/...>, <Geometry/...>, <Graphics/...>,
-# <SceneSpawn/...>, <Services/...>), matching plugins/ and extensions/. Engine-core targets (src/)
-# never link zahlen_toolkit and cannot see toolkit/. Unlike app/include/, toolkit/
-# carries no host filesystem or CLI policy.
+# Headers are included under <Toolkit/...> (<Toolkit/ECS/...>,
+# <Toolkit/Geometry/...>, <Toolkit/Graphics/...>, <Toolkit/SceneSpawn/...>,
+# <Toolkit/Services/...>) so client helpers never collide with root domain paths
+# or <Zahlen/...>. Engine-core targets (src/) never link zahlen_toolkit and
+# cannot see toolkit/. Unlike app/include/, toolkit/ carries no host filesystem
+# or CLI policy.
 add_library(zahlen_toolkit INTERFACE)
 add_library(Zahlen::Toolkit ALIAS zahlen_toolkit)
 

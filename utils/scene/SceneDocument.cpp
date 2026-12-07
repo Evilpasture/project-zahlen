@@ -42,10 +42,11 @@ auto ReadSceneDocument(const std::filesystem::path& path) -> std::expected<Scene
     return std::unexpected(SceneDocumentError::UnsupportedFormat);
 }
 auto LoadSceneDocument(
-    IEngine&          engine,
-    IAssetImporters&  importers,
+    IEngine&                     engine,
+    IAssetImporters&             importers,
     const std::filesystem::path& path,
-    Scene::InstantiateOptions    options
+    Scene::InstantiateOptions    options,
+    ResourceScope*               fallbackResources
 ) -> bool {
     const auto parsed = ReadSceneDocument(path);
     if (!parsed) {
@@ -60,11 +61,17 @@ auto LoadSceneDocument(
         return false;
     }
     engine.ClearScene();
-    const auto instance = Scene::Instantiate(engine, *parsed, importers, options);
+    if (fallbackResources != nullptr) {
+        fallbackResources->Reset();
+    }
+    auto instance = Scene::Instantiate(engine, *parsed, importers, options);
     if (!instance) {
         engine.ClearScene();
         ZHLN::Log<ZHLN::LogSeverity::Error>("instantiate '{}': {}", path.string(), instance.error());
         return false;
+    }
+    if (fallbackResources != nullptr) {
+        *fallbackResources = std::move(instance->fallbackResources);
     }
     return true;
 }

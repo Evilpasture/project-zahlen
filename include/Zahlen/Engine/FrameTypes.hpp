@@ -6,7 +6,7 @@
 // Zahlen/Engine/FrameTypes.hpp
 //
 // Ambient per-frame scalar wrapper types shared between internal engine
-// systems (src/engine/Frame.hpp) and COM plugin systems (toolkit/ECS/).
+// systems (src/engine/Frame.hpp) and COM plugin systems (toolkit/Toolkit/ECS/).
 // Unlike raw float/uint64_t they cannot be confused with one another by
 // compile-time parameter resolvers.
 

@@ -13,7 +13,7 @@
 //
 // This library generates no geometry. There is no primitive spawn here and no
 // shape descriptor: a caller that wants a box builds the box's vertices
-// (<Geometry/GeometryPrimitives.hpp>), uploads the streams through
+// (<Toolkit/Geometry/GeometryPrimitives.hpp>), uploads the streams through
 // COM::IGraphicsDevice::UploadMesh, and composes the entity itself, exactly as
 // it would for an imported asset. What stays here is the cache and the prefab
 // instancer, which only ever copies what it was handed.

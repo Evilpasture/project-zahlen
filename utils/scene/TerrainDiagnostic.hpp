@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <FallbackScene/FallbackScene.hpp>
+#include <Toolkit/Graphics/ResourceScope.hpp>
 #include <Terrain/Terrain.hpp>
 #include <VFX/CombatFX.hpp>
 #include <VFX/Explosion.hpp>
@@ -36,6 +37,7 @@ struct TerrainDiagnostic {
     Explosion::System explosions;
     Terrain::System       terrain;
     CombatFX::System    combat;
+    ResourceScope       fallbackResources;
     bool                active     = false;
     bool                paused     = false;
     float               time       = 0;
@@ -57,8 +59,10 @@ struct TerrainDiagnostic {
             stone.material.baseColor = {.35f, .3f, .25f, 1};
             description.entities.push_back(stone);
         }
-        if (auto scene = Scene::Instantiate(engine, description, importers, {.buildBLAS = buildBLAS}); !scene)
+        auto scene = Scene::Instantiate(engine, description, importers, {.buildBLAS = buildBLAS});
+        if (!scene)
             return std::unexpected(TerrainDemoDetail::Refuse(scene.error(), AppError::SceneInitFailed, "scene instantiation"));
+        fallbackResources = std::move(scene->fallbackResources);
         lightning.Start(engine);
         if (auto ready = explosions.Start(engine); !ready)
             return std::unexpected(TerrainDemoDetail::Refuse(ready.error(), AppError::SceneInitFailed, "explosion system start"));
@@ -139,6 +143,7 @@ struct TerrainDiagnostic {
         explosions.Stop(engine);
         lightning.Stop(engine);
         terrain.Stop(engine);
+        fallbackResources.Reset();
         active = false;
     }
 };

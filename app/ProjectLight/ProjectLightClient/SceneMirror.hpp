@@ -24,7 +24,7 @@
 // an earlier one (a spawn needs the sampled pose) relies on that order and on
 // nothing else.
 
-#include <Graphics/ResourceScope.hpp>
+#include <Toolkit/SceneSpawn/SceneSpawn.hpp>
 #include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Replication/ReplicaState.hpp>
 #include <Replication/ReplicationComponents.hpp>
@@ -94,18 +94,11 @@ class SceneMirror {
 
     // Releases any fallback GPU resources when running without ISceneResourceCache.
     void ResetFallbackResources() noexcept {
-        _fallbackScope.Reset();
-        _fallbackShapes = {};
+        _spawner.Reset();
     }
 
-    struct FallbackShapeMesh {
-        MeshBuffers buffers {};
-        float       boundsRadius = 0.0f;
-    };
-
   private:
-    ResourceScope                     _fallbackScope {};
-    std::array<FallbackShapeMesh, 4>  _fallbackShapes {}; // box, sphere, cylinder, cone
+    SceneSpawner _spawner {};
 };
 
 } // namespace ZHLN::ProjectLight

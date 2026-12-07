@@ -3,7 +3,7 @@
 
 #pragma once
 
-// Geometry/GeometryPrimitives.hpp
+// Toolkit/Geometry/GeometryPrimitives.hpp
 //
 // The shapes a scene needs before any asset exists: a box to stand on, a
 // sphere to throw, a plane to catch shadows. They are *geometry*, generated on
@@ -19,11 +19,12 @@
 // decoded vertex data.
 //
 //     auto box = GeometryPrimitives::MakeBox({0.5f, 0.5f, 0.5f});
-//     auto id  = gfx.UploadMesh(SceneSpawn::Streams(box), /*buildBLAS=*/true);
+//     const auto buf = MeshUpload::Upload(gfx, MeshUpload::Streams::From(box.positions, box.indices, box.tangentFrames, box.surfaces), {.buildBLAS = true});
 //
-// The COM::SceneCache::MeshStreams that UploadMesh takes is spelled at the seam, in
-// <SceneSpawn/SceneSpawn.hpp>, so this header names no COM type and every
-// layer -- including the ones that may not cross the seam -- can include it.
+// The ZHLN::MeshStreams descriptor that MeshUpload::Upload takes is defined at
+// the COM seam (<Zahlen/COM/GraphicsTypes.hpp>), so this header names no COM
+// type and every layer -- including the ones that may not cross the seam -- can
+// include it.
 // That view points into the MeshData, so the MeshData must outlive the call.
 // Copy it into a mesh cache if you need it later; nothing here writes to a
 // global.

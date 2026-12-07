@@ -23,7 +23,7 @@
 #include <Zahlen/ConfigCli.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <SceneSpawn/SceneSpawn.hpp>
+#include <Toolkit/SceneSpawn/SceneSpawn.hpp>
 #include <Zahlen/Engine/Clock.hpp>
 #include <FileSystem/Paths.hpp>
 #include <UI/GUI.hpp>
@@ -243,9 +243,10 @@ auto main(int argc, char* argv[]) -> int {
 
     // Default studio sun + floor so any dropped model reads immediately.
     (void)ZHLN::Assets::EnsureSceneResourceCache(*engine);
-    (void)ZHLN::SceneSpawn::Visual(
-        ZHLN::SceneSpawn::CtxOf(*engine), ZHLN::PrimitiveRecipe::Plane(24.0f),
-        ZHLN::SceneSpawn::MeshOptions {}, ZHLN::MaterialConfig::Basic(ZHLN::FVec4 {0.22f, 0.24f, 0.28f, 1.0f})
+    ZHLN::SceneSpawner spawner(*engine);
+    spawner.Visual(
+        ZHLN::PrimitiveRecipe::Plane(24.0f), {},
+        ZHLN::MaterialConfig::Basic(ZHLN::FVec4 {0.22f, 0.24f, 0.28f, 1.0f})
     );
     engine->Entities()->Spawn(
         ZHLN::Components::SunTagComponent {},

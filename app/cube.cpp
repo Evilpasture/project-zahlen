@@ -1,27 +1,22 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include <Graphics/ResourceScope.hpp>
-#include <SceneSpawn/SceneSpawn.hpp>
+#include <Toolkit/SceneSpawn/SceneSpawn.hpp>
 #include <Zahlen/App.hpp>
 #include <Zahlen/COM/ISceneResourceCache.hpp>
 
 namespace {
 
 struct CubeLayer {
-    ZHLN::ResourceScope fallbackScope {};
+    ZHLN::SceneSpawner spawner {};
 
     void Start(ZHLN::IEngine& e) {
-        fallbackScope.Reset(e);
-        (void)ZHLN::SceneSpawn::Visual(
-            ZHLN::SceneSpawn::CtxOf(e), fallbackScope,
-            ZHLN::PrimitiveRecipe::Box(ZHLN::FVec3 {1.0f, 1.0f, 1.0f}),
-            ZHLN::SceneSpawn::MeshOptions {}, ZHLN::MaterialConfig::Basic()
-        );
+        spawner.Reset(e);
+        spawner.Visual(ZHLN::PrimitiveRecipe::Box(ZHLN::FVec3 {1.0f, 1.0f, 1.0f}));
     }
 
     void Stop(ZHLN::IEngine&) {
-        fallbackScope.Reset();
+        spawner.Reset();
     }
 };
 

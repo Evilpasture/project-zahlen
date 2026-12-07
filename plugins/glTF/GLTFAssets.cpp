@@ -4,7 +4,7 @@
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
-#include <Graphics/MeshUpload.hpp>
+#include <Toolkit/Graphics/MeshUpload.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <algorithm>
@@ -217,9 +217,9 @@ auto UploadImpl(
             streams,
             MeshUpload::Options {.buildBLAS = options.buildBLAS}
         );
-        if (!mesh.Valid())
+        if (!mesh.HasValue())
             return std::unexpected(ImportError::UploadFailed);
-        pending.meshes.push_back(mesh);
+        pending.meshes.push_back(mesh.Value());
         auto desc = p.material;
         for (const auto& binding: p.textures)
             BindMaterialSlotTexture(desc, binding.slot, textures[binding.imageIndex]);

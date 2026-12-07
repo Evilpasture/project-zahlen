@@ -20,14 +20,14 @@
 #include <Zahlen/Core/LogLevel.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <SceneSpawn/SceneSpawn.hpp>
+#include <Toolkit/SceneSpawn/SceneSpawn.hpp>
 #include <Zahlen/HostAssets.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Physics/PhysicsShapes.hpp>
 #include <Zahlen/Physics/PhysicsValues.hpp>
-#include <Geometry/GeometryPrimitives.hpp>
+#include <Toolkit/Geometry/GeometryPrimitives.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <algorithm>
 #include <array>
@@ -745,27 +745,24 @@ auto AddPointLight(IEngine& engine, const PointLightSetup& light) -> Entity {
 // sequence written once, header-only, for the callers that want it.
 namespace {
 
-auto SpawnOptions(Physics::Pose pose, DrawFlags flags, float cullRadius = -1.0f) -> SceneSpawn::MeshOptions {
-    return SceneSpawn::MeshOptions {.pose = pose, .flags = flags, .cullRadius = cullRadius};
+auto SpawnOptions(Physics::Pose pose, DrawFlags flags, float cullRadius = -1.0f) -> MeshOptions {
+    return MeshOptions {.pose = pose, .flags = flags, .cullRadius = cullRadius};
 }
 
-auto DefaultMaterial() -> MaterialConfig {
-    return MaterialConfig::Basic();
-}
-
-auto CachedSpawnCtx(IEngine& engine) -> SceneSpawn::Ctx {
-    const auto cache = Assets::EnsureSceneResourceCache(engine);
-    if (cache) {
-        return SceneSpawn::CtxOf(engine, *cache);
+// Returns a cache-backed SceneSpawner so temporary calls never upload into an
+// immediately-destroyed fallback ResourceScope.
+auto CachedSpawner(IEngine& engine) -> SceneSpawner {
+    if (const auto cache = Assets::EnsureSceneResourceCache(engine)) {
+        return SceneSpawner(engine, *cache);
     }
-    return SceneSpawn::CtxOf(engine);
+    return SceneSpawner {};
 }
 
 } // namespace
 
 auto AddFloor(IEngine& engine, float extent, FVec4 color) -> Entity {
-    return SceneSpawn::Visual(
-        CachedSpawnCtx(engine), PrimitiveRecipe::Plane(extent),
+    return CachedSpawner(engine).Visual(
+        PrimitiveRecipe::Plane(extent),
         SpawnOptions({}, DrawFlags::None), MaterialConfig::Basic(color)
     );
 }
@@ -781,8 +778,8 @@ auto AddFloor(
     // An explicit material ID wins over the colour: the caller named the
     // material, and a tint on top of it would be a second source of truth.
     (void)color;
-    return SceneSpawn::Visual(
-        CachedSpawnCtx(engine), PrimitiveRecipe::Plane(extent),
+    return CachedSpawner(engine).Visual(
+        PrimitiveRecipe::Plane(extent),
         SpawnOptions({.position = position, .rotation = rotation}, DrawFlags::None), material
     );
 }
@@ -794,8 +791,8 @@ auto AddFloor(
     float         roughness,
     float         metallic
 ) -> Entity {
-    return SceneSpawn::Visual(
-        CachedSpawnCtx(engine), PrimitiveRecipe::Plane(extent),
+    return CachedSpawner(engine).Visual(
+        PrimitiveRecipe::Plane(extent),
         SpawnOptions({}, DrawFlags::None), MaterialConfig::Basic(color, roughness, metallic)
     );
 }
@@ -811,16 +808,16 @@ auto AddPlane(
     DrawFlags     flags,
     FVec3         scale
 ) -> Entity {
-    return SceneSpawn::Visual(
-        CachedSpawnCtx(engine), PrimitiveRecipe::Plane(extent),
+    return CachedSpawner(engine).Visual(
+        PrimitiveRecipe::Plane(extent),
         SpawnOptions({.position = position, .rotation = rotation, .scale = scale}, flags),
         MaterialConfig::Basic(color, roughness, metallic)
     );
 }
 
 auto AddStaticFloor(IEngine& engine, float extent, FVec4 color) -> Entity {
-    return SceneSpawn::Static(
-        CachedSpawnCtx(engine), PrimitiveRecipe::Plane(extent), Physics::Plane {},
+    return CachedSpawner(engine).Static(
+        PrimitiveRecipe::Plane(extent),
         SpawnOptions({}, DrawFlags::None), MaterialConfig::Basic(color)
     );
 }
@@ -832,9 +829,9 @@ auto AddBox(
     Quat          rotation,
     DrawFlags     flags
 ) -> Entity {
-    return SceneSpawn::Visual(
-        CachedSpawnCtx(engine), PrimitiveRecipe::Box(halfExtents),
-        SpawnOptions({.position = position, .rotation = rotation}, flags), DefaultMaterial()
+    return CachedSpawner(engine).Visual(
+        PrimitiveRecipe::Box(halfExtents),
+        SpawnOptions({.position = position, .rotation = rotation}, flags)
     );
 }
 
@@ -846,8 +843,8 @@ auto AddBox(
     Quat          rotation,
     DrawFlags     flags
 ) -> Entity {
-    return SceneSpawn::Visual(
-        CachedSpawnCtx(engine), PrimitiveRecipe::Box(halfExtents),
+    return CachedSpawner(engine).Visual(
+        PrimitiveRecipe::Box(halfExtents),
         SpawnOptions({.position = position, .rotation = rotation}, flags), material
     );
 }
@@ -860,8 +857,8 @@ auto AddBox(
     Quat                       rotation,
     DrawFlags                  flags
 ) -> Entity {
-    return SceneSpawn::Visual(
-        CachedSpawnCtx(engine), PrimitiveRecipe::Box(halfExtents),
+    return CachedSpawner(engine).Visual(
+        PrimitiveRecipe::Box(halfExtents),
         SpawnOptions({.position = position, .rotation = rotation}, flags), material
     );
 }
@@ -876,8 +873,8 @@ auto AddColoredBox(
     Quat          rotation,
     DrawFlags     flags
 ) -> Entity {
-    return SceneSpawn::Visual(
-        CachedSpawnCtx(engine), PrimitiveRecipe::Box(halfExtents),
+    return CachedSpawner(engine).Visual(
+        PrimitiveRecipe::Box(halfExtents),
         SpawnOptions({.position = position, .rotation = rotation}, flags),
         MaterialConfig::Basic(color, roughness, metallic)
     );
@@ -890,8 +887,8 @@ auto AddStaticBox(
     FVec4         color,
     Quat          rotation
 ) -> Entity {
-    return SceneSpawn::Static(
-        CachedSpawnCtx(engine), PrimitiveRecipe::Box(halfExtents), Physics::Box {halfExtents},
+    return CachedSpawner(engine).Static(
+        PrimitiveRecipe::Box(halfExtents),
         SpawnOptions({.position = position, .rotation = rotation}, DrawFlags::None),
         MaterialConfig::Basic(color)
     );
@@ -903,9 +900,9 @@ auto AddDynamicBox(
     DVec3         position,
     Quat          rotation
 ) -> Entity {
-    return SceneSpawn::Dynamic(
-        CachedSpawnCtx(engine), PrimitiveRecipe::Box(halfExtents), Physics::Box {halfExtents},
-        SpawnOptions({.position = position, .rotation = rotation}, DrawFlags::None), DefaultMaterial()
+    return CachedSpawner(engine).Dynamic(
+        PrimitiveRecipe::Box(halfExtents),
+        SpawnOptions({.position = position, .rotation = rotation}, DrawFlags::None)
     );
 }
 
@@ -915,9 +912,9 @@ auto AddSphere(
     DVec3         position,
     DrawFlags     flags
 ) -> Entity {
-    return SceneSpawn::Visual(
-        CachedSpawnCtx(engine), PrimitiveRecipe::Sphere(radius),
-        SpawnOptions({.position = position}, flags), DefaultMaterial()
+    return CachedSpawner(engine).Visual(
+        PrimitiveRecipe::Sphere(radius),
+        SpawnOptions({.position = position}, flags)
     );
 }
 
@@ -928,8 +925,8 @@ auto AddSphere(
     MaterialID    material,
     DrawFlags     flags
 ) -> Entity {
-    return SceneSpawn::Visual(
-        CachedSpawnCtx(engine), PrimitiveRecipe::Sphere(radius),
+    return CachedSpawner(engine).Visual(
+        PrimitiveRecipe::Sphere(radius),
         SpawnOptions({.position = position}, flags), material
     );
 }
@@ -941,8 +938,8 @@ auto AddSphere(
     const MaterialConfig& material,
     DrawFlags                  flags
 ) -> Entity {
-    return SceneSpawn::Visual(
-        CachedSpawnCtx(engine), PrimitiveRecipe::Sphere(radius),
+    return CachedSpawner(engine).Visual(
+        PrimitiveRecipe::Sphere(radius),
         SpawnOptions({.position = position}, flags), material
     );
 }
@@ -1118,8 +1115,9 @@ auto UploadIndexedMesh(
     bool                                buildBLAS
 ) -> MeshBuffers {
     return MeshUpload::Upload(
-        gfx, MeshUpload::Streams::From(positions, indices, tangentFrames, surfaces), MeshUpload::Options {.buildBLAS = buildBLAS}
-    );
+               gfx, MeshUpload::Streams::From(positions, indices, tangentFrames, surfaces), MeshUpload::Options {.buildBLAS = buildBLAS}
+    )
+        .ValueOr(MeshBuffers {});
 }
 
 // The three shape uploads a suite borrows: the geometry comes from the CPU
@@ -1127,25 +1125,28 @@ auto UploadIndexedMesh(
 auto MakeBoxMesh(IGraphicsDevice& gfx, FVec3 halfExtents, bool buildBLAS) -> MeshBuffers {
     const auto mesh = GeometryPrimitives::MakeBox(halfExtents);
     return MeshUpload::Upload(
-        gfx, MeshUpload::Streams::From(mesh.positions, mesh.indices, mesh.tangentFrames, mesh.surfaces),
-        MeshUpload::Options {.buildBLAS = buildBLAS}
-    );
+               gfx, MeshUpload::Streams::From(mesh.positions, mesh.indices, mesh.tangentFrames, mesh.surfaces),
+               MeshUpload::Options {.buildBLAS = buildBLAS}
+    )
+        .ValueOr(MeshBuffers {});
 }
 
 auto MakePlaneMesh(IGraphicsDevice& gfx, float extent, bool buildBLAS) -> MeshBuffers {
     const auto mesh = GeometryPrimitives::MakePlane(extent);
     return MeshUpload::Upload(
-        gfx, MeshUpload::Streams::From(mesh.positions, mesh.indices, mesh.tangentFrames, mesh.surfaces),
-        MeshUpload::Options {.buildBLAS = buildBLAS}
-    );
+               gfx, MeshUpload::Streams::From(mesh.positions, mesh.indices, mesh.tangentFrames, mesh.surfaces),
+               MeshUpload::Options {.buildBLAS = buildBLAS}
+    )
+        .ValueOr(MeshBuffers {});
 }
 
 auto MakeConeMesh(IGraphicsDevice& gfx, float radius, float height, bool buildBLAS) -> MeshBuffers {
     const auto mesh = GeometryPrimitives::MakeCone(radius, height);
     return MeshUpload::Upload(
-        gfx, MeshUpload::Streams::From(mesh.positions, mesh.indices, mesh.tangentFrames, mesh.surfaces),
-        MeshUpload::Options {.buildBLAS = buildBLAS}
-    );
+               gfx, MeshUpload::Streams::From(mesh.positions, mesh.indices, mesh.tangentFrames, mesh.surfaces),
+               MeshUpload::Options {.buildBLAS = buildBLAS}
+    )
+        .ValueOr(MeshBuffers {});
 }
 
 auto AllocBuffer(
@@ -1172,11 +1173,11 @@ auto MakeBuffer(
 }
 
 auto UploadMesh(
-    IGraphicsDevice&         gfx,
-    const MeshUpload::Streams&    streams,
-    bool                          buildBLAS
+    IGraphicsDevice&           gfx,
+    const MeshUpload::Streams& streams,
+    bool                       buildBLAS
 ) -> MeshBuffers {
-    return MeshUpload::Upload(gfx, streams, MeshUpload::Options {.buildBLAS = buildBLAS});
+    return MeshUpload::Upload(gfx, streams, MeshUpload::Options {.buildBLAS = buildBLAS}).ValueOr(MeshBuffers {});
 }
 
 auto AddStaticBoxBody(

@@ -25,8 +25,7 @@
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Graphics/ResourceScope.hpp>
-#include <SceneSpawn/SceneSpawn.hpp>
+#include <Toolkit/SceneSpawn/SceneSpawn.hpp>
 #include <FileSystem/Paths.hpp>
 #include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/Math/Angles.hpp>
@@ -109,16 +108,13 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
         engine.Graphics()->ApplySettings(env);
 
         // Deduplicate via ISceneResourceCache when the optional assets plugin
-        // is active; otherwise keep explicit ownership inside _fallbackScope.
-        _fallbackScope.Reset(engine);
-        _fallbackBoxBuffers  = {};
-        _fallbackShotBuffers = {};
-        (void)ZHLN::SceneSpawn::Static(
-            ZHLN::SceneSpawn::CtxOf(engine), _fallbackScope, ZHLN::PrimitiveRecipe::Plane(30.0f),
-            ZHLN::Physics::Plane {}, ZHLN::SceneSpawn::MeshOptions {},
+        // is active, or inside _spawner's generation-aware fallback cache otherwise.
+        _spawner.Reset(engine);
+        _spawner.Static(
+            ZHLN::PrimitiveRecipe::Plane(30.0f), {},
             ZHLN::MaterialConfig::Basic(ZHLN::FVec4 {0.25f, 0.29f, 0.34f, 1.0f})
         );
-        SpawnCubeGrid(engine);
+        SpawnCubeGrid();
         SpawnLights(engine, state.lampPos);
 
         std::println(stderr, "[Sandbox] F: launch a cube | R: reset view | Esc: quit. With freecam plugin: WASD fly, RMB look, Shift sprint.");
@@ -153,10 +149,8 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
     }
 
     void OnStop(ZHLN::IEngine&) override {
-        _fallbackScope.Reset();
-        _fallbackBoxBuffers  = {};
-        _fallbackShotBuffers = {};
-        _lamp                = ZHLN::Entity {};
+        _spawner.Reset();
+        _lamp = ZHLN::Entity {};
     }
 
     // Deliberately empty. The layer already logs the same Failure on its own
@@ -186,29 +180,12 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
         }
         const float yaw     = camera->camera.yaw.ToRadians().value;
         const float pitch   = camera->camera.pitch.ToRadians().value;
-        const FVec3 forward = FVec3 {std::cos(yaw) * std::cos(pitch), std::sin(pitch), std::sin(yaw) * std::cos(pitch)}.Normalized();
-        const auto   scene      = ZHLN::SceneSpawn::CtxOf(engine);
-        const auto   shotRecipe = ZHLN::PrimitiveRecipe::Box(FVec3 {0.30f, 0.30f, 0.30f});
-        const auto   shotOpts   = ZHLN::SceneSpawn::MeshOptions {.pose = {.position = (camera->camera.position + forward * 2.0f).Cast<double>()}};
-        const auto   shotMatCfg = ZHLN::MaterialConfig::Basic(FVec4 {1.0f, 0.75f, 0.28f, 1.0f});
-        ZHLN::Entity cube {};
-        if (scene.cache) {
-            cube = ZHLN::SceneSpawn::Dynamic(scene, shotRecipe, ZHLN::Physics::Box {FVec3 {0.30f, 0.30f, 0.30f}}, shotOpts, shotMatCfg);
-        } else {
-            if (!_fallbackShotBuffers.Valid() || !_fallbackScope.MatchesDevice()) {
-                if (!_fallbackScope.MatchesDevice()) {
-                    _fallbackScope.Reset(engine);
-                    _fallbackBoxBuffers = {};
-                }
-                const auto shotGeom  = ZHLN::SceneSpawn::BuildGeometry(shotRecipe);
-                _fallbackShotRadius  = shotGeom.BoundsRadius();
-                _fallbackShotBuffers = ZHLN::SceneSpawn::Upload(scene, _fallbackScope, shotGeom, false);
-            }
-            const auto mat = ZHLN::SceneSpawn::EnsureMaterial(scene, _fallbackScope, shotMatCfg);
-            cube = ZHLN::SceneSpawn::Dynamic(
-                scene, _fallbackShotBuffers, _fallbackShotRadius, ZHLN::Physics::Box {FVec3 {0.30f, 0.30f, 0.30f}}, shotOpts, mat
-            );
-        }
+        const FVec3        forward = FVec3 {std::cos(yaw) * std::cos(pitch), std::sin(pitch), std::sin(yaw) * std::cos(pitch)}.Normalized();
+        const ZHLN::Entity cube    = _spawner.Dynamic(
+            ZHLN::PrimitiveRecipe::Box(FVec3 {0.30f, 0.30f, 0.30f}),
+            {.pose = {.position = (camera->camera.position + forward * 2.0f).Cast<double>()}},
+            ZHLN::MaterialConfig::Basic(FVec4 {1.0f, 0.75f, 0.28f, 1.0f})
+        );
         if (!cube.IsValid()) {
             return;
         }
@@ -222,33 +199,22 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
         }
     }
 
-    void SpawnCubeGrid(ZHLN::IEngine& engine) {
+    void SpawnCubeGrid() {
         uint32_t   rng    = _launch->seed;
         const auto jitter = [&rng]() -> float {
             rng = rng * 1664525u + 1013904223u;
             return (static_cast<float>(rng >> 24) / 255.0f - 0.5f) * 0.6f;
         };
-        const auto scene     = ZHLN::SceneSpawn::CtxOf(engine);
         const auto boxRecipe = ZHLN::PrimitiveRecipe::Box(FVec3 {0.55f, 0.55f, 0.55f});
-        if (!scene.cache && _launch->cubes > 0) {
-            const auto boxGeom  = ZHLN::SceneSpawn::BuildGeometry(boxRecipe);
-            _fallbackBoxRadius  = boxGeom.BoundsRadius();
-            _fallbackBoxBuffers = ZHLN::SceneSpawn::Upload(scene, _fallbackScope, boxGeom, false);
-        }
         for (uint32_t i = 0; i < _launch->cubes; ++i) {
             const double x      = (static_cast<double>(i % 8) - 2.0) * 1.65 + (_launch->seed != 0 ? static_cast<double>(jitter()) : 0.0);
             const double z      = (static_cast<double>(i / 8) * 1.65) + (_launch->seed != 0 ? static_cast<double>(jitter()) : 0.0);
             const float  stripe = static_cast<float>(i % 5);
-            const auto   matCfg = ZHLN::MaterialConfig::Basic(FVec4 {0.35f + stripe * 0.10f, 0.6f, 0.9f - stripe * 0.10f, 1.0f});
-            const auto   opts   = ZHLN::SceneSpawn::MeshOptions {.pose = {.position = {x, 2.5 + static_cast<double>(stripe) * 0.35, z}}};
-            if (scene.cache) {
-                (void)ZHLN::SceneSpawn::Dynamic(scene, boxRecipe, ZHLN::Physics::Box {FVec3 {0.55f, 0.55f, 0.55f}}, opts, matCfg);
-            } else {
-                const auto mat = ZHLN::SceneSpawn::EnsureMaterial(scene, _fallbackScope, matCfg);
-                (void)ZHLN::SceneSpawn::Dynamic(
-                    scene, _fallbackBoxBuffers, _fallbackBoxRadius, ZHLN::Physics::Box {FVec3 {0.55f, 0.55f, 0.55f}}, opts, mat
-                );
-            }
+            _spawner.Dynamic(
+                boxRecipe,
+                {.pose = {.position = {x, 2.5 + static_cast<double>(stripe) * 0.35, z}}},
+                ZHLN::MaterialConfig::Basic(FVec4 {0.35f + stripe * 0.10f, 0.6f, 0.9f - stripe * 0.10f, 1.0f})
+            );
         }
     }
 
@@ -274,11 +240,7 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
 
     const GameLaunchConfig* _launch = nullptr;
     ZHLN::Entity            _lamp {};
-    ZHLN::ResourceScope     _fallbackScope {};
-    ZHLN::MeshBuffers       _fallbackBoxBuffers {};
-    float                   _fallbackBoxRadius = 0.0f;
-    ZHLN::MeshBuffers       _fallbackShotBuffers {};
-    float                   _fallbackShotRadius = 0.0f;
+    ZHLN::SceneSpawner      _spawner {};
 };
 
 } // namespace

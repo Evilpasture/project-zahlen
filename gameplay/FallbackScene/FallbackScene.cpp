@@ -114,6 +114,7 @@ auto DefaultPreset::IsActive() const noexcept -> bool {
 }
 
 void DefaultPreset::ClearFallback() noexcept {
+    _fallbackResources.Reset();
     _active     = false;
     _owner      = {};
     _emblem     = Entity {};
@@ -140,7 +141,7 @@ void DefaultPreset::BuildFallbackScene(IEngine& engine, IAssetImporters& importe
     auto description = FallbackScene();
     if (!options.buildBLAS)
         description.environment.enableRTR = false;
-    const auto instance = Scene::Instantiate(engine, description, importers, options);
+    auto instance = Scene::Instantiate(engine, description, importers, options);
     if (!instance) {
         // Reaching here means a material could not be created or a prefab did
         // not resolve -- the description itself is compiled in, so there is
@@ -150,6 +151,7 @@ void DefaultPreset::BuildFallbackScene(IEngine& engine, IAssetImporters& importe
         // nothing.
         ZHLN::Log(engine.Logger(), "fallback scene rejected: {}", instance.error());
     } else {
+        _fallbackResources = std::move(instance->fallbackResources);
         if (instance->entities.size() > kEmblemIndex) {
             _emblem = instance->entities[kEmblemIndex];
         }
