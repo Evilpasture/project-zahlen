@@ -12,7 +12,7 @@ namespace ZHLN::Test::Headless {
 inline void InstallTargetCameraRig(ZHLN::IEngine& engine) {
     engine.ClearScene();
     auto&      camReg    = *engine.Entities();
-    const auto camEntity = camReg.SingletonEntity<ZHLN::Components::MainCameraTagComponent>();
+    const auto camEntity = camReg.UniqueEntity<ZHLN::Components::MainCameraTagComponent>();
     if (camEntity) camReg.Patch<ZHLN::Components::CameraComponent>(*camEntity, [](ZHLN::Components::CameraComponent& c) { c.camera = ZHLN::Camera {}; });
     SetPreTickHook(+[](ZHLN::IEngine& eng, float dt) { ZHLN::CameraRig::Step(eng, dt); });
 }

@@ -463,8 +463,8 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
 
     // Ensure a main camera entity exists in the world, creating one when a
     // caller despawned it before instantiating this description.
-    const auto   camera       = entities.SingletonEntity<Components::MainCameraTagComponent>();
-    ZHLN::Entity cameraEntity = camera.HasValue() ? camera.Value() : ZHLN::Entity {};
+    const auto   existingCameras = entities.EntitiesWith<Components::MainCameraTagComponent>();
+    ZHLN::Entity cameraEntity    = existingCameras.empty() ? ZHLN::Entity {} : existingCameras.front();
     if (cameraEntity == ZHLN::Entity {}) {
         cameraEntity  = entities.Spawn(Components::MainCameraTagComponent {}, Components::CameraComponent {});
         spawnedCamera = cameraEntity;
@@ -560,7 +560,7 @@ auto Extract(IEngine& engine) -> Document {
     if (entities == nullptr || graphics == nullptr) {
         return {};
     }
-    const auto  mainCamera = entities->SingletonEntity<Components::MainCameraTagComponent>();
+    const auto  mainCamera = entities->UniqueEntity<Components::MainCameraTagComponent>();
     const auto* cam        = mainCamera.HasValue() ? entities->Get<Components::CameraComponent>(mainCamera.Value()) : nullptr;
     return Extract(
         cam ? cam->camera : ZHLN::Camera {}, graphics->Settings(), *entities,

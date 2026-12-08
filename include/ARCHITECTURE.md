@@ -419,7 +419,7 @@ defines its own:
 domains; the `ZHLN::Components::` names are unchanged. A component's COM identity is its canonical type
 name, so it carries the declaring struct: `CameraComponent` is published as
 `ZHLN::RenderComponents::CameraComponent`, not `ZHLN::Components::CameraComponent`.
-Look components up through the typed `IEntities::SingletonEntity<T>()`/`Get<T>()`
+Look components up through the typed `IEntities::UniqueEntity<T>()`/`Get<T>()`
 overloads, which derive that name from the type, rather than comparing strings. Light-bake vocabulary
 (`ShapeKind`, the bake-ownership bits) sits in `Render/SceneValues.hpp` so a
 cooking tool can include the values without the components.
@@ -636,7 +636,7 @@ updateGraph.AddSystem<&MoveUp>();
 parameter from `SystemContext`, builds a direct invocation thunk, and infers
 component dependencies from the query: `const T`/`const T&` reads, `T`/`T&`
 writes. `Query::ForEach` iterates the intersection; `Get`, `Entities`, `Raw`,
-`Patch`, and `GetSingleton` support optional lookups/independent passes but
+`Patch`, and `Unique` support optional lookups/independent passes but
 only for declared families. Queries can be projected to a read-only subset.
 Declare `Registry&` explicitly when making structural ECS changes or calling
 an existing callback that may do so; it conservatively conflicts with all
@@ -746,7 +746,7 @@ replacement is chosen by semantics rather than by a blanket naming rule.
 | capability | shape | why |
 | :--- | :--- | :--- |
 | frame schedule | `Steps() const noexcept -> std::span<const FrameStep>` | read-only view of the core composed order built by internal `SystemWiring` against core anchor names; external callers schedule work through `IAppLayer` callbacks. |
-| entity lifecycle | `Entities() -> IEntities*` (`Zahlen/COM/IEntities.hpp`) | `Despawn` marks `PendingDestroy` so `SceneCleanup` releases Jolt bodies, miniaudio voices, and GPU buffers and notifies `IEntityLifecycle` listeners; `Attach` and `Detach` route replacements through ECS component retirement policies. `Get` and `GetSingleton` return read-only `Optional<const T&>`. |
+| entity lifecycle | `Entities() -> IEntities*` (`Zahlen/COM/IEntities.hpp`) | `Despawn` marks `PendingDestroy` so `SceneCleanup` releases Jolt bodies, miniaudio voices, and GPU buffers and notifies `IEntityLifecycle` listeners; `Attach` and `Detach` route replacements through ECS component retirement policies. `Get` and `Unique` return mutable `T*` pointers (`Unique` returns `nullptr` when zero or multiple entities own `T`). |
 | in-frame mutations | `Commands() -> ECS::EntityCommandBuffer&` | systems declare `ECS::EntityCommandBuffer&` in their signature and `SystemGraph` resolves it from `carrier.ecb`; external frame steps record into the same ECB. Playback is `MainECBPlayback`, immediately followed by `SceneCleanup`. Synchronous creation/destruction inside `Tick` is prohibited. |
 | skinning / articulation | no public accessor | simulation-to-render pose uploads and the articulation solver are engine-internal. |
 
@@ -918,7 +918,7 @@ carries one unified set of type-erased operations (`IsEngineComponent`, `Attach`
 `Get`, `Detach`, `ListEntitiesWith`, `Slice`) keyed on a component's canonical type
 name (whose 64-bit hash matches `Reflect::TypeKey<T>()`) and recursive leaf
 `LayoutHash<T>()`, and `IEntities` rebuilds the typed API (`Attach<T>`,
-`Get<T>`, `Detach<T>`, `EntitiesWith<T>`, `SingletonEntity<T>`) from inline
+`Get<T>`, `Detach<T>`, `EntitiesWith<T>`, `UniqueEntity<T>`) from inline
 templates that compile in the consumer's own TU. Every fixed-layout struct in
 `ZHLN::Components` is published directly to its typed ECS slot via
 `Registry::SetPolicy<T>` (releasing owned Jolt/audio/GPU handles via

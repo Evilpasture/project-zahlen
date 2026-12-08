@@ -220,7 +220,7 @@ void Step(IEngine& engine, float dt) {
     if (!std::isfinite(dt) || dt <= 0)
         return;
     auto&      entities = *engine.Entities();
-    const auto main     = entities.SingletonEntity<Components::MainCameraTagComponent>();
+    const auto main     = entities.UniqueEntity<Components::MainCameraTagComponent>();
     if (!main.HasValue())
         return;
     const auto* camera = entities.Get<Components::CameraComponent>(main.Value());

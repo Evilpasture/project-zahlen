@@ -147,7 +147,7 @@ void PrepareEngineForTest(ZHLN::IEngine& engine) {
 
     // 4. Reset the main camera framing to defaults.
     auto& camReg = *engine.Entities();
-    const auto camEntity = camReg.SingletonEntity<ZHLN::Components::MainCameraTagComponent>().ValueOr(ZHLN::Entity {});
+    const auto camEntity = camReg.UniqueEntity<ZHLN::Components::MainCameraTagComponent>().ValueOr(ZHLN::Entity {});
     camReg.Patch<ZHLN::Components::CameraComponent>(camEntity, [](ZHLN::Components::CameraComponent& c) { c.camera = ZHLN::Camera {}; });
     engine.State()->ResetCullingStats();
 }
@@ -218,7 +218,7 @@ auto RunGeometryTest(ZHLN::IEngine& engine, ZHLN::ValidationMode mode) -> std::e
     ZHLN::Test::BenchmarkTimer timer;
     for (uint32_t f = 0; f < kFrames; ++f) {
         float angle = static_cast<float>(f) * 0.05f;
-        reg.PatchSingleton<ZHLN::Components::CameraComponent>([angle](auto& c) {
+        reg.PatchUnique<ZHLN::Components::CameraComponent>([angle](auto& c) {
             c.camera.position = ZHLN::FVec3 {std::sin(angle) * 50.0f, 25.0f, std::cos(angle) * 50.0f};
             c.camera.yaw      = ZHLN::RadF{std::atan2(-c.camera.position.z, -c.camera.position.x)}.ToDegrees();
         });
@@ -844,7 +844,7 @@ auto RunGrandMasterTest(ZHLN::IEngine& engine, ZHLN::ValidationMode mode) -> std
                      .P99Limit(50.0)
                      .Run([&](uint32_t f) {
                          float t = static_cast<float>(f) * 0.035f;
-                         reg.PatchSingleton<ZHLN::Components::CameraComponent>([t](auto& c) {
+                         reg.PatchUnique<ZHLN::Components::CameraComponent>([t](auto& c) {
                              c.camera.position = ZHLN::FVec3 {std::sin(t) * 45.0f, 18.0f + std::sin(t * 1.5f) * 6.0f, std::cos(t) * 45.0f};
                              c.camera.yaw      = ZHLN::RadF{std::atan2(-c.camera.position.z, -c.camera.position.x)}.ToDegrees();
                              c.camera.pitch    = ZHLN::DegF{-18.0f + std::sin(t * 2.0f) * 4.0f};

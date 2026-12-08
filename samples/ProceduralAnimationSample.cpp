@@ -251,7 +251,7 @@ void SetFirstPersonMode(ZHLN::IEngine& engine, ZHLN::Entity player, FirstPersonV
         if (!targetCamera) {
             return;
         }
-        auto cameraComp = entities.GetSingleton<ZHLN::Components::CameraComponent>();
+        auto cameraComp = entities.Unique<ZHLN::Components::CameraComponent>();
         if (!cameraComp) {
             return; // Nothing to save and nothing to pose for third person.
         }
@@ -266,7 +266,7 @@ void SetFirstPersonMode(ZHLN::IEngine& engine, ZHLN::Entity player, FirstPersonV
             state.lookAtWeightSaved       = true;
             lookAt.weight                 = 0.0f;
         });
-        entities.PatchSingleton<ZHLN::Components::CameraComponent>([](auto& cc) {
+        entities.PatchUnique<ZHLN::Components::CameraComponent>([](auto& cc) {
             cc.camera.fov   = ZHLN::DegF{75.0f};
             cc.camera.nearZ = 0.03f;
         });
@@ -276,7 +276,7 @@ void SetFirstPersonMode(ZHLN::IEngine& engine, ZHLN::Entity player, FirstPersonV
         if (!entities.Patch<ZHLN::CameraRig::TargetComponent>(state.cameraEntity, [&](auto& targetCamera) { targetCamera = restored; })) {
             entities.AttachMany(state.cameraEntity, std::move(restored));
         }
-        entities.PatchSingleton<ZHLN::Components::CameraComponent>([&](auto& cameraComp) {
+        entities.PatchUnique<ZHLN::Components::CameraComponent>([&](auto& cameraComp) {
             cameraComp.camera.yaw   = ZHLN::DegF{state.thirdPersonCamera.yaw};
             cameraComp.camera.pitch = ZHLN::DegF{state.thirdPersonCamera.pitch};
             cameraComp.camera.fov   = ZHLN::DegF{state.thirdPersonCamera.fov};
@@ -811,7 +811,7 @@ auto main(int argc, char* argv[]) -> int {
                 viewState.lookYawOffset   = std::clamp(viewState.lookYawOffset + look.x * 0.15f, -80.0f, 80.0f);
                 viewState.lookPitchOffset = std::clamp(viewState.lookPitchOffset - look.y * 0.15f, -70.0f, 70.0f);
             } else {
-                entities.PatchSingleton<ZHLN::Components::CameraComponent>([&](auto& cameraComp) {
+                entities.PatchUnique<ZHLN::Components::CameraComponent>([&](auto& cameraComp) {
                     cameraComp.camera.yaw += ZHLN::DegF{look.x * 0.15f};
                     cameraComp.camera.pitch = std::clamp(cameraComp.camera.pitch - ZHLN::DegF{look.y * 0.15f}, ZHLN::DegF{-85.0f}, ZHLN::DegF{85.0f});
                 });

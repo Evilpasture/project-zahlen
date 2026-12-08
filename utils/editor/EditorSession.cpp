@@ -213,7 +213,7 @@ auto Session::Start(IEngine& engine, bool buildBLAS) -> std::expected<void, Sess
     _buildBLAS        = buildBLAS;
     _previousViewport = engine.Graphics()->Viewport();
     _spawner.Reset(engine);
-    auto camera       = engine.Entities()->SingletonEntity<Components::MainCameraTagComponent>();
+    auto camera       = engine.Entities()->UniqueEntity<Components::MainCameraTagComponent>();
     if (!camera.HasValue() || !engine.Entities()->Get<Components::CameraComponent>(camera.Value()))
         return std::unexpected(SessionFailure::Of(SessionError::MissingCamera));
     if (auto ready = RefreshPrimitives(engine); !ready)
@@ -316,7 +316,7 @@ auto Session::Frame(IEngine& engine, HostUI& hostUI, float dt) -> std::expected<
     const HostInputInfo input = engine.ReadHostInput(engine.PrimaryWindow(), false);
     auto& entities     = *engine.Entities();
     auto& gui          = hostUI.Context();
-    auto  cameraEntity = entities.SingletonEntity<Components::MainCameraTagComponent>();
+    auto  cameraEntity = entities.UniqueEntity<Components::MainCameraTagComponent>();
     auto* cc           = cameraEntity.HasValue() ? entities.Get<Components::CameraComponent>(cameraEntity.Value()) : nullptr;
     if (!cc)
         return std::unexpected(SessionFailure::Of(SessionError::MissingCamera));

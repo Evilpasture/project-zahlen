@@ -670,7 +670,7 @@ struct MeshShaderTestSuite {
                     closeupPos = {0.0f, 0.0f, 0.60f};
                     ZHLN::Test::Scene::AddBox(engine, {0.5f, 0.5f, 0.5f});
                 }
-                const bool camOk = engine.Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([closeupPos](auto& c) {
+                const bool camOk = engine.Entities()->PatchUnique<ZHLN::Components::CameraComponent>([closeupPos](auto& c) {
                     auto& cam = c.camera;
                     cam.yaw = ZHLN::DegF{-90.0f};
                     cam.pitch = ZHLN::DegF{0.0f};

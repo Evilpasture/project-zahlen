@@ -13,7 +13,7 @@ namespace ZHLN::FreeCam {
 struct HostFreeCamOptOutComponent {};
 namespace {
 auto MainCamera(IEntities& entities) -> Entity {
-    const auto camera = entities.SingletonEntity<Components::MainCameraTagComponent>();
+    const auto camera = entities.UniqueEntity<Components::MainCameraTagComponent>();
     return camera.HasValue() ? camera.Value() : Entity {};
 }
 }

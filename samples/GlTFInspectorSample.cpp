@@ -145,7 +145,7 @@ struct InspectorState {
         } else {
             ents.Patch<ZHLN::Components::TransformComponent>(orbitPivot, [&](auto& t) { t.position = center; });
         }
-        const auto camOpt = ents.SingletonEntity<ZHLN::Components::MainCameraTagComponent>();
+        const auto camOpt = ents.UniqueEntity<ZHLN::Components::MainCameraTagComponent>();
         const ZHLN::Entity cam = camOpt.HasValue() ? camOpt.Value() : ZHLN::Entity{};
         if (cam != ZHLN::Entity {}) {
             ZHLN::CameraRig::TargetComponent rig {};

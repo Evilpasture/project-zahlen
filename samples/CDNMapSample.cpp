@@ -167,7 +167,7 @@ auto main(int argc, char* argv[]) -> int {
             }
         );
 
-        const ZHLN::Entity camera = entities.SingletonEntity<ZHLN::Components::MainCameraTagComponent>().ValueOr(ZHLN::Entity {});
+        const ZHLN::Entity camera = entities.UniqueEntity<ZHLN::Components::MainCameraTagComponent>().ValueOr(ZHLN::Entity {});
         if (camera != ZHLN::Entity {}) {
             const FVec3 eye   = center + FVec3(radius * 0.9f, std::max(radius * 0.35f, 8.0f), radius * 0.9f);
             const FVec3 dir   = (center - eye).Normalized();

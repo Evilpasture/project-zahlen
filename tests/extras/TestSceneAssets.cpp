@@ -133,7 +133,7 @@ struct SceneAssetsSuite {
                  .pinned           = true,
                  .baked            = Scene::kBakeOwnsDiffuse}
             );
-            const auto oldCamera = engine->Entities()->SingletonEntity<Components::MainCameraTagComponent>();
+            const auto oldCamera = engine->Entities()->UniqueEntity<Components::MainCameraTagComponent>();
             if (oldCamera.HasValue())
                 engine->Entities()->Detach<Components::MainCameraTagComponent>(oldCamera.Value());
             auto instance = Scene::Instantiate(*engine.Get(), doc, host, {.buildBLAS = false});

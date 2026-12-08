@@ -20,9 +20,9 @@ void AudioSystem(
         const Components::TransformComponent,
         Components::AudioSourceComponent&
     >                                             query,
-    ZHLN::Optional<AudioContext&>                 audio,
-    ECS::Query<const Components::CameraComponent> cameraQuery,
-    FrameDt                                       dt
+    ZHLN::Optional<AudioContext&>                                                      audio,
+    ECS::Query<const Components::CameraComponent, const Components::MainCameraTagComponent> cameraQuery,
+    FrameDt                                                                            dt
 );
 
 } // namespace ZHLN

@@ -10,6 +10,7 @@
 #include "InputContext.hpp"
 #include "KernelSession.hpp"
 #include "Platform.hpp"
+#include "PrimaryCamera.hpp"
 #include "RenderSystem.hpp"
 #include "SceneCleanupSystem.hpp"
 #include "SystemWiring.hpp"
@@ -144,10 +145,10 @@ void Engine::TraceDiagnostics() const noexcept {
 
     writeSection("CAMERA DEEP");
     auto&      world   = *_impl->world;
-    const auto camComp = world.GetRegistry().GetSingleton<Components::CameraComponent>();
+    const auto primary = ResolvePrimaryCamera(world.GetRegistry());
 
-    if (camComp) {
-        const Camera& cam     = camComp->camera;
+    if (primary) {
+        const Camera& cam     = primary->component->camera;
         auto          cam_pos = ZHLN::Format("  Position:  ({}, {}, {})\n", cam.position.x, cam.position.y, cam.position.z);
         auto          cam_dir = ZHLN::Format("  Direction: Yaw: {}, Pitch: {}\n", cam.yaw.value, cam.pitch.value);
         Diagnostics::WriteDiagnosticError(cam_pos.string_view());
@@ -158,8 +159,8 @@ void Engine::TraceDiagnostics() const noexcept {
 
     Frustum    f {};
     const bool frozen = CullingStatsSnapshot().FreezeFrustum;
-    if (camComp) {
-        f.Update(frozen ? camComp->frozenViewProj : camComp->unjitteredViewProj);
+    if (primary) {
+        f.Update(frozen ? primary->component->frozenViewProj : primary->component->unjitteredViewProj);
     }
     auto        frust_hdr = ZHLN::Format("\n{}--- FRUSTUM PLANE EQUATIONS (SIMD DECODED) ---{}\n", Color::Cyan, Color::Reset);
     const char* names[]   = {"Left  ", "Right ", "Top   ", "Bottom", "Near  ", "Far   "};

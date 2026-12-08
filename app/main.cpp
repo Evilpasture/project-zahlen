@@ -116,7 +116,7 @@ struct SandboxGame {
             engine.RequestClose();
             return;
         }
-        const auto camera = reg.GetSingleton<ZHLN::Components::CameraComponent>();
+        const auto camera = reg.Unique<ZHLN::Components::CameraComponent>();
         if (!camera) {
             return;
         }

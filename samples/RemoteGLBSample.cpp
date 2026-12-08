@@ -889,7 +889,7 @@ void UpdateOrbit(OrbitCamera& orbit, const ZHLN::IActionContext& input, float dt
 }
 
 void ApplyOrbit(ZHLN::IEngine& engine, const OrbitCamera& orbit, const Subject& subject) {
-    if (const auto _cam = engine.Entities()->SingletonEntity<ZHLN::Components::MainCameraTagComponent>(); _cam.HasValue()) engine.Entities()->Patch<ZHLN::Components::CameraComponent>(_cam.Value(), [&](auto& cameraComp) {
+    if (const auto _cam = engine.Entities()->UniqueEntity<ZHLN::Components::MainCameraTagComponent>(); _cam.HasValue()) engine.Entities()->Patch<ZHLN::Components::CameraComponent>(_cam.Value(), [&](auto& cameraComp) {
         ZHLN::Camera& camera = cameraComp.camera;
         camera.position      = orbit.target - (OrbitDirection(orbit.yaw, orbit.pitch) * orbit.distance);
         camera.yaw           = ZHLN::DegF{orbit.yaw};

@@ -154,7 +154,7 @@ struct RenderPipelinesTestSuite {
             auto&      reg    = *engine->Entities();
             auto&      rc     = *engine->Graphics();
             const auto box    = ZHLN::Test::Scene::AddBox(*engine, {1.0f, 1.0f, 1.0f}, {0, 3, 0});
-            auto camera = reg.GetSingleton<ZHLN::Components::CameraComponent>();
+            auto camera = reg.Unique<ZHLN::Components::CameraComponent>();
             auto mesh   = reg.Get<ZHLN::Components::MeshComponent>(box);
             if (!ZHLN::Test::ExpectTrue(camera && mesh)) return {};
             const auto ownerMesh = mesh->buffers;

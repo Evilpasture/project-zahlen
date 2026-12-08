@@ -875,7 +875,7 @@ struct ZHLN_ANNOTATION(ZHLN::Test::Priority<100> {}) ZHLN_ANNOTATION(ZHLN::Test:
                 constexpr float    kSweepAmplitude = 30.0f;
                 constexpr uint32_t kSweepSample   = 8;
 
-                if (!ZHLN::Test::ExpectTrue((eng.Entities()->GetSingleton<ZHLN::Components::CameraComponent>() != nullptr))) {
+                if (!ZHLN::Test::ExpectTrue((eng.Entities()->Unique<ZHLN::Components::CameraComponent>() != nullptr))) {
                     return false;
                 }
                 bool popped = false;

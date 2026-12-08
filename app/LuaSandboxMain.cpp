@@ -163,9 +163,9 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
 
   private:
     void ResetCamera(ZHLN::IEngine& engine) {
-        // PatchSingleton is the whole lookup: the sandbox has exactly one
-        // camera, and a nil patch result just means there is none yet.
-        engine.Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& cameraComponent) {
+        // PatchUnique is the whole lookup: the sandbox has exactly one
+        // camera, and a false patch result means zero or multiple exist.
+        engine.Entities()->PatchUnique<ZHLN::Components::CameraComponent>([](auto& cameraComponent) {
             cameraComponent.camera.position = kCameraPosition;
             cameraComponent.camera.yaw      = ZHLN::DegF {kCameraYawDeg};
             cameraComponent.camera.pitch    = ZHLN::DegF {kCameraPitchDeg};
@@ -173,8 +173,8 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
     }
 
     void SpawnLaunchedCube(ZHLN::IEngine& engine, float launchSpeed) {
-        auto& reg  = *engine.Entities();
-        auto* camera = reg.GetSingleton<ZHLN::Components::CameraComponent>();
+        auto& reg    = *engine.Entities();
+        auto* camera = reg.Unique<ZHLN::Components::CameraComponent>();
         if (camera == nullptr) {
             return;
         }

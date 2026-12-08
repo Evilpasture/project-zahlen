@@ -6,6 +6,7 @@
 #include "../KernelSession.hpp"
 #include "CullingSystem.hpp"
 #include "LightingSystem.hpp"
+#include "PrimaryCamera.hpp"
 #include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Core/Defer.hpp>
@@ -86,18 +87,9 @@ constexpr uint64_t kFrameClockMask = 0xFFFFFFull;
 // The simulation description stays in ECS; only a stable emitter identity crosses
 // the API. Persistent particle buffers are private to the RenderContext.
 using ParticleSubmitQuery =
-    ECS::Query<const Components::CameraComponent, const Components::ParticleEmitterComponent, const Components::MeshParticleEmitterComponent>;
+    ECS::Query<const Components::ParticleEmitterComponent, const Components::MeshParticleEmitterComponent>;
 
-void SubmitParticleEmitters(ParticleSubmitQuery query, Renderer::SceneData& scene) {
-    // The frame's camera, when the world has one: an attachment is a scene decision
-    // made against the view, so a world without a camera has none to submit and the
-    // render path reports NoMainCamera on its own.
-    const auto camera = query.GetSingleton<Components::CameraComponent>();
-    if (!camera) {
-        return;
-    }
-    const auto& cam = camera->camera;
-
+void SubmitParticleEmitters(ParticleSubmitQuery query, const Camera& cam, Renderer::SceneData& scene) {
     for (const Entity entity: query.Entities<Components::ParticleEmitterComponent>()) {
         auto emitter = query.Get<Components::ParticleEmitterComponent>(entity);
         if (!emitter || !emitter->active) {
@@ -328,14 +320,8 @@ void SubmitVisibleMeshes(
 
 using ViewCameraQuery = ECS::Query<const Components::CameraComponent, const Components::WorldTransformComponent>;
 
-[[nodiscard]] auto MakeViewportCamera(ViewCameraQuery query, Entity cameraEnt) -> std::optional<Camera> {
-    // A viewport camera is built from the main camera's optics: a world without a
-    // main camera has no optics to build from, and says so by returning nothing.
-    const auto main = query.GetSingleton<Components::CameraComponent>();
-    if (!main) {
-        return std::nullopt;
-    }
-    Camera extra = main->camera;
+[[nodiscard]] auto MakeViewportCamera(ViewCameraQuery query, const Camera& mainCam, Entity cameraEnt) -> Camera {
+    Camera extra = mainCam;
     if (cameraEnt == Entity {} || !query.IsAlive(cameraEnt)) {
         return extra;
     }
@@ -346,23 +332,16 @@ using ViewCameraQuery = ECS::Query<const Components::CameraComponent, const Comp
     return extra;
 }
 
-[[nodiscard]] auto
-    MakeViewFor(ViewCameraQuery query, const Renderer::RenderContext& rc, uint64_t frameIndex, Entity cameraEnt, const FrameTarget& target, const ViewportRect& viewport)
-        -> std::optional<SceneView> {
+[[nodiscard]] auto MakeViewFor(
+    ViewCameraQuery query, const Camera& mainCam, const Renderer::RenderContext& rc, uint64_t frameIndex, Entity cameraEnt,
+    const FrameTarget& target, const ViewportRect& viewport
+) -> std::optional<SceneView> {
     auto cComp = query.Get<Components::CameraComponent>(cameraEnt);
 
     // The view's camera is the entity's own component when it has one; a bare
-    // transform entity gets a viewport camera built from the main camera's optics
-    // at that entity's position. An entity with neither has no view to build, and
-    // the caller skips it rather than rendering from a camera nobody asked for.
-    Camera cam {};
-    if (cComp) {
-        cam = cComp->camera;
-    } else if (auto fallback = MakeViewportCamera(query, cameraEnt)) {
-        cam = *fallback;
-    } else {
-        return std::nullopt;
-    }
+    // transform entity gets a viewport camera built from the resolved primary
+    // camera's optics at that entity's position.
+    const Camera cam = cComp ? cComp->camera : MakeViewportCamera(query, mainCam, cameraEnt);
     const float aspect   = viewport.height > 0 ? static_cast<float>(viewport.width) / static_cast<float>(viewport.height) : rc.GetViewportAspect();
     const auto  view     = cam.GetViewMatrix();
     const auto  proj     = cam.GetProjectionMatrix(aspect);
@@ -412,33 +391,30 @@ Renderer::FrameOutcome<FrameSkipped>
     auto&                  rc = engine.Render();
     defer                  clearUI([&] { rc.ClearSubmittedUI(); });
     const RenderFrameQuery query {reg};
-    // The frame's pose, and where "there is nothing to render from" is decided:
-    // the component lookup answers emptiness, so the caller checks it before
-    // anything is recorded rather than after a dereference.
-    const auto camera = query.GetSingleton<Components::CameraComponent>();
-    if (!camera) {
+    // Resolve the frame's primary camera once (preferring MainCameraTagComponent
+    // + CameraComponent, falling back to an untagged CameraComponent) so pose,
+    // matrices, particles, debug frustum, and views all refer to the same entity.
+    const auto primary = ResolvePrimaryCamera(query);
+    if (!primary) {
         return std::unexpected(RenderSystemError::NoMainCamera);
     }
+    const Entity cameraEntity = primary->entity;
     // A copy: the pose this frame renders with. Holding a reference into the
     // registry across the whole submit would dangle if that component's storage
     // ever moved.
-    const Camera cam = camera->camera;
+    const Camera cam = primary->component->camera;
 
     Mat4x4 vp {};
     Mat4x4 unjitteredVp {};
     Mat4x4 prevUnjitteredVp {};
-
-    // The getter above already proved a main camera entity exists; this is the
-    // entity itself, for the viewport views built below.
-    auto cameraEntities = query.Entities<Components::MainCameraTagComponent>();
 
     // The graphics owner is authoritative; nothing scrapes the registry for it.
     const GraphicsSettings gfx             = rc.GetSettings();
     const int              physicsDrawMode = engine.PhysicsDrawMode();
 
     sceneData.dt = dt;
-    SubmitParticleEmitters(query.Project<ParticleSubmitQuery>(), sceneData);
-    RenderDebug(engine, engine.CullingStatsSnapshot(), query.Project<RenderDebugQuery>(), physicsDrawMode);
+    SubmitParticleEmitters(query.Project<ParticleSubmitQuery>(), cam, sceneData);
+    RenderDebug(engine, engine.CullingStatsSnapshot(), *primary->component, physicsDrawMode);
 
     auto begin_res = rc.BeginFrame();
     if (!begin_res) {
@@ -448,7 +424,6 @@ Renderer::FrameOutcome<FrameSkipped>
         return FrameSkipped {};
     }
     Renderer::FrameScope gpuFrame = std::move(**begin_res);
-    Entity cameraEntity = cameraEntities[0];
 
     if (auto cComp = query.Get<Components::CameraComponent>(cameraEntity)) {
         vp               = cComp->viewProj;
@@ -541,7 +516,7 @@ Renderer::FrameOutcome<FrameSkipped>
         return {};
     }
     const FrameTarget attachment = **target;
-    const auto        sceneView  = MakeViewFor(query.Project<ViewCameraQuery>(), rc, engine.GetCurrentFrame(), cameraEntity, attachment, viewport);
+    const auto        sceneView  = MakeViewFor(query.Project<ViewCameraQuery>(), cam, rc, engine.GetCurrentFrame(), cameraEntity, attachment, viewport);
     if (!sceneView) {
         return std::unexpected(RenderSystemError::NoMainCamera);
     }
@@ -623,10 +598,12 @@ Renderer::FrameOutcome<FrameSkipped>
     return {};
 }
 
-void RenderSystem::RenderDebug(Engine& engine, const CullingStats& cullingStats, RenderDebugQuery query, int physicsDrawMode) {
+void RenderSystem::RenderDebug(
+    Engine& engine, const CullingStats& cullingStats, const Components::CameraComponent& primaryCamera, int physicsDrawMode
+) {
     auto& scene = engine.Scene();
 
-    CullingSystem::DrawDebugFrustum(cullingStats, query, scene);
+    CullingSystem::DrawDebugFrustum(cullingStats, primaryCamera, scene);
 
     if (physicsDrawMode > 0) {
         ZHLN::ScopedTimer profTimer("Physics Debug Extract & Upload");

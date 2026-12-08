@@ -440,7 +440,7 @@ void ResetScene(IEngine& engine) {
     engine.ClearScene();
     engine.Graphics()->ApplySettings(GraphicsSettings {});
     auto&      camReg    = *engine.Entities();
-    const auto camEntity = camReg.SingletonEntity<Components::MainCameraTagComponent>();
+    const auto camEntity = camReg.UniqueEntity<Components::MainCameraTagComponent>();
     if (camEntity) {
         camReg.Patch<Components::CameraComponent>(*camEntity, [](Components::CameraComponent& c) {
             c.camera = Camera {};
@@ -600,8 +600,10 @@ auto CaptureSettingsOf(IEngine& engine) -> CaptureSettings {
 }
 
 auto CameraSetupOf(IEntities& entities) -> CameraSetup {
-    const auto* camera = entities.GetSingleton<Components::CameraComponent>();
-    // A world without the singleton still answers with the camera the engine
+    const auto mainEntity = entities.UniqueEntity<Components::MainCameraTagComponent>();
+    const auto* camera    = mainEntity.HasValue() ? entities.Get<Components::CameraComponent>(mainEntity.Value())
+                                                  : entities.Unique<Components::CameraComponent>();
+    // A world without a unique camera still answers with the camera the engine
     // would have built, so a patch never carries zeroes a suite did not ask for.
     return camera == nullptr ? CameraOf(Components::CameraComponent {}) : CameraOf(*camera);
 }
@@ -665,12 +667,16 @@ auto PlaceCamera(IEngine& engine, const CameraSetup& camera) -> bool {
 }
 
 auto PlaceCamera(IEntities& entities, const CameraSetup& camera) -> bool {
-    return entities.PatchSingleton<Components::CameraComponent>([&camera](auto& cameraComponent) {
+    auto apply = [&camera](auto& cameraComponent) {
         cameraComponent.camera.position = camera.position;
         cameraComponent.camera.yaw      = DegF {camera.yawDegrees};
         cameraComponent.camera.pitch    = DegF {camera.pitchDegrees};
         cameraComponent.camera.fov      = DegF {camera.fovDegrees};
-    });
+    };
+    if (const auto mainEntity = entities.UniqueEntity<Components::MainCameraTagComponent>(); mainEntity.HasValue()) {
+        return entities.Patch<Components::CameraComponent>(mainEntity.Value(), apply);
+    }
+    return entities.PatchUnique<Components::CameraComponent>(apply);
 }
 
 auto AddLight(IEntities& entities, const LightSetup& light) -> Entity {
