@@ -55,10 +55,11 @@ For offline archives and custom remotes, see the
 
 ## 3. Build your game
 
-Create `my-game/CMakeLists.txt`:
+Create `my-game/CMakeLists.txt` using the minimum CMake version from
+[Requirements](REQUIREMENTS.md):
 
 ```cmake
-cmake_minimum_required(VERSION 3.28)
+cmake_minimum_required(VERSION <min-cmake-version>)
 project(MyGame LANGUAGES CXX)
 find_package(ZahlenApplication CONFIG REQUIRED)
 add_executable(my-game main.cpp)
@@ -88,9 +89,10 @@ cmake -S my-game -B build --toolchain="$(zpkg prefix)/share/zahlen/ZahlenToolcha
 cmake --build build
 ```
 
-The toolchain file expects GCC 16.1.1 or newer (`g++` or `g++-16`). Override it
-with `-DCMAKE_CXX_COMPILER=...` or `CXX` if your compiler lives elsewhere. The
-package config checks compiler ABI and C++26 reflection support, enables C++26
+The toolchain file expects a supported GCC release (see
+[Requirements](REQUIREMENTS.md)), searching for `g++` or a version-suffixed
+`g++-<major>` binary. Override it with `-DCMAKE_CXX_COMPILER=...` or `CXX` if
+your compiler lives elsewhere. The package config checks compiler ABI and C++26 reflection support, enables C++26
 with reflection, adds the active prefix to package search paths, sets runtime
 library paths for the build tree, and propagates `-fno-exceptions` and
 `-fno-rtti` where required.

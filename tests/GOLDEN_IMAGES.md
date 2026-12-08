@@ -160,7 +160,7 @@ matching nothing, which is the check doing its job.
 
 ```
 tests/goldens/
-  lvp-1.4.357.0/                    <- device fingerprint
+  lvp-<sdk-version>/                <- device fingerprint
     PBRTestSuite/
       metallic_response_distinguishes_gold_from_red.png
       metallic_response_distinguishes_gold_from_red.json

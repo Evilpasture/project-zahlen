@@ -40,7 +40,7 @@ zahlen-<component>-<toolchain-id>.tar.gz  # one per component
 SHA256SUMS
 ```
 
-`<toolchain-id>` looks like `0.x.x-xxxxxxx-gcc-16.x.x-x86_64-release` and is
+`<toolchain-id>` has the form `<version>-<compiler>-<arch>-<profile>` and is
 derived from the same inputs as the ABI hash.
 
 | Component / config suffix | Installed target | Requires |

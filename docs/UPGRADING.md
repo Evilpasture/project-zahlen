@@ -5,7 +5,7 @@ The package manager and the engine release are versioned separately:
 | Component | Version format | Check with |
 | --- | --- | --- |
 | `zpkg` (manager) | Date-based (`YYYY.MM.DD`) | `zpkg --version` |
-| Engine toolchain | Release tag (`v0.8.0`, `0.8.0-gnu-x86_64-release`) | `zpkg list` |
+| Engine toolchain | Release tag (`v<major>.<minor>.<patch>`) and toolchain ID (`<version>-<compiler>-<arch>-<profile>`) | `zpkg list` |
 
 Updating the `zpkg` system package (for example on Arch Linux) updates only the
 manager. Your installed toolchains under `$ZHLN_ROOT/store/` are not modified,
@@ -50,7 +50,7 @@ cmake --build build
 Once your game builds and runs on the new version, remove older toolchains with:
 
 ```sh
-zpkg remove 0.7.0-gnu-x86_64-release
+zpkg remove <old-toolchain-id>
 ```
 
 ## Pinning a release manually
@@ -58,10 +58,10 @@ zpkg remove 0.7.0-gnu-x86_64-release
 Instead of `sync`, you can install and activate a pinned release directly:
 
 ```sh
-zpkg install official --version v0.8.0   # all packages in the release
+zpkg install official --version <release-tag>   # all packages in the release
 # or:
-zpkg install --version v0.8.0            # Application and its dependencies
-zpkg use 0.8.0-gnu-x86_64-release
+zpkg install --version <release-tag>            # Application and its dependencies
+zpkg use <toolchain-id>
 ```
 
 For fresh setup and project configuration, see

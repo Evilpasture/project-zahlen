@@ -381,7 +381,7 @@ The `Glass` material in the generator's pinned GLB authors roughness 0,
 `transmissionFactor: 1`, no volume thickness and no roughness map. Zahlen's
 transmission shader keeps zero-thickness screen UVs, floors roughness at 0.001,
 and bilinearly samples the full-resolution scene near mip 0. The generator's
-`<model-viewer>` 4.0.0 golden uses Three.js r169, which floors effective
+pinned `<model-viewer>` golden uses Three.js, which floors effective
 roughness at 0.0525 *plus geometric-normal derivatives* and bicubically
 reconstructs the transmission target. The resulting blur around the car's
 interior frames is renderer-specific filtering, not frosted glass in the glTF.

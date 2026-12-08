@@ -1,0 +1,28 @@
+extends: existence
+message: "Keep external tool, runtime, and driver version numbers ('%s') in docs/REQUIREMENTS.md only; link to Requirements instead."
+level: error
+scope: raw
+nonword: true
+ignorecase: false
+tokens:
+  # Compilers, build tools, runtimes, graphics APIs, and drivers with numeric versions.
+  - '(?i:\b(?:GCC|Clang|LLVM|MSVC|CMake|Ninja|Python|Slang|Blender|Docker|Podman|glibc|Mesa|OpenGL|Vulkan|DirectX|Direct3D|Metal|Wayland|SPIR-V))\s+\*{0,2}[vV]?\d+(?:\.\d+)+\+?\*{0,2}'
+  # Major-only compiler/driver/distro versions outside docs/REQUIREMENTS.md (e.g. GCC 16, Clang 19, Mesa 26, Fedora 44).
+  - '(?i:\b(?:GCC|Clang|LLVM|MSVC|Mesa|Ubuntu|Debian|Fedora|RHEL|CentOS))\s+\*{0,2}\d{2,}\+?\*{0,2}'
+  # Version-suffixed compiler executables (e.g. g++-16, gcc-16, clang-19).
+  - '(?i:\b(?:gcc|g\+\+|clang|clang\+\+|llvm))-\d+(?:\.\d+)*\b'
+  # CMake minimum version directive with a hardcoded number.
+  - '(?i:\bcmake_minimum_required)\s*\(\s*VERSION\s+\d+\.\d+(?:\.\d+)?'
+  # ELF symbol version tags (e.g. GLIBC_2.35, GLIBCXX_3.4.36, GCC_13.0.0).
+  - '\b(?:GLIBC|GLIBCXX|CXXABI|GCC)_\d+\.\d+(?:\.\d+)*\b'
+  # NVIDIA driver series numbers (e.g. NVIDIA 610, NVIDIA **610**).
+  - '(?i:\bNVIDIA)\s+\*{0,2}\d{3,}\+?\*{0,2}'
+  # Lavapipe SDK fingerprint directories (e.g. lvp-1.4.357.0).
+  - '\blvp-\d+\.\d+(?:\.\d+)+\b'
+  # OS / distribution versions with minor numbers (e.g. Ubuntu 22.04, macOS 15.1).
+  - '(?i:\b(?:Ubuntu|Debian|Fedora|RHEL|CentOS|Rocky|AlmaLinux|macOS|Windows))\s+\d+(?:\.\d+)+'
+  # Three.js release identifiers (e.g. Three.js r169).
+  - '(?i:\bThree\.js)\s+r\d+\b'
+  # 3-part versions embedded in URLs, paths, or identifier separators (e.g. relnotes/26.2.0.html, foo-1.2.3);
+  # bare unprefixed 3-part semver is reported by Zahlen.HardcodedVersion, and 4-octet IPv4 addresses are excluded.
+  - '(?<=[/_-])\d+\.\d+\.\d+(?![0-9])(?!\.[0-9])'

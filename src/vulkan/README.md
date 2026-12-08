@@ -103,7 +103,7 @@ const auto image = slice.Assume<VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL>();
 `Vk::RenderTarget<F>` is the owning counterpart (VMA allocation, compile-time format, the view created with it), and `Vk::AssumeLayout<L>(target)` converts one of those; `Vk::MakeSlice(...)` builds a slice from the raw pieces a 2D image arrives as.
 
 ### The Dynamic Pass Builder
-Render passes are recorded using a fluent, builder-style interface that wraps Vulkan 1.3's Dynamic Rendering API:
+Render passes are recorded using a fluent, builder-style interface that wraps Vulkan's Dynamic Rendering API:
 ```cpp
 Vk::DynamicPass(colorRenderTarget.extent)
     .AddColor(colorRenderTarget, VK_ATTACHMENT_LOAD_OP_CLEAR, VK_ATTACHMENT_STORE_OP_STORE, clearColor)

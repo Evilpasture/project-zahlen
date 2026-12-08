@@ -1,0 +1,25 @@
+extends: existence
+message: "Do not hardcode project or release version numbers ('%s') in documentation; use placeholders such as '<release-tag>' or '<toolchain-id>'."
+level: error
+scope: raw
+nonword: true
+ignorecase: false
+tokens:
+  # v-prefixed release tags or versions (e.g. v0.8.0, v1.2.3-rc.1, v0.1, /blob/v0.8.0).
+  - '(?<![A-Za-z0-9_.-])[vV]\d+\.\d+(?:\.\d+)*(?:-[0-9A-Za-z][0-9A-Za-z._-]*(?<=[0-9A-Za-z]))?(?![A-Za-z0-9_])(?!\.[0-9])'
+  # --version CLI flags given a concrete numeric version without a v prefix.
+  - '--version(?:=|\s+)\d+\.\d+(?:\.\d+)*(?:-[0-9A-Za-z][0-9A-Za-z._-]*(?<=[0-9A-Za-z]))?(?![A-Za-z0-9_])(?!\.[0-9])'
+  # Prose release/version/tag phrases with a concrete numeric version (excludes cmake_minimum_required(VERSION ...)).
+  - '(?<!cmake_minimum_required\()(?i:\b(?:release|version|tag))\s+\d+\.\d+(?:\.\d+)*(?:-[0-9A-Za-z][0-9A-Za-z._-]*(?<=[0-9A-Za-z]))?(?![A-Za-z0-9_])(?!\.[0-9])'
+  # Project or tool names followed by a concrete numeric version (e.g. Zahlen 0.8.0, zahlen-engine-0.8.0, zpkg 2026.11.28).
+  - '(?i:\b(?:zahlen(?:-[a-z0-9]+)*|zpkg))[ -]\d+\.\d+(?:\.\d+)*(?:-[0-9A-Za-z][0-9A-Za-z._-]*(?<=[0-9A-Za-z]))?(?![A-Za-z0-9_])(?!\.[0-9])'
+  # GitHub release/tag URLs with unprefixed numeric versions (e.g. /releases/tag/0.8.0).
+  - '/(?:releases/(?:tag|download)|blob)/\d+\.\d+(?:\.\d+)*(?:-[0-9A-Za-z][0-9A-Za-z._-]*(?<=[0-9A-Za-z]))?(?![A-Za-z0-9_])(?!\.[0-9])'
+  # Partially hardcoded wildcard versions (e.g. 0.x.x, 16.x.x, v0.x, 0.x.x-xxxxxxx-gcc-16.x.x-x86_64-release).
+  - '(?<![A-Za-z0-9_.-])[vV]?\d+\.[xX](?:\.[xX])*(?:-[A-Za-z0-9._-]*(?<=[0-9A-Za-z]))?(?![A-Za-z0-9_])(?!\.[0-9])'
+  # Date-based zpkg CalVer literals (YYYY.MM.DD); the literal YYYY.MM.DD placeholder is allowed.
+  - '(?<![0-9.])(?:19|20)\d{2}\.(?:0[1-9]|1[0-2])\.(?:0[1-9]|[12]\d|3[01])(?![0-9])(?!\.[0-9])'
+  # Bare 3-part semver literals and toolchain IDs (e.g. 0.8.0, 0.8.0-gnu-x86_64-release).
+  # Explicitly prefixed external tool versions are checked by Zahlen.ExternalVersion so
+  # docs/REQUIREMENTS.md can remain their single source of truth.
+  - '(?<!GCC )(?<!Clang )(?<!LLVM )(?<!MSVC )(?<!CMake )(?<!Mesa )(?<!glibc )(?<!Ninja )(?<!Python )(?<!Slang )(?<!Ubuntu )(?<!Vulkan )(?<![A-Za-z0-9_./-])\d+\.\d+\.\d+(?:-[0-9A-Za-z][0-9A-Za-z._-]*(?<=[0-9A-Za-z]))?(?![A-Za-z0-9_])(?!\.[0-9])'

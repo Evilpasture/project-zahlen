@@ -25,6 +25,13 @@ step matters when skipping it would cause a problem.
 - **No external comparisons or unsolicited tutorials.** Do not analogize
   mechanisms to `pacman`, `apt`, `cargo`, or browsers, and do not lecture on
   basics such as why checksums matter.
+- **No hardcoded version numbers.** Never write concrete Zahlen release tags,
+  toolchain IDs, or `zpkg` date-based versions in Markdown prose or code blocks.
+  Use placeholders (`<release-tag>`, `<toolchain-id>`, `YYYY.MM.DD`) instead.
+  Keep external tool, compiler, runtime, and driver version numbers strictly in
+  `docs/REQUIREMENTS.md` and link there from other guides so version bumps never
+  churn unrelated docs. Enforcement is Vale-only (`HardcodedVersion.yml` and
+  `ExternalVersion.yml`), so docs never fail software builds or tests.
 - **Apply the deletion test:** *"If a developer only reads the header and this
   doc to ship a game, what breaks if I delete this sentence?"* If nothing
   breaks, delete it or move it to `include/ARCHITECTURE.md`.
@@ -34,7 +41,7 @@ In user-facing docs (`docs/*.md` except `docs/DEVELOPMENT.md`, and
 `utils/zpkg/README.md`), replace codebase slang with plain terms:
 - `CalVer` -> `version` (or *"date-based version (`YYYY.MM.DD`)"* once when
   introducing the format).
-- `GCC 16.1.1 floor` / `glibc floor` -> `GCC 16.1.1 or newer` / `minimum glibc 2.35`.
+- `GCC <version> floor` / `glibc floor` -> `GCC <version> or newer` / `minimum glibc <version>`.
 - `witness` -> introduce once as the **ABI export macro** (`EntryPointWitness`).
 - `owning lease` -> **resource owner** or the owning `Asset` returned by `Upload`.
 - `seam` -> **phase**, **step**, or **hook** (for example, *"between `AdvanceFrame` and `FinishFrame`"*).
@@ -61,6 +68,11 @@ Enforced by `.vale/styles/Zahlen/` (`vale` from repo root):
   also Y"*, paired mid-sentence em dashes (`— ... —`).
 - **Semicolon splices (`SemicolonSplice.yml`):** replace `clause; clause` with
   separate sentences or a real connector (`because`, `if`, `when`, `so`).
+- **Hardcoded versions (`HardcodedVersion.yml`, `ExternalVersion.yml`):** both
+  use `scope: raw` so fenced code blocks and inline backticks are checked too.
+  `HardcodedVersion` runs on every governed Markdown file (including
+  `docs/REQUIREMENTS.md`), while `ExternalVersion` runs everywhere except
+  `docs/REQUIREMENTS.md`.
 
 ## 4. Audience Boundaries
 Never mix maintainer internals into consumer documentation.

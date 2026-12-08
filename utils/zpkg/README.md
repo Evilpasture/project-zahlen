@@ -7,10 +7,10 @@ between installed toolchains. For game project setup, see
 ## Quick start
 
 ```sh
-zpkg install                                      # Application + dependencies from the latest release
-zpkg install application image --version v0.8.0   # specific components from a pinned release
-zpkg install application --from studio            # components from a configured remote
-zpkg sync --activate                              # update to the latest release and switch to it
+zpkg install                                           # Application + dependencies from the latest release
+zpkg install application image --version <release-tag> # specific components from a pinned release
+zpkg install application --from studio                 # components from a configured remote
+zpkg sync --activate                                   # update to the latest release and switch to it
 ```
 
 The first successful install activates its toolchain. Later installs leave the

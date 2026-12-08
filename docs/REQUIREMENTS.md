@@ -1,6 +1,6 @@
 # Requirements
 
-These requirements apply to the native Linux x86_64 packages in release v0.8.0.
+These requirements apply to the native Linux x86_64 packages in this release.
 If you use a different release, read the copy of this file at that release tag.
 
 ## Build tools

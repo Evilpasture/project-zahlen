@@ -1235,7 +1235,7 @@ and headless benchmark (`zahlen-benchmark`) are separate executables, too.
 modes; run `zahlen-editor` or `zahlen-benchmark` directly. Tool-specific flags
 (such as `ztest --benchmark`) remain independent.
 
-The v0.1 UI-tree editor is a second composition-root binary, `zahlen_ui_editor`
+The UI-tree editor is a second composition-root binary, `zahlen_ui_editor`
 (`app/UIEditor.cpp`), built only when optional layers are enabled (the document it edits,
 `GUI::UINode`, is the `extensions/UI/` schema): left Hierarchy of `UINode` ids, centre canvas
 `RenderUITree(..., TreeMode::Design)`, right Inspector on
