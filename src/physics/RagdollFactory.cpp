@@ -7,7 +7,7 @@
 // clang-format on
 #include <Jolt/Physics/Constraints/SwingTwistConstraint.h>
 #include <Jolt/Physics/Ragdoll/Ragdoll.h>
-#include <Zahlen/Threading/Mutex.hpp>
+#include <threading/Mutex.hpp>
 #include <physics/Physics.hpp>
 #include <utility>
 

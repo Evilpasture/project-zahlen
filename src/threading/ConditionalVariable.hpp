@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include <Zahlen/Threading/Mutex.hpp>
+#include <threading/Mutex.hpp>
 #include <atomic>
 #include <type_traits>
 
@@ -17,11 +17,11 @@ class ConditionalVariable {
     ConditionalVariable(const ConditionalVariable&)                    = delete;
     auto operator=(const ConditionalVariable&) -> ConditionalVariable& = delete;
 
-    ZHLN_API void Wait(Mutex& mutex) noexcept;
+    void Wait(Mutex& mutex) noexcept;
 
-    ZHLN_API void NotifyOne() noexcept;
+    void NotifyOne() noexcept;
 
-    ZHLN_API void NotifyAll() noexcept;
+    void NotifyAll() noexcept;
 
   private:
     std::atomic<uint8_t> _bits {0};

@@ -4,7 +4,7 @@
 #pragma once
 
 #include <Zahlen/Core/Math.hpp>
-#include <Zahlen/Core/Pages.hpp>
+#include <core/Pages.hpp>
 #include <Zahlen/Log.hpp>
 #include <algorithm>
 #include <cstddef>

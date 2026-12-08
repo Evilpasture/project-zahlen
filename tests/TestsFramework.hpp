@@ -11,7 +11,6 @@
 #include <Zahlen/Core/Reflection/Enums.hpp>
 #include <Zahlen/Core/Reflection/Utilities.hpp>
 #include <Zahlen/COM/ILogger.hpp>
-#include <Zahlen/Threading/Mutex.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Log.hpp>
 #include <mutex>
@@ -582,7 +581,7 @@ class CaptureLogger final: public COM::Implements<CaptureLogger, ILogger> {
 
   private:
     static constexpr size_t  kMaxCapturedLines = 512;
-    mutable ZHLN::Mutex      _mutex;
+    mutable std::mutex       _mutex;
     mutable bool             _capturing = false;
     mutable std::vector<std::string> _captured;
 };

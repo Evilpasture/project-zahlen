@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include <Zahlen/Core/Pages.hpp>
+#include <core/Pages.hpp>
 #include <Zahlen/Log.hpp>
 #include <algorithm>
 #include <concepts>

@@ -7,7 +7,7 @@
 #include "BodyTable.hpp"
 #include "CommandMailbox.hpp"
 #include "TransformBuffer.hpp"
-#include "Zahlen/Core/BufferSync.hpp"
+#include <core/BufferSync.hpp>
 // clang-format off
 #include <Jolt/Jolt.h>
 // clang-format on
@@ -18,7 +18,7 @@
 #include <Jolt/Physics/Constraints/Constraint.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Zahlen/Physics/PhysicsIDs.hpp>
-#include <Zahlen/Threading/Mutex.hpp>
+#include <threading/Mutex.hpp>
 #include <atomic>
 #include <physics/Physics.hpp>
 #include <cstddef>

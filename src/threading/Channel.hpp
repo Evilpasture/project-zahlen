@@ -3,9 +3,9 @@
 
 #pragma once
 
-#include <Zahlen/Threading/Mutex.hpp>
+#include <threading/Mutex.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
-#include <Zahlen/Threading/Thread.hpp>
+#include <threading/Thread.hpp>
 #include <atomic>
 #include <cstddef>
 #include <optional>

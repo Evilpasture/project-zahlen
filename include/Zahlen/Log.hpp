@@ -29,7 +29,6 @@
 #include <Zahlen/Core/LogLevel.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Core/ResourceID.hpp>
-#include <Zahlen/Threading/Thread.hpp>
 #include <cstdint>
 #include <cstdio>
 #include <format>
@@ -45,6 +44,11 @@
 namespace ZHLN {
 
 extern void ASSERTION_FAILED_AT_COMPILE_TIME();
+
+// Current fiber identifier written into formatted log lines (defined in
+// src/threading/Thread.cpp). Declared here so Log.hpp and Signal/CrashHandler
+// do not pull internal Fiber layout headers into the public SDK.
+ZHLN_API auto GetCurrentFiberID() -> uint64_t;
 
 // Sink-side stream selector (a console/file target), unrelated to the channel a
 // subsystem names in LogSource. Renamed from LogChannel when the open channel

@@ -6,7 +6,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <new>
-#include <Zahlen/Threading/Mutex.hpp>
+#include <threading/Mutex.hpp>
 #include <optional>
 #include <type_traits>
 

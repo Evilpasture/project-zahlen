@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <Zahlen/Core/Arena.hpp>
+#include <core/Arena.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <ecs/ECS.hpp>
 #include <cstddef>

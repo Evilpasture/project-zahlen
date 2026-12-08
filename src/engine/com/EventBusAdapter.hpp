@@ -5,7 +5,7 @@
 
 #include <Zahlen/COM/IEventBus.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
-#include <Zahlen/Threading/SharedMutex.hpp>
+#include <threading/SharedMutex.hpp>
 
 #include <cstddef>
 #include <cstdint>

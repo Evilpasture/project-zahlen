@@ -27,7 +27,6 @@
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
-#include <Zahlen/Threading/Thread.hpp>
 #include <algorithm>
 #include <array>
 #include <cstdint>

@@ -10,9 +10,9 @@
 
 #include <audio/Audio.hpp>
 #include <Zahlen/Core/MemoryPool.hpp>
-#include <Zahlen/Core/Ranges.hpp>
+#include <core/Ranges.hpp>
 #include <Zahlen/Log.hpp>
-#include <Zahlen/Threading/Mutex.hpp>
+#include <threading/Mutex.hpp>
 #include <algorithm>
 #include <array>
 #include <atomic>

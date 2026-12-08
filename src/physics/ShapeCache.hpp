@@ -8,7 +8,7 @@
 // clang-format on
 #include <Jolt/Core/Array.h>
 #include <Jolt/Physics/Collision/Shape/Shape.h>
-#include <Zahlen/Threading/Mutex.hpp>
+#include <threading/Mutex.hpp>
 #include <Zahlen/Core/Hash.hpp>
 #include <physics/Physics.hpp>
 #include <cstdint>

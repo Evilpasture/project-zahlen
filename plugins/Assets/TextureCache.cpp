@@ -8,11 +8,11 @@
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/Hash.hpp>
-#include <Zahlen/Threading/Mutex.hpp>
 
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <mutex>
 #include <new>
 #include <optional>
 #include <string>
@@ -24,6 +24,12 @@
 namespace ZHLN::Assets {
 
 namespace {
+
+template <typename Func>
+decltype(auto) Lock(std::mutex& mutex, Func&& func) {
+    const std::lock_guard<std::mutex> guard(mutex);
+    return std::forward<Func>(func)();
+}
 
 struct TextureKey {
     TextureFormat format    = TextureFormat::RGBA8_UNorm;
@@ -341,7 +347,7 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, ITextureCa
 
     IEngine*                              _engine = nullptr;
     uint64_t                                   _deviceLostToken = 0;
-    mutable ZHLN::Mutex                        _mutex;
+    mutable std::mutex                         _mutex;
     uint64_t                                   _deviceGeneration = 0;
     std::unordered_map<std::string, uint64_t>  _byName;
     std::unordered_map<uint64_t, CachedEntry>  _byId;

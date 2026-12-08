@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <atomic>
-#include <Zahlen/Threading/Mutex.hpp>
-#include <Zahlen/Threading/Thread.hpp>
+#include <threading/Mutex.hpp>
+#include <threading/Thread.hpp>
 #include <algorithm>
 #include <array>
 #include <cstddef>

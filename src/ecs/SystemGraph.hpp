@@ -4,11 +4,11 @@
 #pragma once
 
 #include <Zahlen/Common.h>
-#include <Zahlen/Core/Arena.hpp>
+#include <core/Arena.hpp>
 #include <Zahlen/Core/Math.hpp>
 #include <Zahlen/Core/Reflection/Services.hpp>
 #include <Zahlen/Core/Reflection/TypeKey.hpp>
-#include <Zahlen/Core/SoA.hpp>
+#include <core/SoA.hpp>
 #include <engine/Frame.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>

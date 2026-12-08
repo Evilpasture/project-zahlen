@@ -5,7 +5,6 @@
 #include <Zahlen/Core/HashMap.hpp>
 #include <FileSystem/MappedFile.hpp>
 #include <FileSystem/VFS.hpp>
-#include <Zahlen/Threading/Mutex.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
 #include <algorithm>
 #include <cstddef>
@@ -16,6 +15,7 @@
 #include <fstream>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
@@ -38,6 +38,12 @@
 namespace ZHLN::FS {
 
 namespace {
+
+template <typename Func>
+decltype(auto) Lock(std::mutex& mutex, Func&& func) {
+    const std::lock_guard<std::mutex> guard(mutex);
+    return std::forward<Func>(func)();
+}
 
 constexpr uint64_t kMaxPakEntryBytes = 100ULL << 20;
 
@@ -288,7 +294,7 @@ struct VirtualFileSystem::Impl {
 
     [[nodiscard]] auto MountedDirectoryCount() const noexcept -> size_t;
 
-    void               LoadAsync(RestrictSpan<AsyncLoad> requests, TaskSystem::Counter* counter) const;
+    void               LoadAsync(std::span<AsyncLoad> requests, TaskSystem::Counter* counter) const;
     [[nodiscard]] auto LoadSync(uint64_t assetID) const -> std::expected<VirtualFile, VFSError>;
     [[nodiscard]] auto Exists(uint64_t assetID) const noexcept -> bool;
     [[nodiscard]] auto Exists(std::string_view virtualPath) const noexcept -> bool;
@@ -302,11 +308,11 @@ struct VirtualFileSystem::Impl {
     [[gnu::visibility("hidden")]] void IndexDirectoryTreeLocked(const MountedDirectory& mount) const;
     [[gnu::visibility("hidden")]] void RebuildDirectoryIndexLocked() const;
 
-    mutable ZHLN::Mutex                            catalogMutex;
+    mutable std::mutex                             catalogMutex;
     HashMap<uint64_t, CatalogEntry>                catalog;
     std::vector<std::shared_ptr<const PakArchive>> archives;
 
-    mutable ZHLN::Mutex                   mountDirMutex;
+    mutable std::mutex                    mountDirMutex;
     std::vector<MountedDirectory>         mountDirs;
     mutable HashMap<uint64_t, std::string> directoryIndex;
 };
@@ -515,7 +521,7 @@ auto VirtualFileSystem::Impl::MountedDirectoryCount() const noexcept -> size_t {
     return Lock(mountDirMutex, [&]() -> size_t { return mountDirs.size(); });
 }
 
-void VirtualFileSystem::Impl::LoadAsync(RestrictSpan<AsyncLoad> requests, TaskSystem::Counter* counter) const {
+void VirtualFileSystem::Impl::LoadAsync(std::span<AsyncLoad> requests, TaskSystem::Counter* counter) const {
     if (requests.empty()) {
         return;
     }
@@ -784,7 +790,7 @@ auto VirtualFileSystem::MountedDirectoryCount() const noexcept -> size_t {
     return _impl->MountedDirectoryCount();
 }
 
-void VirtualFileSystem::LoadAsync(RestrictSpan<AsyncLoad> requests, TaskSystem::Counter* counter) const {
+void VirtualFileSystem::LoadAsync(std::span<AsyncLoad> requests, TaskSystem::Counter* counter) const {
     _impl->LoadAsync(requests, counter);
 }
 

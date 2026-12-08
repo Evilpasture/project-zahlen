@@ -2,17 +2,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
+#include <Zahlen/Common.h>
 #include <Zahlen/Core/FunctionRef.hpp>
-#include <Zahlen/Threading/Thread.hpp>
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <memory>
 #include <span>
 #include <type_traits>
 #include <utility>
+
+namespace ZHLN {
+
+inline constexpr size_t kMinimumFiberStackSize = 512u * 1024u;
+
+} // namespace ZHLN
 
 // The scheduler is engine-internal, but it is exported because its callers are
 // not always the engine: utilities drive it directly (zcook's ParallelFor), and
@@ -76,10 +83,6 @@ ZHLN_API void Dispatch(std::span<const Task> tasks, Counter* counter = nullptr);
     -> std::expected<void, BackgroundDispatchError>;
 
 ZHLN_API void Wait(Counter* counter);
-
-// Called from Channel<T>'s inline wake-up path, which instantiates in the
-// consumer's TU; exported for the same reason as the Mutex fast-path hooks.
-ZHLN_API void WakeUp(ZHLN::Fiber* fiber);
 
 // Invoke callables in parallel and join all fibers before returning. The
 // callables (including temporary arguments) remain alive for the whole call,

@@ -5,7 +5,7 @@
 #include "diagnostics/SanitizerBridges.hpp"
 #include <GLFW/glfw3.h>
 #include <Zahlen/Core/Platform.hpp>
-#include <Zahlen/Threading/Mutex.hpp>
+#include <threading/Mutex.hpp>
 #include <cstdint>
 #include <cstdlib>
 #include <mutex>

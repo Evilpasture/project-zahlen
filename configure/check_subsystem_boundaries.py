@@ -41,14 +41,11 @@ ALLOWED_INTERNAL_SUBSYSTEM_DEPS: dict[str, frozenset[str]] = {
     "render": frozenset({"vulkan", "presentation"}),
     "window": frozenset({"presentation"}),
 }
-# src/core/ is the private half of the Core layer -- Core's own out-of-line
-# sources (Pages.cpp, SharedLibrary.cpp) plus the error model the public surface
-# no longer exposes. Core is the bottom of the layering, the one thing every
-# other layer may depend on, so it is not a cross-subsystem edge: it is the
-# mirror of include/Zahlen/Core/, one level down and never installed. Anything
-# with a real owner (render, engine, vulkan, ...) still has to go through the
-# seam allowlist below.
-SHARED_LAYER_ROOTS: frozenset[str] = frozenset({"core"})
+# src/core/ and src/threading/ are the private halves of the Core and Threading
+# foundation layers, one level down from include/Zahlen/ and never installed.
+# Every subsystem under src/ may depend on them; anything with a real subsystem
+# owner (render, engine, vulkan, ...) still goes through the allowlist above.
+SHARED_LAYER_ROOTS: frozenset[str] = frozenset({"core", "threading"})
 
 ALLOWED_INTERNAL_HEADER_EXCEPTIONS: frozenset[tuple[str, str, str]] = frozenset(
     {

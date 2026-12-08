@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <Zahlen/Core/Profiler.hpp>
-#include <Zahlen/Core/SkipList.hpp>
-#include <Zahlen/Threading/Mutex.hpp>
+#include <core/SkipList.hpp>
+#include <threading/Mutex.hpp>
 #include <algorithm>
 #include <array>
 #include <atomic>

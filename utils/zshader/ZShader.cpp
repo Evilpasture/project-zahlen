@@ -12,7 +12,7 @@
 
 #include "ZShader.hpp"
 
-#include <Zahlen/Core/Ranges.hpp>
+#include <core/Ranges.hpp>
 
 #include <cctype>
 #include <filesystem>

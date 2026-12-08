@@ -15,7 +15,6 @@
 #include <Zahlen/Core/Profiler.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
-#include <Zahlen/Threading/Thread.hpp>
 #include <algorithm>
 #include <bit>
 #include <cmath>

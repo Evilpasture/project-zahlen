@@ -18,7 +18,7 @@
 #include <Jolt/Jolt.h>
 // clang-format on
 #include <Jolt/Math/Mat44.h>
-#include <Zahlen/Core/Arena.hpp>
+#include <core/Arena.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <algorithm>
 #include <cstddef>

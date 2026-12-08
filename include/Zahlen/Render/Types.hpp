@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include <Zahlen/Core/Array.hpp>
 #include <Zahlen/Core/EnumFlags.hpp>
 #include <Zahlen/Core/Reflection/Enums.hpp>
 #include <Zahlen/Math/Vec2.hpp>
@@ -232,6 +231,15 @@ struct DecalParams {
     TextureID    normalMap {};
     float        roughness    = 0.5f;
     float        metallic     = 0.0f;
+};
+
+struct CullingStats {
+    uint32_t TotalObjects      = 0;
+    uint32_t CulledObjects     = 0;
+    bool     EnableCulling     = true;
+    bool     FreezeFrustum     = false;
+    uint32_t TotalTriangles    = 0;
+    uint32_t RenderedTriangles = 0;
 };
 
 } // namespace ZHLN

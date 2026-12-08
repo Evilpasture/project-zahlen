@@ -4,7 +4,6 @@
 #include "TestsFramework.hpp"
 #include <Zahlen/Core/FunctionRef.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
-#include <Zahlen/Threading/Thread.hpp>
 #include <array>
 #include <atomic>
 #include <cstddef>

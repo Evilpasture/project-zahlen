@@ -6,6 +6,7 @@
 #include "Hierarchy.hpp"
 #include "EngineGlobals.hpp"
 #include <Zahlen/Core/Profiler.hpp>
+#include <Zahlen/Render/Types.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <core/ErrorCode.hpp>
 #include <engine/EngineServices.hpp>

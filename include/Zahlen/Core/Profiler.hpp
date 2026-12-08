@@ -12,15 +12,6 @@
 
 namespace ZHLN {
 
-struct CullingStats {
-    uint32_t TotalObjects      = 0;
-    uint32_t CulledObjects     = 0;
-    bool     EnableCulling     = true;
-    bool     FreezeFrustum     = false;
-    uint32_t TotalTriangles    = 0;
-    uint32_t RenderedTriangles = 0;
-};
-
 class ZHLN_API CPUProfiler {
   public:
     static void Record(std::string_view name, float timeMS) noexcept;

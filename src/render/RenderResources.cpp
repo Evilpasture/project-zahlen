@@ -20,7 +20,7 @@
 #include "render/PipelineFormats.hpp"
 #include <ShaderBindings.hpp>
 #include <Zahlen/Core/Math.hpp>
-#include <Zahlen/Core/Ranges.hpp>
+#include <core/Ranges.hpp>
 #include <Zahlen/Core/Reflection/Annotations.hpp>
 #include <Zahlen/Core/Reflection/Class.hpp>
 #include <algorithm>

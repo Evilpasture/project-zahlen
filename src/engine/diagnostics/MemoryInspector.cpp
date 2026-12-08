@@ -5,7 +5,7 @@
 #include "diagnostics/DiagnosticsInternal.hpp"
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Core/Print.hpp>
-#include <Zahlen/Core/Trace.hpp>
+#include <core/Trace.hpp>
 #include <Zahlen/Log.hpp>
 #include <bit>
 #include <cctype>

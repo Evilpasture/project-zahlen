@@ -16,10 +16,10 @@
 #include <audio/Audio.hpp>
 #include <Zahlen/COM/FrameTypes.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
-#include <Zahlen/Core/Arena.hpp>
+#include <core/Arena.hpp>
 #include <Zahlen/Core/Diagnostics.hpp>
 #include <Zahlen/Core/HashMap.hpp>
-#include <Zahlen/Core/Trace.hpp>
+#include <core/Trace.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <core/ErrorCode.hpp>
 #include <ecs/ECS.hpp>
@@ -39,7 +39,7 @@
 #include <physics/Physics.hpp>
 #include <render/Render.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
-#include <Zahlen/Threading/Thread.hpp>
+#include <threading/Thread.hpp>
 #include <window/PlatformHost.hpp>
 #include <window/Window.hpp>
 #include <algorithm>

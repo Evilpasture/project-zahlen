@@ -11,7 +11,6 @@
 #include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/COM/Types.hpp>
-#include <Zahlen/Core/Pages.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Core/Profiler.hpp>
 #include <Zahlen/Core/COM/ItaniumMangle.hpp>
@@ -433,13 +432,8 @@ void test_mangle_matches_live_engine_dso_exports() {
     (void) ExpectExactEngineSymbol<&ZHLN::GetLogSink>(engineLib, enginePath);
     (void) ExpectExactEngineSymbol<&ZHLN::SetLogLevel>(engineLib, enginePath);
     (void) ExpectExactEngineSymbol<&ZHLN::AmbientLogEnabled>(engineLib, enginePath);
+    const auto fiberId = ExpectExactEngineSymbol<&ZHLN::GetCurrentFiberID>(engineLib, enginePath);
 
-    const auto pageSz = ExpectExactEngineSymbol<&GetPageSize>(engineLib, enginePath);
-    (void) ExpectExactEngineSymbol<&AllocatePages>(engineLib, enginePath);
-    (void) ExpectExactEngineSymbol<&ProtectPages>(engineLib, enginePath);
-    (void) ExpectExactEngineSymbol<&FreePages>(engineLib, enginePath);
-    (void) ExpectExactEngineSymbol<&AllocateGuardedRegion>(engineLib, enginePath);
-    (void) ExpectExactEngineSymbol<&FreeGuardedRegion>(engineLib, enginePath);
     const auto getPid = ExpectExactEngineSymbol<&GetPID>(engineLib, enginePath);
     (void) ExpectExactEngineSymbol<&HaltThread>(engineLib, enginePath);
     (void) ExpectExactEngineSymbol<&Platform::Init>(engineLib, enginePath);
@@ -449,7 +443,7 @@ void test_mangle_matches_live_engine_dso_exports() {
     (void) ExpectExactEngineSymbol<&TaskSystem::Shutdown>(engineLib, enginePath);
 
     // Invoke safe side-effect-free getters and verify identical return values.
-    if (pageSz) ExpectEq(pageSz(), GetPageSize());
+    if (fiberId) ExpectEq(fiberId(), GetCurrentFiberID());
     if (getPid) ExpectEq(getPid(), GetPID());
     if (workers) ExpectEq(workers(), TaskSystem::GetWorkerCount());
     if (rgDump) ExpectEq(std::string_view(rgDump(AAMode::None)), std::string_view(COM::RenderGraphDump(AAMode::None)));

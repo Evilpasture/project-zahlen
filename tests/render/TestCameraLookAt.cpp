@@ -12,7 +12,6 @@
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
-#include <Zahlen/Threading/Thread.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <cmath>
 #include <cstdint>

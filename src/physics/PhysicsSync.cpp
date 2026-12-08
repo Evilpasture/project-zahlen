@@ -8,10 +8,10 @@
 // clang-format on
 #include <Jolt/Physics/Body/Body.h>
 #include <Jolt/Physics/PhysicsSystem.h>
-#include <Zahlen/Core/Loop.hpp>
+#include <core/Loop.hpp>
 #include <Zahlen/Core/Platform.hpp>
-#include <Zahlen/Core/Prefetch.hpp>
-#include <Zahlen/Core/Span.hpp>
+#include <core/Prefetch.hpp>
+#include <core/Span.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
 #include <array>
 #include <atomic>

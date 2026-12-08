@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include <Zahlen/Core/Arena.hpp>
+#include <core/Arena.hpp>
 #include <Zahlen/Core/Array.hpp>
 #include <cstddef>
 #include <limits>

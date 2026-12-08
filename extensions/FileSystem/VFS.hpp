@@ -17,7 +17,6 @@
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/Description.hpp>
 #include <Zahlen/Core/Hash.hpp>
-#include <Zahlen/Core/Span.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -129,7 +128,7 @@ class VirtualFileSystem {
 
     [[nodiscard]] auto MountedDirectoryCount() const noexcept -> size_t;
 
-    void               LoadAsync(RestrictSpan<AsyncLoad> requests, TaskSystem::Counter* counter) const;
+    void               LoadAsync(std::span<AsyncLoad> requests, TaskSystem::Counter* counter) const;
     [[nodiscard]] auto LoadSync(uint64_t assetID) const -> std::expected<VirtualFile, VFSError>;
 
     [[nodiscard]] auto Exists(uint64_t assetID) const noexcept -> bool;

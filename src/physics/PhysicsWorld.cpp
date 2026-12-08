@@ -3,7 +3,7 @@
 
 #include "PhysicsWorld.hpp"
 #include "Zahlen/Log.hpp"
-#include <Zahlen/Threading/Mutex.hpp>
+#include <threading/Mutex.hpp>
 #include <algorithm>
 #include <cstring>
 #include <new>

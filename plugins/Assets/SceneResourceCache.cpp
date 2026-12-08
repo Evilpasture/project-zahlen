@@ -15,7 +15,6 @@
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Threading/Mutex.hpp>
 
 #include <algorithm>
 #include <array>
@@ -24,6 +23,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <mutex>
 #include <new>
 #include <optional>
 #include <span>
@@ -34,6 +34,12 @@
 namespace ZHLN::Assets {
 
 namespace {
+
+template <typename Func>
+decltype(auto) Lock(std::mutex& mutex, Func&& func) {
+    const std::lock_guard<std::mutex> guard(mutex);
+    return std::forward<Func>(func)();
+}
 
 constexpr uint64_t kFnvOffset = 14695981039346656037ULL;
 constexpr uint64_t kFnvPrime  = 1099511628211ULL;
@@ -1713,7 +1719,7 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
     uint64_t               _cleanupToken    = 0;
     uint64_t               _deviceLostToken = 0;
 
-    mutable Mutex                                    _mutex;
+    mutable std::mutex                               _mutex;
     uint64_t                                         _deviceGeneration = 0;
     std::unordered_map<AssetID, MeshEntry>           _meshes;
     std::unordered_map<MaterialID, MaterialEntry>    _materials;

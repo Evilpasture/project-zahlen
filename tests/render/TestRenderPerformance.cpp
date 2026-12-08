@@ -22,7 +22,6 @@
 #include <Zahlen/Core/Profiler.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
-#include <Zahlen/Threading/Thread.hpp>
 #include <UI/GUI.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <Zahlen/Render/Types.hpp>
@@ -103,7 +102,6 @@ auto GenerateProceduralDecalTexture(uint32_t size, uint8_t r, uint8_t g, uint8_t
 
 struct RenderPerfEnvironment {
     static void Init() {
-        ZHLN::Fiber::InitMainThread();
         ZHLN::TaskSystem::Init(4, 64, ZHLN::kMinimumFiberStackSize);
         
     }

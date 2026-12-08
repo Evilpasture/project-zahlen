@@ -13,6 +13,7 @@
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Core/Profiler.hpp>
+#include <Zahlen/Render/Types.hpp>
 #include <ecs/ECS.hpp>
 
 

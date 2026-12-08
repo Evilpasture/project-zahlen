@@ -10,7 +10,7 @@
 #include <Zahlen/Core/HashMap.hpp>
 #include <core/Error.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
-#include <Zahlen/Threading/Mutex.hpp>
+#include <threading/Mutex.hpp>
 #include <array>
 #include <cstddef>
 #include <cstdint>

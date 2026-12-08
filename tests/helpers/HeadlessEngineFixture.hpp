@@ -25,7 +25,6 @@
 #include <Zahlen/Render/CapturedFrame.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
-#include <Zahlen/Threading/Thread.hpp>
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -189,7 +188,6 @@ inline void ShutdownPooledEngines() {
 }
 
 inline void BeginSession(uint32_t workerThreads = 2, uint32_t maxFibers = 32) {
-    ZHLN::Fiber::InitMainThread();
     if (Detail::SessionDepth()++ == 0) {
         ZHLN::TaskSystem::Init(workerThreads, maxFibers, ZHLN::kMinimumFiberStackSize);
     }

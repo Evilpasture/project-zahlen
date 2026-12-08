@@ -57,15 +57,6 @@
     _ZN4ZHLN11Diagnostics20WriteDiagnosticError[BE]*;               /* @api ZHLN::Diagnostics::WriteDiagnosticError */
     _ZN4ZHLN11Diagnostics24EmergencyRestoreTerminal[BE]*;           /* @api ZHLN::Diagnostics::EmergencyRestoreTerminal */
 
-    /* include/Zahlen/Core/Pages.hpp */
-    _ZN4ZHLN11GetPageSize[BE]*;                                     /* @api ZHLN::GetPageSize */
-    _ZN4ZHLN13AllocatePages[BE]*;                                   /* @api ZHLN::AllocatePages */
-    _ZN4ZHLN12ProtectPages[BE]*;                                    /* @api ZHLN::ProtectPages */
-    _ZN4ZHLN9FreePages[BE]*;                                        /* @api ZHLN::FreePages */
-    _ZN4ZHLN21AllocateGuardedRegion[BE]*;                           /* @api ZHLN::AllocateGuardedRegion */
-    _ZN4ZHLN17FreeGuardedRegion[BE]*;                               /* @api ZHLN::FreeGuardedRegion */
-    _ZN4ZHLN20OsPageMemoryResource[BE]*;                            /* @api ZHLN::OsPageMemoryResource */
-
     /* include/Zahlen/Core/Platform.hpp */
     _ZN4ZHLN6GetPID[BE]*;                                           /* @api ZHLN::GetPID */
     _ZN4ZHLN10HaltThread[BE]*;                                      /* @api ZHLN::HaltThread */
@@ -91,24 +82,10 @@
     _ZN4ZHLN11ScopedTimerC[12]EPKc*;                                /* @api ZHLN::ScopedTimer::ScopedTimer */
     _ZN4ZHLN11ScopedTimerD[012]Ev;                                  /* @api ZHLN::ScopedTimer::~ScopedTimer */
 
-    /* include/Zahlen/Threading/{Mutex,SharedMutex,ConditionalVariable,Thread,TaskSystem}.hpp */
-    _ZN4ZHLN5Mutex8LockSlow[BE]*;                                   /* @api ZHLN::Mutex::LockSlow */
-    _ZN4ZHLN5Mutex10UnlockSlow[BE]*;                                /* @api ZHLN::Mutex::UnlockSlow */
-    _ZN4ZHLN5Mutex12CheckPreLock[BE]*;                              /* @api ZHLN::Mutex::CheckPreLock */
-    _ZN4ZHLN5Mutex8PostLock[BE]*;                                   /* @api ZHLN::Mutex::PostLock */
-    _ZN4ZHLN5Mutex9PreUnlock[BE]*;                                  /* @api ZHLN::Mutex::PreUnlock */
-    _ZN4ZHLN5Mutex10ClearOwner[BE]*;                                /* @api ZHLN::Mutex::ClearOwner */
-    _ZN4ZHLN11SharedMutex8LockSlow[BE]*;                            /* @api ZHLN::SharedMutex::LockSlow */
-    _ZN4ZHLN11SharedMutex10UnlockSlow[BE]*;                         /* @api ZHLN::SharedMutex::UnlockSlow */
-    _ZN4ZHLN11SharedMutex14LockSharedSlow[BE]*;                     /* @api ZHLN::SharedMutex::LockSharedSlow */
-    _ZN4ZHLN11SharedMutex16UnlockSharedSlow[BE]*;                   /* @api ZHLN::SharedMutex::UnlockSharedSlow */
-    _ZN4ZHLN19ConditionalVariable4Wait[BE]*;                        /* @api ZHLN::ConditionalVariable::Wait */
-    _ZN4ZHLN19ConditionalVariable9NotifyOne[BE]*;                   /* @api ZHLN::ConditionalVariable::NotifyOne */
-    _ZN4ZHLN19ConditionalVariable9NotifyAll[BE]*;                   /* @api ZHLN::ConditionalVariable::NotifyAll */
-    _ZN4ZHLN5Fiber14InitMainThread[BE]*;                            /* @api ZHLN::Fiber::InitMainThread */
-    _ZN4ZHLN15GetCurrentFiber[BE]*;                                 /* @api ZHLN::GetCurrentFiber */
-    _ZN4ZHLN10YieldFiber[BE]*;                                      /* @api ZHLN::YieldFiber */
+    /* include/Zahlen/Log.hpp (defined in src/threading/Thread.cpp) */
     _ZN4ZHLN17GetCurrentFiberID[BE]*;                               /* @api ZHLN::GetCurrentFiberID */
+
+    /* include/Zahlen/Threading/TaskSystem.hpp */
     _ZN4ZHLN10TaskSystem14GetWorkerIndex[BE]*;                      /* @api ZHLN::TaskSystem::GetWorkerIndex */
     _ZN4ZHLN10TaskSystem14GetWorkerCount[BE]*;                      /* @api ZHLN::TaskSystem::GetWorkerCount */
     _ZN4ZHLN10TaskSystem4Init[BE]*;                                 /* @api ZHLN::TaskSystem::Init */
@@ -116,7 +93,6 @@
     _ZN4ZHLN10TaskSystem8Dispatch[BE]*;                             /* @api ZHLN::TaskSystem::Dispatch */
     _ZN4ZHLN10TaskSystem18DispatchBackground[BE]*;                  /* @api ZHLN::TaskSystem::DispatchBackground */
     _ZN4ZHLN10TaskSystem4Wait[BE]*;                                 /* @api ZHLN::TaskSystem::Wait */
-    _ZN4ZHLN10TaskSystem6WakeUp[BE]*;                                /* @api ZHLN::TaskSystem::WakeUp */
 
   local:
     *;

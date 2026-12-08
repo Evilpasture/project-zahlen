@@ -4,12 +4,11 @@
 #pragma once
 
 #include <Zahlen/Core/Platform.hpp>
+#include <Zahlen/Threading/TaskSystem.hpp>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
 namespace ZHLN {
-
-inline constexpr size_t kMinimumFiberStackSize = 512u * 1024u;
 
 using FiberFunc = void (*)(void*);
 
@@ -40,12 +39,14 @@ struct alignas(128) Fiber {
     static auto Create(size_t stackSize, FiberFunc func, void* arg) noexcept -> Fiber*;
     static void Destroy(Fiber* fiber) noexcept;
 
-    ZHLN_API static void InitMainThread() noexcept;
+    static void InitMainThread() noexcept;
 };
 
-ZHLN_API auto GetCurrentFiber() noexcept -> Fiber*;
-ZHLN_API void YieldFiber() noexcept;
+auto GetCurrentFiber() noexcept -> Fiber*;
+void YieldFiber() noexcept;
 
-ZHLN_API auto GetCurrentFiberID() -> uint64_t;
+namespace TaskSystem {
+void WakeUp(ZHLN::Fiber* fiber);
+} // namespace TaskSystem
 
 }

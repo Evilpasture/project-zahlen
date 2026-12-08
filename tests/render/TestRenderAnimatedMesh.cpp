@@ -18,7 +18,6 @@
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
-#include <Zahlen/Threading/Thread.hpp>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>

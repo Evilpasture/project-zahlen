@@ -195,7 +195,7 @@ void test_vfs_directory_mount_overlay_async_and_traversal_rejection(
         FS::AsyncLoad {.assetID = FS::HashPath("configs/late_spawned.txt")},
     };
     TaskSystem::Counter counter {0};
-    vfs.LoadAsync(RestrictSpan<FS::AsyncLoad>(asyncReqs.data(), asyncReqs.size()), &counter);
+    vfs.LoadAsync(std::span<FS::AsyncLoad>(asyncReqs), &counter);
     TaskSystem::Wait(&counter);
 
     Expect(asyncReqs[0].result.has_value());

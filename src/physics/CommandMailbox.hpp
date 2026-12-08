@@ -11,7 +11,7 @@
 #include <Jolt/Physics/Body/MotionType.h>
 #include <Jolt/Physics/Collision/Shape/Shape.h>
 #include <Zahlen/Physics/PhysicsIDs.hpp>
-#include <Zahlen/Threading/Mutex.hpp>
+#include <threading/Mutex.hpp>
 #include <atomic>
 #include <physics/Physics.hpp>
 #include <cstddef>

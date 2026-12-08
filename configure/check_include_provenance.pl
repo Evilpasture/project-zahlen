@@ -280,10 +280,10 @@ my %FIRST_PARTY = (
     CrashState         => ['extensions/Signal/CrashHandler.hpp'],
     SetupSignalHandler => ['extensions/Signal/CrashHandler.hpp'],
     CheckForCrashes    => ['extensions/Signal/CrashHandler.hpp'],
-    DumpOptions        => ['include/Zahlen/Core/Trace.hpp'],
-    MemoryDump         => ['include/Zahlen/Core/Trace.hpp'],
-    'ZHLN::Trace'      => ['include/Zahlen/Core/Trace.hpp'],
-    'ZHLN::Dump'       => ['include/Zahlen/Core/Trace.hpp'],
+    DumpOptions        => ['src/core/Trace.hpp'],
+    MemoryDump         => ['src/core/Trace.hpp'],
+    'ZHLN::Trace'      => ['src/core/Trace.hpp'],
+    'ZHLN::Dump'       => ['src/core/Trace.hpp'],
     # Reached by accident when PostProcessFeature -- the only header including
     # pipeline/ComputePass.hpp -- stopped being the renderer's compute-pass bag.
     DynamicComputePass => ['src/vulkan/pipeline/ComputePass.hpp'],

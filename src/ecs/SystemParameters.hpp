@@ -6,7 +6,7 @@
 #include <engine/Frame.hpp>  // FrameDt / FrameAlpha / FrameIndex
 #include <Zahlen/Core/Reflection/TypeKey.hpp>
 #include <Zahlen/Core/Optional.hpp>
-#include <Zahlen/Core/SoA.hpp>
+#include <core/SoA.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Log.hpp>
 #include <ecs/ECS.hpp>

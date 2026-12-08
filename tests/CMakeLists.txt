@@ -86,13 +86,10 @@ set(ZHLN_CPU_TEST_SOURCES
     core/TestReflection.cpp
     core/TestResult.cpp
     core/TestSignal.cpp
-    core/TestSoA.cpp
     core/TestTestFramework.cpp
     core/TestWaitIdle.cpp
     image/TestImage.cpp
     physics/TestPhysics.cpp
-    threading/TestChannel.cpp
-    threading/TestSyncPrim.cpp
     threading/TestTaskSystem.cpp
 )
 

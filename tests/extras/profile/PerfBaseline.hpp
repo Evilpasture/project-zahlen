@@ -3,7 +3,7 @@
 
 // Performance baseline caching for TestRenderPerformance,
 // built on the JSON extra (ReflectJSON::Parse to read,
-// ReflectJSON::Serialize to write), ZHLN::Mutex and ZHLN::Println.
+// ReflectJSON::Serialize to write), std::mutex and ZHLN::Println.
 //
 // Every benchmark metric is recorded to perf-baseline.json at the PROJECT
 // ROOT (ZHLN_PROJECT_ROOT, defined once in the root CMakeLists), so
@@ -34,12 +34,12 @@
 
 #include "TestsFramework.hpp"
 #include <Zahlen/Config.hpp>
-#include <Zahlen/Threading/Mutex.hpp>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -417,7 +417,7 @@ namespace detail {
     // (TestRenderPerformance invocations under `ctest -j`) cannot
     // clobber each other's metrics.
     struct BaselineStore {
-        ZHLN::Mutex                         mutex;
+        std::mutex                          mutex;
         std::map<std::string, double>       baseline;
         std::map<std::string, FrameMetrics> baselineFrames;
         std::string                         baselineCommit;
@@ -430,7 +430,7 @@ namespace detail {
         }
 
         void SaveNow() {
-            const MutexGuard lock(mutex);
+            const std::lock_guard<std::mutex> lock(mutex);
 
             // Read-modify-write at METRIC granularity: only the keys this
             // process accepted are overwritten. Rejected metrics keep their
@@ -476,8 +476,8 @@ namespace detail {
     Result result;
     result.limitPct = limitPct > 0.0 ? limitPct : DefaultLimitPercent();
 
-    auto&            store = detail::Store();
-    const MutexGuard lock(store.mutex);
+    auto&                             store = detail::Store();
+    const std::lock_guard<std::mutex> lock(store.mutex);
 
     if (!store.loaded) {
         const PerfBaselineFile file = LoadBaselineFile(BaselineFilePath());
@@ -544,8 +544,8 @@ struct FrameCheckResult {
     result.avgLimitPct = avgLimitPct > 0.0 ? avgLimitPct : DefaultLimitPercent();
     result.p99LimitPct = p99LimitPct > 0.0 ? p99LimitPct : 75.0;
 
-    auto&            store = detail::Store();
-    const MutexGuard lock(store.mutex);
+    auto&                             store = detail::Store();
+    const std::lock_guard<std::mutex> lock(store.mutex);
 
     if (!store.loaded) {
         const PerfBaselineFile file = LoadBaselineFile(BaselineFilePath());

@@ -6,7 +6,7 @@
 #include "vulkan/VulkanHeader.hpp"
 
 #include <Zahlen/Core/EnumFlags.hpp>
-#include <Zahlen/Threading/Mutex.hpp>
+#include <threading/Mutex.hpp>
 #include <core/ErrorCode.hpp>
 #include <span>
 #include <utility>

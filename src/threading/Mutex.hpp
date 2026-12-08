@@ -119,20 +119,15 @@ class Mutex {
 
     [[no_unique_address]] Owner _owner {};
 
-    // Reached from the inline Lock()/Unlock() fast paths, so these cannot be
-    // hidden: every consumer's own objects call them. Exported for that reason
-    // even though no caller ever names them.
-    [[gnu::cold, gnu::noinline]] ZHLN_API void LockSlow() noexcept;
-    [[gnu::cold, gnu::noinline]] ZHLN_API void UnlockSlow() noexcept;
+    // Reached from the inline lock()/unlock() fast paths inside src/.
+    [[gnu::cold, gnu::noinline]] void LockSlow() noexcept;
+    [[gnu::cold, gnu::noinline]] void UnlockSlow() noexcept;
 
-    // Same argument as LockSlow/UnlockSlow: the inline fast paths call these
-    // when isDebug, and that code is instantiated in every consumer DSO. The
-    // release build never references them (isDebug is false), which is exactly
-    // why hiding them went unnoticed until someone built -O0/Debug.
-    ZHLN_API void CheckPreLock() noexcept;
-    ZHLN_API void PostLock() noexcept;
-    ZHLN_API void PreUnlock() noexcept;
-    ZHLN_API void ClearOwner() noexcept;
+    // Debug lock-tracking hooks reached from the inline fast paths when isDebug.
+    void CheckPreLock() noexcept;
+    void PostLock() noexcept;
+    void PreUnlock() noexcept;
+    void ClearOwner() noexcept;
 };
 
 static_assert(isDebug || sizeof(Mutex) == 1, "ZHLN::Mutex must be exactly 1 byte in Release mode!");

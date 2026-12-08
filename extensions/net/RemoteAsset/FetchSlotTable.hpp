@@ -4,11 +4,11 @@
 #pragma once
 
 #include <RemoteAsset/FetchJob.hpp>
-#include <Zahlen/Threading/Mutex.hpp>
 
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <mutex>
 #include <optional>
 
 namespace ZHLN::Remote {
@@ -44,7 +44,7 @@ class FetchSlotTable {
         if (job == nullptr) {
             return std::nullopt;
         }
-        ZHLN::MutexGuard lock(m_mutex);
+        const std::lock_guard<std::mutex> lock(m_mutex);
         for (uint32_t i = 0; i < kMaxSlots; ++i) {
             Slot& slot     = m_slots[i];
             bool  expected = false;
@@ -65,8 +65,8 @@ class FetchSlotTable {
         if (handle.slotIndex >= kMaxSlots || handle.generation == 0) {
             return nullptr;
         }
-        ZHLN::MutexGuard lock(m_mutex);
-        const Slot&      slot = m_slots[handle.slotIndex];
+        const std::lock_guard<std::mutex> lock(m_mutex);
+        const Slot&                       slot = m_slots[handle.slotIndex];
         if (slot.generation.load(std::memory_order::acquire) != handle.generation ||
             !slot.occupied.load(std::memory_order::relaxed) || slot.job == nullptr) {
             return nullptr;
@@ -81,8 +81,8 @@ class FetchSlotTable {
         }
         FetchJob* jobToRelease = nullptr;
         {
-            ZHLN::MutexGuard lock(m_mutex);
-            Slot&            slot = m_slots[handle.slotIndex];
+            const std::lock_guard<std::mutex> lock(m_mutex);
+            Slot&                             slot = m_slots[handle.slotIndex];
             if (slot.generation.load(std::memory_order::relaxed) != handle.generation) {
                 return;
             }
@@ -101,7 +101,7 @@ class FetchSlotTable {
 
     template <typename Fn>
     void ForEachOccupied(Fn&& fn) {
-        ZHLN::MutexGuard lock(m_mutex);
+        const std::lock_guard<std::mutex> lock(m_mutex);
         for (uint32_t i = 0; i < kMaxSlots; ++i) {
             Slot& slot = m_slots[i];
             if (!slot.occupied.load(std::memory_order::relaxed) || slot.job == nullptr) {
@@ -112,7 +112,7 @@ class FetchSlotTable {
     }
 
   private:
-    mutable ZHLN::Mutex         m_mutex;
+    mutable std::mutex          m_mutex;
     std::array<Slot, kMaxSlots> m_slots {};
 };
 

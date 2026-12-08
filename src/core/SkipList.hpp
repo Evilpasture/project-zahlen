@@ -4,7 +4,7 @@
 #pragma once
 
 #include <Zahlen/Core/Platform.hpp>
-#include <Zahlen/Threading/Mutex.hpp>
+#include <threading/Mutex.hpp>
 #include <algorithm>
 #include <array>
 #include <atomic>

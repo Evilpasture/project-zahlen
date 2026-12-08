@@ -11,6 +11,7 @@
 #include <Zahlen/ECS/Entity.hpp>
 #include <engine/EngineServices.hpp>
 #include <Zahlen/Core/Profiler.hpp>
+#include <Zahlen/Render/Types.hpp>
 #include <ecs/SystemParameters.hpp>
 #include <array>
 

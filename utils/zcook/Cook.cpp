@@ -16,7 +16,6 @@
 #include <FileSystem/VFS.hpp>
 #include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Render/CookedFormats.hpp>
-#include <Zahlen/Threading/Mutex.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
 #include <Zahlen/Render/Meshlet.hpp>

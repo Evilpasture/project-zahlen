@@ -2,14 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "TestsFramework.hpp"
-#include <Zahlen/Core/Pages.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Core/SharedLibrary.hpp>
 #include <FileSystem/Paths.hpp>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <expected>
 #include <filesystem>
 #include <fstream>
@@ -32,68 +30,7 @@ namespace {
 
 struct PlatformTestSuite {
     struct Tests {
-        // --- 1. Page Primitives ---
-        std::expected<void, ZHLN::Test::TestFailure> page_size_and_alignment() {
-            const size_t page = ZHLN::GetPageSize();
-
-            ZHLN::Test::ExpectGt(page, 0);
-            ZHLN::Test::ExpectTrue(std::has_single_bit(page));
-
-            ZHLN::Test::ExpectEq(ZHLN::AlignUpToPage(0), static_cast<size_t>(0));
-            ZHLN::Test::ExpectEq(ZHLN::AlignUpToPage(1), page);
-            ZHLN::Test::ExpectEq(ZHLN::AlignUpToPage(page), page);
-            ZHLN::Test::ExpectEq(ZHLN::AlignUpToPage(page + 1), page * 2);
-
-            return {};
-        }
-
-        // --- 2. Guarded Regions ---
-        std::expected<void, ZHLN::Test::TestFailure> guarded_region_layout() {
-            const size_t page = ZHLN::GetPageSize();
-
-            const ZHLN::GuardedRegion region = ZHLN::AllocateGuardedRegion(1000);
-            if (!ZHLN::Test::ExpectTrue(region.valid())) {
-                return {};
-            }
-
-            ZHLN::Test::ExpectEq(Addr(region.base) % page, static_cast<size_t>(0));
-            ZHLN::Test::ExpectEq(Addr(region.begin), Addr(region.base) + page);
-            ZHLN::Test::ExpectEq(Addr(region.end), Addr(region.begin) + ZHLN::AlignUpToPage(1000));
-            ZHLN::Test::ExpectEq(region.size, (Addr(region.end) - Addr(region.begin)) + (page * 2));
-
-            // The whole payload is writable; the guard pages around it are what
-            // makes stepping out of bounds a fault instead of silent corruption.
-            std::memset(region.begin, 0x5A, Addr(region.end) - Addr(region.begin));
-
-            ZHLN::FreeGuardedRegion(region);
-            return {};
-        }
-
-        std::expected<void, ZHLN::Test::TestFailure> guarded_region_round_trip() {
-            constexpr size_t SIZES[] = {1, 4096, 64 * 1024, 512 * 1024};
-
-            for (const size_t bytes: SIZES) {
-                const ZHLN::GuardedRegion region = ZHLN::AllocateGuardedRegion(bytes);
-                if (!ZHLN::Test::ExpectTrue(region.valid())) {
-                    continue;
-                }
-
-                const size_t payload = Addr(region.end) - Addr(region.begin);
-                ZHLN::Test::ExpectGe(payload, bytes);
-
-                std::memset(region.begin, 0xAB, payload);
-                ZHLN::FreeGuardedRegion(region);
-            }
-
-            return {};
-        }
-
-        std::expected<void, ZHLN::Test::TestFailure> guarded_region_rejects_empty_request() {
-            ZHLN::Test::ExpectFalse(ZHLN::AllocateGuardedRegion(0).valid());
-            return {};
-        }
-
-        // --- 3. Cached Stack Bounds ---
+        // --- 1. Cached Stack Bounds ---
         std::expected<void, ZHLN::Test::TestFailure> stack_bounds_round_trip() {
             const ZHLN::StackBounds bounds = ZHLN::GetCurrentStackBounds();
 

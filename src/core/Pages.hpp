@@ -17,16 +17,16 @@ enum class PageProtection : std::uint8_t {
 };
 
 // Implemented in PagesWin32.cpp or PagesPOSIX.cpp, not in public headers.
-[[nodiscard]] ZHLN_API auto GetPageSize() noexcept -> size_t;
+[[nodiscard]] auto GetPageSize() noexcept -> size_t;
 
 [[nodiscard]] inline auto AlignUpToPage(size_t bytes) noexcept -> size_t {
     const size_t page = GetPageSize();
     return (bytes + page - 1) & ~(page - 1);
 }
 
-[[nodiscard]] ZHLN_API auto AllocatePages(size_t bytes, PageProtection prot = PageProtection::ReadWrite) noexcept -> void*;
-ZHLN_API auto ProtectPages(void* address, size_t bytes, PageProtection prot) noexcept -> bool;
-ZHLN_API void FreePages(void* address, size_t bytes) noexcept;
+[[nodiscard]] auto AllocatePages(size_t bytes, PageProtection prot = PageProtection::ReadWrite) noexcept -> void*;
+auto ProtectPages(void* address, size_t bytes, PageProtection prot) noexcept -> bool;
+void FreePages(void* address, size_t bytes) noexcept;
 
 struct GuardedRegion {
     void*  base  = nullptr;
@@ -39,11 +39,11 @@ struct GuardedRegion {
     }
 };
 
-[[nodiscard]] ZHLN_API auto AllocateGuardedRegion(size_t bytes) noexcept -> GuardedRegion;
-ZHLN_API void FreeGuardedRegion(GuardedRegion region) noexcept;
+[[nodiscard]] auto AllocateGuardedRegion(size_t bytes) noexcept -> GuardedRegion;
+void FreeGuardedRegion(GuardedRegion region) noexcept;
 
 // Shared OS-backed resource used by page-owning containers and the EventBus.
 // It is process-lifetime and accepts alignments up to the OS page size.
-[[nodiscard]] ZHLN_API auto OsPageMemoryResource() noexcept -> std::pmr::memory_resource*;
+[[nodiscard]] auto OsPageMemoryResource() noexcept -> std::pmr::memory_resource*;
 
 } // namespace ZHLN

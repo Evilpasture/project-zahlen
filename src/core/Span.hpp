@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "Platform.hpp"
+#include <Zahlen/Core/Platform.hpp>
 #include <array>
 #include <type_traits>
 

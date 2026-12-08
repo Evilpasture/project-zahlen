@@ -13,7 +13,7 @@
 
 #include <Zahlen/Core/Array.hpp>
 #include <Zahlen/Core/Description.hpp>
-#include <Zahlen/Threading/Mutex.hpp>
+#include <threading/Mutex.hpp>
 #include <core/ErrorCode.hpp>
 #include <cstdint>
 #include <expected>

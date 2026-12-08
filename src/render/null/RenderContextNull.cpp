@@ -17,7 +17,7 @@
 #include <Zahlen/Render/FrameResult.hpp>
 #include <render/FrameScope.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
-#include <Zahlen/Threading/Mutex.hpp>
+#include <threading/Mutex.hpp>
 #include <algorithm>
 #include <utility>
 #include <vector>

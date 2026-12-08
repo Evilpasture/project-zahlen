@@ -9,7 +9,7 @@
 
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
-#include <Zahlen/Core/Profiler.hpp>
+#include <Zahlen/Render/Types.hpp>
 
 #include <type_traits>
 

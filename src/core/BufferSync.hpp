@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include <Zahlen/Threading/Mutex.hpp>
+#include <threading/Mutex.hpp>
 #include <atomic>
 #include <type_traits>
 

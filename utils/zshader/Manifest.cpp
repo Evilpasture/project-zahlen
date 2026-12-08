@@ -24,7 +24,7 @@
 
 #include "SlangReflect.hpp"
 
-#include <Zahlen/Core/Ranges.hpp>
+#include <core/Ranges.hpp>
 
 #include <cstdint>
 #include <filesystem>

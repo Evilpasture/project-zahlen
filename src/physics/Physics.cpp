@@ -28,7 +28,7 @@
 #include <Jolt/Skeleton/SkeletonPose.h>
 #include <Zahlen/Core/Buffer.h>
 #include <Zahlen/Core/Reflection/Enums.hpp>
-#include <Zahlen/Core/Trace.hpp>
+#include <core/Trace.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>

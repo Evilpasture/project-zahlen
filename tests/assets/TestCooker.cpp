@@ -10,7 +10,6 @@
 #include <Zahlen/Render/Meshlet.hpp>
 #include <Zahlen/Render/Types.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
-#include <Zahlen/Threading/Thread.hpp>
 #include <Zahlen/Render/Vertex.hpp>
 #include <array>
 #include <chrono>

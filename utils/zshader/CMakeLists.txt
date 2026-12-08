@@ -89,8 +89,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND USE_SANITIZERS)
 endif()
 
 # The engine's headers, read-only: Zahlen/Core/Reflection for EnumToString and
-# Zahlen/Core/Ranges for the ranges the tool uses where the engine does.
-target_include_directories(zshader PRIVATE "${CMAKE_SOURCE_DIR}/include")
+# src/core/Ranges.hpp for the ranges the tool uses where the engine does.
+# zshader is a build-only host tool (exempt in check_public_header_purity.py).
+target_include_directories(zshader PRIVATE
+    "${CMAKE_SOURCE_DIR}/include"
+    "${CMAKE_SOURCE_DIR}/src"
+)
 
 # The engine publishes these on its own target (CMakeLists.txt:984) and the tool
 # cannot inherit them, so it states them: every engine header this tool includes

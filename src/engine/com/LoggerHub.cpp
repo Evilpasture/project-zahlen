@@ -9,7 +9,7 @@
 #include "Logger.hpp"
 #include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
-#include <Zahlen/Threading/Mutex.hpp>
+#include <threading/Mutex.hpp>
 #include <mutex>
 #include "LogBridge.hpp"
 #include <filesystem>

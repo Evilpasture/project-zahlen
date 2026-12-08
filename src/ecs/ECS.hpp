@@ -11,12 +11,12 @@
 #include <Zahlen/Core/Reflection/LayoutHash.hpp>
 #include <Zahlen/Core/Reflection/TypeKey.hpp>
 #include <Zahlen/Core/Reflection/Utilities.hpp>
-#include <Zahlen/Core/Span.hpp>
+#include <core/Span.hpp>
 #include <Zahlen/ECS/ComponentSlice.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Log.hpp>
-#include <Zahlen/Threading/Mutex.hpp>
-#include <Zahlen/Core/BufferSync.hpp>
+#include <threading/Mutex.hpp>
+#include <core/BufferSync.hpp>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>

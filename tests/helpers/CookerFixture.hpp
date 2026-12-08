@@ -18,7 +18,6 @@
 #include "TestsFramework.hpp"
 #include <Zahlen/Core/Description.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
-#include <Zahlen/Threading/Thread.hpp>
 #include <Zahlen/Render/Types.hpp>
 #include <array>
 #include <cstddef>

@@ -7,7 +7,7 @@
 
 #include <Zahlen/COM/ISystemScheduler.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
-#include <Zahlen/Threading/Mutex.hpp>
+#include <threading/Mutex.hpp>
 
 #include <cstdint>
 #include <memory>

@@ -3,11 +3,11 @@
 
 #include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Core/Platform.hpp>
-#include <Zahlen/Threading/ConditionalVariable.hpp>
-#include <Zahlen/Threading/Mutex.hpp>
-#include <Zahlen/Threading/SharedMutex.hpp>
+#include <threading/ConditionalVariable.hpp>
+#include <threading/Mutex.hpp>
+#include <threading/SharedMutex.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
-#include <Zahlen/Threading/Thread.hpp>
+#include <threading/Thread.hpp>
 #include <atomic>
 #include <bit>
 #include <cassert>

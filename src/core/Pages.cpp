@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include <Zahlen/Core/Pages.hpp>
+#include <core/Pages.hpp>
 #include <Zahlen/Log.hpp>
 #include <algorithm>
 #include <memory_resource>

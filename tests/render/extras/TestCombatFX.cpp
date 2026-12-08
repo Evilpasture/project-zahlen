@@ -7,7 +7,6 @@
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
-#include <Zahlen/Threading/Thread.hpp>
 #include <cmath>
 #include <expected>
 #include <memory>
@@ -25,7 +24,6 @@ namespace {
 
 struct CombatFXTestSuite {
     CombatFXTestSuite() {
-        ZHLN::Fiber::InitMainThread();
         ZHLN::TaskSystem::Init(2, 32, ZHLN::kMinimumFiberStackSize);
     }
 

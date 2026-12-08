@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <FileSystem/FileWatcher.hpp>
-#include <Zahlen/Threading/Mutex.hpp>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
@@ -158,15 +157,15 @@ struct FileSystemWatcher::Impl {
     std::thread       worker;
     std::thread::id   dispatchThread = std::this_thread::get_id();
 
-    Mutex                                   subscriptionMutex {};
+    std::mutex                                   subscriptionMutex {};
     std::map<FileWatchID, Subscription> subscriptions;
     uint64_t                            nextID = 1;
 
-    Mutex                    readyMutex {};
+    std::mutex                    readyMutex {};
     std::vector<StagedEvent> readyEvents;
 
     [[nodiscard]] auto SnapshotSubscriptions() -> std::vector<SubscriptionSnapshot> {
-        const std::lock_guard<Mutex>      lock(subscriptionMutex);
+        const std::lock_guard<std::mutex>      lock(subscriptionMutex);
         std::vector<SubscriptionSnapshot> snapshots;
         snapshots.reserve(subscriptions.size());
         for (const auto& [handle, subscription]: subscriptions) {
@@ -180,7 +179,7 @@ struct FileSystemWatcher::Impl {
             return;
         }
 
-        const std::lock_guard<Mutex> lock(readyMutex);
+        const std::lock_guard<std::mutex> lock(readyMutex);
         readyEvents.reserve(readyEvents.size() + events.size());
         for (StagedEvent& event: events) {
             readyEvents.push_back(std::move(event));
@@ -325,7 +324,7 @@ auto FileSystemWatcher::Watch(WatchDescriptor descriptor, FileWatchCallback call
     }
 
     descriptor.path = descriptor.path.lexically_normal();
-    const std::lock_guard<Mutex> lock(_impl->subscriptionMutex);
+    const std::lock_guard<std::mutex> lock(_impl->subscriptionMutex);
     const FileWatchID        handle {_impl->nextID++};
     _impl->subscriptions.emplace(handle, Impl::Subscription {.descriptor = std::move(descriptor), .callback = std::move(callback)});
     return handle;
@@ -353,7 +352,7 @@ auto FileSystemWatcher::Unwatch(FileWatchID handle) -> bool {
         return false;
     }
 
-    const std::lock_guard<Mutex> lock(_impl->subscriptionMutex);
+    const std::lock_guard<std::mutex> lock(_impl->subscriptionMutex);
     return _impl->subscriptions.erase(handle) != 0;
 }
 
@@ -364,14 +363,14 @@ void FileSystemWatcher::DispatchEvents() {
 
     std::vector<Impl::StagedEvent> ready;
     {
-        const std::lock_guard<Mutex> lock(_impl->readyMutex);
+        const std::lock_guard<std::mutex> lock(_impl->readyMutex);
         ready.swap(_impl->readyEvents);
     }
 
     for (const Impl::StagedEvent& staged: ready) {
         FileWatchCallback callback;
         {
-            const std::lock_guard<Mutex> lock(_impl->subscriptionMutex);
+            const std::lock_guard<std::mutex> lock(_impl->subscriptionMutex);
             const auto                   it = _impl->subscriptions.find(staged.watchID);
             if (it == _impl->subscriptions.end()) {
                 continue;

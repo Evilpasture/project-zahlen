@@ -17,7 +17,7 @@
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Core/Print.hpp>
 #include <Zahlen/Core/Reflection/Enums.hpp>
-#include <Zahlen/Threading/Thread.hpp>
+#include <Zahlen/Log.hpp>
 
 #include <array>
 #include <atomic>

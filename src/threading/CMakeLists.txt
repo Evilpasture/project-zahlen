@@ -2,12 +2,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 
-# OBJECT library (like zahlen_ecs and zahlen_filesystem): its translation units define
-# public ZHLN_API runtime symbols (Mutex, SharedMutex, ConditionalVariable,
-# Fiber, TaskSystem) and must enter libzahlen_engine directly so neither archive
-# dead-stripping nor -Wl,--exclude-libs,ALL can drop or hide them. Do not name
-# zahlen_threading in target_link_libraries of sibling STATIC archives -- CMake
-# would copy its objects into those archives.
+# OBJECT library (like zahlen_ecs): its translation units define public ZHLN_API
+# runtime symbols (GetCurrentFiberID, TaskSystem) and must enter
+# libzahlen_engine directly so neither archive dead-stripping nor
+# -Wl,--exclude-libs,ALL can drop or hide them. Do not name zahlen_threading in
+# target_link_libraries of sibling STATIC archives -- CMake would copy its
+# objects into those archives.
 add_library(zahlen_threading OBJECT
     Thread.cpp
     Thread.S
@@ -25,6 +25,7 @@ target_include_directories(zahlen_threading
     PUBLIC
         ${PROJECT_SOURCE_DIR}/include
     PRIVATE
+        ${PROJECT_SOURCE_DIR}/src
         ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
