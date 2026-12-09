@@ -364,11 +364,8 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
         return *found;
     }
 
-    [[nodiscard]] Option<Physics::BodyStateSnapshot> BodyState(Physics::BodyID body) const noexcept override {
-        const std::optional<Physics::BodyStateSnapshot> found = Sim().BodyState(body);
-        if (!found.has_value())
-            return std::nullopt;
-        return *found;
+    [[nodiscard]] Physics::BodyStateSnapshot BodyState(Physics::BodyID body) const noexcept override {
+        return Sim().BodyState(body);
     }
 
     [[nodiscard]] Option<FVec3> BodyLinearVelocity(Physics::BodyID body) const noexcept override {
@@ -390,22 +387,16 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
         return Sim().IsBodyDynamic(body);
     }
 
-    [[nodiscard]] Option<Physics::DynamicBodyID> AsDynamic(Physics::BodyID body) const noexcept override {
-        const std::optional<Physics::DynamicBodyID> found = Sim().AsDynamic(body);
-        if (!found.has_value()) return std::nullopt;
-        return *found;
+    [[nodiscard]] Physics::DynamicBodyID AsDynamic(Physics::BodyID body) const noexcept override {
+        return Sim().AsDynamic(body);
     }
 
-    [[nodiscard]] Option<Physics::KinematicBodyID> AsKinematic(Physics::BodyID body) const noexcept override {
-        const std::optional<Physics::KinematicBodyID> found = Sim().AsKinematic(body);
-        if (!found.has_value()) return std::nullopt;
-        return *found;
+    [[nodiscard]] Physics::KinematicBodyID AsKinematic(Physics::BodyID body) const noexcept override {
+        return Sim().AsKinematic(body);
     }
 
-    [[nodiscard]] Option<Physics::CharacterID> AsCharacter(Physics::BodyID body) const noexcept override {
-        const std::optional<Physics::CharacterID> found = Sim().AsCharacter(body);
-        if (!found.has_value()) return std::nullopt;
-        return *found;
+    [[nodiscard]] Physics::CharacterID AsCharacter(Physics::BodyID body) const noexcept override {
+        return Sim().AsCharacter(body);
     }
 
     void AddImpulse(Physics::DynamicBodyID body, FVec3 impulse) noexcept override {

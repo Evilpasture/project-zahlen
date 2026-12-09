@@ -524,10 +524,13 @@ void UpdateSoundVoices(IEngine& engine, SceneMirrorState& state) {
             if (object.audioID == VoiceID {} || !audio.IsVoiceValid(object.audioID)) {
                 if (object.soundId.empty()) continue;
                 if (auto bytes = state.files != nullptr ? ReadVirtualAsset(*state.files, object.soundId) : std::vector<uint8_t> {}; !bytes.empty()) {
-                    object.audioID = audio.CreateVoice(
-                        COM::Span<const uint8_t>(bytes.data(), bytes.size()),
-                        Audio::Voice {.spatialized = true, .looping = object.loops, .volume = object.volume}
-                    ).ValueOr(VoiceID {});
+                    if (const auto voice = audio.CreateVoice(
+                            COM::Span<const uint8_t>(bytes.data(), bytes.size()),
+                            Audio::Voice {.spatialized = true, .looping = object.loops, .volume = object.volume}
+                        );
+                        voice.HasValue()) {
+                        object.audioID = voice.Value();
+                    }
                 }
                 if (object.audioID == VoiceID {}) {
                     continue; // asset may not be present in the local Zahlen installation
@@ -731,9 +734,8 @@ void SceneMirror::UpdateLocalCharacterParts(IEngine& engine, SceneMirrorState& s
 
     // `bodyState` rather than `state`: in this file `state` is the session view.
     auto& sim = *engine.Simulation();
-    const auto bodyStateResult = sim.BodyState(state.localControllerBody);
-    if (!bodyStateResult.HasValue() || !bodyStateResult.Value().valid) return;
-    const auto& bodyState    = bodyStateResult.Value();
+    const auto bodyState = sim.BodyState(state.localControllerBody);
+    if (!bodyState.valid) return;
     const FVec3 rootPosition = bodyState.currentPosition.Cast<float>();
     const Quat  rootRotation = movement->orientation.Normalized();
     const FVec3 velocity     = sim.CharacterVelocity(state.localControllerBody);

@@ -211,7 +211,7 @@ void PushProps(IEntities& entities, ISimulation& physics, float dt) {
             auto impulse = -normal * (-approach * NonNegative(policy->pushStrength) * stepScale);
             impulse.y    = std::max(impulse.y, 0.0f);
             if (const auto dynamic = physics.AsDynamic(other)) {
-                physics.AddImpulse(*dynamic, impulse);
+                physics.AddImpulse(dynamic, impulse);
             }
         }
     }

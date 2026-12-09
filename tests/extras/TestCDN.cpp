@@ -401,10 +401,10 @@ struct CDNTestSuite {
             auto       cdn   = std::move(*made);
             const auto file  = dir / ZHLN::Remote::ResolveURL(server.Url("/ok")).cacheFileName;
             const auto first = cdn.RequestAsset("ok", IsHello);
-            if (!ZHLN::Test::ExpectTrue(first.has_value())) {
+            if (!ZHLN::Test::ExpectTrue(first.IsValid())) {
                 return {};
             }
-            auto downloaded = WaitFor(cdn, *first);
+            auto downloaded = WaitFor(cdn, first);
             if (!ZHLN::Test::ExpectTrue(downloaded.has_value() && downloaded->has_value())) {
                 return {};
             }
@@ -412,18 +412,18 @@ struct CDNTestSuite {
             ZHLN::Test::ExpectTrue(AgeFile(file, std::chrono::seconds(120)));
             const auto before = server.Requests();
             const auto second = cdn.RequestAsset("ok", IsHello);
-            if (!ZHLN::Test::ExpectTrue(second.has_value())) {
+            if (!ZHLN::Test::ExpectTrue(second.IsValid())) {
                 return {};
             }
-            auto refreshed = WaitFor(cdn, *second);
+            auto refreshed = WaitFor(cdn, second);
             if (ZHLN::Test::ExpectTrue(refreshed.has_value() && refreshed->has_value())) {
                 ZHLN::Test::ExpectFalse(refreshed->value().fromCache);
                 ZHLN::Test::ExpectEq(refreshed->value().data.size(), size_t {5});
             }
             ZHLN::Test::ExpectEq(server.Requests(), before + 1);
             const auto third = cdn.RequestAsset("ok", IsHello);
-            if (ZHLN::Test::ExpectTrue(third.has_value())) {
-                auto cached = cdn.Poll(*third); // cache hits are ready immediately
+            if (ZHLN::Test::ExpectTrue(third.IsValid())) {
+                auto cached = cdn.Poll(third); // cache hits are ready immediately
                 ZHLN::Test::ExpectTrue(cached && *cached && cached->value().fromCache);
             }
             ZHLN::Test::ExpectEq(server.Requests(), before + 1);
@@ -457,8 +457,8 @@ struct CDNTestSuite {
                 ZHLN::Test::ExpectTrue(path.error() == ZHLN::CDN::Error::CacheWrite);
             }
             const auto request = made->RequestAsset("binary");
-            if (ZHLN::Test::ExpectTrue(request.has_value())) {
-                auto payload = WaitFor(*made, *request);
+            if (ZHLN::Test::ExpectTrue(request.IsValid())) {
+                auto payload = WaitFor(*made, request);
                 if (ZHLN::Test::ExpectTrue(payload && payload->has_value())) {
                     ZHLN::Test::ExpectEq(payload->value().data.size(), size_t {256});
                     ZHLN::Test::ExpectTrue(payload->value().localCachePath.empty());
@@ -663,16 +663,16 @@ struct CDNTestSuite {
                 return std::unexpected(CDNTestError::ManagerRefused);
             ExpectBody(*made, "asset", "hello");
             auto unchanged = made->RequestAsset("asset", IsHello);
-            if (!ZHLN::Test::ExpectTrue(unchanged.has_value()))
+            if (!ZHLN::Test::ExpectTrue(unchanged.IsValid()))
                 return {};
-            auto checked = WaitFor(*made, *unchanged);
+            auto checked = WaitFor(*made, unchanged);
             ZHLN::Test::ExpectTrue(checked && *checked && checked->value().fromCache);
             ZHLN::Test::ExpectEq(server.NotModifiedResponses(), uint64_t {1});
             server.SetResource("/asset", {.body = "world", .etag = "\"v2\""});
             auto changed = made->RequestAsset("asset", IsHello);
-            if (!ZHLN::Test::ExpectTrue(changed.has_value()))
+            if (!ZHLN::Test::ExpectTrue(changed.IsValid()))
                 return {};
-            auto refreshed = WaitFor(*made, *changed);
+            auto refreshed = WaitFor(*made, changed);
             if (ZHLN::Test::ExpectTrue(refreshed && *refreshed)) {
                 ZHLN::Test::ExpectFalse(refreshed->value().fromCache);
                 ZHLN::Test::ExpectEq(BodyText(refreshed->value().data), std::string_view("world"));

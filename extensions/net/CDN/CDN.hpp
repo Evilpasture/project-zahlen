@@ -116,7 +116,7 @@ class Manager {
         return m_cache;
     }
 
-    auto RequestAsset(std::string_view relativePath, ValidatorFn validator = nullptr) -> std::optional<ZHLN::Remote::FetchID>;
+    auto RequestAsset(std::string_view relativePath, ValidatorFn validator = nullptr) -> ZHLN::Remote::FetchID;
 
     auto Poll(ZHLN::Remote::FetchID handle) -> std::optional<std::expected<ZHLN::Remote::FetchPayload, Error>>;
 

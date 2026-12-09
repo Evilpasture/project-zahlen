@@ -972,7 +972,7 @@ genuinely does not cross, because `std::bitset` is built out of a base class
 in libstdc++ and is therefore not standard layout -- the scalar queries answer
 the same questions.
 
-Queries such as `BodyPosition`, `BodyState`, `DescribePrefab`, and
+Queries such as `BodyPosition`, `DescribePrefab`, and
 `FindEnvironmentImage` return `COM::Option<T>`, a value plus a presence flag with
 a fixed layout. It converts to `std::optional<T>` in the caller's translation
 unit, as `COM::Result<T, E>` converts to `std::expected<T, E>`. The COM

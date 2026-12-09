@@ -239,15 +239,15 @@ class EngineCOM final:
         const ChainInNode* shapeChain, DVec3 position, Quat rotation
         ) const noexcept override;
     [[nodiscard]] Option<DVec3> BodyPosition(Physics::BodyID body) const noexcept override;
-    [[nodiscard]] Option<Physics::BodyStateSnapshot> BodyState(Physics::BodyID body) const noexcept override;
+    [[nodiscard]] Physics::BodyStateSnapshot BodyState(Physics::BodyID body) const noexcept override;
     [[nodiscard]] Option<FVec3> BodyLinearVelocity(Physics::BodyID body) const noexcept override;
     [[nodiscard]] float CharacterGroundOffset(Physics::CharacterID body) const noexcept override;
     [[nodiscard]] FVec3 CharacterVelocity(Physics::CharacterID body) const noexcept override;
     [[nodiscard]] bool IsCharacterOnGround(Physics::CharacterID body) const noexcept override;
     [[nodiscard]] bool IsBodyDynamic(Physics::BodyID body) const noexcept override;
-    [[nodiscard]] Option<Physics::DynamicBodyID> AsDynamic(Physics::BodyID body) const noexcept override;
-    [[nodiscard]] Option<Physics::KinematicBodyID> AsKinematic(Physics::BodyID body) const noexcept override;
-    [[nodiscard]] Option<Physics::CharacterID> AsCharacter(Physics::BodyID body) const noexcept override;
+    [[nodiscard]] Physics::DynamicBodyID AsDynamic(Physics::BodyID body) const noexcept override;
+    [[nodiscard]] Physics::KinematicBodyID AsKinematic(Physics::BodyID body) const noexcept override;
+    [[nodiscard]] Physics::CharacterID AsCharacter(Physics::BodyID body) const noexcept override;
     void AddImpulse(Physics::DynamicBodyID body, FVec3 impulse) noexcept override;
     void SetVelocity(Physics::DynamicBodyID body, FVec3 velocity) noexcept override;
     void SetVelocity(Physics::CharacterID body, FVec3 velocity) noexcept override;

@@ -247,7 +247,7 @@ auto AsyncAssetFetcher::Request(std::string_view uri, ValidatorFn validator, boo
             GetFetchJobPool().Destroy(job);
             return {};
         }
-        return *handle;
+        return handle;
     }
 
     FetchJob* job       = MakeJob();
@@ -272,7 +272,7 @@ auto AsyncAssetFetcher::Request(std::string_view uri, ValidatorFn validator, boo
 
     const TaskSystem::Task task {.func = &WorkerTrampoline, .arg = job};
     TaskSystem::Dispatch(std::span<const TaskSystem::Task>(&task, 1));
-    return *handle;
+    return handle;
 }
 
 auto AsyncAssetFetcher::FetchSync(std::string_view uri, ValidatorFn validator) -> std::expected<FetchPayload, FetchError> {
