@@ -133,9 +133,9 @@ struct SceneAssetsSuite {
                  .pinned           = true,
                  .baked            = Scene::kBakeOwnsDiffuse}
             );
-            const auto oldCamera = engine->Entities()->UniqueEntity<Components::MainCameraTagComponent>();
-            if (oldCamera.HasValue())
-                engine->Entities()->Detach<Components::MainCameraTagComponent>(oldCamera.Value());
+            const Entity oldCamera = engine->Entities()->UniqueEntity<Components::MainCameraTagComponent>();
+            if (oldCamera)
+                engine->Entities()->Detach<Components::MainCameraTagComponent>(oldCamera);
             auto instance = Scene::Instantiate(*engine.Get(), doc, host, {.buildBLAS = false});
             if (!instance)
                 Println("    Scene instantiate error: {}", instance.error());

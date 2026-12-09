@@ -88,10 +88,10 @@ void test_com_app_runs_layers_and_update() {
             // Typed lookups, not canonical-name strings: the name a component is
             // published under follows the struct that declares it, so pinning the
             // spelling here would re-fail every time the vocabulary moves.
-            ExpectTrue(engine.Entities()->UniqueEntity<ZHLN::Components::MainCameraTagComponent>().HasValue());
-            ExpectTrue(engine.Entities()->UniqueEntity<ZHLN::Components::CameraComponent>().HasValue());
-            ExpectFalse(engine.Entities()->UniqueEntity("ZHLN::Components::InputStateComponent").HasValue());
-            ExpectFalse(engine.Entities()->UniqueEntity("ZHLN::Components::DebugSettingsComponent").HasValue());
+            ExpectTrue(engine.Entities()->UniqueEntity<ZHLN::Components::MainCameraTagComponent>().IsValid());
+            ExpectTrue(engine.Entities()->UniqueEntity<ZHLN::Components::CameraComponent>().IsValid());
+            ExpectFalse(engine.Entities()->UniqueEntity("ZHLN::Components::InputStateComponent").IsValid());
+            ExpectFalse(engine.Entities()->UniqueEntity("ZHLN::Components::DebugSettingsComponent").IsValid());
             ExpectTrue(engine.State() != nullptr && engine.State()->CullingStats().EnableCulling);
             ExpectEq(engine.State()->PhysicsDrawMode(), 0);
             events.push_back("onstart");

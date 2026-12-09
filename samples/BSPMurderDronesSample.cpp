@@ -220,7 +220,7 @@ void UpdateCrosshairPick(ZHLN::IEngine& engine) {
     g_pick = CrosshairPick {};
 
     auto&              reg    = *engine.Entities();
-    const ZHLN::Entity camEnt = reg.UniqueEntity<ZHLN::Components::MainCameraTagComponent>().ValueOr(ZHLN::Entity {});
+    const ZHLN::Entity camEnt = reg.UniqueEntity<ZHLN::Components::MainCameraTagComponent>();
     if (camEnt == ZHLN::Entity {}) {
         return;
     }
@@ -953,7 +953,7 @@ void ApplyProceduralView(ZHLN::IEngine& engine, bool firstPerson) {
     if (g_player == ZHLN::Entity {} || !registry.IsAlive(g_player)) {
         return;
     }
-    const ZHLN::Entity camEnt   = registry.UniqueEntity<ZHLN::Components::MainCameraTagComponent>().ValueOr(ZHLN::Entity {});
+    const ZHLN::Entity camEnt   = registry.UniqueEntity<ZHLN::Components::MainCameraTagComponent>();
     if (camEnt == ZHLN::Entity {}) {
         return;
     }
@@ -1047,7 +1047,7 @@ void FirstPersonCameraStep(ZHLN::IEngine& engine) {
         g_player = ZHLN::Entity {};
         return;
     }
-    const ZHLN::Entity camEnt = reg.UniqueEntity<ZHLN::Components::MainCameraTagComponent>().ValueOr(ZHLN::Entity {});
+    const ZHLN::Entity camEnt = reg.UniqueEntity<ZHLN::Components::MainCameraTagComponent>();
     if (camEnt == ZHLN::Entity {}) {
         return;
     }
@@ -1521,7 +1521,7 @@ auto main(int argc, char* argv[]) -> int {
         );
         ZHLN::Character::Attach(reg, g_player, {.speed = kWalkSpeedMeters, .jumpForce = kJumpForceMeters});
 
-        const ZHLN::Entity camEnt = reg.UniqueEntity<ZHLN::Components::MainCameraTagComponent>().ValueOr(ZHLN::Entity {});
+        const ZHLN::Entity camEnt = reg.UniqueEntity<ZHLN::Components::MainCameraTagComponent>();
         if (camEnt != ZHLN::Entity {}) {
             reg.Patch<ZHLN::Components::CameraComponent>(camEnt, [](auto& cc) {
                 g_view.yaw      = cc.camera.yaw.value;
@@ -1584,7 +1584,7 @@ auto main(int argc, char* argv[]) -> int {
         {
             const bool freeCamKeyDown = input.KeyDown(ZHLN::KeyCode::V, ZHLN::kPrimarySeat);
             if (freeCamKeyDown && !freeCamKeyWasDown) {
-                const ZHLN::Entity camEnt = reg.UniqueEntity<ZHLN::Components::MainCameraTagComponent>().ValueOr(ZHLN::Entity {});
+                const ZHLN::Entity camEnt = reg.UniqueEntity<ZHLN::Components::MainCameraTagComponent>();
                 const bool flying = camEnt != ZHLN::Entity {} && static_cast<bool>(reg.Get<ZHLN::FreeCam::TagComponent>(camEnt));
                 if (flying) {
                     ZHLN::FreeCam::Detach(reg);
@@ -1649,7 +1649,7 @@ auto main(int argc, char* argv[]) -> int {
         { static bool wasUseDown = false; ZHLN::Interaction::Step(*engine, dt, wasUseDown); }
         procAnimLayer.Tick(*engine, dt);
         {
-            const ZHLN::Entity camEnt = reg.UniqueEntity<ZHLN::Components::MainCameraTagComponent>().ValueOr(ZHLN::Entity {});
+            const ZHLN::Entity camEnt = reg.UniqueEntity<ZHLN::Components::MainCameraTagComponent>();
             if (camEnt != ZHLN::Entity {} && reg.Get<ZHLN::FreeCam::TagComponent>(camEnt)) {
                 ZHLN::FreeCam::Step(*engine, dt);
             } else {

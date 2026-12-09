@@ -145,15 +145,13 @@ struct InspectorState {
         } else {
             ents.Patch<ZHLN::Components::TransformComponent>(orbitPivot, [&](auto& t) { t.position = center; });
         }
-        const auto camOpt = ents.UniqueEntity<ZHLN::Components::MainCameraTagComponent>();
-        const ZHLN::Entity cam = camOpt.HasValue() ? camOpt.Value() : ZHLN::Entity{};
-        if (cam != ZHLN::Entity {}) {
+        if (const ZHLN::Entity cam = ents.UniqueEntity<ZHLN::Components::MainCameraTagComponent>()) {
             ZHLN::CameraRig::TargetComponent rig {};
             rig.target         = orbitPivot;
             rig.targetOffset   = ZHLN::FVec3::Zero();
             rig.distance       = std::max(radius * 2.4f, 1.5f);
             rig.targetDistance = rig.distance;
-            ents.Attach(camOpt.Value(), rig);
+            ents.Attach(cam, rig);
         }
 
         document       = std::move(*doc);

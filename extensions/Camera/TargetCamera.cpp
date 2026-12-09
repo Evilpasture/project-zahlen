@@ -64,9 +64,9 @@ void Apply(IEntities& entities, const InputSnapshot& input, float dt) {
 }
 void Step(IEngine& engine, float dt) {
     auto&      entities = *engine.Entities();
-    const auto camera   = entities.UniqueEntity<Components::MainCameraTagComponent>();
-    if (camera.HasValue() && !entities.Get<Components::PendingDestroy>(camera.Value()) && !entities.Get<TargetComponent>(camera.Value()))
-        entities.Attach(camera.Value(), TargetComponent {});
+    const Entity camera = entities.UniqueEntity<Components::MainCameraTagComponent>();
+    if (camera && !entities.Get<Components::PendingDestroy>(camera) && !entities.Get<TargetComponent>(camera))
+        entities.Attach(camera, TargetComponent {});
     Apply(entities, ReadInput(*engine.Actions()), dt);
 }
 } // namespace ZHLN::CameraRig

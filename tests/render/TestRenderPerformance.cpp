@@ -147,7 +147,7 @@ void PrepareEngineForTest(ZHLN::IEngine& engine) {
 
     // 4. Reset the main camera framing to defaults.
     auto& camReg = *engine.Entities();
-    const auto camEntity = camReg.UniqueEntity<ZHLN::Components::MainCameraTagComponent>().ValueOr(ZHLN::Entity {});
+    const auto camEntity = camReg.UniqueEntity<ZHLN::Components::MainCameraTagComponent>();
     camReg.Patch<ZHLN::Components::CameraComponent>(camEntity, [](ZHLN::Components::CameraComponent& c) { c.camera = ZHLN::Camera {}; });
     engine.State()->ResetCullingStats();
 }

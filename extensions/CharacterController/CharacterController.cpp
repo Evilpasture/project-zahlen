@@ -220,14 +220,14 @@ void Step(IEngine& engine, float dt) {
     if (!std::isfinite(dt) || dt <= 0)
         return;
     auto&      entities = *engine.Entities();
-    const auto main     = entities.UniqueEntity<Components::MainCameraTagComponent>();
-    if (!main.HasValue())
+    const Entity main = entities.UniqueEntity<Components::MainCameraTagComponent>();
+    if (!main)
         return;
-    const auto* camera = entities.Get<Components::CameraComponent>(main.Value());
+    const auto* camera = entities.Get<Components::CameraComponent>(main);
     if (!camera)
         return;
     const auto yaw    = camera->camera.yaw.value;
-    const bool freeze = entities.Get<FreeCam::TagComponent>(main.Value()) != nullptr;
+    const bool freeze = entities.Get<FreeCam::TagComponent>(main) != nullptr;
     for (const auto entity: entities.EntitiesWith<ControllerComponent>()) {
         const auto* seated = entities.Get<Components::PlayerSeatComponent>(entity);
         const auto  seat   = seated ? seated->seat : kPrimarySeat;

@@ -213,8 +213,8 @@ auto Session::Start(IEngine& engine, bool buildBLAS) -> std::expected<void, Sess
     _buildBLAS        = buildBLAS;
     _previousViewport = engine.Graphics()->Viewport();
     _spawner.Reset(engine);
-    auto camera       = engine.Entities()->UniqueEntity<Components::MainCameraTagComponent>();
-    if (!camera.HasValue() || !engine.Entities()->Get<Components::CameraComponent>(camera.Value()))
+    const Entity camera = engine.Entities()->UniqueEntity<Components::MainCameraTagComponent>();
+    if (!camera || !engine.Entities()->Get<Components::CameraComponent>(camera))
         return std::unexpected(SessionFailure::Of(SessionError::MissingCamera));
     if (auto ready = RefreshPrimitives(engine); !ready)
         return ready;
@@ -316,8 +316,8 @@ auto Session::Frame(IEngine& engine, HostUI& hostUI, float dt) -> std::expected<
     const HostInputInfo input = engine.ReadHostInput(engine.PrimaryWindow(), false);
     auto& entities     = *engine.Entities();
     auto& gui          = hostUI.Context();
-    auto  cameraEntity = entities.UniqueEntity<Components::MainCameraTagComponent>();
-    auto* cc           = cameraEntity.HasValue() ? entities.Get<Components::CameraComponent>(cameraEntity.Value()) : nullptr;
+    const Entity cameraEntity = entities.UniqueEntity<Components::MainCameraTagComponent>();
+    auto*        cc           = cameraEntity ? entities.Get<Components::CameraComponent>(cameraEntity) : nullptr;
     if (!cc)
         return std::unexpected(SessionFailure::Of(SessionError::MissingCamera));
     Camera     camera = cc->camera;
@@ -364,7 +364,7 @@ auto Session::Frame(IEngine& engine, HostUI& hostUI, float dt) -> std::expected<
     if (!advanced.HasValue())
         return std::unexpected(SessionFailure::From(advanced.Error()));
     if (!keyboard && state.transformMode == State::TransformMode::None)
-        if (auto* component = entities.Get<Components::CameraComponent>(cameraEntity.Value()))
+        if (auto* component = entities.Get<Components::CameraComponent>(cameraEntity))
             FreeCam::Drive(component->camera, FreeCam::Component {.speed = 25}, FreeCam::ReadInput(*engine.Actions()), dt);
     auto finished = pipeline->FinishFrame();
     if (!finished.HasValue()) {

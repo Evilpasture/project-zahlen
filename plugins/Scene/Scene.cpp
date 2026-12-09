@@ -560,8 +560,8 @@ auto Extract(IEngine& engine) -> Document {
     if (entities == nullptr || graphics == nullptr) {
         return {};
     }
-    const auto  mainCamera = entities->UniqueEntity<Components::MainCameraTagComponent>();
-    const auto* cam        = mainCamera.HasValue() ? entities->Get<Components::CameraComponent>(mainCamera.Value()) : nullptr;
+    const ZHLN::Entity mainCamera = entities->UniqueEntity<Components::MainCameraTagComponent>();
+    const auto*        cam        = mainCamera ? entities->Get<Components::CameraComponent>(mainCamera) : nullptr;
     return Extract(
         cam ? cam->camera : ZHLN::Camera {}, graphics->Settings(), *entities,
         MaterialLookup {graphics, [](const void* ctx, MaterialID id) -> std::optional<MaterialConfig> {
