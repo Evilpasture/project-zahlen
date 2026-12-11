@@ -28,8 +28,7 @@ class FreeCamPlugin final : public COM::Implements<FreeCamPlugin, IAppLayer> {
         }
         if (_customConfig) {
             if (auto* entities = engine->Entities()) {
-                (void)FreeCam::Attach(*entities, _config);
-                _appliedCustom = true;
+                _appliedCustom = FreeCam::Attach(*entities, _config);
             }
         }
         if (auto* entities = engine->Entities()) FreeCam::Seed(*entities);

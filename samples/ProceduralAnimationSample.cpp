@@ -769,6 +769,12 @@ auto main(int argc, char* argv[]) -> int {
         ZHLN::Log<ZHLN::LogSeverity::Error>("Failed to register character controller systems.");
         return EXIT_FAILURE;
     }
+    ZHLN::CameraRig::Layer cameraRigLayer {};
+    if (const auto started = cameraRigLayer.Start(*engine); !started.HasValue()) {
+        ZHLN::Log<ZHLN::LogSeverity::Error>("Failed to register camera rig system.");
+        characterLayer.Stop(*engine);
+        return EXIT_FAILURE;
+    }
     const ZHLN::Entity handgun    = CreateTestHandgun(*engine, player, handgunScale, primitiveResources);
 
     FirstPersonViewState viewState;
@@ -861,10 +867,6 @@ auto main(int argc, char* argv[]) -> int {
         const float dt = clock.DeltaTime();
         (void)terrain.BeforeRender(*engine, dt);
         procAnimLayer.Tick(*engine, dt);
-        if (!viewState.enabled) {
-            ZHLN::CameraRig::Step(*engine, dt);
-        }
-
         if (!viewState.enabled && entities.IsAlive(player)) {
             if (const auto transform = entities.Get<ZHLN::Components::TransformComponent>(player)) {
                 ZHLN::Locomotion::DrawDualShapeDebug(*engine->Debug(), transform->position, dualShapeConfig);
@@ -876,6 +878,7 @@ auto main(int argc, char* argv[]) -> int {
             }
         }
 
+        cameraRigLayer.BeforeRender(*engine, dt);
         const auto result = engine->Tick(dt);
         if (!result.HasValue()) {
             ZHLN::LoggerView{engine->Logger()}.Error("frame failed: {}", result.Error());
@@ -883,6 +886,7 @@ auto main(int argc, char* argv[]) -> int {
         }
     }
 
+    cameraRigLayer.Stop(*engine);
     characterLayer.Stop(*engine);
     procAnimLayer.Stop(*engine);
     terrain.Stop(*engine);

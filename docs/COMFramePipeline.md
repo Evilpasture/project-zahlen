@@ -18,8 +18,9 @@ engine->ProcessEvents();
 if (auto advanced = pipeline->AdvanceFrame(dt); !advanced.HasValue()) {
     // Report advanced.error. No pending frame remains on failure.
 } else {
-    // Read current interpolated WorldTransform components and set camera poses.
-    ZHLN::CameraRig::Step(*engine.Get(), dt);
+    // Read current interpolated WorldTransform components here if needed.
+    // CameraRig::Layer schedules its typed camera update before CameraSystem
+    // during FinishFrame's render graph.
     const auto finished = pipeline->FinishFrame();
     // Report finished.error if needed.
 }

@@ -272,6 +272,11 @@ auto main(int argc, char* argv[]) -> int {
         state.LoadPath(initialModel);
     }
 
+    ZHLN::CameraRig::Layer cameraRigLayer {};
+    if (const auto started = cameraRigLayer.Start(*engine); !started.HasValue()) {
+        ZHLN::Log<ZHLN::LogSeverity::Error>("Failed to register camera rig system.");
+        return EXIT_FAILURE;
+    }
     ZHLN::Clock clock({.maxDeltaTime = 0.05f});
     while (engine->IsRunning()) {
         const float dt = clock.Tick();
@@ -294,7 +299,6 @@ auto main(int argc, char* argv[]) -> int {
         }
 
         ZHLN::Animation::Step(*engine, state.animCtx, dt);
-        ZHLN::CameraRig::Step(*engine, dt);
 
         if (!engineConfig.headless) {
             const ZHLN::Extent2D extent = engine->WindowExtent(primary);
@@ -307,14 +311,17 @@ auto main(int argc, char* argv[]) -> int {
             }
         }
 
+        cameraRigLayer.BeforeRender(*engine, dt);
         const auto result = engine->Tick(dt);
         if (!result.HasValue()) {
             ZHLN::Log<ZHLN::LogSeverity::Error>("frame failed: {}", result.Error());
+            cameraRigLayer.Stop(*engine);
             state.ClearModel();
             return EXIT_FAILURE;
         }
     }
 
+    cameraRigLayer.Stop(*engine);
     engine->SetFileDropCallback(primary, nullptr, nullptr);
     state.ClearModel();
     return EXIT_SUCCESS;

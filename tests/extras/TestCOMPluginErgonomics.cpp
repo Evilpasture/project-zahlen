@@ -346,17 +346,17 @@ struct COMPluginErgonomicsTestSuite {
             std::vector<Entity> posOnly;
             for (int i = 0; i < 16; ++i) {
                 Entity e = entities->CreateEntity();
-                (void)entities->Attach(e, Position {.x = static_cast<float>(i), .y = 0.0f, .z = 0.0f});
+                entities->Attach(e, Position {.x = static_cast<float>(i), .y = 0.0f, .z = 0.0f});
                 posOnly.push_back(e);
             }
             Entity both[3] {};
             for (int i = 0; i < 3; ++i) {
                 both[i] = posOnly[static_cast<size_t>(i * 4 + 1)];
-                (void)entities->Attach(both[i], Velocity {.vx = 2.0f, .vy = 3.0f, .vz = 0.0f});
-                (void)entities->Attach(both[i], Health {.current = 50 + i * 10, .max = 100});
+                entities->Attach(both[i], Velocity {.vx = 2.0f, .vy = 3.0f, .vz = 0.0f});
+                entities->Attach(both[i], Health {.current = 50 + i * 10, .max = 100});
             }
             Entity velOnly = entities->CreateEntity();
-            (void)entities->Attach(velOnly, Velocity {.vx = 9.0f, .vy = 9.0f, .vz = 9.0f});
+            entities->Attach(velOnly, Velocity {.vx = 9.0f, .vy = 9.0f, .vz = 9.0f});
 
             // 1-component fast path.
             auto q1 = Query<const Position&>::From(*entities);
@@ -391,7 +391,7 @@ struct COMPluginErgonomicsTestSuite {
 
             // Optional pointers do not narrow the required Position pool; the
             // exclusion is read-only and removes only entities carrying TagB.
-            (void)entities->Attach(posOnly[0], TagB {.id = 7});
+            entities->Attach(posOnly[0], TagB {.id = 7});
             auto optionalFiltered = Query<Position&, const Health*, Without<TagB>>::From(*entities);
             if (!ExpectTrue(optionalFiltered.HasValue()))
                 return {};
@@ -469,7 +469,7 @@ struct COMPluginErgonomicsTestSuite {
             if (ExpectTrue(logic.has_value())) {
                 IEntities* le = (*logic)->Entities();
                 Entity                  e = le->CreateEntity();
-                (void)le->Attach(e, Position {.x = 7.0f, .y = 8.0f, .z = 9.0f});
+                le->Attach(e, Position {.x = 7.0f, .y = 8.0f, .z = 9.0f});
                 auto lq = Query<const Position&>::From(*le);
                 ExpectTrue(lq.HasValue() && lq.Value().Count() == 1);
             }
@@ -500,14 +500,14 @@ struct COMPluginErgonomicsTestSuite {
             const uint32_t baseRenderCount     = scheduler->SystemCount(System::Stage::Render);
 
             Entity mover = entities->CreateEntity();
-            (void)entities->Attach(mover, Components::TransformComponent {.position = {1.0f, 2.0f, 3.0f}});
-            (void)entities->Attach(mover, Components::WorldTransformComponent {});
-            (void)entities->Attach(mover, Velocity {.vx = 10.0f, .vy = 0.0f, .vz = -4.0f});
+            entities->Attach(mover, Components::TransformComponent {.position = {1.0f, 2.0f, 3.0f}});
+            entities->Attach(mover, Components::WorldTransformComponent {});
+            entities->Attach(mover, Velocity {.vx = 10.0f, .vy = 0.0f, .vz = -4.0f});
 
             Entity eA = entities->CreateEntity();
-            (void)entities->Attach(eA, TagA {.id = 5});
+            entities->Attach(eA, TagA {.id = 5});
             Entity eB = entities->CreateEntity();
-            (void)entities->Attach(eB, TagB {.id = 7});
+            entities->Attach(eB, TagB {.id = 7});
 
             OrderLog           orderLog {};
             RenderCounterState renderState {};
@@ -705,9 +705,9 @@ struct COMPluginErgonomicsTestSuite {
                 return {};
 
             Entity existing = entities->CreateEntity();
-            (void)entities->Attach(existing, Velocity {.vx = 1.0f, .vy = 2.0f, .vz = 3.0f});
+            entities->Attach(existing, Velocity {.vx = 1.0f, .vy = 2.0f, .vz = 3.0f});
             Entity doomed = entities->CreateEntity();
-            (void)entities->Attach(doomed, TagA {.id = 99});
+            entities->Attach(doomed, TagA {.id = 99});
 
             std::vector<Entity> cleanedUp;
             const auto          cbTok = lifecycle->AddCleanupCallback(
@@ -794,8 +794,8 @@ struct COMPluginErgonomicsTestSuite {
                 return {};
 
             Entity hero = entities->CreateEntity();
-            (void)entities->Attach(hero, Position {.x = 0.0f, .y = 0.0f, .z = 0.0f});
-            (void)entities->Attach(hero, Health {.current = 100, .max = 100});
+            entities->Attach(hero, Position {.x = 0.0f, .y = 0.0f, .z = 0.0f});
+            entities->Attach(hero, Health {.current = 100, .max = 100});
 
             static constexpr auto kCompAccess = Query<const Position&, Health&>::Accesses();
             static constexpr std::array kEvAccess {

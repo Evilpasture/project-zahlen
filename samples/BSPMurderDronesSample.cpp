@@ -1564,6 +1564,11 @@ auto main(int argc, char* argv[]) -> int {
 
     PrintControlsBanner(virtualPath);
 
+    ZHLN::CameraRig::Layer cameraRigLayer {};
+    if (const auto started = cameraRigLayer.Start(*engine); !started.HasValue()) {
+        ZHLN::Log<ZHLN::LogSeverity::Error>("Failed to register camera rig system.");
+        return EXIT_FAILURE;
+    }
     ZHLN::ProceduralAnimation::Layer procAnimLayer {};
     ZHLN::Clock clock({.maxDeltaTime = 0.05f});
     bool freeCamKeyWasDown   = false;
@@ -1657,7 +1662,6 @@ auto main(int argc, char* argv[]) -> int {
             if (camEnt != ZHLN::Entity {} && reg.Get<ZHLN::FreeCam::TagComponent>(camEnt)) {
                 ZHLN::FreeCam::Step(*engine, dt);
             } else {
-                ZHLN::CameraRig::Step(*engine, dt);
                 FirstPersonCameraStep(*engine);
             }
         }
@@ -1671,6 +1675,7 @@ auto main(int argc, char* argv[]) -> int {
             }
         }
 
+        cameraRigLayer.BeforeRender(*engine, dt);
         if (auto tick = engine->Tick(dt); !tick.HasValue()) {
             ZHLN::Log<ZHLN::LogSeverity::Error>("frame failed: {}", tick.Error());
             break;
@@ -1682,6 +1687,7 @@ auto main(int argc, char* argv[]) -> int {
 
     g_benchmarkViewer = nullptr;
     g_rigCubeMap      = nullptr;
+    cameraRigLayer.Stop(*engine);
     characterLayer.Stop(*engine);
     procAnimLayer.Stop(*engine);
     engine->ClearScene();

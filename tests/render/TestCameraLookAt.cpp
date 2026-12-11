@@ -63,10 +63,9 @@ struct CameraLookAtTestSuite {
                 return std::unexpected(CameraLookAtError::EngineInitFailed);
             }
 
-            // The target camera rig is an extras module: the headless fixture
-            // builds a bare core engine, so the rig installs here (and the
-            // scene rebuilds so the contributed frame step takes its place).
-            ZHLN::Test::Headless::InstallTargetCameraRig(*engine);
+            // The target camera rig is an extras layer: the headless fixture
+            // builds a bare core engine, so install its scheduled system here.
+            [[maybe_unused]] auto cameraLayer = ZHLN::Test::Headless::InstallTargetCameraRig(*engine);
 
             auto& reg = *engine->Entities();
             auto& rc = *engine->Graphics();
@@ -89,9 +88,7 @@ struct CameraLookAtTestSuite {
                 return std::unexpected(CameraLookAtError::NoCameraFound);
             }
 
-            // The rig component is authored explicitly (the frame step only
-            // re-seeds the boot camera's defaults when the component is
-            // missing, so this survives the first tick).
+            // Author explicit rig settings over the layer's boot-camera seed.
             reg.AttachMany(
                 cameras[0],
                 ZHLN::CameraRig::TargetComponent {
