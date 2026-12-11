@@ -389,6 +389,62 @@ struct COMPluginErgonomicsTestSuite {
             });
             ExpectEq(visited, 3u);
 
+            // Optional pointers do not narrow the required Position pool; the
+            // exclusion is read-only and removes only entities carrying TagB.
+            (void)entities->Attach(posOnly[0], TagB {.id = 7});
+            auto optionalFiltered = Query<Position&, const Health*, Without<TagB>>::From(*entities);
+            if (!ExpectTrue(optionalFiltered.HasValue()))
+                return {};
+            ExpectEq(optionalFiltered.Value().Count(), size_t {15});
+            ExpectTrue(optionalFiltered.Value().Contains(both[1]));
+            ExpectFalse(optionalFiltered.Value().Contains(posOnly[0]));
+            uint32_t withHealth = 0;
+            uint32_t withoutHealth = 0;
+            optionalFiltered.Value().Each([&](Position&, const Health* health) noexcept {
+                if (health != nullptr) {
+                    ++withHealth;
+                } else {
+                    ++withoutHealth;
+                }
+            });
+            ExpectEq(withHealth, 2u);
+            ExpectEq(withoutHealth, 13u);
+            auto writableOptional = Query<const Position&, Health*>::From(*entities);
+            if (!ExpectTrue(writableOptional.HasValue()))
+                return {};
+            uint32_t mutatedOptional = 0;
+            writableOptional.Value().Each([&](const Position&, Health* health) noexcept {
+                if (health != nullptr) {
+                    ++health->current;
+                    ++mutatedOptional;
+                }
+            });
+            ExpectEq(mutatedOptional, 3u);
+            constexpr auto optionalAccesses = Query<Position&, const Health*, Without<TagB>>::Accesses();
+            ExpectTrue(optionalAccesses[0].writable);
+            ExpectFalse(optionalAccesses[1].writable);
+            ExpectFalse(optionalAccesses[2].writable);
+            constexpr auto writableOptionalAccesses = Query<const Position&, Health*>::Accesses();
+            ExpectFalse(writableOptionalAccesses[0].writable);
+            ExpectTrue(writableOptionalAccesses[1].writable);
+            uint32_t optionalVisit = 0;
+            ExpectTrue(optionalFiltered.Value().Visit(both[1], [&](Position&, const Health* health) noexcept {
+                optionalVisit = health != nullptr ? static_cast<uint32_t>(health->current) : 0u;
+            }));
+            ExpectEq(optionalVisit, 61u);
+
+            auto absentOptional = Query<const Position&, const BigBlob*>::From(*entities);
+            if (!ExpectTrue(absentOptional.HasValue()))
+                return {};
+            uint32_t absentCount = 0;
+            absentOptional.Value().Each([&](const Position&, const BigBlob* blob) noexcept {
+                if (blob == nullptr) {
+                    ++absentCount;
+                }
+            });
+            ExpectEq(absentOptional.Value().Count(), size_t {16});
+            ExpectEq(absentCount, 16u);
+
             const auto* updated = entities->Get<Position>(both[1]);
             ExpectTrue(updated != nullptr);
             if (updated != nullptr) {

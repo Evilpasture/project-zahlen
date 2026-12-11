@@ -1491,6 +1491,7 @@ auto main(int argc, char* argv[]) -> int {
     const auto                      playerHull      = ZHLN::Locomotion::FitDualShapeToBounds(rigBounds);
     const float                          characterHeight = rigBounds.valid ? std::max(rigBounds.GetSize().y, 0.30f) : kEyeHeightMeters;
 
+    ZHLN::Character::Layer characterLayer {};
     {
         auto& reg = *engine->Entities();
         const FVec3 spawnFeet {sceneDesc.camera.position};
@@ -1520,6 +1521,10 @@ auto main(int argc, char* argv[]) -> int {
             ZHLN::Character::MovementComponent {.speed = kWalkSpeedMeters, .jumpForce = kJumpForceMeters}
         );
         ZHLN::Character::Attach(reg, g_player, {.speed = kWalkSpeedMeters, .jumpForce = kJumpForceMeters});
+        if (const auto started = characterLayer.Start(*engine); !started.HasValue()) {
+            ZHLN::Log<ZHLN::LogSeverity::Error>("Failed to register character controller systems.");
+            return EXIT_FAILURE;
+        }
 
         const ZHLN::Entity camEnt = reg.UniqueEntity<ZHLN::Components::MainCameraTagComponent>();
         if (camEnt != ZHLN::Entity {}) {
@@ -1645,7 +1650,6 @@ auto main(int argc, char* argv[]) -> int {
             reg.Patch<ZHLN::ProceduralLookAtComponent>(g_player, [&aim](auto& lookAt) { lookAt.targetWorldPos = aim; });
         }
 
-        ZHLN::Character::Step(*engine, dt);
         { static bool wasUseDown = false; ZHLN::Interaction::Step(*engine, dt, wasUseDown); }
         procAnimLayer.Tick(*engine, dt);
         {
@@ -1678,6 +1682,7 @@ auto main(int argc, char* argv[]) -> int {
 
     g_benchmarkViewer = nullptr;
     g_rigCubeMap      = nullptr;
+    characterLayer.Stop(*engine);
     procAnimLayer.Stop(*engine);
     engine->ClearScene();
     for (ZHLN::TextureID tex : ownedTextures) {

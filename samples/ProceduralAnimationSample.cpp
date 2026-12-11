@@ -764,6 +764,11 @@ auto main(int argc, char* argv[]) -> int {
         ZHLN::Components::CharacterBodyComponent {.bodyID = playerBody}
     );
     ZHLN::Character::Attach(*engine->Entities(), player, {.speed = kWalkSpeed, .jumpForce = kJumpForce});
+    ZHLN::Character::Layer characterLayer {};
+    if (const auto started = characterLayer.Start(*engine); !started.HasValue()) {
+        ZHLN::Log<ZHLN::LogSeverity::Error>("Failed to register character controller systems.");
+        return EXIT_FAILURE;
+    }
     const ZHLN::Entity handgun    = CreateTestHandgun(*engine, player, handgunScale, primitiveResources);
 
     FirstPersonViewState viewState;
@@ -854,7 +859,6 @@ auto main(int argc, char* argv[]) -> int {
         }
 
         const float dt = clock.DeltaTime();
-        ZHLN::Character::Step(*engine, dt);
         (void)terrain.BeforeRender(*engine, dt);
         procAnimLayer.Tick(*engine, dt);
         if (!viewState.enabled) {
@@ -863,13 +867,6 @@ auto main(int argc, char* argv[]) -> int {
 
         if (!viewState.enabled && entities.IsAlive(player)) {
             if (const auto transform = entities.Get<ZHLN::Components::TransformComponent>(player)) {
-                const auto movement = entities.Get<ZHLN::Character::MovementComponent>(player);
-                FVec3      velocity = FVec3::Zero();
-                if (movement) {
-                    const float speed = movement->speed * (movement->isSprinting ? std::max(movement->sprintMultiplier, 1.0f) : 1.0f);
-                    velocity          = FVec3 {movement->inputX * speed, movement->currentYVel, movement->inputZ * speed};
-                }
-                (void)velocity;
                 ZHLN::Locomotion::DrawDualShapeDebug(*engine->Debug(), transform->position, dualShapeConfig);
 
                 if (const auto rig = entities.Get<ZHLN::RigBoneMap>(player)) {
@@ -886,6 +883,7 @@ auto main(int argc, char* argv[]) -> int {
         }
     }
 
+    characterLayer.Stop(*engine);
     procAnimLayer.Stop(*engine);
     terrain.Stop(*engine);
     if (prefabAsset.ownsResources) {

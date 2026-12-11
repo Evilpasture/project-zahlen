@@ -47,7 +47,7 @@ Goal: Collapse the triple API (`Engine.hpp` + `Capabilities/` + `Native*` + `COM
 
 ## Phase 3: Enable `-DZHLN_BUILD_EXTRAS=ON` and Convert Holdouts
 - [x] 3.1 `extensions/net/Network/` (`NetworkClient.cpp`, `NetworkReplicator.cpp`) -> `COM::IEngine` / `COM::IEntities` + `Network::Step(COM::IEngine&, float dt)`
-- [x] 3.2 `gameplay/Interaction/` (`InteractionSystem`, `BSPInteraction`) + `plugins/BSP/BSPInteraction.hpp` -> `Interaction::Layer` over `COM::IEngine` + `Character` host components
+- [ ] 3.2 `gameplay/Interaction/`: defer Source-style entity-I/O/teleportation; if migrated, split only pure door/button movement into focused typed-query systems (no `InteractionWorld` adapter)
 - [x] 3.3 `extensions/Animation/` -> delete `RuntimeFactory.cpp`/`Runtime.hpp`, migrate `AnimationContext`, `TwoBoneIK`, and `ProceduralAnimation` to host-driven `Animation::Layer` over `COM::IEngine`; delete `gameplay/RagdollAuthoring/`
 - [x] 3.4 `gameplay/ProjectLight/ProjectLightClient/` -> migrate `ClientSession` and `SceneMirror` to `COM::IEngine` + `Character::Layer` + `CameraRig::Layer`
 - [x] 3.5 `app/` and `utils/` -> standardize `app/main.cpp`, `utils/editor`, `utils/scene`, `utils/benchmark`, `app/ProjectLightClientMain.cpp` (and `UIEditor`, `zcook`, `zshader`, `fidelity`, `ztest`) onto COM host model (`Zahlen/COM/App.hpp` + `HostUI.hpp`), retiring `Application.cpp`, `DefaultModules.cpp.in`, `NativeSceneDocument`, etc.
