@@ -407,8 +407,9 @@ struct COMPluginErgonomicsTestSuite {
                     ++withoutHealth;
                 }
             });
-            ExpectEq(withHealth, 2u);
-            ExpectEq(withoutHealth, 13u);
+            // All three `both` entities retain Health; only posOnly[0] carries TagB.
+            ExpectEq(withHealth, 3u);
+            ExpectEq(withoutHealth, 12u);
             auto writableOptional = Query<const Position&, Health*>::From(*entities);
             if (!ExpectTrue(writableOptional.HasValue()))
                 return {};
