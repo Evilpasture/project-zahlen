@@ -709,6 +709,43 @@ struct BSPInteractionTestSuite {
 
             return {};
         }
+
+        // The scheduled system and the IEntities replay adapter must produce the
+        // same component transition: one typed Query, one FrameDt, and output
+        // requests carried by EntityOutputEvent instead of IEntities.
+        std::expected<void, ZHLN::Test::TestFailure> signature_driven_door_movement() {
+            using namespace ZHLN;
+            using namespace ZHLN::Interaction;
+            auto _lw = ZHLN::Test::Scene::CreateLogicWorld(); auto& reg = *(*_lw)->Entities();
+            const Entity doorEnt = reg.Spawn(
+                Components::NameComponent {.name = String64("scheduled_door")},
+                Components::TransformComponent {.position = FVec3::Zero()},
+                DoorComponent {
+                    .state          = DoorState::Closed,
+                    .flags          = DoorFlags::None,
+                    .closedPosition = FVec3::Zero(),
+                    .openPosition   = FVec3 {0.0f, 2.0f, 0.0f},
+                    .speed          = 2.0f,
+                    .wait           = 1.0f,
+                    .targetname     = String64("scheduled_door"),
+                });
+
+            FireEntityInput(reg, "scheduled_door", "Open");
+            auto query = DoorMovementQuery::From(reg);
+            if (!ZHLN::Test::ExpectTrue(query.HasValue())) {
+                return {};
+            }
+            AdvanceDoors(query.Value(), FrameDt {0.5f}, EventWriter<EntityOutputEvent> {});
+
+            const auto* door  = reg.Get<DoorComponent>(doorEnt);
+            const auto* trans = reg.Get<Components::TransformComponent>(doorEnt);
+            if (!ZHLN::Test::ExpectTrue(door != nullptr && trans != nullptr)) {
+                return {};
+            }
+            ZHLN::Test::ExpectEq(door->state, DoorState::Open);
+            ZHLN::Test::ExpectLt(std::abs(trans->position.y - 2.0f), 1e-3f);
+            return {};
+        }
     };
 };
 

@@ -9,6 +9,8 @@
 module;
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
+#include <Zahlen/ECS/Query.hpp>
+#include <Zahlen/Engine/FrameTypes.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/HashMap.hpp>
 #include <Zahlen/Core/Profiler.hpp>
@@ -82,29 +84,28 @@ auto ClientReplicator::GetOrCreateEntity(IEntities& entities, uint64_t uid) -> E
     return newEntity;
 }
 
-void Step(IEntities& entities, float dt) noexcept {
-    ZHLN::ScopedTimer timer("Network: Interpolation");
-
-    const float clampedDt = std::max(0.0f, dt);
-    for (const Entity e : entities.EntitiesWith<InterpolationComponent>()) {
-        if (const auto* ident = entities.Get<IdentityComponent>(e); ident != nullptr && ident->isLocalOwner) {
-            continue;
+void InterpolateReplicated(ReplicationInterpolationQuery query, FrameDt dt) noexcept {
+    const float clampedDt = std::max(0.0f, dt.value);
+    query.Each([&](
+        const IdentityComponent* identity, const InterpolationComponent& interp,
+        Components::TransformComponent& trans
+    ) {
+        if (identity != nullptr && identity->isLocalOwner) {
+            return;
         }
-        const auto* interp = entities.Get<InterpolationComponent>(e);
-        auto*       trans  = entities.Get<Components::TransformComponent>(e);
-        if (trans == nullptr || interp == nullptr) {
-            continue;
-        }
-        const float t   = std::min(1.0f, interp->interpolationSpeed * clampedDt);
-        trans->position = Lerp(trans->position, interp->targetPosition, t);
-        trans->rotation = Slerp(trans->rotation, interp->targetRotation, t);
-    }
+        const float t = std::min(1.0f, interp.interpolationSpeed * clampedDt);
+        trans.position = Lerp(trans.position, interp.targetPosition, t);
+        trans.rotation = Slerp(trans.rotation, interp.targetRotation, t);
+    });
 }
 
-void Step(IEngine& engine, float dt) noexcept {
-    if (auto* entities = engine.Entities()) {
-        Step(*entities, dt);
+void Step(IEntities& entities, float dt) noexcept {
+    ZHLN::ScopedTimer timer("Network: Interpolation");
+    auto query = ReplicationInterpolationQuery::From(entities);
+    if (!query.HasValue()) {
+        return;
     }
+    InterpolateReplicated(query.Value(), FrameDt {dt});
 }
 
 } // namespace ZHLN::Net

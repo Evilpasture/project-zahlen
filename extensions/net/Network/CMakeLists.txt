@@ -34,6 +34,7 @@ set(ZHLN_NETWORK_MODULES
 set(ZHLN_NETWORK_SOURCES
     NetworkClient.cpp
     NetworkReplicator.cpp
+    ReplicationLayer.cpp
     Wire.cpp
 )
 
@@ -61,8 +62,11 @@ target_sources(${TARGET_NAME} PRIVATE ${ZHLN_NETWORK_SOURCES})
 
 # The engine is a public dependency: Wire.cppm's global module fragment includes
 # <Zahlen/Core/Reflection.hpp> and bakes field names into the schema, and
-# NetworkReplicator.cpp walks the ECS. Wire answers in its own Wire::Error, so
-# nothing here needs Core's private error model or the build-only src/ root.
+# NetworkReplicator.cpp walks the ECS. ReplicationLayer.cpp is a ZHLN.Network
+# module implementation unit: Net::Layer is declared by the module interface,
+# so its members cannot be defined from an importing global-module TU. Wire
+# answers in its own Wire::Error, so nothing here needs Core's private error
+# model or the build-only src/ root.
 target_link_libraries(${TARGET_NAME} PUBLIC
     zahlen_engine
 )

@@ -10,9 +10,9 @@
 #include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
+#include <Zahlen/COM/IEventBus.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
-#include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Input/Input.hpp>
 #include <Zahlen/Math/Angles.hpp>
@@ -20,7 +20,10 @@
 #include <Zahlen/Math/Vec3.hpp>
 #include <algorithm>
 #include <cmath>
+#include <span>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace ZHLN::Interaction {
 namespace {
@@ -260,59 +263,108 @@ void InteractionSystem::Update(IEntities& entities, UseIntent useIntent, ISimula
     }
 }
 
-void DoorMovementSystem::Update(IEntities& entities, float dt, ISimulation* physics, IAudioDevice* audio) {
-    for (const Entity e: entities.EntitiesWith<DoorComponent>()) {
-        auto* door  = entities.Get<DoorComponent>(e);
-        auto* trans = entities.Get<Components::TransformComponent>(e);
-        if (door == nullptr || trans == nullptr) {
-            continue;
-        }
+// --- Signature-driven movement ----------------------------------------------
 
-        switch (door->state) {
+namespace {
+
+void DispatchEntityOutputEvents(
+    IEntities& entities, std::span<const EntityOutputEvent> outputs, IAudioDevice* audio
+) {
+    for (const EntityOutputEvent& output: outputs) {
+        FireEntityOutputs(entities, output.entity, std::string_view(output.event), audio);
+        if (!output.input.empty() && !output.target.empty()) {
+            FireEntityInput(
+                entities, std::string_view(output.target), std::string_view(output.input), "", audio);
+        }
+    }
+}
+
+void DrainEntityOutputEvents(IEngine& engine) {
+    auto* entities = engine.Entities();
+    auto* events   = engine.Events();
+    if (entities == nullptr || events == nullptr) {
+        return;
+    }
+    const auto committed = events->Read<EntityOutputEvent>();
+    if (!committed.HasValue()) {
+        return;
+    }
+    DispatchEntityOutputEvents(*entities, committed.Value(), engine.Audio());
+}
+
+void SyncKinematicPoses(IEntities& entities, ISimulation* physics) {
+    if (physics == nullptr) {
+        return;
+    }
+    if (auto doors = DoorMovementQuery::From(entities); doors.HasValue()) {
+        doors.Value().Each([&](
+            const DoorComponent&, const Components::TransformComponent& trans,
+            const Components::KinematicBodyComponent* body
+        ) {
+            if (body != nullptr && body->bodyID != Physics::KinematicBodyID {}) {
+                physics->SetPose(body->bodyID, trans.position.Cast<double>(), trans.rotation);
+            }
+        });
+    }
+    if (auto buttons = ButtonMovementQuery::From(entities); buttons.HasValue()) {
+        buttons.Value().Each([&](
+            const ButtonComponent& button, const Components::TransformComponent& trans,
+            const Components::KinematicBodyComponent* body
+        ) {
+            if ((button.flags & ButtonFlags::DontMove) != ButtonFlags::None) {
+                return;
+            }
+            if (body != nullptr && body->bodyID != Physics::KinematicBodyID {}) {
+                physics->SetPose(body->bodyID, trans.position.Cast<double>(), trans.rotation);
+            }
+        });
+    }
+}
+
+template <typename Emit>
+void AdvanceDoorsImpl(DoorMovementQuery doors, float dt, ISimulation* physics, Emit&& emit) {
+    if (!std::isfinite(dt) || dt <= 0.0f) {
+        return;
+    }
+
+    doors.EachWithEntity([&](
+        Entity e, DoorComponent& door, Components::TransformComponent& trans,
+        const Components::KinematicBodyComponent* body
+    ) {
+        switch (door.state) {
             case DoorState::Opening: {
-                door->progress += dt * door->speed;
-                if (door->progress >= 1.0f) {
-                    door->progress        = 1.0f;
-                    door->state           = DoorState::Open;
-                    door->waitTimer       = door->wait;
-                    const String64 target = door->target;
-                    FireEntityOutputs(entities, e, "OnOpen", audio);
-                    FireEntityOutputs(entities, e, "OnFullyOpen", audio);
-                    if (!target.empty()) {
-                        FireEntityInput(entities, std::string_view(target), "Open", "", audio);
-                    }
-                    door  = entities.Get<DoorComponent>(e);
-                    trans = entities.Get<Components::TransformComponent>(e);
-                    if (door == nullptr || trans == nullptr)
-                        continue;
+                door.progress += dt * door.speed;
+                if (door.progress >= 1.0f) {
+                    door.progress  = 1.0f;
+                    door.state     = DoorState::Open;
+                    door.waitTimer = door.wait;
+                    emit(EntityOutputEvent {.entity = e, .event = String64("OnOpen")});
+                    emit(EntityOutputEvent {
+                        .entity = e,
+                        .event  = String64("OnFullyOpen"),
+                        .target = door.target,
+                        .input  = String64("Open"),
+                    });
                 }
                 break;
             }
             case DoorState::Open: {
-                if (door->wait >= 0.0f && (door->flags & DoorFlags::Toggle) == DoorFlags::None) {
-                    door->waitTimer -= dt;
-                    if (door->waitTimer <= 0.0f) {
-                        door->state = DoorState::Closing;
-                        FireEntityOutputs(entities, e, "OnStartClosing", audio);
-                        door  = entities.Get<DoorComponent>(e);
-                        trans = entities.Get<Components::TransformComponent>(e);
-                        if (door == nullptr || trans == nullptr)
-                            continue;
+                if (door.wait >= 0.0f && (door.flags & DoorFlags::Toggle) == DoorFlags::None) {
+                    door.waitTimer -= dt;
+                    if (door.waitTimer <= 0.0f) {
+                        door.state = DoorState::Closing;
+                        emit(EntityOutputEvent {.entity = e, .event = String64("OnStartClosing")});
                     }
                 }
                 break;
             }
             case DoorState::Closing: {
-                door->progress -= dt * door->speed;
-                if (door->progress <= 0.0f) {
-                    door->progress = 0.0f;
-                    door->state    = DoorState::Closed;
-                    FireEntityOutputs(entities, e, "OnClose", audio);
-                    FireEntityOutputs(entities, e, "OnFullyClosed", audio);
-                    door  = entities.Get<DoorComponent>(e);
-                    trans = entities.Get<Components::TransformComponent>(e);
-                    if (door == nullptr || trans == nullptr)
-                        continue;
+                door.progress -= dt * door.speed;
+                if (door.progress <= 0.0f) {
+                    door.progress = 0.0f;
+                    door.state    = DoorState::Closed;
+                    emit(EntityOutputEvent {.entity = e, .event = String64("OnClose")});
+                    emit(EntityOutputEvent {.entity = e, .event = String64("OnFullyClosed")});
                 }
                 break;
             }
@@ -320,71 +372,60 @@ void DoorMovementSystem::Update(IEntities& entities, float dt, ISimulation* phys
                 break;
         }
 
-        if ((door->flags & DoorFlags::Rotating) != DoorFlags::None) {
-            trans->rotation = Slerp(door->closedRotation, door->openRotation, door->progress);
+        if ((door.flags & DoorFlags::Rotating) != DoorFlags::None) {
+            trans.rotation = Slerp(door.closedRotation, door.openRotation, door.progress);
         } else {
-            trans->position = door->closedPosition + (door->openPosition - door->closedPosition) * door->progress;
+            trans.position = door.closedPosition + (door.openPosition - door.closedPosition) * door.progress;
         }
 
-        if (physics != nullptr) {
-            if (const auto* phys = entities.Get<Components::KinematicBodyComponent>(e);
-                phys != nullptr && phys->bodyID != Physics::KinematicBodyID {}) {
-                physics->SetPose(phys->bodyID, trans->position.Cast<double>(), trans->rotation);
-            }
+        if (physics != nullptr && body != nullptr && body->bodyID != Physics::KinematicBodyID {}) {
+            physics->SetPose(body->bodyID, trans.position.Cast<double>(), trans.rotation);
         }
-    }
+    });
 }
 
-void ButtonMovementSystem::Update(IEntities& entities, float dt, ISimulation* physics, IAudioDevice* audio) {
-    for (const Entity e: entities.EntitiesWith<ButtonComponent>()) {
-        auto* button = entities.Get<ButtonComponent>(e);
-        auto* trans  = entities.Get<Components::TransformComponent>(e);
-        if (button == nullptr || trans == nullptr) {
-            continue;
-        }
+template <typename Emit>
+void AdvanceButtonsImpl(ButtonMovementQuery buttons, float dt, ISimulation* physics, Emit&& emit) {
+    if (!std::isfinite(dt) || dt <= 0.0f) {
+        return;
+    }
 
-        switch (button->state) {
+    buttons.EachWithEntity([&](
+        Entity e, ButtonComponent& button, Components::TransformComponent& trans,
+        const Components::KinematicBodyComponent* body
+    ) {
+        switch (button.state) {
             case ButtonState::MovingIn: {
-                button->progress += dt * button->speed;
-                if (button->progress >= 1.0f) {
-                    button->progress  = 1.0f;
-                    button->state     = ButtonState::Pressed;
-                    button->waitTimer = button->wait;
-                    FireEntityOutputs(entities, e, "OnIn", audio);
-                    button = entities.Get<ButtonComponent>(e);
-                    trans  = entities.Get<Components::TransformComponent>(e);
-                    if (button == nullptr || trans == nullptr)
-                        continue;
+                button.progress += dt * button.speed;
+                if (button.progress >= 1.0f) {
+                    button.progress  = 1.0f;
+                    button.state     = ButtonState::Pressed;
+                    button.waitTimer = button.wait;
+                    emit(EntityOutputEvent {.entity = e, .event = String64("OnIn")});
                 }
                 break;
             }
             case ButtonState::Pressed: {
-                if (button->wait >= 0.0f && (button->flags & ButtonFlags::Toggle) == ButtonFlags::None) {
-                    button->waitTimer -= dt;
-                    if (button->waitTimer <= 0.0f) {
-                        button->state = ((button->flags & ButtonFlags::DontMove) != ButtonFlags::None) ? ButtonState::Off : ButtonState::MovingOut;
-                        if (button->state == ButtonState::Off) {
-                            button->progress = 0.0f;
-                            FireEntityOutputs(entities, e, "OnOut", audio);
-                            button = entities.Get<ButtonComponent>(e);
-                            trans  = entities.Get<Components::TransformComponent>(e);
-                            if (button == nullptr || trans == nullptr)
-                                continue;
+                if (button.wait >= 0.0f && (button.flags & ButtonFlags::Toggle) == ButtonFlags::None) {
+                    button.waitTimer -= dt;
+                    if (button.waitTimer <= 0.0f) {
+                        button.state = ((button.flags & ButtonFlags::DontMove) != ButtonFlags::None)
+                                           ? ButtonState::Off
+                                           : ButtonState::MovingOut;
+                        if (button.state == ButtonState::Off) {
+                            button.progress = 0.0f;
+                            emit(EntityOutputEvent {.entity = e, .event = String64("OnOut")});
                         }
                     }
                 }
                 break;
             }
             case ButtonState::MovingOut: {
-                button->progress -= dt * button->speed;
-                if (button->progress <= 0.0f) {
-                    button->progress = 0.0f;
-                    button->state    = ButtonState::Off;
-                    FireEntityOutputs(entities, e, "OnOut", audio);
-                    button = entities.Get<ButtonComponent>(e);
-                    trans  = entities.Get<Components::TransformComponent>(e);
-                    if (button == nullptr || trans == nullptr)
-                        continue;
+                button.progress -= dt * button.speed;
+                if (button.progress <= 0.0f) {
+                    button.progress = 0.0f;
+                    button.state    = ButtonState::Off;
+                    emit(EntityOutputEvent {.entity = e, .event = String64("OnOut")});
                 }
                 break;
             }
@@ -392,19 +433,61 @@ void ButtonMovementSystem::Update(IEntities& entities, float dt, ISimulation* ph
                 break;
         }
 
-        if ((button->flags & ButtonFlags::DontMove) == ButtonFlags::None) {
-            trans->position = button->unpressedPosition + (button->pressedPosition - button->unpressedPosition) * button->progress;
-            if (physics != nullptr) {
-                if (const auto* phys = entities.Get<Components::KinematicBodyComponent>(e);
-                    phys != nullptr && phys->bodyID != Physics::KinematicBodyID {}) {
-                    physics->SetPose(phys->bodyID, trans->position.Cast<double>(), trans->rotation);
-                }
+        if ((button.flags & ButtonFlags::DontMove) == ButtonFlags::None) {
+            trans.position = button.unpressedPosition +
+                             (button.pressedPosition - button.unpressedPosition) * button.progress;
+            if (physics != nullptr && body != nullptr && body->bodyID != Physics::KinematicBodyID {}) {
+                physics->SetPose(body->bodyID, trans.position.Cast<double>(), trans.rotation);
             }
         }
+    });
+}
+
+} // namespace
+
+void AdvanceDoors(DoorMovementQuery doors, FrameDt dt, EventWriter<EntityOutputEvent> outputs) {
+    AdvanceDoorsImpl(doors, dt.value, nullptr, [&](const EntityOutputEvent& output) {
+        (void)outputs.Publish(output);
+    });
+}
+
+void AdvanceButtons(ButtonMovementQuery buttons, FrameDt dt, EventWriter<EntityOutputEvent> outputs) {
+    AdvanceButtonsImpl(buttons, dt.value, nullptr, [&](const EntityOutputEvent& output) {
+        (void)outputs.Publish(output);
+    });
+}
+
+void DoorMovementSystem::Update(IEntities& entities, float dt, ISimulation* physics, IAudioDevice* audio) {
+    auto query = DoorMovementQuery::From(entities);
+    if (!query.HasValue()) {
+        return;
     }
+    std::vector<EntityOutputEvent> outputs {};
+    AdvanceDoorsImpl(query.Value(), dt, physics, [&](const EntityOutputEvent& output) {
+        outputs.push_back(output);
+    });
+    DispatchEntityOutputEvents(entities, outputs, audio);
+}
+
+void ButtonMovementSystem::Update(IEntities& entities, float dt, ISimulation* physics, IAudioDevice* audio) {
+    auto query = ButtonMovementQuery::From(entities);
+    if (!query.HasValue()) {
+        return;
+    }
+    std::vector<EntityOutputEvent> outputs {};
+    AdvanceButtonsImpl(query.Value(), dt, physics, [&](const EntityOutputEvent& output) {
+        outputs.push_back(output);
+    });
+    DispatchEntityOutputEvents(entities, outputs, audio);
 }
 
 void Step(IEngine& engine, float dt, bool& wasUseDown) {
+    // Door and button movement are Update-graph systems registered in
+    // Layer::Start. This host step drains their committed output events, runs
+    // the dynamic I/O / proximity pass, and synchronizes kinematic poses.
+    (void)dt;
+    DrainEntityOutputEvents(engine);
+
     auto* entities = engine.Entities();
     if (!entities) {
         return;
@@ -417,8 +500,38 @@ void Step(IEngine& engine, float dt, bool& wasUseDown) {
     InteractionSystem::Update(*entities, UseIntent {.use = use, .wasUseDown = wasUseDown}, physics, audio);
     wasUseDown = use;
 
-    DoorMovementSystem::Update(*entities, dt, physics, audio);
-    ButtonMovementSystem::Update(*entities, dt, physics, audio);
+    SyncKinematicPoses(*entities, physics);
+}
+
+auto Layer::Start(IEngine& engine) -> COM::Result<void> {
+    _doorSystem.Reset();
+    _buttonSystem.Reset();
+    _wasUseDown = false;
+
+    auto* scheduler = engine.Scheduler();
+    if (scheduler == nullptr) {
+        return COM::Error::SubsystemFailure;
+    }
+
+    auto doors = AddSystem<&AdvanceDoors>(*scheduler, System::Stage::Update);
+    if (!doors.has_value()) {
+        return COM::Error::SubsystemFailure;
+    }
+    _doorSystem = std::move(doors.value());
+
+    auto buttons = AddSystem<&AdvanceButtons>(*scheduler, System::Stage::Update);
+    if (!buttons.has_value()) {
+        _doorSystem.Reset();
+        return COM::Error::SubsystemFailure;
+    }
+    _buttonSystem = std::move(buttons.value());
+    return COM::Success;
+}
+
+void Layer::Reset() noexcept {
+    _doorSystem.Reset();
+    _buttonSystem.Reset();
+    _wasUseDown = false;
 }
 
 } // namespace ZHLN::Interaction

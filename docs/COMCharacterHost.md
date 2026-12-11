@@ -52,6 +52,11 @@ app.AddLayer(Character::Layer {}).AddLayer(CameraRig::Layer {});
 Use only one movement driver per character. The dynamic-component path rejects
 native typed `Movement` components.
 
+`Interaction::Layer` uses the same `Start` / `ScopedSystem` pattern for its
+door/button movement systems, and `Net::Layer` registers the replication
+interpolation system in the Update graph. The remaining host-driven layers and
+their blockers are tracked in `todo/ecs_signature_migration.md`.
+
 ## Animator controls
 
 Include `<Animation/Animator.hpp>` and link `zahlen_animation_controls`

@@ -8,9 +8,7 @@
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 namespace ZHLN {
-struct IEngine;
 struct IEntities;
-struct IActionContext;
 struct IActionReader;
 } // namespace ZHLN
 namespace ZHLN::FreeCam {
@@ -38,19 +36,21 @@ struct InputSnapshot {
     bool        sprint     = false;
 };
 auto ReadInput(const IActionReader& input) -> InputSnapshot;
-void UpdateSystem(Query<const TagComponent&, const Component&, RenderComponents::CameraComponent&> cameras, ActionReader actions, FrameDt dt);
+
+// Signature-driven Render-graph system. A host seeds the boot camera with
+// Seed()/Attach() and registers this once through
+// AddSystem<&FreeCam::UpdateSystem>(scheduler, System::Stage::Render,
+// System::Placement::Before, "CameraSystem"). There is no per-frame
+// IEngine/IEntities step path: the query and ActionReader are resolved from the
+// system signature by ISystemScheduler.
+void UpdateSystem(
+    Query<const TagComponent&, const Component&, RenderComponents::CameraComponent&> cameras,
+    ActionReader actions, FrameDt dt
+);
+
 void Seed(IEntities& entities);
 void Drive(Camera& camera, const Component& knobs, const InputSnapshot& input, float dt);
-// Apply only drives already attached cameras; Step also seeds the boot camera.
-void Apply(IEntities&, const InputSnapshot&, float dt);
-void Step(IEngine&, float dt);
 bool Attach(IEntities&, const Component& config);
 bool Attach(IEntities&, float speed = 12.0f, bool lookRequiresButton = true);
 void Detach(IEntities&);
-// Explicit Application::AddLayer composition. No automatic installation.
-struct Layer {
-    void BeforeRender(IEngine& engine, float dt) {
-        Step(engine, dt);
-    }
-};
 } // namespace ZHLN::FreeCam

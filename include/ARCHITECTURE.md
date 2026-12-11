@@ -592,6 +592,15 @@ Exit: layers.Stop (reverse registration order) → Engine destroyed
 
 ### 3.1 Signature-driven ECS systems
 
+There are two tiers. Core engine systems are compiled into `SystemGraph`
+(`src/ecs/`, private to `libzahlen_engine.so`); hosts, extensions and plugins
+register against the stable COM scheduler (`ISystemScheduler`) through the
+header-only adapters in `include/Zahlen/ECS/`. Both derive their component
+accesses from the callable signature; only the vocabulary differs. See
+`todo/ecs_signature_migration.md` for the consumer-side migration status.
+
+#### 3.1.1 Internal graph (`src/`)
+
 Register a free function, static member, or stateless callable with one line:
 
 ```cpp
@@ -625,6 +634,58 @@ ECS-specific query/registry access rules to those parameter types. Bloomberg
 Clang needs `-freflection` plus P3096's `-fparameter-reflection` (or the
 unified `-freflection-latest`) for this API; `zahlen_enable_reflection()` probes
 and applies the supported flag.
+
+#### 3.1.2 Public COM scheduler (`include/Zahlen/ECS/`)
+
+A consumer compiles `AddSystem<&Fn>` in its own translation unit. It reflects
+`Fn`, turns each `Query<Ts...>` parameter into `System::ComponentAccess` entries
+(plus event accesses), and registers one chained `System::Spec` with the
+engine's scheduler. Supported parameter types are `Query<...>` (`T&` writable,
+`const T&` read, `T*` / `const T*` optional, `Without<T>` exclusion),
+`Commands`, `EventReader<E>` / `EventWriter<E>`, `ActionReader`, `AudioPost`,
+`Res<T>` / `Optional<Res<T>>` (COM service registry), `Local<T>` (per-node
+scratch reset on `ClearScene`), `FrameDt` / `FrameAlpha` / `FrameIndex`, and
+`LoggerView`. Structural changes go through `Commands`, never through a mutable
+registry reference.
+
+```cpp
+// extensions/CharacterController/CharacterController.cpp
+void DriveCharacters(CharacterQuery characters, MainCameraQuery mainCamera,
+                     ActionReader actions, FrameDt dt) { /* typed slices only */ }
+
+auto Layer::Start(IEngine& engine) -> COM::Result<void> {
+    auto registered = AddSystem<&DriveCharacters>(*engine.Scheduler(), System::Stage::PrePhysics);
+    if (!registered.has_value()) return COM::Error::SubsystemFailure;
+    _movementSystem = std::move(registered.value());
+    return COM::Success;
+}
+```
+
+`ScopedSystem` owns the token (and any `Local<T>` state) and must be reset in
+`Stop` / `OnStop` before the plugin's DSO is unmapped. `App::AddSystem<&Fn>` is
+the equivalent for a host with no layer. Stages are `PrePhysics`, `Update` and
+`Render`; `Placement::Before` / `After` anchor against the core names in
+`ISystemScheduler.hpp` (for example `"CameraSystem"`).
+
+`AddSystem` is for genuine per-entity data transforms. A scheduled system must
+only touch what its signature declares: the scheduler builds hazard edges from
+component accesses, event accesses and `usesCommandBuffer`, and has no
+visibility into an arbitrary capability call. In particular, a scheduled system
+must not declare `Res<IEntities>` and then mutate arbitrary entities behind
+the scheduler's back; structural/dynamic work belongs in `Commands`, in a
+declared event channel drained by the host, or in an `IAppLayer` phase outside
+the parallel graph. `Res<T>` is for a subsystem-owned COM service that the
+owning layer publishes deliberately — gameplay layers do not register core
+engine interfaces (`IEntities`, `ISimulation`, `IAudioDevice`) into
+`IServiceRegistry` merely to satisfy a signature. Stateful host services (GPU
+resource owners, session/replication state machines, internally parallel
+subsystem contexts) remain `IAppLayer`s by design (§1.1).
+
+Migrated systems (`FreeCam`, `CharacterController`, `CameraRig`, Interaction
+door/button movement, `Net::InterpolateReplicated`) keep `Attach` / `Detach` /
+`Seed` helpers over `IEntities` for cold-start and scene-load work.
+`Query::From(IEntities&)` is the replay/test adapter for a system that is not
+running under a scheduler.
 
 ### 3.2 Graphics Settings Flow
 

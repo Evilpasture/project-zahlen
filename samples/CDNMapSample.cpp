@@ -24,6 +24,8 @@
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Engine/Clock.hpp>
+#include <Zahlen/ECS/ScopedSystem.hpp>
+#include <Zahlen/ECS/Systems.hpp>
 #include <Zahlen/HostAssets.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Angles.hpp>
@@ -43,6 +45,7 @@
 #include <cstdlib>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -143,6 +146,25 @@ auto main(int argc, char* argv[]) -> int {
     ZHLN::FreeCam::Attach(*engine->Entities(), moveSpeed);
     ZHLN::Log(engine->Logger(), "Bounds centre ({:.1f}, {:.1f}, {:.1f}), radius {:.1f} m.", center.x, center.y, center.z, radius);
 
+    // FreeCam is a signature-driven Render-graph system now: register it once
+    // and keep the guard alive until after the last frame. Seed() is the only
+    // host-side camera operation left (it attaches the boot camera's tag).
+    ZHLN::ScopedSystem freeCamSystem {};
+    {
+        auto* scheduler = engine->Scheduler();
+        if (scheduler == nullptr) {
+            ZHLN::Log<ZHLN::LogSeverity::Error>("Engine scheduler unavailable.");
+            return EXIT_FAILURE;
+        }
+        auto registered = ZHLN::AddSystem<&ZHLN::FreeCam::UpdateSystem>(
+            *scheduler, ZHLN::System::Stage::Render, ZHLN::System::Placement::Before, "CameraSystem");
+        if (!registered.has_value()) {
+            ZHLN::Log<ZHLN::LogSeverity::Error>("Failed to register the free-camera system.");
+            return EXIT_FAILURE;
+        }
+        freeCamSystem = std::move(registered.value());
+    }
+
     {
         auto& entities = *engine->Entities();
         ZHLN::GraphicsSettings gfx      = engine->Graphics()->Settings();
@@ -200,7 +222,7 @@ auto main(int argc, char* argv[]) -> int {
         }
         const float dt = clock.Tick();
         ZHLN::Animation::Step(*engine, animCtx, dt);
-        ZHLN::FreeCam::Step(*engine, dt);
+        ZHLN::FreeCam::Seed(*engine->Entities());
 
         const auto result = engine->Tick(dt);
         if (!result.HasValue()) {

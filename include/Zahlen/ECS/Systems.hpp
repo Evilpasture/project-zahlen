@@ -151,7 +151,17 @@ template <Event E> struct EventWriterTraits<EventWriter<E>> { static constexpr b
 template <typename T> struct ResTraits { static constexpr bool value = false; };
 template <typename T> struct ResTraits<Res<T>> { static constexpr bool value = true; using Type = T; };
 template <typename T> struct OptionalServiceTraits { static constexpr bool value = false; };
-template <typename T> struct OptionalServiceTraits<Optional<Res<T>>> { static constexpr bool value = true; using Type = T; };
+// The pattern names std::optional, not the Optional alias. When Optional.hpp
+// takes its fallback branch (no C++26 std::optional<T&>), Optional<T> is spelled
+// OptionalDetail::Select<T>::type, and a template argument that appears only
+// behind that alias is non-deduced in a partial-specialization pattern -- so
+// OptionalServiceTraits<Optional<Res<T>>> would silently never match. For a
+// non-reference T, Optional<T> is std::optional<T> in both branches.
+template <typename T> struct OptionalServiceTraits<std::optional<Res<T>>> {
+    static constexpr bool value = true;
+    using Type = T;
+};
+static_assert(OptionalServiceTraits<std::optional<Res<IServiceRegistry>>>::value);
 template <typename T> struct LocalTraits { static constexpr bool value = false; };
 template <typename T> struct LocalTraits<Local<T>> { static constexpr bool value = true; using Type = T; };
 

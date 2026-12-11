@@ -41,6 +41,8 @@
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Engine/Clock.hpp>
+#include <Zahlen/ECS/ScopedSystem.hpp>
+#include <Zahlen/ECS/Systems.hpp>
 #include <FileSystem/Paths.hpp>
 #include <UI/GUI.hpp>
 #include <UI/HostUI.hpp>
@@ -1569,6 +1571,31 @@ auto main(int argc, char* argv[]) -> int {
         ZHLN::Log<ZHLN::LogSeverity::Error>("Failed to register camera rig system.");
         return EXIT_FAILURE;
     }
+
+    // FreeCam drives its tagged cameras through a signature-driven Render-graph
+    // system, registered once before the frame loop. The guard unregisters it
+    // while this TU's callback is still mapped.
+    ZHLN::ScopedSystem freeCamSystem {};
+    {
+        auto* scheduler = engine->Scheduler();
+        if (scheduler == nullptr) {
+            ZHLN::Log<ZHLN::LogSeverity::Error>("Engine scheduler unavailable.");
+            return EXIT_FAILURE;
+        }
+        auto registered = ZHLN::AddSystem<&ZHLN::FreeCam::UpdateSystem>(
+            *scheduler, ZHLN::System::Stage::Render, ZHLN::System::Placement::Before, "CameraSystem");
+        if (!registered.has_value()) {
+            ZHLN::Log<ZHLN::LogSeverity::Error>("Failed to register the free-camera system.");
+            return EXIT_FAILURE;
+        }
+        freeCamSystem = std::move(registered.value());
+    }
+
+    ZHLN::Interaction::Layer interactionLayer {};
+    if (const auto started = interactionLayer.Start(*engine); !started.HasValue()) {
+        ZHLN::Log<ZHLN::LogSeverity::Error>("Failed to register interaction movement systems.");
+        return EXIT_FAILURE;
+    }
     ZHLN::ProceduralAnimation::Layer procAnimLayer {};
     ZHLN::Clock clock({.maxDeltaTime = 0.05f});
     bool freeCamKeyWasDown   = false;
@@ -1655,12 +1682,14 @@ auto main(int argc, char* argv[]) -> int {
             reg.Patch<ZHLN::ProceduralLookAtComponent>(g_player, [&aim](auto& lookAt) { lookAt.targetWorldPos = aim; });
         }
 
-        { static bool wasUseDown = false; ZHLN::Interaction::Step(*engine, dt, wasUseDown); }
+        // Door/button movement is scheduled by Interaction::Layer::Start; only
+        // the deferred Source-style entity I/O still runs on the host thread.
+        interactionLayer.Tick(*engine, dt);
         procAnimLayer.Tick(*engine, dt);
         {
             const ZHLN::Entity camEnt = reg.UniqueEntity<ZHLN::Components::MainCameraTagComponent>();
             if (camEnt != ZHLN::Entity {} && reg.Get<ZHLN::FreeCam::TagComponent>(camEnt)) {
-                ZHLN::FreeCam::Step(*engine, dt);
+                ZHLN::FreeCam::Seed(reg);
             } else {
                 FirstPersonCameraStep(*engine);
             }
@@ -1687,6 +1716,8 @@ auto main(int argc, char* argv[]) -> int {
 
     g_benchmarkViewer = nullptr;
     g_rigCubeMap      = nullptr;
+    interactionLayer.Stop(*engine);
+    freeCamSystem.Reset();
     cameraRigLayer.Stop(*engine);
     characterLayer.Stop(*engine);
     procAnimLayer.Stop(*engine);
