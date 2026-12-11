@@ -7,10 +7,10 @@
 #include <Assets/AssetLibrary.hpp>
 #include <Assets/EnvironmentSync.hpp>
 #include <Assets/SceneResourceCache.hpp>
-#include <Toolkit/Geometry/GeometryPrimitives.hpp>
-#include <Toolkit/Graphics/MeshUpload.hpp>
-#include <Toolkit/Graphics/ResourceScope.hpp>
-#include <Toolkit/SceneSpawn/SceneSpawn.hpp>
+#include <Zahlen/Render/GeometryPrimitives.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
+#include <Zahlen/Render/ResourceScope.hpp>
+#include "helpers/CachePrimitiveTestHelper.hpp"
 #include <Terrain/Terrain.hpp>
 #include <VFX/Explosion.hpp>
 #include <VFX/Lightning.hpp>
@@ -48,7 +48,7 @@ using Test::ExpectTrue;
 
 struct SceneResourceCacheSuite {
     struct Tests {
-        std::expected<void, Test::TestFailure> raw_engine_has_no_builtin_resource_cache_and_spawner_dedups_fallback() {
+        std::expected<void, Test::TestFailure> raw_engine_has_no_builtin_resource_cache_and_mesh_upload_is_caller_owned() {
             auto created = CreateEngine(
                 COM::InChain(
                     AppConfig {.appName = String64("RawCacheCheck")},
@@ -56,74 +56,21 @@ struct SceneResourceCacheSuite {
                     RenderConfig {.validationMode = ValidationMode::Off}
                 )
             );
-            if (!ExpectTrue(created.has_value())) {
-                return {};
-            }
+            if (!ExpectTrue(created.has_value())) return {};
             auto engine = std::move(*created);
-            ExpectTrue(!engine->Services()->Query<ISceneResourceCache>());
+            ExpectFalse(static_cast<bool>(engine->Services()->Query<ISceneResourceCache>()));
 
-            // Unbound SceneSpawner fails cleanly without leaking.
-            SceneSpawner unbound {};
-            ExpectFalse(unbound.Usable());
-            ExpectFalse(unbound.Visual(PrimitiveRecipe::Box({0.5f, 0.5f, 0.5f})).IsValid());
-
-            // Without ISceneResourceCache registered, SceneSpawner deduplicates
-            // primitives and inline materials inside its own generation-aware
-            // fallback ResourceScope, and frees everything on Reset().
-            SceneSpawner spawner(*engine);
-            ExpectTrue(spawner.Usable());
-            ExpectFalse(spawner.HasCache());
-            const Entity first = spawner.Visual(PrimitiveRecipe::Box({0.5f, 0.5f, 0.5f}));
-            ExpectTrue(first.IsValid());
-            PrimitiveRecipe sameBox = PrimitiveRecipe::Box({0.5f, 0.5f, 0.5f});
-            sameBox.radius          = 99.0f; // unused for Box
-            sameBox.height          = -0.0f;
-            MaterialConfig sameMat  = MaterialConfig::Basic();
-            sameMat.emissive        = {-0.0f, 0.0f, 0.0f};
-            const Entity second     = spawner.Visual(sameBox, {.pose = {.position = {2.0, 0.0, 0.0}}}, sameMat);
-            ExpectTrue(second.IsValid());
-            ExpectEq(spawner.FallbackResources().MeshCount(), size_t {1});
-            ExpectEq(spawner.FallbackResources().MaterialCount(), size_t {1});
-
-            const auto* meshA = engine->Entities()->Get<Components::MeshComponent>(first);
-            const auto* meshB = engine->Entities()->Get<Components::MeshComponent>(second);
-            ExpectTrue(meshA != nullptr && meshA->buffers.Valid());
-            ExpectTrue(meshB != nullptr && SameBuffers(meshA->buffers, meshB->buffers));
-            const MaterialID matId = meshA != nullptr ? meshA->materialAsset : MaterialID {};
-            ExpectEq(meshB != nullptr ? meshB->materialAsset.raw : 0ull, matId.raw);
-
-            // Different texture slots must NOT collide in fallback MaterialKey.
-            MaterialConfig textured = MaterialConfig::Basic();
-            textured.albedoMap      = TextureID {42};
-            const Entity third      = spawner.Visual(PrimitiveRecipe::Box({0.5f, 0.5f, 0.5f}), {}, textured);
-            ExpectTrue(third.IsValid());
-            ExpectEq(spawner.FallbackResources().MeshCount(), size_t {1});
-            ExpectEq(spawner.FallbackResources().MaterialCount(), size_t {2});
-
-            // Two independent SceneSpawner instances isolate fallback materials via
-            // per-instance salting: resetting spawner A keeps spawner B's live.
-            SceneSpawner other(*engine);
-            const Entity otherEnt = other.Visual(PrimitiveRecipe::Box({0.5f, 0.5f, 0.5f}));
-            ExpectTrue(otherEnt.IsValid());
-            const MaterialID otherMat = engine->Entities()->Get<Components::MeshComponent>(otherEnt)->materialAsset;
-            ExpectTrue(otherMat.IsValid() && otherMat.raw != matId.raw);
-
-            spawner.Reset();
-            ExpectEq(spawner.FallbackResources().MeshCount(), size_t {0});
-            ExpectFalse(engine->Graphics()->GetMaterial(matId).HasValue());
-            ExpectTrue(engine->Graphics()->GetMaterial(otherMat).HasValue());
-
-            // Automatic DeviceGeneration() reset across RecreateGraphicsDevice().
-            const uint64_t genBefore = other.FallbackResources().DeviceGeneration();
-            ExpectTrue(engine->RecreateGraphicsDevice().HasValue());
-            ExpectFalse(other.FallbackResources().MatchesDevice());
-            const Entity afterReset = other.Visual(PrimitiveRecipe::Box({0.5f, 0.5f, 0.5f}));
-            ExpectTrue(afterReset.IsValid());
-            ExpectTrue(other.FallbackResources().MatchesDevice());
-            ExpectTrue(other.FallbackResources().DeviceGeneration() != genBefore);
-            ExpectEq(other.FallbackResources().MeshCount(), size_t {1});
-            ExpectEq(other.FallbackResources().MaterialCount(), size_t {1});
-            other.Reset();
+            ResourceScope resources(*engine);
+            const auto geometry = GeometryPrimitives::MakeBox({0.5f, 0.5f, 0.5f});
+            const auto uploaded = MeshUpload::Upload(
+                *engine->Graphics(),
+                MeshUpload::Streams::From(geometry.positions, geometry.indices, geometry.tangentFrames, geometry.surfaces));
+            if (!ExpectTrue(uploaded.HasValue())) return {};
+            resources.Track(uploaded.Value());
+            const Entity entity = engine->Entities()->Spawn(Components::MeshComponent {.buffers = uploaded.Value()});
+            ExpectTrue(entity.IsValid());
+            ExpectTrue(engine->Entities()->Get<Components::MeshComponent>(entity)->buffers.Valid());
+            resources.Reset();
             return {};
         }
 
@@ -138,7 +85,6 @@ struct SceneResourceCacheSuite {
                 return {};
             }
 
-            SceneSpawner spawner(*engine);
             const auto   matCfg = MaterialConfig::Basic({0.4f, 0.6f, 0.8f, 1.0f}, 0.35f, 0.1f);
 
             std::vector<Entity> boxes;
@@ -154,8 +100,9 @@ struct SceneResourceCacheSuite {
                 MaterialConfig cfg     = matCfg;
                 cfg.emissive           = {(i & 1u) ? -0.0f : 0.0f, 0.0f, 0.0f};
 
-                const Entity e = spawner.Visual(
-                    recipe, {.pose = {.position = {static_cast<double>(i), 0.0, 0.0}}}, cfg
+                const Entity e = Test::SpawnCachedPrimitive(
+                    *engine, *cache, recipe, cfg,
+                    Physics::Pose {.position = {static_cast<double>(i), 0.0, 0.0}}
                 );
                 if (!ExpectTrue(e.IsValid())) {
                     return {};
@@ -257,8 +204,7 @@ struct SceneResourceCacheSuite {
             ExpectEq(cache->Stats().totalMeshRefs, uint64_t {2});
 
             // RebindEntityMesh switches an entity from box -> stream mesh and releases box.
-            SceneSpawner spawner(*engine);
-            const Entity e = spawner.Visual(PrimitiveRecipe::Box({1.0f, 1.0f, 1.0f}));
+            const Entity e = Test::SpawnCachedPrimitive(*engine, *cache, PrimitiveRecipe::Box({1.0f, 1.0f, 1.0f}));
             if (!ExpectTrue(e.IsValid())) {
                 return {};
             }
@@ -369,15 +315,14 @@ struct SceneResourceCacheSuite {
                 return {};
             }
 
-            SceneSpawner spawner(*engine);
             for (int i = 0; i < 8; ++i) {
-                ExpectTrue(spawner.Visual(
-                    PrimitiveRecipe::Box({0.5f, 0.5f, 0.5f}), {},
+                ExpectTrue(Test::SpawnCachedPrimitive(
+                    *engine, *cache, PrimitiveRecipe::Box({0.5f, 0.5f, 0.5f}),
                     MaterialConfig::Basic({0.1f * static_cast<float>(i + 1), 0.2f, 0.3f, 1.0f})
                 ).IsValid());
             }
-            ExpectTrue(spawner.Visual(PrimitiveRecipe::Sphere(1.2f)).IsValid());
-            ExpectTrue(spawner.Visual(PrimitiveRecipe::Cone(0.5f, 1.5f)).IsValid());
+            ExpectTrue(Test::SpawnCachedPrimitive(*engine, *cache, PrimitiveRecipe::Sphere(1.2f)).IsValid());
+            ExpectTrue(Test::SpawnCachedPrimitive(*engine, *cache, PrimitiveRecipe::Cone(0.5f, 1.5f)).IsValid());
 
             const auto lodA = cache->AcquirePrimitive(PrimitiveRecipe::Cylinder(0.4f, 1.0f));
             const auto lodB = cache->AcquirePrimitive(PrimitiveRecipe::Plane(5.0f));
@@ -424,8 +369,7 @@ struct SceneResourceCacheSuite {
             if (!ExpectTrue(ccMat.HasValue())) {
                 return {};
             }
-            SceneSpawner spawner(*engine);
-            const Entity unitBox = spawner.Visual(PrimitiveRecipe::Box({0.5f, 0.5f, 0.5f}), {}, ccMat.Value());
+            const Entity unitBox = Test::SpawnCachedPrimitive(*engine, *cache, PrimitiveRecipe::Box({0.5f, 0.5f, 0.5f}), ccMat.Value());
             if (!ExpectTrue(unitBox.IsValid())) {
                 return {};
             }
@@ -631,7 +575,7 @@ struct SceneResourceCacheSuite {
             return {};
         }
 
-        std::expected<void, Test::TestFailure> spawner_inferred_shapes_and_mesh_upload_errors() {
+        std::expected<void, Test::TestFailure> direct_primitive_acquisition_and_mesh_upload_errors() {
             static_assert(std::is_same_v<MeshUpload::Streams, ZHLN::MeshStreams>);
             static_assert(std::is_same_v<SceneCache::MeshStreams, ZHLN::MeshStreams>);
 
@@ -654,19 +598,21 @@ struct SceneResourceCacheSuite {
             ExpectFalse(badIdxRes.HasValue());
             ExpectEq(badIdxRes.Error(), COM::Error::InvalidArgument);
 
-            // Inferred physics shapes on SceneSpawner (plus explicit-shape override).
-            SceneSpawner spawner(*engine);
-            ExpectTrue(spawner.Static(PrimitiveRecipe::Plane(10.0f)).IsValid());
-            ExpectFalse(spawner.Dynamic(PrimitiveRecipe::Plane(10.0f)).IsValid());
-            ExpectTrue(spawner.Dynamic(PrimitiveRecipe::Box({0.5f, 0.5f, 0.5f})).IsValid());
-            ExpectTrue(spawner.Static(PrimitiveRecipe::Sphere(0.75f)).IsValid());
-            ExpectTrue(spawner.Kinematic(PrimitiveRecipe::Cylinder(0.4f, 1.2f)).IsValid());
-            ExpectTrue(spawner.Static(PrimitiveRecipe::Cone(0.6f, 1.4f)).IsValid());
-            ExpectTrue(spawner.Visual(PrimitiveRecipe::Tetrahedron()).IsValid());
-            ExpectFalse(spawner.Static(PrimitiveRecipe::Tetrahedron()).IsValid());
-            ExpectTrue(spawner.Static(PrimitiveRecipe::Tetrahedron(), Physics::Sphere {0.6f}).IsValid());
-            // Plain Entity return without [[nodiscard]] allows discarding.
-            spawner.Visual(PrimitiveRecipe::Box({0.25f, 0.25f, 0.25f}));
+            // Primitive recipes and physics body creation are explicit public API calls.
+            auto cache = engine->Services()->Query<ISceneResourceCache>();
+            if (!ExpectTrue(static_cast<bool>(cache))) return {};
+            for (const PrimitiveRecipe recipe : {
+                     PrimitiveRecipe::Plane(10.0f), PrimitiveRecipe::Box({0.5f, 0.5f, 0.5f}),
+                     PrimitiveRecipe::Sphere(0.75f), PrimitiveRecipe::Cylinder(0.4f, 1.2f),
+                     PrimitiveRecipe::Cone(0.6f), PrimitiveRecipe::Tetrahedron()}) {
+                const auto acquired = cache->AcquirePrimitive(recipe);
+                ExpectTrue(acquired.HasValue());
+                if (acquired.HasValue()) cache->ReleaseMesh(acquired.Value().key);
+            }
+            const Physics::Pose pose {};
+            const auto body = engine->Simulation()->CreateStaticBody(Physics::Sphere {0.6f}, pose);
+            ExpectTrue(body.HasValue());
+            if (body.HasValue()) engine->Simulation()->DestroyBody(body.Value());
             return {};
         }
     };

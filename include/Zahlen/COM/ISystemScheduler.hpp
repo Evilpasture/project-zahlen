@@ -6,18 +6,25 @@
 // Zahlen/COM/ISystemScheduler.hpp
 //
 // Parallel ECS system scheduling over the COM ABI. Plugins register pure-data
-// System::Spec nodes into the engine's UpdateGraph or RenderGraph with explicit
+// System::Spec nodes into the engine's PrePhysicsGraph, UpdateGraph, or RenderGraph with explicit
 // component and event Read/Write access declarations (using System::Read<T>(),
 // System::Write<T>(), System::ReadEvent<E>(), and System::WriteEvent<E>()).
 //
 // Built-in core anchor names usable with System::Spec::anchor:
+//   - System::Stage::PrePhysics: user systems run before the fixed-step physics loop.
 //   - System::Stage::Update: "VisualInterpolationSystem", "ArticulationSystem",
 //     "TransformSystem", "AudioSystem"
-//   - System::Stage::Render: "ExternalPreRenderWrites", "LODSystem",
+//   - System::Stage::Render: "ExternalPreRenderWrites", "CameraSystem", "LODSystem",
 //     "DecalSystem", "LightingSystem", "CullingSystem"
 
+#include <Zahlen/COM/IActionContext.hpp>
+#include <Zahlen/COM/IActionReader.hpp>
+#include <Zahlen/COM/IAudioDevice.hpp>
+#include <Zahlen/COM/IAudioPost.hpp>
 #include <Zahlen/COM/ICommandBuffer.hpp>
 #include <Zahlen/COM/IEntities.hpp>
+#include <Zahlen/COM/ILogger.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/IEventBus.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
@@ -49,8 +56,9 @@ enum class Error : uint8_t {
 };
 
 enum class Stage : uint8_t {
-    Update = 0, // Parallel simulation graph (UpdateGraph, before MainECBPlayback / SceneCleanup).
-    Render = 1, // Parallel visibility/extraction graph (RenderGraph, before RenderSystem).
+    Update     = 0, // Parallel simulation graph (UpdateGraph, before MainECBPlayback / SceneCleanup).
+    Render     = 1, // Parallel visibility/extraction graph (RenderGraph, before RenderSystem).
+    PrePhysics = 2, // Parallel graph run once before the fixed-step physics loop.
 };
 
 enum class Placement : uint8_t {
@@ -76,15 +84,20 @@ struct EventAccess {
 };
 
 struct RunContext {
-    float                      dt         = 0.0f;
-    float                      alpha      = 0.0f;
-    uint64_t                   frameIndex = 0;
-    ICommandBuffer*            commands   = nullptr; // non-null only when System::Spec::usesCommandBuffer == true
-    IEventBus*                 events     = nullptr; // borrowed engine event bus
-    COM::Span<const ComponentSlice> slices {};            // 1:1 with System::Spec::accesses, resolved fresh each run
+    float                            dt         = 0.0f;
+    float                            alpha      = 0.0f;
+    uint64_t                         frameIndex = 0;
+    ICommandBuffer*                  commands   = nullptr; // non-null only when System::Spec::usesCommandBuffer == true
+    IEventBus*                       events     = nullptr; // borrowed engine event bus
+    COM::Span<const ComponentSlice>  slices {};            // 1:1 with System::Spec::accesses, resolved fresh each run
+    const IActionReader*             actions    = nullptr; // borrowed, read-only action/device queries
+    IAudioPost*                      audio      = nullptr; // borrowed audio post capability
+    ILogger*                         logger     = nullptr; // borrowed engine logger
+    IServiceRegistry*                services   = nullptr; // borrowed service registry
 };
 
-using Callback = void (*)(const RunContext* ctx, void* userdata) noexcept;
+using Callback      = void (*)(const RunContext* ctx, void* userdata) noexcept;
+using ResetCallback = void (*)(void* userdata) noexcept;
 
 struct Spec {
     COM::StringView                  name {};
@@ -97,6 +110,7 @@ struct Spec {
     void*                       userdata          = nullptr;
     bool                        usesCommandBuffer = false;
     bool                        enabled           = true;
+    ResetCallback               reset             = nullptr; // called when ClearScene resets this system's state
 };
 
 static_assert(std::is_standard_layout_v<ComponentAccess> && std::is_trivially_copyable_v<ComponentAccess>);
@@ -190,7 +204,8 @@ namespace ZHLN::COM {
 template <>
 struct InterfaceContract<ISystemScheduler> {
     [[nodiscard]] static consteval auto Hash() noexcept -> uint64_t {
-        std::size_t h = CombinedContractHash<ISystemScheduler, ICommandBuffer, IEventBus>();
+        std::size_t h = CombinedContractHash<
+            ISystemScheduler, ICommandBuffer, IEventBus, IActionContext, IActionReader, IAudioDevice, IAudioPost, ILogger, IServiceRegistry>();
         HashCombine(h, Reflect::LayoutHash<ComponentSlice>());
         HashCombine(h, Reflect::LayoutHash<System::ComponentAccess>());
         HashCombine(h, Reflect::LayoutHash<System::EventAccess>());

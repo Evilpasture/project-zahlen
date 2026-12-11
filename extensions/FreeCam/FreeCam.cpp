@@ -16,7 +16,7 @@ auto MainCamera(IEntities& entities) -> Entity {
     return entities.UniqueEntity<Components::MainCameraTagComponent>();
 }
 }
-auto ReadInput(const IActionContext& input) -> InputSnapshot {
+auto ReadInput(const IActionReader& input) -> InputSnapshot {
     const auto down = [&](KeyCode key) { return input.KeyDown(key, kPrimarySeat); };
     return {
         .movement =
@@ -89,16 +89,26 @@ void Detach(IEntities& entities) {
     entities.Detach<TagComponent>(camera);
     entities.Detach<Component>(camera);
 }
-void Step(IEngine& engine, float dt) {
-    auto&      entities = *engine.Entities();
-    const auto camera   = MainCamera(entities);
+void Seed(IEntities& entities) {
+    const auto camera = MainCamera(entities);
     if (camera != Entity {} && !entities.Get<HostFreeCamOptOutComponent>(camera) && !entities.Get<Components::PendingDestroy>(camera)) {
         // Seed independently: a caller may intentionally attach only the tag.
-        if (!entities.Get<TagComponent>(camera))
-            entities.Attach(camera, TagComponent {});
-        if (!entities.Get<Component>(camera))
-            entities.Attach(camera, Component {});
+        if (!entities.Get<TagComponent>(camera)) entities.Attach(camera, TagComponent {});
+        if (!entities.Get<Component>(camera)) entities.Attach(camera, Component {});
     }
+}
+
+void UpdateSystem(Query<const TagComponent&, const Component&, Components::CameraComponent&> cameras, ActionReader actions, FrameDt dt) {
+    if (!actions) return;
+    const InputSnapshot input = ReadInput(*actions.Get());
+    cameras.Each([&](const TagComponent&, const Component& knobs, Components::CameraComponent& camera) {
+        Drive(camera.camera, knobs, input, dt.value);
+    });
+}
+
+void Step(IEngine& engine, float dt) {
+    auto& entities = *engine.Entities();
+    Seed(entities);
     Apply(entities, ReadInput(*engine.Actions()), dt);
 }
 } // namespace ZHLN::FreeCam

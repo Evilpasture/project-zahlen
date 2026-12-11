@@ -4,7 +4,7 @@
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
-#include <Toolkit/Graphics/MeshUpload.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <algorithm>

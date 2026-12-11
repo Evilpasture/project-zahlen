@@ -3,10 +3,10 @@
 
 #pragma once
 
-// Toolkit/ECS/ScopedSystem.hpp
+// Zahlen/ECS/ScopedSystem.hpp
 //
 // Move-only RAII registration guard for ISystemScheduler, mirroring
-// Toolkit/Services/ScopedService.hpp. Plugins store ScopedSystem fields on their
+// Zahlen/COM/ScopedService.hpp. Plugins store ScopedSystem fields on their
 // IAppLayer instance and call Reset() in OnStop (before SharedLibrary::Close)
 // so no callback pointer into an unloaded plugin DSO can survive.
 
@@ -14,6 +14,7 @@
 #include <Zahlen/Core/COM/Ref.hpp>
 
 #include <cstdint>
+#include <memory>
 #include <utility>
 
 namespace ZHLN {
@@ -32,7 +33,8 @@ class ScopedSystem final {
 
     ScopedSystem(ScopedSystem&& other) noexcept
         : _scheduler(std::move(other._scheduler)),
-          _token(std::exchange(other._token, 0)) {
+          _token(std::exchange(other._token, 0)),
+          _keepAlive(std::move(other._keepAlive)) {
     }
 
     ScopedSystem& operator=(ScopedSystem&& other) noexcept {
@@ -40,6 +42,7 @@ class ScopedSystem final {
             Reset();
             _scheduler = std::move(other._scheduler);
             _token     = std::exchange(other._token, 0);
+            _keepAlive = std::move(other._keepAlive);
         }
         return *this;
     }
@@ -81,16 +84,26 @@ class ScopedSystem final {
         }
         _token     = 0;
         _scheduler = {};
+        _keepAlive.reset();
     }
 
-    // Disarms the guard without unregistering and returns the token.
+    // Disarms the guard without unregistering and returns the token. Registrations
+    // created by AddSystem own callback userdata; releasing those would leave a
+    // dangling pointer, so only raw-spec registrations can be released.
     [[nodiscard]] auto Release() noexcept -> uint64_t {
+        if (_keepAlive) return 0;
         _scheduler = {};
         return std::exchange(_token, 0);
     }
 
     [[nodiscard]] auto Token() const noexcept -> uint64_t {
         return _token;
+    }
+
+    // Keeps host-side parameter state alive for as long as the scheduler may
+    // invoke the registered callback.
+    void KeepAlive(std::shared_ptr<void> state) noexcept {
+        _keepAlive = std::move(state);
     }
 
     [[nodiscard]] auto Active() const noexcept -> bool {
@@ -104,6 +117,7 @@ class ScopedSystem final {
   private:
     COM::Ref<ISystemScheduler> _scheduler {};
     uint64_t                   _token = 0;
+    std::shared_ptr<void>      _keepAlive {};
 };
 
 } // namespace ZHLN

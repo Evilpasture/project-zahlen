@@ -30,6 +30,8 @@ static_assert(AuditInterfaceABI<IEntities>());
 static_assert(AuditInterfaceABI<IEntityLifecycle>());
 static_assert(AuditInterfaceABI<ISimulation>());
 static_assert(AuditInterfaceABI<IAudioDevice>());
+static_assert(AuditInterfaceABI<IAudioPost>());
+static_assert(AuditInterfaceABI<IActionReader>());
 static_assert(AuditInterfaceABI<IActionContext>());
 static_assert(AuditInterfaceABI<IState>());
 static_assert(AuditInterfaceABI<IDebugDraw>());
@@ -136,6 +138,8 @@ auto CreateEngineRaw(
 
     Ref<SystemSchedulerAdapter> scheduler = CreateSystemSchedulerAdapter(created->get(), events);
     if (!scheduler) return Error::AllocationFailed;
+    IServiceRegistry* servicesView = services.Get();
+    Ref<SystemSchedulerAdapter> schedulerContext = scheduler;
 
     auto* instance = new (std::nothrow) EngineCOM(
         std::move(*created),
@@ -145,6 +149,12 @@ auto CreateEngineRaw(
         std::move(scheduler)
     );
     if (instance == nullptr) return Error::AllocationFailed;
+    schedulerContext->SetRunContextServices(
+        static_cast<IActionReader*>(static_cast<IActionContext*>(instance)),
+        static_cast<IAudioPost*>(static_cast<IAudioDevice*>(instance)),
+        logger,
+        servicesView
+    );
     return static_cast<IEngine*>(instance);
 }
 

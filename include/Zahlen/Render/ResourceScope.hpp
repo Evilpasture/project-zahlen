@@ -4,7 +4,7 @@
 #pragma once
 
 // =============================================================================
-// Toolkit/Graphics/ResourceScope.hpp
+// Zahlen/Render/ResourceScope.hpp
 // =============================================================================
 //
 // Move-only RAII scope for caller-owned GPU resources created across the COM
@@ -30,7 +30,7 @@
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
-#include <Toolkit/Graphics/MeshUpload.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
 
 #include <cstddef>
 #include <cstdint>

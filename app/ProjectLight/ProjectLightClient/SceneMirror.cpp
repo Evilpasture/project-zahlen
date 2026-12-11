@@ -13,11 +13,15 @@
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ISceneResourceCache.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Engine/SceneResources.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Toolkit/SceneSpawn/SceneSpawn.hpp>
+#include <Zahlen/Physics/PhysicsShapes.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
+#include <Zahlen/Render/GeometryPrimitives.hpp>
+#include <Zahlen/Render/RenderComponents.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Angles.hpp>
@@ -202,7 +206,9 @@ void SpawnOrUpdatePartEntity(
     IEngine&          engine,
     SceneMirrorState& state,
     ReplicatedObject& object,
-    SceneSpawner&     spawner
+    ISceneResourceCache* cache,
+    ResourceScope& fallbackResources,
+    bool forceRebuild
 ) {
     auto& entities = *engine.Entities();
     const FVec3 size = {std::clamp(std::abs(object.size.x), 0.001f, 100000.0f),
@@ -221,7 +227,7 @@ void SpawnOrUpdatePartEntity(
         entity = Entity {};
     }
 
-    const bool rebuild = !liveEntity || !SameVec3(object.spawnedSize, size) || object.spawnedShape != object.shape
+    const bool rebuild = forceRebuild || !liveEntity || !SameVec3(object.spawnedSize, size) || object.spawnedShape != object.shape
                          || object.spawnedAnchored != object.anchored || object.spawnedCanCollide != object.canCollide
                          || object.spawnedOwnerUid != object.networkOwnerUid || object.hasPhysicsBody != createPhysics
                          || object.spawnedBlend != blendMaterial;
@@ -239,65 +245,135 @@ void SpawnOrUpdatePartEntity(
             .rotation = (createPhysics ? object.rotationQuat : object.renderRotation).Normalized(),
             .scale    = size,
         };
-        const Physics::CollisionFilter filter {
-            .mask = object.canCollide ? 0xFFFFFFFFu : 0u,
-        };
-
         MaterialID matOverride = object.materialId != MaterialID {}
                                      ? object.materialId
                                      : HashMaterialID("project_light_replica_mat_" + std::to_string(object.uid));
         MaterialConfig matCfg = blendMaterial ? MaterialConfig::Transparent() : MaterialConfig::Basic();
-        matCfg.baseColor              = {1.0f, 1.0f, 1.0f, 1.0f};
-        matCfg.roughness              = object.roughness;
-        matCfg.metallic               = object.metallic;
+        matCfg.baseColor = {1.0f, 1.0f, 1.0f, 1.0f};
+        matCfg.roughness = object.roughness;
+        matCfg.metallic = object.metallic;
         MaterialID cachedFallbackMat {};
-        if (const auto reg = engine.Graphics()->RegisterMaterial(matOverride, matCfg); !reg.HasValue()) {
-            ZHLN::Log<ZHLN::LogSeverity::Warning>("Could not create material for '{}': {}", object.name, ZHLN::COM::FormatError(reg.Error()));
-            if (auto* cache = spawner.Cache(); cache != nullptr) {
+        if (const auto registered = engine.Graphics()->RegisterMaterial(matOverride, matCfg); !registered.HasValue()) {
+            ZHLN::Log<ZHLN::LogSeverity::Warning>("Could not create material for '{}': {}", object.name, ZHLN::COM::FormatError(registered.Error()));
+            if (cache != nullptr) {
                 if (const auto acquired = cache->AcquireMaterial(MaterialConfig::Basic()); acquired.HasValue()) {
                     cachedFallbackMat = acquired.Value();
-                    matOverride       = cachedFallbackMat;
+                    matOverride = cachedFallbackMat;
                 } else {
                     matOverride = MaterialID {};
                 }
             } else {
-                const auto ensured = spawner.EnsureMaterial(MaterialConfig::Basic());
-                matOverride        = ensured.HasValue() ? ensured.Value() : MaterialID {};
+                const auto fallback = engine.Graphics()->CreateMaterial(MaterialConfig::Basic());
+                if (fallback.HasValue()) {
+                    matOverride = fallback.Value();
+                    fallbackResources.Track(matOverride);
+                } else {
+                    matOverride = MaterialID {};
+                }
             }
         }
 
-        const BodyRole    role        = !createPhysics ? BodyRole::None : (object.anchored ? BodyRole::Static : BodyRole::Dynamic);
-        const MeshOptions meshOptions {.pose = pose};
-        PrimitiveRecipe   recipe {};
+        PrimitiveRecipe recipe {};
         switch (object.shape) {
             case PartShape::Sphere:
-            case PartShape::Head:
-                recipe = PrimitiveRecipe::Sphere(0.5f);
-                break;
-            case PartShape::Cylinder:
-                recipe = PrimitiveRecipe::Cylinder(0.5f, 1.0f);
-                break;
-            case PartShape::Cone:
-                recipe = PrimitiveRecipe::Cone(0.5f, 1.0f);
-                break;
+            case PartShape::Head: recipe = PrimitiveRecipe::Sphere(0.5f); break;
+            case PartShape::Cylinder: recipe = PrimitiveRecipe::Cylinder(0.5f, 1.0f); break;
+            case PartShape::Cone: recipe = PrimitiveRecipe::Cone(0.5f, 1.0f); break;
             case PartShape::Cube:
             case PartShape::Wedge:
             case PartShape::CornerWedge:
             case PartShape::Capsule:
-            default:
-                recipe = PrimitiveRecipe::Box(FVec3::Splat(0.5f));
-                break;
+            default: recipe = PrimitiveRecipe::Box(FVec3::Splat(0.5f)); break;
         }
-        entity = spawner.Any(recipe, role, meshOptions, matOverride, filter);
-        if (cachedFallbackMat.IsValid() && spawner.Cache() != nullptr) {
-            if (entity.IsValid() && entities.IsAlive(entity)) {
-                if (auto* binding = entities.Get<AssetResourceBindingComponent>(entity)) {
-                    binding->materialKey = cachedFallbackMat;
-                } else {
-                    spawner.Cache()->ReleaseMaterial(cachedFallbackMat);
+        MeshBuffers buffers {};
+        AssetID meshKey {};
+        float cullRadius = 1.0f;
+        if (cache != nullptr) {
+            const auto acquired = cache->AcquirePrimitive(recipe);
+            if (acquired.HasValue()) {
+                buffers = acquired.Value().buffers;
+                meshKey = acquired.Value().key;
+                cullRadius = acquired.Value().boundsRadius;
+            }
+        } else {
+            auto geometry = PrimitiveResources::BuildGeometry(recipe);
+            const auto uploaded = MeshUpload::Upload(
+                *engine.Graphics(), MeshUpload::Streams::From(geometry.positions, geometry.indices, geometry.tangentFrames, geometry.surfaces));
+            if (uploaded.HasValue()) {
+                buffers = uploaded.Value();
+                cullRadius = geometry.BoundsRadius();
+                fallbackResources.Track(buffers);
+            }
+        }
+        if (!buffers.Valid() || !matOverride.IsValid()) {
+            if (cache != nullptr && meshKey.IsValid()) cache->ReleaseMesh(meshKey);
+            if (cache != nullptr && cachedFallbackMat.IsValid()) cache->ReleaseMaterial(cachedFallbackMat);
+            object.materialId = MaterialID {};
+            object.hasPhysicsBody = false;
+            return;
+        }
+        const auto matrix = ComposeTransform(pose.position.Cast<float>(), pose.rotation, size);
+        entity = entities.Spawn(
+            Components::NameComponent {.name = String64(object.name)},
+            Components::TransformComponent {.position = pose.position.Cast<float>(), .rotation = pose.rotation, .scale = size},
+            Components::WorldTransformComponent {.world = matrix, .previous = matrix},
+            Components::MeshComponent {.buffers = buffers, .materialAsset = matOverride, .cullRadius = cullRadius},
+            Components::PBRComponent {.roughness = matCfg.roughness, .metallic = matCfg.metallic}
+        );
+        if (!entity.IsValid()) {
+            if (cache != nullptr && meshKey.IsValid()) cache->ReleaseMesh(meshKey);
+            if (cache != nullptr && cachedFallbackMat.IsValid()) cache->ReleaseMaterial(cachedFallbackMat);
+            object.materialId = MaterialID {};
+            object.hasPhysicsBody = false;
+            return;
+        }
+        if (cache != nullptr && entities.Attach(entity, AssetResourceBindingComponent {
+                .meshKey = meshKey, .materialKey = cachedFallbackMat
+            }) == nullptr) {
+            cache->ReleaseMesh(meshKey);
+            if (cachedFallbackMat.IsValid()) cache->ReleaseMaterial(cachedFallbackMat);
+            entities.Despawn(entity);
+            object.materialId = MaterialID {};
+            object.hasPhysicsBody = false;
+            return;
+        }
+
+        if (createPhysics) {
+            const Physics::CollisionFilter collisionFilter {.mask = object.canCollide ? 0xFFFFFFFFu : 0u};
+            const auto createBody = [&](const auto& shape) {
+                if (object.anchored) {
+                    const auto body = engine.Simulation()->CreateStaticBody(shape, pose, collisionFilter);
+                    if (!body.HasValue()) return false;
+                    if (entities.Attach(entity, Components::StaticBodyComponent {.bodyID = body.Value()}) == nullptr) {
+                        engine.Simulation()->DestroyBody(body.Value());
+                        return false;
+                    }
+                    return true;
                 }
-            } else {
-                spawner.Cache()->ReleaseMaterial(cachedFallbackMat);
+                if constexpr (Physics::DynamicShape<decltype(shape)>) {
+                    const auto body = engine.Simulation()->CreateDynamicBody(shape, pose, Physics::DynamicMotion {}, collisionFilter);
+                    if (!body.HasValue()) return false;
+                    if (entities.Attach(entity, Components::DynamicBodyComponent {.bodyID = body.Value()}) == nullptr) {
+                        engine.Simulation()->DestroyBody(body.Value());
+                        return false;
+                    }
+                    return true;
+                } else {
+                    return false;
+                }
+            };
+            bool bodyCreated = false;
+            switch (recipe.kind) {
+                case PrimitiveKind::Sphere: bodyCreated = createBody(Physics::Sphere {recipe.radius}); break;
+                case PrimitiveKind::Cylinder: bodyCreated = createBody(Physics::Cylinder {.halfHeight = recipe.height * 0.5f, .radius = recipe.radius}); break;
+                case PrimitiveKind::Cone: bodyCreated = createBody(Physics::Cylinder {.halfHeight = recipe.height * 0.5f, .radius = recipe.radius * 0.5f}); break;
+                default: bodyCreated = createBody(Physics::Box {recipe.halfExtents}); break;
+            }
+            if (!bodyCreated) {
+                entities.Despawn(entity);
+                object.materialId = MaterialID {};
+                object.hasPhysicsBody = false;
+                return;
             }
         }
 
@@ -590,14 +666,27 @@ void SceneMirror::SyncSceneEntities(IEngine& engine, SceneMirrorState& state) {
         }
         if (object.hasPhysicsSample) object.transformDirty = true;
     }
+    if (_resourceEngine != &engine) {
+        _fallbackResources.Reset(engine);
+        _resourceEngine = &engine;
+        _resourceGeneration = engine.DeviceGeneration();
+    }
+    const bool generationChanged = _resourceGeneration != engine.DeviceGeneration();
+    if (generationChanged) {
+        (void)_fallbackResources.SyncGeneration();
+        _resourceGeneration = engine.DeviceGeneration();
+    }
+    auto cacheRef = engine.Services()->Query<ISceneResourceCache>();
+    auto* cache = cacheRef.Get();
+    if (cache != nullptr) (void)cache->SyncDevice();
     for (auto& [uid, object]: state.objects) {
         (void)uid;
         if (object.removalPending) continue;
-        if (_spawner.BoundEngine() != &engine) {
-            _spawner.Reset(engine);
+        if (IsPartClass(object.className)) {
+            SpawnOrUpdatePartEntity(engine, state, object, cache, _fallbackResources, generationChanged);
+        } else if (IsLightClass(object.className)) {
+            SpawnOrUpdateLightEntity(engine, state, object);
         }
-        if (IsPartClass(object.className)) SpawnOrUpdatePartEntity(engine, state, object, _spawner);
-        else if (IsLightClass(object.className)) SpawnOrUpdateLightEntity(engine, state, object);
     }
 
     UpdateRemoteCharacterParts(engine, state, 0.0f);

@@ -28,7 +28,6 @@ set_target_properties(zahlen_test_support PROPERTIES
 target_link_libraries(zahlen_test_support PUBLIC
     zahlen_engine
     zahlen_assets
-    zahlen_toolkit
     zahlen_filesystem
 )
 

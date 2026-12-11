@@ -3,8 +3,8 @@
 
 #include "Lightning.hpp"
 
-#include <Toolkit/Graphics/MeshUpload.hpp>
-#include <Toolkit/Graphics/ResourceScope.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
+#include <Zahlen/Render/ResourceScope.hpp>
 #include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/COM/IEntities.hpp>

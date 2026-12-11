@@ -16,7 +16,7 @@
 #include "TestsFramework.hpp"
 
 #include <Zahlen/COM/AssetTypes.hpp>
-#include <Toolkit/Graphics/MeshUpload.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/HostAssets.hpp>

@@ -44,6 +44,7 @@ class SystemSchedulerAdapter final : public Implements<SystemSchedulerAdapter, I
     // is still alive so any surviving external Ref<ISystemScheduler> degrades
     // safely to a no-op instead of dangling.
     void DetachEngine() noexcept;
+    void SetRunContextServices(const IActionReader* actions, IAudioPost* audio, ILogger* logger, IServiceRegistry* services) noexcept;
 
   private:
     struct ScheduledNode;
@@ -51,6 +52,10 @@ class SystemSchedulerAdapter final : public Implements<SystemSchedulerAdapter, I
     mutable Mutex                               _mutex {};
     ZHLN::Engine*                               _engine = nullptr;
     Ref<EventBusAdapter>                        _events {};
+    const IActionReader*                        _actions = nullptr;
+    IAudioPost*                                 _audio = nullptr;
+    ILogger*                                    _logger = nullptr;
+    IServiceRegistry*                           _services = nullptr;
     std::vector<std::unique_ptr<ScheduledNode>> _nodes {};
     uint64_t                                    _nextToken = 1;
 };

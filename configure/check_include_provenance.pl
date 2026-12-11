@@ -50,7 +50,7 @@ use File::Basename qw(basename dirname);
 
 my $ROOT = dirname(dirname(abs_path($0)));
 
-my @SOURCE_ROOTS = qw(include toolkit src plugins extensions gameplay utils scripts tests samples app);
+my @SOURCE_ROOTS = qw(include src plugins extensions gameplay utils scripts tests samples app);
 my %SOURCE_SUFFIXES = map { $_ => 1 }
     qw(.h .hh .hpp .hxx .inl .ipp .c .cc .cpp .cxx .ixx .cppm);
 my %HEADER_SUFFIXES = map { $_ => 1 } qw(.h .hh .hpp .hxx .inl .ipp);
@@ -263,19 +263,17 @@ my %FIRST_PARTY = (
     'ZHLN::System::RunContext'       => ['include/Zahlen/COM/ISystemScheduler.hpp'],
     'ZHLN::System::ComponentAccess'  => ['include/Zahlen/COM/ISystemScheduler.hpp'],
     'ZHLN::System::EventAccess'      => ['include/Zahlen/COM/ISystemScheduler.hpp'],
-    'ZHLN::ScopedService'            => ['toolkit/Toolkit/Services/ScopedService.hpp'],
-    'ZHLN::ScopedSystem'             => ['toolkit/Toolkit/ECS/ScopedSystem.hpp'],
-    'ZHLN::SceneSpawner'             => ['toolkit/Toolkit/SceneSpawn/SceneSpawn.hpp'],
+    'ZHLN::ScopedService'            => ['include/Zahlen/COM/ScopedService.hpp'],
+    'ZHLN::ScopedSystem'             => ['include/Zahlen/ECS/ScopedSystem.hpp'],
     'ZHLN::PrefabInfo'               => ['include/Zahlen/COM/IAssetLibrary.hpp'],
     'ZHLN::EnvironmentImageInfo'     => ['include/Zahlen/COM/IAssetLibrary.hpp'],
     ParseCli           => ['extensions/CommandLine/CommandLine.hpp'],
     CliFlag           => ['extensions/CommandLine/CommandLine.hpp'],
     ConfigCli         => ['app/include/Zahlen/ConfigCli.hpp'],
     ParseEngineConfig => ['app/include/Zahlen/ConfigCli.hpp'],
-    GeometryPrimitives => ['toolkit/Toolkit/Geometry/GeometryPrimitives.hpp'],
-    MeshUpload         => ['toolkit/Toolkit/Graphics/MeshUpload.hpp'],
-    SceneSpawner       => ['toolkit/Toolkit/SceneSpawn/SceneSpawn.hpp'],
-    ResourceScope      => ['toolkit/Toolkit/Graphics/ResourceScope.hpp'],
+    GeometryPrimitives => ['include/Zahlen/Render/GeometryPrimitives.hpp'],
+    MeshUpload         => ['include/Zahlen/Render/MeshUpload.hpp'],
+    ResourceScope      => ['include/Zahlen/Render/ResourceScope.hpp'],
     SignalManager      => ['extensions/Signal/SignalManager.hpp'],
     CrashState         => ['extensions/Signal/CrashHandler.hpp'],
     SetupSignalHandler => ['extensions/Signal/CrashHandler.hpp'],
@@ -520,8 +518,8 @@ for my $rel (keys %tree_files) {
     my $name = basename($abs);
     $entries{$parent}{$name} = 1;
 }
-my @search_roots = ($ROOT, "$ROOT/include", "$ROOT/toolkit", "$ROOT/src");
-for my $name (qw(src toolkit plugins extensions gameplay extern third_party tests modules utils scripts samples app include)) {
+my @search_roots = ($ROOT, "$ROOT/include", "$ROOT/src");
+for my $name (qw(src plugins extensions gameplay extern third_party tests modules utils scripts samples app include)) {
     my $base = "$ROOT/$name";
     next unless -d $base;
     push @search_roots, $base;

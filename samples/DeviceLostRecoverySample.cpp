@@ -21,7 +21,10 @@
 #include <Zahlen/Core/SharedLibrary.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Toolkit/SceneSpawn/SceneSpawn.hpp>
+#include <Zahlen/Physics/PhysicsShapes.hpp>
+#include <Zahlen/Physics/PhysicsValues.hpp>
+#include <Zahlen/Render/ResourceScope.hpp>
+#include "PrimitiveEntity.hpp"
 #include <Zahlen/Engine/Clock.hpp>
 #include <FileSystem/Paths.hpp>
 #include <Zahlen/HostAssets.hpp>
@@ -92,10 +95,12 @@ void ClearArena(ZHLN::IEngine& engine, std::span<const ZHLN::Entity> entities) {
 }
 
 [[nodiscard]] auto BuildArena(
-    ZHLN::IEngine& engine, ZHLN::SceneSpawner& spawner, std::span<const ZHLN::Entity> previous = {}
+    ZHLN::IEngine& engine, ZHLN::ResourceScope& fallbackResources, std::span<const ZHLN::Entity> previous = {}
 ) -> std::vector<ZHLN::Entity> {
     ClearArena(engine, previous);
-    spawner.Reset(engine);
+    fallbackResources.Reset(engine);
+    auto cacheRef = engine.Services()->Query<ZHLN::ISceneResourceCache>();
+    auto* cache = cacheRef.Get();
     std::vector<ZHLN::Entity> entities;
     auto& ents = *engine.Entities();
 
@@ -106,42 +111,40 @@ void ClearArena(ZHLN::IEngine& engine, std::span<const ZHLN::Entity> entities) {
     gfx.environment.skyGround       = kSkyGround;
     engine.Graphics()->ApplySettings(gfx);
 
-    // Five primitive shapes. When the optional assets plugin is loaded,
-    // ISceneResourceCache deduplicates them, retires them via IEntityLifecycle,
-    // and re-uploads them in place on RecreateGraphicsDevice(); otherwise
-    // spawner owns the deduplicated fallback GPU resources across rebuilds.
+    // Geometry and materials are acquired from the optional scene cache or
+    // uploaded directly into this layer's generation-aware ResourceScope.
     const auto pushSpawned = [&entities](ZHLN::Entity entity) {
         if (entity.IsValid()) entities.push_back(entity);
     };
+    const auto addStatic = [&](const ZHLN::PrimitiveRecipe& recipe, ZHLN::Physics::Pose pose,
+                               const ZHLN::MaterialConfig& material, const auto& shape) {
+        const auto entity = ZHLN::Samples::ComposePrimitive(engine, cache, fallbackResources, recipe, pose, material);
+        if (!entity.IsValid()) return ZHLN::Entity {};
+        const auto body = engine.Simulation()->CreateStaticBody(shape, pose);
+        if (!body.HasValue() || !ents.Attach(entity, ZHLN::Components::StaticBodyComponent {.bodyID = body.Value()})) {
+            if (body.HasValue()) engine.Simulation()->DestroyBody(body.Value());
+            ents.Despawn(entity);
+            return ZHLN::Entity {};
+        }
+        return entity;
+    };
 
-    pushSpawned(spawner.Static(
-        ZHLN::PrimitiveRecipe::Plane(24.0f), {},
-        ZHLN::MaterialConfig::Basic(ZHLN::FVec4 {0.32f, 0.34f, 0.38f, 1.0f})
-    ));
-
-    pushSpawned(spawner.Static(
-        ZHLN::PrimitiveRecipe::Box(FVec3 {1.5f, 1.5f, 1.5f}),
-        {.pose = {.position = {-3.0, 1.5, 0.0}}},
-        ZHLN::MaterialConfig::Basic(FVec4 {0.85f, 0.35f, 0.20f, 1.0f}, 0.35f)
-    ));
-
-    pushSpawned(spawner.Static(
-        ZHLN::PrimitiveRecipe::Sphere(1.25f),
-        {.pose = {.position = {3.0, 1.25, 0.0}}},
-        ZHLN::MaterialConfig::Basic(FVec4 {0.20f, 0.55f, 0.85f, 1.0f}, 0.20f, 0.80f)
-    ));
-
-    pushSpawned(spawner.Static(
-        ZHLN::PrimitiveRecipe::Cylinder(0.70f, 3.0f),
-        {.pose = {.position = {0.0, 1.5, -4.0}}},
-        ZHLN::MaterialConfig::Basic(FVec4 {0.30f, 0.70f, 0.40f, 1.0f}, 0.45f)
-    ));
-
-    pushSpawned(spawner.Static(
-        ZHLN::PrimitiveRecipe::Cone(1.10f, 2.4f),
-        {.pose = {.position = {0.0, 1.2, 4.0}}},
-        ZHLN::MaterialConfig::Basic(FVec4 {0.90f, 0.75f, 0.20f, 1.0f}, 0.40f)
-    ));
+    pushSpawned(addStatic(ZHLN::PrimitiveRecipe::Plane(24.0f), {},
+        ZHLN::MaterialConfig::Basic(ZHLN::FVec4 {0.32f, 0.34f, 0.38f, 1.0f}), ZHLN::Physics::Plane {}));
+    pushSpawned(addStatic(ZHLN::PrimitiveRecipe::Box(FVec3 {1.5f, 1.5f, 1.5f}),
+        ZHLN::Physics::Pose {.position = {-3.0, 1.5, 0.0}},
+        ZHLN::MaterialConfig::Basic(FVec4 {0.85f, 0.35f, 0.20f, 1.0f}, 0.35f), ZHLN::Physics::Box {{1.5f, 1.5f, 1.5f}}));
+    pushSpawned(addStatic(ZHLN::PrimitiveRecipe::Sphere(1.25f),
+        ZHLN::Physics::Pose {.position = {3.0, 1.25, 0.0}},
+        ZHLN::MaterialConfig::Basic(FVec4 {0.20f, 0.55f, 0.85f, 1.0f}, 0.20f, 0.80f), ZHLN::Physics::Sphere {1.25f}));
+    pushSpawned(addStatic(ZHLN::PrimitiveRecipe::Cylinder(0.70f, 3.0f),
+        ZHLN::Physics::Pose {.position = {0.0, 1.5, -4.0}},
+        ZHLN::MaterialConfig::Basic(FVec4 {0.30f, 0.70f, 0.40f, 1.0f}, 0.45f),
+        ZHLN::Physics::Cylinder {.halfHeight = 1.5f, .radius = 0.70f}));
+    pushSpawned(addStatic(ZHLN::PrimitiveRecipe::Cone(1.10f, 2.4f),
+        ZHLN::Physics::Pose {.position = {0.0, 1.2, 4.0}},
+        ZHLN::MaterialConfig::Basic(FVec4 {0.90f, 0.75f, 0.20f, 1.0f}, 0.40f),
+        ZHLN::Physics::Cylinder {.halfHeight = 1.2f, .radius = 0.55f}));
 
     entities.push_back(ents.Spawn(
         ZHLN::Components::NameComponent {.name = ZHLN::String64("SunLight")},
@@ -158,7 +161,7 @@ void ClearArena(ZHLN::IEngine& engine, std::span<const ZHLN::Entity> entities) {
 
 struct RecoveryContext {
     ZHLN::IEngine*            engine     = nullptr;
-    ZHLN::SceneSpawner        spawner {};
+    ZHLN::ResourceScope       fallbackResources {};
     std::vector<ZHLN::Entity> arena      = {};
     uint32_t                  recoveries = 0;
     bool                      rebuildDue = false;
@@ -300,7 +303,7 @@ auto main(int argc, char* argv[]) -> int {
     }
 
     RecoveryContext ctx {.engine = engine.Get()};
-    ctx.arena = BuildArena(*engine, ctx.spawner);
+    ctx.arena = BuildArena(*engine, ctx.fallbackResources);
     uint64_t callbackToken = 0;
     if (const auto reg = engine->AddDeviceLostCallback(&OnDeviceLost, &ctx); reg.HasValue()) {
         callbackToken = reg.Value();
@@ -352,7 +355,7 @@ auto main(int argc, char* argv[]) -> int {
                 ZHLN::Log(engine->Logger(), "Device-lost callback #{} (gen={}). Recovered arena in place via ISceneResourceCache.", ctx.recoveries, engine->DeviceGeneration());
             } else {
                 ZHLN::Log(engine->Logger(), "Device-lost callback #{} (gen={}). Re-uploading arena.", ctx.recoveries, engine->DeviceGeneration());
-                ctx.arena = BuildArena(*engine, ctx.spawner, ctx.arena);
+                ctx.arena = BuildArena(*engine, ctx.fallbackResources, ctx.arena);
             }
         }
 
@@ -362,7 +365,7 @@ auto main(int argc, char* argv[]) -> int {
         const auto result = engine->Tick(dt);
         if (!result.HasValue()) {
             ZHLN::LoggerView{engine->Logger()}.Error("frame failed: {}", result.Error());
-            ctx.spawner.Reset();
+            ctx.fallbackResources.Reset();
             if (freecam.layer) {
                 freecam.layer->OnStop(engine.Get());
                 freecam.layer = {};
@@ -376,7 +379,7 @@ auto main(int argc, char* argv[]) -> int {
         }
     }
 
-    ctx.spawner.Reset();
+    ctx.fallbackResources.Reset();
     if (freecam.layer) {
         freecam.layer->OnStop(engine.Get());
         freecam.layer = {};

@@ -64,6 +64,7 @@ class World {
     // crosses this boundary, and no caller can clear or resize engine state.
     [[nodiscard]] auto GetVisibleEntities() const noexcept -> std::span<const Entity>;
     [[nodiscard]] auto GetVisibleShadowEntities() const noexcept -> std::span<const Entity>;
+    [[nodiscard]] auto FrozenViewProj() const noexcept -> const Mat4x4&;
 
   private:
     // Engine is the only owner of the render services, and the only code that

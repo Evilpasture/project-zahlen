@@ -48,8 +48,6 @@ class RenderSystem {
         Mat4x4& outShadowProjView, float dt
     );
 
-    static void RenderDebug(
-        Engine& engine, const CullingStats& cullingStats, const Components::CameraComponent& primaryCamera, int physicsDrawMode
-    );
+    static void RenderDebug(Engine& engine, const CullingStats& cullingStats, const Mat4x4& frozenViewProj, int physicsDrawMode);
 };
 }

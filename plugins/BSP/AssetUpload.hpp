@@ -3,7 +3,7 @@
 #pragma once
 #include "BSPRead.hpp"
 #include <Zahlen/COM/IGraphicsDevice.hpp>
-#include <Toolkit/Graphics/MeshUpload.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
 #include <vector>
 namespace ZHLN::BSP::AssetAuthoring {
 // Before registration this scope owns all uploaded meshes/textures. A failed

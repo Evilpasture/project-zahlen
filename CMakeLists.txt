@@ -689,7 +689,6 @@ if(WIN32)
 endif()
 
 include(PluginTarget)
-add_subdirectory(toolkit)
 add_subdirectory(extensions/Signal)
 add_subdirectory(extensions/CommandLine)
 # Screenshot encoding and its optional COM plugin are available even in a core-only build.

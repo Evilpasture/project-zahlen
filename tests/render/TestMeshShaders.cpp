@@ -13,7 +13,7 @@
 // expose mesh shading, so this binary stays green on lavapipe/older hardware.
 
 #include <Zahlen/Math/Angles.hpp>
-#include <Toolkit/Graphics/MeshUpload.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Vec4.hpp>
 #include <Zahlen/Math/Vec3.hpp>

@@ -34,7 +34,6 @@ TESTS = ROOT / "tests"
 SRC = ROOT / "src"
 INCLUDE = ROOT / "include"
 OPTIONAL_PUBLIC_ROOTS = (
-    ROOT / "toolkit",
     ROOT / "app" / "include",
     ROOT / "plugins",
     ROOT / "extensions",

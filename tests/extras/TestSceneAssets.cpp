@@ -8,9 +8,9 @@
 #include <Assets/TextureCache.hpp>
 #include <Zahlen/COM/AssetTypes.hpp>
 #include <Zahlen/COM/ITextureCache.hpp>
-#include <Toolkit/Geometry/GeometryPrimitives.hpp>
-#include <Toolkit/Graphics/MeshUpload.hpp>
-#include <Toolkit/Graphics/ResourceScope.hpp>
+#include <Zahlen/Render/GeometryPrimitives.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
+#include <Zahlen/Render/ResourceScope.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IAssetImporter.hpp>
 #include <Zahlen/COM/IEntityLifecycle.hpp>

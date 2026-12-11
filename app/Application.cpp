@@ -1069,6 +1069,7 @@ auto App::RunConfigured(
         }
     }
 
+    for (const auto& system: _systemGuards) system->Reset();
     pipeline = {};
     engine   = {};
     closePluginLibraries();

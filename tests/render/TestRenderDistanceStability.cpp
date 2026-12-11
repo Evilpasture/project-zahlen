@@ -43,7 +43,7 @@
 // PNG twin; a failing run leaves the whole series on disk for inspection.
 
 #include <Zahlen/Math/Angles.hpp>
-#include <Toolkit/Graphics/MeshUpload.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>

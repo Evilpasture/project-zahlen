@@ -11,8 +11,13 @@
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ISceneResourceCache.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Toolkit/SceneSpawn/SceneSpawn.hpp>
+#include <Zahlen/Physics/PhysicsShapes.hpp>
+#include <Zahlen/Physics/PhysicsValues.hpp>
+#include <Zahlen/Render/PrimitiveResources.hpp>
+#include <Zahlen/Render/ResourceScope.hpp>
+#include <Zahlen/Render/RenderComponents.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
@@ -26,6 +31,63 @@ namespace {
 using ZHLN::FVec3;
 using ZHLN::FVec4;
 
+enum class PrimitiveBody { None, StaticPlane, DynamicBox };
+
+ZHLN::Entity SpawnPrimitive(
+    ZHLN::IEngine& engine, ZHLN::ISceneResourceCache* cache, ZHLN::ResourceScope& fallback,
+    const ZHLN::PrimitiveRecipe& recipe, ZHLN::Physics::Pose pose,
+    const ZHLN::MaterialConfig& material, PrimitiveBody body
+) {
+    const auto resources = ZHLN::PrimitiveResources::Acquire(*engine.Graphics(), cache, fallback, recipe, material);
+    if (!resources.HasValue()) return {};
+    const ZHLN::Components::TransformComponent transform {
+        .position = pose.position.Cast<float>(), .rotation = pose.rotation, .scale = pose.scale
+    };
+    const auto world = transform.GetLocalMatrix();
+    const auto entity = engine.Entities()->Spawn(
+        transform,
+        ZHLN::Components::WorldTransformComponent {.world = world, .previous = world},
+        ZHLN::Components::MeshComponent {
+            .buffers = resources.Value().buffers,
+            .materialAsset = resources.Value().material,
+            .cullRadius = resources.Value().boundsRadius,
+        },
+        ZHLN::Components::PBRComponent {.roughness = material.roughness, .metallic = material.metallic}
+    );
+    if (!entity.IsValid()) {
+        if (resources.Value().cacheOwned) {
+            cache->ReleaseMesh(resources.Value().meshKey);
+            cache->ReleaseMaterial(resources.Value().material);
+        }
+        return {};
+    }
+    if (resources.Value().cacheOwned && engine.Entities()->Attach(entity, ZHLN::AssetResourceBindingComponent {
+            .meshKey = resources.Value().meshKey, .materialKey = resources.Value().material
+        }) == nullptr) {
+        engine.Entities()->Despawn(entity);
+        cache->ReleaseMesh(resources.Value().meshKey);
+        cache->ReleaseMaterial(resources.Value().material);
+        return {};
+    }
+    if (body == PrimitiveBody::StaticPlane) {
+        const auto created = engine.Simulation()->CreateStaticBody(ZHLN::Physics::Plane {}, pose);
+        if (!created.HasValue() || engine.Entities()->Attach(entity, ZHLN::Components::StaticBodyComponent {.bodyID = created.Value()}) == nullptr) {
+            if (created.HasValue()) engine.Simulation()->DestroyBody(created.Value());
+            engine.Entities()->Despawn(entity);
+            return {};
+        }
+    } else if (body == PrimitiveBody::DynamicBox) {
+        const auto created = engine.Simulation()->CreateDynamicBody(
+            ZHLN::Physics::Box {recipe.halfExtents}, pose, ZHLN::Physics::DynamicMotion {});
+        if (!created.HasValue() || engine.Entities()->Attach(entity, ZHLN::Components::DynamicBodyComponent {.bodyID = created.Value()}) == nullptr) {
+            if (created.HasValue()) engine.Simulation()->DestroyBody(created.Value());
+            engine.Entities()->Despawn(entity);
+            return {};
+        }
+    }
+    return entity;
+}
+
 struct GameLaunchConfig {
     uint32_t cubes ZHLN_ANNOTATION(ZHLN::Description<"Initial physics boxes (0-64)"> {}, = ZHLN::CliRange<0, 64> {}, = ZHLN::CliShort<'c'> {}) = 5;
     uint32_t seed  ZHLN_ANNOTATION(ZHLN::Description<"Jitter the initial box grid reproducibly (default: 0)"> {})                              = 0;
@@ -34,12 +96,14 @@ struct GameLaunchConfig {
 struct SandboxGame {
     GameLaunchConfig&  launch;
     ZHLN::Entity       lamp {};
-    ZHLN::SceneSpawner spawner {};
+    ZHLN::ResourceScope fallbackResources {};
     float              elapsed = 0.0f;
 
     void Start(ZHLN::IEngine& engine) {
-        spawner.Reset(engine);
+        fallbackResources.Reset(engine);
         auto&      reg     = *engine.Entities();
+        auto cacheRef = engine.Services()->Query<ZHLN::ISceneResourceCache>();
+        auto* cache = cacheRef.Get();
         const auto cameras = reg.EntitiesWith<ZHLN::Components::CameraComponent>();
         if (!cameras.empty()) {
             reg.Patch<ZHLN::Components::CameraComponent>(cameras.front(), [](auto& camera) {
@@ -55,13 +119,10 @@ struct SandboxGame {
         gfx.environment.skyHorizon      = {0.40f, 0.55f, 0.72f, 1.0f};
         engine.Graphics()->ApplySettings(gfx);
 
-        // SceneSpawner deduplicates primitives and inline materials through
-        // ISceneResourceCache when the optional assets plugin is active, or in
-        // its own generation-aware fallback cache in core-only runs.
-        spawner.Static(
-            ZHLN::PrimitiveRecipe::Plane(30.0f), {},
-            ZHLN::MaterialConfig::Basic(ZHLN::FVec4 {0.25f, 0.29f, 0.34f, 1.0f})
-        );
+        // Cache acquisitions are entity-bound; direct uploads stay owned by
+        // this layer's ResourceScope when the optional cache is absent.
+        (void)SpawnPrimitive(engine, cache, fallbackResources, ZHLN::PrimitiveRecipe::Plane(30.0f), {},
+            ZHLN::MaterialConfig::Basic(ZHLN::FVec4 {0.25f, 0.29f, 0.34f, 1.0f}), PrimitiveBody::StaticPlane);
 
         const uint32_t seed   = launch.seed;
         uint32_t       random = seed;
@@ -74,11 +135,10 @@ struct SandboxGame {
             const float x      = (static_cast<float>(i % 8) - 2.0f) * 1.65f + (seed ? jitter() : 0.0f);
             const float z      = static_cast<float>(i / 8) * 1.65f + (seed ? jitter() : 0.0f);
             const float stripe = static_cast<float>(i % 5);
-            spawner.Dynamic(
-                boxRecipe,
-                {.pose = {.position = {x, 2.5f + stripe * 0.35f, z}}},
-                ZHLN::MaterialConfig::Basic(FVec4 {0.35f + stripe * 0.10f, 0.6f, 0.9f - stripe * 0.10f, 1.0f})
-            );
+            (void)SpawnPrimitive(engine, cache, fallbackResources, boxRecipe,
+                ZHLN::Physics::Pose {.position = {x, 2.5f + stripe * 0.35f, z}},
+                ZHLN::MaterialConfig::Basic(FVec4 {0.35f + stripe * 0.10f, 0.6f, 0.9f - stripe * 0.10f, 1.0f}),
+                PrimitiveBody::DynamicBox);
         }
 
         reg.Spawn(
@@ -139,11 +199,12 @@ struct SandboxGame {
         const float yaw     = cam.yaw.ToRadians().value;
         const float pitch   = cam.pitch.ToRadians().value;
         const FVec3        forward = FVec3 {std::cos(yaw) * std::cos(pitch), std::sin(pitch), std::sin(yaw) * std::cos(pitch)}.Normalized();
-        const ZHLN::Entity cube    = spawner.Dynamic(
-            ZHLN::PrimitiveRecipe::Box(FVec3 {0.30f, 0.30f, 0.30f}),
-            {.pose = {.position = (cam.position + forward * 2.0f).Cast<double>()}},
-            ZHLN::MaterialConfig::Basic(FVec4 {1.0f, 0.75f, 0.28f, 1.0f})
-        );
+        auto cacheRef = engine.Services()->Query<ZHLN::ISceneResourceCache>();
+        auto* cache = cacheRef.Get();
+        const ZHLN::Entity cube = SpawnPrimitive(
+            engine, cache, fallbackResources, ZHLN::PrimitiveRecipe::Box(FVec3 {0.30f, 0.30f, 0.30f}),
+            ZHLN::Physics::Pose {.position = (cam.position + forward * 2.0f).Cast<double>()},
+            ZHLN::MaterialConfig::Basic(FVec4 {1.0f, 0.75f, 0.28f, 1.0f}), PrimitiveBody::DynamicBox);
         if (cube.IsValid()) {
             if (const auto* body = engine.Entities()->Get<ZHLN::Components::DynamicBodyComponent>(cube)) {
                 engine.Simulation()->AddImpulse(body->bodyID, forward * 12.0f);
@@ -162,7 +223,7 @@ struct SandboxGame {
     }
 
     void Stop(ZHLN::IEngine&) {
-        spawner.Reset();
+        fallbackResources.Reset();
         lamp = ZHLN::Entity {};
     }
 };

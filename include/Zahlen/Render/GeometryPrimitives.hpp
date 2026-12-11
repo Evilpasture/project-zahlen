@@ -3,7 +3,7 @@
 
 #pragma once
 
-// Toolkit/Geometry/GeometryPrimitives.hpp
+// Zahlen/Render/GeometryPrimitives.hpp
 //
 // The shapes a scene needs before any asset exists: a box to stand on, a
 // sphere to throw, a plane to catch shadows. They are *geometry*, generated on

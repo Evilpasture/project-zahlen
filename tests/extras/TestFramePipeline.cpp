@@ -12,6 +12,7 @@
 #include <Zahlen/Engine/Components.hpp>
 #include <cmath>
 #include <limits>
+#include <string_view>
 
 namespace {
 using namespace ZHLN;
@@ -365,11 +366,9 @@ struct FramePipelineSuite {
             // CullingSystem resolve the tagged camera instead of entities[0].
             ExpectTrue(entities.Patch<Components::CameraComponent>(firstCam, [](Components::CameraComponent& cc) {
                 cc.camera.position = FVec3 {1000.0f, 0.0f, 0.0f};
-                cc.frozenViewProj  = Mat4x4::Identity();
             }));
             Components::CameraComponent secondCamDesc {};
             secondCamDesc.camera.position = FVec3::Zero();
-            secondCamDesc.frozenViewProj  = Mat4x4::Identity();
             const Entity secondCam        = entities.Spawn(Components::MainCameraTagComponent {}, secondCamDesc);
 
             ExpectTrue(!entities.UniqueEntity<Components::CameraComponent>().IsValid());
@@ -402,11 +401,6 @@ struct FramePipelineSuite {
             const auto* firstAfter  = entities.Get<Components::CameraComponent>(firstCam);
             const auto* secondAfter = entities.Get<Components::CameraComponent>(secondCam);
             ExpectTrue(firstAfter != nullptr && secondAfter != nullptr);
-            if (firstAfter != nullptr && secondAfter != nullptr) {
-                ExpectTrue(secondAfter->frozenViewProj != Mat4x4::Identity());
-                ExpectTrue(secondAfter->frozenViewProj == secondAfter->unjitteredViewProj);
-                ExpectTrue(firstAfter->frozenViewProj == Mat4x4::Identity());
-            }
 
             // 3. Zero cameras: Unique* returns Entity {} / nullptr and ticking completes cleanly.
             ExpectTrue(entities.Detach<Components::CameraComponent>(firstCam));

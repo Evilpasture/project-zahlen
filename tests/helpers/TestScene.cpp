@@ -20,14 +20,15 @@
 #include <Zahlen/Core/LogLevel.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Toolkit/SceneSpawn/SceneSpawn.hpp>
+#include <Zahlen/COM/ISceneResourceCache.hpp>
+#include <Zahlen/Render/RenderComponents.hpp>
 #include <Zahlen/HostAssets.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Physics/PhysicsShapes.hpp>
 #include <Zahlen/Physics/PhysicsValues.hpp>
-#include <Toolkit/Geometry/GeometryPrimitives.hpp>
+#include <Zahlen/Render/GeometryPrimitives.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <algorithm>
 #include <array>
@@ -744,33 +745,117 @@ auto AddPointLight(IEngine& engine, const PointLightSetup& light) -> Entity {
     return AddLight(engine, setup);
 }
 
-// --- Caller-side composition -------------------------------------------------
-//
-// IAssetLibrary spawns nothing any more, so a fixture that wants a box builds the
-// box's streams, uploads them and composes the entity -- ZHLN::SceneSpawn is that
-// sequence written once, header-only, for the callers that want it.
+// --- Explicit cache-backed primitive composition ---------------------------
 namespace {
 
-auto SpawnOptions(Physics::Pose pose, DrawFlags flags, float cullRadius = -1.0f) -> MeshOptions {
-    return MeshOptions {.pose = pose, .flags = flags, .cullRadius = cullRadius};
+struct PrimitiveOptions {
+    Physics::Pose pose {};
+    DrawFlags flags = DrawFlags::None;
+    float cullRadius = -1.0f;
+};
+
+auto SpawnOptions(Physics::Pose pose, DrawFlags flags, float cullRadius = -1.0f) -> PrimitiveOptions {
+    return PrimitiveOptions {.pose = pose, .flags = flags, .cullRadius = cullRadius};
 }
 
-// Returns a cache-backed SceneSpawner so temporary calls never upload into an
-// immediately-destroyed fallback ResourceScope.
-auto CachedSpawner(IEngine& engine) -> SceneSpawner {
-    if (const auto cache = Assets::EnsureSceneResourceCache(engine)) {
-        return SceneSpawner(engine, *cache);
+auto SpawnCachedPrimitive(
+    IEngine& engine, const PrimitiveRecipe& recipe, const PrimitiveOptions& options,
+    const MaterialConfig* config = nullptr, MaterialID explicitMaterial = {}
+) -> Entity {
+    auto cache = Assets::EnsureSceneResourceCache(engine);
+    if (!cache) return {};
+    const auto mesh = cache->AcquirePrimitive(recipe);
+    if (!mesh.HasValue()) return {};
+
+    MaterialID material = explicitMaterial;
+    MaterialConfig materialConfig = config != nullptr ? *config : MaterialConfig::Basic();
+    if (material.IsValid()) {
+        if (!cache->RetainMaterial(material)) {
+            cache->ReleaseMesh(mesh.Value().key);
+            return {};
+        }
+        if (const auto current = engine.Graphics()->GetMaterial(material); current.HasValue()) materialConfig = current.Value();
+    } else {
+        const auto acquired = cache->AcquireMaterial(materialConfig);
+        if (!acquired.HasValue()) {
+            cache->ReleaseMesh(mesh.Value().key);
+            return {};
+        }
+        material = acquired.Value();
     }
-    return SceneSpawner {};
+
+    const Components::TransformComponent transform {
+        .position = options.pose.position.Cast<float>(),
+        .rotation = options.pose.rotation,
+        .scale = options.pose.scale,
+    };
+    const auto matrix = transform.GetLocalMatrix();
+    const float radius = options.cullRadius >= 0.0f ? options.cullRadius : mesh.Value().boundsRadius;
+    const Entity entity = engine.Entities()->Spawn(
+        transform,
+        Components::WorldTransformComponent {.world = matrix, .previous = matrix},
+        Components::MeshComponent {
+            .buffers = mesh.Value().buffers,
+            .materialAsset = material,
+            .cullRadius = radius,
+            .flags = options.flags,
+        },
+        Components::PBRComponent {.roughness = materialConfig.roughness, .metallic = materialConfig.metallic}
+    );
+    if (!entity.IsValid() || engine.Entities()->Attach(entity, AssetResourceBindingComponent {
+            .meshKey = mesh.Value().key, .materialKey = material
+        }) == nullptr) {
+        if (entity.IsValid()) engine.Entities()->Despawn(entity);
+        cache->ReleaseMesh(mesh.Value().key);
+        cache->ReleaseMaterial(material);
+        return {};
+    }
+    return entity;
+}
+
+template <typename Shape>
+auto SpawnCachedBody(
+    IEngine& engine, const PrimitiveRecipe& recipe, const PrimitiveOptions& options,
+    const MaterialConfig* config, Shape shape, bool dynamic
+) -> Entity {
+    const Entity entity = SpawnCachedPrimitive(engine, recipe, options, config);
+    if (!entity.IsValid()) return {};
+    if (dynamic) {
+        if constexpr (Physics::DynamicShape<Shape>) {
+            const auto result = engine.Simulation()->CreateDynamicBody(shape, options.pose, Physics::DynamicMotion {});
+            if (!result.HasValue()) {
+                engine.Entities()->Despawn(entity);
+                return {};
+            }
+            if (engine.Entities()->Attach(entity, Components::DynamicBodyComponent {.bodyID = result.Value()}) == nullptr) {
+                engine.Simulation()->DestroyBody(result.Value());
+                engine.Entities()->Despawn(entity);
+                return {};
+            }
+        } else {
+            engine.Entities()->Despawn(entity);
+            return {};
+        }
+    } else {
+        const auto result = engine.Simulation()->CreateStaticBody(shape, options.pose);
+        if (!result.HasValue()) {
+            engine.Entities()->Despawn(entity);
+            return {};
+        }
+        if (engine.Entities()->Attach(entity, Components::StaticBodyComponent {.bodyID = result.Value()}) == nullptr) {
+            engine.Simulation()->DestroyBody(result.Value());
+            engine.Entities()->Despawn(entity);
+            return {};
+        }
+    }
+    return entity;
 }
 
 } // namespace
 
 auto AddFloor(IEngine& engine, float extent, FVec4 color) -> Entity {
-    return CachedSpawner(engine).Visual(
-        PrimitiveRecipe::Plane(extent),
-        SpawnOptions({}, DrawFlags::None), MaterialConfig::Basic(color)
-    );
+    const auto config = MaterialConfig::Basic(color);
+    return SpawnCachedPrimitive(engine, PrimitiveRecipe::Plane(extent), SpawnOptions({}, DrawFlags::None), &config);
 }
 
 auto AddFloor(
@@ -784,10 +869,8 @@ auto AddFloor(
     // An explicit material ID wins over the colour: the caller named the
     // material, and a tint on top of it would be a second source of truth.
     (void)color;
-    return CachedSpawner(engine).Visual(
-        PrimitiveRecipe::Plane(extent),
-        SpawnOptions({.position = position, .rotation = rotation}, DrawFlags::None), material
-    );
+    return SpawnCachedPrimitive(engine, PrimitiveRecipe::Plane(extent),
+        SpawnOptions({.position = position, .rotation = rotation}, DrawFlags::None), nullptr, material);
 }
 
 auto AddFloor(
@@ -797,10 +880,8 @@ auto AddFloor(
     float         roughness,
     float         metallic
 ) -> Entity {
-    return CachedSpawner(engine).Visual(
-        PrimitiveRecipe::Plane(extent),
-        SpawnOptions({}, DrawFlags::None), MaterialConfig::Basic(color, roughness, metallic)
-    );
+    const auto config = MaterialConfig::Basic(color, roughness, metallic);
+    return SpawnCachedPrimitive(engine, PrimitiveRecipe::Plane(extent), SpawnOptions({}, DrawFlags::None), &config);
 }
 
 auto AddPlane(
@@ -814,18 +895,14 @@ auto AddPlane(
     DrawFlags     flags,
     FVec3         scale
 ) -> Entity {
-    return CachedSpawner(engine).Visual(
-        PrimitiveRecipe::Plane(extent),
-        SpawnOptions({.position = position, .rotation = rotation, .scale = scale}, flags),
-        MaterialConfig::Basic(color, roughness, metallic)
-    );
+    const auto config = MaterialConfig::Basic(color, roughness, metallic);
+    return SpawnCachedPrimitive(engine, PrimitiveRecipe::Plane(extent),
+        SpawnOptions({.position = position, .rotation = rotation, .scale = scale}, flags), &config);
 }
 
 auto AddStaticFloor(IEngine& engine, float extent, FVec4 color) -> Entity {
-    return CachedSpawner(engine).Static(
-        PrimitiveRecipe::Plane(extent),
-        SpawnOptions({}, DrawFlags::None), MaterialConfig::Basic(color)
-    );
+    const auto config = MaterialConfig::Basic(color);
+    return SpawnCachedBody(engine, PrimitiveRecipe::Plane(extent), SpawnOptions({}, DrawFlags::None), &config, Physics::Plane {}, false);
 }
 
 auto AddBox(
@@ -835,10 +912,7 @@ auto AddBox(
     Quat          rotation,
     DrawFlags     flags
 ) -> Entity {
-    return CachedSpawner(engine).Visual(
-        PrimitiveRecipe::Box(halfExtents),
-        SpawnOptions({.position = position, .rotation = rotation}, flags)
-    );
+    return SpawnCachedPrimitive(engine, PrimitiveRecipe::Box(halfExtents), SpawnOptions({.position = position, .rotation = rotation}, flags));
 }
 
 auto AddBox(
@@ -849,10 +923,7 @@ auto AddBox(
     Quat          rotation,
     DrawFlags     flags
 ) -> Entity {
-    return CachedSpawner(engine).Visual(
-        PrimitiveRecipe::Box(halfExtents),
-        SpawnOptions({.position = position, .rotation = rotation}, flags), material
-    );
+    return SpawnCachedPrimitive(engine, PrimitiveRecipe::Box(halfExtents), SpawnOptions({.position = position, .rotation = rotation}, flags), nullptr, material);
 }
 
 auto AddBox(
@@ -863,10 +934,7 @@ auto AddBox(
     Quat                       rotation,
     DrawFlags                  flags
 ) -> Entity {
-    return CachedSpawner(engine).Visual(
-        PrimitiveRecipe::Box(halfExtents),
-        SpawnOptions({.position = position, .rotation = rotation}, flags), material
-    );
+    return SpawnCachedPrimitive(engine, PrimitiveRecipe::Box(halfExtents), SpawnOptions({.position = position, .rotation = rotation}, flags), &material);
 }
 
 auto AddColoredBox(
@@ -879,11 +947,8 @@ auto AddColoredBox(
     Quat          rotation,
     DrawFlags     flags
 ) -> Entity {
-    return CachedSpawner(engine).Visual(
-        PrimitiveRecipe::Box(halfExtents),
-        SpawnOptions({.position = position, .rotation = rotation}, flags),
-        MaterialConfig::Basic(color, roughness, metallic)
-    );
+    const auto config = MaterialConfig::Basic(color, roughness, metallic);
+    return SpawnCachedPrimitive(engine, PrimitiveRecipe::Box(halfExtents), SpawnOptions({.position = position, .rotation = rotation}, flags), &config);
 }
 
 auto AddStaticBox(
@@ -893,11 +958,8 @@ auto AddStaticBox(
     FVec4         color,
     Quat          rotation
 ) -> Entity {
-    return CachedSpawner(engine).Static(
-        PrimitiveRecipe::Box(halfExtents),
-        SpawnOptions({.position = position, .rotation = rotation}, DrawFlags::None),
-        MaterialConfig::Basic(color)
-    );
+    const auto config = MaterialConfig::Basic(color);
+    return SpawnCachedBody(engine, PrimitiveRecipe::Box(halfExtents), SpawnOptions({.position = position, .rotation = rotation}, DrawFlags::None), &config, Physics::Box {halfExtents}, false);
 }
 
 auto AddDynamicBox(
@@ -906,10 +968,7 @@ auto AddDynamicBox(
     DVec3         position,
     Quat          rotation
 ) -> Entity {
-    return CachedSpawner(engine).Dynamic(
-        PrimitiveRecipe::Box(halfExtents),
-        SpawnOptions({.position = position, .rotation = rotation}, DrawFlags::None)
-    );
+    return SpawnCachedBody(engine, PrimitiveRecipe::Box(halfExtents), SpawnOptions({.position = position, .rotation = rotation}, DrawFlags::None), nullptr, Physics::Box {halfExtents}, true);
 }
 
 auto AddSphere(
@@ -918,10 +977,7 @@ auto AddSphere(
     DVec3         position,
     DrawFlags     flags
 ) -> Entity {
-    return CachedSpawner(engine).Visual(
-        PrimitiveRecipe::Sphere(radius),
-        SpawnOptions({.position = position}, flags)
-    );
+    return SpawnCachedPrimitive(engine, PrimitiveRecipe::Sphere(radius), SpawnOptions({.position = position}, flags));
 }
 
 auto AddSphere(
@@ -931,10 +987,7 @@ auto AddSphere(
     MaterialID    material,
     DrawFlags     flags
 ) -> Entity {
-    return CachedSpawner(engine).Visual(
-        PrimitiveRecipe::Sphere(radius),
-        SpawnOptions({.position = position}, flags), material
-    );
+    return SpawnCachedPrimitive(engine, PrimitiveRecipe::Sphere(radius), SpawnOptions({.position = position}, flags), nullptr, material);
 }
 
 auto AddSphere(
@@ -944,10 +997,7 @@ auto AddSphere(
     const MaterialConfig& material,
     DrawFlags                  flags
 ) -> Entity {
-    return CachedSpawner(engine).Visual(
-        PrimitiveRecipe::Sphere(radius),
-        SpawnOptions({.position = position}, flags), material
-    );
+    return SpawnCachedPrimitive(engine, PrimitiveRecipe::Sphere(radius), SpawnOptions({.position = position}, flags), &material);
 }
 
 auto SpawnPrefab(

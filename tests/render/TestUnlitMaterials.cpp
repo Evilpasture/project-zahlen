@@ -9,7 +9,7 @@
 // lit anisotropy never aliases the reserved unlit code.
 
 #include <Zahlen/Math/Angles.hpp>
-#include <Toolkit/Graphics/MeshUpload.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
 #include <Zahlen/Math/Transform.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <Zahlen/Math/Vec4.hpp>

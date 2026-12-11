@@ -152,16 +152,19 @@ void CullingSystem::UpdateCore(CullingQuery query, const Renderer::RenderContext
 
     if (stats.FreezeFrustum && engineCam) {
         if (!scratch.wasFrozen) {
-            camComp.frozenViewProj = camComp.unjitteredViewProj;
-            scratch.frustumCorners = FrustumCornersFromViewProj(camComp.frozenViewProj);
+            visibility.CaptureFrozenViewProj(camComp.unjitteredViewProj);
+            scratch.frustumCorners = FrustumCornersFromViewProj(visibility.FrozenViewProj());
             scratch.wasFrozen      = true;
         }
-        scratch.mainFrustum.Update(camComp.frozenViewProj);
+        scratch.mainFrustum.Update(visibility.FrozenViewProj());
     } else {
         if (engineCam) {
             scratch.mainFrustum.Update(camComp.unjitteredViewProj);
         }
         if (!stats.FreezeFrustum) {
+            if (scratch.wasFrozen) {
+                visibility.ClearFrozenViewProj();
+            }
             scratch.wasFrozen = false;
         }
     }
@@ -302,12 +305,12 @@ void CullingSystem::UpdateCore(CullingQuery query, const Renderer::RenderContext
     }
 }
 
-void CullingSystem::DrawDebugFrustum(const CullingStats& stats, const Components::CameraComponent& camera, Renderer::SceneData& scene) {
+void CullingSystem::DrawDebugFrustum(const CullingStats& stats, const Mat4x4& frozenViewProj, Renderer::SceneData& scene) {
     if (!stats.FreezeFrustum) {
         return;
     }
 
-    const std::array<FVec3, 8> corners = FrustumCornersFromViewProj(camera.frozenViewProj);
+    const std::array<FVec3, 8> corners = FrustumCornersFromViewProj(frozenViewProj);
 
     struct FrustumEdge {
         int start;

@@ -18,12 +18,16 @@
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/ConfigCli.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Toolkit/SceneSpawn/SceneSpawn.hpp>
+#include <Zahlen/COM/ISceneResourceCache.hpp>
+#include <Zahlen/Physics/PhysicsValues.hpp>
+#include <Zahlen/Render/ResourceScope.hpp>
+#include "PrimitiveEntity.hpp"
 #include <Zahlen/Engine/Clock.hpp>
 #include <FileSystem/Paths.hpp>
 #include <UI/GUI.hpp>
@@ -241,11 +245,12 @@ auto main(int argc, char* argv[]) -> int {
 
     // Default studio sun + floor so any dropped model reads immediately.
     (void)ZHLN::Assets::EnsureSceneResourceCache(*engine);
-    ZHLN::SceneSpawner spawner(*engine);
-    spawner.Visual(
-        ZHLN::PrimitiveRecipe::Plane(24.0f), {},
-        ZHLN::MaterialConfig::Basic(ZHLN::FVec4 {0.22f, 0.24f, 0.28f, 1.0f})
-    );
+    auto cacheRef = engine->Services()->Query<ZHLN::ISceneResourceCache>();
+    auto* cache = cacheRef.Get();
+    ZHLN::ResourceScope fallbackResources(*engine);
+    (void)ZHLN::Samples::ComposePrimitive(
+        *engine, cache, fallbackResources, ZHLN::PrimitiveRecipe::Plane(24.0f), {},
+        ZHLN::MaterialConfig::Basic(ZHLN::FVec4 {0.22f, 0.24f, 0.28f, 1.0f}));
     engine->Entities()->Spawn(
         ZHLN::Components::SunTagComponent {},
         ZHLN::Components::LightComponent {

@@ -3,7 +3,7 @@
 
 #pragma once
 
-// Toolkit/Graphics/MeshUpload.hpp
+// Zahlen/Render/MeshUpload.hpp
 //
 // Turning streams a caller already holds into buffers a caller then owns. This
 // is the whole of "mesh creation" now: eight CreateBuffer calls and, if the

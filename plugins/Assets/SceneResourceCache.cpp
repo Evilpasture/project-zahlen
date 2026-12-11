@@ -4,8 +4,8 @@
 #include "SceneResourceCache.hpp"
 
 #include <AssetCooking/MeshletUpload.hpp>
-#include <Toolkit/Geometry/GeometryPrimitives.hpp>
-#include <Toolkit/Graphics/MeshUpload.hpp>
+#include <Zahlen/Render/GeometryPrimitives.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IEntityLifecycle.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>

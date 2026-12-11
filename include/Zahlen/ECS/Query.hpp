@@ -3,7 +3,7 @@
 
 #pragma once
 
-// Toolkit/ECS/Query.hpp
+// Zahlen/ECS/Query.hpp
 //
 // Zero-overhead, header-only dense ECS query helper compiled strictly in the
 // consumer's translation unit over borrowed COM::ComponentSlice spans.

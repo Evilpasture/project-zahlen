@@ -414,7 +414,7 @@ Renderer::FrameOutcome<FrameSkipped>
 
     sceneData.dt = dt;
     SubmitParticleEmitters(query.Project<ParticleSubmitQuery>(), cam, sceneData);
-    RenderDebug(engine, engine.CullingStatsSnapshot(), *primary->component, physicsDrawMode);
+    RenderDebug(engine, engine.CullingStatsSnapshot(), engine.GetWorld().FrozenViewProj(), physicsDrawMode);
 
     auto begin_res = rc.BeginFrame();
     if (!begin_res) {
@@ -599,11 +599,11 @@ Renderer::FrameOutcome<FrameSkipped>
 }
 
 void RenderSystem::RenderDebug(
-    Engine& engine, const CullingStats& cullingStats, const Components::CameraComponent& primaryCamera, int physicsDrawMode
+    Engine& engine, const CullingStats& cullingStats, const Mat4x4& frozenViewProj, int physicsDrawMode
 ) {
     auto& scene = engine.Scene();
 
-    CullingSystem::DrawDebugFrustum(cullingStats, primaryCamera, scene);
+    CullingSystem::DrawDebugFrustum(cullingStats, frozenViewProj, scene);
 
     if (physicsDrawMode > 0) {
         ZHLN::ScopedTimer profTimer("Physics Debug Extract & Upload");

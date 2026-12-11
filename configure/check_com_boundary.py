@@ -108,6 +108,12 @@ PUBLIC_ALLOWLIST: dict[str, str] = {
         "constraint wire structs carry optional pivots/limits as COM::Option; same bargain "
         "as PhysicsShapes.hpp, and the struct must stay chain-safe"
     ),
+    "include/Zahlen/ECS/Query.hpp": "public typed ECS queries adapt the stable IEntities COM interface",
+    "include/Zahlen/ECS/ScopedSystem.hpp": "public RAII system registration adapts the stable ISystemScheduler COM interface",
+    "include/Zahlen/ECS/Systems.hpp": "public free-function system adapters require scheduler, action, audio, logger, and service COM capabilities",
+    "include/Zahlen/Render/MeshUpload.hpp": "public caller-side GPU uploads are expressed through IGraphicsDevice and fixed-layout COM stream descriptors",
+    "include/Zahlen/Render/ResourceScope.hpp": "public caller-side GPU ownership cleanup uses IEngine generation and IGraphicsDevice destruction capabilities",
+    "include/Zahlen/Render/PrimitiveResources.hpp": "public stateless primitive acquisition composes GeometryPrimitives, ISceneResourceCache, IGraphicsDevice, and ResourceScope",
 }
 
 # ---- Rule 3: pure-data format plugins have no COM at all --------------------

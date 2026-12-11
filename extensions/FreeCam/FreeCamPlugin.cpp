@@ -4,6 +4,7 @@
 #include <FreeCam/FreeCam.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
+#include <Zahlen/COM/ISystemScheduler.hpp>
 #include <Zahlen/Common.h>
 #include <Zahlen/COM/IPlugin.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
@@ -31,6 +32,13 @@ class FreeCamPlugin final : public COM::Implements<FreeCamPlugin, IAppLayer> {
                 _appliedCustom = true;
             }
         }
+        if (auto* entities = engine->Entities()) FreeCam::Seed(*entities);
+        ISystemScheduler* scheduler = engine->Scheduler();
+        if (scheduler == nullptr) return COM::Error::InvalidArgument;
+        auto registered = AddSystem<&FreeCam::UpdateSystem>(
+            *scheduler, System::Stage::Render, System::Placement::Before, "CameraSystem");
+        if (!registered.has_value()) return COM::Error::InvalidArgument;
+        _system = std::move(registered.value());
         return COM::Success;
     }
 
@@ -47,7 +55,8 @@ class FreeCamPlugin final : public COM::Implements<FreeCamPlugin, IAppLayer> {
                 _appliedCustom = FreeCam::Attach(*entities, _config);
             }
         }
-        FreeCam::Step(*engine, dt);
+        if (auto* entities = engine->Entities()) FreeCam::Seed(*entities);
+        (void)dt;
         return COM::Success;
     }
 
@@ -56,6 +65,7 @@ class FreeCamPlugin final : public COM::Implements<FreeCamPlugin, IAppLayer> {
     }
 
     void OnStop(IEngine* engine) noexcept override {
+        _system.Reset(); // Unregister while the plugin's callback code is still mapped.
         if (engine != nullptr) {
             if (auto* entities = engine->Entities()) {
                 FreeCam::Detach(*entities);
@@ -67,6 +77,7 @@ class FreeCamPlugin final : public COM::Implements<FreeCamPlugin, IAppLayer> {
     FreeCam::Component _config {};
     bool               _customConfig  = false;
     bool               _appliedCustom = false;
+    ScopedSystem       _system {};
 };
 
 } // namespace

@@ -3,7 +3,7 @@
 
 #pragma once
 
-// Toolkit/Services/ScopedService.hpp
+// Zahlen/COM/ScopedService.hpp
 //
 // Move-only RAII registration guard for COM::IServiceRegistry. Holds a COM::Ref
 // to the registry and the monotonic registration token returned by Register(),

@@ -111,6 +111,7 @@ struct EngineImpl {
 
     std::unique_ptr<SimServices>    simServices;
     std::unique_ptr<RenderServices> renderServices;
+    std::unique_ptr<SimGraph>       prePhysicsGraph;
     std::unique_ptr<SimGraph>       updateGraph;
     std::unique_ptr<RenderGraph>    renderGraph;
 
@@ -160,7 +161,7 @@ void Engine::TraceDiagnostics() const noexcept {
     Frustum    f {};
     const bool frozen = CullingStatsSnapshot().FreezeFrustum;
     if (primary) {
-        f.Update(frozen ? primary->component->frozenViewProj : primary->component->unjitteredViewProj);
+        f.Update(frozen ? _impl->world->FrozenViewProj() : primary->component->unjitteredViewProj);
     }
     auto        frust_hdr = ZHLN::Format("\n{}--- FRUSTUM PLANE EQUATIONS (SIMD DECODED) ---{}\n", Color::Cyan, Color::Reset);
     const char* names[]   = {"Left  ", "Right ", "Top   ", "Bottom", "Near  ", "Far   "};
@@ -283,6 +284,7 @@ Engine::~Engine() {
         ReleaseSceneContents();
     }
 
+    _impl->prePhysicsGraph.reset();
     _impl->updateGraph.reset();
     _impl->renderGraph.reset();
     _impl->extensions.Clear();
@@ -438,6 +440,7 @@ void Engine::InitializeSystemGraphs() {
         .visibility    = _impl->world->VisibilityForServices(),
     });
 
+    _impl->prePhysicsGraph   = std::make_unique<SimGraph>(_impl->world->GetRegistry(), *_impl->simServices, &MarkPendingDestroy);
     _impl->updateGraph       = std::make_unique<SimGraph>(_impl->world->GetRegistry(), *_impl->simServices, &MarkPendingDestroy);
     _impl->renderGraph       = std::make_unique<RenderGraph>(_impl->world->GetRegistry(), *_impl->renderServices, &MarkPendingDestroy);
     BuildSystemGraphs(*this);
@@ -462,6 +465,10 @@ void Engine::ResetWorkerScratch() noexcept {
     }
 }
 
+
+auto Engine::GetPrePhysicsGraph() -> SimGraph& {
+    return *_impl->prePhysicsGraph;
+}
 
 auto Engine::GetUpdateGraph() -> SimGraph& {
     return *_impl->updateGraph;
@@ -493,6 +500,9 @@ void Engine::ReleaseSceneContents() {
     _impl->world->GetEventBus().ClearEvents();
     ResetCullingStats();
     SetPhysicsDrawMode(0);
+    if (_impl->prePhysicsGraph != nullptr) {
+        _impl->prePhysicsGraph->ResetLocals();
+    }
     if (_impl->updateGraph != nullptr) {
         _impl->updateGraph->ResetLocals();
     }

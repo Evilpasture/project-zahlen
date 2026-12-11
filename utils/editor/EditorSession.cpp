@@ -9,9 +9,9 @@
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ISceneResourceCache.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Toolkit/SceneSpawn/SceneSpawn.hpp>
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -128,10 +128,10 @@ auto Session::Draw(IEngine& engine, HostUI& hostUI, float dt) -> std::expected<v
 auto Session::RefreshPrimitives(IEngine& engine) -> std::expected<void, SessionFailure> {
     auto& entities = *engine.Entities();
     auto& graphics = *engine.Graphics();
-    _spawner.RefreshCache();
-    if (auto* cache = _spawner.Cache(); cache != nullptr) {
-        (void)cache->SyncDevice();
-    }
+    const bool generationChanged = _fallbackResources.SyncGeneration();
+    auto cacheRef = engine.Services()->Query<ISceneResourceCache>();
+    auto* cache = cacheRef.Get();
+    if (cache != nullptr) (void)cache->SyncDevice();
     std::erase_if(_materials, [&](const auto& entry) {
         return !entities.IsAlive(Entity::Unpack(entry.first)) || entities.Get<Components::PendingDestroy>(Entity::Unpack(entry.first));
     });
@@ -160,13 +160,11 @@ auto Session::RefreshPrimitives(IEngine& engine) -> std::expected<void, SessionF
             it->second.roughness = pbr->roughness;
             it->second.metallic  = pbr->metallic;
         }
-        if (!binding->buffers.Valid()) {
+        if (!binding->buffers.Valid() || (generationChanged && cache == nullptr)) {
             const auto recipe = RecipeForSource(source, _buildBLAS);
             if (!recipe)
                 return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
-            if (auto* cache = _spawner.Cache(); cache != nullptr) {
-                // Delegate primitive deduplication, lifetime, and device-lost
-                // recovery to ISceneResourceCache instead of a sidecar map.
+            if (cache != nullptr) {
                 const auto acquired = cache->AcquirePrimitive(*recipe);
                 if (!acquired.HasValue())
                     return std::unexpected(SessionFailure::From(acquired.Error()));
@@ -176,10 +174,16 @@ auto Session::RefreshPrimitives(IEngine& engine) -> std::expected<void, SessionF
                     return std::unexpected(SessionFailure::From(rebound.Error()));
                 binding = entities.Get<Components::MeshComponent>(entity);
             } else {
-                const auto acquired = _spawner.AcquireFallbackMesh(*recipe, _buildBLAS);
-                if (!acquired.HasValue())
-                    return std::unexpected(SessionFailure::From(acquired.Error()));
-                binding->buffers = acquired.Value().buffers;
+                auto geometry = PrimitiveResources::BuildGeometry(*recipe);
+                const auto uploaded = MeshUpload::Upload(
+                    graphics,
+                    MeshUpload::Streams::From(geometry.positions, geometry.indices, geometry.tangentFrames, geometry.surfaces),
+                    {.buildBLAS = _buildBLAS}
+                );
+                if (!uploaded.HasValue())
+                    return std::unexpected(SessionFailure::From(uploaded.Error()));
+                _fallbackResources.Track(uploaded.Value());
+                binding->buffers = uploaded.Value();
             }
         }
         if (!material.HasValue()) {
@@ -196,6 +200,7 @@ auto Session::RefreshPrimitives(IEngine& engine) -> std::expected<void, SessionF
             );
             if (!reg.HasValue())
                 return std::unexpected(SessionFailure::From(reg.Error()));
+            if (cache == nullptr) _fallbackResources.Track(binding->materialAsset);
         }
     }
     return {};
@@ -212,7 +217,7 @@ auto Session::Start(IEngine& engine, bool buildBLAS) -> std::expected<void, Sess
     _engine           = COM::Ref<IEngine>(&engine);
     _buildBLAS        = buildBLAS;
     _previousViewport = engine.Graphics()->Viewport();
-    _spawner.Reset(engine);
+    _fallbackResources.Reset(engine);
     const Entity camera = engine.Entities()->UniqueEntity<Components::MainCameraTagComponent>();
     if (!camera || !engine.Entities()->Get<Components::CameraComponent>(camera))
         return std::unexpected(SessionFailure::Of(SessionError::MissingCamera));
@@ -227,7 +232,6 @@ auto Session::SpawnShape(IEngine& engine, int kind, FVec3 position) -> std::expe
     if (kind < 0 || kind > 4 || !std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z))
         return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
     const Physics::Pose pose {.position = position.Cast<double>()};
-    const MeshOptions   options {.pose = pose, .buildBLAS = _buildBLAS};
     const PrimitiveRecipe recipes[] {
         PrimitiveRecipe::Box(FVec3 {0.5f, 0.5f, 0.5f}),
         PrimitiveRecipe::Plane(2.0f),
@@ -235,7 +239,38 @@ auto Session::SpawnShape(IEngine& engine, int kind, FVec3 position) -> std::expe
         PrimitiveRecipe::Cylinder(0.5f, 1.0f),
         PrimitiveRecipe::Cone(0.5f, 1.0f),
     };
-    const Entity created = _spawner.Visual(recipes[kind], options);
+    auto cacheRef = engine.Services()->Query<ISceneResourceCache>();
+    auto* cache = cacheRef.Get();
+    const auto resources = PrimitiveResources::Acquire(
+        *engine.Graphics(), cache, _fallbackResources, recipes[kind], MaterialConfig::Basic(), _buildBLAS);
+    if (!resources.HasValue())
+        return std::unexpected(SessionFailure::From(resources.Error()));
+    const Components::TransformComponent transform {
+        .position = pose.position.Cast<float>(), .rotation = pose.rotation, .scale = pose.scale
+    };
+    const auto matrix = transform.GetLocalMatrix();
+    const Entity created = engine.Entities()->Spawn(
+        transform,
+        Components::WorldTransformComponent {.world = matrix, .previous = matrix},
+        Components::MeshComponent {.buffers = resources.Value().buffers, .materialAsset = resources.Value().material,
+                                   .cullRadius = resources.Value().boundsRadius},
+        Components::PBRComponent {}
+    );
+    if (!created.IsValid()) {
+        if (resources.Value().cacheOwned) {
+            cache->ReleaseMesh(resources.Value().meshKey);
+            cache->ReleaseMaterial(resources.Value().material);
+        }
+        return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
+    }
+    if (resources.Value().cacheOwned && !engine.Entities()->Attach(created, AssetResourceBindingComponent {
+            .meshKey = resources.Value().meshKey, .materialKey = resources.Value().material
+        })) {
+        engine.Entities()->Despawn(created);
+        cache->ReleaseMesh(resources.Value().meshKey);
+        cache->ReleaseMaterial(resources.Value().material);
+        return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
+    }
     if (!created.IsValid())
         return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
     const Scene::ShapeKind shapes[] {
@@ -379,7 +414,7 @@ void Session::Stop(IEngine& engine) {
     if (auto pipeline = COM::Ref<IFramePipeline>::Adopt(engine.Query<IFramePipeline>()); pipeline && pipeline->FramePending())
         pipeline->CancelFrame();
     engine.Graphics()->SetViewport(_previousViewport);
-    _spawner.Reset();
+    _fallbackResources.Reset();
     _started = false;
     _materials.clear();
     _engine   = {};

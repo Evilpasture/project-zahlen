@@ -11,6 +11,7 @@
 #include <Zahlen/AppOutcome.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/ILogger.hpp>
+#include <Zahlen/ECS/Systems.hpp>
 #include <Zahlen/COM/IPlugin.hpp>
 #include <Zahlen/ConfigCli.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
@@ -221,6 +222,29 @@ class ZHLN_STATIC_API App {
         }
         _installers.push_back([fn = Stored(std::forward<Installer>(installer))](IEngine& engine) mutable -> std::expected<void, AppFailure> {
             return InvokeAppCallback(fn, engine);
+        });
+        return *this;
+    }
+
+    // Register a reflected free-function system during App installation. The
+    // selected stage and optional anchor are resolved by the engine scheduler;
+    // the guard is reset before engine teardown so callback state never outlives
+    // its scheduler. COM plugin layers can use the same AddSystem helper from
+    // OnStart and keep their own ScopedSystem member instead.
+    template <auto Fn>
+    auto AddSystem(
+        System::Stage stage, System::Placement placement = System::Placement::Append,
+        std::string_view anchor = {}
+    ) -> App& {
+        auto guard = std::make_shared<ScopedSystem>();
+        _systemGuards.push_back(guard);
+        _installers.push_back([guard, stage, placement, anchor](IEngine& engine) -> std::expected<void, AppFailure> {
+            ISystemScheduler* scheduler = engine.Scheduler();
+            if (scheduler == nullptr) return std::unexpected(AppFailure(AppError::SubsystemFailure));
+            auto registered = ZHLN::AddSystem<Fn>(*scheduler, stage, placement, anchor);
+            if (!registered.has_value()) return std::unexpected(AppFailure::From(AppError::SubsystemFailure, registered.error()));
+            *guard = std::move(registered.value());
+            return {};
         });
         return *this;
     }
@@ -600,6 +624,7 @@ class ZHLN_STATIC_API App {
     EngineHook                                       _start;
     Update                                           _afterTick;
     std::vector<EngineHook>                          _installers;
+    mutable std::vector<std::shared_ptr<ScopedSystem>> _systemGuards;
     ConfigCli                                        _cli;
     std::vector<LayerEntry>                          _entries;
     std::string                                      _capturePath;

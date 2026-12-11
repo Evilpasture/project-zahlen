@@ -6,7 +6,7 @@
 #include "SceneResourceCache.hpp"
 #include "TextureCache.hpp"
 
-#include <Toolkit/Services/ScopedService.hpp>
+#include <Zahlen/COM/ScopedService.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IPlugin.hpp>

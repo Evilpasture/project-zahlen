@@ -101,13 +101,17 @@
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/ConfigCli.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Toolkit/SceneSpawn/SceneSpawn.hpp>
+#include <Zahlen/COM/ISceneResourceCache.hpp>
+#include <Zahlen/Physics/PhysicsValues.hpp>
+#include <Zahlen/Render/ResourceScope.hpp>
+#include "PrimitiveEntity.hpp"
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Engine/Clock.hpp>
 #include <UI/GUI.hpp>
@@ -542,6 +546,7 @@ struct Studio {
     ZHLN::Entity fill {};
     ZHLN::Entity rim {};
     ZHLN::Entity floor {};
+    ZHLN::ResourceScope fallbackResources {};
     bool         floorOn  = true;
     bool         ssrOn    = true;
     bool         subjectOn = true;
@@ -637,18 +642,13 @@ void BuildStudio(ZHLN::IEngine& engine, Studio& studio, const Subject& subject) 
     //     gets white.
     //   * its own roughness and metallic are hardcoded (0.35 / 0.15) unless a
     //     material override arrives, which is what a finish this glossy needs.
-    (void)ZHLN::Assets::EnsureSceneResourceCache(engine);
-    studio.floor = ZHLN::SceneSpawner(engine).Visual(
+    studio.fallbackResources.Reset(engine);
+    auto cacheRef = engine.Services()->Query<ZHLN::ISceneResourceCache>();
+    auto* cache = cacheRef.Get();
+    studio.floor = ZHLN::Samples::ComposePrimitive(
+        engine, cache, studio.fallbackResources,
         ZHLN::PrimitiveRecipe::Plane(radius * kFloorExtent),
-        {
-            .pose = {
-                .position = {
-                    static_cast<double>(center.x),
-                    static_cast<double>(subject.boundsMin.y),
-                    static_cast<double>(center.z),
-                },
-            },
-        },
+        ZHLN::Physics::Pose {.position = {static_cast<double>(center.x), static_cast<double>(subject.boundsMin.y), static_cast<double>(center.z)}},
         ZHLN::MaterialConfig {
             .baseColor = {kFloorColor.x, kFloorColor.y, kFloorColor.z, kFloorColor.w},
             .metallic  = 0.0f,

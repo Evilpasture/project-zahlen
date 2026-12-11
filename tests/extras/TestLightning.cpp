@@ -4,7 +4,7 @@
 #include "helpers/TestScene.hpp"
 #include <VFX/Lightning.hpp>
 #include <Zahlen/COM/IEntities.hpp>
-#include <Toolkit/Graphics/MeshUpload.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
 #include <Zahlen/COM/IFramePipeline.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/Engine/Components.hpp>

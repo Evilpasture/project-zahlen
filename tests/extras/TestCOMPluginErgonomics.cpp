@@ -4,8 +4,9 @@
 #include "TestsFramework.hpp"
 #include "helpers/TestScene.hpp"
 
-#include <Toolkit/ECS/Query.hpp>
-#include <Toolkit/ECS/ScopedSystem.hpp>
+#include <Zahlen/ECS/Query.hpp>
+#include <Zahlen/ECS/ScopedSystem.hpp>
+#include <Zahlen/ECS/Systems.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IAssetImporter.hpp>
 #include <Zahlen/COM/IAssetImporters.hpp>
@@ -24,6 +25,7 @@
 #include <Zahlen/Core/Reflection/Callable.hpp>
 #include <Zahlen/ECS/ComponentSlice.hpp>
 #include <Zahlen/Engine/Components.hpp>
+#include <Zahlen/Engine/FrameTypes.hpp>
 #include <Zahlen/HostAssets.hpp>
 #include <Zahlen/Input/Input.hpp>
 #include <Zahlen/Render/RenderComponents.hpp>
@@ -83,6 +85,18 @@ struct OrderLog {
     uint64_t                 lastFrameIndex = 0;
 };
 
+struct PrePhysicsState {
+    uint32_t calls = 0;
+    bool     contextComplete = false;
+};
+
+void InspectPrePhysicsContext(const System::RunContext* ctx, void* userdata) noexcept {
+    auto* state = static_cast<PrePhysicsState*>(userdata);
+    ++state->calls;
+    state->contextComplete = ctx->actions != nullptr && ctx->audio != nullptr && ctx->logger != nullptr &&
+                             ctx->services != nullptr && ctx->events != nullptr;
+}
+
 void IntegrateVelocity(const System::RunContext* ctx, void*) noexcept {
     const float dt = ctx->dt;
     if (const auto q = Query<const Velocity&, Components::TransformComponent&>::FromSliceSpan(ctx->slices); q.HasValue()) {
@@ -109,10 +123,10 @@ void RecordAfterTransform(const System::RunContext* ctx, void* userdata) noexcep
     log->entries.emplace_back("after_transform:" + std::to_string(q.HasValue() ? q.Value().Count() : 0u));
 }
 
-void IndependentTagA(const System::RunContext* ctx, void*) noexcept {
-    if (const auto q = Query<TagA&>::FromSliceSpan(ctx->slices); q.HasValue()) {
-        q.Value().Each([](TagA& a) noexcept { a.id += 1; });
-    }
+void IncrementTagA(Query<TagA&> tags, Local<uint32_t> calls, FrameDt dt) {
+    (void)dt;
+    const uint32_t increment = ++*calls;
+    tags.Each([increment](TagA& tag) noexcept { tag.id += increment; });
 }
 
 void IndependentTagB(const System::RunContext* ctx, void*) noexcept {
@@ -122,8 +136,16 @@ void IndependentTagB(const System::RunContext* ctx, void*) noexcept {
 }
 
 struct MemberPlugin {
-    uint32_t ticks = 0;
-    uint32_t hits  = 0;
+    uint32_t ticks      = 0;
+    uint32_t hits       = 0;
+    uint32_t resetCalls = 0;
+
+    static void Reset(void* userdata) noexcept {
+        auto* self = static_cast<MemberPlugin*>(userdata);
+        self->ticks = 0;
+        self->hits = 0;
+        ++self->resetCalls;
+    }
 
     void Tick(const System::RunContext& ctx) noexcept {
         ++ticks;
@@ -417,8 +439,9 @@ struct COMPluginErgonomicsTestSuite {
 
             // Core TransformSystem anchor is discoverable.
             ExpectTrue(scheduler->HasSystem(System::Stage::Update, "TransformSystem"));
-            const uint32_t baseUpdateCount = scheduler->SystemCount(System::Stage::Update);
-            const uint32_t baseRenderCount = scheduler->SystemCount(System::Stage::Render);
+            const uint32_t basePrePhysicsCount = scheduler->SystemCount(System::Stage::PrePhysics);
+            const uint32_t baseUpdateCount     = scheduler->SystemCount(System::Stage::Update);
+            const uint32_t baseRenderCount     = scheduler->SystemCount(System::Stage::Render);
 
             Entity mover = entities->CreateEntity();
             (void)entities->Attach(mover, Components::TransformComponent {.position = {1.0f, 2.0f, 3.0f}});
@@ -432,13 +455,14 @@ struct COMPluginErgonomicsTestSuite {
 
             OrderLog           orderLog {};
             RenderCounterState renderState {};
+            PrePhysicsState    prePhysicsState {};
 
             static constexpr auto kMoveAccess  = Query<const Velocity&, Components::TransformComponent&>::Accesses();
             static constexpr auto kWorldAccess = Query<const Components::WorldTransformComponent&>::Accesses();
-            static constexpr std::array kTagAAccess {System::Write<TagA>()};
             static constexpr std::array kTagBAccess {System::Write<TagB>()};
 
             {
+                ScopedSystem sysPrePhysics;
                 ScopedSystem sysMove;
                 ScopedSystem sysBefore;
                 ScopedSystem sysAfter;
@@ -446,6 +470,12 @@ struct COMPluginErgonomicsTestSuite {
                 ScopedSystem sysB;
                 ScopedSystem sysRender;
 
+                ExpectTrue(sysPrePhysics.Register(*scheduler, System::Spec {
+                    .name     = "Ergonomics::PrePhysics",
+                    .stage    = System::Stage::PrePhysics,
+                    .run      = &InspectPrePhysicsContext,
+                    .userdata = &prePhysicsState,
+                }).HasValue());
                 ExpectTrue(sysMove.Register(*scheduler, System::Spec {
                     .name      = "Ergonomics::Move",
                     .placement = System::Placement::Before,
@@ -468,11 +498,9 @@ struct COMPluginErgonomicsTestSuite {
                     .run       = &RecordAfterTransform,
                     .userdata  = &orderLog,
                 }).HasValue());
-                ExpectTrue(sysA.Register(*scheduler, System::Spec {
-                    .name     = "Ergonomics::TagA",
-                    .accesses = COM::Span<const System::ComponentAccess>(kTagAAccess.data(), kTagAAccess.size()),
-                    .run      = &IndependentTagA,
-                }).HasValue());
+                auto sysAResult = AddSystem<&IncrementTagA>(*scheduler, System::Stage::Update);
+                ExpectTrue(sysAResult.has_value());
+                if (sysAResult.has_value()) sysA = std::move(sysAResult.value());
                 ExpectTrue(sysB.Register(*scheduler, System::Spec {
                     .name     = "Ergonomics::TagB",
                     .accesses = COM::Span<const System::ComponentAccess>(kTagBAccess.data(), kTagBAccess.size()),
@@ -485,6 +513,7 @@ struct COMPluginErgonomicsTestSuite {
                     .userdata = &renderState,
                 }).HasValue());
 
+                ExpectEq(scheduler->SystemCount(System::Stage::PrePhysics), basePrePhysicsCount + 1u);
                 ExpectEq(scheduler->SystemCount(System::Stage::Update), baseUpdateCount + 5u);
                 ExpectEq(scheduler->SystemCount(System::Stage::Render), baseRenderCount + 1u);
 
@@ -580,11 +609,14 @@ struct COMPluginErgonomicsTestSuite {
                 ExpectEq(overflowOffset.Error(), COM::Error::InvalidArgument);
 
                 ExpectTrue(engine->Tick(0.25f).HasValue());
+                ExpectEq(prePhysicsState.calls, 1u);
+                ExpectTrue(prePhysicsState.contextComplete);
                 ExpectEq(entities->Get<TagA>(eA)->id, 7u);
                 ExpectEq(entities->Get<TagB>(eB)->id, 17u);
                 ExpectEq(renderState.count.load(), 2u);
             }
 
+            ExpectEq(scheduler->SystemCount(System::Stage::PrePhysics), basePrePhysicsCount);
             ExpectEq(scheduler->SystemCount(System::Stage::Update), baseUpdateCount);
             ExpectEq(scheduler->SystemCount(System::Stage::Render), baseRenderCount);
             ExpectFalse(scheduler->HasSystem(System::Stage::Update, "Ergonomics::Move"));
@@ -723,6 +755,7 @@ struct COMPluginErgonomicsTestSuite {
                 .eventAccesses = COM::Span<const System::EventAccess>(kEvAccess.data(), kEvAccess.size()),
                 .run           = &MemberPlugin::Run,
                 .userdata      = &plugin,
+                .reset         = &MemberPlugin::Reset,
             }).HasValue());
 
             const DamageEvent batch[2] {{.target = hero, .amount = 15}, {.target = hero, .amount = 25}};
@@ -754,6 +787,9 @@ struct COMPluginErgonomicsTestSuite {
 
             ExpectTrue(events->Publish(DamageEvent {.target = hero, .amount = 5}).HasValue());
             engine->ClearScene();
+            ExpectEq(plugin.resetCalls, 1u);
+            ExpectEq(plugin.ticks, 0u);
+            ExpectEq(plugin.hits, 0u);
             ExpectEq(events->Read<SimdEvent>().Value().size, size_t {0});
             events->SwapBuffers();
             ExpectEq(events->Read<DamageEvent>().Value().size, size_t {0});
