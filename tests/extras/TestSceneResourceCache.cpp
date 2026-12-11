@@ -599,7 +599,7 @@ struct SceneResourceCacheSuite {
             ExpectEq(badIdxRes.Error(), COM::Error::InvalidArgument);
 
             // Primitive recipes and physics body creation are explicit public API calls.
-            auto cache = engine->Services()->Query<ISceneResourceCache>();
+            auto cache = Assets::EnsureSceneResourceCache(*engine);
             if (!ExpectTrue(static_cast<bool>(cache))) return {};
             for (const PrimitiveRecipe recipe : {
                      PrimitiveRecipe::Plane(10.0f), PrimitiveRecipe::Box({0.5f, 0.5f, 0.5f}),

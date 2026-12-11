@@ -664,10 +664,11 @@ struct COMPluginErgonomicsTestSuite {
                 ExpectFalse(overflowOffset.HasValue());
                 ExpectEq(overflowOffset.Error(), COM::Error::InvalidArgument);
 
+                // This second engine tick advances PrePhysics one additional time.
                 ExpectTrue(engine->Tick(0.25f).HasValue());
-                ExpectEq(prePhysicsState.calls, 1u);
+                ExpectEq(prePhysicsState.calls, 2u);
                 ExpectTrue(prePhysicsState.contextComplete);
-                ExpectEq(entities->Get<TagA>(eA)->id, 7u);
+                ExpectEq(entities->Get<TagA>(eA)->id, 8u);
                 ExpectEq(entities->Get<TagB>(eB)->id, 17u);
                 ExpectEq(renderState.count.load(), 2u);
             }

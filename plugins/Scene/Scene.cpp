@@ -23,6 +23,7 @@
 #include <array>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace ZHLN::Scene {
 
@@ -76,6 +77,16 @@ struct EntitySpawnSlices {
         .roughness = material.roughness,
         .alphaMode = material.baseColor.w < 1.0f ? AlphaMode::Blend : AlphaMode::Opaque,
     };
+}
+
+[[nodiscard]] auto SameMaterialConfig(const MaterialConfig& a, const MaterialConfig& b) noexcept -> bool {
+    return a.baseColor.x == b.baseColor.x && a.baseColor.y == b.baseColor.y && a.baseColor.z == b.baseColor.z &&
+           a.baseColor.w == b.baseColor.w && a.emissive.x == b.emissive.x && a.emissive.y == b.emissive.y &&
+           a.emissive.z == b.emissive.z && a.metallic == b.metallic && a.roughness == b.roughness &&
+           a.normalScale == b.normalScale && a.occlusionStrength == b.occlusionStrength &&
+           a.alphaCutoff == b.alphaCutoff && a.albedoMap == b.albedoMap && a.normalMap == b.normalMap &&
+           a.pbrMap == b.pbrMap && a.emissiveMap == b.emissiveMap && a.occlusionMap == b.occlusionMap &&
+           a.alphaMode == b.alphaMode && a.doubleSided == b.doubleSided && a.unlit == b.unlit;
 }
 
 auto NameEntity(IEntities& entities, ZHLN::Entity entity, std::string_view name) -> bool {
@@ -201,6 +212,7 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
         return std::unexpected(valid.error());
     bool       committed = false;
     MaterialID pendingCachedMaterial {};
+    std::vector<std::pair<MaterialConfig, MaterialID>> fallbackMaterials;
     ZHLN::Entity spawnedCamera {};
     defer rollback([&] {
         if (!committed) {
@@ -256,12 +268,21 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
                 pendingCachedMaterial = mat.Value();
                 slices.material       = mat.Value();
             } else {
-                const auto mat = graphics.CreateMaterial(ToMaterialConfig(entity.material));
-                if (!mat.HasValue()) {
-                    return std::unexpected(SceneError::MaterialCreationFailed);
+                const MaterialConfig config = ToMaterialConfig(entity.material);
+                const auto existing = std::find_if(fallbackMaterials.begin(), fallbackMaterials.end(), [&](const auto& entry) {
+                    return SameMaterialConfig(entry.first, config);
+                });
+                if (existing != fallbackMaterials.end()) {
+                    slices.material = existing->second;
+                } else {
+                    const auto mat = graphics.CreateMaterial(config);
+                    if (!mat.HasValue()) {
+                        return std::unexpected(SceneError::MaterialCreationFailed);
+                    }
+                    slices.material = mat.Value();
+                    fallbackMaterials.emplace_back(config, slices.material);
+                    instance.fallbackResources.Track(slices.material);
                 }
-                slices.material = mat.Value();
-                instance.fallbackResources.Track(slices.material);
             }
         }
 
