@@ -112,6 +112,7 @@ struct EngineImpl {
     std::unique_ptr<SimServices>    simServices;
     std::unique_ptr<RenderServices> renderServices;
     std::unique_ptr<SimGraph>       prePhysicsGraph;
+    std::unique_ptr<SimGraph>       fixedStepGraph;
     std::unique_ptr<SimGraph>       updateGraph;
     std::unique_ptr<RenderGraph>    renderGraph;
 
@@ -285,6 +286,7 @@ Engine::~Engine() {
     }
 
     _impl->prePhysicsGraph.reset();
+    _impl->fixedStepGraph.reset();
     _impl->updateGraph.reset();
     _impl->renderGraph.reset();
     _impl->extensions.Clear();
@@ -441,6 +443,7 @@ void Engine::InitializeSystemGraphs() {
     });
 
     _impl->prePhysicsGraph   = std::make_unique<SimGraph>(_impl->world->GetRegistry(), *_impl->simServices, &MarkPendingDestroy);
+    _impl->fixedStepGraph    = std::make_unique<SimGraph>(_impl->world->GetRegistry(), *_impl->simServices, &MarkPendingDestroy);
     _impl->updateGraph       = std::make_unique<SimGraph>(_impl->world->GetRegistry(), *_impl->simServices, &MarkPendingDestroy);
     _impl->renderGraph       = std::make_unique<RenderGraph>(_impl->world->GetRegistry(), *_impl->renderServices, &MarkPendingDestroy);
     BuildSystemGraphs(*this);
@@ -468,6 +471,10 @@ void Engine::ResetWorkerScratch() noexcept {
 
 auto Engine::GetPrePhysicsGraph() -> SimGraph& {
     return *_impl->prePhysicsGraph;
+}
+
+auto Engine::GetFixedStepGraph() -> SimGraph& {
+    return *_impl->fixedStepGraph;
 }
 
 auto Engine::GetUpdateGraph() -> SimGraph& {
@@ -502,6 +509,9 @@ void Engine::ReleaseSceneContents() {
     SetPhysicsDrawMode(0);
     if (_impl->prePhysicsGraph != nullptr) {
         _impl->prePhysicsGraph->ResetLocals();
+    }
+    if (_impl->fixedStepGraph != nullptr) {
+        _impl->fixedStepGraph->ResetLocals();
     }
     if (_impl->updateGraph != nullptr) {
         _impl->updateGraph->ResetLocals();

@@ -18,10 +18,11 @@ struct SeatIntent {
 };
 
 // Character movement policy and presentation state. The engine's
-// CharacterMotorStateComponent remains authoritative for physics velocity and
-// grounded status; this component stores requested movement, tuning, timers,
-// and orientation interpolation state. The constants (speed 7, sprint 1.65x,
-// jump force 12) are controller tuning, not physics state.
+// CharacterMotorComponent is the single movement configuration (acceleration,
+// deceleration, gravity, jump speed) and CharacterMotorStateComponent remains
+// authoritative for physics velocity and grounded status; this component
+// stores only what the intent layer itself owns: gait tuning (speed,
+// sprint multiplier), timers, and orientation smoothing state.
 struct MovementComponent {
     Quat orientation     = Quat::Identity();
     Quat prevOrientation = Quat::Identity();
@@ -30,11 +31,8 @@ struct MovementComponent {
     float inputZ           = 0.0f;
     float speed            = 7.0f;
     float sprintMultiplier = 1.65f;
-    float jumpForce        = 12.0f;
     float landingTimer     = 0.0f;
     float jumpDelayTimer   = 0.0f;
-    float acceleration     = 25.0f;
-    float deceleration     = 30.0f;
 
     bool jumpRequested = false;
     // Previous-frame edge history for landing effects; current grounded state

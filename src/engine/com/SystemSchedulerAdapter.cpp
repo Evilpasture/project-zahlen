@@ -55,6 +55,7 @@ namespace {
 [[nodiscard]] auto GraphFor(ZHLN::Engine& engine, System::Stage stage) noexcept -> ECS::SystemGraphCore* {
     switch (stage) {
         case System::Stage::PrePhysics: return &engine.GetPrePhysicsGraph();
+        case System::Stage::FixedStep: return &engine.GetFixedStepGraph();
         case System::Stage::Update: return &engine.GetUpdateGraph();
         case System::Stage::Render: return &engine.GetRenderGraph();
     }
@@ -130,11 +131,13 @@ struct SystemSchedulerAdapter::ScheduledNode {
     void*                          userdata          = nullptr;
     System::ResetCallback          reset             = nullptr;
     bool                           usesCommandBuffer = false;
+    bool                           usesSimulation    = false;
     IEventBus*                     events            = nullptr;
     const IActionReader*           actions           = nullptr;
     IAudioPost*                    audio             = nullptr;
     ILogger*                       logger            = nullptr;
     IServiceRegistry*              services           = nullptr;
+    ISimulation*                   simulation         = nullptr;
     std::vector<BoundAccess>       accesses {};
     std::vector<ComponentSlice>    slices {};
     Ref<NodeCommandBufferAdapter>  cmdAdapter {};
@@ -200,6 +203,7 @@ struct SystemSchedulerAdapter::ScheduledNode {
             .audio      = node->audio,
             .logger     = node->logger,
             .services   = node->services,
+            .simulation = node->simulation,
         };
 
         node->run(&runCtx, node->userdata);
@@ -219,18 +223,21 @@ SystemSchedulerAdapter::~SystemSchedulerAdapter() noexcept {
 }
 
 void SystemSchedulerAdapter::SetRunContextServices(
-    const IActionReader* actions, IAudioPost* audio, ILogger* logger, IServiceRegistry* services
+    const IActionReader* actions, IAudioPost* audio, ILogger* logger, IServiceRegistry* services,
+    ISimulation* simulation
 ) noexcept {
     _mutex.lock();
-    _actions  = actions;
-    _audio    = audio;
-    _logger   = logger;
-    _services = services;
+    _actions    = actions;
+    _audio      = audio;
+    _logger     = logger;
+    _services   = services;
+    _simulation = simulation;
     for (auto& node: _nodes) {
-        node->actions  = actions;
-        node->audio    = audio;
-        node->logger   = logger;
-        node->services = services;
+        node->actions    = actions;
+        node->audio      = audio;
+        node->logger     = logger;
+        node->services   = services;
+        node->simulation = simulation;
     }
     _mutex.unlock();
 }
@@ -240,6 +247,7 @@ void SystemSchedulerAdapter::DetachEngine() noexcept {
     _mutex.lock();
     if (_engine != nullptr) {
         _engine->GetPrePhysicsGraph().ClearDynamicSystems();
+        _engine->GetFixedStepGraph().ClearDynamicSystems();
         _engine->GetUpdateGraph().ClearDynamicSystems();
         _engine->GetRenderGraph().ClearDynamicSystems();
         _engine = nullptr;
@@ -273,11 +281,17 @@ Result<uint64_t, System::Error> SystemSchedulerAdapter::RegisterSystem(const Cha
     if (desc.run == nullptr) {
         return System::Error::NullArgument;
     }
+    if (desc.usesSimulation && desc.stage != System::Stage::PrePhysics && desc.stage != System::Stage::FixedStep) {
+        // The physics capability is only meaningful (and only serialized)
+        // in the physics-adjacent stages.
+        return System::Error::InvalidArgument;
+    }
     const std::string_view name = ToView(desc.name);
     if (name.empty()) {
         return System::Error::InvalidArgument;
     }
-    if (desc.stage != System::Stage::PrePhysics && desc.stage != System::Stage::Update && desc.stage != System::Stage::Render) {
+    if (desc.stage != System::Stage::PrePhysics && desc.stage != System::Stage::FixedStep &&
+        desc.stage != System::Stage::Update && desc.stage != System::Stage::Render) {
         return System::Error::UnsupportedStage;
     }
     if (desc.accesses.size > 0 && desc.accesses.data == nullptr) {
@@ -416,11 +430,24 @@ Result<uint64_t, System::Error> SystemSchedulerAdapter::RegisterSystem(const Cha
     node->userdata           = desc.userdata;
     node->reset              = desc.reset;
     node->usesCommandBuffer  = desc.usesCommandBuffer;
+    node->usesSimulation     = desc.usesSimulation;
     node->events             = _events.Get();
     node->actions            = _actions;
     node->audio              = _audio;
     node->logger             = _logger;
     node->services           = _services;
+    node->simulation         = _simulation;
+
+    if (desc.usesSimulation) {
+        // One shared Service key: every Simulation user conflicts with every
+        // other, so the graph serializes them instead of running physics
+        // calls concurrently on worker fibers.
+        resourceAccesses.push_back(ECS::ResourceAccess {
+            .domain = ECS::AccessDomain::Service,
+            .mode   = ECS::Access::Write,
+            .key    = Hash64(StringView("ZHLN::ISimulation")),
+        });
+    }
 
     ECS::DynamicSystemSpec spec;
     spec.token             = token;

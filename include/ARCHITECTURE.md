@@ -643,7 +643,8 @@ A consumer compiles `AddSystem<&Fn>` in its own translation unit. It reflects
 engine's scheduler. Supported parameter types are `Query<...>` (`T&` writable,
 `const T&` read, `T*` / `const T*` optional, `Without<T>` exclusion),
 `Commands`, `EventReader<E>` / `EventWriter<E>`, `ActionReader`, `AudioPost`,
-`Res<T>` / `Optional<Res<T>>` (COM service registry), `Local<T>` (per-node
+`Simulation` (borrowed physics capability), `Res<T>` / `Optional<Res<T>>`
+(COM service registry), `Local<T>` (per-node
 scratch reset on `ClearScene`), `FrameDt` / `FrameAlpha` / `FrameIndex`, and
 `LoggerView`. Structural changes go through `Commands`, never through a mutable
 registry reference.
@@ -663,7 +664,8 @@ auto Layer::Start(IEngine& engine) -> COM::Result<void> {
 
 `ScopedSystem` owns the token (and any `Local<T>` state) and must be reset in
 `Stop` / `OnStop` before the plugin's DSO is unmapped. `App::AddSystem<&Fn>` is
-the equivalent for a host with no layer. Stages are `PrePhysics`, `Update` and
+the equivalent for a host with no layer. Stages are `PrePhysics`, `FixedStep`
+(run once per 60 Hz physics substep), `Update` and
 `Render`; `Placement::Before` / `After` anchor against the core names in
 `ISystemScheduler.hpp` (for example `"CameraSystem"`).
 

@@ -764,7 +764,9 @@ auto main(int argc, char* argv[]) -> int {
         ZHLN::Components::TransformComponent {.position = {0.0f, 1.20f, 0.0f}},
         ZHLN::Components::CharacterBodyComponent {.bodyID = playerBody}
     );
-    ZHLN::Character::Attach(*engine->Entities(), player, {.speed = kWalkSpeed, .jumpForce = kJumpForce});
+    ZHLN::Character::Attach(
+        *engine->Entities(), player, {.speed = kWalkSpeed}, {},
+        ZHLN::Components::CharacterMotorComponent {.jumpSpeed = kJumpForce});
     ZHLN::Character::Layer characterLayer {};
     if (const auto started = characterLayer.Start(*engine); !started.HasValue()) {
         ZHLN::Log<ZHLN::LogSeverity::Error>("Failed to register character controller systems.");

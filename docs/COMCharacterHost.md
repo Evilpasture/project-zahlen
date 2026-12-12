@@ -18,9 +18,14 @@ the motor leaves facing alone.
 To attach a character controller, create a body with
 `ISimulation::CreateCharacter`, attach `CharacterBodyComponent` and
 `TransformComponent` to the entity, and call `Character::Attach(entities, entity)`.
-`Attach` does not replace or retire the physics body. `Character::Detach`
-removes the host's `Movement`, `Input`, `HostCharacter`, and motor/state
-components, while normal scene or entity cleanup retires the physics body.
+`Attach` does not replace or retire the physics body, and it preserves an
+ existing `CharacterMotorComponent` instead of resetting it: gravity,
+ acceleration, deceleration and jump speed are the motor's own
+ configuration, tuned directly on that component (the intent layer's
+ `MovementComponent` carries only gait speed/sprint tuning, timers and
+ facing smoothing). `Character::Detach` removes the host's `Movement`,
+ `Input`, `HostCharacter`, and motor/state components, while normal scene
+ or entity cleanup retires the physics body.
 
 ```cpp
 // After creating player and attaching its Physics and Transform components:

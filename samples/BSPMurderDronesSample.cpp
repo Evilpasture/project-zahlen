@@ -1521,9 +1521,11 @@ auto main(int argc, char* argv[]) -> int {
             ZHLN::Components::WorldTransformComponent {.world = playerWorld, .previous = playerWorld},
             ZHLN::Components::CharacterBodyComponent {.bodyID = playerBody},
             ZHLN::Character::InputComponent {},
-            ZHLN::Character::MovementComponent {.speed = kWalkSpeedMeters, .jumpForce = kJumpForceMeters}
+            ZHLN::Character::MovementComponent {.speed = kWalkSpeedMeters}
         );
-        ZHLN::Character::Attach(reg, g_player, {.speed = kWalkSpeedMeters, .jumpForce = kJumpForceMeters});
+        ZHLN::Character::Attach(
+            reg, g_player, {.speed = kWalkSpeedMeters}, {},
+            ZHLN::Components::CharacterMotorComponent {.jumpSpeed = kJumpForceMeters});
         if (const auto started = characterLayer.Start(*engine); !started.HasValue()) {
             ZHLN::Log<ZHLN::LogSeverity::Error>("Failed to register character controller systems.");
             return EXIT_FAILURE;

@@ -50,6 +50,9 @@ auto Physics(Engine& engine, float dt, const FrameContext& ctx) -> std::expected
         // A private buffer is played here, not at simulation-graph or main
         // buffer playback: hooks in the next substep must see consumed commands.
         engine.GetUpdateGraph().InvokeSequentialAndPlayback<&PhysicsSystem::CommitImpulses>(engine.MakeFrame(dt, ctx.alpha));
+        // COM FixedStep systems run here, once per substep at the fixed dt,
+        // after impulse playback and before the Jolt step they feed.
+        engine.GetFixedStepGraph().Execute(engine.MakeFrame(kFixedStepDt, ctx.alpha));
         engine.Physics().Step(kFixedStepDt);
         CharacterMotorSystem::PostStep(engine);
         if (character.postStep != nullptr) {
@@ -156,10 +159,12 @@ void BuildCoreFramePlan(FramePlan& plan, FrameStepFn presentStep, FrameStepFn ui
 
 void BuildSystemGraphs(Engine& engine) {
     auto& prePhysicsGraph = engine.GetPrePhysicsGraph();
+    auto& fixedStepGraph  = engine.GetFixedStepGraph();
     auto& updateGraph = engine.GetUpdateGraph();
     auto& renderGraph = engine.GetRenderGraph();
 
     prePhysicsGraph.Clear();
+    fixedStepGraph.Clear();
     updateGraph.Clear();
     renderGraph.Clear();
 
@@ -178,6 +183,7 @@ void BuildSystemGraphs(Engine& engine) {
     renderGraph.AddSystem<&CullingSystem::GraphUpdate>();
 
     prePhysicsGraph.Compile();
+    fixedStepGraph.Compile();
     updateGraph.Compile();
     renderGraph.Compile();
 }

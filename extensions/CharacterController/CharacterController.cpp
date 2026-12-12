@@ -83,15 +83,14 @@ void DriveCharacters(CharacterQuery characters, MainCameraQuery mainCamera, Acti
     });
 }
 
-void PushPropsSystem(PropQuery props, Res<ISimulation> simulation, FrameDt dt) {
+void PushPropsSystem(PropQuery props, Simulation simulation, FrameDt dt) {
     if (!std::isfinite(dt.value) || dt.value <= 0.0f || !simulation) {
         return;
     }
 
-    ISimulation& physics = *simulation;
-    // The former native controller applied an impulse per fixed tick. Scale by
-    // elapsed host time so policy remains stable at 30/60/144 Hz.
-    const float stepScale = dt.value * 60.0f;
+    ISimulation& physics = *simulation.Get();
+    // One impulse per fixed substep (this system only runs at Stage::FixedStep),
+    // so the impulse is the per-tick amount with no frame-rate scaling.
     props.EachWithEntity([&](Entity, const ControllerComponent& policy, const Components::CharacterBodyComponent& body) {
         if (!policy.enabled || body.bodyID == Physics::CharacterID {}) {
             return;
@@ -123,7 +122,7 @@ void PushPropsSystem(PropQuery props, Res<ISimulation> simulation, FrameDt dt) {
             if (approach >= -0.01f) {
                 continue;
             }
-            auto impulse = -normal * (-approach * NonNegative(policy.pushStrength) * stepScale);
+            auto impulse = -normal * (-approach * NonNegative(policy.pushStrength));
             impulse.y = std::max(impulse.y, 0.0f);
             if (const auto dynamic = physics.AsDynamic(other)) {
                 physics.AddImpulse(dynamic, impulse);
@@ -205,7 +204,10 @@ auto ReadInput(const IActionReader& input, PlayerSeat seat) -> SeatIntent {
     return intent;
 }
 
-bool Attach(IEntities& entities, Entity entity, const MovementComponent& movement, const ControllerComponent& policy) {
+bool Attach(
+    IEntities& entities, Entity entity, const MovementComponent& movement, const ControllerComponent& policy,
+    const Components::CharacterMotorComponent& motor
+) {
     if (!Usable(entities, entity)) {
         return false;
     }
@@ -214,8 +216,14 @@ bool Attach(IEntities& entities, Entity entity, const MovementComponent& movemen
     if (!entities.Attach(entity, movement)) {
         return false;
     }
-    if (!entities.Attach(entity, InputComponent {}) || !entities.Attach(entity, Components::CharacterMotorComponent {}) ||
-        !entities.Attach(entity, policy)) {
+    if (!entities.Attach(entity, InputComponent {}) || !entities.Attach(entity, policy)) {
+        Detach(entities, entity);
+        return false;
+    }
+    // Preserve a host-configured motor (gravity / acceleration / jump speed
+    // tuning) rather than resetting it to defaults on attach.
+    if (entities.Get<Components::CharacterMotorComponent>(entity) == nullptr &&
+        !entities.Attach(entity, motor)) {
         Detach(entities, entity);
         return false;
     }
@@ -272,10 +280,8 @@ void Apply(
     const float speed = NonNegative(move.speed) * (move.jumpDelayTimer > 0.0f ? 0.25f : 1.0f) *
                         (move.isSprinting ? std::max(Finite(move.sprintMultiplier), 1.0f) : 1.0f);
     motor.desiredVelocity = {x * speed, 0.0f, z * speed};
-    motor.acceleration = NonNegative(move.acceleration);
-    motor.deceleration = NonNegative(move.deceleration);
-    motor.gravity = NonNegative(policy.gravity);
-    motor.jumpSpeed = NonNegative(move.jumpForce);
+    // Acceleration, deceleration, gravity and jump speed are the motor's own
+    // configuration (CharacterMotorComponent) and are not copied across.
     // A no-substep frame must not erase a previously queued jump request.
     motor.jumpRequested |= move.jumpRequested;
     if (!active) {
@@ -298,35 +304,26 @@ void Apply(
 auto Layer::Start(IEngine& engine) -> COM::Result<void> {
     _movementSystem.Reset();
     _pushPropsSystem.Reset();
-    _simulationService.Reset();
 
-    auto* services = engine.Services();
-    auto* scheduler = engine.Scheduler();
+    auto* scheduler  = engine.Scheduler();
     auto* simulation = engine.Simulation();
-    if (services == nullptr || scheduler == nullptr || simulation == nullptr) {
+    if (scheduler == nullptr || simulation == nullptr) {
         return COM::Error::SubsystemFailure;
     }
 
-    const auto service = _simulationService.Register<ISimulation>(
-        *services, simulation, ServiceRegisterFlags::ReplaceExisting);
-    if (!service.HasValue()) {
-        return COM::Error::SubsystemFailure;
-    }
-
-    // DriveCharacters touches only ECS/input. Keep ISimulation access isolated
-    // to the single prop-push callback, rather than racing service access across
-    // two systems in the same stage.
+    // DriveCharacters touches only ECS/input and stays fully signature-driven.
     auto movement = AddSystem<&DriveCharacters>(*scheduler, System::Stage::PrePhysics);
     if (!movement.has_value()) {
-        _simulationService.Reset();
         return COM::Error::SubsystemFailure;
     }
     _movementSystem = std::move(movement.value());
 
-    auto pushProps = AddSystem<&PushPropsSystem>(*scheduler, System::Stage::PrePhysics);
+    // Prop pushing runs inside the physics substep (Stage::FixedStep), so
+    // its dt is the fixed step and the impulse needs no frame-rate scaling
+    // approximation. ISimulation arrives through the Simulation parameter.
+    auto pushProps = AddSystem<&PushPropsSystem>(*scheduler, System::Stage::FixedStep);
     if (!pushProps.has_value()) {
         _movementSystem.Reset();
-        _simulationService.Reset();
         return COM::Error::SubsystemFailure;
     }
     _pushPropsSystem = std::move(pushProps.value());
@@ -340,7 +337,6 @@ void Layer::Stop(IEngine& engine) noexcept {
 void Layer::Stop(IEngine* engine, bool detachControllers) noexcept {
     _movementSystem.Reset();
     _pushPropsSystem.Reset();
-    _simulationService.Reset();
 
     if (!detachControllers || engine == nullptr) {
         return;

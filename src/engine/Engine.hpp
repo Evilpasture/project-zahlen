@@ -172,6 +172,7 @@ class Engine {
     // Already compiled during initialization / module installation. Reading
     // these references never registers systems or resets Local<T> state.
     auto               GetPrePhysicsGraph() -> SimGraph&;
+    auto               GetFixedStepGraph() -> SimGraph&;
     auto               GetUpdateGraph() -> SimGraph&;
     auto               GetRenderGraph() -> RenderGraph&;
     auto               GetEventBus() noexcept -> ECS::EventBus&;

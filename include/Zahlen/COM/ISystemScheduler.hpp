@@ -12,6 +12,8 @@
 //
 // Built-in core anchor names usable with System::Spec::anchor:
 //   - System::Stage::PrePhysics: user systems run before the fixed-step physics loop.
+//   - System::Stage::FixedStep: user systems run once per 60 Hz physics
+//     substep, after impulse playback and before the physics step.
 //   - System::Stage::Update: "VisualInterpolationSystem", "ArticulationSystem",
 //     "TransformSystem", "AudioSystem"
 //   - System::Stage::Render: "ExternalPreRenderWrites", "CameraSystem", "LODSystem",
@@ -24,6 +26,7 @@
 #include <Zahlen/COM/ICommandBuffer.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/ILogger.hpp>
+#include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/IEventBus.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
@@ -59,6 +62,7 @@ enum class Stage : uint8_t {
     Update     = 0, // Parallel simulation graph (UpdateGraph, before MainECBPlayback / SceneCleanup).
     Render     = 1, // Parallel visibility/extraction graph (RenderGraph, before RenderSystem).
     PrePhysics = 2, // Parallel graph run once before the fixed-step physics loop.
+    FixedStep  = 3, // Parallel graph run once per 60 Hz physics substep, after impulse playback and before the physics step.
 };
 
 enum class Placement : uint8_t {
@@ -94,6 +98,7 @@ struct RunContext {
     IAudioPost*                      audio      = nullptr; // borrowed audio post capability
     ILogger*                         logger     = nullptr; // borrowed engine logger
     IServiceRegistry*                services   = nullptr; // borrowed service registry
+    ISimulation*                     simulation = nullptr; // borrowed physics capability
 };
 
 using Callback      = void (*)(const RunContext* ctx, void* userdata) noexcept;
@@ -109,6 +114,10 @@ struct Spec {
     Callback                    run               = nullptr;
     void*                       userdata          = nullptr;
     bool                        usesCommandBuffer = false;
+    // Declares that the callback consumes RunContext::simulation. The
+    // scheduler serializes Simulation users against each other (a Service
+    // hazard), and rejects the spec outside Stage::PrePhysics / FixedStep.
+    bool                        usesSimulation    = false;
     bool                        enabled           = true;
     ResetCallback               reset             = nullptr; // called when ClearScene resets this system's state
 };
@@ -205,7 +214,7 @@ template <>
 struct InterfaceContract<ISystemScheduler> {
     [[nodiscard]] static consteval auto Hash() noexcept -> uint64_t {
         std::size_t h = CombinedContractHash<
-            ISystemScheduler, ICommandBuffer, IEventBus, IActionContext, IActionReader, IAudioDevice, IAudioPost, ILogger, IServiceRegistry>();
+            ISystemScheduler, ICommandBuffer, IEventBus, IActionContext, IActionReader, IAudioDevice, IAudioPost, ILogger, IServiceRegistry, ISimulation>();
         HashCombine(h, Reflect::LayoutHash<ComponentSlice>());
         HashCombine(h, Reflect::LayoutHash<System::ComponentAccess>());
         HashCombine(h, Reflect::LayoutHash<System::EventAccess>());

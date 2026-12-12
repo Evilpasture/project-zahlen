@@ -154,7 +154,8 @@ auto CreateEngineRaw(
         static_cast<IActionReader*>(static_cast<IActionContext*>(instance)),
         static_cast<IAudioPost*>(static_cast<IAudioDevice*>(instance)),
         logger,
-        servicesView
+        servicesView,
+        static_cast<ISimulation*>(instance)
     );
     return static_cast<IEngine*>(instance);
 }

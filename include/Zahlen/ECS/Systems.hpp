@@ -101,6 +101,23 @@ class ActionReader {
     const IActionReader* _reader = nullptr;
 };
 
+// Borrowed physics capability for scheduled systems. Unlike the scoped
+// ActionReader / AudioPost views, this is the full ISimulation surface:
+// it is therefore restricted to Stage::PrePhysics and Stage::FixedStep
+// (enforced by the scheduler), and systems declaring it are serialized
+// against each other through a Service hazard.
+class Simulation {
+  public:
+    Simulation() noexcept = default;
+    explicit Simulation(ISimulation* simulation) noexcept: _simulation(simulation) {}
+    [[nodiscard]] auto Get() const noexcept -> ISimulation* { return _simulation; }
+    [[nodiscard]] auto operator->() const noexcept -> ISimulation* { return _simulation; }
+    [[nodiscard]] explicit operator bool() const noexcept { return _simulation != nullptr; }
+
+  private:
+    ISimulation* _simulation = nullptr;
+};
+
 class AudioPost {
   public:
     AudioPost() noexcept = default;
@@ -179,6 +196,11 @@ consteval auto CountAccesses(std::index_sequence<Is...>) -> size_t {
 template <auto Fn, size_t... Is>
 consteval auto CountEvents(std::index_sequence<Is...>) -> size_t {
     return (size_t {0} + ... + (EventReaderTraits<Clean<Param<Fn, Is>>>::value || EventWriterTraits<Clean<Param<Fn, Is>>>::value ? 1u : 0u));
+}
+
+template <auto Fn, size_t... Is>
+consteval auto HasSimulation(std::index_sequence<Is...>) -> bool {
+    return (false || ... || std::is_same_v<Clean<Param<Fn, Is>>, Simulation>);
 }
 
 template <auto Fn, size_t... Is>
@@ -291,6 +313,8 @@ auto Resolve(const System::RunContext& context, State& state) {
         return ActionReader(context.actions);
     } else if constexpr (std::is_same_v<P, AudioPost>) {
         return AudioPost(context.audio);
+    } else if constexpr (std::is_same_v<P, Simulation>) {
+        return Simulation(context.simulation);
     } else if constexpr (ResTraits<P>::value) {
         using T = typename ResTraits<P>::Type;
         static_assert(std::is_base_of_v<COM::IObject, T>, "Res<T> requires a COM interface service.");
@@ -379,6 +403,7 @@ template <auto Fn>
         .run = &R::Run,
         .userdata = state.get(),
         .usesCommandBuffer = SystemRegistrationDetail::HasCommands<Fn>(R::kIndices),
+        .usesSimulation    = SystemRegistrationDetail::HasSimulation<Fn>(R::kIndices),
         .reset = R::kLocalCount != 0 ? &State::Reset : nullptr,
     };
     ScopedSystem guard;
