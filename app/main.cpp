@@ -8,10 +8,10 @@
 #include <App/Spawn.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Physics/PhysicsValues.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
+#include <Zahlen/Physics/PhysicsValues.hpp>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -28,14 +28,14 @@ struct GameLaunchConfig {
 };
 
 struct SandboxGame {
-    GameLaunchConfig& launch;
-    ZHLN::Entity       lamp {};
+    GameLaunchConfig&   launch;
+    ZHLN::Entity        lamp {};
     ZHLN::ResourceScope fallbackResources {};
-    float              elapsed = 0.0f;
+    float               elapsed = 0.0f;
 
     void Start(ZHLN::IEngine& engine) {
         fallbackResources.Reset(*engine.Graphics());
-        auto& reg = *engine.Entities();
+        auto&      reg     = *engine.Entities();
         const auto cameras = reg.EntitiesWith<ZHLN::Components::CameraComponent>();
         if (!cameras.empty()) {
             reg.Patch<ZHLN::Components::CameraComponent>(cameras.front(), [](auto& camera) {
@@ -51,7 +51,7 @@ struct SandboxGame {
         gfx.environment.skyHorizon      = {0.40f, 0.55f, 0.72f, 1.0f};
         engine.Graphics()->ApplySettings(gfx);
 
-        (void)ZHLN::SpawnPlane(engine, fallbackResources, 30.0f, {}, ZHLN::MaterialConfig::Basic(ZHLN::FVec4 {0.25f, 0.29f, 0.34f, 1.0f}));
+        (void) ZHLN::SpawnPlane(engine, fallbackResources, 30.0f, {}, ZHLN::MaterialConfig::Basic(ZHLN::FVec4 {0.25f, 0.29f, 0.34f, 1.0f}));
 
         const uint32_t seed   = launch.seed;
         uint32_t       random = seed;
@@ -64,10 +64,10 @@ struct SandboxGame {
             const float x      = (static_cast<float>(i % 8) - 2.0f) * 1.65f + (seed ? jitter() : 0.0f);
             const float z      = static_cast<float>(i / 8) * 1.65f + (seed ? jitter() : 0.0f);
             const float stripe = static_cast<float>(i % 5);
-            (void)ZHLN::SpawnBox(engine, fallbackResources, boxRecipe.halfExtents,
-                ZHLN::Physics::Pose {.position = {x, 2.5f + stripe * 0.35f, z}},
-                ZHLN::MaterialConfig::Basic(FVec4 {0.35f + stripe * 0.10f, 0.6f, 0.9f - stripe * 0.10f, 1.0f}),
-                ZHLN::SpawnBody::Dynamic);
+            (void) ZHLN::SpawnBox(
+                engine, fallbackResources, boxRecipe.halfExtents, ZHLN::Physics::Pose {.position = {x, 2.5f + stripe * 0.35f, z}},
+                ZHLN::MaterialConfig::Basic(FVec4 {0.35f + stripe * 0.10f, 0.6f, 0.9f - stripe * 0.10f, 1.0f}), ZHLN::SpawnBody::Dynamic
+            );
         }
 
         reg.Spawn(
@@ -123,13 +123,14 @@ struct SandboxGame {
             return;
         }
 
-        const auto& cam     = camera->camera;
-        const float yaw     = cam.yaw.ToRadians().value;
-        const float pitch   = cam.pitch.ToRadians().value;
+        const auto&        cam     = camera->camera;
+        const float        yaw     = cam.yaw.ToRadians().value;
+        const float        pitch   = cam.pitch.ToRadians().value;
         const FVec3        forward = FVec3 {std::cos(yaw) * std::cos(pitch), std::sin(pitch), std::sin(yaw) * std::cos(pitch)}.Normalized();
-        const ZHLN::Entity cube = ZHLN::SpawnBox(engine, fallbackResources, FVec3 {0.30f, 0.30f, 0.30f},
-            ZHLN::Physics::Pose {.position = (cam.position + forward * 2.0f).Cast<double>()},
-            ZHLN::MaterialConfig::Basic(FVec4 {1.0f, 0.75f, 0.28f, 1.0f}), ZHLN::SpawnBody::Dynamic);
+        const ZHLN::Entity cube    = ZHLN::SpawnBox(
+            engine, fallbackResources, FVec3 {0.30f, 0.30f, 0.30f}, ZHLN::Physics::Pose {.position = (cam.position + forward * 2.0f).Cast<double>()},
+            ZHLN::MaterialConfig::Basic(FVec4 {1.0f, 0.75f, 0.28f, 1.0f}), ZHLN::SpawnBody::Dynamic
+        );
         if (cube.IsValid()) {
             if (const auto* body = reg.Get<ZHLN::Components::DynamicBodyComponent>(cube)) {
                 engine.Simulation()->AddImpulse(body->bodyID, forward * 12.0f);

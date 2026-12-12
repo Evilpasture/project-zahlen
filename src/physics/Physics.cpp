@@ -154,6 +154,29 @@ class JobSystemFiber final: public JPH::JobSystemWithBarrier {
         return handle;
     }
 
+    void CreateJobs(
+        const char* inName, JPH::ColorArg inColor, const JPH::JobSystem::JobFunction& inJobFunction,
+        JPH::JobSystem::JobHandle* outJobs, JPH::uint32 inNumJobs, JPH::uint32 inNumDependencies = 0
+    ) override {
+        if (inNumJobs == 0) {
+            return;
+        }
+        auto** jobs = static_cast<JPH::JobSystem::Job**>(JPH_STACK_ALLOC(inNumJobs * sizeof(JPH::JobSystem::Job*)));
+        for (JPH::uint32 i = 0; i < inNumJobs; ++i) {
+            const JPH::uint32 index = mJobs.ConstructObject(inName, inColor, this, inJobFunction, inNumDependencies);
+            if (index == JPH::FixedSizeFreeList<JPH::JobSystem::Job>::cInvalidObjectIndex) {
+                ZHLN::Panic("Jolt: JobSystemFiber exceeded the maximum number of jobs!");
+            }
+            jobs[i]    = &mJobs.Get(index);
+            outJobs[i] = JPH::JobSystem::JobHandle(jobs[i]);
+        }
+        // QueueJobs AddRefs each job before dispatch, so a zero-dependency
+        // job finishing on another worker cannot outlive its handle here.
+        if (inNumDependencies == 0) {
+            QueueJobs(jobs, inNumJobs);
+        }
+    }
+
   protected:
     void QueueJob(JPH::JobSystem::Job* inJob) override {
         inJob->AddRef();
