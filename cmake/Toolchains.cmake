@@ -398,7 +398,7 @@ endif()
 if(ZHLN_NO_ANNOTATION_EXTRACT)
     target_compile_definitions(zahlen_engine INTERFACE ZHLN_NO_ANNOTATION_EXTRACT)
 endif()
-zhln_toolchain_binary_package(Engine TARGETS zahlen_engine HEADERS include)
+zhln_toolchain_binary_package(Engine TARGETS zahlen_engine zahlen_headers HEADERS include)
 # <Zahlen/Version.hpp> is generated, so it is not in include/ for the rule above
 # to pick up. It ships with the headers that include it, in every package that
 # can see <Zahlen/Config.hpp>.
