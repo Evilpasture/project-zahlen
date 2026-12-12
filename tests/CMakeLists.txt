@@ -31,6 +31,9 @@ target_link_libraries(zahlen_test_support PUBLIC
     zahlen_filesystem
 )
 
+# Engine-tier tests get engine log capture through the framework's
+# DiagnosticCaptureHook, installed by this library's TestScene.cpp.
+
 # helpers/TestScene.cpp is host code: it creates the host's asset provider the
 # same way a sample does, so it needs the same include root.
 # `app/include` is PUBLIC because helpers/TestScene.hpp is a published header
@@ -56,38 +59,48 @@ if(USE_SANITIZERS)
     target_compile_definitions(zahlen_test_support PRIVATE __ASAN_ENABLED__)
 endif()
 
+# Tier 1: driver-free CPU tests. These must not link libzahlen_engine.so at
+# all (no CreateEngine/CreateLogicWorld/TaskSystem/SharedLibrary/StringID
+# exports), so they can run on hosts with no GPU driver (e.g. macOS CI).
 set(ZHLN_CPU_TEST_SOURCES
-    asset_cooking/TestRadiance.cpp
-    assets/TestCooker.cpp
-    assets/TestEnvironmentImage.cpp
     assets/TestMeshlets.cpp
     assets/TestPackaging.cpp
-    audio/TestsAudio.cpp
     core/TestCOM.cpp
-    core/TestCOMApp.cpp
     core/TestClock.cpp
     core/TestCommandLine.cpp
     core/TestContainers.cpp
     core/TestDefer.cpp
     core/TestEnumFlags.cpp
-    core/TestFileSystem.cpp
     core/TestFileSystemWatcher.cpp
     core/TestIDSemantics.cpp
     core/TestUIData.cpp
     core/TestGraphicsSettings.cpp
-    core/TestInputLive.cpp
-    core/TestMangle.cpp
     core/TestMath.cpp
     core/TestNamespaceFixture.cpp
     core/TestOptional.cpp
-    core/TestPlatform.cpp
     core/TestRayTracedNoiseMetrics.cpp
     core/TestReflection.cpp
-    core/TestResult.cpp
     core/TestSignal.cpp
     core/TestTestFramework.cpp
     core/TestWaitIdle.cpp
     image/TestImage.cpp
+)
+
+# Tier 2: tests that link libzahlen_engine.so for non-GPU symbols
+# (TaskSystem, SharedLibrary, StringID, CreateLogicWorld) or boot an engine
+# outright. They live in ztest_engine behind ZHLN_BUILD_ENGINE_TESTS, never
+# in the driver-free ztest_cpu.
+set(ZHLN_ENGINE_TEST_SOURCES
+    asset_cooking/TestRadiance.cpp
+    core/TestCOMSmoke.cpp
+    assets/TestCooker.cpp
+    assets/TestEnvironmentImage.cpp
+    audio/TestsAudio.cpp
+    core/TestFileSystem.cpp
+    core/TestInputLive.cpp
+    core/TestMangle.cpp
+    core/TestPlatform.cpp
+    core/TestResult.cpp
     physics/TestPhysics.cpp
     threading/TestTaskSystem.cpp
 )
@@ -108,16 +121,18 @@ set_target_properties(ztest_cpu PROPERTIES
     ZHLN_ZTEST_SOURCE_FILES "${ZHLN_CPU_REL_FILES}"
 )
 
+# Driver-free: no zahlen_engine, no zahlen_test_support, no application.
+# Only driver-free static libraries and header-only engine vocabulary.
 target_link_libraries(ztest_cpu PRIVATE
-    zahlen_engine
-    zahlen_test_support
-    zahlen_asset_cooking
+    zahlen_headers
+    zahlen_command_line
+    zahlen_signal
     zahlen_image
-    zahlen_application
+    zahlen_meshlet
+    zahlen_filesystem
 )
 
 target_include_directories(ztest_cpu PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
     ${PROJECT_SOURCE_DIR}/app/include
     ${PROJECT_SOURCE_DIR}/tests
     ${PROJECT_SOURCE_DIR}/plugins
@@ -158,10 +173,6 @@ if(USE_SANITIZERS)
 endif()
 
 zahlen_enable_reflection(ztest_cpu)
-add_dependencies(ztest_cpu ztest_mangle_fixture)
-if(TARGET zcook)
-    add_dependencies(ztest_cpu zcook)
-endif()
 
 if(USE_SANITIZERS)
     target_compile_options(ztest_cpu PRIVATE
@@ -176,8 +187,8 @@ if(USE_SANITIZERS)
     target_compile_definitions(ztest_cpu PRIVATE __ASAN_ENABLED__)
 endif()
 
+# No Vulkan sandbox environment: ztest_cpu must run with no GPU driver present.
 set(CPU_TEST_ENVIRONMENT ${ZHLN_TEST_ENVIRONMENT})
-list(APPEND CPU_TEST_ENVIRONMENT ${ZHLN_VULKAN_SANDBOX_ENVIRONMENT})
 
 zahlen_register_ztest_target(ztest_cpu
     POOL cpu
@@ -188,6 +199,79 @@ zahlen_register_ztest_target(ztest_cpu
 )
 
 zahlen_add_runtime_dlls(ztest_cpu)
+
+if(APPLE)
+    set(ZHLN_ENGINE_TESTS_DEFAULT OFF)
+else()
+    set(ZHLN_ENGINE_TESTS_DEFAULT ON)
+endif()
+option(ZHLN_BUILD_ENGINE_TESTS "Build tests that link libzahlen_engine (engine-present hosts)" ${ZHLN_ENGINE_TESTS_DEFAULT})
+
+if(ZHLN_BUILD_ENGINE_TESTS)
+    zahlen_wrap_ztest_sources(ZHLN_ENGINE_WRAPPED_SOURCES ZHLN_ENGINE_REL_FILES
+        ${ZHLN_ENGINE_TEST_SOURCES}
+    )
+
+    add_executable(ztest_engine
+        ${CMAKE_CURRENT_SOURCE_DIR}/TestsMain.cpp
+        ${ZHLN_ENGINE_WRAPPED_SOURCES}
+    )
+
+    set_target_properties(ztest_engine PROPERTIES
+        CXX_STANDARD 26
+        CXX_STANDARD_REQUIRED ON
+        CXX_EXTENSIONS OFF
+        ZHLN_ZTEST_SOURCE_FILES "${ZHLN_ENGINE_REL_FILES}"
+    )
+
+    target_link_libraries(ztest_engine PRIVATE
+        zahlen_engine
+        zahlen_test_support
+        zahlen_asset_cooking
+        zahlen_image
+        zahlen_application
+    )
+
+    target_include_directories(ztest_engine PRIVATE
+        ${PROJECT_SOURCE_DIR}/include
+        ${PROJECT_SOURCE_DIR}/app/include
+        ${PROJECT_SOURCE_DIR}/tests
+        ${PROJECT_SOURCE_DIR}/plugins
+        ${PROJECT_SOURCE_DIR}/extensions
+    )
+
+    zahlen_enable_reflection(ztest_engine)
+    add_dependencies(ztest_engine ztest_mangle_fixture)
+    if(TARGET zcook)
+        add_dependencies(ztest_engine zcook)
+    endif()
+
+    if(USE_SANITIZERS)
+        target_compile_options(ztest_engine PRIVATE
+            -fsanitize=address,undefined
+            -fno-sanitize=vptr
+            -fno-omit-frame-pointer
+        )
+        target_link_options(ztest_engine PRIVATE
+            -fsanitize=address,undefined
+            -fno-sanitize=vptr
+        )
+        target_compile_definitions(ztest_engine PRIVATE __ASAN_ENABLED__)
+    endif()
+
+    set(ENGINE_TEST_ENVIRONMENT ${ZHLN_TEST_ENVIRONMENT})
+    list(APPEND ENGINE_TEST_ENVIRONMENT ${ZHLN_VULKAN_SANDBOX_ENVIRONMENT})
+
+    zahlen_register_ztest_target(ztest_engine
+        POOL gpu
+        TIMEOUT 120
+        LABELS "Engine;Fast"
+        FILES ${ZHLN_ENGINE_REL_FILES}
+        ENV ${ENGINE_TEST_ENVIRONMENT}
+    )
+
+    zahlen_add_runtime_dlls(ztest_engine)
+endif()
 
 if(ZHLN_BUILD_EXTRAS)
     add_subdirectory(extras)

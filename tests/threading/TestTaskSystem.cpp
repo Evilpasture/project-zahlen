@@ -3,6 +3,7 @@
 
 #include "TestsFramework.hpp"
 #include <Zahlen/Core/FunctionRef.hpp>
+#include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
 #include <array>
 #include <atomic>

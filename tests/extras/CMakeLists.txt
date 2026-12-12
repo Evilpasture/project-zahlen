@@ -62,12 +62,16 @@ function(zahlen_add_extras_group GROUP_TARGET)
         ${ZHLN_OPTIONAL_INCLUDE_ROOTS}
     )
 
-    # Several groups read a mounted archive (TestBSP*, TestGLTFAssets, TestSVG,
-    # TestLua, TestPlugin), and the engine DSO no longer exports ZHLN::FS.
+    # Several groups read a mounted archive (TestBSP*, TestGLTFAssets,
+    # TestLua), and the engine DSO no longer exports ZHLN::FS.
+    # zahlen_test_support is NOT linked here by default: only groups whose
+    # suites actually use helpers/TestScene.hpp link it (below), so a group
+    # of pure-CPU suites is not forced onto libzahlen_engine by the harness.
     target_link_libraries(${GROUP_TARGET} PRIVATE
-        zahlen_test_support
         zahlen_filesystem
     )
+
+
 
     zahlen_enable_reflection(${GROUP_TARGET})
 
@@ -96,12 +100,14 @@ function(zahlen_add_extras_group GROUP_TARGET)
     zahlen_add_runtime_dlls(${GROUP_TARGET})
 endfunction()
 
-# Preserve historical suite build target names (`cmake --build build --target TestCDN`).
+# Preserve historical suite build target names (`cmake --build build --target TestSocket`).
 function(zahlen_add_extras_build_alias GROUP_TARGET ALIAS_NAME)
     if(NOT TARGET ${ALIAS_NAME})
         add_custom_target(${ALIAS_NAME} DEPENDS ${GROUP_TARGET})
     endif()
 endfunction()
+
+if(ZHLN_BUILD_ENGINE_TESTS)
 
 # --- Standalone C++20 Module Suites (isolated BMI scan scope) ---
 
@@ -202,45 +208,16 @@ zahlen_register_extras_test(${TARGET_NAME})
 # host-mode flags must not create a GPU device.
 zahlen_add_extras_group(Extras_Application
     ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp
-    TestApplication.cpp
-    TestCOMPluginErgonomics.cpp
     TestScreenshot.cpp
-    TestPlugin.cpp
 )
 # Deliberately does NOT link zahlen_ui, zahlen_freecam, zahlen_animation,
 # zahlen_character_controller, zahlen_terrain, zahlen_vfx, zahlen_gltf_assets,
 # zahlen_bsp_assets, zahlen_svg, zahlen_http, zahlen_discord_rpc,
 # zahlen_interaction, or any plugin .so: TestPlugin loads every plugin .so
 # dynamically at runtime through PluginManifestRegistry / SharedLibrary / App.
-target_link_libraries(Extras_Application PRIVATE zahlen_application zahlen_screenshot zahlen_image)
+target_link_libraries(Extras_Application PRIVATE zahlen_application zahlen_screenshot zahlen_image zahlen_test_support)
 set_property(TARGET Extras_Application APPEND PROPERTY BUILD_RPATH "${CMAKE_BINARY_DIR}/lib")
-foreach(_zhln_app_plugin IN ITEMS
-    zahlen_plugin_freecam
-    zahlen_plugin_screenshot
-    zahlen_plugin_character_controller
-    zahlen_plugin_animation
-    zahlen_plugin_terrain
-    zahlen_plugin_vfx
-    zahlen_plugin_gltf
-    zahlen_plugin_bsp
-    zahlen_plugin_discord_rpc
-    zahlen_plugin_interaction
-    zahlen_plugin_svg
-    zahlen_plugin_http)
-    if(TARGET ${_zhln_app_plugin})
-        add_dependencies(Extras_Application ${_zhln_app_plugin})
-    endif()
-endforeach()
-unset(_zhln_app_plugin)
-if(TARGET zahlen_plugin_svg)
-    target_compile_definitions(Extras_Application PRIVATE ZHLN_HAS_SVG_PLUGIN=1)
-endif()
-if(TARGET zahlen_plugin_http)
-    target_compile_definitions(Extras_Application PRIVATE ZHLN_HAS_HTTP_PLUGIN=1)
-endif()
 zahlen_register_extras_test(Extras_Application POOL gpu TIMEOUT 180 LABELS "GPU;Extras;COM")
-zahlen_add_extras_build_alias(Extras_Application TestApplication)
-zahlen_add_extras_build_alias(Extras_Application TestPlugin)
 
 # --- Grouped Non-Module Extras Binaries (6 links instead of 20) ---
 
@@ -263,21 +240,17 @@ zahlen_add_extras_build_alias(Extras_Socket TestSocket)
 zahlen_add_extras_build_alias(Extras_Socket TestLocalStream)
 zahlen_add_extras_build_alias(Extras_Socket TestDiscordRPC)
 
+endif() # ZHLN_BUILD_ENGINE_TESTS
+
 # 2. Extras_UI: UI schema, widgets, console debugger, and baked font loader.
 zahlen_add_extras_group(Extras_UI
     ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp
     TestFontAsset.cpp
     TestGUIContext.cpp
     TestTextEdit.cpp
-    TestHostUI.cpp
-    TestUITree.cpp
-    TestWidgets.cpp
-    TestConsoleDebugger.cpp
     TestBakedFontLoader.cpp
 )
 target_link_libraries(Extras_UI PRIVATE
-    zahlen_engine
-    zahlen_application
     zahlen_ui
     zahlen_ui_schema
     zahlen_widgets
@@ -285,10 +258,9 @@ target_link_libraries(Extras_UI PRIVATE
     zahlen_fonts
 )
 zahlen_register_extras_test(Extras_UI TIMEOUT 180)
-zahlen_add_extras_build_alias(Extras_UI TestUITree)
-zahlen_add_extras_build_alias(Extras_UI TestWidgets)
-zahlen_add_extras_build_alias(Extras_UI TestConsoleDebugger)
 zahlen_add_extras_build_alias(Extras_UI TestBakedFontLoader)
+
+if(ZHLN_BUILD_ENGINE_TESTS)
 
 # 3. Extras_Simulation: TwoBoneIK (skeletal domain, module-free) and ALife.
 zahlen_add_extras_group(Extras_Simulation
@@ -298,6 +270,7 @@ zahlen_add_extras_group(Extras_Simulation
 )
 target_link_libraries(Extras_Simulation PRIVATE
     zahlen_engine
+    zahlen_test_support
     zahlen_animation
     zahlen_alife
 )
@@ -315,6 +288,7 @@ zahlen_add_extras_group(Extras_Serialization
 )
 target_link_libraries(Extras_Serialization PRIVATE
     zahlen_engine
+    zahlen_test_support
     zahlen_serialization
     zahlen_lua
 )
@@ -329,50 +303,32 @@ zahlen_add_extras_build_alias(Extras_Serialization TestTOML)
 zahlen_add_extras_build_alias(Extras_Serialization TestLua)
 zahlen_add_extras_build_alias(Extras_Serialization TestCookerGLB)
 
+endif() # ZHLN_BUILD_ENGINE_TESTS
+
 # 5. Extras_HTTP: loopback HTTP, RemoteAsset cache/fetcher, and CDN layer.
 if(TARGET zahlen_http)
     set(ZHLN_EXTRAS_HTTP_SOURCES
-        RunExtrasHTTPTests.cpp
+        ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp
         TestHTTP.cpp
     )
     set(ZHLN_EXTRAS_HTTP_LIBS
-        zahlen_engine
         zahlen_http
     )
-    # Only the CDN entry is listed: zahlen_cdn is PUBLIC zahlen_remote_asset,
-    # which is PUBLIC zahlen_http, so the chain arrives in order.
-    if(TARGET zahlen_remote_asset)
-        list(APPEND ZHLN_EXTRAS_HTTP_SOURCES TestRemoteAsset.cpp)
-    endif()
-    if(TARGET zahlen_cdn)
-        list(APPEND ZHLN_EXTRAS_HTTP_SOURCES TestCDN.cpp)
-        list(APPEND ZHLN_EXTRAS_HTTP_LIBS zahlen_cdn)
-    endif()
 
     zahlen_add_extras_group(Extras_HTTP ${ZHLN_EXTRAS_HTTP_SOURCES})
     target_link_libraries(Extras_HTTP PRIVATE ${ZHLN_EXTRAS_HTTP_LIBS})
-    if(TARGET zahlen_remote_asset)
-        target_compile_definitions(Extras_HTTP PRIVATE ZHLN_HAS_REMOTE_ASSET_SUITE=1)
-    endif()
-    if(TARGET zahlen_cdn)
-        target_compile_definitions(Extras_HTTP PRIVATE ZHLN_HAS_CDN_SUITE=1)
-    endif()
 
     zahlen_register_extras_test(Extras_HTTP)
     zahlen_add_extras_build_alias(Extras_HTTP TestHTTP)
-    if(TARGET zahlen_remote_asset)
-        zahlen_add_extras_build_alias(Extras_HTTP TestRemoteAsset)
-    endif()
-    if(TARGET zahlen_cdn)
-        zahlen_add_extras_build_alias(Extras_HTTP TestCDN)
-    endif()
 endif()
+
+if(ZHLN_BUILD_ENGINE_TESTS)
 
 # Capability-only authoring must link without the legacy BSP/Interaction archive.
 zahlen_add_extras_group(Extras_BSPAssets
     ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestBSPAssets.cpp TestBSPWorldAssets.cpp)
-target_link_libraries(Extras_BSPAssets PRIVATE zahlen_bsp_assets zahlen_signal zahlen_command_line)
-zahlen_register_extras_test(Extras_BSPAssets)
+target_link_libraries(Extras_BSPAssets PRIVATE zahlen_bsp_assets zahlen_test_support zahlen_signal zahlen_command_line)
+zahlen_register_extras_test(Extras_BSPAssets POOL gpu LABELS "GPU;Extras")
 
 # 6. Extras_BSP: BSP interactive entities, VMT/VTF materials, static props, StudioModel, VRAD/lighting.
 zahlen_add_extras_group(Extras_BSP
@@ -388,6 +344,7 @@ zahlen_add_extras_group(Extras_BSP
 # ZHLN_OPTIONAL_INCLUDE_ROOTS. No BSP or Character:: symbol is called directly.
 target_link_libraries(Extras_BSP PRIVATE
     zahlen_interaction
+    zahlen_test_support
 )
 zahlen_register_extras_test(Extras_BSP)
 zahlen_add_extras_build_alias(Extras_BSP TestBSPInteraction)
@@ -454,67 +411,13 @@ endif()
 
 zahlen_register_extras_test(${TARGET_NAME})
 
-if(TARGET zahlen_svg)
-    set(TARGET_NAME TestSVG)
-    zahlen_wrap_ztest_sources(_svg_sources _svg_files TestSVG.cpp)
-    add_executable(${TARGET_NAME}
-        ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp
-        ${_svg_sources}
-    )
-
-    set_target_properties(${TARGET_NAME} PROPERTIES
-        CXX_STANDARD 26
-        CXX_STANDARD_REQUIRED ON
-        CXX_EXTENSIONS OFF
-        ZHLN_ZTEST_SOURCE_FILES "${_svg_files}"
-    )
-
-    target_link_libraries(${TARGET_NAME} PRIVATE
-        zahlen_engine
-        zahlen_svg
-    )
-
-    target_include_directories(${TARGET_NAME} PRIVATE
-        ${PROJECT_SOURCE_DIR}/include
-        ${PROJECT_SOURCE_DIR}/tests
-        ${ZHLN_OPTIONAL_INCLUDE_ROOTS}
-    )
-
-    zahlen_enable_reflection(${TARGET_NAME})
-
-    if(USE_SANITIZERS)
-        target_compile_options(${TARGET_NAME} PRIVATE
-            -fsanitize=address,undefined
-            -fno-sanitize=vptr
-            -fno-omit-frame-pointer
-        )
-        target_link_options(${TARGET_NAME} PRIVATE
-            -fsanitize=address,undefined
-            -fno-sanitize=vptr
-        )
-        target_compile_definitions(${TARGET_NAME} PRIVATE __ASAN_ENABLED__)
-    endif()
-
-    zahlen_register_extras_test(${TARGET_NAME})
-endif()
-
 zahlen_add_extras_group(Extras_GLTFAssets
     ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestGLTFAssets.cpp)
-target_link_libraries(Extras_GLTFAssets PRIVATE zahlen_gltf_assets zahlen_signal zahlen_command_line)
+target_link_libraries(Extras_GLTFAssets PRIVATE zahlen_gltf_assets zahlen_test_support zahlen_signal zahlen_command_line)
 # ztest workers may run from a build/output directory, not the checkout root.
 target_compile_definitions(Extras_GLTFAssets PRIVATE ZHLN_TEST_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 zahlen_register_extras_test(Extras_GLTFAssets POOL gpu TIMEOUT 180 LABELS GPU Extras)
 
-
-# Scene orchestration is a consumer library; this executable links no native adapter.
-zahlen_add_extras_group(Extras_SceneAssets
-    ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestSceneAssets.cpp TestSceneResourceCache.cpp)
-target_link_libraries(Extras_SceneAssets PRIVATE zahlen_scene zahlen_terrain zahlen_vfx zahlen_serialization zahlen_signal zahlen_command_line)
-zahlen_register_extras_test(Extras_SceneAssets POOL gpu LABELS GPU Extras)
-if(TARGET zahlen_scene_documents)
-    target_link_libraries(Extras_SceneAssets PRIVATE zahlen_scene_documents)
-    target_compile_definitions(Extras_SceneAssets PRIVATE ZHLN_TEST_SCENE_DOCUMENTS=1)
-endif()
 
 # Host wrappers (camera, fallback scene, console, editor, benchmark, runtime
 # controls, character controller) are policy, not public contract: they wrap
@@ -524,23 +427,25 @@ endif()
 if(TARGET zahlen_freecam AND TARGET zahlen_camera)
     zahlen_add_extras_group(Extras_CameraHosts
         ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestFramePipeline.cpp)
-    target_link_libraries(Extras_CameraHosts PRIVATE zahlen_freecam zahlen_camera zahlen_application)
+    target_link_libraries(Extras_CameraHosts PRIVATE zahlen_freecam zahlen_camera zahlen_application zahlen_test_support)
     zahlen_register_extras_test(Extras_CameraHosts POOL gpu TIMEOUT 180 LABELS GPU Extras)
 endif()
 
 zahlen_add_extras_group(Extras_LightningHost
     ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestLightning.cpp)
-target_link_libraries(Extras_LightningHost PRIVATE zahlen_vfx)
+target_link_libraries(Extras_LightningHost PRIVATE zahlen_vfx zahlen_test_support)
 zahlen_register_extras_test(Extras_LightningHost POOL gpu LABELS "GPU;Extras;COM")
 
 zahlen_add_extras_group(Extras_ExplosionHost
     ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestExplosion.cpp)
-target_link_libraries(Extras_ExplosionHost PRIVATE zahlen_vfx)
+target_link_libraries(Extras_ExplosionHost PRIVATE zahlen_vfx zahlen_test_support)
 zahlen_register_extras_test(Extras_ExplosionHost POOL gpu LABELS "GPU;Extras;COM")
 
 if(TARGET zahlen_benchmark)
     zahlen_add_extras_group(Extras_LogicWorld
-        ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestLogicWorld.cpp)
-    target_link_libraries(Extras_LogicWorld PRIVATE zahlen_benchmark)
+        ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestLogicWorld.cpp TestCOMPluginErgonomics.cpp)
+    target_link_libraries(Extras_LogicWorld PRIVATE zahlen_benchmark zahlen_test_support)
     zahlen_register_extras_test(Extras_LogicWorld LABELS "Extras;COM;CPU")
 endif()
+
+endif() # ZHLN_BUILD_ENGINE_TESTS

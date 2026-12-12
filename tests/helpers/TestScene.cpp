@@ -12,7 +12,9 @@
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
+#include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/COM/LogicWorldFactory.hpp>
+#include <Zahlen/Log.hpp>
 #include <Zahlen/Core/COM/ArrayView.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
@@ -313,6 +315,137 @@ class NullEngine final: public ZHLN::COM::Implements<NullEngine, ZHLN::IEngine, 
 
   private:
 };
+
+// ---------------------------------------------------------------------------
+// Engine log capture. This is the engine-tier half of the framework's
+// DiagnosticCaptureHook: a COM sink on a logger hub, installed as the ambient
+// sink, counting validation/device-lost telemetry into the framework's
+// counters and buffering per-case logs. It lives here, not in
+// TestsFramework.hpp, so pure-CPU test binaries never name ILogger or Log.
+// ---------------------------------------------------------------------------
+
+[[nodiscard]] auto NativeLogSource(const ZHLN::WireLogSource source) noexcept -> ZHLN::LogSource {
+    return ZHLN::LogSource {
+        .file     = source.file.size != 0 ? std::string_view(source.file.data, source.file.size) : std::string_view {},
+        .function = source.function.size != 0 ? std::string_view(source.function.data, source.function.size) : std::string_view {},
+        .channel  = source.channel.size != 0 ? std::string_view(source.channel.data, source.channel.size) : std::string_view {},
+        .line     = source.line,
+    };
+}
+
+class CaptureLogger final: public ZHLN::COM::Implements<CaptureLogger, ZHLN::ILogger> {
+  public:
+    [[nodiscard]] auto IsEnabled(ZHLN::LogSeverity) const noexcept -> bool override {
+        return true;
+    }
+
+    void Write(ZHLN::LogSeverity severity, ZHLN::WireLogSource source, ZHLN::COM::StringView message) const noexcept override {
+        if (source.channel == std::string_view {"DeviceLost"}) {
+            ZHLN::Test::g_deviceLost.fetch_add(1, std::memory_order::relaxed);
+        } else if (source.channel == std::string_view {"Vulkan"} && severity == ZHLN::LogSeverity::Error) {
+            ZHLN::Test::g_validationErrors.fetch_add(1, std::memory_order::relaxed);
+        }
+        const std::string line = ZHLN::FormatLogLine(
+            severity, NativeLogSource(source),
+            message.size != 0 ? std::string_view(message.data, message.size) : std::string_view {}, false
+        );
+        if (ZHLN::Test::g_captureEchoToStderr.load(std::memory_order::relaxed)) {
+            std::fprintf(stderr, "%s\n", line.c_str());
+        }
+        std::scoped_lock lock(_mutex);
+        if (_capturing) {
+            if (_captured.size() >= kMaxCapturedLines) {
+                _captured.erase(_captured.begin(), _captured.begin() + static_cast<std::ptrdiff_t>(kMaxCapturedLines / 4));
+            }
+            _captured.push_back(line);
+        }
+    }
+
+    void Flush() const noexcept override {}
+
+    void BeginCapture() noexcept {
+        std::scoped_lock lock(_mutex);
+        _captured.clear();
+        _capturing = true;
+    }
+
+    auto EndCapture() noexcept -> std::vector<std::string> {
+        std::scoped_lock lock(_mutex);
+        _capturing = false;
+        return std::move(_captured);
+    }
+
+  private:
+    static constexpr size_t  kMaxCapturedLines = 512;
+    mutable std::mutex       _mutex;
+    mutable bool             _capturing = false;
+    mutable std::vector<std::string> _captured;
+};
+
+inline auto CaptureSink() noexcept -> CaptureLogger* {
+    static const ZHLN::COM::Ref<CaptureLogger> sink = [] {
+        auto* created = new (std::nothrow) CaptureLogger();
+        return ZHLN::COM::Ref<CaptureLogger>::Adopt(created);
+    }();
+    return sink.Get();
+}
+
+inline auto MakeCaptureSink(ZHLN::ILogger* logger) noexcept -> ZHLN::LogSink {
+    if (logger == nullptr) {
+        return {};
+    }
+    return ZHLN::LogSink {
+        .filter = [](const ZHLN::LogSeverity severity, void* const userData) noexcept -> bool {
+            const auto* target = static_cast<const ZHLN::ILogger*>(userData);
+            return target != nullptr && target->IsEnabled(severity);
+        },
+        .write = [](const ZHLN::LogSeverity severity, const ZHLN::LogSource source, const std::string_view message, void* const userData) noexcept -> void {
+            if (const auto* target = static_cast<const ZHLN::ILogger*>(userData); target != nullptr) {
+                const ZHLN::WireLogSource wire {
+                    .file     = ZHLN::COM::StringView(source.file),
+                    .function = ZHLN::COM::StringView(source.function),
+                    .channel  = ZHLN::COM::StringView(source.channel),
+                    .line     = source.line,
+                };
+                target->Write(severity, wire, ZHLN::COM::StringView(message.data(), message.size()));
+            }
+        },
+        .flush    = nullptr,
+        .userData = logger,
+    };
+}
+
+inline auto CaptureHub() noexcept -> ZHLN::ILoggerHub* {
+    static const ZHLN::COM::Ref<ZHLN::ILoggerHub> hub = []() noexcept {
+        auto made = ZHLN::CreateLogger(ZHLN::LogLevel::Verbose, ZHLN::ConsoleSinkConfig {.enabled = false});
+        if (!made) return ZHLN::COM::Ref<ZHLN::ILoggerHub> {};
+        (void) (*made)->AddSink(CaptureSink());
+        return std::move(*made);
+    }();
+    static const bool installed = []() noexcept {
+        if (hub.Get() != nullptr) {
+            ZHLN::SetLogSink(MakeCaptureSink(hub.Get()));
+        }
+        return true;
+    }();
+    (void) installed;
+    return hub.Get();
+}
+
+// Install the framework's diagnostic capture hook for every engine-tier
+// binary that links this translation unit.
+const bool kDiagnosticCaptureInstalled = [] {
+    (void) CaptureHub();
+    ZHLN::Test::SetDiagnosticCaptureHook({
+        .beginCase = []() noexcept { CaptureSink()->BeginCapture(); },
+        .endCase = [](std::vector<std::string>& outLines) noexcept { outLines = CaptureSink()->EndCapture(); },
+        .onQuietMode = []() noexcept {
+            ZHLN::SetLogLevel(ZHLN::LogSeverity::Off);
+            if (auto* hub = CaptureHub()) hub->SetMinSeverity(ZHLN::LogSeverity::Off);
+        },
+    });
+    return true;
+}();
 
 } // namespace
 
