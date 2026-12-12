@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <Screenshot/Screenshot.hpp>
-#include <Zahlen/App.hpp>
+#include <App/App.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IFramePipeline.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
@@ -16,10 +16,10 @@
 #include <Zahlen/Core/Reflection/Annotations.hpp>
 #include <Zahlen/Core/SharedLibrary.hpp>
 #include <FileSystem/Paths.hpp>
-#include <Zahlen/HostAssets.hpp>
-#include <Zahlen/HostRunner.hpp>
+#include <App/HostAssets.hpp>
+#include <App/HostRunner.hpp>
 #include <Zahlen/Log.hpp>
-#include <Zahlen/PluginManifestRegistry.hpp>
+#include <App/PluginManifestRegistry.hpp>
 #include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/COM/LoggerView.hpp>
 #include <algorithm>

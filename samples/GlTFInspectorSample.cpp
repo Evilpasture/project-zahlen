@@ -22,7 +22,7 @@
 #include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
-#include <Zahlen/ConfigCli.hpp>
+#include <App/ConfigCli.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/COM/ISceneResourceCache.hpp>
@@ -33,7 +33,7 @@
 #include <FileSystem/Paths.hpp>
 #include <UI/GUI.hpp>
 #include <UI/HostUI.hpp>
-#include <Zahlen/HostAssets.hpp>
+#include <App/HostAssets.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>

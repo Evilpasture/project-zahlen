@@ -10,7 +10,7 @@ Both controllers are signature-driven systems registered with the COM scheduler
 in the layer's `Start` (or with `App::AddSystem` for a host with no layer):
 
 ```cpp
-#include <Zahlen/App.hpp>
+#include <App/App.hpp>
 #include <FreeCam/FreeCam.hpp>
 #include <Camera/TargetCamera.hpp>
 

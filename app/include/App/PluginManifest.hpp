@@ -3,7 +3,7 @@
 
 #pragma once
 
-// Zahlen/PluginManifest.hpp
+// App/PluginManifest.hpp
 //
 // The on-disk description of a dynamically loadable COM::IAppLayer plugin.
 //

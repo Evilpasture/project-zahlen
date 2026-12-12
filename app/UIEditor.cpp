@@ -27,7 +27,7 @@
 #include <Zahlen/Math/Vec4.hpp>
 #include <Zahlen/Core/Reflection/Enums.hpp>
 #include <Zahlen/Input/Input.hpp>
-#include <Zahlen/App.hpp>
+#include <App/App.hpp>
 #include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IWindowHost.hpp>

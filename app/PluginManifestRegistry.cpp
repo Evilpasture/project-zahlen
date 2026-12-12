@@ -1,9 +1,9 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Plugin discovery and load-order resolution. See Zahlen/PluginManifestRegistry.hpp.
+// Plugin discovery and load-order resolution. See App/PluginManifestRegistry.hpp.
 
-#include <Zahlen/PluginManifestRegistry.hpp>
+#include <App/PluginManifestRegistry.hpp>
 
 #include <Zahlen/Core/SharedLibrary.hpp>
 

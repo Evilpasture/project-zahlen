@@ -21,8 +21,8 @@
 // The distinction is Windows-only, and it is not cosmetic: a declaration that
 // reaches a consumer as __declspec(dllimport) makes every reference to it an
 // __imp_* import, and nothing can satisfy that import when the definition is
-// in the consumer's own link line. extensions/UI/UITree.hpp declares FindNodeById
-// with ZHLN_API, libzahlen_ui_schema.a defines it, a test links the archive --
+// in the consumer's own link line. A UI header declares FindNodeById
+// with ZHLN_API, its static archive defines it, a test links the archive --
 // and MinGW ld stops with
 //   undefined reference to `__imp__ZN4ZHLN3GUI12FindNodeByIdE...'
 // because the archive holds the plain symbol, not an import stub.

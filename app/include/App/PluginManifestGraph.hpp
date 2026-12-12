@@ -3,7 +3,7 @@
 
 #pragma once
 
-// Zahlen/PluginManifestGraph.hpp
+// App/PluginManifestGraph.hpp
 //
 // A resolved start order for the plugins a host asked for.
 //
@@ -28,7 +28,7 @@
 #include <unordered_set>
 #include <vector>
 
-#include <Zahlen/PluginManifest.hpp>
+#include <App/PluginManifest.hpp>
 
 namespace ZHLN::Plugin {
 

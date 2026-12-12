@@ -457,8 +457,8 @@ zhln_toolchain_install_plugin(zahlen_plugin_screenshot ZahlenScreenshot
 zhln_toolchain_source_package(HostRunner
     CHECK_TARGET zahlen_host_runner
     DEPENDS Engine CommandLine Signal
-    HEADER_FILES app/include/Zahlen/HostRunner.hpp app/include/Zahlen/AppOutcome.hpp
-    HEADER_DEST Zahlen
+    HEADER_FILES app/include/App/HostRunner.hpp app/include/App/AppOutcome.hpp
+    HEADER_DEST App
     SOURCES app/HostRunner.cpp
     PUBLIC_LINKS Zahlen::Engine Zahlen::CommandLine
     PRIVATE_LINKS Zahlen::Signal)
@@ -466,12 +466,12 @@ zhln_toolchain_source_package(HostRunner
 zhln_toolchain_source_package(Application
     CHECK_TARGET zahlen_application
     DEPENDS Engine CommandLine HostRunner Screenshot FileSystem
-    HEADER_FILES app/include/Zahlen/App.hpp app/include/Zahlen/ConfigCli.hpp app/include/Zahlen/Zahlen.hpp
-                 app/include/Zahlen/HostAssets.hpp
-                 app/include/Zahlen/PluginManifest.hpp
-                 app/include/Zahlen/PluginManifestGraph.hpp
-                 app/include/Zahlen/PluginManifestRegistry.hpp
-    HEADER_DEST Zahlen
+    HEADER_FILES app/include/App/App.hpp app/include/App/ConfigCli.hpp app/include/App/Zahlen.hpp
+                 app/include/App/HostAssets.hpp app/include/App/Spawn.hpp
+                 app/include/App/PluginManifest.hpp
+                 app/include/App/PluginManifestGraph.hpp
+                 app/include/App/PluginManifestRegistry.hpp
+    HEADER_DEST App
     SOURCES app/Application.cpp
             app/PluginManifest.cpp
             app/PluginManifestGraph.cpp

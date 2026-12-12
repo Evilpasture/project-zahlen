@@ -15,7 +15,7 @@
 //     drives the host through its qualified hooks, so nothing polls a virtual
 //     per frame.
 
-#include <Zahlen/App.hpp>
+#include <App/App.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/COM/IEngine.hpp>

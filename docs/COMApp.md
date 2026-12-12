@@ -1,12 +1,12 @@
 # Unified `ZHLN::App` & COM Plugin ABI
 
-Include `<Zahlen/App.hpp>`, find `ZahlenApplication`, and link
+Include `<App/App.hpp>`, find `ZahlenApplication`, and link
 `Zahlen::Application`. `ZHLN::App` configures and runs the application host.
 
 ## Minimal Application
 
 ```cpp
-#include <Zahlen/App.hpp>
+#include <App/App.hpp>
 
 int main(int argc, char** argv) {
     return ZHLN::App()

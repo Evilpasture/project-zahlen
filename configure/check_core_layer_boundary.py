@@ -12,7 +12,7 @@ The repository's source layers are deliberately distinct:
 The outer layers, including app/include/, may consume Core. None may become
 a dependency of src/, include/, or modules/. This configure-time check catches
 imported C++ modules and headers, including short public include spellings
-such as <Zahlen/App.hpp>. CMake keeps app/include/ on application/host targets,
+such as <App/App.hpp>. CMake keeps app/include/ on application/host targets,
 not Core targets, so the compiler also rejects these headers from Core.
 """
 

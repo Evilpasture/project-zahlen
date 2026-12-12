@@ -4,8 +4,8 @@
 // CLI early exits and callable shape require no GPU/device or Engine::Create.
 #include "TestsFramework.hpp"
 #include <Zahlen/COM/IWindowHost.hpp>
-#include <Zahlen/App.hpp>
-#include <Zahlen/HostRunner.hpp>
+#include <App/App.hpp>
+#include <App/HostRunner.hpp>
 #include <Zahlen/Core/Description.hpp>
 #include <array>
 #include <concepts>
@@ -43,7 +43,7 @@ template <typename T>
 concept HasNativeGameplayToggle = requires(T config) { config.enableNativeGameplay; };
 static_assert(!HasNativeGameplayToggle<EngineConfig>);
 
-// The app layer's channel is AppError (app/include/Zahlen/AppOutcome.hpp): a
+// The app layer's channel is AppError (app/include/App/AppOutcome.hpp): a
 // hook cannot push its own enum through it, which is the point -- one vocabulary
 // per layer.
 

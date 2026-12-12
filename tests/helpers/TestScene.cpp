@@ -23,7 +23,7 @@
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/COM/ISceneResourceCache.hpp>
 #include <Zahlen/Render/RenderComponents.hpp>
-#include <Zahlen/HostAssets.hpp>
+#include <App/HostAssets.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Math/Matrix.hpp>

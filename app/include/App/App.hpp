@@ -8,12 +8,12 @@
 // setup, frame pacing, staged IFramePipeline execution, C++ layers, and
 // dynamically loaded COM::IAppLayer shared-library plugins. UI is not coupled
 // here; UI-using hosts compose extensions/UI explicitly.
-#include <Zahlen/AppOutcome.hpp>
+#include <App/AppOutcome.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/ECS/Systems.hpp>
 #include <Zahlen/COM/IPlugin.hpp>
-#include <Zahlen/ConfigCli.hpp>
+#include <App/ConfigCli.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <concepts>

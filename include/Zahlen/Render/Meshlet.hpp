@@ -17,11 +17,10 @@ inline constexpr uint32_t kMeshletsPerTaskGroup = 32;
 inline constexpr uint32_t kMeshShaderGroupSize = 64;
 
 // One meshlet as logic, not GPU wire layout: the offsets, counts and bounds
-// produced by the meshlet cooker (plugins/AssetCooking/Meshlet.hpp, target
-// zahlen_meshlet). Host code -- the offline .zmesh cooker, the runtime
-// importers, the tests -- carries and serializes these directly; inside
-// zahlen_render, ZHLN::Renderer::GpuPack::PackMeshlet converts them field-by-field into the
-// Slang-generated GPUMeshlet at upload time.
+// produced by the offline meshlet cooker. Host code -- the offline .zmesh
+// cooker, the runtime importers, the tests -- carries and serializes these
+// directly; inside the renderer, GpuPack::PackMeshlet converts them
+// field-by-field into the Slang-generated GPUMeshlet at upload time.
 namespace Render {
 
 struct Meshlet {

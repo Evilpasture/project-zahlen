@@ -10,10 +10,10 @@
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/IWindowHost.hpp>
-#include <Zahlen/ConfigCli.hpp>
+#include <App/ConfigCli.hpp>
 #include <Zahlen/Core/Reflection/EnumFormat.hpp>
-#include <Zahlen/HostAssets.hpp>
-#include <Zahlen/HostRunner.hpp>
+#include <App/HostAssets.hpp>
+#include <App/HostRunner.hpp>
 #include <array>
 #include <charconv>
 #include <cstdlib>

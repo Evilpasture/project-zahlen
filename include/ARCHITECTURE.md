@@ -69,7 +69,7 @@ Zahlen is data-oriented, which is a statement about how data is laid out and acc
 ## 1.2 Core and Optional-Layer Boundaries
 
 `src/`, `include/`, and the existing top-level `modules/` directory
-form the **Core Engine**. The public `app/include/Zahlen/{App,AppOutcome,ConfigCli,HostRunner}.hpp`
+form the **Core Engine**. The public `app/include/App/{App,AppOutcome,ConfigCli,HostRunner}.hpp`
 headers are owned and published by `zahlen_application` / `zahlen_host_runner`,
 not `zahlen_engine`; their `#include <Zahlen/...>` spellings stay the same.
 Only the host-facing `ConfigCli.hpp` and `App.hpp` consume CLI bindings. The `modules/` directory
@@ -102,11 +102,11 @@ rule during CMake configuration. `configure/check_core_purity.py` enforces the
 inward half: no header under `include/Zahlen/Core/` includes a domain subsystem
 or defines a type whose name carries a domain marker. It scans module imports and resolves headers
 against the optional layers' and `app/include/`'s public include roots, so both
-a spelled path and a short include such as `#include <Zahlen/App.hpp>` or
+a spelled path and a short include such as `#include <App/App.hpp>` or
 `#include <json/JSON.hpp>` are caught, with no application-facade exception.
 Only `zahlen_application` and `zahlen_host_runner` publish `app/include/` to
 their consumers; Core targets never receive that include root. Thus a Core
-source including `<Zahlen/App.hpp>` also fails at compilation, independently of
+source including `<App/App.hpp>` also fails at compilation, independently of
 the Python check. `ConfigCli.hpp` can consume the generic CLI contract because the application
 and host-runner targets link `zahlen_command_line`; Core does not link app/. CMake
 links remain explicit: the composition roots in `app/`, samples, tests, and
@@ -152,7 +152,7 @@ without inverting the DAG. `Zahlen/COM/IPlugin.hpp` (`IAppLayer`),
    `utils/scene/main.cpp` owns document boot, fallback, Discord and the Lua
    graphics-file watcher. They install their modules before the first scene.
    Core exposes neutral Engine and module contracts and never names optional
-   layers; the host-facing `<Zahlen/App.hpp>` belongs to `zahlen_application`
+   layers; the host-facing `<App/App.hpp>` belongs to `zahlen_application`
    and binds `EngineConfig` through reflection in the host layer. `EngineConfig` is the canonical engine, physics and renderer configuration;
    App's lifecycle callbacks live on `Application`, while the low-level
    `Engine::Run` accepts an explicit `EventPoller` for hosts that need one.
@@ -495,8 +495,8 @@ subsystem owns. Three directories were also re-cased in place (`ecs/` → `ECS/`
 a shim beside a case-only-renamed directory collides with its real header on a
 case-insensitive filesystem.
 
-An application links `app/` and may therefore use `<Zahlen/Zahlen.hpp>`
-(`app/include/Zahlen/Zahlen.hpp`), which pulls the engine surface an
+An application links `app/` and may therefore use `<App/Zahlen.hpp>`
+(`app/include/App/Zahlen.hpp`), which pulls the engine surface an
 application actually compiles against together with the host headers
 (`App.hpp`, `HostRunner.hpp`, `KernelApp.hpp`, `ConfigCli.hpp`,
 `AppOutcome.hpp`). This umbrella belongs to the application layer and is not visible to Core
@@ -714,7 +714,7 @@ RenderContext state (SetFrameData packs the engine's FrameData into the shader's
   `SetShadowResolution` remain only as legacy bridges for tools/tests.
 * **Quality tiers**: `Low / Medium / High / Ultra / Custom` presets pin a
   signature of quality-relevant fields. They are application policy, not engine
-  behaviour, so they live in `app/include/Zahlen/QualityPresets.hpp` as free
+  behaviour, so they live in `app/include/App/QualityPresets.hpp` as free
   functions (`ApplyPreset`, `DetectPreset`) over the dumb settings struct.
   `RayTracingConfig` is the extension point for the planned RT shadow-mask
   pass, À-Trous denoiser and VNDF glossy reflections (SPP, denoiser
@@ -1153,7 +1153,7 @@ The renderer executes a multi-pass pipeline managed by a compile-time type-check
 5. **Archive Packing**: `zcook pak` packs all cooked targets into `data/base.pak` (Zstandard compressed archive).
 6. **VFS Loading & Plugin Filesystem Boundary**:
    * `FS::VirtualFileSystem` (and its COM capability facade `IAssetLibrary`) is the single virtual-asset read boundary for the engine and all plugins. `Open` / `OpenVirtualFile` return a move-only RAII `VirtualFile` / `COM::Ref<IVirtualFile>` holding either a zero-copy pinned `.pak` slice or an owned loose-file byte buffer; `ReadBytes`, `ReadText`, `FileSize`, `LoadSync`, and `LoadAsync` return typed `std::expected<..., FS::VFSError>` with the VFS's own enum.
-   * **The engine neither resolves paths nor owns asset caches.** `libzahlen_engine.so` stores no file source, mount table, prefab cache, or named texture table. Runtime prefab, primitive/material, and named-texture caching lives outside the core DSO in `plugins/Assets/` (`zahlen_assets` / `zahlen_plugin_assets`), which registers `IAssetLibrary`, `ISceneResourceCache`, and `ITextureCache` on `IEngine::Services()`. Host-side filesystem and importer wiring lives in `ZHLN::Host::HostAssets` (`app/include/Zahlen/HostAssets.hpp`), implementing `IAssetFileProvider` and `IAssetImporters` over `FS::VirtualFileSystem` (`extensions/FileSystem/`, static target `zahlen_filesystem`, zero `ZHLN_API` symbols in `cmake/zahlen_engine.map`). `ZHLN::App` creates `HostAssets` on demand, exposes `Files()` and `Importers()`, and registers both on `IEngine::Services()` before starting layers. Every host and asset-format plugin that uses `VirtualFileSystem` links `zahlen_filesystem`, while the underlying `TaskSystem` comes from `libzahlen_engine.so`.
+   * **The engine neither resolves paths nor owns asset caches.** `libzahlen_engine.so` stores no file source, mount table, prefab cache, or named texture table. Runtime prefab, primitive/material, and named-texture caching lives outside the core DSO in `plugins/Assets/` (`zahlen_assets` / `zahlen_plugin_assets`), which registers `IAssetLibrary`, `ISceneResourceCache`, and `ITextureCache` on `IEngine::Services()`. Host-side filesystem and importer wiring lives in `ZHLN::Host::HostAssets` (`app/include/App/HostAssets.hpp`), implementing `IAssetFileProvider` and `IAssetImporters` over `FS::VirtualFileSystem` (`extensions/FileSystem/`, static target `zahlen_filesystem`, zero `ZHLN_API` symbols in `cmake/zahlen_engine.map`). `ZHLN::App` creates `HostAssets` on demand, exposes `Files()` and `Importers()`, and registers both on `IEngine::Services()` before starting layers. Every host and asset-format plugin that uses `VirtualFileSystem` links `zahlen_filesystem`, while the underlying `TaskSystem` comes from `libzahlen_engine.so`.
    * Hosts own mount policy (`MountPak`, and `IAssetFileProvider::MountDirectory(hostPath, virtualPrefix, caseInsensitive)`) and process-directory discovery (`FS::Paths::FindDataFile`, `CacheDir`, etc.).
    * **The archive format is not a caller's business**: the `.pak` header, table-of-contents entry, compression codes and format version are `extensions/FileSystem/PakFormat.hpp`, private to the filesystem subsystem. `VFS.hpp` neither includes it nor names it, and `VirtualFileSystem`'s mounts, catalog, directory index and archive list live behind `VirtualFileSystem::Impl`, so changing the archive recompiles `extensions/FileSystem` rather than every consumer of a virtual path. Writing an archive needs no layout either: `FS::BuildPak({ .virtualPath, .data })` takes pairs and returns bytes, and `AssetCooking::PackArchive` (`zcook pak`) is a forwarding name for it.
    * **Plugins never touch the host OS filesystem directly**: `plugins/AssetCooking`, `plugins/Fonts`, `plugins/glTF`, `plugins/BSP` (`SourceVFS`), `plugins/SVG` (`ISvgRasterizer` / `SVG.hpp`), and core `plugins/lua/Lua.hpp` read exclusively through `FS::VirtualFileSystem`, `IAssetLibrary`, or caller-supplied byte spans — never `<filesystem>`, `<fstream>`, `FS::Paths`, CWD probes, or resvg file/system-font APIs. Lua script sources enter through exactly two doors: `FromAsset` (engine VFS) and `FromString` (in-memory text or byte spans); there is no Lua disk-open wrapper. Text-only chunk loading also rejects the ESC bytecode signature explicitly, since LuaJIT does not validate bytecode. The one opt-in host-only convenience header (`plugins/SVG/SVGFile.hpp`) is forbidden inside `plugins/` by `configure/check_plugin_fs_boundary.py`.

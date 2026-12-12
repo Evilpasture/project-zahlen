@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <UI/HostUI.hpp>
-#include <Zahlen/App.hpp>
+#include <App/App.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include "TestsFramework.hpp"
 #include <memory>

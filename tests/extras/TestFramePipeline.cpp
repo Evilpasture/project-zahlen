@@ -3,7 +3,7 @@
 #include <Camera/TargetCamera.hpp>
 #include <TestsFramework.hpp>
 #include "helpers/TestScene.hpp"
-#include <Zahlen/App.hpp>
+#include <App/App.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IFramePipeline.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>

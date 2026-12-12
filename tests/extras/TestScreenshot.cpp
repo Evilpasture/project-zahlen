@@ -4,8 +4,8 @@
 #include "TestsFramework.hpp"
 #include "helpers/TestScene.hpp"
 #include <Screenshot/Screenshot.hpp>
-#include <Zahlen/App.hpp>
-#include <Zahlen/AppOutcome.hpp>
+#include <App/App.hpp>
+#include <App/AppOutcome.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>

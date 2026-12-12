@@ -6,7 +6,7 @@
 The tests/ tree may only exercise public behaviour through public headers:
 
   * include/Zahlen/** (Core APIs)
-  * app/include/Zahlen/** (application and host APIs)
+  * app/include/App/** (application and host APIs)
   * plugins/**, extensions/**, and gameplay/** (optional public layers)
   * the in-tree test framework
   * third-party and standard-library headers
@@ -202,7 +202,7 @@ def main() -> int:
             print(f"  - {violation}", file=sys.stderr)
         print(
             "Remove the internal include or rewrite the test against a public header "
-            "(include/Zahlen, app/include/Zahlen, plugins/, extensions/, or gameplay/). "
+            "(include/Zahlen, app/include/App, plugins/, extensions/, or gameplay/). "
             "Do not add src/ to test include directories.",
             file=sys.stderr,
         )

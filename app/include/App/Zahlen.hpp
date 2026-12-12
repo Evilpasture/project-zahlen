@@ -48,7 +48,8 @@
 #include <Zahlen/GUI/UIData.hpp>
 
 // --- host policy (not linked into the engine) ---------------------------------
-#include <Zahlen/App.hpp>
-#include <Zahlen/AppOutcome.hpp>
-#include <Zahlen/ConfigCli.hpp>
-#include <Zahlen/HostRunner.hpp>
+#include <App/Spawn.hpp>
+#include <App/App.hpp>
+#include <App/AppOutcome.hpp>
+#include <App/ConfigCli.hpp>
+#include <App/HostRunner.hpp>

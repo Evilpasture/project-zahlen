@@ -36,7 +36,7 @@ set_target_properties(zahlen_application PROPERTIES
 )
 # The archive that opens files is the host's now: libzahlen_engine exports no
 # ZHLN::FS symbol, so a host that mounts a pak links zahlen_filesystem itself.
-# zahlen_filesystem is PUBLIC because app/include/Zahlen/HostAssets.hpp is where
+# zahlen_filesystem is PUBLIC because app/include/App/HostAssets.hpp is where
 # the host's provider lives: whoever includes it needs the archive's headers, and
 # the engine SDK no longer carries them.
 target_link_libraries(zahlen_application

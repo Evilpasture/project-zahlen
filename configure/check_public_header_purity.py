@@ -20,7 +20,7 @@ in-tree, which is exactly why the rule has to be textual.
 
 Public headers may include:
   * other include/ headers, spelled <Zahlen/...>
-  * app/include/ headers, spelled <Zahlen/...> (host surface, same install set)
+  * app/include/ headers, spelled <App/...> (host surface, same install set)
   * standard library and third-party headers
 """
 

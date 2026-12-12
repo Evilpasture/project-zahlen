@@ -14,7 +14,7 @@
 #include <Zahlen/COM/ScopedService.hpp>
 #include <Terrain/ITerrainLayer.hpp>
 #include <VFX/IVfxLayer.hpp>
-#include <Zahlen/App.hpp>
+#include <App/App.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/COM/IAssetImporter.hpp>
@@ -35,9 +35,9 @@
 #include <Zahlen/Engine/Components.hpp>
 #include <FileSystem/Paths.hpp>
 #include <Zahlen/Log.hpp>
-#include <Zahlen/PluginManifest.hpp>
-#include <Zahlen/PluginManifestGraph.hpp>
-#include <Zahlen/PluginManifestRegistry.hpp>
+#include <App/PluginManifest.hpp>
+#include <App/PluginManifestGraph.hpp>
+#include <App/PluginManifestRegistry.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>

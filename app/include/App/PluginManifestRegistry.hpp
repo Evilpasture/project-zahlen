@@ -3,7 +3,7 @@
 
 #pragma once
 
-// Zahlen/PluginManifestRegistry.hpp
+// App/PluginManifestRegistry.hpp
 //
 // Host-side plugin discovery and load-order resolution.
 //
@@ -39,8 +39,8 @@
 #include <string_view>
 #include <vector>
 
-#include <Zahlen/PluginManifest.hpp>
-#include <Zahlen/PluginManifestGraph.hpp>
+#include <App/PluginManifest.hpp>
+#include <App/PluginManifestGraph.hpp>
 
 namespace ZHLN::Plugin {
 

@@ -26,7 +26,7 @@
 #include <Zahlen/ECS/ComponentSlice.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Engine/FrameTypes.hpp>
-#include <Zahlen/HostAssets.hpp>
+#include <App/HostAssets.hpp>
 #include <Zahlen/Input/Input.hpp>
 #include <Zahlen/Render/RenderComponents.hpp>
 
