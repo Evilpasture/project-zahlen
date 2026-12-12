@@ -60,7 +60,7 @@ struct SceneResourceCacheSuite {
             auto engine = std::move(*created);
             ExpectFalse(static_cast<bool>(engine->Services()->Query<ISceneResourceCache>()));
 
-            ResourceScope resources(*engine);
+            ResourceScope resources(*engine->Graphics());
             const auto geometry = GeometryPrimitives::MakeBox({0.5f, 0.5f, 0.5f});
             const auto uploaded = MeshUpload::Upload(
                 *engine->Graphics(),
@@ -510,16 +510,16 @@ struct SceneResourceCacheSuite {
             (void)engine->Entities()->Spawn(Components::EnvironmentMapComponent {.source = String256("recover/sky.hdr")});
             ExpectTrue(Assets::SyncEnvironment(*engine).HasValue());
 
-            const uint64_t genBefore = engine->DeviceGeneration();
-            ExpectTrue(engine->RecreateGraphicsDevice().HasValue());
-            ExpectTrue(engine->DeviceGeneration() > genBefore);
+            const uint64_t genBefore = engine->Graphics()->DeviceGeneration();
+            ExpectTrue(engine->Graphics()->RecreateGraphicsDevice().HasValue());
+            ExpectTrue(engine->Graphics()->DeviceGeneration() > genBefore);
 
             // Replace prefab GPU buffers for the new generation and sync HDR IBL + extensions, then tick 1 frame.
             const auto [prefabBuf2, prefabMat2] = uploadPrefabMesh();
             const PrefabPartGPUInfo part2 {.meshAsset = prefabPartMesh, .mesh = prefabBuf2, .material = prefabMat2};
             ExpectTrue(assets->ReplacePrefabGPUResources(COM::InChain(PrefabGPUReplacementInfo {
                 .hash             = prefabHash.Value(),
-                .deviceGeneration = engine->DeviceGeneration(),
+                .deviceGeneration = engine->Graphics()->DeviceGeneration(),
                 .expectedRevision = 1,
                 .parts            = COM::Span<const PrefabPartGPUInfo>(&part2, 1),
             })).HasValue());

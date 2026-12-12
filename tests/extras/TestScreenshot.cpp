@@ -7,6 +7,7 @@
 #include <Zahlen/App.hpp>
 #include <Zahlen/AppOutcome.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/Config.hpp>
 #include <Zahlen/Core/LogLevel.hpp>
@@ -99,7 +100,7 @@ void test_screenshot_com_consumer_readback(TempDir& tmp) {
     ExpectFalse(capture.Read(*engine->Graphics(), {}).has_value());
     engine->ProcessEvents();
     if (!ExpectTrue(engine->Tick(1.0f / 60.0f).HasValue())) return;
-    auto frame = capture.Read(*engine->Graphics(), engine->WindowExtent(engine->PrimaryWindow()));
+    auto frame = capture.Read(*engine->Graphics(), engine->WindowHost()->WindowExtent(engine->WindowHost()->PrimaryWindow()));
     if (!ExpectTrue(frame.has_value())) return;
     ExpectTrue((*frame)->Valid());
     ExpectEq((*frame)->extent.width, uint32_t {64});

@@ -7,6 +7,7 @@
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IFramePipeline.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
+#include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/COM/ISceneResourceCache.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
@@ -217,7 +218,7 @@ auto Session::Start(IEngine& engine, bool buildBLAS) -> std::expected<void, Sess
     _engine           = COM::Ref<IEngine>(&engine);
     _buildBLAS        = buildBLAS;
     _previousViewport = engine.Graphics()->Viewport();
-    _fallbackResources.Reset(engine);
+    _fallbackResources.Reset(*engine.Graphics());
     const Entity camera = engine.Entities()->UniqueEntity<Components::MainCameraTagComponent>();
     if (!camera || !engine.Entities()->Get<Components::CameraComponent>(camera))
         return std::unexpected(SessionFailure::Of(SessionError::MissingCamera));
@@ -348,7 +349,7 @@ auto Session::Frame(IEngine& engine, HostUI& hostUI, float dt) -> std::expected<
     if (auto ready = RefreshPrimitives(engine); !ready)
         return ready;
     hostUI.BeginFrame();
-    const HostInputInfo input = engine.ReadHostInput(engine.PrimaryWindow(), false);
+    const HostInputInfo input = engine.WindowHost()->ReadHostInput(engine.WindowHost()->PrimaryWindow(), false);
     auto& entities     = *engine.Entities();
     auto& gui          = hostUI.Context();
     const Entity cameraEntity = entities.UniqueEntity<Components::MainCameraTagComponent>();
@@ -356,7 +357,7 @@ auto Session::Frame(IEngine& engine, HostUI& hostUI, float dt) -> std::expected<
     if (!cc)
         return std::unexpected(SessionFailure::Of(SessionError::MissingCamera));
     Camera     camera = cc->camera;
-    const auto extent = engine.WindowExtent(engine.PrimaryWindow());
+    const auto extent = engine.WindowHost()->WindowExtent(engine.WindowHost()->PrimaryWindow());
     float      left = std::min(kLeftPanelWidth, float(extent.width)), right = std::max(left, float(extent.width) - kRightPanelWidth);
     if (auto box = gui.GetLastFrameRect("HierarchyPanel"))
         left = std::clamp(box->x + box->width, 0.f, float(extent.width));

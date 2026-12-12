@@ -6,6 +6,7 @@
 #include <TestsFramework.hpp>
 #include <Assets/AssetLibrary.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
+#include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/Render/MeshUpload.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/Engine/Components.hpp>
@@ -138,7 +139,7 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
              .ReplacePrefabGPUResources(
                  COM::InChain(
                      PrefabGPUReplacementInfo {
-                         .hash = asset->hash, .deviceGeneration = engine->DeviceGeneration(), .expectedRevision = oldRevision, .parts = stale
+                         .hash = asset->hash, .deviceGeneration = engine->Graphics()->DeviceGeneration(), .expectedRevision = oldRevision, .parts = stale
                      }
                  )
              )
@@ -151,7 +152,7 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
              .ReplacePrefabGPUResources(
                  COM::InChain(
                      PrefabGPUReplacementInfo {
-                         .hash = asset->hash, .deviceGeneration = engine->DeviceGeneration(), .expectedRevision = asset->gpuRevision, .parts = stale
+                         .hash = asset->hash, .deviceGeneration = engine->Graphics()->DeviceGeneration(), .expectedRevision = asset->gpuRevision, .parts = stale
                      }
                  )
              )
@@ -162,7 +163,7 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
              .ReplacePrefabGPUResources(
                  COM::InChain(
                      PrefabGPUReplacementInfo {
-                         .hash = asset->hash, .deviceGeneration = engine->DeviceGeneration() + 1, .expectedRevision = asset->gpuRevision, .parts = stale
+                         .hash = asset->hash, .deviceGeneration = engine->Graphics()->DeviceGeneration() + 1, .expectedRevision = asset->gpuRevision, .parts = stale
                      }
                  )
              )
@@ -171,10 +172,10 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
     ExpectEq(ecs.Get<Components::MeshComponent>(part)->buffers, now);
     ExpectEq(ecs.Get<Components::MeshComponent>(part)->materialAsset, newMaterialKey);
     Println("    [recovery] recreating graphics device");
-    const auto generation = engine->DeviceGeneration();
-    if (!ExpectTrue(engine->RecreateGraphicsDevice().HasValue()))
+    const auto generation = engine->Graphics()->DeviceGeneration();
+    if (!ExpectTrue(engine->Graphics()->RecreateGraphicsDevice().HasValue()))
         return {};
-    ExpectEq(engine->DeviceGeneration(), generation + 1);
+    ExpectEq(engine->Graphics()->DeviceGeneration(), generation + 1);
     ExpectTrue(!assets.DescribePrefab(asset->hash).Value().gpuResourcesReady);
     ExpectTrue(!GLTF::Upload(assets, gfx, engine->Simulation(), *doc, {.buildBLAS = false}).has_value());
     const auto invalidatedRevision = asset->gpuRevision;
@@ -183,7 +184,7 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
     ExpectTrue(!assets.DescribePrefab(asset->hash).Value().gpuResourcesReady);
     ExpectTrue(GLTF::RebuildGPUResources(*engine.Get(), *doc, *asset, {.buildBLAS = false}).has_value());
     ExpectTrue(assets.DescribePrefab(asset->hash).Value().gpuResourcesReady);
-    ExpectEq(asset->deviceGeneration, engine->DeviceGeneration());
+    ExpectEq(asset->deviceGeneration, engine->Graphics()->DeviceGeneration());
     ExpectEq(animator->currentTrackTime, .375f);
     ExpectEq(morph->weights.x, .42f);
     ExpectEq(ecs.Get<Components::SkeletalMeshComponent>(part)->jointOffset, jointOffset);

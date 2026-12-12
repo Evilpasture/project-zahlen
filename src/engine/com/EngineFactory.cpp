@@ -24,6 +24,7 @@ static_assert(AuditInterfaceABI<ILogger>(), "ILogger violates the COM ABI rules.
 static_assert(AuditInterfaceABI<ILoggerHub>(), "ILoggerHub violates the COM ABI rules.");
 
 static_assert(AuditInterfaceABI<IEngine>());
+static_assert(AuditInterfaceABI<IWindowHost>());
 static_assert(AuditInterfaceABI<IFramePipeline>());
 static_assert(AuditInterfaceABI<IGraphicsDevice>());
 static_assert(AuditInterfaceABI<IEntities>());

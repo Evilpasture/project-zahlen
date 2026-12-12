@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "GLTFAssets.hpp"
 #include <Zahlen/COM/IAssetLibrary.hpp>
+#include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Render/MeshUpload.hpp>
@@ -394,7 +395,7 @@ auto RebuildGPUResources(IEngine& engine, const Document& document, Asset& asset
     auto& assets = *assetsRef;
     if (!asset.ownsResources || asset.hash != assets.PrefabHash(std::string_view(document.virtualPath)))
         return std::unexpected(ImportError::UploadRejected);
-    const Replacement replacement {engine.DeviceGeneration(), asset.gpuRevision};
+    const Replacement replacement {engine.Graphics()->DeviceGeneration(), asset.gpuRevision};
     auto              uploaded = UploadImpl(assets, *engine.Graphics(), engine.Simulation(), document, options, &replacement);
     if (!uploaded)
         return std::unexpected(uploaded.error());

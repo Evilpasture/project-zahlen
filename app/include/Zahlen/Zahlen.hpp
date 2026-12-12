@@ -35,6 +35,7 @@
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>

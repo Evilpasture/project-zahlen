@@ -3,6 +3,7 @@
 
 // CLI early exits and callable shape require no GPU/device or Engine::Create.
 #include "TestsFramework.hpp"
+#include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/App.hpp>
 #include <Zahlen/HostRunner.hpp>
 #include <Zahlen/Core/Description.hpp>
@@ -337,7 +338,7 @@ void test_layer_tick_precedes_update_and_stops_on_host_error() {
         void Start(IEngine&) { calls->push_back("start"); }
         void Tick(IEngine& engine, float) {
             ExpectEq(engine.CurrentFrame(), uint64_t {0});
-            engine.SubmitUI(engine.PrimaryWindow(), UISubmitInfo {});
+            engine.WindowHost()->SubmitUI(engine.WindowHost()->PrimaryWindow(), UISubmitInfo {});
             calls->push_back("tick");
         }
         void Stop(IEngine&) { calls->push_back("stop"); }
@@ -365,7 +366,7 @@ void test_layer_tick_errors_stop_entered_layers_in_reverse() {
             return std::unexpected(AppFailure(AppError::PreparationFailed));
         }
         void Stop(IEngine& engine) {
-            engine.SubmitUI(engine.PrimaryWindow(), UISubmitInfo {});
+            engine.WindowHost()->SubmitUI(engine.WindowHost()->PrimaryWindow(), UISubmitInfo {});
             calls->push_back(-id);
         }
     };

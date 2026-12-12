@@ -892,8 +892,9 @@ it. `Core/COM/` is the mechanism; this is the surface built on it.
 | header | contents |
 | :--- | :--- |
 | `Types.hpp` / `GraphicsTypes.hpp` | GPU resource, orthogonal material (`MaterialConfig` with `AlphaMode`, `Material::Clearcoat`, `Material::Transmission`, `Material::Iridescence`, `Material::Sheen`, `Material::Anisotropy`, `Material::Specular`, `Material::BakedLighting`, `Material::EnvironmentReflection`, `MaterialSamplerOverrides`, `MaterialTransformOverrides`), 2D/cube texture (`Texture2DCreateInfo`, `TextureCubeCreateInfo`, `EnvironmentRadianceInfo`; shared `TextureFormat`/`MipMode`/`TexturePixelElement` live in `Zahlen/Render/Types.hpp`), canonical procedural mesh stream descriptor (`ZHLN::MeshStreams`, aliased by `SceneCache::MeshStreams` and `MeshUpload::Streams`), and static asserts keeping reused value types fixed-layout |
-| `IEngine.hpp` | lifecycle (`IsRunning`, `ProcessEvents`, `RequestClose`, `Tick`, `ClearScene`) and borrowed accessors for the seven core capability interfaces (`Graphics`, `Entities`, `Simulation`, `Audio`, `Actions`, `State`, `Services`) |
-| `IGraphicsDevice.hpp` | resolution, viewport, keyed `ApplySettings` / `GetSetting` / `ReadSettingsSnapshot` (full `GraphicsSettings` or sub-slices), `GetDeviceInfo`, direct `AllocateBuffer` / `CreateBuffer` / `UpdateBuffer` (with `contiguous_range` typed inline bridges), unified anonymous texture allocation (`CreateTexture` over `Texture2DCreateInfo` chain with `TexturePixelElement` format-inferring `contiguous_range` bridges, `CreateTextureCube`, `CreateRenderTexture(extent, format)`), `SetEnvironmentRadiance`, `MaterialID`-keyed material lifecycle & inspection (`GetMaterial`, `AcquireMaterialView` -> `IMaterialView`), stream meshes (`UploadMesh`, `DestroyMesh`), mesh registries, BLAS builds, `AcquireCapturedFrame` -> `ICapturedFrame`, and `ReadPipelineBinaryData` |
+| `IEngine.hpp` | session lifecycle (`IsRunning`, `ProcessEvents`, `RequestClose`, `Tick`, `ClearScene`), frame pacing counters, and borrowed accessors for the core capability interfaces (`Graphics`, `Entities`, `Simulation`, `Audio`, `Actions`, `State`, `Services`, `Scheduler`, `Events`, `WindowHost`) |
+| `IWindowHost.hpp` | OS window lifecycle/extents/focus, cursor and mouse capture, clipboard, file-drop callbacks, physical host input, and immediate-mode UI submission (`SubmitUI`) |
+| `IGraphicsDevice.hpp` | resolution, viewport, keyed `ApplySettings` / `GetSetting` / `ReadSettingsSnapshot` (full `GraphicsSettings` or sub-slices), `GetDeviceInfo`, `DeviceGeneration`, synchronous `RecreateGraphicsDevice`, device-lost callbacks, direct `AllocateBuffer` / `CreateBuffer` / `UpdateBuffer` (with `contiguous_range` typed inline bridges), unified anonymous texture allocation (`CreateTexture` over `Texture2DCreateInfo` chain with `TexturePixelElement` format-inferring `contiguous_range` bridges, `CreateTextureCube`, `CreateRenderTexture(extent, format)`), `SetEnvironmentRadiance`, `MaterialID`-keyed material lifecycle & inspection (`GetMaterial`, `AcquireMaterialView` -> `IMaterialView`), stream meshes (`UploadMesh`, `DestroyMesh`), mesh registries, BLAS builds, `AcquireCapturedFrame` -> `ICapturedFrame`, and `ReadPipelineBinaryData` |
 | `IEntities.hpp` | unified type-erased ECS operations (`IsEngineComponent`, `Attach`, `Get`, `Detach`, `ListEntitiesWith`, `Slice`), reflected fixed-layout `ZHLN::Components` with ECS component retirement hooks, and consumer-side typed templates |
 | `IEntityLifecycle.hpp` | `IEntityLifecycle` teardown listener contract (`OnEntitiesPendingDestroy`, `OnSceneClearing`) for optional runtime services managing external per-entity resource bindings |
 | `IServiceRegistry.hpp` | type-keyed COM service container accessed via `IEngine::Services()` (`Register`, `Unregister`, `Query<T>`) for host and plugin services |
@@ -906,7 +907,7 @@ it. `Core/COM/` is the mechanism; this is the surface built on it.
 | `IState.hpp` | engine-level `CullingStats` readback, reset, and `SetCullingEnabled` / `SetFreezeFrustum` toggles |
 | `EngineFactory.hpp` | `CreateEngineRaw(const ChainInNode* configChain, ILogger* logger, uint64_t contractHash)` (`AppConfig`, `WindowConfig`, `RenderConfig`, `PhysicsConfig`), the single exported factory symbol verified against `EngineContractHash()`, and inline `CreateEngine()` wrappers. No error registry parameter: the engine mints its own, and IEngine exposes no accessor for it |
 
-One `Engine` implements all eight interfaces, so `engine->Graphics()` and
+One `Engine` allocation implements the capability interfaces, so `engine->Graphics()` and
 `engine.cast<IGraphicsDevice>()` reach the same subobject of one allocation. The
 accessors are **borrows** and must not be released; `Query` / `As` take a
 reference the way COM expects.
@@ -1234,7 +1235,7 @@ acquired images, layout and written state live only with the frame. The two
 are not stored together in a table of versioned texture IDs.
 
 `libzahlen_engine.so` exposes only the POD draw-batch and glyph descriptors
-(`Zahlen/GUI/UIData.hpp`, `Zahlen/GUI/Font.hpp`) and the raw `IEngine::SubmitUI`
+(`Zahlen/GUI/UIData.hpp`, `Zahlen/GUI/Font.hpp`) and the raw `IWindowHost::SubmitUI`
 and `IWindowInput` seams — zero Clay symbols, layout state, or baked font data.
 `extensions/UI/` (`zahlen_ui` / `Zahlen::UI`) encapsulates Clay, `GUI::Context`,
 `TextBuffer`, `#embed`ded `DefaultFont.zfont`, and `HostUI`, which owns the

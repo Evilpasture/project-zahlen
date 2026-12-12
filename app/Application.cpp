@@ -6,6 +6,7 @@
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IFramePipeline.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
+#include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/COM/IAssetImporters.hpp>
 #include <Zahlen/COM/IPlugin.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
@@ -864,7 +865,7 @@ auto App::RunConfigured(
         builtinCapture->Start(*engine.Get());
     }
 
-    engine->FocusWindow(engine->PrimaryWindow());
+    engine->WindowHost()->FocusWindow(engine->WindowHost()->PrimaryWindow());
     std::optional<AppFailure> frameError;
     for (const auto& install: _installers) {
         if (const auto installed = install(*engine.Get()); !installed) {

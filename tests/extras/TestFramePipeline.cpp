@@ -112,9 +112,9 @@ struct FramePipelineSuite {
             const std::string copiedName(std::string_view(info.gpuName));
             ExpectTrue(!copiedName.empty());
             ExpectTrue(!std::string_view(info.rendererName).empty());
-            const auto generation = engine->DeviceGeneration();
-            ExpectTrue(engine->RecreateGraphicsDevice().HasValue());
-            ExpectTrue(engine->DeviceGeneration() > generation);
+            const auto generation = engine->Graphics()->DeviceGeneration();
+            ExpectTrue(engine->Graphics()->RecreateGraphicsDevice().HasValue());
+            ExpectTrue(engine->Graphics()->DeviceGeneration() > generation);
             ExpectEq(std::string(std::string_view(info.gpuName)), copiedName);
             const auto current = engine->Graphics()->GetDeviceInfo();
             ExpectEq(std::string(std::string_view(current.gpuName)), copiedName);
@@ -151,7 +151,7 @@ struct FramePipelineSuite {
             const auto duplicate = pipeline->AdvanceFrame(10.0f);
             ExpectTrue(!duplicate.HasValue() && duplicate.Error() == FramePipelineError::FrameInProgress);
             ExpectTrue(!engine->Tick(10.0f).HasValue());
-            ExpectTrue(!engine->RecreateGraphicsDevice().HasValue());
+            ExpectTrue(!engine->Graphics()->RecreateGraphicsDevice().HasValue());
             ExpectEq(engine->CurrentFrame(), uint64_t {0});
             ExpectTrue(pipeline->FinishFrame().HasValue());
             ExpectEq(engine->CurrentFrame(), uint64_t {1});

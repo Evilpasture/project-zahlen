@@ -11,6 +11,7 @@
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Core/Profiler.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
@@ -217,7 +218,7 @@ struct HiZTestSuite {
             // through to the window is the only thing that makes this true --
             // without it the call flagged a recreate at the old size and the
             // ten frames above proved nothing.
-            const auto resized = engine->WindowExtent(engine->PrimaryWindow());
+            const auto resized = engine->WindowHost()->WindowExtent(engine->WindowHost()->PrimaryWindow());
             ZHLN::Test::ExpectEq(resized.width, 800u);
             ZHLN::Test::ExpectEq(resized.height, 600u);
 

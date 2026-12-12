@@ -18,6 +18,7 @@
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
@@ -160,7 +161,7 @@ struct InspectorState {
 
         document       = std::move(*doc);
         asset          = std::move(*uploaded);
-        lastGeneration = engine->DeviceGeneration();
+        lastGeneration = engine->Graphics()->DeviceGeneration();
         status         = std::string(path);
         ZHLN::Log(engine->Logger(), "Loaded '{}' ({} entity/ies).", path, spawned.size());
     }
@@ -223,9 +224,9 @@ auto main(int argc, char* argv[]) -> int {
         return EXIT_FAILURE;
     }
 
-    const ZHLN::WindowID primary = engine->PrimaryWindow();
+    const ZHLN::WindowID primary = engine->WindowHost()->PrimaryWindow();
     if (!engineConfig.headless) {
-        engine->FocusWindow(primary);
+        engine->WindowHost()->FocusWindow(primary);
     }
 
     ZHLN::HostUI hostUI(*engine);
@@ -247,7 +248,7 @@ auto main(int argc, char* argv[]) -> int {
     (void)ZHLN::Assets::EnsureSceneResourceCache(*engine);
     auto cacheRef = engine->Services()->Query<ZHLN::ISceneResourceCache>();
     auto* cache = cacheRef.Get();
-    ZHLN::ResourceScope fallbackResources(*engine);
+    ZHLN::ResourceScope fallbackResources(*engine->Graphics());
     (void)ZHLN::Samples::ComposePrimitive(
         *engine, cache, fallbackResources, ZHLN::PrimitiveRecipe::Plane(24.0f), {},
         ZHLN::MaterialConfig::Basic(ZHLN::FVec4 {0.22f, 0.24f, 0.28f, 1.0f}));
@@ -265,9 +266,9 @@ auto main(int argc, char* argv[]) -> int {
     InspectorState state {
         .engine         = engine.Get(),
         .files          = hostAssets->Files(),
-        .lastGeneration = engine->DeviceGeneration(),
+        .lastGeneration = engine->Graphics()->DeviceGeneration(),
     };
-    engine->SetFileDropCallback(primary, &OnFileDrop, &state);
+    engine->WindowHost()->SetFileDropCallback(primary, &OnFileDrop, &state);
     if (!initialModel.empty()) {
         state.LoadPath(initialModel);
     }
@@ -292,16 +293,16 @@ auto main(int argc, char* argv[]) -> int {
             state.pendingDrop.clear();
             state.LoadPath(dropped);
         }
-        if (state.document && engine->DeviceGeneration() != state.lastGeneration) {
+        if (state.document && engine->Graphics()->DeviceGeneration() != state.lastGeneration) {
             if (ZHLN::GLTF::RebuildGPUResources(*engine, *state.document, state.asset)) {
-                state.lastGeneration = engine->DeviceGeneration();
+                state.lastGeneration = engine->Graphics()->DeviceGeneration();
             }
         }
 
         ZHLN::Animation::Step(*engine, state.animCtx, dt);
 
         if (!engineConfig.headless) {
-            const ZHLN::Extent2D extent = engine->WindowExtent(primary);
+            const ZHLN::Extent2D extent = engine->WindowHost()->WindowExtent(primary);
             if (extent.width > 0 && extent.height > 0) {
                 hostUI.BeginFrame();
                 const auto uiInput = hostUI.ConsumeInput(dt, primary);
@@ -322,7 +323,7 @@ auto main(int argc, char* argv[]) -> int {
     }
 
     cameraRigLayer.Stop(*engine);
-    engine->SetFileDropCallback(primary, nullptr, nullptr);
+    engine->WindowHost()->SetFileDropCallback(primary, nullptr, nullptr);
     state.ClearModel();
     return EXIT_SUCCESS;
 }

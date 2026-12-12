@@ -125,7 +125,7 @@ class System {
             Release();
             m_engine = COM::Ref<IEngine>(&engine);
         }
-        if (m_initialized && m_generation == engine.DeviceGeneration())
+        if (m_initialized && m_generation == engine.Graphics()->DeviceGeneration())
             return {};
         const auto pixels  = GenerateBulletHoleTexture(128);
         const auto texture = engine.Graphics()->CreateTexture({128, 128}, pixels);
@@ -133,7 +133,7 @@ class System {
             return std::unexpected(texture.Error());
         const auto oldTexture = m_defaultHoleTex;
         m_defaultHoleTex      = texture.Value();
-        m_generation          = engine.DeviceGeneration();
+        m_generation          = engine.Graphics()->DeviceGeneration();
         if (m_initialized) {
             for (auto& [id, surface]: m_surfaces)
                 if (surface.decalTexture == oldTexture)
@@ -395,7 +395,7 @@ class System {
         if (m_engine) {
             for (const auto& decal: m_decals)
                 m_engine->Entities()->Despawn(decal.entity);
-            if (m_generation == m_engine->DeviceGeneration() && m_defaultHoleTex != TextureID {})
+            if (m_generation == m_engine->Graphics()->DeviceGeneration() && m_defaultHoleTex != TextureID {})
                 m_engine->Graphics()->UnloadTexture(m_defaultHoleTex);
         }
         Clear();

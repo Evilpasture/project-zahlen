@@ -17,6 +17,7 @@
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/ConfigCli.hpp>
@@ -95,7 +96,7 @@ auto main(int argc, char* argv[]) -> int {
     }
 
     if (!engineConfig.headless) {
-        engine->FocusWindow(engine->PrimaryWindow());
+        engine->WindowHost()->FocusWindow(engine->WindowHost()->PrimaryWindow());
     }
 
     ZHLN::CDN::Config config {
@@ -206,7 +207,7 @@ auto main(int argc, char* argv[]) -> int {
     }
 
     ZHLN::Animation::Context animCtx {};
-    uint64_t lastGeneration = engine->DeviceGeneration();
+    uint64_t lastGeneration = engine->Graphics()->DeviceGeneration();
     ZHLN::Clock clock({.maxDeltaTime = 0.05f});
     while (engine->IsRunning()) {
         ZHLN::CheckForCrashes(crashState, engine.Get());
@@ -215,9 +216,9 @@ auto main(int argc, char* argv[]) -> int {
             engine->RequestClose();
             break;
         }
-        if (engine->DeviceGeneration() != lastGeneration) {
+        if (engine->Graphics()->DeviceGeneration() != lastGeneration) {
             if (ZHLN::GLTF::RebuildGPUResources(*engine, *doc, *asset)) {
-                lastGeneration = engine->DeviceGeneration();
+                lastGeneration = engine->Graphics()->DeviceGeneration();
             }
         }
         const float dt = clock.Tick();

@@ -25,7 +25,7 @@ struct Game {
     ZHLN::ResourceScope fallbackResources {};
 
     void Start(ZHLN::IEngine& engine) {
-        fallbackResources.Reset(engine);
+        fallbackResources.Reset(*engine.Graphics());
         auto cacheRef = engine.Services()->Query<ZHLN::ISceneResourceCache>();
         auto* cache = cacheRef.Get();
         auto& entities = *engine.Entities();

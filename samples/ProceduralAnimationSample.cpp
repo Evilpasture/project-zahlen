@@ -19,6 +19,7 @@
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IDebugDraw.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
@@ -693,10 +694,10 @@ auto main(int argc, char* argv[]) -> int {
     }
 
     if (!engineConfig.headless) {
-        engine->FocusWindow(engine->PrimaryWindow());
+        engine->WindowHost()->FocusWindow(engine->WindowHost()->PrimaryWindow());
     }
 
-    ZHLN::ResourceScope primitiveResources(*engine);
+    ZHLN::ResourceScope primitiveResources(*engine->Graphics());
     ZHLN::Terrain::System terrain;
     terrain.Start(*engine);
     BuildProceduralArena(*engine, terrain, primitiveResources);
@@ -784,7 +785,7 @@ auto main(int argc, char* argv[]) -> int {
     SetHandgunVisibility(*engine->Entities(), handgun, false);
 
     ZHLN::ProceduralAnimation::Layer procAnimLayer {};
-    uint64_t lastGeneration = engine->DeviceGeneration();
+    uint64_t lastGeneration = engine->Graphics()->DeviceGeneration();
     ZHLN::Clock clock({.maxDeltaTime = 0.05f});
     bool        handgunEquipped = false;
     bool        equipKeyWasDown = false;
@@ -798,9 +799,9 @@ auto main(int argc, char* argv[]) -> int {
         ZHLN::CheckForCrashes(crashState, engine.Get());
         engine->ProcessEvents();
 
-        if (prefabDoc && engine->DeviceGeneration() != lastGeneration) {
+        if (prefabDoc && engine->Graphics()->DeviceGeneration() != lastGeneration) {
             if (ZHLN::GLTF::RebuildGPUResources(*engine, *prefabDoc, prefabAsset)) {
-                lastGeneration = engine->DeviceGeneration();
+                lastGeneration = engine->Graphics()->DeviceGeneration();
             }
         }
 

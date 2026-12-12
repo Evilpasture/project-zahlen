@@ -20,6 +20,7 @@
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/COM/IState.hpp>
 #include <Zahlen/COM/ISystemScheduler.hpp>
+#include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/Core/COM/ArrayView.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
@@ -93,7 +94,8 @@ class EngineCOM final:
         IActionContext,
         IState,
         IDebugDraw,
-        IFramePipeline> {
+        IFramePipeline,
+        IWindowHost> {
   public:
     using IGraphicsDevice::CreateBuffer;
     using IGraphicsDevice::CreateRenderTexture;
@@ -123,10 +125,8 @@ class EngineCOM final:
     void SetMaxFramesPerSecond(uint32_t fps) noexcept override;
     [[nodiscard]] uint32_t MaxFramesPerSecond() const noexcept override;
     [[nodiscard]] uint64_t CurrentFrame() const noexcept override;
-    [[nodiscard]] uint64_t DeviceGeneration() const noexcept override;
-    Result<void> RecreateGraphicsDevice() noexcept override;
-    Result<uint64_t> AddDeviceLostCallback(void (*callback)(void*), void* userdata) noexcept override;
-    void RemoveDeviceLostCallback(uint64_t token) noexcept override;
+
+    // --- IWindowHost ---
     Result<WindowID> AddWindow(const ChainInNode* chain) noexcept override;
     void RemoveWindow(WindowID window) noexcept override;
     [[nodiscard]] bool IsWindowRunning(WindowID window) const noexcept override;
@@ -204,6 +204,10 @@ class EngineCOM final:
     [[nodiscard]] ViewportRect Viewport() const noexcept override;
     [[nodiscard]] uint32_t FrameIndex() const noexcept override;
     [[nodiscard]] GraphicsDeviceInfo GetDeviceInfo() const noexcept override;
+    [[nodiscard]] uint64_t DeviceGeneration() const noexcept override;
+    Result<void> RecreateGraphicsDevice() noexcept override;
+    Result<uint64_t> AddDeviceLostCallback(void (*callback)(void*), void* userdata) noexcept override;
+    void RemoveDeviceLostCallback(uint64_t token) noexcept override;
     void ApplySettings(Span<const SettingEntry> entries) noexcept override;
     [[nodiscard]] Option<SettingEntry> GetSetting(uint64_t keyHash) const noexcept override;
     [[nodiscard]] IArrayView<SettingEntry>* ReadSettingsSnapshot() const noexcept override;
@@ -356,7 +360,8 @@ class EngineCOM final:
         IActionContext,
         IState,
         IDebugDraw,
-        IFramePipeline>;
+        IFramePipeline,
+        IWindowHost>;
 
     ~EngineCOM();
 

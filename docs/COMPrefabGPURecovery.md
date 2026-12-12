@@ -51,7 +51,7 @@ auto asset    = GLTF::Upload(*assets, *engine->Graphics(), engine->Simulation(),
 // Spawn entities, retain IDs, and run your normal host loop.
 
 // Before the next animation or render step:
-if (asset->deviceGeneration != engine->DeviceGeneration()) {
+if (asset->deviceGeneration != engine->Graphics()->DeviceGeneration()) {
     auto rebuilt = GLTF::RebuildGPUResources(*engine.Get(), *document, *asset);
     if (!rebuilt) {
         // Stop rendering this asset and handle or retry the error.
@@ -93,7 +93,7 @@ disk I/O, cache clear, or new prefab registration.
 
 ## Controlled renderer reset
 
-Call `IEngine::RecreateGraphicsDevice()` between frames for a synchronous
+Call `IGraphicsDevice::RecreateGraphicsDevice()` between frames for a synchronous
 renderer reset. On success, `DeviceGeneration` advances and prefab GPU readiness
 is cleared, so your host should republish assets and UI before the next frame.
 Engine-detected device loss follows the same path, which your host detects by

@@ -111,7 +111,7 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
         env.skyHorizon      = {0.40f, 0.55f, 0.72f, 1.0f};
         engine.Graphics()->ApplySettings(env);
 
-        _fallbackResources.Reset(engine);
+        _fallbackResources.Reset(*engine.Graphics());
         (void)SpawnPrimitive(engine, ZHLN::PrimitiveRecipe::Plane(30.0f), {},
             ZHLN::MaterialConfig::Basic(ZHLN::FVec4 {0.25f, 0.29f, 0.34f, 1.0f}), PrimitiveBody::StaticPlane);
         SpawnCubeGrid(engine);

@@ -18,6 +18,7 @@
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Core/Profiler.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
@@ -137,7 +138,7 @@ void PrepareEngineForTest(ZHLN::IEngine& engine) {
     auto& rc = *engine.Graphics();
 
     // 1. Reset UI callbacks
-    engine.SubmitUI(engine.PrimaryWindow(), ZHLN::UISubmitInfo {});
+    engine.WindowHost()->SubmitUI(engine.WindowHost()->PrimaryWindow(), ZHLN::UISubmitInfo {});
 
     // 2. Clear ECS entities, reset graph locals, reset World culling counters,
     //    and re-seed the baseline camera/input/debug entities.

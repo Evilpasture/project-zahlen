@@ -84,7 +84,7 @@ struct System::Impl {
             }
         }
         if (deviceLostToken == 0) {
-            if (const auto tok = engine->AddDeviceLostCallback(&Impl::OnDeviceLostThunk, this); tok.HasValue()) {
+            if (const auto tok = engine->Graphics()->AddDeviceLostCallback(&Impl::OnDeviceLostThunk, this); tok.HasValue()) {
                 deviceLostToken = tok.Value();
             }
         }
@@ -103,7 +103,7 @@ struct System::Impl {
             cleanupToken = 0;
         }
         if (deviceLostToken != 0) {
-            engine->RemoveDeviceLostCallback(deviceLostToken);
+            engine->Graphics()->RemoveDeviceLostCallback(deviceLostToken);
             deviceLostToken = 0;
         }
     }
@@ -122,7 +122,7 @@ struct System::Impl {
         auto& entities = *engine->Entities();
         auto& graphics = *engine->Graphics();
         if (!tile.resources.MatchesDevice()) {
-            tile.resources.Reset(*engine);
+            tile.resources.Reset(*engine->Graphics());
             tile.mesh            = {};
             tile.materialTracked = false;
         }
@@ -214,7 +214,7 @@ auto System::Create(Geometry geometry, const CreateInfo& info) -> std::expected<
         .geometry   = std::move(geometry),
         .info       = info,
         .materialID = HashMaterialID("host_terrain_mat_" + identity),
-        .resources  = ResourceScope(engine),
+        .resources  = ResourceScope(*engine.Graphics()),
     };
     const auto fail = [&](Error error) -> std::expected<Entity, Error> {
         tile.resources.Reset();

@@ -97,7 +97,7 @@ struct ExplosionHostSuite {
             auto binding = *engine->Entities()->Get<Components::MeshParticleEmitterComponent>(emitters[0]);
             engine->Graphics()->UnregisterMaterial(binding.materialAsset);
             ExpectTrue(host.BeforeRender(*engine.Get(), 0).has_value());
-            ExpectTrue(engine->RecreateGraphicsDevice().HasValue());
+            ExpectTrue(engine->Graphics()->RecreateGraphicsDevice().HasValue());
             ExpectTrue(host.BeforeRender(*engine.Get(), 0).has_value());
             ExpectTrue(engine->Entities()->Get<Components::MeshParticleEmitterComponent>(emitters[0])->buffers.Valid());
             ExpectTrue(engine->Graphics()->GetMaterial(binding.materialAsset).HasValue());

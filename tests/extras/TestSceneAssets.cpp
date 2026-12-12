@@ -12,6 +12,7 @@
 #include <Zahlen/Render/MeshUpload.hpp>
 #include <Zahlen/Render/ResourceScope.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
+#include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/IAssetImporter.hpp>
 #include <Zahlen/COM/IEntityLifecycle.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
@@ -504,11 +505,11 @@ struct SceneAssetsSuite {
             MeshUpload::Destroy(probeGfx, committedMesh);
             ExpectEq(probe.CreatedMeshes(), probe.DestroyedMeshes());
 
-            // 3. Engine-bound scope checks DeviceGeneration(): after device recreation,
+            // 3. Device-bound scope checks DeviceGeneration(): after device recreation,
             //    stale handles are dropped without touching the new device's resources.
             const MaterialID matB = HashMaterialID("sdk_scope_mat_b");
-            ResourceScope engineScope(*engine.Get());
-            const auto genBefore = engine->DeviceGeneration();
+            ResourceScope engineScope(*engine->Graphics());
+            const auto genBefore = engine->Graphics()->DeviceGeneration();
             ExpectEq(engineScope.DeviceGeneration(), genBefore);
             ExpectTrue(engineScope.MatchesDevice());
             const auto uploadedOld = MeshUpload::Upload(
@@ -520,7 +521,7 @@ struct SceneAssetsSuite {
             ExpectTrue(gfx.RegisterMaterial(matB, MaterialConfig::Basic()).HasValue());
             engineScope.Track(matB);
 
-            ExpectTrue(engine->RecreateGraphicsDevice().HasValue());
+            ExpectTrue(engine->Graphics()->RecreateGraphicsDevice().HasValue());
             ExpectTrue(!engineScope.MatchesDevice());
             // Re-register the same MaterialID on the new device; releasing the stale scope
             // must NOT unregister the new generation's material.
@@ -1019,7 +1020,7 @@ struct SceneAssetsSuite {
             }};
             ExpectTrue(assets.ReplacePrefabGPUResources(COM::InChain(PrefabGPUReplacementInfo {
                 .hash             = reg.Value(),
-                .deviceGeneration = engine->DeviceGeneration(),
+                .deviceGeneration = engine->Graphics()->DeviceGeneration(),
                 .expectedRevision = 1,
                 .parts            = COM::Span<const PrefabPartGPUInfo>(replacements.data(), replacements.size()),
             })).HasValue());
@@ -1304,7 +1305,7 @@ struct SceneAssetsSuite {
             ExpectTrue(gfx.ClearEnvironmentRadiance().HasValue());
 
             // Device recreation clears stale entries without unloading on new device.
-            ExpectTrue(engine->RecreateGraphicsDevice().HasValue());
+            ExpectTrue(engine->Graphics()->RecreateGraphicsDevice().HasValue());
             ExpectEq(cache->CachedCount(), uint32_t {0});
             ExpectFalse(cache->Find("albedo/brick").HasValue());
             ExpectFalse(cache->RetainTexture(replaced.Value()));

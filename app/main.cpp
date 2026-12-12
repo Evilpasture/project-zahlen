@@ -100,7 +100,7 @@ struct SandboxGame {
     float              elapsed = 0.0f;
 
     void Start(ZHLN::IEngine& engine) {
-        fallbackResources.Reset(engine);
+        fallbackResources.Reset(*engine.Graphics());
         auto&      reg     = *engine.Entities();
         auto cacheRef = engine.Services()->Query<ZHLN::ISceneResourceCache>();
         auto* cache = cacheRef.Get();

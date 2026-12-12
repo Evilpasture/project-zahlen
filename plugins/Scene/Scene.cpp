@@ -199,7 +199,7 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
     ISceneResourceCache* resourceCache
 ) -> std::expected<Instance, SceneError> {
     Instance instance;
-    if (engine != nullptr) instance.fallbackResources.Reset(*engine);
+    if (engine != nullptr) instance.fallbackResources.Reset(*engine->Graphics());
     else instance.fallbackResources.Reset(graphics);
     instance.entities.reserve(description.entities.size());
     instance.lights.reserve(description.lights.size());

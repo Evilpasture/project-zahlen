@@ -9,6 +9,7 @@
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/IPlugin.hpp>
@@ -98,7 +99,7 @@ void ClearArena(ZHLN::IEngine& engine, std::span<const ZHLN::Entity> entities) {
     ZHLN::IEngine& engine, ZHLN::ResourceScope& fallbackResources, std::span<const ZHLN::Entity> previous = {}
 ) -> std::vector<ZHLN::Entity> {
     ClearArena(engine, previous);
-    fallbackResources.Reset(engine);
+    fallbackResources.Reset(*engine.Graphics());
     auto cacheRef = engine.Services()->Query<ZHLN::ISceneResourceCache>();
     auto* cache = cacheRef.Get();
     std::vector<ZHLN::Entity> entities;
@@ -287,7 +288,7 @@ auto main(int argc, char* argv[]) -> int {
     }
 
     if (!engineConfig.headless) {
-        engine->FocusWindow(engine->PrimaryWindow());
+        engine->WindowHost()->FocusWindow(engine->WindowHost()->PrimaryWindow());
     }
     LoadedAppLayerPlugin assetsPlugin = LoadOptionalRuntimePlugin("assets", engine->Logger());
     if (assetsPlugin.layer) {
@@ -305,7 +306,7 @@ auto main(int argc, char* argv[]) -> int {
     RecoveryContext ctx {.engine = engine.Get()};
     ctx.arena = BuildArena(*engine, ctx.fallbackResources);
     uint64_t callbackToken = 0;
-    if (const auto reg = engine->AddDeviceLostCallback(&OnDeviceLost, &ctx); reg.HasValue()) {
+    if (const auto reg = engine->Graphics()->AddDeviceLostCallback(&OnDeviceLost, &ctx); reg.HasValue()) {
         callbackToken = reg.Value();
     }
 
@@ -336,8 +337,8 @@ auto main(int argc, char* argv[]) -> int {
         const bool signalNow = g_ProvokeRequested.exchange(false, std::memory_order::relaxed);
         const bool autoNow   = !autoProvoked && autoProvokeFrame != 0 && engine->CurrentFrame() >= autoProvokeFrame;
         if ((f9Down && !f9WasDown) || signalNow || autoNow) {
-            ZHLN::Log(engine->Logger(), "Recreating graphics device on frame {} (gen={}).", engine->CurrentFrame(), engine->DeviceGeneration());
-            if (auto lost = engine->RecreateGraphicsDevice(); !lost.HasValue()) {
+            ZHLN::Log(engine->Logger(), "Recreating graphics device on frame {} (gen={}).", engine->CurrentFrame(), engine->Graphics()->DeviceGeneration());
+            if (auto lost = engine->Graphics()->RecreateGraphicsDevice(); !lost.HasValue()) {
                 ZHLN::LoggerView{engine->Logger()}.Error("Recovery failed: {}", lost.Error());
                 engine->RequestClose();
                 break;
@@ -352,9 +353,9 @@ auto main(int argc, char* argv[]) -> int {
             if (cache) {
                 // ISceneResourceCache already re-uploaded primitives & inline materials in place.
                 (void)cache->SyncDevice();
-                ZHLN::Log(engine->Logger(), "Device-lost callback #{} (gen={}). Recovered arena in place via ISceneResourceCache.", ctx.recoveries, engine->DeviceGeneration());
+                ZHLN::Log(engine->Logger(), "Device-lost callback #{} (gen={}). Recovered arena in place via ISceneResourceCache.", ctx.recoveries, engine->Graphics()->DeviceGeneration());
             } else {
-                ZHLN::Log(engine->Logger(), "Device-lost callback #{} (gen={}). Re-uploading arena.", ctx.recoveries, engine->DeviceGeneration());
+                ZHLN::Log(engine->Logger(), "Device-lost callback #{} (gen={}). Re-uploading arena.", ctx.recoveries, engine->Graphics()->DeviceGeneration());
                 ctx.arena = BuildArena(*engine, ctx.fallbackResources, ctx.arena);
             }
         }
@@ -374,7 +375,7 @@ auto main(int argc, char* argv[]) -> int {
                 assetsPlugin.layer->OnStop(engine.Get());
                 assetsPlugin.layer = {};
             }
-            engine->RemoveDeviceLostCallback(callbackToken);
+            engine->Graphics()->RemoveDeviceLostCallback(callbackToken);
             return EXIT_FAILURE;
         }
     }
@@ -388,6 +389,6 @@ auto main(int argc, char* argv[]) -> int {
         assetsPlugin.layer->OnStop(engine.Get());
         assetsPlugin.layer = {};
     }
-    engine->RemoveDeviceLostCallback(callbackToken);
+    engine->Graphics()->RemoveDeviceLostCallback(callbackToken);
     return EXIT_SUCCESS;
 }

@@ -31,6 +31,7 @@
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
@@ -186,7 +187,7 @@ ZHLN::Bench::Viewer* g_benchmarkViewer = nullptr;
 
 void SetMouseCaptured(ZHLN::IEngine& engine, bool captured) {
     g_mouseCaptured = captured;
-    engine.CaptureMouse(engine.PrimaryWindow(), captured);
+    engine.WindowHost()->CaptureMouse(engine.WindowHost()->PrimaryWindow(), captured);
 }
 
 // Camera::GetViewMatrix builds its direction inline and exposes no accessor.
@@ -286,7 +287,7 @@ void DrawCrosshairHUD(ZHLN::IEngine& engine, ZHLN::GUI::Context& hudGui, ZHLN::H
     hudGui.SetFontAtlas(hostUI.GetFontAtlas());
     ZHLN::GUI::Frame ui = hudGui.BeginFrame(hostUI.ConsumeInput(g_frameDt));
 
-    const ZHLN::Extent2D viewport = engine.WindowExtent(engine.PrimaryWindow());
+    const ZHLN::Extent2D viewport = engine.WindowHost()->WindowExtent(engine.WindowHost()->PrimaryWindow());
     const float          cx       = static_cast<float>(viewport.width) * 0.5f;
     const float          cy       = static_cast<float>(viewport.height) * 0.5f;
     const float          half     = kCrosshairThickness * 0.5f;
@@ -1327,9 +1328,9 @@ auto main(int argc, char* argv[]) -> int {
         return EXIT_FAILURE;
     }
 
-    const ZHLN::WindowID primary = engine->PrimaryWindow();
+    const ZHLN::WindowID primary = engine->WindowHost()->PrimaryWindow();
     if (!engineConfig.headless) {
-        engine->FocusWindow(primary);
+        engine->WindowHost()->FocusWindow(primary);
     }
 
     ZHLN::FreeCam::Detach(*engine->Entities());
@@ -1698,7 +1699,7 @@ auto main(int argc, char* argv[]) -> int {
         benchmarkViewer.Tick(*engine);
         if (!engineConfig.headless) {
             hostUI.BeginFrame();
-            const auto ext = engine->WindowExtent(primary);
+            const auto ext = engine->WindowHost()->WindowExtent(primary);
             if (ext.width > 0 && ext.height > 0) {
                 DrawCrosshairHUD(*engine, hudGui, hostUI);
             }

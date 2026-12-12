@@ -4,6 +4,7 @@
 // COM editor panels (Hierarchy + Inspector). See extensions/editor/GUIEditor.hpp
 // for the design notes; this file is where the reflection iteration lives.
 
+#include <Zahlen/COM/HostTypes.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/Core/Format.hpp>

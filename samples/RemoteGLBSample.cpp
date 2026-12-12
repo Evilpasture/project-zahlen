@@ -101,6 +101,7 @@
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
@@ -642,7 +643,7 @@ void BuildStudio(ZHLN::IEngine& engine, Studio& studio, const Subject& subject) 
     //     gets white.
     //   * its own roughness and metallic are hardcoded (0.35 / 0.15) unless a
     //     material override arrives, which is what a finish this glossy needs.
-    studio.fallbackResources.Reset(engine);
+    studio.fallbackResources.Reset(*engine.Graphics());
     auto cacheRef = engine.Services()->Query<ZHLN::ISceneResourceCache>();
     auto* cache = cacheRef.Get();
     studio.floor = ZHLN::Samples::ComposePrimitive(
@@ -1348,7 +1349,7 @@ auto main(int argc, char* argv[]) -> int {
     }
 
     if (!engineConfig.headless) {
-        engine->FocusWindow(engine->PrimaryWindow());
+        engine->WindowHost()->FocusWindow(engine->WindowHost()->PrimaryWindow());
     }
 
 #if defined(ZHLN_HAS_FONTS)
@@ -1393,7 +1394,7 @@ auto main(int argc, char* argv[]) -> int {
     // one. The model rebuilds itself through the importer's subscription; the
     // studio and the settings are this callback's job.
     uint64_t lostToken = 0;
-    if (auto t = engine->AddDeviceLostCallback(+[](void* u) noexcept { static_cast<SampleState*>(u)->rebuildDue = true; }, &state); t.HasValue()) { lostToken = t.Value(); }
+    if (auto t = engine->Graphics()->AddDeviceLostCallback(+[](void* u) noexcept { static_cast<SampleState*>(u)->rebuildDue = true; }, &state); t.HasValue()) { lostToken = t.Value(); }
 
     // Settings first, so the backdrop and the grade are already right while the
     // download runs; the subject-relative fields are written again, with the
@@ -1468,7 +1469,7 @@ auto main(int argc, char* argv[]) -> int {
         ZHLN::Animation::Step(*engine, animCtx, state.dt);
         if (!engineConfig.headless) {
             state.hostUI->BeginFrame();
-            const auto ext = engine->WindowExtent(engine->PrimaryWindow());
+            const auto ext = engine->WindowHost()->WindowExtent(engine->WindowHost()->PrimaryWindow());
             if (ext.width > 0 && ext.height > 0) DrawHUD(*engine, state);
         }
         const auto result = engine->Tick(state.dt);
@@ -1488,7 +1489,7 @@ auto main(int argc, char* argv[]) -> int {
     // below, asks them to retire and joins them. A transfer already inside
     // libcurl runs to its own timeout, which is the one thing that can delay
     // shutdown either way.
-    engine->RemoveDeviceLostCallback(lostToken);
+    engine->Graphics()->RemoveDeviceLostCallback(lostToken);
     ClearSubject(*engine, state.subject);
     state.catalog.worker.request_stop();
     if (state.catalog.worker.joinable()) {

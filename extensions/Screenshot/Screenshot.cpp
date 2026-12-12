@@ -4,6 +4,7 @@
 #include "Screenshot.hpp"
 #include <Image/Image.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Types.hpp>
@@ -84,7 +85,7 @@ void ZHLN::Screenshot::CaptureLayer::AfterTick(IEngine& engine) {
         return;
     }
 
-    const auto frame = _buffer.Read(*graphics, engine.WindowExtent(engine.PrimaryWindow()));
+    const auto frame = _buffer.Read(*graphics, engine.WindowHost()->WindowExtent(engine.WindowHost()->PrimaryWindow()));
     if (!frame) {
         *_outcome = CaptureOutcome {.status = CaptureStatus::ReadFailed, .error = frame.error()};
     } else {

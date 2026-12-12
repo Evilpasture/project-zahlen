@@ -19,7 +19,7 @@ struct CubeLayer {
     ZHLN::Entity        cube {};
 
     void Start(ZHLN::IEngine& engine) {
-        resources.Reset(engine);
+        resources.Reset(*engine.Graphics());
         auto& graphics = *engine.Graphics();
         auto& entities = *engine.Entities();
         constexpr ZHLN::MaterialID material {0x435542455F4D4154ULL};

@@ -10,6 +10,7 @@
 #include <Zahlen/COM/HostTypes.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEntities.hpp>
+#include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/COM/LogicWorldFactory.hpp>
 #include <Zahlen/Core/COM/ArrayView.hpp>
@@ -87,6 +88,19 @@ class ForwardingGraphicsProbe final: public ZHLN::IGraphicsDevice {
     }
     auto GetDeviceInfo() const noexcept -> ZHLN::GraphicsDeviceInfo override {
         return next.GetDeviceInfo();
+    }
+    auto DeviceGeneration() const noexcept -> uint64_t override {
+        return next.DeviceGeneration();
+    }
+    auto RecreateGraphicsDevice() noexcept -> ZHLN::COM::Result<void> override {
+        return next.RecreateGraphicsDevice();
+    }
+    auto AddDeviceLostCallback(void (*callback)(void*), void* userdata) noexcept
+        -> ZHLN::COM::Result<uint64_t> override {
+        return next.AddDeviceLostCallback(callback, userdata);
+    }
+    void RemoveDeviceLostCallback(uint64_t token) noexcept override {
+        next.RemoveDeviceLostCallback(token);
     }
     void ApplySettings(ZHLN::COM::Span<const ZHLN::SettingEntry> entries) noexcept override {
         next.ApplySettings(entries);
@@ -223,7 +237,7 @@ class ForwardingGraphicsProbe final: public ZHLN::IGraphicsDevice {
     }
 };
 
-class NullEngine final: public ZHLN::COM::Implements<NullEngine, ZHLN::IEngine> {
+class NullEngine final: public ZHLN::COM::Implements<NullEngine, ZHLN::IEngine, ZHLN::IWindowHost> {
   public:
 
     auto IsRunning() const noexcept -> bool override {
@@ -248,17 +262,6 @@ class NullEngine final: public ZHLN::COM::Implements<NullEngine, ZHLN::IEngine> 
     }
     auto CurrentFrame() const noexcept -> uint64_t override {
         return 0;
-    }
-    auto DeviceGeneration() const noexcept -> uint64_t override {
-        return 0;
-    }
-    auto RecreateGraphicsDevice() noexcept -> ZHLN::COM::Result<void> override {
-        return ZHLN::COM::Success;
-    }
-    auto AddDeviceLostCallback(void (*)(void*), void*) noexcept -> ZHLN::COM::Result<uint64_t> override {
-        return uint64_t {0};
-    }
-    void RemoveDeviceLostCallback(uint64_t) noexcept override {
     }
     auto PrimaryWindow() const noexcept -> ZHLN::WindowID override {
         return {};
@@ -447,10 +450,10 @@ void ResetScene(IEngine& engine) {
             c.camera = Camera {};
         });
     }
-    const auto primary = engine.PrimaryWindow();
-    engine.SubmitUI(primary, UISubmitInfo {});
-    engine.SetCursorMode(primary, CursorMode::System);
-    engine.CaptureMouse(primary, false);
+    const auto primary = engine.WindowHost()->PrimaryWindow();
+    engine.WindowHost()->SubmitUI(primary, UISubmitInfo {});
+    engine.WindowHost()->SetCursorMode(primary, CursorMode::System);
+    engine.WindowHost()->CaptureMouse(primary, false);
 }
 
 void SetAntialiasing(IEngine& engine, AAMode mode) {

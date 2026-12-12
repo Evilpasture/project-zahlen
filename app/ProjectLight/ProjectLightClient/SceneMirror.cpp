@@ -667,14 +667,14 @@ void SceneMirror::SyncSceneEntities(IEngine& engine, SceneMirrorState& state) {
         if (object.hasPhysicsSample) object.transformDirty = true;
     }
     if (_resourceEngine != &engine) {
-        _fallbackResources.Reset(engine);
+        _fallbackResources.Reset(*engine.Graphics());
         _resourceEngine = &engine;
-        _resourceGeneration = engine.DeviceGeneration();
+        _resourceGeneration = engine.Graphics()->DeviceGeneration();
     }
-    const bool generationChanged = _resourceGeneration != engine.DeviceGeneration();
+    const bool generationChanged = _resourceGeneration != engine.Graphics()->DeviceGeneration();
     if (generationChanged) {
         (void)_fallbackResources.SyncGeneration();
-        _resourceGeneration = engine.DeviceGeneration();
+        _resourceGeneration = engine.Graphics()->DeviceGeneration();
     }
     auto cacheRef = engine.Services()->Query<ISceneResourceCache>();
     auto* cache = cacheRef.Get();
