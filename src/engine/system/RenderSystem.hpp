@@ -48,7 +48,6 @@ class RenderSystem {
         Mat4x4& outShadowProjView, float dt
     );
 
-    using RenderDebugQuery = ECS::Query<const Components::CameraComponent>;
-    static void RenderDebug(Engine& engine, const CullingStats& cullingStats, RenderDebugQuery query, int physicsDrawMode);
+    static void RenderDebug(Engine& engine, const CullingStats& cullingStats, const Mat4x4& frozenViewProj, int physicsDrawMode);
 };
 }

@@ -965,7 +965,7 @@ def check_cmake_invariants(errors: list[str]) -> None:
         errors.append("src/engine/CMakeLists.txt: zahlen_engine must not link zahlen_filesystem")
     for spelling, reason in (
         ("FileSystem/", "includes <FileSystem/...>"),
-        ("Zahlen/HostAssets.hpp", "includes <Zahlen/HostAssets.hpp>"),
+        ("App/HostAssets.hpp", "includes <App/HostAssets.hpp>"),
     ):
         for folder in CONSUMER_DIRS:
             base = ROOT / folder
@@ -999,13 +999,13 @@ def check_cmake_invariants(errors: list[str]) -> None:
     # Host glue is named, not guessed: a `Host*` header in the SDK is only
     # acceptable when it carries interface data, never host policy. The provider
     # and the importer registry that used to live in include/Zahlen/COM/ are now
-    # one class, app/include/Zahlen/HostAssets.hpp, where the host is.
+    # one class, app/include/App/HostAssets.hpp, where the host is.
     for header in sorted((ROOT / "include/Zahlen").rglob("Host*.hpp")):
         if header.name in HOST_DATA_HEADERS:
             continue
         errors.append(
             f"{header.relative_to(ROOT).as_posix()}: host implementations belong with the host "
-            "(app/include/Zahlen/HostAssets.hpp), not in the engine SDK"
+            "(app/include/App/HostAssets.hpp), not in the engine SDK"
         )
 
 

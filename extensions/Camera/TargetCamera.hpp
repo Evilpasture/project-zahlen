@@ -2,15 +2,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
+
+#include <Zahlen/ECS/ScopedSystem.hpp>
+#include <Zahlen/ECS/Systems.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
-#include <Zahlen/Input/ActionValues.hpp>
 #include <Zahlen/Math/Vec3.hpp>
+
 namespace ZHLN {
 struct IEngine;
 struct IEntities;
-struct IActionContext;
 } // namespace ZHLN
+
 namespace ZHLN::CameraRig {
 struct TargetComponent {
     Entity    target {};
@@ -18,7 +21,7 @@ struct TargetComponent {
     float     targetDistance = 4.5f;
     float     yaw            = -90.0f;
     float     pitch          = -10.0f;
-    FVec3 targetOffset   = {0.0f, 1.3f, 0.0f};
+    FVec3     targetOffset   = {0.0f, 1.3f, 0.0f};
     float     stiffness      = 15.0f;
 
     // The renderer's vignette reads PostProcessSettingsComponent; these two
@@ -29,25 +32,20 @@ struct TargetComponent {
     float fov               = 45.0f;
     float targetFov         = 45.0f;
 
-    FVec3 smoothTargetPos     = FVec3::Zero();
-    uint32_t  hasInitSmoothTarget = 0;
+    FVec3    smoothTargetPos     = FVec3::Zero();
+    uint32_t hasInitSmoothTarget = 0;
 };
 
-struct InputSnapshot {
-    Axis2DValue look {};
-    float       wheel      = 0;
-    bool        lookButton = false;
-};
-auto ReadInput(const IActionContext&) -> InputSnapshot;
-// Each rig writes its own CameraComponent; free-cam tagged cameras are skipped.
-// Prefer WorldTransform, with a local Transform fallback. No simulation step,
-// command playback or matrix projection is hidden here. Call between
-// IFramePipeline::AdvanceFrame and FinishFrame (or use the Application layer).
-void Apply(IEntities&, const InputSnapshot&, float dt);
-void Step(IEngine&, float dt);
+// Ensure a main camera has an orbit target during layer setup.
+void Seed(IEntities& entities);
+
 struct Layer {
-    void BeforeRender(IEngine& engine, float dt) {
-        Step(engine, dt);
-    }
+    auto Start(IEngine& engine) -> COM::Result<void>;
+    void BeforeRender(IEngine& engine, float dt);
+    void Stop(IEngine&) noexcept;
+
+  private:
+    ScopedSystem _updateSystem {};
+    Entity       _seededMainCamera {};
 };
 } // namespace ZHLN::CameraRig

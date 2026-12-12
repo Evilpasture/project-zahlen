@@ -86,7 +86,7 @@ template <auto Fn>
                 static_assert(requires { sizeof(Target); }, "COM entry point contracts require complete class pointees.");
                 if constexpr (requires { sizeof(Target); }) {
                     if constexpr (std::is_base_of_v<IObject, Target>) {
-                        HashCombine(hash, InterfaceContractHash<Target>());
+                        HashCombine(hash, ContractHashOf<Target>());
                     }
                 }
             }

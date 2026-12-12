@@ -25,6 +25,7 @@
 #include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
+#include <Zahlen/COM/IActionReader.hpp>
 #include <Zahlen/Input/ActionValues.hpp>
 #include <Zahlen/Input/Input.hpp>
 
@@ -38,7 +39,7 @@ static_assert(std::is_standard_layout_v<ActionID> && std::is_trivially_copyable_
 static_assert(std::is_standard_layout_v<ActionState> && std::is_trivially_copyable_v<ActionState>);
 static_assert(std::is_standard_layout_v<Axis2DValue> && std::is_trivially_copyable_v<Axis2DValue>);
 
-struct IActionContext : COM::IObject {
+struct IActionContext : IActionReader {
     // --- Action-map & binding setup -----------------------------------------
 
     // Creates or updates an action map. Supported node: ActionMapConfig.
@@ -147,6 +148,39 @@ protected:
     ~IActionContext() = default;
 };
 
+inline auto IActionReader::Context() const noexcept -> const IActionContext& {
+    return static_cast<const IActionContext&>(*this);
+}
+
+inline bool IActionReader::HasActionMap(COM::StringView name) const noexcept { return Context().HasActionMap(name); }
+inline bool IActionReader::IsActionMapEnabled(COM::StringView name) const noexcept { return Context().IsActionMapEnabled(name); }
+inline InputRoutingConfig IActionReader::GetRouting() const noexcept { return Context().GetRouting(); }
+inline ActionState IActionReader::Action(ActionID id, PlayerSeat seat) const noexcept { return Context().Action(id, seat); }
+inline bool IActionReader::KeyDown(KeyCode key, PlayerSeat seat) const noexcept { return Context().KeyDown(key, seat); }
+inline bool IActionReader::KeyPressed(KeyCode key, PlayerSeat seat) const noexcept { return Context().KeyPressed(key, seat); }
+inline bool IActionReader::KeyReleased(KeyCode key, PlayerSeat seat) const noexcept { return Context().KeyReleased(key, seat); }
+inline Axis2DValue IActionReader::MousePosition(PlayerSeat seat) const noexcept { return Context().MousePosition(seat); }
+inline Axis2DValue IActionReader::MouseDelta(PlayerSeat seat) const noexcept { return Context().MouseDelta(seat); }
+inline float IActionReader::MouseWheel(PlayerSeat seat) const noexcept { return Context().MouseWheel(seat); }
+inline InputDeviceKind IActionReader::LastActiveDevice(PlayerSeat seat) const noexcept { return Context().LastActiveDevice(seat); }
+inline uint32_t IActionReader::ConnectedGamepadCount() const noexcept { return Context().ConnectedGamepadCount(); }
+inline bool IActionReader::GamepadConnected(GamepadSlot slot) const noexcept { return Context().GamepadConnected(slot); }
+inline bool IActionReader::GamepadButtonDown(GamepadSlot slot, GamepadButton button) const noexcept { return Context().GamepadButtonDown(slot, button); }
+inline float IActionReader::GamepadAxisValue(GamepadSlot slot, GamepadAxis axis) const noexcept { return Context().GamepadAxisValue(slot, axis); }
+inline PlayerSeat IActionReader::GamepadSeat(GamepadSlot slot) const noexcept { return Context().GamepadSeat(slot); }
+inline bool IActionReader::MouseButtonDown(MouseButton button, PlayerSeat seat) const noexcept { return Context().MouseButtonDown(button, seat); }
+inline bool IActionReader::MouseButtonPressed(MouseButton button, PlayerSeat seat) const noexcept { return Context().MouseButtonPressed(button, seat); }
+inline bool IActionReader::MouseButtonReleased(MouseButton button, PlayerSeat seat) const noexcept { return Context().MouseButtonReleased(button, seat); }
+inline KeyModifiers IActionReader::Modifiers(PlayerSeat seat) const noexcept { return Context().Modifiers(seat); }
+inline bool IActionReader::HasModifiers(KeyModifiers required, bool exact, PlayerSeat seat) const noexcept { return Context().HasModifiers(required, exact, seat); }
+inline bool IActionReader::GamepadButtonPressed(GamepadSlot slot, GamepadButton button) const noexcept { return Context().GamepadButtonPressed(slot, button); }
+inline bool IActionReader::GamepadButtonReleased(GamepadSlot slot, GamepadButton button) const noexcept { return Context().GamepadButtonReleased(slot, button); }
+inline StickSample IActionReader::GamepadLeftStick(GamepadSlot slot) const noexcept { return Context().GamepadLeftStick(slot); }
+inline StickSample IActionReader::GamepadRightStick(GamepadSlot slot) const noexcept { return Context().GamepadRightStick(slot); }
+inline float IActionReader::GamepadLeftTrigger(GamepadSlot slot) const noexcept { return Context().GamepadLeftTrigger(slot); }
+inline float IActionReader::GamepadRightTrigger(GamepadSlot slot) const noexcept { return Context().GamepadRightTrigger(slot); }
+inline BindingCaptureStatus IActionReader::CaptureStatus() const noexcept { return Context().CaptureStatus(); }
+
 static_assert(COM::AuditInterfaceABI<IActionContext>(), "IActionContext violates the COM ABI rules.");
 
 } // namespace ZHLN
@@ -158,6 +192,7 @@ struct InterfaceContract<IActionContext> {
     [[nodiscard]] static consteval auto Hash() noexcept -> uint64_t {
         return CombinedContractHash<
             IActionContext,
+            IActionReader,
             IArrayView<char>>();
     }
 };

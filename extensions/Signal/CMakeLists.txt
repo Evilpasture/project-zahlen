@@ -26,6 +26,8 @@ add_library(${TARGET_NAME} STATIC
     WorkerCrashReports.cpp
 )
 
+target_link_libraries(${TARGET_NAME} PUBLIC zahlen_headers)
+
 set_target_properties(${TARGET_NAME} PROPERTIES
     CXX_STANDARD 26
     CXX_STANDARD_REQUIRED ON

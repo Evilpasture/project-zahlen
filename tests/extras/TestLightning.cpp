@@ -4,7 +4,7 @@
 #include "helpers/TestScene.hpp"
 #include <VFX/Lightning.hpp>
 #include <Zahlen/COM/IEntities.hpp>
-#include <Toolkit/Graphics/MeshUpload.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
 #include <Zahlen/COM/IFramePipeline.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/Engine/Components.hpp>
@@ -81,7 +81,7 @@ struct LightningHostSuite {
             ExpectTrue(host.BeforeRender(*engine.Get(), 0).has_value());
             // The bolt's buffers live on the component; nothing to re-register.
             ExpectTrue(entities.Get<Components::MeshComponent>(*bolt)->buffers.Valid());
-            ExpectTrue(engine->RecreateGraphicsDevice().HasValue());
+            ExpectTrue(engine->Graphics()->RecreateGraphicsDevice().HasValue());
             ExpectTrue(host.BeforeRender(*engine.Get(), 0).has_value());
             ExpectTrue(gfx.GetMaterial(binding.materialAsset).HasValue());
             ExpectEq(entities.Get<Lightning::BoltState>(*bolt)->visibleVertices, state.visibleVertices);

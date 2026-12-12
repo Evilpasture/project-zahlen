@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "TestsFramework.hpp"
+#include <Zahlen/COM/IGraphicsDevice.hpp>
 #include "helpers/TestScene.hpp"
 #include <VFX/CombatFX.hpp>
 #include <Zahlen/COM/IEntities.hpp>
@@ -208,9 +209,9 @@ struct CombatFXTestSuite {
             Test::ExpectTrue(first.Update(*engine.Get(), .25f).has_value());
             Test::ExpectEq(first.TracerCount(), size_t(1));
             Test::ExpectEq(first.RingCount(), size_t(0));
-            const auto generation = engine->DeviceGeneration();
-            Test::ExpectTrue(engine->RecreateGraphicsDevice().HasValue());
-            Test::ExpectTrue(engine->DeviceGeneration() > generation);
+            const auto generation = engine->Graphics()->DeviceGeneration();
+            Test::ExpectTrue(engine->Graphics()->RecreateGraphicsDevice().HasValue());
+            Test::ExpectTrue(engine->Graphics()->DeviceGeneration() > generation);
             Test::ExpectTrue(first.Init(*engine.Get()).has_value());
             Test::ExpectTrue(engine->Entities()->Get<Components::DecalComponent>(decals[0])->albedoMap != TextureID {});
             first.Clear();

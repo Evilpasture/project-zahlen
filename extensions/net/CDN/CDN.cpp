@@ -151,16 +151,12 @@ auto Manager::Create(const Config& config) -> std::expected<Manager, Error> {
     return Manager(std::move(*base), std::move(cache), std::move(fetcher));
 }
 
-auto Manager::RequestAsset(std::string_view relativePath, ValidatorFn validator) -> std::optional<ZHLN::Remote::FetchID> {
+auto Manager::RequestAsset(std::string_view relativePath, ValidatorFn validator) -> ZHLN::Remote::FetchID {
     auto url = GetURL(relativePath);
     if (!url || m_fetcher == nullptr) {
-        return std::nullopt;
+        return {};
     }
-    const ZHLN::Remote::FetchID handle = m_fetcher->Request(*url, validator);
-    if (!handle.IsValid()) {
-        return std::nullopt;
-    }
-    return handle;
+    return m_fetcher->Request(*url, validator); // invalid FetchID on failure
 }
 
 auto Manager::Poll(ZHLN::Remote::FetchID handle)

@@ -125,7 +125,7 @@ struct ProceduralAnimationTestSuite {
 
             const auto actor = entities.Spawn(
                 ZHLN::Components::TransformComponent {.position = {0.0f, 0.0f, 0.0f}, .rotation = Quat::Identity(), .scale = FVec3::One()},
-                ([&]{ ZHLN::Character::MovementComponent m{}; m.speed = 3.0f; m.inputZ = 1.0f; m.isGrounded = true; return m; }()),
+                ([&]{ ZHLN::Character::MovementComponent m{}; m.speed = 3.0f; m.inputZ = 1.0f; return m; }()),
                 ZHLN::Animation::AnimatorComponent {.prefabAsset = kRigAsset, .currentTrackIdx = 0, .currentLoop = true},
                 ZHLN::RigBoneMap {},
                 ZHLN::ProceduralLocomotionComponent {},

@@ -4,7 +4,9 @@
 
 Link `zahlen_character_controller` (`Zahlen::CharacterController`) and include
 `<CharacterController/CharacterController.hpp>`. Register `Character::Layer` on
-your `App`, or call `Character::Step` before `IFramePipeline::AdvanceFrame`.
+your `App`. It installs focused `PrePhysics` systems with typed component
+queries and `ActionReader`; movement policy is computed before the engine's
+fixed-step character motor runs. There is no per-frame `IEntities` Step path.
 
 The engine runs every fixed motor substep. Your host interprets input and sets
 camera-relative movement, sprint and recovery speed, jump requests, yaw, and
@@ -16,9 +18,14 @@ the motor leaves facing alone.
 To attach a character controller, create a body with
 `ISimulation::CreateCharacter`, attach `CharacterBodyComponent` and
 `TransformComponent` to the entity, and call `Character::Attach(entities, entity)`.
-`Attach` does not replace or retire the physics body. `Character::Detach`
-removes the host's `Movement`, `Input`, `HostCharacter`, and motor/state
-components, while normal scene or entity cleanup retires the physics body.
+`Attach` does not replace or retire the physics body, and it preserves an
+ existing `CharacterMotorComponent` instead of resetting it: gravity,
+ acceleration, deceleration and jump speed are the motor's own
+ configuration, tuned directly on that component (the intent layer's
+ `MovementComponent` carries only gait speed/sprint tuning, timers and
+ facing smoothing). `Character::Detach` removes the host's `Movement`,
+ `Input`, `HostCharacter`, and motor/state components, while normal scene
+ or entity cleanup retires the physics body.
 
 ```cpp
 // After creating player and attaching its Physics and Transform components:
@@ -42,12 +49,18 @@ app.AddLayer(Character::Layer {}).AddLayer(CameraRig::Layer {});
   request rather than buffering it for landing.
 - Free-camera mode suppresses movement and jumping while regular deceleration
   still runs. Movement direction uses the previous resolved main-camera yaw.
-- Prop pushing runs as host logic using `ISimulation` overlap and body queries.
-  It ignores self and static bodies, queues impulses away from the character
-  with no downward component, and scales impulse strength by elapsed frame time.
+- Prop pushing is a separate `PrePhysics` system with read-only controller/body
+  queries and a scoped `ISimulation` capability. It ignores self and static
+  bodies, applies impulses away from the character with no downward component,
+  and scales impulse strength by elapsed frame time.
 
 Use only one movement driver per character. The dynamic-component path rejects
 native typed `Movement` components.
+
+`Interaction::Layer` uses the same `Start` / `ScopedSystem` pattern for its
+door/button movement systems, and `Net::Layer` registers the replication
+interpolation system in the Update graph. The remaining host-driven layers and
+their blockers are tracked in `todo/ecs_signature_migration.md`.
 
 ## Animator controls
 

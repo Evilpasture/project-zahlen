@@ -35,7 +35,7 @@ if(APPLE)
 endif()
 
 
-project(zahlen VERSION 0.9.0 LANGUAGES C CXX ASM)
+project(zahlen VERSION 0.10.0 LANGUAGES C CXX ASM)
 
 option(ZHLN_INSTALL_TOOLCHAIN_PACKAGES "Install independently consumable toolchain packages" OFF)
 
@@ -470,10 +470,19 @@ endif()
 string(STRIP "${ZHLN_REPORTED_FLAGS}" COMPILER_FLAGS_LIST)
 string(REGEX REPLACE " +" " " COMPILER_FLAGS_LIST "${COMPILER_FLAGS_LIST}")
 
+# Header-only engine vocabulary (math, GUI PODs, error types, reflection):
+# the include root and the no-exceptions/no-RTTI dialect, with no DSO link.
+# Targets that only need those headers link this instead of zahlen_engine.
+add_library(zahlen_headers INTERFACE)
+target_include_directories(zahlen_headers INTERFACE ${PROJECT_SOURCE_DIR}/include)
+target_compile_options(zahlen_headers INTERFACE $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions -fno-rtti>)
+
 add_library(zahlen_engine SHARED)
 
 add_subdirectory(src/core)
 add_subdirectory(src/engine)
+
+target_link_libraries(zahlen_engine PUBLIC zahlen_headers)
 
 if(ZHLN_BUILD_RENDER)
     include(ShaderCompilation)
@@ -689,7 +698,6 @@ if(WIN32)
 endif()
 
 include(PluginTarget)
-add_subdirectory(toolkit)
 add_subdirectory(extensions/Signal)
 add_subdirectory(extensions/CommandLine)
 # Screenshot encoding and its optional COM plugin are available even in a core-only build.

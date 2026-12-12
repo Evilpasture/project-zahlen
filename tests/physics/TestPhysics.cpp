@@ -114,8 +114,8 @@ struct PhysicsTestSuite {
             ZHLN::Test::ExpectTrue(pos.Value().y > 0.40 && pos.Value().y < 0.65);
 
             const auto state = sim.BodyState(box.Value());
-            ZHLN::Test::ExpectTrue(state.HasValue());
-            ZHLN::Test::ExpectTrue(std::abs(static_cast<double>(state.Value().currentPosition.y) - pos.Value().y) < 1e-4);
+            ZHLN::Test::ExpectTrue(state.valid);
+            ZHLN::Test::ExpectTrue(std::abs(static_cast<double>(state.currentPosition.y) - pos.Value().y) < 1e-4);
             return {};
         }
 
@@ -148,9 +148,9 @@ struct PhysicsTestSuite {
             sim.SetPose(kinematic.Value(), DVec3 {3.0, 5.0, -2.0}, targetRot);
             sim.Step(1.0f / 60.0f);
             const auto kinState = sim.BodyState(kinematic.Value());
-            ZHLN::Test::ExpectTrue(kinState.HasValue() && std::abs(kinState.Value().currentPosition.x - 3.0f) < 0.1f);
-            if (kinState.HasValue()) {
-                const ZHLN::Quat actualRot {kinState.Value().currentRotation};
+            ZHLN::Test::ExpectTrue(kinState.valid && std::abs(kinState.currentPosition.x - 3.0f) < 0.1f);
+            if (kinState.valid) {
+                const ZHLN::Quat actualRot {kinState.currentRotation};
                 const float      alignment = std::abs(actualRot.x * targetRot.x + actualRot.y * targetRot.y +
                                                       actualRot.z * targetRot.z + actualRot.w * targetRot.w);
                 ZHLN::Test::ExpectTrue(alignment > 0.999f);

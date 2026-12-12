@@ -18,17 +18,22 @@
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IWindowHost.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
-#include <Zahlen/ConfigCli.hpp>
+#include <App/ConfigCli.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Toolkit/SceneSpawn/SceneSpawn.hpp>
+#include <Zahlen/COM/ISceneResourceCache.hpp>
+#include <Zahlen/Physics/PhysicsValues.hpp>
+#include <Zahlen/Render/ResourceScope.hpp>
+#include "PrimitiveEntity.hpp"
 #include <Zahlen/Engine/Clock.hpp>
 #include <FileSystem/Paths.hpp>
 #include <UI/GUI.hpp>
 #include <UI/HostUI.hpp>
-#include <Zahlen/HostAssets.hpp>
+#include <App/HostAssets.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
@@ -145,20 +150,18 @@ struct InspectorState {
         } else {
             ents.Patch<ZHLN::Components::TransformComponent>(orbitPivot, [&](auto& t) { t.position = center; });
         }
-        const auto camOpt = ents.SingletonEntity<ZHLN::Components::MainCameraTagComponent>();
-        const ZHLN::Entity cam = camOpt.HasValue() ? camOpt.Value() : ZHLN::Entity{};
-        if (cam != ZHLN::Entity {}) {
+        if (const ZHLN::Entity cam = ents.UniqueEntity<ZHLN::Components::MainCameraTagComponent>()) {
             ZHLN::CameraRig::TargetComponent rig {};
             rig.target         = orbitPivot;
             rig.targetOffset   = ZHLN::FVec3::Zero();
             rig.distance       = std::max(radius * 2.4f, 1.5f);
             rig.targetDistance = rig.distance;
-            ents.Attach(camOpt.Value(), rig);
+            ents.Attach(cam, rig);
         }
 
         document       = std::move(*doc);
         asset          = std::move(*uploaded);
-        lastGeneration = engine->DeviceGeneration();
+        lastGeneration = engine->Graphics()->DeviceGeneration();
         status         = std::string(path);
         ZHLN::Log(engine->Logger(), "Loaded '{}' ({} entity/ies).", path, spawned.size());
     }
@@ -221,9 +224,9 @@ auto main(int argc, char* argv[]) -> int {
         return EXIT_FAILURE;
     }
 
-    const ZHLN::WindowID primary = engine->PrimaryWindow();
+    const ZHLN::WindowID primary = engine->WindowHost()->PrimaryWindow();
     if (!engineConfig.headless) {
-        engine->FocusWindow(primary);
+        engine->WindowHost()->FocusWindow(primary);
     }
 
     ZHLN::HostUI hostUI(*engine);
@@ -243,11 +246,12 @@ auto main(int argc, char* argv[]) -> int {
 
     // Default studio sun + floor so any dropped model reads immediately.
     (void)ZHLN::Assets::EnsureSceneResourceCache(*engine);
-    ZHLN::SceneSpawner spawner(*engine);
-    spawner.Visual(
-        ZHLN::PrimitiveRecipe::Plane(24.0f), {},
-        ZHLN::MaterialConfig::Basic(ZHLN::FVec4 {0.22f, 0.24f, 0.28f, 1.0f})
-    );
+    auto cacheRef = engine->Services()->Query<ZHLN::ISceneResourceCache>();
+    auto* cache = cacheRef.Get();
+    ZHLN::ResourceScope fallbackResources(*engine->Graphics());
+    (void)ZHLN::Samples::ComposePrimitive(
+        *engine, cache, fallbackResources, ZHLN::PrimitiveRecipe::Plane(24.0f), {},
+        ZHLN::MaterialConfig::Basic(ZHLN::FVec4 {0.22f, 0.24f, 0.28f, 1.0f}));
     engine->Entities()->Spawn(
         ZHLN::Components::SunTagComponent {},
         ZHLN::Components::LightComponent {
@@ -262,13 +266,18 @@ auto main(int argc, char* argv[]) -> int {
     InspectorState state {
         .engine         = engine.Get(),
         .files          = hostAssets->Files(),
-        .lastGeneration = engine->DeviceGeneration(),
+        .lastGeneration = engine->Graphics()->DeviceGeneration(),
     };
-    engine->SetFileDropCallback(primary, &OnFileDrop, &state);
+    engine->WindowHost()->SetFileDropCallback(primary, &OnFileDrop, &state);
     if (!initialModel.empty()) {
         state.LoadPath(initialModel);
     }
 
+    ZHLN::CameraRig::Layer cameraRigLayer {};
+    if (const auto started = cameraRigLayer.Start(*engine); !started.HasValue()) {
+        ZHLN::Log<ZHLN::LogSeverity::Error>("Failed to register camera rig system.");
+        return EXIT_FAILURE;
+    }
     ZHLN::Clock clock({.maxDeltaTime = 0.05f});
     while (engine->IsRunning()) {
         const float dt = clock.Tick();
@@ -284,17 +293,16 @@ auto main(int argc, char* argv[]) -> int {
             state.pendingDrop.clear();
             state.LoadPath(dropped);
         }
-        if (state.document && engine->DeviceGeneration() != state.lastGeneration) {
+        if (state.document && engine->Graphics()->DeviceGeneration() != state.lastGeneration) {
             if (ZHLN::GLTF::RebuildGPUResources(*engine, *state.document, state.asset)) {
-                state.lastGeneration = engine->DeviceGeneration();
+                state.lastGeneration = engine->Graphics()->DeviceGeneration();
             }
         }
 
         ZHLN::Animation::Step(*engine, state.animCtx, dt);
-        ZHLN::CameraRig::Step(*engine, dt);
 
         if (!engineConfig.headless) {
-            const ZHLN::Extent2D extent = engine->WindowExtent(primary);
+            const ZHLN::Extent2D extent = engine->WindowHost()->WindowExtent(primary);
             if (extent.width > 0 && extent.height > 0) {
                 hostUI.BeginFrame();
                 const auto uiInput = hostUI.ConsumeInput(dt, primary);
@@ -304,15 +312,18 @@ auto main(int argc, char* argv[]) -> int {
             }
         }
 
+        cameraRigLayer.BeforeRender(*engine, dt);
         const auto result = engine->Tick(dt);
         if (!result.HasValue()) {
             ZHLN::Log<ZHLN::LogSeverity::Error>("frame failed: {}", result.Error());
+            cameraRigLayer.Stop(*engine);
             state.ClearModel();
             return EXIT_FAILURE;
         }
     }
 
-    engine->SetFileDropCallback(primary, nullptr, nullptr);
+    cameraRigLayer.Stop(*engine);
+    engine->WindowHost()->SetFileDropCallback(primary, nullptr, nullptr);
     state.ClearModel();
     return EXIT_SUCCESS;
 }

@@ -44,9 +44,8 @@ struct GISettings {
 
     // Runtime RCAS dial forwarded to BlitPushConstants.rcasSharpness. 0.0 turns
     // sharpening off; positive values are AMD's exp2(-stops) sharpness, 0.2
-    // stops being the default. Deliberately absent from the quality signature
-    // in <Zahlen/QualityPresets.hpp>: this is a subjective look control, not a
-    // quality tier, so retuning it never changes preset detection.
+    // stops being the default. Subjective look control; not part of rendering
+    // quality tiers, so retuning it never changes preset detection.
     float                rcasSharpness = 0.8705505632961241f; // exp2(-0.2)
 
     auto operator==(const GISettings&) const noexcept -> bool = default;
@@ -90,9 +89,8 @@ struct EnvironmentSettings {
     auto operator==(const EnvironmentSettings&) const noexcept -> bool = default;
 };
 
-// Dumb data. How these values are *chosen* -- presets, tier detection,
-// performance governing -- is application policy and lives in
-// <Zahlen/QualityPresets.hpp> in the app layer, not here.
+// Plain configuration state. How these values are *chosen* -- presets, tier
+// detection, performance governing -- is application policy, not engine policy.
 struct GraphicsSettings {
     QualityLevel        qualityPreset = QualityLevel::Custom;
     GISettings          post;

@@ -10,6 +10,7 @@
 #include "InputContext.hpp"
 #include "KernelSession.hpp"
 #include "Platform.hpp"
+#include "PrimaryCamera.hpp"
 #include "RenderSystem.hpp"
 #include "SceneCleanupSystem.hpp"
 #include "SystemWiring.hpp"
@@ -110,6 +111,8 @@ struct EngineImpl {
 
     std::unique_ptr<SimServices>    simServices;
     std::unique_ptr<RenderServices> renderServices;
+    std::unique_ptr<SimGraph>       prePhysicsGraph;
+    std::unique_ptr<SimGraph>       fixedStepGraph;
     std::unique_ptr<SimGraph>       updateGraph;
     std::unique_ptr<RenderGraph>    renderGraph;
 
@@ -144,10 +147,10 @@ void Engine::TraceDiagnostics() const noexcept {
 
     writeSection("CAMERA DEEP");
     auto&      world   = *_impl->world;
-    const auto camComp = world.GetRegistry().GetSingleton<Components::CameraComponent>();
+    const auto primary = ResolvePrimaryCamera(world.GetRegistry());
 
-    if (camComp) {
-        const Camera& cam     = camComp->camera;
+    if (primary) {
+        const Camera& cam     = primary->component->camera;
         auto          cam_pos = ZHLN::Format("  Position:  ({}, {}, {})\n", cam.position.x, cam.position.y, cam.position.z);
         auto          cam_dir = ZHLN::Format("  Direction: Yaw: {}, Pitch: {}\n", cam.yaw.value, cam.pitch.value);
         Diagnostics::WriteDiagnosticError(cam_pos.string_view());
@@ -158,8 +161,8 @@ void Engine::TraceDiagnostics() const noexcept {
 
     Frustum    f {};
     const bool frozen = CullingStatsSnapshot().FreezeFrustum;
-    if (camComp) {
-        f.Update(frozen ? camComp->frozenViewProj : camComp->unjitteredViewProj);
+    if (primary) {
+        f.Update(frozen ? _impl->world->FrozenViewProj() : primary->component->unjitteredViewProj);
     }
     auto        frust_hdr = ZHLN::Format("\n{}--- FRUSTUM PLANE EQUATIONS (SIMD DECODED) ---{}\n", Color::Cyan, Color::Reset);
     const char* names[]   = {"Left  ", "Right ", "Top   ", "Bottom", "Near  ", "Far   "};
@@ -282,6 +285,8 @@ Engine::~Engine() {
         ReleaseSceneContents();
     }
 
+    _impl->prePhysicsGraph.reset();
+    _impl->fixedStepGraph.reset();
     _impl->updateGraph.reset();
     _impl->renderGraph.reset();
     _impl->extensions.Clear();
@@ -437,6 +442,8 @@ void Engine::InitializeSystemGraphs() {
         .visibility    = _impl->world->VisibilityForServices(),
     });
 
+    _impl->prePhysicsGraph   = std::make_unique<SimGraph>(_impl->world->GetRegistry(), *_impl->simServices, &MarkPendingDestroy);
+    _impl->fixedStepGraph    = std::make_unique<SimGraph>(_impl->world->GetRegistry(), *_impl->simServices, &MarkPendingDestroy);
     _impl->updateGraph       = std::make_unique<SimGraph>(_impl->world->GetRegistry(), *_impl->simServices, &MarkPendingDestroy);
     _impl->renderGraph       = std::make_unique<RenderGraph>(_impl->world->GetRegistry(), *_impl->renderServices, &MarkPendingDestroy);
     BuildSystemGraphs(*this);
@@ -461,6 +468,14 @@ void Engine::ResetWorkerScratch() noexcept {
     }
 }
 
+
+auto Engine::GetPrePhysicsGraph() -> SimGraph& {
+    return *_impl->prePhysicsGraph;
+}
+
+auto Engine::GetFixedStepGraph() -> SimGraph& {
+    return *_impl->fixedStepGraph;
+}
 
 auto Engine::GetUpdateGraph() -> SimGraph& {
     return *_impl->updateGraph;
@@ -492,6 +507,12 @@ void Engine::ReleaseSceneContents() {
     _impl->world->GetEventBus().ClearEvents();
     ResetCullingStats();
     SetPhysicsDrawMode(0);
+    if (_impl->prePhysicsGraph != nullptr) {
+        _impl->prePhysicsGraph->ResetLocals();
+    }
+    if (_impl->fixedStepGraph != nullptr) {
+        _impl->fixedStepGraph->ResetLocals();
+    }
     if (_impl->updateGraph != nullptr) {
         _impl->updateGraph->ResetLocals();
     }

@@ -197,7 +197,7 @@ set_target_properties(${TARGET_NAME} PROPERTIES
 # from the build-only src/ root, so a consumer needs the public include path and
 # nothing else. zahlen_socket is public because HTTP.hpp names Socket types.
 target_link_libraries(${TARGET_NAME} PUBLIC
-    zahlen_engine
+    zahlen_headers
     zahlen_socket
 )
 

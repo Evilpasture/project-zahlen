@@ -17,14 +17,17 @@
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
-#include <Zahlen/ConfigCli.hpp>
+#include <App/ConfigCli.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Engine/Clock.hpp>
-#include <Zahlen/HostAssets.hpp>
+#include <Zahlen/ECS/ScopedSystem.hpp>
+#include <Zahlen/ECS/Systems.hpp>
+#include <App/HostAssets.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Camera.hpp>
@@ -43,6 +46,7 @@
 #include <cstdlib>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -92,7 +96,7 @@ auto main(int argc, char* argv[]) -> int {
     }
 
     if (!engineConfig.headless) {
-        engine->FocusWindow(engine->PrimaryWindow());
+        engine->WindowHost()->FocusWindow(engine->WindowHost()->PrimaryWindow());
     }
 
     ZHLN::CDN::Config config {
@@ -143,6 +147,25 @@ auto main(int argc, char* argv[]) -> int {
     ZHLN::FreeCam::Attach(*engine->Entities(), moveSpeed);
     ZHLN::Log(engine->Logger(), "Bounds centre ({:.1f}, {:.1f}, {:.1f}), radius {:.1f} m.", center.x, center.y, center.z, radius);
 
+    // FreeCam is a signature-driven Render-graph system now: register it once
+    // and keep the guard alive until after the last frame. Seed() is the only
+    // host-side camera operation left (it attaches the boot camera's tag).
+    ZHLN::ScopedSystem freeCamSystem {};
+    {
+        auto* scheduler = engine->Scheduler();
+        if (scheduler == nullptr) {
+            ZHLN::Log<ZHLN::LogSeverity::Error>("Engine scheduler unavailable.");
+            return EXIT_FAILURE;
+        }
+        auto registered = ZHLN::AddSystem<&ZHLN::FreeCam::UpdateSystem>(
+            *scheduler, ZHLN::System::Stage::Render, ZHLN::System::Placement::Before, "CameraSystem");
+        if (!registered.has_value()) {
+            ZHLN::Log<ZHLN::LogSeverity::Error>("Failed to register the free-camera system.");
+            return EXIT_FAILURE;
+        }
+        freeCamSystem = std::move(registered.value());
+    }
+
     {
         auto& entities = *engine->Entities();
         ZHLN::GraphicsSettings gfx      = engine->Graphics()->Settings();
@@ -167,7 +190,7 @@ auto main(int argc, char* argv[]) -> int {
             }
         );
 
-        const ZHLN::Entity camera = entities.SingletonEntity<ZHLN::Components::MainCameraTagComponent>().ValueOr(ZHLN::Entity {});
+        const ZHLN::Entity camera = entities.UniqueEntity<ZHLN::Components::MainCameraTagComponent>();
         if (camera != ZHLN::Entity {}) {
             const FVec3 eye   = center + FVec3(radius * 0.9f, std::max(radius * 0.35f, 8.0f), radius * 0.9f);
             const FVec3 dir   = (center - eye).Normalized();
@@ -184,7 +207,7 @@ auto main(int argc, char* argv[]) -> int {
     }
 
     ZHLN::Animation::Context animCtx {};
-    uint64_t lastGeneration = engine->DeviceGeneration();
+    uint64_t lastGeneration = engine->Graphics()->DeviceGeneration();
     ZHLN::Clock clock({.maxDeltaTime = 0.05f});
     while (engine->IsRunning()) {
         ZHLN::CheckForCrashes(crashState, engine.Get());
@@ -193,14 +216,14 @@ auto main(int argc, char* argv[]) -> int {
             engine->RequestClose();
             break;
         }
-        if (engine->DeviceGeneration() != lastGeneration) {
+        if (engine->Graphics()->DeviceGeneration() != lastGeneration) {
             if (ZHLN::GLTF::RebuildGPUResources(*engine, *doc, *asset)) {
-                lastGeneration = engine->DeviceGeneration();
+                lastGeneration = engine->Graphics()->DeviceGeneration();
             }
         }
         const float dt = clock.Tick();
         ZHLN::Animation::Step(*engine, animCtx, dt);
-        ZHLN::FreeCam::Step(*engine, dt);
+        ZHLN::FreeCam::Seed(*engine->Entities());
 
         const auto result = engine->Tick(dt);
         if (!result.HasValue()) {

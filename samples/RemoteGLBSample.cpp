@@ -101,13 +101,18 @@
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IWindowHost.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
-#include <Zahlen/ConfigCli.hpp>
+#include <App/ConfigCli.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Toolkit/SceneSpawn/SceneSpawn.hpp>
+#include <Zahlen/COM/ISceneResourceCache.hpp>
+#include <Zahlen/Physics/PhysicsValues.hpp>
+#include <Zahlen/Render/ResourceScope.hpp>
+#include "PrimitiveEntity.hpp"
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Engine/Clock.hpp>
 #include <UI/GUI.hpp>
@@ -115,7 +120,7 @@
 #ifdef ZHLN_HAS_FONTS
 #include <Fonts/Fonts.hpp>
 #endif
-#include <Zahlen/HostAssets.hpp>
+#include <App/HostAssets.hpp>
 #include <Zahlen/Input/Input.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Angles.hpp>
@@ -125,7 +130,7 @@
 #include <Zahlen/Math/Transform.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
-#include <Zahlen/QualityPresets.hpp>
+#include <App/QualityPresets.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <Zahlen/Render/Info.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
@@ -542,6 +547,7 @@ struct Studio {
     ZHLN::Entity fill {};
     ZHLN::Entity rim {};
     ZHLN::Entity floor {};
+    ZHLN::ResourceScope fallbackResources {};
     bool         floorOn  = true;
     bool         ssrOn    = true;
     bool         subjectOn = true;
@@ -637,18 +643,13 @@ void BuildStudio(ZHLN::IEngine& engine, Studio& studio, const Subject& subject) 
     //     gets white.
     //   * its own roughness and metallic are hardcoded (0.35 / 0.15) unless a
     //     material override arrives, which is what a finish this glossy needs.
-    (void)ZHLN::Assets::EnsureSceneResourceCache(engine);
-    studio.floor = ZHLN::SceneSpawner(engine).Visual(
+    studio.fallbackResources.Reset(*engine.Graphics());
+    auto cacheRef = engine.Services()->Query<ZHLN::ISceneResourceCache>();
+    auto* cache = cacheRef.Get();
+    studio.floor = ZHLN::Samples::ComposePrimitive(
+        engine, cache, studio.fallbackResources,
         ZHLN::PrimitiveRecipe::Plane(radius * kFloorExtent),
-        {
-            .pose = {
-                .position = {
-                    static_cast<double>(center.x),
-                    static_cast<double>(subject.boundsMin.y),
-                    static_cast<double>(center.z),
-                },
-            },
-        },
+        ZHLN::Physics::Pose {.position = {static_cast<double>(center.x), static_cast<double>(subject.boundsMin.y), static_cast<double>(center.z)}},
         ZHLN::MaterialConfig {
             .baseColor = {kFloorColor.x, kFloorColor.y, kFloorColor.z, kFloorColor.w},
             .metallic  = 0.0f,
@@ -889,7 +890,7 @@ void UpdateOrbit(OrbitCamera& orbit, const ZHLN::IActionContext& input, float dt
 }
 
 void ApplyOrbit(ZHLN::IEngine& engine, const OrbitCamera& orbit, const Subject& subject) {
-    if (const auto _cam = engine.Entities()->SingletonEntity<ZHLN::Components::MainCameraTagComponent>(); _cam.HasValue()) engine.Entities()->Patch<ZHLN::Components::CameraComponent>(_cam.Value(), [&](auto& cameraComp) {
+    if (const ZHLN::Entity _cam = engine.Entities()->UniqueEntity<ZHLN::Components::MainCameraTagComponent>()) engine.Entities()->Patch<ZHLN::Components::CameraComponent>(_cam, [&](auto& cameraComp) {
         ZHLN::Camera& camera = cameraComp.camera;
         camera.position      = orbit.target - (OrbitDirection(orbit.yaw, orbit.pitch) * orbit.distance);
         camera.yaw           = ZHLN::DegF{orbit.yaw};
@@ -1348,7 +1349,7 @@ auto main(int argc, char* argv[]) -> int {
     }
 
     if (!engineConfig.headless) {
-        engine->FocusWindow(engine->PrimaryWindow());
+        engine->WindowHost()->FocusWindow(engine->WindowHost()->PrimaryWindow());
     }
 
 #if defined(ZHLN_HAS_FONTS)
@@ -1393,7 +1394,7 @@ auto main(int argc, char* argv[]) -> int {
     // one. The model rebuilds itself through the importer's subscription; the
     // studio and the settings are this callback's job.
     uint64_t lostToken = 0;
-    if (auto t = engine->AddDeviceLostCallback(+[](void* u) noexcept { static_cast<SampleState*>(u)->rebuildDue = true; }, &state); t.HasValue()) { lostToken = t.Value(); }
+    if (auto t = engine->Graphics()->AddDeviceLostCallback(+[](void* u) noexcept { static_cast<SampleState*>(u)->rebuildDue = true; }, &state); t.HasValue()) { lostToken = t.Value(); }
 
     // Settings first, so the backdrop and the grade are already right while the
     // download runs; the subject-relative fields are written again, with the
@@ -1468,7 +1469,7 @@ auto main(int argc, char* argv[]) -> int {
         ZHLN::Animation::Step(*engine, animCtx, state.dt);
         if (!engineConfig.headless) {
             state.hostUI->BeginFrame();
-            const auto ext = engine->WindowExtent(engine->PrimaryWindow());
+            const auto ext = engine->WindowHost()->WindowExtent(engine->WindowHost()->PrimaryWindow());
             if (ext.width > 0 && ext.height > 0) DrawHUD(*engine, state);
         }
         const auto result = engine->Tick(state.dt);
@@ -1488,7 +1489,7 @@ auto main(int argc, char* argv[]) -> int {
     // below, asks them to retire and joins them. A transfer already inside
     // libcurl runs to its own timeout, which is the one thing that can delay
     // shutdown either way.
-    engine->RemoveDeviceLostCallback(lostToken);
+    engine->Graphics()->RemoveDeviceLostCallback(lostToken);
     ClearSubject(*engine, state.subject);
     state.catalog.worker.request_stop();
     if (state.catalog.worker.joinable()) {

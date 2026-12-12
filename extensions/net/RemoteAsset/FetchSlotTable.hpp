@@ -9,7 +9,6 @@
 #include <atomic>
 #include <cstdint>
 #include <mutex>
-#include <optional>
 
 namespace ZHLN::Remote {
 
@@ -40,9 +39,11 @@ class FetchSlotTable {
 
     FetchSlotTable() = default;
 
-    auto Allocate(FetchJob* job) -> std::optional<FetchID> {
+    // Invalid FetchID (generation 0) when no slot is free: FetchID already
+    // carries its own sentinel, so no optional wrapper.
+    auto Allocate(FetchJob* job) -> FetchID {
         if (job == nullptr) {
-            return std::nullopt;
+            return {};
         }
         const std::lock_guard<std::mutex> lock(m_mutex);
         for (uint32_t i = 0; i < kMaxSlots; ++i) {
@@ -56,7 +57,7 @@ class FetchSlotTable {
             const uint32_t generation = slot.generation.load(std::memory_order::relaxed);
             return FetchID {.slotIndex = i, .generation = generation};
         }
-        return std::nullopt;
+        return {};
     }
 
     // Returns the job with an extra Retain. Caller must Release. Null if the

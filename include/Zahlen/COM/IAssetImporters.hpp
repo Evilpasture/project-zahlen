@@ -14,10 +14,10 @@
 // loaded, and how bytes are found is decided by which provider the host mounts
 // -- so the registry moves to the host with them.
 //
-// The implementation is `ZHLN::Host::HostAssets`, header-only, and lives with
-// the host (app/include/Zahlen/HostAssets.hpp): one object is both this registry
-// and the provider above it. It dispatches on the format token and hands the
-// plugin the provider, the asset library (prefabs out) and the graphics device.
+// Interface definition only. The concrete registry is supplied by the host
+// environment: one host object is typically both this registry and the
+// provider above it. It dispatches on the format token and hands the plugin
+// the provider, the asset library (prefabs out) and the graphics device.
 
 #include <Zahlen/COM/AssetImportError.hpp>
 #include <Zahlen/COM/IAssetImporter.hpp>

@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <FallbackScene/FallbackScene.hpp>
-#include <Toolkit/Graphics/ResourceScope.hpp>
+#include <Zahlen/Render/ResourceScope.hpp>
 #include <Terrain/Terrain.hpp>
 #include <VFX/CombatFX.hpp>
 #include <VFX/Explosion.hpp>
 #include <VFX/Lightning.hpp>
 #include <UI/HostUI.hpp>
-#include <Zahlen/AppOutcome.hpp>
+#include <App/AppOutcome.hpp>
 #include <Zahlen/Core/COM/Types.hpp>
 #include <cmath>
 #include <format>

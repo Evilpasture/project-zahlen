@@ -128,10 +128,9 @@ struct DecalTestSuite {
                 return std::unexpected(DecalTestError::EngineInitFailed);
             }
 
-            // The target camera rig is an extras module; install it so the
-            // defensive rig state below can be written and the rig's frame
-            // step runs every tick.
-            ZHLN::Test::Headless::InstallTargetCameraRig(*engine);
+            // The target camera rig is an extras layer; install its scheduled
+            // system so the defensive rig state below is driven each frame.
+            [[maybe_unused]] auto cameraLayer = ZHLN::Test::Headless::InstallTargetCameraRig(*engine);
 
             auto& reg = *engine->Entities();
             auto& rc = *engine->Graphics();

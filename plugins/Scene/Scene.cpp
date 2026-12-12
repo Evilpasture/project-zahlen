@@ -9,9 +9,12 @@
 #include <Zahlen/Core/Defer.hpp>
 #include <Zahlen/Core/Reflection/Enums.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Toolkit/Graphics/ResourceScope.hpp>
-#include <Toolkit/SceneSpawn/SceneSpawn.hpp>
+#include <Zahlen/Render/ResourceScope.hpp>
 #include <Zahlen/COM/ISceneResourceCache.hpp>
+#include <Zahlen/Physics/PhysicsShapes.hpp>
+#include <Zahlen/Render/GeometryPrimitives.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
+#include <Zahlen/Render/RenderComponents.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Camera.hpp>
@@ -20,6 +23,7 @@
 #include <array>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace ZHLN::Scene {
 
@@ -75,6 +79,16 @@ struct EntitySpawnSlices {
     };
 }
 
+[[nodiscard]] auto SameMaterialConfig(const MaterialConfig& a, const MaterialConfig& b) noexcept -> bool {
+    return a.baseColor.x == b.baseColor.x && a.baseColor.y == b.baseColor.y && a.baseColor.z == b.baseColor.z &&
+           a.baseColor.w == b.baseColor.w && a.emissive.x == b.emissive.x && a.emissive.y == b.emissive.y &&
+           a.emissive.z == b.emissive.z && a.metallic == b.metallic && a.roughness == b.roughness &&
+           a.normalScale == b.normalScale && a.occlusionStrength == b.occlusionStrength &&
+           a.alphaCutoff == b.alphaCutoff && a.albedoMap == b.albedoMap && a.normalMap == b.normalMap &&
+           a.pbrMap == b.pbrMap && a.emissiveMap == b.emissiveMap && a.occlusionMap == b.occlusionMap &&
+           a.alphaMode == b.alphaMode && a.doubleSided == b.doubleSided && a.unlit == b.unlit;
+}
+
 auto NameEntity(IEntities& entities, ZHLN::Entity entity, std::string_view name) -> bool {
     if (name.empty() || entity == ZHLN::Entity {}) {
         return entity != ZHLN::Entity {};
@@ -128,29 +142,6 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
 // into geometry (generated on the CPU), raw streams (uploaded by the device) and
 // the entity the description asked for. An invalid entity is the miss, and the
 // scene reports it as one code at the call site.
-[[nodiscard]] auto SpawnOptionsOf(const EntitySpawnSlices& slices, bool buildBLAS) -> ZHLN::MeshOptions {
-    return ZHLN::MeshOptions {
-        .pose      = slices.pose,
-        .motion    = slices.motion,
-        .flags     = slices.drawFlags,
-        .buildBLAS = buildBLAS,
-    };
-}
-
-[[nodiscard]] auto BodyRoleOf(BodyKind body) noexcept -> ZHLN::BodyRole {
-    switch (body) {
-        case BodyKind::None:
-            return ZHLN::BodyRole::None;
-        case BodyKind::Static:
-            return ZHLN::BodyRole::Static;
-        case BodyKind::Dynamic:
-            return ZHLN::BodyRole::Dynamic;
-        case BodyKind::Kinematic:
-            return ZHLN::BodyRole::Kinematic;
-    }
-    return ZHLN::BodyRole::None;
-}
-
 [[nodiscard]] auto EnsurePrefabsLoaded(
     IAssetLibrary*       assets,
     IGraphicsDevice&     graphics,
@@ -208,6 +199,8 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
     ISceneResourceCache* resourceCache
 ) -> std::expected<Instance, SceneError> {
     Instance instance;
+    if (engine != nullptr) instance.fallbackResources.Reset(*engine->Graphics());
+    else instance.fallbackResources.Reset(graphics);
     instance.entities.reserve(description.entities.size());
     instance.lights.reserve(description.lights.size());
 
@@ -217,14 +210,9 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
         return std::unexpected(prefabs.error());
     if (const auto valid = Validate(assets, description); !valid)
         return std::unexpected(valid.error());
-    bool         committed = false;
-    SceneSpawner spawner = [&]() -> SceneSpawner {
-        if (engine != nullptr) {
-            return resourceCache != nullptr ? SceneSpawner(*engine, *resourceCache) : SceneSpawner(*engine);
-        }
-        return SceneSpawner(entities, graphics, &simulation, resourceCache);
-    }();
-    MaterialID   pendingCachedMaterial {};
+    bool       committed = false;
+    MaterialID pendingCachedMaterial {};
+    std::vector<std::pair<MaterialConfig, MaterialID>> fallbackMaterials;
     ZHLN::Entity spawnedCamera {};
     defer rollback([&] {
         if (!committed) {
@@ -243,7 +231,6 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
                 entities.Despawn(e);
             for (auto e: instance.lights)
                 entities.Despawn(e);
-            spawner.Reset();
         }
     });
     const auto bindCachedMaterial = [&](ZHLN::Entity target, MaterialID mat) {
@@ -260,10 +247,8 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
         }
         resourceCache->ReleaseMaterial(mat);
     };
-    // Geometry, streams and bodies for the primitive shapes all come from here:
-    // when ISceneResourceCache is available they are deduplicated, refcounted,
-    // and recovered on device reset; otherwise `spawner` deduplicates them and
-    // transfers ownership into `instance.fallbackResources` on commit.
+    // Primitive resources are acquired directly from the runtime cache when
+    // available; uncached uploads are owned by this instance's ResourceScope.
     for (const Entity& entity: description.entities) {
         EntitySpawnSlices slices = MakeSpawnSlices(entity);
 
@@ -283,11 +268,21 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
                 pendingCachedMaterial = mat.Value();
                 slices.material       = mat.Value();
             } else {
-                const auto mat = spawner.EnsureMaterial(ToMaterialConfig(entity.material));
-                if (!mat.HasValue()) {
-                    return std::unexpected(SceneError::MaterialCreationFailed);
+                const MaterialConfig config = ToMaterialConfig(entity.material);
+                const auto existing = std::find_if(fallbackMaterials.begin(), fallbackMaterials.end(), [&](const auto& entry) {
+                    return SameMaterialConfig(entry.first, config);
+                });
+                if (existing != fallbackMaterials.end()) {
+                    slices.material = existing->second;
+                } else {
+                    const auto mat = graphics.CreateMaterial(config);
+                    if (!mat.HasValue()) {
+                        return std::unexpected(SceneError::MaterialCreationFailed);
+                    }
+                    slices.material = mat.Value();
+                    fallbackMaterials.emplace_back(config, slices.material);
+                    instance.fallbackResources.Track(slices.material);
                 }
-                slices.material = mat.Value();
             }
         }
 
@@ -317,16 +312,112 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
                     default:
                         break;
                 }
-                const ZHLN::Entity created = spawner.Any(
-                    recipe, BodyRoleOf(entity.body), SpawnOptionsOf(slices, options.buildBLAS), slices.material
+                recipe.buildBLAS = options.buildBLAS;
+                MeshBuffers buffers {};
+                AssetID meshKey {};
+                float cullRadius = 0.0f;
+                if (resourceCache != nullptr) {
+                    const auto acquired = resourceCache->AcquirePrimitive(recipe);
+                    if (!acquired.HasValue()) return std::unexpected(SceneError::EntityCreationFailed);
+                    buffers = acquired.Value().buffers;
+                    meshKey = acquired.Value().key;
+                    cullRadius = acquired.Value().boundsRadius;
+                } else {
+                    const auto geometry = [&]() {
+                        switch (recipe.kind) {
+                            case PrimitiveKind::Box: return GeometryPrimitives::MakeBox(recipe.halfExtents, recipe.color);
+                            case PrimitiveKind::Plane: return GeometryPrimitives::MakePlane(recipe.radius, recipe.color);
+                            case PrimitiveKind::Sphere: return GeometryPrimitives::MakeSphere(recipe.radius, recipe.color);
+                            case PrimitiveKind::Cylinder: return GeometryPrimitives::MakeCylinder(recipe.radius, recipe.height, recipe.color);
+                            case PrimitiveKind::Cone: return GeometryPrimitives::MakeCone(recipe.radius, recipe.height, recipe.color);
+                            case PrimitiveKind::Tetrahedron: return GeometryPrimitives::MakeTetrahedron(recipe.color);
+                        }
+                        return GeometryPrimitives::MeshData {};
+                    }();
+                    const auto uploaded = MeshUpload::Upload(
+                        graphics,
+                        MeshUpload::Streams::From(geometry.positions, geometry.indices, geometry.tangentFrames, geometry.surfaces),
+                        {.buildBLAS = options.buildBLAS}
+                    );
+                    if (!uploaded.HasValue()) return std::unexpected(SceneError::EntityCreationFailed);
+                    buffers = uploaded.Value();
+                    cullRadius = geometry.BoundsRadius();
+                    instance.fallbackResources.Track(buffers);
+                }
+                const MaterialConfig materialConfig = ToMaterialConfig(entity.material);
+                const auto matrix = ComposeTransform(slices.pose.position.Cast<float>(), slices.pose.rotation, slices.pose.scale);
+                const auto created = entities.Spawn(
+                    Components::TransformComponent {
+                        .position = slices.pose.position.Cast<float>(), .rotation = slices.pose.rotation, .scale = slices.pose.scale
+                    },
+                    Components::WorldTransformComponent {.world = matrix, .previous = matrix},
+                    Components::MeshComponent {
+                        .buffers = buffers, .materialAsset = slices.material, .cullRadius = cullRadius, .flags = slices.drawFlags
+                    },
+                    Components::PBRComponent {.roughness = materialConfig.roughness, .metallic = materialConfig.metallic}
                 );
-                if (!created.IsValid())
+                if (!created.IsValid()) {
+                    if (resourceCache != nullptr) resourceCache->ReleaseMesh(meshKey);
                     return std::unexpected(SceneError::EntityCreationFailed);
+                }
+                if (resourceCache != nullptr && !entities.Attach(created, AssetResourceBindingComponent {.meshKey = meshKey})) {
+                    resourceCache->ReleaseMesh(meshKey);
+                    entities.Despawn(created);
+                    return std::unexpected(SceneError::EntityCreationFailed);
+                }
+                const auto attachBody = [&](const auto& shape) {
+                    if (entity.body == BodyKind::None) return true;
+                    if (entity.body == BodyKind::Static) {
+                        const auto body = simulation.CreateStaticBody(shape, slices.pose);
+                        if (!body.HasValue()) return false;
+                        if (entities.Attach(created, Components::StaticBodyComponent {.bodyID = body.Value()}) == nullptr) {
+                            simulation.DestroyBody(body.Value());
+                            return false;
+                        }
+                        return true;
+                    }
+                    if (entity.body == BodyKind::Dynamic) {
+                        if constexpr (Physics::DynamicShape<decltype(shape)>) {
+                            const auto body = simulation.CreateDynamicBody(shape, slices.pose, slices.motion);
+                            if (!body.HasValue()) return false;
+                            if (entities.Attach(created, Components::DynamicBodyComponent {.bodyID = body.Value()}) == nullptr) {
+                                simulation.DestroyBody(body.Value());
+                                return false;
+                            }
+                            return true;
+                        } else {
+                            return false;
+                        }
+                    }
+                    if constexpr (Physics::DynamicShape<decltype(shape)>) {
+                        const auto body = simulation.CreateKinematicBody(shape, slices.pose);
+                        if (!body.HasValue()) return false;
+                        if (entities.Attach(created, Components::KinematicBodyComponent {.bodyID = body.Value()}) == nullptr) {
+                            simulation.DestroyBody(body.Value());
+                            return false;
+                        }
+                        return true;
+                    } else {
+                        return false;
+                    }
+                };
+                bool bodyCreated = false;
+                switch (recipe.kind) {
+                    case PrimitiveKind::Box: bodyCreated = attachBody(Physics::Box {recipe.halfExtents}); break;
+                    case PrimitiveKind::Plane: bodyCreated = attachBody(Physics::Plane {}); break;
+                    case PrimitiveKind::Sphere: bodyCreated = attachBody(Physics::Sphere {recipe.radius}); break;
+                    case PrimitiveKind::Cylinder: bodyCreated = attachBody(Physics::Cylinder {.halfHeight = recipe.height * 0.5f, .radius = recipe.radius}); break;
+                    case PrimitiveKind::Cone: bodyCreated = attachBody(Physics::Cylinder {.halfHeight = recipe.height * 0.5f, .radius = recipe.radius * 0.5f}); break;
+                    case PrimitiveKind::Tetrahedron: bodyCreated = entity.body == BodyKind::None; break;
+                }
+                if (!bodyCreated) {
+                    entities.Despawn(created);
+                    return std::unexpected(SceneError::EntityCreationFailed);
+                }
                 bindCachedMaterial(created, std::exchange(pendingCachedMaterial, MaterialID {}));
                 instance.entities.push_back(created);
                 if (!NameEntity(entities, created, entity.name) || !StampSource(entities, created, entity))
                     return std::unexpected(SceneError::EntityCreationFailed);
-                entities.Patch<Components::MeshComponent>(created, [&](auto& mesh) { mesh.flags = mesh.flags | entity.drawFlags; });
                 break;
             }
             case ShapeKind::Prefab: {
@@ -463,8 +554,8 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
 
     // Ensure a main camera entity exists in the world, creating one when a
     // caller despawned it before instantiating this description.
-    const auto   camera       = entities.SingletonEntity<Components::MainCameraTagComponent>();
-    ZHLN::Entity cameraEntity = camera.HasValue() ? camera.Value() : ZHLN::Entity {};
+    const auto   existingCameras = entities.EntitiesWith<Components::MainCameraTagComponent>();
+    ZHLN::Entity cameraEntity    = existingCameras.empty() ? ZHLN::Entity {} : existingCameras.front();
     if (cameraEntity == ZHLN::Entity {}) {
         cameraEntity  = entities.Spawn(Components::MainCameraTagComponent {}, Components::CameraComponent {});
         spawnedCamera = cameraEntity;
@@ -491,7 +582,6 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
         graphics.ApplySettings(gfx);
     }
 
-    instance.fallbackResources = spawner.TakeFallbackResources();
     committed = true;
     return instance;
 }
@@ -560,8 +650,8 @@ auto Extract(IEngine& engine) -> Document {
     if (entities == nullptr || graphics == nullptr) {
         return {};
     }
-    const auto  mainCamera = entities->SingletonEntity<Components::MainCameraTagComponent>();
-    const auto* cam        = mainCamera.HasValue() ? entities->Get<Components::CameraComponent>(mainCamera.Value()) : nullptr;
+    const ZHLN::Entity mainCamera = entities->UniqueEntity<Components::MainCameraTagComponent>();
+    const auto*        cam        = mainCamera ? entities->Get<Components::CameraComponent>(mainCamera) : nullptr;
     return Extract(
         cam ? cam->camera : ZHLN::Camera {}, graphics->Settings(), *entities,
         MaterialLookup {graphics, [](const void* ctx, MaterialID id) -> std::optional<MaterialConfig> {

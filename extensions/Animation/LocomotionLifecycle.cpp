@@ -136,9 +136,9 @@ auto SpawnCharacter(
             .prevOrientation  = rotation,
             .speed            = setup.walkSpeed,
             .sprintMultiplier = sprintMult,
-            .jumpForce        = setup.jumpVelocity,
         },
-        Character::ControllerComponent {});
+        Character::ControllerComponent {},
+        Components::CharacterMotorComponent {.jumpSpeed = setup.jumpVelocity});
 
     if ((!prefab.animations.empty() || !prefab.skeletons.empty()) && !entities->Has<Animation::AnimatorComponent>(entity)) {
         entities->Attach(entity, Animation::AnimatorComponent {

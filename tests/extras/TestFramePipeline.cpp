@@ -3,13 +3,16 @@
 #include <Camera/TargetCamera.hpp>
 #include <TestsFramework.hpp>
 #include "helpers/TestScene.hpp"
-#include <Zahlen/App.hpp>
+#include <App/App.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IFramePipeline.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
+#include <Zahlen/COM/IState.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <cmath>
 #include <limits>
+#include <string_view>
 
 namespace {
 using namespace ZHLN;
@@ -109,9 +112,9 @@ struct FramePipelineSuite {
             const std::string copiedName(std::string_view(info.gpuName));
             ExpectTrue(!copiedName.empty());
             ExpectTrue(!std::string_view(info.rendererName).empty());
-            const auto generation = engine->DeviceGeneration();
-            ExpectTrue(engine->RecreateGraphicsDevice().HasValue());
-            ExpectTrue(engine->DeviceGeneration() > generation);
+            const auto generation = engine->Graphics()->DeviceGeneration();
+            ExpectTrue(engine->Graphics()->RecreateGraphicsDevice().HasValue());
+            ExpectTrue(engine->Graphics()->DeviceGeneration() > generation);
             ExpectEq(std::string(std::string_view(info.gpuName)), copiedName);
             const auto current = engine->Graphics()->GetDeviceInfo();
             ExpectEq(std::string(std::string_view(current.gpuName)), copiedName);
@@ -141,14 +144,14 @@ struct FramePipelineSuite {
             ExpectEq(engine->CurrentFrame(), uint64_t {0});
             ExpectTrue(pipeline->AdvanceFrame(0).HasValue());
             ExpectTrue(pipeline->FramePending());
-            const auto camera = engine->Entities()->GetSingleton<Components::CameraComponent>();
+            const auto camera = engine->Entities()->Unique<Components::CameraComponent>();
             ExpectTrue(camera != nullptr);
             if (camera)
                 ExpectEq(camera->frameCounter, uint32_t {0});
             const auto duplicate = pipeline->AdvanceFrame(10.0f);
             ExpectTrue(!duplicate.HasValue() && duplicate.Error() == FramePipelineError::FrameInProgress);
             ExpectTrue(!engine->Tick(10.0f).HasValue());
-            ExpectTrue(!engine->RecreateGraphicsDevice().HasValue());
+            ExpectTrue(!engine->Graphics()->RecreateGraphicsDevice().HasValue());
             ExpectEq(engine->CurrentFrame(), uint64_t {0});
             ExpectTrue(pipeline->FinishFrame().HasValue());
             ExpectEq(engine->CurrentFrame(), uint64_t {1});
@@ -180,14 +183,16 @@ struct FramePipelineSuite {
                 Components::TransformComponent {.position = {0, 10, 0}}, Components::WorldTransformComponent {},
                 Components::DynamicBodyComponent {.bodyID = body}
             );
-            const auto cameraID = entities.SingletonEntity<Components::MainCameraTagComponent>();
-            if (!ExpectTrue(cameraID.HasValue()))
+            const Entity cameraID = entities.UniqueEntity<Components::MainCameraTagComponent>();
+            if (!ExpectTrue(cameraID.IsValid()))
                 return {};
             entities.Attach(
-                cameraID.Value(), CameraRig::TargetComponent {
-                                    .target = target, .distance = 2, .targetDistance = 2, .yaw = 0, .pitch = 0, .targetOffset = FVec3::Zero(), .stiffness = 0
-                                }
+                cameraID, CameraRig::TargetComponent {
+                              .target = target, .distance = 2, .targetDistance = 2, .yaw = 0, .pitch = 0, .targetOffset = FVec3::Zero(), .stiffness = 0
+                          }
             );
+            CameraRig::Layer cameraLayer {};
+            ExpectTrue(cameraLayer.Start(*engine).HasValue());
             // Warm committed CPU snapshots without submitting any frame.
             for (int i = 0; i < 2; ++i) {
                 ExpectTrue(pipeline->AdvanceFrame(1.0f / 60.0f).HasValue());
@@ -199,13 +204,12 @@ struct FramePipelineSuite {
             ExpectTrue(world[1, 3] < before[1, 3]);
             const auto physicsBeforeFinish = engine->Simulation()->BodyPosition(body);
             ExpectTrue(physicsBeforeFinish.HasValue());
-            auto* camera = entities.Get<Components::CameraComponent>(cameraID.Value());
+            auto* camera = entities.Get<Components::CameraComponent>(cameraID);
             ExpectEq(camera->frameCounter, uint32_t {0});
-            CameraRig::Apply(entities, {}, 0.025f);
+            ExpectTrue(pipeline->FinishFrame().HasValue());
             ExpectTrue(std::abs(camera->camera.position.x - (world[0, 3] - 2.0f)) < 1e-5f);
             ExpectTrue(std::abs(camera->camera.position.y - world[1, 3]) < 1e-5f);
             const auto expectedVP = camera->camera.GetProjectionMatrix(160.0f / 120.0f) * camera->camera.GetViewMatrix();
-            ExpectTrue(pipeline->FinishFrame().HasValue());
             ExpectEq(camera->frameCounter, uint32_t {1});
             ExpectTrue(camera->unjitteredViewProj == expectedVP);
             const auto physicsAfterFinish = engine->Simulation()->BodyPosition(body);
@@ -230,18 +234,17 @@ struct FramePipelineSuite {
                     .target = target, .distance = 2, .targetDistance = 2, .yaw = 0, .pitch = 0, .targetOffset = FVec3::Zero(), .stiffness = 0
                 }
             );
+            CameraRig::Layer cameraLayer {};
+            ExpectTrue(cameraLayer.Start(*engine).HasValue());
             ExpectTrue(pipeline->AdvanceFrame(0).HasValue());
-            CameraRig::Apply(entities, {}, 0);
-            ExpectEq(entities.Get<Components::CameraComponent>(camera)->camera.position.x, 2.0f);
             pipeline->CancelFrame();
             const auto* world = entities.Get<Components::WorldTransformComponent>(target);
             ExpectTrue(world->previous == Mat4x4::Identity());
             ExpectTrue(world->world != world->previous);
             entities.Get<Components::TransformComponent>(target)->position.x = 9;
             ExpectTrue(pipeline->AdvanceFrame(0).HasValue());
-            CameraRig::Apply(entities, {}, 0);
-            ExpectEq(entities.Get<Components::CameraComponent>(camera)->camera.position.x, 7.0f);
             ExpectTrue(pipeline->FinishFrame().HasValue());
+            ExpectEq(entities.Get<Components::CameraComponent>(camera)->camera.position.x, 7.0f);
             return {};
         }
         std::expected<void, ZHLN::Test::TestFailure> scene_replacement_cancels_pending_render_and_allows_the_next_frame() {
@@ -265,13 +268,13 @@ struct FramePipelineSuite {
             struct Monitor {
                 Entity* target;
                 int*    observations;
-                void    BeforeRender(IEngine& engine, float) {
+                void AfterTick(IEngine& engine) {
                     const auto* world  = engine.Entities()->Get<Components::WorldTransformComponent>(*target);
-                    const auto* camera = engine.Entities()->GetSingleton<Components::CameraComponent>();
+                    const auto* camera = engine.Entities()->Unique<Components::CameraComponent>();
                     ExpectTrue(world && camera);
                     if (world && camera) {
                         ExpectTrue(std::abs(camera->camera.position.x - (world->world[0, 3] - 2)) < 1e-5f);
-                        ExpectEq(world->world[0, 3], engine.CurrentFrame() == 0 ? 5.0f : 8.0f);
+                        ExpectEq(world->world[0, 3], *observations == 0 ? 5.0f : 8.0f);
                     }
                     ++*observations;
                 }
@@ -283,10 +286,9 @@ struct FramePipelineSuite {
                     .OnStart([&](IEngine& engine) {
                         auto& entities  = *engine.Entities();
                         target          = entities.Spawn(Components::TransformComponent {}, Components::WorldTransformComponent {});
-                        const auto main = entities.SingletonEntity<Components::MainCameraTagComponent>();
-                        if (main.HasValue())
+                        if (const Entity main = entities.UniqueEntity<Components::MainCameraTagComponent>())
                             entities.Attach(
-                                main.Value(),
+                                main,
                                 CameraRig::TargetComponent {
                                     .target = target, .distance = 2, .targetDistance = 2, .yaw = 0, .pitch = 0, .targetOffset = FVec3::Zero(), .stiffness = 0
                                 }
@@ -318,7 +320,7 @@ struct FramePipelineSuite {
                     auto pipeline = COM::Ref<IFramePipeline>::Adopt(engine.Query<IFramePipeline>());
                     ExpectTrue(!pipeline->FramePending());
                     ExpectEq(engine.CurrentFrame(), uint64_t {1});
-                    const auto camera = engine.Entities()->GetSingleton<Components::CameraComponent>();
+                    const auto camera = engine.Entities()->Unique<Components::CameraComponent>();
                     ExpectTrue(camera && camera->frameCounter == 0);
                     *stopped = true;
                 }
@@ -331,6 +333,82 @@ struct FramePipelineSuite {
             if (!result)
                 ExpectTrue(result.error() == AppError::SubsystemFailure);
             ExpectTrue(stopped);
+            return {};
+        }
+        std::expected<void, ZHLN::Test::TestFailure> primary_camera_resolution_and_unique_queries() {
+            auto created = StagedEngine();
+            if (!ExpectTrue(created.has_value()))
+                return {};
+            auto  engine   = std::move(*created);
+            auto& entities = *engine->Entities();
+
+            const Entity firstCam = entities.UniqueEntity<Components::MainCameraTagComponent>();
+            if (!ExpectTrue(firstCam.IsValid()))
+                return {};
+            ExpectTrue(entities.Unique<Components::CameraComponent>() != nullptr);
+
+            // 1. Sole untagged camera: previously triggered an unchecked OOB on
+            // MainCameraTagComponent entities[0] inside RenderSystem::RenderMain.
+            ExpectTrue(entities.Detach<Components::MainCameraTagComponent>(firstCam));
+            ExpectTrue(!entities.UniqueEntity<Components::MainCameraTagComponent>().IsValid());
+            ExpectTrue(entities.Unique<Components::CameraComponent>() != nullptr);
+            ExpectTrue(engine->Tick(0.0f).HasValue());
+            ExpectEq(engine->CurrentFrame(), uint64_t {1});
+
+            // 1b. Orphan MainCameraTagComponent without CameraComponent still falls back safely.
+            const Entity orphanTag = entities.Spawn(Components::MainCameraTagComponent {});
+            ExpectTrue(engine->Tick(0.0f).HasValue());
+            ExpectEq(engine->CurrentFrame(), uint64_t {2});
+            ExpectTrue(entities.Detach<Components::MainCameraTagComponent>(orphanTag));
+
+            // 2. Two cameras where the second entity carries MainCameraTagComponent:
+            // Unique* refuses ambiguous CameraComponent pools, while LODSystem and
+            // CullingSystem resolve the tagged camera instead of entities[0].
+            ExpectTrue(entities.Patch<Components::CameraComponent>(firstCam, [](Components::CameraComponent& cc) {
+                cc.camera.position = FVec3 {1000.0f, 0.0f, 0.0f};
+            }));
+            Components::CameraComponent secondCamDesc {};
+            secondCamDesc.camera.position = FVec3::Zero();
+            const Entity secondCam        = entities.Spawn(Components::MainCameraTagComponent {}, secondCamDesc);
+
+            ExpectTrue(!entities.UniqueEntity<Components::CameraComponent>().IsValid());
+            ExpectTrue(entities.Unique<Components::CameraComponent>() == nullptr);
+            bool patchedAmbiguous = false;
+            ExpectTrue(!entities.PatchUnique<Components::CameraComponent>([&](auto&) { patchedAmbiguous = true; }));
+            ExpectTrue(!patchedAmbiguous);
+            ExpectTrue(entities.UniqueEntity<Components::MainCameraTagComponent>() == secondCam);
+
+            Components::LODComponent lodDesc {};
+            lodDesc.count              = 2;
+            lodDesc.currentLOD         = 1;
+            lodDesc.levels[0].distance = 10.0f;
+            lodDesc.levels[1].distance = 2000.0f;
+            const Entity lodEntity     = entities.Spawn(
+                Components::TransformComponent {.position = FVec3 {0.0f, 0.0f, -5.0f}},
+                Components::MeshComponent {.flags = DrawFlags::Hidden},
+                lodDesc
+            );
+
+            engine->State()->SetFreezeFrustum(true);
+            ExpectTrue(engine->Tick(0.0f).HasValue());
+            ExpectEq(engine->CurrentFrame(), uint64_t {3});
+
+            const auto* lodAfter = entities.Get<Components::LODComponent>(lodEntity);
+            ExpectTrue(lodAfter != nullptr);
+            if (lodAfter != nullptr)
+                ExpectEq(lodAfter->currentLOD, uint8_t {0});
+
+            const auto* firstAfter  = entities.Get<Components::CameraComponent>(firstCam);
+            const auto* secondAfter = entities.Get<Components::CameraComponent>(secondCam);
+            ExpectTrue(firstAfter != nullptr && secondAfter != nullptr);
+
+            // 3. Zero cameras: Unique* returns Entity {} / nullptr and ticking completes cleanly.
+            ExpectTrue(entities.Detach<Components::CameraComponent>(firstCam));
+            ExpectTrue(entities.Detach<Components::CameraComponent>(secondCam));
+            ExpectTrue(!entities.UniqueEntity<Components::CameraComponent>().IsValid());
+            ExpectTrue(entities.Unique<Components::CameraComponent>() == nullptr);
+            ExpectTrue(engine->Tick(0.0f).HasValue());
+            ExpectEq(engine->CurrentFrame(), uint64_t {4});
             return {};
         }
     };

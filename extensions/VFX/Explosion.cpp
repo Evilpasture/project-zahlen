@@ -4,9 +4,9 @@
 #include "Explosion.hpp"
 #include "ExplosionPolicy.hpp"
 
-#include <Toolkit/Geometry/GeometryPrimitives.hpp>
-#include <Toolkit/Graphics/MeshUpload.hpp>
-#include <Toolkit/Graphics/ResourceScope.hpp>
+#include <Zahlen/Render/GeometryPrimitives.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
+#include <Zahlen/Render/ResourceScope.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IEntityLifecycle.hpp>
@@ -94,7 +94,7 @@ struct System::Impl {
             }
         }
         if (deviceLostToken == 0) {
-            if (const auto tok = engine->AddDeviceLostCallback(&Impl::OnDeviceLostThunk, this); tok.HasValue()) {
+            if (const auto tok = engine->Graphics()->AddDeviceLostCallback(&Impl::OnDeviceLostThunk, this); tok.HasValue()) {
                 deviceLostToken = tok.Value();
             }
         }
@@ -113,7 +113,7 @@ struct System::Impl {
             cleanupToken = 0;
         }
         if (deviceLostToken != 0) {
-            engine->RemoveDeviceLostCallback(deviceLostToken);
+            engine->Graphics()->RemoveDeviceLostCallback(deviceLostToken);
             deviceLostToken = 0;
         }
     }
@@ -166,7 +166,7 @@ struct System::Impl {
 
     auto EnsureFallbackDebrisMesh() -> std::expected<MeshBuffers, COM::Error> {
         if (!fallbackDebrisScope.MatchesDevice()) {
-            fallbackDebrisScope.Reset(*engine);
+            fallbackDebrisScope.Reset(*engine->Graphics());
             fallbackDebrisMesh = {};
         }
         if (!fallbackDebrisMesh.Valid()) {
@@ -200,7 +200,7 @@ struct System::Impl {
         }
         if (!textureScope.MatchesDevice()) {
             DropSharedGPU();
-            textureScope.Reset(*engine);
+            textureScope.Reset(*engine->Graphics());
         }
         auto textures   = Textures();
         using Generator = std::vector<uint32_t> (*)(uint32_t);
@@ -215,7 +215,7 @@ struct System::Impl {
                 {size, size}, pixels, i != 5 ? TextureFormat::RGBA8_SRGB : TextureFormat::RGBA8_UNorm
             );
             if (!built.HasValue()) {
-                textureScope.Reset(*engine);
+                textureScope.Reset(*engine->Graphics());
                 for (auto* t: textures) {
                     *t = TextureID {};
                 }

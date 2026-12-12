@@ -42,9 +42,7 @@ namespace ZHLN {
     return COM::CombinedContractHash<
         IEngine,
         ILogger,
-        ILoggerHub,
-        COM::IArrayView<WindowID>,
-        COM::IArrayView<char>>();
+        ILoggerHub>();
 }
 
 struct AppConfig {

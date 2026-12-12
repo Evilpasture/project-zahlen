@@ -53,7 +53,7 @@
 #include <Animation/PrefabRig.hpp>
 #include <Assets/AssetLibrary.hpp>
 #include <Zahlen/Asset/AssetID.hpp>
-#include <Toolkit/Graphics/MeshUpload.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>

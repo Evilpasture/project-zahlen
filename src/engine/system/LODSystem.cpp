@@ -3,22 +3,16 @@
 
 #include <Zahlen/Math/Vec3.hpp>
 #include "LODSystem.hpp"
+#include "PrimaryCamera.hpp"
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
 #include <ecs/ECS.hpp>
 
 namespace ZHLN {
+namespace {
 
-void LODSystem::GraphUpdate(LODQuery query) {
-    // LOD is picked from the camera's distance, so a world without one has no view
-    // to quantify against and nothing to choose.
-    const auto camera = query.GetSingleton<Components::CameraComponent>();
-    if (!camera) {
-        return;
-    }
-    const auto& cam = camera->camera;
-
+void UpdateLODForCamera(LODSystem::LODQuery query, const Camera& cam) {
     auto entities = query.Entities<Components::LODComponent>();
     if (entities.empty()) {
         return;
@@ -64,6 +58,18 @@ void LODSystem::GraphUpdate(LODQuery query) {
             }
         }
     });
+}
+
+} // namespace
+
+void LODSystem::GraphUpdate(LODQuery query) {
+    // LOD is picked from the primary camera's distance, so a world without one
+    // has no view to quantify against and nothing to choose.
+    const auto primary = ResolvePrimaryCamera(query);
+    if (!primary) {
+        return;
+    }
+    UpdateLODForCamera(query, primary->component->camera);
 }
 
 }

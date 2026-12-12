@@ -69,7 +69,7 @@ target_link_libraries(my-game PRIVATE Zahlen::Application)
 And `my-game/main.cpp`:
 
 ```cpp
-#include <Zahlen/App.hpp>
+#include <App/App.hpp>
 
 int main(int argc, char* argv[]) {
     return ZHLN::App().Main(argc, argv);

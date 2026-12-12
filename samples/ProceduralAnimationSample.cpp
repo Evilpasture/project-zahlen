@@ -19,18 +19,22 @@
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IDebugDraw.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
-#include <Zahlen/ConfigCli.hpp>
+#include <App/ConfigCli.hpp>
 #include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Toolkit/SceneSpawn/SceneSpawn.hpp>
+#include <Zahlen/COM/ISceneResourceCache.hpp>
+#include <Zahlen/Render/ResourceScope.hpp>
+#include "PrimitiveEntity.hpp"
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Engine/Clock.hpp>
 #include <FileSystem/Paths.hpp>
-#include <Zahlen/HostAssets.hpp>
+#include <App/HostAssets.hpp>
 #include <Zahlen/Input/Input.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Angles.hpp>
@@ -251,7 +255,7 @@ void SetFirstPersonMode(ZHLN::IEngine& engine, ZHLN::Entity player, FirstPersonV
         if (!targetCamera) {
             return;
         }
-        auto cameraComp = entities.GetSingleton<ZHLN::Components::CameraComponent>();
+        auto cameraComp = entities.Unique<ZHLN::Components::CameraComponent>();
         if (!cameraComp) {
             return; // Nothing to save and nothing to pose for third person.
         }
@@ -266,7 +270,7 @@ void SetFirstPersonMode(ZHLN::IEngine& engine, ZHLN::Entity player, FirstPersonV
             state.lookAtWeightSaved       = true;
             lookAt.weight                 = 0.0f;
         });
-        entities.PatchSingleton<ZHLN::Components::CameraComponent>([](auto& cc) {
+        entities.PatchUnique<ZHLN::Components::CameraComponent>([](auto& cc) {
             cc.camera.fov   = ZHLN::DegF{75.0f};
             cc.camera.nearZ = 0.03f;
         });
@@ -276,7 +280,7 @@ void SetFirstPersonMode(ZHLN::IEngine& engine, ZHLN::Entity player, FirstPersonV
         if (!entities.Patch<ZHLN::CameraRig::TargetComponent>(state.cameraEntity, [&](auto& targetCamera) { targetCamera = restored; })) {
             entities.AttachMany(state.cameraEntity, std::move(restored));
         }
-        entities.PatchSingleton<ZHLN::Components::CameraComponent>([&](auto& cameraComp) {
+        entities.PatchUnique<ZHLN::Components::CameraComponent>([&](auto& cameraComp) {
             cameraComp.camera.yaw   = ZHLN::DegF{state.thirdPersonCamera.yaw};
             cameraComp.camera.pitch = ZHLN::DegF{state.thirdPersonCamera.pitch};
             cameraComp.camera.fov   = ZHLN::DegF{state.thirdPersonCamera.fov};
@@ -328,7 +332,7 @@ void SetFirstPersonMode(ZHLN::IEngine& engine, ZHLN::Entity player, FirstPersonV
     return end != value ? parsed : fallback;
 }
 
-auto BuildProceduralArena(ZHLN::IEngine& engine, ZHLN::Terrain::System& terrain) -> void {
+auto BuildProceduralArena(ZHLN::IEngine& engine, ZHLN::Terrain::System& terrain, ZHLN::ResourceScope& fallbackResources) -> void {
     auto& entities = *engine.Entities();
 
     ZHLN::GraphicsSettings gfx      = engine.Graphics()->Settings();
@@ -342,45 +346,43 @@ auto BuildProceduralArena(ZHLN::IEngine& engine, ZHLN::Terrain::System& terrain)
         (void)terrain.Create(std::move(*geom), {.position = {0.0f, 0.0f, 0.0f}, .roughness = 0.80f, .createPhysics = true});
     }
 
-    // Deduplicate static furniture and auto-recover across device loss via ISceneResourceCache.
+    // Geometry/material acquisition uses the public cache when available and
+    // caller-owned ResourceScope uploads otherwise.
     (void)ZHLN::Assets::EnsureSceneResourceCache(engine);
-    ZHLN::SceneSpawner spawner(engine);
+    auto cacheRef = engine.Services()->Query<ZHLN::ISceneResourceCache>();
+    auto* cache = cacheRef.Get();
+    const auto addStatic = [&](const ZHLN::PrimitiveRecipe& recipe, ZHLN::Physics::Pose pose,
+                               const ZHLN::MaterialConfig& material) {
+        const auto entity = ZHLN::Samples::ComposePrimitive(engine, cache, fallbackResources, recipe, pose, material);
+        if (!entity.IsValid()) return;
+        const auto body = engine.Simulation()->CreateStaticBody(ZHLN::Physics::Box {recipe.halfExtents}, pose);
+        if (!body.HasValue() || !entities.Attach(entity, ZHLN::Components::StaticBodyComponent {.bodyID = body.Value()})) {
+            if (body.HasValue()) engine.Simulation()->DestroyBody(body.Value());
+            entities.Despawn(entity);
+        }
+    };
 
     // 3. Center Platform
-    {
-        spawner.Static(
-            ZHLN::PrimitiveRecipe::Box({10.0f, 0.50f, 10.0f}),
-            {.pose = {.position = {0.0, 0.50, 0.0}}},
-            ZHLN::MaterialConfig::Basic(FVec4 {0.32f, 0.34f, 0.38f, 1.0f}, 0.50f)
-        );
-    }
+    addStatic(ZHLN::PrimitiveRecipe::Box({10.0f, 0.50f, 10.0f}),
+        ZHLN::Physics::Pose {.position = {0.0, 0.50, 0.0}},
+        ZHLN::MaterialConfig::Basic(FVec4 {0.32f, 0.34f, 0.38f, 1.0f}, 0.50f));
 
     // 4. 30-Degree Grounding Test Ramp
-    {
-        spawner.Static(
-            ZHLN::PrimitiveRecipe::Box({4.5f, 0.18f, 2.2f}),
-            {
-                .pose = {
-                    .position = {-14.0, 2.75, 5.0},
-                    .rotation = Quat::FromAxisAngle(FVec3::UnitZ(), ZHLN::DegF{30.0f}.ToRadians()),
-                },
-            },
-            ZHLN::MaterialConfig::Basic(FVec4 {0.25f, 0.50f, 0.72f, 1.0f}, 0.55f)
-        );
-    }
+    addStatic(ZHLN::PrimitiveRecipe::Box({4.5f, 0.18f, 2.2f}),
+        ZHLN::Physics::Pose {
+            .position = {-14.0, 2.75, 5.0},
+            .rotation = Quat::FromAxisAngle(FVec3::UnitZ(), ZHLN::DegF {30.0f}.ToRadians()),
+        },
+        ZHLN::MaterialConfig::Basic(FVec4 {0.25f, 0.50f, 0.72f, 1.0f}, 0.55f));
 
     // 5. Stepping Stones
     for (int i = 0; i < 6; ++i) {
         const float stepHeight = 0.20f + (static_cast<float>(i) * 0.10f);
-        spawner.Static(
-            ZHLN::PrimitiveRecipe::Box({1.0f, stepHeight * 0.5f, 1.0f}),
-            {
-                .pose = {
-                    .position = {12.0 + (static_cast<double>(i) * 2.5), static_cast<double>(stepHeight * 0.5f), -4.0},
-                },
+        addStatic(ZHLN::PrimitiveRecipe::Box({1.0f, stepHeight * 0.5f, 1.0f}),
+            ZHLN::Physics::Pose {
+                .position = {12.0 + (static_cast<double>(i) * 2.5), static_cast<double>(stepHeight * 0.5f), -4.0},
             },
-            ZHLN::MaterialConfig::Basic(FVec4 {0.65f, 0.40f, 0.20f, 1.0f}, 0.45f)
-        );
+            ZHLN::MaterialConfig::Basic(FVec4 {0.65f, 0.40f, 0.20f, 1.0f}, 0.45f));
     }
 
     // 6. Obstacle Pillars
@@ -395,13 +397,9 @@ auto BuildProceduralArena(ZHLN::IEngine& engine, ZHLN::Terrain::System& terrain)
          {.x = 14.0f, .z = -16.0f, .width = 2.0f, .height = 8.0f, .color = {0.28f, 0.38f, 0.52f, 1.0f}}}
     };
     for (const auto& p: pillars) {
-        spawner.Static(
-            ZHLN::PrimitiveRecipe::Box({p.width * 0.5f, p.height * 0.5f, p.width * 0.5f}),
-            {
-                .pose = {.position = {static_cast<double>(p.x), static_cast<double>(p.height * 0.5f), static_cast<double>(p.z)}},
-            },
-            ZHLN::MaterialConfig::Basic(p.color)
-        );
+        addStatic(ZHLN::PrimitiveRecipe::Box({p.width * 0.5f, p.height * 0.5f, p.width * 0.5f}),
+            ZHLN::Physics::Pose {.position = {static_cast<double>(p.x), static_cast<double>(p.height * 0.5f), static_cast<double>(p.z)}},
+            ZHLN::MaterialConfig::Basic(p.color));
     }
 
     // 7. Directional Sunlight via Variadic Create
@@ -428,7 +426,7 @@ void SetHandgunVisibility(ZHLN::IEntities& entities, ZHLN::Entity handgunRoot, b
     }
 }
 
-auto CreateTestHandgun(ZHLN::IEngine& engine, ZHLN::Entity player, float itemScale) -> ZHLN::Entity {
+auto CreateTestHandgun(ZHLN::IEngine& engine, ZHLN::Entity player, float itemScale, ZHLN::ResourceScope& fallbackResources) -> ZHLN::Entity {
     auto&              entities = *engine.Entities();
     const float        scale    = std::clamp(itemScale, 0.10f, 4.0f);
     const ZHLN::Entity handgun  = entities.Spawn(
@@ -437,12 +435,12 @@ auto CreateTestHandgun(ZHLN::IEngine& engine, ZHLN::Entity player, float itemSca
     );
 
     (void)ZHLN::Assets::EnsureSceneResourceCache(engine);
-    ZHLN::SceneSpawner spawner(engine);
+    auto cacheRef = engine.Services()->Query<ZHLN::ISceneResourceCache>();
+    auto* cache = cacheRef.Get();
     auto addPart = [&](std::string_view name, FVec3 halfExtents, FVec3 localPosition, Quat localRotation, FVec4 color,
                        float metallic) {
-        const ZHLN::Entity part = spawner.Visual(
-            ZHLN::PrimitiveRecipe::Box(FVec3 {halfExtents} * scale),
-            {},
+        const ZHLN::Entity part = ZHLN::Samples::ComposePrimitive(
+            engine, cache, fallbackResources, ZHLN::PrimitiveRecipe::Box(FVec3 {halfExtents} * scale), {},
             ZHLN::MaterialConfig {
                 .baseColor = {color.x, color.y, color.z, color.w},
                 .metallic  = metallic,
@@ -696,12 +694,13 @@ auto main(int argc, char* argv[]) -> int {
     }
 
     if (!engineConfig.headless) {
-        engine->FocusWindow(engine->PrimaryWindow());
+        engine->WindowHost()->FocusWindow(engine->WindowHost()->PrimaryWindow());
     }
 
+    ZHLN::ResourceScope primitiveResources(*engine->Graphics());
     ZHLN::Terrain::System terrain;
     terrain.Start(*engine);
-    BuildProceduralArena(*engine, terrain);
+    BuildProceduralArena(*engine, terrain, primitiveResources);
 
     const char*            rigOverride = std::getenv("ZHLN_PROCEDURAL_RIG");
     const std::string_view rigPath     = rigOverride != nullptr && rigOverride[0] != '\0' ? std::string_view(rigOverride) :
@@ -765,8 +764,21 @@ auto main(int argc, char* argv[]) -> int {
         ZHLN::Components::TransformComponent {.position = {0.0f, 1.20f, 0.0f}},
         ZHLN::Components::CharacterBodyComponent {.bodyID = playerBody}
     );
-    ZHLN::Character::Attach(*engine->Entities(), player, {.speed = kWalkSpeed, .jumpForce = kJumpForce});
-    const ZHLN::Entity handgun    = CreateTestHandgun(*engine, player, handgunScale);
+    ZHLN::Character::Attach(
+        *engine->Entities(), player, {.speed = kWalkSpeed}, {},
+        ZHLN::Components::CharacterMotorComponent {.jumpSpeed = kJumpForce});
+    ZHLN::Character::Layer characterLayer {};
+    if (const auto started = characterLayer.Start(*engine); !started.HasValue()) {
+        ZHLN::Log<ZHLN::LogSeverity::Error>("Failed to register character controller systems.");
+        return EXIT_FAILURE;
+    }
+    ZHLN::CameraRig::Layer cameraRigLayer {};
+    if (const auto started = cameraRigLayer.Start(*engine); !started.HasValue()) {
+        ZHLN::Log<ZHLN::LogSeverity::Error>("Failed to register camera rig system.");
+        characterLayer.Stop(*engine);
+        return EXIT_FAILURE;
+    }
+    const ZHLN::Entity handgun    = CreateTestHandgun(*engine, player, handgunScale, primitiveResources);
 
     FirstPersonViewState viewState;
     viewState.eyeUpOffset      = std::clamp(characterHeight * 0.045f, 0.04f, 0.11f);
@@ -775,7 +787,7 @@ auto main(int argc, char* argv[]) -> int {
     SetHandgunVisibility(*engine->Entities(), handgun, false);
 
     ZHLN::ProceduralAnimation::Layer procAnimLayer {};
-    uint64_t lastGeneration = engine->DeviceGeneration();
+    uint64_t lastGeneration = engine->Graphics()->DeviceGeneration();
     ZHLN::Clock clock({.maxDeltaTime = 0.05f});
     bool        handgunEquipped = false;
     bool        equipKeyWasDown = false;
@@ -789,9 +801,9 @@ auto main(int argc, char* argv[]) -> int {
         ZHLN::CheckForCrashes(crashState, engine.Get());
         engine->ProcessEvents();
 
-        if (prefabDoc && engine->DeviceGeneration() != lastGeneration) {
+        if (prefabDoc && engine->Graphics()->DeviceGeneration() != lastGeneration) {
             if (ZHLN::GLTF::RebuildGPUResources(*engine, *prefabDoc, prefabAsset)) {
-                lastGeneration = engine->DeviceGeneration();
+                lastGeneration = engine->Graphics()->DeviceGeneration();
             }
         }
 
@@ -811,7 +823,7 @@ auto main(int argc, char* argv[]) -> int {
                 viewState.lookYawOffset   = std::clamp(viewState.lookYawOffset + look.x * 0.15f, -80.0f, 80.0f);
                 viewState.lookPitchOffset = std::clamp(viewState.lookPitchOffset - look.y * 0.15f, -70.0f, 70.0f);
             } else {
-                entities.PatchSingleton<ZHLN::Components::CameraComponent>([&](auto& cameraComp) {
+                entities.PatchUnique<ZHLN::Components::CameraComponent>([&](auto& cameraComp) {
                     cameraComp.camera.yaw += ZHLN::DegF{look.x * 0.15f};
                     cameraComp.camera.pitch = std::clamp(cameraComp.camera.pitch - ZHLN::DegF{look.y * 0.15f}, ZHLN::DegF{-85.0f}, ZHLN::DegF{85.0f});
                 });
@@ -856,22 +868,10 @@ auto main(int argc, char* argv[]) -> int {
         }
 
         const float dt = clock.DeltaTime();
-        ZHLN::Character::Step(*engine, dt);
         (void)terrain.BeforeRender(*engine, dt);
         procAnimLayer.Tick(*engine, dt);
-        if (!viewState.enabled) {
-            ZHLN::CameraRig::Step(*engine, dt);
-        }
-
         if (!viewState.enabled && entities.IsAlive(player)) {
             if (const auto transform = entities.Get<ZHLN::Components::TransformComponent>(player)) {
-                const auto movement = entities.Get<ZHLN::Character::MovementComponent>(player);
-                FVec3      velocity = FVec3::Zero();
-                if (movement) {
-                    const float speed = movement->speed * (movement->isSprinting ? std::max(movement->sprintMultiplier, 1.0f) : 1.0f);
-                    velocity          = FVec3 {movement->inputX * speed, movement->currentYVel, movement->inputZ * speed};
-                }
-                (void)velocity;
                 ZHLN::Locomotion::DrawDualShapeDebug(*engine->Debug(), transform->position, dualShapeConfig);
 
                 if (const auto rig = entities.Get<ZHLN::RigBoneMap>(player)) {
@@ -881,6 +881,7 @@ auto main(int argc, char* argv[]) -> int {
             }
         }
 
+        cameraRigLayer.BeforeRender(*engine, dt);
         const auto result = engine->Tick(dt);
         if (!result.HasValue()) {
             ZHLN::LoggerView{engine->Logger()}.Error("frame failed: {}", result.Error());
@@ -888,6 +889,8 @@ auto main(int argc, char* argv[]) -> int {
         }
     }
 
+    cameraRigLayer.Stop(*engine);
+    characterLayer.Stop(*engine);
     procAnimLayer.Stop(*engine);
     terrain.Stop(*engine);
     if (prefabAsset.ownsResources) {

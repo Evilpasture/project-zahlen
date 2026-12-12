@@ -398,7 +398,7 @@ endif()
 if(ZHLN_NO_ANNOTATION_EXTRACT)
     target_compile_definitions(zahlen_engine INTERFACE ZHLN_NO_ANNOTATION_EXTRACT)
 endif()
-zhln_toolchain_binary_package(Engine TARGETS zahlen_engine HEADERS include)
+zhln_toolchain_binary_package(Engine TARGETS zahlen_engine zahlen_headers HEADERS include)
 # <Zahlen/Version.hpp> is generated, so it is not in include/ for the rule above
 # to pick up. It ships with the headers that include it, in every package that
 # can see <Zahlen/Config.hpp>.
@@ -457,34 +457,28 @@ zhln_toolchain_install_plugin(zahlen_plugin_screenshot ZahlenScreenshot
 zhln_toolchain_source_package(HostRunner
     CHECK_TARGET zahlen_host_runner
     DEPENDS Engine CommandLine Signal
-    HEADER_FILES app/include/Zahlen/HostRunner.hpp app/include/Zahlen/AppOutcome.hpp
-    HEADER_DEST Zahlen
+    HEADER_FILES app/include/App/HostRunner.hpp app/include/App/AppOutcome.hpp
+    HEADER_DEST App
     SOURCES app/HostRunner.cpp
     PUBLIC_LINKS Zahlen::Engine Zahlen::CommandLine
     PRIVATE_LINKS Zahlen::Signal)
 
-zhln_toolchain_source_package(Toolkit
-    CHECK_TARGET zahlen_toolkit
-    DEPENDS Engine
-    HEADER_DIRS toolkit/Toolkit
-    PUBLIC_LINKS Zahlen::Engine)
-
 zhln_toolchain_source_package(Application
     CHECK_TARGET zahlen_application
-    DEPENDS Engine Toolkit CommandLine HostRunner Screenshot FileSystem
-    HEADER_FILES app/include/Zahlen/App.hpp app/include/Zahlen/ConfigCli.hpp app/include/Zahlen/Zahlen.hpp
-                 app/include/Zahlen/HostAssets.hpp
-                 app/include/Zahlen/PluginManifest.hpp
-                 app/include/Zahlen/PluginManifestGraph.hpp
-                 app/include/Zahlen/PluginManifestRegistry.hpp
-    HEADER_DEST Zahlen
+    DEPENDS Engine CommandLine HostRunner Screenshot FileSystem
+    HEADER_FILES app/include/App/App.hpp app/include/App/ConfigCli.hpp app/include/App/Zahlen.hpp
+                 app/include/App/HostAssets.hpp app/include/App/Spawn.hpp
+                 app/include/App/PluginManifest.hpp
+                 app/include/App/PluginManifestGraph.hpp
+                 app/include/App/PluginManifestRegistry.hpp
+    HEADER_DEST App
     SOURCES app/Application.cpp
             app/PluginManifest.cpp
             app/PluginManifestGraph.cpp
             app/PluginManifestRegistry.cpp
     # App owns the host's asset context, and HostAssets.hpp names FS:: directly,
     # so a consumer of this package reads files through the filesystem archive.
-    PUBLIC_LINKS Zahlen::Engine Zahlen::Toolkit Zahlen::CommandLine Zahlen::HostRunner Zahlen::FileSystem
+    PUBLIC_LINKS Zahlen::Engine Zahlen::CommandLine Zahlen::HostRunner Zahlen::FileSystem
     PRIVATE_LINKS Zahlen::Screenshot)
 
 # --- 3. Plugins, UI & serialization (source/header packages) ----------------
@@ -520,7 +514,7 @@ zhln_toolchain_source_package(UISchema
 
 zhln_toolchain_source_package(Meshlet
     CHECK_TARGET zahlen_meshlet
-    DEPENDS Engine Toolkit
+    DEPENDS Engine
     HEADER_FILES plugins/AssetCooking/Meshlet.hpp
                  plugins/AssetCooking/MeshletUpload.hpp
     HEADER_DEST AssetCooking
@@ -529,11 +523,11 @@ zhln_toolchain_source_package(Meshlet
             extern/meshoptimizer/src/clusterizer.cpp
             extern/meshoptimizer/src/meshletutils.cpp
     VENDORED_HEADERS extern/meshoptimizer/src/meshoptimizer.h
-    PUBLIC_LINKS Zahlen::Engine Zahlen::Toolkit)
+    PUBLIC_LINKS Zahlen::Engine)
 
 zhln_toolchain_source_package(Assets
     CHECK_TARGET zahlen_assets
-    DEPENDS Engine Toolkit Meshlet
+    DEPENDS Engine Meshlet
     HEADER_DIRS plugins/Assets
     SOURCES plugins/Assets/AssetManager.cpp
             plugins/Assets/PrefabFactory.cpp
@@ -542,16 +536,16 @@ zhln_toolchain_source_package(Assets
             plugins/Assets/SceneResourceCache.cpp
             plugins/Assets/TextureCache.cpp
     PUBLIC_LINKS Zahlen::Engine
-    PRIVATE_LINKS Zahlen::Toolkit Zahlen::Meshlet)
+    PRIVATE_LINKS Zahlen::Meshlet)
 zhln_toolchain_install_plugin(zahlen_plugin_assets ZahlenAssets
     plugins/Assets/zahlen_plugin_assets.manifest.toml)
 
 zhln_toolchain_source_package(Scene
     CHECK_TARGET zahlen_scene
-    DEPENDS Engine Toolkit
+    DEPENDS Engine
     HEADER_DIRS plugins/Scene
     SOURCES plugins/Scene/Scene.cpp
-    PUBLIC_LINKS Zahlen::Engine Zahlen::Toolkit)
+    PUBLIC_LINKS Zahlen::Engine)
 zhln_toolchain_install_plugin(zahlen_plugin_scene ZahlenScene
     plugins/Scene/zahlen_plugin_scene.manifest.toml)
 
@@ -568,7 +562,7 @@ zhln_toolchain_source_package(GLTF
     ENABLE_C
     EXPORT_NAME GLTF
     ALIAS_NAME GLTFAssets
-    DEPENDS Engine Toolkit Meshlet Serialization Image FileSystem
+    DEPENDS Engine Meshlet Serialization Image FileSystem
     HEADER_DIRS plugins/glTF
     SOURCES plugins/glTF/GLTFDocument.cpp
             plugins/glTF/GLTFAssets.cpp
@@ -576,7 +570,7 @@ zhln_toolchain_source_package(GLTF
             plugins/glTF/cgltf_impl.c
     VENDORED_HEADERS extern/cgltf/cgltf.h
     PUBLIC_LINKS Zahlen::Engine Zahlen::FileSystem
-    PRIVATE_LINKS Zahlen::Meshlet Zahlen::Toolkit Zahlen::Serialization Zahlen::Image)
+    PRIVATE_LINKS Zahlen::Meshlet Zahlen::Serialization Zahlen::Image)
 zhln_toolchain_install_plugin(zahlen_plugin_gltf ZahlenGLTF
     plugins/glTF/zahlen_plugin_gltf.manifest.toml)
 
@@ -584,7 +578,7 @@ zhln_toolchain_source_package(BSP
     CHECK_TARGET zahlen_bsp_assets
     EXPORT_NAME BSP
     ALIAS_NAME BSPAssets
-    DEPENDS Engine Toolkit Scene FileSystem Image
+    DEPENDS Engine Scene FileSystem Image
     HEADER_DIRS plugins/BSP
     SOURCES plugins/BSP/BSPBakeField.cpp
             plugins/BSP/BSPGeometry.cpp
@@ -601,7 +595,7 @@ zhln_toolchain_source_package(BSP
             plugins/BSP/BSPPreparation.cpp
             plugins/BSP/BSPAssets.cpp
             plugins/BSP/BSPScene.cpp
-    PUBLIC_LINKS Zahlen::Engine Zahlen::Toolkit Zahlen::Scene Zahlen::FileSystem
+    PUBLIC_LINKS Zahlen::Engine Zahlen::Scene Zahlen::FileSystem
     PRIVATE_LINKS Zahlen::Image)
 zhln_toolchain_install_plugin(zahlen_plugin_bsp ZahlenBSP
     plugins/BSP/zahlen_plugin_bsp.manifest.toml)
@@ -682,7 +676,7 @@ zhln_toolchain_source_package(Editor
 
 zhln_toolchain_source_package(Terrain
     CHECK_TARGET zahlen_terrain
-    DEPENDS Engine Toolkit
+    DEPENDS Engine
     HEADER_FILES extensions/Terrain/Terrain.hpp
                  extensions/Terrain/TerrainGeometry.hpp
                  extensions/Terrain/TerrainComponents.hpp
@@ -690,14 +684,13 @@ zhln_toolchain_source_package(Terrain
                  extensions/Terrain/ITerrainLayer.hpp
     HEADER_DEST Terrain
     SOURCES extensions/Terrain/TerrainGeometry.cpp extensions/Terrain/Terrain.cpp
-    PUBLIC_LINKS Zahlen::Engine
-    PRIVATE_LINKS Zahlen::Toolkit)
+    PUBLIC_LINKS Zahlen::Engine)
 zhln_toolchain_install_plugin(zahlen_plugin_terrain ZahlenTerrain
     extensions/Terrain/zahlen_plugin_terrain.manifest.toml)
 
 zhln_toolchain_source_package(VFX
     CHECK_TARGET zahlen_vfx
-    DEPENDS Engine Toolkit
+    DEPENDS Engine
     HEADER_FILES extensions/VFX/CombatFX.hpp
                  extensions/VFX/Lightning.hpp
                  extensions/VFX/LightningGeometry.hpp
@@ -710,8 +703,7 @@ zhln_toolchain_source_package(VFX
             extensions/VFX/LightningGeometry.cpp
             extensions/VFX/Lightning.cpp
             extensions/VFX/Explosion.cpp
-    PUBLIC_LINKS Zahlen::Engine
-    PRIVATE_LINKS Zahlen::Toolkit)
+    PUBLIC_LINKS Zahlen::Engine)
 zhln_toolchain_install_plugin(zahlen_plugin_vfx ZahlenVFX
     extensions/VFX/zahlen_plugin_vfx.manifest.toml)
 

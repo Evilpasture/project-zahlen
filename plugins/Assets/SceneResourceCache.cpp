@@ -4,8 +4,8 @@
 #include "SceneResourceCache.hpp"
 
 #include <AssetCooking/MeshletUpload.hpp>
-#include <Toolkit/Geometry/GeometryPrimitives.hpp>
-#include <Toolkit/Graphics/MeshUpload.hpp>
+#include <Zahlen/Render/GeometryPrimitives.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IEntityLifecycle.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
@@ -274,10 +274,9 @@ class OwnedMeshGPU {
     }
 
     void Reset() noexcept {
-        if (_engine != nullptr && _buffers.Valid() && _engine->DeviceGeneration() == _generation) {
-            if (auto* gfx = _engine->Graphics(); gfx != nullptr) {
-                MeshUpload::Destroy(*gfx, _buffers);
-            }
+        auto* gfx = _engine != nullptr ? _engine->Graphics() : nullptr;
+        if (gfx != nullptr && _buffers.Valid() && gfx->DeviceGeneration() == _generation) {
+            MeshUpload::Destroy(*gfx, _buffers);
         }
         _engine     = nullptr;
         _buffers    = {};
@@ -336,10 +335,9 @@ class OwnedMaterialGPU {
     }
 
     void Reset() noexcept {
-        if (_engine != nullptr && _id.IsValid() && _engine->DeviceGeneration() == _generation) {
-            if (auto* gfx = _engine->Graphics(); gfx != nullptr) {
-                gfx->UnregisterMaterial(_id);
-            }
+        auto* gfx = _engine != nullptr ? _engine->Graphics() : nullptr;
+        if (gfx != nullptr && _id.IsValid() && gfx->DeviceGeneration() == _generation) {
+            gfx->UnregisterMaterial(_id);
         }
         _engine     = nullptr;
         _id         = {};
@@ -798,14 +796,14 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
   public:
     explicit SceneResourceCacheCOM(IEngine& engine) noexcept
         : _engine(&engine),
-          _deviceGeneration(engine.DeviceGeneration()) {
+          _deviceGeneration(engine.Graphics()->DeviceGeneration()) {
         if (auto lifecycle = COM::Ref<IEntityLifecycle>::Adopt(engine.Query<IEntityLifecycle>())) {
             if (const auto tok = lifecycle->AddCleanupCallback(&SceneResourceCacheCOM::OnEntityCleanupThunk, this); tok.HasValue()) {
                 _lifecycle    = lifecycle.Get();
                 _cleanupToken = tok.Value();
             }
         }
-        if (const auto tok = engine.AddDeviceLostCallback(&SceneResourceCacheCOM::OnDeviceLostThunk, this); tok.HasValue()) {
+        if (const auto tok = engine.Graphics()->AddDeviceLostCallback(&SceneResourceCacheCOM::OnDeviceLostThunk, this); tok.HasValue()) {
             _deviceLostToken = tok.Value();
         }
     }
@@ -822,7 +820,7 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
         }
         _lifecycle = nullptr;
         if (_engine != nullptr && _deviceLostToken != 0) {
-            _engine->RemoveDeviceLostCallback(_deviceLostToken);
+            _engine->Graphics()->RemoveDeviceLostCallback(_deviceLostToken);
             _deviceLostToken = 0;
         }
         ClearCache();
@@ -871,7 +869,7 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
         }
         const float boundsRadius = geometry.BoundsRadius();
 
-        const uint64_t gen      = _engine->DeviceGeneration();
+        const uint64_t gen      = _engine->Graphics()->DeviceGeneration();
         const auto     uploaded = UploadStreams(
             *_engine->Graphics(),
             MeshUpload::Streams::From(geometry.positions, geometry.indices, geometry.tangentFrames, geometry.surfaces),
@@ -981,7 +979,7 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
         }
 
         const float    boundsRadius = ComputeBoundsRadius(std::span<const VertexPosition>(parsedDesc->positions));
-        const uint64_t gen          = _engine->DeviceGeneration();
+        const uint64_t gen          = _engine->Graphics()->DeviceGeneration();
         const auto     uploaded     = UploadStreams(*_engine->Graphics(), *parsedDesc, parsedDesc->buildBLAS, parsedDesc->buildMeshlets);
         if (!uploaded.HasValue()) {
             return uploaded.Error();
@@ -1121,7 +1119,7 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
             return hit;
         }
 
-        const uint64_t                gen     = _engine->DeviceGeneration();
+        const uint64_t                gen     = _engine->Graphics()->DeviceGeneration();
         const COM::Result<MaterialID> created = WithMaterialChain(*unpacked, [&](const COM::ChainInNode* head) noexcept {
             return _engine->Graphics()->CreateMaterial(head);
         });
@@ -1356,7 +1354,7 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
             return COM::Error::InvalidArgument;
         }
 
-        const uint64_t currentGen = _engine->DeviceGeneration();
+        const uint64_t currentGen = _engine->Graphics()->DeviceGeneration();
 
         struct MeshJob {
             AssetID              key {};
@@ -1616,7 +1614,7 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
             return;
         }
         bool stale = false;
-        Lock(_mutex, [&]() { stale = (_deviceGeneration != _engine->DeviceGeneration()); });
+        Lock(_mutex, [&]() { stale = (_deviceGeneration != _engine->Graphics()->DeviceGeneration()); });
         if (stale) {
             (void)SyncDevice();
         }

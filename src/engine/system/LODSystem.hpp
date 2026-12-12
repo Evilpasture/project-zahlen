@@ -11,7 +11,8 @@ class LODSystem {
   public:
     using LODQuery = ECS::Query<
         Components::LODComponent&, Components::MeshComponent&, const Components::CameraComponent,
-        const Components::WorldTransformComponent, const Components::TransformComponent>;
+        const Components::MainCameraTagComponent, const Components::WorldTransformComponent,
+        const Components::TransformComponent>;
 
     static void GraphUpdate(LODQuery query);
 };

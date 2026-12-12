@@ -27,9 +27,10 @@
 #include <Zahlen/Math/Vec4.hpp>
 #include <Zahlen/Core/Reflection/Enums.hpp>
 #include <Zahlen/Input/Input.hpp>
-#include <Zahlen/App.hpp>
+#include <App/App.hpp>
 #include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <FileSystem/Paths.hpp>
 #include <Zahlen/Log.hpp>
@@ -563,7 +564,7 @@ void LoadTree(Session& session, std::string_view path);
 
 // Explicit host composition: both windows submit copied geometry before Tick.
 void DrawPreview(ZHLN::IEngine& engine, Session& session) {
-    const auto previewSize = engine.WindowExtent(session.previewID);
+    const auto previewSize = engine.WindowHost()->WindowExtent(session.previewID);
     if (!previewSize.width || !previewSize.height) return;
     session.previewGui.SetFontAtlas(session.fontAtlas);
     GUI::Frame gui = session.previewGui.BeginFrame(
@@ -590,12 +591,12 @@ void DrawPreview(ZHLN::IEngine& engine, Session& session) {
     if (session.previewID == ZHLN::WindowID {}) {
         return false;
     }
-    return engine.IsWindowRunning(session.previewID);
+    return engine.WindowHost()->IsWindowRunning(session.previewID);
 }
 
 void StopPreview(ZHLN::IEngine& engine, Session& session) {
     if (session.previewID != ZHLN::WindowID {}) {
-        engine.RemoveWindow(session.previewID);
+        engine.WindowHost()->RemoveWindow(session.previewID);
         session.previewID = ZHLN::WindowID {};
     }
 }
@@ -634,7 +635,7 @@ void OpenPreview(ZHLN::IEngine& engine, Session& session) {
     // The preview window is an ordinary destination: the editor draws its 2D
     // tree into (and only into) it, so nothing about the window has to declare
     // what kind of content it accepts.
-    const auto previewWindow = engine.AddWindow(ZHLN::WindowCreateInfo {.title = "UI Preview", .width = 800, .height = 600});
+    const auto previewWindow = engine.WindowHost()->AddWindow(ZHLN::WindowCreateInfo {.title = "UI Preview", .width = 800, .height = 600});
     if (!previewWindow.HasValue()) {
         ZHLN::LoggerView{engine.Logger()}.Warn("Preview AddWindow failed");
         return;
@@ -682,7 +683,7 @@ void LoadTree(Session& session, std::string_view path) {
 // does not touch a FrameScope: it runs in the UI phase, before any frame is
 // acquired.
 void SubmitEditorUI(ZHLN::IEngine& engine, Session& session) {
-    const ZHLN::HostInputInfo state = engine.ReadHostInput(engine.PrimaryWindow(), false);
+    const ZHLN::HostInputInfo state = engine.WindowHost()->ReadHostInput(engine.WindowHost()->PrimaryWindow(), false);
     const bool uiOwnsKeyboard = session.editorGui.IsTextInputFocused() || session.editorCaptureKeyboard;
 
     const bool xformWasActive = session.xform != XformMode::None;

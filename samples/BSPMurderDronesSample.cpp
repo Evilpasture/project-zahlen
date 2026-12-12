@@ -31,20 +31,23 @@
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
-#include <Zahlen/ConfigCli.hpp>
+#include <App/ConfigCli.hpp>
 #include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Engine/Clock.hpp>
+#include <Zahlen/ECS/ScopedSystem.hpp>
+#include <Zahlen/ECS/Systems.hpp>
 #include <FileSystem/Paths.hpp>
 #include <UI/GUI.hpp>
 #include <UI/HostUI.hpp>
-#include <Zahlen/HostAssets.hpp>
+#include <App/HostAssets.hpp>
 #include <Zahlen/Input/Input.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Angles.hpp>
@@ -184,7 +187,7 @@ ZHLN::Bench::Viewer* g_benchmarkViewer = nullptr;
 
 void SetMouseCaptured(ZHLN::IEngine& engine, bool captured) {
     g_mouseCaptured = captured;
-    engine.CaptureMouse(engine.PrimaryWindow(), captured);
+    engine.WindowHost()->CaptureMouse(engine.WindowHost()->PrimaryWindow(), captured);
 }
 
 // Camera::GetViewMatrix builds its direction inline and exposes no accessor.
@@ -220,7 +223,7 @@ void UpdateCrosshairPick(ZHLN::IEngine& engine) {
     g_pick = CrosshairPick {};
 
     auto&              reg    = *engine.Entities();
-    const ZHLN::Entity camEnt = reg.SingletonEntity<ZHLN::Components::MainCameraTagComponent>().ValueOr(ZHLN::Entity {});
+    const ZHLN::Entity camEnt = reg.UniqueEntity<ZHLN::Components::MainCameraTagComponent>();
     if (camEnt == ZHLN::Entity {}) {
         return;
     }
@@ -284,7 +287,7 @@ void DrawCrosshairHUD(ZHLN::IEngine& engine, ZHLN::GUI::Context& hudGui, ZHLN::H
     hudGui.SetFontAtlas(hostUI.GetFontAtlas());
     ZHLN::GUI::Frame ui = hudGui.BeginFrame(hostUI.ConsumeInput(g_frameDt));
 
-    const ZHLN::Extent2D viewport = engine.WindowExtent(engine.PrimaryWindow());
+    const ZHLN::Extent2D viewport = engine.WindowHost()->WindowExtent(engine.WindowHost()->PrimaryWindow());
     const float          cx       = static_cast<float>(viewport.width) * 0.5f;
     const float          cy       = static_cast<float>(viewport.height) * 0.5f;
     const float          half     = kCrosshairThickness * 0.5f;
@@ -953,7 +956,7 @@ void ApplyProceduralView(ZHLN::IEngine& engine, bool firstPerson) {
     if (g_player == ZHLN::Entity {} || !registry.IsAlive(g_player)) {
         return;
     }
-    const ZHLN::Entity camEnt   = registry.SingletonEntity<ZHLN::Components::MainCameraTagComponent>().ValueOr(ZHLN::Entity {});
+    const ZHLN::Entity camEnt   = registry.UniqueEntity<ZHLN::Components::MainCameraTagComponent>();
     if (camEnt == ZHLN::Entity {}) {
         return;
     }
@@ -1047,7 +1050,7 @@ void FirstPersonCameraStep(ZHLN::IEngine& engine) {
         g_player = ZHLN::Entity {};
         return;
     }
-    const ZHLN::Entity camEnt = reg.SingletonEntity<ZHLN::Components::MainCameraTagComponent>().ValueOr(ZHLN::Entity {});
+    const ZHLN::Entity camEnt = reg.UniqueEntity<ZHLN::Components::MainCameraTagComponent>();
     if (camEnt == ZHLN::Entity {}) {
         return;
     }
@@ -1325,9 +1328,9 @@ auto main(int argc, char* argv[]) -> int {
         return EXIT_FAILURE;
     }
 
-    const ZHLN::WindowID primary = engine->PrimaryWindow();
+    const ZHLN::WindowID primary = engine->WindowHost()->PrimaryWindow();
     if (!engineConfig.headless) {
-        engine->FocusWindow(primary);
+        engine->WindowHost()->FocusWindow(primary);
     }
 
     ZHLN::FreeCam::Detach(*engine->Entities());
@@ -1491,6 +1494,7 @@ auto main(int argc, char* argv[]) -> int {
     const auto                      playerHull      = ZHLN::Locomotion::FitDualShapeToBounds(rigBounds);
     const float                          characterHeight = rigBounds.valid ? std::max(rigBounds.GetSize().y, 0.30f) : kEyeHeightMeters;
 
+    ZHLN::Character::Layer characterLayer {};
     {
         auto& reg = *engine->Entities();
         const FVec3 spawnFeet {sceneDesc.camera.position};
@@ -1517,11 +1521,17 @@ auto main(int argc, char* argv[]) -> int {
             ZHLN::Components::WorldTransformComponent {.world = playerWorld, .previous = playerWorld},
             ZHLN::Components::CharacterBodyComponent {.bodyID = playerBody},
             ZHLN::Character::InputComponent {},
-            ZHLN::Character::MovementComponent {.speed = kWalkSpeedMeters, .jumpForce = kJumpForceMeters}
+            ZHLN::Character::MovementComponent {.speed = kWalkSpeedMeters}
         );
-        ZHLN::Character::Attach(reg, g_player, {.speed = kWalkSpeedMeters, .jumpForce = kJumpForceMeters});
+        ZHLN::Character::Attach(
+            reg, g_player, {.speed = kWalkSpeedMeters}, {},
+            ZHLN::Components::CharacterMotorComponent {.jumpSpeed = kJumpForceMeters});
+        if (const auto started = characterLayer.Start(*engine); !started.HasValue()) {
+            ZHLN::Log<ZHLN::LogSeverity::Error>("Failed to register character controller systems.");
+            return EXIT_FAILURE;
+        }
 
-        const ZHLN::Entity camEnt = reg.SingletonEntity<ZHLN::Components::MainCameraTagComponent>().ValueOr(ZHLN::Entity {});
+        const ZHLN::Entity camEnt = reg.UniqueEntity<ZHLN::Components::MainCameraTagComponent>();
         if (camEnt != ZHLN::Entity {}) {
             reg.Patch<ZHLN::Components::CameraComponent>(camEnt, [](auto& cc) {
                 g_view.yaw      = cc.camera.yaw.value;
@@ -1559,6 +1569,36 @@ auto main(int argc, char* argv[]) -> int {
 
     PrintControlsBanner(virtualPath);
 
+    ZHLN::CameraRig::Layer cameraRigLayer {};
+    if (const auto started = cameraRigLayer.Start(*engine); !started.HasValue()) {
+        ZHLN::Log<ZHLN::LogSeverity::Error>("Failed to register camera rig system.");
+        return EXIT_FAILURE;
+    }
+
+    // FreeCam drives its tagged cameras through a signature-driven Render-graph
+    // system, registered once before the frame loop. The guard unregisters it
+    // while this TU's callback is still mapped.
+    ZHLN::ScopedSystem freeCamSystem {};
+    {
+        auto* scheduler = engine->Scheduler();
+        if (scheduler == nullptr) {
+            ZHLN::Log<ZHLN::LogSeverity::Error>("Engine scheduler unavailable.");
+            return EXIT_FAILURE;
+        }
+        auto registered = ZHLN::AddSystem<&ZHLN::FreeCam::UpdateSystem>(
+            *scheduler, ZHLN::System::Stage::Render, ZHLN::System::Placement::Before, "CameraSystem");
+        if (!registered.has_value()) {
+            ZHLN::Log<ZHLN::LogSeverity::Error>("Failed to register the free-camera system.");
+            return EXIT_FAILURE;
+        }
+        freeCamSystem = std::move(registered.value());
+    }
+
+    ZHLN::Interaction::Layer interactionLayer {};
+    if (const auto started = interactionLayer.Start(*engine); !started.HasValue()) {
+        ZHLN::Log<ZHLN::LogSeverity::Error>("Failed to register interaction movement systems.");
+        return EXIT_FAILURE;
+    }
     ZHLN::ProceduralAnimation::Layer procAnimLayer {};
     ZHLN::Clock clock({.maxDeltaTime = 0.05f});
     bool freeCamKeyWasDown   = false;
@@ -1584,7 +1624,7 @@ auto main(int argc, char* argv[]) -> int {
         {
             const bool freeCamKeyDown = input.KeyDown(ZHLN::KeyCode::V, ZHLN::kPrimarySeat);
             if (freeCamKeyDown && !freeCamKeyWasDown) {
-                const ZHLN::Entity camEnt = reg.SingletonEntity<ZHLN::Components::MainCameraTagComponent>().ValueOr(ZHLN::Entity {});
+                const ZHLN::Entity camEnt = reg.UniqueEntity<ZHLN::Components::MainCameraTagComponent>();
                 const bool flying = camEnt != ZHLN::Entity {} && static_cast<bool>(reg.Get<ZHLN::FreeCam::TagComponent>(camEnt));
                 if (flying) {
                     ZHLN::FreeCam::Detach(reg);
@@ -1640,20 +1680,20 @@ auto main(int argc, char* argv[]) -> int {
             viewKeyWasDown = viewKeyDown;
         }
 
-        if (const auto cameraComp = reg.GetSingleton<ZHLN::Components::CameraComponent>(); cameraComp) {
+        if (const auto cameraComp = reg.Unique<ZHLN::Components::CameraComponent>(); cameraComp) {
             const FVec3 aim = cameraComp->camera.position + CameraForward(cameraComp->camera) * kLookAtDistance;
             reg.Patch<ZHLN::ProceduralLookAtComponent>(g_player, [&aim](auto& lookAt) { lookAt.targetWorldPos = aim; });
         }
 
-        ZHLN::Character::Step(*engine, dt);
-        { static bool wasUseDown = false; ZHLN::Interaction::Step(*engine, dt, wasUseDown); }
+        // Door/button movement is scheduled by Interaction::Layer::Start; only
+        // the deferred Source-style entity I/O still runs on the host thread.
+        interactionLayer.Tick(*engine, dt);
         procAnimLayer.Tick(*engine, dt);
         {
-            const ZHLN::Entity camEnt = reg.SingletonEntity<ZHLN::Components::MainCameraTagComponent>().ValueOr(ZHLN::Entity {});
+            const ZHLN::Entity camEnt = reg.UniqueEntity<ZHLN::Components::MainCameraTagComponent>();
             if (camEnt != ZHLN::Entity {} && reg.Get<ZHLN::FreeCam::TagComponent>(camEnt)) {
-                ZHLN::FreeCam::Step(*engine, dt);
+                ZHLN::FreeCam::Seed(reg);
             } else {
-                ZHLN::CameraRig::Step(*engine, dt);
                 FirstPersonCameraStep(*engine);
             }
         }
@@ -1661,12 +1701,13 @@ auto main(int argc, char* argv[]) -> int {
         benchmarkViewer.Tick(*engine);
         if (!engineConfig.headless) {
             hostUI.BeginFrame();
-            const auto ext = engine->WindowExtent(primary);
+            const auto ext = engine->WindowHost()->WindowExtent(primary);
             if (ext.width > 0 && ext.height > 0) {
                 DrawCrosshairHUD(*engine, hudGui, hostUI);
             }
         }
 
+        cameraRigLayer.BeforeRender(*engine, dt);
         if (auto tick = engine->Tick(dt); !tick.HasValue()) {
             ZHLN::Log<ZHLN::LogSeverity::Error>("frame failed: {}", tick.Error());
             break;
@@ -1678,6 +1719,10 @@ auto main(int argc, char* argv[]) -> int {
 
     g_benchmarkViewer = nullptr;
     g_rigCubeMap      = nullptr;
+    interactionLayer.Stop(*engine);
+    freeCamSystem.Reset();
+    cameraRigLayer.Stop(*engine);
+    characterLayer.Stop(*engine);
     procAnimLayer.Stop(*engine);
     engine->ClearScene();
     for (ZHLN::TextureID tex : ownedTextures) {

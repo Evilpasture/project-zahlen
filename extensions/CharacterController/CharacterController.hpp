@@ -1,26 +1,37 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+
 #include "CharacterComponents.hpp"
+#include <Zahlen/ECS/ScopedSystem.hpp>
+#include <Zahlen/ECS/Systems.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Input/Input.hpp>
+
 namespace ZHLN {
 struct IEngine;
 struct IEntities;
-struct IActionContext;
+struct IActionReader;
 struct ISimulation;
 } // namespace ZHLN
+
 namespace ZHLN::Character {
+
 // Host policy only. The engine owns fixed-step gravity, integration, character
 // velocity commits, grounded readback, and render interpolation. Do not combine
 // this driver and NativeCharacterController on the same entity/world.
+//
+// Gravity, acceleration, deceleration and jump speed are movement
+// configuration and live on the engine's CharacterMotorComponent; this
+// component carries what only the intent layer knows: facing turn rate,
+// prop-push tuning, and the enable flag.
 struct ControllerComponent {
-    float gravity      = 32.0f;
     float turnSpeed    = 10.0f;
     float pushStrength = 50.0f;
     float pushRadius   = 0.75f;
     bool  enabled      = true;
 };
+
 struct InputSnapshot {
     InputState  keyboardMouse {};
     StickSample leftStick {}, rightStick {};
@@ -29,22 +40,34 @@ struct InputSnapshot {
     bool        gamepadJump      = false;
     bool        gamepadSprint    = false;
 };
-// Pure arithmetic shared with the retained native input adapter.
+
+// Pure input translation and component-level movement arithmetic. These do not
+// reach through IEntities; the scheduled system supplies the typed components.
 auto TranslateSeatIntent(const InputSnapshot&) noexcept -> SeatIntent;
-auto ReadInput(const IActionContext&, PlayerSeat seat = kPrimarySeat) -> SeatIntent;
+auto ReadInput(const IActionReader&, PlayerSeat seat = kPrimarySeat) -> SeatIntent;
+void Apply(MovementComponent&, const ControllerComponent&, Components::CharacterMotorComponent&,
+           const Components::CharacterMotorStateComponent*, const SeatIntent&, float cameraYawDegrees,
+           float dt, bool freeze = false);
+
 // Attach requires an existing live entity. No physics body is created,
 // overwritten or retired here. These calls explicitly own the host/motor data.
-bool Attach(IEntities&, Entity, const MovementComponent& = {}, const ControllerComponent& = {});
+// The motor argument is the motor configuration used only when the entity
+// has no CharacterMotorComponent yet; an existing motor is preserved.
+bool Attach(IEntities&, Entity, const MovementComponent& = {}, const ControllerComponent& = {},
+            const Components::CharacterMotorComponent& motor = {});
 void Detach(IEntities&, Entity);
-// Feed an explicit snapshot (AI, replay, deterministic tests), or call Step to
-// read each entity's routed seat and the previous resolved main-camera yaw.
-void Apply(IEntities&, Entity, const SeatIntent&, float cameraYawDegrees, float dt, bool freeze = false);
-void PushProps(IEntities&, ISimulation&, float dt);
-void Step(IEngine&, float dt);
+
+// Application composition helper: Start registers the typed PrePhysics
+// movement system and the FixedStep prop-push system;
+// Stop unregisters them before optionally detaching the host-owned components.
 struct Layer {
-    void Tick(IEngine& engine, float dt) {
-        Step(engine, dt);
-    }
-    void Stop(IEngine& engine);
+    auto Start(IEngine&) -> COM::Result<void>;
+    void Stop(IEngine&) noexcept;
+    void Stop(IEngine*, bool detachControllers) noexcept;
+
+  private:
+    ScopedSystem _movementSystem {};
+    ScopedSystem _pushPropsSystem {};
 };
+
 } // namespace ZHLN::Character

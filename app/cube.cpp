@@ -1,22 +1,24 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include <Toolkit/SceneSpawn/SceneSpawn.hpp>
-#include <Zahlen/App.hpp>
-#include <Zahlen/COM/ISceneResourceCache.hpp>
+#include <App/App.hpp>
+#include <App/Spawn.hpp>
 
 namespace {
 
 struct CubeLayer {
-    ZHLN::SceneSpawner spawner {};
+    ZHLN::ResourceScope resources {};
+    ZHLN::Entity        cube {};
 
-    void Start(ZHLN::IEngine& e) {
-        spawner.Reset(e);
-        spawner.Visual(ZHLN::PrimitiveRecipe::Box(ZHLN::FVec3 {1.0f, 1.0f, 1.0f}));
+    void Start(ZHLN::IEngine& engine) {
+        resources.Reset(*engine.Graphics());
+        cube = ZHLN::SpawnBox(engine, resources, {1.0f, 1.0f, 1.0f});
     }
 
-    void Stop(ZHLN::IEngine&) {
-        spawner.Reset();
+    void Stop(ZHLN::IEngine& engine) {
+        if (cube.IsValid()) engine.Entities()->Despawn(cube);
+        cube = {};
+        resources.Reset();
     }
 };
 

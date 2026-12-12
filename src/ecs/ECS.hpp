@@ -449,33 +449,23 @@ class Registry {
 
     template <typename T>
         requires CompleteType<T>
-    [[nodiscard]] auto SingletonEntity() const noexcept -> Entity {
+    [[nodiscard]] auto UniqueEntity() const noexcept -> Entity {
         auto entities = GetEntitiesWith<T>();
-        return entities.empty() ? Entity {} : entities[0];
+        return entities.size() == 1 ? entities[0] : Entity {};
     }
 
     template <typename T>
         requires CompleteType<T>
-    [[nodiscard]] auto GetSingleton() const noexcept -> ZHLN::Optional<const T&> {
+    [[nodiscard]] auto Unique() const noexcept -> ZHLN::Optional<const T&> {
         auto entities = GetEntitiesWith<T>();
-        return entities.empty() ? ZHLN::Optional<const T&> {std::nullopt} : Get<T>(entities[0]);
+        return entities.size() == 1 ? Get<T>(entities[0]) : ZHLN::Optional<const T&> {std::nullopt};
     }
 
     template <typename T>
         requires CompleteType<T>
-    [[nodiscard]] auto GetSingleton() noexcept -> ZHLN::Optional<T&> {
+    [[nodiscard]] auto Unique() noexcept -> ZHLN::Optional<T&> {
         auto entities = GetEntitiesWith<T>();
-        return entities.empty() ? ZHLN::Optional<T&> {std::nullopt} : Get<T>(entities[0]);
-    }
-
-    template <typename T, typename... Args>
-        requires CompleteType<T> && std::is_constructible_v<T, Args...>
-    auto GetOrEmplaceSingleton(Args&&... args) -> T& {
-        if (auto entities = GetEntitiesWith<T>(); !entities.empty()) {
-            return *Get<T>(entities[0]);
-        }
-        Entity e = Create();
-        return Add<T>(e, T {std::forward<Args>(args)...});
+        return entities.size() == 1 ? Get<T>(entities[0]) : ZHLN::Optional<T&> {std::nullopt};
     }
 
     template <typename T, typename Pred>

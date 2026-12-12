@@ -50,12 +50,22 @@ auto Physics(Engine& engine, float dt, const FrameContext& ctx) -> std::expected
         // A private buffer is played here, not at simulation-graph or main
         // buffer playback: hooks in the next substep must see consumed commands.
         engine.GetUpdateGraph().InvokeSequentialAndPlayback<&PhysicsSystem::CommitImpulses>(engine.MakeFrame(dt, ctx.alpha));
+        // COM FixedStep systems run here, once per substep at the fixed dt,
+        // after impulse playback and before the Jolt step they feed.
+        engine.GetFixedStepGraph().Execute(engine.MakeFrame(kFixedStepDt, ctx.alpha));
         engine.Physics().Step(kFixedStepDt);
         CharacterMotorSystem::PostStep(engine);
         if (character.postStep != nullptr) {
             character.postStep(engine);
         }
     }
+    return {};
+}
+
+auto PrePhysicsGraph(Engine& engine, float dt, const FrameContext& ctx) -> std::expected<void, ErrorCode> {
+    engine.ResetWorkerScratch();
+    const Frame frame = engine.MakeFrame(dt, ctx.alpha);
+    engine.GetPrePhysicsGraph().Execute(frame);
     return {};
 }
 
@@ -78,10 +88,14 @@ auto CleanupScene(Engine& engine, float, const FrameContext&) -> std::expected<v
     return {};
 }
 
-auto Camera(Engine& engine, float dt, const FrameContext& ctx) -> std::expected<void, ErrorCode> {
-    // No instance and no function-local static: the pass is stateless, and the
-    // camera it projects is component data.
-    engine.GetRenderGraph().InvokeSequential<&CameraSystem::Update>(engine.MakeFrame(dt, ctx.alpha));
+auto AudioFlush(Engine& engine, float, const FrameContext&) -> std::expected<void, ErrorCode> {
+    engine.Audio().FlushEvents();
+    return {};
+}
+
+auto Camera(Engine&, float, const FrameContext&) -> std::expected<void, ErrorCode> {
+    // Kept as a frame-plan anchor for modules; camera tracking and projection
+    // run as the first system in RenderGraph.
     return {};
 }
 
@@ -130,10 +144,12 @@ void BuildCoreFramePlan(FramePlan& plan, FrameStepFn presentStep, FrameStepFn ui
     };
 
     require(plan.Append(Phase::UI, "EvaluateInput", uiInputStep));
+    require(plan.Append(Phase::PrePhysics, "PrePhysicsSystems", Steps::PrePhysicsGraph));
     require(plan.Append(Phase::Physics, "PhysicsSystem", Steps::Physics));
     require(plan.Append(Phase::Simulation, "UpdateGraph", Steps::UpdateGraph));
     require(plan.Append(Phase::Simulation, "MainECBPlayback", Steps::CommandPlayback));
     require(plan.Append(Phase::Simulation, "SceneCleanup", Steps::CleanupScene));
+    require(plan.Append(Phase::Simulation, "AudioFlush", Steps::AudioFlush));
     require(plan.Append(Phase::Camera, "CameraSystems", Steps::Camera));
     require(plan.Append(Phase::Camera, "LODSystem", Steps::LOD));
     require(plan.Append(Phase::Visibility, "RenderGraph", Steps::RenderGraph));
@@ -142,31 +158,38 @@ void BuildCoreFramePlan(FramePlan& plan, FrameStepFn presentStep, FrameStepFn ui
 }
 
 void BuildSystemGraphs(Engine& engine) {
+    auto& prePhysicsGraph = engine.GetPrePhysicsGraph();
+    auto& fixedStepGraph  = engine.GetFixedStepGraph();
     auto& updateGraph = engine.GetUpdateGraph();
     auto& renderGraph = engine.GetRenderGraph();
 
+    prePhysicsGraph.Clear();
+    fixedStepGraph.Clear();
     updateGraph.Clear();
     renderGraph.Clear();
 
     // Every graph node derives its name, thunk and component hazards from its
-    // callable's signature. The camera is modified in the earlier frame phase.
+    // callable's signature. Camera projection runs first in RenderGraph.
     updateGraph.AddSystem<&VisualInterpolationSystem::Update>();
     updateGraph.AddSystem<&ArticulationSystem::Update>();
     updateGraph.AddSystem<&TransformSystem::Update>();
     updateGraph.AddSystem<&AudioSystem>();
 
     renderGraph.DeclareExternalWrites("ExternalPreRenderWrites", {ECS::Write<Components::CameraComponent>()});
+    renderGraph.AddSystem<&CameraSystem::Update>();
     renderGraph.AddSystem<&LODSystem::GraphUpdate>();
     renderGraph.AddSystem<&DecalSystem::Update>();
     renderGraph.AddSystem<&LightingSystem::Update>();
     renderGraph.AddSystem<&CullingSystem::GraphUpdate>();
 
+    prePhysicsGraph.Compile();
+    fixedStepGraph.Compile();
     updateGraph.Compile();
     renderGraph.Compile();
 }
 
 void SeedBaselineScene(ECS::Registry& reg) {
-    if (reg.SingletonEntity<Components::MainCameraTagComponent>() == Entity {}) {
+    if (reg.GetEntitiesWith<Components::MainCameraTagComponent>().empty()) {
         reg.Create(Components::MainCameraTagComponent {}, Components::CameraComponent {});
     }
 }

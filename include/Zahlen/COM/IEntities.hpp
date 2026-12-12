@@ -133,16 +133,18 @@ struct IEntities : COM::IObject {
         return EntitiesWith(ComponentName<T>());
     }
 
-    [[nodiscard]] auto SingletonEntity(COM::StringView typeName) const noexcept -> COM::Option<Entity> {
+    // Returns the sole entity carrying `typeName`, or Entity {} when zero or
+    // multiple entities own it.
+    [[nodiscard]] auto UniqueEntity(COM::StringView typeName) const noexcept -> Entity {
         const COM::Ref<COM::IArrayView<Entity>> adopted = COM::AdoptArrayView<Entity>(ListEntitiesWith(typeName));
-        const COM::Span<const Entity>      items   = adopted->Items();
-        if (items.empty()) return std::nullopt;
+        const COM::Span<const Entity>           items   = adopted->Items();
+        if (items.size != 1) return {};
         return items[0];
     }
 
     template <FixedComponent T>
-    [[nodiscard]] auto SingletonEntity() const noexcept -> COM::Option<Entity> {
-        return SingletonEntity(ComponentName<T>());
+    [[nodiscard]] auto UniqueEntity() const noexcept -> Entity {
+        return UniqueEntity(ComponentName<T>());
     }
 
     // The qualified name, so two components called Transform in different
@@ -153,9 +155,9 @@ struct IEntities : COM::IObject {
     }
 
     template <FixedComponent T>
-    [[nodiscard]] auto GetSingleton() const noexcept -> T* {
-        const auto entity = SingletonEntity<T>();
-        return entity.HasValue() ? Get<T>(entity.Value()) : nullptr;
+    [[nodiscard]] auto Unique() const noexcept -> T* {
+        const Entity entity = UniqueEntity<T>();
+        return entity ? Get<T>(entity) : nullptr;
     }
     template <FixedComponent T, typename Fn>
     auto Patch(Entity entity, Fn&& patch) noexcept -> bool {
@@ -163,8 +165,8 @@ struct IEntities : COM::IObject {
         return false;
     }
     template <FixedComponent T, typename Fn>
-    auto PatchSingleton(Fn&& patch) noexcept -> bool {
-        if (auto* value = GetSingleton<T>()) { patch(*value); return true; }
+    auto PatchUnique(Fn&& patch) noexcept -> bool {
+        if (auto* value = Unique<T>()) { patch(*value); return true; }
         return false;
     }
     template <FixedComponent... T>
