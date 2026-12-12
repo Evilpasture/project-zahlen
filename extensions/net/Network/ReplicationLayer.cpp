@@ -14,13 +14,39 @@ module;
 #include <Zahlen/ECS/ScopedSystem.hpp>
 #include <Zahlen/ECS/Systems.hpp>
 #include <Zahlen/Engine/Components.hpp>
+#include <Zahlen/Math/Quat.hpp>
+#include <Zahlen/Math/Transform.hpp>
 
+#include <algorithm>
 #include <memory>
 #include <utility>
 
 module ZHLN.Network;
 
 namespace ZHLN::Net {
+
+// Declared component access for the interpolation system: an optional local
+// owner, an immutable decoder target and a writable transform. The scheduler
+// infers the read/write set from this signature. Module-local on purpose:
+// the Query vocabulary stays out of the module interface's GMF (see
+// Network.cppm), and only Layer::Start below registers this system.
+using ReplicationInterpolationQuery = Query<
+    const IdentityComponent*, const InterpolationComponent&, Components::TransformComponent&>;
+
+void InterpolateReplicated(ReplicationInterpolationQuery query, FrameDt dt) noexcept {
+    const float clampedDt = std::max(0.0f, dt.value);
+    query.Each([&](
+        const IdentityComponent* identity, const InterpolationComponent& interp,
+        Components::TransformComponent& trans
+    ) {
+        if (identity != nullptr && identity->isLocalOwner) {
+            return;
+        }
+        const float t = std::min(1.0f, interp.interpolationSpeed * clampedDt);
+        trans.position = Lerp(trans.position, interp.targetPosition, t);
+        trans.rotation = Slerp(trans.rotation, interp.targetRotation, t);
+    });
+}
 
 struct Layer::Impl {
     ScopedSystem interpolation {};

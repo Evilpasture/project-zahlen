@@ -42,9 +42,6 @@ module;
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/ECS/Entity.hpp>
-#include <Zahlen/ECS/Query.hpp>
-#include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Engine/FrameTypes.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <algorithm>
 #include <array>
@@ -634,16 +631,12 @@ class ZHLN_STATIC_API Client {
     std::unique_ptr<Impl> _impl;
 };
 
-// Declared component access for the interpolation system: an optional local
-// owner, an immutable decoder target and a writable transform. The scheduler
-// infers the read/write set from this signature.
-using ReplicationInterpolationQuery = Query<
-    const IdentityComponent*, const InterpolationComponent&, Components::TransformComponent&>;
-
-// Signature-driven Update-graph system. Register it with
-// AddSystem<&Net::InterpolateReplicated>(scheduler, System::Stage::Update) or
-// install Net::Layer; there is no per-frame IEngine Step path.
-ZHLN_STATIC_API void InterpolateReplicated(ReplicationInterpolationQuery query, FrameDt dt) noexcept;
+// The signature-driven interpolation system is module-local: its
+// Query<...> alias and definition live in ReplicationLayer.cpp (a module
+// implementation unit), so <Zahlen/ECS/Query.hpp> and the component
+// vocabulary stay out of this interface's global module fragment. Keeping
+// the GMF lean is what keeps GCC's module merger away from the duplicate
+// declarations importers also include textually. Net::Layer registers it.
 
 // Replay / test adapter: builds the same Query from IEntities::Slice.
 ZHLN_STATIC_API void Step(IEntities& entities, float dt) noexcept;

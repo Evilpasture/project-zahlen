@@ -9,8 +9,6 @@
 #include "TestsFramework.hpp"
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Quat.hpp>
-#include <Zahlen/ECS/Query.hpp>
-#include <Zahlen/Engine/Components.hpp>
 
 // clang-format off
 // clang-format on
@@ -33,13 +31,6 @@ import ZHLN.Network;
 static_assert(std::is_same_v<decltype(ZHLN::Net::InterpolationComponent{}.targetRotation), ZHLN::Quat>);
 static_assert(ZHLN::Net::InterpolationComponent{}.targetRotation == ZHLN::Quat::Identity());
 
-// InterpolateReplicated is signature-driven: the scheduler derives its hazard
-// set from the declared query (optional owner read, target read, transform
-// write). Pin the access shape so a future edit cannot silently widen it.
-static_assert(ZHLN::Net::ReplicationInterpolationQuery::kComponentCount == 3);
-static_assert(!ZHLN::Net::ReplicationInterpolationQuery::Accesses()[0].writable);
-static_assert(!ZHLN::Net::ReplicationInterpolationQuery::Accesses()[1].writable);
-static_assert(ZHLN::Net::ReplicationInterpolationQuery::Accesses()[2].writable);
 
 #if !defined(__cpp_impl_reflection) && !(defined(__has_feature) && __has_feature(reflection))
 #error "TestNetworkWire requires a compiler with C++26 static reflection"

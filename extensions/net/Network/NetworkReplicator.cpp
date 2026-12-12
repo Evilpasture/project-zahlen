@@ -10,7 +10,6 @@ module;
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/ECS/Query.hpp>
-#include <Zahlen/Engine/FrameTypes.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/HashMap.hpp>
 #include <Zahlen/Core/Profiler.hpp>
@@ -84,9 +83,15 @@ auto ClientReplicator::GetOrCreateEntity(IEntities& entities, uint64_t uid) -> E
     return newEntity;
 }
 
-void InterpolateReplicated(ReplicationInterpolationQuery query, FrameDt dt) noexcept {
-    const float clampedDt = std::max(0.0f, dt.value);
-    query.Each([&](
+void Step(IEntities& entities, float dt) noexcept {
+    ZHLN::ScopedTimer timer("Network: Interpolation");
+    auto query = Query<
+        const IdentityComponent*, const InterpolationComponent&, Components::TransformComponent&>::From(entities);
+    if (!query.HasValue()) {
+        return;
+    }
+    const float clampedDt = std::max(0.0f, dt);
+    query.Value().Each([&](
         const IdentityComponent* identity, const InterpolationComponent& interp,
         Components::TransformComponent& trans
     ) {
@@ -97,15 +102,6 @@ void InterpolateReplicated(ReplicationInterpolationQuery query, FrameDt dt) noex
         trans.position = Lerp(trans.position, interp.targetPosition, t);
         trans.rotation = Slerp(trans.rotation, interp.targetRotation, t);
     });
-}
-
-void Step(IEntities& entities, float dt) noexcept {
-    ZHLN::ScopedTimer timer("Network: Interpolation");
-    auto query = ReplicationInterpolationQuery::From(entities);
-    if (!query.HasValue()) {
-        return;
-    }
-    InterpolateReplicated(query.Value(), FrameDt {dt});
 }
 
 } // namespace ZHLN::Net
