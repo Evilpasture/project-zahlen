@@ -94,7 +94,13 @@ void test_image_codec_roundtrip_and_rejection() {
 
     const auto yesHDR   = IsHDR(rgbe);
     const auto radiance = DecodeFloatRGBA(rgbe);
-    ExpectTrue(yesHDR && *yesHDR && radiance && radiance->pixels == std::vector<float>({1.0f, .5f, .25f, 1.0f}));
+    // RGBE stores floor-quantized mantissas, so stb_image reconstructs each
+    // channel at the bin centre: (mantissa + 0.5) / 256 * 2^(exp - 136). For
+    // exponent 129 that is (v + 0.5) / 128 -- not the round numbers an older
+    // stb returned. All three values are exact binary fractions.
+    const auto expectedRadiance = std::vector<float>({
+        (128.0f + 0.5f) / 128.0f, (64.0f + 0.5f) / 128.0f, (32.0f + 0.5f) / 128.0f, 1.0f});
+    ExpectTrue(yesHDR && *yesHDR && radiance && radiance->pixels == expectedRadiance);
 
     // The codec holds no shared mutable state: encoding and decoding on two
     // threads at once cannot tear a result.
