@@ -581,6 +581,7 @@ consteval void AdmitParameters() {
 }
 
 using SystemFunc = void (*)(void*);
+using SystemResetFunc = void (*)(void*) noexcept;
 
 struct SystemInfo {
     SystemFunc                      update_func = nullptr;
@@ -621,6 +622,7 @@ struct DynamicSystemSpec {
     std::string                 anchor {};
     SystemFunc                  updateFunc        = nullptr;
     void*                       userData          = nullptr;
+    SystemResetFunc             reset             = nullptr;
     std::vector<ResourceAccess> accesses {};
     std::vector<uint64_t>       queryKeys {};
     bool                        usesCommandBuffer = false;
@@ -783,6 +785,7 @@ class SystemGraphCore {
         // Populated only for DeclareExternalWrites and dynamic nodes;
         // constexpr SystemSignature nodes leave these empty.
         uint64_t                             dynamicToken = 0;
+        SystemResetFunc                     reset = nullptr;
         std::string                          ownedName {};
         DynamicPlacement                     anchorPlacement = DynamicPlacement::Append;
         std::string                          anchorName {};

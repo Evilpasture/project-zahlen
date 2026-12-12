@@ -35,8 +35,19 @@ class InteractionPlugin final : public COM::Implements<InteractionPlugin, IAppLa
     explicit InteractionPlugin(Interaction::PluginConfig config) noexcept
         : _config(config) {}
 
-    auto OnStart(IEngine*) noexcept -> COM::Result<void> override {
-        return COM::Success;
+    auto OnStart(IEngine* engine) noexcept -> COM::Result<void> override {
+        if (engine == nullptr) {
+            return COM::Error::NullArgument;
+        }
+        // Preserve the old disabled-plugin behavior: a disabled layer neither
+        // schedules movement systems nor runs the deferred I/O pass.
+        if (!_config.enabled) {
+            return COM::Success;
+        }
+        // Start registers the door/button movement systems. OnTick drains
+        // their output events and runs the deferred dynamic I/O pass. No core
+        // engine interface is registered into the service registry.
+        return _layer.Start(*engine);
     }
 
     auto OnTick(IEngine* engine, float dt) noexcept -> COM::Result<void> override {
@@ -58,10 +69,10 @@ class InteractionPlugin final : public COM::Implements<InteractionPlugin, IAppLa
         return COM::Success;
     }
 
-    void OnStop(IEngine* engine) noexcept override {
-        if (engine != nullptr) {
-            _layer.Stop(*engine);
-        }
+    void OnStop(IEngine*) noexcept override {
+        // Reset the systems while this DSO's callbacks are still mapped. The
+        // engine pointer is not needed by the guards.
+        _layer.Reset();
     }
 
   private:

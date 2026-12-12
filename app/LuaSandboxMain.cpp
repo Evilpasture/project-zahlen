@@ -15,17 +15,21 @@
 //     drives the host through its qualified hooks, so nothing polls a virtual
 //     per frame.
 
-#include <Zahlen/App.hpp>
+#include <App/App.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ISceneResourceCache.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Toolkit/SceneSpawn/SceneSpawn.hpp>
+#include <Zahlen/Physics/PhysicsShapes.hpp>
+#include <Zahlen/Physics/PhysicsValues.hpp>
+#include <Zahlen/Render/PrimitiveResources.hpp>
+#include <Zahlen/Render/ResourceScope.hpp>
 #include <FileSystem/Paths.hpp>
 #include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/Math/Angles.hpp>
@@ -107,14 +111,10 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
         env.skyHorizon      = {0.40f, 0.55f, 0.72f, 1.0f};
         engine.Graphics()->ApplySettings(env);
 
-        // Deduplicate via ISceneResourceCache when the optional assets plugin
-        // is active, or inside _spawner's generation-aware fallback cache otherwise.
-        _spawner.Reset(engine);
-        _spawner.Static(
-            ZHLN::PrimitiveRecipe::Plane(30.0f), {},
-            ZHLN::MaterialConfig::Basic(ZHLN::FVec4 {0.25f, 0.29f, 0.34f, 1.0f})
-        );
-        SpawnCubeGrid();
+        _fallbackResources.Reset(*engine.Graphics());
+        (void)SpawnPrimitive(engine, ZHLN::PrimitiveRecipe::Plane(30.0f), {},
+            ZHLN::MaterialConfig::Basic(ZHLN::FVec4 {0.25f, 0.29f, 0.34f, 1.0f}), PrimitiveBody::StaticPlane);
+        SpawnCubeGrid(engine);
         SpawnLights(engine, state.lampPos);
 
         std::println(stderr, "[Sandbox] F: launch a cube | R: reset view | Esc: quit. With freecam plugin: WASD fly, RMB look, Shift sprint.");
@@ -149,7 +149,7 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
     }
 
     void OnStop(ZHLN::IEngine&) override {
-        _spawner.Reset();
+        _fallbackResources.Reset();
         _lamp = ZHLN::Entity {};
     }
 
@@ -162,10 +162,67 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
     }
 
   private:
+    enum class PrimitiveBody { None, StaticPlane, DynamicBox };
+
+    auto SpawnPrimitive(
+        ZHLN::IEngine& engine, const ZHLN::PrimitiveRecipe& recipe, ZHLN::Physics::Pose pose,
+        const ZHLN::MaterialConfig& material, PrimitiveBody body
+    ) -> ZHLN::Entity {
+        auto cacheRef = engine.Services()->Query<ZHLN::ISceneResourceCache>();
+        auto* cache = cacheRef.Get();
+        const auto resources = ZHLN::PrimitiveResources::Acquire(*engine.Graphics(), cache, _fallbackResources, recipe, material);
+        if (!resources.HasValue()) return {};
+        const ZHLN::Components::TransformComponent transform {
+            .position = pose.position.Cast<float>(), .rotation = pose.rotation, .scale = pose.scale
+        };
+        const auto world = transform.GetLocalMatrix();
+        const auto entity = engine.Entities()->Spawn(
+            transform,
+            ZHLN::Components::WorldTransformComponent {.world = world, .previous = world},
+            ZHLN::Components::MeshComponent {
+                .buffers = resources.Value().buffers, .materialAsset = resources.Value().material,
+                .cullRadius = resources.Value().boundsRadius,
+            },
+            ZHLN::Components::PBRComponent {.roughness = material.roughness, .metallic = material.metallic}
+        );
+        if (!entity.IsValid()) {
+            if (resources.Value().cacheOwned) {
+                cache->ReleaseMesh(resources.Value().meshKey);
+                cache->ReleaseMaterial(resources.Value().material);
+            }
+            return {};
+        }
+        if (resources.Value().cacheOwned && engine.Entities()->Attach(entity, ZHLN::AssetResourceBindingComponent {
+                .meshKey = resources.Value().meshKey, .materialKey = resources.Value().material
+            }) == nullptr) {
+            engine.Entities()->Despawn(entity);
+            cache->ReleaseMesh(resources.Value().meshKey);
+            cache->ReleaseMaterial(resources.Value().material);
+            return {};
+        }
+        if (body == PrimitiveBody::StaticPlane) {
+            const auto created = engine.Simulation()->CreateStaticBody(ZHLN::Physics::Plane {}, pose);
+            if (!created.HasValue() || engine.Entities()->Attach(entity, ZHLN::Components::StaticBodyComponent {.bodyID = created.Value()}) == nullptr) {
+                if (created.HasValue()) engine.Simulation()->DestroyBody(created.Value());
+                engine.Entities()->Despawn(entity);
+                return {};
+            }
+        } else if (body == PrimitiveBody::DynamicBox) {
+            const auto created = engine.Simulation()->CreateDynamicBody(
+                ZHLN::Physics::Box {recipe.halfExtents}, pose, ZHLN::Physics::DynamicMotion {});
+            if (!created.HasValue() || engine.Entities()->Attach(entity, ZHLN::Components::DynamicBodyComponent {.bodyID = created.Value()}) == nullptr) {
+                if (created.HasValue()) engine.Simulation()->DestroyBody(created.Value());
+                engine.Entities()->Despawn(entity);
+                return {};
+            }
+        }
+        return entity;
+    }
+
     void ResetCamera(ZHLN::IEngine& engine) {
-        // PatchSingleton is the whole lookup: the sandbox has exactly one
-        // camera, and a nil patch result just means there is none yet.
-        engine.Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([](auto& cameraComponent) {
+        // PatchUnique is the whole lookup: the sandbox has exactly one
+        // camera, and a false patch result means zero or multiple exist.
+        engine.Entities()->PatchUnique<ZHLN::Components::CameraComponent>([](auto& cameraComponent) {
             cameraComponent.camera.position = kCameraPosition;
             cameraComponent.camera.yaw      = ZHLN::DegF {kCameraYawDeg};
             cameraComponent.camera.pitch    = ZHLN::DegF {kCameraPitchDeg};
@@ -173,19 +230,18 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
     }
 
     void SpawnLaunchedCube(ZHLN::IEngine& engine, float launchSpeed) {
-        auto& reg  = *engine.Entities();
-        auto* camera = reg.GetSingleton<ZHLN::Components::CameraComponent>();
+        auto& reg    = *engine.Entities();
+        auto* camera = reg.Unique<ZHLN::Components::CameraComponent>();
         if (camera == nullptr) {
             return;
         }
         const float yaw     = camera->camera.yaw.ToRadians().value;
         const float pitch   = camera->camera.pitch.ToRadians().value;
         const FVec3        forward = FVec3 {std::cos(yaw) * std::cos(pitch), std::sin(pitch), std::sin(yaw) * std::cos(pitch)}.Normalized();
-        const ZHLN::Entity cube    = _spawner.Dynamic(
-            ZHLN::PrimitiveRecipe::Box(FVec3 {0.30f, 0.30f, 0.30f}),
-            {.pose = {.position = (camera->camera.position + forward * 2.0f).Cast<double>()}},
-            ZHLN::MaterialConfig::Basic(FVec4 {1.0f, 0.75f, 0.28f, 1.0f})
-        );
+        const ZHLN::Entity cube = SpawnPrimitive(
+            engine, ZHLN::PrimitiveRecipe::Box(FVec3 {0.30f, 0.30f, 0.30f}),
+            ZHLN::Physics::Pose {.position = (camera->camera.position + forward * 2.0f).Cast<double>()},
+            ZHLN::MaterialConfig::Basic(FVec4 {1.0f, 0.75f, 0.28f, 1.0f}), PrimitiveBody::DynamicBox);
         if (!cube.IsValid()) {
             return;
         }
@@ -199,7 +255,7 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
         }
     }
 
-    void SpawnCubeGrid() {
+    void SpawnCubeGrid(ZHLN::IEngine& engine) {
         uint32_t   rng    = _launch->seed;
         const auto jitter = [&rng]() -> float {
             rng = rng * 1664525u + 1013904223u;
@@ -210,11 +266,10 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
             const double x      = (static_cast<double>(i % 8) - 2.0) * 1.65 + (_launch->seed != 0 ? static_cast<double>(jitter()) : 0.0);
             const double z      = (static_cast<double>(i / 8) * 1.65) + (_launch->seed != 0 ? static_cast<double>(jitter()) : 0.0);
             const float  stripe = static_cast<float>(i % 5);
-            _spawner.Dynamic(
-                boxRecipe,
-                {.pose = {.position = {x, 2.5 + static_cast<double>(stripe) * 0.35, z}}},
-                ZHLN::MaterialConfig::Basic(FVec4 {0.35f + stripe * 0.10f, 0.6f, 0.9f - stripe * 0.10f, 1.0f})
-            );
+            (void)SpawnPrimitive(engine, boxRecipe,
+                ZHLN::Physics::Pose {.position = {x, 2.5 + static_cast<double>(stripe) * 0.35, z}},
+                ZHLN::MaterialConfig::Basic(FVec4 {0.35f + stripe * 0.10f, 0.6f, 0.9f - stripe * 0.10f, 1.0f}),
+                PrimitiveBody::DynamicBox);
         }
     }
 
@@ -240,7 +295,7 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
 
     const GameLaunchConfig* _launch = nullptr;
     ZHLN::Entity            _lamp {};
-    ZHLN::SceneSpawner      _spawner {};
+    ZHLN::ResourceScope     _fallbackResources {};
 };
 
 } // namespace

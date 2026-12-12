@@ -805,13 +805,13 @@ namespace {
 
 } // namespace
 
-auto PhysicsContext::AsDynamic(Physics::BodyID body) const noexcept -> std::optional<Physics::DynamicBodyID> {
+auto PhysicsContext::AsDynamic(Physics::BodyID body) const noexcept -> Physics::DynamicBodyID {
     const auto& bt = _impl->world.bodyTable;
     if (!RigidSlotValid(bt, body)) {
-        return std::nullopt;
+        return {};
     }
     if (bt.slotMotionTypes[body.index].load(std::memory_order::acquire) != JPH::EMotionType::Dynamic) {
-        return std::nullopt;
+        return {};
     }
     return Physics::DynamicBodyID::From(body);
 }
@@ -824,25 +824,25 @@ auto PhysicsContext::IsSensor(Physics::BodyID handle) const noexcept -> bool {
     return bt.slotIsSensor[handle.index].load(std::memory_order::acquire) != 0u;
 }
 
-auto PhysicsContext::AsKinematic(Physics::BodyID body) const noexcept -> std::optional<Physics::KinematicBodyID> {
+auto PhysicsContext::AsKinematic(Physics::BodyID body) const noexcept -> Physics::KinematicBodyID {
     const auto& bt = _impl->world.bodyTable;
     if (!RigidSlotValid(bt, body)) {
-        return std::nullopt;
+        return {};
     }
     if (bt.slotMotionTypes[body.index].load(std::memory_order::acquire) != JPH::EMotionType::Kinematic) {
-        return std::nullopt;
+        return {};
     }
     return Physics::KinematicBodyID::From(body);
 }
 
-auto PhysicsContext::AsCharacter(Physics::BodyID body) const noexcept -> std::optional<Physics::CharacterID> {
+auto PhysicsContext::AsCharacter(Physics::BodyID body) const noexcept -> Physics::CharacterID {
     const auto& bt = _impl->world.bodyTable;
     if (body.index >= bt.slotCapacity || bt.generations[body.index].load(std::memory_order::acquire) != body.generation) {
-        return std::nullopt;
+        return {};
     }
     const Physics::SlotState state = bt.LoadSlotState(body.index);
     if (state != Physics::SlotState::Character && state != Physics::SlotState::PendingCreateChar) {
-        return std::nullopt;
+        return {};
     }
     return Physics::CharacterID::From(body);
 }
@@ -948,14 +948,10 @@ auto PhysicsContext::BodyPosition(Physics::BodyID handle) const noexcept -> std:
     return std::nullopt;
 }
 
-auto PhysicsContext::BodyState(Physics::BodyID handle) const noexcept -> std::optional<Physics::BodyStateSnapshot> {
-    const auto&                      world    = _impl->world;
-    const Physics::TransformFrame&   snap     = world.transforms.GetReadSnapshot();
-    const Physics::BodyStateSnapshot outState = ReadBodySnapshot(world.bodyTable, snap, handle);
-    if (outState.valid) {
-        return outState;
-    }
-    return std::nullopt;
+auto PhysicsContext::BodyState(Physics::BodyID handle) const noexcept -> Physics::BodyStateSnapshot {
+    const auto&                    world = _impl->world;
+    const Physics::TransformFrame& snap  = world.transforms.GetReadSnapshot();
+    return ReadBodySnapshot(world.bodyTable, snap, handle); // .valid is the staleness proof
 }
 
 auto PhysicsContext::BodyLinearVelocity(Physics::BodyID handle) const noexcept -> std::optional<FVec3> {
@@ -1047,7 +1043,7 @@ void PhysicsContext::AddRadialImpulse(ZHLN::DVec3 center, float radius, float ma
             const auto impulseDir = (diff / static_cast<double>(dist)).Cast<float>() + FVec3 {0.0f, 0.35f, 0.0f};
             const auto impulse    = impulseDir.Normalized() * (maxImpulse * falloff * falloff);
             if (const auto dynamic = AsDynamic(physID)) {
-                AddImpulse(*dynamic, impulse);
+                AddImpulse(dynamic, impulse);
             }
         }
     }

@@ -6,7 +6,7 @@
 #include "helpers/TestScene.hpp"
 #include <Assets/AssetLibrary.hpp>
 #include <Zahlen/COM/IEntities.hpp>
-#include <Toolkit/Graphics/MeshUpload.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <array>

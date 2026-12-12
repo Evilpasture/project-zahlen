@@ -10,8 +10,11 @@
 #include <Zahlen/COM/HostTypes.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEntities.hpp>
+#include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
+#include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/COM/LogicWorldFactory.hpp>
+#include <Zahlen/Log.hpp>
 #include <Zahlen/Core/COM/ArrayView.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
@@ -20,14 +23,15 @@
 #include <Zahlen/Core/LogLevel.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Toolkit/SceneSpawn/SceneSpawn.hpp>
-#include <Zahlen/HostAssets.hpp>
+#include <Zahlen/COM/ISceneResourceCache.hpp>
+#include <Zahlen/Render/RenderComponents.hpp>
+#include <App/HostAssets.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Physics/PhysicsShapes.hpp>
 #include <Zahlen/Physics/PhysicsValues.hpp>
-#include <Toolkit/Geometry/GeometryPrimitives.hpp>
+#include <Zahlen/Render/GeometryPrimitives.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <algorithm>
 #include <array>
@@ -86,6 +90,19 @@ class ForwardingGraphicsProbe final: public ZHLN::IGraphicsDevice {
     }
     auto GetDeviceInfo() const noexcept -> ZHLN::GraphicsDeviceInfo override {
         return next.GetDeviceInfo();
+    }
+    auto DeviceGeneration() const noexcept -> uint64_t override {
+        return next.DeviceGeneration();
+    }
+    auto RecreateGraphicsDevice() noexcept -> ZHLN::COM::Result<void> override {
+        return next.RecreateGraphicsDevice();
+    }
+    auto AddDeviceLostCallback(void (*callback)(void*), void* userdata) noexcept
+        -> ZHLN::COM::Result<uint64_t> override {
+        return next.AddDeviceLostCallback(callback, userdata);
+    }
+    void RemoveDeviceLostCallback(uint64_t token) noexcept override {
+        next.RemoveDeviceLostCallback(token);
     }
     void ApplySettings(ZHLN::COM::Span<const ZHLN::SettingEntry> entries) noexcept override {
         next.ApplySettings(entries);
@@ -222,7 +239,7 @@ class ForwardingGraphicsProbe final: public ZHLN::IGraphicsDevice {
     }
 };
 
-class NullEngine final: public ZHLN::COM::Implements<NullEngine, ZHLN::IEngine> {
+class NullEngine final: public ZHLN::COM::Implements<NullEngine, ZHLN::IEngine, ZHLN::IWindowHost> {
   public:
 
     auto IsRunning() const noexcept -> bool override {
@@ -247,17 +264,6 @@ class NullEngine final: public ZHLN::COM::Implements<NullEngine, ZHLN::IEngine> 
     }
     auto CurrentFrame() const noexcept -> uint64_t override {
         return 0;
-    }
-    auto DeviceGeneration() const noexcept -> uint64_t override {
-        return 0;
-    }
-    auto RecreateGraphicsDevice() noexcept -> ZHLN::COM::Result<void> override {
-        return ZHLN::COM::Success;
-    }
-    auto AddDeviceLostCallback(void (*)(void*), void*) noexcept -> ZHLN::COM::Result<uint64_t> override {
-        return uint64_t {0};
-    }
-    void RemoveDeviceLostCallback(uint64_t) noexcept override {
     }
     auto PrimaryWindow() const noexcept -> ZHLN::WindowID override {
         return {};
@@ -309,6 +315,137 @@ class NullEngine final: public ZHLN::COM::Implements<NullEngine, ZHLN::IEngine> 
 
   private:
 };
+
+// ---------------------------------------------------------------------------
+// Engine log capture. This is the engine-tier half of the framework's
+// DiagnosticCaptureHook: a COM sink on a logger hub, installed as the ambient
+// sink, counting validation/device-lost telemetry into the framework's
+// counters and buffering per-case logs. It lives here, not in
+// TestsFramework.hpp, so pure-CPU test binaries never name ILogger or Log.
+// ---------------------------------------------------------------------------
+
+[[nodiscard]] auto NativeLogSource(const ZHLN::WireLogSource source) noexcept -> ZHLN::LogSource {
+    return ZHLN::LogSource {
+        .file     = source.file.size != 0 ? std::string_view(source.file.data, source.file.size) : std::string_view {},
+        .function = source.function.size != 0 ? std::string_view(source.function.data, source.function.size) : std::string_view {},
+        .channel  = source.channel.size != 0 ? std::string_view(source.channel.data, source.channel.size) : std::string_view {},
+        .line     = source.line,
+    };
+}
+
+class CaptureLogger final: public ZHLN::COM::Implements<CaptureLogger, ZHLN::ILogger> {
+  public:
+    [[nodiscard]] auto IsEnabled(ZHLN::LogSeverity) const noexcept -> bool override {
+        return true;
+    }
+
+    void Write(ZHLN::LogSeverity severity, ZHLN::WireLogSource source, ZHLN::COM::StringView message) const noexcept override {
+        if (source.channel == std::string_view {"DeviceLost"}) {
+            ZHLN::Test::g_deviceLost.fetch_add(1, std::memory_order::relaxed);
+        } else if (source.channel == std::string_view {"Vulkan"} && severity == ZHLN::LogSeverity::Error) {
+            ZHLN::Test::g_validationErrors.fetch_add(1, std::memory_order::relaxed);
+        }
+        const std::string line = ZHLN::FormatLogLine(
+            severity, NativeLogSource(source),
+            message.size != 0 ? std::string_view(message.data, message.size) : std::string_view {}, false
+        );
+        if (ZHLN::Test::g_captureEchoToStderr.load(std::memory_order::relaxed)) {
+            std::fprintf(stderr, "%s\n", line.c_str());
+        }
+        std::scoped_lock lock(_mutex);
+        if (_capturing) {
+            if (_captured.size() >= kMaxCapturedLines) {
+                _captured.erase(_captured.begin(), _captured.begin() + static_cast<std::ptrdiff_t>(kMaxCapturedLines / 4));
+            }
+            _captured.push_back(line);
+        }
+    }
+
+    void Flush() const noexcept override {}
+
+    void BeginCapture() noexcept {
+        std::scoped_lock lock(_mutex);
+        _captured.clear();
+        _capturing = true;
+    }
+
+    auto EndCapture() noexcept -> std::vector<std::string> {
+        std::scoped_lock lock(_mutex);
+        _capturing = false;
+        return std::move(_captured);
+    }
+
+  private:
+    static constexpr size_t  kMaxCapturedLines = 512;
+    mutable std::mutex       _mutex;
+    mutable bool             _capturing = false;
+    mutable std::vector<std::string> _captured;
+};
+
+inline auto CaptureSink() noexcept -> CaptureLogger* {
+    static const ZHLN::COM::Ref<CaptureLogger> sink = [] {
+        auto* created = new (std::nothrow) CaptureLogger();
+        return ZHLN::COM::Ref<CaptureLogger>::Adopt(created);
+    }();
+    return sink.Get();
+}
+
+inline auto MakeCaptureSink(ZHLN::ILogger* logger) noexcept -> ZHLN::LogSink {
+    if (logger == nullptr) {
+        return {};
+    }
+    return ZHLN::LogSink {
+        .filter = [](const ZHLN::LogSeverity severity, void* const userData) noexcept -> bool {
+            const auto* target = static_cast<const ZHLN::ILogger*>(userData);
+            return target != nullptr && target->IsEnabled(severity);
+        },
+        .write = [](const ZHLN::LogSeverity severity, const ZHLN::LogSource source, const std::string_view message, void* const userData) noexcept -> void {
+            if (const auto* target = static_cast<const ZHLN::ILogger*>(userData); target != nullptr) {
+                const ZHLN::WireLogSource wire {
+                    .file     = ZHLN::COM::StringView(source.file),
+                    .function = ZHLN::COM::StringView(source.function),
+                    .channel  = ZHLN::COM::StringView(source.channel),
+                    .line     = source.line,
+                };
+                target->Write(severity, wire, ZHLN::COM::StringView(message.data(), message.size()));
+            }
+        },
+        .flush    = nullptr,
+        .userData = logger,
+    };
+}
+
+inline auto CaptureHub() noexcept -> ZHLN::ILoggerHub* {
+    static const ZHLN::COM::Ref<ZHLN::ILoggerHub> hub = []() noexcept {
+        auto made = ZHLN::CreateLogger(ZHLN::LogLevel::Verbose, ZHLN::ConsoleSinkConfig {.enabled = false});
+        if (!made) return ZHLN::COM::Ref<ZHLN::ILoggerHub> {};
+        (void) (*made)->AddSink(CaptureSink());
+        return std::move(*made);
+    }();
+    static const bool installed = []() noexcept {
+        if (hub.Get() != nullptr) {
+            ZHLN::SetLogSink(MakeCaptureSink(hub.Get()));
+        }
+        return true;
+    }();
+    (void) installed;
+    return hub.Get();
+}
+
+// Install the framework's diagnostic capture hook for every engine-tier
+// binary that links this translation unit.
+const bool kDiagnosticCaptureInstalled = [] {
+    (void) CaptureHub();
+    ZHLN::Test::SetDiagnosticCaptureHook({
+        .beginCase = []() noexcept { CaptureSink()->BeginCapture(); },
+        .endCase = [](std::vector<std::string>& outLines) noexcept { outLines = CaptureSink()->EndCapture(); },
+        .onQuietMode = []() noexcept {
+            ZHLN::SetLogLevel(ZHLN::LogSeverity::Off);
+            if (auto* hub = CaptureHub()) hub->SetMinSeverity(ZHLN::LogSeverity::Off);
+        },
+    });
+    return true;
+}();
 
 } // namespace
 
@@ -440,16 +577,16 @@ void ResetScene(IEngine& engine) {
     engine.ClearScene();
     engine.Graphics()->ApplySettings(GraphicsSettings {});
     auto&      camReg    = *engine.Entities();
-    const auto camEntity = camReg.SingletonEntity<Components::MainCameraTagComponent>();
+    const Entity camEntity = camReg.UniqueEntity<Components::MainCameraTagComponent>();
     if (camEntity) {
-        camReg.Patch<Components::CameraComponent>(*camEntity, [](Components::CameraComponent& c) {
+        camReg.Patch<Components::CameraComponent>(camEntity, [](Components::CameraComponent& c) {
             c.camera = Camera {};
         });
     }
-    const auto primary = engine.PrimaryWindow();
-    engine.SubmitUI(primary, UISubmitInfo {});
-    engine.SetCursorMode(primary, CursorMode::System);
-    engine.CaptureMouse(primary, false);
+    const auto primary = engine.WindowHost()->PrimaryWindow();
+    engine.WindowHost()->SubmitUI(primary, UISubmitInfo {});
+    engine.WindowHost()->SetCursorMode(primary, CursorMode::System);
+    engine.WindowHost()->CaptureMouse(primary, false);
 }
 
 void SetAntialiasing(IEngine& engine, AAMode mode) {
@@ -600,8 +737,10 @@ auto CaptureSettingsOf(IEngine& engine) -> CaptureSettings {
 }
 
 auto CameraSetupOf(IEntities& entities) -> CameraSetup {
-    const auto* camera = entities.GetSingleton<Components::CameraComponent>();
-    // A world without the singleton still answers with the camera the engine
+    const Entity mainEntity = entities.UniqueEntity<Components::MainCameraTagComponent>();
+    const auto*  camera     = mainEntity ? entities.Get<Components::CameraComponent>(mainEntity)
+                                         : entities.Unique<Components::CameraComponent>();
+    // A world without a unique camera still answers with the camera the engine
     // would have built, so a patch never carries zeroes a suite did not ask for.
     return camera == nullptr ? CameraOf(Components::CameraComponent {}) : CameraOf(*camera);
 }
@@ -665,12 +804,16 @@ auto PlaceCamera(IEngine& engine, const CameraSetup& camera) -> bool {
 }
 
 auto PlaceCamera(IEntities& entities, const CameraSetup& camera) -> bool {
-    return entities.PatchSingleton<Components::CameraComponent>([&camera](auto& cameraComponent) {
+    auto apply = [&camera](auto& cameraComponent) {
         cameraComponent.camera.position = camera.position;
         cameraComponent.camera.yaw      = DegF {camera.yawDegrees};
         cameraComponent.camera.pitch    = DegF {camera.pitchDegrees};
         cameraComponent.camera.fov      = DegF {camera.fovDegrees};
-    });
+    };
+    if (const Entity mainEntity = entities.UniqueEntity<Components::MainCameraTagComponent>()) {
+        return entities.Patch<Components::CameraComponent>(mainEntity, apply);
+    }
+    return entities.PatchUnique<Components::CameraComponent>(apply);
 }
 
 auto AddLight(IEntities& entities, const LightSetup& light) -> Entity {
@@ -738,33 +881,117 @@ auto AddPointLight(IEngine& engine, const PointLightSetup& light) -> Entity {
     return AddLight(engine, setup);
 }
 
-// --- Caller-side composition -------------------------------------------------
-//
-// IAssetLibrary spawns nothing any more, so a fixture that wants a box builds the
-// box's streams, uploads them and composes the entity -- ZHLN::SceneSpawn is that
-// sequence written once, header-only, for the callers that want it.
+// --- Explicit cache-backed primitive composition ---------------------------
 namespace {
 
-auto SpawnOptions(Physics::Pose pose, DrawFlags flags, float cullRadius = -1.0f) -> MeshOptions {
-    return MeshOptions {.pose = pose, .flags = flags, .cullRadius = cullRadius};
+struct PrimitiveOptions {
+    Physics::Pose pose {};
+    DrawFlags flags = DrawFlags::None;
+    float cullRadius = -1.0f;
+};
+
+auto SpawnOptions(Physics::Pose pose, DrawFlags flags, float cullRadius = -1.0f) -> PrimitiveOptions {
+    return PrimitiveOptions {.pose = pose, .flags = flags, .cullRadius = cullRadius};
 }
 
-// Returns a cache-backed SceneSpawner so temporary calls never upload into an
-// immediately-destroyed fallback ResourceScope.
-auto CachedSpawner(IEngine& engine) -> SceneSpawner {
-    if (const auto cache = Assets::EnsureSceneResourceCache(engine)) {
-        return SceneSpawner(engine, *cache);
+auto SpawnCachedPrimitive(
+    IEngine& engine, const PrimitiveRecipe& recipe, const PrimitiveOptions& options,
+    const MaterialConfig* config = nullptr, MaterialID explicitMaterial = {}
+) -> Entity {
+    auto cache = Assets::EnsureSceneResourceCache(engine);
+    if (!cache) return {};
+    const auto mesh = cache->AcquirePrimitive(recipe);
+    if (!mesh.HasValue()) return {};
+
+    MaterialID material = explicitMaterial;
+    MaterialConfig materialConfig = config != nullptr ? *config : MaterialConfig::Basic();
+    if (material.IsValid()) {
+        if (!cache->RetainMaterial(material)) {
+            cache->ReleaseMesh(mesh.Value().key);
+            return {};
+        }
+        if (const auto current = engine.Graphics()->GetMaterial(material); current.HasValue()) materialConfig = current.Value();
+    } else {
+        const auto acquired = cache->AcquireMaterial(materialConfig);
+        if (!acquired.HasValue()) {
+            cache->ReleaseMesh(mesh.Value().key);
+            return {};
+        }
+        material = acquired.Value();
     }
-    return SceneSpawner {};
+
+    const Components::TransformComponent transform {
+        .position = options.pose.position.Cast<float>(),
+        .rotation = options.pose.rotation,
+        .scale = options.pose.scale,
+    };
+    const auto matrix = transform.GetLocalMatrix();
+    const float radius = options.cullRadius >= 0.0f ? options.cullRadius : mesh.Value().boundsRadius;
+    const Entity entity = engine.Entities()->Spawn(
+        transform,
+        Components::WorldTransformComponent {.world = matrix, .previous = matrix},
+        Components::MeshComponent {
+            .buffers = mesh.Value().buffers,
+            .materialAsset = material,
+            .cullRadius = radius,
+            .flags = options.flags,
+        },
+        Components::PBRComponent {.roughness = materialConfig.roughness, .metallic = materialConfig.metallic}
+    );
+    if (!entity.IsValid() || engine.Entities()->Attach(entity, AssetResourceBindingComponent {
+            .meshKey = mesh.Value().key, .materialKey = material
+        }) == nullptr) {
+        if (entity.IsValid()) engine.Entities()->Despawn(entity);
+        cache->ReleaseMesh(mesh.Value().key);
+        cache->ReleaseMaterial(material);
+        return {};
+    }
+    return entity;
+}
+
+template <typename Shape>
+auto SpawnCachedBody(
+    IEngine& engine, const PrimitiveRecipe& recipe, const PrimitiveOptions& options,
+    const MaterialConfig* config, Shape shape, bool dynamic
+) -> Entity {
+    const Entity entity = SpawnCachedPrimitive(engine, recipe, options, config);
+    if (!entity.IsValid()) return {};
+    if (dynamic) {
+        if constexpr (Physics::DynamicShape<Shape>) {
+            const auto result = engine.Simulation()->CreateDynamicBody(shape, options.pose, Physics::DynamicMotion {});
+            if (!result.HasValue()) {
+                engine.Entities()->Despawn(entity);
+                return {};
+            }
+            if (engine.Entities()->Attach(entity, Components::DynamicBodyComponent {.bodyID = result.Value()}) == nullptr) {
+                engine.Simulation()->DestroyBody(result.Value());
+                engine.Entities()->Despawn(entity);
+                return {};
+            }
+        } else {
+            engine.Entities()->Despawn(entity);
+            return {};
+        }
+    } else {
+        const auto result = engine.Simulation()->CreateStaticBody(shape, options.pose);
+        if (!result.HasValue()) {
+            engine.Entities()->Despawn(entity);
+            return {};
+        }
+        if (engine.Entities()->Attach(entity, Components::StaticBodyComponent {.bodyID = result.Value()}) == nullptr) {
+            engine.Simulation()->DestroyBody(result.Value());
+            engine.Entities()->Despawn(entity);
+            return {};
+        }
+    }
+    return entity;
 }
 
 } // namespace
 
 auto AddFloor(IEngine& engine, float extent, FVec4 color) -> Entity {
-    return CachedSpawner(engine).Visual(
-        PrimitiveRecipe::Plane(extent),
-        SpawnOptions({}, DrawFlags::None), MaterialConfig::Basic(color)
-    );
+    const auto config = MaterialConfig::Basic(color);
+    return SpawnCachedPrimitive(engine, PrimitiveRecipe::Plane(extent), SpawnOptions({}, DrawFlags::None), &config);
 }
 
 auto AddFloor(
@@ -778,10 +1005,8 @@ auto AddFloor(
     // An explicit material ID wins over the colour: the caller named the
     // material, and a tint on top of it would be a second source of truth.
     (void)color;
-    return CachedSpawner(engine).Visual(
-        PrimitiveRecipe::Plane(extent),
-        SpawnOptions({.position = position, .rotation = rotation}, DrawFlags::None), material
-    );
+    return SpawnCachedPrimitive(engine, PrimitiveRecipe::Plane(extent),
+        SpawnOptions({.position = position, .rotation = rotation}, DrawFlags::None), nullptr, material);
 }
 
 auto AddFloor(
@@ -791,10 +1016,8 @@ auto AddFloor(
     float         roughness,
     float         metallic
 ) -> Entity {
-    return CachedSpawner(engine).Visual(
-        PrimitiveRecipe::Plane(extent),
-        SpawnOptions({}, DrawFlags::None), MaterialConfig::Basic(color, roughness, metallic)
-    );
+    const auto config = MaterialConfig::Basic(color, roughness, metallic);
+    return SpawnCachedPrimitive(engine, PrimitiveRecipe::Plane(extent), SpawnOptions({}, DrawFlags::None), &config);
 }
 
 auto AddPlane(
@@ -808,18 +1031,14 @@ auto AddPlane(
     DrawFlags     flags,
     FVec3         scale
 ) -> Entity {
-    return CachedSpawner(engine).Visual(
-        PrimitiveRecipe::Plane(extent),
-        SpawnOptions({.position = position, .rotation = rotation, .scale = scale}, flags),
-        MaterialConfig::Basic(color, roughness, metallic)
-    );
+    const auto config = MaterialConfig::Basic(color, roughness, metallic);
+    return SpawnCachedPrimitive(engine, PrimitiveRecipe::Plane(extent),
+        SpawnOptions({.position = position, .rotation = rotation, .scale = scale}, flags), &config);
 }
 
 auto AddStaticFloor(IEngine& engine, float extent, FVec4 color) -> Entity {
-    return CachedSpawner(engine).Static(
-        PrimitiveRecipe::Plane(extent),
-        SpawnOptions({}, DrawFlags::None), MaterialConfig::Basic(color)
-    );
+    const auto config = MaterialConfig::Basic(color);
+    return SpawnCachedBody(engine, PrimitiveRecipe::Plane(extent), SpawnOptions({}, DrawFlags::None), &config, Physics::Plane {}, false);
 }
 
 auto AddBox(
@@ -829,10 +1048,7 @@ auto AddBox(
     Quat          rotation,
     DrawFlags     flags
 ) -> Entity {
-    return CachedSpawner(engine).Visual(
-        PrimitiveRecipe::Box(halfExtents),
-        SpawnOptions({.position = position, .rotation = rotation}, flags)
-    );
+    return SpawnCachedPrimitive(engine, PrimitiveRecipe::Box(halfExtents), SpawnOptions({.position = position, .rotation = rotation}, flags));
 }
 
 auto AddBox(
@@ -843,10 +1059,7 @@ auto AddBox(
     Quat          rotation,
     DrawFlags     flags
 ) -> Entity {
-    return CachedSpawner(engine).Visual(
-        PrimitiveRecipe::Box(halfExtents),
-        SpawnOptions({.position = position, .rotation = rotation}, flags), material
-    );
+    return SpawnCachedPrimitive(engine, PrimitiveRecipe::Box(halfExtents), SpawnOptions({.position = position, .rotation = rotation}, flags), nullptr, material);
 }
 
 auto AddBox(
@@ -857,10 +1070,7 @@ auto AddBox(
     Quat                       rotation,
     DrawFlags                  flags
 ) -> Entity {
-    return CachedSpawner(engine).Visual(
-        PrimitiveRecipe::Box(halfExtents),
-        SpawnOptions({.position = position, .rotation = rotation}, flags), material
-    );
+    return SpawnCachedPrimitive(engine, PrimitiveRecipe::Box(halfExtents), SpawnOptions({.position = position, .rotation = rotation}, flags), &material);
 }
 
 auto AddColoredBox(
@@ -873,11 +1083,8 @@ auto AddColoredBox(
     Quat          rotation,
     DrawFlags     flags
 ) -> Entity {
-    return CachedSpawner(engine).Visual(
-        PrimitiveRecipe::Box(halfExtents),
-        SpawnOptions({.position = position, .rotation = rotation}, flags),
-        MaterialConfig::Basic(color, roughness, metallic)
-    );
+    const auto config = MaterialConfig::Basic(color, roughness, metallic);
+    return SpawnCachedPrimitive(engine, PrimitiveRecipe::Box(halfExtents), SpawnOptions({.position = position, .rotation = rotation}, flags), &config);
 }
 
 auto AddStaticBox(
@@ -887,11 +1094,8 @@ auto AddStaticBox(
     FVec4         color,
     Quat          rotation
 ) -> Entity {
-    return CachedSpawner(engine).Static(
-        PrimitiveRecipe::Box(halfExtents),
-        SpawnOptions({.position = position, .rotation = rotation}, DrawFlags::None),
-        MaterialConfig::Basic(color)
-    );
+    const auto config = MaterialConfig::Basic(color);
+    return SpawnCachedBody(engine, PrimitiveRecipe::Box(halfExtents), SpawnOptions({.position = position, .rotation = rotation}, DrawFlags::None), &config, Physics::Box {halfExtents}, false);
 }
 
 auto AddDynamicBox(
@@ -900,10 +1104,7 @@ auto AddDynamicBox(
     DVec3         position,
     Quat          rotation
 ) -> Entity {
-    return CachedSpawner(engine).Dynamic(
-        PrimitiveRecipe::Box(halfExtents),
-        SpawnOptions({.position = position, .rotation = rotation}, DrawFlags::None)
-    );
+    return SpawnCachedBody(engine, PrimitiveRecipe::Box(halfExtents), SpawnOptions({.position = position, .rotation = rotation}, DrawFlags::None), nullptr, Physics::Box {halfExtents}, true);
 }
 
 auto AddSphere(
@@ -912,10 +1113,7 @@ auto AddSphere(
     DVec3         position,
     DrawFlags     flags
 ) -> Entity {
-    return CachedSpawner(engine).Visual(
-        PrimitiveRecipe::Sphere(radius),
-        SpawnOptions({.position = position}, flags)
-    );
+    return SpawnCachedPrimitive(engine, PrimitiveRecipe::Sphere(radius), SpawnOptions({.position = position}, flags));
 }
 
 auto AddSphere(
@@ -925,10 +1123,7 @@ auto AddSphere(
     MaterialID    material,
     DrawFlags     flags
 ) -> Entity {
-    return CachedSpawner(engine).Visual(
-        PrimitiveRecipe::Sphere(radius),
-        SpawnOptions({.position = position}, flags), material
-    );
+    return SpawnCachedPrimitive(engine, PrimitiveRecipe::Sphere(radius), SpawnOptions({.position = position}, flags), nullptr, material);
 }
 
 auto AddSphere(
@@ -938,10 +1133,7 @@ auto AddSphere(
     const MaterialConfig& material,
     DrawFlags                  flags
 ) -> Entity {
-    return CachedSpawner(engine).Visual(
-        PrimitiveRecipe::Sphere(radius),
-        SpawnOptions({.position = position}, flags), material
-    );
+    return SpawnCachedPrimitive(engine, PrimitiveRecipe::Sphere(radius), SpawnOptions({.position = position}, flags), &material);
 }
 
 auto SpawnPrefab(

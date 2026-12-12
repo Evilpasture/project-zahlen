@@ -80,6 +80,23 @@ struct IGraphicsDevice : COM::IObject {
     [[nodiscard]] virtual uint32_t           FrameIndex() const noexcept = 0;
     [[nodiscard]] virtual GraphicsDeviceInfo GetDeviceInfo() const noexcept = 0;
 
+    // Monotonic device identity. It changes whenever the renderer/device is
+    // recreated; GPU resource owners compare it against the generation their
+    // handles were created on before issuing destruction calls.
+    [[nodiscard]] virtual uint64_t DeviceGeneration() const noexcept = 0;
+
+    // Explicit, synchronous renderer recreation between frames (also useful
+    // for controlled resets). CPU scene state survives. Resource owners must
+    // poll DeviceGeneration and re-upload before using stale GPU handles.
+    virtual COM::Result<void> RecreateGraphicsDevice() noexcept = 0;
+
+    // Registration tokens belong to this device. Null callbacks are rejected;
+    // unknown/zero tokens are inert on removal. Callbacks run on the recovery
+    // caller's thread. Registrations added during notification wait until the
+    // next recovery; removals take effect before any later callback runs.
+    virtual COM::Result<uint64_t> AddDeviceLostCallback(void (*callback)(void*), void* userdata) noexcept = 0;
+    virtual void                  RemoveDeviceLostCallback(uint64_t token) noexcept                       = 0;
+
     // Keyed pipeline settings wire seam. Callers use inline ApplySettings /
     // Settings / PatchSettings over reflected C++ structs without freezing
     // evolving renderer settings aggregates into the COM vtable.

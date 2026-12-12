@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "LightingSystem.hpp"
+#include "PrimaryCamera.hpp"
 #include <Zahlen/Math/Vec3.hpp>
 #include "Zahlen/Math/Camera.hpp"
 #include "Zahlen/Engine/Components.hpp"
@@ -77,12 +78,13 @@ std::pair<FVec3, float> LightingSystem::GetSunDirectionAndIntensity(SunQuery reg
 
 void LightingSystem::Update(ECS::Query<const Components::LightComponent, const Components::WorldTransformComponent,
                                        const Components::TransformComponent> query,
-                            ECS::Query<const Components::CameraComponent> cameraQuery, ECS::ResMut<Renderer::SceneData> scene) {
+                            ECS::Query<const Components::CameraComponent, const Components::MainCameraTagComponent> cameraQuery,
+                            ECS::ResMut<Renderer::SceneData> scene) {
     auto& sceneData = *scene;
 
     // The view camera is world data now: lighting sorts and packs relative to
-    // the main camera entity's pose, the same state the renderer projects.
-    const auto cameraComp = cameraQuery.GetSingleton<Components::CameraComponent>();
+    // the primary camera entity's pose, the same state the renderer projects.
+    const auto primary = ResolvePrimaryCamera(cameraQuery);
 
     // One ranked entry per light. The renderer admits a bounded number of scene
     // lights and truncates the head of the list it is handed, so the order this
@@ -102,7 +104,7 @@ void LightingSystem::Update(ECS::Query<const Components::LightComponent, const C
 
     ZHLN::Array<RankedLight> ranked;
 
-    const FVec3 viewPos = cameraComp ? cameraComp->camera.position : FVec3::Zero();
+    const FVec3 viewPos = primary ? primary->component->camera.position : FVec3::Zero();
 
     for (Entity e: query.GetEntitiesWith<Components::LightComponent>()) {
         query.Patch<Components::LightComponent>(e, [&](const auto& light) {

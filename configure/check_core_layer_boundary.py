@@ -12,7 +12,7 @@ The repository's source layers are deliberately distinct:
 The outer layers, including app/include/, may consume Core. None may become
 a dependency of src/, include/, or modules/. This configure-time check catches
 imported C++ modules and headers, including short public include spellings
-such as <Zahlen/App.hpp>. CMake keeps app/include/ on application/host targets,
+such as <App/App.hpp>. CMake keeps app/include/ on application/host targets,
 not Core targets, so the compiler also rejects these headers from Core.
 """
 
@@ -24,9 +24,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE_ROOTS = (ROOT / "src", ROOT / "include", ROOT / "modules")
-LAYER_ROOTS = (ROOT / "toolkit", ROOT / "plugins", ROOT / "extensions", ROOT / "gameplay", ROOT / "app")
+LAYER_ROOTS = (ROOT / "plugins", ROOT / "extensions", ROOT / "gameplay", ROOT / "app")
 LAYER_INCLUDE_ROOTS = (
-    ROOT / "toolkit",
     ROOT / "app" / "include",
     ROOT / "plugins",
     ROOT / "extensions",

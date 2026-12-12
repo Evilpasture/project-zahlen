@@ -24,7 +24,9 @@
 // an earlier one (a spawn needs the sampled pose) relies on that order and on
 // nothing else.
 
-#include <Toolkit/SceneSpawn/SceneSpawn.hpp>
+#include <Zahlen/COM/ISceneResourceCache.hpp>
+#include <Zahlen/Render/PrimitiveResources.hpp>
+#include <Zahlen/Render/ResourceScope.hpp>
 #include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Replication/ReplicaState.hpp>
 #include <Replication/ReplicationComponents.hpp>
@@ -94,11 +96,15 @@ class SceneMirror {
 
     // Releases any fallback GPU resources when running without ISceneResourceCache.
     void ResetFallbackResources() noexcept {
-        _spawner.Reset();
+        _fallbackResources.Reset();
+        _resourceEngine = nullptr;
+        _resourceGeneration = 0;
     }
 
   private:
-    SceneSpawner _spawner {};
+    ResourceScope _fallbackResources {};
+    IEngine* _resourceEngine = nullptr;
+    uint64_t _resourceGeneration = 0;
 };
 
 } // namespace ZHLN::ProjectLight

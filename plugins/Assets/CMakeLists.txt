@@ -27,7 +27,7 @@ set_target_properties(zahlen_assets PROPERTIES
 target_include_directories(zahlen_assets PUBLIC ${PROJECT_SOURCE_DIR}/plugins)
 target_link_libraries(zahlen_assets
     PUBLIC zahlen_engine
-    PRIVATE zahlen_toolkit zahlen_meshlet zahlen_warnings
+    PRIVATE zahlen_meshlet zahlen_warnings
 )
 
 if(COMMAND zahlen_enable_reflection)
@@ -36,7 +36,7 @@ endif()
 
 if(COMMAND zahlen_add_plugin AND ZHLN_BUILD_EXTRAS)
     zahlen_add_plugin(zahlen_plugin_assets assets AssetsPlugin.cpp)
-    target_link_libraries(zahlen_plugin_assets PRIVATE zahlen_assets zahlen_toolkit)
+    target_link_libraries(zahlen_plugin_assets PRIVATE zahlen_assets)
     configure_file(
         ${CMAKE_CURRENT_SOURCE_DIR}/zahlen_plugin_assets.manifest.toml
         ${CMAKE_BINARY_DIR}/lib/zahlen_plugin_assets.manifest.toml

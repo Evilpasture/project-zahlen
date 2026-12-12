@@ -58,7 +58,7 @@ struct ViewmodelTestSuite {
                 return std::unexpected(ViewmodelTestError::EngineInitFailed);
             }
 
-            const auto camComp = engine->Entities()->GetSingleton<ZHLN::Components::CameraComponent>();
+            const auto camComp = engine->Entities()->Unique<ZHLN::Components::CameraComponent>();
             if (!ZHLN::Test::ExpectTrue((camComp != nullptr))) {
                 return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
@@ -154,7 +154,7 @@ struct ViewmodelTestSuite {
             (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCaptureSettings(*engine, [&](auto& sceneCapture) { sceneCapture.fullBright = true; }));
 
             // 1. Setup Camera looking along standard forward direction (-Z)
-            const auto camComp = engine->Entities()->GetSingleton<ZHLN::Components::CameraComponent>();
+            const auto camComp = engine->Entities()->Unique<ZHLN::Components::CameraComponent>();
             if (!ZHLN::Test::ExpectTrue((camComp != nullptr))) {
                 return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }

@@ -631,12 +631,32 @@ class ZHLN_STATIC_API Client {
     std::unique_ptr<Impl> _impl;
 };
 
-ZHLN_STATIC_API void Step(IEntities& entities, float dt) noexcept;
-ZHLN_STATIC_API void Step(IEngine& engine, float dt) noexcept;
+// The signature-driven interpolation system is module-local: its
+// Query<...> alias and definition live in ReplicationLayer.cpp (a module
+// implementation unit), so <Zahlen/ECS/Query.hpp> and the component
+// vocabulary stay out of this interface's global module fragment. Keeping
+// the GMF lean is what keeps GCC's module merger away from the duplicate
+// declarations importers also include textually. Net::Layer registers it.
 
-struct Layer {
-    void Tick(IEngine& engine, float dt) noexcept { Step(engine, dt); }
-    void Stop(IEngine&) noexcept {}
+// Replay / test adapter: builds the same Query from IEntities::Slice.
+ZHLN_STATIC_API void Step(IEntities& entities, float dt) noexcept;
+
+// Host composition: Start() registers the signature-driven system and Stop()
+// unregisters it while the callback is still mapped.
+struct ZHLN_STATIC_API Layer {
+    Layer() noexcept;
+    ~Layer() noexcept;
+    Layer(const Layer&)                    = delete;
+    auto operator=(const Layer&) -> Layer& = delete;
+    Layer(Layer&&) noexcept;
+    auto operator=(Layer&&) noexcept -> Layer&;
+
+    [[nodiscard]] auto Start(IEngine& engine) noexcept -> bool;
+    void               Stop() noexcept;
+
+  private:
+    struct Impl;
+    std::unique_ptr<Impl> _impl;
 };
 
 } // namespace ZHLN::Net

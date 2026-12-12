@@ -219,10 +219,10 @@ class PhysicsContext {
 
     // --- Role narrowing (ISimulation tier) ------------------------------------
     // BodyID -> typed ID while the slot is alive with that role's motion type;
-    // std::nullopt otherwise (wrong role, stale generation, wrong state).
-    [[nodiscard]] auto AsDynamic(Physics::BodyID body) const noexcept -> std::optional<Physics::DynamicBodyID>;
-    [[nodiscard]] auto AsKinematic(Physics::BodyID body) const noexcept -> std::optional<Physics::KinematicBodyID>;
-    [[nodiscard]] auto AsCharacter(Physics::BodyID body) const noexcept -> std::optional<Physics::CharacterID>;
+    // Invalid ID otherwise (wrong role, stale generation, wrong state).
+    [[nodiscard]] auto AsDynamic(Physics::BodyID body) const noexcept -> Physics::DynamicBodyID;
+    [[nodiscard]] auto AsKinematic(Physics::BodyID body) const noexcept -> Physics::KinematicBodyID;
+    [[nodiscard]] auto AsCharacter(Physics::BodyID body) const noexcept -> Physics::CharacterID;
 
     [[nodiscard]] auto CharacterVelocity(Physics::CharacterID handle) const -> ZHLN::FVec3;
 
@@ -236,10 +236,11 @@ class PhysicsContext {
     void               RemoveRagdoll(Physics::RagdollID handle) noexcept;
     void               DriveRagdollPose(Physics::RagdollID handle, const JPH::SkeletonPose& pose) noexcept;
     void               AddRagdollImpulse(Physics::RagdollID handle, uint32_t jointIndex, ZHLN::FVec3 impulse) noexcept;
-    // Generation-safe lookups: the optional ties the result to its proof of
-    // validity; a stale handle simply has no value to hand back.
+    // Generation-safe lookups: BodyPosition/BodyLinearVelocity stay optional
+    // (a vector has no invalid sentinel), while BodyState returns the
+    // snapshot directly -- its `valid` flag is the proof of validity.
     [[nodiscard]] auto BodyPosition(Physics::BodyID handle) const noexcept -> std::optional<DVec3>;
-    [[nodiscard]] auto BodyState(Physics::BodyID handle) const noexcept -> std::optional<Physics::BodyStateSnapshot>;
+    [[nodiscard]] auto BodyState(Physics::BodyID handle) const noexcept -> Physics::BodyStateSnapshot;
     [[nodiscard]] auto BodyLinearVelocity(Physics::BodyID handle) const noexcept -> std::optional<FVec3>;
     void FillBodyStates(std::span<const Physics::BodyID> handles, std::span<Physics::BodyStateSnapshot> outStates) const noexcept;
     [[nodiscard]] bool GetRagdollPose(Physics::RagdollID handle, JPH::RVec3& outRootOffset, JPH::Mat44* outWorldJoints) const noexcept;

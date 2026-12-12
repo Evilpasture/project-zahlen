@@ -164,7 +164,7 @@ struct GLTFSampleAssetsTestSuite {
                 return std::unexpected(SampleAssetsError::RenderDegenerate);
             }
 
-            if (!ZHLN::Test::ExpectTrue(engine->Entities()->PatchSingleton<ZHLN::Components::CameraComponent>(
+            if (!ZHLN::Test::ExpectTrue(engine->Entities()->PatchUnique<ZHLN::Components::CameraComponent>(
                     [&](auto& c) { FitCameraToPrefab(c.camera, bounds, 50.0f); }))) {
                 return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }

@@ -32,7 +32,8 @@ class LightingSystem {
     // decided where the tiles are (the renderer's shadow atlas).
     static void Update(ECS::Query<const Components::LightComponent, const Components::WorldTransformComponent,
                                   const Components::TransformComponent> query,
-                       ECS::Query<const Components::CameraComponent> cameraQuery, ECS::ResMut<Renderer::SceneData> scene);
+                       ECS::Query<const Components::CameraComponent, const Components::MainCameraTagComponent> cameraQuery,
+                       ECS::ResMut<Renderer::SceneData> scene);
 
     static SunLight GetSun(SunQuery reg) noexcept;
     static std::pair<FVec3, float> GetSunDirectionAndIntensity(SunQuery reg) noexcept;

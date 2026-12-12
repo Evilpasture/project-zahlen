@@ -236,10 +236,10 @@ auto ParseGameLump(std::span<const std::byte> file, const LumpEntry& gameLumpEnt
     ByteReader reader(gameLumpSpan);
 
     const auto lumpCountOpt = reader.Read<int32_t>();
-    const int32_t lumpCount = lumpCountOpt.value_or(-1);
-    if (!lumpCountOpt || lumpCount < 0) {
+    if (!lumpCountOpt || *lumpCountOpt < 0) {
         return std::unexpected(Error::MalformedLump);
     }
+    const int32_t lumpCount = *lumpCountOpt;
 
     map.gameLumps.reserve(static_cast<size_t>(lumpCount));
     const DGameLump* sprpLump = nullptr;
@@ -279,10 +279,10 @@ auto ParseGameLump(std::span<const std::byte> file, const LumpEntry& gameLumpEnt
 
     // 1. Model Dictionary
     const auto dictEntriesOpt = propReader.Read<int32_t>();
-    const int32_t dictEntries = dictEntriesOpt.value_or(-1);
-    if (!dictEntriesOpt || dictEntries < 0) {
+    if (!dictEntriesOpt || *dictEntriesOpt < 0) {
         return {};
     }
+    const int32_t dictEntries = *dictEntriesOpt;
     std::vector<std::string> modelDict;
     modelDict.reserve(static_cast<size_t>(dictEntries));
     for (int32_t i = 0; i < dictEntries; ++i) {
@@ -296,20 +296,20 @@ auto ParseGameLump(std::span<const std::byte> file, const LumpEntry& gameLumpEnt
 
     // 2. Leaf Array
     const auto leafEntriesOpt = propReader.Read<int32_t>();
-    const int32_t leafEntries = leafEntriesOpt.value_or(-1);
-    if (!leafEntriesOpt || leafEntries < 0) {
+    if (!leafEntriesOpt || *leafEntriesOpt < 0) {
         return {};
     }
+    const int32_t leafEntries = *leafEntriesOpt;
     if (!propReader.Skip(static_cast<size_t>(leafEntries) * sizeof(uint16_t))) {
         return {};
     }
 
     // 3. Static Props
     const auto propCountOpt = propReader.Read<int32_t>();
-    const int32_t propCount = propCountOpt.value_or(-1);
-    if (!propCountOpt || propCount < 0) {
+    if (!propCountOpt || *propCountOpt < 0) {
         return {};
     }
+    const int32_t propCount = *propCountOpt;
 
     if (propCount == 0) {
         return {};

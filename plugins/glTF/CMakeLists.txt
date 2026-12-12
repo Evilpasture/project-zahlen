@@ -13,7 +13,7 @@ target_include_directories(zahlen_gltf_assets SYSTEM PRIVATE
 # GLTFDocument.hpp names FS::VirtualFileSystem; the host filesystem archive is
 # linked here because the engine DSO exports no ZHLN::FS symbol.
 target_link_libraries(zahlen_gltf_assets PUBLIC zahlen_engine zahlen_filesystem
-    PRIVATE zahlen_meshlet zahlen_toolkit zahlen_serialization zahlen_image zahlen_warnings)
+    PRIVATE zahlen_meshlet zahlen_serialization zahlen_image zahlen_warnings)
 if(COMMAND zahlen_enable_reflection)
     zahlen_enable_reflection(zahlen_gltf_assets)
 endif()

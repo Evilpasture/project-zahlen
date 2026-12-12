@@ -8,7 +8,7 @@
 // everything it needs. Dependencies that have no manifest at all are reported
 // as missing required; optional deps to absent targets simply vanish.
 
-#include <Zahlen/PluginManifestGraph.hpp>
+#include <App/PluginManifestGraph.hpp>
 
 #include <cstddef>
 #include <string>

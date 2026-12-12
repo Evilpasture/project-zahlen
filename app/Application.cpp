@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <Screenshot/Screenshot.hpp>
-#include <Zahlen/App.hpp>
+#include <App/App.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IFramePipeline.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
+#include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/COM/IAssetImporters.hpp>
 #include <Zahlen/COM/IPlugin.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
@@ -15,10 +16,10 @@
 #include <Zahlen/Core/Reflection/Annotations.hpp>
 #include <Zahlen/Core/SharedLibrary.hpp>
 #include <FileSystem/Paths.hpp>
-#include <Zahlen/HostAssets.hpp>
-#include <Zahlen/HostRunner.hpp>
+#include <App/HostAssets.hpp>
+#include <App/HostRunner.hpp>
 #include <Zahlen/Log.hpp>
-#include <Zahlen/PluginManifestRegistry.hpp>
+#include <App/PluginManifestRegistry.hpp>
 #include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/COM/LoggerView.hpp>
 #include <algorithm>
@@ -864,7 +865,7 @@ auto App::RunConfigured(
         builtinCapture->Start(*engine.Get());
     }
 
-    engine->FocusWindow(engine->PrimaryWindow());
+    engine->WindowHost()->FocusWindow(engine->WindowHost()->PrimaryWindow());
     std::optional<AppFailure> frameError;
     for (const auto& install: _installers) {
         if (const auto installed = install(*engine.Get()); !installed) {
@@ -1069,6 +1070,7 @@ auto App::RunConfigured(
         }
     }
 
+    for (const auto& system: _systemGuards) system->Reset();
     pipeline = {};
     engine   = {};
     closePluginLibraries();

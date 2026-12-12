@@ -679,7 +679,7 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
 
         // All validation passed — transfer RAII GPU ownership once right before caching.
         prefab->gpuRevision = _nextPrefabGPURevision++;
-        prefab->RebuildPrimitiveOwnership(*_engine, _engine->DeviceGeneration());
+        prefab->RebuildPrimitiveOwnership(*_engine, _engine->Graphics()->DeviceGeneration());
         _manager.CachePrefab(hash, std::move(prefab));
         return hash;
     }
@@ -696,7 +696,7 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
 
         ModelPrefab* prefab = _manager.BorrowCachedPrefab(desc.hash);
         if (prefab == nullptr) return Error::AssetNotCached;
-        if (desc.deviceGeneration != _engine->DeviceGeneration() || desc.expectedRevision != prefab->gpuRevision ||
+        if (desc.deviceGeneration != _engine->Graphics()->DeviceGeneration() || desc.expectedRevision != prefab->gpuRevision ||
             desc.parts.size != prefab->parts.size() || _nextPrefabGPURevision == 0) {
             return Error::InvalidArgument;
         }

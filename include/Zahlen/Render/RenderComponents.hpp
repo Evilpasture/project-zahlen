@@ -92,13 +92,12 @@ struct CameraComponent {
     ZHLN::Mat4x4 viewProj               = ZHLN::Mat4x4::Identity();
     ZHLN::Mat4x4 unjitteredViewProj     = ZHLN::Mat4x4::Identity();
     ZHLN::Mat4x4 prevUnjitteredViewProj = ZHLN::Mat4x4::Identity();
-    ZHLN::Mat4x4 frozenViewProj         = ZHLN::Mat4x4::Identity();
     uint32_t    frameCounter           = 0;
 };
 
-// Declarative target tracking evaluated in Phase::Camera after physics
+// Declarative target tracking evaluated in the render graph after physics
 // interpolation and world-transform propagation, ahead of view-projection
-// matrix calculation. Default world-space offset keeps rolling-sphere and
+// matrix calculation, LOD selection, and culling. Default world-space offset keeps rolling-sphere and
 // top-down cameras immune to target spin; set localSpaceOffset to rotate
 // offset and lookAtOffset by the target's orientation.
 struct CameraFollowComponent {

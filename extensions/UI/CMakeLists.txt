@@ -30,8 +30,13 @@ set_source_files_properties(FontLoader.cpp PROPERTIES
     OBJECT_DEPENDS "${PROJECT_SOURCE_DIR}/resources/fonts/DefaultFont.zfont"
 )
 
+# No PUBLIC zahlen_engine: the pure UI sources (FontLoader, GUIContext,
+# Text) call no engine symbol, and a static archive does not need its
+# consumers' link line to carry the DSO. HostUI.cpp compiles against the
+# engine headers; hosts that pull HostUI link the engine themselves.
+# Header-only vocabulary arrives through zahlen_headers, not the DSO.
 target_link_libraries(zahlen_ui
-    PUBLIC zahlen_engine
+    PUBLIC zahlen_headers
     PRIVATE zahlen_warnings
 )
 

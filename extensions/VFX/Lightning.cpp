@@ -3,8 +3,8 @@
 
 #include "Lightning.hpp"
 
-#include <Toolkit/Graphics/MeshUpload.hpp>
-#include <Toolkit/Graphics/ResourceScope.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
+#include <Zahlen/Render/ResourceScope.hpp>
 #include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/COM/IEntities.hpp>
@@ -102,7 +102,7 @@ struct System::Impl {
             }
         }
         if (deviceLostToken == 0) {
-            if (const auto tok = engine->AddDeviceLostCallback(&Impl::OnDeviceLostThunk, this); tok.HasValue()) {
+            if (const auto tok = engine->Graphics()->AddDeviceLostCallback(&Impl::OnDeviceLostThunk, this); tok.HasValue()) {
                 deviceLostToken = tok.Value();
             }
         }
@@ -121,7 +121,7 @@ struct System::Impl {
             cleanupToken = 0;
         }
         if (deviceLostToken != 0) {
-            engine->RemoveDeviceLostCallback(deviceLostToken);
+            engine->Graphics()->RemoveDeviceLostCallback(deviceLostToken);
             deviceLostToken = 0;
         }
     }
@@ -142,7 +142,7 @@ struct System::Impl {
         auto& entities = *engine->Entities();
         auto& graphics = *engine->Graphics();
         if (!bolt.resources.MatchesDevice()) {
-            bolt.resources.Reset(*engine);
+            bolt.resources.Reset(*engine->Graphics());
             bolt.mesh            = {};
             bolt.materialTracked = false;
         }
@@ -253,7 +253,7 @@ auto System::Spawn(FVec3 cloud, FVec3 ground, FVec3 camera, const ConfigInfo& cf
         .config     = cfg,
         .ribbon     = std::move(ribbon),
         .materialID = HashMaterialID("host_lightning_mat_" + identity),
-        .resources  = ResourceScope(*_impl->engine),
+        .resources  = ResourceScope(*_impl->engine->Graphics()),
         .ground     = ground,
     };
     bolt.state.maxVertices = bolt.ribbon.maxVertices;

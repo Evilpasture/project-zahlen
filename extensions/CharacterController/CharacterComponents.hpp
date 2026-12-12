@@ -17,30 +17,26 @@ struct SeatIntent {
     bool  sprint    = false;
 };
 
-// Character locomotion state: what the controller integrates every physics
-// substep. The constants (speed 7, sprint 1.65x, jump force 12, gravity 32
-// in the integrator) are this controller's tuning, not engine substrate --
-// core keeps PhysicsContext::CreateCharacter / CharacterVirtual and the raw
-// InputState; interpreting keys into this state lives here.
+// Character movement policy and presentation state. The engine's
+// CharacterMotorComponent is the single movement configuration (acceleration,
+// deceleration, gravity, jump speed) and CharacterMotorStateComponent remains
+// authoritative for physics velocity and grounded status; this component
+// stores only what the intent layer itself owns: gait tuning (speed,
+// sprint multiplier), timers, and orientation smoothing state.
 struct MovementComponent {
     Quat orientation     = Quat::Identity();
     Quat prevOrientation = Quat::Identity();
 
     float inputX           = 0.0f;
     float inputZ           = 0.0f;
-    float currentYVel      = 0.0f;
-    float currentVelX      = 0.0f;
-    float currentVelZ      = 0.0f;
     float speed            = 7.0f;
     float sprintMultiplier = 1.65f;
-    float jumpForce        = 12.0f;
     float landingTimer     = 0.0f;
     float jumpDelayTimer   = 0.0f;
-    float acceleration     = 25.0f;
-    float deceleration     = 30.0f;
 
     bool jumpRequested = false;
-    bool isGrounded    = true;
+    // Previous-frame edge history for landing effects; current grounded state
+    // and velocity are authoritative in CharacterMotorStateComponent.
     bool wasGrounded   = true;
     bool isSprinting   = false;
 };

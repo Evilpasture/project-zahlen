@@ -163,4 +163,8 @@ auto World::GetVisibleShadowEntities() const noexcept -> std::span<const Entity>
     return _impl->visibility.ShadowVisible();
 }
 
+auto World::FrozenViewProj() const noexcept -> const Mat4x4& {
+    return _impl->visibility.FrozenViewProj();
+}
+
 }

@@ -8,6 +8,7 @@
 #include "CullingSystem.hpp"
 #include <engine/VisibilityState.hpp>
 #include "LightingSystem.hpp"
+#include "PrimaryCamera.hpp"
 #include <render/Render.hpp>
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Engine/Components.hpp>
@@ -124,28 +125,23 @@ struct BatchedFrustum {
 
 void CullingSystem::GraphUpdate(CullingQuery query, ECS::Res<Renderer::RenderContext> render, ECS::ResMut<CullingStats> stats,
                                 ECS::ResMut<VisibilityState> visibility, ECS::Local<CullingScratch> scratch) {
-    // The pose the culler tests against is the main camera entity's: it is world
+    // The pose the culler tests against is the primary camera entity's: it is world
     // data, not a service. No camera entity means this frame has no view to cull
     // for -- RenderSystem reports NoMainCamera for it.
-    auto camComp = query.GetSingleton<Components::CameraComponent>();
-    if (!camComp) {
+    auto primary = ResolvePrimaryCamera(query);
+    if (!primary) {
         return;
     }
 
-    UpdateCore(query, *render, camComp->camera, true, *scratch, *stats, *visibility);
+    UpdateCore(query, *render, *primary->component, true, *scratch, *stats, *visibility);
 }
 
-void CullingSystem::UpdateCore(CullingQuery query, const Renderer::RenderContext& rc, const Camera& cam, bool engineCam, CullingScratch& scratch,
-                               CullingStats& stats, VisibilityState& visibility) {
+void CullingSystem::UpdateCore(CullingQuery query, const Renderer::RenderContext& rc, Components::CameraComponent& camComp, bool engineCam,
+                               CullingScratch& scratch, CullingStats& stats, VisibilityState& visibility) {
     ZHLN::ScopedTimer profTimer("Culling (ECS O(N))");
 
-    auto entities       = query.Entities<Components::MeshComponent>();
-    auto cameraEntities = query.Entities<Components::CameraComponent>();
-
-    ZHLN::Optional<Components::CameraComponent&> cComp;
-    if (!cameraEntities.empty()) {
-        cComp = query.Get<Components::CameraComponent>(cameraEntities[0]);
-    }
+    const Camera& cam      = camComp.camera;
+    auto          entities = query.Entities<Components::MeshComponent>();
 
     // Pipeline settings come from the context that owns them, not from a
     // registry entity the pass has to go hunting for.
@@ -156,20 +152,19 @@ void CullingSystem::UpdateCore(CullingQuery query, const Renderer::RenderContext
 
     if (stats.FreezeFrustum && engineCam) {
         if (!scratch.wasFrozen) {
-            if (cComp) {
-                cComp->frozenViewProj  = cComp->unjitteredViewProj;
-                scratch.frustumCorners = FrustumCornersFromViewProj(cComp->frozenViewProj);
-            }
-            scratch.wasFrozen = true;
+            visibility.CaptureFrozenViewProj(camComp.unjitteredViewProj);
+            scratch.frustumCorners = FrustumCornersFromViewProj(visibility.FrozenViewProj());
+            scratch.wasFrozen      = true;
         }
-        if (cComp) {
-            scratch.mainFrustum.Update(cComp->frozenViewProj);
-        }
+        scratch.mainFrustum.Update(visibility.FrozenViewProj());
     } else {
-        if (engineCam && cComp) {
-            scratch.mainFrustum.Update(cComp->unjitteredViewProj);
+        if (engineCam) {
+            scratch.mainFrustum.Update(camComp.unjitteredViewProj);
         }
         if (!stats.FreezeFrustum) {
+            if (scratch.wasFrozen) {
+                visibility.ClearFrozenViewProj();
+            }
             scratch.wasFrozen = false;
         }
     }
@@ -310,18 +305,12 @@ void CullingSystem::UpdateCore(CullingQuery query, const Renderer::RenderContext
     }
 }
 
-void CullingSystem::DrawDebugFrustum(const CullingStats& stats, DebugFrustumQuery query, Renderer::SceneData& scene) {
+void CullingSystem::DrawDebugFrustum(const CullingStats& stats, const Mat4x4& frozenViewProj, Renderer::SceneData& scene) {
     if (!stats.FreezeFrustum) {
         return;
     }
 
-    // The pass's corners are its own state, so this draws the same frustum from
-    // the same source: the view-projection the pass froze.
-    const auto camComp = query.GetSingleton<Components::CameraComponent>();
-    if (!camComp) {
-        return;
-    }
-    const std::array<FVec3, 8> corners = FrustumCornersFromViewProj(camComp->frozenViewProj);
+    const std::array<FVec3, 8> corners = FrustumCornersFromViewProj(frozenViewProj);
 
     struct FrustumEdge {
         int start;

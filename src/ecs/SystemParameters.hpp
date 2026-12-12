@@ -307,9 +307,9 @@ class Query {
 
     template <typename T>
         requires Declared<T>
-    [[nodiscard]] auto GetSingleton() const noexcept -> ZHLN::Optional<Element<T>&> {
+    [[nodiscard]] auto Unique() const noexcept -> ZHLN::Optional<Element<T>&> {
         const auto entities = Entities<T>();
-        return entities.empty() ? ZHLN::Optional<Element<T>&> {std::nullopt} : Get<T>(entities.front());
+        return entities.size() == 1 ? Get<T>(entities.front()) : ZHLN::Optional<Element<T>&> {std::nullopt};
     }
 
     template <typename T, typename Fn>

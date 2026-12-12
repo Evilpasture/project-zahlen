@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include <Toolkit/Graphics/ResourceScope.hpp>
+#include <Zahlen/Render/ResourceScope.hpp>
 #include <Zahlen/COM/IAssetImporters.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
@@ -181,9 +181,9 @@ struct Document {
 struct Instance {
     std::vector<ZHLN::Entity> entities;
     std::vector<ZHLN::Entity> lights;
-    // Owns deduplicated primitive GPU buffers and inline materials uploaded
-    // when ISceneResourceCache is absent at Instantiate() time. Empty when
-    // ISceneResourceCache manages entity resource leases.
+    // Owns directly uploaded primitive GPU buffers and inline materials when
+    // ISceneResourceCache is absent at Instantiate() time. Empty when the cache
+    // manages entity resource leases.
     ZHLN::ResourceScope       fallbackResources {};
 };
 

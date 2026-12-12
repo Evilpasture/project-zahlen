@@ -1,29 +1,17 @@
 # Unified `ZHLN::App` & COM Plugin ABI
 
-Include `<Zahlen/App.hpp>`, find `ZahlenApplication`, and link
+Include `<App/App.hpp>`, find `ZahlenApplication`, and link
 `Zahlen::Application`. `ZHLN::App` configures and runs the application host.
 
 ## Minimal Application
 
 ```cpp
-#include <Zahlen/App.hpp>
-#include <Toolkit/SceneSpawn/SceneSpawn.hpp>
+#include <App/App.hpp>
 
 int main(int argc, char** argv) {
-    ZHLN::SceneSpawner spawner;
     return ZHLN::App()
         .Title("My Game")
         .Resolution(1280, 720)
-        .OnStart([&](ZHLN::IEngine& engine) {
-            spawner.Reset(engine);
-            spawner.Static(
-                ZHLN::PrimitiveRecipe::Box({0.5f, 0.5f, 0.5f}),
-                ZHLN::MeshOptions {},
-                ZHLN::MaterialConfig::Basic({0.7f, 0.7f, 0.7f, 1.0f}));
-        })
-        .OnStop([&](ZHLN::IEngine&) {
-            spawner.Reset();
-        })
         .Main(argc, argv);
 }
 ```

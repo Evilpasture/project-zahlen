@@ -34,11 +34,11 @@ auto saved = ZHLN::Scene::Extract(engine);
 // Serialize saved via TOML or Lua to your chosen output path.
 ```
 
-- **Primitives:** Boxes and planes spawn through `ZHLN::SceneSpawner`
-  (`<Toolkit/SceneSpawn/SceneSpawn.hpp>`). When `zahlen_plugin_assets` is
-  loaded, handles are shared via `ISceneResourceCache`. Otherwise they are
-  deduplicated in `SceneSpawner`'s fallback cache and moved into
-  `Scene::Instance::fallbackResources` (`ResourceScope`).
+- **Primitives:** `Scene::Instantiate` generates geometry through
+  `GeometryPrimitives`, uploads it with `MeshUpload`, and composes entities via
+  `IEntities`. When `zahlen_plugin_assets` is loaded, mesh and material
+  references are acquired from `ISceneResourceCache` and bound to their
+  entities; otherwise the instance's `ResourceScope` owns its direct uploads.
 - **Cameras, environment, and lights:** Applied through engine components and
   graphics settings. Lights preserve spot cone angles along with pinned and
   baked flags.

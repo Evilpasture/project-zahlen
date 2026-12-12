@@ -13,12 +13,12 @@
 #include "TerrainDiagnostic.hpp"
 #endif
 #include <FallbackScene/FallbackScene.hpp>
-#include <Toolkit/Graphics/ResourceScope.hpp>
+#include <Zahlen/Render/ResourceScope.hpp>
 #include <UI/HostUI.hpp>
-#include <Zahlen/App.hpp>
+#include <App/App.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/Log.hpp>
-#include <Zahlen/QualityPresets.hpp>
+#include <App/QualityPresets.hpp>
 #include <Zahlen/Render/Info.hpp>
 #if defined(ZHLN_SCENE_HOST_HAS_DISCORD)
 #include <Discord/RichPresence.hpp>

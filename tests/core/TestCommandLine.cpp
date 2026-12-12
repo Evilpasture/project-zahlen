@@ -31,7 +31,7 @@ struct CommandLineTestSuite {
             ZHLN::Test::ExpectTrue(ok.has_value());
             ZHLN::Test::ExpectTrue(seenCustom);
 
-            // The engine config is only bound in app/include/Zahlen/ConfigCli.hpp;
+            // The engine config is only bound in app/include/App/ConfigCli.hpp;
             // this tokenizer never installs engine flags for offline tools.
             char engineFlag[] = "--vsync=off";
             char* rejectedArgs[] = {program, engineFlag};

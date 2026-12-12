@@ -43,7 +43,7 @@ RETIRED = (
 )
 
 GOVERNED_ROOTS = (
-    "include", "toolkit", "src", "plugins", "extensions", "gameplay", "modules",
+    "include", "src", "plugins", "extensions", "gameplay", "modules",
     "utils", "scripts", "tests", "samples", "app", "configure", "cmake",
 )
 GOVERNED_SUFFIXES = frozenset({

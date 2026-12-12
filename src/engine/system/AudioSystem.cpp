@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "AudioSystem.hpp"
+#include "PrimaryCamera.hpp"
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Camera.hpp>
@@ -18,9 +19,9 @@ void AudioSystem(
         const Components::TransformComponent,
         Components::AudioSourceComponent&
     >                                             query,
-    ZHLN::Optional<AudioContext&>                 audio,
-    ECS::Query<const Components::CameraComponent> cameraQuery,
-    FrameDt                                       dt
+    ZHLN::Optional<AudioContext&>                                                      audio,
+    ECS::Query<const Components::CameraComponent, const Components::MainCameraTagComponent> cameraQuery,
+    FrameDt                                                                            dt
 ) {
     if (!audio) {
         return; // ECS-only/headless graphs need no audio device.
@@ -56,10 +57,10 @@ void AudioSystem(
     // Without a listener entity the audio device listens from the camera
     // entity's pose -- world data, not a service.
     if (!listenerFound) {
-        if (const auto camComp = cameraQuery.GetSingleton<Components::CameraComponent>(); camComp) {
-            const auto& cam      = camComp->camera;
-            const auto yaw = cam.yaw.ToRadians();
-            const auto pitch = cam.pitch.ToRadians();
+        if (const auto primary = ResolvePrimaryCamera(cameraQuery)) {
+            const auto& cam   = primary->component->camera;
+            const auto  yaw   = cam.yaw.ToRadians();
+            const auto  pitch = cam.pitch.ToRadians();
             const FVec3 dir {Cos(yaw) * Cos(pitch), Sin(pitch), Sin(yaw) * Cos(pitch)};
             device.UpdateListener(cam.position, dir.Normalized(), {0.0f, 1.0f, 0.0f});
         }

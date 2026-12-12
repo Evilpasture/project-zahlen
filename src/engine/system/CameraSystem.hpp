@@ -11,9 +11,9 @@ namespace Renderer {
 class RenderContext;
 } // namespace Renderer
 
-// Frame-plan camera tracking and projection. Evaluates CameraFollowComponent
+// Render-graph camera tracking and projection. Evaluates CameraFollowComponent
 // targets first (even on headless zero-viewport runs), then projects active
-// viewports ahead of the render graph.
+// viewports before LOD selection and culling.
 class CameraSystem {
   public:
     using CameraQuery = ECS::Query<

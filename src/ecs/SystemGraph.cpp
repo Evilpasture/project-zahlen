@@ -247,6 +247,7 @@ auto SystemGraphCore::AddDynamicSystem(DynamicSystemSpec spec) -> DynamicAddStat
 
     Node node {};
     node.dynamicToken           = spec.token;
+    node.reset                  = spec.reset;
     node.ownedName              = std::move(spec.name);
     node.anchorPlacement        = spec.placement;
     node.anchorName             = std::move(spec.anchor);
@@ -593,6 +594,9 @@ void SystemGraphCore::ResetLocals() {
         node.local.Reinitialize();
         if (node.ecb != nullptr) {
             node.ecb->Reset();
+        }
+        if (node.reset != nullptr) {
+            node.reset(node.info.userData);
         }
     }
 }

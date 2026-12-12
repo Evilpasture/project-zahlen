@@ -11,7 +11,7 @@
 # component FileSystem) exactly like extensions/Signal or extensions/Image.
 #
 # The engine itself has no I/O at all: a host's COM::IAssetFileProvider
-# (app/include/Zahlen/HostAssets.hpp) opens the bytes and hands the engine
+# (app/include/App/HostAssets.hpp) opens the bytes and hands the engine
 # decoded results. The archive is linked by whoever actually reads files -- the
 # host binaries, and the plugins that understand an asset format -- and never by
 # libzahlen_engine.

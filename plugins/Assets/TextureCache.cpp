@@ -64,15 +64,17 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, ITextureCa
     using ITextureCache::AcquireTexture;
 
     explicit TextureCacheCOM(IEngine& engine) noexcept
-        : _engine(&engine), _deviceGeneration(engine.DeviceGeneration()) {
-        if (const auto tok = engine.AddDeviceLostCallback(&TextureCacheCOM::OnDeviceLostThunk, this); tok.HasValue()) {
-            _deviceLostToken = tok.Value();
+        : _graphics(engine.Graphics()), _deviceGeneration(engine.Graphics() ? engine.Graphics()->DeviceGeneration() : 0) {
+        if (_graphics != nullptr) {
+            if (const auto tok = _graphics->AddDeviceLostCallback(&TextureCacheCOM::OnDeviceLostThunk, this); tok.HasValue()) {
+                _deviceLostToken = tok.Value();
+            }
         }
     }
 
     ~TextureCacheCOM() noexcept {
-        if (_engine != nullptr && _deviceLostToken != 0) {
-            _engine->RemoveDeviceLostCallback(_deviceLostToken);
+        if (_graphics != nullptr && _deviceLostToken != 0) {
+            _graphics->RemoveDeviceLostCallback(_deviceLostToken);
             _deviceLostToken = 0;
         }
         ClearCache();
@@ -169,10 +171,8 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, ITextureCa
             toUnload = it->second.id;
             _byId.erase(it);
         });
-        if (toUnload.IsValid() && _engine != nullptr) {
-            if (IGraphicsDevice* gfx = _engine->Graphics(); gfx != nullptr) {
-                gfx->UnloadTexture(toUnload);
-            }
+        if (toUnload.IsValid() && _graphics != nullptr) {
+            _graphics->UnloadTexture(toUnload);
         }
     }
 
@@ -183,7 +183,7 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, ITextureCa
         }
         const std::string key(validName.Value());
         return Lock(_mutex, [&]() -> COM::Result<TextureID> {
-            if (_engine == nullptr || _engine->DeviceGeneration() != _deviceGeneration) {
+            if (_graphics == nullptr || _graphics->DeviceGeneration() != _deviceGeneration) {
                 return COM::Error::AssetNotCached;
             }
             const auto it = _byName.find(key);
@@ -201,7 +201,7 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, ITextureCa
     void ClearCache() noexcept override {
         std::vector<TextureID> toUnload;
         Lock(_mutex, [&] {
-            const uint64_t currentGen = _engine != nullptr ? _engine->DeviceGeneration() : _deviceGeneration;
+            const uint64_t currentGen = _graphics != nullptr ? _graphics->DeviceGeneration() : _deviceGeneration;
             if (currentGen == _deviceGeneration && !_byId.empty()) {
                 toUnload.reserve(_byId.size());
                 for (const auto& [raw, entry]: _byId) {
@@ -212,18 +212,16 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, ITextureCa
             _byId.clear();
             _deviceGeneration = currentGen;
         });
-        if (!toUnload.empty() && _engine != nullptr) {
-            if (IGraphicsDevice* gfx = _engine->Graphics(); gfx != nullptr) {
-                for (const TextureID id: toUnload) {
-                    gfx->UnloadTexture(id);
-                }
+        if (!toUnload.empty() && _graphics != nullptr) {
+            for (const TextureID id: toUnload) {
+                _graphics->UnloadTexture(id);
             }
         }
     }
 
     auto CachedCount() const noexcept -> uint32_t override {
         return Lock(_mutex, [&]() -> uint32_t {
-            if (_engine == nullptr || _engine->DeviceGeneration() != _deviceGeneration) {
+            if (_graphics == nullptr || _graphics->DeviceGeneration() != _deviceGeneration) {
                 return 0u;
             }
             return static_cast<uint32_t>(_byId.size());
@@ -235,7 +233,7 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, ITextureCa
             return 0u;
         }
         return Lock(_mutex, [&]() -> uint32_t {
-            if (_engine == nullptr || _engine->DeviceGeneration() != _deviceGeneration) {
+            if (_graphics == nullptr || _graphics->DeviceGeneration() != _deviceGeneration) {
                 return 0u;
             }
             const auto it = _byId.find(id.raw);
@@ -251,10 +249,10 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, ITextureCa
     }
 
     void SyncDeviceLocked() noexcept {
-        if (_engine == nullptr) {
+        if (_graphics == nullptr) {
             return;
         }
-        const uint64_t currentGen = _engine->DeviceGeneration();
+        const uint64_t currentGen = _graphics->DeviceGeneration();
         if (currentGen != _deviceGeneration) {
             // Old-device TextureIDs must never be unloaded on the recreated device.
             _byName.clear();
@@ -265,10 +263,10 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, ITextureCa
 
     template <typename UploadFn>
     auto AcquireImpl(std::string_view name, const TextureKey& desc, UploadFn&& upload) noexcept -> COM::Result<TextureID> {
-        if (_engine == nullptr) {
+        if (_graphics == nullptr) {
             return COM::Error::SubsystemFailure;
         }
-        IGraphicsDevice* gfx = _engine->Graphics();
+        IGraphicsDevice* gfx = _graphics;
         if (gfx == nullptr) {
             return COM::Error::SubsystemFailure;
         }
@@ -303,7 +301,7 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, ITextureCa
         TextureID result = fresh;
         bool      staleDevice = false;
         Lock(_mutex, [&] {
-            if (_engine->DeviceGeneration() != uploadGen) {
+            if (_graphics->DeviceGeneration() != uploadGen) {
                 SyncDeviceLocked();
                 staleDevice = true;
                 return;
@@ -345,7 +343,7 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, ITextureCa
         return result;
     }
 
-    IEngine*                              _engine = nullptr;
+    IGraphicsDevice*                      _graphics = nullptr;
     uint64_t                                   _deviceLostToken = 0;
     mutable std::mutex                         _mutex;
     uint64_t                                   _deviceGeneration = 0;

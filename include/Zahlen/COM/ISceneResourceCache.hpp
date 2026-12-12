@@ -250,7 +250,7 @@ struct ISceneResourceCache : COM::IObject {
     virtual COM::Result<void> BindEntityLODs(Entity entity, COM::Span<const AssetID> lodKeys) noexcept = 0;
 
     // Idempotent device-generation synchronization. Triggered automatically by
-    // the cache's IEngine::AddDeviceLostCallback registration; exposed so hosts
+    // the cache's IGraphicsDevice::AddDeviceLostCallback registration; exposed so hosts
     // or tests with explicit recovery ordering can force sync directly.
     virtual COM::Result<void> SyncDevice() noexcept = 0;
 

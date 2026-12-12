@@ -31,6 +31,7 @@ import ZHLN.Network;
 static_assert(std::is_same_v<decltype(ZHLN::Net::InterpolationComponent{}.targetRotation), ZHLN::Quat>);
 static_assert(ZHLN::Net::InterpolationComponent{}.targetRotation == ZHLN::Quat::Identity());
 
+
 #if !defined(__cpp_impl_reflection) && !(defined(__has_feature) && __has_feature(reflection))
 #error "TestNetworkWire requires a compiler with C++26 static reflection"
 #endif

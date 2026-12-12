@@ -10,9 +10,7 @@
 #include <Zahlen/Core/Reflection/Class.hpp>
 #include <Zahlen/Core/Reflection/Enums.hpp>
 #include <Zahlen/Core/Reflection/Utilities.hpp>
-#include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
-#include <Zahlen/Log.hpp>
 #include <mutex>
 #include <algorithm>
 #include <array>
@@ -44,10 +42,10 @@
 
 #include <Zahlen/Render/CapturedFrame.hpp>
 
-// Performance baselines live in tests/extras/profile/PerfBaseline.hpp, because
-// storing them is a JSON document and JSON is an extra. This header stays
-// extras-free on purpose: every test suite includes it, and a suite that only
-// exercises core must build in a build without extras.
+// Performance baselines are recorded JSON data owned by the performance
+// suites, and JSON is an extra. This header stays extras-free on purpose:
+// every test suite includes it, and a suite that only exercises core must
+// build in a build without extras.
 
 #if defined(__unix__) || defined(__APPLE__) || defined(__linux__)
 #define ZHLN_TEST_TIMEOUT_SUPPORTED 1
@@ -497,165 +495,32 @@ struct Param {
 template <typename... Us>
 Param(Us&&...) -> Param<typename TemplatedDetail::StructuralParamDecay<Us>::Type...>;
 
-// Telemetry counters populated by the CaptureLogger sink on the framework
-// hub (CaptureHub below); engines created with that hub feed them.
+// Telemetry counters populated by the diagnostic capture hook installed by
+// an engine-tier support library; engines created in such a binary feed them.
 inline std::atomic<uint32_t> g_validationErrors {0};
 inline std::atomic<uint32_t> g_deviceLost {0};
 
-// CaptureLogger replaces the old global log observer/capture ring: it is a
-// COM sink on the framework's own logger hub, and that hub is the ambient sink
-// for the whole run (see CaptureHub()). Every line therefore takes one path --
-// ambient or explicit, engine or leaf library -- and this sink is what counts
-// the validation/device-lost telemetry and buffers the per-test log, capped at
-// kMaxCapturedLines.
-// Lines are stored and echoed through ZHLN::FormatLogLine, the same rendering
-// the console sink uses, so a failing test's dump keeps the [file:line], fiber,
-// channel and severity instead of a bare message. Verbose runs echo live;
-// otherwise the buffer is only printed when a case fails.
+// Verbose runs echo captured engine logs live; otherwise the buffer is only
+// printed when a case fails. Read by the hook's logger sink, when installed.
 inline std::atomic<bool> g_captureEchoToStderr {false};
 
-// Wire -> native, for the two things a captured line needs (formatting and
-// domain matching).
-[[nodiscard]] inline auto NativeLogSource(const WireLogSource source) noexcept -> ZHLN::LogSource {
-    return ZHLN::LogSource {
-        .file     = source.file.size != 0 ? std::string_view(source.file.data, source.file.size) : std::string_view {},
-        .function = source.function.size != 0 ? std::string_view(source.function.data, source.function.size) : std::string_view {},
-        .channel  = source.channel.size != 0 ? std::string_view(source.channel.data, source.channel.size) : std::string_view {},
-        .line     = source.line,
-    };
-}
-
-class CaptureLogger final: public COM::Implements<CaptureLogger, ILogger> {
-  public:
-    [[nodiscard]] auto IsEnabled(LogSeverity) const noexcept -> bool override {
-        return true;
-    }
-
-    void Write(LogSeverity severity, WireLogSource source, COM::StringView message) const noexcept override {
-        // Validation and device-lost lines are told apart by their open channel
-        // names -- no substring-matching on messages or source paths.
-        // Device-lost lines count as device-lost only: recovery tests
-        // assert ValidationErrorCount() == 0 across a simulated loss.
-        if (source.channel == std::string_view {"DeviceLost"}) {
-            g_deviceLost.fetch_add(1, std::memory_order::relaxed);
-        } else if (source.channel == std::string_view {"Vulkan"} && severity == LogSeverity::Error) {
-            g_validationErrors.fetch_add(1, std::memory_order::relaxed);
-        }
-        // One formatting pass, the same one the console sink runs: a captured
-        // line keeps its origin, fiber, channel and severity, and a failed case
-        // dumps what was actually logged rather than a message with the context
-        // stripped off.
-        const std::string line = ZHLN::FormatLogLine(
-            static_cast<ZHLN::LogSeverity>(severity), NativeLogSource(source),
-            message.size != 0 ? std::string_view(message.data, message.size) : std::string_view {}, false
-        );
-        if (g_captureEchoToStderr.load(std::memory_order::relaxed)) {
-            std::fprintf(stderr, "%s\n", line.c_str());
-        }
-        std::scoped_lock lock(_mutex);
-        if (_capturing) {
-            // Bounded, as the base logging layer's ring was: a Verbose
-            // multi-hundred-frame test must not grow this without limit. When it
-            // fills, the oldest quarter goes, so the tail -- where a failure
-            // usually is -- is what survives.
-            if (_captured.size() >= kMaxCapturedLines) {
-                _captured.erase(_captured.begin(), _captured.begin() + static_cast<std::ptrdiff_t>(kMaxCapturedLines / 4));
-            }
-            _captured.push_back(line);
-        }
-    }
-
-    void Flush() const noexcept override {}
-
-    void BeginCapture() noexcept {
-        std::scoped_lock lock(_mutex);
-        _captured.clear();
-        _capturing = true;
-    }
-
-    auto EndCapture() noexcept -> std::vector<std::string> {
-        std::scoped_lock lock(_mutex);
-        _capturing = false;
-        return std::move(_captured);
-    }
-
-  private:
-    static constexpr size_t  kMaxCapturedLines = 512;
-    mutable std::mutex       _mutex;
-    mutable bool             _capturing = false;
-    mutable std::vector<std::string> _captured;
+// Diagnostic capture hook. The framework itself knows no engine logging:
+// an engine-tier support library installs this hook to intercept engine and
+// Vulkan logs and feed the telemetry counters above. Pure-CPU binaries
+// never install it, so every pointer stays null and capture is a no-op.
+struct DiagnosticCaptureHook {
+    void (*beginCase)() noexcept                        = nullptr;
+    void (*endCase)(std::vector<std::string>& outLines) = nullptr;
+    void (*onQuietMode)() noexcept                      = nullptr;
 };
 
-inline auto CaptureSink() noexcept -> CaptureLogger* {
-    static const COM::Ref<CaptureLogger> sink = [] {
-        auto* created = new (std::nothrow) CaptureLogger();
-        return COM::Ref<CaptureLogger>::Adopt(created);
-    }();
-    return sink.Get();
+inline auto DiagnosticCapture() noexcept -> DiagnosticCaptureHook& {
+    static DiagnosticCaptureHook hook;
+    return hook;
 }
 
-// The framework hub: a sinkless logger hub plus CaptureLogger.
-// Pass it as the `ILogger*` argument to COM::CreateEngine when creating engines
-// in tests so their diagnostics land in the capture buffer and telemetry counters.
-// A COM logger as a Layer-0 sink, for the rare moment the framework needs the
-// ambient sink before an engine exists (capture installation). Same four-word
-// value the engine's own bridge builds; written out here because a test may not
-// include src/engine/com/, and src/ is not allowed into include/Zahlen/COM/.
-// The capture sink is three captureless noexcept lambdas, exactly like the
-// engine's LogBridge::ToSink: each converts to its plain function pointer, so
-// the thunks need no namespace and no exported symbol to hide behind.
-inline auto MakeCaptureSink(ILogger* logger) noexcept -> ZHLN::LogSink {
-    if (logger == nullptr) {
-        return {};
-    }
-    return ZHLN::LogSink {
-        .filter = [](const ZHLN::LogSeverity severity, void* const userData) noexcept -> bool {
-            const auto* target = static_cast<const ILogger*>(userData);
-            return target != nullptr && target->IsEnabled(severity);
-        },
-        .write = [](const ZHLN::LogSeverity severity, const ZHLN::LogSource source, const std::string_view message, void* const userData) noexcept -> void {
-            if (const auto* target = static_cast<const ILogger*>(userData); target != nullptr) {
-                const WireLogSource wire {
-                    .file     = COM::StringView(source.file),
-                    .function = COM::StringView(source.function),
-                    .channel  = COM::StringView(source.channel),
-                    .line     = source.line,
-                };
-                target->Write(
-                    severity, wire, COM::StringView(message.data(), message.size())
-                );
-            }
-        },
-        .flush    = nullptr,
-        .userData = logger,
-    };
-}
-
-inline auto CaptureHub() noexcept -> ILoggerHub* {
-    static const COM::Ref<ILoggerHub> hub = []() noexcept {
-        auto made = CreateLogger(ZHLN::LogLevel::Verbose, ConsoleSinkConfig {.enabled = false});
-        if (!made) return COM::Ref<ILoggerHub> {};
-        (void) (*made)->AddSink(CaptureSink());
-        return std::move(*made);
-    }();
-    // The hub itself is the ambient sink: its gate is the framework's level
-    // (Debug, so nothing a case logs is dropped) and its writer is the capture
-    // sink above. Installing a bare writer with a null gate here -- what this
-    // used to do -- left the ambient path gated by the process default instead,
-    // so `ztest -q` never reached ambient lines and every Debug line was
-    // thrown away before it could be captured.
-    //
-    // An engine created without an explicit logger mints its own hub, chains
-    // this sink into it (see CreateEngineRaw) and restores it on teardown, so
-    // ambient logging keeps landing here either way.
-    static const bool installed = []() noexcept {
-        if (hub.Get() != nullptr) {
-            ZHLN::SetLogSink(MakeCaptureSink(hub.Get()));
-        }
-        return true;
-    }();
-    (void) installed;
-    return hub.Get();
+inline void SetDiagnosticCaptureHook(DiagnosticCaptureHook hook) noexcept {
+    DiagnosticCapture() = hook;
 }
 
 [[nodiscard]] inline uint32_t ValidationErrorCount() noexcept {
@@ -2107,14 +1972,10 @@ inline auto ParseRunnerOptions(int argc, char** argv) -> RunnerOptions {
             .description = "Silence engine console logs during worker execution",
             .action      = [&](std::string_view) -> std::expected<void, ZHLN::CommandLineError> {
                 // Quiet means "nothing on the console", not "capture less":
-                // CaptureHub() has no console sink at all, and an engine that
-                // mints a hub suppresses its console sink when a host sink is
-                // active, so the minted hub adds no console sink either. The per-case
-                // buffer and the telemetry counters keep everything, including
-                // Debug lines, while the process default silences anything that
-                // still owns a console sink.
-                ZHLN::SetLogLevel(ZHLN::LogSeverity::Off);
-                if (auto* hub = CaptureHub()) hub->SetMinSeverity(LogSeverity::Off);
+                // the installed capture hub (when any) has no console sink,
+                // and the per-case buffer and telemetry counters keep
+                // everything, including Debug lines.
+                if (DiagnosticCapture().onQuietMode) DiagnosticCapture().onQuietMode();
                 return {};
             },
         },
@@ -3087,8 +2948,6 @@ inline auto ExecuteSuiteRuntime(
     bool           needsSuiteObject = false;
     SkipUntilState probeSkip        = skipState;
 
-    (void) CaptureHub(); // installs the CaptureLogger sink, counters + log observer
-
     for (const auto& desc: cases) {
         if (opts.maxFail > 0 && cumulativeFailed >= opts.maxFail) {
             break;
@@ -3190,8 +3049,8 @@ inline auto ExecuteSuiteRuntime(
 
         const bool captureTestLogs = !opts.verbose;
         g_captureEchoToStderr.store(opts.verbose, std::memory_order::relaxed);
-        if (captureTestLogs) {
-            CaptureSink()->BeginCapture();
+        if (captureTestLogs && DiagnosticCapture().beginCase) {
+            DiagnosticCapture().beginCase();
         }
 
         const auto startSteady = std::chrono::steady_clock::now();
@@ -3245,8 +3104,8 @@ inline auto ExecuteSuiteRuntime(
             std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - startSteady).count();
 
         std::vector<std::string> capturedTestLogs;
-        if (captureTestLogs) {
-            capturedTestLogs = CaptureSink()->EndCapture();
+        if (captureTestLogs && DiagnosticCapture().endCase) {
+            DiagnosticCapture().endCase(capturedTestLogs);
         }
 
         const uint32_t valErrorsAfter = g_validationErrors.load(std::memory_order::relaxed);

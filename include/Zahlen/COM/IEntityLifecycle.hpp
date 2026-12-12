@@ -20,7 +20,7 @@
 //     and ClearScene ONLY -- NOT on entities->Detach<T>(e) or in-place
 //     component overwrites. Callers mutating resource handles manually must
 //     retain/release them explicitly.
-//   * Mirrors IEngine::AddDeviceLostCallback: null callbacks fail with
+//   * Mirrors IGraphicsDevice::AddDeviceLostCallback: null callbacks fail with
 //     Error::NullArgument; unknown or zero tokens are no-ops; registrations
 //     added during notification wait until the next cleanup event; removals
 //     take effect immediately before any later callback runs.

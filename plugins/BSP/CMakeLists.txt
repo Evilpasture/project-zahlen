@@ -16,7 +16,7 @@ target_include_directories(zahlen_bsp_assets PUBLIC ${PROJECT_SOURCE_DIR}/plugin
 # SourceVFS.cpp reads through FS::VirtualFileSystem; the host filesystem archive
 # is linked here because the engine DSO exports no ZHLN::FS symbol.
 target_link_libraries(zahlen_bsp_assets
-    PUBLIC zahlen_engine zahlen_toolkit zahlen_scene zahlen_filesystem
+    PUBLIC zahlen_engine zahlen_scene zahlen_filesystem
     PRIVATE zahlen_image zahlen_warnings)
 if(COMMAND zahlen_enable_reflection)
     zahlen_enable_reflection(zahlen_bsp_assets)

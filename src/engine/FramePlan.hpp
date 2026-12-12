@@ -49,6 +49,7 @@ enum class FramePhase : uint8_t {
     Input,
     UI,
     PlayerIntent,
+    PrePhysics,
     Physics,
     Simulation,
     Camera,

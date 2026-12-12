@@ -16,11 +16,9 @@
 // reads a file "through the engine" any more; the engine only ever sees bytes
 // and cache keys.
 //
-// `ZHLN::Host::HostAssets` is the ready-made implementation over an
-// FS::VirtualFileSystem, and a host that keeps its assets somewhere else
-// implements this interface directly. That implementation is host code and
-// lives with the host (app/include/Zahlen/HostAssets.hpp): this directory
-// declares interfaces, and nothing here names a filesystem.
+// Interface definition only. Concrete file access is supplied by the host
+// environment: a host that keeps its assets somewhere else implements this
+// interface directly, and nothing here names a filesystem.
 //
 // Implementations are ordinary COM objects: created and destroyed where they
 // live, never deleted through the interface.

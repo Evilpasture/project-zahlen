@@ -51,5 +51,5 @@ target_link_libraries(
 )
 
 if(TARGET zahlen_warnings)
-    target_link_libraries(zahlen_command_line PRIVATE zahlen_warnings)
+    target_link_libraries(zahlen_command_line PUBLIC zahlen_headers PRIVATE zahlen_warnings)
 endif()

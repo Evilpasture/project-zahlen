@@ -8,6 +8,7 @@
 #include "helpers/HeadlessEngineFixture.hpp"
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
 #include <UI/GUI.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
@@ -60,7 +61,7 @@ struct SolidPayload {
 [[nodiscard]] auto BuildSolidBox(ZHLN::IEngine& engine, const ZHLN::FVec4& color, float size) -> SolidPayload {
     ZHLN::HostUI hostUI(engine);
     ZHLN::GUI::Context gui(hostUI.GetFontAtlas());
-    ZHLN::GUI::Frame   ui = gui.BeginFrame(ZHLN::GUI::UIInput {.viewport = engine.WindowExtent(engine.PrimaryWindow()), .dt = 1.0f / 60.0f});
+    ZHLN::GUI::Frame   ui = gui.BeginFrame(ZHLN::GUI::UIInput {.viewport = engine.WindowHost()->WindowExtent(engine.WindowHost()->PrimaryWindow()), .dt = 1.0f / 60.0f});
     ui.Box("Solid", ZHLN::GUI::BoxConfig {.width = {.fixed = size}, .height = {.fixed = size}, .color = color, .padding = 12.0f}, [&]() {
         ui.Text("X", 24.0f, color);
     });
@@ -329,17 +330,17 @@ struct UITestSuite {
                 return std::unexpected(UITestError::EngineInitFailed);
             }
 
-            const ZHLN::WindowID win = engine->PrimaryWindow();
-            const auto inputState = engine->ReadHostInput(win, false);
+            const ZHLN::WindowID win = engine->WindowHost()->PrimaryWindow();
+            const auto inputState = engine->WindowHost()->ReadHostInput(win, false);
             ZHLN::Test::ExpectEq(inputState.mouseX, 0.0f);
             ZHLN::Test::ExpectEq(inputState.mouseY, 0.0f);
 
             const auto isCustomCursor = [&] {
-                return engine->GetCursorMode(win) == ZHLN::CursorMode::Custom && !engine->IsMouseCaptured(win);
+                return engine->WindowHost()->GetCursorMode(win) == ZHLN::CursorMode::Custom && !engine->WindowHost()->IsMouseCaptured(win);
             };
 
-            if (!ZHLN::Test::ExpectEq(engine->GetCursorMode(win), ZHLN::CursorMode::System) ||
-                !ZHLN::Test::ExpectFalse(engine->IsMouseCaptured(win)) ||
+            if (!ZHLN::Test::ExpectEq(engine->WindowHost()->GetCursorMode(win), ZHLN::CursorMode::System) ||
+                !ZHLN::Test::ExpectFalse(engine->WindowHost()->IsMouseCaptured(win)) ||
                 !ZHLN::Test::ExpectFalse(isCustomCursor())) {
                 return std::unexpected(UITestError::UINotRendered);
             }
@@ -373,8 +374,8 @@ struct UITestSuite {
             }
             const uint32_t systemBright = countBrightCursorPixels(systemFrame);
 
-            engine->SetCursorMode(win, ZHLN::CursorMode::Custom);
-            if (!ZHLN::Test::ExpectEq(engine->GetCursorMode(win), ZHLN::CursorMode::Custom) ||
+            engine->WindowHost()->SetCursorMode(win, ZHLN::CursorMode::Custom);
+            if (!ZHLN::Test::ExpectEq(engine->WindowHost()->GetCursorMode(win), ZHLN::CursorMode::Custom) ||
                 !ZHLN::Test::ExpectTrue(isCustomCursor())) {
                 return std::unexpected(UITestError::UINotRendered);
             }
@@ -385,9 +386,9 @@ struct UITestSuite {
             }
             const uint32_t customBright = countBrightCursorPixels(customFrame);
 
-            engine->CaptureMouse(win, true);
-            if (!ZHLN::Test::ExpectTrue(engine->IsMouseCaptured(win)) ||
-                !ZHLN::Test::ExpectEq(engine->GetCursorMode(win), ZHLN::CursorMode::Custom) ||
+            engine->WindowHost()->CaptureMouse(win, true);
+            if (!ZHLN::Test::ExpectTrue(engine->WindowHost()->IsMouseCaptured(win)) ||
+                !ZHLN::Test::ExpectEq(engine->WindowHost()->GetCursorMode(win), ZHLN::CursorMode::Custom) ||
                 !ZHLN::Test::ExpectFalse(isCustomCursor())) {
                 return std::unexpected(UITestError::UINotRendered);
             }
@@ -398,9 +399,9 @@ struct UITestSuite {
             }
             const uint32_t capturedBright = countBrightCursorPixels(capturedFrame);
 
-            engine->CaptureMouse(win, false);
+            engine->WindowHost()->CaptureMouse(win, false);
             const bool restoredCustom = isCustomCursor();
-            engine->SetCursorMode(win, ZHLN::CursorMode::System);
+            engine->WindowHost()->SetCursorMode(win, ZHLN::CursorMode::System);
 
             if (!ZHLN::Test::ExpectEq(systemBright, 0u) ||
                 !ZHLN::Test::ExpectGt(customBright, 4u) ||

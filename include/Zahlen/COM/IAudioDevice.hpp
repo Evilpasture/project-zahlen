@@ -15,6 +15,7 @@
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
+#include <Zahlen/COM/IAudioPost.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 
 #include <type_traits>
@@ -24,7 +25,7 @@ namespace ZHLN {
 static_assert(std::is_standard_layout_v<AudioEvent> && std::is_trivially_copyable_v<AudioEvent>);
 static_assert(std::is_standard_layout_v<Audio::Voice> && std::is_trivially_copyable_v<Audio::Voice>);
 
-struct IAudioDevice : COM::IObject {
+struct IAudioDevice : IAudioPost {
     // False on a machine with no audio device, or in a headless run. Every
     // other call below stays safe to make; they become no-ops.
     [[nodiscard]] virtual bool Initialized() const noexcept = 0;
@@ -76,6 +77,17 @@ struct IAudioDevice : COM::IObject {
 protected:
     ~IAudioDevice() = default;
 };
+
+inline auto IAudioPost::Device() const noexcept -> const IAudioDevice& {
+    return static_cast<const IAudioDevice&>(*this);
+}
+inline auto IAudioPost::Device() noexcept -> IAudioDevice& {
+    return static_cast<IAudioDevice&>(*this);
+}
+inline bool IAudioPost::Initialized() const noexcept { return Device().Initialized(); }
+inline void IAudioPost::PostEvent(const COM::ChainInNode* chain) noexcept { Device().PostEvent(chain); }
+inline void IAudioPost::PostEvent(const AudioEvent& event) noexcept { Device().PostEvent(event); }
+inline bool IAudioPost::HasClip(AssetID assetId) const noexcept { return Device().HasClip(assetId); }
 
 static_assert(COM::AuditInterfaceABI<IAudioDevice>(), "IAudioDevice violates the COM ABI rules.");
 

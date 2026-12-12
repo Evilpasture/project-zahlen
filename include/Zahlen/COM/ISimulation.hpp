@@ -85,7 +85,8 @@ struct ISimulation : COM::IObject {
     // a fixed layout of the value plus a flag, returned by value, with an
     // implicit conversion to std::optional in the caller's own TU.
     [[nodiscard]] virtual COM::Option<DVec3>                      BodyPosition(Physics::BodyID body) const noexcept = 0;
-    [[nodiscard]] virtual COM::Option<Physics::BodyStateSnapshot> BodyState(Physics::BodyID body) const noexcept = 0;
+    // BodyStateSnapshot carries its own `valid` flag, so no Option wrapper.
+    [[nodiscard]] virtual Physics::BodyStateSnapshot BodyState(Physics::BodyID body) const noexcept = 0;
     [[nodiscard]] virtual COM::Option<FVec3>                      BodyLinearVelocity(Physics::BodyID body) const noexcept = 0;
 
     [[nodiscard]] virtual FVec3 CharacterVelocity(Physics::CharacterID body) const noexcept = 0;
@@ -96,9 +97,12 @@ struct ISimulation : COM::IObject {
     // Role narrowing: BodyID -> typed ID while the slot is alive with that
     // role's motion type. Query hits (Raycast / Overlap / BodiesInSphere) hand
     // back role-agnostic BodyIDs and narrow here before mutating.
-    [[nodiscard]] virtual COM::Option<Physics::DynamicBodyID>   AsDynamic(Physics::BodyID body) const noexcept = 0;
-    [[nodiscard]] virtual COM::Option<Physics::KinematicBodyID> AsKinematic(Physics::BodyID body) const noexcept = 0;
-    [[nodiscard]] virtual COM::Option<Physics::CharacterID>     AsCharacter(Physics::BodyID body) const noexcept = 0;
+    // TypedBodyID already carries the {UINT32_MAX, UINT32_MAX} invalid
+    // sentinel (IsValid()/operator bool), so no Option wrapper: an invalid
+    // ID means wrong role, stale generation, or wrong state.
+    [[nodiscard]] virtual Physics::DynamicBodyID   AsDynamic(Physics::BodyID body) const noexcept = 0;
+    [[nodiscard]] virtual Physics::KinematicBodyID AsKinematic(Physics::BodyID body) const noexcept = 0;
+    [[nodiscard]] virtual Physics::CharacterID     AsCharacter(Physics::BodyID body) const noexcept = 0;
 
     // Role-scoped mutations: the typed ID is the proof of role, so a
     // character velocity can never be written to a box.

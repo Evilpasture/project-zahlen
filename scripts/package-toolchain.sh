@@ -65,7 +65,7 @@ mkdir -p "${pkgs}" "${tools}"
 # One package per install component. The list is the set of components that
 # carry an installed export; a component that does not exist is a hard error,
 # because a silently missing package is a release that cannot install.
-components=(Engine FileSystem CommandLine Image Signal Screenshot HostRunner Toolkit Application
+components=(Engine FileSystem CommandLine Image Signal Screenshot HostRunner Application
     Netpbm UI UISchema Meshlet Assets Scene Serialization GLTF BSP Fonts Lua Widgets Benchmark
     BenchmarkViewer Scripting Console Editor Terrain VFX FreeCam Camera CharacterController
     AnimationControls Animation AssetCooking Cooker)

@@ -62,7 +62,6 @@ ALLOWLIST = ROOT / "configure" / "macro_allowlist.json"
 SOURCE_ROOTS = (
     ROOT / "src",
     ROOT / "include",
-    ROOT / "toolkit",
     ROOT / "app",
     ROOT / "tests",
     ROOT / "samples",

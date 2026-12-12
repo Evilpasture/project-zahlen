@@ -9,10 +9,10 @@
 // Strictly VFS/bytes-only: opens virtual paths through COM::IAssetFileProvider
 // published on IEngine::Services(), never touches the host OS filesystem.
 
-#include <Toolkit/Graphics/ResourceScope.hpp>
+#include <Zahlen/Render/ResourceScope.hpp>
 #include <Scene/ISceneService.hpp>
 #include <Scene/Scene.hpp>
-#include <Toolkit/Services/ScopedService.hpp>
+#include <Zahlen/COM/ScopedService.hpp>
 #include <toml/SceneTOML.hpp>
 #include <toml/TOML.hpp>
 

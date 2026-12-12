@@ -43,22 +43,23 @@
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/COM/LoggerView.hpp>
-#include <Zahlen/ConfigCli.hpp>
+#include <App/ConfigCli.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Engine/Clock.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/HostAssets.hpp>
+#include <App/HostAssets.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Math/Geometry2D.hpp>
 #include <Zahlen/Math/Vec3.hpp>
-#include <Zahlen/QualityPresets.hpp>
+#include <App/QualityPresets.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
 #include <algorithm>
@@ -698,7 +699,7 @@ auto main(int argc, char* argv[]) -> int {
     }
 
     if (!engineConfig.headless) {
-        engine->FocusWindow(engine->PrimaryWindow());
+        engine->WindowHost()->FocusWindow(engine->WindowHost()->PrimaryWindow());
     }
 
     ZHLN::Animation::Context animCtx {};
@@ -783,7 +784,7 @@ auto main(int argc, char* argv[]) -> int {
     }
 
     bool       cameraValid = false;
-    const bool hasCamera   = engine->Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([&](ZHLN::Components::CameraComponent& cameraComp) {
+    const bool hasCamera   = engine->Entities()->PatchUnique<ZHLN::Components::CameraComponent>([&](ZHLN::Components::CameraComponent& cameraComp) {
         ZHLN::Camera& camera = cameraComp.camera;
         SetFidelityCamera(camera, scenario);
         cameraValid = std::isfinite(camera.position.x) && std::isfinite(camera.position.y) && std::isfinite(camera.position.z) &&
@@ -834,7 +835,7 @@ auto main(int argc, char* argv[]) -> int {
         engine->ProcessEvents();
         // The camera is authored once; a re-apply keeps it pinned through the
         // settle ticks in case a system resets the view on the first frames.
-        engine->Entities()->PatchSingleton<ZHLN::Components::CameraComponent>([&](auto& cameraComp) { SetFidelityCamera(cameraComp.camera, scenario); });
+        engine->Entities()->PatchUnique<ZHLN::Components::CameraComponent>([&](auto& cameraComp) { SetFidelityCamera(cameraComp.camera, scenario); });
         ZHLN::Animation::Step(*engine, animCtx, dt);
         const auto result = engine->Tick(dt);
         if (!result.HasValue()) {

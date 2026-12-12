@@ -1,8 +1,7 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "FreeCam.hpp"
-#include <Zahlen/COM/IActionContext.hpp>
-#include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IActionReader.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Math/Angles.hpp>
@@ -13,11 +12,10 @@ namespace ZHLN::FreeCam {
 struct HostFreeCamOptOutComponent {};
 namespace {
 auto MainCamera(IEntities& entities) -> Entity {
-    const auto camera = entities.SingletonEntity<Components::MainCameraTagComponent>();
-    return camera.HasValue() ? camera.Value() : Entity {};
+    return entities.UniqueEntity<Components::MainCameraTagComponent>();
 }
 }
-auto ReadInput(const IActionContext& input) -> InputSnapshot {
+auto ReadInput(const IActionReader& input) -> InputSnapshot {
     const auto down = [&](KeyCode key) { return input.KeyDown(key, kPrimarySeat); };
     return {
         .movement =
@@ -44,15 +42,6 @@ void Drive(Camera& cam, const Component& knobs, const InputSnapshot& input, floa
     const auto move = right * input.movement.x + FVec3::UnitY() * input.movement.y + forward * input.movement.z;
     if (move.LengthSquared() > 0.0f)
         cam.position += move.Normalized() * knobs.speed * (input.sprint ? knobs.sprintMultiplier : 1.0f) * dt;
-}
-void Apply(IEntities& entities, const InputSnapshot& input, float dt) {
-    for (const auto entity: entities.EntitiesWith<TagComponent>()) {
-        if (entities.Get<Components::PendingDestroy>(entity))
-            continue;
-        const auto* knobs  = entities.Get<Component>(entity);
-        const auto  config = knobs ? *knobs : Component {};
-        entities.Patch<Components::CameraComponent>(entity, [&](auto& cc) { Drive(cc.camera, config, input, dt); });
-    }
 }
 bool Attach(IEntities& entities, const Component& config) {
     const auto camera = MainCamera(entities);
@@ -90,16 +79,23 @@ void Detach(IEntities& entities) {
     entities.Detach<TagComponent>(camera);
     entities.Detach<Component>(camera);
 }
-void Step(IEngine& engine, float dt) {
-    auto&      entities = *engine.Entities();
-    const auto camera   = MainCamera(entities);
+void Seed(IEntities& entities) {
+    const auto camera = MainCamera(entities);
     if (camera != Entity {} && !entities.Get<HostFreeCamOptOutComponent>(camera) && !entities.Get<Components::PendingDestroy>(camera)) {
         // Seed independently: a caller may intentionally attach only the tag.
-        if (!entities.Get<TagComponent>(camera))
-            entities.Attach(camera, TagComponent {});
-        if (!entities.Get<Component>(camera))
-            entities.Attach(camera, Component {});
+        if (!entities.Get<TagComponent>(camera)) entities.Attach(camera, TagComponent {});
+        if (!entities.Get<Component>(camera)) entities.Attach(camera, Component {});
     }
-    Apply(entities, ReadInput(*engine.Actions()), dt);
+}
+
+void UpdateSystem(
+    Query<const TagComponent&, const Component&, Components::CameraComponent&> cameras,
+    ActionReader actions, FrameDt dt
+) {
+    if (!actions) return;
+    const InputSnapshot input = ReadInput(*actions.Get());
+    cameras.Each([&](const TagComponent&, const Component& knobs, Components::CameraComponent& camera) {
+        Drive(camera.camera, knobs, input, dt.value);
+    });
 }
 } // namespace ZHLN::FreeCam

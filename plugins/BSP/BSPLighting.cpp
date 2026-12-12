@@ -202,18 +202,17 @@ auto ParseSourceAttenuation(const Entity& entity) noexcept -> SourceAttenuation 
     atten.linear    = KeyFloat(entity, "_linear_attn", 0.0f);
     atten.quadratic = KeyFloat(entity, "_quadratic_attn", 1.0f);
 
-    float value = 0.0f;
-    if (((value = KeyFloatPresent(entity, "_fifty_percent_distance").value_or(value)), KeyFloatPresent(entity, "_fifty_percent_distance").has_value())) {
-        atten.fiftyPercentDistance = value;
+    if (const auto fifty = KeyFloatPresent(entity, "_fifty_percent_distance")) {
+        atten.fiftyPercentDistance = *fifty;
     }
     // `_distance` and the legacy `_falloff` are the zero-percent distance under
     // two other names; the newest spelling wins.
-    if (((value = KeyFloatPresent(entity, "_zero_percent_distance").value_or(value)), KeyFloatPresent(entity, "_zero_percent_distance").has_value())) {
-        atten.zeroPercentDistance = value;
-    } else if (((value = KeyFloatPresent(entity, "_distance").value_or(value)), KeyFloatPresent(entity, "_distance").has_value())) {
-        atten.zeroPercentDistance = value;
-    } else if (((value = KeyFloatPresent(entity, "_falloff").value_or(value)), KeyFloatPresent(entity, "_falloff").has_value())) {
-        atten.zeroPercentDistance = value;
+    if (const auto zeroPercent = KeyFloatPresent(entity, "_zero_percent_distance")) {
+        atten.zeroPercentDistance = *zeroPercent;
+    } else if (const auto distance = KeyFloatPresent(entity, "_distance")) {
+        atten.zeroPercentDistance = *distance;
+    } else if (const auto falloff = KeyFloatPresent(entity, "_falloff")) {
+        atten.zeroPercentDistance = *falloff;
     }
 
     atten.hardFalloff = KeyFloat(entity, "_hardfalloff", 0.0f) > 0.5f;

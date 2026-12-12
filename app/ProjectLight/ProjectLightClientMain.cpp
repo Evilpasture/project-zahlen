@@ -8,7 +8,7 @@
 #include <CharacterController/CharacterController.hpp>
 #include <ProjectLightClient/ClientConfig.hpp>
 #include <ProjectLightClient/LightProtocol.hpp>
-#include <Zahlen/App.hpp>
+#include <App/App.hpp>
 #include <Zahlen/Core/Description.hpp>
 #include <cstddef>
 #include <cstdint>

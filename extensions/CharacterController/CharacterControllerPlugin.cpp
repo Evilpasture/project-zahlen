@@ -2,9 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Dynamically loadable COM::IAppLayer for the CharacterController extension.
-// Wraps ZHLN::Character::Layer so a host can step character movement through
-// the standard plugin ABI (CreateAppLayerRaw + the EntryPointWitness seal).
-//
+// Registers the typed PrePhysics systems through the standard plugin ABI.
 // Configuration arrives through a ChainInNode payload (PluginConfig); an
 // absent or empty chain means default configuration.
 
@@ -17,16 +15,16 @@
 #include <Zahlen/Core/COM/Contract.hpp>
 #include <new>
 #include <type_traits>
+#include <utility>
 
 namespace ZHLN::Character {
 
-// Plugin-boundary configuration for the character layer. Kept out of the
-// public extension headers so the extension itself knows nothing about the
-// COM plugin ABI.
 struct PluginConfig {
-    bool enabled      = true;   // when false, OnTick is a no-op
-    bool detachOnStop = true;   // when false, OnStop leaves attached controllers in place
+    bool enabled      = true;
+    bool detachOnStop = true;
 };
+
+static_assert(std::is_standard_layout_v<PluginConfig> && std::is_trivially_copyable_v<PluginConfig>);
 
 } // namespace ZHLN::Character
 
@@ -34,26 +32,24 @@ namespace {
 
 using namespace ZHLN;
 
-class CharacterControllerPlugin final
-    : public COM::Implements<CharacterControllerPlugin, IAppLayer> {
+class CharacterControllerPlugin final : public COM::Implements<CharacterControllerPlugin, IAppLayer> {
   public:
     explicit CharacterControllerPlugin(Character::PluginConfig config) noexcept
         : _config(std::move(config)) {}
 
-    auto OnStart(IEngine*) noexcept -> COM::Result<void> override {
-        // Character::Layer is default-constructed; attachment of specific
-        // entities is host-driven, so there is nothing to acquire here.
-        return COM::Success;
-    }
-
-    auto OnTick(IEngine* engine, float dt) noexcept -> COM::Result<void> override {
+    auto OnStart(IEngine* engine) noexcept -> COM::Result<void> override {
         if (engine == nullptr) {
             return COM::Error::NullArgument;
         }
         if (!_config.enabled) {
             return COM::Success;
         }
-        _layer.Tick(*engine, dt);
+        const auto started = _layer.Start(*engine);
+        _started = started.HasValue();
+        return started;
+    }
+
+    auto OnTick(IEngine*, float) noexcept -> COM::Result<void> override {
         return COM::Success;
     }
 
@@ -66,17 +62,14 @@ class CharacterControllerPlugin final
     }
 
     void OnStop(IEngine* engine) noexcept override {
-        if (engine == nullptr) {
-            return;
-        }
-        if (_config.detachOnStop) {
-            _layer.Stop(*engine);
-        }
+        _layer.Stop(engine, _started && _config.detachOnStop);
+        _started = false;
     }
 
   private:
-    Character::Layer       _layer {};
+    Character::Layer        _layer {};
     Character::PluginConfig _config {};
+    bool                    _started = false;
 };
 
 } // namespace
@@ -85,7 +78,7 @@ namespace ZHLN::COM {
 
 ZHLN_EXPORT auto CreateAppLayerRaw(const ChainInNode* config) noexcept -> Result<IAppLayer*> {
     ZHLN::Character::PluginConfig parsed {};
-    const auto                  checked = DispatchInChain<ZHLN::Character::PluginConfig>(
+    const auto checked = DispatchInChain<ZHLN::Character::PluginConfig>(
         config,
         [&](const ZHLN::Character::PluginConfig& value) noexcept {
             parsed = value;

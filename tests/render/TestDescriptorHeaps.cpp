@@ -418,10 +418,9 @@ struct DescriptorHeapsSuite {
                 return std::unexpected(DescriptorHeapsTestError::EngineInitFailed);
             }
 
-            // The target camera rig is an extras module; install it so the
-            // rig component the camera pinning below authors exists and the
-            // rig's frame step runs every tick.
-            ZHLN::Test::Headless::InstallTargetCameraRig(*engine);
+            // The target camera rig is an extras layer; install its scheduled
+            // system before authoring the camera pinning component below.
+            [[maybe_unused]] auto cameraLayer = ZHLN::Test::Headless::InstallTargetCameraRig(*engine);
 
             auto& reg = *engine->Entities();
             auto& rc = *engine->Graphics();

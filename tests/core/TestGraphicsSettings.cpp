@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Pure-logic coverage of the quality policy in <Zahlen/QualityPresets.hpp>
+// Pure-logic coverage of the quality policy in <App/QualityPresets.hpp>
 // -- presets, tier detection -- and of the configuration-equality semantics
 // GraphicsSettings itself keeps for RenderContext::ApplySettings delta
 // detection. The policy is the app layer's; the settings are dumb data. No GPU
@@ -16,7 +16,7 @@
 
 #include "TestsFramework.hpp"
 #include <Zahlen/Math/Vec3.hpp>
-#include <Zahlen/QualityPresets.hpp>
+#include <App/QualityPresets.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <array>
 #include <cstdint>

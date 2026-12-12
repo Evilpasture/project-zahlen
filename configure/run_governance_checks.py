@@ -38,7 +38,6 @@ CONFIGURE_DIR = ROOT / "configure"
 GOVERNED_ROOTS = (
     "cmake",
     "include",
-    "toolkit",
     "src",
     "plugins",
     "extensions",

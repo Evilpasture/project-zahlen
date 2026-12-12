@@ -356,8 +356,10 @@ void RenderContext::DrawBillboards(TextureID texture, std::span<const BillboardQ
             const auto created = _impl->geometry.CreateUninitializedBuffer(
                 static_cast<size_t>(count) * sizeof(Particle), Vk::BufferUsage::Storage | Vk::BufferUsage::Vertex, count
             );
-            slotBuf = created.value_or(BufferID {});
-            slotCap = slotBuf != BufferID {} ? count : 0;
+            if (created.has_value()) {
+                slotBuf = *created;
+                slotCap = count;
+            }
         }
         if (slotBuf == BufferID {}) {
             continue;

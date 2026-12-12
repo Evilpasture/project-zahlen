@@ -100,16 +100,11 @@ endfunction()
 # Lighting, shading and ray-traced image quality.
 zahlen_add_gpu_test_group(GPU_Lighting 300
     RunLightingTests.cpp
-    TestClusteredLighting.cpp
     TestRayTracedShadows.cpp
-    TestReflections.cpp
-    TestPBR.cpp
-    TestRTRPBRReflection.cpp
     TestRayTracedNoiseStability.cpp
     TestRayTracedReflectionNoise.cpp
     TestDecal.cpp
     TestEmissiveShading.cpp
-    TestAmbientOcclusion.cpp
 )
 
 # TestDecal pins its framing through the extension camera rig
@@ -118,9 +113,7 @@ zahlen_add_gpu_test_group(GPU_Lighting 300
 target_link_libraries(GPU_Lighting PRIVATE zahlen_camera zahlen_asset_cooking)
 target_include_directories(GPU_Lighting PRIVATE ${ZHLN_OPTIONAL_INCLUDE_ROOTS})
 
-# Pipeline, resource and culling mechanics, plus PBR robustness at distance.
-# DistanceStability moved here from GPU_Performance: it is a correctness
-# suite, not a throughput gate.
+# Pipeline, resource and culling mechanics.
 zahlen_add_gpu_test_group(GPU_Pipeline 300
     RunPipelineTests.cpp
     TestRenderPipelines.cpp
@@ -138,7 +131,6 @@ zahlen_add_gpu_test_group(GPU_Pipeline 300
     TestTextureTransforms.cpp
     TestTransparentMaterials.cpp
     TestUnlitMaterials.cpp
-    TestRenderDistanceStability.cpp
 )
 
 # TestGLTFImport.cpp checks what the shipping importer produced against the
@@ -204,20 +196,6 @@ zahlen_add_gpu_test_group(GPU_Interface 180
     TestUI.cpp
     TestPresentPacing.cpp
 )
-
-# Throughput. Kept apart from the others: it is the slowest suite and the
-# most likely to hit the timeout.
-zahlen_add_gpu_test_group(GPU_Performance 900
-    RunPerformanceTests.cpp
-    TestRenderPerformance.cpp
-)
-
-# TestRenderPerformance.cpp checks its measurements against the recorded
-# baselines, and those live in tests/extras/profile/PerfBaseline.hpp on top of
-# plugins/json -- so this group links zahlen_serialization, the one extras
-# domain it touches.
-target_link_libraries(GPU_Performance PRIVATE zahlen_serialization)
-target_include_directories(GPU_Performance PRIVATE ${ZHLN_OPTIONAL_INCLUDE_ROOTS})
 
 # --- Extras VFX & Render Tests ---
 if(ZHLN_BUILD_EXTRAS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/extras")

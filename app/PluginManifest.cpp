@@ -1,10 +1,10 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Manifest grammar and reader. See Zahlen/PluginManifest.hpp for the format and
+// Manifest grammar and reader. See App/PluginManifest.hpp for the format and
 // for why it is parsed here instead of through plugins/toml.
 
-#include <Zahlen/PluginManifest.hpp>
+#include <App/PluginManifest.hpp>
 
 #include <cstddef>
 #include <optional>

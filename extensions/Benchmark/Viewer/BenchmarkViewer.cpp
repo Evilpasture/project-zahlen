@@ -6,6 +6,7 @@
 #include <Widget/HoverCard.hpp>
 #include <Widget/TextFit.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
+#include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/COM/LoggerView.hpp>
 #include <Zahlen/Engine/Clock.hpp>
@@ -388,7 +389,7 @@ void Viewer::Impl::BuildTableStyles(ZHLN::IEngine& engine, std::span<const Frame
 
     // What the screen can give the panel: the window, less the margin it keeps
     // at both edges, less the benchmark panel's half of the left side.
-    const ZHLN::Extent2D viewport  = engine.WindowExtent(engine.PrimaryWindow());
+    const ZHLN::Extent2D viewport  = engine.WindowHost()->WindowExtent(engine.WindowHost()->PrimaryWindow());
     const float          available = std::max(240.0f, static_cast<float>(viewport.width) - (kPanelMargin * 3.0f) - kPanelWidth);
 
     // The GPU stages are identifiers: the column is as wide as the longest one,
@@ -925,7 +926,7 @@ void Viewer::Impl::DrawTelemetryPanel(GUI::Frame& ui, ZHLN::IEngine& engine) {
     // viewport width is what puts this one at the other edge. Its width is what
     // its columns came to -- a floating box that is narrower than its content is
     // not clipped, it spills.
-    const ZHLN::Extent2D viewport = engine.WindowExtent(engine.PrimaryWindow());
+    const ZHLN::Extent2D viewport = engine.WindowHost()->WindowExtent(engine.WindowHost()->PrimaryWindow());
     const float          rightX   = static_cast<float>(viewport.width) - telemetryWidth - kPanelMargin;
 
     ui.Box(
@@ -1057,7 +1058,7 @@ void Viewer::Attach(ZHLN::IEngine& engine, size_t initialEntities) {
     // The Engine is consulted for exactly one thing: a headless host has no
     // window to draw a panel into, and saying so here is cheaper than drawing
     // into nothing every frame.
-    if (engine.WindowExtent(engine.PrimaryWindow()).width == 0) {
+    if (engine.WindowHost()->WindowExtent(engine.WindowHost()->PrimaryWindow()).width == 0) {
         m_impl->visible = false;
     }
 

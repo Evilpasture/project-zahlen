@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <Signal/CrashHandler.hpp>
-#include <Zahlen/ConfigCli.hpp>
+#include <App/ConfigCli.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Core/Print.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IState.hpp>
-#include <Zahlen/HostRunner.hpp>
+#include <App/HostRunner.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
 #include <algorithm>

@@ -52,19 +52,18 @@ derived from the same inputs as the ABI hash.
 | Signal | Signal | Engine |
 | Screenshot | Screenshot + `libzahlen_plugin_screenshot.so` + manifest | Engine, Image |
 | HostRunner | HostRunner | Engine, CommandLine, Signal |
-| Toolkit | Toolkit (header-only `<Toolkit/...>`: ECS, Geometry, Graphics, SceneSpawn, Services) | Engine |
-| Application | Application | Engine, Toolkit, CommandLine, HostRunner, Screenshot, FileSystem |
+| Application | Application | Engine, CommandLine, HostRunner, Screenshot, FileSystem |
 | UI | UI (`GUI::Context`, `HostUI`, embedded default font) | Engine |
 | UISchema | UISchema | Engine, UI |
-| Meshlet | Meshlet (`AssetCooking/Meshlet*.hpp`, vendored meshoptimizer subset) | Engine, Toolkit |
-| Assets | Assets + `libzahlen_plugin_assets.so` + manifest | Engine, Toolkit, Meshlet |
-| Scene | Scene + `libzahlen_plugin_scene.so` + manifest | Engine, Toolkit |
+| Meshlet | Meshlet (`AssetCooking/Meshlet*.hpp`, vendored meshoptimizer subset) | Engine |
+| Assets | Assets + `libzahlen_plugin_assets.so` + manifest | Engine, Meshlet |
+| Scene | Scene + `libzahlen_plugin_scene.so` + manifest | Engine |
 | Serialization | Serialization | Engine, UISchema, Scene, system simdjson |
-| GLTF | GLTF + `libzahlen_plugin_gltf.so` + manifest | Engine, Toolkit, Meshlet, Serialization, Image, FileSystem |
-| BSP | BSP + `libzahlen_plugin_bsp.so` + manifest | Engine, Toolkit, Scene, FileSystem, Image |
+| GLTF | GLTF + `libzahlen_plugin_gltf.so` + manifest | Engine, Meshlet, Serialization, Image, FileSystem |
+| BSP | BSP + `libzahlen_plugin_bsp.so` + manifest | Engine, Scene, FileSystem, Image |
 | Netpbm | Netpbm (header-only) | Engine |
-| Terrain | Terrain + `libzahlen_plugin_terrain.so` + manifest | Engine, Toolkit |
-| VFX | VFX + `libzahlen_plugin_vfx.so` + manifest | Engine, Toolkit |
+| Terrain | Terrain + `libzahlen_plugin_terrain.so` + manifest | Engine |
+| VFX | VFX + `libzahlen_plugin_vfx.so` + manifest | Engine |
 | FreeCam | FreeCam + `libzahlen_plugin_freecam.so` + manifest | Engine |
 | Camera | Camera | Engine |
 | CharacterController | CharacterController + `libzahlen_plugin_character_controller.so` + manifest | Engine |
@@ -106,7 +105,7 @@ configure their own library search paths.
 
 `ZahlenEngine` ships a **single** shared library (`libzahlen_engine.so`) and the
 stripped public COM/Core headers; `ZahlenCooker` ships `bin/zcook`. Every
-optional extension and plugin (`FileSystem`, `Toolkit`, `Application`,
+optional extension and plugin (`FileSystem`, `Application`,
 `HostRunner`, `UI`, `CommandLine`, `Signal`, `Image`, `Meshlet`, `Assets`,
 `GLTF`, `BSP`, `Scene`, `Serialization`, `Fonts`, `UISchema`, `Screenshot`,
 `Netpbm`, `FreeCam`, `Camera`, `CharacterController`, `AnimationControls`,

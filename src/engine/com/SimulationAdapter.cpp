@@ -153,10 +153,8 @@ Option<DVec3> EngineCOM::BodyPosition(Physics::BodyID body) const noexcept {
     return *found;
 }
 
-Option<Physics::BodyStateSnapshot> EngineCOM::BodyState(Physics::BodyID body) const noexcept {
-    const std::optional<Physics::BodyStateSnapshot> found = Sim().BodyState(body);
-    if (!found.has_value()) return std::nullopt;
-    return *found;
+Physics::BodyStateSnapshot EngineCOM::BodyState(Physics::BodyID body) const noexcept {
+    return Sim().BodyState(body);
 }
 
 Option<FVec3> EngineCOM::BodyLinearVelocity(Physics::BodyID body) const noexcept {
@@ -181,22 +179,16 @@ bool EngineCOM::IsBodyDynamic(Physics::BodyID body) const noexcept {
     return Sim().IsBodyDynamic(body);
 }
 
-Option<Physics::DynamicBodyID> EngineCOM::AsDynamic(Physics::BodyID body) const noexcept {
-    const std::optional<Physics::DynamicBodyID> found = Sim().AsDynamic(body);
-    if (!found.has_value()) return std::nullopt;
-    return *found;
+Physics::DynamicBodyID EngineCOM::AsDynamic(Physics::BodyID body) const noexcept {
+    return Sim().AsDynamic(body);
 }
 
-Option<Physics::KinematicBodyID> EngineCOM::AsKinematic(Physics::BodyID body) const noexcept {
-    const std::optional<Physics::KinematicBodyID> found = Sim().AsKinematic(body);
-    if (!found.has_value()) return std::nullopt;
-    return *found;
+Physics::KinematicBodyID EngineCOM::AsKinematic(Physics::BodyID body) const noexcept {
+    return Sim().AsKinematic(body);
 }
 
-Option<Physics::CharacterID> EngineCOM::AsCharacter(Physics::BodyID body) const noexcept {
-    const std::optional<Physics::CharacterID> found = Sim().AsCharacter(body);
-    if (!found.has_value()) return std::nullopt;
-    return *found;
+Physics::CharacterID EngineCOM::AsCharacter(Physics::BodyID body) const noexcept {
+    return Sim().AsCharacter(body);
 }
 
 void EngineCOM::AddImpulse(Physics::DynamicBodyID body, FVec3 impulse) noexcept {

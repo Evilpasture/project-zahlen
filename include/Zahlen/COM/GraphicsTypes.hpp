@@ -463,7 +463,7 @@ static_assert(std::is_standard_layout_v<EnvironmentRadianceInfo> && std::is_triv
 static_assert(std::is_standard_layout_v<CaptureInfo> && std::is_trivially_copyable_v<CaptureInfo>);
 
 // Fixed-layout, chainable mesh stream view shared by direct GPU upload
-// (<Toolkit/Graphics/MeshUpload.hpp>, via `MeshUpload::Streams`) and
+// (<Zahlen/Render/MeshUpload.hpp>, via `MeshUpload::Streams`) and
 // `ISceneResourceCache::AcquireStreams` (also aliased as
 // `SceneCache::MeshStreams`).
 // `positions` is required; `indexSize` is 0 (unindexed), 2 (uint16_t), or 4

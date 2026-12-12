@@ -54,17 +54,15 @@ layer owns in `Stop`.
 
 ## 3. Make it yours
 
-* **Change the scene:** `ZHLN::SceneSpawner::Static` and `Dynamic`
-  (`<Toolkit/SceneSpawn/SceneSpawn.hpp>`) spawn primitives from `PrimitiveRecipe`
-  (half-extents for boxes, extents for planes). They infer a matching `Physics::`
-  shape when omitted (or take an explicit shape override) and default to
-  `MeshOptions` and `MaterialConfig::Basic()`. When `zahlen_plugin_assets`
-  (`ISceneResourceCache`) is not loaded, `SceneSpawner` owns and deduplicates
-  fallback GPU handles itself and resets them automatically across device
-  generations. Passing `Physics::Sensor{}` creates a non-solid trigger volume
-  (`SensorComponent` when static) whose overlaps are reported per frame through
-  `ISimulation::TriggerEvents()`. Raycasts and shape casts skip sensor bodies,
-  while overlap queries include them.
+* **Change the scene:** Build primitive vertex streams with
+  `ZHLN::GeometryPrimitives`, upload them with `ZHLN::MeshUpload`, and compose
+  transforms, meshes, and physics-body components through `IEntities` and
+  `ISimulation`. When the assets plugin is loaded, acquire shared mesh and
+  material references through `ISceneResourceCache` and attach
+  `AssetResourceBindingComponent`; otherwise keep uploaded buffers/materials in
+  a `ResourceScope` for the lifetime of their entities. Passing
+  `Physics::Sensor{}` when creating a static body makes a non-solid trigger
+  volume whose overlaps are reported through `ISimulation::TriggerEvents()`.
 * **Keep game state:** add fields to `Game`, such as elapsed time or an entity
   handle, initialize them in `Start`, and read or update them in `Tick`. Check
   `engine.Entities()->IsAlive(handle)` before using a retained handle. Use

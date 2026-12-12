@@ -141,7 +141,7 @@ struct PrefabGPUOwnership {
     }
 
     [[nodiscard]] auto IsLive() const noexcept -> bool {
-        return ready && engine != nullptr && engine->DeviceGeneration() == deviceGeneration;
+        return ready && engine != nullptr && engine->Graphics()->DeviceGeneration() == deviceGeneration;
     }
 
     void Release(std::span<const uint32_t> keepMorphOffsets = {}) noexcept {

@@ -3,13 +3,13 @@
 // The composition root owns every GUI frame and submission, not the plugin.
 #include <Benchmark/Viewer/BenchmarkViewer.hpp>
 #include <cstdio>
-#include <Zahlen/AppOutcome.hpp>
+#include <App/AppOutcome.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/Core/COM/Types.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
-#include <Zahlen/ConfigCli.hpp>
-#include <Zahlen/HostAssets.hpp>
-#include <Zahlen/HostRunner.hpp>
+#include <App/ConfigCli.hpp>
+#include <App/HostAssets.hpp>
+#include <App/HostRunner.hpp>
 #include <UI/HostUI.hpp>
 #include <array>
 #include <charconv>

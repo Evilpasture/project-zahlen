@@ -3,12 +3,12 @@
 
 #pragma once
 
-// Companion cook-and-upload helper layered on top of toolkit's upload-only
+// Companion cook-and-upload helper layered on top of the public upload-only
 // MeshUpload.hpp and the standalone zahlen_meshlet static archive. Keep
-// toolkit/Toolkit/Graphics/MeshUpload.hpp free of meshoptimizer dependencies.
+// Zahlen/Render/MeshUpload.hpp free of meshoptimizer dependencies.
 
 #include <AssetCooking/Meshlet.hpp>
-#include <Toolkit/Graphics/MeshUpload.hpp>
+#include <Zahlen/Render/MeshUpload.hpp>
 #include <Zahlen/Render/Meshlet.hpp>
 #include <cstddef>
 #include <cstdint>

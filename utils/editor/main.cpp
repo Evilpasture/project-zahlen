@@ -9,10 +9,11 @@
 #include <SceneDocument.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
-#include <Zahlen/ConfigCli.hpp>
+#include <Zahlen/COM/IWindowHost.hpp>
+#include <App/ConfigCli.hpp>
 #include <Zahlen/Core/Reflection/EnumFormat.hpp>
-#include <Zahlen/HostAssets.hpp>
-#include <Zahlen/HostRunner.hpp>
+#include <App/HostAssets.hpp>
+#include <App/HostRunner.hpp>
 #include <array>
 #include <charconv>
 #include <cstdlib>
@@ -81,7 +82,7 @@ auto Run(const ZHLN::EngineConfig& config, const std::filesystem::path& scenePat
         std::println(stderr, "[WorldEditor] session start failed: {}", started.error());
         return EXIT_FAILURE;
     }
-    engine->FocusWindow(engine->PrimaryWindow());
+    engine->WindowHost()->FocusWindow(engine->WindowHost()->PrimaryWindow());
     Clock                          clock({.maxDeltaTime = .1f});
     FramePacer                     pacer(config.fpsLimit);
     std::expected<void, ZHLN::Editor::SessionFailure> result;

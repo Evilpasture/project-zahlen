@@ -3,7 +3,7 @@
 add_library(zahlen_editor_session STATIC EditorSession.cpp)
 set_target_properties(zahlen_editor_session PROPERTIES CXX_STANDARD 26 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
 # The session opens files through the host's provider
-# (app/include/Zahlen/HostAssets.hpp), which reaches the archive's own headers,
+# (app/include/App/HostAssets.hpp), which reaches the archive's own headers,
 # so the archive is named here too.
 target_link_libraries(zahlen_editor_session PUBLIC zahlen_application zahlen_editor zahlen_freecam
     zahlen_scene_documents zahlen_filesystem)

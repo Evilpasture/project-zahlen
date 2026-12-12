@@ -46,7 +46,7 @@ class CullingSystem {
   public:
     using CullingQuery = ECS::Query<
         const Components::MeshComponent, const Components::WorldTransformComponent, Components::CameraComponent&,
-        const Components::LightComponent, const Components::SunTagComponent,
+        const Components::MainCameraTagComponent, const Components::LightComponent, const Components::SunTagComponent,
         const Components::EnvironmentSunTagComponent, const Components::TransformComponent>;
 
     // Reflected graph entry point. The pass owns its scratch (ECS::Local), reads
@@ -55,15 +55,13 @@ class CullingSystem {
     static void GraphUpdate(CullingQuery query, ECS::Res<Renderer::RenderContext> render, ECS::ResMut<CullingStats> stats,
                             ECS::ResMut<VisibilityState> visibility, ECS::Local<CullingScratch> scratch);
 
-    // The freeze-frame debug view. The corners are the pass's own state now, so
-    // this derives them from the same view-projection the pass froze instead of
-    // reaching into another node's storage.
-    using DebugFrustumQuery = ECS::Query<const Components::CameraComponent>;
-    static void DrawDebugFrustum(const CullingStats& stats, DebugFrustumQuery query, Renderer::SceneData& scene);
+    // The freeze-frame debug view. The corners are derived from the resolved
+    // camera's frozen view-projection matrix passed in by the caller.
+    static void DrawDebugFrustum(const CullingStats& stats, const Mat4x4& frozenViewProj, Renderer::SceneData& scene);
 
   private:
-    static void UpdateCore(CullingQuery query, const Renderer::RenderContext& rc, const Camera& cam, bool engineCam, CullingScratch& scratch,
-                           CullingStats& stats, VisibilityState& visibility);
+    static void UpdateCore(CullingQuery query, const Renderer::RenderContext& rc, Components::CameraComponent& camComp, bool engineCam,
+                           CullingScratch& scratch, CullingStats& stats, VisibilityState& visibility);
 };
 
 // The eight world-space corners of a view-projection, in the order the debug

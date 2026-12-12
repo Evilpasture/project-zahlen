@@ -291,16 +291,16 @@ template <typename SceneFn>
             ZHLN::Println("    [WARN] {}: Vulkan device lost; retrying ({}/{}).", label, attempt, kMaxDeviceLostRecoveries);
         }
         const uint32_t validationBefore = ZHLN::Test::ValidationErrorCount();
-        const uint64_t preWarmup        = engine.DeviceGeneration();
+        const uint64_t preWarmup        = engine.Graphics()->DeviceGeneration();
         TickFrames(engine, warmupFrames);
-        if (engine.DeviceGeneration() != preWarmup) continue;
-        const uint64_t preWork = engine.DeviceGeneration();
+        if (engine.Graphics()->DeviceGeneration() != preWarmup) continue;
+        const uint64_t preWork = engine.Graphics()->DeviceGeneration();
         const bool     ok      = sceneFn(engine);
-        if (ok && engine.DeviceGeneration() == preWork) {
+        if (ok && engine.Graphics()->DeviceGeneration() == preWork) {
             if (outValidationDelta != nullptr) *outValidationDelta = ZHLN::Test::ValidationErrorCount() - validationBefore;
             return StableRunResult::Ok;
         }
-        if (engine.DeviceGeneration() == preWork) return StableRunResult::AssertionsFailed;
+        if (engine.Graphics()->DeviceGeneration() == preWork) return StableRunResult::AssertionsFailed;
     }
     return StableRunResult::PersistentDeviceLost;
 }

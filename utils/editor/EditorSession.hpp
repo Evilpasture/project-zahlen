@@ -1,7 +1,9 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
-#include <Toolkit/SceneSpawn/SceneSpawn.hpp>
+#include <Zahlen/COM/ISceneResourceCache.hpp>
+#include <Zahlen/Render/PrimitiveResources.hpp>
+#include <Zahlen/Render/ResourceScope.hpp>
 #include <Scene/Scene.hpp>
 #include <Zahlen/COM/FrameTypes.hpp>
 #include <Zahlen/COM/GraphicsTypes.hpp>
@@ -68,7 +70,7 @@ class Session {
   private:
     auto                                               RefreshPrimitives(IEngine&) -> std::expected<void, SessionFailure>;
     std::unordered_map<uint64_t, Scene::Material>      _materials;
-    SceneSpawner                                       _spawner {};
+    ResourceScope                                      _fallbackResources {};
     auto                                               Draw(IEngine&, HostUI&, float) -> std::expected<void, SessionFailure>;
     bool                                               _started   = false;
     bool                                               _buildBLAS = true, _saveDown = false, _escapeDown = false, _mouseDown = false;
