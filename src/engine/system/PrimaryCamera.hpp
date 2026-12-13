@@ -18,7 +18,7 @@ struct ResolvedCamera {
     CameraComp* component = nullptr;
 
     [[nodiscard]] constexpr explicit operator bool() const noexcept {
-        return entity.IsValid() && component != nullptr;
+        return component != nullptr;
     }
 };
 

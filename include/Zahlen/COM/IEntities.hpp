@@ -46,6 +46,15 @@ concept FixedComponent = std::is_standard_layout_v<T> && std::is_trivially_copya
 using ComponentSlice = ECS::ComponentSlice;
 
 struct IEntities : COM::IObject {
+    // Mutation contract: Despawn, Attach, and Detach accept invalid or
+    // dead entities as quiet, deterministic no-ops (no assertion, no
+    // logging). Queries are equally key-safe: Get, Patch, Has, and Unique
+    // accept any key -- null, dead, or never issued -- and simply return
+    // nullptr / false. UniqueEntity returns the null key when no entity
+    // matches; a non-null result is alive by construction. Callers chain
+    // mutations and queries unconditionally and never check a key before
+    // passing it along; ask IsAlive only when liveness itself is the
+    // question being answered.
     [[nodiscard]] virtual Entity CreateEntity() noexcept = 0;
     virtual void                 Despawn(Entity entity) noexcept = 0;
     [[nodiscard]] virtual bool   IsAlive(Entity entity) const noexcept = 0;
@@ -156,8 +165,7 @@ struct IEntities : COM::IObject {
 
     template <FixedComponent T>
     [[nodiscard]] auto Unique() const noexcept -> T* {
-        const Entity entity = UniqueEntity<T>();
-        return entity ? Get<T>(entity) : nullptr;
+        return Get<T>(UniqueEntity<T>());
     }
     template <FixedComponent T, typename Fn>
     auto Patch(Entity entity, Fn&& patch) noexcept -> bool {

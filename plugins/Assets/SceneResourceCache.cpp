@@ -1202,7 +1202,7 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
             return COM::Error::InvalidArgument;
         }
         auto& entities = *_engine->Entities();
-        if (!entity.IsValid() || !entities.IsAlive(entity)) {
+        if (!entities.IsAlive(entity)) {
             return COM::Error::InvalidArgument;
         }
         EnsureDeviceCurrent();
@@ -1255,7 +1255,7 @@ class SceneResourceCacheCOM final : public COM::Implements<SceneResourceCacheCOM
             return COM::Error::InvalidArgument;
         }
         auto& entities = *_engine->Entities();
-        if (!entity.IsValid() || !entities.IsAlive(entity)) {
+        if (!entities.IsAlive(entity)) {
             return COM::Error::InvalidArgument;
         }
         if (lodKeys.size > Components::LODComponent::MAX_LODS || (lodKeys.size > 0 && lodKeys.data == nullptr)) {

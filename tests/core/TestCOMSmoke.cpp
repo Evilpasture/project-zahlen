@@ -131,7 +131,7 @@ struct COMSmokeSuite {
             auto& engine = **created;
             auto& entities = *engine.Entities();
             const ZHLN::Entity entity = entities.Spawn(ZHLN::COMSmoke::TickTag {});
-            if (!ZHLN::Test::ExpectTrue(entity.IsValid())) {
+            if (!ZHLN::Test::ExpectTrue(entities.IsAlive(entity))) {
                 return {};
             }
 
@@ -218,7 +218,7 @@ struct COMSmokeSuite {
                     .body     = ZHLN::SpawnBody::Dynamic,
                     .motion   = {.velocity = {12.0f, 0.0f, 0.0f}},
                 });
-            if (!ZHLN::Test::ExpectTrue(entity.IsValid())) {
+            if (!ZHLN::Test::ExpectTrue(entities.IsAlive(entity))) {
                 return {};
             }
             for (int i = 0; i < 30; ++i) {

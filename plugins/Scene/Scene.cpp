@@ -303,7 +303,7 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
                     },
                     Components::PBRComponent {.roughness = materialConfig.roughness, .metallic = materialConfig.metallic}
                 );
-                if (!created.IsValid()) {
+                if (created == ZHLN::Entity {}) {
                     if (resourceCache != nullptr) resourceCache->ReleaseMesh(meshKey);
                     return std::unexpected(SceneError::EntityCreationFailed);
                 }
@@ -598,7 +598,7 @@ auto Extract(IEngine& engine) -> Document {
         return {};
     }
     const ZHLN::Entity mainCamera = entities->UniqueEntity<Components::MainCameraTagComponent>();
-    const auto*        cam        = mainCamera ? entities->Get<Components::CameraComponent>(mainCamera) : nullptr;
+    const auto*        cam        = entities->Get<Components::CameraComponent>(mainCamera);
     return Extract(
         cam ? cam->camera : ZHLN::Camera {}, graphics->Settings(), *entities,
         MaterialLookup {graphics, [](const void* ctx, MaterialID id) -> std::optional<MaterialConfig> {

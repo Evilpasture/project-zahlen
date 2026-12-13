@@ -118,7 +118,7 @@ auto SpawnCharacter(
         },
         PrefabSpawnFlags::Animate
     );
-    if (spawned.empty() || !spawned.front().IsValid()) {
+    if (spawned.empty() || spawned.front() == Entity {}) {
         ZHLN::LoggerView{engine.Logger()}.Error("Failed to spawn character entity for '{}'.", modelVirtualPath);
         return {};
     }

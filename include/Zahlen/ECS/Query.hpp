@@ -299,7 +299,7 @@ class Query {
     }
 
     [[nodiscard]] auto Matches(Entity entity) const noexcept -> bool {
-        if (!entity.IsValid() || !AllSlicesValid()) return false;
+        if (!AllSlicesValid()) return false;
         bool matched = true;
         [&]<std::size_t... Is>(std::index_sequence<Is...>) noexcept {
             ((matched = matched && MatchesParam<Is>(entity)), ...);

@@ -170,7 +170,7 @@ template <typename... ElemTypes>
     const std::array<ComponentSlice, sizeof...(ElemTypes)>& slices,
     Entity                                                  entity
 ) noexcept -> bool {
-    if (!entity.IsValid() || !TemplatedDetail::SlicesValidFor<ElemTypes...>(slices)) {
+    if (!TemplatedDetail::SlicesValidFor<ElemTypes...>(slices)) {
         return false;
     }
     for (std::size_t i = 0; i < sizeof...(ElemTypes); ++i) {
@@ -222,7 +222,7 @@ auto VisitSliceIntersection(
     Entity                                                  entity,
     Fn&&                                                    fn
 ) -> bool {
-    if (!entity.IsValid() || !TemplatedDetail::SlicesValidFor<ElemTypes...>(slices)) {
+    if (!TemplatedDetail::SlicesValidFor<ElemTypes...>(slices)) {
         return false;
     }
     std::array<uint32_t, sizeof...(ElemTypes)> indices {};

@@ -354,7 +354,7 @@ auto BuildProceduralArena(ZHLN::IEngine& engine, ZHLN::Terrain::System& terrain)
     const auto addStatic = [&](const ZHLN::PrimitiveRecipe& recipe, ZHLN::Physics::Pose pose,
                                const ZHLN::MaterialConfig& material) {
         const auto entity = ZHLN::Samples::ComposePrimitive(engine, cache, recipe, pose, material);
-        if (!entity.IsValid()) return;
+        if (entity == ZHLN::Entity {}) return;
         const auto body = engine.Simulation()->CreateStaticBody(ZHLN::Physics::Box {recipe.halfExtents}, pose);
         if (!body.HasValue() || !entities.Attach(entity, ZHLN::Components::StaticBodyComponent {.bodyID = body.Value()})) {
             if (body.HasValue()) engine.Simulation()->DestroyBody(body.Value());
@@ -447,7 +447,7 @@ auto CreateTestHandgun(ZHLN::IEngine& engine, ZHLN::Entity player, float itemSca
                 .roughness = 0.32f,
             }
         );
-        if (!part.IsValid()) {
+        if (part == ZHLN::Entity {}) {
             return;
         }
         entities.AttachMany(part, ZHLN::Components::HierarchyComponent {.parent = handgun});

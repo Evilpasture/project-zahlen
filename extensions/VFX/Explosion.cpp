@@ -74,7 +74,7 @@ struct System::Impl {
             if (!self->engine) {
                 return;
             }
-            if (!self->emitters.empty() || !self->craters.empty() || self->resources.IsValid()) {
+            if (!self->emitters.empty() || !self->craters.empty() || self->resources != Entity {}) {
                 (void)self->Ensure();
             } else {
                 self->DropSharedGPU();
@@ -154,7 +154,7 @@ struct System::Impl {
         std::erase_if(craters, [&](const Crater& crater) {
             return ContainsEntity(pendingDestroy, crater.entity);
         });
-        if (resources.IsValid() && ContainsEntity(pendingDestroy, resources)) {
+        if (resources != Entity {} && ContainsEntity(pendingDestroy, resources)) {
             resources = Entity {};
             DropSharedGPU();
             if (engine && materialID.IsValid()) {

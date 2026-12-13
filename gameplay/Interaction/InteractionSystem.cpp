@@ -42,13 +42,13 @@ void PostBeep(IAudioDevice* audio, float volume, float frequency, float duration
 }
 
 [[nodiscard]] auto FindPlayerEntity(const IEntities& entities) noexcept -> Entity {
-    if (const Entity player = entities.UniqueEntity<Character::MovementComponent>()) {
+    if (const Entity player = entities.UniqueEntity<Character::MovementComponent>(); player != Entity {}) {
         return player;
     }
-    if (const Entity motor = entities.UniqueEntity<Components::CharacterMotorComponent>()) {
+    if (const Entity motor = entities.UniqueEntity<Components::CharacterMotorComponent>(); motor != Entity {}) {
         return motor;
     }
-    if (const Entity tagged = entities.UniqueEntity<Components::PlayerTagComponent>()) {
+    if (const Entity tagged = entities.UniqueEntity<Components::PlayerTagComponent>(); tagged != Entity {}) {
         return tagged;
     }
     return Entity {};
@@ -90,12 +90,11 @@ void TeleportPlayer(IEntities& entities, ISimulation* physics, Entity playerEnt,
     }
 
     const FVec3 forward = destTrans->rotation * FVec3::UnitX();
-    if (const Entity camEnt = entities.UniqueEntity<Components::MainCameraTagComponent>()) {
-        entities.Patch<Components::CameraComponent>(camEnt, [&](Components::CameraComponent& cc) {
+    entities.Patch<Components::CameraComponent>(
+        entities.UniqueEntity<Components::MainCameraTagComponent>(), [&](Components::CameraComponent& cc) {
             cc.camera.yaw   = Atan2(forward.z, forward.x).ToDegrees();
             cc.camera.pitch = Asin(std::clamp(forward.y, -1.0f, 1.0f)).ToDegrees();
         });
-    }
 
     PostBeep(audio, 0.15f, 440.0f, 0.06f);
 }

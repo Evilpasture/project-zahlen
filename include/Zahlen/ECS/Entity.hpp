@@ -10,17 +10,14 @@
 
 namespace ZHLN {
 
+// A database primary key, not a pointer: Entity deliberately has no
+// IsValid() and no operator bool(). The default key is the null key; ask
+// IEntities::IsAlive(entity) when liveness matters, and pass keys to
+// IEntities mutations unconditionally (they are quiet no-ops for
+// invalid or dead keys).
 struct Entity {
     uint32_t index      = 0xFFFFFFFFu;
     uint32_t generation = 0xFFFFFFFFu;
-
-    [[nodiscard]] constexpr auto IsValid() const noexcept -> bool {
-        return !(index == 0xFFFFFFFFu && generation == 0xFFFFFFFFu);
-    }
-
-    [[nodiscard]] constexpr explicit operator bool() const noexcept {
-        return IsValid();
-    }
 
     [[nodiscard]] constexpr auto Pack() const noexcept -> uint64_t {
         return (static_cast<uint64_t>(generation) << 32) | index;

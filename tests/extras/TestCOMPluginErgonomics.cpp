@@ -139,7 +139,7 @@ struct COMPluginErgonomicsTestSuite {
             auto& entities = *(*world)->Entities();
 
             const ZHLN::Entity entity = entities.Spawn(Position {.x = 1.0f});
-            if (!ZHLN::Test::ExpectTrue(entity.IsValid() && entities.IsAlive(entity))) {
+            if (!ZHLN::Test::ExpectTrue(entities.IsAlive(entity))) {
                 return {};
             }
             if (!ZHLN::Test::ExpectTrue(entities.Attach(entity, Velocity {.vx = 1.0f}) != nullptr)) {

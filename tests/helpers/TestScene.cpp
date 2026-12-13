@@ -605,11 +605,9 @@ void ResetScene(IEngine& engine) {
     engine.Graphics()->ApplySettings(GraphicsSettings {});
     auto&      camReg    = *engine.Entities();
     const Entity camEntity = camReg.UniqueEntity<Components::MainCameraTagComponent>();
-    if (camEntity) {
-        camReg.Patch<Components::CameraComponent>(camEntity, [](Components::CameraComponent& c) {
-            c.camera = Camera {};
-        });
-    }
+    camReg.Patch<Components::CameraComponent>(camEntity, [](Components::CameraComponent& c) {
+        c.camera = Camera {};
+    });
     const auto primary = engine.WindowHost()->PrimaryWindow();
     engine.WindowHost()->SubmitUI(primary, UISubmitInfo {});
     engine.WindowHost()->SetCursorMode(primary, CursorMode::System);
@@ -765,8 +763,10 @@ auto CaptureSettingsOf(IEngine& engine) -> CaptureSettings {
 
 auto CameraSetupOf(IEntities& entities) -> CameraSetup {
     const Entity mainEntity = entities.UniqueEntity<Components::MainCameraTagComponent>();
-    const auto*  camera     = mainEntity ? entities.Get<Components::CameraComponent>(mainEntity)
-                                         : entities.Unique<Components::CameraComponent>();
+    const Components::CameraComponent* camera = entities.Get<Components::CameraComponent>(mainEntity);
+    if (camera == nullptr) {
+        camera = entities.Unique<Components::CameraComponent>();
+    }
     // A world without a unique camera still answers with the camera the engine
     // would have built, so a patch never carries zeroes a suite did not ask for.
     return camera == nullptr ? CameraOf(Components::CameraComponent {}) : CameraOf(*camera);
@@ -837,8 +837,9 @@ auto PlaceCamera(IEntities& entities, const CameraSetup& camera) -> bool {
         cameraComponent.camera.pitch    = DegF {camera.pitchDegrees};
         cameraComponent.camera.fov      = DegF {camera.fovDegrees};
     };
-    if (const Entity mainEntity = entities.UniqueEntity<Components::MainCameraTagComponent>()) {
-        return entities.Patch<Components::CameraComponent>(mainEntity, apply);
+    const Entity mainEntity = entities.UniqueEntity<Components::MainCameraTagComponent>();
+    if (entities.Patch<Components::CameraComponent>(mainEntity, apply)) {
+        return true;
     }
     return entities.PatchUnique<Components::CameraComponent>(apply);
 }
@@ -965,10 +966,10 @@ auto SpawnCachedPrimitive(
         },
         Components::PBRComponent {.roughness = materialConfig.roughness, .metallic = materialConfig.metallic}
     );
-    if (!entity.IsValid() || engine.Entities()->Attach(entity, AssetResourceBindingComponent {
+    if (entity == Entity {} || engine.Entities()->Attach(entity, AssetResourceBindingComponent {
             .meshKey = mesh.Value().key, .materialKey = material
         }) == nullptr) {
-        if (entity.IsValid()) engine.Entities()->Despawn(entity);
+        engine.Entities()->Despawn(entity);
         cache->ReleaseMesh(mesh.Value().key);
         cache->ReleaseMaterial(material);
         return {};
@@ -982,7 +983,7 @@ auto SpawnCachedBody(
     const MaterialConfig* config, Shape shape, bool dynamic
 ) -> Entity {
     const Entity entity = SpawnCachedPrimitive(engine, recipe, options, config);
-    if (!entity.IsValid()) return {};
+    if (entity == Entity {}) return {};
     if (dynamic) {
         if constexpr (Physics::DynamicShape<Shape>) {
             const auto result = engine.Simulation()->CreateDynamicBody(shape, options.pose, Physics::DynamicMotion {});

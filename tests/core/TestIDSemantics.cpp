@@ -134,7 +134,15 @@ struct IDSemanticsTestSuite {
             VerifyDefaultInvalidAndValid(ZHLN::AudioBusID {ZHLN::AudioBus::Master});
             VerifyDefaultInvalidAndValid(ZHLN::AudioBusID {ZHLN::AudioBus::SFX});
             VerifyDefaultInvalidAndValid(ZHLN::Physics::RagdollID {0});
-            VerifyDefaultInvalidAndValid(ZHLN::Entity {0, 0});
+            // Entity is a primary key, not a pointer: no IsValid() and no
+            // operator bool(); the null key is just the default key, and
+            // liveness is a world query (IEntities::IsAlive).
+            {
+                constexpr ZHLN::Entity nullKey {};
+                ZHLN::Test::ExpectEq(nullKey, ZHLN::Entity {});
+                ZHLN::Test::ExpectNe(ZHLN::Entity {0, 0}, nullKey);
+                ZHLN::Test::ExpectEq(ZHLN::Entity::Unpack(ZHLN::Entity {3, 7}.Pack()), ZHLN::Entity {3, 7});
+            }
             VerifyDefaultInvalidAndValid(ZHLN::Physics::BodyID {0, 0});
             VerifyDefaultInvalidAndValid(ZHLN::Physics::DynamicBodyID {0, 0});
             VerifyDefaultInvalidAndValid(ZHLN::Physics::CharacterID {3, 1});
@@ -174,7 +182,18 @@ struct IDSemanticsTestSuite {
             VerifyCOMWrappers(ZHLN::VoiceID {8});
             VerifyCOMWrappers(ZHLN::AudioBusID {ZHLN::AudioBus::Music});
             VerifyCOMWrappers(ZHLN::Physics::RagdollID {0});
-            VerifyCOMWrappers(ZHLN::Entity {0, 0});
+            {
+                const ZHLN::COM::Result<ZHLN::Entity> failed {ZHLN::COM::Error::InvalidArgument};
+                ZHLN::Test::ExpectFalse(failed.HasValue());
+                ZHLN::Test::ExpectEq(failed.ValueOr(ZHLN::Entity {}), ZHLN::Entity {});
+                const ZHLN::COM::Result<ZHLN::Entity> ok {ZHLN::Entity {0, 0}};
+                ZHLN::Test::ExpectTrue(ok.HasValue());
+                ZHLN::Test::ExpectEq(ok.Value(), ZHLN::Entity {0, 0});
+                const ZHLN::COM::Option<ZHLN::Entity> empty {};
+                ZHLN::Test::ExpectFalse(empty.HasValue());
+                const ZHLN::COM::Option<ZHLN::Entity> present {ZHLN::Entity {0, 0}};
+                ZHLN::Test::ExpectTrue(present.HasValue());
+            }
             VerifyCOMWrappers(ZHLN::Physics::BodyID {0, 0});
             VerifyCOMWrappers(ZHLN::Physics::DynamicBodyID {1, 0});
             VerifyCOMWrappers(ZHLN::Physics::ConstraintID {0, 0});
@@ -182,7 +201,14 @@ struct IDSemanticsTestSuite {
             VerifyContainersAndMaps(ZHLN::AssetID {1}, ZHLN::AssetID {2});
             VerifyContainersAndMaps(ZHLN::TextureID {10}, ZHLN::TextureID {20});
             VerifyContainersAndMaps(ZHLN::Physics::RagdollID {0}, ZHLN::Physics::RagdollID {1});
-            VerifyContainersAndMaps(ZHLN::Entity {0, 0}, ZHLN::Entity {1, 0});
+            {
+                std::unordered_map<ZHLN::Entity, int> map;
+                map.emplace(ZHLN::Entity {0, 0}, 1);
+                map.emplace(ZHLN::Entity {1, 0}, 2);
+                ZHLN::Test::ExpectEq(map.at(ZHLN::Entity {0, 0}), 1);
+                ZHLN::Test::ExpectEq(map.at(ZHLN::Entity {1, 0}), 2);
+                ZHLN::Test::ExpectEq(map.size(), std::size_t {2});
+            }
             VerifyContainersAndMaps(ZHLN::Physics::BodyID {0, 0}, ZHLN::Physics::BodyID {1, 0});
             VerifyContainersAndMaps(
                 ZHLN::Physics::DynamicBodyID {0, 0},

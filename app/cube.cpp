@@ -7,15 +7,12 @@
 namespace {
 
 struct CubeLayer {
-    ZHLN::Entity cube {};
+    // RAII-owned: the guard despawns the cube when the layer dies, so
+    // there is no Stop() and no validity check to write.
+    ZHLN::ScopedEntity cube;
 
     void Start(ZHLN::IEngine& engine) {
-        cube = ZHLN::SpawnBox(engine, {1.0f, 1.0f, 1.0f});
-    }
-
-    void Stop(ZHLN::IEngine& engine) {
-        if (cube.IsValid()) engine.Entities()->Despawn(cube);
-        cube = {};
+        cube = ZHLN::SpawnBoxScoped(engine, {1.0f, 1.0f, 1.0f});
     }
 };
 

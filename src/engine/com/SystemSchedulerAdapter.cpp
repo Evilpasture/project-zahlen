@@ -79,7 +79,7 @@ class NodeCommandBufferAdapter final : public Implements<NodeCommandBufferAdapte
     }
 
     void Despawn(Entity entity) noexcept override {
-        if (_ecb != nullptr && entity.IsValid()) {
+        if (_ecb != nullptr && entity != Entity {}) {
             _ecb->DestroyEntity(entity);
         }
     }
@@ -95,11 +95,11 @@ class NodeCommandBufferAdapter final : public Implements<NodeCommandBufferAdapte
         if (_ecb == nullptr) {
             return Error::InvalidArgument;
         }
+        if (entity == Entity {}) {
+            return Success;
+        }
         if (payload == nullptr) {
             return Error::NullArgument;
-        }
-        if (!entity.IsValid()) {
-            return Error::InvalidArgument;
         }
         if (!_ecb->AddComponentRaw(entity, ToView(typeName), size, alignment, layoutHash, payload)) {
             return Error::InvalidArgument;
@@ -108,7 +108,7 @@ class NodeCommandBufferAdapter final : public Implements<NodeCommandBufferAdapte
     }
 
     void Detach(Entity entity, StringView typeName) noexcept override {
-        if (_ecb != nullptr && entity.IsValid()) {
+        if (_ecb != nullptr && entity != Entity {}) {
             _ecb->RemoveComponentRaw(entity, ToView(typeName));
         }
     }

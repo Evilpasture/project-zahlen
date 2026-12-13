@@ -12,12 +12,10 @@ namespace ZHLN::Test::Headless {
 [[nodiscard]] inline auto InstallTargetCameraRig(ZHLN::IEngine& engine) -> ZHLN::CameraRig::Layer {
     engine.ClearScene();
     auto& entities = *engine.Entities();
-    const ZHLN::Entity camera = entities.UniqueEntity<ZHLN::Components::MainCameraTagComponent>();
-    if (camera) {
-        entities.Patch<ZHLN::Components::CameraComponent>(camera, [](ZHLN::Components::CameraComponent& component) {
-            component.camera = ZHLN::Camera {};
-        });
-    }
+    // Patch is key-safe: a no-op when no main camera exists.
+    entities.Patch<ZHLN::Components::CameraComponent>(
+        entities.UniqueEntity<ZHLN::Components::MainCameraTagComponent>(),
+        [](ZHLN::Components::CameraComponent& component) { component.camera = ZHLN::Camera {}; });
 
     ZHLN::CameraRig::Layer layer {};
     const auto started = layer.Start(engine);

@@ -18,6 +18,7 @@
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ISceneResourceCache.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
+#include <Zahlen/ECS/ScopedEntity.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Physics/PhysicsValues.hpp>
 
@@ -59,6 +60,25 @@ inline auto SpawnPlane(
     SpawnBody body = SpawnBody::Static, const Physics::DynamicMotion& motion = {}
 ) -> Entity {
     return SpawnPrimitive(engine, PrimitiveRecipe::Plane(extent), pose, material, body, motion);
+}
+
+// RAII variants for entities whose lifetime matches a C++ object (a
+// layer member, a tool): the returned guard despawns on destruction, so
+// the owner needs no Stop() cleanup and no validity check.
+inline auto SpawnBoxScoped(
+    IEngine& engine, FVec3 halfExtents,
+    const Physics::Pose& pose = {}, const MaterialConfig& material = MaterialConfig::Basic(),
+    SpawnBody body = SpawnBody::None, const Physics::DynamicMotion& motion = {}
+) -> ScopedEntity {
+    return ScopedEntity(engine.Entities(), SpawnBox(engine, halfExtents, pose, material, body, motion));
+}
+
+inline auto SpawnPlaneScoped(
+    IEngine& engine, float extent,
+    const Physics::Pose& pose = {}, const MaterialConfig& material = MaterialConfig::Basic(),
+    SpawnBody body = SpawnBody::Static, const Physics::DynamicMotion& motion = {}
+) -> ScopedEntity {
+    return ScopedEntity(engine.Entities(), SpawnPlane(engine, extent, pose, material, body, motion));
 }
 
 } // namespace ZHLN

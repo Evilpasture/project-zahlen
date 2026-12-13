@@ -27,6 +27,9 @@
 namespace ZHLN {
 
 struct ICommandBuffer: COM::IObject {
+    // Same key contract as IEntities: Despawn, Attach, and Detach accept
+    // the null key (and, at playback, dead keys) as quiet no-ops. Attach
+    // on the null key returns Success without recording a command.
     // Reserves a temporary placeholder Entity valid for subsequent Attach,
     // Detach, and Despawn calls on this same command buffer before playback.
     [[nodiscard]] virtual Entity CreateEntity() noexcept = 0;
@@ -61,7 +64,7 @@ struct ICommandBuffer: COM::IObject {
     template <FixedComponent... Ts>
     auto Spawn(const Ts&... components) noexcept -> Entity {
         const Entity entity = CreateEntity();
-        if (!entity.IsValid()) {
+        if (entity == Entity {}) {
             return {};
         }
         if (!(Attach<Ts>(entity, components).HasValue() && ...)) {

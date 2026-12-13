@@ -113,7 +113,7 @@ void UpdateSystem(
 
 void Seed(IEntities& entities) {
     const Entity camera = entities.UniqueEntity<Components::MainCameraTagComponent>();
-    if (camera && !entities.Get<Components::PendingDestroy>(camera) && !entities.Get<TargetComponent>(camera)) {
+    if (!entities.Get<Components::PendingDestroy>(camera) && !entities.Get<TargetComponent>(camera)) {
         entities.Attach(camera, TargetComponent {});
     }
 }
@@ -143,7 +143,7 @@ void Layer::BeforeRender(IEngine& engine, float) {
         return;
     }
     const Entity mainCamera = entities->UniqueEntity<Components::MainCameraTagComponent>();
-    if (mainCamera.IsValid() && mainCamera != _seededMainCamera) {
+    if (mainCamera != _seededMainCamera) {
         Seed(*entities);
         _seededMainCamera = mainCamera;
     }

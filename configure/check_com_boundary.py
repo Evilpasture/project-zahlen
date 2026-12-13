@@ -110,6 +110,7 @@ PUBLIC_ALLOWLIST: dict[str, str] = {
     ),
     "include/Zahlen/ECS/Query.hpp": "public typed ECS queries adapt the stable IEntities COM interface",
     "include/Zahlen/ECS/ScopedSystem.hpp": "public RAII system registration adapts the stable ISystemScheduler COM interface",
+    "include/Zahlen/ECS/ScopedEntity.hpp": "public RAII entity ownership adapts the stable IEntities COM interface",
     "include/Zahlen/ECS/Systems.hpp": "public free-function system adapters require scheduler, action, audio, logger, and service COM capabilities",
     "include/Zahlen/Render/MeshUpload.hpp": "public caller-side GPU uploads are expressed through IGraphicsDevice and fixed-layout COM stream descriptors",
     "include/Zahlen/Render/ResourceScope.hpp": "public caller-side GPU ownership cleanup uses IEngine generation and IGraphicsDevice destruction capabilities",

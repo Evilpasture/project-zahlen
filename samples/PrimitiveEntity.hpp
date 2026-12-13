@@ -35,7 +35,7 @@ inline auto ComposePrimitive(
         },
         Components::PBRComponent {.roughness = material.roughness, .metallic = material.metallic}
     );
-    if (!entity.IsValid()) {
+    if (entity == Entity {}) {
         if (resources.Value().cacheOwned) {
             cache->ReleaseMesh(resources.Value().meshKey);
             cache->ReleaseMaterial(resources.Value().material);

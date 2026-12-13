@@ -184,7 +184,7 @@ struct FramePipelineSuite {
                 Components::DynamicBodyComponent {.bodyID = body}
             );
             const Entity cameraID = entities.UniqueEntity<Components::MainCameraTagComponent>();
-            if (!ExpectTrue(cameraID.IsValid()))
+            if (!ExpectTrue(cameraID != Entity {}))
                 return {};
             entities.Attach(
                 cameraID, CameraRig::TargetComponent {
@@ -286,7 +286,8 @@ struct FramePipelineSuite {
                     .OnStart([&](IEngine& engine) {
                         auto& entities  = *engine.Entities();
                         target          = entities.Spawn(Components::TransformComponent {}, Components::WorldTransformComponent {});
-                        if (const Entity main = entities.UniqueEntity<Components::MainCameraTagComponent>())
+                        const Entity main = entities.UniqueEntity<Components::MainCameraTagComponent>();
+                        if (main != Entity {})
                             entities.Attach(
                                 main,
                                 CameraRig::TargetComponent {
@@ -343,14 +344,14 @@ struct FramePipelineSuite {
             auto& entities = *engine->Entities();
 
             const Entity firstCam = entities.UniqueEntity<Components::MainCameraTagComponent>();
-            if (!ExpectTrue(firstCam.IsValid()))
+            if (!ExpectTrue(firstCam != Entity {}))
                 return {};
             ExpectTrue(entities.Unique<Components::CameraComponent>() != nullptr);
 
             // 1. Sole untagged camera: previously triggered an unchecked OOB on
             // MainCameraTagComponent entities[0] inside RenderSystem::RenderMain.
             ExpectTrue(entities.Detach<Components::MainCameraTagComponent>(firstCam));
-            ExpectTrue(!entities.UniqueEntity<Components::MainCameraTagComponent>().IsValid());
+            ExpectTrue(entities.UniqueEntity<Components::MainCameraTagComponent>() == Entity {});
             ExpectTrue(entities.Unique<Components::CameraComponent>() != nullptr);
             ExpectTrue(engine->Tick(0.0f).HasValue());
             ExpectEq(engine->CurrentFrame(), uint64_t {1});
@@ -371,7 +372,7 @@ struct FramePipelineSuite {
             secondCamDesc.camera.position = FVec3::Zero();
             const Entity secondCam        = entities.Spawn(Components::MainCameraTagComponent {}, secondCamDesc);
 
-            ExpectTrue(!entities.UniqueEntity<Components::CameraComponent>().IsValid());
+            ExpectTrue(entities.UniqueEntity<Components::CameraComponent>() == Entity {});
             ExpectTrue(entities.Unique<Components::CameraComponent>() == nullptr);
             bool patchedAmbiguous = false;
             ExpectTrue(!entities.PatchUnique<Components::CameraComponent>([&](auto&) { patchedAmbiguous = true; }));
@@ -405,7 +406,7 @@ struct FramePipelineSuite {
             // 3. Zero cameras: Unique* returns Entity {} / nullptr and ticking completes cleanly.
             ExpectTrue(entities.Detach<Components::CameraComponent>(firstCam));
             ExpectTrue(entities.Detach<Components::CameraComponent>(secondCam));
-            ExpectTrue(!entities.UniqueEntity<Components::CameraComponent>().IsValid());
+            ExpectTrue(entities.UniqueEntity<Components::CameraComponent>() == Entity {});
             ExpectTrue(entities.Unique<Components::CameraComponent>() == nullptr);
             ExpectTrue(engine->Tick(0.0f).HasValue());
             ExpectEq(engine->CurrentFrame(), uint64_t {4});

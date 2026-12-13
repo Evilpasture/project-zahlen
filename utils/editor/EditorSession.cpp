@@ -206,7 +206,7 @@ auto Session::Start(IEngine& engine, bool buildBLAS) -> std::expected<void, Sess
     _buildBLAS        = buildBLAS;
     _previousViewport = engine.Graphics()->Viewport();
     const Entity camera = engine.Entities()->UniqueEntity<Components::MainCameraTagComponent>();
-    if (!camera || !engine.Entities()->Get<Components::CameraComponent>(camera))
+    if (!engine.Entities()->Get<Components::CameraComponent>(camera))
         return std::unexpected(SessionFailure::Of(SessionError::MissingCamera));
     if (auto ready = RefreshPrimitives(engine); !ready)
         return ready;
@@ -245,7 +245,7 @@ auto Session::SpawnShape(IEngine& engine, int kind, FVec3 position) -> std::expe
                                    .cullRadius = resources.Value().boundsRadius},
         Components::PBRComponent {}
     );
-    if (!created.IsValid()) {
+    if (created == Entity {}) {
         if (resources.Value().cacheOwned) {
             cache->ReleaseMesh(resources.Value().meshKey);
             cache->ReleaseMaterial(resources.Value().material);
@@ -260,8 +260,6 @@ auto Session::SpawnShape(IEngine& engine, int kind, FVec3 position) -> std::expe
         cache->ReleaseMaterial(resources.Value().material);
         return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
     }
-    if (!created.IsValid())
-        return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
     const Scene::ShapeKind shapes[] {
         Scene::ShapeKind::Box, Scene::ShapeKind::Plane, Scene::ShapeKind::Sphere, Scene::ShapeKind::Cylinder, Scene::ShapeKind::Cone
     };
@@ -341,7 +339,7 @@ auto Session::Frame(IEngine& engine, HostUI& hostUI, float dt) -> std::expected<
     auto& entities     = *engine.Entities();
     auto& gui          = hostUI.Context();
     const Entity cameraEntity = entities.UniqueEntity<Components::MainCameraTagComponent>();
-    auto*        cc           = cameraEntity ? entities.Get<Components::CameraComponent>(cameraEntity) : nullptr;
+    auto*        cc           = entities.Get<Components::CameraComponent>(cameraEntity);
     if (!cc)
         return std::unexpected(SessionFailure::Of(SessionError::MissingCamera));
     Camera     camera = cc->camera;

@@ -151,7 +151,8 @@ struct InspectorState {
         } else {
             ents.Patch<ZHLN::Components::TransformComponent>(orbitPivot, [&](auto& t) { t.position = center; });
         }
-        if (const ZHLN::Entity cam = ents.UniqueEntity<ZHLN::Components::MainCameraTagComponent>()) {
+        const ZHLN::Entity cam = ents.UniqueEntity<ZHLN::Components::MainCameraTagComponent>();
+        if (cam != ZHLN::Entity {}) {
             ZHLN::CameraRig::TargetComponent rig {};
             rig.target         = orbitPivot;
             rig.targetOffset   = ZHLN::FVec3::Zero();

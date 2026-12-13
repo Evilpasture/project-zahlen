@@ -184,7 +184,7 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
             },
             ZHLN::Components::PBRComponent {.roughness = material.roughness, .metallic = material.metallic}
         );
-        if (!entity.IsValid()) {
+        if (entity == ZHLN::Entity {}) {
             if (resources.Value().cacheOwned) {
                 cache->ReleaseMesh(resources.Value().meshKey);
                 cache->ReleaseMaterial(resources.Value().material);
@@ -241,7 +241,7 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
             engine, ZHLN::PrimitiveRecipe::Box(FVec3 {0.30f, 0.30f, 0.30f}),
             ZHLN::Physics::Pose {.position = (camera->camera.position + forward * 2.0f).Cast<double>()},
             ZHLN::MaterialConfig::Basic(FVec4 {1.0f, 0.75f, 0.28f, 1.0f}), PrimitiveBody::DynamicBox);
-        if (!cube.IsValid()) {
+        if (cube == ZHLN::Entity {}) {
             return;
         }
         if (const auto* body = reg.Get<ZHLN::Components::DynamicBodyComponent>(cube)) {

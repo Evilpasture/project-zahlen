@@ -116,12 +116,12 @@ void ClearArena(ZHLN::IEngine& engine, std::span<const ZHLN::Entity> entities) {
 
     // Geometry and materials are acquired from the guaranteed scene cache.
     const auto pushSpawned = [&entities](ZHLN::Entity entity) {
-        if (entity.IsValid()) entities.push_back(entity);
+        if (entity != ZHLN::Entity {}) entities.push_back(entity);
     };
     const auto addStatic = [&](const ZHLN::PrimitiveRecipe& recipe, ZHLN::Physics::Pose pose,
                                const ZHLN::MaterialConfig& material, const auto& shape) {
         const auto entity = ZHLN::Samples::ComposePrimitive(engine, cache, recipe, pose, material);
-        if (!entity.IsValid()) return ZHLN::Entity {};
+        if (entity == ZHLN::Entity {}) return ZHLN::Entity {};
         const auto body = engine.Simulation()->CreateStaticBody(shape, pose);
         if (!body.HasValue() || !ents.Attach(entity, ZHLN::Components::StaticBodyComponent {.bodyID = body.Value()})) {
             if (body.HasValue()) engine.Simulation()->DestroyBody(body.Value());
