@@ -13,6 +13,7 @@
 #include <CommandLine/CommandLine.hpp>
 #include <Signal/CrashHandler.hpp>
 #include <Assets/AssetLibrary.hpp>
+#include <Assets/AssetServices.hpp>
 #include <Assets/SceneResourceCache.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
@@ -118,7 +119,7 @@ struct InspectorState {
         }
         for (const auto& warning : doc->warnings)
             ZHLN::Log<ZHLN::LogSeverity::Warning>("glTF: {}", warning);
-        auto uploaded = ZHLN::GLTF::Upload(*ZHLN::Assets::EnsureAssetLibrary(*engine), *engine->Graphics(), engine->Simulation(), *doc);
+        auto uploaded = ZHLN::GLTF::Upload(*engine->Services()->Query<ZHLN::IAssetLibrary>(), *engine->Graphics(), engine->Simulation(), *doc);
         if (!uploaded) {
             status = "Failed to upload: " + std::string(path);
             ZHLN::Log<ZHLN::LogSeverity::Error>("{}: {}", status, uploaded.error());
@@ -126,7 +127,7 @@ struct InspectorState {
         }
         ClearModel();
         const bool animated = !doc->animations.empty();
-        spawned = ZHLN::Assets::EnsureAssetLibrary(*engine)->Instantiate(
+        spawned = engine->Services()->Query<ZHLN::IAssetLibrary>()->Instantiate(
             uploaded->hash,
             animated ? ZHLN::PrefabSpawnFlags::Animate : ZHLN::PrefabSpawnFlags::None
         );
@@ -140,7 +141,7 @@ struct InspectorState {
 
         ZHLN::FVec3 bmin {-1.0f, -1.0f, -1.0f};
         ZHLN::FVec3 bmax {1.0f, 1.0f, 1.0f};
-        if (const auto b = ZHLN::Assets::EnsureAssetLibrary(*engine)->GetPrefabBounds(uploaded->hash); b.HasValue() && b.Value().hasParts) { bmin = b.Value().min; bmax = b.Value().max; }
+        if (const auto b = engine->Services()->Query<ZHLN::IAssetLibrary>()->GetPrefabBounds(uploaded->hash); b.HasValue() && b.Value().hasParts) { bmin = b.Value().min; bmax = b.Value().max; }
         const ZHLN::FVec3 center = (bmin + bmax) * 0.5f;
         const float radius = std::max((bmax - bmin).Length() * 0.5f, 0.5f);
 
@@ -216,6 +217,14 @@ auto main(int argc, char* argv[]) -> int {
     }
     auto engine = std::move(*engineRes);
 
+    // Raw-engine host: install the asset services explicitly and own them
+    // for the process lifetime (App does this automatically for App hosts).
+    auto assetServices = ZHLN::Assets::InstallAssetServices(*engine);
+    if (!assetServices) {
+        std::println(stderr, "Failed to install asset services.");
+        return EXIT_FAILURE;
+    }
+
     // The host owns the mounts and the formats. The engine caches what an
     // importer registers and never sees a path -- there is nothing to hand it.
     auto hostAssets = ZHLN::Host::HostAssets::Create();
@@ -245,12 +254,11 @@ auto main(int argc, char* argv[]) -> int {
 #endif
 
     // Default studio sun + floor so any dropped model reads immediately.
-    (void)ZHLN::Assets::EnsureSceneResourceCache(*engine);
+
     auto cacheRef = engine->Services()->Query<ZHLN::ISceneResourceCache>();
     auto* cache = cacheRef.Get();
-    ZHLN::ResourceScope fallbackResources(*engine->Graphics());
     (void)ZHLN::Samples::ComposePrimitive(
-        *engine, cache, fallbackResources, ZHLN::PrimitiveRecipe::Plane(24.0f), {},
+        *engine, cache, ZHLN::PrimitiveRecipe::Plane(24.0f), {},
         ZHLN::MaterialConfig::Basic(ZHLN::FVec4 {0.22f, 0.24f, 0.28f, 1.0f}));
     engine->Entities()->Spawn(
         ZHLN::Components::SunTagComponent {},

@@ -13,10 +13,13 @@
 #include <RemoteAsset/DiskCache.hpp>
 #include <Signal/CrashHandler.hpp>
 #include <Assets/AssetLibrary.hpp>
+#include <Assets/AssetServices.hpp>
+#include <Assets/SceneResourceCache.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
@@ -87,6 +90,14 @@ auto main(int argc, char* argv[]) -> int {
 
     auto engine = std::move(*engineRes);
 
+    // Raw-engine host: install the asset services explicitly and own them
+    // for the process lifetime (App does this automatically for App hosts).
+    auto assetServices = ZHLN::Assets::InstallAssetServices(*engine);
+    if (!assetServices) {
+        std::println(stderr, "Failed to install asset services.");
+        return EXIT_FAILURE;
+    }
+
     // The host owns the mounts and the formats. The engine caches what an
     // importer registers and never sees a path -- there is nothing to hand it.
     auto hostAssets = ZHLN::Host::HostAssets::Create();
@@ -122,13 +133,13 @@ auto main(int argc, char* argv[]) -> int {
         ZHLN::Log<ZHLN::LogSeverity::Error>("glTF decode failed for '{}': {}", kAsset, doc.error());
         return EXIT_FAILURE;
     }
-    auto asset = ZHLN::GLTF::Upload(*ZHLN::Assets::EnsureAssetLibrary(*engine), *engine->Graphics(), engine->Simulation(), *doc);
+    auto asset = ZHLN::GLTF::Upload(*engine->Services()->Query<ZHLN::IAssetLibrary>(), *engine->Graphics(), engine->Simulation(), *doc);
     if (!asset) {
         ZHLN::Log<ZHLN::LogSeverity::Error>("glTF upload failed for '{}': {}", kAsset, asset.error());
         return EXIT_FAILURE;
     }
 
-    const std::vector<ZHLN::Entity> instances = ZHLN::Assets::EnsureAssetLibrary(*engine)->Instantiate(
+    const std::vector<ZHLN::Entity> instances = engine->Services()->Query<ZHLN::IAssetLibrary>()->Instantiate(
         asset->hash,
         !doc->animations.empty() ? ZHLN::PrefabSpawnFlags::Animate : ZHLN::PrefabSpawnFlags::None
     );
@@ -140,7 +151,7 @@ auto main(int argc, char* argv[]) -> int {
 
     FVec3 boundsMin {-1.0f, -1.0f, -1.0f};
     FVec3 boundsMax {1.0f, 1.0f, 1.0f};
-    if (const auto b = ZHLN::Assets::EnsureAssetLibrary(*engine)->GetPrefabBounds(asset->hash); b.HasValue() && b.Value().hasParts) { boundsMin = b.Value().min; boundsMax = b.Value().max; }
+    if (const auto b = engine->Services()->Query<ZHLN::IAssetLibrary>()->GetPrefabBounds(asset->hash); b.HasValue() && b.Value().hasParts) { boundsMin = b.Value().min; boundsMax = b.Value().max; }
     const FVec3 center    = (boundsMin + boundsMax) * 0.5f;
     const float radius    = std::max((boundsMax - boundsMin).Length() * 0.5f, 1.0f);
     const float moveSpeed = std::clamp(radius * 0.35f, 8.0f, 400.0f);

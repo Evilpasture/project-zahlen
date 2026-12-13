@@ -7,18 +7,15 @@
 namespace {
 
 struct CubeLayer {
-    ZHLN::ResourceScope resources {};
-    ZHLN::Entity        cube {};
+    ZHLN::Entity cube {};
 
     void Start(ZHLN::IEngine& engine) {
-        resources.Reset(*engine.Graphics());
-        cube = ZHLN::SpawnBox(engine, resources, {1.0f, 1.0f, 1.0f});
+        cube = ZHLN::SpawnBox(engine, {1.0f, 1.0f, 1.0f});
     }
 
     void Stop(ZHLN::IEngine& engine) {
         if (cube.IsValid()) engine.Entities()->Despawn(cube);
         cube = {};
-        resources.Reset();
     }
 };
 

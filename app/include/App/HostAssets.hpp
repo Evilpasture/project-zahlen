@@ -66,6 +66,7 @@
 #include <Zahlen/COM/IAssetImporters.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/IVirtualFile.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>

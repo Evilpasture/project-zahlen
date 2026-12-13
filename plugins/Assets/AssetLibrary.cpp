@@ -830,23 +830,5 @@ auto CreateAssetLibrary(IEngine& engine) noexcept -> COM::Ref<IAssetLibrary> {
     return COM::Ref<IAssetLibrary>::Adopt(static_cast<IAssetLibrary*>(instance));
 }
 
-auto EnsureAssetLibrary(IEngine& engine) noexcept -> COM::Ref<IAssetLibrary> {
-    IServiceRegistry* services = engine.Services();
-    if (services == nullptr) return {};
-    if (auto existing = services->Query<IAssetLibrary>()) {
-        return existing;
-    }
-    auto created = CreateAssetLibrary(engine);
-    if (!created) return {};
-    const auto reg = services->Register<IAssetLibrary>(created.Get());
-    if (!reg.HasValue()) {
-        // Another caller may have raced us on first registration.
-        if (auto existing = services->Query<IAssetLibrary>()) {
-            return existing;
-        }
-        return {};
-    }
-    return created;
-}
 
 } // namespace ZHLN::Assets

@@ -38,11 +38,14 @@
 #include <Screenshot/Screenshot.hpp>
 #include <Signal/CrashHandler.hpp>
 #include <Assets/AssetLibrary.hpp>
+#include <Assets/AssetServices.hpp>
+#include <Assets/SceneResourceCache.hpp>
 #include <Assets/EnvironmentSync.hpp>
 #include <Zahlen/COM/AssetTypes.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
@@ -292,7 +295,7 @@ uint32_t ImportModel(
         ZHLN::Log(engine.Logger(), "'{}' is not a glTF this importer can read.", virtualPath);
         return 0;
     }
-    auto asset = ZHLN::GLTF::Upload(*ZHLN::Assets::EnsureAssetLibrary(engine), *engine.Graphics(), engine.Simulation(), *doc);
+    auto asset = ZHLN::GLTF::Upload(*engine.Services()->Query<ZHLN::IAssetLibrary>(), *engine.Graphics(), engine.Simulation(), *doc);
     if (!asset) {
         ZHLN::Log<ZHLN::LogSeverity::Error>("'{}' failed to upload.", virtualPath);
         return 0;
@@ -302,7 +305,7 @@ uint32_t ImportModel(
     }
 
     const std::vector<ZHLN::Entity> instances =
-        ZHLN::Assets::EnsureAssetLibrary(engine)->Instantiate(asset->hash, !doc->animations.empty() ? ZHLN::PrefabSpawnFlags::Animate : ZHLN::PrefabSpawnFlags::None);
+        engine.Services()->Query<ZHLN::IAssetLibrary>()->Instantiate(asset->hash, !doc->animations.empty() ? ZHLN::PrefabSpawnFlags::Animate : ZHLN::PrefabSpawnFlags::None);
     if (instances.empty()) {
         return 0;
     }
@@ -690,6 +693,14 @@ auto main(int argc, char* argv[]) -> int {
 
     auto engine = std::move(*engineRes);
 
+    // Raw-engine host: install the asset services explicitly and own them
+    // for the process lifetime (App does this automatically for App hosts).
+    auto assetServices = ZHLN::Assets::InstallAssetServices(*engine);
+    if (!assetServices) {
+        std::println(stderr, "Failed to install asset services.");
+        return EXIT_FAILURE;
+    }
+
     // The host owns the mounts and the formats. The engine caches what an
     // importer registers and never sees a path -- there is nothing to hand it.
     auto hostAssets = ZHLN::Host::HostAssets::Create();
@@ -770,7 +781,7 @@ auto main(int argc, char* argv[]) -> int {
             .sun          = decoded->hasSun ? ZHLN::COM::Option<ZHLN::EnvironmentSun>(decoded->sun) : ZHLN::COM::Option<ZHLN::EnvironmentSun> {},
             .contentHash  = decoded->contentHash,
         };
-        if (!ZHLN::Assets::EnsureAssetLibrary(*engine)->CacheEnvironmentImage(ZHLN::COM::InChain(cacheInfo))) {
+        if (!engine->Services()->Query<ZHLN::IAssetLibrary>()->CacheEnvironmentImage(ZHLN::COM::InChain(cacheInfo))) {
             ZHLN::Log<ZHLN::LogSeverity::Error>("Lighting '{}' has invalid pixel dimensions or data.", scenario.lighting);
             return EXIT_FAILURE;
         }

@@ -3,12 +3,14 @@
 // Dedicated host-owned paused editor loop. No native Engine or registry bridge.
 #include "EditorSession.hpp"
 #include <Assets/AssetLibrary.hpp>
+#include <Assets/AssetServices.hpp>
 #include <Assets/SceneResourceCache.hpp>
 #include <cstdio>
 #include <FallbackScene/FallbackScene.hpp>
 #include <SceneDocument.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/IWindowHost.hpp>
 #include <App/ConfigCli.hpp>
 #include <Zahlen/Core/Reflection/EnumFormat.hpp>
@@ -47,13 +49,11 @@ auto Run(const ZHLN::EngineConfig& config, const std::filesystem::path& scenePat
         std::println(stderr, "[WorldEditor] host assets could not be created");
         return EXIT_FAILURE;
     }
-    auto assetLibrary = Assets::EnsureAssetLibrary(*engine.Get());
-    if (!assetLibrary) {
-        std::println(stderr, "[WorldEditor] asset library service could not be registered");
-        return EXIT_FAILURE;
-    }
-    if (!Assets::EnsureSceneResourceCache(*engine.Get())) {
-        std::println(stderr, "[WorldEditor] scene resource cache service could not be registered");
+    // This host creates its engine without App, so it installs the asset
+    // services itself and owns them for the process lifetime.
+    auto assetServices = Assets::InstallAssetServices(*engine.Get());
+    if (!assetServices) {
+        std::println(stderr, "[WorldEditor] asset services could not be installed");
         return EXIT_FAILURE;
     }
 
@@ -69,7 +69,7 @@ auto Run(const ZHLN::EngineConfig& config, const std::filesystem::path& scenePat
         auto description = Tools::ReadSceneDocument(scenePath);
         if (!description)
             return Report("scene document read", description.error());
-        if (auto valid = Scene::Validate(*assetLibrary, *description); !valid)
+        if (auto valid = Scene::Validate(*assetServices.library, *description); !valid)
             return Report("scene validation", valid.error());
         engine->ClearScene();
         if (auto scene = Scene::Instantiate(*engine.Get(), *description, *hostAssets, {.buildBLAS = !rasterOnly}); !scene) {

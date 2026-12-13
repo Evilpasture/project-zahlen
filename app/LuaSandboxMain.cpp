@@ -111,8 +111,7 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
         env.skyHorizon      = {0.40f, 0.55f, 0.72f, 1.0f};
         engine.Graphics()->ApplySettings(env);
 
-        _fallbackResources.Reset(*engine.Graphics());
-        (void)SpawnPrimitive(engine, ZHLN::PrimitiveRecipe::Plane(30.0f), {},
+        SpawnPrimitive(engine, ZHLN::PrimitiveRecipe::Plane(30.0f), {},
             ZHLN::MaterialConfig::Basic(ZHLN::FVec4 {0.25f, 0.29f, 0.34f, 1.0f}), PrimitiveBody::StaticPlane);
         SpawnCubeGrid(engine);
         SpawnLights(engine, state.lampPos);
@@ -149,7 +148,6 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
     }
 
     void OnStop(ZHLN::IEngine&) override {
-        _fallbackResources.Reset();
         _lamp = ZHLN::Entity {};
     }
 
@@ -170,7 +168,8 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
     ) -> ZHLN::Entity {
         auto cacheRef = engine.Services()->Query<ZHLN::ISceneResourceCache>();
         auto* cache = cacheRef.Get();
-        const auto resources = ZHLN::PrimitiveResources::Acquire(*engine.Graphics(), cache, _fallbackResources, recipe, material);
+        if (cache == nullptr) return {};
+        const auto resources = ZHLN::PrimitiveResources::Acquire(*cache, recipe, material);
         if (!resources.HasValue()) return {};
         const ZHLN::Components::TransformComponent transform {
             .position = pose.position.Cast<float>(), .rotation = pose.rotation, .scale = pose.scale
@@ -266,7 +265,7 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
             const double x      = (static_cast<double>(i % 8) - 2.0) * 1.65 + (_launch->seed != 0 ? static_cast<double>(jitter()) : 0.0);
             const double z      = (static_cast<double>(i / 8) * 1.65) + (_launch->seed != 0 ? static_cast<double>(jitter()) : 0.0);
             const float  stripe = static_cast<float>(i % 5);
-            (void)SpawnPrimitive(engine, boxRecipe,
+            SpawnPrimitive(engine, boxRecipe,
                 ZHLN::Physics::Pose {.position = {x, 2.5 + static_cast<double>(stripe) * 0.35, z}},
                 ZHLN::MaterialConfig::Basic(FVec4 {0.35f + stripe * 0.10f, 0.6f, 0.9f - stripe * 0.10f, 1.0f}),
                 PrimitiveBody::DynamicBox);
@@ -295,7 +294,6 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
 
     const GameLaunchConfig* _launch = nullptr;
     ZHLN::Entity            _lamp {};
-    ZHLN::ResourceScope     _fallbackResources {};
 };
 
 } // namespace

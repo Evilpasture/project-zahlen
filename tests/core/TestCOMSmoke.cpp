@@ -17,9 +17,13 @@
 #include <Zahlen/COM/IEventBus.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ILogger.hpp>
+#include <Zahlen/COM/IPlugin.hpp>
+#include <Zahlen/COM/ISceneResourceCache.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
+#include <Zahlen/Core/SharedLibrary.hpp>
 #include <Zahlen/COM/ScopedService.hpp>
 #include <Zahlen/ECS/Systems.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Render/ResourceScope.hpp>
 
 #include <cstdint>
@@ -139,6 +143,58 @@ struct COMSmokeSuite {
             scope.Release();
             ZHLN::Test::ExpectTrue(scope.Empty());
             ZHLN::Test::ExpectTrue(!graphics.GetMaterial(material.Value()).HasValue());
+            return {};
+        }
+
+        // End-to-end deferred spawn: an intent entity with birth velocity
+        // resolves through the real assets plugin and is born moving.
+        std::expected<void, ZHLN::Test::TestFailure> deferred_spawn_birth_velocity() {
+            auto created = ZHLN::Test::Scene::CreateHeadlessEngine("COM smoke: deferred spawn");
+            if (!ZHLN::Test::ExpectTrue(created.has_value())) {
+                return {};
+            }
+            auto& engine = **created;
+
+            ZHLN::SharedLibrary lib;
+            if (!ZHLN::Test::ExpectTrue(lib.Open("lib/libzahlen_plugin_assets.so"))) {
+                return {};
+            }
+            auto factory = ZHLN::COM::ResolveVerifiedSymbol<&ZHLN::COM::CreateAppLayerRaw>(lib);
+            if (!ZHLN::Test::ExpectTrue(factory != nullptr)) {
+                return {};
+            }
+            auto layer = factory(nullptr);
+            if (!ZHLN::Test::ExpectTrue(layer.HasValue())) {
+                return {};
+            }
+            ZHLN::COM::Ref<ZHLN::IAppLayer> plugin = ZHLN::COM::Ref<ZHLN::IAppLayer>::Adopt(layer.Value());
+            if (!ZHLN::Test::ExpectTrue(plugin->OnStart(&engine).HasValue())) {
+                return {};
+            }
+
+            auto& entities = *engine.Entities();
+            const ZHLN::Entity entity = entities.Spawn(
+                ZHLN::Components::TransformComponent {.position = {0.0f, 10.0f, 0.0f}},
+                ZHLN::Components::WorldTransformComponent {},
+                ZHLN::PrimitiveRecipeComponent {
+                    .recipe   = ZHLN::PrimitiveRecipe::Box({0.5f, 0.5f, 0.5f}),
+                    .material = ZHLN::MaterialConfig::Basic(),
+                    .body     = ZHLN::SpawnBody::Dynamic,
+                    .motion   = {.velocity = {12.0f, 0.0f, 0.0f}},
+                });
+            if (!ZHLN::Test::ExpectTrue(entity.IsValid())) {
+                return {};
+            }
+            for (int i = 0; i < 30; ++i) {
+                if (!ZHLN::Test::ExpectTrue(engine.Tick(1.0f / 60.0f).HasValue())) {
+                    return {};
+                }
+            }
+            const auto* dyn = entities.Get<ZHLN::Components::DynamicBodyComponent>(entity);
+            const auto* transform = entities.Get<ZHLN::Components::TransformComponent>(entity);
+            ZHLN::Test::ExpectTrue(dyn != nullptr);
+            ZHLN::Test::ExpectTrue(transform != nullptr && transform->position.x > 4.0f);
+            plugin->OnStop(&engine);
             return {};
         }
     };

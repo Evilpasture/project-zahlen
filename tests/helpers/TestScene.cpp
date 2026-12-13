@@ -5,12 +5,14 @@
 
 #include <Assets/AssetLibrary.hpp>
 #include <Assets/SceneResourceCache.hpp>
+#include <Assets/TextureCache.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/GraphicsTypes.hpp>
 #include <Zahlen/COM/HostTypes.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IWindowHost.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/COM/LogicWorldFactory.hpp>
@@ -490,6 +492,35 @@ auto GraphicsRollbackProbe::UnloadedTextures() const noexcept -> uint32_t {
 } // namespace ZHLN::Test
 
 namespace ZHLN::Test::Scene {
+namespace {
+
+// Test engines are created without App, so the harness installs the asset
+// services itself: create, register, and let the registry own them (the
+// local Ref drops; ClearServices at engine teardown releases them).
+void InstallAssetServices(IEngine& engine) {
+    auto* services = engine.Services();
+    if (services == nullptr) {
+        return;
+    }
+    if (!services->Query<IAssetLibrary>()) {
+        if (auto library = Assets::CreateAssetLibrary(engine)) {
+            (void)services->Register<IAssetLibrary>(library.Get());
+        }
+    }
+    if (!services->Query<ISceneResourceCache>()) {
+        if (auto cache = Assets::CreateSceneResourceCache(engine)) {
+            (void)services->Register<ISceneResourceCache>(cache.Get());
+        }
+    }
+    if (!services->Query<ITextureCache>()) {
+        if (auto textures = Assets::CreateTextureCache(engine)) {
+            (void)services->Register<ITextureCache>(textures.Get());
+        }
+    }
+}
+
+} // namespace
+
 
 auto CreateHostEngine(const EngineConfig& cfg) -> std::expected<HostEngine, ZHLN::Test::TestFailure> {
     auto assets = Host::HostAssets::Create();
@@ -501,8 +532,7 @@ auto CreateHostEngine(const EngineConfig& cfg) -> std::expected<HostEngine, ZHLN
         return std::unexpected(engine.error());
     }
     if (*engine) {
-        (void)Assets::EnsureAssetLibrary(**engine);
-        (void)Assets::EnsureSceneResourceCache(**engine);
+        InstallAssetServices(**engine);
     }
     return HostEngine {.assets = std::move(assets), .engine = std::move(*engine)};
 }
@@ -529,8 +559,7 @@ auto CreateHostEngine(
         return std::unexpected(engine.error());
     }
     if (*engine) {
-        (void)Assets::EnsureAssetLibrary(**engine);
-        (void)Assets::EnsureSceneResourceCache(**engine);
+        InstallAssetServices(**engine);
     }
     return HostEngine {.assets = std::move(assets), .engine = std::move(*engine)};
 }
@@ -538,8 +567,7 @@ auto CreateHostEngine(
 auto CreateHeadlessEngine(const EngineConfig& cfg) -> std::expected<COM::Ref<IEngine>, ZHLN::Test::TestFailure> {
     auto created = CreateEngine(cfg);
     if (created && *created) {
-        (void)Assets::EnsureAssetLibrary(**created);
-        (void)Assets::EnsureSceneResourceCache(**created);
+        InstallAssetServices(**created);
     }
     return created;
 }
@@ -559,8 +587,7 @@ auto CreateHeadlessEngine(
         )
     );
     if (created && *created) {
-        (void)Assets::EnsureAssetLibrary(**created);
-        (void)Assets::EnsureSceneResourceCache(**created);
+        InstallAssetServices(**created);
     }
     return created;
 }
@@ -898,7 +925,7 @@ auto SpawnCachedPrimitive(
     IEngine& engine, const PrimitiveRecipe& recipe, const PrimitiveOptions& options,
     const MaterialConfig* config = nullptr, MaterialID explicitMaterial = {}
 ) -> Entity {
-    auto cache = Assets::EnsureSceneResourceCache(engine);
+    auto cache = engine.Services()->Query<ISceneResourceCache>();
     if (!cache) return {};
     const auto mesh = cache->AcquirePrimitive(recipe);
     if (!mesh.HasValue()) return {};
@@ -1149,7 +1176,7 @@ auto SpawnPrefab(
     uint64_t              hash,
     PrefabSpawnFlags flags
 ) -> std::vector<Entity> {
-    const auto assets = Assets::EnsureAssetLibrary(engine);
+    const auto assets = engine.Services()->Query<IAssetLibrary>();
     return assets ? SpawnPrefab(*assets, hash, flags) : std::vector<Entity> {};
 }
 
@@ -1160,7 +1187,7 @@ auto SpawnPrefabAt(
     MaterialID            material,
     PrefabSpawnFlags flags
 ) -> std::vector<Entity> {
-    const auto assets = Assets::EnsureAssetLibrary(engine);
+    const auto assets = engine.Services()->Query<IAssetLibrary>();
     if (!assets) return {};
     return material.IsValid()
                ? assets->Instantiate(hash, Physics::Pose {.position = position}, flags, material)

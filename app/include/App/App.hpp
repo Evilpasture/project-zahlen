@@ -613,8 +613,8 @@ class ZHLN_STATIC_API App {
     // The host class itself never appears in this header: App names the two
     // interfaces it hands out, and the object that implements them (the same
     // ZHLN::Host::HostAssets a raw main() builds) is defined in Application.cpp.
-    struct AssetContext;
-    [[nodiscard]] auto EnsureAssetContext() const noexcept -> AssetContext*;
+    struct AssetContextImpl;
+    [[nodiscard]] auto AssetContext() const noexcept -> AssetContextImpl*;
 
     // Borrowed; the caller owns the logger's lifetime. When unset,
     // RunConfigured creates a default hub honoring EngineConfig::logLevel.
@@ -633,7 +633,7 @@ class ZHLN_STATIC_API App {
 
     // mutable: Run() is const and still has to own (or lazily build) the
     // context.
-    mutable std::shared_ptr<AssetContext> _assets;
+    mutable std::shared_ptr<AssetContextImpl> _assets;
 };
 
 } // namespace ZHLN

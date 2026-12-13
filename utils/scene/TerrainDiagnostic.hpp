@@ -37,7 +37,6 @@ struct TerrainDiagnostic {
     Explosion::System explosions;
     Terrain::System       terrain;
     CombatFX::System    combat;
-    ResourceScope       fallbackResources;
     bool                active     = false;
     bool                paused     = false;
     float               time       = 0;
@@ -62,7 +61,6 @@ struct TerrainDiagnostic {
         auto scene = Scene::Instantiate(engine, description, importers, {.buildBLAS = buildBLAS});
         if (!scene)
             return std::unexpected(TerrainDemoDetail::Refuse(scene.error(), AppError::SceneInitFailed, "scene instantiation"));
-        fallbackResources = std::move(scene->fallbackResources);
         lightning.Start(engine);
         if (auto ready = explosions.Start(engine); !ready)
             return std::unexpected(TerrainDemoDetail::Refuse(ready.error(), AppError::SceneInitFailed, "explosion system start"));
@@ -143,7 +141,6 @@ struct TerrainDiagnostic {
         explosions.Stop(engine);
         lightning.Stop(engine);
         terrain.Stop(engine);
-        fallbackResources.Reset();
         active = false;
     }
 };

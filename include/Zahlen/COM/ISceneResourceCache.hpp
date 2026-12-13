@@ -9,7 +9,7 @@
 //
 // Implemented outside src/ in plugins/Assets/ (co-hosted alongside
 // IAssetLibrary in zahlen_plugin_assets, or installed in static hosts via
-// Assets::EnsureSceneResourceCache(engine)).
+// the host composition at startup).
 //
 // Ownership and Detach / overwrite rule:
 //   * Every non-empty slot in AssetResourceBindingComponent (`meshKey`,
@@ -29,6 +29,7 @@
 #include <Zahlen/Core/COM/Types.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Math/Vec3.hpp>
+#include <Zahlen/Physics/PhysicsValues.hpp>
 #include <Zahlen/Math/Vec4.hpp>
 #include <Zahlen/Render/RenderComponents.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
@@ -165,6 +166,26 @@ struct PrimitiveRecipe {
         };
     }
 };
+
+// Physics role requested for a spawned primitive. None is visual-only.
+enum class SpawnBody : uint8_t { None, Static, Dynamic, Kinematic, Sensor };
+
+// Deferred spawn intent. Spawning only attaches this component (plus the
+// transform); the assets plugin's resolution system later acquires the
+// mesh/material through this cache, creates the requested physics body,
+// attaches MeshComponent / PBRComponent / AssetResourceBindingComponent,
+// and removes the intent. Until then the entity exists with a valid
+// transform but no mesh -- spawning never blocks on GPU or physics work.
+struct PrimitiveRecipeComponent {
+    PrimitiveRecipe     recipe {};
+    MaterialConfig      material = MaterialConfig::Basic();
+    SpawnBody           body      = SpawnBody::None;
+    DrawFlags           drawFlags = DrawFlags::None;
+    // Initial motion for SpawnBody::Dynamic bodies: the body is born
+    // moving, so callers never need pending-impulse bookkeeping.
+    Physics::DynamicMotion motion {};
+};
+static_assert(std::is_standard_layout_v<PrimitiveRecipeComponent> && std::is_trivially_copyable_v<PrimitiveRecipeComponent>);
 
 // Backwards-compatible alias for canonical `ZHLN::MeshStreams` defined in
 // <Zahlen/COM/GraphicsTypes.hpp>.

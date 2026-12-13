@@ -45,8 +45,7 @@ auto LoadSceneDocument(
     IEngine&                     engine,
     IAssetImporters&             importers,
     const std::filesystem::path& path,
-    Scene::InstantiateOptions    options,
-    ResourceScope*               fallbackResources
+    Scene::InstantiateOptions    options
 ) -> bool {
     const auto parsed = ReadSceneDocument(path);
     if (!parsed) {
@@ -61,17 +60,11 @@ auto LoadSceneDocument(
         return false;
     }
     engine.ClearScene();
-    if (fallbackResources != nullptr) {
-        fallbackResources->Reset();
-    }
     auto instance = Scene::Instantiate(engine, *parsed, importers, options);
     if (!instance) {
         engine.ClearScene();
         ZHLN::Log<ZHLN::LogSeverity::Error>("instantiate '{}': {}", path.string(), instance.error());
         return false;
-    }
-    if (fallbackResources != nullptr) {
-        *fallbackResources = std::move(instance->fallbackResources);
     }
     return true;
 }

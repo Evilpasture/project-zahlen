@@ -7,11 +7,8 @@
 // acquisitions must be bound to AssetResourceBindingComponent, while uncached
 // uploads/materials are tracked by the caller's ResourceScope.
 
-#include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ISceneResourceCache.hpp>
 #include <Zahlen/Render/GeometryPrimitives.hpp>
-#include <Zahlen/Render/MeshUpload.hpp>
-#include <Zahlen/Render/ResourceScope.hpp>
 
 namespace ZHLN::PrimitiveResources {
 
@@ -35,51 +32,28 @@ struct Acquired {
     return {};
 }
 
-// Uses ISceneResourceCache when supplied. Otherwise uploads fresh GPU resources
-// and records their ownership in `fallback`; callers must keep that scope alive
-// for as long as entities refer to the returned buffers/material.
+// Acquires through ISceneResourceCache, which the host composition
+// guarantees is registered. Resources are entity-bound via
+// AssetResourceBindingComponent by the caller.
 [[nodiscard]] inline auto Acquire(
-    IGraphicsDevice& graphics, ISceneResourceCache* cache, ResourceScope& fallback,
+    ISceneResourceCache& cache,
     const PrimitiveRecipe& recipe, const MaterialConfig& material, bool buildBLAS = false
 ) -> COM::Result<Acquired> {
-    if (cache != nullptr) {
-        PrimitiveRecipe effectiveRecipe = recipe;
-        effectiveRecipe.buildBLAS = effectiveRecipe.buildBLAS || buildBLAS;
-        const auto mesh = cache->AcquirePrimitive(effectiveRecipe);
-        if (!mesh.HasValue()) return mesh.Error();
-        const auto mat = cache->AcquireMaterial(material);
-        if (!mat.HasValue()) {
-            cache->ReleaseMesh(mesh.Value().key);
-            return mat.Error();
-        }
-        return Acquired {
-            .buffers = mesh.Value().buffers,
-            .material = mat.Value(),
-            .boundsRadius = mesh.Value().boundsRadius,
-            .meshKey = mesh.Value().key,
-            .cacheOwned = true,
-        };
+    PrimitiveRecipe effectiveRecipe = recipe;
+    effectiveRecipe.buildBLAS = effectiveRecipe.buildBLAS || buildBLAS;
+    const auto mesh = cache.AcquirePrimitive(effectiveRecipe);
+    if (!mesh.HasValue()) return mesh.Error();
+    const auto mat = cache.AcquireMaterial(material);
+    if (!mat.HasValue()) {
+        cache.ReleaseMesh(mesh.Value().key);
+        return mat.Error();
     }
-
-    auto geometry = BuildGeometry(recipe);
-    if (geometry.Empty()) return COM::Error::InvalidArgument;
-    const auto buffers = MeshUpload::Upload(
-        graphics,
-        MeshUpload::Streams::From(geometry.positions, geometry.indices, geometry.tangentFrames, geometry.surfaces),
-        {.buildBLAS = buildBLAS}
-    );
-    if (!buffers.HasValue()) return buffers.Error();
-    const auto createdMaterial = graphics.CreateMaterial(material);
-    if (!createdMaterial.HasValue()) {
-        MeshUpload::Destroy(graphics, buffers.Value());
-        return createdMaterial.Error();
-    }
-    fallback.Track(buffers.Value());
-    fallback.Track(createdMaterial.Value());
     return Acquired {
-        .buffers = buffers.Value(),
-        .material = createdMaterial.Value(),
-        .boundsRadius = geometry.BoundsRadius(),
+        .buffers = mesh.Value().buffers,
+        .material = mat.Value(),
+        .boundsRadius = mesh.Value().boundsRadius,
+        .meshKey = mesh.Value().key,
+        .cacheOwned = true,
     };
 }
 

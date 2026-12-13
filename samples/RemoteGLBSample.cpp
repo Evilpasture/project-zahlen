@@ -96,6 +96,7 @@
 #include <RemoteAsset/URLResolver.hpp>
 #include <Signal/CrashHandler.hpp>
 #include <Assets/AssetLibrary.hpp>
+#include <Assets/AssetServices.hpp>
 #include <Assets/SceneResourceCache.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
@@ -500,14 +501,14 @@ auto ImportSubject(
         ZHLN::Log(engine.Logger(), "'{}' is not a glTF this importer can read; the previous subject stays on screen.", virtualPath);
         return false;
     }
-    auto asset = ZHLN::GLTF::Upload(*ZHLN::Assets::EnsureAssetLibrary(engine), *engine.Graphics(), engine.Simulation(), *doc);
+    auto asset = ZHLN::GLTF::Upload(*engine.Services()->Query<ZHLN::IAssetLibrary>(), *engine.Graphics(), engine.Simulation(), *doc);
     if (!asset) {
         ZHLN::LoggerView{engine.Logger()}.Error("'{}' failed to upload; the previous subject stays on screen.", virtualPath);
         return false;
     }
     ClearSubject(engine, subject);
 
-    subject.instances = ZHLN::Assets::EnsureAssetLibrary(engine)->Instantiate(
+    subject.instances = engine.Services()->Query<ZHLN::IAssetLibrary>()->Instantiate(
         asset->hash,
         !doc->animations.empty() ? ZHLN::PrefabSpawnFlags::Animate : ZHLN::PrefabSpawnFlags::None
     );
@@ -517,7 +518,7 @@ auto ImportSubject(
 
     subject.boundsMin = FVec3(-1.0f, -1.0f, -1.0f);
     subject.boundsMax = FVec3(1.0f, 1.0f, 1.0f);
-    if (const auto b = ZHLN::Assets::EnsureAssetLibrary(engine)->GetPrefabBounds(asset->hash); b.HasValue() && b.Value().hasParts) { subject.boundsMin = b.Value().min; subject.boundsMax = b.Value().max; }
+    if (const auto b = engine.Services()->Query<ZHLN::IAssetLibrary>()->GetPrefabBounds(asset->hash); b.HasValue() && b.Value().hasParts) { subject.boundsMin = b.Value().min; subject.boundsMax = b.Value().max; }
     subject.center = (subject.boundsMin + subject.boundsMax) * 0.5f;
     subject.radius = std::max((subject.boundsMax - subject.boundsMin).Length() * 0.5f, 0.01f);
 
@@ -547,7 +548,6 @@ struct Studio {
     ZHLN::Entity fill {};
     ZHLN::Entity rim {};
     ZHLN::Entity floor {};
-    ZHLN::ResourceScope fallbackResources {};
     bool         floorOn  = true;
     bool         ssrOn    = true;
     bool         subjectOn = true;
@@ -643,11 +643,10 @@ void BuildStudio(ZHLN::IEngine& engine, Studio& studio, const Subject& subject) 
     //     gets white.
     //   * its own roughness and metallic are hardcoded (0.35 / 0.15) unless a
     //     material override arrives, which is what a finish this glossy needs.
-    studio.fallbackResources.Reset(*engine.Graphics());
     auto cacheRef = engine.Services()->Query<ZHLN::ISceneResourceCache>();
     auto* cache = cacheRef.Get();
     studio.floor = ZHLN::Samples::ComposePrimitive(
-        engine, cache, studio.fallbackResources,
+        engine, cache,
         ZHLN::PrimitiveRecipe::Plane(radius * kFloorExtent),
         ZHLN::Physics::Pose {.position = {static_cast<double>(center.x), static_cast<double>(subject.boundsMin.y), static_cast<double>(center.z)}},
         ZHLN::MaterialConfig {
@@ -1339,6 +1338,14 @@ auto main(int argc, char* argv[]) -> int {
     }
 
     auto engine = std::move(*engineRes);
+
+    // Raw-engine host: install the asset services explicitly and own them
+    // for the process lifetime (App does this automatically for App hosts).
+    auto assetServices = ZHLN::Assets::InstallAssetServices(*engine);
+    if (!assetServices) {
+        std::println(stderr, "Failed to install asset services.");
+        return EXIT_FAILURE;
+    }
 
     // The host owns the mounts and the formats. The engine caches what an
     // importer registers and never sees a path -- there is nothing to hand it.

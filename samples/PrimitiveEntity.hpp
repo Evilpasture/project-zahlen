@@ -10,14 +10,15 @@
 
 namespace ZHLN::Samples {
 
-// Entity composition only: resource acquisition is cache-backed when possible,
-// otherwise the caller's ResourceScope owns the uploaded buffers/material.
+// Entity composition only: resource acquisition goes through the scene
+// resource cache, which the host composition guarantees is registered.
 inline auto ComposePrimitive(
-    IEngine& engine, ISceneResourceCache* cache, ResourceScope& fallback,
+    IEngine& engine, ISceneResourceCache* cache,
     const PrimitiveRecipe& recipe, const Physics::Pose& pose,
     const MaterialConfig& material, DrawFlags flags = DrawFlags::None
 ) -> Entity {
-    const auto resources = PrimitiveResources::Acquire(*engine.Graphics(), cache, fallback, recipe, material, recipe.buildBLAS);
+    if (cache == nullptr) return {};
+    const auto resources = PrimitiveResources::Acquire(*cache, recipe, material, recipe.buildBLAS);
     if (!resources.HasValue()) return {};
     const Components::TransformComponent transform {
         .position = pose.position.Cast<float>(), .rotation = pose.rotation, .scale = pose.scale

@@ -361,22 +361,5 @@ auto CreateTextureCache(IEngine& engine) noexcept -> COM::Ref<ITextureCache> {
     return COM::Ref<ITextureCache>::Adopt(static_cast<ITextureCache*>(instance));
 }
 
-auto EnsureTextureCache(IEngine& engine) noexcept -> COM::Ref<ITextureCache> {
-    IServiceRegistry* services = engine.Services();
-    if (services == nullptr) {
-        return {};
-    }
-    if (auto existing = services->Query<ITextureCache>()) {
-        return existing;
-    }
-    auto created = CreateTextureCache(engine);
-    if (!created) {
-        return {};
-    }
-    if (const auto reg = services->Register<ITextureCache>(created.Get()); !reg.HasValue()) {
-        return {};
-    }
-    return created;
-}
 
 } // namespace ZHLN::Assets

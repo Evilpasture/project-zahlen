@@ -94,17 +94,6 @@ class SceneMirror {
     // Drives this client's own character parts from its controller.
     void UpdateLocalCharacterParts(IEngine& engine, SceneMirrorState& state, float dt);
 
-    // Releases any fallback GPU resources when running without ISceneResourceCache.
-    void ResetFallbackResources() noexcept {
-        _fallbackResources.Reset();
-        _resourceEngine = nullptr;
-        _resourceGeneration = 0;
-    }
-
-  private:
-    ResourceScope _fallbackResources {};
-    IEngine* _resourceEngine = nullptr;
-    uint64_t _resourceGeneration = 0;
 };
 
 } // namespace ZHLN::ProjectLight

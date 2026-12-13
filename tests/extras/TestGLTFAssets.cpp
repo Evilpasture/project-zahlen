@@ -7,6 +7,7 @@
 #include <Assets/AssetLibrary.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/Render/MeshUpload.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/Engine/Components.hpp>
@@ -29,7 +30,7 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
     if (!ExpectTrue(created.has_value()))
         return {};
     auto  engine = std::move(*created);
-    auto assetsRef = Assets::EnsureAssetLibrary(*engine); auto& assets = *assetsRef;
+    auto assetsRef = engine->Services()->Query<IAssetLibrary>(); auto& assets = *assetsRef;
     auto& gfx    = *engine->Graphics();
     auto& ecs    = *engine->Entities();
     auto  doc    = Fixture("recover.gltf");
@@ -293,7 +294,7 @@ struct GLTFAssetsSuite {
             if (!ExpectTrue(created.has_value()))
                 return {};
             auto engine   = std::move(*created);
-            auto assetsRef = Assets::EnsureAssetLibrary(*engine);
+            auto assetsRef = engine->Services()->Query<IAssetLibrary>();
             auto uploaded = GLTF::Upload(*assetsRef, *engine->Graphics(), engine->Simulation(), *doc, {.buildBLAS = false});
             if (!ExpectTrue(uploaded.has_value()))
                 return {};
@@ -315,7 +316,7 @@ struct GLTFAssetsSuite {
             if (!ExpectTrue(created.has_value()))
                 return {};
             auto                        engine = std::move(*created);
-            auto                        assetsRef = Assets::EnsureAssetLibrary(*engine);
+            auto                        assetsRef = engine->Services()->Query<IAssetLibrary>();
             auto&                       assets    = *assetsRef;
             Test::GraphicsRollbackProbe probe(*engine->Graphics());
             auto                        doc = Fixture("fixture-upload.gltf");

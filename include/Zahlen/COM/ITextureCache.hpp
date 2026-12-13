@@ -6,8 +6,8 @@
 // Flat COM service contract for string-keyed, refcounted GPU texture
 // deduplication. Lives outside src/ in plugins/Assets/ (co-hosted alongside
 // IAssetLibrary and ISceneResourceCache in zahlen_plugin_assets, or installed
-// in static hosts via Assets::EnsureTextureCache(engine)), keeping
-// IGraphicsDevice strictly handle-based and free of string keys.
+// by the host composition at startup), keeping IGraphicsDevice strictly
+// handle-based and free of string keys.
 //
 // Semantics:
 //   * Acquire* requires a non-empty `name`. Identical {name, format, extent,

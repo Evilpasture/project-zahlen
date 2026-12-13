@@ -12,6 +12,7 @@
 #include <Assets/AssetLibrary.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Math/Quat.hpp>
@@ -96,7 +97,7 @@ struct RenderAnimatedMeshTestSuite {
             // 3. Instantiate Prefab Directly From Embedded In-Memory Byte Stream
             auto decodedUzi = ZHLN::GLTF::Decode(kUziGlbData, "Uzi.glb");
             if (!decodedUzi) return std::unexpected(AnimatedMeshTestError::PrefabLoadFailed);
-            auto uploadedUzi = ZHLN::GLTF::Upload(*ZHLN::Assets::EnsureAssetLibrary(*engine), *engine->Graphics(), engine->Simulation(), *decodedUzi);
+            auto uploadedUzi = ZHLN::GLTF::Upload(*engine->Services()->Query<ZHLN::IAssetLibrary>(), *engine->Graphics(), engine->Simulation(), *decodedUzi);
             if (!uploadedUzi) return std::unexpected(AnimatedMeshTestError::PrefabLoadFailed);
             const auto spawned = ZHLN::Test::Scene::SpawnPrefab(*engine, uploadedUzi->hash, ZHLN::PrefabSpawnFlags::Animate);
             if (spawned.empty()) {

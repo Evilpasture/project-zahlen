@@ -24,6 +24,7 @@
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
@@ -138,7 +139,7 @@ struct GLTFSampleAssetsTestSuite {
                 return std::unexpected(SampleAssetsError::EngineInitFailed);
             }
             auto& rc = *engine->Graphics();
-            auto assetsRef = ZHLN::Assets::EnsureAssetLibrary(*engine); auto& assets = *assetsRef;
+            auto assetsRef = engine->Services()->Query<ZHLN::IAssetLibrary>(); auto& assets = *assetsRef;
             ZHLN::Test::Headless::DisableAA(*engine);
 
             // Fidelity import units: authored linear emission, full texture

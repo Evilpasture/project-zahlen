@@ -1739,26 +1739,5 @@ auto CreateSceneResourceCache(IEngine& engine) noexcept -> COM::Ref<ISceneResour
     return COM::Ref<ISceneResourceCache>::Adopt(raw);
 }
 
-auto EnsureSceneResourceCache(IEngine& engine) noexcept -> COM::Ref<ISceneResourceCache> {
-    IServiceRegistry* services = engine.Services();
-    if (services == nullptr) {
-        return {};
-    }
-    if (auto existing = services->Query<ISceneResourceCache>()) {
-        return existing;
-    }
-    auto created = CreateSceneResourceCache(engine);
-    if (!created) {
-        return {};
-    }
-    const auto reg = services->Register<ISceneResourceCache>(created.Get());
-    if (!reg.HasValue()) {
-        if (reg.Error() == ServiceRegistryError::AlreadyRegistered) {
-            return services->Query<ISceneResourceCache>();
-        }
-        return {};
-    }
-    return created;
-}
 
 } // namespace ZHLN::Assets

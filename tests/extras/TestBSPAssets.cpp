@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <BSP/StudioModelAssets.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <TestsFramework.hpp>
 #include "helpers/StudioFixture.hpp"
 #include "helpers/TestScene.hpp"
@@ -52,7 +53,7 @@ struct BSPAssetsSuite {
             auto created = Test::Scene::CreateHostEngine("COM Studio files");
             if (!ExpectTrue(created.has_value())) return {};
             auto  engine = std::move(created->engine);
-            auto assetsRef = Assets::EnsureAssetLibrary(*engine); auto& assets = *assetsRef;
+            auto assetsRef = engine->Services()->Query<IAssetLibrary>(); auto& assets = *assetsRef;
             auto& files  = *created->assets;
             auto& graphics = *engine->Graphics();
             SourceAssetDirectory directory;
@@ -105,7 +106,7 @@ struct BSPAssetsSuite {
             auto created = Test::Scene::CreateHostEngine("COM Source assets");
             if (!ExpectTrue(created.has_value())) return {};
             auto  engine = std::move(created->engine);
-            auto assetsRef = Assets::EnsureAssetLibrary(*engine); auto& assets = *assetsRef;
+            auto assetsRef = engine->Services()->Query<IAssetLibrary>(); auto& assets = *assetsRef;
             auto& files  = *created->assets;
             Test::GraphicsRollbackProbe graphics(*engine->Graphics());
             SourceAssetDirectory directory;

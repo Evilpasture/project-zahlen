@@ -79,15 +79,6 @@ struct EntitySpawnSlices {
     };
 }
 
-[[nodiscard]] auto SameMaterialConfig(const MaterialConfig& a, const MaterialConfig& b) noexcept -> bool {
-    return a.baseColor.x == b.baseColor.x && a.baseColor.y == b.baseColor.y && a.baseColor.z == b.baseColor.z &&
-           a.baseColor.w == b.baseColor.w && a.emissive.x == b.emissive.x && a.emissive.y == b.emissive.y &&
-           a.emissive.z == b.emissive.z && a.metallic == b.metallic && a.roughness == b.roughness &&
-           a.normalScale == b.normalScale && a.occlusionStrength == b.occlusionStrength &&
-           a.alphaCutoff == b.alphaCutoff && a.albedoMap == b.albedoMap && a.normalMap == b.normalMap &&
-           a.pbrMap == b.pbrMap && a.emissiveMap == b.emissiveMap && a.occlusionMap == b.occlusionMap &&
-           a.alphaMode == b.alphaMode && a.doubleSided == b.doubleSided && a.unlit == b.unlit;
-}
 
 auto NameEntity(IEntities& entities, ZHLN::Entity entity, std::string_view name) -> bool {
     if (name.empty() || entity == ZHLN::Entity {}) {
@@ -199,8 +190,9 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
     ISceneResourceCache* resourceCache
 ) -> std::expected<Instance, SceneError> {
     Instance instance;
-    if (engine != nullptr) instance.fallbackResources.Reset(*engine->Graphics());
-    else instance.fallbackResources.Reset(graphics);
+    if (resourceCache == nullptr) {
+        return std::unexpected(SceneError::EntityCreationFailed);
+    }
     instance.entities.reserve(description.entities.size());
     instance.lights.reserve(description.lights.size());
 
@@ -212,7 +204,6 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
         return std::unexpected(valid.error());
     bool       committed = false;
     MaterialID pendingCachedMaterial {};
-    std::vector<std::pair<MaterialConfig, MaterialID>> fallbackMaterials;
     ZHLN::Entity spawnedCamera {};
     defer rollback([&] {
         if (!committed) {
@@ -260,30 +251,12 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
             entity.shape != ShapeKind::Empty &&
             (entity.shape != ShapeKind::Prefab || HasSurfaceMaterialOverride(entity.material));
         if (needsMaterial) {
-            if (resourceCache != nullptr) {
-                const auto mat = resourceCache->AcquireMaterial(ToMaterialConfig(entity.material));
-                if (!mat.HasValue()) {
-                    return std::unexpected(SceneError::MaterialCreationFailed);
-                }
-                pendingCachedMaterial = mat.Value();
-                slices.material       = mat.Value();
-            } else {
-                const MaterialConfig config = ToMaterialConfig(entity.material);
-                const auto existing = std::find_if(fallbackMaterials.begin(), fallbackMaterials.end(), [&](const auto& entry) {
-                    return SameMaterialConfig(entry.first, config);
-                });
-                if (existing != fallbackMaterials.end()) {
-                    slices.material = existing->second;
-                } else {
-                    const auto mat = graphics.CreateMaterial(config);
-                    if (!mat.HasValue()) {
-                        return std::unexpected(SceneError::MaterialCreationFailed);
-                    }
-                    slices.material = mat.Value();
-                    fallbackMaterials.emplace_back(config, slices.material);
-                    instance.fallbackResources.Track(slices.material);
-                }
+            const auto mat = resourceCache->AcquireMaterial(ToMaterialConfig(entity.material));
+            if (!mat.HasValue()) {
+                return std::unexpected(SceneError::MaterialCreationFailed);
             }
+            pendingCachedMaterial = mat.Value();
+            slices.material       = mat.Value();
         }
 
         switch (entity.shape) {
@@ -313,37 +286,11 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
                         break;
                 }
                 recipe.buildBLAS = options.buildBLAS;
-                MeshBuffers buffers {};
-                AssetID meshKey {};
-                float cullRadius = 0.0f;
-                if (resourceCache != nullptr) {
-                    const auto acquired = resourceCache->AcquirePrimitive(recipe);
-                    if (!acquired.HasValue()) return std::unexpected(SceneError::EntityCreationFailed);
-                    buffers = acquired.Value().buffers;
-                    meshKey = acquired.Value().key;
-                    cullRadius = acquired.Value().boundsRadius;
-                } else {
-                    const auto geometry = [&]() {
-                        switch (recipe.kind) {
-                            case PrimitiveKind::Box: return GeometryPrimitives::MakeBox(recipe.halfExtents, recipe.color);
-                            case PrimitiveKind::Plane: return GeometryPrimitives::MakePlane(recipe.radius, recipe.color);
-                            case PrimitiveKind::Sphere: return GeometryPrimitives::MakeSphere(recipe.radius, recipe.color);
-                            case PrimitiveKind::Cylinder: return GeometryPrimitives::MakeCylinder(recipe.radius, recipe.height, recipe.color);
-                            case PrimitiveKind::Cone: return GeometryPrimitives::MakeCone(recipe.radius, recipe.height, recipe.color);
-                            case PrimitiveKind::Tetrahedron: return GeometryPrimitives::MakeTetrahedron(recipe.color);
-                        }
-                        return GeometryPrimitives::MeshData {};
-                    }();
-                    const auto uploaded = MeshUpload::Upload(
-                        graphics,
-                        MeshUpload::Streams::From(geometry.positions, geometry.indices, geometry.tangentFrames, geometry.surfaces),
-                        {.buildBLAS = options.buildBLAS}
-                    );
-                    if (!uploaded.HasValue()) return std::unexpected(SceneError::EntityCreationFailed);
-                    buffers = uploaded.Value();
-                    cullRadius = geometry.BoundsRadius();
-                    instance.fallbackResources.Track(buffers);
-                }
+                const auto acquired = resourceCache->AcquirePrimitive(recipe);
+                if (!acquired.HasValue()) return std::unexpected(SceneError::EntityCreationFailed);
+                const MeshBuffers buffers    = acquired.Value().buffers;
+                const AssetID     meshKey    = acquired.Value().key;
+                const float       cullRadius = acquired.Value().boundsRadius;
                 const MaterialConfig materialConfig = ToMaterialConfig(entity.material);
                 const auto matrix = ComposeTransform(slices.pose.position.Cast<float>(), slices.pose.rotation, slices.pose.scale);
                 const auto created = entities.Spawn(

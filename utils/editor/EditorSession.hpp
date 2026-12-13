@@ -70,7 +70,6 @@ class Session {
   private:
     auto                                               RefreshPrimitives(IEngine&) -> std::expected<void, SessionFailure>;
     std::unordered_map<uint64_t, Scene::Material>      _materials;
-    ResourceScope                                      _fallbackResources {};
     auto                                               Draw(IEngine&, HostUI&, float) -> std::expected<void, SessionFailure>;
     bool                                               _started   = false;
     bool                                               _buildBLAS = true, _saveDown = false, _escapeDown = false, _mouseDown = false;

@@ -55,7 +55,7 @@ struct EnvironmentImageTestSuite {
         auto missing_environment_is_not_loaded_implicitly() -> std::expected<void, ZHLN::Test::TestFailure> {
             auto engine = MakeHeadlessEngine();
             if (!engine) return {};
-            auto libraryRef = ZHLN::Assets::EnsureAssetLibrary(*engine);
+            auto libraryRef = engine->Services()->Query<ZHLN::IAssetLibrary>();
             auto& library   = *libraryRef;
             if (!ZHLN::Test::ExpectFalse(library.FindEnvironmentImage("environment.hdr").HasValue())) {
                 return std::unexpected(EnvironmentImageTestError::CacheFailed);
@@ -66,7 +66,7 @@ struct EnvironmentImageTestSuite {
         auto rejects_malformed_pixels_without_changing_cache() -> std::expected<void, ZHLN::Test::TestFailure> {
             auto engine = MakeHeadlessEngine();
             if (!engine) return {};
-            auto libraryRef = ZHLN::Assets::EnsureAssetLibrary(*engine);
+            auto libraryRef = engine->Services()->Query<ZHLN::IAssetLibrary>();
             auto& library   = *libraryRef;
             if (!CacheEnv(library, "lighting", Pixels(1.0f))) {
                 return std::unexpected(EnvironmentImageTestError::CacheFailed);
@@ -97,7 +97,7 @@ struct EnvironmentImageTestSuite {
         auto validates_prepared_sun_and_replacement() -> std::expected<void, ZHLN::Test::TestFailure> {
             auto engine = MakeHeadlessEngine();
             if (!engine) return {};
-            auto libraryRef = ZHLN::Assets::EnsureAssetLibrary(*engine);
+            auto libraryRef = engine->Services()->Query<ZHLN::IAssetLibrary>();
             auto& library   = *libraryRef;
             auto prepared = Pixels(2.0f);
             prepared.lightingRgba = Pixels(0.5f).rgba;
@@ -147,7 +147,13 @@ struct EnvironmentImageTestSuite {
             if (!ZHLN::Test::ExpectFalse(static_cast<bool>(engine->Services()->Query<ZHLN::IAssetLibrary>()))) {
                 return std::unexpected(EnvironmentImageTestError::InvalidRegistration);
             }
-            auto library = ZHLN::Assets::EnsureAssetLibrary(*engine);
+            // No host composition here: create and register explicitly.
+            auto createdLibrary = ZHLN::Assets::CreateAssetLibrary(*engine);
+            if (!ZHLN::Test::ExpectTrue(static_cast<bool>(createdLibrary)) ||
+                !ZHLN::Test::ExpectTrue(engine->Services()->Register<ZHLN::IAssetLibrary>(createdLibrary.Get()).HasValue())) {
+                return std::unexpected(EnvironmentImageTestError::CacheFailed);
+            }
+            auto library = engine->Services()->Query<ZHLN::IAssetLibrary>();
             if (!ZHLN::Test::ExpectTrue(static_cast<bool>(library)) ||
                 !ZHLN::Test::ExpectTrue(engine->Services()->Query<ZHLN::IAssetLibrary>().Get() == library.Get())) {
                 return std::unexpected(EnvironmentImageTestError::CacheFailed);

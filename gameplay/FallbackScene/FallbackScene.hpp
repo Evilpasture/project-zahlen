@@ -1,7 +1,6 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
-#include <Zahlen/Render/ResourceScope.hpp>
 #include <Scene/Scene.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
@@ -29,8 +28,6 @@ class DefaultPreset {
   private:
     bool              _active = false;
     COM::Ref<IEngine> _owner;
-    // Retained GPU handles when ISceneResourceCache is not mounted; destroyed before _owner.
-    ResourceScope     _fallbackResources;
     Entity            _emblem {};
     Entity                 _pointLight {};
     float                  _time       = 0;

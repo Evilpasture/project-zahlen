@@ -47,9 +47,16 @@ class Commands {
         return _buffer != nullptr ? _buffer->template Spawn<Ts...>(components...) : Entity {};
     }
     void Despawn(Entity entity) const noexcept { if (_buffer != nullptr) _buffer->Despawn(entity); }
+    // The transport Attach below can fail on raw bytes crossing a DLL
+    // boundary, but T here is a compile-time type: size, alignment and
+    // layout hash are consteval guarantees, so there is no layout error
+    // left to report. Discard the transport result here instead of
+    // making every system cast it away.
     template <FixedComponent T>
-    auto Attach(Entity entity, const T& component) const noexcept -> COM::Result<void> {
-        return _buffer != nullptr ? _buffer->template Attach<T>(entity, component) : COM::Error::InvalidArgument;
+    void Attach(Entity entity, const T& component) const noexcept {
+        if (_buffer != nullptr) {
+            (void)_buffer->template Attach<T>(entity, component);
+        }
     }
     template <FixedComponent T>
     void Detach(Entity entity) const noexcept { if (_buffer != nullptr) _buffer->template Detach<T>(entity); }

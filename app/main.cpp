@@ -30,11 +30,9 @@ struct GameLaunchConfig {
 struct SandboxGame {
     GameLaunchConfig&   launch;
     ZHLN::Entity        lamp {};
-    ZHLN::ResourceScope fallbackResources {};
     float               elapsed = 0.0f;
 
     void Start(ZHLN::IEngine& engine) {
-        fallbackResources.Reset(*engine.Graphics());
         auto&      reg     = *engine.Entities();
         const auto cameras = reg.EntitiesWith<ZHLN::Components::CameraComponent>();
         if (!cameras.empty()) {
@@ -51,7 +49,7 @@ struct SandboxGame {
         gfx.environment.skyHorizon      = {0.40f, 0.55f, 0.72f, 1.0f};
         engine.Graphics()->ApplySettings(gfx);
 
-        (void) ZHLN::SpawnPlane(engine, fallbackResources, 30.0f, {}, ZHLN::MaterialConfig::Basic(ZHLN::FVec4 {0.25f, 0.29f, 0.34f, 1.0f}));
+        ZHLN::SpawnPlane(engine, 30.0f, {}, ZHLN::MaterialConfig::Basic(ZHLN::FVec4 {0.25f, 0.29f, 0.34f, 1.0f}));
 
         const uint32_t seed   = launch.seed;
         uint32_t       random = seed;
@@ -64,8 +62,8 @@ struct SandboxGame {
             const float x      = (static_cast<float>(i % 8) - 2.0f) * 1.65f + (seed ? jitter() : 0.0f);
             const float z      = static_cast<float>(i / 8) * 1.65f + (seed ? jitter() : 0.0f);
             const float stripe = static_cast<float>(i % 5);
-            (void) ZHLN::SpawnBox(
-                engine, fallbackResources, boxRecipe.halfExtents, ZHLN::Physics::Pose {.position = {x, 2.5f + stripe * 0.35f, z}},
+            ZHLN::SpawnBox(
+                engine, boxRecipe.halfExtents, ZHLN::Physics::Pose {.position = {static_cast<double>(x), 2.5 + static_cast<double>(stripe) * 0.35, static_cast<double>(z)}},
                 ZHLN::MaterialConfig::Basic(FVec4 {0.35f + stripe * 0.10f, 0.6f, 0.9f - stripe * 0.10f, 1.0f}), ZHLN::SpawnBody::Dynamic
             );
         }
@@ -127,15 +125,13 @@ struct SandboxGame {
         const float        yaw     = cam.yaw.ToRadians().value;
         const float        pitch   = cam.pitch.ToRadians().value;
         const FVec3        forward = FVec3 {std::cos(yaw) * std::cos(pitch), std::sin(pitch), std::sin(yaw) * std::cos(pitch)}.Normalized();
-        const ZHLN::Entity cube    = ZHLN::SpawnBox(
-            engine, fallbackResources, FVec3 {0.30f, 0.30f, 0.30f}, ZHLN::Physics::Pose {.position = (cam.position + forward * 2.0f).Cast<double>()},
-            ZHLN::MaterialConfig::Basic(FVec4 {1.0f, 0.75f, 0.28f, 1.0f}), ZHLN::SpawnBody::Dynamic
+        // Deferred spawning: the cube is born moving via DynamicMotion,
+        // so there is no pending-impulse bookkeeping to keep.
+        ZHLN::SpawnBox(
+            engine, FVec3 {0.30f, 0.30f, 0.30f}, ZHLN::Physics::Pose {.position = (cam.position + forward * 2.0f).Cast<double>()},
+            ZHLN::MaterialConfig::Basic(FVec4 {1.0f, 0.75f, 0.28f, 1.0f}), ZHLN::SpawnBody::Dynamic,
+            ZHLN::Physics::DynamicMotion {.velocity = forward * 12.0f}
         );
-        if (cube.IsValid()) {
-            if (const auto* body = reg.Get<ZHLN::Components::DynamicBodyComponent>(cube)) {
-                engine.Simulation()->AddImpulse(body->bodyID, forward * 12.0f);
-            }
-        }
         if (engine.Audio()->Initialized()) {
             engine.Audio()->PostEvent(
                 ZHLN::AudioEvent {
@@ -149,7 +145,6 @@ struct SandboxGame {
     }
 
     void Stop(ZHLN::IEngine&) {
-        fallbackResources.Reset();
         lamp = ZHLN::Entity {};
     }
 };

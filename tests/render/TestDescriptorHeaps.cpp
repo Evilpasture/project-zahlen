@@ -21,6 +21,7 @@
 #include "helpers/TargetCameraFixture.hpp"
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Render/CapturedFrame.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
@@ -272,7 +273,7 @@ struct DescriptorHeapsSuite {
                 return std::unexpected(DescriptorHeapsTestError::EngineInitFailed);
             }
 
-            auto texCache = ZHLN::Assets::EnsureTextureCache(*engine);
+            auto texCache = engine->Services()->Query<ZHLN::ITextureCache>();
             if (!ZHLN::Test::ExpectTrue(static_cast<bool>(texCache))) {
                 return std::unexpected(DescriptorHeapsTestError::TextureCreationFailed);
             }
@@ -346,7 +347,7 @@ struct DescriptorHeapsSuite {
             ZHLN::Test::ExpectTrue(callback != ZHLN::SystemTextures::Black && callback != ZHLN::SystemTextures::White &&
                                    callback != ZHLN::SystemTextures::FlatNormal);
 
-            auto texCache = ZHLN::Assets::EnsureTextureCache(*engine);
+            auto texCache = engine->Services()->Query<ZHLN::ITextureCache>();
             if (!ZHLN::Test::ExpectTrue(static_cast<bool>(texCache))) {
                 return std::unexpected(DescriptorHeapsTestError::TextureCreationFailed);
             }

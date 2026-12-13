@@ -13,7 +13,7 @@
 // Lifetime: the returned IAssetLibrary borrows `engine` (no strong reference
 // back to IEngine, so registering it in engine.Services() never forms a cycle).
 // Drop or ClearCache() any standalone reference before destroying `engine`.
-// Libraries registered via EnsureAssetLibrary() or zahlen_plugin_assets are
+// Libraries registered by the host composition (App) or zahlen_plugin_assets are
 // released automatically by IServiceRegistry::ClearServices() inside ~Engine()
 // while Graphics(), Simulation(), and Entities() are still alive.
 
@@ -29,6 +29,5 @@ namespace ZHLN::Assets {
 // Queries `engine.Services()` for an existing COM::IAssetLibrary; if none is
 // registered, creates one, registers it on `engine.Services()`, and returns it.
 // Returns an empty Ref if allocation or service registration fails.
-[[nodiscard]] auto EnsureAssetLibrary(IEngine& engine) noexcept -> COM::Ref<IAssetLibrary>;
 
 } // namespace ZHLN::Assets

@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "helpers/TestScene.hpp"
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <BSP/BSPAssets.hpp>
 #include <TestsFramework.hpp>
 #include <Assets/AssetLibrary.hpp>
@@ -234,7 +235,7 @@ struct BSPWorldAssetsSuite {
             if (!ExpectTrue(created.has_value()))
                 return {};
             auto                        engine  = std::move(created->engine);
-            auto                        assetsRef = Assets::EnsureAssetLibrary(*engine);
+            auto                        assetsRef = engine->Services()->Query<IAssetLibrary>();
             auto&                       assets    = *assetsRef;
             auto&                       files   = *created->assets;
             Test::GraphicsRollbackProbe graphics(*engine->Graphics());

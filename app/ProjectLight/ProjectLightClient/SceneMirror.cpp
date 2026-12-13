@@ -207,7 +207,6 @@ void SpawnOrUpdatePartEntity(
     SceneMirrorState& state,
     ReplicatedObject& object,
     ISceneResourceCache* cache,
-    ResourceScope& fallbackResources,
     bool forceRebuild
 ) {
     auto& entities = *engine.Entities();
@@ -263,13 +262,7 @@ void SpawnOrUpdatePartEntity(
                     matOverride = MaterialID {};
                 }
             } else {
-                const auto fallback = engine.Graphics()->CreateMaterial(MaterialConfig::Basic());
-                if (fallback.HasValue()) {
-                    matOverride = fallback.Value();
-                    fallbackResources.Track(matOverride);
-                } else {
-                    matOverride = MaterialID {};
-                }
+                matOverride = MaterialID {};
             }
         }
 
@@ -294,15 +287,6 @@ void SpawnOrUpdatePartEntity(
                 buffers = acquired.Value().buffers;
                 meshKey = acquired.Value().key;
                 cullRadius = acquired.Value().boundsRadius;
-            }
-        } else {
-            auto geometry = PrimitiveResources::BuildGeometry(recipe);
-            const auto uploaded = MeshUpload::Upload(
-                *engine.Graphics(), MeshUpload::Streams::From(geometry.positions, geometry.indices, geometry.tangentFrames, geometry.surfaces));
-            if (uploaded.HasValue()) {
-                buffers = uploaded.Value();
-                cullRadius = geometry.BoundsRadius();
-                fallbackResources.Track(buffers);
             }
         }
         if (!buffers.Valid() || !matOverride.IsValid()) {
@@ -666,16 +650,6 @@ void SceneMirror::SyncSceneEntities(IEngine& engine, SceneMirrorState& state) {
         }
         if (object.hasPhysicsSample) object.transformDirty = true;
     }
-    if (_resourceEngine != &engine) {
-        _fallbackResources.Reset(*engine.Graphics());
-        _resourceEngine = &engine;
-        _resourceGeneration = engine.Graphics()->DeviceGeneration();
-    }
-    const bool generationChanged = _resourceGeneration != engine.Graphics()->DeviceGeneration();
-    if (generationChanged) {
-        (void)_fallbackResources.SyncGeneration();
-        _resourceGeneration = engine.Graphics()->DeviceGeneration();
-    }
     auto cacheRef = engine.Services()->Query<ISceneResourceCache>();
     auto* cache = cacheRef.Get();
     if (cache != nullptr) (void)cache->SyncDevice();
@@ -683,7 +657,7 @@ void SceneMirror::SyncSceneEntities(IEngine& engine, SceneMirrorState& state) {
         (void)uid;
         if (object.removalPending) continue;
         if (IsPartClass(object.className)) {
-            SpawnOrUpdatePartEntity(engine, state, object, cache, _fallbackResources, generationChanged);
+            SpawnOrUpdatePartEntity(engine, state, object, cache, false);
         } else if (IsLightClass(object.className)) {
             SpawnOrUpdateLightEntity(engine, state, object);
         }

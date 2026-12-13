@@ -114,7 +114,6 @@ auto DefaultPreset::IsActive() const noexcept -> bool {
 }
 
 void DefaultPreset::ClearFallback() noexcept {
-    _fallbackResources.Reset();
     _active     = false;
     _owner      = {};
     _emblem     = Entity {};
@@ -151,7 +150,6 @@ void DefaultPreset::BuildFallbackScene(IEngine& engine, IAssetImporters& importe
         // nothing.
         ZHLN::Log(engine.Logger(), "fallback scene rejected: {}", instance.error());
     } else {
-        _fallbackResources = std::move(instance->fallbackResources);
         if (instance->entities.size() > kEmblemIndex) {
             _emblem = instance->entities[kEmblemIndex];
         }

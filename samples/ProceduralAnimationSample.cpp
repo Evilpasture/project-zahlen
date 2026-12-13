@@ -13,6 +13,7 @@
 #include <Terrain/TerrainGeometry.hpp>
 #include <Terrain/Terrain.hpp>
 #include <Assets/AssetLibrary.hpp>
+#include <Assets/AssetServices.hpp>
 #include <Assets/SceneResourceCache.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
@@ -332,7 +333,7 @@ void SetFirstPersonMode(ZHLN::IEngine& engine, ZHLN::Entity player, FirstPersonV
     return end != value ? parsed : fallback;
 }
 
-auto BuildProceduralArena(ZHLN::IEngine& engine, ZHLN::Terrain::System& terrain, ZHLN::ResourceScope& fallbackResources) -> void {
+auto BuildProceduralArena(ZHLN::IEngine& engine, ZHLN::Terrain::System& terrain) -> void {
     auto& entities = *engine.Entities();
 
     ZHLN::GraphicsSettings gfx      = engine.Graphics()->Settings();
@@ -346,14 +347,13 @@ auto BuildProceduralArena(ZHLN::IEngine& engine, ZHLN::Terrain::System& terrain,
         (void)terrain.Create(std::move(*geom), {.position = {0.0f, 0.0f, 0.0f}, .roughness = 0.80f, .createPhysics = true});
     }
 
-    // Geometry/material acquisition uses the public cache when available and
-    // caller-owned ResourceScope uploads otherwise.
-    (void)ZHLN::Assets::EnsureSceneResourceCache(engine);
+    // Geometry/material acquisition uses the guaranteed scene cache.
+
     auto cacheRef = engine.Services()->Query<ZHLN::ISceneResourceCache>();
     auto* cache = cacheRef.Get();
     const auto addStatic = [&](const ZHLN::PrimitiveRecipe& recipe, ZHLN::Physics::Pose pose,
                                const ZHLN::MaterialConfig& material) {
-        const auto entity = ZHLN::Samples::ComposePrimitive(engine, cache, fallbackResources, recipe, pose, material);
+        const auto entity = ZHLN::Samples::ComposePrimitive(engine, cache, recipe, pose, material);
         if (!entity.IsValid()) return;
         const auto body = engine.Simulation()->CreateStaticBody(ZHLN::Physics::Box {recipe.halfExtents}, pose);
         if (!body.HasValue() || !entities.Attach(entity, ZHLN::Components::StaticBodyComponent {.bodyID = body.Value()})) {
@@ -426,7 +426,7 @@ void SetHandgunVisibility(ZHLN::IEntities& entities, ZHLN::Entity handgunRoot, b
     }
 }
 
-auto CreateTestHandgun(ZHLN::IEngine& engine, ZHLN::Entity player, float itemScale, ZHLN::ResourceScope& fallbackResources) -> ZHLN::Entity {
+auto CreateTestHandgun(ZHLN::IEngine& engine, ZHLN::Entity player, float itemScale) -> ZHLN::Entity {
     auto&              entities = *engine.Entities();
     const float        scale    = std::clamp(itemScale, 0.10f, 4.0f);
     const ZHLN::Entity handgun  = entities.Spawn(
@@ -434,13 +434,13 @@ auto CreateTestHandgun(ZHLN::IEngine& engine, ZHLN::Entity player, float itemSca
         ZHLN::Components::WorldTransformComponent {}, ZHLN::Components::HierarchyComponent {.parent = player}
     );
 
-    (void)ZHLN::Assets::EnsureSceneResourceCache(engine);
+
     auto cacheRef = engine.Services()->Query<ZHLN::ISceneResourceCache>();
     auto* cache = cacheRef.Get();
     auto addPart = [&](std::string_view name, FVec3 halfExtents, FVec3 localPosition, Quat localRotation, FVec4 color,
                        float metallic) {
         const ZHLN::Entity part = ZHLN::Samples::ComposePrimitive(
-            engine, cache, fallbackResources, ZHLN::PrimitiveRecipe::Box(FVec3 {halfExtents} * scale), {},
+            engine, cache, ZHLN::PrimitiveRecipe::Box(FVec3 {halfExtents} * scale), {},
             ZHLN::MaterialConfig {
                 .baseColor = {color.x, color.y, color.z, color.w},
                 .metallic  = metallic,
@@ -604,7 +604,7 @@ auto AttachCharacterRig(
         // can emit one root, one entity per part, and at most one emissive VPL
         // per part. Size the output dynamically: InstantiatePrefab returns the
         // total number spawned even when the caller's output span is smaller.
-        const std::vector<ZHLN::Entity> parts = ZHLN::Assets::EnsureAssetLibrary(engine)->Instantiate(
+        const std::vector<ZHLN::Entity> parts = engine.Services()->Query<ZHLN::IAssetLibrary>()->Instantiate(
             prefabHash.raw,
             ZHLN::Physics::Pose {.position = {0.0, 1.20, 0.0}},
             ZHLN::PrefabSpawnFlags::Animate
@@ -685,6 +685,14 @@ auto main(int argc, char* argv[]) -> int {
 
     auto engine = std::move(*engineRes);
 
+    // Raw-engine host: install the asset services explicitly and own them
+    // for the process lifetime (App does this automatically for App hosts).
+    auto assetServices = ZHLN::Assets::InstallAssetServices(*engine);
+    if (!assetServices) {
+        std::println(stderr, "Failed to install asset services.");
+        return EXIT_FAILURE;
+    }
+
     // The host owns the mounts and the formats. The engine caches what an
     // importer registers and never sees a path -- there is nothing to hand it.
     auto hostAssets = ZHLN::Host::HostAssets::Create();
@@ -697,10 +705,9 @@ auto main(int argc, char* argv[]) -> int {
         engine->WindowHost()->FocusWindow(engine->WindowHost()->PrimaryWindow());
     }
 
-    ZHLN::ResourceScope primitiveResources(*engine->Graphics());
     ZHLN::Terrain::System terrain;
     terrain.Start(*engine);
-    BuildProceduralArena(*engine, terrain, primitiveResources);
+    BuildProceduralArena(*engine, terrain);
 
     const char*            rigOverride = std::getenv("ZHLN_PROCEDURAL_RIG");
     const std::string_view rigPath     = rigOverride != nullptr && rigOverride[0] != '\0' ? std::string_view(rigOverride) :
@@ -728,10 +735,10 @@ auto main(int argc, char* argv[]) -> int {
     if (auto decoded = ZHLN::GLTF::Read(files, rigVirtualPath)) {
         for (const auto& warning : decoded->warnings)
             ZHLN::Log<ZHLN::LogSeverity::Warning>("glTF: {}", warning);
-        if (auto uploaded = ZHLN::GLTF::Upload(*ZHLN::Assets::EnsureAssetLibrary(*engine), *engine->Graphics(), engine->Simulation(), *decoded)) {
+        if (auto uploaded = ZHLN::GLTF::Upload(*engine->Services()->Query<ZHLN::IAssetLibrary>(), *engine->Graphics(), engine->Simulation(), *decoded)) {
             prefabDoc   = std::move(*decoded);
             prefabAsset = std::move(*uploaded);
-            rigInfo     = ZHLN::Animation::LoadPrefabRig(*ZHLN::Assets::EnsureAssetLibrary(*engine), ZHLN::AssetID {prefabAsset.hash});
+            rigInfo     = ZHLN::Animation::LoadPrefabRig(*engine->Services()->Query<ZHLN::IAssetLibrary>(), ZHLN::AssetID {prefabAsset.hash});
         }
     }
 
@@ -778,7 +785,7 @@ auto main(int argc, char* argv[]) -> int {
         characterLayer.Stop(*engine);
         return EXIT_FAILURE;
     }
-    const ZHLN::Entity handgun    = CreateTestHandgun(*engine, player, handgunScale, primitiveResources);
+    const ZHLN::Entity handgun    = CreateTestHandgun(*engine, player, handgunScale);
 
     FirstPersonViewState viewState;
     viewState.eyeUpOffset      = std::clamp(characterHeight * 0.045f, 0.04f, 0.11f);

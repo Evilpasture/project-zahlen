@@ -157,35 +157,35 @@ struct BuiltinHostOptions {
 // App just owns one so that a host written against the application facade never
 // has to hold a second copy of the same mounts and the same registry.
 
-struct App::AssetContext {
+struct App::AssetContextImpl {
     COM::Ref<Host::HostAssets> assets;
 };
 
-auto App::EnsureAssetContext() const noexcept -> AssetContext* {
+auto App::AssetContext() const noexcept -> AssetContextImpl* {
     if (_assets != nullptr) {
         return _assets->assets ? _assets.get() : nullptr;
     }
     // Remembered either way: a failed creation must not be retried on every
     // Files()/Importers() call, and Run() reports it as the run's error
     // through the null context it then observes.
-    auto context = std::make_shared<AssetContext>();
+    auto context = std::make_shared<AssetContextImpl>();
     context->assets = Host::HostAssets::Create();
     _assets = std::move(context);
     return _assets->assets ? _assets.get() : nullptr;
 }
 
 auto App::Files() const noexcept -> IAssetFileProvider* {
-    const auto* context = EnsureAssetContext();
+    const auto* context = AssetContext();
     return context != nullptr ? context->assets->Files() : nullptr;
 }
 
 auto App::Importers() const noexcept -> IAssetImporters* {
-    const auto* context = EnsureAssetContext();
+    const auto* context = AssetContext();
     return context != nullptr ? context->assets->Importers() : nullptr;
 }
 
 auto App::MountPak(std::string_view pakPath) -> App& {
-    const auto* context = EnsureAssetContext();
+    const auto* context = AssetContext();
     if (context == nullptr) {
         return *this;
     }
@@ -200,7 +200,7 @@ auto App::MountPak(std::string_view pakPath) -> App& {
 }
 
 auto App::MountDirectory(std::string_view hostPath, std::string_view virtualPrefix, bool caseInsensitive) -> App& {
-    const auto* context = EnsureAssetContext();
+    const auto* context = AssetContext();
     if (context == nullptr) {
         return *this;
     }
@@ -212,7 +212,7 @@ auto App::MountDirectory(std::string_view hostPath, std::string_view virtualPref
 }
 
 auto App::LoadPrefab(IEngine& engine, std::string_view virtualPath) -> std::expected<uint64_t, AppFailure> {
-    const auto* context = EnsureAssetContext();
+    const auto* context = AssetContext();
     if (context == nullptr) {
         return std::unexpected(AppFailure(AppError::AssetContextFailed));
     }
@@ -485,7 +485,7 @@ auto App::RunConfigured(
     // plugins install themselves into. Created on first use here (if the host
     // never mounted anything) and registered onto engine->Services() once the
     // engine is created, before any installer or layer OnStart runs.
-    const auto* assetContext = EnsureAssetContext();
+    const auto* assetContext = AssetContext();
     if (assetContext == nullptr) {
         closePluginLibraries();
         return std::unexpected(AppFailure(AppError::AssetContextFailed));
@@ -854,6 +854,41 @@ auto App::RunConfigured(
             engine   = {};
             closePluginLibraries();
             return std::unexpected(AppFailure(AppError::AssetContextFailed));
+        }
+    }
+
+
+    // Runtime-required asset services, without baking zahlen_assets into
+    // this binary: unless the host explicitly requested an assets plugin
+    // (LoadPlugin / --plugin), load the stock assets plugin now. Spawning
+    // is deferred (PrimitiveRecipeComponent intents), so it does not
+    // matter that this layer starts after user layers: intents spawned
+    // earlier resolve as soon as the plugin's resolution system runs.
+    // A custom asset plugin the host asked for stays in charge instead.
+    {
+        const auto assetsRequested = [&] {
+            for (const auto& entry: _entries) {
+                if (entry.isPlugin &&
+                    (entry.plugin.spec == "assets" || entry.plugin.spec.find("plugin_assets") != std::string::npos)) {
+                    return true;
+                }
+            }
+            for (const auto& name: cliPlugins) {
+                if (name == "assets" || name.find("plugin_assets") != std::string::npos) {
+                    return true;
+                }
+            }
+            return false;
+        }();
+        if (!assetsRequested && engine->Services() != nullptr &&
+            !engine->Services()->Query<IAssetLibrary>()) {
+            PluginRequest req {.spec = "assets", .required = false};
+            std::vector<LayerSlot> assetSlots;
+            auto loaded = instantiatePlugin(req, {}, assetSlots);
+            if (loaded && *loaded && !assetSlots.empty()) {
+                layers.insert(layers.begin(), std::move(assetSlots.front()));
+                loadedNames.insert("assets");
+            }
         }
     }
 

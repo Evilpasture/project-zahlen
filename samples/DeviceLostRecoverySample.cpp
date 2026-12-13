@@ -3,6 +3,9 @@
 
 // Exercises synchronous graphics device recreation and device-lost callback recovery over COM.
 
+#include <Assets/AssetLibrary.hpp>
+#include <Assets/AssetServices.hpp>
+#include <Assets/SceneResourceCache.hpp>
 #include <print>
 #include <cstdio>
 #include <Signal/CrashHandler.hpp>
@@ -96,10 +99,9 @@ void ClearArena(ZHLN::IEngine& engine, std::span<const ZHLN::Entity> entities) {
 }
 
 [[nodiscard]] auto BuildArena(
-    ZHLN::IEngine& engine, ZHLN::ResourceScope& fallbackResources, std::span<const ZHLN::Entity> previous = {}
+    ZHLN::IEngine& engine, std::span<const ZHLN::Entity> previous = {}
 ) -> std::vector<ZHLN::Entity> {
     ClearArena(engine, previous);
-    fallbackResources.Reset(*engine.Graphics());
     auto cacheRef = engine.Services()->Query<ZHLN::ISceneResourceCache>();
     auto* cache = cacheRef.Get();
     std::vector<ZHLN::Entity> entities;
@@ -112,14 +114,13 @@ void ClearArena(ZHLN::IEngine& engine, std::span<const ZHLN::Entity> entities) {
     gfx.environment.skyGround       = kSkyGround;
     engine.Graphics()->ApplySettings(gfx);
 
-    // Geometry and materials are acquired from the optional scene cache or
-    // uploaded directly into this layer's generation-aware ResourceScope.
+    // Geometry and materials are acquired from the guaranteed scene cache.
     const auto pushSpawned = [&entities](ZHLN::Entity entity) {
         if (entity.IsValid()) entities.push_back(entity);
     };
     const auto addStatic = [&](const ZHLN::PrimitiveRecipe& recipe, ZHLN::Physics::Pose pose,
                                const ZHLN::MaterialConfig& material, const auto& shape) {
-        const auto entity = ZHLN::Samples::ComposePrimitive(engine, cache, fallbackResources, recipe, pose, material);
+        const auto entity = ZHLN::Samples::ComposePrimitive(engine, cache, recipe, pose, material);
         if (!entity.IsValid()) return ZHLN::Entity {};
         const auto body = engine.Simulation()->CreateStaticBody(shape, pose);
         if (!body.HasValue() || !ents.Attach(entity, ZHLN::Components::StaticBodyComponent {.bodyID = body.Value()})) {
@@ -162,7 +163,6 @@ void ClearArena(ZHLN::IEngine& engine, std::span<const ZHLN::Entity> entities) {
 
 struct RecoveryContext {
     ZHLN::IEngine*            engine     = nullptr;
-    ZHLN::ResourceScope       fallbackResources {};
     std::vector<ZHLN::Entity> arena      = {};
     uint32_t                  recoveries = 0;
     bool                      rebuildDue = false;
@@ -279,6 +279,14 @@ auto main(int argc, char* argv[]) -> int {
 
     auto engine = std::move(*engineRes);
 
+    // Raw-engine host: install the asset services explicitly and own them
+    // for the process lifetime (App does this automatically for App hosts).
+    auto assetServices = ZHLN::Assets::InstallAssetServices(*engine);
+    if (!assetServices) {
+        std::println(stderr, "Failed to install asset services.");
+        return EXIT_FAILURE;
+    }
+
     // The host owns the mounts and the formats. The engine caches what an
     // importer registers and never sees a path -- there is nothing to hand it.
     auto hostAssets = ZHLN::Host::HostAssets::Create();
@@ -304,7 +312,7 @@ auto main(int argc, char* argv[]) -> int {
     }
 
     RecoveryContext ctx {.engine = engine.Get()};
-    ctx.arena = BuildArena(*engine, ctx.fallbackResources);
+    ctx.arena = BuildArena(*engine);
     uint64_t callbackToken = 0;
     if (const auto reg = engine->Graphics()->AddDeviceLostCallback(&OnDeviceLost, &ctx); reg.HasValue()) {
         callbackToken = reg.Value();
@@ -356,7 +364,7 @@ auto main(int argc, char* argv[]) -> int {
                 ZHLN::Log(engine->Logger(), "Device-lost callback #{} (gen={}). Recovered arena in place via ISceneResourceCache.", ctx.recoveries, engine->Graphics()->DeviceGeneration());
             } else {
                 ZHLN::Log(engine->Logger(), "Device-lost callback #{} (gen={}). Re-uploading arena.", ctx.recoveries, engine->Graphics()->DeviceGeneration());
-                ctx.arena = BuildArena(*engine, ctx.fallbackResources, ctx.arena);
+                ctx.arena = BuildArena(*engine, ctx.arena);
             }
         }
 
@@ -366,7 +374,6 @@ auto main(int argc, char* argv[]) -> int {
         const auto result = engine->Tick(dt);
         if (!result.HasValue()) {
             ZHLN::LoggerView{engine->Logger()}.Error("frame failed: {}", result.Error());
-            ctx.fallbackResources.Reset();
             if (freecam.layer) {
                 freecam.layer->OnStop(engine.Get());
                 freecam.layer = {};
@@ -380,7 +387,6 @@ auto main(int argc, char* argv[]) -> int {
         }
     }
 
-    ctx.fallbackResources.Reset();
     if (freecam.layer) {
         freecam.layer->OnStop(engine.Get());
         freecam.layer = {};

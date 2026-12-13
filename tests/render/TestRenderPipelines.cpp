@@ -8,6 +8,7 @@
 #include <Zahlen/COM/AssetTypes.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
@@ -196,7 +197,7 @@ struct RenderPipelinesTestSuite {
                 return {};
             }
             auto&      rc     = *engine->Graphics();
-            auto       assetsRef = ZHLN::Assets::EnsureAssetLibrary(*engine);
+            auto       assetsRef = engine->Services()->Query<ZHLN::IAssetLibrary>();
             auto&      assets    = *assetsRef;
             const auto mesh   = ZHLN::Test::Scene::MakePlaneMesh(rc, 1.0f);
             if (!ZHLN::Test::ExpectTrue(mesh.Valid())) {

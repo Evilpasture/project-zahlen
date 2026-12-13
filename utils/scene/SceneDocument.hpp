@@ -22,11 +22,8 @@ enum class SceneDocumentError : uint8_t {
 [[nodiscard]] auto ReadSceneDocument(const std::filesystem::path&) -> std::expected<Scene::Document, SceneDocumentError>;
 // Explicit replacement convenience. Assets must already be host-prepared, and
 // `importers` is the host registry that prepares them: a prefab the document
-// names is loaded through it, never through the engine. Hosts running without
-// ISceneResourceCache should pass `fallbackResources` to keep owned fallback
-// GPU handles alive for the scene's lifetime.
+// names is loaded through it, never through the engine.
 [[nodiscard]] auto LoadSceneDocument(
-    IEngine&, IAssetImporters&, const std::filesystem::path&, Scene::InstantiateOptions options = {},
-    ResourceScope* fallbackResources = nullptr
+    IEngine&, IAssetImporters&, const std::filesystem::path&, Scene::InstantiateOptions options = {}
 ) -> bool;
 }

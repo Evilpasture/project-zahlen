@@ -27,10 +27,13 @@
 #include <Scene/Scene.hpp>
 #include <Signal/CrashHandler.hpp>
 #include <Assets/AssetLibrary.hpp>
+#include <Assets/AssetServices.hpp>
+#include <Assets/SceneResourceCache.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
@@ -859,7 +862,7 @@ auto AttachCharacterRig(
         // can emit one root, one entity per part, and at most one emissive VPL
         // per part. Size the output dynamically: InstantiatePrefab returns the
         // total number spawned even when the caller's output span is smaller.
-        const std::vector<ZHLN::Entity> parts = ZHLN::Assets::EnsureAssetLibrary(engine)->Instantiate(prefabHash, ZHLN::PrefabSpawnFlags::Animate);
+        const std::vector<ZHLN::Entity> parts = engine.Services()->Query<ZHLN::IAssetLibrary>()->Instantiate(prefabHash, ZHLN::PrefabSpawnFlags::Animate);
         const auto writtenCount = static_cast<uint32_t>(parts.size());
 
         // Re-parent every returned visual mesh part directly under the player
@@ -1320,6 +1323,14 @@ auto main(int argc, char* argv[]) -> int {
 
     auto engine = std::move(*engineRes);
 
+    // Raw-engine host: install the asset services explicitly and own them
+    // for the process lifetime (App does this automatically for App hosts).
+    auto assetServices = ZHLN::Assets::InstallAssetServices(*engine);
+    if (!assetServices) {
+        std::println(stderr, "Failed to install asset services.");
+        return EXIT_FAILURE;
+    }
+
     // The host owns the mounts and the formats. The engine caches what an
     // importer registers and never sees a path -- there is nothing to hand it.
     auto hostAssets = ZHLN::Host::HostAssets::Create();
@@ -1394,7 +1405,7 @@ auto main(int argc, char* argv[]) -> int {
 
     uint64_t worldPrefabHash = 0;
     for (size_t i = 0; i < prepared->prefabs.size(); ++i) {
-        auto uploaded = ZHLN::BSP::UploadAsset(*ZHLN::Assets::EnsureAssetLibrary(*engine), *engine->Graphics(), engine->Simulation(), prepared->source, prepared->prefabs[i], {.import = importOpts, .buildBLAS = true});
+        auto uploaded = ZHLN::BSP::UploadAsset(*engine->Services()->Query<ZHLN::IAssetLibrary>(), *engine->Graphics(), engine->Simulation(), prepared->source, prepared->prefabs[i], {.import = importOpts, .buildBLAS = true});
         if (!uploaded) {
             if (i == 0) {
                 std::println(stderr, "[BSPSample] Failed to upload world BSP asset: {}", uploaded.error());
@@ -1410,7 +1421,7 @@ auto main(int argc, char* argv[]) -> int {
 
     size_t preloadedProps = 0;
     for (const std::string& propModel : prepared->studioModels) {
-        if (auto propAsset = ZHLN::BSP::LoadStudioAsset(*ZHLN::Assets::EnsureAssetLibrary(*engine), *engine->Graphics(), prepared->source, propModel, {.import = importOpts, .buildBLAS = true})) {
+        if (auto propAsset = ZHLN::BSP::LoadStudioAsset(*engine->Services()->Query<ZHLN::IAssetLibrary>(), *engine->Graphics(), prepared->source, propModel, {.import = importOpts, .buildBLAS = true})) {
             ++preloadedProps;
             if (propAsset->hash != 0) {
                 ownedTextures.insert(ownedTextures.end(), propAsset->textures.begin(), propAsset->textures.end());
@@ -1437,7 +1448,7 @@ auto main(int argc, char* argv[]) -> int {
 
     FVec3 boundsMin {-50.0f, -10.0f, -50.0f};
     FVec3 boundsMax {50.0f, 50.0f, 50.0f};
-    if (const auto b = ZHLN::Assets::EnsureAssetLibrary(*engine)->GetPrefabBounds(worldPrefabHash); b.HasValue() && b.Value().hasParts) { boundsMin = b.Value().min; boundsMax = b.Value().max; }
+    if (const auto b = engine->Services()->Query<ZHLN::IAssetLibrary>()->GetPrefabBounds(worldPrefabHash); b.HasValue() && b.Value().hasParts) { boundsMin = b.Value().min; boundsMax = b.Value().max; }
     const float mapRadius = std::max((boundsMax - boundsMin).Length() * 0.5f, 10.0f);
     g_voidTracker.Arm(boundsMin);
 
@@ -1475,11 +1486,11 @@ auto main(int argc, char* argv[]) -> int {
                 ZHLN::Log<ZHLN::LogSeverity::Warning>("glTF: {}", warning);
         }
         if (!d) return false;
-        auto u = ZHLN::GLTF::Upload(*ZHLN::Assets::EnsureAssetLibrary(*engine), *engine->Graphics(), engine->Simulation(), *d);
+        auto u = ZHLN::GLTF::Upload(*engine->Services()->Query<ZHLN::IAssetLibrary>(), *engine->Graphics(), engine->Simulation(), *d);
         if (!u) return false;
         rigDoc   = std::move(*d);
         rigAsset = std::move(*u);
-        rigInfo  = ZHLN::Animation::LoadPrefabRig(*ZHLN::Assets::EnsureAssetLibrary(*engine), ZHLN::AssetID {rigAsset.hash});
+        rigInfo  = ZHLN::Animation::LoadPrefabRig(*engine->Services()->Query<ZHLN::IAssetLibrary>(), ZHLN::AssetID {rigAsset.hash});
         if (rigAsset.ownsResources) {
             ownedTextures.insert(ownedTextures.end(), rigAsset.textures.begin(), rigAsset.textures.end());
         }

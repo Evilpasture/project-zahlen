@@ -181,10 +181,8 @@ struct Document {
 struct Instance {
     std::vector<ZHLN::Entity> entities;
     std::vector<ZHLN::Entity> lights;
-    // Owns directly uploaded primitive GPU buffers and inline materials when
-    // ISceneResourceCache is absent at Instantiate() time. Empty when the cache
-    // manages entity resource leases.
-    ZHLN::ResourceScope       fallbackResources {};
+    // All GPU resources are cache-owned and entity-bound; the instance
+    // itself owns no uploads.
 };
 
 enum class SceneError : uint8_t {
