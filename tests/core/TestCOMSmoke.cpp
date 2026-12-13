@@ -49,6 +49,42 @@ void CountTicks(Query<TickTag&> tags, EventWriter<PingEvent> pings, FrameDt) {
 
 namespace {
 
+// The assets plugin ships in <build>/lib while this binary lives in
+// <build>/tests: resolve it relative to the executable so the suite does
+// not depend on the runner's working directory.
+[[nodiscard]] auto AssetsPluginPath() -> std::filesystem::path {
+#if defined(_WIN32)
+    std::array<char, 1024> buffer {};
+    const DWORD length = GetModuleFileNameA(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
+    const std::filesystem::path exeDir =
+        length > 0 ? std::filesystem::path(std::string(buffer.data(), length)).parent_path() : std::filesystem::path {};
+    constexpr const char* kFileName = "zahlen_plugin_assets.dll";
+#elif defined(__APPLE__)
+    std::array<char, 1024> buffer {};
+    uint32_t size = static_cast<uint32_t>(buffer.size());
+    const std::filesystem::path exeDir =
+        _NSGetExecutablePath(buffer.data(), &size) == 0 ? std::filesystem::path(buffer.data()).parent_path() : std::filesystem::path {};
+    constexpr const char* kFileName = "libzahlen_plugin_assets.dylib";
+#else
+    const std::filesystem::path exeDir = std::filesystem::read_symlink("/proc/self/exe").parent_path();
+    constexpr const char* kFileName = "libzahlen_plugin_assets.so";
+#endif
+    for (const std::filesystem::path candidate :
+         {exeDir / ".." / "lib" / kFileName, exeDir / kFileName, std::filesystem::path("lib") / kFileName,
+          std::filesystem::path("build-clang") / "lib" / kFileName, std::filesystem::path("build") / "lib" / kFileName}) {
+        std::error_code ec;
+        if (std::filesystem::exists(candidate, ec)) {
+            return candidate;
+        }
+    }
+    return exeDir / ".." / "lib" / kFileName;
+}
+
+[[nodiscard]] auto OpenAssetsPlugin(ZHLN::SharedLibrary& lib) -> bool {
+    const std::string path = AssetsPluginPath().string();
+    return lib.Open(path.c_str());
+}
+
 struct COMSmokeSuite {
     struct Tests {
         std::expected<void, ZHLN::Test::TestFailure> plugin_manifest_parses_and_rejects() {
@@ -156,7 +192,7 @@ struct COMSmokeSuite {
             auto& engine = **created;
 
             ZHLN::SharedLibrary lib;
-            if (!ZHLN::Test::ExpectTrue(lib.Open("lib/libzahlen_plugin_assets.so"))) {
+            if (!ZHLN::Test::ExpectTrue(OpenAssetsPlugin(lib))) {
                 return {};
             }
             auto factory = ZHLN::COM::ResolveVerifiedSymbol<&ZHLN::COM::CreateAppLayerRaw>(lib);
