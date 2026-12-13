@@ -81,7 +81,7 @@ struct Game {
                 ZHLN::LoggerView{engine.Logger()}.Info("Box entered trigger volume");
             }
         }
-        if (engine.Actions()->KeyPressed(ZHLN::KeyCode::Escape, ZHLN::kPrimarySeat)) {
+        if (engine.Actions()->KeyPressed(ZHLN::KeyCode::Escape)) {
             engine.RequestClose();
         }
     }

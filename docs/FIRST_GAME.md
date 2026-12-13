@@ -72,7 +72,7 @@ layer owns in `Stop`.
   register automatic systems. Engine component definitions live in
   `Zahlen/Engine/Components.hpp`.
 * **Read input:** `KeyPressed` reports an edge transition, while `KeyDown` tests
-  held state. Both take a player seat (`kPrimarySeat` in the example). For
+  held state. Neither takes a player seat: queries resolve to the active seat (whoever pressed something last) inside the engine. For
   configurable bindings, see `IActionContext.hpp` and
   [runtime controls](COMRuntimeControls.md). Headless capture does not accept
   interactive input.

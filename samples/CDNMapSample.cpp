@@ -223,7 +223,7 @@ auto main(int argc, char* argv[]) -> int {
     while (engine->IsRunning()) {
         ZHLN::CheckForCrashes(crashState, engine.Get());
         engine->ProcessEvents();
-        if (engine->Actions()->KeyPressed(ZHLN::KeyCode::Escape, ZHLN::kPrimarySeat)) {
+        if (engine->Actions()->KeyPressed(ZHLN::KeyCode::Escape)) {
             engine->RequestClose();
             break;
         }

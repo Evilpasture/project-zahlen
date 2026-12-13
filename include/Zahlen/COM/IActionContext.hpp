@@ -73,19 +73,27 @@ struct IActionContext : IActionReader {
 
     // A zeroed state for an action no enabled map defines, which is the same
     // answer the facade gives: an unbound action is simply not actuated.
-    [[nodiscard]] virtual ActionState Action(ActionID id, PlayerSeat seat) const noexcept = 0;
+    // Seatless Action resolves to the active seat (see IActionReader).
+    [[nodiscard]] virtual ActionState Action(ActionID id) const noexcept = 0;
+    [[nodiscard]] virtual ActionState ActionForSeat(ActionID id, PlayerSeat seat) const noexcept = 0;
 
     // --- Physical state -----------------------------------------------------
 
-    [[nodiscard]] virtual bool KeyDown(KeyCode key, PlayerSeat seat) const noexcept = 0;
-    [[nodiscard]] virtual bool KeyPressed(KeyCode key, PlayerSeat seat) const noexcept = 0;
-    [[nodiscard]] virtual bool KeyReleased(KeyCode key, PlayerSeat seat) const noexcept = 0;
+    [[nodiscard]] virtual bool KeyDown(KeyCode key) const noexcept = 0;
+    [[nodiscard]] virtual bool KeyPressed(KeyCode key) const noexcept = 0;
+    [[nodiscard]] virtual bool KeyReleased(KeyCode key) const noexcept = 0;
 
-    [[nodiscard]] virtual Axis2DValue MousePosition(PlayerSeat seat) const noexcept = 0;
-    [[nodiscard]] virtual Axis2DValue MouseDelta(PlayerSeat seat) const noexcept = 0;
-    [[nodiscard]] virtual float       MouseWheel(PlayerSeat seat) const noexcept = 0;
+    [[nodiscard]] virtual Axis2DValue MousePosition() const noexcept = 0;
+    [[nodiscard]] virtual Axis2DValue MouseDelta() const noexcept = 0;
+    [[nodiscard]] virtual float       MouseWheel() const noexcept = 0;
 
-    [[nodiscard]] virtual InputDeviceKind LastActiveDevice(PlayerSeat seat) const noexcept = 0;
+    [[nodiscard]] virtual InputDeviceKind LastActiveDevice() const noexcept = 0;
+
+    // Seat-explicit physical queries, backing IActionReader::ForSeat.
+    [[nodiscard]] virtual bool        KeyDownForSeat(KeyCode key, PlayerSeat seat) const noexcept = 0;
+    [[nodiscard]] virtual bool        MouseButtonDownForSeat(MouseButton button, PlayerSeat seat) const noexcept = 0;
+    [[nodiscard]] virtual Axis2DValue MouseDeltaForSeat(PlayerSeat seat) const noexcept = 0;
+    [[nodiscard]] virtual float       MouseWheelForSeat(PlayerSeat seat) const noexcept = 0;
 
     [[nodiscard]] virtual uint32_t   ConnectedGamepadCount() const noexcept = 0;
     [[nodiscard]] virtual bool       GamepadConnected(GamepadSlot slot) const noexcept = 0;
@@ -95,11 +103,11 @@ struct IActionContext : IActionReader {
     virtual bool                     AssignGamepadToSeat(GamepadSlot slot, PlayerSeat seat) noexcept = 0;
 
     // Physical-state parity. These read devices even while UI owns capture.
-    [[nodiscard]] virtual bool MouseButtonDown(MouseButton button, PlayerSeat seat) const noexcept = 0;
-    [[nodiscard]] virtual bool MouseButtonPressed(MouseButton button, PlayerSeat seat) const noexcept = 0;
-    [[nodiscard]] virtual bool MouseButtonReleased(MouseButton button, PlayerSeat seat) const noexcept = 0;
-    [[nodiscard]] virtual KeyModifiers Modifiers(PlayerSeat seat) const noexcept = 0;
-    [[nodiscard]] virtual bool HasModifiers(KeyModifiers required, bool exact, PlayerSeat seat) const noexcept = 0;
+    [[nodiscard]] virtual bool MouseButtonDown(MouseButton button) const noexcept = 0;
+    [[nodiscard]] virtual bool MouseButtonPressed(MouseButton button) const noexcept = 0;
+    [[nodiscard]] virtual bool MouseButtonReleased(MouseButton button) const noexcept = 0;
+    [[nodiscard]] virtual KeyModifiers Modifiers() const noexcept = 0;
+    [[nodiscard]] virtual bool HasModifiers(KeyModifiers required, bool exact) const noexcept = 0;
     [[nodiscard]] virtual bool GamepadButtonPressed(GamepadSlot slot, GamepadButton button) const noexcept = 0;
     [[nodiscard]] virtual bool GamepadButtonReleased(GamepadSlot slot, GamepadButton button) const noexcept = 0;
     [[nodiscard]] virtual StickSample GamepadLeftStick(GamepadSlot slot) const noexcept = 0;
@@ -155,24 +163,33 @@ inline auto IActionReader::Context() const noexcept -> const IActionContext& {
 inline bool IActionReader::HasActionMap(COM::StringView name) const noexcept { return Context().HasActionMap(name); }
 inline bool IActionReader::IsActionMapEnabled(COM::StringView name) const noexcept { return Context().IsActionMapEnabled(name); }
 inline InputRoutingConfig IActionReader::GetRouting() const noexcept { return Context().GetRouting(); }
-inline ActionState IActionReader::Action(ActionID id, PlayerSeat seat) const noexcept { return Context().Action(id, seat); }
-inline bool IActionReader::KeyDown(KeyCode key, PlayerSeat seat) const noexcept { return Context().KeyDown(key, seat); }
-inline bool IActionReader::KeyPressed(KeyCode key, PlayerSeat seat) const noexcept { return Context().KeyPressed(key, seat); }
-inline bool IActionReader::KeyReleased(KeyCode key, PlayerSeat seat) const noexcept { return Context().KeyReleased(key, seat); }
-inline Axis2DValue IActionReader::MousePosition(PlayerSeat seat) const noexcept { return Context().MousePosition(seat); }
-inline Axis2DValue IActionReader::MouseDelta(PlayerSeat seat) const noexcept { return Context().MouseDelta(seat); }
-inline float IActionReader::MouseWheel(PlayerSeat seat) const noexcept { return Context().MouseWheel(seat); }
-inline InputDeviceKind IActionReader::LastActiveDevice(PlayerSeat seat) const noexcept { return Context().LastActiveDevice(seat); }
+inline ActionState IActionReader::Action(ActionID id) const noexcept { return Context().Action(id); }
+inline ActionState IActionReader::ActionForSeat(ActionID id, PlayerSeat seat) const noexcept { return Context().ActionForSeat(id, seat); }
+inline bool IActionReader::KeyDown(KeyCode key) const noexcept { return Context().KeyDown(key); }
+inline bool IActionReader::KeyPressed(KeyCode key) const noexcept { return Context().KeyPressed(key); }
+inline bool IActionReader::KeyReleased(KeyCode key) const noexcept { return Context().KeyReleased(key); }
+inline Axis2DValue IActionReader::MousePosition() const noexcept { return Context().MousePosition(); }
+inline Axis2DValue IActionReader::MouseDelta() const noexcept { return Context().MouseDelta(); }
+inline float IActionReader::MouseWheel() const noexcept { return Context().MouseWheel(); }
+inline InputDeviceKind IActionReader::LastActiveDevice() const noexcept { return Context().LastActiveDevice(); }
+inline auto IActionReader::ForSeat(PlayerSeat seat) const noexcept -> SeatReader {
+    return SeatReader {&Context(), seat};
+}
+inline ActionState SeatReader::Action(ActionID id) const noexcept { return _context->ActionForSeat(id, _seat); }
+inline bool SeatReader::KeyDown(KeyCode key) const noexcept { return _context->KeyDownForSeat(key, _seat); }
+inline bool SeatReader::MouseButtonDown(MouseButton button) const noexcept { return _context->MouseButtonDownForSeat(button, _seat); }
+inline Axis2DValue SeatReader::MouseDelta() const noexcept { return _context->MouseDeltaForSeat(_seat); }
+inline float SeatReader::MouseWheel() const noexcept { return _context->MouseWheelForSeat(_seat); }
 inline uint32_t IActionReader::ConnectedGamepadCount() const noexcept { return Context().ConnectedGamepadCount(); }
 inline bool IActionReader::GamepadConnected(GamepadSlot slot) const noexcept { return Context().GamepadConnected(slot); }
 inline bool IActionReader::GamepadButtonDown(GamepadSlot slot, GamepadButton button) const noexcept { return Context().GamepadButtonDown(slot, button); }
 inline float IActionReader::GamepadAxisValue(GamepadSlot slot, GamepadAxis axis) const noexcept { return Context().GamepadAxisValue(slot, axis); }
 inline PlayerSeat IActionReader::GamepadSeat(GamepadSlot slot) const noexcept { return Context().GamepadSeat(slot); }
-inline bool IActionReader::MouseButtonDown(MouseButton button, PlayerSeat seat) const noexcept { return Context().MouseButtonDown(button, seat); }
-inline bool IActionReader::MouseButtonPressed(MouseButton button, PlayerSeat seat) const noexcept { return Context().MouseButtonPressed(button, seat); }
-inline bool IActionReader::MouseButtonReleased(MouseButton button, PlayerSeat seat) const noexcept { return Context().MouseButtonReleased(button, seat); }
-inline KeyModifiers IActionReader::Modifiers(PlayerSeat seat) const noexcept { return Context().Modifiers(seat); }
-inline bool IActionReader::HasModifiers(KeyModifiers required, bool exact, PlayerSeat seat) const noexcept { return Context().HasModifiers(required, exact, seat); }
+inline bool IActionReader::MouseButtonDown(MouseButton button) const noexcept { return Context().MouseButtonDown(button); }
+inline bool IActionReader::MouseButtonPressed(MouseButton button) const noexcept { return Context().MouseButtonPressed(button); }
+inline bool IActionReader::MouseButtonReleased(MouseButton button) const noexcept { return Context().MouseButtonReleased(button); }
+inline KeyModifiers IActionReader::Modifiers() const noexcept { return Context().Modifiers(); }
+inline bool IActionReader::HasModifiers(KeyModifiers required, bool exact) const noexcept { return Context().HasModifiers(required, exact); }
 inline bool IActionReader::GamepadButtonPressed(GamepadSlot slot, GamepadButton button) const noexcept { return Context().GamepadButtonPressed(slot, button); }
 inline bool IActionReader::GamepadButtonReleased(GamepadSlot slot, GamepadButton button) const noexcept { return Context().GamepadButtonReleased(slot, button); }
 inline StickSample IActionReader::GamepadLeftStick(GamepadSlot slot) const noexcept { return Context().GamepadLeftStick(slot); }

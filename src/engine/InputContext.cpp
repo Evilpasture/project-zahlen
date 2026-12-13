@@ -945,6 +945,7 @@ void InputContext::InjectKey(KeyCode key, bool down, PlayerSeat targetSeat) noex
     if (down) {
         seat.kbm.QueueKeyPress(key);
         seat.lastActiveDevice = InputDeviceKind::KeyboardMouse;
+        _activeSeat           = targetSeat;
     }
 }
 
@@ -1115,6 +1116,7 @@ void InputContext::InjectGamepadSample(GamepadSlot slot, const GamepadHardwareSa
     gp.ApplySample(sample);
     if (gp.assignedSeat.IsValid() && gp.HasAnyActivity()) {
         _seats[gp.assignedSeat.Index()].lastActiveDevice = InputDeviceKind::Gamepad;
+        _activeSeat                                      = gp.assignedSeat;
     }
 }
 
@@ -1129,6 +1131,7 @@ void InputContext::InjectGamepadButton(GamepadSlot slot, GamepadButton button, b
     gp.SetButton(button, down);
     if (down && gp.assignedSeat.IsValid()) {
         _seats[gp.assignedSeat.Index()].lastActiveDevice = InputDeviceKind::Gamepad;
+        _activeSeat                                      = gp.assignedSeat;
     }
 }
 

@@ -173,14 +173,17 @@ auto ReadInput(const IActionReader& input, PlayerSeat seat) -> SeatIntent {
     InputSnapshot snapshot;
     snapshot.keyboardAssigned = routing.keyboardMouseSeatMask.Contains(seat);
     if (snapshot.keyboardAssigned) {
+        // Player-iterating code is the one place the runtime cannot guess
+        // the seat: bind the reader to this player seat explicitly.
+        const auto seatInput = input.ForSeat(seat);
         for (const auto key: {KeyCode::W, KeyCode::S, KeyCode::A, KeyCode::D, KeyCode::Space, KeyCode::LShift}) {
-            snapshot.keyboardMouse.SetKey(key, input.KeyDown(key, seat));
+            snapshot.keyboardMouse.SetKey(key, seatInput.KeyDown(key));
         }
-        snapshot.keyboardMouse.SetMouseButton(MouseButton::Right, input.MouseButtonDown(MouseButton::Right, seat));
-        const auto mouse = input.MouseDelta(seat);
+        snapshot.keyboardMouse.SetMouseButton(MouseButton::Right, seatInput.MouseButtonDown(MouseButton::Right));
+        const auto mouse = seatInput.MouseDelta();
         snapshot.keyboardMouse.mouseDeltaX = mouse.x;
         snapshot.keyboardMouse.mouseDeltaY = mouse.y;
-        snapshot.keyboardMouse.mouseWheel = input.MouseWheel(seat);
+        snapshot.keyboardMouse.mouseWheel = seatInput.MouseWheel();
     }
 
     float padZoom = 0.0f;

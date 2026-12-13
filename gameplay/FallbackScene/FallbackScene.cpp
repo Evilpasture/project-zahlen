@@ -171,7 +171,7 @@ void DefaultPreset::Update(IEngine& engine, float dt) {
     auto& reg = *engine.Entities();
 
     // --- TOGGLE POPUP VISIBILITY WITH ESCAPE KEY ---
-    if (engine.Actions()->KeyPressed(KeyCode::Escape, kPrimarySeat)) {
+    if (engine.Actions()->KeyPressed(KeyCode::Escape)) {
         _popup = !_popup;
         ZHLN::Log(engine.Logger(), "GUI Popup {}.", _popup ? "Restored" : "Minimized");
     }

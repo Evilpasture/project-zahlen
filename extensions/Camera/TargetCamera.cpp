@@ -36,9 +36,9 @@ struct TargetInputSnapshot {
 
 auto ReadInput(const IActionReader& input) -> TargetInputSnapshot {
     return {
-        .look = input.MouseDelta(kPrimarySeat),
-        .wheel = input.MouseWheel(kPrimarySeat),
-        .lookButton = input.MouseButtonDown(MouseButton::Right, kPrimarySeat),
+        .look = input.MouseDelta(),
+        .wheel = input.MouseWheel(),
+        .lookButton = input.MouseButtonDown(MouseButton::Right),
     };
 }
 

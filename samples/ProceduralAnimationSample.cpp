@@ -816,16 +816,16 @@ auto main(int argc, char* argv[]) -> int {
 
         auto&       entities = *engine->Entities();
         const auto& input    = *engine->Actions();
-        if (input.KeyPressed(ZHLN::KeyCode::Escape, ZHLN::kPrimarySeat)) {
+        if (input.KeyPressed(ZHLN::KeyCode::Escape)) {
             engine->RequestClose();
             break;
         }
 
-        const bool equipKeyDown = input.KeyDown(ZHLN::KeyCode::E, ZHLN::kPrimarySeat);
-        const bool viewKeyDown  = input.KeyDown(ZHLN::KeyCode::V, ZHLN::kPrimarySeat);
-        const bool tabKeyDown   = input.KeyDown(ZHLN::KeyCode::Tab, ZHLN::kPrimarySeat);
-        if (input.MouseButtonDown(ZHLN::MouseButton::Right, ZHLN::kPrimarySeat)) {
-            const ZHLN::Axis2DValue look = input.MouseDelta(ZHLN::kPrimarySeat);
+        const bool equipKeyDown = input.KeyDown(ZHLN::KeyCode::E);
+        const bool viewKeyDown  = input.KeyDown(ZHLN::KeyCode::V);
+        const bool tabKeyDown   = input.KeyDown(ZHLN::KeyCode::Tab);
+        if (input.MouseButtonDown(ZHLN::MouseButton::Right)) {
+            const ZHLN::Axis2DValue look = input.MouseDelta();
             if (viewState.enabled) {
                 viewState.lookYawOffset   = std::clamp(viewState.lookYawOffset + look.x * 0.15f, -80.0f, 80.0f);
                 viewState.lookPitchOffset = std::clamp(viewState.lookPitchOffset - look.y * 0.15f, -70.0f, 70.0f);

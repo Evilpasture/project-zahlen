@@ -495,7 +495,7 @@ void Step(IEngine& engine, float dt, bool& wasUseDown) {
     auto* audio   = engine.Audio();
     auto* actions = engine.Actions();
 
-    const bool use = actions ? actions->KeyDown(KeyCode::E, kPrimarySeat) : false;
+    const bool use = actions ? actions->KeyDown(KeyCode::E) : false;
     InteractionSystem::Update(*entities, UseIntent {.use = use, .wasUseDown = wasUseDown}, physics, audio);
     wasUseDown = use;
 

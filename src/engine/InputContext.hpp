@@ -243,6 +243,14 @@ class InputContext {
     void UnassignGamepad(GamepadSlot gamepadSlot) noexcept;
     [[nodiscard]] auto GamepadSeat(GamepadSlot gamepadSlot) const noexcept -> PlayerSeat;
 
+    // The seat that most recently produced device input (any key or mouse
+    // button press, or gamepad activity on its assigned seat); the primary
+    // seat until anything is pressed. Seatless COM queries resolve here,
+    // so the runtime -- not every caller -- owns "who is playing".
+    [[nodiscard]] auto ActiveSeat() const noexcept -> PlayerSeat {
+        return _activeSeat;
+    }
+
     [[nodiscard]] auto Gamepad(GamepadSlot gamepadSlot) const noexcept -> Optional<const GamepadState&>;
     [[nodiscard]] auto MutableGamepad(GamepadSlot gamepadSlot) noexcept -> Optional<GamepadState&>;
     [[nodiscard]] auto PrimaryGamepadForSeat(PlayerSeat seat = kPrimarySeat) const noexcept -> Optional<const GamepadState&>;
@@ -370,6 +378,7 @@ class InputContext {
     void FlushPendingHotplugEvents(ECS::EventBus* eventBus);
 
     SeatRoutingPolicy                           _routingPolicy = SeatRoutingPolicy::SharePrimarySeat;
+    PlayerSeat                                  _activeSeat    = kPrimarySeat;
     InputState                                  _nullKbm {};
     Optional<Extent2D>                          _pendingResize {};
     std::array<SeatRuntime, kMaxPlayerSeats>    _seats {};

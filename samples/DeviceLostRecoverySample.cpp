@@ -336,12 +336,12 @@ auto main(int argc, char* argv[]) -> int {
         ZHLN::CheckForCrashes(crashState, engine.Get());
         engine->ProcessEvents();
 
-        if (engine->Actions()->KeyPressed(ZHLN::KeyCode::Escape, ZHLN::kPrimarySeat)) {
+        if (engine->Actions()->KeyPressed(ZHLN::KeyCode::Escape)) {
             engine->RequestClose();
             break;
         }
 
-        const bool f9Down    = engine->Actions()->KeyDown(ZHLN::KeyCode::F9, ZHLN::kPrimarySeat);
+        const bool f9Down    = engine->Actions()->KeyDown(ZHLN::KeyCode::F9);
         const bool signalNow = g_ProvokeRequested.exchange(false, std::memory_order::relaxed);
         const bool autoNow   = !autoProvoked && autoProvokeFrame != 0 && engine->CurrentFrame() >= autoProvokeFrame;
         if ((f9Down && !f9WasDown) || signalNow || autoNow) {

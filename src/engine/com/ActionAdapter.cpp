@@ -153,39 +153,63 @@ InputRoutingConfig EngineCOM::GetRouting() const noexcept {
     };
 }
 
-ActionState EngineCOM::Action(ActionID id, PlayerSeat seat) const noexcept {
+// Seatless Action resolves to the active seat: the runtime owns "who is
+// playing", so a solo player on a gamepad assigned to seat 1 still drives
+// menus and cameras that never name a seat.
+ActionState EngineCOM::Action(ActionID id) const noexcept {
+    return Reader().Action(id, Reader().ActiveSeat());
+}
+
+ActionState EngineCOM::ActionForSeat(ActionID id, PlayerSeat seat) const noexcept {
     return Reader().Action(id, seat);
 }
 
 // The COM contract is deliberately *physical*: a host asking whether a key is
 // down is asking about the device, not about who currently owns the keyboard.
-// InputReader answers exactly that way, so the two surfaces agree.
-bool EngineCOM::KeyDown(KeyCode key, PlayerSeat seat) const noexcept {
+// Seatless physical queries therefore read the primary seat, which is where
+// the OS feeds keyboard and mouse; ForSeat variants read a named seat.
+bool EngineCOM::KeyDown(KeyCode key) const noexcept {
+    return Reader().SeatKeyboardMouse(kPrimarySeat).IsKeyDown(key);
+}
+
+bool EngineCOM::KeyPressed(KeyCode key) const noexcept {
+    return Reader().SeatKeyboardMouse(kPrimarySeat).IsKeyPressed(key);
+}
+
+bool EngineCOM::KeyReleased(KeyCode key) const noexcept {
+    return Reader().SeatKeyboardMouse(kPrimarySeat).IsKeyReleased(key);
+}
+
+Axis2DValue EngineCOM::MousePosition() const noexcept {
+    return Axis2DValue {.x = Reader().SeatKeyboardMouse(kPrimarySeat).mouseX, .y = Reader().SeatKeyboardMouse(kPrimarySeat).mouseY};
+}
+
+Axis2DValue EngineCOM::MouseDelta() const noexcept {
+    return Axis2DValue {.x = Reader().SeatKeyboardMouse(kPrimarySeat).mouseDeltaX, .y = Reader().SeatKeyboardMouse(kPrimarySeat).mouseDeltaY};
+}
+
+float EngineCOM::MouseWheel() const noexcept {
+    return Reader().SeatKeyboardMouse(kPrimarySeat).mouseWheel;
+}
+
+InputDeviceKind EngineCOM::LastActiveDevice() const noexcept {
+    return Reader().LastActiveDevice(Reader().ActiveSeat());
+}
+
+bool EngineCOM::KeyDownForSeat(KeyCode key, PlayerSeat seat) const noexcept {
     return Reader().SeatKeyboardMouse(seat).IsKeyDown(key);
 }
 
-bool EngineCOM::KeyPressed(KeyCode key, PlayerSeat seat) const noexcept {
-    return Reader().SeatKeyboardMouse(seat).IsKeyPressed(key);
+bool EngineCOM::MouseButtonDownForSeat(MouseButton button, PlayerSeat seat) const noexcept {
+    return Reader().SeatKeyboardMouse(seat).IsMouseButtonDown(button);
 }
 
-bool EngineCOM::KeyReleased(KeyCode key, PlayerSeat seat) const noexcept {
-    return Reader().SeatKeyboardMouse(seat).IsKeyReleased(key);
-}
-
-Axis2DValue EngineCOM::MousePosition(PlayerSeat seat) const noexcept {
-    return Axis2DValue {.x = Reader().SeatKeyboardMouse(seat).mouseX, .y = Reader().SeatKeyboardMouse(seat).mouseY};
-}
-
-Axis2DValue EngineCOM::MouseDelta(PlayerSeat seat) const noexcept {
+Axis2DValue EngineCOM::MouseDeltaForSeat(PlayerSeat seat) const noexcept {
     return Axis2DValue {.x = Reader().SeatKeyboardMouse(seat).mouseDeltaX, .y = Reader().SeatKeyboardMouse(seat).mouseDeltaY};
 }
 
-float EngineCOM::MouseWheel(PlayerSeat seat) const noexcept {
+float EngineCOM::MouseWheelForSeat(PlayerSeat seat) const noexcept {
     return Reader().SeatKeyboardMouse(seat).mouseWheel;
-}
-
-InputDeviceKind EngineCOM::LastActiveDevice(PlayerSeat seat) const noexcept {
-    return Reader().LastActiveDevice(seat);
 }
 
 uint32_t EngineCOM::ConnectedGamepadCount() const noexcept {
@@ -212,15 +236,15 @@ bool EngineCOM::AssignGamepadToSeat(GamepadSlot slot, PlayerSeat seat) noexcept 
     return Inputs().AssignGamepadToSeat(slot, seat);
 }
 
-bool EngineCOM::MouseButtonDown(MouseButton button, PlayerSeat seat) const noexcept { return Reader().SeatKeyboardMouse(seat).IsMouseButtonDown(button); }
+bool EngineCOM::MouseButtonDown(MouseButton button) const noexcept { return Reader().SeatKeyboardMouse(kPrimarySeat).IsMouseButtonDown(button); }
 
-bool EngineCOM::MouseButtonPressed(MouseButton button, PlayerSeat seat) const noexcept { return Reader().SeatKeyboardMouse(seat).IsMouseButtonPressed(button); }
+bool EngineCOM::MouseButtonPressed(MouseButton button) const noexcept { return Reader().SeatKeyboardMouse(kPrimarySeat).IsMouseButtonPressed(button); }
 
-bool EngineCOM::MouseButtonReleased(MouseButton button, PlayerSeat seat) const noexcept { return Reader().SeatKeyboardMouse(seat).IsMouseButtonReleased(button); }
+bool EngineCOM::MouseButtonReleased(MouseButton button) const noexcept { return Reader().SeatKeyboardMouse(kPrimarySeat).IsMouseButtonReleased(button); }
 
-KeyModifiers EngineCOM::Modifiers(PlayerSeat seat) const noexcept { return Reader().SeatKeyboardMouse(seat).Modifiers(); }
+KeyModifiers EngineCOM::Modifiers() const noexcept { return Reader().SeatKeyboardMouse(kPrimarySeat).Modifiers(); }
 
-bool EngineCOM::HasModifiers(KeyModifiers required, bool exact, PlayerSeat seat) const noexcept { return Reader().SeatKeyboardMouse(seat).HasModifiers(required, exact); }
+bool EngineCOM::HasModifiers(KeyModifiers required, bool exact) const noexcept { return Reader().SeatKeyboardMouse(kPrimarySeat).HasModifiers(required, exact); }
 
 bool EngineCOM::GamepadButtonPressed(GamepadSlot slot, GamepadButton button) const noexcept { return (static_cast<bool>(Reader().Gamepad(slot)) && Reader().Gamepad(slot)->IsButtonPressed(button)); }
 

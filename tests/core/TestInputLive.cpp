@@ -65,8 +65,8 @@ struct InputLiveTestSuite {
             ZHLN::Test::ExpectTrue(actions.DeserializeBindings(std::string_view(json)).HasValue());
             ZHLN::Test::ExpectTrue(actions.ResetActionMapToDefaults("Gameplay"));
 
-            ZHLN::Test::ExpectFalse(actions.Action(jumpId, ZHLN::kPrimarySeat).down);
-            ZHLN::Test::ExpectFalse(actions.KeyDown(ZHLN::KeyCode::Space, ZHLN::kPrimarySeat));
+            ZHLN::Test::ExpectFalse(actions.Action(jumpId).down);
+            ZHLN::Test::ExpectFalse(actions.KeyDown(ZHLN::KeyCode::Space));
             ZHLN::Test::ExpectTrue(actions.SetActionMapEnabled("Gameplay", false));
             ZHLN::Test::ExpectFalse(actions.IsActionMapEnabled("Gameplay"));
             ZHLN::Test::ExpectTrue(actions.RemoveActionMap("Gameplay"));

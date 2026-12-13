@@ -848,10 +848,10 @@ void FrameSubject(OrbitCamera& orbit, const Subject& subject) {
 }
 
 void UpdateOrbit(OrbitCamera& orbit, const ZHLN::IActionContext& input, float dt) {
-    const bool  lmb   = input.MouseButtonDown(ZHLN::MouseButton::Left, ZHLN::kPrimarySeat);
-    const bool  rmb   = input.MouseButtonDown(ZHLN::MouseButton::Right, ZHLN::kPrimarySeat);
-    const bool  mmb   = input.MouseButtonDown(ZHLN::MouseButton::Middle, ZHLN::kPrimarySeat);
-    const auto  delta = input.MouseDelta(ZHLN::kPrimarySeat);
+    const bool  lmb   = input.MouseButtonDown(ZHLN::MouseButton::Left);
+    const bool  rmb   = input.MouseButtonDown(ZHLN::MouseButton::Right);
+    const bool  mmb   = input.MouseButtonDown(ZHLN::MouseButton::Middle);
+    const auto  delta = input.MouseDelta();
     const float dx    = delta.x;
     const float dy    = delta.y;
 
@@ -872,7 +872,7 @@ void UpdateOrbit(OrbitCamera& orbit, const ZHLN::IActionContext& input, float dt
         orbit.wantedTarget += ((right * -dx) + (up * dy)) * scale;
     }
 
-    const float wheel = input.MouseWheel(ZHLN::kPrimarySeat);
+    const float wheel = input.MouseWheel();
     if (wheel != 0.0f) {
         orbit.wantedDistance *= std::exp(-wheel * kZoomSpeed);
         orbit.wantedDistance = std::clamp(orbit.wantedDistance, orbit.minDistance, orbit.maxDistance);
@@ -1052,7 +1052,7 @@ void SelectModel(SampleState& state, int index) {
 // input singleton, the previous frame's level is here.
 [[nodiscard]] auto KeyPressed(SampleState& state, const ZHLN::IActionContext& input, ZHLN::KeyCode key) -> bool {
     const size_t idx  = ZHLN::EnumIndex(key);
-    const bool   down = input.KeyDown(key, ZHLN::kPrimarySeat);
+    const bool   down = input.KeyDown(key);
     const bool   was  = state.keyWasDown[idx];
     state.keyWasDown[idx] = down;
     return down && !was;
@@ -1121,7 +1121,7 @@ void HandleInput(ZHLN::IEngine& engine, SampleState& state) {
     // InputState. Snapshot() hands out a copy, so nothing here aliases the
     // engine's router.
     const ZHLN::IActionContext* input = engine.Actions();
-    const ZHLN::Axis2DValue mousePos = input->MousePosition(ZHLN::kPrimarySeat);
+    const ZHLN::Axis2DValue mousePos = input->MousePosition();
     const bool overPanel = (mousePos.x >= 0.0f) && (mousePos.x <= (kPanelWidth + kPanelMargin));
     if (!overPanel) {
         UpdateOrbit(state.orbit, *input, state.dt);

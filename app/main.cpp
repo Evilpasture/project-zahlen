@@ -28,9 +28,9 @@ struct GameLaunchConfig {
 };
 
 struct SandboxGame {
-    GameLaunchConfig&   launch;
-    ZHLN::Entity        lamp {};
-    float               elapsed = 0.0f;
+    GameLaunchConfig& launch;
+    ZHLN::Entity      lamp {};
+    float             elapsed = 0.0f;
 
     void Start(ZHLN::IEngine& engine) {
         auto&      reg     = *engine.Entities();
@@ -63,7 +63,8 @@ struct SandboxGame {
             const float z      = static_cast<float>(i / 8) * 1.65f + (seed ? jitter() : 0.0f);
             const float stripe = static_cast<float>(i % 5);
             ZHLN::SpawnBox(
-                engine, boxRecipe.halfExtents, ZHLN::Physics::Pose {.position = {static_cast<double>(x), 2.5 + static_cast<double>(stripe) * 0.35, static_cast<double>(z)}},
+                engine, boxRecipe.halfExtents,
+                ZHLN::Physics::Pose {.position = {static_cast<double>(x), 2.5 + static_cast<double>(stripe) * 0.35, static_cast<double>(z)}},
                 ZHLN::MaterialConfig::Basic(FVec4 {0.35f + stripe * 0.10f, 0.6f, 0.9f - stripe * 0.10f, 1.0f}), ZHLN::SpawnBody::Dynamic
             );
         }
@@ -98,7 +99,7 @@ struct SandboxGame {
             });
         }
 
-        if (engine.Actions()->KeyPressed(ZHLN::KeyCode::Escape, ZHLN::kPrimarySeat)) {
+        if (engine.Actions()->KeyPressed(ZHLN::KeyCode::Escape)) {
             engine.RequestClose();
             return;
         }
@@ -106,7 +107,7 @@ struct SandboxGame {
         if (!camera) {
             return;
         }
-        if (engine.Actions()->KeyPressed(ZHLN::KeyCode::R, ZHLN::kPrimarySeat)) {
+        if (engine.Actions()->KeyPressed(ZHLN::KeyCode::R)) {
             const auto cameras = reg.EntitiesWith<ZHLN::Components::CameraComponent>();
             if (!cameras.empty()) {
                 reg.Patch<ZHLN::Components::CameraComponent>(cameras.front(), [](auto& cc) {
@@ -117,20 +118,19 @@ struct SandboxGame {
             }
         }
         // F rather than E: the optional freecam plugin uses E to fly up.
-        if (!engine.Actions()->KeyPressed(ZHLN::KeyCode::F, ZHLN::kPrimarySeat)) {
+        if (!engine.Actions()->KeyPressed(ZHLN::KeyCode::F)) {
             return;
         }
 
-        const auto&        cam     = camera->camera;
-        const float        yaw     = cam.yaw.ToRadians().value;
-        const float        pitch   = cam.pitch.ToRadians().value;
-        const FVec3        forward = FVec3 {std::cos(yaw) * std::cos(pitch), std::sin(pitch), std::sin(yaw) * std::cos(pitch)}.Normalized();
+        const auto& cam     = camera->camera;
+        const float yaw     = cam.yaw.ToRadians().value;
+        const float pitch   = cam.pitch.ToRadians().value;
+        const FVec3 forward = FVec3 {std::cos(yaw) * std::cos(pitch), std::sin(pitch), std::sin(yaw) * std::cos(pitch)}.Normalized();
         // Deferred spawning: the cube is born moving via DynamicMotion,
         // so there is no pending-impulse bookkeeping to keep.
         ZHLN::SpawnBox(
             engine, FVec3 {0.30f, 0.30f, 0.30f}, ZHLN::Physics::Pose {.position = (cam.position + forward * 2.0f).Cast<double>()},
-            ZHLN::MaterialConfig::Basic(FVec4 {1.0f, 0.75f, 0.28f, 1.0f}), ZHLN::SpawnBody::Dynamic,
-            ZHLN::Physics::DynamicMotion {.velocity = forward * 12.0f}
+            ZHLN::MaterialConfig::Basic(FVec4 {1.0f, 0.75f, 0.28f, 1.0f}), ZHLN::SpawnBody::Dynamic, ZHLN::Physics::DynamicMotion {.velocity = forward * 12.0f}
         );
         if (engine.Audio()->Initialized()) {
             engine.Audio()->PostEvent(

@@ -16,13 +16,13 @@ auto MainCamera(IEntities& entities) -> Entity {
 }
 }
 auto ReadInput(const IActionReader& input) -> InputSnapshot {
-    const auto down = [&](KeyCode key) { return input.KeyDown(key, kPrimarySeat); };
+    const auto down = [&](KeyCode key) { return input.KeyDown(key); };
     return {
         .movement =
             {float(down(KeyCode::D)) - float(down(KeyCode::A)), float(down(KeyCode::E) || down(KeyCode::Space)) - float(down(KeyCode::Q)),
              float(down(KeyCode::W)) - float(down(KeyCode::S))},
-        .look       = input.MouseDelta(kPrimarySeat),
-        .lookButton = input.MouseButtonDown(MouseButton::Right, kPrimarySeat),
+        .look       = input.MouseDelta(),
+        .lookButton = input.MouseButtonDown(MouseButton::Right),
         .sprint     = down(KeyCode::LShift),
     };
 }

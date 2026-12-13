@@ -1137,8 +1137,8 @@ void FirstPersonCameraStep(ZHLN::IEngine& engine) {
         // Captured mouse: look every frame, no button. Uncaptured: keep the
         // RMB drag so a host that never captures still works exactly as before.
         const auto& input = *engine.Actions();
-        if (g_mouseCaptured || input.MouseButtonDown(ZHLN::MouseButton::Right, ZHLN::kPrimarySeat)) {
-            const ZHLN::Axis2DValue look = input.MouseDelta(ZHLN::kPrimarySeat);
+        if (g_mouseCaptured || input.MouseButtonDown(ZHLN::MouseButton::Right)) {
+            const ZHLN::Axis2DValue look = input.MouseDelta();
             g_view.yaw += look.x * kLookSensitivity;
             g_view.pitch = std::clamp(g_view.pitch - (look.y * kLookSensitivity), -89.0f, 89.0f);
         }
@@ -1627,13 +1627,13 @@ auto main(int argc, char* argv[]) -> int {
 
         auto&       reg   = *engine->Entities();
         const auto& input = *engine->Actions();
-        if (input.KeyPressed(ZHLN::KeyCode::Escape, ZHLN::kPrimarySeat)) {
+        if (input.KeyPressed(ZHLN::KeyCode::Escape)) {
             engine->RequestClose();
             break;
         }
 
         {
-            const bool freeCamKeyDown = input.KeyDown(ZHLN::KeyCode::V, ZHLN::kPrimarySeat);
+            const bool freeCamKeyDown = input.KeyDown(ZHLN::KeyCode::V);
             if (freeCamKeyDown && !freeCamKeyWasDown) {
                 const ZHLN::Entity camEnt = reg.UniqueEntity<ZHLN::Components::MainCameraTagComponent>();
                 const bool flying = camEnt != ZHLN::Entity {} && static_cast<bool>(reg.Get<ZHLN::FreeCam::TagComponent>(camEnt));
@@ -1649,28 +1649,28 @@ auto main(int argc, char* argv[]) -> int {
             freeCamKeyWasDown = freeCamKeyDown;
         }
         {
-            const bool captureKeyDown = input.KeyDown(ZHLN::KeyCode::M, ZHLN::kPrimarySeat);
+            const bool captureKeyDown = input.KeyDown(ZHLN::KeyCode::M);
             if (captureKeyDown && !captureKeyWasDown) {
                 SetMouseCaptured(*engine, !g_mouseCaptured);
             }
             captureKeyWasDown = captureKeyDown;
         }
         {
-            const bool benchKeyDown = input.KeyDown(ZHLN::KeyCode::F3, ZHLN::kPrimarySeat);
+            const bool benchKeyDown = input.KeyDown(ZHLN::KeyCode::F3);
             if (benchKeyDown && !benchKeyWasDown && g_benchmarkViewer != nullptr) {
                 g_benchmarkViewer->ToggleVisible();
             }
             benchKeyWasDown = benchKeyDown;
         }
         {
-            const bool telemetryKeyDown = input.KeyDown(ZHLN::KeyCode::F4, ZHLN::kPrimarySeat);
+            const bool telemetryKeyDown = input.KeyDown(ZHLN::KeyCode::F4);
             if (telemetryKeyDown && !telemetryKeyWasDown && g_benchmarkViewer != nullptr) {
                 g_benchmarkViewer->ToggleTelemetryVisible();
             }
             telemetryKeyWasDown = telemetryKeyDown;
         }
         {
-            const bool pickKeyDown = input.KeyDown(ZHLN::KeyCode::F, ZHLN::kPrimarySeat);
+            const bool pickKeyDown = input.KeyDown(ZHLN::KeyCode::F);
             if (pickKeyDown && !pickKeyWasDown) {
                 if (g_pick.hasHit) {
                     ZHLN::Log(engine->Logger(),
@@ -1684,7 +1684,7 @@ auto main(int argc, char* argv[]) -> int {
             pickKeyWasDown = pickKeyDown;
         }
         {
-            const bool viewKeyDown = input.KeyDown(ZHLN::KeyCode::T, ZHLN::kPrimarySeat);
+            const bool viewKeyDown = input.KeyDown(ZHLN::KeyCode::T);
             if (viewKeyDown && !viewKeyWasDown) {
                 ApplyProceduralView(*engine, !g_view.firstPerson);
             }

@@ -124,9 +124,9 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
     void OnPrepare(ZHLN::IEngine& engine, SandboxState& state, float dt) override {
         state.in.elapsed += dt;
         const auto& input = *engine.Actions();
-        state.in.keyF     = input.KeyPressed(ZHLN::KeyCode::F, ZHLN::kPrimarySeat);
-        state.in.keyR     = input.KeyPressed(ZHLN::KeyCode::R, ZHLN::kPrimarySeat);
-        state.in.keyEsc   = input.KeyPressed(ZHLN::KeyCode::Escape, ZHLN::kPrimarySeat);
+        state.in.keyF     = input.KeyPressed(ZHLN::KeyCode::F);
+        state.in.keyR     = input.KeyPressed(ZHLN::KeyCode::R);
+        state.in.keyEsc   = input.KeyPressed(ZHLN::KeyCode::Escape);
     }
 
     // Runs after the chunk's patch is committed: turn the intents it produced

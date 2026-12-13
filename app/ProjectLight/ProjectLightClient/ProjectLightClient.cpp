@@ -1194,11 +1194,11 @@ void ClientSession::SendRealtimeFrame(IEngine& engine) {
         }
     }
     if (actions != nullptr) {
-        m_lastControls.forward  = actions->KeyDown(KeyCode::W, kPrimarySeat);
-        m_lastControls.backward = actions->KeyDown(KeyCode::S, kPrimarySeat);
-        m_lastControls.left     = actions->KeyDown(KeyCode::A, kPrimarySeat);
-        m_lastControls.right    = actions->KeyDown(KeyCode::D, kPrimarySeat);
-        m_lastControls.jump     = actions->KeyDown(KeyCode::Space, kPrimarySeat);
+        m_lastControls.forward  = actions->KeyDown(KeyCode::W);
+        m_lastControls.backward = actions->KeyDown(KeyCode::S);
+        m_lastControls.left     = actions->KeyDown(KeyCode::A);
+        m_lastControls.right    = actions->KeyDown(KeyCode::D);
+        m_lastControls.jump     = actions->KeyDown(KeyCode::Space);
     }
 
     MsgPackValue inputs = MsgPackValue::Map();

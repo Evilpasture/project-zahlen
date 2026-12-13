@@ -805,7 +805,7 @@ void SceneMirror::UpdateLocalCharacterParts(IEngine& engine, SceneMirrorState& s
     (void)dt;
 
     const auto* actions  = engine.Actions();
-    const bool  jumpDown = actions != nullptr && actions->KeyDown(KeyCode::Space, kPrimarySeat);
+    const bool  jumpDown = actions != nullptr && actions->KeyDown(KeyCode::Space);
     if (jumpDown && !state.wasJumpDown && movement->isGrounded) state.jumpRemaining = 0.20f;
     state.wasJumpDown = jumpDown;
     state.jumpRemaining = std::max(0.0f, state.jumpRemaining - std::max(0.0f, dt));
