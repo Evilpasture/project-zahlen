@@ -94,10 +94,12 @@ void test_image_codec_roundtrip_and_rejection() {
 
     const auto yesHDR   = IsHDR(rgbe);
     const auto radiance = DecodeFloatRGBA(rgbe);
-    // stb_image's Radiance reconstruction keeps the shared exponent in the
-    // alpha channel (mantissa * 2^(e-136) per channel, alpha 2^(e-136)):
-    // pixel (128, 64, 32, e=129) decodes to (2, 1, 1/2) with alpha 2.
-    ExpectTrue(yesHDR && *yesHDR && radiance && radiance->pixels == std::vector<float>({2.0f, 1.0f, 0.5f, 2.0f}));
+    // stb_image (21866938+) reconstructs each channel at the bin midpoint,
+    // (mantissa + 0.5) * 2^(e-136), with alpha forced to 1: pixel
+    // (128, 64, 32, e=129) decodes to (128.5, 64.5, 32.5) * 2^-7.
+    ExpectTrue(
+        yesHDR && *yesHDR && radiance && radiance->pixels == std::vector<float>({1.00390625f, 0.50390625f, 0.25390625f, 1.0f})
+    );
 
     // The codec holds no shared mutable state: encoding and decoding on two
     // threads at once cannot tear a result.
