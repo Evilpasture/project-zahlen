@@ -442,7 +442,7 @@ struct DescriptorHeapsSuite {
             // extras component (extensions/Camera), authored here rather than
             // patched: the frame step only re-seeds it when missing.
             const auto applyCameraPose = [&](float yaw) {
-                (void)ZHLN::Test::Scene::PatchCamera(reg, [&](auto& cameraPose) { cameraPose.yawDegrees = yaw; });
+                (void)ZHLN::Test::Scene::PatchCamera(reg, [&](auto& cameraPose) { cameraPose.yaw = ZHLN::DegF {yaw}; });
                 // The engine renders from the registry's copy: the pan is written back
                 // every time the pose changes, not once at setup.
                 auto camEnts = reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>();
@@ -451,8 +451,8 @@ struct DescriptorHeapsSuite {
                         camEnts[0],
                         ZHLN::CameraRig::TargetComponent {
                             .target      = ZHLN::Entity {},
-                            .yaw         = yaw,
-                            .pitch       = 0.0f,
+                            .yaw         = ZHLN::DegF {yaw},
+                            .pitch       = ZHLN::DegF {0.0f},
                             .stiffness   = 0.0f
                         }
                     );

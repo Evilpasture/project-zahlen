@@ -193,14 +193,6 @@ void SetMouseCaptured(ZHLN::IEngine& engine, bool captured) {
     engine.WindowHost()->CaptureMouse(engine.WindowHost()->PrimaryWindow(), captured);
 }
 
-// Camera::GetViewMatrix builds its direction inline and exposes no accessor.
-// Same formula, so the ray and the view can never disagree about "forward".
-[[nodiscard]] auto CameraForward(const ZHLN::Camera& cam) -> FVec3 {
-    const float yawRad   = cam.yaw.ToRadians().value;
-    const float pitchRad = cam.pitch.ToRadians().value;
-    return FVec3{std::cos(yawRad) * std::cos(pitchRad), std::sin(pitchRad), std::sin(yawRad) * std::cos(pitchRad)}.Normalized();
-}
-
 // A readable label for whatever the crosshair is over. Prefers the Source
 // classname/targetname the interaction layer dispatches on, then the ECS name,
 // then the raw entity id -- the same ladder InteractionSystem's own debug aid
@@ -237,7 +229,7 @@ void UpdateCrosshairPick(ZHLN::IEngine& engine) {
         return;
     }
 
-    const FVec3 dir = CameraForward(cc->camera);
+    const FVec3 dir = cc->Forward();
     if (dir.LengthSquared() < 1e-6f) {
         return;
     }

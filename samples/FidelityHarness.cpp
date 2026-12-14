@@ -332,7 +332,7 @@ uint32_t ImportModel(
 // determine orientation independently of radius: Khronos deliberately puts
 // Sponza's eye *at* its target (radius 0), still looking into the scene.
 // Deriving the forward vector from target - eye would normalize zero there.
-void SetFidelityCamera(ZHLN::Camera& camera, const FidelityScenario& scenario) {
+void SetFidelityCamera(ZHLN::Components::CameraComponent& camera, const FidelityScenario& scenario) {
     const float thetaRad = ZHLN::DegF {scenario.orbit.theta}.ToRadians().value;
     const float phiRad   = ZHLN::DegF {scenario.orbit.phi}.ToRadians().value;
 
@@ -795,8 +795,7 @@ auto main(int argc, char* argv[]) -> int {
     }
 
     bool       cameraValid = false;
-    const bool hasCamera   = engine->Entities()->PatchUnique<ZHLN::Components::CameraComponent>([&](ZHLN::Components::CameraComponent& cameraComp) {
-        ZHLN::Camera& camera = cameraComp.camera;
+    const bool hasCamera   = engine->Entities()->PatchUnique<ZHLN::Components::CameraComponent>([&](ZHLN::Components::CameraComponent& camera) {
         SetFidelityCamera(camera, scenario);
         cameraValid = std::isfinite(camera.position.x) && std::isfinite(camera.position.y) && std::isfinite(camera.position.z) &&
                       std::isfinite(camera.yaw.value) && std::isfinite(camera.pitch.value);
@@ -846,7 +845,7 @@ auto main(int argc, char* argv[]) -> int {
         engine->ProcessEvents();
         // The camera is authored once; a re-apply keeps it pinned through the
         // settle ticks in case a system resets the view on the first frames.
-        engine->Entities()->PatchUnique<ZHLN::Components::CameraComponent>([&](auto& cameraComp) { SetFidelityCamera(cameraComp.camera, scenario); });
+        engine->Entities()->PatchUnique<ZHLN::Components::CameraComponent>([&](auto& camera) { SetFidelityCamera(camera, scenario); });
         ZHLN::Animation::Step(*engine, animCtx, dt);
         const auto result = engine->Tick(dt);
         if (!result.HasValue()) {

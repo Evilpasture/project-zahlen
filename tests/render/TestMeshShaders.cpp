@@ -670,14 +670,13 @@ struct MeshShaderTestSuite {
                     closeupPos = {0.0f, 0.0f, 0.60f};
                     ZHLN::Test::Scene::AddBox(engine, {0.5f, 0.5f, 0.5f});
                 }
-                const bool camOk = engine.Entities()->PatchUnique<ZHLN::Components::CameraComponent>([closeupPos](auto& c) {
-                    auto& cam = c.camera;
-                    cam.yaw = ZHLN::DegF{-90.0f};
-                    cam.pitch = ZHLN::DegF{0.0f};
-                    cam.fov = ZHLN::DegF{30.0f};
-                    cam.nearZ = 0.01f;
-                    cam.farZ = 10.0f;
-                    cam.position = closeupPos;
+                const bool camOk = engine.Entities()->PatchUnique<ZHLN::Components::CameraComponent>([closeupPos](auto& camera) {
+                    camera.yaw = ZHLN::DegF{-90.0f};
+                    camera.pitch = ZHLN::DegF{0.0f};
+                    camera.fov = ZHLN::DegF{30.0f};
+                    camera.nearZ = 0.01f;
+                    camera.farZ = 10.0f;
+                    camera.position = closeupPos;
                 });
                 if (!ZHLN::Test::ExpectTrue(camOk)) {
                     return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);

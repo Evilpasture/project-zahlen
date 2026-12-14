@@ -158,8 +158,8 @@ struct DecalTestSuite {
                     camEnts[0],
                     ZHLN::CameraRig::TargetComponent {
                         .target  = ZHLN::Entity {},
-                        .yaw     = -90.0f,
-                        .pitch   = 0.0f,
+                        .yaw     = ZHLN::DegF {-90.0f},
+                        .pitch   = ZHLN::DegF {0.0f},
                         .stiffness = 0.0f
                     }
                 );
