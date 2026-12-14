@@ -15,7 +15,7 @@ namespace ZHLN::Test::Headless {
     // Patch is key-safe: a no-op when no main camera exists.
     entities.Patch<ZHLN::Components::CameraComponent>(
         entities.UniqueEntity<ZHLN::Components::MainCameraTagComponent>(),
-        [](ZHLN::Components::CameraComponent& component) { component.camera = ZHLN::Camera {}; });
+        [](ZHLN::Components::CameraComponent& component) { component = ZHLN::Components::CameraComponent {}; });
 
     ZHLN::CameraRig::Layer layer {};
     const auto started = layer.Start(engine);

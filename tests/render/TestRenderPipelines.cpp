@@ -79,8 +79,8 @@ struct RenderPipelinesTestSuite {
             const auto boxMesh = reg.Get<ZHLN::Components::MeshComponent>(box);
             if (!ZHLN::Test::ExpectTrue(boxMesh != nullptr && ZHLN::Test::Scene::PatchCamera(reg, [&](auto& cameraPose) {
                 cameraPose.position     = ZHLN::FVec3 {0.0f, 5.0f, 10.0f};
-                cameraPose.yawDegrees   = -90.0f;
-                cameraPose.pitchDegrees = -15.0f;
+                cameraPose.yaw = ZHLN::DegF {-90.0f};
+                cameraPose.pitch = ZHLN::DegF {-15.0f};
             }))) {
                 return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
@@ -162,8 +162,8 @@ struct RenderPipelinesTestSuite {
             if (!ZHLN::Test::ExpectTrue(ownerMesh.Valid())) return {};
             (void)ZHLN::Test::Scene::PatchCamera(reg, [&](auto& cameraPose) {
                 cameraPose.position     = ZHLN::FVec3 {0.0f, 5.0f, 10.0f};
-                cameraPose.yawDegrees   = -90.0f;
-                cameraPose.pitchDegrees = -15.0f;
+                cameraPose.yaw = ZHLN::DegF {-90.0f};
+                cameraPose.pitch = ZHLN::DegF {-15.0f};
             });
             ZHLN::Test::Headless::TickFrames(*engine, 2);
             const auto cstats = engine->State()->CullingStats();

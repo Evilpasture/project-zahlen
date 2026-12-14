@@ -132,9 +132,9 @@ const std::array<ZHLN::FVec3, 5> kCenters {
     const ZHLN::DegF cameraFov {45.0f};
     if (!ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCamera(reg, [&](auto& camera) {
         camera.position     = ZHLN::FVec3 {0.0f, 0.0f, kCameraDistance};
-        camera.yawDegrees   = -90.0f;
-        camera.pitchDegrees = 0.0f;
-        camera.fovDegrees   = 45.0f;
+        camera.yaw = ZHLN::DegF {-90.0f};
+        camera.pitch = ZHLN::DegF {0.0f};
+        camera.fov = ZHLN::DegF {45.0f};
     }))) {
         return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
     }

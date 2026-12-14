@@ -11,6 +11,7 @@
 #include <core/ErrorCode.hpp>
 #include <engine/EngineServices.hpp>
 #include <engine/World.hpp>
+#include <engine/CameraHistory.hpp>
 #include <engine/VisibilityState.hpp>
 #include <ecs/ECS.hpp>
 #include <ecs/EntityCommandBuffer.hpp>
@@ -32,6 +33,7 @@ struct World::Impl {
     std::unique_ptr<ArticulationContext>       articulationContext;
 
     VisibilityState visibility;
+    CameraHistory   cameraHistory;
     CullingStats   cullingStats {};
     int            physicsDrawMode = 0;
 
@@ -154,6 +156,14 @@ void World::SetPhysicsDrawMode(int mode) noexcept {
 
 auto World::VisibilityForServices() noexcept -> VisibilityState& {
     return _impl->visibility;
+}
+
+auto World::CameraHistoryForServices() noexcept -> CameraHistory& {
+    return _impl->cameraHistory;
+}
+
+auto World::CameraHistoryView() const noexcept -> const CameraHistory& {
+    return _impl->cameraHistory;
 }
 
 auto World::GetVisibleEntities() const noexcept -> std::span<const Entity> {

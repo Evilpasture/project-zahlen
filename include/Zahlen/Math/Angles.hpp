@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <compare>
 #include <concepts>
@@ -28,6 +29,10 @@ struct Degrees {
     }
     [[nodiscard]] constexpr auto operator==(const Degrees&) const noexcept -> bool = default;
     [[nodiscard]] constexpr auto operator<=>(const Degrees&) const noexcept = default;
+
+    [[nodiscard]] constexpr auto Clamped(Degrees lo, Degrees hi) const noexcept -> Degrees {
+        return Degrees {std::clamp(value, lo.value, hi.value)};
+    }
 };
 
 template <std::floating_point T>

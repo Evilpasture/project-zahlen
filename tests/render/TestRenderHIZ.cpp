@@ -112,9 +112,9 @@ struct HiZTestSuite {
 
             const bool camOk = ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& cameraPose) {
                 cameraPose.position     = ZHLN::FVec3 {0.0f, 4.0f, -10.0f};
-                cameraPose.yawDegrees   = 90.0f;
-                cameraPose.pitchDegrees = -10.0f;
-                cameraPose.fovDegrees   = 60.0f;
+                cameraPose.yaw = ZHLN::DegF {90.0f};
+                cameraPose.pitch = ZHLN::DegF {-10.0f};
+                cameraPose.fov = ZHLN::DegF {60.0f};
             });
             if (!ZHLN::Test::ExpectTrue(camOk)) {
                 return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
@@ -158,9 +158,9 @@ struct HiZTestSuite {
 
             const bool camOk = ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& cameraPose) {
                 cameraPose.position     = ZHLN::FVec3 {0.0f, 4.0f, -5.0f};
-                cameraPose.yawDegrees   = 90.0f;
-                cameraPose.pitchDegrees = 0.0f;
-                cameraPose.fovDegrees   = 75.0f;
+                cameraPose.yaw = ZHLN::DegF {90.0f};
+                cameraPose.pitch = ZHLN::DegF {0.0f};
+                cameraPose.fov = ZHLN::DegF {75.0f};
             });
             if (!ZHLN::Test::ExpectTrue(camOk)) {
                 return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);

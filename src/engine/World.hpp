@@ -19,6 +19,7 @@ class LogicWorld;
 }
 
 class VisibilityState;
+class CameraHistory;
 class PhysicsContext;
 class ArticulationContext;
 struct CullingStats;
@@ -77,6 +78,11 @@ class World {
     auto GetCullingStats() noexcept -> CullingStats&;
     [[nodiscard]] auto GetCullingStats() const noexcept -> const CullingStats&;
     auto VisibilityForServices() noexcept -> VisibilityState&;
+    auto CameraHistoryForServices() noexcept -> CameraHistory&;
+
+  public:
+    // Read-only view of the renderer's per-camera frame history.
+    [[nodiscard]] auto CameraHistoryView() const noexcept -> const CameraHistory&;
 
     World() = default;
 

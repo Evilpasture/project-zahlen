@@ -890,8 +890,7 @@ void UpdateOrbit(OrbitCamera& orbit, const ZHLN::IActionContext& input, float dt
 
 void ApplyOrbit(ZHLN::IEngine& engine, const OrbitCamera& orbit, const Subject& subject) {
     // Patch is key-safe: a no-op when no main camera exists.
-    engine.Entities()->Patch<ZHLN::Components::CameraComponent>(engine.Entities()->UniqueEntity<ZHLN::Components::MainCameraTagComponent>(), [&](auto& cameraComp) {
-        ZHLN::Camera& camera = cameraComp.camera;
+    engine.Entities()->Patch<ZHLN::Components::CameraComponent>(engine.Entities()->UniqueEntity<ZHLN::Components::MainCameraTagComponent>(), [&](auto& camera) {
         camera.position      = orbit.target - (OrbitDirection(orbit.yaw, orbit.pitch) * orbit.distance);
         camera.yaw           = ZHLN::DegF{orbit.yaw};
         camera.pitch         = ZHLN::DegF{orbit.pitch};

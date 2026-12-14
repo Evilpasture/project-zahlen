@@ -6,6 +6,7 @@
 #include <Zahlen/Math/Vec3.hpp>
 #include <render/SceneData.hpp>
 #include "CullingSystem.hpp"
+#include <engine/CameraHistory.hpp>
 #include <engine/VisibilityState.hpp>
 #include "LightingSystem.hpp"
 #include "PrimaryCamera.hpp"
@@ -123,7 +124,8 @@ struct BatchedFrustum {
 }
 
 
-void CullingSystem::GraphUpdate(CullingQuery query, ECS::Res<Renderer::RenderContext> render, ECS::ResMut<CullingStats> stats,
+void CullingSystem::GraphUpdate(CullingQuery query, ECS::Res<Renderer::RenderContext> render, ECS::Res<CameraHistory> history,
+                                ECS::ResMut<CullingStats> stats,
                                 ECS::ResMut<VisibilityState> visibility, ECS::Local<CullingScratch> scratch) {
     // The pose the culler tests against is the primary camera entity's: it is world
     // data, not a service. No camera entity means this frame has no view to cull
@@ -133,14 +135,18 @@ void CullingSystem::GraphUpdate(CullingQuery query, ECS::Res<Renderer::RenderCon
         return;
     }
 
-    UpdateCore(query, *render, *primary->component, true, *scratch, *stats, *visibility);
+    const auto*  frame    = history->Find(primary->entity);
+    const Mat4x4 viewProj = frame != nullptr ? frame->viewProj
+                                             : primary->component->GetProjectionMatrix(render->GetViewportAspect()) *
+                                                   primary->component->GetViewMatrix();
+    UpdateCore(query, *render, *primary->component, viewProj, true, *scratch, *stats, *visibility);
 }
 
-void CullingSystem::UpdateCore(CullingQuery query, const Renderer::RenderContext& rc, Components::CameraComponent& camComp, bool engineCam,
+void CullingSystem::UpdateCore(CullingQuery query, const Renderer::RenderContext& rc, Components::CameraComponent& camComp,
+                               const Mat4x4& viewProj, bool engineCam,
                                CullingScratch& scratch, CullingStats& stats, VisibilityState& visibility) {
     ZHLN::ScopedTimer profTimer("Culling (ECS O(N))");
 
-    const Camera& cam      = camComp.camera;
     auto          entities = query.Entities<Components::MeshComponent>();
 
     // Pipeline settings come from the context that owns them, not from a
@@ -152,14 +158,14 @@ void CullingSystem::UpdateCore(CullingQuery query, const Renderer::RenderContext
 
     if (stats.FreezeFrustum && engineCam) {
         if (!scratch.wasFrozen) {
-            visibility.CaptureFrozenViewProj(camComp.unjitteredViewProj);
+            visibility.CaptureFrozenViewProj(viewProj);
             scratch.frustumCorners = FrustumCornersFromViewProj(visibility.FrozenViewProj());
             scratch.wasFrozen      = true;
         }
         scratch.mainFrustum.Update(visibility.FrozenViewProj());
     } else {
         if (engineCam) {
-            scratch.mainFrustum.Update(camComp.unjitteredViewProj);
+            scratch.mainFrustum.Update(viewProj);
         }
         if (!stats.FreezeFrustum) {
             if (scratch.wasFrozen) {
@@ -175,7 +181,7 @@ void CullingSystem::UpdateCore(CullingQuery query, const Renderer::RenderContext
                          const Components::TransformComponent, const Components::SunTagComponent,
                          const Components::EnvironmentSunTagComponent>());
 
-        FVec3 shadowCenter = cam.position;
+        FVec3 shadowCenter = camComp.position;
         float     texelSize    = shadowWidth / static_cast<float>(shadowResolution);
         shadowCenter.x = std::round(shadowCenter.x / texelSize) * texelSize;
         shadowCenter.y = std::round(shadowCenter.y / texelSize) * texelSize;

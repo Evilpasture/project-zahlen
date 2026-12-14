@@ -12,7 +12,7 @@
 namespace ZHLN {
 namespace {
 
-void UpdateLODForCamera(LODSystem::LODQuery query, const Camera& cam) {
+void UpdateLODForCamera(LODSystem::LODQuery query, const Components::CameraComponent& cam) {
     auto entities = query.Entities<Components::LODComponent>();
     if (entities.empty()) {
         return;
@@ -69,7 +69,7 @@ void LODSystem::GraphUpdate(LODQuery query) {
     if (!primary) {
         return;
     }
-    UpdateLODForCamera(query, primary->component->camera);
+    UpdateLODForCamera(query, *primary->component);
 }
 
 }

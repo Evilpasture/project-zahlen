@@ -197,9 +197,9 @@ struct RayTracedReflectionNoiseTestSuite {
 
         const bool camOk = ZHLN::Test::Scene::PatchCamera(engine, [&](auto& cameraPose) {
             cameraPose.position     = ZHLN::FVec3 {0.0f, 5.0f, 20.0f};
-            cameraPose.yawDegrees   = -90.0f;
-            cameraPose.pitchDegrees = -22.0f;
-            cameraPose.fovDegrees   = 60.0f;
+            cameraPose.yaw = ZHLN::DegF {-90.0f};
+            cameraPose.pitch = ZHLN::DegF {-22.0f};
+            cameraPose.fov = ZHLN::DegF {60.0f};
         });
         if (!ZHLN::Test::ExpectTrue(camOk)) {
             return false;

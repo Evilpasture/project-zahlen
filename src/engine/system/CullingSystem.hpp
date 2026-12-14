@@ -52,7 +52,8 @@ class CullingSystem {
     // Reflected graph entry point. The pass owns its scratch (ECS::Local), reads
     // the camera entity's pose from the registry, and writes the counters it
     // publishes into the world's CullingStats service.
-    static void GraphUpdate(CullingQuery query, ECS::Res<Renderer::RenderContext> render, ECS::ResMut<CullingStats> stats,
+    static void GraphUpdate(CullingQuery query, ECS::Res<Renderer::RenderContext> render, ECS::Res<CameraHistory> history,
+                            ECS::ResMut<CullingStats> stats,
                             ECS::ResMut<VisibilityState> visibility, ECS::Local<CullingScratch> scratch);
 
     // The freeze-frame debug view. The corners are derived from the resolved
@@ -60,7 +61,8 @@ class CullingSystem {
     static void DrawDebugFrustum(const CullingStats& stats, const Mat4x4& frozenViewProj, Renderer::SceneData& scene);
 
   private:
-    static void UpdateCore(CullingQuery query, const Renderer::RenderContext& rc, Components::CameraComponent& camComp, bool engineCam,
+    static void UpdateCore(CullingQuery query, const Renderer::RenderContext& rc, Components::CameraComponent& camComp,
+                           const Mat4x4& viewProj, bool engineCam,
                            CullingScratch& scratch, CullingStats& stats, VisibilityState& visibility);
 };
 

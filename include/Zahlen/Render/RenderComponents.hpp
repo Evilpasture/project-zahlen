@@ -86,31 +86,82 @@ struct LODComponent {
 // data. The engine owns no camera of its own and hands out no accessor for
 // this one: a camera entity carries it, and callers resolve it from the
 // registry like any other component.
+// The camera itself, flattened: authored pose + optics only. Renderer-
+// derived per-frame matrices live in the renderer's camera-frame cache
+// (RenderContext), never in this component, so hosts author exactly these
+// six fields and nothing else. All operations are inline; the component
+// stays standard-layout and trivially copyable.
 struct CameraComponent {
-    Camera camera {};
+    FVec3 position = {0.0f, 2.0f, 10.0f};
+    DegF  yaw      {-90.0f};
+    DegF  pitch    {0.0f};
+    DegF  fov      {45.0f};
+    float nearZ    = 0.1f;
+    float farZ     = 1000.0f;
 
-    ZHLN::Mat4x4 viewProj               = ZHLN::Mat4x4::Identity();
-    ZHLN::Mat4x4 unjitteredViewProj     = ZHLN::Mat4x4::Identity();
-    ZHLN::Mat4x4 prevUnjitteredViewProj = ZHLN::Mat4x4::Identity();
-    uint32_t    frameCounter           = 0;
-};
+    // The const getters delegate to the math twin so the camera math
+    // lives in exactly one place (Math/Camera.hpp).
+    [[nodiscard]] auto Forward() const noexcept -> FVec3 {
+        return ToCamera().Forward();
+    }
 
-// Declarative target tracking evaluated in the render graph after physics
-// interpolation and world-transform propagation, ahead of view-projection
-// matrix calculation, LOD selection, and culling. Default world-space offset keeps rolling-sphere and
-// top-down cameras immune to target spin; set localSpaceOffset to rotate
-// offset and lookAtOffset by the target's orientation.
-struct CameraFollowComponent {
-    Entity       target {};
-    ZHLN::FVec3  offset           = {0.0f, 3.0f, 8.0f};
-    ZHLN::FVec3  lookAtOffset     = {};
-    float        smoothing        = 0.0f;
-    float        snapDistance     = 0.0f;
-    bool         localSpaceOffset = false;
-    bool         lookAtTarget     = true;
-    bool         initialized      = false;
+    [[nodiscard]] auto Right() const noexcept -> FVec3 {
+        return ToCamera().Right();
+    }
+
+    [[nodiscard]] auto Up() const noexcept -> FVec3 {
+        return ToCamera().Up();
+    }
+
+    [[nodiscard]] auto GetViewMatrix() const -> Mat4x4 {
+        return ToCamera().GetViewMatrix();
+    }
+
+    [[nodiscard]] auto GetProjectionMatrix(float aspectRatio) const -> Mat4x4 {
+        return ToCamera().GetProjectionMatrix(aspectRatio);
+    }
+
+    void SetPose(FVec3 newPosition, DegF newYaw, DegF newPitch) noexcept {
+        position = newPosition;
+        yaw      = newYaw;
+        pitch    = newPitch.Clamped(DegF {-89.0F}, DegF {89.0F});
+    }
+
+    void Rotate(DegF deltaYaw, DegF deltaPitch) noexcept {
+        yaw += deltaYaw;
+        pitch = (pitch + deltaPitch).Clamped(DegF {-89.0F}, DegF {89.0F});
+    }
+
+    // Orients the camera along a direction vector (position unchanged).
+    void SetDirection(FVec3 direction) noexcept {
+        const float lenSq = direction.LengthSquared();
+        if (lenSq <= 1e-12F) {
+            return;
+        }
+        const FVec3 dir = direction / std::sqrt(lenSq);
+        pitch           = RadF {std::asin(std::clamp(dir.y, -1.0F, 1.0F))}.ToDegrees().Clamped(DegF {-89.0F}, DegF {89.0F});
+        const float horizSq = (dir.x * dir.x) + (dir.z * dir.z);
+        if (horizSq > 1e-12F) {
+            yaw = RadF {std::atan2(dir.z, dir.x)}.ToDegrees();
+        }
+    }
+
+    void LookAt(FVec3 target) noexcept {
+        SetDirection(target - position);
+    }
+
+    void SetOptics(DegF newFov, float newNearZ, float newFarZ) noexcept {
+        fov   = newFov.Clamped(DegF {1.0F}, DegF {179.0F});
+        nearZ = std::max(newNearZ, 0.001F);
+        farZ  = std::max(newFarZ, nearZ + 0.001F);
+    }
+
+    // The math-side twin of this component (identical authored fields).
+    [[nodiscard]] constexpr auto ToCamera() const noexcept -> Camera {
+        return Camera {.position = position, .yaw = yaw, .pitch = pitch, .fov = fov, .nearZ = nearZ, .farZ = farZ};
+    }
 };
-static_assert(std::is_standard_layout_v<CameraFollowComponent> && std::is_trivially_copyable_v<CameraFollowComponent>);
+static_assert(std::is_standard_layout_v<CameraComponent> && std::is_trivially_copyable_v<CameraComponent>);
 
 struct EnvironmentMapComponent {
     // Key for linear pixels supplied through AssetManager; not a file path

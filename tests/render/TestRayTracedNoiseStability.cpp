@@ -124,9 +124,9 @@ struct RayTracedNoiseStabilityTestSuite {
 
         const bool camOk = ZHLN::Test::Scene::PatchCamera(reg, [&](auto& cameraPose) {
             cameraPose.position     = ZHLN::FVec3 {0.0f, 4.5f, 22.0f};
-            cameraPose.yawDegrees   = -90.0f;
-            cameraPose.pitchDegrees = -22.0f;
-            cameraPose.fovDegrees   = 60.0f;
+            cameraPose.yaw = ZHLN::DegF {-90.0f};
+            cameraPose.pitch = ZHLN::DegF {-22.0f};
+            cameraPose.fov = ZHLN::DegF {60.0f};
         });
         if (!ZHLN::Test::ExpectTrue(camOk)) {
             return false;
@@ -225,7 +225,7 @@ struct RayTracedNoiseStabilityTestSuite {
 
             // Raised caster at y = 12.0m (bottom at y = 9.0m -> ray distance from
             // floor along L_sun is ~20m >> 3.0m), projecting onto z ~ -6..+4 in view.
-            (void)ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& cameraPose) { cameraPose.position = ZHLN::FVec3 {0.0f, 10.0f, 30.0f}; cameraPose.pitchDegrees = -18.0f; });
+            (void)ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& cameraPose) { cameraPose.position = ZHLN::FVec3 {0.0f, 10.0f, 30.0f}; cameraPose.pitch = ZHLN::DegF {-18.0f}; });
             const ZHLN::Entity highCaster = ZHLN::Test::Scene::AddBox(*engine, {3.0f, 3.0f, 3.0f}, {0.0, 12.0, 22.0}, boxMat);
 
             RayTracedNoiseStabilityTestSuite::SetAA(*engine, ZHLN::AAMode::None);

@@ -49,7 +49,7 @@ void UpdateSystem(
 );
 
 void Seed(IEntities& entities);
-void Drive(Camera& camera, const Component& knobs, const InputSnapshot& input, float dt);
+void Drive(RenderComponents::CameraComponent& camera, const Component& knobs, const InputSnapshot& input, float dt);
 bool Attach(IEntities&, const Component& config);
 bool Attach(IEntities&, float speed = 12.0f, bool lookRequiresButton = true);
 void Detach(IEntities&);

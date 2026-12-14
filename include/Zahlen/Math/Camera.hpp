@@ -75,11 +75,53 @@ struct Camera {
     float nearZ = 0.1f;
     float farZ  = 1000.0f;
 
-    [[nodiscard]] auto GetViewMatrix() const -> Mat4x4 {
+    [[nodiscard]] auto Forward() const noexcept -> FVec3 {
         const RadF pitchRad = pitch.ToRadians();
         const RadF yawRad   = yaw.ToRadians();
-        const FVec3 direction {Cos(yawRad) * Cos(pitchRad), Sin(pitchRad), Sin(yawRad) * Cos(pitchRad)};
-        return CreateLookAt(position, position + direction.Normalized(), FVec3::UnitY());
+        return FVec3 {Cos(yawRad) * Cos(pitchRad), Sin(pitchRad), Sin(yawRad) * Cos(pitchRad)}.Normalized();
+    }
+
+    [[nodiscard]] auto Right() const noexcept -> FVec3 {
+        return Cross(Forward(), FVec3::UnitY()).Normalized();
+    }
+
+    [[nodiscard]] auto Up() const noexcept -> FVec3 {
+        return Cross(Right(), Forward()).Normalized();
+    }
+
+    [[nodiscard]] auto GetViewMatrix() const -> Mat4x4 {
+        return CreateLookAt(position, position + Forward(), FVec3::UnitY());
+    }
+
+    void SetPose(FVec3 newPosition, DegF newYaw, DegF newPitch) noexcept {
+        position = newPosition;
+        yaw      = newYaw;
+        pitch    = newPitch.Clamped(DegF {-89.0F}, DegF {89.0F});
+    }
+
+    void Rotate(DegF deltaYaw, DegF deltaPitch) noexcept {
+        yaw += deltaYaw;
+        pitch = (pitch + deltaPitch).Clamped(DegF {-89.0F}, DegF {89.0F});
+    }
+
+    void SetOptics(DegF newFov, float newNearZ, float newFarZ) noexcept {
+        fov   = newFov.Clamped(DegF {1.0F}, DegF {179.0F});
+        nearZ = std::max(newNearZ, 0.001F);
+        farZ  = std::max(newFarZ, nearZ + 0.001F);
+    }
+
+    // Orients the camera along a direction vector (position unchanged).
+    void SetDirection(FVec3 direction) noexcept {
+        const float lenSq = direction.LengthSquared();
+        if (lenSq <= 1e-12F) {
+            return;
+        }
+        const FVec3 dir = direction / std::sqrt(lenSq);
+        pitch           = RadF {std::asin(std::clamp(dir.y, -1.0F, 1.0F))}.ToDegrees().Clamped(DegF {-89.0F}, DegF {89.0F});
+        const float horizSq = (dir.x * dir.x) + (dir.z * dir.z);
+        if (horizSq > 1e-12F) {
+            yaw = RadF {std::atan2(dir.z, dir.x)}.ToDegrees();
+        }
     }
 
     [[nodiscard]] auto GetProjectionMatrix(float aspectRatio) const -> Mat4x4 {
@@ -87,18 +129,7 @@ struct Camera {
     }
 
     void LookAt(FVec3 target) noexcept {
-        const FVec3 delta = target - position;
-        const float lenSq = delta.LengthSquared();
-        if (lenSq <= 1e-12F) {
-            return;
-        }
-        const FVec3 dir = delta / std::sqrt(lenSq);
-        const DegF  rawPitch = RadF {std::asin(std::clamp(dir.y, -1.0F, 1.0F))}.ToDegrees();
-        pitch                = DegF {std::clamp(rawPitch.value, -89.0F, 89.0F)};
-        const float horizSq  = (dir.x * dir.x) + (dir.z * dir.z);
-        if (horizSq > 1e-12F) {
-            yaw = RadF {std::atan2(dir.z, dir.x)}.ToDegrees();
-        }
+        SetDirection(target - position);
     }
 };
 

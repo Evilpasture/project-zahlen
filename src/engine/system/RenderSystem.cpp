@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "RenderSystem.hpp"
+#include <engine/CameraHistory.hpp>
 #include "../EngineErrors.hpp"
 #include "../KernelSession.hpp"
 #include "CullingSystem.hpp"
@@ -333,7 +334,7 @@ using ViewCameraQuery = ECS::Query<const Components::CameraComponent, const Comp
 }
 
 [[nodiscard]] auto MakeViewFor(
-    ViewCameraQuery query, const Camera& mainCam, const Renderer::RenderContext& rc, uint64_t frameIndex, Entity cameraEnt,
+    ViewCameraQuery query, const Camera& mainCam, const Renderer::RenderContext& rc, const CameraHistory& history, uint64_t frameIndex, Entity cameraEnt,
     const FrameTarget& target, const ViewportRect& viewport
 ) -> std::optional<SceneView> {
     auto cComp = query.Get<Components::CameraComponent>(cameraEnt);
@@ -341,13 +342,13 @@ using ViewCameraQuery = ECS::Query<const Components::CameraComponent, const Comp
     // The view's camera is the entity's own component when it has one; a bare
     // transform entity gets a viewport camera built from the resolved primary
     // camera's optics at that entity's position.
-    const Camera cam = cComp ? cComp->camera : MakeViewportCamera(query, mainCam, cameraEnt);
+    const Camera cam = cComp ? cComp->ToCamera() : MakeViewportCamera(query, mainCam, cameraEnt);
     const float aspect   = viewport.height > 0 ? static_cast<float>(viewport.width) / static_cast<float>(viewport.height) : rc.GetViewportAspect();
     const auto  view     = cam.GetViewMatrix();
     const auto  proj     = cam.GetProjectionMatrix(aspect);
     auto        viewProj = proj * view;
-    if (cComp) {
-        viewProj = cComp->viewProj;
+    if (const auto* frame = history.Find(cameraEnt)) {
+        viewProj = frame->viewProj;
     }
 
     // The view's planes belong to the view, not to the camera: handed to the
@@ -402,7 +403,10 @@ Renderer::FrameOutcome<FrameSkipped>
     // A copy: the pose this frame renders with. Holding a reference into the
     // registry across the whole submit would dangle if that component's storage
     // ever moved.
-    const Camera cam = primary->component->camera;
+    const Components::CameraComponent cam = *primary->component;
+    // The math Camera is still the vocabulary of a few render-internal
+    // helpers; materialize it from the flattened component at those seams.
+    const Camera mainCam = cam.ToCamera();
 
     Mat4x4 vp {};
     Mat4x4 unjitteredVp {};
@@ -413,7 +417,7 @@ Renderer::FrameOutcome<FrameSkipped>
     const int              physicsDrawMode = engine.PhysicsDrawMode();
 
     sceneData.dt = dt;
-    SubmitParticleEmitters(query.Project<ParticleSubmitQuery>(), cam, sceneData);
+    SubmitParticleEmitters(query.Project<ParticleSubmitQuery>(), mainCam, sceneData);
     RenderDebug(engine, engine.CullingStatsSnapshot(), engine.GetWorld().FrozenViewProj(), physicsDrawMode);
 
     auto begin_res = rc.BeginFrame();
@@ -426,9 +430,10 @@ Renderer::FrameOutcome<FrameSkipped>
     Renderer::FrameScope gpuFrame = std::move(**begin_res);
 
     if (auto cComp = query.Get<Components::CameraComponent>(cameraEntity)) {
-        vp               = cComp->viewProj;
-        unjitteredVp     = cComp->unjitteredViewProj;
-        prevUnjitteredVp = cComp->prevUnjitteredViewProj;
+        const auto* frame = engine.GetWorld().CameraHistoryView().Find(cameraEntity);
+        vp                = frame != nullptr ? frame->viewProj : cComp->GetProjectionMatrix(rc.GetViewportAspect()) * cComp->GetViewMatrix();
+        unjitteredVp      = vp;
+        prevUnjitteredVp  = frame != nullptr ? frame->prevViewProj : vp;
     } else {
         return std::unexpected(RenderSystemError::NoMainCamera);
     }
@@ -516,12 +521,12 @@ Renderer::FrameOutcome<FrameSkipped>
         return {};
     }
     const FrameTarget attachment = **target;
-    const auto        sceneView  = MakeViewFor(query.Project<ViewCameraQuery>(), cam, rc, engine.GetCurrentFrame(), cameraEntity, attachment, viewport);
+    const auto        sceneView  = MakeViewFor(query.Project<ViewCameraQuery>(), mainCam, rc, engine.GetWorld().CameraHistoryView(), engine.GetCurrentFrame(), cameraEntity, attachment, viewport);
     if (!sceneView) {
         return std::unexpected(RenderSystemError::NoMainCamera);
     }
     if (auto scene_res = gpuFrame.RenderScene(
-            Renderer::SceneRenderPass {.view = *sceneView, .camera = cam, .frame = frame, .shadowProjView = outShadowProjView, .settings = gfx}, sceneData
+            Renderer::SceneRenderPass {.view = *sceneView, .camera = mainCam, .frame = frame, .shadowProjView = outShadowProjView, .settings = gfx}, sceneData
         );
         !scene_res) {
         return std::unexpected(scene_res.error());

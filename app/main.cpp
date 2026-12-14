@@ -7,6 +7,7 @@
 #include <App/App.hpp>
 #include <App/Spawn.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
+#include <Zahlen/ECS/PrimaryCamera.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Vec3.hpp>
@@ -34,13 +35,8 @@ struct SandboxGame {
 
     void Start(ZHLN::IEngine& engine) {
         auto&      reg     = *engine.Entities();
-        const auto cameras = reg.EntitiesWith<ZHLN::Components::CameraComponent>();
-        if (!cameras.empty()) {
-            reg.Patch<ZHLN::Components::CameraComponent>(cameras.front(), [](auto& camera) {
-                camera.camera.position = {0.0f, 3.0f, 11.0f};
-                camera.camera.yaw      = ZHLN::DegF {-90.0f};
-                camera.camera.pitch    = ZHLN::DegF {-10.0f};
-            });
+        if (auto* camera = ZHLN::PrimaryCamera(reg)) {
+            camera->SetPose({0.0f, 3.0f, 11.0f}, ZHLN::DegF {-90.0f}, ZHLN::DegF {-10.0f});
         }
 
         ZHLN::GraphicsSettings gfx      = engine.Graphics()->Settings();
@@ -103,29 +99,20 @@ struct SandboxGame {
             engine.RequestClose();
             return;
         }
-        const auto camera = reg.Unique<ZHLN::Components::CameraComponent>();
+        auto* camera = ZHLN::PrimaryCamera(reg);
         if (!camera) {
             return;
         }
         if (engine.Actions()->KeyPressed(ZHLN::KeyCode::R)) {
-            const auto cameras = reg.EntitiesWith<ZHLN::Components::CameraComponent>();
-            if (!cameras.empty()) {
-                reg.Patch<ZHLN::Components::CameraComponent>(cameras.front(), [](auto& cc) {
-                    cc.camera.position = {0.0f, 3.0f, 11.0f};
-                    cc.camera.yaw      = ZHLN::DegF {-90.0f};
-                    cc.camera.pitch    = ZHLN::DegF {-10.0f};
-                });
-            }
+            camera->SetPose({0.0f, 3.0f, 11.0f}, ZHLN::DegF {-90.0f}, ZHLN::DegF {-10.0f});
         }
         // F rather than E: the optional freecam plugin uses E to fly up.
         if (!engine.Actions()->KeyPressed(ZHLN::KeyCode::F)) {
             return;
         }
 
-        const auto& cam     = camera->camera;
-        const float yaw     = cam.yaw.ToRadians().value;
-        const float pitch   = cam.pitch.ToRadians().value;
-        const FVec3 forward = FVec3 {std::cos(yaw) * std::cos(pitch), std::sin(pitch), std::sin(yaw) * std::cos(pitch)}.Normalized();
+        const auto& cam     = *camera;
+        const FVec3 forward = cam.Forward();
         // Deferred spawning: the cube is born moving via DynamicMotion,
         // so there is no pending-impulse bookkeeping to keep.
         ZHLN::SpawnBox(

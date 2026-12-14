@@ -115,9 +115,9 @@ struct RenderAnimatedMeshTestSuite {
 
             const bool camOk = ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& camera) {
                 camera.position     = ZHLN::FVec3 {0.0f, 1.0f, 2.5f};
-                camera.yawDegrees   = -90.0f;
-                camera.pitchDegrees = 0.0f;
-                camera.fovDegrees   = 45.0f;
+                camera.yaw = ZHLN::DegF {-90.0f};
+                camera.pitch = ZHLN::DegF {0.0f};
+                camera.fov = ZHLN::DegF {45.0f};
             });
             if (!ZHLN::Test::ExpectTrue(camOk)) {
                 return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);

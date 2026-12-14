@@ -457,9 +457,9 @@ struct MeshShaderTestSuite {
 
                 const bool camOk = ZHLN::Test::Scene::PatchCamera(engine, [&](auto& cameraPose) {
                     cameraPose.position     = ZHLN::FVec3 {0.0f, 1.0f, 4.0f};
-                    cameraPose.yawDegrees   = -90.0f;
-                    cameraPose.pitchDegrees = 0.0f;
-                    cameraPose.fovDegrees   = 60.0f;
+                    cameraPose.yaw = ZHLN::DegF {-90.0f};
+                    cameraPose.pitch = ZHLN::DegF {0.0f};
+                    cameraPose.fov = ZHLN::DegF {60.0f};
                 });
                 if (!ZHLN::Test::ExpectTrue(camOk)) {
                     return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
@@ -670,14 +670,13 @@ struct MeshShaderTestSuite {
                     closeupPos = {0.0f, 0.0f, 0.60f};
                     ZHLN::Test::Scene::AddBox(engine, {0.5f, 0.5f, 0.5f});
                 }
-                const bool camOk = engine.Entities()->PatchUnique<ZHLN::Components::CameraComponent>([closeupPos](auto& c) {
-                    auto& cam = c.camera;
-                    cam.yaw = ZHLN::DegF{-90.0f};
-                    cam.pitch = ZHLN::DegF{0.0f};
-                    cam.fov = ZHLN::DegF{30.0f};
-                    cam.nearZ = 0.01f;
-                    cam.farZ = 10.0f;
-                    cam.position = closeupPos;
+                const bool camOk = engine.Entities()->PatchUnique<ZHLN::Components::CameraComponent>([closeupPos](auto& camera) {
+                    camera.yaw = ZHLN::DegF{-90.0f};
+                    camera.pitch = ZHLN::DegF{0.0f};
+                    camera.fov = ZHLN::DegF{30.0f};
+                    camera.nearZ = 0.01f;
+                    camera.farZ = 10.0f;
+                    camera.position = closeupPos;
                 });
                 if (!ZHLN::Test::ExpectTrue(camOk)) {
                     return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
@@ -837,9 +836,9 @@ struct MeshShaderTestSuite {
 
                 const bool camOk = ZHLN::Test::Scene::PatchCamera(engine, [&](auto& cameraPose) {
                     cameraPose.position     = ZHLN::FVec3 {0.0f, 0.0f, 4.0f};
-                    cameraPose.yawDegrees   = -90.0f;
-                    cameraPose.pitchDegrees = 0.0f;
-                    cameraPose.fovDegrees   = 45.0f;
+                    cameraPose.yaw = ZHLN::DegF {-90.0f};
+                    cameraPose.pitch = ZHLN::DegF {0.0f};
+                    cameraPose.fov = ZHLN::DegF {45.0f};
                 });
                 if (!ZHLN::Test::ExpectTrue(camOk)) {
                     return false;

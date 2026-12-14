@@ -19,8 +19,8 @@ struct TargetComponent {
     Entity    target {};
     float     distance       = 4.5f;
     float     targetDistance = 4.5f;
-    float     yaw            = -90.0f;
-    float     pitch          = -10.0f;
+    DegF      yaw            {-90.0f};
+    DegF      pitch          {-10.0f};
     FVec3     targetOffset   = {0.0f, 1.3f, 0.0f};
     float     stiffness      = 15.0f;
 
@@ -29,8 +29,8 @@ struct TargetComponent {
     // component's FFI-visible layout.
     float vignetteIntensity = 1.10f;
     float vignettePower     = 1.50f;
-    float fov               = 45.0f;
-    float targetFov         = 45.0f;
+    DegF  fov               {45.0f};
+    DegF  targetFov         {45.0f};
 
     FVec3    smoothTargetPos     = FVec3::Zero();
     uint32_t hasInitSmoothTarget = 0;

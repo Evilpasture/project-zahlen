@@ -122,9 +122,9 @@ enum class SceneBuild : uint8_t { Ok, Material, Camera };
 
     const bool camOk = ZHLN::Test::Scene::PatchCamera(engine, [&](auto& cameraPose) {
         cameraPose.position     = ZHLN::FVec3 {0.0f, 0.0f, 5.0f};
-        cameraPose.yawDegrees   = -90.0f;
-        cameraPose.pitchDegrees = 0.0f;
-        cameraPose.fovDegrees   = 60.0f;
+        cameraPose.yaw = ZHLN::DegF {-90.0f};
+        cameraPose.pitch = ZHLN::DegF {0.0f};
+        cameraPose.fov = ZHLN::DegF {60.0f};
     });
     if (!ZHLN::Test::ExpectTrue(camOk)) {
         return SceneBuild::Camera;
@@ -274,9 +274,9 @@ struct TransparentMaterialsTestSuite {
             }));
             const bool camOk = ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& cameraPose) {
                 cameraPose.position     = ZHLN::FVec3 {0.0f, 0.0f, 5.0f};
-                cameraPose.yawDegrees   = -90.0f;
-                cameraPose.pitchDegrees = 0.0f;
-                cameraPose.fovDegrees   = 60.0f;
+                cameraPose.yaw = ZHLN::DegF {-90.0f};
+                cameraPose.pitch = ZHLN::DegF {0.0f};
+                cameraPose.fov = ZHLN::DegF {60.0f};
             });
             if (!ZHLN::Test::ExpectTrue(camOk)) {
                 return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);

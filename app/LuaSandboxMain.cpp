@@ -18,6 +18,7 @@
 #include <App/App.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
+#include <Zahlen/ECS/PrimaryCamera.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
@@ -57,8 +58,8 @@ inline constexpr std::string_view kScriptAsset = "scripts/sandbox.lua";
 // and the startup pose both read it, so a change cannot land in one and not
 // the other.
 inline constexpr FVec3 kCameraPosition {0.0f, 3.0f, 11.0f};
-inline constexpr float kCameraYawDeg   = -90.0f;
-inline constexpr float kCameraPitchDeg = -10.0f;
+inline constexpr ZHLN::DegF kCameraYaw   {-90.0f};
+inline constexpr ZHLN::DegF kCameraPitch {-10.0f};
 
 struct GameLaunchConfig {
     uint32_t cubes ZHLN_ANNOTATION(ZHLN::Description<"Initial physics boxes (0-64)"> {}, = ZHLN::CliRange<0, 64> {}, = ZHLN::CliShort<'c'> {}) = 5;
@@ -219,27 +220,21 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
     }
 
     void ResetCamera(ZHLN::IEngine& engine) {
-        // PatchUnique is the whole lookup: the sandbox has exactly one
-        // camera, and a false patch result means zero or multiple exist.
-        engine.Entities()->PatchUnique<ZHLN::Components::CameraComponent>([](auto& cameraComponent) {
-            cameraComponent.camera.position = kCameraPosition;
-            cameraComponent.camera.yaw      = ZHLN::DegF {kCameraYawDeg};
-            cameraComponent.camera.pitch    = ZHLN::DegF {kCameraPitchDeg};
-        });
+        if (auto* camera = ZHLN::PrimaryCamera(*engine.Entities())) {
+            camera->SetPose(kCameraPosition, kCameraYaw, kCameraPitch);
+        }
     }
 
     void SpawnLaunchedCube(ZHLN::IEngine& engine, float launchSpeed) {
         auto& reg    = *engine.Entities();
-        auto* camera = reg.Unique<ZHLN::Components::CameraComponent>();
+        auto* camera = ZHLN::PrimaryCamera(reg);
         if (camera == nullptr) {
             return;
         }
-        const float yaw     = camera->camera.yaw.ToRadians().value;
-        const float pitch   = camera->camera.pitch.ToRadians().value;
-        const FVec3        forward = FVec3 {std::cos(yaw) * std::cos(pitch), std::sin(pitch), std::sin(yaw) * std::cos(pitch)}.Normalized();
+        const FVec3 forward = camera->Forward();
         const ZHLN::Entity cube = SpawnPrimitive(
             engine, ZHLN::PrimitiveRecipe::Box(FVec3 {0.30f, 0.30f, 0.30f}),
-            ZHLN::Physics::Pose {.position = (camera->camera.position + forward * 2.0f).Cast<double>()},
+            ZHLN::Physics::Pose {.position = (camera->position + forward * 2.0f).Cast<double>()},
             ZHLN::MaterialConfig::Basic(FVec4 {1.0f, 0.75f, 0.28f, 1.0f}), PrimitiveBody::DynamicBox);
         if (cube == ZHLN::Entity {}) {
             return;

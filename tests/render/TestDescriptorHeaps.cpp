@@ -146,9 +146,9 @@ struct DescriptorHeapsSuite {
             // Camera centered on the 8x8 grid, looking down -Z.
             if (!ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& cameraPose) {
                 cameraPose.position     = ZHLN::FVec3 {0.0f, 4.45f, 11.0f};
-                cameraPose.yawDegrees   = -90.0f;
-                cameraPose.pitchDegrees = 0.0f;
-                cameraPose.fovDegrees   = 60.0f;
+                cameraPose.yaw = ZHLN::DegF {-90.0f};
+                cameraPose.pitch = ZHLN::DegF {0.0f};
+                cameraPose.fov = ZHLN::DegF {60.0f};
             }))) {
                 return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
@@ -430,9 +430,9 @@ struct DescriptorHeapsSuite {
 
             if (!ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCamera(reg, [&](auto& cameraPose) {
                 cameraPose.position     = ZHLN::FVec3 {0.0f, 1.5f, 6.0f};
-                cameraPose.yawDegrees   = -90.0f;
-                cameraPose.pitchDegrees = 0.0f;
-                cameraPose.fovDegrees   = 60.0f;
+                cameraPose.yaw = ZHLN::DegF {-90.0f};
+                cameraPose.pitch = ZHLN::DegF {0.0f};
+                cameraPose.fov = ZHLN::DegF {60.0f};
             }))) {
                 return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }
@@ -442,7 +442,7 @@ struct DescriptorHeapsSuite {
             // extras component (extensions/Camera), authored here rather than
             // patched: the frame step only re-seeds it when missing.
             const auto applyCameraPose = [&](float yaw) {
-                (void)ZHLN::Test::Scene::PatchCamera(reg, [&](auto& cameraPose) { cameraPose.yawDegrees = yaw; });
+                (void)ZHLN::Test::Scene::PatchCamera(reg, [&](auto& cameraPose) { cameraPose.yaw = ZHLN::DegF {yaw}; });
                 // The engine renders from the registry's copy: the pan is written back
                 // every time the pose changes, not once at setup.
                 auto camEnts = reg.EntitiesWith<ZHLN::Components::MainCameraTagComponent>();
@@ -451,8 +451,8 @@ struct DescriptorHeapsSuite {
                         camEnts[0],
                         ZHLN::CameraRig::TargetComponent {
                             .target      = ZHLN::Entity {},
-                            .yaw         = yaw,
-                            .pitch       = 0.0f,
+                            .yaw         = ZHLN::DegF {yaw},
+                            .pitch       = ZHLN::DegF {0.0f},
                             .stiffness   = 0.0f
                         }
                     );

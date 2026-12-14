@@ -2325,7 +2325,7 @@ void ProceduralAnimation::Evaluate(
                 const auto   cameraEntities = entities.EntitiesWith<Components::MainCameraTagComponent>();
                 const Entity mainCamera     = cameraEntities.empty() ? Entity {} : cameraEntities[0];
                 if (auto cameraComp = entities.Get<Components::CameraComponent>(mainCamera)) {
-                    Camera&     camera         = cameraComp->camera;
+                    auto&       camera         = *cameraComp;
                     const FVec3 entityPosition = transform->position;
                     camera.position            = entityPosition + rootRotation * firstPerson->smoothedEyeModel;
                     const Quat worldView       = (rootRotation * firstPerson->smoothedViewModel).Normalized();

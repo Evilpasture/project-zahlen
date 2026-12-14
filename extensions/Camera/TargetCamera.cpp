@@ -84,21 +84,15 @@ void UpdateSystem(
             rig.fov = rig.targetFov;
         }
         if (input.lookButton && dt.value > 0.0f) {
-            rig.yaw += input.look.x * 0.15f;
-            rig.pitch = std::clamp(rig.pitch - input.look.y * 0.15f, -89.0f, 89.0f);
+            rig.yaw += DegF {input.look.x * 0.15f};
+            rig.pitch = (rig.pitch - DegF {input.look.y * 0.15f}).Clamped(DegF {-89.0f}, DegF {89.0f});
         }
 
-        auto& cam = camera.camera;
-        cam.yaw = DegF {rig.yaw};
-        cam.pitch = DegF {rig.pitch};
-        cam.fov = DegF {rig.fov};
-        const float yaw = cam.yaw.ToRadians().value;
-        const float pitch = cam.pitch.ToRadians().value;
-        const FVec3 direction {
-            std::cos(yaw) * std::cos(pitch),
-            std::sin(pitch),
-            std::sin(yaw) * std::cos(pitch),
-        };
+        auto& cam = camera;
+        cam.yaw = rig.yaw;
+        cam.pitch = rig.pitch;
+        cam.fov = rig.fov;
+        const FVec3 direction = cam.Forward();
         if (!rig.hasInitSmoothTarget || (targetPos - rig.smoothTargetPos).LengthSquared() > 100.0f || rig.stiffness <= 0.0f) {
             rig.smoothTargetPos = targetPos;
             rig.hasInitSmoothTarget = 1;

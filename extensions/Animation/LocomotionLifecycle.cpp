@@ -209,8 +209,8 @@ void SwitchToFollowCamera(IEngine& engine, Entity characterEntity, const Charact
         .target         = characterEntity,
         .distance       = setup.cameraDistance,
         .targetDistance = setup.cameraDistance,
-        .yaw            = camComp->camera.yaw.value,
-        .pitch          = std::clamp(camComp->camera.pitch.value, -25.0f, 15.0f),
+        .yaw            = camComp->yaw,
+        .pitch          = camComp->pitch.Clamped(DegF {-25.0f}, DegF {15.0f}),
         .targetOffset   = {setup.cameraShoulderOffset, setup.cameraHeightOffset, 0.0f},
         .stiffness      = setup.cameraPositionSmoothing,
     };
@@ -218,8 +218,8 @@ void SwitchToFollowCamera(IEngine& engine, Entity characterEntity, const Charact
     if (const auto* transform = entities->Get<Components::TransformComponent>(characterEntity)) {
         const FVec3 forward = transform->rotation * FVec3::UnitZ();
         if (std::hypot(forward.x, forward.z) > 1.0e-4f) {
-            rig.yaw   = Atan2(forward.z, forward.x).ToDegrees().value;
-            rig.pitch = -12.0f;
+            rig.yaw   = Atan2(forward.z, forward.x).ToDegrees();
+            rig.pitch = DegF {-12.0f};
         }
         rig.smoothTargetPos     = transform->position + FVec3 {0.0f, rig.targetOffset.y, 0.0f};
         rig.hasInitSmoothTarget = 1u;
@@ -236,7 +236,7 @@ void RecenterFollowCamera(IEngine& engine, Entity characterEntity) {
     if (rig == nullptr || rig->target != characterEntity || transform == nullptr) return;
     const FVec3 forward = transform->rotation * FVec3::UnitZ();
     if (std::hypot(forward.x, forward.z) > 1.0e-4f) {
-        rig->yaw = Atan2(forward.z, forward.x).ToDegrees().value;
+        rig->yaw = Atan2(forward.z, forward.x).ToDegrees();
     }
 }
 
