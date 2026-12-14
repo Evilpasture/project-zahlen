@@ -269,8 +269,8 @@ class ZHLN_STATIC_API App {
     // registry. Both are borrowed from App and live as long as it does. They are
     // null only when the context could not be allocated at all, which Run()
     // reports as COM::Error::AllocationFailed before it creates an engine.
-    [[nodiscard]] auto Files() const noexcept -> IAssetFileProvider*;
-    [[nodiscard]] auto Importers() const noexcept -> IAssetImporters*;
+    [[nodiscard]] auto Files() noexcept -> IAssetFileProvider*;
+    [[nodiscard]] auto Importers() noexcept -> IAssetImporters*;
 
     // Virtual path in, registered prefab hash out. The engine never sees the
     // path, so this is the one loading convenience the host owes a game: read
@@ -412,13 +412,13 @@ class ZHLN_STATIC_API App {
     }
 
     // --- Structured execution (typed AppRunResult) ---------------------------
-    [[nodiscard]] auto Run() const -> AppRunResult {
+    [[nodiscard]] auto Run() -> AppRunResult {
         return RunConfigured(_config, {}, _maxFrames, _capturePath, {});
     }
-    [[nodiscard]] auto Run(std::span<char* const> args) const -> AppRunResult {
+    [[nodiscard]] auto Run(std::span<char* const> args) -> AppRunResult {
         return RunFromCLI(_config, args, {});
     }
-    [[nodiscard]] auto Run(int argc, char* argv[]) const -> AppRunResult {
+    [[nodiscard]] auto Run(int argc, char* argv[]) -> AppRunResult {
         if (argc < 0 || (argc > 0 && argv == nullptr)) {
             return std::unexpected(AppFailure(AppError::NullArgumentVector));
         }
@@ -427,19 +427,19 @@ class ZHLN_STATIC_API App {
 
     template <typename GameLogic>
         requires(std::invocable<GameLogic&, IEngine&> || std::invocable<GameLogic&, IEngine&, float>)
-    [[nodiscard]] auto Run(GameLogic&& logic) const -> AppRunResult {
+    [[nodiscard]] auto Run(GameLogic&& logic) -> AppRunResult {
         return RunConfigured(_config, BindLogic(logic), _maxFrames, _capturePath, {});
     }
 
     template <typename GameLogic>
         requires(std::invocable<GameLogic&, IEngine&> || std::invocable<GameLogic&, IEngine&, float>)
-    [[nodiscard]] auto Run(std::span<char* const> args, GameLogic&& logic) const -> AppRunResult {
+    [[nodiscard]] auto Run(std::span<char* const> args, GameLogic&& logic) -> AppRunResult {
         return RunFromCLI(_config, args, BindLogic(logic));
     }
 
     template <typename GameLogic>
         requires(std::invocable<GameLogic&, IEngine&> || std::invocable<GameLogic&, IEngine&, float>)
-    [[nodiscard]] auto Run(int argc, char* argv[], GameLogic&& logic) const -> AppRunResult {
+    [[nodiscard]] auto Run(int argc, char* argv[], GameLogic&& logic) -> AppRunResult {
         if (argc < 0 || (argc > 0 && argv == nullptr)) {
             return std::unexpected(AppFailure(AppError::NullArgumentVector));
         }
@@ -447,31 +447,31 @@ class ZHLN_STATIC_API App {
     }
 
     // --- Process entry-point adapters (EXIT_SUCCESS / EXIT_FAILURE) ----------
-    [[nodiscard]] auto Main() const -> int {
+    [[nodiscard]] auto Main() -> int {
         return ExitStatus(Run());
     }
-    [[nodiscard]] auto Main(std::span<char* const> args) const -> int {
+    [[nodiscard]] auto Main(std::span<char* const> args) -> int {
         return ExitStatus(Run(args));
     }
-    [[nodiscard]] auto Main(int argc, char* argv[]) const -> int {
+    [[nodiscard]] auto Main(int argc, char* argv[]) -> int {
         return ExitStatus(Run(argc, argv));
     }
 
     template <typename GameLogic>
         requires(std::invocable<GameLogic&, IEngine&> || std::invocable<GameLogic&, IEngine&, float>)
-    [[nodiscard]] auto Main(GameLogic&& logic) const -> int {
+    [[nodiscard]] auto Main(GameLogic&& logic) -> int {
         return ExitStatus(Run(std::forward<GameLogic>(logic)));
     }
 
     template <typename GameLogic>
         requires(std::invocable<GameLogic&, IEngine&> || std::invocable<GameLogic&, IEngine&, float>)
-    [[nodiscard]] auto Main(std::span<char* const> args, GameLogic&& logic) const -> int {
+    [[nodiscard]] auto Main(std::span<char* const> args, GameLogic&& logic) -> int {
         return ExitStatus(Run(args, std::forward<GameLogic>(logic)));
     }
 
     template <typename GameLogic>
         requires(std::invocable<GameLogic&, IEngine&> || std::invocable<GameLogic&, IEngine&, float>)
-    [[nodiscard]] auto Main(int argc, char* argv[], GameLogic&& logic) const -> int {
+    [[nodiscard]] auto Main(int argc, char* argv[], GameLogic&& logic) -> int {
         return ExitStatus(Run(argc, argv, std::forward<GameLogic>(logic)));
     }
 
@@ -607,14 +607,14 @@ class ZHLN_STATIC_API App {
         uint32_t                     maxFrames,
         std::string_view             capturePath,
         std::span<const std::string> cliPlugins
-    ) const -> AppRunResult;
-    auto RunFromCLI(EngineConfig config, std::span<char* const> args, const Update& update) const -> AppRunResult;
+    ) -> AppRunResult;
+    auto RunFromCLI(EngineConfig config, std::span<char* const> args, const Update& update) -> AppRunResult;
 
     // The host class itself never appears in this header: App names the two
     // interfaces it hands out, and the object that implements them (the same
     // ZHLN::Host::HostAssets a raw main() builds) is defined in Application.cpp.
     struct AssetContextImpl;
-    [[nodiscard]] auto AssetContext() const noexcept -> AssetContextImpl*;
+    [[nodiscard]] auto AssetContext() noexcept -> AssetContextImpl*;
 
     // Borrowed; the caller owns the logger's lifetime. When unset,
     // RunConfigured creates a default hub honoring EngineConfig::logLevel.
@@ -624,16 +624,14 @@ class ZHLN_STATIC_API App {
     EngineHook                                       _start;
     Update                                           _afterTick;
     std::vector<EngineHook>                          _installers;
-    mutable std::vector<std::shared_ptr<ScopedSystem>> _systemGuards;
+    std::vector<std::shared_ptr<ScopedSystem>>        _systemGuards;
     ConfigCli                                        _cli;
     std::vector<LayerEntry>                          _entries;
     std::string                                      _capturePath;
     std::string                                      _crashDumpPath;
     uint32_t                                         _maxFrames = 0;
 
-    // mutable: Run() is const and still has to own (or lazily build) the
-    // context.
-    mutable std::shared_ptr<AssetContextImpl> _assets;
+    std::shared_ptr<AssetContextImpl> _assets;
 };
 
 } // namespace ZHLN

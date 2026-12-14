@@ -161,7 +161,7 @@ struct App::AssetContextImpl {
     COM::Ref<Host::HostAssets> assets;
 };
 
-auto App::AssetContext() const noexcept -> AssetContextImpl* {
+auto App::AssetContext() noexcept -> AssetContextImpl* {
     if (_assets != nullptr) {
         return _assets->assets ? _assets.get() : nullptr;
     }
@@ -174,12 +174,12 @@ auto App::AssetContext() const noexcept -> AssetContextImpl* {
     return _assets->assets ? _assets.get() : nullptr;
 }
 
-auto App::Files() const noexcept -> IAssetFileProvider* {
+auto App::Files() noexcept -> IAssetFileProvider* {
     const auto* context = AssetContext();
     return context != nullptr ? context->assets->Files() : nullptr;
 }
 
-auto App::Importers() const noexcept -> IAssetImporters* {
+auto App::Importers() noexcept -> IAssetImporters* {
     const auto* context = AssetContext();
     return context != nullptr ? context->assets->Importers() : nullptr;
 }
@@ -333,7 +333,7 @@ auto App::ExitStatus(const AppRunResult& result) -> int {
     return EXIT_FAILURE;
 }
 
-auto App::RunFromCLI(EngineConfig config, std::span<char* const> args, const Update& update) const -> AppRunResult {
+auto App::RunFromCLI(EngineConfig config, std::span<char* const> args, const Update& update) -> AppRunResult {
     BuiltinHostOptions       hostOptions {.frames = _maxFrames, .capture = _capturePath};
     std::vector<std::string> cliPlugins;
     ConfigCli                cli = _cli;
@@ -446,7 +446,7 @@ auto App::RunConfigured(
     uint32_t                     maxFrames,
     std::string_view             capturePath,
     std::span<const std::string> cliPlugins
-) const -> AppRunResult {
+) -> AppRunResult {
     // The run's logger: the consumer-injected hub (App::Logger) when set,
     // otherwise a default hub created here and owned by this stack frame.
     // Plugin libraries are opened before the engine exists, so their load
@@ -466,6 +466,7 @@ auto App::RunConfigured(
     // go to the default (stderr) sink. No scoped install needed here.
     if (_prepare) {
         if (auto prepared = _prepare(); !prepared) {
+            _entries.clear();
             return std::unexpected(prepared.error());
         }
     }
@@ -487,6 +488,7 @@ auto App::RunConfigured(
     // engine is created, before any installer or layer OnStart runs.
     const auto* assetContext = AssetContext();
     if (assetContext == nullptr) {
+        _entries.clear();
         closePluginLibraries();
         return std::unexpected(AppFailure(AppError::AssetContextFailed));
     }
@@ -565,6 +567,8 @@ auto App::RunConfigured(
 
     // Keep the Engine lifetime inside the shared process/task scope.
     ProcessScope process;
+    auto         entries = std::move(_entries);
+    _entries.clear();
 
     // --- Plugin discovery, dependency ordering and loading ------------------
     // Manifests declare start-order constraints (requires) and whether the
@@ -597,7 +601,7 @@ auto App::RunConfigured(
     std::vector<std::string>                     registryNames;
     std::vector<PluginRequest>                   directReqs;
     std::unordered_map<std::string, PluginRequest> configuredReqs;
-    for (const auto& entry: _entries) {
+    for (const auto& entry: entries) {
         if (!entry.isPlugin) continue;
         if (IsPathSpec(entry.plugin.spec)) {
             directReqs.push_back(entry.plugin);
@@ -668,7 +672,7 @@ auto App::RunConfigured(
         size_t                          libraryIndex = 0;
     };
     std::vector<LayerSlot> layers;
-    layers.reserve(_entries.size() + cliPlugins.size());
+    layers.reserve(entries.size() + cliPlugins.size());
 
     std::vector<HotReloadPlugin> hotReloadPlugins;
 
@@ -701,7 +705,7 @@ auto App::RunConfigured(
     };
 
     // A plugin name → its entry in `loadOrder`, for prerequisite-only loading
-    // that preserves `_entries` order for non-plugin layers.
+    // that preserves `entries` order for non-plugin layers.
     std::unordered_map<std::string, size_t> loadOrderIndex;
     loadOrderIndex.reserve(loadOrder.size());
     for (size_t i = 0; i < loadOrder.size(); ++i) {
@@ -722,7 +726,7 @@ auto App::RunConfigured(
         }
         const LoadEntry& entry = loadOrder[it->second];
         // Load only this plugin's prerequisites first so unrelated plugins
-        // stay in their registered `_entries` positions relative to C++ layers.
+        // stay in their registered `entries` positions relative to C++ layers.
         for (const auto& dep: entry.before) {
             if (!loadedNames.contains(dep)) {
                 if (auto depLoaded = self(dep, nullptr); !depLoaded) {
@@ -747,12 +751,15 @@ auto App::RunConfigured(
         return loadOne(pp);
     };
 
-    // Process `_entries` in order so non-plugin layers keep their position
+    // Process `entries` in order so non-plugin layers keep their position
     // relative to plugins. Registry plugins load their required dependencies
     // (from `loadOrder`) before themselves.
-    for (const auto& entry: _entries) {
+    // Move the live C++ layer out of App: `layers` becomes its sole owner, so
+    // layers.clear() (below, while the engine and ProcessScope are alive)
+    // destroys it and any COM references it owns. App keeps no live layer.
+    for (auto& entry: entries) {
         if (!entry.isPlugin) {
-            layers.push_back(entry.slot);
+            layers.push_back(std::move(entry.slot));
             continue;
         }
         if (loadedNames.contains(entry.plugin.spec)) {
@@ -794,7 +801,7 @@ auto App::RunConfigured(
         loadedNames.insert(req.spec);
     }
 
-    // Non-plugin layers were already pushed above in `_entries` order.
+    // Non-plugin layers were already pushed above in `entries` order.
 
     // The engine owns no filesystem. The two paths it used to hard-code are host
     // policy now, and deliberately the same ones (CacheDir()/pipeline_cache.bin
@@ -867,7 +874,7 @@ auto App::RunConfigured(
     // A custom asset plugin the host asked for stays in charge instead.
     {
         const auto assetsRequested = [&] {
-            for (const auto& entry: _entries) {
+            for (const auto& entry: entries) {
                 if (entry.isPlugin &&
                     (entry.plugin.spec == "assets" || entry.plugin.spec.find("plugin_assets") != std::string::npos)) {
                     return true;
@@ -1106,6 +1113,12 @@ auto App::RunConfigured(
     }
 
     for (const auto& system: _systemGuards) system->Reset();
+    _installers.clear();
+    _systemGuards.clear();
+    entries.clear();
+    _start = {};
+    _afterTick = {};
+    _prepare = {};
     pipeline = {};
     engine   = {};
     closePluginLibraries();

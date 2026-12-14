@@ -50,7 +50,7 @@ void ExpectValidPng(const std::filesystem::path& path, uint32_t expectedWidth, u
     ExpectEq(ReadBigEndian32(header.data() + 20), expectedHeight);
 }
 
-[[nodiscard]] auto InvokeAppMain(const App& app, std::initializer_list<std::string_view> tokens) -> int {
+[[nodiscard]] auto InvokeAppMain(App app, std::initializer_list<std::string_view> tokens) -> int {
     std::vector<std::string> storage;
     storage.reserve(tokens.size() + 1);
     storage.emplace_back("com-host-test");
