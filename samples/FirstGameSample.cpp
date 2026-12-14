@@ -14,6 +14,8 @@
 #include <Zahlen/Physics/PhysicsShapes.hpp>
 #include <Zahlen/Physics/PhysicsValues.hpp>
 #include <App/Spawn.hpp>
+#include <Camera/TargetCamera.hpp>
+#include <Zahlen/ECS/PrimaryCamera.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 
@@ -57,19 +59,18 @@ struct Game {
             return;
         }
 
-        const auto cameras = entities.EntitiesWith<ZHLN::Components::CameraComponent>();
-        if (!cameras.empty()) {
-            entities.Patch<ZHLN::Components::CameraComponent>(cameras.front(), [](auto& camera) {
-                camera.camera.position = {0.0f, 4.0f, 11.0f};
-                camera.camera.LookAt({0.0f, 1.5f, 0.0f});
-            });
+        if (auto* camera = ZHLN::PrimaryCamera(entities)) {
+            camera->position = {0.0f, 4.0f, 11.0f};
+            camera->LookAt({0.0f, 1.5f, 0.0f});
             entities.Attach(
-                cameras.front(),
-                ZHLN::Components::CameraFollowComponent{
-                    .target = box,
-                    .offset = {0.0f, 3.0f, 11.0f},
-                    .lookAtOffset = {0.0f, 0.5f, 0.0f},
-                    .smoothing = 6.0f});
+                ZHLN::PrimaryCameraEntity(entities),
+                ZHLN::CameraRig::TargetComponent{
+                    .target         = box,
+                    .distance       = 11.4f,
+                    .targetDistance = 11.4f,
+                    .pitch          = ZHLN::DegF {-15.0f},
+                    .targetOffset   = {0.0f, 0.5f, 0.0f},
+                    .stiffness      = 6.0f});
         }
     }
 
@@ -95,6 +96,7 @@ int main(int argc, char* argv[]) {
         .Title("My First Game")
         .Resolution(1280, 720)
         .AddLayer(Game{})
+        .AddLayer(ZHLN::CameraRig::Layer{})
         .LoadPlugin("assets", nullptr, false)
         .Main(argc, argv);
 }

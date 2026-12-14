@@ -55,7 +55,7 @@ void DriveCharacters(CharacterQuery characters, MainCameraQuery mainCamera, Acti
         const Components::CameraComponent& camera, const Components::MainCameraTagComponent&,
         const FreeCam::TagComponent* freeCamera
     ) {
-        yawDegrees = camera.camera.yaw.value;
+        yawDegrees = camera.yaw.value;
         freeze = freeCamera != nullptr;
     });
 

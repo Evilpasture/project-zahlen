@@ -109,6 +109,7 @@ PUBLIC_ALLOWLIST: dict[str, str] = {
         "as PhysicsShapes.hpp, and the struct must stay chain-safe"
     ),
     "include/Zahlen/ECS/Query.hpp": "public typed ECS queries adapt the stable IEntities COM interface",
+    "include/Zahlen/ECS/PrimaryCamera.hpp": "public primary-camera resolution adapts the stable IEntities COM interface",
     "include/Zahlen/ECS/ScopedSystem.hpp": "public RAII system registration adapts the stable ISystemScheduler COM interface",
     "include/Zahlen/ECS/ScopedEntity.hpp": "public RAII entity ownership adapts the stable IEntities COM interface",
     "include/Zahlen/ECS/Systems.hpp": "public free-function system adapters require scheduler, action, audio, logger, and service COM capabilities",

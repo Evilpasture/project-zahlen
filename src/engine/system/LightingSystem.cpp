@@ -104,7 +104,7 @@ void LightingSystem::Update(ECS::Query<const Components::LightComponent, const C
 
     ZHLN::Array<RankedLight> ranked;
 
-    const FVec3 viewPos = primary ? primary->component->camera.position : FVec3::Zero();
+    const FVec3 viewPos = primary ? primary->component->position : FVec3::Zero();
 
     for (Entity e: query.GetEntitiesWith<Components::LightComponent>()) {
         query.Patch<Components::LightComponent>(e, [&](const auto& light) {

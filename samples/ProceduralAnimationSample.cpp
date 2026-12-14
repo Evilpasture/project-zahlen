@@ -261,7 +261,7 @@ void SetFirstPersonMode(ZHLN::IEngine& engine, ZHLN::Entity player, FirstPersonV
             return; // Nothing to save and nothing to pose for third person.
         }
         state.thirdPersonCamera = *targetCamera;
-        state.thirdPersonNearZ  = cameraComp->camera.nearZ;
+        state.thirdPersonNearZ  = cameraComp->nearZ;
         state.thirdPersonSaved  = true;
         state.lookYawOffset     = 0.0f;
         state.lookPitchOffset   = 0.0f;
@@ -272,8 +272,7 @@ void SetFirstPersonMode(ZHLN::IEngine& engine, ZHLN::Entity player, FirstPersonV
             lookAt.weight                 = 0.0f;
         });
         entities.PatchUnique<ZHLN::Components::CameraComponent>([](auto& cc) {
-            cc.camera.fov   = ZHLN::DegF{75.0f};
-            cc.camera.nearZ = 0.03f;
+            cc.SetOptics(ZHLN::DegF{75.0f}, 0.03f, cc.farZ);
         });
     } else if (state.thirdPersonSaved) {
         ZHLN::CameraRig::TargetComponent restored = state.thirdPersonCamera;
@@ -282,10 +281,8 @@ void SetFirstPersonMode(ZHLN::IEngine& engine, ZHLN::Entity player, FirstPersonV
             entities.AttachMany(state.cameraEntity, std::move(restored));
         }
         entities.PatchUnique<ZHLN::Components::CameraComponent>([&](auto& cameraComp) {
-            cameraComp.camera.yaw   = ZHLN::DegF{state.thirdPersonCamera.yaw};
-            cameraComp.camera.pitch = ZHLN::DegF{state.thirdPersonCamera.pitch};
-            cameraComp.camera.fov   = ZHLN::DegF{state.thirdPersonCamera.fov};
-            cameraComp.camera.nearZ = state.thirdPersonNearZ;
+            cameraComp.SetPose(cameraComp.position, state.thirdPersonCamera.yaw, state.thirdPersonCamera.pitch);
+            cameraComp.SetOptics(state.thirdPersonCamera.fov, state.thirdPersonNearZ, cameraComp.farZ);
         });
         if (state.lookAtWeightSaved) {
             entities.Patch<ZHLN::ProceduralLookAtComponent>(player, [&](auto& lookAt) {
@@ -831,8 +828,7 @@ auto main(int argc, char* argv[]) -> int {
                 viewState.lookPitchOffset = std::clamp(viewState.lookPitchOffset - look.y * 0.15f, -70.0f, 70.0f);
             } else {
                 entities.PatchUnique<ZHLN::Components::CameraComponent>([&](auto& cameraComp) {
-                    cameraComp.camera.yaw += ZHLN::DegF{look.x * 0.15f};
-                    cameraComp.camera.pitch = std::clamp(cameraComp.camera.pitch - ZHLN::DegF{look.y * 0.15f}, ZHLN::DegF{-85.0f}, ZHLN::DegF{85.0f});
+                    cameraComp.Rotate(ZHLN::DegF{look.x * 0.15f}, ZHLN::DegF{-look.y * 0.15f});
                 });
             }
         }

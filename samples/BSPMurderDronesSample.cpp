@@ -244,7 +244,7 @@ void UpdateCrosshairPick(ZHLN::IEngine& engine) {
 
     // The player is a CharacterVirtual, not a Jolt body, so it is not
     // in the broadphase and cannot be hit -- no ignore handle is needed.
-    const ZHLN::Physics::RaycastResult hit = engine.Simulation()->Raycast(cc->camera.position.Cast<double>(), dir, kPickDistance, ZHLN::Physics::BodyID{});
+    const ZHLN::Physics::RaycastResult hit = engine.Simulation()->Raycast(cc->position.Cast<double>(), dir, kPickDistance, ZHLN::Physics::BodyID{});
     if (!hit.hasHit) {
         return;
     }
@@ -975,8 +975,8 @@ void ApplyProceduralView(ZHLN::IEngine& engine, bool firstPerson) {
         // so the switch never snaps the view. The rig's yaw/pitch are what the
         // Camera component resolves to, which is why the camera is the source.
         const auto                                   camera    = registry.Get<ZHLN::Components::CameraComponent>(camEnt);
-        const float                                  seedYaw   = camera ? camera->camera.yaw.value : g_view.yaw;
-        const float                                  seedPitch = camera ? camera->camera.pitch.value : kOrbitPitch;
+        const ZHLN::DegF                             seedYaw   = camera ? camera->yaw : ZHLN::DegF {g_view.yaw};
+        const ZHLN::DegF                             seedPitch = camera ? camera->pitch : ZHLN::DegF {kOrbitPitch};
         const ZHLN::CameraRig::TargetComponent orbit {
             .target         = g_player,
             .distance       = kOrbitDistance,
@@ -985,8 +985,8 @@ void ApplyProceduralView(ZHLN::IEngine& engine, bool firstPerson) {
             .pitch          = seedPitch,
             .targetOffset   = FVec3(0.0f, 1.30f, 0.0f),
             .stiffness      = kOrbitStiffness,
-            .fov            = kOrbitFov,
-            .targetFov      = kOrbitFov,
+            .fov            = ZHLN::DegF {kOrbitFov},
+            .targetFov      = ZHLN::DegF {kOrbitFov},
         };
         if (!registry.Patch<ZHLN::CameraRig::TargetComponent>(camEnt, [&](auto& rig) -> auto { rig = orbit; })) {
             registry.Attach(camEnt, orbit);
@@ -1023,10 +1023,10 @@ void ApplyProceduralView(ZHLN::IEngine& engine, bool firstPerson) {
 /** Adopts whatever is currently driving the camera as the sample's own look. */
 void SyncViewLookFromCamera(ZHLN::IEntities& registry, ZHLN::Entity camEnt) {
     if (const auto camera = registry.Get<ZHLN::Components::CameraComponent>(camEnt); camera) {
-        g_view.yaw = camera->camera.yaw.value;
+        g_view.yaw = camera->yaw.value;
         // The first-person clamp is far wider than anything the sample can
         // produce on its own, so a clamped fly-cam pose is adopted as-is.
-        g_view.pitch = std::clamp(camera->camera.pitch.value, -89.0f, 89.0f);
+        g_view.pitch = std::clamp(camera->pitch.value, -89.0f, 89.0f);
     }
     g_freeCamOwnedLook = false;
 }
@@ -1142,9 +1142,9 @@ void FirstPersonCameraStep(ZHLN::IEngine& engine) {
             g_view.yaw += look.x * kLookSensitivity;
             g_view.pitch = std::clamp(g_view.pitch - (look.y * kLookSensitivity), -89.0f, 89.0f);
         }
-        cc.camera.yaw      = ZHLN::DegF{g_view.yaw};
-        cc.camera.pitch    = ZHLN::DegF{g_view.pitch};
-        cc.camera.position = eyePos;
+        cc.yaw      = ZHLN::DegF{g_view.yaw};
+        cc.pitch    = ZHLN::DegF{g_view.pitch};
+        cc.position = eyePos;
     });
 }
 
@@ -1545,10 +1545,10 @@ auto main(int argc, char* argv[]) -> int {
         const ZHLN::Entity camEnt = reg.UniqueEntity<ZHLN::Components::MainCameraTagComponent>();
         if (camEnt != ZHLN::Entity {}) {
             reg.Patch<ZHLN::Components::CameraComponent>(camEnt, [](auto& cc) {
-                g_view.yaw      = cc.camera.yaw.value;
-                g_view.pitch    = cc.camera.pitch.value;
-                cc.camera.fov   = ZHLN::DegF{75.0f};
-                cc.camera.nearZ = 0.03f;
+                g_view.yaw      = cc.yaw.value;
+                g_view.pitch    = cc.pitch.value;
+                cc.fov   = ZHLN::DegF{75.0f};
+                cc.nearZ = 0.03f;
             });
         }
 
@@ -1692,7 +1692,7 @@ auto main(int argc, char* argv[]) -> int {
         }
 
         if (const auto cameraComp = reg.Unique<ZHLN::Components::CameraComponent>(); cameraComp) {
-            const FVec3 aim = cameraComp->camera.position + CameraForward(cameraComp->camera) * kLookAtDistance;
+            const FVec3 aim = cameraComp->position + cameraComp->Forward() * kLookAtDistance;
             reg.Patch<ZHLN::ProceduralLookAtComponent>(g_player, [&aim](auto& lookAt) { lookAt.targetWorldPos = aim; });
         }
 

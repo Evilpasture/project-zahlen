@@ -95,13 +95,13 @@ struct CameraLookAtTestSuite {
                     .target              = target,
                     .distance            = 5.0f,
                     .targetDistance      = 5.0f,
-                    .yaw                 = -90.0f,
-                    .pitch               = 0.0f,
+                    .yaw                 = ZHLN::DegF {-90.0f},
+                    .pitch               = ZHLN::DegF {0.0f},
                     .targetOffset        = ZHLN::FVec3::Zero(),
                     .stiffness           = 0.0f,
                     .vignetteIntensity   = 0.0f,
-                    .fov                 = 45.0f,
-                    .targetFov           = 45.0f,
+                    .fov                 = ZHLN::DegF {45.0f},
+                    .targetFov           = ZHLN::DegF {45.0f},
                     .hasInitSmoothTarget = 0
                 }
             );

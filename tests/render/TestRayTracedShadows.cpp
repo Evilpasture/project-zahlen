@@ -70,9 +70,9 @@ struct RayTracedShadowsTestSuite {
 
                 const bool camOk = ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& camera) {
                     camera.position     = ZHLN::FVec3 {-10.0f, 6.0f, -8.0f};
-                    camera.yawDegrees   = 0.0f;
-                    camera.pitchDegrees = -20.0f;
-                    camera.fovDegrees   = 60.0f;
+                    camera.yaw = ZHLN::DegF {0.0f};
+                    camera.pitch = ZHLN::DegF {-20.0f};
+                    camera.fov = ZHLN::DegF {60.0f};
                 });
                 if (!ZHLN::Test::ExpectTrue(camOk)) {
                     return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);

@@ -498,9 +498,9 @@ struct MorphPosePassSuite {
             // silhouette comparison and nothing else moves between captures.
             const bool camOk = ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& camera) {
                 camera.position     = ZHLN::FVec3 {0.0f, 1.0f, 4.0f};
-                camera.yawDegrees   = -90.0f;
-                camera.pitchDegrees = 0.0f;
-                camera.fovDegrees   = 60.0f;
+                camera.yaw = ZHLN::DegF {-90.0f};
+                camera.pitch = ZHLN::DegF {0.0f};
+                camera.fov = ZHLN::DegF {60.0f};
             });
             if (!ZHLN::Test::ExpectTrue(camOk)) {
                 return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);

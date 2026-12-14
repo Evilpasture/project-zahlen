@@ -4,6 +4,7 @@
 #include <FreeCam/FreeCam.hpp>
 #include <Scene/Scene.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
+#include <Zahlen/ECS/PrimaryCamera.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IFramePipeline.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
@@ -205,7 +206,7 @@ auto Session::Start(IEngine& engine, bool buildBLAS) -> std::expected<void, Sess
     _engine           = COM::Ref<IEngine>(&engine);
     _buildBLAS        = buildBLAS;
     _previousViewport = engine.Graphics()->Viewport();
-    const Entity camera = engine.Entities()->UniqueEntity<Components::MainCameraTagComponent>();
+    const Entity camera = PrimaryCameraEntity(*engine.Entities());
     if (!engine.Entities()->Get<Components::CameraComponent>(camera))
         return std::unexpected(SessionFailure::Of(SessionError::MissingCamera));
     if (auto ready = RefreshPrimitives(engine); !ready)
@@ -338,11 +339,11 @@ auto Session::Frame(IEngine& engine, HostUI& hostUI, float dt) -> std::expected<
     const HostInputInfo input = engine.WindowHost()->ReadHostInput(engine.WindowHost()->PrimaryWindow(), false);
     auto& entities     = *engine.Entities();
     auto& gui          = hostUI.Context();
-    const Entity cameraEntity = entities.UniqueEntity<Components::MainCameraTagComponent>();
+    const Entity cameraEntity = PrimaryCameraEntity(entities);
     auto*        cc           = entities.Get<Components::CameraComponent>(cameraEntity);
     if (!cc)
         return std::unexpected(SessionFailure::Of(SessionError::MissingCamera));
-    Camera     camera = cc->camera;
+    Camera     camera = cc->ToCamera();
     const auto extent = engine.WindowHost()->WindowExtent(engine.WindowHost()->PrimaryWindow());
     float      left = std::min(kLeftPanelWidth, float(extent.width)), right = std::max(left, float(extent.width) - kRightPanelWidth);
     if (auto box = gui.GetLastFrameRect("HierarchyPanel"))
@@ -387,7 +388,7 @@ auto Session::Frame(IEngine& engine, HostUI& hostUI, float dt) -> std::expected<
         return std::unexpected(SessionFailure::From(advanced.Error()));
     if (!keyboard && state.transformMode == State::TransformMode::None)
         if (auto* component = entities.Get<Components::CameraComponent>(cameraEntity))
-            FreeCam::Drive(component->camera, FreeCam::Component {.speed = 25}, FreeCam::ReadInput(*engine.Actions()), dt);
+            FreeCam::Drive(*component, FreeCam::Component {.speed = 25}, FreeCam::ReadInput(*engine.Actions()), dt);
     auto finished = pipeline->FinishFrame();
     if (!finished.HasValue()) {
         pipeline->CancelFrame();

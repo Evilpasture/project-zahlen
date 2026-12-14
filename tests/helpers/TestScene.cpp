@@ -10,6 +10,7 @@
 #include <Zahlen/COM/GraphicsTypes.hpp>
 #include <Zahlen/COM/HostTypes.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
+#include <Zahlen/ECS/PrimaryCamera.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
@@ -604,9 +605,8 @@ void ResetScene(IEngine& engine) {
     engine.ClearScene();
     engine.Graphics()->ApplySettings(GraphicsSettings {});
     auto&      camReg    = *engine.Entities();
-    const Entity camEntity = camReg.UniqueEntity<Components::MainCameraTagComponent>();
-    camReg.Patch<Components::CameraComponent>(camEntity, [](Components::CameraComponent& c) {
-        c.camera = Camera {};
+    camReg.Patch<Components::CameraComponent>(PrimaryCameraEntity(camReg), [](Components::CameraComponent& c) {
+        c = Components::CameraComponent {};
     });
     const auto primary = engine.WindowHost()->PrimaryWindow();
     engine.WindowHost()->SubmitUI(primary, UISubmitInfo {});
@@ -664,10 +664,10 @@ auto CaptureOf(const GraphicsSettings& gfx) -> CaptureSettings {
 
 auto CameraOf(const Components::CameraComponent& camera) -> CameraSetup {
     return CameraSetup {
-        .position     = camera.camera.position,
-        .yawDegrees   = camera.camera.yaw.value,
-        .pitchDegrees = camera.camera.pitch.value,
-        .fovDegrees   = camera.camera.fov.value,
+        .position     = camera.position,
+        .yaw   = camera.yaw,
+        .pitch = camera.pitch,
+        .fov   = camera.fov,
     };
 }
 
@@ -762,11 +762,7 @@ auto CaptureSettingsOf(IEngine& engine) -> CaptureSettings {
 }
 
 auto CameraSetupOf(IEntities& entities) -> CameraSetup {
-    const Entity mainEntity = entities.UniqueEntity<Components::MainCameraTagComponent>();
-    const Components::CameraComponent* camera = entities.Get<Components::CameraComponent>(mainEntity);
-    if (camera == nullptr) {
-        camera = entities.Unique<Components::CameraComponent>();
-    }
+    const Components::CameraComponent* camera = PrimaryCamera(entities);
     // A world without a unique camera still answers with the camera the engine
     // would have built, so a patch never carries zeroes a suite did not ask for.
     return camera == nullptr ? CameraOf(Components::CameraComponent {}) : CameraOf(*camera);
@@ -832,16 +828,12 @@ auto PlaceCamera(IEngine& engine, const CameraSetup& camera) -> bool {
 
 auto PlaceCamera(IEntities& entities, const CameraSetup& camera) -> bool {
     auto apply = [&camera](auto& cameraComponent) {
-        cameraComponent.camera.position = camera.position;
-        cameraComponent.camera.yaw      = DegF {camera.yawDegrees};
-        cameraComponent.camera.pitch    = DegF {camera.pitchDegrees};
-        cameraComponent.camera.fov      = DegF {camera.fovDegrees};
+        cameraComponent.position = camera.position;
+        cameraComponent.yaw      = camera.yaw;
+        cameraComponent.pitch    = camera.pitch;
+        cameraComponent.fov      = camera.fov;
     };
-    const Entity mainEntity = entities.UniqueEntity<Components::MainCameraTagComponent>();
-    if (entities.Patch<Components::CameraComponent>(mainEntity, apply)) {
-        return true;
-    }
-    return entities.PatchUnique<Components::CameraComponent>(apply);
+    return entities.Patch<Components::CameraComponent>(PrimaryCameraEntity(entities), apply);
 }
 
 auto AddLight(IEntities& entities, const LightSetup& light) -> Entity {

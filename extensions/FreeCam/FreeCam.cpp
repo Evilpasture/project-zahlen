@@ -26,19 +26,14 @@ auto ReadInput(const IActionReader& input) -> InputSnapshot {
         .sprint     = down(KeyCode::LShift),
     };
 }
-void Drive(Camera& cam, const Component& knobs, const InputSnapshot& input, float dt) {
+void Drive(Components::CameraComponent& cam, const Component& knobs, const InputSnapshot& input, float dt) {
     if (!knobs.enabled || !std::isfinite(dt) || dt <= 0.0f)
         return;
     if (!knobs.lookRequiresButton || input.lookButton) {
-        cam.yaw += DegF {input.look.x * knobs.lookSensitivity};
-        cam.pitch = std::clamp(cam.pitch - DegF {input.look.y * knobs.lookSensitivity}, DegF {-89.0f}, DegF {89.0f});
+        cam.Rotate(DegF {input.look.x * knobs.lookSensitivity}, DegF {-input.look.y * knobs.lookSensitivity});
     }
-    const float yaw     = cam.yaw.ToRadians().value;
-    const float pitch   = cam.pitch.ToRadians().value;
-    const auto  forward = FVec3 {std::cos(yaw) * std::cos(pitch), std::sin(pitch), std::sin(yaw) * std::cos(pitch)}.Normalized();
-    auto        right   = Cross(forward, FVec3::UnitY());
-    if (right.LengthSquared() > 1e-8f)
-        right = right.Normalized();
+    const auto forward = cam.Forward();
+    auto       right   = cam.Right();
     const auto move = right * input.movement.x + FVec3::UnitY() * input.movement.y + forward * input.movement.z;
     if (move.LengthSquared() > 0.0f)
         cam.position += move.Normalized() * knobs.speed * (input.sprint ? knobs.sprintMultiplier : 1.0f) * dt;
@@ -95,7 +90,7 @@ void UpdateSystem(
     if (!actions) return;
     const InputSnapshot input = ReadInput(*actions.Get());
     cameras.Each([&](const TagComponent&, const Component& knobs, Components::CameraComponent& camera) {
-        Drive(camera.camera, knobs, input, dt.value);
+        Drive(camera, knobs, input, dt.value);
     });
 }
 } // namespace ZHLN::FreeCam

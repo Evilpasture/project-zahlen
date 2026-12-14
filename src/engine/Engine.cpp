@@ -32,6 +32,7 @@
 #include <engine/Frame.hpp>
 #include <engine/FramePlan.hpp>
 #include <engine/PoseUploads.hpp>
+#include <engine/CameraHistory.hpp>
 #include <engine/VisibilityState.hpp>
 #include <engine/World.hpp>
 #include <Zahlen/Input/Input.hpp>
@@ -150,7 +151,7 @@ void Engine::TraceDiagnostics() const noexcept {
     const auto primary = ResolvePrimaryCamera(world.GetRegistry());
 
     if (primary) {
-        const Camera& cam     = primary->component->camera;
+        const auto& cam       = *primary->component;
         auto          cam_pos = ZHLN::Format("  Position:  ({}, {}, {})\n", cam.position.x, cam.position.y, cam.position.z);
         auto          cam_dir = ZHLN::Format("  Direction: Yaw: {}, Pitch: {}\n", cam.yaw.value, cam.pitch.value);
         Diagnostics::WriteDiagnosticError(cam_pos.string_view());
@@ -162,7 +163,8 @@ void Engine::TraceDiagnostics() const noexcept {
     Frustum    f {};
     const bool frozen = CullingStatsSnapshot().FreezeFrustum;
     if (primary) {
-        f.Update(frozen ? _impl->world->FrozenViewProj() : primary->component->unjitteredViewProj);
+        const auto* frame = _impl->world->CameraHistoryForServices().Find(primary->entity);
+        f.Update(frozen || frame == nullptr ? _impl->world->FrozenViewProj() : frame->viewProj);
     }
     auto        frust_hdr = ZHLN::Format("\n{}--- FRUSTUM PLANE EQUATIONS (SIMD DECODED) ---{}\n", Color::Cyan, Color::Reset);
     const char* names[]   = {"Left  ", "Right ", "Top   ", "Bottom", "Near  ", "Far   "};
@@ -212,6 +214,7 @@ auto Engine::HandleDeviceLost(const bool drainDevice) noexcept -> std::expected<
             .extensions    = _impl->extensions,
             .cullingStats  = _impl->world->GetCullingStats(),
             .visibility    = _impl->world->VisibilityForServices(),
+            .cameraHistory = _impl->world->CameraHistoryForServices(),
         });
     }
     // Recovery is uniform: nothing procedural is rebuilt here because nothing
@@ -440,6 +443,7 @@ void Engine::InitializeSystemGraphs() {
         .extensions    = _impl->extensions,
         .cullingStats  = _impl->world->GetCullingStats(),
         .visibility    = _impl->world->VisibilityForServices(),
+        .cameraHistory = _impl->world->CameraHistoryForServices(),
     });
 
     _impl->prePhysicsGraph   = std::make_unique<SimGraph>(_impl->world->GetRegistry(), *_impl->simServices, &MarkPendingDestroy);
@@ -526,6 +530,7 @@ void Engine::ClearScene() {
     // inputs. Consume its simulation once, without rendering the replacement.
     if (FramePending())
         (void) CancelFrame();
+    _impl->world->CameraHistoryForServices().Clear();
     ReleaseSceneContents();
     SeedBaselineScene(Registry());
 }

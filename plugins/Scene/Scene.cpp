@@ -8,6 +8,7 @@
 #include <Zahlen/COM/IAssetImporter.hpp>
 #include <Zahlen/Core/Defer.hpp>
 #include <Zahlen/Core/Reflection/Enums.hpp>
+#include <Zahlen/ECS/PrimaryCamera.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Render/ResourceScope.hpp>
 #include <Zahlen/COM/ISceneResourceCache.hpp>
@@ -512,10 +513,10 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
     if (!entities.Get<Components::CameraComponent>(cameraEntity) && !entities.Attach(cameraEntity, Components::CameraComponent {}))
         return std::unexpected(SceneError::EntityCreationFailed);
     entities.Patch<Components::CameraComponent>(cameraEntity, [&](Components::CameraComponent& c) {
-        c.camera.position = FVec3 {description.camera.position};
-        c.camera.yaw      = DegF {description.camera.yaw};
-        c.camera.pitch    = DegF {description.camera.pitch};
-        c.camera.fov      = DegF {description.camera.fov};
+        c.position = FVec3 {description.camera.position};
+        c.yaw      = DegF {description.camera.yaw};
+        c.pitch    = DegF {description.camera.pitch};
+        c.fov      = DegF {description.camera.fov};
     });
 
     // The scene description is a source of settings, not their owner: it hands
@@ -597,10 +598,11 @@ auto Extract(IEngine& engine) -> Document {
     if (entities == nullptr || graphics == nullptr) {
         return {};
     }
-    const ZHLN::Entity mainCamera = entities->UniqueEntity<Components::MainCameraTagComponent>();
+    const ZHLN::Entity mainCamera = PrimaryCameraEntity(*entities);
     const auto*        cam        = entities->Get<Components::CameraComponent>(mainCamera);
+    const ZHLN::Camera camOrDefault = cam ? cam->ToCamera() : ZHLN::Camera {};
     return Extract(
-        cam ? cam->camera : ZHLN::Camera {}, graphics->Settings(), *entities,
+        camOrDefault, graphics->Settings(), *entities,
         MaterialLookup {graphics, [](const void* ctx, MaterialID id) -> std::optional<MaterialConfig> {
                             const auto material = static_cast<const IGraphicsDevice*>(ctx)->GetMaterial(id);
                             return material.HasValue() ? std::optional<MaterialConfig>(material.Value()) : std::nullopt;

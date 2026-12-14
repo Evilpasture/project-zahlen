@@ -159,9 +159,9 @@ struct TextureTransformsTestSuite {
             const ZHLN::DegF cameraFov {45.0f};
             if (!ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCamera(reg, [&](auto& cameraPose) {
                 cameraPose.position     = ZHLN::FVec3 {0.0f, 0.0f, kCameraDistance};
-                cameraPose.yawDegrees   = -90.0f;
-                cameraPose.pitchDegrees = 0.0f;
-                cameraPose.fovDegrees   = 45.0f;
+                cameraPose.yaw = ZHLN::DegF {-90.0f};
+                cameraPose.pitch = ZHLN::DegF {0.0f};
+                cameraPose.fov = ZHLN::DegF {45.0f};
             }))) {
                 return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }

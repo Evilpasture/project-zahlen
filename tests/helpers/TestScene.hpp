@@ -142,9 +142,9 @@ void DisableAA(IEngine& engine);
 // fields a suite names; PlaceCamera writes the whole pose.
 struct CameraSetup {
     FVec3 position;
-    float yawDegrees;
-    float pitchDegrees;
-    float fovDegrees;
+    DegF  yaw;
+    DegF  pitch;
+    DegF  fov;
 };
 
 // Post-processing and environment state a capture depends on.

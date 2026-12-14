@@ -98,9 +98,9 @@ void ConfigureUnlitCapture(ZHLN::IEngine& engine) {
     }));
     (void)ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCamera(engine, [&](auto& cameraPose) {
         cameraPose.position     = ZHLN::FVec3 {0.0f, 0.0f, 7.0f};
-        cameraPose.yawDegrees   = -90.0f;
-        cameraPose.pitchDegrees = 0.0f;
-        cameraPose.fovDegrees   = 45.0f;
+        cameraPose.yaw = ZHLN::DegF {-90.0f};
+        cameraPose.pitch = ZHLN::DegF {0.0f};
+        cameraPose.fov = ZHLN::DegF {45.0f};
     }));
 }
 
@@ -317,7 +317,7 @@ struct UnlitMaterialsTestSuite {
             ConfigureUnlitCapture(*engine);
             if (!ZHLN::Test::ExpectTrue(ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& cameraPose) {
                 cameraPose.position   = ZHLN::FVec3 {0.0f, 0.0f, 5.0f};
-                cameraPose.fovDegrees = 60.0f;
+                cameraPose.fov = ZHLN::DegF {60.0f};
             }))) {
                 return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
             }

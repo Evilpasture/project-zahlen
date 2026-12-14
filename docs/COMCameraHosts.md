@@ -54,34 +54,24 @@ per frame.
   orbit state without consuming mouse-look input, and negative or non-finite
   deltas are ignored.
 
-## Declarative follow without extra libraries
+## Declarative follow with the camera rig
 
-For fixed or smoothed target tracking without input polling or extra links,
-attach `Components::CameraFollowComponent`
-(`Zahlen/Render/RenderComponents.hpp`) and use `Camera::LookAt(FVec3)`
-(`Zahlen/Math/Camera.hpp`):
+For smoothed target tracking without input polling, attach
+`ZHLN::CameraRig::TargetComponent` (`extensions/Camera/TargetCamera.hpp`)
+to the camera entity and compose `ZHLN::CameraRig::Layer` into the app;
+the rig updates the camera's position and orientation each frame from
+the target entity's transform:
 
 ```cpp
-entities.Attach(cameraEntity, ZHLN::Components::CameraFollowComponent {
-    .target           = player,
-    .offset           = {0.0f, 3.0f, 8.0f},
-    .lookAtOffset     = {0.0f, 1.0f, 0.0f},
-    .smoothing        = 8.0f,
-    .snapDistance     = 25.0f,
-    .localSpaceOffset = false,
-    .lookAtTarget     = true,
+entities.Attach(cameraEntity, ZHLN::CameraRig::TargetComponent {
+    .target         = player,
+    .distance       = 8.0f,
+    .targetDistance = 8.0f,
+    .pitch          = ZHLN::DegF {-15.0f},
+    .targetOffset   = {0.0f, 1.0f, 0.0f},
+    .stiffness      = 8.0f,
 });
 ```
-
-Each frame after transform propagation and before projection, the camera system
-resolves `target`'s world position (falling back to `TransformComponent`),
-rotates `offset` and `lookAtOffset` when `localSpaceOffset` is true, snaps on
-the first update or when target distance exceeds `snapDistance` (`> 0`), applies
-exponential smoothing (`1 - exp(-smoothing * dt)`) when `smoothing > 0`, and
-calls `Camera::LookAt` toward the offset point when `lookAtTarget` is true.
-Null, dead, or `PendingDestroy` targets leave the camera pose alone. Use
-`zahlen_camera` or `zahlen_freecam` when you need mouse-driven orbit, zoom
-limits, or fly controls.
 
 ## Same-frame target timing
 

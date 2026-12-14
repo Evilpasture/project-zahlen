@@ -58,11 +58,8 @@ void AudioSystem(
     // entity's pose -- world data, not a service.
     if (!listenerFound) {
         if (const auto primary = ResolvePrimaryCamera(cameraQuery)) {
-            const auto& cam   = primary->component->camera;
-            const auto  yaw   = cam.yaw.ToRadians();
-            const auto  pitch = cam.pitch.ToRadians();
-            const FVec3 dir {Cos(yaw) * Cos(pitch), Sin(pitch), Sin(yaw) * Cos(pitch)};
-            device.UpdateListener(cam.position, dir.Normalized(), {0.0f, 1.0f, 0.0f});
+            const auto& cam = *primary->component;
+            device.UpdateListener(cam.position, cam.Forward(), {0.0f, 1.0f, 0.0f});
         }
     }
 

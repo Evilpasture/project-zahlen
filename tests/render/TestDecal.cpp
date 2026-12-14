@@ -141,9 +141,9 @@ struct DecalTestSuite {
             // 1. Camera looking along standard forward direction (-Z) from Z = 2.0m
             const bool camOk = ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& cameraPose) {
                 cameraPose.position     = ZHLN::FVec3 {0.0f, 1.5f, 2.0f};
-                cameraPose.yawDegrees   = -90.0f;
-                cameraPose.pitchDegrees = 0.0f;
-                cameraPose.fovDegrees   = 60.0f;
+                cameraPose.yaw = ZHLN::DegF {-90.0f};
+                cameraPose.pitch = ZHLN::DegF {0.0f};
+                cameraPose.fov = ZHLN::DegF {60.0f};
             });
             if (!ZHLN::Test::ExpectTrue(camOk)) {
                 return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);
@@ -246,9 +246,9 @@ struct DecalTestSuite {
 
             const bool camOk = ZHLN::Test::Scene::PatchCamera(*engine, [&](auto& cameraPose) {
                 cameraPose.position     = ZHLN::FVec3 {0.0f, 1.5f, 2.0f};
-                cameraPose.yawDegrees   = -90.0f;
-                cameraPose.pitchDegrees = 0.0f;
-                cameraPose.fovDegrees   = 60.0f;
+                cameraPose.yaw = ZHLN::DegF {-90.0f};
+                cameraPose.pitch = ZHLN::DegF {0.0f};
+                cameraPose.fov = ZHLN::DegF {60.0f};
             });
             if (!ZHLN::Test::ExpectTrue(camOk)) {
                 return std::unexpected(ZHLN::Test::TestFrameworkError::AssertionFailed);

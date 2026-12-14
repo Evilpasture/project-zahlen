@@ -204,15 +204,11 @@ auto main(int argc, char* argv[]) -> int {
         const ZHLN::Entity camera = entities.UniqueEntity<ZHLN::Components::MainCameraTagComponent>();
         if (camera != ZHLN::Entity {}) {
             const FVec3 eye   = center + FVec3(radius * 0.9f, std::max(radius * 0.35f, 8.0f), radius * 0.9f);
-            const FVec3 dir   = (center - eye).Normalized();
-            const float yaw   = ZHLN::RadF {std::atan2(dir.z, dir.x)}.ToDegrees().value;
-            const float pitch = ZHLN::RadF {std::asin(std::clamp(dir.y, -0.99f, 0.99f))}.ToDegrees().value;
             entities.Patch<ZHLN::Components::CameraComponent>(camera, [&](auto& cc) {
-                cc.camera.position = eye;
-                cc.camera.yaw      = ZHLN::DegF{yaw};
-                cc.camera.pitch    = ZHLN::DegF{pitch};
-                cc.camera.nearZ    = std::clamp(radius * 0.002f, 0.05f, 2.0f);
-                cc.camera.farZ     = std::max(radius * 12.0f, 200.0f);
+                cc.position = eye;
+                cc.LookAt(center);
+                cc.nearZ    = std::clamp(radius * 0.002f, 0.05f, 2.0f);
+                cc.farZ     = std::max(radius * 12.0f, 200.0f);
             });
         }
     }

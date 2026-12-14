@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
+#include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Core/BuildMode.hpp>
@@ -21,6 +22,7 @@
 #include <Zahlen/Render/FrameData.hpp>
 #include <Zahlen/Render/FrameResult.hpp>
 #include <render/FrameScope.hpp>
+#include <unordered_map>
 #include <render/JointRangeAllocator.hpp>
 #include <render/Material.hpp>
 #include <render/Mesh.hpp>

@@ -7,22 +7,22 @@
 #include <ecs/SystemParameters.hpp>
 
 namespace ZHLN {
+class CameraHistory;
+} // namespace ZHLN
+
+namespace ZHLN {
 namespace Renderer {
 class RenderContext;
 } // namespace Renderer
 
-// Render-graph camera tracking and projection. Evaluates CameraFollowComponent
-// targets first (even on headless zero-viewport runs), then projects active
-// viewports before LOD selection and culling.
+// Render-graph camera projection. Projects active viewports into the
+// renderer's camera-frame cache before LOD selection and culling.
 class CameraSystem {
   public:
     using CameraQuery = ECS::Query<
-        Components::CameraComponent&,
-        Components::CameraFollowComponent&,
-        const Components::WorldTransformComponent,
-        const Components::TransformComponent,
+        const Components::CameraComponent,
         const Components::PendingDestroy>;
 
-    static void Update(CameraQuery cameras, ECS::Res<Renderer::RenderContext> render, FrameDt frameDt);
+    static void Update(CameraQuery cameras, ECS::Res<Renderer::RenderContext> render, ECS::ResMut<CameraHistory> history, FrameDt frameDt);
 };
 } // namespace ZHLN

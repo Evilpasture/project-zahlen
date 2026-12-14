@@ -8,6 +8,7 @@
 #include <Zahlen/Audio/AudioTypes.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
+#include <Zahlen/ECS/PrimaryCamera.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
@@ -1180,18 +1181,8 @@ void ClientSession::SendRealtimeFrame(IEngine& engine) {
     auto&       entities = *engine.Entities();
     const auto* actions  = engine.Actions();
     m_lastControls       = {};
-    const auto cameras   = entities.EntitiesWith<Components::MainCameraTagComponent>();
-    if (!cameras.empty()) {
-        if (const auto* cameraComp = entities.Get<Components::CameraComponent>(cameras[0])) {
-            m_lastControls.yaw = cameraComp->camera.yaw.value;
-        }
-    } else {
-        const auto allCams = entities.EntitiesWith<Components::CameraComponent>();
-        if (!allCams.empty()) {
-            if (const auto* cameraComp = entities.Get<Components::CameraComponent>(allCams[0])) {
-                m_lastControls.yaw = cameraComp->camera.yaw.value;
-            }
-        }
+    if (const auto* cameraComp = ZHLN::PrimaryCamera(entities)) {
+        m_lastControls.yaw = cameraComp->yaw.value;
     }
     if (actions != nullptr) {
         m_lastControls.forward  = actions->KeyDown(KeyCode::W);

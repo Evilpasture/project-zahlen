@@ -15,6 +15,7 @@ class RenderContext;
 struct SceneData;
 } // namespace Renderer
 class VisibilityState;
+class CameraHistory;
 struct CullingStats;
 class PhysicsContext;
 class AudioContext;
@@ -42,6 +43,7 @@ struct RenderServices {
     ECS::ExtensionServices&  extensions;
     CullingStats&            cullingStats;
     VisibilityState&         visibility;
+    CameraHistory&           cameraHistory;
 };
 
 namespace ECS {

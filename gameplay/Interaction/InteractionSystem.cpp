@@ -92,8 +92,7 @@ void TeleportPlayer(IEntities& entities, ISimulation* physics, Entity playerEnt,
     const FVec3 forward = destTrans->rotation * FVec3::UnitX();
     entities.Patch<Components::CameraComponent>(
         entities.UniqueEntity<Components::MainCameraTagComponent>(), [&](Components::CameraComponent& cc) {
-            cc.camera.yaw   = Atan2(forward.z, forward.x).ToDegrees();
-            cc.camera.pitch = Asin(std::clamp(forward.y, -1.0f, 1.0f)).ToDegrees();
+            cc.SetDirection(forward);
         });
 
     PostBeep(audio, 0.15f, 440.0f, 0.06f);

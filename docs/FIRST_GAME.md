@@ -8,7 +8,7 @@ and adds game logic as an application layer.
 Copy [`samples/FirstGameSample.cpp`](../samples/FirstGameSample.cpp) from the
 release tag matching your installed engine into your game directory as
 `main.cpp`. The sample creates a floor, a falling box, and a static sensor
-volume, attaches `CameraFollowComponent` to track the box, logs when the box
+volume, attaches `CameraRig::TargetComponent` to track the box, logs when the box
 enters the trigger volume, and exits on Escape.
 
 Rebuild and run:
@@ -77,7 +77,7 @@ layer owns in `Stop`.
   [runtime controls](COMRuntimeControls.md). Headless capture does not accept
   interactive input.
 * **Control the camera:** `Camera::LookAt` aims a camera at a world-space point
-  and clamps pitch to `[-89, 89]` degrees. Attaching `CameraFollowComponent` to
+  and clamps pitch to `[-89, 89]` degrees. Attaching `CameraRig::TargetComponent` to
   a camera entity updates its position and orientation each frame from the
   target entity's transform without requiring an input plugin. For interactive
   fly controls, append `.TryLoadPlugin("freecam")` before `.Main`. When
