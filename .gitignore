@@ -166,6 +166,7 @@ zpkg-linux-*
 # Written into dist/ by the release workflow (release notes, the per-run window
 # backend probe, the rendered frame from the render lane).
 release-notes.md
+!packaging/release-notes.md
 window-backends.txt
 zahlen-cube-*.png
 

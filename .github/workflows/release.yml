@@ -319,49 +319,14 @@ jobs:
 
       - name: Write release notes
         run: |
-          id=$(sed -n 's/.*"id":"\([^"]*\)".*/\1/p' dist/packages/toolchain.json)
-          fingerprint=$(cat dist/tools/KEY-FINGERPRINT.txt)
-          compiler=$(sed -n 's/.*"compiler":"\([^"]*\)".*/\1/p' dist/packages/toolchain.json)
-          compiler_version=$(sed -n 's/.*"compiler_version":"\([^"]*\)".*/\1/p' dist/packages/toolchain.json)
-          {
-            echo "Toolchain \`${id}\`, ${compiler} ${compiler_version}."
-            echo
-            echo "* glibc baseline: **${GLIBC_BASELINE}**, enforced by \`scripts/check-glibc-floor.sh\`"
-            echo "* release key fingerprint: \`${fingerprint}\` (pinned in \`packaging/keys/zahlen-release.pub\`)"
-            backends=$(cat dist/window-backends.txt || echo 'wayland=ON x11=OFF')
-            echo "* window backends: ${backends} (GLFW is vendored and static; Wayland is the primary backend)"
-            echo "* built natively on Ubuntu 22.04 (no sysroot, no cross-compilation)"
-            echo '* with that distro'"'"'s own released GCC 16. Consumers need GNU >= 16.1.1,'
-            echo '  not the exact patch version that built this release.'
-            echo
-            echo '## Install'
-            echo
-            echo 'The project key is pinned in this repository. Trust it once:'
-            echo
-            echo '```sh'
-            echo 'zpkg key add packaging/keys/zahlen-release.pub --name "zahlen release"'
-            echo 'zpkg install . --require-checksums --require-signatures'
-            echo '```'
-            echo
-            echo '## Upgrade'
-            echo
-            echo '```sh'
-            echo 'zpkg sync --activate'
-            echo '```'
-            echo
-            echo 'Requirements, the game build and the full upgrade flow are in'
-            echo "[Consuming Zahlen](https://github.com/Evilpasture/project-zahlen/blob/${RELEASE_TAG}/docs/CONSUMING.md)"
-            echo 'and [Upgrading](https://github.com/Evilpasture/project-zahlen/blob/${RELEASE_TAG}/docs/UPGRADING.md)'
-            echo 'at this tag. No example project or rendered frame ships with the release:'
-            echo 'an example that a job has to parse is a fixture, and fixtures belong to CI.'
-            echo
-            echo 'The engine and tools were compiled by a released GCC 16, so they need its'
-            echo 'runtime at run time -- `GLIBCXX_3.4.36` and `GCC_13.0.0`, where 22.04 ships'
-            echo '3.4.30. Nothing else is implied -- the release carries its own GLFW (static,'
-            echo 'inside `libzahlen_engine`), so no `libglfw3` is required, and the GLIBC_2.35'
-            echo 'floor is checked before'
-            echo 'anything is published.'
-          } > dist/release-notes.md
+          python3 scripts/render-release-notes.py \
+            --template packaging/release-notes.md \
+            --toolchain-json dist/packages/toolchain.json \
+            --fingerprint-file dist/tools/KEY-FINGERPRINT.txt \
+            --backends-file dist/window-backends.txt \
+            --glibc-baseline "${GLIBC_BASELINE}" \
+            --release-tag "${RELEASE_TAG}" \
+            --output dist/release-notes.md
           cat dist/release-notes.md >> "$GITHUB_STEP_SUMMARY"
 
       # Catch the exact class of bug that produced five releases with a
@@ -411,6 +376,7 @@ jobs:
                   gh release delete-asset "${RELEASE_TAG}" "${asset}" --yes
               done
             gh release upload "${RELEASE_TAG}" dist/packages/* dist/tools/* --clobber
+            gh release edit "${RELEASE_TAG}" --notes-file dist/release-notes.md
           else
             gh release create "${RELEASE_TAG}" \
               --title "${RELEASE_TAG}" \

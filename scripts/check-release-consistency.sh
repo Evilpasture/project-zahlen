@@ -228,6 +228,9 @@ if [ -n "$notes" ]; then
         else
             pass "release notes carry no duplicated example snippets"
         fi
+        if grep -Fq '{{' "$notes" || grep -Fq '}}' "$notes"; then
+            fail "release notes contain an unsubstituted template placeholder"
+        fi
         if ! grep -Fq 'zpkg sync' "$notes"; then
             fail "release notes do not mention 'zpkg sync' for upgrades"
         fi
