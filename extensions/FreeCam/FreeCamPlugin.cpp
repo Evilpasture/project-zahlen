@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <FreeCam/FreeCam.hpp>
+#include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/ISystemScheduler.hpp>
@@ -25,6 +26,9 @@ class FreeCamPlugin final : public COM::Implements<FreeCamPlugin, IAppLayer> {
     auto OnStart(IEngine* engine) noexcept -> COM::Result<void> override {
         if (engine == nullptr) {
             return COM::Error::NullArgument;
+        }
+        if (auto* actions = engine->Actions(); actions != nullptr && !actions->HasActionMap(FreeCam::Input::kActionMap)) {
+            actions->ConfigureMap<FreeCam::Input>();
         }
         if (_customConfig) {
             if (auto* entities = engine->Entities()) {

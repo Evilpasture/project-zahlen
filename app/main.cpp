@@ -6,6 +6,7 @@
 // teardown; optional fly-camera support loads dynamically when present.
 #include <App/App.hpp>
 #include <App/Spawn.hpp>
+#include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/ECS/PrimaryCamera.hpp>
 #include <Zahlen/Engine/Components.hpp>
@@ -17,11 +18,20 @@
 #include <cstdint>
 #include <cstdio>
 #include <print>
+#include <string_view>
 
 namespace {
 
 using ZHLN::FVec3;
 using ZHLN::FVec4;
+
+struct SandboxInput {
+    static constexpr std::string_view kActionMap = "sandbox";
+
+    ZHLN::ActionState quit ZHLN_ANNOTATION(ZHLN::Bind<ZHLN::InputBinding::Key(ZHLN::KeyCode::Escape)> {}) {};
+    ZHLN::ActionState resetCamera ZHLN_ANNOTATION(ZHLN::Bind<ZHLN::InputBinding::Key(ZHLN::KeyCode::R)> {}) {};
+    ZHLN::ActionState launchCube ZHLN_ANNOTATION(ZHLN::Bind<ZHLN::InputBinding::Key(ZHLN::KeyCode::F)> {}) {};
+};
 
 struct GameLaunchConfig {
     uint32_t cubes ZHLN_ANNOTATION(ZHLN::Description<"Initial physics boxes (0-64)"> {}, = ZHLN::CliRange<0, 64> {}, = ZHLN::CliShort<'c'> {}) = 5;
@@ -34,6 +44,9 @@ struct SandboxGame {
     float             elapsed = 0.0f;
 
     void Start(ZHLN::IEngine& engine) {
+        if (auto* actions = engine.Actions()) {
+            actions->ConfigureMap<SandboxInput>();
+        }
         auto&      reg     = *engine.Entities();
         if (auto* camera = ZHLN::PrimaryCamera(reg)) {
             camera->SetPose({0.0f, 3.0f, 11.0f}, ZHLN::DegF {-90.0f}, ZHLN::DegF {-10.0f});
@@ -95,7 +108,8 @@ struct SandboxGame {
             });
         }
 
-        if (engine.Actions()->KeyPressed(ZHLN::KeyCode::Escape)) {
+        const auto in = engine.Actions()->Read<SandboxInput>();
+        if (in.quit.Pressed()) {
             engine.RequestClose();
             return;
         }
@@ -103,11 +117,10 @@ struct SandboxGame {
         if (!camera) {
             return;
         }
-        if (engine.Actions()->KeyPressed(ZHLN::KeyCode::R)) {
+        if (in.resetCamera.Pressed()) {
             camera->SetPose({0.0f, 3.0f, 11.0f}, ZHLN::DegF {-90.0f}, ZHLN::DegF {-10.0f});
         }
-        // F rather than E: the optional freecam plugin uses E to fly up.
-        if (!engine.Actions()->KeyPressed(ZHLN::KeyCode::F)) {
+        if (!in.launchCube.Pressed()) {
             return;
         }
 

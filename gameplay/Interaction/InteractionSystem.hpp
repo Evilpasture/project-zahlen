@@ -9,7 +9,9 @@
 #include <Zahlen/ECS/ScopedSystem.hpp>
 #include <Zahlen/ECS/Systems.hpp>
 #include <Zahlen/Engine/Components.hpp>
+#include <Zahlen/Input/ActionValues.hpp>
 
+#include <string_view>
 #include <type_traits>
 
 namespace ZHLN {
@@ -20,6 +22,13 @@ struct ISimulation;
 } // namespace ZHLN
 
 namespace ZHLN::Interaction {
+
+struct Input {
+    static constexpr std::string_view kActionMap = "interaction";
+    static constexpr ActionMapConfig  kDefaultMap {.name = kActionMap, .consumePhysicalInputs = false};
+
+    bool use ZHLN_ANNOTATION(Bind<InputBinding::Key(KeyCode::E)> {}) = false;
+};
 
 struct UseIntent {
     bool use        = false;

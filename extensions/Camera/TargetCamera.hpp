@@ -7,7 +7,9 @@
 #include <Zahlen/ECS/Systems.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
+#include <Zahlen/Input/ActionValues.hpp>
 #include <Zahlen/Math/Vec3.hpp>
+#include <string_view>
 
 namespace ZHLN {
 struct IEngine;
@@ -15,6 +17,14 @@ struct IEntities;
 } // namespace ZHLN
 
 namespace ZHLN::CameraRig {
+struct Input {
+    static constexpr std::string_view kActionMap = "camera";
+    static constexpr ActionMapConfig  kDefaultMap {.name = kActionMap, .consumePhysicalInputs = false};
+
+    Axis2DValue look ZHLN_ANNOTATION(BindDelta<InputBinding::MouseDelta2D()> {}) {};
+    bool        lookActive ZHLN_ANNOTATION(Bind<InputBinding::Mouse(MouseButton::Right)> {}) = false;
+    float       zoom ZHLN_ANNOTATION(BindDelta<InputBinding::MouseWheel()> {})               = 0.0f;
+};
 struct TargetComponent {
     Entity    target {};
     float     distance       = 4.5f;

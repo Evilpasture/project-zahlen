@@ -156,6 +156,9 @@ auto main(int argc, char* argv[]) -> int {
     const float radius    = std::max((boundsMax - boundsMin).Length() * 0.5f, 1.0f);
     const float moveSpeed = std::clamp(radius * 0.35f, 8.0f, 400.0f);
     ZHLN::FreeCam::Attach(*engine->Entities(), moveSpeed);
+    if (auto* actions = engine->Actions()) {
+        actions->ConfigureMap<ZHLN::FreeCam::Input>();
+    }
     ZHLN::Log(engine->Logger(), "Bounds centre ({:.1f}, {:.1f}, {:.1f}), radius {:.1f} m.", center.x, center.y, center.z, radius);
 
     // FreeCam is a signature-driven Render-graph system now: register it once

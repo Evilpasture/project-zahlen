@@ -17,13 +17,16 @@
 // here rather than next to the router: a caller reads them by value from
 // Engine::Input(), and reading a status must not name the engine's storage.
 
+#include <Zahlen/Core/COM/Types.hpp>
 #include <Zahlen/Core/Description.hpp>
 #include <Zahlen/Core/EnumFlags.hpp>
+#include <Zahlen/Core/ErrorEnum.hpp>
 #include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Input/Input.hpp>
 #include <array>
 #include <cmath>
+#include <concepts>
 #include <cstdint>
 #include <string_view>
 #include <type_traits>
@@ -324,15 +327,150 @@ struct ActionMapConfig {
 };
 
 struct ActionConfig {
-    String64            mapName {};
-    String64            actionName {};
-    ActionKind          kind               = ActionKind::Digital;
-    float               actuationThreshold = 0.50f;
-    bool                clampUnitCircle    = true;
-    bool                replaceBindings    = true;
-    const InputBinding* bindings           = nullptr;
-    uint32_t            bindingCount       = 0;
+    String64                      mapName {};
+    String64                      actionName {};
+    ActionKind                    kind               = ActionKind::Digital;
+    float                         actuationThreshold = 0.50f;
+    bool                          clampUnitCircle    = true;
+    bool                          replaceBindings    = true;
+    COM::Span<const InputBinding> bindings {};
 };
+
+struct ActionDef {
+    String64                      name {};
+    ActionKind                    kind               = ActionKind::Digital;
+    float                         actuationThreshold = 0.50f;
+    bool                          clampUnitCircle    = true;
+    bool                          replaceBindings    = true;
+    COM::Span<const InputBinding> bindings {};
+
+    [[nodiscard]] static constexpr auto Digital(
+        std::string_view name, COM::Span<const InputBinding> bindings = {},
+        float actuationThreshold = 0.50f, bool replaceBindings = true
+    ) noexcept -> ActionDef {
+        return ActionDef {
+            .name               = String64(name),
+            .kind               = ActionKind::Digital,
+            .actuationThreshold = actuationThreshold,
+            .clampUnitCircle    = true,
+            .replaceBindings    = replaceBindings,
+            .bindings           = bindings,
+        };
+    }
+
+    [[nodiscard]] static constexpr auto Axis1D(
+        std::string_view name, COM::Span<const InputBinding> bindings = {}, bool clamp = true,
+        float actuationThreshold = 0.50f, bool replaceBindings = true
+    ) noexcept -> ActionDef {
+        return ActionDef {
+            .name               = String64(name),
+            .kind               = ActionKind::Axis1D,
+            .actuationThreshold = actuationThreshold,
+            .clampUnitCircle    = clamp,
+            .replaceBindings    = replaceBindings,
+            .bindings           = bindings,
+        };
+    }
+
+    [[nodiscard]] static constexpr auto Axis2D(
+        std::string_view name, COM::Span<const InputBinding> bindings = {}, bool clamp = true,
+        float actuationThreshold = 0.50f, bool replaceBindings = true
+    ) noexcept -> ActionDef {
+        return ActionDef {
+            .name               = String64(name),
+            .kind               = ActionKind::Axis2D,
+            .actuationThreshold = actuationThreshold,
+            .clampUnitCircle    = clamp,
+            .replaceBindings    = replaceBindings,
+            .bindings           = bindings,
+        };
+    }
+
+    // Unclamped 2D delta action (e.g. mouse look deltas): preserves raw per-frame
+    // displacement instead of normalizing magnitudes > 1.0 onto the unit circle.
+    [[nodiscard]] static constexpr auto Delta2D(
+        std::string_view name, COM::Span<const InputBinding> bindings = {},
+        float actuationThreshold = 0.50f, bool replaceBindings = true
+    ) noexcept -> ActionDef {
+        return ActionDef {
+            .name               = String64(name),
+            .kind               = ActionKind::Axis2D,
+            .actuationThreshold = actuationThreshold,
+            .clampUnitCircle    = false,
+            .replaceBindings    = replaceBindings,
+            .bindings           = bindings,
+        };
+    }
+
+    [[nodiscard]] constexpr auto ToConfig(const String64& mapName) const noexcept -> ActionConfig {
+        return ActionConfig {
+            .mapName            = mapName,
+            .actionName         = name,
+            .kind               = kind,
+            .actuationThreshold = actuationThreshold,
+            .clampUnitCircle    = clampUnitCircle,
+            .replaceBindings    = replaceBindings,
+            .bindings           = bindings,
+        };
+    }
+};
+
+struct ActionMapSpec {
+    ActionMapConfig            map {};
+    COM::Span<const ActionDef> actions {};
+};
+
+// Reflection annotations for plain action-input structs (see
+// IActionContext::ConfigureMap<T> and IActionReader::Read<T>).
+// Bind<...> keeps unit-circle clamping enabled; BindDelta<...> disables
+// clamping for raw deltas such as mouse look or scroll wheel.
+template <InputBinding... Bindings>
+struct Bind {
+    static constexpr std::array<InputBinding, sizeof...(Bindings)> kBindings {Bindings...};
+    static constexpr bool                                          kClamp = true;
+};
+
+template <InputBinding... Bindings>
+struct BindDelta {
+    static constexpr std::array<InputBinding, sizeof...(Bindings)> kBindings {Bindings...};
+    static constexpr bool                                          kClamp = false;
+};
+
+namespace TemplatedDetail {
+
+template <typename T>
+concept HasStaticActionMapName = requires {
+    { T::kActionMap } -> std::convertible_to<std::string_view>;
+};
+
+// Converts a reflected field identifier (camelCase or snake_case) into
+// "<mapName>.<snake_case>" (e.g. ("sandbox", "resetCamera") -> "sandbox.reset_camera").
+[[nodiscard]] constexpr auto ActionNameFromField(std::string_view mapName, std::string_view fieldName) noexcept -> String64 {
+    String64 out;
+    if (!mapName.empty()) {
+        out.append(mapName);
+        out.append(".");
+    }
+    for (size_t i = 0; i < fieldName.size(); ++i) {
+        const char c = fieldName[i];
+        if (c >= 'A' && c <= 'Z') {
+            const char prev     = i > 0 ? fieldName[i - 1] : '\0';
+            const char next     = i + 1 < fieldName.size() ? fieldName[i + 1] : '\0';
+            const bool boundary = (prev >= 'a' && prev <= 'z') || (prev >= '0' && prev <= '9') ||
+                                  (prev >= 'A' && prev <= 'Z' && next >= 'a' && next <= 'z');
+            if (boundary && !out.empty() && out[out.size() - 1] != '.' && out[out.size() - 1] != '_') {
+                out.append("_");
+            }
+            const char lower = static_cast<char>(c - 'A' + 'a');
+            out.append(std::string_view(&lower, 1));
+        } else {
+            out.append(std::string_view(&c, 1));
+        }
+    }
+    return out;
+}
+
+} // namespace TemplatedDetail
 
 // Where a BeginBindingCapture() request is: still waiting for a device edge, it
 // got one, or it was cancelled by its cancel key. Read through
@@ -366,6 +504,11 @@ static_assert(std::is_standard_layout_v<Axis2DValue> && std::is_trivially_copyab
 static_assert(std::is_standard_layout_v<InputBinding>);
 static_assert(std::is_standard_layout_v<ActionMapConfig> && std::is_trivially_copyable_v<ActionMapConfig>);
 static_assert(std::is_standard_layout_v<ActionConfig> && std::is_trivially_copyable_v<ActionConfig>);
+static_assert(std::is_standard_layout_v<ActionDef> && std::is_trivially_copyable_v<ActionDef>);
+static_assert(std::is_standard_layout_v<ActionMapSpec> && std::is_trivially_copyable_v<ActionMapSpec>);
 static_assert(std::is_standard_layout_v<InputRoutingConfig> && std::is_trivially_copyable_v<InputRoutingConfig>);
 
 } // namespace ZHLN
+
+template <>
+inline constexpr bool ZHLN::EnableErrorEnum<ZHLN::InputBindingParseError> = true;

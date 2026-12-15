@@ -26,7 +26,6 @@
 #include <Zahlen/Core/Optional.hpp>
 #include <Zahlen/Core/Reflection/Annotations.hpp>
 #include <Zahlen/Core/String.hpp>
-#include <core/Error.hpp>
 #include <Zahlen/Input/ActionValues.hpp>
 #include <Zahlen/Input/Input.hpp>
 #include <Zahlen/Math/Geometry2D.hpp>
@@ -52,6 +51,7 @@ class InputAction {
     InputAction(std::string_view name, ActionKind kind) noexcept;
 
     auto Bind(const InputBinding& binding) -> InputAction&;
+    auto SetKind(ActionKind kind) noexcept -> InputAction&;
     auto SetClampUnitCircle(bool clamp) noexcept -> InputAction&;
     auto SetActuationThreshold(float threshold) noexcept -> InputAction&;
     void ClearBindings() noexcept;
@@ -274,6 +274,7 @@ class InputContext {
 
     auto CreateActionMap(std::string_view name, int32_t priority = 0) -> InputActionMap&;
     auto ConfigureActionMap(const ActionMapConfig& config) noexcept -> bool;
+    auto ConfigureActionMap(const ActionMapSpec& spec) noexcept -> bool;
     auto ConfigureAction(const ActionConfig& config) noexcept -> ActionID;
     auto BindAction(std::string_view mapName, ActionID action, const InputBinding& binding) noexcept -> bool;
     auto RebindAction(std::string_view mapName, ActionID action, size_t slotIndex, const InputBinding& binding) noexcept -> bool;
@@ -341,7 +342,7 @@ class InputContext {
     [[nodiscard]] auto TakeCapturedBinding() noexcept -> Optional<InputBinding>;
 
     [[nodiscard]] auto SerializeBindings() const -> std::string;
-    [[nodiscard]] auto DeserializeBindings(std::string_view text) -> std::expected<void, ErrorCode>;
+    [[nodiscard]] auto DeserializeBindings(std::string_view text) -> std::expected<void, InputBindingParseError>;
 
   private:
     struct EvaluatedActionEntry {

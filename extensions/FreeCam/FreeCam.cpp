@@ -15,26 +15,15 @@ auto MainCamera(IEntities& entities) -> Entity {
     return entities.UniqueEntity<Components::MainCameraTagComponent>();
 }
 }
-auto ReadInput(const IActionReader& input) -> InputSnapshot {
-    const auto down = [&](KeyCode key) { return input.KeyDown(key); };
-    return {
-        .movement =
-            {float(down(KeyCode::D)) - float(down(KeyCode::A)), float(down(KeyCode::E) || down(KeyCode::Space)) - float(down(KeyCode::Q)),
-             float(down(KeyCode::W)) - float(down(KeyCode::S))},
-        .look       = input.MouseDelta(),
-        .lookButton = input.MouseButtonDown(MouseButton::Right),
-        .sprint     = down(KeyCode::LShift),
-    };
-}
-void Drive(Components::CameraComponent& cam, const Component& knobs, const InputSnapshot& input, float dt) {
+void Drive(Components::CameraComponent& cam, const Component& knobs, const Input& input, float dt) {
     if (!knobs.enabled || !std::isfinite(dt) || dt <= 0.0f)
         return;
-    if (!knobs.lookRequiresButton || input.lookButton) {
+    if (!knobs.lookRequiresButton || input.lookActive) {
         cam.Rotate(DegF {input.look.x * knobs.lookSensitivity}, DegF {-input.look.y * knobs.lookSensitivity});
     }
     const auto forward = cam.Forward();
     auto       right   = cam.Right();
-    const auto move = right * input.movement.x + FVec3::UnitY() * input.movement.y + forward * input.movement.z;
+    const auto move    = right * input.move.x + FVec3::UnitY() * input.elevate + forward * input.move.y;
     if (move.LengthSquared() > 0.0f)
         cam.position += move.Normalized() * knobs.speed * (input.sprint ? knobs.sprintMultiplier : 1.0f) * dt;
 }
@@ -88,7 +77,7 @@ void UpdateSystem(
     ActionReader actions, FrameDt dt
 ) {
     if (!actions) return;
-    const InputSnapshot input = ReadInput(*actions.Get());
+    const Input input = actions->Read<Input>();
     cameras.Each([&](const TagComponent&, const Component& knobs, Components::CameraComponent& camera) {
         Drive(camera, knobs, input, dt.value);
     });

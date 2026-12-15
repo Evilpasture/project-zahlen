@@ -57,9 +57,17 @@ inline constexpr std::string_view kScriptAsset = "scripts/sandbox.lua";
 // The camera the sandbox starts (and resets) to. Named here once: ResetCamera
 // and the startup pose both read it, so a change cannot land in one and not
 // the other.
-inline constexpr FVec3 kCameraPosition {0.0f, 3.0f, 11.0f};
-inline constexpr ZHLN::DegF kCameraYaw   {-90.0f};
+inline constexpr FVec3      kCameraPosition {0.0f, 3.0f, 11.0f};
+inline constexpr ZHLN::DegF kCameraYaw {-90.0f};
 inline constexpr ZHLN::DegF kCameraPitch {-10.0f};
+
+struct SandboxInput {
+    static constexpr std::string_view kActionMap = "sandbox";
+
+    ZHLN::ActionState quit ZHLN_ANNOTATION(ZHLN::Bind<ZHLN::InputBinding::Key(ZHLN::KeyCode::Escape)> {}) {};
+    ZHLN::ActionState resetCamera ZHLN_ANNOTATION(ZHLN::Bind<ZHLN::InputBinding::Key(ZHLN::KeyCode::R)> {}) {};
+    ZHLN::ActionState launchCube ZHLN_ANNOTATION(ZHLN::Bind<ZHLN::InputBinding::Key(ZHLN::KeyCode::F)> {}) {};
+};
 
 struct GameLaunchConfig {
     uint32_t cubes ZHLN_ANNOTATION(ZHLN::Description<"Initial physics boxes (0-64)"> {}, = ZHLN::CliRange<0, 64> {}, = ZHLN::CliShort<'c'> {}) = 5;
@@ -102,6 +110,9 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
     // The startup Lua patch has already landed, so `state.lampPos` is where the
     // script wants the lamp -- not the default SandboxState carries.
     void OnStart(ZHLN::IEngine& engine, SandboxState& state) override {
+        if (auto* actions = engine.Actions()) {
+            actions->ConfigureMap<SandboxInput>();
+        }
         ResetCamera(engine);
 
         // The sandbox is lit for a night scene, so the environment slice is set
@@ -124,10 +135,10 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
     // into the state the script will read.
     void OnPrepare(ZHLN::IEngine& engine, SandboxState& state, float dt) override {
         state.in.elapsed += dt;
-        const auto& input = *engine.Actions();
-        state.in.keyF     = input.KeyPressed(ZHLN::KeyCode::F);
-        state.in.keyR     = input.KeyPressed(ZHLN::KeyCode::R);
-        state.in.keyEsc   = input.KeyPressed(ZHLN::KeyCode::Escape);
+        const auto in     = engine.Actions()->Read<SandboxInput>();
+        state.in.keyF     = in.launchCube.Pressed();
+        state.in.keyR     = in.resetCamera.Pressed();
+        state.in.keyEsc   = in.quit.Pressed();
     }
 
     // Runs after the chunk's patch is committed: turn the intents it produced

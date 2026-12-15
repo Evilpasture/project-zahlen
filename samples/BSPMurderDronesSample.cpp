@@ -1581,6 +1581,9 @@ auto main(int argc, char* argv[]) -> int {
     // FreeCam drives its tagged cameras through a signature-driven Render-graph
     // system, registered once before the frame loop. The guard unregisters it
     // while this TU's callback is still mapped.
+    if (auto* actions = engine->Actions()) {
+        actions->ConfigureMap<ZHLN::FreeCam::Input>();
+    }
     ZHLN::ScopedSystem freeCamSystem {};
     {
         auto* scheduler = engine->Scheduler();

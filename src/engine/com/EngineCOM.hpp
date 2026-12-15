@@ -296,15 +296,15 @@ class EngineCOM final:
     void SetVoicePosition(VoiceID voice, FVec3 position) noexcept override;
 
     // --- IActionContext ---
-    Result<void> ConfigureActionMap(const ChainInNode* mapChain) noexcept override;
+    void ConfigureActionMap(const ChainInNode* mapChain) noexcept override;
     bool RemoveActionMap(StringView mapName) noexcept override;
     [[nodiscard]] bool HasActionMap(StringView mapName) const noexcept override;
     [[nodiscard]] bool IsActionMapEnabled(StringView mapName) const noexcept override;
     bool SetActionMapEnabled(StringView mapName, bool enabled) noexcept override;
     bool SetActionMapEnabledForSeat(StringView mapName, PlayerSeat seat, bool enabled) noexcept override;
-    Result<ActionID> ConfigureAction(const ChainInNode* actionChain) noexcept override;
-    Result<void> AddBinding(StringView mapName, ActionID action, const InputBinding& binding) noexcept override;
-    Result<void> RebindAction(
+    void ConfigureAction(const ChainInNode* actionChain) noexcept override;
+    void AddBinding(StringView mapName, ActionID action, const InputBinding& binding) noexcept override;
+    void RebindAction(
         StringView mapName, ActionID action, uint32_t slotIndex, const InputBinding& binding) noexcept override;
     bool ClearBindings(StringView mapName, ActionID action) noexcept override;
     void SnapshotDefaults() noexcept override;
@@ -351,7 +351,7 @@ class EngineCOM final:
     [[nodiscard]] Option<InputBinding> TakeCapturedBinding() noexcept override;
     [[nodiscard]] BindingCaptureStatus CaptureStatus() const noexcept override;
     IArrayView<char>* ExportBindings() const noexcept override;
-    Result<void> DeserializeBindings(StringView text) noexcept override;
+    Result<void, InputBindingParseError> DeserializeBindings(StringView text) noexcept override;
 
   private:
     friend class Implements<

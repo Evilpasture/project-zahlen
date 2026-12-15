@@ -3,12 +3,16 @@
 
 #include "EngineCOM.hpp"
 
+#include <Zahlen/Config.hpp>
 #include <Zahlen/Input/ActionValues.hpp>
+#include <Zahlen/Log.hpp>
 #include <engine/InputContext.hpp>
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
+#include <type_traits>
 
 namespace ZHLN::COM {
 
@@ -23,24 +27,71 @@ namespace ZHLN::COM {
 // are constructed by it; the calls themselves are the same value operations
 // a caller makes.
 
-Result<void> EngineCOM::ConfigureActionMap(const ChainInNode* mapChain) noexcept {
-    if (mapChain == nullptr) return Error::NullArgument;
+void EngineCOM::ConfigureActionMap(const ChainInNode* mapChain) noexcept {
+    const auto reportInvalid = [&]([[maybe_unused]] std::string_view detail) noexcept {
+        if constexpr (isDev) {
+            LogTo<LogSeverity::Warning>(m_logger.Get(), "Engine.Input", "ConfigureActionMap skipped invalid configuration: {}", detail);
+        }
+    };
+    if (mapChain == nullptr) {
+        reportInvalid("Null map chain");
+        return;
+    }
 
     std::optional<ActionMapConfig> cfg;
+    std::optional<ActionMapSpec>   spec;
     const Result<void>             chainRes =
-        DispatchInChain<ActionMapConfig>(mapChain, [&](const ActionMapConfig& inCfg) -> Result<void> {
-            cfg = inCfg;
+        DispatchInChain<ActionMapConfig, ActionMapSpec>(mapChain, [&](const auto& node) -> Result<void> {
+            using NodeT = std::remove_cvref_t<decltype(node)>;
+            if constexpr (std::is_same_v<NodeT, ActionMapConfig>) {
+                cfg = node;
+            } else {
+                spec = node;
+            }
             return Success;
         });
-    if (!chainRes.HasValue()) return chainRes;
-    if (!cfg.has_value()) return Error::InvalidArgument;
+    if (!chainRes.HasValue()) {
+        reportInvalid("Malformed ActionMapConfig/ActionMapSpec chain");
+        return;
+    }
+    if (cfg.has_value() == spec.has_value()) {
+        reportInvalid("Chain must provide exactly one of ActionMapConfig or ActionMapSpec");
+        return;
+    }
+
+    if (spec.has_value()) {
+        const std::string_view mapName(spec->map.name);
+        if (mapName.empty()) {
+            reportInvalid("Empty action map name");
+            return;
+        }
+        if (!Valid(spec->actions)) {
+            reportInvalid("Null action span");
+            return;
+        }
+        Inputs().ConfigureActionMap(spec->map);
+        for (const ActionDef& action : std::span<const ActionDef>(spec->actions)) {
+            const std::string_view actionName(action.name);
+            if (actionName.empty()) {
+                reportInvalid("Empty action name in ActionMapSpec");
+                continue;
+            }
+            if (!Valid(action.bindings)) {
+                reportInvalid("Null binding span in ActionMapSpec");
+                continue;
+            }
+            Inputs().ConfigureAction(action.ToConfig(spec->map.name));
+        }
+        return;
+    }
 
     const std::string_view mapName(cfg->name);
-    if (mapName.empty()) return Error::InvalidArgument;
+    if (mapName.empty()) {
+        reportInvalid("Empty action map name");
+        return;
+    }
 
-    // One call: the capability owns the map, the COM override does not.
     Inputs().ConfigureActionMap(*cfg);
-    return Success;
 }
 
 bool EngineCOM::RemoveActionMap(StringView mapName) noexcept {
@@ -67,8 +118,16 @@ bool EngineCOM::SetActionMapEnabledForSeat(StringView mapName, PlayerSeat seat, 
     return Inputs().SetActionMapEnabledForSeat(std::string_view(mapName), seat, enabled);
 }
 
-Result<ActionID> EngineCOM::ConfigureAction(const ChainInNode* actionChain) noexcept {
-    if (actionChain == nullptr) return Error::NullArgument;
+void EngineCOM::ConfigureAction(const ChainInNode* actionChain) noexcept {
+    const auto reportInvalid = [&]([[maybe_unused]] std::string_view detail) noexcept {
+        if constexpr (isDev) {
+            LogTo<LogSeverity::Warning>(m_logger.Get(), "Engine.Input", "ConfigureAction skipped invalid configuration: {}", detail);
+        }
+    };
+    if (actionChain == nullptr) {
+        reportInvalid("Null action chain");
+        return;
+    }
 
     std::optional<ActionConfig> cfg;
     const Result<void>          chainRes =
@@ -76,33 +135,54 @@ Result<ActionID> EngineCOM::ConfigureAction(const ChainInNode* actionChain) noex
             cfg = inCfg;
             return Success;
         });
-    if (!chainRes.HasValue()) return ToComError(chainRes.Error());
-    if (!cfg.has_value()) return Error::InvalidArgument;
+    if (!chainRes.HasValue() || !cfg.has_value()) {
+        reportInvalid("Malformed ActionConfig chain");
+        return;
+    }
 
     const std::string_view mapName(cfg->mapName);
     const std::string_view actionName(cfg->actionName);
-    if (mapName.empty() || actionName.empty()) return Error::InvalidArgument;
-    if (cfg->bindingCount > 0U && cfg->bindings == nullptr) return Error::InvalidArgument;
+    if (mapName.empty() || actionName.empty()) {
+        reportInvalid("Empty map or action name");
+        return;
+    }
+    if (!Valid(cfg->bindings)) {
+        reportInvalid("Null binding span");
+        return;
+    }
 
-    // No HasActionMap pre-check: ConfigureAction already resolves the map and
-    // returns a null ActionID when it does not exist, so this is one lookup
-    // instead of two and cannot disagree with itself.
-    const ActionID action = Inputs().ConfigureAction(*cfg);
-    if (!action.Valid()) return Error::InvalidArgument;
-    return action;
+    Inputs().ConfigureAction(*cfg);
 }
 
-Result<void> EngineCOM::AddBinding(StringView mapName, ActionID action, const InputBinding& binding) noexcept {
-    if (!Valid(mapName)) return Error::NullArgument;
-    if (!Inputs().BindAction(SafeView(mapName), action, binding)) return Error::InvalidArgument;
-    return Success;
+void EngineCOM::AddBinding(StringView mapName, ActionID action, const InputBinding& binding) noexcept {
+    const auto reportInvalid = [&]([[maybe_unused]] std::string_view detail) noexcept {
+        if constexpr (isDev) {
+            LogTo<LogSeverity::Warning>(m_logger.Get(), "Engine.Input", "AddBinding skipped invalid request: {}", detail);
+        }
+    };
+    if (!Valid(mapName) || SafeView(mapName).empty() || !action.Valid()) {
+        reportInvalid("Empty map name or invalid ActionID");
+        return;
+    }
+    if (!Inputs().BindAction(SafeView(mapName), action, binding)) {
+        reportInvalid("Target map or action does not exist");
+    }
 }
 
-Result<void> EngineCOM::RebindAction(
- StringView mapName, ActionID action, uint32_t slotIndex, const InputBinding& binding) noexcept {
-    if (!Valid(mapName)) return Error::NullArgument;
-    if (!Inputs().RebindAction(SafeView(mapName), action, slotIndex, binding)) return Error::InvalidArgument;
-    return Success;
+void EngineCOM::RebindAction(
+    StringView mapName, ActionID action, uint32_t slotIndex, const InputBinding& binding) noexcept {
+    const auto reportInvalid = [&]([[maybe_unused]] std::string_view detail) noexcept {
+        if constexpr (isDev) {
+            LogTo<LogSeverity::Warning>(m_logger.Get(), "Engine.Input", "RebindAction skipped invalid request: {}", detail);
+        }
+    };
+    if (!Valid(mapName) || SafeView(mapName).empty() || !action.Valid()) {
+        reportInvalid("Empty map name or invalid ActionID");
+        return;
+    }
+    if (!Inputs().RebindAction(SafeView(mapName), action, slotIndex, binding)) {
+        reportInvalid("Target map, action, or binding slot does not exist");
+    }
 }
 
 bool EngineCOM::ClearBindings(StringView mapName, ActionID action) noexcept {
@@ -289,10 +369,10 @@ IArrayView<char>* EngineCOM::ExportBindings() const noexcept {
     return MakeCharArrayView(text);
 }
 
-Result<void> EngineCOM::DeserializeBindings(StringView text) noexcept {
-    if (text.data == nullptr && text.size != 0) return Error::NullArgument;
+Result<void, InputBindingParseError> EngineCOM::DeserializeBindings(StringView text) noexcept {
+    if (text.data == nullptr && text.size != 0) return InputBindingParseError::InvalidHeader;
     const auto outcome = Inputs().DeserializeBindings(text.size == 0 ? std::string_view {} : std::string_view(text));
-    if (!outcome) return ToComError(outcome.error());
+    if (!outcome) return outcome.error();
     return Success;
 }
 

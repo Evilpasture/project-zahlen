@@ -3,6 +3,7 @@
 #include "CharacterController.hpp"
 
 #include <FreeCam/FreeCam.hpp>
+#include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IActionReader.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
@@ -133,77 +134,27 @@ void PushPropsSystem(PropQuery props, Simulation simulation, FrameDt dt) {
 
 } // namespace
 
-auto TranslateSeatIntent(const InputSnapshot& snapshot) noexcept -> SeatIntent {
-    SeatIntent intent;
-    const auto& keyboard = snapshot.keyboardMouse;
-    if (snapshot.keyboardAssigned) {
-        intent.moveX = float(keyboard.IsKeyDown(KeyCode::D)) - float(keyboard.IsKeyDown(KeyCode::A));
-        intent.moveZ = float(keyboard.IsKeyDown(KeyCode::W)) - float(keyboard.IsKeyDown(KeyCode::S));
-        if (keyboard.IsMouseButtonDown(MouseButton::Right)) {
-            intent.lookYaw = Finite(keyboard.mouseDeltaX) * 0.15f;
-            intent.lookPitch = Finite(keyboard.mouseDeltaY) * 0.15f;
-        }
-        if (std::abs(keyboard.mouseWheel) > 0.01f) {
-            intent.zoom = Finite(keyboard.mouseWheel) * 0.5f;
-        }
-        intent.jump = keyboard.IsKeyDown(KeyCode::Space);
-        intent.sprint = keyboard.IsKeyDown(KeyCode::LShift);
+auto ReadInput(const IActionReader& input, PlayerSeat seat) -> SeatIntent {
+    if (!seat.IsValid()) {
+        return {};
     }
-    if (snapshot.gamepadAssigned) {
-        intent.moveX += Finite(snapshot.leftStick.x);
-        intent.moveZ += Finite(snapshot.leftStick.y);
-        intent.lookYaw += Finite(snapshot.rightStick.x) * 2.5f;
-        intent.lookPitch -= Finite(snapshot.rightStick.y) * 2.5f;
-        intent.jump |= snapshot.gamepadJump;
-        intent.sprint |= snapshot.gamepadSprint;
-    }
+    const Input       in        = input.ForSeat(seat).Read<Input>();
+    const Axis2DValue mouseLook = in.lookActive ? in.look : Axis2DValue {};
+
+    SeatIntent intent {
+        .moveX     = Finite(in.move.x),
+        .moveZ     = Finite(in.move.y),
+        .lookYaw   = Finite(mouseLook.x) + Finite(in.lookStick.x),
+        .lookPitch = Finite(mouseLook.y) + Finite(in.lookStick.y),
+        .zoom      = Finite(in.zoom),
+        .jump      = in.jump,
+        .sprint    = in.sprint,
+    };
     const auto length = std::hypot(intent.moveX, intent.moveZ);
     if (length > 1.0f) {
         intent.moveX /= length;
         intent.moveZ /= length;
     }
-    return intent;
-}
-
-auto ReadInput(const IActionReader& input, PlayerSeat seat) -> SeatIntent {
-    if (!seat.IsValid()) {
-        return {};
-    }
-    const InputRoutingConfig routing = input.GetRouting();
-    InputSnapshot snapshot;
-    snapshot.keyboardAssigned = routing.keyboardMouseSeatMask.Contains(seat);
-    if (snapshot.keyboardAssigned) {
-        // Player-iterating code is the one place the runtime cannot guess
-        // the seat: bind the reader to this player seat explicitly.
-        const auto seatInput = input.ForSeat(seat);
-        for (const auto key: {KeyCode::W, KeyCode::S, KeyCode::A, KeyCode::D, KeyCode::Space, KeyCode::LShift}) {
-            snapshot.keyboardMouse.SetKey(key, seatInput.KeyDown(key));
-        }
-        snapshot.keyboardMouse.SetMouseButton(MouseButton::Right, seatInput.MouseButtonDown(MouseButton::Right));
-        const auto mouse = seatInput.MouseDelta();
-        snapshot.keyboardMouse.mouseDeltaX = mouse.x;
-        snapshot.keyboardMouse.mouseDeltaY = mouse.y;
-        snapshot.keyboardMouse.mouseWheel = seatInput.MouseWheel();
-    }
-
-    float padZoom = 0.0f;
-    for (size_t i = 0; i < kMaxGamepads; ++i) {
-        const GamepadSlot slot {static_cast<uint8_t>(i)};
-        if (!input.GamepadConnected(slot) || input.GamepadSeat(slot) != seat) {
-            continue;
-        }
-        snapshot.gamepadAssigned = true;
-        snapshot.leftStick = input.GamepadLeftStick(slot);
-        snapshot.rightStick = input.GamepadRightStick(slot);
-        snapshot.gamepadJump = input.GamepadButtonDown(slot, GamepadButton::South);
-        snapshot.gamepadSprint = input.GamepadButtonDown(slot, GamepadButton::LeftThumb) ||
-                                 input.GamepadLeftTrigger(slot) >= 0.5f;
-        padZoom = (float(input.GamepadButtonDown(slot, GamepadButton::DPadUp)) -
-                   float(input.GamepadButtonDown(slot, GamepadButton::DPadDown))) * 0.25f;
-        break;
-    }
-    auto intent = TranslateSeatIntent(snapshot);
-    intent.zoom += padZoom;
     return intent;
 }
 
@@ -307,6 +258,10 @@ void Apply(
 auto Layer::Start(IEngine& engine) -> COM::Result<void> {
     _movementSystem.Reset();
     _pushPropsSystem.Reset();
+
+    if (auto* actions = engine.Actions(); actions != nullptr && !actions->HasActionMap(Input::kActionMap)) {
+        actions->ConfigureMap<Input>();
+    }
 
     auto* scheduler  = engine.Scheduler();
     auto* simulation = engine.Simulation();

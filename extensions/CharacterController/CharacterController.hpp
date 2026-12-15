@@ -6,7 +6,9 @@
 #include <Zahlen/ECS/ScopedSystem.hpp>
 #include <Zahlen/ECS/Systems.hpp>
 #include <Zahlen/Engine/Components.hpp>
+#include <Zahlen/Input/ActionValues.hpp>
 #include <Zahlen/Input/Input.hpp>
+#include <string_view>
 
 namespace ZHLN {
 struct IEngine;
@@ -16,6 +18,19 @@ struct ISimulation;
 } // namespace ZHLN
 
 namespace ZHLN::Character {
+
+struct Input {
+    static constexpr std::string_view kActionMap = "character";
+    static constexpr ActionMapConfig  kDefaultMap {.name = kActionMap, .consumePhysicalInputs = false};
+
+    Axis2DValue move ZHLN_ANNOTATION(Bind<InputBinding::WASD(), InputBinding::LeftStick2D()> {}) {};
+    Axis2DValue look ZHLN_ANNOTATION(BindDelta<InputBinding::MouseDelta2D(0.15f, 0.15f)> {}) {};
+    bool        lookActive ZHLN_ANNOTATION(Bind<InputBinding::Mouse(MouseButton::Right)> {}) = false;
+    Axis2DValue lookStick ZHLN_ANNOTATION(BindDelta<InputBinding::RightStick2D(2.5f, -2.5f)> {}) {};
+    float       zoom ZHLN_ANNOTATION(BindDelta<InputBinding::MouseWheel(0.5f), InputBinding::Composite1DGamepad(GamepadButton::DPadDown, GamepadButton::DPadUp, 0.25f)> {}) = 0.0f;
+    bool        jump ZHLN_ANNOTATION(Bind<InputBinding::Key(KeyCode::Space), InputBinding::GamepadBtn(GamepadButton::South)> {})                                             = false;
+    bool        sprint ZHLN_ANNOTATION(Bind<InputBinding::Key(KeyCode::LShift), InputBinding::GamepadBtn(GamepadButton::LeftThumb), InputBinding::GamepadAxis1D(GamepadAxis::LeftTrigger, 1.0f, 0.50f)> {}) = false;
+};
 
 // Host policy only. The engine owns fixed-step gravity, integration, character
 // velocity commits, grounded readback, and render interpolation. Do not combine
@@ -32,18 +47,8 @@ struct ControllerComponent {
     bool  enabled      = true;
 };
 
-struct InputSnapshot {
-    InputState  keyboardMouse {};
-    StickSample leftStick {}, rightStick {};
-    bool        keyboardAssigned = true;
-    bool        gamepadAssigned  = false;
-    bool        gamepadJump      = false;
-    bool        gamepadSprint    = false;
-};
-
-// Pure input translation and component-level movement arithmetic. These do not
+// Pure input reading and component-level movement arithmetic. These do not
 // reach through IEntities; the scheduled system supplies the typed components.
-auto TranslateSeatIntent(const InputSnapshot&) noexcept -> SeatIntent;
 auto ReadInput(const IActionReader&, PlayerSeat seat = kPrimarySeat) -> SeatIntent;
 void Apply(MovementComponent&, const ControllerComponent&, Components::CharacterMotorComponent&,
            const Components::CharacterMotorStateComponent*, const SeatIntent&, float cameraYawDegrees,

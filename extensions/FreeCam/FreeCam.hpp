@@ -7,11 +7,26 @@
 #include <Zahlen/Render/RenderComponents.hpp>
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Math/Vec3.hpp>
+#include <string_view>
 namespace ZHLN {
 struct IEntities;
-struct IActionReader;
 } // namespace ZHLN
 namespace ZHLN::FreeCam {
+
+// Schema, default bindings, and per-frame snapshot for the "freecam" action map.
+// Hosts register defaults via actions->ConfigureMap<FreeCam::Input>() or supply
+// their own "freecam" bindings via ConfigureActionMap / DeserializeBindings.
+struct Input {
+    static constexpr std::string_view kActionMap = "freecam";
+    static constexpr ActionMapConfig  kDefaultMap {.name = kActionMap, .consumePhysicalInputs = false};
+
+    Axis2DValue move ZHLN_ANNOTATION(Bind<InputBinding::WASD()> {}) {};
+    float       elevate ZHLN_ANNOTATION(Bind<InputBinding::Composite1DKeys(KeyCode::Q, KeyCode::E), InputBinding::Key(KeyCode::Space)> {}) = 0.0f;
+    Axis2DValue look ZHLN_ANNOTATION(BindDelta<InputBinding::MouseDelta2D()> {}) {};
+    bool        lookActive ZHLN_ANNOTATION(Bind<InputBinding::Mouse(MouseButton::Right)> {}) = false;
+    bool        sprint ZHLN_ANNOTATION(Bind<InputBinding::Key(KeyCode::LShift)> {})         = false;
+};
+
 struct TagComponent {};
 
 struct Component {
@@ -27,16 +42,6 @@ struct Component {
     bool  lookRequiresButton = true;
 };
 
-// Host-owned snapshot. Capturing input and stepping can be scheduled separately;
-// no device injection, Engine module, graph, or Registry is involved.
-struct InputSnapshot {
-    FVec3       movement {}; // right, up, forward; normalized by Drive
-    Axis2DValue look {};
-    bool        lookButton = false;
-    bool        sprint     = false;
-};
-auto ReadInput(const IActionReader& input) -> InputSnapshot;
-
 // Signature-driven Render-graph system. A host seeds the boot camera with
 // Seed()/Attach() and registers this once through
 // AddSystem<&FreeCam::UpdateSystem>(scheduler, System::Stage::Render,
@@ -49,7 +54,7 @@ void UpdateSystem(
 );
 
 void Seed(IEntities& entities);
-void Drive(RenderComponents::CameraComponent& camera, const Component& knobs, const InputSnapshot& input, float dt);
+void Drive(RenderComponents::CameraComponent& camera, const Component& knobs, const Input& input, float dt);
 bool Attach(IEntities&, const Component& config);
 bool Attach(IEntities&, float speed = 12.0f, bool lookRequiresButton = true);
 void Detach(IEntities&);

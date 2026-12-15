@@ -494,7 +494,7 @@ void Step(IEngine& engine, float dt, bool& wasUseDown) {
     auto* audio   = engine.Audio();
     auto* actions = engine.Actions();
 
-    const bool use = actions ? actions->KeyDown(KeyCode::E) : false;
+    const bool use = actions ? actions->Read<Input>().use : false;
     InteractionSystem::Update(*entities, UseIntent {.use = use, .wasUseDown = wasUseDown}, physics, audio);
     wasUseDown = use;
 
@@ -505,6 +505,10 @@ auto Layer::Start(IEngine& engine) -> COM::Result<void> {
     _doorSystem.Reset();
     _buttonSystem.Reset();
     _wasUseDown = false;
+
+    if (auto* actions = engine.Actions(); actions != nullptr && !actions->HasActionMap(Input::kActionMap)) {
+        actions->ConfigureMap<Input>();
+    }
 
     auto* scheduler = engine.Scheduler();
     if (scheduler == nullptr) {

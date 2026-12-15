@@ -100,6 +100,10 @@ SRC_ALLOWLIST: dict[str, str] = {
 # and trivially copyable, which is exactly what ChainPayload and LayoutHash
 # demand of a chain node, and there is no non-COM header that spells one.
 PUBLIC_ALLOWLIST: dict[str, str] = {
+    "include/Zahlen/Input/ActionValues.hpp": (
+        "action configuration wire structs borrow bindings and action definitions through COM::Span; "
+        "the span IS the fixed-layout spelling a chain node carries, and no engine-side header may redefine it"
+    ),
     "include/Zahlen/Physics/PhysicsShapes.hpp": (
         "shape wire structs borrow geometry through COM::Span; the span IS the fixed-layout "
         "spelling a chain node carries, and no engine-side header may redefine it"

@@ -99,6 +99,13 @@ namespace {
 constexpr size_t kEmblemIndex     = 1;
 constexpr size_t kPointLightIndex = 1;
 
+struct FallbackInput {
+    static constexpr std::string_view kActionMap = "fallback";
+    static constexpr ActionMapConfig  kDefaultMap {.name = kActionMap, .consumePhysicalInputs = false};
+
+    ActionState togglePopup ZHLN_ANNOTATION(Bind<InputBinding::Key(KeyCode::Escape).WithBypassUiCapture(true)> {}) {};
+};
+
 } // namespace
 
 auto DefaultPreset::FallbackScene() noexcept -> const Scene::Document& {
@@ -130,6 +137,10 @@ void DefaultPreset::BuildFallbackScene(IEngine& engine, IAssetImporters& importe
     _active = true;
     _owner  = COM::Ref<IEngine>(&engine);
     _popup  = true;
+
+    if (auto* actions = engine.Actions(); actions != nullptr && !actions->HasActionMap(FallbackInput::kActionMap)) {
+        actions->ConfigureMap<FallbackInput>();
+    }
 
     ZHLN::Log(engine.Logger(), "No scene document selected; showing diagnostic scene.");
 
@@ -170,8 +181,8 @@ void DefaultPreset::Update(IEngine& engine, float dt) {
     _time += dt;
     auto& reg = *engine.Entities();
 
-    // --- TOGGLE POPUP VISIBILITY WITH ESCAPE KEY ---
-    if (engine.Actions()->KeyPressed(KeyCode::Escape)) {
+    // --- TOGGLE POPUP VISIBILITY ---
+    if (engine.Actions()->Read<FallbackInput>().togglePopup.Pressed()) {
         _popup = !_popup;
         ZHLN::Log(engine.Logger(), "GUI Popup {}.", _popup ? "Restored" : "Minimized");
     }

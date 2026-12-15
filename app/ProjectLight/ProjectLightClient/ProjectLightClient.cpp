@@ -5,6 +5,7 @@
 #include <format>
 
 #include <CharacterController/CharacterComponents.hpp>
+#include <CharacterController/CharacterController.hpp>
 #include <Zahlen/Audio/AudioTypes.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
@@ -1185,11 +1186,13 @@ void ClientSession::SendRealtimeFrame(IEngine& engine) {
         m_lastControls.yaw = cameraComp->yaw.value;
     }
     if (actions != nullptr) {
-        m_lastControls.forward  = actions->KeyDown(KeyCode::W);
-        m_lastControls.backward = actions->KeyDown(KeyCode::S);
-        m_lastControls.left     = actions->KeyDown(KeyCode::A);
-        m_lastControls.right    = actions->KeyDown(KeyCode::D);
-        m_lastControls.jump     = actions->KeyDown(KeyCode::Space);
+        constexpr float        kAxisThreshold = 0.25f;
+        const Character::Input in             = actions->Read<Character::Input>();
+        m_lastControls.forward                = in.move.y > kAxisThreshold;
+        m_lastControls.backward               = in.move.y < -kAxisThreshold;
+        m_lastControls.left                   = in.move.x < -kAxisThreshold;
+        m_lastControls.right                  = in.move.x > kAxisThreshold;
+        m_lastControls.jump                   = in.jump;
     }
 
     MsgPackValue inputs = MsgPackValue::Map();

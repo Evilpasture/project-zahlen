@@ -24,6 +24,14 @@ namespace ZHLN::Editor {
 namespace {
 constexpr float kLeftPanelWidth = 260, kRightPanelWidth = 320;
 
+struct EditorInput {
+    static constexpr std::string_view kActionMap = "editor";
+    static constexpr ActionMapConfig  kDefaultMap {.name = kActionMap, .priority = 10};
+
+    ActionState deselect ZHLN_ANNOTATION(Bind<InputBinding::Key(KeyCode::Escape)> {}) {};
+    ActionState save ZHLN_ANNOTATION(Bind<InputBinding::Key(KeyCode::S, KeyModifiers::Ctrl)> {}) {};
+};
+
 [[nodiscard]] auto RecipeForSource(const Components::SceneSourceComponent& source, bool buildBLAS) noexcept
     -> std::optional<PrimitiveRecipe> {
     switch (source.shape) {
@@ -211,6 +219,12 @@ auto Session::Start(IEngine& engine, bool buildBLAS) -> std::expected<void, Sess
         return std::unexpected(SessionFailure::Of(SessionError::MissingCamera));
     if (auto ready = RefreshPrimitives(engine); !ready)
         return ready;
+    if (auto* actions = engine.Actions()) {
+        if (!actions->HasActionMap(EditorInput::kActionMap))
+            actions->ConfigureMap<EditorInput>();
+        if (!actions->HasActionMap(FreeCam::Input::kActionMap))
+            actions->ConfigureMap<FreeCam::Input>();
+    }
     _started = true;
     return {};
 }
@@ -355,15 +369,6 @@ auto Session::Frame(IEngine& engine, HostUI& hostUI, float dt) -> std::expected<
     bool keyboard        = gui.IsTextInputFocused();
     bool transformActive = state.transformMode != State::TransformMode::None;
     UpdateTransformMode(entities, input, state, camera, SceneViewport {viewport.x, viewport.y, viewport.width, viewport.height}, keyboard);
-    bool escape = input.IsKeyDown(KeyCode::Escape);
-    if (escape && !_escapeDown && !keyboard && !transformActive)
-        state.selectedEntity = Entity {};
-    _escapeDown = escape;
-    bool save   = (input.IsKeyDown(KeyCode::LControl) || input.IsKeyDown(KeyCode::RControl)) && input.IsKeyDown(KeyCode::S);
-    if (save && !_saveDown && !keyboard)
-        if (auto saved = Save(engine, "scene.toml"); !saved)
-            return saved;
-    _saveDown  = save;
     bool mouse = input.IsMouseButtonDown(MouseButton::Left);
     if (mouse && !_mouseDown && !keyboard && !transformActive && !input.IsMouseButtonDown(MouseButton::Right) && input.mouseX >= left && input.mouseX < right)
         state.selectedEntity = Pick(engine, camera, viewport, input.mouseX, input.mouseY);
@@ -386,9 +391,20 @@ auto Session::Frame(IEngine& engine, HostUI& hostUI, float dt) -> std::expected<
     auto advanced = pipeline->AdvanceFrame(simulationRunning ? dt : 0);
     if (!advanced.HasValue())
         return std::unexpected(SessionFailure::From(advanced.Error()));
-    if (!keyboard && state.transformMode == State::TransformMode::None)
-        if (auto* component = entities.Get<Components::CameraComponent>(cameraEntity))
-            FreeCam::Drive(*component, FreeCam::Component {.speed = 25}, FreeCam::ReadInput(*engine.Actions()), dt);
+    if (const auto* actions = engine.Actions()) {
+        const auto ed = actions->Read<EditorInput>();
+        if (!keyboard && !transformActive && ed.deselect.Pressed())
+            state.selectedEntity = Entity {};
+        if (!keyboard && ed.save.Pressed()) {
+            if (auto saved = Save(engine, "scene.toml"); !saved) {
+                pipeline->CancelFrame();
+                return saved;
+            }
+        }
+        if (!keyboard && state.transformMode == State::TransformMode::None)
+            if (auto* component = entities.Get<Components::CameraComponent>(cameraEntity))
+                FreeCam::Drive(*component, FreeCam::Component {.speed = 25}, actions->Read<FreeCam::Input>(), dt);
+    }
     auto finished = pipeline->FinishFrame();
     if (!finished.HasValue()) {
         pipeline->CancelFrame();
@@ -404,8 +420,8 @@ void Session::Stop(IEngine& engine) {
     engine.Graphics()->SetViewport(_previousViewport);
     _started = false;
     _materials.clear();
-    _engine   = {};
-    state     = State {};
-    _saveDown = _escapeDown = _mouseDown = false;
+    _engine    = {};
+    state      = State {};
+    _mouseDown = false;
 }
 } // namespace ZHLN::Editor

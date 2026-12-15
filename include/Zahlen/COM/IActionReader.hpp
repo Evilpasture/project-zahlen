@@ -3,8 +3,10 @@
 
 #pragma once
 
-// Read-only action and physical-device queries shared by scheduled systems and
-// callers that also have the mutable IActionContext capability.
+// Read-only virtual-action queries shared by scheduled systems and callers
+// that also hold the mutable IActionContext capability. Physical keyboard,
+// mouse, and gamepad queries live on IActionContext and
+// IWindowHost::ReadHostInput so scheduled systems go through Action(...).
 
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
@@ -13,6 +15,7 @@
 #include <Zahlen/Input/Input.hpp>
 
 #include <cstdint>
+#include <string_view>
 #include <type_traits>
 
 namespace ZHLN {
@@ -27,10 +30,13 @@ struct SeatReader {
     }
 
     [[nodiscard]] ActionState Action(ActionID id) const noexcept;
-    [[nodiscard]] bool KeyDown(KeyCode key) const noexcept;
-    [[nodiscard]] bool MouseButtonDown(MouseButton button) const noexcept;
-    [[nodiscard]] Axis2DValue MouseDelta() const noexcept;
-    [[nodiscard]] float MouseWheel() const noexcept;
+
+    template <typename T>
+    [[nodiscard]] auto Read(std::string_view mapName) const noexcept -> T;
+
+    template <typename T>
+        requires TemplatedDetail::HasStaticActionMapName<T>
+    [[nodiscard]] auto Read() const noexcept -> T;
 
   private:
     friend struct IActionReader;
@@ -48,41 +54,24 @@ struct IActionReader : COM::IObject {
 
     // Seatless queries are the primary surface. Actions resolve to the
     // active seat -- the seat that most recently produced input, owned by
-    // the runtime rather than baked into callers as kPrimarySeat -- and
-    // physical keyboard/mouse queries read the OS-fed device state. The
-    // runtime cannot guess a seat only when code iterates players itself
-    // (local split-screen): use ActionForSeat / ForSeat there.
+    // the runtime rather than baked into callers as kPrimarySeat. When code
+    // iterates players itself (local split-screen), use ActionForSeat /
+    // ForSeat instead.
     [[nodiscard]] ActionState Action(ActionID id) const noexcept;
     [[nodiscard]] ActionState ActionForSeat(ActionID id, PlayerSeat seat) const noexcept;
-
-    [[nodiscard]] bool KeyDown(KeyCode key) const noexcept;
-    [[nodiscard]] bool KeyPressed(KeyCode key) const noexcept;
-    [[nodiscard]] bool KeyReleased(KeyCode key) const noexcept;
-    [[nodiscard]] Axis2DValue MousePosition() const noexcept;
-    [[nodiscard]] Axis2DValue MouseDelta() const noexcept;
-    [[nodiscard]] float MouseWheel() const noexcept;
     [[nodiscard]] InputDeviceKind LastActiveDevice() const noexcept;
 
-    [[nodiscard]] uint32_t ConnectedGamepadCount() const noexcept;
-    [[nodiscard]] bool GamepadConnected(GamepadSlot slot) const noexcept;
-    [[nodiscard]] bool GamepadButtonDown(GamepadSlot slot, GamepadButton button) const noexcept;
-    [[nodiscard]] float GamepadAxisValue(GamepadSlot slot, GamepadAxis axis) const noexcept;
-    [[nodiscard]] PlayerSeat GamepadSeat(GamepadSlot slot) const noexcept;
-    [[nodiscard]] bool MouseButtonDown(MouseButton button) const noexcept;
-    [[nodiscard]] bool MouseButtonPressed(MouseButton button) const noexcept;
-    [[nodiscard]] bool MouseButtonReleased(MouseButton button) const noexcept;
-    [[nodiscard]] KeyModifiers Modifiers() const noexcept;
-    [[nodiscard]] bool HasModifiers(KeyModifiers required, bool exact) const noexcept;
+    // Reflects a plain aggregate struct of ActionState / bool / float / Axis2DValue
+    // fields and reads each "<map>.<snake_case_field>" action in one call.
+    template <typename T>
+    [[nodiscard]] auto Read(std::string_view mapName) const noexcept -> T;
 
-    // Seat-bound view for player-iterating code (split-screen). Methods
-    // mirror the seatless ones but read exactly the given seat.
+    template <typename T>
+        requires TemplatedDetail::HasStaticActionMapName<T>
+    [[nodiscard]] auto Read() const noexcept -> T;
+
+    // Seat-bound view for player-iterating code (split-screen).
     [[nodiscard]] auto ForSeat(PlayerSeat seat) const noexcept -> SeatReader;
-    [[nodiscard]] bool GamepadButtonPressed(GamepadSlot slot, GamepadButton button) const noexcept;
-    [[nodiscard]] bool GamepadButtonReleased(GamepadSlot slot, GamepadButton button) const noexcept;
-    [[nodiscard]] StickSample GamepadLeftStick(GamepadSlot slot) const noexcept;
-    [[nodiscard]] StickSample GamepadRightStick(GamepadSlot slot) const noexcept;
-    [[nodiscard]] float GamepadLeftTrigger(GamepadSlot slot) const noexcept;
-    [[nodiscard]] float GamepadRightTrigger(GamepadSlot slot) const noexcept;
     [[nodiscard]] BindingCaptureStatus CaptureStatus() const noexcept;
 
   protected:

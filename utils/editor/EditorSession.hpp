@@ -72,7 +72,7 @@ class Session {
     std::unordered_map<uint64_t, Scene::Material>      _materials;
     auto                                               Draw(IEngine&, HostUI&, float) -> std::expected<void, SessionFailure>;
     bool                                               _started   = false;
-    bool                                               _buildBLAS = true, _saveDown = false, _escapeDown = false, _mouseDown = false;
+    bool                                               _buildBLAS = true, _mouseDown = false;
     COM::Ref<IEngine>                             _engine;
     ViewportRect                                       _previousViewport {};
 };

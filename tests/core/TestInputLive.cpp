@@ -14,6 +14,17 @@
 
 namespace {
 
+struct GameplayInput {
+    static constexpr std::string_view kActionMap = "gameplay";
+
+    ZHLN::ActionState jump ZHLN_ANNOTATION(ZHLN::Bind<ZHLN::InputBinding::Key(ZHLN::KeyCode::Space)> {}) {};
+    ZHLN::Axis2DValue move ZHLN_ANNOTATION(ZHLN::Bind<ZHLN::InputBinding::WASD()> {}) {};
+    ZHLN::Axis2DValue lookDelta ZHLN_ANNOTATION(ZHLN::BindDelta<ZHLN::InputBinding::MouseDelta2D()> {}) {};
+    ZHLN::ActionState moveState ZHLN_ANNOTATION(ZHLN::Bind<ZHLN::InputBinding::WASD()> {}) {};
+    ZHLN::ActionState lookState ZHLN_ANNOTATION(ZHLN::BindDelta<ZHLN::InputBinding::MouseDelta2D()> {}) {};
+    ZHLN::ActionState elevateState ZHLN_ANNOTATION(ZHLN::Bind<ZHLN::InputBinding::Composite1DKeys(ZHLN::KeyCode::Q, ZHLN::KeyCode::E)> {}) {};
+};
+
 [[nodiscard]] auto MakeInputEngine() -> ZHLN::COM::Ref<ZHLN::IEngine> {
     auto res = ZHLN::Test::Scene::CreateHeadlessEngine("InputLiveTest", 64, 64);
     return res ? std::move(*res) : ZHLN::COM::Ref<ZHLN::IEngine>{};
@@ -28,49 +39,74 @@ struct InputLiveTestSuite {
             if (!engine) return {};
             auto& actions = *engine->Actions();
 
-            ZHLN::Test::ExpectTrue(actions.ConfigureActionMap(ZHLN::ActionMapConfig {
-                .name     = ZHLN::String64("Gameplay"),
-                .priority = 10,
-                .enabled  = true,
-            }).HasValue());
-            ZHLN::Test::ExpectTrue(actions.HasActionMap("Gameplay"));
-            ZHLN::Test::ExpectTrue(actions.IsActionMapEnabled("Gameplay"));
+            actions.ConfigureMap<GameplayInput>({.name = "gameplay", .priority = 10, .enabled = true});
 
-            const auto jumpRes = actions.ConfigureAction(ZHLN::ActionConfig {
-                .mapName    = ZHLN::String64("Gameplay"),
-                .actionName = ZHLN::String64("Jump"),
-                .kind       = ZHLN::ActionKind::Digital,
-            });
-            const auto moveRes = actions.ConfigureAction(ZHLN::ActionConfig {
-                .mapName    = ZHLN::String64("Gameplay"),
-                .actionName = ZHLN::String64("Move"),
-                .kind       = ZHLN::ActionKind::Axis2D,
-            });
-            ZHLN::Test::ExpectTrue(jumpRes.HasValue());
-            ZHLN::Test::ExpectTrue(moveRes.HasValue());
-            const auto jumpId = jumpRes.ValueOr(ZHLN::ActionID {});
-            const auto moveId = moveRes.ValueOr(ZHLN::ActionID {});
-            ZHLN::Test::ExpectTrue(jumpId.IsValid());
-            ZHLN::Test::ExpectTrue(static_cast<bool>(moveId));
+            ZHLN::Test::ExpectTrue(actions.HasActionMap("gameplay"));
+            ZHLN::Test::ExpectTrue(actions.IsActionMapEnabled("gameplay"));
 
-            const ZHLN::InputBinding spaceKey = ZHLN::InputBinding::Key(ZHLN::KeyCode::Space);
-            ZHLN::Test::ExpectTrue(actions.AddBinding("Gameplay", jumpId, spaceKey).HasValue());
-            actions.SnapshotDefaults();
+            // Serialize, rebind/clear, deserialize, and reset to defaults without manual SnapshotDefaults().
+            // Verify Bind vs BindDelta clamping flags and ActionState kind inference from bindings.
+            const std::string serialized = actions.SerializeBindings();
+            ZHLN::Test::ExpectTrue(!serialized.empty());
+            ZHLN::Test::ExpectTrue(serialized.find("action\tgameplay\tgameplay.jump\tDigital\t1\t") != std::string::npos);
+            ZHLN::Test::ExpectTrue(serialized.find("action\tgameplay\tgameplay.move\tAxis2D\t1\t") != std::string::npos);
+            ZHLN::Test::ExpectTrue(serialized.find("action\tgameplay\tgameplay.look_delta\tAxis2D\t0\t") != std::string::npos);
+            ZHLN::Test::ExpectTrue(serialized.find("action\tgameplay\tgameplay.move_state\tAxis2D\t1\t") != std::string::npos);
+            ZHLN::Test::ExpectTrue(serialized.find("action\tgameplay\tgameplay.look_state\tAxis2D\t0\t") != std::string::npos);
+            ZHLN::Test::ExpectTrue(serialized.find("action\tgameplay\tgameplay.elevate_state\tAxis1D\t1\t") != std::string::npos);
 
-            // Serialize, clear, deserialize, and verify round-trip.
-            const std::string json = actions.SerializeBindings();
-            ZHLN::Test::ExpectTrue(!json.empty());
+            const ZHLN::ActionID jumpId {"gameplay.jump"};
+            actions.RebindAction("gameplay", jumpId, 0, ZHLN::InputBinding::Key(ZHLN::KeyCode::Enter));
+            ZHLN::Test::ExpectTrue(actions.ResetActionMapToDefaults("gameplay"));
+            ZHLN::Test::ExpectTrue(actions.SerializeBindings().find("bind\tgameplay\tgameplay.jump\tKey\tSpace\t") != std::string::npos);
 
-            ZHLN::Test::ExpectTrue(actions.ClearBindings("Gameplay", jumpId));
-            ZHLN::Test::ExpectTrue(actions.DeserializeBindings(std::string_view(json)).HasValue());
-            ZHLN::Test::ExpectTrue(actions.ResetActionMapToDefaults("Gameplay"));
+            ZHLN::Test::ExpectTrue(actions.ClearBindings("gameplay", jumpId));
+            ZHLN::Test::ExpectTrue(actions.DeserializeBindings(std::string_view(serialized)).HasValue());
 
-            ZHLN::Test::ExpectFalse(actions.Action(jumpId).down);
+            const auto badParse = actions.DeserializeBindings("NOT_A_VALID_HEADER\n");
+            ZHLN::Test::ExpectFalse(badParse.HasValue());
+            ZHLN::Test::ExpectEq(badParse.Error(), ZHLN::InputBindingParseError::InvalidHeader);
+
+            const GameplayInput snapshot = actions.Read<GameplayInput>();
+            ZHLN::Test::ExpectFalse(snapshot.jump.Down());
+            ZHLN::Test::ExpectEq(snapshot.move.x, 0.0f);
+            ZHLN::Test::ExpectEq(snapshot.lookDelta.y, 0.0f);
             ZHLN::Test::ExpectFalse(actions.KeyDown(ZHLN::KeyCode::Space));
-            ZHLN::Test::ExpectTrue(actions.SetActionMapEnabled("Gameplay", false));
-            ZHLN::Test::ExpectFalse(actions.IsActionMapEnabled("Gameplay"));
-            ZHLN::Test::ExpectTrue(actions.RemoveActionMap("Gameplay"));
-            ZHLN::Test::ExpectFalse(actions.HasActionMap("Gameplay"));
+            ZHLN::Test::ExpectTrue(actions.SetActionMapEnabled("gameplay", false));
+            ZHLN::Test::ExpectFalse(actions.IsActionMapEnabled("gameplay"));
+            ZHLN::Test::ExpectTrue(actions.RemoveActionMap("gameplay"));
+            ZHLN::Test::ExpectFalse(actions.HasActionMap("gameplay"));
+            return {};
+        }
+
+        std::expected<void, ZHLN::Test::TestFailure> explicit_map_name_read_and_deferred_map_order() {
+            auto engine = MakeInputEngine();
+            if (!engine) return {};
+            auto& actions = *engine->Actions();
+
+            actions.ConfigureMap<GameplayInput>({.name = "alt"});
+            ZHLN::Test::ExpectTrue(actions.HasActionMap("alt"));
+            const GameplayInput altSnapshot = actions.Read<GameplayInput>("alt");
+            ZHLN::Test::ExpectFalse(altSnapshot.jump.Down());
+            ZHLN::Test::ExpectTrue(actions.SerializeBindings().find("action\talt\talt.look_delta\tAxis2D\t0\t") != std::string::npos);
+
+            const ZHLN::InputBinding fireBinding = ZHLN::InputBinding::Key(ZHLN::KeyCode::F);
+            actions.ConfigureAction(ZHLN::ActionConfig {
+                .mapName    = "deferred",
+                .actionName = "fire",
+                .kind       = ZHLN::ActionKind::Digital,
+                .bindings   = {&fireBinding, 1},
+            });
+            ZHLN::Test::ExpectTrue(actions.HasActionMap("deferred"));
+
+            actions.ConfigureActionMap(ZHLN::ActionMapConfig {
+                .name     = "deferred",
+                .priority = 25,
+                .enabled  = true,
+            });
+            const std::string serialized = actions.SerializeBindings();
+            ZHLN::Test::ExpectTrue(serialized.find("map\tdeferred\t25\t") != std::string::npos);
+            ZHLN::Test::ExpectTrue(serialized.find("bind\tdeferred\tfire\tKey\tF\t") != std::string::npos);
             return {};
         }
 

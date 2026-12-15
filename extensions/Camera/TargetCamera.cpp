@@ -4,6 +4,7 @@
 #include "TargetCamera.hpp"
 
 #include <FreeCam/FreeCam.hpp>
+#include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IActionReader.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
@@ -28,20 +29,6 @@ using LocalTargetQuery = Query<
     const Components::TransformComponent&, Without<Components::PendingDestroy>
 >;
 
-struct TargetInputSnapshot {
-    Axis2DValue look {};
-    float       wheel = 0.0f;
-    bool        lookButton = false;
-};
-
-auto ReadInput(const IActionReader& input) -> TargetInputSnapshot {
-    return {
-        .look = input.MouseDelta(),
-        .wheel = input.MouseWheel(),
-        .lookButton = input.MouseButtonDown(MouseButton::Right),
-    };
-}
-
 void UpdateSystem(
     CameraQuery cameras, WorldTargetQuery worldTransforms, LocalTargetQuery localTransforms,
     ActionReader actions, FrameDt dt
@@ -49,7 +36,7 @@ void UpdateSystem(
     if (!std::isfinite(dt.value) || dt.value < 0.0f || !actions) {
         return;
     }
-    const TargetInputSnapshot input = ReadInput(*actions.Get());
+    const Input input = actions->Read<Input>();
 
     cameras.Each([&](
         TargetComponent& rig, Components::CameraComponent& camera,
@@ -72,8 +59,8 @@ void UpdateSystem(
             return;
         }
 
-        if (std::abs(input.wheel) > 0.01f) {
-            rig.targetDistance = std::clamp(rig.targetDistance - input.wheel * 0.5f, 1.5f, 15.0f);
+        if (std::abs(input.zoom) > 0.01f) {
+            rig.targetDistance = std::clamp(rig.targetDistance - input.zoom * 0.5f, 1.5f, 15.0f);
         }
         if (rig.stiffness > 0.0f) {
             const float factor = std::clamp(rig.stiffness * dt.value, 0.0f, 1.0f);
@@ -83,7 +70,7 @@ void UpdateSystem(
             rig.distance = rig.targetDistance;
             rig.fov = rig.targetFov;
         }
-        if (input.lookButton && dt.value > 0.0f) {
+        if (input.lookActive && dt.value > 0.0f) {
             rig.yaw += DegF {input.look.x * 0.15f};
             rig.pitch = (rig.pitch - DegF {input.look.y * 0.15f}).Clamped(DegF {-89.0f}, DegF {89.0f});
         }
@@ -114,6 +101,9 @@ void Seed(IEntities& entities) {
 
 auto Layer::Start(IEngine& engine) -> COM::Result<void> {
     _updateSystem.Reset();
+    if (auto* actions = engine.Actions(); actions != nullptr && !actions->HasActionMap(Input::kActionMap)) {
+        actions->ConfigureMap<Input>();
+    }
     auto* entities = engine.Entities();
     auto* scheduler = engine.Scheduler();
     if (entities == nullptr || scheduler == nullptr) {

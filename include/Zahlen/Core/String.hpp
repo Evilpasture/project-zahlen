@@ -19,9 +19,7 @@ class FixedString {
   public:
     static constexpr size_t kMaxTextLength = Capacity - 1;
 
-    constexpr FixedString() noexcept {
-        _data[0] = '\0';
-    }
+    constexpr FixedString() noexcept = default;
 
     constexpr FixedString(const char* s) noexcept {
         assign(s != nullptr ? std::string_view(s) : std::string_view {});
@@ -110,7 +108,7 @@ class FixedString {
     }
 
   private:
-    std::array<char, Capacity> _data;
+    std::array<char, Capacity> _data {};
     size_t                     _len = 0;
 };
 

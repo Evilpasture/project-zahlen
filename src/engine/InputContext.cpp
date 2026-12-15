@@ -4,7 +4,6 @@
 #include <Zahlen/Core/EnumFlags.hpp>
 #include <Zahlen/Core/Reflection/Enums.hpp>
 #include "InputContext.hpp"
-#include <core/ErrorCode.hpp>
 #include <ecs/EventBus.hpp>
 #include <algorithm>
 #include <charconv>
@@ -819,6 +818,11 @@ InputAction::InputAction(std::string_view name, ActionKind kind) noexcept : _id(
 auto InputAction::Bind(const InputBinding& binding) -> InputAction& {
     _bindings.push_back(binding);
     _defaultBindings = _bindings;
+    return *this;
+}
+
+auto InputAction::SetKind(ActionKind kind) noexcept -> InputAction& {
+    _kind = kind;
     return *this;
 }
 
@@ -1856,7 +1860,7 @@ auto InputContext::SerializeBindings() const -> std::string {
     return out;
 }
 
-auto InputContext::DeserializeBindings(std::string_view text) -> std::expected<void, ErrorCode> {
+auto InputContext::DeserializeBindings(std::string_view text) -> std::expected<void, InputBindingParseError> {
     size_t pos = 0;
 
     const auto nextLine = [&]() noexcept -> Optional<std::string_view> {
@@ -1994,12 +1998,18 @@ auto InputContext::DeserializeBindings(std::string_view text) -> std::expected<v
             existing->SetBlocksLowerPriority(parsed.BlocksLowerPriority());
             existing->SetConsumePhysicalInputs(parsed.ConsumePhysicalInputs());
             for (const InputAction& parsedAct : parsed.Actions()) {
-                InputAction& target = existing->AddAction(parsedAct.Name(), parsedAct.Kind());
+                const bool   hadAction = static_cast<bool>(existing->FindAction(parsedAct.Id()));
+                InputAction& target    = existing->AddAction(parsedAct.Name(), parsedAct.Kind());
+                target.SetKind(parsedAct.Kind());
                 target.SetClampUnitCircle(parsedAct.ClampUnitCircle());
                 target.SetActuationThreshold(parsedAct.ActuationThreshold());
                 target.ReplaceBindings(parsedAct.Bindings());
+                if (!hadAction) {
+                    target.SnapshotDefaults();
+                }
             }
         } else {
+            parsed.SnapshotDefaults();
             _actionMaps.push_back(std::move(parsed));
         }
     }
@@ -2020,29 +2030,43 @@ auto InputContext::ConfigureActionMap(const ActionMapConfig& config) noexcept ->
     return true;
 }
 
+auto InputContext::ConfigureActionMap(const ActionMapSpec& spec) noexcept -> bool {
+    if (!ConfigureActionMap(spec.map)) {
+        return false;
+    }
+    if (spec.actions.size > 0U && spec.actions.data == nullptr) {
+        return false;
+    }
+    for (const ActionDef& action : std::span<const ActionDef> {spec.actions.data, spec.actions.size}) {
+        ConfigureAction(action.ToConfig(spec.map.name));
+    }
+    return true;
+}
+
 auto InputContext::ConfigureAction(const ActionConfig& config) noexcept -> ActionID {
     const std::string_view mapName {config.mapName.c_str(), config.mapName.size()};
     const std::string_view actionName {config.actionName.c_str(), config.actionName.size()};
     if (mapName.empty() || actionName.empty()) {
         return ActionID {};
     }
-    if (config.bindingCount > 0U && config.bindings == nullptr) {
+    if (config.bindings.size > 0U && config.bindings.data == nullptr) {
         return ActionID {};
     }
-    auto map = FindActionMap(mapName);
-    if (!map) {
-        return ActionID {};
-    }
-    InputAction& action = map->AddAction(actionName, config.kind);
+    auto            existing = FindActionMap(mapName);
+    InputActionMap& map      = existing ? *existing : CreateActionMap(mapName);
+    InputAction&    action   = map.AddAction(actionName, config.kind);
+    action.SetKind(config.kind);
     action.SetClampUnitCircle(config.clampUnitCircle);
     action.SetActuationThreshold(config.actuationThreshold);
+    const std::span<const InputBinding> bindings {config.bindings.data, config.bindings.size};
     if (config.replaceBindings) {
-        action.ReplaceBindings(std::span<const InputBinding> {config.bindings, config.bindingCount});
+        action.ReplaceBindings(bindings);
     } else {
-        for (uint32_t i = 0; i < config.bindingCount; ++i) {
-            action.AppendBinding(config.bindings[i]);
+        for (const InputBinding& binding : bindings) {
+            action.AppendBinding(binding);
         }
     }
+    action.SnapshotDefaults();
     return action.Id();
 }
 
