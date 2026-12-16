@@ -26,6 +26,7 @@ module;
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
+#include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Core/Profiler.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Math/Camera.hpp>
@@ -1389,7 +1390,7 @@ bool BuildBoneMap(const Animation::PrefabRig& prefab, const Skeleton& skeleton, 
     outMap.Reset();
 
     const std::string_view vPath = std::string_view(prefab.virtualPath);
-    outMap.sourcePrefabAsset     = vPath.empty() ? AssetID {} : AssetID {HashAssetPath(vPath)};
+    outMap.sourcePrefabAsset     = vPath.empty() ? 0ULL : Hash64(vPath);
     outMap.nodeCount             = std::min(prefab.nodes.size(), kMaxRigNodes);
     outMap.jointCount            = static_cast<uint32_t>(std::min(skeleton.joints.size(), kMaxRigNodes));
 
@@ -1897,8 +1898,8 @@ void ProceduralAnimation::Evaluate(
         }
 
         auto                        animator    = entities.Get<Animation::AnimatorComponent>(entity);
-        const AssetID               prefabAsset = (animator && animator->prefabAsset != AssetID {}) ? animator->prefabAsset : boneMap->sourcePrefabAsset;
-        const Animation::PrefabRig* prefab      = prefabAsset != AssetID {} ? animContext.ResolveRig(assets, prefabAsset) : nullptr;
+        const uint64_t              prefabAsset = (animator && animator->prefabAsset != 0) ? animator->prefabAsset : boneMap->sourcePrefabAsset;
+        const Animation::PrefabRig* prefab      = prefabAsset != 0 ? animContext.ResolveRig(assets, prefabAsset) : nullptr;
         SkinBinding                 skin        = FindSkinBinding(entities, entity, prefab);
 
         if ((!boneMap->initialized || boneMap->sourcePrefabAsset != prefabAsset) && prefab != nullptr && skin.skeleton != nullptr) {

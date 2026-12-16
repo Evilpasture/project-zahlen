@@ -93,6 +93,7 @@ set(ZHLN_CPU_TEST_SOURCES
 set(ZHLN_ENGINE_TEST_SOURCES
     asset_cooking/TestRadiance.cpp
     core/TestCOMSmoke.cpp
+    core/TestResourceLifecycle.cpp
     assets/TestCooker.cpp
     assets/TestEnvironmentImage.cpp
     audio/TestsAudio.cpp

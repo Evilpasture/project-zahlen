@@ -58,7 +58,7 @@ class AssetManager {
     AssetCache<ModelPrefab, false>              _prefabCache;
     AssetCache<EnvironmentImage, true>          _environmentImages;
     std::vector<Physics::CollisionShapeID>      _cachedCollisionShapes;
-    std::unordered_map<uint64_t, ShapeRefEntry> _shapeRefs;
+    std::unordered_map<Physics::CollisionShapeID, ShapeRefEntry> _shapeRefs;
 };
 
 } // namespace ZHLN::Assets

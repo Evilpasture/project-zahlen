@@ -12,6 +12,7 @@
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <threading/Mutex.hpp>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -71,8 +72,13 @@ class TextureManager {
 
     [[nodiscard]] auto UploadUnnamed(const void* pixels, uint32_t width, uint32_t height, VkFormat format, bool generateMips = true)
         -> std::expected<TextureID, ErrorCode>;
+    [[nodiscard]] auto UploadWithID(TextureID id, const void* pixels, uint32_t width, uint32_t height, VkFormat format, bool generateMips = true)
+        -> std::expected<void, ErrorCode>;
     [[nodiscard]] auto UploadCube(const void* const* faceData, uint32_t size) -> std::expected<TextureID, ErrorCode>;
+    [[nodiscard]] auto UploadCubeWithID(TextureID id, const void* const* faceData, uint32_t size) -> std::expected<void, ErrorCode>;
     [[nodiscard]] auto AdoptTexture(Vk::Image image, Vk::ImageView view, uint32_t width, uint32_t height) -> std::expected<TextureID, ErrorCode>;
+    [[nodiscard]] auto AdoptTextureWithID(TextureID id, Vk::Image image, Vk::ImageView view, uint32_t width, uint32_t height)
+        -> std::expected<void, ErrorCode>;
 
     [[nodiscard]] uint32_t GetBindlessIndex(TextureID handle) const noexcept;
     void                   Unload(TextureID handle);
@@ -117,7 +123,10 @@ class TextureManager {
         Vk::ImageView view;
     };
 
-    [[nodiscard]] TextureID RegisterAnonymous(uint32_t bindlessIndex, VkFormat format, uint32_t width, uint32_t height);
+    [[nodiscard]] static auto IsValidUserID(TextureID handle) noexcept -> bool;
+    [[nodiscard]] auto        UploadCubeSlot(const void* const* faceData, uint32_t size) -> std::expected<uint32_t, ErrorCode>;
+    [[nodiscard]] TextureID   RegisterAnonymous(uint32_t bindlessIndex, VkFormat format, uint32_t width, uint32_t height);
+    void                      RegisterWithID(TextureID handle, uint32_t bindlessIndex, VkFormat format, uint32_t width, uint32_t height);
     void                        WriteSlotToHeap(uint32_t bindlessIndex, Vk::ImageView view) noexcept;
     void                        RetireBatch(ZHLN::Array<ReleasedSlot>& pending) noexcept;
     void                        DestroyAllSlots() noexcept;
@@ -140,7 +149,6 @@ class TextureManager {
 
     HashMap<uint64_t, TextureRecord> _textures;
 
-    uint64_t         _nextAnonymousID = 1ull << 63;
     mutable Mutex    _mutex {};
     mutable uint32_t _missingIDWarningCount = 0;
 };

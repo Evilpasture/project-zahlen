@@ -77,7 +77,7 @@ void DespawnHierarchy(IEntities& entities, Entity root) {
 
 auto SpawnCharacter(
     IEngine&         engine,
-    AssetID               prefabHash,
+    uint64_t              prefabHash,
     std::string_view      modelVirtualPath,
     FVec3                 spawnFootPosition,
     DegF                  initialYaw,
@@ -88,8 +88,8 @@ auto SpawnCharacter(
     auto*      sim      = engine.Simulation();
     if (entities == nullptr || !assets || sim == nullptr) return {};
 
-    if (!prefabHash) {
-        prefabHash = AssetID {assets->PrefabHash(COM::StringView {modelVirtualPath.data(), modelVirtualPath.size()})};
+    if (prefabHash == 0) {
+        prefabHash = assets->PrefabHash(COM::StringView {modelVirtualPath.data(), modelVirtualPath.size()});
     }
     const auto rigOpt = Animation::LoadPrefabRig(*assets, prefabHash);
     if (!rigOpt.has_value()) {
@@ -110,7 +110,7 @@ auto SpawnCharacter(
     const auto         rotation       = Quat::FromAxisAngle(FVec3::UnitY(), initialYaw.ToRadians());
 
     const auto spawned = assets->Instantiate(
-        prefabHash.raw,
+        prefabHash,
         Physics::Pose {
             .position = entityPosition.Cast<double>(),
             .rotation = rotation,
@@ -174,7 +174,7 @@ auto SpawnCharacter(
         ZHLN::LoggerView{engine.Logger()}.Error("Prefab '{}' is not cached (import it first).", modelVirtualPath);
         return {};
     }
-    return SpawnCharacter(engine, AssetID {hash}, modelVirtualPath, spawnFootPosition, initialYaw, setup);
+    return SpawnCharacter(engine, hash, modelVirtualPath, spawnFootPosition, initialYaw, setup);
 }
 
 void DestroyCharacter(IEngine& engine, Entity characterEntity) {

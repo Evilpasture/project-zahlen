@@ -14,7 +14,6 @@
 // to no single subsystem -- transform, naming, hierarchy, tags, motor state.
 
 #include <Zahlen/Audio/AudioComponents.hpp>
-#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Input/Input.hpp>
@@ -63,16 +62,6 @@ struct HierarchyComponent {
     Entity parent {};
 };
 
-// Identifies the cached prefab instantiated on a root entity. Optional host
-// layers (e.g. Animation::Layer) observe this published POD without coupling
-// the engine to any extension runtime.
-struct PrefabInstanceComponent {
-AssetID  prefabAsset {};
-uint32_t animationCount = 0;
-uint32_t skeletonCount  = 0;
-bool     animated       = false;
-};
-
 struct SceneSourceComponent {
     Scene::ShapeKind shape = Scene::ShapeKind::Box;
     ZHLN::String256  source;
@@ -117,6 +106,19 @@ struct PlayerSeatComponent {
     PlayerSeat seat = kPrimarySeat;
 };
 static_assert(std::is_trivially_copyable_v<PlayerSeatComponent>);
+
+// Auto-despawn timer driven by TickLifespans during System::Stage::Update.
+// When `remaining` reaches zero the entity is queued for deferred destruction
+// through the stage's EntityCommandBuffer (so SceneCleanup releases physics,
+// audio, and resource-cache leases). When `fadeLight` is true and the entity
+// also carries a LightComponent, its intensity decays linearly to zero over
+// the remaining lifetime.
+struct LifespanComponent {
+    float remaining = 1.0f;
+    float total     = 1.0f;
+    bool  fadeLight = false;
+};
+static_assert(std::is_standard_layout_v<LifespanComponent> && std::is_trivially_copyable_v<LifespanComponent>);
 
 };
 

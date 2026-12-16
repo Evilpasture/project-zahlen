@@ -4,7 +4,6 @@
 #pragma once
 
 #include <Zahlen/Common.h>
-#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Core/Description.hpp>
 #include <Zahlen/GUI/Font.hpp>
 #include <cstddef>
@@ -37,7 +36,6 @@ struct BakedFontAsset {
 };
 
 inline constexpr std::string_view kDefaultFontAssetPath = "fonts/default.zfont";
-inline constexpr AssetID kDefaultFontAssetID = HashAssetID(kDefaultFontAssetPath);
 
 using BakedFontLoader = auto (*)(void* user) -> std::optional<BakedFontAsset>;
 

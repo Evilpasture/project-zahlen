@@ -28,7 +28,6 @@
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Engine/Clock.hpp>
-#include <Zahlen/ECS/ScopedSystem.hpp>
 #include <Zahlen/ECS/Systems.hpp>
 #include <App/HostAssets.hpp>
 #include <Zahlen/Log.hpp>
@@ -145,9 +144,10 @@ auto main(int argc, char* argv[]) -> int {
     );
     const auto written = static_cast<uint32_t>(instances.size());
     if (!doc->animations.empty() && !instances.empty()) {
-        engine->Entities()->Attach(instances.front(), ZHLN::Animation::AnimatorComponent {.prefabAsset = ZHLN::AssetID {asset->hash}, .currentTrackIdx = 0, .currentLoop = true});
+        engine->Entities()->Attach(instances.front(), ZHLN::Animation::AnimatorComponent {.prefabAsset = asset->hash, .currentTrackIdx = 0, .currentLoop = true});
     }
     ZHLN::Log(engine->Logger(), "Spawned {} instance(s), {} part(s).", written, doc->parts.size());
+    *doc = {};
 
     FVec3 boundsMin {-1.0f, -1.0f, -1.0f};
     FVec3 boundsMax {1.0f, 1.0f, 1.0f};
@@ -164,7 +164,7 @@ auto main(int argc, char* argv[]) -> int {
     // FreeCam is a signature-driven Render-graph system now: register it once
     // and keep the guard alive until after the last frame. Seed() is the only
     // host-side camera operation left (it attaches the boot camera's tag).
-    ZHLN::ScopedSystem freeCamSystem {};
+    uint64_t freeCamSystemToken = 0;
     {
         auto* scheduler = engine->Scheduler();
         if (scheduler == nullptr) {
@@ -177,7 +177,7 @@ auto main(int argc, char* argv[]) -> int {
             ZHLN::Log<ZHLN::LogSeverity::Error>("Failed to register the free-camera system.");
             return EXIT_FAILURE;
         }
-        freeCamSystem = std::move(registered.value());
+        freeCamSystemToken = registered.value();
     }
 
     {
@@ -217,7 +217,6 @@ auto main(int argc, char* argv[]) -> int {
     }
 
     ZHLN::Animation::Context animCtx {};
-    uint64_t lastGeneration = engine->Graphics()->DeviceGeneration();
     ZHLN::Clock clock({.maxDeltaTime = 0.05f});
     while (engine->IsRunning()) {
         ZHLN::CheckForCrashes(crashState, engine.Get());
@@ -225,11 +224,6 @@ auto main(int argc, char* argv[]) -> int {
         if (engine->Actions()->KeyPressed(ZHLN::KeyCode::Escape)) {
             engine->RequestClose();
             break;
-        }
-        if (engine->Graphics()->DeviceGeneration() != lastGeneration) {
-            if (ZHLN::GLTF::RebuildGPUResources(*engine, *doc, *asset)) {
-                lastGeneration = engine->Graphics()->DeviceGeneration();
-            }
         }
         const float dt = clock.Tick();
         ZHLN::Animation::Step(*engine, animCtx, dt);
@@ -242,6 +236,9 @@ auto main(int argc, char* argv[]) -> int {
         }
     }
 
+    if (freeCamSystemToken != 0) {
+        engine->Scheduler()->UnregisterSystem(freeCamSystemToken);
+    }
     for (ZHLN::Entity e : instances) {
         if (engine->Entities()->IsAlive(e)) engine->Entities()->Despawn(e);
     }

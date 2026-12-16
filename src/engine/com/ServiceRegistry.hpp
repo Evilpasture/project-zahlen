@@ -30,10 +30,12 @@ class ServiceRegistry final : public Implements<ServiceRegistry, IServiceRegistr
         InterfaceID          id,
         uint64_t             contractHash,
         IObject*             service,
-        ServiceRegisterFlags flags
+        ServiceRegisterFlags flags,
+        uint64_t             ownerTag
     ) noexcept override;
 
-    bool UnregisterService(uint64_t token) noexcept override;
+    void UnregisterService(uint64_t token) noexcept override;
+    void UnregisterServicesByOwner(uint64_t ownerTag) noexcept override;
 
     [[nodiscard]] void* QueryService(InterfaceID id, uint64_t contractHash) const noexcept override;
 
@@ -44,6 +46,7 @@ class ServiceRegistry final : public Implements<ServiceRegistry, IServiceRegistr
   private:
     struct Entry {
         uint64_t     token        = 0;
+        uint64_t     ownerTag     = 0;
         InterfaceID  id           {};
         uint64_t     contractHash = 0;
         Ref<IObject> service      {};

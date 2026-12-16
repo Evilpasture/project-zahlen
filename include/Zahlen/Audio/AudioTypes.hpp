@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Core/Reflection/Enums.hpp>
 #include <Zahlen/Core/ResourceID.hpp>
@@ -10,14 +11,32 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
 namespace ZHLN {
 
-struct VoiceTag {};
+class AudioContext;
+
+struct VoiceTag {
+  private:
+    friend class AudioContext;
+    template <typename T>
+    [[nodiscard]] static constexpr auto Raw(T id) noexcept -> uint64_t {
+        return id._raw;
+    }
+};
 using VoiceID = ResourceID<VoiceTag, 0>;
 static_assert(sizeof(VoiceID) == 8 && std::is_standard_layout_v<VoiceID> && std::is_trivially_copyable_v<VoiceID>);
+
+struct AudioClipTag {};
+using AudioClipID = ResourceID<AudioClipTag, 0>;
+static_assert(sizeof(AudioClipID) == 8 && std::is_standard_layout_v<AudioClipID> && std::is_trivially_copyable_v<AudioClipID>);
+
+[[nodiscard]] constexpr auto HashAudioClipID(std::string_view name) noexcept -> AudioClipID {
+    return AudioClipID {Hash64(name)};
+}
 
 enum class AudioBus : uint8_t {
     Master   = 0,
@@ -31,16 +50,20 @@ inline constexpr size_t kAudioBusCount  = 6;
 inline constexpr size_t kMaxAudioBuses  = 16;
 
 struct AudioBusID {
-    uint8_t index = 0xFFu;
+    // 0 is the universal invalid sentinel; valid bus slots [0, kMaxAudioBuses)
+    // are stored as slot + 1.
+    uint8_t value = 0;
 
     constexpr AudioBusID() noexcept = default;
     // Implicit from built-in AudioBus so callers can pass AudioBus::Music / AudioBus::SFX directly.
-    constexpr AudioBusID(AudioBus builtin) noexcept : index(std::to_underlying(builtin)) {}
-    explicit constexpr AudioBusID(uint8_t rawIndex) noexcept : index(rawIndex) {}
+    constexpr AudioBusID(AudioBus builtin) noexcept
+        : value(static_cast<uint8_t>(std::to_underlying(builtin) + 1u)) {}
+    explicit constexpr AudioBusID(uint8_t slotIndex) noexcept
+        : value(slotIndex < kMaxAudioBuses ? static_cast<uint8_t>(slotIndex + 1u) : 0u) {}
 
-    [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return index < kMaxAudioBuses; }
+    [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return value != 0 && value <= kMaxAudioBuses; }
     [[nodiscard]] constexpr explicit operator bool() const noexcept { return IsValid(); }
-    [[nodiscard]] constexpr auto SlotIndex() const noexcept -> size_t { return static_cast<size_t>(index); }
+    [[nodiscard]] constexpr auto SlotIndex() const noexcept -> size_t { return static_cast<size_t>(value - 1u); }
     constexpr auto               operator<=>(const AudioBusID&) const noexcept = default;
 };
 static_assert(std::is_standard_layout_v<AudioBusID> && std::is_trivially_copyable_v<AudioBusID>);
@@ -165,6 +188,6 @@ static_assert(std::is_trivially_copyable_v<AudioReverbConfig>);
 template <>
 struct std::hash<ZHLN::AudioBusID> {
     [[nodiscard]] constexpr auto operator()(ZHLN::AudioBusID id) const noexcept -> std::size_t {
-        return std::hash<uint8_t> {}(id.index);
+        return std::hash<uint8_t> {}(id.value);
     }
 };

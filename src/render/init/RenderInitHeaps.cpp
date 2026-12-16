@@ -419,8 +419,8 @@ auto RenderContext::HasEnvironmentRadiance() const noexcept -> bool {
     return _impl && _impl->iblPayload.environmentMode != 0;
 }
 
-auto RenderContext::SetEnvironmentRadiance(const EnvironmentRadianceDesc& desc) noexcept -> std::expected<void, ErrorCode> {
-    auto* const impl      = _impl.get();
+auto RenderContext::Impl::SetEnvironmentRadianceImpl(const EnvironmentRadianceDesc& desc) noexcept -> std::expected<void, ErrorCode> {
+    auto* const impl      = this;
     const bool  hasPixels = !desc.rgba.empty();
     if (hasPixels && (desc.extent.width > kMaxEnvironmentRadianceExtent || desc.extent.height > kMaxEnvironmentRadianceExtent)) {
         return std::unexpected(EnvironmentBakeError::RadianceTooLarge);
@@ -465,6 +465,16 @@ auto RenderContext::SetEnvironmentRadiance(const EnvironmentRadianceDesc& desc) 
     impl->WriteSceneStaticImageDescriptors();
     baked->Destroy(impl->allocator);
     return {};
+}
+
+auto RenderContext::SetEnvironmentRadiance(const EnvironmentRadianceDesc& desc) noexcept -> std::expected<void, ErrorCode> {
+    auto res = _impl->SetEnvironmentRadianceImpl(desc);
+    if (res) {
+        _impl->virtualResources.RecordEnvironment(
+            desc.rgba, desc.lightingRgba, desc.diffuseSH, desc.extent, desc.contentHash, desc.renderSkybox
+        );
+    }
+    return res;
 }
 
 auto RenderContext::Impl::InitializeSystemTextures() noexcept -> std::expected<void, ErrorCode> {

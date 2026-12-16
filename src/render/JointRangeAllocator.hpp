@@ -60,15 +60,17 @@ class JointRangeAllocator {
         ++it->second.refCount;
         return true;
     }
-    // Drop one ref; on the last ref the range retires (not yet reusable).
-    void Release(uint32_t offset, uint32_t count) noexcept {
-        if (count == 0) return;
+    // Drop one ref; on the last ref the range retires (not yet reusable) and
+    // Release returns true so the caller can clear any shadow copy.
+    auto Release(uint32_t offset, uint32_t count) noexcept -> bool {
+        if (count == 0) return false;
         ZHLN::MutexGuard guard(_mutex);
         auto it = _live.find(offset);
-        if (it == _live.end() || it->second.count != count) return;
-        if (--it->second.refCount > 0) return;
+        if (it == _live.end() || it->second.count != count) return false;
+        if (--it->second.refCount > 0) return false;
         _live.erase(it);
         _retiring.push_back({offset, count, 0});
+        return true;
     }
     struct RetiringRange { uint32_t offset; uint32_t count; uint32_t clearedMask; };
     [[nodiscard]] auto HasRetiring() noexcept -> bool { ZHLN::MutexGuard guard(_mutex); return !_retiring.empty(); }

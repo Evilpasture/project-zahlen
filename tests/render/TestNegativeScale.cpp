@@ -19,7 +19,7 @@
 #include "helpers/HeadlessEngineFixture.hpp"
 #include "helpers/ImageTesting.hpp"
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Core/Defer.hpp>
 #include <Zahlen/COM/IEngine.hpp>
@@ -144,7 +144,6 @@ const std::array<ZHLN::FVec3, 5> kCenters {
         {.position = ZHLN::FVec3 {0.0f, 0.0f, 8.0f}, .rotationDegrees = {0.0f, 0.0f, 0.0f}, .direction = {0.0f, 0.0f, 1.0f}}
     );
 
-    constexpr auto meshID        = ZHLN::HashAssetID("negative_scale_shared_panel");
     constexpr auto oneSidedID    = ZHLN::HashMaterialID("negative_scale_one_sided");
     constexpr auto doubleSidedID = ZHLN::HashMaterialID("negative_scale_double_sided");
     if (!ZHLN::Test::Scene::RegisterMat(rc, oneSidedID, ZHLN::MaterialConfig {
@@ -189,7 +188,6 @@ const std::array<ZHLN::FVec3, 5> kCenters {
             ZHLN::Components::WorldTransformComponent {.world = world, .previous = world},
             ZHLN::Components::MeshComponent {
                 .buffers = mesh,
-                .meshAsset = meshID,
                 .materialAsset = i < 3 ? oneSidedID : doubleSidedID,
                 .cullRadius = 0.65f,
             }

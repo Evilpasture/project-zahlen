@@ -228,22 +228,18 @@ class ZHLN_STATIC_API App {
 
     // Register a reflected free-function system during App installation. The
     // selected stage and optional anchor are resolved by the engine scheduler;
-    // the guard is reset before engine teardown so callback state never outlives
-    // its scheduler. COM plugin layers can use the same AddSystem helper from
-    // OnStart and keep their own ScopedSystem member instead.
+    // the token is unregistered before engine teardown. COM plugin layers can
+    // use the same AddSystem helper from OnStart and store the returned token.
     template <auto Fn>
     auto AddSystem(
         System::Stage stage, System::Placement placement = System::Placement::Append,
         std::string_view anchor = {}
     ) -> App& {
-        auto guard = std::make_shared<ScopedSystem>();
-        _systemGuards.push_back(guard);
-        _installers.push_back([guard, stage, placement, anchor](IEngine& engine) -> std::expected<void, AppFailure> {
+        _systemInstallers.push_back([stage, placement, anchor](IEngine& engine, const void* owner) -> std::expected<void, AppFailure> {
             ISystemScheduler* scheduler = engine.Scheduler();
             if (scheduler == nullptr) return std::unexpected(AppFailure(AppError::SubsystemFailure));
-            auto registered = ZHLN::AddSystem<Fn>(*scheduler, stage, placement, anchor);
+            auto registered = ZHLN::AddSystem<Fn>(*scheduler, stage, placement, anchor, owner);
             if (!registered.has_value()) return std::unexpected(AppFailure::From(AppError::SubsystemFailure, registered.error()));
-            *guard = std::move(registered.value());
             return {};
         });
         return *this;
@@ -623,8 +619,9 @@ class ZHLN_STATIC_API App {
     std::function<std::expected<void, AppFailure>()> _prepare;
     EngineHook                                       _start;
     Update                                           _afterTick;
+    using SystemInstaller = std::function<std::expected<void, AppFailure>(IEngine&, const void*)>;
     std::vector<EngineHook>                          _installers;
-    std::vector<std::shared_ptr<ScopedSystem>>        _systemGuards;
+    std::vector<SystemInstaller>                     _systemInstallers;
     ConfigCli                                        _cli;
     std::vector<LayerEntry>                          _entries;
     std::string                                      _capturePath;

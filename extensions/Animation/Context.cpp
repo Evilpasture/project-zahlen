@@ -272,7 +272,7 @@ struct UploadSlice {
 };
 
 struct InstanceState {
-    AssetID prefabAsset {};
+    uint64_t prefabAsset = 0;
 
     int32_t activeTrack       = -1;
     float   activeTime        = 0.0f;
@@ -481,7 +481,7 @@ struct Context::Impl {
     std::vector<const PrefabRig*> stepPrefabs;
     std::vector<Mat4x4>             paletteScratch;
     std::vector<Mat4x4>                    kinematicScratch;
-    std::unordered_map<AssetID, PrefabRig> rigCache;
+    std::unordered_map<uint64_t, PrefabRig> rigCache;
 
     [[nodiscard]] auto ResolveDense(AnimationID handle) const noexcept -> ZHLN::Optional<uint32_t> {
         if (!handle.IsValid()) {
@@ -508,7 +508,7 @@ Context::Context(Context&&) noexcept = default;
 
 auto Context::operator=(Context&&) noexcept -> Context& = default;
 
-auto Context::Create(AssetID prefabAsset) -> AnimationID {
+auto Context::Create(uint64_t prefabAsset) -> AnimationID {
     uint32_t slotIdx = 0;
     if (!_impl->freeSlots.empty()) {
         slotIdx = _impl->freeSlots.back();
@@ -690,7 +690,7 @@ void Context::SuppressPaletteUpload(AnimationID handle) noexcept {
     }
 }
 
-void Context::CacheRig(AssetID id, PrefabRig rig) {
+void Context::CacheRig(uint64_t id, PrefabRig rig) {
     rig.hash            = id;
     _impl->rigCache[id] = std::move(rig);
 }
@@ -699,12 +699,12 @@ void Context::InvalidateRigs() noexcept {
     _impl->rigCache.clear();
 }
 
-auto Context::ResolveRig(const IAssetLibrary* assets, AssetID id) -> const PrefabRig* {
-    if (!id) return nullptr;
+auto Context::ResolveRig(const IAssetLibrary* assets, uint64_t id) -> const PrefabRig* {
+    if (id == 0) return nullptr;
     auto it = _impl->rigCache.find(id);
     if (it != _impl->rigCache.end()) {
         if (assets == nullptr) return &it->second;
-        const auto rev = assets->PrefabRevision(id.raw);
+        const auto rev = assets->PrefabRevision(id);
         if (!rev.HasValue()) {
             _impl->rigCache.erase(it);
             return nullptr;
@@ -1013,9 +1013,9 @@ auto Context::ModelPose(AnimationID handle) const noexcept -> std::span<const Ma
 
 namespace ZHLN::Animation {
 
-std::optional<PrefabRig> LoadPrefabRig(const IAssetLibrary& assets, AssetID hash) {
-    if (!hash) return std::nullopt;
-    const COM::Ref<IPrefabRig> loaded = assets.ReadPrefabRig(hash.raw);
+std::optional<PrefabRig> LoadPrefabRig(const IAssetLibrary& assets, uint64_t hash) {
+    if (hash == 0) return std::nullopt;
+    const COM::Ref<IPrefabRig> loaded = assets.ReadPrefabRig(hash);
     if (!loaded) {
         return std::nullopt;
     }

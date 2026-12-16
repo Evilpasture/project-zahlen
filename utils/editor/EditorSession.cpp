@@ -32,24 +32,6 @@ struct EditorInput {
     ActionState save ZHLN_ANNOTATION(Bind<InputBinding::Key(KeyCode::S, KeyModifiers::Ctrl)> {}) {};
 };
 
-[[nodiscard]] auto RecipeForSource(const Components::SceneSourceComponent& source, bool buildBLAS) noexcept
-    -> std::optional<PrimitiveRecipe> {
-    switch (source.shape) {
-        case Scene::ShapeKind::Box:
-            return PrimitiveRecipe::Box(source.halfExtents, {1.0f, 1.0f, 1.0f, 1.0f}, buildBLAS);
-        case Scene::ShapeKind::Plane:
-            return PrimitiveRecipe::Plane(source.extent, {1.0f, 1.0f, 1.0f, 1.0f}, buildBLAS);
-        case Scene::ShapeKind::Sphere:
-            return PrimitiveRecipe::Sphere(source.extent, {1.0f, 1.0f, 1.0f, 1.0f}, buildBLAS);
-        case Scene::ShapeKind::Cylinder:
-            return PrimitiveRecipe::Cylinder(source.extent, source.halfExtents.y * 2.0f, {1.0f, 1.0f, 1.0f, 1.0f}, buildBLAS);
-        case Scene::ShapeKind::Cone:
-            return PrimitiveRecipe::Cone(source.extent, source.halfExtents.y * 2.0f, {1.0f, 1.0f, 1.0f, 1.0f}, buildBLAS);
-        default:
-            return std::nullopt;
-    }
-}
-
 // A step that failed reports the code it has and the cause it saw. Nothing here
 // writes to the log: the CLI prints the SessionFailure it is handed, once, and
 // the engine's own failure keeps the name the engine gave it.
@@ -135,73 +117,6 @@ auto Session::Draw(IEngine& engine, HostUI& hostUI, float dt) -> std::expected<v
     hostUI.Submit(std::move(ui).End());
     return {};
 }
-auto Session::RefreshPrimitives(IEngine& engine) -> std::expected<void, SessionFailure> {
-    auto& entities = *engine.Entities();
-    auto& graphics = *engine.Graphics();
-    auto cacheRef = engine.Services()->Query<ISceneResourceCache>();
-    auto* cache = cacheRef.Get();
-    if (cache == nullptr)
-        return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
-    (void)cache->SyncDevice();
-    std::erase_if(_materials, [&](const auto& entry) {
-        return !entities.IsAlive(Entity::Unpack(entry.first)) || entities.Get<Components::PendingDestroy>(Entity::Unpack(entry.first));
-    });
-    for (auto entity: entities.EntitiesWith<Components::SceneSourceComponent>()) {
-        auto source = *entities.Get<Components::SceneSourceComponent>(entity);
-        if (source.shape == Scene::ShapeKind::Prefab || source.shape == Scene::ShapeKind::Empty || entities.Get<Components::PendingDestroy>(entity))
-            continue;
-        auto* binding = entities.Get<Components::MeshComponent>(entity);
-        if (!binding)
-            continue;
-        auto it = _materials.find(entity.Pack());
-        if (it == _materials.end()) {
-            Scene::Material initial;
-            if (auto* authored = entities.Get<Scene::AuthoringComponent>(entity))
-                initial = authored->material;
-            it = _materials.emplace(entity.Pack(), initial).first;
-        }
-        auto material = graphics.GetMaterial(binding->materialAsset);
-        if (material.HasValue()) {
-            it->second.baseColor = material.Value().baseColor;
-            it->second.roughness = material.Value().roughness;
-            it->second.metallic  = material.Value().metallic;
-            it->second.emissive  = material.Value().emissive;
-        }
-        if (auto* pbr = entities.Get<Components::PBRComponent>(entity)) {
-            it->second.roughness = pbr->roughness;
-            it->second.metallic  = pbr->metallic;
-        }
-        if (!binding->buffers.Valid()) {
-            const auto recipe = RecipeForSource(source, _buildBLAS);
-            if (!recipe)
-                return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
-            const auto acquired = cache->AcquirePrimitive(*recipe);
-            if (!acquired.HasValue())
-                return std::unexpected(SessionFailure::From(acquired.Error()));
-            const auto rebound = cache->RebindEntityMesh(entity, acquired.Value().key);
-            cache->ReleaseMesh(acquired.Value().key);
-            if (!rebound.HasValue())
-                return std::unexpected(SessionFailure::From(rebound.Error()));
-            binding = entities.Get<Components::MeshComponent>(entity);
-        }
-        if (!material.HasValue()) {
-            const auto& saved = it->second;
-            const auto  reg   = graphics.RegisterMaterial(
-                binding->materialAsset,
-                MaterialConfig {
-                    .baseColor = saved.baseColor,
-                    .emissive  = saved.emissive,
-                    .metallic  = saved.metallic,
-                    .roughness = saved.roughness,
-                    .alphaMode = saved.baseColor.w < 1.0f ? AlphaMode::Blend : AlphaMode::Opaque,
-                }
-            );
-            if (!reg.HasValue())
-                return std::unexpected(SessionFailure::From(reg.Error()));
-        }
-    }
-    return {};
-}
 Session::~Session() {
     if (_engine)
         Stop(*_engine.Get());
@@ -217,8 +132,6 @@ auto Session::Start(IEngine& engine, bool buildBLAS) -> std::expected<void, Sess
     const Entity camera = PrimaryCameraEntity(*engine.Entities());
     if (!engine.Entities()->Get<Components::CameraComponent>(camera))
         return std::unexpected(SessionFailure::Of(SessionError::MissingCamera));
-    if (auto ready = RefreshPrimitives(engine); !ready)
-        return ready;
     if (auto* actions = engine.Actions()) {
         if (!actions->HasActionMap(EditorInput::kActionMap))
             actions->ConfigureMap<EditorInput>();
@@ -245,36 +158,10 @@ auto Session::SpawnShape(IEngine& engine, int kind, FVec3 position) -> std::expe
     auto* cache = cacheRef.Get();
     if (cache == nullptr)
         return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
-    const auto resources = PrimitiveResources::Acquire(
-        *cache, recipes[kind], MaterialConfig::Basic(), _buildBLAS);
-    if (!resources.HasValue())
-        return std::unexpected(SessionFailure::From(resources.Error()));
-    const Components::TransformComponent transform {
-        .position = pose.position.Cast<float>(), .rotation = pose.rotation, .scale = pose.scale
-    };
-    const auto matrix = transform.GetLocalMatrix();
-    const Entity created = engine.Entities()->Spawn(
-        transform,
-        Components::WorldTransformComponent {.world = matrix, .previous = matrix},
-        Components::MeshComponent {.buffers = resources.Value().buffers, .materialAsset = resources.Value().material,
-                                   .cullRadius = resources.Value().boundsRadius},
-        Components::PBRComponent {}
-    );
-    if (created == Entity {}) {
-        if (resources.Value().cacheOwned) {
-            cache->ReleaseMesh(resources.Value().meshKey);
-            cache->ReleaseMaterial(resources.Value().material);
-        }
+    const Entity created = PrimitiveResources::Spawn(
+        engine, *cache, recipes[kind], pose, MaterialConfig::Basic(), DrawFlags::None, _buildBLAS);
+    if (created == Entity {})
         return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
-    }
-    if (resources.Value().cacheOwned && !engine.Entities()->Attach(created, AssetResourceBindingComponent {
-            .meshKey = resources.Value().meshKey, .materialKey = resources.Value().material
-        })) {
-        engine.Entities()->Despawn(created);
-        cache->ReleaseMesh(resources.Value().meshKey);
-        cache->ReleaseMaterial(resources.Value().material);
-        return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
-    }
     const Scene::ShapeKind shapes[] {
         Scene::ShapeKind::Box, Scene::ShapeKind::Plane, Scene::ShapeKind::Sphere, Scene::ShapeKind::Cylinder, Scene::ShapeKind::Cone
     };
@@ -284,18 +171,12 @@ auto Session::SpawnShape(IEngine& engine, int kind, FVec3 position) -> std::expe
         engine.Entities()->Despawn(created);
         return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
     }
-    if (auto ready = RefreshPrimitives(engine); !ready) {
-        engine.Entities()->Despawn(created);
-        return std::unexpected(ready.error());
-    }
     state.selectedEntity = created;
     return created;
 }
 auto Session::Save(IEngine& engine, const std::filesystem::path& path) -> std::expected<void, SessionFailure> {
     if (!_started || _engine.Get() != &engine)
         return std::unexpected(SessionFailure::Of(SessionError::NotStarted));
-    if (auto ready = RefreshPrimitives(engine); !ready)
-        return ready;
     auto scene         = Scene::Extract(engine);
     scene.name         = path.stem().string();
     auto          text = ReflectTOML::Serialize(scene);
@@ -347,8 +228,6 @@ auto Session::Frame(IEngine& engine, HostUI& hostUI, float dt) -> std::expected<
         return std::unexpected(SessionFailure::Of(SessionError::NotStarted));
     if (!std::isfinite(dt) || dt < 0)
         return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
-    if (auto ready = RefreshPrimitives(engine); !ready)
-        return ready;
     hostUI.BeginFrame();
     const HostInputInfo input = engine.WindowHost()->ReadHostInput(engine.WindowHost()->PrimaryWindow(), false);
     auto& entities     = *engine.Entities();
@@ -418,8 +297,7 @@ void Session::Stop(IEngine& engine) {
     if (auto pipeline = COM::Ref<IFramePipeline>::Adopt(engine.Query<IFramePipeline>()); pipeline && pipeline->FramePending())
         pipeline->CancelFrame();
     engine.Graphics()->SetViewport(_previousViewport);
-    _started = false;
-    _materials.clear();
+    _started   = false;
     _engine    = {};
     state      = State {};
     _mouseDown = false;

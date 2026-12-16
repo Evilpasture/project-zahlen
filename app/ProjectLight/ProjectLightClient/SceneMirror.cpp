@@ -19,8 +19,7 @@
 #include <Zahlen/Engine/SceneResources.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Physics/PhysicsShapes.hpp>
-#include <Zahlen/Render/MeshUpload.hpp>
-#include <Zahlen/Render/GeometryPrimitives.hpp>
+#include <Zahlen/Render/PrimitiveResources.hpp>
 #include <Zahlen/Render/RenderComponents.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Log.hpp>
@@ -244,27 +243,16 @@ void SpawnOrUpdatePartEntity(
             .rotation = (createPhysics ? object.rotationQuat : object.renderRotation).Normalized(),
             .scale    = size,
         };
-        MaterialID matOverride = object.materialId != MaterialID {}
-                                     ? object.materialId
-                                     : HashMaterialID("project_light_replica_mat_" + std::to_string(object.uid));
-        MaterialConfig matCfg = blendMaterial ? MaterialConfig::Transparent() : MaterialConfig::Basic();
-        matCfg.baseColor = {1.0f, 1.0f, 1.0f, 1.0f};
-        matCfg.roughness = object.roughness;
-        matCfg.metallic = object.metallic;
-        MaterialID cachedFallbackMat {};
-        if (const auto registered = engine.Graphics()->RegisterMaterial(matOverride, matCfg); !registered.HasValue()) {
-            ZHLN::Log<ZHLN::LogSeverity::Warning>("Could not create material for '{}': {}", object.name, ZHLN::COM::FormatError(registered.Error()));
-            if (cache != nullptr) {
-                if (const auto acquired = cache->AcquireMaterial(MaterialConfig::Basic()); acquired.HasValue()) {
-                    cachedFallbackMat = acquired.Value();
-                    matOverride = cachedFallbackMat;
-                } else {
-                    matOverride = MaterialID {};
-                }
-            } else {
-                matOverride = MaterialID {};
-            }
+        if (cache == nullptr) {
+            object.materialId     = MaterialID {};
+            object.hasPhysicsBody = false;
+            return;
         }
+        MaterialConfig matCfg = blendMaterial ? MaterialConfig::Transparent() : MaterialConfig::Basic();
+        matCfg.baseColor      = {object.color.x, object.color.y, object.color.z, 1.0f - object.transparency};
+        matCfg.emissive       = {object.color.x * object.emission, object.color.y * object.emission, object.color.z * object.emission};
+        matCfg.roughness      = object.roughness;
+        matCfg.metallic       = object.metallic;
 
         PrimitiveRecipe recipe {};
         switch (object.shape) {
@@ -278,91 +266,21 @@ void SpawnOrUpdatePartEntity(
             case PartShape::Capsule:
             default: recipe = PrimitiveRecipe::Box(FVec3::Splat(0.5f)); break;
         }
-        MeshBuffers buffers {};
-        AssetID meshKey {};
-        float cullRadius = 1.0f;
-        if (cache != nullptr) {
-            const auto acquired = cache->AcquirePrimitive(recipe);
-            if (acquired.HasValue()) {
-                buffers = acquired.Value().buffers;
-                meshKey = acquired.Value().key;
-                cullRadius = acquired.Value().boundsRadius;
-            }
-        }
-        if (!buffers.Valid() || !matOverride.IsValid()) {
-            if (cache != nullptr && meshKey.IsValid()) cache->ReleaseMesh(meshKey);
-            if (cache != nullptr && cachedFallbackMat.IsValid()) cache->ReleaseMaterial(cachedFallbackMat);
-            object.materialId = MaterialID {};
-            object.hasPhysicsBody = false;
-            return;
-        }
-        const auto matrix = ComposeTransform(pose.position.Cast<float>(), pose.rotation, size);
-        entity = entities.Spawn(
-            Components::NameComponent {.name = String64(object.name)},
-            Components::TransformComponent {.position = pose.position.Cast<float>(), .rotation = pose.rotation, .scale = size},
-            Components::WorldTransformComponent {.world = matrix, .previous = matrix},
-            Components::MeshComponent {.buffers = buffers, .materialAsset = matOverride, .cullRadius = cullRadius},
-            Components::PBRComponent {.roughness = matCfg.roughness, .metallic = matCfg.metallic}
+        const SpawnBody body = !createPhysics
+                                   ? SpawnBody::None
+                                   : (object.anchored ? SpawnBody::Static : SpawnBody::Dynamic);
+        const Physics::CollisionFilter collisionFilter {.mask = object.canCollide ? 0xFFFFFFFFu : 0u};
+        entity = PrimitiveResources::Spawn(
+            engine, *cache, recipe, pose, matCfg, body, Physics::DynamicMotion {}, DrawFlags::None, false, collisionFilter
         );
-        if (!entity.IsValid()) {
-            if (cache != nullptr && meshKey.IsValid()) cache->ReleaseMesh(meshKey);
-            if (cache != nullptr && cachedFallbackMat.IsValid()) cache->ReleaseMaterial(cachedFallbackMat);
-            object.materialId = MaterialID {};
-            object.hasPhysicsBody = false;
-            return;
-        }
-        if (cache != nullptr && entities.Attach(entity, AssetResourceBindingComponent {
-                .meshKey = meshKey, .materialKey = cachedFallbackMat
-            }) == nullptr) {
-            cache->ReleaseMesh(meshKey);
-            if (cachedFallbackMat.IsValid()) cache->ReleaseMaterial(cachedFallbackMat);
-            entities.Despawn(entity);
-            object.materialId = MaterialID {};
-            object.hasPhysicsBody = false;
-            return;
-        }
-
-        if (createPhysics) {
-            const Physics::CollisionFilter collisionFilter {.mask = object.canCollide ? 0xFFFFFFFFu : 0u};
-            const auto createBody = [&](const auto& shape) {
-                if (object.anchored) {
-                    const auto body = engine.Simulation()->CreateStaticBody(shape, pose, collisionFilter);
-                    if (!body.HasValue()) return false;
-                    if (entities.Attach(entity, Components::StaticBodyComponent {.bodyID = body.Value()}) == nullptr) {
-                        engine.Simulation()->DestroyBody(body.Value());
-                        return false;
-                    }
-                    return true;
-                }
-                if constexpr (Physics::DynamicShape<decltype(shape)>) {
-                    const auto body = engine.Simulation()->CreateDynamicBody(shape, pose, Physics::DynamicMotion {}, collisionFilter);
-                    if (!body.HasValue()) return false;
-                    if (entities.Attach(entity, Components::DynamicBodyComponent {.bodyID = body.Value()}) == nullptr) {
-                        engine.Simulation()->DestroyBody(body.Value());
-                        return false;
-                    }
-                    return true;
-                } else {
-                    return false;
-                }
-            };
-            bool bodyCreated = false;
-            switch (recipe.kind) {
-                case PrimitiveKind::Sphere: bodyCreated = createBody(Physics::Sphere {recipe.radius}); break;
-                case PrimitiveKind::Cylinder: bodyCreated = createBody(Physics::Cylinder {.halfHeight = recipe.height * 0.5f, .radius = recipe.radius}); break;
-                case PrimitiveKind::Cone: bodyCreated = createBody(Physics::Cylinder {.halfHeight = recipe.height * 0.5f, .radius = recipe.radius * 0.5f}); break;
-                default: bodyCreated = createBody(Physics::Box {recipe.halfExtents}); break;
-            }
-            if (!bodyCreated) {
-                entities.Despawn(entity);
-                object.materialId = MaterialID {};
-                object.hasPhysicsBody = false;
-                return;
-            }
-        }
-
         if (entity == Entity {} || !entities.IsAlive(entity)) {
-            object.materialId = MaterialID {};
+            object.materialId     = MaterialID {};
+            object.hasPhysicsBody = false;
+            return;
+        }
+        if (entities.Attach(entity, Components::NameComponent {.name = String64(object.name)}) == nullptr) {
+            entities.Despawn(entity);
+            object.materialId     = MaterialID {};
             object.hasPhysicsBody = false;
             return;
         }
@@ -415,13 +333,19 @@ void SpawnOrUpdatePartEntity(
         object.transformDirty = false;
     }
 
-    if (object.visualDirty && object.materialId != MaterialID {}) {
-        if (auto material = engine.Graphics()->GetMaterial(object.materialId); material.HasValue()) {
-            material.Value().baseColor = {object.color.x, object.color.y, object.color.z, 1.0f - object.transparency};
-            material.Value().emissive  = {object.color.x * object.emission, object.color.y * object.emission, object.color.z * object.emission};
-            material.Value().roughness = object.roughness;
-            material.Value().metallic  = object.metallic;
-            (void)engine.Graphics()->RegisterMaterial(object.materialId, material.Value());
+    if (object.visualDirty && cache != nullptr) {
+        MaterialConfig matCfg = blendMaterial ? MaterialConfig::Transparent() : MaterialConfig::Basic();
+        matCfg.baseColor      = {object.color.x, object.color.y, object.color.z, 1.0f - object.transparency};
+        matCfg.emissive       = {object.color.x * object.emission, object.color.y * object.emission, object.color.z * object.emission};
+        matCfg.roughness      = object.roughness;
+        matCfg.metallic       = object.metallic;
+        if (const auto acquired = cache->AcquireMaterial(matCfg); acquired.HasValue()) {
+            if (cache->BindEntity(entity, CachedMeshID {}, acquired.Value()).HasValue()) {
+                object.materialId = acquired.Value();
+                if (auto* mesh = entities.Get<Components::MeshComponent>(entity)) mesh->materialAsset = acquired.Value();
+            } else {
+                cache->ReleaseMaterial(acquired.Value());
+            }
         }
         if (auto* pbr = entities.Get<Components::PBRComponent>(entity)) {
             pbr->roughness = object.roughness;
@@ -581,7 +505,7 @@ void UpdateSoundVoices(IEngine& engine, SceneMirrorState& state) {
         if (object.className != "Sound") continue;
         auto& audio = *engine.Audio();
         if (object.playing) {
-            if (object.audioID == VoiceID {} || !audio.IsVoiceValid(object.audioID)) {
+            if (object.audioID == VoiceID {}) {
                 if (object.soundId.empty()) continue;
                 if (auto bytes = state.files != nullptr ? ReadVirtualAsset(*state.files, object.soundId) : std::vector<uint8_t> {}; !bytes.empty()) {
                     if (const auto voice = audio.CreateVoice(
@@ -652,7 +576,6 @@ void SceneMirror::SyncSceneEntities(IEngine& engine, SceneMirrorState& state) {
     }
     auto cacheRef = engine.Services()->Query<ISceneResourceCache>();
     auto* cache = cacheRef.Get();
-    if (cache != nullptr) (void)cache->SyncDevice();
     for (auto& [uid, object]: state.objects) {
         (void)uid;
         if (object.removalPending) continue;

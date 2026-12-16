@@ -7,9 +7,10 @@
 #include "PrefabFactory.hpp"
 #include "PrefabSpawnParams.hpp"
 
-#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/COM/AssetTypes.hpp>
 #include <Zahlen/COM/IEntities.hpp>
+#include <Zahlen/COM/IEntityLifecycle.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
@@ -197,18 +198,30 @@ class PrefabRigCOM final: public Implements<PrefabRigCOM, IPrefabRig> {
 
 class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
   public:
-    explicit AssetLibraryCOM(IEngine& engine) noexcept: _engine(&engine) {}
+    explicit AssetLibraryCOM(IEngine& engine) noexcept: _engine(&engine) {
+        if (auto lifecycle = COM::Ref<IEntityLifecycle>::Adopt(engine.Query<IEntityLifecycle>())) {
+            if (const auto tok = lifecycle->AddCleanupCallback(&AssetLibraryCOM::OnEntityCleanupThunk, this); tok.HasValue()) {
+                _lifecycle    = lifecycle.Get();
+                _cleanupToken = tok.Value();
+            }
+        }
+    }
 
     ~AssetLibraryCOM() noexcept {
+        if (_lifecycle != nullptr && _cleanupToken != 0) {
+            _lifecycle->RemoveCleanupCallback(_cleanupToken);
+            _cleanupToken = 0;
+            _lifecycle    = nullptr;
+        }
         ClearCache();
     }
 
-    AssetID AssetHash(StringView name) const noexcept override {
-        return HashAssetID(Text(name));
+    PrefabPartID AssetHash(StringView name) const noexcept override {
+        return PrefabPartID {Hash64(Text(name))};
     }
 
     uint64_t PrefabHash(StringView virtualPath) const noexcept override {
-        return HashAssetPath(Text(virtualPath));
+        return Hash64(Text(virtualPath));
     }
 
     bool HasPrefab(uint64_t hash) const noexcept override {
@@ -233,8 +246,6 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
             .boundingRadius      = maxRadius,
             .emissiveFactorScale = prefab->emissiveFactorScale,
             .maxTextureDimension = prefab->maxTextureDimension,
-            .gpuResourcesReady   = prefab->gpu.IsLive(),
-            .gpuDeviceGeneration = prefab->gpu.deviceGeneration,
             .gpuRevision         = prefab->gpuRevision,
         };
     }
@@ -432,6 +443,7 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
 
     void ClearCache() noexcept override {
         if (_engine == nullptr) return;
+        _partBindings.clear();
         _manager.ClearCache(_engine->Simulation());
     }
 
@@ -598,7 +610,7 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
         for (const auto& authored: std::span<const PrefabPartInfo>(desc.parts)) {
             ModelPart part;
             part.name          = authored.name;
-            part.meshAsset     = authored.meshAsset;
+            part.meshKey       = authored.meshKey;
             part.materialAsset = authored.materialAsset;
             part.mesh          = authored.mesh;
 
@@ -679,7 +691,7 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
 
         // All validation passed — transfer RAII GPU ownership once right before caching.
         prefab->gpuRevision = _nextPrefabGPURevision++;
-        prefab->RebuildPrimitiveOwnership(*_engine, _engine->Graphics()->DeviceGeneration());
+        prefab->RebuildPrimitiveOwnership(*_engine);
         _manager.CachePrefab(hash, std::move(prefab));
         return hash;
     }
@@ -696,53 +708,44 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
 
         ModelPrefab* prefab = _manager.BorrowCachedPrefab(desc.hash);
         if (prefab == nullptr) return Error::AssetNotCached;
-        if (desc.deviceGeneration != _engine->Graphics()->DeviceGeneration() || desc.expectedRevision != prefab->gpuRevision ||
-            desc.parts.size != prefab->parts.size() || _nextPrefabGPURevision == 0) {
+        if (desc.expectedRevision != prefab->gpuRevision || desc.parts.size != prefab->parts.size() || _nextPrefabGPURevision == 0) {
             return Error::InvalidArgument;
         }
 
-        const bool sameDeviceLive = prefab->gpu.IsLive();
-
-        std::unordered_set<uint64_t> oldBuffers;
-        std::unordered_set<uint64_t> oldMaterials;
-        if (sameDeviceLive) {
-            for (const BufferID b: prefab->gpu.buffers) oldBuffers.insert(b.raw);
-            for (const MaterialID m: prefab->gpu.materials) oldMaterials.insert(m.raw);
-        }
+        std::unordered_set<BufferID>   oldBuffers(prefab->gpu.buffers.begin(), prefab->gpu.buffers.end());
+        std::unordered_set<MaterialID> oldMaterials(prefab->gpu.materials.begin(), prefab->gpu.materials.end());
 
         struct PartReplacement {
             const PrefabPartGPUInfo* incoming    = nullptr;
             MaterialID               oldMaterial {};
         };
 
-        std::vector<CachedMaterialTraits>              nextTraits;
+        std::vector<CachedMaterialTraits>                  nextTraits;
         nextTraits.reserve(desc.parts.size);
-        std::vector<uint32_t>                          keepMorphOffsets;
-        std::unordered_map<uint64_t, PartReplacement>  replacements;
+        std::vector<uint32_t>                              keepMorphOffsets;
+        std::unordered_map<PrefabPartID, PartReplacement>  replacements;
 
         // Complete validation before any mutation or retirement.
         for (size_t i = 0; i < desc.parts.size; ++i) {
             const auto& part = desc.parts.data[i];
             const auto& old  = prefab->parts[i];
-            if (part.meshAsset == AssetID {} || !part.mesh.Valid() || part.material == MaterialID {} ||
-                part.meshAsset != old.meshAsset || part.activeMorphCount != old.activeMorphCount) {
+            if (!part.meshKey.IsValid() || !part.mesh.Valid() || part.material == MaterialID {} ||
+                part.meshKey != old.meshKey || part.activeMorphCount != old.activeMorphCount) {
                 return Error::InvalidArgument;
             }
             const auto traits = InspectTraits(*graphics, part.material);
             if (!traits.has_value()) return Error::InvalidArgument;
 
-            if (sameDeviceLive) {
-                for (const BufferID fresh: {part.mesh.positions, part.mesh.tangentFrames, part.mesh.surfaces, part.mesh.skin,
-                                            part.mesh.indices, part.mesh.meshlets, part.mesh.meshletVertices, part.mesh.meshletTriangles}) {
-                    if (fresh != BufferID {} && oldBuffers.contains(fresh.raw)) {
-                        return Error::InvalidArgument;
-                    }
-                }
-                if (oldMaterials.contains(part.material.raw)) {
+            for (const BufferID fresh: {part.mesh.positions, part.mesh.tangentFrames, part.mesh.surfaces, part.mesh.skin,
+                                        part.mesh.indices, part.mesh.meshlets, part.mesh.meshletVertices, part.mesh.meshletTriangles}) {
+                if (fresh != BufferID {} && oldBuffers.contains(fresh)) {
                     return Error::InvalidArgument;
                 }
             }
-            if (!replacements.emplace(part.meshAsset.raw, PartReplacement {.incoming = &part, .oldMaterial = old.materialAsset}).second) {
+            if (oldMaterials.contains(part.material)) {
+                return Error::InvalidArgument;
+            }
+            if (!replacements.emplace(part.meshKey, PartReplacement {.incoming = &part, .oldMaterial = old.materialAsset}).second) {
                 return Error::InvalidArgument;
             }
             nextTraits.push_back(*traits);
@@ -756,11 +759,13 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
         PrefabGPUOwnership prevGpu = std::move(prefab->gpu);
         prevGpu.Release(keepMorphOffsets);
 
-        for (const Entity entity: entities->EntitiesWith<Components::MeshComponent>()) {
+        for (const auto& [packed, partKey]: _partBindings) {
+            const auto it = replacements.find(partKey);
+            if (it == replacements.end()) continue;
+            const Entity entity = Entity::Unpack(packed);
+            if (!entities->IsAlive(entity)) continue;
             auto* mesh = entities->Get<Components::MeshComponent>(entity);
             if (mesh == nullptr) continue;
-            const auto it = replacements.find(mesh->meshAsset.raw);
-            if (it == replacements.end()) continue;
             const auto& part = *it->second.incoming;
             mesh->buffers    = part.mesh;
             if (mesh->materialAsset == it->second.oldMaterial) {
@@ -772,7 +777,7 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
                 morph->morphDeltaCount = part.activeMorphCount * part.mesh.vertexCount;
             }
             if (auto* skin = entities->Get<Components::SkeletalMeshComponent>(entity)) {
-                if (sameDeviceLive && skin->skinnedScratch != BufferID {}) {
+                if (skin->skinnedScratch != BufferID {}) {
                     graphics->DestroyBuffer(skin->skinnedScratch);
                 }
                 skin->skinnedScratch     = BufferID {};
@@ -790,11 +795,27 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
         }
 
         prefab->gpuRevision = _nextPrefabGPURevision++;
-        prefab->RebuildPrimitiveOwnership(*_engine, desc.deviceGeneration);
+        prefab->RebuildPrimitiveOwnership(*_engine);
         return prefab->gpuRevision;
     }
 
   private:
+    static void OnEntityCleanupThunk(void* userdata, Span<const Entity> pendingDestroy, bool clearAll) noexcept {
+        if (userdata != nullptr) {
+            static_cast<AssetLibraryCOM*>(userdata)->OnEntityCleanup(pendingDestroy, clearAll);
+        }
+    }
+
+    void OnEntityCleanup(Span<const Entity> pendingDestroy, bool clearAll) noexcept {
+        if (clearAll) {
+            _partBindings.clear();
+            return;
+        }
+        for (size_t i = 0; i < pendingDestroy.size; ++i) {
+            _partBindings.erase(pendingDestroy.data[i].Pack());
+        }
+    }
+
     template <typename... AllowedSlices>
     auto InstantiateWithRole(
         uint64_t           hash,
@@ -813,13 +834,20 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
         const ModelPrefab* prefab = _manager.BorrowCachedPrefab(hash);
         if (prefab == nullptr) return nullptr;
 
-        std::vector<Entity> spawned = InstantiatePrefab(*graphics, *entities, *simulation, *prefab, *params);
+        std::vector<std::pair<Entity, PrefabPartID>> partBindings;
+        std::vector<Entity> spawned = InstantiatePrefab(*graphics, *entities, *simulation, *prefab, *params, &partBindings);
+        for (const auto& [entity, key]: partBindings) {
+            _partBindings[entity.Pack()] = key;
+        }
         return MakeArrayView<Entity>(std::move(spawned));
     }
 
-    IEngine*     _engine                = nullptr;
-    uint64_t     _nextPrefabGPURevision = 1;
-    AssetManager _manager {};
+    IEngine*                                 _engine                = nullptr;
+    IEntityLifecycle*                        _lifecycle             = nullptr;
+    uint64_t                                 _cleanupToken          = 0;
+    uint64_t                                 _nextPrefabGPURevision = 1;
+    AssetManager                             _manager {};
+    std::unordered_map<uint64_t, PrefabPartID> _partBindings;
 };
 
 } // namespace

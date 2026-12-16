@@ -8,9 +8,8 @@
 #include <Zahlen/COM/ISimulation.hpp>
 namespace ZHLN::GLTF {
 struct Asset {
-    uint64_t hash             = 0;
-    uint64_t deviceGeneration = 0;
-    uint64_t gpuRevision      = 0;
+    uint64_t hash        = 0;
+    uint64_t gpuRevision = 0;
     // Only the successful initial uploader owns the replacement/texture lease.
     bool ownsResources = false;
     // Caller-owned textures; retire only after users are despawned and cache
@@ -28,11 +27,11 @@ struct UploadOptions {
     const Document&       document,
     UploadOptions         options = {}
 ) -> std::expected<Asset, ImportError>;
-// Host calls this between frames after polling DeviceGeneration, or explicitly
-// for a same-device refresh. No callback subscription or source reread occurs.
-// The retained Document must describe the original CPU prefab, not a hot reload.
-// On failure asset and published resources are unchanged. On success old
-// textures are retired only when they belong to the current device generation.
+// Explicitly refreshes a cached prefab's GPU resources between frames (not
+// required for device-lost recovery, because GPU handles are virtualized by the
+// renderer and survive device recreation automatically). The supplied Document
+// must describe the original CPU prefab, not a hot reload. On failure asset and
+// published resources are unchanged; on success the replaced textures are unloaded.
 [[nodiscard]] auto
     RebuildGPUResources(IEngine& engine, const Document& document, Asset& asset, UploadOptions options = {}) -> std::expected<void, ImportError>;
 } // namespace ZHLN::GLTF

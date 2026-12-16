@@ -502,9 +502,7 @@ void Step(IEngine& engine, float dt, bool& wasUseDown) {
 }
 
 auto Layer::Start(IEngine& engine) -> COM::Result<void> {
-    _doorSystem.Reset();
-    _buttonSystem.Reset();
-    _wasUseDown = false;
+    Stop(&engine);
 
     if (auto* actions = engine.Actions(); actions != nullptr && !actions->HasActionMap(Input::kActionMap)) {
         actions->ConfigureMap<Input>();
@@ -515,24 +513,23 @@ auto Layer::Start(IEngine& engine) -> COM::Result<void> {
         return COM::Error::SubsystemFailure;
     }
 
-    auto doors = AddSystem<&AdvanceDoors>(*scheduler, System::Stage::Update);
+    auto doors = AddSystem<&AdvanceDoors>(*scheduler, System::Stage::Update, this);
     if (!doors.has_value()) {
         return COM::Error::SubsystemFailure;
     }
-    _doorSystem = std::move(doors.value());
 
-    auto buttons = AddSystem<&AdvanceButtons>(*scheduler, System::Stage::Update);
+    auto buttons = AddSystem<&AdvanceButtons>(*scheduler, System::Stage::Update, this);
     if (!buttons.has_value()) {
-        _doorSystem.Reset();
+        scheduler->UnregisterOwner(this);
         return COM::Error::SubsystemFailure;
     }
-    _buttonSystem = std::move(buttons.value());
     return COM::Success;
 }
 
-void Layer::Reset() noexcept {
-    _doorSystem.Reset();
-    _buttonSystem.Reset();
+void Layer::Stop(IEngine* engine) noexcept {
+    if (auto* scheduler = engine != nullptr ? engine->Scheduler() : nullptr) {
+        scheduler->UnregisterOwner(this);
+    }
     _wasUseDown = false;
 }
 

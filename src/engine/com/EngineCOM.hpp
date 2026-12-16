@@ -179,6 +179,7 @@ class EngineCOM final:
 
     // --- IDebugDraw ---
     void AddLine(const FVec3& start, const FVec3& end, const FVec4& colorStart, const FVec4& colorEnd) noexcept override;
+    void AddRibbon(Span<const FVec3> points, const FVec4& colorStart, const FVec4& colorEnd, float width) noexcept override;
     void AddBillboards(TextureID texture, Span<const BillboardQuad> quads, bool additive) noexcept override;
     void AddDebugTriangles(Span<const VertexPosition> positions,
         Span<const VertexSurface> surfaces) noexcept override;
@@ -206,8 +207,6 @@ class EngineCOM final:
     [[nodiscard]] GraphicsDeviceInfo GetDeviceInfo() const noexcept override;
     [[nodiscard]] uint64_t DeviceGeneration() const noexcept override;
     Result<void> RecreateGraphicsDevice() noexcept override;
-    Result<uint64_t> AddDeviceLostCallback(void (*callback)(void*), void* userdata) noexcept override;
-    void RemoveDeviceLostCallback(uint64_t token) noexcept override;
     void ApplySettings(Span<const SettingEntry> entries) noexcept override;
     [[nodiscard]] Option<SettingEntry> GetSetting(uint64_t keyHash) const noexcept override;
     [[nodiscard]] IArrayView<SettingEntry>* ReadSettingsSnapshot() const noexcept override;
@@ -284,10 +283,10 @@ class EngineCOM final:
     [[nodiscard]] bool Initialized() const noexcept override;
     void PostEvent(const ChainInNode* eventChain) noexcept override;
     Result<VoiceID> CreateVoice(Span<const uint8_t> encodedBytes, const ChainInNode* voiceChain) noexcept override;
-    void CacheClip(AssetID assetId, Span<const std::byte> encodedBytes, AudioPlaybackMode mode) noexcept override;
-    void ReleaseClip(AssetID assetId) noexcept override;
+    void CacheClip(AudioClipID clipId, Span<const std::byte> encodedBytes, AudioPlaybackMode mode) noexcept override;
+    void ReleaseClip(AudioClipID clipId) noexcept override;
     void ClearClips() noexcept override;
-    [[nodiscard]] bool HasClip(AssetID assetId) const noexcept override;
+    [[nodiscard]] bool HasClip(AudioClipID clipId) const noexcept override;
     void PlayVoice(VoiceID voice) noexcept override;
     void StopVoice(VoiceID voice, float fadeOutSeconds) noexcept override;
     [[nodiscard]] bool IsVoiceValid(VoiceID voice) const noexcept override;
@@ -402,15 +401,6 @@ class EngineCOM final:
         std::vector<EntityCleanupEntry> entries;
         uint64_t                        nextToken = 1;
     };
-    struct DeviceLostEntry {
-        uint64_t token;
-        void (*callback)(void*);
-        void* userdata;
-    };
-    struct DeviceLostListeners {
-        std::vector<DeviceLostEntry> entries;
-        uint64_t                     nextToken = 1;
-    };
 
     uint64_t m_nextCreatedMaterialId = 1;
     // Declared before m_engine: members destroy in reverse order so the logger
@@ -423,7 +413,6 @@ class EngineCOM final:
     Ref<IServiceRegistry>                   m_services;
     Ref<EventBusAdapter>                    m_events;
     Ref<SystemSchedulerAdapter>             m_scheduler;
-    std::shared_ptr<DeviceLostListeners>    m_deviceLostListeners;
     std::shared_ptr<EntityCleanupListeners> m_cleanupListeners;
 };
 

@@ -5,7 +5,6 @@ module;
 
 #include <Animation/PrefabRig.hpp>
 #include <CharacterController/CharacterComponents.hpp>
-#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Matrix.hpp>
@@ -172,7 +171,7 @@ void DrawDualShapeDebug(IDebugDraw& debug, FVec3 footPosition, const DualShape& 
 
 [[nodiscard]] auto SpawnCharacter(
     IEngine&         engine,
-    AssetID               prefabHash,
+    uint64_t              prefabHash,
     std::string_view      modelVirtualPath,
     FVec3                 spawnFootPosition,
     DegF                  initialYaw,

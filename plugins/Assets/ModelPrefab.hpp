@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/COM/AssetTypes.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/Core/String.hpp>
@@ -101,13 +101,10 @@ struct MorphDeltaRange {
     auto operator==(const MorphDeltaRange&) const noexcept -> bool = default;
 };
 
-// Move-only RAII owner for a prefab's deduplicated GPU handles. Releases
-// handles on destruction or replacement only when the engine is still on the
-// matching device generation (preventing ABA hazards after device loss).
+// Move-only RAII owner for a prefab's deduplicated virtualized GPU handles.
+// Releases handles automatically on destruction or explicit replacement.
 struct PrefabGPUOwnership {
-    IEngine*                engine           = nullptr;
-    uint64_t                     deviceGeneration = 0;
-    bool                         ready            = false;
+    IEngine*                     engine = nullptr;
     std::vector<BufferID>        buffers;
     std::vector<MorphDeltaRange> morphRanges;
     std::vector<MaterialID>      materials;
@@ -120,8 +117,6 @@ struct PrefabGPUOwnership {
 
     PrefabGPUOwnership(PrefabGPUOwnership&& other) noexcept
         : engine(std::exchange(other.engine, nullptr))
-        , deviceGeneration(std::exchange(other.deviceGeneration, 0))
-        , ready(std::exchange(other.ready, false))
         , buffers(std::move(other.buffers))
         , morphRanges(std::move(other.morphRanges))
         , materials(std::move(other.materials)) {
@@ -130,22 +125,16 @@ struct PrefabGPUOwnership {
     auto operator=(PrefabGPUOwnership&& other) noexcept -> PrefabGPUOwnership& {
         if (this != &other) {
             Release();
-            engine           = std::exchange(other.engine, nullptr);
-            deviceGeneration = std::exchange(other.deviceGeneration, 0);
-            ready            = std::exchange(other.ready, false);
-            buffers          = std::move(other.buffers);
-            morphRanges      = std::move(other.morphRanges);
-            materials        = std::move(other.materials);
+            engine      = std::exchange(other.engine, nullptr);
+            buffers     = std::move(other.buffers);
+            morphRanges = std::move(other.morphRanges);
+            materials   = std::move(other.materials);
         }
         return *this;
     }
 
-    [[nodiscard]] auto IsLive() const noexcept -> bool {
-        return ready && engine != nullptr && engine->Graphics()->DeviceGeneration() == deviceGeneration;
-    }
-
     void Release(std::span<const uint32_t> keepMorphOffsets = {}) noexcept {
-        if (IsLive()) {
+        if (engine != nullptr) {
             if (IGraphicsDevice* graphics = engine->Graphics(); graphics != nullptr) {
                 for (const MaterialID mat: materials) {
                     graphics->UnregisterMaterial(mat);
@@ -161,9 +150,7 @@ struct PrefabGPUOwnership {
                 }
             }
         }
-        engine           = nullptr;
-        deviceGeneration = 0;
-        ready            = false;
+        engine = nullptr;
         buffers.clear();
         morphRanges.clear();
         materials.clear();
@@ -181,7 +168,7 @@ struct CachedMaterialTraits {
 
 struct ModelPart {
     String64             name;
-    AssetID              meshAsset {};
+    PrefabPartID         meshKey {};
     MaterialID           materialAsset {};
     uint32_t             primitiveIndex = kInvalidPrimitive;
     MeshBuffers          mesh {};
@@ -251,12 +238,10 @@ struct ModelPrefab {
     // material ownership from `parts` once (on commit or replacement). Callers
     // transferring replacement handles must move out the prior `gpu` first if
     // morph offsets are preserved across the swap.
-    void RebuildPrimitiveOwnership(IEngine& ownerEngine, uint64_t generation) {
+    void RebuildPrimitiveOwnership(IEngine& ownerEngine) {
         primitives.clear();
         PrefabGPUOwnership next {};
-        next.engine           = &ownerEngine;
-        next.deviceGeneration = generation;
-        next.ready            = true;
+        next.engine = &ownerEngine;
 
         auto pushUniqueBuffer = [&](BufferID id) {
             if (id != BufferID {} && std::find(next.buffers.begin(), next.buffers.end(), id) == next.buffers.end()) {

@@ -4,7 +4,6 @@
 #include "presentation/PresentationTarget.hpp"
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Math/Camera.hpp>
-#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <core/ErrorCode.hpp>
 #include <Zahlen/Core/Hash.hpp>
@@ -37,6 +36,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -57,6 +57,8 @@ inline constexpr std::string_view kNullGpuName      = "World-Only Null Device";
 inline constexpr std::string_view kNullGraphDump    = "digraph RenderGraph {\n  label=\"ZHLN_BUILD_RENDER=OFF (null renderer)\";\n}\n";
 
 std::atomic<uint64_t> gNextNullRendererToken {1};
+std::atomic<uint64_t> gNextNullBufferId {1};
+std::atomic<uint64_t> gNextNullTextureId {4}; // Reserve SystemTextures {0..3}.
 
 } // namespace
 
@@ -76,19 +78,13 @@ struct RenderContext::Impl {
     uint32_t                                  frameIndex      = 0;
     uint64_t                                  frameToken      = 1;
     uint64_t                                  nextAcquisition = 1;
-    uint64_t                                  nextBufferId    = 1;
-    uint64_t                                  nextTextureId   = 4; // Reserve SystemTextures {0..3}.
     uint64_t                                  nextPipelineId  = 1;
     JointRangeAllocator                       jointAllocator {kDefaultJointPaletteCapacity};
-    uint32_t                                  morphCursor     = 0;
-    // Retired morph delta ranges (offset, float count) returned by
-    // FreeMorphDeltas, kept sorted and coalesced for reuse.
-    ZHLN::Mutex                               _morphDeltaMutex;
-    std::vector<std::pair<uint32_t, uint32_t>> _freeMorphDeltaRanges;
+    VirtualResourceState                      virtualResources;
     bool                                      frameOpen               = false;
     bool                                      hasEnvironmentRadiance  = false;
-    std::unordered_set<uint64_t>              liveBuffers;
-    std::unordered_set<uint64_t>              liveTextures {1, 2, 3};
+    std::unordered_set<BufferID>              liveBuffers;
+    std::unordered_set<TextureID>             liveTextures {SystemTextures::Black, SystemTextures::White, SystemTextures::FlatNormal};
     std::unordered_map<MaterialID, Material>  gpuMaterials;
     std::unordered_map<uintptr_t, FrameTarget> acquiredTargets;
 
@@ -104,9 +100,9 @@ struct RenderContext::Impl {
     }
 
     [[nodiscard]] auto AllocateTexture() -> TextureID {
-        const uint64_t id = nextTextureId++;
+        const TextureID id {gNextNullTextureId.fetch_add(1, std::memory_order_relaxed)};
         liveTextures.insert(id);
-        return TextureID {id};
+        return id;
     }
 };
 
@@ -133,8 +129,8 @@ void RenderContext::ReleaseDevice() noexcept {
     _impl->liveTextures.clear();
     _impl->liveBuffers.clear();
     _impl->acquiredTargets.clear();
-    _impl->morphCursor = 0;
-    _impl->_freeMorphDeltaRanges.clear();
+    _impl->virtualResources.Clear();
+    _impl->hasEnvironmentRadiance = false;
     _impl->frameOpen = false;
 }
 
@@ -248,10 +244,12 @@ auto RenderContext::GetGPUMaterial(MaterialID id) const noexcept -> std::optiona
 void RenderContext::RegisterGPUMaterial(MaterialID id, Material mat) noexcept {
     if (id != MaterialID {}) {
         _impl->gpuMaterials.insert_or_assign(id, mat);
+        _impl->virtualResources.RecordMaterial(id, MaterialToBuildDesc(mat));
     }
 }
 
 void RenderContext::UnregisterGPUMaterial(MaterialID id) noexcept {
+    _impl->virtualResources.EraseMaterial(id);
     _impl->gpuMaterials.erase(id);
 }
 
@@ -260,18 +258,23 @@ auto RenderContext::CreateBuffer(Render::Buffer desc) -> BufferID {
     if (byteSize == 0) {
         return {};
     }
-    const uint64_t id = _impl->nextBufferId++;
+    const BufferID id {gNextNullBufferId.fetch_add(1, std::memory_order_relaxed)};
     _impl->liveBuffers.insert(id);
-    return BufferID {id};
+    _impl->virtualResources.RecordBuffer(id, desc.usage, byteSize, desc.stride, desc.data);
+    return id;
 }
 
 auto RenderContext::CreateMeshletBuffer(std::span<const Render::Meshlet> meshlets) -> BufferID {
     if (meshlets.empty()) {
         return {};
     }
-    const uint64_t id = _impl->nextBufferId++;
+    const BufferID id {gNextNullBufferId.fetch_add(1, std::memory_order_relaxed)};
     _impl->liveBuffers.insert(id);
-    return BufferID {id};
+    _impl->virtualResources.RecordBuffer(
+        id, BufferUsage::Storage, meshlets.size() * sizeof(Render::Meshlet),
+        static_cast<uint32_t>(sizeof(Render::Meshlet)), {}
+    );
+    return id;
 }
 
 auto RenderContext::UploadMeshlets(const MeshletBuildResult& built) -> MeshletStreams {
@@ -299,14 +302,16 @@ auto RenderContext::UploadMeshlets(const MeshletBuildResult& built) -> MeshletSt
 
 void RenderContext::DestroyBuffer(BufferID handle) {
     if (handle) {
-        _impl->liveBuffers.erase(handle.raw);
+        _impl->virtualResources.EraseBuffer(handle);
+        _impl->liveBuffers.erase(handle);
     }
 }
 
-auto RenderContext::UpdateBuffer(BufferID handle, std::span<const std::byte> /*bytes*/) noexcept -> std::expected<void, ErrorCode> {
-    if (!handle || !_impl->liveBuffers.contains(handle.raw)) {
+auto RenderContext::UpdateBuffer(BufferID handle, std::span<const std::byte> bytes) noexcept -> std::expected<void, ErrorCode> {
+    if (!handle || !_impl->liveBuffers.contains(handle)) {
         return std::unexpected(RenderFeatureError::UnresolvedMeshID);
     }
+    _impl->virtualResources.UpdateBuffer(handle, bytes);
     return {};
 }
 
@@ -413,12 +418,15 @@ auto RenderContext::CreateRenderTexture(Extent2D extent, TextureFormat format) -
     if (format != TextureFormat::RGBA8_UNorm && format != TextureFormat::RGBA16F) {
         return std::unexpected(TextureDataError::UnsupportedFormat);
     }
-    return _impl->AllocateTexture();
+    const TextureID id = _impl->AllocateTexture();
+    _impl->virtualResources.RecordRenderTexture(id, extent, format);
+    return id;
 }
 
 void RenderContext::DestroyRenderTexture(TextureID handle) noexcept {
-    if (handle.raw > 3) {
-        _impl->liveTextures.erase(handle.raw);
+    if (handle > SystemTextures::FlatNormal) {
+        _impl->virtualResources.EraseTexture(handle);
+        _impl->liveTextures.erase(handle);
     }
 }
 
@@ -436,19 +444,24 @@ auto RenderContext::CreateTexture(
     if (bpp == 0u || texels == 0u || texels > SIZE_MAX / bpp || pixels.size() != static_cast<size_t>(texels) * bpp) {
         return std::unexpected(TextureDataError::InvalidPixels);
     }
-    return _impl->AllocateTexture();
+    const TextureID id = _impl->AllocateTexture();
+    _impl->virtualResources.RecordTexture2D(id, extent, format, mips, pixels);
+    return id;
 }
 
 auto RenderContext::CreateTextureCube(std::array<std::span<const std::byte>, 6> faces, uint32_t faceSize) -> std::expected<TextureID, ErrorCode> {
     if (faceSize == 0 || faces[0].empty()) {
         return TextureID {};
     }
-    return _impl->AllocateTexture();
+    const TextureID id = _impl->AllocateTexture();
+    _impl->virtualResources.RecordTextureCube(id, faceSize, faces);
+    return id;
 }
 
 void RenderContext::UnloadTexture(TextureID handle) {
-    if (handle.raw > 3) {
-        _impl->liveTextures.erase(handle.raw);
+    if (handle > SystemTextures::FlatNormal) {
+        _impl->virtualResources.EraseTexture(handle);
+        _impl->liveTextures.erase(handle);
     }
 }
 
@@ -457,61 +470,82 @@ auto RenderContext::UpdateJointMatrices(uint32_t offset, std::span<const ZHLN::M
     if (offset > capacity || matrices.size() > capacity - offset) {
         return std::unexpected(ErrorCode {RenderFeatureError::JointPaletteOutOfRange});
     }
+    _impl->virtualResources.RecordJointUpdate(offset, matrices);
     return {};
 }
 auto RenderContext::AllocateJoints(uint32_t count) noexcept -> uint32_t { return _impl->jointAllocator.Allocate(count); }
 auto RenderContext::RetainJoints(uint32_t offset) noexcept -> bool { return _impl->jointAllocator.Retain(offset); }
-void RenderContext::FreeJoints(uint32_t offset, uint32_t count) noexcept { _impl->jointAllocator.Release(offset, count); }
+void RenderContext::FreeJoints(uint32_t offset, uint32_t count) noexcept {
+    if (_impl->jointAllocator.Release(offset, count)) {
+        _impl->virtualResources.ClearJointRange(offset, count);
+    }
+}
 void RenderContext::ClearRetiringJointRanges() noexcept {}
-auto RenderContext::ExtractJointAllocator() noexcept -> JointRangeAllocator { return std::move(_impl->jointAllocator); }
-void RenderContext::AdoptJointAllocator(JointRangeAllocator allocator) noexcept { _impl->jointAllocator = std::move(allocator); }
 
-auto RenderContext::AllocateMorphDeltas(std::span<const float> deltas) -> uint32_t {
-    const uint32_t floatCount = static_cast<uint32_t>(deltas.size() / 4);
-    if (deltas.size() % 4 != 0 || floatCount == 0) {
-        return UINT32_MAX;
+auto RenderContext::ExtractVirtualResources() noexcept -> VirtualResourceState {
+    VirtualResourceState state = std::move(_impl->virtualResources);
+    state.jointAllocator       = std::move(_impl->jointAllocator);
+    state.settings             = _impl->settings;
+    state.hasSettings          = true;
+    if (_impl->viewport.width != 0U || _impl->viewport.height != 0U) {
+        state.customViewport = _impl->viewport;
+    }
+    return state;
+}
+
+auto RenderContext::AdoptVirtualResources(VirtualResourceState state) noexcept -> std::expected<void, ErrorCode> {
+    if (state.customViewport.has_value()) {
+        _impl->viewport = *state.customViewport;
+    }
+    if (state.hasSettings) {
+        _impl->settings = state.settings;
+    }
+    _impl->jointAllocator = std::move(state.jointAllocator);
+
+    _impl->liveBuffers.clear();
+    _impl->liveBuffers.reserve(state.buffers.size());
+    for (const auto& [id, rec]: state.buffers) {
+        (void)rec;
+        _impl->liveBuffers.insert(id);
     }
 
-    ZHLN::MutexGuard guard(_impl->_morphDeltaMutex);
+    _impl->liveTextures = {SystemTextures::Black, SystemTextures::White, SystemTextures::FlatNormal};
+    for (const auto& [id, rec]: state.textures2D) {
+        (void)rec;
+        _impl->liveTextures.insert(id);
+    }
+    for (const auto& [id, rec]: state.textureCubes) {
+        (void)rec;
+        _impl->liveTextures.insert(id);
+    }
+    for (const auto& [id, rec]: state.renderTextures) {
+        (void)rec;
+        _impl->liveTextures.insert(id);
+    }
 
-    // Reuse a retired range from the free list before bumping the cursor.
-    for (auto it = _impl->_freeMorphDeltaRanges.begin(); it != _impl->_freeMorphDeltaRanges.end(); ++it) {
-        if (it->second >= floatCount) {
-            const auto offset = it->first;
-            if (it->second == floatCount) {
-                _impl->_freeMorphDeltaRanges.erase(it);
-            } else {
-                it->first += floatCount;
-                it->second -= floatCount;
-            }
-            return offset;
+    _impl->gpuMaterials.clear();
+    for (const auto& [id, desc]: state.materials) {
+        if (auto created = CreateMaterial(desc)) {
+            _impl->gpuMaterials.insert_or_assign(id, *created);
         }
     }
 
-    // Fall back to monotonic bump allocation.
-    const auto base = _impl->morphCursor;
-    _impl->morphCursor += floatCount;
-    return base;
+    _impl->hasEnvironmentRadiance = state.environment.has_value();
+    _impl->virtualResources       = std::move(state);
+    return {};
+}
+
+auto RenderContext::AllocateMorphDeltas(std::span<const float> deltas) -> uint32_t {
+    ZHLN::MutexGuard guard(_impl->virtualResources.mutex);
+    return _impl->virtualResources.morphDeltas.Allocate(deltas, std::numeric_limits<uint32_t>::max());
 }
 
 void RenderContext::FreeMorphDeltas(uint32_t offset, uint32_t count) noexcept {
-    if (count == 0) {
+    if (count == 0U) {
         return;
     }
-    ZHLN::MutexGuard guard(_impl->_morphDeltaMutex);
-    _impl->_freeMorphDeltaRanges.push_back({offset, count});
-    std::sort(_impl->_freeMorphDeltaRanges.begin(), _impl->_freeMorphDeltaRanges.end(),
-              [](const std::pair<uint32_t, uint32_t>& a, const std::pair<uint32_t, uint32_t>& b) { return a.first < b.first; });
-    std::vector<std::pair<uint32_t, uint32_t>> coalesced;
-    coalesced.reserve(_impl->_freeMorphDeltaRanges.size());
-    for (const auto& range : _impl->_freeMorphDeltaRanges) {
-        if (!coalesced.empty() && coalesced.back().first + coalesced.back().second == range.first) {
-            coalesced.back().second += range.second;
-        } else {
-            coalesced.push_back(range);
-        }
-    }
-    _impl->_freeMorphDeltaRanges = std::move(coalesced);
+    ZHLN::MutexGuard guard(_impl->virtualResources.mutex);
+    _impl->virtualResources.morphDeltas.Free(offset, count, std::numeric_limits<uint32_t>::max());
 }
 
 
@@ -523,14 +557,14 @@ auto RenderContext::BuildBufferBLAS(BufferID positions, uint32_t vertexCount, Bu
     -> RenderResult {
     (void) indices;
     (void) indexCount;
-    if (!positions || vertexCount == 0 || !_impl->liveBuffers.contains(positions.raw)) {
+    if (!positions || vertexCount == 0 || !_impl->liveBuffers.contains(positions)) {
         return std::unexpected(RenderFeatureError::UnresolvedMeshID);
     }
     return std::unexpected(RenderFeatureError::FeatureNotSupported);
 }
 
 auto RenderContext::BuildMeshBLAS(Mesh& mesh) noexcept -> RenderResult {
-    if (!mesh.positions || !_impl->liveBuffers.contains(mesh.positions.raw)) {
+    if (!mesh.positions || !_impl->liveBuffers.contains(mesh.positions)) {
         return std::unexpected(RenderFeatureError::UnresolvedMeshID);
     }
     return std::unexpected(RenderFeatureError::FeatureNotSupported);
@@ -564,6 +598,9 @@ auto RenderContext::CaptureFrame() noexcept -> std::expected<CapturedFrame, Erro
 }
 
 auto RenderContext::SetEnvironmentRadiance(const EnvironmentRadianceDesc& desc) noexcept -> std::expected<void, ErrorCode> {
+    _impl->virtualResources.RecordEnvironment(
+        desc.rgba, desc.lightingRgba, desc.diffuseSH, desc.extent, desc.contentHash, desc.renderSkybox
+    );
     _impl->hasEnvironmentRadiance = !desc.rgba.empty();
     return {};
 }

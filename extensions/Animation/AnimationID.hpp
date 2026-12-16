@@ -8,10 +8,10 @@
 #include <type_traits>
 namespace ZHLN {
 struct AnimationID {
-    uint32_t id = UINT32_MAX;
+    uint32_t id = 0;
 
     [[nodiscard]] constexpr auto IsValid() const noexcept -> bool {
-        return id != UINT32_MAX;
+        return id != 0;
     }
 
     [[nodiscard]] constexpr explicit operator bool() const noexcept {

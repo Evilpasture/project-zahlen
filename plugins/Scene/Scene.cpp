@@ -10,11 +10,9 @@
 #include <Zahlen/Core/Reflection/Enums.hpp>
 #include <Zahlen/ECS/PrimaryCamera.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Render/ResourceScope.hpp>
 #include <Zahlen/COM/ISceneResourceCache.hpp>
 #include <Zahlen/Physics/PhysicsShapes.hpp>
-#include <Zahlen/Render/GeometryPrimitives.hpp>
-#include <Zahlen/Render/MeshUpload.hpp>
+#include <Zahlen/Render/PrimitiveResources.hpp>
 #include <Zahlen/Render/RenderComponents.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Angles.hpp>
@@ -149,7 +147,7 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
             return std::unexpected(SceneError::PrefabNotFound);
         const COM::StringView sourceView(entity.source);
         const auto            existing = assets->DescribePrefab(assets->PrefabHash(sourceView));
-        if (existing.HasValue() && existing.Value().gpuResourcesReady)
+        if (existing.HasValue())
             continue;
         if (importers == nullptr)
             return std::unexpected(SceneError::PrefabNotFound);
@@ -173,14 +171,14 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
         if (!loaded.HasValue())
             return std::unexpected(SceneError::PrefabNotFound);
         const auto loadedInfo = assets->DescribePrefab(loaded.Value());
-        if (!loadedInfo.HasValue() || !loadedInfo.Value().gpuResourcesReady)
+        if (!loadedInfo.HasValue())
             return std::unexpected(SceneError::PrefabNotFound);
     }
     return {};
 }
 
 [[nodiscard]] auto InstantiateImpl(
-    IEngine*             engine,
+    IEngine*             /*engine*/,
     IEntities&           entities,
     IAssetLibrary*       assets,
     IGraphicsDevice&     graphics,
@@ -216,9 +214,8 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
                 entities.Despawn(spawnedCamera);
                 spawnedCamera = ZHLN::Entity {};
             }
-            // Entities bound through ISceneResourceCache carry
-            // AssetResourceBindingComponent, so Despawn releases their meshes
-            // and inline materials automatically via IEntityLifecycle.
+            // Entities bound in ISceneResourceCache release their meshes and
+            // inline materials automatically via IEntityLifecycle on Despawn.
             for (auto e: instance.entities)
                 entities.Despawn(e);
             for (auto e: instance.lights)
@@ -229,29 +226,21 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
         if (resourceCache == nullptr || !mat.IsValid()) {
             return;
         }
-        if (auto* binding = entities.Get<AssetResourceBindingComponent>(target)) {
-            if (!binding->materialKey.IsValid()) {
-                binding->materialKey = mat;
-                return;
-            }
-        } else if (entities.Attach(target, AssetResourceBindingComponent {.materialKey = mat}) != nullptr) {
-            return;
+        if (!resourceCache->BindEntity(target, {}, mat).HasValue()) {
+            resourceCache->ReleaseMaterial(mat);
         }
-        resourceCache->ReleaseMaterial(mat);
     };
-    // Primitive resources are acquired directly from the runtime cache when
-    // available; uncached uploads are owned by this instance's ResourceScope.
+    // Primitive resources are acquired directly from the runtime cache.
     for (const Entity& entity: description.entities) {
         EntitySpawnSlices slices = MakeSpawnSlices(entity);
 
-        // Material-first: every primitive entity names one registered material.
-        // Structural entities (ShapeKind::Empty) carry none. Prefabs keep their
-        // own authored per-part materials (and device-lost recovery rebinding)
-        // unless the scene description specifies a non-default surface material.
-        const bool needsMaterial =
-            entity.shape != ShapeKind::Empty &&
-            (entity.shape != ShapeKind::Prefab || HasSurfaceMaterialOverride(entity.material));
-        if (needsMaterial) {
+        // Structural entities (ShapeKind::Empty) carry no material. Primitives
+        // acquire and bind their mesh and material leases atomically through
+        // PrimitiveResources::Spawn. Prefabs keep their own authored per-part
+        // materials unless the scene description specifies an override.
+        const bool needsPrefabMaterial =
+            entity.shape == ShapeKind::Prefab && HasSurfaceMaterialOverride(entity.material);
+        if (needsPrefabMaterial) {
             const auto mat = resourceCache->AcquireMaterial(ToMaterialConfig(entity.material));
             if (!mat.HasValue()) {
                 return std::unexpected(SceneError::MaterialCreationFailed);
@@ -266,6 +255,7 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
             case ShapeKind::Sphere:
             case ShapeKind::Cylinder:
             case ShapeKind::Cone: {
+                if (resourceCache == nullptr) return std::unexpected(SceneError::EntityCreationFailed);
                 PrimitiveRecipe recipe {};
                 switch (entity.shape) {
                     case ShapeKind::Box:
@@ -286,83 +276,21 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
                     default:
                         break;
                 }
-                recipe.buildBLAS = options.buildBLAS;
-                const auto acquired = resourceCache->AcquirePrimitive(recipe);
-                if (!acquired.HasValue()) return std::unexpected(SceneError::EntityCreationFailed);
-                const MeshBuffers buffers    = acquired.Value().buffers;
-                const AssetID     meshKey    = acquired.Value().key;
-                const float       cullRadius = acquired.Value().boundsRadius;
-                const MaterialConfig materialConfig = ToMaterialConfig(entity.material);
-                const auto matrix = ComposeTransform(slices.pose.position.Cast<float>(), slices.pose.rotation, slices.pose.scale);
-                const auto created = entities.Spawn(
-                    Components::TransformComponent {
-                        .position = slices.pose.position.Cast<float>(), .rotation = slices.pose.rotation, .scale = slices.pose.scale
-                    },
-                    Components::WorldTransformComponent {.world = matrix, .previous = matrix},
-                    Components::MeshComponent {
-                        .buffers = buffers, .materialAsset = slices.material, .cullRadius = cullRadius, .flags = slices.drawFlags
-                    },
-                    Components::PBRComponent {.roughness = materialConfig.roughness, .metallic = materialConfig.metallic}
+                SpawnBody spawnBody = SpawnBody::None;
+                switch (entity.body) {
+                    case BodyKind::None: spawnBody = SpawnBody::None; break;
+                    case BodyKind::Static: spawnBody = SpawnBody::Static; break;
+                    case BodyKind::Dynamic: spawnBody = SpawnBody::Dynamic; break;
+                    case BodyKind::Kinematic: spawnBody = SpawnBody::Kinematic; break;
+                }
+                const auto created = PrimitiveResources::Spawn(
+                    entities, &simulation, *resourceCache, recipe, slices.pose,
+                    ToMaterialConfig(entity.material), spawnBody, slices.motion,
+                    slices.drawFlags, options.buildBLAS
                 );
                 if (created == ZHLN::Entity {}) {
-                    if (resourceCache != nullptr) resourceCache->ReleaseMesh(meshKey);
                     return std::unexpected(SceneError::EntityCreationFailed);
                 }
-                if (resourceCache != nullptr && !entities.Attach(created, AssetResourceBindingComponent {.meshKey = meshKey})) {
-                    resourceCache->ReleaseMesh(meshKey);
-                    entities.Despawn(created);
-                    return std::unexpected(SceneError::EntityCreationFailed);
-                }
-                const auto attachBody = [&](const auto& shape) {
-                    if (entity.body == BodyKind::None) return true;
-                    if (entity.body == BodyKind::Static) {
-                        const auto body = simulation.CreateStaticBody(shape, slices.pose);
-                        if (!body.HasValue()) return false;
-                        if (entities.Attach(created, Components::StaticBodyComponent {.bodyID = body.Value()}) == nullptr) {
-                            simulation.DestroyBody(body.Value());
-                            return false;
-                        }
-                        return true;
-                    }
-                    if (entity.body == BodyKind::Dynamic) {
-                        if constexpr (Physics::DynamicShape<decltype(shape)>) {
-                            const auto body = simulation.CreateDynamicBody(shape, slices.pose, slices.motion);
-                            if (!body.HasValue()) return false;
-                            if (entities.Attach(created, Components::DynamicBodyComponent {.bodyID = body.Value()}) == nullptr) {
-                                simulation.DestroyBody(body.Value());
-                                return false;
-                            }
-                            return true;
-                        } else {
-                            return false;
-                        }
-                    }
-                    if constexpr (Physics::DynamicShape<decltype(shape)>) {
-                        const auto body = simulation.CreateKinematicBody(shape, slices.pose);
-                        if (!body.HasValue()) return false;
-                        if (entities.Attach(created, Components::KinematicBodyComponent {.bodyID = body.Value()}) == nullptr) {
-                            simulation.DestroyBody(body.Value());
-                            return false;
-                        }
-                        return true;
-                    } else {
-                        return false;
-                    }
-                };
-                bool bodyCreated = false;
-                switch (recipe.kind) {
-                    case PrimitiveKind::Box: bodyCreated = attachBody(Physics::Box {recipe.halfExtents}); break;
-                    case PrimitiveKind::Plane: bodyCreated = attachBody(Physics::Plane {}); break;
-                    case PrimitiveKind::Sphere: bodyCreated = attachBody(Physics::Sphere {recipe.radius}); break;
-                    case PrimitiveKind::Cylinder: bodyCreated = attachBody(Physics::Cylinder {.halfHeight = recipe.height * 0.5f, .radius = recipe.radius}); break;
-                    case PrimitiveKind::Cone: bodyCreated = attachBody(Physics::Cylinder {.halfHeight = recipe.height * 0.5f, .radius = recipe.radius * 0.5f}); break;
-                    case PrimitiveKind::Tetrahedron: bodyCreated = entity.body == BodyKind::None; break;
-                }
-                if (!bodyCreated) {
-                    entities.Despawn(created);
-                    return std::unexpected(SceneError::EntityCreationFailed);
-                }
-                bindCachedMaterial(created, std::exchange(pendingCachedMaterial, MaterialID {}));
                 instance.entities.push_back(created);
                 if (!NameEntity(entities, created, entity.name) || !StampSource(entities, created, entity))
                     return std::unexpected(SceneError::EntityCreationFailed);
@@ -544,7 +472,7 @@ auto Validate(const IAssetLibrary* assets, const Document& description) -> std::
             if (assets == nullptr || entity.source.empty())
                 return std::unexpected(SceneError::PrefabNotFound);
             const auto info = assets->DescribePrefab(assets->PrefabHash(COM::StringView(entity.source)));
-            if (!info.HasValue() || !info.Value().gpuResourcesReady)
+            if (!info.HasValue())
                 return std::unexpected(SceneError::PrefabNotFound);
         }
     }

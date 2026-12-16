@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <Zahlen/COM/Types.hpp>
-#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Physics/PhysicsIDs.hpp>
 #include <Zahlen/Core/EnumFlags.hpp>
+#include <Zahlen/Core/Hash.hpp>
+#include <Zahlen/Core/ResourceID.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Math/Matrix.hpp>
@@ -17,6 +18,25 @@
 #include <Zahlen/Render/Types.hpp>
 
 namespace ZHLN {
+struct PrefabPartTag {};
+using PrefabPartID = ResourceID<PrefabPartTag, 0>;
+static_assert(sizeof(PrefabPartID) == 8 && std::is_standard_layout_v<PrefabPartID> && std::is_trivially_copyable_v<PrefabPartID>);
+
+struct CachedMeshTag {};
+using CachedMeshID = ResourceID<CachedMeshTag, 0>;
+static_assert(sizeof(CachedMeshID) == 8 && std::is_standard_layout_v<CachedMeshID> && std::is_trivially_copyable_v<CachedMeshID>);
+
+// Identifies the cached prefab instantiated on a root entity. Lives in the
+// Assets COM vocabulary rather than Core Engine/Components.hpp so plugins and
+// extensions (e.g. Animation::Layer) share it directly through IEntities.
+struct PrefabInstanceComponent {
+    uint64_t prefabKey      = 0;
+    uint32_t animationCount = 0;
+    uint32_t skeletonCount  = 0;
+    bool     animated       = false;
+};
+static_assert(std::is_standard_layout_v<PrefabInstanceComponent> && std::is_trivially_copyable_v<PrefabInstanceComponent>);
+
 // Phase 2 COM naming: *Info for chain and nested descriptor values;
 // *View for borrowed callback payloads. AssetSlice is an offset/count helper.
 struct EnvironmentImageCacheInfo {
@@ -45,8 +65,8 @@ struct PrefabBoundsInfo {
 };
 
 struct PrefabPartInfo {
-    String64 name;
-    AssetID meshAsset {};
+    String64     name;
+    PrefabPartID meshKey {};
     // Registered MaterialID created on IGraphicsDevice (e.g. via CreateMaterial).
     // Ownership transfers to the cache on successful RegisterPrefab; empty is
     // permitted for placeholder parts without a GPU material.
@@ -130,7 +150,7 @@ struct PrefabRegistrationInfo {
 // MeshComponent::buffers and MeshComponent::materialAsset (when not overridden)
 // are rebound directly to the replacement handles. Call between frames.
 struct PrefabPartGPUInfo {
-    AssetID meshAsset {};
+    PrefabPartID meshKey {};
     // The buffers the importer uploaded. There is no mesh handle in this
     // boundary any more: whoever decoded the geometry owns the result.
     ZHLN::MeshBuffers mesh {};
@@ -140,7 +160,6 @@ struct PrefabPartGPUInfo {
 };
 struct PrefabGPUReplacementInfo {
     uint64_t hash = 0;
-    uint64_t deviceGeneration = 0;
     uint64_t expectedRevision = 0;
     COM::Span<const PrefabPartGPUInfo> parts {};
 };

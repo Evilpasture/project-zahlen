@@ -3,7 +3,6 @@
 #pragma once
 #include <Zahlen/COM/ISceneResourceCache.hpp>
 #include <Zahlen/Render/PrimitiveResources.hpp>
-#include <Zahlen/Render/ResourceScope.hpp>
 #include <Scene/Scene.hpp>
 #include <Zahlen/COM/FrameTypes.hpp>
 #include <Zahlen/COM/GraphicsTypes.hpp>
@@ -19,7 +18,6 @@
 #include <format>
 #include <optional>
 #include <string>
-#include <unordered_map>
 #include <variant>
 namespace ZHLN::Editor {
 // Host-owned editor state. The custom loop stages even paused frames; camera
@@ -68,8 +66,6 @@ class Session {
     auto        Pick(IEngine&, const Camera&, const ViewportRect&, float mouseX, float mouseY) -> Entity;
 
   private:
-    auto                                               RefreshPrimitives(IEngine&) -> std::expected<void, SessionFailure>;
-    std::unordered_map<uint64_t, Scene::Material>      _materials;
     auto                                               Draw(IEngine&, HostUI&, float) -> std::expected<void, SessionFailure>;
     bool                                               _started   = false;
     bool                                               _buildBLAS = true, _mouseDown = false;

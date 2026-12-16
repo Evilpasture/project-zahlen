@@ -8,7 +8,6 @@ module;
 #include <Zahlen/Math/Angles.hpp>
 // clang-format on
 #include <Zahlen/Common.h>
-#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Animation/Context.hpp>
 #include <Zahlen/Math/Matrix.hpp>
@@ -195,7 +194,7 @@ struct alignas(64) RigBoneMap {
     int32_t                               springPoseTrack         = -1;
     bool                                  springPoseInitialized   = false;
 
-    AssetID  sourcePrefabAsset {};
+    uint64_t sourcePrefabAsset = 0;
     size_t   nodeCount                    = 0;
     size_t   sourceHairStrandCount        = 0;
     uint32_t jointOffset                  = 0;

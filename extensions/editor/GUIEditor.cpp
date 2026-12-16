@@ -150,7 +150,7 @@ constexpr auto kComponentKinds = MakeComponentKinds<Comp::NameComponent, Comp::T
             gui.Text(sv, 12.0f, {0.7f, 0.7f, 0.7f, 1.0f});
         } else if constexpr (std::is_same_v<FT, TextureID>) {
             std::array<char, 64> buf {};
-            auto                 sv = ZHLN::FormatTo(buf, "{}: Texture({})", name, field.raw);
+            auto                 sv = ZHLN::FormatTo(buf, "{}: Texture({})", name, field);
             gui.Text(sv, 12.0f, {0.7f, 0.7f, 0.7f, 1.0f});
         } else if constexpr (std::is_same_v<FT, FVec4>) {
             float v[4] = {field.x, field.y, field.z, field.w};

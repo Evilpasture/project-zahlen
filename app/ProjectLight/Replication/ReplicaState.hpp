@@ -18,7 +18,6 @@
 #include <DataModel/DataModel.hpp>
 #include <Replication/ReplicationComponents.hpp>
 #include <Zahlen/Audio/AudioTypes.hpp>
-#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Math/Quat.hpp>
 #include <algorithm>

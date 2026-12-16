@@ -1,7 +1,6 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
-#include <Zahlen/Render/ResourceScope.hpp>
 #include <Scene/Scene.hpp>
 #include <Zahlen/Core/Description.hpp>
 #include <cstdint>

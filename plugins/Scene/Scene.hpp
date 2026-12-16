@@ -3,7 +3,6 @@
 
 #pragma once
 
-#include <Zahlen/Render/ResourceScope.hpp>
 #include <Zahlen/COM/IAssetImporters.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
@@ -11,7 +10,6 @@
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ISceneResourceCache.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
-#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Render/SceneValues.hpp>

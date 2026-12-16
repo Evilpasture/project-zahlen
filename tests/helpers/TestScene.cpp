@@ -100,13 +100,6 @@ class ForwardingGraphicsProbe final: public ZHLN::IGraphicsDevice {
     auto RecreateGraphicsDevice() noexcept -> ZHLN::COM::Result<void> override {
         return next.RecreateGraphicsDevice();
     }
-    auto AddDeviceLostCallback(void (*callback)(void*), void* userdata) noexcept
-        -> ZHLN::COM::Result<uint64_t> override {
-        return next.AddDeviceLostCallback(callback, userdata);
-    }
-    void RemoveDeviceLostCallback(uint64_t token) noexcept override {
-        next.RemoveDeviceLostCallback(token);
-    }
     void ApplySettings(ZHLN::COM::Span<const ZHLN::SettingEntry> entries) noexcept override {
         next.ApplySettings(entries);
     }
@@ -958,9 +951,7 @@ auto SpawnCachedPrimitive(
         },
         Components::PBRComponent {.roughness = materialConfig.roughness, .metallic = materialConfig.metallic}
     );
-    if (entity == Entity {} || engine.Entities()->Attach(entity, AssetResourceBindingComponent {
-            .meshKey = mesh.Value().key, .materialKey = material
-        }) == nullptr) {
+    if (entity == Entity {} || !cache->BindEntity(entity, mesh.Value().key, material).HasValue()) {
         engine.Entities()->Despawn(entity);
         cache->ReleaseMesh(mesh.Value().key);
         cache->ReleaseMaterial(material);

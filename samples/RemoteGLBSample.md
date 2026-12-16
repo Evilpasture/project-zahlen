@@ -24,8 +24,8 @@ It is the reference for:
   remember it without stalling a frame" links this, over `extensions/net/HTTP`.
 * `extensions/net/GitHub` (`zahlen_github`) — `ZHLN::GitHub::FetchTree`, the git trees
   API in one call, plus the raw-URL and URL→repo-path mappings the crawl uses.
-* `plugins/glTF` (`zahlen_gltf`) — `LoadGLBPrefabFromMemory` from a byte span,
-  `InstantiatePrefab`, `InstallDeviceLostHandler` for device-lost rebuild.
+* `plugins/glTF` (`zahlen_gltf_assets`) — `GLTF::Read` from a byte span,
+  `GLTF::Upload`, and `IAssetLibrary` prefab instantiation.
 * `FS::Paths::CacheDir()` — build/cache in a dev tree, per-user cache
   otherwise, `ZHLN_CACHE_DIR` overrides both. The same location the pipeline
   cache uses; the disk cache sits in it under `http/`.
@@ -345,10 +345,10 @@ ZHLN_REMOTE_GLB_FRAMES=120 ./build/samples/RemoteGLBSample --headless
 
 ## Device lost
 
-`GLTF::InstallDeviceLostHandler` subscribes `RebuildCachedPrefabs` (re-imports
-every cached prefab, re-registers meshes/materials). Sample's own callback
-rebuilds studio + settings around existing bounds, or settings alone if
-import has not finished yet.
+GPU handles (`BufferID`, `TextureID`, and `MaterialID`) are virtualized by the
+renderer across `IGraphicsDevice::RecreateGraphicsDevice()`, so uploaded prefabs
+and studio lighting remain valid without a host device-lost handler or prefab
+re-import.
 
 ## Engine fixes discovered by this sample
 

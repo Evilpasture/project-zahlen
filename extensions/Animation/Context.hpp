@@ -5,7 +5,6 @@
 #include <Animation/AnimationID.hpp>
 #include <Animation/PrefabRig.hpp>
 #include <Zahlen/Common.h>
-#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Core/Optional.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Math/Quat.hpp>
@@ -28,7 +27,7 @@ struct ISimulation; // namespace COM
 namespace Animation {
 
 struct PlaybackConfig {
-    AssetID prefabAsset {};
+    uint64_t prefabAsset = 0;
     int32_t trackIndex    = -1;
     float   trackTime     = 0.0f;
     float   playbackSpeed = 1.0f;
@@ -80,7 +79,7 @@ class ZHLN_STATIC_API Context {
     Context(Context&&) noexcept;
     auto operator=(Context&&) noexcept -> Context&;
 
-    [[nodiscard]] auto Create(AssetID prefabAsset) -> AnimationID;
+    [[nodiscard]] auto Create(uint64_t prefabAsset) -> AnimationID;
     void               Destroy(std::span<const AnimationID> handles) noexcept;
     void               Clear() noexcept;
     [[nodiscard]] auto Valid(AnimationID handle) const noexcept -> bool;
@@ -93,9 +92,9 @@ class ZHLN_STATIC_API Context {
     void SetIKChains(AnimationID handle, std::span<const IKChain> chains) noexcept;
     void SuppressPaletteUpload(AnimationID handle) noexcept;
 
-    void                           CacheRig(AssetID id, PrefabRig rig);
+    void                           CacheRig(uint64_t id, PrefabRig rig);
     void                           InvalidateRigs() noexcept;
-    [[nodiscard]] auto             ResolveRig(const IAssetLibrary* assets, AssetID id) -> const PrefabRig*;
+    [[nodiscard]] auto             ResolveRig(const IAssetLibrary* assets, uint64_t id) -> const PrefabRig*;
 
     void Step(
         float                     dt,

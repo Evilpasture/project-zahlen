@@ -1,39 +1,63 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
-#pragma once
-#include "TerrainGeometry.hpp"
-#include <Zahlen/COM/IEngine.hpp>
-#include <Zahlen/Math/Vec3.hpp>
-#include <expected>
-#include <memory>
-namespace ZHLN::Terrain {
-// Host-owned configuration, not a handle into the native global slot table.
-struct TileComponent {
-    float roughness = 0.85f;
-    float metallic  = 0.05f;
-};
-// Instance-scoped CPU source documents survive cache clears and GPU recovery.
-// Drive from Application: Start -> Create/Generate -> BeforeRender -> Stop.
-// Authoring/physics body creation happen before AdvanceFrame, never in a graph.
-class System {
-  public:
-    System();
-    ~System();
-    System(System&&) noexcept;
-    auto operator=(System&&) noexcept -> System&;
-    System(const System&)                                  = delete;
-    auto               operator=(const System&) -> System& = delete;
-    void               Start(IEngine&);
-    [[nodiscard]] auto Create(Geometry geometry, const CreateInfo& info = {}) -> std::expected<Entity, Error>;
-    [[nodiscard]] auto BeforeRender(IEngine&, float) -> std::expected<void, Error>;
-    [[nodiscard]] auto SampleHeightAt(float worldX, float worldZ) const noexcept -> float;
-    [[nodiscard]] auto Size() const noexcept -> size_t;
-    void               Remove(Entity);
-    void               Clear();
-    void               Stop(IEngine&);
 
-  private:
-    struct Impl;
-    std::unique_ptr<Impl> _impl;
+#pragma once
+
+#include "TerrainGeometry.hpp"
+
+#include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/ISceneResourceCache.hpp>
+#include <Zahlen/Core/COM/Types.hpp>
+#include <Zahlen/ECS/Entity.hpp>
+#include <Zahlen/Math/Vec3.hpp>
+#include <cstdint>
+#include <type_traits>
+
+namespace ZHLN::Terrain {
+
+// Authored tile metadata stored on a spawned terrain entity. Owns no GPU
+// handles or physics bodies; both are bound to the entity lifetime through
+// ISceneResourceCache and StaticBodyComponent.
+struct TileComponent {
+    float worldSize = 70.0f;
+    float maxHeight = 12.0f;
+    float roughness = 0.85f;
+    float metallic  = 0.0f;
 };
+
+static_assert(std::is_standard_layout_v<TileComponent> && std::is_trivially_copyable_v<TileComponent>);
+
+struct TileConfig {
+    uint32_t sampleCount    = 64;
+    float    worldSize      = 70.0f;
+    float    maxHeight      = 12.0f;
+    Type     type           = Type::Default;
+    DVec3    position {};
+    float    roughness      = 0.85f;
+    float    metallic       = 0.0f;
+    bool     buildBLAS      = true;
+    bool     createCollider = true;
+};
+
+static_assert(std::is_standard_layout_v<TileConfig> && std::is_trivially_copyable_v<TileConfig>);
+
+// Spawns a terrain tile from pre-built Geometry (from Generate or FromHeights).
+// Uploads and binds the mesh/material through ISceneResourceCache and, when
+// config.createCollider is true, attaches a matching Physics::HeightField
+// static body. Despawning the returned entity releases all bound resources.
+[[nodiscard]] auto SpawnTerrainTile(
+    IEngine& engine,
+    ISceneResourceCache& cache,
+    const Geometry& geometry,
+    const TileConfig& config = {}
+) -> COM::Result<Entity>;
+
+// Generates procedural heightfield Geometry according to config and spawns a
+// terrain tile entity owning all mesh, material, and collider lifetimes.
+[[nodiscard]] auto SpawnTerrainTile(
+    IEngine& engine,
+    ISceneResourceCache& cache,
+    const TileConfig& config = {}
+) -> COM::Result<Entity>;
+
 } // namespace ZHLN::Terrain

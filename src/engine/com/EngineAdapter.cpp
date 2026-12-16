@@ -123,41 +123,6 @@ Result<void> EngineCOM::RecreateGraphicsDevice() noexcept {
     return Success;
 }
 
-Result<uint64_t> EngineCOM::AddDeviceLostCallback(void (*callback)(void*), void* userdata) noexcept {
-    if (callback == nullptr) return Error::NullArgument;
-    if (!m_deviceLostListeners) {
-        m_deviceLostListeners = std::make_shared<DeviceLostListeners>();
-        // Only one engine hook, irrespective of registration churn. A weak
-        // capture cannot prolong listener or COM object lifetime.
-        std::weak_ptr<DeviceLostListeners> weak = m_deviceLostListeners;
-        m_engine->AddDeviceLostCallback([weak](ZHLN::Engine&) {
-            if (auto state = weak.lock()) {
-                const auto snapshot = state->entries;
-                for (const auto& entry: snapshot) {
-                    const auto live = std::ranges::find(state->entries, entry.token, &DeviceLostEntry::token);
-                    if (live != state->entries.end()) {
-                        // Copy before invoking: callbacks may add/remove
-                        // entries and reallocate the live vector.
-                        const auto call = *live;
-                        call.callback(call.userdata);
-                    }
-                }
-            }
-        });
-    }
-    auto& state = *m_deviceLostListeners;
-    if (state.nextToken == 0) return Error::InvalidArgument;
-    const uint64_t token = state.nextToken++;
-    state.entries.push_back({token, callback, userdata});
-    return token;
-}
-
-void EngineCOM::RemoveDeviceLostCallback(uint64_t token) noexcept {
-    if (m_deviceLostListeners) {
-        std::erase_if(m_deviceLostListeners->entries, [token](const auto& entry) { return entry.token == token; });
-    }
-}
-
 Result<WindowID> EngineCOM::AddWindow(const ChainInNode* chain) noexcept {
     const auto info = ReadNode<WindowCreateInfo>(chain);
     if (!info.HasValue()) return ToComError(info.Error());

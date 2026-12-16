@@ -19,13 +19,13 @@ namespace ZHLN::Animation {
 namespace {
 
 void SeedAnimatedPrefabRoots(IEntities& entities) {
-    for (const Entity entity : entities.EntitiesWith<Components::PrefabInstanceComponent>()) {
-        const auto* inst = entities.Get<Components::PrefabInstanceComponent>(entity);
-        if (inst == nullptr || !inst->animated || inst->prefabAsset == AssetID {}) continue;
+    for (const Entity entity : entities.EntitiesWith<PrefabInstanceComponent>()) {
+        const auto* inst = entities.Get<PrefabInstanceComponent>(entity);
+        if (inst == nullptr || !inst->animated || inst->prefabKey == 0) continue;
         if (inst->animationCount == 0 && inst->skeletonCount == 0) continue;
         if (entities.Has<AnimatorComponent>(entity)) continue;
         entities.Attach(entity, AnimatorComponent {
-            .prefabAsset     = inst->prefabAsset,
+            .prefabAsset     = inst->prefabKey,
             .currentTrackIdx = inst->animationCount > 0 ? 0 : -1,
         });
     }
@@ -82,7 +82,7 @@ void Sync(IEntities& entities, Context& anim) {
             }
         }
 
-        if (animComp->prefabAsset == AssetID {}) continue;
+        if (animComp->prefabAsset == 0) continue;
         if (!animComp->animationID.IsValid() || !anim.Valid(animComp->animationID)) {
             animComp->animationID = anim.Create(animComp->prefabAsset);
             anim.Manage(animComp->animationID);

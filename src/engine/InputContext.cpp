@@ -1026,7 +1026,9 @@ auto InputContext::UiCapture(PlayerSeat seat) const noexcept -> UiCaptureState {
 
 auto InputContext::SelectAutoSeatForGamepad(GamepadSlot slot) const noexcept -> PlayerSeat {
     if (_routingPolicy == SeatRoutingPolicy::SharePrimarySeat) {
-        return (slot.value < kMaxPlayerSeats) ? PlayerSeat {slot.value} : kUnassignedSeat;
+        return (slot.IsValid() && slot.Index() < kMaxPlayerSeats)
+                   ? PlayerSeat {static_cast<uint8_t>(slot.Index())}
+                   : PlayerSeat {};
     }
 
     // DedicatedGamepadSeats: prefer seats that do NOT already have KB/M or another connected gamepad.
@@ -1061,7 +1063,7 @@ auto InputContext::SelectAutoSeatForGamepad(GamepadSlot slot) const noexcept -> 
             return s;
         }
     }
-    return kUnassignedSeat;
+    return {};
 }
 
 void InputContext::InjectGamepadConnection(GamepadSlot slot, bool connected, std::string_view name) noexcept {
@@ -1080,7 +1082,7 @@ void InputContext::InjectGamepadConnection(GamepadSlot slot, bool connected, std
         gp.connected = true;
         gp.name.assign(name.empty() ? std::string_view("Gamepad") : name);
         gp.ResetTransientState();
-        if (gp.assignedSeat == kUnassignedSeat || !gp.assignedSeat.IsValid()) {
+        if (!gp.assignedSeat.IsValid()) {
             gp.assignedSeat = SelectAutoSeatForGamepad(slot);
         }
         if (gp.assignedSeat.IsValid()) {
@@ -1091,7 +1093,7 @@ void InputContext::InjectGamepadConnection(GamepadSlot slot, bool connected, std
         const PlayerSeat prevSeat = gp.assignedSeat;
         gp.connected              = false;
         gp.ResetTransientState();
-        gp.assignedSeat = kUnassignedSeat;
+        gp.assignedSeat = {};
         _pendingHotplugEvents.push_back(GamepadConnectionEvent {
             .gamepadSlot  = slot,
             .assignedSeat = prevSeat,
@@ -1485,7 +1487,7 @@ auto InputContext::MutableSeatKeyboardMouse(PlayerSeat seat) noexcept -> InputSt
 }
 
 auto InputContext::AssignGamepadToSeat(GamepadSlot gamepadSlot, PlayerSeat seat) noexcept -> bool {
-    if (!gamepadSlot.IsValid() || (!seat.IsValid() && seat != kUnassignedSeat)) {
+    if (!gamepadSlot.IsValid() || (!seat.IsValid() && seat.value != 0)) {
         return false;
     }
     _gamepads[gamepadSlot.Index()].assignedSeat = seat;
@@ -1494,12 +1496,12 @@ auto InputContext::AssignGamepadToSeat(GamepadSlot gamepadSlot, PlayerSeat seat)
 
 void InputContext::UnassignGamepad(GamepadSlot gamepadSlot) noexcept {
     if (gamepadSlot.IsValid()) {
-        _gamepads[gamepadSlot.Index()].assignedSeat = kUnassignedSeat;
+        _gamepads[gamepadSlot.Index()].assignedSeat = {};
     }
 }
 
 auto InputContext::GamepadSeat(GamepadSlot gamepadSlot) const noexcept -> PlayerSeat {
-    return gamepadSlot.IsValid() ? _gamepads[gamepadSlot.Index()].assignedSeat : kUnassignedSeat;
+    return gamepadSlot.IsValid() ? _gamepads[gamepadSlot.Index()].assignedSeat : PlayerSeat {};
 }
 
 auto InputContext::Gamepad(GamepadSlot gamepadSlot) const noexcept -> Optional<const GamepadState&> {

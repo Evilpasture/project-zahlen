@@ -10,6 +10,12 @@
 
 namespace ZHLN {
 
+namespace Renderer {
+class TextureManager;
+template <typename T, size_t MaxObjects, typename IDType>
+class GenerationalPool;
+} // namespace Renderer
+
 // One OS window in the session. A plain key, like the IDs below: the engine
 // owns the windows, and a caller that has a WindowID can address one without
 // holding a `Window&` across a frame (which device loss, AddWindow and
@@ -17,11 +23,13 @@ namespace ZHLN {
 struct WindowTag {};
 
 template <>
-struct ResourceID<WindowTag, 0> {
-    uint64_t raw = 0;
+class ResourceID<WindowTag, 0> {
+  public:
+    constexpr ResourceID() noexcept = default;
+    constexpr explicit ResourceID(uint64_t raw) noexcept : _raw(raw) {}
 
     [[nodiscard]] constexpr auto IsValid() const noexcept -> bool {
-        return raw != 0;
+        return _raw != 0;
     }
     [[nodiscard]] constexpr explicit operator bool() const noexcept {
         return IsValid();
@@ -29,6 +37,15 @@ struct ResourceID<WindowTag, 0> {
     constexpr auto operator<=>(const ResourceID&) const noexcept = default;
 
     static const ResourceID Primary;
+
+  private:
+    friend struct WindowTag;
+    friend struct std::hash<ResourceID<WindowTag, 0>>;
+    friend struct std::formatter<ResourceID<WindowTag, 0>, char>;
+    template <typename T>
+    friend constexpr auto TemplatedDetail::AppendResourceID(char* buf, size_t max_len, const T& val, int base, bool uppercase) noexcept -> size_t;
+
+    uint64_t _raw = 0;
 };
 
 inline constexpr ResourceID<WindowTag, 0> ResourceID<WindowTag, 0>::Primary {1};
@@ -37,16 +54,41 @@ using WindowID = ResourceID<WindowTag, 0>;
 
 // Naming taxonomy for the four concepts that used to share the word "Handle":
 //
-//   1. inert numeric key         -> *ID   (the structs in this header)
+//   1. inert numeric key         -> *ID   (the classes in this header)
 //   2. non-owning domain facade  -> a noun (GraphicsDevice, Simulation, DebugDraw)
 //   3. scoped begin/end token    -> *Scope (FrameScope, SessionScope, FrameTarget)
 //   4. owning allocation         -> std::unique_ptr<T> / *Instance
 //
 // Nothing below owns GPU memory or has methods that act on a resource: these are
 // opaque keys you hand *to* an API. The renderer resolves them to real objects.
-struct TextureTag {};
-struct BufferTag {};
-struct PipelineTag {};
+struct TextureTag {
+  private:
+    friend class Renderer::TextureManager;
+    template <typename T>
+    [[nodiscard]] static constexpr auto Raw(T id) noexcept -> uint64_t {
+        return id._raw;
+    }
+};
+
+struct BufferTag {
+  private:
+    template <typename T, size_t MaxObjects, typename IDType>
+    friend class Renderer::GenerationalPool;
+    template <typename T>
+    [[nodiscard]] static constexpr auto Raw(T id) noexcept -> uint64_t {
+        return id._raw;
+    }
+};
+
+struct PipelineTag {
+  private:
+    template <typename T, size_t MaxObjects, typename IDType>
+    friend class Renderer::GenerationalPool;
+    template <typename T>
+    [[nodiscard]] static constexpr auto Raw(T id) noexcept -> uint64_t {
+        return id._raw;
+    }
+};
 
 using TextureID  = ResourceID<TextureTag, 0>;
 using BufferID   = ResourceID<BufferTag, 0>;

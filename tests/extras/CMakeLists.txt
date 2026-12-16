@@ -418,6 +418,13 @@ target_link_libraries(Extras_GLTFAssets PRIVATE zahlen_gltf_assets zahlen_test_s
 target_compile_definitions(Extras_GLTFAssets PRIVATE ZHLN_TEST_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 zahlen_register_extras_test(Extras_GLTFAssets POOL gpu TIMEOUT 180 LABELS GPU Extras)
 
+if(TARGET zahlen_terrain AND TARGET zahlen_vfx)
+    zahlen_add_extras_group(Extras_TerrainAndVFX
+        ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestTerrainAndVFX.cpp)
+    target_link_libraries(Extras_TerrainAndVFX PRIVATE zahlen_terrain zahlen_vfx zahlen_test_support zahlen_signal zahlen_command_line)
+    zahlen_register_extras_test(Extras_TerrainAndVFX POOL gpu TIMEOUT 180 LABELS GPU Extras)
+endif()
+
 
 # Host wrappers (camera, fallback scene, console, editor, benchmark, runtime
 # controls, character controller) are policy, not public contract: they wrap
@@ -430,16 +437,6 @@ if(TARGET zahlen_freecam AND TARGET zahlen_camera)
     target_link_libraries(Extras_CameraHosts PRIVATE zahlen_freecam zahlen_camera zahlen_application zahlen_test_support)
     zahlen_register_extras_test(Extras_CameraHosts POOL gpu TIMEOUT 180 LABELS GPU Extras)
 endif()
-
-zahlen_add_extras_group(Extras_LightningHost
-    ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestLightning.cpp)
-target_link_libraries(Extras_LightningHost PRIVATE zahlen_vfx zahlen_test_support)
-zahlen_register_extras_test(Extras_LightningHost POOL gpu LABELS "GPU;Extras;COM")
-
-zahlen_add_extras_group(Extras_ExplosionHost
-    ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestExplosion.cpp)
-target_link_libraries(Extras_ExplosionHost PRIVATE zahlen_vfx zahlen_test_support)
-zahlen_register_extras_test(Extras_ExplosionHost POOL gpu LABELS "GPU;Extras;COM")
 
 if(TARGET zahlen_benchmark)
     zahlen_add_extras_group(Extras_LogicWorld

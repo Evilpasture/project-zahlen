@@ -2,569 +2,365 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "Explosion.hpp"
-#include "ExplosionPolicy.hpp"
 
-#include <Zahlen/Render/GeometryPrimitives.hpp>
-#include <Zahlen/Render/MeshUpload.hpp>
-#include <Zahlen/Render/ResourceScope.hpp>
+#include <Zahlen/Audio/AudioValues.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/COM/IEntities.hpp>
-#include <Zahlen/COM/IEntityLifecycle.hpp>
-#include <Zahlen/COM/IGraphicsDevice.hpp>
-#include <Zahlen/COM/ISceneResourceCache.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
-#include <Zahlen/Core/COM/Ref.hpp>
+#include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <array>
-#include <string>
+#include <Zahlen/Math/Quat.hpp>
+#include <Zahlen/Physics/PhysicsValues.hpp>
+#include <Zahlen/Render/ParticleEmitter.hpp>
+#include <Zahlen/Render/PrimitiveResources.hpp>
+#include <Zahlen/Render/RenderComponents.hpp>
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <vector>
 
-namespace ZHLN::Explosion {
+namespace ZHLN::VFX {
 namespace {
-constexpr PrimitiveRecipe kDebrisBoxRecipe = PrimitiveRecipe::Box(FVec3 {0.5f, 0.5f, 0.5f});
 
-[[nodiscard]] auto ContainsEntity(COM::Span<const Entity> span, Entity target) noexcept -> bool {
-    for (size_t i = 0; i < span.size; ++i) {
-        if (span.data[i] == target) {
-            return true;
+constexpr uint32_t kTexSize = 32;
+
+[[nodiscard]] bool IsFiniteVec(FVec3 v) noexcept {
+    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+}
+
+[[nodiscard]] uint32_t NextRandom(uint32_t& state) noexcept {
+    uint32_t z = (state += 0x9E3779B9u);
+    z          = (z ^ (z >> 16u)) * 0x85EBCA6Bu;
+    z          = (z ^ (z >> 13u)) * 0xC2B2AE35u;
+    return z ^ (z >> 16u);
+}
+
+[[nodiscard]] float NextUnit(uint32_t& state) noexcept {
+    return static_cast<float>(NextRandom(state) >> 8u) * (1.0f / 16777216.0f);
+}
+
+[[nodiscard]] uint8_t ToByte(float v) noexcept {
+    return static_cast<uint8_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f);
+}
+
+[[nodiscard]] std::vector<uint8_t> BuildSmokePixels() {
+    std::vector<uint8_t> pixels(static_cast<size_t>(kTexSize) * kTexSize * 4u);
+    for (uint32_t y = 0; y < kTexSize; ++y) {
+        const float ny = (static_cast<float>(y) + 0.5f) / static_cast<float>(kTexSize) * 2.0f - 1.0f;
+        for (uint32_t x = 0; x < kTexSize; ++x) {
+            const float  nx    = (static_cast<float>(x) + 0.5f) / static_cast<float>(kTexSize) * 2.0f - 1.0f;
+            const float  r     = std::sqrt(nx * nx + ny * ny);
+            const float  t     = std::clamp(1.0f - r, 0.0f, 1.0f);
+            const float  alpha = t * t * (3.0f - 2.0f * t);
+            const size_t idx   = (static_cast<size_t>(y) * kTexSize + x) * 4u;
+            pixels[idx + 0]    = 255;
+            pixels[idx + 1]    = 255;
+            pixels[idx + 2]    = 255;
+            pixels[idx + 3]    = ToByte(alpha);
         }
     }
-    return false;
+    return pixels;
 }
 
-[[nodiscard]] auto QueryCache(IEngine& engine) noexcept -> COM::Ref<ISceneResourceCache> {
-    if (auto* services = engine.Services(); services != nullptr) {
-        return services->Query<ISceneResourceCache>();
+[[nodiscard]] std::vector<uint8_t> BuildCraterPixels() {
+    std::vector<uint8_t> pixels(static_cast<size_t>(kTexSize) * kTexSize * 4u);
+    for (uint32_t y = 0; y < kTexSize; ++y) {
+        const float ny = (static_cast<float>(y) + 0.5f) / static_cast<float>(kTexSize) * 2.0f - 1.0f;
+        for (uint32_t x = 0; x < kTexSize; ++x) {
+            const float  nx    = (static_cast<float>(x) + 0.5f) / static_cast<float>(kTexSize) * 2.0f - 1.0f;
+            const float  r     = std::sqrt(nx * nx + ny * ny);
+            const float  edge  = std::clamp(1.0f - r, 0.0f, 1.0f);
+            const float  rim   = std::exp(-((r - 0.62f) * (r - 0.62f)) * 26.0f) * 0.14f;
+            const float  shade = std::clamp(0.06f + r * 0.12f + rim, 0.0f, 1.0f);
+            const float  alpha = edge * edge * (3.0f - 2.0f * edge);
+            const size_t idx   = (static_cast<size_t>(y) * kTexSize + x) * 4u;
+            const uint8_t b    = ToByte(shade);
+            pixels[idx + 0]    = b;
+            pixels[idx + 1]    = ToByte(shade * 0.92f);
+            pixels[idx + 2]    = ToByte(shade * 0.85f);
+            pixels[idx + 3]    = ToByte(alpha);
+        }
     }
-    return {};
+    return pixels;
 }
+
+void Rollback(IEntities& entities, SpawnedExplosion& spawned) noexcept {
+    if (spawned.flashLight != Entity {}) entities.Despawn(spawned.flashLight);
+    if (spawned.smokeEmitter != Entity {}) entities.Despawn(spawned.smokeEmitter);
+    if (spawned.debrisEmitter != Entity {}) entities.Despawn(spawned.debrisEmitter);
+    if (spawned.crater != Entity {}) entities.Despawn(spawned.crater);
+    for (uint32_t i = 0; i < spawned.physicalDebrisCount; ++i) {
+        if (spawned.physicalDebris[i] != Entity {}) entities.Despawn(spawned.physicalDebris[i]);
+    }
+    spawned = {};
+}
+
 } // namespace
 
-struct System::Impl {
-    struct Emitter {
-        Entity    entity, debris;
-        Component particles;
-    };
-    struct Crater {
-        Entity               entity;
-        CraterDecalComponent info;
-    };
-
-    COM::Ref<IEngine> engine;
-    std::vector<Emitter>   emitters;
-    std::vector<Crater>    craters;
-    Policy                 policy;
-    Entity                 resources {};
-    MaterialID             materialID {};
-    ResourceScope          textureScope {};
-    ResourceScope          fallbackDebrisScope {};
-    MeshBuffers            fallbackDebrisMesh {};
-    uint64_t               cleanupToken    = 0;
-    uint64_t               deviceLostToken = 0;
-    std::mt19937           rng {std::random_device {}()};
-
-    static void OnCleanupThunk(void* userdata, COM::Span<const Entity> pendingDestroy, bool clearAll) noexcept {
-        if (userdata != nullptr) {
-            static_cast<Impl*>(userdata)->OnCleanup(pendingDestroy, clearAll);
-        }
-    }
-
-    static void OnDeviceLostThunk(void* userdata) noexcept {
-        if (userdata != nullptr) {
-            auto* self = static_cast<Impl*>(userdata);
-            if (!self->engine) {
-                return;
-            }
-            if (!self->emitters.empty() || !self->craters.empty() || self->resources != Entity {}) {
-                (void)self->Ensure();
-            } else {
-                self->DropSharedGPU();
-            }
-        }
-    }
-
-    void AttachHooks() noexcept {
-        if (!engine) {
-            return;
-        }
-        if (cleanupToken == 0) {
-            if (auto lifecycle = COM::Ref<IEntityLifecycle>::Adopt(engine->Query<IEntityLifecycle>())) {
-                if (const auto tok = lifecycle->AddCleanupCallback(&Impl::OnCleanupThunk, this); tok.HasValue()) {
-                    cleanupToken = tok.Value();
-                }
-            }
-        }
-        if (deviceLostToken == 0) {
-            if (const auto tok = engine->Graphics()->AddDeviceLostCallback(&Impl::OnDeviceLostThunk, this); tok.HasValue()) {
-                deviceLostToken = tok.Value();
-            }
-        }
-    }
-
-    void DetachHooks() noexcept {
-        if (!engine) {
-            cleanupToken    = 0;
-            deviceLostToken = 0;
-            return;
-        }
-        if (cleanupToken != 0) {
-            if (auto lifecycle = COM::Ref<IEntityLifecycle>::Adopt(engine->Query<IEntityLifecycle>())) {
-                lifecycle->RemoveCleanupCallback(cleanupToken);
-            }
-            cleanupToken = 0;
-        }
-        if (deviceLostToken != 0) {
-            engine->Graphics()->RemoveDeviceLostCallback(deviceLostToken);
-            deviceLostToken = 0;
-        }
-    }
-
-    auto Textures() {
-        return std::array<TextureID*, 6> {&policy.s_FireTexID,    &policy.s_SoilTexID,   &policy.s_ShockwaveTexID,
-                                          &policy.s_GroundRingID, &policy.s_CraterTexID, &policy.s_CraterNormalTexID};
-    }
-
-    void DropSharedGPU() noexcept {
-        textureScope.Reset();
-        fallbackDebrisScope.Reset();
-        fallbackDebrisMesh = {};
-        for (auto* texture: Textures()) {
-            *texture = TextureID {};
-        }
-    }
-
-    void OnCleanup(COM::Span<const Entity> pendingDestroy, bool clearAll) noexcept {
-        if (clearAll) {
-            // SceneCleanupSystem::ClearAll wipes every entity; drop bookkeeping
-            // and release non-entity textures/material/fallback mesh now. Any
-            // cached debris box leases on debris entities are freed by
-            // ISceneResourceCache's own cleanup callback.
-            emitters.clear();
-            craters.clear();
-            resources = Entity {};
-            DropSharedGPU();
-            if (engine && materialID.IsValid()) {
-                engine->Graphics()->UnregisterMaterial(materialID);
-            }
-            materialID = MaterialID {};
-            return;
-        }
-        std::erase_if(emitters, [&](const Emitter& emitter) {
-            return ContainsEntity(pendingDestroy, emitter.entity);
-        });
-        std::erase_if(craters, [&](const Crater& crater) {
-            return ContainsEntity(pendingDestroy, crater.entity);
-        });
-        if (resources != Entity {} && ContainsEntity(pendingDestroy, resources)) {
-            resources = Entity {};
-            DropSharedGPU();
-            if (engine && materialID.IsValid()) {
-                engine->Graphics()->UnregisterMaterial(materialID);
-            }
-            materialID = MaterialID {};
-        }
-    }
-
-    auto EnsureFallbackDebrisMesh() -> std::expected<MeshBuffers, COM::Error> {
-        if (!fallbackDebrisScope.MatchesDevice()) {
-            fallbackDebrisScope.Reset(*engine->Graphics());
-            fallbackDebrisMesh = {};
-        }
-        if (!fallbackDebrisMesh.Valid()) {
-            const auto geometry = GeometryPrimitives::MakeBox(FVec3 {0.5f, 0.5f, 0.5f});
-            const auto uploaded = MeshUpload::Upload(
-                *engine->Graphics(),
-                MeshUpload::Streams::From(geometry.positions, geometry.indices, geometry.tangentFrames, geometry.surfaces)
-            );
-            if (!uploaded.HasValue()) {
-                return std::unexpected(uploaded.Error());
-            }
-            fallbackDebrisMesh = uploaded.Value();
-            (void)fallbackDebrisScope.Track(fallbackDebrisMesh);
-        }
-        return fallbackDebrisMesh;
-    }
-
-    auto Ensure() -> std::expected<void, COM::Error> {
-        auto& entities = *engine->Entities();
-        auto& graphics = *engine->Graphics();
-        if (!entities.IsAlive(resources) || entities.Get<Components::PendingDestroy>(resources)) {
-            DropSharedGPU();
-            if (materialID.IsValid()) {
-                graphics.UnregisterMaterial(materialID);
-            }
-            resources = entities.Spawn(Components::NameComponent {.name = String64("HostExplosionResources")});
-            if (resources == Entity {})
-                return std::unexpected(COM::Error::InvalidArgument);
-            auto id    = std::to_string(resources.index) + "_" + std::to_string(resources.generation);
-            materialID = HashMaterialID("host_explosion_material_" + id);
-        }
-        if (!textureScope.MatchesDevice()) {
-            DropSharedGPU();
-            textureScope.Reset(*engine->Graphics());
-        }
-        auto textures   = Textures();
-        using Generator = std::vector<uint32_t> (*)(uint32_t);
-        const std::array<Generator, 6> generators {GenerateFireTexture,       GenerateSoilTexture,   GenerateShockwaveRingTexture,
-                                                   GenerateGroundRingTexture, GenerateCraterTexture, GenerateCraterNormalTexture};
-        for (size_t i = 0; i < textures.size(); ++i) {
-            if (*textures[i] != TextureID {})
-                continue;
-            uint32_t size   = (i == 2 || i == 3) ? 512 : 256;
-            auto     pixels = generators[i](size);
-            auto     built  = graphics.CreateTexture(
-                {size, size}, pixels, i != 5 ? TextureFormat::RGBA8_SRGB : TextureFormat::RGBA8_UNorm
-            );
-            if (!built.HasValue()) {
-                textureScope.Reset(*engine->Graphics());
-                for (auto* t: textures) {
-                    *t = TextureID {};
-                }
-                return std::unexpected(built.Error());
-            }
-            *textures[i] = textureScope.Track(built.Value());
-        }
-        if (!graphics.GetMaterial(materialID).HasValue()) {
-            MaterialConfig desc = MaterialConfig::Basic();
-            desc.roughness           = .94f;
-            desc.baseColor           = {.28f, .22f, .16f, 1};
-            const auto registered    = graphics.RegisterMaterial(materialID, desc);
-            if (!registered.HasValue())
-                return std::unexpected(registered.Error());
-        }
-
-        const auto cache = QueryCache(*engine);
-        if (cache) {
-            (void)cache->SyncDevice();
-        }
-        for (auto& crater: craters) {
-            if (auto* decal = entities.Get<Components::DecalComponent>(crater.entity)) {
-                decal->albedoMap = policy.s_CraterTexID;
-                decal->normalMap = policy.s_CraterNormalTexID;
-            }
-        }
-        for (auto& emitter: emitters) {
-            if (emitter.debris == Entity {}) {
-                continue;
-            }
-            auto* meshEmitter = entities.Get<Components::MeshParticleEmitterComponent>(emitter.debris);
-            if (meshEmitter == nullptr) {
-                continue;
-            }
-            meshEmitter->materialAsset = materialID;
-            // Entities backed by ISceneResourceCache already had their buffers
-            // patched by cache->SyncDevice(). Only fill un-cached fallback emitters.
-            if (!meshEmitter->buffers.Valid() && !entities.Get<AssetResourceBindingComponent>(emitter.debris)) {
-                auto fb = EnsureFallbackDebrisMesh();
-                if (!fb) {
-                    return std::unexpected(fb.error());
-                }
-                meshEmitter->buffers = *fb;
-            }
-        }
-        return {};
-    }
-
-    auto SpawnCrater(Component& exp) -> std::expected<void, COM::Error> {
-        auto  yaw      = Quat::FromAxisAngle(FVec3::UnitY(), RadF {Hash31(exp.origin) * 6.2831853f});
-        auto  base     = Quat::FromAxisAngle(FVec3::UnitX(), RadF {-std::numbers::pi_v<float> * .5f});
-        auto  rotation = (yaw * base).Normalized();
-        float radius = 3.4f * exp.scale, depth = 5 * exp.scale;
-        FVec3 scale {radius * 2, radius * 2, depth};
-        auto  world  = ComposeTransform(exp.origin, rotation, scale);
-        auto  entity = engine->Entities()->Spawn(
-            Components::NameComponent {.name = String64("HostArtilleryCrater")},
-            Components::TransformComponent {.position = exp.origin, .rotation = rotation, .scale = scale},
-            Components::WorldTransformComponent {.world = world, .previous = world},
-            Components::DecalComponent {.albedoMap = policy.s_CraterTexID, .normalMap = policy.s_CraterNormalTexID, .roughness = .96f, .metallic = 0},
-            CraterState {}
-        );
-        if (entity == Entity {})
-            return std::unexpected(COM::Error::InvalidArgument);
-        craters.push_back({entity, {.baseRadius = radius, .baseDepth = depth, .origin = exp.origin, .rotation = rotation}});
-        exp.craterSpawned = true;
-        return {};
-    }
-
-    void Release(Emitter& emitter) {
-        engine->Entities()->Despawn(emitter.debris);
-        engine->Entities()->Despawn(emitter.entity);
-    }
-};
-
-System::System(): _impl(std::make_unique<Impl>()) {
-}
-
-System::~System() {
-    if (_impl) {
-        _impl->DetachHooks();
-    }
-    Clear();
-}
-
-System::System(System&&) noexcept = default;
-
-auto System::operator=(System&& other) noexcept -> System& {
-    if (this != &other) {
-        if (_impl) {
-            _impl->DetachHooks();
-        }
-        Clear();
-        _impl = std::move(other._impl);
-    }
-    return *this;
-}
-
-auto System::Start(IEngine& engine) -> std::expected<void, COM::Error> {
-    if (!_impl)
-        _impl = std::make_unique<Impl>();
-    if (_impl->engine.Get() != &engine) {
-        _impl->DetachHooks();
-        Clear();
-        _impl->engine = COM::Ref<IEngine>(&engine);
-        _impl->AttachHooks();
-    }
-    return _impl->Ensure();
-}
-
-auto System::Spawn(const SpawnInfo& info) -> std::expected<Entity, COM::Error> {
-    if (!_impl || !_impl->engine || !std::isfinite(info.origin.x) || !std::isfinite(info.origin.y) || !std::isfinite(info.origin.z) ||
-        !std::isfinite(info.scale) || info.scale <= 0 || info.scale > 100 || (info.kind != Kind::StandardFireball && info.kind != Kind::ArtilleryMortar))
-        return std::unexpected(COM::Error::InvalidArgument);
-    if (auto ready = _impl->Ensure(); !ready)
-        return std::unexpected(ready.error());
-    Component exp {.type = info.kind, .origin = info.origin, .scale = info.scale, .duration = info.kind == Kind::ArtilleryMortar ? 3.5f : 2.5f};
-    if (info.kind == Kind::ArtilleryMortar)
-        Policy::InitArtilleryParticles(exp, _impl->rng);
-    else
-        Policy::InitStandardFireballParticles(exp, _impl->rng);
-    auto&  entities = *_impl->engine->Entities();
-    FVec3  position = info.origin + FVec3 {0, 1.8f * info.scale, 0};
-    auto   world    = CreateTranslation(position);
-    Entity root     = entities.Spawn(
-        Components::NameComponent {.name = String64("HostExplosion")}, Components::TransformComponent {.position = position},
-        Components::WorldTransformComponent {.world = world, .previous = world},
-        Components::LightComponent {
-            .type = LightType::Point, .color = {1, .48f, .09f}, .intensity = 2800 * info.scale * info.scale, .radius = 1.5f, .range = 60 * info.scale
-        },
-        EmitterState {
-            .fireParticles = uint32_t(exp.fireball.size()), .smokeParticles = uint32_t(exp.soilSmoke.size()), .shockwaves = uint32_t(exp.shockwaves.size())
-        }
+auto AcquireExplosionTextures(ITextureCache& textures) -> COM::Result<ExplosionTextures> {
+    const Extent2D extent {.width = kTexSize, .height = kTexSize};
+    const auto     smokePixels = BuildSmokePixels();
+    const auto     smoke       = textures.AcquireTexture(
+        COM::StringView(kSmokeTextureName), extent, smokePixels, TextureFormat::RGBA8_SRGB, MipMode::Single
     );
-    if (root == Entity {})
-        return std::unexpected(COM::Error::InvalidArgument);
-    Entity debris {};
-    if (info.kind == Kind::ArtilleryMortar) {
-        const auto  cache = QueryCache(*_impl->engine);
-        MeshBuffers debrisBuffers {};
-        AssetID     debrisKey {};
-        if (cache) {
-            const auto acquired = cache->AcquirePrimitive(kDebrisBoxRecipe);
-            if (!acquired.HasValue()) {
-                entities.Despawn(root);
-                return std::unexpected(acquired.Error());
-            }
-            debrisBuffers = acquired.Value().buffers;
-            debrisKey     = acquired.Value().key;
-        } else {
-            auto fb = _impl->EnsureFallbackDebrisMesh();
-            if (!fb) {
-                entities.Despawn(root);
-                return std::unexpected(fb.error());
-            }
-            debrisBuffers = *fb;
-        }
+    if (!smoke.HasValue()) return smoke.Error();
 
-        float scale = info.scale;
-        debris      = entities.Spawn(
-            Components::NameComponent {.name = String64("HostArtilleryDebris")}, Components::TransformComponent {.position = info.origin},
-            Components::HierarchyComponent {.parent = root},
+    const auto craterPixels = BuildCraterPixels();
+    const auto crater       = textures.AcquireTexture(
+        COM::StringView(kCraterTextureName), extent, craterPixels, TextureFormat::RGBA8_SRGB, MipMode::Single
+    );
+    if (!crater.HasValue()) {
+        textures.ReleaseTexture(smoke.Value());
+        return crater.Error();
+    }
+    return ExplosionTextures {.smoke = smoke.Value(), .crater = crater.Value()};
+}
+
+void ReleaseExplosionTextures(ITextureCache& textures, ExplosionTextures ids) noexcept {
+    if (ids.smoke.IsValid()) textures.ReleaseTexture(ids.smoke);
+    if (ids.crater.IsValid()) textures.ReleaseTexture(ids.crater);
+}
+
+auto SpawnExplosion(
+    IEngine& engine,
+    ISceneResourceCache& cache,
+    const ExplosionConfig& config
+) -> COM::Result<SpawnedExplosion> {
+    auto* entities = engine.Entities();
+    if (entities == nullptr) return COM::Error::InvalidArgument;
+    if (!IsFiniteVec(config.origin) || !IsFiniteVec(config.normal) ||
+        !std::isfinite(config.scale) || config.scale <= 0.0f ||
+        !std::isfinite(config.flashDuration) || config.flashDuration < 0.0f ||
+        !std::isfinite(config.smokeDuration) || config.smokeDuration < 0.0f ||
+        !std::isfinite(config.debrisDuration) || config.debrisDuration < 0.0f ||
+        !std::isfinite(config.craterDuration) || config.craterDuration < 0.0f) {
+        return COM::Error::InvalidArgument;
+    }
+    if (config.physicalDebrisCount > 0 && engine.Simulation() == nullptr) {
+        return COM::Error::InvalidArgument;
+    }
+
+    const FVec3 normal = config.normal.LengthSquared() > 1e-6f ? config.normal.Normalized() : FVec3 {0.0f, 1.0f, 0.0f};
+    const bool  heavy  = config.kind == ExplosionKind::Artillery;
+    const float s      = config.scale * (heavy ? 1.5f : 1.0f);
+
+    TextureID smokeTex  = config.textures.smoke;
+    TextureID craterTex = config.textures.crater;
+    if ((!smokeTex.IsValid() || !craterTex.IsValid()) && engine.Services() != nullptr) {
+        if (auto texCache = engine.Services()->Query<ITextureCache>()) {
+            if (!smokeTex.IsValid()) {
+                if (const auto found = texCache->Find(COM::StringView(kSmokeTextureName)); found.HasValue()) {
+                    smokeTex = found.Value();
+                }
+            }
+            if (!craterTex.IsValid()) {
+                if (const auto found = texCache->Find(COM::StringView(kCraterTextureName)); found.HasValue()) {
+                    craterTex = found.Value();
+                }
+            }
+        }
+    }
+
+    SpawnedExplosion out {};
+
+    // 1. Ephemeral flash point light with linear fade via TickLifespans.
+    if (config.flashDuration > 0.0f) {
+        const Components::TransformComponent tf {.position = config.origin + normal * (0.5f * s)};
+        const auto                           mat = tf.GetLocalMatrix();
+        out.flashLight                           = entities->Spawn(
+            tf,
+            Components::WorldTransformComponent {.world = mat, .previous = mat},
+            Components::LightComponent {
+                .type      = LightType::Point,
+                .color     = {1.0f, 0.74f, 0.36f},
+                .intensity = 45.0f * s,
+                .radius    = 0.4f * s,
+                .range     = 18.0f * s,
+            },
+            Components::LifespanComponent {
+                .remaining = config.flashDuration,
+                .total     = config.flashDuration,
+                .fadeLight = true,
+            }
+        );
+        if (out.flashLight == Entity {}) {
+            Rollback(*entities, out);
+            return COM::Error::AllocationFailed;
+        }
+    }
+
+    // 2. Fireball / rising smoke billboard particle emitter.
+    if (config.smokeDuration > 0.0f) {
+        Particles::Emitter emitter {};
+        emitter.gravity        = {0.0f, 2.2f * s, 0.0f};
+        emitter.drag           = 1.4f;
+        emitter.turbulence     = {1.2f, 0.8f, 1.2f};
+        emitter.turbulenceFreq = 0.6f;
+        emitter.spawnRadius    = 0.35f * s;
+        emitter.initVelMin     = {-3.5f * s, 1.5f * s, -3.5f * s};
+        emitter.initVelMax     = {3.5f * s, 6.5f * s, 3.5f * s};
+        emitter.lifetimeMin    = std::min(config.smokeDuration * 0.45f, 0.6f);
+        emitter.lifetimeMax    = config.smokeDuration;
+        emitter.startColor     = {1.0f, 0.52f, 0.14f, 0.92f};
+        emitter.endColor       = {0.14f, 0.14f, 0.14f, 0.0f};
+        emitter.startSize      = {0.55f * s, 0.55f * s};
+        emitter.endSize        = {2.2f * s, 2.2f * s};
+        emitter.spinSpeed      = 1.2f;
+        emitter.alignment      = ParticleAlignment::CameraBillboard;
+
+        const Components::TransformComponent tf {.position = config.origin + normal * (0.25f * s)};
+        const auto                           mat = tf.GetLocalMatrix();
+        out.smokeEmitter                         = entities->Spawn(
+            tf,
+            Components::WorldTransformComponent {.world = mat, .previous = mat},
+            Components::ParticleEmitterComponent {
+                .params         = emitter,
+                .textureAsset   = smokeTex,
+                .maxParticles   = heavy ? 256u : 128u,
+                .active         = true,
+                .attachToCamera = false,
+                .additive       = false,
+            },
+            Components::LifespanComponent {
+                .remaining = config.smokeDuration,
+                .total     = config.smokeDuration,
+                .fadeLight = false,
+            }
+        );
+        if (out.smokeEmitter == Entity {}) {
+            Rollback(*entities, out);
+            return COM::Error::AllocationFailed;
+        }
+    }
+
+    // 3. Cached primitive mesh-particle debris emitter, lease-bound to entity lifetime.
+    const PrimitiveRecipe debrisRecipe = PrimitiveRecipe::Box(
+        FVec3 {0.12f * s, 0.08f * s, 0.10f * s}, FVec4 {0.32f, 0.28f, 0.24f, 1.0f}
+    );
+    MaterialConfig debrisMaterial = MaterialConfig::Basic();
+    debrisMaterial.roughness      = 0.92f;
+    debrisMaterial.metallic       = 0.05f;
+
+    if (config.debrisDuration > 0.0f) {
+        const auto acquired = PrimitiveResources::Acquire(cache, debrisRecipe, debrisMaterial, false);
+        if (!acquired.HasValue()) {
+            Rollback(*entities, out);
+            return acquired.Error();
+        }
+        Particles::MeshEmitter meshParams {};
+        meshParams.gravity     = {0.0f, -14.0f, 0.0f};
+        meshParams.drag        = 0.15f;
+        meshParams.spawnRadius = 0.25f * s;
+        meshParams.initVelMin  = {-8.0f * s, 4.0f * s, -8.0f * s};
+        meshParams.initVelMax  = {8.0f * s, 14.0f * s, 8.0f * s};
+        meshParams.lifetimeMin = std::min(config.debrisDuration * 0.5f, 0.7f);
+        meshParams.lifetimeMax = config.debrisDuration;
+        meshParams.scaleMin    = 0.5f;
+        meshParams.scaleMax    = 1.25f;
+
+        const Components::TransformComponent tf {.position = config.origin + normal * (0.2f * s)};
+        const auto                           mat = tf.GetLocalMatrix();
+        out.debrisEmitter                        = entities->Spawn(
+            tf,
+            Components::WorldTransformComponent {.world = mat, .previous = mat},
             Components::MeshParticleEmitterComponent {
-                .buffers       = debrisBuffers,
-                .materialAsset = _impl->materialID,
-                .maxParticles  = 48,
+                .buffers       = acquired.Value().buffers,
+                .materialAsset = acquired.Value().material,
+                .maxParticles  = heavy ? 64u : 40u,
                 .active        = true,
-                .params        = {
-                    .gravity     = {0, -18 * scale, 0},
-                    .drag        = .32f,
-                    .spawnOrigin = info.origin,
-                    .initVelMin  = {-12 * scale, 6 * scale, -12 * scale},
-                    .lifetimeMin = 2,
-                    .initVelMax  = {12 * scale, 20 * scale, 12 * scale},
-                    .lifetimeMax = 3,
-                    .rotVelMin   = {-8, -8, -8},
-                    .scaleMin    = .09f * scale,
-                    .rotVelMax   = {8, 8, 8},
-                    .scaleMax    = .27f * scale,
-                    .startColor  = {.28f, .22f, .16f, 1},
-                    .endColor    = {.28f, .22f, .16f, 1}
-                }
+                .params        = meshParams,
+            },
+            Components::LifespanComponent {
+                .remaining = config.debrisDuration,
+                .total     = config.debrisDuration,
+                .fadeLight = false,
             }
         );
-        if (debris == Entity {}) {
-            if (cache && debrisKey.IsValid()) {
-                cache->ReleaseMesh(debrisKey);
+        if (out.debrisEmitter == Entity {} ||
+            !cache.BindEntity(out.debrisEmitter, acquired.Value().meshKey, acquired.Value().material).HasValue()) {
+            cache.ReleaseMesh(acquired.Value().meshKey);
+            cache.ReleaseMaterial(acquired.Value().material);
+            Rollback(*entities, out);
+            return COM::Error::AllocationFailed;
+        }
+    }
+
+    // 4. Optional colliding dynamic debris chunks via PrimitiveResources::Spawn.
+    const uint32_t chunkCount = std::min<uint32_t>(config.physicalDebrisCount, static_cast<uint32_t>(kMaxPhysicalDebris));
+    if (chunkCount > 0 && config.debrisDuration > 0.0f) {
+        const FVec3 helper  = std::abs(normal.y) < 0.9f ? FVec3 {0.0f, 1.0f, 0.0f} : FVec3 {1.0f, 0.0f, 0.0f};
+        const FVec3 right   = Cross(normal, helper).Normalized();
+        const FVec3 forward = Cross(normal, right).Normalized();
+        uint32_t    rng     = config.seed != 0 ? config.seed : 1u;
+
+        for (uint32_t i = 0; i < chunkCount; ++i) {
+            const float angle = (static_cast<float>(i) + NextUnit(rng)) * (6.2831853f / static_cast<float>(chunkCount));
+            const float speed = (5.0f + 7.0f * NextUnit(rng)) * s;
+            const float lift  = (0.45f + 0.55f * NextUnit(rng));
+            const FVec3 dir   = (right * std::cos(angle) + forward * std::sin(angle) + normal * lift).Normalized();
+            const Physics::Pose pose {
+                .position = (config.origin + normal * (0.35f * s) + dir * (0.25f * s)).Cast<double>(),
+            };
+            const Physics::DynamicMotion motion {.velocity = dir * speed};
+            const Entity chunk = PrimitiveResources::Spawn(
+                engine, cache, debrisRecipe, pose, debrisMaterial, SpawnBody::Dynamic, motion
+            );
+            if (chunk == Entity {}) {
+                Rollback(*entities, out);
+                return COM::Error::AllocationFailed;
             }
-            entities.Despawn(root);
-            return std::unexpected(COM::Error::InvalidArgument);
-        }
-        if (cache && debrisKey.IsValid()) {
-            if (entities.Attach(debris, AssetResourceBindingComponent {.meshKey = debrisKey}) == nullptr) {
-                cache->ReleaseMesh(debrisKey);
-                entities.Despawn(debris);
-                entities.Despawn(root);
-                return std::unexpected(COM::Error::AllocationFailed);
+            out.physicalDebris[out.physicalDebrisCount++] = chunk;
+            if (entities->Attach(
+                    chunk,
+                    Components::LifespanComponent {
+                        .remaining = config.debrisDuration,
+                        .total     = config.debrisDuration,
+                        .fadeLight = false,
+                    }
+                ) == nullptr) {
+                Rollback(*entities, out);
+                return COM::Error::AllocationFailed;
             }
         }
     }
-    _impl->emitters.push_back({root, debris, std::move(exp)});
-    auto* audio = _impl->engine->Audio();
-    audio->PostEvent(
-        {.type       = AudioEventType::NoiseBurst3D,
-         .position   = info.origin,
-         .volume     = 1,
-         .param1     = 60,
-         .param2     = 3.5f,
-         .duration   = .85f,
-         .filterType = AudioFilterType::LowPass,
-         .noiseType  = AudioNoiseType::Brownian}
-    );
-    audio->PostEvent(
-        {.type     = AudioEventType::ToneSweep3D,
-         .position = info.origin,
-         .volume   = .85f,
-         .param1   = 150,
-         .param2   = 30,
-         .duration = .45f,
-         .waveType = AudioWaveformType::Sawtooth}
-    );
-    audio->PostEvent(
-        {.type       = AudioEventType::NoiseBurst3D,
-         .position   = info.origin,
-         .volume     = .65f,
-         .param1     = 320,
-         .param2     = 1.4f,
-         .duration   = .3f,
-         .filterType = AudioFilterType::BandPass,
-         .noiseType  = AudioNoiseType::Pink}
-    );
-    return root;
-}
 
-auto System::BeforeRender(IEngine& engine, float dt) -> std::expected<void, COM::Error> {
-    if (!_impl || _impl->engine.Get() != &engine || !std::isfinite(dt) || dt < 0 || dt > 60)
-        return std::unexpected(COM::Error::InvalidArgument);
-    auto& entities = *engine.Entities();
-    // IEntityLifecycle releases entries on ClearScene() and ProcessPending();
-    // also honor deferred Despawn() calls made right before BeforeRender().
-    std::erase_if(_impl->emitters, [&](Impl::Emitter& emitter) {
-        if (entities.Get<Components::PendingDestroy>(emitter.entity) == nullptr)
-            return false;
-        _impl->Release(emitter);
-        return true;
-    });
-    std::erase_if(_impl->craters, [&](const Impl::Crater& crater) {
-        return entities.Get<Components::PendingDestroy>(crater.entity) != nullptr;
-    });
-    if (_impl->emitters.empty() && _impl->craters.empty())
-        return {};
-    if (auto ready = _impl->Ensure(); !ready)
-        return ready;
-    for (auto it = _impl->emitters.begin(); it != _impl->emitters.end();) {
-        auto& exp = it->particles;
-        exp.age += dt;
-        if (exp.age > exp.duration) {
-            _impl->Release(*it);
-            it = _impl->emitters.erase(it);
-            continue;
+    // 5. Auto-despawning crater decal oriented along the surface normal (+Z projects).
+    if (config.spawnCrater && config.craterDuration > 0.0f) {
+        const Physics::Pose decalPose {
+            .position = config.origin.Cast<double>(),
+            .rotation = FromTo(FVec3 {0.0f, 0.0f, 1.0f}, normal),
+            .scale    = FVec3 {2.4f * s, 2.4f * s, 0.6f * s},
+        };
+        out.crater = PrimitiveResources::SpawnDecal(
+            engine,
+            Components::DecalComponent {
+                .albedoMap = craterTex,
+                .normalMap = {},
+                .roughness = 0.95f,
+                .metallic  = 0.0f,
+            },
+            decalPose,
+            config.craterDuration
+        );
+        if (out.crater == Entity {}) {
+            Rollback(*entities, out);
+            return COM::Error::AllocationFailed;
         }
-        if (auto* light = entities.Get<Components::LightComponent>(it->entity)) {
-            float flash      = std::exp(-exp.age * 5.5f);
-            light->intensity = flash < .002f ? 0 : flash * (.92f + Hash31(exp.origin * exp.age) * .16f) * 2800 * exp.scale * exp.scale;
-            light->color     = {1, .48f * flash + .1f, .09f * flash};
+    }
+
+    // 6. One-shot 3D audio event.
+    if (config.postAudio) {
+        if (auto* audio = engine.Audio()) {
+            audio->PostEvent(AudioEvent {
+                .type     = AudioEventType::OneShot3D,
+                .clip     = kExplosionClip,
+                .position = config.origin,
+                .volume   = heavy ? 1.0f : 0.85f,
+            });
         }
-        if (!exp.craterSpawned && exp.age >= .2f && exp.type == Kind::ArtilleryMortar)
-            if (auto spawned = _impl->SpawnCrater(exp); !spawned)
-                return spawned;
-        Policy::UpdateGroup(exp.fireball, dt, false);
-        Policy::UpdateGroup(exp.soilSmoke, dt, true);
-        Sink sink {*engine.Debug()};
-        _impl->policy.RenderBatchGPU(sink, exp);
-        if (auto* state = entities.Get<EmitterState>(it->entity))
-            state->age = exp.age;
-        ++it;
     }
-    for (auto it = _impl->craters.begin(); it != _impl->craters.end();) {
-        auto& crater = it->info;
-        crater.age += dt;
-        if (crater.age >= crater.lifetime) {
-            entities.Despawn(it->entity);
-            it = _impl->craters.erase(it);
-            continue;
-        }
-        if (auto* state = entities.Get<CraterState>(it->entity))
-            state->age = crater.age;
-        if (crater.age >= crater.lifetime - crater.fadeDuration) {
-            float ease = std::pow(std::max(0.f, crater.lifetime - crater.age) / crater.fadeDuration, .75f);
-            FVec3 scale {crater.baseRadius * 2 * ease, crater.baseRadius * 2 * ease, crater.baseDepth * ease};
-            if (auto* transform = entities.Get<Components::TransformComponent>(it->entity))
-                transform->scale = scale;
-            if (auto* world = entities.Get<Components::WorldTransformComponent>(it->entity))
-                world->world = ComposeTransform(crater.origin, crater.rotation, scale);
-        }
-        ++it;
-    }
-    return {};
+
+    return out;
 }
 
-void System::Remove(Entity entity) {
-    if (!_impl || !_impl->engine)
-        return;
-    std::erase_if(_impl->emitters, [&](auto& emitter) {
-        if (emitter.entity != entity)
-            return false;
-        _impl->Release(emitter);
-        return true;
-    });
-    std::erase_if(_impl->craters, [&](auto& crater) {
-        if (crater.entity != entity)
-            return false;
-        _impl->engine->Entities()->Despawn(entity);
-        return true;
-    });
-}
-
-void System::Clear() {
-    if (!_impl || !_impl->engine)
-        return;
-    for (auto& emitter: _impl->emitters)
-        _impl->Release(emitter);
-    for (auto& crater: _impl->craters)
-        _impl->engine->Entities()->Despawn(crater.entity);
-    _impl->emitters.clear();
-    _impl->craters.clear();
-    _impl->engine->Entities()->Despawn(_impl->resources);
-    _impl->resources = Entity {};
-    if (_impl->materialID.IsValid()) {
-        _impl->engine->Graphics()->UnregisterMaterial(_impl->materialID);
-        _impl->materialID = MaterialID {};
-    }
-    _impl->DropSharedGPU();
-}
-
-void System::Stop(IEngine&) {
-    if (_impl) {
-        _impl->DetachHooks();
-    }
-    Clear();
-    if (_impl)
-        _impl->engine = {};
-}
-
-auto System::Size() const noexcept -> size_t {
-    return _impl ? _impl->emitters.size() : 0;
-}
-
-auto System::CraterCount() const noexcept -> size_t {
-    return _impl ? _impl->craters.size() : 0;
-}
-} // namespace ZHLN::Explosion
+} // namespace ZHLN::VFX

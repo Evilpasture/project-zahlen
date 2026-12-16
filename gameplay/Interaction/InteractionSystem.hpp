@@ -6,7 +6,6 @@
 #include "InteractionComponents.hpp"
 
 #include <Zahlen/Common.h>
-#include <Zahlen/ECS/ScopedSystem.hpp>
 #include <Zahlen/ECS/Systems.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Input/ActionValues.hpp>
@@ -106,15 +105,11 @@ ZHLN_STATIC_API void Step(IEngine& engine, float dt, bool& wasUseDown);
 struct Layer {
     auto Start(IEngine& engine) -> COM::Result<void>;
     void Tick(IEngine& engine, float dt) { Step(engine, dt, _wasUseDown); }
-    void Stop(IEngine&) noexcept { Reset(); }
-    // For COM plugins whose OnStop may be called with a null engine pointer:
-    // the guards must still be reset while the callback code is mapped.
-    void Reset() noexcept;
+    void Stop(IEngine& engine) noexcept { Stop(&engine); }
+    void Stop(IEngine* engine) noexcept;
 
   private:
-    bool         _wasUseDown   = false;
-    ScopedSystem _doorSystem   {};
-    ScopedSystem _buttonSystem {};
+    bool _wasUseDown = false;
 };
 
 } // namespace ZHLN::Interaction

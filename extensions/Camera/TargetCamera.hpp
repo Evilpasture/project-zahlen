@@ -3,7 +3,6 @@
 
 #pragma once
 
-#include <Zahlen/ECS/ScopedSystem.hpp>
 #include <Zahlen/ECS/Systems.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
@@ -55,7 +54,6 @@ struct Layer {
     void Stop(IEngine&) noexcept;
 
   private:
-    ScopedSystem _updateSystem {};
-    Entity       _seededMainCamera {};
+    Entity _seededMainCamera {};
 };
 } // namespace ZHLN::CameraRig

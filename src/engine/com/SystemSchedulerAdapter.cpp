@@ -126,10 +126,12 @@ struct BoundAccess {
 
 struct SystemSchedulerAdapter::ScheduledNode {
     uint64_t                       token             = 0;
+    uint64_t                       ownerTag          = 0;
     System::Stage                    stage             = System::Stage::Update;
     System::Callback               run               = nullptr;
     void*                          userdata          = nullptr;
     System::ResetCallback          reset             = nullptr;
+    System::DestroyCallback        destroy           = nullptr;
     bool                           usesCommandBuffer = false;
     bool                           usesSimulation    = false;
     IEventBus*                     events            = nullptr;
@@ -141,6 +143,12 @@ struct SystemSchedulerAdapter::ScheduledNode {
     std::vector<BoundAccess>       accesses {};
     std::vector<ComponentSlice>    slices {};
     Ref<NodeCommandBufferAdapter>  cmdAdapter {};
+
+    ~ScheduledNode() noexcept {
+        if (destroy != nullptr) {
+            destroy(userdata);
+        }
+    }
 
     static void Reset(void* userdata) noexcept {
         auto* scheduled = static_cast<ScheduledNode*>(userdata);
@@ -425,6 +433,7 @@ Result<uint64_t, System::Error> SystemSchedulerAdapter::RegisterSystem(const Cha
 
     const uint64_t token     = _nextToken++;
     node->token              = token;
+    node->ownerTag           = desc.ownerTag;
     node->stage              = desc.stage;
     node->run                = desc.run;
     node->userdata           = desc.userdata;
@@ -469,36 +478,63 @@ Result<uint64_t, System::Error> SystemSchedulerAdapter::RegisterSystem(const Cha
         return MapDynamicStatus(addStatus);
     }
 
+    // Transfer userdata cleanup ownership only after the graph accepts the node.
+    node->destroy = desc.destroy;
     _nodes.push_back(std::move(node));
     _mutex.unlock();
     return token;
 }
 
-bool SystemSchedulerAdapter::UnregisterSystem(uint64_t token) noexcept {
+void SystemSchedulerAdapter::UnregisterSystem(uint64_t token) noexcept {
     if (token == 0) {
-        return false;
+        return;
     }
     std::unique_ptr<ScheduledNode> removed;
     _mutex.lock();
     if (_engine == nullptr) {
         _mutex.unlock();
-        return false;
+        return;
     }
     for (auto it = _nodes.begin(); it != _nodes.end(); ++it) {
         if ((*it)->token == token) {
             ECS::SystemGraphCore* graph = GraphFor(*_engine, (*it)->stage);
             if (graph == nullptr || !graph->RemoveDynamicSystem(token)) {
                 _mutex.unlock();
-                return false;
+                return;
             }
             removed = std::move(*it);
             _nodes.erase(it);
             _mutex.unlock();
-            return true;
+            return;
         }
     }
     _mutex.unlock();
-    return false;
+}
+
+void SystemSchedulerAdapter::UnregisterSystemsByOwner(uint64_t ownerTag) noexcept {
+    if (ownerTag == 0) {
+        return;
+    }
+    std::vector<std::unique_ptr<ScheduledNode>> removed;
+    _mutex.lock();
+    if (_engine == nullptr) {
+        _mutex.unlock();
+        return;
+    }
+    for (size_t i = _nodes.size(); i > 0; --i) {
+        auto& node = _nodes[i - 1];
+        if (node->ownerTag != ownerTag) {
+            continue;
+        }
+        ECS::SystemGraphCore* graph = GraphFor(*_engine, node->stage);
+        if (graph != nullptr) {
+            (void)graph->RemoveDynamicSystem(node->token);
+        }
+        removed.push_back(std::move(node));
+        _nodes.erase(_nodes.begin() + static_cast<std::ptrdiff_t>(i - 1));
+    }
+    _mutex.unlock();
+    // `removed` destroys (and invokes destroy callbacks) outside `_mutex`.
 }
 
 bool SystemSchedulerAdapter::SetSystemEnabled(uint64_t token, bool enabled) noexcept {

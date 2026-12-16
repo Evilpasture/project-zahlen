@@ -12,9 +12,10 @@
 #   usage: scripts/package-toolchain.sh <out-dir> [build-dir]
 #
 # Layout it writes:
-#   <out>/packages/  the 35 zahlen-<component>-<id>.tar.gz archives, SHA256SUMS,
-#                    SHA256SUMS.ed25519, index.json(+.ed25519), the public key,
-#                    toolchain.json  <- this directory is what `zpkg install`
+#   <out>/packages/  one zahlen-<component>-<id>.tar.gz archive per configured
+#                    component, SHA256SUMS, SHA256SUMS.ed25519,
+#                    index.json(+.ed25519), the public key, toolchain.json
+#                    <- this directory is what `zpkg install`
 #                    is pointed at, and it must contain nothing but packages:
 #                    zpkg's indexer claims every zahlen-*.tar.gz it sees.
 #   <out>/tools/     zpkg binary, debug symbols, KEY-FINGERPRINT.txt,
@@ -44,31 +45,70 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "${root}"
 
 metadata="${build}/toolchain/toolchain.json"
+manifests_dir="${build}/toolchain/manifests"
 [ -f "${metadata}" ] || {
     echo "error: ${metadata} is missing; configure and build the tree first" >&2
     exit 1
 }
-# Read the id back from CMake instead of reconstructing it: it is derived from
-# the ABI hash, and a shell copy of that derivation is exactly how artifact
-# names drift from their contents.
-id=$(sed -n 's/.*"id":"\([^"]*\)".*/\1/p' "${metadata}")
-test -n "${id}" || {
-    echo "error: ${metadata} has no id" >&2
+[ -d "${manifests_dir}" ] || {
+    echo "error: ${manifests_dir} is missing; configure with -DZHLN_INSTALL_TOOLCHAIN_PACKAGES=ON" >&2
     exit 1
 }
+# Read the toolchain id and configured component list from CMake's generated
+# metadata instead of repeating them in shell.
+id=$(python3 - "${metadata}" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as fh:
+    data = json.load(fh)
+value = data.get("id", "")
+if not isinstance(value, str) or not value:
+    sys.exit(f"error: {sys.argv[1]} has no non-empty 'id' field")
+print(value)
+PY
+)
 
 pkgs="${out}/packages"
 tools="${out}/tools"
 rm -rf "${pkgs}" "${tools}"
 mkdir -p "${pkgs}" "${tools}"
 
-# One package per install component. The list is the set of components that
-# carry an installed export; a component that does not exist is a hard error,
-# because a silently missing package is a release that cannot install.
-components=(Engine FileSystem CommandLine Image Signal Screenshot HostRunner Application
-    Netpbm UI UISchema Meshlet Assets Scene Serialization GLTF BSP Fonts Lua Widgets Benchmark
-    BenchmarkViewer Scripting Console Editor Terrain VFX FreeCam Camera CharacterController
-    AnimationControls Animation AssetCooking Cooker)
+# One package per manifest emitted by cmake/Toolchains.cmake.
+manifest_rows=$(python3 - "${manifests_dir}" "${id}" <<'PY'
+import json, pathlib, sys
+manifests_dir = pathlib.Path(sys.argv[1])
+expected_id = sys.argv[2]
+paths = sorted(manifests_dir.glob("*.json"))
+if not paths:
+    sys.exit(f"error: no component manifests found in {manifests_dir}")
+seen_pkgs = set()
+seen_comps = set()
+rows = []
+for path in paths:
+    with path.open(encoding="utf-8") as fh:
+        data = json.load(fh)
+    pkg = data.get("package", "")
+    comp = data.get("component", "")
+    tc = data.get("toolchain", "")
+    if not isinstance(pkg, str) or not pkg or not isinstance(comp, str) or not comp:
+        sys.exit(f"error: {path} must define non-empty 'package' and 'component' strings")
+    if tc != expected_id:
+        sys.exit(f"error: {path} targets toolchain '{tc}', expected '{expected_id}'")
+    if pkg in seen_pkgs or comp in seen_comps:
+        sys.exit(f"error: duplicate package/component '{pkg}'/'{comp}' in {path}")
+    seen_pkgs.add(pkg)
+    seen_comps.add(comp)
+    rows.append((comp, pkg))
+for comp, pkg in sorted(rows, key=lambda item: item[1]):
+    print(f"{comp}\t{pkg}")
+PY
+)
+components=()
+packages=()
+while IFS=$'\t' read -r component package; do
+    [ -n "${component}" ] || continue
+    components+=("${component}")
+    packages+=("${package}")
+done <<< "${manifest_rows}"
 
 # ---------------------------------------------------------------------------
 # Debug information does not ship in the packages.
@@ -108,13 +148,20 @@ strip_debug() { # $1 = staged install tree
 }
 
 printf 'toolchain: %s\npackaging %d components into %s\n' "${id}" "${#components[@]}" "${pkgs}"
-for component in "${components[@]}"; do
+for i in "${!components[@]}"; do
+    component=${components[i]}
+    package=${packages[i]}
     stage=$(mktemp -d)
     DESTDIR="${stage}" cmake --install "${build}" --prefix /usr --component "Zahlen${component}"
+    [ -d "${stage}/usr" ] || {
+        echo "error: component Zahlen${component} installed nothing under /usr" >&2
+        rm -rf "${stage}"
+        exit 1
+    }
     if [ "${ZHLN_SHIP_DEBUG:-0}" != "1" ]; then
         strip_debug "${stage}"
     fi
-    archive="${pkgs}/zahlen-${component,,}-${id}.tar.gz"
+    archive="${pkgs}/${package}-${id}.tar.gz"
     tar -C "${stage}" -czf "${archive}" usr
     # Every archive must identify its toolchain wherever it ends up on disk.
     # grep reads every line on purpose: with `set -o pipefail`, `grep -q` exits as

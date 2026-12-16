@@ -9,7 +9,6 @@
 #include "render/pipelines/UIPipeline.hpp"
 #include "vulkan/diagnostics/GpuProfiler.hpp"
 #include <ShaderBindings.hpp>
-#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Core/BatchResult.hpp>
 #include <Zahlen/Log.hpp>
@@ -633,10 +632,15 @@ auto RenderContext::ReleaseTarget(const PresentationTarget& target) noexcept -> 
 }
 
 auto RenderContext::CreateRenderTexture(Extent2D extent, TextureFormat format) -> std::expected<TextureID, ErrorCode> {
-    return _impl->CreateRenderTexture(extent, format);
+    auto created = _impl->CreateRenderTexture(extent, format);
+    if (created && created->IsValid()) {
+        _impl->virtualResources.RecordRenderTexture(*created, extent, format);
+    }
+    return created;
 }
 
 void RenderContext::DestroyRenderTexture(TextureID handle) noexcept {
+    _impl->virtualResources.EraseTexture(handle);
     _impl->DestroyRenderTexture(handle);
 }
 

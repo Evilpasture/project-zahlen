@@ -4,7 +4,6 @@
 #include "AssetUpload.hpp"
 #include "BSPMaterial.hpp"
 #include "BSPPreparation.hpp"
-#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Physics/PhysicsIDs.hpp>
@@ -243,7 +242,7 @@ auto UploadAsset(
         parts.push_back(
             PrefabPartInfo {
                 .name            = String64(part.materialName.c_str()),
-                .meshAsset       = assets.AssetHash(std::string_view(key)),
+                .meshKey         = assets.AssetHash(std::string_view(key)),
                 .materialAsset   = material.Value(),
                 .mesh            = mesh.Value(),
                 .nodeIndex       = 0,

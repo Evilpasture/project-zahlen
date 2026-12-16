@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "PakFormat.hpp"
-#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Core/Hash.hpp>
 #include <FileSystem/PakWriter.hpp>
 #include <cstring>
 #include <vector>
@@ -21,7 +21,7 @@ auto BuildPak(std::span<const PakFile> files) -> std::vector<std::byte> {
         payload.insert(payload.end(), padding, std::byte {0});
 
         PakEntry entry {};
-        entry.pathHash         = HashAssetPath(file.virtualPath);
+        entry.pathHash         = Hash64(file.virtualPath);
         entry.offset           = sizeof(PakHeader) + static_cast<uint64_t>(payload.size());
         entry.compressedSize   = static_cast<uint64_t>(file.data.size());
         entry.uncompressedSize = static_cast<uint64_t>(file.data.size());

@@ -72,8 +72,7 @@ struct EngineImpl {
 
     // Host-owned custom draw hooks, keyed by stable window identity.
     ZHLN::HashMap<WindowID, Engine::WindowDrawCallback> windowDrawCallbacks;
-    std::vector<Engine::DeviceLostCallback> deviceLostCallbacks;
-    uint64_t                                deviceGeneration = 0;
+    uint64_t                                            deviceGeneration = 0;
 
     // Core frame timeline built once at startup.
     FramePlan framePlan;
@@ -189,10 +188,15 @@ Engine::Engine(): _impl(nullptr) {
 }
 
 auto Engine::HandleDeviceLost(const bool drainDevice) noexcept -> std::expected<void, ErrorCode> {
-    // Dropping the old RenderContext retires emitter buffers in Destroy(); the
-    // replacement renderer is created after that. Component authoring data survives.
-    auto& reg = _impl->world->GetRegistry();
+    // Transient compute-skinning scratch buffers are recreated lazily by
+    // RenderSystem on the next frame; destroy them before extraction so they do
+    // not linger in the virtual resource table.
+    auto&      reg       = _impl->world->GetRegistry();
+    const bool hasRender = _impl->kernel->HasRenderContext();
     for (auto& skeleton: reg.GetRawArray<Components::SkeletalMeshComponent>()) {
+        if (hasRender && skeleton.skinnedScratch != BufferID {}) {
+            _impl->kernel->GetRenderContext().DestroyBuffer(skeleton.skinnedScratch);
+        }
         skeleton.skinnedScratch     = BufferID {};
         skeleton.scratchVertexCount = 0;
     }
@@ -217,15 +221,9 @@ auto Engine::HandleDeviceLost(const bool drainDevice) noexcept -> std::expected<
             .cameraHistory = _impl->world->CameraHistoryForServices(),
         });
     }
-    // Recovery is uniform: nothing procedural is rebuilt here because nothing
-    // procedural exists. Every GPU handle a component holds was invalidated
-    // before the old renderer died, and each subsystem that owns one re-uploads
-    // it through this callback list on DeviceGeneration() change.
-    for (const auto& callback: _impl->deviceLostCallbacks) {
-        if (callback) {
-            callback(*this);
-        }
-    }
+    // Live virtualized GPU handles, morph/joint palettes, settings, viewport,
+    // and environment radiance were already restored inside HandleDeviceLost,
+    // so callers keep their existing IDs without device-lost callbacks.
     return {};
 }
 
@@ -505,6 +503,7 @@ void Engine::ProcessPendingDestroy() {
 void Engine::ReleaseSceneContents() {
     SceneCleanupSystem::ClearAll(*this, Registry());
     _impl->poseUploads.Clear();
+    _impl->sceneData.Clear();
     // Queued destroys and any surviving bodies retain their own shapes.
     Physics().ClearMeshShapeCache();
     ClearVisibilityLists();
@@ -587,16 +586,6 @@ void Engine::SetWindowDrawCallback(WindowID window, WindowDrawCallback callback)
     } else {
         _impl->windowDrawCallbacks.Erase(window);
     }
-}
-
-void Engine::AddDeviceLostCallback(DeviceLostCallback callback) {
-    if (callback) {
-        _impl->deviceLostCallbacks.push_back(std::move(callback));
-    }
-}
-
-auto Engine::DeviceLostCallbackCount() const noexcept -> size_t {
-    return _impl->deviceLostCallbacks.size();
 }
 
 auto Engine::DeviceGeneration() const noexcept -> uint64_t {
@@ -715,7 +704,10 @@ auto Engine::FinishFrame() -> std::expected<void, ErrorCode> {
     _impl->frameStage = Stage::Rendering;
     auto& bus         = _impl->world->GetEventBus();
     bus.SetSwapBlocked(true);
-    ZHLN::defer unlockSwap([&]() noexcept { bus.SetSwapBlocked(false); });
+    ZHLN::defer unlockSwap([&]() noexcept {
+        _impl->sceneData.Clear();
+        bus.SetSwapBlocked(false);
+    });
     auto& ctx         = _impl->activeFrameContext;
     const auto executed =
         ExecuteFrameRange(*this, _impl->activeFramePlan, _impl->frameBoundary, _impl->activeFramePlan.Count(), _impl->activeFrameDt, ctx);
@@ -731,6 +723,7 @@ auto Engine::CancelFrame() -> std::expected<void, ErrorCode> {
     // Simulation is consumed, but no image will be presented. Preserve the
     // last presented transform/camera history for the next rendered frame.
     _impl->poseUploads.Clear(); // consumed simulation must not retain unpublished palettes
+    _impl->sceneData.Clear();
     _impl->frameStage = Stage::Idle;
     ++_impl->frameCounter;
     return {};

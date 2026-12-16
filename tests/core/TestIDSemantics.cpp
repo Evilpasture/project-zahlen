@@ -3,10 +3,8 @@
 
 #include "TestsFramework.hpp"
 #include <Animation/AnimationID.hpp>
-#include <Terrain/TerrainComponents.hpp>
 #include <Zahlen/Audio/AudioTypes.hpp>
 #include <Zahlen/Core/Array.hpp>
-#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Physics/PhysicsIDs.hpp>
 #include <Zahlen/Core/COM/Types.hpp>
@@ -14,6 +12,7 @@
 #include <Zahlen/Core/HashMap.hpp>
 #include <Zahlen/Core/ResourceID.hpp>
 #include <Zahlen/ECS/Entity.hpp>
+#include <Zahlen/Input/Input.hpp>
 #include <FileSystem/FileWatcher.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Physics/PhysicsIDs.hpp>
@@ -35,7 +34,7 @@ consteval bool CheckABISafeIDLayout(std::size_t expectedSize) {
            std::is_trivially_copyable_v<ID>;
 }
 
-static_assert(CheckABISafeIDLayout<ZHLN::AssetID>(8));
+static_assert(CheckABISafeIDLayout<ZHLN::AudioClipID>(8));
 static_assert(CheckABISafeIDLayout<ZHLN::MaterialID>(8));
 static_assert(CheckABISafeIDLayout<ZHLN::Physics::CollisionShapeID>(8));
 static_assert(CheckABISafeIDLayout<ZHLN::WindowID>(8));
@@ -52,7 +51,6 @@ static_assert(CheckABISafeIDLayout<ZHLN::Physics::CharacterID>(8));
 static_assert(CheckABISafeIDLayout<ZHLN::Physics::ConstraintID>(8));
 static_assert(CheckABISafeIDLayout<ZHLN::Physics::HingeConstraintID>(8));
 static_assert(CheckABISafeIDLayout<ZHLN::FS::FileWatchID>(8));
-static_assert(CheckABISafeIDLayout<ZHLN::Terrain::TerrainID>(8));
 static_assert(CheckABISafeIDLayout<ZHLN::AnimationID>(4));
 
 template <typename ID>
@@ -123,7 +121,7 @@ void VerifyContainersAndMaps(const ID& idA, const ID& idB) {
 struct IDSemanticsTestSuite {
     struct Tests {
         std::expected<void, ZHLN::Test::TestFailure> default_init_and_sentinels_across_all_id_families() {
-            VerifyDefaultInvalidAndValid(ZHLN::AssetID {42});
+            VerifyDefaultInvalidAndValid(ZHLN::AudioClipID {42});
             VerifyDefaultInvalidAndValid(ZHLN::MaterialID {7});
             VerifyDefaultInvalidAndValid(ZHLN::Physics::CollisionShapeID {9});
             VerifyDefaultInvalidAndValid(ZHLN::WindowID::Primary);
@@ -133,38 +131,44 @@ struct IDSemanticsTestSuite {
             VerifyDefaultInvalidAndValid(ZHLN::VoiceID {1});
             VerifyDefaultInvalidAndValid(ZHLN::AudioBusID {ZHLN::AudioBus::Master});
             VerifyDefaultInvalidAndValid(ZHLN::AudioBusID {ZHLN::AudioBus::SFX});
-            VerifyDefaultInvalidAndValid(ZHLN::Physics::RagdollID {0});
+            VerifyDefaultInvalidAndValid(ZHLN::Physics::RagdollID {1});
             // Entity is a primary key, not a pointer: no IsValid() and no
-            // operator bool(); the null key is just the default key, and
-            // liveness is a world query (IEntities::IsAlive).
+            // operator bool(); the null key is the universal zero key ({0, 0}),
+            // and liveness is a world query (IEntities::IsAlive).
             {
                 constexpr ZHLN::Entity nullKey {};
                 ZHLN::Test::ExpectEq(nullKey, ZHLN::Entity {});
-                ZHLN::Test::ExpectNe(ZHLN::Entity {0, 0}, nullKey);
+                ZHLN::Test::ExpectEq(nullKey.Pack(), uint64_t {0});
+                ZHLN::Test::ExpectNe(ZHLN::Entity {0, 1}, nullKey);
                 ZHLN::Test::ExpectEq(ZHLN::Entity::Unpack(ZHLN::Entity {3, 7}.Pack()), ZHLN::Entity {3, 7});
             }
-            VerifyDefaultInvalidAndValid(ZHLN::Physics::BodyID {0, 0});
-            VerifyDefaultInvalidAndValid(ZHLN::Physics::DynamicBodyID {0, 0});
+            VerifyDefaultInvalidAndValid(ZHLN::Physics::BodyID {0, 1});
+            VerifyDefaultInvalidAndValid(ZHLN::Physics::DynamicBodyID {0, 1});
             VerifyDefaultInvalidAndValid(ZHLN::Physics::CharacterID {3, 1});
-            VerifyDefaultInvalidAndValid(ZHLN::Physics::ConstraintID {0, 0});
+            VerifyDefaultInvalidAndValid(ZHLN::Physics::ConstraintID {0, 1});
             VerifyDefaultInvalidAndValid(ZHLN::Physics::HingeConstraintID {2, 1});
             VerifyDefaultInvalidAndValid(ZHLN::FS::FileWatchID {1});
-            VerifyDefaultInvalidAndValid(ZHLN::Terrain::TerrainID {1});
-            VerifyDefaultInvalidAndValid(ZHLN::AnimationID {0});
+            VerifyDefaultInvalidAndValid(ZHLN::AnimationID {1});
 
-            // Verify non-zero sentinel representations explicitly.
-            ZHLN::Test::ExpectEq(ZHLN::Physics::RagdollID {}.raw, UINT64_MAX);
-            ZHLN::Test::ExpectEq(ZHLN::AudioBusID {}.index, uint8_t {0xFFu});
-            ZHLN::Test::ExpectEq(ZHLN::Entity {}.index, UINT32_MAX);
-            ZHLN::Test::ExpectEq(ZHLN::Entity {}.generation, UINT32_MAX);
-            ZHLN::Test::ExpectEq(ZHLN::Physics::BodyID {}.index, UINT32_MAX);
-            ZHLN::Test::ExpectEq(ZHLN::Physics::BodyID {}.generation, UINT32_MAX);
-            ZHLN::Test::ExpectEq(ZHLN::Physics::ConstraintID {}.index, UINT32_MAX);
-            ZHLN::Test::ExpectEq(ZHLN::Physics::ConstraintID {}.generation, UINT32_MAX);
-            ZHLN::Test::ExpectEq(ZHLN::AnimationID {}.id, UINT32_MAX);
+            // Universal zero sentinel across every handle and ID family.
+            ZHLN::Test::ExpectEq(ZHLN::Physics::RagdollID {}, ZHLN::Physics::RagdollID {0});
+            ZHLN::Test::ExpectEq(std::format("{}", ZHLN::Physics::RagdollID {}), std::string_view {"0"});
+            ZHLN::Test::ExpectEq(ZHLN::AudioBusID {}.value, uint8_t {0});
+            ZHLN::Test::ExpectEq(ZHLN::Entity {}.index, uint32_t {0});
+            ZHLN::Test::ExpectEq(ZHLN::Entity {}.generation, uint32_t {0});
+            ZHLN::Test::ExpectEq(ZHLN::Physics::BodyID {}.index, uint32_t {0});
+            ZHLN::Test::ExpectEq(ZHLN::Physics::BodyID {}.generation, uint32_t {0});
+            ZHLN::Test::ExpectEq(ZHLN::Physics::ConstraintID {}.index, uint32_t {0});
+            ZHLN::Test::ExpectEq(ZHLN::Physics::ConstraintID {}.generation, uint32_t {0});
+            ZHLN::Test::ExpectEq(ZHLN::AnimationID {}.id, uint32_t {0});
+            ZHLN::Test::ExpectEq(ZHLN::PlayerSeat {}.value, uint8_t {0});
+            ZHLN::Test::ExpectFalse(ZHLN::PlayerSeat {}.IsValid());
+            ZHLN::Test::ExpectEq(ZHLN::GamepadSlot {}.value, uint8_t {0});
+            ZHLN::Test::ExpectFalse(ZHLN::GamepadSlot {}.IsValid());
 
             // Built-in constants remain valid and distinct.
-            ZHLN::Test::ExpectEq(ZHLN::WindowID::Primary.raw, uint64_t {1});
+            ZHLN::Test::ExpectEq(ZHLN::WindowID::Primary, ZHLN::WindowID {1});
+            ZHLN::Test::ExpectEq(std::format("{}", ZHLN::WindowID::Primary), std::string_view {"1"});
             ZHLN::Test::ExpectTrue(ZHLN::SystemTextures::Black.IsValid());
             ZHLN::Test::ExpectTrue(ZHLN::SystemTextures::White.IsValid());
             ZHLN::Test::ExpectTrue(ZHLN::SystemTextures::FlatNormal.IsValid());
@@ -172,7 +176,7 @@ struct IDSemanticsTestSuite {
         }
 
         std::expected<void, ZHLN::Test::TestFailure> com_result_option_containers_and_formatting() {
-            VerifyCOMWrappers(ZHLN::AssetID {123});
+            VerifyCOMWrappers(ZHLN::AudioClipID {123});
             VerifyCOMWrappers(ZHLN::MaterialID {456});
             VerifyCOMWrappers(ZHLN::Physics::CollisionShapeID {789});
             VerifyCOMWrappers(ZHLN::WindowID::Primary);
@@ -181,49 +185,50 @@ struct IDSemanticsTestSuite {
             VerifyCOMWrappers(ZHLN::PipelineID {7});
             VerifyCOMWrappers(ZHLN::VoiceID {8});
             VerifyCOMWrappers(ZHLN::AudioBusID {ZHLN::AudioBus::Music});
-            VerifyCOMWrappers(ZHLN::Physics::RagdollID {0});
+            VerifyCOMWrappers(ZHLN::Physics::RagdollID {1});
             {
                 const ZHLN::COM::Result<ZHLN::Entity> failed {ZHLN::COM::Error::InvalidArgument};
                 ZHLN::Test::ExpectFalse(failed.HasValue());
                 ZHLN::Test::ExpectEq(failed.ValueOr(ZHLN::Entity {}), ZHLN::Entity {});
-                const ZHLN::COM::Result<ZHLN::Entity> ok {ZHLN::Entity {0, 0}};
+                const ZHLN::COM::Result<ZHLN::Entity> ok {ZHLN::Entity {0, 1}};
                 ZHLN::Test::ExpectTrue(ok.HasValue());
-                ZHLN::Test::ExpectEq(ok.Value(), ZHLN::Entity {0, 0});
+                ZHLN::Test::ExpectEq(ok.Value(), ZHLN::Entity {0, 1});
                 const ZHLN::COM::Option<ZHLN::Entity> empty {};
                 ZHLN::Test::ExpectFalse(empty.HasValue());
-                const ZHLN::COM::Option<ZHLN::Entity> present {ZHLN::Entity {0, 0}};
+                const ZHLN::COM::Option<ZHLN::Entity> present {ZHLN::Entity {0, 1}};
                 ZHLN::Test::ExpectTrue(present.HasValue());
             }
-            VerifyCOMWrappers(ZHLN::Physics::BodyID {0, 0});
-            VerifyCOMWrappers(ZHLN::Physics::DynamicBodyID {1, 0});
-            VerifyCOMWrappers(ZHLN::Physics::ConstraintID {0, 0});
+            VerifyCOMWrappers(ZHLN::Physics::BodyID {0, 1});
+            VerifyCOMWrappers(ZHLN::Physics::DynamicBodyID {1, 1});
+            VerifyCOMWrappers(ZHLN::Physics::ConstraintID {0, 1});
 
-            VerifyContainersAndMaps(ZHLN::AssetID {1}, ZHLN::AssetID {2});
+            VerifyContainersAndMaps(ZHLN::AudioClipID {1}, ZHLN::AudioClipID {2});
             VerifyContainersAndMaps(ZHLN::TextureID {10}, ZHLN::TextureID {20});
-            VerifyContainersAndMaps(ZHLN::Physics::RagdollID {0}, ZHLN::Physics::RagdollID {1});
+            VerifyContainersAndMaps(ZHLN::Physics::RagdollID {1}, ZHLN::Physics::RagdollID {2});
             {
                 std::unordered_map<ZHLN::Entity, int> map;
-                map.emplace(ZHLN::Entity {0, 0}, 1);
-                map.emplace(ZHLN::Entity {1, 0}, 2);
-                ZHLN::Test::ExpectEq(map.at(ZHLN::Entity {0, 0}), 1);
-                ZHLN::Test::ExpectEq(map.at(ZHLN::Entity {1, 0}), 2);
+                map.emplace(ZHLN::Entity {0, 1}, 1);
+                map.emplace(ZHLN::Entity {1, 1}, 2);
+                ZHLN::Test::ExpectEq(map.at(ZHLN::Entity {0, 1}), 1);
+                ZHLN::Test::ExpectEq(map.at(ZHLN::Entity {1, 1}), 2);
                 ZHLN::Test::ExpectEq(map.size(), std::size_t {2});
             }
-            VerifyContainersAndMaps(ZHLN::Physics::BodyID {0, 0}, ZHLN::Physics::BodyID {1, 0});
+            VerifyContainersAndMaps(ZHLN::Physics::BodyID {0, 1}, ZHLN::Physics::BodyID {1, 1});
             VerifyContainersAndMaps(
-                ZHLN::Physics::DynamicBodyID {0, 0},
-                ZHLN::Physics::DynamicBodyID {1, 0}
+                ZHLN::Physics::DynamicBodyID {0, 1},
+                ZHLN::Physics::DynamicBodyID {1, 1}
             );
-            VerifyContainersAndMaps(ZHLN::Physics::ConstraintID {0, 0}, ZHLN::Physics::ConstraintID {1, 0});
+            VerifyContainersAndMaps(ZHLN::Physics::ConstraintID {0, 1}, ZHLN::Physics::ConstraintID {1, 1});
             VerifyContainersAndMaps(ZHLN::AudioBusID {ZHLN::AudioBus::Master}, ZHLN::AudioBusID {ZHLN::AudioBus::SFX});
             VerifyContainersAndMaps(ZHLN::FS::FileWatchID {1}, ZHLN::FS::FileWatchID {2});
-            VerifyContainersAndMaps(ZHLN::Terrain::TerrainID {1}, ZHLN::Terrain::TerrainID {2});
-            VerifyContainersAndMaps(ZHLN::AnimationID {0}, ZHLN::AnimationID {1});
+            VerifyContainersAndMaps(ZHLN::AnimationID {1}, ZHLN::AnimationID {2});
 
             std::array<char, 64> buf {};
             const auto sv = ZHLN::FormatTo(buf, "tex={}", ZHLN::TextureID {42});
             ZHLN::Test::ExpectEq(sv, std::string_view {"tex=42"});
-            ZHLN::Test::ExpectEq(std::format("{:#x}", ZHLN::AssetID {0x2a}), std::string_view {"0x2a"});
+            const auto hexSv = ZHLN::FormatTo(buf, "tex={:x}", ZHLN::TextureID {0x2a});
+            ZHLN::Test::ExpectEq(hexSv, std::string_view {"tex=2a"});
+            ZHLN::Test::ExpectEq(std::format("{:#x}", ZHLN::AudioClipID {0x2a}), std::string_view {"0x2a"});
             return {};
         }
     };

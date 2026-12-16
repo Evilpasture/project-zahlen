@@ -288,6 +288,11 @@ constexpr auto FormatDouble(char* buf, size_t max_len, double val, int precision
 }
 
 template <typename T>
+constexpr auto AppendResourceID(char* buf, size_t max_len, const T& val, int base, bool uppercase) noexcept -> size_t {
+    return FormatUInt(buf, max_len, val._raw, base, uppercase);
+}
+
+template <typename T>
 constexpr auto AppendValue(char* buf, size_t max_len, const T& val) noexcept -> size_t {
     if constexpr (
         std::is_same_v<std::decay_t<T>, int> || std::is_same_v<std::decay_t<T>, long> || std::is_same_v<std::decay_t<T>, long long> ||
@@ -300,7 +305,7 @@ constexpr auto AppendValue(char* buf, size_t max_len, const T& val) noexcept -> 
     ) {
         return FormatUInt(buf, max_len, static_cast<uint64_t>(val));
     } else if constexpr (IsResourceID<std::decay_t<T>>) {
-        return FormatUInt(buf, max_len, val.raw);
+        return AppendResourceID(buf, max_len, val, 10, false);
     } else if constexpr (std::is_same_v<std::decay_t<T>, double> || std::is_same_v<std::decay_t<T>, float>) {
         return FormatDouble(buf, max_len, static_cast<double>(val));
     } else if constexpr (std::is_same_v<std::decay_t<T>, bool>) {
@@ -572,7 +577,7 @@ constexpr auto FormatTo(char* buf, size_t max_len, std::string_view fmt, Args&&.
                         }
                     } else if constexpr (IsResourceID<DecayedT>) {
                         if (opts.hex) {
-                            return TemplatedDetail::FormatUInt(b, len, static_cast<const T*>(ptr)->raw, 16, opts.uppercase);
+                            return TemplatedDetail::AppendResourceID(b, len, *static_cast<const T*>(ptr), 16, opts.uppercase);
                         }
                     }
                     return TemplatedDetail::AppendValue(b, len, *static_cast<const T*>(ptr));

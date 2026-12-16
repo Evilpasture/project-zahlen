@@ -181,40 +181,44 @@ inline constexpr size_t kMaxPlayerSeats = 4;
 inline constexpr size_t kMaxGamepads    = 4;
 
 struct PlayerSeat {
+    // 0 is the universal invalid/unassigned sentinel; valid seats [0, kMaxPlayerSeats)
+    // are stored as index + 1.
     uint8_t value = 0;
 
     constexpr PlayerSeat() noexcept = default;
-    constexpr explicit PlayerSeat(uint8_t v) noexcept : value(v) {}
+    constexpr explicit PlayerSeat(uint8_t seatIndex) noexcept
+        : value(seatIndex < kMaxPlayerSeats ? static_cast<uint8_t>(seatIndex + 1u) : 0u) {}
 
     [[nodiscard]] constexpr auto IsValid() const noexcept -> bool {
-        return value < kMaxPlayerSeats;
+        return value != 0 && value <= kMaxPlayerSeats;
     }
     [[nodiscard]] constexpr auto Index() const noexcept -> size_t {
-        return static_cast<size_t>(value);
+        return static_cast<size_t>(value - 1u);
     }
 
     constexpr auto operator==(const PlayerSeat&) const noexcept -> bool = default;
 };
 
 struct GamepadSlot {
+    // 0 is the universal invalid sentinel; valid slots [0, kMaxGamepads)
+    // are stored as index + 1.
     uint8_t value = 0;
 
     constexpr GamepadSlot() noexcept = default;
-    constexpr explicit GamepadSlot(uint8_t v) noexcept : value(v) {}
+    constexpr explicit GamepadSlot(uint8_t slotIndex) noexcept
+        : value(slotIndex < kMaxGamepads ? static_cast<uint8_t>(slotIndex + 1u) : 0u) {}
 
     [[nodiscard]] constexpr auto IsValid() const noexcept -> bool {
-        return value < kMaxGamepads;
+        return value != 0 && value <= kMaxGamepads;
     }
     [[nodiscard]] constexpr auto Index() const noexcept -> size_t {
-        return static_cast<size_t>(value);
+        return static_cast<size_t>(value - 1u);
     }
 
     constexpr auto operator==(const GamepadSlot&) const noexcept -> bool = default;
 };
 
-inline constexpr PlayerSeat  kPrimarySeat        {0};
-inline constexpr PlayerSeat  kUnassignedSeat     {0xFF};
-inline constexpr GamepadSlot kInvalidGamepadSlot {0xFF};
+inline constexpr PlayerSeat kPrimarySeat {0};
 
 inline constexpr uint8_t kAllSeatsMaskBits = static_cast<uint8_t>((1U << kMaxPlayerSeats) - 1U);
 
@@ -231,20 +235,20 @@ struct SeatMask {
         return SeatMask {0};
     }
     [[nodiscard]] static constexpr auto FromSeat(PlayerSeat seat) noexcept -> SeatMask {
-        return seat.IsValid() ? SeatMask {static_cast<uint8_t>(1U << seat.value)} : None();
+        return seat.IsValid() ? SeatMask {static_cast<uint8_t>(1U << seat.Index())} : None();
     }
 
     [[nodiscard]] constexpr auto Contains(PlayerSeat seat) const noexcept -> bool {
-        return seat.IsValid() && ((bits & (1U << seat.value)) != 0U);
+        return seat.IsValid() && ((bits & (1U << seat.Index())) != 0U);
     }
     constexpr void Set(PlayerSeat seat) noexcept {
         if (seat.IsValid()) {
-            bits = static_cast<uint8_t>(bits | (1U << seat.value));
+            bits = static_cast<uint8_t>(bits | (1U << seat.Index()));
         }
     }
     constexpr void Clear(PlayerSeat seat) noexcept {
         if (seat.IsValid()) {
-            bits = static_cast<uint8_t>(bits & ~(1U << seat.value));
+            bits = static_cast<uint8_t>(bits & ~(1U << seat.Index()));
         }
     }
 
@@ -447,7 +451,7 @@ struct GamepadHardwareSample {
 
 struct GamepadState {
     bool       connected    = false;
-    PlayerSeat assignedSeat = kUnassignedSeat;
+    PlayerSeat assignedSeat {};
     String32   name {};
 
     std::bitset<kGamepadButtonCount> buttonsDown {};
@@ -655,7 +659,7 @@ struct GamepadRumble {
 
 struct GamepadConnectionEvent {
     GamepadSlot gamepadSlot {};
-    PlayerSeat assignedSeat = kUnassignedSeat;
+    PlayerSeat  assignedSeat {};
     bool       connected    = false;
     String32   name {};
 };

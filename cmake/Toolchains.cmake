@@ -55,6 +55,10 @@ string(SHA256 ZHLN_TOOLCHAIN_ABI
 
 set(ZHLN_TOOLCHAIN_METADATA_DIR "${CMAKE_CURRENT_BINARY_DIR}/toolchain")
 file(MAKE_DIRECTORY "${ZHLN_TOOLCHAIN_METADATA_DIR}")
+# Recreate manifests/ on every configure so packaging scripts that scan it
+# never pick up stale descriptors for removed or disabled components.
+file(REMOVE_RECURSE "${ZHLN_TOOLCHAIN_METADATA_DIR}/manifests")
+file(MAKE_DIRECTORY "${ZHLN_TOOLCHAIN_METADATA_DIR}/manifests")
 
 # Shipped inside every package; commit and compiler_version stay recorded as
 # provenance metadata without locking the ABI hash or package id.
@@ -679,11 +683,9 @@ zhln_toolchain_source_package(Terrain
     DEPENDS Engine
     HEADER_FILES extensions/Terrain/Terrain.hpp
                  extensions/Terrain/TerrainGeometry.hpp
-                 extensions/Terrain/TerrainComponents.hpp
-                 extensions/Terrain/TerrainTypes.hpp
-                 extensions/Terrain/ITerrainLayer.hpp
     HEADER_DEST Terrain
-    SOURCES extensions/Terrain/TerrainGeometry.cpp extensions/Terrain/Terrain.cpp
+    SOURCES extensions/Terrain/TerrainGeometry.cpp
+            extensions/Terrain/Terrain.cpp
     PUBLIC_LINKS Zahlen::Engine)
 zhln_toolchain_install_plugin(zahlen_plugin_terrain ZahlenTerrain
     extensions/Terrain/zahlen_plugin_terrain.manifest.toml)
@@ -692,17 +694,12 @@ zhln_toolchain_source_package(VFX
     CHECK_TARGET zahlen_vfx
     DEPENDS Engine
     HEADER_FILES extensions/VFX/CombatFX.hpp
-                 extensions/VFX/Lightning.hpp
-                 extensions/VFX/LightningGeometry.hpp
                  extensions/VFX/Explosion.hpp
-                 extensions/VFX/ExplosionPolicy.hpp
-                 extensions/VFX/VFXTypes.hpp
-                 extensions/VFX/IVfxLayer.hpp
+                 extensions/VFX/Lightning.hpp
     HEADER_DEST VFX
-    SOURCES extensions/VFX/CombatFXLifecycle.cpp
-            extensions/VFX/LightningGeometry.cpp
-            extensions/VFX/Lightning.cpp
+    SOURCES extensions/VFX/CombatFX.cpp
             extensions/VFX/Explosion.cpp
+            extensions/VFX/Lightning.cpp
     PUBLIC_LINKS Zahlen::Engine)
 zhln_toolchain_install_plugin(zahlen_plugin_vfx ZahlenVFX
     extensions/VFX/zahlen_plugin_vfx.manifest.toml)

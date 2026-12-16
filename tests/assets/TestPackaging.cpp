@@ -4,7 +4,7 @@
 #include "TestsFramework.hpp"
 #include <FileSystem/VFS.hpp>
 #include <Zahlen/Render/CookedFormats.hpp>
-#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Core/Hash.hpp>
 #include <expected>
 
 namespace {
@@ -12,15 +12,15 @@ namespace {
 struct PackagingTestSuite {
     struct Tests {
         std::expected<void, ZHLN::Test::TestFailure> asset_id_and_path_hashing() {
-            uint64_t hash1 = ZHLN::HashAssetPath("models/player.glb");
-            uint64_t hash2 = ZHLN::HashAssetPath("models/player.glb");
-            uint64_t hash3 = ZHLN::HashAssetPath("textures/albedo.png");
+            uint64_t hash1 = ZHLN::Hash64("models/player.glb");
+            uint64_t hash2 = ZHLN::Hash64("models/player.glb");
+            uint64_t hash3 = ZHLN::Hash64("textures/albedo.png");
 
             ZHLN::Test::ExpectEq(hash1, hash2);
             ZHLN::Test::ExpectNe(hash1, hash3);
 
-            ZHLN::AssetID id1 = ZHLN::HashAssetID("Mesh_LOD0");
-            ZHLN::AssetID id2 = ZHLN::HashAssetID("Mesh_LOD0");
+            uint64_t id1 = ZHLN::Hash64("Mesh_LOD0");
+            uint64_t id2 = ZHLN::Hash64("Mesh_LOD0");
             ZHLN::Test::ExpectEq(id1, id2);
 
             return {};

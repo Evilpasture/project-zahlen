@@ -28,7 +28,6 @@
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/COM/ISceneResourceCache.hpp>
 #include <Zahlen/Physics/PhysicsValues.hpp>
-#include <Zahlen/Render/ResourceScope.hpp>
 #include "PrimitiveEntity.hpp"
 #include <Zahlen/Engine/Clock.hpp>
 #include <FileSystem/Paths.hpp>
@@ -64,15 +63,13 @@ struct InspectorState {
     // The host's provider: this sample opens dropped files through it and
     // mounts their directory on it. It is not the engine's.
     ZHLN::IAssetFileProvider* files = nullptr;
-    ZHLN::Animation::Context animCtx {};
-    std::optional<ZHLN::GLTF::Document> document;
-    ZHLN::GLTF::Asset             asset {};
-    std::vector<ZHLN::Entity>     spawned;
-    ZHLN::Entity                  orbitPivot {};
-    std::string                   pendingDrop;
-    std::string                   mountedHostDir;
-    std::string                   status = "Drop a .glb / .gltf file onto the window";
-    uint64_t                      lastGeneration = 0;
+    ZHLN::Animation::Context  animCtx {};
+    ZHLN::GLTF::Asset         asset {};
+    std::vector<ZHLN::Entity> spawned;
+    ZHLN::Entity              orbitPivot {};
+    std::string               pendingDrop;
+    std::string               mountedHostDir;
+    std::string               status = "Drop a .glb / .gltf file onto the window";
 
     void ClearModel() {
         if (engine == nullptr) return;
@@ -87,7 +84,6 @@ struct InspectorState {
             }
         }
         asset = {};
-        document.reset();
     }
 
     void LoadPath(std::string_view path) {
@@ -136,7 +132,7 @@ struct InspectorState {
             return;
         }
         if (animated && !spawned.empty()) {
-            engine->Entities()->Attach(spawned.front(), ZHLN::Animation::AnimatorComponent {.prefabAsset = ZHLN::AssetID {uploaded->hash}, .currentTrackIdx = 0, .currentLoop = true});
+            engine->Entities()->Attach(spawned.front(), ZHLN::Animation::AnimatorComponent {.prefabAsset = uploaded->hash, .currentTrackIdx = 0, .currentLoop = true});
         }
 
         ZHLN::FVec3 bmin {-1.0f, -1.0f, -1.0f};
@@ -161,10 +157,8 @@ struct InspectorState {
             ents.Attach(cam, rig);
         }
 
-        document       = std::move(*doc);
-        asset          = std::move(*uploaded);
-        lastGeneration = engine->Graphics()->DeviceGeneration();
-        status         = std::string(path);
+        asset  = std::move(*uploaded);
+        status = std::string(path);
         ZHLN::Log(engine->Logger(), "Loaded '{}' ({} entity/ies).", path, spawned.size());
     }
 };
@@ -273,9 +267,8 @@ auto main(int argc, char* argv[]) -> int {
     );
 
     InspectorState state {
-        .engine         = engine.Get(),
-        .files          = hostAssets->Files(),
-        .lastGeneration = engine->Graphics()->DeviceGeneration(),
+        .engine = engine.Get(),
+        .files  = hostAssets->Files(),
     };
     engine->WindowHost()->SetFileDropCallback(primary, &OnFileDrop, &state);
     if (!initialModel.empty()) {
@@ -301,11 +294,6 @@ auto main(int argc, char* argv[]) -> int {
             const std::string dropped = std::move(state.pendingDrop);
             state.pendingDrop.clear();
             state.LoadPath(dropped);
-        }
-        if (state.document && engine->Graphics()->DeviceGeneration() != state.lastGeneration) {
-            if (ZHLN::GLTF::RebuildGPUResources(*engine, *state.document, state.asset)) {
-                state.lastGeneration = engine->Graphics()->DeviceGeneration();
-            }
         }
 
         ZHLN::Animation::Step(*engine, state.animCtx, dt);

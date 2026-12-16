@@ -3,383 +3,208 @@
 
 #include "Lightning.hpp"
 
-#include <Zahlen/Render/MeshUpload.hpp>
-#include <Zahlen/Render/ResourceScope.hpp>
-#include <Zahlen/COM/IAssetFileProvider.hpp>
+#include <Zahlen/Audio/AudioValues.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
-#include <Zahlen/COM/IEntities.hpp>
-#include <Zahlen/COM/IEntityLifecycle.hpp>
-#include <Zahlen/COM/IGraphicsDevice.hpp>
-#include <Zahlen/Core/COM/Ref.hpp>
+#include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Engine/Components.hpp>
+#include <Zahlen/Render/RenderComponents.hpp>
 #include <algorithm>
+#include <array>
 #include <cmath>
-#include <string>
+#include <cstddef>
 
-namespace ZHLN::Lightning {
+namespace ZHLN::VFX {
 namespace {
-bool Finite(FVec3 p) {
-    return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z);
+
+constexpr size_t   kTrunkDepth    = 5;
+constexpr size_t   kTrunkPoints   = (1u << kTrunkDepth) + 1u; // 33 vertices
+constexpr size_t   kBranchPoints  = 7;
+constexpr uint8_t  kMaxBranches   = 8;
+constexpr uint32_t kFallbackSeed  = 0x9E3779B9u;
+
+[[nodiscard]] bool IsFiniteVec(FVec3 v) noexcept {
+    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
 }
 
-[[nodiscard]] auto ContainsEntity(COM::Span<const Entity> span, Entity target) noexcept -> bool {
-    for (size_t i = 0; i < span.size; ++i) {
-        if (span.data[i] == target) {
-            return true;
+[[nodiscard]] uint32_t NextRandom(uint32_t& state) noexcept {
+    uint32_t z = (state += 0x9E3779B9u);
+    z          = (z ^ (z >> 16u)) * 0x85EBCA6Bu;
+    z          = (z ^ (z >> 13u)) * 0xC2B2AE35u;
+    return z ^ (z >> 16u);
+}
+
+[[nodiscard]] float NextSigned(uint32_t& state) noexcept {
+    // Map upper 24 bits to [-1, 1].
+    const float u = static_cast<float>(NextRandom(state) >> 8u) * (1.0f / 8388607.5f);
+    return u - 1.0f;
+}
+
+[[nodiscard]] float NextUnit(uint32_t& state) noexcept {
+    return static_cast<float>(NextRandom(state) >> 8u) * (1.0f / 16777216.0f);
+}
+
+void BuildOrthonormalBasis(FVec3 axis, FVec3& right, FVec3& forward) noexcept {
+    const FVec3 helper = std::abs(axis.y) < 0.9f ? FVec3 {0.0f, 1.0f, 0.0f} : FVec3 {1.0f, 0.0f, 0.0f};
+    right              = Cross(axis, helper).Normalized();
+    forward            = Cross(axis, right).Normalized();
+}
+
+void EmitBolt(const LightningBoltComponent& bolt, IDebugDraw& debugDraw) noexcept {
+    const FVec3 delta  = bolt.target - bolt.start;
+    const float lenSq  = delta.LengthSquared();
+    if (!std::isfinite(lenSq) || lenSq <= 1e-6f || bolt.lifetime <= 0.0f) return;
+
+    const float length = std::sqrt(lenSq);
+    const FVec3 axis   = delta * (1.0f / length);
+    FVec3       right {};
+    FVec3       forward {};
+    BuildOrthonormalBasis(axis, right, forward);
+
+    uint32_t rng = bolt.seed != 0 ? bolt.seed : kFallbackSeed;
+
+    std::array<FVec3, kTrunkPoints> trunk {};
+    trunk[0]                = bolt.start;
+    trunk[kTrunkPoints - 1] = bolt.target;
+
+    float jitter = length * 0.14f;
+    for (size_t step = kTrunkPoints - 1; step > 1; step >>= 1u) {
+        const size_t half = step >> 1u;
+        for (size_t i = 0; i < kTrunkPoints - 1; i += step) {
+            const FVec3 mid = (trunk[i] + trunk[i + step]) * 0.5f;
+            const FVec3 off = right * (NextSigned(rng) * jitter) + forward * (NextSigned(rng) * jitter);
+            trunk[i + half] = mid + off;
         }
+        jitter *= 0.55f;
     }
-    return false;
+
+    const float progress = std::clamp(bolt.age / bolt.lifetime, 0.0f, 1.0f);
+    const float fade     = 1.0f - progress;
+    // Quick high-frequency flicker modulated onto the linear decay envelope.
+    const float flicker  = 0.78f + 0.22f * std::sin(progress * 47.0f + static_cast<float>(bolt.seed & 0xFFu));
+    const float alpha    = std::clamp(fade * flicker, 0.0f, 1.0f);
+    if (alpha <= 0.001f) return;
+
+    const float glow      = std::clamp(0.6f + bolt.intensity * 0.05f, 0.6f, 2.5f);
+    const FVec4 coreStart {bolt.color.x * glow, bolt.color.y * glow, bolt.color.z * glow, alpha};
+    const FVec4 coreEnd {1.0f, 1.0f, 1.0f, alpha * 0.9f};
+    const float trunkWidth = std::clamp(length * 0.0075f, 0.05f, 0.35f) * (0.45f + 0.55f * fade);
+
+    debugDraw.AddRibbon(COM::Span<const FVec3>(trunk.data(), trunk.size()), coreStart, coreEnd, trunkWidth);
+
+    const uint8_t                   branches = std::min(bolt.branchCount, kMaxBranches);
+    std::array<FVec3, kBranchPoints> branch {};
+    const FVec4                     branchStart {bolt.color.x, bolt.color.y, bolt.color.z, alpha * 0.75f};
+    const FVec4                     branchEnd {bolt.color.x, bolt.color.y, bolt.color.z, 0.0f};
+    const float                     branchWidth = std::max(trunkWidth * 0.45f, 0.02f);
+
+    for (uint8_t b = 0; b < branches; ++b) {
+        const size_t anchorIdx = 3u + static_cast<size_t>(NextUnit(rng) * static_cast<float>(kTrunkPoints - 8u));
+        const FVec3  anchor    = trunk[anchorIdx];
+        const FVec3  lateral   = (right * NextSigned(rng) + forward * NextSigned(rng)).Normalized();
+        const float  branchLen = length * (0.16f + 0.22f * NextUnit(rng));
+        const FVec3  branchDir = (axis * 0.68f + lateral * 0.73f).Normalized();
+
+        branch[0] = anchor;
+        for (size_t k = 1; k < kBranchPoints; ++k) {
+            const float t      = static_cast<float>(k) / static_cast<float>(kBranchPoints - 1u);
+            const float spread = branchLen * 0.14f * t;
+            branch[k]          = anchor + branchDir * (branchLen * t) +
+                        right * (NextSigned(rng) * spread) + forward * (NextSigned(rng) * spread);
+        }
+        debugDraw.AddRibbon(COM::Span<const FVec3>(branch.data(), branch.size()), branchStart, branchEnd, branchWidth);
+    }
 }
 
-constexpr AssetID kLightningClip = HashAssetID("vfx/lightning");
-
-// Startup only, never a render tick: the host resolves the path here, in its own
-// vocabulary, and the bytes cross the boundary once. HasClip() is asked on this
-// device rather than cached in a static, so a second engine in the same process
-// (tests, a second window) caches its own copy.
-void EnsureLightningClip(IAssetFileProvider* files, IAudioDevice* audio) noexcept {
-    if (audio == nullptr || files == nullptr || audio->HasClip(kLightningClip)) {
-        return;
-    }
-    const auto opened = files->OpenVirtualFile(COM::StringView("resources/assets/audio/lightning.wav"));
-    if (!opened) {
-        return;
-    }
-    const auto bytes = (*opened)->Bytes();
-    if (bytes.size == 0) {
-        return;
-    }
-    audio->CacheClip(kLightningClip, bytes, AudioPlaybackMode::Decompressed);
-}
 } // namespace
 
-struct System::Impl {
-    struct Bolt {
-        Entity          entity, flash, impact;
-        ConfigInfo      config;
-        GeneratedRibbon ribbon;
-        MaterialID      materialID;
-        MeshBuffers     mesh {};
-        ResourceScope   resources {};
-        bool            materialTracked = false;
-        FVec3           ground;
-        BoltState       state;
-    };
-
-    COM::Ref<IEngine> engine;
-    std::vector<Bolt>      bolts;
-    uint64_t               cleanupToken    = 0;
-    uint64_t               deviceLostToken = 0;
-    std::mt19937           rng {std::random_device {}()};
-
-    static void OnCleanupThunk(void* userdata, COM::Span<const Entity> pendingDestroy, bool clearAll) noexcept {
-        if (userdata != nullptr) {
-            static_cast<Impl*>(userdata)->OnCleanup(pendingDestroy, clearAll);
-        }
+auto SpawnLightningBolt(IEngine& engine, const LightningBoltComponent& bolt) -> COM::Result<Entity> {
+    auto* entities = engine.Entities();
+    if (entities == nullptr) return COM::Error::InvalidArgument;
+    if (!IsFiniteVec(bolt.start) || !IsFiniteVec(bolt.target) || !IsFiniteVec(bolt.color) ||
+        !std::isfinite(bolt.intensity) || bolt.intensity < 0.0f ||
+        !std::isfinite(bolt.age) || bolt.age < 0.0f ||
+        !std::isfinite(bolt.lifetime) || bolt.lifetime <= 0.0f ||
+        (bolt.target - bolt.start).LengthSquared() <= 1e-6f) {
+        return COM::Error::InvalidArgument;
     }
 
-    static void OnDeviceLostThunk(void* userdata) noexcept {
-        if (userdata != nullptr) {
-            auto* self = static_cast<Impl*>(userdata);
-            if (!self->engine) {
-                return;
+    LightningBoltComponent stored = bolt;
+    if (stored.seed == 0) {
+        stored.seed = kFallbackSeed;
+    }
+
+    const Components::TransformComponent boltTransform {.position = stored.target};
+    const auto                           boltMatrix = boltTransform.GetLocalMatrix();
+    const Entity                         boltEntity = entities->Spawn(
+        stored,
+        boltTransform,
+        Components::WorldTransformComponent {.world = boltMatrix, .previous = boltMatrix}
+    );
+    if (boltEntity == Entity {}) {
+        return COM::Error::AllocationFailed;
+    }
+
+    const float remaining = stored.lifetime - stored.age;
+    if (remaining > 0.0f && stored.intensity > 0.0f) {
+        const Components::TransformComponent lightLocal {.position = {0.0f, 0.5f, 0.0f}};
+        const Components::TransformComponent lightWorld {.position = stored.target + FVec3 {0.0f, 0.5f, 0.0f}};
+        const auto                           lightMatrix = lightWorld.GetLocalMatrix();
+        const float                          lightRange  = std::clamp(stored.intensity * 1.5f, 8.0f, 80.0f);
+        const Entity                         flash       = entities->Spawn(
+            Components::HierarchyComponent {.parent = boltEntity},
+            lightLocal,
+            Components::WorldTransformComponent {.world = lightMatrix, .previous = lightMatrix},
+            Components::LightComponent {
+                .type      = LightType::Point,
+                .color     = stored.color,
+                .intensity = stored.intensity,
+                .radius    = 0.5f,
+                .range     = lightRange,
+            },
+            Components::LifespanComponent {
+                .remaining = remaining,
+                .total     = stored.lifetime,
+                .fadeLight = true,
             }
-            for (auto& bolt: self->bolts) {
-                (void)self->Refresh(bolt);
-            }
-        }
-    }
-
-    void AttachHooks() noexcept {
-        if (!engine) {
-            return;
-        }
-        if (cleanupToken == 0) {
-            if (auto lifecycle = COM::Ref<IEntityLifecycle>::Adopt(engine->Query<IEntityLifecycle>())) {
-                if (const auto tok = lifecycle->AddCleanupCallback(&Impl::OnCleanupThunk, this); tok.HasValue()) {
-                    cleanupToken = tok.Value();
-                }
-            }
-        }
-        if (deviceLostToken == 0) {
-            if (const auto tok = engine->Graphics()->AddDeviceLostCallback(&Impl::OnDeviceLostThunk, this); tok.HasValue()) {
-                deviceLostToken = tok.Value();
-            }
-        }
-    }
-
-    void DetachHooks() noexcept {
-        if (!engine) {
-            cleanupToken    = 0;
-            deviceLostToken = 0;
-            return;
-        }
-        if (cleanupToken != 0) {
-            if (auto lifecycle = COM::Ref<IEntityLifecycle>::Adopt(engine->Query<IEntityLifecycle>())) {
-                lifecycle->RemoveCleanupCallback(cleanupToken);
-            }
-            cleanupToken = 0;
-        }
-        if (deviceLostToken != 0) {
-            engine->Graphics()->RemoveDeviceLostCallback(deviceLostToken);
-            deviceLostToken = 0;
-        }
-    }
-
-    void OnCleanup(COM::Span<const Entity> pendingDestroy, bool clearAll) noexcept {
-        if (clearAll) {
-            // Each Bolt's ResourceScope releases its GPU mesh and material on
-            // the current device generation without calling Despawn during ClearAll.
-            bolts.clear();
-            return;
-        }
-        std::erase_if(bolts, [&](const Bolt& bolt) { return ContainsEntity(pendingDestroy, bolt.entity); });
-    }
-
-    // Exposure is deliberately not a global write: independent hosts cannot
-    // safely restore another host's settings. Flash uses owned light entities.
-    auto Refresh(Bolt& bolt) -> std::expected<void, COM::Error> {
-        auto& entities = *engine->Entities();
-        auto& graphics = *engine->Graphics();
-        if (!bolt.resources.MatchesDevice()) {
-            bolt.resources.Reset(*engine->Graphics());
-            bolt.mesh            = {};
-            bolt.materialTracked = false;
-        }
-        if (!bolt.mesh.Valid()) {
-            const auto& r        = bolt.ribbon;
-            const auto  uploaded = MeshUpload::Upload(graphics, MeshUpload::Streams::Unindexed(r.positions, r.frames, r.surfaces));
-            if (!uploaded.HasValue())
-                return std::unexpected(uploaded.Error());
-            bolt.mesh = uploaded.Value();
-            (void)bolt.resources.Track(bolt.mesh);
-        }
-        // The ribbon grows while the bolt is drawn, so the *draw count* is what
-        // changes. Keep bolt.mesh.vertexCount at the full uploaded capacity so
-        // bolt.mesh.Valid() tracks GPU buffer ownership even while visibleVertices == 0.
-        MeshBuffers drawBuffers = bolt.mesh;
-        drawBuffers.vertexCount = bolt.state.visibleVertices;
-        if (auto* shell = entities.Get<Components::MeshComponent>(bolt.entity))
-            shell->buffers = drawBuffers;
-        MaterialConfig cfg = graphics.GetMaterial(bolt.materialID).ValueOr(MaterialConfig {
-            .alphaMode   = AlphaMode::Additive,
-            .doubleSided = true,
-        });
-        float intensity = bolt.state.phase == Phase::SteppedLeader ? 15 : bolt.state.flashLuminance * bolt.config.emissiveIntensity;
-        cfg.emissive    = {.88f * intensity, .95f * intensity, intensity};
-        if (const auto reg = graphics.RegisterMaterial(bolt.materialID, cfg); !reg.HasValue())
-            return std::unexpected(reg.Error());
-        if (!bolt.materialTracked) {
-            (void)bolt.resources.Track(bolt.materialID);
-            bolt.materialTracked = true;
-        }
-        if (!entities.Attach(bolt.entity, bolt.state))
-            return std::unexpected(COM::Error::InvalidArgument);
-        if (auto* light = entities.Get<Components::LightComponent>(bolt.flash))
-            light->intensity = bolt.state.flashLuminance * 8000000;
-        if (auto* light = entities.Get<Components::LightComponent>(bolt.impact))
-            light->intensity = bolt.state.flashLuminance * 4000000;
-        return {};
-    }
-
-    void Release(Bolt& bolt) {
-        auto& entities = *engine->Entities();
-        bolt.resources.Reset();
-        bolt.mesh            = {};
-        bolt.materialTracked = false;
-        entities.Despawn(bolt.flash);
-        entities.Despawn(bolt.impact);
-        entities.Despawn(bolt.entity);
-    }
-};
-
-System::System(): _impl(std::make_unique<Impl>()) {
-}
-
-System::~System() {
-    if (_impl) {
-        _impl->DetachHooks();
-    }
-    Clear();
-}
-
-System::System(System&&) noexcept = default;
-
-auto System::operator=(System&& other) noexcept -> System& {
-    if (this != &other) {
-        if (_impl) {
-            _impl->DetachHooks();
-        }
-        Clear();
-        _impl = std::move(other._impl);
-    }
-    return *this;
-}
-
-void System::Start(IEngine& engine, IAssetFileProvider* files) {
-    if (!_impl)
-        _impl = std::make_unique<Impl>();
-    if (_impl->engine.Get() == &engine)
-        return;
-    _impl->DetachHooks();
-    Clear();
-    _impl->engine = COM::Ref<IEngine>(&engine);
-    _impl->AttachHooks();
-    // First-use VFS reads belong here, not inside BeforeRender, and they go
-    // through the host's provider: the engine has no file surface to offer.
-    EnsureLightningClip(files, engine.Audio());
-}
-
-auto System::Spawn(FVec3 cloud, FVec3 ground, FVec3 camera, const ConfigInfo& cfg) -> std::expected<Entity, COM::Error> {
-    if (!_impl || !_impl->engine || !Finite(cloud) || !Finite(ground) || !Finite(camera) || !std::isfinite(cfg.eta) || cfg.eta < 0 || cfg.eta > 8 ||
-        !std::isfinite(cfg.peakCurrentKA) || cfg.peakCurrentKA < 0 || cfg.peakCurrentKA > 1000 || !std::isfinite(cfg.timeDilation) ||
-        cfg.timeDilation < .001f || cfg.timeDilation > 1000 || !std::isfinite(cfg.ribbonWidth) || cfg.ribbonWidth <= 0 || cfg.ribbonWidth > 100 ||
-        cfg.subdivisions < 0 || cfg.subdivisions > 8 || !std::isfinite(cfg.soundVolume) || cfg.soundVolume < 0 || cfg.soundVolume > 1000 ||
-        !std::isfinite(cfg.emissiveIntensity) || cfg.emissiveIntensity < 0 || cfg.emissiveIntensity > 1e8f || (cloud - ground).LengthSquared() < 1e-4f ||
-        !std::isfinite((cloud - ground).LengthSquared()))
-        return std::unexpected(COM::Error::InvalidArgument);
-    auto& entities = *_impl->engine->Entities();
-    auto  ribbon   = GenerateRibbon(cloud, ground, camera, cfg, _impl->rng);
-    if (ribbon.positions.empty())
-        return std::unexpected(COM::Error::InvalidArgument);
-    Entity entity = entities.Spawn(Components::NameComponent {.name = String64("HostLightning")}, Components::TransformComponent {});
-    if (entity == Entity {})
-        return std::unexpected(COM::Error::InvalidArgument);
-    auto       identity = std::to_string(entity.index) + "_" + std::to_string(entity.generation);
-    Impl::Bolt bolt {
-        .entity     = entity,
-        .flash      = Entity {},
-        .impact     = Entity {},
-        .config     = cfg,
-        .ribbon     = std::move(ribbon),
-        .materialID = HashMaterialID("host_lightning_mat_" + identity),
-        .resources  = ResourceScope(*_impl->engine->Graphics()),
-        .ground     = ground,
-    };
-    bolt.state.maxVertices = bolt.ribbon.maxVertices;
-    const auto light       = [&](FVec3 position, float radius, float range) {
-        return entities.Spawn(
-            Components::TransformComponent {.position = position}, Components::HierarchyComponent {.parent = entity},
-            Components::LightComponent {.type = LightType::Point, .color = {.88f, .95f, 1}, .intensity = 0, .radius = radius, .range = range}
         );
-    };
-    bolt.flash      = light(camera + FVec3 {0, 25, 0}, 12, 2000);
-    bolt.impact     = light(ground + FVec3 {0, 20, 0}, 8, 500);
-    const auto fail = [&](COM::Error error) -> std::expected<Entity, COM::Error> {
-        _impl->Release(bolt);
-        return std::unexpected(error);
-    };
-    if (bolt.flash == Entity {} || bolt.impact == Entity {})
-        return fail(COM::Error::InvalidArgument);
-    if (auto result = _impl->Refresh(bolt); !result)
-        return fail(result.error());
-    MeshBuffers drawBuffers = bolt.mesh;
-    drawBuffers.vertexCount = bolt.state.visibleVertices;
-    if (!entities.Attach(
-            entity,
-            Components::MeshComponent {.buffers = drawBuffers, .materialAsset = bolt.materialID, .cullRadius = 20000, .flags = DrawFlags::ExcludeFromTLAS}
-        ))
-        return fail(COM::Error::InvalidArgument);
-    _impl->bolts.push_back(std::move(bolt));
-    return entity;
+        if (flash == Entity {}) {
+            entities->Despawn(boltEntity);
+            return COM::Error::AllocationFailed;
+        }
+    }
+
+    if (auto* audio = engine.Audio()) {
+        audio->PostEvent(AudioEvent {
+            .type     = AudioEventType::OneShot3D,
+            .clip     = kLightningClip,
+            .position = stored.target,
+            .volume   = 0.9f,
+        });
+    }
+
+    return boltEntity;
 }
 
-auto System::BeforeRender(IEngine& engine, float dt) -> std::expected<void, COM::Error> {
-    if (!_impl || _impl->engine.Get() != &engine || !std::isfinite(dt) || dt < 0 || dt > 60)
-        return std::unexpected(COM::Error::InvalidArgument);
-    auto& entities = *engine.Entities();
-    // IEntityLifecycle owns teardown on ClearScene() and ProcessPending();
-    // also honor deferred Despawn() calls made immediately before BeforeRender().
-    for (auto it = _impl->bolts.begin(); it != _impl->bolts.end();) {
-        if (entities.Get<Components::PendingDestroy>(it->entity) != nullptr) {
-            _impl->Release(*it);
-            it = _impl->bolts.erase(it);
+void StepLightning(IEntities& entities, IDebugDraw& debugDraw, FrameDt dt) noexcept {
+    const float step = (std::isfinite(dt.value) && dt.value > 0.0f) ? dt.value : 0.0f;
+    for (Entity entity: entities.EntitiesWith<LightningBoltComponent>()) {
+        if (entities.Get<Components::PendingDestroy>(entity) != nullptr) continue;
+        auto* bolt = entities.Get<LightningBoltComponent>(entity);
+        if (bolt == nullptr) continue;
+        bolt->age += step;
+        if (bolt->age >= bolt->lifetime || !std::isfinite(bolt->age) || bolt->lifetime <= 0.0f) {
+            entities.Despawn(entity);
             continue;
         }
-        auto& bolt  = *it;
-        auto& state = bolt.state;
-        float delta = dt / bolt.config.timeDilation;
-        state.phaseTime += delta;
-        bool dead = false;
-        switch (state.phase) {
-            case Phase::SteppedLeader:
-                state.visibleVertices =
-                    uint32_t(std::min(double(state.maxVertices), double(state.visibleVertices) + double(state.maxVertices) * double(delta) / .04));
-                // Triangles are the smallest visible unit.
-                state.visibleVertices -= state.visibleVertices % 3;
-                if (state.phaseTime >= .04f) {
-                    state.visibleVertices = state.maxVertices;
-                    state.phase           = Phase::ReturnStroke;
-                    state.phaseTime       = 0;
-                    // Best effort missing-content audio, matching the native demo. The
-                    // clip was cached in Start(); naming it costs a refcount.
-                    engine.Audio()->PostEvent(
-                        {.type     = AudioEventType::OneShot3D,
-                         .clip     = kLightningClip,
-                         .position = bolt.ground,
-                         .volume   = bolt.config.soundVolume}
-                    );
-                }
-                break;
-            case Phase::ReturnStroke: {
-                float t = std::clamp(state.phaseTime / .15f, 0.f, 1.f) * 200;
-                float x = t / 1.8f;
-                x *= x;
-                float ec             = std::exp(-(1.8f / 95) * std::sqrt(2 * 95 / 1.8f));
-                state.currentKA      = (bolt.config.peakCurrentKA / ec) * (x / (1 + x)) * std::exp(-t / 95);
-                state.flashLuminance = std::pow(std::max(state.currentKA, 0.f) / 30, 1.4f);
-                if (state.phaseTime > .15f) {
-                    state.phase     = Phase::Dissipating;
-                    state.phaseTime = 0;
-                }
-                break;
-            }
-            case Phase::Dissipating:
-                state.flashLuminance = std::exp(-state.phaseTime * 8) * .2f;
-                dead                 = std::exp(-state.phaseTime * 8) < .01f;
-                break;
-        }
-        if (dead) {
-            _impl->Release(*it);
-            it = _impl->bolts.erase(it);
-            continue;
-        }
-        if (auto result = _impl->Refresh(bolt); !result)
-            return result;
-        ++it;
+        EmitBolt(*bolt, debugDraw);
     }
-    return {};
 }
 
-void System::Remove(Entity entity) {
-    if (!_impl || !_impl->engine)
-        return;
-    std::erase_if(_impl->bolts, [&](auto& bolt) {
-        if (bolt.entity != entity)
-            return false;
-        _impl->Release(bolt);
-        return true;
-    });
+void StepLightning(IEngine& engine, FrameDt dt) noexcept {
+    auto* entities  = engine.Entities();
+    auto* debugDraw = engine.Debug();
+    if (entities == nullptr || debugDraw == nullptr) return;
+    StepLightning(*entities, *debugDraw, dt);
 }
 
-void System::Clear() {
-    if (!_impl || !_impl->engine)
-        return;
-    for (auto& bolt: _impl->bolts)
-        _impl->Release(bolt);
-    _impl->bolts.clear();
-}
-
-void System::Stop(IEngine&) {
-    if (_impl) {
-        _impl->DetachHooks();
-    }
-    Clear();
-    if (_impl)
-        _impl->engine = {};
-}
-
-auto System::Size() const noexcept -> size_t {
-    return _impl ? _impl->bolts.size() : 0;
-}
-} // namespace ZHLN::Lightning
+} // namespace ZHLN::VFX

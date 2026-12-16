@@ -652,7 +652,8 @@ struct ZHLN_STATIC_API Layer {
     auto operator=(Layer&&) noexcept -> Layer&;
 
     [[nodiscard]] auto Start(IEngine& engine) noexcept -> bool;
-    void               Stop() noexcept;
+    void               Stop(IEngine& engine) noexcept;
+    void               Stop(IEngine* engine = nullptr) noexcept;
 
   private:
     struct Impl;

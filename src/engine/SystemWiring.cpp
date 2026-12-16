@@ -8,6 +8,7 @@
 #include "CullingSystem.hpp"
 #include "DecalSystem.hpp"
 #include "LODSystem.hpp"
+#include "LifespanSystem.hpp"
 #include "LightingSystem.hpp"
 #include "PhysicsStateSystem.hpp"
 #include "PhysicsSystem.hpp"
@@ -107,7 +108,10 @@ auto LOD(Engine&, float, const FrameContext&) -> std::expected<void, ErrorCode> 
 }
 
 auto RenderGraph(Engine& engine, float dt, const FrameContext& ctx) -> std::expected<void, ErrorCode> {
-    engine.Scene().Clear();
+    // Only reset lights extracted by RenderGraph; caller-queued IDebugDraw
+    // geometry (lines, ribbons, billboards, debug triangles) submitted before
+    // FinishFrame must reach RenderSystem and is cleared at FinishFrame exit.
+    engine.Scene().lights.clear();
     engine.ResetWorkerScratch();
     const Frame frame = engine.MakeFrame(dt, ctx.alpha);
     engine.GetRenderGraph().Execute(frame);
@@ -174,6 +178,7 @@ void BuildSystemGraphs(Engine& engine) {
     updateGraph.AddSystem<&ArticulationSystem::Update>();
     updateGraph.AddSystem<&TransformSystem::Update>();
     updateGraph.AddSystem<&AudioSystem>();
+    updateGraph.AddSystem<&TickLifespans>();
 
     renderGraph.DeclareExternalWrites("ExternalPreRenderWrites", {ECS::Write<Components::CameraComponent>()});
     renderGraph.AddSystem<&CameraSystem::Update>();

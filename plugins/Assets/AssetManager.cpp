@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "AssetManager.hpp"
-#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Core/Hash.hpp>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -59,7 +59,7 @@ auto AssetManager::UnloadPrefab(uint64_t hash, ISimulation* simulation) noexcept
 
 void AssetManager::RecordPrefabCollisionShapes(const ModelPrefab& prefab) {
     ForEachPrefabCollisionShape(prefab, [this](Physics::CollisionShapeID id) {
-        auto [it, inserted] = _shapeRefs.try_emplace(id.raw, ShapeRefEntry {.slotIndex = _cachedCollisionShapes.size(), .refCount = 0});
+        auto [it, inserted] = _shapeRefs.try_emplace(id, ShapeRefEntry {.slotIndex = _cachedCollisionShapes.size(), .refCount = 0});
         if (inserted) {
             _cachedCollisionShapes.push_back(id);
         }
@@ -69,7 +69,7 @@ void AssetManager::RecordPrefabCollisionShapes(const ModelPrefab& prefab) {
 
 void AssetManager::ReleasePrefabCollisionShapes(const ModelPrefab& prefab, ISimulation* simulation) noexcept {
     ForEachPrefabCollisionShape(prefab, [this, simulation](Physics::CollisionShapeID id) {
-        const auto it = _shapeRefs.find(id.raw);
+        const auto it = _shapeRefs.find(id);
         if (it == _shapeRefs.end()) return;
         if (--it->second.refCount != 0) return;
 
@@ -78,7 +78,7 @@ void AssetManager::ReleasePrefabCollisionShapes(const ModelPrefab& prefab, ISimu
         if (slot != last) {
             const Physics::CollisionShapeID moved = _cachedCollisionShapes[last];
             _cachedCollisionShapes[slot]          = moved;
-            if (const auto movedIt = _shapeRefs.find(moved.raw); movedIt != _shapeRefs.end()) {
+            if (const auto movedIt = _shapeRefs.find(moved); movedIt != _shapeRefs.end()) {
                 movedIt->second.slotIndex = slot;
             }
         }
@@ -133,7 +133,7 @@ auto AssetManager::CacheEnvironmentImage(std::string_view key, EnvironmentImage 
             }
         }
     }
-    _environmentImages.Insert(HashAssetPath(key), std::make_unique<EnvironmentImage>(std::move(image)));
+    _environmentImages.Insert(Hash64(key), std::make_unique<EnvironmentImage>(std::move(image)));
     return true;
 }
 
@@ -141,7 +141,7 @@ auto AssetManager::FindEnvironmentImage(std::string_view key) const noexcept -> 
     if (key.empty()) {
         return std::nullopt;
     }
-    return _environmentImages.With(HashAssetPath(key), [](const EnvironmentImage& image) {
+    return _environmentImages.With(Hash64(key), [](const EnvironmentImage& image) {
         return EnvironmentImageView {
             .rgba         = image.rgba,
             .lightingRgba = image.lightingRgba,

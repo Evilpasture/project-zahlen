@@ -6,8 +6,6 @@
 #include "SceneResourceCache.hpp"
 #include "TextureCache.hpp"
 
-#include <Zahlen/COM/ScopedService.hpp>
-#include <Zahlen/ECS/ScopedSystem.hpp>
 #include <Zahlen/ECS/Systems.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Physics/PhysicsShapes.hpp>
@@ -55,6 +53,11 @@ void ResolvePrimitiveAssets(
             resources.ReleaseMesh(mesh.Value().key);
             return;
         }
+        if (!resources.BindEntity(entity, mesh.Value().key, material.Value()).HasValue()) {
+            resources.ReleaseMesh(mesh.Value().key);
+            resources.ReleaseMaterial(material.Value());
+            return;
+        }
         commands.Attach(entity, Components::MeshComponent {
             .buffers       = mesh.Value().buffers,
             .materialAsset = material.Value(),
@@ -63,9 +66,6 @@ void ResolvePrimitiveAssets(
         });
         commands.Attach(entity, Components::PBRComponent {
             .roughness = intent.material.roughness, .metallic = intent.material.metallic
-        });
-        commands.Attach(entity, AssetResourceBindingComponent {
-            .meshKey = mesh.Value().key, .materialKey = material.Value()
         });
 
         if (intent.body != SpawnBody::None && simulation.Get() != nullptr) {
@@ -145,7 +145,7 @@ class AssetsPlugin final: public COM::Implements<AssetsPlugin, IAppLayer> {
             if (!library) {
                 return COM::Error::AllocationFailed;
             }
-            const auto reg = _libraryRegistration.Register<IAssetLibrary>(*engine->Services(), library.Get());
+            const auto reg = engine->Services()->Register<IAssetLibrary>(library.Get(), this);
             if (!reg.HasValue()) {
                 LoggerView {engine->Logger(), kPluginLog}.Error(
                     "Failed to register IAssetLibrary service: {}", COM::FormatError(reg.Error())
@@ -158,24 +158,16 @@ class AssetsPlugin final: public COM::Implements<AssetsPlugin, IAppLayer> {
         if (!engine->Services()->Query<ISceneResourceCache>()) {
             auto cache = Assets::CreateSceneResourceCache(*engine);
             if (!cache) {
-                _libraryRegistration.Reset();
-                if (_library) {
-                    _library->ClearCache();
-                    _library = {};
-                }
+                OnStop(engine);
                 return COM::Error::AllocationFailed;
             }
-            const auto reg = _cacheRegistration.Register<ISceneResourceCache>(*engine->Services(), cache.Get());
+            const auto reg = engine->Services()->Register<ISceneResourceCache>(cache.Get(), this);
             if (!reg.HasValue()) {
                 LoggerView {engine->Logger(), kPluginLog}.Error(
                     "Failed to register ISceneResourceCache service: {}", COM::FormatError(reg.Error())
                 );
                 cache->ClearCache();
-                _libraryRegistration.Reset();
-                if (_library) {
-                    _library->ClearCache();
-                    _library = {};
-                }
+                OnStop(engine);
                 return COM::Error::SubsystemFailure;
             }
             _cache = std::move(cache);
@@ -187,7 +179,7 @@ class AssetsPlugin final: public COM::Implements<AssetsPlugin, IAppLayer> {
                 OnStop(engine);
                 return COM::Error::AllocationFailed;
             }
-            const auto reg = _textureRegistration.Register<ITextureCache>(*engine->Services(), textures.Get());
+            const auto reg = engine->Services()->Register<ITextureCache>(textures.Get(), this);
             if (!reg.HasValue()) {
                 LoggerView {engine->Logger(), kPluginLog}.Error(
                     "Failed to register ITextureCache service: {}", COM::FormatError(reg.Error())
@@ -202,14 +194,13 @@ class AssetsPlugin final: public COM::Implements<AssetsPlugin, IAppLayer> {
         // Deferred primitive resolution lives here, with the cache it
         // consumes: entities carrying a PrimitiveRecipeComponent intent
         // are resolved in PrePhysics whenever this plugin is running.
-        _resolutionSystem.Reset();
         if (auto* scheduler = engine->Scheduler(); scheduler != nullptr) {
-            auto resolved = AddSystem<&ResolvePrimitiveAssets>(*scheduler, System::Stage::PrePhysics);
+            scheduler->UnregisterOwner(this);
+            auto resolved = AddSystem<&ResolvePrimitiveAssets>(*scheduler, System::Stage::PrePhysics, this);
             if (!resolved.has_value()) {
                 OnStop(engine);
                 return COM::Error::SubsystemFailure;
             }
-            _resolutionSystem = std::move(resolved.value());
         }
 
         return COM::Success;
@@ -222,17 +213,6 @@ class AssetsPlugin final: public COM::Implements<AssetsPlugin, IAppLayer> {
     auto OnBeforeRender(IEngine* engine, float) noexcept -> COM::Result<void> override {
         if (engine == nullptr) {
             return COM::Success;
-        }
-        if (const auto textures = _textures ? _textures : engine->Services()->Query<ITextureCache>()) {
-            textures->SyncDevice();
-        }
-        if (const auto cache = _cache ? _cache : engine->Services()->Query<ISceneResourceCache>()) {
-            const auto syncedCache = cache->SyncDevice();
-            if (!syncedCache.HasValue()) {
-                LoggerView {engine->Logger(), kPluginLog}.Warn(
-                    "Scene resource cache device sync failed: {}", COM::FormatError(syncedCache.Error())
-                );
-            }
         }
         if (const auto library = _library ? _library : engine->Services()->Query<IAssetLibrary>()) {
             const auto synced = Assets::SyncEnvironment(*engine, *library);
@@ -249,19 +229,19 @@ class AssetsPlugin final: public COM::Implements<AssetsPlugin, IAppLayer> {
         return COM::Success;
     }
 
-    void OnStop(IEngine*) noexcept override {
-        _resolutionSystem.Reset();
-        _textureRegistration.Reset();
+    void OnStop(IEngine* engine) noexcept override {
+        if (engine != nullptr) {
+            if (auto* scheduler = engine->Scheduler()) scheduler->UnregisterOwner(this);
+            if (auto* services = engine->Services()) services->UnregisterOwner(this);
+        }
         if (_textures) {
             _textures->ClearCache();
             _textures = {};
         }
-        _cacheRegistration.Reset();
         if (_cache) {
             _cache->ClearCache();
             _cache = {};
         }
-        _libraryRegistration.Reset();
         if (_library) {
             _library->ClearCache();
             _library = {};
@@ -270,12 +250,8 @@ class AssetsPlugin final: public COM::Implements<AssetsPlugin, IAppLayer> {
 
   private:
     COM::Ref<IAssetLibrary>       _library {};
-    ScopedService                      _libraryRegistration {};
     COM::Ref<ISceneResourceCache> _cache {};
-    ScopedService                      _cacheRegistration {};
     COM::Ref<ITextureCache>       _textures {};
-    ScopedService                      _textureRegistration {};
-    ScopedSystem                       _resolutionSystem {};
 };
 
 } // namespace

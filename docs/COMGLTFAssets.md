@@ -95,20 +95,24 @@ through `IAssetLibrary`.
   reclaimed until renderer teardown. Collision entries stay cache-owned until
   the cache is cleared.
 
-## GPU recovery
+## GPU replacement and device resets
 
-For device-loss or manual GPU refresh, use
-`IAssetLibrary::ReplacePrefabGPUResources` and `GLTF::RebuildGPUResources`. Keep
-the owning `Asset` and original `Document`, poll `DeviceGeneration` in your host
-loop, and rebuild before the next frame. Replacement preserves CPU prefab
-identity and live animator state, rebinding morph offsets and skinning scratch
-buffers without clearing the cache. Joint palette matrices are republished by
-the next animation step or an explicit `IGraphicsDevice::UpdateJointMatrices`
-call.
+GPU handles (`BufferID`, `TextureID`, and `MaterialID`) are virtualized by the
+renderer across `IGraphicsDevice::RecreateGraphicsDevice()`, so uploaded prefabs
+stay valid after a reset without polling `DeviceGeneration()` or calling a
+rebuild helper.
+
+For an explicit between-frame GPU refresh, call
+`IAssetLibrary::ReplacePrefabGPUResources` or `GLTF::RebuildGPUResources` with
+the owning `Asset` and original retained `Document`. Replacement preserves CPU
+prefab identity and live animator state, rebinding morph offsets and skinning
+scratch buffers without clearing the cache. Joint palette matrices are
+republished by the next animation step or an explicit
+`IGraphicsDevice::UpdateJointMatrices` call.
 
 RGBA8 textures uploaded through this package use independent anonymous uploads.
-See [COMPrefabGPURecovery.md](COMPrefabGPURecovery.md) for generation and
-revision validation, texture ownership, controlled resets, and known issues.
+See [COMPrefabGPURecovery.md](COMPrefabGPURecovery.md) for revision validation,
+texture ownership, controlled resets, and known issues.
 
 > [!WARNING]
 > Do not mix native recovery entry points with a COM resource owner for the same prefab path, because both can mutate resource ownership.

@@ -49,14 +49,14 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
         return {};
     Entity root = Entity {}, part = Entity {};
     for (const auto e: entities) {
-        if (const auto* inst = ecs.Get<Components::PrefabInstanceComponent>(e); inst != nullptr && inst->animated)
+        if (const auto* inst = ecs.Get<PrefabInstanceComponent>(e); inst != nullptr && inst->animated)
             root = e;
         if (ecs.Get<Components::MorphTargetComponent>(e))
             part = e;
     }
     if (!ExpectTrue(root != Entity {} && part != Entity {}))
         return {};
-    auto* animator                 = ecs.Attach(root, Animation::AnimatorComponent {.prefabAsset = AssetID {asset->hash}});
+    auto* animator                 = ecs.Attach(root, Animation::AnimatorComponent {.prefabAsset = asset->hash});
     if (!ExpectTrue(animator != nullptr))
         return {};
     animator->currentTrackTime     = .375f;
@@ -128,7 +128,7 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
         const auto key    = std::string("recover.gltf#part") + std::to_string(i);
         const auto meshID = assets.AssetHash(std::string_view(key));
         stale[i]          = {
-            .meshAsset        = meshID,
+            .meshKey          = meshID,
             .mesh             = now,
             .material         = newMaterialKey,
             .morphOffset      = morph->offset,
@@ -140,7 +140,7 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
              .ReplacePrefabGPUResources(
                  COM::InChain(
                      PrefabGPUReplacementInfo {
-                         .hash = asset->hash, .deviceGeneration = engine->Graphics()->DeviceGeneration(), .expectedRevision = oldRevision, .parts = stale
+                         .hash = asset->hash, .expectedRevision = oldRevision, .parts = stale
                      }
                  )
              )
@@ -153,18 +153,7 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
              .ReplacePrefabGPUResources(
                  COM::InChain(
                      PrefabGPUReplacementInfo {
-                         .hash = asset->hash, .deviceGeneration = engine->Graphics()->DeviceGeneration(), .expectedRevision = asset->gpuRevision, .parts = stale
-                     }
-                 )
-             )
-             .HasValue()
-    );
-    ExpectTrue(
-        !assets
-             .ReplacePrefabGPUResources(
-                 COM::InChain(
-                     PrefabGPUReplacementInfo {
-                         .hash = asset->hash, .deviceGeneration = engine->Graphics()->DeviceGeneration() + 1, .expectedRevision = asset->gpuRevision, .parts = stale
+                         .hash = asset->hash, .expectedRevision = asset->gpuRevision, .parts = stale
                      }
                  )
              )
@@ -172,20 +161,50 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
     );
     ExpectEq(ecs.Get<Components::MeshComponent>(part)->buffers, now);
     ExpectEq(ecs.Get<Components::MeshComponent>(part)->materialAsset, newMaterialKey);
+    const auto preResetMorphOffset = morph->offset;
+    const auto preResetRevision    = asset->gpuRevision;
     Println("    [recovery] recreating graphics device");
     const auto generation = engine->Graphics()->DeviceGeneration();
     if (!ExpectTrue(engine->Graphics()->RecreateGraphicsDevice().HasValue()))
         return {};
     ExpectEq(engine->Graphics()->DeviceGeneration(), generation + 1);
-    ExpectTrue(!assets.DescribePrefab(asset->hash).Value().gpuResourcesReady);
-    ExpectTrue(!GLTF::Upload(assets, gfx, engine->Simulation(), *doc, {.buildBLAS = false}).has_value());
-    const auto invalidatedRevision = asset->gpuRevision;
+    // Virtualized GPU handles survive recreation automatically without calling RebuildGPUResources.
+    ExpectTrue(assets.DescribePrefab(asset->hash).HasValue());
+    ExpectEq(assets.DescribePrefab(asset->hash).Value().gpuRevision, preResetRevision);
+    ExpectEq(ecs.Get<Components::MeshComponent>(part)->buffers, now);
+    ExpectEq(ecs.Get<Components::MeshComponent>(part)->materialAsset, newMaterialKey);
+    ExpectTrue(gfx.GetMaterial(newMaterialKey).HasValue());
+    ExpectEq(morph->offset, preResetMorphOffset);
+    ExpectEq(animator->currentTrackTime, .375f);
+    ExpectEq(morph->weights.x, .42f);
+    ExpectEq(ecs.Get<Components::SkeletalMeshComponent>(part)->jointOffset, jointOffset);
+    {
+        const std::array<float, 4> probeDelta {1.0f, 1.0f, 1.0f, 1.0f};
+        const auto                 probeAlloc = gfx.AllocateMorphDeltas(probeDelta);
+        ExpectTrue(probeAlloc.HasValue());
+        if (probeAlloc.HasValue()) {
+            ExpectTrue(probeAlloc.Value() != preResetMorphOffset);
+            gfx.FreeMorphDeltas(probeAlloc.Value(), 1U);
+        }
+    }
+    const std::array<Mat4x4, 1> preRebuildJoints {Mat4x4::Identity()};
+    ExpectTrue(gfx.UpdateJointMatrices(jointOffset, preRebuildJoints).HasValue());
+    if (mode == RecoveryExercise::RecoveredFrame)
+        ExpectTrue(engine->Tick(1.0f / 60.0f).HasValue());
+    // Explicit Upload on an already-cached prefab returns a non-owning cache hit.
+    {
+        const auto cachedUpload = GLTF::Upload(assets, gfx, engine->Simulation(), *doc, {.buildBLAS = false});
+        ExpectTrue(cachedUpload.has_value());
+        if (cachedUpload.has_value()) {
+            ExpectEq(cachedUpload->hash, asset->hash);
+            ExpectTrue(!cachedUpload->ownsResources);
+        }
+    }
+    // Explicit between-frame RebuildGPUResources still validates and replaces GPU resources.
     ExpectTrue(!GLTF::RebuildGPUResources(*engine.Get(), incompatible, *asset, {.buildBLAS = false}).has_value());
-    ExpectEq(asset->gpuRevision, invalidatedRevision);
-    ExpectTrue(!assets.DescribePrefab(asset->hash).Value().gpuResourcesReady);
+    ExpectEq(asset->gpuRevision, preResetRevision);
     ExpectTrue(GLTF::RebuildGPUResources(*engine.Get(), *doc, *asset, {.buildBLAS = false}).has_value());
-    ExpectTrue(assets.DescribePrefab(asset->hash).Value().gpuResourcesReady);
-    ExpectEq(asset->deviceGeneration, engine->Graphics()->DeviceGeneration());
+    ExpectTrue(asset->gpuRevision != preResetRevision);
     ExpectEq(animator->currentTrackTime, .375f);
     ExpectEq(morph->weights.x, .42f);
     ExpectEq(ecs.Get<Components::SkeletalMeshComponent>(part)->jointOffset, jointOffset);

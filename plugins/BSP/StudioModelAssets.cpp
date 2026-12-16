@@ -3,7 +3,6 @@
 #include "StudioModelAssets.hpp"
 #include "AssetUpload.hpp"
 #include "StudioMaterial.hpp"
-#include <Zahlen/Asset/AssetID.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -36,7 +35,7 @@ auto Placeholder(IAssetLibrary& assets, std::string_view path, bool colliders)
     if (assets.HasPrefab(hash)) return StudioAsset {.hash = hash};
     const auto key = std::string(path) + "#fallback";
     PrefabPartInfo part {.name = String64("placeholder"),
-        .meshAsset = assets.AssetHash(std::string_view(key)),
+        .meshKey = assets.AssetHash(std::string_view(key)),
         .nodeIndex = 0, .boundingRadius = 0.433f,
         .localMin = {-0.25f, -0.25f, -0.25f}, .localMax = {0.25f, 0.25f, 0.25f},
         .hasBoxCollider = colliders, .boxHalfExtents = {0.25f, 0.25f, 0.25f}, .useBoxForMeshCollider = colliders};
@@ -108,7 +107,7 @@ auto UploadStudioAsset(IAssetLibrary& assets, IGraphicsDevice& graphics,
             std::max(0.01f, (source.boundsMax.z - source.boundsMin.z) * 0.5f)
         };
         PrefabPartInfo part {.name = String64(source.materialName.c_str()),
-            .meshAsset = assets.AssetHash(std::string_view(key)), .materialAsset = material.Value(),
+            .meshKey = assets.AssetHash(std::string_view(key)), .materialAsset = material.Value(),
             .mesh = uploaded.Value(), .nodeIndex = 0,
             .boundingRadius = half.Length(),
             .localMin = {source.boundsMin.x, source.boundsMin.y, source.boundsMin.z},

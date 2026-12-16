@@ -11,7 +11,6 @@ module;
 
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/ISystemScheduler.hpp>
-#include <Zahlen/ECS/ScopedSystem.hpp>
 #include <Zahlen/ECS/Systems.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Math/Quat.hpp>
@@ -48,9 +47,7 @@ void InterpolateReplicated(ReplicationInterpolationQuery query, FrameDt dt) noex
     });
 }
 
-struct Layer::Impl {
-    ScopedSystem interpolation {};
-};
+struct Layer::Impl {};
 
 Layer::Layer() noexcept: _impl(std::make_unique<Impl>()) {}
 Layer::~Layer() noexcept = default;
@@ -61,22 +58,24 @@ auto Layer::Start(IEngine& engine) noexcept -> bool {
     if (!_impl) {
         return false;
     }
-    _impl->interpolation.Reset();
+    Stop(&engine);
     auto* scheduler = engine.Scheduler();
     if (scheduler == nullptr) {
         return false;
     }
-    auto registered = AddSystem<&InterpolateReplicated>(*scheduler, System::Stage::Update);
-    if (!registered.has_value()) {
-        return false;
-    }
-    _impl->interpolation = std::move(registered.value());
-    return true;
+    return AddSystem<&InterpolateReplicated>(*scheduler, System::Stage::Update, _impl.get()).has_value();
 }
 
-void Layer::Stop() noexcept {
-    if (_impl) {
-        _impl->interpolation.Reset();
+void Layer::Stop(IEngine& engine) noexcept {
+    Stop(&engine);
+}
+
+void Layer::Stop(IEngine* engine) noexcept {
+    if (!_impl) {
+        return;
+    }
+    if (auto* scheduler = engine != nullptr ? engine->Scheduler() : nullptr) {
+        scheduler->UnregisterOwner(_impl.get());
     }
 }
 

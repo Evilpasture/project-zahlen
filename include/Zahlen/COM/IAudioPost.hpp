@@ -5,7 +5,6 @@
 
 // Read/post audio capability shared by scheduled systems and IAudioDevice.
 
-#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Audio/AudioValues.hpp>
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
@@ -22,7 +21,7 @@ struct IAudioPost : COM::IObject {
     [[nodiscard]] bool Initialized() const noexcept;
     void PostEvent(const COM::ChainInNode* eventChain) noexcept;
     void PostEvent(const AudioEvent& event) noexcept;
-    [[nodiscard]] bool HasClip(AssetID assetId) const noexcept;
+    [[nodiscard]] bool HasClip(AudioClipID clipId) const noexcept;
 
   protected:
     ~IAudioPost() = default;

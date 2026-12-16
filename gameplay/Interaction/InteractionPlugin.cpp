@@ -69,10 +69,8 @@ class InteractionPlugin final : public COM::Implements<InteractionPlugin, IAppLa
         return COM::Success;
     }
 
-    void OnStop(IEngine*) noexcept override {
-        // Reset the systems while this DSO's callbacks are still mapped. The
-        // engine pointer is not needed by the guards.
-        _layer.Reset();
+    void OnStop(IEngine* engine) noexcept override {
+        _layer.Stop(engine);
     }
 
   private:

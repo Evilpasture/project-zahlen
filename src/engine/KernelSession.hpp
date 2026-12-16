@@ -97,6 +97,7 @@ class KernelSession {
     [[nodiscard]] auto AcquireTarget(WindowID window = WindowID::Primary) noexcept -> Renderer::FrameOutcome<FrameTarget>;
     [[nodiscard]] auto GetAcquiredTarget(WindowID window = WindowID::Primary) noexcept -> std::optional<FrameTarget>;
 
+    [[nodiscard]] auto HasRenderContext() const noexcept -> bool;
     auto               GetRenderContext() -> Renderer::RenderContext&;
     auto               GetAudioContext() -> AudioContext&;
     [[nodiscard]] auto GetConfig() const noexcept -> const EngineConfig&;

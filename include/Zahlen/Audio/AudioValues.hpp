@@ -15,7 +15,6 @@
 // boundary by value and by const reference.
 
 #include <Zahlen/Audio/AudioTypes.hpp>
-#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <cstddef>
@@ -42,7 +41,7 @@ struct AudioEvent {
     // The clip, by ID: a one-shot names a clip the host cached with
     // CacheClip(), so an event can play an asset from a pak, a network cache
     // or a literal without the engine ever seeing a path.
-    AssetID              clip {};
+    AudioClipID          clip {};
     ZHLN::FVec3         position {};
     float                volume     = 1.0f;
     float                pitch      = 1.0f;

@@ -73,8 +73,7 @@ bool ArticulationContext::AttachRagdoll(
 
     SceneResources::Attach(
         pc, reg, rootEntity, Components::RagdollComponent {
-                        .ragdollID    = ragdollID,
-                        .skeletonAsset    = AssetID {},
+                        .ragdollID        = ragdollID,
                         .state            = RagdollState::Inactive,
                         .prevState        = RagdollState::Inactive,
                         .jointOffset      = jointOffset,

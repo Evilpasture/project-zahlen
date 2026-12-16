@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "AnimationID.hpp"
-#include <Zahlen/Asset/AssetID.hpp>
+#include <cstdint>
 #include <type_traits>
 namespace ZHLN::Animation {
 struct AnimatorComponent {
     AnimationID animationID {};
-    AssetID     prefabAsset {};
+    uint64_t    prefabAsset = 0;
     int32_t     currentTrackIdx      = -1;
     float       currentTrackTime     = 0.0f;
     float       currentPlaybackSpeed = 1.0f;

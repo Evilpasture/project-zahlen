@@ -22,7 +22,7 @@
 #include "helpers/ImageTesting.hpp"
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Core/Defer.hpp>
 #include <Zahlen/COM/IEngine.hpp>
@@ -173,7 +173,6 @@ void ConfigureUnlitCapture(ZHLN::IEngine& engine) {
 
 struct ChamferBinding {
     ZHLN::Entity     entity {};
-    ZHLN::AssetID    meshAsset {};
     ZHLN::MaterialID matAsset {};
     ZHLN::MeshBuffers     mesh {};
 };
@@ -188,7 +187,6 @@ auto SpawnUnlitChamfer(ZHLN::IEngine& engine, float x, const ZHLN::MaterialConfi
 
     const ZHLN::Entity e   = reg.CreateEntity();
     const std::string  tag = std::to_string(e.index);
-    const ZHLN::AssetID    meshAsset = ZHLN::HashAssetID("unlit_chamfer_mesh_" + tag);
     const ZHLN::MaterialID matAsset  = ZHLN::HashMaterialID("unlit_chamfer_mat_" + tag);
     if (!ZHLN::Test::Scene::RegisterMat(rc, matAsset, material)) {
         ZHLN::MeshUpload::Destroy(rc, mesh);
@@ -201,10 +199,10 @@ auto SpawnUnlitChamfer(ZHLN::IEngine& engine, float x, const ZHLN::MaterialConfi
         e, ZHLN::Components::NameComponent {.name = ZHLN::String64("UnlitChamfer_" + tag)},
         ZHLN::Components::TransformComponent {.position = position, .rotation = ZHLN::Quat::Identity(), .scale = ZHLN::FVec3::Splat(1.0f)},
         ZHLN::Components::WorldTransformComponent {.world = worldMat, .previous = worldMat},
-        ZHLN::Components::MeshComponent {.buffers = mesh, .meshAsset = meshAsset, .materialAsset = matAsset, .cullRadius = 2.0f},
+        ZHLN::Components::MeshComponent {.buffers = mesh, .materialAsset = matAsset, .cullRadius = 2.0f},
         ZHLN::Components::PBRComponent {.roughness = material.roughness, .metallic = material.metallic}
     );
-    return {.entity = e, .meshAsset = meshAsset, .matAsset = matAsset, .mesh = mesh};
+    return {.entity = e, .matAsset = matAsset, .mesh = mesh};
 }
 
 // The fixture meshes are centred at world X=-1.2 and X=+1.2, with unit radius;

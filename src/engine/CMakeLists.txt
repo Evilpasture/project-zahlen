@@ -45,6 +45,7 @@ set(RAW_ENGINE_SOURCES
     Profiler.cpp
     system/RenderSystem.cpp
     system/DecalSystem.cpp
+    system/LifespanSystem.cpp
     system/AudioSystem.cpp
     ArticulationContext.cpp
     system/ArticulationSystem.cpp

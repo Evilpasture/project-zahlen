@@ -6,7 +6,6 @@
 // Header-only Bevy-style system registration over the stable COM scheduler.
 
 #include <Zahlen/ECS/Query.hpp>
-#include <Zahlen/ECS/ScopedSystem.hpp>
 
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IActionReader.hpp>
@@ -14,6 +13,7 @@
 #include <Zahlen/COM/IAudioPost.hpp>
 #include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
+#include <Zahlen/COM/ISystemScheduler.hpp>
 #include <Zahlen/COM/LoggerView.hpp>
 #include <Zahlen/Core/Optional.hpp>
 #include <Zahlen/Core/Reflection/Callable.hpp>
@@ -372,9 +372,19 @@ struct Registration {
     static_assert(kAccessCount == kAccesses.size());
     static_assert(kEventCount == kEventAccesses.size());
 
+    static void Destroy(void* userdata) noexcept {
+        delete static_cast<State*>(userdata);
+    }
+
     static void Run(const System::RunContext* context, void* userdata) noexcept {
-        if (context == nullptr || userdata == nullptr) return;
-        Invoke<Fn>(*context, *static_cast<State*>(userdata));
+        if (context == nullptr) return;
+        if constexpr (kLocalCount == 0) {
+            State empty {};
+            Invoke<Fn>(*context, empty);
+        } else {
+            if (userdata == nullptr) return;
+            Invoke<Fn>(*context, *static_cast<State*>(userdata));
+        }
     }
 };
 
@@ -382,23 +392,26 @@ struct Registration {
 
 [[nodiscard]] inline auto RegisterSystem(
     ISystemScheduler& scheduler, System::Spec spec
-) noexcept -> std::expected<ScopedSystem, System::Error> {
-    ScopedSystem guard;
-    if (const auto registered = guard.Register(scheduler, spec); !registered) return std::unexpected(registered.Error());
-    return std::move(guard);
+) noexcept -> std::expected<uint64_t, System::Error> {
+    const auto registered = scheduler.RegisterSystem(spec);
+    if (!registered.HasValue()) return std::unexpected(registered.Error());
+    return registered.Value();
 }
 
 template <auto Fn>
 [[nodiscard]] auto RegisterSystem(
     ISystemScheduler& scheduler, System::Stage stage, System::Placement placement = System::Placement::Append,
-    std::string_view anchor = {}
-) noexcept -> std::expected<ScopedSystem, System::Error> {
+    std::string_view anchor = {}, const void* owner = nullptr
+) noexcept -> std::expected<uint64_t, System::Error> {
     using R = SystemRegistrationDetail::Registration<Fn>;
     using State = typename R::State;
     static_assert(R::kParameterCount == Reflect::CallableInspector<Fn>::ParameterCount());
 
-    std::shared_ptr<State> state(new (std::nothrow) State());
-    if (!state) return std::unexpected(System::Error::AllocationFailed);
+    State* state = nullptr;
+    if constexpr (R::kLocalCount != 0) {
+        state = new (std::nothrow) State();
+        if (state == nullptr) return std::unexpected(System::Error::AllocationFailed);
+    }
 
     const System::Spec spec {
         .name = COM::StringView(Reflect::CallableInspector<Fn>::NameCString()),
@@ -408,23 +421,34 @@ template <auto Fn>
         .accesses = COM::Span<const System::ComponentAccess>(R::kAccesses.data(), R::kAccesses.size()),
         .eventAccesses = COM::Span<const System::EventAccess>(R::kEventAccesses.data(), R::kEventAccesses.size()),
         .run = &R::Run,
-        .userdata = state.get(),
+        .userdata = state,
         .usesCommandBuffer = SystemRegistrationDetail::HasCommands<Fn>(R::kIndices),
         .usesSimulation    = SystemRegistrationDetail::HasSimulation<Fn>(R::kIndices),
         .reset = R::kLocalCount != 0 ? &State::Reset : nullptr,
+        .destroy = R::kLocalCount != 0 ? &R::Destroy : nullptr,
+        .ownerTag = COM::OwnerTag(owner),
     };
-    ScopedSystem guard;
-    if (const auto registered = guard.Register(scheduler, spec); !registered) return std::unexpected(registered.Error());
-    guard.KeepAlive(std::move(state));
-    return std::move(guard);
+    const auto registered = scheduler.RegisterSystem(spec);
+    if (!registered.HasValue()) {
+        if constexpr (R::kLocalCount != 0) delete state;
+        return std::unexpected(registered.Error());
+    }
+    return registered.Value();
 }
 
 template <auto Fn>
 [[nodiscard]] auto AddSystem(
     ISystemScheduler& scheduler, System::Stage stage, System::Placement placement = System::Placement::Append,
-    std::string_view anchor = {}
-) noexcept -> std::expected<ScopedSystem, System::Error> {
-    return RegisterSystem<Fn>(scheduler, stage, placement, anchor);
+    std::string_view anchor = {}, const void* owner = nullptr
+) noexcept -> std::expected<uint64_t, System::Error> {
+    return RegisterSystem<Fn>(scheduler, stage, placement, anchor, owner);
+}
+
+template <auto Fn>
+[[nodiscard]] auto AddSystem(
+    ISystemScheduler& scheduler, System::Stage stage, const void* owner
+) noexcept -> std::expected<uint64_t, System::Error> {
+    return RegisterSystem<Fn>(scheduler, stage, System::Placement::Append, {}, owner);
 }
 
 } // namespace ZHLN

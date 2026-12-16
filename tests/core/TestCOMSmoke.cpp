@@ -4,14 +4,15 @@
 // One concise engine-tier smoke suite for the COM seams that used to be
 // spread across TestCOMApp / TestPlugin / TestSceneAssets /
 // TestSceneResourceCache: plugin manifest parsing, the service registry,
-// the event bus, AddSystem registration, and ResourceScope generation
-// tracking. Deep policy matrices for each subsystem live (or deliberately
+// the event bus, AddSystem registration, and graphics material lifecycle.
+// Deep policy matrices for each subsystem live (or deliberately
 // do not live) elsewhere; this file only proves the seams still connect.
 
 #include "TestsFramework.hpp"
 #include "helpers/TestScene.hpp"
 
 #include <App/PluginManifest.hpp>
+#include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IEventBus.hpp>
@@ -21,10 +22,8 @@
 #include <Zahlen/COM/ISceneResourceCache.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/Core/SharedLibrary.hpp>
-#include <Zahlen/COM/ScopedService.hpp>
 #include <Zahlen/ECS/Systems.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Render/ResourceScope.hpp>
 
 #include <cstdint>
 
@@ -111,14 +110,14 @@ struct COMSmokeSuite {
             if (!ZHLN::Test::ExpectTrue(services != nullptr)) {
                 return {};
             }
-            ZHLN::ScopedService guard;
-            const auto registered = guard.Register<ZHLN::ILogger>(*services, engine.Logger());
+            const uint8_t owner = 0;
+            const auto registered = services->Register<ZHLN::ILogger>(engine.Logger(), &owner);
             if (!ZHLN::Test::ExpectTrue(registered.HasValue())) {
                 return {};
             }
             auto queried = services->Query<ZHLN::ILogger>();
             ZHLN::Test::ExpectTrue(queried.Get() == engine.Logger());
-            guard.Reset();
+            services->UnregisterOwner(&owner);
             ZHLN::Test::ExpectTrue(!services->Query<ZHLN::ILogger>());
             return {};
         }
@@ -135,7 +134,8 @@ struct COMSmokeSuite {
                 return {};
             }
 
-            auto system = ZHLN::AddSystem<&ZHLN::COMSmoke::CountTicks>(*engine.Scheduler(), ZHLN::System::Stage::Update);
+            const uint8_t owner = 0;
+            auto system = ZHLN::AddSystem<&ZHLN::COMSmoke::CountTicks>(*engine.Scheduler(), ZHLN::System::Stage::Update, &owner);
             if (!ZHLN::Test::ExpectTrue(system.has_value())) {
                 return {};
             }
@@ -155,11 +155,11 @@ struct COMSmokeSuite {
             }
             ZHLN::Test::ExpectEq(pings.Value().size, size_t {1});
             ZHLN::Test::ExpectEq(pings.Value()[0].value, 1u);
-            system.value().Reset();
+            engine.Scheduler()->UnregisterOwner(&owner);
             return {};
         }
 
-        std::expected<void, ZHLN::Test::TestFailure> resource_scope_tracks_device_generation() {
+        std::expected<void, ZHLN::Test::TestFailure> graphics_material_lifecycle() {
             auto created = ZHLN::Test::Scene::CreateHeadlessEngine("COM smoke: resources");
             if (!ZHLN::Test::ExpectTrue(created.has_value())) {
                 return {};
@@ -167,18 +167,15 @@ struct COMSmokeSuite {
             auto& engine = **created;
             auto& graphics = *engine.Graphics();
 
-            ZHLN::ResourceScope scope(graphics);
-            ZHLN::Test::ExpectEq(scope.DeviceGeneration(), graphics.DeviceGeneration());
-            ZHLN::Test::ExpectTrue(scope.MatchesDevice());
-
+            const uint64_t generation = graphics.DeviceGeneration();
             const auto material = graphics.CreateMaterial(ZHLN::MaterialConfig::Basic());
             if (!ZHLN::Test::ExpectTrue(material.HasValue())) {
                 return {};
             }
-            scope.Track(material.Value());
-            scope.Release();
-            ZHLN::Test::ExpectTrue(scope.Empty());
+            graphics.UnregisterMaterial(material.Value());
             ZHLN::Test::ExpectTrue(!graphics.GetMaterial(material.Value()).HasValue());
+            ZHLN::Test::ExpectEq(graphics.DeviceGeneration(), generation);
+            ZHLN::Test::ExpectFalse(engine.Audio()->CreateVoice({}, ZHLN::Audio::Voice {}).HasValue());
             return {};
         }
 

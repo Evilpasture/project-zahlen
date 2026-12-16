@@ -10,8 +10,6 @@
 #include <Camera/TargetCamera.hpp>
 #include <CharacterController/CharacterController.hpp>
 #include <Signal/CrashHandler.hpp>
-#include <Terrain/TerrainGeometry.hpp>
-#include <Terrain/Terrain.hpp>
 #include <Assets/AssetLibrary.hpp>
 #include <Assets/AssetServices.hpp>
 #include <Assets/SceneResourceCache.hpp>
@@ -30,7 +28,6 @@
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/COM/ISceneResourceCache.hpp>
-#include <Zahlen/Render/ResourceScope.hpp>
 #include "PrimitiveEntity.hpp"
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Engine/Clock.hpp>
@@ -330,7 +327,7 @@ void SetFirstPersonMode(ZHLN::IEngine& engine, ZHLN::Entity player, FirstPersonV
     return end != value ? parsed : fallback;
 }
 
-auto BuildProceduralArena(ZHLN::IEngine& engine, ZHLN::Terrain::System& terrain) -> void {
+auto BuildProceduralArena(ZHLN::IEngine& engine) -> void {
     auto& entities = *engine.Entities();
 
     ZHLN::GraphicsSettings gfx      = engine.Graphics()->Settings();
@@ -340,14 +337,20 @@ auto BuildProceduralArena(ZHLN::IEngine& engine, ZHLN::Terrain::System& terrain)
     gfx.environment.skyGround       = kSkyGround;
     engine.Graphics()->ApplySettings(gfx);
 
-    if (auto geom = ZHLN::Terrain::Generate({.sampleCount = 128, .worldSize = 220.0f, .maxHeight = 12.0f, .type = ZHLN::Terrain::Type::Default})) {
-        (void)terrain.Create(std::move(*geom), {.position = {0.0f, 0.0f, 0.0f}, .roughness = 0.80f, .createPhysics = true});
-    }
-
     // Geometry/material acquisition uses the guaranteed scene cache.
 
     auto cacheRef = engine.Services()->Query<ZHLN::ISceneResourceCache>();
     auto* cache = cacheRef.Get();
+    if (const auto ground = ZHLN::Samples::ComposePrimitive(
+            engine, cache, ZHLN::PrimitiveRecipe::Plane(110.0f), {},
+            ZHLN::MaterialConfig::Basic(FVec4 {0.28f, 0.32f, 0.26f, 1.0f}, 0.80f));
+        ground != ZHLN::Entity {}) {
+        const auto body = engine.Simulation()->CreateStaticBody(ZHLN::Physics::Plane {}, ZHLN::Physics::Pose {});
+        if (!body.HasValue() || !entities.Attach(ground, ZHLN::Components::StaticBodyComponent {.bodyID = body.Value()})) {
+            if (body.HasValue()) engine.Simulation()->DestroyBody(body.Value());
+            entities.Despawn(ground);
+        }
+    }
     const auto addStatic = [&](const ZHLN::PrimitiveRecipe& recipe, ZHLN::Physics::Pose pose,
                                const ZHLN::MaterialConfig& material) {
         const auto entity = ZHLN::Samples::ComposePrimitive(engine, cache, recipe, pose, material);
@@ -529,7 +532,7 @@ auto AttachCharacterRig(
     std::string_view                       glbPath,
     const std::optional<ZHLN::GLTF::Document>&       prefab,
     const std::optional<ZHLN::Animation::PrefabRig>& rigInfo,
-    ZHLN::AssetID                                    prefabHash,
+    uint64_t                                         prefabHash,
     ZHLN::Animation::ItemHandlingComponent           itemHandling,
     FirstPersonViewState&                  viewState
 ) -> void {
@@ -602,7 +605,7 @@ auto AttachCharacterRig(
         // per part. Size the output dynamically: InstantiatePrefab returns the
         // total number spawned even when the caller's output span is smaller.
         const std::vector<ZHLN::Entity> parts = engine.Services()->Query<ZHLN::IAssetLibrary>()->Instantiate(
-            prefabHash.raw,
+            prefabHash,
             ZHLN::Physics::Pose {.position = {0.0, 1.20, 0.0}},
             ZHLN::PrefabSpawnFlags::Animate
         );
@@ -702,9 +705,7 @@ auto main(int argc, char* argv[]) -> int {
         engine->WindowHost()->FocusWindow(engine->WindowHost()->PrimaryWindow());
     }
 
-    ZHLN::Terrain::System terrain;
-    terrain.Start(*engine);
-    BuildProceduralArena(*engine, terrain);
+    BuildProceduralArena(*engine);
 
     const char*            rigOverride = std::getenv("ZHLN_PROCEDURAL_RIG");
     const std::string_view rigPath     = rigOverride != nullptr && rigOverride[0] != '\0' ? std::string_view(rigOverride) :
@@ -735,7 +736,7 @@ auto main(int argc, char* argv[]) -> int {
         if (auto uploaded = ZHLN::GLTF::Upload(*engine->Services()->Query<ZHLN::IAssetLibrary>(), *engine->Graphics(), engine->Simulation(), *decoded)) {
             prefabDoc   = std::move(*decoded);
             prefabAsset = std::move(*uploaded);
-            rigInfo     = ZHLN::Animation::LoadPrefabRig(*engine->Services()->Query<ZHLN::IAssetLibrary>(), ZHLN::AssetID {prefabAsset.hash});
+            rigInfo     = ZHLN::Animation::LoadPrefabRig(*engine->Services()->Query<ZHLN::IAssetLibrary>(), prefabAsset.hash);
         }
     }
 
@@ -787,11 +788,11 @@ auto main(int argc, char* argv[]) -> int {
     FirstPersonViewState viewState;
     viewState.eyeUpOffset      = std::clamp(characterHeight * 0.045f, 0.04f, 0.11f);
     viewState.eyeForwardOffset = std::clamp(characterHeight * 0.040f, 0.04f, 0.10f);
-    AttachCharacterRig(*engine, player, rigPath, prefabDoc, rigInfo, ZHLN::AssetID {prefabAsset.hash}, BuildTestHandgunHandling(handgun, handgunScale), viewState);
+    AttachCharacterRig(*engine, player, rigPath, prefabDoc, rigInfo, prefabAsset.hash, BuildTestHandgunHandling(handgun, handgunScale), viewState);
+    prefabDoc.reset();
     SetHandgunVisibility(*engine->Entities(), handgun, false);
 
     ZHLN::ProceduralAnimation::Layer procAnimLayer {};
-    uint64_t lastGeneration = engine->Graphics()->DeviceGeneration();
     ZHLN::Clock clock({.maxDeltaTime = 0.05f});
     bool        handgunEquipped = false;
     bool        equipKeyWasDown = false;
@@ -804,12 +805,6 @@ auto main(int argc, char* argv[]) -> int {
         clock.Tick();
         ZHLN::CheckForCrashes(crashState, engine.Get());
         engine->ProcessEvents();
-
-        if (prefabDoc && engine->Graphics()->DeviceGeneration() != lastGeneration) {
-            if (ZHLN::GLTF::RebuildGPUResources(*engine, *prefabDoc, prefabAsset)) {
-                lastGeneration = engine->Graphics()->DeviceGeneration();
-            }
-        }
 
         auto&       entities = *engine->Entities();
         const auto& input    = *engine->Actions();
@@ -871,7 +866,6 @@ auto main(int argc, char* argv[]) -> int {
         }
 
         const float dt = clock.DeltaTime();
-        (void)terrain.BeforeRender(*engine, dt);
         procAnimLayer.Tick(*engine, dt);
         if (!viewState.enabled && entities.IsAlive(player)) {
             if (const auto transform = entities.Get<ZHLN::Components::TransformComponent>(player)) {
@@ -895,7 +889,6 @@ auto main(int argc, char* argv[]) -> int {
     cameraRigLayer.Stop(*engine);
     characterLayer.Stop(*engine);
     procAnimLayer.Stop(*engine);
-    terrain.Stop(*engine);
     if (prefabAsset.ownsResources) {
         for (ZHLN::TextureID tex : prefabAsset.textures) {
             if (tex != ZHLN::TextureID {}) engine->Graphics()->UnloadTexture(tex);

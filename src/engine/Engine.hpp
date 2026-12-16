@@ -91,7 +91,6 @@ class Engine {
     // selects scene teardown rather than just PendingDestroy entities.
     using SceneCleanupPass = void (*)(Engine& engine, bool all);
 
-    using DeviceLostCallback    = std::function<void(Engine&)>;
     using EntityCleanupListener = std::function<void(std::span<const Entity>, bool)>;
 
     Engine();
@@ -217,8 +216,6 @@ class Engine {
     void               SetGameState(void* state);
     [[nodiscard]] auto GetCurrentFrame() const noexcept -> uint64_t;
 
-    void AddDeviceLostCallback(DeviceLostCallback callback);
-
     // The core frame schedule as data, for diagnostics and profilers.
     [[nodiscard]] auto Steps() const noexcept -> std::span<const FrameStep>;
 
@@ -244,7 +241,6 @@ class Engine {
         return Services().Get<T>();
     }
 
-    [[nodiscard]] auto DeviceLostCallbackCount() const noexcept -> size_t;
     [[nodiscard]] auto DeviceGeneration() const noexcept -> uint64_t;
 
     [[nodiscard]] auto ProvokeDeviceLost() -> std::expected<void, ErrorCode>;

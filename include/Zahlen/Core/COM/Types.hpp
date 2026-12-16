@@ -316,4 +316,11 @@ template <typename E>
     return Reflect::FormatErrorText(value);
 }
 
+// Non-owning opaque owner tag for grouping registrations (systems, services)
+// so a plugin or layer tears down everything it registered in one call without
+// hoarding individual uint64_t tokens. Zero means unowned.
+[[nodiscard]] inline auto OwnerTag(const void* owner) noexcept -> uint64_t {
+    return static_cast<uint64_t>(reinterpret_cast<uintptr_t>(owner));
+}
+
 } // namespace ZHLN::COM

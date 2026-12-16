@@ -617,7 +617,7 @@ onClickAction = "editor.save_scene"
                 ZHLN::Components::TransformComponent {
                     .position = FVec3 {1.0f, 2.0f, 3.0f}, .rotation = ZHLN::Quat::FromEulerDegrees({{0.0f, 45.0f, 0.0f}}), .scale = FVec3 {2.0f, 2.0f, 2.0f}
                 },
-                ZHLN::Components::MeshComponent {.meshAsset = {1}, .materialAsset = {2}, .cullRadius = 2.0f},
+                ZHLN::Components::MeshComponent {.materialAsset = ZHLN::MaterialID {2}, .cullRadius = 2.0f},
                 ZHLN::Components::PBRComponent {.roughness = 0.25f, .metallic = 0.75f}, ZHLN::Components::DynamicBodyComponent {},
                 ZHLN::Components::SceneSourceComponent {
                     .shape = ZHLN::Scene::ShapeKind::Box, .halfExtents = {1.5f, 0.5f, 2.5f}, .extent = 10.0f, .emissiveVirtualLights = true
