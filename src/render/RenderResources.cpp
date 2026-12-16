@@ -8,7 +8,6 @@
 #include <Zahlen/Math/Vec3.hpp>
 #include "render/RenderInternal.hpp"
 #include "render/Resources.hpp"
-#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include "Zahlen/Math/Geometry2D.hpp"
 #include "Zahlen/Render/GraphicsSettings.hpp"
@@ -678,6 +677,52 @@ auto RenderContext::CreateTextureCube(std::array<std::span<const std::byte>, 6> 
         faceData[i] = faces[i].data();
     }
     return _impl->textureManager.UploadCube(faceData.data(), faceSize);
+}
+
+auto RenderContext::RegisterTexture(
+    TextureID                  id,
+    Extent2D                   extent,
+    std::span<const std::byte> pixels,
+    TextureFormat              format,
+    MipMode                    mips
+) -> std::expected<void, ErrorCode> {
+    if (!id.IsValid() || id <= SystemTextures::FlatNormal) {
+        return std::unexpected(TextureDataError::InvalidPixels);
+    }
+    if (mips != MipMode::Generate && mips != MipMode::Single) {
+        return std::unexpected(TextureDataError::InvalidPixels);
+    }
+    const size_t   bpp    = BytesPerPixel(format);
+    const uint64_t texels = static_cast<uint64_t>(extent.width) * extent.height;
+    if (bpp == 0u || texels == 0u || texels > std::numeric_limits<size_t>::max() / bpp ||
+        pixels.size() != static_cast<size_t>(texels) * bpp) {
+        return std::unexpected(TextureDataError::InvalidPixels);
+    }
+    const bool generateMips = (mips == MipMode::Generate);
+    switch (format) {
+        case TextureFormat::RGBA8_SRGB:
+        case TextureFormat::RGBA8_UNorm:
+            return _impl->textureManager.UploadWithID(
+                id, pixels.data(), extent.width, extent.height, Rgba8Format(format == TextureFormat::RGBA8_SRGB), generateMips
+            );
+        case TextureFormat::RGBA16F:
+            return _impl->textureManager.UploadWithID(
+                id, pixels.data(), extent.width, extent.height, VK_FORMAT_R16G16B16A16_SFLOAT, generateMips
+            );
+        case TextureFormat::RGBA32F: {
+            const size_t          channelCount = static_cast<size_t>(texels) * 4u;
+            std::vector<uint16_t> halfs(channelCount);
+            for (size_t i = 0; i < channelCount; ++i) {
+                float value = 0.0f;
+                std::memcpy(&value, pixels.data() + i * sizeof(float), sizeof(float));
+                halfs[i] = Math::FloatToHalf(value);
+            }
+            return _impl->textureManager.UploadWithID(
+                id, halfs.data(), extent.width, extent.height, VK_FORMAT_R16G16B16A16_SFLOAT, generateMips
+            );
+        }
+    }
+    return std::unexpected(TextureDataError::UnsupportedFormat);
 }
 
 void RenderContext::UnloadTexture(TextureID handle) {

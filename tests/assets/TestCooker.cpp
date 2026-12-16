@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <FileSystem/VFS.hpp>
-#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Render/CookedFormats.hpp>
 #include "TestsFramework.hpp"
 #include "helpers/CookerFixture.hpp"
@@ -199,7 +199,7 @@ std::expected<void, ZHLN::Test::TestFailure> test_locate_zcook_compiler_binary(C
             ZHLN::CookedAnimTrack readTrack {};
             ReadValue(ifs, readTrack);
 
-            ZHLN::Test::ExpectEq(readTrack.targetNodeHash, ZHLN::HashAssetPath("Bone_Spine"));
+            ZHLN::Test::ExpectEq(readTrack.targetNodeHash, ZHLN::Hash64("Bone_Spine"));
             ZHLN::Test::ExpectEq(readTrack.pathType, 0u); // 0 = Translation
             ZHLN::Test::ExpectEq(readTrack.keyCount, 3u);
 

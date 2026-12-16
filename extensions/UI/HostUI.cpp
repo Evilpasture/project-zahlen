@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <UI/HostUI.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
+#include <Zahlen/COM/ITextureCache.hpp>
 #include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <algorithm>
@@ -10,30 +12,86 @@
 #include <utility>
 
 namespace ZHLN {
+namespace {
+constexpr std::string_view kFontAtlasCacheName = "host_ui/font_atlas";
+} // namespace
+
+HostUI::HostUI(IEngine& engine): _engine(engine) {}
 HostUI::~HostUI() {
-    if (_texture != TextureID {} && _fontGeneration == _engine.Graphics()->DeviceGeneration()) _engine.Graphics()->UnloadTexture(_texture);
+    if (_textureCached) {
+        if (auto* services = _engine.Services()) {
+            if (auto cache = services->Query<ITextureCache>()) cache->ReleaseTexture(_texture);
+        }
+    } else if (auto* gfx = _engine.Graphics()) {
+        if (_deviceLostToken != 0) gfx->RemoveDeviceLostCallback(_deviceLostToken);
+        gfx->UnloadTexture(_texture);
+    }
 }
 void HostUI::SetBakedFont(GUI::BakedFontAsset asset) {
-    if (_texture != TextureID {} && _fontGeneration == _engine.Graphics()->DeviceGeneration()) _engine.Graphics()->UnloadTexture(_texture);
-    _texture = TextureID {};
-    _baked = std::move(asset);
-    _fontGeneration = ~uint64_t {0};
+    if (_textureCached) {
+        if (auto* services = _engine.Services()) {
+            if (auto cache = services->Query<ITextureCache>()) cache->ReleaseTexture(_texture);
+        }
+    } else if (auto* gfx = _engine.Graphics()) {
+        if (_deviceLostToken != 0) {
+            gfx->RemoveDeviceLostCallback(_deviceLostToken);
+            _deviceLostToken = 0;
+        }
+        gfx->UnloadTexture(_texture);
+    }
+    _texture       = TextureID {};
+    _textureCached = false;
+    _baked         = std::move(asset);
+    _fontReady     = false;
 }
 auto HostUI::GetFontAtlas() -> const FontAtlas& {
-    const auto generation = _engine.Graphics()->DeviceGeneration();
-    if (_fontGeneration == generation) return _font;
+    if (_fontReady) return _font;
     if (_baked.coverage.empty()) _baked = GUI::GetDefaultBakedFont();
-    _texture = TextureID {}; // old-device handles must never be unloaded on the new device
-    _font = GUI::BuildFontAtlas(_baked);
+    _texture       = TextureID {};
+    _textureCached = false;
+    _font          = GUI::BuildFontAtlas(_baked);
     if (_baked.atlasWidth && _baked.atlasHeight && !_baked.coverage.empty()) {
         std::vector<uint32_t> rgba(_baked.coverage.size());
         for (size_t i = 0; i < rgba.size(); ++i) rgba[i] = (uint32_t(_baked.coverage[i]) << 24) | 0x00ffffffu;
-        auto texture = _engine.Graphics()->CreateTexture(
-            {_baked.atlasWidth, _baked.atlasHeight}, rgba, TextureFormat::RGBA8_UNorm
-        );
-        if (texture.HasValue()) { _texture = texture.Value(); _font = GUI::BuildFontAtlas(_baked, _texture); }
+        // Prefer virtualized ITextureCache (survives device resets under the same
+        // TextureID with zero device-lost callbacks); fall back to raw
+        // IGraphicsDevice only for minimal hosts that omit the assets plugin.
+        if (auto* services = _engine.Services()) {
+            if (auto cache = services->Query<ITextureCache>()) {
+                const auto acquired = cache->AcquireTexture(
+                    kFontAtlasCacheName, {_baked.atlasWidth, _baked.atlasHeight}, rgba, TextureFormat::RGBA8_UNorm, MipMode::Single
+                );
+                if (acquired.HasValue()) {
+                    _texture       = acquired.Value();
+                    _textureCached = true;
+                    _font          = GUI::BuildFontAtlas(_baked, _texture);
+                }
+            }
+        }
+        if (!_textureCached) {
+            if (auto* gfx = _engine.Graphics()) {
+                auto texture = gfx->CreateTexture({_baked.atlasWidth, _baked.atlasHeight}, rgba, TextureFormat::RGBA8_UNorm);
+                if (texture.HasValue()) {
+                    _texture = texture.Value();
+                    _font    = GUI::BuildFontAtlas(_baked, _texture);
+                    if (_deviceLostToken == 0) {
+                        if (const auto tok = gfx->AddDeviceLostCallback(
+                                [](void* userdata) noexcept {
+                                    auto* self       = static_cast<HostUI*>(userdata);
+                                    self->_texture   = TextureID {};
+                                    self->_fontReady = false;
+                                },
+                                this
+                            );
+                            tok.HasValue()) {
+                            _deviceLostToken = tok.Value();
+                        }
+                    }
+                }
+            }
+        }
     }
-    _fontGeneration = generation;
+    _fontReady = true;
     return _font;
 }
 void HostUI::SubmitInput(GUI::UIInput input) {

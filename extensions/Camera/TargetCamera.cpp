@@ -100,7 +100,7 @@ void Seed(IEntities& entities) {
 }
 
 auto Layer::Start(IEngine& engine) -> COM::Result<void> {
-    _updateSystem.Reset();
+    Stop(engine);
     if (auto* actions = engine.Actions(); actions != nullptr && !actions->HasActionMap(Input::kActionMap)) {
         actions->ConfigureMap<Input>();
     }
@@ -111,11 +111,10 @@ auto Layer::Start(IEngine& engine) -> COM::Result<void> {
     }
 
     auto registered = AddSystem<&UpdateSystem>(
-        *scheduler, System::Stage::Render, System::Placement::Before, "CameraSystem");
+        *scheduler, System::Stage::Render, System::Placement::Before, "CameraSystem", this);
     if (!registered.has_value()) {
         return COM::Error::SubsystemFailure;
     }
-    _updateSystem = std::move(registered.value());
     Seed(*entities);
     _seededMainCamera = entities->UniqueEntity<Components::MainCameraTagComponent>();
     return COM::Success;
@@ -133,8 +132,8 @@ void Layer::BeforeRender(IEngine& engine, float) {
     }
 }
 
-void Layer::Stop(IEngine&) noexcept {
-    _updateSystem.Reset();
+void Layer::Stop(IEngine& engine) noexcept {
+    if (auto* scheduler = engine.Scheduler()) scheduler->UnregisterOwner(this);
     _seededMainCamera = {};
 }
 

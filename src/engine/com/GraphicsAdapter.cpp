@@ -98,6 +98,7 @@ Result<TextureID> EngineCOM::CreateTextureCube(const ChainInNode* chain) noexcep
     }
     const auto result = Device().CreateTextureCube(faces, cube.faceSize);
     if (!result) return ToComError(result.error());
+    if (!result->IsValid()) return Error::AllocationFailed;
     return *result;
 }
 
@@ -108,6 +109,7 @@ Result<TextureID> EngineCOM::CreateRenderTexture(Extent2D extent, TextureFormat 
     }
     const auto result = Device().CreateRenderTexture(extent, format);
     if (!result) return ToComError(result.error());
+    if (!result->IsValid()) return Error::AllocationFailed;
     return *result;
 }
 
@@ -205,7 +207,9 @@ Result<BufferID> EngineCOM::AllocateBuffer(BufferUsage usage, size_t byteSize, u
     desc.usage  = usage;
     desc.size   = byteSize;
     desc.stride = stride;
-    return Device().CreateBuffer(desc);
+    const BufferID created = Device().CreateBuffer(desc);
+    if (!created.IsValid()) return Error::AllocationFailed;
+    return created;
 }
 
 Result<BufferID> EngineCOM::CreateBuffer(BufferUsage usage, Span<const std::byte> initialData, uint32_t stride) noexcept {
@@ -215,7 +219,9 @@ Result<BufferID> EngineCOM::CreateBuffer(BufferUsage usage, Span<const std::byte
     desc.data   = std::span<const std::byte>(initialData);
     desc.size   = initialData.size;
     desc.stride = stride;
-    return Device().CreateBuffer(desc);
+    const BufferID created = Device().CreateBuffer(desc);
+    if (!created.IsValid()) return Error::AllocationFailed;
+    return created;
 }
 
 Result<BufferID> EngineCOM::CreateMeshletBuffer(Span<const Render::Meshlet> meshlets) noexcept {
@@ -253,7 +259,29 @@ Result<TextureID> EngineCOM::CreateTexture(const ChainInNode* chain) noexcept {
         tex.extent, std::span<const std::byte>(tex.pixels), tex.format, tex.mips
     );
     if (!texRes) return ToComError(texRes.error());
+    if (!texRes->IsValid()) return Error::AllocationFailed;
     return *texRes;
+}
+
+Result<void> EngineCOM::RegisterTexture(TextureID id, const ChainInNode* chain) noexcept {
+    if (!id.IsValid() || id <= SystemTextures::FlatNormal) return Error::InvalidArgument;
+    const auto info = ReadNode<Texture2DCreateInfo>(chain);
+    if (!info.HasValue()) return ToComError(info.Error());
+    const auto& tex = info.Value();
+    if (!Valid(tex.pixels)) return Error::NullArgument;
+    if (tex.mips != MipMode::Generate && tex.mips != MipMode::Single) {
+        return Error::InvalidArgument;
+    }
+    const size_t   bpp    = BytesPerPixel(tex.format);
+    const uint64_t texels = uint64_t(tex.extent.width) * tex.extent.height;
+    if (bpp == 0u || texels == 0u || texels > SIZE_MAX / bpp || tex.pixels.size != static_cast<size_t>(texels) * bpp) {
+        return Error::InvalidArgument;
+    }
+    auto texRes = Device().RegisterTexture(
+        id, tex.extent, std::span<const std::byte>(tex.pixels), tex.format, tex.mips
+    );
+    if (!texRes) return ToComError(texRes.error());
+    return Success;
 }
 
 void EngineCOM::UnloadTexture(TextureID handle) noexcept {

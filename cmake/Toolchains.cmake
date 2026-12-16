@@ -674,39 +674,6 @@ zhln_toolchain_source_package(Editor
     SOURCES extensions/editor/GUIEditor.cpp
     PUBLIC_LINKS Zahlen::Engine Zahlen::UI)
 
-zhln_toolchain_source_package(Terrain
-    CHECK_TARGET zahlen_terrain
-    DEPENDS Engine
-    HEADER_FILES extensions/Terrain/Terrain.hpp
-                 extensions/Terrain/TerrainGeometry.hpp
-                 extensions/Terrain/TerrainComponents.hpp
-                 extensions/Terrain/TerrainTypes.hpp
-                 extensions/Terrain/ITerrainLayer.hpp
-    HEADER_DEST Terrain
-    SOURCES extensions/Terrain/TerrainGeometry.cpp extensions/Terrain/Terrain.cpp
-    PUBLIC_LINKS Zahlen::Engine)
-zhln_toolchain_install_plugin(zahlen_plugin_terrain ZahlenTerrain
-    extensions/Terrain/zahlen_plugin_terrain.manifest.toml)
-
-zhln_toolchain_source_package(VFX
-    CHECK_TARGET zahlen_vfx
-    DEPENDS Engine
-    HEADER_FILES extensions/VFX/CombatFX.hpp
-                 extensions/VFX/Lightning.hpp
-                 extensions/VFX/LightningGeometry.hpp
-                 extensions/VFX/Explosion.hpp
-                 extensions/VFX/ExplosionPolicy.hpp
-                 extensions/VFX/VFXTypes.hpp
-                 extensions/VFX/IVfxLayer.hpp
-    HEADER_DEST VFX
-    SOURCES extensions/VFX/CombatFXLifecycle.cpp
-            extensions/VFX/LightningGeometry.cpp
-            extensions/VFX/Lightning.cpp
-            extensions/VFX/Explosion.cpp
-    PUBLIC_LINKS Zahlen::Engine)
-zhln_toolchain_install_plugin(zahlen_plugin_vfx ZahlenVFX
-    extensions/VFX/zahlen_plugin_vfx.manifest.toml)
-
 zhln_toolchain_source_package(FreeCam
     CHECK_TARGET zahlen_freecam
     DEPENDS Engine

@@ -52,7 +52,7 @@
 #include <Animation/Components.hpp>
 #include <Animation/PrefabRig.hpp>
 #include <Assets/AssetLibrary.hpp>
-#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Render/MeshUpload.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Engine/Components.hpp>
@@ -184,7 +184,7 @@ struct MorphPosePassSuite {
         part.nodeIndex             = 1;
         part.localTransform        = ZHLN::Mat4x4::Identity();
         part.mesh                  = box;
-        part.meshAsset             = ZHLN::HashAssetID(degenerateClip ? "zahlen_test_morph_pose_box_mesh_deg" : "zahlen_test_morph_pose_box_mesh");
+        part.meshKey               = ZHLN::PrefabPartID {ZHLN::Hash64(degenerateClip ? "zahlen_test_morph_pose_box_mesh_deg" : "zahlen_test_morph_pose_box_mesh")};
         part.boundingRadius        = 2.0f;
         part.localMin              = ZHLN::FVec3 {-0.6f, -0.6f, -0.6f};
         part.localMax              = ZHLN::FVec3 {0.6f, 0.6f, 0.6f};
@@ -233,7 +233,7 @@ struct MorphPosePassSuite {
         if (!regRes.HasValue()) return 0u;
         const uint64_t reg = regRes.Value();
         if (degenerateClip) {
-            const ZHLN::AssetID prefabAsset {reg};
+            const uint64_t prefabAsset = reg;
             auto rig = ZHLN::Animation::LoadPrefabRig(*engine.Services()->Query<ZHLN::IAssetLibrary>(), prefabAsset);
             if (!rig.has_value()) return 0u;
             ZHLN::AnimationClip badClip {};
@@ -270,7 +270,7 @@ struct MorphPosePassSuite {
 
         ZHLN::Animation::Sync(reg, s_animCtx);
         const std::string   vPath         = engine.Services()->Query<ZHLN::IAssetLibrary>()->PrefabVirtualPath(prefabHash);
-        const ZHLN::AssetID expectedAsset {ZHLN::HashAssetPath(std::string_view(vPath))};
+        const uint64_t expectedAsset = ZHLN::Hash64(std::string_view(vPath));
         std::vector<Instance> instances;
         for (ZHLN::Entity mesh: reg.EntitiesWith<ZHLN::Components::MeshComponent>()) {
             auto hier = reg.Get<ZHLN::Components::HierarchyComponent>(mesh);

@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/COM/AssetTypes.hpp>
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/Core/String.hpp>
@@ -181,7 +181,7 @@ struct CachedMaterialTraits {
 
 struct ModelPart {
     String64             name;
-    AssetID              meshAsset {};
+    PrefabPartID         meshKey {};
     MaterialID           materialAsset {};
     uint32_t             primitiveIndex = kInvalidPrimitive;
     MeshBuffers          mesh {};

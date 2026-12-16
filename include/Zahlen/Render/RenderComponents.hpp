@@ -11,7 +11,6 @@
 // drawn (ShapeKind, the bake-ownership bits) are in Render/SceneValues.hpp so a
 // light-bake tool can include the vocabulary without the components.
 
-#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/ECS/Entity.hpp>
@@ -45,10 +44,9 @@ struct AmbientCubeComponent {
 };
 
 struct MeshComponent {
-    // The buffers this entity draws, owned by whoever uploaded them. There is no
-    // asset key: an entity with valid buffers draws, one without does not.
+    // The buffers this entity draws, owned by whoever uploaded them. There is
+    // no asset key: an entity with valid buffers draws, one without does not.
     MeshBuffers  buffers {};
-    AssetID      meshAsset {};
     MaterialID   materialAsset {};
     float        cullRadius    = 1.0f;
     ZHLN::FVec3 localCenter   = {};

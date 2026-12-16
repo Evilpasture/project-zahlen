@@ -10,7 +10,6 @@
 #include <CharacterController/CharacterComponents.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/ILogicWorld.hpp>
-#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <FileSystem/VFS.hpp>
 #include <Zahlen/Math/Matrix.hpp>
@@ -119,7 +118,7 @@ struct ProceduralAnimationTestSuite {
             auto worldRes = ZHLN::Test::Scene::CreateLogicWorld();
             ZHLN::Test::ExpectTrue(worldRes.has_value());
             auto& entities = *(*worldRes)->Entities();
-            constexpr ZHLN::AssetID kRigAsset {909};
+            constexpr uint64_t kRigAsset = 909;
             ZHLN::Animation::Context animCtx;
             animCtx.CacheRig(kRigAsset, rig);
 

@@ -8,7 +8,6 @@
 #include <Zahlen/Core/BuildMode.hpp>
 #include <Zahlen/Core/ByteSink.hpp>
 #include <Zahlen/Render/ValidationMode.hpp>
-#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <core/ErrorCode.hpp>
 #include <Zahlen/Core/Optional.hpp>
@@ -219,7 +218,7 @@ class RenderContext {
     [[nodiscard]] auto CreateMeshletBuffer(std::span<const Render::Meshlet> meshlets) -> BufferID;
     [[nodiscard]] auto UploadMeshlets(const MeshletBuildResult& built) -> MeshletStreams;
 
-    void DestroyBuffer(BufferID handle);
+    void               DestroyBuffer(BufferID handle);
     [[nodiscard]] auto UpdateBuffer(BufferID handle, std::span<const std::byte> bytes) noexcept -> std::expected<void, ErrorCode>;
 
     template <std::ranges::contiguous_range R>
@@ -279,6 +278,13 @@ class RenderContext {
         return CreateTexture(extent, pixels, DefaultTextureFormat<std::ranges::range_value_t<R>>(), mips);
     }
     [[nodiscard]] auto CreateTextureCube(std::array<std::span<const std::byte>, 6> faces, uint32_t faceSize) -> std::expected<TextureID, ErrorCode>;
+    [[nodiscard]] auto RegisterTexture(
+        TextureID                  id,
+        Extent2D                   extent,
+        std::span<const std::byte> pixels,
+        TextureFormat              format = TextureFormat::RGBA8_SRGB,
+        MipMode                    mips   = MipMode::Generate
+    ) -> std::expected<void, ErrorCode>;
     void UnloadTexture(TextureID handle);
 
     // Validates against this renderer's own joint buffers; no caller-side

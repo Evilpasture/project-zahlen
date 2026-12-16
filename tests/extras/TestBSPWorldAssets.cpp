@@ -298,15 +298,15 @@ struct BSPWorldAssetsSuite {
                 ExpectEq(bodies, 2u); // background skybox has no physics
                 const auto toolHit = engine->Simulation()->Raycast({offset + 4, 5, 0}, {0, -1, 0}, 1000.0f, {});
                 ExpectEq(toolHit.hasHit, !box); // tool child belongs ONLY to mesh choice
-                const AssetID litMeshId   = assets.AssetHash("world/test#part_1");
-                const AssetID glassMeshId = assets.AssetHash("world/test#part_2");
-                MaterialID    litMat {};
-                MaterialID    glassMat {};
+                MaterialID litMat {};
+                MaterialID glassMat {};
                 for (const auto entity: entities) {
-                    if (const auto* mesh = engine->Entities()->Get<Components::MeshComponent>(entity)) {
-                        if (mesh->meshAsset == litMeshId) litMat = mesh->materialAsset;
-                        if (mesh->meshAsset == glassMeshId) glassMat = mesh->materialAsset;
-                    }
+                    const auto* mesh = engine->Entities()->Get<Components::MeshComponent>(entity);
+                    const auto* name = engine->Entities()->Get<Components::NameComponent>(entity);
+                    if (mesh == nullptr || name == nullptr) continue;
+                    const std::string_view partName(name->name);
+                    if (partName == "source/lit" && !HasFlag(mesh->flags, DrawFlags::Background)) litMat = mesh->materialAsset;
+                    if (partName == "source/glass") glassMat = mesh->materialAsset;
                 }
                 const auto litView = engine->Graphics()->InspectMaterial(litMat);
                 ExpectTrue(litView.has_value());

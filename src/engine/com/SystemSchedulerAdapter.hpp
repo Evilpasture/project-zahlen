@@ -34,7 +34,8 @@ class SystemSchedulerAdapter final : public Implements<SystemSchedulerAdapter, I
         const ChainInNode* descChain
     ) noexcept override;
 
-    bool UnregisterSystem(uint64_t token) noexcept override;
+    void UnregisterSystem(uint64_t token) noexcept override;
+    void UnregisterSystemsByOwner(uint64_t ownerTag) noexcept override;
     bool SetSystemEnabled(uint64_t token, bool enabled) noexcept override;
     [[nodiscard]] bool HasSystem(System::Stage stage, StringView name) const noexcept override;
     [[nodiscard]] uint32_t SystemCount(System::Stage stage) const noexcept override;

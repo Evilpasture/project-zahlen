@@ -12,11 +12,21 @@
 
 namespace ZHLN::Physics {
 
+struct ShapeCache;
+struct RagdollManager;
+
 // Generational handle to a runtime triangle-mesh collision shape stored inside
 // the physics ShapeCache (created via ISimulation::CreateTriangleMeshShape).
 // Zero is the invalid sentinel; live handles carry a non-zero generation in
 // the upper 32 bits and a slot index in the lower 32 bits.
-struct CollisionShapeTag {};
+struct CollisionShapeTag {
+  private:
+    friend struct ShapeCache;
+    template <typename T>
+    [[nodiscard]] static constexpr auto Raw(T id) noexcept -> uint64_t {
+        return id._raw;
+    }
+};
 using CollisionShapeID = ZHLN::ResourceID<CollisionShapeTag, 0>;
 
 static_assert(sizeof(CollisionShapeID) == 8 && std::is_standard_layout_v<CollisionShapeID> &&
@@ -34,12 +44,14 @@ static_assert(sizeof(CollisionShapeID) == 8 && std::is_standard_layout_v<Collisi
 //
 // Physics slots are not ECS entities. The 64-bit packing is shared with Jolt
 // user data, but the distinct type prevents accidental cross-service use.
+// Zero-initialized memory ({0, 0}, Pack() == 0) is the universal null sentinel;
+// live body slots always have generation >= 1.
 struct BodyID {
-    uint32_t index      = UINT32_MAX;
-    uint32_t generation = UINT32_MAX;
+    uint32_t index      = 0;
+    uint32_t generation = 0;
 
     [[nodiscard]] constexpr auto IsValid() const noexcept -> bool {
-        return !(index == UINT32_MAX && generation == UINT32_MAX);
+        return generation != 0;
     }
     [[nodiscard]] constexpr explicit operator bool() const noexcept {
         return IsValid();
@@ -54,8 +66,15 @@ struct BodyID {
 };
 
 // A ragdoll uses a separate generational pool from rigid bodies.
-struct RagdollTag {};
-using RagdollID = ZHLN::ResourceID<RagdollTag, UINT64_MAX>;
+struct RagdollTag {
+  private:
+    friend struct RagdollManager;
+    template <typename T>
+    [[nodiscard]] static constexpr auto Raw(T id) noexcept -> uint64_t {
+        return id._raw;
+    }
+};
+using RagdollID = ZHLN::ResourceID<RagdollTag, 0>;
 
 // Phantom role tags so TypedBodyID<Role> prevents accidentally passing a
 // static body to AddImpulse or SetPose(KinematicBodyID, ...).
@@ -71,11 +90,11 @@ struct CharacterBody;
 // runtime.
 template <typename Role>
 struct TypedBodyID {
-    uint32_t index      = UINT32_MAX;
-    uint32_t generation = UINT32_MAX;
+    uint32_t index      = 0;
+    uint32_t generation = 0;
 
     [[nodiscard]] constexpr auto IsValid() const noexcept -> bool {
-        return !(index == UINT32_MAX && generation == UINT32_MAX);
+        return generation != 0;
     }
     [[nodiscard]] constexpr explicit operator bool() const noexcept {
         return IsValid();
@@ -98,12 +117,13 @@ using DynamicBodyID   = TypedBodyID<DynamicBodyTag>;
 using CharacterID     = TypedBodyID<CharacterBody>;
 
 // Constraints use their own generational pool, packed like BodyID.
+// Zero-initialized memory ({0, 0}, Pack() == 0) is the universal null sentinel.
 struct ConstraintID {
-    uint32_t index      = UINT32_MAX;
-    uint32_t generation = UINT32_MAX;
+    uint32_t index      = 0;
+    uint32_t generation = 0;
 
     [[nodiscard]] constexpr auto IsValid() const noexcept -> bool {
-        return !(index == UINT32_MAX && generation == UINT32_MAX);
+        return generation != 0;
     }
     [[nodiscard]] constexpr explicit operator bool() const noexcept {
         return IsValid();
@@ -131,11 +151,11 @@ struct ConeConstraint;
 // no-op. Implicitly converts to ConstraintID for slot storage.
 template <typename Kind>
 struct TypedConstraintID {
-    uint32_t index      = UINT32_MAX;
-    uint32_t generation = UINT32_MAX;
+    uint32_t index      = 0;
+    uint32_t generation = 0;
 
     [[nodiscard]] constexpr auto IsValid() const noexcept -> bool {
-        return !(index == UINT32_MAX && generation == UINT32_MAX);
+        return generation != 0;
     }
     [[nodiscard]] constexpr explicit operator bool() const noexcept {
         return IsValid();

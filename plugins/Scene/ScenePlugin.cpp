@@ -9,10 +9,8 @@
 // Strictly VFS/bytes-only: opens virtual paths through COM::IAssetFileProvider
 // published on IEngine::Services(), never touches the host OS filesystem.
 
-#include <Zahlen/Render/ResourceScope.hpp>
 #include <Scene/ISceneService.hpp>
 #include <Scene/Scene.hpp>
-#include <Zahlen/COM/ScopedService.hpp>
 #include <toml/SceneTOML.hpp>
 #include <toml/TOML.hpp>
 
@@ -64,9 +62,7 @@ class ScenePlugin final : public COM::Implements<ScenePlugin, IAppLayer, Scene::
         _engine = engine;
         if (IServiceRegistry* services = engine->Services(); services != nullptr) {
             if (!services->Query<Scene::ISceneService>()) {
-                const auto reg = _serviceRegistration.Register<Scene::ISceneService>(
-                    *services, static_cast<Scene::ISceneService*>(this)
-                );
+                const auto reg = services->Register<Scene::ISceneService>(static_cast<Scene::ISceneService*>(this), this);
                 if (!reg.HasValue()) {
                     _engine = nullptr;
                     LoggerView {engine->Logger(), kPluginLog}.Error(
@@ -91,8 +87,10 @@ class ScenePlugin final : public COM::Implements<ScenePlugin, IAppLayer, Scene::
         return COM::Success;
     }
 
-    void OnStop(IEngine*) noexcept override {
-        _serviceRegistration.Reset();
+    void OnStop(IEngine* engine) noexcept override {
+        if (auto* services = engine != nullptr ? engine->Services() : nullptr) {
+            services->UnregisterOwner(this);
+        }
         _engine = nullptr;
     }
 
@@ -189,8 +187,7 @@ class ScenePlugin final : public COM::Implements<ScenePlugin, IAppLayer, Scene::
     }
 
   private:
-    IEngine*                   _engine = nullptr;
-    ScopedService              _serviceRegistration {};
+    IEngine* _engine = nullptr;
 };
 
 } // namespace

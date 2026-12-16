@@ -10,7 +10,6 @@
 #include <Zahlen/Core/Reflection/Enums.hpp>
 #include <Zahlen/ECS/PrimaryCamera.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Render/ResourceScope.hpp>
 #include <Zahlen/COM/ISceneResourceCache.hpp>
 #include <Zahlen/Physics/PhysicsShapes.hpp>
 #include <Zahlen/Render/GeometryPrimitives.hpp>
@@ -216,9 +215,8 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
                 entities.Despawn(spawnedCamera);
                 spawnedCamera = ZHLN::Entity {};
             }
-            // Entities bound through ISceneResourceCache carry
-            // AssetResourceBindingComponent, so Despawn releases their meshes
-            // and inline materials automatically via IEntityLifecycle.
+            // Entities bound in ISceneResourceCache release their meshes and
+            // inline materials automatically via IEntityLifecycle on Despawn.
             for (auto e: instance.entities)
                 entities.Despawn(e);
             for (auto e: instance.lights)
@@ -229,18 +227,11 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
         if (resourceCache == nullptr || !mat.IsValid()) {
             return;
         }
-        if (auto* binding = entities.Get<AssetResourceBindingComponent>(target)) {
-            if (!binding->materialKey.IsValid()) {
-                binding->materialKey = mat;
-                return;
-            }
-        } else if (entities.Attach(target, AssetResourceBindingComponent {.materialKey = mat}) != nullptr) {
-            return;
+        if (!resourceCache->BindEntity(target, {}, mat).HasValue()) {
+            resourceCache->ReleaseMaterial(mat);
         }
-        resourceCache->ReleaseMaterial(mat);
     };
-    // Primitive resources are acquired directly from the runtime cache when
-    // available; uncached uploads are owned by this instance's ResourceScope.
+    // Primitive resources are acquired directly from the runtime cache.
     for (const Entity& entity: description.entities) {
         EntitySpawnSlices slices = MakeSpawnSlices(entity);
 
@@ -290,7 +281,7 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
                 const auto acquired = resourceCache->AcquirePrimitive(recipe);
                 if (!acquired.HasValue()) return std::unexpected(SceneError::EntityCreationFailed);
                 const MeshBuffers buffers    = acquired.Value().buffers;
-                const AssetID     meshKey    = acquired.Value().key;
+                const CachedMeshID meshKey    = acquired.Value().key;
                 const float       cullRadius = acquired.Value().boundsRadius;
                 const MaterialConfig materialConfig = ToMaterialConfig(entity.material);
                 const auto matrix = ComposeTransform(slices.pose.position.Cast<float>(), slices.pose.rotation, slices.pose.scale);
@@ -308,7 +299,7 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
                     if (resourceCache != nullptr) resourceCache->ReleaseMesh(meshKey);
                     return std::unexpected(SceneError::EntityCreationFailed);
                 }
-                if (resourceCache != nullptr && !entities.Attach(created, AssetResourceBindingComponent {.meshKey = meshKey})) {
+                if (resourceCache != nullptr && !resourceCache->BindEntity(created, meshKey, {}).HasValue()) {
                     resourceCache->ReleaseMesh(meshKey);
                     entities.Despawn(created);
                     return std::unexpected(SceneError::EntityCreationFailed);

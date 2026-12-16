@@ -131,7 +131,7 @@ auto GeometryManager::Adopt(Vk::Buffer buffer, uint32_t vertexCount, Vk::DeviceA
         _allocator.DestroyBuffer(buffer);
 
     } else if (NativeMesh* mesh = _buffers.Resolve(handle)) {
-        Vk::Debug::SetBufferName(_ctx, mesh->buffer.Handle(), std::format("GeometryBuffer#{}", handle.raw));
+        Vk::Debug::SetBufferName(_ctx, mesh->buffer.Handle(), std::format("GeometryBuffer#{}", handle));
     }
     return handle;
 }

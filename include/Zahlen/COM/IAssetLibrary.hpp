@@ -35,7 +35,6 @@
 #include <Zahlen/COM/Types.hpp>
 #include <Zahlen/COM/AssetTypes.hpp>
 #include <Zahlen/Render/EnvironmentImage.hpp>
-#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Physics/PhysicsIDs.hpp>
 #include <Zahlen/Core/COM/ArrayView.hpp>
@@ -137,8 +136,8 @@ struct EnvironmentImageInfo {
 static_assert(std::is_standard_layout_v<EnvironmentImageInfo> && std::is_trivially_copyable_v<EnvironmentImageInfo>);
 
 struct IAssetLibrary : COM::IObject {
-    // Deterministic 64-bit asset/material key for a name or path.
-    virtual AssetID AssetHash(COM::StringView name) const noexcept = 0;
+    // Deterministic 64-bit prefab-part key for a name or path.
+    virtual PrefabPartID AssetHash(COM::StringView name) const noexcept = 0;
 
     // The cache key for a virtual path. Pure function of the string, so a
     // caller can compute it once and keep it.

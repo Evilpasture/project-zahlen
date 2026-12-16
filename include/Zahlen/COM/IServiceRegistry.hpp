@@ -63,17 +63,22 @@ struct IServiceRegistry : COM::IObject {
     // Verifies `service->QueryInterface(id) != nullptr` before storing Ref<IObject>
     // alongside `contractHash` (full closure hash of returned sub-interfaces
     // and views). Returns a non-zero monotonic registration token on success.
+    // Pass a non-zero `ownerTag` (e.g. COM::OwnerTag(this)) to bulk-unregister
+    // every service registered by that owner via UnregisterServicesByOwner().
     [[nodiscard]] virtual COM::Result<uint64_t, ServiceRegistryError> RegisterService(
-        COM::InterfaceID          id,
+        COM::InterfaceID     id,
         uint64_t             contractHash,
-        COM::IObject*             service,
-        ServiceRegisterFlags flags
+        COM::IObject*        service,
+        ServiceRegisterFlags flags,
+        uint64_t             ownerTag
     ) noexcept = 0;
 
-    // Removes the exact registration minted by RegisterService and releases
-    // its reference outside the registry lock. Unknown or zero tokens return
-    // false without side effects.
-    virtual bool UnregisterService(uint64_t token) noexcept = 0;
+    // Unregisters the service bound to `token` (no-op for zero or unknown tokens).
+    virtual void UnregisterService(uint64_t token) noexcept = 0;
+
+    // Unregisters every service registered with `ownerTag` in reverse
+    // registration order (no-op for zero or unknown tags).
+    virtual void UnregisterServicesByOwner(uint64_t ownerTag) noexcept = 0;
 
     // Looks up the top-most active entry for `id.high`, verifies
     // `entry.contractHash == contractHash`, releases the reader lock, then
@@ -95,11 +100,23 @@ struct IServiceRegistry : COM::IObject {
         requires std::is_base_of_v<COM::IObject, Iface>
     [[nodiscard]] auto Register(
         Iface*               service,
-        ServiceRegisterFlags flags = ServiceRegisterFlags::None
+        ServiceRegisterFlags flags    = ServiceRegisterFlags::None,
+        uint64_t             ownerTag = 0
     ) noexcept -> COM::Result<uint64_t, ServiceRegistryError> {
         return RegisterService(
-            COM::InterfaceIdOf<Iface>(), COM::ContractHashOf<Iface>(), static_cast<COM::IObject*>(service), flags
+            COM::InterfaceIdOf<Iface>(), COM::ContractHashOf<Iface>(), static_cast<COM::IObject*>(service), flags, ownerTag
         );
+    }
+
+    template <typename Iface>
+        requires std::is_base_of_v<COM::IObject, Iface>
+    [[nodiscard]] auto Register(Iface* service, const void* owner, ServiceRegisterFlags flags = ServiceRegisterFlags::None) noexcept
+        -> COM::Result<uint64_t, ServiceRegistryError> {
+        return Register<Iface>(service, flags, COM::OwnerTag(owner));
+    }
+
+    void UnregisterOwner(const void* owner) noexcept {
+        UnregisterServicesByOwner(COM::OwnerTag(owner));
     }
 
     template <typename Iface>

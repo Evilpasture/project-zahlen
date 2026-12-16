@@ -245,36 +245,10 @@ auto Session::SpawnShape(IEngine& engine, int kind, FVec3 position) -> std::expe
     auto* cache = cacheRef.Get();
     if (cache == nullptr)
         return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
-    const auto resources = PrimitiveResources::Acquire(
-        *cache, recipes[kind], MaterialConfig::Basic(), _buildBLAS);
-    if (!resources.HasValue())
-        return std::unexpected(SessionFailure::From(resources.Error()));
-    const Components::TransformComponent transform {
-        .position = pose.position.Cast<float>(), .rotation = pose.rotation, .scale = pose.scale
-    };
-    const auto matrix = transform.GetLocalMatrix();
-    const Entity created = engine.Entities()->Spawn(
-        transform,
-        Components::WorldTransformComponent {.world = matrix, .previous = matrix},
-        Components::MeshComponent {.buffers = resources.Value().buffers, .materialAsset = resources.Value().material,
-                                   .cullRadius = resources.Value().boundsRadius},
-        Components::PBRComponent {}
-    );
-    if (created == Entity {}) {
-        if (resources.Value().cacheOwned) {
-            cache->ReleaseMesh(resources.Value().meshKey);
-            cache->ReleaseMaterial(resources.Value().material);
-        }
+    const Entity created = PrimitiveResources::Spawn(
+        engine, *cache, recipes[kind], pose, MaterialConfig::Basic(), DrawFlags::None, _buildBLAS);
+    if (created == Entity {})
         return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
-    }
-    if (resources.Value().cacheOwned && !engine.Entities()->Attach(created, AssetResourceBindingComponent {
-            .meshKey = resources.Value().meshKey, .materialKey = resources.Value().material
-        })) {
-        engine.Entities()->Despawn(created);
-        cache->ReleaseMesh(resources.Value().meshKey);
-        cache->ReleaseMaterial(resources.Value().material);
-        return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
-    }
     const Scene::ShapeKind shapes[] {
         Scene::ShapeKind::Box, Scene::ShapeKind::Plane, Scene::ShapeKind::Sphere, Scene::ShapeKind::Cylinder, Scene::ShapeKind::Cone
     };

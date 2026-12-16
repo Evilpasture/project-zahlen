@@ -8,6 +8,7 @@
 #include "CullingSystem.hpp"
 #include "DecalSystem.hpp"
 #include "LODSystem.hpp"
+#include "LifespanSystem.hpp"
 #include "LightingSystem.hpp"
 #include "PhysicsStateSystem.hpp"
 #include "PhysicsSystem.hpp"
@@ -174,6 +175,7 @@ void BuildSystemGraphs(Engine& engine) {
     updateGraph.AddSystem<&ArticulationSystem::Update>();
     updateGraph.AddSystem<&TransformSystem::Update>();
     updateGraph.AddSystem<&AudioSystem>();
+    updateGraph.AddSystem<&TickLifespans>();
 
     renderGraph.DeclareExternalWrites("ExternalPreRenderWrites", {ECS::Write<Components::CameraComponent>()});
     renderGraph.AddSystem<&CameraSystem::Update>();

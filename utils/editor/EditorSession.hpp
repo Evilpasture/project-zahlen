@@ -3,7 +3,6 @@
 #pragma once
 #include <Zahlen/COM/ISceneResourceCache.hpp>
 #include <Zahlen/Render/PrimitiveResources.hpp>
-#include <Zahlen/Render/ResourceScope.hpp>
 #include <Scene/Scene.hpp>
 #include <Zahlen/COM/FrameTypes.hpp>
 #include <Zahlen/COM/GraphicsTypes.hpp>

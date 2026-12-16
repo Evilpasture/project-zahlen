@@ -14,7 +14,7 @@
 // that links the engine's objects, so it reads them; the header is not exported,
 // which is what keeps them out of the API.
 #include <FileSystem/VFS.hpp>
-#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Render/CookedFormats.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Threading/TaskSystem.hpp>
@@ -275,7 +275,7 @@ int CookAnimation(int argc, char** argv) {
             std::memcpy(track.times.data(), timeBytes.data(), track.times.size() * sizeof(float));
         }
         track.input = {
-            .targetNodeHash = HashAssetPath(channel.targetNodeId),
+            .targetNodeHash = Hash64(channel.targetNodeId),
             .pathType       = pathType,
             .times          = track.times,
             .values         = track.values,

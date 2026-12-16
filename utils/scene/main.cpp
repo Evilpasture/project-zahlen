@@ -13,7 +13,6 @@
 #include "TerrainDiagnostic.hpp"
 #endif
 #include <FallbackScene/FallbackScene.hpp>
-#include <Zahlen/Render/ResourceScope.hpp>
 #include <UI/HostUI.hpp>
 #include <App/App.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>

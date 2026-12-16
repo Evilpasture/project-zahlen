@@ -105,7 +105,7 @@ struct KernelSession::Impl {
     // recreation.
     std::vector<uint8_t> pipelineBinaryData;
     bool                 glfwAcquired = false;
-    WindowID             nextWindowID {2}; // 1 is Primary
+    uint64_t             nextWindowID = 2; // 1 is Primary
 
     // EngineConfig narrowed to what the renderer may see -- the same translation
     // AudioConfig gets a few lines below this struct. RendererConfig lives in
@@ -267,9 +267,8 @@ void KernelSession::ProcessEvents() {
 
 auto KernelSession::AddWindow(const String32& title, uint32_t width, uint32_t height, bool fullscreen) -> WindowID {
     if (!_impl->primaryHost.Valid() || !_impl->primaryHost.AsWindow() || !_impl->glfwAcquired ||
-        !_impl->nextWindowID) return {};
-    const WindowID id = _impl->nextWindowID;
-    _impl->nextWindowID = WindowID {id.raw + 1};
+        _impl->nextWindowID == 0) return {};
+    const WindowID id {_impl->nextWindowID++};
     auto input = std::make_unique<InputContext>();
     auto window = std::make_unique<Window>(title, width, height, fullscreen, MakeInputReceiver(*input), id);
     if (window->GetNativeHandle() == nullptr) return {};

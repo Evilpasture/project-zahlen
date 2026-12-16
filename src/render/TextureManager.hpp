@@ -12,6 +12,7 @@
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <threading/Mutex.hpp>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -71,6 +72,8 @@ class TextureManager {
 
     [[nodiscard]] auto UploadUnnamed(const void* pixels, uint32_t width, uint32_t height, VkFormat format, bool generateMips = true)
         -> std::expected<TextureID, ErrorCode>;
+    [[nodiscard]] auto UploadWithID(TextureID id, const void* pixels, uint32_t width, uint32_t height, VkFormat format, bool generateMips = true)
+        -> std::expected<void, ErrorCode>;
     [[nodiscard]] auto UploadCube(const void* const* faceData, uint32_t size) -> std::expected<TextureID, ErrorCode>;
     [[nodiscard]] auto AdoptTexture(Vk::Image image, Vk::ImageView view, uint32_t width, uint32_t height) -> std::expected<TextureID, ErrorCode>;
 
@@ -140,7 +143,6 @@ class TextureManager {
 
     HashMap<uint64_t, TextureRecord> _textures;
 
-    uint64_t         _nextAnonymousID = 1ull << 63;
     mutable Mutex    _mutex {};
     mutable uint32_t _missingIDWarningCount = 0;
 };

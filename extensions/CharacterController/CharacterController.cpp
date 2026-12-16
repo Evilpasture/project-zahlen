@@ -256,8 +256,7 @@ void Apply(
 }
 
 auto Layer::Start(IEngine& engine) -> COM::Result<void> {
-    _movementSystem.Reset();
-    _pushPropsSystem.Reset();
+    Stop(&engine, false);
 
     if (auto* actions = engine.Actions(); actions != nullptr && !actions->HasActionMap(Input::kActionMap)) {
         actions->ConfigureMap<Input>();
@@ -270,21 +269,19 @@ auto Layer::Start(IEngine& engine) -> COM::Result<void> {
     }
 
     // DriveCharacters touches only ECS/input and stays fully signature-driven.
-    auto movement = AddSystem<&DriveCharacters>(*scheduler, System::Stage::PrePhysics);
+    auto movement = AddSystem<&DriveCharacters>(*scheduler, System::Stage::PrePhysics, this);
     if (!movement.has_value()) {
         return COM::Error::SubsystemFailure;
     }
-    _movementSystem = std::move(movement.value());
 
     // Prop pushing runs inside the physics substep (Stage::FixedStep), so
     // its dt is the fixed step and the impulse needs no frame-rate scaling
     // approximation. ISimulation arrives through the Simulation parameter.
-    auto pushProps = AddSystem<&PushPropsSystem>(*scheduler, System::Stage::FixedStep);
+    auto pushProps = AddSystem<&PushPropsSystem>(*scheduler, System::Stage::FixedStep, this);
     if (!pushProps.has_value()) {
-        _movementSystem.Reset();
+        scheduler->UnregisterOwner(this);
         return COM::Error::SubsystemFailure;
     }
-    _pushPropsSystem = std::move(pushProps.value());
     return COM::Success;
 }
 
@@ -293,8 +290,9 @@ void Layer::Stop(IEngine& engine) noexcept {
 }
 
 void Layer::Stop(IEngine* engine, bool detachControllers) noexcept {
-    _movementSystem.Reset();
-    _pushPropsSystem.Reset();
+    if (auto* scheduler = engine != nullptr ? engine->Scheduler() : nullptr) {
+        scheduler->UnregisterOwner(this);
+    }
 
     if (!detachControllers || engine == nullptr) {
         return;

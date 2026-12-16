@@ -107,14 +107,6 @@ auto BuildMeshShape(std::span<const FVec3> vertices, std::span<const uint32_t> i
     return CollisionShapeID {(static_cast<uint64_t>(generation) << 32) | static_cast<uint64_t>(index)};
 }
 
-[[nodiscard]] constexpr auto UnpackMeshShapeIndex(CollisionShapeID id) noexcept -> uint32_t {
-    return static_cast<uint32_t>(id.raw & 0xFFFFFFFFULL);
-}
-
-[[nodiscard]] constexpr auto UnpackMeshShapeGeneration(CollisionShapeID id) noexcept -> uint32_t {
-    return static_cast<uint32_t>(id.raw >> 32);
-}
-
 [[nodiscard]] constexpr auto NextMeshShapeGeneration(uint32_t current) noexcept -> uint32_t {
     const uint32_t next = current + 1U;
     return next == 0U ? 1U : next;
@@ -174,8 +166,9 @@ void ShapeCache::DestroyTriangleMeshShape(CollisionShapeID id) noexcept {
     if (!id.IsValid()) {
         return;
     }
-    const uint32_t index      = UnpackMeshShapeIndex(id);
-    const uint32_t generation = UnpackMeshShapeGeneration(id);
+    const uint64_t raw        = CollisionShapeTag::Raw(id);
+    const uint32_t index      = static_cast<uint32_t>(raw & 0xFFFFFFFFULL);
+    const uint32_t generation = static_cast<uint32_t>(raw >> 32);
     if (generation == 0U) {
         return;
     }
@@ -197,8 +190,9 @@ auto ShapeCache::HasTriangleMeshShape(CollisionShapeID id) const noexcept -> boo
     if (!id.IsValid()) {
         return false;
     }
-    const uint32_t index      = UnpackMeshShapeIndex(id);
-    const uint32_t generation = UnpackMeshShapeGeneration(id);
+    const uint64_t raw        = CollisionShapeTag::Raw(id);
+    const uint32_t index      = static_cast<uint32_t>(raw & 0xFFFFFFFFULL);
+    const uint32_t generation = static_cast<uint32_t>(raw >> 32);
     if (generation == 0U) {
         return false;
     }
@@ -254,8 +248,9 @@ auto ShapeCache::Resolve(CollisionShapeID id) -> JPH::ShapeRefC {
     if (!id.IsValid()) {
         return nullptr;
     }
-    const uint32_t index      = UnpackMeshShapeIndex(id);
-    const uint32_t generation = UnpackMeshShapeGeneration(id);
+    const uint64_t raw        = CollisionShapeTag::Raw(id);
+    const uint32_t index      = static_cast<uint32_t>(raw & 0xFFFFFFFFULL);
+    const uint32_t generation = static_cast<uint32_t>(raw >> 32);
     if (generation == 0U) {
         return nullptr;
     }

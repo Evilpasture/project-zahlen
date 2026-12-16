@@ -6,7 +6,6 @@
 #include <Zahlen/Audio/AudioTypes.hpp>
 #include <Zahlen/Audio/AudioValues.hpp>
 #include <Zahlen/Common.h>
-#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Math/Vec3.hpp>
@@ -114,14 +113,14 @@ class AudioContext {
     // Streamed clip keeps its encoded bytes for the per-voice decoder. HasClip
     // answers "do I need to read this file at all?"; ClearClips is the audio
     // counterpart of AssetManager::ClearCache().
-    void CacheClip(AssetID clip, std::span<const uint8_t> encodedBytes, AudioPlaybackMode mode = AudioPlaybackMode::Decompressed);
-    void ReleaseClip(AssetID clip);
+    void CacheClip(AudioClipID clip, std::span<const uint8_t> encodedBytes, AudioPlaybackMode mode = AudioPlaybackMode::Decompressed);
+    void ReleaseClip(AudioClipID clip);
     void ClearClips();
-    [[nodiscard]] auto HasClip(AssetID clip) const noexcept -> bool;
+    [[nodiscard]] auto HasClip(AudioClipID clip) const noexcept -> bool;
 
     // A voice over a cached clip: the slot binds the cached PCM or bytes and
     // copies neither.
-    [[nodiscard]] auto CreateVoice(AssetID clip, const Audio::Voice& desc) -> VoiceID;
+    [[nodiscard]] auto CreateVoice(AudioClipID clip, const Audio::Voice& desc) -> VoiceID;
     [[nodiscard]] auto CreateStreamVoice(
         std::span<const uint8_t> encodedBytes,
         AudioBusID               bus         = AudioBus::Music,

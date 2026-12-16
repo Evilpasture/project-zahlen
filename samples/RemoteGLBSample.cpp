@@ -112,7 +112,6 @@
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/COM/ISceneResourceCache.hpp>
 #include <Zahlen/Physics/PhysicsValues.hpp>
-#include <Zahlen/Render/ResourceScope.hpp>
 #include "PrimitiveEntity.hpp"
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Engine/Clock.hpp>
@@ -513,7 +512,7 @@ auto ImportSubject(
         !doc->animations.empty() ? ZHLN::PrefabSpawnFlags::Animate : ZHLN::PrefabSpawnFlags::None
     );
     if (!doc->animations.empty() && !subject.instances.empty()) {
-        engine.Entities()->Attach(subject.instances.front(), ZHLN::Animation::AnimatorComponent {.prefabAsset = ZHLN::AssetID {asset->hash}, .currentTrackIdx = 0, .currentLoop = true});
+        engine.Entities()->Attach(subject.instances.front(), ZHLN::Animation::AnimatorComponent {.prefabAsset = asset->hash, .currentTrackIdx = 0, .currentLoop = true});
     }
 
     subject.boundsMin = FVec3(-1.0f, -1.0f, -1.0f);

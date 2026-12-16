@@ -279,7 +279,7 @@ void SpawnOrUpdatePartEntity(
             default: recipe = PrimitiveRecipe::Box(FVec3::Splat(0.5f)); break;
         }
         MeshBuffers buffers {};
-        AssetID meshKey {};
+        CachedMeshID meshKey {};
         float cullRadius = 1.0f;
         if (cache != nullptr) {
             const auto acquired = cache->AcquirePrimitive(recipe);
@@ -304,16 +304,14 @@ void SpawnOrUpdatePartEntity(
             Components::MeshComponent {.buffers = buffers, .materialAsset = matOverride, .cullRadius = cullRadius},
             Components::PBRComponent {.roughness = matCfg.roughness, .metallic = matCfg.metallic}
         );
-        if (!entity.IsValid()) {
+        if (entity == Entity {}) {
             if (cache != nullptr && meshKey.IsValid()) cache->ReleaseMesh(meshKey);
             if (cache != nullptr && cachedFallbackMat.IsValid()) cache->ReleaseMaterial(cachedFallbackMat);
             object.materialId = MaterialID {};
             object.hasPhysicsBody = false;
             return;
         }
-        if (cache != nullptr && entities.Attach(entity, AssetResourceBindingComponent {
-                .meshKey = meshKey, .materialKey = cachedFallbackMat
-            }) == nullptr) {
+        if (cache != nullptr && !cache->BindEntity(entity, meshKey, cachedFallbackMat).HasValue()) {
             cache->ReleaseMesh(meshKey);
             if (cachedFallbackMat.IsValid()) cache->ReleaseMaterial(cachedFallbackMat);
             entities.Despawn(entity);

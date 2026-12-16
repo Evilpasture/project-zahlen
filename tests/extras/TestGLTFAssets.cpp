@@ -49,14 +49,14 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
         return {};
     Entity root = Entity {}, part = Entity {};
     for (const auto e: entities) {
-        if (const auto* inst = ecs.Get<Components::PrefabInstanceComponent>(e); inst != nullptr && inst->animated)
+        if (const auto* inst = ecs.Get<PrefabInstanceComponent>(e); inst != nullptr && inst->animated)
             root = e;
         if (ecs.Get<Components::MorphTargetComponent>(e))
             part = e;
     }
     if (!ExpectTrue(root != Entity {} && part != Entity {}))
         return {};
-    auto* animator                 = ecs.Attach(root, Animation::AnimatorComponent {.prefabAsset = AssetID {asset->hash}});
+    auto* animator                 = ecs.Attach(root, Animation::AnimatorComponent {.prefabAsset = asset->hash});
     if (!ExpectTrue(animator != nullptr))
         return {};
     animator->currentTrackTime     = .375f;
@@ -128,7 +128,7 @@ auto ExerciseGPURecovery(RecoveryExercise mode) -> std::expected<void, ZHLN::Tes
         const auto key    = std::string("recover.gltf#part") + std::to_string(i);
         const auto meshID = assets.AssetHash(std::string_view(key));
         stale[i]          = {
-            .meshAsset        = meshID,
+            .meshKey          = meshID,
             .mesh             = now,
             .material         = newMaterialKey,
             .morphOffset      = morph->offset,

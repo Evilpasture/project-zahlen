@@ -4,7 +4,6 @@
 #include "presentation/PresentationTarget.hpp"
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Math/Camera.hpp>
-#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <core/ErrorCode.hpp>
 #include <Zahlen/Core/Hash.hpp>
@@ -57,6 +56,8 @@ inline constexpr std::string_view kNullGpuName      = "World-Only Null Device";
 inline constexpr std::string_view kNullGraphDump    = "digraph RenderGraph {\n  label=\"ZHLN_BUILD_RENDER=OFF (null renderer)\";\n}\n";
 
 std::atomic<uint64_t> gNextNullRendererToken {1};
+std::atomic<uint64_t> gNextNullBufferId {1};
+std::atomic<uint64_t> gNextNullTextureId {4}; // Reserve SystemTextures {0..3}.
 
 } // namespace
 
@@ -76,8 +77,6 @@ struct RenderContext::Impl {
     uint32_t                                  frameIndex      = 0;
     uint64_t                                  frameToken      = 1;
     uint64_t                                  nextAcquisition = 1;
-    uint64_t                                  nextBufferId    = 1;
-    uint64_t                                  nextTextureId   = 4; // Reserve SystemTextures {0..3}.
     uint64_t                                  nextPipelineId  = 1;
     JointRangeAllocator                       jointAllocator {kDefaultJointPaletteCapacity};
     uint32_t                                  morphCursor     = 0;
@@ -87,8 +86,8 @@ struct RenderContext::Impl {
     std::vector<std::pair<uint32_t, uint32_t>> _freeMorphDeltaRanges;
     bool                                      frameOpen               = false;
     bool                                      hasEnvironmentRadiance  = false;
-    std::unordered_set<uint64_t>              liveBuffers;
-    std::unordered_set<uint64_t>              liveTextures {1, 2, 3};
+    std::unordered_set<BufferID>              liveBuffers;
+    std::unordered_set<TextureID>             liveTextures {SystemTextures::Black, SystemTextures::White, SystemTextures::FlatNormal};
     std::unordered_map<MaterialID, Material>  gpuMaterials;
     std::unordered_map<uintptr_t, FrameTarget> acquiredTargets;
 
@@ -104,9 +103,9 @@ struct RenderContext::Impl {
     }
 
     [[nodiscard]] auto AllocateTexture() -> TextureID {
-        const uint64_t id = nextTextureId++;
+        const TextureID id {gNextNullTextureId.fetch_add(1, std::memory_order_relaxed)};
         liveTextures.insert(id);
-        return TextureID {id};
+        return id;
     }
 };
 
@@ -260,18 +259,18 @@ auto RenderContext::CreateBuffer(Render::Buffer desc) -> BufferID {
     if (byteSize == 0) {
         return {};
     }
-    const uint64_t id = _impl->nextBufferId++;
+    const BufferID id {gNextNullBufferId.fetch_add(1, std::memory_order_relaxed)};
     _impl->liveBuffers.insert(id);
-    return BufferID {id};
+    return id;
 }
 
 auto RenderContext::CreateMeshletBuffer(std::span<const Render::Meshlet> meshlets) -> BufferID {
     if (meshlets.empty()) {
         return {};
     }
-    const uint64_t id = _impl->nextBufferId++;
+    const BufferID id {gNextNullBufferId.fetch_add(1, std::memory_order_relaxed)};
     _impl->liveBuffers.insert(id);
-    return BufferID {id};
+    return id;
 }
 
 auto RenderContext::UploadMeshlets(const MeshletBuildResult& built) -> MeshletStreams {
@@ -299,12 +298,12 @@ auto RenderContext::UploadMeshlets(const MeshletBuildResult& built) -> MeshletSt
 
 void RenderContext::DestroyBuffer(BufferID handle) {
     if (handle) {
-        _impl->liveBuffers.erase(handle.raw);
+        _impl->liveBuffers.erase(handle);
     }
 }
 
 auto RenderContext::UpdateBuffer(BufferID handle, std::span<const std::byte> /*bytes*/) noexcept -> std::expected<void, ErrorCode> {
-    if (!handle || !_impl->liveBuffers.contains(handle.raw)) {
+    if (!handle || !_impl->liveBuffers.contains(handle)) {
         return std::unexpected(RenderFeatureError::UnresolvedMeshID);
     }
     return {};
@@ -417,8 +416,8 @@ auto RenderContext::CreateRenderTexture(Extent2D extent, TextureFormat format) -
 }
 
 void RenderContext::DestroyRenderTexture(TextureID handle) noexcept {
-    if (handle.raw > 3) {
-        _impl->liveTextures.erase(handle.raw);
+    if (handle > SystemTextures::FlatNormal) {
+        _impl->liveTextures.erase(handle);
     }
 }
 
@@ -446,9 +445,27 @@ auto RenderContext::CreateTextureCube(std::array<std::span<const std::byte>, 6> 
     return _impl->AllocateTexture();
 }
 
+auto RenderContext::RegisterTexture(
+    TextureID id, Extent2D extent, std::span<const std::byte> pixels, TextureFormat format, MipMode mips
+) -> std::expected<void, ErrorCode> {
+    if (!id.IsValid() || id <= SystemTextures::FlatNormal) {
+        return std::unexpected(TextureDataError::InvalidPixels);
+    }
+    if (mips != MipMode::Generate && mips != MipMode::Single) {
+        return std::unexpected(TextureDataError::InvalidPixels);
+    }
+    const size_t   bpp    = BytesPerPixel(format);
+    const uint64_t texels = static_cast<uint64_t>(extent.width) * extent.height;
+    if (bpp == 0u || texels == 0u || texels > SIZE_MAX / bpp || pixels.size() != static_cast<size_t>(texels) * bpp) {
+        return std::unexpected(TextureDataError::InvalidPixels);
+    }
+    _impl->liveTextures.insert(id);
+    return {};
+}
+
 void RenderContext::UnloadTexture(TextureID handle) {
-    if (handle.raw > 3) {
-        _impl->liveTextures.erase(handle.raw);
+    if (handle > SystemTextures::FlatNormal) {
+        _impl->liveTextures.erase(handle);
     }
 }
 
@@ -523,14 +540,14 @@ auto RenderContext::BuildBufferBLAS(BufferID positions, uint32_t vertexCount, Bu
     -> RenderResult {
     (void) indices;
     (void) indexCount;
-    if (!positions || vertexCount == 0 || !_impl->liveBuffers.contains(positions.raw)) {
+    if (!positions || vertexCount == 0 || !_impl->liveBuffers.contains(positions)) {
         return std::unexpected(RenderFeatureError::UnresolvedMeshID);
     }
     return std::unexpected(RenderFeatureError::FeatureNotSupported);
 }
 
 auto RenderContext::BuildMeshBLAS(Mesh& mesh) noexcept -> RenderResult {
-    if (!mesh.positions || !_impl->liveBuffers.contains(mesh.positions.raw)) {
+    if (!mesh.positions || !_impl->liveBuffers.contains(mesh.positions)) {
         return std::unexpected(RenderFeatureError::UnresolvedMeshID);
     }
     return std::unexpected(RenderFeatureError::FeatureNotSupported);

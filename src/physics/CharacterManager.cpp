@@ -110,7 +110,7 @@ void CharacterManager::DestroyCharacterSlot(uint32_t slot) noexcept {
 }
 
 auto CharacterManager::RecordDesiredVelocity(BodyID handle, JPH::Vec3Arg velocity) noexcept -> bool {
-    if (handle.index >= slotCapacity || generations[handle.index].load(std::memory_order::acquire) != handle.generation) {
+    if (!handle.IsValid() || handle.index >= slotCapacity || generations[handle.index].load(std::memory_order::acquire) != handle.generation) {
         return false;
     }
     velX[handle.index].store(velocity.GetX(), std::memory_order::release);
@@ -120,7 +120,7 @@ auto CharacterManager::RecordDesiredVelocity(BodyID handle, JPH::Vec3Arg velocit
 }
 
 void CharacterManager::ApplyVelocityCommand(BodyID handle, JPH::Vec3Arg velocity) noexcept {
-    if (handle.index >= slotCapacity || generations[handle.index].load(std::memory_order::acquire) != handle.generation) {
+    if (!handle.IsValid() || handle.index >= slotCapacity || generations[handle.index].load(std::memory_order::acquire) != handle.generation) {
         return;
     }
     velX[handle.index].store(velocity.GetX(), std::memory_order::release);
@@ -133,7 +133,7 @@ void CharacterManager::ApplyVelocityCommand(BodyID handle, JPH::Vec3Arg velocity
 }
 
 auto CharacterManager::ApplyPositionCommand(BodyID handle, JPH::RVec3Arg position) noexcept -> bool {
-    if (handle.index >= slotCapacity || generations[handle.index].load(std::memory_order::acquire) != handle.generation) {
+    if (!handle.IsValid() || handle.index >= slotCapacity || generations[handle.index].load(std::memory_order::acquire) != handle.generation) {
         return false;
     }
     auto& character = instances[handle.index];
@@ -145,7 +145,7 @@ auto CharacterManager::ApplyPositionCommand(BodyID handle, JPH::RVec3Arg positio
 }
 
 auto CharacterManager::GetVelocity(BodyID handle) const noexcept -> JPH::Vec3 {
-    if (handle.index >= slotCapacity || generations[handle.index].load(std::memory_order::acquire) != handle.generation) {
+    if (!handle.IsValid() || handle.index >= slotCapacity || generations[handle.index].load(std::memory_order::acquire) != handle.generation) {
         return JPH::Vec3::sZero();
     }
     return JPH::Vec3(
@@ -156,7 +156,7 @@ auto CharacterManager::GetVelocity(BodyID handle) const noexcept -> JPH::Vec3 {
 }
 
 auto CharacterManager::GetGroundOffset(BodyID handle) const noexcept -> float {
-    if (handle.index >= slotCapacity || generations[handle.index].load(std::memory_order::acquire) != handle.generation) {
+    if (!handle.IsValid() || handle.index >= slotCapacity || generations[handle.index].load(std::memory_order::acquire) != handle.generation) {
         return 0.0f;
     }
     return groundOffsets[handle.index];

@@ -10,6 +10,7 @@
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 namespace ZHLN::Assets {
@@ -19,7 +20,8 @@ namespace ZHLN::Assets {
     IEntities&       entities,
     ISimulation&     simulation,
     const ModelPrefab&    prefab,
-    const SpawnParams&    params
+    const SpawnParams&    params,
+    std::vector<std::pair<Entity, PrefabPartID>>* outPartBindings = nullptr
 ) -> std::vector<Entity>;
 
 } // namespace ZHLN::Assets

@@ -18,6 +18,13 @@ static_assert(std::is_standard_layout_v<MeshParticleEmitterSubmission> && std::i
 struct IDebugDraw : COM::IObject {
     virtual void AddLine(const FVec3& start, const FVec3& end,
                          const FVec4& colorStart, const FVec4& colorEnd) noexcept = 0;
+    // Emits a camera-facing ribbon along the polyline `points` into the per-frame
+    // debug triangle buffer with linearly interpolated vertex colors from
+    // `colorStart` (points.front) to `colorEnd` (points.back). Zero caller GPU
+    // allocations; fewer than 2 points or non-positive/non-finite widths are a no-op.
+    virtual void AddRibbon(COM::Span<const FVec3> points,
+                           const FVec4& colorStart, const FVec4& colorEnd,
+                           float width) noexcept = 0;
     virtual void AddBillboards(TextureID texture, COM::Span<const BillboardQuad> quads,
                                bool additive) noexcept = 0;
     virtual void AddDebugTriangles(COM::Span<const VertexPosition> positions,
@@ -31,6 +38,9 @@ struct IDebugDraw : COM::IObject {
 
     void AddLine(const FVec3& start, const FVec3& end, const FVec4& color) noexcept {
         AddLine(start, end, color, color);
+    }
+    void AddRibbon(COM::Span<const FVec3> points, const FVec4& color, float width) noexcept {
+        AddRibbon(points, color, color, width);
     }
     void SubmitParticles(const ParticleEmitterSubmission& submission) noexcept {
         SubmitParticles(COM::InChain(submission));

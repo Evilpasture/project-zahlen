@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Animator.hpp"
 #include <Animation/Components.hpp>
+#include <Zahlen/COM/AssetTypes.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <cmath>
@@ -12,14 +13,14 @@ auto EnsureAnimator(IEntities& entities, Entity entity) -> const Animation::Anim
         return nullptr;
     if (const auto* existing = entities.Get<Animation::AnimatorComponent>(entity))
         return existing;
-    const auto* inst = entities.Get<Components::PrefabInstanceComponent>(entity);
-    if (inst == nullptr || !inst->animated || inst->prefabAsset == AssetID {})
+    const auto* inst = entities.Get<PrefabInstanceComponent>(entity);
+    if (inst == nullptr || !inst->animated || inst->prefabKey == 0)
         return nullptr;
     if (inst->animationCount == 0 && inst->skeletonCount == 0)
         return nullptr;
     return entities.Attach(
         entity, Animation::AnimatorComponent {
-                    .prefabAsset     = inst->prefabAsset,
+                    .prefabAsset     = inst->prefabKey,
                     .currentTrackIdx = inst->animationCount > 0 ? 0 : -1,
                 }
     );

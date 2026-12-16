@@ -31,6 +31,7 @@ void EngineCOM::PostEvent(const ChainInNode* eventChain) noexcept {
 }
 
 Result<VoiceID> EngineCOM::CreateVoice(Span<const uint8_t> encodedBytes, const ChainInNode* voiceChain) noexcept {
+    if (!Valid(encodedBytes) || encodedBytes.size == 0) return Error::InvalidArgument;
     Audio::Voice desc {};
     if (voiceChain != nullptr) {
         const Result<void> chainRes =
@@ -40,26 +41,28 @@ Result<VoiceID> EngineCOM::CreateVoice(Span<const uint8_t> encodedBytes, const C
             });
         if (!chainRes.HasValue()) return ToComError(chainRes.Error());
     }
-    return Sound().CreateVoice(std::span<const uint8_t>(encodedBytes.data, encodedBytes.size), desc);
+    const VoiceID created = Sound().CreateVoice(std::span<const uint8_t>(encodedBytes.data, encodedBytes.size), desc);
+    if (!created.IsValid()) return Error::AllocationFailed;
+    return created;
 }
 
-void EngineCOM::CacheClip(AssetID assetId, Span<const std::byte> encodedBytes, AudioPlaybackMode mode) noexcept {
+void EngineCOM::CacheClip(AudioClipID clipId, Span<const std::byte> encodedBytes, AudioPlaybackMode mode) noexcept {
     if (encodedBytes.data == nullptr || encodedBytes.size == 0) {
         return;
     }
-    Sound().CacheClip(assetId, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(encodedBytes.data), encodedBytes.size), mode);
+    Sound().CacheClip(clipId, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(encodedBytes.data), encodedBytes.size), mode);
 }
 
-void EngineCOM::ReleaseClip(AssetID assetId) noexcept {
-    Sound().ReleaseClip(assetId);
+void EngineCOM::ReleaseClip(AudioClipID clipId) noexcept {
+    Sound().ReleaseClip(clipId);
 }
 
 void EngineCOM::ClearClips() noexcept {
     Sound().ClearClips();
 }
 
-bool EngineCOM::HasClip(AssetID assetId) const noexcept {
-    return Sound().HasClip(assetId);
+bool EngineCOM::HasClip(AudioClipID clipId) const noexcept {
+    return Sound().HasClip(clipId);
 }
 
 void EngineCOM::PlayVoice(VoiceID voice) noexcept {

@@ -14,7 +14,8 @@
 namespace ZHLN::Renderer {
 
 enum class TextureUploadError : uint8_t {
-    NoPixelData ZHLN_ANNOTATION(ZHLN::Description<"Texture upload was handed no pixel data"> {}) = 1,
+    NoPixelData      ZHLN_ANNOTATION(ZHLN::Description<"Texture upload was handed no pixel data"> {}) = 1,
+    InvalidTextureID ZHLN_ANNOTATION(ZHLN::Description<"Texture upload was handed a null or reserved system TextureID"> {}) = 2,
 };
 
 }
@@ -82,12 +83,41 @@ auto TextureManager::UploadUnnamed(const void* pixels, uint32_t width, uint32_t 
 #pragma GCC diagnostic pop
 #endif
 
+namespace {
+std::atomic<uint64_t> gNextAnonymousTextureID {1ull << 63};
+} // namespace
+
+auto TextureManager::UploadWithID(TextureID handle, const void* pixels, uint32_t width, uint32_t height, VkFormat format, bool generateMips)
+    -> std::expected<void, ErrorCode> {
+    if (!handle.IsValid() || TextureTag::Raw(handle) <= TextureTag::Raw(SystemTextures::FlatNormal)) {
+        return std::unexpected(TextureUploadError::InvalidTextureID);
+    }
+    const auto slotRes = Upload2D(pixels, width, height, format, generateMips);
+    if (!slotRes) {
+        return std::unexpected(slotRes.error());
+    }
+    const uint64_t raw = TextureTag::Raw(handle);
+    uint32_t       oldSlot = 0;
+    bool           hadOld  = false;
+    Lock(_mutex, [&] {
+        if (const auto existing = _textures.Find(raw)) {
+            oldSlot = existing->gpuBindlessIndex;
+            hadOld  = true;
+        }
+        _textures.Insert(raw, TextureRecord {.textureID = handle, .format = format, .width = width, .height = height, .gpuBindlessIndex = *slotRes});
+    });
+    if (hadOld) {
+        ReleaseSlot(oldSlot);
+    }
+    return {};
+}
+
 auto TextureManager::RegisterAnonymous(uint32_t bindlessIndex, VkFormat format, uint32_t width, uint32_t height) -> TextureID {
     return Lock(_mutex, [&] {
         uint64_t id = 0;
         do {
-            id = _nextAnonymousID++;
-        } while (id <= SystemTextures::FlatNormal.raw || _textures.Find(id).has_value());
+            id = gNextAnonymousTextureID.fetch_add(1, std::memory_order_relaxed);
+        } while (id <= TextureTag::Raw(SystemTextures::FlatNormal) || _textures.Find(id).has_value());
 
         const auto handle = TextureID {id};
         _textures.Insert(id, TextureRecord {.textureID = handle, .format = format, .width = width, .height = height, .gpuBindlessIndex = bindlessIndex});
@@ -100,7 +130,7 @@ uint32_t TextureManager::GetBindlessIndex(TextureID handle) const noexcept {
         return kFallbackWhiteTextureIndex;
     }
 
-    const auto id = handle.raw;
+    const auto id = TextureTag::Raw(handle);
     return Lock(_mutex, [&]() -> uint32_t {
         if (const auto record = _textures.Find(id)) {
             return record->gpuBindlessIndex;
@@ -125,7 +155,7 @@ void TextureManager::Unload(TextureID handle) {
         return;
     }
 
-    const uint64_t id       = handle.raw;
+    const uint64_t id       = TextureTag::Raw(handle);
     const auto     released = Lock(_mutex, [&]() -> std::optional<uint32_t> {
         const auto record = _textures.Find(id);
         if (!record) {

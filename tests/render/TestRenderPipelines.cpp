@@ -13,7 +13,7 @@
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
 #include <Zahlen/COM/IState.hpp>
-#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Physics/PhysicsIDs.hpp>
 #include <Zahlen/Engine/Components.hpp>
@@ -205,13 +205,13 @@ struct RenderPipelinesTestSuite {
                 return {};
             }
 
-            const auto firstID  = ZHLN::HashAssetID("test_prefab_mesh_shared_first");
-            const auto secondID = ZHLN::HashAssetID("test_prefab_mesh_shared_second");
+            const auto firstID  = ZHLN::PrefabPartID {ZHLN::Hash64("test_prefab_mesh_shared_first")};
+            const auto secondID = ZHLN::PrefabPartID {ZHLN::Hash64("test_prefab_mesh_shared_second")};
             std::array<ZHLN::PrefabPartInfo, 2> parts {};
-            parts[0].meshAsset = firstID;
-            parts[0].mesh      = mesh;
-            parts[1].meshAsset = secondID;
-            parts[1].mesh      = mesh;
+            parts[0].meshKey = firstID;
+            parts[0].mesh    = mesh;
+            parts[1].meshKey = secondID;
+            parts[1].mesh    = mesh;
             ZHLN::Test::ExpectTrue(assets.RegisterPrefab(ZHLN::COM::InChain(ZHLN::PrefabRegistrationInfo {
                 .virtualPath = "test_prefab_mesh_shared",
                 .parts       = ZHLN::COM::Span<const ZHLN::PrefabPartInfo>(parts.data(), parts.size()),

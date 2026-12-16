@@ -17,7 +17,6 @@
 #pragma once
 
 #include <UI/FontLoader.hpp>
-#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Core/Description.hpp>
 #include <cstdint>
 #include <expected>

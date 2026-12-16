@@ -161,6 +161,10 @@ class ForwardingGraphicsProbe final: public ZHLN::IGraphicsDevice {
             ++createdTextures;
         return result;
     }
+    auto RegisterTexture(ZHLN::TextureID id, const ZHLN::COM::ChainInNode* chain) noexcept
+        -> ZHLN::COM::Result<void> override {
+        return next.RegisterTexture(id, chain);
+    }
     void UnloadTexture(ZHLN::TextureID handle) noexcept override {
         ++unloadedTextures;
         next.UnloadTexture(handle);
@@ -958,9 +962,7 @@ auto SpawnCachedPrimitive(
         },
         Components::PBRComponent {.roughness = materialConfig.roughness, .metallic = materialConfig.metallic}
     );
-    if (entity == Entity {} || engine.Entities()->Attach(entity, AssetResourceBindingComponent {
-            .meshKey = mesh.Value().key, .materialKey = material
-        }) == nullptr) {
+    if (entity == Entity {} || !cache->BindEntity(entity, mesh.Value().key, material).HasValue()) {
         engine.Entities()->Despawn(entity);
         cache->ReleaseMesh(mesh.Value().key);
         cache->ReleaseMaterial(material);

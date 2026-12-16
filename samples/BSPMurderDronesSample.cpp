@@ -45,7 +45,6 @@
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Engine/Clock.hpp>
-#include <Zahlen/ECS/ScopedSystem.hpp>
 #include <Zahlen/ECS/Systems.hpp>
 #include <FileSystem/Paths.hpp>
 #include <UI/GUI.hpp>
@@ -882,7 +881,7 @@ auto AttachCharacterRig(
         reg.AttachMany(
             player,
             ZHLN::Animation::AnimatorComponent {
-                .prefabAsset     = ZHLN::AssetID {prefabHash},
+                .prefabAsset     = prefabHash,
                 .currentTrackIdx = idleTrack,
                 .currentLoop     = true,
             },
@@ -1482,7 +1481,7 @@ auto main(int argc, char* argv[]) -> int {
         if (!u) return false;
         rigDoc   = std::move(*d);
         rigAsset = std::move(*u);
-        rigInfo  = ZHLN::Animation::LoadPrefabRig(*engine->Services()->Query<ZHLN::IAssetLibrary>(), ZHLN::AssetID {rigAsset.hash});
+        rigInfo  = ZHLN::Animation::LoadPrefabRig(*engine->Services()->Query<ZHLN::IAssetLibrary>(), rigAsset.hash);
         if (rigAsset.ownsResources) {
             ownedTextures.insert(ownedTextures.end(), rigAsset.textures.begin(), rigAsset.textures.end());
         }
@@ -1584,7 +1583,7 @@ auto main(int argc, char* argv[]) -> int {
     if (auto* actions = engine->Actions()) {
         actions->ConfigureMap<ZHLN::FreeCam::Input>();
     }
-    ZHLN::ScopedSystem freeCamSystem {};
+    uint64_t freeCamSystemToken = 0;
     {
         auto* scheduler = engine->Scheduler();
         if (scheduler == nullptr) {
@@ -1597,7 +1596,7 @@ auto main(int argc, char* argv[]) -> int {
             ZHLN::Log<ZHLN::LogSeverity::Error>("Failed to register the free-camera system.");
             return EXIT_FAILURE;
         }
-        freeCamSystem = std::move(registered.value());
+        freeCamSystemToken = registered.value();
     }
 
     ZHLN::Interaction::Layer interactionLayer {};
@@ -1726,7 +1725,9 @@ auto main(int argc, char* argv[]) -> int {
     g_benchmarkViewer = nullptr;
     g_rigCubeMap      = nullptr;
     interactionLayer.Stop(*engine);
-    freeCamSystem.Reset();
+    if (freeCamSystemToken != 0) {
+        engine->Scheduler()->UnregisterSystem(freeCamSystemToken);
+    }
     cameraRigLayer.Stop(*engine);
     characterLayer.Stop(*engine);
     procAnimLayer.Stop(*engine);

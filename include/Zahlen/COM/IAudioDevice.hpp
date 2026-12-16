@@ -11,7 +11,6 @@
 
 #include <Zahlen/Audio/AudioValues.hpp>
 #include <Zahlen/COM/Types.hpp>
-#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/IObject.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
@@ -35,23 +34,23 @@ struct IAudioDevice : IAudioPost {
     virtual void PostEvent(const COM::ChainInNode* eventChain) noexcept = 0;
 
     // Supported node: Audio::Voice (nullptr uses default Audio::Voice). Returns
-    // VoiceID {} inside the Result when the encoded bytes are empty or
-    // every voice slot is taken; returns an Error on chain validation failure.
+    // a guaranteed-valid VoiceID on success, or Error::InvalidArgument /
+    // Error::AllocationFailed on empty bytes, invalid chain, or exhausted slots.
     virtual COM::Result<VoiceID> CreateVoice(COM::Span<const uint8_t> encodedBytes, const COM::ChainInNode* voiceChain) noexcept = 0;
 
     // Clip cache, addressed by ID and never by path. A loader reads the bytes
-    // (pak, network, literal), caches them once under an AssetID, and everything
-    // downstream -- AudioEvent, Components::AudioSourceComponent,
-    // CreateVoice(AssetID) -- names only that ID.
+    // (pak, network, literal), caches them once under an AudioClipID, and
+    // everything downstream -- AudioEvent, Components::AudioSourceComponent,
+    // CreateVoice(AudioClipID) -- names only that ID.
     //
     // A Decompressed clip is decoded once, inside CacheClip, into PCM the
     // mixer binds straight to a sound; a Streamed clip keeps its encoded bytes
     // and each voice decodes them itself. HasClip() is what a loader should ask
     // before reading the file at all, and it is per device, not process-global.
-    virtual void CacheClip(AssetID assetId, COM::Span<const std::byte> encodedBytes, AudioPlaybackMode mode) noexcept = 0;
-    virtual void ReleaseClip(AssetID assetId) noexcept                                               = 0;
-    virtual void ClearClips() noexcept                                                                  = 0;
-    [[nodiscard]] virtual bool HasClip(AssetID assetId) const noexcept                                  = 0;
+    virtual void CacheClip(AudioClipID clipId, COM::Span<const std::byte> encodedBytes, AudioPlaybackMode mode) noexcept = 0;
+    virtual void ReleaseClip(AudioClipID clipId) noexcept                                                                 = 0;
+    virtual void ClearClips() noexcept                                                                                    = 0;
+    [[nodiscard]] virtual bool HasClip(AudioClipID clipId) const noexcept                                                 = 0;
 
     virtual void               PlayVoice(VoiceID voice) noexcept = 0;
     virtual void               StopVoice(VoiceID voice, float fadeOutSeconds) noexcept = 0;
@@ -87,7 +86,7 @@ inline auto IAudioPost::Device() noexcept -> IAudioDevice& {
 inline bool IAudioPost::Initialized() const noexcept { return Device().Initialized(); }
 inline void IAudioPost::PostEvent(const COM::ChainInNode* chain) noexcept { Device().PostEvent(chain); }
 inline void IAudioPost::PostEvent(const AudioEvent& event) noexcept { Device().PostEvent(event); }
-inline bool IAudioPost::HasClip(AssetID assetId) const noexcept { return Device().HasClip(assetId); }
+inline bool IAudioPost::HasClip(AudioClipID clipId) const noexcept { return Device().HasClip(clipId); }
 
 static_assert(COM::AuditInterfaceABI<IAudioDevice>(), "IAudioDevice violates the COM ABI rules.");
 

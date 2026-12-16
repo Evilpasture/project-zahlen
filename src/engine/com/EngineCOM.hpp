@@ -179,6 +179,7 @@ class EngineCOM final:
 
     // --- IDebugDraw ---
     void AddLine(const FVec3& start, const FVec3& end, const FVec4& colorStart, const FVec4& colorEnd) noexcept override;
+    void AddRibbon(Span<const FVec3> points, const FVec4& colorStart, const FVec4& colorEnd, float width) noexcept override;
     void AddBillboards(TextureID texture, Span<const BillboardQuad> quads, bool additive) noexcept override;
     void AddDebugTriangles(Span<const VertexPosition> positions,
         Span<const VertexSurface> surfaces) noexcept override;
@@ -218,6 +219,7 @@ class EngineCOM final:
     void DestroyBuffer(BufferID handle) noexcept override;
     Result<void> UpdateBuffer(BufferID handle, Span<const std::byte> data) noexcept override;
     Result<TextureID> CreateTexture(const ChainInNode* chain) noexcept override;
+    Result<void> RegisterTexture(TextureID id, const ChainInNode* chain) noexcept override;
     void UnloadTexture(TextureID handle) noexcept override;
     Result<void> BuildBufferBLAS(BufferID positions, uint32_t vertexCount, BufferID indices, uint32_t indexCount) noexcept override;
     Result<MaterialID> CreateMaterial(const ChainInNode* descChain) noexcept override;
@@ -284,10 +286,10 @@ class EngineCOM final:
     [[nodiscard]] bool Initialized() const noexcept override;
     void PostEvent(const ChainInNode* eventChain) noexcept override;
     Result<VoiceID> CreateVoice(Span<const uint8_t> encodedBytes, const ChainInNode* voiceChain) noexcept override;
-    void CacheClip(AssetID assetId, Span<const std::byte> encodedBytes, AudioPlaybackMode mode) noexcept override;
-    void ReleaseClip(AssetID assetId) noexcept override;
+    void CacheClip(AudioClipID clipId, Span<const std::byte> encodedBytes, AudioPlaybackMode mode) noexcept override;
+    void ReleaseClip(AudioClipID clipId) noexcept override;
     void ClearClips() noexcept override;
-    [[nodiscard]] bool HasClip(AssetID assetId) const noexcept override;
+    [[nodiscard]] bool HasClip(AudioClipID clipId) const noexcept override;
     void PlayVoice(VoiceID voice) noexcept override;
     void StopVoice(VoiceID voice, float fadeOutSeconds) noexcept override;
     [[nodiscard]] bool IsVoiceValid(VoiceID voice) const noexcept override;

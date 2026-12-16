@@ -17,40 +17,9 @@ inline auto ComposePrimitive(
     const PrimitiveRecipe& recipe, const Physics::Pose& pose,
     const MaterialConfig& material, DrawFlags flags = DrawFlags::None
 ) -> Entity {
-    if (cache == nullptr) return {};
-    const auto resources = PrimitiveResources::Acquire(*cache, recipe, material, recipe.buildBLAS);
-    if (!resources.HasValue()) return {};
-    const Components::TransformComponent transform {
-        .position = pose.position.Cast<float>(), .rotation = pose.rotation, .scale = pose.scale
-    };
-    const auto matrix = transform.GetLocalMatrix();
-    const Entity entity = engine.Entities()->Spawn(
-        transform,
-        Components::WorldTransformComponent {.world = matrix, .previous = matrix},
-        Components::MeshComponent {
-            .buffers = resources.Value().buffers,
-            .materialAsset = resources.Value().material,
-            .cullRadius = resources.Value().boundsRadius,
-            .flags = flags,
-        },
-        Components::PBRComponent {.roughness = material.roughness, .metallic = material.metallic}
-    );
-    if (entity == Entity {}) {
-        if (resources.Value().cacheOwned) {
-            cache->ReleaseMesh(resources.Value().meshKey);
-            cache->ReleaseMaterial(resources.Value().material);
-        }
-        return {};
-    }
-    if (resources.Value().cacheOwned && engine.Entities()->Attach(entity, AssetResourceBindingComponent {
-            .meshKey = resources.Value().meshKey, .materialKey = resources.Value().material
-        }) == nullptr) {
-        engine.Entities()->Despawn(entity);
-        cache->ReleaseMesh(resources.Value().meshKey);
-        cache->ReleaseMaterial(resources.Value().material);
-        return {};
-    }
-    return entity;
+    return cache != nullptr
+               ? PrimitiveResources::Spawn(engine, *cache, recipe, pose, material, flags, recipe.buildBLAS)
+               : Entity {};
 }
 
 } // namespace ZHLN::Samples

@@ -5,6 +5,7 @@
 #include <Zahlen/Common.h>
 #include <UI/GUI.hpp>
 #include <UI/FontLoader.hpp>
+#include <cstdint>
 #include <optional>
 #include <vector>
 
@@ -13,7 +14,7 @@ namespace ZHLN {
 // No callbacks: the host composes each window and submits before Tick.
 class ZHLN_STATIC_API HostUI {
 public:
-    explicit HostUI(IEngine& engine): _engine(engine) {}
+    explicit HostUI(IEngine& engine);
     ~HostUI();
     HostUI(const HostUI&) = delete;
     HostUI& operator=(const HostUI&) = delete;
@@ -30,7 +31,9 @@ private:
     GUI::BakedFontAsset _baked;
     TextureID _texture {};
     GUI::Context _gui;
-    uint64_t _fontGeneration = ~uint64_t {0};
+    uint64_t     _deviceLostToken = 0;
+    bool         _fontReady       = false;
+    bool         _textureCached   = false;
     std::optional<GUI::UIInput> _supplied;
     std::vector<KeyCode> _suppliedKeys, _keys;
     std::vector<uint32_t> _suppliedChars, _chars;

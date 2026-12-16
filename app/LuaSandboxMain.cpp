@@ -30,7 +30,6 @@
 #include <Zahlen/Physics/PhysicsShapes.hpp>
 #include <Zahlen/Physics/PhysicsValues.hpp>
 #include <Zahlen/Render/PrimitiveResources.hpp>
-#include <Zahlen/Render/ResourceScope.hpp>
 #include <FileSystem/Paths.hpp>
 #include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/Math/Angles.hpp>
@@ -181,34 +180,8 @@ class SandboxHost final: public ZHLN::Lua::Runtime<SandboxState> {
         auto cacheRef = engine.Services()->Query<ZHLN::ISceneResourceCache>();
         auto* cache = cacheRef.Get();
         if (cache == nullptr) return {};
-        const auto resources = ZHLN::PrimitiveResources::Acquire(*cache, recipe, material);
-        if (!resources.HasValue()) return {};
-        const ZHLN::Components::TransformComponent transform {
-            .position = pose.position.Cast<float>(), .rotation = pose.rotation, .scale = pose.scale
-        };
-        const auto world = transform.GetLocalMatrix();
-        const auto entity = engine.Entities()->Spawn(
-            transform,
-            ZHLN::Components::WorldTransformComponent {.world = world, .previous = world},
-            ZHLN::Components::MeshComponent {
-                .buffers = resources.Value().buffers, .materialAsset = resources.Value().material,
-                .cullRadius = resources.Value().boundsRadius,
-            },
-            ZHLN::Components::PBRComponent {.roughness = material.roughness, .metallic = material.metallic}
-        );
+        const auto entity = ZHLN::PrimitiveResources::Spawn(engine, *cache, recipe, pose, material);
         if (entity == ZHLN::Entity {}) {
-            if (resources.Value().cacheOwned) {
-                cache->ReleaseMesh(resources.Value().meshKey);
-                cache->ReleaseMaterial(resources.Value().material);
-            }
-            return {};
-        }
-        if (resources.Value().cacheOwned && engine.Entities()->Attach(entity, ZHLN::AssetResourceBindingComponent {
-                .meshKey = resources.Value().meshKey, .materialKey = resources.Value().material
-            }) == nullptr) {
-            engine.Entities()->Despawn(entity);
-            cache->ReleaseMesh(resources.Value().meshKey);
-            cache->ReleaseMaterial(resources.Value().material);
             return {};
         }
         if (body == PrimitiveBody::StaticPlane) {

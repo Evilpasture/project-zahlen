@@ -20,8 +20,11 @@
 //   * Every successful Acquire* or RetainTexture() must be balanced by
 //     ReleaseTexture(). When an entry's refcount drops to zero on the active
 //     device generation, IGraphicsDevice::UnloadTexture() is invoked automatically.
-//   * On graphics device recreation, SyncDevice() clears stale handles without
-//     calling UnloadTexture() on the new device.
+//   * Every TextureID handed out by Acquire* is virtualized across graphics
+//     device recreation: the cache retains CPU source bytes and automatically
+//     re-uploads every live TextureID under its exact same ID via
+//     IGraphicsDevice::RegisterTexture() when the device resets. Callers never
+//     need DeviceGeneration() or AddDeviceLostCallback for cached textures.
 
 #include <Zahlen/COM/GraphicsTypes.hpp>
 #include <Zahlen/COM/Types.hpp>

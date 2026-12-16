@@ -294,7 +294,7 @@ auto SparseSet::ExtractAll() noexcept -> ExtractedBatch {
 }
 
 auto SparseSet::Contains(Entity entity) const noexcept -> bool {
-    if (entity.index >= _sparseCapacity || _sparse[entity.index] == INVALID_DENSE) {
+    if (entity.generation == 0 || entity.index >= _sparseCapacity || _sparse[entity.index] == INVALID_DENSE) {
         return false;
     }
     return _dense[_sparse[entity.index]] == entity;
@@ -713,6 +713,9 @@ auto Registry::Create() -> Entity {
 }
 
 void Registry::Destroy(Entity entity) {
+    if (entity.generation == 0) {
+        return;
+    }
     std::pmr::vector<PendingHeapRetire> pending(_memory);
     ZHLN::Lock(sync.shadowLock, [&] -> void {
         if (entity.index >= _entityCapacity || _generations[entity.index] != entity.generation) {
@@ -740,7 +743,11 @@ void Registry::Destroy(Entity entity) {
                 slot.set->Remove(entity);
             }
         }
-        _generations[entity.index]++;
+        uint32_t nextGen = _generations[entity.index] + 1u;
+        if (nextGen == 0u || nextGen == 0xFFFFFFFFu) {
+            nextGen = 1u;
+        }
+        _generations[entity.index] = nextGen;
         _freeIndices[_freeCount++] = entity.index;
     });
 
@@ -754,7 +761,7 @@ void Registry::Destroy(Entity entity) {
 }
 
 auto Registry::IsAlive(Entity entity) const noexcept -> bool {
-    return entity.index < _entityCapacity && _generations[entity.index] == entity.generation;
+    return entity.generation != 0 && entity.index < _entityCapacity && _generations[entity.index] == entity.generation;
 }
 
 void Registry::Clear() {
@@ -783,7 +790,11 @@ void Registry::Clear() {
         _freeCount   = 0;
         _entityCount = 0;
         for (size_t i = 0; i < _entityCapacity; ++i) {
-            _generations[i]++;
+            uint32_t nextGen = _generations[i] + 1u;
+            if (nextGen == 0u || nextGen == 0xFFFFFFFFu) {
+                nextGen = 1u;
+            }
+            _generations[i]            = nextGen;
             _freeIndices[_freeCount++] = static_cast<uint32_t>(i);
         }
     });

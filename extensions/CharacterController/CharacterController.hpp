@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CharacterComponents.hpp"
-#include <Zahlen/ECS/ScopedSystem.hpp>
 #include <Zahlen/ECS/Systems.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Input/ActionValues.hpp>
@@ -69,10 +68,6 @@ struct Layer {
     auto Start(IEngine&) -> COM::Result<void>;
     void Stop(IEngine&) noexcept;
     void Stop(IEngine*, bool detachControllers) noexcept;
-
-  private:
-    ScopedSystem _movementSystem {};
-    ScopedSystem _pushPropsSystem {};
 };
 
 } // namespace ZHLN::Character

@@ -30,10 +30,8 @@ add_subdirectory(Animation)
 
 add_subdirectory(net)
 
-add_subdirectory(Terrain)
 add_subdirectory(UI)
 add_subdirectory(Widget)
-add_subdirectory(VFX)
 add_subdirectory(Scripting)
 add_subdirectory(Console)
 add_subdirectory(editor)

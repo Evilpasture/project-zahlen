@@ -431,16 +431,6 @@ if(TARGET zahlen_freecam AND TARGET zahlen_camera)
     zahlen_register_extras_test(Extras_CameraHosts POOL gpu TIMEOUT 180 LABELS GPU Extras)
 endif()
 
-zahlen_add_extras_group(Extras_LightningHost
-    ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestLightning.cpp)
-target_link_libraries(Extras_LightningHost PRIVATE zahlen_vfx zahlen_test_support)
-zahlen_register_extras_test(Extras_LightningHost POOL gpu LABELS "GPU;Extras;COM")
-
-zahlen_add_extras_group(Extras_ExplosionHost
-    ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestExplosion.cpp)
-target_link_libraries(Extras_ExplosionHost PRIVATE zahlen_vfx zahlen_test_support)
-zahlen_register_extras_test(Extras_ExplosionHost POOL gpu LABELS "GPU;Extras;COM")
-
 if(TARGET zahlen_benchmark)
     zahlen_add_extras_group(Extras_LogicWorld
         ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestLogicWorld.cpp TestCOMPluginErgonomics.cpp)

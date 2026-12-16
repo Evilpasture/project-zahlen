@@ -27,7 +27,6 @@
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Physics/PhysicsShapes.hpp>
 #include <Zahlen/Physics/PhysicsValues.hpp>
-#include <Zahlen/Render/ResourceScope.hpp>
 #include "PrimitiveEntity.hpp"
 #include <Zahlen/Engine/Clock.hpp>
 #include <FileSystem/Paths.hpp>

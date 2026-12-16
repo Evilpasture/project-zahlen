@@ -15,7 +15,7 @@
 //   - System::Stage::FixedStep: user systems run once per 60 Hz physics
 //     substep, after impulse playback and before the physics step.
 //   - System::Stage::Update: "VisualInterpolationSystem", "ArticulationSystem",
-//     "TransformSystem", "AudioSystem"
+//     "TransformSystem", "AudioSystem", "TickLifespans"
 //   - System::Stage::Render: "ExternalPreRenderWrites", "CameraSystem", "LODSystem",
 //     "DecalSystem", "LightingSystem", "CullingSystem"
 
@@ -101,8 +101,9 @@ struct RunContext {
     ISimulation*                     simulation = nullptr; // borrowed physics capability
 };
 
-using Callback      = void (*)(const RunContext* ctx, void* userdata) noexcept;
-using ResetCallback = void (*)(void* userdata) noexcept;
+using Callback        = void (*)(const RunContext* ctx, void* userdata) noexcept;
+using ResetCallback   = void (*)(void* userdata) noexcept;
+using DestroyCallback = void (*)(void* userdata) noexcept;
 
 struct Spec {
     COM::StringView                  name {};
@@ -120,6 +121,8 @@ struct Spec {
     bool                        usesSimulation    = false;
     bool                        enabled           = true;
     ResetCallback               reset             = nullptr; // called when ClearScene resets this system's state
+    DestroyCallback             destroy           = nullptr; // called on unregister/teardown to free userdata
+    uint64_t                    ownerTag          = 0;       // optional owner grouping for UnregisterSystemsByOwner
 };
 
 static_assert(std::is_standard_layout_v<ComponentAccess> && std::is_trivially_copyable_v<ComponentAccess>);
@@ -185,7 +188,8 @@ struct ISystemScheduler : COM::IObject {
         const COM::ChainInNode* specChain
     ) noexcept = 0;
 
-    virtual bool UnregisterSystem(uint64_t token) noexcept = 0;
+    virtual void UnregisterSystem(uint64_t token) noexcept = 0;
+    virtual void UnregisterSystemsByOwner(uint64_t ownerTag) noexcept = 0;
     virtual bool SetSystemEnabled(uint64_t token, bool enabled) noexcept = 0;
 
     // True when any core or plugin system named `name` is present in `stage`.
@@ -198,6 +202,10 @@ struct ISystemScheduler : COM::IObject {
 
     [[nodiscard]] auto RegisterSystem(const System::Spec& spec) noexcept -> COM::Result<uint64_t, System::Error> {
         return RegisterSystem(COM::InChain(spec));
+    }
+
+    void UnregisterOwner(const void* owner) noexcept {
+        UnregisterSystemsByOwner(COM::OwnerTag(owner));
     }
 
   protected:

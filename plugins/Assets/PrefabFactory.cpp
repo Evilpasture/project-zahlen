@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "PrefabFactory.hpp"
-#include <Zahlen/Asset/AssetID.hpp>
+#include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Math/Matrix.hpp>
@@ -255,7 +255,6 @@ auto InstantiateMeshPart(
     entities.Attach(
         e, Components::MeshComponent {
                .buffers       = part.mesh,
-               .meshAsset     = part.meshAsset,
                .materialAsset = matAsset,
                .cullRadius    = part.boundingRadius,
                .localCenter =
@@ -343,7 +342,8 @@ auto InstantiatePrefab(
     IEntities&       entities,
     ISimulation&     simulation,
     const ModelPrefab&    prefab,
-    const SpawnParams&    params
+    const SpawnParams&    params,
+    std::vector<std::pair<Entity, PrefabPartID>>* outPartBindings
 ) -> std::vector<Entity> {
     const size_t perPart = params.emissiveVirtualLights ? 2u : 1u;
     std::vector<Entity> spawned;
@@ -353,8 +353,8 @@ auto InstantiatePrefab(
     if (!params.HasPhysics()) {
         rootEntity = SpawnPrefabRoot(entities, prefab.virtualPath.c_str(), params);
         entities.Attach(
-            rootEntity, Components::PrefabInstanceComponent {
-                            .prefabAsset    = AssetID {HashAssetPath(std::string_view {prefab.virtualPath.c_str()})},
+            rootEntity, PrefabInstanceComponent {
+                            .prefabKey      = Hash64(std::string_view {prefab.virtualPath.c_str()}),
                             .animationCount = static_cast<uint32_t>(prefab.animations.size()),
                             .skeletonCount  = static_cast<uint32_t>(prefab.skeletons.size()),
                             .animated       = params.isAnimated,
@@ -375,6 +375,9 @@ auto InstantiatePrefab(
             InstantiateMeshPart(graphics, entities, simulation, prefab, prefab.parts[i], preparedParts[i], params, rootEntity, allocatedSkeletons);
         if (meshEnt == Entity {}) continue;
         instantiatedParts[prefab.parts[i].name.c_str()] = meshEnt;
+        if (outPartBindings != nullptr && prefab.parts[i].meshKey.IsValid()) {
+            outPartBindings->emplace_back(meshEnt, prefab.parts[i].meshKey);
+        }
         spawned.push_back(meshEnt);
 
         if (params.emissiveVirtualLights) {

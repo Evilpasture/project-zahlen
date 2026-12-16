@@ -5,6 +5,7 @@
 
 #include <new>
 #include <utility>
+#include <vector>
 
 namespace ZHLN::COM {
 
@@ -35,7 +36,8 @@ Result<uint64_t, ServiceRegistryError> ServiceRegistry::RegisterService(
     const InterfaceID          id,
     const uint64_t             contractHash,
     IObject* const             service,
-    const ServiceRegisterFlags flags
+    const ServiceRegisterFlags flags,
+    const uint64_t             ownerTag
 ) noexcept {
     if (service == nullptr) {
         return ServiceRegistryError::NullArgument;
@@ -75,6 +77,7 @@ Result<uint64_t, ServiceRegistryError> ServiceRegistry::RegisterService(
 
         _entries[_size++] = Entry {
             .token        = token,
+            .ownerTag     = ownerTag,
             .id           = id,
             .contractHash = contractHash,
             .service      = std::move(verified),
@@ -84,13 +87,12 @@ Result<uint64_t, ServiceRegistryError> ServiceRegistry::RegisterService(
     return token;
 }
 
-bool ServiceRegistry::UnregisterService(const uint64_t token) noexcept {
+void ServiceRegistry::UnregisterService(const uint64_t token) noexcept {
     if (token == 0) {
-        return false;
+        return;
     }
 
     Ref<IObject> released {};
-    bool         removed = false;
     {
         WriteLockGuard lock(_mutex);
         for (size_t i = 0; i < _size; ++i) {
@@ -100,13 +102,41 @@ bool ServiceRegistry::UnregisterService(const uint64_t token) noexcept {
                     _entries[j - 1U] = std::move(_entries[j]);
                 }
                 _entries[--_size] = Entry {};
-                removed           = true;
                 break;
             }
         }
     }
     // `released` destructs outside the write lock.
-    return removed;
+}
+
+void ServiceRegistry::UnregisterServicesByOwner(const uint64_t ownerTag) noexcept {
+    if (ownerTag == 0) {
+        return;
+    }
+
+    std::vector<Ref<IObject>> released;
+    {
+        WriteLockGuard lock(_mutex);
+        size_t         writeIdx = 0;
+        for (size_t i = 0; i < _size; ++i) {
+            if (_entries[i].ownerTag == ownerTag) {
+                released.push_back(std::move(_entries[i].service));
+            } else {
+                if (writeIdx != i) {
+                    _entries[writeIdx] = std::move(_entries[i]);
+                }
+                ++writeIdx;
+            }
+        }
+        for (size_t i = writeIdx; i < _size; ++i) {
+            _entries[i] = Entry {};
+        }
+        _size = writeIdx;
+    }
+    // Release in reverse registration order outside the write lock.
+    while (!released.empty()) {
+        released.pop_back();
+    }
 }
 
 void* ServiceRegistry::QueryService(const InterfaceID id, const uint64_t contractHash) const noexcept {

@@ -5,14 +5,21 @@
 #include <Zahlen/Core/Array.hpp>
 #include <Zahlen/Core/MemoryPool.hpp>
 #include <Zahlen/Core/ResourceID.hpp>
+#include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Log.hpp>
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <utility>
 #include "render/RenderLog.hpp"
 
 
 namespace ZHLN::Renderer {
+
+// Monotonic per-pool epoch packed into the upper 16 bits of each 32-bit slot
+// generation so stale BufferIDs from a destroyed GraphicsDevice never alias
+// live slots on a recreated device.
+inline std::atomic<uint32_t> gNextGenerationalPoolEpoch {1};
 
 template <typename T, size_t MaxObjects, typename IDType = uint64_t>
 class GenerationalPool {
@@ -22,7 +29,11 @@ class GenerationalPool {
         for (size_t i = 0; i < MaxObjects; ++i) {
             _freeIndices.push_back(MaxObjects - 1 - i);
         }
-        _generations.fill(1);
+        uint32_t epoch = gNextGenerationalPoolEpoch.fetch_add(1, std::memory_order_relaxed) & 0xFFFFu;
+        if (epoch == 0) {
+            epoch = gNextGenerationalPoolEpoch.fetch_add(1, std::memory_order_relaxed) & 0xFFFFu;
+        }
+        _generations.fill((epoch << 16) | 1u);
     }
 
     ~GenerationalPool() {
@@ -70,20 +81,14 @@ class GenerationalPool {
             if (_pointers[index] != nullptr) {
                 _pool.Destroy(_pointers[index]);
                 _pointers[index] = nullptr;
-                ++_generations[index];
+                BumpSlotGeneration(index);
                 _freeIndices.push_back(static_cast<uint32_t>(index));
             }
         }
     }
 
     void Destroy(IDType handle) {
-        const uint64_t rawID = [&]() noexcept -> uint64_t {
-            if constexpr (IsResourceID<IDType>) {
-                return handle.raw;
-            } else {
-                return static_cast<uint64_t>(handle);
-            }
-        }();
+        const uint64_t rawID = UnpackRaw(handle);
         auto index     = static_cast<uint32_t>(rawID & 0xFFFFFFFF);
         auto gen       = static_cast<uint32_t>(rawID >> 32);
 
@@ -93,18 +98,12 @@ class GenerationalPool {
 
         _pool.Destroy(_pointers[index]);
         _pointers[index] = nullptr;
-        _generations[index]++;
+        BumpSlotGeneration(index);
         _freeIndices.push_back(index);
     }
 
     [[nodiscard]] auto Resolve(IDType handle) const noexcept -> T* {
-        const uint64_t rawID = [&]() noexcept -> uint64_t {
-            if constexpr (IsResourceID<IDType>) {
-                return handle.raw;
-            } else {
-                return static_cast<uint64_t>(handle);
-            }
-        }();
+        const uint64_t rawID = UnpackRaw(handle);
         if (rawID == 0) [[unlikely]] {
             return nullptr;
         }
@@ -123,6 +122,25 @@ class GenerationalPool {
     }
 
   private:
+    [[nodiscard]] static constexpr auto UnpackRaw(IDType handle) noexcept -> uint64_t {
+        if constexpr (std::is_same_v<IDType, BufferID>) {
+            return BufferTag::Raw(handle);
+        } else if constexpr (std::is_same_v<IDType, PipelineID>) {
+            return PipelineTag::Raw(handle);
+        } else {
+            return static_cast<uint64_t>(handle);
+        }
+    }
+
+    void BumpSlotGeneration(size_t index) noexcept {
+        const uint32_t epoch = _generations[index] & 0xFFFF0000u;
+        uint32_t       slot  = (_generations[index] + 1u) & 0xFFFFu;
+        if (slot == 0) {
+            slot = 1u;
+        }
+        _generations[index] = epoch | slot;
+    }
+
     ObjectPool<T, MaxObjects>        _pool;
     std::array<T*, MaxObjects>       _pointers {};
     std::array<uint32_t, MaxObjects> _generations {};

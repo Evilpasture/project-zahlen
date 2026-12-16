@@ -9,7 +9,6 @@
 #include "vulkan/Rendering.hpp"
 
 #include <Zahlen/Core/Array.hpp>
-#include <Zahlen/Asset/AssetID.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include "render/GpuLayout.hpp"

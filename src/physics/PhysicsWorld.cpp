@@ -312,7 +312,7 @@ auto BodyTable::ReserveSlot(SlotState pendingState, JPH::EMotionType motion, JPH
 
 auto BodyTable::MarkPendingDestroy(BodyID handle) noexcept -> bool {
     const uint32_t slot = handle.index;
-    if (slot >= slotCapacity || generations[slot].load(std::memory_order::acquire) != handle.generation) {
+    if (!handle.IsValid() || slot >= slotCapacity || generations[slot].load(std::memory_order::acquire) != handle.generation) {
         return false;
     }
 
@@ -331,7 +331,7 @@ auto BodyTable::MarkPendingDestroy(BodyID handle) noexcept -> bool {
 }
 
 auto BodyTable::IsSlotActive(BodyID handle) const noexcept -> bool {
-    return handle.index < slotCapacity && generations[handle.index].load(std::memory_order::acquire) == handle.generation &&
+    return handle.IsValid() && handle.index < slotCapacity && generations[handle.index].load(std::memory_order::acquire) == handle.generation &&
            GetSlotPredicate(LoadSlotState(handle.index)).isActive;
 }
 
@@ -356,7 +356,9 @@ void BodyTable::RemoveDenseAndReleaseSlot(uint32_t slot, TransformFrame& backFra
     slotBodyIDs[slot].store(JPH::BodyID::cInvalidBodyID, std::memory_order::release);
     slotIsSensor[slot].store(0u, std::memory_order::relaxed);
     StoreSlotState(slot, SlotState::Empty);
-    generations[slot].fetch_add(1u, std::memory_order::acq_rel);
+    uint32_t nextGen = generations[slot].load(std::memory_order::relaxed) + 1u;
+    if (nextGen == 0u) nextGen = 1u;
+    generations[slot].store(nextGen, std::memory_order::release);
     count.fetch_sub(1u, std::memory_order::release);
 
     ZHLN::MutexGuard guard(allocMutex);
@@ -503,7 +505,9 @@ auto PhysicsWorld::AllocateConstraintID() -> ConstraintID {
 
 void PhysicsWorld::RemoveConstraintSlot(uint32_t slot) noexcept {
     ZHLN::MutexGuard guard(constraintMutex);
-    constraintGenerations[slot].fetch_add(1u, std::memory_order::relaxed);
+    uint32_t         nextGen = constraintGenerations[slot].load(std::memory_order::relaxed) + 1u;
+    if (nextGen == 0u) nextGen = 1u;
+    constraintGenerations[slot].store(nextGen, std::memory_order::relaxed);
     constraintStates[slot]                     = SlotState::Empty;
     freeConstraintSlots[freeConstraintCount++] = slot;
 }

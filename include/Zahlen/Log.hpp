@@ -394,11 +394,3 @@ void AssertNoAliasing(const A& src, const B& dst, LogContext ctx, const Args&...
 }
 
 } // namespace ZHLN
-
-template <typename Tag, uint64_t InvalidValue>
-struct std::formatter<ZHLN::ResourceID<Tag, InvalidValue>, char> : std::formatter<uint64_t, char> {
-    template <typename FormatContext>
-    auto format(ZHLN::ResourceID<Tag, InvalidValue> id, FormatContext& ctx) const {
-        return std::formatter<uint64_t, char>::format(id.raw, ctx);
-    }
-};

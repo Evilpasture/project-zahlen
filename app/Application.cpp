@@ -909,6 +909,7 @@ auto App::RunConfigured(
 
     engine->WindowHost()->FocusWindow(engine->WindowHost()->PrimaryWindow());
     std::optional<AppFailure> frameError;
+    const uint8_t             appSystemsOwner = 0;
     for (const auto& install: _installers) {
         if (const auto installed = install(*engine.Get()); !installed) {
             frameError = installed.error();
@@ -916,6 +917,17 @@ auto App::RunConfigured(
         }
         if (!engine->IsRunning()) {
             break;
+        }
+    }
+    if (!frameError && engine->IsRunning()) {
+        for (const auto& installSystem: _systemInstallers) {
+            if (const auto installed = installSystem(*engine.Get(), &appSystemsOwner); !installed) {
+                frameError = installed.error();
+                break;
+            }
+            if (!engine->IsRunning()) {
+                break;
+            }
         }
     }
 
@@ -1097,6 +1109,10 @@ auto App::RunConfigured(
     }
     layers.clear();
 
+    if (auto* scheduler = engine->Scheduler()) {
+        scheduler->UnregisterOwner(&appSystemsOwner);
+    }
+
     // Release any remaining service registrations in reverse registration order
     // while plugin DSOs and the engine are still alive (before ~Engine and dlclose).
     if (IServiceRegistry* services = engine->Services(); services != nullptr) {
@@ -1112,9 +1128,8 @@ auto App::RunConfigured(
         }
     }
 
-    for (const auto& system: _systemGuards) system->Reset();
     _installers.clear();
-    _systemGuards.clear();
+    _systemInstallers.clear();
     entries.clear();
     _start = {};
     _afterTick = {};

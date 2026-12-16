@@ -17,7 +17,7 @@ auto RagdollManager::FindSlotUnlocked(RagdollID handle) noexcept -> RagdollSlot*
     if (!handle) {
         return nullptr;
     }
-    const auto     raw   = handle.raw;
+    const auto     raw   = RagdollTag::Raw(handle);
     const auto     index = static_cast<uint32_t>(raw);
     const uint32_t gen   = static_cast<uint32_t>(raw >> 32);
     if (index >= slots.size()) {
@@ -31,7 +31,7 @@ auto RagdollManager::FindSlotUnlocked(RagdollID handle) const noexcept -> const 
     if (!handle) {
         return nullptr;
     }
-    const auto     raw   = handle.raw;
+    const auto     raw   = RagdollTag::Raw(handle);
     const auto     index = static_cast<uint32_t>(raw);
     const uint32_t gen   = static_cast<uint32_t>(raw >> 32);
     if (index >= slots.size()) {
@@ -159,8 +159,10 @@ void RagdollManager::DestroyRagdolls(std::span<const RagdollID> handles) noexcep
             slot->active = false;
         }
         slot->instance = nullptr;
-        ++slot->generation;
-        freeSlots.push_back(static_cast<uint32_t>(handle.raw));
+        if (++slot->generation == 0u) {
+            slot->generation = 1u;
+        }
+        freeSlots.push_back(static_cast<uint32_t>(RagdollTag::Raw(handle)));
     }
 }
 

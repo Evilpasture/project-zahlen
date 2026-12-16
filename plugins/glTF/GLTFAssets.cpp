@@ -261,7 +261,7 @@ auto UploadImpl(
             const auto primitive = document.parts[i].primitive;
             const auto key       = path + "#part" + std::to_string(i);
             parts.push_back(
-                {.meshAsset        = assets.AssetHash(std::string_view(key)),
+                {.meshKey          = assets.AssetHash(std::string_view(key)),
                  .mesh             = pending.meshes[primitive],
                  .material         = pending.materials[primitive],
                  .morphOffset      = morphOffsets[primitive],
@@ -294,7 +294,7 @@ auto UploadImpl(
         const auto          key       = path + "#part" + std::to_string(i);
         PrefabPartInfo part {
             .name                = source.name,
-            .meshAsset           = assets.AssetHash(std::string_view(key)),
+            .meshKey             = assets.AssetHash(std::string_view(key)),
             .materialAsset       = pending.materials[source.primitive],
             .mesh                = pending.meshes[source.primitive],
             .isSkinned           = source.isSkinned,

@@ -119,14 +119,19 @@ struct IGraphicsDevice : COM::IObject {
     // meshlet storage layout. Cooking stays above the engine; the device only
     // validates, packs, and uploads the storage buffer.
     [[nodiscard]] virtual COM::Result<BufferID> CreateMeshletBuffer(COM::Span<const Render::Meshlet> meshlets) noexcept = 0;
+    // DestroyBuffer / UnloadTexture / UnregisterMaterial are generation-safe
+    // quiet no-ops on null, already-destroyed, or prior-device-generation IDs.
     virtual void                           DestroyBuffer(BufferID handle) noexcept = 0;
-    virtual COM::Result<void>                   UpdateBuffer(BufferID handle, COM::Span<const std::byte> data) noexcept = 0;
+    virtual COM::Result<void>              UpdateBuffer(BufferID handle, COM::Span<const std::byte> data) noexcept = 0;
 
     // Supported chain: Texture2DCreateInfo (RGBA8_SRGB, RGBA8_UNorm, RGBA16F,
-    // RGBA32F). Callers normally use the inline contiguous_range or struct
-    // CreateTexture bridges below.
+    // RGBA32F). CreateTexture allocates a fresh unique TextureID; RegisterTexture
+    // uploads or replaces pixel data behind an explicit non-system TextureID so
+    // caches (such as ITextureCache) preserve logical IDs across device resets.
+    // Callers normally use the inline contiguous_range or struct bridges below.
     [[nodiscard]] virtual COM::Result<TextureID> CreateTexture(const COM::ChainInNode* chain) noexcept = 0;
-    virtual void                            UnloadTexture(TextureID handle) noexcept         = 0;
+    virtual COM::Result<void>                    RegisterTexture(TextureID id, const COM::ChainInNode* chain) noexcept = 0;
+    virtual void                                 UnloadTexture(TextureID handle) noexcept = 0;
 
     // Material lifecycle: builds and stores GPU pipelines behind an opaque
     // MaterialID. CreateMaterial allocates a fresh unique MaterialID from any
@@ -282,6 +287,10 @@ struct IGraphicsDevice : COM::IObject {
 
     [[nodiscard]] auto CreateTexture(const Texture2DCreateInfo& info) noexcept -> COM::Result<TextureID> {
         return CreateTexture(COM::InChain(info));
+    }
+
+    [[nodiscard]] auto RegisterTexture(TextureID id, const Texture2DCreateInfo& info) noexcept -> COM::Result<void> {
+        return RegisterTexture(id, COM::InChain(info));
     }
 
     template <std::ranges::contiguous_range R>
