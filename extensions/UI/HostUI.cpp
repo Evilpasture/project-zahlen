@@ -23,7 +23,6 @@ HostUI::~HostUI() {
             if (auto cache = services->Query<ITextureCache>()) cache->ReleaseTexture(_texture);
         }
     } else if (auto* gfx = _engine.Graphics()) {
-        if (_deviceLostToken != 0) gfx->RemoveDeviceLostCallback(_deviceLostToken);
         gfx->UnloadTexture(_texture);
     }
 }
@@ -33,10 +32,6 @@ void HostUI::SetBakedFont(GUI::BakedFontAsset asset) {
             if (auto cache = services->Query<ITextureCache>()) cache->ReleaseTexture(_texture);
         }
     } else if (auto* gfx = _engine.Graphics()) {
-        if (_deviceLostToken != 0) {
-            gfx->RemoveDeviceLostCallback(_deviceLostToken);
-            _deviceLostToken = 0;
-        }
         gfx->UnloadTexture(_texture);
     }
     _texture       = TextureID {};
@@ -53,9 +48,9 @@ auto HostUI::GetFontAtlas() -> const FontAtlas& {
     if (_baked.atlasWidth && _baked.atlasHeight && !_baked.coverage.empty()) {
         std::vector<uint32_t> rgba(_baked.coverage.size());
         for (size_t i = 0; i < rgba.size(); ++i) rgba[i] = (uint32_t(_baked.coverage[i]) << 24) | 0x00ffffffu;
-        // Prefer virtualized ITextureCache (survives device resets under the same
-        // TextureID with zero device-lost callbacks); fall back to raw
-        // IGraphicsDevice only for minimal hosts that omit the assets plugin.
+        // Prefer ITextureCache for deduplication across HostUI instances; fall
+        // back to IGraphicsDevice::CreateTexture when the assets plugin is
+        // omitted. Both paths yield virtualized TextureIDs that survive resets.
         if (auto* services = _engine.Services()) {
             if (auto cache = services->Query<ITextureCache>()) {
                 const auto acquired = cache->AcquireTexture(
@@ -70,23 +65,10 @@ auto HostUI::GetFontAtlas() -> const FontAtlas& {
         }
         if (!_textureCached) {
             if (auto* gfx = _engine.Graphics()) {
-                auto texture = gfx->CreateTexture({_baked.atlasWidth, _baked.atlasHeight}, rgba, TextureFormat::RGBA8_UNorm);
+                auto texture = gfx->CreateTexture({_baked.atlasWidth, _baked.atlasHeight}, rgba, TextureFormat::RGBA8_UNorm, MipMode::Single);
                 if (texture.HasValue()) {
                     _texture = texture.Value();
                     _font    = GUI::BuildFontAtlas(_baked, _texture);
-                    if (_deviceLostToken == 0) {
-                        if (const auto tok = gfx->AddDeviceLostCallback(
-                                [](void* userdata) noexcept {
-                                    auto* self       = static_cast<HostUI*>(userdata);
-                                    self->_texture   = TextureID {};
-                                    self->_fontReady = false;
-                                },
-                                this
-                            );
-                            tok.HasValue()) {
-                            _deviceLostToken = tok.Value();
-                        }
-                    }
                 }
             }
         }

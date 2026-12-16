@@ -127,7 +127,6 @@ void BindMaterialSlotTexture(MaterialDocument& mat, MaterialTextureSlot slot, Te
     return graphics.CreateMaterial(&nodes[0]);
 }
 struct Replacement {
-    uint64_t generation;
     uint64_t revision;
 };
 auto UploadImpl(
@@ -147,8 +146,6 @@ auto UploadImpl(
             cached.Value().maxTextureDimension != document.options.maxTextureDimension)
             return std::unexpected(ImportError::UploadRejected);
         if (!replacement) {
-            if (!cached.Value().gpuResourcesReady)
-                return std::unexpected(ImportError::UploadRejected);
             return Asset {.hash = hash};
         }
         if (cached.Value().gpuRevision != replacement->revision || cached.Value().partCount != document.parts.size())
@@ -271,7 +268,7 @@ auto UploadImpl(
         const auto revision = assets.ReplacePrefabGPUResources(
             COM::InChain(
                 PrefabGPUReplacementInfo {
-                    .hash = hash, .deviceGeneration = replacement->generation, .expectedRevision = replacement->revision, .parts = parts
+                    .hash = hash, .expectedRevision = replacement->revision, .parts = parts
                 }
             )
         );
@@ -279,11 +276,10 @@ auto UploadImpl(
             return std::unexpected(ImportError::UploadRejected);
         pending.committed = true;
         return Asset {
-            .hash             = hash,
-            .deviceGeneration = replacement->generation,
-            .gpuRevision      = revision.Value(),
-            .ownsResources    = true,
-            .textures         = std::move(pending.textures)
+            .hash          = hash,
+            .gpuRevision   = revision.Value(),
+            .ownsResources = true,
+            .textures      = std::move(pending.textures)
         };
     }
     std::vector<PrefabPartInfo>        parts;
@@ -368,11 +364,10 @@ auto UploadImpl(
     pendingShapes.committed = true;
     const auto info   = assets.DescribePrefab(registered.Value());
     return Asset {
-        .hash             = registered.Value(),
-        .deviceGeneration = info.Value().gpuDeviceGeneration,
-        .gpuRevision      = info.Value().gpuRevision,
-        .ownsResources    = true,
-        .textures         = std::move(pending.textures)
+        .hash          = registered.Value(),
+        .gpuRevision   = info.Value().gpuRevision,
+        .ownsResources = true,
+        .textures      = std::move(pending.textures)
     };
 }
 } // namespace
@@ -395,15 +390,12 @@ auto RebuildGPUResources(IEngine& engine, const Document& document, Asset& asset
     auto& assets = *assetsRef;
     if (!asset.ownsResources || asset.hash != assets.PrefabHash(std::string_view(document.virtualPath)))
         return std::unexpected(ImportError::UploadRejected);
-    const Replacement replacement {engine.Graphics()->DeviceGeneration(), asset.gpuRevision};
+    const Replacement replacement {asset.gpuRevision};
     auto              uploaded = UploadImpl(assets, *engine.Graphics(), engine.Simulation(), document, options, &replacement);
     if (!uploaded)
         return std::unexpected(uploaded.error());
-    // Texture IDs are renderer-scoped, not device-generation-tagged. Never
-    // unload the old generation through a replacement renderer (ABA hazard).
-    if (asset.deviceGeneration == replacement.generation)
-        for (const auto texture: asset.textures)
-            engine.Graphics()->UnloadTexture(texture);
+    for (const auto texture: asset.textures)
+        engine.Graphics()->UnloadTexture(texture);
     asset = std::move(*uploaded);
     return {};
 }

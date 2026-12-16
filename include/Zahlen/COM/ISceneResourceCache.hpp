@@ -206,7 +206,6 @@ struct SceneResourceCacheStats {
     uint64_t totalMaterialCreates = 0;
     uint64_t totalMeshRefs        = 0;
     uint64_t totalMaterialRefs    = 0;
-    uint64_t deviceRecoveries     = 0;
 };
 
 static_assert(std::is_standard_layout_v<PrimitiveRecipe> && std::is_trivially_copyable_v<PrimitiveRecipe>);
@@ -220,10 +219,10 @@ struct ISceneResourceCache : COM::IObject {
 
     // Acquires (or increments refcount on) a caller-keyed stream mesh. Rejects
     // zero/invalid `contentKey` with Error::InvalidArgument (never key caches
-    // by pointer addresses). When `retainCpuForRecovery` is true, stream bytes
-    // are copied so the cache automatically re-uploads them on device loss.
+    // by pointer addresses). Uploaded BufferIDs are virtualized by the renderer
+    // and survive graphics device recreation automatically.
     [[nodiscard]] virtual COM::Result<CachedMeshInfo> AcquireStreams(
-        CachedMeshID contentKey, const COM::ChainInNode* streamDesc, bool retainCpuForRecovery
+        CachedMeshID contentKey, const COM::ChainInNode* streamDesc
     ) noexcept = 0;
 
     // Non-retaining lookup for an already-cached mesh entry.
@@ -231,14 +230,13 @@ struct ISceneResourceCache : COM::IObject {
 
     // Explicit reference counting for meshes not solely managed through
     // BindEntity / RebindEntityMesh / BindEntityLODs. When the last reference
-    // is released on the matching DeviceGeneration(), the underlying GPU
-    // buffers are destroyed.
+    // is released, the underlying GPU buffers are destroyed.
     virtual bool RetainMesh(CachedMeshID key) noexcept  = 0;
     virtual bool ReleaseMesh(CachedMeshID key) noexcept = 0;
 
     // Acquires (or increments refcount on) an inline material keyed by the
     // canonical content hash of all chained MaterialDescriptorSlice nodes.
-    // Re-registers under the exact same MaterialID after device loss.
+    // The returned MaterialID is virtualized by the renderer across resets.
     [[nodiscard]] virtual COM::Result<MaterialID> AcquireMaterial(const COM::ChainInNode* materialChain) noexcept = 0;
 
     virtual bool RetainMaterial(MaterialID id) noexcept  = 0;
@@ -246,8 +244,7 @@ struct ISceneResourceCache : COM::IObject {
 
     // Transfers the caller's already-acquired mesh and/or material leases onto
     // `entity` so despawning `entity` (or ClearScene) releases them
-    // automatically and device loss refreshes the entity's buffers. Any
-    // previous lease in a non-zero slot is released.
+    // automatically. Any previous lease in a non-zero slot is released.
     virtual COM::Result<void> BindEntity(Entity entity, CachedMeshID meshKey, MaterialID materialKey) noexcept = 0;
 
     // Atomically acquires the cached primitive mesh and material, binds both
@@ -260,11 +257,10 @@ struct ISceneResourceCache : COM::IObject {
 
     // Atomically acquires the caller-keyed stream mesh and material, binds both
     // leases onto `entity` (releasing any prior leases), and attaches
-    // MeshComponent + PBRComponent. When `retainCpuForRecovery` is true, stream
-    // bytes are kept so device loss re-uploads and refreshes `entity`
-    // automatically. On any failure, no partial lease or component is left behind.
+    // MeshComponent + PBRComponent. On any failure, no partial lease or
+    // component is left behind.
     virtual COM::Result<void> BindStreamMesh(
-        Entity entity, CachedMeshID contentKey, const COM::ChainInNode* streamDesc, bool retainCpuForRecovery,
+        Entity entity, CachedMeshID contentKey, const COM::ChainInNode* streamDesc,
         const COM::ChainInNode* materialChain, DrawFlags flags
     ) noexcept = 0;
 
@@ -280,13 +276,8 @@ struct ISceneResourceCache : COM::IObject {
     // active currentLOD level.
     virtual COM::Result<void> BindEntityLODs(Entity entity, COM::Span<const CachedMeshID> lodKeys) noexcept = 0;
 
-    // Idempotent device-generation synchronization. Triggered automatically by
-    // the cache's IGraphicsDevice::AddDeviceLostCallback registration; exposed so hosts
-    // or tests with explicit recovery ordering can force sync directly.
-    virtual COM::Result<void> SyncDevice() noexcept = 0;
-
     // Drops all cached entries, destroying GPU buffers and unregistering inline
-    // materials belonging to the current DeviceGeneration().
+    // materials.
     virtual void ClearCache() noexcept = 0;
 
     [[nodiscard]] virtual SceneResourceCacheStats Stats() const noexcept = 0;
@@ -294,9 +285,9 @@ struct ISceneResourceCache : COM::IObject {
     // --- Typed C++ convenience wrappers (non-virtual) ----------------------
 
     [[nodiscard]] auto AcquireStreams(
-        CachedMeshID contentKey, const MeshStreams& desc, bool retainCpuForRecovery = false
+        CachedMeshID contentKey, const MeshStreams& desc
     ) noexcept -> COM::Result<CachedMeshInfo> {
-        return AcquireStreams(contentKey, COM::InChain(desc), retainCpuForRecovery);
+        return AcquireStreams(contentKey, COM::InChain(desc));
     }
 
     template <MaterialDescriptorSlice... Slices>
@@ -323,21 +314,17 @@ struct ISceneResourceCache : COM::IObject {
     template <MaterialDescriptorSlice... Slices>
         requires(sizeof...(Slices) > 0)
     [[nodiscard]] auto BindStreamMesh(
-        Entity entity, CachedMeshID contentKey, const MeshStreams& desc, bool retainCpuForRecovery, DrawFlags flags,
+        Entity entity, CachedMeshID contentKey, const MeshStreams& desc, DrawFlags flags,
         const Slices&... slices
     ) noexcept -> COM::Result<void> {
-        return BindStreamMesh(
-            entity, contentKey, COM::InChain(desc), retainCpuForRecovery, COM::InChain(slices...), flags
-        );
+        return BindStreamMesh(entity, contentKey, COM::InChain(desc), COM::InChain(slices...), flags);
     }
 
     [[nodiscard]] auto BindStreamMesh(
-        Entity entity, CachedMeshID contentKey, const MeshStreams& desc, bool retainCpuForRecovery = false,
+        Entity entity, CachedMeshID contentKey, const MeshStreams& desc,
         const MaterialConfig& material = MaterialConfig::Basic(), DrawFlags flags = DrawFlags::None
     ) noexcept -> COM::Result<void> {
-        return BindStreamMesh(
-            entity, contentKey, COM::InChain(desc), retainCpuForRecovery, COM::InChain(material), flags
-        );
+        return BindStreamMesh(entity, contentKey, COM::InChain(desc), COM::InChain(material), flags);
     }
 
   protected:

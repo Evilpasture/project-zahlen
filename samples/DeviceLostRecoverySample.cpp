@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Exercises synchronous graphics device recreation and device-lost callback recovery over COM.
+// Exercises synchronous graphics device recreation with virtualized GPU resource handles over COM.
 
 #include <Assets/AssetLibrary.hpp>
 #include <Assets/AssetServices.hpp>
@@ -48,6 +48,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 #include <Zahlen/COM/LoggerView.hpp>
 
@@ -88,19 +89,7 @@ inline const FVec4     kSkyGround {0.20f, 0.28f, 0.20f, 1.0f};
     return end != value ? parsed : 0;
 }
 
-void ClearArena(ZHLN::IEngine& engine, std::span<const ZHLN::Entity> entities) {
-    auto& ents = *engine.Entities();
-    for (ZHLN::Entity entity : entities) {
-        if (ents.IsAlive(entity)) {
-            ents.Despawn(entity);
-        }
-    }
-}
-
-[[nodiscard]] auto BuildArena(
-    ZHLN::IEngine& engine, std::span<const ZHLN::Entity> previous = {}
-) -> std::vector<ZHLN::Entity> {
-    ClearArena(engine, previous);
+[[nodiscard]] auto BuildArena(ZHLN::IEngine& engine) -> std::vector<ZHLN::Entity> {
     auto cacheRef = engine.Services()->Query<ZHLN::ISceneResourceCache>();
     auto* cache = cacheRef.Get();
     std::vector<ZHLN::Entity> entities;
@@ -158,20 +147,6 @@ void ClearArena(ZHLN::IEngine& engine, std::span<const ZHLN::Entity> entities) {
         }
     ));
     return entities;
-}
-
-struct RecoveryContext {
-    ZHLN::IEngine*            engine     = nullptr;
-    std::vector<ZHLN::Entity> arena      = {};
-    uint32_t                  recoveries = 0;
-    bool                      rebuildDue = false;
-};
-
-void OnDeviceLost(void* userdata) noexcept {
-    auto* ctx = static_cast<RecoveryContext*>(userdata);
-    if (ctx == nullptr) return;
-    ++ctx->recoveries;
-    ctx->rebuildDue = true;
 }
 
 struct LoadedAppLayerPlugin {
@@ -310,12 +285,7 @@ auto main(int argc, char* argv[]) -> int {
         }
     }
 
-    RecoveryContext ctx {.engine = engine.Get()};
-    ctx.arena = BuildArena(*engine);
-    uint64_t callbackToken = 0;
-    if (const auto reg = engine->Graphics()->AddDeviceLostCallback(&OnDeviceLost, &ctx); reg.HasValue()) {
-        callbackToken = reg.Value();
-    }
+    const std::vector<ZHLN::Entity> arena = BuildArena(*engine);
 
     const uint32_t autoProvokeFrame = EnvironmentU32("ZHLN_PROVOKE_DEVICE_LOST_FRAME");
     const auto     info             = engine->Graphics()->GetDeviceInfo();
@@ -329,6 +299,7 @@ auto main(int argc, char* argv[]) -> int {
     ZHLN::Clock clock({.maxDeltaTime = 0.05f});
     bool        f9WasDown    = false;
     bool        autoProvoked = false;
+    uint32_t    recoveries   = 0;
 
     while (engine->IsRunning()) {
         const float dt = clock.Tick();
@@ -345,27 +316,33 @@ auto main(int argc, char* argv[]) -> int {
         const bool autoNow   = !autoProvoked && autoProvokeFrame != 0 && engine->CurrentFrame() >= autoProvokeFrame;
         if ((f9Down && !f9WasDown) || signalNow || autoNow) {
             ZHLN::Log(engine->Logger(), "Recreating graphics device on frame {} (gen={}).", engine->CurrentFrame(), engine->Graphics()->DeviceGeneration());
+            std::vector<std::pair<ZHLN::Entity, ZHLN::Components::MeshComponent>> before;
+            auto& ents = *engine->Entities();
+            for (const ZHLN::Entity entity : arena) {
+                if (const auto* mesh = ents.Get<ZHLN::Components::MeshComponent>(entity)) {
+                    before.emplace_back(entity, *mesh);
+                }
+            }
             if (auto lost = engine->Graphics()->RecreateGraphicsDevice(); !lost.HasValue()) {
                 ZHLN::LoggerView{engine->Logger()}.Error("Recovery failed: {}", lost.Error());
                 engine->RequestClose();
                 break;
             }
+            ++recoveries;
+            size_t intact = 0;
+            for (const auto& [entity, prev] : before) {
+                const auto* cur = ents.Get<ZHLN::Components::MeshComponent>(entity);
+                if (cur != nullptr && cur->buffers == prev.buffers && cur->materialAsset == prev.materialAsset &&
+                    engine->Graphics()->GetMaterial(cur->materialAsset).HasValue()) {
+                    ++intact;
+                }
+            }
+            ZHLN::Log(engine->Logger(),
+                "Recovery #{} complete (gen={}): {}/{} arena mesh/material handles survived automatically.",
+                recoveries, engine->Graphics()->DeviceGeneration(), intact, before.size());
             autoProvoked = autoProvoked || autoNow;
         }
         f9WasDown = f9Down;
-
-        if (ctx.rebuildDue) {
-            ctx.rebuildDue = false;
-            const auto cache = engine->Services() ? engine->Services()->Query<ZHLN::ISceneResourceCache>() : ZHLN::COM::Ref<ZHLN::ISceneResourceCache> {};
-            if (cache) {
-                // ISceneResourceCache already re-uploaded primitives & inline materials in place.
-                (void)cache->SyncDevice();
-                ZHLN::Log(engine->Logger(), "Device-lost callback #{} (gen={}). Recovered arena in place via ISceneResourceCache.", ctx.recoveries, engine->Graphics()->DeviceGeneration());
-            } else {
-                ZHLN::Log(engine->Logger(), "Device-lost callback #{} (gen={}). Re-uploading arena.", ctx.recoveries, engine->Graphics()->DeviceGeneration());
-                ctx.arena = BuildArena(*engine, ctx.arena);
-            }
-        }
 
         if (freecam.layer) {
             (void) freecam.layer->OnBeforeRender(engine.Get(), dt);
@@ -381,7 +358,6 @@ auto main(int argc, char* argv[]) -> int {
                 assetsPlugin.layer->OnStop(engine.Get());
                 assetsPlugin.layer = {};
             }
-            engine->Graphics()->RemoveDeviceLostCallback(callbackToken);
             return EXIT_FAILURE;
         }
     }
@@ -394,6 +370,5 @@ auto main(int argc, char* argv[]) -> int {
         assetsPlugin.layer->OnStop(engine.Get());
         assetsPlugin.layer = {};
     }
-    engine->Graphics()->RemoveDeviceLostCallback(callbackToken);
     return EXIT_SUCCESS;
 }

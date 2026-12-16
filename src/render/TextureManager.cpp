@@ -61,18 +61,33 @@ auto TextureManager::Upload2D(const void* data, uint32_t width, uint32_t height,
         });
 }
 
-auto TextureManager::UploadCube(const void* const* faceData, uint32_t size) -> std::expected<TextureID, ErrorCode> {
+auto TextureManager::UploadCubeSlot(const void* const* faceData, uint32_t size) -> std::expected<uint32_t, ErrorCode> {
     const std::span<const void* const, 6> faces {faceData, 6};
 
     return Vk::TextureUploader(_ctx, _allocator, _staging, _cmdRing)
         .UploadCube({.faceData = faces, .size = size, .format = VK_FORMAT_R8G8B8A8_UNORM})
-        .and_then([&](Vk::TextureResource tex) -> std::expected<TextureID, ErrorCode> {
+        .and_then([&](Vk::TextureResource tex) -> std::expected<uint32_t, ErrorCode> {
             auto index = Adopt(std::move(tex.image), tex.view);
-            return index.transform([&](uint32_t slot) {
-                Vk::Debug::SetImageName(_ctx, _slotImages[slot].Handle(), std::format("BindlessCubeTexture{:03}", slot));
-                return RegisterAnonymous(slot, VK_FORMAT_R8G8B8A8_UNORM, size, size);
-            });
+            if (index) {
+                Vk::Debug::SetImageName(_ctx, _slotImages[*index].Handle(), std::format("BindlessCubeTexture{:03}", *index));
+            }
+            return index;
         });
+}
+
+auto TextureManager::UploadCube(const void* const* faceData, uint32_t size) -> std::expected<TextureID, ErrorCode> {
+    return UploadCubeSlot(faceData, size).transform([&](uint32_t slot) {
+        return RegisterAnonymous(slot, VK_FORMAT_R8G8B8A8_UNORM, size, size);
+    });
+}
+
+auto TextureManager::UploadCubeWithID(TextureID handle, const void* const* faceData, uint32_t size) -> std::expected<void, ErrorCode> {
+    if (!IsValidUserID(handle)) {
+        return std::unexpected(TextureUploadError::InvalidTextureID);
+    }
+    return UploadCubeSlot(faceData, size).transform([&](uint32_t slot) {
+        RegisterWithID(handle, slot, VK_FORMAT_R8G8B8A8_UNORM, size, size);
+    });
 }
 
 auto TextureManager::UploadUnnamed(const void* pixels, uint32_t width, uint32_t height, VkFormat format, bool generateMips) -> std::expected<TextureID, ErrorCode> {
@@ -87,16 +102,12 @@ namespace {
 std::atomic<uint64_t> gNextAnonymousTextureID {1ull << 63};
 } // namespace
 
-auto TextureManager::UploadWithID(TextureID handle, const void* pixels, uint32_t width, uint32_t height, VkFormat format, bool generateMips)
-    -> std::expected<void, ErrorCode> {
-    if (!handle.IsValid() || TextureTag::Raw(handle) <= TextureTag::Raw(SystemTextures::FlatNormal)) {
-        return std::unexpected(TextureUploadError::InvalidTextureID);
-    }
-    const auto slotRes = Upload2D(pixels, width, height, format, generateMips);
-    if (!slotRes) {
-        return std::unexpected(slotRes.error());
-    }
-    const uint64_t raw = TextureTag::Raw(handle);
+auto TextureManager::IsValidUserID(TextureID handle) noexcept -> bool {
+    return handle.IsValid() && TextureTag::Raw(handle) > TextureTag::Raw(SystemTextures::FlatNormal);
+}
+
+void TextureManager::RegisterWithID(TextureID handle, uint32_t bindlessIndex, VkFormat format, uint32_t width, uint32_t height) {
+    const uint64_t raw     = TextureTag::Raw(handle);
     uint32_t       oldSlot = 0;
     bool           hadOld  = false;
     Lock(_mutex, [&] {
@@ -104,11 +115,23 @@ auto TextureManager::UploadWithID(TextureID handle, const void* pixels, uint32_t
             oldSlot = existing->gpuBindlessIndex;
             hadOld  = true;
         }
-        _textures.Insert(raw, TextureRecord {.textureID = handle, .format = format, .width = width, .height = height, .gpuBindlessIndex = *slotRes});
+        _textures.Insert(raw, TextureRecord {.textureID = handle, .format = format, .width = width, .height = height, .gpuBindlessIndex = bindlessIndex});
     });
     if (hadOld) {
         ReleaseSlot(oldSlot);
     }
+}
+
+auto TextureManager::UploadWithID(TextureID handle, const void* pixels, uint32_t width, uint32_t height, VkFormat format, bool generateMips)
+    -> std::expected<void, ErrorCode> {
+    if (!IsValidUserID(handle)) {
+        return std::unexpected(TextureUploadError::InvalidTextureID);
+    }
+    const auto slotRes = Upload2D(pixels, width, height, format, generateMips);
+    if (!slotRes) {
+        return std::unexpected(slotRes.error());
+    }
+    RegisterWithID(handle, *slotRes, format, width, height);
     return {};
 }
 
@@ -217,6 +240,16 @@ void TextureManager::Reset() {
 auto TextureManager::AdoptTexture(Vk::Image image, Vk::ImageView view, uint32_t width, uint32_t height) -> std::expected<TextureID, ErrorCode> {
     const VkFormat format = view.Format();
     return Adopt(std::move(image), view).transform([&](uint32_t slot) { return RegisterAnonymous(slot, format, width, height); });
+}
+
+auto TextureManager::AdoptTextureWithID(TextureID handle, Vk::Image image, Vk::ImageView view, uint32_t width, uint32_t height)
+    -> std::expected<void, ErrorCode> {
+    if (!IsValidUserID(handle)) {
+        _allocator.DestroyImage(image);
+        return std::unexpected(TextureUploadError::InvalidTextureID);
+    }
+    const VkFormat format = view.Format();
+    return Adopt(std::move(image), view).transform([&](uint32_t slot) { RegisterWithID(handle, slot, format, width, height); });
 }
 
 auto TextureManager::Adopt(Vk::Image image, Vk::ImageView view) -> std::expected<uint32_t, ErrorCode> {

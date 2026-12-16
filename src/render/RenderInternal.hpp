@@ -291,8 +291,16 @@ struct RenderContext::Impl: Device {
     [[nodiscard]] auto FrameCommand() const noexcept -> VkCommandBuffer;
     [[nodiscard]] auto ReleaseTarget(const PresentationTarget& aux) noexcept -> std::expected<void, ErrorCode>;
     void               DestroyDestinations() noexcept;
+    [[nodiscard]] auto CreateRenderTextureImpl(TextureID explicitID, Extent2D extent, TextureFormat format) noexcept
+        -> std::expected<TextureID, ErrorCode>;
     [[nodiscard]] auto CreateRenderTexture(Extent2D extent, TextureFormat format) noexcept -> std::expected<TextureID, ErrorCode>;
+    [[nodiscard]] auto CreateRenderTextureWithID(TextureID id, Extent2D extent, TextureFormat format) noexcept -> std::expected<void, ErrorCode>;
     void               DestroyRenderTexture(TextureID handle) noexcept;
+    [[nodiscard]] auto UploadTexture2DWithID(
+        TextureID id, Extent2D extent, std::span<const std::byte> pixels, TextureFormat format, MipMode mips
+    ) -> std::expected<void, ErrorCode>;
+    void               RegisterMaterialUnrecorded(MaterialID id, Material mat) noexcept;
+    [[nodiscard]] auto SetEnvironmentRadianceImpl(const EnvironmentRadianceDesc& desc) noexcept -> std::expected<void, ErrorCode>;
     [[nodiscard]] auto EnsureEmitterStorage(EmitterStorageMap& emitters, uint64_t emitterId, uint32_t maxParticles, size_t particleStride) -> BufferID;
     void               EvictInactiveEmitters() noexcept;
     void               ClearEmitterBuffers() noexcept;
@@ -315,12 +323,8 @@ struct RenderContext::Impl: Device {
 
     PipelineRegistry pipelines;
 
-    JointRangeAllocator jointAllocator {FrameResources::kJointPaletteCapacity};
-    uint32_t            nextMorphDeltaIndex = 0;
-    // Retired morph delta ranges (offset, float count) returned by
-    // FreeMorphDeltas, kept sorted and coalesced for reuse.
-    ZHLN::Mutex                                _morphDeltaMutex;
-    std::vector<std::pair<uint32_t, uint32_t>> _freeMorphDeltaRanges;
+    JointRangeAllocator  jointAllocator {FrameResources::kJointPaletteCapacity};
+    VirtualResourceState virtualResources;
 
     float lastAspectRatio = 0.0f;
     DegF  lastFov {0.0f};

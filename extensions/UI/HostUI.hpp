@@ -31,9 +31,8 @@ private:
     GUI::BakedFontAsset _baked;
     TextureID _texture {};
     GUI::Context _gui;
-    uint64_t     _deviceLostToken = 0;
-    bool         _fontReady       = false;
-    bool         _textureCached   = false;
+    bool         _fontReady     = false;
+    bool         _textureCached = false;
     std::optional<GUI::UIInput> _supplied;
     std::vector<KeyCode> _suppliedKeys, _keys;
     std::vector<uint32_t> _suppliedChars, _chars;

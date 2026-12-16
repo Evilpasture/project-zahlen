@@ -408,6 +408,9 @@ auto KernelSession::GetAcquiredTarget(WindowID id) noexcept -> std::optional<Fra
     return _impl->renderContext->GetAcquiredTarget(_impl->primaryHost.TargetFor(*window));
 }
 
+auto KernelSession::HasRenderContext() const noexcept -> bool {
+    return _impl != nullptr && _impl->renderContext != nullptr && *_impl->renderContext;
+}
 auto KernelSession::GetRenderContext() -> Renderer::RenderContext& {
     return *_impl->renderContext;
 }
@@ -429,10 +432,14 @@ auto KernelSession::HandleDeviceLost(const bool drainDevice) noexcept -> std::ex
     // deliberate reset takes (IEngine::RecreateGraphicsDevice), and a reset is not a
     // loss. The loss line is emitted where a loss is observed -- Engine::Present and
     // Engine::ProvokeDeviceLost.
-    // jointOffset must survive device loss (IAssetLibrary contract): move
-    // the tiny allocator state across RenderContext recreation here, in the
-    // owner of RenderContext lifetime, instead of putting it back in World.
-    auto jointAllocator = _impl->renderContext->ExtractJointAllocator();
+    // Transfer every live virtualized GPU resource (buffers, BLAS specs,
+    // 2D/cube/render textures, materials, morph delta and joint palettes,
+    // graphics settings, custom viewport, and environment radiance) across
+    // RenderContext recreation so all caller-held IDs stay valid unchanged.
+    const Extent2D savedExtent = _impl->renderContext->GetFramebufferSize().value_or(
+        Extent2D {.width = _impl->config.width, .height = _impl->config.height}
+    );
+    auto virtualResources = _impl->renderContext->ExtractVirtualResources();
     // Nothing is logged here either way: the observer that saw the loss wrote the
     // line -- and took the fault report. What differs is the drain. A recovery is
     // running *because* the device is gone, so it releases without a WaitIdle; a
@@ -450,12 +457,15 @@ auto KernelSession::HandleDeviceLost(const bool drainDevice) noexcept -> std::ex
     _impl->renderContext.reset();
 
     auto rc_res = Renderer::RenderContext::Create(
-        _impl->primaryHost.Target(), _impl->MakeRendererConfig(), Extent2D {.width = _impl->config.width, .height = _impl->config.height}
+        _impl->primaryHost.Target(), _impl->MakeRendererConfig(), savedExtent
     );
     if (!rc_res) {
         return std::unexpected(rc_res.error());
     }
-    rc_res.value()->AdoptJointAllocator(std::move(jointAllocator));
+    if (auto adopted = rc_res.value()->AdoptVirtualResources(std::move(virtualResources)); !adopted) {
+        rc_res.value()->ReleaseDevice();
+        return std::unexpected(adopted.error());
+    }
     _impl->renderContext = std::move(rc_res.value());
     return {};
 }

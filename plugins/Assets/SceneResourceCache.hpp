@@ -11,10 +11,10 @@
 // from engine.Services().
 //
 // Lifetime: mirrors AssetLibrary.hpp — the returned cache borrows `engine` (no
-// strong reference cycle), hooks IEntityLifecycle for deterministic teardown on
-// Despawn()/ClearScene(), and hooks IEngine::AddDeviceLostCallback for
-// single-point device-lost recovery. Registered caches are released inside
-// ~Engine() via IServiceRegistry::ClearServices() while subsystems are live.
+// strong reference cycle) and hooks IEntityLifecycle for deterministic teardown
+// on Despawn()/ClearScene(). GPU handles are virtualized by the renderer across
+// device recreation. Registered caches are released inside ~Engine() via
+// IServiceRegistry::ClearServices() while subsystems are live.
 
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/ISceneResourceCache.hpp>

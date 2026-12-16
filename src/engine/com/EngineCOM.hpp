@@ -207,8 +207,6 @@ class EngineCOM final:
     [[nodiscard]] GraphicsDeviceInfo GetDeviceInfo() const noexcept override;
     [[nodiscard]] uint64_t DeviceGeneration() const noexcept override;
     Result<void> RecreateGraphicsDevice() noexcept override;
-    Result<uint64_t> AddDeviceLostCallback(void (*callback)(void*), void* userdata) noexcept override;
-    void RemoveDeviceLostCallback(uint64_t token) noexcept override;
     void ApplySettings(Span<const SettingEntry> entries) noexcept override;
     [[nodiscard]] Option<SettingEntry> GetSetting(uint64_t keyHash) const noexcept override;
     [[nodiscard]] IArrayView<SettingEntry>* ReadSettingsSnapshot() const noexcept override;
@@ -219,7 +217,6 @@ class EngineCOM final:
     void DestroyBuffer(BufferID handle) noexcept override;
     Result<void> UpdateBuffer(BufferID handle, Span<const std::byte> data) noexcept override;
     Result<TextureID> CreateTexture(const ChainInNode* chain) noexcept override;
-    Result<void> RegisterTexture(TextureID id, const ChainInNode* chain) noexcept override;
     void UnloadTexture(TextureID handle) noexcept override;
     Result<void> BuildBufferBLAS(BufferID positions, uint32_t vertexCount, BufferID indices, uint32_t indexCount) noexcept override;
     Result<MaterialID> CreateMaterial(const ChainInNode* descChain) noexcept override;
@@ -404,15 +401,6 @@ class EngineCOM final:
         std::vector<EntityCleanupEntry> entries;
         uint64_t                        nextToken = 1;
     };
-    struct DeviceLostEntry {
-        uint64_t token;
-        void (*callback)(void*);
-        void* userdata;
-    };
-    struct DeviceLostListeners {
-        std::vector<DeviceLostEntry> entries;
-        uint64_t                     nextToken = 1;
-    };
 
     uint64_t m_nextCreatedMaterialId = 1;
     // Declared before m_engine: members destroy in reverse order so the logger
@@ -425,7 +413,6 @@ class EngineCOM final:
     Ref<IServiceRegistry>                   m_services;
     Ref<EventBusAdapter>                    m_events;
     Ref<SystemSchedulerAdapter>             m_scheduler;
-    std::shared_ptr<DeviceLostListeners>    m_deviceLostListeners;
     std::shared_ptr<EntityCleanupListeners> m_cleanupListeners;
 };
 

@@ -789,10 +789,10 @@ auto main(int argc, char* argv[]) -> int {
     viewState.eyeUpOffset      = std::clamp(characterHeight * 0.045f, 0.04f, 0.11f);
     viewState.eyeForwardOffset = std::clamp(characterHeight * 0.040f, 0.04f, 0.10f);
     AttachCharacterRig(*engine, player, rigPath, prefabDoc, rigInfo, prefabAsset.hash, BuildTestHandgunHandling(handgun, handgunScale), viewState);
+    prefabDoc.reset();
     SetHandgunVisibility(*engine->Entities(), handgun, false);
 
     ZHLN::ProceduralAnimation::Layer procAnimLayer {};
-    uint64_t lastGeneration = engine->Graphics()->DeviceGeneration();
     ZHLN::Clock clock({.maxDeltaTime = 0.05f});
     bool        handgunEquipped = false;
     bool        equipKeyWasDown = false;
@@ -805,12 +805,6 @@ auto main(int argc, char* argv[]) -> int {
         clock.Tick();
         ZHLN::CheckForCrashes(crashState, engine.Get());
         engine->ProcessEvents();
-
-        if (prefabDoc && engine->Graphics()->DeviceGeneration() != lastGeneration) {
-            if (ZHLN::GLTF::RebuildGPUResources(*engine, *prefabDoc, prefabAsset)) {
-                lastGeneration = engine->Graphics()->DeviceGeneration();
-            }
-        }
 
         auto&       entities = *engine->Entities();
         const auto& input    = *engine->Actions();

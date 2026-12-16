@@ -100,13 +100,6 @@ class ForwardingGraphicsProbe final: public ZHLN::IGraphicsDevice {
     auto RecreateGraphicsDevice() noexcept -> ZHLN::COM::Result<void> override {
         return next.RecreateGraphicsDevice();
     }
-    auto AddDeviceLostCallback(void (*callback)(void*), void* userdata) noexcept
-        -> ZHLN::COM::Result<uint64_t> override {
-        return next.AddDeviceLostCallback(callback, userdata);
-    }
-    void RemoveDeviceLostCallback(uint64_t token) noexcept override {
-        next.RemoveDeviceLostCallback(token);
-    }
     void ApplySettings(ZHLN::COM::Span<const ZHLN::SettingEntry> entries) noexcept override {
         next.ApplySettings(entries);
     }
@@ -160,10 +153,6 @@ class ForwardingGraphicsProbe final: public ZHLN::IGraphicsDevice {
         if (result.HasValue())
             ++createdTextures;
         return result;
-    }
-    auto RegisterTexture(ZHLN::TextureID id, const ZHLN::COM::ChainInNode* chain) noexcept
-        -> ZHLN::COM::Result<void> override {
-        return next.RegisterTexture(id, chain);
     }
     void UnloadTexture(ZHLN::TextureID handle) noexcept override {
         ++unloadedTextures;

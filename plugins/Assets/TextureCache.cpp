@@ -5,9 +5,6 @@
 
 #include <Zahlen/COM/IEngine.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
-#include <Zahlen/COM/ILogger.hpp>
-#include <Zahlen/COM/IServiceRegistry.hpp>
-#include <Zahlen/COM/LoggerView.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/Hash.hpp>
@@ -45,12 +42,11 @@ struct TextureKey {
 };
 
 struct CachedEntry {
-    TextureID              id {};
-    std::string            name;
-    TextureKey             desc {};
-    std::vector<std::byte> pixels;
-    uint32_t               refCount        = 0;
-    bool                   activeInNameMap = false;
+    TextureID   id {};
+    std::string name;
+    TextureKey  desc {};
+    uint32_t    refCount        = 0;
+    bool        activeInNameMap = false;
 };
 
 [[nodiscard]] auto ValidateName(COM::StringView name) noexcept -> COM::Result<std::string_view> {
@@ -67,28 +63,13 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, ITextureCa
   public:
     using ITextureCache::AcquireTexture;
 
-    explicit TextureCacheCOM(IEngine& engine) noexcept
-        : _graphics(engine.Graphics()),
-          _logger(engine.Logger()),
-          _deviceGeneration(engine.Graphics() ? engine.Graphics()->DeviceGeneration() : 0) {
-        if (_graphics != nullptr) {
-            if (const auto tok = _graphics->AddDeviceLostCallback(&TextureCacheCOM::OnDeviceLostThunk, this); tok.HasValue()) {
-                _deviceLostToken = tok.Value();
-            }
-        }
-    }
+    explicit TextureCacheCOM(IEngine& engine) noexcept : _graphics(engine.Graphics()) {}
 
-    ~TextureCacheCOM() noexcept {
-        if (_graphics != nullptr && _deviceLostToken != 0) {
-            _graphics->RemoveDeviceLostCallback(_deviceLostToken);
-            _deviceLostToken = 0;
-        }
-        ClearCache();
-    }
+    ~TextureCacheCOM() noexcept { ClearCache(); }
 
     auto AcquireTexture(
-        COM::StringView          name,
-        const COM::ChainInNode*  chain
+        COM::StringView         name,
+        const COM::ChainInNode* chain
     ) noexcept -> COM::Result<TextureID> override {
         const auto validName = ValidateName(name);
         if (!validName.HasValue()) {
@@ -98,7 +79,7 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, ITextureCa
             return COM::Error::NullArgument;
         }
         std::optional<Texture2DCreateInfo> info;
-        const auto dispatch = COM::DispatchInChain<Texture2DCreateInfo>(
+        const auto                         dispatch = COM::DispatchInChain<Texture2DCreateInfo>(
             chain,
             [&](const Texture2DCreateInfo& node) noexcept -> COM::Result<void> {
                 if (info.has_value()) {
@@ -134,7 +115,7 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, ITextureCa
             .mips      = tex.mips,
             .pixelHash = Hash64(reinterpret_cast<const char*>(tex.pixels.data), tex.pixels.size),
         };
-        return AcquireImpl(validName.Value(), desc, tex.pixels, [&](IGraphicsDevice& gfx) noexcept {
+        return AcquireImpl(validName.Value(), desc, [&](IGraphicsDevice& gfx) noexcept {
             return gfx.CreateTexture(chain);
         });
     }
@@ -158,11 +139,8 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, ITextureCa
             return;
         }
         TextureID toUnload {};
-        bool      needsSync = false;
         Lock(_mutex, [&] {
-            const bool stale = (_graphics != nullptr && _graphics->DeviceGeneration() != _deviceGeneration);
-            needsSync        = stale;
-            const auto it    = _byId.find(id);
+            const auto it = _byId.find(id);
             if (it == _byId.end()) {
                 return;
             }
@@ -175,16 +153,11 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, ITextureCa
                     _byName.erase(nameIt);
                 }
             }
-            if (!stale) {
-                toUnload = it->second.id;
-            }
+            toUnload = it->second.id;
             _byId.erase(it);
         });
         if (toUnload.IsValid() && _graphics != nullptr) {
             _graphics->UnloadTexture(toUnload);
-        }
-        if (needsSync) {
-            SyncDevice();
         }
     }
 
@@ -206,109 +179,18 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, ITextureCa
         });
     }
 
-    void SyncDevice() noexcept override {
-        if (_graphics == nullptr) {
-            return;
-        }
-
-        struct ReuploadJob {
-            TextureID              id {};
-            std::string            name;
-            TextureKey             desc {};
-            std::vector<std::byte> pixels;
-        };
-
-        uint64_t                 targetGen = 0;
-        std::vector<ReuploadJob> jobs;
-        const bool               needsRebuild = Lock(_mutex, [&]() -> bool {
-            const uint64_t currentGen = _graphics->DeviceGeneration();
-            if (currentGen == _deviceGeneration) {
-                return false;
-            }
-            _deviceGeneration = currentGen;
-            targetGen         = currentGen;
-            jobs.reserve(_byId.size());
-            for (const auto& [raw, entry]: _byId) {
-                (void)raw;
-                if (entry.refCount == 0u || entry.pixels.empty()) {
-                    continue;
-                }
-                jobs.push_back(ReuploadJob {
-                    .id     = entry.id,
-                    .name   = entry.name,
-                    .desc   = entry.desc,
-                    .pixels = entry.pixels,
-                });
-            }
-            return true;
-        });
-        if (!needsRebuild || jobs.empty()) {
-            return;
-        }
-
-        std::vector<TextureID> orphans;
-        for (const auto& job: jobs) {
-            const bool stillLive = Lock(_mutex, [&]() -> bool {
-                if (_deviceGeneration != targetGen || _graphics->DeviceGeneration() != targetGen) {
-                    return false;
-                }
-                const auto it = _byId.find(job.id);
-                return it != _byId.end() && it->second.refCount > 0u;
-            });
-            if (!stillLive) {
-                continue;
-            }
-
-            const Texture2DCreateInfo info {
-                .extent = {job.desc.width, job.desc.height},
-                .pixels = COM::Span<const std::byte> {job.pixels.data(), job.pixels.size()},
-                .format = job.desc.format,
-                .mips   = job.desc.mips,
-            };
-            const auto reg = _graphics->RegisterTexture(job.id, info);
-            if (!reg.HasValue()) {
-                LoggerView {_logger}.Warn(
-                    "TextureCache: failed to re-upload texture '{}' ({:#018x}) after device reset",
-                    job.name, job.id
-                );
-                continue;
-            }
-
-            // If ReleaseTexture/ClearCache removed the entry while RegisterTexture
-            // ran unlocked, release the freshly uploaded GPU texture on targetGen.
-            Lock(_mutex, [&] {
-                if (_deviceGeneration != targetGen) {
-                    return;
-                }
-                const auto it = _byId.find(job.id);
-                if (it == _byId.end() || it->second.refCount == 0u) {
-                    orphans.push_back(job.id);
-                }
-            });
-        }
-
-        for (const TextureID id: orphans) {
-            if (_graphics->DeviceGeneration() == targetGen) {
-                _graphics->UnloadTexture(id);
-            }
-        }
-    }
-
     void ClearCache() noexcept override {
         std::vector<TextureID> toUnload;
         Lock(_mutex, [&] {
-            const uint64_t currentGen = _graphics != nullptr ? _graphics->DeviceGeneration() : _deviceGeneration;
-            if (currentGen == _deviceGeneration && !_byId.empty()) {
-                toUnload.reserve(_byId.size());
-                for (const auto& [raw, entry]: _byId) {
-                    toUnload.push_back(entry.id);
-                }
+            toUnload.reserve(_byId.size());
+            for (const auto& [raw, entry]: _byId) {
+                (void)raw;
+                toUnload.push_back(entry.id);
             }
             _byName.clear();
             _byId.clear();
-            _deviceGeneration = currentGen;
         });
-        if (!toUnload.empty() && _graphics != nullptr) {
+        if (_graphics != nullptr) {
             for (const TextureID id: toUnload) {
                 _graphics->UnloadTexture(id);
             }
@@ -338,48 +220,20 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, ITextureCa
     }
 
   private:
-    static void OnDeviceLostThunk(void* userdata) noexcept {
-        if (userdata != nullptr) {
-            static_cast<TextureCacheCOM*>(userdata)->SyncDevice();
-        }
-    }
-
-    void EnsureDeviceCurrent() noexcept {
-        if (_graphics == nullptr) {
-            return;
-        }
-        const bool stale = Lock(_mutex, [&]() -> bool {
-            return _graphics->DeviceGeneration() != _deviceGeneration;
-        });
-        if (stale) {
-            SyncDevice();
-        }
-    }
-
     template <typename UploadFn>
     auto AcquireImpl(
-        std::string_view           name,
-        const TextureKey&          desc,
-        COM::Span<const std::byte> pixels,
-        UploadFn&&                 upload
+        std::string_view  name,
+        const TextureKey& desc,
+        UploadFn&&        upload
     ) noexcept -> COM::Result<TextureID> {
         IGraphicsDevice* gfx = _graphics;
         if (gfx == nullptr) {
             return COM::Error::SubsystemFailure;
         }
 
-        EnsureDeviceCurrent();
-
         const std::string key(name);
-        uint64_t          uploadGen = 0;
         TextureID         hit {};
-        bool              staleBeforeLookup = false;
         Lock(_mutex, [&] {
-            if (gfx->DeviceGeneration() != _deviceGeneration) {
-                staleBeforeLookup = true;
-                return;
-            }
-            uploadGen = _deviceGeneration;
             if (const auto nameIt = _byName.find(key); nameIt != _byName.end()) {
                 if (const auto idIt = _byId.find(nameIt->second); idIt != _byId.end() && idIt->second.desc == desc) {
                     ++idIt->second.refCount;
@@ -387,10 +241,6 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, ITextureCa
                 }
             }
         });
-        if (staleBeforeLookup) {
-            SyncDevice();
-            return COM::Error::SubsystemFailure;
-        }
         if (hit.IsValid()) {
             return hit;
         }
@@ -404,16 +254,9 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, ITextureCa
             return COM::Error::SubsystemFailure;
         }
 
-        std::vector<std::byte> retained(pixels.data, pixels.data + pixels.size);
-
         TextureID redundant {};
-        TextureID result      = fresh;
-        bool      staleDevice = false;
+        TextureID result = fresh;
         Lock(_mutex, [&] {
-            if (gfx->DeviceGeneration() != uploadGen) {
-                staleDevice = true;
-                return;
-            }
             if (const auto nameIt = _byName.find(key); nameIt != _byName.end()) {
                 if (const auto idIt = _byId.find(nameIt->second); idIt != _byId.end()) {
                     if (idIt->second.desc == desc) {
@@ -423,7 +266,7 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, ITextureCa
                         return;
                     }
                     // Detach previous content under this name; it stays alive in
-                    // `_byId` until existing callers balance their Release().
+                    // `_byId` until existing callers balance their ReleaseTexture().
                     idIt->second.activeInNameMap = false;
                 }
                 nameIt->second = fresh;
@@ -436,28 +279,20 @@ class TextureCacheCOM final : public COM::Implements<TextureCacheCOM, ITextureCa
                     .id              = fresh,
                     .name            = key,
                     .desc            = desc,
-                    .pixels          = std::move(retained),
                     .refCount        = 1u,
                     .activeInNameMap = true,
                 }
             );
         });
 
-        if (staleDevice) {
-            SyncDevice();
-            return COM::Error::SubsystemFailure;
-        }
         if (redundant.IsValid()) {
             gfx->UnloadTexture(redundant);
         }
         return result;
     }
 
-    IGraphicsDevice*                           _graphics        = nullptr;
-    ILogger*                                   _logger          = nullptr;
-    uint64_t                                   _deviceLostToken = 0;
+    IGraphicsDevice*                           _graphics = nullptr;
     mutable std::mutex                         _mutex;
-    uint64_t                                   _deviceGeneration = 0;
     std::unordered_map<std::string, TextureID> _byName;
     std::unordered_map<TextureID, CachedEntry> _byId;
 };
@@ -471,6 +306,5 @@ auto CreateTextureCache(IEngine& engine) noexcept -> COM::Ref<ITextureCache> {
     }
     return COM::Ref<ITextureCache>::Adopt(static_cast<ITextureCache*>(instance));
 }
-
 
 } // namespace ZHLN::Assets

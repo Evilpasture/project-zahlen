@@ -147,6 +147,7 @@ auto main(int argc, char* argv[]) -> int {
         engine->Entities()->Attach(instances.front(), ZHLN::Animation::AnimatorComponent {.prefabAsset = asset->hash, .currentTrackIdx = 0, .currentLoop = true});
     }
     ZHLN::Log(engine->Logger(), "Spawned {} instance(s), {} part(s).", written, doc->parts.size());
+    *doc = {};
 
     FVec3 boundsMin {-1.0f, -1.0f, -1.0f};
     FVec3 boundsMax {1.0f, 1.0f, 1.0f};
@@ -216,7 +217,6 @@ auto main(int argc, char* argv[]) -> int {
     }
 
     ZHLN::Animation::Context animCtx {};
-    uint64_t lastGeneration = engine->Graphics()->DeviceGeneration();
     ZHLN::Clock clock({.maxDeltaTime = 0.05f});
     while (engine->IsRunning()) {
         ZHLN::CheckForCrashes(crashState, engine.Get());
@@ -224,11 +224,6 @@ auto main(int argc, char* argv[]) -> int {
         if (engine->Actions()->KeyPressed(ZHLN::KeyCode::Escape)) {
             engine->RequestClose();
             break;
-        }
-        if (engine->Graphics()->DeviceGeneration() != lastGeneration) {
-            if (ZHLN::GLTF::RebuildGPUResources(*engine, *doc, *asset)) {
-                lastGeneration = engine->Graphics()->DeviceGeneration();
-            }
         }
         const float dt = clock.Tick();
         ZHLN::Animation::Step(*engine, animCtx, dt);

@@ -246,8 +246,6 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
             .boundingRadius      = maxRadius,
             .emissiveFactorScale = prefab->emissiveFactorScale,
             .maxTextureDimension = prefab->maxTextureDimension,
-            .gpuResourcesReady   = prefab->gpu.IsLive(),
-            .gpuDeviceGeneration = prefab->gpu.deviceGeneration,
             .gpuRevision         = prefab->gpuRevision,
         };
     }
@@ -693,7 +691,7 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
 
         // All validation passed — transfer RAII GPU ownership once right before caching.
         prefab->gpuRevision = _nextPrefabGPURevision++;
-        prefab->RebuildPrimitiveOwnership(*_engine, _engine->Graphics()->DeviceGeneration());
+        prefab->RebuildPrimitiveOwnership(*_engine);
         _manager.CachePrefab(hash, std::move(prefab));
         return hash;
     }
@@ -710,19 +708,12 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
 
         ModelPrefab* prefab = _manager.BorrowCachedPrefab(desc.hash);
         if (prefab == nullptr) return Error::AssetNotCached;
-        if (desc.deviceGeneration != _engine->Graphics()->DeviceGeneration() || desc.expectedRevision != prefab->gpuRevision ||
-            desc.parts.size != prefab->parts.size() || _nextPrefabGPURevision == 0) {
+        if (desc.expectedRevision != prefab->gpuRevision || desc.parts.size != prefab->parts.size() || _nextPrefabGPURevision == 0) {
             return Error::InvalidArgument;
         }
 
-        const bool sameDeviceLive = prefab->gpu.IsLive();
-
-        std::unordered_set<BufferID>   oldBuffers;
-        std::unordered_set<MaterialID> oldMaterials;
-        if (sameDeviceLive) {
-            for (const BufferID b: prefab->gpu.buffers) oldBuffers.insert(b);
-            for (const MaterialID m: prefab->gpu.materials) oldMaterials.insert(m);
-        }
+        std::unordered_set<BufferID>   oldBuffers(prefab->gpu.buffers.begin(), prefab->gpu.buffers.end());
+        std::unordered_set<MaterialID> oldMaterials(prefab->gpu.materials.begin(), prefab->gpu.materials.end());
 
         struct PartReplacement {
             const PrefabPartGPUInfo* incoming    = nullptr;
@@ -745,16 +736,14 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
             const auto traits = InspectTraits(*graphics, part.material);
             if (!traits.has_value()) return Error::InvalidArgument;
 
-            if (sameDeviceLive) {
-                for (const BufferID fresh: {part.mesh.positions, part.mesh.tangentFrames, part.mesh.surfaces, part.mesh.skin,
-                                            part.mesh.indices, part.mesh.meshlets, part.mesh.meshletVertices, part.mesh.meshletTriangles}) {
-                    if (fresh != BufferID {} && oldBuffers.contains(fresh)) {
-                        return Error::InvalidArgument;
-                    }
-                }
-                if (oldMaterials.contains(part.material)) {
+            for (const BufferID fresh: {part.mesh.positions, part.mesh.tangentFrames, part.mesh.surfaces, part.mesh.skin,
+                                        part.mesh.indices, part.mesh.meshlets, part.mesh.meshletVertices, part.mesh.meshletTriangles}) {
+                if (fresh != BufferID {} && oldBuffers.contains(fresh)) {
                     return Error::InvalidArgument;
                 }
+            }
+            if (oldMaterials.contains(part.material)) {
+                return Error::InvalidArgument;
             }
             if (!replacements.emplace(part.meshKey, PartReplacement {.incoming = &part, .oldMaterial = old.materialAsset}).second) {
                 return Error::InvalidArgument;
@@ -788,7 +777,7 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
                 morph->morphDeltaCount = part.activeMorphCount * part.mesh.vertexCount;
             }
             if (auto* skin = entities->Get<Components::SkeletalMeshComponent>(entity)) {
-                if (sameDeviceLive && skin->skinnedScratch != BufferID {}) {
+                if (skin->skinnedScratch != BufferID {}) {
                     graphics->DestroyBuffer(skin->skinnedScratch);
                 }
                 skin->skinnedScratch     = BufferID {};
@@ -806,7 +795,7 @@ class AssetLibraryCOM final: public Implements<AssetLibraryCOM, IAssetLibrary> {
         }
 
         prefab->gpuRevision = _nextPrefabGPURevision++;
-        prefab->RebuildPrimitiveOwnership(*_engine, desc.deviceGeneration);
+        prefab->RebuildPrimitiveOwnership(*_engine);
         return prefab->gpuRevision;
     }
 

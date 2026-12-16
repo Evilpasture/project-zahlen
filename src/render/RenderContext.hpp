@@ -25,6 +25,7 @@
 #include <render/JointRangeAllocator.hpp>
 #include <render/Material.hpp>
 #include <render/Mesh.hpp>
+#include <render/VirtualResources.hpp>
 #include <Zahlen/Render/Info.hpp>
 #include <Zahlen/Render/PipelineStats.hpp>
 #include <Zahlen/Render/PresentTiming.hpp>
@@ -278,13 +279,6 @@ class RenderContext {
         return CreateTexture(extent, pixels, DefaultTextureFormat<std::ranges::range_value_t<R>>(), mips);
     }
     [[nodiscard]] auto CreateTextureCube(std::array<std::span<const std::byte>, 6> faces, uint32_t faceSize) -> std::expected<TextureID, ErrorCode>;
-    [[nodiscard]] auto RegisterTexture(
-        TextureID                  id,
-        Extent2D                   extent,
-        std::span<const std::byte> pixels,
-        TextureFormat              format = TextureFormat::RGBA8_SRGB,
-        MipMode                    mips   = MipMode::Generate
-    ) -> std::expected<void, ErrorCode>;
     void UnloadTexture(TextureID handle);
 
     // Validates against this renderer's own joint buffers; no caller-side
@@ -294,10 +288,12 @@ class RenderContext {
     [[nodiscard]] auto AllocateJoints(uint32_t count) noexcept -> uint32_t;
     [[nodiscard]] auto RetainJoints(uint32_t offset) noexcept -> bool;
     void               FreeJoints(uint32_t offset, uint32_t count) noexcept;
-    // Device-lost transfer: KernelSession moves allocator state across
-    // RenderContext recreation so jointOffset values survive it.
-    [[nodiscard]] auto ExtractJointAllocator() noexcept -> JointRangeAllocator;
-    void               AdoptJointAllocator(JointRangeAllocator allocator) noexcept;
+    // Device-lost transfer: KernelSession extracts live virtualized resource
+    // state from the outgoing RenderContext and adopts it into the replacement
+    // so BufferID, TextureID, MaterialID, morph/joint offsets, settings,
+    // viewport, and environment radiance survive recreation unchanged.
+    [[nodiscard]] auto ExtractVirtualResources() noexcept -> VirtualResourceState;
+    [[nodiscard]] auto AdoptVirtualResources(VirtualResourceState state) noexcept -> std::expected<void, ErrorCode>;
     // BeginFrame hook (renderer-internal): resets retiring ranges in the
     // now-GPU-idle CurrentJointBuffer and promotes fully cleared ranges.
     void               ClearRetiringJointRanges() noexcept;

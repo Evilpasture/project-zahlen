@@ -115,9 +115,6 @@ struct PrefabInfo {
     float boundingRadius = 0.0F;
     float emissiveFactorScale = 100.0f;
     uint32_t maxTextureDimension = 1024;
-    // False after device invalidation until replacement succeeds.
-    bool gpuResourcesReady = true;
-    uint64_t gpuDeviceGeneration = 0;
     uint64_t gpuRevision = 0;
 };
 

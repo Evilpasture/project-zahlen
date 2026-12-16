@@ -8,7 +8,8 @@
 
 namespace ZHLN::Renderer {
 
-auto RenderContext::Impl::CreateRenderTexture(Extent2D extent, TextureFormat format) noexcept -> std::expected<TextureID, ErrorCode> {
+auto RenderContext::Impl::CreateRenderTextureImpl(TextureID explicitID, Extent2D extent, TextureFormat format) noexcept
+    -> std::expected<TextureID, ErrorCode> {
     if (extent.width == 0 || extent.height == 0 || ctx.Device() == VK_NULL_HANDLE) {
         return std::unexpected(Vk::DescriptorHeapError::AllocationFailed);
     }
@@ -19,16 +20,16 @@ auto RenderContext::Impl::CreateRenderTexture(Extent2D extent, TextureFormat for
         case TextureFormat::RGBA16F:     vkFormat = VK_FORMAT_R16G16B16A16_SFLOAT; break;
         default:                         return std::unexpected(TextureDataError::UnsupportedFormat);
     }
-    const uint32_t       width       = extent.width;
-    const uint32_t       height      = extent.height;
-    const Vk::ImageUsage usage       = Vk::ImageUsage::ColorAttachment | Vk::ImageUsage::Sampled | Vk::ImageUsage::TransferSrc;
+    const uint32_t       width = extent.width;
+    const uint32_t       height = extent.height;
+    const Vk::ImageUsage usage = Vk::ImageUsage::ColorAttachment | Vk::ImageUsage::Sampled | Vk::ImageUsage::TransferSrc;
 
     const auto imageConfig = Vk::ImageConfig::Texture2D({width, height}, vkFormat, usage);
-    auto imageRes = Vk::Image::Create(allocator, imageConfig);
+    auto       imageRes    = Vk::Image::Create(allocator, imageConfig);
     if (!imageRes) {
         return std::unexpected(imageRes.error());
     }
-    auto image = std::move(*imageRes);
+    auto  image = std::move(*imageRes);
     defer _([&] { allocator.DestroyImage(image); });
     const VkImage imageID = image.Handle();
 
@@ -39,15 +40,38 @@ auto RenderContext::Impl::CreateRenderTexture(Extent2D extent, TextureFormat for
     auto attachmentView = std::move(*viewRes);
 
     const Vk::ImageView descriptorView = image.View();
-    auto texture = textureManager.AdoptTexture(std::move(image), descriptorView, width, height);
-    if (!texture) {
-        return std::unexpected(texture.error());
+    TextureID           texture {};
+    if (explicitID.IsValid()) {
+        auto adopted = textureManager.AdoptTextureWithID(explicitID, std::move(image), descriptorView, width, height);
+        if (!adopted) {
+            return std::unexpected(adopted.error());
+        }
+        texture = explicitID;
+    } else {
+        auto adopted = textureManager.AdoptTexture(std::move(image), descriptorView, width, height);
+        if (!adopted) {
+            return std::unexpected(adopted.error());
+        }
+        texture = *adopted;
     }
 
-    auto& entry = renderTextures.emplace(*texture, RenderTexture {}).first->second;
+    if (const auto existing = renderTextures.find(texture); existing != renderTextures.end()) {
+        deletionQueue.EnqueueAttachmentView(ctx.Device(), std::move(existing->second.attachmentView));
+        renderTextures.erase(existing);
+    }
+    auto& entry          = renderTextures.emplace(texture, RenderTexture {}).first->second;
     entry.attachmentView = std::move(attachmentView);
-    entry.image = Vk::ImageSlice {imageID, entry.attachmentView, VkExtent2D {width, height}, vkFormat};
-    return *texture;
+    entry.image          = Vk::ImageSlice {imageID, entry.attachmentView, VkExtent2D {width, height}, vkFormat};
+    return texture;
+}
+
+auto RenderContext::Impl::CreateRenderTexture(Extent2D extent, TextureFormat format) noexcept -> std::expected<TextureID, ErrorCode> {
+    return CreateRenderTextureImpl(TextureID {}, extent, format);
+}
+
+auto RenderContext::Impl::CreateRenderTextureWithID(TextureID id, Extent2D extent, TextureFormat format) noexcept
+    -> std::expected<void, ErrorCode> {
+    return CreateRenderTextureImpl(id, extent, format).transform([](TextureID) {});
 }
 
 void RenderContext::Impl::DestroyRenderTexture(TextureID handle) noexcept {

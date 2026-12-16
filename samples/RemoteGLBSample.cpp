@@ -453,13 +453,13 @@ void StartCatalogCrawl(Catalog& catalog, uint32_t timeoutSeconds) {
 // ============================================================================
 
 struct Subject {
-    std::optional<ZHLN::GLTF::Document> document;
     ZHLN::GLTF::Asset         asset {};
     std::vector<ZHLN::Entity> instances {};
-    FVec3                 center    = FVec3::Zero();
-    FVec3                 boundsMin = FVec3::Zero();
-    FVec3                 boundsMax = FVec3::Zero();
+    FVec3                     center    = FVec3::Zero();
+    FVec3                     boundsMin = FVec3::Zero();
+    FVec3                     boundsMax = FVec3::Zero();
     float                     radius    = 1.0f;
+    uint32_t                  parts     = 0;
     uint32_t                  triangles = 0;
     uint32_t                  textures  = 0;
     bool                      loaded    = false;
@@ -481,8 +481,8 @@ void ClearSubject(ZHLN::IEngine& engine, Subject& subject) {
             if (tex != ZHLN::TextureID {}) engine.Graphics()->UnloadTexture(tex);
         }
     }
-    subject.asset = {};
-    subject.document.reset();
+    subject.asset  = {};
+    subject.parts  = 0;
     subject.loaded = false;
 }
 
@@ -528,12 +528,12 @@ auto ImportSubject(
             triangles += !prim.indices.empty() ? prim.indices.size() / 3U : prim.positions.size() / 3U;
         }
     }
+    subject.parts     = static_cast<uint32_t>(doc->parts.size());
     subject.triangles = static_cast<uint32_t>(triangles);
     subject.textures  = static_cast<uint32_t>(doc->textures.size());
-    subject.document  = std::move(*doc);
     subject.asset     = std::move(*asset);
     subject.loaded    = true;
-    ZHLN::Log(engine.Logger(), "Imported '{}': {} part(s), {} node(s), {} triangle(s), {} texture(s), centre ({:.3f}, {:.3f}, {:.3f}), radius {:.3f} m, {} instance(s).", virtualPath, subject.document->parts.size(), subject.document->nodes.size(), subject.triangles, subject.textures,
+    ZHLN::Log(engine.Logger(), "Imported '{}': {} part(s), {} node(s), {} triangle(s), {} texture(s), centre ({:.3f}, {:.3f}, {:.3f}), radius {:.3f} m, {} instance(s).", virtualPath, subject.parts, doc->nodes.size(), subject.triangles, subject.textures,
         subject.center.x, subject.center.y, subject.center.z, subject.radius, subject.instances.size());
     return true;
 }
@@ -941,7 +941,6 @@ struct SampleState {
     bool                  catalogSeeded    = false;
     ZHLN::GUI::Context    gui {};
     std::unique_ptr<ZHLN::HostUI> hostUI;
-    bool rebuildDue = false;
 
     bool     rayTraced   = false;
     bool     reported    = false; // this download's outcome has been logged and imported
@@ -1249,7 +1248,7 @@ void DrawHUD(ZHLN::IEngine& engine, SampleState& state) {
 
     const ZHLN::GraphicsDeviceInfo info = engine.Graphics()->GetDeviceInfo();
     const std::string      subject = state.subject.loaded ?
-                                     std::format("{} part(s), {} triangle(s), {} texture(s), radius {:.3f} m", state.subject.document->parts.size(),
+                                     std::format("{} part(s), {} triangle(s), {} texture(s), radius {:.3f} m", state.subject.parts,
                                                  state.subject.triangles, state.subject.textures, state.subject.radius) :
                                      std::string("no model yet");
     const std::string      catalog = CatalogLine(state);
@@ -1373,10 +1372,6 @@ auto main(int argc, char* argv[]) -> int {
     }
 #endif
 
-    // An imported model holds GPU resources core cannot recreate, so the importer
-    // subscribes its own device-lost rebuild. Once, next to the first import (see
-    // GLTF::InstallDeviceLostHandler).
-
     ZHLN::Animation::Context animCtx {};
 
     SampleState state;
@@ -1395,12 +1390,6 @@ auto main(int argc, char* argv[]) -> int {
     // The turntable owns the camera. The freecam layer is loaded by name and this
     // sample never loads it, so nothing else writes the camera's transform; the
     // empty `if` that used to sit here detached a layer that was never attached.
-
-    // A new VkDevice leaves every primitive this sample built behind with the old
-    // one. The model rebuilds itself through the importer's subscription; the
-    // studio and the settings are this callback's job.
-    uint64_t lostToken = 0;
-    if (auto t = engine->Graphics()->AddDeviceLostCallback(+[](void* u) noexcept { static_cast<SampleState*>(u)->rebuildDue = true; }, &state); t.HasValue()) { lostToken = t.Value(); }
 
     // Settings first, so the backdrop and the grade are already right while the
     // download runs; the subject-relative fields are written again, with the
@@ -1462,16 +1451,6 @@ auto main(int argc, char* argv[]) -> int {
         UpdateShadowExtent(*engine, state.orbit.distance, state.orbit.maxDistance, state.subject.radius);
         ApplyOrbit(*engine, state.orbit, state.subject);
 
-        if (state.rebuildDue) {
-            state.rebuildDue = false;
-            if (state.subject.loaded && state.subject.document) {
-                (void)ZHLN::GLTF::RebuildGPUResources(*engine, *state.subject.document, state.subject.asset);
-                RebuildLook(*engine, state);
-            } else {
-                state.settings = MakeStudioSettings(state.subject.radius, state.rayTraced);
-                ApplyGraphicsSettings(*engine, state.settings);
-            }
-        }
         ZHLN::Animation::Step(*engine, animCtx, state.dt);
         if (!engineConfig.headless) {
             state.hostUI->BeginFrame();
@@ -1495,7 +1474,6 @@ auto main(int argc, char* argv[]) -> int {
     // below, asks them to retire and joins them. A transfer already inside
     // libcurl runs to its own timeout, which is the one thing that can delay
     // shutdown either way.
-    engine->Graphics()->RemoveDeviceLostCallback(lostToken);
     ClearSubject(*engine, state.subject);
     state.catalog.worker.request_stop();
     if (state.catalog.worker.joinable()) {

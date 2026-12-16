@@ -142,7 +142,6 @@ auto Session::RefreshPrimitives(IEngine& engine) -> std::expected<void, SessionF
     auto* cache = cacheRef.Get();
     if (cache == nullptr)
         return std::unexpected(SessionFailure::Of(SessionError::InvalidArgument));
-    (void)cache->SyncDevice();
     std::erase_if(_materials, [&](const auto& entry) {
         return !entities.IsAlive(Entity::Unpack(entry.first)) || entities.Get<Components::PendingDestroy>(Entity::Unpack(entry.first));
     });

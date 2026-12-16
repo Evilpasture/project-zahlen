@@ -148,7 +148,7 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
             return std::unexpected(SceneError::PrefabNotFound);
         const COM::StringView sourceView(entity.source);
         const auto            existing = assets->DescribePrefab(assets->PrefabHash(sourceView));
-        if (existing.HasValue() && existing.Value().gpuResourcesReady)
+        if (existing.HasValue())
             continue;
         if (importers == nullptr)
             return std::unexpected(SceneError::PrefabNotFound);
@@ -172,7 +172,7 @@ auto StampSource(IEntities& entities, ZHLN::Entity entity, const Entity& descrip
         if (!loaded.HasValue())
             return std::unexpected(SceneError::PrefabNotFound);
         const auto loadedInfo = assets->DescribePrefab(loaded.Value());
-        if (!loadedInfo.HasValue() || !loadedInfo.Value().gpuResourcesReady)
+        if (!loadedInfo.HasValue())
             return std::unexpected(SceneError::PrefabNotFound);
     }
     return {};
@@ -535,7 +535,7 @@ auto Validate(const IAssetLibrary* assets, const Document& description) -> std::
             if (assets == nullptr || entity.source.empty())
                 return std::unexpected(SceneError::PrefabNotFound);
             const auto info = assets->DescribePrefab(assets->PrefabHash(COM::StringView(entity.source)));
-            if (!info.HasValue() || !info.Value().gpuResourcesReady)
+            if (!info.HasValue())
                 return std::unexpected(SceneError::PrefabNotFound);
         }
     }

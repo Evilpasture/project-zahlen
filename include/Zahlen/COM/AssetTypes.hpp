@@ -160,7 +160,6 @@ struct PrefabPartGPUInfo {
 };
 struct PrefabGPUReplacementInfo {
     uint64_t hash = 0;
-    uint64_t deviceGeneration = 0;
     uint64_t expectedRevision = 0;
     COM::Span<const PrefabPartGPUInfo> parts {};
 };

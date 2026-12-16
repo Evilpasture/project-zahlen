@@ -80,22 +80,18 @@ struct IGraphicsDevice : COM::IObject {
     [[nodiscard]] virtual uint32_t           FrameIndex() const noexcept = 0;
     [[nodiscard]] virtual GraphicsDeviceInfo GetDeviceInfo() const noexcept = 0;
 
-    // Monotonic device identity. It changes whenever the renderer/device is
-    // recreated; GPU resource owners compare it against the generation their
-    // handles were created on before issuing destruction calls.
+    // Monotonic diagnostic counter incremented whenever the underlying renderer
+    // or device is recreated. Live GPU resource IDs (BufferID, TextureID,
+    // MaterialID), morph delta and joint palette offsets, graphics settings,
+    // custom viewport, and environment radiance stay valid across resets, so
+    // callers do not need to poll this to manage or destroy resources.
     [[nodiscard]] virtual uint64_t DeviceGeneration() const noexcept = 0;
 
     // Explicit, synchronous renderer recreation between frames (also useful
-    // for controlled resets). CPU scene state survives. Resource owners must
-    // poll DeviceGeneration and re-upload before using stale GPU handles.
+    // for controlled resets). CPU scene state and live virtualized GPU
+    // resources survive under the same IDs automatically; offscreen render
+    // textures keep their TextureID with cleared pixels until redrawn.
     virtual COM::Result<void> RecreateGraphicsDevice() noexcept = 0;
-
-    // Registration tokens belong to this device. Null callbacks are rejected;
-    // unknown/zero tokens are inert on removal. Callbacks run on the recovery
-    // caller's thread. Registrations added during notification wait until the
-    // next recovery; removals take effect before any later callback runs.
-    virtual COM::Result<uint64_t> AddDeviceLostCallback(void (*callback)(void*), void* userdata) noexcept = 0;
-    virtual void                  RemoveDeviceLostCallback(uint64_t token) noexcept                       = 0;
 
     // Keyed pipeline settings wire seam. Callers use inline ApplySettings /
     // Settings / PatchSettings over reflected C++ structs without freezing
@@ -125,13 +121,11 @@ struct IGraphicsDevice : COM::IObject {
     virtual COM::Result<void>              UpdateBuffer(BufferID handle, COM::Span<const std::byte> data) noexcept = 0;
 
     // Supported chain: Texture2DCreateInfo (RGBA8_SRGB, RGBA8_UNorm, RGBA16F,
-    // RGBA32F). CreateTexture allocates a fresh unique TextureID; RegisterTexture
-    // uploads or replaces pixel data behind an explicit non-system TextureID so
-    // caches (such as ITextureCache) preserve logical IDs across device resets.
-    // Callers normally use the inline contiguous_range or struct bridges below.
+    // RGBA32F). CreateTexture allocates a fresh unique TextureID that remains
+    // valid across device recreation. Callers normally use the inline
+    // contiguous_range or struct bridges below.
     [[nodiscard]] virtual COM::Result<TextureID> CreateTexture(const COM::ChainInNode* chain) noexcept = 0;
-    virtual COM::Result<void>                    RegisterTexture(TextureID id, const COM::ChainInNode* chain) noexcept = 0;
-    virtual void                                 UnloadTexture(TextureID handle) noexcept = 0;
+    virtual void                                 UnloadTexture(TextureID handle) noexcept              = 0;
 
     // Material lifecycle: builds and stores GPU pipelines behind an opaque
     // MaterialID. CreateMaterial allocates a fresh unique MaterialID from any
@@ -287,10 +281,6 @@ struct IGraphicsDevice : COM::IObject {
 
     [[nodiscard]] auto CreateTexture(const Texture2DCreateInfo& info) noexcept -> COM::Result<TextureID> {
         return CreateTexture(COM::InChain(info));
-    }
-
-    [[nodiscard]] auto RegisterTexture(TextureID id, const Texture2DCreateInfo& info) noexcept -> COM::Result<void> {
-        return RegisterTexture(id, COM::InChain(info));
     }
 
     template <std::ranges::contiguous_range R>

@@ -95,11 +95,10 @@ struct Acquired {
 
 // One-step cached stream-mesh entity spawn: spawns Transform + WorldTransform
 // and atomically binds the caller-keyed stream mesh, material, MeshComponent,
-// and PBRComponent. Set `retainCpuForRecovery` to keep CPU stream bytes for
-// automatic re-upload across graphics device loss. Returns Entity {} on failure.
+// and PBRComponent. Returns Entity {} on failure.
 [[nodiscard]] inline auto SpawnStreamMesh(
     IEngine& engine, ISceneResourceCache& cache,
-    CachedMeshID contentKey, const MeshStreams& streams, bool retainCpuForRecovery = false,
+    CachedMeshID contentKey, const MeshStreams& streams,
     const Physics::Pose& pose = {}, const MaterialConfig& material = MaterialConfig::Basic(),
     DrawFlags flags = DrawFlags::None
 ) -> Entity {
@@ -114,7 +113,7 @@ struct Acquired {
         Components::WorldTransformComponent {.world = matrix, .previous = matrix}
     );
     if (entity == Entity {}) return {};
-    if (!cache.BindStreamMesh(entity, contentKey, streams, retainCpuForRecovery, material, flags).HasValue()) {
+    if (!cache.BindStreamMesh(entity, contentKey, streams, material, flags).HasValue()) {
         entities->Despawn(entity);
         return {};
     }
@@ -128,14 +127,14 @@ template <Physics::StaticShape S>
 [[nodiscard]] inline auto SpawnStreamMesh(
     IEngine& engine, ISceneResourceCache& cache,
     CachedMeshID contentKey, const MeshStreams& streams, const S& collider,
-    bool retainCpuForRecovery = false, const Physics::Pose& pose = {},
+    const Physics::Pose& pose = {},
     const MaterialConfig& material = MaterialConfig::Basic(), DrawFlags flags = DrawFlags::None
 ) -> Entity {
     auto* entities = engine.Entities();
     auto* sim      = engine.Simulation();
     if (entities == nullptr || sim == nullptr) return {};
     const Entity entity = SpawnStreamMesh(
-        engine, cache, contentKey, streams, retainCpuForRecovery, pose, material, flags
+        engine, cache, contentKey, streams, pose, material, flags
     );
     if (entity == Entity {}) return {};
     const auto body = sim->CreateStaticBody(collider, pose);

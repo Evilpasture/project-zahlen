@@ -11,20 +11,18 @@
 //
 // Semantics:
 //   * Acquire* requires a non-empty `name`. Identical {name, format, extent,
-//     generateMips, pixel content} on the active device generation increments
-//     the existing entry's refcount and returns its TextureID without uploading.
+//     generateMips, pixel content} increments the existing entry's refcount
+//     and returns its TextureID without uploading.
 //   * Re-acquiring an existing `name` with different content, extent, format,
 //     or mip flag uploads a new anonymous TextureID first (leaving the previous
 //     entry untouched if validation or upload fails), replaces the name mapping,
 //     and retires the old TextureID until all existing holders ReleaseTexture() it.
 //   * Every successful Acquire* or RetainTexture() must be balanced by
-//     ReleaseTexture(). When an entry's refcount drops to zero on the active
-//     device generation, IGraphicsDevice::UnloadTexture() is invoked automatically.
-//   * Every TextureID handed out by Acquire* is virtualized across graphics
-//     device recreation: the cache retains CPU source bytes and automatically
-//     re-uploads every live TextureID under its exact same ID via
-//     IGraphicsDevice::RegisterTexture() when the device resets. Callers never
-//     need DeviceGeneration() or AddDeviceLostCallback for cached textures.
+//     ReleaseTexture(). When an entry's refcount drops to zero,
+//     IGraphicsDevice::UnloadTexture() is invoked automatically.
+//   * TextureIDs returned by IGraphicsDevice are virtualized across graphics
+//     device recreation by the renderer itself, so cached IDs remain valid
+//     across resets without duplicate pixel storage or caller sync hooks.
 
 #include <Zahlen/COM/GraphicsTypes.hpp>
 #include <Zahlen/COM/Types.hpp>
@@ -41,8 +39,7 @@ namespace ZHLN {
 
 struct ITextureCache : COM::IObject {
     // Supported chain: Texture2DCreateInfo (RGBA8_SRGB, RGBA8_UNorm, RGBA16F,
-    // RGBA32F). Deduplicates by {name, format, extent, mips, pixelHash} on the
-    // active device generation.
+    // RGBA32F). Deduplicates by {name, format, extent, mips, pixelHash}.
     [[nodiscard]] virtual COM::Result<TextureID> AcquireTexture(COM::StringView name, const COM::ChainInNode* chain) noexcept = 0;
 
     virtual bool RetainTexture(TextureID id) noexcept  = 0;
@@ -50,7 +47,6 @@ struct ITextureCache : COM::IObject {
 
     [[nodiscard]] virtual COM::Result<TextureID> Find(COM::StringView name) const noexcept = 0;
 
-    virtual void SyncDevice() noexcept = 0;
     virtual void ClearCache() noexcept = 0;
 
     [[nodiscard]] virtual uint32_t CachedCount() const noexcept            = 0;

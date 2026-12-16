@@ -263,27 +263,6 @@ Result<TextureID> EngineCOM::CreateTexture(const ChainInNode* chain) noexcept {
     return *texRes;
 }
 
-Result<void> EngineCOM::RegisterTexture(TextureID id, const ChainInNode* chain) noexcept {
-    if (!id.IsValid() || id <= SystemTextures::FlatNormal) return Error::InvalidArgument;
-    const auto info = ReadNode<Texture2DCreateInfo>(chain);
-    if (!info.HasValue()) return ToComError(info.Error());
-    const auto& tex = info.Value();
-    if (!Valid(tex.pixels)) return Error::NullArgument;
-    if (tex.mips != MipMode::Generate && tex.mips != MipMode::Single) {
-        return Error::InvalidArgument;
-    }
-    const size_t   bpp    = BytesPerPixel(tex.format);
-    const uint64_t texels = uint64_t(tex.extent.width) * tex.extent.height;
-    if (bpp == 0u || texels == 0u || texels > SIZE_MAX / bpp || tex.pixels.size != static_cast<size_t>(texels) * bpp) {
-        return Error::InvalidArgument;
-    }
-    auto texRes = Device().RegisterTexture(
-        id, tex.extent, std::span<const std::byte>(tex.pixels), tex.format, tex.mips
-    );
-    if (!texRes) return ToComError(texRes.error());
-    return Success;
-}
-
 void EngineCOM::UnloadTexture(TextureID handle) noexcept {
     Device().UnloadTexture(handle);
 }

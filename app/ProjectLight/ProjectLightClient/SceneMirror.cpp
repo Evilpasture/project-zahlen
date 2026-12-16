@@ -650,7 +650,6 @@ void SceneMirror::SyncSceneEntities(IEngine& engine, SceneMirrorState& state) {
     }
     auto cacheRef = engine.Services()->Query<ISceneResourceCache>();
     auto* cache = cacheRef.Get();
-    if (cache != nullptr) (void)cache->SyncDevice();
     for (auto& [uid, object]: state.objects) {
         (void)uid;
         if (object.removalPending) continue;
