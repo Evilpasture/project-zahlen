@@ -27,6 +27,8 @@ add_subdirectory(FreeCam)
 add_subdirectory(CharacterController)
 add_subdirectory(Camera)
 add_subdirectory(Animation)
+add_subdirectory(Terrain)
+add_subdirectory(VFX)
 
 add_subdirectory(net)
 

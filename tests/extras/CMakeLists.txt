@@ -418,6 +418,13 @@ target_link_libraries(Extras_GLTFAssets PRIVATE zahlen_gltf_assets zahlen_test_s
 target_compile_definitions(Extras_GLTFAssets PRIVATE ZHLN_TEST_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 zahlen_register_extras_test(Extras_GLTFAssets POOL gpu TIMEOUT 180 LABELS GPU Extras)
 
+if(TARGET zahlen_terrain AND TARGET zahlen_vfx)
+    zahlen_add_extras_group(Extras_TerrainAndVFX
+        ${PROJECT_SOURCE_DIR}/tests/TestsMain.cpp TestTerrainAndVFX.cpp)
+    target_link_libraries(Extras_TerrainAndVFX PRIVATE zahlen_terrain zahlen_vfx zahlen_test_support zahlen_signal zahlen_command_line)
+    zahlen_register_extras_test(Extras_TerrainAndVFX POOL gpu TIMEOUT 180 LABELS GPU Extras)
+endif()
+
 
 # Host wrappers (camera, fallback scene, console, editor, benchmark, runtime
 # controls, character controller) are policy, not public contract: they wrap

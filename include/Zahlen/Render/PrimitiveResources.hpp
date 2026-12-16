@@ -16,6 +16,7 @@
 #include <Zahlen/Render/GeometryPrimitives.hpp>
 
 #include <cmath>
+#include <type_traits>
 
 namespace ZHLN::PrimitiveResources {
 
@@ -91,6 +92,126 @@ struct Acquired {
         return {};
     }
     return entity;
+}
+
+// One-step cached primitive entity spawn with an optional physics body
+// (Static, Dynamic, Kinematic, or Sensor) and collision filter. Accepts
+// explicit IEntities / ISimulation handles so callers without an IEngine
+// pointer share the same path. Rolls back entity, cache leases, and physics
+// body on failure, returning Entity {}.
+[[nodiscard]] inline auto Spawn(
+    IEntities& entities, ISimulation* simulation, ISceneResourceCache& cache,
+    const PrimitiveRecipe& recipe, const Physics::Pose& pose,
+    const MaterialConfig& material, SpawnBody body,
+    const Physics::DynamicMotion& motion = {}, DrawFlags flags = DrawFlags::None,
+    bool buildBLAS = false, const Physics::CollisionFilter& filter = {}
+) -> Entity {
+    if (body != SpawnBody::None && simulation == nullptr) return {};
+    PrimitiveRecipe effectiveRecipe = recipe;
+    effectiveRecipe.buildBLAS       = effectiveRecipe.buildBLAS || buildBLAS;
+    const Components::TransformComponent transform {
+        .position = pose.position.Cast<float>(), .rotation = pose.rotation, .scale = pose.scale
+    };
+    const auto   matrix = transform.GetLocalMatrix();
+    const Entity entity = entities.Spawn(
+        transform,
+        Components::WorldTransformComponent {.world = matrix, .previous = matrix}
+    );
+    if (entity == Entity {}) return {};
+    if (!cache.BindPrimitive(entity, effectiveRecipe, material, flags).HasValue()) {
+        entities.Despawn(entity);
+        return {};
+    }
+    if (body == SpawnBody::None) return entity;
+
+    const auto attachBody = [&](const auto& shape) -> bool {
+        if (body == SpawnBody::Static) {
+            const auto created = simulation->CreateStaticBody(shape, pose, filter);
+            if (!created.HasValue()) return false;
+            if (entities.Attach(entity, Components::StaticBodyComponent {.bodyID = created.Value()}) == nullptr) {
+                simulation->DestroyBody(created.Value());
+                return false;
+            }
+            return true;
+        }
+        if (body == SpawnBody::Sensor) {
+            const auto created = simulation->CreateStaticBody(shape, pose, Physics::Sensor {}, filter);
+            if (!created.HasValue()) return false;
+            if (entities.Attach(entity, Components::StaticBodyComponent {.bodyID = created.Value()}) == nullptr) {
+                simulation->DestroyBody(created.Value());
+                return false;
+            }
+            return true;
+        }
+        if (body == SpawnBody::Dynamic) {
+            if constexpr (Physics::DynamicShape<decltype(shape)>) {
+                const auto created = simulation->CreateDynamicBody(shape, pose, motion, filter);
+                if (!created.HasValue()) return false;
+                if (entities.Attach(entity, Components::DynamicBodyComponent {.bodyID = created.Value()}) == nullptr) {
+                    simulation->DestroyBody(created.Value());
+                    return false;
+                }
+                return true;
+            } else {
+                return false;
+            }
+        }
+        if (body == SpawnBody::Kinematic) {
+            if constexpr (Physics::DynamicShape<decltype(shape)>) {
+                const auto created = simulation->CreateKinematicBody(shape, pose, filter);
+                if (!created.HasValue()) return false;
+                if (entities.Attach(entity, Components::KinematicBodyComponent {.bodyID = created.Value()}) == nullptr) {
+                    simulation->DestroyBody(created.Value());
+                    return false;
+                }
+                return true;
+            } else {
+                return false;
+            }
+        }
+        return false;
+    };
+
+    bool bodyCreated = false;
+    switch (effectiveRecipe.kind) {
+        case PrimitiveKind::Box:
+            bodyCreated = attachBody(Physics::Box {effectiveRecipe.halfExtents});
+            break;
+        case PrimitiveKind::Plane:
+            bodyCreated = attachBody(Physics::Plane {});
+            break;
+        case PrimitiveKind::Sphere:
+            bodyCreated = attachBody(Physics::Sphere {effectiveRecipe.radius});
+            break;
+        case PrimitiveKind::Cylinder:
+            bodyCreated = attachBody(Physics::Cylinder {.halfHeight = effectiveRecipe.height * 0.5f, .radius = effectiveRecipe.radius});
+            break;
+        case PrimitiveKind::Cone:
+            bodyCreated = attachBody(Physics::Cylinder {.halfHeight = effectiveRecipe.height * 0.5f, .radius = effectiveRecipe.radius * 0.5f});
+            break;
+        case PrimitiveKind::Tetrahedron:
+            bodyCreated = false;
+            break;
+    }
+    if (!bodyCreated) {
+        entities.Despawn(entity);
+        return {};
+    }
+    return entity;
+}
+
+// One-step cached primitive entity spawn with an optional physics body through
+// IEngine. Rolls back all resources on failure and returns Entity {}.
+[[nodiscard]] inline auto Spawn(
+    IEngine& engine, ISceneResourceCache& cache,
+    const PrimitiveRecipe& recipe, const Physics::Pose& pose,
+    const MaterialConfig& material, SpawnBody body,
+    const Physics::DynamicMotion& motion = {}, DrawFlags flags = DrawFlags::None,
+    bool buildBLAS = false, const Physics::CollisionFilter& filter = {}
+) -> Entity {
+    auto* entities = engine.Entities();
+    if (entities == nullptr) return {};
+    return Spawn(*entities, engine.Simulation(), cache, recipe, pose, material, body, motion, flags, buildBLAS, filter);
 }
 
 // One-step cached stream-mesh entity spawn: spawns Transform + WorldTransform

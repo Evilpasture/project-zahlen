@@ -28,14 +28,16 @@ callback.
 
 1. Generate the tile heightfield and mesh streams on the CPU
    (`Generate(TerrainTileConfig)`).
-2. Submit the streams to `ISceneResourceCache::AcquireStreams(contentKey, streams, /*retainCpuForRecovery=*/true)`
-   and acquire the tile material via `ISceneResourceCache::AcquireMaterial(...)`.
+2. Submit the streams to `ISceneResourceCache::AcquireStreams(contentKey, streams)`
+   and acquire the tile material via `ISceneResourceCache::AcquireMaterial(...)`
+   (or call `PrimitiveResources::SpawnStreamMesh(...)`).
 3. Bind both leases to the tile entity via `ISceneResourceCache::BindEntity(...)`
-   (or a one-shot helper) and attach `MeshComponent`, `PBRComponent`, and
-   `StaticBodyComponent` (created from `Physics::HeightField`).
-4. Device-loss re-upload and `Despawn()` / `ClearScene()` teardown are handled
-   automatically by `ISceneResourceCache` and `ISimulation` with zero custom
-   hooks in `Terrain`.
+   and attach `MeshComponent`, `PBRComponent`, and `StaticBodyComponent`
+   (created from `Physics::HeightField`).
+4. GPU handles (`BufferID` and `MaterialID`) are virtualized across device
+   recreation by the renderer, and `Despawn()` / `ClearScene()` teardown is
+   handled automatically by `ISceneResourceCache` and `ISimulation` with zero
+   custom hooks in `Terrain`.
 
 ### B. State Representation (Pure ECS)
 

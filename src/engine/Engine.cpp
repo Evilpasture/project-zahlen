@@ -503,6 +503,7 @@ void Engine::ProcessPendingDestroy() {
 void Engine::ReleaseSceneContents() {
     SceneCleanupSystem::ClearAll(*this, Registry());
     _impl->poseUploads.Clear();
+    _impl->sceneData.Clear();
     // Queued destroys and any surviving bodies retain their own shapes.
     Physics().ClearMeshShapeCache();
     ClearVisibilityLists();
@@ -703,7 +704,10 @@ auto Engine::FinishFrame() -> std::expected<void, ErrorCode> {
     _impl->frameStage = Stage::Rendering;
     auto& bus         = _impl->world->GetEventBus();
     bus.SetSwapBlocked(true);
-    ZHLN::defer unlockSwap([&]() noexcept { bus.SetSwapBlocked(false); });
+    ZHLN::defer unlockSwap([&]() noexcept {
+        _impl->sceneData.Clear();
+        bus.SetSwapBlocked(false);
+    });
     auto& ctx         = _impl->activeFrameContext;
     const auto executed =
         ExecuteFrameRange(*this, _impl->activeFramePlan, _impl->frameBoundary, _impl->activeFramePlan.Count(), _impl->activeFrameDt, ctx);
@@ -719,6 +723,7 @@ auto Engine::CancelFrame() -> std::expected<void, ErrorCode> {
     // Simulation is consumed, but no image will be presented. Preserve the
     // last presented transform/camera history for the next rendered frame.
     _impl->poseUploads.Clear(); // consumed simulation must not retain unpublished palettes
+    _impl->sceneData.Clear();
     _impl->frameStage = Stage::Idle;
     ++_impl->frameCounter;
     return {};
