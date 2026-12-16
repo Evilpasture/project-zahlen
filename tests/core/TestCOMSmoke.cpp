@@ -167,13 +167,14 @@ struct COMSmokeSuite {
             auto& engine = **created;
             auto& graphics = *engine.Graphics();
 
-            ZHLN::Test::ExpectTrue(graphics.DeviceGeneration() > 0u);
+            const uint64_t generation = graphics.DeviceGeneration();
             const auto material = graphics.CreateMaterial(ZHLN::MaterialConfig::Basic());
             if (!ZHLN::Test::ExpectTrue(material.HasValue())) {
                 return {};
             }
             graphics.UnregisterMaterial(material.Value());
             ZHLN::Test::ExpectTrue(!graphics.GetMaterial(material.Value()).HasValue());
+            ZHLN::Test::ExpectEq(graphics.DeviceGeneration(), generation);
             ZHLN::Test::ExpectFalse(engine.Audio()->CreateVoice({}, ZHLN::Audio::Voice {}).HasValue());
             return {};
         }

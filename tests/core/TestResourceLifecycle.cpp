@@ -34,7 +34,7 @@ namespace {
 } // namespace
 
 void test_lifespan_fades_light_despawns_and_releases_cache_leases() {
-    auto created = Scene::CreateHeadlessEngine("Phase12 lifecycle: lifespan");
+    auto created = Scene::CreateHeadlessEngine("Resource lifecycle: lifespan");
     if (!created.has_value()) {
         Expect(created.has_value());
         return;
@@ -99,7 +99,7 @@ void test_lifespan_fades_light_despawns_and_releases_cache_leases() {
 }
 
 void test_primitive_spawn_body_and_decal_helpers() {
-    auto created = Scene::CreateHeadlessEngine("Phase12 lifecycle: spawn helpers");
+    auto created = Scene::CreateHeadlessEngine("Resource lifecycle: spawn helpers");
     if (!created.has_value()) {
         Expect(created.has_value());
         return;
@@ -180,7 +180,7 @@ void test_primitive_spawn_body_and_decal_helpers() {
 }
 
 void test_debug_draw_ribbon_and_caches() {
-    auto created = Scene::CreateHeadlessEngine("Phase12 lifecycle: debug draw and caches");
+    auto created = Scene::CreateHeadlessEngine("Resource lifecycle: debug draw and caches");
     if (!created.has_value()) {
         Expect(created.has_value());
         return;
@@ -227,7 +227,7 @@ void test_debug_draw_ribbon_and_caches() {
         255, 0, 0, 255, 0, 255, 0, 255,
         0, 0, 255, 255, 255, 255, 255, 255,
     };
-    constexpr std::string_view kName = "test/phase12_dedup_tex";
+    constexpr std::string_view kName = "test/resource_lifecycle_dedup_tex";
     Expect(!texCache->Find(COM::StringView(kName)).HasValue());
 
     const auto first = texCache->AcquireTexture(COM::StringView(kName), extent, pixels, TextureFormat::RGBA8_SRGB, MipMode::Single);
@@ -251,7 +251,7 @@ void test_debug_draw_ribbon_and_caches() {
 }
 
 void test_virtualized_handles_survive_device_recreation() {
-    auto created = Scene::CreateHeadlessEngine("Phase12 lifecycle: device reset");
+    auto created = Scene::CreateHeadlessEngine("Resource lifecycle: device reset");
     if (!created.has_value()) {
         Expect(created.has_value());
         return;
@@ -291,7 +291,7 @@ void test_virtualized_handles_survive_device_recreation() {
         255, 255, 255, 255, 255, 255, 255, 255,
         255, 255, 255, 255, 255, 255, 255, 255,
     };
-    const auto tex = texCache->AcquireTexture(COM::StringView("test/phase12_reset_tex"), extent, white, TextureFormat::RGBA8_SRGB, MipMode::Single);
+    const auto tex = texCache->AcquireTexture(COM::StringView("test/resource_lifecycle_reset_tex"), extent, white, TextureFormat::RGBA8_SRGB, MipMode::Single);
     Expect(tex.HasValue());
 
     const uint64_t genBefore = graphics->DeviceGeneration();
@@ -308,7 +308,7 @@ void test_virtualized_handles_survive_device_recreation() {
     }
     if (tex.HasValue()) {
         Expect(texCache->RefCountOf(tex.Value())) == 1u;
-        const auto found = texCache->Find(COM::StringView("test/phase12_reset_tex"));
+        const auto found = texCache->Find(COM::StringView("test/resource_lifecycle_reset_tex"));
         Expect(found.HasValue());
         if (found.HasValue()) Expect(found.Value() == tex.Value());
     }

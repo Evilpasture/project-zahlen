@@ -49,14 +49,14 @@ struct AudioTestSuite {
                 .duration = 0.05f,
             });
 
-            // Empty data fails cleanly without crashing; mutators on invalid voice are safe no-ops.
+            // Empty data fails with InvalidArgument; mutators on invalid voice are safe no-ops.
             const auto missingRes = audio.CreateVoice(
                 ZHLN::COM::Span<const uint8_t> {},
                 ZHLN::Audio::Voice {.spatialized = true, .looping = false, .volume = 0.5f}
             );
-            ZHLN::Test::ExpectTrue(missingRes.HasValue());
-            const ZHLN::VoiceID missing = missingRes.ValueOr(ZHLN::VoiceID {});
-            ZHLN::Test::ExpectEq(missing, ZHLN::VoiceID {});
+            ZHLN::Test::ExpectFalse(missingRes.HasValue());
+            ZHLN::Test::ExpectTrue(missingRes.Error() == ZHLN::COM::Error::InvalidArgument);
+            const ZHLN::VoiceID missing {};
             ZHLN::Test::ExpectFalse(audio.IsVoiceValid(ZHLN::VoiceID {}));
             audio.PlayVoice(missing);
             audio.SetVoiceVolume(missing, 0.3f);

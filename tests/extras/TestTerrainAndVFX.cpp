@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Contract tests for Phase 12 extensions/Terrain and extensions/VFX:
+// Contract tests for extensions/Terrain and extensions/VFX:
 //   - TerrainGeometry validation, bilinear sampling, and content hashing.
 //   - Terrain::SpawnTerrainTile deduplication, HeightField raycast, and teardown.
 //   - VFX::SpawnLightningBolt + StepLightning ribbon submission and expiry.
@@ -131,7 +131,7 @@ void test_terrain_geometry_validation_and_sampling() {
 }
 
 void test_terrain_spawn_dedup_raycast_and_teardown() {
-    auto created = Scene::CreateHeadlessEngine("Phase12 terrain: spawn");
+    auto created = Scene::CreateHeadlessEngine("Terrain: spawn");
     if (!created.has_value()) {
         Expect(created.has_value());
         return;
@@ -208,7 +208,7 @@ void test_terrain_spawn_dedup_raycast_and_teardown() {
 }
 
 void test_lightning_spawn_ribbons_and_expiry() {
-    auto created = Scene::CreateHeadlessEngine("Phase12 vfx: lightning");
+    auto created = Scene::CreateHeadlessEngine("VFX: lightning");
     if (!created.has_value()) {
         Expect(created.has_value());
         return;
@@ -281,7 +281,7 @@ void test_lightning_spawn_ribbons_and_expiry() {
 }
 
 void test_explosion_decomposition_refcounts_and_auto_despawn() {
-    auto created = Scene::CreateHeadlessEngine("Phase12 vfx: explosion");
+    auto created = Scene::CreateHeadlessEngine("VFX: explosion");
     if (!created.has_value()) {
         Expect(created.has_value());
         return;
@@ -375,7 +375,7 @@ void test_explosion_decomposition_refcounts_and_auto_despawn() {
 }
 
 void test_combat_fx_bullet_impact_and_tracer() {
-    auto created = Scene::CreateHeadlessEngine("Phase12 vfx: combat fx");
+    auto created = Scene::CreateHeadlessEngine("VFX: combat fx");
     if (!created.has_value()) {
         Expect(created.has_value());
         return;
