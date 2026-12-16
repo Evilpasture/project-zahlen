@@ -55,6 +55,10 @@ string(SHA256 ZHLN_TOOLCHAIN_ABI
 
 set(ZHLN_TOOLCHAIN_METADATA_DIR "${CMAKE_CURRENT_BINARY_DIR}/toolchain")
 file(MAKE_DIRECTORY "${ZHLN_TOOLCHAIN_METADATA_DIR}")
+# Recreate manifests/ on every configure so packaging scripts that scan it
+# never pick up stale descriptors for removed or disabled components.
+file(REMOVE_RECURSE "${ZHLN_TOOLCHAIN_METADATA_DIR}/manifests")
+file(MAKE_DIRECTORY "${ZHLN_TOOLCHAIN_METADATA_DIR}/manifests")
 
 # Shipped inside every package; commit and compiler_version stay recorded as
 # provenance metadata without locking the ABI hash or package id.
