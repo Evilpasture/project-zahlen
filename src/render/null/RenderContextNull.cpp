@@ -109,11 +109,21 @@ struct RenderContext::Impl {
 RenderContext::RenderContext(PrivateToken, std::unique_ptr<Impl> impl) noexcept: _impl(std::move(impl)) {
 }
 
+void RenderContext::MarkDeviceLost() noexcept {
+    _deviceLost.store(true, std::memory_order_release);
+}
+
+void RenderContext::NoteError(const ErrorCode code) noexcept {
+    if (_deviceLostPolicy == DeviceLostPolicy::Terminate && code == FrameResult::DeviceLost) {
+        MarkDeviceLost();
+    }
+}
+
 RenderContext::~RenderContext() {
     Destroy();
 }
 
-void RenderContext::ReleaseDevice() noexcept {
+void RenderContext::ReleaseDevice(bool /*drainDevice*/) noexcept {
     // There is no device to release, and the state this backend owns is a handful of
     // containers plus a target reference -- so releasing it means emptying it in
     // place, not handing the implementation back. Dropping the implementation here
@@ -147,10 +157,13 @@ auto RenderContext::GetPipelineBinaryData() const noexcept -> std::vector<uint8_
     return {};
 }
 
-auto RenderContext::Create(PresentationTarget& target, const RendererConfig& /*cfg*/, const Extent2D requestedExtent) noexcept
+auto RenderContext::Create(PresentationTarget& target, const RendererConfig& cfg, const Extent2D requestedExtent) noexcept
     -> std::expected<std::unique_ptr<RenderContext>, ErrorCode> {
-    auto impl = std::make_unique<Impl>(target, requestedExtent);
-    return std::make_unique<RenderContext>(PrivateToken {}, std::move(impl));
+    auto impl                            = std::make_unique<Impl>(target, requestedExtent);
+    impl->virtualResources.retainBackups = (cfg.deviceLostPolicy == DeviceLostPolicy::Recover);
+    auto ctx                             = std::make_unique<RenderContext>(PrivateToken {}, std::move(impl));
+    ctx->_deviceLostPolicy               = cfg.deviceLostPolicy;
+    return ctx;
 }
 
 auto RenderContext::GetFramebufferSize() const -> std::optional<Extent2D> {
@@ -165,7 +178,10 @@ auto RenderContext::GetFramebufferSize() const -> std::optional<Extent2D> {
 }
 
 auto RenderContext::BeginFrame() noexcept -> FrameOutcome<FrameScope> {
-    if (!_impl) {
+    if (IsLost()) {
+        return std::unexpected(FrameResult::DeviceLost);
+    }
+    if (!_impl || _released) {
         return std::optional<FrameScope> {};
     }
     // No GPU ring to fence: retiring ranges are reusable immediately.
@@ -379,7 +395,10 @@ auto RenderContext::CreateMaterial(const MaterialBuildDesc& desc) -> std::expect
 }
 
 auto RenderContext::AcquireTarget(const PresentationTarget& target) noexcept -> FrameOutcome<FrameTarget> {
-    if (!_impl || target.WasClosed()) {
+    if (IsLost()) {
+        return std::unexpected(FrameResult::DeviceLost);
+    }
+    if (!_impl || _released || target.WasClosed()) {
         return std::optional<FrameTarget> {};
     }
     const Extent2D ext = target.GetFramebufferExtent();
@@ -494,6 +513,7 @@ auto RenderContext::ExtractVirtualResources() noexcept -> VirtualResourceState {
 }
 
 auto RenderContext::AdoptVirtualResources(VirtualResourceState state) noexcept -> std::expected<void, ErrorCode> {
+    state.retainBackups = (_deviceLostPolicy == DeviceLostPolicy::Recover);
     if (state.customViewport.has_value()) {
         _impl->viewport = *state.customViewport;
     }
@@ -537,7 +557,9 @@ auto RenderContext::AdoptVirtualResources(VirtualResourceState state) noexcept -
 
 auto RenderContext::AllocateMorphDeltas(std::span<const float> deltas) -> uint32_t {
     ZHLN::MutexGuard guard(_impl->virtualResources.mutex);
-    return _impl->virtualResources.morphDeltas.Allocate(deltas, std::numeric_limits<uint32_t>::max());
+    return _impl->virtualResources.morphDeltas.Allocate(
+        deltas, std::numeric_limits<uint32_t>::max(), _impl->virtualResources.retainBackups
+    );
 }
 
 void RenderContext::FreeMorphDeltas(uint32_t offset, uint32_t count) noexcept {
@@ -579,6 +601,7 @@ auto RenderContext::ProvokeDeviceLost() -> std::expected<void, ErrorCode> {
     // The null renderer has no device to lose, so it does not log: it hands back
     // the code the real renderer would produce, and the engine's recovery path
     // reports it exactly as it would in production.
+    NoteError(FrameResult::DeviceLost);
     return std::unexpected(FrameResult::DeviceLost);
 }
 
@@ -702,6 +725,12 @@ auto RenderContext::RenderUI(const UIView& /*view*/, UIDrawData /*uiData*/) noex
 }
 
 auto RenderContext::EndFrame() noexcept -> FrameOutcome<PresentSuboptimal> {
+    if (IsLost()) {
+        return std::unexpected(FrameResult::DeviceLost);
+    }
+    if (_impl == nullptr || _released) {
+        return std::optional<PresentSuboptimal> {};
+    }
     _impl->frameOpen = false;
     _impl->acquiredTargets.clear();
     ++_impl->frameIndex;

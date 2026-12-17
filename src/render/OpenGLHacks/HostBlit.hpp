@@ -20,6 +20,6 @@ namespace ZHLN::Renderer::HostBlit {
                            VkFormat format = VK_FORMAT_B8G8R8A8_SRGB,
                            VkImageLayout srcLayout = VK_IMAGE_LAYOUT_GENERAL) noexcept;
 
-void Shutdown() noexcept;
+void Shutdown(bool drainDevice = true) noexcept;
 
 }

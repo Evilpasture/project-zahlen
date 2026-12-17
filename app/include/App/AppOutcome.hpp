@@ -58,6 +58,7 @@ enum class AppError : uint8_t {
     CaptureReadFailed ZHLN_ANNOTATION(ZHLN::Description<"The captured frame could not be read back from the graphics device"> {}),
     CaptureWriteFailed ZHLN_ANNOTATION(ZHLN::Description<"The captured frame could not be written to the requested PNG"> {}),
     CaptureClosedEarly ZHLN_ANNOTATION(ZHLN::Description<"The window closed before the target capture frame"> {}),
+    DeviceLost         ZHLN_ANNOTATION(ZHLN::Description<"The graphics device was lost and recovery is disabled or failed"> {}),
 };
 
 // What an enum *is*, without a heap allocation and without knowing which enum it

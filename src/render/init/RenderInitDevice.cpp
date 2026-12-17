@@ -116,6 +116,20 @@ auto SelectPresentationMode(const PresentationTarget& target) noexcept -> Presen
 RenderContext::RenderContext(PrivateToken, std::unique_ptr<Impl> impl) noexcept: _impl(std::move(impl)) {
 }
 
+void RenderContext::MarkDeviceLost() noexcept {
+    _deviceLost.store(true, std::memory_order_release);
+    if (_impl != nullptr) {
+        _impl->deviceLost.store(true, std::memory_order_release);
+    }
+}
+
+void RenderContext::NoteError(const ErrorCode code) noexcept {
+    if (_deviceLostPolicy == DeviceLostPolicy::Terminate && IsDeviceLost(code)) {
+        MarkDeviceLost();
+        DumpDeviceFaultReport();
+    }
+}
+
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
@@ -125,8 +139,10 @@ auto RenderContext::Create(PresentationTarget& target, const RendererConfig& cfg
     -> std::expected<std::unique_ptr<RenderContext>, ErrorCode> {
     auto impl               = std::make_unique<Impl>(target);
 
-    impl->appName           = cfg.appName;
-    impl->enableMeshShading = cfg.enableMeshShading && (std::getenv("ZHLN_NO_MESH_SHADING") == nullptr);
+    impl->appName                        = cfg.appName;
+    impl->deviceLostPolicy               = cfg.deviceLostPolicy;
+    impl->virtualResources.retainBackups = (cfg.deviceLostPolicy == DeviceLostPolicy::Recover);
+    impl->enableMeshShading              = cfg.enableMeshShading && (std::getenv("ZHLN_NO_MESH_SHADING") == nullptr);
 
     const PresentationMode mode = SelectPresentationMode(target);
     impl->presentationMode      = mode;
@@ -259,39 +275,60 @@ auto RenderContext::Create(PresentationTarget& target, const RendererConfig& cfg
         })
         .and_then([&]() -> std::expected<void, ErrorCode> { return impl->InitSubsystems(cfg, width, height); })
         .transform([&]() -> std::unique_ptr<RenderContext> {
-            return std::make_unique<RenderContext>(PrivateToken {}, std::move(impl));
+            auto ctx               = std::make_unique<RenderContext>(PrivateToken {}, std::move(impl));
+            ctx->_deviceLostPolicy = cfg.deviceLostPolicy;
+            return ctx;
         });
 }
 
-void RenderContext::ReleaseDevice() noexcept {
+void RenderContext::ReleaseDevice(const bool drainDevice) noexcept {
     if (!_impl) {
+        _released = true;
         return;
     }
+    // Snapshot CPU-side metadata and settings before dropping _impl so GetInfo()
+    // and GetSettings() remain valid if recovery fails to construct a replacement
+    // and leaves this released RenderContext in place through shutdown.
+    const RenderInfo info    = GetInfo();
+    _cachedRendererName      = String64(info.rendererName);
+    _cachedGpuName           = String256(info.gpuName);
+    _cachedInfo              = info;
+    _cachedInfo.rendererName = std::string_view(_cachedRendererName);
+    _cachedInfo.gpuName      = std::string_view(_cachedGpuName);
+    _cachedSettings          = _impl->settings;
+    const bool shouldDrain   = drainDevice && !_deviceLost.load(std::memory_order_acquire);
     // Take ownership before touching anything. The move is the flag: a second call,
     // and the destructor's Destroy() after it, return above -- and it gives the
     // teardown a defined owner, so `impl` dies at the closing brace of this function
     // and ~Impl runs here, in order, instead of when the host's unique_ptr unwinds.
-    _released = true;
-    auto impl  = std::move(_impl);
+    _released            = true;
+    auto impl            = std::move(_impl);
+    impl->drainOnDestroy = shouldDrain;
 
     if (impl->ctx.Device() != VK_NULL_HANDLE) {
         impl->DestroyDestinations();
         if constexpr (isMac) {
             if (impl->presentationMode == PresentationMode::HostBlit) {
-                HostBlit::Shutdown();
+                HostBlit::Shutdown(shouldDrain);
             }
         }
     }
 } // ~Impl here: staging, caches, deletion queue, gpuDiagnostics.Shutdown()
 
 void RenderContext::DumpDeviceFaultReport() noexcept {
-    if (_impl) {
-        _impl->diagnostics.gpuDiagnostics.OnDeviceLost();
+    if (!_impl || _faultReported.test_and_set(std::memory_order_acq_rel)) {
+        return;
     }
+    _impl->diagnostics.gpuDiagnostics.OnDeviceLost();
 }
 
 void RenderContext::Destroy() noexcept {
     if (!_impl) {
+        _released = true;
+        return;
+    }
+    if (_deviceLost.load(std::memory_order_acquire)) {
+        ReleaseDevice(/*drainDevice=*/false);
         return;
     }
     if (_impl->ctx.Device() != VK_NULL_HANDLE) {
@@ -305,19 +342,20 @@ void RenderContext::Destroy() noexcept {
                 // the count means "a loss happened and the runtime recovered from
                 // it", and this is where one is found, not where one is handled.
                 kLog.Error("GPU device lost while destroying the renderer ({})", idle.error());
+                MarkDeviceLost();
                 DumpDeviceFaultReport();
             } else {
                 kLog.Error("Failed to wait for idle while destroying destinations ({})", idle.error());
             }
         }
     }
-    // The release is the same operation recovery uses; the difference is only that
-    // this path did not already know the device was gone.
-    ReleaseDevice();
+    // The entire device was either just drained above or just reported lost;
+    // release without redundant blocking ring/host-blit waits.
+    ReleaseDevice(/*drainDevice=*/false);
 }
 
 std::vector<uint8_t> RenderContext::GetPipelineBinaryData() const noexcept {
-    if (_impl) {
+    if (!IsInert()) {
         return _impl->pipelineBinaries.Serialize();
     }
     return {};

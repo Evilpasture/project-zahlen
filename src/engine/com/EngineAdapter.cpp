@@ -88,7 +88,10 @@ void EngineCOM::RequestClose() noexcept {
 
 Result<void> EngineCOM::Tick(float dt) noexcept {
     const auto outcome = m_engine->Tick(dt);
-    if (!outcome) return ToComError(outcome.error());
+    if (!outcome) {
+        if (outcome.error() == FrameResult::DeviceLost) return Error::DeviceLost;
+        return ToComError(outcome.error());
+    }
     return Success;
 }
 
@@ -105,6 +108,20 @@ uint64_t EngineCOM::CurrentFrame() const noexcept { return m_engine->GetCurrentF
 uint64_t EngineCOM::DeviceGeneration() const noexcept { return m_engine->DeviceGeneration(); }
 
 Result<void> EngineCOM::RecreateGraphicsDevice() noexcept {
+    if (m_engine->IsDeviceLost() || Device().IsLost()) {
+        LogTo<LogSeverity::Warning>(
+            m_logger.Get(), "Engine.Graphics",
+            "RecreateGraphicsDevice rejected: the graphics device has already been lost and the engine is closing."
+        );
+        return Error::DeviceLost;
+    }
+    if (m_engine->GetDeviceLostPolicy() == DeviceLostPolicy::Terminate) {
+        LogTo<LogSeverity::Warning>(
+            m_logger.Get(), "Engine.Graphics",
+            "RecreateGraphicsDevice rejected: DeviceLostPolicy::Terminate disables CPU resource backups."
+        );
+        return Error::InvalidArgument;
+    }
     if (m_engine->FramePending()) {
         // A frame is in flight. FramePipelineError is the renderer's own
         // vocabulary and this method answers in COM's, so the reason is said
@@ -119,11 +136,15 @@ Result<void> EngineCOM::RecreateGraphicsDevice() noexcept {
     // the renderer is torn down, or the teardown frees resources the GPU is
     // still executing against. Recovery paths pass false instead.
     const auto result = m_engine->HandleDeviceLost(/*drainDevice=*/true);
-    if (!result) return ToComError(result.error());
+    if (!result) {
+        m_engine->EnterFatalDeviceLost(/*emitObservedChannel=*/false, result.error());
+        return Error::DeviceLost;
+    }
     return Success;
 }
 
 Result<WindowID> EngineCOM::AddWindow(const ChainInNode* chain) noexcept {
+    if (m_engine->IsDeviceLost()) return Error::DeviceLost;
     const auto info = ReadNode<WindowCreateInfo>(chain);
     if (!info.HasValue()) return ToComError(info.Error());
     if (!Valid(info.Value().title)) return Error::NullArgument;

@@ -159,13 +159,21 @@ class MorphDeltaAllocator {
         return *this;
     }
 
-    [[nodiscard]] auto Allocate(std::span<const float> deltas, size_t vec4Capacity) -> uint32_t {
+    [[nodiscard]] auto Allocate(std::span<const float> deltas, size_t vec4Capacity, bool retainData = true) -> uint32_t {
         const size_t vec4Size = deltas.size() / 4U;
         if ((deltas.size() % 4U) != 0U || vec4Size == 0U || vec4Size > vec4Capacity ||
             vec4Size > std::numeric_limits<uint32_t>::max()) {
             return std::numeric_limits<uint32_t>::max();
         }
         const auto vec4Count = static_cast<uint32_t>(vec4Size);
+
+        auto makeRange = [&]() -> LiveRange {
+            LiveRange range {.vec4Count = vec4Count, .data = {}};
+            if (retainData) {
+                range.data.assign(deltas.begin(), deltas.end());
+            }
+            return range;
+        };
 
         for (auto it = _freeRanges.begin(); it != _freeRanges.end(); ++it) {
             if (it->second >= vec4Count) {
@@ -176,7 +184,7 @@ class MorphDeltaAllocator {
                     it->first += vec4Count;
                     it->second -= vec4Count;
                 }
-                _liveRanges.insert_or_assign(offset, std::vector<float>(deltas.begin(), deltas.end()));
+                _liveRanges.insert_or_assign(offset, makeRange());
                 return offset;
             }
         }
@@ -186,7 +194,7 @@ class MorphDeltaAllocator {
             return std::numeric_limits<uint32_t>::max();
         }
         _nextIndex += vec4Count;
-        _liveRanges.insert_or_assign(offset, std::vector<float>(deltas.begin(), deltas.end()));
+        _liveRanges.insert_or_assign(offset, makeRange());
         return offset;
     }
 
@@ -195,7 +203,7 @@ class MorphDeltaAllocator {
             return;
         }
         const auto liveIt = _liveRanges.find(offset);
-        if (liveIt == _liveRanges.end() || liveIt->second.size() != static_cast<size_t>(count) * 4U) {
+        if (liveIt == _liveRanges.end() || liveIt->second.vec4Count != count) {
             return;
         }
         _liveRanges.erase(liveIt);
@@ -221,8 +229,10 @@ class MorphDeltaAllocator {
 
     template <typename Fn>
     void ForEachLive(Fn&& fn) const {
-        for (const auto& [offset, data]: _liveRanges) {
-            fn(offset, std::span<const float>(data.data(), data.size()));
+        for (const auto& [offset, range]: _liveRanges) {
+            if (!range.data.empty()) {
+                fn(offset, std::span<const float>(range.data.data(), range.data.size()));
+            }
         }
     }
 
@@ -233,12 +243,20 @@ class MorphDeltaAllocator {
     }
 
   private:
-    uint32_t                                        _nextIndex = 0U;
-    std::vector<std::pair<uint32_t, uint32_t>>      _freeRanges;
-    std::unordered_map<uint32_t, std::vector<float>> _liveRanges;
+    struct LiveRange {
+        uint32_t           vec4Count = 0U;
+        std::vector<float> data;
+    };
+
+    uint32_t                                   _nextIndex = 0U;
+    std::vector<std::pair<uint32_t, uint32_t>> _freeRanges;
+    std::unordered_map<uint32_t, LiveRange>    _liveRanges;
 };
 
 struct VirtualResourceState {
+    // Configured once during RenderContext::Create from DeviceLostPolicy
+    // (true for Recover, false for Terminate) before concurrent access.
+    bool                                                   retainBackups = true;
     mutable ZHLN::Mutex                                    mutex {};
     std::unordered_map<BufferID, VirtualBufferRecord>      buffers;
     std::unordered_map<TextureID, VirtualTexture2DRecord>  textures2D;
@@ -285,7 +303,7 @@ struct VirtualResourceState {
             .bytes          = {},
             .blas           = std::nullopt,
         };
-        if (usage != BufferUsage::SkinScratch && !data.empty()) {
+        if (retainBackups && usage != BufferUsage::SkinScratch && !data.empty()) {
             rec.bytes.assign(data.begin(), data.end());
         }
         ZHLN::MutexGuard guard(mutex);
@@ -293,7 +311,7 @@ struct VirtualResourceState {
     }
 
     void UpdateBuffer(BufferID id, std::span<const std::byte> data) {
-        if (!id || data.empty()) {
+        if (!retainBackups || !id || data.empty()) {
             return;
         }
         ZHLN::MutexGuard guard(mutex);
@@ -343,8 +361,11 @@ struct VirtualResourceState {
             .extent = extent,
             .format = format,
             .mips   = mips,
-            .pixels = std::vector<std::byte>(pixels.begin(), pixels.end()),
+            .pixels = {},
         };
+        if (retainBackups) {
+            rec.pixels.assign(pixels.begin(), pixels.end());
+        }
         ZHLN::MutexGuard guard(mutex);
         textureCubes.erase(id);
         renderTextures.erase(id);
@@ -356,8 +377,10 @@ struct VirtualResourceState {
             return;
         }
         VirtualTextureCubeRecord rec {.faceSize = faceSize, .faces = {}};
-        for (size_t i = 0; i < faces.size(); ++i) {
-            rec.faces[i].assign(faces[i].begin(), faces[i].end());
+        if (retainBackups) {
+            for (size_t i = 0; i < faces.size(); ++i) {
+                rec.faces[i].assign(faces[i].begin(), faces[i].end());
+            }
         }
         ZHLN::MutexGuard guard(mutex);
         textures2D.erase(id);
@@ -409,7 +432,10 @@ struct VirtualResourceState {
         uint64_t                              contentHash,
         bool                                  renderSkybox
     ) {
-        if (rgba.empty()) {
+        if (!retainBackups || rgba.empty()) {
+            if (!retainBackups) {
+                return;
+            }
             ZHLN::MutexGuard guard(mutex);
             environment.reset();
             return;
@@ -431,7 +457,7 @@ struct VirtualResourceState {
     }
 
     void RecordJointUpdate(uint32_t offset, std::span<const ZHLN::Mat4x4> matrices) {
-        if (matrices.empty()) {
+        if (!retainBackups || matrices.empty()) {
             return;
         }
         const size_t     end = static_cast<size_t>(offset) + matrices.size();
@@ -443,7 +469,7 @@ struct VirtualResourceState {
     }
 
     void ClearJointRange(uint32_t offset, uint32_t count) noexcept {
-        if (count == 0U) {
+        if (!retainBackups || count == 0U) {
             return;
         }
         ZHLN::MutexGuard guard(mutex);
@@ -473,6 +499,7 @@ struct VirtualResourceState {
 
   private:
     void MoveFieldsFrom(VirtualResourceState& other) noexcept {
+        retainBackups  = other.retainBackups;
         buffers        = std::move(other.buffers);
         textures2D     = std::move(other.textures2D);
         textureCubes   = std::move(other.textureCubes);

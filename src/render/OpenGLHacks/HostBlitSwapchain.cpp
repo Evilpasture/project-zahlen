@@ -300,11 +300,13 @@ void Shutdown() noexcept;
     return glfwWindowShouldClose(target) == 0;
 }
 
-void Shutdown() noexcept {
+void Shutdown(const bool drainDevice) noexcept {
     if (g.device != VK_NULL_HANDLE) {
-        vkDeviceWaitIdle(g.device);
+        if (drainDevice) {
+            vkDeviceWaitIdle(g.device);
+        }
         DestroyStaging();
-        if (auto res = g.ring.Cleanup(); !res) {
+        if (auto res = g.ring.Cleanup(drainDevice); !res) {
             kHostBlitLog.Error("HostBlit: Command ring cleanup failed: {}", res.error());
         }
     }
@@ -330,7 +332,7 @@ namespace ZHLN::Renderer::HostBlit {
     return false;
 }
 
-void Shutdown() noexcept {
+void Shutdown(bool /*drainDevice*/) noexcept {
 }
 
 } // namespace ZHLN::Renderer::HostBlit

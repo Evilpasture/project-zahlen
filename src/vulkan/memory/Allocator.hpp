@@ -639,7 +639,7 @@ class StagingRingBuffer {
 
     [[nodiscard]] auto Init(Allocator& allocator, VkDevice device, VkQueue queue, uint32_t queueFamily, VkDeviceSize capacity) noexcept
         -> std::expected<void, ErrorCode>;
-    void Cleanup() noexcept;
+    void Cleanup(bool drainDevice = true) noexcept;
 
     [[nodiscard]] auto Allocate(VkDeviceSize size, VkDeviceSize alignment = 4) noexcept -> Allocation;
     [[nodiscard]] auto Submit(ExecutableCommands cmds) noexcept -> std::expected<uint64_t, ErrorCode>;

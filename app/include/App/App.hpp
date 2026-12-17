@@ -22,6 +22,7 @@
 #include <expected>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -123,6 +124,14 @@ class ZHLN_STATIC_API App {
     // the cache-dir dump file the engine used to choose for itself.
     auto CrashDumpPath(std::string_view path) -> App& {
         _crashDumpPath.assign(path);
+        return *this;
+    }
+
+    // Disable the native OS modal error dialog shown by App::Main() after
+    // fatal device-loss teardown. Useful for automated hosts and tests without
+    // setting ZHLN_NO_ERROR_DIALOG in the process environment.
+    auto SuppressDialogs(bool suppress = true) -> App& {
+        _suppressDialogs = suppress;
         return *this;
     }
     auto PhysicsLimits(uint32_t bodies, uint32_t pairs, uint32_t contacts, uint32_t tempAllocBytes) noexcept -> App& {
@@ -444,31 +453,31 @@ class ZHLN_STATIC_API App {
 
     // --- Process entry-point adapters (EXIT_SUCCESS / EXIT_FAILURE) ----------
     [[nodiscard]] auto Main() -> int {
-        return ExitStatus(Run());
+        return ExitStatusForRun(Run());
     }
     [[nodiscard]] auto Main(std::span<char* const> args) -> int {
-        return ExitStatus(Run(args));
+        return ExitStatusForRun(Run(args));
     }
     [[nodiscard]] auto Main(int argc, char* argv[]) -> int {
-        return ExitStatus(Run(argc, argv));
+        return ExitStatusForRun(Run(argc, argv));
     }
 
     template <typename GameLogic>
         requires(std::invocable<GameLogic&, IEngine&> || std::invocable<GameLogic&, IEngine&, float>)
     [[nodiscard]] auto Main(GameLogic&& logic) -> int {
-        return ExitStatus(Run(std::forward<GameLogic>(logic)));
+        return ExitStatusForRun(Run(std::forward<GameLogic>(logic)));
     }
 
     template <typename GameLogic>
         requires(std::invocable<GameLogic&, IEngine&> || std::invocable<GameLogic&, IEngine&, float>)
     [[nodiscard]] auto Main(std::span<char* const> args, GameLogic&& logic) -> int {
-        return ExitStatus(Run(args, std::forward<GameLogic>(logic)));
+        return ExitStatusForRun(Run(args, std::forward<GameLogic>(logic)));
     }
 
     template <typename GameLogic>
         requires(std::invocable<GameLogic&, IEngine&> || std::invocable<GameLogic&, IEngine&, float>)
     [[nodiscard]] auto Main(int argc, char* argv[], GameLogic&& logic) -> int {
-        return ExitStatus(Run(argc, argv, std::forward<GameLogic>(logic)));
+        return ExitStatusForRun(Run(argc, argv, std::forward<GameLogic>(logic)));
     }
 
   private:
@@ -593,9 +602,19 @@ class ZHLN_STATIC_API App {
         }
     }
 
+    struct DeviceLostReport {
+        std::string appName;
+        std::string gpuName;
+        std::string dumpPath;
+        bool        dumpWritten    = false;
+        bool        customDumpSink = false;
+        bool        interactive    = false;
+    };
+
     static auto MakePluginSlot(COM::Ref<IAppLayer> plugin) -> LayerSlot;
     static auto CapturePluginRequest(std::string_view spec, bool required, const COM::ChainInNode* config) -> PluginRequest;
     static auto ExitStatus(const AppRunResult& result) -> int;
+    [[nodiscard]] auto ExitStatusForRun(const AppRunResult& result) const -> int;
 
     auto RunConfigured(
         const EngineConfig&          config,
@@ -627,6 +646,8 @@ class ZHLN_STATIC_API App {
     std::string                                      _capturePath;
     std::string                                      _crashDumpPath;
     uint32_t                                         _maxFrames = 0;
+    bool                                             _suppressDialogs = false;
+    std::optional<DeviceLostReport>                  _lastDeviceLostReport;
 
     std::shared_ptr<AssetContextImpl> _assets;
 };

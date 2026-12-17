@@ -68,10 +68,20 @@ struct RenderConfig {
     void*                    crashDumpSinkUser      = nullptr;
 };
 
+// Optional ChainInNode slice for CreateEngineRaw. Emitted by CreateEngine only
+// when non-default (DeviceLostPolicy::Terminate) so RenderConfig's reflected
+// layout hash stays unchanged for existing callers, while an older engine
+// library fails loudly with UnsupportedExtension instead of silently ignoring
+// Terminate.
+struct DeviceLostConfig {
+    DeviceLostPolicy policy = DeviceLostPolicy::Recover;
+};
+
 static_assert(std::is_standard_layout_v<AppConfig> && std::is_trivially_copyable_v<AppConfig>);
 static_assert(std::is_standard_layout_v<WindowConfig> && std::is_trivially_copyable_v<WindowConfig>);
 static_assert(std::is_standard_layout_v<RenderConfig> && std::is_trivially_copyable_v<RenderConfig>);
 static_assert(std::is_standard_layout_v<PhysicsConfig> && std::is_trivially_copyable_v<PhysicsConfig>);
+static_assert(std::is_standard_layout_v<DeviceLostConfig> && std::is_trivially_copyable_v<DeviceLostConfig>);
 
 namespace COM {
 
@@ -109,8 +119,12 @@ static_assert(AuditFunctionABI<static_cast<CreateEngineRawFn>(&CreateEngineRaw)>
     const EngineConfig& cfg,
     ILogger*            logger = nullptr
 ) noexcept -> std::expected<COM::Ref<IEngine>, COM::Error> {
+    const DeviceLostConfig  deviceLost {.policy = cfg.deviceLostPolicy};
+    const COM::ChainInNode  deviceLostNode = COM::MakeInNode(deviceLost);
+    const COM::ChainInNode* tail = cfg.deviceLostPolicy != DeviceLostPolicy::Recover ? &deviceLostNode : nullptr;
     const COM::Result<IEngine*> created = COM::CreateEngineRaw(
-        COM::InChain(
+        COM::InChainWithTail(
+            tail,
             AppConfig {
                 .appName            = cfg.appName,
                 .logLevel           = cfg.logLevel,

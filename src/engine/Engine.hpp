@@ -242,6 +242,8 @@ class Engine {
     }
 
     [[nodiscard]] auto DeviceGeneration() const noexcept -> uint64_t;
+    [[nodiscard]] auto IsDeviceLost() const noexcept -> bool;
+    [[nodiscard]] auto GetDeviceLostPolicy() const noexcept -> DeviceLostPolicy;
 
     [[nodiscard]] auto ProvokeDeviceLost() -> std::expected<void, ErrorCode>;
 
@@ -287,6 +289,9 @@ class Engine {
     void InitializeSystemGraphs();
 
     void ReleaseSceneContents();
+    void CacheRenderInfo() noexcept;
+    void EnterFatalDeviceLost(bool emitObservedChannel, std::optional<ErrorCode> recoveryError = std::nullopt) noexcept;
+    [[nodiscard]] auto SyncPendingDeviceLost() noexcept -> bool;
 
     // COM::IFramePipeline is the explicit host staging capability. The native
     // all-in-one Tick uses these same operations; no extension callbacks stored.

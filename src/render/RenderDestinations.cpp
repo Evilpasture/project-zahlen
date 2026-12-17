@@ -278,8 +278,11 @@ auto RenderContext::Impl::ReleaseTarget(const PresentationTarget& aux) noexcept 
     // logging it into the void: the caller gets a code it can act on, and a loss is
     // reported by whatever recovery it triggers. Nothing is remembered here.
     std::expected<void, ErrorCode> outcome {};
-    if (ctx.Device() != VK_NULL_HANDLE) {
+    if (ctx.Device() != VK_NULL_HANDLE && !deviceLost.load(std::memory_order_acquire)) {
         if (const auto waited = Vk::WaitIdle(ctx.Device()); !waited) {
+            if (IsDeviceLost(waited.error()) && deviceLostPolicy == DeviceLostPolicy::Terminate) {
+                deviceLost.store(true, std::memory_order_release);
+            }
             outcome = std::unexpected(AsFrameError(waited.error()));
         }
     }

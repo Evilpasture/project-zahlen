@@ -11,5 +11,6 @@ enum class FramePipelineError : uint8_t {
     // The renderer's own frame stage failed for a reason that is not part of
     // this vocabulary; the reason was written to the log.
     SubsystemFailure ZHLN_ANNOTATION(ZHLN::Description<"A frame stage failed inside the engine; the reason is in the log."> {}) = 4,
+    DeviceLost       ZHLN_ANNOTATION(ZHLN::Description<"The graphics device was lost and the engine is closing."> {})            = 5,
 };
 } // namespace ZHLN

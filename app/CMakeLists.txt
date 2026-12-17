@@ -14,6 +14,17 @@ target_link_libraries(zahlen_host_runner
     PUBLIC zahlen_engine zahlen_command_line
     PRIVATE zahlen_signal zahlen_warnings
 )
+if(WIN32)
+    target_sources(zahlen_host_runner PRIVATE PlatformDialogWin32.cpp)
+    target_link_libraries(zahlen_host_runner PRIVATE user32)
+elseif(APPLE)
+    target_sources(zahlen_host_runner PRIVATE PlatformDialogMac.cpp)
+    target_link_libraries(zahlen_host_runner PRIVATE "-framework CoreFoundation")
+elseif(UNIX)
+    target_sources(zahlen_host_runner PRIVATE PlatformDialogUnix.cpp)
+else()
+    target_sources(zahlen_host_runner PRIVATE PlatformDialogNull.cpp)
+endif()
 target_include_directories(zahlen_host_runner
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
 )

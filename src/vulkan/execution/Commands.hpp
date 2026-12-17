@@ -126,24 +126,26 @@ class CommandRing {
         }
         return {};
     }
-    [[nodiscard]] auto Cleanup() noexcept -> std::expected<void, ErrorCode> {
+    [[nodiscard]] auto Cleanup(const bool drainDevice = true) noexcept -> std::expected<void, ErrorCode> {
         if (_device == VK_NULL_HANDLE) {
             return {};
         }
 
-        uint64_t maxValue = 0;
-        for (const uint64_t value: _completionValues) {
-            maxValue = std::max(maxValue, value);
-        }
-        if (const VkResult waited = WaitValue(maxValue); waited != VK_SUCCESS) {
-            // Keep every object alive: destroying a pool or its timeline while
-            // submitted command buffers may still be executing is invalid.
-            // The owner can now propagate device loss instead of silently
-            // tearing down live Vulkan objects.
-            if (waited == VK_ERROR_DEVICE_LOST) {
-                return std::unexpected(CommandRingError::DeviceLost);
+        if (drainDevice) {
+            uint64_t maxValue = 0;
+            for (const uint64_t value: _completionValues) {
+                maxValue = std::max(maxValue, value);
             }
-            return std::unexpected(CommandRingError::WaitFailed);
+            if (const VkResult waited = WaitValue(maxValue); waited != VK_SUCCESS) {
+                // Keep every object alive: destroying a pool or its timeline while
+                // submitted command buffers may still be executing is invalid.
+                // The owner can now propagate device loss instead of silently
+                // tearing down live Vulkan objects.
+                if (waited == VK_ERROR_DEVICE_LOST) {
+                    return std::unexpected(CommandRingError::DeviceLost);
+                }
+                return std::unexpected(CommandRingError::WaitFailed);
+            }
         }
 
         for (size_t i = 0; i < Capacity; ++i) {

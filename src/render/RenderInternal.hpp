@@ -121,6 +121,9 @@ struct RenderContext::Impl: Device {
     String64                                                      appName;
     Vk::PipelineBinaryStore                                       pipelineBinaries;
     PresentationMode                                              presentationMode = PresentationMode::NativeSwapchain;
+    DeviceLostPolicy                                              deviceLostPolicy = DeviceLostPolicy::Recover;
+    std::atomic<bool>                                             deviceLost {false};
+    bool                                                          drainOnDestroy   = true;
     Vk::CommandPools<Vk::kFramesInFlight, Vk::QueueType::Compute> computePools;
     mutable Vk::CommandRing<Vk::QueueType::Compute, 8>            computeCmdRing;
 
@@ -348,6 +351,9 @@ struct RenderContext::Impl: Device {
         // the fault dump belong to higher callers -- Destroy() drains and dumps when
         // it observes a loss, the frame observer dumps before recovery -- so nothing
         // is waited for or dumped here.
+        if (submittedStaging && !drainOnDestroy) {
+            submittedStaging->SkipWaitOnDestroy();
+        }
         submittedStaging.reset();
         frameOpen = false;
 
@@ -376,6 +382,15 @@ struct RenderContext::Impl: Device {
         allocator.DestroyBuffer(morphDeltasBuffer);
 
         deletionQueue.Drain();
+        // Tear down every staging ring and command ring explicitly with
+        // `drainOnDestroy` so their implicit destructors never block on
+        // vkDeviceWaitIdle / vkWaitSemaphores after VK_ERROR_DEVICE_LOST (and
+        // command rings still destroy their pools/timelines without leaking).
+        stagingRingBuffer.Cleanup(drainOnDestroy);
+        transferRingBuffer.Cleanup(drainOnDestroy);
+        (void)computeCmdRing.Cleanup(drainOnDestroy);
+        (void)graphicsCmdRing.Cleanup(drainOnDestroy);
+        (void)transferCmdRing.Cleanup(drainOnDestroy);
         allocator.DetachAddressTracker();
         diagnostics.gpuDiagnostics.Shutdown();
     }

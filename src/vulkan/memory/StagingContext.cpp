@@ -24,11 +24,13 @@ SubmittedStagingWork::SubmittedStagingWork(
 
 SubmittedStagingWork::SubmittedStagingWork(SubmittedStagingWork&& other) noexcept:
     _allocator(other._allocator), _ctx(other._ctx), _cmdPool(std::move(other._cmdPool)), _stagingBuffers(std::move(other._stagingBuffers)),
-    _timeline(std::move(other._timeline)) {
+    _timeline(std::move(other._timeline)), _waitOnDestroy(other._waitOnDestroy) {
 }
 
 SubmittedStagingWork::~SubmittedStagingWork() noexcept {
-    Wait();
+    if (_waitOnDestroy) {
+        Wait();
+    }
     for (auto& buffer: _stagingBuffers) {
         _allocator->DestroyBuffer(buffer);
     }

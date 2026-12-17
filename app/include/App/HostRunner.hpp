@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string_view>
 
 namespace ZHLN {
 
@@ -52,5 +53,16 @@ class FramePacer {
   private:
     double _targetFrameTime = 0.0;
 };
+
+// Returns true when this host process is running in an interactive graphical
+// session that should display a modal fatal-error dialog after teardown.
+// Honors headless mode, offscreen-only presentation, ZHLN_NO_ERROR_DIALOG,
+// and DISPLAY / WAYLAND_DISPLAY on Unix.
+[[nodiscard]] auto CanShowFatalErrorDialog(bool headless, bool offscreenOnly) noexcept -> bool;
+
+// Displays a native OS modal error dialog after the host has closed its window
+// and engine. No-op when dialogs are unavailable or suppressed; callers must
+// still report the failure on stderr before invoking this function.
+void ShowFatalErrorDialog(std::string_view title, std::string_view message) noexcept;
 
 } // namespace ZHLN

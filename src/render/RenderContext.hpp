@@ -7,6 +7,7 @@
 #include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Core/BuildMode.hpp>
 #include <Zahlen/Core/ByteSink.hpp>
+#include <Zahlen/Render/DeviceLostPolicy.hpp>
 #include <Zahlen/Render/ValidationMode.hpp>
 #include <Zahlen/Render/RenderIDs.hpp>
 #include <core/ErrorCode.hpp>
@@ -35,6 +36,7 @@
 #include <Zahlen/Render/Vertex.hpp>
 #include <Zahlen/GUI/UIData.hpp>
 #include <array>
+#include <atomic>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -83,7 +85,8 @@ struct RendererConfig {
     String64 appName {"Zahlen Engine"};
     bool     vsync = true;
     // Mirrored by Vk::ValidationMode: the renderer casts, it never translates.
-    ValidationMode validationMode = ValidationMode::On;
+    ValidationMode   validationMode   = ValidationMode::On;
+    DeviceLostPolicy deviceLostPolicy = DeviceLostPolicy::Recover;
     // A device (or ZHLN_NO_MESH_SHADING) may still refuse mesh-shader pipelines.
     bool enableMeshShading = true;
     // VK_KHR_pipeline_binary is only a cache; false skips the global-key query
@@ -130,11 +133,21 @@ class RenderContext {
     void Destroy() noexcept;
 
     // The release half of Destroy(): destinations, per-window presentation state and
-    // every remaining vkDestroy*, with no idle drain and no fault report. For callers
-    // that already know why the device is going away -- recovery, which is running
-    // *because* of the loss, or a context that is simply going out of scope. Nothing
-    // is logged; the move is the flag, so a repeat call does nothing.
-    void ReleaseDevice() noexcept;
+    // every remaining vkDestroy*. When `drainDevice` is false (the default, used by
+    // recovery and dead-device teardown), every ring buffer, command ring, staging
+    // work handle, and host-blit swapchain skips blocking waits before destruction.
+    // Nothing is logged; the move is the flag, so a repeat call does nothing.
+    void ReleaseDevice(bool drainDevice = false) noexcept;
+
+    // Named IsLost() rather than IsDeviceLost() so it does not hide the
+    // namespace-scope ZHLN::Renderer::IsDeviceLost(ErrorCode) predicate inside
+    // RenderContext and RenderContext::Impl member functions.
+    [[nodiscard]] auto IsLost() const noexcept -> bool {
+        return _deviceLost.load(std::memory_order_acquire);
+    }
+    // Latches the inert device-lost state so frame-boundary calls fail fast and
+    // teardown skips GPU waits.
+    void MarkDeviceLost() noexcept;
 
     // Write the device's fault report to the crash-dump path, if it has one and crash
     // dumps are enabled; a no-op otherwise, and a no-op after release. This is not
@@ -351,12 +364,26 @@ class RenderContext {
     void                                          AbortFrame() noexcept;
     void DrawDebugTriangles(std::span<const VertexPosition> positions, std::span<const VertexSurface> surfaces, const Material& material) noexcept;
 
+    [[nodiscard]] auto IsInert() const noexcept -> bool {
+        return _impl == nullptr || _released || _deviceLost.load(std::memory_order_acquire);
+    }
+    // Under DeviceLostPolicy::Terminate, latches device loss and flushes the fault
+    // report once when a frame-boundary call (or ProvokeDeviceLost) reports a loss.
+    void NoteError(ErrorCode code) noexcept;
+
     std::unique_ptr<Impl> _impl;
     // Set by whichever backend's ReleaseDevice() ran. The null backend keeps its
     // (now empty) implementation alive -- it has no device to tear down and a
     // host polling a torn-down headless context must not dereference nullptr --
     // so "released" cannot be read off _impl alone.
-    bool _released = false;
+    bool              _released         = false;
+    std::atomic<bool> _deviceLost {false};
+    std::atomic_flag  _faultReported {};
+    DeviceLostPolicy  _deviceLostPolicy = DeviceLostPolicy::Recover;
+    String64          _cachedRendererName {};
+    String256         _cachedGpuName {};
+    RenderInfo        _cachedInfo {};
+    GraphicsSettings  _cachedSettings {};
 };
 
 class PipelineStatsCapture {

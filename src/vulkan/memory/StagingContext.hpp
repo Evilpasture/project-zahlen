@@ -41,6 +41,12 @@ class SubmittedStagingWork {
     auto operator=(SubmittedStagingWork&&) -> SubmittedStagingWork& = delete;
 
     void Wait() const noexcept;
+    // Skip the blocking timeline wait in the destructor when the owning device
+    // has already been reported lost (destroying pools/buffers/semaphores after
+    // VK_ERROR_DEVICE_LOST is valid without waiting).
+    void SkipWaitOnDestroy() noexcept {
+        _waitOnDestroy = false;
+    }
 
   private:
     friend class StagingContext;
@@ -57,6 +63,7 @@ class SubmittedStagingWork {
     CommandPool<QueueType::Graphics> _cmdPool;
     std::vector<Buffer>             _stagingBuffers;
     Semaphore                        _timeline;
+    bool                             _waitOnDestroy = true;
 };
 
 class StagingContext {

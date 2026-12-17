@@ -36,6 +36,9 @@ bool EngineCOM::FramePending() const noexcept {
 // a stage that failed for a reason the protocol does not name -- so the
 // reason is written to the log before the code is collapsed.
 auto EngineCOM::FrameFailure(const ErrorCode code) noexcept -> FramePipelineError {
+    if (code == FrameResult::DeviceLost) {
+        return FramePipelineError::DeviceLost;
+    }
     if (const auto known = code.get<FramePipelineError>()) {
         return *known;
     }

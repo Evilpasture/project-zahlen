@@ -606,9 +606,9 @@ auto StagingRingBuffer::Init(Allocator& allocator, VkDevice device, VkQueue queu
     return {};
 }
 
-void StagingRingBuffer::Cleanup() noexcept {
+void StagingRingBuffer::Cleanup(const bool drainDevice) noexcept {
     if (_device != VK_NULL_HANDLE) {
-        if (_stagingBuffer.Valid()) {
+        if (drainDevice && _stagingBuffer.Valid()) {
             vkDeviceWaitIdle(_device);
         }
         _mappedRegion = {};

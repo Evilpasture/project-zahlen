@@ -45,6 +45,7 @@
 #include <window/PlatformHost.hpp>
 #include <window/Window.hpp>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -120,8 +121,12 @@ struct EngineImpl {
     uint64_t     frameCounter = 0;
     // Read by the pacing loop in Run() on every iteration; settable at any
     // time, which is why it is state here rather than a field of config.
-    uint32_t     maxFramesPerSecond = 0;
-    EngineConfig config;
+    uint32_t          maxFramesPerSecond = 0;
+    std::atomic<bool> deviceLost {false};
+    std::atomic_flag  fatalLossLogged {};
+    String64          cachedRendererName {};
+    String256         cachedGpuName {};
+    EngineConfig      config;
 };
 
 void Engine::SetMaxFramesPerSecond(uint32_t fps) noexcept {
@@ -187,6 +192,75 @@ void Engine::TraceDiagnostics() const noexcept {
 Engine::Engine(): _impl(nullptr) {
 }
 
+void Engine::CacheRenderInfo() noexcept {
+    if (_impl == nullptr || _impl->kernel == nullptr) {
+        return;
+    }
+    const RenderInfo info     = _impl->kernel->GetRenderContext().GetInfo();
+    _impl->cachedRendererName = String64(info.rendererName);
+    _impl->cachedGpuName      = String256(info.gpuName);
+}
+
+void Engine::EnterFatalDeviceLost(const bool emitObservedChannel, const std::optional<ErrorCode> recoveryError) noexcept {
+    if (_impl == nullptr) {
+        return;
+    }
+    _impl->deviceLost.store(true, std::memory_order_release);
+    if (_impl->kernel != nullptr) {
+        auto& rc = _impl->kernel->GetRenderContext();
+        rc.MarkDeviceLost();
+        rc.DumpDeviceFaultReport();
+    }
+    if (!_impl->fatalLossLogged.test_and_set(std::memory_order_acq_rel)) {
+        if (emitObservedChannel) {
+            if (_impl->config.deviceLostPolicy == DeviceLostPolicy::Terminate) {
+                kDeviceLostLog.Error("device lost; DeviceLostPolicy::Terminate is active, closing the engine");
+            } else {
+                kDeviceLostLog.Error("device lost; closing the engine");
+            }
+        }
+        const char* policyName =
+            _impl->config.deviceLostPolicy == DeviceLostPolicy::Terminate ? "Terminate" : "Recover";
+        const char* sinkStatus = _impl->config.crashDumpSink != nullptr ? "configured" : "none";
+        if (recoveryError.has_value()) {
+            kLog.Error(
+                "Fatal GPU device loss (gpu='{}', renderer='{}', policy={}, crashDumpSink={}, recoveryError={}); engine is now inert and closing.",
+                std::string_view(_impl->cachedGpuName), std::string_view(_impl->cachedRendererName), policyName, sinkStatus, *recoveryError
+            );
+        } else {
+            kLog.Error(
+                "Fatal GPU device loss (gpu='{}', renderer='{}', policy={}, crashDumpSink={}); engine is now inert and closing.",
+                std::string_view(_impl->cachedGpuName), std::string_view(_impl->cachedRendererName), policyName, sinkStatus
+            );
+        }
+    }
+    if (_impl->kernel != nullptr) {
+        _impl->kernel->CloseWindow();
+    }
+}
+
+auto Engine::SyncPendingDeviceLost() noexcept -> bool {
+    if (_impl == nullptr) {
+        return false;
+    }
+    if (_impl->deviceLost.load(std::memory_order_acquire)) {
+        return true;
+    }
+    if (_impl->kernel != nullptr && _impl->kernel->GetRenderContext().IsLost()) {
+        EnterFatalDeviceLost(/*emitObservedChannel=*/true);
+        return true;
+    }
+    return false;
+}
+
+auto Engine::IsDeviceLost() const noexcept -> bool {
+    return _impl != nullptr && _impl->deviceLost.load(std::memory_order_acquire);
+}
+
+auto Engine::GetDeviceLostPolicy() const noexcept -> DeviceLostPolicy {
+    return _impl != nullptr ? _impl->config.deviceLostPolicy : DeviceLostPolicy::Recover;
+}
+
 auto Engine::HandleDeviceLost(const bool drainDevice) noexcept -> std::expected<void, ErrorCode> {
     // Transient compute-skinning scratch buffers are recreated lazily by
     // RenderSystem on the next frame; destroy them before extraction so they do
@@ -205,6 +279,7 @@ auto Engine::HandleDeviceLost(const bool drainDevice) noexcept -> std::expected<
         return std::unexpected(rebuilt.error());
     }
     ++_impl->deviceGeneration;
+    CacheRenderInfo();
     // RenderServices stores references and the graph holds a reference to the
     // bundle. Reconstruct the bundle in place after a successful replacement:
     // this rebinds the renderer without rebuilding either graph (and losing
@@ -260,6 +335,7 @@ auto Engine::InitInternal(const EngineConfig& cfg, const ZHLN::LogSink ambientSi
         return std::unexpected(kernel_res.error());
     }
     _impl->kernel = std::move(kernel_res.value());
+    CacheRenderInfo();
 
     _impl->kernel->InputFor().SetRumbleSink(
         [](void* userdata, GamepadSlot slot, const GamepadRumble& rumble) noexcept { static_cast<PlatformHost*>(userdata)->SetGamepadRumble(slot, rumble); },
@@ -296,6 +372,9 @@ Engine::~Engine() {
 }
 
 auto Engine::IsRunning() const -> bool {
+    if (_impl->deviceLost.load(std::memory_order_acquire)) {
+        return false;
+    }
     return _impl->kernel->IsRunning();
 }
 
@@ -308,6 +387,10 @@ void Engine::ProcessEvents() {
 }
 
 void Engine::SynchronizeResize() {
+    if (_impl->deviceLost.load(std::memory_order_acquire)) {
+        (void)_impl->kernel->InputFor().ConsumePendingResize();
+        return;
+    }
     const auto resized = _impl->kernel->InputFor().ConsumePendingResize();
     if (!resized) {
         return;
@@ -331,6 +414,9 @@ auto Engine::GetCurrentFrame() const noexcept -> uint64_t {
 }
 
 auto Engine::AddWindow(const String32& title, uint32_t width, uint32_t height, bool fullscreen) -> WindowID {
+    if (IsDeviceLost()) {
+        return WindowID {};
+    }
     return _impl->kernel->AddWindow(title, width, height, fullscreen);
 }
 void Engine::RemoveWindow(WindowID window) {
@@ -393,8 +479,15 @@ auto Engine::EvaluateInput(Engine& engine, float, const FrameContext&) -> std::e
 }
 
 auto Engine::Present(Engine& engine, float dt, const FrameContext&) -> std::expected<void, ErrorCode> {
+    if (engine.SyncPendingDeviceLost()) {
+        return std::unexpected(FrameResult::DeviceLost);
+    }
     auto renderRes = RenderSystem::Update(engine, engine.Registry(), engine._impl->sceneData, engine._impl->poseUploads, dt);
     if (!renderRes && renderRes.error() == FrameResult::DeviceLost) {
+        if (engine._impl->config.deviceLostPolicy == DeviceLostPolicy::Terminate) {
+            engine.EnterFatalDeviceLost(/*emitObservedChannel=*/true);
+            return std::unexpected(FrameResult::DeviceLost);
+        }
         // One line and one DeviceLostCount increment per loss, emitted where the
         // loss is *observed*. Recovery is also reachable deliberately
         // (IEngine::RecreateGraphicsDevice on a healthy device), and a reset is not
@@ -406,9 +499,8 @@ auto Engine::Present(Engine& engine, float dt, const FrameContext&) -> std::expe
         // would report "0 fault reports" to stderr.
         engine.Render().DumpDeviceFaultReport();
         if (auto lostRes = engine.HandleDeviceLost(); !lostRes) {
-            kLog.Error("Fatal: GPU device recovery failed: {}", lostRes.error());
-            engine.Session().CloseWindow();
-            return lostRes;
+            engine.EnterFatalDeviceLost(/*emitObservedChannel=*/false, lostRes.error());
+            return std::unexpected(FrameResult::DeviceLost);
         }
     }
     return {};
@@ -627,13 +719,24 @@ auto Engine::Services() const noexcept -> const ECS::ExtensionServices& {
 // loss: a dispatch that is accepted while the device dies asynchronously returns
 // success here, and the loss surfaces on a later frame like any other.
 auto Engine::ProvokeDeviceLost() -> std::expected<void, ErrorCode> {
+    if (SyncPendingDeviceLost()) {
+        return std::unexpected(FrameResult::DeviceLost);
+    }
     auto provoked = _impl->kernel->ProvokeDeviceLost();
     if (!provoked && provoked.error() == FrameResult::DeviceLost) {
+        if (_impl->config.deviceLostPolicy == DeviceLostPolicy::Terminate) {
+            EnterFatalDeviceLost(/*emitObservedChannel=*/true);
+            return std::unexpected(FrameResult::DeviceLost);
+        }
         // Same path a captured frame takes, so DeviceLostCount moves for the
         // reason production would, not because a test-only branch logged.
         kDeviceLostLog.Error("device lost; recreating the renderer");
         Render().DumpDeviceFaultReport();
-        return HandleDeviceLost();
+        if (auto lostRes = HandleDeviceLost(); !lostRes) {
+            EnterFatalDeviceLost(/*emitObservedChannel=*/false, lostRes.error());
+            return std::unexpected(FrameResult::DeviceLost);
+        }
+        return {};
     }
     return provoked;
 }
@@ -662,6 +765,8 @@ auto Engine::FramePending() const noexcept -> bool {
 
 auto Engine::AdvanceFrame(float dt) -> std::expected<void, ErrorCode> {
     using Stage = EngineImpl::FrameStage;
+    if (SyncPendingDeviceLost())
+        return std::unexpected(FrameResult::DeviceLost);
     if (_impl->frameStage != Stage::Idle)
         return std::unexpected(FramePipelineError::FrameInProgress);
     if (!std::isfinite(dt) || dt < 0.0f)
@@ -689,8 +794,11 @@ auto Engine::AdvanceFrame(float dt) -> std::expected<void, ErrorCode> {
     auto& ctx = _impl->activeFrameContext;
     const auto executed = ExecuteFrameRange(*this, _impl->activeFramePlan, 0, _impl->frameBoundary, dt, ctx);
     if (!executed) {
+        _impl->poseUploads.Clear();
         _impl->frameStage = Stage::Idle;
         ++_impl->frameCounter;
+        if (SyncPendingDeviceLost())
+            return std::unexpected(FrameResult::DeviceLost);
         return executed;
     }
     _impl->frameStage = Stage::Ready;
@@ -699,18 +807,35 @@ auto Engine::AdvanceFrame(float dt) -> std::expected<void, ErrorCode> {
 
 auto Engine::FinishFrame() -> std::expected<void, ErrorCode> {
     using Stage = EngineImpl::FrameStage;
+    // Check latched device loss before NoPendingFrame so a host exiting its
+    // loop after a fatal loss can probe FinishFrame() without side effects
+    // when no frame is pending (NoPendingFrame if healthy, DeviceLost if lost).
+    if (SyncPendingDeviceLost()) {
+        if (FramePending()) {
+            _impl->poseUploads.Clear();
+            _impl->sceneData.Clear();
+            _impl->frameStage = Stage::Idle;
+            ++_impl->frameCounter;
+        }
+        return std::unexpected(FrameResult::DeviceLost);
+    }
     if (!FramePending())
         return std::unexpected(FramePipelineError::NoPendingFrame);
     _impl->frameStage = Stage::Rendering;
     auto& bus         = _impl->world->GetEventBus();
     bus.SetSwapBlocked(true);
+    bool executedOk = false;
     ZHLN::defer unlockSwap([&]() noexcept {
+        if (!executedOk || _impl->deviceLost.load(std::memory_order_acquire)) {
+            _impl->poseUploads.Clear();
+        }
         _impl->sceneData.Clear();
         bus.SetSwapBlocked(false);
     });
     auto& ctx         = _impl->activeFrameContext;
     const auto executed =
         ExecuteFrameRange(*this, _impl->activeFramePlan, _impl->frameBoundary, _impl->activeFramePlan.Count(), _impl->activeFrameDt, ctx);
+    executedOk        = executed.has_value();
     _impl->frameStage = Stage::Idle;
     ++_impl->frameCounter;
     return executed;
@@ -718,14 +843,20 @@ auto Engine::FinishFrame() -> std::expected<void, ErrorCode> {
 
 auto Engine::CancelFrame() -> std::expected<void, ErrorCode> {
     using Stage = EngineImpl::FrameStage;
-    if (!FramePending())
+    if (!FramePending()) {
+        (void)SyncPendingDeviceLost();
         return std::unexpected(FramePipelineError::NoPendingFrame);
+    }
     // Simulation is consumed, but no image will be presented. Preserve the
     // last presented transform/camera history for the next rendered frame.
     _impl->poseUploads.Clear(); // consumed simulation must not retain unpublished palettes
     _impl->sceneData.Clear();
     _impl->frameStage = Stage::Idle;
     ++_impl->frameCounter;
+    // If a frame-boundary call or ProvokeDeviceLost latched device loss under
+    // Terminate before the host canceled the frame, finalize the fatal
+    // transition here so the single DeviceLost line and window close still fire.
+    (void)SyncPendingDeviceLost();
     return {};
 }
 
@@ -805,6 +936,9 @@ auto Engine::Run(const EngineConfig& config, FrameCallback onFrame, ModuleInstal
         }
     }
 
+    if (engine->SyncPendingDeviceLost()) {
+        return std::unexpected(FrameResult::DeviceLost);
+    }
     return {};
 }
 

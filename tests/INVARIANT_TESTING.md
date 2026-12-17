@@ -115,7 +115,13 @@ produces them: the loss branch of `Engine::Present`, and the same line in
 one and nothing counts one, so the count means "a loss happened and the runtime
 recovered from it", not "recovery ran".
 
-That distinction is load-bearing. `IEngine::RecreateGraphicsDevice` enters the same
+That distinction is load-bearing. Under `DeviceLostPolicy::Terminate`, the same
+single `"DeviceLost"` line fires once when the engine enters its inert closing
+state (either in `Engine::Present`, in `Engine::ProvokeDeviceLost`, or at the
+frame seam after an off-frame renderer call latches device loss), while
+`IEngine::RecreateGraphicsDevice` is rejected with `COM::Error::InvalidArgument`
+without incrementing the count or closing the engine. Under
+`DeviceLostPolicy::Recover`, `IEngine::RecreateGraphicsDevice` enters the same
 recovery path deliberately, on a healthy device; it is not a loss, it does not count
 as one, and it does not dump a fault report. A loss seen only during teardown --
 `RenderContext::Destroy`, or a window being removed -- is logged as a general

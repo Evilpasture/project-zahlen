@@ -23,6 +23,7 @@
 #include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/COM/LoggerView.hpp>
 #include <algorithm>
+#include <atomic>
 #include <Zahlen/Core/Platform.hpp>
 #include <cstdlib>
 #include <cstring>
@@ -333,6 +334,27 @@ auto App::ExitStatus(const AppRunResult& result) -> int {
     return EXIT_FAILURE;
 }
 
+auto App::ExitStatusForRun(const AppRunResult& result) const -> int {
+    const int status = ExitStatus(result);
+    if (!result.has_value() && result.error().code == AppError::DeviceLost && !_suppressDialogs &&
+        _lastDeviceLostReport.has_value() && _lastDeviceLostReport->interactive) {
+        const auto&       report = *_lastDeviceLostReport;
+        const std::string title  = std::format("{} - Graphics Device Lost", report.appName);
+        std::string       body   = std::format(
+            "The graphics device was lost and could not continue.\n\nGPU: {}\n",
+            report.gpuName.empty() ? std::string("Unknown") : report.gpuName
+        );
+        if (report.dumpWritten && !report.dumpPath.empty()) {
+            body += std::format("Crash dump saved to: {}\n", report.dumpPath);
+        } else if (report.customDumpSink) {
+            body += "Crash dump data was forwarded to the application's crash sink.\n";
+        }
+        body += "\nTry updating your graphics driver or restarting the application.";
+        ShowFatalErrorDialog(title, body);
+    }
+    return status;
+}
+
 auto App::RunFromCLI(EngineConfig config, std::span<char* const> args, const Update& update) -> AppRunResult {
     BuiltinHostOptions       hostOptions {.frames = _maxFrames, .capture = _capturePath};
     std::vector<std::string> cliPlugins;
@@ -402,9 +424,9 @@ namespace {
 // name carries the process id (parallel ztest shards share the path). The write
 // is checked before the rename: a full disk must not atomically replace a good
 // cache -- or an earlier crash dump -- with a truncated one.
-void SaveBytes(const std::filesystem::path& path, const std::span<const uint8_t> bytes) {
+auto SaveBytes(const std::filesystem::path& path, const std::span<const uint8_t> bytes) -> bool {
     if (bytes.empty() || path.empty()) {
-        return;
+        return false;
     }
     std::error_code ec;
     if (const auto parent = path.parent_path(); !parent.empty()) {
@@ -414,28 +436,38 @@ void SaveBytes(const std::filesystem::path& path, const std::span<const uint8_t>
     {
         std::ofstream out(temp, std::ios::binary | std::ios::trunc);
         if (!out) {
-            return;
+            return false;
         }
         out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
         out.flush();
         if (!out) {
             std::filesystem::remove(temp, ec);
-            return;
+            return false;
         }
     }
     std::filesystem::rename(temp, path, ec);
     if (ec) {
         std::filesystem::remove(temp, ec);
+        return false;
     }
+    return true;
 }
 
-// Crash-dump sink: the engine hands over bytes, the host holds the path.
+struct CrashDumpState {
+    std::filesystem::path path {};
+    std::atomic<bool>     written {false};
+};
+
+// Crash-dump sink: the engine hands over bytes, the host holds the path and
+// records whether a dump file was actually persisted on disk.
 void WriteBlobToPath(const void* data, const uint64_t size, void* user) {
-    const auto* path = static_cast<const std::filesystem::path*>(user);
-    if (data == nullptr || size == 0 || path == nullptr) {
+    auto* state = static_cast<CrashDumpState*>(user);
+    if (data == nullptr || size == 0 || state == nullptr) {
         return;
     }
-    SaveBytes(*path, std::span<const uint8_t>(static_cast<const uint8_t*>(data), static_cast<size_t>(size)));
+    if (SaveBytes(state->path, std::span<const uint8_t>(static_cast<const uint8_t*>(data), static_cast<size_t>(size)))) {
+        state->written.store(true, std::memory_order_release);
+    }
 }
 
 } // namespace
@@ -447,6 +479,7 @@ auto App::RunConfigured(
     std::string_view             capturePath,
     std::span<const std::string> cliPlugins
 ) -> AppRunResult {
+    _lastDeviceLostReport.reset();
     // The run's logger: the consumer-injected hub (App::Logger) when set,
     // otherwise a default hub created here and owned by this stack frame.
     // Plugin libraries are opened before the engine exists, so their load
@@ -811,13 +844,16 @@ auto App::RunConfigured(
     // pulled below, because the host decides when the engine goes away. Both
     // paths outlive the engine.
     const std::filesystem::path hostCacheDir = FS::Paths::CacheDir();
-    std::filesystem::path       hostCrashDumpPath = _crashDumpPath.empty() ? hostCacheDir / "gpu_crash_dump.bin" : std::filesystem::path(_crashDumpPath);
-    const std::filesystem::path hostPipelinePath  = hostCacheDir / "pipeline_cache.bin";
+    CrashDumpState              crashDumpState {
+                     .path = _crashDumpPath.empty() ? hostCacheDir / "gpu_crash_dump.bin" : std::filesystem::path(_crashDumpPath),
+    };
+    const bool                  usingDefaultDumpSink = (config.crashDumpSink == nullptr);
+    const std::filesystem::path hostPipelinePath     = hostCacheDir / "pipeline_cache.bin";
     std::vector<uint8_t>        hostPipelineBytes;
     EngineConfig                hostConfig = config;
-    if (hostConfig.crashDumpSink == nullptr) {
+    if (usingDefaultDumpSink) {
         hostConfig.crashDumpSink     = &WriteBlobToPath;
-        hostConfig.crashDumpSinkUser = &hostCrashDumpPath;
+        hostConfig.crashDumpSinkUser = &crashDumpState;
     }
     if (hostConfig.enablePipelineBinaries && hostConfig.initialPipelineBinaryData.empty()) {
         hostPipelineBytes                    = LoadPipelineBinaries(hostPipelinePath);
@@ -833,7 +869,21 @@ auto App::RunConfigured(
         closePluginLibraries();
         return std::unexpected(AppFailure::From(AppError::SubsystemFailure, created.error()));
     }
-    COM::Ref<IEngine> engine = std::move(*created);
+    COM::Ref<IEngine>        engine            = std::move(*created);
+    const GraphicsDeviceInfo initialDeviceInfo = engine->Graphics()->GetDeviceInfo();
+    const std::string        gpuName(std::string_view(initialDeviceInfo.gpuName));
+    const PresentationMode   presentationMode  = initialDeviceInfo.presentationMode;
+    const std::string        appName(std::string_view(hostConfig.appName));
+    bool                     deviceLost        = false;
+    const auto               makeDeviceLostFailure = [&](const FramePipelineError err) -> AppFailure {
+        std::string subject = std::format("gpu={}", gpuName.empty() ? std::string("unknown") : gpuName);
+        if (usingDefaultDumpSink && crashDumpState.written.load(std::memory_order_acquire)) {
+            subject += std::format(", dump={}", crashDumpState.path.string());
+        } else if (!usingDefaultDumpSink) {
+            subject += ", dump=custom-sink";
+        }
+        return AppFailure(AppError::DeviceLost, ErrorSummary::Of(err), std::move(subject));
+    };
 
     auto pipeline = engine.cast<IFramePipeline>();
     if (!pipeline) {
@@ -1043,9 +1093,14 @@ auto App::RunConfigured(
         }
         if (auto advanced = pipeline->AdvanceFrame(dt); !advanced.HasValue()) {
             // FrameFailure wrote the erased case where it erased it; a concrete
-            // FramePipelineError (FrameInProgress, InvalidDeltaTime) is carried,
-            // because this is the first place that sees it.
-            frameError = AppFailure::From(AppError::FrameTickFailed, advanced.Error());
+            // FramePipelineError (FrameInProgress, InvalidDeltaTime, DeviceLost)
+            // is carried, because this is the first place that sees it.
+            if (advanced.Error() == FramePipelineError::DeviceLost) {
+                deviceLost = true;
+                frameError = makeDeviceLostFailure(advanced.Error());
+            } else {
+                frameError = AppFailure::From(AppError::FrameTickFailed, advanced.Error());
+            }
             break;
         }
         for (const auto& layer: layers) {
@@ -1064,7 +1119,12 @@ auto App::RunConfigured(
             break;
         }
         if (auto finished = pipeline->FinishFrame(); !finished.HasValue()) {
-            frameError = AppFailure::From(AppError::FrameTickFailed, finished.Error());
+            if (finished.Error() == FramePipelineError::DeviceLost) {
+                deviceLost = true;
+                frameError = makeDeviceLostFailure(finished.Error());
+            } else {
+                frameError = AppFailure::From(AppError::FrameTickFailed, finished.Error());
+            }
             break;
         }
         for (const auto& layer: layers) {
@@ -1100,6 +1160,25 @@ auto App::RunConfigured(
         pacer.EndFrame(frameStart, pacedDt);
     }
 
+    // A fatal device loss can already be latched when the loop exits without
+    // finishing a frame (for example failed RecreateGraphicsDevice or
+    // ProvokeDeviceLost, or a canceled frame after a frame-boundary loss).
+    // When no frame is pending, FinishFrame() is a side-effect-free refusal:
+    // NoPendingFrame if healthy, DeviceLost if lost.
+    if (!deviceLost && !pipeline->FramePending()) {
+        if (const auto probe = pipeline->FinishFrame();
+            !probe.HasValue() && probe.Error() == FramePipelineError::DeviceLost) {
+            deviceLost = true;
+            frameError = makeDeviceLostFailure(FramePipelineError::DeviceLost);
+        }
+    }
+    if (!deviceLost && frameError &&
+        (frameError->cause == ErrorSummary::Of(COM::Error::DeviceLost) ||
+         frameError->cause == ErrorSummary::Of(FramePipelineError::DeviceLost))) {
+        deviceLost = true;
+        frameError = makeDeviceLostFailure(FramePipelineError::DeviceLost);
+    }
+
     // Stop entered layers in reverse order while engine and ProcessScope live,
     // then destroy plugin instances before unloading their shared libraries.
     for (const auto& layer: std::ranges::reverse_view(std::span(layers).first(enteredLayers))) {
@@ -1122,9 +1201,9 @@ auto App::RunConfigured(
     // Pull, not push: the binaries are a cache, and the host is the one deciding
     // that the engine ends here, so it takes them now instead of being called
     // back from the destructor.
-    if (hostConfig.enablePipelineBinaries) {
+    if (!deviceLost && hostConfig.enablePipelineBinaries) {
         if (const auto binaries = engine->Graphics()->PipelineBinaryData(); binaries && !binaries->empty()) {
-            SaveBytes(hostPipelinePath, *binaries);
+            (void)SaveBytes(hostPipelinePath, *binaries);
         }
     }
 
@@ -1137,6 +1216,17 @@ auto App::RunConfigured(
     pipeline = {};
     engine   = {};
     closePluginLibraries();
+
+    if (deviceLost) {
+        _lastDeviceLostReport = DeviceLostReport {
+            .appName        = appName.empty() ? std::string("Zahlen Engine") : appName,
+            .gpuName        = gpuName,
+            .dumpPath       = crashDumpState.path.string(),
+            .dumpWritten    = usingDefaultDumpSink && crashDumpState.written.load(std::memory_order_acquire),
+            .customDumpSink = !usingDefaultDumpSink,
+            .interactive    = CanShowFatalErrorDialog(hostConfig.headless, presentationMode == PresentationMode::OffscreenOnly),
+        };
+    }
 
     if (frameError) {
         return std::unexpected(*frameError);

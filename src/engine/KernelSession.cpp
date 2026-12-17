@@ -115,6 +115,7 @@ struct KernelSession::Impl {
             .appName                   = config.appName,
             .vsync                     = config.vsync,
             .validationMode            = config.validationMode,
+            .deviceLostPolicy          = config.deviceLostPolicy,
             .enableMeshShading         = config.enableMeshShading,
             .enablePipelineBinaries    = config.enablePipelineBinaries,
             .initialPipelineBinaryData = config.initialPipelineBinaryData,
@@ -247,7 +248,9 @@ void KernelSession::ProcessEvents() {
     const Extent2D size = _impl->primaryHost.GetSize();
     if (size.width != _impl->primaryExtent.width || size.height != _impl->primaryExtent.height) {
         _impl->primaryExtent = size;
-        _impl->renderContext->SetResolution(size);
+        if (_impl->renderContext && !_impl->renderContext->IsLost()) {
+            _impl->renderContext->SetResolution(size);
+        }
     }
 
     if (_impl->primaryHost.WantsQuitProcess()) {
@@ -288,9 +291,12 @@ void KernelSession::RemoveWindow(WindowID id) {
         // treatment RenderContext::Destroy() gives one -- and deliberately not
         // counted, because nothing recovered from it. API is void, so this is the
         // only channel it has.
+        const bool alreadyLost = _impl->renderContext->IsLost();
         if (const auto released = _impl->renderContext->ReleaseTarget(_impl->primaryHost.TargetFor(*window)); !released) {
             if (released.error() == FrameResult::DeviceLost) {
-                kLog.Error("GPU device lost while releasing a removed window's target ({}).", released.error());
+                if (!alreadyLost) {
+                    kLog.Error("GPU device lost while releasing a removed window's target ({}).", released.error());
+                }
             } else {
                 Renderer::kRenderLog.Warn("Failed to release a removed window's target ({}).", released.error());
             }
@@ -436,6 +442,7 @@ auto KernelSession::HandleDeviceLost(const bool drainDevice) noexcept -> std::ex
     // 2D/cube/render textures, materials, morph delta and joint palettes,
     // graphics settings, custom viewport, and environment radiance) across
     // RenderContext recreation so all caller-held IDs stay valid unchanged.
+    const bool     shouldDrain = drainDevice && !_impl->renderContext->IsLost();
     const Extent2D savedExtent = _impl->renderContext->GetFramebufferSize().value_or(
         Extent2D {.width = _impl->config.width, .height = _impl->config.height}
     );
@@ -449,21 +456,25 @@ auto KernelSession::HandleDeviceLost(const bool drainDevice) noexcept -> std::ex
     // submissions. Destroy() is that path: WaitIdle, dump a fault report if the
     // drain itself finds a loss, then release. Either way the context is released
     // exactly once, and the destructor's Destroy() finds !_impl and does nothing.
-    if (drainDevice) {
+    // Keep the released RenderContext wrapper in place until Create/Adopt succeed
+    // (its backend device and Impl are already released above) so RenderServices
+    // and GetRenderContext() never dangle if replacement fails.
+    if (shouldDrain) {
         _impl->renderContext->Destroy();
     } else {
-        _impl->renderContext->ReleaseDevice();
+        _impl->renderContext->ReleaseDevice(/*drainDevice=*/false);
     }
-    _impl->renderContext.reset();
 
     auto rc_res = Renderer::RenderContext::Create(
         _impl->primaryHost.Target(), _impl->MakeRendererConfig(), savedExtent
     );
     if (!rc_res) {
+        _impl->renderContext->MarkDeviceLost();
         return std::unexpected(rc_res.error());
     }
     if (auto adopted = rc_res.value()->AdoptVirtualResources(std::move(virtualResources)); !adopted) {
-        rc_res.value()->ReleaseDevice();
+        rc_res.value()->ReleaseDevice(/*drainDevice=*/false);
+        _impl->renderContext->MarkDeviceLost();
         return std::unexpected(adopted.error());
     }
     _impl->renderContext = std::move(rc_res.value());

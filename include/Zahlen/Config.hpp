@@ -7,6 +7,7 @@
 #include <Zahlen/Core/LogLevel.hpp>
 #include <Zahlen/Core/BuildMode.hpp>
 #include <Zahlen/Core/ByteSink.hpp>
+#include <Zahlen/Render/DeviceLostPolicy.hpp>
 #include <Zahlen/Render/ValidationMode.hpp>
 #include <bit>
 #include <cstdint>
@@ -177,8 +178,11 @@ struct EngineConfig {
     uint32_t       height         = 720;
     bool           vsync          = true;
     bool           fullscreen     = false;
-    ValidationMode validationMode = ValidationMode::On;
-    bool           headless       = false;
+    ValidationMode   validationMode   = ValidationMode::On;
+    // Reflected by ConfigCli as `--device-lost-policy <Recover|Terminate>`
+    // using exact enumerator casing, matching `validationMode` and `logLevel`.
+    DeviceLostPolicy deviceLostPolicy = DeviceLostPolicy::Recover;
+    bool             headless         = false;
     bool           enableMeshShading = true;
     // Vulkan pipeline binaries (VK_KHR_pipeline_binary) are only a cache:
     // pipeline creation falls back to full compilation when the store is

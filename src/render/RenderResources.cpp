@@ -91,6 +91,9 @@ void RenderContext::RegisterGPUMaterial(MaterialID id, Material mat) noexcept {
 }
 
 void RenderContext::UnregisterGPUMaterial(MaterialID id) noexcept {
+    if (IsInert()) {
+        return;
+    }
     _impl->virtualResources.EraseMaterial(id);
     if (const auto mat = _impl->geometry.FindMaterial(id)) {
         const PipelineID oldPipeline        = mat->pipeline;
@@ -436,6 +439,9 @@ GpuPipelineCounters PipelineStatsCapture::Consume() noexcept {
 }
 
 auto RenderContext::GetInfo() const noexcept -> RenderInfo {
+    if (_impl == nullptr || _released) {
+        return _cachedInfo;
+    }
     const auto&        props      = _impl->ctx.PhysicalInfo().properties.properties;
     PhysicalDeviceType deviceType = PhysicalDeviceType::Other;
     switch (props.deviceType) {
@@ -523,6 +529,9 @@ auto RenderContext::GetViewportAspect() const noexcept -> float {
 }
 
 void RenderContext::DestroyBuffer(BufferID handle) {
+    if (IsInert()) {
+        return;
+    }
     _impl->virtualResources.EraseBuffer(handle);
     _impl->geometry.Destroy(handle);
 }
@@ -773,6 +782,9 @@ auto RenderContext::Impl::UploadTexture2DWithID(
 }
 
 void RenderContext::UnloadTexture(TextureID handle) {
+    if (IsInert()) {
+        return;
+    }
     _impl->virtualResources.EraseTexture(handle);
     _impl->textureManager.Unload(handle);
 }
@@ -982,6 +994,9 @@ void RenderContext::ClearRetiringJointRanges() noexcept {
 }
 auto RenderContext::RetainJoints(uint32_t offset) noexcept -> bool { return _impl->jointAllocator.Retain(offset); }
 void RenderContext::FreeJoints(uint32_t offset, uint32_t count) noexcept {
+    if (IsInert()) {
+        return;
+    }
     if (_impl->jointAllocator.Release(offset, count)) {
         _impl->virtualResources.ClearJointRange(offset, count);
     }
@@ -1004,6 +1019,7 @@ auto RenderContext::ExtractVirtualResources() noexcept -> VirtualResourceState {
 }
 
 auto RenderContext::AdoptVirtualResources(VirtualResourceState state) noexcept -> std::expected<void, ErrorCode> {
+    state.retainBackups = (_deviceLostPolicy == DeviceLostPolicy::Recover);
     if (state.customViewport.has_value()) {
         SetViewport(*state.customViewport);
     }
@@ -1171,7 +1187,8 @@ auto RenderContext::AdoptVirtualResources(VirtualResourceState state) noexcept -
 auto RenderContext::AllocateMorphDeltas(std::span<const float> deltas) -> uint32_t {
     const size_t     vec4Capacity = _impl->morphDeltasBuffer.Size() / (sizeof(float) * 4U);
     ZHLN::MutexGuard guard(_impl->virtualResources.mutex);
-    const uint32_t   offset = _impl->virtualResources.morphDeltas.Allocate(deltas, vec4Capacity);
+    const uint32_t   offset =
+        _impl->virtualResources.morphDeltas.Allocate(deltas, vec4Capacity, _impl->virtualResources.retainBackups);
     if (offset == std::numeric_limits<uint32_t>::max()) {
         return UINT32_MAX;
     }
@@ -1182,7 +1199,7 @@ auto RenderContext::AllocateMorphDeltas(std::span<const float> deltas) -> uint32
 }
 
 void RenderContext::FreeMorphDeltas(uint32_t offset, uint32_t count) noexcept {
-    if (count == 0U) {
+    if (IsInert() || count == 0U) {
         return;
     }
     const size_t     vec4Capacity = _impl->morphDeltasBuffer.Size() / (sizeof(float) * 4U);
@@ -1236,6 +1253,9 @@ void RenderContext::ApplySettings(GraphicsSettings newSettings) noexcept {
 }
 
 const GraphicsSettings& RenderContext::GetSettings() const noexcept {
+    if (_impl == nullptr || _released) {
+        return _cachedSettings;
+    }
     return _impl->settings;
 }
 
@@ -1328,7 +1348,9 @@ auto RenderContext::BuildMeshBLAS(Mesh& mesh) noexcept -> RenderResult {
         VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR
     );
     if (!submitted) {
-        vkQueueWaitIdle(impl.ctx.GraphicsQueue());
+        if (!IsDeviceLost(submitted.error())) {
+            vkQueueWaitIdle(impl.ctx.GraphicsQueue());
+        }
         return std::unexpected(submitted.error());
     }
 
@@ -1525,11 +1547,15 @@ auto RenderContext::CaptureFrame() noexcept -> std::expected<CapturedFrame, Erro
 }
 
 auto RenderContext::ProvokeDeviceLost() -> std::expected<void, ErrorCode> {
+    if (IsInert()) {
+        return std::unexpected(FrameResult::DeviceLost);
+    }
     auto provoked = _impl->ProvokeDeviceLostInternal();
     if (!provoked) [[unlikely]] {
         // Returned, not narrated: the recovery path reports the loss once it acts
         // on it, and a caller that fails here propagates the same code up to the
         // frame boundary, which is where it gets said.
+        NoteError(provoked.error());
         return std::unexpected(AsFrameError(provoked.error()));
     }
     return {};

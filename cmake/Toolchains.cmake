@@ -324,9 +324,9 @@ function(zhln_toolchain_source_package name)
         if(P_PUBLIC_LINKS)
             string(APPEND _script "  target_link_libraries(${_tname} PUBLIC ${P_PUBLIC_LINKS})\n")
         endif()
-        if(P_PRIVATE_LINKS)
-            string(APPEND _script "  target_link_libraries(${_tname} PRIVATE ${P_PRIVATE_LINKS})\n")
-        endif()
+        foreach(_priv IN LISTS P_PRIVATE_LINKS)
+            string(APPEND _script "  target_link_libraries(${_tname} PRIVATE \"${_priv}\")\n")
+        endforeach()
         # Third-party imported targets the package config may or may not have
         # been able to define (it stays optional, like the source does).
         foreach(_sys IN LISTS P_SYSTEM_LINKS)
@@ -458,14 +458,25 @@ zhln_toolchain_source_package(Screenshot
 zhln_toolchain_install_plugin(zahlen_plugin_screenshot ZahlenScreenshot
     extensions/Screenshot/zahlen_plugin_screenshot.manifest.toml)
 
+set(_zhln_host_runner_dialog_source app/PlatformDialogNull.cpp)
+set(_zhln_host_runner_dialog_links "")
+if(WIN32)
+    set(_zhln_host_runner_dialog_source app/PlatformDialogWin32.cpp)
+    set(_zhln_host_runner_dialog_links user32)
+elseif(APPLE)
+    set(_zhln_host_runner_dialog_source app/PlatformDialogMac.cpp)
+    set(_zhln_host_runner_dialog_links "-framework CoreFoundation")
+elseif(UNIX)
+    set(_zhln_host_runner_dialog_source app/PlatformDialogUnix.cpp)
+endif()
 zhln_toolchain_source_package(HostRunner
     CHECK_TARGET zahlen_host_runner
     DEPENDS Engine CommandLine Signal
     HEADER_FILES app/include/App/HostRunner.hpp app/include/App/AppOutcome.hpp
     HEADER_DEST App
-    SOURCES app/HostRunner.cpp
+    SOURCES app/HostRunner.cpp ${_zhln_host_runner_dialog_source}
     PUBLIC_LINKS Zahlen::Engine Zahlen::CommandLine
-    PRIVATE_LINKS Zahlen::Signal)
+    PRIVATE_LINKS Zahlen::Signal ${_zhln_host_runner_dialog_links})
 
 zhln_toolchain_source_package(Application
     CHECK_TARGET zahlen_application

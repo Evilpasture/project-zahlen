@@ -51,6 +51,7 @@ enum class Error : uint8_t {
     // vocabulary worth switching on declares its own E and returns that
     // instead of this -- which is the whole point of Result<T, E>.
     SubsystemFailure     ZHLN_ANNOTATION(ZHLN::Description<"The engine failed inside a subsystem; the reason is in the log."> {}) = 9,
+    DeviceLost           ZHLN_ANNOTATION(ZHLN::Description<"The graphics device was lost and the engine is closing."> {})         = 10,
 };
 
 struct StringView {

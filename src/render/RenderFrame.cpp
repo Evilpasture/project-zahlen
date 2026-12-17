@@ -445,10 +445,17 @@ void RenderContext::Impl::ForkReplayer::ExecuteFork(VkCommandBuffer cmd, std::sp
 }
 
 auto RenderContext::BeginFrame() noexcept -> FrameOutcome<FrameScope> {
+    if (IsLost()) {
+        return std::unexpected(FrameResult::DeviceLost);
+    }
+    if (_impl == nullptr || _released) {
+        return std::optional<FrameScope> {};
+    }
     auto&          primarySync = _impl->presenter.sync;
     const uint32_t slot        = _impl->presenter.frameIndex;
 
     if (auto res = primarySync.WaitSlotIdle(slot); !res) {
+        NoteError(res.error());
         return std::unexpected(res.error());
     }
     for (auto& dest: _impl->destinations.Windows()) {
@@ -457,6 +464,7 @@ auto RenderContext::BeginFrame() noexcept -> FrameOutcome<FrameScope> {
         }
         auto& sess = dest.Presenter();
         if (auto res = sess.sync.WaitSlotIdle(sess.frameIndex); !res) {
+            NoteError(res.error());
             return std::unexpected(res.error());
         }
     }
@@ -505,10 +513,12 @@ auto RenderContext::BeginFrame() noexcept -> FrameOutcome<FrameScope> {
     _impl->diagnostics.gpuProfiler.Reset(frame_index);
     if (auto reset = _impl->computePools[frame_index].Reset(); !reset) [[unlikely]] {
         _impl->frameOpen = false;
+        NoteError(reset.error());
         return std::unexpected(AsFrameError(reset.error()));
     }
     if (auto reset = _impl->parallelRecorders[frame_index].Reset(); !reset) [[unlikely]] {
         _impl->frameOpen = false;
+        NoteError(reset.error());
         return std::unexpected(AsFrameError(reset.error()));
     }
 
@@ -516,6 +526,7 @@ auto RenderContext::BeginFrame() noexcept -> FrameOutcome<FrameScope> {
         worker.cmdCount[frame_index].store(0, std::memory_order::relaxed);
         if (auto reset = worker.pools[frame_index].Reset(); !reset) [[unlikely]] {
             _impl->frameOpen = false;
+            NoteError(reset.error());
             return std::unexpected(AsFrameError(reset.error()));
         }
     }
@@ -577,6 +588,12 @@ namespace {
 } // namespace
 
 auto RenderContext::EndFrame() noexcept -> FrameOutcome<PresentSuboptimal> {
+    if (IsLost()) {
+        return std::unexpected(FrameResult::DeviceLost);
+    }
+    if (_impl == nullptr || _released) {
+        return std::optional<PresentSuboptimal> {};
+    }
     struct EndFrameGuard {
         RenderContext::Impl* impl;
         explicit EndFrameGuard(RenderContext::Impl* i) noexcept: impl(i) {
@@ -599,6 +616,8 @@ auto RenderContext::EndFrame() noexcept -> FrameOutcome<PresentSuboptimal> {
 
     const uint32_t primarySlotBefore = _impl->presenter.frameIndex;
     const auto     windows           = _impl->PresentUsedWindows();
+    auto           summary           = SummarizePresentations(windows);
+    const bool     lostOnPresent     = !summary && IsDeviceLost(summary.error());
     if (_impl->presenter.frameIndex == primarySlotBefore) {
         _impl->presenter.AdvanceFrame();
     }
@@ -607,7 +626,11 @@ auto RenderContext::EndFrame() noexcept -> FrameOutcome<PresentSuboptimal> {
     _impl->geometry.AdvanceUploadFrame();
 
     if (_impl->submittedStaging) {
-        _impl->submittedStaging->Wait();
+        if (lostOnPresent) {
+            _impl->submittedStaging->SkipWaitOnDestroy();
+        } else {
+            _impl->submittedStaging->Wait();
+        }
         _impl->submittedStaging.reset();
     }
 
@@ -616,11 +639,24 @@ auto RenderContext::EndFrame() noexcept -> FrameOutcome<PresentSuboptimal> {
     std::swap(_impl->graphResources.shadowMap, _impl->targets.ShadowMapPrev());
     _impl->targets.SwapCascadeViews();
 
-    return SummarizePresentations(windows);
+    if (!summary) {
+        NoteError(summary.error());
+    }
+    return summary;
 }
 
 auto RenderContext::AcquireTarget(const PresentationTarget& target) noexcept -> FrameOutcome<FrameTarget> {
-    return _impl->AcquireTarget(target);
+    if (IsLost()) {
+        return std::unexpected(FrameResult::DeviceLost);
+    }
+    if (_impl == nullptr || _released) {
+        return std::optional<FrameTarget> {};
+    }
+    auto acquired = _impl->AcquireTarget(target);
+    if (!acquired) {
+        NoteError(acquired.error());
+    }
+    return acquired;
 }
 
 auto RenderContext::GetAcquiredTarget(const PresentationTarget& target) noexcept -> std::optional<FrameTarget> {
@@ -628,6 +664,9 @@ auto RenderContext::GetAcquiredTarget(const PresentationTarget& target) noexcept
 }
 
 auto RenderContext::ReleaseTarget(const PresentationTarget& target) noexcept -> std::expected<void, ErrorCode> {
+    if (_impl == nullptr || _released) {
+        return {};
+    }
     return _impl->ReleaseTarget(target);
 }
 
@@ -640,6 +679,9 @@ auto RenderContext::CreateRenderTexture(Extent2D extent, TextureFormat format) -
 }
 
 void RenderContext::DestroyRenderTexture(TextureID handle) noexcept {
+    if (IsInert()) {
+        return;
+    }
     _impl->virtualResources.EraseTexture(handle);
     _impl->DestroyRenderTexture(handle);
 }
@@ -680,6 +722,9 @@ bool RenderContext::HasSubmittedUI(WindowID window) const noexcept {
     return std::ranges::any_of(_impl->submittedUI, [window](const auto& value) { return value.window == window; });
 }
 void RenderContext::ClearSubmittedUI() noexcept {
+    if (_impl == nullptr || _released) {
+        return;
+    }
     _impl->submittedUI.clear();
 }
 auto RenderContext::RenderSubmittedUI(WindowID window, const FrameTarget& target) noexcept -> FrameOutcome<FrameSkipped> {
@@ -742,7 +787,7 @@ void RenderContext::ApplyDrawData(const SceneData& scene) noexcept {
 }
 
 void RenderContext::AbortFrame() noexcept {
-    if (!_impl) {
+    if (!_impl || _released) {
         return;
     }
     _impl->destinations.AbortRecordings();

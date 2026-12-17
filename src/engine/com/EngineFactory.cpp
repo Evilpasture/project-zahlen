@@ -52,7 +52,7 @@ auto CreateEngineRaw(
     uint32_t     maxFramesPerSecond = 0;
 
     const Result<void> chainRes =
-        DispatchInChain<AppConfig, WindowConfig, RenderConfig, PhysicsConfig>(
+        DispatchInChain<AppConfig, WindowConfig, RenderConfig, PhysicsConfig, DeviceLostConfig>(
             configChain, [&]<typename NodeT>(const NodeT& node) -> Result<void> {
                 if constexpr (std::is_same_v<NodeT, AppConfig>) {
                     const std::string_view nameView(node.appName);
@@ -74,6 +74,11 @@ auto CreateEngineRaw(
                     config.crashDumpSinkUser         = node.crashDumpSinkUser;
                 } else if constexpr (std::is_same_v<NodeT, PhysicsConfig>) {
                     config.physics = node;
+                } else if constexpr (std::is_same_v<NodeT, DeviceLostConfig>) {
+                    if (node.policy != DeviceLostPolicy::Recover && node.policy != DeviceLostPolicy::Terminate) {
+                        return Error::InvalidArgument;
+                    }
+                    config.deviceLostPolicy = node.policy;
                 }
                 return Success;
             });
