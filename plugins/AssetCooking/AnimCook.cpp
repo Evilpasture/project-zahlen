@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <AssetCooking/AnimCook.hpp>
-#include <Zahlen/Render/CookedFormats.hpp>
+#include "CookedFormats.hpp"
 #include <cstring>
 
 namespace ZHLN::AssetCooking {

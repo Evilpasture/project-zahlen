@@ -235,7 +235,7 @@ std::vector<std::string> DiscoverBlendFiles(std::string_view sourceDir) {
 // Every .ztex input the pipeline knows about, and the reference models it packs
 // byte-for-byte: a .glb is already a runtime container, so it is a pak entry
 // with no cook step of its own. Fonts are consumed pre-baked only (see
-// include/Zahlen/gui/FontLoader.hpp): TTFs are cooked into 'FNT0' containers
+// extensions/UI/FontLoader.hpp): TTFs are cooked into 'FNT0' containers
 // by `zcook font`, while fontbm `.fnt`+`.png` pairs and pre-cooked `.zfont`
 // files travel byte-for-byte under `fonts/`.
 struct LooseAssets {

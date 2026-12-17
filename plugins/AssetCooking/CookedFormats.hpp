@@ -3,26 +3,16 @@
 
 #pragma once
 
-// Zahlen/Render/CookedFormats.hpp
-//
-// Wire layout of cooked texture, mesh and animation containers shared between
-// the engine asset loader and the offline cooker (utils/zcook). Pure POD.
+// Wire layout of cooked mesh and animation containers, private to
+// plugins/AssetCooking (mirroring CookedRadianceFormat.hpp and
+// extensions/FileSystem/PakFormat.hpp). Not part of the engine SDK.
 
 #include <cstdint>
+#include <type_traits>
 
 namespace ZHLN {
 
 #pragma pack(push, 1)
-
-struct CookedTextureHeader {
-    uint32_t magic;
-    uint32_t version;
-    uint32_t width;
-    uint32_t height;
-    uint32_t mipLevels;
-    uint32_t vkFormat;
-    uint32_t dataSize;
-};
 
 // Version 8 payload: positions[vertexCount], tangentFrames[vertexCount],
 // surfaces[vertexCount], optional skins[vertexCount], indices[indexCount],
@@ -59,5 +49,12 @@ struct CookedAnimTrack {
 };
 
 #pragma pack(pop)
+
+static_assert(std::is_standard_layout_v<CookedMeshHeader> && std::is_trivially_copyable_v<CookedMeshHeader>);
+static_assert(std::is_standard_layout_v<CookedAnimHeader> && std::is_trivially_copyable_v<CookedAnimHeader>);
+static_assert(std::is_standard_layout_v<CookedAnimTrack> && std::is_trivially_copyable_v<CookedAnimTrack>);
+static_assert(sizeof(CookedMeshHeader) == 56, "CookedMeshHeader is the .zmesh header ABI.");
+static_assert(sizeof(CookedAnimHeader) == 20, "CookedAnimHeader is the .zanim header ABI.");
+static_assert(sizeof(CookedAnimTrack) == 24, "CookedAnimTrack is the .zanim track ABI.");
 
 } // namespace ZHLN

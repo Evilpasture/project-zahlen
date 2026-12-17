@@ -49,6 +49,7 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -187,9 +188,9 @@ struct Session {
     GUI::PropertyStore            previewProperties; // runtime instance; Design keeps `properties`
 
     // The font the chrome draws with, for measuring a row against its panel
-    // (see DrawHierarchyRow): empty until the atlas is built, and the measuring
+    // (see DrawHierarchyRow): absent until the atlas is built, and the measuring
     // falls back to the documented ratio while it is.
-    ZHLN::FontAtlas fontAtlas {};
+    std::optional<ZHLN::FontAtlas> fontAtlas;
 
     XformMode    xform         = XformMode::None;
     GUI::NodeBox xformBackup   {};
@@ -240,7 +241,7 @@ void DrawHierarchyRow(GUI::Frame& gui, Session& session, const GUI::UINode& node
     // <Widget/TextFit.hpp>): the indent is inside the row, the measure is the
     // font the chrome is drawing with, and the cut goes into the buffer the
     // label was formatted into, so a row costs no allocation a frame.
-    const ZHLN::FontAtlas* atlasPtr  = session.fontAtlas.glyphCount > 0 ? &session.fontAtlas : nullptr;
+    const ZHLN::FontAtlas* atlasPtr  = session.fontAtlas ? &*session.fontAtlas : nullptr;
     const float            indent    = static_cast<float>(depth) * kHierarchyIndent;
     const float            advance   = GUI::Widget::AdvancePerChar(atlasPtr, kHierarchyFontSize);
     const float            textWidth = std::max(kHierarchyRowTextWidth - indent, 0.0f);
@@ -566,7 +567,9 @@ void LoadTree(Session& session, std::string_view path);
 void DrawPreview(ZHLN::IEngine& engine, Session& session) {
     const auto previewSize = engine.WindowHost()->WindowExtent(session.previewID);
     if (!previewSize.width || !previewSize.height) return;
-    session.previewGui.SetFontAtlas(session.fontAtlas);
+    if (session.fontAtlas) {
+        session.previewGui.SetFontAtlas(*session.fontAtlas);
+    }
     GUI::Frame gui = session.previewGui.BeginFrame(
         session.previewInput = session.hostUI->ConsumeInput(session.dt, session.previewID)
     );
@@ -630,7 +633,7 @@ void OpenPreview(ZHLN::IEngine& engine, Session& session) {
     StopPreview(engine, session);
     session.previewProperties = session.properties;
     session.previewInput      = {};
-    session.previewGui        = GUI::Context(session.fontAtlas);
+    session.previewGui        = session.fontAtlas ? GUI::Context(*session.fontAtlas) : GUI::Context();
 
     // The preview window is an ordinary destination: the editor draws its 2D
     // tree into (and only into) it, so nothing about the window has to declare
@@ -702,7 +705,9 @@ void SubmitEditorUI(ZHLN::IEngine& engine, Session& session) {
     }
     session.saveWasDown = saveDown;
 
-    session.editorGui.SetFontAtlas(session.fontAtlas);
+    if (session.fontAtlas) {
+        session.editorGui.SetFontAtlas(*session.fontAtlas);
+    }
     GUI::Frame gui = session.editorGui.BeginFrame(
         session.editorInput = session.hostUI->ConsumeInput(session.dt)
     );
@@ -852,8 +857,8 @@ auto main(int argc, char* argv[]) -> int {
             ui->BeginFrame();
             UpdateEditor(engine, *session, dt);
             session->fontAtlas = ui->GetFontAtlas();
-            session->editorGui.SetFontAtlas(session->fontAtlas);
-            session->previewGui.SetFontAtlas(session->fontAtlas);
+            session->editorGui.SetFontAtlas(*session->fontAtlas);
+            session->previewGui.SetFontAtlas(*session->fontAtlas);
             SubmitEditorUI(engine, *session);
             if (PreviewIsRunning(engine, *session)) {
                 DrawPreview(engine, *session);

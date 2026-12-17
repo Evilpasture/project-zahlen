@@ -5,7 +5,7 @@
 
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/String.hpp>
-#include <Zahlen/GUI/Font.hpp>
+#include <UI/Font.hpp>
 #include <UI/TextBuffer.hpp>
 #include <Zahlen/GUI/UIData.hpp>
 #include <Zahlen/Input/Input.hpp>
@@ -111,7 +111,7 @@ struct UIInput {
     TextEdit::ClipboardSink clipboard {};
 };
 
-[[nodiscard]] constexpr auto TextLineHeight(const FontAtlas& font, float scale) noexcept -> float {
+[[nodiscard]] inline auto TextLineHeight(const FontAtlas& font, float scale) noexcept -> float {
     return font.LineHeight(scale);
 }
 
@@ -133,7 +133,7 @@ class ZHLN_STATIC_API Context {
     auto operator=(Context&&) noexcept -> Context&;
 
     void               SetFontAtlas(const FontAtlas& fontAtlas) noexcept;
-    [[nodiscard]] auto GetFontAtlas() const noexcept -> const FontAtlas&;
+    [[nodiscard]] auto GetFontAtlas() const noexcept -> std::optional<FontAtlas>;
 
     void SetClipboard(TextEdit::ClipboardSink sink) noexcept;
 
@@ -342,7 +342,7 @@ class ZHLN_STATIC_API Frame {
 
     [[nodiscard]] auto Viewport() const noexcept -> Extent2D;
     [[nodiscard]] auto DeltaTime() const noexcept -> float;
-    [[nodiscard]] auto GetFontAtlas() const noexcept -> const FontAtlas&;
+    [[nodiscard]] auto GetFontAtlas() const noexcept -> std::optional<FontAtlas>;
     [[nodiscard]] auto GetLastFrameRect(std::string_view id) const noexcept -> std::optional<ElementRect>;
     [[nodiscard]] auto GetScrollState(std::string_view id) const noexcept -> ScrollState;
     [[nodiscard]] auto IsPointerOver(std::string_view id) const noexcept -> bool;

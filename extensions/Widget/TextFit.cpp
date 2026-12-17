@@ -17,8 +17,8 @@ constexpr uint32_t kWidestProbe = static_cast<uint32_t>('M');
 } // namespace
 
 auto AdvancePerChar(const ZHLN::FontAtlas* atlas, float fontSize) noexcept -> float {
-    if (atlas != nullptr && atlas->glyphCount > 0 && atlas->fontSize > 0.0f) {
-        const float advance = atlas->GlyphFor(kWidestProbe).xadvance * atlas->ScaleFor(fontSize);
+    if (atlas != nullptr) {
+        const float advance = atlas->GlyphAdvance(kWidestProbe, atlas->ScaleFor(fontSize));
         if (advance > 0.0f) {
             return advance;
         }

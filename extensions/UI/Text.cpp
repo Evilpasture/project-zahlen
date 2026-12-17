@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "Text.hpp"
+#include "FontAtlasData.hpp"
 #include <Zahlen/Math/Vec4.hpp>
 #include <Zahlen/Math/Math3D.hpp>
 #include <Zahlen/Render/Vertex.hpp>
-#include <Zahlen/GUI/Font.hpp>
 #include <algorithm>
 #include <string>
 
@@ -15,6 +15,8 @@ TextBounds MeasureTextBounds(const FontAtlas& font, std::string_view text, float
     if (text.empty()) {
         return {};
     }
+
+    const auto& data = FontAtlasAccess::Read(font);
 
     TextBounds bounds;
     bounds.minX = 1e9f;
@@ -35,11 +37,11 @@ TextBounds MeasureTextBounds(const FontAtlas& font, std::string_view text, float
         if (c == '\r') {
             continue;
         }
-        const auto& g = font.GlyphFor(static_cast<uint8_t>(c));
+        const auto& g = data.GlyphFor(static_cast<uint8_t>(c));
 
         float x0 = currentX + g.xoff * scale;
         float x1 = x0 + (g.x1 - g.x0) * scale;
-        float y0 = lineTop + (g.yoff + font.baseline) * scale;
+        float y0 = lineTop + (g.yoff + data.baseline) * scale;
         float y1 = y0 + (g.y1 - g.y0) * scale;
 
         bounds.minX = std::min(bounds.minX, x0);
@@ -72,10 +74,11 @@ uint32_t AppendTextVertices(
         return 0;
     }
 
-    float         currentX     = x;
-    float         currentY     = y;
-    float         lineHeight   = TextLineHeight(font, scale);
-    PackedRGBA8   packedColor  = Math::PackColor(color.x, color.y, color.z, color.w);
+    const auto&   data        = FontAtlasAccess::Read(font);
+    float         currentX    = x;
+    float         currentY    = y;
+    float         lineHeight  = TextLineHeight(font, scale);
+    PackedRGBA8   packedColor = Math::PackColor(color.x, color.y, color.z, color.w);
 
     uint32_t writtenCount = 0;
 
@@ -89,14 +92,14 @@ uint32_t AppendTextVertices(
             continue;
         }
 
-        const auto& g  = font.GlyphFor(static_cast<uint8_t>(c));
-        float       u0 = g.x0 / font.atlasWidth;
-        float       v0 = g.y0 / font.atlasHeight;
-        float       u1 = g.x1 / font.atlasWidth;
-        float       v1 = g.y1 / font.atlasHeight;
+        const auto& g  = data.GlyphFor(static_cast<uint8_t>(c));
+        float       u0 = g.x0 / data.atlasWidth;
+        float       v0 = g.y0 / data.atlasHeight;
+        float       u1 = g.x1 / data.atlasWidth;
+        float       v1 = g.y1 / data.atlasHeight;
 
         float x0 = currentX + g.xoff * scale;
-        float y0 = currentY + (g.yoff + font.baseline) * scale;
+        float y0 = currentY + (g.yoff + data.baseline) * scale;
         float x1 = x0 + (g.x1 - g.x0) * scale;
         float y1 = y0 + (g.y1 - g.y0) * scale;
 

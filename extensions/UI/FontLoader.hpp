@@ -3,37 +3,14 @@
 
 #pragma once
 
+#include <FontCodec/FontCodec.hpp>
+#include <UI/Font.hpp>
 #include <Zahlen/Common.h>
-#include <Zahlen/Core/Description.hpp>
-#include <Zahlen/GUI/Font.hpp>
-#include <cstddef>
-#include <cstdint>
-#include <expected>
+#include <Zahlen/Render/RenderIDs.hpp>
 #include <optional>
-#include <span>
 #include <string_view>
-#include <vector>
 
 namespace ZHLN::GUI {
-
-enum class FontAssetError : uint8_t {
-    Truncated ZHLN_ANNOTATION(ZHLN::Description<"cooked font blob ends before its payload"> {}) = 1,
-    BadMagic  ZHLN_ANNOTATION(ZHLN::Description<"cooked font magic is not 'FNT0'"> {})          = 2,
-    UnsupportedVersion ZHLN_ANNOTATION(ZHLN::Description<"cooked font version is not supported"> {}) = 3,
-    BadDimensions ZHLN_ANNOTATION(ZHLN::Description<"cooked font atlas dimensions or coverage size are inconsistent"> {}) = 4,
-};
-
-struct BakedFontAsset {
-    std::vector<uint8_t>     coverage;
-    std::vector<GlyphMetric> glyphs;
-    uint32_t atlasWidth     = 0;
-    uint32_t atlasHeight    = 0;
-    uint32_t firstCodepoint = 32;
-    float    fontSize       = 32.0f;
-    float    baseline       = 28.0f;
-    float    lineHeight     = 36.0f;
-    bool     isSDF          = true;
-};
 
 inline constexpr std::string_view kDefaultFontAssetPath = "fonts/default.zfont";
 
@@ -50,8 +27,13 @@ ZHLN_STATIC_API void               UninstallBakedFontLoader() noexcept;
 
 ZHLN_STATIC_API void SetDefaultBakedFont(BakedFontAsset font) noexcept;
 
-[[nodiscard]] ZHLN_STATIC_API auto BuildFontAtlas(const BakedFontAsset& asset, TextureID texture = TextureID {}) noexcept -> FontAtlas;
+// Returns a valid FontAtlas built from GetDefaultBakedFont(), or a synthesized
+// printable-ASCII fallback if the default bake is empty or invalid.
+[[nodiscard]] ZHLN_STATIC_API auto DefaultFontAtlas() -> FontAtlas;
 
-[[nodiscard]] ZHLN_STATIC_API auto DecodeCookedFont(std::span<const std::byte> blob) -> std::expected<BakedFontAsset, FontAssetError>;
+// Builds an immutable FontAtlas from a baked asset. Returns std::nullopt when
+// the asset has no glyphs, a non-positive/non-finite fontSize, or zero atlas
+// dimensions.
+[[nodiscard]] ZHLN_STATIC_API auto BuildFontAtlas(const BakedFontAsset& asset, TextureID texture = TextureID {}) -> std::optional<FontAtlas>;
 
 }

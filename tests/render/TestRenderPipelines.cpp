@@ -310,18 +310,20 @@ struct RenderPipelinesTestSuite {
 
             ZHLN::HostUI           hostUI(*engine);
             const ZHLN::FontAtlas& firstFont = hostUI.GetFontAtlas();
-            const ZHLN::TextureID  atlas     = firstFont.texture;
+            const ZHLN::TextureID  atlas     = firstFont.Texture();
             ZHLN::Test::ExpectTrue(atlas != ZHLN::TextureID {});
-            const ZHLN::GlyphMetric glyphA = firstFont.GlyphFor('A');
-            ZHLN::Test::ExpectGt(glyphA.x1, glyphA.x0);
-            ZHLN::Test::ExpectGt(firstFont.glyphCount, 0u);
-            ZHLN::Test::ExpectGt(firstFont.fontSize, 0.0f);
+            const float                 advanceA = firstFont.GlyphAdvance('A', 1.0f);
+            const ZHLN::GUI::TextBounds boundsA  = ZHLN::GUI::MeasureTextBounds(firstFont, "A", 1.0f);
+            ZHLN::Test::ExpectGt(boundsA.maxX, boundsA.minX);
+            ZHLN::Test::ExpectGt(advanceA, 0.0f);
+            ZHLN::Test::ExpectGt(firstFont.GlyphCount(), 0u);
+            ZHLN::Test::ExpectGt(firstFont.FontSize(), 0.0f);
 
             for (uint32_t pass = 0; pass < 3; ++pass) {
                 ZHLN::Test::Headless::ResetScene(*engine);
                 const ZHLN::FontAtlas& font = hostUI.GetFontAtlas();
-                ZHLN::Test::ExpectTrue(font.texture == atlas);
-                ZHLN::Test::ExpectTrue(font.GlyphFor('A').x1 == glyphA.x1);
+                ZHLN::Test::ExpectTrue(font.Texture() == atlas);
+                ZHLN::Test::ExpectTrue(font.GlyphAdvance('A', 1.0f) == advanceA);
                 ZHLN::Test::Headless::TickFrames(*engine, 2);
             }
 

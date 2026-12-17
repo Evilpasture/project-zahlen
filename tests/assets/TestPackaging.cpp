@@ -3,9 +3,15 @@
 
 #include "TestsFramework.hpp"
 #include <FileSystem/VFS.hpp>
-#include <Zahlen/Render/CookedFormats.hpp>
 #include <Zahlen/Core/Hash.hpp>
 #include <expected>
+
+// Packed binary wire-format layouts (`.pak`, `.zfont`, `.zmesh`, `.zanim`,
+// cooked radiance) are private to their codecs/cookers
+// (`extensions/FileSystem/PakFormat.hpp`, `extensions/FontCodec/FontFormat.hpp`,
+// `plugins/AssetCooking/CookedFormats.hpp`,
+// `plugins/AssetCooking/CookedRadianceFormat.hpp`) and assert their own sizes
+// where defined.
 
 namespace {
 
@@ -22,19 +28,6 @@ struct PackagingTestSuite {
             uint64_t id1 = ZHLN::Hash64("Mesh_LOD0");
             uint64_t id2 = ZHLN::Hash64("Mesh_LOD0");
             ZHLN::Test::ExpectEq(id1, id2);
-
-            return {};
-        }
-
-        std::expected<void, ZHLN::Test::TestFailure> binary_header_abi_packing() {
-            // Packed binary disk layout ABI verification. The `.pak` layout is
-            // not here: it is private to the VFS (extensions/FileSystem/PakFormat.hpp)
-            // and asserts its own sizes where it is defined, so a public header
-            // no longer promises an archive's byte offsets.
-            ZHLN::Test::ExpectEq(sizeof(ZHLN::CookedTextureHeader), 28u);
-            // v4 header: +12 bytes of VK_EXT_mesh_shader stream counts
-            ZHLN::Test::ExpectEq(sizeof(ZHLN::CookedMeshHeader), 56u);
-            ZHLN::Test::ExpectEq(sizeof(ZHLN::CookedAnimHeader), 20u);
 
             return {};
         }

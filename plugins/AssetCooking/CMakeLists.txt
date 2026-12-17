@@ -29,7 +29,7 @@ set(ASSET_COOKING_SOURCES EnvironmentPreparation.cpp RadianceDecoder.cpp Radianc
 # The font baker is the only file that touches stb_truetype: keep the header
 # search root on an OBJECT library so it never leaks into other sources.
 add_library(zahlen_asset_cooking_font OBJECT FontBake.cpp)
-target_link_libraries(zahlen_asset_cooking_font PRIVATE zahlen_engine)
+target_link_libraries(zahlen_asset_cooking_font PRIVATE zahlen_engine zahlen_font_codec)
 target_include_directories(zahlen_asset_cooking_font PRIVATE ${PROJECT_SOURCE_DIR}/plugins)
 target_include_directories(zahlen_asset_cooking_font SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/extern/stb)
 set_target_properties(zahlen_asset_cooking_font PROPERTIES CXX_STANDARD 26 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF POSITION_INDEPENDENT_CODE ON)
@@ -46,7 +46,7 @@ set_target_properties(zahlen_asset_cooking PROPERTIES
 
 target_include_directories(zahlen_asset_cooking PUBLIC ${PROJECT_SOURCE_DIR}/plugins)
 target_include_directories(zahlen_asset_cooking PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(zahlen_asset_cooking PRIVATE zahlen_image)
+target_link_libraries(zahlen_asset_cooking PRIVATE zahlen_image zahlen_font_codec)
 # zahlen_filesystem used to be folded into libzahlen_engine.so, so linking its
 # objects here as well put a second VirtualFileSystem -- and a second TaskSystem
 # scheduler -- in front of the .so on every consumer's link line. The archive is

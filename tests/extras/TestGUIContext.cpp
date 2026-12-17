@@ -39,13 +39,15 @@ namespace ZHLN::Test {
 
 auto test_gui_font_atlas_value_feeds_sdf_batches_without_ecs() -> std::expected<void, ZHLN::Test::TestFailure> {
     const ZHLN::GUI::BakedFontAsset& baked = ZHLN::GUI::GetDefaultBakedFont();
-    const ZHLN::TextureID        tex {42};
-    const ZHLN::FontAtlas            atlas = ZHLN::GUI::BuildFontAtlas(baked, tex);
+    const ZHLN::TextureID            tex {42};
+    const auto                       atlas = ZHLN::GUI::BuildFontAtlas(baked, tex);
 
-    ExpectEq(atlas.texture, tex);
-    ExpectGt(atlas.glyphCount, 0u);
-    ExpectGt(atlas.fontSize, 0.0f);
-    ExpectGt(atlas.GlyphFor('A').x1, atlas.GlyphFor('A').x0);
+    ExpectTrue(atlas.has_value());
+    ExpectEq(atlas->Texture(), tex);
+    ExpectGt(atlas->GlyphCount(), 0u);
+    ExpectGt(atlas->FontSize(), 0.0f);
+    const ZHLN::GUI::TextBounds boundsA = ZHLN::GUI::MeasureTextBounds(*atlas, "A", 1.0f);
+    ExpectGt(boundsA.maxX, boundsA.minX);
 
     // Without a FontAtlas, text falls back to non-SDF solid glyph quads on Invalid texture.
     ZHLN::GUI::Context plainCtx;
@@ -60,8 +62,10 @@ auto test_gui_font_atlas_value_feeds_sdf_batches_without_ecs() -> std::expected<
     }
 
     // Feeding the FontAtlas value directly into GUI::Context switches text to SDF batches.
-    ZHLN::GUI::Context sdfCtx(atlas);
-    ExpectEq(sdfCtx.GetFontAtlas().texture, tex);
+    ZHLN::GUI::Context sdfCtx(*atlas);
+    const auto         ctxAtlas = sdfCtx.GetFontAtlas();
+    ExpectTrue(ctxAtlas.has_value());
+    ExpectEq(ctxAtlas->Texture(), tex);
     {
         ZHLN::GUI::Frame frame = sdfCtx.BeginFrame(ZHLN::GUI::UIInput {.viewport = {640, 480}, .dt = 0.016f});
         frame.Text("Hello", 16.0f);
@@ -71,6 +75,11 @@ auto test_gui_font_atlas_value_feeds_sdf_batches_without_ecs() -> std::expected<
         ExpectTrue(draw.batches[0].isSDF);
         ExpectEq(draw.batches[0].texture, tex);
     }
+
+    // A moved-from Context has no FontAtlas (std::nullopt, no empty sentinel).
+    ZHLN::GUI::Context movedCtx(std::move(sdfCtx));
+    ExpectFalse(sdfCtx.GetFontAtlas().has_value());
+    ExpectTrue(movedCtx.GetFontAtlas().has_value());
 
     return {};
 }

@@ -695,6 +695,8 @@ add_subdirectory(extensions/Signal)
 add_subdirectory(extensions/CommandLine)
 # Screenshot encoding and its optional COM plugin are available even in a core-only build.
 add_subdirectory(extensions/Screenshot)
+# Cooked 'FNT0' font container codec, shared by AssetCooking and UI without coupling them.
+add_subdirectory(extensions/FontCodec)
 
 add_executable(zahlen app/main.cpp)
 

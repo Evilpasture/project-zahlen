@@ -37,14 +37,13 @@ void HostUI::SetBakedFont(GUI::BakedFontAsset asset) {
     _texture       = TextureID {};
     _textureCached = false;
     _baked         = std::move(asset);
-    _fontReady     = false;
+    _font.reset();
 }
 auto HostUI::GetFontAtlas() -> const FontAtlas& {
-    if (_fontReady) return _font;
-    if (_baked.coverage.empty()) _baked = GUI::GetDefaultBakedFont();
+    if (_font) return *_font;
+    if (_baked.coverage.empty() || _baked.glyphs.empty()) _baked = GUI::GetDefaultBakedFont();
     _texture       = TextureID {};
     _textureCached = false;
-    _font          = GUI::BuildFontAtlas(_baked);
     if (_baked.atlasWidth && _baked.atlasHeight && !_baked.coverage.empty()) {
         std::vector<uint32_t> rgba(_baked.coverage.size());
         for (size_t i = 0; i < rgba.size(); ++i) rgba[i] = (uint32_t(_baked.coverage[i]) << 24) | 0x00ffffffu;
@@ -59,7 +58,6 @@ auto HostUI::GetFontAtlas() -> const FontAtlas& {
                 if (acquired.HasValue()) {
                     _texture       = acquired.Value();
                     _textureCached = true;
-                    _font          = GUI::BuildFontAtlas(_baked, _texture);
                 }
             }
         }
@@ -68,13 +66,13 @@ auto HostUI::GetFontAtlas() -> const FontAtlas& {
                 auto texture = gfx->CreateTexture({_baked.atlasWidth, _baked.atlasHeight}, rgba, TextureFormat::RGBA8_UNorm, MipMode::Single);
                 if (texture.HasValue()) {
                     _texture = texture.Value();
-                    _font    = GUI::BuildFontAtlas(_baked, _texture);
                 }
             }
         }
     }
-    _fontReady = true;
-    return _font;
+    _font = GUI::BuildFontAtlas(_baked, _texture);
+    if (!_font) _font = GUI::DefaultFontAtlas();
+    return *_font;
 }
 void HostUI::SubmitInput(GUI::UIInput input) {
     _suppliedKeys.assign(input.pressedKeys.begin(), input.pressedKeys.end());

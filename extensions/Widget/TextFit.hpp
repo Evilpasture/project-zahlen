@@ -12,7 +12,7 @@
 // width of one character at the size the line will be drawn.
 //
 // That number is not the font's own advance. The atlas is rasterized at one size
-// (FontAtlas::fontSize) and a panel draws at several, so the advance at a size is
+// (FontAtlas::FontSize()) and a panel draws at several, so the advance at a size is
 // the atlas advance scaled by the ratio between them. And when the engine has no
 // font asset at all it draws with an embedded fallback, whose advance is a
 // constant ratio of the size -- the larger of the two ratios this tree knows, so
@@ -31,7 +31,7 @@
 // is why the slack is here and not at the call sites.
 // ===========================================================================
 
-#include <Zahlen/GUI/Font.hpp>
+#include <UI/Font.hpp>
 #include <cstddef>
 #include <span>
 #include <string>
@@ -53,7 +53,7 @@ inline constexpr float kFitSlackChars = 1.0f;
 // The advance of one character at `fontSize`, straight from the atlas the engine
 // is actually drawing with: every font this tree ships is monospaced, so one
 // advance is all of them, and where a proportional one would differ, 'M' is the
-// widest -- the safe choice either way. A null or empty atlas falls back to the
+// widest -- the safe choice either way. A null atlas falls back to the
 // ratio above.
 [[nodiscard]] auto AdvancePerChar(const ZHLN::FontAtlas* atlas, float fontSize) noexcept -> float;
 

@@ -3,10 +3,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Generate resources/fonts/DefaultFont.zfont from the checked-in Font8x8 data.
 
-This is the offline half of the engine's TTF decoupling: core never rasterises
-fonts at runtime, it only decodes cooked 'FNT0' containers (see
-include/Zahlen/gui/FontLoader.hpp and the CookedFontHeader in
-include/Zahlen/CreativeWorksManager.hpp). The zero-asset standalone build needs
+This is the offline half of the engine's TTF decoupling: the runtime never
+rasterises fonts, it only decodes cooked 'FNT0' containers (see
+extensions/FontCodec/FontFormat.hpp and extensions/UI/FontLoader.hpp). The
+zero-asset standalone build needs
 one such container embedded in extensions/UI/FontLoader.cpp (which #embeds the
 file this script writes), and its source data is the public-domain Font8x8
 bitmap table -- not a TTF, so no outline-font parser is involved anywhere in
@@ -37,7 +37,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_HEADER = ROOT / "src" / "engine" / "Font8x8.hpp"
 DEFAULT_OUT = ROOT / "resources" / "fonts" / "DefaultFont.zfont"
 
-# --- Cooked font constants (must match CookedFontHeader / zcook font) --------
+# --- Cooked font constants (must match extensions/FontCodec/FontFormat.hpp) ---
 FNT0_MAGIC = 0x30544E46  # 'FNT0' little-endian
 FNT0_VERSION = 1
 FLAG_SDF = 1

@@ -2,9 +2,53 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <UI/FontLoader.hpp>
-#include <algorithm>
-#include <cstring>
+#include "FontAtlasData.hpp"
+#include <cstddef>
+#include <span>
 #include <utility>
+
+namespace ZHLN {
+
+FontAtlas::FontAtlas(std::shared_ptr<const Data> data) noexcept: _data(std::move(data)) {}
+FontAtlas::~FontAtlas() noexcept                                   = default;
+FontAtlas::FontAtlas(const FontAtlas&) noexcept                    = default;
+auto FontAtlas::operator=(const FontAtlas&) noexcept -> FontAtlas& = default;
+FontAtlas::FontAtlas(FontAtlas&&) noexcept                         = default;
+auto FontAtlas::operator=(FontAtlas&&) noexcept -> FontAtlas&      = default;
+
+auto FontAtlas::Texture() const noexcept -> TextureID {
+    return _data->texture;
+}
+
+auto FontAtlas::FontSize() const noexcept -> float {
+    return _data->fontSize;
+}
+
+auto FontAtlas::LineHeight(float scale) const noexcept -> float {
+    return _data->lineHeight * scale;
+}
+
+auto FontAtlas::ScaleFor(float pixels) const noexcept -> float {
+    return pixels / _data->fontSize;
+}
+
+auto FontAtlas::GlyphCount() const noexcept -> uint32_t {
+    return static_cast<uint32_t>(_data->glyphs.size());
+}
+
+auto FontAtlas::IsSDF() const noexcept -> bool {
+    return _data->isSDF;
+}
+
+auto FontAtlas::Contains(uint32_t codepoint) const noexcept -> bool {
+    return _data->Contains(codepoint);
+}
+
+auto FontAtlas::GlyphAdvance(uint32_t codepoint, float scale) const noexcept -> float {
+    return _data->GlyphFor(codepoint).xadvance * scale;
+}
+
+} // namespace ZHLN
 
 namespace ZHLN::GUI {
 
@@ -85,71 +129,24 @@ void SetDefaultBakedFont(BakedFontAsset font) noexcept {
     state.defaultBakeSet = true;
 }
 
-auto BuildFontAtlas(const BakedFontAsset& asset, TextureID texture) noexcept -> FontAtlas {
-    FontAtlas font {};
-    font.texture        = texture;
-    font.atlasWidth     = asset.atlasWidth > 0 ? static_cast<float>(asset.atlasWidth) : 1024.0f;
-    font.atlasHeight    = asset.atlasHeight > 0 ? static_cast<float>(asset.atlasHeight) : 1024.0f;
-    font.fontSize       = asset.fontSize;
-    font.baseline       = asset.baseline;
-    font.lineHeight     = asset.lineHeight;
-    font.isSDF          = asset.isSDF;
-    font.firstCodepoint = asset.firstCodepoint;
-    font.glyphCount     = static_cast<uint32_t>(std::min<size_t>(asset.glyphs.size(), FontAtlas::kMaxGlyphs));
-    for (uint32_t i = 0; i < font.glyphCount; ++i) {
-        font.glyphs[i] = asset.glyphs[i];
+auto DefaultFontAtlas() -> FontAtlas {
+    if (auto atlas = BuildFontAtlas(GetDefaultBakedFont(), TextureID {})) {
+        return std::move(*atlas);
     }
-    return font;
+    BakedFontAsset fallback;
+    fallback.atlasWidth     = 1024;
+    fallback.atlasHeight    = 1024;
+    fallback.firstCodepoint = 32;
+    fallback.fontSize       = 32.0f;
+    fallback.baseline       = 28.0f;
+    fallback.lineHeight     = 36.0f;
+    fallback.isSDF          = true;
+    fallback.glyphs.assign(96, GlyphMetric {.x0 = 0.0f, .y0 = 0.0f, .x1 = 0.0f, .y1 = 0.0f, .xoff = 0.0f, .yoff = 0.0f, .xadvance = 18.0f});
+    return *FontAtlasAccess::Build(fallback, TextureID {});
 }
 
-auto DecodeCookedFont(std::span<const std::byte> blob) -> std::expected<BakedFontAsset, FontAssetError> {
-    if (blob.size() < sizeof(CookedFontHeader)) {
-        return std::unexpected(FontAssetError::Truncated);
-    }
-
-    CookedFontHeader header {};
-    std::memcpy(&header, blob.data(), sizeof(header));
-
-    if (header.magic != CookedFontMagic) {
-        return std::unexpected(FontAssetError::BadMagic);
-    }
-    if (header.version != CookedFontVersion) {
-        return std::unexpected(FontAssetError::UnsupportedVersion);
-    }
-    if ((header.atlasWidth == 0) || (header.atlasHeight == 0)) {
-        return std::unexpected(FontAssetError::BadDimensions);
-    }
-
-    const uint64_t texelCount = static_cast<uint64_t>(header.atlasWidth) * static_cast<uint64_t>(header.atlasHeight);
-    if (header.pixelDataSize != texelCount) {
-        return std::unexpected(FontAssetError::BadDimensions);
-    }
-
-    const uint64_t glyphBytes = static_cast<uint64_t>(header.glyphCount) * sizeof(CookedFontGlyph);
-    const uint64_t needed     = sizeof(CookedFontHeader) + glyphBytes + header.pixelDataSize;
-    if (blob.size() != needed) {
-        return std::unexpected(FontAssetError::Truncated);
-    }
-
-    BakedFontAsset asset;
-    asset.atlasWidth     = header.atlasWidth;
-    asset.atlasHeight    = header.atlasHeight;
-    asset.firstCodepoint = header.firstCodepoint;
-    asset.fontSize       = header.fontSize;
-    asset.baseline       = header.baseline;
-    asset.lineHeight     = header.lineHeight;
-    asset.isSDF          = (header.flags & CookedFontFlagSDF) != 0;
-
-    asset.glyphs.resize(header.glyphCount);
-    if (header.glyphCount > 0) {
-        static_assert(sizeof(CookedFontGlyph) == sizeof(GlyphMetric));
-        std::memcpy(asset.glyphs.data(), blob.data() + sizeof(CookedFontHeader), static_cast<size_t>(glyphBytes));
-    }
-
-    const auto* pixels = reinterpret_cast<const uint8_t*>(blob.data() + sizeof(CookedFontHeader) + glyphBytes);
-    asset.coverage.assign(pixels, pixels + header.pixelDataSize);
-
-    return asset;
+auto BuildFontAtlas(const BakedFontAsset& asset, TextureID texture) -> std::optional<FontAtlas> {
+    return FontAtlasAccess::Build(asset, texture);
 }
 
 }

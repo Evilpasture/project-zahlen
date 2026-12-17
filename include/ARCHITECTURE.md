@@ -299,7 +299,6 @@ remaining "handle" spellings in the tree are OS/API words (`CloseHandle`,
 | `VertexPosition`, `VertexTangentFrame`, `VertexSurface`, `VertexSkin`, `PackedRGBA8`, `Packed1010102`, `PackedHalf2` | `Zahlen/Render/Vertex.hpp` | the cooker and both consumers of a vertex |
 | `VoiceID`, `AudioBus`, `AudioBusID`, `AudioAttenuationModel`, `AudioPlaybackMode`, `AudioReverbPreset`, `Audio::Attenuation`, `Audio::Occlusion`, `AudioReverbConfig`, `AudioFilterType`, `AudioWaveformType`, `AudioNoiseType` | `Zahlen/Audio/AudioTypes.hpp` | audio and its callers; no renderer is involved |
 | `UIBatch`, `UIDrawData` | `Zahlen/GUI/UIData.hpp` | GUI produces it, the renderer's `RenderUI` consumes it |
-| `GlyphMetric`, `FontAtlas` | `Zahlen/GUI/Font.hpp` | text layout and the atlas bake |
 | `TextureID`, `RenderTextureID`, `BufferID`, `PipelineID`, `MeshID`, `ResourceGroupID`, `SystemTextures`, `FrameTarget` | `Zahlen/Render/RenderIDs.hpp` | the renderer and the components that hold a GPU resource — deliberately free of Jolt |
 | `DrawFlags`, `TextureFormat`, `MipMode`, `TexturePixelElement`, `CSGOperation`, `CSGModifier` | `Zahlen/Render/Types.hpp` | the renderer (`Mesh`, `MeshletStreams`, `Material`, and `MaterialBuildDesc` stay private in `src/render/Mesh.hpp` and `src/render/Material.hpp`) |
 | `Render::Meshlet`, `MeshletBuildResult`, the `kMeshlet*` limits | `Zahlen/Render/Meshlet.hpp` | the meshlet cooker and the renderer |
@@ -1237,13 +1236,16 @@ explicitly acquired frame's command stream. Window presenters persist; their
 acquired images, layout and written state live only with the frame. The two
 are not stored together in a table of versioned texture IDs.
 
-`libzahlen_engine.so` exposes only the POD draw-batch and glyph descriptors
-(`Zahlen/GUI/UIData.hpp`, `Zahlen/GUI/Font.hpp`) and the raw `IWindowHost::SubmitUI`
+`libzahlen_engine.so` exposes only the POD draw-batch descriptors
+(`Zahlen/GUI/UIData.hpp`) and the raw `IWindowHost::SubmitUI`
 and `IWindowInput` seams — zero Clay symbols, layout state, or baked font data.
-`extensions/UI/` (`zahlen_ui` / `Zahlen::UI`) encapsulates Clay, `GUI::Context`,
-`TextBuffer`, `#embed`ded `DefaultFont.zfont`, and `HostUI`, which owns the
-SDF `FontAtlas` (cached through `ITextureCache` when registered) and submits
-batched geometry over COM. Immediate-mode widget emission is gated behind the
+`extensions/FontCodec/` (`zahlen_font_codec` / `Zahlen::FontCodec`) keeps the
+packed `FNT0` wire format private behind `EncodeCookedFont` / `DecodeCookedFont`
+(mirroring `extensions/FileSystem/PakFormat.hpp`), and `extensions/UI/`
+(`zahlen_ui` / `Zahlen::UI`) encapsulates the opaque, immutable `FontAtlas`
+handle, Clay, `GUI::Context`, `TextBuffer`, `#embed`ded `DefaultFont.zfont`,
+and `HostUI`, which owns the SDF `FontAtlas` (cached through `ITextureCache`
+when registered) and submits batched geometry over COM. Immediate-mode widget emission is gated behind the
 move-only `GUI::Frame` capability token returned by
 `GUI::Context::BeginFrame(const UIInput&)`. Core never
 walks a private UI parent link: `DespawnEntity` follows

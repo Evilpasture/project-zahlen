@@ -50,7 +50,7 @@ struct Context::Impl {
     Clay_Arena                           clayArena       = {};
     std::vector<std::byte>               arenaMemory;
     ZHLN::HashMap<uint64_t, WidgetState> widgetStates;
-    FontAtlas                            fontAtlas          = {};
+    FontAtlas                            fontAtlas;
     float                                lastDt             = 0.016667f;
     float                                mouseX             = -1.0f;
     float                                mouseY             = -1.0f;
@@ -108,22 +108,9 @@ struct Context::Impl {
         pendingEventCount = 0;
     }
 
-    Impl() noexcept {
-        fontAtlas = BuildFontAtlas(GetDefaultBakedFont(), TextureID {});
-        if (fontAtlas.glyphCount == 0) {
-            fontAtlas.firstCodepoint = 32;
-            fontAtlas.glyphCount     = 96;
-            for (uint32_t i = 0; i < fontAtlas.glyphCount; ++i) {
-                fontAtlas.glyphs[i].xadvance = 18.0f;
-            }
-        }
-    }
+    Impl(): fontAtlas(DefaultFontAtlas()) {}
 
-    explicit Impl(const FontAtlas& initialAtlas) noexcept: Impl() {
-        if (initialAtlas.glyphCount > 0) {
-            fontAtlas = initialAtlas;
-        }
-    }
+    explicit Impl(const FontAtlas& initialAtlas) noexcept: fontAtlas(initialAtlas) {}
 
     ~Impl() noexcept {
         if (Clay_GetCurrentContext() == clayContext) {
@@ -268,7 +255,7 @@ struct Context::Impl {
 
     static auto MeasureText(Clay_StringSlice text, Clay_TextElementConfig* config, void* userData) -> Clay_Dimensions {
         auto* impl = static_cast<Impl*>(userData);
-        if ((impl == nullptr) || (impl->fontAtlas.glyphCount == 0) || text.length == 0) {
+        if ((impl == nullptr) || text.length == 0) {
             return {0.0f, 0.0f};
         }
 
@@ -290,7 +277,7 @@ struct Context::Impl {
             if (c == '\r') {
                 continue;
             }
-            currentX += font.GlyphFor(static_cast<uint8_t>(c)).xadvance * scale;
+            currentX += font.GlyphAdvance(static_cast<uint8_t>(c), scale);
         }
         maxX = std::max(maxX, currentX);
         return {maxX, totalH};
@@ -358,7 +345,7 @@ constexpr float kDropdownListOffset = 2.0f;
 constexpr int   kDropdownMaxVisible = 8;
 
 [[nodiscard]] inline auto GlyphAdvance(const FontAtlas& font, char c, float scale) noexcept -> float {
-    return font.GlyphFor(static_cast<uint8_t>(c)).xadvance * scale;
+    return font.GlyphAdvance(static_cast<uint8_t>(c), scale);
 }
 
 [[nodiscard]] inline auto CaretIndexAtX(const FontAtlas& font, std::string_view text, float localX, float scale) noexcept -> size_t {
@@ -390,20 +377,14 @@ Context::Context(Context&&) noexcept = default;
 auto Context::operator=(Context&&) noexcept -> Context& = default;
 
 void Context::SetFontAtlas(const FontAtlas& fontAtlas) noexcept {
-    if (_impl == nullptr) {
-        return;
-    }
-    if (fontAtlas.glyphCount > 0) {
+    if (_impl != nullptr) {
         _impl->fontAtlas = fontAtlas;
-    } else {
-        _impl->fontAtlas.texture = fontAtlas.texture;
     }
 }
 
-auto Context::GetFontAtlas() const noexcept -> const FontAtlas& {
+auto Context::GetFontAtlas() const noexcept -> std::optional<FontAtlas> {
     if (_impl == nullptr) {
-        static const FontAtlas kEmptyAtlas {};
-        return kEmptyAtlas;
+        return std::nullopt;
     }
     return _impl->fontAtlas;
 }
@@ -563,7 +544,7 @@ auto Frame::End() && noexcept -> UIDrawData {
     const bool wantsCaptureKeyboard = (impl->focusedTextInput != 0) || (impl->openDropdown != 0);
     impl->wantsCaptureMouse         = wantsCaptureMouse;
 
-    if (commands.length == 0 || impl->fontAtlas.glyphCount == 0) {
+    if (commands.length == 0) {
         return UIDrawData {
             .wantsCaptureMouse    = wantsCaptureMouse,
             .wantsCaptureKeyboard = wantsCaptureKeyboard,
@@ -638,11 +619,11 @@ auto Frame::End() && noexcept -> UIDrawData {
                 surfaces.resize(startIdx + written);
 
                 batches.push_back(
-                    {.texture     = font.texture,
+                    {.texture     = font.Texture(),
                      .vertexStart = static_cast<uint32_t>(startIdx),
                      .vertexCount = written,
                      .useScissor  = useScissor,
-                     .isSDF       = (font.texture != TextureID {}) && font.isSDF,
+                     .isSDF       = (font.Texture() != TextureID {}) && font.IsSDF(),
                      .scissorRect = activeScissor}
                 );
                 break;
@@ -1029,7 +1010,7 @@ auto Frame::TextInputImpl(std::string_view label, std::string& value, size_t max
             isFocused                = true;
             _impl->focusedTextInput  = w.stateKey;
             w.state->caret.selectAll = false;
-            if (w.elemData.found && _impl->fontAtlas.glyphCount > 0) {
+            if (w.elemData.found) {
                 const float scale          = _impl->fontAtlas.ScaleFor(kTextInputFontSize);
                 const float localX         = std::max(0.0f, _impl->mouseX - (w.elemData.boundingBox.x + kTextInputPadding));
                 w.state->caret.cursorIndex = static_cast<uint32_t>(CaretIndexAtX(_impl->fontAtlas, std::string_view(value), localX, scale));
@@ -1414,10 +1395,9 @@ auto Frame::DeltaTime() const noexcept -> float {
     return (_impl != nullptr) ? _impl->lastDt : 0.0f;
 }
 
-auto Frame::GetFontAtlas() const noexcept -> const FontAtlas& {
+auto Frame::GetFontAtlas() const noexcept -> std::optional<FontAtlas> {
     if (_impl == nullptr) {
-        static const FontAtlas kEmptyAtlas {};
-        return kEmptyAtlas;
+        return std::nullopt;
     }
     return _impl->fontAtlas;
 }

@@ -5,20 +5,22 @@
 //
 // Core used to carry stb_truetype plus a scraper for OS font directories so it
 // could rasterise an SDF atlas at boot. All of that moved to the cooker: the
-// runtime engine consumes pre-baked atlases only (see
-// include/Zahlen/gui/FontLoader.hpp), and this baker turns a .ttf into one.
-// The output is the cooked 'FNT0' container (<Zahlen/GUI/Font.hpp>), which
-// the engine decodes through GUI::DecodeCookedFont.
+// runtime consumes pre-baked atlases only (see extensions/UI/FontLoader.hpp),
+// and this baker turns a .ttf into one. The output is the cooked 'FNT0'
+// container encoded through GUI::EncodeCookedFont (<FontCodec/FontCodec.hpp>)
+// and decoded through GUI::DecodeCookedFont; the wire layout itself stays
+// private to extensions/FontCodec/FontFormat.hpp.
 //
 // STB_TRUETYPE_IMPLEMENTATION is defined here and nowhere else in the tree.
 // stb_truetype.h is PRIVATE to this file (see CMakeLists.txt).
 
 #include <AssetCooking/FontBake.hpp>
-#include <Zahlen/GUI/Font.hpp>
+#include <FontCodec/FontCodec.hpp>
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <print>
+#include <utility>
 #include <vector>
 
 #define STB_TRUETYPE_IMPLEMENTATION
@@ -52,7 +54,7 @@ auto BakeFont(std::span<const std::byte> fontData, const FontBakeParams& params)
 
     // Shelf-pack the SDF bakes into a single coverage atlas.
     std::vector<uint8_t> coverage(static_cast<size_t>(params.atlasDim) * params.atlasDim, 0);
-    std::vector<CookedFontGlyph> glyphs(static_cast<size_t>(params.glyphCount));
+    std::vector<GlyphMetric> glyphs(static_cast<size_t>(params.glyphCount));
 
     const uint8_t onedge_value     = 128;
     const float   pixel_dist_scale = 128.0f / static_cast<float>(params.padding);
@@ -89,7 +91,7 @@ auto BakeFont(std::span<const std::byte> fontData, const FontBakeParams& params)
                     int missingAdvance = 0;
                     int missingLsb     = 0;
                     stbtt_GetCodepointHMetrics(&fontInfo, params.firstCodepoint + j, &missingAdvance, &missingLsb);
-                    glyphs[static_cast<size_t>(j)] = CookedFontGlyph {
+                    glyphs[static_cast<size_t>(j)] = GlyphMetric {
                         .x0 = 0.0f,
                         .y0 = 0.0f,
                         .x1 = 0.0f,
@@ -108,7 +110,7 @@ auto BakeFont(std::span<const std::byte> fontData, const FontBakeParams& params)
                 }
             }
 
-            glyphs[static_cast<size_t>(i)] = CookedFontGlyph {
+            glyphs[static_cast<size_t>(i)] = GlyphMetric {
                 .x0       = static_cast<float>(curX),
                 .y0       = static_cast<float>(curY),
                 .x1       = static_cast<float>(curX + w),
@@ -126,7 +128,7 @@ auto BakeFont(std::span<const std::byte> fontData, const FontBakeParams& params)
             if (sdf != nullptr) {
                 stbtt_FreeSDF(sdf, nullptr);
             }
-            glyphs[static_cast<size_t>(i)] = CookedFontGlyph {
+            glyphs[static_cast<size_t>(i)] = GlyphMetric {
                 .x0 = 0.0f,
                 .y0 = 0.0f,
                 .x1 = 0.0f,
@@ -138,28 +140,22 @@ auto BakeFont(std::span<const std::byte> fontData, const FontBakeParams& params)
         }
     }
 
-    CookedFontHeader header {};
-    header.magic           = CookedFontMagic;
-    header.version         = CookedFontVersion;
-    header.atlasWidth      = params.atlasDim;
-    header.atlasHeight     = params.atlasDim;
-    header.glyphCount      = static_cast<uint32_t>(params.glyphCount);
-    header.firstCodepoint  = static_cast<uint32_t>(params.firstCodepoint);
-    header.fontSize        = params.size;
-    header.baseline        = baseline;
-    header.lineHeight      = lineHeight;
-    header.flags           = CookedFontFlagSDF;
-    header.pixelDataSize   = static_cast<uint32_t>(coverage.size());
+    GUI::BakedFontAsset asset;
+    asset.coverage       = std::move(coverage);
+    asset.glyphs         = std::move(glyphs);
+    asset.atlasWidth     = params.atlasDim;
+    asset.atlasHeight    = params.atlasDim;
+    asset.firstCodepoint = static_cast<uint32_t>(params.firstCodepoint);
+    asset.fontSize       = params.size;
+    asset.baseline       = baseline;
+    asset.lineHeight     = lineHeight;
+    asset.isSDF          = true;
 
-    std::vector<std::byte> out;
-    const auto append = [&out](const void* data, size_t size) {
-        const auto* firstByte = static_cast<const std::byte*>(data);
-        out.insert(out.end(), firstByte, firstByte + size);
-    };
-    append(&header, sizeof(CookedFontHeader));
-    append(glyphs.data(), glyphs.size() * sizeof(CookedFontGlyph));
-    append(coverage.data(), coverage.size());
-    return out;
+    auto encoded = GUI::EncodeCookedFont(asset);
+    if (!encoded) {
+        return std::unexpected(CookError::InvalidInput);
+    }
+    return std::move(*encoded);
 }
 
 } // namespace ZHLN::AssetCooking

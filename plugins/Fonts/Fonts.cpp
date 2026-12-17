@@ -22,6 +22,7 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <utility>
 
 namespace ZHLN::Fonts {
 
@@ -253,13 +254,20 @@ auto LoadBakedFont(const IAssetFileProvider& files, const BakedFontSource& sourc
 auto UploadFontAtlas(IGraphicsDevice& graphics, const GUI::BakedFontAsset& asset) -> std::expected<FontAtlas, BMError> {
     if (!asset.atlasWidth || !asset.atlasHeight || uint64_t(asset.atlasWidth) * asset.atlasHeight != asset.coverage.size())
         return std::unexpected(BMError::BadPage);
+    if (asset.glyphs.empty() || !std::isfinite(asset.fontSize) || !(asset.fontSize > 0.0f))
+        return std::unexpected(BMError::MissingMetrics);
     std::vector<uint32_t> rgba(asset.coverage.size());
     for (size_t i = 0; i < rgba.size(); ++i) rgba[i] = (uint32_t(asset.coverage[i]) << 24) | 0x00ffffffu;
     const auto texture = graphics.CreateTexture(
         {asset.atlasWidth, asset.atlasHeight}, rgba, TextureFormat::RGBA8_UNorm
     );
     if (!texture.HasValue()) return std::unexpected(BMError::TextureUploadFailed);
-    return GUI::BuildFontAtlas(asset, texture.Value());
+    auto atlas = GUI::BuildFontAtlas(asset, texture.Value());
+    if (!atlas) {
+        graphics.UnloadTexture(texture.Value());
+        return std::unexpected(BMError::MissingMetrics);
+    }
+    return std::move(*atlas);
 }
 
 } // namespace ZHLN::Fonts

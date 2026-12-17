@@ -6,7 +6,7 @@
 #include <Zahlen/Math/Vec4.hpp>
 #include <UI/GUI.hpp>
 #include <Zahlen/Render/Vertex.hpp>
-#include <Zahlen/GUI/Font.hpp>
+#include <UI/Font.hpp>
 #include <cstdint>
 #include <string>
 #include <string_view>

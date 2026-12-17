@@ -217,7 +217,7 @@ endfunction()
 # Zahlen::Engine using their own compiler version, flags, and build type.
 function(zhln_toolchain_source_package name)
     cmake_parse_arguments(P "ENABLE_C;NO_REFLECTION" "CHECK_TARGET;EXPORT_NAME;ALIAS_NAME"
-        "DEPENDS;HEADER_DIRS;HEADER_FILES;HEADER_DEST;SOURCES;MODULES;PUBLIC_LINKS;PRIVATE_LINKS;PRIVATE_DEFS;VENDORED_HEADERS;SYSTEM_LINKS" ${ARGN})
+        "DEPENDS;HEADER_DIRS;HEADER_FILES;HEADER_DEST;PRIVATE_HEADERS;SOURCES;MODULES;PUBLIC_LINKS;PRIVATE_LINKS;PRIVATE_DEFS;VENDORED_HEADERS;SYSTEM_LINKS" ${ARGN})
     if(P_CHECK_TARGET AND NOT TARGET ${P_CHECK_TARGET})
         return()
     endif()
@@ -261,6 +261,18 @@ function(zhln_toolchain_source_package name)
             list(APPEND _abs_hfiles "${PROJECT_SOURCE_DIR}/${hf}")
         endforeach()
         install(FILES ${_abs_hfiles} DESTINATION "${_fdest}" COMPONENT Zahlen${name})
+    endif()
+
+    # Install optional private implementation headers (e.g. packed wire formats,
+    # opaque handle representations) outside the public include tree.
+    set(_has_private_headers FALSE)
+    if(P_PRIVATE_HEADERS)
+        set(_has_private_headers TRUE)
+        set(_abs_phfiles "")
+        foreach(pf IN LISTS P_PRIVATE_HEADERS)
+            list(APPEND _abs_phfiles "${PROJECT_SOURCE_DIR}/${pf}")
+        endforeach()
+        install(FILES ${_abs_phfiles} DESTINATION "${_src_rel}/private" COMPONENT Zahlen${name})
     endif()
 
     # Install optional private vendored single-header dependencies (e.g. stb, cgltf)
@@ -312,6 +324,9 @@ function(zhln_toolchain_source_package name)
         foreach(_sub IN LISTS _priv_inc_subdirs)
             string(APPEND _script "  target_include_directories(${_tname} PRIVATE \"\${_zhln_inc_dir}/${_sub}\")\n")
         endforeach()
+        if(_has_private_headers)
+            string(APPEND _script "  target_include_directories(${_tname} PRIVATE \"\${_zhln_src_dir}/private\")\n")
+        endif()
         if(_has_vendored)
             string(APPEND _script "  target_include_directories(${_tname} SYSTEM PRIVATE \"\${_zhln_src_dir}/vendor\")\n")
             string(APPEND _script "  target_compile_options(${_tname} PRIVATE \"--embed-dir=\${_zhln_src_dir}/vendor\")\n")
@@ -503,21 +518,32 @@ zhln_toolchain_source_package(Netpbm
     HEADER_DIRS plugins/netpbm
     PUBLIC_LINKS Zahlen::Engine)
 
+zhln_toolchain_source_package(FontCodec
+    CHECK_TARGET zahlen_font_codec
+    DEPENDS Engine
+    HEADER_FILES extensions/FontCodec/FontCodec.hpp
+    HEADER_DEST FontCodec
+    PRIVATE_HEADERS extensions/FontCodec/FontFormat.hpp
+    SOURCES extensions/FontCodec/FontCodec.cpp
+    PUBLIC_LINKS Zahlen::Engine)
+
 zhln_toolchain_source_package(UI
     CHECK_TARGET zahlen_ui
-    DEPENDS Engine
-    HEADER_FILES extensions/UI/FontLoader.hpp
+    DEPENDS Engine FontCodec
+    HEADER_FILES extensions/UI/Font.hpp
+                 extensions/UI/FontLoader.hpp
                  extensions/UI/GUI.hpp
                  extensions/UI/HostUI.hpp
                  extensions/UI/Text.hpp
                  extensions/UI/TextBuffer.hpp
     HEADER_DEST UI
+    PRIVATE_HEADERS extensions/UI/FontAtlasData.hpp
     SOURCES extensions/UI/FontLoader.cpp
             extensions/UI/GUIContext.cpp
             extensions/UI/HostUI.cpp
             extensions/UI/Text.cpp
     VENDORED_HEADERS extern/clay/clay.h resources/fonts/DefaultFont.zfont
-    PUBLIC_LINKS Zahlen::Engine)
+    PUBLIC_LINKS Zahlen::Engine Zahlen::FontCodec)
 
 zhln_toolchain_source_package(UISchema
     CHECK_TARGET zahlen_ui_schema
@@ -778,10 +804,9 @@ zhln_toolchain_install_plugin(zahlen_plugin_animation ZahlenAnimation
 
 zhln_toolchain_source_package(AssetCooking
     CHECK_TARGET zahlen_asset_cooking
-    DEPENDS Engine Image FileSystem Meshlet
+    DEPENDS Engine Image FileSystem Meshlet FontCodec
     HEADER_FILES plugins/AssetCooking/AnimCook.hpp
                  plugins/AssetCooking/CookError.hpp
-                 plugins/AssetCooking/CookedRadianceFormat.hpp
                  plugins/AssetCooking/EnvironmentPreparation.hpp
                  plugins/AssetCooking/FontBake.hpp
                  plugins/AssetCooking/MeshCook.hpp
@@ -789,6 +814,8 @@ zhln_toolchain_source_package(AssetCooking
                  plugins/AssetCooking/RadianceDecoder.hpp
                  plugins/AssetCooking/RadianceEncoder.hpp
     HEADER_DEST AssetCooking
+    PRIVATE_HEADERS plugins/AssetCooking/CookedFormats.hpp
+                    plugins/AssetCooking/CookedRadianceFormat.hpp
     SOURCES plugins/AssetCooking/EnvironmentPreparation.cpp
             plugins/AssetCooking/RadianceDecoder.cpp
             plugins/AssetCooking/RadianceEncoder.cpp
@@ -798,7 +825,7 @@ zhln_toolchain_source_package(AssetCooking
             plugins/AssetCooking/FontBake.cpp
     VENDORED_HEADERS extern/stb/stb_truetype.h
     PUBLIC_LINKS Zahlen::Engine Zahlen::FileSystem Zahlen::Meshlet
-    PRIVATE_LINKS Zahlen::Image)
+    PRIVATE_LINKS Zahlen::Image Zahlen::FontCodec)
 
 # --- 5. Offline cooker tool -------------------------------------------------
 if(TARGET zcook)

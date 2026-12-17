@@ -27,11 +27,10 @@ public:
     void BeginFrame();
 private:
     IEngine& _engine; // borrowed from the owning host's Ref
-    FontAtlas _font {};
+    std::optional<FontAtlas> _font;
     GUI::BakedFontAsset _baked;
     TextureID _texture {};
     GUI::Context _gui;
-    bool         _fontReady     = false;
     bool         _textureCached = false;
     std::optional<GUI::UIInput> _supplied;
     std::vector<KeyCode> _suppliedKeys, _keys;

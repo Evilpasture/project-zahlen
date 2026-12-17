@@ -129,8 +129,8 @@ my %FIRST_PARTY = (
     # GUI
     UIBatch          => ['include/Zahlen/GUI/UIData.hpp'],
     UIDrawData       => ['include/Zahlen/GUI/UIData.hpp'],
-    GlyphMetric      => ['include/Zahlen/GUI/Font.hpp'],
-    FontAtlas        => ['include/Zahlen/GUI/Font.hpp'],
+    GlyphMetric      => ['extensions/FontCodec/FontCodec.hpp'],
+    FontAtlas        => ['extensions/UI/Font.hpp'],
     # Renderer vocabulary
     TextureID    => ['include/Zahlen/Render/RenderIDs.hpp'],
     BufferID     => ['include/Zahlen/Render/RenderIDs.hpp'],
