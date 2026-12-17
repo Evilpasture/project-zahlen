@@ -128,16 +128,27 @@ float EvaluateCascadeAt(uint cascadeIndex, float3 worldPos, float3 N, float3 L_s
 }
 
 // Cascade PCSS for one receiver, with a smoothstep cross-fade across the final
-// kCascadeBlendFraction of cascades 0..2 to hide the split transition.
+// kCascadeBlendFraction of cascades 0..2 and a matching far fade-out at the end
+// of cascade 3 when shadow reach is capped inside frame.farZ.
 float EvaluateCascadeShadow(float3 worldPos, float3 N, float3 L_sun, float NdotL_sun, float viewDepth, float2 pixelPos) {
+    if (viewDepth >= frame.cascadeSplits.w)
+        return 1.0f;
+
     const uint  cascadeIndex = SelectCascade(viewDepth);
     bool        inBounds     = false;
     const float shadow       = EvaluateCascadeAt(cascadeIndex, worldPos, N, L_sun, NdotL_sun, pixelPos, inBounds);
-    if (cascadeIndex >= 3u)
-        return shadow;
 
-    const float prevSplit  = (cascadeIndex == 0u) ? max(frame.nearZ, 1e-4f) : frame.cascadeSplits[cascadeIndex - 1u];
-    const float currSplit  = frame.cascadeSplits[cascadeIndex];
+    const float prevSplit = (cascadeIndex == 0u) ? max(frame.nearZ, 1e-4f) : frame.cascadeSplits[cascadeIndex - 1u];
+    const float currSplit = frame.cascadeSplits[cascadeIndex];
+    if (cascadeIndex >= 3u) {
+        if (frame.farZ > frame.nearZ && currSplit >= frame.farZ - 1e-2f)
+            return shadow;
+        const float fadeStart = max(prevSplit, currSplit * (1.0f - kCascadeBlendFraction));
+        if (currSplit <= fadeStart + 1e-4f || viewDepth <= fadeStart)
+            return shadow;
+        return lerp(shadow, 1.0f, smoothstep(fadeStart, currSplit, viewDepth));
+    }
+
     const float blendStart = lerp(prevSplit, currSplit, 1.0f - kCascadeBlendFraction);
     if (currSplit <= blendStart + 1e-4f || viewDepth <= blendStart)
         return shadow;

@@ -70,20 +70,51 @@ public float SoftClamp(float x, float limit) {
 
 public float FindBlocker(float2 uv, float zReceiver, float searchRadius, Texture2DArray<float> shadowMap, SamplerState linearSampler, uint cascadeIndex,
                          float shadowResolution, float2 dzDuv, float blockerBias, bool halved = false) {
-    float blockerSum = 0.0f;
+    float blockerSum  = 0.0f;
     int   numBlockers = 0;
 
-    const int stride = halved ? 2 : 1;
+    const float safeRes   = max(shadowResolution, 1.0f);
+    const float texelStep = 1.0f / safeRes;
+    const float rInner    = min(searchRadius * 0.32f, 1.3f * texelStep);
+    const float rMid      = min(searchRadius * 0.58f, max(3.0f * texelStep, searchRadius * 0.30f));
 
-    // Reuse blue_noise::VogelDisk instead of the classic uncentered
-    // PoissonDisk[16] (|mean| = 0.134, max_r = 1.234, min pair dist = 0.035),
-    // which biased penumbras and turned IGN rotation into a strong weave under
-    // RCAS. Keep the blocker search unrotated to avoid jittering filterRadius.
-    for (int i = 0; i < BLOCKER_SEARCH_SAMPLES; i += stride) {
-        float2 offset        = VogelDisk(uint(i), uint(BLOCKER_SEARCH_SAMPLES), 0.0f) * searchRadius;
-        float2 tapUV         = uv + offset;
-        float2 snappedTapUV  = (floor(tapUV * shadowResolution) + 0.5f) / shadowResolution;
-        float  zPlaneAtTap   = zReceiver + clamp(dot(dzDuv, snappedTapUV - uv), -0.02f, 0.02f);
+    // Unrotated concentric 1 + 4 + 4 + 7 layout (1 + 3 + 4 when halved).
+    // Keeps the same 16/8 sample count without runtime trig or filterRadius
+    // jitter, seals the center against 1-texel casters, and puts the outer ring
+    // at searchRadius (incircle cos(pi/7) ~= 0.901 full, cos(pi/4) ~= 0.707
+    // halved) so CalculateShadowPCSS can bound filterRadius strictly inside it.
+    static const float2 kFullDirs[BLOCKER_SEARCH_SAMPLES] = {
+        float2(0.000000f, 0.000000f),
+        float2(0.707107f, 0.707107f),   float2(-0.707107f, 0.707107f),
+        float2(-0.707107f, -0.707107f), float2(0.707107f, -0.707107f),
+        float2(1.000000f, 0.000000f),   float2(0.000000f, 1.000000f),
+        float2(-1.000000f, 0.000000f),  float2(0.000000f, -1.000000f),
+        float2(0.975897f, 0.218230f),   float2(0.437843f, 0.899051f),
+        float2(-0.429916f, 0.902869f),  float2(-0.973940f, 0.226808f),
+        float2(-0.784567f, -0.620044f), float2(-0.004399f, -0.999990f),
+        float2(0.779081f, -0.626923f),
+    };
+    static const float2 kHalvedDirs[BLOCKER_SEARCH_SAMPLES / 2] = {
+        float2(0.000000f, 0.000000f),
+        float2(0.939373f, 0.342898f),   float2(-0.766645f, 0.642072f),
+        float2(-0.172728f, -0.984970f),
+        float2(0.923880f, 0.382683f),   float2(-0.382683f, 0.923880f),
+        float2(-0.923880f, -0.382683f), float2(0.382683f, -0.923880f),
+    };
+
+    const int sampleCount = halved ? (BLOCKER_SEARCH_SAMPLES / 2) : BLOCKER_SEARCH_SAMPLES;
+    for (int i = 0; i < sampleCount; ++i) {
+        float2 offset;
+        if (halved) {
+            float ringR = (i == 0) ? 0.0f : ((i < 4) ? rInner : searchRadius);
+            offset      = kHalvedDirs[i] * ringR;
+        } else {
+            float ringR = (i == 0) ? 0.0f : ((i < 5) ? rInner : ((i < 9) ? rMid : searchRadius));
+            offset      = kFullDirs[i] * ringR;
+        }
+        float2 tapUV          = uv + offset;
+        float2 snappedTapUV   = (floor(tapUV * safeRes) + 0.5f) * texelStep;
+        float  zPlaneAtTap    = zReceiver + clamp(dot(dzDuv, snappedTapUV - uv), -0.02f, 0.02f);
         float  shadowMapDepth = shadowMap.SampleLevel(linearSampler, float3(tapUV, cascadeIndex), 0);
 
         if (shadowMapDepth < (zPlaneAtTap - blockerBias)) {
@@ -107,23 +138,30 @@ public float CalculateShadowPCSS(float4 shadowPos, float3 N, float3 L, float2 sc
     }
 
     float zReceiver = projCoords.z;
-    float texelSize = 1.0 / shadowResolution;
+    float safeRes   = max(shadowResolution, 1.0f);
+    float texelSize = 1.0f / safeRes;
 
     float texelDepthNdc = texelSizeWorld / max(worldDepthPerNdc, 1e-4f);
     float constBias     = max(1.5f * texelDepthNdc, 0.00015f);
     float blockerBias   = max(2.25f * texelDepthNdc, 0.00025f);
 
-    float searchRadius    = 4.0 * texelSize;
+    // Scale blocker search in world space so dense cascades do not return 1.0
+    // before PCF fades out the outer penumbra, keeping maxFilterTexels strictly
+    // inside FindBlocker's outer-ring incircle.
+    float sunRad          = max(sunSize, 0.004f);
+    float searchTexels    = clamp((sunRad * 6.0f) / max(texelSizeWorld, 1e-4f), 4.0f, 14.0f);
+    float searchRadius    = searchTexels * texelSize;
     float avgBlockerDepth = FindBlocker(
-        projCoords.xy, zReceiver, searchRadius, shadowMap, linearSampler, cascadeIndex, shadowResolution, dzDuv, blockerBias, reduced);
+        projCoords.xy, zReceiver, searchRadius, shadowMap, linearSampler, cascadeIndex, safeRes, dzDuv, blockerBias, reduced);
 
     if (avgBlockerDepth == -1.0f)
         return 1.0f;
 
-    float worldDepthDiff = max(0.0f, (zReceiver - avgBlockerDepth) * worldDepthPerNdc);
-    float penumbraWorld  = worldDepthDiff * max(sunSize, 0.004f);
-    float penumbraTexels = penumbraWorld / max(texelSizeWorld, 1e-4f);
-    float filterRadius   = clamp(penumbraTexels, 1.25f, 12.0f) * texelSize;
+    float worldDepthDiff  = max(0.0f, (zReceiver - avgBlockerDepth) * worldDepthPerNdc);
+    float penumbraWorld   = worldDepthDiff * sunRad;
+    float penumbraTexels  = penumbraWorld / max(texelSizeWorld, 1e-4f);
+    float maxFilterTexels = min(12.0f, searchTexels * (reduced ? 0.65f : 0.85f));
+    float filterRadius    = clamp(penumbraTexels, 1.25f, maxFilterTexels) * texelSize;
 
     float shadow = 0.0f;
     float angle  = GetShadowDither(screenPos) * 2.0f * 3.14159265f;

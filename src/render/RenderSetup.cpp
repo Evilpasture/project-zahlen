@@ -44,17 +44,23 @@ void RenderContext::SetFrameData(
     const float vpAspect = (sceneVp.height > 0.0F) ? sceneVp.width / sceneVp.height : aspect;
 
     static_assert(RenderContext::Impl::NUM_CASCADES == 4);
-    // Pure geometric (equal-ratio) splits across [logNear, safeFar] keep texel
-    // density roughly uniform in screen space while preserving full farZ reach
-    // (e.g. ~[12.8, 54.8, 234.0, 1000.0] m for 0.1..1000 m, ~4.27x per step).
+    // Match CullingSystem's +-shadowWidth/2 lateral shadow-caster cull box so
+    // distant cascades are not stretched across empty distance past culled
+    // geometry (and stay synchronized when shadows.width is raised). Fall back
+    // to cam.farZ when shadowWidth is unset (e.g. default-initialized FrameData).
+    // Pure geometric splits across [logNear, shadowFar] keep screen-space texel
+    // density roughly uniform (~[7.2, 17.3, 41.6, 100.0] m for shadowWidth=200,
+    // ~2.40x per step, vs ~4.27x across 1000 m).
     constexpr float kLogNearFloor = 3.0f;
     constexpr float kLogNearRatio = 0.08f;
     const float     safeNear      = std::max(cam.nearZ, 1e-4f);
     const float     safeFar       = std::max(cam.farZ, safeNear + 1e-3f);
-    const float     logNear       = std::min(std::max(safeNear, kLogNearFloor), std::max(safeNear, safeFar * kLogNearRatio));
-    const float     splitHalf     = std::sqrt(safeFar / logNear);
+    const float     cullReach     = (std::isfinite(frame.shadowWidth) && frame.shadowWidth > 0.0f) ? (frame.shadowWidth * 0.5f) : safeFar;
+    const float     shadowFar     = std::max(std::min(safeFar, cullReach), safeNear + 1e-3f);
+    const float     logNear       = std::min(std::max(safeNear, kLogNearFloor), std::max(safeNear, shadowFar * kLogNearRatio));
+    const float     splitHalf     = std::sqrt(shadowFar / logNear);
     const float     splitQuarter  = std::sqrt(splitHalf);
-    const FVec4     cascadeSplits {logNear * splitQuarter, logNear * splitHalf, logNear * (splitHalf * splitQuarter), safeFar};
+    const FVec4     cascadeSplits {logNear * splitQuarter, logNear * splitHalf, logNear * (splitHalf * splitQuarter), shadowFar};
 
     FrameUniforms gpuUniforms    = _impl->currentUniforms;
     gpuUniforms.screenResolution = {static_cast<float>(res.width), static_cast<float>(res.height)};
