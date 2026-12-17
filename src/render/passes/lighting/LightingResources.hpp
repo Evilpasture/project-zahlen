@@ -19,6 +19,7 @@ struct LightingResources {
     // the bundle is a runtime-built dynamic pass rather than a typed one: the
     // module behind it is not a compile-time constant.
     Vk::BoundComputePass<Vk::DynamicComputePass>                                            sunShadowMask;
+    Vk::BoundComputePass<Vk::DynamicComputePass>                                            sunShadowDenoise;
     Vk::BoundComputePass<Vk::TypedComputePass<Shaders::Modules::GtaoCS, GtaoPushConstants>> gtao;
     Vk::BoundComputePass<Vk::DynamicComputePass>                                            rcgiProbeSetup;
     Vk::BoundComputePass<Vk::DynamicComputePass>                                            rcgiCascadeTraceMerge;

@@ -14,13 +14,6 @@ public static const float3 HemisphereSamples[8] = { float3(0.35517f, -0.06385f, 
                                                     float3(0.11211f, -0.78121f, 0.61432f), float3(-0.73211f, 0.42152f, 0.53512f),
                                                     float3(0.81232f, -0.31211f, 0.49312f), float3(0.05211f, 0.88121f, 0.47012f) };
 
-public static const float2 PoissonDisk[16] = { float2(-0.94201624, -0.39906216), float2(0.94558609, -0.76890725),  float2(-0.094184101, -0.9293887),
-                                               float2(0.34495938, 0.2938776),    float2(-0.91588581, 0.45771432),  float2(-0.81544232, -0.87912464),
-                                               float2(-0.38208752, 0.27676845),  float2(0.97484398, 0.7564837),    float2(0.44323325, -0.97511554),
-                                               float2(0.53742981, -0.4737342),   float2(-0.26496911, -0.41893023), float2(0.79197514, 0.19090188),
-                                               float2(-0.2418884, 0.99706507),   float2(-0.81409955, -0.9143759),  float2(0.19984126, 0.78641367),
-                                               float2(0.14383161, -0.1410079) };
-
 public float GetRotationAngle(float2 screenPos, float timeOffset) {
     float temporalOffset = timeOffset * 1.61803398875f * 10.0f;
     return InterleavedGradientNoise(screenPos + temporalOffset);
@@ -82,8 +75,12 @@ public float FindBlocker(float2 uv, float zReceiver, float searchRadius, Texture
 
     const int stride = halved ? 2 : 1;
 
+    // Reuse blue_noise::VogelDisk instead of the classic uncentered
+    // PoissonDisk[16] (|mean| = 0.134, max_r = 1.234, min pair dist = 0.035),
+    // which biased penumbras and turned IGN rotation into a strong weave under
+    // RCAS. Keep the blocker search unrotated to avoid jittering filterRadius.
     for (int i = 0; i < BLOCKER_SEARCH_SAMPLES; i += stride) {
-        float2 offset        = PoissonDisk[i] * searchRadius;
+        float2 offset        = VogelDisk(uint(i), uint(BLOCKER_SEARCH_SAMPLES), 0.0f) * searchRadius;
         float2 tapUV         = uv + offset;
         float2 snappedTapUV  = (floor(tapUV * shadowResolution) + 0.5f) / shadowResolution;
         float  zPlaneAtTap   = zReceiver + clamp(dot(dzDuv, snappedTapUV - uv), -0.02f, 0.02f);
@@ -129,15 +126,13 @@ public float CalculateShadowPCSS(float4 shadowPos, float3 N, float3 L, float2 sc
     float filterRadius   = clamp(penumbraTexels, 1.25f, 12.0f) * texelSize;
 
     float shadow = 0.0f;
-    float angle  = GetShadowDither(screenPos) * 2.0 * 3.14159265;
-    float s      = sin(angle);
-    float c      = cos(angle);
+    float angle  = GetShadowDither(screenPos) * 2.0f * 3.14159265f;
 
     const int pcfStride = reduced ? 2 : 1;
     const int pcfCount  = reduced ? (PCF_SAMPLES / 2) : PCF_SAMPLES;
 
     for (int i = 0; i < PCF_SAMPLES; i += pcfStride) {
-        float2 offset      = float2(PoissonDisk[i].x * c - PoissonDisk[i].y * s, PoissonDisk[i].x * s + PoissonDisk[i].y * c) * filterRadius;
+        float2 offset      = VogelDisk(uint(i), uint(PCF_SAMPLES), angle) * filterRadius;
         float2 tapUV       = projCoords.xy + offset;
         float2 snappedTap  = (floor(tapUV * shadowResolution) + 0.5f) / shadowResolution;
         float  zCompareTap = zReceiver + clamp(dot(dzDuv, snappedTap - projCoords.xy), -0.02f, 0.02f) - constBias;

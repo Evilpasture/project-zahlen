@@ -62,20 +62,49 @@ void SunShadowMaskPass::operator()(VkCommandBuffer cmd) const noexcept {
         .contactRange = FVec4 {1.2f, 3.0f, 80.0f, 100.0f},
     };
 
+    const auto depth  = Vk::Assume<Vk::FragmentAndComputeRead<Res_Depth>>(frame.ActiveDepthTarget());
+    const auto normal = Vk::Assume<Vk::FragmentAndComputeRead<Res_NormRough>>(frame.graphResources.normalRoughnessBuffer);
+
     const auto block = frame.renderer.heapManager.WriteHeapParameters<Shaders::SunShadowMask>(
-        lighting.sunShadowMask.bindings,
-        Vk::Slot<"texDepth">(Vk::Assume<Vk::FragmentAndComputeRead<Res_Depth>>(frame.ActiveDepthTarget())),
-        Vk::Slot<"texNormalRoughness">(Vk::Assume<Vk::FragmentAndComputeRead<Res_NormRough>>(frame.graphResources.normalRoughnessBuffer)),
-        Vk::Slot<"frame">(frame.frameUniformBuffers),
+        lighting.sunShadowMask.bindings, Vk::Slot<"texDepth">(depth), Vk::Slot<"texNormalRoughness">(normal), Vk::Slot<"frame">(frame.frameUniformBuffers),
         Vk::Slot<"shadowMap">(Vk::Assume<Vk::ShaderRead<Res_ShadowMap>>(frame.graphResources.shadowMap)),
         Vk::Slot<"outSunShadowMask">(Vk::AssumeLayout<VK_IMAGE_LAYOUT_GENERAL>(frame.graphResources.sunShadowMask)), Vk::Slot<"tlas">(tlas)
     );
 
-    // R8_UNORM is a required storage-image format: writing the mask needs no
-    // optional feature the device might not have, which is why the mask is R8
-    // and not R16.
+    // R16_SFLOAT shares the same shaderStorageImageExtendedFormats bucket as
+    // R8_UNORM and keeps dark-end filtered penumbras free of 1/255 banding
+    // under strong post-AA RCAS (see Res_SunShadowMask in RenderTargetTags.hpp).
     lighting.sunShadowMask.pass.DispatchHeapIndexedThreads<Shaders::Modules::SunShadowMaskCS>(
         cmd, block, extent.width, extent.height, 1u, push
+    );
+
+    if (!lighting.sunShadowDenoise.Valid()) {
+        return;
+    }
+
+    // Both targets remain in GENERAL throughout the ping-pong chain: PCSS ->
+    // scratch (horizontal) -> mask (vertical). Pass ImageWrite with explicit
+    // VK_IMAGE_LAYOUT_GENERAL for the sampled input so the descriptor matches
+    // the image layout, and barrier between every dispatch (ComputeChain inserts
+    // ComputeWriteToRead() before step 1, covering RAW on scratch and the
+    // compute execution dependency for WAR on mask).
+    Vk::MemoryBarrier::ComputeWriteToRead().Record(cmd);
+
+    const auto maskView    = Vk::ImageWrite {frame.graphResources.sunShadowMask.View(), VK_IMAGE_LAYOUT_GENERAL};
+    const auto scratchView = Vk::ImageWrite {frame.graphResources.sunShadowMaskScratch.View(), VK_IMAGE_LAYOUT_GENERAL};
+    const auto maskExt     = VkExtent3D {extent.width, extent.height, 1u};
+
+    const SunShadowDenoisePushConstants horizontal {.stepX = 1, .stepY = 0, ._pad0 = 0u, ._pad1 = 0u};
+    const SunShadowDenoisePushConstants vertical {.stepX = 0, .stepY = 1, ._pad0 = 0u, ._pad1 = 0u};
+
+    Vk::ComputeChain chain(frame.renderer.heapManager, cmd);
+    chain.Step<Shaders::SunShadowDenoise>(
+        lighting.sunShadowDenoise, maskExt, horizontal, Vk::Slot<"inSunShadowMask">(maskView), Vk::Slot<"texDepth">(depth),
+        Vk::Slot<"texNormalRoughness">(normal), Vk::Slot<"frame">(frame.frameUniformBuffers), Vk::Slot<"outSunShadowMask">(scratchView)
+    );
+    chain.Step<Shaders::SunShadowDenoise>(
+        lighting.sunShadowDenoise, maskExt, vertical, Vk::Slot<"inSunShadowMask">(scratchView), Vk::Slot<"texDepth">(depth),
+        Vk::Slot<"texNormalRoughness">(normal), Vk::Slot<"frame">(frame.frameUniformBuffers), Vk::Slot<"outSunShadowMask">(maskView)
     );
 }
 

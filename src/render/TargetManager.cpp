@@ -53,11 +53,12 @@ auto TargetManager::Recreate(VkExtent2D ext, VkExtent3D voxelExtent) -> std::exp
             }
             if constexpr (
                 std::is_same_v<Resource, Res_LightingGI> || std::is_same_v<Resource, Res_HiZ> || std::is_same_v<Resource, Res_AoDepth> ||
-                std::is_same_v<Resource, Res_SunShadowMask>
+                std::is_same_v<Resource, Res_SunShadowMask> || std::is_same_v<Resource, Res_SunShadowMaskScratch>
             ) {
-                // The sun shadow mask is full-resolution and written by a compute
-                // dispatch, so scale_divisor cannot give it STORAGE the way it
-                // does for Res_Ao; it has to ask for it here.
+                // The sun shadow mask and its bilateral ping-pong scratch are
+                // full-resolution and written by compute dispatches, so
+                // scale_divisor cannot give them STORAGE the way it does for
+                // Res_Ao; they have to ask for it here.
                 extra |= Vk::ImageUsage::Storage;
             }
             if constexpr (std::is_same_v<Resource, Res_SunShadowMask>) {
@@ -242,9 +243,9 @@ void TargetManager::RecordInitialLayouts(VkCommandBuffer cmd) const noexcept {
     Vk::ImageBarrier::Record(cmd, toRead);
 
     const std::array generalTargets = {
-        _graph.bloomThresholdTarget.View(), _graph.bloomDown1.View(), _graph.bloomDown2.View(),      _graph.bloomDown3.View(),
-        _graph.bloomUp2.View(),             _graph.bloomUp1.View(),   _graph.bloomFinalTarget.View(), _graph.rcgiProbes.View(),
-        _graph.rcgiCascadeA.View(),         _graph.rcgiCascadeB.View(),
+        _graph.bloomThresholdTarget.View(), _graph.bloomDown1.View(),       _graph.bloomDown2.View(), _graph.bloomDown3.View(),
+        _graph.bloomUp2.View(),             _graph.bloomUp1.View(),         _graph.bloomFinalTarget.View(), _graph.rcgiProbes.View(),
+        _graph.rcgiCascadeA.View(),         _graph.rcgiCascadeB.View(),     _graph.sunShadowMaskScratch.View(),
     };
     std::array<Vk::ImageBarrier, generalTargets.size()> toGeneral {};
     for (size_t i = 0; i < generalTargets.size(); ++i) {

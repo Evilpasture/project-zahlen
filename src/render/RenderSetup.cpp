@@ -43,10 +43,18 @@ void RenderContext::SetFrameData(
     const auto  sceneVp  = _impl->EffectiveViewport();
     const float vpAspect = (sceneVp.height > 0.0F) ? sceneVp.width / sceneVp.height : aspect;
 
-    FVec4 cascadeSplits {
-        cam.nearZ + (cam.farZ - cam.nearZ) * 0.08f, cam.nearZ + (cam.farZ - cam.nearZ) * 0.22f, cam.nearZ + (cam.farZ - cam.nearZ) * 0.55f,
-        cam.nearZ + (cam.farZ - cam.nearZ) * 1.0f
-    };
+    static_assert(RenderContext::Impl::NUM_CASCADES == 4);
+    // Pure geometric (equal-ratio) splits across [logNear, safeFar] keep texel
+    // density roughly uniform in screen space while preserving full farZ reach
+    // (e.g. ~[12.8, 54.8, 234.0, 1000.0] m for 0.1..1000 m, ~4.27x per step).
+    constexpr float kLogNearFloor = 3.0f;
+    constexpr float kLogNearRatio = 0.08f;
+    const float     safeNear      = std::max(cam.nearZ, 1e-4f);
+    const float     safeFar       = std::max(cam.farZ, safeNear + 1e-3f);
+    const float     logNear       = std::min(std::max(safeNear, kLogNearFloor), std::max(safeNear, safeFar * kLogNearRatio));
+    const float     splitHalf     = std::sqrt(safeFar / logNear);
+    const float     splitQuarter  = std::sqrt(splitHalf);
+    const FVec4     cascadeSplits {logNear * splitQuarter, logNear * splitHalf, logNear * (splitHalf * splitQuarter), safeFar};
 
     FrameUniforms gpuUniforms    = _impl->currentUniforms;
     gpuUniforms.screenResolution = {static_cast<float>(res.width), static_cast<float>(res.height)};
@@ -70,8 +78,15 @@ void RenderContext::SetFrameData(
     float tanHalfFov = std::tan((cam.fov * 0.5f).ToRadians().value);
 
     for (uint32_t i = 0; i < RenderContext::Impl::NUM_CASCADES; ++i) {
-        float nearDist = (i == 0) ? cam.nearZ : cascadeSplits[i - 1];
-        float farDist  = cascadeSplits[i];
+        // Extend each cascade past the previous split by the blend-band fraction
+        // so sun_shadow_mask.slang can cross-fade smoothly into it even at narrow FOVs.
+        float nearDist = safeNear;
+        if (i > 0) {
+            const float prevSplit = cascadeSplits[i - 1];
+            const float prevPrev  = (i > 1) ? cascadeSplits[i - 2] : safeNear;
+            nearDist              = prevSplit - ShadowRenderer::kCascadeBlendFraction * (prevSplit - prevPrev);
+        }
+        const float farDist = cascadeSplits[i];
 
         gpuUniforms.lightSpaceMatrices[i] =
             ShadowRenderer::ComputeCascadeLightSpaceMatrix(cam, lightView, sunDir, nearDist, farDist, vpAspect, tanHalfFov, frame.shadowResolution);

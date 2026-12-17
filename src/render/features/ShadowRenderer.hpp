@@ -19,8 +19,11 @@ namespace ZHLN::Renderer {
 
 class ShadowRenderer {
   public:
-    static constexpr uint32_t kCascadeViewMask  = 0x0F;
-    static constexpr float    kShadowClearDepth = 1.0f;
+    static constexpr uint32_t kCascadeViewMask      = 0x0F;
+    static constexpr float    kShadowClearDepth     = 1.0f;
+    // Fraction of each cascade's depth span blended into the next cascade;
+    // must match kCascadeBlendFraction in resources/shaders/sun_shadow_mask.slang.
+    static constexpr float    kCascadeBlendFraction = 0.15f;
 
     static constexpr uint32_t kAtlasInstancesPerLight = 512;
 

@@ -109,6 +109,9 @@ auto RenderContext::Impl::BuildLightingResources() -> std::expected<void, ErrorC
             const auto maskSpirv = ctx.RayTracingSupported() ? Shaders::Modules::SunShadowMaskCS::Bytes() : Shaders::Modules::SunShadowMaskNortCS::Bytes();
             return BuildBoundDynamic(*this, lighting.sunShadowMask, maskSpirv);
         })
+        .and_then([&]() -> std::expected<void, ErrorCode> {
+            return BuildBoundDynamic(*this, lighting.sunShadowDenoise, Shaders::Modules::SunShadowDenoiseCS::Bytes());
+        })
         .and_then([&]() -> std::expected<void, ErrorCode> { return BuildBoundTyped(*this, lighting.gtao); })
         .and_then([&]() -> std::expected<void, ErrorCode> {
             return BuildBoundDynamic(*this, lighting.rcgiResolve, Shaders::Modules::RcgiResolveCS::Bytes());

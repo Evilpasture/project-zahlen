@@ -60,7 +60,7 @@ Paths below are relative to [`resources/shaders/`](../../resources/shaders/).
 | Meshlet culling and hierarchical depth | `passes/culling/`, `passes/gbuffer/` | `culling.slang`, `hiz_generate.slang`, `basic_task.slang`, `basic_mesh.slang` |
 | Material evaluation | `pipelines/DeferredPbrPipeline.cpp`, `passes/forward/` | `material_model.slang`, `pbr_helpers.slang`, `basic.slang` |
 | Clustered lighting | `passes/lighting/ClusteredLightingPass.*` | `cluster_*.slang`, `lighting.slang` |
-| Shadows | `features/ShadowRenderer.*`, `features/ShadowAtlas.*`, `passes/lighting/SunShadowMaskPass.*` | `shadow_atlas.slang`, `sun_shadow_mask.slang` |
+| Shadows | `features/ShadowRenderer.*`, `features/ShadowAtlas.*`, `passes/lighting/SunShadowMaskPass.*` | `shadow_atlas.slang`, `sun_shadow_mask.slang`, `sun_shadow_denoise.slang` |
 | Ground-truth ambient occlusion | `GtaoDesc` in `passes/lighting/RayTracingPasses.hpp`, `passes/culling/HiZGeneratePass.*` | `ao_gtao.slang`, `gtao_surface.slang` |
 | Radiance-cascade GI | `passes/lighting/RayTracingPasses.*`, `RtgiCompositePass.*` in the same directory | `rcgi_*.slang` |
 | Reflections | `passes/lighting/ReflectionPass.*`, `pipelines/ReflectionPipeline.*` | `reflection.slang` |

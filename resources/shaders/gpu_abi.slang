@@ -32,6 +32,7 @@ public struct GpuAbiTypes {
     public BakePush bakePush;
     public GtaoPushConstants gtaoPush;
     public SunShadowPushConstants sunShadowPush;
+    public SunShadowDenoisePushConstants sunShadowDenoisePush;
     public KawasePushConstants kawasePush;
     public ThresholdPushConstants thresholdPush;
     public BlitPushConstants blitPush;
@@ -99,6 +100,7 @@ void CSMain(uint3 tid: SV_DispatchThreadID) {
     acc += asuint(abi.gtaoPush.rcpFullRes.x);
     acc += asuint(abi.sunShadowPush.contactRange.x);
     acc += asuint(abi.sunShadowPush.invViewProj[0][0]);
+    acc += uint(abi.sunShadowDenoisePush.stepX);
     acc += uint(abi.kawasePush.mode);
     acc += asuint(abi.thresholdPush.exposure);
     acc += asuint(abi.blitPush.colorFilter.x);

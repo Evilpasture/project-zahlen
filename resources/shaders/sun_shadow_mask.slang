@@ -13,8 +13,9 @@ import uniforms;
 // (back-facing, zero-length sun, sky) returns 1.0 without touching the shadow
 // map or the BVH.
 //
-// A spatial denoiser for soft ray-traced sun shadows belongs here too: after the
-// G-buffer's depth and normals, before the mask's only consumer.
+// SunShadowMaskPass follows this dispatch with a two-pass separable bilateral
+// filter (sun_shadow_denoise.slang) before the mask's only consumer,
+// ClusteredLightingPass, reads it.
 //
 // Deterministic by construction: the PCSS dither is InterleavedGradientNoise of
 // the *pixel centre*, not of gl_FragCoord, so a compute thread at (x, y)
@@ -81,12 +82,14 @@ uint SelectCascade(float viewDepth) {
     return cascadeIndex;
 }
 
-// Cascade PCSS for one receiver. The tangent-plane slope is derived from the
-// cascade matrix, so the depth compared and the depth written are the same
-// quantity; the rest is pbr_helpers' CalculateShadowPCSS, unchanged.
-float EvaluateCascadeShadow(float3 worldPos, float3 N, float3 L_sun, float NdotL_sun, float viewDepth, float2 pixelPos) {
-    const uint cascadeIndex = SelectCascade(viewDepth);
+// Fraction of each cascade's depth span blended into the next cascade; must
+// match ShadowRenderer::kCascadeBlendFraction in ShadowRenderer.hpp.
+static const float kCascadeBlendFraction = 0.15f;
 
+// Cascade PCSS for a single cascade layer. The tangent-plane slope is derived
+// from the cascade matrix, so the depth compared and the depth written are the
+// same quantity; the rest is pbr_helpers' CalculateShadowPCSS, unchanged.
+float EvaluateCascadeAt(uint cascadeIndex, float3 worldPos, float3 N, float3 L_sun, float NdotL_sun, float2 pixelPos, out bool inBounds) {
     float4x4 cascadeM         = frame.lightSpaceMatrices[cascadeIndex];
     float3   rowX             = mul(float4(1.0f, 0.0f, 0.0f, 0.0f), cascadeM).xyz;
     float3   rowY             = mul(float4(0.0f, 1.0f, 0.0f, 0.0f), cascadeM).xyz;
@@ -112,13 +115,40 @@ float EvaluateCascadeShadow(float3 worldPos, float3 N, float3 L_sun, float NdotL
     float3   biasedWorldPos = worldPos + N * (normalBias * texelSizeWorld);
 
     float4 shadowPos = mul(cascadeM, float4(biasedWorldPos, 1.0f));
-
-    shadowPos.xy = shadowPos.xy * 0.5f + 0.5f * shadowPos.w;
+    shadowPos.xy     = shadowPos.xy * 0.5f + 0.5f * shadowPos.w;
+    float3 proj      = shadowPos.xyz / shadowPos.w;
+    inBounds         = all(proj >= 0.0f) && all(proj <= 1.0f);
+    if (!inBounds)
+        return 1.0f;
 
     return CalculateShadowPCSS(
         shadowPos, N, L_sun, pixelPos, shadowMap, shadowSampler, pointSampler, frame.shadowResolution, cascadeIndex, worldDepthPerNdc,
         texelSizeWorld, dzDuv, frame.sunSize, false
     );
+}
+
+// Cascade PCSS for one receiver, with a smoothstep cross-fade across the final
+// kCascadeBlendFraction of cascades 0..2 to hide the split transition.
+float EvaluateCascadeShadow(float3 worldPos, float3 N, float3 L_sun, float NdotL_sun, float viewDepth, float2 pixelPos) {
+    const uint  cascadeIndex = SelectCascade(viewDepth);
+    bool        inBounds     = false;
+    const float shadow       = EvaluateCascadeAt(cascadeIndex, worldPos, N, L_sun, NdotL_sun, pixelPos, inBounds);
+    if (cascadeIndex >= 3u)
+        return shadow;
+
+    const float prevSplit  = (cascadeIndex == 0u) ? max(frame.nearZ, 1e-4f) : frame.cascadeSplits[cascadeIndex - 1u];
+    const float currSplit  = frame.cascadeSplits[cascadeIndex];
+    const float blendStart = lerp(prevSplit, currSplit, 1.0f - kCascadeBlendFraction);
+    if (currSplit <= blendStart + 1e-4f || viewDepth <= blendStart)
+        return shadow;
+
+    bool        nextInBounds = false;
+    const float nextShadow   = EvaluateCascadeAt(cascadeIndex + 1u, worldPos, N, L_sun, NdotL_sun, pixelPos, nextInBounds);
+    if (!nextInBounds)
+        return shadow;
+
+    const float t = smoothstep(blendStart, currSplit, viewDepth);
+    return lerp(shadow, nextShadow, t);
 }
 
 [numthreads(8, 8, 1)]

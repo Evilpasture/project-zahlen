@@ -104,6 +104,15 @@ public struct SunShadowPushConstants {
     public float4   contactRange;
 };
 
+// One pass of the separable bilateral denoiser over Res_SunShadowMask:
+// (stepX, stepY) = (1, 0) for horizontal into scratch, then (0, 1) back.
+public struct SunShadowDenoisePushConstants {
+    public int  stepX;
+    public int  stepY;
+    public uint _pad0;
+    public uint _pad1;
+};
+
 public struct KawasePushConstants {
     public int mode;
     public float rcpWidth;

@@ -65,6 +65,13 @@ struct R16G16_SFloat {
     static constexpr bool               is_depth_stencil = false;
 };
 
+struct R16_SFloat {
+    static constexpr VkFormat           vk               = VK_FORMAT_R16_SFLOAT;
+    static constexpr VkImageAspectFlags aspect           = VK_IMAGE_ASPECT_COLOR_BIT;
+    static constexpr uint32_t           bytes_per_pixel  = 2;
+    static constexpr bool               is_depth_stencil = false;
+};
+
 struct B10G11R11_UFloatPack32 {
     static constexpr VkFormat           vk               = VK_FORMAT_B10G11R11_UFLOAT_PACK32;
     static constexpr VkImageAspectFlags aspect           = VK_IMAGE_ASPECT_COLOR_BIT;
@@ -141,6 +148,7 @@ using AllFormats = TypeList<
     R8G8B8A8_SRGB,
     R16G16B16A16_SFloat,
     R16G16_SFloat,
+    R16_SFloat,
     B10G11R11_UFloatPack32,
     R8_UInt,
     R8_UNorm,
@@ -214,6 +222,7 @@ static_assert(!HasStencil<Undefined> && !HasStencil<B8G8R8A8_UNorm>);
 static_assert(HasStencilFormat(VK_FORMAT_D32_SFLOAT_S8_UINT) && !HasStencilFormat(VK_FORMAT_D32_SFLOAT));
 static_assert(D32_SFloat_S8_UInt::bytes_per_pixel == 8, "D32_SFLOAT_S8_UINT is a 64-bit texel");
 static_assert(D32_SFloat::bytes_per_pixel == 4);
+static_assert(R16_SFloat::bytes_per_pixel == 2);
 static_assert(R16G16B16A16_SFloat::bytes_per_pixel == 8);
 
 } // namespace ZHLN::Vk::Format

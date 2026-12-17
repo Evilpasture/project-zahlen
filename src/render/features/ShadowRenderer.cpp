@@ -8,7 +8,6 @@
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Matrix.hpp>
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <core/ErrorCode.hpp>
 #include <utility>
@@ -127,54 +126,51 @@ auto ShadowRenderer::CompileAtlasPipeline(RenderContext::Impl& impl, VkDevice de
 }
 
 auto ShadowRenderer::ComputeCascadeLightSpaceMatrix(
-    const Camera&     cam,
+    const Camera& cam,
     const Mat4x4& lightView,
     const FVec3&  sunDir,
-    float             nearDist,
-    float             farDist,
-    float             aspect,
-    float             tanHalfFov,
-    uint32_t          shadowResolution
+    float         nearDist,
+    float         farDist,
+    float         aspect,
+    float         tanHalfFov,
+    uint32_t      shadowResolution
 ) noexcept -> Mat4x4 {
-    const float hNear = 2.0f * tanHalfFov * nearDist;
-    const float wNear = hNear * aspect;
-    const float hFar  = 2.0f * tanHalfFov * farDist;
-    const float wFar  = hFar * aspect;
+    const float safeRes   = static_cast<float>(std::max(shadowResolution, 1u));
+    const float safeNear  = std::max(nearDist, 1e-4f);
+    const float safeFar   = std::max(farDist, safeNear + 1e-3f);
+    const float safeAsp   = std::max(aspect, 1e-3f);
+    const float safeTan   = std::max(tanHalfFov, 1e-3f);
+    const float cornerTan = std::sqrt(1.0f + safeAsp * safeAsp) * safeTan;
+    const float cornerSq  = cornerTan * cornerTan;
 
-    std::array<FVec3, 8> corners = {
-        {{-wNear * 0.5f, hNear * 0.5f, -nearDist},
-         {wNear * 0.5f, hNear * 0.5f, -nearDist},
-         {wNear * 0.5f, -hNear * 0.5f, -nearDist},
-         {-wNear * 0.5f, -hNear * 0.5f, -nearDist},
-         {-wFar * 0.5f, hFar * 0.5f, -farDist},
-         {wFar * 0.5f, hFar * 0.5f, -farDist},
-         {wFar * 0.5f, -hFar * 0.5f, -farDist},
-         {-wFar * 0.5f, -hFar * 0.5f, -farDist}}
-    };
-
-    const Mat4x4 invCamView = Inverse(cam.GetViewMatrix());
-    for (auto& corner: corners) {
-        corner = TransformPoint(invCamView, corner);
+    // Minimal bounding sphere centered on the camera view axis: tighter than a
+    // frustum-midpoint sphere and strictly independent of camera orientation.
+    float centerDist = 0.0f;
+    float radius     = 0.0f;
+    if (cornerSq * (safeFar + safeNear) >= (safeFar - safeNear)) {
+        centerDist = safeFar;
+        radius     = safeFar * cornerTan;
+    } else {
+        centerDist     = 0.5f * (safeFar + safeNear) * (1.0f + cornerSq);
+        const float dz = safeFar - centerDist;
+        const float rf = safeFar * cornerTan;
+        radius         = std::sqrt(dz * dz + rf * rf);
     }
 
-    FVec3 nearCenter = FVec3::Zero();
-    FVec3 farCenter  = FVec3::Zero();
-    for (int i = 0; i < 4; ++i) {
-        nearCenter += corners[static_cast<size_t>(i)];
-        farCenter += corners[4 + static_cast<size_t>(i)];
-    }
-    FVec3 center = (nearCenter + farCenter) * 0.125f;
-
-    float radius = 0.0f;
-    for (const auto& corner: corners) {
-        radius = std::max(radius, (corner - center).Length());
-    }
-    radius = std::ceil(radius * 16.0f) / 16.0f;
-    const float invTexels = 2.0f / static_cast<float>(shadowResolution);
+    // Add 3 texels of margin per side (6 / res on the radius, since width = 2r)
+    // so floor-snapping (<= 1 texel) and normal bias (<= 1.6 texels) keep all
+    // frustum corners inside [0, 1].
+    radius *= 1.0f + 6.0f / safeRes;
+    radius                = std::ceil(radius * 16.0f) / 16.0f;
+    const float invTexels = 2.0f / safeRes;
     radius                = std::ceil(radius / invTexels) * invTexels;
 
-    FVec3 centerLight   = TransformPoint(lightView, center);
-    const float texelsPerUnit = static_cast<float>(shadowResolution) / (radius * 2.0f);
+    const Mat4x4 invCamView = Inverse(cam.GetViewMatrix());
+    FVec3        center     = TransformPoint(invCamView, FVec3 {0.0f, 0.0f, -centerDist});
+
+    FVec3       centerLight   = TransformPoint(lightView, center);
+    const float texelsPerUnit = safeRes / (radius * 2.0f);
+    const float texelWorld    = 1.0f / texelsPerUnit;
 
     centerLight.x = std::floor(centerLight.x * texelsPerUnit) / texelsPerUnit;
     centerLight.y = std::floor(centerLight.y * texelsPerUnit) / texelsPerUnit;
@@ -184,10 +180,15 @@ auto ShadowRenderer::ComputeCascadeLightSpaceMatrix(
     float offset  = Shadows::BaseOffset;
     float farClip = Shadows::BaseDepth;
 
-    if (farDist > 550.0f) {
+    if (safeFar > 550.0f) {
         offset  = Shadows::FarOffset;
         farClip = Shadows::FarDepth;
     }
+
+    // Keep the full bounding sphere inside [NearClip, farClip] for wide FOVs and
+    // distant cascades, while keeping BaseOffset of upwind room for casters.
+    offset  = std::max(offset, radius + Shadows::NearClip + Shadows::BaseOffset);
+    farClip = std::max(farClip, offset + radius + 4.0f * texelWorld);
 
     const FVec3  cascadeLightPos  = center + sunDir * offset;
     const Mat4x4 cascadeLightView = CreateLookAt(cascadeLightPos, center, {0.0f, 1.0f, 0.0f});
