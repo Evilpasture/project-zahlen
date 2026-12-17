@@ -3,54 +3,35 @@
 
 // Exercises synchronous graphics device recreation with virtualized GPU resource handles over COM.
 
-#include <Assets/AssetLibrary.hpp>
-#include <Assets/AssetServices.hpp>
-#include <Assets/SceneResourceCache.hpp>
-#include <print>
-#include <cstdio>
-#include <Signal/CrashHandler.hpp>
-#include <Zahlen/COM/EngineFactory.hpp>
+#include "PrimitiveEntity.hpp"
+#include <App/App.hpp>
+#include <Signal/SignalManager.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IEngine.hpp>
-#include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
-#include <Zahlen/COM/IPlugin.hpp>
 #include <Zahlen/COM/ISceneResourceCache.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
-#include <App/ConfigCli.hpp>
-#include <Zahlen/Core/COM/Contract.hpp>
+#include <Zahlen/COM/LoggerView.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Core/Reflection/Annotations.hpp>
-#include <Zahlen/Core/SharedLibrary.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/Physics/PhysicsShapes.hpp>
-#include <Zahlen/Physics/PhysicsValues.hpp>
-#include "PrimitiveEntity.hpp"
-#include <Zahlen/Engine/Clock.hpp>
-#include <FileSystem/Paths.hpp>
-#include <App/HostAssets.hpp>
 #include <Zahlen/Input/Input.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
-#include <App/PluginManifestRegistry.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
-#include <Zahlen/COM/ILogger.hpp>
+#include <Zahlen/Physics/PhysicsShapes.hpp>
+#include <Zahlen/Physics/PhysicsValues.hpp>
 
-#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstdlib>
-#include <filesystem>
-#include <span>
-#include <string>
+#include <expected>
 #include <string_view>
 #include <utility>
 #include <vector>
-#include <Zahlen/COM/LoggerView.hpp>
 
 namespace {
 
@@ -149,226 +130,82 @@ inline const FVec4     kSkyGround {0.20f, 0.28f, 0.20f, 1.0f};
     return entities;
 }
 
-struct LoadedAppLayerPlugin {
-    // Library must outlive layer so Release() runs while plugin code is mapped.
-    ZHLN::SharedLibrary                 library;
-    ZHLN::COM::Ref<ZHLN::IAppLayer> layer;
-};
+struct DeviceLostLayer {
+    const ZHLN::App*          app = nullptr;
+    std::vector<ZHLN::Entity> arena;
+    uint32_t                  autoProvokeFrame = 0;
+    bool                      f9WasDown        = false;
+    bool                      autoProvoked     = false;
+    uint32_t                  recoveries       = 0;
 
-[[nodiscard]] auto LoadOptionalRuntimePlugin(std::string_view pluginName, ZHLN::ILogger* logger) -> LoadedAppLayerPlugin {
-    std::vector<std::filesystem::path> searchDirs;
-    if (const auto exeDir = ZHLN::FS::Paths::ExecutableDir(); !exeDir.empty()) {
-        searchDirs.push_back(exeDir);
-        searchDirs.push_back(exeDir / "plugins");
-        if (const auto prefix = exeDir.parent_path(); !prefix.empty() && prefix != exeDir) {
-            searchDirs.push_back(prefix / "lib" / "zahlen" / "plugins");
-            searchDirs.push_back(prefix / "lib64" / "zahlen" / "plugins");
-            searchDirs.push_back(prefix / "lib");
-            searchDirs.push_back(prefix / "lib64");
-        }
-    }
-    if (const auto engineDir = ZHLN::SharedLibrary::RuntimeModuleDirectory(); !engineDir.empty()) {
-        searchDirs.push_back(engineDir / "zahlen" / "plugins");
-        searchDirs.push_back(engineDir / "lib");
-        searchDirs.push_back(engineDir);
-    }
-
-    const char* const      rawEnv  = std::getenv("ZHLN_PLUGIN_PATH");
-    const std::string_view envPath = (rawEnv != nullptr) ? std::string_view(rawEnv) : std::string_view {};
-
-    std::string stem(pluginName);
-    bool        usePrefix = true;
-    {
-        auto discoveryDirs = searchDirs;
-        std::reverse(discoveryDirs.begin(), discoveryDirs.end());
-        if (!envPath.empty()) {
-            auto envDirs = ZHLN::SharedLibrary::SplitSearchPath(envPath);
-            std::reverse(envDirs.begin(), envDirs.end());
-            for (auto& dir: envDirs) {
-                discoveryDirs.push_back(std::move(dir));
-            }
-        }
-        ZHLN::Plugin::PluginManifestRegistry registry;
-        if (const auto discovered = registry.Discover(std::move(discoveryDirs))) {
-            if (const auto order = registry.ResolveOrder(*discovered, {std::string(pluginName)}); order && !order->empty()) {
-                stem      = order->back().libraryStem;
-                usePrefix = false;
-            }
+    void Start(ZHLN::IEngine& engine) {
+        InstallProvokeSignal();
+        arena            = BuildArena(engine);
+        autoProvokeFrame = EnvironmentU32("ZHLN_PROVOKE_DEVICE_LOST_FRAME");
+        const auto info  = engine.Graphics()->GetDeviceInfo();
+        ZHLN::Log(
+            engine.Logger(),
+            "Ready (pid={}, {}, gpu={}). F9, Ctrl+\\, or kill -USR1 {} triggers RecreateGraphicsDevice.",
+            ZHLN::GetPID(), app->Headless() ? "headless" : "windowed", std::string_view(info.gpuName), ZHLN::GetPID()
+        );
+        if (autoProvokeFrame != 0) {
+            ZHLN::Log(engine.Logger(), "Will RecreateGraphicsDevice on frame {}.", autoProvokeFrame);
         }
     }
 
-    auto opened = ZHLN::SharedLibrary::OpenPlugin(
-        stem,
-        ZHLN::PluginSearchOptions {
-            .stemPrefix = usePrefix ? std::string_view("zahlen_plugin_") : std::string_view {},
-            .envPath    = envPath,
-            .searchDirs = searchDirs,
-        }
-    );
-    if (!opened || !opened->has_value()) {
-        return {};
-    }
-    ZHLN::SharedLibrary library = std::move((*opened)->library);
-    const auto          factory = ZHLN::COM::ResolveVerifiedSymbol<&ZHLN::COM::CreateAppLayerRaw>(library);
-    if (factory == nullptr) {
-        ZHLN::LoggerView {logger}.Warn("Skipping optional plugin '{}': missing or incompatible ABI witness.", pluginName);
-        return {};
-    }
-    auto created = ZHLN::CreateAppLayer(factory, nullptr);
-    if (!created) {
-        ZHLN::LoggerView {logger}.Warn("Skipping optional plugin '{}': {}", pluginName, created.error());
-        return {};
-    }
-    return LoadedAppLayerPlugin {.library = std::move(library), .layer = std::move(*created)};
-}
-
-} // namespace
-
-auto main(int argc, char* argv[]) -> int {
-    ZHLN::Platform::Init();
-    ZHLN::EngineConfig engineConfig {
-        .physics = {.maxBodies = 1024, .maxBodyPairs = 2048, .maxContactConstraints = 2048},
-        .appName = "Zahlen :: Device Lost Recovery",
-    };
-
-    auto optionsRes = ZHLN::ParseEngineConfig(std::span(argv, static_cast<size_t>(argc)), engineConfig);
-    if (!optionsRes) {
-        std::println(stderr, "[Sample] command line: {}", optionsRes.error());
-        return EXIT_FAILURE;
-    }
-    if (optionsRes->helpRequested || optionsRes->versionRequested || optionsRes->graphRequested) {
-        return EXIT_SUCCESS;
-    }
-
-    static ZHLN::CrashState crashState;
-    ZHLN::SetupSignalHandler(crashState);
-    InstallProvokeSignal();
-    ZHLN::TaskSystem::Scope taskScope;
-
-    auto engineRes = ZHLN::CreateEngine(engineConfig);
-    if (!engineRes) {
-        std::println(stderr, "Failed to initialize Engine: {}", engineRes.error());
-        return EXIT_FAILURE;
-    }
-
-    auto engine = std::move(*engineRes);
-
-    // Raw-engine host: install the asset services explicitly and own them
-    // for the process lifetime (App does this automatically for App hosts).
-    auto assetServices = ZHLN::Assets::InstallAssetServices(*engine);
-    if (!assetServices) {
-        std::println(stderr, "Failed to install asset services.");
-        return EXIT_FAILURE;
-    }
-
-    // The host owns the mounts and the formats. The engine caches what an
-    // importer registers and never sees a path -- there is nothing to hand it.
-    auto hostAssets = ZHLN::Host::HostAssets::Create();
-    if (!hostAssets) {
-        std::println(stderr, "Failed to create the host asset context.");
-        return EXIT_FAILURE;
-    }
-
-    if (!engineConfig.headless) {
-        engine->WindowHost()->FocusWindow(engine->WindowHost()->PrimaryWindow());
-    }
-    LoadedAppLayerPlugin assetsPlugin = LoadOptionalRuntimePlugin("assets", engine->Logger());
-    if (assetsPlugin.layer) {
-        (void)assetsPlugin.layer->OnStart(engine.Get());
-    }
-    LoadedAppLayerPlugin freecam = LoadOptionalRuntimePlugin("freecam", engine->Logger());
-    if (freecam.layer) {
-        if (const auto started = freecam.layer->OnStart(engine.Get()); !started.HasValue()) {
-            ZHLN::LoggerView {engine->Logger()}.Warn("Optional freecam plugin failed to start: {}", started.Error());
-            freecam.layer = {};
-            freecam.library.Close();
-        }
-    }
-
-    const std::vector<ZHLN::Entity> arena = BuildArena(*engine);
-
-    const uint32_t autoProvokeFrame = EnvironmentU32("ZHLN_PROVOKE_DEVICE_LOST_FRAME");
-    const auto     info             = engine->Graphics()->GetDeviceInfo();
-    ZHLN::Log(engine->Logger(),
-        "Ready (pid={}, {}, gpu={}). F9, Ctrl+\\, or kill -USR1 {} triggers RecreateGraphicsDevice.",
-        ZHLN::GetPID(), engineConfig.headless ? "headless" : "windowed", std::string_view(info.gpuName), ZHLN::GetPID());
-    if (autoProvokeFrame != 0) {
-        ZHLN::Log(engine->Logger(), "Will RecreateGraphicsDevice on frame {}.", autoProvokeFrame);
-    }
-
-    ZHLN::Clock clock({.maxDeltaTime = 0.05f});
-    bool        f9WasDown    = false;
-    bool        autoProvoked = false;
-    uint32_t    recoveries   = 0;
-
-    while (engine->IsRunning()) {
-        const float dt = clock.Tick();
-        ZHLN::CheckForCrashes(crashState, engine.Get());
-        engine->ProcessEvents();
-
-        if (engine->Actions()->KeyPressed(ZHLN::KeyCode::Escape)) {
-            engine->RequestClose();
-            break;
+    [[nodiscard]] auto Tick(ZHLN::IEngine& engine, float) -> std::expected<void, ZHLN::AppFailure> {
+        if (engine.Actions()->KeyPressed(ZHLN::KeyCode::Escape)) {
+            engine.RequestClose();
+            return {};
         }
 
-        const bool f9Down    = engine->Actions()->KeyDown(ZHLN::KeyCode::F9);
+        const bool f9Down    = engine.Actions()->KeyDown(ZHLN::KeyCode::F9);
         const bool signalNow = g_ProvokeRequested.exchange(false, std::memory_order::relaxed);
-        const bool autoNow   = !autoProvoked && autoProvokeFrame != 0 && engine->CurrentFrame() >= autoProvokeFrame;
+        const bool autoNow   = !autoProvoked && autoProvokeFrame != 0 && engine.CurrentFrame() >= autoProvokeFrame;
         if ((f9Down && !f9WasDown) || signalNow || autoNow) {
-            ZHLN::Log(engine->Logger(), "Recreating graphics device on frame {} (gen={}).", engine->CurrentFrame(), engine->Graphics()->DeviceGeneration());
+            ZHLN::Log(engine.Logger(), "Recreating graphics device on frame {} (gen={}).", engine.CurrentFrame(), engine.Graphics()->DeviceGeneration());
             std::vector<std::pair<ZHLN::Entity, ZHLN::Components::MeshComponent>> before;
-            auto& ents = *engine->Entities();
-            for (const ZHLN::Entity entity : arena) {
+            auto&                                                                 ents = *engine.Entities();
+            for (const ZHLN::Entity entity: arena) {
                 if (const auto* mesh = ents.Get<ZHLN::Components::MeshComponent>(entity)) {
                     before.emplace_back(entity, *mesh);
                 }
             }
-            if (auto lost = engine->Graphics()->RecreateGraphicsDevice(); !lost.HasValue()) {
-                ZHLN::LoggerView{engine->Logger()}.Error("Recovery failed: {}", lost.Error());
-                engine->RequestClose();
-                break;
+            if (auto lost = engine.Graphics()->RecreateGraphicsDevice(); !lost.HasValue()) {
+                ZHLN::LoggerView {engine.Logger()}.Error("Recovery failed: {}", lost.Error());
+                engine.RequestClose();
+                return std::unexpected(ZHLN::AppFailure::From(ZHLN::AppError::DeviceLost, lost.Error()));
             }
             ++recoveries;
             size_t intact = 0;
-            for (const auto& [entity, prev] : before) {
+            for (const auto& [entity, prev]: before) {
                 const auto* cur = ents.Get<ZHLN::Components::MeshComponent>(entity);
                 if (cur != nullptr && cur->buffers == prev.buffers && cur->materialAsset == prev.materialAsset &&
-                    engine->Graphics()->GetMaterial(cur->materialAsset).HasValue()) {
+                    engine.Graphics()->GetMaterial(cur->materialAsset).HasValue()) {
                     ++intact;
                 }
             }
-            ZHLN::Log(engine->Logger(),
+            ZHLN::Log(
+                engine.Logger(),
                 "Recovery #{} complete (gen={}): {}/{} arena mesh/material handles survived automatically.",
-                recoveries, engine->Graphics()->DeviceGeneration(), intact, before.size());
+                recoveries, engine.Graphics()->DeviceGeneration(), intact, before.size()
+            );
             autoProvoked = autoProvoked || autoNow;
         }
         f9WasDown = f9Down;
+        return {};
+    }
+};
 
-        if (freecam.layer) {
-            (void) freecam.layer->OnBeforeRender(engine.Get(), dt);
-        }
-        const auto result = engine->Tick(dt);
-        if (!result.HasValue()) {
-            ZHLN::LoggerView{engine->Logger()}.Error("frame failed: {}", result.Error());
-            if (freecam.layer) {
-                freecam.layer->OnStop(engine.Get());
-                freecam.layer = {};
-            }
-            if (assetsPlugin.layer) {
-                assetsPlugin.layer->OnStop(engine.Get());
-                assetsPlugin.layer = {};
-            }
-            return EXIT_FAILURE;
-        }
-    }
+} // namespace
 
-    if (freecam.layer) {
-        freecam.layer->OnStop(engine.Get());
-        freecam.layer = {};
-    }
-    if (assetsPlugin.layer) {
-        assetsPlugin.layer->OnStop(engine.Get());
-        assetsPlugin.layer = {};
-    }
-    return EXIT_SUCCESS;
+auto main(int argc, char* argv[]) -> int {
+    ZHLN::App app(ZHLN::EngineConfig {
+        .physics = {.maxBodies = 1024, .maxBodyPairs = 2048, .maxContactConstraints = 2048},
+        .appName = "Zahlen :: Device Lost Recovery",
+    });
+    return app.LoadPlugin("assets")
+        .LoadPlugin("freecam", nullptr, false)
+        .AddLayer(DeviceLostLayer {.app = &app})
+        .Main(argc, argv);
 }

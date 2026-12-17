@@ -33,41 +33,34 @@
 
 #include <Animation/AnimationSystem.hpp>
 #include <Animation/Components.hpp>
-#include <Animation/Context.hpp>
+#include <App/App.hpp>
+#include <App/ConfigCli.hpp>
+#include <App/QualityPresets.hpp>
 #include <AssetCooking/RadianceDecoder.hpp>
 #include <Screenshot/Screenshot.hpp>
-#include <Signal/CrashHandler.hpp>
-#include <Assets/AssetLibrary.hpp>
-#include <Assets/AssetServices.hpp>
-#include <Assets/SceneResourceCache.hpp>
-#include <Assets/EnvironmentSync.hpp>
 #include <Zahlen/COM/AssetTypes.hpp>
-#include <Zahlen/COM/EngineFactory.hpp>
+#include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
 #include <Zahlen/COM/IEngine.hpp>
-#include <Zahlen/COM/IServiceRegistry.hpp>
-#include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ILogger.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/LoggerView.hpp>
-#include <App/ConfigCli.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
-#include <Zahlen/Core/Platform.hpp>
-#include <Zahlen/Engine/Clock.hpp>
+#include <Zahlen/Core/String.hpp>
 #include <Zahlen/Engine/Components.hpp>
-#include <App/HostAssets.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Camera.hpp>
 #include <Zahlen/Math/Geometry2D.hpp>
 #include <Zahlen/Math/Vec3.hpp>
-#include <App/QualityPresets.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstddef>
+#include <expected>
 #include <charconv>
 #include <cmath>
 #include <cstdint>
@@ -433,18 +426,21 @@ void ApplyGraphicsSettings(ZHLN::IEngine& engine, const ZHLN::GraphicsSettings& 
 // before marking: cleanup compacts the dense arrays the spans view. These are
 // normally data-only lights, but the Engine path also safely releases any
 // owners attached to a light entity.
-void StripSceneLights(ZHLN::IEngine& engine) {
+void StripSceneLights(ZHLN::IEngine& engine, bool log = true) {
     auto&      entities = *engine.Entities();
     const auto lights   = entities.EntitiesWith<ZHLN::Components::LightComponent>();
     const auto suns     = entities.EntitiesWith<ZHLN::Components::SunTagComponent>();
+    // Detach immediately before Despawn so a light stripped in BeforeRender
+    // (after AdvanceFrame swept PendingDestroy) is invisible to FinishFrame.
     for (const ZHLN::Entity e: lights) {
-        engine.Entities()->Despawn(e);
+        entities.Detach<ZHLN::Components::LightComponent>(e);
+        entities.Despawn(e);
     }
     for (const ZHLN::Entity e: suns) {
-        engine.Entities()->Despawn(e);
+        entities.Detach<ZHLN::Components::SunTagComponent>(e);
+        entities.Despawn(e);
     }
-    if (!lights.empty() || !suns.empty()) {
-        (void) 0;
+    if (log && (!lights.empty() || !suns.empty())) {
         ZHLN::Log(engine.Logger(), "Removed {} light(s) and {} sun tag(s). The panorama is the only light.", lights.size(), suns.size());
     }
 }
@@ -572,6 +568,211 @@ struct HarnessConfig {
     bool diagnosticFlagPresent = false;
 };
 
+struct FidelityLayer {
+    static constexpr int kSettleFrames = 8;
+
+    ZHLN::App*                   app        = nullptr;
+    const HarnessConfig*         config     = nullptr;
+    const DiagnosticCapture*     diagnostic = nullptr;
+    const FidelityScenario*      scenario   = nullptr;
+    bool*                        captured   = nullptr;
+    std::vector<ZHLN::TextureID> ownedTextures;
+    int                          settledFrames = 0;
+
+    [[nodiscard]] auto Start(ZHLN::IEngine& engine) -> std::expected<void, ZHLN::AppFailure> {
+        ZHLN::IAssetFileProvider* files = app->Files();
+        if (files == nullptr) {
+            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::AssetContextFailed));
+        }
+        const FidelityScenario& sc = *scenario;
+
+        ZHLN::Log(
+            engine.Logger(), "'{}': model='{}', lighting='{}', {}x{}, orbit(theta={:.1f}, phi={:.1f}, radius={:.3f}), fov={:.1f}.",
+            sc.name.empty() ? std::string_view {"(untitled)"} : std::string_view {sc.name}, sc.model, sc.lighting,
+            sc.dimensions.width, sc.dimensions.height, sc.orbit.theta, sc.orbit.phi, sc.orbit.radius, sc.verticalFov
+        );
+        if (!sc.lighting.empty()) {
+            ZHLN::Log(engine.Logger(), "Radiance '{}' (skybox {}).", sc.lighting, sc.renderSkybox);
+        }
+
+        // The harness owns the camera. Nothing else drives it: the freecam layer is
+        // loaded by name and this sample never loads it, so there is no second
+        // writer on the camera's transform to detach.
+        //
+        // Before the import, so a light the default scene attached cannot light the
+        // first frames. The import is stripped again below and in BeforeRender.
+        StripSceneLights(engine);
+
+        // Conformance settings and the authored camera, before the import: the
+        // backdrop and the grade are already right while the model uploads. The
+        // ambient scale defaults to 1:1; --no-aa is only for unfiltered A/B captures.
+        const ZHLN::GraphicsSettings settings = MakeConformanceSettings(config->ambientScale, config->noAA);
+        ApplyGraphicsSettings(engine, settings);
+        ZHLN::Log(engine.Logger(), "Antialiasing: {}.", config->noAA ? "none (--no-aa)" : "SMAA (spatial)");
+
+        // The environment is an ECS key, not a renderer-side file load. Decode
+        // the scenario's raw HDR/JPEG (or cooked ZRD1/ZRD2) through the optional
+        // asset tooling and supply owned linear pixels to core before first frame.
+        // AssetsPlugin::OnBeforeRender calls SyncEnvironment on the first frame.
+        if (!sc.lighting.empty()) {
+            if (sc.lighting.size() > ZHLN::String256::kMaxTextLength) {
+                ZHLN::Log(engine.Logger(), "Lighting path exceeds {} characters.", ZHLN::String256::kMaxTextLength);
+                return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::SceneInitFailed));
+            }
+            auto decoded = [&]() -> std::expected<ZHLN::EnvironmentImage, ZHLN::AssetCooking::RadianceAssetError> {
+                if (files->VirtualFileExists(std::string_view(sc.lighting))) {
+                    return ZHLN::AssetCooking::ReadEnvironmentImage(*files, sc.lighting);
+                }
+                std::ifstream in(std::filesystem::path(sc.lighting), std::ios::binary | std::ios::ate);
+                if (!in) {
+                    return std::unexpected(ZHLN::AssetCooking::RadianceAssetError::NotFound);
+                }
+                const auto end = in.tellg();
+                if (end <= 0) {
+                    return std::unexpected(ZHLN::AssetCooking::RadianceAssetError::Truncated);
+                }
+                in.seekg(0);
+                std::vector<std::byte> bytes(static_cast<size_t>(end));
+                if (!in.read(reinterpret_cast<char*>(bytes.data()), end)) {
+                    return std::unexpected(ZHLN::AssetCooking::RadianceAssetError::Truncated);
+                }
+                return ZHLN::AssetCooking::DecodeRadiance(bytes);
+            }();
+            if (!decoded) {
+                ZHLN::Log<ZHLN::LogSeverity::Error>("Cannot decode lighting '{}': {}", sc.lighting, decoded.error());
+                return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::SceneInitFailed));
+            }
+            const ZHLN::EnvironmentImageCacheInfo cacheInfo {
+                .key          = {sc.lighting.data(), sc.lighting.size()},
+                .extent       = {decoded->width, decoded->height},
+                .rgba         = decoded->rgba,
+                .lightingRgba = decoded->lightingRgba,
+                .sun          = decoded->hasSun ? ZHLN::COM::Option<ZHLN::EnvironmentSun>(decoded->sun) : ZHLN::COM::Option<ZHLN::EnvironmentSun> {},
+                .contentHash  = decoded->contentHash,
+            };
+            if (!engine.Services()->Query<ZHLN::IAssetLibrary>()->CacheEnvironmentImage(ZHLN::COM::InChain(cacheInfo))) {
+                ZHLN::Log<ZHLN::LogSeverity::Error>("Lighting '{}' has invalid pixel dimensions or data.", sc.lighting);
+                return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::SceneInitFailed));
+            }
+            ZHLN::Components::EnvironmentMapComponent env;
+            env.source.assign(sc.lighting);
+            env.renderSkybox = sc.renderSkybox;
+            engine.Entities()->Spawn(std::move(env));
+        }
+
+        bool       cameraValid = false;
+        const bool hasCamera   = engine.Entities()->PatchUnique<ZHLN::Components::CameraComponent>([&](ZHLN::Components::CameraComponent& camera) {
+            SetFidelityCamera(camera, sc);
+            cameraValid = std::isfinite(camera.position.x) && std::isfinite(camera.position.y) && std::isfinite(camera.position.z) &&
+                          std::isfinite(camera.yaw.value) && std::isfinite(camera.pitch.value);
+        });
+        if (!hasCamera) {
+            ZHLN::LoggerView {engine.Logger()}.Warn("No main camera entity for '{}'; refusing an empty capture.", sc.name);
+            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::SceneInitFailed));
+        }
+        if (!cameraValid) {
+            ZHLN::Log<ZHLN::LogSeverity::Error>("Invalid camera for '{}'; refusing an empty capture.", sc.name);
+            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::SceneInitFailed));
+        }
+
+        engine.Graphics()->SetResolution(
+            ZHLN::Extent2D {
+                .width  = sc.dimensions.width * kDevicePixelRatio,
+                .height = sc.dimensions.height * kDevicePixelRatio,
+            }
+        );
+
+        // The model bytes arrive from disk (runner-driven) rather than a fetch.
+        const auto modelBytes = ReadFileBytes(sc.model);
+        if (!modelBytes) {
+            ZHLN::Log<ZHLN::LogSeverity::Error>("Model load failed; nothing to render.");
+            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::SceneInitFailed));
+        }
+        if (ImportModel(engine, *files, *modelBytes, sc.model, ownedTextures) == 0) {
+            ZHLN::Log(engine.Logger(), "Model import produced no geometry; nothing to render.");
+            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::SceneInitFailed));
+        }
+        // Defensively remove any scene lights: neither the model nor the default
+        // scene may add unauthored point lights to the panorama-only scenario.
+        StripSceneLights(engine);
+        if (!ApplyDiagnosticCapture(engine, *diagnostic)) {
+            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::SceneInitFailed));
+        }
+        return {};
+    }
+
+    void Tick(ZHLN::IEngine& engine, float) {
+        // The camera is authored once; a re-apply keeps it pinned through the
+        // settle ticks in case a system resets the view on the first frames.
+        const FidelityScenario& sc = *scenario;
+        engine.Entities()->PatchUnique<ZHLN::Components::CameraComponent>([&](auto& camera) { SetFidelityCamera(camera, sc); });
+    }
+
+    void BeforeRender(ZHLN::IEngine& engine, float) {
+        // Runs after AssetsPlugin::OnBeforeRender (SyncEnvironment) so any
+        // extracted environment sun light is stripped while diffuseSH stays
+        // published on the renderer, matching the panorama-only contract.
+        StripSceneLights(engine, settledFrames == 0);
+    }
+
+    [[nodiscard]] auto AfterTick(ZHLN::IEngine& engine, float) -> std::expected<void, ZHLN::AppFailure> {
+        // Tick several frames so descriptor sets, async uploads and any late
+        // resource publishes settle before the capture — the same settle pattern
+        // the render tests use (tests/render/TestPBR.cpp renders 15 before
+        // capturing), kept to a handful for suite throughput.
+        if (++settledFrames < kSettleFrames) {
+            return {};
+        }
+        if (const uint32_t errors = g_validationErrors.load(std::memory_order::relaxed); errors != 0) {
+            ZHLN::Log<ZHLN::LogSeverity::Error>("{} Vulkan validation errors; refusing to publish an invalid capture.", errors);
+            engine.RequestClose();
+            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::CaptureFailed));
+        }
+
+        const ZHLN::Extent2D captureExtent {
+            .width  = scenario->dimensions.width * kDevicePixelRatio,
+            .height = scenario->dimensions.height * kDevicePixelRatio,
+        };
+        ZHLN::Screenshot::CaptureBuffer captureBuffer;
+        const auto                      captureRes = captureBuffer.Read(*engine.Graphics(), captureExtent);
+        if (!captureRes || *captureRes == nullptr) {
+            ZHLN::Log<ZHLN::LogSeverity::Error>("Capture failed.");
+            engine.RequestClose();
+            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::CaptureReadFailed));
+        }
+        const ZHLN::CapturedFrame* capture = *captureRes;
+
+        // Alpha is the caller's choice, not the renderer's: a `.pam` output asks
+        // for the RGBA form so omit-background pixels survive to the comparison;
+        // anything else stays opaque P6.
+        const bool                 outputKeepsAlpha = std::string_view(config->outputPath).ends_with(".pam");
+        const std::vector<uint8_t> encoded          = ZHLN::Netpbm::EncodePPM(*capture, outputKeepsAlpha);
+        if (encoded.empty()) {
+            ZHLN::Log(engine.Logger(), "Capture produced no encodable pixels.");
+            engine.RequestClose();
+            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::CaptureWriteFailed, config->outputPath));
+        }
+        if (!WriteBytes(config->outputPath, encoded)) {
+            engine.RequestClose();
+            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::CaptureWriteFailed, config->outputPath));
+        }
+
+        *captured = true;
+        ZHLN::Log(engine.Logger(), "Wrote {} ({}x{}, {} bytes).", config->outputPath, capture->extent.width, capture->extent.height, encoded.size());
+        engine.RequestClose();
+        return {};
+    }
+
+    void Stop(ZHLN::IEngine& engine) {
+        for (const ZHLN::TextureID tex: ownedTextures) {
+            if (tex != ZHLN::TextureID {}) {
+                engine.Graphics()->UnloadTexture(tex);
+            }
+        }
+        ownedTextures.clear();
+    }
+};
+
 } // namespace
 
 auto main(int argc, char* argv[]) -> int {
@@ -639,254 +840,54 @@ auto main(int argc, char* argv[]) -> int {
         },
     };
 
-    auto optionsRes = ZHLN::ParseEngineConfig(std::span(argv, static_cast<size_t>(argc)), engineConfig, appHandlers);
-    if (!optionsRes) {
-        std::println(stderr, "[Sample] command line: {}", optionsRes.error());
-        return EXIT_FAILURE;
-    }
-    if (optionsRes->helpRequested || optionsRes->versionRequested || optionsRes->graphRequested) {
-        return EXIT_SUCCESS;
-    }
+    DiagnosticCapture diagnostic = DiagnosticCapture::None;
+    FidelityScenario  scenario {};
+    bool              captured = false;
 
-    if (config.scenarioPath.empty() || config.outputPath.empty()) {
-        std::println(stderr, "Fidelity harness: --scenario <file.json> and --output <file.pam> are required.");
-        return EXIT_FAILURE;
-    }
-    const auto diagnostic = ParseDiagnosticCapture(config.diagnosticName);
-    if (!diagnostic || (config.diagnosticFlagPresent && config.diagnosticName.empty())) {
-        std::println(
-            stderr, "[Fidelity] Unknown/empty --diagnostic mode. Use opaque-only, dielectric-specular, transmission-coverage, or transmission-no-iridescence."
-        );
-        return EXIT_FAILURE;
-    }
-
-    // Crash diagnostics keep their state in a caller-owned struct; static
-    // storage duration is required because its address is copied into the
-    // signal handler slots. See <Signal/CrashHandler.hpp>.
-    static ZHLN::CrashState crashState;
-    ZHLN::SetupSignalHandler(crashState);
-    ZHLN::TaskSystem::Scope taskScope;
-
-    const auto scenarioBytes = ReadFileBytes(config.scenarioPath);
-    if (!scenarioBytes) {
-        return EXIT_FAILURE;
-    }
-    const std::optional<FidelityScenario> parsed = ParseScenario(std::string_view(reinterpret_cast<const char*>(scenarioBytes->data()), scenarioBytes->size()));
-    if (!parsed) {
-        return EXIT_FAILURE;
-    }
-    const FidelityScenario scenario = *parsed;
-
-    auto fidelitySink = ZHLN::COM::Ref<FidelityLogSink>::Adopt(new (std::nothrow) FidelityLogSink());
-    // The hub carries the run's level, so --quiet/--verbose reach it, and the
-    // engine receives the same hub below: one pipeline, one level, one format.
-    auto fidelityHub = ZHLN::CreateLogger(engineConfig.logLevel);
-    if (fidelityHub)
-        (void) (*fidelityHub)->AddSink(fidelitySink.Get());
-
-    ZHLN::Platform::Init();
-    auto engineRes = ZHLN::CreateEngine(engineConfig, fidelityHub ? fidelityHub->Get() : nullptr);
-    if (!engineRes) {
-        std::println(stderr, "Failed to initialize Engine: {}", engineRes.error());
-        return EXIT_FAILURE;
-    }
-
-    auto engine = std::move(*engineRes);
-
-    // Raw-engine host: install the asset services explicitly and own them
-    // for the process lifetime (App does this automatically for App hosts).
-    auto assetServices = ZHLN::Assets::InstallAssetServices(*engine);
-    if (!assetServices) {
-        std::println(stderr, "Failed to install asset services.");
-        return EXIT_FAILURE;
-    }
-
-    // The host owns the mounts and the formats. The engine caches what an
-    // importer registers and never sees a path -- there is nothing to hand it.
-    auto hostAssets = ZHLN::Host::HostAssets::Create();
-    if (!hostAssets) {
-        std::println(stderr, "Failed to create the host asset context.");
-        return EXIT_FAILURE;
-    }
-
-    if (!engineConfig.headless) {
-        engine->WindowHost()->FocusWindow(engine->WindowHost()->PrimaryWindow());
-    }
-
-    ZHLN::Animation::Context animCtx {};
-
-    ZHLN::Log(
-        engine->Logger(), "'{}': model='{}', lighting='{}', {}x{}, orbit(theta={:.1f}, phi={:.1f}, radius={:.3f}), fov={:.1f}.",
-        scenario.name.empty() ? std::string_view {"(untitled)"} : std::string_view {scenario.name}, scenario.model, scenario.lighting,
-        scenario.dimensions.width, scenario.dimensions.height, scenario.orbit.theta, scenario.orbit.phi, scenario.orbit.radius, scenario.verticalFov
-    );
-    if (!scenario.lighting.empty()) {
-        ZHLN::Log(engine->Logger(), "Radiance '{}' (skybox {}).", scenario.lighting, scenario.renderSkybox);
-    }
-
-    // The harness owns the camera. Nothing else drives it: the freecam layer is
-    // loaded by name and this sample never loads it, so there is no second
-    // writer on the camera's transform to detach. (The empty `if` that used to
-    // sit here was left over from when the harness attached one and detached it.)
-    //
-    // Before the import, so a light the default scene attached cannot light the
-    // first frames. The import is stripped again below.
-    StripSceneLights(*engine);
-
-    // Conformance settings and the authored camera, before the import: the
-    // backdrop and the grade are already right while the model uploads. The
-    // ambient scale defaults to 1:1; --no-aa is only for unfiltered A/B captures.
-    const ZHLN::GraphicsSettings settings = MakeConformanceSettings(config.ambientScale, config.noAA);
-    ApplyGraphicsSettings(*engine, settings);
-    ZHLN::Log(engine->Logger(), "Antialiasing: {}.", config.noAA ? "none (--no-aa)" : "SMAA (spatial)");
-
-    // The environment is an ECS key, not a renderer-side file load. Decode
-    // the scenario's raw HDR/JPEG (or cooked ZRD1/ZRD2) through the optional
-    // asset tooling and supply owned linear pixels to core before first frame.
-    // String256 is the component's key; truncating it would select the wrong
-    // image. Preflight here: Engine::Tick does not surface all render errors.
-    if (!scenario.lighting.empty()) {
-        if (scenario.lighting.size() > ZHLN::String256::kMaxTextLength) {
-            ZHLN::Log(engine->Logger(), "Lighting path exceeds {} characters.", ZHLN::String256::kMaxTextLength);
-            return EXIT_FAILURE;
-        }
-        auto  decoded = [&]() -> std::expected<ZHLN::EnvironmentImage, ZHLN::AssetCooking::RadianceAssetError> {
-            if (hostAssets->VirtualFileExists(std::string_view(scenario.lighting))) {
-                return ZHLN::AssetCooking::ReadEnvironmentImage(*hostAssets, scenario.lighting);
+    auto      fidelitySink = ZHLN::COM::Ref<FidelityLogSink>::Adopt(new (std::nothrow) FidelityLogSink());
+    ZHLN::App app(engineConfig);
+    app.SuppressDialogs()
+        .AddLogSink(fidelitySink.Get())
+        .WithCliOptions(appHandlers)
+        .BeforeEngineCreate([&]() -> std::expected<void, ZHLN::AppFailure> {
+            if (config.scenarioPath.empty() || config.outputPath.empty()) {
+                std::println(stderr, "Fidelity harness: --scenario <file.json> and --output <file.pam> are required.");
+                return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::InvalidArguments));
             }
-            std::ifstream in(std::filesystem::path(scenario.lighting), std::ios::binary | std::ios::ate);
-            if (!in) {
-                return std::unexpected(ZHLN::AssetCooking::RadianceAssetError::NotFound);
+            const auto parsedDiagnostic = ParseDiagnosticCapture(config.diagnosticName);
+            if (!parsedDiagnostic || (config.diagnosticFlagPresent && config.diagnosticName.empty())) {
+                std::println(
+                    stderr,
+                    "[Fidelity] Unknown/empty --diagnostic mode. Use opaque-only, dielectric-specular, transmission-coverage, or transmission-no-iridescence."
+                );
+                return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::InvalidArguments));
             }
-            const auto end = in.tellg();
-            if (end <= 0) {
-                return std::unexpected(ZHLN::AssetCooking::RadianceAssetError::Truncated);
+            diagnostic = *parsedDiagnostic;
+
+            const auto scenarioBytes = ReadFileBytes(config.scenarioPath);
+            if (!scenarioBytes) {
+                return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::PreparationFailed));
             }
-            in.seekg(0);
-            std::vector<std::byte> bytes(static_cast<size_t>(end));
-            if (!in.read(reinterpret_cast<char*>(bytes.data()), end)) {
-                return std::unexpected(ZHLN::AssetCooking::RadianceAssetError::Truncated);
+            const std::optional<FidelityScenario> parsed =
+                ParseScenario(std::string_view(reinterpret_cast<const char*>(scenarioBytes->data()), scenarioBytes->size()));
+            if (!parsed) {
+                return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::PreparationFailed));
             }
-            return ZHLN::AssetCooking::DecodeRadiance(bytes);
-        }();
-        if (!decoded) {
-            ZHLN::Log<ZHLN::LogSeverity::Error>("Cannot decode lighting '{}': {}", scenario.lighting, decoded.error());
-            return EXIT_FAILURE;
-        }
-        const ZHLN::EnvironmentImageCacheInfo cacheInfo {
-            .key          = {scenario.lighting.data(), scenario.lighting.size()},
-            .extent       = {decoded->width, decoded->height},
-            .rgba         = decoded->rgba,
-            .lightingRgba = decoded->lightingRgba,
-            .sun          = decoded->hasSun ? ZHLN::COM::Option<ZHLN::EnvironmentSun>(decoded->sun) : ZHLN::COM::Option<ZHLN::EnvironmentSun> {},
-            .contentHash  = decoded->contentHash,
-        };
-        if (!engine->Services()->Query<ZHLN::IAssetLibrary>()->CacheEnvironmentImage(ZHLN::COM::InChain(cacheInfo))) {
-            ZHLN::Log<ZHLN::LogSeverity::Error>("Lighting '{}' has invalid pixel dimensions or data.", scenario.lighting);
-            return EXIT_FAILURE;
-        }
-        // The environment map is scene content and carries itself: RenderSystem
-        // finds it by component, not by which entity holds it.
-        ZHLN::Components::EnvironmentMapComponent env;
-        env.source.assign(scenario.lighting);
-        env.renderSkybox = scenario.renderSkybox;
-        engine->Entities()->Spawn(std::move(env));
-        (void)ZHLN::Assets::SyncEnvironment(*engine);
-    }
+            scenario = std::move(*parsed);
+            return {};
+        })
+        .LoadPlugin("assets")
+        .AddLayer(FidelityLayer {.app = &app, .config = &config, .diagnostic = &diagnostic, .scenario = &scenario, .captured = &captured})
+        .AddLayer(ZHLN::Animation::Layer {});
 
-    bool       cameraValid = false;
-    const bool hasCamera   = engine->Entities()->PatchUnique<ZHLN::Components::CameraComponent>([&](ZHLN::Components::CameraComponent& camera) {
-        SetFidelityCamera(camera, scenario);
-        cameraValid = std::isfinite(camera.position.x) && std::isfinite(camera.position.y) && std::isfinite(camera.position.z) &&
-                      std::isfinite(camera.yaw.value) && std::isfinite(camera.pitch.value);
-    });
-    if (!hasCamera) {
-        ZHLN::LoggerView {engine->Logger()}.Warn("No main camera entity for '{}'; refusing an empty capture.", scenario.name);
+    const auto result = app.Run(argc, argv);
+    if (!result) {
+        std::println(stderr, "Error: {}", result.error());
         return EXIT_FAILURE;
     }
-    if (!cameraValid) {
-        ZHLN::Log<ZHLN::LogSeverity::Error>("Invalid camera for '{}'; refusing an empty capture.", scenario.name);
+    if (*result == ZHLN::AppExitReason::UserClosed && !captured) {
+        std::println(stderr, "Render host stopped before capture.");
         return EXIT_FAILURE;
     }
-
-    engine->Graphics()->SetResolution(
-        ZHLN::Extent2D {
-            .width  = scenario.dimensions.width * kDevicePixelRatio,
-            .height = scenario.dimensions.height * kDevicePixelRatio,
-        }
-    );
-
-    // The model bytes arrive from disk (runner-driven) rather than a fetch.
-    const auto modelBytes = ReadFileBytes(scenario.model);
-    if (!modelBytes) {
-        ZHLN::Log<ZHLN::LogSeverity::Error>("Model load failed; nothing to render.");
-        return EXIT_FAILURE;
-    }
-    std::vector<ZHLN::TextureID> ownedTextures;
-    if (ImportModel(*engine, *hostAssets, *modelBytes, scenario.model, ownedTextures) == 0) {
-        ZHLN::Log(engine->Logger(), "Model import produced no geometry; nothing to render.");
-        return EXIT_FAILURE;
-    }
-    // Defensively remove any scene lights: neither the model nor the default
-    // scene may add unauthored point lights to the panorama-only scenario.
-    StripSceneLights(*engine);
-    if (!ApplyDiagnosticCapture(*engine, *diagnostic)) {
-        return EXIT_FAILURE;
-    }
-
-    // Tick several frames so descriptor sets, async uploads and any late
-    // resource publishes settle before the capture — the same settle pattern
-    // the render tests use (tests/render/TestPBR.cpp renders 15 before
-    // capturing), kept to a handful for suite throughput.
-    ZHLN::Clock clock({.maxDeltaTime = 0.05f});
-    for (int frame = 0; frame < 8 && engine->IsRunning(); ++frame) {
-        const float dt = clock.Tick();
-        ZHLN::CheckForCrashes(crashState, engine.Get());
-        engine->ProcessEvents();
-        // The camera is authored once; a re-apply keeps it pinned through the
-        // settle ticks in case a system resets the view on the first frames.
-        engine->Entities()->PatchUnique<ZHLN::Components::CameraComponent>([&](auto& camera) { SetFidelityCamera(camera, scenario); });
-        ZHLN::Animation::Step(*engine, animCtx, dt);
-        const auto result = engine->Tick(dt);
-        if (!result.HasValue()) {
-            ZHLN::Log<ZHLN::LogSeverity::Error>("Render tick failed: {}; refusing an incomplete capture.", result.Error());
-            return EXIT_FAILURE;
-        }
-    }
-    if (!engine->IsRunning()) {
-        ZHLN::Log(engine->Logger(), "Render host stopped before capture.");
-        return EXIT_FAILURE;
-    }
-    if (const uint32_t errors = g_validationErrors.load(std::memory_order::relaxed); errors != 0) {
-        ZHLN::Log<ZHLN::LogSeverity::Error>("{} Vulkan validation errors; refusing to publish an invalid capture.", errors);
-        return EXIT_FAILURE;
-    }
-
-    const ZHLN::Extent2D captureExtent {
-        .width  = scenario.dimensions.width * kDevicePixelRatio,
-        .height = scenario.dimensions.height * kDevicePixelRatio,
-    };
-    ZHLN::Screenshot::CaptureBuffer captureBuffer;
-    const auto                      captureRes = captureBuffer.Read(*engine->Graphics(), captureExtent);
-    if (!captureRes || *captureRes == nullptr) {
-        ZHLN::Log<ZHLN::LogSeverity::Error>("Capture failed.");
-        return EXIT_FAILURE;
-    }
-    const ZHLN::CapturedFrame* capture = *captureRes;
-
-    // Alpha is the caller's choice, not the renderer's: a `.pam` output asks
-    // for the RGBA form so omit-background pixels survive to the comparison;
-    // anything else stays opaque P6.
-    const bool                 outputKeepsAlpha = std::string_view(config.outputPath).ends_with(".pam");
-    const std::vector<uint8_t> encoded          = ZHLN::Netpbm::EncodePPM(*capture, outputKeepsAlpha);
-    if (encoded.empty()) {
-        ZHLN::Log(engine->Logger(), "Capture produced no encodable pixels.");
-        return EXIT_FAILURE;
-    }
-    if (!WriteBytes(config.outputPath, encoded)) {
-        return EXIT_FAILURE;
-    }
-
-    ZHLN::Log(engine->Logger(), "Wrote {} ({}x{}, {} bytes).", config.outputPath, capture->extent.width, capture->extent.height, encoded.size());
     return EXIT_SUCCESS;
 }

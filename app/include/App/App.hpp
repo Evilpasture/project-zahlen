@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <expected>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -97,6 +98,16 @@ class ZHLN_STATIC_API App {
         _config.fpsLimit = fps;
         return *this;
     }
+    // Multiplier applied to the frame delta time passed to layers and engine
+    // simulation (clamped to >= 0, ignoring non-finite values; default 1.0).
+    // May be updated from a layer callback during Run/Main.
+    auto TimeScale(float scale) noexcept -> App& {
+        _timeScale = (scale >= 0.0f && scale < std::numeric_limits<float>::infinity()) ? scale : 0.0f;
+        return *this;
+    }
+    [[nodiscard]] auto TimeScale() const noexcept -> float {
+        return _timeScale;
+    }
     // Stop cleanly after `frames` completed rendered frames (0: unlimited).
     // CLI `--frames <uint32>` overrides this default for that invocation.
     auto MaxFrames(uint32_t frames) noexcept -> App& {
@@ -116,6 +127,15 @@ class ZHLN_STATIC_API App {
 
     auto Logger(ILogger* logger) noexcept -> App& {
         _logger = logger;
+        return *this;
+    }
+    // Borrowed; attached via ILoggerHub::AddSink to the default logger hub App
+    // creates for the run, so the sink observes plugin and engine startup while
+    // honoring CLI --log-level. Ignored when Logger() supplies a custom logger.
+    auto AddLogSink(ILogger* sink) -> App& {
+        if (sink != nullptr) {
+            _logSinks.push_back(sink);
+        }
         return *this;
     }
     // The engine writes no crash dumps; the host keeps the convenience of
@@ -145,19 +165,19 @@ class ZHLN_STATIC_API App {
     }
 
     [[nodiscard]] auto Config() const noexcept -> const EngineConfig& {
-        return _config;
+        return _activeConfig != nullptr ? *_activeConfig : _config;
     }
     [[nodiscard]] auto Title() const noexcept -> std::string_view {
-        return std::string_view(_config.appName);
+        return std::string_view(Config().appName);
     }
     [[nodiscard]] auto Width() const noexcept -> uint32_t {
-        return _config.width;
+        return Config().width;
     }
     [[nodiscard]] auto Height() const noexcept -> uint32_t {
-        return _config.height;
+        return Config().height;
     }
     [[nodiscard]] auto Headless() const noexcept -> bool {
-        return _config.headless;
+        return Config().headless;
     }
     [[nodiscard]] auto MaxFrames() const noexcept -> uint32_t {
         return _maxFrames;
@@ -633,8 +653,12 @@ class ZHLN_STATIC_API App {
 
     // Borrowed; the caller owns the logger's lifetime. When unset,
     // RunConfigured creates a default hub honoring EngineConfig::logLevel.
-    ILogger*                                    _logger = nullptr;
+    ILogger*                                         _logger = nullptr;
+    std::vector<ILogger*>                            _logSinks;
     EngineConfig                                     _config;
+    // Non-null only for the duration of RunConfigured so Config()/Headless()
+    // observe the post-CLI/post-env effective config without mutating _config.
+    const EngineConfig*                              _activeConfig = nullptr;
     std::function<std::expected<void, AppFailure>()> _prepare;
     EngineHook                                       _start;
     Update                                           _afterTick;
@@ -645,7 +669,8 @@ class ZHLN_STATIC_API App {
     std::vector<LayerEntry>                          _entries;
     std::string                                      _capturePath;
     std::string                                      _crashDumpPath;
-    uint32_t                                         _maxFrames = 0;
+    uint32_t                                         _maxFrames       = 0;
+    float                                            _timeScale       = 1.0f;
     bool                                             _suppressDialogs = false;
     std::optional<DeviceLostReport>                  _lastDeviceLostReport;
 

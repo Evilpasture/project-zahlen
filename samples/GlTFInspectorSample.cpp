@@ -4,41 +4,29 @@
 // Minimal COM host for inspecting glTF / GLB assets. Drop a .glb / .gltf file
 // onto the window (or pass --model <path>) to upload, animate, and orbit it.
 
-#include <Animation/Context.hpp>
-#include <print>
-#include <cstdio>
+#include "PrimitiveEntity.hpp"
 #include <Animation/AnimationSystem.hpp>
 #include <Animation/Animator.hpp>
+#include <App/App.hpp>
 #include <Camera/TargetCamera.hpp>
 #include <CommandLine/CommandLine.hpp>
-#include <Signal/CrashHandler.hpp>
-#include <Assets/AssetLibrary.hpp>
-#include <Assets/AssetServices.hpp>
-#include <Assets/SceneResourceCache.hpp>
-#include <Zahlen/COM/EngineFactory.hpp>
-#include <Zahlen/COM/IActionContext.hpp>
-#include <Zahlen/COM/IAssetLibrary.hpp>
-#include <Zahlen/COM/IEngine.hpp>
-#include <Zahlen/COM/IWindowHost.hpp>
-#include <Zahlen/COM/IServiceRegistry.hpp>
-#include <Zahlen/COM/IEntities.hpp>
-#include <Zahlen/COM/IGraphicsDevice.hpp>
-#include <App/ConfigCli.hpp>
-#include <Zahlen/Core/Platform.hpp>
-#include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/COM/ISceneResourceCache.hpp>
-#include <Zahlen/Physics/PhysicsValues.hpp>
-#include "PrimitiveEntity.hpp"
-#include <Zahlen/Engine/Clock.hpp>
 #include <FileSystem/Paths.hpp>
 #include <UI/GUI.hpp>
 #include <UI/HostUI.hpp>
-#include <App/HostAssets.hpp>
+#include <Zahlen/COM/IActionContext.hpp>
+#include <Zahlen/COM/IAssetFileProvider.hpp>
+#include <Zahlen/COM/IAssetLibrary.hpp>
+#include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IEntities.hpp>
+#include <Zahlen/COM/IGraphicsDevice.hpp>
+#include <Zahlen/COM/ISceneResourceCache.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
+#include <Zahlen/COM/IWindowHost.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
-#include <Zahlen/COM/ILogger.hpp>
+#include <Zahlen/Physics/PhysicsValues.hpp>
 #include <glTF/GLTFAssets.hpp>
 #include <glTF/GLTFDocument.hpp>
 
@@ -47,23 +35,22 @@
 #endif
 
 #include <algorithm>
-#include <array>
-#include <cstdlib>
+#include <expected>
 #include <filesystem>
+#include <memory>
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
 
 struct InspectorState {
-    ZHLN::IEngine*           engine = nullptr;
+    ZHLN::IEngine* engine = nullptr;
     // The host's provider: this sample opens dropped files through it and
     // mounts their directory on it. It is not the engine's.
     ZHLN::IAssetFileProvider* files = nullptr;
-    ZHLN::Animation::Context  animCtx {};
     ZHLN::GLTF::Asset         asset {};
     std::vector<ZHLN::Entity> spawned;
     ZHLN::Entity              orbitPivot {};
@@ -170,125 +157,65 @@ void OnFileDrop(void* userdata, ZHLN::WindowID, ZHLN::COM::Span<const ZHLN::File
     if (!p.empty()) state.pendingDrop = std::string(p);
 }
 
-} // namespace
+struct InspectorLayer {
+    ZHLN::App*                    app          = nullptr;
+    const std::string*            initialModel = nullptr;
+    std::unique_ptr<ZHLN::HostUI> hostUI;
+    InspectorState                state {};
 
-auto main(int argc, char* argv[]) -> int {
-    ZHLN::Platform::Init();
-    ZHLN::EngineConfig engineConfig {
-        .physics = {.maxBodies = 2048, .maxBodyPairs = 4096, .maxContactConstraints = 4096},
-        .appName = "Zahlen :: glTF Inspector",
-    };
-    std::string initialModel;
-    const std::array extraFlags {
-        ZHLN::CliFlag {
-            .key         = "--model",
-            .placeholder = "<path>",
-            .description = "Initial .glb / .gltf asset to open",
-            .action      = [&](std::string_view v) -> std::expected<void, ZHLN::CommandLineError> {
-                if (v.empty()) return std::unexpected(ZHLN::CommandLineError::MissingValue);
-                initialModel.assign(v);
-                return {};
-            },
-        },
-    };
-
-    auto optionsRes = ZHLN::ParseEngineConfig(std::span(argv, static_cast<size_t>(argc)), engineConfig, extraFlags);
-    if (!optionsRes) {
-        std::println(stderr, "[Sample] command line: {}", optionsRes.error());
-        return EXIT_FAILURE;
-    }
-    if (optionsRes->helpRequested || optionsRes->versionRequested || optionsRes->graphRequested) {
-        return EXIT_SUCCESS;
-    }
-
-    static ZHLN::CrashState crashState;
-    ZHLN::SetupSignalHandler(crashState);
-    ZHLN::TaskSystem::Scope taskScope;
-
-    auto engineRes = ZHLN::CreateEngine(engineConfig);
-    if (!engineRes) {
-        std::println(stderr, "Failed to initialize Engine: {}", engineRes.error());
-        return EXIT_FAILURE;
-    }
-    auto engine = std::move(*engineRes);
-
-    // Raw-engine host: install the asset services explicitly and own them
-    // for the process lifetime (App does this automatically for App hosts).
-    auto assetServices = ZHLN::Assets::InstallAssetServices(*engine);
-    if (!assetServices) {
-        std::println(stderr, "Failed to install asset services.");
-        return EXIT_FAILURE;
-    }
-
-    // The host owns the mounts and the formats. The engine caches what an
-    // importer registers and never sees a path -- there is nothing to hand it.
-    auto hostAssets = ZHLN::Host::HostAssets::Create();
-    if (!hostAssets) {
-        std::println(stderr, "Failed to create the host asset context.");
-        return EXIT_FAILURE;
-    }
-
-    const ZHLN::WindowID primary = engine->WindowHost()->PrimaryWindow();
-    if (!engineConfig.headless) {
-        engine->WindowHost()->FocusWindow(primary);
-    }
-
-    ZHLN::HostUI hostUI(*engine);
-#if defined(ZHLN_HAS_FONTS)
-    if (!hostAssets->VirtualFileExists(ZHLN::Fonts::kVendoredFontVirtualPath)) {
-        if (const auto found = ZHLN::FS::Paths::FindDataFile(ZHLN::Fonts::kVendoredFontDataRelPath)) {
-            const std::string fontsDir = found->parent_path().parent_path().string();
-            (void)hostAssets->MountDirectory(std::string_view(fontsDir), "fonts", false);
+    [[nodiscard]] auto Start(ZHLN::IEngine& engine) -> std::expected<void, ZHLN::AppFailure> {
+        ZHLN::IAssetFileProvider* files = app->Files();
+        if (files == nullptr) {
+            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::AssetContextFailed));
         }
-    }
-    if (auto fontAsset = ZHLN::Fonts::LoadBakedFont(*hostAssets, ZHLN::Fonts::VendoredDefaultFontSource()); !fontAsset) {
-        ZHLN::Log<ZHLN::LogSeverity::Warning>("Font asset failed to load ({}), using embedded default.", fontAsset.error());
-    } else {
-        hostUI.SetBakedFont(std::move(*fontAsset));
-    }
+
+        const ZHLN::WindowID primary = engine.WindowHost()->PrimaryWindow();
+        hostUI                       = std::make_unique<ZHLN::HostUI>(engine);
+#if defined(ZHLN_HAS_FONTS)
+        if (!files->VirtualFileExists(ZHLN::Fonts::kVendoredFontVirtualPath)) {
+            if (const auto found = ZHLN::FS::Paths::FindDataFile(ZHLN::Fonts::kVendoredFontDataRelPath)) {
+                const std::string fontsDir = found->parent_path().parent_path().string();
+                (void) files->MountDirectory(std::string_view(fontsDir), "fonts", false);
+            }
+        }
+        if (auto fontAsset = ZHLN::Fonts::LoadBakedFont(*files, ZHLN::Fonts::VendoredDefaultFontSource()); !fontAsset) {
+            ZHLN::Log<ZHLN::LogSeverity::Warning>("Font asset failed to load ({}), using embedded default.", fontAsset.error());
+        } else {
+            hostUI->SetBakedFont(std::move(*fontAsset));
+        }
 #endif
 
-    // Default studio sun + floor so any dropped model reads immediately.
+        // Default studio sun + floor so any dropped model reads immediately.
+        auto  cacheRef = engine.Services()->Query<ZHLN::ISceneResourceCache>();
+        auto* cache    = cacheRef.Get();
+        (void) ZHLN::Samples::ComposePrimitive(
+            engine, cache, ZHLN::PrimitiveRecipe::Plane(24.0f), {},
+            ZHLN::MaterialConfig::Basic(ZHLN::FVec4 {0.22f, 0.24f, 0.28f, 1.0f})
+        );
+        engine.Entities()->Spawn(
+            ZHLN::Components::SunTagComponent {},
+            ZHLN::Components::LightComponent {
+                .type        = ZHLN::LightType::Sun,
+                .color       = ZHLN::FVec3 {1.0f, 0.97f, 0.92f},
+                .intensity   = 18.0f,
+                .direction   = ZHLN::FVec3 {0.40f, 1.0f, 0.35f}.Normalized(),
+                .castsShadow = true,
+            }
+        );
 
-    auto cacheRef = engine->Services()->Query<ZHLN::ISceneResourceCache>();
-    auto* cache = cacheRef.Get();
-    (void)ZHLN::Samples::ComposePrimitive(
-        *engine, cache, ZHLN::PrimitiveRecipe::Plane(24.0f), {},
-        ZHLN::MaterialConfig::Basic(ZHLN::FVec4 {0.22f, 0.24f, 0.28f, 1.0f}));
-    engine->Entities()->Spawn(
-        ZHLN::Components::SunTagComponent {},
-        ZHLN::Components::LightComponent {
-            .type        = ZHLN::LightType::Sun,
-            .color       = ZHLN::FVec3{1.0f, 0.97f, 0.92f},
-            .intensity   = 18.0f,
-            .direction   = ZHLN::FVec3{0.40f, 1.0f, 0.35f}.Normalized(),
-            .castsShadow = true,
+        state.engine = &engine;
+        state.files  = files;
+        engine.WindowHost()->SetFileDropCallback(primary, &OnFileDrop, &state);
+        if (initialModel != nullptr && !initialModel->empty()) {
+            state.LoadPath(*initialModel);
         }
-    );
-
-    InspectorState state {
-        .engine = engine.Get(),
-        .files  = hostAssets->Files(),
-    };
-    engine->WindowHost()->SetFileDropCallback(primary, &OnFileDrop, &state);
-    if (!initialModel.empty()) {
-        state.LoadPath(initialModel);
+        return {};
     }
 
-    ZHLN::CameraRig::Layer cameraRigLayer {};
-    if (const auto started = cameraRigLayer.Start(*engine); !started.HasValue()) {
-        ZHLN::Log<ZHLN::LogSeverity::Error>("Failed to register camera rig system.");
-        return EXIT_FAILURE;
-    }
-    ZHLN::Clock clock({.maxDeltaTime = 0.05f});
-    while (engine->IsRunning()) {
-        const float dt = clock.Tick();
-        ZHLN::CheckForCrashes(crashState, engine.Get());
-        engine->ProcessEvents();
-
-        if (engine->Actions()->KeyPressed(ZHLN::KeyCode::Escape)) {
-            engine->RequestClose();
-            break;
+    void Tick(ZHLN::IEngine& engine, float dt) {
+        if (engine.Actions()->KeyPressed(ZHLN::KeyCode::Escape)) {
+            engine.RequestClose();
+            return;
         }
         if (!state.pendingDrop.empty()) {
             const std::string dropped = std::move(state.pendingDrop);
@@ -296,31 +223,46 @@ auto main(int argc, char* argv[]) -> int {
             state.LoadPath(dropped);
         }
 
-        ZHLN::Animation::Step(*engine, state.animCtx, dt);
-
-        if (!engineConfig.headless) {
-            const ZHLN::Extent2D extent = engine->WindowHost()->WindowExtent(primary);
+        if (!app->Headless() && hostUI) {
+            const ZHLN::WindowID primary = engine.WindowHost()->PrimaryWindow();
+            const ZHLN::Extent2D extent  = engine.WindowHost()->WindowExtent(primary);
             if (extent.width > 0 && extent.height > 0) {
-                hostUI.BeginFrame();
-                const auto uiInput = hostUI.ConsumeInput(dt, primary);
-                auto frame = hostUI.Context().BeginFrame(uiInput);
+                hostUI->BeginFrame();
+                const auto uiInput = hostUI->ConsumeInput(dt, primary);
+                auto       frame   = hostUI->Context().BeginFrame(uiInput);
                 frame.Text(state.status, 15.0f, {0.92f, 0.94f, 0.98f, 1.0f});
-                hostUI.Submit(std::move(frame).End(), primary);
+                hostUI->Submit(std::move(frame).End(), primary);
             }
-        }
-
-        cameraRigLayer.BeforeRender(*engine, dt);
-        const auto result = engine->Tick(dt);
-        if (!result.HasValue()) {
-            ZHLN::Log<ZHLN::LogSeverity::Error>("frame failed: {}", result.Error());
-            cameraRigLayer.Stop(*engine);
-            state.ClearModel();
-            return EXIT_FAILURE;
         }
     }
 
-    cameraRigLayer.Stop(*engine);
-    engine->WindowHost()->SetFileDropCallback(primary, nullptr, nullptr);
-    state.ClearModel();
-    return EXIT_SUCCESS;
+    void Stop(ZHLN::IEngine& engine) {
+        engine.WindowHost()->SetFileDropCallback(engine.WindowHost()->PrimaryWindow(), nullptr, nullptr);
+        state.ClearModel();
+        hostUI.reset();
+    }
+};
+
+} // namespace
+
+auto main(int argc, char* argv[]) -> int {
+    std::string initialModel;
+    ZHLN::App   app(ZHLN::EngineConfig {
+        .physics = {.maxBodies = 2048, .maxBodyPairs = 4096, .maxContactConstraints = 4096},
+        .appName = "Zahlen :: glTF Inspector",
+    });
+    return app
+        .AddCliOption(
+            "--model", "<path>", "Initial .glb / .gltf asset to open",
+            [&](std::string_view v) -> std::expected<void, ZHLN::CommandLineError> {
+                if (v.empty()) return std::unexpected(ZHLN::CommandLineError::MissingValue);
+                initialModel.assign(v);
+                return {};
+            }
+        )
+        .LoadPlugin("assets")
+        .AddLayer(ZHLN::CameraRig::Layer {})
+        .AddLayer(InspectorLayer {.app = &app, .initialModel = &initialModel})
+        .AddLayer(ZHLN::Animation::Layer {})
+        .Main(argc, argv);
 }

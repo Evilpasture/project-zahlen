@@ -1,12 +1,10 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include <Animation/Context.hpp>
-#include <print>
-#include <cstdio>
 #include <Animation/Components.hpp>
 #include <Animation/PrefabRig.hpp>
 #include <Animation/ProceduralMath.hpp>
+#include <App/App.hpp>
 #include <BSP/BSPAssets.hpp>
 #include <BSP/BSPGeometry.hpp>
 #include <BSP/BSPLighting.hpp>
@@ -20,36 +18,30 @@
 #include <CharacterController/CharacterComponents.hpp>
 #include <CharacterController/CharacterController.hpp>
 #include <CommandLine/CommandLine.hpp>
+#include <FileSystem/Paths.hpp>
 #include <FreeCam/FreeCam.hpp>
 #include <Interaction/BSPInteraction.hpp>
 #include <Interaction/InteractionComponents.hpp>
 #include <Interaction/InteractionSystem.hpp>
 #include <Scene/Scene.hpp>
-#include <Signal/CrashHandler.hpp>
-#include <Assets/AssetLibrary.hpp>
-#include <Assets/AssetServices.hpp>
-#include <Assets/SceneResourceCache.hpp>
-#include <Zahlen/COM/EngineFactory.hpp>
-#include <Zahlen/COM/IActionContext.hpp>
-#include <Zahlen/COM/IAssetLibrary.hpp>
-#include <Zahlen/COM/IEngine.hpp>
-#include <Zahlen/COM/IServiceRegistry.hpp>
-#include <Zahlen/COM/IWindowHost.hpp>
-#include <Zahlen/COM/IEntities.hpp>
-#include <Zahlen/COM/IGraphicsDevice.hpp>
-#include <Zahlen/COM/ISimulation.hpp>
-#include <App/ConfigCli.hpp>
-#include <Zahlen/Core/Hash.hpp>
-#include <Zahlen/Core/Platform.hpp>
-#include <Zahlen/Core/String.hpp>
-#include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/ECS/Entity.hpp>
-#include <Zahlen/Engine/Clock.hpp>
-#include <Zahlen/ECS/Systems.hpp>
-#include <FileSystem/Paths.hpp>
 #include <UI/GUI.hpp>
 #include <UI/HostUI.hpp>
-#include <App/HostAssets.hpp>
+#include <Zahlen/COM/IActionContext.hpp>
+#include <Zahlen/COM/IAssetFileProvider.hpp>
+#include <Zahlen/COM/IAssetImporters.hpp>
+#include <Zahlen/COM/IAssetLibrary.hpp>
+#include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IEntities.hpp>
+#include <Zahlen/COM/IGraphicsDevice.hpp>
+#include <Zahlen/COM/ILogger.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
+#include <Zahlen/COM/ISimulation.hpp>
+#include <Zahlen/COM/IWindowHost.hpp>
+#include <Zahlen/Core/Hash.hpp>
+#include <Zahlen/Core/String.hpp>
+#include <Zahlen/ECS/Entity.hpp>
+#include <Zahlen/ECS/Systems.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Input/Input.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Angles.hpp>
@@ -63,10 +55,13 @@
 #include <Zahlen/Physics/PhysicsValues.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <Zahlen/Render/Types.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
-#include <Zahlen/COM/ILogger.hpp>
 #include <glTF/GLTFAssets.hpp>
 #include <glTF/GLTFDocument.hpp>
+
+#include <cstdio>
+#include <expected>
+#include <memory>
+#include <print>
 
 #if defined(ZHLN_HAS_FONTS)
 #include <Fonts/Fonts.hpp>
@@ -168,23 +163,21 @@ CrosshairPick g_pick;
 // any host with a real window, so a sample never sees it set.
 bool g_mouseCaptured = false;
 
-// The frame's dt, for the UI callback's BeginFrame. The sample's own loop owns
-// the clock; the callback runs inside engine->Tick and has no clock of its own.
+// The frame's dt from App's Tick callback, forwarded to helpers such as
+// FirstPersonCameraStep that run without taking dt directly.
 float g_frameDt = 0.0f;
 
 // The logic benchmark panel (extensions/Benchmark). The HUD below is where it
-// is drawn: the F3 edge in the frame loop shows it, and DrawCrosshairHUD calls
-// its DrawPanel between the BeginFrame and EndFrame its own Clay frame already
+// is drawn: the F3 edge in Tick shows it, and DrawCrosshairHUD calls its
+// DrawPanel between the BeginFrame and EndFrame its own Clay frame already
 // opened, because a second GUI::Context frame in one tick would clear the first
 // one's geometry.
 //
 // A pointer rather than the object, because of what the viewer owns: a World,
 // and a World's teardown reaches the TaskSystem (PhysicsContext's destructor
-// waits on its job counter). TaskSystem::Scope's own rule -- declare it before
-// the resources that may schedule work while they are destroyed -- makes the
-// viewer a local of main(), inside that scope; static storage is exactly what
-// that rule forbids. It is attached lazily, on the first frame it draws, so a
-// session that never presses F3 never builds the benchmark's world.
+// waits on its job counter). BSPSampleLayer owns the viewer via unique_ptr and
+// destroys it in Stop() before App tears down the engine and its TaskSystem
+// scope; static storage is exactly what that rule forbids.
 ZHLN::Bench::Viewer* g_benchmarkViewer = nullptr;
 
 void SetMouseCaptured(ZHLN::IEngine& engine, bool captured) {
@@ -1211,433 +1204,306 @@ struct VoidPropTracker {
 
 VoidPropTracker g_voidTracker {};
 
-} // namespace
+struct BspSession {
+    std::filesystem::path       mapPath      = kDefaultMapPath;
+    std::filesystem::path       assetRoot    = kDefaultAssetRoot;
+    bool                        importSkybox = false;
+    std::vector<std::byte>      bspBytes;
+    std::optional<ZHLN::BSP::Map> bspMap;
+};
 
-auto main(int argc, char* argv[]) -> int {
-    ZHLN::EngineConfig engineConfig {
-        .physics = {.maxBodies = 16384, .maxBodyPairs = 32768, .maxContactConstraints = 16384},
-        .appName = "Zahlen :: gm_murder_drones",
-    };
-    std::filesystem::path mapPath = kDefaultMapPath;
+struct BSPSampleLayer {
+    ZHLN::App*                            app     = nullptr;
+    BspSession*                           session = nullptr;
+    std::unique_ptr<ZHLN::GUI::Context>   hudGui;
+    std::unique_ptr<ZHLN::HostUI>         hostUI;
+    std::unique_ptr<ZHLN::Bench::Viewer>  benchmarkViewer;
+    std::vector<ZHLN::TextureID>          ownedTextures;
+    ZHLN::WindowID                        primary {};
+    bool                                  freeCamKeyWasDown   = false;
+    bool                                  captureKeyWasDown   = false;
+    bool                                  benchKeyWasDown     = false;
+    bool                                  telemetryKeyWasDown = false;
+    bool                                  pickKeyWasDown      = false;
+    bool                                  viewKeyWasDown      = false;
 
-    // The map's 3D skybox is background scenery the importer has to place into
-    // the level's own world; ImportOptions::importSkybox is off by default and
-    // this switch is what turns it back on.
-    bool importSkybox = false;
-    const std::array skyboxHandlers {
-        ZHLN::CliFlag {
-            .key         = "--skybox",
-            .description = "Import the map's 3D skybox (background scenery; default: off)",
-            .action =
-                [&](std::string_view) -> std::expected<void, ZHLN::CommandLineError> {
-                    importSkybox = true;
-                    return {};
-                },
-        },
-        ZHLN::CliFlag {
-            .key = "--map", .placeholder = "<file.bsp>",
-            .description = "Load a BSP map other than the default gm_murder_drones.bsp",
-            .action = [&](std::string_view value) -> std::expected<void, ZHLN::CommandLineError> {
-                if (value.empty()) return std::unexpected(ZHLN::CommandLineError::MissingValue);
-                mapPath = value;
-                return {};
-            },
-        },
-    };
-
-    auto optionsRes = ZHLN::ParseEngineConfig(std::span(argv, static_cast<size_t>(argc)), engineConfig, skyboxHandlers);
-    if (!optionsRes) {
-        std::println(stderr, "[Sample] command line: {}", optionsRes.error());
-        return EXIT_FAILURE;
-    }
-    if (optionsRes->helpRequested || optionsRes->versionRequested || optionsRes->graphRequested) {
-        return EXIT_SUCCESS;
-    }
-
-    static ZHLN::CrashState crashState;
-    ZHLN::SetupSignalHandler(crashState);
-    ZHLN::TaskSystem::Scope taskScope;
-
-    // 1. Resolve the selected map path and companion directories.
-    // Check candidate locations if the selected path is not found in CWD.
-    if (!std::filesystem::exists(mapPath)) {
-        const std::filesystem::path altCandidate = std::filesystem::path("..") / mapPath;
-        if (std::filesystem::exists(altCandidate)) {
-            mapPath = altCandidate;
+    [[nodiscard]] auto Start(ZHLN::IEngine& engine) -> std::expected<void, ZHLN::AppFailure> {
+        ZHLN::IAssetFileProvider* files     = app->Files();
+        ZHLN::IAssetImporters*    importers = app->Importers();
+        if (files == nullptr || importers == nullptr) {
+            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::AssetContextFailed));
         }
-    }
 
-    if (!std::filesystem::exists(mapPath)) {
-        std::println(stderr, "BSP file not found: '{}'", mapPath.string());
-        std::println(stderr, "Please verify that 'import/engine_assets/maps/gm_murder_drones.bsp' exists.");
-        return EXIT_FAILURE;
-    }
+        const auto&                  bspBytes  = session->bspBytes;
+        const ZHLN::BSP::Map&        bspMap    = *session->bspMap;
+        const std::filesystem::path& mapPath   = session->mapPath;
+        const std::filesystem::path& assetRoot = session->assetRoot;
 
-    // Infer asset root from map location (typically <root>/maps/<map>.bsp)
-    std::filesystem::path assetRoot = kDefaultAssetRoot;
-    if (mapPath.has_parent_path() && mapPath.parent_path().filename() == "maps") {
-        assetRoot = mapPath.parent_path().parent_path();
-    } else if (!std::filesystem::exists(assetRoot) && std::filesystem::exists(std::filesystem::path("..") / assetRoot)) {
-        assetRoot = std::filesystem::path("..") / assetRoot;
-    }
+        primary = engine.WindowHost()->PrimaryWindow();
+        ZHLN::FreeCam::Detach(*engine.Entities());
+        if (!app->Headless()) {
+            SetMouseCaptured(engine, true);
+            std::println(stderr, "[BSPSample] Mouse captured: move to look, no button held. M releases the cursor.");
+        }
 
-    std::println(stderr, "[BSPSample] Target map: {}", mapPath.string());
-    std::println(stderr, "[BSPSample] Asset root: {}", assetRoot.string());
-    // 2. Read BSP file bytes
-    auto bspBytesOpt = ReadFileBytes(mapPath);
-    if (!bspBytesOpt) {
-        std::println(stderr, "[BSPSample] Failed to read BSP file: {}", mapPath.string());
-        return EXIT_FAILURE;
-    }
-    const auto& bspBytes = *bspBytesOpt;
-    std::println(stderr, "[BSPSample] Loaded BSP file ({} KiB)", bspBytes.size() / 1024U);
-
-    // 3. Parse BSP headers & lumps
-    auto bspMapExp = ZHLN::BSP::Parse(bspBytes);
-    if (!bspMapExp) {
-        std::println(stderr, "[BSPSample] Failed to parse BSP: {}", bspMapExp.error());
-        return EXIT_FAILURE;
-    }
-    const auto& bspMap = *bspMapExp;
-    g_rigCubeMap       = &bspMap;
-    std::println(stderr, "[BSPSample] Map version: {}", bspMap.version);
-    std::println(stderr, "[BSPSample] Entities: {}, Static Props: {}, Models: {}, Displacements: {}", bspMap.entities.size(), bspMap.staticProps.size(), bspMap.models.size(),
-        bspMap.dispInfos.size());
-
-    // 4. Initialize Engine
-    ZHLN::Platform::Init();
-    auto engineRes = ZHLN::CreateEngine(engineConfig);
-    if (!engineRes) {
-        std::println(stderr, "[BSPSample] Failed to initialize Engine: {}", engineRes.error());
-        return EXIT_FAILURE;
-    }
-
-    auto engine = std::move(*engineRes);
-
-    // Raw-engine host: install the asset services explicitly and own them
-    // for the process lifetime (App does this automatically for App hosts).
-    auto assetServices = ZHLN::Assets::InstallAssetServices(*engine);
-    if (!assetServices) {
-        std::println(stderr, "Failed to install asset services.");
-        return EXIT_FAILURE;
-    }
-
-    // The host owns the mounts and the formats. The engine caches what an
-    // importer registers and never sees a path -- there is nothing to hand it.
-    auto hostAssets = ZHLN::Host::HostAssets::Create();
-    if (!hostAssets) {
-        std::println(stderr, "Failed to create the host asset context.");
-        return EXIT_FAILURE;
-    }
-
-    const ZHLN::WindowID primary = engine->WindowHost()->PrimaryWindow();
-    if (!engineConfig.headless) {
-        engine->WindowHost()->FocusWindow(primary);
-    }
-
-    ZHLN::FreeCam::Detach(*engine->Entities());
-    if (!engineConfig.headless) {
-        SetMouseCaptured(*engine, true);
-        std::println(stderr, "[BSPSample] Mouse captured: move to look, no button held. M releases the cursor.");
-    }
-
-    ZHLN::GUI::Context hudGui;
-    ZHLN::HostUI       hostUI(*engine);
+        hudGui = std::make_unique<ZHLN::GUI::Context>();
+        hostUI = std::make_unique<ZHLN::HostUI>(engine);
 #if defined(ZHLN_HAS_FONTS)
-    if (!hostAssets->VirtualFileExists(ZHLN::Fonts::kVendoredFontVirtualPath)) {
-        if (const auto found = ZHLN::FS::Paths::FindDataFile(ZHLN::Fonts::kVendoredFontDataRelPath)) {
-            const std::string fontsDir = found->parent_path().parent_path().string();
-            (void)hostAssets->MountDirectory(std::string_view(fontsDir), "fonts", false);
+        if (!files->VirtualFileExists(ZHLN::Fonts::kVendoredFontVirtualPath)) {
+            if (const auto found = ZHLN::FS::Paths::FindDataFile(ZHLN::Fonts::kVendoredFontDataRelPath)) {
+                const std::string fontsDir = found->parent_path().parent_path().string();
+                (void) files->MountDirectory(std::string_view(fontsDir), "fonts", false);
+            }
         }
-    }
-    if (auto fontAsset = ZHLN::Fonts::LoadBakedFont(*hostAssets, ZHLN::Fonts::VendoredDefaultFontSource()); !fontAsset) {
-        std::println(stderr, "[BSPSample] Font asset failed to load ({}), using embedded default.", fontAsset.error());
-    } else {
-        hostUI.SetBakedFont(std::move(*fontAsset));
-    }
+        if (auto fontAsset = ZHLN::Fonts::LoadBakedFont(*files, ZHLN::Fonts::VendoredDefaultFontSource()); !fontAsset) {
+            std::println(stderr, "[BSPSample] Font asset failed to load ({}), using embedded default.", fontAsset.error());
+        } else {
+            hostUI->SetBakedFont(std::move(*fontAsset));
+        }
 #endif
 
-    ZHLN::Bench::Viewer benchmarkViewer;
-    benchmarkViewer.Attach(*engine);
-    g_benchmarkViewer = &benchmarkViewer;
+        benchmarkViewer = std::make_unique<ZHLN::Bench::Viewer>();
+        benchmarkViewer->Attach(engine);
+        g_benchmarkViewer = benchmarkViewer.get();
 
-    // 5. Prepare & upload BSP world + brush submodels + static props over COM
-    if (!assetRoot.empty()) {
-        const std::string assetRootStr = assetRoot.string();
-        (void)hostAssets->MountDirectory(std::string_view(assetRootStr), "source", true);
-    }
-    ZHLN::BSP::ImportOptions importOpts {
-        .convertCoordinates   = true,
-        .unitScale            = 0.0254f,
-        .includeDisplacements = true,
-        .importSkybox         = importSkybox,
-        .gatherLights         = true,
-        .buildColliders       = true,
-        .virtualPrefix        = assetRoot.empty() ? std::string {} : std::string("source"),
-        .ambientOcclusion     = false,
-        .useVradLightmaps     = true,
-        .ingestVradBake       = false,
-    };
+        // 5. Prepare & upload BSP world + brush submodels + static props over COM
+        if (!assetRoot.empty()) {
+            const std::string assetRootStr = assetRoot.string();
+            (void) files->MountDirectory(std::string_view(assetRootStr), "source", true);
+        }
+        ZHLN::BSP::ImportOptions importOpts {
+            .convertCoordinates   = true,
+            .unitScale            = 0.0254f,
+            .includeDisplacements = true,
+            .importSkybox         = session->importSkybox,
+            .gatherLights         = true,
+            .buildColliders       = true,
+            .virtualPrefix        = assetRoot.empty() ? std::string {} : std::string("source"),
+            .ambientOcclusion     = false,
+            .useVradLightmaps     = true,
+            .ingestVradBake       = false,
+        };
 
-    const std::string virtualPath =
-        assetRoot.empty() ? ("maps/" + mapPath.filename().string()) : ("source/maps/" + mapPath.filename().string());
-    g_rigImportOpts = importOpts;
-    g_rigCubeMap    = &bspMap;
-    std::println(stderr, "[BSPSample] Preparing and uploading BSP assets...");
+        const std::string virtualPath =
+            assetRoot.empty() ? ("maps/" + mapPath.filename().string()) : ("source/maps/" + mapPath.filename().string());
+        g_rigImportOpts = importOpts;
+        g_rigCubeMap    = &bspMap;
+        std::println(stderr, "[BSPSample] Preparing and uploading BSP assets...");
 
-    std::vector<ZHLN::TextureID> ownedTextures;
-    const auto rawBspBytes = std::as_bytes(std::span(bspBytes));
-    ZHLN::BSP::SourceVFS vfs(*hostAssets, importOpts.virtualPrefix);
-    auto prepared = ZHLN::BSP::DecodeAssets(rawBspBytes, std::move(vfs), virtualPath, importOpts);
-    if (!prepared || prepared->prefabs.empty()) {
-        std::println(stderr, "[BSPSample] Failed to prepare BSP assets for '{}'", virtualPath);
-        return EXIT_FAILURE;
-    }
+        const auto           rawBspBytes = std::as_bytes(std::span(bspBytes));
+        ZHLN::BSP::SourceVFS vfs(*files, importOpts.virtualPrefix);
+        auto                 prepared = ZHLN::BSP::DecodeAssets(rawBspBytes, std::move(vfs), virtualPath, importOpts);
+        if (!prepared || prepared->prefabs.empty()) {
+            std::println(stderr, "[BSPSample] Failed to prepare BSP assets for '{}'", virtualPath);
+            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::SceneInitFailed));
+        }
 
-    uint64_t worldPrefabHash = 0;
-    for (size_t i = 0; i < prepared->prefabs.size(); ++i) {
-        auto uploaded = ZHLN::BSP::UploadAsset(*engine->Services()->Query<ZHLN::IAssetLibrary>(), *engine->Graphics(), engine->Simulation(), prepared->source, prepared->prefabs[i], {.import = importOpts, .buildBLAS = true});
-        if (!uploaded) {
-            if (i == 0) {
-                std::println(stderr, "[BSPSample] Failed to upload world BSP asset: {}", uploaded.error());
-                return EXIT_FAILURE;
+        auto     assets          = engine.Services()->Query<ZHLN::IAssetLibrary>();
+        uint64_t worldPrefabHash = 0;
+        for (size_t i = 0; i < prepared->prefabs.size(); ++i) {
+            auto uploaded = ZHLN::BSP::UploadAsset(*assets, *engine.Graphics(), engine.Simulation(), prepared->source, prepared->prefabs[i], {.import = importOpts, .buildBLAS = true});
+            if (!uploaded) {
+                if (i == 0) {
+                    std::println(stderr, "[BSPSample] Failed to upload world BSP asset: {}", uploaded.error());
+                    return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::SceneInitFailed));
+                }
+                continue;
             }
-            continue;
-        }
-        if (i == 0) worldPrefabHash = uploaded->hash;
-        if (uploaded->hash != 0) {
-            ownedTextures.insert(ownedTextures.end(), uploaded->textures.begin(), uploaded->textures.end());
-        }
-    }
-
-    size_t preloadedProps = 0;
-    for (const std::string& propModel : prepared->studioModels) {
-        if (auto propAsset = ZHLN::BSP::LoadStudioAsset(*engine->Services()->Query<ZHLN::IAssetLibrary>(), *engine->Graphics(), prepared->source, propModel, {.import = importOpts, .buildBLAS = true})) {
-            ++preloadedProps;
-            if (propAsset->hash != 0) {
-                ownedTextures.insert(ownedTextures.end(), propAsset->textures.begin(), propAsset->textures.end());
+            if (i == 0) worldPrefabHash = uploaded->hash;
+            if (uploaded->hash != 0) {
+                ownedTextures.insert(ownedTextures.end(), uploaded->textures.begin(), uploaded->textures.end());
             }
         }
-    }
-    std::println(stderr, "[BSPSample] Preloaded {} static prop model prefab(s)", preloadedProps);
 
-    // 6. Describe and Instantiate Scene
-    const ZHLN::Scene::Document sceneDesc = ZHLN::BSP::DescribeScene(bspMap, virtualPath, importOpts);
-    auto instanceExp = ZHLN::Scene::Instantiate(*engine, sceneDesc, *hostAssets);
-    if (!instanceExp) {
-        std::println(stderr, "[BSPSample] Failed to instantiate scene: {}", instanceExp.error());
-        return EXIT_FAILURE;
-    }
-    const auto& instance = *instanceExp;
-
-    // 7. Initialize Interactive Entities (doors, buttons, triggers)
-    ZHLN::Interaction::InitializeBSPEntities(*engine, bspMap, instance, importOpts);
-
-    const bool hasPlayerStart = std::any_of(bspMap.entities.begin(), bspMap.entities.end(), [](const ZHLN::BSP::Entity& ent) {
-        return ent.Find("classname") == "info_player_start";
-    });
-
-    FVec3 boundsMin {-50.0f, -10.0f, -50.0f};
-    FVec3 boundsMax {50.0f, 50.0f, 50.0f};
-    if (const auto b = engine->Services()->Query<ZHLN::IAssetLibrary>()->GetPrefabBounds(worldPrefabHash); b.HasValue() && b.Value().hasParts) { boundsMin = b.Value().min; boundsMax = b.Value().max; }
-    const float mapRadius = std::max((boundsMax - boundsMin).Length() * 0.5f, 10.0f);
-    g_voidTracker.Arm(boundsMin);
-
-    // 8. Load procedural character rig
-    const char*            rigOverride = std::getenv("ZHLN_PROCEDURAL_RIG");
-    const std::string_view rigName     = rigOverride != nullptr && rigOverride[0] != '\0' ? std::string_view(rigOverride) : kDefaultRigPath;
-    std::string_view       rigPath     = rigName;
-
-    std::optional<ZHLN::GLTF::Document>       rigDoc;
-    ZHLN::GLTF::Asset                         rigAsset {};
-    std::optional<ZHLN::Animation::PrefabRig> rigInfo;
-    auto tryLoadRig = [&](std::string_view candidate) -> bool {
-        auto&       files          = *hostAssets;
-        std::string rigVirtualPath = std::string(candidate);
-        std::string tempMountDir;
-        if (!files.VirtualFileExists(std::string_view(rigVirtualPath))) {
-            std::filesystem::path hostPath(candidate);
-            if (!std::filesystem::exists(hostPath)) {
-                if (const auto found = ZHLN::FS::Paths::FindDataFile("resources/assets/" + std::string(candidate))) {
-                    hostPath = *found;
+        size_t preloadedProps = 0;
+        for (const std::string& propModel: prepared->studioModels) {
+            if (auto propAsset = ZHLN::BSP::LoadStudioAsset(*assets, *engine.Graphics(), prepared->source, propModel, {.import = importOpts, .buildBLAS = true})) {
+                ++preloadedProps;
+                if (propAsset->hash != 0) {
+                    ownedTextures.insert(ownedTextures.end(), propAsset->textures.begin(), propAsset->textures.end());
                 }
             }
-            if (std::filesystem::exists(hostPath)) {
-                tempMountDir = (hostPath.has_parent_path() ? hostPath.parent_path() : std::filesystem::current_path()).string();
-                (void)files.MountDirectory(std::string_view(tempMountDir), "rig", false);
-                rigVirtualPath = "rig/" + hostPath.filename().string();
+        }
+        std::println(stderr, "[BSPSample] Preloaded {} static prop model prefab(s)", preloadedProps);
+
+        // 6. Describe and Instantiate Scene
+        const ZHLN::Scene::Document sceneDesc   = ZHLN::BSP::DescribeScene(bspMap, virtualPath, importOpts);
+        auto                        instanceExp = ZHLN::Scene::Instantiate(engine, sceneDesc, *importers);
+        if (!instanceExp) {
+            std::println(stderr, "[BSPSample] Failed to instantiate scene: {}", instanceExp.error());
+            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::SceneInitFailed));
+        }
+        const auto& instance = *instanceExp;
+
+        // 7. Initialize Interactive Entities (doors, buttons, triggers)
+        ZHLN::Interaction::InitializeBSPEntities(engine, bspMap, instance, importOpts);
+
+        const bool hasPlayerStart = std::any_of(bspMap.entities.begin(), bspMap.entities.end(), [](const ZHLN::BSP::Entity& ent) {
+            return ent.Find("classname") == "info_player_start";
+        });
+
+        FVec3 boundsMin {-50.0f, -10.0f, -50.0f};
+        FVec3 boundsMax {50.0f, 50.0f, 50.0f};
+        if (const auto b = assets->GetPrefabBounds(worldPrefabHash); b.HasValue() && b.Value().hasParts) {
+            boundsMin = b.Value().min;
+            boundsMax = b.Value().max;
+        }
+        const float mapRadius = std::max((boundsMax - boundsMin).Length() * 0.5f, 10.0f);
+        g_voidTracker.Arm(boundsMin);
+
+        // 8. Load procedural character rig
+        const char*            rigOverride = std::getenv("ZHLN_PROCEDURAL_RIG");
+        const std::string_view rigName     = rigOverride != nullptr && rigOverride[0] != '\0' ? std::string_view(rigOverride) : kDefaultRigPath;
+        std::string_view       rigPath     = rigName;
+
+        std::optional<ZHLN::GLTF::Document>       rigDoc;
+        ZHLN::GLTF::Asset                         rigAsset {};
+        std::optional<ZHLN::Animation::PrefabRig> rigInfo;
+        auto                                      tryLoadRig = [&](std::string_view candidate) -> bool {
+            std::string rigVirtualPath = std::string(candidate);
+            std::string tempMountDir;
+            if (!files->VirtualFileExists(std::string_view(rigVirtualPath))) {
+                std::filesystem::path hostPath(candidate);
+                if (!std::filesystem::exists(hostPath)) {
+                    if (const auto found = ZHLN::FS::Paths::FindDataFile("resources/assets/" + std::string(candidate))) {
+                        hostPath = *found;
+                    }
+                }
+                if (std::filesystem::exists(hostPath)) {
+                    tempMountDir = (hostPath.has_parent_path() ? hostPath.parent_path() : std::filesystem::current_path()).string();
+                    (void) files->MountDirectory(std::string_view(tempMountDir), "rig", false);
+                    rigVirtualPath = "rig/" + hostPath.filename().string();
+                }
             }
+            auto d = ZHLN::GLTF::Read(*files, rigVirtualPath);
+            if (!tempMountDir.empty()) {
+                (void) files->UnmountDirectory(std::string_view(tempMountDir));
+            }
+            if (d) {
+                for (const auto& warning: d->warnings)
+                    ZHLN::Log<ZHLN::LogSeverity::Warning>("glTF: {}", warning);
+            }
+            if (!d) return false;
+            auto u = ZHLN::GLTF::Upload(*assets, *engine.Graphics(), engine.Simulation(), *d);
+            if (!u) return false;
+            rigDoc   = std::move(*d);
+            rigAsset = std::move(*u);
+            rigInfo  = ZHLN::Animation::LoadPrefabRig(*assets, rigAsset.hash);
+            if (rigAsset.ownsResources) {
+                ownedTextures.insert(ownedTextures.end(), rigAsset.textures.begin(), rigAsset.textures.end());
+            }
+            return true;
+        };
+        if (!tryLoadRig(rigName) && rigName != kFallbackRigPath) {
+            if (tryLoadRig(kFallbackRigPath)) rigPath = kFallbackRigPath;
         }
-        auto d = ZHLN::GLTF::Read(files, rigVirtualPath);
-        if (!tempMountDir.empty()) {
-            (void)files.UnmountDirectory(std::string_view(tempMountDir));
+
+        const ZHLN::Locomotion::PrefabBounds rigBounds =
+            rigInfo ? ZHLN::Locomotion::MeasurePrefabBounds(*rigInfo) : ZHLN::Locomotion::PrefabBounds {};
+        const auto  playerHull      = ZHLN::Locomotion::FitDualShapeToBounds(rigBounds);
+        const float characterHeight = rigBounds.valid ? std::max(rigBounds.GetSize().y, 0.30f) : kEyeHeightMeters;
+
+        {
+            auto&       reg = *engine.Entities();
+            const FVec3 spawnFeet {sceneDesc.camera.position};
+            const FVec3 spawnCenter = spawnFeet + FVec3(0.0f, 0.05f, 0.0f);
+
+            const auto bodyRes = engine.Simulation()->CreateCharacter(
+                ZHLN::Locomotion::MakeDualCollider(playerHull),
+                ZHLN::Physics::CharacterBody {
+                    .position         = spawnCenter.Cast<double>(),
+                    .maxSlopeAngle    = ZHLN::RadF {(std::numbers::pi_v<float> / 180.0f) * 50.0f},
+                    .supportingVolume = ZHLN::Physics::Plane {{0.0f, 1.0f, 0.0f}, -playerHull.GetLifterOffsetY()},
+                }
+            );
+            if (!bodyRes.HasValue() || bodyRes.Value() == ZHLN::Physics::CharacterID {}) {
+                ZHLN::Log<ZHLN::LogSeverity::Error>("Failed to create the player CharacterVirtual body.");
+                return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::SceneInitFailed));
+            }
+            const ZHLN::Physics::CharacterID playerBody = bodyRes.Value();
+
+            const ZHLN::Mat4x4 playerWorld = ZHLN::ComposeTransform(spawnCenter, ZHLN::Quat::Identity(), FVec3::One());
+            g_player                       = reg.Spawn(
+                ZHLN::Components::PlayerTagComponent {},
+                ZHLN::Components::NameComponent {.name = ZHLN::String64("Player_Procedural")},
+                ZHLN::Components::TransformComponent {.position = spawnCenter, .rotation = ZHLN::Quat::Identity(), .scale = FVec3::One()},
+                ZHLN::Components::WorldTransformComponent {.world = playerWorld, .previous = playerWorld},
+                ZHLN::Components::CharacterBodyComponent {.bodyID = playerBody},
+                ZHLN::Character::InputComponent {},
+                ZHLN::Character::MovementComponent {.speed = kWalkSpeedMeters}
+            );
+            ZHLN::Character::Attach(
+                reg, g_player, {.speed = kWalkSpeedMeters}, {},
+                ZHLN::Components::CharacterMotorComponent {.jumpSpeed = kJumpForceMeters}
+            );
+
+            const ZHLN::Entity camEnt = reg.UniqueEntity<ZHLN::Components::MainCameraTagComponent>();
+            if (camEnt != ZHLN::Entity {}) {
+                reg.Patch<ZHLN::Components::CameraComponent>(camEnt, [](auto& cc) {
+                    g_view.yaw   = cc.yaw.value;
+                    g_view.pitch = cc.pitch.value;
+                    cc.fov       = ZHLN::DegF {75.0f};
+                    cc.nearZ     = 0.03f;
+                });
+            }
+
+            AttachCharacterRig(engine, g_player, rigPath, rigDoc, rigInfo, rigAsset.hash, g_view, characterHeight);
+            ApplyProceduralView(engine, g_view.firstPerson);
+
+            ZHLN::Log(
+                engine.Logger(),
+                "Spawned procedural character ({}) at ({:.2f}, {:.2f}, {:.2f})",
+                hasPlayerStart ? "info_player_start" : "fallback view position", spawnCenter.x, spawnCenter.y, spawnCenter.z
+            );
         }
-        if (d) {
-            for (const auto& warning : d->warnings)
-                ZHLN::Log<ZHLN::LogSeverity::Warning>("glTF: {}", warning);
+
+        // 9. Lighting & Post-Processing Setup
+        {
+            ZHLN::GraphicsSettings gfx       = engine.Graphics()->Settings();
+            gfx.post.exposure                = 0.18f;
+            gfx.post.tonemapper              = 1;
+            gfx.environment.ambientExposure  = 1.2f;
+            gfx.post.mode                    = 0;
+            gfx.post.enableSSR               = 0;
+            gfx.antiAliasing.mode            = ZHLN::AAMode::SMAA;
+            gfx.rayTracing.enableReflections = false;
+            gfx.rayTracing.enableShadows     = false;
+            gfx.rayTracing.enableDiffuseGI   = false;
+            gfx.rayTracing.denoiserPasses    = 0;
+            gfx.shadows.width                = std::clamp(mapRadius * 2.5f, 64.0f, 2048.0f);
+            gfx.shadows.resolution           = 2048;
+            engine.Graphics()->ApplySettings(gfx);
         }
-        if (!d) return false;
-        auto u = ZHLN::GLTF::Upload(*engine->Services()->Query<ZHLN::IAssetLibrary>(), *engine->Graphics(), engine->Simulation(), *d);
-        if (!u) return false;
-        rigDoc   = std::move(*d);
-        rigAsset = std::move(*u);
-        rigInfo  = ZHLN::Animation::LoadPrefabRig(*engine->Services()->Query<ZHLN::IAssetLibrary>(), rigAsset.hash);
-        if (rigAsset.ownsResources) {
-            ownedTextures.insert(ownedTextures.end(), rigAsset.textures.begin(), rigAsset.textures.end());
+
+        if (auto* actions = engine.Actions()) {
+            actions->ConfigureMap<ZHLN::FreeCam::Input>();
         }
-        return true;
-    };
-    if (!tryLoadRig(rigName) && rigName != kFallbackRigPath) {
-        if (tryLoadRig(kFallbackRigPath)) rigPath = kFallbackRigPath;
+        PrintControlsBanner(virtualPath);
+        return {};
     }
 
-    const ZHLN::Locomotion::PrefabBounds rigBounds =
-        rigInfo ? ZHLN::Locomotion::MeasurePrefabBounds(*rigInfo) : ZHLN::Locomotion::PrefabBounds {};
-    const auto                      playerHull      = ZHLN::Locomotion::FitDualShapeToBounds(rigBounds);
-    const float                          characterHeight = rigBounds.valid ? std::max(rigBounds.GetSize().y, 0.30f) : kEyeHeightMeters;
+    void Tick(ZHLN::IEngine& engine, float dt) {
+        g_frameDt = dt;
 
-    ZHLN::Character::Layer characterLayer {};
-    {
-        auto& reg = *engine->Entities();
-        const FVec3 spawnFeet {sceneDesc.camera.position};
-        const FVec3 spawnCenter = spawnFeet + FVec3(0.0f, 0.05f, 0.0f);
-
-        const auto bodyRes = engine->Simulation()->CreateCharacter(
-            ZHLN::Locomotion::MakeDualCollider(playerHull),
-            ZHLN::Physics::CharacterBody {
-                .position         = spawnCenter.Cast<double>(),
-                .maxSlopeAngle    = ZHLN::RadF {(std::numbers::pi_v<float> / 180.0f) * 50.0f},
-                .supportingVolume = ZHLN::Physics::Plane {{0.0f, 1.0f, 0.0f}, -playerHull.GetLifterOffsetY()},
-            });
-        if (!bodyRes.HasValue() || bodyRes.Value() == ZHLN::Physics::CharacterID {}) {
-            ZHLN::Log<ZHLN::LogSeverity::Error>("Failed to create the player CharacterVirtual body.");
-            return EXIT_FAILURE;
-        }
-        const ZHLN::Physics::CharacterID playerBody = bodyRes.Value();
-
-        const ZHLN::Mat4x4 playerWorld = ZHLN::ComposeTransform(spawnCenter, ZHLN::Quat::Identity(), FVec3::One());
-        g_player = reg.Spawn(
-            ZHLN::Components::PlayerTagComponent {},
-            ZHLN::Components::NameComponent {.name = ZHLN::String64("Player_Procedural")},
-            ZHLN::Components::TransformComponent {.position = spawnCenter, .rotation = ZHLN::Quat::Identity(), .scale = FVec3::One()},
-            ZHLN::Components::WorldTransformComponent {.world = playerWorld, .previous = playerWorld},
-            ZHLN::Components::CharacterBodyComponent {.bodyID = playerBody},
-            ZHLN::Character::InputComponent {},
-            ZHLN::Character::MovementComponent {.speed = kWalkSpeedMeters}
-        );
-        ZHLN::Character::Attach(
-            reg, g_player, {.speed = kWalkSpeedMeters}, {},
-            ZHLN::Components::CharacterMotorComponent {.jumpSpeed = kJumpForceMeters});
-        if (const auto started = characterLayer.Start(*engine); !started.HasValue()) {
-            ZHLN::Log<ZHLN::LogSeverity::Error>("Failed to register character controller systems.");
-            return EXIT_FAILURE;
-        }
-
-        const ZHLN::Entity camEnt = reg.UniqueEntity<ZHLN::Components::MainCameraTagComponent>();
-        if (camEnt != ZHLN::Entity {}) {
-            reg.Patch<ZHLN::Components::CameraComponent>(camEnt, [](auto& cc) {
-                g_view.yaw      = cc.yaw.value;
-                g_view.pitch    = cc.pitch.value;
-                cc.fov   = ZHLN::DegF{75.0f};
-                cc.nearZ = 0.03f;
-            });
-        }
-
-        AttachCharacterRig(*engine, g_player, rigPath, rigDoc, rigInfo, rigAsset.hash, g_view, characterHeight);
-        ApplyProceduralView(*engine, g_view.firstPerson);
-
-        ZHLN::Log(engine->Logger(),
-            "Spawned procedural character ({}) at ({:.2f}, {:.2f}, {:.2f})",
-            hasPlayerStart ? "info_player_start" : "fallback view position", spawnCenter.x, spawnCenter.y, spawnCenter.z);
-    }
-
-    // 9. Lighting & Post-Processing Setup
-    {
-        ZHLN::GraphicsSettings gfx       = engine->Graphics()->Settings();
-        gfx.post.exposure                = 0.18f;
-        gfx.post.tonemapper              = 1;
-        gfx.environment.ambientExposure  = 1.2f;
-        gfx.post.mode                    = 0;
-        gfx.post.enableSSR               = 0;
-        gfx.antiAliasing.mode            = ZHLN::AAMode::SMAA;
-        gfx.rayTracing.enableReflections = false;
-        gfx.rayTracing.enableShadows     = false;
-        gfx.rayTracing.enableDiffuseGI   = false;
-        gfx.rayTracing.denoiserPasses    = 0;
-        gfx.shadows.width                = std::clamp(mapRadius * 2.5f, 64.0f, 2048.0f);
-        gfx.shadows.resolution           = 2048;
-        engine->Graphics()->ApplySettings(gfx);
-    }
-
-    PrintControlsBanner(virtualPath);
-
-    ZHLN::CameraRig::Layer cameraRigLayer {};
-    if (const auto started = cameraRigLayer.Start(*engine); !started.HasValue()) {
-        ZHLN::Log<ZHLN::LogSeverity::Error>("Failed to register camera rig system.");
-        return EXIT_FAILURE;
-    }
-
-    // FreeCam drives its tagged cameras through a signature-driven Render-graph
-    // system, registered once before the frame loop. The guard unregisters it
-    // while this TU's callback is still mapped.
-    if (auto* actions = engine->Actions()) {
-        actions->ConfigureMap<ZHLN::FreeCam::Input>();
-    }
-    uint64_t freeCamSystemToken = 0;
-    {
-        auto* scheduler = engine->Scheduler();
-        if (scheduler == nullptr) {
-            ZHLN::Log<ZHLN::LogSeverity::Error>("Engine scheduler unavailable.");
-            return EXIT_FAILURE;
-        }
-        auto registered = ZHLN::AddSystem<&ZHLN::FreeCam::UpdateSystem>(
-            *scheduler, ZHLN::System::Stage::Render, ZHLN::System::Placement::Before, "CameraSystem");
-        if (!registered.has_value()) {
-            ZHLN::Log<ZHLN::LogSeverity::Error>("Failed to register the free-camera system.");
-            return EXIT_FAILURE;
-        }
-        freeCamSystemToken = registered.value();
-    }
-
-    ZHLN::Interaction::Layer interactionLayer {};
-    if (const auto started = interactionLayer.Start(*engine); !started.HasValue()) {
-        ZHLN::Log<ZHLN::LogSeverity::Error>("Failed to register interaction movement systems.");
-        return EXIT_FAILURE;
-    }
-    ZHLN::ProceduralAnimation::Layer procAnimLayer {};
-    ZHLN::Clock clock({.maxDeltaTime = 0.05f});
-    bool freeCamKeyWasDown   = false;
-    bool captureKeyWasDown   = false;
-    bool benchKeyWasDown     = false;
-    bool telemetryKeyWasDown = false;
-    bool pickKeyWasDown      = false;
-    bool viewKeyWasDown      = false;
-
-    while (engine->IsRunning()) {
-        const float dt = clock.Tick();
-        g_frameDt      = dt;
-        ZHLN::CheckForCrashes(crashState, engine.Get());
-        engine->ProcessEvents();
-
-        auto&       reg   = *engine->Entities();
-        const auto& input = *engine->Actions();
+        auto&       reg   = *engine.Entities();
+        const auto& input = *engine.Actions();
         if (input.KeyPressed(ZHLN::KeyCode::Escape)) {
-            engine->RequestClose();
-            break;
+            engine.RequestClose();
+            return;
         }
 
         {
             const bool freeCamKeyDown = input.KeyDown(ZHLN::KeyCode::V);
             if (freeCamKeyDown && !freeCamKeyWasDown) {
                 const ZHLN::Entity camEnt = reg.UniqueEntity<ZHLN::Components::MainCameraTagComponent>();
-                const bool flying = camEnt != ZHLN::Entity {} && static_cast<bool>(reg.Get<ZHLN::FreeCam::TagComponent>(camEnt));
+                const bool         flying = camEnt != ZHLN::Entity {} && static_cast<bool>(reg.Get<ZHLN::FreeCam::TagComponent>(camEnt));
                 if (flying) {
                     ZHLN::FreeCam::Detach(reg);
-                    SetFirstPersonView(*engine, g_view.firstPerson);
+                    SetFirstPersonView(engine, g_view.firstPerson);
                 } else {
                     ZHLN::FreeCam::Attach(reg, kFlySpeedMeters, /*lookRequiresButton=*/false);
                     g_freeCamOwnedLook = true;
-                    SetFirstPersonView(*engine, false);
+                    SetFirstPersonView(engine, false);
                 }
             }
             freeCamKeyWasDown = freeCamKeyDown;
@@ -1645,7 +1511,7 @@ auto main(int argc, char* argv[]) -> int {
         {
             const bool captureKeyDown = input.KeyDown(ZHLN::KeyCode::M);
             if (captureKeyDown && !captureKeyWasDown) {
-                SetMouseCaptured(*engine, !g_mouseCaptured);
+                SetMouseCaptured(engine, !g_mouseCaptured);
             }
             captureKeyWasDown = captureKeyDown;
         }
@@ -1667,12 +1533,14 @@ auto main(int argc, char* argv[]) -> int {
             const bool pickKeyDown = input.KeyDown(ZHLN::KeyCode::F);
             if (pickKeyDown && !pickKeyWasDown) {
                 if (g_pick.hasHit) {
-                    ZHLN::Log(engine->Logger(),
+                    ZHLN::Log(
+                        engine.Logger(),
                         "CROSSHAIR hit '{}' at {:.2f} m -- pos ({:.2f}, {:.2f}, {:.2f})  normal ({:.2f}, {:.2f}, {:.2f})  body {}",
                         g_pick.label, g_pick.distance, g_pick.position.x, g_pick.position.y, g_pick.position.z,
-                        g_pick.normal.x, g_pick.normal.y, g_pick.normal.z, g_pick.bodyIndex);
+                        g_pick.normal.x, g_pick.normal.y, g_pick.normal.z, g_pick.bodyIndex
+                    );
                 } else {
-                    ZHLN::Log(engine->Logger(), "CROSSHAIR no hit within {:.1f} m.", kPickDistance);
+                    ZHLN::Log(engine.Logger(), "CROSSHAIR no hit within {:.1f} m.", kPickDistance);
                 }
             }
             pickKeyWasDown = pickKeyDown;
@@ -1680,7 +1548,7 @@ auto main(int argc, char* argv[]) -> int {
         {
             const bool viewKeyDown = input.KeyDown(ZHLN::KeyCode::T);
             if (viewKeyDown && !viewKeyWasDown) {
-                ApplyProceduralView(*engine, !g_view.firstPerson);
+                ApplyProceduralView(engine, !g_view.firstPerson);
             }
             viewKeyWasDown = viewKeyDown;
         }
@@ -1690,51 +1558,140 @@ auto main(int argc, char* argv[]) -> int {
             reg.Patch<ZHLN::ProceduralLookAtComponent>(g_player, [&aim](auto& lookAt) { lookAt.targetWorldPos = aim; });
         }
 
-        // Door/button movement is scheduled by Interaction::Layer::Start; only
-        // the deferred Source-style entity I/O still runs on the host thread.
-        interactionLayer.Tick(*engine, dt);
-        procAnimLayer.Tick(*engine, dt);
-        {
-            const ZHLN::Entity camEnt = reg.UniqueEntity<ZHLN::Components::MainCameraTagComponent>();
-            if (camEnt != ZHLN::Entity {} && reg.Get<ZHLN::FreeCam::TagComponent>(camEnt)) {
-                ZHLN::FreeCam::Seed(reg);
-            } else {
-                FirstPersonCameraStep(*engine);
-            }
+        if (benchmarkViewer) {
+            benchmarkViewer->Tick(engine);
         }
-
-        benchmarkViewer.Tick(*engine);
-        if (!engineConfig.headless) {
-            hostUI.BeginFrame();
-            const auto ext = engine->WindowHost()->WindowExtent(primary);
+        if (!app->Headless() && hostUI && hudGui) {
+            hostUI->BeginFrame();
+            const auto ext = engine.WindowHost()->WindowExtent(primary);
             if (ext.width > 0 && ext.height > 0) {
-                DrawCrosshairHUD(*engine, hudGui, hostUI);
+                DrawCrosshairHUD(engine, *hudGui, *hostUI);
             }
         }
+    }
 
-        cameraRigLayer.BeforeRender(*engine, dt);
-        if (auto tick = engine->Tick(dt); !tick.HasValue()) {
-            ZHLN::Log<ZHLN::LogSeverity::Error>("frame failed: {}", tick.Error());
-            break;
+    void BeforeRender(ZHLN::IEngine& engine, float) {
+        auto&              reg    = *engine.Entities();
+        const ZHLN::Entity camEnt = reg.UniqueEntity<ZHLN::Components::MainCameraTagComponent>();
+        if (camEnt != ZHLN::Entity {} && reg.Get<ZHLN::FreeCam::TagComponent>(camEnt)) {
+            ZHLN::FreeCam::Seed(reg);
+        } else {
+            FirstPersonCameraStep(engine);
         }
-        UpdatePlayerRigAmbientCube(*engine);
-        UpdateCrosshairPick(*engine);
-        g_voidTracker.Poll(reg);
     }
 
-    g_benchmarkViewer = nullptr;
-    g_rigCubeMap      = nullptr;
-    interactionLayer.Stop(*engine);
-    if (freeCamSystemToken != 0) {
-        engine->Scheduler()->UnregisterSystem(freeCamSystemToken);
+    void AfterTick(ZHLN::IEngine& engine, float) {
+        UpdatePlayerRigAmbientCube(engine);
+        UpdateCrosshairPick(engine);
+        g_voidTracker.Poll(*engine.Entities());
     }
-    cameraRigLayer.Stop(*engine);
-    characterLayer.Stop(*engine);
-    procAnimLayer.Stop(*engine);
-    engine->ClearScene();
-    for (ZHLN::TextureID tex : ownedTextures) {
-        if (tex != ZHLN::TextureID {}) engine->Graphics()->UnloadTexture(tex);
+
+    void Stop(ZHLN::IEngine& engine) {
+        g_benchmarkViewer = nullptr;
+        g_rigCubeMap      = nullptr;
+        g_player          = ZHLN::Entity {};
+        benchmarkViewer.reset();
+        hostUI.reset();
+        hudGui.reset();
+        engine.ClearScene();
+        for (ZHLN::TextureID tex: ownedTextures) {
+            if (tex != ZHLN::TextureID {}) engine.Graphics()->UnloadTexture(tex);
+        }
+        ownedTextures.clear();
+        ZHLN::Log(engine.Logger(), "Exiting cleanly.");
     }
-    ZHLN::Log(engine->Logger(), "Exiting cleanly.");
-    return EXIT_SUCCESS;
+};
+
+} // namespace
+
+auto main(int argc, char* argv[]) -> int {
+    BspSession session;
+
+    // The map's 3D skybox is background scenery the importer has to place into
+    // the level's own world; ImportOptions::importSkybox is off by default and
+    // this switch is what turns it back on.
+    const std::array skyboxHandlers {
+        ZHLN::CliFlag {
+            .key         = "--skybox",
+            .description = "Import the map's 3D skybox (background scenery; default: off)",
+            .action =
+                [&](std::string_view) -> std::expected<void, ZHLN::CommandLineError> {
+                    session.importSkybox = true;
+                    return {};
+                },
+        },
+        ZHLN::CliFlag {
+            .key         = "--map",
+            .placeholder = "<file.bsp>",
+            .description = "Load a BSP map other than the default gm_murder_drones.bsp",
+            .action      = [&](std::string_view value) -> std::expected<void, ZHLN::CommandLineError> {
+                if (value.empty()) return std::unexpected(ZHLN::CommandLineError::MissingValue);
+                session.mapPath = value;
+                return {};
+            },
+        },
+    };
+
+    ZHLN::App app(ZHLN::EngineConfig {
+        .physics = {.maxBodies = 16384, .maxBodyPairs = 32768, .maxContactConstraints = 16384},
+        .appName = "Zahlen :: gm_murder_drones",
+    });
+    return app.WithCliOptions(skyboxHandlers)
+        .BeforeEngineCreate([&]() -> std::expected<void, ZHLN::AppFailure> {
+            // 1. Resolve the selected map path and companion directories.
+            if (!std::filesystem::exists(session.mapPath)) {
+                const std::filesystem::path altCandidate = std::filesystem::path("..") / session.mapPath;
+                if (std::filesystem::exists(altCandidate)) {
+                    session.mapPath = altCandidate;
+                }
+            }
+
+            if (!std::filesystem::exists(session.mapPath)) {
+                std::println(stderr, "BSP file not found: '{}'", session.mapPath.string());
+                std::println(stderr, "Please verify that 'import/engine_assets/maps/gm_murder_drones.bsp' exists.");
+                return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::PreparationFailed));
+            }
+
+            // Infer asset root from map location (typically <root>/maps/<map>.bsp)
+            session.assetRoot = kDefaultAssetRoot;
+            if (session.mapPath.has_parent_path() && session.mapPath.parent_path().filename() == "maps") {
+                session.assetRoot = session.mapPath.parent_path().parent_path();
+            } else if (!std::filesystem::exists(session.assetRoot) && std::filesystem::exists(std::filesystem::path("..") / session.assetRoot)) {
+                session.assetRoot = std::filesystem::path("..") / session.assetRoot;
+            }
+
+            std::println(stderr, "[BSPSample] Target map: {}", session.mapPath.string());
+            std::println(stderr, "[BSPSample] Asset root: {}", session.assetRoot.string());
+
+            // 2. Read BSP file bytes
+            auto bspBytesOpt = ReadFileBytes(session.mapPath);
+            if (!bspBytesOpt) {
+                std::println(stderr, "[BSPSample] Failed to read BSP file: {}", session.mapPath.string());
+                return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::PreparationFailed));
+            }
+            session.bspBytes = std::move(*bspBytesOpt);
+            std::println(stderr, "[BSPSample] Loaded BSP file ({} KiB)", session.bspBytes.size() / 1024U);
+
+            // 3. Parse BSP headers & lumps
+            auto bspMapExp = ZHLN::BSP::Parse(session.bspBytes);
+            if (!bspMapExp) {
+                std::println(stderr, "[BSPSample] Failed to parse BSP: {}", bspMapExp.error());
+                return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::PreparationFailed));
+            }
+            session.bspMap = std::move(*bspMapExp);
+            std::println(stderr, "[BSPSample] Map version: {}", session.bspMap->version);
+            std::println(
+                stderr, "[BSPSample] Entities: {}, Static Props: {}, Models: {}, Displacements: {}", session.bspMap->entities.size(),
+                session.bspMap->staticProps.size(), session.bspMap->models.size(), session.bspMap->dispInfos.size()
+            );
+            return {};
+        })
+        .LoadPlugin("assets")
+        .AddSystem<&ZHLN::FreeCam::UpdateSystem>(ZHLN::System::Stage::Render, ZHLN::System::Placement::Before, "CameraSystem")
+        .AddLayer(BSPSampleLayer {.app = &app, .session = &session})
+        .AddLayer(ZHLN::Interaction::Layer {})
+        .AddLayer(ZHLN::ProceduralAnimation::Layer {})
+        .AddLayer(ZHLN::Character::Layer {})
+        .AddLayer(ZHLN::CameraRig::Layer {})
+        .Main(argc, argv);
 }

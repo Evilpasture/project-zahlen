@@ -10,6 +10,11 @@ if(NOT ZHLN_BUILD_SAMPLES)
     return()
 endif()
 
+if(NOT TARGET zahlen_plugin_assets)
+    message(STATUS "Skipping samples: runtime plugin zahlen_plugin_assets is not built")
+    return()
+endif()
+
 set(SAMPLE_SOURCES
     BSPMurderDronesSample.cpp
     CDNMapSample.cpp
@@ -20,13 +25,13 @@ set(SAMPLE_SOURCES
     RemoteGLBSample.cpp
 )
 
-set(ZHLN_SAMPLE_OPTIONAL_TARGETS_ProceduralAnimationSample zahlen_assets zahlen_animation zahlen_locomotion zahlen_procedural_animation zahlen_gltf_assets zahlen_character_controller zahlen_camera zahlen_ui)
-set(ZHLN_SAMPLE_OPTIONAL_TARGETS_GlTFInspectorSample zahlen_assets zahlen_gltf_assets zahlen_animation zahlen_camera zahlen_ui)
-set(ZHLN_SAMPLE_OPTIONAL_TARGETS_RemoteGLBSample zahlen_assets zahlen_gltf_assets zahlen_remote_asset zahlen_github zahlen_animation zahlen_ui)
-set(ZHLN_SAMPLE_OPTIONAL_TARGETS_CDNMapSample zahlen_assets zahlen_gltf_assets zahlen_cdn zahlen_freecam zahlen_animation)
-set(ZHLN_SAMPLE_OPTIONAL_TARGETS_DeviceLostRecoverySample zahlen_assets)
-set(ZHLN_SAMPLE_OPTIONAL_TARGETS_FidelityHarness zahlen_assets zahlen_gltf_assets zahlen_serialization zahlen_asset_cooking zahlen_netpbm zahlen_screenshot zahlen_animation)
-set(ZHLN_SAMPLE_OPTIONAL_TARGETS_BSPMurderDronesSample zahlen_assets zahlen_interaction zahlen_bsp_assets zahlen_scene zahlen_animation zahlen_locomotion zahlen_procedural_animation zahlen_gltf_assets zahlen_character_controller zahlen_camera zahlen_freecam zahlen_benchmark_viewer zahlen_ui)
+set(ZHLN_SAMPLE_OPTIONAL_TARGETS_ProceduralAnimationSample zahlen_animation zahlen_locomotion zahlen_procedural_animation zahlen_gltf_assets zahlen_character_controller zahlen_camera zahlen_ui)
+set(ZHLN_SAMPLE_OPTIONAL_TARGETS_GlTFInspectorSample zahlen_gltf_assets zahlen_animation zahlen_camera zahlen_ui)
+set(ZHLN_SAMPLE_OPTIONAL_TARGETS_RemoteGLBSample zahlen_gltf_assets zahlen_remote_asset zahlen_github zahlen_animation zahlen_ui)
+set(ZHLN_SAMPLE_OPTIONAL_TARGETS_CDNMapSample zahlen_gltf_assets zahlen_cdn zahlen_freecam zahlen_animation)
+set(ZHLN_SAMPLE_OPTIONAL_TARGETS_DeviceLostRecoverySample "")
+set(ZHLN_SAMPLE_OPTIONAL_TARGETS_FidelityHarness zahlen_gltf_assets zahlen_serialization zahlen_asset_cooking zahlen_netpbm zahlen_screenshot zahlen_animation)
+set(ZHLN_SAMPLE_OPTIONAL_TARGETS_BSPMurderDronesSample zahlen_interaction zahlen_bsp_assets zahlen_scene zahlen_animation zahlen_locomotion zahlen_procedural_animation zahlen_gltf_assets zahlen_character_controller zahlen_camera zahlen_freecam zahlen_benchmark_viewer zahlen_ui)
 
 set(ZHLN_MODULE_SAMPLES
     BSPMurderDronesSample
@@ -61,11 +66,10 @@ foreach(SAMPLE_SRC IN LISTS SAMPLE_SOURCES)
         CXX_SCAN_FOR_MODULES ${ZHLN_SAMPLE_USES_MODULES}
     )
 
-    # A sample that mounts data/base.pak (or reads one through a plugin) needs
-    # the host filesystem archive: the engine DSO no longer carries it.
+    # Samples using FileSystem/Paths.hpp (e.g. FindDataFile) link the host
+    # filesystem library explicitly: the engine DSO no longer carries it.
     target_link_libraries(${SAMPLE_NAME} PRIVATE
         zahlen_application
-        zahlen_signal
         zahlen_warnings
         zahlen_filesystem
     )
@@ -91,10 +95,18 @@ foreach(SAMPLE_SRC IN LISTS SAMPLE_SOURCES)
         add_dependencies(${SAMPLE_NAME} cook_assets)
     endif()
 
-    if(SAMPLE_NAME STREQUAL "DeviceLostRecoverySample" AND TARGET zahlen_plugin_freecam)
-        # Build-order only: DeviceLostRecoverySample loads freecam dynamically
-        # via PluginManifestRegistry + SharedLibrary::OpenPlugin without linking it.
-        add_dependencies(${SAMPLE_NAME} zahlen_plugin_freecam)
+    # Build-order only: App loads zahlen_plugin_assets dynamically at runtime
+    # instead of linking zahlen_assets into each sample binary.
+    add_dependencies(${SAMPLE_NAME} zahlen_plugin_assets)
+
+    if(SAMPLE_NAME STREQUAL "DeviceLostRecoverySample")
+        # Registers SIGUSR1/SIGQUIT provoke handlers via Signal::SignalManager.
+        target_link_libraries(${SAMPLE_NAME} PRIVATE zahlen_signal)
+        if(TARGET zahlen_plugin_freecam)
+            # Build-order only: DeviceLostRecoverySample loads freecam dynamically
+            # via App::LoadPlugin without linking it.
+            add_dependencies(${SAMPLE_NAME} zahlen_plugin_freecam)
+        endif()
     endif()
 
     if(USE_SANITIZERS AND WIN32 AND ASAN_DLL)

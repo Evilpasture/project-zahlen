@@ -83,44 +83,36 @@
 // G hide/show the floor, H hide/show the subject, S toggle screen-space
 // reflections, R re-download, C re-crawl the model list.
 
-#include <print>
-#include <Animation/Context.hpp>
-#include <FileSystem/Paths.hpp>
-#include <cstdio>
-#include <format>
+#include "PrimitiveEntity.hpp"
 #include <Animation/AnimationSystem.hpp>
 #include <Animation/Animator.hpp>
+#include <App/App.hpp>
+#include <App/QualityPresets.hpp>
+#include <FileSystem/Paths.hpp>
 #include <GitHub/GitHub.hpp>
 #include <RemoteAsset/AsyncAssetFetcher.hpp>
 #include <RemoteAsset/DiskCache.hpp>
 #include <RemoteAsset/URLResolver.hpp>
-#include <Signal/CrashHandler.hpp>
-#include <Assets/AssetLibrary.hpp>
-#include <Assets/AssetServices.hpp>
-#include <Assets/SceneResourceCache.hpp>
-#include <Zahlen/COM/EngineFactory.hpp>
-#include <Zahlen/COM/IActionContext.hpp>
-#include <Zahlen/COM/IAssetLibrary.hpp>
-#include <Zahlen/COM/IEngine.hpp>
-#include <Zahlen/COM/IWindowHost.hpp>
-#include <Zahlen/COM/IServiceRegistry.hpp>
-#include <Zahlen/COM/IEntities.hpp>
-#include <Zahlen/COM/IGraphicsDevice.hpp>
-#include <App/ConfigCli.hpp>
-#include <Zahlen/Core/Platform.hpp>
-#include <Zahlen/Core/String.hpp>
-#include <Zahlen/Engine/Components.hpp>
-#include <Zahlen/COM/ISceneResourceCache.hpp>
-#include <Zahlen/Physics/PhysicsValues.hpp>
-#include "PrimitiveEntity.hpp"
-#include <Zahlen/ECS/Entity.hpp>
-#include <Zahlen/Engine/Clock.hpp>
 #include <UI/GUI.hpp>
 #include <UI/HostUI.hpp>
 #ifdef ZHLN_HAS_FONTS
 #include <Fonts/Fonts.hpp>
 #endif
-#include <App/HostAssets.hpp>
+#include <Zahlen/COM/IActionContext.hpp>
+#include <Zahlen/COM/IAssetFileProvider.hpp>
+#include <Zahlen/COM/IAssetLibrary.hpp>
+#include <Zahlen/COM/IEngine.hpp>
+#include <Zahlen/COM/IEntities.hpp>
+#include <Zahlen/COM/IGraphicsDevice.hpp>
+#include <Zahlen/COM/ILogger.hpp>
+#include <Zahlen/COM/ISceneResourceCache.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
+#include <Zahlen/COM/IWindowHost.hpp>
+#include <Zahlen/COM/LoggerView.hpp>
+#include <Zahlen/Core/String.hpp>
+#include <Zahlen/ECS/Entity.hpp>
+#include <Zahlen/Engine/Clock.hpp>
+#include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Input/Input.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Angles.hpp>
@@ -130,11 +122,9 @@
 #include <Zahlen/Math/Transform.hpp>
 #include <Zahlen/Math/Vec3.hpp>
 #include <Zahlen/Math/Vec4.hpp>
-#include <App/QualityPresets.hpp>
+#include <Zahlen/Physics/PhysicsValues.hpp>
 #include <Zahlen/Render/GraphicsSettings.hpp>
 #include <Zahlen/Render/Info.hpp>
-#include <Zahlen/Threading/TaskSystem.hpp>
-#include <Zahlen/COM/ILogger.hpp>
 #include <glTF/GLTFAssets.hpp>
 #include <glTF/GLTFDocument.hpp>
 
@@ -145,6 +135,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <expected>
 #include <format>
 #include <memory>
 #include <mutex>
@@ -942,10 +933,9 @@ struct SampleState {
     ZHLN::GUI::Context    gui {};
     std::unique_ptr<ZHLN::HostUI> hostUI;
 
-    bool     rayTraced   = false;
-    bool     reported    = false; // this download's outcome has been logged and imported
-    uint32_t frameBudget = 0;
-    double   now         = 0.0;
+    bool   rayTraced = false;
+    bool   reported  = false; // this download's outcome has been logged and imported
+    double now       = 0.0;
     float    dt          = 0.016666f;
     float    fps         = 0.0f;
 
@@ -1304,180 +1294,134 @@ void DrawHUD(ZHLN::IEngine& engine, SampleState& state) {
     state.hostUI->Submit(std::move(ui).End());
 }
 
+struct RemoteGLBLayer {
+    ZHLN::App*                                       app   = nullptr;
+    SampleState*                                     state = nullptr;
+    std::unique_ptr<ZHLN::Remote::DiskCache>         diskCache;
+    std::unique_ptr<ZHLN::Remote::AsyncAssetFetcher> fetcher;
+    ZHLN::Clock                                      wallClock {};
+
+    [[nodiscard]] auto Start(ZHLN::IEngine& engine) -> std::expected<void, ZHLN::AppFailure> {
+        ZHLN::IAssetFileProvider* files = app->Files();
+        if (files == nullptr) {
+            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::AssetContextFailed));
+        }
+
+#if defined(ZHLN_HAS_FONTS)
+        // Mount dev-tree vendored fonts under "fonts/" if not already present in the VFS.
+        if (!files->VirtualFileExists(ZHLN::Fonts::kVendoredFontVirtualPath)) {
+            if (const auto found = ZHLN::FS::Paths::FindDataFile(ZHLN::Fonts::kVendoredFontDataRelPath)) {
+                const std::string fontsDir = found->parent_path().parent_path().string();
+                (void) files->MountDirectory(std::string_view(fontsDir), "fonts", false);
+            }
+        }
+        if (auto fontID = ZHLN::Fonts::LoadBakedFont(*files, ZHLN::Fonts::VendoredDefaultFontSource()); !fontID) {
+            ZHLN::LoggerView {engine.Logger()}.Warn("Font asset failed to load ({}), using embedded default.", fontID.error());
+        } else {
+            ZHLN::GUI::SetDefaultBakedFont(std::move(*fontID));
+        }
+#endif
+
+        SampleState& st = *state;
+        st.rayTraced    = EnvironmentFlag("ZHLN_REMOTE_GLB_RTR");
+        st.assetUrl     = EnvironmentString("ZHLN_REMOTE_GLB_URL", kDefaultAssetURL);
+
+        st.catalog.repo   = EnvironmentString("ZHLN_REMOTE_GLB_REPO", kDefaultRepo);
+        st.catalog.branch = EnvironmentString("ZHLN_REMOTE_GLB_BRANCH", kDefaultBranch);
+
+        // Whatever the URL points at is a row in the dropdown from the first frame
+        // -- the only one, until the crawl answers (or forever, when the crawl is
+        // off or fails).
+        st.displayEntries = {MakeSyntheticEntry(st.assetUrl)};
+
+        // Settings first, so the backdrop and the grade are already right while the
+        // download runs; the subject-relative fields are written again, with the
+        // studio around them, once the bounds are known.
+        st.settings = MakeStudioSettings(st.subject.radius, st.rayTraced);
+        ApplyGraphicsSettings(engine, st.settings);
+        FrameSubject(st.orbit, st.subject);
+        ApplyOrbit(engine, st.orbit, st.subject);
+
+        wallClock                     = ZHLN::Clock {};
+        const uint32_t timeoutSeconds = EnvironmentU32("ZHLN_REMOTE_GLB_TIMEOUT", kFetchTimeout);
+
+        // Owned behind unique_ptr so Stop() retires and joins download workers
+        // before diskCache, the engine, and SampleState tear down.
+        diskCache  = std::make_unique<ZHLN::Remote::DiskCache>();
+        fetcher    = std::make_unique<ZHLN::Remote::AsyncAssetFetcher>(*diskCache, timeoutSeconds);
+        st.fetcher = fetcher.get();
+
+        // The crawl and the first download run side by side, on their own workers:
+        // the listing is one small API call, and neither should hold up the other.
+        if (EnvironmentFlag("ZHLN_REMOTE_GLB_NO_CATALOG")) {
+            ZHLN::Log(engine.Logger(), "Catalog: disabled (ZHLN_REMOTE_GLB_NO_CATALOG=1)");
+        } else {
+            ZHLN::Log(engine.Logger(), "Catalog: {}", ZHLN::GitHub::TreeURL(st.catalog.repo, st.catalog.branch));
+            StartCatalogCrawl(st.catalog, timeoutSeconds);
+        }
+
+        const ZHLN::Remote::ResolvedURL resolvedAsset = ZHLN::Remote::ResolveURL(st.assetUrl);
+        ZHLN::Log(engine.Logger(), "Asset: {}", st.assetUrl);
+        ZHLN::Log(engine.Logger(), "Cache: {}", (diskCache->Root() / resolvedAsset.cacheFileName).string());
+        st.activeRequest  = fetcher->Request(st.assetUrl, ZHLN::Remote::Validators::IsGLB, EnvironmentFlag("ZHLN_REMOTE_GLB_REFRESH"));
+        st.fetchStartedAt = wallClock.WallTimeSinceStart();
+
+        st.hostUI = std::make_unique<ZHLN::HostUI>(engine);
+#if defined(ZHLN_HAS_FONTS)
+        if (auto fontAsset = ZHLN::Fonts::LoadBakedFont(*files, ZHLN::Fonts::VendoredDefaultFontSource())) {
+            st.hostUI->SetBakedFont(std::move(*fontAsset));
+        }
+#endif
+        return {};
+    }
+
+    void Tick(ZHLN::IEngine& engine, float dt) {
+        SampleState& st = *state;
+        st.dt           = dt;
+        st.now          = wallClock.WallTimeSinceStart();
+        st.fps          = (st.fps * 0.90f) + ((st.dt > 0.0f ? 1.0f / st.dt : 0.0f) * 0.10f);
+
+        HandleInput(engine, st);
+        PollFetch(engine, *app->Files(), st);
+        UpdateCatalogDisplay(st);
+
+        UpdateShadowExtent(engine, st.orbit.distance, st.orbit.maxDistance, st.subject.radius);
+        ApplyOrbit(engine, st.orbit, st.subject);
+
+        if (!app->Headless() && st.hostUI) {
+            st.hostUI->BeginFrame();
+            const auto ext = engine.WindowHost()->WindowExtent(engine.WindowHost()->PrimaryWindow());
+            if (ext.width > 0 && ext.height > 0) DrawHUD(engine, st);
+        }
+    }
+
+    void Stop(ZHLN::IEngine& engine) {
+        SampleState& st = *state;
+        ClearSubject(engine, st.subject);
+        st.hostUI.reset();
+        st.catalog.worker.request_stop();
+        if (st.catalog.worker.joinable()) {
+            st.catalog.worker.join();
+        }
+        st.fetcher = nullptr;
+        fetcher.reset();
+        diskCache.reset();
+    }
+};
+
 } // namespace
 
 auto main(int argc, char* argv[]) -> int {
-    ZHLN::EngineConfig engineConfig {
+    SampleState state;
+    ZHLN::App   app(ZHLN::EngineConfig {
         .physics = {.maxBodies = 1024, .maxBodyPairs = 2048, .maxContactConstraints = 2048},
         .appName = "Zahlen :: Remote glTF",
-    };
-
-    auto optionsRes = ZHLN::ParseEngineConfig(std::span(argv, static_cast<size_t>(argc)), engineConfig);
-    if (!optionsRes) {
-        std::println(stderr, "[Sample] command line: {}", optionsRes.error());
-        return EXIT_FAILURE;
+    });
+    if (const uint32_t frameBudget = EnvironmentU32("ZHLN_REMOTE_GLB_FRAMES", 0); frameBudget != 0) {
+        app.MaxFrames(frameBudget);
     }
-    if (optionsRes->helpRequested || optionsRes->versionRequested || optionsRes->graphRequested) {
-        return EXIT_SUCCESS;
-    }
-
-    // Crash diagnostics keep their state in a caller-owned struct; static storage
-    // duration is required because its address is copied into the signal handler
-    // slots. See <Signal/CrashHandler.hpp>.
-    static ZHLN::CrashState crashState;
-    ZHLN::SetupSignalHandler(crashState);
-    ZHLN::TaskSystem::Scope taskScope;
-
-    ZHLN::Platform::Init();
-    auto engineRes = ZHLN::CreateEngine(engineConfig);
-    if (!engineRes) {
-        std::println(stderr, "Failed to initialize Engine: {}", engineRes.error());
-        return EXIT_FAILURE;
-    }
-
-    auto engine = std::move(*engineRes);
-
-    // Raw-engine host: install the asset services explicitly and own them
-    // for the process lifetime (App does this automatically for App hosts).
-    auto assetServices = ZHLN::Assets::InstallAssetServices(*engine);
-    if (!assetServices) {
-        std::println(stderr, "Failed to install asset services.");
-        return EXIT_FAILURE;
-    }
-
-    // The host owns the mounts and the formats. The engine caches what an
-    // importer registers and never sees a path -- there is nothing to hand it.
-    auto hostAssets = ZHLN::Host::HostAssets::Create();
-    if (!hostAssets) {
-        std::println(stderr, "Failed to create the host asset context.");
-        return EXIT_FAILURE;
-    }
-
-    if (!engineConfig.headless) {
-        engine->WindowHost()->FocusWindow(engine->WindowHost()->PrimaryWindow());
-    }
-
-#if defined(ZHLN_HAS_FONTS)
-    // Mount dev-tree vendored fonts under "fonts/" if not already present in the VFS.
-    if (!hostAssets->VirtualFileExists(ZHLN::Fonts::kVendoredFontVirtualPath)) {
-        if (const auto found = ZHLN::FS::Paths::FindDataFile(ZHLN::Fonts::kVendoredFontDataRelPath)) {
-            const std::string fontsDir = found->parent_path().parent_path().string();
-            (void)hostAssets->MountDirectory(std::string_view(fontsDir), "fonts", false);
-        }
-    }
-    if (auto fontID = ZHLN::Fonts::LoadBakedFont(*hostAssets, ZHLN::Fonts::VendoredDefaultFontSource()); !fontID) {
-        ZHLN::LoggerView{engine->Logger()}.Warn("Font asset failed to load ({}), using embedded default.", fontID.error());
-    } else {
-        ZHLN::GUI::SetDefaultBakedFont(std::move(*fontID));
-    }
-#endif
-
-    ZHLN::Animation::Context animCtx {};
-
-    SampleState state;
-    state.rayTraced   = EnvironmentFlag("ZHLN_REMOTE_GLB_RTR");
-    state.frameBudget = EnvironmentU32("ZHLN_REMOTE_GLB_FRAMES", 0);
-    state.assetUrl    = EnvironmentString("ZHLN_REMOTE_GLB_URL", kDefaultAssetURL);
-
-    state.catalog.repo   = EnvironmentString("ZHLN_REMOTE_GLB_REPO", kDefaultRepo);
-    state.catalog.branch = EnvironmentString("ZHLN_REMOTE_GLB_BRANCH", kDefaultBranch);
-
-    // Whatever the URL points at is a row in the dropdown from the first frame
-    // -- the only one, until the crawl answers (or forever, when the crawl is
-    // off or fails).
-    state.displayEntries = {MakeSyntheticEntry(state.assetUrl)};
-
-    // The turntable owns the camera. The freecam layer is loaded by name and this
-    // sample never loads it, so nothing else writes the camera's transform; the
-    // empty `if` that used to sit here detached a layer that was never attached.
-
-    // Settings first, so the backdrop and the grade are already right while the
-    // download runs; the subject-relative fields are written again, with the
-    // studio around them, once the bounds are known.
-    state.settings = MakeStudioSettings(state.subject.radius, state.rayTraced);
-    ApplyGraphicsSettings(*engine, state.settings);
-    FrameSubject(state.orbit, state.subject);
-    ApplyOrbit(*engine, state.orbit, state.subject);
-
-    ZHLN::Clock clock({.maxDeltaTime = 0.05f});
-    const uint32_t timeoutSeconds = EnvironmentU32("ZHLN_REMOTE_GLB_TIMEOUT", kFetchTimeout);
-
-    // The download side of the sample, in two locals: the cache directory
-    // (build/cache in a dev tree, the per-user cache otherwise,
-    // ZHLN_CACHE_DIR over both) and the fetcher that owns the download
-    // workers and their whole lifecycle. A local rather than a member of
-    // SampleState because it is not copyable, and its destructor is the join.
-    // It is declared after `state`, so at the end of main the fetcher dies
-    // first -- asking its workers to retire and joining them while nothing
-    // can still call back into the engine -- and `state` outlives it with a
-    // dangling pointer that no code between the two destructions dereferences.
-    ZHLN::Remote::DiskCache         diskCache;
-    ZHLN::Remote::AsyncAssetFetcher fetcher(diskCache, timeoutSeconds);
-    state.fetcher = &fetcher;
-
-    // The crawl and the first download run side by side, on their own workers:
-    // the listing is one small API call, and neither should hold up the other.
-    if (EnvironmentFlag("ZHLN_REMOTE_GLB_NO_CATALOG")) {
-        ZHLN::Log(engine->Logger(), "Catalog: disabled (ZHLN_REMOTE_GLB_NO_CATALOG=1)");
-    } else {
-        ZHLN::Log(engine->Logger(), "Catalog: {}", ZHLN::GitHub::TreeURL(state.catalog.repo, state.catalog.branch));
-        StartCatalogCrawl(state.catalog, timeoutSeconds);
-    }
-
-    const ZHLN::Remote::ResolvedURL resolvedAsset = ZHLN::Remote::ResolveURL(state.assetUrl);
-    ZHLN::Log(engine->Logger(), "Asset: {}", state.assetUrl);
-    ZHLN::Log(engine->Logger(), "Cache: {}", (diskCache.Root() / resolvedAsset.cacheFileName).string());
-    state.activeRequest = fetcher.Request(state.assetUrl, ZHLN::Remote::Validators::IsGLB, EnvironmentFlag("ZHLN_REMOTE_GLB_REFRESH"));
-    state.fetchStartedAt = clock.WallTimeSinceStart();
-
-    state.hostUI = std::make_unique<ZHLN::HostUI>(*engine);
-#if defined(ZHLN_HAS_FONTS)
-    if (auto fontAsset = ZHLN::Fonts::LoadBakedFont(*hostAssets, ZHLN::Fonts::VendoredDefaultFontSource())) {
-        state.hostUI->SetBakedFont(std::move(*fontAsset));
-    }
-#endif
-
-    while (engine->IsRunning()) {
-        state.dt  = clock.Tick();
-        state.now = clock.WallTimeSinceStart();
-        state.fps = (state.fps * 0.90f) + ((state.dt > 0.0f ? 1.0f / state.dt : 0.0f) * 0.10f);
-
-        ZHLN::CheckForCrashes(crashState, engine.Get());
-        engine->ProcessEvents();
-        HandleInput(*engine, state);
-        PollFetch(*engine, *hostAssets, state);
-        UpdateCatalogDisplay(state);
-
-        UpdateShadowExtent(*engine, state.orbit.distance, state.orbit.maxDistance, state.subject.radius);
-        ApplyOrbit(*engine, state.orbit, state.subject);
-
-        ZHLN::Animation::Step(*engine, animCtx, state.dt);
-        if (!engineConfig.headless) {
-            state.hostUI->BeginFrame();
-            const auto ext = engine->WindowHost()->WindowExtent(engine->WindowHost()->PrimaryWindow());
-            if (ext.width > 0 && ext.height > 0) DrawHUD(*engine, state);
-        }
-        const auto result = engine->Tick(state.dt);
-        if (!result.HasValue()) {
-            ZHLN::LoggerView{engine->Logger()}.Error("frame failed: {}", result.Error());
-            break;
-        }
-
-        if (state.frameBudget != 0 && engine->CurrentFrame() >= state.frameBudget) {
-            ZHLN::Log(engine->Logger(), "Frame budget of {} reached; exiting.", state.frameBudget);
-            break;
-        }
-    }
-
-    // Asks the crawl worker to retire and joins it -- a single small request.
-    // The download workers need no loop here: `fetcher`'s destructor, just
-    // below, asks them to retire and joins them. A transfer already inside
-    // libcurl runs to its own timeout, which is the one thing that can delay
-    // shutdown either way.
-    ClearSubject(*engine, state.subject);
-    state.catalog.worker.request_stop();
-    if (state.catalog.worker.joinable()) {
-        state.catalog.worker.join();
-    }
-    return EXIT_SUCCESS;
+    return app.LoadPlugin("assets")
+        .AddLayer(RemoteGLBLayer {.app = &app, .state = &state})
+        .AddLayer(ZHLN::Animation::Layer {})
+        .Main(argc, argv);
 }

@@ -4,12 +4,12 @@
 #pragma once
 
 // The one explicit installation entry point for the asset services. A host
-// that creates its engine without App (raw CreateEngine samples, the editor,
-// test harnesses) calls InstallAssetServices once and keeps the returned
-// struct alive for as long as the engine lives; App hosts never call it --
-// App loads the assets plugin, whose OnStart performs the same creation
-// through the plugin seam. This is create + register + own, spelled out:
-// there is no get-or-create and no ambient lookup hidden inside it.
+// that creates its engine without App (the editor, test harnesses) calls
+// InstallAssetServices once and keeps the returned struct alive for as long as
+// the engine lives; App hosts never call it -- App loads the assets plugin,
+// whose OnStart performs the same creation through the plugin seam. This is
+// create + register + own, spelled out: there is no get-or-create and no
+// ambient lookup hidden inside it.
 
 #include <Assets/AssetLibrary.hpp>
 #include <Assets/SceneResourceCache.hpp>

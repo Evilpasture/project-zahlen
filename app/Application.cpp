@@ -480,6 +480,14 @@ auto App::RunConfigured(
     std::span<const std::string> cliPlugins
 ) -> AppRunResult {
     _lastDeviceLostReport.reset();
+    struct ActiveConfigScope {
+        const EngineConfig*& slot;
+        const EngineConfig*  previous;
+        ~ActiveConfigScope() noexcept {
+            slot = previous;
+        }
+    };
+    const ActiveConfigScope activeConfigScope {_activeConfig, std::exchange(_activeConfig, &config)};
     // The run's logger: the consumer-injected hub (App::Logger) when set,
     // otherwise a default hub created here and owned by this stack frame.
     // Plugin libraries are opened before the engine exists, so their load
@@ -490,7 +498,10 @@ auto App::RunConfigured(
     if (runLog == nullptr) {
         if (auto made = CreateLogger(config.logLevel)) {
             ownedLogger = std::move(*made);
-            runLog      = ownedLogger.Get();
+            for (ILogger* sink: _logSinks) {
+                (void) ownedLogger->AddSink(sink);
+            }
+            runLog = ownedLogger.Get();
         }
     }
     const LoggerView log {runLog};
@@ -1067,7 +1078,7 @@ auto App::RunConfigured(
         const float                rawDt   = runClock.Tick();
         const auto                 pacing  = engine->Graphics()->PacedDeltaTime();
         const std::optional<float> pacedDt = pacing.HasValue() ? std::optional<float>(pacing.Value()) : std::nullopt;
-        const float                dt      = pacer.SelectDelta(rawDt, pacedDt);
+        const float                dt      = pacer.SelectDelta(rawDt, pacedDt) * _timeScale;
         for (const auto& layer: layers) {
             if (layer.tick != nullptr) {
                 if (const auto updated = layer.tick(layer.state.get(), *engine.Get(), dt); !updated) {
