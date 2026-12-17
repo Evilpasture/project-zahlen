@@ -10,8 +10,6 @@
         "ARCH_X64",
         "CLAY_IMPLEMENTATION",
         "CSYM",
-        "GL_BGRA",
-        "GL_UNSIGNED_INT_8_8_8_8_REV",
         "GLFW_EXPOSE_NATIVE_WIN32",
         "GLFW_INCLUDE_VULKAN",
         "IN",
@@ -59,7 +57,6 @@
     "banned_macros": {},
     "third_party_families": [
         "CLAY_",
-        "GL_",
         "GLFW_",
         "IMGUI_",
         "IM_",

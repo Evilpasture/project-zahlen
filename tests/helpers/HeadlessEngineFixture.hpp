@@ -97,54 +97,42 @@ inline void ResetScene(ZHLN::IEngine& engine) {
     ZHLN::Test::Scene::ResetScene(engine);
 }
 
-namespace Detail {
+class EnginePool {
+    struct EngineSlot {
+        EngineOptions                 opts {};
+        ZHLN::COM::Ref<ZHLN::IEngine> engine;
+        void (*preTickHook)(ZHLN::IEngine&, float) = nullptr;
+    };
 
-struct EngineSlot {
-    EngineOptions                      opts {};
-    ZHLN::COM::Ref<ZHLN::IEngine> engine;
-    void (*preTickHook)(ZHLN::IEngine&, float) = nullptr;
+    EnginePool() = delete;
+
+    [[nodiscard]] static auto Slot() -> EngineSlot& {
+        static EngineSlot slot;
+        return slot;
+    }
+
+    [[nodiscard]] static auto SessionDepth() -> int& {
+        static int depth = 0;
+        return depth;
+    }
+
+    friend void SetPreTickHook(void (*hook)(ZHLN::IEngine&, float)) noexcept;
+    friend void TickFrames(ZHLN::IEngine& engine, uint32_t frames, float dt);
+    friend auto AcquireEngine(const EngineOptions& opts) -> EngineView;
+    friend void ShutdownPooledEngines();
+    friend void BeginSession(uint32_t workerThreads, uint32_t maxFibers);
+    friend void EndSession();
 };
 
-[[nodiscard]] inline auto Slot() -> EngineSlot& {
-    static EngineSlot slot;
-    return slot;
-}
-
-[[nodiscard]] inline auto ServesRequest(const EngineOptions& have, const EngineOptions& want) noexcept -> bool {
-    return have.maxBodies >= want.maxBodies && have.maxBodyPairs >= want.maxBodyPairs &&
-           have.maxContactConstraints >= want.maxContactConstraints &&
-           have.tempAllocatorSize >= want.tempAllocatorSize && have.enableMeshShading == want.enableMeshShading;
-}
-
-[[nodiscard]] inline auto Widen(const EngineOptions& have, const EngineOptions& want) noexcept -> EngineOptions {
-    EngineOptions merged         = want;
-    merged.maxBodies             = std::max(have.maxBodies, want.maxBodies);
-    merged.maxBodyPairs          = std::max(have.maxBodyPairs, want.maxBodyPairs);
-    merged.maxContactConstraints = std::max(have.maxContactConstraints, want.maxContactConstraints);
-    merged.tempAllocatorSize     = std::max(have.tempAllocatorSize, want.tempAllocatorSize);
-    return merged;
-}
-
-} // namespace Detail
-
-namespace Detail {
-
-[[nodiscard]] inline auto SessionDepth() -> int& {
-    static int depth = 0;
-    return depth;
-}
-
-} // namespace Detail
-
 inline void SetPreTickHook(void (*hook)(ZHLN::IEngine&, float)) noexcept {
-    Detail::Slot().preTickHook = hook;
+    EnginePool::Slot().preTickHook = hook;
 }
 
 inline void TickFrames(ZHLN::IEngine& engine, uint32_t frames, float dt = 1.0f / 60.0f) {
     for (uint32_t i = 0; i < frames; ++i) {
         engine.ProcessEvents();
-        if (Detail::Slot().preTickHook != nullptr) {
-            Detail::Slot().preTickHook(engine, dt);
+        if (EnginePool::Slot().preTickHook != nullptr) {
+            EnginePool::Slot().preTickHook(engine, dt);
         }
         const auto envStatus = ZHLN::Assets::SyncEnvironment(engine);
         ZHLN::Test::ExpectTrue(envStatus.HasValue());
@@ -154,9 +142,23 @@ inline void TickFrames(ZHLN::IEngine& engine, uint32_t frames, float dt = 1.0f /
 }
 
 [[nodiscard]] inline auto AcquireEngine(const EngineOptions& opts = {}) -> EngineView {
-    auto& slot = Detail::Slot();
+    const auto servesRequest = [](const EngineOptions& have, const EngineOptions& want) noexcept -> bool {
+        return have.maxBodies >= want.maxBodies && have.maxBodyPairs >= want.maxBodyPairs &&
+               have.maxContactConstraints >= want.maxContactConstraints &&
+               have.tempAllocatorSize >= want.tempAllocatorSize && have.enableMeshShading == want.enableMeshShading;
+    };
+    const auto widen = [](const EngineOptions& have, const EngineOptions& want) noexcept -> EngineOptions {
+        EngineOptions merged         = want;
+        merged.maxBodies             = std::max(have.maxBodies, want.maxBodies);
+        merged.maxBodyPairs          = std::max(have.maxBodyPairs, want.maxBodyPairs);
+        merged.maxContactConstraints = std::max(have.maxContactConstraints, want.maxContactConstraints);
+        merged.tempAllocatorSize     = std::max(have.tempAllocatorSize, want.tempAllocatorSize);
+        return merged;
+    };
+
+    auto& slot = EnginePool::Slot();
     slot.preTickHook = nullptr;
-    if (slot.engine && Detail::ServesRequest(slot.opts, opts)) {
+    if (slot.engine && servesRequest(slot.opts, opts)) {
         ResetScene(*slot.engine);
         const auto vp = slot.engine->Graphics()->Viewport();
         if (vp.width != opts.width || vp.height != opts.height) {
@@ -168,7 +170,7 @@ inline void TickFrames(ZHLN::IEngine& engine, uint32_t frames, float dt = 1.0f /
         return EngineView(*slot.engine);
     }
 
-    const EngineOptions widened = slot.engine ? Detail::Widen(slot.opts, opts) : opts;
+    const EngineOptions widened = slot.engine ? widen(slot.opts, opts) : opts;
     slot.engine = ZHLN::COM::Ref<ZHLN::IEngine>{};
     slot.engine = CreateEngine(widened);
     if (!slot.engine) return {};
@@ -181,20 +183,20 @@ inline void TickFrames(ZHLN::IEngine& engine, uint32_t frames, float dt = 1.0f /
 }
 
 inline void ShutdownPooledEngines() {
-    auto& slot = Detail::Slot();
+    auto& slot = EnginePool::Slot();
     slot.preTickHook = nullptr;
     slot.engine = ZHLN::COM::Ref<ZHLN::IEngine>{};
     slot.opts   = {};
 }
 
 inline void BeginSession(uint32_t workerThreads = 2, uint32_t maxFibers = 32) {
-    if (Detail::SessionDepth()++ == 0) {
+    if (EnginePool::SessionDepth()++ == 0) {
         ZHLN::TaskSystem::Init(workerThreads, maxFibers, ZHLN::kMinimumFiberStackSize);
     }
 }
 
 inline void EndSession() {
-    if (--Detail::SessionDepth() == 0) {
+    if (--EnginePool::SessionDepth() == 0) {
         ShutdownPooledEngines();
         ZHLN::TaskSystem::Shutdown();
     }

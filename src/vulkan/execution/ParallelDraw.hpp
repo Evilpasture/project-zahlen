@@ -12,15 +12,9 @@
 
 namespace ZHLN::Vk {
 
-namespace detail {
-struct ParallelForCallback {
-    void operator()([[maybe_unused]] uint32_t start, [[maybe_unused]] uint32_t end, [[maybe_unused]] uint32_t chunkIdx) const noexcept {
-    }
-};
-}
-
 template <typename S>
-concept ParallelScheduler = requires(S&& s, uint32_t count, uint32_t chunkSize) { s.ParallelFor(count, chunkSize, detail::ParallelForCallback {}); };
+concept ParallelScheduler =
+    requires(S&& s, uint32_t count, uint32_t chunkSize, void (*cb)(uint32_t, uint32_t, uint32_t) noexcept) { s.ParallelFor(count, chunkSize, cb); };
 
 // Records `drawCount` draws across `num_chunks` secondaries, one chunk per
 // worker, and hands back one entry per chunk: the ones whose commands came back

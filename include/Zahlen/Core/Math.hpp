@@ -84,13 +84,6 @@ constexpr T Saturate(T x) {
     return Max(static_cast<T>(0), Min(static_cast<T>(1), x));
 }
 
-namespace Detail {
-
-inline constexpr float kPi    = std::numbers::pi_v<float>;
-inline constexpr float kTwoPi = 6.28318530717958647692F;
-
-}
-
 constexpr float Hash(float x, float y) {
     uint32_t ix   = static_cast<uint32_t>(static_cast<int32_t>(x)) * 1597U;
     uint32_t iy   = static_cast<uint32_t>(static_cast<int32_t>(y)) * 5147U;
@@ -198,13 +191,15 @@ template <typename T>
 
 [[nodiscard]] constexpr float Sin(float x) noexcept {
     if consteval {
-        auto quotient = static_cast<float>(static_cast<int>(x / Detail::kTwoPi));
-        x             = x - (quotient * Detail::kTwoPi);
-        if (x > Detail::kPi) {
-            x -= Detail::kTwoPi;
+        constexpr float kPi      = std::numbers::pi_v<float>;
+        constexpr float kTwoPi   = 6.28318530717958647692F;
+        auto            quotient = static_cast<float>(static_cast<int>(x / kTwoPi));
+        x                        = x - (quotient * kTwoPi);
+        if (x > kPi) {
+            x -= kTwoPi;
         }
-        if (x < -Detail::kPi) {
-            x += Detail::kTwoPi;
+        if (x < -kPi) {
+            x += kTwoPi;
         }
 
         const float x2 = x * x;

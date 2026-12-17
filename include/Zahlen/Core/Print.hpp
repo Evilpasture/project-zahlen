@@ -5,7 +5,6 @@
 #pragma once
 
 #include "Zahlen/Core/Format.hpp"
-#include <cstddef>
 #include <cstdio>
 #include <string_view>
 #include <utility>
@@ -18,35 +17,22 @@
 
 namespace ZHLN {
 
-
-namespace Detail {
-
-inline void RawWrite(int fd, const char* buf, size_t len) noexcept {
-    if (len == 0) {
+inline void Print(int fd, std::string_view text) noexcept {
+    if (text.empty()) {
         return;
     }
 #if defined(_WIN32)
-    ::_write(fd, buf, static_cast<unsigned int>(len));
+    ::_write(fd, text.data(), static_cast<unsigned int>(text.size()));
 #else
-    ::write(fd, buf, len);
+    ::write(fd, text.data(), text.size());
 #endif
 }
 
-}
-
-
 template <typename... Args>
+    requires(sizeof...(Args) > 0)
 inline void Print(int fd, std::string_view fmt, Args&&... args) noexcept {
-    if constexpr (sizeof...(Args) == 0) {
-        Detail::RawWrite(fd, fmt.data(), fmt.size());
-    } else {
-        auto result = Format(fmt, std::forward<Args>(args)...);
-        if (!result.empty()) {
-            Detail::RawWrite(fd, result.string_view().data(), result.string_view().size());
-        } else {
-            Detail::RawWrite(fd, fmt.data(), fmt.size());
-        }
-    }
+    auto result = Format(fmt, std::forward<Args>(args)...);
+    Print(fd, result.empty() ? fmt : result.string_view());
 }
 
 template <typename... Args>
@@ -64,7 +50,7 @@ inline void Print(std::string_view fmt, Args&&... args) noexcept {
 template <typename... Args>
 inline void Println(int fd, std::string_view fmt, Args&&... args) noexcept {
     Print(fd, fmt, std::forward<Args>(args)...);
-    Detail::RawWrite(fd, "\n", 1);
+    Print(fd, "\n");
 }
 
 template <typename... Args>
@@ -79,16 +65,16 @@ inline void Println(std::string_view fmt, Args&&... args) noexcept {
 }
 
 inline void Println() noexcept {
-    Detail::RawWrite(1, "\n", 1);
+    Print(1, "\n");
 }
 
 inline void Println(int fd) noexcept {
-    Detail::RawWrite(fd, "\n", 1);
+    Print(fd, "\n");
 }
 
 inline void Println(FILE* stream) noexcept {
     int fd = (stream == stderr) ? 2 : 1;
-    Detail::RawWrite(fd, "\n", 1);
+    Print(fd, "\n");
 }
 
 namespace Color {

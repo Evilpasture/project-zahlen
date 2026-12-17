@@ -152,7 +152,7 @@ consteval auto GetResourceIndexImpl(TypeList<Ts...> ) -> size_t {
 
 template <typename ResourceList, typename Target>
 consteval auto GetResourceIndex() -> size_t {
-    if constexpr (std::is_same_v<Target, detail::DummyResource> || std::is_same_v<Target, EmptyResourceTag<>>) {
+    if constexpr (std::is_same_v<Target, EmptyResourceTag<>>) {
         return 0;
     } else {
         constexpr size_t idx = GetResourceIndexImpl<Target>(ResourceList {});

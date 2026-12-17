@@ -15,18 +15,6 @@
 
 namespace ZHLN::Vk {
 
-namespace detail {
-struct DummyResource {
-    static constexpr auto name = ResourceName("DummyResource");
-};
-struct DummyUsage {
-    using Resource                                = DummyResource;
-    static constexpr VkImageLayout         layout = VK_IMAGE_LAYOUT_UNDEFINED;
-    static constexpr VkPipelineStageFlags2 stage  = VK_PIPELINE_STAGE_2_NONE;
-    static constexpr VkAccessFlags2        access = 0;
-};
-}
-
 namespace TemplatedDetail {
 
 template <typename List, typename T>
