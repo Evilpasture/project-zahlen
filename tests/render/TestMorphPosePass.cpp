@@ -8,7 +8,7 @@
 // recently each chunk called `reg.Add<Components::MorphTargetComponent>` for
 // every mesh child whose node carried a weights channel. Add is not
 // synchronized and cannot be (see the contract on Registry::Add: Create() calls
-// it while holding sync.shadowLock, and that lock panics on re-entry), so chunks
+// it while holding shadowLock, and that lock panics on re-entry), so chunks
 // inserted into one SparseSet concurrently -- one count, one dense array, one
 // sparse table, plus ResizeDense's realloc underneath a writer another chunk was
 // already using. The fix was deletion, not deferral: an EntityCommandBuffer

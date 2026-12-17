@@ -7,7 +7,6 @@
 #include "BodyTable.hpp"
 #include "CommandMailbox.hpp"
 #include "TransformBuffer.hpp"
-#include <core/BufferSync.hpp>
 // clang-format off
 #include <Jolt/Jolt.h>
 // clang-format on
@@ -70,8 +69,7 @@ struct MaterialData {
 static_assert(std::is_trivially_default_constructible_v<MaterialData> && std::is_trivially_copyable_v<MaterialData>);
 
 struct PhysicsWorld {
-    // Must remain at offset 0 for Scripting's `ViewComposer::Build(&world, ...)` ABI.
-    mutable BufferSync sync {};
+    alignas(64) mutable ZHLN::Mutex shadowLock {};
 
     alignas(64) JPH::PhysicsSystem* system        = nullptr;
     JPH::BodyInterface*             bodyInterface = nullptr;
@@ -159,7 +157,6 @@ struct PhysicsWorld {
 };
 
 static_assert(std::is_standard_layout_v<PhysicsWorld>);
-static_assert(offsetof(PhysicsWorld, sync) == 0);
 
 // One overload per constraint struct: the parameter type IS the kind.
 auto CreateNativeConstraint(JPH::Body* b1, JPH::Body* b2, const FixedConstraint& p) -> JPH::Constraint*;

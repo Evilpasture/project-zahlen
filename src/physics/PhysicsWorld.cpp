@@ -578,7 +578,7 @@ auto PhysicsWorld::LoadState(const uint8_t* data, size_t size) -> bool {
         return false;
     }
 
-    ZHLN::MutexGuard abiGuard(sync.shadowLock);
+    ZHLN::MutexGuard abiGuard(shadowLock);
     ZHLN::MutexGuard allocGuard(bodyTable.allocMutex);
 
     const uint8_t* ptr     = data + sizeof(WorldStateHeader);

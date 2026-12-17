@@ -6,7 +6,6 @@
 #include <Zahlen/Math/Angles.hpp>
 #include <Zahlen/Math/Camera.hpp>
 #include <optional>
-#include <Zahlen/Core/Buffer.h>
 // clang-format off
 #include <Jolt/Jolt.h>
 #include <Jolt/Geometry/Plane.h>
@@ -277,7 +276,6 @@ class PhysicsContext {
     [[nodiscard]] auto IsCharacterOnGround(Physics::CharacterID handle) const -> bool;
     [[nodiscard]] auto IsBodyDynamic(Physics::BodyID handle) const -> bool;
     [[nodiscard]] auto IsSensor(Physics::BodyID handle) const noexcept -> bool;
-    [[nodiscard]] auto GetPositionBuffer() const -> BufferView;
     auto               GetRotation(JPH::BodyID bodyID) const -> JPH::Quat;
     void               AddImpulse(Physics::DynamicBodyID handle, ZHLN::FVec3 impulse);
 

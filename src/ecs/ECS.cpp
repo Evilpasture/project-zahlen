@@ -28,7 +28,7 @@ auto ReallocAligned(std::pmr::memory_resource* memory, void* oldPtr, size_t oldS
 }
 
 // Single-component staging buffer used on the stack so onRetire hooks always
-// execute after sync.shadowLock is released without heap traffic for small PODs.
+// execute after shadowLock is released without heap traffic for small PODs.
 struct PendingRetire {
     static constexpr size_t kInlineSize  = 64;
     static constexpr size_t kInlineAlign = 16;
@@ -90,13 +90,12 @@ struct PendingRetireBatch {
 
 } // namespace
 
-SparseSet::SparseSet(size_t elementSize, size_t alignment, ZHLN::BufferSync* syncPtr, DestructorFn destructor, RelocateFn relocate):
-    SparseSet(elementSize, alignment, syncPtr, destructor, relocate, nullptr) {
+SparseSet::SparseSet(size_t elementSize, size_t alignment, DestructorFn destructor, RelocateFn relocate):
+    SparseSet(elementSize, alignment, destructor, relocate, nullptr) {
 }
 
-SparseSet::SparseSet(size_t elementSize, size_t alignment, ZHLN::BufferSync* syncPtr, DestructorFn destructor, RelocateFn relocate,
-                     std::pmr::memory_resource* memory):
-    _memory(memory != nullptr ? memory : std::pmr::get_default_resource()), _elementSize(elementSize), _alignment(alignment), _sync(syncPtr),
+SparseSet::SparseSet(size_t elementSize, size_t alignment, DestructorFn destructor, RelocateFn relocate, std::pmr::memory_resource* memory):
+    _memory(memory != nullptr ? memory : std::pmr::get_default_resource()), _elementSize(elementSize), _alignment(alignment),
     _destructor(destructor), _relocate(relocate) {
 }
 
@@ -121,10 +120,6 @@ SparseSet::~SparseSet() {
 }
 
 void SparseSet::ResizeSparse(uint32_t required) {
-    if ((_sync != nullptr) && _sync->viewExportCount.load(std::memory_order::acquire) > 0) {
-        ZHLN::Panic("FFI MEMORY VIOLATION: SparseSet Sparse Resize");
-    }
-
     size_t oldCap   = _sparseCapacity;
     _sparseCapacity = oldCap == 0 ? 1024 : oldCap * 2;
     while (_sparseCapacity <= required) {
@@ -139,10 +134,6 @@ void SparseSet::ResizeSparse(uint32_t required) {
 }
 
 void SparseSet::ResizeDense() {
-    if ((_sync != nullptr) && _sync->viewExportCount.load(std::memory_order::acquire) > 0) {
-        ZHLN::Panic("FFI MEMORY VIOLATION: SparseSet Dense Resize");
-    }
-
     const size_t oldCap = _denseCapacity;
     _denseCapacity      = oldCap == 0 ? 64 : oldCap * 2;
 
@@ -274,9 +265,6 @@ auto SparseSet::ExtractAll() noexcept -> ExtractedBatch {
     if (_count == 0) {
         return {};
     }
-    if ((_sync != nullptr) && _sync->viewExportCount.load(std::memory_order::acquire) > 0) {
-        ZHLN::Panic("FFI MEMORY VIOLATION: SparseSet Clear during exported view");
-    }
     ExtractedBatch batch {
         .entities      = _dense,
         .data          = _data,
@@ -322,34 +310,6 @@ void SparseSet::Clear() noexcept {
     _count = 0;
 }
 
-auto SparseSet::GetBufferView(const void* owner, const char* format) const noexcept -> BufferView {
-    BufferView view = {};
-    view.buf        = _data;
-    view.obj        = const_cast<void*>(owner);
-    view.itemsize   = static_cast<uint32_t>(_elementSize);
-    std::strncpy(view.format, format, 7);
-    view.readonly   = 0;
-    view.ndim       = 1;
-    view.shape[0]   = _count;
-    view.strides[0] = _elementSize;
-    view.flags      = ZHLN_BUFFER_CONTIGUOUS | ZHLN_BUFFER_WRITABLE;
-    return view;
-}
-
-auto SparseSet::GetEntityView(const void* owner) const noexcept -> BufferView {
-    BufferView view = {};
-    view.buf        = _dense;
-    view.obj        = const_cast<void*>(owner);
-    view.itemsize   = sizeof(Entity);
-    std::strncpy(view.format, "Q", 7);
-    view.readonly   = 1;
-    view.ndim       = 1;
-    view.shape[0]   = _count;
-    view.strides[0] = sizeof(Entity);
-    view.flags      = ZHLN_BUFFER_CONTIGUOUS;
-    return view;
-}
-
 Registry::Registry(): Registry(nullptr) {
 }
 
@@ -360,7 +320,7 @@ Registry::Registry(std::pmr::memory_resource* memory):
 // Component sets live in the same resource as all of their backing buffers.
 auto Registry::CreateSparseSet(size_t elementSize, size_t alignment, SparseSet::DestructorFn destructor, SparseSet::RelocateFn relocate) -> SparseSet* {
     void* const storage = _memory->allocate(sizeof(SparseSet), alignof(SparseSet));
-    return std::construct_at(static_cast<SparseSet*>(storage), elementSize, alignment, &sync, destructor, relocate, _memory);
+    return std::construct_at(static_cast<SparseSet*>(storage), elementSize, alignment, destructor, relocate, _memory);
 }
 
 void Registry::DestroyKeyTable(KeyTable* table) noexcept {
@@ -703,7 +663,7 @@ auto Registry::CreateDynamicSlotLocked(std::string_view name, uint64_t typeKey, 
 }
 
 auto Registry::Create() -> Entity {
-    return ZHLN::Lock(sync.shadowLock, [&] -> Entity {
+    return ZHLN::Lock(shadowLock, [&] -> Entity {
         if (_freeCount == 0) {
             EnsureEntityCapacity(static_cast<uint32_t>(_entityCapacity));
         }
@@ -717,7 +677,7 @@ void Registry::Destroy(Entity entity) {
         return;
     }
     std::pmr::vector<PendingHeapRetire> pending(_memory);
-    ZHLN::Lock(sync.shadowLock, [&] -> void {
+    ZHLN::Lock(shadowLock, [&] -> void {
         if (entity.index >= _entityCapacity || _generations[entity.index] != entity.generation) {
             return;
         }
@@ -766,7 +726,7 @@ auto Registry::IsAlive(Entity entity) const noexcept -> bool {
 
 void Registry::Clear() {
     std::pmr::vector<PendingRetireBatch> batches(_memory);
-    ZHLN::Lock(sync.shadowLock, [&] -> void {
+    ZHLN::Lock(shadowLock, [&] -> void {
         for (auto& slot: _slots) {
             if (slot.set == nullptr) {
                 continue;
@@ -822,7 +782,7 @@ void Registry::RemoveByKey(Entity entity, uint64_t typeKey) {
         return;
     }
     PendingRetire pending {};
-    ZHLN::Lock(sync.shadowLock, [&] -> void {
+    ZHLN::Lock(shadowLock, [&] -> void {
         const uint32_t slotIdx = FindSlotIndexByKeyLocked(typeKey);
         if (slotIdx == InvalidSlot) {
             return;
@@ -850,7 +810,7 @@ auto Registry::RegisterComponentDynamic(std::string_view name, size_t size, size
         return InvalidSlot;
     }
     const uint64_t key = Hash64(name);
-    return ZHLN::Lock(sync.shadowLock, [&] -> uint32_t {
+    return ZHLN::Lock(shadowLock, [&] -> uint32_t {
         if (const uint32_t byKey = FindSlotIndexByKeyLocked(key); byKey != InvalidSlot) {
             const ComponentSlot& slot = _slots[byKey];
             if (!slot.ops.isDynamic || slot.name != name || slot.ops.size != size || slot.ops.alignment != alignment ||
@@ -869,11 +829,11 @@ auto Registry::RegisterComponentDynamic(std::string_view name, size_t size, size
 }
 
 auto Registry::HasFamily(std::string_view name) const noexcept -> bool {
-    return ZHLN::Lock(sync.shadowLock, [&] -> bool { return FindSlotIndexForInspectionLocked(name) != InvalidSlot; });
+    return ZHLN::Lock(shadowLock, [&] -> bool { return FindSlotIndexForInspectionLocked(name) != InvalidSlot; });
 }
 
 auto Registry::GetRawByName(Entity entity, std::string_view name) const noexcept -> void* {
-    return ZHLN::Lock(sync.shadowLock, [&] -> void* {
+    return ZHLN::Lock(shadowLock, [&] -> void* {
         const uint32_t slotIdx = FindSlotIndexForInspectionLocked(name);
         if (slotIdx == InvalidSlot) {
             return nullptr;
@@ -884,7 +844,7 @@ auto Registry::GetRawByName(Entity entity, std::string_view name) const noexcept
 }
 
 void Registry::DebugDumpEntity(Entity entity, std::string& out) const {
-    ZHLN::Lock(sync.shadowLock, [&] -> void {
+    ZHLN::Lock(shadowLock, [&] -> void {
         for (const ComponentSlot& slot: _slots) {
             if (slot.set == nullptr) {
                 continue;
@@ -908,7 +868,7 @@ auto Registry::IsPublishedComponent(std::string_view typeName) const noexcept ->
         return false;
     }
     const uint64_t key = Hash64(typeName);
-    return ZHLN::Lock(sync.shadowLock, [&] -> bool {
+    return ZHLN::Lock(shadowLock, [&] -> bool {
         const uint32_t slotIdx = FindSlotIndexByKeyLocked(key);
         if (slotIdx == InvalidSlot) {
             return false;
@@ -923,7 +883,7 @@ auto Registry::IsReadOnlyComponent(std::string_view typeName) const noexcept -> 
         return false;
     }
     const uint64_t key = Hash64(typeName);
-    return ZHLN::Lock(sync.shadowLock, [&] -> bool {
+    return ZHLN::Lock(shadowLock, [&] -> bool {
         const uint32_t slotIdx = FindSlotIndexByKeyLocked(key);
         if (slotIdx == InvalidSlot) {
             return false;
@@ -939,7 +899,7 @@ auto Registry::AttachRaw(Entity entity, std::string_view typeName, size_t size, 
     }
     const uint64_t key = Hash64(typeName);
     PendingRetire  pending {};
-    void*          result = ZHLN::Lock(sync.shadowLock, [&] -> void* {
+    void*          result = ZHLN::Lock(shadowLock, [&] -> void* {
         if (!IsAlive(entity)) {
             return nullptr;
         }
@@ -1017,7 +977,7 @@ auto Registry::DetachRaw(Entity entity, std::string_view typeName) -> bool {
     }
     const uint64_t key = Hash64(typeName);
     PendingRetire  pending {};
-    const bool     detached = ZHLN::Lock(sync.shadowLock, [&] -> bool {
+    const bool     detached = ZHLN::Lock(shadowLock, [&] -> bool {
         if (!IsAlive(entity)) {
             return false;
         }
@@ -1057,7 +1017,7 @@ auto Registry::GetRaw(Entity entity, std::string_view typeName) const noexcept -
         return nullptr;
     }
     const uint64_t key = Hash64(typeName);
-    return ZHLN::Lock(sync.shadowLock, [&] -> void* {
+    return ZHLN::Lock(shadowLock, [&] -> void* {
         if (!IsAlive(entity)) {
             return nullptr;
         }
@@ -1082,7 +1042,7 @@ auto Registry::EntitiesWithRaw(std::string_view typeName) const noexcept -> std:
         return {};
     }
     const uint64_t key = Hash64(typeName);
-    return ZHLN::Lock(sync.shadowLock, [&] -> std::span<const Entity> {
+    return ZHLN::Lock(shadowLock, [&] -> std::span<const Entity> {
         const uint32_t slotIdx = FindSlotIndexByKeyLocked(key);
         if (slotIdx == InvalidSlot) {
             return {};
@@ -1108,7 +1068,7 @@ auto Registry::SliceRaw(std::string_view typeName, size_t size, size_t alignment
         return {.status = RawSlotStatus::InvalidArgument};
     }
     const uint64_t key = Hash64(typeName);
-    return ZHLN::Lock(sync.shadowLock, [&] -> RawSliceResult {
+    return ZHLN::Lock(shadowLock, [&] -> RawSliceResult {
         const uint32_t slotIdx = FindSlotIndexByKeyLocked(key);
         if (slotIdx == InvalidSlot) {
             if (FindSlotIndexByNameLocked(typeName) != InvalidSlot) {
@@ -1159,7 +1119,7 @@ auto Registry::EnsureRawSlot(
         return RawSlotStatus::InvalidArgument;
     }
     const uint64_t key = Hash64(typeName);
-    return ZHLN::Lock(sync.shadowLock, [&] -> RawSlotStatus {
+    return ZHLN::Lock(shadowLock, [&] -> RawSlotStatus {
         const uint32_t slotIdx = FindSlotIndexByKeyLocked(key);
         if (slotIdx != InvalidSlot) {
             const ComponentSlot& slot = _slots[slotIdx];

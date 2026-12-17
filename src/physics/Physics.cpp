@@ -26,7 +26,6 @@
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/Skeleton/SkeletonPose.h>
-#include <Zahlen/Core/Buffer.h>
 #include <Zahlen/Core/Reflection/Enums.hpp>
 #include <core/Trace.hpp>
 #include <Zahlen/Log.hpp>
@@ -868,18 +867,6 @@ auto PhysicsContext::AsCharacter(Physics::BodyID body) const noexcept -> Physics
         return {};
     }
     return Physics::CharacterID::From(body);
-}
-
-auto PhysicsContext::GetPositionBuffer() const -> BufferView {
-    const Physics::TransformFrame& snap = _impl->world.transforms.GetReadSnapshot();
-    BufferView                     view {};
-    view.buf        = snap.positions;
-    view.itemsize   = sizeof(JPH::Real);
-    view.strides[0] = sizeof(JPH::Real) * 4;
-    view.shape[0]   = snap.count;
-    view.ndim       = 1;
-    view.format[0]  = (sizeof(JPH::Real) == 8) ? 'd' : 'f';
-    return view;
 }
 
 auto PhysicsContext::GetRotation(JPH::BodyID bodyID) const -> JPH::Quat {

@@ -3,7 +3,6 @@
 
 #pragma once
 
-#include <Zahlen/Core/Buffer.h>
 #include <Zahlen/Common.h>
 #include <Zahlen/Core/Hash.hpp>
 #include <Zahlen/Core/Optional.hpp>
@@ -16,7 +15,6 @@
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Log.hpp>
 #include <threading/Mutex.hpp>
-#include <core/BufferSync.hpp>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -53,8 +51,8 @@ class SparseSet {
     using RelocateFn   = void (*)(void* dst, void* src) noexcept;
     using RetireFn     = void (*)(void* ctx, Entity entity, void* component) noexcept;
 
-    SparseSet(size_t elementSize, size_t alignment, ZHLN::BufferSync* syncPtr, DestructorFn destructor = nullptr, RelocateFn relocate = nullptr);
-    SparseSet(size_t elementSize, size_t alignment, ZHLN::BufferSync* syncPtr, DestructorFn destructor, RelocateFn relocate, std::pmr::memory_resource* memory);
+    SparseSet(size_t elementSize, size_t alignment, DestructorFn destructor = nullptr, RelocateFn relocate = nullptr);
+    SparseSet(size_t elementSize, size_t alignment, DestructorFn destructor, RelocateFn relocate, std::pmr::memory_resource* memory);
     ~SparseSet();
 
     SparseSet(const SparseSet&)                    = delete;
@@ -85,9 +83,6 @@ class SparseSet {
     [[nodiscard]] auto Contains(Entity entity) const noexcept -> bool;
     [[nodiscard]] auto Get(Entity entity) const noexcept -> void*;
     void               Clear() noexcept;
-
-    auto GetBufferView(const void* owner, const char* format) const noexcept -> BufferView;
-    auto GetEntityView(const void* owner) const noexcept -> BufferView;
 
     [[nodiscard]] auto Count() const noexcept -> size_t {
         return _count;
@@ -135,7 +130,6 @@ class SparseSet {
     size_t                     _denseCapacity  = 0;
     size_t                     _sparseCapacity = 0;
 
-    ZHLN::BufferSync* _sync;
     DestructorFn      _destructor = nullptr;
     RelocateFn        _relocate   = nullptr;
     RetireFn          _onRetire   = nullptr;
@@ -195,7 +189,7 @@ class Registry {
   public:
     static constexpr uint32_t InvalidSlot = 0xFFFFFFFFu;
 
-    mutable ZHLN::BufferSync sync {};
+    alignas(64) mutable ZHLN::Mutex shadowLock {};
 
     // All registry-owned storage (entity tables, component sets, schema slots,
     // lookup tables, and interned names) uses this caller-owned resource. Null
@@ -229,7 +223,7 @@ class Registry {
     }
 
     // Destroys an entity and removes all of its components. Any registered
-    // onRetire hooks run after sync.shadowLock is released.
+    // onRetire hooks run after shadowLock is released.
     void               Destroy(Entity entity);
     [[nodiscard]] auto IsAlive(Entity entity) const noexcept -> bool;
 
@@ -243,7 +237,7 @@ class Registry {
     }
 
     // Clears all entities and component storage. Any registered onRetire hooks
-    // run after sync.shadowLock is released.
+    // run after shadowLock is released.
     void Clear();
 
     // Monotonically incremented whenever a live SparseSet is materialized.
@@ -289,7 +283,7 @@ class Registry {
         constexpr auto key     = Reflect::TypeKey<Bare>();
         auto debugDumpFn       = +[](const void* data, std::string& out) { out += ZHLN::Reflect::ToDebugString(*static_cast<const Bare*>(data)); };
         const ComponentOps ops = MakeTypedComponentOps<Bare>(debugDumpFn);
-        return ZHLN::Lock(sync.shadowLock, [&] -> bool {
+        return ZHLN::Lock(shadowLock, [&] -> bool {
             const uint32_t slotIdx = EnsureTypedSlotLocked(key, ops);
             ComponentSlot& slot    = _slots[slotIdx];
             slot.ops.debugDump     = debugDumpFn;
@@ -313,7 +307,7 @@ class Registry {
         using Bare             = std::remove_cvref_t<T>;
         constexpr auto key     = Reflect::TypeKey<Bare>();
         const ComponentOps ops = MakeTypedComponentOps<Bare>();
-        ZHLN::Lock(sync.shadowLock, [&] { (void)EnsureTypedSlotLocked(key, ops); });
+        ZHLN::Lock(shadowLock, [&] { (void)EnsureTypedSlotLocked(key, ops); });
     }
 
     template <typename T>
@@ -322,7 +316,7 @@ class Registry {
         using Bare             = std::remove_cvref_t<T>;
         constexpr auto key     = Reflect::TypeKey<Bare>();
         const ComponentOps ops = MakeTypedComponentOps<Bare>();
-        ZHLN::Lock(sync.shadowLock, [&] {
+        ZHLN::Lock(shadowLock, [&] {
             const uint32_t slotIdx = EnsureTypedSlotLocked(key, ops);
             ComponentSlot& slot    = _slots[slotIdx];
             slot.ops.published     = policy.published;
@@ -336,7 +330,7 @@ class Registry {
         using Bare             = std::remove_cvref_t<T>;
         constexpr auto key     = Reflect::TypeKey<Bare>();
         const ComponentOps ops = MakeTypedComponentOps<Bare>();
-        ZHLN::Lock(sync.shadowLock, [&] {
+        ZHLN::Lock(shadowLock, [&] {
             const uint32_t slotIdx = EnsureTypedSlotLocked(key, ops);
             ComponentSlot& slot    = _slots[slotIdx];
             slot.ops.onRetire      = fn;
@@ -371,7 +365,7 @@ class Registry {
         SparseSet*         set = FindSparseSet(key);
         if (set == nullptr) [[unlikely]] {
             const ComponentOps ops = MakeTypedComponentOps<DecayedT>();
-            set = ZHLN::Lock(sync.shadowLock, [&] -> SparseSet* { return EnsureLiveSetLocked(EnsureTypedSlotLocked(key, ops)); });
+            set = ZHLN::Lock(shadowLock, [&] -> SparseSet* { return EnsureLiveSetLocked(EnsureTypedSlotLocked(key, ops)); });
         }
         return InsertIntoSet<DecayedT>(*set, entity, std::forward<T>(component));
     }
@@ -666,7 +660,7 @@ class Registry {
                                        SparseSet::RelocateFn relocate = nullptr) -> SparseSet*;
     void               EnsureEntityCapacity(uint32_t index);
 
-    // Schema helpers; caller holds sync.shadowLock.
+    // Schema helpers; caller holds shadowLock.
     [[nodiscard]] auto FindSlotIndexByKeyLocked(uint64_t typeKey) const noexcept -> uint32_t;
     [[nodiscard]] auto FindSlotIndexByNameLocked(std::string_view name) const noexcept -> uint32_t;
     [[nodiscard]] auto FindSlotIndexForInspectionLocked(std::string_view name) const noexcept -> uint32_t;
