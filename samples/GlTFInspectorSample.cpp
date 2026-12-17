@@ -6,6 +6,7 @@
 
 #include "PrimitiveEntity.hpp"
 #include "SampleAssets.hpp"
+#include "SampleFont.hpp"
 #include <Animation/AnimationSystem.hpp>
 #include <Animation/Animator.hpp>
 #include <App/App.hpp>
@@ -31,10 +32,6 @@
 #include <Zahlen/Physics/PhysicsValues.hpp>
 #include <glTF/GLTFAssets.hpp>
 #include <glTF/GLTFDocument.hpp>
-
-#if defined(ZHLN_HAS_FONTS)
-#include <Fonts/Fonts.hpp>
-#endif
 
 #include <algorithm>
 #include <filesystem>
@@ -169,19 +166,7 @@ struct InspectorLayer {
 
         const ZHLN::WindowID primary = engine.WindowHost()->PrimaryWindow();
         hostUI                       = std::make_unique<ZHLN::HostUI>(engine);
-#if defined(ZHLN_HAS_FONTS)
-        if (!files->VirtualFileExists(ZHLN::Fonts::kVendoredFontVirtualPath)) {
-            if (const auto found = ZHLN::FS::Paths::FindDataFile(ZHLN::Fonts::kVendoredFontDataRelPath)) {
-                const std::string fontsDir = found->parent_path().parent_path().string();
-                (void) files->MountDirectory(std::string_view(fontsDir), "fonts", false);
-            }
-        }
-        if (auto fontAsset = ZHLN::Fonts::LoadBakedFont(*files, ZHLN::Fonts::VendoredDefaultFontSource()); !fontAsset) {
-            ZHLN::Log<ZHLN::LogSeverity::Warning>("Font asset failed to load ({}), using embedded default.", fontAsset.error());
-        } else {
-            hostUI->SetBakedFont(std::move(*fontAsset));
-        }
-#endif
+        ZHLN::Samples::LoadVendoredFont(*files, *hostUI, engine.Logger());
 
         // Default studio sun + floor so any dropped model reads immediately.
         auto  cacheRef = engine.Services()->Query<ZHLN::ISceneResourceCache>();

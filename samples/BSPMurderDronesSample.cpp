@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "SampleAssets.hpp"
+#include "SampleFont.hpp"
 #include "SampleRig.hpp"
 #include <Animation/Components.hpp>
 #include <Animation/PrefabRig.hpp>
@@ -67,10 +68,6 @@
 #include <format>
 #include <memory>
 #include <print>
-
-#if defined(ZHLN_HAS_FONTS)
-#include <Fonts/Fonts.hpp>
-#endif
 
 import ZHLN.Locomotion;
 import ZHLN.ProceduralAnimation;
@@ -864,19 +861,7 @@ struct BSPSampleLayer {
 
         hudGui = std::make_unique<ZHLN::GUI::Context>();
         hostUI = std::make_unique<ZHLN::HostUI>(engine);
-#if defined(ZHLN_HAS_FONTS)
-        if (!files->VirtualFileExists(ZHLN::Fonts::kVendoredFontVirtualPath)) {
-            if (const auto found = ZHLN::FS::Paths::FindDataFile(ZHLN::Fonts::kVendoredFontDataRelPath)) {
-                const std::string fontsDir = found->parent_path().parent_path().string();
-                (void) files->MountDirectory(std::string_view(fontsDir), "fonts", false);
-            }
-        }
-        if (auto fontAsset = ZHLN::Fonts::LoadBakedFont(*files, ZHLN::Fonts::VendoredDefaultFontSource()); !fontAsset) {
-            std::println(stderr, "[BSPSample] Font asset failed to load ({}), using embedded default.", fontAsset.error());
-        } else {
-            hostUI->SetBakedFont(std::move(*fontAsset));
-        }
-#endif
+        ZHLN::Samples::LoadVendoredFont(*files, *hostUI, engine.Logger());
 
         benchmarkViewer = std::make_unique<ZHLN::Bench::Viewer>();
         benchmarkViewer->Attach(engine);

@@ -85,21 +85,18 @@
 
 #include "PrimitiveEntity.hpp"
 #include "SampleAssets.hpp"
+#include "SampleFont.hpp"
 #include <Animation/AnimationSystem.hpp>
 #include <Animation/Animator.hpp>
 #include <App/App.hpp>
 #include <CommandLine/CommandLine.hpp>
 #include <App/QualityPresets.hpp>
-#include <FileSystem/Paths.hpp>
 #include <GitHub/GitHub.hpp>
 #include <RemoteAsset/AsyncAssetFetcher.hpp>
 #include <RemoteAsset/DiskCache.hpp>
 #include <RemoteAsset/URLResolver.hpp>
 #include <UI/GUI.hpp>
 #include <UI/HostUI.hpp>
-#ifdef ZHLN_HAS_FONTS
-#include <Fonts/Fonts.hpp>
-#endif
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAssetFileProvider.hpp>
 #include <Zahlen/COM/IAssetLibrary.hpp>
@@ -1309,21 +1306,6 @@ struct RemoteGLBLayer {
         filesRef                        = engine.Services()->Query<ZHLN::IAssetFileProvider>();
         ZHLN::IAssetFileProvider* files = filesRef.Get();
 
-#if defined(ZHLN_HAS_FONTS)
-        // Mount dev-tree vendored fonts under "fonts/" if not already present in the VFS.
-        if (!files->VirtualFileExists(ZHLN::Fonts::kVendoredFontVirtualPath)) {
-            if (const auto found = ZHLN::FS::Paths::FindDataFile(ZHLN::Fonts::kVendoredFontDataRelPath)) {
-                const std::string fontsDir = found->parent_path().parent_path().string();
-                (void) files->MountDirectory(std::string_view(fontsDir), "fonts", false);
-            }
-        }
-        if (auto fontID = ZHLN::Fonts::LoadBakedFont(*files, ZHLN::Fonts::VendoredDefaultFontSource()); !fontID) {
-            ZHLN::LoggerView {engine.Logger()}.Warn("Font asset failed to load ({}), using embedded default.", fontID.error());
-        } else {
-            ZHLN::GUI::SetDefaultBakedFont(std::move(*fontID));
-        }
-#endif
-
         SampleState& st   = state;
         st.rayTraced      = config.rayTraced;
         st.assetUrl       = config.url;
@@ -1369,11 +1351,7 @@ struct RemoteGLBLayer {
         st.fetchStartedAt = wallClock.WallTimeSinceStart();
 
         st.hostUI = std::make_unique<ZHLN::HostUI>(engine);
-#if defined(ZHLN_HAS_FONTS)
-        if (auto fontAsset = ZHLN::Fonts::LoadBakedFont(*files, ZHLN::Fonts::VendoredDefaultFontSource())) {
-            st.hostUI->SetBakedFont(std::move(*fontAsset));
-        }
-#endif
+        ZHLN::Samples::LoadVendoredFont(*files, *st.hostUI, engine.Logger());
     }
 
     void Tick(ZHLN::IEngine& engine, float dt) {
