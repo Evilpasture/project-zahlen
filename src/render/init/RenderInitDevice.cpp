@@ -27,7 +27,6 @@ auto GetPlatformInstanceExtensions(const PresentationTarget& target) noexcept ->
 
     return std::move(builder)
         .Debug(true)
-        .OptionalIf("VK_KHR_portability_enumeration", isMac)
         .OptionalIf(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME, !target.IsHeadless())
         .Build()
         .transform_error([](auto err) -> ErrorCode { return err; });
@@ -38,7 +37,6 @@ auto ConfigureDevice(VkPhysicalDevice physical, bool present, ValidationMode val
 
     auto configurator = Vk::DeviceConfigurator<>(physical);
     return std::move(configurator).OptionalPresentation(present)
-        .OptionalExtension("VK_KHR_portability_subset", isMac)
         .Require<VkPhysicalDeviceVulkan11Features>([](auto& f) {
             f.multiview                          = VK_TRUE;
             f.storageBuffer16BitAccess           = VK_TRUE;

@@ -289,10 +289,6 @@ auto Instance::Create(
         .ppEnabledExtensionNames = enabled_extensions.empty() ? nullptr : enabled_extensions.data(),
     };
 
-#if defined(__APPLE__)
-    create_info.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
-#endif
-
     VkInstance handle = VK_NULL_HANDLE;
     if (const auto res = vkCreateInstance(&create_info, nullptr, &handle); res != VK_SUCCESS) {
         return std::unexpected(InstanceError::CreationFailed);
