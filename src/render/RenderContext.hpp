@@ -79,7 +79,7 @@ struct EnvironmentRadianceDesc {
 // else. KernelSession builds this from EngineConfig the same way it builds
 // AudioConfig, so no render TU can reach the engine's window, physics, logging
 // or frame-pacing knobs -- while EngineConfig, COM::RenderConfig and every
-// ConfigCli flag keep their shape.
+// CLI::Parser flag keep their shape.
 struct RendererConfig {
     // Driver-visible instance metadata (VkApplicationInfo).
     String64 appName {"Zahlen Engine"};

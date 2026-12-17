@@ -1925,52 +1925,52 @@ inline auto ParseRunnerOptions(int argc, char** argv) -> RunnerOptions {
     }
 
     const std::array workerFlags = {
-        ZHLN::CliFlag {
+        ZHLN::CLI::Flag {
             .key         = "--ztest-list",
             .description = "Emit machine-readable test discovery records for ztest",
-            .action      = [&](std::string_view) -> std::expected<void, ZHLN::CommandLineError> {
+            .action      = [&](std::string_view) -> std::expected<void, ZHLN::CLI::Error> {
                 opts.ztestList = true;
                 return {};
             },
         },
-        ZHLN::CliFlag {
+        ZHLN::CLI::Flag {
             .key         = "--collect-only",
             .description = "List matching file::test entries without executing",
-            .action      = [&](std::string_view) -> std::expected<void, ZHLN::CommandLineError> {
+            .action      = [&](std::string_view) -> std::expected<void, ZHLN::CLI::Error> {
                 opts.collectOnly = true;
                 return {};
             },
         },
-        ZHLN::CliFlag {
+        ZHLN::CLI::Flag {
             .key         = "--ztest-worker",
             .description = "Emit structured @@ZTEST execution events for ztest",
-            .action      = [&](std::string_view) -> std::expected<void, ZHLN::CommandLineError> {
+            .action      = [&](std::string_view) -> std::expected<void, ZHLN::CLI::Error> {
                 opts.workerMode = true;
                 return {};
             },
         },
-        ZHLN::CliFlag {
+        ZHLN::CLI::Flag {
             .key         = "--stream-logs",
             .shortKey    = "-v",
             .description = "Stream engine logs live during test execution",
-            .action      = [&](std::string_view) -> std::expected<void, ZHLN::CommandLineError> {
+            .action      = [&](std::string_view) -> std::expected<void, ZHLN::CLI::Error> {
                 opts.verbose = true;
                 return {};
             },
         },
-        ZHLN::CliFlag {
+        ZHLN::CLI::Flag {
             .key         = "--verbose",
             .description = "Alias for -v / --stream-logs",
-            .action      = [&](std::string_view) -> std::expected<void, ZHLN::CommandLineError> {
+            .action      = [&](std::string_view) -> std::expected<void, ZHLN::CLI::Error> {
                 opts.verbose = true;
                 return {};
             },
         },
-        ZHLN::CliFlag {
+        ZHLN::CLI::Flag {
             .key         = "--quiet",
             .shortKey    = "-q",
             .description = "Silence engine console logs during worker execution",
-            .action      = [&](std::string_view) -> std::expected<void, ZHLN::CommandLineError> {
+            .action      = [&](std::string_view) -> std::expected<void, ZHLN::CLI::Error> {
                 // Quiet means "nothing on the console", not "capture less":
                 // the installed capture hub (when any) has no console sink,
                 // and the per-case buffer and telemetry counters keep
@@ -1979,109 +1979,109 @@ inline auto ParseRunnerOptions(int argc, char** argv) -> RunnerOptions {
                 return {};
             },
         },
-        ZHLN::CliFlag {
+        ZHLN::CLI::Flag {
             .key         = "--strict-quarantine",
             .description = "Treat quarantined failures as hard failures",
-            .action      = [&](std::string_view) -> std::expected<void, ZHLN::CommandLineError> {
+            .action      = [&](std::string_view) -> std::expected<void, ZHLN::CLI::Error> {
                 opts.strictQuarantine = true;
                 return {};
             },
         },
-        ZHLN::CliFlag {
+        ZHLN::CLI::Flag {
             .key         = "--exitfirst",
             .shortKey    = "-x",
             .description = "Stop immediately after the first failure",
-            .action      = [&](std::string_view) -> std::expected<void, ZHLN::CommandLineError> {
+            .action      = [&](std::string_view) -> std::expected<void, ZHLN::CLI::Error> {
                 opts.maxFail = 1;
                 return {};
             },
         },
-        ZHLN::CliFlag {
+        ZHLN::CLI::Flag {
             .key         = "--filter",
             .shortKey    = "-k",
             .placeholder = "<expr>",
             .description = "Boolean substring filter expression (and / or / not)",
-            .action      = [&](std::string_view v) -> std::expected<void, ZHLN::CommandLineError> {
+            .action      = [&](std::string_view v) -> std::expected<void, ZHLN::CLI::Error> {
                 opts.keywordExpr = std::string {v};
                 return {};
             },
         },
-        ZHLN::CliFlag {
+        ZHLN::CLI::Flag {
             .key         = "--mark",
             .shortKey    = "-m",
             .placeholder = "<expr>",
             .description = "Boolean mark/tag filter expression (and / or / not)",
-            .action      = [&](std::string_view v) -> std::expected<void, ZHLN::CommandLineError> {
+            .action      = [&](std::string_view v) -> std::expected<void, ZHLN::CLI::Error> {
                 opts.markExpr = std::string {v};
                 return {};
             },
         },
-        ZHLN::CliFlag {
+        ZHLN::CLI::Flag {
             .key         = "--target-name",
             .placeholder = "<name>",
             .description = "Logical target name passed by ztest",
-            .action      = [&](std::string_view v) -> std::expected<void, ZHLN::CommandLineError> {
+            .action      = [&](std::string_view v) -> std::expected<void, ZHLN::CLI::Error> {
                 opts.targetName = std::string {v};
                 return {};
             },
         },
-        ZHLN::CliFlag {
+        ZHLN::CLI::Flag {
             .key         = "--target-tags",
             .placeholder = "<csv>",
             .description = "Comma-separated target tags passed by ztest",
-            .action      = [&](std::string_view v) -> std::expected<void, ZHLN::CommandLineError> {
+            .action      = [&](std::string_view v) -> std::expected<void, ZHLN::CLI::Error> {
                 SplitCsvTags(v, opts.targetTags);
                 return {};
             },
         },
-        ZHLN::CliFlag {
+        ZHLN::CLI::Flag {
             .key         = "--file",
             .placeholder = "<relFile>",
             .description = "Restrict execution/collection to source file(s)",
-            .action      = [&](std::string_view v) -> std::expected<void, ZHLN::CommandLineError> {
+            .action      = [&](std::string_view v) -> std::expected<void, ZHLN::CLI::Error> {
                 if (!v.empty()) {
                     opts.sourceFiles.emplace_back(v);
                 }
                 return {};
             },
         },
-        ZHLN::CliFlag {
+        ZHLN::CLI::Flag {
             .key         = "--exact",
             .placeholder = "<nodeId>",
             .description = "Run exact test case node ID(s) (repeatable)",
-            .action      = [&](std::string_view v) -> std::expected<void, ZHLN::CommandLineError> {
+            .action      = [&](std::string_view v) -> std::expected<void, ZHLN::CLI::Error> {
                 if (!v.empty()) {
                     opts.exactCases.emplace_back(v);
                 }
                 return {};
             },
         },
-        ZHLN::CliFlag {
+        ZHLN::CLI::Flag {
             .key         = "--no-wait-idle",
             .description = "Skip ZHLN::Test::WaitIdle cases (they run in their own shard)",
-            .action      = [&](std::string_view) -> std::expected<void, ZHLN::CommandLineError> {
+            .action      = [&](std::string_view) -> std::expected<void, ZHLN::CLI::Error> {
                 opts.skipWaitIdle = true;
                 return {};
             },
         },
-        ZHLN::CliFlag {
+        ZHLN::CLI::Flag {
             .key         = "--skip-until",
             .placeholder = "<nodeId>",
             .description = "Skip cases through <nodeId> and resume after",
-            .action      = [&](std::string_view v) -> std::expected<void, ZHLN::CommandLineError> {
+            .action      = [&](std::string_view v) -> std::expected<void, ZHLN::CLI::Error> {
                 opts.skipUntilCase = std::string {v};
                 return {};
             },
         },
-        ZHLN::CliFlag {
+        ZHLN::CLI::Flag {
             .key         = "--maxfail",
             .placeholder = "<N>",
             .description = "Stop after N hard failures",
-            .action      = [&](std::string_view v) -> std::expected<void, ZHLN::CommandLineError> {
+            .action      = [&](std::string_view v) -> std::expected<void, ZHLN::CLI::Error> {
                 uint32_t             parsed = 0;
                 const auto [ptr, ec]        = std::from_chars(v.data(), v.data() + v.size(), parsed);
                 if (ec != std::errc {} || ptr != v.data() + v.size() || parsed == 0) {
-                    return std::unexpected(ZHLN::CommandLineError::InvalidValue);
+                    return std::unexpected(ZHLN::CLI::Error::InvalidValue);
                 }
                 opts.maxFail = parsed;
                 return {};
@@ -2089,10 +2089,10 @@ inline auto ParseRunnerOptions(int argc, char** argv) -> RunnerOptions {
         },
     };
 
-    const auto parsed = ZHLN::ParseCli(
+    const auto parsed = ZHLN::CLI::Parse(
         std::span<char* const>(normalizedPtrs.data(), normalizedPtrs.size()),
         workerFlags,
-        ZHLN::CliParseConfig {
+        ZHLN::CLI::ParseConfig {
             .programTitle   = "Zahlen Test Worker",
             .usageSuffix    = "[options] [source_file ...]",
             .primaryHeading = "Test Worker Options",
@@ -2102,12 +2102,12 @@ inline auto ParseRunnerOptions(int argc, char** argv) -> RunnerOptions {
         // The tokenizer reports a value and prints no error line, so the worker
         // says what it was given: the verdict, and the token it choked on.
         // std::println, not ZHLN::Println: the latter's type-erased formatter only
-        // knows primitives and strings, and would print "?" for a CliFailure.
+        // knows primitives and strings, and would print "?" for a CLI::Failure.
         std::println(stderr, "Error: {}", parsed.error());
         opts.parseFailed = true;
         return opts;
     }
-    const ZHLN::CliParseResult& cmdRes = *parsed;
+    const ZHLN::CLI::ParseResult& cmdRes = *parsed;
     if (cmdRes.helpRequested || cmdRes.versionRequested) {
         opts.showHelp = true;
     }

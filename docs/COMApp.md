@@ -28,7 +28,7 @@ unit calls: `<Zahlen/COM/IGraphicsDevice.hpp>`, `<Zahlen/COM/IEntities.hpp>`,
 ## Built-in CLI Flags
 
 `App::Run(argv)` and `App::Main(argc, argv)` bind every scalar field of
-`EngineConfig` (plus any `.WithConfig(cfg)` or `.AddFlag(...)` bindings) and
+`EngineConfig` (plus any `.WithConfig(cfg)` or `.CLI().Add(...)` bindings) and
 provide:
 
 - `--help` / `-h`, `--version`, `--print-graph [none|fxaa|smaa]`, `--debug-attach`

@@ -52,7 +52,7 @@ namespace Lua {
 
 // --- Field annotations -----------------------------------------------------
 // C++26 field annotations. The underlying C++ type is untouched for
-// ConfigCli/TOML/JSON; only the Lua bridge interprets these tags.
+// CLI::Parser/TOML/JSON; only the Lua bridge interprets these tags.
 //
 // Declared before any marshalling template because three separate walks read
 // them: TemplatedDetail::PushValue (nested reflected members),

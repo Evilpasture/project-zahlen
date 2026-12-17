@@ -10,6 +10,7 @@
 #include <App/App.hpp>
 #include <Camera/TargetCamera.hpp>
 #include <CharacterController/CharacterController.hpp>
+#include <CommandLine/CommandLine.hpp>
 #include <FileSystem/Paths.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAssetFileProvider.hpp>
@@ -679,7 +680,7 @@ struct ProceduralSampleLayer {
 
 auto main(int argc, char* argv[]) -> int {
     ZHLN::Samples::ProceduralRigConfig rigConfig {};
-    ZHLN::LoadEnv(rigConfig);
+    ZHLN::CLI::LoadEnv(rigConfig);
     ZHLN::Clock simClock {};
     ZHLN::App   app(ZHLN::EngineConfig {
         .physics = {.maxBodies = 2048, .maxBodyPairs = 4096, .maxContactConstraints = 4096},

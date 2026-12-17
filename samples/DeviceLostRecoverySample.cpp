@@ -5,7 +5,7 @@
 
 #include "PrimitiveEntity.hpp"
 #include <App/App.hpp>
-#include <App/ConfigCli.hpp>
+#include <CommandLine/CommandLine.hpp>
 #include <Signal/SignalManager.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IEngine.hpp>
@@ -63,7 +63,7 @@ inline const FVec4     kSkyGround {0.20f, 0.28f, 0.20f, 1.0f};
 struct DeviceLostConfig {
     uint32_t provokeFrame ZHLN_ANNOTATION(
         ZHLN::Description<"Trigger RecreateGraphicsDevice once on this frame (0 disables)"> {},
-        = ZHLN::CliEnv<"ZHLN_PROVOKE_DEVICE_LOST_FRAME"> {}
+        = ZHLN::CLI::Env<"ZHLN_PROVOKE_DEVICE_LOST_FRAME"> {}
     ) = 0;
 };
 

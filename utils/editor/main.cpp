@@ -12,7 +12,7 @@
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/IWindowHost.hpp>
-#include <App/ConfigCli.hpp>
+#include <CommandLine/CommandLine.hpp>
 #include <Zahlen/Core/Reflection/EnumFormat.hpp>
 #include <App/HostAssets.hpp>
 #include <App/HostRunner.hpp>
@@ -116,34 +116,34 @@ int main(int argc, char** argv) {
     uint32_t              frames     = 0;
     bool                  rasterOnly = false;
     const std::array      flags {
-        CliFlag {
+        CLI::Flag {
             .key         = "--scene",
             .placeholder = "<file.toml|file.lua>",
             .description = "Open a scene document",
-            .action      = [&](std::string_view value) -> std::expected<void, CommandLineError> {
+            .action      = [&](std::string_view value) -> std::expected<void, CLI::Error> {
                 if (value.empty())
-                    return std::unexpected(CommandLineError::MissingValue);
+                    return std::unexpected(CLI::Error::MissingValue);
                 scenePath = value;
                 return {};
             }
         },
-        CliFlag {
+        CLI::Flag {
             .key         = "--frames",
             .placeholder = "<count>",
             .description = "Close after a bounded number of rendered frames",
-            .action      = [&](std::string_view value) -> std::expected<void, CommandLineError> {
+            .action      = [&](std::string_view value) -> std::expected<void, CLI::Error> {
                 uint32_t parsed   = 0;
                 auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), parsed);
                 if (error != std::errc {} || end != value.data() + value.size() || !parsed)
-                    return std::unexpected(CommandLineError::MissingValue);
+                    return std::unexpected(CLI::Error::MissingValue);
                 frames = parsed;
                 return {};
             }
         },
-        CliFlag {
+        CLI::Flag {
             .key         = "--raster-only",
             .description = "Do not build ray tracing acceleration structures",
-            .action      = [&](std::string_view) -> std::expected<void, CommandLineError> {
+            .action      = [&](std::string_view) -> std::expected<void, CLI::Error> {
                 rasterOnly = true;
                 return {};
             }

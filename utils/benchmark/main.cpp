@@ -82,12 +82,12 @@ inline constexpr uint64_t kBenchmarkTicks    = 5000;
 
 auto main(int argc, char* argv[]) -> int {
     constexpr std::array docs = {
-        ZHLN::CliEnvDoc {"ZHLN_BENCH_ENTITIES", "2000", "Number of entities in the benchmark world"},
-        ZHLN::CliEnvDoc {"ZHLN_BENCH_TICKS", "5000", "Number of fixed-step updates to measure"},
+        ZHLN::CLI::EnvDoc {"ZHLN_BENCH_ENTITIES", "2000", "Number of entities in the benchmark world"},
+        ZHLN::CLI::EnvDoc {"ZHLN_BENCH_TICKS", "5000", "Number of fixed-step updates to measure"},
     };
-    const auto parsed = ZHLN::ParseCli(
+    const auto parsed = ZHLN::CLI::Parse(
         std::span(argv, static_cast<size_t>(argc)), {},
-        ZHLN::CliParseConfig {.programTitle = "Zahlen Logic Benchmark", .environmentDocs = docs}
+        ZHLN::CLI::ParseConfig {.programTitle = "Zahlen Logic Benchmark", .environmentDocs = docs}
     );
     if (!parsed) {
         // The tokenizer reports a value and prints no error line, so this tool says

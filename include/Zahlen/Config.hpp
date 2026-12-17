@@ -179,7 +179,7 @@ struct EngineConfig {
     bool           vsync          = true;
     bool           fullscreen     = false;
     ValidationMode   validationMode   = ValidationMode::On;
-    // Reflected by ConfigCli as `--device-lost-policy <Recover|Terminate>`
+    // Reflected by CLI::Parser as `--device-lost-policy <Recover|Terminate>`
     // using exact enumerator casing, matching `validationMode` and `logLevel`.
     DeviceLostPolicy deviceLostPolicy = DeviceLostPolicy::Recover;
     bool             headless         = false;
@@ -204,7 +204,7 @@ struct EngineConfig {
     // initialPipelineBinaryData above.
     // Seeds EngineImpl::maxFramesPerSecond at creation and is never read
     // again -- the loop asks the engine, not this struct. The field name is
-    // the CLI contract: ConfigCli derives --fps-limit from it by reflection.
+    // the CLI contract: CLI::Parser derives --fps-limit from it by reflection.
     uint32_t fpsLimit = 0;
     LogLevel logLevel = LogLevel::Moderate;
 };

@@ -15,6 +15,7 @@
 #include <FallbackScene/FallbackScene.hpp>
 #include <UI/HostUI.hpp>
 #include <App/App.hpp>
+#include <CommandLine/CommandLine.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/Log.hpp>
 #include <App/QualityPresets.hpp>
@@ -186,47 +187,47 @@ struct DiagnosticHost {
 int main(int argc, char* argv[]) {
     HostLaunchConfig launch;
     const std::array handlers = {
-        ZHLN::CliFlag {
+        ZHLN::CLI::Flag {
             .key         = "--console-command",
             .placeholder = "<command>",
             .description = "Execute a COM debugger command after scene creation (repeatable)",
-            .action      = [&](std::string_view command) -> std::expected<void, ZHLN::CommandLineError> {
+            .action      = [&](std::string_view command) -> std::expected<void, ZHLN::CLI::Error> {
                 if (command.empty())
-                    return std::unexpected(ZHLN::CommandLineError::MissingValue);
+                    return std::unexpected(ZHLN::CLI::Error::MissingValue);
                 launch.consoleCommands.emplace_back(command);
                 return {};
             }
         },
-        ZHLN::CliFlag {
+        ZHLN::CLI::Flag {
             .key         = "--scene",
             .placeholder = "<file.toml|file.lua>",
             .description = "Instantiate a prepared TOML or Lua scene recipe on boot",
-            .action      = [&](std::string_view value) -> std::expected<void, ZHLN::CommandLineError> {
+            .action      = [&](std::string_view value) -> std::expected<void, ZHLN::CLI::Error> {
                 if (value.empty())
-                    return std::unexpected(ZHLN::CommandLineError::MissingValue);
+                    return std::unexpected(ZHLN::CLI::Error::MissingValue);
                 launch.scenePath = value;
                 return {};
             }
         },
-        ZHLN::CliFlag {
+        ZHLN::CLI::Flag {
             .key         = "--terrain-demo",
             .description = "Run the COM snow terrain / heightfield / combat host demo",
-            .action      = [&](std::string_view) -> std::expected<void, ZHLN::CommandLineError> {
+            .action      = [&](std::string_view) -> std::expected<void, ZHLN::CLI::Error> {
                 launch.terrainDemo = true;
                 return {};
             }
         },
-        ZHLN::CliFlag {
+        ZHLN::CLI::Flag {
             .key         = "--raster-only",
             .description = "Explicitly skip BLAS construction for scene geometry",
-            .action      = [&](std::string_view) -> std::expected<void, ZHLN::CommandLineError> {
+            .action      = [&](std::string_view) -> std::expected<void, ZHLN::CLI::Error> {
                 launch.rasterOnly = true;
                 return {};
             }
         },
     };
     auto app = ZHLN::App(ZHLN::EngineConfig {.appName = "Zahlen Scene Host"});
-    app.WithCliOptions(handlers);
+    app.CLI().Extend(handlers);
 
     app.AddLayer(DiagnosticHost {.launch = &launch, .importers = app.Importers()});
     return app.Main(argc, argv);

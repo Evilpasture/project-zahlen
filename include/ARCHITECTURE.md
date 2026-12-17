@@ -69,10 +69,12 @@ Zahlen is data-oriented, which is a statement about how data is laid out and acc
 ## 1.2 Core and Optional-Layer Boundaries
 
 `src/`, `include/`, and the existing top-level `modules/` directory
-form the **Core Engine**. The public `app/include/App/{App,AppOutcome,ConfigCli,HostRunner}.hpp`
+form the **Core Engine**. The public `app/include/App/{App,AppOutcome,HostRunner}.hpp`
 headers are owned and published by `zahlen_application` / `zahlen_host_runner`,
-not `zahlen_engine`; their `#include <Zahlen/...>` spellings stay the same.
-Only the host-facing `ConfigCli.hpp` and `App.hpp` consume CLI bindings. The `modules/` directory
+not `zahlen_engine`; their `#include <App/...>` spellings are host-layer.
+Generic reflected CLI/env binding (`ZHLN::CLI::Parser`, `ZHLN::CLI::LoadEnv`)
+lives in `extensions/CommandLine` (`zahlen_command_line`), independent of `App`
+and `EngineConfig`. The `modules/` directory
 is reserved for the engine's C++ module interfaces; it is not a catch-all for
 additional subsystems. Optional code is organized by architectural role instead:
 
@@ -99,7 +101,7 @@ not in the reusable Zahlen wire-protocol extension.
 > gameplay and the application host may consume Core; code under `src/`,
 > `include/`, or `modules/` must never include, import, or link an outer-layer
 > target. Core may not include the app-owned public headers
-> `<Zahlen/{App,AppOutcome,ConfigCli,HostRunner}.hpp>`.
+> `<App/{App,AppOutcome,HostRunner}.hpp>`.
 
 `configure/check_core_layer_boundary.py` enforces the source/header half of this
 rule during CMake configuration. `configure/check_core_purity.py` enforces the
@@ -111,7 +113,7 @@ a spelled path and a short include such as `#include <App/App.hpp>` or
 Only `zahlen_application` and `zahlen_host_runner` publish `app/include/` to
 their consumers; Core targets never receive that include root. Thus a Core
 source including `<App/App.hpp>` also fails at compilation, independently of
-the Python check. `ConfigCli.hpp` can consume the generic CLI contract because the application
+the Python check. `HostRunner.hpp` and `App.hpp` consume `ZHLN::CLI` because the application
 and host-runner targets link `zahlen_command_line`; Core does not link app/. CMake
 links remain explicit: the composition roots in `app/`, samples, tests, and
 host tools may select the targets they use, while Core targets must not depend
@@ -500,8 +502,7 @@ case-insensitive filesystem.
 An application links `app/` and may therefore use `<App/Zahlen.hpp>`
 (`app/include/App/Zahlen.hpp`), which pulls the engine surface an
 application actually compiles against together with the host headers
-(`App.hpp`, `HostRunner.hpp`, `KernelApp.hpp`, `ConfigCli.hpp`,
-`AppOutcome.hpp`). This umbrella belongs to the application layer and is not visible to Core
+(`App.hpp`, `HostRunner.hpp`, `AppOutcome.hpp`). This umbrella belongs to the application layer and is not visible to Core
 targets; the engine has no engine-wide header.
 
 ---
@@ -585,7 +586,7 @@ Exit: layers.Stop (reverse registration order) → Engine destroyed
 
 1. **Input & OS Events**: `Application` calls `Engine::ProcessEvents` before layers/gameplay. `Kernel::ProcessEvents` detects a changed primary framebuffer extent and notifies the renderer; Engine consumes the WindowInputReceiver's `InputContext::ConsumePendingResize` notification during the same pump (including headless/TTY synthetic sizes). Neither `Application::RunConfigured` nor the low-level `Engine::Run` skips a gameplay frame for resize.
 2. **Compiled gameplay**: `App().Run(callback)` owns the per-frame game update; `App().Install(...)` performs host capability setup after factory initialization; native Module installation is not a COM host operation. `App().AddLayer(...)` owns heterogeneously typed Start/Tick/UI/Stop layers (including UI-only, Stop-only and move-only ones) using a one-time state allocation and four plain function pointers, no virtual call per frame. Start runs after the scene, Tick runs before the optional `Run(callback)`, and UI runs explicitly in the host before `IEngine::Tick`; these phases follow registration order. Stop runs once in reverse registration order while Engine resources still exist, whether the loop closes normally or a frame fails; CLI early exits and failed initialization do not start/stop layers. `Engine::Run` remains a low-level Core entry for bespoke hosts with their own composition and event poller.
-   `Application::Run(std::span<char* const> args, callback)` reflects its `EngineConfig` and combines it with optional `.WithConfig(gameLaunch)`, `.AddCliOption(...)` and `.WithCliOptions(...)` bindings; the `Run(argc, argv, callback)` adapter checks C arguments first. `ConfigCli` owns generated flag keys, aliases and enum choices across copies, while config targets and custom handler captures are borrowed through the synchronous parse. It walks nested aggregates with prefixed keys (e.g. `physics.maxBodies` -> `--physics-max-bodies`); the non-owning pipeline binary span is intentionally C++-only. Duplicate engine/game/custom keys are rejected, never shadowed or mirrored. The independent `zahlen_command_line` library only tokenizes, dispatches, and handles help/version. Host-owned `ParseEngineConfig` handles graph/debugger commands and environmental defaults without adding process state to EngineConfig.
+   `Application::Run(std::span<char* const> args, callback)` reflects its `EngineConfig` and combines it with optional `.WithConfig(gameLaunch)` and `.CLI().Add(...)` / `.CLI().Extend(...)` bindings; the `Run(argc, argv, callback)` adapter checks C arguments first. `ZHLN::CLI::Parser` (in `extensions/CommandLine`, target `zahlen_command_line`) owns tokenization, help/version printing, `ZHLN::CLI::LoadEnv`, and reflection-based struct binding (including `std::optional`, repeatable `std::vector`, and nested aggregates with prefixed keys such as `physics.maxBodies` -> `--physics-max-bodies`), keeping generated flag keys, aliases, and enum choices across copies while borrowing bound targets through the synchronous parse. Duplicate engine/game/custom keys are rejected, never shadowed or mirrored. Non-`App` tools can link `zahlen_command_line` directly without pulling in `App` or `EngineConfig`. Host-owned `ParseEngineConfig` (declared in `<App/HostRunner.hpp>`) adapts `EngineConfig`, graph/debugger commands, and environment defaults (`ZHLN_VALIDATION`, `ZHLN_HEADLESS`) without adding process state to `EngineConfig`.
    The COM factory internally publishes a **copy of the effective EngineConfig** for native engine systems; Application has no service-container access. Systems may resolve `ECS::Res<EngineConfig>` from `ExtensionServices`. This service exists on CLI and no-CLI runs; neither argv nor CLI handlers enter Engine services. There is no KernelApp implementation in the current tree; older references to that runner are historical.
    `Application::Run` return `AppRunResult = std::expected<AppExitReason, AppError>` rather than an OS exit integer. CLI help/version/graph requests and normal host closure are distinct `AppExitReason` values; a rejected command line arrives as `AppError::InvalidArguments` (the parser itself already printed the reason only it knows) and a scene/tick failure as `AppError::PreparationFailed` / `AppError::FrameTickFailed`. `AppError` names no engine-internal code, because none is in the SDK. `app/exec/main.cpp` and `app/exec/UIEditor.cpp` map success/failure to process status **only inside main**; tests inspect typed outcomes. This does not make process-wide `ProcessScope` state safe for uncoordinated concurrent runners.
 3. **Physics Simulation Step**: The frame-plan physics step runs fixed 60 Hz (`1/60s`) substeps. Each substep invokes the character pre-hook, runs typed `PhysicsSystem::CommitImpulses` and plays its private command buffer, steps Jolt, then invokes the character post-hook. Impulse removals are visible to the next substep without flushing the main frame command buffer. Character grounded state and velocity are written to `CharacterMotorStateComponent`; gameplay policy reads that authoritative state directly.

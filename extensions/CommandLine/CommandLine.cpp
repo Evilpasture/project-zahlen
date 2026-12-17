@@ -36,14 +36,14 @@
 #define ZHLN_LINKER_NAME "unknown"
 #endif
 
-namespace ZHLN {
+namespace ZHLN::CLI {
 namespace {
 
-constexpr auto MatchesFlag(const CliFlag& flag, std::string_view key) noexcept -> bool {
+constexpr auto MatchesFlag(const Flag& flag, std::string_view key) noexcept -> bool {
     return flag.key == key || (!flag.shortKey.empty() && flag.shortKey == key);
 }
 
-void PrintFlagRow(const CLI::FlagDoc& flag) {
+void PrintFlagRow(const FlagDoc& flag) {
     const size_t shortPart = flag.shortKey.empty() ? 0 : (flag.shortKey.size() + 2);
     const size_t placePart = flag.placeholder.empty() ? 0 : (1 + flag.placeholder.size());
     const size_t rawLen    = shortPart + flag.key.size() + placePart;
@@ -68,12 +68,12 @@ void PrintFlagRow(const CLI::FlagDoc& flag) {
     std::println("{}", line);
 }
 
-auto ToFlagDescs(std::span<const CliFlag> flags, bool includeHelp, bool includeVersion) -> std::vector<CLI::FlagDoc> {
-    std::vector<CLI::FlagDoc> descs;
+auto ToFlagDescs(std::span<const Flag> flags, bool includeHelp, bool includeVersion) -> std::vector<FlagDoc> {
+    std::vector<FlagDoc> descs;
     descs.reserve(flags.size() + 2);
     if (includeHelp) {
         descs.push_back(
-            CLI::FlagDoc {
+            FlagDoc {
                 .key         = "--help",
                 .shortKey    = "-h",
                 .placeholder = "",
@@ -83,7 +83,7 @@ auto ToFlagDescs(std::span<const CliFlag> flags, bool includeHelp, bool includeV
     }
     if (includeVersion) {
         descs.push_back(
-            CLI::FlagDoc {
+            FlagDoc {
                 .key         = "--version",
                 .shortKey    = "",
                 .placeholder = "",
@@ -93,7 +93,7 @@ auto ToFlagDescs(std::span<const CliFlag> flags, bool includeHelp, bool includeV
     }
     for (const auto& flag: flags) {
         descs.push_back(
-            CLI::FlagDoc {
+            FlagDoc {
                 .key         = flag.key,
                 .shortKey    = flag.shortKey,
                 .placeholder = flag.placeholder,
@@ -106,8 +106,8 @@ auto ToFlagDescs(std::span<const CliFlag> flags, bool includeHelp, bool includeV
 
 } // namespace
 
-auto TokenizeCliArgs(std::span<char* const> args) -> std::vector<CliToken> {
-    std::vector<CliToken> tokens;
+auto Tokenize(std::span<char* const> args) -> std::vector<Token> {
+    std::vector<Token> tokens;
     for (size_t i = 1; i < args.size(); ++i) {
         if (args[i] == nullptr) {
             continue;
@@ -164,11 +164,11 @@ void PrintBuildVersion(std::string_view programTitle) {
     std::println("There is {}NO WARRANTY{}, to the extent permitted by law.\n", Color::BYellow, Color::Reset);
 }
 
-void PrintCliHelp(
-    std::string_view             exeName,
-    std::span<const CLI::FlagDoc> primaryFlags,
-    std::span<const CLI::FlagDoc> secondaryFlags,
-    const CliParseConfig         config
+void PrintHelp(
+    std::string_view          exeName,
+    std::span<const FlagDoc>  primaryFlags,
+    std::span<const FlagDoc>  secondaryFlags,
+    const ParseConfig         config
 ) {
     std::println(
         "\n{}Usage:{} {}{}{} {}{}{}\n", Color::BCyan, Color::Reset, Color::BYellow, exeName, Color::Reset, Color::Gray, config.usageSuffix, Color::Reset
@@ -201,19 +201,19 @@ void PrintCliHelp(
     std::println("");
 }
 
-auto ParseCli(std::span<char* const> args, std::span<const CliFlag> flags, const CliParseConfig& config)
-    -> std::expected<CliParseResult, CliFailure> {
-    CliParseResult              result {.args = args};
-    const std::string_view      exeName = ExtractExecutableName(args, "zahlen");
-    const std::vector<CliToken> tokens  = TokenizeCliArgs(args);
+auto Parse(std::span<char* const> args, std::span<const Flag> flags, const ParseConfig& config)
+    -> std::expected<ParseResult, Failure> {
+    ParseResult              result {.args = args};
+    const std::string_view   exeName = ExtractExecutableName(args, "zahlen");
+    const std::vector<Token> tokens  = Tokenize(args);
 
-    const bool userDefinesHelp    = std::ranges::any_of(flags, [](const CliFlag& f) { return MatchesFlag(f, "--help") || MatchesFlag(f, "-h"); });
-    const bool userDefinesVersion = std::ranges::any_of(flags, [](const CliFlag& f) { return MatchesFlag(f, "--version"); });
+    const bool userDefinesHelp    = std::ranges::any_of(flags, [](const Flag& f) { return MatchesFlag(f, "--help") || MatchesFlag(f, "-h"); });
+    const bool userDefinesVersion = std::ranges::any_of(flags, [](const Flag& f) { return MatchesFlag(f, "--version"); });
 
     for (const auto& tok: tokens) {
         if (config.addHelpFlag && !userDefinesHelp && (tok.key == "--help" || tok.key == "-h")) {
             const auto descs = ToFlagDescs(flags, true, config.addVersionFlag && !userDefinesVersion);
-            PrintCliHelp(exeName, descs, {}, config);
+            PrintHelp(exeName, descs, {}, config);
             result.helpRequested = true;
             continue;
         }
@@ -223,26 +223,26 @@ auto ParseCli(std::span<char* const> args, std::span<const CliFlag> flags, const
             continue;
         }
 
-        const auto it = std::ranges::find_if(flags, [&](const CliFlag& f) { return MatchesFlag(f, tok.key); });
+        const auto it = std::ranges::find_if(flags, [&](const Flag& f) { return MatchesFlag(f, tok.key); });
         if (it != flags.end()) {
             const auto step = it->action(tok.value);
             if (!step) {
                 // The flag refused what it was given; only the tokenizer knows
                 // which flag that was, so the token travels with the verdict.
-                return std::unexpected(CliFailure {.code = step.error(), .token = std::string(tok.key)});
+                return std::unexpected(Failure {.code = step.error(), .token = std::string(tok.key)});
             }
         } else {
             if (config.printHelpOnError) {
                 // The usage block is guidance, not the error: the caller holds the
                 // failure and prints the one line, so nothing is written here.
                 const auto descs = ToFlagDescs(flags, config.addHelpFlag && !userDefinesHelp, config.addVersionFlag && !userDefinesVersion);
-                PrintCliHelp(exeName, descs, {}, config);
+                PrintHelp(exeName, descs, {}, config);
             }
-            return std::unexpected(CliFailure {.code = CommandLineError::UnknownArgument, .token = std::string(tok.key)});
+            return std::unexpected(Failure {.code = Error::UnknownArgument, .token = std::string(tok.key)});
         }
     }
 
     return result;
 }
 
-} // namespace ZHLN
+} // namespace ZHLN::CLI

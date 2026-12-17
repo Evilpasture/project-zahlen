@@ -16,6 +16,7 @@
 //     per frame.
 
 #include <App/App.hpp>
+#include <CommandLine/CommandLine.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IAudioDevice.hpp>
 #include <Zahlen/ECS/PrimaryCamera.hpp>
@@ -69,7 +70,7 @@ struct SandboxInput {
 };
 
 struct GameLaunchConfig {
-    uint32_t cubes ZHLN_ANNOTATION(ZHLN::Description<"Initial physics boxes (0-64)"> {}, = ZHLN::CliRange<0, 64> {}, = ZHLN::CliShort<'c'> {}) = 5;
+    uint32_t cubes ZHLN_ANNOTATION(ZHLN::Description<"Initial physics boxes (0-64)"> {}, = ZHLN::CLI::Range<0, 64> {}, = ZHLN::CLI::Short<'c'> {}) = 5;
     uint32_t seed ZHLN_ANNOTATION(ZHLN::Description<"Jitter the initial box grid reproducibly (default: 0)"> {})                                 = 0;
 };
 

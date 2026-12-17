@@ -9,7 +9,6 @@
 #include <Animation/AnimationSystem.hpp>
 #include <Animation/Animator.hpp>
 #include <App/App.hpp>
-#include <App/ConfigCli.hpp>
 #include <Camera/TargetCamera.hpp>
 #include <FileSystem/Paths.hpp>
 #include <UI/GUI.hpp>

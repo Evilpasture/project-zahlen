@@ -3,10 +3,14 @@
 
 #pragma once
 
+#include <CommandLine/CommandLine.hpp>
+#include <Zahlen/Config.hpp>
 #include <Zahlen/Engine/Clock.hpp>
 #include <cstdint>
+#include <expected>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string_view>
 
 namespace ZHLN {
@@ -64,5 +68,20 @@ class FramePacer {
 // and engine. No-op when dialogs are unavailable or suppressed; callers must
 // still report the failure on stderr before invoking this function.
 void ShowFatalErrorDialog(std::string_view title, std::string_view message) noexcept;
+
+struct EngineCliResult {
+    bool helpRequested    = false;
+    bool versionRequested = false;
+    bool graphRequested   = false;
+};
+
+// Host-side `EngineConfig` binding for apps, Kernel tools, and bespoke samples.
+// Adds process commands (`--print-graph`, `--debug-attach`) and environment
+// defaults (`ZHLN_VALIDATION`, `ZHLN_HEADLESS`) on top of `CLI::Parser` so
+// `zahlen_command_line` stays independent of `EngineConfig`.
+[[nodiscard]] auto ParseEngineConfig(
+    std::span<char* const> args, EngineConfig& config, std::span<const CLI::Flag> extraFlags = {},
+    CLI::ParseConfig parseConfig = {}
+) -> std::expected<EngineCliResult, CLI::Failure>;
 
 } // namespace ZHLN

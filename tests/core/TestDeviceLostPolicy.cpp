@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Public-API contract tests for DeviceLostPolicy (Recover vs Terminate):
-//   * EngineConfig default and exact-case ConfigCli parsing
+//   * EngineConfig default and exact-case CLI::Parser parsing
 //   * Optional DeviceLostConfig ChainInNode validation
 //   * Distinct DeviceLost enumerators across COM::Error, FramePipelineError, AppError
 //   * Terminate policy resource allocation/range reuse without CPU backups and
@@ -13,7 +13,6 @@
 #include "TestsFramework.hpp"
 
 #include <App/App.hpp>
-#include <App/ConfigCli.hpp>
 #include <App/HostRunner.hpp>
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/COM/FrameTypes.hpp>

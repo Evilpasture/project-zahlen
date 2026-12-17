@@ -1,8 +1,9 @@
 # Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-# extensions/CommandLine -- engine-independent argument parsing, help and
-# version printing. EngineConfig binding and process commands live in app/.
+# extensions/CommandLine -- engine-independent argument parsing, reflection
+# struct/env binding (`ZHLN::CLI::Parser`, `ZHLN::CLI::LoadEnv`), and help /
+# version printing. `EngineConfig` binding and process commands live in app/.
 
 if(TARGET zahlen_command_line)
     return()

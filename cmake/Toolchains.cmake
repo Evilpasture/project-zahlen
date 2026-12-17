@@ -496,7 +496,7 @@ zhln_toolchain_source_package(HostRunner
 zhln_toolchain_source_package(Application
     CHECK_TARGET zahlen_application
     DEPENDS Engine CommandLine HostRunner Screenshot FileSystem
-    HEADER_FILES app/include/App/App.hpp app/include/App/ConfigCli.hpp app/include/App/Zahlen.hpp
+    HEADER_FILES app/include/App/App.hpp app/include/App/Zahlen.hpp
                  app/include/App/HostAssets.hpp app/include/App/Spawn.hpp
                  app/include/App/PluginManifest.hpp
                  app/include/App/PluginManifestGraph.hpp

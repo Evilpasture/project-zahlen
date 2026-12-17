@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <App/ConfigCli.hpp>
+#include <CommandLine/CommandLine.hpp>
 #include <Zahlen/COM/IEntities.hpp>
 #include <Zahlen/Core/Description.hpp>
 #include <Zahlen/ECS/Entity.hpp>
@@ -35,30 +35,30 @@ enum class RigPoseInterpolation : uint8_t {
 };
 
 // Shared environment tuning for procedural-rig samples. Populated via
-// ZHLN::LoadEnv so ZHLN_* environment variables seed defaults without exposing
+// ZHLN::CLI::LoadEnv so ZHLN_* environment variables seed defaults without exposing
 // internal rig knobs as CLI flags.
 struct ProceduralRigConfig {
-    std::filesystem::path rig ZHLN_ANNOTATION(CliEnv<"ZHLN_PROCEDURAL_RIG"> {});
-    RigPoseInterpolation  poseInterpolation ZHLN_ANNOTATION(CliEnv<"ZHLN_POSE_INTERPOLATION"> {}, = CliKebabEnum {}) =
+    std::filesystem::path rig ZHLN_ANNOTATION(CLI::Env<"ZHLN_PROCEDURAL_RIG"> {});
+    RigPoseInterpolation  poseInterpolation ZHLN_ANNOTATION(CLI::Env<"ZHLN_POSE_INTERPOLATION"> {}, = CLI::KebabEnum {}) =
         RigPoseInterpolation::SpringDamper;
-    float springStiffness         ZHLN_ANNOTATION(CliEnv<"ZHLN_SPRING_STIFFNESS"> {})            = 2500.0f;
-    float springDampingFactor     ZHLN_ANNOTATION(CliEnv<"ZHLN_SPRING_DAMPING_FACTOR"> {})       = 0.90f;
-    float bicubicTension          ZHLN_ANNOTATION(CliEnv<"ZHLN_BICUBIC_TENSION"> {})             = 0.0f;
-    float legIKWeight             ZHLN_ANNOTATION(CliEnv<"ZHLN_LEG_IK_WEIGHT"> {})               = 0.65f;
-    float pelvisDropWeight        ZHLN_ANNOTATION(CliEnv<"ZHLN_PELVIS_DROP_WEIGHT"> {})          = 1.0f;
-    float maxFootHeightCorrection ZHLN_ANNOTATION(CliEnv<"ZHLN_MAX_FOOT_HEIGHT_CORRECTION"> {})  = 0.18f;
-    float maxLegExtension         ZHLN_ANNOTATION(CliEnv<"ZHLN_MAX_LEG_EXTENSION"> {})           = 0.98f;
-    float maxIKBodyTiltDegrees    ZHLN_ANNOTATION(CliEnv<"ZHLN_MAX_IK_BODY_TILT_DEGREES"> {})    = 10.0f;
-    float maxAnkleSidewaysDegrees ZHLN_ANNOTATION(CliEnv<"ZHLN_MAX_ANKLE_SIDEWAYS_DEGREES"> {})  = 15.0f;
-    float maxAnkleForwardDegrees  ZHLN_ANNOTATION(CliEnv<"ZHLN_MAX_ANKLE_FORWARD_DEGREES"> {})   = 35.0f;
-    bool  enableGait              ZHLN_ANNOTATION(CliEnv<"ZHLN_DISABLE_GAIT"> {}, = CliEnvNegated {})              = true;
-    bool  enableGravityBounce     ZHLN_ANNOTATION(CliEnv<"ZHLN_DISABLE_GRAVITY_BOUNCE"> {}, = CliEnvNegated {})    = true;
-    bool  enableLegIK             ZHLN_ANNOTATION(CliEnv<"ZHLN_DISABLE_IK"> {}, = CliEnvNegated {})                = true;
-    bool  worldLockFeet           ZHLN_ANNOTATION(CliEnv<"ZHLN_WORLD_LOCK_FEET"> {})                               = false;
-    bool  enableAccelerationTilt  ZHLN_ANNOTATION(CliEnv<"ZHLN_DISABLE_ACCELERATION_TILT"> {}, = CliEnvNegated {}) = true;
-    bool  enableUpperBody         ZHLN_ANNOTATION(CliEnv<"ZHLN_DISABLE_UPPER_BODY"> {}, = CliEnvNegated {})        = true;
-    bool  enableSecondaryMotion   ZHLN_ANNOTATION(CliEnv<"ZHLN_DISABLE_SECONDARY_MOTION"> {}, = CliEnvNegated {})  = true;
-    bool  authoredPoseOnly        ZHLN_ANNOTATION(CliEnv<"ZHLN_KEYFRAME_ONLY"> {}, = CliEnv<"ZHLN_AUTHORED_POSE_ONLY"> {}) = false;
+    float springStiffness         ZHLN_ANNOTATION(CLI::Env<"ZHLN_SPRING_STIFFNESS"> {})            = 2500.0f;
+    float springDampingFactor     ZHLN_ANNOTATION(CLI::Env<"ZHLN_SPRING_DAMPING_FACTOR"> {})       = 0.90f;
+    float bicubicTension          ZHLN_ANNOTATION(CLI::Env<"ZHLN_BICUBIC_TENSION"> {})             = 0.0f;
+    float legIKWeight             ZHLN_ANNOTATION(CLI::Env<"ZHLN_LEG_IK_WEIGHT"> {})               = 0.65f;
+    float pelvisDropWeight        ZHLN_ANNOTATION(CLI::Env<"ZHLN_PELVIS_DROP_WEIGHT"> {})          = 1.0f;
+    float maxFootHeightCorrection ZHLN_ANNOTATION(CLI::Env<"ZHLN_MAX_FOOT_HEIGHT_CORRECTION"> {})  = 0.18f;
+    float maxLegExtension         ZHLN_ANNOTATION(CLI::Env<"ZHLN_MAX_LEG_EXTENSION"> {})           = 0.98f;
+    float maxIKBodyTiltDegrees    ZHLN_ANNOTATION(CLI::Env<"ZHLN_MAX_IK_BODY_TILT_DEGREES"> {})    = 10.0f;
+    float maxAnkleSidewaysDegrees ZHLN_ANNOTATION(CLI::Env<"ZHLN_MAX_ANKLE_SIDEWAYS_DEGREES"> {})  = 15.0f;
+    float maxAnkleForwardDegrees  ZHLN_ANNOTATION(CLI::Env<"ZHLN_MAX_ANKLE_FORWARD_DEGREES"> {})   = 35.0f;
+    bool  enableGait              ZHLN_ANNOTATION(CLI::Env<"ZHLN_DISABLE_GAIT"> {}, = CLI::Negated {})              = true;
+    bool  enableGravityBounce     ZHLN_ANNOTATION(CLI::Env<"ZHLN_DISABLE_GRAVITY_BOUNCE"> {}, = CLI::Negated {})    = true;
+    bool  enableLegIK             ZHLN_ANNOTATION(CLI::Env<"ZHLN_DISABLE_IK"> {}, = CLI::Negated {})                = true;
+    bool  worldLockFeet           ZHLN_ANNOTATION(CLI::Env<"ZHLN_WORLD_LOCK_FEET"> {})                               = false;
+    bool  enableAccelerationTilt  ZHLN_ANNOTATION(CLI::Env<"ZHLN_DISABLE_ACCELERATION_TILT"> {}, = CLI::Negated {}) = true;
+    bool  enableUpperBody         ZHLN_ANNOTATION(CLI::Env<"ZHLN_DISABLE_UPPER_BODY"> {}, = CLI::Negated {})        = true;
+    bool  enableSecondaryMotion   ZHLN_ANNOTATION(CLI::Env<"ZHLN_DISABLE_SECONDARY_MOTION"> {}, = CLI::Negated {})  = true;
+    bool  authoredPoseOnly        ZHLN_ANNOTATION(CLI::Env<"ZHLN_KEYFRAME_ONLY"> {}, = CLI::Env<"ZHLN_AUTHORED_POSE_ONLY"> {}) = false;
 };
 
 struct HiddenHeadMesh {

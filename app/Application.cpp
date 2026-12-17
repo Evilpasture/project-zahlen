@@ -18,6 +18,7 @@
 #include <FileSystem/Paths.hpp>
 #include <App/HostAssets.hpp>
 #include <App/HostRunner.hpp>
+#include <CommandLine/CommandLine.hpp>
 #include <Zahlen/Log.hpp>
 #include <App/PluginManifestRegistry.hpp>
 #include <Zahlen/COM/ILogger.hpp>
@@ -47,8 +48,9 @@ namespace ZHLN {
 namespace {
 
 struct BuiltinHostOptions {
-    uint32_t frames     ZHLN_ANNOTATION(Description<"Close after this many completed frames (0: unlimited)"> {})               = 0;
-    std::string capture ZHLN_ANNOTATION(Description<"Capture a PNG after --frames completed frames (default: 1) and exit"> {}) = {};
+    uint32_t frames                  ZHLN_ANNOTATION(Description<"Close after this many completed frames (0: unlimited)"> {})               = 0;
+    std::string capture              ZHLN_ANNOTATION(Description<"Capture a PNG after --frames completed frames (default: 1) and exit"> {}) = {};
+    std::vector<std::string> plugin  ZHLN_ANNOTATION(Description<"Load an IAppLayer shared library plugin (repeatable)"> {})                = {};
 };
 
 [[nodiscard]] auto DefaultPluginSearchDirs() -> std::vector<std::filesystem::path> {
@@ -357,26 +359,11 @@ auto App::ExitStatusForRun(const AppRunResult& result) const -> int {
 }
 
 auto App::RunFromCLI(EngineConfig config, std::span<char* const> args, const Update& update) -> AppRunResult {
-    BuiltinHostOptions       hostOptions {.frames = _maxFrames, .capture = _capturePath};
-    std::vector<std::string> cliPlugins;
-    ConfigCli                cli = _cli;
-    cli.WithConfig(hostOptions);
-    cli.Add(
-        CliFlag {
-            .key         = "--plugin",
-            .placeholder = "<name|path>",
-            .description = "Load an IAppLayer shared library plugin (repeatable)",
-            .action      = [&cliPlugins](std::string_view value) -> std::expected<void, CommandLineError> {
-                if (value.empty()) {
-                    return std::unexpected(CommandLineError::MissingValue);
-                }
-                cliPlugins.emplace_back(value);
-                return {};
-            },
-        }
-    );
-    CliParseConfig parseCfg {.programTitle = std::string_view(config.appName)};
-    auto           parsed = ParseEngineConfig(args, config, cli.Flags(), parseCfg);
+    BuiltinHostOptions hostOptions {.frames = _maxFrames, .capture = _capturePath};
+    ZHLN::CLI::Parser  cli = _cli;
+    cli.Bind(hostOptions);
+    const CLI::ParseConfig parseCfg {.programTitle = std::string_view(config.appName)};
+    auto                   parsed = ParseEngineConfig(args, config, cli.Flags(), parseCfg);
     if (!parsed) {
         // The parser answers with a value -- its verdict, and the token it choked
         // on -- and writes no error line, because only this layer's ExitStatus
@@ -394,7 +381,7 @@ auto App::RunFromCLI(EngineConfig config, std::span<char* const> args, const Upd
     if (parsed->graphRequested) {
         return AppExitReason::CliGraphRequested;
     }
-    return RunConfigured(config, update, hostOptions.frames, hostOptions.capture, cliPlugins);
+    return RunConfigured(config, update, hostOptions.frames, hostOptions.capture, hostOptions.plugin);
 }
 
 namespace {

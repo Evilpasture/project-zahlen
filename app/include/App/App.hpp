@@ -13,7 +13,8 @@
 #include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/ECS/Systems.hpp>
 #include <Zahlen/COM/IPlugin.hpp>
-#include <App/ConfigCli.hpp>
+#include <CommandLine/CommandLine.hpp>
+#include <Zahlen/Config.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
 #include <Zahlen/Core/ErrorDetail.hpp>
@@ -187,39 +188,19 @@ class ZHLN_STATIC_API App {
 
     // --- CLI customization ---------------------------------------------------
     // Application flags and reflected game launch structs share one parse with
-    // EngineConfig plus built-in --frames, --capture, and --plugin.
-    auto AddCliOption(CliFlag handler) -> App& {
-        _cli.Add(std::move(handler));
-        return *this;
+    // EngineConfig plus built-in --frames, --capture, and --plugin. For custom
+    // flags call `app.CLI().Add(...)` or `app.CLI().Extend(...)`.
+    [[nodiscard]] auto CLI() noexcept -> ZHLN::CLI::Parser& {
+        return _cli;
     }
-
-    auto WithCliOptions(std::span<const CliFlag> handlers) -> App& {
-        _cli.Extend(handlers);
-        return *this;
-    }
-
-    auto AddCliOption(
-        std::string_view                                                       key,
-        std::string_view                                                       placeholder,
-        std::string_view                                                       description,
-        std::function<std::expected<void, CommandLineError>(std::string_view)> action,
-        std::string_view                                                       shortKey = ""
-    ) -> App& {
-        return AddCliOption(
-            CliFlag {
-                .key         = key,
-                .shortKey    = shortKey,
-                .placeholder = placeholder,
-                .description = description,
-                .action      = std::move(action),
-            }
-        );
+    [[nodiscard]] auto CLI() const noexcept -> const ZHLN::CLI::Parser& {
+        return _cli;
     }
 
     template <typename ConfigStruct>
         requires(!std::is_const_v<ConfigStruct> && std::is_class_v<ConfigStruct>)
     auto WithConfig(ConfigStruct& target) -> App& {
-        _cli.WithConfig(target);
+        _cli.Bind(target);
         return *this;
     }
 
@@ -685,7 +666,7 @@ class ZHLN_STATIC_API App {
     using SystemInstaller = std::function<std::expected<void, AppFailure>(IEngine&, const void*)>;
     std::vector<EngineHook>                          _installers;
     std::vector<SystemInstaller>                     _systemInstallers;
-    ConfigCli                                        _cli;
+    ZHLN::CLI::Parser                                _cli;
     std::vector<LayerEntry>                          _entries;
     std::string                                      _capturePath;
     std::string                                      _crashDumpPath;

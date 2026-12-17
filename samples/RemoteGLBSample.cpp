@@ -88,7 +88,7 @@
 #include <Animation/AnimationSystem.hpp>
 #include <Animation/Animator.hpp>
 #include <App/App.hpp>
-#include <App/ConfigCli.hpp>
+#include <CommandLine/CommandLine.hpp>
 #include <App/QualityPresets.hpp>
 #include <FileSystem/Paths.hpp>
 #include <GitHub/GitHub.hpp>
@@ -262,39 +262,39 @@ inline constexpr float kFieldWidth         = kPanelWidth - (2.0f * kPanelPadding
 struct RemoteGLBConfig {
     std::string url ZHLN_ANNOTATION(
         ZHLN::Description<"Self-contained .glb URL to fetch first"> {},
-        = ZHLN::CliEnv<"ZHLN_REMOTE_GLB_URL"> {}
+        = ZHLN::CLI::Env<"ZHLN_REMOTE_GLB_URL"> {}
     ) = std::string(kDefaultAssetURL);
     std::string repo ZHLN_ANNOTATION(
         ZHLN::Description<"GitHub repository to crawl for .glb models"> {},
-        = ZHLN::CliEnv<"ZHLN_REMOTE_GLB_REPO"> {}
+        = ZHLN::CLI::Env<"ZHLN_REMOTE_GLB_REPO"> {}
     ) = std::string(kDefaultRepo);
     std::string branch ZHLN_ANNOTATION(
         ZHLN::Description<"GitHub repository branch to crawl"> {},
-        = ZHLN::CliEnv<"ZHLN_REMOTE_GLB_BRANCH"> {}
+        = ZHLN::CLI::Env<"ZHLN_REMOTE_GLB_BRANCH"> {}
     ) = std::string(kDefaultBranch);
     uint32_t timeout ZHLN_ANNOTATION(
         ZHLN::Description<"HTTP transfer timeout in seconds"> {},
-        = ZHLN::CliEnv<"ZHLN_REMOTE_GLB_TIMEOUT"> {}
+        = ZHLN::CLI::Env<"ZHLN_REMOTE_GLB_TIMEOUT"> {}
     ) = kFetchTimeout;
     bool refresh ZHLN_ANNOTATION(
         ZHLN::Description<"Ignore the disk cache and re-fetch on startup"> {},
-        = ZHLN::CliEnv<"ZHLN_REMOTE_GLB_REFRESH"> {}
+        = ZHLN::CLI::Env<"ZHLN_REMOTE_GLB_REFRESH"> {}
     ) = false;
     bool rayTraced ZHLN_ANNOTATION(
         ZHLN::Description<"Enable ray-traced reflections and sun shadows"> {},
-        = ZHLN::CliEnv<"ZHLN_REMOTE_GLB_RTR"> {}
+        = ZHLN::CLI::Env<"ZHLN_REMOTE_GLB_RTR"> {}
     ) = false;
     bool noCatalog ZHLN_ANNOTATION(
         ZHLN::Description<"Skip crawling the GitHub model catalog"> {},
-        = ZHLN::CliEnv<"ZHLN_REMOTE_GLB_NO_CATALOG"> {}
+        = ZHLN::CLI::Env<"ZHLN_REMOTE_GLB_NO_CATALOG"> {}
     ) = false;
 };
 
 // Environment-only settings kept off the CLI so GITHUB_TOKEN is never placed
 // on argv and ZHLN_REMOTE_GLB_FRAMES feeds App's built-in --frames budget.
 struct RemoteGLBEnv {
-    uint32_t    frames      ZHLN_ANNOTATION(ZHLN::CliEnv<"ZHLN_REMOTE_GLB_FRAMES"> {}) = 0;
-    std::string githubToken ZHLN_ANNOTATION(ZHLN::CliEnv<"GITHUB_TOKEN"> {});
+    uint32_t    frames      ZHLN_ANNOTATION(ZHLN::CLI::Env<"ZHLN_REMOTE_GLB_FRAMES"> {}) = 0;
+    std::string githubToken ZHLN_ANNOTATION(ZHLN::CLI::Env<"GITHUB_TOKEN"> {});
 };
 
 // ============================================================================
@@ -1415,7 +1415,7 @@ struct RemoteGLBLayer {
 auto main(int argc, char* argv[]) -> int {
     RemoteGLBConfig config {};
     RemoteGLBEnv    env {};
-    ZHLN::LoadEnv(env);
+    ZHLN::CLI::LoadEnv(env);
 
     ZHLN::App app(ZHLN::EngineConfig {
         .physics = {.maxBodies = 1024, .maxBodyPairs = 2048, .maxContactConstraints = 2048},

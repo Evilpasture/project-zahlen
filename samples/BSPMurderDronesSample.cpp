@@ -19,6 +19,7 @@
 #include <Camera/TargetCamera.hpp>
 #include <CharacterController/CharacterComponents.hpp>
 #include <CharacterController/CharacterController.hpp>
+#include <CommandLine/CommandLine.hpp>
 #include <FileSystem/Paths.hpp>
 #include <FreeCam/FreeCam.hpp>
 #include <Interaction/BSPInteraction.hpp>
@@ -800,7 +801,7 @@ struct BSPSampleLayer {
     }
 
     [[nodiscard]] auto Start(ZHLN::IEngine& engine) -> std::expected<void, std::string> {
-        ZHLN::LoadEnv(rigConfig);
+        ZHLN::CLI::LoadEnv(rigConfig);
 
         // 1. Resolve the selected map path and companion directories before
         // grabbing input or building host UI.

@@ -7,7 +7,7 @@
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/Core/COM/Types.hpp>
 #include <Zahlen/COM/IGraphicsDevice.hpp>
-#include <App/ConfigCli.hpp>
+#include <CommandLine/CommandLine.hpp>
 #include <App/HostAssets.hpp>
 #include <App/HostRunner.hpp>
 #include <UI/HostUI.hpp>
@@ -77,14 +77,14 @@ int main(int argc, char** argv) {
     using namespace ZHLN;
     EngineConfig     config {.appName = "Zahlen Benchmark Viewer"};
     uint32_t         frames = 0;
-    const std::array flags {CliFlag {
+    const std::array flags {CLI::Flag {
         .key         = "--frames",
         .placeholder = "<count>",
         .description = "Close after a bounded number of frames",
-        .action      = [&](std::string_view text) -> std::expected<void, CommandLineError> {
+        .action      = [&](std::string_view text) -> std::expected<void, CLI::Error> {
             auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), frames);
             if (error != std::errc {} || end != text.data() + text.size() || !frames)
-                return std::unexpected(CommandLineError::MissingValue);
+                return std::unexpected(CLI::Error::MissingValue);
             return {};
         }
     }};

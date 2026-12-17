@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <Signal/CrashHandler.hpp>
-#include <App/ConfigCli.hpp>
+#include <CommandLine/CommandLine.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Core/Print.hpp>
 #include <Zahlen/COM/IEngine.hpp>
@@ -37,21 +37,21 @@ auto SharedCrashState() -> CrashState& {
 } // namespace
 
 // Kept local to HostRunner so public <Zahlen/Config.hpp> stays independent of
-// the host-layer <App/ConfigCli.hpp> annotations.
+// the CLI extension's <CommandLine/CommandLine.hpp> annotations.
 struct EngineEnvDefaults {
-    std::optional<ValidationMode> validationMode ZHLN_ANNOTATION(CliEnv<"ZHLN_VALIDATION"> {}, = CliKebabEnum {});
-    std::optional<bool>           headless       ZHLN_ANNOTATION(CliEnv<"ZHLN_HEADLESS"> {});
+    std::optional<ValidationMode> validationMode ZHLN_ANNOTATION(CLI::Env<"ZHLN_VALIDATION"> {}, = CLI::KebabEnum {});
+    std::optional<bool>           headless       ZHLN_ANNOTATION(CLI::Env<"ZHLN_HEADLESS"> {});
 };
 
 // Process commands are host-owned: no flag handler lives in the engine, and
-// the tokenizer remains useful to non-engine utilities without linking Vulkan.
+// `zahlen_command_line` stays usable by non-engine utilities without `EngineConfig`.
 auto ParseEngineConfig(
-    std::span<char* const> args, EngineConfig& config, std::span<const CliFlag> extraFlags, CliParseConfig parseConfig
-) -> std::expected<EngineCliResult, CliFailure> {
+    std::span<char* const> args, EngineConfig& config, std::span<const CLI::Flag> extraFlags, CLI::ParseConfig parseConfig
+) -> std::expected<EngineCliResult, CLI::Failure> {
     // Environment defaults are applied before CLI flags parse, so explicit CLI
     // values always have the final say.
     EngineEnvDefaults envDefaults {};
-    LoadEnv(envDefaults);
+    CLI::LoadEnv(envDefaults);
     if (envDefaults.validationMode) {
         config.validationMode = *envDefaults.validationMode;
     } else if (const char* env = std::getenv("ZHLN_VALIDATION")) {
@@ -69,22 +69,22 @@ auto ParseEngineConfig(
         config.headless = *envDefaults.headless;
     }
     static constexpr std::array docs = {
-        CliEnvDoc {.name = "ZHLN_VALIDATION", .value = "Off|On|GPU", .description = "Vulkan validation mode (overridden by --validation-mode)"},
-        CliEnvDoc {.name = "ZHLN_HEADLESS", .value = "off|on", .description = "Run without creating an OS window"},
-        CliEnvDoc {.name = "ZHLN_NO_GPU_CULLING", .value = "1", .description = "Diagnostic: force CPU frustum culling"},
+        CLI::EnvDoc {.name = "ZHLN_VALIDATION", .value = "Off|On|GPU", .description = "Vulkan validation mode (overridden by --validation-mode)"},
+        CLI::EnvDoc {.name = "ZHLN_HEADLESS", .value = "off|on", .description = "Run without creating an OS window"},
+        CLI::EnvDoc {.name = "ZHLN_NO_GPU_CULLING", .value = "1", .description = "Diagnostic: force CPU frustum culling"},
     };
     if (parseConfig.environmentDocs.empty()) {
         parseConfig.environmentDocs = docs;
     }
-    bool      graphRequested = false;
-    ConfigCli cli;
+    bool        graphRequested = false;
+    CLI::Parser cli;
 
-    auto parsed = cli.WithConfig(config)
+    auto parsed = cli.Bind(config)
                       .Add({
                           .key         = "--print-graph",
                           .placeholder = "[none|fxaa|smaa]",
                           .description = "Print the compile-time render graph and stop",
-                          .action      = [&graphRequested](std::string_view value) -> std::expected<void, CommandLineError> {
+                          .action      = [&graphRequested](std::string_view value) -> std::expected<void, CLI::Error> {
                               std::string mode(value);
                               std::ranges::transform(mode, mode.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
                               AAMode selected = AAMode::SMAA;
@@ -95,7 +95,7 @@ auto ParseEngineConfig(
                               } else if (mode.empty() || mode == "smaa") {
                                   selected = AAMode::SMAA;
                               } else {
-                                  return std::unexpected(CommandLineError::InvalidValue);
+                                  return std::unexpected(CLI::Error::InvalidValue);
                               }
                               std::println("{}", std::string_view(COM::RenderGraphDump(selected)));
                               graphRequested = true;
@@ -105,7 +105,7 @@ auto ParseEngineConfig(
                       .Add({
                           .key         = "--debug-attach",
                           .description = "Wait for an external debugger before startup",
-                          .action      = [](std::string_view) -> std::expected<void, CommandLineError> {
+                          .action      = [](std::string_view) -> std::expected<void, CLI::Error> {
                               std::println("Waiting for debugger attachment. PID: {}\nPress ENTER to continue...", GetPID());
                               std::fgetc(stdin);
                               return {};
@@ -119,8 +119,8 @@ auto ParseEngineConfig(
     if (!parsed->helpRequested && !parsed->versionRequested && !graphRequested &&
         (config.width == 0 || config.height == 0 || config.width > 16384 || config.height > 16384)) {
         // The size is runtime data, and it is the whole subject of this verdict.
-        return std::unexpected(CliFailure {
-            .code  = CommandLineError::InvalidValue,
+        return std::unexpected(CLI::Failure {
+            .code  = CLI::Error::InvalidValue,
             .token = std::format("{}x{}", config.width, config.height),
         });
     }

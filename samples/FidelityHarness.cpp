@@ -35,7 +35,7 @@
 #include <Animation/AnimationSystem.hpp>
 #include <Animation/Components.hpp>
 #include <App/App.hpp>
-#include <App/ConfigCli.hpp>
+#include <CommandLine/CommandLine.hpp>
 #include <App/QualityPresets.hpp>
 #include <AssetCooking/RadianceDecoder.hpp>
 #include <Screenshot/Screenshot.hpp>
@@ -534,7 +534,7 @@ struct HarnessConfig {
     std::string output ZHLN_ANNOTATION(ZHLN::Description<"Where to write the capture (required)"> {});
     std::optional<DiagnosticCapture> diagnostic ZHLN_ANNOTATION(
         ZHLN::Description<"Diagnostic capture mode"> {},
-        = ZHLN::CliKebabEnum {}
+        = ZHLN::CLI::KebabEnum {}
     );
     float ambientScale ZHLN_ANNOTATION(ZHLN::Description<"IBL ambient scale (default 1.0)"> {}) = 1.0f;
     bool  noAA ZHLN_ANNOTATION(ZHLN::Description<"Disable anti-aliasing for the capture"> {})   = false;
