@@ -20,7 +20,8 @@ endif()
 # The optional client uses App's CLI, process and frame lifecycle, but keeps a
 # separate executable. Registered only when the optional client (zlib +
 # CharacterController + Camera) was configured, and after zahlen_application
-# exists: app/CMakeLists.txt adds this directory below add_library(zahlen_application).
+# exists: app/exec/CMakeLists.txt adds this directory after app/CMakeLists.txt
+# defines zahlen_application.
 if(TARGET zahlen_project_light_client)
     add_executable(zahlen_project_light_app EXCLUDE_FROM_ALL ProjectLightClientMain.cpp)
     set_target_properties(zahlen_project_light_app PROPERTIES

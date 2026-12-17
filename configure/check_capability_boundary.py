@@ -86,7 +86,7 @@ COM_HOST_PORTS = frozenset({
     "plugins/Scene/ISceneService.hpp", "plugins/Scene/ScenePlugin.cpp",
     "plugins/BSP/BSPScene.cpp", "plugins/BSP/BSPScene.hpp",
     "plugins/Scene/SceneFields.hpp", "plugins/Scene/SceneExtraction.hpp",
-    "app/Application.cpp", "app/HostRunner.cpp", "app/cube.cpp", "app/main.cpp", "app/UIEditor.cpp",
+    "app/Application.cpp", "app/HostRunner.cpp", "app/exec/cube.cpp", "app/exec/main.cpp", "app/exec/UIEditor.cpp",
     "app/include/App/App.hpp", "app/include/App/HostRunner.hpp",
     "app/include/App/Zahlen.hpp", "plugins/Fonts/Fonts.cpp", "plugins/Fonts/Fonts.hpp",
     "plugins/BSP/StudioModelAssets.cpp", "plugins/BSP/StudioModelAssets.hpp",

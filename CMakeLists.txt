@@ -698,25 +698,6 @@ add_subdirectory(extensions/Screenshot)
 # Cooked 'FNT0' font container codec, shared by AssetCooking and UI without coupling them.
 add_subdirectory(extensions/FontCodec)
 
-add_executable(zahlen app/main.cpp)
-
-
-# The engine's DLL is written next to it; Jolt's is not, and PE has no rpath to
-# find it with. This is the binary a person runs, so the DLLs go beside it.
-zahlen_add_runtime_dlls(zahlen)
-
-set_target_properties(zahlen PROPERTIES CXX_STANDARD 26 CXX_STANDARD_REQUIRED ON
-                                                        CXX_EXTENSIONS OFF)
-zahlen_set_bin_output(zahlen)
-
-add_executable(zahlen_cube app/cube.cpp)
-zahlen_add_runtime_dlls(zahlen_cube)
-set_target_properties(zahlen_cube PROPERTIES CXX_STANDARD 26 CXX_STANDARD_REQUIRED ON
-                                                        CXX_EXTENSIONS OFF)
-zahlen_set_bin_output(zahlen_cube)
-
-
-
 include(ECSCompiler)
 
 add_custom_target(
@@ -748,12 +729,6 @@ add_custom_target(
     "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CreateSymlinks.cmake"
   COMMENT "Creating zero-copy symlinks for scripts...")
 
-add_dependencies(zahlen link_resources link_config link_scripts)
-
-if(USE_SANITIZERS)
-    zahlen_install_sanitizer_runtime(zahlen)
-endif()
-
 zahlen_enable_reflection(zahlen_window)
 zahlen_enable_reflection(zahlen_render)
 zahlen_enable_reflection(zahlen_engine)
@@ -762,8 +737,6 @@ zahlen_enable_reflection(zahlen_physics)
 zahlen_enable_reflection(zahlen_ecs)
 zahlen_enable_reflection(zahlen_threading)
 zahlen_enable_reflection(zahlen_filesystem)
-zahlen_enable_reflection(zahlen)
-zahlen_enable_reflection(zahlen_cube)
 
 if(ZHLN_BUILD_RENDER)
     zahlen_enable_reflection(zahlen_vulkan)
@@ -807,69 +780,18 @@ if(ZHLN_BUILD_EXTRAS)
     # A list that nothing consumes and that is wrong in both directions is worse
     # than no list: it reads as an inventory. Removed; the guard in
     # tests/CMakeLists.txt now tests the option alone.
-
-    # Build the UI-document editor only when its UI schema, widget, TOML
-    # serializer, and baked-font targets are all present (zero #ifdefs in source).
-    if(TARGET zahlen_ui_schema AND TARGET zahlen_widgets AND TARGET zahlen_serialization AND TARGET zahlen_fonts)
-        add_executable(zahlen_ui_editor app/UIEditor.cpp)
-        set_target_properties(zahlen_ui_editor PROPERTIES
-            CXX_STANDARD 26
-            CXX_STANDARD_REQUIRED ON
-            CXX_EXTENSIONS OFF
-        )
-        zahlen_set_bin_output(zahlen_ui_editor)
-        target_link_libraries(zahlen_ui_editor PRIVATE
-            zahlen_ui_schema
-            zahlen_widgets
-            zahlen_serialization
-            zahlen_fonts
-            zahlen_warnings
-        )
-        add_dependencies(zahlen_ui_editor link_resources)
-        zahlen_add_runtime_dlls(zahlen_ui_editor)
-        zahlen_enable_reflection(zahlen_ui_editor)
-        if(USE_SANITIZERS)
-            zahlen_install_sanitizer_runtime(zahlen_ui_editor)
-        endif()
-    else()
-        message(STATUS "Skipping zahlen_ui_editor: requires zahlen_ui_schema, zahlen_widgets, zahlen_serialization, and zahlen_fonts")
-    endif()
-else()
-    message(STATUS "Skipping zahlen_ui_editor: optional UI extensions are disabled (ZHLN_BUILD_EXTRAS=OFF)")
 endif()
 
-# Reusable high-level game frontend. Its implementation (and optional-module
-# links) live above Core, so games can link one target without composing the
-# engine themselves. Available even in a core-only build.
+# Reusable high-level game frontend (`zahlen_host_runner`, `zahlen_application`,
+# and `app/include/App/`) plus all app executables and single-client helpers
+# under `app/exec/` (`zahlen`, `zahlen_cube`, and optionally `zahlen_ui_editor`,
+# `zahlen_lua_sandbox`, and `ProjectLight`). Core host libraries and shipping
+# executables are available even in a core-only build.
 add_subdirectory(app)
-
-# The optional project-light client is application policy, not a reusable
-# gameplay module: app/ProjectLight/ owns its DataModel, Lua bindings, native
-# client and entrypoint, and registers the zahlen_project_light_app executable
-# itself when zlib, CharacterController and Camera were configured above.
-
-# Both shipping host executables drive libzahlen_engine through the unified
-# ZHLN::App host without linking immediate-mode UI or optional gameplay archives.
-target_link_libraries(zahlen PRIVATE zahlen_application zahlen_warnings)
-target_link_libraries(zahlen_cube PRIVATE zahlen_application zahlen_warnings)
-
-# The Lua-driven sandbox is a separate executable that loads zahlen_plugin_lua
-# across the COM boundary. The default `zahlen` host stays Lua-free in every
-# configuration; CMake, not the preprocessor, decides which binaries exist.
-if(TARGET zahlen_plugin_lua)
-    add_executable(zahlen_lua_sandbox app/LuaSandboxMain.cpp)
-    set_target_properties(zahlen_lua_sandbox PROPERTIES CXX_STANDARD 26
-        CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF OUTPUT_NAME "zahlen-lua-sandbox")
-    target_link_libraries(zahlen_lua_sandbox PRIVATE zahlen_application zahlen_lua zahlen_warnings)
-    target_include_directories(zahlen_lua_sandbox PRIVATE ${PROJECT_SOURCE_DIR}/plugins)
-    zahlen_set_bin_output(zahlen_lua_sandbox)
-    zahlen_add_runtime_dlls(zahlen_lua_sandbox)
-    zahlen_enable_reflection(zahlen_lua_sandbox)
-endif()
 
 # Tool-specific dependencies stay on tool targets. The core-only build still
 # produces a callable-driven game; extras add standalone editor, scene host and
-# windowless benchmark executables instead of bloating app/main.cpp.
+# windowless benchmark executables instead of bloating app/exec/main.cpp.
 if(ZHLN_BUILD_EXTRAS)
     # The cooker CLI is an extras tool like utils/scene and utils/fidelity:
     # it links plugins/ targets (zahlen_asset_cooking, zahlen_serialization)
@@ -957,9 +879,3 @@ endforeach()
 zhln_add_glibc_floor_check(${_zhln_glibc_targets})
 unset(_zhln_glibc_targets)
 unset(_zhln_plugin_target)
-
-if(TARGET zahlen_plugin_freecam)
-    # Build-order only: zahlen never links or includes FreeCam, and still runs
-    # cleanly if libzahlen_plugin_freecam is removed at runtime.
-    add_dependencies(zahlen zahlen_plugin_freecam)
-endif()

@@ -11,7 +11,7 @@
 #   SceneTOML.hpp  Jolt vector bindings; what makes a core ZHLN::Scene::Document a
 #                  document. The world editor's Ctrl+S path uses it directly
 #                  (utils/editor/main.cpp); utils/scene/SceneDocument.cpp reads it.
-#   UITOML.hpp     the same for GUI::UINode (app/UIEditor.cpp, ZHLN_HAS_UI_TOML).
+#   UITOML.hpp     the same for GUI::UINode (app/exec/UIEditor.cpp, ZHLN_HAS_UI_TOML).
 #
 # No third-party dependency: the parser is charconv and a hand-rolled reader.
 # UITOML.hpp reaches <UI/UITree.hpp>: the schema left core for extensions/UI. The

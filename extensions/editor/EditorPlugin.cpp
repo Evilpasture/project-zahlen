@@ -7,7 +7,7 @@
 // EntryPointWitness seal).
 //
 // The editor is UI-dependent: its panels need a GUI::Frame that only the host
-// can provide (see app/UIEditor.cpp), so this plugin target is optional and
+// can provide (see app/exec/UIEditor.cpp), so this plugin target is optional and
 // only built when ZHLN::UI is available. The layer owns Editor::State and
 // gates per-frame work through PluginConfig; the host drives the actual panel
 // drawing.

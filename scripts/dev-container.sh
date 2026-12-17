@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Iterate on app/main.cpp against the already-built CI builder image.
+# Iterate on app/exec/main.cpp against the already-built CI builder image.
 set -euo pipefail
 
 runtime=${ZHLN_CONTAINER_RUNTIME:-podman}
@@ -38,7 +38,7 @@ case "$cmd" in
     # Override the entrypoint defensively; the CI builder normally has none.
     "$runtime" create --name "$name" --network host --entrypoint sleep "$image" infinity >/dev/null
     if [[ ! -e "$main" ]]; then
-      "$runtime" cp "$name:/workspace/app/main.cpp" "$main"
+      "$runtime" cp "$name:/workspace/app/exec/main.cpp" "$main"
     else
       echo "Keeping existing $main (it may be from a different revision)."
     fi
@@ -62,10 +62,10 @@ case "$cmd" in
       build)
         [[ -f "$main" ]] || { echo "Missing $main" >&2; exit 1; }
         # Copy only when the contents differ, so a no-op build stays a no-op.
-        if ! "$runtime" exec "$name" cat /workspace/app/main.cpp | cmp -s "$main" -; then
-          "$runtime" cp "$main" "$name:/workspace/app/main.cpp"
+        if ! "$runtime" exec "$name" cat /workspace/app/exec/main.cpp | cmp -s "$main" -; then
+          "$runtime" cp "$main" "$name:/workspace/app/exec/main.cpp"
           # Ensure Ninja sees the change even when the host file has an old mtime.
-          "$runtime" exec "$name" touch /workspace/app/main.cpp
+          "$runtime" exec "$name" touch /workspace/app/exec/main.cpp
         fi
         "$runtime" exec -w /workspace "$name" cmake --build build --target zahlen "$@"
         ;;

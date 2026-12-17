@@ -61,7 +61,7 @@ PRESETS = {
     "gui": [
         "include/Zahlen/GUI",
         "src/render/ui",
-        "app/UIEditor.cpp",
+        "app/exec/UIEditor.cpp",
         "resources/shaders/ui.slang",
         "ui.toml",
         "ui-preview.toml",

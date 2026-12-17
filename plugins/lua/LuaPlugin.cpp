@@ -5,7 +5,7 @@
 // the Lua implementation behind a .so boundary so hosts can obtain sandboxed
 // virtual machines without linking zahlen_lua or LuaJIT into their own image.
 // The plugin is deliberately generic: game/sandbox state belongs to the host
-// (see app/LuaSandboxMain.cpp), never to this shared library.
+// (see app/exec/LuaSandboxMain.cpp), never to this shared library.
 
 #include <lua/Lua.hpp>
 #include <lua/Plugin.hpp>

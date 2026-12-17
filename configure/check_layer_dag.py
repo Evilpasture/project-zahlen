@@ -43,7 +43,7 @@ negotiable.
 The ProjectLight DataModel, its Lua bindings and its native client used to be the
 one gameplay/ tree whose headers a layer below wanted; they are a single shipped
 client's policy rather than a generalized gameplay construct and now live under
-app/ProjectLight/. That places them under the same treatment as the rest of
+app/exec/ProjectLight/. That places them under the same treatment as the rest of
 app/: unchecked here, exactly like app/include/, because app/ is composition and
 not a layer a reusable subsystem is written against.
 

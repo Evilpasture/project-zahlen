@@ -81,13 +81,17 @@ additional subsystems. Optional code is organized by architectural role instead:
 | `plugins/` | Asset formats, serializers, importers, and codecs | `glTF/`, `json/`, `toml/`, `Fonts/`, `SVG/`, `AssetCooking/` |
 | `extensions/` | Reusable engine subsystems and network/platform I/O | `Animation/`, `Camera/`, `Scripting/`, `UI/`, `VFX/`, `net/Network/`, `net/HTTP/`, `net/RemoteAsset/`, `net/GitHub/` |
 | `gameplay/` | Generalized domain-specific systems | `ALife/`, `Interaction/`, `FallbackScene/` |
-| `app/ProjectLight/` | The policy of one shipped client: its object graph, protocol client, Lua bindings and entrypoint | `DataModel/`, `ProjectLightClient/`, `LuaBindings/` |
+| `app/exec/ProjectLight/` | The policy of one shipped client: its object graph, protocol client, Lua bindings and entrypoint | `DataModel/`, `ProjectLightClient/`, `LuaBindings/` |
 
-`app/ProjectLight/` groups the canonical stable-ID `DataModel`, the Lua bindings
-over it, and the native ProjectLight client that adapts the existing server
-protocol -- together with the client's own entrypoint. It sits under `app/` and
-not `gameplay/` because it is not a generalized gameplay construct: one shipped
-application composes it, and no reusable subsystem may be written against it.
+`app/exec/` separates concrete executable entrypoints (`main.cpp`, `cube.cpp`,
+`UIEditor.cpp`, `LuaSandboxMain.cpp`) and single-client helpers from the
+reusable host libraries (`zahlen_host_runner`, `zahlen_application`, and
+`app/include/App/`) at the top of `app/`. `app/exec/ProjectLight/` groups the
+canonical stable-ID `DataModel`, the Lua bindings over it, and the native
+ProjectLight client that adapts the existing server protocol -- together with
+the client's own entrypoint. It sits under `app/exec/` and not `gameplay/`
+because it is not a generalized gameplay construct: one shipped application
+composes it, and no reusable subsystem may be written against it.
 The ProjectLight-specific MessagePack/zlib protocol types live with that client,
 not in the reusable Zahlen wire-protocol extension.
 
@@ -145,7 +149,7 @@ without inverting the DAG. `Zahlen/COM/IPlugin.hpp` (`IAppLayer`),
    interfaces against Core's reflected ECS components and capability facades.
 3. **The host connects them.** `app/Application.cpp` supplies the reusable
    `zahlen_application` preset and outer loop for ordinary C++ games;
-   `app/main.cpp` is a compiled `App().Run(...)` physics/lighting/audio sandbox.
+   `app/exec/main.cpp` is a compiled `App().Run(...)` physics/lighting/audio sandbox.
    Host-specific choices live
    in dedicated executables: `utils/editor/main.cpp` owns the paused world
    editor, `utils/benchmark/main.cpp` owns a headless logic workload, and
@@ -180,12 +184,12 @@ and optional third-party dependencies stay local to the owning target.
 | `zahlen_cdn` | `extensions/net/CDN/` | Base-URL asset `Fetch` (cache, else download) and `Load` (cache, else raw bytes) over the remote-asset cache |
 | `zahlen_animation`, `zahlen_camera`, `zahlen_character_controller`, `zahlen_terrain`, `zahlen_ui_schema`, `zahlen_vfx` | `extensions/` | Reusable animation, camera, controller, terrain, UI, and VFX capabilities |
 | `zahlen_scripting`, `zahlen_console`, `zahlen_editor` | `extensions/` | Lua-independent reflection property inspector, developer console, and editor |
-| `zahlen_project_light_lua` | `app/ProjectLight/LuaBindings/` | DataModel ↔ LuaJIT adapter; the only target where the two layers meet |
+| `zahlen_project_light_lua` | `app/exec/ProjectLight/LuaBindings/` | DataModel ↔ LuaJIT adapter; the only target where the two layers meet |
 | `zahlen_alife`, `zahlen_interaction`, `zahlen_fallback_scene` | `gameplay/` | Domain-specific simulation, interaction rules, and fallback game scene |
-| `zahlen_datamodel`, `zahlen_project_light_client` | `app/ProjectLight/` | ProjectLight's stable-ID object graph and optional native client |
+| `zahlen_datamodel`, `zahlen_project_light_client` | `app/exec/ProjectLight/` | ProjectLight's stable-ID object graph and optional native client |
 | `zahlen_host_runner` | `app/` | Shared process/crash/task lifetime and frame pacing; `KernelApp` drives Kernel-only tools with no gameplay links; publishes `app/include/` |
 | `zahlen_application` | `app/` | Game loop, reflected/registered CLI, layers and CMake-generated optional-module wiring; publishes `app/include/` and links the engine-independent `zahlen_command_line` for the `App.hpp` facade |
-| `zahlen_project_light_app` | `app/ProjectLight/ProjectLightClientMain.cpp` | Optional ProjectLight entrypoint: App lifecycle with only the client's selected modules and connection preflight |
+| `zahlen_project_light_app` | `app/exec/ProjectLight/ProjectLightClientMain.cpp` | Optional ProjectLight entrypoint: App lifecycle with only the client's selected modules and connection preflight |
 | `zahlen_scene_documents` | `utils/scene/` | TOML/Lua scene import shared only by tools |
 | `zahlen_world_editor`, `zahlen_benchmark_app`, `zahlen_scene_host` | `utils/{editor,benchmark,scene}/` | Separate world-editor, headless-benchmark and scene/file-watcher hosts |
 
@@ -199,12 +203,12 @@ codec target for `zcook` even when optional runtime layers are disabled.
 
 The root CMake configuration establishes target order: plugins provide the
 serializer, extensions provide reusable systems and I/O, gameplay and
-`app/ProjectLight/` create their libraries, and the Lua binding target is
+`app/exec/ProjectLight/` create their libraries, and the Lua binding target is
 configured after the DataModel it binds exists. `zahlen_serialization` publishes `zahlen_ui_schema` because
 `UITOML.hpp` names the UI schema in its public API. Other dependencies stay
 private where they are implementation details.
 
-The ProjectLight Lua bindings live inside `app/ProjectLight/LuaBindings/`: the
+The ProjectLight Lua bindings live inside `app/exec/ProjectLight/LuaBindings/`: the
 adapter links both `zahlen_datamodel` and `zahlen_lua`, while `zahlen_lua` links
 no ProjectLight target at all, letting any host or tool take declarative Lua
 state evaluation without ProjectLight.
@@ -249,10 +253,10 @@ The ordinary-game composition root lives in `app/Application.cpp`, above
 `IAssetFileProvider` and `IAssetImporters` on `IEngine::Services()`,
 resolves dynamic `IAppLayer` plugin manifests through
 `PluginManifestRegistry`, and runs registered layers in order. Application code
-contains no optional-module compiler definitions or `#if` wall. `app/main.cpp`
+contains no optional-module compiler definitions or `#if` wall. `app/exec/main.cpp`
 links `zahlen_application` and contains only game code. Tool-specific
 composition roots remain separate executables under `utils/`; `zahlen_ui_editor`
-is a Kernel-only composition root under `app/`. Core runs without optional
+is a Kernel-only composition root under `app/exec/`. Core runs without optional
 targets and names no optional plugin implementation.
 
 ---
@@ -583,7 +587,7 @@ Exit: layers.Stop (reverse registration order) → Engine destroyed
 2. **Compiled gameplay**: `App().Run(callback)` owns the per-frame game update; `App().Install(...)` performs host capability setup after factory initialization; native Module installation is not a COM host operation. `App().AddLayer(...)` owns heterogeneously typed Start/Tick/UI/Stop layers (including UI-only, Stop-only and move-only ones) using a one-time state allocation and four plain function pointers, no virtual call per frame. Start runs after the scene, Tick runs before the optional `Run(callback)`, and UI runs explicitly in the host before `IEngine::Tick`; these phases follow registration order. Stop runs once in reverse registration order while Engine resources still exist, whether the loop closes normally or a frame fails; CLI early exits and failed initialization do not start/stop layers. `Engine::Run` remains a low-level Core entry for bespoke hosts with their own composition and event poller.
    `Application::Run(std::span<char* const> args, callback)` reflects its `EngineConfig` and combines it with optional `.WithConfig(gameLaunch)`, `.AddCliOption(...)` and `.WithCliOptions(...)` bindings; the `Run(argc, argv, callback)` adapter checks C arguments first. `ConfigCli` owns generated flag keys, aliases and enum choices across copies, while config targets and custom handler captures are borrowed through the synchronous parse. It walks nested aggregates with prefixed keys (e.g. `physics.maxBodies` -> `--physics-max-bodies`); the non-owning pipeline binary span is intentionally C++-only. Duplicate engine/game/custom keys are rejected, never shadowed or mirrored. The independent `zahlen_command_line` library only tokenizes, dispatches, and handles help/version. Host-owned `ParseEngineConfig` handles graph/debugger commands and environmental defaults without adding process state to EngineConfig.
    The COM factory internally publishes a **copy of the effective EngineConfig** for native engine systems; Application has no service-container access. Systems may resolve `ECS::Res<EngineConfig>` from `ExtensionServices`. This service exists on CLI and no-CLI runs; neither argv nor CLI handlers enter Engine services. There is no KernelApp implementation in the current tree; older references to that runner are historical.
-   `Application::Run` return `AppRunResult = std::expected<AppExitReason, AppError>` rather than an OS exit integer. CLI help/version/graph requests and normal host closure are distinct `AppExitReason` values; a rejected command line arrives as `AppError::InvalidArguments` (the parser itself already printed the reason only it knows) and a scene/tick failure as `AppError::PreparationFailed` / `AppError::FrameTickFailed`. `AppError` names no engine-internal code, because none is in the SDK. `app/main.cpp` and `app/UIEditor.cpp` map success/failure to process status **only inside main**; tests inspect typed outcomes. This does not make process-wide `ProcessScope` state safe for uncoordinated concurrent runners.
+   `Application::Run` return `AppRunResult = std::expected<AppExitReason, AppError>` rather than an OS exit integer. CLI help/version/graph requests and normal host closure are distinct `AppExitReason` values; a rejected command line arrives as `AppError::InvalidArguments` (the parser itself already printed the reason only it knows) and a scene/tick failure as `AppError::PreparationFailed` / `AppError::FrameTickFailed`. `AppError` names no engine-internal code, because none is in the SDK. `app/exec/main.cpp` and `app/exec/UIEditor.cpp` map success/failure to process status **only inside main**; tests inspect typed outcomes. This does not make process-wide `ProcessScope` state safe for uncoordinated concurrent runners.
 3. **Physics Simulation Step**: The frame-plan physics step runs fixed 60 Hz (`1/60s`) substeps. Each substep invokes the character pre-hook, runs typed `PhysicsSystem::CommitImpulses` and plays its private command buffer, steps Jolt, then invokes the character post-hook. Impulse removals are visible to the next substep without flushing the main frame command buffer. Character grounded state and velocity are written to `CharacterMotorStateComponent`; gameplay policy reads that authoritative state directly.
 4. **ECS System Graph**: `SystemGraph::Execute()` runs parallel engine systems (Animation, Articulation, Transforms, Audio — plus, when the matching modules are installed, Interaction and Terrain nodes contributed through the `Module` the application installed; `BuildSystemGraphs` walks `Engine::GetInstalledModules()` and asks each one for its systems). `VisualInterpolationSystem` reads PhysicsWorld pose history and writes interpolated transforms for dynamic and character body entities; static and kinematic bodies are skipped by component type.
 5. **Render Graph Execution**: `CullingSystem` performs frustum culling, `LightingSystem` gathers lights, and `RenderSystem` records Vulkan commands and presents. `IEngine::Tick` returns `COM::Result<void>`, whose failure carries the real device-lost recovery failure; `FramePlan::Execute` stops at the first step that returns an error.
@@ -1269,14 +1273,14 @@ The native world editor (Hierarchy + Inspector) implementation is
 `extensions/editor/` (`zahlen_editor`, a library). Its dedicated executable
 is `zahlen_world_editor` (output `zahlen-editor`) at `utils/editor/main.cpp`;
 it links FreeCam and scene serialization without imposing those tool concerns
-on `app/main.cpp` or the game binary. The scene host (`zahlen-scene-host`)
+on `app/exec/main.cpp` or the game binary. The scene host (`zahlen-scene-host`)
 and headless benchmark (`zahlen-benchmark`) are separate executables, too.
 `zahlen --editor` and `zahlen --benchmark` are unknown game flags, not host
 modes; run `zahlen-editor` or `zahlen-benchmark` directly. Tool-specific flags
 (such as `ztest --benchmark`) remain independent.
 
 The UI-tree editor is a second composition-root binary, `zahlen_ui_editor`
-(`app/UIEditor.cpp`), built only when optional layers are enabled (the document it edits,
+(`app/exec/UIEditor.cpp`), built only when optional layers are enabled (the document it edits,
 `GUI::UINode`, is the `extensions/UI/` schema): left Hierarchy of `UINode` ids, centre canvas
 `RenderUITree(..., TreeMode::Design)`, right Inspector on
 `FindNodeById(tree, selectedId)`. It has no `Engine`, World or ECS: it configures

@@ -93,6 +93,6 @@ layer owns in `Stop`.
   packages require their own `zpkg` install and CMake dependencies.
 
 For a larger working example with camera, physics, input, and audio, read
-[`app/main.cpp`](../app/main.cpp). The [documentation index](README.md) lists all
+[`app/exec/main.cpp`](../app/exec/main.cpp). The [documentation index](README.md) lists all
 other capability guides. For installation, runtime library lookup, and
 deployment details, return to [Consuming Zahlen](CONSUMING.md).

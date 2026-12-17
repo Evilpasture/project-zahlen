@@ -6,7 +6,7 @@
 #
 # A single shipped client's own policy -- its object graph, its protocol client,
 # its entrypoint -- is not a generalized gameplay construct and lives with that
-# application under app/ instead (see app/ProjectLight/).
+# application under app/exec/ instead (see app/exec/ProjectLight/).
 add_subdirectory(ALife)
 add_subdirectory(FallbackScene)
 add_subdirectory(Interaction)

@@ -164,7 +164,7 @@ CrosshairPick g_pick;
 //
 // Note the trap this does NOT trip: UI capture state in InputContext also
 // suppresses every delta and button read when gating is applied, but it is
-// an editor concept (app/main.cpp) and Engine::ProcessEvents clears it for
+// an editor concept (app/exec/main.cpp) and Engine::ProcessEvents clears it for
 // any host with a real window, so a sample never sees it set.
 bool g_mouseCaptured = false;
 
