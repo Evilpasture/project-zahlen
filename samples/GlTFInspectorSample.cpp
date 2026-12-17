@@ -5,11 +5,12 @@
 // onto the window (or pass --model <path>) to upload, animate, and orbit it.
 
 #include "PrimitiveEntity.hpp"
+#include "SampleAssets.hpp"
 #include <Animation/AnimationSystem.hpp>
 #include <Animation/Animator.hpp>
 #include <App/App.hpp>
+#include <App/ConfigCli.hpp>
 #include <Camera/TargetCamera.hpp>
-#include <CommandLine/CommandLine.hpp>
 #include <FileSystem/Paths.hpp>
 #include <UI/GUI.hpp>
 #include <UI/HostUI.hpp>
@@ -22,6 +23,8 @@
 #include <Zahlen/COM/ISceneResourceCache.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/IWindowHost.hpp>
+#include <Zahlen/Core/COM/Ref.hpp>
+#include <Zahlen/Core/Description.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Vec3.hpp>
@@ -35,7 +38,6 @@
 #endif
 
 #include <algorithm>
-#include <expected>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -65,12 +67,7 @@ struct InspectorState {
             if (ents.IsAlive(e)) ents.Despawn(e);
         }
         spawned.clear();
-        if (asset.ownsResources) {
-            for (ZHLN::TextureID tex : asset.textures) {
-                if (tex != ZHLN::TextureID {}) engine->Graphics()->UnloadTexture(tex);
-            }
-        }
-        asset = {};
+        ZHLN::Samples::UnloadAsset(*engine->Graphics(), asset);
     }
 
     void LoadPath(std::string_view path) {
@@ -157,17 +154,19 @@ void OnFileDrop(void* userdata, ZHLN::WindowID, ZHLN::COM::Span<const ZHLN::File
     if (!p.empty()) state.pendingDrop = std::string(p);
 }
 
-struct InspectorLayer {
-    ZHLN::App*                    app          = nullptr;
-    const std::string*            initialModel = nullptr;
-    std::unique_ptr<ZHLN::HostUI> hostUI;
-    InspectorState                state {};
+struct InspectorConfig {
+    std::filesystem::path model ZHLN_ANNOTATION(ZHLN::Description<"Initial .glb / .gltf asset to open"> {});
+};
 
-    [[nodiscard]] auto Start(ZHLN::IEngine& engine) -> std::expected<void, ZHLN::AppFailure> {
-        ZHLN::IAssetFileProvider* files = app->Files();
-        if (files == nullptr) {
-            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::AssetContextFailed));
-        }
+struct InspectorLayer {
+    const InspectorConfig&                   config;
+    ZHLN::COM::Ref<ZHLN::IAssetFileProvider> filesRef;
+    std::unique_ptr<ZHLN::HostUI>            hostUI;
+    InspectorState                           state {};
+
+    void Start(ZHLN::IEngine& engine) {
+        filesRef                        = engine.Services()->Query<ZHLN::IAssetFileProvider>();
+        ZHLN::IAssetFileProvider* files = filesRef.Get();
 
         const ZHLN::WindowID primary = engine.WindowHost()->PrimaryWindow();
         hostUI                       = std::make_unique<ZHLN::HostUI>(engine);
@@ -206,10 +205,9 @@ struct InspectorLayer {
         state.engine = &engine;
         state.files  = files;
         engine.WindowHost()->SetFileDropCallback(primary, &OnFileDrop, &state);
-        if (initialModel != nullptr && !initialModel->empty()) {
-            state.LoadPath(*initialModel);
+        if (!config.model.empty()) {
+            state.LoadPath(config.model.string());
         }
-        return {};
     }
 
     void Tick(ZHLN::IEngine& engine, float dt) {
@@ -223,7 +221,7 @@ struct InspectorLayer {
             state.LoadPath(dropped);
         }
 
-        if (!app->Headless() && hostUI) {
+        if (!ZHLN::Samples::IsHeadless(engine) && hostUI) {
             const ZHLN::WindowID primary = engine.WindowHost()->PrimaryWindow();
             const ZHLN::Extent2D extent  = engine.WindowHost()->WindowExtent(primary);
             if (extent.width > 0 && extent.height > 0) {
@@ -239,6 +237,8 @@ struct InspectorLayer {
     void Stop(ZHLN::IEngine& engine) {
         engine.WindowHost()->SetFileDropCallback(engine.WindowHost()->PrimaryWindow(), nullptr, nullptr);
         state.ClearModel();
+        state.files = nullptr;
+        filesRef    = {};
         hostUI.reset();
     }
 };
@@ -246,23 +246,16 @@ struct InspectorLayer {
 } // namespace
 
 auto main(int argc, char* argv[]) -> int {
-    std::string initialModel;
-    ZHLN::App   app(ZHLN::EngineConfig {
+    InspectorConfig config {};
+    ZHLN::App       app(ZHLN::EngineConfig {
         .physics = {.maxBodies = 2048, .maxBodyPairs = 4096, .maxContactConstraints = 4096},
         .appName = "Zahlen :: glTF Inspector",
     });
     return app
-        .AddCliOption(
-            "--model", "<path>", "Initial .glb / .gltf asset to open",
-            [&](std::string_view v) -> std::expected<void, ZHLN::CommandLineError> {
-                if (v.empty()) return std::unexpected(ZHLN::CommandLineError::MissingValue);
-                initialModel.assign(v);
-                return {};
-            }
-        )
+        .WithConfig(config)
         .LoadPlugin("assets")
         .AddLayer(ZHLN::CameraRig::Layer {})
-        .AddLayer(InspectorLayer {.app = &app, .initialModel = &initialModel})
+        .AddLayer(InspectorLayer {.config = config})
         .AddLayer(ZHLN::Animation::Layer {})
         .Main(argc, argv);
 }

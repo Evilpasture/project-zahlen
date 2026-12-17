@@ -5,6 +5,7 @@
 
 #include "PrimitiveEntity.hpp"
 #include <App/App.hpp>
+#include <App/ConfigCli.hpp>
 #include <Signal/SignalManager.hpp>
 #include <Zahlen/COM/IActionContext.hpp>
 #include <Zahlen/COM/IEngine.hpp>
@@ -12,7 +13,8 @@
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ISceneResourceCache.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
-#include <Zahlen/COM/LoggerView.hpp>
+#include <Zahlen/Core/COM/Types.hpp>
+#include <Zahlen/Core/Description.hpp>
 #include <Zahlen/Core/Platform.hpp>
 #include <Zahlen/Core/Reflection/Annotations.hpp>
 #include <Zahlen/Core/String.hpp>
@@ -27,8 +29,6 @@
 
 #include <atomic>
 #include <cstdint>
-#include <cstdlib>
-#include <expected>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -60,15 +60,12 @@ inline const FVec4     kSkyZenith {0.25f, 0.55f, 0.95f, 1.0f};
 inline const FVec4     kSkyHorizon {0.70f, 0.85f, 1.00f, 1.0f};
 inline const FVec4     kSkyGround {0.20f, 0.28f, 0.20f, 1.0f};
 
-[[nodiscard]] auto EnvironmentU32(const char* name) -> uint32_t {
-    const char* value = std::getenv(name);
-    if (value == nullptr || value[0] == '\0') {
-        return 0;
-    }
-    char*          end    = nullptr;
-    const unsigned parsed = static_cast<unsigned>(std::strtoul(value, &end, 10));
-    return end != value ? parsed : 0;
-}
+struct DeviceLostConfig {
+    uint32_t provokeFrame ZHLN_ANNOTATION(
+        ZHLN::Description<"Trigger RecreateGraphicsDevice once on this frame (0 disables)"> {},
+        = ZHLN::CliEnv<"ZHLN_PROVOKE_DEVICE_LOST_FRAME"> {}
+    ) = 0;
+};
 
 [[nodiscard]] auto BuildArena(ZHLN::IEngine& engine) -> std::vector<ZHLN::Entity> {
     auto cacheRef = engine.Services()->Query<ZHLN::ISceneResourceCache>();
@@ -131,38 +128,37 @@ inline const FVec4     kSkyGround {0.20f, 0.28f, 0.20f, 1.0f};
 }
 
 struct DeviceLostLayer {
-    const ZHLN::App*          app = nullptr;
+    const DeviceLostConfig&   config;
     std::vector<ZHLN::Entity> arena;
-    uint32_t                  autoProvokeFrame = 0;
-    bool                      f9WasDown        = false;
-    bool                      autoProvoked     = false;
-    uint32_t                  recoveries       = 0;
+    bool                      autoProvoked = false;
+    uint32_t                  recoveries   = 0;
 
     void Start(ZHLN::IEngine& engine) {
         InstallProvokeSignal();
-        arena            = BuildArena(engine);
-        autoProvokeFrame = EnvironmentU32("ZHLN_PROVOKE_DEVICE_LOST_FRAME");
-        const auto info  = engine.Graphics()->GetDeviceInfo();
+        arena           = BuildArena(engine);
+        const auto info = engine.Graphics()->GetDeviceInfo();
+        const bool headless = info.presentationMode == ZHLN::PresentationMode::OffscreenOnly;
         ZHLN::Log(
             engine.Logger(),
             "Ready (pid={}, {}, gpu={}). F9, Ctrl+\\, or kill -USR1 {} triggers RecreateGraphicsDevice.",
-            ZHLN::GetPID(), app->Headless() ? "headless" : "windowed", std::string_view(info.gpuName), ZHLN::GetPID()
+            ZHLN::GetPID(), headless ? "headless" : "windowed", std::string_view(info.gpuName), ZHLN::GetPID()
         );
-        if (autoProvokeFrame != 0) {
-            ZHLN::Log(engine.Logger(), "Will RecreateGraphicsDevice on frame {}.", autoProvokeFrame);
+        if (config.provokeFrame != 0) {
+            ZHLN::Log(engine.Logger(), "Will RecreateGraphicsDevice on frame {}.", config.provokeFrame);
         }
     }
 
-    [[nodiscard]] auto Tick(ZHLN::IEngine& engine, float) -> std::expected<void, ZHLN::AppFailure> {
-        if (engine.Actions()->KeyPressed(ZHLN::KeyCode::Escape)) {
+    [[nodiscard]] auto Tick(ZHLN::IEngine& engine, float) -> ZHLN::COM::Result<void> {
+        auto& actions = *engine.Actions();
+        if (actions.KeyPressed(ZHLN::KeyCode::Escape)) {
             engine.RequestClose();
-            return {};
+            return ZHLN::COM::Success;
         }
 
-        const bool f9Down    = engine.Actions()->KeyDown(ZHLN::KeyCode::F9);
+        const bool f9Pressed = actions.KeyPressed(ZHLN::KeyCode::F9);
         const bool signalNow = g_ProvokeRequested.exchange(false, std::memory_order::relaxed);
-        const bool autoNow   = !autoProvoked && autoProvokeFrame != 0 && engine.CurrentFrame() >= autoProvokeFrame;
-        if ((f9Down && !f9WasDown) || signalNow || autoNow) {
+        const bool autoNow   = !autoProvoked && config.provokeFrame != 0 && engine.CurrentFrame() >= config.provokeFrame;
+        if (f9Pressed || signalNow || autoNow) {
             ZHLN::Log(engine.Logger(), "Recreating graphics device on frame {} (gen={}).", engine.CurrentFrame(), engine.Graphics()->DeviceGeneration());
             std::vector<std::pair<ZHLN::Entity, ZHLN::Components::MeshComponent>> before;
             auto&                                                                 ents = *engine.Entities();
@@ -172,9 +168,8 @@ struct DeviceLostLayer {
                 }
             }
             if (auto lost = engine.Graphics()->RecreateGraphicsDevice(); !lost.HasValue()) {
-                ZHLN::LoggerView {engine.Logger()}.Error("Recovery failed: {}", lost.Error());
                 engine.RequestClose();
-                return std::unexpected(ZHLN::AppFailure::From(ZHLN::AppError::DeviceLost, lost.Error()));
+                return lost;
             }
             ++recoveries;
             size_t intact = 0;
@@ -192,20 +187,21 @@ struct DeviceLostLayer {
             );
             autoProvoked = autoProvoked || autoNow;
         }
-        f9WasDown = f9Down;
-        return {};
+        return ZHLN::COM::Success;
     }
 };
 
 } // namespace
 
 auto main(int argc, char* argv[]) -> int {
-    ZHLN::App app(ZHLN::EngineConfig {
+    DeviceLostConfig config {};
+    ZHLN::App        app(ZHLN::EngineConfig {
         .physics = {.maxBodies = 1024, .maxBodyPairs = 2048, .maxContactConstraints = 2048},
         .appName = "Zahlen :: Device Lost Recovery",
     });
-    return app.LoadPlugin("assets")
+    return app.WithConfig(config)
+        .LoadPlugin("assets")
         .LoadPlugin("freecam", nullptr, false)
-        .AddLayer(DeviceLostLayer {.app = &app})
+        .AddLayer(DeviceLostLayer {.config = config})
         .Main(argc, argv);
 }

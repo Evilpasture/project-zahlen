@@ -16,12 +16,13 @@
 #include <App/ConfigCli.hpp>
 #include <Zahlen/Core/COM/Chain.hpp>
 #include <Zahlen/Core/COM/Ref.hpp>
+#include <Zahlen/Core/ErrorDetail.hpp>
+#include <Zahlen/Engine/Clock.hpp>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <functional>
-#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -41,9 +42,11 @@ struct IAssetImporters; // namespace COM
 // pumping and before AdvanceFrame; BeforeRender runs after physics/simulation
 // and transform propagation, before camera projection/culling/rendering;
 // AfterTick runs immediately after FinishFrame (CurrentFrame() has advanced).
-// Start, Tick, BeforeRender, and AfterTick may return void, COM::Result<void>,
-// or std::expected<void, AppFailure>. Stop runs in reverse order before engine
-// teardown for all entered layers (including a partially failed Start).
+// Start, Tick, BeforeRender, and AfterTick may return void,
+// std::expected<void, std::string>, std::expected<void, DetailedError>,
+// std::expected<void, Enum>, COM::Result<void, Enum>, or AppFailure.
+// Stop runs in reverse order before engine teardown for all entered layers
+// (including a partially failed Start).
 template <typename T>
 concept AppLayer = requires(std::remove_cvref_t<T>& layer, IEngine& engine) { layer.Start(engine); } ||
                    requires(std::remove_cvref_t<T>& layer, IEngine& engine, float dt) { layer.Tick(engine, dt); } ||
@@ -98,16 +101,6 @@ class ZHLN_STATIC_API App {
         _config.fpsLimit = fps;
         return *this;
     }
-    // Multiplier applied to the frame delta time passed to layers and engine
-    // simulation (clamped to >= 0, ignoring non-finite values; default 1.0).
-    // May be updated from a layer callback during Run/Main.
-    auto TimeScale(float scale) noexcept -> App& {
-        _timeScale = (scale >= 0.0f && scale < std::numeric_limits<float>::infinity()) ? scale : 0.0f;
-        return *this;
-    }
-    [[nodiscard]] auto TimeScale() const noexcept -> float {
-        return _timeScale;
-    }
     // Stop cleanly after `frames` completed rendered frames (0: unlimited).
     // CLI `--frames <uint32>` overrides this default for that invocation.
     auto MaxFrames(uint32_t frames) noexcept -> App& {
@@ -127,6 +120,12 @@ class ZHLN_STATIC_API App {
 
     auto Logger(ILogger* logger) noexcept -> App& {
         _logger = logger;
+        return *this;
+    }
+    // Borrowed; the caller owns the clock's lifetime. When unset,
+    // RunConfigured advances a default ZHLN::Clock({.maxDeltaTime = 0.1f}).
+    auto Clock(ZHLN::Clock* clock) noexcept -> App& {
+        _clock = clock;
         return *this;
     }
     // Borrowed; attached via ILoggerHub::AddSink to the default logger hub App
@@ -165,7 +164,7 @@ class ZHLN_STATIC_API App {
     }
 
     [[nodiscard]] auto Config() const noexcept -> const EngineConfig& {
-        return _activeConfig != nullptr ? *_activeConfig : _config;
+        return _config;
     }
     [[nodiscard]] auto Title() const noexcept -> std::string_view {
         return std::string_view(Config().appName);
@@ -250,7 +249,7 @@ class ZHLN_STATIC_API App {
             }
         }
         _installers.push_back([fn = Stored(std::forward<Installer>(installer))](IEngine& engine) mutable -> std::expected<void, AppFailure> {
-            return InvokeAppCallback(fn, engine);
+            return InvokeAppCallback<AppError::SceneInitFailed>(fn, engine);
         });
         return *this;
     }
@@ -315,47 +314,47 @@ class ZHLN_STATIC_API App {
     auto BeforeEngineCreate(Prepare&& prepare) -> App& {
         using Stored = std::decay_t<Prepare>;
         _prepare     = [fn = Stored(std::forward<Prepare>(prepare))]() mutable -> std::expected<void, AppFailure> {
-            return InvokeAppCallback(fn);
+            return InvokeAppCallback<AppError::PreparationFailed>(fn);
         };
         return *this;
     }
 
-    template <AppLayer Layer>
-        requires std::constructible_from<std::remove_cvref_t<Layer>, Layer>
-    auto AddLayer(Layer&& layer) -> App& {
+    template <AppLayer Layer, typename... Args>
+        requires std::constructible_from<std::remove_cvref_t<Layer>, Args...>
+    auto EmplaceLayer(Args&&... args) -> App& {
         using Stored = std::remove_cvref_t<Layer>;
         LayerSlot slot;
-        slot.state = std::make_shared<Stored>(std::forward<Layer>(layer));
+        slot.state = std::make_shared<Stored>(std::forward<Args>(args)...);
         if constexpr (requires(Stored& l, IEngine& engine) { l.Start(engine); }) {
             slot.start = [](void* state, IEngine& engine) -> std::expected<void, AppFailure> {
-                return InvokeAppCallback(
+                return InvokeAppCallback<AppError::SceneInitFailed>(
                     [](Stored& l, IEngine& e) -> decltype(auto) { return l.Start(e); }, *static_cast<Stored*>(state), engine
                 );
             };
         }
         if constexpr (requires(Stored& l, IEngine& engine, float dt) { l.Tick(engine, dt); }) {
             slot.tick = [](void* state, IEngine& engine, float dt) -> std::expected<void, AppFailure> {
-                return InvokeAppCallback(
+                return InvokeAppCallback<AppError::FrameTickFailed>(
                     [](Stored& l, IEngine& e, float step) -> decltype(auto) { return l.Tick(e, step); }, *static_cast<Stored*>(state), engine, dt
                 );
             };
         }
         if constexpr (requires(Stored& l, IEngine& engine, float dt) { l.BeforeRender(engine, dt); }) {
             slot.beforeRender = [](void* state, IEngine& engine, float dt) -> std::expected<void, AppFailure> {
-                return InvokeAppCallback(
+                return InvokeAppCallback<AppError::FrameTickFailed>(
                     [](Stored& l, IEngine& e, float step) -> decltype(auto) { return l.BeforeRender(e, step); }, *static_cast<Stored*>(state), engine, dt
                 );
             };
         }
         if constexpr (requires(Stored& l, IEngine& engine, float dt) { l.AfterTick(engine, dt); }) {
             slot.afterTick = [](void* state, IEngine& engine, float dt) -> std::expected<void, AppFailure> {
-                return InvokeAppCallback(
+                return InvokeAppCallback<AppError::FrameTickFailed>(
                     [](Stored& l, IEngine& e, float step) -> decltype(auto) { return l.AfterTick(e, step); }, *static_cast<Stored*>(state), engine, dt
                 );
             };
         } else if constexpr (requires(Stored& l, IEngine& engine) { l.AfterTick(engine); }) {
             slot.afterTick = [](void* state, IEngine& engine, float) -> std::expected<void, AppFailure> {
-                return InvokeAppCallback(
+                return InvokeAppCallback<AppError::FrameTickFailed>(
                     [](Stored& l, IEngine& e) -> decltype(auto) { return l.AfterTick(e); }, *static_cast<Stored*>(state), engine
                 );
             };
@@ -365,6 +364,12 @@ class ZHLN_STATIC_API App {
         }
         _entries.push_back(LayerEntry {.slot = std::move(slot)});
         return *this;
+    }
+
+    template <AppLayer Layer>
+        requires std::constructible_from<std::remove_cvref_t<Layer>, Layer>
+    auto AddLayer(Layer&& layer) -> App& {
+        return EmplaceLayer<std::remove_cvref_t<Layer>>(std::forward<Layer>(layer));
     }
 
     // Wrap an already-created COM::IAppLayer into the layer list at this point
@@ -401,7 +406,7 @@ class ZHLN_STATIC_API App {
             }
         }
         _start = [fn = Stored(std::forward<StartFn>(start))](IEngine& engine) mutable -> std::expected<void, AppFailure> {
-            return InvokeAppCallback(fn, engine);
+            return InvokeAppCallback<AppError::SceneInitFailed>(fn, engine);
         };
         return *this;
     }
@@ -426,11 +431,11 @@ class ZHLN_STATIC_API App {
         }
         if constexpr (std::invocable<Stored&, IEngine&, float>) {
             _afterTick = [fn = Stored(std::forward<PostFrame>(callback))](IEngine& engine, float dt) mutable -> std::expected<void, AppFailure> {
-                return InvokeAppCallback(fn, engine, dt);
+                return InvokeAppCallback<AppError::FrameTickFailed>(fn, engine, dt);
             };
         } else {
             _afterTick = [fn = Stored(std::forward<PostFrame>(callback))](IEngine& engine, float) mutable -> std::expected<void, AppFailure> {
-                return InvokeAppCallback(fn, engine);
+                return InvokeAppCallback<AppError::FrameTickFailed>(fn, engine);
             };
         }
         return *this;
@@ -518,27 +523,37 @@ class ZHLN_STATIC_API App {
     // contexts, so the lambdas in Install, OnStart, AfterTick, AddLayer and
     // BindLogic reach these declarations, and nothing outside App can.
     template <typename R>
-    struct LayerOwnError: std::false_type {};
-
+    struct IsVoidComResult: std::false_type {};
     template <typename E>
-    struct LayerOwnError<std::expected<void, E>>: std::bool_constant<std::is_enum_v<E> && !std::same_as<E, AppError>> {};
+        requires std::is_enum_v<E>
+    struct IsVoidComResult<COM::Result<void, E>>: std::true_type {};
+
+    template <typename R>
+    struct IsDetailedExpected: std::false_type {};
+    template <typename E>
+        requires DetailedError<E>
+    struct IsDetailedExpected<std::expected<void, E>>: std::true_type {};
+
+    template <typename R>
+    struct IsEnumExpected: std::false_type {};
+    template <typename E>
+        requires(std::is_enum_v<E> && !std::same_as<E, AppError>)
+    struct IsEnumExpected<std::expected<void, E>>: std::true_type {};
 
     template <typename R>
     static constexpr bool kValidAppCallbackReturn = std::is_void_v<R> || std::same_as<R, std::expected<void, AppFailure>> ||
                                                     std::same_as<R, std::expected<void, AppError>> ||
-                                                    std::same_as<R, COM::Result<void>> || LayerOwnError<R>::value;
+                                                    std::same_as<R, std::expected<void, std::string>> || IsDetailedExpected<R>::value ||
+                                                    IsEnumExpected<R>::value || IsVoidComResult<R>::value;
 
-    template <typename Fn, typename... Args>
+    template <AppError Phase, typename Fn, typename... Args>
     static auto InvokeAppCallback(Fn&& fn, Args&&... args) -> std::expected<void, AppFailure> {
-        using Ret = std::invoke_result_t<Fn, Args...>;
+        using Ret = std::remove_cvref_t<std::invoke_result_t<Fn, Args...>>;
         if constexpr (!kValidAppCallbackReturn<Ret>) {
-            // The one diagnostic for a layer whose lifecycle answers in something this
-            // host cannot read. A static_assert rather than a constraint, so the reader
-            // gets this sentence instead of "constraints not satisfied".
             static_assert(
                 kValidAppCallbackReturn<Ret>,
-                "An App callback must return void, std::expected<void, AppFailure>, std::expected<void, AppError>, "
-                "COM::Result<void>, or std::expected<void, Enum> for an enum of its own."
+                "An App callback must return void, std::expected<void, std::string>, std::expected<void, DetailedError>, "
+                "std::expected<void, Enum>, COM::Result<void, Enum>, std::expected<void, AppFailure>, or std::expected<void, AppError>."
             );
             return {};
         } else if constexpr (std::is_void_v<Ret>) {
@@ -547,29 +562,33 @@ class ZHLN_STATIC_API App {
         } else if constexpr (std::same_as<Ret, std::expected<void, AppFailure>>) {
             return std::invoke(std::forward<Fn>(fn), std::forward<Args>(args)...);
         } else if constexpr (std::same_as<Ret, std::expected<void, AppError>>) {
-            // A layer written against the older answer. Its code is still the app's
-            // own, so it travels as the code with nothing added.
             const auto res = std::invoke(std::forward<Fn>(fn), std::forward<Args>(args)...);
             if (!res) {
                 return std::unexpected(AppFailure(res.error()));
             }
             return {};
-        } else if constexpr (std::same_as<Ret, COM::Result<void>>) {
-            const COM::Result<void> res = std::invoke(std::forward<Fn>(fn), std::forward<Args>(args)...);
+        } else if constexpr (std::same_as<Ret, std::expected<void, std::string>>) {
+            auto res = std::invoke(std::forward<Fn>(fn), std::forward<Args>(args)...);
+            if (!res) {
+                return std::unexpected(AppFailure(Phase, std::move(res.error())));
+            }
+            return {};
+        } else if constexpr (IsDetailedExpected<Ret>::value) {
+            auto res = std::invoke(std::forward<Fn>(fn), std::forward<Args>(args)...);
+            if (!res) {
+                return std::unexpected(AppFailure(Phase, ErrorSummary::Of(res.error().code), std::string(std::string_view(res.error().detail))));
+            }
+            return {};
+        } else if constexpr (IsVoidComResult<Ret>::value) {
+            const Ret res = std::invoke(std::forward<Fn>(fn), std::forward<Args>(args)...);
             if (!res.HasValue()) {
-                // COM::Error is the engine's vocabulary; the app's phase travels with
-                // it, and the engine's code is rendered here -- while it is still
-                // typed -- so the one line ExitStatus writes still names it.
-                return std::unexpected(AppFailure::From(AppError::SubsystemFailure, res.Error()));
+                return std::unexpected(AppFailure::From(Phase, res.Error()));
             }
             return {};
         } else {
-            // LayerOwnError<Ret>: the layer's own enum. It is not a host's vocabulary,
-            // but the seam does not have to drop it either -- this is the last place it
-            // is still typed, so it is rendered here and carried as the detail.
             const Ret res = std::invoke(std::forward<Fn>(fn), std::forward<Args>(args)...);
             if (!res) {
-                return std::unexpected(AppFailure(AppError::SubsystemFailure, ErrorSummary::Of(res.error())));
+                return std::unexpected(AppFailure::From(Phase, res.error()));
             }
             return {};
         }
@@ -615,10 +634,13 @@ class ZHLN_STATIC_API App {
     template <typename GameLogic>
     static auto BindLogic(GameLogic& logic) -> Update {
         if constexpr (std::invocable<GameLogic&, IEngine&, float>) {
-            return
-                [&logic](IEngine& engine, float dt) -> std::expected<void, AppFailure> { return InvokeAppCallback(logic, engine, dt); };
+            return [&logic](IEngine& engine, float dt) -> std::expected<void, AppFailure> {
+                return InvokeAppCallback<AppError::FrameTickFailed>(logic, engine, dt);
+            };
         } else {
-            return [&logic](IEngine& engine, float) -> std::expected<void, AppFailure> { return InvokeAppCallback(logic, engine); };
+            return [&logic](IEngine& engine, float) -> std::expected<void, AppFailure> {
+                return InvokeAppCallback<AppError::FrameTickFailed>(logic, engine);
+            };
         }
     }
 
@@ -654,11 +676,9 @@ class ZHLN_STATIC_API App {
     // Borrowed; the caller owns the logger's lifetime. When unset,
     // RunConfigured creates a default hub honoring EngineConfig::logLevel.
     ILogger*                                         _logger = nullptr;
+    ZHLN::Clock*                                     _clock  = nullptr;
     std::vector<ILogger*>                            _logSinks;
     EngineConfig                                     _config;
-    // Non-null only for the duration of RunConfigured so Config()/Headless()
-    // observe the post-CLI/post-env effective config without mutating _config.
-    const EngineConfig*                              _activeConfig = nullptr;
     std::function<std::expected<void, AppFailure>()> _prepare;
     EngineHook                                       _start;
     Update                                           _afterTick;
@@ -670,7 +690,6 @@ class ZHLN_STATIC_API App {
     std::string                                      _capturePath;
     std::string                                      _crashDumpPath;
     uint32_t                                         _maxFrames       = 0;
-    float                                            _timeScale       = 1.0f;
     bool                                             _suppressDialogs = false;
     std::optional<DeviceLostReport>                  _lastDeviceLostReport;
 

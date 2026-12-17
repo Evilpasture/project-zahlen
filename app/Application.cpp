@@ -24,6 +24,7 @@
 #include <Zahlen/COM/LoggerView.hpp>
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <Zahlen/Core/Platform.hpp>
 #include <cstdlib>
 #include <cstring>
@@ -480,14 +481,6 @@ auto App::RunConfigured(
     std::span<const std::string> cliPlugins
 ) -> AppRunResult {
     _lastDeviceLostReport.reset();
-    struct ActiveConfigScope {
-        const EngineConfig*& slot;
-        const EngineConfig*  previous;
-        ~ActiveConfigScope() noexcept {
-            slot = previous;
-        }
-    };
-    const ActiveConfigScope activeConfigScope {_activeConfig, std::exchange(_activeConfig, &config)};
     // The run's logger: the consumer-injected hub (App::Logger) when set,
     // otherwise a default hub created here and owned by this stack frame.
     // Plugin libraries are opened before the engine exists, so their load
@@ -1013,8 +1006,10 @@ auto App::RunConfigured(
         }
     }
 
-    FramePacer pacer(engine->MaxFramesPerSecond());
-    Clock      runClock({.maxDeltaTime = 0.1f});
+    FramePacer       pacer(engine->MaxFramesPerSecond());
+    ZHLN::Clock      defaultClock({.maxDeltaTime = 0.1f});
+    ZHLN::Clock&     frameClock = _clock != nullptr ? *_clock : defaultClock;
+    Clock::TimePoint lastWall   = Clock::SteadyClock::now();
     // Hot-reload loop: each frame, check whether a hot-reload plugin's manifest
     // changed on disk. If so, stop its layer, unload the old library and load
     // the new one in place, keeping the engine and all other layers running.
@@ -1075,10 +1070,12 @@ auto App::RunConfigured(
             break;
         }
 
-        const float                rawDt   = runClock.Tick();
+        const Clock::TimePoint     now     = Clock::SteadyClock::now();
+        const auto                 wallDt  = static_cast<float>(std::chrono::duration<double>(now - lastWall).count());
+        lastWall                           = now;
         const auto                 pacing  = engine->Graphics()->PacedDeltaTime();
         const std::optional<float> pacedDt = pacing.HasValue() ? std::optional<float>(pacing.Value()) : std::nullopt;
-        const float                dt      = pacer.SelectDelta(rawDt, pacedDt) * _timeScale;
+        const float                dt      = frameClock.Advance(pacer.SelectDelta(wallDt, pacedDt));
         for (const auto& layer: layers) {
             if (layer.tick != nullptr) {
                 if (const auto updated = layer.tick(layer.state.get(), *engine.Get(), dt); !updated) {

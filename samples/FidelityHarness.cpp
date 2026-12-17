@@ -31,6 +31,7 @@
 // error. See scripts/run_fidelity.sh for the driver that feeds it the Khronos
 // scenario set and compares the frames against the reference goldens.
 
+#include "SampleAssets.hpp"
 #include <Animation/AnimationSystem.hpp>
 #include <Animation/Components.hpp>
 #include <App/App.hpp>
@@ -46,8 +47,9 @@
 #include <Zahlen/COM/IGraphicsDevice.hpp>
 #include <Zahlen/COM/ILogger.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
-#include <Zahlen/COM/LoggerView.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
+#include <Zahlen/Core/COM/Ref.hpp>
+#include <Zahlen/Core/Description.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/Engine/Components.hpp>
 #include <Zahlen/Log.hpp>
@@ -61,7 +63,6 @@
 #include <atomic>
 #include <cstddef>
 #include <expected>
-#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -87,8 +88,6 @@ namespace {
 
 using ZHLN::FVec3;
 
-std::atomic<uint32_t> g_validationErrors {0};
-
 // Counts Vulkan validation errors through a sink on the sample's own hub,
 // replacing the old global log observer.
 class FidelityLogSink final: public ZHLN::COM::Implements<FidelityLogSink, ZHLN::ILogger> {
@@ -98,11 +97,17 @@ class FidelityLogSink final: public ZHLN::COM::Implements<FidelityLogSink, ZHLN:
     }
     void Write(ZHLN::LogSeverity severity, ZHLN::WireLogSource source, ZHLN::COM::StringView /*message*/) const noexcept override {
         if (severity == ZHLN::LogSeverity::Error && source.channel == std::string_view {"Vulkan"}) {
-            g_validationErrors.fetch_add(1, std::memory_order::relaxed);
+            _validationErrors.fetch_add(1, std::memory_order::relaxed);
         }
     }
     void Flush() const noexcept override {
     }
+    [[nodiscard]] auto ValidationErrors() const noexcept -> uint32_t {
+        return _validationErrors.load(std::memory_order::relaxed);
+    }
+
+  private:
+    mutable std::atomic<uint32_t> _validationErrors {0};
 };
 
 // The Khronos generator captures (and compares) every golden at
@@ -261,17 +266,16 @@ auto ReadFileBytes(std::string_view path) -> std::optional<std::vector<uint8_t>>
     return file.good();
 }
 
-// Imports bytes and spawns the parts. Returns the number of spawned entities,
-// or zero when the parse or the spawn produced nothing. The prefab is cached by
-// `virtualPath` (the resolved model path, unique per asset in the suite), so
-// repeated imports of the same asset and options reuse the same entry.
-uint32_t ImportModel(
-    ZHLN::IEngine&          engine,
-    ZHLN::IAssetFileProvider& files,
-    std::span<const uint8_t>     bytes,
-    std::string_view             modelPath,
+// Imports bytes and spawns the parts. The prefab is cached by `virtualPath`
+// (the resolved model path, unique per asset in the suite), so repeated imports
+// of the same asset and options reuse the same entry.
+[[nodiscard]] auto ImportModel(
+    ZHLN::IEngine&                engine,
+    ZHLN::IAssetFileProvider&     files,
+    std::span<const uint8_t>      bytes,
+    std::string_view              modelPath,
     std::vector<ZHLN::TextureID>& ownedTextures
-) {
+) -> std::expected<void, std::string> {
     const std::filesystem::path fsPath(modelPath);
     std::string                 virtualPath = std::string(modelPath);
     std::string                 mountedDir;
@@ -285,13 +289,11 @@ uint32_t ImportModel(
         (void) files.UnmountDirectory(std::string_view(mountedDir));
     }
     if (!doc) {
-        ZHLN::Log(engine.Logger(), "'{}' is not a glTF this importer can read.", virtualPath);
-        return 0;
+        return std::unexpected(std::format("'{}' is not a glTF this importer can read: {}", virtualPath, doc.error()));
     }
     auto asset = ZHLN::GLTF::Upload(*engine.Services()->Query<ZHLN::IAssetLibrary>(), *engine.Graphics(), engine.Simulation(), *doc);
     if (!asset) {
-        ZHLN::Log<ZHLN::LogSeverity::Error>("'{}' failed to upload.", virtualPath);
-        return 0;
+        return std::unexpected(std::format("'{}' failed to upload: {}", virtualPath, asset.error()));
     }
     if (asset->ownsResources) {
         ownedTextures.insert(ownedTextures.end(), asset->textures.begin(), asset->textures.end());
@@ -300,15 +302,11 @@ uint32_t ImportModel(
     const std::vector<ZHLN::Entity> instances =
         engine.Services()->Query<ZHLN::IAssetLibrary>()->Instantiate(asset->hash, !doc->animations.empty() ? ZHLN::PrefabSpawnFlags::Animate : ZHLN::PrefabSpawnFlags::None);
     if (instances.empty()) {
-        return 0;
-    }
-    const auto                       written   = static_cast<uint32_t>(instances.size());
-    if (written == 0) {
-        return 0;
+        return std::unexpected(std::format("model import for '{}' produced no geometry; nothing to render", modelPath));
     }
     // Rest pose, not track 0: animated fidelity scenarios capture the bind/rest pose.
     engine.Entities()->Patch<ZHLN::Animation::AnimatorComponent>(instances.front(), [](auto& animator) { animator.currentTrackIdx = -1; });
-    return written;
+    return {};
 }
 
 // ============================================================================
@@ -448,36 +446,13 @@ void StripSceneLights(ZHLN::IEngine& engine, bool log = true) {
 // These captures vary only the imported scene. The normal fidelity render never
 // enters this path; no shader, environment, or global renderer setting changes.
 enum class DiagnosticCapture {
-    None,
     OpaqueOnly,
     DielectricSpecular,
     TransmissionCoverage,
-    TransmissionWithoutIridescence,
+    TransmissionNoIridescence,
 };
 
-[[nodiscard]] auto ParseDiagnosticCapture(std::string_view name) -> std::optional<DiagnosticCapture> {
-    if (name.empty()) {
-        return DiagnosticCapture::None;
-    }
-    if (name == "opaque-only") {
-        return DiagnosticCapture::OpaqueOnly;
-    }
-    if (name == "dielectric-specular") {
-        return DiagnosticCapture::DielectricSpecular;
-    }
-    if (name == "transmission-coverage") {
-        return DiagnosticCapture::TransmissionCoverage;
-    }
-    if (name == "transmission-no-iridescence") {
-        return DiagnosticCapture::TransmissionWithoutIridescence;
-    }
-    return std::nullopt;
-}
-
-[[nodiscard]] bool ApplyDiagnosticCapture(ZHLN::IEngine& engine, DiagnosticCapture mode) {
-    if (mode == DiagnosticCapture::None) {
-        return true;
-    }
+[[nodiscard]] auto ApplyDiagnosticCapture(ZHLN::IEngine& engine, DiagnosticCapture mode) -> std::expected<void, std::string> {
 
     auto&    entities     = *engine.Entities();
     auto&    renderer     = *engine.Graphics();
@@ -489,12 +464,11 @@ enum class DiagnosticCapture {
     for (const ZHLN::Entity e: meshEntities) {
         const auto mesh = entities.Get<ZHLN::Components::MeshComponent>(e);
         if (!mesh) {
-            return false;
+            return std::unexpected("diagnostic encountered a mesh entity without MeshComponent");
         }
         auto matView = renderer.InspectMaterial(mesh->materialAsset);
         if (!matView.has_value()) {
-            ZHLN::Log<ZHLN::LogSeverity::Warning>("Diagnostic cannot find a material for an imported mesh.");
-            return false;
+            return std::unexpected("diagnostic cannot find a material for an imported mesh");
         }
         ZHLN::MaterialConfig                    config         = (*matView)->Config();
         ZHLN::Material::Clearcoat             clearcoat      = (*matView)->Clearcoat();
@@ -513,18 +487,17 @@ enum class DiagnosticCapture {
             ++transmitting;
             if (mode == DiagnosticCapture::OpaqueOnly || mode == DiagnosticCapture::DielectricSpecular) {
                 if (!entities.Patch<ZHLN::Components::MeshComponent>(e, [](auto& part) { part.flags |= ZHLN::DrawFlags::Hidden; })) {
-                    return false;
+                    return std::unexpected("diagnostic failed to hide transmitting mesh");
                 }
             } else if (mode == DiagnosticCapture::TransmissionCoverage) {
                 if (config.alphaMode != ZHLN::AlphaMode::Opaque || config.albedoMap != ZHLN::TextureID {}) {
-                    ZHLN::Log(engine.Logger(), "Transmission coverage requires untextured OPAQUE glass; this material is unsupported.");
-                    return false;
+                    return std::unexpected("transmission coverage requires untextured OPAQUE glass; this material is unsupported");
                 }
                 config.unlit     = true;
                 config.alphaMode = ZHLN::AlphaMode::Blend;
                 config.baseColor = {1.0f, 1.0f, 1.0f, 1.0f};
                 commitMaterial();
-            } else if (mode == DiagnosticCapture::TransmissionWithoutIridescence) {
+            } else if (mode == DiagnosticCapture::TransmissionNoIridescence) {
                 if (iridescence.iridescenceFactor > 0.0f) {
                     ++iridescent;
                     iridescence.iridescenceFactor = 0.0f;
@@ -542,12 +515,11 @@ enum class DiagnosticCapture {
     }
 
     if (transmitting == 0 || (mode == DiagnosticCapture::DielectricSpecular && opaque == 0) ||
-        (mode == DiagnosticCapture::TransmissionWithoutIridescence && iridescent == 0)) {
-        ZHLN::Log(engine.Logger(), "Diagnostic has no applicable transmitting/opaque/iridescent mesh; refusing an unchanged capture.");
-        return false;
+        (mode == DiagnosticCapture::TransmissionNoIridescence && iridescent == 0)) {
+        return std::unexpected("diagnostic has no applicable transmitting/opaque/iridescent mesh; refusing an unchanged capture");
     }
     ZHLN::Log(engine.Logger(), "Diagnostic: {} transmitting, {} black-albedo opaque, {} iridescent mesh(es).", transmitting, opaque, iridescent);
-    return true;
+    return {};
 }
 
 // ============================================================================
@@ -558,33 +530,40 @@ enum class DiagnosticCapture {
 // host parse, without a second engine CLI preset. Both
 // spellings are accepted: `--flag value` and `--flag=value`.
 struct HarnessConfig {
-    std::string scenarioPath;
-    std::string outputPath;
-    std::string diagnosticName;
-    float       ambientScale = 1.0f;
-    bool        noAA         = false;
-    // Set when --diagnostic appears at all: an explicitly empty mode is an
-    // error, while an absent flag means DiagnosticCapture::None.
-    bool diagnosticFlagPresent = false;
+    std::string scenario ZHLN_ANNOTATION(ZHLN::Description<"Path to the Khronos fidelity scenario (required)"> {});
+    std::string output ZHLN_ANNOTATION(ZHLN::Description<"Where to write the capture (required)"> {});
+    std::optional<DiagnosticCapture> diagnostic ZHLN_ANNOTATION(
+        ZHLN::Description<"Diagnostic capture mode"> {},
+        = ZHLN::CliKebabEnum {}
+    );
+    float ambientScale ZHLN_ANNOTATION(ZHLN::Description<"IBL ambient scale (default 1.0)"> {}) = 1.0f;
+    bool  noAA ZHLN_ANNOTATION(ZHLN::Description<"Disable anti-aliasing for the capture"> {})   = false;
 };
 
 struct FidelityLayer {
     static constexpr int kSettleFrames = 8;
 
-    ZHLN::App*                   app        = nullptr;
-    const HarnessConfig*         config     = nullptr;
-    const DiagnosticCapture*     diagnostic = nullptr;
-    const FidelityScenario*      scenario   = nullptr;
-    bool*                        captured   = nullptr;
-    std::vector<ZHLN::TextureID> ownedTextures;
-    int                          settledFrames = 0;
+    const HarnessConfig&            config;
+    ZHLN::COM::Ref<FidelityLogSink> validationSink;
+    bool&                           captured;
+    FidelityScenario                scenario {};
+    std::vector<ZHLN::TextureID>    ownedTextures;
+    int                             settledFrames = 0;
 
-    [[nodiscard]] auto Start(ZHLN::IEngine& engine) -> std::expected<void, ZHLN::AppFailure> {
-        ZHLN::IAssetFileProvider* files = app->Files();
-        if (files == nullptr) {
-            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::AssetContextFailed));
+    [[nodiscard]] auto Start(ZHLN::IEngine& engine) -> std::expected<void, std::string> {
+        const auto scenarioBytes = ReadFileBytes(config.scenario);
+        if (!scenarioBytes) {
+            return std::unexpected(std::format("failed to read scenario '{}'", config.scenario));
         }
-        const FidelityScenario& sc = *scenario;
+        auto parsedScenario = ParseScenario(std::string_view(reinterpret_cast<const char*>(scenarioBytes->data()), scenarioBytes->size()));
+        if (!parsedScenario) {
+            return std::unexpected(std::format("failed to parse scenario '{}'", config.scenario));
+        }
+        scenario = std::move(*parsedScenario);
+
+        auto                      filesRef = engine.Services()->Query<ZHLN::IAssetFileProvider>();
+        ZHLN::IAssetFileProvider* files    = filesRef.Get();
+        const FidelityScenario&   sc       = scenario;
 
         ZHLN::Log(
             engine.Logger(), "'{}': model='{}', lighting='{}', {}x{}, orbit(theta={:.1f}, phi={:.1f}, radius={:.3f}), fov={:.1f}.",
@@ -606,9 +585,9 @@ struct FidelityLayer {
         // Conformance settings and the authored camera, before the import: the
         // backdrop and the grade are already right while the model uploads. The
         // ambient scale defaults to 1:1; --no-aa is only for unfiltered A/B captures.
-        const ZHLN::GraphicsSettings settings = MakeConformanceSettings(config->ambientScale, config->noAA);
+        const ZHLN::GraphicsSettings settings = MakeConformanceSettings(config.ambientScale, config.noAA);
         ApplyGraphicsSettings(engine, settings);
-        ZHLN::Log(engine.Logger(), "Antialiasing: {}.", config->noAA ? "none (--no-aa)" : "SMAA (spatial)");
+        ZHLN::Log(engine.Logger(), "Antialiasing: {}.", config.noAA ? "none (--no-aa)" : "SMAA (spatial)");
 
         // The environment is an ECS key, not a renderer-side file load. Decode
         // the scenario's raw HDR/JPEG (or cooked ZRD1/ZRD2) through the optional
@@ -616,8 +595,7 @@ struct FidelityLayer {
         // AssetsPlugin::OnBeforeRender calls SyncEnvironment on the first frame.
         if (!sc.lighting.empty()) {
             if (sc.lighting.size() > ZHLN::String256::kMaxTextLength) {
-                ZHLN::Log(engine.Logger(), "Lighting path exceeds {} characters.", ZHLN::String256::kMaxTextLength);
-                return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::SceneInitFailed));
+                return std::unexpected(std::format("lighting path '{}' exceeds {} characters", sc.lighting, ZHLN::String256::kMaxTextLength));
             }
             auto decoded = [&]() -> std::expected<ZHLN::EnvironmentImage, ZHLN::AssetCooking::RadianceAssetError> {
                 if (files->VirtualFileExists(std::string_view(sc.lighting))) {
@@ -639,8 +617,7 @@ struct FidelityLayer {
                 return ZHLN::AssetCooking::DecodeRadiance(bytes);
             }();
             if (!decoded) {
-                ZHLN::Log<ZHLN::LogSeverity::Error>("Cannot decode lighting '{}': {}", sc.lighting, decoded.error());
-                return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::SceneInitFailed));
+                return std::unexpected(std::format("cannot decode lighting '{}': {}", sc.lighting, decoded.error()));
             }
             const ZHLN::EnvironmentImageCacheInfo cacheInfo {
                 .key          = {sc.lighting.data(), sc.lighting.size()},
@@ -651,8 +628,7 @@ struct FidelityLayer {
                 .contentHash  = decoded->contentHash,
             };
             if (!engine.Services()->Query<ZHLN::IAssetLibrary>()->CacheEnvironmentImage(ZHLN::COM::InChain(cacheInfo))) {
-                ZHLN::Log<ZHLN::LogSeverity::Error>("Lighting '{}' has invalid pixel dimensions or data.", sc.lighting);
-                return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::SceneInitFailed));
+                return std::unexpected(std::format("lighting '{}' has invalid pixel dimensions or data", sc.lighting));
             }
             ZHLN::Components::EnvironmentMapComponent env;
             env.source.assign(sc.lighting);
@@ -667,12 +643,10 @@ struct FidelityLayer {
                           std::isfinite(camera.yaw.value) && std::isfinite(camera.pitch.value);
         });
         if (!hasCamera) {
-            ZHLN::LoggerView {engine.Logger()}.Warn("No main camera entity for '{}'; refusing an empty capture.", sc.name);
-            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::SceneInitFailed));
+            return std::unexpected(std::format("no main camera entity for '{}'; refusing an empty capture", sc.name));
         }
         if (!cameraValid) {
-            ZHLN::Log<ZHLN::LogSeverity::Error>("Invalid camera for '{}'; refusing an empty capture.", sc.name);
-            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::SceneInitFailed));
+            return std::unexpected(std::format("invalid camera for '{}'; refusing an empty capture", sc.name));
         }
 
         engine.Graphics()->SetResolution(
@@ -685,18 +659,16 @@ struct FidelityLayer {
         // The model bytes arrive from disk (runner-driven) rather than a fetch.
         const auto modelBytes = ReadFileBytes(sc.model);
         if (!modelBytes) {
-            ZHLN::Log<ZHLN::LogSeverity::Error>("Model load failed; nothing to render.");
-            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::SceneInitFailed));
+            return std::unexpected(std::format("failed to read model '{}'; nothing to render", sc.model));
         }
-        if (ImportModel(engine, *files, *modelBytes, sc.model, ownedTextures) == 0) {
-            ZHLN::Log(engine.Logger(), "Model import produced no geometry; nothing to render.");
-            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::SceneInitFailed));
+        if (auto imported = ImportModel(engine, *files, *modelBytes, sc.model, ownedTextures); !imported) {
+            return imported;
         }
         // Defensively remove any scene lights: neither the model nor the default
         // scene may add unauthored point lights to the panorama-only scenario.
         StripSceneLights(engine);
-        if (!ApplyDiagnosticCapture(engine, *diagnostic)) {
-            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::SceneInitFailed));
+        if (config.diagnostic) {
+            return ApplyDiagnosticCapture(engine, *config.diagnostic);
         }
         return {};
     }
@@ -704,7 +676,7 @@ struct FidelityLayer {
     void Tick(ZHLN::IEngine& engine, float) {
         // The camera is authored once; a re-apply keeps it pinned through the
         // settle ticks in case a system resets the view on the first frames.
-        const FidelityScenario& sc = *scenario;
+        const FidelityScenario& sc = scenario;
         engine.Entities()->PatchUnique<ZHLN::Components::CameraComponent>([&](auto& camera) { SetFidelityCamera(camera, sc); });
     }
 
@@ -715,7 +687,7 @@ struct FidelityLayer {
         StripSceneLights(engine, settledFrames == 0);
     }
 
-    [[nodiscard]] auto AfterTick(ZHLN::IEngine& engine, float) -> std::expected<void, ZHLN::AppFailure> {
+    [[nodiscard]] auto AfterTick(ZHLN::IEngine& engine, float) -> std::expected<void, std::string> {
         // Tick several frames so descriptor sets, async uploads and any late
         // resource publishes settle before the capture — the same settle pattern
         // the render tests use (tests/render/TestPBR.cpp renders 15 before
@@ -723,53 +695,47 @@ struct FidelityLayer {
         if (++settledFrames < kSettleFrames) {
             return {};
         }
-        if (const uint32_t errors = g_validationErrors.load(std::memory_order::relaxed); errors != 0) {
-            ZHLN::Log<ZHLN::LogSeverity::Error>("{} Vulkan validation errors; refusing to publish an invalid capture.", errors);
+        if (const uint32_t errors = validationSink ? validationSink->ValidationErrors() : 0u; errors != 0) {
             engine.RequestClose();
-            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::CaptureFailed));
+            return std::unexpected(std::format("{} Vulkan validation errors; refusing to publish an invalid capture", errors));
         }
 
         const ZHLN::Extent2D captureExtent {
-            .width  = scenario->dimensions.width * kDevicePixelRatio,
-            .height = scenario->dimensions.height * kDevicePixelRatio,
+            .width  = scenario.dimensions.width * kDevicePixelRatio,
+            .height = scenario.dimensions.height * kDevicePixelRatio,
         };
         ZHLN::Screenshot::CaptureBuffer captureBuffer;
         const auto                      captureRes = captureBuffer.Read(*engine.Graphics(), captureExtent);
         if (!captureRes || *captureRes == nullptr) {
-            ZHLN::Log<ZHLN::LogSeverity::Error>("Capture failed.");
             engine.RequestClose();
-            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::CaptureReadFailed));
+            return std::unexpected(
+                std::format("capture readback failed: {}", captureRes ? std::string("null frame") : ZHLN::COM::FormatError(captureRes.error()))
+            );
         }
         const ZHLN::CapturedFrame* capture = *captureRes;
 
         // Alpha is the caller's choice, not the renderer's: a `.pam` output asks
         // for the RGBA form so omit-background pixels survive to the comparison;
         // anything else stays opaque P6.
-        const bool                 outputKeepsAlpha = std::string_view(config->outputPath).ends_with(".pam");
+        const bool                 outputKeepsAlpha = std::string_view(config.output).ends_with(".pam");
         const std::vector<uint8_t> encoded          = ZHLN::Netpbm::EncodePPM(*capture, outputKeepsAlpha);
         if (encoded.empty()) {
-            ZHLN::Log(engine.Logger(), "Capture produced no encodable pixels.");
             engine.RequestClose();
-            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::CaptureWriteFailed, config->outputPath));
+            return std::unexpected(std::format("capture produced no encodable pixels for '{}'", config.output));
         }
-        if (!WriteBytes(config->outputPath, encoded)) {
+        if (!WriteBytes(config.output, encoded)) {
             engine.RequestClose();
-            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::CaptureWriteFailed, config->outputPath));
+            return std::unexpected(std::format("failed to write capture '{}'", config.output));
         }
 
-        *captured = true;
-        ZHLN::Log(engine.Logger(), "Wrote {} ({}x{}, {} bytes).", config->outputPath, capture->extent.width, capture->extent.height, encoded.size());
+        captured = true;
+        ZHLN::Log(engine.Logger(), "Wrote {} ({}x{}, {} bytes).", config.output, capture->extent.width, capture->extent.height, encoded.size());
         engine.RequestClose();
         return {};
     }
 
     void Stop(ZHLN::IEngine& engine) {
-        for (const ZHLN::TextureID tex: ownedTextures) {
-            if (tex != ZHLN::TextureID {}) {
-                engine.Graphics()->UnloadTexture(tex);
-            }
-        }
-        ownedTextures.clear();
+        ZHLN::Samples::UnloadTextures(*engine.Graphics(), ownedTextures);
     }
 };
 
@@ -782,102 +748,20 @@ auto main(int argc, char* argv[]) -> int {
         .vsync   = false,
     };
 
-    HarnessConfig    config;
-    const std::array appHandlers = {
-        ZHLN::CliFlag {
-            .key         = "--scenario",
-            .placeholder = "<file.json>",
-            .description = "Path to the Khronos fidelity scenario (required)",
-            .action      = [&](std::string_view v) -> std::expected<void, ZHLN::CommandLineError> {
-                config.scenarioPath = v;
-                return {};
-            },
-        },
-        ZHLN::CliFlag {
-            .key         = "--output",
-            .placeholder = "<file.pam>",
-            .description = "Where to write the capture (required)",
-            .action      = [&](std::string_view v) -> std::expected<void, ZHLN::CommandLineError> {
-                config.outputPath = v;
-                return {};
-            },
-        },
-        ZHLN::CliFlag {
-            .key         = "--diagnostic",
-            .placeholder = "<mode>",
-            .description = "Diagnostic capture: opaque-only, dielectric-specular, transmission-coverage, transmission-no-iridescence",
-            .action      = [&](std::string_view v) -> std::expected<void, ZHLN::CommandLineError> {
-                config.diagnosticFlagPresent = true;
-                config.diagnosticName        = v;
-                return {};
-            },
-        },
-        ZHLN::CliFlag {
-            .key         = "--ambient-scale",
-            .placeholder = "<f>",
-            .description = "IBL ambient scale (default 1.0)",
-            .action      = [&](std::string_view v) -> std::expected<void, ZHLN::CommandLineError> {
-                if (v.empty()) {
-                    return {};
-                }
-                float parsed         = 1.0f;
-                const auto [ptr, ec] = std::from_chars(v.data(), v.data() + v.size(), parsed);
-                if (ec != std::errc {} || ptr != v.data() + v.size()) {
-                    std::println(stderr, "Error: Invalid value '{}' for --ambient-scale.", v);
-                    return std::unexpected(ZHLN::CommandLineError::InvalidValue);
-                }
-                config.ambientScale = parsed;
-                return {};
-            },
-        },
-        ZHLN::CliFlag {
-            .key         = "--no-aa",
-            .description = "Disable anti-aliasing for the capture",
-            .action      = [&](std::string_view) -> std::expected<void, ZHLN::CommandLineError> {
-                config.noAA = true;
-                return {};
-            },
-        },
-    };
-
-    DiagnosticCapture diagnostic = DiagnosticCapture::None;
-    FidelityScenario  scenario {};
-    bool              captured = false;
+    HarnessConfig config {};
+    bool          captured = false;
 
     auto      fidelitySink = ZHLN::COM::Ref<FidelityLogSink>::Adopt(new (std::nothrow) FidelityLogSink());
     ZHLN::App app(engineConfig);
     app.SuppressDialogs()
         .AddLogSink(fidelitySink.Get())
-        .WithCliOptions(appHandlers)
-        .BeforeEngineCreate([&]() -> std::expected<void, ZHLN::AppFailure> {
-            if (config.scenarioPath.empty() || config.outputPath.empty()) {
-                std::println(stderr, "Fidelity harness: --scenario <file.json> and --output <file.pam> are required.");
-                return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::InvalidArguments));
-            }
-            const auto parsedDiagnostic = ParseDiagnosticCapture(config.diagnosticName);
-            if (!parsedDiagnostic || (config.diagnosticFlagPresent && config.diagnosticName.empty())) {
-                std::println(
-                    stderr,
-                    "[Fidelity] Unknown/empty --diagnostic mode. Use opaque-only, dielectric-specular, transmission-coverage, or transmission-no-iridescence."
-                );
-                return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::InvalidArguments));
-            }
-            diagnostic = *parsedDiagnostic;
-
-            const auto scenarioBytes = ReadFileBytes(config.scenarioPath);
-            if (!scenarioBytes) {
-                return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::PreparationFailed));
-            }
-            const std::optional<FidelityScenario> parsed =
-                ParseScenario(std::string_view(reinterpret_cast<const char*>(scenarioBytes->data()), scenarioBytes->size()));
-            if (!parsed) {
-                return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::PreparationFailed));
-            }
-            scenario = std::move(*parsed);
+        .WithConfig(config)
+        .BeforeEngineCreate([&]() -> std::expected<void, std::string> {
+            if (config.scenario.empty() || config.output.empty()) return std::unexpected("both --scenario and --output are required");
             return {};
         })
         .LoadPlugin("assets")
-        .AddLayer(FidelityLayer {.app = &app, .config = &config, .diagnostic = &diagnostic, .scenario = &scenario, .captured = &captured})
+        .AddLayer(FidelityLayer {.config = config, .validationSink = fidelitySink, .captured = captured})
         .AddLayer(ZHLN::Animation::Layer {});
 
     const auto result = app.Run(argc, argv);

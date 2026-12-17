@@ -36,30 +36,37 @@ auto SharedCrashState() -> CrashState& {
 }
 } // namespace
 
+// Kept local to HostRunner so public <Zahlen/Config.hpp> stays independent of
+// the host-layer <App/ConfigCli.hpp> annotations.
+struct EngineEnvDefaults {
+    std::optional<ValidationMode> validationMode ZHLN_ANNOTATION(CliEnv<"ZHLN_VALIDATION"> {}, = CliKebabEnum {});
+    std::optional<bool>           headless       ZHLN_ANNOTATION(CliEnv<"ZHLN_HEADLESS"> {});
+};
+
 // Process commands are host-owned: no flag handler lives in the engine, and
 // the tokenizer remains useful to non-engine utilities without linking Vulkan.
 auto ParseEngineConfig(
     std::span<char* const> args, EngineConfig& config, std::span<const CliFlag> extraFlags, CliParseConfig parseConfig
 ) -> std::expected<EngineCliResult, CliFailure> {
-    // Environment defaults are applied to the same config as reflected flags.
-    // CLI values, when present, have the final say.
-    if (const char* env = std::getenv("ZHLN_VALIDATION")) {
+    // Environment defaults are applied before CLI flags parse, so explicit CLI
+    // values always have the final say.
+    EngineEnvDefaults envDefaults {};
+    LoadEnv(envDefaults);
+    if (envDefaults.validationMode) {
+        config.validationMode = *envDefaults.validationMode;
+    } else if (const char* env = std::getenv("ZHLN_VALIDATION")) {
+        // Legacy boolean/alias forms retained alongside Off|On|GPU / off|on|gpu.
         const std::string_view value(env);
-        if (value == "off" || value == "false" || value == "0" || value == "no") {
+        if (value == "false" || value == "0" || value == "no") {
             config.validationMode = ValidationMode::Off;
-        } else if (value == "gpu" || value == "gpu_assisted") {
+        } else if (value == "gpu_assisted") {
             config.validationMode = ValidationMode::GPU;
-        } else if (value == "on" || value == "true" || value == "1" || value == "yes") {
+        } else if (value == "true" || value == "1" || value == "yes") {
             config.validationMode = ValidationMode::On;
         }
     }
-    if (const char* env = std::getenv("ZHLN_HEADLESS")) {
-        const std::string_view value(env);
-        if (value == "on" || value == "true" || value == "1" || value == "yes") {
-            config.headless = true;
-        } else if (value == "off" || value == "false" || value == "0" || value == "no") {
-            config.headless = false;
-        }
+    if (envDefaults.headless) {
+        config.headless = *envDefaults.headless;
     }
     static constexpr std::array docs = {
         CliEnvDoc {.name = "ZHLN_VALIDATION", .value = "Off|On|GPU", .description = "Vulkan validation mode (overridden by --validation-mode)"},

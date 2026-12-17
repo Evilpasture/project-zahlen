@@ -84,9 +84,11 @@
 // reflections, R re-download, C re-crawl the model list.
 
 #include "PrimitiveEntity.hpp"
+#include "SampleAssets.hpp"
 #include <Animation/AnimationSystem.hpp>
 #include <Animation/Animator.hpp>
 #include <App/App.hpp>
+#include <App/ConfigCli.hpp>
 #include <App/QualityPresets.hpp>
 #include <FileSystem/Paths.hpp>
 #include <GitHub/GitHub.hpp>
@@ -109,6 +111,8 @@
 #include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/IWindowHost.hpp>
 #include <Zahlen/COM/LoggerView.hpp>
+#include <Zahlen/Core/COM/Ref.hpp>
+#include <Zahlen/Core/Description.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Engine/Clock.hpp>
@@ -134,8 +138,6 @@
 #include <cctype>
 #include <cmath>
 #include <cstdint>
-#include <cstdlib>
-#include <expected>
 #include <format>
 #include <memory>
 #include <mutex>
@@ -254,32 +256,46 @@ inline constexpr float kDropdownLabelSpace = 60.0f;
 inline constexpr float kFieldWidth         = kPanelWidth - (2.0f * kPanelPadding) - kDropdownLabelSpace;
 
 // ============================================================================
-// ENVIRONMENT
+// CONFIGURATION & ENVIRONMENT
 // ============================================================================
 
-[[nodiscard]] auto EnvironmentString(const char* name, std::string_view fallback) -> std::string {
-    const char* value = std::getenv(name);
-    return (value != nullptr && value[0] != '\0') ? std::string(value) : std::string(fallback);
-}
+struct RemoteGLBConfig {
+    std::string url ZHLN_ANNOTATION(
+        ZHLN::Description<"Self-contained .glb URL to fetch first"> {},
+        = ZHLN::CliEnv<"ZHLN_REMOTE_GLB_URL"> {}
+    ) = std::string(kDefaultAssetURL);
+    std::string repo ZHLN_ANNOTATION(
+        ZHLN::Description<"GitHub repository to crawl for .glb models"> {},
+        = ZHLN::CliEnv<"ZHLN_REMOTE_GLB_REPO"> {}
+    ) = std::string(kDefaultRepo);
+    std::string branch ZHLN_ANNOTATION(
+        ZHLN::Description<"GitHub repository branch to crawl"> {},
+        = ZHLN::CliEnv<"ZHLN_REMOTE_GLB_BRANCH"> {}
+    ) = std::string(kDefaultBranch);
+    uint32_t timeout ZHLN_ANNOTATION(
+        ZHLN::Description<"HTTP transfer timeout in seconds"> {},
+        = ZHLN::CliEnv<"ZHLN_REMOTE_GLB_TIMEOUT"> {}
+    ) = kFetchTimeout;
+    bool refresh ZHLN_ANNOTATION(
+        ZHLN::Description<"Ignore the disk cache and re-fetch on startup"> {},
+        = ZHLN::CliEnv<"ZHLN_REMOTE_GLB_REFRESH"> {}
+    ) = false;
+    bool rayTraced ZHLN_ANNOTATION(
+        ZHLN::Description<"Enable ray-traced reflections and sun shadows"> {},
+        = ZHLN::CliEnv<"ZHLN_REMOTE_GLB_RTR"> {}
+    ) = false;
+    bool noCatalog ZHLN_ANNOTATION(
+        ZHLN::Description<"Skip crawling the GitHub model catalog"> {},
+        = ZHLN::CliEnv<"ZHLN_REMOTE_GLB_NO_CATALOG"> {}
+    ) = false;
+};
 
-[[nodiscard]] auto EnvironmentFlag(const char* name) -> bool {
-    const char* value = std::getenv(name);
-    if (value == nullptr || value[0] == '\0') {
-        return false;
-    }
-    const std::string_view text(value);
-    return text != "0" && text != "false" && text != "FALSE" && text != "off" && text != "OFF";
-}
-
-[[nodiscard]] auto EnvironmentU32(const char* name, uint32_t fallback) -> uint32_t {
-    const char* value = std::getenv(name);
-    if (value == nullptr || value[0] == '\0') {
-        return fallback;
-    }
-    char*          end    = nullptr;
-    const unsigned parsed = static_cast<unsigned>(std::strtoul(value, &end, 10));
-    return (end != value) ? static_cast<uint32_t>(parsed) : fallback;
-}
+// Environment-only settings kept off the CLI so GITHUB_TOKEN is never placed
+// on argv and ZHLN_REMOTE_GLB_FRAMES feeds App's built-in --frames budget.
+struct RemoteGLBEnv {
+    uint32_t    frames      ZHLN_ANNOTATION(ZHLN::CliEnv<"ZHLN_REMOTE_GLB_FRAMES"> {}) = 0;
+    std::string githubToken ZHLN_ANNOTATION(ZHLN::CliEnv<"GITHUB_TOKEN"> {});
+};
 
 // ============================================================================
 // THE CATALOG
@@ -374,15 +390,13 @@ void BuildCatalogLabels(std::span<GLBEntry> entries) {
 // sample's policy on top of it: which entries are rows, and what the rows
 // are called. It runs on the catalog's own worker, in parallel with the
 // first asset's download, because the frame should not wait for either.
-void StartCatalogCrawl(Catalog& catalog, uint32_t timeoutSeconds) {
+// Unauthenticated the API budget is 60 calls/hour per address; a token is
+// 5000. One crawl is one call either way, but a flaky retry loop is not.
+void StartCatalogCrawl(Catalog& catalog, uint32_t timeoutSeconds, std::string token) {
     catalog.detail.clear();
     catalog.phase.store(CatalogPhase::Loading, std::memory_order::release);
 
-    // Unauthenticated the API budget is 60 calls/hour per address; a token is
-    // 5000. One crawl is one call either way, but a flaky retry loop is not.
-    const std::string token = EnvironmentString("GITHUB_TOKEN", "");
-
-    catalog.worker = std::jthread([catalog = &catalog, token, timeoutSeconds](std::stop_token) -> void {
+    catalog.worker = std::jthread([catalog = &catalog, token = std::move(token), timeoutSeconds](std::stop_token) -> void {
         const auto note = [catalog](std::string text) -> void {
             if (catalog->detail.size() >= kMaxDetailChars) {
                 return;
@@ -467,12 +481,7 @@ void ClearSubject(ZHLN::IEngine& engine, Subject& subject) {
         }
     }
     subject.instances.clear();
-    if (subject.asset.ownsResources) {
-        for (ZHLN::TextureID tex : subject.asset.textures) {
-            if (tex != ZHLN::TextureID {}) engine.Graphics()->UnloadTexture(tex);
-        }
-    }
-    subject.asset  = {};
+    ZHLN::Samples::UnloadAsset(*engine.Graphics(), subject.asset);
     subject.parts  = 0;
     subject.loaded = false;
 }
@@ -933,13 +942,13 @@ struct SampleState {
     ZHLN::GUI::Context    gui {};
     std::unique_ptr<ZHLN::HostUI> hostUI;
 
-    bool   rayTraced = false;
-    bool   reported  = false; // this download's outcome has been logged and imported
-    double now       = 0.0;
-    float    dt          = 0.016666f;
-    float    fps         = 0.0f;
-
-    std::array<bool, 256> keyWasDown {};
+    std::string githubToken;
+    uint32_t    timeoutSeconds = kFetchTimeout;
+    bool        rayTraced      = false;
+    bool        reported       = false; // this download's outcome has been logged and imported
+    double      now            = 0.0;
+    float       dt             = 0.016666f;
+    float       fps            = 0.0f;
 };
 
 // The synthetic dropdown row for a URL the crawl does not cover: the name the
@@ -1035,16 +1044,6 @@ void SelectModel(SampleState& state, int index) {
     return ZHLN::Remote::UrlStem(state.assetUrl);
 }
 
-// Edge detection for the handful of keys the sample owns: the level is in the
-// input singleton, the previous frame's level is here.
-[[nodiscard]] auto KeyPressed(SampleState& state, const ZHLN::IActionContext& input, ZHLN::KeyCode key) -> bool {
-    const size_t idx  = ZHLN::EnumIndex(key);
-    const bool   down = input.KeyDown(key);
-    const bool   was  = state.keyWasDown[idx];
-    state.keyWasDown[idx] = down;
-    return down && !was;
-}
-
 // The studio is built around the subject's bounds, so it waits for the import;
 // until then the backdrop and the HUD are the whole scene.
 void RebuildLook(ZHLN::IEngine& engine, SampleState& state) {
@@ -1114,11 +1113,11 @@ void HandleInput(ZHLN::IEngine& engine, SampleState& state) {
         UpdateOrbit(state.orbit, *input, state.dt);
     }
 
-    if (KeyPressed(state, *input, ZHLN::KeyCode::F) && state.subject.loaded) {
+    if (input->KeyPressed(ZHLN::KeyCode::F) && state.subject.loaded) {
         FrameSubject(state.orbit, state.subject);
         ZHLN::Log(engine.Logger(), "Re-framed: {:.3f} m from ({:.2f}, {:.2f}, {:.2f}).", state.orbit.distance, state.subject.center.x, state.subject.center.y, state.subject.center.z);
     }
-    if (KeyPressed(state, *input, ZHLN::KeyCode::G) && state.studio.floor != ZHLN::Entity {}) {
+    if (input->KeyPressed(ZHLN::KeyCode::G) && state.studio.floor != ZHLN::Entity {}) {
         state.studio.floorOn = !state.studio.floorOn;
         SetFloorVisible(engine, state.studio);
     }
@@ -1126,7 +1125,7 @@ void HandleInput(ZHLN::IEngine& engine, SampleState& state) {
     // sample's only reflection that is not temporally filtered, so when the
     // floor shimmers around a moving (animated) subject, S is the A/B switch
     // that says whether the shimmer is the reflection or the sun shadow.
-    if (KeyPressed(state, *input, ZHLN::KeyCode::S)) {
+    if (input->KeyPressed(ZHLN::KeyCode::S)) {
         state.studio.ssrOn = !state.studio.ssrOn;
         engine.Graphics()->PatchSettings<ZHLN::GISettings>([&](ZHLN::GISettings& post) { post.enableSSR = state.studio.ssrOn ? 1 : 0; });
         ZHLN::Log(engine.Logger(), "Screen-space reflections {}.", state.studio.ssrOn ? "on" : "off");
@@ -1135,11 +1134,11 @@ void HandleInput(ZHLN::IEngine& engine, SampleState& state) {
     // other half of the floor-shimmer A/B test. If the shimmer follows the
     // subject into invisibility, the floor is only showing it; if it stays,
     // the floor's own shading is at fault.
-    if (KeyPressed(state, *input, ZHLN::KeyCode::H) && state.subject.loaded) {
+    if (input->KeyPressed(ZHLN::KeyCode::H) && state.subject.loaded) {
         state.studio.subjectOn = !state.studio.subjectOn;
         SetSubjectVisible(engine, state.subject, state.studio);
     }
-    if (KeyPressed(state, *input, ZHLN::KeyCode::R)) {
+    if (input->KeyPressed(ZHLN::KeyCode::R)) {
         ZHLN::Log(engine.Logger(), "Re-downloading '{}', ignoring the cache.", state.assetUrl);
         state.reported = false;
         state.fetchDetail.clear();
@@ -1149,10 +1148,10 @@ void HandleInput(ZHLN::IEngine& engine, SampleState& state) {
     // Re-crawl the model list. A crawl that is already running is left alone:
     // it is one small request, and its result will be Ready or Failed either
     // way -- and the frame never starts a second crawl underneath one.
-    if (KeyPressed(state, *input, ZHLN::KeyCode::C) && (state.catalog.phase.load(std::memory_order::acquire) != CatalogPhase::Loading)) {
+    if (input->KeyPressed(ZHLN::KeyCode::C) && (state.catalog.phase.load(std::memory_order::acquire) != CatalogPhase::Loading)) {
         ZHLN::Log(engine.Logger(), "Re-crawling the model list: {}", ZHLN::GitHub::TreeURL(state.catalog.repo, state.catalog.branch));
         state.catalogSeeded = false; // seed again once the new listing arrives
-        StartCatalogCrawl(state.catalog, EnvironmentU32("ZHLN_REMOTE_GLB_TIMEOUT", kFetchTimeout));
+        StartCatalogCrawl(state.catalog, state.timeoutSeconds, state.githubToken);
     }
 
     // 0 is the hand-tuned studio look; 1-4 are the engine's quality tiers. Both go
@@ -1169,7 +1168,7 @@ void HandleInput(ZHLN::IEngine& engine, SampleState& state) {
                                TierKey {.key = ZHLN::KeyCode::Num2, .level = ZHLN::QualityLevel::Medium},
                                TierKey {.key = ZHLN::KeyCode::Num3, .level = ZHLN::QualityLevel::High},
                                TierKey {.key = ZHLN::KeyCode::Num4, .level = ZHLN::QualityLevel::Ultra}}) {
-        if (!KeyPressed(state, *input, tier.key)) {
+        if (!input->KeyPressed(tier.key)) {
             continue;
         }
         ZHLN::GraphicsSettings gfx = MakeStudioSettings(state.subject.radius, state.rayTraced);
@@ -1295,17 +1294,20 @@ void DrawHUD(ZHLN::IEngine& engine, SampleState& state) {
 }
 
 struct RemoteGLBLayer {
-    ZHLN::App*                                       app   = nullptr;
-    SampleState*                                     state = nullptr;
+    const RemoteGLBConfig&                           config;
+    std::string                                      githubToken;
+    ZHLN::COM::Ref<ZHLN::IAssetFileProvider>         filesRef;
     std::unique_ptr<ZHLN::Remote::DiskCache>         diskCache;
     std::unique_ptr<ZHLN::Remote::AsyncAssetFetcher> fetcher;
+    SampleState                                      state {};
     ZHLN::Clock                                      wallClock {};
 
-    [[nodiscard]] auto Start(ZHLN::IEngine& engine) -> std::expected<void, ZHLN::AppFailure> {
-        ZHLN::IAssetFileProvider* files = app->Files();
-        if (files == nullptr) {
-            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::AssetContextFailed));
-        }
+    RemoteGLBLayer(const RemoteGLBConfig& cfg, std::string token): config(cfg), githubToken(std::move(token)) {
+    }
+
+    void Start(ZHLN::IEngine& engine) {
+        filesRef                        = engine.Services()->Query<ZHLN::IAssetFileProvider>();
+        ZHLN::IAssetFileProvider* files = filesRef.Get();
 
 #if defined(ZHLN_HAS_FONTS)
         // Mount dev-tree vendored fonts under "fonts/" if not already present in the VFS.
@@ -1322,12 +1324,13 @@ struct RemoteGLBLayer {
         }
 #endif
 
-        SampleState& st = *state;
-        st.rayTraced    = EnvironmentFlag("ZHLN_REMOTE_GLB_RTR");
-        st.assetUrl     = EnvironmentString("ZHLN_REMOTE_GLB_URL", kDefaultAssetURL);
-
-        st.catalog.repo   = EnvironmentString("ZHLN_REMOTE_GLB_REPO", kDefaultRepo);
-        st.catalog.branch = EnvironmentString("ZHLN_REMOTE_GLB_BRANCH", kDefaultBranch);
+        SampleState& st   = state;
+        st.rayTraced      = config.rayTraced;
+        st.assetUrl       = config.url;
+        st.timeoutSeconds = config.timeout;
+        st.githubToken    = githubToken;
+        st.catalog.repo   = config.repo;
+        st.catalog.branch = config.branch;
 
         // Whatever the URL points at is a row in the dropdown from the first frame
         // -- the only one, until the crawl answers (or forever, when the crawl is
@@ -1342,28 +1345,27 @@ struct RemoteGLBLayer {
         FrameSubject(st.orbit, st.subject);
         ApplyOrbit(engine, st.orbit, st.subject);
 
-        wallClock                     = ZHLN::Clock {};
-        const uint32_t timeoutSeconds = EnvironmentU32("ZHLN_REMOTE_GLB_TIMEOUT", kFetchTimeout);
+        wallClock = ZHLN::Clock {};
 
         // Owned behind unique_ptr so Stop() retires and joins download workers
         // before diskCache, the engine, and SampleState tear down.
         diskCache  = std::make_unique<ZHLN::Remote::DiskCache>();
-        fetcher    = std::make_unique<ZHLN::Remote::AsyncAssetFetcher>(*diskCache, timeoutSeconds);
+        fetcher    = std::make_unique<ZHLN::Remote::AsyncAssetFetcher>(*diskCache, st.timeoutSeconds);
         st.fetcher = fetcher.get();
 
         // The crawl and the first download run side by side, on their own workers:
         // the listing is one small API call, and neither should hold up the other.
-        if (EnvironmentFlag("ZHLN_REMOTE_GLB_NO_CATALOG")) {
-            ZHLN::Log(engine.Logger(), "Catalog: disabled (ZHLN_REMOTE_GLB_NO_CATALOG=1)");
+        if (config.noCatalog) {
+            ZHLN::Log(engine.Logger(), "Catalog: disabled (--no-catalog / ZHLN_REMOTE_GLB_NO_CATALOG=1)");
         } else {
             ZHLN::Log(engine.Logger(), "Catalog: {}", ZHLN::GitHub::TreeURL(st.catalog.repo, st.catalog.branch));
-            StartCatalogCrawl(st.catalog, timeoutSeconds);
+            StartCatalogCrawl(st.catalog, st.timeoutSeconds, st.githubToken);
         }
 
         const ZHLN::Remote::ResolvedURL resolvedAsset = ZHLN::Remote::ResolveURL(st.assetUrl);
         ZHLN::Log(engine.Logger(), "Asset: {}", st.assetUrl);
         ZHLN::Log(engine.Logger(), "Cache: {}", (diskCache->Root() / resolvedAsset.cacheFileName).string());
-        st.activeRequest  = fetcher->Request(st.assetUrl, ZHLN::Remote::Validators::IsGLB, EnvironmentFlag("ZHLN_REMOTE_GLB_REFRESH"));
+        st.activeRequest  = fetcher->Request(st.assetUrl, ZHLN::Remote::Validators::IsGLB, config.refresh);
         st.fetchStartedAt = wallClock.WallTimeSinceStart();
 
         st.hostUI = std::make_unique<ZHLN::HostUI>(engine);
@@ -1372,23 +1374,22 @@ struct RemoteGLBLayer {
             st.hostUI->SetBakedFont(std::move(*fontAsset));
         }
 #endif
-        return {};
     }
 
     void Tick(ZHLN::IEngine& engine, float dt) {
-        SampleState& st = *state;
+        SampleState& st = state;
         st.dt           = dt;
         st.now          = wallClock.WallTimeSinceStart();
         st.fps          = (st.fps * 0.90f) + ((st.dt > 0.0f ? 1.0f / st.dt : 0.0f) * 0.10f);
 
         HandleInput(engine, st);
-        PollFetch(engine, *app->Files(), st);
+        PollFetch(engine, *filesRef, st);
         UpdateCatalogDisplay(st);
 
         UpdateShadowExtent(engine, st.orbit.distance, st.orbit.maxDistance, st.subject.radius);
         ApplyOrbit(engine, st.orbit, st.subject);
 
-        if (!app->Headless() && st.hostUI) {
+        if (!ZHLN::Samples::IsHeadless(engine) && st.hostUI) {
             st.hostUI->BeginFrame();
             const auto ext = engine.WindowHost()->WindowExtent(engine.WindowHost()->PrimaryWindow());
             if (ext.width > 0 && ext.height > 0) DrawHUD(engine, st);
@@ -1396,32 +1397,36 @@ struct RemoteGLBLayer {
     }
 
     void Stop(ZHLN::IEngine& engine) {
-        SampleState& st = *state;
-        ClearSubject(engine, st.subject);
-        st.hostUI.reset();
-        st.catalog.worker.request_stop();
-        if (st.catalog.worker.joinable()) {
-            st.catalog.worker.join();
+        ClearSubject(engine, state.subject);
+        state.hostUI.reset();
+        state.catalog.worker.request_stop();
+        if (state.catalog.worker.joinable()) {
+            state.catalog.worker.join();
         }
-        st.fetcher = nullptr;
+        state.fetcher = nullptr;
         fetcher.reset();
         diskCache.reset();
+        filesRef = {};
     }
 };
 
 } // namespace
 
 auto main(int argc, char* argv[]) -> int {
-    SampleState state;
-    ZHLN::App   app(ZHLN::EngineConfig {
+    RemoteGLBConfig config {};
+    RemoteGLBEnv    env {};
+    ZHLN::LoadEnv(env);
+
+    ZHLN::App app(ZHLN::EngineConfig {
         .physics = {.maxBodies = 1024, .maxBodyPairs = 2048, .maxContactConstraints = 2048},
         .appName = "Zahlen :: Remote glTF",
     });
-    if (const uint32_t frameBudget = EnvironmentU32("ZHLN_REMOTE_GLB_FRAMES", 0); frameBudget != 0) {
-        app.MaxFrames(frameBudget);
+    if (env.frames != 0) {
+        app.MaxFrames(env.frames);
     }
-    return app.LoadPlugin("assets")
-        .AddLayer(RemoteGLBLayer {.app = &app, .state = &state})
+    return app.WithConfig(config)
+        .LoadPlugin("assets")
+        .EmplaceLayer<RemoteGLBLayer>(config, std::move(env.githubToken))
         .AddLayer(ZHLN::Animation::Layer {})
         .Main(argc, argv);
 }

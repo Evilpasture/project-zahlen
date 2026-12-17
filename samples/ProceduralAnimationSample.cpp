@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "PrimitiveEntity.hpp"
+#include "SampleAssets.hpp"
+#include "SampleRig.hpp"
 #include <Animation/Components.hpp>
 #include <Animation/PrefabRig.hpp>
 #include <Animation/ProceduralMath.hpp>
@@ -19,11 +21,15 @@
 #include <Zahlen/COM/ISceneResourceCache.hpp>
 #include <Zahlen/COM/IServiceRegistry.hpp>
 #include <Zahlen/COM/ISimulation.hpp>
+#include <Zahlen/Core/COM/Types.hpp>
+#include <Zahlen/Core/Description.hpp>
 #include <Zahlen/Core/Hash.hpp>
+#include <Zahlen/Core/Reflection/Annotations.hpp>
 #include <Zahlen/Core/String.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <Zahlen/Engine/Clock.hpp>
 #include <Zahlen/Engine/Components.hpp>
+#include <Zahlen/Input/ActionValues.hpp>
 #include <Zahlen/Input/Input.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Angles.hpp>
@@ -47,8 +53,6 @@ using ZHLN::Quat;
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdlib>
-#include <expected>
 #include <filesystem>
 #include <numbers>
 #include <optional>
@@ -68,167 +72,30 @@ inline const FVec4 kSkyZenith {0.25f, 0.55f, 0.95f, 1.0f};
 inline const FVec4 kSkyHorizon {0.70f, 0.85f, 1.00f, 1.0f};
 inline const FVec4 kSkyGround {0.20f, 0.28f, 0.20f, 1.0f};
 
-struct HiddenHeadMesh {
-    ZHLN::Entity    entity;
-    ZHLN::DrawFlags originalFlags = ZHLN::DrawFlags::None;
+struct ProceduralInput {
+    static constexpr std::string_view      kActionMap = "procedural_sample";
+    static constexpr ZHLN::ActionMapConfig kDefaultMap {.name = kActionMap, .consumePhysicalInputs = false};
+
+    ZHLN::ActionState quit             ZHLN_ANNOTATION(ZHLN::Bind<ZHLN::InputBinding::Key(ZHLN::KeyCode::Escape)> {}) {};
+    ZHLN::ActionState equip            ZHLN_ANNOTATION(ZHLN::Bind<ZHLN::InputBinding::Key(ZHLN::KeyCode::E)> {}) {};
+    ZHLN::ActionState toggleView       ZHLN_ANNOTATION(ZHLN::Bind<ZHLN::InputBinding::Key(ZHLN::KeyCode::V)> {}) {};
+    ZHLN::ActionState toggleSlowMotion ZHLN_ANNOTATION(ZHLN::Bind<ZHLN::InputBinding::Key(ZHLN::KeyCode::Tab)> {}) {};
 };
 
 struct FirstPersonViewState {
-    bool                                    enabled                 = false;
-    bool                                    toggleKeyWasDown        = false;
-    bool                                    thirdPersonSaved        = false;
-    ZHLN::Entity                            cameraEntity {};
-    float                                   thirdPersonNearZ        = 0.1f;
-    float                                   lookYawOffset           = 0.0f;
-    float                                   lookPitchOffset         = 0.0f;
-    float                                   eyeUpOffset             = 0.07f;
-    float                                   eyeForwardOffset        = 0.08f;
-    float                                   thirdPersonLookAtWeight = 0.85f;
-    bool                                    lookAtWeightSaved       = false;
-    ZHLN::CameraRig::TargetComponent  thirdPersonCamera {};
-    std::vector<HiddenHeadMesh>             headMeshes;
+    bool                                         enabled                 = false;
+    bool                                         thirdPersonSaved        = false;
+    ZHLN::Entity                                 cameraEntity {};
+    float                                        thirdPersonNearZ        = 0.1f;
+    float                                        lookYawOffset           = 0.0f;
+    float                                        lookPitchOffset         = 0.0f;
+    float                                        eyeUpOffset             = 0.07f;
+    float                                        eyeForwardOffset        = 0.08f;
+    float                                        thirdPersonLookAtWeight = 0.85f;
+    bool                                         lookAtWeightSaved       = false;
+    ZHLN::CameraRig::TargetComponent             thirdPersonCamera {};
+    std::vector<ZHLN::Samples::HiddenHeadMesh>   headMeshes;
 };
-
-[[nodiscard]] auto CanonicalNodeName(std::string_view name) -> std::array<char, 96> {
-    std::array<char, 96> result {};
-    size_t               write = 0;
-    for (char c: name) {
-        if (write + 1 >= result.size()) {
-            break;
-        }
-        if (c >= 'A' && c <= 'Z') {
-            c = static_cast<char>(c - 'A' + 'a');
-        }
-        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
-            result[write++] = c;
-        }
-    }
-    return result;
-}
-
-[[nodiscard]] bool IsHeadVisualName(std::string_view name) {
-    const auto             canonical = CanonicalNodeName(name);
-    const std::string_view value(canonical.data());
-    return value == "head" || value == "defhead" || value == "orghead" || value.find("head") != std::string_view::npos ||
-           value.find("face") != std::string_view::npos || value.find("visor") != std::string_view::npos || value.find("eye") != std::string_view::npos ||
-           value.find("hair") != std::string_view::npos || value.find("ponytail") != std::string_view::npos || value.find("braid") != std::string_view::npos ||
-           value.find("hat") != std::string_view::npos || value.find("beanie") != std::string_view::npos || value.find("helmet") != std::string_view::npos ||
-           value == "cap" || value.find("glasses") != std::string_view::npos || value.find("goggles") != std::string_view::npos;
-}
-
-[[nodiscard]] bool IsNodeUnder(const ZHLN::GLTF::Document& prefab, int32_t node, int32_t ancestor) {
-    for (size_t depth = 0; depth < prefab.nodes.size() && node >= 0 && node < static_cast<int32_t>(prefab.nodes.size()); ++depth) {
-        if (node == ancestor) {
-            return true;
-        }
-        node = prefab.nodes[static_cast<size_t>(node)].parentIndex;
-    }
-    return false;
-}
-
-[[nodiscard]] Mat4x4 GetPrefabNodeModelTransform(const ZHLN::GLTF::Document& prefab, int32_t node) {
-    if (node < 0 || node >= static_cast<int32_t>(prefab.nodes.size())) {
-        return Mat4x4::Identity();
-    }
-    Mat4x4 transform = (prefab.nodes[static_cast<size_t>(node)].localTransform);
-    int32_t    parent    = prefab.nodes[static_cast<size_t>(node)].parentIndex;
-    for (size_t depth = 0; depth < prefab.nodes.size() && parent >= 0 && parent < static_cast<int32_t>(prefab.nodes.size()); ++depth) {
-        transform = (prefab.nodes[static_cast<size_t>(parent)].localTransform) * transform;
-        parent    = prefab.nodes[static_cast<size_t>(parent)].parentIndex;
-    }
-    return transform;
-}
-
-[[nodiscard]] bool HasHeadVisualAncestor(const ZHLN::GLTF::Document& prefab, int32_t node) {
-    for (size_t depth = 0; depth < prefab.nodes.size() && node >= 0 && node < static_cast<int32_t>(prefab.nodes.size()); ++depth) {
-        if (IsHeadVisualName(std::string_view(prefab.nodes[static_cast<size_t>(node)].name))) {
-            return true;
-        }
-        node = prefab.nodes[static_cast<size_t>(node)].parentIndex;
-    }
-    return false;
-}
-
-[[nodiscard]] bool IsHeadDominatedSkin(const ZHLN::GLTF::Document& prefab, int32_t skeletonIndex) {
-    if (skeletonIndex < 0 || skeletonIndex >= static_cast<int32_t>(prefab.skeletons.size())) {
-        return false;
-    }
-    const auto& joints = prefab.skeletons[static_cast<size_t>(skeletonIndex)].joints;
-    if (joints.empty()) {
-        return false;
-    }
-    size_t headJoints  = 0;
-    size_t bodyAnchors = 0;
-    for (const ZHLN::Joint& joint: joints) {
-        headJoints += IsHeadVisualName(std::string_view(joint.name)) ? 1u : 0u;
-        const auto             canonical = CanonicalNodeName(std::string_view(joint.name));
-        const std::string_view name(canonical.data());
-        bodyAnchors += name.find("hips") != std::string_view::npos || name.find("chest") != std::string_view::npos ||
-                               name.find("thigh") != std::string_view::npos || name.find("shin") != std::string_view::npos ||
-                               name.find("foot") != std::string_view::npos || name.find("upperarm") != std::string_view::npos ||
-                               name.find("forearm") != std::string_view::npos ?
-                           1u :
-                           0u;
-    }
-    return headJoints > 0 && bodyAnchors == 0;
-}
-
-[[maybe_unused]] void CollectFirstPersonHeadMeshes(
-    ZHLN::IEntities&         entities,
-    const ZHLN::GLTF::Document&   prefab,
-    std::span<const ZHLN::Entity> visualParts,
-    FirstPersonViewState&         state
-) {
-    int32_t headNode = -1;
-    int32_t neckNode = -1;
-    for (size_t node = 0; node < prefab.nodes.size(); ++node) {
-        const auto             canonical = CanonicalNodeName(std::string_view(prefab.nodes[node].name));
-        const std::string_view name(canonical.data());
-        if (headNode < 0 && (name == "head" || name == "defhead" || name == "orghead")) {
-            headNode = static_cast<int32_t>(node);
-        }
-        if (neckNode < 0 && (name == "neck" || name == "defneck" || name == "orgneck")) {
-            neckNode = static_cast<int32_t>(node);
-        }
-    }
-    const FVec3 headPosition = ZHLN::ProceduralMath::Translation(GetPrefabNodeModelTransform(prefab, headNode));
-    const FVec3 neckPosition = ZHLN::ProceduralMath::Translation(GetPrefabNodeModelTransform(prefab, neckNode));
-    const float     headScale    = headNode >= 0 && neckNode >= 0 ? std::max((headPosition - neckPosition).Length(), 0.06f) : 0.12f;
-
-    state.headMeshes.clear();
-    for (ZHLN::Entity entity: visualParts) {
-        auto mesh = entities.Get<ZHLN::Components::MeshComponent>(entity);
-        if (!mesh || mesh->nodeIndex < 0 || mesh->nodeIndex >= static_cast<int32_t>(prefab.nodes.size())) {
-            continue;
-        }
-        const bool underHead       = headNode >= 0 && IsNodeUnder(prefab, mesh->nodeIndex, headNode);
-        const auto skeletalMesh    = entities.Get<ZHLN::Components::SkeletalMeshComponent>(entity);
-        const bool headSkin        = skeletalMesh && IsHeadDominatedSkin(prefab, skeletalMesh->skeletonIndex);
-        bool        compactNearHead = false;
-        for (const ZHLN::GLTF::PartDocument& part: prefab.parts) {
-            if (part.nodeIndex != mesh->nodeIndex || part.primitive >= prefab.primitives.size()) {
-                continue;
-            }
-            const auto&  prim     = prefab.primitives[part.primitive];
-            const Mat4x4 model    = GetPrefabNodeModelTransform(prefab, part.nodeIndex);
-            const FVec3  localMin = prim.localMin;
-            const FVec3  localMax = prim.localMax;
-            const FVec3  localCenter     = (localMin + localMax) * 0.5f;
-            const FVec3  halfExtent      = (localMax - localMin) * 0.5f;
-            const FVec3  center          = ZHLN::ProceduralMath::Direction(model, localCenter) + ZHLN::ProceduralMath::Translation(model);
-            const float      radius          = ZHLN::ProceduralMath::Direction(model, halfExtent).Length();
-            const float      surfaceDistance = std::max((center - headPosition).Length() - radius, 0.0f);
-            compactNearHead                  = headNode >= 0 && radius <= headScale * 2.8f && surfaceDistance <= headScale * 1.8f &&
-                                               center.y >= neckPosition.y - headScale * 0.15f;
-            if (compactNearHead) {
-                break;
-            }
-        }
-        if (underHead || HasHeadVisualAncestor(prefab, mesh->nodeIndex) || headSkin || compactNearHead) {
-            state.headMeshes.push_back({.entity = entity, .originalFlags = mesh->flags});
-        }
-    }
-}
 
 void SetFirstPersonMode(ZHLN::IEngine& engine, ZHLN::Entity player, FirstPersonViewState& state, bool enabled) {
     auto& entities      = *engine.Entities();
@@ -289,32 +156,9 @@ void SetFirstPersonMode(ZHLN::IEngine& engine, ZHLN::Entity player, FirstPersonV
         visibility.hideHair          = true;
         visibility.cameraInitialized = false;
     });
-    for (const HiddenHeadMesh& hidden: state.headMeshes) {
-        entities.Patch<ZHLN::Components::MeshComponent>(hidden.entity, [&](auto& mesh) {
-            mesh.flags = enabled ? hidden.originalFlags | ZHLN::DrawFlags::Hidden : hidden.originalFlags;
-        });
-    }
+    ZHLN::Samples::SetHeadMeshesHidden(entities, state.headMeshes, enabled);
     state.enabled = enabled;
     ZHLN::Log(engine.Logger(), "Camera mode: {}.", enabled ? "FIRST PERSON / HEAD-CONSTRAINED FULL BODY" : "THIRD PERSON / ORBIT");
-}
-
-[[maybe_unused]] bool EnvironmentFlag(const char* name) {
-    const char* value = std::getenv(name);
-    if (value == nullptr || value[0] == '\0') {
-        return false;
-    }
-    const std::string_view text(value);
-    return text != "0" && text != "false" && text != "FALSE" && text != "off" && text != "OFF";
-}
-
-[[maybe_unused]] float EnvironmentFloat(const char* name, float fallback) {
-    const char* value = std::getenv(name);
-    if (value == nullptr || value[0] == '\0') {
-        return fallback;
-    }
-    char*       end    = nullptr;
-    const float parsed = std::strtof(value, &end);
-    return end != value ? parsed : fallback;
 }
 
 auto BuildProceduralArena(ZHLN::IEngine& engine) -> void {
@@ -524,7 +368,8 @@ auto AttachCharacterRig(
     const std::optional<ZHLN::Animation::PrefabRig>& rigInfo,
     uint64_t                                         prefabHash,
     ZHLN::Animation::ItemHandlingComponent           itemHandling,
-    FirstPersonViewState&                  viewState
+    const ZHLN::Samples::ProceduralRigConfig&        rigConfig,
+    FirstPersonViewState&                            viewState
 ) -> void {
     auto& reg = *engine.Entities();
 
@@ -539,29 +384,28 @@ auto AttachCharacterRig(
         .weight         = 0.85f,
         .maxAngleDeg    = 70.0f,
     };
-    const char*                              interpolationValue = std::getenv("ZHLN_POSE_INTERPOLATION");
-    const bool                               useBicubic         = interpolationValue != nullptr && std::string_view(interpolationValue) == "bicubic";
+    const bool useBicubic = rigConfig.poseInterpolation == ZHLN::Samples::RigPoseInterpolation::Bicubic;
     ZHLN::ProceduralAnimationConfigComponent animationConfig {
         .poseInterpolation       = useBicubic ? ZHLN::PoseInterpolationMode::Bicubic : ZHLN::PoseInterpolationMode::SpringDamper,
-        .springStiffness         = EnvironmentFloat("ZHLN_SPRING_STIFFNESS", 2500.0f),
-        .springDampingFactor     = EnvironmentFloat("ZHLN_SPRING_DAMPING_FACTOR", 0.90f),
-        .bicubicTension          = EnvironmentFloat("ZHLN_BICUBIC_TENSION", 0.0f),
-        .legIKWeight             = EnvironmentFloat("ZHLN_LEG_IK_WEIGHT", 0.65f),
-        .pelvisDropWeight        = EnvironmentFloat("ZHLN_PELVIS_DROP_WEIGHT", 1.0f),
-        .maxFootHeightCorrection = EnvironmentFloat("ZHLN_MAX_FOOT_HEIGHT_CORRECTION", 0.18f),
-        .maxLegExtension         = EnvironmentFloat("ZHLN_MAX_LEG_EXTENSION", 0.98f),
-        .maxIKBodyTiltDegrees    = EnvironmentFloat("ZHLN_MAX_IK_BODY_TILT_DEGREES", 10.0f),
-        .maxAnkleSidewaysDegrees = EnvironmentFloat("ZHLN_MAX_ANKLE_SIDEWAYS_DEGREES", 15.0f),
-        .maxAnkleForwardDegrees  = EnvironmentFloat("ZHLN_MAX_ANKLE_FORWARD_DEGREES", 35.0f),
-        .enableGait              = !EnvironmentFlag("ZHLN_DISABLE_GAIT"),
-        .enableGravityBounce     = !EnvironmentFlag("ZHLN_DISABLE_GRAVITY_BOUNCE"),
-        .enableLegIK             = !EnvironmentFlag("ZHLN_DISABLE_IK"),
-        .worldLockFeet           = EnvironmentFlag("ZHLN_WORLD_LOCK_FEET"),
-        .enableAccelerationTilt  = !EnvironmentFlag("ZHLN_DISABLE_ACCELERATION_TILT"),
-        .enableUpperBody         = !EnvironmentFlag("ZHLN_DISABLE_UPPER_BODY"),
-        .enableSecondaryMotion   = !EnvironmentFlag("ZHLN_DISABLE_SECONDARY_MOTION"),
+        .springStiffness         = rigConfig.springStiffness,
+        .springDampingFactor     = rigConfig.springDampingFactor,
+        .bicubicTension          = rigConfig.bicubicTension,
+        .legIKWeight             = rigConfig.legIKWeight,
+        .pelvisDropWeight        = rigConfig.pelvisDropWeight,
+        .maxFootHeightCorrection = rigConfig.maxFootHeightCorrection,
+        .maxLegExtension         = rigConfig.maxLegExtension,
+        .maxIKBodyTiltDegrees    = rigConfig.maxIKBodyTiltDegrees,
+        .maxAnkleSidewaysDegrees = rigConfig.maxAnkleSidewaysDegrees,
+        .maxAnkleForwardDegrees  = rigConfig.maxAnkleForwardDegrees,
+        .enableGait              = rigConfig.enableGait,
+        .enableGravityBounce     = rigConfig.enableGravityBounce,
+        .enableLegIK             = rigConfig.enableLegIK,
+        .worldLockFeet           = rigConfig.worldLockFeet,
+        .enableAccelerationTilt  = rigConfig.enableAccelerationTilt,
+        .enableUpperBody         = rigConfig.enableUpperBody,
+        .enableSecondaryMotion   = rigConfig.enableSecondaryMotion,
         .enforceFootAttachments  = false,
-        .authoredPoseOnly        = EnvironmentFlag("ZHLN_AUTHORED_POSE_ONLY") || EnvironmentFlag("ZHLN_KEYFRAME_ONLY"),
+        .authoredPoseOnly        = rigConfig.authoredPoseOnly,
     };
     ZHLN::Log(engine.Logger(), "Pose interpolation: {} (stiffness={}, damping factor={}, bicubic tension={}).", useBicubic ? "bicubic" : "spring-damper", animationConfig.springStiffness, animationConfig.springDampingFactor, animationConfig.bicubicTension);
     ZHLN::Log(engine.Logger(), "Procedural layers: gait={}, gravity bounce={}, leg IK={}, acceleration tilt={}, upper body={}, secondary motion={}.", animationConfig.enableGait, animationConfig.enableGravityBounce, animationConfig.enableLegIK, animationConfig.enableAccelerationTilt, animationConfig.enableUpperBody, animationConfig.enableSecondaryMotion);
@@ -608,7 +452,7 @@ auto AttachCharacterRig(
             reg.Patch<ZHLN::Components::HierarchyComponent>(parts[i], [&](auto& hier) -> auto { hier.parent = player; });
         }
         if (writtenCount > 1) {
-            CollectFirstPersonHeadMeshes(reg, *prefab, std::span<const ZHLN::Entity>(parts.data() + 1, writtenCount - 1), viewState);
+            ZHLN::Samples::CollectFirstPersonHeadMeshes(reg, *prefab, std::span<const ZHLN::Entity>(parts.data() + 1, writtenCount - 1), viewState.headMeshes);
         }
 
         // Clean up the redundant prefab container root (parts[0]).
@@ -646,35 +490,32 @@ auto AttachCharacterRig(
 }
 
 struct ProceduralSampleLayer {
-    ZHLN::App*                       app = nullptr;
-    ZHLN::GLTF::Asset                prefabAsset {};
-    ZHLN::Locomotion::DualShape      dualShapeConfig {};
-    ZHLN::Entity                     player {};
-    ZHLN::Entity                     handgun {};
-    FirstPersonViewState             viewState {};
-    ZHLN::ProceduralAnimation::Layer procAnimLayer {};
-    ZHLN::Clock                      wallClock {};
-    bool                             handgunEquipped = false;
-    bool                             equipKeyWasDown = false;
-    bool                             slowMotion      = false;
-    bool                             tabKeyWasDown   = false;
+    ZHLN::Samples::ProceduralRigConfig rigConfig {};
+    ZHLN::Clock&                       simClock;
+    ZHLN::GLTF::Asset                  prefabAsset {};
+    ZHLN::Locomotion::DualShape        dualShapeConfig {};
+    ZHLN::Entity                       player {};
+    ZHLN::Entity                       handgun {};
+    FirstPersonViewState               viewState {};
+    bool                               handgunEquipped = false;
+    bool                               slowMotion      = false;
 
-    [[nodiscard]] auto Start(ZHLN::IEngine& engine) -> std::expected<void, ZHLN::AppFailure> {
-        ZHLN::IAssetFileProvider* filesPtr = app->Files();
-        if (filesPtr == nullptr) {
-            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::AssetContextFailed));
+    [[nodiscard]] auto Start(ZHLN::IEngine& engine) -> ZHLN::COM::Result<void> {
+        auto filesRef = engine.Services()->Query<ZHLN::IAssetFileProvider>();
+
+        if (auto* actions = engine.Actions()) {
+            actions->ConfigureMap<ProceduralInput>();
         }
 
         BuildProceduralArena(engine);
 
-        const char*            rigOverride = std::getenv("ZHLN_PROCEDURAL_RIG");
-        const std::string_view rigPath     = rigOverride != nullptr && rigOverride[0] != '\0' ? std::string_view(rigOverride) :
-                                                                                                 std::string_view("ProceduralAnimationBaseRig.glb");
+        const std::string      rigOverride = rigConfig.rig.string();
+        const std::string_view rigPath     = !rigOverride.empty() ? std::string_view(rigOverride) : std::string_view("ProceduralAnimationBaseRig.glb");
         ZHLN::Log(engine.Logger(), "Using procedural rig '{}'. Set ZHLN_PROCEDURAL_RIG to override.", rigPath);
 
         std::optional<ZHLN::GLTF::Document>       prefabDoc;
         std::optional<ZHLN::Animation::PrefabRig> rigInfo;
-        auto&                                     files          = *filesPtr;
+        auto&                                     files          = *filesRef;
         std::string                               rigVirtualPath = std::string(rigPath);
         if (!files.VirtualFileExists(std::string_view(rigVirtualPath))) {
             std::filesystem::path hostPath(rigPath);
@@ -723,15 +564,17 @@ struct ProceduralSampleLayer {
 
         constexpr float kWalkSpeed = 2.40f;
         constexpr float kJumpForce = 7.00f;
-        const auto      playerBody = engine.Simulation()
-                                    ->CreateCharacter(
-                                        ZHLN::Locomotion::MakeDualCollider(dualShapeConfig),
-                                        ZHLN::Physics::CharacterBody {
-                                            .position         = {0.0, 1.20, 0.0},
-                                            .supportingVolume = ZHLN::Physics::Plane {{0.0f, 1.0f, 0.0f}, -dualShapeConfig.GetLifterOffsetY()},
-                                        }
-                                    )
-                                    .Value();
+        const auto playerBodyRes = engine.Simulation()->CreateCharacter(
+            ZHLN::Locomotion::MakeDualCollider(dualShapeConfig),
+            ZHLN::Physics::CharacterBody {
+                .position         = {0.0, 1.20, 0.0},
+                .supportingVolume = ZHLN::Physics::Plane {{0.0f, 1.0f, 0.0f}, -dualShapeConfig.GetLifterOffsetY()},
+            }
+        );
+        if (!playerBodyRes.HasValue()) {
+            return playerBodyRes.Error();
+        }
+        const ZHLN::Physics::CharacterID playerBody = playerBodyRes.Value();
         player = engine.Entities()->Spawn(
             ZHLN::Components::TransformComponent {.position = {0.0f, 1.20f, 0.0f}},
             ZHLN::Components::CharacterBodyComponent {.bodyID = playerBody}
@@ -744,29 +587,27 @@ struct ProceduralSampleLayer {
 
         viewState.eyeUpOffset      = std::clamp(characterHeight * 0.045f, 0.04f, 0.11f);
         viewState.eyeForwardOffset = std::clamp(characterHeight * 0.040f, 0.04f, 0.10f);
-        AttachCharacterRig(engine, player, rigPath, prefabDoc, rigInfo, prefabAsset.hash, BuildTestHandgunHandling(handgun, handgunScale), viewState);
+        AttachCharacterRig(engine, player, rigPath, prefabDoc, rigInfo, prefabAsset.hash, BuildTestHandgunHandling(handgun, handgunScale), rigConfig, viewState);
         prefabDoc.reset();
         SetHandgunVisibility(*engine.Entities(), handgun, false);
 
-        wallClock = ZHLN::Clock {};
+        simClock.Reset();
         ZHLN::Log(
             engine.Logger(),
             "Ready. WASD move, LSHIFT sprint, SPACE jump, E equip/rest handgun, V first/third person, TAB slow motion, Right-Click look."
         );
-        return {};
+        return ZHLN::COM::Success;
     }
 
-    void Tick(ZHLN::IEngine& engine, float dt) {
-        auto&       entities = *engine.Entities();
-        const auto& input    = *engine.Actions();
-        if (input.KeyPressed(ZHLN::KeyCode::Escape)) {
+    void Tick(ZHLN::IEngine& engine, float) {
+        auto&                 entities = *engine.Entities();
+        const auto&           input    = *engine.Actions();
+        const ProceduralInput actions  = input.Read<ProceduralInput>();
+        if (actions.quit.pressed) {
             engine.RequestClose();
             return;
         }
 
-        const bool equipKeyDown = input.KeyDown(ZHLN::KeyCode::E);
-        const bool viewKeyDown  = input.KeyDown(ZHLN::KeyCode::V);
-        const bool tabKeyDown   = input.KeyDown(ZHLN::KeyCode::Tab);
         if (input.MouseButtonDown(ZHLN::MouseButton::Right)) {
             const ZHLN::Axis2DValue look = input.MouseDelta();
             if (viewState.enabled) {
@@ -778,7 +619,7 @@ struct ProceduralSampleLayer {
                 });
             }
         }
-        if (equipKeyDown && !equipKeyWasDown) {
+        if (actions.equip.pressed) {
             handgunEquipped = !handgunEquipped;
             entities.Patch<ZHLN::Animation::ItemHandlingComponent>(player, [&](auto& handling) {
                 handling.driverMode    = handgunEquipped ? ZHLN::Animation::ItemDriverMode::AimGuided : ZHLN::Animation::ItemDriverMode::BodyMounted;
@@ -790,16 +631,13 @@ struct ProceduralSampleLayer {
             });
             SetHandgunVisibility(entities, handgun, handgunEquipped);
         }
-        equipKeyWasDown = equipKeyDown;
-        if (viewKeyDown && !viewState.toggleKeyWasDown) {
+        if (actions.toggleView.pressed) {
             SetFirstPersonMode(engine, player, viewState, !viewState.enabled);
         }
-        viewState.toggleKeyWasDown = viewKeyDown;
-        if (tabKeyDown && !tabKeyWasDown) {
+        if (actions.toggleSlowMotion.pressed) {
             slowMotion = !slowMotion;
-            app->TimeScale(slowMotion ? 0.25f : 1.0f);
+            simClock.SetTimeScale(slowMotion ? 0.25f : 1.0f);
         }
-        tabKeyWasDown = tabKeyDown;
         if (viewState.enabled) {
             entities.Patch<ZHLN::FirstPersonVisibilityComponent>(player, [&](auto& visibility) {
                 visibility.lookYawDegrees   = viewState.lookYawOffset;
@@ -807,7 +645,7 @@ struct ProceduralSampleLayer {
             });
         }
 
-        const auto sampleTime = static_cast<float>(wallClock.WallTimeSinceStart());
+        const auto sampleTime = static_cast<float>(simClock.UnscaledElapsedTime());
         if (const auto trans = entities.Get<ZHLN::Components::TransformComponent>(player)) {
             const FVec3 pos = trans->position;
             const Quat  rot {trans->rotation};
@@ -815,8 +653,10 @@ struct ProceduralSampleLayer {
                 lookAt.targetWorldPos = pos + rot * FVec3 {std::sin(sampleTime * 0.65f) * 2.2f, 1.65f, 4.0f};
             });
         }
+    }
 
-        procAnimLayer.Tick(engine, dt);
+    void BeforeRender(ZHLN::IEngine& engine, float) {
+        auto& entities = *engine.Entities();
         if (!viewState.enabled && entities.IsAlive(player)) {
             if (const auto transform = entities.Get<ZHLN::Components::TransformComponent>(player)) {
                 ZHLN::Locomotion::DrawDualShapeDebug(*engine.Debug(), transform->position, dualShapeConfig);
@@ -830,25 +670,25 @@ struct ProceduralSampleLayer {
     }
 
     void Stop(ZHLN::IEngine& engine) {
-        app->TimeScale(1.0f);
-        procAnimLayer.Stop(engine);
-        if (prefabAsset.ownsResources) {
-            for (ZHLN::TextureID tex: prefabAsset.textures) {
-                if (tex != ZHLN::TextureID {}) engine.Graphics()->UnloadTexture(tex);
-            }
-        }
+        simClock.SetTimeScale(1.0f);
+        ZHLN::Samples::UnloadAsset(*engine.Graphics(), prefabAsset);
     }
 };
 
 } // namespace
 
 auto main(int argc, char* argv[]) -> int {
-    ZHLN::App app(ZHLN::EngineConfig {
+    ZHLN::Samples::ProceduralRigConfig rigConfig {};
+    ZHLN::LoadEnv(rigConfig);
+    ZHLN::Clock simClock {};
+    ZHLN::App   app(ZHLN::EngineConfig {
         .physics = {.maxBodies = 2048, .maxBodyPairs = 4096, .maxContactConstraints = 4096},
         .appName = "Zahlen :: Procedural Locomotion Sample",
     });
-    return app.LoadPlugin("assets")
-        .AddLayer(ProceduralSampleLayer {.app = &app})
+    return app.Clock(&simClock)
+        .LoadPlugin("assets")
+        .AddLayer(ProceduralSampleLayer {.rigConfig = std::move(rigConfig), .simClock = simClock})
+        .AddLayer(ZHLN::ProceduralAnimation::Layer {})
         .AddLayer(ZHLN::Character::Layer {})
         .AddLayer(ZHLN::CameraRig::Layer {})
         .Main(argc, argv);

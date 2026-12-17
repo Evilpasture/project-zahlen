@@ -3,6 +3,7 @@
 
 // Fetch one .glb through ZHLN::CDN::Manager, upload through GLTFAssets, fly with FreeCam.
 
+#include "SampleAssets.hpp"
 #include <Animation/AnimationSystem.hpp>
 #include <Animation/Animator.hpp>
 #include <App/App.hpp>
@@ -34,7 +35,9 @@
 #include <cmath>
 #include <cstdint>
 #include <expected>
+#include <format>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -48,15 +51,12 @@ inline constexpr std::string_view kAsset   = "MD_Map_Lights.glb";
 inline constexpr uint32_t         kTimeout = 180;
 
 struct CDNMapLayer {
-    ZHLN::App*                app = nullptr;
     ZHLN::GLTF::Asset         asset {};
     std::vector<ZHLN::Entity> instances;
 
-    [[nodiscard]] auto Start(ZHLN::IEngine& engine) -> std::expected<void, ZHLN::AppFailure> {
-        ZHLN::IAssetFileProvider* files = app->Files();
-        if (files == nullptr) {
-            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::AssetContextFailed));
-        }
+    [[nodiscard]] auto Start(ZHLN::IEngine& engine) -> std::expected<void, std::string> {
+        auto                      filesRef = engine.Services()->Query<ZHLN::IAssetFileProvider>();
+        ZHLN::IAssetFileProvider* files    = filesRef.Get();
 
         ZHLN::CDN::Config config {
             .baseURL        = kBaseURL,
@@ -64,28 +64,24 @@ struct CDNMapLayer {
         };
         auto cdn = ZHLN::CDN::Manager::Create(config);
         if (!cdn) {
-            ZHLN::Log<ZHLN::LogSeverity::Error>("CDN::Manager::Create failed: {}", cdn.error());
-            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::SceneInitFailed));
+            return std::unexpected(std::format("CDN::Manager::Create failed: {}", cdn.error()));
         }
 
         ZHLN::Log(engine.Logger(), "Fetching {}/{}", kBaseURL, kAsset);
         auto bytes = cdn->Load(kAsset, ZHLN::Remote::Validators::IsGLB);
         if (!bytes) {
-            ZHLN::Log<ZHLN::LogSeverity::Error>("Load failed: {}", bytes.error());
-            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::SceneInitFailed));
+            return std::unexpected(std::format("load failed for '{}': {}", kAsset, bytes.error()));
         }
         ZHLN::Log(engine.Logger(), "{} KiB", bytes->size() / 1024U);
 
         auto doc = ZHLN::GLTF::Decode(std::span<const uint8_t>(*bytes), kAsset, {}, files);
         if (!doc) {
-            ZHLN::Log<ZHLN::LogSeverity::Error>("glTF decode failed for '{}': {}", kAsset, doc.error());
-            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::SceneInitFailed));
+            return std::unexpected(std::format("glTF decode failed for '{}': {}", kAsset, doc.error()));
         }
         auto assets   = engine.Services()->Query<ZHLN::IAssetLibrary>();
         auto uploaded = ZHLN::GLTF::Upload(*assets, *engine.Graphics(), engine.Simulation(), *doc);
         if (!uploaded) {
-            ZHLN::Log<ZHLN::LogSeverity::Error>("glTF upload failed for '{}': {}", kAsset, uploaded.error());
-            return std::unexpected(ZHLN::AppFailure(ZHLN::AppError::SceneInitFailed));
+            return std::unexpected(std::format("glTF upload failed for '{}': {}", kAsset, uploaded.error()));
         }
         asset = std::move(*uploaded);
 
@@ -164,11 +160,7 @@ struct CDNMapLayer {
             if (engine.Entities()->IsAlive(e)) engine.Entities()->Despawn(e);
         }
         instances.clear();
-        if (asset.ownsResources) {
-            for (ZHLN::TextureID tex: asset.textures) {
-                if (tex != ZHLN::TextureID {}) engine.Graphics()->UnloadTexture(tex);
-            }
-        }
+        ZHLN::Samples::UnloadAsset(*engine.Graphics(), asset);
     }
 };
 
@@ -181,7 +173,7 @@ auto main(int argc, char* argv[]) -> int {
     });
     return app.LoadPlugin("assets")
         .AddSystem<&ZHLN::FreeCam::UpdateSystem>(ZHLN::System::Stage::Render, ZHLN::System::Placement::Before, "CameraSystem")
-        .AddLayer(CDNMapLayer {.app = &app})
+        .AddLayer(CDNMapLayer {})
         .AddLayer(ZHLN::Animation::Layer {})
         .Main(argc, argv);
 }
