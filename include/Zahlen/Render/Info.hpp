@@ -25,7 +25,6 @@ inline constexpr float FarDepth   = 1000.0f;
 
 enum class PresentationMode : uint8_t {
     NativeSwapchain,
-    HostBlit,
     OffscreenOnly,
 };
 

@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "render/RenderInternal.hpp"
-#include "render/OpenGLHacks/HostBlit.hpp"
 #include <Zahlen/Log.hpp>
 #include <array>
 #include <core/ErrorCode.hpp>
@@ -72,8 +71,6 @@ auto RenderContext::Impl::PresentUsedWindows() noexcept -> PresentBatch {
             continue;
         }
 
-        const bool presents = destPresenter.HasSwapchain();
-
         std::array<Vk::SemaphoreSubmit, 4> waits {};
         uint32_t waitCount = 0;
         const uint64_t stagingValue = transferRingBuffer.GetCurrentValue();
@@ -126,20 +123,6 @@ auto RenderContext::Impl::PresentUsedWindows() noexcept -> PresentBatch {
                 break;
             }
             continue;
-        }
-
-        if constexpr (isMac) {
-            if (!presents && dest.IsPrimary() && presentationMode == PresentationMode::HostBlit && dest.target != nullptr) {
-                auto& blitTarget = destPresenter.headlessColorTarget;
-                if (blitTarget.Valid()) {
-                    if (!HostBlit::Present(
-                            blitTarget.image, nullptr, blitTarget.extent.width, blitTarget.extent.height, Vk::kHeadlessColorFormat,
-                            VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
-                        )) {
-                        dest.target->Close();
-                    }
-                }
-            }
         }
 
         // An engaged optional from Present() is the swapchain saying "that went

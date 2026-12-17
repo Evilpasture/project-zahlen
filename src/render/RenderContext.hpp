@@ -134,8 +134,8 @@ class RenderContext {
 
     // The release half of Destroy(): destinations, per-window presentation state and
     // every remaining vkDestroy*. When `drainDevice` is false (the default, used by
-    // recovery and dead-device teardown), every ring buffer, command ring, staging
-    // work handle, and host-blit swapchain skips blocking waits before destruction.
+    // recovery and dead-device teardown), every ring buffer, command ring, and
+    // staging work handle skips blocking waits before destruction.
     // Nothing is logged; the move is the flag, so a repeat call does nothing.
     void ReleaseDevice(bool drainDevice = false) noexcept;
 

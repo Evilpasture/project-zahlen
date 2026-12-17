@@ -64,7 +64,6 @@ PRIVATE_ENGINE_TARGETS = (
     "zahlen_miniaudio",
     "zahlen_presentation",
     "zahlen_shader_bytecode",
-    "HostBlitSwapchain",
     "Jolt",
     "mimalloc-static",
     "spirv-reflect-static",
@@ -865,15 +864,6 @@ def check_cmake_invariants(errors: list[str]) -> None:
             r"\bC_VISIBILITY_PRESET\s+hidden\b",
             r"\bOBJC_VISIBILITY_PRESET\s+hidden\b",
         ),
-        errors,
-    )
-
-    blit_cm = _strip_cmake_comments((ROOT / "src/render/OpenGLHacks/CMakeLists.txt").read_text(encoding="utf-8"))
-    _check_target_hidden_props(
-        "src/render/OpenGLHacks/CMakeLists.txt",
-        blit_cm,
-        "HostBlitSwapchain",
-        (r"\bPOSITION_INDEPENDENT_CODE\s+ON\b", *all_vis),
         errors,
     )
 

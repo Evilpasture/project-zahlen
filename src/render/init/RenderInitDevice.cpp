@@ -1,7 +1,6 @@
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "render/OpenGLHacks/HostBlit.hpp"
 #include "render/PresentationSurface.hpp"
 #include "render/RenderInternal.hpp"
 #include "vulkan/DeviceDiagnostics.hpp"
@@ -99,14 +98,10 @@ auto ConfigureDevice(VkPhysicalDevice physical, bool present, ValidationMode val
 }
 
 auto SelectPresentationMode(const PresentationTarget& target) noexcept -> PresentationMode {
-    if (target.IsHeadless()) {
+    if (target.IsHeadless() || isMac) {
         return PresentationMode::OffscreenOnly;
     }
-    if constexpr (isMac) {
-        return PresentationMode::HostBlit;
-    } else {
-        return PresentationMode::NativeSwapchain;
-    }
+    return PresentationMode::NativeSwapchain;
 }
 
 } // namespace
@@ -163,7 +158,7 @@ auto RenderContext::Create(PresentationTarget& target, const RendererConfig& cfg
                 });
         })
         .and_then([&]() -> std::expected<void, ErrorCode> {
-            if (mode == PresentationMode::OffscreenOnly || mode == PresentationMode::HostBlit) {
+            if (mode == PresentationMode::OffscreenOnly) {
                 // Nothing to negotiate with: fall back to the size the host asked
                 // for, and only then to a default.
                 width  = static_cast<int>(requestedExtent.width != 0 ? requestedExtent.width : 1280);
@@ -259,18 +254,6 @@ auto RenderContext::Create(PresentationTarget& target, const RendererConfig& cfg
                         });
                 });
         })
-        .and_then([&]() -> std::expected<void, ErrorCode> {
-            if constexpr (isMac) {
-                if (mode == PresentationMode::HostBlit) {
-                    const bool ok = HostBlit::Init(impl->ctx.Physical(), impl->ctx.Device(), impl->ctx.GraphicsQueue(), physicalInfo.graphicsFamily);
-                    if (!ok) {
-                        kLog.Warn("HostBlit presenter failed to initialize; continuing offscreen-only.");
-                        impl->presentationMode = PresentationMode::OffscreenOnly;
-                    }
-                }
-            }
-            return {};
-        })
         .and_then([&]() -> std::expected<void, ErrorCode> { return impl->InitSubsystems(cfg, width, height); })
         .transform([&]() -> std::unique_ptr<RenderContext> {
             auto ctx               = std::make_unique<RenderContext>(PrivateToken {}, std::move(impl));
@@ -305,11 +288,6 @@ void RenderContext::ReleaseDevice(const bool drainDevice) noexcept {
 
     if (impl->ctx.Device() != VK_NULL_HANDLE) {
         impl->DestroyDestinations();
-        if constexpr (isMac) {
-            if (impl->presentationMode == PresentationMode::HostBlit) {
-                HostBlit::Shutdown(shouldDrain);
-            }
-        }
     }
 } // ~Impl here: staging, caches, deletion queue, gpuDiagnostics.Shutdown()
 
@@ -348,7 +326,7 @@ void RenderContext::Destroy() noexcept {
         }
     }
     // The entire device was either just drained above or just reported lost;
-    // release without redundant blocking ring/host-blit waits.
+    // release without redundant blocking ring waits.
     ReleaseDevice(/*drainDevice=*/false);
 }
 

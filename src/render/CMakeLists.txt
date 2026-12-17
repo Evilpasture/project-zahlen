@@ -176,5 +176,3 @@ add_dependencies(zahlen_render zahlen_gpu_types)
 # exports the scene push layout out of it.
 
 target_link_libraries(zahlen_render PRIVATE zahlen_warnings)
-
-add_subdirectory(OpenGLHacks)

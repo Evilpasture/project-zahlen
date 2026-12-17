@@ -594,9 +594,6 @@ if(ZHLN_BUILD_RENDER)
     if(TARGET zahlen_shader_bytecode)
         list(APPEND ZHLN_ENGINE_LIB_TARGETS zahlen_shader_bytecode)
     endif()
-    if(TARGET HostBlitSwapchain)
-        list(APPEND ZHLN_ENGINE_LIB_TARGETS HostBlitSwapchain)
-    endif()
 endif()
 foreach(ZHLN_ENGINE_LIB_TARGET IN LISTS ZHLN_ENGINE_LIB_TARGETS)
     target_compile_definitions(${ZHLN_ENGINE_LIB_TARGET} PRIVATE ZHLN_ENGINE_BUILD)
@@ -668,10 +665,6 @@ target_link_libraries(
   PUBLIC $<$<AND:$<BOOL:${MINGW}>,$<CXX_COMPILER_ID:GNU>>:stdc++exp>)
 if(MINGW)
     target_link_libraries(zahlen_engine PRIVATE dbghelp atomic)
-endif()
-
-if(APPLE AND ZHLN_BUILD_RENDER)
-    target_link_libraries(zahlen_engine PRIVATE HostBlitSwapchain)
 endif()
 
 # Jolt is built as a private hidden-visibility PIC static archive folded into
@@ -776,12 +769,6 @@ if(ZHLN_BUILD_RENDER)
         zahlen_enable_reflection(zahlen_shader_bytecode)
     endif()
     zahlen_enable_reflection(zshader)
-    # Only declared on Apple (src/render/OpenGLHacks/CMakeLists.txt), and not
-    # needing reflection anyway -- it reaches no reflected header. Kept behind
-    # the TARGET check so a non-Apple configure does not call this on nothing.
-    if(TARGET HostBlitSwapchain)
-        zahlen_enable_reflection(HostBlitSwapchain)
-    endif()
 endif()
 
 if(ZHLN_BUILD_EXTRAS)
