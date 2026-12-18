@@ -8,6 +8,7 @@
 
 #include <Zahlen/COM/EngineFactory.hpp>
 #include <Zahlen/Config.hpp>
+#include <Engine/World.hpp>
 #include <Render/GraphDump.hpp>
 
 #include <cstdint>
@@ -137,7 +138,7 @@ auto CreateEngineRaw(
     Ref<EventBusAdapter> events = CreateEventBusAdapter(&(*created)->GetEventBus());
     if (!events) return Error::AllocationFailed;
 
-    Ref<SystemSchedulerAdapter> scheduler = CreateSystemSchedulerAdapter(created->get(), events);
+    Ref<SystemSchedulerAdapter> scheduler = CreateSystemSchedulerAdapter(&(*created)->GetWorld(), &(*created)->GetRenderGraph(), events);
     if (!scheduler) return Error::AllocationFailed;
     IServiceRegistry* servicesView = services.Get();
     Ref<SystemSchedulerAdapter> schedulerContext = scheduler;

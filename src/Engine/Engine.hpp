@@ -13,6 +13,7 @@
 #include <Engine/SystemContext.hpp>
 #include <Core/Error.hpp>
 #include <Zahlen/Math/Geometry2D.hpp>
+#include <Zahlen/Math/Matrix.hpp>
 #include <Zahlen/Render/FrameResult.hpp>
 #include <Zahlen/Render/IDs.hpp>
 #include "Window/InputReceiver.hpp"
@@ -60,6 +61,7 @@ class Engine;
 } // namespace COM
 
 class ArticulationContext;
+class CameraHistory;
 class InputContext;
 struct CullingStats;
 class Engine;
@@ -187,6 +189,8 @@ class Engine {
 
     [[nodiscard]] auto GetVisibleEntities() const noexcept -> std::span<const Entity>;
     [[nodiscard]] auto GetVisibleShadowEntities() const noexcept -> std::span<const Entity>;
+    [[nodiscard]] auto FrozenViewProj() const noexcept -> const Mat4x4&;
+    [[nodiscard]] auto CameraHistoryView() const noexcept -> const CameraHistory&;
 
     // Scene teardown: the culling output belongs to the last frame, so clearing
     // the scene has to invalidate it. Explicit operation, not a mutable

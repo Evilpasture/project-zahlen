@@ -2,9 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 namespace ZHLN {
-class Engine;
+class PhysicsContext;
+namespace ECS {
+class Registry;
+}
 namespace CharacterMotorSystem {
-void PreStep(Engine& engine, float dt);
-void PostStep(Engine& engine);
+void PreStep(ECS::Registry& registry, PhysicsContext& physics, float dt);
+void PostStep(ECS::Registry& registry, PhysicsContext& physics);
 } // namespace CharacterMotorSystem
 } // namespace ZHLN

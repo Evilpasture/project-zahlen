@@ -27,6 +27,7 @@
 #include <Engine/Engine.hpp>
 #include <Engine/Frame.hpp>
 #include <Engine/FramePlan.hpp>
+#include <Engine/World.hpp>
 #include <Zahlen/Log.hpp>
 #include <Zahlen/Math/Camera.hpp>
 #include <Render/Render.hpp>
@@ -41,46 +42,42 @@ namespace { namespace Steps {
 
 auto Physics(Engine& engine, float dt, const FrameContext& ctx) -> std::expected<void, ErrorCode> {
     const auto& character = engine.GetPhysicsSubstepHooks();
-    ZHLN::ScopedTimer profTimer("ECS System: Physics & Movement");
-    engine.Physics().ClearContactEvents();
-    for (uint32_t step = 0; step < ctx.fixedSteps; ++step) {
+    struct HookBridge {
+        Engine*                            engine;
+        const Engine::PhysicsSubstepHooks* hooks;
+    } bridge {&engine, &character};
+    World::SubstepHooks hooks {};
+    if (character.preStep != nullptr || character.postStep != nullptr) {
+        hooks.userData = &bridge;
         if (character.preStep != nullptr) {
-            character.preStep(engine, kFixedStepDt);
+            hooks.preStep = +[](void* raw, float fixedDt) {
+                const auto* b = static_cast<const HookBridge*>(raw);
+                b->hooks->preStep(*b->engine, fixedDt);
+            };
         }
-        CharacterMotorSystem::PreStep(engine, kFixedStepDt);
-        // A private buffer is played here, not at simulation-graph or main
-        // buffer playback: hooks in the next substep must see consumed commands.
-        engine.GetUpdateGraph().InvokeSequentialAndPlayback<&PhysicsSystem::CommitImpulses>(engine.MakeFrame(dt, ctx.alpha));
-        // COM FixedStep systems run here, once per substep at the fixed dt,
-        // after impulse playback and before the Jolt step they feed.
-        engine.GetFixedStepGraph().Execute(engine.MakeFrame(kFixedStepDt, ctx.alpha));
-        engine.Physics().Step(kFixedStepDt);
-        CharacterMotorSystem::PostStep(engine);
         if (character.postStep != nullptr) {
-            character.postStep(engine);
+            hooks.postStep = +[](void* raw) {
+                const auto* b = static_cast<const HookBridge*>(raw);
+                b->hooks->postStep(*b->engine);
+            };
         }
     }
+    engine.GetWorld().StepPhysics(dt, ctx.fixedSteps, ctx.alpha, hooks);
     return {};
 }
 
 auto PrePhysicsGraph(Engine& engine, float dt, const FrameContext& ctx) -> std::expected<void, ErrorCode> {
-    engine.ResetWorkerScratch();
-    const Frame frame = engine.MakeFrame(dt, ctx.alpha);
-    engine.GetPrePhysicsGraph().Execute(frame);
+    engine.GetWorld().RunPrePhysics(dt, ctx.alpha);
     return {};
 }
 
 auto UpdateGraph(Engine& engine, float dt, const FrameContext& ctx) -> std::expected<void, ErrorCode> {
-    // Before Execute, and on this thread: the scratch arenas are per-worker and
-    // this is the last point at which no worker holds a pointer into one.
-    engine.ResetWorkerScratch();
-    const Frame frame = engine.MakeFrame(dt, ctx.alpha);
-    engine.GetUpdateGraph().Execute(frame);
+    engine.GetWorld().RunUpdate(dt, ctx.alpha);
     return {};
 }
 
 auto CommandPlayback(Engine& engine, float, const FrameContext&) -> std::expected<void, ErrorCode> {
-    engine.Commands().Playback();
+    engine.GetWorld().PlaybackCommands();
     return {};
 }
 
@@ -119,8 +116,7 @@ auto RenderGraph(Engine& engine, float dt, const FrameContext& ctx) -> std::expe
 }
 
 auto TransformHistory(Engine& engine, float dt, const FrameContext& ctx) -> std::expected<void, ErrorCode> {
-    ZHLN::ScopedTimer profTimer("ECS System: Update Transform History");
-    engine.GetUpdateGraph().InvokeSequential<&TransformSystem::UpdateTransformHistory>(engine.MakeFrame(dt, ctx.alpha));
+    engine.GetWorld().UpdateTransformHistory(dt, ctx.alpha);
     return {};
 }
 
@@ -161,25 +157,34 @@ void BuildCoreFramePlan(FramePlan& plan, FrameStepFn presentStep, FrameStepFn ui
     require(plan.Append(Phase::History, "TransformHistory", Steps::TransformHistory));
 }
 
-void BuildSystemGraphs(Engine& engine) {
-    auto& prePhysicsGraph = engine.GetPrePhysicsGraph();
-    auto& fixedStepGraph  = engine.GetFixedStepGraph();
-    auto& updateGraph = engine.GetUpdateGraph();
-    auto& renderGraph = engine.GetRenderGraph();
+void BuildSimulationGraphs(World& world, const bool includeAudio) {
+    auto& prePhysicsGraph = world.GetPrePhysicsGraph();
+    auto& fixedStepGraph  = world.GetFixedStepGraph();
+    auto& updateGraph     = world.GetUpdateGraph();
 
     prePhysicsGraph.Clear();
     fixedStepGraph.Clear();
     updateGraph.Clear();
-    renderGraph.Clear();
 
     // Every graph node derives its name, thunk and component hazards from its
-    // callable's signature. Camera projection runs first in RenderGraph.
+    // callable's signature.
     updateGraph.AddSystem<&VisualInterpolationSystem::Update>();
     updateGraph.AddSystem<&ArticulationSystem::Update>();
     updateGraph.AddSystem<&TransformSystem::Update>();
-    updateGraph.AddSystem<&AudioSystem>();
+    if (includeAudio) {
+        updateGraph.AddSystem<&AudioSystem>();
+    }
     updateGraph.AddSystem<&TickLifespans>();
 
+    prePhysicsGraph.Compile();
+    fixedStepGraph.Compile();
+    updateGraph.Compile();
+}
+
+void BuildRenderGraph(RenderGraph& renderGraph) {
+    renderGraph.Clear();
+
+    // Camera projection runs first in RenderGraph.
     renderGraph.DeclareExternalWrites("ExternalPreRenderWrites", {ECS::Write<Components::CameraComponent>()});
     renderGraph.AddSystem<&CameraSystem::Update>();
     renderGraph.AddSystem<&LODSystem::GraphUpdate>();
@@ -187,10 +192,12 @@ void BuildSystemGraphs(Engine& engine) {
     renderGraph.AddSystem<&LightingSystem::Update>();
     renderGraph.AddSystem<&CullingSystem::GraphUpdate>();
 
-    prePhysicsGraph.Compile();
-    fixedStepGraph.Compile();
-    updateGraph.Compile();
     renderGraph.Compile();
+}
+
+void BuildSystemGraphs(Engine& engine) {
+    BuildSimulationGraphs(engine.GetWorld(), /*includeAudio=*/true);
+    BuildRenderGraph(engine.GetRenderGraph());
 }
 
 void SeedBaselineScene(ECS::Registry& reg) {

@@ -28,6 +28,7 @@
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Core/ErrorBridge.hpp>
 #include <Engine/Engine.hpp>
+#include <Engine/COM/EntityLifecycleList.hpp>
 #include <Engine/COM/EventBusAdapter.hpp>
 #include <Engine/COM/SystemSchedulerAdapter.hpp>
 
@@ -390,28 +391,18 @@ class Engine final:
     [[nodiscard]] auto Reader() const noexcept -> const InputContext& { return std::as_const(*m_engine).Input(); }
     [[nodiscard]] auto Inputs() const noexcept -> InputContext& { return m_engine->Input(); }
 
-    struct EntityCleanupEntry {
-        uint64_t              token;
-        EntityCleanupCallback callback;
-        void*                 userdata;
-    };
-    struct EntityCleanupListeners {
-        std::vector<EntityCleanupEntry> entries;
-        uint64_t                        nextToken = 1;
-    };
-
     uint64_t m_nextCreatedMaterialId = 1;
     // Declared before m_engine: members destroy in reverse order so the logger
     // outlives every teardown log line.
-    Ref<ILogger>                            m_logger;
-    std::unique_ptr<ZHLN::Engine>           m_engine;
+    Ref<ILogger>                          m_logger;
+    std::unique_ptr<ZHLN::Engine>         m_engine;
     // Declared after m_logger/m_engine and cleared explicitly at the start of
     // ~Engine() so registered services and scheduled plugin systems unwind
     // cleanly before subsystems die.
-    Ref<IServiceRegistry>                   m_services;
-    Ref<EventBusAdapter>                    m_events;
-    Ref<SystemSchedulerAdapter>             m_scheduler;
-    std::shared_ptr<EntityCleanupListeners> m_cleanupListeners;
+    Ref<IServiceRegistry>                 m_services;
+    Ref<EventBusAdapter>                  m_events;
+    Ref<SystemSchedulerAdapter>           m_scheduler;
+    std::shared_ptr<EntityLifecycleState> m_cleanupListeners;
 };
 
 } // namespace ZHLN::COM

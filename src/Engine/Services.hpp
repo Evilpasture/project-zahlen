@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <Zahlen/Core/Optional.hpp>
 #include <Zahlen/ECS/Entity.hpp>
 #include <ECS/ExtensionServices.hpp>
 #include <Engine/PoseUploads.hpp>
@@ -27,13 +28,13 @@ class EventBus;
 } // namespace ECS
 
 struct SimServices {
-    PhysicsContext&         physics;
-    AudioContext&           audio;
-    InputContext&           input;
-    ArticulationContext&    articulation;
-    ECS::EventBus&          events;
-    ECS::ExtensionServices& extensions;
-    PoseUploadQueue&        poseUploads;
+    PhysicsContext&               physics;
+    ZHLN::Optional<AudioContext&> audio {};
+    ZHLN::Optional<InputContext&> input {};
+    ArticulationContext&          articulation;
+    ECS::EventBus&                events;
+    ECS::ExtensionServices&       extensions;
+    PoseUploadQueue&              poseUploads;
 };
 
 struct RenderServices {

@@ -2,10 +2,35 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "TestsFramework.hpp"
 #include <Benchmark/Benchmark.hpp>
+#include <Zahlen/COM/IEntityLifecycle.hpp>
+#include <Zahlen/COM/IEventBus.hpp>
+#include <Zahlen/COM/ILogger.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
+#include <Zahlen/COM/ISystemScheduler.hpp>
 #include <Zahlen/COM/LogicWorldFactory.hpp>
 #include <Zahlen/Engine/Components.hpp>
+#include <Zahlen/Math/Matrix.hpp>
+#include <array>
 #include <cmath>
+#include <cstdint>
 #include <limits>
+#include <vector>
+
+namespace ZHLN::TestLogicWorldSupport {
+
+struct PingEvent {
+    uint32_t value = 0;
+};
+
+struct PongEvent {
+    uint32_t value = 0;
+};
+
+static_assert(ZHLN::Event<PingEvent>);
+static_assert(ZHLN::Event<PongEvent>);
+
+} // namespace ZHLN::TestLogicWorldSupport
+
 namespace {
 using namespace ZHLN;
 using Test::ExpectEq;
@@ -189,6 +214,217 @@ struct LogicWorldSuite {
             ExpectEq(benchmark.GetMetrics().entityCount, size_t(959)); // floor occupies one of 960 available slots
             benchmark.Step(1.f / 60);
             ExpectEq(benchmark.GetMetrics().totalTicks, uint64_t(1));
+            return {};
+        }
+
+        std::expected<void, ZHLN::Test::TestFailure> capabilities_stages_events_services_and_cleanup_callbacks() {
+            using TestLogicWorldSupport::PingEvent;
+            using TestLogicWorldSupport::PongEvent;
+
+            struct Trace {
+                std::vector<uint8_t> order;
+                uint32_t             fixedCount        = 0;
+                uint32_t             seenPing          = 0;
+                bool                 actionsAlwaysNull = true;
+                bool                 audioAlwaysNull   = true;
+                bool                 contextComplete   = true;
+                uint32_t             resetCount        = 0;
+                uint32_t             destroyCount      = 0;
+            } trace {};
+            struct CleanupLog {
+                std::vector<Entity> retired;
+                uint32_t            clearAllCount = 0;
+            } cleanup {};
+
+            auto made = CreateLogicWorld();
+            if (!ExpectTrue(made.has_value()))
+                return {};
+            auto& world     = **made;
+            auto* entities  = world.Entities();
+            auto* lifecycle = world.EntityLifecycle();
+            auto* services  = world.Services();
+            auto* scheduler = world.Scheduler();
+            auto* events    = world.Events();
+            auto* logger    = world.Borrow<ILogger>();
+            if (!ExpectTrue(entities != nullptr && lifecycle != nullptr && services != nullptr &&
+                            scheduler != nullptr && events != nullptr && logger != nullptr)) {
+                return {};
+            }
+
+            // QueryInterface / Ref::cast resolves the added capabilities.
+            ExpectTrue(made->cast<IEntityLifecycle>().Get() != nullptr);
+            ExpectTrue(made->cast<IServiceRegistry>().Get() != nullptr);
+            ExpectTrue(made->cast<IEventBus>().Get() != nullptr);
+            auto retainedScheduler = made->cast<ISystemScheduler>();
+            ExpectTrue(retainedScheduler.Get() != nullptr);
+
+            // Service registry registration, query, and owner teardown.
+            const uint8_t serviceOwner = 0;
+            const auto    regService   = services->Register<ILogger>(logger, &serviceOwner);
+            ExpectTrue(regService.HasValue());
+            ExpectTrue(services->Has<ILogger>());
+            ExpectTrue(services->Query<ILogger>().Get() == logger);
+            services->UnregisterOwner(&serviceOwner);
+            ExpectTrue(!services->Has<ILogger>());
+
+            // Render stage is unavailable on standalone LogicWorld; Update cannot request simulation.
+            const auto noop = +[](const System::RunContext*, void*) noexcept {};
+            const auto renderRes = scheduler->RegisterSystem(System::Spec {
+                .name  = "logic.render_probe",
+                .stage = System::Stage::Render,
+                .run   = noop,
+            });
+            ExpectTrue(!renderRes.HasValue());
+            if (!renderRes.HasValue()) {
+                ExpectEq(renderRes.Error(), System::Error::UnsupportedStage);
+            }
+            ExpectEq(scheduler->SystemCount(System::Stage::Render), uint32_t(0));
+
+            const auto badSimRes = scheduler->RegisterSystem(System::Spec {
+                .name           = "logic.update_sim_probe",
+                .stage          = System::Stage::Update,
+                .run            = noop,
+                .usesSimulation = true,
+            });
+            ExpectTrue(!badSimRes.HasValue());
+            if (!badSimRes.HasValue()) {
+                ExpectEq(badSimRes.Error(), System::Error::InvalidArgument);
+            }
+
+            // PrePhysics -> FixedStep (with simulation) -> Update ordering + event bus.
+            static constexpr std::array<System::EventAccess, 2> kPreEvents = {
+                System::ReadEvent<PingEvent>(),
+                System::WriteEvent<PongEvent>(),
+            };
+            const uint8_t sysOwner = 0;
+            const auto    preTok   = scheduler->RegisterSystem(System::Spec {
+                .name          = "logic.pre",
+                .stage         = System::Stage::PrePhysics,
+                .eventAccesses = COM::Span<const System::EventAccess>(kPreEvents.data(), kPreEvents.size()),
+                .run           = +[](const System::RunContext* ctx, void* raw) noexcept {
+                    auto* t = static_cast<Trace*>(raw);
+                    t->order.push_back(1);
+                    t->actionsAlwaysNull &= (ctx->actions == nullptr);
+                    t->audioAlwaysNull &= (ctx->audio == nullptr);
+                    t->contextComplete &= (ctx->logger != nullptr && ctx->services != nullptr && ctx->events != nullptr);
+                    if (const auto pings = ctx->events->Read<PingEvent>(); pings.HasValue()) {
+                        for (size_t i = 0; i < pings.Value().size; ++i) {
+                            t->seenPing += pings.Value()[i].value;
+                        }
+                    }
+                    (void)ctx->events->Publish(PongEvent {.value = 11});
+                },
+                .userdata = &trace,
+                .reset    = +[](void* raw) noexcept { ++static_cast<Trace*>(raw)->resetCount; },
+                .destroy  = +[](void* raw) noexcept { ++static_cast<Trace*>(raw)->destroyCount; },
+                .ownerTag = COM::OwnerTag(&sysOwner),
+            });
+            const auto fixedTok = scheduler->RegisterSystem(System::Spec {
+                .name           = "logic.fixed",
+                .stage          = System::Stage::FixedStep,
+                .run            = +[](const System::RunContext* ctx, void* raw) noexcept {
+                    auto* t = static_cast<Trace*>(raw);
+                    t->order.push_back(2);
+                    ++t->fixedCount;
+                    t->actionsAlwaysNull &= (ctx->actions == nullptr);
+                    t->audioAlwaysNull &= (ctx->audio == nullptr);
+                    t->contextComplete &= (ctx->simulation != nullptr);
+                },
+                .userdata       = &trace,
+                .usesSimulation = true,
+                .ownerTag       = COM::OwnerTag(&sysOwner),
+            });
+            const auto updateTok = scheduler->RegisterSystem(System::Spec {
+                .name  = "logic.update",
+                .stage = System::Stage::Update,
+                .run   = +[](const System::RunContext* ctx, void* raw) noexcept {
+                    auto* t = static_cast<Trace*>(raw);
+                    t->order.push_back(3);
+                    t->actionsAlwaysNull &= (ctx->actions == nullptr);
+                    t->audioAlwaysNull &= (ctx->audio == nullptr);
+                    t->contextComplete &= (ctx->commands != nullptr);
+                },
+                .userdata          = &trace,
+                .usesCommandBuffer = true,
+                .ownerTag          = COM::OwnerTag(&sysOwner),
+            });
+            if (!ExpectTrue(preTok.HasValue() && fixedTok.HasValue() && updateTok.HasValue())) {
+                return {};
+            }
+
+            ExpectTrue(events->Publish(PingEvent {.value = 7}).HasValue());
+            const std::array<Mat4x4, 1> pose {Mat4x4::Identity()};
+            world.Simulation()->QueueKinematicPose(0, COM::Span<const Mat4x4>(pose.data(), pose.size()));
+
+            ExpectTrue(world.Advance(2.0f / 60.0f).HasValue());
+            ExpectEq(trace.fixedCount, uint32_t(2));
+            ExpectEq(trace.seenPing, uint32_t(7));
+            ExpectTrue(trace.actionsAlwaysNull && trace.audioAlwaysNull && trace.contextComplete);
+            ExpectEq(trace.order.size(), size_t(4));
+            if (trace.order.size() == 4) {
+                ExpectEq(trace.order[0], uint8_t(1));
+                ExpectEq(trace.order[1], uint8_t(2));
+                ExpectEq(trace.order[2], uint8_t(2));
+                ExpectEq(trace.order[3], uint8_t(3));
+            }
+            events->SwapBuffers();
+            const auto pongs = events->Read<PongEvent>();
+            ExpectTrue(pongs.HasValue() && pongs.Value().size == size_t(1));
+            if (pongs.HasValue() && pongs.Value().size == 1) {
+                ExpectEq(pongs.Value()[0].value, uint32_t(11));
+            }
+
+            // IEntityLifecycle callbacks & built-in TickLifespans retirement.
+            ExpectTrue(!lifecycle->AddCleanupCallback(nullptr, nullptr).HasValue());
+            const auto cbTok = lifecycle->AddCleanupCallback(
+                +[](void* raw, COM::Span<const Entity> pending, bool clearAll) noexcept {
+                    auto* log = static_cast<CleanupLog*>(raw);
+                    if (clearAll) {
+                        ++log->clearAllCount;
+                    } else {
+                        for (size_t i = 0; i < pending.size; ++i) {
+                            log->retired.push_back(pending[i]);
+                        }
+                    }
+                },
+                &cleanup
+            );
+            if (!ExpectTrue(cbTok.HasValue())) {
+                return {};
+            }
+
+            const Entity ephemeral = entities->CreateEntity();
+            ExpectTrue(entities->Attach(ephemeral, Components::LifespanComponent {.remaining = 0.01f, .total = 0.01f}) != nullptr);
+            ExpectTrue(world.Advance(1.0f / 60.0f).HasValue());
+            ExpectTrue(!entities->IsAlive(ephemeral));
+            ExpectEq(cleanup.retired.size(), size_t(1));
+            if (!cleanup.retired.empty()) {
+                ExpectTrue(cleanup.retired[0] == ephemeral);
+            }
+
+            // Clear notifies with clearAll=true, resets system state, and resets the fixed accumulator.
+            trace.fixedCount = 0;
+            ExpectTrue(world.Advance(0.5f / 60.0f).HasValue());
+            ExpectEq(trace.fixedCount, uint32_t(0));
+            world.Clear();
+            ExpectEq(cleanup.clearAllCount, uint32_t(1));
+            ExpectEq(trace.resetCount, uint32_t(1));
+            ExpectTrue(world.Advance(0.5f / 60.0f).HasValue());
+            ExpectEq(trace.fixedCount, uint32_t(0));
+
+            lifecycle->RemoveCleanupCallback(cbTok.Value());
+            world.Clear();
+            ExpectEq(cleanup.clearAllCount, uint32_t(1));
+
+            // Surviving Ref<ISystemScheduler> detaches cleanly when LogicWorld is destroyed.
+            *made = {};
+            ExpectEq(trace.destroyCount, uint32_t(1));
+            ExpectEq(retainedScheduler->SystemCount(System::Stage::Update), uint32_t(0));
+            ExpectTrue(!retainedScheduler->RegisterSystem(System::Spec {
+                .name  = "logic.after_detach",
+                .stage = System::Stage::Update,
+                .run   = noop,
+            }).HasValue());
             return {};
         }
     };

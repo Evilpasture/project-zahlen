@@ -13,5 +13,6 @@ namespace ZHLN {
 // ECB playback marks just the root. Expansion is batched before scene cleanup.
 void MarkPendingDestroy(ECS::Registry& registry, Entity root);
 void ExpandPendingDestroy(ECS::Registry& registry);
+void DespawnEntity(ECS::Registry& registry, Entity entity);
 
 }

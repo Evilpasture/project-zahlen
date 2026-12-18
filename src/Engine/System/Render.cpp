@@ -417,7 +417,7 @@ Renderer::FrameOutcome<FrameSkipped>
 
     sceneData.dt = dt;
     SubmitParticleEmitters(query.Project<ParticleSubmitQuery>(), mainCam, sceneData);
-    RenderDebug(engine, engine.CullingStatsSnapshot(), engine.GetWorld().FrozenViewProj(), physicsDrawMode);
+    RenderDebug(engine, engine.CullingStatsSnapshot(), engine.FrozenViewProj(), physicsDrawMode);
 
     auto begin_res = rc.BeginFrame();
     if (!begin_res) {
@@ -429,7 +429,7 @@ Renderer::FrameOutcome<FrameSkipped>
     Renderer::FrameScope gpuFrame = std::move(**begin_res);
 
     if (auto cComp = query.Get<Components::CameraComponent>(cameraEntity)) {
-        const auto* frame = engine.GetWorld().CameraHistoryView().Find(cameraEntity);
+        const auto* frame = engine.CameraHistoryView().Find(cameraEntity);
         vp                = frame != nullptr ? frame->viewProj : cComp->GetProjectionMatrix(rc.GetViewportAspect()) * cComp->GetViewMatrix();
         unjitteredVp      = vp;
         prevUnjitteredVp  = frame != nullptr ? frame->prevViewProj : vp;
@@ -520,7 +520,7 @@ Renderer::FrameOutcome<FrameSkipped>
         return {};
     }
     const FrameTarget attachment = **target;
-    const auto        sceneView  = MakeViewFor(query.Project<ViewCameraQuery>(), mainCam, rc, engine.GetWorld().CameraHistoryView(), engine.GetCurrentFrame(), cameraEntity, attachment, viewport);
+    const auto        sceneView  = MakeViewFor(query.Project<ViewCameraQuery>(), mainCam, rc, engine.CameraHistoryView(), engine.GetCurrentFrame(), cameraEntity, attachment, viewport);
     if (!sceneView) {
         return std::unexpected(RenderSystemError::NoMainCamera);
     }

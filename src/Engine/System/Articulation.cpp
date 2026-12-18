@@ -12,7 +12,6 @@
 #include <Zahlen/Engine/Components.hpp>
 #include <Engine/SceneResources.hpp>
 #include <Zahlen/Math/Transform.hpp>
-#include <Render/Render.hpp>
 #include <Zahlen/Render/SkeletalAnimation.hpp>
 #include <ECS/ECS.hpp>
 #include <ECS/EntityCommandBuffer.hpp>

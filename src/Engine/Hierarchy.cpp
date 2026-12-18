@@ -53,13 +53,16 @@ void ExpandPendingDestroy(ECS::Registry& registry) {
     }
 }
 
-void DespawnEntity(Engine& engine, Entity entity) {
-    auto& registry = engine.Registry();
+void DespawnEntity(ECS::Registry& registry, Entity entity) {
     if (!registry.IsAlive(entity)) {
         return;
     }
     MarkPendingDestroy(registry, entity);
     ExpandPendingDestroy(registry);
+}
+
+void DespawnEntity(Engine& engine, Entity entity) {
+    DespawnEntity(engine.Registry(), entity);
 }
 
 } // namespace ZHLN

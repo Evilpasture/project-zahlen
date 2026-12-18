@@ -7,16 +7,24 @@
 #include <Zahlen/Config.hpp>
 #include <Zahlen/Core/COM/Contract.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
+#include <concepts>
 #include <cstdint>
 #include <type_traits>
 namespace ZHLN {
+
+struct IEntityLifecycle;
+struct IEventBus;
+struct IServiceRegistry;
+struct ISystemScheduler;
 
 struct LogicWorldInfo {
     PhysicsConfig physics {};
     uint32_t      activePhysicsBodies = 0;
 };
 static_assert(std::is_standard_layout_v<LogicWorldInfo> && std::is_trivially_copyable_v<LogicWorldInfo>);
-// A renderer/window/audio-free engine-owned runtime. Capabilities are borrowed
+// A renderer/window/audio-free engine-owned simulation runtime. Capabilities
+// (IEntities, IEntityLifecycle, ISimulation, IEventBus, IServiceRegistry,
+// ISystemScheduler for PrePhysics/FixedStep/Update, and ILogger) are borrowed
 // from this reference-counted owner via contract-checked Borrow, or
 // Query/Ref::As may retain them separately. One host thread drives it. No
 // registry, World or Jolt object crosses COM.
@@ -41,9 +49,32 @@ struct ILogicWorld: COM::IObject {
     [[nodiscard]] auto Simulation() noexcept -> ISimulation* {
         return Borrow<ISimulation>();
     }
+    template <typename L = IEntityLifecycle>
+        requires std::same_as<L, IEntityLifecycle>
+    [[nodiscard]] auto EntityLifecycle() noexcept -> L* {
+        return Borrow<L>();
+    }
+    template <typename R = IServiceRegistry>
+        requires std::same_as<R, IServiceRegistry>
+    [[nodiscard]] auto Services() noexcept -> R* {
+        return Borrow<R>();
+    }
+    template <typename S = ISystemScheduler>
+        requires std::same_as<S, ISystemScheduler>
+    [[nodiscard]] auto Scheduler() noexcept -> S* {
+        return Borrow<S>();
+    }
+    template <typename E = IEventBus>
+        requires std::same_as<E, IEventBus>
+    [[nodiscard]] auto Events() noexcept -> E* {
+        return Borrow<E>();
+    }
     [[nodiscard]] virtual LogicWorldInfo   GetInfo() const noexcept = 0;
-    // Flush deferred hierarchy destruction, step physics once. No fixed clock,
-    // ECS transform sync, graphics, event polling or input evaluation is hidden.
+    // Advance the simulation by `dt` (> 0, finite): swap event buffers, run
+    // PrePhysics, fixed-step physics (with character motor, impulse commit,
+    // FixedStep graph, and Jolt substep), UpdateGraph (interpolation,
+    // articulation, transforms, lifespans, and registered Update systems),
+    // main ECB playback, SceneCleanup, and transform history update.
     virtual COM::Result<void> Advance(float dt) noexcept = 0;
     virtual void         Flush() noexcept           = 0;
     virtual void         Clear() noexcept           = 0;

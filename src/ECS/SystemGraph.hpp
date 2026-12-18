@@ -261,6 +261,9 @@ struct ParameterResolver<Param> {
     static auto Resolve(CarrierType& carrier) noexcept -> Param {
         if constexpr (Reflect::BundleProvides<Clean, typename CarrierType::Services>()) {
             return *Reflect::FindService<Clean>(carrier.services);
+        } else if constexpr (Reflect::BundleProvides<ZHLN::Optional<Clean&>, typename CarrierType::Services>()) {
+            auto* slot = Reflect::FindService<ZHLN::Optional<Clean&>>(carrier.services);
+            return (slot != nullptr && slot->has_value()) ? Param(**slot) : Param(std::nullopt);
         } else if constexpr (!IsWithheld<Clean> && Reflect::BundleProvides<ExtensionServices, typename CarrierType::Services>()) {
             auto* extensions = Reflect::FindService<ExtensionServices>(carrier.services);
             if constexpr (std::is_const_v<Value>) {

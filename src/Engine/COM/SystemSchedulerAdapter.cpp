@@ -8,9 +8,9 @@
 #include <ECS/EntityCommandBuffer.hpp>
 #include <ECS/SystemAccess.hpp>
 #include <ECS/SystemGraph.hpp>
-#include <Engine/Engine.hpp>
-#include <Engine/Services.hpp>
 #include <Engine/Frame.hpp>
+#include <Engine/Services.hpp>
+#include <Engine/World.hpp>
 
 #include <cstdint>
 #include <memory>
@@ -52,12 +52,14 @@ namespace {
     }
 }
 
-[[nodiscard]] auto GraphFor(ZHLN::Engine& engine, System::Stage stage) noexcept -> ECS::SystemGraphCore* {
+[[nodiscard]] auto GraphFor(
+    ZHLN::World& world, SystemSchedulerAdapter::RenderGraphPtr renderGraph, System::Stage stage
+) noexcept -> ECS::SystemGraphCore* {
     switch (stage) {
-        case System::Stage::PrePhysics: return &engine.GetPrePhysicsGraph();
-        case System::Stage::FixedStep: return &engine.GetFixedStepGraph();
-        case System::Stage::Update: return &engine.GetUpdateGraph();
-        case System::Stage::Render: return &engine.GetRenderGraph();
+        case System::Stage::PrePhysics: return &world.GetPrePhysicsGraph();
+        case System::Stage::FixedStep:  return &world.GetFixedStepGraph();
+        case System::Stage::Update:     return &world.GetUpdateGraph();
+        case System::Stage::Render:     return renderGraph;
     }
     return nullptr;
 }
@@ -222,12 +224,15 @@ struct SystemSchedulerAdapter::ScheduledNode {
     }
 };
 
-SystemSchedulerAdapter::SystemSchedulerAdapter(ZHLN::Engine* engine, Ref<EventBusAdapter> events) noexcept
-    : _engine(engine)
+SystemSchedulerAdapter::SystemSchedulerAdapter(
+    ZHLN::World* world, RenderGraphPtr renderGraph, Ref<EventBusAdapter> events
+) noexcept
+    : _world(world)
+    , _renderGraph(renderGraph)
     , _events(std::move(events)) {}
 
 SystemSchedulerAdapter::~SystemSchedulerAdapter() noexcept {
-    DetachEngine();
+    Detach();
 }
 
 void SystemSchedulerAdapter::SetRunContextServices(
@@ -250,15 +255,18 @@ void SystemSchedulerAdapter::SetRunContextServices(
     _mutex.unlock();
 }
 
-void SystemSchedulerAdapter::DetachEngine() noexcept {
+void SystemSchedulerAdapter::Detach() noexcept {
     std::vector<std::unique_ptr<ScheduledNode>> released;
     _mutex.lock();
-    if (_engine != nullptr) {
-        _engine->GetPrePhysicsGraph().ClearDynamicSystems();
-        _engine->GetFixedStepGraph().ClearDynamicSystems();
-        _engine->GetUpdateGraph().ClearDynamicSystems();
-        _engine->GetRenderGraph().ClearDynamicSystems();
-        _engine = nullptr;
+    if (_world != nullptr) {
+        _world->GetPrePhysicsGraph().ClearDynamicSystems();
+        _world->GetFixedStepGraph().ClearDynamicSystems();
+        _world->GetUpdateGraph().ClearDynamicSystems();
+        _world = nullptr;
+    }
+    if (_renderGraph != nullptr) {
+        _renderGraph->ClearDynamicSystems();
+        _renderGraph = nullptr;
     }
     released = std::move(_nodes);
     _events  = {};
@@ -355,12 +363,12 @@ Result<uint64_t, System::Error> SystemSchedulerAdapter::RegisterSystem(const Cha
     }
 
     _mutex.lock();
-    if (_engine == nullptr) {
+    if (_world == nullptr) {
         _mutex.unlock();
         return System::Error::InvalidArgument;
     }
 
-    ECS::SystemGraphCore* graphPtr = GraphFor(*_engine, desc.stage);
+    ECS::SystemGraphCore* graphPtr = GraphFor(*_world, _renderGraph, desc.stage);
     if (graphPtr == nullptr) {
         _mutex.unlock();
         return System::Error::UnsupportedStage;
@@ -394,7 +402,7 @@ Result<uint64_t, System::Error> SystemSchedulerAdapter::RegisterSystem(const Cha
         node->cmdAdapter = Ref<NodeCommandBufferAdapter>::Adopt(rawCmd);
     }
 
-    ECS::Registry&                   registry = _engine->Registry();
+    ECS::Registry&                   registry = _world->GetRegistry();
     std::vector<ECS::ResourceAccess> resourceAccesses;
     resourceAccesses.reserve(desc.accesses.size + desc.eventAccesses.size);
     node->accesses.reserve(desc.accesses.size);
@@ -491,13 +499,13 @@ void SystemSchedulerAdapter::UnregisterSystem(uint64_t token) noexcept {
     }
     std::unique_ptr<ScheduledNode> removed;
     _mutex.lock();
-    if (_engine == nullptr) {
+    if (_world == nullptr) {
         _mutex.unlock();
         return;
     }
     for (auto it = _nodes.begin(); it != _nodes.end(); ++it) {
         if ((*it)->token == token) {
-            ECS::SystemGraphCore* graph = GraphFor(*_engine, (*it)->stage);
+            ECS::SystemGraphCore* graph = GraphFor(*_world, _renderGraph, (*it)->stage);
             if (graph == nullptr || !graph->RemoveDynamicSystem(token)) {
                 _mutex.unlock();
                 return;
@@ -517,7 +525,7 @@ void SystemSchedulerAdapter::UnregisterSystemsByOwner(uint64_t ownerTag) noexcep
     }
     std::vector<std::unique_ptr<ScheduledNode>> removed;
     _mutex.lock();
-    if (_engine == nullptr) {
+    if (_world == nullptr) {
         _mutex.unlock();
         return;
     }
@@ -526,7 +534,7 @@ void SystemSchedulerAdapter::UnregisterSystemsByOwner(uint64_t ownerTag) noexcep
         if (node->ownerTag != ownerTag) {
             continue;
         }
-        ECS::SystemGraphCore* graph = GraphFor(*_engine, node->stage);
+        ECS::SystemGraphCore* graph = GraphFor(*_world, _renderGraph, node->stage);
         if (graph != nullptr) {
             (void)graph->RemoveDynamicSystem(node->token);
         }
@@ -542,13 +550,13 @@ bool SystemSchedulerAdapter::SetSystemEnabled(uint64_t token, bool enabled) noex
         return false;
     }
     _mutex.lock();
-    if (_engine == nullptr) {
+    if (_world == nullptr) {
         _mutex.unlock();
         return false;
     }
     for (const auto& node: _nodes) {
         if (node->token == token) {
-            ECS::SystemGraphCore* graph = GraphFor(*_engine, node->stage);
+            ECS::SystemGraphCore* graph = GraphFor(*_world, _renderGraph, node->stage);
             const bool ok = graph != nullptr && graph->SetDynamicSystemEnabled(token, enabled);
             _mutex.unlock();
             return ok;
@@ -564,11 +572,11 @@ bool SystemSchedulerAdapter::HasSystem(System::Stage stage, StringView name) con
         return false;
     }
     _mutex.lock();
-    if (_engine == nullptr) {
+    if (_world == nullptr) {
         _mutex.unlock();
         return false;
     }
-    const ECS::SystemGraphCore* graph = GraphFor(*_engine, stage);
+    const ECS::SystemGraphCore* graph = GraphFor(*_world, _renderGraph, stage);
     const bool found = graph != nullptr && graph->HasSystem(sv);
     _mutex.unlock();
     return found;
@@ -576,18 +584,20 @@ bool SystemSchedulerAdapter::HasSystem(System::Stage stage, StringView name) con
 
 uint32_t SystemSchedulerAdapter::SystemCount(System::Stage stage) const noexcept {
     _mutex.lock();
-    if (_engine == nullptr) {
+    if (_world == nullptr) {
         _mutex.unlock();
         return 0;
     }
-    const ECS::SystemGraphCore* graph = GraphFor(*_engine, stage);
+    const ECS::SystemGraphCore* graph = GraphFor(*_world, _renderGraph, stage);
     const uint32_t count = graph != nullptr ? static_cast<uint32_t>(graph->GetSystemCount()) : 0;
     _mutex.unlock();
     return count;
 }
 
-Ref<SystemSchedulerAdapter> CreateSystemSchedulerAdapter(ZHLN::Engine* engine, Ref<EventBusAdapter> events) noexcept {
-    auto* raw = new (std::nothrow) SystemSchedulerAdapter(engine, std::move(events));
+Ref<SystemSchedulerAdapter> CreateSystemSchedulerAdapter(
+    ZHLN::World* world, SystemSchedulerAdapter::RenderGraphPtr renderGraph, Ref<EventBusAdapter> events
+) noexcept {
+    auto* raw = new (std::nothrow) SystemSchedulerAdapter(world, renderGraph, std::move(events));
     return raw != nullptr ? Ref<SystemSchedulerAdapter>::Adopt(raw) : Ref<SystemSchedulerAdapter> {};
 }
 

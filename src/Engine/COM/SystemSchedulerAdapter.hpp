@@ -14,17 +14,25 @@
 #include <vector>
 
 namespace ZHLN {
-class Engine;
+class World;
+struct RenderServices;
+namespace ECS {
+template <typename Services>
+class SystemGraph;
+}
 }
 
 namespace ZHLN::COM {
 
-// Engine-owned implementation of ISystemScheduler. Bridges COM::System::Spec
-// nodes into ZHLN::Engine's UpdateGraph (SimGraph) and RenderGraph with full
-// component/event Read/Write hazard edges and per-node borrowed ICommandBuffer.
+// Implementation of ISystemScheduler shared by COM::Engine and COM::LogicWorld.
+// Bridges COM::System::Spec nodes into a World's simulation graphs (PrePhysics,
+// FixedStep, Update) and an optional RenderGraph with full component/event
+// Read/Write hazard edges and per-node borrowed ICommandBuffer.
 class SystemSchedulerAdapter final : public Implements<SystemSchedulerAdapter, ISystemScheduler> {
   public:
-    SystemSchedulerAdapter(ZHLN::Engine* engine, Ref<EventBusAdapter> events) noexcept;
+    using RenderGraphPtr = ECS::SystemGraph<RenderServices>*;
+
+    SystemSchedulerAdapter(ZHLN::World* world, RenderGraphPtr renderGraph, Ref<EventBusAdapter> events) noexcept;
     ~SystemSchedulerAdapter() noexcept;
 
     SystemSchedulerAdapter(const SystemSchedulerAdapter&)            = delete;
@@ -40,18 +48,19 @@ class SystemSchedulerAdapter final : public Implements<SystemSchedulerAdapter, I
     [[nodiscard]] bool HasSystem(System::Stage stage, StringView name) const noexcept override;
     [[nodiscard]] uint32_t SystemCount(System::Stage stage) const noexcept override;
 
-    // Removes all dynamic plugin nodes from both engine graphs and disconnects
-    // from ZHLN::Engine. Called during COM::Engine::~Engine() while the engine
-    // is still alive so any surviving external Ref<ISystemScheduler> degrades
-    // safely to a no-op instead of dangling.
-    void DetachEngine() noexcept;
+    // Removes all dynamic plugin nodes from the attached graphs and disconnects
+    // from the World and optional RenderGraph. Called during owner teardown
+    // while the graphs are still alive so any surviving external
+    // Ref<ISystemScheduler> degrades safely to a no-op instead of dangling.
+    void Detach() noexcept;
     void SetRunContextServices(const IActionReader* actions, IAudioPost* audio, ILogger* logger, IServiceRegistry* services, ISimulation* simulation) noexcept;
 
   private:
     struct ScheduledNode;
 
     mutable Mutex                               _mutex {};
-    ZHLN::Engine*                               _engine = nullptr;
+    ZHLN::World*                                _world = nullptr;
+    RenderGraphPtr                              _renderGraph = nullptr;
     Ref<EventBusAdapter>                        _events {};
     const IActionReader*                        _actions = nullptr;
     IAudioPost*                                 _audio = nullptr;
@@ -63,7 +72,7 @@ class SystemSchedulerAdapter final : public Implements<SystemSchedulerAdapter, I
 };
 
 [[nodiscard]] Ref<SystemSchedulerAdapter> CreateSystemSchedulerAdapter(
-    ZHLN::Engine* engine, Ref<EventBusAdapter> events
+    ZHLN::World* world, SystemSchedulerAdapter::RenderGraphPtr renderGraph, Ref<EventBusAdapter> events
 ) noexcept;
 
 } // namespace ZHLN::COM

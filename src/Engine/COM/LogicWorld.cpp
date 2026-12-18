@@ -2,13 +2,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <Engine/Hierarchy.hpp>
 #include <Zahlen/Engine/ComponentWalk.hpp>
+#include <Zahlen/COM/IEntityLifecycle.hpp>
+#include <Zahlen/COM/IEventBus.hpp>
+#include <Zahlen/COM/IServiceRegistry.hpp>
+#include <Zahlen/COM/ISystemScheduler.hpp>
 #include <Zahlen/COM/LogicWorldFactory.hpp>
 #include <Zahlen/Core/COM/Reflect.hpp>
 #include <Zahlen/Core/Reflection/Class.hpp>
 #include <Zahlen/Engine/SceneResources.hpp>
 #include <Zahlen/Engine/Components.hpp>
+#include <Zahlen/Math/Matrix.hpp>
+#include "EntityLifecycleList.hpp"
+#include "EventBusAdapter.hpp"
 #include "LogBridge.hpp"
+#include "ServiceRegistry.hpp"
 #include "SimulationTriggerBridge.hpp"
+#include "SystemSchedulerAdapter.hpp"
 #include <ECS/ECS.hpp>
 #include <Engine/PublishedComponents.hpp>
 #include <Engine/SceneResources.hpp>
@@ -17,8 +26,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <memory>
 #include <new>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <Core/ErrorBridge.hpp>
@@ -44,7 +55,7 @@ inline constexpr bool kRenderOnlyComponent =
     std::is_same_v<T, Components::VolumetricFogComponent> ||
     std::is_same_v<T, Components::VolumetricVolumeComponent>;
 
-void PublishLogicComponents(PhysicsContext& physics, ECS::Registry& registry) {
+void PublishLogicComponents(World& world, ECS::Registry& registry) {
     ForEachComponent([&]<typename T>() {
         if constexpr (kRenderOnlyComponent<T>) {
             registry.ReserveTypedSlot<T>();
@@ -58,7 +69,7 @@ void PublishLogicComponents(PhysicsContext& physics, ECS::Registry& registry) {
         Components::KinematicBodyComponent,
         Components::DynamicBodyComponent,
         Components::CharacterBodyComponent,
-        Components::RagdollComponent>(registry, physics);
+        Components::RagdollComponent>(registry, world);
 }
 
 // Parses one shape node of a creation chain into `built`, applying the
@@ -202,10 +213,22 @@ template <typename NodeT>
 }
 
 } // namespace
-class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, ISimulation> {
+class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IEntityLifecycle, ISimulation> {
   public:
-    LogicWorld(std::unique_ptr<World> world, PhysicsConfig config, Ref<ILogger> logger)
-        : m_world(std::move(world)), m_config(config), m_logger(std::move(logger)) {
+    LogicWorld(
+        std::unique_ptr<World>      world,
+        PhysicsConfig               config,
+        Ref<ILogger>                logger,
+        Ref<IServiceRegistry>       services,
+        Ref<EventBusAdapter>        events,
+        Ref<SystemSchedulerAdapter> scheduler
+    ) noexcept
+        : m_logger(std::move(logger))
+        , m_world(std::move(world))
+        , m_config(config)
+        , m_services(std::move(services))
+        , m_events(std::move(events))
+        , m_scheduler(std::move(scheduler)) {
         // Standalone worlds (no engine around them) contribute their hub as
         // the ambient sink. Spawned inside a running engine the sink is
         // already the engine's -- installing ours would silently divert
@@ -216,11 +239,35 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
             ZHLN::SetLogSink(ZHLN::LogBridge::ToSink(m_logger.Get()));
             m_installedSink = true;
         }
-        PublishLogicComponents(Sim(), Registry());
+        PublishLogicComponents(*m_world, Registry());
+    }
+    [[nodiscard]] void* QueryInterface(InterfaceID id) noexcept override {
+        if (id == InterfaceIdOf<IServiceRegistry>() && m_services) {
+            m_services->AddRef();
+            return m_services.Get();
+        }
+        if (id == InterfaceIdOf<IEventBus>() && m_events) {
+            m_events->AddRef();
+            return static_cast<IEventBus*>(m_events.Get());
+        }
+        if (id == InterfaceIdOf<ISystemScheduler>() && m_scheduler) {
+            m_scheduler->AddRef();
+            return static_cast<ISystemScheduler*>(m_scheduler.Get());
+        }
+        return Implements::QueryInterface(id);
     }
     [[nodiscard]] void* Borrow(InterfaceID id, uint64_t contractHash) noexcept override {
         if (id == InterfaceIdOf<ILogger>() && contractHash == ContractHashOf<ILogger>()) {
             return m_logger.Get();
+        }
+        if (id == InterfaceIdOf<IServiceRegistry>() && contractHash == ContractHashOf<IServiceRegistry>()) {
+            return m_services.Get();
+        }
+        if (id == InterfaceIdOf<IEventBus>() && contractHash == ContractHashOf<IEventBus>()) {
+            return static_cast<IEventBus*>(m_events.Get());
+        }
+        if (id == InterfaceIdOf<ISystemScheduler>() && contractHash == ContractHashOf<ISystemScheduler>()) {
+            return static_cast<ISystemScheduler*>(m_scheduler.Get());
         }
         return this->BorrowDispatch(id, contractHash);
     }
@@ -231,48 +278,30 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
         };
     }
     Result<void> Advance(float dt) noexcept override {
-        if (!std::isfinite(dt) || dt <= 0)
+        if (!std::isfinite(dt) || dt <= 0.0f)
             return Error::InvalidArgument;
-        Flush();
-        Sim().ClearContactEvents();
-        Sim().Step(dt);
+        m_world->Advance(dt);
         return Success;
     }
     void Flush() noexcept override {
-        auto& r = Registry();
-        ExpandPendingDestroy(r);
-        auto                pending = r.GetEntitiesWith<Components::PendingDestroy>();
-        std::vector<Entity> dead(pending.begin(), pending.end());
-        for (auto e: dead) {
-            ReleasePhysics(e);
-            r.Destroy(e);
-        }
+        m_world->ProcessPendingDestroy();
     }
     void Clear() noexcept override {
-        auto&                        r = Registry();
-        std::vector<Physics::BodyID> bodies;
-        for (auto& p: r.GetRawArray<Components::StaticBodyComponent>())
-            bodies.push_back(std::exchange(p.bodyID, Physics::StaticBodyID {}));
-        for (auto& p: r.GetRawArray<Components::SensorComponent>())
-            bodies.push_back(std::exchange(p.bodyID, Physics::BodyID {}));
-        for (auto& p: r.GetRawArray<Components::KinematicBodyComponent>())
-            bodies.push_back(std::exchange(p.bodyID, Physics::KinematicBodyID {}));
-        for (auto& p: r.GetRawArray<Components::DynamicBodyComponent>())
-            bodies.push_back(std::exchange(p.bodyID, Physics::DynamicBodyID {}));
-        for (auto& p: r.GetRawArray<Components::CharacterBodyComponent>())
-            bodies.push_back(std::exchange(p.bodyID, Physics::CharacterID {}));
-        if (!bodies.empty()) {
-            Sim().DestroyBodies(bodies);
-        }
-        Sim().ClearContactEvents();
-        r.Clear();
+        m_world->ClearScene();
     }
+    // --- IEntityLifecycle ---
+    Result<uint64_t> AddCleanupCallback(EntityCleanupCallback callback, void* userdata) noexcept override {
+        return AddEntityCleanupCallback(*m_world, m_cleanupListeners, callback, userdata);
+    }
+    void RemoveCleanupCallback(uint64_t token) noexcept override {
+        RemoveEntityCleanupCallback(m_cleanupListeners, token);
+    }
+    // --- IEntities ---
     Entity CreateEntity() noexcept override {
         return Registry().Create();
     }
     void Despawn(Entity e) noexcept override {
-        if (Registry().IsAlive(e))
-            MarkPendingDestroy(Registry(), e);
+        DespawnEntity(Registry(), e);
     }
     bool IsAlive(Entity e) const noexcept override {
         return Registry().IsAlive(e);
@@ -451,7 +480,11 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
     [[nodiscard]] float CharacterGroundOffset(Physics::CharacterID body) const noexcept override {
         return Sim().GetCharacterGroundOffset(body);
     }
-    void QueueKinematicPose(uint32_t, Span<const Mat4x4>) noexcept override {}
+    void QueueKinematicPose(uint32_t jointOffset, Span<const Mat4x4> modelJoints) noexcept override {
+        if (modelJoints.data != nullptr && modelJoints.size > 0) {
+            m_world->PushKinematicPose(jointOffset, std::span<const Mat4x4>(modelJoints));
+        }
+    }
 
     void DestroyBody(Physics::BodyID body) noexcept override {
         Sim().DestroyBody(body);
@@ -742,8 +775,25 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
     }
 
   private:
-    friend class Implements<LogicWorld, ILogicWorld, IEntities, ISimulation>;
+    friend class Implements<LogicWorld, ILogicWorld, IEntities, IEntityLifecycle, ISimulation>;
     ~LogicWorld() {
+        // Release registered COM services in reverse registration order, detach
+        // scheduled systems and the event bus, and drop cleanup listeners before
+        // releasing scene contents and tearing down the World.
+        if (m_services) {
+            m_services->ClearServices();
+        }
+        if (m_scheduler) {
+            m_scheduler->Detach();
+        }
+        if (m_events) {
+            m_events->DetachBus();
+        }
+        m_cleanupListeners.reset();
+        if (m_world) {
+            m_world->ReleaseSceneContents();
+            m_world.reset();
+        }
         // Restore the sink that predates this world (usually a session's
         // hub bridge or the test capture sink) before m_logger is released.
         if (m_installedSink) {
@@ -756,30 +806,16 @@ class LogicWorld final: public Implements<LogicWorld, ILogicWorld, IEntities, IS
     auto Sim() const noexcept -> PhysicsContext& {
         return m_world->GetPhysics();
     }
-    void ReleasePhysics(Entity e) noexcept {
-        auto& r   = Registry();
-        auto& sim = Sim();
-        if (auto p = r.Get<Components::StaticBodyComponent>(e)) {
-            SceneResources::Release(sim, *p);
-        }
-        if (auto p = r.Get<Components::SensorComponent>(e)) {
-            SceneResources::Release(sim, *p);
-        }
-        if (auto p = r.Get<Components::KinematicBodyComponent>(e)) {
-            SceneResources::Release(sim, *p);
-        }
-        if (auto p = r.Get<Components::DynamicBodyComponent>(e)) {
-            SceneResources::Release(sim, *p);
-        }
-        if (auto p = r.Get<Components::CharacterBodyComponent>(e)) {
-            SceneResources::Release(sim, *p);
-        }
-    }
-    std::unique_ptr<World>               m_world;
-    PhysicsConfig                        m_config;
-    Ref<ILogger>                         m_logger;
-    ZHLN::LogSink                        m_previousSink {};
-    bool                                 m_installedSink = false;
+    // Declared before m_world so the logger outlives every teardown log line.
+    Ref<ILogger>                          m_logger;
+    ZHLN::LogSink                         m_previousSink {};
+    bool                                  m_installedSink = false;
+    std::unique_ptr<World>                m_world;
+    PhysicsConfig                         m_config;
+    Ref<IServiceRegistry>                 m_services;
+    Ref<EventBusAdapter>                  m_events;
+    Ref<SystemSchedulerAdapter>           m_scheduler;
+    std::shared_ptr<EntityLifecycleState> m_cleanupListeners;
 };
 
 auto CreateLogicWorldRaw(
@@ -801,7 +837,7 @@ auto CreateLogicWorldRaw(
         return ToComError(read.Error());
     if (!physics.maxBodies || !physics.maxBodyPairs || !physics.maxContactConstraints || !physics.tempAllocatorSize)
         return Error::InvalidArgument;
-    Ref<ILogger>        logger(callerLogger);
+    Ref<ILogger> logger(callerLogger);
     // No registry is minted here. A logic world has no error model of its own:
     // failures are typed in the Result the caller gets back, and a host that
     // wants them logged passes the logger it already has.
@@ -810,12 +846,40 @@ auto CreateLogicWorldRaw(
         if (!made) return ToComError(made.error());
         logger = Ref<ILogger>(made->Get());
     }
-    auto world = World::Create(physics, false);
+    auto world = World::Create(physics, /*deferECBDestroy=*/true);
     if (!world)
         return ToComError(world.error());
-    auto* object = new (std::nothrow) LogicWorld(std::move(*world), physics, std::move(logger));
+
+    Ref<IServiceRegistry> services = CreateServiceRegistry();
+    if (!services) return Error::AllocationFailed;
+
+    Ref<EventBusAdapter> events = CreateEventBusAdapter(&(*world)->GetEventBus());
+    if (!events) return Error::AllocationFailed;
+
+    Ref<SystemSchedulerAdapter> scheduler = CreateSystemSchedulerAdapter(world->get(), nullptr, events);
+    if (!scheduler) return Error::AllocationFailed;
+
+    ILogger*                    loggerView       = logger.Get();
+    IServiceRegistry*           servicesView     = services.Get();
+    Ref<SystemSchedulerAdapter> schedulerContext = scheduler;
+
+    auto* object = new (std::nothrow) LogicWorld(
+        std::move(*world),
+        physics,
+        std::move(logger),
+        std::move(services),
+        std::move(events),
+        std::move(scheduler)
+    );
     if (!object)
         return Error::AllocationFailed;
+    schedulerContext->SetRunContextServices(
+        nullptr,
+        nullptr,
+        loggerView,
+        servicesView,
+        static_cast<ISimulation*>(object)
+    );
     return static_cast<ILogicWorld*>(object);
 }
 } // namespace ZHLN::COM

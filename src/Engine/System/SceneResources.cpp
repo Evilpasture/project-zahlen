@@ -49,35 +49,59 @@ void Release(PhysicsContext& physics, Components::RagdollComponent& component) {
     }
 }
 
-void Release(Engine& engine, Components::StaticBodyComponent& component) {
-    Release(engine.Physics(), component);
+void Release(World& world, Components::StaticBodyComponent& component) {
+    Release(world.GetPhysics(), component);
 }
 
-void Release(Engine& engine, Components::KinematicBodyComponent& component) {
-    Release(engine.Physics(), component);
+void Release(World& world, Components::KinematicBodyComponent& component) {
+    Release(world.GetPhysics(), component);
 }
 
-void Release(Engine& engine, Components::DynamicBodyComponent& component) {
-    Release(engine.Physics(), component);
+void Release(World& world, Components::DynamicBodyComponent& component) {
+    Release(world.GetPhysics(), component);
 }
 
-void Release(Engine& engine, Components::CharacterBodyComponent& component) {
-    Release(engine.Physics(), component);
+void Release(World& world, Components::CharacterBodyComponent& component) {
+    Release(world.GetPhysics(), component);
 }
 
-void Release(Engine& engine, Components::SensorComponent& component) {
-    Release(engine.Physics(), component);
+void Release(World& world, Components::SensorComponent& component) {
+    Release(world.GetPhysics(), component);
 }
 
-void Release(Engine& engine, Components::RagdollComponent& component) {
+void Release(World& world, Components::RagdollComponent& component) {
     // Drop per-ragdoll CPU state before releasing the physics ragdoll; guard on
     // Invalid so repeated retirement (e.g. SceneCleanup followed by Registry::Clear)
     // is a guaranteed no-op.
     component.isAddedToPhysics = false;
     if (const auto id = std::exchange(component.ragdollID, Physics::RagdollID {}); id != Physics::RagdollID {}) {
-        engine.GetWorld().GetArticulationContext().RemoveJointState(id);
-        engine.Physics().DestroyRagdoll(id);
+        world.GetArticulationContext().RemoveJointState(id);
+        world.GetPhysics().DestroyRagdoll(id);
     }
+}
+
+void Release(Engine& engine, Components::StaticBodyComponent& component) {
+    Release(engine.GetWorld(), component);
+}
+
+void Release(Engine& engine, Components::KinematicBodyComponent& component) {
+    Release(engine.GetWorld(), component);
+}
+
+void Release(Engine& engine, Components::DynamicBodyComponent& component) {
+    Release(engine.GetWorld(), component);
+}
+
+void Release(Engine& engine, Components::CharacterBodyComponent& component) {
+    Release(engine.GetWorld(), component);
+}
+
+void Release(Engine& engine, Components::SensorComponent& component) {
+    Release(engine.GetWorld(), component);
+}
+
+void Release(Engine& engine, Components::RagdollComponent& component) {
+    Release(engine.GetWorld(), component);
 }
 
 void Release(AudioContext& audio, Components::AudioSourceComponent& component) {

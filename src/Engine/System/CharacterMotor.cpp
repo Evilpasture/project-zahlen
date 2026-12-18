@@ -3,7 +3,6 @@
 #include "CharacterMotor.hpp"
 #include <Zahlen/Engine/Components.hpp>
 #include <ECS/ECS.hpp>
-#include <Engine/Engine.hpp>
 #include <Physics/Physics.hpp>
 #include <algorithm>
 #include <cmath>
@@ -17,11 +16,9 @@ auto Finite(float v) -> float {
     return std::isfinite(v) ? v : 0.0f;
 }
 } // namespace
-// These passes run exclusively around each engine-owned fixed physics substep,
+// These passes run exclusively around each world-owned fixed physics substep,
 // not on a host callback and not on the variable-rate simulation graph.
-void PreStep(Engine& engine, float dt) {
-    auto& registry = engine.Registry();
-    auto& physics = engine.Physics();
+void PreStep(ECS::Registry& registry, PhysicsContext& physics, float dt) {
     for (const Entity entity: registry.GetEntitiesWith<Components::CharacterMotorComponent>()) {
         auto motor = registry.Get<Components::CharacterMotorComponent>(entity);
         auto body  = registry.Get<Components::CharacterBodyComponent>(entity);
@@ -59,9 +56,7 @@ void PreStep(Engine& engine, float dt) {
         physics.SetVelocity(characterID, state.velocity);
     }
 }
-void PostStep(Engine& engine) {
-    auto& registry = engine.Registry();
-    auto& physics = engine.Physics();
+void PostStep(ECS::Registry& registry, PhysicsContext& physics) {
     for (const Entity entity: registry.GetEntitiesWith<Components::CharacterMotorComponent>()) {
         auto body  = registry.Get<Components::CharacterBodyComponent>(entity);
         auto state = registry.Get<Components::CharacterMotorStateComponent>(entity);

@@ -272,7 +272,7 @@ Engine::~Engine() {
       m_services->ClearServices();
   }
   if (m_scheduler) {
-      m_scheduler->DetachEngine();
+      m_scheduler->Detach();
   }
   if (m_events) {
       m_events->DetachBus();

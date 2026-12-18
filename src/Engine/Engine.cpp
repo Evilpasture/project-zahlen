@@ -1,9 +1,8 @@
-#include "ArticulationContext.hpp"
-#include "Errors.hpp"
 // Copyright (C) 2026 Evilpasture | housemaster@evilpasture.org
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ArticulationContext.hpp"
+#include "Errors.hpp"
 #include "System/Culling.hpp"
 #include "Globals.hpp"
 #include "Hierarchy.hpp"
@@ -32,6 +31,7 @@
 #include <Engine/Frame.hpp>
 #include <Engine/FramePlan.hpp>
 #include <Engine/PoseUploads.hpp>
+#include <Engine/SceneResources.hpp>
 #include <Engine/CameraHistory.hpp>
 #include <Engine/VisibilityState.hpp>
 #include <Engine/World.hpp>
@@ -77,15 +77,8 @@ struct EngineImpl {
     FramePlan framePlan;
     bool      framePlanBuilt = false;
 
-    Engine::PhysicsSubstepHooks                physicsSubstepHooks;
-    ECS::ExtensionServices                     extensions;
-    std::vector<Engine::SceneCleanupPass>      sceneCleanupPasses;
-    std::vector<Engine::EntityCleanupListener> entityCleanupListeners;
-
-    // The simulation clock owns the fixed-step accumulator. Engine::Tick feeds
-    // it once per frame and drains it with ConsumeFixedSteps; no mutable alpha
-    // or accumulator is stored on the engine any more.
-    Clock frameClock;
+    Engine::PhysicsSubstepHooks           physicsSubstepHooks;
+    std::vector<Engine::SceneCleanupPass> sceneCleanupPasses;
 
     enum class FrameStage { Idle, Advancing, Ready, Rendering };
     FrameStage   frameStage = FrameStage::Idle;
@@ -94,29 +87,18 @@ struct EngineImpl {
     float        activeFrameDt = 0;
     size_t       frameBoundary = 0;
 
-    // Created on the first frame that asks for a system context, because that is
-    // the first moment the task system's worker count is known and is also
-    // before any graph dispatch. Sized for the whole app run; ResetWorkerScratch
-    // is what the frame loop does with it.
-    std::unique_ptr<WorkerScratchPool> workerScratch;
-
-    // The engine's services, bound once (they are references), and the two
-    // typed graphs built with them. Created during InitInternal once the
-    // world and kernel exist; graph getters never initialize or rebuild them.
-    // The simulation -> renderer channel for skinning poses. Engine-owned, so
-    // both graphs reach the same queue through services.
-    PoseUploadQueue     poseUploads;
     Renderer::SceneData sceneData;
+    VisibilityState     visibility;
+    CameraHistory       cameraHistory;
+    CullingStats        cullingStats {};
+    int                 physicsDrawMode = 0;
 
-    std::unique_ptr<SimServices>    simServices;
+    // Bound once during InitInternal once the world and kernel exist; graph
+    // getters never initialize or rebuild the graph.
     std::unique_ptr<RenderServices> renderServices;
-    std::unique_ptr<SimGraph>       prePhysicsGraph;
-    std::unique_ptr<SimGraph>       fixedStepGraph;
-    std::unique_ptr<SimGraph>       updateGraph;
     std::unique_ptr<RenderGraph>    renderGraph;
 
-    void*             gameState    = nullptr;
-    uint64_t          frameCounter = 0;
+    void*             gameState = nullptr;
     std::atomic<bool> deviceLost {false};
     std::atomic_flag  fatalLossLogged {};
     String64          cachedRendererName {};
@@ -154,8 +136,8 @@ void Engine::TraceDiagnostics() const noexcept {
     Frustum    f {};
     const bool frozen = CullingStatsSnapshot().FreezeFrustum;
     if (primary) {
-        const auto* frame = _impl->world->CameraHistoryForServices().Find(primary->entity);
-        f.Update(frozen || frame == nullptr ? _impl->world->FrozenViewProj() : frame->viewProj);
+        const auto* frame = _impl->cameraHistory.Find(primary->entity);
+        f.Update(frozen || frame == nullptr ? _impl->visibility.FrozenViewProj() : frame->viewProj);
     }
     auto        frust_hdr = ZHLN::Format("\n{}--- FRUSTUM PLANE EQUATIONS (SIMD DECODED) ---{}\n", Color::Cyan, Color::Reset);
     const char* names[]   = {"Left  ", "Right ", "Top   ", "Bottom", "Near  ", "Far   "};
@@ -277,10 +259,10 @@ auto Engine::HandleDeviceLost(const bool drainDevice) noexcept -> std::expected<
             .render        = _impl->kernel->GetRenderContext(),
             .scene         = _impl->sceneData,
             .input         = _impl->kernel->InputFor(),
-            .extensions    = _impl->extensions,
-            .cullingStats  = _impl->world->GetCullingStats(),
-            .visibility    = _impl->world->VisibilityForServices(),
-            .cameraHistory = _impl->world->CameraHistoryForServices(),
+            .extensions    = _impl->world->Services(),
+            .cullingStats  = _impl->cullingStats,
+            .visibility    = _impl->visibility,
+            .cameraHistory = _impl->cameraHistory,
         });
     }
     // Live virtualized GPU handles, morph/joint palettes, settings, viewport,
@@ -346,11 +328,8 @@ Engine::~Engine() {
         ReleaseSceneContents();
     }
 
-    _impl->prePhysicsGraph.reset();
-    _impl->fixedStepGraph.reset();
-    _impl->updateGraph.reset();
     _impl->renderGraph.reset();
-    _impl->extensions.Clear();
+    _impl->renderServices.reset();
     _impl->world.reset();
     _impl->kernel.reset();
 }
@@ -394,7 +373,7 @@ void Engine::PollLateInput() {
 }
 
 auto Engine::GetCurrentFrame() const noexcept -> uint64_t {
-    return _impl->frameCounter;
+    return _impl->world->GetCurrentFrame();
 }
 
 auto Engine::AddWindow(const String32& title, uint32_t width, uint32_t height, bool fullscreen) -> WindowID {
@@ -432,22 +411,22 @@ auto Engine::Input(WindowID window) noexcept -> InputContext& { return _impl->ke
 auto Engine::Input(WindowID window) const noexcept -> const InputContext& { return _impl->kernel->InputFor(window); }
 
 auto Engine::CullingStatsSnapshot() const noexcept -> CullingStats {
-    return _impl->world->GetCullingStats();
+    return _impl->cullingStats;
 }
 void Engine::ResetCullingStats() noexcept {
-    _impl->world->GetCullingStats() = {};
+    _impl->cullingStats = {};
 }
 void Engine::SetCullingEnabled(bool enabled) noexcept {
-    _impl->world->GetCullingStats().EnableCulling = enabled;
+    _impl->cullingStats.EnableCulling = enabled;
 }
 void Engine::SetFreezeFrustum(bool freeze) noexcept {
-    _impl->world->GetCullingStats().FreezeFrustum = freeze;
+    _impl->cullingStats.FreezeFrustum = freeze;
 }
 auto Engine::PhysicsDrawMode() const noexcept -> int {
-    return _impl->world->PhysicsDrawMode();
+    return _impl->physicsDrawMode;
 }
 void Engine::SetPhysicsDrawMode(int mode) noexcept {
-    _impl->world->SetPhysicsDrawMode(mode);
+    _impl->physicsDrawMode = mode;
 }
 auto Engine::Configuration() const noexcept -> const EngineConfig& {
     return _impl->kernel->GetConfig();
@@ -466,7 +445,7 @@ auto Engine::Present(Engine& engine, float dt, const FrameContext&) -> std::expe
     if (engine.SyncPendingDeviceLost()) {
         return std::unexpected(FrameResult::DeviceLost);
     }
-    auto renderRes = RenderSystem::Update(engine, engine.Registry(), engine._impl->sceneData, engine._impl->poseUploads, dt);
+    auto renderRes = RenderSystem::Update(engine, engine.Registry(), engine._impl->sceneData, engine._impl->world->PoseUploads(), dt);
     if (!renderRes && renderRes.error() == FrameResult::DeviceLost) {
         if (engine._impl->config.deviceLostPolicy == DeviceLostPolicy::Terminate) {
             engine.EnterFatalDeviceLost(/*emitObservedChannel=*/true);
@@ -491,72 +470,85 @@ auto Engine::Present(Engine& engine, float dt, const FrameContext&) -> std::expe
 }
 
 namespace {
-// Per-worker scratch. A system's SoAScratch allocation is capped by this, so it
-// is the number to raise when a system reports that its scratch does not fit --
-// one arena per worker, so the process total is this times the worker count.
-constexpr size_t kWorkerScratchBytes = 256 * 1024;
+template <typename T>
+void ReleaseSelected(Engine& engine, ECS::Query<T&, const Components::PendingDestroy> query, bool all) {
+    const auto entities = query.template Entities<T>();
+    if (entities.empty()) {
+        return;
+    }
+    auto components = query.template Raw<T>();
+    for (size_t i = 0; i < entities.size(); ++i) {
+        if (all || query.template Get<Components::PendingDestroy>(entities[i]).has_value()) {
+            SceneResources::Release(engine, components[i]);
+        }
+    }
+}
+
+struct EngineCleanupContext {
+    Engine*                                      engine;
+    const std::vector<Engine::SceneCleanupPass>* passes;
+};
+
+auto MakeEngineCleanupHooks(EngineCleanupContext& ctx) noexcept -> SceneCleanupHooks {
+    return SceneCleanupHooks {
+        .userData   = &ctx,
+        .preCleanup = +[](void* raw, std::span<const Entity>, bool all) {
+            const auto* c = static_cast<const EngineCleanupContext*>(raw);
+            for (const auto pass: *c->passes) {
+                pass(*c->engine, all);
+            }
+        },
+        .postPhysics = +[](void* raw, ECS::Registry& registry, bool all) {
+            const auto* c = static_cast<const EngineCleanupContext*>(raw);
+            ReleaseSelected<Components::AudioSourceComponent>(
+                *c->engine, ECS::Query<Components::AudioSourceComponent&, const Components::PendingDestroy> {registry}, all
+            );
+            ReleaseSelected<Components::SkeletalMeshComponent>(
+                *c->engine, ECS::Query<Components::SkeletalMeshComponent&, const Components::PendingDestroy> {registry}, all
+            );
+        },
+    };
+}
 } // namespace
 
 void Engine::InitializeSystemGraphs() {
     auto& render = _impl->kernel->GetRenderContext();
 
-    _impl->simServices = std::make_unique<SimServices>(SimServices {
-        .physics      = _impl->world->GetPhysics(),
-        .audio        = _impl->kernel->GetAudioContext(),
-        .input        = _impl->kernel->InputFor(),
-        .articulation = _impl->world->GetArticulationContext(),
-        .events       = _impl->world->GetEventBus(),
-        .extensions   = _impl->extensions,
-        .poseUploads  = _impl->poseUploads,
-    });
+    _impl->world->BindHostServices(_impl->kernel->GetAudioContext(), _impl->kernel->InputFor());
 
     _impl->renderServices = std::make_unique<RenderServices>(RenderServices {
         .render        = render,
         .scene         = _impl->sceneData,
         .input         = _impl->kernel->InputFor(),
-        .extensions    = _impl->extensions,
-        .cullingStats  = _impl->world->GetCullingStats(),
-        .visibility    = _impl->world->VisibilityForServices(),
-        .cameraHistory = _impl->world->CameraHistoryForServices(),
+        .extensions    = _impl->world->Services(),
+        .cullingStats  = _impl->cullingStats,
+        .visibility    = _impl->visibility,
+        .cameraHistory = _impl->cameraHistory,
     });
+    _impl->renderGraph = std::make_unique<RenderGraph>(_impl->world->GetRegistry(), *_impl->renderServices, &MarkPendingDestroy);
 
-    _impl->prePhysicsGraph   = std::make_unique<SimGraph>(_impl->world->GetRegistry(), *_impl->simServices, &MarkPendingDestroy);
-    _impl->fixedStepGraph    = std::make_unique<SimGraph>(_impl->world->GetRegistry(), *_impl->simServices, &MarkPendingDestroy);
-    _impl->updateGraph       = std::make_unique<SimGraph>(_impl->world->GetRegistry(), *_impl->simServices, &MarkPendingDestroy);
-    _impl->renderGraph       = std::make_unique<RenderGraph>(_impl->world->GetRegistry(), *_impl->renderServices, &MarkPendingDestroy);
     BuildSystemGraphs(*this);
 }
 
 auto Engine::MakeFrame(float dt, FrameAlpha alpha) -> Frame {
-    if (_impl->workerScratch == nullptr) {
-        _impl->workerScratch = std::make_unique<WorkerScratchPool>(kWorkerScratchBytes, TaskSystem::GetWorkerCount());
-    }
-
-    return Frame {
-        .frame   = FrameIndex {_impl->frameCounter},
-        .alpha   = alpha,
-        .dt      = FrameDt {dt},
-        .scratch = _impl->workerScratch.get(),
-    };
+    return _impl->world->MakeFrame(dt, alpha);
 }
 
 void Engine::ResetWorkerScratch() noexcept {
-    if (_impl->workerScratch != nullptr) {
-        _impl->workerScratch->ResetAll();
-    }
+    _impl->world->ResetWorkerScratch();
 }
 
 
 auto Engine::GetPrePhysicsGraph() -> SimGraph& {
-    return *_impl->prePhysicsGraph;
+    return _impl->world->GetPrePhysicsGraph();
 }
 
 auto Engine::GetFixedStepGraph() -> SimGraph& {
-    return *_impl->fixedStepGraph;
+    return _impl->world->GetFixedStepGraph();
 }
 
 auto Engine::GetUpdateGraph() -> SimGraph& {
-    return *_impl->updateGraph;
+    return _impl->world->GetUpdateGraph();
 }
 
 auto Engine::GetRenderGraph() -> RenderGraph& {
@@ -573,28 +565,17 @@ auto Engine::GetEventBus() const noexcept -> const ECS::EventBus& {
 }
 
 void Engine::ProcessPendingDestroy() {
-    SceneCleanupSystem::ProcessPending(*this, Registry());
+    EngineCleanupContext ctx {.engine = this, .passes = &_impl->sceneCleanupPasses};
+    _impl->world->ProcessPendingDestroy(MakeEngineCleanupHooks(ctx));
 }
 
 void Engine::ReleaseSceneContents() {
-    SceneCleanupSystem::ClearAll(*this, Registry());
-    _impl->poseUploads.Clear();
+    EngineCleanupContext ctx {.engine = this, .passes = &_impl->sceneCleanupPasses};
+    _impl->world->ReleaseSceneContents(MakeEngineCleanupHooks(ctx));
     _impl->sceneData.Clear();
-    // Queued destroys and any surviving bodies retain their own shapes.
-    Physics().ClearMeshShapeCache();
     ClearVisibilityLists();
-    _impl->world->GetEventBus().ClearEvents();
     ResetCullingStats();
     SetPhysicsDrawMode(0);
-    if (_impl->prePhysicsGraph != nullptr) {
-        _impl->prePhysicsGraph->ResetLocals();
-    }
-    if (_impl->fixedStepGraph != nullptr) {
-        _impl->fixedStepGraph->ResetLocals();
-    }
-    if (_impl->updateGraph != nullptr) {
-        _impl->updateGraph->ResetLocals();
-    }
     if (_impl->renderGraph != nullptr) {
         _impl->renderGraph->ResetLocals();
     }
@@ -605,7 +586,7 @@ void Engine::ClearScene() {
     // inputs. Consume its simulation once, without rendering the replacement.
     if (FramePending())
         (void) CancelFrame();
-    _impl->world->CameraHistoryForServices().Clear();
+    _impl->cameraHistory.Clear();
     ReleaseSceneContents();
     SeedBaselineScene(Registry());
 }
@@ -619,30 +600,31 @@ auto Engine::AddSceneCleanupPass(SceneCleanupPass pass) -> bool {
 }
 
 void Engine::AddEntityCleanupListener(EntityCleanupListener listener) {
-    if (listener) {
-        _impl->entityCleanupListeners.push_back(std::move(listener));
-    }
+    _impl->world->AddEntityCleanupListener(std::move(listener));
 }
 
 void Engine::RunSceneCleanupPasses(std::span<const Entity> pendingDestroy, bool all) {
     for (const auto pass: _impl->sceneCleanupPasses) {
         pass(*this, all);
     }
-    const auto listeners = _impl->entityCleanupListeners;
-    for (const auto& listener: listeners) {
-        listener(pendingDestroy, all);
-    }
+    _impl->world->NotifyEntityCleanupListeners(pendingDestroy, all);
 }
 
 void Engine::ClearVisibilityLists() noexcept {
-    _impl->world->VisibilityForServices().Clear();
+    _impl->visibility.Clear();
 }
 
 auto Engine::GetVisibleEntities() const noexcept -> std::span<const Entity> {
-    return _impl->world->GetVisibleEntities();
+    return _impl->visibility.Visible();
 }
 auto Engine::GetVisibleShadowEntities() const noexcept -> std::span<const Entity> {
-    return _impl->world->GetVisibleShadowEntities();
+    return _impl->visibility.ShadowVisible();
+}
+auto Engine::FrozenViewProj() const noexcept -> const Mat4x4& {
+    return _impl->visibility.FrozenViewProj();
+}
+auto Engine::CameraHistoryView() const noexcept -> const CameraHistory& {
+    return _impl->cameraHistory;
 }
 
 auto Engine::GetGameState() const -> void* {
@@ -692,11 +674,11 @@ auto Engine::GetPhysicsSubstepHooks() const noexcept -> const PhysicsSubstepHook
 }
 
 auto Engine::Services() noexcept -> ECS::ExtensionServices& {
-    return _impl->extensions;
+    return _impl->world->Services();
 }
 
 auto Engine::Services() const noexcept -> const ECS::ExtensionServices& {
-    return _impl->extensions;
+    return _impl->world->Services();
 }
 
 // The test hook. Recovery only runs when the provoked submission *reports* the
@@ -766,8 +748,7 @@ auto Engine::AdvanceFrame(float dt) -> std::expected<void, ErrorCode> {
     _impl->frameStage    = Stage::Advancing;
     _impl->activeFrameDt = dt;
     _impl->kernel->InputFor().StepHaptics(dt);
-    _impl->frameClock.Advance(static_cast<double>(dt));
-    const FixedStepBatch batch = _impl->frameClock.ConsumeFixedSteps(kFixedStepDt, kMaxFixedSteps);
+    const FixedStepBatch batch = _impl->world->ConsumeFixedSteps(dt);
     _impl->activeFrameContext  = FrameContext {
         .fixedSteps = batch.steps,
         .alpha      = FrameAlpha {batch.alpha},
@@ -778,9 +759,9 @@ auto Engine::AdvanceFrame(float dt) -> std::expected<void, ErrorCode> {
     auto& ctx = _impl->activeFrameContext;
     const auto executed = ExecuteFrameRange(*this, _impl->activeFramePlan, 0, _impl->frameBoundary, dt, ctx);
     if (!executed) {
-        _impl->poseUploads.Clear();
+        _impl->world->PoseUploads().Clear();
         _impl->frameStage = Stage::Idle;
-        ++_impl->frameCounter;
+        _impl->world->IncrementFrameCounter();
         if (SyncPendingDeviceLost())
             return std::unexpected(FrameResult::DeviceLost);
         return executed;
@@ -796,10 +777,10 @@ auto Engine::FinishFrame() -> std::expected<void, ErrorCode> {
     // when no frame is pending (NoPendingFrame if healthy, DeviceLost if lost).
     if (SyncPendingDeviceLost()) {
         if (FramePending()) {
-            _impl->poseUploads.Clear();
+            _impl->world->PoseUploads().Clear();
             _impl->sceneData.Clear();
             _impl->frameStage = Stage::Idle;
-            ++_impl->frameCounter;
+            _impl->world->IncrementFrameCounter();
         }
         return std::unexpected(FrameResult::DeviceLost);
     }
@@ -811,7 +792,7 @@ auto Engine::FinishFrame() -> std::expected<void, ErrorCode> {
     bool executedOk = false;
     ZHLN::defer unlockSwap([&]() noexcept {
         if (!executedOk || _impl->deviceLost.load(std::memory_order_acquire)) {
-            _impl->poseUploads.Clear();
+            _impl->world->PoseUploads().Clear();
         }
         _impl->sceneData.Clear();
         bus.SetSwapBlocked(false);
@@ -821,7 +802,7 @@ auto Engine::FinishFrame() -> std::expected<void, ErrorCode> {
         ExecuteFrameRange(*this, _impl->activeFramePlan, _impl->frameBoundary, _impl->activeFramePlan.Count(), _impl->activeFrameDt, ctx);
     executedOk        = executed.has_value();
     _impl->frameStage = Stage::Idle;
-    ++_impl->frameCounter;
+    _impl->world->IncrementFrameCounter();
     return executed;
 }
 
@@ -833,10 +814,10 @@ auto Engine::CancelFrame() -> std::expected<void, ErrorCode> {
     }
     // Simulation is consumed, but no image will be presented. Preserve the
     // last presented transform/camera history for the next rendered frame.
-    _impl->poseUploads.Clear(); // consumed simulation must not retain unpublished palettes
+    _impl->world->PoseUploads().Clear(); // consumed simulation must not retain unpublished palettes
     _impl->sceneData.Clear();
     _impl->frameStage = Stage::Idle;
-    ++_impl->frameCounter;
+    _impl->world->IncrementFrameCounter();
     // If a frame-boundary call or ProvokeDeviceLost latched device loss under
     // Terminate before the host canceled the frame, finalize the fatal
     // transition here so the single DeviceLost line and window close still fire.
@@ -908,5 +889,5 @@ auto Engine::Run(const EngineConfig& config, FrameCallback onFrame, ModuleInstal
 } // namespace ZHLN
 
 void ZHLN::Engine::PushKinematicPose(uint32_t jointOffset, std::span<const Mat4x4> modelJoints) {
-    _impl->poseUploads.PushKinematic(jointOffset, modelJoints);
+    _impl->world->PushKinematicPose(jointOffset, modelJoints);
 }

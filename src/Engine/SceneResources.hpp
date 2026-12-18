@@ -23,6 +23,13 @@ void Release(PhysicsContext& physics, Components::SensorComponent& component);
 void Release(PhysicsContext& physics, Components::RagdollComponent& component);
 void Release(AudioContext& audio, Components::AudioSourceComponent& component);
 
+void Release(World& world, Components::StaticBodyComponent& component);
+void Release(World& world, Components::KinematicBodyComponent& component);
+void Release(World& world, Components::DynamicBodyComponent& component);
+void Release(World& world, Components::CharacterBodyComponent& component);
+void Release(World& world, Components::SensorComponent& component);
+void Release(World& world, Components::RagdollComponent& component);
+
 void Release(Engine& engine, Components::StaticBodyComponent& component);
 void Release(Engine& engine, Components::KinematicBodyComponent& component);
 void Release(Engine& engine, Components::DynamicBodyComponent& component);

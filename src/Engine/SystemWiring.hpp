@@ -4,10 +4,12 @@
 #pragma once
 
 #include <Engine/FramePlan.hpp>
+#include <Engine/SystemContext.hpp>
 
 namespace ZHLN {
 
 class Engine;
+class World;
 namespace ECS {
 class Registry;
 }
@@ -22,9 +24,15 @@ class Registry;
 // (Engine.cpp) and placed here by pointer. Same rule for both.
 void BuildCoreFramePlan(FramePlan& plan, FrameStepFn presentStep, FrameStepFn uiInputStep);
 
-// Registers core's graph systems, then every installed module's, and compiles
-// both graphs. Runs when the graphs are first built and again when a module
-// marked them dirty.
+// Registers the world's built-in simulation systems (and AudioSystem when an
+// owning Engine supplies an audio context) and compiles all three sim graphs.
+void BuildSimulationGraphs(World& world, bool includeAudio);
+
+// Registers the core visibility/extraction systems and compiles RenderGraph.
+void BuildRenderGraph(RenderGraph& renderGraph);
+
+// Registers core's graph systems and compiles the engine's simulation and
+// render graphs.
 void BuildSystemGraphs(Engine& engine);
 
 // Ensures the baseline default camera entity (MainCameraTagComponent +

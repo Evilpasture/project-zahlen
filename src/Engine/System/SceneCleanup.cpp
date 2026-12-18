@@ -8,9 +8,7 @@
 #include <ECS/EntityCommandBuffer.hpp>
 #include <ECS/SystemParameters.hpp>
 #include <Engine/ArticulationContext.hpp>
-#include <Engine/Engine.hpp>
 #include <Engine/World.hpp>
-#include <Engine/SceneResources.hpp>
 #include <Physics/Physics.hpp>
 #include <span>
 #include <utility>
@@ -18,20 +16,6 @@
 
 namespace ZHLN {
 namespace {
-
-template <typename T>
-void ReleaseSelected(Engine& engine, ECS::Query<T&, const Components::PendingDestroy> query, bool all) {
-    const auto entities = query.template Entities<T>();
-    if (entities.empty()) {
-        return;
-    }
-    auto components = query.template Raw<T>();
-    for (size_t i = 0; i < entities.size(); ++i) {
-        if (all || query.template Get<Components::PendingDestroy>(entities[i]).has_value()) {
-            SceneResources::Release(engine, components[i]);
-        }
-    }
-}
 
 using PhysicsCleanupQuery = ECS::Query<
     Components::StaticBodyComponent&,
@@ -57,8 +41,8 @@ void CollectSelectedBodies(PhysicsCleanupQuery& query, bool all, std::vector<Phy
     }
 }
 
-void ReleasePhysics(Engine& engine, PhysicsCleanupQuery query, bool all) {
-    auto& physics = engine.Physics();
+void ReleasePhysics(World& world, PhysicsCleanupQuery query, bool all) {
+    auto& physics = world.GetPhysics();
 
     // Queue all body releases under one physics shadow lock while components
     // remain readable; ragdoll instances are released in a second bulk call.
@@ -79,7 +63,7 @@ void ReleasePhysics(Engine& engine, PhysicsCleanupQuery query, bool all) {
         auto components = query.Raw<Components::RagdollComponent>();
         for (size_t i = 0; i < ragdollOwners.size(); ++i) {
             if (all || query.Get<Components::PendingDestroy>(ragdollOwners[i]).has_value()) {
-                engine.GetWorld().GetArticulationContext().RemoveJointState(components[i].ragdollID);
+                world.GetArticulationContext().RemoveJointState(components[i].ragdollID);
                 ragdolls.push_back(std::exchange(components[i].ragdollID, Physics::RagdollID {}));
                 components[i].isAddedToPhysics = false;
             }
@@ -88,24 +72,31 @@ void ReleasePhysics(Engine& engine, PhysicsCleanupQuery query, bool all) {
     }
 }
 
-void ReleaseOwnedResources(Engine& engine, ECS::Registry& registry, std::span<const Entity> pendingDestroy, bool all) {
-    // Notify external cleanup listeners first while every component (including
-    // physics body IDs, audio sources, and mesh views) is still intact.
-    // On full scene clear (`all == true`), explicitly pass an empty span so
-    // listeners unconditionally retire all tracked bindings.
-    engine.RunSceneCleanupPasses(all ? std::span<const Entity> {} : pendingDestroy, all);
+void ReleaseOwnedResources(
+    World& world, ECS::Registry& registry, std::span<const Entity> pendingDestroy, bool all, const SceneCleanupHooks& hooks
+) {
+    // Notify engine cleanup passes and external cleanup listeners first while
+    // every component (including physics body IDs, audio sources, and mesh views)
+    // is still intact. On full scene clear (`all == true`), explicitly pass an
+    // empty span so listeners unconditionally retire all tracked bindings.
+    const std::span<const Entity> notified = all ? std::span<const Entity> {} : pendingDestroy;
+    if (hooks.preCleanup != nullptr) {
+        hooks.preCleanup(hooks.userData, notified, all);
+    }
+    world.NotifyEntityCleanupListeners(notified, all);
 
     // This lifecycle boundary must also work before graph initialization and
     // during teardown. Construct narrow queries here rather than scheduling
     // cleanup into a graph or playing an unrelated command buffer.
-    ReleasePhysics(engine, PhysicsCleanupQuery {registry}, all);
-    ReleaseSelected<Components::AudioSourceComponent>(engine, ECS::Query<Components::AudioSourceComponent&, const Components::PendingDestroy> {registry}, all);
-    ReleaseSelected<Components::SkeletalMeshComponent>(engine, ECS::Query<Components::SkeletalMeshComponent&, const Components::PendingDestroy> {registry}, all);
+    ReleasePhysics(world, PhysicsCleanupQuery {registry}, all);
+    if (hooks.postPhysics != nullptr) {
+        hooks.postPhysics(hooks.userData, registry, all);
+    }
 }
 
 } // namespace
 
-void SceneCleanupSystem::ProcessPending(Engine& engine, ECS::Registry& registry) {
+void SceneCleanupSystem::ProcessPending(World& world, ECS::Registry& registry, const SceneCleanupHooks& hooks) {
     const auto marked = registry.GetEntitiesWith<Components::PendingDestroy>();
     if (marked.empty()) {
         return;
@@ -117,7 +108,7 @@ void SceneCleanupSystem::ProcessPending(Engine& engine, ECS::Registry& registry)
     ExpandPendingDestroy(registry);
     const auto                pending = registry.GetEntitiesWith<Components::PendingDestroy>();
     const std::vector<Entity> toDestroy(pending.begin(), pending.end());
-    ReleaseOwnedResources(engine, registry, std::span<const Entity> {toDestroy}, false);
+    ReleaseOwnedResources(world, registry, std::span<const Entity> {toDestroy}, false, hooks);
 
     // Destroy compacts the PendingDestroy sparse set: destroy via the snapshot.
     for (Entity entity: toDestroy) {
@@ -127,9 +118,9 @@ void SceneCleanupSystem::ProcessPending(Engine& engine, ECS::Registry& registry)
     }
 }
 
-void SceneCleanupSystem::ClearAll(Engine& engine, ECS::Registry& registry) {
-    ReleaseOwnedResources(engine, registry, std::span<const Entity> {}, true);
-    engine.Commands().Reset();
+void SceneCleanupSystem::ClearAll(World& world, ECS::Registry& registry, const SceneCleanupHooks& hooks) {
+    ReleaseOwnedResources(world, registry, std::span<const Entity> {}, true, hooks);
+    world.GetMainECB().Reset();
     registry.Clear();
 }
 

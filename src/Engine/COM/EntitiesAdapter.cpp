@@ -35,38 +35,11 @@ void PublishEngineComponents(ZHLN::Engine& engine) {
 
 // ------------------------------------------------------- IEntityLifecycle
 Result<uint64_t> Engine::AddCleanupCallback(EntityCleanupCallback callback, void* userdata) noexcept {
-    if (callback == nullptr) return Error::NullArgument;
-    if (!m_cleanupListeners) {
-        m_cleanupListeners = std::make_shared<EntityCleanupListeners>();
-        std::weak_ptr<EntityCleanupListeners> weak = m_cleanupListeners;
-        m_engine->AddEntityCleanupListener([weak](std::span<const Entity> pendingDestroy, bool clearAll) {
-            if (auto state = weak.lock()) {
-                const Span<const Entity> wireSpan = clearAll
-                    ? Span<const Entity> {}
-                    : Span<const Entity>(pendingDestroy.data(), pendingDestroy.size());
-                const auto snapshot = state->entries;
-                for (const auto& entry: snapshot) {
-                    const auto live = std::ranges::find(state->entries, entry.token, &EntityCleanupEntry::token);
-                    if (live != state->entries.end()) {
-                        // Copy before invoking: callbacks may add/remove
-                        // entries and reallocate the live vector.
-                        const auto call = *live;
-                        call.callback(call.userdata, wireSpan, clearAll);
-                    }
-                }
-            }
-        });
-    }
-    auto& state = *m_cleanupListeners;
-    if (state.nextToken == 0) return Error::InvalidArgument;
-    const uint64_t token = state.nextToken++;
-    state.entries.push_back({token, callback, userdata});
-    return token;
+    return AddEntityCleanupCallback(m_engine->GetWorld(), m_cleanupListeners, callback, userdata);
 }
 
 void Engine::RemoveCleanupCallback(uint64_t token) noexcept {
-    if (token == 0 || !m_cleanupListeners) return;
-    std::erase_if(m_cleanupListeners->entries, [token](const auto& entry) { return entry.token == token; });
+    RemoveEntityCleanupCallback(m_cleanupListeners, token);
 }
 
 // -------------------------------------------------------------- IEntities
