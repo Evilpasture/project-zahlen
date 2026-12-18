@@ -237,7 +237,6 @@ struct RayTracedNoiseStabilityTestSuite {
             RgbImage on = RayTracedNoiseStabilityTestSuite::SettleAndCapture(*engine, "rt_contact_far_on.ppm");
 
             engine->Entities()->Despawn(highCaster);
-            engine;
             RgbImage clear = RayTracedNoiseStabilityTestSuite::SettleAndCapture(*engine, "rt_contact_far_clear.ppm");
 
             if (!(ZHLN::Test::ExpectTrue(off.Valid()) && ZHLN::Test::ExpectTrue(on.Valid()) && ZHLN::Test::ExpectTrue(clear.Valid()))) {

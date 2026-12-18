@@ -272,12 +272,12 @@ struct BSPInteractionTestSuite {
             for (const auto& sceneEnt: scene.entities) {
                 const auto e = reg.CreateEntity();
                 reg.Attach(e, ZHLN::Components::NameComponent {.name = ZHLN::String64(sceneEnt.name)});
-                (*reg.Attach(e, ZHLN::Components::TransformComponent {ZHLN::Components::TransformComponent {
-                        .position = FVec3{sceneEnt.transform.position}, .rotation = ZHLN::Quat::Identity(), .scale = FVec3::Splat(1.0f)
-                    }}));
-                (*reg.Attach(e, ZHLN::Components::SceneSourceComponent {ZHLN::Components::SceneSourceComponent {
-                        .shape = sceneEnt.shape, .source = ZHLN::String256(sceneEnt.source), .halfExtents = sceneEnt.halfExtents
-                    }}));
+                reg.Attach(e, ZHLN::Components::TransformComponent {
+                    .position = FVec3{sceneEnt.transform.position}, .rotation = ZHLN::Quat::Identity(), .scale = FVec3::Splat(1.0f)
+                });
+                reg.Attach(e, ZHLN::Components::SceneSourceComponent {
+                    .shape = sceneEnt.shape, .source = ZHLN::String256(sceneEnt.source), .halfExtents = sceneEnt.halfExtents
+                });
                 inst.entities.push_back(e);
             }
 
@@ -416,16 +416,16 @@ struct BSPInteractionTestSuite {
             for (const auto& sceneEnt : scene.entities) {
                 const auto e = reg.CreateEntity();
                 reg.Attach(e, ZHLN::Components::NameComponent {.name = ZHLN::String64(sceneEnt.name)});
-                (*reg.Attach(e, ZHLN::Components::TransformComponent {ZHLN::Components::TransformComponent {
-                        .position = FVec3{sceneEnt.transform.position},
-                        .rotation = ZHLN::Quat::Identity(),
-                        .scale    = FVec3::Splat(1.0f),
-                    }}));
-                (*reg.Attach(e, ZHLN::Components::SceneSourceComponent {ZHLN::Components::SceneSourceComponent {
-                        .shape       = sceneEnt.shape,
-                        .source      = ZHLN::String256(sceneEnt.source),
-                        .halfExtents = sceneEnt.halfExtents,
-                    }}));
+                reg.Attach(e, ZHLN::Components::TransformComponent {
+                    .position = FVec3{sceneEnt.transform.position},
+                    .rotation = ZHLN::Quat::Identity(),
+                    .scale    = FVec3::Splat(1.0f),
+                });
+                reg.Attach(e, ZHLN::Components::SceneSourceComponent {
+                    .shape       = sceneEnt.shape,
+                    .source      = ZHLN::String256(sceneEnt.source),
+                    .halfExtents = sceneEnt.halfExtents,
+                });
                 // Scene::Instantiate hangs the kinematic root collider on the
                 // root entity; both movement systems want a KinematicBodyComponent.
                 reg.Attach(e, ZHLN::Components::KinematicBodyComponent {
@@ -473,20 +473,20 @@ struct BSPInteractionTestSuite {
 
             const auto doorEnt = reg.CreateEntity();
             reg.Attach(doorEnt, ZHLN::Components::NameComponent {.name = ZHLN::String64("sliding_door")});
-            (*reg.Attach(doorEnt, ZHLN::Components::TransformComponent {ZHLN::Components::TransformComponent {
-                    .position = FVec3{0.0f, 0.0f, 0.0f}, .rotation = ZHLN::Quat::Identity(), .scale = FVec3::Splat(1.0f)
-                }}));
-            (*reg.Attach(doorEnt, ZHLN::Interaction::DoorComponent {ZHLN::Interaction::DoorComponent {
-                    .state          = ZHLN::Interaction::DoorState::Closed,
-                    .flags          = ZHLN::Interaction::DoorFlags::None,
-                    .closedPosition = FVec3{0.0f, 0.0f, 0.0f},
-                    .openPosition   = FVec3{0.0f, 2.0f, 0.0f},
-                    .speed          = 2.0f, // 0.5s to open
-                    .progress       = 0.0f,
-                    .wait           = 1.0f, // 1s wait before auto-closing
-                    .waitTimer      = 0.0f,
-                    .targetname     = ZHLN::String64("sliding_door"),
-                }}));
+            reg.Attach(doorEnt, ZHLN::Components::TransformComponent {
+                .position = FVec3{0.0f, 0.0f, 0.0f}, .rotation = ZHLN::Quat::Identity(), .scale = FVec3::Splat(1.0f)
+            });
+            reg.Attach(doorEnt, ZHLN::Interaction::DoorComponent {
+                .state          = ZHLN::Interaction::DoorState::Closed,
+                .flags          = ZHLN::Interaction::DoorFlags::None,
+                .closedPosition = FVec3{0.0f, 0.0f, 0.0f},
+                .openPosition   = FVec3{0.0f, 2.0f, 0.0f},
+                .speed          = 2.0f, // 0.5s to open
+                .progress       = 0.0f,
+                .wait           = 1.0f, // 1s wait before auto-closing
+                .waitTimer      = 0.0f,
+                .targetname     = ZHLN::String64("sliding_door"),
+            });
 
             // 1. Send "Open" input
             ZHLN::Interaction::FireEntityInput(reg, "sliding_door", "Open");
@@ -532,23 +532,23 @@ struct BSPInteractionTestSuite {
 
             const auto rotDoorEnt = reg.CreateEntity();
             reg.Attach(rotDoorEnt, ZHLN::Components::NameComponent {.name = ZHLN::String64("rot_door")});
-            (*reg.Attach(rotDoorEnt, ZHLN::Components::TransformComponent {ZHLN::Components::TransformComponent {.position = FVec3::Zero(), .rotation = ZHLN::Quat::Identity(), .scale = FVec3::Splat(1.0f)}}));
+            reg.Attach(rotDoorEnt, ZHLN::Components::TransformComponent {.position = FVec3::Zero(), .rotation = ZHLN::Quat::Identity(), .scale = FVec3::Splat(1.0f)});
 
             const auto closedQ = ZHLN::Quat::Identity();
             const auto openQ = ZHLN::Quat::FromAxisAngle(FVec3::UnitY(), ZHLN::RadF{std::numbers::pi_v<float> * 0.5f});
 
-            (*reg.Attach(rotDoorEnt, ZHLN::Interaction::DoorComponent {ZHLN::Interaction::DoorComponent {
-                    .state          = ZHLN::Interaction::DoorState::Closed,
-                    .flags          = ZHLN::Interaction::DoorFlags::Rotating,
-                    .closedRotation = closedQ,
-                    .openRotation   = openQ,
-                    .rotationAxis   = FVec3::UnitY(),
-                    .rotationAngle  = 90.0f,
-                    .speed          = 1.0f, // 1s to open
-                    .progress       = 0.0f,
-                    .wait           = -1.0f, // stay open
-                    .targetname     = ZHLN::String64("rot_door"),
-                }}));
+            reg.Attach(rotDoorEnt, ZHLN::Interaction::DoorComponent {
+                .state          = ZHLN::Interaction::DoorState::Closed,
+                .flags          = ZHLN::Interaction::DoorFlags::Rotating,
+                .closedRotation = closedQ,
+                .openRotation   = openQ,
+                .rotationAxis   = FVec3::UnitY(),
+                .rotationAngle  = 90.0f,
+                .speed          = 1.0f, // 1s to open
+                .progress       = 0.0f,
+                .wait           = -1.0f, // stay open
+                .targetname     = ZHLN::String64("rot_door"),
+            });
 
             ZHLN::Interaction::FireEntityInput(reg, "rot_door", "Open");
 
@@ -579,27 +579,27 @@ struct BSPInteractionTestSuite {
             // 1. Door
             const auto doorEnt = reg.CreateEntity();
             reg.Attach(doorEnt, ZHLN::Components::NameComponent {.name = ZHLN::String64("secure_vault")});
-            (*reg.Attach(doorEnt, ZHLN::Components::TransformComponent {ZHLN::Components::TransformComponent {}}));
-            (*reg.Attach(doorEnt, ZHLN::Interaction::DoorComponent {ZHLN::Interaction::DoorComponent {
-                    .state          = ZHLN::Interaction::DoorState::Closed,
-                    .flags          = ZHLN::Interaction::DoorFlags::Toggle,
-                    .closedPosition = FVec3::Zero(),
-                    .openPosition   = FVec3{0.0f, 3.0f, 0.0f},
-                    .speed          = 2.0f,
-                    .wait           = -1.0f,
-                    .targetname     = ZHLN::String64("secure_vault"),
-                }}));
+            reg.Attach(doorEnt, ZHLN::Components::TransformComponent {});
+            reg.Attach(doorEnt, ZHLN::Interaction::DoorComponent {
+                .state          = ZHLN::Interaction::DoorState::Closed,
+                .flags          = ZHLN::Interaction::DoorFlags::Toggle,
+                .closedPosition = FVec3::Zero(),
+                .openPosition   = FVec3{0.0f, 3.0f, 0.0f},
+                .speed          = 2.0f,
+                .wait           = -1.0f,
+                .targetname     = ZHLN::String64("secure_vault"),
+            });
 
             // 2. Button wired to Door
             const auto btnEnt = reg.CreateEntity();
             reg.Attach(btnEnt, ZHLN::Components::NameComponent {.name = ZHLN::String64("vault_button")});
-            (*reg.Attach(btnEnt, ZHLN::Components::TransformComponent {ZHLN::Components::TransformComponent {}}));
-            (*reg.Attach(btnEnt, ZHLN::Interaction::ButtonComponent {ZHLN::Interaction::ButtonComponent {
-                    .state      = ZHLN::Interaction::ButtonState::Off,
-                    .flags      = ZHLN::Interaction::ButtonFlags::DontMove,
-                    .target     = ZHLN::String64("secure_vault"),
-                    .targetname = ZHLN::String64("vault_button"),
-                }}));
+            reg.Attach(btnEnt, ZHLN::Components::TransformComponent {});
+            reg.Attach(btnEnt, ZHLN::Interaction::ButtonComponent {
+                .state      = ZHLN::Interaction::ButtonState::Off,
+                .flags      = ZHLN::Interaction::ButtonFlags::DontMove,
+                .target     = ZHLN::String64("secure_vault"),
+                .targetname = ZHLN::String64("vault_button"),
+            });
 
             ZHLN::Interaction::EntityConnectionComponent conn;
             conn.AddOutput({.event = ZHLN::String64("OnPressed"), .target = ZHLN::String64("secure_vault"), .input = ZHLN::String64("Toggle")});
@@ -632,19 +632,19 @@ struct BSPInteractionTestSuite {
 
             // 1. Create player at (0, 0, 0)
             const auto playerEnt = reg.CreateEntity();
-            (*reg.Attach(playerEnt, ZHLN::Character::MovementComponent {ZHLN::Character::MovementComponent {}}));
-            (*reg.Attach(playerEnt, ZHLN::Components::TransformComponent {ZHLN::Components::TransformComponent {
-                    .position = FVec3{0.0f, 0.0f, 0.0f}, .rotation = ZHLN::Quat::Identity(), .scale = FVec3::Splat(1.0f)
-                }}));
+            reg.Attach(playerEnt, ZHLN::Character::MovementComponent {});
+            reg.Attach(playerEnt, ZHLN::Components::TransformComponent {
+                .position = FVec3{0.0f, 0.0f, 0.0f}, .rotation = ZHLN::Quat::Identity(), .scale = FVec3::Splat(1.0f)
+            });
 
             // 2. Create trigger volume at (0, 0, 0) with halfExtents (2, 2, 2)
             const auto trigEnt = reg.CreateEntity();
-            (*reg.Attach(trigEnt, ZHLN::Components::TransformComponent {ZHLN::Components::TransformComponent {}}));
-            (*reg.Attach(trigEnt, ZHLN::Interaction::TriggerComponent {ZHLN::Interaction::TriggerComponent {
-                    .radius      = 2.0f,
-                    .flags       = ZHLN::Interaction::TriggerFlags::Active | ZHLN::Interaction::TriggerFlags::TriggerOnce,
-                    .halfExtents = FVec3{2.0f, 2.0f, 2.0f},
-                }}));
+            reg.Attach(trigEnt, ZHLN::Components::TransformComponent {});
+            reg.Attach(trigEnt, ZHLN::Interaction::TriggerComponent {
+                .radius      = 2.0f,
+                .flags       = ZHLN::Interaction::TriggerFlags::Active | ZHLN::Interaction::TriggerFlags::TriggerOnce,
+                .halfExtents = FVec3{2.0f, 2.0f, 2.0f},
+            });
 
             ZHLN::Interaction::InteractionSystem::Update(reg);
 
@@ -687,20 +687,20 @@ struct BSPInteractionTestSuite {
 
             // Create player at (0, 0, 0)
             const auto playerEnt = reg.CreateEntity();
-            (*reg.Attach(playerEnt, ZHLN::Character::MovementComponent {ZHLN::Character::MovementComponent {}}));
-            (*reg.Attach(playerEnt, ZHLN::Components::TransformComponent {ZHLN::Components::TransformComponent {}}));
+            reg.Attach(playerEnt, ZHLN::Character::MovementComponent {});
+            reg.Attach(playerEnt, ZHLN::Components::TransformComponent {});
 
             // Create unlocked door near player
             const auto doorEnt = reg.CreateEntity();
             reg.Attach(doorEnt, ZHLN::Components::NameComponent {.name = ZHLN::String64("interact_door")});
-            (*reg.Attach(doorEnt, ZHLN::Components::TransformComponent {ZHLN::Components::TransformComponent {.position = FVec3{1.0f, 0.0f, 0.0f}}}));
-            (*reg.Attach(doorEnt, ZHLN::Interaction::DoorComponent {ZHLN::Interaction::DoorComponent {
-                    .state          = ZHLN::Interaction::DoorState::Closed,
-                    .flags          = ZHLN::Interaction::DoorFlags::UseOpens | ZHLN::Interaction::DoorFlags::Toggle,
-                    .closedPosition = FVec3{1.0f, 0.0f, 0.0f},
-                    .openPosition   = FVec3{1.0f, 2.0f, 0.0f},
-                    .targetname     = ZHLN::String64("interact_door"),
-                }}));
+            reg.Attach(doorEnt, ZHLN::Components::TransformComponent {.position = FVec3{1.0f, 0.0f, 0.0f}});
+            reg.Attach(doorEnt, ZHLN::Interaction::DoorComponent {
+                .state          = ZHLN::Interaction::DoorState::Closed,
+                .flags          = ZHLN::Interaction::DoorFlags::UseOpens | ZHLN::Interaction::DoorFlags::Toggle,
+                .closedPosition = FVec3{1.0f, 0.0f, 0.0f},
+                .openPosition   = FVec3{1.0f, 2.0f, 0.0f},
+                .targetname     = ZHLN::String64("interact_door"),
+            });
             ZHLN::Interaction::InteractionSystem::Update(reg, ZHLN::Interaction::InteractionSystem::UseIntent {.use = true, .wasUseDown = false}
             );
 
